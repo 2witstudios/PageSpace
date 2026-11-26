@@ -13,6 +13,7 @@ All notable user-facing changes to PageSpace are documented here. Format follows
   connection now closes the moment it expires, `pagespace env connect` reconnects within a second,
   and nothing is ever sent down a connection whose answer would be thrown away. Local Environments
   stay behind `LOCAL_ENVS_ENABLED`, off by default.
+- **Higher environment and sandbox limits on paid plans.** Pro and Business can now have up to 100 environments each, up from 2 and 10. You're billed for what an environment actually uses, so the old count only blocked work your plan would have paid for. Pro can also have up to 50 live agent sandboxes at once, up from 10, and Business up to 100, up from 50. Before, agents could hit "plan limit for live agent sessions" even when you had nothing running, because sandboxes from old, idle sessions still counted.
 - **The Windows desktop app updates itself again.** After "Update Available", the download now finishes and you're offered "Restart Now". Before, the download quietly failed every time, so Windows users never got an update.
   - **A failed update download now tells you.** You see "Update Failed" with the reason and a button that opens the downloads page, so you can install the new version yourself. A failed background check (for example, when you're offline) still doesn't interrupt you.
   - **One "Update Available" per version.** The check every four hours no longer shows the message again while the update is downloading or after it's ready. Help → Check for Updates... still tells you where things stand.
