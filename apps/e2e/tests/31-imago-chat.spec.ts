@@ -53,6 +53,11 @@ const chat = (page: Page) => page.getByRole('complementary', { name: 'Imago', ex
 const composer = (page: Page) => chat(page).getByLabel('Message Imago', { exact: true });
 const sendButton = (page: Page) => chat(page).getByRole('button', { name: 'Send message', exact: true });
 const stopButton = (page: Page) => chat(page).getByRole('button', { name: 'Stop generating', exact: true });
+/**
+ * The message menu that is open now. Radix keeps a closed menu mounted (data-state="closed") for its
+ * exit animation, so a page-wide lookup can briefly see two.
+ */
+const openMenu = (page: Page) => page.locator('[role="menu"][data-state="open"]');
 const said = (page: Page, role: 'user' | 'assistant') => chat(page).locator(`[data-testid="chat-message"][data-role="${role}"]`);
 /**
  * The empty chat home: Imago greets with its Home line and suggestions in place of the old
@@ -257,16 +262,19 @@ test('a message’s actions are a right-click away, and an edit made there is st
 
   // A reply's menu: Copy, Edit (as the old buttons offered) and Retry.
   await said(page, 'assistant').getByText(/pong/).click({ button: 'right' });
-  await expect(page.getByTestId('message-copy')).toBeVisible();
-  await expect(page.getByTestId('message-edit')).toBeVisible();
-  await expect(page.getByTestId('message-retry')).toBeVisible();
+  await expect(openMenu(page).getByTestId('message-copy')).toBeVisible();
+  await expect(openMenu(page).getByTestId('message-edit')).toBeVisible();
+  await expect(openMenu(page).getByTestId('message-retry')).toBeVisible();
   await page.keyboard.press('Escape');
+  // Escape closes it. A closed menu stays mounted through its exit animation, so wait for it to go
+  // before opening the next one; every lookup below reads the open menu only.
+  await expect(page.getByRole('menu')).toHaveCount(0);
 
   // The viewer's message: its time, Copy, Edit and Delete; Edit opens the editor in place.
   await mine.getByText('Draft the agenda', { exact: true }).click({ button: 'right' });
-  await expect(page.getByTestId('message-time')).toBeVisible();
-  await expect(page.getByTestId('message-delete')).toBeVisible();
-  await page.getByTestId('message-edit').click();
+  await expect(openMenu(page).getByTestId('message-time')).toBeVisible();
+  await expect(openMenu(page).getByTestId('message-delete')).toBeVisible();
+  await openMenu(page).getByTestId('message-edit').click();
   const editor = mine.getByRole('textbox');
   await editor.fill('Draft the agenda for Monday');
   const saved = page.waitForResponse(response => response.request().method() === 'PATCH' && response.url().includes('/messages/'));
@@ -280,7 +288,7 @@ test('a message’s actions are a right-click away, and an edit made there is st
   await expect(said(page, 'user')).toHaveText(/Draft the agenda for Monday/);
   await expect(said(page, 'user').getByTestId('message-sender')).toHaveCount(0);
   await said(page, 'user').getByText('Draft the agenda for Monday', { exact: true }).click({ button: 'right' });
-  await expect(page.getByTestId('message-time')).toHaveText(/· edited/);
+  await expect(openMenu(page).getByTestId('message-time')).toHaveText(/· edited/);
 });
 
 test('the history switches between two conversations', async ({ browser, baseURL }) => {

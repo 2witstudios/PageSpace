@@ -2,7 +2,7 @@ import { db } from '@pagespace/db/db';
 import { eq, inArray } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
 import { userProfiles } from '@pagespace/db/schema/members';
-import { decryptFieldValuesOnce } from '@pagespace/lib/encryption/field-crypto';
+import { decryptField, decryptFieldValuesOnce } from '@pagespace/lib/encryption/field-crypto';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 
 /**
@@ -42,3 +42,25 @@ export async function messageAuthorsById(
   }
   return authors;
 }
+
+/**
+ * The name a chat turn's realtime broadcasts carry for the user driving it (`triggeredBy.displayName`,
+ * the "X is chatting" line): `authorDisplayName`, else 'Someone'. One home for both turn strategies,
+ * so the live thread and every reader agree on the name.
+ *
+ * `accountName`: the caller's already-decrypted account name, when it holds one (the page turn loaded
+ * the user for its credit gate); `undefined` reads and decrypts it here. Never rejects: a failed read
+ * falls back like a missing name.
+ */
+export async function turnActorDisplayName(userId: string, accountName?: string | null): Promise<string> {
+  const [profileResult, accountResult] = await Promise.allSettled([
+    db.select({ displayName: userProfiles.displayName }).from(userProfiles).where(eq(userProfiles.userId, userId)).limit(1),
+    accountName !== undefined
+      ? Promise.resolve(accountName)
+      : db.select({ name: users.name }).from(users).where(eq(users.id, userId)).limit(1).then(([row]) => decryptField(row?.name ?? null)),
+  ]);
+  const profileName = profileResult.status === 'fulfilled' ? profileResult.value[0]?.displayName ?? null : null;
+  const account = accountResult.status === 'fulfilled' ? accountResult.value : null;
+  return authorDisplayName(profileName, account) ?? 'Someone';
+}
+
