@@ -371,6 +371,19 @@ const serverTriggered = (userId: string): ConversationEventTriggeredBy => ({
 });
 
 /**
+ * A sent message as its client supplied it, minus any author it claims: who wrote a message is
+ * the server's to say (`userId` from the session, the name from `withEventAuthor`), never the
+ * sender's, or a collaborator could post under someone else's name.
+ */
+const withoutClaimedAuthor = (message: UIMessage): UIMessage => {
+  const claimed = { ...message } as UIMessage & { userId?: unknown; userName?: unknown; userAccountType?: unknown };
+  delete claimed.userId;
+  delete claimed.userName;
+  delete claimed.userAccountType;
+  return claimed;
+};
+
+/**
  * Minimal UIMessage for events when the caller has no full UIMessage.
  *
  * `source` rides along for the same reason `status` does: the broadcast is what
@@ -386,11 +399,19 @@ const buildEventMessage = (args: {
   uiMessage?: UIMessage;
   status: string;
   source?: string | null;
+  /**
+   * The row's author (`messages.userId`), when the writer knows it. Live clients tell the
+   * viewer's own messages from a collaborator's by this id, as a history read does; set after
+   * the client-supplied uiMessage is spread, so a sent message cannot name its own author.
+   */
+  userId?: string | null;
 }): UIMessage & { status?: string; createdAt?: Date; source?: string | null } => {
+  const author = args.userId !== undefined ? { userId: args.userId } : {};
   if (args.uiMessage) {
     return {
-      ...(args.uiMessage as UIMessage),
+      ...withoutClaimedAuthor(args.uiMessage),
       id: args.messageId,
+      ...author,
       status: args.status,
       source: args.source ?? null,
       createdAt: new Date(),
@@ -400,10 +421,35 @@ const buildEventMessage = (args: {
     id: args.messageId,
     role: args.role,
     parts: [{ type: 'text', text: args.content }],
+    ...author,
     status: args.status,
     source: args.source ?? null,
     createdAt: new Date(),
   } as unknown as UIMessage & { status?: string; createdAt?: Date; source?: string | null };
+};
+
+/**
+ * A user message's author display fields for its live event, as the history read gives them
+ * (`getMessagesForPage`: name decrypted, `users.accountType` for the AgentBadge). Best-effort:
+ * the event already names the author by `userId`, so a failed lookup only leaves the name off.
+ */
+const withEventAuthor = async <T extends UIMessage>(message: T, role: string, userId: string | null | undefined): Promise<T> => {
+  if (role !== 'user' || !userId) return message;
+  try {
+    const [author] = await db
+      .select({ name: users.name, accountType: users.accountType })
+      .from(users)
+      .where(eq(users.id, userId))
+      .limit(1);
+    if (!author) return message;
+    const nameOf = await decryptFieldValuesOnce([author.name]);
+    return { ...message, userName: nameOf(author.name), userAccountType: author.accountType };
+  } catch (error) {
+    loggers.ai.warn('messageRepository: event author lookup failed', {
+      error: error instanceof Error ? error.message : 'unknown',
+    });
+    return message;
+  }
 };
 
 const normalizeHook = async (
@@ -426,6 +472,8 @@ const emitAfterSave = (args: {
   existed: boolean;
   conversationCreated: boolean;
   eventMessage: UIMessage & { status?: string; createdAt?: Date };
+  /** The saved row's role and author: a user message's event carries its author's name too. */
+  author?: { role: string; userId: string | null };
 }): void => {
   const ctx = args.row ? emitContextFromRow(args.row, args.fallbackCtx.triggeredBy) : args.fallbackCtx;
   const lastMessageAt = args.row?.lastMessageAt ?? null;
@@ -442,7 +490,10 @@ const emitAfterSave = (args: {
       });
     }
     const emit = args.existed ? conversationEvents.messageUpdated : conversationEvents.messageCreated;
-    await emit.call(conversationEvents, ctx, args.eventMessage, lastMessageAt, {
+    const eventMessage = args.author
+      ? await withEventAuthor(args.eventMessage, args.author.role, args.author.userId)
+      : args.eventMessage;
+    await emit.call(conversationEvents, ctx, eventMessage, lastMessageAt, {
       // No conversations row → owner unknown → no directory room to target.
       skipDirectory: args.row === null,
     });
@@ -708,7 +759,9 @@ export const messageRepository = {
         // back on refresh. That is exactly what carrying the field was meant to
         // prevent.
         source: outcome.storedSource,
+        userId: args.userId,
       }),
+      author: { role: args.role, userId: args.userId },
       fallbackCtx: {
         conversationId: args.conversationId,
         rev: outcome.row?.rev ?? 0,
@@ -780,7 +833,9 @@ export const messageRepository = {
         // back on refresh. That is exactly what carrying the field was meant to
         // prevent.
         source: outcome.storedSource,
+        userId: args.userId,
       }),
+      author: { role: args.role, userId: args.userId },
       fallbackCtx: {
         conversationId: args.conversationId,
         rev: outcome.row?.rev ?? 0,
@@ -1014,7 +1069,7 @@ export const messageRepository = {
       const ctx = contextForMutation(row, args.conversationId, { kind: 'page', pageId: args.pageId }, args.legacyTriggeredBy);
       await conversationEvents.messageUpdated(
         ctx,
-        { ...uiMessage, id: args.messageId } as UIMessage,
+        await withEventAuthor({ ...uiMessage, id: args.messageId } as UIMessage, updated.role, updated.userId),
         row?.lastMessageAt ?? null,
         { skipDirectory: row === null },
       );
@@ -1104,7 +1159,7 @@ export const messageRepository = {
         ctx,
         // Spread like the page twin, not buildEventMessage: the event replaces
         // the message in place, so it must keep the row's own createdAt.
-        { ...uiMessage, id: args.messageId, source: updated.source } as UIMessage,
+        await withEventAuthor({ ...uiMessage, id: args.messageId, source: updated.source } as UIMessage, updated.role, updated.userId),
         row?.lastMessageAt ?? null,
         { skipDirectory: row === null },
       );

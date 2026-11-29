@@ -6,10 +6,21 @@ import userEvent from '@testing-library/user-event';
 import { MessageRenderer } from '../MessageRenderer';
 import { CompactMessageRenderer } from '../CompactMessageRenderer';
 import type { ConversationMessage } from '../message-types';
+import { forgetComposedHere, noteComposedHere } from '@/retained/stores/conversationMessages/composedHere';
 
+beforeEach(() => {
+  auth.user = { id: 'user-1', name: 'Test User' };
+  forgetComposedHere();
+  toastError.mockClear();
+});
+
+const auth = vi.hoisted(() => ({ user: { id: 'user-1', name: 'Test User' } as { id: string; name: string } | null }));
 vi.mock('@/retained/hooks/useAuth', () => ({
-  useAuth: () => ({ user: { id: 'user-1', name: 'Test User' } }),
+  useAuth: () => ({ user: auth.user }),
 }));
+
+const toastError = vi.hoisted(() => vi.fn());
+vi.mock('sonner', () => ({ toast: { error: toastError } }));
 
 vi.mock('@/retained/hooks/useSocket', () => ({
   useSocket: () => null,
@@ -18,6 +29,7 @@ vi.mock('@/retained/hooks/useSocket', () => ({
 const message = (overrides: Partial<ConversationMessage> = {}): ConversationMessage => ({
   id: 'msg-1',
   role: 'user',
+  userId: 'user-1',
   parts: [{ type: 'text', text: 'Thanks' }],
   createdAt: new Date(2026, 10, 29, 15, 7, 42),
   ...overrides,
@@ -64,7 +76,23 @@ describe.each(renderers)('%s — a user message', (_name, Renderer) => {
     expect(blocks[1]?.parentElement).toBe(blocks[0]?.parentElement);
   });
 
-  it('is still the viewer’s when the stored author id is theirs', () => {
+  it('is the viewer’s when this tab sent it, before the server names its author', () => {
+    noteComposedHere('msg-1');
+    const { container } = render(<Renderer message={message({ userId: undefined })} />);
+
+    expect(bubbleOf(container)?.classList.contains('bg-primary-soft')).toBe(true);
+    expect(screen.queryByTestId('message-sender')).not.toBeInTheDocument();
+  });
+
+  it('is not the viewer’s when a confirmed message arrives with no author and this tab did not send it', () => {
+    const { container } = render(<Renderer message={message({ userId: undefined })} />);
+
+    expect(bubbleOf(container)?.classList.contains('bg-primary-soft')).toBe(false);
+    expect(screen.getByTestId('message-sender')).toBeInTheDocument();
+  });
+
+  it('while auth loads, is never shown as someone else’s', () => {
+    auth.user = null;
     const { container } = render(<Renderer message={message({ userId: 'user-1', userName: 'Test User' })} />);
 
     expect(bubbleOf(container)?.classList.contains('bg-primary-soft')).toBe(true);
@@ -128,12 +156,14 @@ describe.each(renderers)('%s — the message menu', (_name, Renderer) => {
     expect(await screen.findByTestId('message-time')).toContainElement(screen.getByTestId('spoken-turn-glyph'));
   });
 
-  it('offers a reply no Edit', async () => {
+  it('offers a reply Edit too, as the old buttons did, and edits it in place', async () => {
     const { container } = render(<Renderer message={message({ role: 'assistant', parts: [{ type: 'text', text: 'Hello' }] })} {...handlers()} isLastAssistantMessage />);
     fireEvent.contextMenu(target(container)!);
 
     await screen.findByTestId('message-copy');
-    expect(menuItems()).toEqual(['Copy', 'Retry', 'Delete']);
+    expect(menuItems()).toEqual(['Copy', 'Edit', 'Retry', 'Delete']);
+    await userEvent.click(screen.getByTestId('message-edit'));
+    expect(await screen.findByRole('textbox')).toHaveValue('Hello');
   });
 
   it('offers a reply that changed things Undo changes from here, before Delete', async () => {
@@ -179,6 +209,64 @@ describe.each(renderers)('%s — the message menu', (_name, Renderer) => {
     await userEvent.click(await screen.findByTestId('message-copy'));
 
     expect(writeText).toHaveBeenCalledWith('quick');
+  });
+
+  it('ignores the word a right-click selects on its own (macOS), and copies the whole message', async () => {
+    const { container } = render(<Renderer message={message({ parts: [{ type: 'text', text: 'The quick brown fox' }] })} {...handlers()} />);
+    const menuTarget = target(container)!;
+    // Nothing selected when the right button goes down; the browser then selects the word under it.
+    fireEvent.pointerDown(menuTarget, { button: 2 });
+    fireEvent.mouseDown(menuTarget, { button: 2 });
+    const words = menuTarget.querySelector('p')!.firstChild!;
+    const range = document.createRange();
+    range.setStart(words, 4);
+    range.setEnd(words, 9);
+    window.getSelection()!.addRange(range);
+    fireEvent.contextMenu(menuTarget);
+    await userEvent.click(await screen.findByTestId('message-copy'));
+
+    expect(writeText).toHaveBeenCalledWith('The quick brown fox');
+  });
+
+  it('copies through the older route when the Clipboard API is missing (plain-HTTP on-prem)', async () => {
+    Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true });
+    let copied = '';
+    const execCommand = vi.fn(() => {
+      copied = (document.activeElement as HTMLTextAreaElement | null)?.value ?? '';
+      return true;
+    });
+    Object.defineProperty(document, 'execCommand', { value: execCommand, configurable: true });
+    const { container } = render(<Renderer message={message()} {...handlers()} />);
+    fireEvent.contextMenu(target(container)!);
+    await userEvent.click(await screen.findByTestId('message-copy'));
+
+    await waitFor(() => expect(execCommand).toHaveBeenCalledWith('copy'));
+    expect(copied).toBe('Thanks');
+    expect(toastError).not.toHaveBeenCalled();
+    expect(document.querySelector('textarea[aria-hidden="true"]')).toBeNull();
+  });
+
+  it('says it could not copy when both routes fail', async () => {
+    writeText.mockRejectedValue(new Error('NotAllowedError'));
+    Object.defineProperty(document, 'execCommand', { value: vi.fn(() => false), configurable: true });
+    const { container } = render(<Renderer message={message()} {...handlers()} />);
+    fireEvent.contextMenu(target(container)!);
+    await userEvent.click(await screen.findByTestId('message-copy'));
+
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith("Couldn't copy"));
+  });
+
+  it('leaves the browser’s menu on a link, so Open link in new tab and Copy link still work', async () => {
+    const { container } = render(<Renderer message={message({ parts: [{ type: 'text', text: 'See https://example.com/docs now' }] })} {...handlers()} />);
+    const link = target(container)!.querySelector('a')!;
+    const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 4, clientY: 4 });
+    link.dispatchEvent(event);
+
+    expect(event.defaultPrevented).toBe(false);
+    await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
+    // The words around the link still open ours.
+    fireEvent.contextMenu(target(container)!.querySelector('p')!);
+    expect(await screen.findByTestId('message-copy')).toBeInTheDocument();
   });
 
   it('edits from the menu, the bubble opening to its full width for the editor', async () => {

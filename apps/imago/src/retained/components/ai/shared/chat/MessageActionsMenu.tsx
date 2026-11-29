@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useRef } from 'react';
+import { toast } from 'sonner';
 import { Copy, Pencil, RotateCw, Trash2, Undo2 } from 'lucide-react';
 import {
   ContextMenu,
@@ -14,9 +15,9 @@ import { cn } from '@/retained/lib/utils';
 import { SpokenTurnGlyph } from './SpokenTurnGlyph';
 import { copyTextFor, messageMenuItems, messageTimeLabel } from './message-actions';
 import { menuTargetClass } from './message-bubble-class';
+import { copyText } from './copy-text';
 
 export interface MessageActionsMenuProps {
-  role: 'user' | 'assistant' | 'system';
   /** The message's whole text: what Copy takes when nothing inside it is selected. */
   text: string;
   createdAt?: Date;
@@ -32,8 +33,10 @@ export interface MessageActionsMenuProps {
   children: React.ReactNode;
 }
 
-/** The viewer's selection, when it lies wholly inside `element`. */
-const selectionInside = (element: HTMLElement | null): { selected: string; inside: boolean } => {
+type Selected = { readonly selected: string; readonly inside: boolean };
+
+/** The viewer's selection, and whether it lies wholly inside `element`. */
+const selectionIn = (element: HTMLElement | null): Selected => {
   const selection = typeof window === 'undefined' ? null : window.getSelection();
   if (!element || !selection || selection.isCollapsed) return { selected: '', inside: false };
   const inside = element.contains(selection.anchorNode) && element.contains(selection.focusNode);
@@ -41,12 +44,19 @@ const selectionInside = (element: HTMLElement | null): { selected: string; insid
 };
 
 /**
+ * What keeps the browser's own menu inside a message: a link ("Open link in new tab", "Copy link"),
+ * an image ("Save image as…") and a code block, whose text is often copied in part.
+ */
+const NATIVE_MENU_TARGETS = 'a, img, pre';
+const wantsNativeMenu = (event: React.SyntheticEvent): boolean =>
+  event.target instanceof Element && event.target.closest(NATIVE_MENU_TARGETS) !== null;
+
+/**
  * One message's actions, a right-click away (a long-press on touch, Shift+F10 or the Menu key
  * from the keyboard). There are no visible buttons. A message with no actions renders as a plain
- * block, so the browser's own menu stays.
+ * block, so the browser's own menu stays; so does a right-click on a link, an image or code.
  */
 export function MessageActionsMenu({
-  role,
   text,
   createdAt,
   editedAt,
@@ -60,10 +70,13 @@ export function MessageActionsMenu({
   children,
 }: MessageActionsMenuProps) {
   const target = useRef<HTMLDivElement>(null);
-  // Read when the menu opens: choosing Copy moves focus into the menu first.
-  const copyText = useRef(text);
+  // The selection as it stood when the right button went down. On a Mac the right-click itself
+  // selects the word under the pointer before `contextmenu` fires, and that is not something the
+  // viewer chose to copy.
+  const beforeRightClick = useRef<Selected | null>(null);
+  // Fixed when the menu opens: choosing Copy moves focus into the menu first.
+  const copyChoice = useRef(text);
   const items = messageMenuItems({
-    role,
     canEdit: onEdit !== undefined,
     canRetry: onRetry !== undefined,
     canUndo: onUndoFromHere !== undefined,
@@ -71,6 +84,10 @@ export function MessageActionsMenu({
   });
 
   if (items.length === 0) return <div className={className}>{children}</div>;
+
+  const noteSelection = (event: React.PointerEvent | React.MouseEvent) => {
+    if (event.button === 2) beforeRightClick.current = selectionIn(target.current);
+  };
 
   const openFromKeyboard = (event: React.KeyboardEvent<HTMLDivElement>) => {
     if (event.target !== event.currentTarget) return;
@@ -85,14 +102,18 @@ export function MessageActionsMenu({
     }));
   };
 
-  const copy = () => {
-    void navigator.clipboard?.writeText(copyText.current).catch(() => undefined);
+  const copy = (event: Event) => {
+    const menu = event.currentTarget instanceof HTMLElement ? event.currentTarget.parentElement : null;
+    void copyText(copyChoice.current, menu).then((copied) => {
+      if (!copied) toast.error("Couldn't copy");
+    });
   };
 
   return (
     <ContextMenu
       onOpenChange={(open) => {
-        if (open) copyText.current = copyTextFor({ ...selectionInside(target.current), whole: text });
+        if (open) copyChoice.current = copyTextFor({ ...(beforeRightClick.current ?? selectionIn(target.current)), whole: text });
+        beforeRightClick.current = null;
       }}
     >
       <ContextMenuTrigger asChild>
@@ -101,6 +122,19 @@ export function MessageActionsMenu({
           tabIndex={0}
           data-message-menu=""
           onKeyDown={openFromKeyboard}
+          onPointerDownCapture={(event) => {
+            noteSelection(event);
+            // A long-press on a link or image is the browser's, as a right-click on one is.
+            if (wantsNativeMenu(event)) event.stopPropagation();
+          }}
+          onMouseDownCapture={noteSelection}
+          onContextMenuCapture={(event) => {
+            // Stopped before Radix's own handler, and not default-prevented: the browser's menu opens.
+            if (wantsNativeMenu(event)) {
+              beforeRightClick.current = null;
+              event.stopPropagation();
+            }
+          }}
           className={cn(className, menuTargetClass)}
         >
           {children}

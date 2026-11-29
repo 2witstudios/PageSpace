@@ -22,6 +22,8 @@ export const senderNameClass = 'mb-0.5 flex max-w-[85%] items-center justify-end
 /**
  * A message that has a menu: focusable (Shift+F10 or the Menu key opens it), and on touch the
  * long-press opens the menu rather than iOS's callout or a text selection (Copy covers that).
+ * Links and images inside keep the callout: their long-press is the browser's, as their
+ * right-click is.
  */
 export const menuTargetClass =
-  'outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background [-webkit-touch-callout:none] pointer-coarse:select-none';
+  'outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background [-webkit-touch-callout:none] [&_:is(a,img)]:[-webkit-touch-callout:default] pointer-coarse:select-none';

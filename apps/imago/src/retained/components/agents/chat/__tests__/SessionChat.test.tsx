@@ -44,8 +44,12 @@ vi.mock('@/retained/lib/draft/draft.io', async (importOriginal) => ({
 }));
 // A pane's own attachments (classic's useImageAttachments) read the same fixture, so the composer wiring holds either way.
 vi.mock('@/retained/lib/ai/shared/hooks/useImageAttachments', () => ({ useImageAttachments: () => ({ attachments: imageState.attachments, addFiles: vi.fn(), removeFile: imageState.remove, getFilesForSend: () => imageState.files }) }));
+const sidebarContent = vi.hoisted(() => ({ props: null as Record<string, unknown> | null }));
 vi.mock('@/retained/components/layout/right-sidebar/ai-assistant/SidebarChatTab', () => ({
-  SidebarMessagesContent: () => <div data-testid="sidebar-messages-content" />,
+  SidebarMessagesContent: (props: Record<string, unknown>) => {
+    sidebarContent.props = props;
+    return <div data-testid="sidebar-messages-content" />;
+  },
 }));
 
 vi.mock('@/retained/components/ai/chat/input', () => ({
@@ -286,6 +290,21 @@ describe('SessionChat', () => {
     );
     expect(screen.getByTestId('chat-input').closest('.border-t')?.className).toContain(column);
     expect(screen.getByRole('log').closest('.max-w-imago-ground')).toBeNull();
+  });
+
+  it.each([
+    ['Imago’s column', { imagoComposer: { placeholder: 'Ask anything…' } }],
+    ['a console pane', { context: 'console' as const }],
+  ])('hands a read-only viewer no message actions in %s, Undo included', (_surface, props) => {
+    render(<SessionChat agent={agentFixture()} conversationId="conv-1" context="page" isReadOnly {...props} />);
+    const { handleEdit, handleDelete, handleRetry, handleUndoFromHere } = sidebarContent.props ?? {};
+    expect([handleEdit, handleDelete, handleRetry, handleUndoFromHere]).toEqual([undefined, undefined, undefined, undefined]);
+  });
+
+  it('hands an editor every message action', () => {
+    render(<SessionChat agent={agentFixture()} conversationId="conv-1" context="console" />);
+    const { handleEdit, handleDelete, handleRetry, handleUndoFromHere } = sidebarContent.props ?? {};
+    expect([handleEdit, handleDelete, handleRetry, handleUndoFromHere].every((handler) => typeof handler === 'function')).toBe(true);
   });
 
   it('leaves a docked chat’s composer full width', () => {

@@ -178,6 +178,8 @@ export interface InboxEventPayload {
   lastMessageAt?: string;
   lastMessagePreview?: string;
   lastMessageSender?: string;
+  /** users.accountType of a user sender; absent for an AI page sender (Agent Signup Phase 2c). */
+  lastMessageSenderAccountType?: string | null;
   unreadCount?: number;
   attachmentMeta?: AttachmentMeta | null;
   // thread_updated-only fields. Added inline (rather than as a discriminated
@@ -241,7 +243,8 @@ export interface ChatUserMessagePayload {
   message: import('ai').UIMessage;
   pageId: string;
   conversationId: string;
-  triggeredBy: { userId: string; displayName: string; browserSessionId: string };
+  /** `accountType` only for an agent sender, so a live agent-authored message gets its AgentBadge. */
+  triggeredBy: { userId: string; displayName: string; browserSessionId: string; accountType?: 'agent' };
 }
 // lib/websocket/socket-utils.ts#ChatMessageEditedPayload
 export interface ChatMessageEditedPayload {

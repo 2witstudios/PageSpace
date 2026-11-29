@@ -255,11 +255,11 @@ test('a message’s actions are a right-click away, and an edit made there is st
   await expect(mine.getByTestId('message-sender')).toHaveCount(0);
   await expect(mine.getByRole('button')).toHaveCount(0);
 
-  // A reply's menu: Copy and Retry, never Edit.
+  // A reply's menu: Copy, Edit (as the old buttons offered) and Retry.
   await said(page, 'assistant').getByText(/pong/).click({ button: 'right' });
   await expect(page.getByTestId('message-copy')).toBeVisible();
+  await expect(page.getByTestId('message-edit')).toBeVisible();
   await expect(page.getByTestId('message-retry')).toBeVisible();
-  await expect(page.getByTestId('message-edit')).toHaveCount(0);
   await page.keyboard.press('Escape');
 
   // The viewer's message: its time, Copy, Edit and Delete; Edit opens the editor in place.

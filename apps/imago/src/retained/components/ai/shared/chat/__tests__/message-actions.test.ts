@@ -7,27 +7,27 @@ const every = { canEdit: true, canRetry: true, canUndo: true, canDelete: true } 
 describe('messageMenuItems', () => {
   test('the viewer’s own message with every action', () => {
     assert({
-      given: 'a user message that can be edited, retried, undone from and deleted',
+      given: 'a message that can be edited, retried, undone from and deleted',
       should: 'offer Copy, Edit, Retry, Undo changes from here, then Delete, in that order',
-      actual: messageMenuItems({ role: 'user', ...every }),
+      actual: messageMenuItems({ ...every }),
       expected: ['copy', 'edit', 'retry', 'undo', 'delete'],
     });
   });
 
-  test('a reply never offers Edit', () => {
+  test('a reply offers Edit too', () => {
     assert({
       given: 'an assistant message with an edit handler',
-      should: 'leave Edit out',
-      actual: messageMenuItems({ role: 'assistant', ...every }),
-      expected: ['copy', 'retry', 'undo', 'delete'],
+      should: 'offer Edit as the old buttons did, in the same order',
+      actual: messageMenuItems({ ...every, canRetry: false }),
+      expected: ['copy', 'edit', 'undo', 'delete'],
     });
   });
 
   test('only what the message supports', () => {
     assert({
-      given: 'a user message that can only be edited and deleted',
+      given: 'a message that can only be edited and deleted',
       should: 'offer Copy, Edit and Delete',
-      actual: messageMenuItems({ role: 'user', canEdit: true, canRetry: false, canUndo: false, canDelete: true }),
+      actual: messageMenuItems({ canEdit: true, canRetry: false, canUndo: false, canDelete: true }),
       expected: ['copy', 'edit', 'delete'],
     });
   });
@@ -36,7 +36,7 @@ describe('messageMenuItems', () => {
     assert({
       given: 'a message with no actions at all',
       should: 'offer no custom menu, so the browser’s own one stays',
-      actual: messageMenuItems({ role: 'user', canEdit: false, canRetry: false, canUndo: false, canDelete: false }),
+      actual: messageMenuItems({ canEdit: false, canRetry: false, canUndo: false, canDelete: false }),
       expected: [],
     });
   });

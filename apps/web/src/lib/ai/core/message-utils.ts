@@ -686,7 +686,7 @@ export async function convertGlobalAssistantMessageToUIMessage(dbMessage: Global
 
     try {
       const structured = await reconstructFromStructuredContent(dbMessage, parsed);
-      return { ...structured, status: dbMessage.status } as ExtendedUIMessage;
+      return { ...structured, userId: dbMessage.userId, status: dbMessage.status } as ExtendedUIMessage;
     } catch (error) {
       loggers.ai.error('Failed to reconstruct structured global assistant message content', error as Error, { messageId: dbMessage.id });
       return {
@@ -696,6 +696,7 @@ export async function convertGlobalAssistantMessageToUIMessage(dbMessage: Global
         createdAt: dbMessage.createdAt,
         editedAt: dbMessage.editedAt,
         messageType: dbMessage.messageType || 'standard',
+        userId: dbMessage.userId,
         status: dbMessage.status,
       } as ExtendedUIMessage;
     }
@@ -711,6 +712,7 @@ export async function convertGlobalAssistantMessageToUIMessage(dbMessage: Global
     createdAt: dbMessage.createdAt,
     editedAt: dbMessage.editedAt,
     messageType: dbMessage.messageType || 'standard',
+    userId: dbMessage.userId,
     status: dbMessage.status,
   } as ExtendedUIMessage;
 }

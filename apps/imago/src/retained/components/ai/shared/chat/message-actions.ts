@@ -6,7 +6,6 @@
 export type MessageMenuItem = 'copy' | 'edit' | 'retry' | 'undo' | 'delete';
 
 export type MessageCapabilities = {
-  readonly role: 'user' | 'assistant' | 'system';
   readonly canEdit: boolean;
   readonly canRetry: boolean;
   readonly canUndo: boolean;
@@ -14,15 +13,15 @@ export type MessageCapabilities = {
 };
 
 /**
- * The menu's items, in order. Copy is always there because the menu replaces the browser's own;
- * Edit is for the viewer's own words only. A message with no action at all gets no menu (an empty
- * list), so a read-only viewer keeps the browser's menu.
+ * The menu's items, in order. Copy is always there because the menu replaces the browser's own.
+ * Edit is offered on a reply as on the viewer's words, as the old buttons did. A message with no
+ * action at all gets no menu (an empty list), so a read-only viewer keeps the browser's menu.
  */
-export const messageMenuItems = ({ role, canEdit, canRetry, canUndo, canDelete }: MessageCapabilities): readonly MessageMenuItem[] => {
+export const messageMenuItems = ({ canEdit, canRetry, canUndo, canDelete }: MessageCapabilities): readonly MessageMenuItem[] => {
   if (!canEdit && !canRetry && !canUndo && !canDelete) return [];
   return [
     'copy',
-    ...(canEdit && role === 'user' ? (['edit'] as const) : []),
+    ...(canEdit ? (['edit'] as const) : []),
     ...(canRetry ? (['retry'] as const) : []),
     ...(canUndo ? (['undo'] as const) : []),
     ...(canDelete ? (['delete'] as const) : []),

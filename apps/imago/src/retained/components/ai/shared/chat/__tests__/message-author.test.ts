@@ -1,6 +1,7 @@
-import { describe, test } from 'vitest';
+import { beforeEach, describe, test } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { isOwnMessage, withRemoteAuthor } from '../message-author';
+import { forgetComposedHere, noteComposedHere } from '@/retained/stores/conversationMessages/composedHere';
 import type { ConversationMessage } from '../message-types';
 
 const said = (overrides: Partial<ConversationMessage> = {}): ConversationMessage => ({
@@ -11,6 +12,8 @@ const said = (overrides: Partial<ConversationMessage> = {}): ConversationMessage
 }) as ConversationMessage;
 
 describe('isOwnMessage', () => {
+  beforeEach(forgetComposedHere);
+
   test('a stored message by the viewer', () => {
     assert({
       given: 'a user message whose author id is the viewer',
@@ -30,11 +33,21 @@ describe('isOwnMessage', () => {
   });
 
   test('a turn composed in this tab', () => {
+    noteComposedHere('m1');
     assert({
-      given: 'a user message with no author field at all (the optimistic send this tab just made)',
+      given: 'a user message with no author field that this tab sent (its optimistic send)',
       should: 'be the viewer’s own',
       actual: isOwnMessage(said(), 'u-me'),
       expected: true,
+    });
+  });
+
+  test('a message with no author that this tab did not send', () => {
+    assert({
+      given: 'a confirmed user message with no author field, from an event this tab did not send',
+      should: 'not be presumed the viewer’s',
+      actual: isOwnMessage(said(), 'u-me'),
+      expected: false,
     });
   });
 
@@ -49,10 +62,10 @@ describe('isOwnMessage', () => {
 
   test('the viewer is not known yet', () => {
     assert({
-      given: 'a stored message by someone and no signed-in viewer id',
-      should: 'not claim it as the viewer’s',
+      given: 'a stored message by someone, while auth is still loading (no viewer id)',
+      should: 'not call it someone else’s yet, so the viewer’s own words never flash under a stranger’s name',
       actual: isOwnMessage(said({ userId: 'u-ada' }), undefined),
-      expected: false,
+      expected: true,
     });
   });
 
@@ -79,12 +92,21 @@ describe('withRemoteAuthor', () => {
     });
   });
 
-  test('a broadcast that already names its author', () => {
+  test('a broadcast whose message claims another name', () => {
     assert({
-      given: 'a broadcast message that already has a userName',
-      should: 'keep that name and still stamp the id',
+      given: 'a broadcast message carrying a userName of its own (client-supplied)',
+      should: 'name the sender the server says sent it',
       actual: withRemoteAuthor(named, { userId: 'u-ada', displayName: 'Ada' }),
-      expected: { ...broadcast, userName: 'Ada L.', userId: 'u-ada' },
+      expected: { ...broadcast, userName: 'Ada', userId: 'u-ada' },
+    });
+  });
+
+  test('an agent’s broadcast send', () => {
+    assert({
+      given: 'a broadcast whose sender is an agent account',
+      should: 'mark it an agent author, so it gets its AgentBadge live',
+      actual: withRemoteAuthor(broadcast, { userId: 'agent-1', displayName: 'Support', accountType: 'agent' }),
+      expected: { ...broadcast, userId: 'agent-1', userName: 'Support', userAccountType: 'agent' },
     });
   });
 });

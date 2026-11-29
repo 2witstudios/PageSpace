@@ -1133,8 +1133,14 @@
     .m-0 {
       margin: calc(var(--spacing) * 0);
     }
+    .m-1 {
+      margin: calc(var(--spacing) * 1);
+    }
     .m-5 {
       margin: calc(var(--spacing) * 5);
+    }
+    .m-500 {
+      margin: calc(var(--spacing) * 500);
     }
     .-mx-1 {
       margin-inline: calc(var(--spacing) * -1);
@@ -8427,6 +8433,11 @@
     .touch\:opacity-100 {
       &:where([data-pointer='coarse'] *) {
         opacity: 100%;
+      }
+    }
+    .\[\&_\:is\(a\,img\)\]\:\[-webkit-touch-callout\:default\] {
+      & :is(a,img) {
+        -webkit-touch-callout: default;
       }
     }
     .\[\&_\[cmdk-group-heading\]\]\:px-2 {

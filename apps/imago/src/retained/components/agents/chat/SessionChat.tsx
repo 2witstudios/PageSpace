@@ -283,7 +283,7 @@ export function SessionChatView({
               handleEdit={!isReadOnly ? chat.handleEdit : undefined}
               handleDelete={!isReadOnly ? chat.handleDelete : undefined}
               handleRetry={!isReadOnly ? chat.handleRetry : undefined}
-              handleUndoFromHere={(messageId) => setUndoMessageId(messageId)}
+              handleUndoFromHere={!isReadOnly ? (messageId) => setUndoMessageId(messageId) : undefined}
               lastAssistantMessageId={chat.lastAssistantMessageId}
               lastUserMessageId={chat.lastUserMessageId}
               displayIsStreaming={chat.displayIsStreaming}

@@ -6,6 +6,7 @@ import {
   extractToolResults,
   convertDbMessageToUIMessage,
   sanitizeMessagesForModel,
+  convertGlobalAssistantMessageToUIMessage,
 } from '../message-utils';
 
 /** Helper to build a UIMessage with typed parts */
@@ -313,5 +314,27 @@ describe('convertDbMessageToUIMessage — the author account type', () => {
     const structured = JSON.stringify({ textParts: ['hi'], partsOrder: [{ index: 0, type: 'text' }], originalContent: 'hi' });
     expect(userIdOf(await convertDbMessageToUIMessage(row('hi', 'human')))).toBe('u1');
     expect(userIdOf(await convertDbMessageToUIMessage(row(structured, 'human')))).toBe('u1');
+  });
+});
+
+// The global assistant's history names its author too: Imago calls a message the viewer's own by
+// this id, and presumes nothing of a message without one.
+describe('convertGlobalAssistantMessageToUIMessage — the author id', () => {
+  const row = (content: string) => ({
+    id: 'g1',
+    userId: 'u1',
+    role: 'user',
+    content,
+    toolCalls: null,
+    toolResults: null,
+    createdAt: new Date('2026-01-01T00:00:00Z'),
+    isActive: true,
+  });
+  const userIdOf = (m: UIMessage) => (m as { userId?: string | null }).userId;
+
+  it('should carry the author\'s user id on both paths', async () => {
+    const structured = JSON.stringify({ textParts: ['hi'], partsOrder: [{ index: 0, type: 'text' }], originalContent: 'hi' });
+    expect(userIdOf(await convertGlobalAssistantMessageToUIMessage(row('hi')))).toBe('u1');
+    expect(userIdOf(await convertGlobalAssistantMessageToUIMessage(row(structured)))).toBe('u1');
   });
 });

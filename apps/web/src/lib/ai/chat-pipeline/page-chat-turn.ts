@@ -15,6 +15,7 @@
  * strategy, is enumerated in `handle-chat-turn.ts`'s divergence table.
  */
 
+import { isAgentAccount } from '@pagespace/lib/auth/agent/display-name';
 import { NextResponse } from 'next/server';
 import {
   streamText,
@@ -1134,7 +1135,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
           message: userMessage,
           pageId: chatId!,
           conversationId: conversationId!,
-          triggeredBy: { userId: userId!, displayName: user?.name ?? 'Someone', browserSessionId },
+          triggeredBy: { userId: userId!, displayName: user?.name ?? 'Someone', browserSessionId, ...(isAgentAccount(user?.accountType) ? { accountType: 'agent' as const } : {}) },
         }).catch(() => {});
       }
 
@@ -1938,7 +1939,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
           message: userMessage,
           pageId: chatId,
           conversationId: conversationId!,
-          triggeredBy: { userId: userId!, displayName, browserSessionId },
+          triggeredBy: { userId: userId!, displayName, browserSessionId, ...(isAgentAccount(user?.accountType) ? { accountType: 'agent' as const } : {}) },
         }).catch(() => {});
       }
     }

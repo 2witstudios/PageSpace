@@ -76,7 +76,7 @@ export interface SidebarMessagesContentProps {
   handleEdit?: (messageId: string, newContent: string) => Promise<void>;
   handleDelete?: (messageId: string) => Promise<void>;
   handleRetry?: () => Promise<void>;
-  handleUndoFromHere: (messageId: string) => void;
+  handleUndoFromHere?: (messageId: string) => void;
   lastAssistantMessageId: string | undefined;
   lastUserMessageId: string | undefined;
   displayIsStreaming: boolean;

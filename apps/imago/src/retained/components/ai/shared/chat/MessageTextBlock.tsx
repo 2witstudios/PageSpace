@@ -81,14 +81,13 @@ export const MessageTextBlock: React.FC<MessageTextBlockProps> = React.memo(({
   );
   // While editing there is no menu: the editor's own Save and Cancel are the actions.
   const actions = editing ? {} : {
-    onEdit: user ? onEdit : undefined,
+    onEdit,
     onDelete,
     onRetry,
     onUndoFromHere,
   };
   const block = (
     <MessageActionsMenu
-      role={role}
       text={content}
       createdAt={createdAt}
       editedAt={editedAt}
