@@ -101,6 +101,7 @@ import {
   buildVolatileTurnContext,
   appendTurnContextToLastUserMessage,
   withCacheBreakpoints,
+  withSystemCacheBreakpoint,
 } from '@/lib/ai/core/prompt-assembly';
 import { prepareHistoryForModel, finishModelRequest, agentLoopPrepareStep } from '@/lib/ai/core/context-assembly';
 import {
@@ -1238,8 +1239,10 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
             return streamText({
             model,
             // Stable system prompt — volatile sections removed; stays byte-identical
-            // across turns so provider prefix caches are not invalidated.
-            system: finalSystemPrompt,
+            // across turns so provider prefix caches are not invalidated. It carries
+            // its own breakpoint so a turn's first request reads tools+system from
+            // cache; the last-message breakpoint sits on bytes that never recur.
+            system: withSystemCacheBreakpoint(finalSystemPrompt),
             messages: cachedMessages,
             tools: finalTools,
             // hasToolCall on the pause tools is documentation: ask_user has no

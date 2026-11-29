@@ -135,6 +135,7 @@ import {
   buildVolatileTurnContext,
   appendTurnContextToLastUserMessage,
   withCacheBreakpoints,
+  withSystemCacheBreakpoint,
 } from '@/lib/ai/core/prompt-assembly';
 import { prepareHistoryForModel, finishModelRequest, agentLoopPrepareStep } from '@/lib/ai/core/context-assembly';
 import { getAgentMemoryContext, buildAgentMemorySection } from '@/lib/ai/core/agent-memory';
@@ -2047,8 +2048,10 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
               return streamText({
               model,
               // Stable system prompt — no volatile sections; stays byte-identical
-              // across turns so provider prefix caches survive per request.
-              system: systemPrompt,
+              // across turns so provider prefix caches survive per request. It carries
+              // its own breakpoint so a turn's first request reads tools+system from
+              // cache; the last-message breakpoint sits on bytes that never recur.
+              system: withSystemCacheBreakpoint(systemPrompt),
               messages: cachedMessages,
               tools: filteredTools,
               // hasToolCall(ASK_USER_TOOL_NAME) is documentation: ask_user has no
