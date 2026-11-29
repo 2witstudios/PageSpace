@@ -118,16 +118,33 @@ export const planReadSlot = (plan: Pick<SpriteWorkerInstallPlan, 'endedMarker' |
     `printf 'quiet=%s\\n' "$(( $(date +%s) - \${last:-0} ))"`,
   ].join('; ');
 
-/** Replaces the lease with `next` (empty frees the slot) only if it still reads `expected`; prints `won` or `lost`. */
-export const planSwapSlotLease = (expected: string, next: string): string => {
+/**
+ * Replaces the lease with `next` (empty frees the slot) only if it still
+ * reads `expected` — and, given `quietAtLeastSeconds`, only if the session
+ * has still been quiet that long, checked under the same lock, so a reaper
+ * never drains a session that was instructed after it looked. Prints `won`
+ * or `lost`.
+ */
+export const planSwapSlotLease = (
+  expected: string,
+  next: string,
+  { quietAtLeastSeconds, heartbeat }: { readonly quietAtLeastSeconds?: number; readonly heartbeat?: string } = {},
+): string => {
   if (!LEASE_VALUE.test(expected) || !LEASE_VALUE.test(next)) throw new Error('lease values must be well formed');
+  if (quietAtLeastSeconds !== undefined && (!Number.isInteger(quietAtLeastSeconds) || quietAtLeastSeconds < 0 || heartbeat === undefined)) {
+    throw new Error('a quiet guard needs a whole number of seconds and the heartbeat file');
+  }
   const write = next === '' ? `rm -f ${SPRITE_SLOT_LEASE}` : `printf '%s' "${next}" > ${SPRITE_SLOT_LEASE}.tmp && mv ${SPRITE_SLOT_LEASE}.tmp ${SPRITE_SLOT_LEASE}`;
+  const quiet =
+    quietAtLeastSeconds === undefined
+      ? ''
+      : ` && [ $(( $(date +%s) - $(stat -c %Y ${heartbeat} ${SPRITE_SLOT_LEASE} 2>/dev/null | sort -n | tail -1) )) -ge ${quietAtLeastSeconds} ]`;
   return [
     `mkdir -p ${SPRITE_WORKER_HOME}`,
     `exec 9>>${SPRITE_WORKER_HOME}/.lease.lock`,
     'flock -w 10 9',
     `cur=$(cat ${SPRITE_SLOT_LEASE} 2>/dev/null || true)`,
-    `if [ "$cur" = "${expected}" ]; then ${write} && echo won; else echo lost; fi`,
+    `if [ "$cur" = "${expected}" ]${quiet}; then ${write} && echo won; else echo lost; fi`,
   ].join(' && ');
 };
 

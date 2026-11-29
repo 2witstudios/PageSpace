@@ -220,7 +220,11 @@ export const createSpritesBrowserSubstrate = ({
 
   /** Compare-and-set on a slot's lease; `true` when this call changed it. */
   /** Only the last line counts: a login shell may print before the script does. */
-  const swapLease = async (name: string, expected: string, next: string): Promise<boolean> => (await run(name, planSwapSlotLease(expected, next))).split('\n').pop()?.trim() === 'won';
+  const swapLease = async (name: string, expected: string, next: string, quietAtLeastSeconds?: number): Promise<boolean> =>
+    (await run(name, planSwapSlotLease(expected, next, quietAtLeastSeconds === undefined ? {} : { quietAtLeastSeconds, heartbeat: plan.heartbeat })))
+      .split('\n')
+      .pop()
+      ?.trim() === 'won';
 
   /** Installs this bundle's worker and Chromium unless already there. Idempotent; one install at a time per Sprite. */
   const ensureInstalled = async (sprite: SpriteHandle): Promise<void> => {
@@ -320,11 +324,16 @@ export const createSpritesBrowserSubstrate = ({
     return slot?.sprite === null || slot === undefined ? null : sessionFor(key.sessionId, slot.sprite, clock());
   };
 
-  /** Empties a slot whose lease reads `lease`: mark it draining (so no one claims it meanwhile), empty it, free it. */
-  const drain = async (slot: ObservedSlot, sessionId: string): Promise<boolean> => {
+  /**
+   * Empties a slot whose lease reads `lease`: mark it draining (so no one claims it meanwhile), empty it, free it.
+   * `onlyIfQuiet` (the reaper) re-checks under the lease lock that the session is still quiet, unless it ended itself.
+   */
+  const drain = async (slot: ObservedSlot, sessionId: string, onlyIfQuiet = false): Promise<boolean> => {
     if (slot.sprite === null) return false;
     const draining = formatSlotLease({ state: 'drain', sessionId, takenAt: clock() });
-    if (!(await swapLease(slot.name, slot.lease, draining))) return false;
+    const ended = slot.observation.kind === 'held' && slot.observation.ended;
+    const guard = onlyIfQuiet && !ended ? Math.ceil(reclaimAfterIdleMs / 1000) : undefined;
+    if (!(await swapLease(slot.name, slot.lease, draining, guard))) return false;
     await empty(slot.sprite);
     await swapLease(slot.name, draining, '');
     return true;
@@ -351,7 +360,7 @@ export const createSpritesBrowserSubstrate = ({
       if (sprite === null) continue;
       const slot = await observeSprite(name, sprite).catch(() => null);
       if (slot === null || slot.observation.kind !== 'held' || !isSlotAbandoned(slot.observation, reclaimAfterIdleMs)) continue;
-      if (await drain(slot, slot.observation.lease.sessionId).catch(() => false)) emptied += 1;
+      if (await drain(slot, slot.observation.lease.sessionId, true).catch(() => false)) emptied += 1;
     }
     return emptied;
   };

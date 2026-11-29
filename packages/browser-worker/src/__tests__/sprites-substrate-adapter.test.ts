@@ -79,9 +79,10 @@ const fakePlatform = ({ installFails = false } = {}) => {
       state.status = 'running';
       const ok = (stdout: string) => ({ exitCode: 0, stdout });
       if (script.includes('flock')) {
-        const match = /if \[ "\$cur" = "([^"]*)" \]; then (?:rm -f|printf '%s' "([^"]*)")/.exec(script)!;
+        const match = /if \[ "\$cur" = "([^"]*)" \](?: && \[ .* -ge (\d+) \])?; then (?:rm -f|printf '%s' "([^"]*)")/.exec(script)!;
         if (state.lease !== match[1]) return ok('lost\n');
-        state.lease = match[2] ?? '';
+        if (match[2] !== undefined && (now - state.lastActivity) / 1000 < Number(match[2])) return ok('lost\n');
+        state.lease = match[3] ?? '';
         state.lastActivity = now;
         return ok('won\n');
       }
@@ -336,6 +337,28 @@ describe('createSpritesBrowserSubstrate', () => {
       should: 'wake and empty only the orphan',
       actual: { emptied, holders: [holder(platform, 0), holder(platform, 1)], profiles: [0, 1].map((n) => platform.sprites.get(slot(n))!.profiles) },
       expected: { emptied: 1, holders: ['', 'bws_live'], profiles: [0, 1] },
+    });
+  });
+
+  it('does not reap a session that was instructed after the reaper looked', async () => {
+    const platform = fakePlatform();
+    const substrate = substrateOn(platform, 1);
+    const live = await substrate.provision(spec('bws_late'));
+    platform.advance(RECLAIM);
+    const reapingShell: SpriteShell = {
+      ...platform.shell,
+      run: async (name, script) => {
+        // The session is instructed between the reaper's read and its locked swap.
+        if (script.includes('flock') && script.includes('"drain ')) await live.send({ method: 'POST', path: '/control', headers: {}, body: 'instruction' });
+        return platform.shell.run(name, script);
+      },
+    };
+    const emptied = await substrateOn(platform, 1, reapingShell).reap!();
+    assert({
+      given: 'a session quiet past the reclaim time that is instructed just before the reaper swaps its lease',
+      should: 'leave it: the locked swap re-checks quiet time',
+      actual: { emptied, holder: holder(platform, 0), worker: platform.sprites.get(slot(0))!.worker?.sessionId },
+      expected: { emptied: 0, holder: 'bws_late', worker: 'bws_late' },
     });
   });
 });
