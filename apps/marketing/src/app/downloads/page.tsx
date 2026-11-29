@@ -177,7 +177,8 @@ export default function DownloadsPage() {
                   <h3 className="font-semibold mb-1">Automatic Updates</h3>
                   <p className="text-sm text-muted-foreground">
                     PageSpace automatically updates in the background. You&#39;ll always have the latest features
-                    and security fixes without any manual intervention.
+                    and security fixes without any manual intervention. On Windows, use the installer for automatic
+                    updates; the portable build doesn&#39;t update itself, so download each new version by hand.
                   </p>
                 </div>
               </div>
