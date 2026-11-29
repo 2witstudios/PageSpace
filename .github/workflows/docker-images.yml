@@ -197,6 +197,13 @@ jobs:
             ${{ matrix.service == 'admin' && format('SENTRY_ORG={0}', secrets.SENTRY_ORG) || '' }}
             ${{ matrix.service == 'admin' && format('SENTRY_PROJECT={0}', secrets.SENTRY_PROJECT_ADMIN) || '' }}
 
+  # STAGING TIER, GATED on the STAGING_ENABLED repo variable (same pattern as
+  # CREDENTIAL_PLANE_ENABLED / ADMIN_DB_MIGRATIONS_ENABLED): the pagespace-web-staging
+  # Fly app, its isolated database and the fly-staging GitHub environment must exist
+  # before this can run, so with the variable unset these two jobs are skipped and
+  # prod deploys exactly as before. Ops flips it to 'true' after the PageSpace-Deploy
+  # runbook (fly/FLY.md, "Staging Environment"); from then on a failed staging
+  # migration or smoke test blocks the prod deploy (see deploy-fly's `if`).
   deploy-staging:
     name: Deploy to Staging
     needs: [build-and-push, ci]
@@ -206,7 +213,7 @@ jobs:
     permissions:
       contents: read
       packages: read
-    if: github.ref == 'refs/heads/master' && inputs.build_only != true
+    if: github.ref == 'refs/heads/master' && inputs.build_only != true && vars.STAGING_ENABLED == 'true'
 
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
@@ -269,6 +276,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+    if: vars.STAGING_ENABLED == 'true'
 
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
@@ -283,7 +291,17 @@ jobs:
     needs: [build-and-push, ci, smoke-test]
     runs-on: ubuntu-latest
     environment: fly-production
-    if: github.ref == 'refs/heads/master' && inputs.build_only != true
+    # `needs` includes smoke-test, which is SKIPPED while STAGING_ENABLED is unset — and
+    # a skipped need would skip this job too, so the result checks are spelled out.
+    # Fail closed: with staging enabled, prod runs only on a smoke-test success; with it
+    # disabled, only on the skip that the disabled gate produces. build-and-push and ci
+    # must still have succeeded either way; !cancelled() keeps a cancelled run inert.
+    if: >-
+      !cancelled()
+      && github.ref == 'refs/heads/master' && inputs.build_only != true
+      && needs.build-and-push.result == 'success' && needs.ci.result == 'success'
+      && (needs.smoke-test.result == 'success'
+          || (vars.STAGING_ENABLED != 'true' && needs.smoke-test.result == 'skipped'))
     env:
       # Read by scripts/deploy/deploy-fly-service.sh: when a billing-cutover snapshot
       # exists for an app, deploy with its config and restore its drained fleet.
