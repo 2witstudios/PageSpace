@@ -172,6 +172,64 @@ describe('GET /api/health', () => {
     });
   });
 
+  describe('unexpected (non-database) errors', () => {
+    const request = new Request('https://example.com/api/health', { method: 'GET' });
+
+    it('given a diagnostics helper throws repeatedly while the database is connected, should keep returning 200 with a JSON body', async () => {
+      mockExecute.mockResolvedValue([{ '1': 1 }]);
+      mockGetPoolStats.mockImplementation(() => {
+        throw new Error('pool stats unavailable');
+      });
+
+      const responses = [await GET(request), await GET(request), await GET(request), await GET(request)];
+      const last = await responses[3].json();
+
+      expect({
+        statuses: responses.map((r) => r.status),
+        status: last.status,
+        database: last.checks.database,
+        pool: last.pool,
+        error: last.error,
+      }).toEqual({
+        statuses: [200, 200, 200, 200],
+        status: 'degraded',
+        database: 'connected',
+        pool: { total: 0, idle: 0, waiting: 0 },
+        error: 'Health check failed unexpectedly',
+      });
+    });
+
+    it('given monitoring status throws, should fall back instead of throwing again from the catch path', async () => {
+      mockExecute.mockResolvedValue([{ '1': 1 }]);
+      mockGetMonitoringIngestStatus.mockImplementation(() => {
+        throw new Error('monitoring config unreadable');
+      });
+
+      const response = await GET(request);
+      const body = await response.json();
+
+      expect({ status: response.status, monitoring: body.checks.monitoring, database: body.checks.database }).toEqual({
+        status: 200,
+        monitoring: 'misconfigured',
+        database: 'connected',
+      });
+    });
+
+    it('given a sustained database outage AND a diagnostics throw, should still return 503 and report the database disconnected', async () => {
+      mockExecute.mockRejectedValue(new Error('Connection refused'));
+      mockGetPoolStats.mockImplementation(() => {
+        throw new Error('pool stats unavailable');
+      });
+
+      await GET(request);
+      await GET(request);
+      const response = await GET(request);
+      const body = await response.json();
+
+      expect({ status: response.status, database: body.checks.database }).toEqual({ status: 503, database: 'disconnected' });
+    });
+  });
+
   describe('monitoring status', () => {
     it('given monitoring is active, should report healthy with monitoring active', async () => {
       mockExecute.mockResolvedValue([{ '1': 1 }]);
