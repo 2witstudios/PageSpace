@@ -38,6 +38,7 @@ import {
   MessagesSquare,
   Monitor,
   Moon,
+  PanelLeft,
   PanelLeftClose,
   PanelLeftOpen,
   PanelRightClose,
@@ -47,7 +48,6 @@ import {
   Send,
   Settings,
   Share2,
-  Sparkles,
   Sun,
   Square,
   SquareTerminal,
@@ -79,7 +79,6 @@ export const icons = {
   folder: Folder,
   page: FileText,
   plus: Plus,
-  sparkle: Sparkles,
   send: Send,
   share: Share2,
   grid: LayoutGrid,
@@ -100,7 +99,6 @@ export const icons = {
   monitor: Monitor,
   // The spine's drive tools and bell (IMC-1.4).
   activity: Activity,
-  agents: Sparkles,
   workflows: Workflow,
   members: Users,
   bell: Bell,
@@ -128,6 +126,8 @@ export const icons = {
   // The Files pane's filter field (IMC-1.8).
   filter: ListFilter,
   // The v3.2 column controls (IMC-1.6): Close/Show sidebar, Collapse Imago.
+  // The phone heads' Open sidebar, which opens the drawer of sections.
+  panelLeft: PanelLeft,
   panelLeftClose: PanelLeftClose,
   panelLeftOpen: PanelLeftOpen,
   panelRightClose: PanelRightClose,

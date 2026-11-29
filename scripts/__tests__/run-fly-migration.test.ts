@@ -65,10 +65,10 @@ for arg in "$@"; do
   prev="$arg"
 done
 case "$url" in
-  https://api.machines.dev/v1/apps/pagespace-web/machines/${MACHINE_ID})
+  "https://api.machines.dev/v1/apps/$EXPECTED_APP/machines/${MACHINE_ID}")
     cp "${stateResponsePath}" "$outfile"
     printf '200' ;;
-  https://api.machines.dev/v1/apps/pagespace-web/machines)
+  "https://api.machines.dev/v1/apps/$EXPECTED_APP/machines")
     printf '[{"id":"0ther0000000","name":"other"},{"id":"${MACHINE_ID}","name":"%s"}]' "$(grep -o 'migrations-[0-9]*' "${callsPath}" | head -1)" ;;
   *) exit 2 ;;
 esac
@@ -80,10 +80,12 @@ afterEach(() => {
   rmSync(binDir, { recursive: true, force: true });
 });
 
-function runScript() {
-  return spawnSync(SCRIPT, ['pagespace-web', 'ghcr.io/2witstudios/pagespace-migrate', 'sha-abc1234'], {
+function runScript(app = 'pagespace-web') {
+  return spawnSync(SCRIPT, [app, 'ghcr.io/2witstudios/pagespace-migrate', 'sha-abc1234'], {
     env: {
       ...process.env,
+      // Read by the fake curl: any Machines API call outside this app is rejected.
+      EXPECTED_APP: app,
       PATH: `${binDir}:${process.env.PATH}`,
       FLY_API_TOKEN: 'fake-token',
       DIAGNOSTICS_DIR: join(binDir, 'diagnostics'),
@@ -187,5 +189,25 @@ describe('run-fly-migration.sh — machine exit-code handling', { timeout: 120_0
     expect(result.status).not.toBe(0);
     expect(result.stderr).toContain('could not parse machine ID');
     expect(readFileSync(callsPath, 'utf-8')).toContain(`flyctl machine destroy ${MACHINE_ID} --app pagespace-web --force`);
+  });
+
+  it('given a non-default app (staging), should read logs from and destroy the machine in THAT app, never prod', () => {
+    writeFileSync(
+      stateResponsePath,
+      JSON.stringify({
+        id: MACHINE_ID,
+        state: 'stopped',
+        events: [{ type: 'exit', timestamp: 1, request: { exit_event: { exited_at: '2026-10-15T18:40:30.498Z', exit_code: 0 } } }],
+      })
+    );
+
+    const result = runScript('pagespace-web-staging');
+    const calls = readFileSync(callsPath, 'utf-8');
+
+    expect({
+      status: result.status,
+      destroyedInStaging: calls.includes(`flyctl machine destroy ${MACHINE_ID} --app pagespace-web-staging --force`),
+      touchedProd: /--app pagespace-web( |$)/m.test(calls),
+    }).toEqual({ status: 0, destroyedInStaging: true, touchedProd: false });
   });
 });

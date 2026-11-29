@@ -52,7 +52,10 @@ import {
   listSessions,
   listSessionConversationsBulk,
   MAX_ACTIVE_SESSIONS_PER_OWNER,
+  agentDefaultEnvId,
+  isOwnHomeDrive,
   provisionSessionSandbox,
+  spawnAutoSession,
   spawnSession,
   toSessionDTOWithEnv,
   type AgentSessionListFilter,
@@ -79,7 +82,21 @@ const LOCAL_BIND_REFUSAL_STATUS = {
   revoked: 409,
   not_connected: 409,
   substrate_unsupported: 409,
+  // The machine's state as PageSpace configured it (GA wave 1): allowed
+  // to bind, but its server policy permits no operation. 409, not 403 — the
+  // actor is not refused, the environment is not ready.
+  no_server_ops: 409,
 } as const satisfies Record<LocalEnvRefusal, number>;
+
+/**
+ * The one bind refusal worth spelling out. It states the FACT and names the
+ * API field; it does not point at a settings page, because none exists yet —
+ * wave 3 of the GA container builds it and restores the pointer then (Codex
+ * P1 on #2582: a message must not direct a person to a page that is not there).
+ */
+const NO_SERVER_OPS_MESSAGE =
+  'This environment\'s owner has not allowed it to run anything yet, so a session in it could do nothing. '
+  + 'Only the owner can change that, under Drive settings → Environments (/dashboard/{driveId}/settings/environments): turn on Read files, Write files or Run commands for the machine.';
 
 /**
  * The `canPrincipalViewPage` gate every agent-permission check in this route
@@ -292,9 +309,7 @@ function applyAgentDefaultEnv(
   envIdWasProvided: boolean,
   agent: Pick<AiAgent, 'sandboxEnabled' | 'defaultEnvId'>,
 ): string | null {
-  if (!envIdWasProvided && envId === null && agent.sandboxEnabled && agent.defaultEnvId) {
-    return agent.defaultEnvId;
-  }
+  if (!envIdWasProvided && envId === null) return agentDefaultEnvId(agent);
   return envId;
 }
 export async function POST(request: Request) {
@@ -544,7 +559,13 @@ export async function POST(request: Request) {
     name = nextUniqueSessionName(baseLabel, existingNames);
   }
 
-  const spawned = await spawnSession({ actor, driveId, envId, name });
+  // Home is the default for a caller that named no env (and got no agent
+  // default above) in a driveless or own-Home-drive spawn — see `spawnAutoSession`.
+  const defaultsToHome =
+    !envIdWasProvided && envId === null && (driveId === null || (await isOwnHomeDrive(auth.userId, driveId)));
+  const spawned = defaultsToHome
+    ? await spawnAutoSession({ actor, driveId, env: 'home', name })
+    : await spawnSession({ actor, driveId, envId, name });
   if (!spawned.ok) {
     if (spawned.reason === 'session_limit_reached') {
       // The atomic backstop caught what the pre-check above missed — a
@@ -571,7 +592,11 @@ export async function POST(request: Request) {
         riskScore: 0.4,
       });
       return NextResponse.json(
-        { error: 'This environment refused the session', reason: spawned.reason, refusal: spawned.refusal },
+        {
+          error: spawned.refusal === 'no_server_ops' ? NO_SERVER_OPS_MESSAGE : 'This environment refused the session',
+          reason: spawned.reason,
+          refusal: spawned.refusal,
+        },
         { status: LOCAL_BIND_REFUSAL_STATUS[spawned.refusal] },
       );
     }

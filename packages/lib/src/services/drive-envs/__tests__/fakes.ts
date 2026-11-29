@@ -13,7 +13,8 @@
  */
 
 import type { DriveEnvRecord, DriveEnvStore, DriveEnvLocalRecord } from '../drive-envs-store';
-import { envStampColumns } from '../drive-envs-store';
+import { envStampColumns, HOME_ENV_FALLBACK_NAME, HOME_ENV_NAME } from '../drive-envs-store';
+import { nextUniqueSessionName } from '../../../agent-workspaces/session-contract';
 
 export { makeSpriteHost } from '../../agent-workspaces/__tests__/fakes';
 
@@ -29,6 +30,9 @@ export function makeEnvRecord(over: Partial<DriveEnvRecord> = {}): DriveEnvRecor
     driveId: DRIVE_ID,
     name: 'staging',
     createdBy: 'user-1',
+    // Default OFF — the absence of a value is never a grant (leaf A).
+    visibleToGlobalAssistant: false,
+    isHome: false,
     spriteKey: null,
     sandboxId: null,
     spriteInstanceId: null,
@@ -56,7 +60,13 @@ export function makeLocalRecord(over: Partial<DriveEnvLocalRecord> = {}): DriveE
     machineKeyFingerprint: null,
     serverKeyId: null,
     capabilities: null,
-    serverPolicy: { ops: [], checkpoint: false },
+    daemonEpoch: null,
+    // A MINTED row always carries the dialog's explicit policy (GA wave 1);
+    // the column's deny-all default is the backstop for a row some path
+    // forgot. Tests that want the backstop set `{ ops: [] }` explicitly.
+    serverPolicy: { ops: ['fs_read', 'fs_write', 'exec'], checkpoint: false },
+    /** Pinned by `pinMachineKey` at enrolment (hardening B); NULL before that, exactly as the column is. */
+    ownerCredentials: null,
     bindPolicy: 'owner',
     enrollmentCodeHash: null,
     enrollmentCodeExpiresAt: null,
@@ -68,6 +78,8 @@ export function makeLocalRecord(over: Partial<DriveEnvLocalRecord> = {}): DriveE
     lastSeenAt: null,
     enrolledAt: null,
     revokedAt: null,
+    pausedAt: null,
+    pauseOwedAt: null,
     createdAt: NOW,
     updatedAt: NOW,
     ...over,
@@ -88,6 +100,16 @@ export interface FakeDriveEnvStore {
   calls: { deleteIfUnoccupied: number; requestTeardown: number; stampSpriteTornDown: number };
 }
 
+/** Which drives a user owns or has accepted membership of — the fake's stand-in for the members join. */
+const driveMemberships = new Map<string, Set<string>>();
+
+/** Declare a user as a member of a drive, for `listSpriteEnvsInUserDrives`. */
+export function grantDriveMembership(userId: string, driveId: string): void {
+  const drives = driveMemberships.get(userId) ?? new Set<string>();
+  drives.add(driveId);
+  driveMemberships.set(userId, drives);
+}
+
 export function makeDriveEnvStore(seed: DriveEnvRecord[] = [], now: () => Date = () => NOW): FakeDriveEnvStore {
   const rows = new Map<string, DriveEnvRecord>();
   for (const row of seed) rows.set(row.id, row);
@@ -97,6 +119,14 @@ export function makeDriveEnvStore(seed: DriveEnvRecord[] = [], now: () => Date =
   const ownedEnvs = new Map<string, number>();
   const calls = { deleteIfUnoccupied: 0, requestTeardown: 0, stampSpriteTornDown: 0 };
   let minted = 0;
+  /**
+   * The per-drive advisory lock `ensureHomeEnv` takes, modelled as a promise
+   * chain: each call waits for the previous one on the same drive to settle,
+   * and an `await` sits INSIDE the critical section, so a fake that dropped
+   * the lock would let two first uses interleave and both mint — the
+   * concurrency test is meaningful against it.
+   */
+  const homeLocks = new Map<string, Promise<unknown>>();
 
   /** The `(driveId, name)` unique index, modelled — a duplicate is an ANSWER, not a throw. */
   function nameTaken(driveId: string, name: string, exceptId?: string): boolean {
@@ -156,14 +186,18 @@ export function makeDriveEnvStore(seed: DriveEnvRecord[] = [], now: () => Date =
       return [...local.values()].filter((sibling) => sibling.driveId === driveId);
     },
 
-    async pinMachineKey({ envId, machinePublicKey, machineKeyFingerprint, serverKeyId, enrollmentCodeHash, now: at }) {
+    async listLocalByOwner(ownerId) {
+      return [...local.values()].filter((sibling) => sibling.ownerId === ownerId).flatMap((sibling) => { const env = rows.get(sibling.envId); return env ? [{ env, local: sibling }] : []; });
+    },
+
+    async pinMachineKey({ envId, machinePublicKey, machineKeyFingerprint, serverKeyId, ownerCredentials, enrollmentCodeHash, now: at }) {
       const sibling = local.get(envId);
       // The real store's compare-and-set: only a pending, unrevoked row with an
       // unconsumed code — still the code that was VERIFIED — may be enrolled,
       // and enrolling consumes the code.
       if (!sibling || sibling.enrolledAt !== null || sibling.enrollmentCodeUsedAt !== null || sibling.revokedAt !== null) return false;
       if (sibling.enrollmentCodeHash !== enrollmentCodeHash) return false;
-      local.set(envId, { ...sibling, machinePublicKey, machineKeyFingerprint, serverKeyId, enrolledAt: at, enrollmentCodeUsedAt: at, enrollmentCodeHash: null, updatedAt: at });
+      local.set(envId, { ...sibling, machinePublicKey, machineKeyFingerprint, serverKeyId, ownerCredentials, enrolledAt: at, enrollmentCodeUsedAt: at, enrollmentCodeHash: null, updatedAt: at });
       return true;
     },
 
@@ -194,10 +228,10 @@ export function makeDriveEnvStore(seed: DriveEnvRecord[] = [], now: () => Date =
       return true;
     },
 
-    async recordHello({ envId, capabilities, now: at }) {
+    async recordHello({ envId, capabilities, daemonEpoch, now: at }) {
       const sibling = local.get(envId);
       if (!sibling || sibling.enrolledAt === null || sibling.revokedAt !== null) return false;
-      local.set(envId, { ...sibling, capabilities, lastSeenAt: at, updatedAt: at });
+      local.set(envId, { ...sibling, capabilities, daemonEpoch, lastSeenAt: at, updatedAt: at });
       return true;
     },
 
@@ -214,6 +248,97 @@ export function makeDriveEnvStore(seed: DriveEnvRecord[] = [], now: () => Date =
       if (!sibling || sibling.revokedAt !== null) return false;
       local.set(envId, { ...sibling, revokedAt: at, updatedAt: at });
       return true;
+    },
+
+    async setPaused({ envId, ownerId, paused, now: at }) {
+      const sibling = local.get(envId);
+      // The real store's CAS predicate, verbatim: owner AND not revoked; Stop keeps the first stamp.
+      if (!sibling || sibling.ownerId !== ownerId || sibling.revokedAt !== null) return false;
+      if (paused && sibling.pausedAt !== null) return true;
+      // Resume clears `pausedAt` only; the owed marker waits for the machine's ack.
+      local.set(envId, paused ? { ...sibling, pausedAt: at, pauseOwedAt: at, updatedAt: at } : { ...sibling, pausedAt: null, updatedAt: at });
+      return true;
+    },
+
+    async clearPauseOwed({ envId, pausedAt }) {
+      const sibling = local.get(envId);
+      if (!sibling || sibling.pauseOwedAt?.getTime() !== pausedAt.getTime()) return false;
+      local.set(envId, { ...sibling, pauseOwedAt: null });
+      return true;
+    },
+
+    async listSpriteEnvsInUserDrives(userId) {
+      // The real store's predicate, modelled: Sprite substrate, in a drive the
+      // user owns or has ACCEPTED membership of. The fake has no membership
+      // table, so `driveMemberships` is the seam the tests drive it through.
+      return [...rows.values()].filter(
+        (row) => row.substrate === 'sprite' && (driveMemberships.get(userId)?.has(row.driveId) ?? false),
+      );
+    },
+
+    async listVisibleToGlobalAssistantByOwner(ownerId) {
+      // The real store's predicate, verbatim: the caller OWNS the machine, it
+      // is not revoked, AND the env is visible to the global assistant.
+      const out: Array<{ env: DriveEnvRecord; local: DriveEnvLocalRecord }> = [];
+      for (const sibling of local.values()) {
+        const row = rows.get(sibling.envId);
+        if (!row) continue;
+        if (sibling.ownerId !== ownerId || sibling.revokedAt !== null || !row.visibleToGlobalAssistant) continue;
+        out.push({ env: row, local: sibling });
+      }
+      return out;
+    },
+
+    async setGlobalAssistantVisibility({ envId, ownerId, visible, now: at }) {
+      // The real store's CAS predicate, verbatim: the env exists, the SIBLING's
+      // owner is the caller, and it is not revoked. The column lives on the env
+      // row; the owner lives on the sibling.
+      const row = rows.get(envId);
+      const sibling = local.get(envId);
+      if (!row || !sibling || sibling.ownerId !== ownerId || sibling.revokedAt !== null) return false;
+      rows.set(envId, { ...row, visibleToGlobalAssistant: visible, updatedAt: at });
+      return true;
+    },
+
+    async setServerPolicy({ envId, ownerId, serverPolicy, now: at }) {
+      const sibling = local.get(envId);
+      // The real store's CAS predicate, verbatim: owner AND not revoked.
+      if (!sibling || sibling.ownerId !== ownerId || sibling.revokedAt !== null) return false;
+      local.set(envId, { ...sibling, serverPolicy: { ops: [...serverPolicy.ops], checkpoint: serverPolicy.checkpoint }, updatedAt: at });
+      return true;
+    },
+
+    async ensureHomeEnv({ driveId, createdBy, now: at }) {
+      const previous = homeLocks.get(driveId) ?? Promise.resolve();
+      const run = previous.then(async () => {
+        const existing = [...rows.values()].find((row) => row.driveId === driveId && row.isHome);
+        // Yield inside the critical section — see `homeLocks`.
+        await Promise.resolve();
+        if (existing) return existing;
+        const named = [...rows.values()].find((row) => row.driveId === driveId && row.name === HOME_ENV_NAME);
+        if (named && named.substrate === 'sprite') {
+          const adopted = { ...named, isHome: true, updatedAt: at };
+          rows.set(named.id, adopted);
+          return adopted;
+        }
+        minted += 1;
+        const row = makeEnvRecord({
+          id: `env-${minted}`,
+          driveId,
+          name: named
+            ? nextUniqueSessionName(HOME_ENV_FALLBACK_NAME, [...rows.values()].filter((row) => row.driveId === driveId).map((row) => row.name))
+            : HOME_ENV_NAME,
+          isHome: true,
+          createdBy,
+          storageLastBilledAt: at,
+          createdAt: at,
+          updatedAt: at,
+        });
+        rows.set(row.id, row);
+        return row;
+      });
+      homeLocks.set(driveId, run.catch(() => undefined));
+      return run;
     },
 
     async rename({ envId, name, now: at }) {

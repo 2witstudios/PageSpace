@@ -2,6 +2,7 @@ import React from 'react';
 
 import { TASK_TOOL_NAMES } from '../useAggregatedTasks';
 import { ASK_USER_TOOL_NAME } from '@/lib/ai/tools/ask-user-tools';
+import { REQUEST_ENV_APPROVAL_TOOL_NAME } from '@/lib/ai/tools/env-approval-tools';
 import { RichContentRenderer } from './RichContentRenderer';
 import { RichDiffRenderer } from './RichDiffRenderer';
 import { PageTreeRenderer, type TreeItem } from './PageTreeRenderer';
@@ -18,7 +19,7 @@ import type { FormatOpInput, RegionInput, RuleInput } from '@/lib/ai/tools/sheet
 import { AgentConfigRenderer, type AgentConfigData } from './AgentConfigRenderer';
 import { ModelListRenderer, type ModelListProvider } from './ModelListRenderer';
 import { WebFetchRenderer } from './WebFetchRenderer';
-import { HttpRequestRenderer, type HttpRequestToolOutput } from './HttpRequestRenderer';
+import { HttpRequestRenderer, SshCommandRenderer, type HttpRequestToolOutput, type SshCommandToolOutput } from './HttpRequestRenderer';
 import { TaskStatusRenderer } from './TaskStatusRenderer';
 import { CalendarEventRenderer, type CalendarEventData } from './calendar/CalendarEventRenderer';
 import { CalendarEventListRenderer } from './calendar/CalendarEventListRenderer';
@@ -228,6 +229,7 @@ export const SPECIAL_HANDLED_TOOLS: Set<string> = new Set<string>([
   ...TASK_TOOL_NAMES,
   'ask_agent',
   ASK_USER_TOOL_NAME,
+  REQUEST_ENV_APPROVAL_TOOL_NAME,
   'generate_image',
 ]);
 
@@ -431,9 +433,10 @@ export const toolRenderers: Record<string, ToolRenderer> = {
         />
       );
     }
+    // A sandbox file filed into the drive (to.kind "new_file_page") CREATED a page, and says so.
     return (
       <ActionResultRenderer
-        actionType="update"
+        actionType={parsedOutput.created === true ? 'create' : 'update'}
         success={copied}
         title={(parsedOutput.title as string | undefined) ?? (parsedOutput.path as string | undefined)}
         pageId={parsedOutput.pageId as string | undefined}
@@ -916,6 +919,7 @@ export const toolRenderers: Record<string, ToolRenderer> = {
   http_request: ({ parsedInput, parsedOutput }) => (
     <HttpRequestRenderer method={parsedInput?.method as string | undefined} url={parsedInput?.url as string | undefined} output={parsedOutput as HttpRequestToolOutput} />
   ),
+  ssh_exec: ({ parsedInput, parsedOutput }) => <SshCommandRenderer command={parsedInput?.command as string | undefined} output={parsedOutput as SshCommandToolOutput} />,
   web_fetch: ({ parsedInput, parsedOutput }) => {
     if (parsedOutput.success === false) return null;
     const url = (parsedOutput.url as string | undefined) ?? (parsedInput?.url as string | undefined);
@@ -1373,6 +1377,45 @@ export const toolRenderers: Record<string, ToolRenderer> = {
       .filter(Boolean)
       .join('\n');
     return <RichContentRenderer title="Bash" content={content} />;
+  },
+
+  /**
+   * The environment DIRECTORY. Worth a rich renderer rather than raw JSON
+   * because this is the one place a person can see WHICH of their machines the
+   * assistant can currently reach — and, by its absence, which they have not
+   * switched on. The label is what a person recognises; the id is shown because
+   * it is what the next call will name, so a wrong one is legible here too.
+   */
+  list_environments: ({ parsedOutput }) => {
+    const environments = parsedOutput?.environments;
+    if (!Array.isArray(environments)) return null;
+    const rows = environments
+      .map((entry) => {
+        const row = entry as { id?: unknown; label?: unknown; substrate?: unknown; kind?: unknown };
+        if (typeof row.label !== 'string' || typeof row.id !== 'string') return null;
+        // User language, never the code token. The epic's naming rule is
+        // explicit: the user noun is "environment", `sprite` is an internal
+        // substrate value, and "machine" is reserved for Fly Machines — so a
+        // cloud env must never render as "staging (sprite)".
+        const where =
+          row.kind === 'conversation'
+            ? 'this conversation'
+            : row.substrate === 'local'
+              ? 'your computer'
+              : row.substrate === 'sprite'
+                ? 'cloud'
+                : '';
+        return `${row.label}${where ? ` (${where})` : ''}\n  ${row.id}`;
+      })
+      .filter((row): row is string => row !== null);
+    if (rows.length === 0) return null;
+    const notice = typeof parsedOutput?.notice === 'string' ? parsedOutput.notice : null;
+    return (
+      <RichContentRenderer
+        title={`Environments (${rows.length})`}
+        content={[rows.join('\n'), notice].filter(Boolean).join('\n\n')}
+      />
+    );
   },
 
   find: ({ parsedInput, output }) => {

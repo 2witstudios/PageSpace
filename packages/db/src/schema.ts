@@ -54,6 +54,7 @@ export * from './schema/ai-compaction';
 export * from './schema/custom-domains';
 export * from './schema/incidents';
 export * from './schema/data-subject-requests';
+export * from './schema/content-safety';
 export * from './schema/oauth';
 export * from './schema/form-targets';
 export * from './schema/machine-sprite-reclaims';
@@ -66,9 +67,12 @@ export * from './schema/agent-workspaces';
 export * from './schema/agent-workspace-nodes';
 export * from './schema/drive-envs';
 export * from './schema/drive-env-local';
+export * from './schema/drive-env-grant-audit';
+export * from './schema/drive-env-approvals';
 export * from './schema/dev-preview-services';
 export * from './schema/dev-preview-grants';
 export * from './schema/agent-account-grant-nonces';
+export * from './schema/agent-identities';
 export * from './schema/organizations';
 export * from './schema/org-guest-holds';
 export * from './schema/agent-accounts';
@@ -130,6 +134,7 @@ import * as aiCompaction from './schema/ai-compaction';
 import * as customDomains from './schema/custom-domains';
 import * as incidents from './schema/incidents';
 import * as dataSubjectRequests from './schema/data-subject-requests';
+import * as contentSafety from './schema/content-safety';
 import * as oauth from './schema/oauth';
 import * as formTargets from './schema/form-targets';
 import * as machineSpriteReclaims from './schema/machine-sprite-reclaims';
@@ -142,9 +147,12 @@ import * as agentWorkspaces from './schema/agent-workspaces';
 import * as agentWorkspaceNodes from './schema/agent-workspace-nodes';
 import * as driveEnvs from './schema/drive-envs';
 import * as driveEnvLocal from './schema/drive-env-local';
+import * as driveEnvGrantAudit from './schema/drive-env-grant-audit';
+import * as driveEnvApprovals from './schema/drive-env-approvals';
 import * as devPreviewServices from './schema/dev-preview-services';
 import * as devPreviewGrants from './schema/dev-preview-grants';
 import * as agentAccountGrantNonces from './schema/agent-account-grant-nonces';
+import * as agentIdentities from './schema/agent-identities';
 import * as orgs from './schema/organizations';
 import * as orgGuestHolds from './schema/org-guest-holds';
 import * as agentAccounts from './schema/agent-accounts';
@@ -207,6 +215,7 @@ export const schema = {
   ...customDomains,
   ...incidents,
   ...dataSubjectRequests,
+  ...contentSafety,
   ...oauth,
   ...formTargets,
   ...machineSpriteReclaims,
@@ -219,9 +228,12 @@ export const schema = {
   ...agentWorkspaceNodes,
   ...driveEnvs,
   ...driveEnvLocal,
+  ...driveEnvGrantAudit,
+  ...driveEnvApprovals,
   ...devPreviewServices,
   ...devPreviewGrants,
   ...agentAccountGrantNonces,
+  ...agentIdentities,
   ...orgs,
   ...orgGuestHolds,
   ...agentAccounts,

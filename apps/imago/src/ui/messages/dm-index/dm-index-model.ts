@@ -1,8 +1,5 @@
-// The /dm index's view of the viewer's conversations and the people they can
-// message: pure functions over what apps/web answers, so the pane and the
-// ground draw the same rows the tests check.
-
-import type { DirectThread } from '../message-model/message';
+// The DM ground's people the viewer can message: pure functions over what
+// apps/web answers, so the ground draws the same rows the tests check.
 
 /** One person GET /api/users/messageable lists (apps/web's MessageableUser, the fields the ground draws). */
 export type MessageableUserResponse = {
@@ -12,6 +9,8 @@ export type MessageableUserResponse = {
   readonly displayName: string | null;
   readonly image: string | null;
   readonly avatarUrl: string | null;
+  /** `users.accountType`: an agent's name is self-chosen, so the ground marks it from this, never the name. */
+  readonly accountType?: 'human' | 'agent';
 };
 
 export type MessageablePerson = {
@@ -19,6 +18,7 @@ export type MessageablePerson = {
   readonly name: string;
   readonly username: string | null;
   readonly avatarUrl: string | null;
+  readonly accountType?: 'human' | 'agent';
 };
 
 /** The name a person is drawn with: display name, then name, then username. */
@@ -32,18 +32,5 @@ export const messageablePeopleFrom = (users: readonly MessageableUserResponse[])
     name: personNameOf(user),
     username: user.username,
     avatarUrl: user.avatarUrl ?? user.image,
+    ...(user.accountType !== undefined && { accountType: user.accountType }),
   }));
-
-/**
- * Whether a conversation matches the filter: the query, trimmed and case-folded,
- * is a substring of the other person's name or username. An empty query matches all.
- */
-export const matchesFilter = (thread: Pick<DirectThread, 'name' | 'username'>, query: string): boolean => {
-  const needle = query.trim().toLowerCase();
-  if (needle === '') return true;
-  return thread.name.toLowerCase().includes(needle) || (thread.username ?? '').toLowerCase().includes(needle);
-};
-
-/** The conversations that match the filter, in the order they came. */
-export const filterThreads = (threads: readonly DirectThread[], query: string): readonly DirectThread[] =>
-  threads.filter((thread) => matchesFilter(thread, query));

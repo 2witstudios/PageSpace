@@ -184,7 +184,6 @@
   --spacing-orb-row-overhang: 7px;
   --spacing-orb-glyph: 16px;
   --spacing-agent-picker: 340px;
-  --spacing-context-chip: 22px;
   --spacing-spend-strip: 28px;
   /* Imago on the ground centres its thread and composer (C-Files-Doc asd-wide). */
   --container-imago-ground: 760px;
@@ -199,14 +198,14 @@
   padding-right: env(safe-area-inset-right, 0px);
   padding-left: env(safe-area-inset-left, 0px);
 }
-/* The bottom bar runs its blue under the home indicator; its items stay 64px above it. */
-@utility phone-safe-bar {
-  box-sizing: content-box;
-  padding-bottom: max(4px, env(safe-area-inset-bottom, 0px));
-}
-/* A screen with no bottom bar (full-screen Imago) keeps its composer above the home indicator. */
+/* Nothing sits under a phone screen: it runs to the bottom edge, and what has to stay clear of the
+   home indicator (a composer, a scroll's end, the drawer's footer) pads itself by the inset. */
 @utility phone-safe-bottom {
   padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+/* The drawer runs full height from under the status bar; its rows start below it. */
+@utility phone-safe-top {
+  padding-top: env(safe-area-inset-top, 0px);
 }
 /* A bottom sheet's last row clears the home indicator; past 80% of the screen its rows scroll. */
 @utility phone-safe-sheet {
@@ -214,8 +213,17 @@
   overflow-y: auto;
   padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px));
 }
-@utility phone-safe-ask {
-  bottom: calc(var(--spacing-phone-ask-bottom) + env(safe-area-inset-bottom, 0px));
+/* The drawer slides in from the left edge; the global reduced-motion rule cuts it to nothing. */
+@keyframes phone-drawer-in {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+@utility phone-drawer-motion {
+  animation: phone-drawer-in 240ms var(--ease-pane);
 }
 
 /* Share in the page head (SPEC v3: outlined, 30px, radius 8, identical everywhere). The trigger
@@ -246,14 +254,18 @@
 }
 
 /* Responsive tiers (C-Resp-Tablet-Doc, C-Resp-Phone-Tree): the pane docks at 236px and Imago is a
-   340px sheet between 1024 and 1279; a phone has a 52px head, a 64px bottom bar and 44px rows. */
+   340px sheet between 1024 and 1279; a phone has a 52px head, 44px rows and 44px head controls, and
+   its sections live in a left drawer at most 328px wide. */
 @theme {
   --spacing-pane-overlay: 236px;
   --spacing-chat-overlay: 340px;
   --spacing-phone-head: 52px;
-  --spacing-phone-bar: 64px;
   --spacing-phone-row: 44px;
-  --spacing-phone-ask-bottom: 80px;
+  --spacing-phone-hit: 44px;
   --spacing-phone-tap: 38px;
   --spacing-phone-sheet-row: 48px;
+  --spacing-phone-drawer: min(328px, 85vw);
+  --spacing-phone-dot: 8px;
+  /* A drawer footer menu never runs past the screen, however narrow the drawer (85vw at 320px). */
+  --spacing-phone-menu: calc(100vw - 16px);
 }

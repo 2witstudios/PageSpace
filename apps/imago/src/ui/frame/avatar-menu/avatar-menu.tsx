@@ -5,7 +5,8 @@ import useSWR from 'swr';
 import { signOut } from '@/lib/auth/sign-out';
 import { FeedbackDialog } from '@/retained/components/shared/FeedbackDialog';
 import { ThemeSwitcher } from '../../components/theme-switcher/theme-switcher';
-import { CREDITS } from '../../chat/spend-strip/spend-strip-model';
+import { TextSizeSwitcher } from '../../components/text-size-switcher/text-size-switcher';
+import { useCreditBalance } from '@/retained/hooks/useCreditBalance';
 import { useDisclosure } from '../disclosure/use-disclosure';
 import { useVerifyEmail } from '../banners/verify-email-banner';
 import { creditsCardOf } from './avatar-menu-model';
@@ -47,11 +48,13 @@ export const profileFrom = (body: unknown): Profile => {
  * The avatar menu, bound to the viewer's profile, the credit balance, the page's theme, the
  * feedback dialog, the verify-email action and web's logout.
  * `active`: the account is open, so the avatar carries the spine's ring.
- * `more`: the phone bar's More item, which opens this same menu.
+ * `drawer`: the phone drawer's footer, which opens this same menu upwards.
  */
-export function AvatarMenu({ active = false, more }: { readonly active?: boolean; readonly more?: { readonly notifications: number } } = {}) {
+export function AvatarMenu({ active = false, drawer = false }: { readonly active?: boolean; readonly drawer?: boolean } = {}) {
   const { data } = useSWR<unknown>(ME);
-  const { data: creditsBody } = useSWR<unknown>(CREDITS);
+  // The live balance: /api/credits once, then each authoritative credits:updated push applied
+  // in place (and a refetch when the tab is shown again), so the card follows every turn.
+  const { balance } = useCreditBalance();
   const { open, setOpen, ref } = useDisclosure();
   const [signingOut, setSigningOut] = useState(false);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
@@ -76,14 +79,15 @@ export function AvatarMenu({ active = false, more }: { readonly active?: boolean
         onToggle: setOpen,
         onPick: () => setOpen(false),
         theme: <ThemeSwitcher />,
+        textSize: <TextSizeSwitcher />,
         onSignOut,
         signingOut,
-        credits: creditsCardOf(creditsBody),
+        credits: creditsCardOf(balance),
         onFeedback: () => setFeedbackOpen(true),
         verifyEmail: profile.emailVerified === false ? { onVerify: () => { setOpen(false); void resend(); } } : null,
         detailsRef: ref,
         active,
-        more,
+        drawer,
       })}
       <FeedbackDialog isOpen={feedbackOpen} onClose={() => setFeedbackOpen(false)} />
     </>

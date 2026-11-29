@@ -3,6 +3,7 @@
 import { useState, type ReactNode } from 'react';
 import { useSearchParams } from 'next/navigation';
 import useSWR from 'swr';
+import { withAgentMarker } from '@pagespace/lib/auth/agent/display-name';
 import { useApiClient } from '@/api/swr-provider';
 import type { ApiClient } from '@/api/client';
 import { cn } from '../../cn';
@@ -24,7 +25,13 @@ const operations = ['create', 'update', 'delete', 'move', 'restore', 'rollback']
 
 const rangeText: Readonly<Record<ActivityRange, string>> = { '24h': '24h', '7d': '7 days', '30d': '30 days' };
 
-type Actor = { readonly id: string; readonly name: string | null; readonly email: string };
+type Actor = {
+  readonly id: string;
+  readonly name: string | null;
+  readonly email: string;
+  /** The live account type; null for an erased actor (Agent Signup Phase 2c). */
+  readonly accountType?: string | null;
+};
 
 const fetchActors = async (client: ApiClient, driveId: string): Promise<readonly Actor[]> => {
   const body = await client.apiFetch<{ actors?: readonly Actor[] }>(
@@ -46,7 +53,7 @@ const labelClass = 'text-2xs font-medium text-ink-faint';
  * timeline reads the same state. On Home (`allDrives`) the timeline is the viewer's own activity
  * across every drive, so there is no one else to filter by.
  */
-export function ActivityPane({ driveId, close, variant, scope: scopeSwitch = null, allDrives = false }: ToolPaneProps & { readonly allDrives?: boolean }): ReactNode {
+export function ActivityPane({ driveId, scope: scopeSwitch = null, allDrives = false, ...chrome }: ToolPaneProps & { readonly allDrives?: boolean }): ReactNode {
   const queryDriveId = allDrives ? null : driveId;
   const client = useApiClient();
   const screen = useToolScreen(driveId, 'activity');
@@ -86,11 +93,10 @@ export function ActivityPane({ driveId, close, variant, scope: scopeSwitch = nul
   };
 
   return renderToolPane({
+    ...chrome,
     title: 'Activity',
     label: 'Filters',
-    close,
     scope: scopeSwitch,
-    variant,
     children: (
       <div className="flex flex-col gap-4 px-1 py-2">
         {renderToolScreenRow({ href: toolScreenHref(driveId, 'activity'), label: 'All activity', selected: screen.onScreen && searchParams.toString() === '' })}
@@ -104,7 +110,8 @@ export function ActivityPane({ driveId, close, variant, scope: scopeSwitch = nul
           >
             <option value="">Everyone</option>
             {actors.map((actor) => (
-              <option key={actor.id} value={actor.id}>{actor.name || actor.email}</option>
+              // An <option> holds plain text only, so an agent reads "Name (AI agent)".
+              <option key={actor.id} value={actor.id}>{withAgentMarker(actor.name || actor.email, actor.accountType)}</option>
             ))}
           </select>
         </div>}

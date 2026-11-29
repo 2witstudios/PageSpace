@@ -38,7 +38,15 @@ import { describe, it, expect } from 'vitest';
 import { getTableName, is } from 'drizzle-orm';
 import { PgTable } from 'drizzle-orm/pg-core';
 import * as dbSchema from '@pagespace/db/schema';
-import { EXPORTED_TABLES, EXCLUDED_TABLES, registeredTables } from './gdpr-export-coverage';
+import { getTableColumns } from 'drizzle-orm';
+import { agentIdentities } from '@pagespace/db/schema/agent-identities';
+import {
+  EXPORTED_TABLES,
+  EXCLUDED_TABLES,
+  registeredTables,
+  AGENT_IDENTITY_EXPORTED_COLUMNS,
+  AGENT_IDENTITY_WITHHELD_COLUMNS,
+} from './gdpr-export-coverage';
 import { buildNativeExportFiles } from './export-format';
 import type { AllUserData } from './gdpr-export';
 
@@ -60,7 +68,7 @@ const SCHEMA_TABLES = schemaTableNames();
  * the bundle test below rather than passing silently.
  */
 const EMPTY: AllUserData = {
-  profile: { id: 'u', name: 'n', email: 'e', image: null, timezone: null, createdAt: new Date(0), updatedAt: new Date(0) },
+  profile: { id: 'u', name: 'n', email: 'e', image: null, timezone: null, accountType: 'human', createdAt: new Date(0), updatedAt: new Date(0) },
   drives: [],
   pages: [],
   sheets: [],
@@ -85,9 +93,12 @@ const EMPTY: AllUserData = {
   streamState: [],
   contentTags: [],
   localEnvironments: [],
+  localEnvironmentActivity: [],
+  localEnvironmentApprovals: [],
   organizations: [],
   orgMembership: { memberships: [], departures: [], joinRequests: [], guestHolds: [] },
   wallet: { wallet: null, fundingLegs: [], spendOverrides: [] },
+  agentIdentity: [],
 };
 
 describe('GDPR export table coverage', () => {
@@ -177,6 +188,9 @@ describe('GDPR export table coverage', () => {
       agentAccounts: 'agent-accounts.json',
       streamState: 'stream-state.json',
       localEnvironments: 'local-environments.json',
+      localEnvironmentActivity: 'local-environment-activity.json',
+      localEnvironmentApprovals: 'local-environment-approvals.json',
+      agentIdentity: 'agent-identity.json',
       contentTags: 'content-tags.json',
       organizations: 'organizations.json',
       orgMembership: 'org-membership.json',
@@ -195,12 +209,43 @@ describe('GDPR export table coverage', () => {
     ).toEqual([]);
   });
 
+  it('exports agent_identities under agentIdentity, deciding every column: carried, or withheld with a reason', () => {
+    expect(EXPORTED_TABLES['agent_identities']).toBe('agentIdentity');
+    expect(EXCLUDED_TABLES['agent_identities']).toBeUndefined();
+
+    const schemaColumns = Object.keys(getTableColumns(agentIdentities)).sort();
+    const carried = [...AGENT_IDENTITY_EXPORTED_COLUMNS];
+    const withheld = Object.keys(AGENT_IDENTITY_WITHHELD_COLUMNS);
+    expect(carried.filter((c) => withheld.includes(c)), 'a column cannot be both carried and withheld').toEqual([]);
+    expect([...carried, ...withheld].sort(), 'every agent_identities column needs a decision').toEqual(schemaColumns);
+    for (const [column, reason] of Object.entries(AGENT_IDENTITY_WITHHELD_COLUMNS)) {
+      expect(reason.trim().length, `${column} withheld with no real reason`).toBeGreaterThan(40);
+    }
+  });
+
+  it('never carries the agent secret hash/prefix columns', () => {
+    for (const column of ['secretHash', 'secretPrefix']) {
+      expect(AGENT_IDENTITY_EXPORTED_COLUMNS, column).not.toContain(column);
+      expect(Object.keys(AGENT_IDENTITY_WITHHELD_COLUMNS), column).toContain(column);
+    }
+  });
+
   it('carries the agent-session tables whose loss motivated this guard', () => {
     // Regression pins. Named individually so a future edit that quietly moves
     // one into the exclusion list fails with the table, not a set difference.
     for (const table of ['agent_workspaces', 'agent_workspace_shells', 'ai_stream_sessions']) {
       expect(Object.keys(EXPORTED_TABLES), table).toContain(table);
     }
+  });
+
+  it('carries the local-environment tables the GA wave 3 CI run caught unregistered — as COLLECTORS, not exclusions', () => {
+    // Both are the subject's own personal data: what commands their agent ran on
+    // their machine, and what programs they approved. An Art 15 export that
+    // omits them is incomplete, so neither may ever move to the allowlist.
+    expect(EXPORTED_TABLES['drive_env_grant_audit']).toBe('localEnvironmentActivity');
+    expect(EXPORTED_TABLES['drive_env_approvals']).toBe('localEnvironmentApprovals');
+    expect(EXCLUDED_TABLES).not.toHaveProperty('drive_env_grant_audit');
+    expect(EXCLUDED_TABLES).not.toHaveProperty('drive_env_approvals');
   });
 
   it('reaches on Art 15 everything the Art 17 stream-state purge deletes', () => {

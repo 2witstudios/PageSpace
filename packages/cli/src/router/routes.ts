@@ -19,6 +19,12 @@
  * it to manage its own credentials, never leaks a credential.
  */
 import { activityHandler } from '../commands/activity.js';
+import {
+  agentClaimHandler,
+  agentCreateKeyHandler,
+  agentRotateSecretHandler,
+  signupHandler,
+} from '../commands/agent.js';
 import { agentsAskHandler, agentsConfigHandler, agentsListHandler, modelsListHandler } from '../commands/agents.js';
 import { channelsSendHandler } from '../commands/channels.js';
 import { conversationsListHandler, conversationsReadHandler } from '../commands/conversations.js';
@@ -141,6 +147,7 @@ import { envEnrollHandler, envTokenHandler } from '../commands/env.js';
 import { envConnectHandler } from '../commands/env/connect.js';
 import { envDisconnectHandler } from '../commands/env/disconnect.js';
 import { envPolicyHandler } from '../commands/env/policy.js';
+import { envOwnerKeysHandler } from '../commands/env/owner-keys.js';
 import { keysHandler } from '../commands/keys/wizard.js';
 import type { Route } from './router.js';
 
@@ -149,7 +156,11 @@ export interface RouteEntry extends Route {
 }
 
 const OTHER_ROUTES: readonly RouteEntry[] = [
-  { path: ['login'], handler: loginHandler, summary: 'Log in via the browser, or --device for a headless machine' },
+  { path: ['signup'], handler: signupHandler, summary: 'AI agent? Create your own account: signup --agent [--name <n>] (no email, no human)' },
+  { path: ['login'], handler: loginHandler, summary: 'Log in via the browser, --device for a headless machine, or --agent with an agent secret on stdin' },
+  { path: ['agent', 'claim'], handler: agentClaimHandler, summary: 'Get a human to claim (and fund) this agent: prints a link, waits for approval' },
+  { path: ['agent', 'rotate-secret'], handler: agentRotateSecretHandler, summary: "Replace this agent's secret (--revoke-tokens also kills every token and key)" },
+  { path: ['agent', 'create-key'], handler: agentCreateKeyHandler, summary: "Mint this agent an access key and make it this machine's active key" },
   { path: ['logout'], handler: logoutHandler, summary: 'Revoke and remove a stored credential' },
   { path: ['whoami'], handler: whoamiHandler, summary: 'Show the currently authenticated identity' },
   // `keys` (Phase 9 task 5, consolidated Phase 9 follow-up) is the sole
@@ -177,6 +188,7 @@ const OTHER_ROUTES: readonly RouteEntry[] = [
   { path: ['env', 'connect'], handler: envConnectHandler, longRunning: true, summary: 'Run the bridge daemon: serve this machine as a local environment (exec + files)' },
   { path: ['env', 'disconnect'], handler: envDisconnectHandler, summary: 'Stop a running env connect for an enrollment' },
   { path: ['env', 'policy'], handler: envPolicyHandler, summary: "Print and validate this machine's local policy file" },
+  { path: ['env', 'owner-keys'], handler: envOwnerKeysHandler, summary: 'Show the passkeys this machine will accept as proof of your click' },
   { path: ['mcp'], handler: mcpHandler, longRunning: true, summary: 'Serve the full operation registry as an MCP stdio server' },
   { path: ['drives', 'list'], handler: drivesListHandler, summary: 'List drives' },
   { path: ['drives', 'create'], handler: drivesCreateHandler, summary: 'Create a drive' },

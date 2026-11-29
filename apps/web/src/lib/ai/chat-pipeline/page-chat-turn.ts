@@ -33,6 +33,8 @@ import { resolveGenerationAdmission } from '@/lib/ai/core/generation-admission';
 import { mergeToolSets } from '@/lib/ai/core/tool-utils';
 import { finishTool, FINISH_TOOL_NAME } from '@/lib/ai/tools/finish-tool';
 import { askUserTools, ASK_USER_TOOL_NAME } from '@/lib/ai/tools/ask-user-tools';
+import { REQUEST_ENV_APPROVAL_TOOL_NAME } from '@/lib/ai/tools/env-approval-tools';
+import { withEnvApprovalTool } from '@/lib/ai/core/local-env-binding';
 import {
   extractClientAskUserResults,
   applyAskUserResultsToPageMessage,
@@ -72,6 +74,7 @@ import { actorFromAuth } from '../../auth/request-actor';
  * other.
  */
 import { ConversationHistoryDeletedError } from '@/lib/repositories/resolve-or-create-conversation';
+import { userMessageSaveRefusal } from './user-message-save-refusal';
 // Mention-notification RECIPIENTS are an audience (third parties), so they resolve through getUsersWhoCanViewPage.
 import { getUsersWhoCanViewPage } from '@pagespace/lib/permissions/permissions';
 import { getActorInfo } from '@pagespace/lib/monitoring/activity-logger';
@@ -117,7 +120,7 @@ import { shouldExposeImageGen } from '@/lib/ai/core/image-gen-access';
 import { DEFAULT_IMAGE_MODEL } from '@/lib/ai/core/model-capabilities';
 import { getPageTreeContext } from '@/lib/ai/core/page-tree-context';
 import { getModelCapabilities } from '@/lib/ai/core/model-capabilities';
-import { guardReadPageToolForVision } from '@/lib/ai/tools/read-page-vision-output';
+import { guardToolResultMedia } from '@/lib/ai/tools/tool-media-guard';
 import { convertMCPToolsToAISDKSchemas, parseMCPToolName, sanitizeToolNamesForProvider } from '@/lib/ai/core/mcp-tool-converter';
 import { getUserPersonalization } from '@/lib/ai/core/personalization-utils';
 import { applyToolExposureMode, ALWAYS_UPFRONT_TOOLS } from '@/lib/ai/tools/tool-exposure';
@@ -164,7 +167,7 @@ import { locationContextToPageContext, pageContextToLocationContext } from '@/li
 import type { LocationContext } from '@/lib/ai/shared/chat-types';
 import type { ContextRef } from '@/lib/ai/shared/buildContextRef';
 import { validateUserMessageFileParts, hasFileParts } from '@/lib/ai/core/validate-image-parts';
-import { hasVisionCapability } from '@/lib/ai/core/model-capabilities';
+import { hasVisionCapability, getToolMediaCapabilities } from '@/lib/ai/core/model-capabilities';
 import { conversationRepository } from '@/lib/repositories/conversation-repository';
 import { deriveConversationTitle } from '@/lib/repositories/derive-conversation-title';
 
@@ -1062,9 +1065,8 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
             .catch((err) => loggers.ai.error('AI Chat: Failed to expand mentions', err as Error));
         }
       } catch (error) {
-        if (error instanceof ConversationHistoryDeletedError) {
-          return NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
-        }
+        const refusal = userMessageSaveRefusal(error);
+        if (refusal) return refusal;
         loggers.ai.error('AI Chat API: Failed to save user message', error as Error);
         return NextResponse.json({
           error: 'Failed to save message to database',
@@ -1313,6 +1315,8 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     let toolDiscoveryPrompt: string;
     // The deferred-tool catalog, for Imago's Global-Assistant-shaped prompt.
     let imagoNonCoreToolNames: string[] = [];
+    // The per-agent sandbox switch (set on the page-agent arm below; Imago has the Global Assistant's tools instead).
+    let sandboxEnabled = false;
 
     if (imagoContext) {
       // The owner's Imago: the Global Assistant's tools for this user and these
@@ -1385,7 +1389,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
       // this is agent configuration + UX, not authz). Short-circuited on
       // sandboxEnabled first — most agents never touch the sandbox at all, so
       // this skips the payer-tier DB round trip for the common case.
-      const sandboxEnabled = Boolean(page.sandboxEnabled);
+      sandboxEnabled = Boolean(page.sandboxEnabled);
       // Bound-session first (review #2326): a page conversation hosted in a
       // driveless Global session is paid for by the SESSION's owner, not the
       // agent's drive owner — gate exposure on the payer provisioning will use.
@@ -1639,16 +1643,22 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     filteredTools = { ...filteredTools, ...askUserTools } as ToolSet;
     allowedToolNames.push(ASK_USER_TOOL_NAME);
 
+    // The Tier B approval click (GA wave 2), injected by the shared helper ONLY
+    // when the session is bound to a LOCAL environment (never for a page agent
+    // with the sandbox off). Imago is offered it exactly as the Global Assistant is.
+    const envApproval = await withEnvApprovalTool(filteredTools, imagoContext || sandboxEnabled ? conversationId : undefined);
+    filteredTools = envApproval.tools as ToolSet;
+    if (envApproval.injected) allowedToolNames.push(REQUEST_ENV_APPROVAL_TOOL_NAME);
+    const { pauseToolNames } = envApproval;
+
     // Guard against a stale read_page tool-result (image bytes delivered on an
     // earlier turn when the model had vision) being re-embedded as an image when
     // convertToModelMessages re-converts history for a model that no longer has
     // vision. Must run before prepareHistoryForModel/finishModelRequest below.
-    if (filteredTools.read_page) {
-      filteredTools = {
-        ...filteredTools,
-        read_page: guardReadPageToolForVision(filteredTools.read_page, hasVisionCapability(resolvedModelName ?? currentModel)),
-      };
-    }
+    filteredTools = guardToolResultMedia(
+      filteredTools,
+      getToolMediaCapabilities(resolvedModelName ?? currentModel, currentProvider),
+    );
 
     // Build system prompt BEFORE history loading so its token estimate is
     // available for prepareConversationContext's context-window budget math.
@@ -1944,6 +1954,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
       messageId: serverAssistantMessageId!,
       userId: userId!,
       displayName,
+      accountType: user?.accountType,
       browserSessionId,
       streamId,
       isShared: isConversationShared,
@@ -2024,7 +2035,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
               : abortSignal,
             baseMessages: modelMessages,
             finishToolName: FINISH_TOOL_NAME,
-            pauseToolNames: [ASK_USER_TOOL_NAME],
+            pauseToolNames,
             maxSteps: AGENT_MAX_STEPS,
             startTimeMs: startTime,
             logger: loggers.ai,
@@ -2047,7 +2058,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
               tools: filteredTools,
               // hasToolCall(ASK_USER_TOOL_NAME) is documentation: ask_user has no
               // execute, so v6 halts the loop on it anyway (finishReason 'tool-calls').
-              stopWhen: [hasToolCall(FINISH_TOOL_NAME), hasToolCall(ASK_USER_TOOL_NAME), stepCountIs(AGENT_MAX_STEPS)],
+              stopWhen: [hasToolCall(FINISH_TOOL_NAME), ...pauseToolNames.map((name) => hasToolCall(name)), stepCountIs(AGENT_MAX_STEPS)],
               // abortSignal from the abort registry — only fires on explicit user stop, never on client disconnect
               // creditAbortController fires when mid-stream credit check determines balance is exhausted
               abortSignal: creditAbortController

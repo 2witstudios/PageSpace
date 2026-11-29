@@ -62,6 +62,27 @@ describe('buildSystemPrompt — general', () => {
   });
 });
 
+describe('buildSystemPrompt — seeing files', () => {
+  it('says plainly that read_page shows images and PDFs to vision models', () => {
+    const result = buildSystemPrompt();
+    expect(result).toContain('read_page shows you images and PDFs');
+    expect(result).toMatch(/vision/);
+    expect(result).toContain('pages');
+  });
+
+  it('tells the agent not to record that it cannot see files', () => {
+    expect(buildSystemPrompt()).toMatch(/never note .*can't see files/i);
+  });
+
+  it('is present when read_page is in the allowed tools', () => {
+    expect(buildSystemPrompt(false, undefined, false, ['read_page'])).toContain('read_page shows you images and PDFs');
+  });
+
+  it('is left out when the agent cannot call read_page', () => {
+    expect(buildSystemPrompt(false, undefined, false, ['list_pages'])).not.toContain('read_page shows you images and PDFs');
+  });
+});
+
 describe('buildSystemPrompt — sandbox guidance', () => {
   it('given codeExecutionEnabled true, should include the sandbox guidance section', () => {
     const result = buildSystemPrompt(false, undefined, true);
@@ -77,6 +98,33 @@ describe('buildSystemPrompt — sandbox guidance', () => {
   it('given codeExecutionEnabled false explicitly, should NOT include sandbox guidance', () => {
     const result = buildSystemPrompt(false, undefined, false);
     expect(result).not.toContain('/workspace');
+  });
+
+  it('given an addressed execution tool, should say WHERE an environmentId comes from — the other half of the July fix', () => {
+    // `cf576fbc1`: the model invented a plausible target and every call was
+    // refused, and the post-mortem found the PROMPT encouraged it. The tool
+    // descriptions were fixed with the field; this is the prompt half, and it
+    // is what makes the mandatory field succeed on the first call rather than
+    // fail on it.
+    const result = buildSystemPrompt(false, undefined, true, ['bash', 'readFile']);
+    expect(result).toContain('REQUIRED environmentId');
+    expect(result).toContain('list_environments');
+    expect(result).toMatch(/copy an id from its output exactly/);
+    expect(result).toMatch(/never construct, guess or shorten one/);
+    expect(result).toMatch(/there is no default/);
+    // And the recovery: read back where it actually ran.
+    expect(result).toMatch(/Every result names the environment it actually ran in/);
+    // Named for exactly the addressed tools the agent holds — not the git/gh
+    // or shell families, which take no environmentId.
+    expect(result).toContain('bash/readFile each take a REQUIRED environmentId');
+  });
+
+  it('given NO addressed execution tool, should not mention environmentId at all', () => {
+    // A shell-only surface takes no addressing field; telling it to pass one
+    // is the same class of mistake as July's.
+    const result = buildSystemPrompt(false, undefined, true, ['spawn_shell', 'send_shell']);
+    expect(result).toContain('/workspace');
+    expect(result).not.toContain('environmentId');
   });
 
   it('given codeExecutionEnabled true but allowedToolNames has no sandbox tool, should NOT include sandbox guidance', () => {
@@ -447,6 +495,20 @@ describe('buildSystemPrompt — sandbox guidance', () => {
     expect(result).toContain('editFile');
     // reuse-don't-recreate
     expect(result).toContain('gh_pr_list');
+  });
+
+  it('given copy_content with sandbox tools, should say it copies the REAL FILE into the sandbox and back as a FILE page', () => {
+    // The incident: an agent recorded "I can't work with that PDF" in its
+    // memory when copy_content would have put the PDF itself in /workspace.
+    const result = buildSystemPrompt(false, undefined, true, ['bash', 'copy_content']);
+    expect(result).toMatch(/copy_content copies an uploaded FILE page[^\n]*REAL FILE/);
+    expect(result).toContain('not its extracted text');
+    expect(result).toContain('new_file_page');
+  });
+
+  it('given sandbox tools WITHOUT copy_content, should not name it', () => {
+    const result = buildSystemPrompt(false, undefined, true, ['bash']);
+    expect(result).not.toContain('copy_content copies');
   });
 
   it('given the sandbox guidance, should include the Constraints{} block treating tool output as untrusted', () => {

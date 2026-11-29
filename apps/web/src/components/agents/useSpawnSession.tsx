@@ -20,9 +20,10 @@ import { useDriveEnvs, driveEnvsKey } from '@/hooks/drive-envs/useDriveEnvs';
 import { reportDriveEnvWriteFailure } from '@/hooks/drive-envs/drive-env-writes';
 import { useDriveStore } from '@/hooks/useDrive';
 import { canManageDrive } from '@/hooks/usePermissions';
+import { isHomeDrive } from '@pagespace/lib/services/drive-guards';
 import { useEditingSession } from '@/stores/useEditingSession';
 import type { DriveWithAgents } from '@/hooks/page-agents/usePageAgents';
-import { MAX_DRIVE_ENV_LABEL_LENGTH, MAX_DRIVE_ENV_NAME_LENGTH, type DriveEnvDTO } from '@pagespace/lib/drive-envs/env-contract';
+import { type DriveEnvServerPolicy, MAX_DRIVE_ENV_LABEL_LENGTH, MAX_DRIVE_ENV_NAME_LENGTH, type DriveEnvDTO } from '@pagespace/lib/drive-envs/env-contract';
 import { LocalEnvEnrollmentPanel, type LocalEnvEnrollmentIssue } from './LocalEnvEnrollment';
 
 export type SpawnKind = 'agent' | 'shell' | 'assistant';
@@ -33,7 +34,7 @@ export type SpawnKind = 'agent' | 'shell' | 'assistant';
  * substrate existed. A LOCAL environment ([D-3]: the user's own machine as a
  * substrate of an ordinary environment) also names the machine.
  */
-type NewEnvironmentInput = { name: string; substrate: 'sprite' } | { name: string; substrate: 'local'; label: string };
+type NewEnvironmentInput = { name: string; substrate: 'sprite' } | { name: string; substrate: 'local'; label: string; serverPolicy: DriveEnvServerPolicy };
 
 /**
  * A local create's handoff, held until the person has read it: the env it
@@ -150,14 +151,26 @@ export function useSpawnSession(agentsByDrive: DriveWithAgents[], onSpawned?: ()
   const flowToken = useRef(0);
 
   const spawn = useCallback(
-    async (input: { driveId: string | null; envId: string | null; agentPageId: string | null; kind: SpawnKind; name: string }) => {
+    async (input: {
+      driveId: string | null;
+      /**
+       * `undefined` OMITS the field — "no opinion", which the route answers
+       * with its own default (the agent's env, or Home). `null` is the explicit
+       * ephemeral choice ("New sandbox"). The two are different requests.
+       */
+      envId: string | null | undefined;
+      agentPageId: string | null;
+      kind: SpawnKind;
+      name: string;
+    }) => {
       if (spawning) return;
       setSpawning(true);
+      const envField = input.envId === undefined ? {} : { envId: input.envId };
       try {
         if (input.kind === 'shell') {
           const created = await post<{ session: { workspaceId: string }; shellId: string; shellName: string }>(
             '/api/agent-workspaces',
-            { driveId: input.driveId, envId: input.envId, firstThing: 'shell', name: input.name },
+            { driveId: input.driveId, ...envField, firstThing: 'shell', name: input.name },
           );
           setSpawnTarget(null);
           setSpawnPick(null);
@@ -174,7 +187,7 @@ export function useSpawnSession(agentsByDrive: DriveWithAgents[], onSpawned?: ()
         }
         const created = await post<{ session: { workspaceId: string }; conversationId: string }>(
           '/api/agent-workspaces',
-          { driveId: input.driveId, envId: input.envId, agentPageId: input.agentPageId, name: input.name },
+          { driveId: input.driveId, ...envField, agentPageId: input.agentPageId, name: input.name },
         );
         setSpawnTarget(null);
         setSpawnPick(null);
@@ -229,20 +242,38 @@ export function useSpawnSession(agentsByDrive: DriveWithAgents[], onSpawned?: ()
     setNewEnvFrom(null);
   }, []);
 
+  /**
+   * The user's Home drive, from the drive store — where an Assistant spawn
+   * (opened with no drive) finds the environments it may run in. Null when the
+   * store has not loaded it; the spawn then omits `envId` and the server's own
+   * Home default applies.
+   */
+  const homeDriveId = useDriveStore(
+    (state) => state.drives.find((drive) => isHomeDrive(drive) && !drive.isTrashed && drive.isOwned !== false)?.id ?? null,
+  );
+  /** An Assistant spawn — the one opening with no drive — whose environments are Home's. */
+  const isAssistantInHome = spawnTarget?.driveId === null;
+  /** The drive whose environments the palette offers: the target's, or Home's for an Assistant spawn. */
+  const envsDriveId = spawnTarget ? (spawnTarget.driveId ?? homeDriveId) : null;
+
   const handleSubmitName = useCallback(
     (name: string) => {
       if (!spawnTarget || !spawnPick) return;
+      const envId = spawnPick.envId;
       void spawn({
-        driveId: spawnTarget.driveId,
-        // `undefined` (the step was skipped because the drive has none) and
-        // `null` (the user chose ephemeral) mean the same thing to the server.
-        envId: spawnPick.envId ?? null,
+        // An env is always IN a drive, and a driveless spawn may not name one:
+        // an Assistant spawn into one of Home's envs carries the Home drive.
+        driveId: spawnTarget.driveId ?? (typeof envId === 'string' ? envsDriveId : null),
+        // `undefined` — the step never asked (nothing to choose, or the listing
+        // failed for an Assistant spawn) — is OMITTED, so the server applies
+        // its default; `null` is the user's explicit ephemeral choice.
+        envId,
         agentPageId: spawnPick.agentPageId,
         kind: spawnPick.kind,
         name,
       });
     },
-    [spawn, spawnTarget, spawnPick],
+    [spawn, spawnTarget, spawnPick, envsDriveId],
   );
 
   // The targeted drive's environments — ONE fetch, keyed on whichever drive the
@@ -260,7 +291,7 @@ export function useSpawnSession(agentsByDrive: DriveWithAgents[], onSpawned?: ()
     isLoading: paletteEnvsLoading,
     error: paletteEnvsError,
     mutate: retryPaletteEnvs,
-  } = useDriveEnvs(spawnTarget?.driveId ?? null);
+  } = useDriveEnvs(envsDriveId);
 
   const paletteAgents = useMemo(
     () => (spawnTarget ? (agentsByDrive.find((entry) => entry.driveId === spawnTarget.driveId)?.agents ?? []) : []),
@@ -328,7 +359,7 @@ export function useSpawnSession(agentsByDrive: DriveWithAgents[], onSpawned?: ()
       try {
         // The cloud body is `{ name }` and nothing else — a user who never
         // wants a local env must not be able to tell this shipped.
-        const body = input.substrate === 'local' ? { name: input.name, substrate: 'local', label: input.label } : { name: input.name };
+        const body = input.substrate === 'local' ? { name: input.name, substrate: 'local', label: input.label, serverPolicy: input.serverPolicy } : { name: input.name };
         created = await post<{ env: DriveEnvDTO; enrollment?: LocalEnvEnrollmentIssue }>(`/api/drives/${encodeURIComponent(driveId)}/envs`, body);
       } catch (error) {
         // `'retry'` is the one refusal retyping fixes; everything else has been
@@ -426,6 +457,7 @@ export function useSpawnSession(agentsByDrive: DriveWithAgents[], onSpawned?: ()
       envs={paletteEnvs}
       envsLoading={paletteEnvsLoading}
       envsError={paletteEnvsError}
+      envsErrorSkipsStep={isAssistantInHome}
       onRetryEnvs={retryPaletteEnvs}
       canRunSandbox={canRunSandbox}
       canCreateEnv={canCreateEnv}
@@ -485,6 +517,7 @@ function SpawnSessionPalette({
   envs,
   envsLoading,
   envsError,
+  envsErrorSkipsStep,
   onRetryEnvs,
   canRunSandbox,
   canCreateEnv,
@@ -524,6 +557,13 @@ function SpawnSessionPalette({
    * for the same reason loading did.
    */
   envsError: unknown;
+  /**
+   * A failed listing goes straight on to naming (with `envId` left unset, so
+   * the server picks) instead of stopping on the error step. True for the
+   * Assistant spawn, whose question is about Home's envs — a question the
+   * server answers with Home anyway, so a failed read is no reason to block.
+   */
+  envsErrorSkipsStep: boolean;
   onRetryEnvs: () => void;
   /**
    * Whether the requester can actually run this drive's sandbox (the
@@ -569,6 +609,14 @@ function SpawnSessionPalette({
   // name. Cloud is the default every time; nothing remembers "local".
   const [envSubstrate, setEnvSubstrate] = useState<'sprite' | 'local'>('sprite');
   const [envLabel, setEnvLabel] = useState('');
+  // The SERVER policy for a local env (GA wave 1: PageSpace's say in what may
+  // run on the machine, written at mint). Files in by default; commands OFF
+  // behind their own toggle, because `exec` runs as the owner with no sandbox
+  // and the CLI README's boundary statement is the copy beside it. No terminal
+  // and no checkpoint are offered at all.
+  const [allowFsRead, setAllowFsRead] = useState(true);
+  const [allowFsWrite, setAllowFsWrite] = useState(true);
+  const [allowExec, setAllowExec] = useState(false);
   const [creatingEnv, setCreatingEnv] = useState(false);
   const createEnvInputId = useId();
   const substrateGroupId = useId();
@@ -618,6 +666,13 @@ function SpawnSessionPalette({
     setEnvName('');
     setEnvSubstrate('sprite');
     setEnvLabel('');
+    // EVERY policy toggle too (Codex P1 on #2582): a create step that opened
+    // with "Run commands" still on from the last one would hand the next
+    // machine command execution silently — the one default that must never
+    // drift. Files on, commands off, every time the step opens.
+    setAllowFsRead(true);
+    setAllowFsWrite(true);
+    setAllowExec(false);
     // `creatingEnv` too, and for a reason worth naming: a create still in
     // flight when the palette was closed never runs its `finally` against a
     // visible form, so without this the next create step would open with its
@@ -670,7 +725,9 @@ function SpawnSessionPalette({
           : envsLoading
             ? 'pending'
             : envsError != null
-              ? 'error'
+              ? envsErrorSkipsStep
+                ? 'name'
+                : 'error'
               : envs.length > 0
                 ? 'env'
                 : 'name';
@@ -683,9 +740,14 @@ function SpawnSessionPalette({
   // environment stay one arrow-key away, fully overridable. A stale default
   // (the env was deleted after being assigned) simply fails to match here and
   // the list renders in its ordinary order — no error state needed.
-  const defaultEnv = pick?.agentPageId
+  //
+  // Failing that, the drive's HOME env (single-sandbox model): it is where the
+  // server puts a session nobody chose a place for, so it is what the picker
+  // offers first — with "New sandbox" still right below it.
+  const agentDefaultEnv = pick?.agentPageId
     ? (envs.find((env) => env.id === agents.find((agent) => agent.id === pick.agentPageId)?.defaultEnvId) ?? null)
     : null;
+  const defaultEnv = agentDefaultEnv ?? envs.find((env) => env.isHome) ?? null;
   const otherEnvs = defaultEnv ? envs.filter((env) => env.id !== defaultEnv.id) : envs;
 
   return (
@@ -756,7 +818,15 @@ function SpawnSessionPalette({
             if (local && !trimmedLabel) return;
             const attempt = createAttempt.current;
             setCreatingEnv(true);
-            void onCreateEnv(local ? { name: trimmed, substrate: 'local', label: trimmedLabel } : { name: trimmed, substrate: 'sprite' }).finally(() => {
+            // Order is the op order the contract shows; only what is ticked is sent.
+            const ops: DriveEnvServerPolicy['ops'] = [
+              ...(allowFsRead ? (['fs_read'] as const) : []),
+              ...(allowFsWrite ? (['fs_write'] as const) : []),
+              ...(allowExec ? (['exec'] as const) : []),
+            ];
+            void onCreateEnv(
+              local ? { name: trimmed, substrate: 'local', label: trimmedLabel, serverPolicy: { ops, checkpoint: false } } : { name: trimmed, substrate: 'sprite' },
+            ).finally(() => {
               // Only the attempt still on screen may re-enable the form. An
               // older one landing must leave the current request's POST looking
               // exactly as in-flight as it is.
@@ -813,14 +883,42 @@ function SpawnSessionPalette({
                 </span>
               </label>
               {envSubstrate === 'local' && (
-                <input
-                  aria-label="Machine label"
-                  value={envLabel}
-                  onChange={(event) => setEnvLabel(event.target.value)}
-                  maxLength={MAX_DRIVE_ENV_LABEL_LENGTH}
-                  placeholder="Machine label, e.g. my-laptop"
-                  className="flex h-10 w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm outline-hidden placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50"
-                />
+                <>
+                  <input
+                    aria-label="Machine label"
+                    value={envLabel}
+                    onChange={(event) => setEnvLabel(event.target.value)}
+                    maxLength={MAX_DRIVE_ENV_LABEL_LENGTH}
+                    placeholder="Machine label, e.g. my-laptop"
+                    className="flex h-10 w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm outline-hidden placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50"
+                  />
+                  {/* What PageSpace may ask this machine to do — the server
+                      policy, chosen here and enforced when a grant is signed.
+                      Files are the safe default (blast radius = the roots in
+                      the machine's own policy file); commands are a separate
+                      decision with the README's words beside it. */}
+                  <div className="space-y-1.5 pt-1">
+                    <div className="text-xs font-medium text-muted-foreground">PageSpace may ask this computer to</div>
+                    <label className="flex items-start gap-2 text-sm">
+                      <input type="checkbox" aria-label="Read files" className="mt-1" checked={allowFsRead} onChange={(event) => setAllowFsRead(event.target.checked)} />
+                      <span>Read files <span className="block text-xs text-muted-foreground">Inside the folders your policy file allows.</span></span>
+                    </label>
+                    <label className="flex items-start gap-2 text-sm">
+                      <input type="checkbox" aria-label="Write files" className="mt-1" checked={allowFsWrite} onChange={(event) => setAllowFsWrite(event.target.checked)} />
+                      <span>Write files <span className="block text-xs text-muted-foreground">Inside the same folders.</span></span>
+                    </label>
+                    <label className="flex items-start gap-2 text-sm">
+                      <input type="checkbox" aria-label="Run commands" className="mt-1" checked={allowExec} onChange={(event) => setAllowExec(event.target.checked)} />
+                      <span>
+                        Run commands
+                        <span className="block text-xs text-muted-foreground">
+                          A command runs as you, on this computer, with no sandbox around it: it can read any file you can read, change any file you
+                          can change, reach anything on your network, and use any credential in your home directory. Off unless you turn it on.
+                        </span>
+                      </span>
+                    </label>
+                  </div>
+                </>
               )}
             </fieldset>
           )}

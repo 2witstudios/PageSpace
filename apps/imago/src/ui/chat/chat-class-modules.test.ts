@@ -6,7 +6,6 @@ import postcss from 'postcss';
 import { describe, test } from 'vitest';
 import { assert } from 'riteway/vitest';
 import {
-  chatChipClass,
   chatEmptyClass,
   chatNoticeClass,
   chatPaneClass,
@@ -163,24 +162,22 @@ describe('chat pane classes', () => {
   test('exact strings', () => {
     assert({
       given: 'the pane and thread, roomy and dense, and the context chip, scroller, empty and notice text',
-      should: 'tint the column, centre a roomy thread at the thread width and pack a dense one beside the object',
+      should: 'tint the column, keep a phone composer clear of the home indicator, centre a roomy thread at the thread width and pack a dense one beside the object',
       actual: [
         chatPaneClass('roomy'),
         chatPaneClass('dense'),
         chatThreadClass('roomy'),
         chatThreadClass('dense'),
         chatScrollClass,
-        chatChipClass,
         chatEmptyClass,
         chatNoticeClass,
       ],
       expected: [
-        'flex h-full w-full min-w-0 flex-col bg-background',
-        'flex h-full w-full min-w-0 flex-col border-l border-hairline bg-background',
+        'flex h-full w-full min-w-0 flex-col phone:phone-safe-bottom bg-background',
+        'flex h-full w-full min-w-0 flex-col phone:phone-safe-bottom border-l border-hairline bg-background',
         'mx-auto flex w-full max-w-thread flex-col gap-4 px-6 py-8',
         'flex w-full flex-col gap-3 p-4',
         'min-h-0 flex-1 overflow-y-auto',
-        'inline-flex h-context-chip min-w-0 items-center truncate rounded-round bg-accent-soft px-2 text-xs font-medium whitespace-nowrap text-accent-deep',
         'my-auto text-center text-ink-faint',
         'text-sm text-warn',
       ],
@@ -211,7 +208,6 @@ const moduleClasses = [
   chatThreadClass('roomy'),
   chatThreadClass('dense'),
   chatScrollClass,
-  chatChipClass,
   chatEmptyClass,
   chatNoticeClass,
   pickerTriggerClass,

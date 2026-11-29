@@ -132,3 +132,14 @@ export const tasksUnread = (badges: unknown): number => badgeCount(badges, 'task
 
 /** Calendar counts the pending invites to upcoming events the viewer has not answered. */
 export const calendarUnread = (badges: unknown): number => badgeCount(badges, 'calendar');
+
+/** What each counted section shows, from one /api/sidebar/badges body: the rail's tiles and the phone drawer's rows. */
+export const sectionCounts = (badges: unknown): Readonly<Record<'messages' | 'files' | 'tasks' | 'calendar', number>> => ({
+  messages: messagesUnread(badges),
+  files: filesUnread(badges),
+  tasks: tasksUnread(badges),
+  calendar: calendarUnread(badges),
+});
+
+/** A counted control's accessible name: "Messages, 8 unread", or the label alone at zero. */
+export const unreadName = (label: string, count: number): string => (count > 0 ? `${label}, ${count} unread` : label);

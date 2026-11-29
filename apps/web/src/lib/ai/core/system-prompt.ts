@@ -6,6 +6,7 @@
  */
 
 import { hasSandboxComputeTools, SESSION_FAMILY_TOOL_NAMES } from './tool-filtering';
+import { ADDRESSED_SANDBOX_TOOL_NAMES, LIST_ENVIRONMENTS_TOOL_NAME } from '../tools/sandbox-tools';
 
 export interface PersonalizationInfo {
   bio?: string;
@@ -33,6 +34,16 @@ STYLE:
 • Skip flattery ("Great question!"). Respond directly.
 • Be concise but conversational - like a knowledgeable colleague
 • Match user energy - conversational when exploring, efficient when executing`;
+
+/**
+ * How the agent sees drive files. Stated plainly because agents that were never
+ * told this concluded they "can't see files" and wrote that into memory pages.
+ * Copying a file's real bytes into the sandbox is covered by copy_content's own
+ * description.
+ */
+export const FILE_VISION_PROMPT = `FILES:
+• read_page shows you images and PDFs when your model has vision: an image FILE page arrives as the image, and a scanned or image-only PDF arrives as the PDF itself or as page images. Pass \`pages\` (e.g. "6-10") to page through a long PDF; the result says which pages to ask for next.
+• Look at a file with read_page before saying you cannot see it, and never note in memory that you can't see files. Without vision, read_page returns the file's details and any extracted text: tell the user that switching this chat to a vision model would let you see it.`;
 
 export const TOOL_DISCOVERY_PROMPT = `TOOLS:
 Core tools (list/read drives and pages, search, create, edit content) can be called directly.
@@ -385,8 +396,27 @@ function buildSandboxInstructions(availableTools?: string[]): string {
     }
   }
 
+  // WHERE a call runs, and how to know. Gated on actually holding one of the
+  // four addressed tools, because the addressing field is theirs alone (the
+  // git/gh toolkit and the shell family are fixed to this conversation's own
+  // sandbox and take no environmentId).
+  //
+  // This bullet exists because of July's removed `target` (`cf576fbc1`): the
+  // model habitually invented a plausible value and every call was refused,
+  // and the post-mortem's finding was that the PROMPT and the tool
+  // descriptions actively encouraged it. The descriptions were fixed with the
+  // field; this is the other half. It says the one thing that makes the
+  // mandatory field succeed on the first call rather than fail on it — where
+  // an id comes from — and the one thing that makes a wrong one recoverable:
+  // read back the environment the result names.
+  const addressedToolNames = namesPresent(ADDRESSED_SANDBOX_TOOL_NAMES);
+  const addressingBullet = addressedToolNames.length
+    ? `• ${addressedToolNames.join('/')} each take a REQUIRED environmentId saying where to run. Call ${LIST_ENVIRONMENTS_TOOL_NAME} first and copy an id from its output exactly — never construct, guess or shorten one, and never reuse an id from an earlier conversation; an id that did not come from that list does not exist and the call is refused. This conversation's own sandbox is in that list like any other environment; there is no default. Every result names the environment it actually ran in — read it back, and if it is not the one you meant, say so rather than continuing.`
+    : null;
+
   const bullets: (string | null)[] = [
     openingBullet,
+    addressingBullet,
     // Paths: state the universal rule, then only the family clauses (and the
     // cross-family warning, which only makes sense with two families present)
     // for tool families the agent actually holds.
@@ -408,6 +438,12 @@ function buildSandboxInstructions(availableTools?: string[]): string {
         : null,
     ].filter(Boolean).join(' '),
     persistenceBullet,
+    // Drive files <-> sandbox. Said plainly because the failure it prevents is
+    // an agent concluding "I can't work with that upload" (and writing that
+    // into its memory) when copy_content would have put the file itself here.
+    has('copy_content')
+      ? '• Drive files: copy_content copies an uploaded FILE page (PDF, image, archive, …) into /workspace as the REAL FILE — its original bytes, not its extracted text — so you can work on it with tools (pdfimages, tesseract, python). To put a sandbox file into the drive as a real file, copy it with to.kind "new_file_page" (a parentId and a title with its extension).'
+      : null,
     hasBash ? '• Each tool call is a fresh process — cd does NOT persist between calls (the filesystem persists, the shell does not).' : null,
     hasBash && hasAnyGitFamily
       ? '• bash has NO GitHub credentials. For anything touching GitHub (clone/fetch/pull/push, PRs, issues) use the dedicated git_*/gh_* tools — they carry your connected GitHub auth.'
@@ -510,6 +546,7 @@ export function buildSystemPrompt(
     personalizationPrompt,
     BEHAVIOR_PROMPT,
     isReadOnly ? READ_ONLY_CONSTRAINT : null,
+    allowedToolNames === undefined || allowedToolNames.includes('read_page') ? FILE_VISION_PROMPT : null,
     includeSandboxInstructions ? buildSandboxInstructions(allowedToolNames) : null,
   ].filter(Boolean);
 

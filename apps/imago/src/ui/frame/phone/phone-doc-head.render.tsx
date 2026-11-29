@@ -1,6 +1,4 @@
-import Link from 'next/link';
 import type { ReactNode } from 'react';
-import { renderIcon } from '../../components/icon/icon.render';
 import {
   phoneCountChipClass,
   phoneCrumbClass,
@@ -8,13 +6,11 @@ import {
   phonePresenceClass,
   phoneTitleClass,
 } from './phone-doc-class';
-import { phoneHeadClass, phoneHeadControlClass } from './phone-files-header-class';
+import { phoneHeadClass, phoneHeadControlClass } from './phone-head-class';
 
 export type PhoneDocHeadRenderProps = {
-  /** The section screen Back returns to: the one the page was opened from. */
-  readonly backHref: string;
-  /** That section's name, for Back's accessible name ("Back to Messages"). */
-  readonly backLabel: string;
+  /** Open sidebar: the drawer holds the way back to the page's section and everything else. */
+  readonly leading: ReactNode;
   /** The folder the page sits in; none for a top-level page. */
   readonly parent: string | null;
   readonly title: string;
@@ -26,20 +22,20 @@ export type PhoneDocHeadRenderProps = {
   readonly onOpenPages: () => void;
   /** The "Page actions" control; null until the page and its drive are known. */
   readonly actions: ReactNode;
+  /** Ask, top-right: Imago full-screen on this page; null on a page with its own composer. */
+  readonly ask: ReactNode;
 };
 
 /**
- * The 52px head of a page on a phone (C-Resp-Phone-Doc): Back to its section, the parent folder over
- * the title, presence, the open-pages count and Page actions. Back replaces Close page, and the
- * tab strip collapses to the count.
+ * The 52px head of a page on a phone (C-Resp-Phone-Doc): Open sidebar, the parent folder over the
+ * title, presence, the open-pages count, Page actions and Ask. The drawer replaces Back and Close
+ * page, and the tab strip collapses to the count.
  */
 export function renderPhoneDocHead(props: PhoneDocHeadRenderProps): ReactNode {
-  const { backHref, backLabel, parent, title, presence, count, onOpenPages, actions } = props;
+  const { leading, parent, title, presence, count, onOpenPages, actions, ask } = props;
   return (
     <header className={phoneHeadClass}>
-      <Link href={backHref} prefetch={true} className={phoneHeadControlClass} aria-label={`Back to ${backLabel}`}>
-        {renderIcon({ name: 'chevronLeft', size: 20 })}
-      </Link>
+      {leading}
       <div className={phoneCrumbClass}>
         {parent === null ? null : <span className={phoneParentClass}>{parent}</span>}
         <span className={phoneTitleClass}>{title}</span>
@@ -49,6 +45,7 @@ export function renderPhoneDocHead(props: PhoneDocHeadRenderProps): ReactNode {
         <span className={phoneCountChipClass}>{count}</span>
       </button>
       {actions}
+      {ask}
     </header>
   );
 }

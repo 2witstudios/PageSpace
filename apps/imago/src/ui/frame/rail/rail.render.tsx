@@ -36,6 +36,20 @@ export type RailRenderProps = {
   readonly footer: ReactNode;
 };
 
+/** One row of a tools menu (the rail's More, the phone drawer's Drive settings): icon and label, disabled with no drive. */
+export const renderToolMenuRow = (entry: Pick<SecondaryItem, 'icon' | 'label' | 'href'>, current = false): ReactNode =>
+  entry.href === null ? (
+    <span className={accountItemClass} aria-disabled="true">
+      {renderIcon({ name: entry.icon, size: 16 })}
+      {entry.label}
+    </span>
+  ) : (
+    <Link href={entry.href} aria-current={current ? 'page' : undefined} className={accountItemClass}>
+      {renderIcon({ name: entry.icon, size: 16 })}
+      {entry.label}
+    </Link>
+  );
+
 /**
  * The spine (SPEC v3, C-Files-Doc): the drive tile, Search (⌘K), Chat · Files · Messages ·
  * Tasks, a divider, Calendar · Agents · Workflows · Activity · Members · Trash, then at the
@@ -96,23 +110,7 @@ export function renderRail(props: RailRenderProps): ReactNode {
             </summary>
             <ul className={accountMenuClass} aria-label="More tools">
               {props.more.map((entry) => (
-                <li key={entry.id}>
-                  {entry.href === null ? (
-                    <span className={accountItemClass} aria-disabled="true">
-                      {renderIcon({ name: entry.icon, size: 16 })}
-                      {entry.label}
-                    </span>
-                  ) : (
-                    <Link
-                      href={entry.href}
-                      aria-current={entry.id === activeId ? 'page' : undefined}
-                      className={accountItemClass}
-                    >
-                      {renderIcon({ name: entry.icon, size: 16 })}
-                      {entry.label}
-                    </Link>
-                  )}
-                </li>
+                <li key={entry.id}>{renderToolMenuRow(entry, entry.id === activeId)}</li>
               ))}
             </ul>
           </details>

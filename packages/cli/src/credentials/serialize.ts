@@ -12,6 +12,8 @@
  * this is a zero-behavior-change migration for existing users.
  */
 
+import type { PinnedOwnerApproval } from '../env-bridge/lib-core.js';
+
 export const DEFAULT_PROFILE_NAME = 'default';
 
 /**
@@ -57,11 +59,52 @@ export interface MachineHostCredential {
   /** Base64 SPKI DER of the server signing key this machine pinned at enrollment. */
   readonly serverPublicKey: string;
   readonly serverKeyId: string;
+  /**
+   * The OWNER'S passkeys, pinned at enrollment beside the server key
+   * (hardening B, leaf B1) — trust on first use, at the one moment the owner
+   * is provably at the keyboard. Public keys only, so this adds no secret to
+   * a store that already holds the machine's private key.
+   *
+   * Written ONCE, by `env enroll`. Nothing else writes it: `env connect` only
+   * reads it, and no frame can reach it (leaf B5). Absent (or unreadable, in
+   * which case it is dropped on read rather than trusted) means the machine
+   * cannot prove a human clicked, and it refuses chat approvals rather than
+   * accepting the server's word for one.
+   */
+  readonly ownerApproval?: PinnedOwnerApproval;
   readonly scopes: readonly string[];
   readonly createdAt: string;
 }
 
-export type HostCredential = OAuthHostCredential | StaticHostCredential | MachineHostCredential;
+/**
+ * An AI agent's OWN account (`pagespace signup --agent` / `login --agent`;
+ * ADR 0008). The durable credential is `secret` — the `ps_agent_*`
+ * identity assertion, the only thing that can mint this agent a session — and
+ * the refresh token is a cache of the last jwt-bearer exchange: `null` (or a
+ * refresh that answers `invalid_grant`) means "exchange the secret again"
+ * (`auth/agent-session.ts`). Unlike an `oauth` login, losing the refresh token
+ * loses nothing; losing `secret` loses the account, so nothing in this CLI
+ * deletes one without being asked to.
+ *
+ * There is no claim token (security review addendum to ADR 0008): the agent
+ * starts and polls a claim with its own access token, and a `claimToken` an
+ * older build stored is dropped on read. `contentKeyName` names the stored `static`
+ * key this agent minted for itself (an `mcp_` key — content access never rides
+ * the account token), which is also what lets `pagespace mcp` use that key on
+ * a machine where the agent is the only identity (`auth/agent-machine.ts`).
+ */
+export interface AgentHostCredential {
+  readonly kind: 'agent';
+  readonly agentId: string;
+  readonly secret: string;
+  readonly refreshToken: string | null;
+  readonly clientId: string;
+  readonly contentKeyName: string | null;
+  readonly scopes: readonly string[];
+  readonly createdAt: string;
+}
+
+export type HostCredential = OAuthHostCredential | StaticHostCredential | MachineHostCredential | AgentHostCredential;
 
 /**
  * The credentials that AUTHENTICATE API calls. A machine credential is not
@@ -69,7 +112,7 @@ export type HostCredential = OAuthHostCredential | StaticHostCredential | Machin
  * commands that read the store directly (`logout`, `keys use`) refuse it —
  * normalized at the door rather than as a third branch in every consumer.
  */
-export type LoginHostCredential = OAuthHostCredential | StaticHostCredential;
+export type LoginHostCredential = OAuthHostCredential | StaticHostCredential | AgentHostCredential;
 
 export function isLoginCredential(credential: HostCredential): credential is LoginHostCredential {
   return credential.kind !== 'machine';
@@ -156,6 +199,35 @@ function normalizeHostCredential(value: unknown): HostCredential | null {
     return { kind: 'static', token: candidate.token, scopes: [...candidate.scopes], createdAt: candidate.createdAt };
   }
 
+  if (kind === 'agent') {
+    const optional = (value: unknown): string | null | false =>
+      value === undefined || value === null ? null : typeof value === 'string' && value.length > 0 ? value : false;
+    const refreshToken = optional(candidate.refreshToken);
+    const contentKeyName = optional(candidate.contentKeyName);
+    if (
+      typeof candidate.agentId !== 'string' ||
+      candidate.agentId.length === 0 ||
+      typeof candidate.secret !== 'string' ||
+      candidate.secret.length === 0 ||
+      typeof candidate.clientId !== 'string' ||
+      candidate.clientId.length === 0 ||
+      refreshToken === false ||
+      contentKeyName === false
+    ) {
+      return null;
+    }
+    return {
+      kind: 'agent',
+      agentId: candidate.agentId,
+      secret: candidate.secret,
+      refreshToken,
+      clientId: candidate.clientId,
+      contentKeyName,
+      scopes: [...candidate.scopes],
+      createdAt: candidate.createdAt,
+    };
+  }
+
   if (kind === 'machine') {
     const fields = ['privateKey', 'enrollmentId', 'envId', 'serverPublicKey', 'serverKeyId'] as const;
     const strings = fields.map((field) => candidate[field]);
@@ -163,10 +235,35 @@ function normalizeHostCredential(value: unknown): HostCredential | null {
       return null;
     }
     const [privateKey, enrollmentId, envId, serverPublicKey, serverKeyId] = strings as [string, string, string, string, string];
-    return { kind: 'machine', privateKey, enrollmentId, envId, serverPublicKey, serverKeyId, scopes: [...candidate.scopes], createdAt: candidate.createdAt };
+    const ownerApproval = normalizePinnedOwnerApproval(candidate.ownerApproval);
+    return { kind: 'machine', privateKey, enrollmentId, envId, serverPublicKey, serverKeyId, ...(ownerApproval !== null && { ownerApproval }), scopes: [...candidate.scopes], createdAt: candidate.createdAt };
   }
 
   return null;
+}
+
+/**
+ * Validates + copies the pinned owner credentials, or `null` for anything that
+ * is not exactly the expected shape. FAIL CLOSED and total: a malformed or
+ * tampered pinning is DROPPED rather than trusted, which makes the machine
+ * refuse chat approvals — strictly stricter, never weaker. An empty
+ * `credentials` array is legitimate (the owner had no passkey at enrollment)
+ * and is preserved, because it is what the machine reports to the owner.
+ */
+function normalizePinnedOwnerApproval(value: unknown): PinnedOwnerApproval | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const candidate = value as Record<string, unknown>;
+  const { rpId, origin, credentials } = candidate;
+  if (typeof rpId !== 'string' || rpId.length === 0 || typeof origin !== 'string' || origin.length === 0) return null;
+  if (!Array.isArray(credentials)) return null;
+  const pinned: { credentialId: string; publicKeyCose: string }[] = [];
+  for (const entry of credentials) {
+    if (typeof entry !== 'object' || entry === null) return null;
+    const { credentialId, publicKeyCose } = entry as Record<string, unknown>;
+    if (typeof credentialId !== 'string' || credentialId.length === 0 || typeof publicKeyCose !== 'string' || publicKeyCose.length === 0) return null;
+    pinned.push({ credentialId, publicKeyCose });
+  }
+  return { rpId, origin, credentials: pinned };
 }
 
 /** Pure copy — the caller already holds a well-typed `HostCredential` (in-memory, this session). */
@@ -176,6 +273,17 @@ function toHostCredential(value: HostCredential): HostCredential {
       return { kind: 'oauth', refreshToken: value.refreshToken, clientId: value.clientId, scopes: [...value.scopes], createdAt: value.createdAt };
     case 'static':
       return { kind: 'static', token: value.token, scopes: [...value.scopes], createdAt: value.createdAt };
+    case 'agent':
+      return {
+        kind: 'agent',
+        agentId: value.agentId,
+        secret: value.secret,
+        refreshToken: value.refreshToken,
+        clientId: value.clientId,
+        contentKeyName: value.contentKeyName,
+        scopes: [...value.scopes],
+        createdAt: value.createdAt,
+      };
     case 'machine':
       return {
         kind: 'machine',
@@ -184,19 +292,24 @@ function toHostCredential(value: HostCredential): HostCredential {
         envId: value.envId,
         serverPublicKey: value.serverPublicKey,
         serverKeyId: value.serverKeyId,
+        ...(value.ownerApproval !== undefined && {
+          ownerApproval: { rpId: value.ownerApproval.rpId, origin: value.ownerApproval.origin, credentials: value.ownerApproval.credentials.map((credential) => ({ credentialId: credential.credentialId, publicKeyCose: credential.publicKeyCose })) },
+        }),
         scopes: [...value.scopes],
         createdAt: value.createdAt,
       };
   }
 }
 
-/** The secret bytes this credential authenticates with — a refresh token (oauth), the raw bearer token itself (static), or the machine's private key (machine). Never the full value in a log/prefix context; callers should still only show `tokenPrefix(credentialSecret(c))`. */
+/** The secret bytes this credential authenticates with — a refresh token (oauth), the raw bearer token itself (static), the agent secret (agent), or the machine's private key (machine). Never the full value in a log/prefix context; callers should still only show `tokenPrefix(credentialSecret(c))`. */
 export function credentialSecret(credential: HostCredential): string {
   switch (credential.kind) {
     case 'oauth':
       return credential.refreshToken;
     case 'static':
       return credential.token;
+    case 'agent':
+      return credential.secret;
     case 'machine':
       return credential.privateKey;
   }

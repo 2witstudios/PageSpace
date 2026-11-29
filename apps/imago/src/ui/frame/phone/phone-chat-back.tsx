@@ -4,11 +4,11 @@ import type { ReactNode } from 'react';
 import { renderIcon } from '../../components/icon/icon.render';
 import { usePage } from '../../files/page-object/page-object';
 import { pageTabOf } from '../tabs/tab-label';
-import { phoneHeadControlClass } from './phone-files-header-class';
+import { phoneHeadControlClass } from './phone-head-class';
 
 export type PhoneChatBackProps = {
   readonly pageId: string;
-  /** Void action: Back was pressed, and the page returns with the bottom bar. */
+  /** Void action: Back was pressed, and the page returns in place of Imago. */
   readonly onBack: () => void;
 };
 

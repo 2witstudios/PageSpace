@@ -8,9 +8,9 @@ export const metadata = pageMetadata.downloads;
 
 // ─── Release Config ─────────────────────────────────────────
 // Update RELEASE_TAG to point all download links to a new release.
-const RELEASE_TAG = "desktop-v1.0.18";
-const VERSION = "1.0.18";
-const RELEASE_DATE = "February 9, 2026";
+const RELEASE_TAG = "desktop-v1.0.27";
+const VERSION = "1.0.27";
+const RELEASE_DATE = "November 29, 2026";
 const DOWNLOAD_BASE = `https://github.com/2witstudios/PageSpace/releases/download/${RELEASE_TAG}`;
 
 const TESTFLIGHT_URL = "https://testflight.apple.com/join/HdNDfpCC";
@@ -30,17 +30,27 @@ const desktopDownloads: DownloadOption[] = [
     platform: "macOS",
     label: "Mac",
     filename: "PageSpace.dmg",
-    size: "177 MB",
+    size: "176 MB",
     icon: <Apple className="h-5 w-5" />,
     url: `${DOWNLOAD_BASE}/PageSpace.dmg`,
   },
   {
     platform: "Windows",
+    arch: "installer",
     label: "Windows",
-    filename: "PageSpace.exe",
+    filename: "PageSpace-Setup.exe",
     size: "80 MB",
     icon: <Monitor className="h-5 w-5" />,
-    url: `${DOWNLOAD_BASE}/PageSpace.exe`,
+    url: `${DOWNLOAD_BASE}/PageSpace-Setup.exe`,
+  },
+  {
+    platform: "Windows",
+    arch: "portable",
+    label: "Windows (Portable)",
+    filename: "PageSpace-Portable.exe",
+    size: "80 MB",
+    icon: <Monitor className="h-5 w-5" />,
+    url: `${DOWNLOAD_BASE}/PageSpace-Portable.exe`,
   },
   {
     platform: "Linux",
@@ -56,7 +66,7 @@ const desktopDownloads: DownloadOption[] = [
     arch: "deb",
     label: "Linux (Debian/Ubuntu)",
     filename: "PageSpace.deb",
-    size: "73 MB",
+    size: "84 MB",
     icon: <Monitor className="h-5 w-5" />,
     url: `${DOWNLOAD_BASE}/PageSpace.deb`,
   },
@@ -167,7 +177,8 @@ export default function DownloadsPage() {
                   <h3 className="font-semibold mb-1">Automatic Updates</h3>
                   <p className="text-sm text-muted-foreground">
                     PageSpace automatically updates in the background. You&#39;ll always have the latest features
-                    and security fixes without any manual intervention.
+                    and security fixes without any manual intervention. On Windows, use the installer for automatic
+                    updates; the portable build doesn&#39;t update itself, so download each new version by hand.
                   </p>
                 </div>
               </div>

@@ -84,6 +84,7 @@ export const docsNav: NavSection[] = [
       { title: "PageSpace SDK", href: "/docs/features/sdk", icon: Package },
       { title: "PageSpace CLI", href: "/docs/features/cli", icon: Terminal },
       { title: "Agent API", href: "/docs/features/agent-api", icon: Bot },
+      { title: "Agent Accounts", href: "/docs/features/agent-signup", icon: Bot },
     ],
   },
   {
@@ -106,6 +107,7 @@ export const docsNav: NavSection[] = [
       { title: "Authentication", href: "/docs/security/authentication", icon: KeyRound },
       { title: "Permissions", href: "/docs/security/permissions", icon: Users },
       { title: "Zero-Trust", href: "/docs/security/zero-trust", icon: Eye },
+      { title: "Local Environments", href: "/docs/security/local-environments", icon: Monitor },
     ],
   },
 ];

@@ -6,7 +6,8 @@
  *   340px sheet over the page.
  * - `narrow` (600 to 1023): the pane becomes a left sheet opened by Show sidebar; Imago stays an
  *   overlay.
- * - `phone` (under 600): one column, the bottom bar in place of the spine.
+ * - `phone` (under 600): one column to the bottom edge; the spine and the section's list live in a
+ *   left drawer that each screen's head opens.
  */
 export type ViewportTier = 'desktop' | 'overlay' | 'narrow' | 'phone';
 

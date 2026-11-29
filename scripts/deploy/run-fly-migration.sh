@@ -50,8 +50,9 @@ MACHINE_NAME="migrations-$(date +%s)"
 WORK_DIR="$(mktemp -d)"
 OUTPUT_FILE="$WORK_DIR/machine_output.txt"
 
-# Read by capture_migration_diagnostics (sourced below) when the trap fires.
-export FLY_APP
+# Read by capture_migration_diagnostics (sourced below) when the trap fires: it must
+# fetch logs from and destroy the machine in THIS app, never the pagespace-web default.
+export MIGRATION_APP="$FLY_APP"
 DIAGNOSTICS_DIR="${DIAGNOSTICS_DIR:-${RUNNER_TEMP:-$WORK_DIR}/migration-diagnostics/$FLY_APP}"
 MACHINE_JSON="$WORK_DIR/fly_machine.json"
 MACHINE_ID=""

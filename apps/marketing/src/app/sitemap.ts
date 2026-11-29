@@ -88,6 +88,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     "/docs/features/sharing",
     "/docs/features/search",
     "/docs/features/accounts",
+    "/docs/features/agent-signup",
     // Integrations
     "/docs/integrations",
     "/docs/integrations/google-calendar",
@@ -99,6 +100,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     "/docs/security/authentication",
     "/docs/security/permissions",
     "/docs/security/zero-trust",
+    "/docs/security/local-environments",
   ];
 
   const docsRoutes: MetadataRoute.Sitemap = docPaths.map((path) => ({

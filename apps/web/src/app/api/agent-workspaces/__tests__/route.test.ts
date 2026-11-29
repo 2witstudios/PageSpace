@@ -1,5 +1,8 @@
 // @vitest-environment node
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+import { SERVER_POLICY_TOGGLES } from '@/components/settings/EnvironmentEditor';
 
 const {
   mockAuthenticateRequest,
@@ -23,6 +26,8 @@ const {
   mockFindWorkspaceOfConversation,
   mockCheckSessionAccess,
   mockGetPrincipalDriveAccessLevel,
+  mockSpawnAutoSession,
+  mockIsOwnHomeDrive,
 } = vi.hoisted(() => ({
   mockAuthenticateRequest: vi.fn(),
   mockAuditRequest: vi.fn(),
@@ -45,6 +50,8 @@ const {
   mockFindWorkspaceOfConversation: vi.fn(),
   mockCheckSessionAccess: vi.fn(),
   mockGetPrincipalDriveAccessLevel: vi.fn(),
+  mockSpawnAutoSession: vi.fn(),
+  mockIsOwnHomeDrive: vi.fn(),
 }));
 
 vi.mock('@/lib/auth', () => ({
@@ -77,6 +84,10 @@ vi.mock('@/lib/agent-workspaces/agent-workspaces-runtime', () => ({
   createConversationInSession: (...args: unknown[]) => mockCreateConversationInSession(...args),
   endSession: (...args: unknown[]) => mockEndSession(...args),
   spawnSession: (...args: unknown[]) => mockSpawnSession(...args),
+  spawnAutoSession: (...args: unknown[]) => mockSpawnAutoSession(...args),
+  isOwnHomeDrive: (...args: unknown[]) => mockIsOwnHomeDrive(...args),
+  agentDefaultEnvId: (agent: { defaultEnvId: string | null; sandboxEnabled: boolean }) =>
+    agent.sandboxEnabled && agent.defaultEnvId ? agent.defaultEnvId : null,
   toSessionDTOWithEnv: async (row: { id: string }) => ({ workspaceId: row.id, dto: true }),
   provisionSessionSandbox: (...args: unknown[]) => mockProvisionSessionSandbox(...args),
   findSessionRecord: (...args: unknown[]) => mockFindSessionRecord(...args),
@@ -128,6 +139,9 @@ const CONVERSATION_ENTRY = {
 beforeEach(() => {
   vi.clearAllMocks();
   mockAuthenticateRequest.mockResolvedValue(AUTH_ADMIN);
+  // Home-default spawns go through `spawnAutoSession`; answer like a spawn.
+  mockSpawnAutoSession.mockResolvedValue({ ok: true, session: { id: 'ses-new' } });
+  mockIsOwnHomeDrive.mockResolvedValue(false);
   mockListSessions.mockResolvedValue([SESSION_DTO]);
   mockListShellsBulk.mockResolvedValue(new Map([['ses-1', [SHELL_DTO]]]));
   mockListSessionConversationsBulk.mockResolvedValue(new Map([['ses-1', [CONVERSATION_ENTRY]]]));
@@ -395,7 +409,9 @@ describe('POST /api/agent-workspaces — spawn', () => {
     expect(response.status).toBe(201);
     const body = await response.json();
     expect(typeof body.conversationId).toBe('string');
-    expect(mockSpawnSession).toHaveBeenCalledWith({ actor: expect.objectContaining({ userId: 'user-1' }), driveId: null, envId: null, name: 'Global Assistant' });
+    // No envId in the body: the session defaults into the owner's Home env.
+    expect(mockSpawnAutoSession).toHaveBeenCalledWith({ actor: expect.objectContaining({ userId: 'user-1' }), driveId: null, env: 'home', name: 'Global Assistant' });
+    expect(mockSpawnSession).not.toHaveBeenCalled();
     // The first conversation is an assistant thread: no agent page.
     expect(mockCreateConversationInSession).toHaveBeenCalledWith(
       expect.objectContaining({ agentPageId: null, workspaceId: 'ses-new' }),
@@ -676,7 +692,8 @@ describe("POST /api/agent-workspaces — firstThing: 'claim'", () => {
     mockGetConversation.mockResolvedValue(UNBOUND_GLOBAL_CONVERSATION);
     const response = await spawn({ firstThing: 'claim', conversationId: 'conv-1' });
     expect(response.status).toBe(201);
-    expect(mockSpawnSession).toHaveBeenCalledWith(expect.objectContaining({ driveId: null }));
+    // Driveless and no env named: the global session lands in Home.
+    expect(mockSpawnAutoSession).toHaveBeenCalledWith(expect.objectContaining({ driveId: null, env: 'home' }));
   });
 
   it('400s when conversationId is missing', async () => {
@@ -905,7 +922,7 @@ describe('POST /api/agent-workspaces — blank name auto-generates a unique one'
   it('given a blank name for the global-assistant shape, should derive the base label "Global Assistant"', async () => {
     const response = await spawn({});
     expect(response.status).toBe(201);
-    expect(mockSpawnSession).toHaveBeenCalledWith(
+    expect(mockSpawnAutoSession).toHaveBeenCalledWith(
       expect.objectContaining({ name: 'Global Assistant' }),
     );
   });
@@ -1030,6 +1047,58 @@ describe('POST /api/agent-workspaces — spawn ceiling (review M6/F4)', () => {
     expect(mockSpawnSession).toHaveBeenCalledWith(expect.objectContaining({ envId: null }));
   });
 
+  describe('Home is the default env (single-sandbox model)', () => {
+    beforeEach(() => {
+      mockCheckAccessForSubject.mockResolvedValue({ allowed: true });
+      mockCountActiveSessionsForOwner.mockResolvedValue(0);
+      mockListSessions.mockResolvedValue([]);
+      mockCreateConversationInSession.mockResolvedValue(undefined);
+      mockSpawnSession.mockResolvedValue({ ok: true, session: { id: 'ses-new' } });
+    });
+
+    it('given a driveless spawn that names no env, should spawn into Home through the fail-open auto path', async () => {
+      const response = await spawn({});
+      expect(response.status).toBe(201);
+      expect(mockSpawnAutoSession).toHaveBeenCalledWith(expect.objectContaining({ driveId: null, env: 'home' }));
+      expect(mockSpawnSession).not.toHaveBeenCalled();
+    });
+
+    it("given a spawn in the owner's own Home drive that names no env, should default to Home", async () => {
+      mockIsOwnHomeDrive.mockResolvedValue(true);
+      await spawn({ driveId: 'home-drive' });
+      expect(mockIsOwnHomeDrive).toHaveBeenCalledWith('user-1', 'home-drive');
+      expect(mockSpawnAutoSession).toHaveBeenCalledWith(expect.objectContaining({ driveId: 'home-drive', env: 'home' }));
+    });
+
+    it('given explicit envId: null ("New sandbox"), should stay ephemeral — Home is only the default', async () => {
+      await spawn({ envId: null });
+      expect(mockSpawnAutoSession).not.toHaveBeenCalled();
+      expect(mockSpawnSession).toHaveBeenCalledWith(expect.objectContaining({ driveId: null, envId: null }));
+    });
+
+    it('given an explicit envId, should pass it straight through and never consult Home', async () => {
+      mockIsOwnHomeDrive.mockResolvedValue(true);
+      await spawn({ driveId: 'home-drive', envId: 'env-mine' });
+      expect(mockSpawnAutoSession).not.toHaveBeenCalled();
+      expect(mockSpawnSession).toHaveBeenCalledWith(expect.objectContaining({ driveId: 'home-drive', envId: 'env-mine' }));
+    });
+
+    it("given a team-drive spawn with no env, should stay ephemeral — Home lives in the Home drive", async () => {
+      await spawn({ driveId: 'drive-1' });
+      expect(mockSpawnAutoSession).not.toHaveBeenCalled();
+      expect(mockSpawnSession).toHaveBeenCalledWith(expect.objectContaining({ driveId: 'drive-1', envId: null }));
+    });
+
+    it("given an agent whose own defaultEnvId applies, should use it rather than Home", async () => {
+      mockIsOwnHomeDrive.mockResolvedValue(true);
+      mockGetAiAgent.mockResolvedValue({ id: 'agent-1', title: 'Agent', type: 'AI_CHAT', driveId: 'home-drive', defaultEnvId: 'env-default', sandboxEnabled: true });
+      mockCanPrincipalViewPage.mockResolvedValue(true);
+      await spawn({ driveId: 'home-drive', agentPageId: 'agent-1' });
+      expect(mockSpawnAutoSession).not.toHaveBeenCalled();
+      expect(mockSpawnSession).toHaveBeenCalledWith(expect.objectContaining({ envId: 'env-default' }));
+    });
+  });
+
   it('404s when the env does not exist, or belongs to another drive — one answer for both', async () => {
     // The service collapses the two deliberately, so a caller who cannot see a
     // drive cannot enumerate its environments through spawn errors either.
@@ -1048,6 +1117,7 @@ describe('POST /api/agent-workspaces — spawn ceiling (review M6/F4)', () => {
     ['not_connected', 409],
     ['revoked', 409],
     ['substrate_unsupported', 409],
+    ['no_server_ops', 409],
   ] as const)('given a LOCAL env refuses the bind with %s (C1), should answer %i naming the refusal, audit it, and start no conversation', async (refusal, status) => {
     mockCheckAccessForSubject.mockResolvedValue({ allowed: true });
     mockCountActiveSessionsForOwner.mockResolvedValue(0);
@@ -1056,6 +1126,29 @@ describe('POST /api/agent-workspaces — spawn ceiling (review M6/F4)', () => {
     expect(response.status).toBe(status);
     expect(await response.json()).toMatchObject({ reason: 'env_bind_refused', refusal });
     expect(mockCreateConversationInSession).not.toHaveBeenCalled();
+  });
+
+  it('given no_server_ops, should answer 409 with a message that states the fact and points at Drive settings → Environments — a page that EXISTS in this tree — naming only the toggles that page renders (GA wave 3 restores the pointer Codex P1 on #2582 removed)', async () => {
+    mockCheckAccessForSubject.mockResolvedValue({ allowed: true });
+    mockCountActiveSessionsForOwner.mockResolvedValue(0);
+    mockSpawnSession.mockResolvedValue({ ok: false, reason: 'env_bind_refused', refusal: 'no_server_ops' });
+    const response = await spawn({ driveId: 'drive-1', envId: 'env-local' });
+    expect(response.status).toBe(409);
+    const body = (await response.json()) as { error: string; refusal: string };
+    expect(body.refusal).toBe('no_server_ops');
+    expect(body.error).toMatch(/owner/i);
+    expect(body.error).toMatch(/not allowed it to run anything/);
+    // The pointer names a route, and that route has a page file in this tree.
+    const routeMatch = body.error.match(/\(\/dashboard\/\{driveId\}\/settings\/([a-z-]+)\)/);
+    expect(routeMatch).not.toBeNull();
+    const pageFile = path.join(__dirname, '..', '..', '..', 'dashboard', '[driveId]', 'settings', routeMatch![1]!, 'page.tsx');
+    expect(existsSync(pageFile), `the message names a page that does not exist: ${pageFile}`).toBe(true);
+    expect(body.error).toMatch(/Drive settings → Environments/);
+    // Only the toggles that page renders may be named.
+    for (const label of SERVER_POLICY_TOGGLES.map((toggle) => toggle.label)) expect(body.error).toContain(label);
+    const named = body.error.match(/turn on (.+?) for the machine/)![1]!.split(/,| or /).map((part) => part.trim()).filter(Boolean);
+    expect(new Set(named)).toEqual(new Set(SERVER_POLICY_TOGGLES.map((toggle) => toggle.label)));
+    expect(body.error).not.toContain('serverPolicy');
   });
 
   it('429s on the ATOMIC backstop when a concurrent spawn wins the race the pre-check missed (review #2261/2)', async () => {

@@ -31,7 +31,7 @@ import {
 } from '@pagespace/lib/services/sandbox/sandbox-storage-measure';
 import type { SandboxHandle } from '@pagespace/lib/services/sandbox/sandbox-host';
 import { getSandboxHost } from './sandbox-host-runtime';
-import { ensureEnvSandboxForSession, gateLocalEnvBind, getDriveEnvStore } from '@/lib/drive-envs/drive-envs-runtime';
+import { ensureEnvSandboxForSession, ensureHomeEnvInDrive, gateLocalEnvBind, getDriveEnvStore } from '@/lib/drive-envs/drive-envs-runtime';
 import { canRunCode, isCodeExecutionEnabled } from '@pagespace/lib/services/sandbox/can-run-code';
 import {
   decideFullEgressEnablement,
@@ -82,6 +82,8 @@ import {
 import { MAX_SESSION_CONVERSATIONS } from '@pagespace/lib/agent-workspaces/plan-spawn-worker';
 import { resolveDevPreviewHolder } from '@pagespace/lib/services/sandbox/preview/dev-preview-core';
 import { provisionHomeDriveIfNeeded } from '@pagespace/lib/onboarding/home-drive';
+import { getHomeDrive } from '@pagespace/lib/services/drive-service';
+import { findOwnImagoHomeDriveId } from '@/lib/ai/core/imago-agent-context';
 import { requestDevPreviewWatch } from '@/lib/dev-preview/detection-trigger';
 import { broadcastSessionUpdated } from '@/lib/websocket/agent-workspace-events';
 import { conversationRepository } from '@/lib/repositories/conversation-repository';
@@ -721,19 +723,34 @@ export async function expelConversationFromSession(input: {
   workspaceId: string;
   actor: AccessActor;
 }): Promise<ExpelConversationOutcome> {
+  const result = await expelChatMember(input);
+  if (result.ok) return 'expelled';
+  loggers.api.error('History delete could not remove the thread from its workspace', undefined, {
+    workspaceId: input.workspaceId,
+    conversationId: input.conversationId,
+    reason: result.reason,
+  });
+  return 'refused';
+}
+
+/**
+ * The membership `destroy` itself, with no logging — each caller says what it
+ * was doing when a refusal comes back (a history delete, an End all release).
+ * `not_a_member` is success: "not there" is the state every caller asked for.
+ */
+async function expelChatMember(input: {
+  conversationId: string;
+  workspaceId: string;
+  actor: AccessActor;
+}): Promise<{ ok: true } | { ok: false; reason: string }> {
   const result = await applyWorkspaceMembershipWrite({
     workspaceId: input.workspaceId,
     actor: input.actor,
     run: (nodes) => expel(nodes, { target: { kind: 'chat', id: input.conversationId } }),
   });
-  if (result.status === 'ok') return 'expelled';
-  if (result.status === 'refused' && result.code === 'not_a_member') return 'expelled';
-  loggers.api.error('History delete could not remove the thread from its workspace', undefined, {
-    workspaceId: input.workspaceId,
-    conversationId: input.conversationId,
-    reason: result.status === 'refused' ? result.code : result.status,
-  });
-  return 'refused';
+  if (result.status === 'ok') return { ok: true };
+  if (result.status === 'refused' && result.code === 'not_a_member') return { ok: true };
+  return { ok: false, reason: result.status === 'refused' ? result.code : result.status };
 }
 
 /**
@@ -790,6 +807,58 @@ export async function expelAfterDelete(input: {
 }
 
 /**
+ * Release a workspace's threads that would AUTO-PROVISION into Home, ahead of
+ * ending it — what "Previous sessions → End all" does, so the pile-up does not
+ * come back: a thread left bound to an ended ephemeral session re-provisions
+ * that session's own Sprite on its next tool call, while a RELEASED (homeless)
+ * thread is claimed into a Home-bound session instead.
+ *
+ * Only the threads the auto-provision path would re-home: the owner's own
+ * GLOBAL conversations and their own Imago's (the same two
+ * `resolveOrProvisionSession` mints for). Anything else — a team agent's thread
+ * hosted in this session — stays bound, because releasing it would leave it
+ * with no sandbox at all until someone spawns one by hand.
+ *
+ * Expel is the membership `destroy` (the node is the membership), so the
+ * thread's history is untouched. Best-effort per thread: a refused or failed
+ * expel just leaves that thread bound, exactly as before. Returns how many
+ * were released.
+ */
+export async function releaseAutoProvisionedConversations(input: {
+  workspaceId: string;
+  actor: AccessActor;
+}): Promise<number> {
+  const { workspaceId, actor } = input;
+  const members = await db
+    .select({ id: conversations.id, type: conversations.type, userId: conversations.userId, contextId: conversations.contextId })
+    .from(agentWorkspaceNodes)
+    .innerJoin(conversations, eq(conversations.id, agentWorkspaceNodes.targetId))
+    .where(and(eq(agentWorkspaceNodes.rootId, workspaceId), eq(agentWorkspaceNodes.targetKind, 'chat')))
+    .limit(MAX_SESSION_CONVERSATIONS);
+  let released = 0;
+  for (const member of members) {
+    if (member.userId !== actor.userId) continue;
+    const rehomes =
+      member.type === 'global' ||
+      (member.type === 'page' && member.contextId !== null && (await findOwnImagoHomeDriveId(actor.userId, member.contextId)) !== null);
+    if (!rehomes) continue;
+    const expelled = await expelChatMember({ conversationId: member.id, workspaceId, actor });
+    if (expelled.ok) {
+      released += 1;
+      continue;
+    }
+    // Not fatal: the thread just stays bound to the session being ended, as
+    // it would have without End all's release.
+    loggers.api.warn('End all could not release a thread from the session it is ending; it stays bound there', {
+      workspaceId,
+      conversationId: member.id,
+      reason: expelled.reason,
+    });
+  }
+  return released;
+}
+
+/**
  * A plain, lock-free, INFORMATIONAL read — not a guard. Ending a session is a
  * genuinely unconditional act (the sidebar's own "End session" is reachable
  * with any number of conversations, by design), so this never blocks
@@ -841,6 +910,86 @@ export async function spawnSession(input: {
 }
 
 /**
+ * The SESSION a named ENVIRONMENT runs in for this owner — found, or spawned
+ * once (leaf D).
+ *
+ * **One session per environment, never one session re-pointed.** A conversation
+ * that names two environments across successive calls ends up holding two
+ * sessions, which is what two environments mean. Mutating a live session's
+ * `envId` would be the predecessor's `switch_machine`: it races every
+ * concurrent call in the same session and silently moves work a previous call
+ * believed was elsewhere.
+ *
+ * **The session's drive follows the SUBSTRATE.** A CLOUD env's session is bound
+ * to that env's drive: it is drive-owned, drive-paid and drive-shared, so its
+ * session is too, and every Sprite invariant holds unchanged. A LOCAL machine's
+ * session is DRIVELESS — `session-contract.ts` invariant 1: a null `driveId`
+ * means a global-assistant session whose access and billing fall back to
+ * `ownerId`, and `decideAgentSessionAccess` keeps it private to that owner, the
+ * same person `decideBind` already restricted the machine to ([D-6]). Either
+ * way the env's drive is what PAYS: provisioning routes through
+ * `ensureEnvSandboxForSession`, which resolves the payer from the env's own
+ * drive, and the caller's billing resolution keys on it too.
+ *
+ * **It holds no conversation, deliberately.** A session normally gets its first
+ * conversation in the same user-visible act that spawns it; this one is a
+ * working context a conversation BORROWS by naming it, not a thread container,
+ * and the conversation stays bound to its own session throughout. That is why
+ * this never claims a conversation and never ends one.
+ *
+ * Racing first-touches can mint two rows; the store's lookup orders them so
+ * every later call resolves the same one, and the loser is an idle, unprovisioned
+ * row that the owner's session list shows and they can end.
+ */
+export type EnsureEnvironmentSessionResult =
+  | { ok: true; session: AgentSessionRecord }
+  | { ok: false; reason: 'session_limit_reached' | 'spawn_failed'; refusal?: SpawnAgentSessionResult };
+
+export async function ensureEnvironmentSession(input: {
+  /** The owner, whose credential a local env's bind gate is checked against. */
+  actor: AccessActor;
+  envId: string;
+  /**
+   * The env's OWN drive for a CLOUD env, `null` for a LOCAL machine — the
+   * session's drive, decided by the caller from the resolved target.
+   *
+   * See the `driveId` reasoning on the spawn below: this is the whole of the
+   * substrate difference in the session shape.
+   */
+  driveId: string | null;
+}): Promise<EnsureEnvironmentSessionResult> {
+  const store = await getAgentSessionStore();
+  const existing = await store.findActiveByOwnerAndEnv({ ownerId: input.actor.userId, envId: input.envId });
+  if (existing) return { ok: true, session: existing };
+
+  // **The session's drive is the ENVIRONMENT's drive for a cloud env, and null
+  // only for a local machine.** This is deliberate and it is what keeps every
+  // Sprite invariant intact rather than relaxed:
+  //
+  //  - `spawnAgentSession`'s `env.driveId !== driveId` comparison is SATISFIED
+  //    for a cloud env, not bypassed — the drive agreement still holds, and the
+  //    negative that a DRIVELESS spawn is refused a Sprite env stays true and
+  //    untouched.
+  //  - `decideAgentSessionAccess` keeps deriving access from `driveId`, so a
+  //    cloud session is shared and authorized through its drive exactly as one
+  //    spawned from the sidebar is.
+  //  - billing keeps resolving to that drive's owner.
+  //
+  // A LOCAL machine is the exception, and only it: it belongs to a person
+  // rather than a drive, so its session is driveless and owner-only ([D-6]);
+  // `spawnAgentSession` files a driveless row under the owner's Home drive,
+  // which is owner-only too, so nothing about who can reach it changes.
+  //
+  // `spawnSession` runs the env lookup AND — for a local env — the owner-only
+  // bind gate, so a refused bind never leaves a row pointing at hardware the
+  // caller may not use. Nothing here re-decides that; it only maps.
+  const spawned = await spawnSession({ actor: input.actor, driveId: input.driveId, envId: input.envId });
+  if (spawned.ok) return { ok: true, session: spawned.session };
+  if (spawned.reason === 'session_limit_reached') return { ok: false, reason: 'session_limit_reached', refusal: spawned };
+  return { ok: false, reason: 'spawn_failed', refusal: spawned };
+}
+
+/**
  * Relabel a session; `null` = no such row.
  *
  * WHO may rename is NOT decided here — this file holds no decisions by mandate.
@@ -889,6 +1038,93 @@ export type EnsureGlobalSandboxSessionResult =
   | { ok: false; reason: EnsureGlobalSandboxSessionFailureReason };
 
 /**
+ * The owner's Home env — the ONE machine their auto-created sessions run in —
+ * with the Home drive it lives in, minting either on first use.
+ *
+ * Lazy on purpose: it runs on the first sandbox/session tool call of a
+ * conversation, never at sign-in (the sign-in routes call
+ * `provisionHomeDriveIfNeeded` themselves and must stay free of env work).
+ *
+ * Never throws. A refusal (the org turned persistent environments off) or a
+ * fault comes back as `ok: false` and the caller falls back to an ephemeral
+ * session — a sandbox must never become LESS available because Home exists.
+ */
+export type EnsureHomeEnvForOwnerResult =
+  | { ok: true; homeDriveId: string; envId: string }
+  | { ok: false; reason: 'org_policy' | 'drive_mismatch' | 'error'; detail: string };
+
+export async function ensureHomeEnvForOwner(
+  ownerId: string,
+  /** When set, Home is only ensured if it lives in THIS drive — anything else is `drive_mismatch`, minting nothing. */
+  requireDriveId: string | null = null,
+): Promise<EnsureHomeEnvForOwnerResult> {
+  try {
+    const homeDriveId = await findOrProvisionHomeDriveId(ownerId);
+    if (requireDriveId !== null && requireDriveId !== homeDriveId) {
+      return { ok: false, reason: 'drive_mismatch', detail: 'the session drive is not the owner\'s Home drive' };
+    }
+    const ensured = await ensureHomeEnvInDrive({ homeDriveId, ownerId });
+    if (!ensured.ok) return { ok: false, reason: 'org_policy', detail: ensured.message };
+    return { ok: true, homeDriveId, envId: ensured.env.id };
+  } catch (error) {
+    return { ok: false, reason: 'error', detail: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+/**
+ * The owner's Home drive id: one lock-free indexed read in the common case,
+ * `provisionHomeDriveIfNeeded` (user-row lock, Imago re-provision) only for an
+ * owner who has none yet — that heavier path belongs to sign-in, not to every
+ * sandbox ensure.
+ */
+async function findOrProvisionHomeDriveId(ownerId: string): Promise<string> {
+  return (await getHomeDrive(ownerId))?.id ?? (await provisionHomeDriveIfNeeded(ownerId)).driveId;
+}
+
+/**
+ * Is `driveId` this owner's own HOME drive? The spawn route's "default to Home"
+ * test for a drive-scoped spawn: Home lives in the Home drive, so only a spawn
+ * there (or a driveless one) can default into it. A vanished drive is `false`.
+ */
+export async function isOwnHomeDrive(ownerId: string, driveId: string): Promise<boolean> {
+  // Decided by drive IDENTITY against the owner's resolved Home drive — no
+  // ownership comparison of our own (drive access lives in the permissions layer).
+  return (await getHomeDrive(ownerId))?.id === driveId;
+}
+
+/**
+ * Where an auto-created session runs:
+ *
+ *  - `'home'` — the owner's Home env (Global Assistant, the owner's Imago).
+ *  - an env id — that env (a page agent's own `defaultEnvId`, Sandbox on).
+ *  - `null` — an ephemeral session with its own Sprite, as before envs.
+ *
+ * `'home'` asked for a session in any drive other than the owner's Home drive
+ * resolves to ephemeral: a Sprite env must belong to the session's drive
+ * (`spawnAgentSession`'s drive agreement — the database CHECK that used to say
+ * so was dropped in 0393 for LOCAL envs only). (`'home'` can never collide with
+ * an env id — those are cuid2.)
+ *
+ * **Home is always a Sprite env, so no automatic path ever lands on a local
+ * machine.** `ensureHomeEnv` only adopts or mints `substrate = 'sprite'` (a
+ * local env already named "Home" is left alone and Home is minted beside it).
+ * A global-assistant call reaches the owner's computer only through the
+ * explicit `environmentId` path (`productionResolveEnvironmentTarget` →
+ * `decideEnvReach`: owner + `visibleToGlobalAssistant`), never by default.
+ */
+export type AutoSessionEnv = 'home' | string | null;
+
+/**
+ * The env a page agent's sessions default to: its own `defaultEnvId`, only
+ * while its Sandbox switch is on — a stored default is inert while Sandbox is
+ * off. ONE rule for the spawn route and the tool paths (PR #2513 had to fix
+ * the two drifting apart once).
+ */
+export function agentDefaultEnvId(agent: { defaultEnvId: string | null; sandboxEnabled: boolean }): string | null {
+  return agent.sandboxEnabled && agent.defaultEnvId ? agent.defaultEnvId : null;
+}
+
+/**
  * Auto-provision a workspace for a Global Assistant conversation that has
  * never had one — the exact same primitive a manual "New session → Global
  * Assistant" spawn uses (spawn, then claim), just triggered from the first
@@ -896,6 +1132,9 @@ export type EnsureGlobalSandboxSessionResult =
  * (`sandbox-tools-runtime.ts` / `session-tools-runtime.ts`) is the one that
  * decides WHEN minting is appropriate and has checked the actor may spawn
  * there; this function only knows how to mint and bind.
+ *
+ * The session runs in the owner's Home env, so every Global Assistant
+ * conversation shares ONE machine instead of minting a Sprite each.
  */
 export async function ensureGlobalSandboxSession(
   conversationId: string,
@@ -903,7 +1142,7 @@ export async function ensureGlobalSandboxSession(
   /** Label to derive the workspace's name from; defaults to "Global Assistant". */
   baseLabel?: string,
 ): Promise<EnsureGlobalSandboxSessionResult> {
-  return ensureConversationSession(conversationId, actor, null, baseLabel);
+  return ensureConversationSession(conversationId, actor, null, baseLabel, 'home');
 }
 
 /**
@@ -918,16 +1157,83 @@ export async function ensureDriveSessionForConversation(
   actor: AccessActor,
   driveId: string,
   /** Label to derive the workspace's name from — normally the agent's title. */
-  baseLabel?: string,
+  baseLabel: string | undefined,
+  /** Which env the session runs in; see {@link AutoSessionEnv}. */
+  env: AutoSessionEnv,
 ): Promise<EnsureGlobalSandboxSessionResult> {
-  return ensureConversationSession(conversationId, actor, driveId, baseLabel);
+  return ensureConversationSession(conversationId, actor, driveId, baseLabel, env);
+}
+
+/**
+ * Resolve an {@link AutoSessionEnv} to the `(driveId, envId)` a spawn takes.
+ *
+ * `'home'` needs the Home drive id passed EXPLICITLY: `spawnAgentSession`
+ * refuses any env when `driveId` is null (`env.driveId !== driveId`). The row
+ * that results is otherwise identical to a global row — global rows already
+ * carry the Home drive. A caller that named a drive other than the Home drive
+ * gets no Home env (an env must live in its session's drive).
+ */
+async function resolveAutoSessionPlacement(
+  ownerId: string,
+  driveId: string | null,
+  env: AutoSessionEnv,
+): Promise<{ driveId: string | null; envId: string | null }> {
+  if (env === null) return { driveId, envId: null };
+  if (env !== 'home') return { driveId, envId: env };
+  const home = await ensureHomeEnvForOwner(ownerId, driveId);
+  if (!home.ok) {
+    // A team-drive session asking for Home is not a fault — it just has none.
+    if (home.reason !== 'drive_mismatch') {
+      loggers.api.warn('ensureConversationSession: Home env unavailable, falling back to an ephemeral session', {
+        ownerId,
+        reason: home.reason,
+        detail: home.detail,
+      });
+    }
+    return { driveId, envId: null };
+  }
+  return { driveId: home.homeDriveId, envId: home.envId };
+}
+
+/**
+ * Spawn a session in the env an AUTOMATIC path chose ({@link AutoSessionEnv}),
+ * failing OPEN: if the env cannot be used (Home refused or errored, a page
+ * agent's default env deleted, a local machine refusing the bind), it spawns
+ * the ephemeral session these paths minted before envs. A sandbox must never
+ * be LESS available because of the binding.
+ *
+ * Shared by `ensureConversationSession` and the `spawn_session` tool's
+ * `workspace: 'new'` path, so both automatic minting paths place sessions by
+ * one rule.
+ */
+export async function spawnAutoSession(input: {
+  actor: AccessActor;
+  driveId: string | null;
+  env: AutoSessionEnv;
+  name: string;
+}): Promise<SpawnAgentSessionResult> {
+  const { actor, driveId, env, name } = input;
+  // ONE MACHINE, NOT ONE PER CONVERSATION. An env-bound session reads its
+  // sandbox from the env row and holds no Sprite of its own (CHECK
+  // `agent_workspaces_env_no_sprite_check`), so binding here is what stops
+  // every conversation minting — and leaving behind — a Sprite of its own.
+  const placement = await resolveAutoSessionPlacement(actor.userId, driveId, env);
+  const spawned = await spawnSession({ actor, driveId: placement.driveId, envId: placement.envId, name });
+  if (spawned.ok || placement.envId === null) return spawned;
+  if (spawned.reason !== 'env_not_found' && spawned.reason !== 'env_bind_refused') return spawned;
+  loggers.api.warn('spawnAutoSession: env-bound spawn refused, falling back to an ephemeral session', {
+    envId: placement.envId,
+    reason: spawned.reason,
+  });
+  return spawnSession({ actor, driveId, name });
 }
 
 async function ensureConversationSession(
   conversationId: string,
   actor: AccessActor,
   driveId: string | null,
-  baseLabel?: string,
+  baseLabel: string | undefined,
+  env: AutoSessionEnv,
 ): Promise<EnsureGlobalSandboxSessionResult> {
   const userId = actor.userId;
   // NAME IT. This is the THIRD minting path and by far the most travelled one:
@@ -957,7 +1263,8 @@ async function ensureConversationSession(
       return [] as string[];
     });
   const name = nextUniqueSessionName(fallbackLabel, existingNames);
-  const spawned = await spawnSession({ actor, driveId, name });
+  // In the env `env` names, failing open to ephemeral — see `spawnAutoSession`.
+  const spawned = await spawnAutoSession({ actor, driveId, env, name });
   if (!spawned.ok) {
     // `session_limit_reached` is a distinct, actionable denial ("end an
     // existing session first") the caller already knows how to surface —

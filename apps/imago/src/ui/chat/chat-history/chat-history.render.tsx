@@ -2,7 +2,7 @@ import { PanelLeftClose, Plus, Search } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { renderButton } from '../../components/button/button.render';
 import { renderListGroup } from '../../components/list-group/list-group.render';
-import { listBodyClass, listPaneClass } from '../../frame/list-pane/list-pane-class';
+import { listBodyClassFor, listPaneClass } from '../../frame/list-pane/list-pane-class';
 import { paneControlClass } from '../../frame/pane/pane-class';
 import { renderPaneHeader } from '../../frame/pane/pane-header';
 import { chatHistoryFilterClass, chatHistoryNoteClass, chatHistoryRowClass, chatHistoryTimeClass, chatHistoryTitleClass } from './chat-history-class';
@@ -37,6 +37,8 @@ export type ChatHistoryRenderProps = {
   readonly onFilter: (value: string) => void;
   /** A row's time beside its title: now, 9:40, Sun, Oct 8. */
   readonly timeOf: (iso: string) => string;
+  /** The list under the phone drawer's section rows: "Recent chats", with no Close sidebar. */
+  readonly drawer?: boolean;
 };
 
 /** lucide at stroke 1.5 / 16px (DEC-8); the control carries the name. */
@@ -98,25 +100,30 @@ const renderRows = (props: ChatHistoryRenderProps): ReactNode => {
  * The chat's own list: the current agent's past chats, filed under the day
  * they were last active. A row switches the one chat beside every stage
  * rather than navigating, so it is a button and the open chat marks itself
- * current. Like every left pane it collapses with Close sidebar (SPEC v3.2).
+ * current. Like every left pane it collapses with Close sidebar (SPEC v3.2); in the phone drawer,
+ * where Home has no other list, it is "Recent chats" and the drawer closes instead.
  */
 export function renderChatHistory(props: ChatHistoryRenderProps): ReactNode {
+  const drawer = props.drawer === true;
   return (
-    <section className={listPaneClass('list')} aria-label="Chat history">
+    <section className={listPaneClass(drawer ? 'drawer' : 'list')} aria-label="Chat history">
       {renderPaneHeader({
-        title: 'Chats',
+        title: drawer ? 'Recent chats' : 'Chats',
+        drawer,
         actions: (
           <>
             <button type="button" aria-label="New chat" className={paneControlClass} onClick={props.startNewChat}>
               <Plus {...icon} />
             </button>
-            <button type="button" aria-label="Close sidebar" title="Close sidebar" className={paneControlClass} onClick={props.hide}>
-              <PanelLeftClose {...icon} />
-            </button>
+            {drawer ? null : (
+              <button type="button" aria-label="Close sidebar" title="Close sidebar" className={paneControlClass} onClick={props.hide}>
+                <PanelLeftClose {...icon} />
+              </button>
+            )}
           </>
         ),
       })}
-      <div className={listBodyClass}>
+      <div className={listBodyClassFor(drawer ? 'drawer' : 'list')}>
         <label className={chatHistoryFilterClass}>
           <Search {...icon} />
           <input

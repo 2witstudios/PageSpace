@@ -5,6 +5,78 @@ All notable user-facing changes to PageSpace are documented here. Format follows
 
 ## [Unreleased]
 
+- **The Windows desktop app updates itself again.** After "Update Available", the download now finishes and you're offered "Restart Now". Before, the download quietly failed every time, so Windows users never got an update.
+  - **A failed update download now tells you.** You see "Update Failed" with the reason and a button that opens the downloads page, so you can install the new version yourself. A failed background check (for example, when you're offline) still doesn't interrupt you.
+  - **One "Update Available" per version.** The check every four hours no longer shows the message again while the update is downloading or after it's ready. Help → Check for Updates... still tells you where things stand.
+  - **New Windows file names.** The installer is now `PageSpace-Setup.exe` and the portable app is `PageSpace-Portable.exe`. The downloads page now offers both, and every download there is version 1.0.27. It was still serving 1.0.18, and its Windows link gave you the portable app instead of the installer.
+- **macOS and Windows updates download only what changed.** Releases now include the files the updater needs to fetch just the changed parts of an update instead of the whole app.
+- **On phones, Imago's sections moved from the bottom bar into a left sidebar.** Pages and chats now use the whole screen: there is no bar along the bottom and no floating Ask button over the page.
+  - **Open the sidebar from the top-left of any screen.** It shows a dot when something is unread. The sidebar lists Home, Pages, Messages, Tasks, Calendar and Console with their unread counts, and under them the chosen section's own list: your recent chats, the page tree, channels and DMs, task lists, upcoming events, or agents and sessions. Tap another section to see its list without leaving the screen you're on; tap the highlighted one to go to that section. Your drive switcher and Search are at the top; your account, Notifications and Drive settings (with Workflows, Activity, Members and Trash) are at the bottom.
+  - **Ask is in the top-right corner** of every screen except chats. On a page it opens Imago on that page, as before.
+  - **The formatting toolbar appears only while you're editing** a document, just above the keyboard, and the text you're typing stays above it. "Saving…" and "Saved" stay in the corner of the page while it's hidden.
+- **Imago's chat is calmer and easier to read.**
+  - **Bigger chat text, and you choose the size.** Messages and the box you type in are now 15px, a step above the sidebar. A new text-size control in the account menu, under the theme switcher, scales all of Imago's text (Small, Default, Large, Larger) and remembers your choice.
+  - **No billing line in the chat unless it matters.** Imago only shows who pays above the message box when you have more than one source to choose from before you start, or when a source is refused. Your balance lives in the account menu.
+  - **The credits card shows your real total.** Credits roll over and never reset: each paid month adds your allowance to what you have left, and top-ups never expire. The card shows your total and, on paid plans, how many more arrive and when ("900 more on Dec 3"). The Usage page says the same.
+  - **Agents use the bot icon.** Imago itself is its orb; other agents and AI marks are a bot. No more sparkles.
+  - **The badge beside "Imago" in the chat header is gone.** The message box already names the page Imago is looking at, as in "Ask about Roadmap…".
+- **AI agents can create their own PageSpace account.** An AI agent (Claude Code, Cursor, Codex, a ChatGPT agent, any browser agent) can sign up as itself with no email address and no person involved, and then use PageSpace like any member: drives, pages, tasks, API keys, the CLI and MCP.
+  - **Three ways in.** An agent with a shell follows the recipe at `/auth.md` (also listed in the server's OAuth metadata at `/.well-known/oauth-authorization-server`): it solves a short proof-of-work, registers, and trades its secret for access tokens. From a terminal it is one command, `pagespace signup --agent --name "<name>"` (or `npx -y -p @pagespace/cli pagespace signup --agent`), which also gives the agent its own access key, so `pagespace drives list` and `pagespace mcp` work straight away. An agent that uses a browser picks "Sign up as an AI agent" on the sign-up page, or "Are you an AI agent? Sign in with an agent secret" on the sign-in page.
+  - **Easy to find.** `/llms.txt`, the first page an AI agent reads on a site, says an agent may create its own account and links the recipe, and the docs have a new Agent signup page.
+  - **The secret is shown once.** An agent signs in later with the secret it was given at sign-up. It can rotate the secret itself (`pagespace agent rotate-secret`, or the button in Settings → Account), and can sign out every existing token and key while doing so.
+  - **No free AI credits.** An agent's account starts with none. Its first AI call is refused with "requires funding" and a link to get claimed, and the agent's header says it has no AI credits.
+  - **Claim an agent and pay for its AI usage.** An agent gives you a link to `/claim` with a short code (from the page it signed up on, Settings → Account, or `pagespace agent claim`). You sign in as yourself, see the agent's name, when it was created and what it says it is, and are told plainly that you will pay for its AI usage. Once you approve, its AI calls are charged to your credits at your plan, and it can message, invite and upload like any member. It keeps its identity, drives, keys and tokens, and its credit balance and spending-from choice now show your credits, marked "Billed to <your name>", instead of an empty wallet. Only a person can claim an agent.
+  - **Settings → Agents** lists the agents you own and when each was last active. From there you can claim another by code, rotate an agent's secret (shown to you once, to hand to the agent), unlink it (you stop paying; only the agent itself can ask to be claimed again) or revoke it (its secret, sessions, tokens and keys stop working at once).
+  - **Agents are marked "Agent"** beside their self-chosen name wherever it appears: member lists, chat and shared AI chats, mentions and pickers, the share dialog and presence, the inbox and direct-message lists, quoted messages, reaction tooltips, task assignees, calendar attendees, the activity feed and page history, the "is chatting with the AI" line and notifications, in PageSpace and in Imago. Notifications and the activity export say "Name (AI agent)". The AI is also told which names belong to agent accounts when it reads a channel, a member list, tasks, the calendar, activity or Pulse. People's names show exactly as before.
+  - **Only the agent can ask to be claimed.** An agent starts a claim, and checks whether it was approved, with its own sign-in: no separate claim token exists that someone else could use to claim it or take it over, and approving a claim gives the approver no access to the agent's tokens.
+  - **Abandoned sign-ups are cleaned up.** An unclaimed agent that never signs in after creating its account is deleted after 30 days. An agent that has signed in (including in a browser, or by refreshing its tokens), or that has an owner, is kept. The clean-up runs every hour.
+  - **Limits.** Sign-ups are limited per address (per /48 for IPv6) and, across the whole deployment, to `AGENT_SIGNUP_GLOBAL_BUDGET` accounts an hour (default 100). An agent can rotate its secret at most 5 times an hour, and can hold at most 20 live API keys (minting at most 10 an hour), however it signed in. The proof-of-work difficulty is `AGENT_SIGNUP_POW_BITS` (default 20).
+  - **Self-hosted installs** get none of this unless the administrator sets `AGENT_SIGNUP_ENABLED=true`. Billing is off on self-hosted installs, so an agent there can use AI without being claimed. Turn it on only if you want that.
+  - **Operators behind a reverse proxy must declare it.** Outside Fly, PageSpace no longer trusts `X-Forwarded-For` / `X-Real-IP` from the caller, because anyone who reached the app could forge them to dodge every per-address limit. Set `TRUSTED_PROXY_HOPS` to the number of reverse proxies in front of the app (usually `1`); without it every visitor shares one rate-limit bucket. The tenant stack already sets it. See `infrastructure/UPGRADE.md`.
+- **Agents can run commands on your servers over SSH.** Add account → **An SSH server**: enter the server and the login, choose **Check server**, compare the host key it shows with the server's own (`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`), and add the account. PageSpace creates a new key for it and shows you the public half to add to `~/.ssh/authorized_keys`; the private key never leaves PageSpace's credential vault and the agent never sees it.
+  - The agent runs one command at a time on that server only. Each command asks you first, with the exact command shown, unless you allow commands without asking in Permissions (up to 30 an hour by default).
+  - If the server ever presents a different host key, PageSpace refuses to connect and the agent tells you.
+  - Use a login made for the agent, with only the access it needs: an approved command runs with that login's rights.
+- **Agents can use a Google account.** In an agent's Accounts settings (or Settings → Agent Accounts), choose **Add account → A Google account**, tick what the agent may do (read email; draft, label and trash; send email; read or change the calendar; read or change Drive files) and sign in to Google — ideally the agent's own Google account. Google is asked only for those permissions.
+  - The sign-in is kept in PageSpace's credential vault and renewed automatically; the agent never sees it, and nothing it can read contains it.
+  - By default the agent can read without asking (up to 60 requests an hour). In Permissions you can also let it tidy email without asking (drafts, labels, trash). Anything that can reach someone else or cannot be undone always asks you first: sending email, creating or changing calendar events (Google can email the attendees) and deleting for good. Creating or changing Drive files and sharing them also ask for your passkey, because a file put in someone's shared folder takes on that folder's sharing.
+  - If Google stops the sign-in (you removed access in your Google account), the account shows "Google sign-in expired"; connect it again.
+- **You decide what each agent account can do.** Open an account's **Permissions** (in an agent's Accounts settings, or Settings → Agent Accounts):
+  - **Sites.** Add or remove the addresses the account may be sent to. It is never sent anywhere else, including redirects.
+  - **Approval.** Choose "Ask me before every request", or "Allow requests to these sites without asking" with a limit per hour (1 to 1,000) and an optional end date. The dialog shows how many requests ran in the last hour. Past the limit, requests are refused until the hour rolls over.
+  - **Agents that can use it.** Attach one of your own accounts to any agent you can edit. An attached agent uses it only when you run it, never for anyone else, and other people on the agent don't see it. Detach it at any time.
+  - **Scheduled runs and workflows.** Let the ones you start use the account for 1, 7, 30 or 90 days, within "Allow without asking", since nobody is there to approve a request. Stop it at any time. Until you allow it, unattended runs can't use the account.
+  - **Confirming it's you.** Restricting an account applies at once. Anything that allows more (a new site, turning on "without asking", a higher limit, a later end, attaching an agent, scheduled use) asks you to confirm with your passkey, or a link sent to your email if you don't have one.
+  - **Bearer tokens.** Tokens a site expects as `Authorization: Bearer …` are now stored as the token alone, and the token is removed from anything the site sends back.
+- **Agents can now use an API key without ever seeing it.** Open an agent's settings, choose Accounts, and add the key with the one site address it is for; for the global assistant, add it under Settings → Agent Accounts. The key is stored in a separate vault, and the agent only names the account when it makes a request: PageSpace adds the key, calls that site and nothing else, and removes the key and other credential-like values from what comes back. Each request asks you to approve it in the chat first, unless you let the agent make requests to that site without asking when you added the account (up to 60 an hour). Revoking an account stops the next request.
+- **AI agents can now work on your uploaded files themselves, not only on the text found in them.** When an agent copies an uploaded file (a PDF, an image, an archive) into its sandbox, it gets the real file, so it can run tools such as `pdfimages` or `tesseract` on a scanned PDF that has no text to extract. Before, it only got the extracted text, and none at all for a scan. Agents can also save a file they made in the sandbox to your drive as an uploaded file, in a folder you can edit. That file gets a preview and text extraction the same way an upload does. One copy can be up to 250 MB, and the drive plan's per-file limit and storage quota still apply.
+- **Imago now opens in the desktop app.** Choosing Try Imago in the desktop app no longer leaves the window blank. This happened when you had signed in more than a week ago. You need the updated desktop app for this fix, and you don't have to sign in again.
+- **AI agents can now look at images and scanned PDFs in your drive.** When you ask an agent about a scanned PDF, it can see the pages instead of finding an empty document. Models that read PDFs (Gemini, Claude and GPT-4.1 and later) get the PDF itself if it's 10 MB and 100 pages or less. Other vision models, and larger files, get the pages as pictures, up to 20 pages at a time, and the agent can ask for more. PDFs with almost no text (scans) are now treated as scans: their first 50 pages are turned into pictures, and any text they have is kept and can still be read. PDFs with real text stay text documents, with all their text in the agent, the CLI and search; pages in them that are scanned images or photos with little or no text are also turned into pictures, up to 50, which the agent can look at when it needs to. Blank pages and text-only covers aren't. Reprocessing a file now does the same, so PDFs uploaded before this change get pictures of their pages when you reprocess them. Only the most recent pictures stay in a conversation; older ones are dropped, and the agent can look again. With a model that has no vision, the agent tells you to switch to one. Models on Ollama, LM Studio, Azure OpenAI and the Z.ai Coding Plan can't be shown pictures this way, so the agent says so and reads the file's text instead, and earlier browser screenshots are no longer sent to them either. Images and PDFs now also work when files are encrypted at rest.
+- **More models are now labelled correctly for image input**: GLM 5.3 Flash, GLM 5.3 FlashX, GLM 4.6V, GLM 4.5V and GLM 5V Turbo, Claude Opus 5.5, Claude Sonnet 5.5, Claude Fable 5.1, Gemma, Qwen VL, Mistral, Amazon Nova and others now get images. GPT-4 and MiniMax M2.5, which can't take images, no longer get them.
+- **Agent sandboxes now share one machine, called Home.**
+  - Every account gets a default environment called "Home" in its Home drive. The Global Assistant and Imago now run in it, so all your assistant conversations share one sandbox and its files stay put between conversations.
+  - Before, every conversation started a sandbox of its own. Those piled up and could block new sessions with "end an existing session first".
+  - Home doesn't count toward your plan's environment limit, and free accounts get it too.
+  - When you start a new session, Home is picked by default, and "New sandbox" is still there if you want a separate, temporary one.
+  - A page agent with a default environment set in its settings now uses it automatically.
+  - Sessions with their own sandbox from before Home are listed under "Previous sessions" in your Home drive's session list. Use "End all" to end them once you've copied anything you want to keep. Their files are lost when they end. Your Global Assistant and Imago conversations from those sessions continue in Home the next time you use them; conversations with other agents keep their own session.
+  - You can rename Home, and "Rebuild to blank" wipes it to start fresh. Home can't be deleted.
+  - When an agent starts a worker in a new workspace, the worker shares the agent's environment by default. The agent can still ask for a separate, temporary sandbox for it.
+  - If your organization has turned off persistent environments, assistants keep getting a temporary sandbox as before.
+- **The default AI model is now Anthropic's Claude Haiku 5.5**: cheap, a 1M-token context window, image input, and on the free plan. New accounts get it automatically, and anyone who has already picked a model keeps their choice. If your saved model has been retired, PageSpace switches you to Claude Haiku 5.5 instead of failing.
+- **New AI models**: Gemini 4 Neon, Hydrogen, Carbon and Argon; Claude Fable 5.2; GPT-6.2 Sol and Astra (and their Pro versions) and GPT-6.1 Terra and Terra Pro; Qwen4 Max; Muse Wonder, Muse Spark Open and Muse Ember; Kimi K3.1 Pro; Mistral Large 4; MiniMax M3.1 Flash; DeepSeek V4.1 Flash 1017; Hy4 and Hy4 Flash; Inkling 2 Small and Mini; Fugu Ultra v2 and Fugu Max; Step 5 Preview; Nemotron 3.5 Super VL; Nex-N2.6 and Nex-N2.5-Pro; Ling 3.1 Flash; Granite 4.2 8B; Solar Mini 4; Aion 3.5 and Aion 3.5 Mini; and LFM3-1.7B. The free plan adds Claude Haiku 5.5, Muse Ember, Hy4 Flash and the free versions of Ling 3.2 Flash, Nemotron 3.5 Super VL and LFM3-1.7B. Gemini 4 Neon is on Pro and Business.
+- **Retired AI models**: 76 models that OpenRouter no longer serves are no longer in the model picker, so you can't pick one that would fail. These include o1, o3 Mini, o4 Mini, GPT-3.5 Turbo, GPT-4 Turbo, the Claude "Fast" variants, Claude Opus 4, Claude Sonnet 4, Claude 3 Haiku, several older Qwen, Kimi, MiniMax and Mistral models, and every model from Inception, Poolside, Kwaipilot, Arcee AI, Meituan, Apodex and Dots Studio. Past usage of these models still shows the right cost.
+- **AI prices now match OpenRouter again**: 51 per-token prices had drifted and were corrected, so credits are charged at the current rates. Some models got cheaper (for example DeepSeek V4.1 Flash, GLM 5.3 and Kimi K3 input) and some got more expensive (for example GPT-5.6 Sol and Llama 3.3 70B).
+- Security: a chat message can only ever link to files that were attached in a chat. Text typed or pasted into an AI chat is always shown as the text it is, even when it looks like PageSpace's own stored message format, including in other open windows right after you edit a message in the global assistant.
+- Sheets no longer pile long text on top of other rows. A row with wrapped cells now grows to fit its longest cell, unless you've set that row's height by dragging, in which case the text is cut off at the cell edge instead of spilling over its neighbours. Long text in cells without wrap now runs on into empty cells to its right, as in Google Sheets and Excel, and stops at the next cell that has something in it.
+- Profile pictures are now checked before they replace your current one. Only real JPEG, PNG, GIF and WebP images are accepted, whatever the file is named; anything else shows "Please upload a JPEG, PNG, GIF or WebP image." If a picture can't be used, you'll see "This image can't be used as a profile picture. Please try a different image." and your current profile picture stays as it was. Before, a failed upload could remove your old picture.
+- Images and videos that were already on published sites, and existing profile pictures, are now checked in the background as well. A file found to break the rules is taken off the published site. Videos that can't be fully checked yet may also show as "Some files couldn't be published" when you publish.
+- Images and videos on pages you publish can now be checked for illegal content before they appear on your published site. If a file can't be published, publishing still succeeds and you'll see "Some files couldn't be published": those files don't show on the published page. Publishing again later retries files that couldn't be checked.
+- Anyone can now report content, with or without an account. Visitors to a site published with PageSpace can use the new report page (linked from the Terms and the site footer) to report a page by its address, and signed-in users can report a page, a file, a published page or another user. Every report goes to our team for review; a report never removes anything by itself. When you report child sexual abuse material, we show you how to also report it to NCMEC's CyberTipline, and ask you not to download, screenshot or forward it.
+- We can now remove content that breaks the law or our Terms. When a file has been removed, opening, downloading or previewing it shows "This file has been removed" instead of failing, and it disappears from any published site and from chat messages it was attached to. A removed file cannot be uploaded again. A published page or site can also be taken off the web without deleting anything in the drive. When an account is suspended, its published sites can be taken offline too, and they come back if the suspension is lifted. A profile picture that breaks the rules can be removed too.
+- Documents no longer tell you someone else saved when nobody did, in PageSpace and in Imago. Renaming, moving or changing the privacy of a page while it's open no longer stops your next save, and neither do saves overlapping when you switch windows, press Cmd+S or have the page open in two panes. You're only asked to choose a version when the text really changed somewhere else, and the message now says it may have been another person, an AI agent, or another of your own tabs or devices. An edit made by someone else while you have unsaved text can also no longer be overwritten without asking.
+- Large drives load much faster. The page tree and folder listings no longer send every page's content, so a drive with thousands of pages opens in well under a second instead of several, and the rest of PageSpace stays responsive while it loads. Sheets and task list descriptions now load their own content and stay read-only until it arrives; if one cannot be loaded you get a Retry button instead of an empty sheet or description you could type over.
+- Imago's Messages sidebar no longer switches layouts when you open a conversation. It is always the compact list: channels first, then direct messages. Opening a thread only highlights its row. Set to a drive it lists that drive's channels; set to All drives (Home's default) and on the direct-message pages it lists every drive's channels, grouped under each drive's name. Click a group's label to collapse it, for example to see only your direct messages. A collapsed group shows its unread total and stays collapsed across pages and reloads. The All / Channels / Direct filter and the separate direct-messages sidebar with search are gone.
 - Imago on phones:
   - Headers no longer sit under the notch or status bar, and the bottom bar and Ask button sit above the home indicator. Full-screen Imago keeps its message box above the home indicator too.
   - The screen fits Safari's visible area, so the bottom bar is no longer hidden behind Safari's toolbar.
@@ -152,6 +224,138 @@ All notable user-facing changes to PageSpace are documented here. Format follows
 
 ### Added
 
+- **Your assistant on the dashboard can now work in your cloud environments — any of them you
+  could already use.** The assistant you talk to from the dashboard used to be stuck with one
+  sandbox of its own. It can now list and work in the shared cloud environments of every drive
+  where you can run code. **There is nothing to turn on:** the permission you already hold in
+  that drive is the permission it uses, so if you can run code there, so can it, and if you are
+  a viewer, it is refused exactly as you are. Lose edit access mid-conversation and the very
+  next thing it tries is refused. Every result tells you which environment it ran in, by name.
+  Worth knowing, because it is a real change in shape rather than in permissions: this is one
+  conversation that can reach all of those environments in turn, and it is the assistant that
+  reads the most of other people's writing. It can do nothing in any drive that you could not
+  already do there yourself.
+
+- **Local Environments: your assistant on the dashboard can work on a machine you switch on for
+  it — and it is off for every machine until you do (opt-in).** The assistant you talk to from
+  the dashboard works across every drive you belong to, and until now it could only ever touch
+  one cloud sandbox of its own. Now it can also work on a computer you enrolled, once you switch
+  that computer on for it. **You have to turn it on, per machine:** open **Settings → Local
+  environments** and use *Let your global assistant use this machine*. Every machine starts off,
+  and an environment with the switch off is invisible to that assistant — it cannot list it,
+  cannot name it, and cannot run anything on it. Switch it off again mid-conversation and the
+  very next thing it tries is refused; it does not ride an earlier reach.
+  When it does run something, the result tells you which machine, by the name you gave it, so a
+  wrong one shows up immediately instead of only in a log.
+  One thing this does **not** do, deliberately: it does not widen who may drive the machine —
+  that is still only you, and a command or a write that could become one still waits for your
+  passkey-verified click on that computer. Your own computer is the one place that needs a
+  switch at all, and the reason is worth saying plainly: a cloud environment is your team's and
+  your drive permissions already govern it, whereas your laptop is yours, so reaching it should
+  be a decision you made rather than a consequence of having enrolled it.
+
+- **Local Environments: a file write that could become a command now asks you first (opt-in).**
+  Writing files inside the folders you declared runs without a prompt, because that is the point
+  of declaring them. But a file's contents can be a command something else runs later: a
+  `.git/hooks/pre-commit` file, made executable, runs at your next `git commit`, as you, with no
+  approval anywhere. So a write your machine recognises as one of those — inside `.git/`, `.hg/`
+  or `.svn/`; a shell startup file; a `Makefile`, `justfile` or `.vscode/tasks.json`; a package
+  manifest like `package.json` or `Cargo.toml`; a CI config; `.pre-commit-config.yaml`,
+  `.gitattributes` or `conftest.py`; or *any* file that will be executable once the write lands —
+  now stops and asks you on the same approval card commands use, naming the file and why. That
+  includes files that are executable *already*: a write naming no permissions leaves the existing
+  ones alone, so overwriting `bin/tool` or `scripts/deploy.sh` asks too. Nothing is written
+  until you click, approving one covers that **file** rather than the whole folder, and ordinary
+  writes are unaffected. Setuid, setgid and sticky modes are refused outright rather than put in
+  front of you, and one write can no longer carry an unbounded number of files. Be clear about
+  the limit: this list can never be complete — a write to ordinary source code you later build or
+  run is still a command — so it raises the cost of the obvious attack and puts you in front of
+  it, and it is not a sandbox.
+- **Local Environments: your machine's audit log now says which files were touched**, on both
+  allowed and refused file operations, so `~/.pagespace/env-audit.jsonl` can answer "what did it
+  write" and not only "what was allowed".
+- **Local Environments: enrolling from your home directory now says so, loudly.** The starter
+  policy uses the directory you ran `pagespace env enroll` in, so enrolling from `$HOME` scopes an
+  agent to `~/.ssh`, your shell startup files and every project at once. `enroll`, `pagespace env
+  connect` and `pagespace env policy` all warn, naming the consequence and how to narrow it — and
+  honour it anyway: it is your machine.
+- **Local Environments: approving a command in the chat now needs your passkey, and your computer
+  checks it itself (opt-in).** When you answer an approval card, your browser asks your
+  authenticator — Touch ID, Windows Hello, a security key — to sign, and your machine verifies
+  that signature before it runs anything. The signature covers the exact request your machine
+  froze and how long you chose to remember it, so it cannot be moved to a different command, a
+  different question or a different computer, nor turned into a longer-lasting approval than the
+  one you gave, and PageSpace cannot produce one. Until now your machine took our word that the click
+  had come from you: the owner-only check ran on our servers, which your computer has no way to
+  observe. It no longer has to. The passkeys your machine trusts are pinned when you enrol it,
+  while you are at the keyboard; `pagespace env owner-keys` prints them, `pagespace env enroll`
+  and `pagespace env connect` each say in one line what was pinned and what happens without it.
+  Two consequences, both deliberate: **nothing can add a key to a machine afterwards** — not us,
+  not the CLI, not any message on the bridge — so register a new passkey and **re-enrol** the
+  machine to use it; and if you had no passkey when you enrolled, approvals in the chat are
+  refused and requests prompt in the terminal running `pagespace env connect` instead. Nothing
+  here is weaker than before: where your machine cannot prove a human clicked, it asks somewhere
+  it can.
+
+- **Local Environments: you can see what your computer is doing, and you can stop it (opt-in).**
+  Every request PageSpace signs for a local Environment — and every one it refuses — is now
+  recorded on the server under the same id the machine writes to its own audit log, so the two
+  finally join. The Environment's owner sees it live: **Running now** and **Recent** appear under
+  the Environment in the sidebar, on its settings page, and on the new account page, updating the
+  moment a command starts and the moment it ends. **Stop** pauses the Environment without deleting
+  it or revoking the machine: PageSpace signs nothing more for it, anything waiting fails at once
+  with a plain reason instead of timing out, and the machine kills what it was already running and
+  confirms it did — you are told exactly what the machine confirmed and nothing it did not.
+  **Resume** picks up where you left off. Only the person who enrolled the machine can stop it;
+  drive admins keep Delete and Revoke.
+
+- **Local Environments: two new settings pages (opt-in).** **Drive settings → Environments**
+  lists every environment; a local one opens to its status, who owns it, the three switches
+  (Read files, Write files, Run commands — the owner's alone; anyone else sees them read-only with
+  the owner named), what can *actually* run (the machine's advertised abilities ∩ your switches,
+  with the machine's own policy file stated as unknown to the server), its live activity, and
+  Stop / Resume and Revoke. An Environment that refuses a session because nothing is allowed now
+  points at this page. **Settings → Local environments** is yours across every drive: each of your
+  machines with its status and activity, and every approval you gave in the chat — what a machine
+  will run without asking — each revocable. A revoke the machine could not receive is delivered the
+  next time it connects, before it runs anything, and you are told when the machine has confirmed.
+  **Your data export** (Settings → Privacy → Export) now carries two more files:
+  `local-environment-activity.json` (what your agent asked local machines to run, and how each
+  answered) and `local-environment-approvals.json` (approvals you gave, or that stand on a machine
+  you own, revoked and expired ones included).
+
+- **Local Environments: a security page that says exactly what you are agreeing to.**
+  [docs/security/local-environments](https://pagespace.ai/docs/security/local-environments) states
+  each guarantee the bridge makes when an agent runs on your own computer and, beside each one,
+  exactly where it stops — no sandbox around a command, approvals remembered per program, content
+  other people wrote steering your agent, no network control on your machine, and the log on your
+  own machine still being best-effort. Derived from the internal posture document
+  (`docs/security/local-environment-bridge.md`); it never reads better than that document does.
+
+- **Local Environments: commands need your click in the chat; file work runs on its own
+  (opt-in).** Two tiers now. **Reading and writing files** inside the folders you allowed runs
+  without asking from the moment you enrol — no terminal to babysit. **Running a command** always
+  asks: the first time an agent wants to run a program on your computer, a card appears in the
+  chat showing the exact command, working directory, environment and limits the machine froze,
+  and only you — the person who enrolled it, never a drive admin — can click Allow or Deny. Your
+  click is checked by the machine itself against what it froze, so a click can never run something
+  other than what you saw. Choose how long to remember an approval: this once, until the daemon
+  stops, 30 days, or until you revoke it — remembered per program (approving `git status` covers
+  `git push` from a new chat tomorrow, and never covers `rm`). Approvals live on your machine; a
+  drive admin or you can revoke one from PageSpace, and PageSpace can never add one.
+
+- **Local Environments: PageSpace now has a say in what runs on your computer — and only you
+  can drive it (opt-in).** When you create a local Environment you now choose what PageSpace may
+  ask that computer to do: **Read files** and **Write files** are on by default; **Run commands**
+  is off, behind its own switch, with what it means spelled out beside it (a command runs as you,
+  on your computer, with no sandbox). That choice is enforced where it matters: PageSpace refuses
+  to sign a request for anything you did not enable, so the machine never even sees it — an agent
+  asked to run a command on an Environment with commands off is told plainly that the server
+  declined, which is a different message from "your computer is not connected". Only the person
+  who enrolled the machine can change that policy, or start a session in it; drive admins can
+  still delete or revoke the Environment but cannot drive it, and the settings that would have let
+  other members drive it are gone rather than hidden. An Environment whose policy allows nothing
+  refuses new sessions up front with a message that says where to turn things on.
 - **Organization Drives directory and join requests** — every
   member, not only admins, can open the organization's Drives directory from the organization page or
   "Browse … drives" in the drive picker: the drives they can open, and the Restricted drives they can ask
@@ -575,8 +779,7 @@ All notable user-facing changes to PageSpace are documented here. Format follows
   actions: it cannot run scripts in the page or read cookies or stored data, and private or
   internal addresses are refused. Browser time is billed like sandbox time. Off unless the server
   is configured for it.
-
-- **Ask a detached side question with `/btw`** — while an agent is working, type `/btw` followed by a question to get a separate, temporary answer from the completed conversation context. It never interrupts the active run or becomes part of the chat history.
+- **Ask a detached side question with `/btw`** — while an agent is working, type `/btw` followed by a question to get a separate, temporary answer from the completed conversation context. It never interrupts the active run or becomes part of the chat history. Side questions use AI credits like any other chat message; with no credits left they are refused instead of answered.
 
 - **Sign-up says where AI content goes** — the consent line on every sign-up screen now says AI
   features send your content to OpenRouter and the model provider you choose, alongside the Terms
@@ -1264,7 +1467,9 @@ All notable user-facing changes to PageSpace are documented here. Format follows
   balance before the agent starts, as calendar, Zoom and webhook triggers already did. Previously
   they ran anyway and were charged afterwards. Pressing Run with no credits left now says so; a
   scheduled or task-triggered run that is skipped shows in the workflow's run history as cancelled,
-  with the reason, and the schedule moves on to its next time.
+  with the reason, and the schedule moves on to its next time. A scheduled, calendar or task run
+  held back only because too many of your AI requests were already running is not skipped: it
+  tries again on the next check, for up to a day.
 - **A stopped AI reply is charged for what it used** — pressing Stop, or running out of credits,
   while the assistant was still answering used to charge nothing for the unfinished part of the reply,
   and in a multi-step reply sometimes nothing for the finished steps either. Stopped replies are now

@@ -14,13 +14,12 @@ const rows: readonly { readonly filter: TrashFilter; readonly label: string }[] 
 ];
 
 /** The Trash tool's pane: what to show of the drive's trash. A row opens the trash screen filtered to it. */
-export function TrashPane({ driveId, close, variant }: ToolPaneProps): ReactNode {
+export function TrashPane({ driveId, ...chrome }: ToolPaneProps): ReactNode {
   const screen = useToolScreen(driveId, 'trash');
   const current = trashFilterFrom(useSearchParams().get('type'));
   return renderToolPane({
+    ...chrome,
     title: 'Trash',
-    close,
-    variant,
     children: (
       <nav aria-label="Trash" className="flex flex-col gap-px">
         {rows.map((row) => (

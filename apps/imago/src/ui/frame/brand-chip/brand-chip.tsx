@@ -2,9 +2,8 @@
 
 import { usePathname } from '@/retained-adapters/navigation';
 import { useMyOrganizations } from '@/retained/hooks/useMyOrganizations';
-import { useState } from 'react';
-import DriveSwitcherDialog from '@/retained/components/layout/navbar/DriveSwitcherDialog';
 import type { DriveSummary } from '../drives/drives';
+import { useDriveSwitcher } from '../drives/use-drive-switcher';
 import { renderBrandChip } from './brand-chip.render';
 
 export type BrandChipProps = {
@@ -27,18 +26,14 @@ export function BrandChip({ currentId, drives }: BrandChipProps) {
   const orgId = /^\/orgs\/([^/]+)(?:\/|$)/.exec(pathname ?? '')?.[1];
   const organization = orgId ? orgById(orgId) : null;
   const driveOrgId = drives?.find((drive) => drive.id === currentId)?.orgId ?? null;
-  const [open, setOpen] = useState(false);
-  const [opened, setOpened] = useState(false);
+  const switcher = useDriveSwitcher();
   return renderBrandChip({
     currentId,
     drives,
     organization,
     orgAvatarUrl: orgById(driveOrgId)?.avatarUrl ?? null,
-    open,
-    onToggle: () => {
-      setOpened(true);
-      setOpen((was) => !was);
-    },
-    switcher: opened ? <DriveSwitcherDialog open={open} onOpenChange={setOpen} /> : null,
+    open: switcher.open,
+    onToggle: switcher.toggle,
+    switcher: switcher.dialog,
   });
 }

@@ -24,6 +24,7 @@
  * `resolveSandboxPath`, `truncateToBytes`) is called directly.
  */
 
+import { envInt, type EnvSource } from '../../billing/env-parse';
 import type { SubscriptionTier } from '../subscription-utils';
 import {
   SANDBOX_TIMEOUT_MS,
@@ -46,6 +47,8 @@ import {
 import { getValidatedEnv } from '../../config/env-validation';
 import type { ExecutableSandbox, SandboxRunResult } from './sandbox-client/types';
 import { LocalEnvUnsupportedError } from './sandbox-host';
+import { LocalEnvGrantDeniedError, LocalEnvServerDeniedError } from './sandbox-client/local-env-sandbox-host';
+import { findSentinel } from './sandbox-client/stdout-sentinel';
 import type { CodeExecutionAuditInput, CodeExecutionAnomaly } from './audit';
 import type { UsageTrackingOutcome } from '../../monitoring/ai-monitoring';
 import { ORG_COMPUTE_REFUSAL_MESSAGES, isOrgComputeRefusal, type ComputeCharge, type OrgComputeGateRefusal } from '../../billing/compute-charge';
@@ -54,6 +57,40 @@ import { ORG_COMPUTE_REFUSAL_MESSAGES, isOrgComputeRefusal, type ComputeCharge, 
 export const MAX_WRITE_BYTES = 1024 * 1024;
 
 /** Everything the runners need about the actor + AI attribution for a turn. */
+/**
+ * The RESOLVED target of one code-execution call (leaf C/D).
+ *
+ * Every execution tool takes a mandatory, opaque `environmentId` and the server
+ * resolves it — existence, access and visibility — into this. It is the
+ * SERVER's record of where the call goes, never the model's input echoed back:
+ * `label` in particular is read from the row, so a result that names where it
+ * ran cannot be steered by what the model said.
+ */
+export interface SandboxEnvironmentTarget {
+  /** The opaque id the call named, as resolved. */
+  readonly id: string;
+  /**
+   * `conversation` = this conversation's own sandbox, addressed by the
+   * conversation's own id; `environment` = a persistent environment
+   * (`drive_envs.id`).
+   */
+  readonly kind: 'conversation' | 'environment';
+  /** The label as the SERVER holds it — what a result names. Never echoed from the model's input. */
+  readonly label: string;
+  /** The owning drive; `null` for a global-assistant conversation's own sandbox. */
+  readonly driveId: string | null;
+  /**
+   * What runs it. Absent for the conversation's own sandbox, which is not a
+   * persistent environment at all.
+   *
+   * Carried because the SESSION SHAPE follows it: a cloud env's session is
+   * bound to that env's drive, a local machine's is driveless. The resolver
+   * already knows the substrate, so the router does not have to read the row a
+   * second time to find out.
+   */
+  readonly substrate?: 'sprite' | 'local';
+}
+
 export interface SandboxActorContext {
   userId: string;
   tenantId: string;
@@ -92,6 +129,23 @@ export interface SandboxActorContext {
    * for that call rather than guessed at.
    */
   turnId?: string;
+  /**
+   * WHERE this call runs, resolved by the server from the mandatory
+   * `environmentId` (leaf C). Optional on the TYPE only because the chat-context
+   * resolver builds the actor half before any target is known; the tool factory
+   * always sets it before a runner sees the context, and `acquireSandbox` fails
+   * CLOSED when it is absent rather than falling back to the conversation's own
+   * sandbox — omission must never be a silent default, at any layer.
+   */
+  environment?: SandboxEnvironmentTarget;
+  /**
+   * WHICH KIND of conversation this call came from — `'global'` only for the
+   * dashboard assistant. Fails CLOSED: absent reads as `'page'`, because the
+   * only thing it gates is reaching a PERSISTENT environment, and a surface
+   * that did not say what it is has not established that it is the one agent
+   * the owner switched their machine on for.
+   */
+  conversationKind?: 'global' | 'page';
   /**
    * SPEND-10: the automation (its stored reference, automation-attribution) this turn runs for when no person is present, so compute
    * its tools meter (a browser session) is listed under that automation, not its creator.
@@ -239,6 +293,12 @@ export interface AcquireSandboxRequest {
    * id, never off this one.
    */
   conversationId?: string;
+  /**
+   * The resolved target for this call. Absent is a FAULT, not a default: an
+   * implementation must refuse rather than pick the conversation's own sandbox
+   * (leaf C — omission is never a silent fallback).
+   */
+  environment?: SandboxEnvironmentTarget;
 }
 
 export type SandboxAcquireResult =
@@ -434,6 +494,14 @@ export type SandboxToolDenialReason =
   | 'path_escape'
   | 'content_too_large'
   | 'binary_content'
+  /** A copy whose source is a zero-byte file: copying it would empty the destination. */
+  | 'empty_source'
+  /** A copy whose target path is an existing directory. */
+  | 'target_is_directory'
+  /** The server's in-flight budget for large copies is used up. Nothing was copied. */
+  | 'copy_budget_exhausted'
+  /** The copy did not finish inside its time budget. Nothing was written under the target name. */
+  | 'copy_deadline_exceeded'
   | 'edit_no_match'
   | 'edit_not_unique'
   | 'no_session'
@@ -458,15 +526,72 @@ export type SandboxToolDenialReason =
   | 'local_not_connected'
   /** The machine owner's bind policy denies this actor. See `local_not_connected` for why the two are separate reasons. */
   | 'local_bind_denied'
+  /**
+   * PageSpace refused to SIGN the grant (GA wave 1): the op is not in the
+   * env's `serverPolicy`, or the env is revoked, paused or the feature is off.
+   * A third word because a third party owns the fix — neither `pagespace env
+   * connect` on the machine nor the machine's local policy file changes it;
+   * only the machine's owner, on the environment's settings page.
+   */
+  | 'local_server_denied'
+  /**
+   * The MACHINE froze this request under a challenge and is waiting for its
+   * owner's click in the chat (GA wave 2, Tier B). Not a refusal to retry
+   * around: the agent must call `request_env_approval` with the challenge
+   * id and stop. `challengeId` rides the failure so the model has it.
+   */
+  | 'local_approval_required'
   | 'error';
+
+/**
+ * The environment a code-execution result actually happened in (leaf E).
+ *
+ * With a mandatory id the remaining failure mode is copying a REAL id for the
+ * WRONG environment — a call that succeeds, somewhere nobody meant. Naming the
+ * target on every result puts it in the model's context each turn and makes a
+ * wrong one visible to the person immediately, rather than only to whoever
+ * opens the audit log afterwards.
+ *
+ * **Both fields come from the SERVER's record**, via the resolved
+ * `SandboxEnvironmentTarget` — never echoed from the tool's input. If they were
+ * echoed, a mis-addressed call would confirm the address the model already
+ * believed, which is the opposite of what this is for.
+ *
+ * It RECORDS nothing new: `drive_env_grant_audit` already carries `envId` for
+ * every grant, and `id` here is that same environment id. This surfaces what is
+ * recorded.
+ */
+export interface SandboxResultEnvironment {
+  /** The environment id — the same id `drive_env_grant_audit.envId` carries. */
+  readonly id: string;
+  /** The human label, for speaking to the person. Read from the row. */
+  readonly label: string;
+}
+
+/**
+ * Stamp the environment onto a tool result — success or refusal alike, which is
+ * the point of doing it in ONE place at the tool boundary rather than at each
+ * of the several dozen sites that build a result. A refusal that does not name
+ * the environment reads as a broken tool; one that does reads as a wrong
+ * target, which is the thing the person can actually act on.
+ */
+export function nameEnvironmentOnResult<T extends object>(
+  target: SandboxEnvironmentTarget,
+  result: T,
+): T & { environment: SandboxResultEnvironment } {
+  return { ...result, environment: { id: target.id, label: target.label } };
+}
+
+/** A failure that carries the daemon's challenge id (only `local_approval_required` does). */
+export type SandboxToolFailure = { success: false; error: string; reason: SandboxToolDenialReason; challengeId?: string };
 
 export type BashToolResult =
   | { success: true; stdout: string; stderr: string; exitCode: number; truncated: boolean }
-  | { success: false; error: string; reason: SandboxToolDenialReason };
+  | SandboxToolFailure;
 
 export type WriteFileToolResult =
   | { success: true; path: string; bytesWritten: number }
-  | { success: false; error: string; reason: SandboxToolDenialReason };
+  | SandboxToolFailure;
 
 export type ReadFileToolResult =
   | {
@@ -490,7 +615,7 @@ export type ReadFileToolResult =
       /** Present iff `truncated`: says what is missing and how to get it. */
       notice?: string;
     }
-  | { success: false; error: string; reason: SandboxToolDenialReason };
+  | SandboxToolFailure;
 
 /**
  * `readSandboxFileForCopy`'s result. Deliberately NOT ReadFileToolResult: there
@@ -537,7 +662,15 @@ export const DENIAL_MESSAGES: Record<SandboxToolDenialReason, string> = {
   path_escape: 'The path is invalid or escapes the sandbox root.',
   content_too_large: 'The file content is too large.',
   binary_content:
-    'This file is not valid UTF-8 text, so it cannot be copied byte-for-byte through this tool — decoding it would silently replace the undecodable bytes. Use bash (cp/mv) to move binary files inside the sandbox.',
+    'This file is not valid UTF-8 text, so it cannot be copied into a page as text — decoding it would silently replace the undecodable bytes. '
+    + 'To put the file itself in the drive, copy it to a new FILE page (copy_content with to.kind "new_file_page"); to move it inside the sandbox, copy it to another sandbox file or use bash (cp/mv).',
+  empty_source: 'The source file is empty, so nothing was copied — copying it would empty the destination rather than fill it.',
+  target_is_directory:
+    'The destination path is an existing directory, so nothing was copied there. Name the file itself (e.g. "exhibits/scan.pdf").',
+  copy_budget_exhausted:
+    'The server is already moving as many large files as it safely can, so nothing was copied. Wait a moment and retry.',
+  copy_deadline_exceeded:
+    'The copy did not finish in time and was stopped; nothing was written under the destination name. Retry, or copy a smaller file.',
   edit_no_match:
     'The oldString was not found in the file. Read the file and copy the exact text to replace. '
     + 'If you read a windowed page of a long file, the text you are targeting may be in a part you have not read yet.',
@@ -559,8 +692,25 @@ export const DENIAL_MESSAGES: Record<SandboxToolDenialReason, string> = {
   local_bind_denied:
     "The machine owner's policy does not allow you to run code on this local environment. "
     + 'Retrying will not help — the environment owner has to change its bind policy.',
+  local_server_denied:
+    'PageSpace refused to sign this request: the operation is not enabled in this local environment\'s server policy '
+    + '(or the environment is revoked or paused). Retrying will not help — the machine\'s owner enables it on the environment\'s settings page.',
+  local_approval_required:
+    'This request needs the machine owner\'s approval in the chat before it runs. The machine has frozen the exact request under a challenge. '
+    + 'Call request_env_approval with this challengeId and STOP; when the owner answers, the outcome (and the command\'s output, if it ran) is returned as that tool\'s result. '
+    + 'Do not retry the command and do not rephrase it — the owner approves exactly what was frozen.',
   error: 'Code execution could not be completed.',
 };
+
+/** The reason prefix the daemon answers with while a request waits for the owner's click (`ask_pending:<challengeId>`). */
+export const ASK_PENDING_PREFIX = 'ask_pending:';
+
+/** The challenge id inside a daemon's `ask_pending:<id>` refusal, or null for any other refusal. */
+export function pendingChallengeIdOf(reason: string): string | null {
+  if (!reason.startsWith(ASK_PENDING_PREFIX)) return null;
+  const id = reason.slice(ASK_PENDING_PREFIX.length);
+  return id.length > 0 ? id : null;
+}
 
 /**
  * How a LOCAL env's server-side refusal reaches the AGENT.
@@ -585,13 +735,33 @@ export const DENIAL_MESSAGES: Record<SandboxToolDenialReason, string> = {
 export function localRefusalToToolDenial(refusal: string | undefined): SandboxToolDenialReason | null {
   if (refusal === 'not_connected') return 'local_not_connected';
   if (refusal === 'bind_policy') return 'local_bind_denied';
+  if (refusal === 'server_denied' || refusal === 'no_server_ops') return 'local_server_denied';
   return null;
 }
 
 function fail(
   reason: SandboxToolDenialReason,
-): { success: false; error: string; reason: SandboxToolDenialReason } {
+): SandboxToolFailure {
   return { success: false, error: DENIAL_MESSAGES[reason], reason };
+}
+
+/**
+ * How a LOCAL env's refusal that reached the runner as a thrown error becomes
+ * the agent's answer. Three words, three owners: the SERVER refused to sign
+ * (`local_server_denied`, fixed on the settings page); the MACHINE is waiting
+ * for its owner's click (`local_approval_required`, fixed by the owner in the
+ * chat — the challenge id rides along so the agent can ask); anything else is
+ * the generic execution failure it always was.
+ */
+function localFailureFor(error: unknown): SandboxToolFailure {
+  if (error instanceof LocalEnvServerDeniedError) return fail('local_server_denied');
+  if (error instanceof LocalEnvGrantDeniedError) {
+    const challengeId = pendingChallengeIdOf(error.reason);
+    if (challengeId !== null) {
+      return { success: false, reason: 'local_approval_required', error: `${DENIAL_MESSAGES.local_approval_required} challengeId: ${challengeId}`, challengeId };
+    }
+  }
+  return fail('execution_failed');
 }
 
 function acquireRequest(ctx: SandboxActorContext): AcquireSandboxRequest {
@@ -602,6 +772,7 @@ function acquireRequest(ctx: SandboxActorContext): AcquireSandboxRequest {
     requestOrigin: ctx.requestOrigin,
     agentPageId: ctx.agentPageId,
     conversationId: ctx.conversationId,
+    environment: ctx.environment,
   };
 }
 
@@ -1081,7 +1252,10 @@ export async function runBashInSandbox({
         durationMs,
         anomaly: 'timeout',
       });
-      return fail('execution_failed');
+      // The server refused to SIGN (GA wave 1): typed all the way to the
+      // agent, because "PageSpace's policy for this machine excludes this"
+      // and "the command died" have different owners and different fixes.
+      return localFailureFor(error);
     }
 
     const durationMs = deps.now().getTime() - startedAt.getTime();
@@ -1168,7 +1342,7 @@ export async function writeSandboxFile({
     const startedAt = deps.now();
     try {
       await session.sandbox.writeFiles([{ path: resolved, content }]);
-    } catch {
+    } catch (error) {
       const durationMs = deps.now().getTime() - startedAt.getTime();
       await safeAudit(deps, ctx, {
         code: `writeFile ${path}`,
@@ -1176,7 +1350,7 @@ export async function writeSandboxFile({
         durationMs,
         anomaly: 'nonzero_exit',
       });
-      return fail('execution_failed');
+      return localFailureFor(error);
     }
     const durationMs = deps.now().getTime() - startedAt.getTime();
     await safeAudit(deps, ctx, {
@@ -1336,7 +1510,7 @@ export async function readSandboxFile({
       // stat nor a ranged/streamed read); enforcing it is tracked as an
       // enablement-gate hardening item before the feature is flagged on.
       buffer = await session.sandbox.readFileToBuffer({ path: resolved });
-    } catch {
+    } catch (error) {
       const durationMs = deps.now().getTime() - startedAt.getTime();
       await safeAudit(deps, ctx, {
         code: `readFile ${path}`,
@@ -1344,7 +1518,7 @@ export async function readSandboxFile({
         durationMs,
         anomaly: 'nonzero_exit',
       });
-      return fail('execution_failed');
+      return localFailureFor(error);
     }
     const durationMs = deps.now().getTime() - startedAt.getTime();
     if (buffer === null) {
@@ -1461,7 +1635,7 @@ export async function readSandboxFileForCopy({
       let buffer: Buffer | null;
       try {
         buffer = await session.sandbox.readFileToBuffer({ path: resolved });
-      } catch {
+      } catch (error) {
         const durationMs = deps.now().getTime() - startedAt.getTime();
         await safeAudit(deps, ctx, {
           code: `copyRead ${path}`,
@@ -1469,7 +1643,7 @@ export async function readSandboxFileForCopy({
           durationMs,
           anomaly: 'nonzero_exit',
         });
-        return fail('execution_failed');
+        return localFailureFor(error);
       }
       const durationMs = deps.now().getTime() - startedAt.getTime();
       if (buffer === null) {
@@ -1523,6 +1697,523 @@ export async function readSandboxFileForCopy({
   });
 }
 
+// ---------------------------------------------------------------------------
+// Binary copies: real files in and out of the sandbox.
+//
+// The text copy path above refuses anything that is not UTF-8 and stops at
+// MAX_WRITE_BYTES, which is right for text bound for a page and wrong for the
+// file itself. An agent asked to work on a 72 MB scanned PDF needs the PDF
+// (`pdfimages`, `tesseract`), not the 18 KB of text extraction found in it. The
+// sandbox cannot fetch the bytes itself (storage is on its egress deny list), so
+// the server pushes them in here, and pulls finished files back out the same way.
+// ---------------------------------------------------------------------------
+
+/** Default ceiling on one binary copy, in either direction. */
+export const DEFAULT_MAX_BINARY_COPY_BYTES = 250 * 1024 * 1024;
+
+/**
+ * Pure: the binary copy cap for `env` (`SANDBOX_MAX_BINARY_COPY_BYTES`). A
+ * malformed or zero override keeps the default — a typo must neither open the
+ * cap nor shut copies off.
+ */
+export function resolveMaxBinaryCopyBytes(env: EnvSource): number {
+  const value = envInt('SANDBOX_MAX_BINARY_COPY_BYTES', DEFAULT_MAX_BINARY_COPY_BYTES, env);
+  return value > 0 ? value : DEFAULT_MAX_BINARY_COPY_BYTES;
+}
+
+/**
+ * Largest file one binary copy moves, in bytes. Every byte is held in host
+ * memory on the way through (the Sprite fs API has no streamed write or ranged
+ * read), so this bounds the server, not only the sandbox.
+ */
+export const MAX_BINARY_COPY_BYTES = resolveMaxBinaryCopyBytes(process.env);
+
+/**
+ * Per-attempt ceiling for a binary transfer through the sandbox filesystem API
+ * (the driver default, 30 s, is sized for source files). A caller's `deadlineAt`
+ * clips it further: a step never gets more time than the copy has left.
+ */
+export const BINARY_COPY_TIMEOUT_MS = 90_000;
+
+/**
+ * Last-line marker the binary copy's helper commands print with their exit
+ * code. A Sprite driver answers at that line instead of waiting out the exec
+ * socket's 5-10 s close tail (see `RunCommandArgs.stdoutSentinel`); every
+ * substrate's answer is READ from it (see {@link runCopyHelper}).
+ */
+export const BINARY_COPY_SENTINEL = '__PAGESPACE_COPY_END__';
+
+/** Ceiling on the small helper commands (stat, rename, cleanup) around a transfer. */
+const BINARY_COPY_HELPER_TIMEOUT_MS = 30_000;
+
+/** Helper exit codes with a meaning of their own. */
+const EXIT_NOT_FOUND = 44;
+const EXIT_EMPTY = 45;
+const EXIT_IS_DIRECTORY = 21;
+
+/**
+ * Shell: print the size of the file named by positional arg `ref` ("$1"), on
+ * GNU (`stat -c %s`) and BSD/macOS (`stat -f %z`) alike. `-L` follows a symlink
+ * to the file it names, which is what a read returns.
+ */
+function sizeProbe(ref: string): string {
+  return `{ stat -L -c %s -- "${ref}" 2>/dev/null || stat -L -f %z -- "${ref}"; }`;
+}
+
+/** Pure: a probe's printed size, or null when the output is not one. */
+function parseProbedSize(stdout: string): number | null {
+  const text = stdout.trim();
+  return /^\d+$/.test(text) ? Number.parseInt(text, 10) : null;
+}
+
+/** Thrown when a step outlives the copy's deadline. */
+class CopyDeadlineError extends Error {
+  constructor() {
+    super('The copy ran out of time');
+    this.name = 'CopyDeadlineError';
+  }
+}
+
+/** Milliseconds left before `deadlineAt` (on the runner's clock); Infinity with no deadline. */
+function remainingMs(deps: SandboxRunDeps, deadlineAt: number | undefined): number {
+  return deadlineAt === undefined ? Number.POSITIVE_INFINITY : deadlineAt - deps.now().getTime();
+}
+
+/**
+ * Settle with `p`, or reject with {@link CopyDeadlineError} once `deadlineAt`
+ * passes — so a step that hangs past the copy's budget hands control back on
+ * time. The step itself is also given at most the remaining time (its driver
+ * timeout), so it does not run on for long after.
+ */
+function beforeDeadline<T>(p: Promise<T>, deps: SandboxRunDeps, deadlineAt: number | undefined): Promise<T> {
+  const left = remainingMs(deps, deadlineAt);
+  if (left === Number.POSITIVE_INFINITY) return p;
+  if (left <= 0) return Promise.reject(new CopyDeadlineError());
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new CopyDeadlineError()), left);
+    p.then(
+      (value) => { clearTimeout(timer); resolve(value); },
+      (error) => { clearTimeout(timer); reject(error); },
+    );
+  });
+}
+
+/** A step's own timeout: its ceiling, clipped to the time the copy has left. */
+function stepTimeoutMs(ceiling: number, deps: SandboxRunDeps, deadlineAt: number | undefined): number {
+  return Math.max(1, Math.min(ceiling, remainingMs(deps, deadlineAt)));
+}
+
+export type BinaryReadForCopyResult =
+  | { success: true; path: string; content: Buffer; bytes: number }
+  | { success: false; error: string; reason: SandboxToolDenialReason };
+
+/**
+ * Run one helper script with positional data args, and return its exit code AS
+ * THE SCRIPT REPORTED IT on the sentinel line.
+ *
+ * The script runs in a subshell so its own `exit N` still reaches the `echo`.
+ * A Sprite driver honours `stdoutSentinel` (parses the line, strips it, returns
+ * its code); a local env ignores it and returns the shell's own status — which,
+ * with `echo` last, is always 0. So the line is parsed HERE whenever it is still
+ * present, and the driver's code is used only when the driver already consumed it.
+ */
+async function runCopyHelper(
+  sandbox: ExecutableSandbox,
+  script: string,
+  args: string[],
+  timeoutMs: number,
+): Promise<SandboxRunResult> {
+  const result = await sandbox.runCommand({
+    cmd: 'sh',
+    // Paths are positional DATA ("$1"...), never spliced into the script, so a
+    // file name full of shell metacharacters cannot escape into the command.
+    args: ['-c', `( ${script} ); echo "${BINARY_COPY_SENTINEL} $?"`, 'sh', ...args],
+    timeoutMs,
+    maxBytes: 4096,
+    stdoutSentinel: BINARY_COPY_SENTINEL,
+  });
+  const reported = findSentinel(result.stdout, BINARY_COPY_SENTINEL);
+  return reported ? { ...result, exitCode: reported.exitCode, stdout: reported.stdout } : result;
+}
+
+/** Best-effort removal of a temp file a failed copy left behind. Never throws. */
+async function removeTempFile(sandbox: ExecutableSandbox, tempPath: string): Promise<void> {
+  try {
+    await runCopyHelper(sandbox, 'rm -f -- "$1"', [tempPath], BINARY_COPY_HELPER_TIMEOUT_MS);
+  } catch {
+    // A stray temp file is untidy, not unsafe: it never carries the target's name.
+  }
+}
+
+/** A sibling temp path for `target` — same directory, so the rename is atomic. */
+function binaryCopyTempPath(target: string): string {
+  // globalThis.crypto (Web Crypto), not `node:crypto`: this module is reachable
+  // from client bundles, where a `node:*` import breaks the build.
+  return `${target}.pagespace-copy-${globalThis.crypto.randomUUID()}.tmp`;
+}
+
+/**
+ * Write real bytes into a sandbox file — the binary sibling of `writeSandboxFile`.
+ *
+ * Same confinement (`resolveSandboxPath`), metering (`withMachineBilling`),
+ * acquisition (`openSession`) and audit (`safeAudit`) as every other runner; it
+ * differs in what the size of what it moves demands:
+ *
+ *   - its own cap, {@link MAX_BINARY_COPY_BYTES}, instead of MAX_WRITE_BYTES;
+ *   - its own per-attempt timeout, {@link BINARY_COPY_TIMEOUT_MS}, clipped to
+ *     `deadlineAt` (the whole copy's budget) when the caller has one;
+ *   - it writes to a temp file beside the target and renames it into place, so
+ *     a transfer that times out or drops midway never leaves a truncated file
+ *     under the name the agent will open next. A failure removes the temp file,
+ *     and a target that is a directory is refused (`mv` would otherwise move the
+ *     file INTO it and report success).
+ */
+export async function writeSandboxBinaryFile({
+  path,
+  content,
+  deadlineAt,
+  ctx,
+  deps,
+}: {
+  path: string;
+  content: Uint8Array;
+  /** Epoch ms (on `deps.now`) by which the write must have answered. */
+  deadlineAt?: number;
+  ctx: SandboxActorContext;
+  deps: SandboxRunDeps;
+}): Promise<WriteFileToolResult> {
+  if (!deps.isEnabled()) return fail('kill_switch_off');
+
+  const resolved = resolveSandboxPath(path);
+  if (!resolved) {
+    await safeAudit(deps, ctx, {
+      code: `binaryWrite ${path}`,
+      exitCode: null,
+      durationMs: 0,
+      anomaly: 'blocked_command',
+    });
+    return fail('path_escape');
+  }
+  const bytes = content.byteLength;
+  if (bytes > MAX_BINARY_COPY_BYTES) return fail('content_too_large');
+  if (remainingMs(deps, deadlineAt) <= 0) return fail('copy_deadline_exceeded');
+
+  return withMachineBilling<{ path: string; bytesWritten: number }>(ctx, deps, async () => {
+    const session = await openSession(ctx, deps);
+    if (!session.ok) return fail(session.reason);
+
+    const tempPath = binaryCopyTempPath(resolved);
+    try {
+      const startedAt = deps.now();
+      const failWith = async (reason: SandboxToolDenialReason): Promise<{ success: false; error: string; reason: SandboxToolDenialReason }> => {
+        await removeTempFile(session.sandbox, tempPath);
+        await safeAudit(deps, ctx, {
+          code: `binaryWrite ${path} (${bytes} bytes)`,
+          exitCode: null,
+          durationMs: deps.now().getTime() - startedAt.getTime(),
+          anomaly: 'nonzero_exit',
+        });
+        return fail(reason);
+      };
+      const failureOf = (error: unknown): SandboxToolDenialReason =>
+        error instanceof CopyDeadlineError ? 'copy_deadline_exceeded' : 'execution_failed';
+
+      try {
+        await beforeDeadline(
+          session.sandbox.writeFiles([{ path: tempPath, content }], {
+            timeoutMs: stepTimeoutMs(BINARY_COPY_TIMEOUT_MS, deps, deadlineAt),
+          }),
+          deps,
+          deadlineAt,
+        );
+      } catch (error) {
+        return await failWith(failureOf(error));
+      }
+
+      let moved: SandboxRunResult;
+      try {
+        moved = await beforeDeadline(
+          runCopyHelper(
+            session.sandbox,
+            `[ -d "$2" ] && exit ${EXIT_IS_DIRECTORY}; mv -f -- "$1" "$2"`,
+            [tempPath, resolved],
+            stepTimeoutMs(BINARY_COPY_HELPER_TIMEOUT_MS, deps, deadlineAt),
+          ),
+          deps,
+          deadlineAt,
+        );
+      } catch (error) {
+        return await failWith(failureOf(error));
+      }
+      if (moved.exitCode === EXIT_IS_DIRECTORY) return await failWith('target_is_directory');
+      if (moved.exitCode !== 0) return await failWith('execution_failed');
+
+      await safeAudit(deps, ctx, {
+        code: `binaryWrite ${path} (${bytes} bytes)`,
+        exitCode: 0,
+        durationMs: deps.now().getTime() - startedAt.getTime(),
+      });
+      return { success: true, path, bytesWritten: bytes };
+    } finally {
+      session.release();
+    }
+  });
+}
+
+/**
+ * Copy one sandbox file to another WITHOUT the bytes leaving the sandbox.
+ *
+ * Both ends live in the same machine, so moving them through the server (a
+ * binary read out, a binary write back) would spend twice the file's size in
+ * host memory and network for what one `cp` does. Same temp-then-rename shape
+ * (and directory-target refusal) as {@link writeSandboxBinaryFile}, in a single
+ * exec; the destination's size is echoed back as the byte count. No binary cap:
+ * nothing reaches the host.
+ */
+export async function copySandboxFile({
+  fromPath,
+  toPath,
+  deadlineAt,
+  ctx,
+  deps,
+}: {
+  fromPath: string;
+  toPath: string;
+  /** Epoch ms (on `deps.now`) by which the copy must have answered. */
+  deadlineAt?: number;
+  ctx: SandboxActorContext;
+  deps: SandboxRunDeps;
+}): Promise<WriteFileToolResult> {
+  if (!deps.isEnabled()) return fail('kill_switch_off');
+
+  const source = resolveSandboxPath(fromPath);
+  const target = resolveSandboxPath(toPath);
+  if (!source || !target) {
+    await safeAudit(deps, ctx, {
+      code: `sandboxCopy ${fromPath} -> ${toPath}`,
+      exitCode: null,
+      durationMs: 0,
+      anomaly: 'blocked_command',
+    });
+    return fail('path_escape');
+  }
+  if (remainingMs(deps, deadlineAt) <= 0) return fail('copy_deadline_exceeded');
+
+  return withMachineBilling<{ path: string; bytesWritten: number }>(ctx, deps, async () => {
+    const session = await openSession(ctx, deps);
+    if (!session.ok) return fail(session.reason);
+
+    try {
+      const startedAt = deps.now();
+      const audit = (exitCode: number | null, anomaly?: CodeExecutionAnomaly) =>
+        safeAudit(deps, ctx, {
+          code: `sandboxCopy ${fromPath} -> ${toPath}`,
+          exitCode,
+          durationMs: deps.now().getTime() - startedAt.getTime(),
+          ...(anomaly ? { anomaly } : {}),
+        });
+
+      // A cp/mv/probe failure removes the temp file. The temp file is a sibling of
+      // the TARGET, so it is never left inside a directory the target turned out to be.
+      const script =
+        `[ -e "$1" ] || exit ${EXIT_NOT_FOUND}; [ -s "$1" ] || exit ${EXIT_EMPTY}; ` +
+        `[ -d "$2" ] && exit ${EXIT_IS_DIRECTORY}; ` +
+        `cp -f -- "$1" "$3" && mv -f -- "$3" "$2" && ${sizeProbe('$2')} || { rm -f -- "$3"; exit 1; }`;
+      let copied: SandboxRunResult;
+      try {
+        copied = await beforeDeadline(
+          runCopyHelper(
+            session.sandbox,
+            script,
+            [source, target, binaryCopyTempPath(target)],
+            stepTimeoutMs(BINARY_COPY_TIMEOUT_MS, deps, deadlineAt),
+          ),
+          deps,
+          deadlineAt,
+        );
+      } catch (error) {
+        await audit(null, 'nonzero_exit');
+        return fail(error instanceof CopyDeadlineError ? 'copy_deadline_exceeded' : 'execution_failed');
+      }
+      const refusal: Partial<Record<number, SandboxToolDenialReason>> = {
+        [EXIT_NOT_FOUND]: 'not_found',
+        [EXIT_EMPTY]: 'empty_source',
+        [EXIT_IS_DIRECTORY]: 'target_is_directory',
+      };
+      const refused = refusal[copied.exitCode];
+      if (refused) {
+        await audit(copied.exitCode, 'nonzero_exit');
+        return fail(refused);
+      }
+      const size = copied.exitCode === 0 ? parseProbedSize(copied.stdout) : null;
+      if (size === null) {
+        await audit(copied.exitCode, 'nonzero_exit');
+        return fail('execution_failed');
+      }
+      await audit(0);
+      return { success: true, path: toPath, bytesWritten: size };
+    } finally {
+      session.release();
+    }
+  });
+}
+
+/**
+ * Read a sandbox file's real bytes, for filing them in the drive — the binary
+ * sibling of `readSandboxFileForCopy`.
+ *
+ * No UTF-8 decode and no `binary_content` refusal: the bytes are the point.
+ * Like the text copy read it skips the injection seam (the bytes never reach a
+ * model) and refuses rather than truncates.
+ *
+ * The cap is the SMALLER of the caller's `maxBytes` (the destination drive's
+ * per-file limit) and {@link MAX_BINARY_COPY_BYTES}. The file's size is probed
+ * before the read — portably, and a size that cannot be read is an error, never
+ * a skipped check — because the fs API materializes the whole file in host
+ * memory and a cap applied afterwards would already have paid for it. That size
+ * is then offered to `admit` (the caller's process-wide byte budget), which may
+ * refuse it — BETWEEN two short sessions, so a wait for budget holds no exec
+ * slot or billing hold. The read's own length is checked again: a file that grew
+ * past what was reserved is refused.
+ */
+export async function readSandboxBinaryFileForCopy({
+  path,
+  maxBytes,
+  admit,
+  deadlineAt,
+  ctx,
+  deps,
+}: {
+  path: string;
+  maxBytes: number;
+  /** Reserve `bytes` before they are read; false refuses the copy. */
+  admit?: (bytes: number) => Promise<boolean>;
+  /** Epoch ms (on `deps.now`) by which the read must have answered. */
+  deadlineAt?: number;
+  ctx: SandboxActorContext;
+  deps: SandboxRunDeps;
+}): Promise<BinaryReadForCopyResult> {
+  if (!deps.isEnabled()) return fail('kill_switch_off');
+
+  const resolved = resolveSandboxPath(path);
+  if (!resolved) {
+    await safeAudit(deps, ctx, {
+      code: `binaryRead ${path}`,
+      exitCode: null,
+      durationMs: 0,
+      anomaly: 'blocked_command',
+    });
+    return fail('path_escape');
+  }
+  const cap = Math.min(maxBytes, MAX_BINARY_COPY_BYTES);
+  if (remainingMs(deps, deadlineAt) <= 0) return fail('copy_deadline_exceeded');
+
+  const auditRead = (startedAt: Date, exitCode: number | null, note: string, anomaly?: CodeExecutionAnomaly) =>
+    safeAudit(deps, ctx, {
+      code: `binaryRead ${path}${note}`,
+      exitCode,
+      durationMs: deps.now().getTime() - startedAt.getTime(),
+      ...(anomaly ? { anomaly } : {}),
+    });
+
+  // 1. Probe the size in a short session of its own.
+  const probed = await withMachineBilling<{ size: number }>(ctx, deps, async () => {
+    const session = await openSession(ctx, deps);
+    if (!session.ok) return fail(session.reason);
+    const startedAt = deps.now();
+    try {
+      let probe: SandboxRunResult;
+      try {
+        probe = await beforeDeadline(
+          runCopyHelper(
+            session.sandbox,
+            `[ -e "$1" ] || exit ${EXIT_NOT_FOUND}; ${sizeProbe('$1')}`,
+            [resolved],
+            stepTimeoutMs(BINARY_COPY_HELPER_TIMEOUT_MS, deps, deadlineAt),
+          ),
+          deps,
+          deadlineAt,
+        );
+      } catch (error) {
+        await auditRead(startedAt, null, '', 'nonzero_exit');
+        return fail(error instanceof CopyDeadlineError ? 'copy_deadline_exceeded' : 'execution_failed');
+      }
+      if (probe.exitCode === EXIT_NOT_FOUND) {
+        await auditRead(startedAt, probe.exitCode, '', 'nonzero_exit');
+        return fail('not_found');
+      }
+      const size = probe.exitCode === 0 ? parseProbedSize(probe.stdout) : null;
+      if (size === null) {
+        await auditRead(startedAt, probe.exitCode, ' (size unreadable)', 'nonzero_exit');
+        return fail('execution_failed');
+      }
+      if (size > cap) {
+        await auditRead(startedAt, 1, ` (${size} bytes, over cap)`);
+        return fail('content_too_large');
+      }
+      return { success: true, size };
+    } finally {
+      session.release();
+    }
+  });
+  if (!probed.success) return probed;
+  const { size } = probed;
+
+  // 2. Reserve the bytes with NO session open: a copy waiting for room in the
+  //    caller's budget holds no code-exec slot and no billing hold, and is not
+  //    billed active time for the wait.
+  if (admit && !(await admit(size))) {
+    await auditRead(deps.now(), 1, ` (${size} bytes, copy budget exhausted)`);
+    return fail('copy_budget_exhausted');
+  }
+
+  // 3. Read, under exactly what was reserved.
+  return withMachineBilling<Extract<BinaryReadForCopyResult, { success: true }>>(ctx, deps, async () => {
+    const session = await openSession(ctx, deps);
+    if (!session.ok) return fail(session.reason);
+    const startedAt = deps.now();
+    try {
+      let buffer: Buffer | null;
+      try {
+        buffer = await beforeDeadline(
+          session.sandbox.readFileToBuffer({
+            path: resolved,
+            timeoutMs: stepTimeoutMs(BINARY_COPY_TIMEOUT_MS, deps, deadlineAt),
+          }),
+          deps,
+          deadlineAt,
+        );
+      } catch (error) {
+        await auditRead(startedAt, null, '', 'nonzero_exit');
+        if (error instanceof CopyDeadlineError) return fail('copy_deadline_exceeded');
+        // A local env's daemon refuses a file over its frame ceiling; that is a
+        // size refusal, and the agent must be told so in those words.
+        if (error instanceof LocalEnvGrantDeniedError && error.reason === 'too_large') return fail('content_too_large');
+        return fail('execution_failed');
+      }
+      if (buffer === null) {
+        await auditRead(startedAt, 1, '', 'nonzero_exit');
+        return fail('not_found');
+      }
+      const bytes = buffer.byteLength;
+      if (bytes > cap) {
+        await auditRead(startedAt, 1, ` (${bytes} bytes, over cap)`);
+        return fail('content_too_large');
+      }
+      if (bytes > size) {
+        // It grew between the probe and the read: more than was reserved.
+        await auditRead(startedAt, 1, ` (${bytes} bytes, grew past the ${size} probed)`);
+        return fail('execution_failed');
+      }
+
+      await auditRead(startedAt, 0, ` (${bytes} bytes)`);
+      return { success: true, path, content: buffer, bytes };
+    } finally {
+      session.release();
+    }
+  });
+}
+
 export async function editSandboxFile({
   path,
   oldString,
@@ -1560,10 +2251,10 @@ export async function editSandboxFile({
     let buffer: Buffer | null;
     try {
       buffer = await session.sandbox.readFileToBuffer({ path: resolved });
-    } catch {
+    } catch (error) {
       const durationMs = deps.now().getTime() - startedAt.getTime();
       await safeAudit(deps, ctx, { code: `editFile ${path}`, exitCode: null, durationMs, anomaly: 'nonzero_exit' });
-      return fail('execution_failed');
+      return localFailureFor(error);
     }
     if (buffer === null) {
       const durationMs = deps.now().getTime() - startedAt.getTime();
@@ -1583,10 +2274,10 @@ export async function editSandboxFile({
 
     try {
       await session.sandbox.writeFiles([{ path: resolved, content: edit.content }]);
-    } catch {
+    } catch (error) {
       const durationMs = deps.now().getTime() - startedAt.getTime();
       await safeAudit(deps, ctx, { code: `editFile ${path}`, exitCode: null, durationMs, anomaly: 'nonzero_exit' });
-      return fail('execution_failed');
+      return localFailureFor(error);
     }
     const durationMs = deps.now().getTime() - startedAt.getTime();
     await safeAudit(deps, ctx, {
