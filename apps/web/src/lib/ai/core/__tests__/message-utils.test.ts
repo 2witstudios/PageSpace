@@ -320,8 +320,9 @@ describe('convertDbMessageToUIMessage — the author account type', () => {
 // The global assistant's history names its author too: Imago calls a message the viewer's own by
 // this id, and presumes nothing of a message without one.
 describe('convertGlobalAssistantMessageToUIMessage — the author id', () => {
-  const row = (content: string) => ({
+  const row = (content: string): Parameters<typeof convertGlobalAssistantMessageToUIMessage>[0] => ({
     id: 'g1',
+    conversationId: 'conv-1',
     userId: 'u1',
     role: 'user',
     content,
