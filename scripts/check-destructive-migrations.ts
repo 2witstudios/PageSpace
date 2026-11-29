@@ -132,7 +132,8 @@ export function main() {
   }
 }
 
-// Only run if executed directly (not imported by tests)
-if (typeof process !== 'undefined' && process.argv[1]?.endsWith('check-destructive-migrations.ts')) {
+// Only run if executed directly (`bun scripts/check-destructive-migrations.ts`), not
+// when imported by tests.
+if (import.meta.main) {
   main();
 }
