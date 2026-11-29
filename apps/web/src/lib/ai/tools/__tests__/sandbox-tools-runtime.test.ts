@@ -870,7 +870,7 @@ describe('buildRealSandboxRunDeps.resolveBillingSession', () => {
       tier: 'pro',
     });
 
-    expect(result).toEqual({ deny: 'session_limit_reached' });
+    expect(result).toEqual({ deny: 'session_limit_reached', cause: 'session_limit_reached' });
   });
 
   it('given a GLOBAL conversation whose auto-provisioning fails with a transient spawn fault, ALSO fails CLOSED with { deny } — same reasoning as session_limit_reached: a retry (this call\'s own acquireSandbox, or a concurrent sibling) could still succeed after the transient fault clears (review finding — P1, PR #2314, third round)', async () => {
@@ -887,7 +887,8 @@ describe('buildRealSandboxRunDeps.resolveBillingSession', () => {
       tier: 'pro',
     });
 
-    expect(result).toEqual({ deny: 'provision_failed' });
+    // `cause` keeps the underlying reason for the log; `deny` stays the coarse denial.
+    expect(result).toEqual({ deny: 'provision_failed', cause: 'spawn_failed' });
   });
 
   it('given a GLOBAL conversation whose auto-provisioning attempt lost a claim with no winner found (attempted, reason no_session), STILL fails CLOSED — attempted-and-failed is never treated as safely null, regardless of which of the three reasons it is', async () => {
@@ -904,7 +905,7 @@ describe('buildRealSandboxRunDeps.resolveBillingSession', () => {
       tier: 'pro',
     });
 
-    expect(result).toEqual({ deny: 'provision_failed' });
+    expect(result).toEqual({ deny: 'provision_failed', cause: 'no_session' });
   });
 });
 
@@ -1238,9 +1239,10 @@ describe('resolveBillingSession — a named environment bills the ENVIRONMENT\'s
   it('fails CLOSED when the environment session cannot be resolved — never unmetered', async () => {
     mockEnsureEnvironmentSession.mockResolvedValue({ ok: false, reason: 'session_limit_reached' });
     const deps = buildRealSandboxRunDeps({ actor: U1 });
-    expect(await deps.resolveBillingSession?.(ctx)).toEqual({ deny: 'session_limit_reached' });
+    expect(await deps.resolveBillingSession?.(ctx)).toEqual({ deny: 'session_limit_reached', cause: 'session_limit_reached' });
     mockEnsureEnvironmentSession.mockResolvedValue({ ok: false, reason: 'spawn_failed' });
-    expect(await deps.resolveBillingSession?.(ctx)).toEqual({ deny: 'provision_failed' });
+    // The environment path carries the underlying reason as `cause` too, so the denial log says why.
+    expect(await deps.resolveBillingSession?.(ctx)).toEqual({ deny: 'provision_failed', cause: 'spawn_failed' });
   });
 });
 

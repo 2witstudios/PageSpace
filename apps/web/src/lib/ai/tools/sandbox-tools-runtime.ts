@@ -491,7 +491,10 @@ export function buildRealSandboxRunDeps({
         if (ctx.userId !== actor.userId) return null;
         const ensured = await ensureEnvironmentSession({ actor, envId: target.id, driveId: target.substrate === 'local' ? null : target.driveId });
         if (!ensured.ok) {
-          return { deny: ensured.reason === 'session_limit_reached' ? 'session_limit_reached' : 'provision_failed' };
+          return {
+            deny: ensured.reason === 'session_limit_reached' ? 'session_limit_reached' : 'provision_failed',
+            cause: ensured.reason,
+          };
         }
         return { workspaceId: ensured.session.id, driveId: target.driveId, ownerId: ensured.session.ownerId };
       }
@@ -502,7 +505,10 @@ export function buildRealSandboxRunDeps({
         return { workspaceId: row.id, driveId: row.driveId, ownerId: row.ownerId };
       }
       if (!resolved.attempted) return null;
-      return { deny: resolved.reason === 'session_limit_reached' ? 'session_limit_reached' : 'provision_failed' };
+      return {
+        deny: resolved.reason === 'session_limit_reached' ? 'session_limit_reached' : 'provision_failed',
+        cause: resolved.reason,
+      };
     },
     // Sprites Platform Alignment 5-2: checkpoint the sandbox filesystem before
     // an agent bash batch runs (fail-open, at most once per turn — see
