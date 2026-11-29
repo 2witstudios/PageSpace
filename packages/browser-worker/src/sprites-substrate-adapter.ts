@@ -109,12 +109,13 @@ const MAX_CLAIM_ATTEMPTS = 3;
 /**
  * The worker service's command (`$0` is the entry). Sprites restart a service
  * whenever it exits, so a worker that ended itself leaves the ended marker
- * and the restart idles instead of starting that session's browser again.
+ * naming its session, and the restart idles instead of starting that
+ * session's browser again (a marker naming another session is ignored).
  * Otherwise the profile root is wiped and the shell becomes the worker, so
  * the platform's SIGTERM reaches it directly.
  */
 const WORKER_LAUNCH =
-  'if [ -e "$BROWSER_WORKER_ENDED_MARKER" ]; then exec sleep infinity; fi; rm -rf -- "$BROWSER_PROFILE_ROOT" && mkdir -p -m 700 "$BROWSER_PROFILE_ROOT" && exec node "$0"';
+  'if [ "$(cat "$BROWSER_WORKER_ENDED_MARKER" 2>/dev/null)" = "$BROWSER_SESSION_ID" ]; then exec sleep infinity; fi; rm -rf -- "$BROWSER_PROFILE_ROOT" && mkdir -p -m 700 "$BROWSER_PROFILE_ROOT" && exec node "$0"';
 
 
 const toSdkPolicy = (policy: BrowserNetworkPolicy): { rules: { domain?: string; action?: 'allow' | 'deny' }[] } => ({
@@ -181,13 +182,16 @@ export const createSpritesBrowserSubstrate = ({
 
   type ObservedSlot = { readonly name: string; readonly sprite: SpriteHandle | null; readonly lease: string; readonly observation: BrowserSlotObservation };
 
-  /** One kept Sprite: its lease, its ended marker, and whether its worker answers for the lease's session. */
+  /** One kept Sprite: its lease, whether its worker ended itself, how long it has been quiet, and whether its worker answers. */
   const observeSprite = async (name: string, sprite: SpriteHandle): Promise<ObservedSlot> => {
     const lines = (await run(name, planReadSlot(plan))).split('\n');
-    const leaseLine = (lines.find((line) => line.startsWith('lease=')) ?? 'lease=').slice('lease='.length);
-    const marker = lines.find((line) => line === 'ended' || line === 'live') ?? 'live';
-    const lease = parseSlotLease(leaseLine);
-    if (lease === null) return { name, sprite, lease: leaseLine.trim(), observation: { kind: 'free' } };
+    const field = (key: string): string => (lines.find((line) => line.startsWith(`${key}=`)) ?? `${key}=`).slice(key.length + 1).trim();
+    const raw = field('lease');
+    if (raw === '') return { name, sprite, lease: '', observation: { kind: 'free' } };
+    const lease = parseSlotLease(raw);
+    // Not a lease this code writes: leave the slot alone rather than guess.
+    if (lease === null) return { name, sprite, lease: raw, observation: { kind: 'unknown' } };
+    const quietSeconds = Number(field('quiet'));
     const health = await healthOf(sprite);
     return {
       name,
@@ -195,9 +199,10 @@ export const createSpritesBrowserSubstrate = ({
       lease: formatSlotLease(lease),
       observation: {
         kind: 'held',
-        lease: { state: lease.state, sessionId: lease.sessionId, heldMs: Math.max(0, clock() - lease.takenAt) },
+        lease: { state: lease.state, sessionId: lease.sessionId },
+        quietMs: Number.isFinite(quietSeconds) ? Math.max(0, quietSeconds * 1000) : 0,
         worker: health !== null && health.sessionId === lease.sessionId ? { idleMs: health.idleMs } : null,
-        ended: marker === 'ended',
+        ended: field('ended') === lease.sessionId,
       },
     };
   };
@@ -208,12 +213,14 @@ export const createSpritesBrowserSubstrate = ({
         const name = browserMachineSpriteName(machineId, slot);
         const sprite = await host.getSprite(name).catch(() => null);
         if (sprite === null) return { name, sprite, lease: '', observation: { kind: 'absent' } as const };
-        return observeSprite(name, sprite);
+        // A Sprite that cannot be read is left alone; it must not stop the agent's other slots.
+        return observeSprite(name, sprite).catch(() => ({ name, sprite, lease: '', observation: { kind: 'unknown' } as const }));
       }),
     );
 
   /** Compare-and-set on a slot's lease; `true` when this call changed it. */
-  const swapLease = async (name: string, expected: string, next: string): Promise<boolean> => (await run(name, planSwapSlotLease(expected, next))) === 'won';
+  /** Only the last line counts: a login shell may print before the script does. */
+  const swapLease = async (name: string, expected: string, next: string): Promise<boolean> => (await run(name, planSwapSlotLease(expected, next))).split('\n').pop()?.trim() === 'won';
 
   /** Installs this bundle's worker and Chromium unless already there. Idempotent; one install at a time per Sprite. */
   const ensureInstalled = async (sprite: SpriteHandle): Promise<void> => {
@@ -272,6 +279,7 @@ export const createSpritesBrowserSubstrate = ({
         `BROWSER_WORKER_PORT=${WORKER_PORT}`,
         `BROWSER_PROFILE_ROOT=${plan.profileRoot}`,
         `BROWSER_WORKER_ENDED_MARKER=${plan.endedMarker}`,
+        `BROWSER_WORKER_HEARTBEAT=${plan.heartbeat}`,
         'NODE_ENV=production',
         ...(spec.allowedOrigins === null ? [] : [`BROWSER_ALLOWED_ORIGINS=${JSON.stringify(spec.allowedOrigins)}`]),
       ];
@@ -333,26 +341,17 @@ export const createSpritesBrowserSubstrate = ({
    * sessions their web process can no longer end (it restarted, or was
    * redeployed). Returns how many slots it emptied.
    */
-  /** Sprites the last sweep found empty; a cold one has not been woken since, so it is still empty. */
-  const sweptEmpty = new Set<string>();
-
   const reap = async (): Promise<number> => {
     const sprites = await host.listSprites(BROWSER_MACHINE_SPRITE_PREFIX).catch(() => []);
     let emptied = 0;
-    for (const { name, status } of sprites) {
-      // Checking wakes a Sprite; one asleep since it was last seen empty cannot have gained a session.
-      if (status === 'cold' && sweptEmpty.has(name)) continue;
-      sweptEmpty.delete(name);
+    // Every Sprite is checked, asleep or not: a sleeping one may hold the profile of a session no
+    // web process remembers (a sleeping worker cannot time itself out), and checking is a short wake.
+    for (const { name } of sprites) {
       const sprite = await host.getSprite(name).catch(() => null);
       if (sprite === null) continue;
       const slot = await observeSprite(name, sprite).catch(() => null);
-      if (slot === null) continue;
-      if (slot.observation.kind === 'free') sweptEmpty.add(name);
-      if (slot.observation.kind !== 'held' || !isSlotAbandoned(slot.observation, reclaimAfterIdleMs)) continue;
-      if (await drain(slot, slot.observation.lease.sessionId).catch(() => false)) {
-        emptied += 1;
-        sweptEmpty.add(name);
-      }
+      if (slot === null || slot.observation.kind !== 'held' || !isSlotAbandoned(slot.observation, reclaimAfterIdleMs)) continue;
+      if (await drain(slot, slot.observation.lease.sessionId).catch(() => false)) emptied += 1;
     }
     return emptied;
   };

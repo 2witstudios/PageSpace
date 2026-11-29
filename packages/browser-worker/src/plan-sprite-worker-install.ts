@@ -30,8 +30,10 @@ export type SpriteWorkerInstallPlan = {
   readonly log: string;
   /** Where the worker keeps its profiles; wiped whenever a worker starts. */
   readonly profileRoot: string;
-  /** Written by a worker that ended itself; while it exists the service starts no browser. */
+  /** Holds the session id of a worker that ended itself; while it names the service's session, no browser starts. */
   readonly endedMarker: string;
+  /** Touched by the worker on every accepted instruction. */
+  readonly heartbeat: string;
 };
 
 const PLAYWRIGHT_INSTALL_PLATFORM = 'ubuntu24.04-x64';
@@ -74,6 +76,7 @@ export const planSpriteWorkerInstall = ({ version, playwrightVersion }: { readon
     log: `tail -c 2000 ${dir}/install.log 2>/dev/null`,
     profileRoot: `${SPRITE_WORKER_HOME}/profiles`,
     endedMarker: `${SPRITE_WORKER_HOME}/worker-ended`,
+    heartbeat: `${SPRITE_WORKER_HOME}/heartbeat`,
   };
 };
 
@@ -101,9 +104,19 @@ export const parseSlotLease = (raw: string): SpriteSlotLeaseValue | null => {
   return match === null ? null : { state: match[1] as 'own' | 'drain', sessionId: match[2]!, takenAt: Number(match[3]) };
 };
 
-/** Prints `lease=<lease>` (nothing after `=` when free), then `ended` or `live`. */
-export const planReadSlot = (plan: Pick<SpriteWorkerInstallPlan, 'endedMarker'>): string =>
-  `printf 'lease=%s\\n' "$(cat ${SPRITE_SLOT_LEASE} 2>/dev/null)"; test -e ${plan.endedMarker} && echo ended || echo live`;
+/**
+ * Prints three lines: `lease=<lease>` (nothing after `=` when free),
+ * `ended=<session>` (the session a worker ended itself for, or nothing), and
+ * `quiet=<seconds>` since the last accepted instruction or the lease was
+ * taken, whichever is later, measured on the Sprite's own clock.
+ */
+export const planReadSlot = (plan: Pick<SpriteWorkerInstallPlan, 'endedMarker' | 'heartbeat'>): string =>
+  [
+    `printf 'lease=%s\\n' "$(cat ${SPRITE_SLOT_LEASE} 2>/dev/null)"`,
+    `printf 'ended=%s\\n' "$(cat ${plan.endedMarker} 2>/dev/null)"`,
+    `last=$(stat -c %Y ${plan.heartbeat} ${SPRITE_SLOT_LEASE} 2>/dev/null | sort -n | tail -1)`,
+    `printf 'quiet=%s\\n' "$(( $(date +%s) - \${last:-0} ))"`,
+  ].join('; ');
 
 /** Replaces the lease with `next` (empty frees the slot) only if it still reads `expected`; prints `won` or `lost`. */
 export const planSwapSlotLease = (expected: string, next: string): string => {

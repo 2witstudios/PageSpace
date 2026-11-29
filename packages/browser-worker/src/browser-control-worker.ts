@@ -69,6 +69,8 @@ export type BrowserControlWorkerOptions = {
   readonly idleShutdownMs?: number;
   /** Called once the worker has shut itself down for idleness. */
   readonly onExpire?: () => void;
+  /** Called after each accepted instruction (a substrate's liveness heartbeat). Must not throw. */
+  readonly onInstructed?: () => void;
   readonly operationDeadlineMs?: number;
 };
 
@@ -123,6 +125,7 @@ export const startBrowserControlWorker = async ({
   egress,
   idleShutdownMs = 15 * 60 * 1000,
   onExpire,
+  onInstructed,
   operationDeadlineMs = OPERATION_DEADLINE_MS,
 }: BrowserControlWorkerOptions): Promise<BrowserControlWorker> => {
   const controlKey = importControlKey(controlPublicKey);
@@ -279,6 +282,7 @@ export const startBrowserControlWorker = async ({
     if (!verdict.ok) return { status: 401, body: { error: verdict.reason } };
     seenNonces.set(verdict.claims.nonce, verdict.claims.exp);
     lastInstructedAt = now;
+    onInstructed?.();
 
     const { actor, command } = verdict.claims;
     switch (command.type) {

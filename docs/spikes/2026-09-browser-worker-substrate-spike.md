@@ -151,7 +151,7 @@ Probe #1 left the install cost open. Four more throwaway-Sprite runs against the
   - a session past the agent's slot limit: refused, without taking over the live one;
   - after a session ends: no profile directory and no Chromium process left (the first run found one profile left behind, so `destroy` now kills any leftover browser and wipes the profile directory itself);
   - a worker that expired itself and was restarted by the platform stays silent and holds no browser;
-  - rerun on the lease design: first session 71 s, later ones 3.3 s and 2.9 s, an orphaned session emptied by another instance's reaper, and no lease, profile or Chromium left after each session.
+  - rerun on the lease design: first session 65–71 s, later ones 2.9–4.8 s, the heartbeat resetting on each instruction, an orphaned session emptied by another instance's reaper, and no lease, profile or Chromium left after each session.
 
 - **#7, the edge and sleep.**
   - The Sprites edge strips `Authorization` before proxying, so the org token never reaches the VM.
@@ -164,14 +164,18 @@ Probe #1 left the install cost open. Four more throwaway-Sprite runs against the
   - only the lease holder installs, evicts, starts or stops a worker;
   - of two web instances racing for a slot, exactly one wins;
   - `destroy` empties only a slot whose lease is still its session's.
-- **When a slot can be claimed.** A slot held by another session can be claimed only once that session is over. Its worker must have ended itself, gone 12 minutes without an instruction, or, answering nothing (installing, hung, or slow to wake), held the lease that long. A failed health check never hands a live browser to someone else.
+- **When a slot can be claimed.** A slot held by another session can be claimed only once that session is over: its worker ended itself, or 12 minutes have passed with no instruction and no new lease.
+  - Quiet time comes from a heartbeat file the worker touches on every instruction, read on the Sprite's own clock. It is never measured from when the slot was claimed, and never from the worker's own idle clock, which a platform restart resets.
+  - A failed health check never hands a live session's browser to someone else, however long the session has run.
+  - The ended marker names its session, and only counts for the session that holds the lease.
+  - A slot that cannot be read is left alone.
 - The browser is installed once per Sprite, under a directory named by the worker bundle's digest and the install recipe. The install is detached and runs behind its own lock.
 - **A fresh worker and profile per session:**
   - the service command wipes the profile root before the worker starts;
   - a claim, a failed claim and `destroy` all delete the service, kill any leftover Chromium and wipe the profile root;
   - the Sprite is kept, sleeps when idle and bills only its disk (about 1 GB).
 - **Workers that end themselves.** A worker that ends itself for idleness writes an "ended" marker. The platform's restart then idles instead of starting a browser for an abandoned session.
-- **The reaper.** Because a web process forgets its sessions on restart or deploy, and a sleeping Sprite's worker cannot time out, web sweeps every 10 minutes. It empties any slot whose session is over, and skips cold Sprites it last found empty. Probe #6, rerun on this design, confirmed reaping from a second instance.
+- **The reaper.** Because a web process forgets its sessions on restart or deploy, and a sleeping Sprite's worker cannot time out, web sweeps every 10 minutes. It empties any slot whose session is over, and checks sleeping Sprites too, because that is where an orphaned profile would sit. Probe #6, rerun on this design, confirmed reaping from a second instance.
 - R3 and R15 still hold for the thing they protect, the profile. Only the installed browser outlives a session.
 
 Residuals:

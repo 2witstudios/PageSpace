@@ -6,15 +6,15 @@ const RECLAIM = 12 * 60_000;
 const decide = (slots: readonly BrowserSlotObservation[], sessionId = 'mine') => decideBrowserSlot({ sessionId, slots, reclaimAfterIdleMs: RECLAIM });
 const held = (
   sessionId: string,
-  { heldMs = 0, idleMs = 0 as number | null, ended = false, state = 'own' as 'own' | 'drain' } = {},
-): BrowserSlotObservation => ({ kind: 'held', lease: { state, sessionId, heldMs }, worker: idleMs === null ? null : { idleMs }, ended });
+  { quietMs = 0, idleMs = 0 as number | null, ended = false, state = 'own' as 'own' | 'drain' } = {},
+): BrowserSlotObservation => ({ kind: 'held', lease: { state, sessionId }, quietMs, worker: idleMs === null ? null : { idleMs }, ended });
 
 describe('decideBrowserSlot', () => {
   it('reuses the slot already serving this session, wherever it is', () => {
     assert({
       given: 'this session serving on slot 1, with a free slot before it',
       should: 'reuse slot 1, never start a second browser for the session',
-      actual: decide([{ kind: 'free' }, held('mine', { idleMs: RECLAIM * 2 }), { kind: 'absent' }]),
+      actual: decide([{ kind: 'free' }, held('mine', { quietMs: RECLAIM * 2 }), { kind: 'absent' }]),
       expected: { action: 'reuse', slot: 1 },
     });
   });
@@ -37,12 +37,21 @@ describe('decideBrowserSlot', () => {
     });
   });
 
-  it('never takes a slot from a session that may be live', () => {
+  it('never takes a slot from a session that may be live, or one it cannot read', () => {
     assert({
-      given: 'other sessions: one recently instructed, one silent (installing, starting, or a slow wake) for under the reclaim time, one draining',
+      given: 'a session quiet just under the reclaim time; one whose worker does not answer (installing, or a slow wake) but was active recently; one draining; and an unreadable slot',
       should: 'be busy',
-      actual: decide([held('a', { idleMs: RECLAIM - 1 }), held('b', { idleMs: null, heldMs: RECLAIM - 1 }), held('c', { state: 'drain', idleMs: null, heldMs: 1_000 })]),
+      actual: decide([held('a', { quietMs: RECLAIM - 1 }), held('b', { idleMs: null, quietMs: 5_000 }), held('c', { state: 'drain', idleMs: null, quietMs: 1_000 }), { kind: 'unknown' }]),
       expected: { action: 'busy' },
+    });
+  });
+
+  it('judges a long-running session by its last activity, not by when it claimed the slot', () => {
+    assert({
+      given: 'a session instructed a minute ago whose worker missed a health check, and a restarted worker reporting itself fresh for a session quiet past the reclaim time',
+      should: 'keep the active one and reclaim the abandoned one',
+      actual: [decide([held('active', { idleMs: null, quietMs: 60_000 })]), decide([held('abandoned', { idleMs: 0, quietMs: RECLAIM })])],
+      expected: [{ action: 'busy' }, { action: 'claim', slot: 0, create: false }],
     });
   });
 
@@ -59,16 +68,17 @@ describe('decideBrowserSlot', () => {
 describe('isSlotAbandoned', () => {
   it('calls a session over once it ended itself, went uninstructed, or stayed silent for the reclaim time', () => {
     assert({
-      given: 'a worker that ended itself; one idle exactly the reclaim time; one silent that long; a drain stuck that long; and a free slot',
-      should: 'call the first four abandoned and the free slot not (nothing to reclaim)',
+      given: 'a worker that ended itself; a session quiet exactly the reclaim time, answering and silent; a drain stuck that long; a free and an unreadable slot',
+      should: 'call the first four abandoned, and neither slot with nothing to reclaim',
       actual: [
         isSlotAbandoned(held('x', { ended: true }), RECLAIM),
-        isSlotAbandoned(held('x', { idleMs: RECLAIM }), RECLAIM),
-        isSlotAbandoned(held('x', { idleMs: null, heldMs: RECLAIM }), RECLAIM),
-        isSlotAbandoned(held('x', { state: 'drain', idleMs: null, heldMs: RECLAIM }), RECLAIM),
+        isSlotAbandoned(held('x', { quietMs: RECLAIM }), RECLAIM),
+        isSlotAbandoned(held('x', { idleMs: null, quietMs: RECLAIM }), RECLAIM),
+        isSlotAbandoned(held('x', { state: 'drain', idleMs: null, quietMs: RECLAIM }), RECLAIM),
         isSlotAbandoned({ kind: 'free' }, RECLAIM),
+        isSlotAbandoned({ kind: 'unknown' }, RECLAIM),
       ],
-      expected: [true, true, true, true, false],
+      expected: [true, true, true, true, false, false],
     });
   });
 });

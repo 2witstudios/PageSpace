@@ -17,7 +17,10 @@ type FakeSprite = {
   silent: boolean;
   status: 'running' | 'warm' | 'cold';
   lease: string;
-  ended: boolean;
+  /** When the lease was last written or the worker last instructed (the heartbeat), on the fake clock. */
+  lastActivity: number;
+  /** The session id the ended marker names, or '' when there is none. */
+  ended: string;
   installed: boolean;
   profiles: number;
   policies: unknown[];
@@ -56,7 +59,7 @@ const fakePlatform = ({ installFails = false } = {}) => {
     createSprite: async (name) => {
       if (sprites.has(name)) throw new Error('sprite already exists');
       created.push(name);
-      sprites.set(name, { worker: null, silent: false, status: 'running', lease: '', ended: false, installed: false, profiles: 0, policies: [], launches: [], scripts: [] });
+      sprites.set(name, { worker: null, silent: false, status: 'running', lease: '', lastActivity: now, ended: '', installed: false, profiles: 0, policies: [], launches: [], scripts: [] });
       return handle(name);
     },
     getSprite: async (name) => {
@@ -79,9 +82,10 @@ const fakePlatform = ({ installFails = false } = {}) => {
         const match = /if \[ "\$cur" = "([^"]*)" \]; then (?:rm -f|printf '%s' "([^"]*)")/.exec(script)!;
         if (state.lease !== match[1]) return ok('lost\n');
         state.lease = match[2] ?? '';
+        state.lastActivity = now;
         return ok('won\n');
       }
-      if (script.startsWith("printf 'lease=")) return ok(`lease=${state.lease}\n${state.ended ? 'ended' : 'live'}\n`);
+      if (script.startsWith("printf 'lease=")) return ok(`lease=${state.lease}\nended=${state.ended}\nquiet=${Math.floor((now - state.lastActivity) / 1000)}\n`);
       if (script.startsWith('test -f')) return ok(state.installed ? 'ready\n' : 'missing\n');
       if (script.startsWith('cat ') && script.includes('install.done')) {
         if (installFails) return ok('1\n');
@@ -89,7 +93,7 @@ const fakePlatform = ({ installFails = false } = {}) => {
         return ok('0\n');
       }
       if (script.startsWith('pkill')) state.profiles = 0;
-      if (script.startsWith('rm -f') && script.endsWith('worker-ended')) state.ended = false;
+      if (script.startsWith('rm -f') && script.endsWith('worker-ended')) state.ended = '';
       return ok(script.includes('nohup') ? 'started\n' : '');
     },
     writeFile: async () => undefined,
@@ -99,6 +103,7 @@ const fakePlatform = ({ installFails = false } = {}) => {
     const state = sprites.get(hostname.replace('.sprites.test', ''));
     if (state === undefined || state.worker === null || state.silent) throw new Error('connection refused');
     if (pathname === '/healthz') return new Response(JSON.stringify({ ok: true, ...state.worker }), { status: 200 });
+    state.lastActivity = now;
     return new Response('{"ok":true}', { status: 200 });
   }) as typeof fetch;
   return { sprites, created, deleted, host, shell, fetchImpl, advance: (ms: number) => void (now += ms), clock: () => now };
@@ -175,26 +180,58 @@ describe('createSpritesBrowserSubstrate', () => {
     });
   });
 
-  it('reclaims a slot once its session is over: ended itself, idle past the reclaim time, or silent that long', async () => {
+  it('reclaims a slot once its session is over: ended itself, or quiet past the reclaim time whether its worker answers or not', async () => {
     const results: string[] = [];
     for (const over of ['ended', 'idle', 'silent'] as const) {
       const platform = fakePlatform();
       const substrate = substrateOn(platform, 1);
       await substrate.provision(spec('bws_old'));
       const sprite = platform.sprites.get(slot(0))!;
-      if (over === 'ended') sprite.ended = true;
-      if (over === 'idle') sprite.worker = { sessionId: 'bws_old', idleMs: RECLAIM };
+      if (over === 'ended') sprite.ended = 'bws_old';
+      if (over === 'idle') platform.advance(RECLAIM);
       if (over === 'silent') {
         sprite.silent = true;
         platform.advance(RECLAIM);
       }
-      results.push(`${over}: ${await outcome(substrate.provision(spec('bws_new')))} ${sprite.ended ? 'marker-left' : 'marker-cleared'} holder=${holder(platform, 0)}`);
+      results.push(`${over}: ${await outcome(substrate.provision(spec('bws_new')))} ${sprite.ended === '' ? 'marker-cleared' : 'marker-left'} holder=${holder(platform, 0)}`);
     }
     assert({
-      given: 'a slot whose session ended itself, one idle 12 minutes, and one silent 12 minutes',
+      given: 'a slot whose session ended itself, one quiet 12 minutes, and one silent and quiet 12 minutes',
       should: 'claim each for the new session and clear the ended marker',
       actual: results,
       expected: ['ended: bws_new marker-cleared holder=bws_new', 'idle: bws_new marker-cleared holder=bws_new', 'silent: bws_new marker-cleared holder=bws_new'],
+    });
+  });
+
+  it('keeps a long-running session that stays in use, even when its worker misses a health check', async () => {
+    const platform = fakePlatform();
+    const substrate = substrateOn(platform, 1);
+    const live = await substrate.provision(spec('bws_long'));
+    for (let minute = 0; minute < 30; minute += 5) {
+      platform.advance(5 * MIN);
+      await live.send({ method: 'POST', path: '/control', headers: {}, body: 'instruction' });
+    }
+    platform.sprites.get(slot(0))!.silent = true;
+    const other = await outcome(substrate.provision(spec('bws_other')));
+    const reaped = await substrate.reap!();
+    assert({
+      given: 'a session claimed 30 minutes ago and instructed every 5 minutes, whose worker then misses a health check',
+      should: 'refuse another session as busy and reap nothing',
+      actual: { other, reaped, holder: holder(platform, 0) },
+      expected: { other: 'busy', reaped: 0, holder: 'bws_long' },
+    });
+  });
+
+  it('ignores an ended marker that names a different session than the lease', async () => {
+    const platform = fakePlatform();
+    const substrate = substrateOn(platform, 1);
+    await substrate.provision(spec('bws_new'));
+    platform.sprites.get(slot(0))!.ended = 'bws_previous';
+    assert({
+      given: 'a late marker from the previous session written after the new session claimed the slot',
+      should: 'keep the new session: another provision is busy',
+      actual: await outcome(substrate.provision(spec('bws_other'))),
+      expected: 'busy',
     });
   });
 
@@ -232,7 +269,7 @@ describe('createSpritesBrowserSubstrate', () => {
         clearedMarker: sprite.scripts.some((s) => s.startsWith('rm -f') && s.endsWith('worker-ended')),
         lastPolicyPins: JSON.stringify(sprite.policies[sprite.policies.length - 1]).includes('accounts.example.com'),
         wipesFirst: script.indexOf('rm -rf') < script.indexOf('exec node'),
-        idlesWhenEnded: script.startsWith('if [ -e "$BROWSER_WORKER_ENDED_MARKER" ]; then exec sleep infinity; fi'),
+        idlesWhenEnded: script.startsWith('if [ "$(cat "$BROWSER_WORKER_ENDED_MARKER" 2>/dev/null)" = "$BROWSER_SESSION_ID" ]; then exec sleep infinity; fi'),
         noToken: !args.some((arg) => arg.includes('org-token')),
         pinned: args.includes('BROWSER_ALLOWED_ORIGINS=["https://accounts.example.com"]'),
       },
@@ -246,7 +283,7 @@ describe('createSpritesBrowserSubstrate', () => {
     const kept = fakePlatform();
     await substrateOn(kept, 1).provision(spec('bws_old'));
     const sprite = kept.sprites.get(slot(0))!;
-    sprite.ended = true;
+    sprite.ended = 'bws_old';
     sprite.installed = false;
     const failingInstall: SpriteShell = {
       ...kept.shell,
@@ -285,23 +322,20 @@ describe('createSpritesBrowserSubstrate', () => {
     });
   });
 
-  it('reaps the slots of sessions no web process will end, only those, and stops waking Sprites it found empty', async () => {
+  it('reaps the slots of sessions no web process will end, and only those, asleep or not', async () => {
     const platform = fakePlatform();
     const substrate = substrateOn(platform, 2);
     await substrate.provision(spec('bws_orphan'));
-    await substrate.provision(spec('bws_live'));
-    platform.sprites.get(slot(0))!.worker = { sessionId: 'bws_orphan', idleMs: RECLAIM + MIN };
-    const first = await substrate.reap!();
-    const after = { holders: [holder(platform, 0), holder(platform, 1)], profiles: [0, 1].map((n) => platform.sprites.get(slot(n))!.profiles) };
+    const live = await substrate.provision(spec('bws_live'));
+    platform.advance(RECLAIM);
+    await live.send({ method: 'POST', path: '/control', headers: {}, body: 'instruction' });
     platform.sprites.get(slot(0))!.status = 'cold';
-    const readsBefore = platform.sprites.get(slot(0))!.scripts.length;
-    await substrate.reap!();
-    const wokeEmptyCold = platform.sprites.get(slot(0))!.scripts.length > readsBefore;
+    const emptied = await substrate.reap!();
     assert({
-      given: 'an orphaned session idle past the reclaim time and a live one, then a second sweep after the emptied Sprite went cold',
-      should: 'empty and free only the orphan, and not wake the cold Sprite it already found empty',
-      actual: { first, after, wokeEmptyCold },
-      expected: { first: 1, after: { holders: ['', 'bws_live'], profiles: [0, 1] }, wokeEmptyCold: false },
+      given: 'a sleeping orphaned session quiet past the reclaim time, and a live one just instructed',
+      should: 'wake and empty only the orphan',
+      actual: { emptied, holders: [holder(platform, 0), holder(platform, 1)], profiles: [0, 1].map((n) => platform.sprites.get(slot(n))!.profiles) },
+      expected: { emptied: 1, holders: ['', 'bws_live'], profiles: [0, 1] },
     });
   });
 });

@@ -14,28 +14,33 @@
  *  - otherwise the first claimable slot is claimed — a free kept Sprite
  *    before an absent one, so an installed browser beats a fresh install;
  *  - a slot held by another session is claimable only once that session is
- *    over: its worker ended itself, or has gone `reclaimAfterIdleMs` without
- *    an instruction, or — answering nothing at all (installing, hung, or a
- *    slow wake) — has held the lease that long. A health check that merely
- *    failed never hands a live browser to someone else;
+ *    over: its worker ended itself, or the session has had no instruction
+ *    (and no new lease) for `reclaimAfterIdleMs`. Quiet time is measured from
+ *    the last activity, never from when the slot was claimed, and a worker
+ *    that does not answer (installing, hung, or a slow wake) is judged by it
+ *    the same way: a health check that merely failed never hands a live
+ *    browser to someone else;
+ *  - a slot that could not be read is left alone;
  *  - every slot held by a live session ⇒ `busy`, never a takeover.
  */
 export type BrowserSlotLease = {
   readonly state: 'own' | 'drain';
   readonly sessionId: string;
-  /** How long ago the lease was taken. */
-  readonly heldMs: number;
 };
 
 export type BrowserSlotObservation =
   | { readonly kind: 'absent' }
   | { readonly kind: 'free' }
+  /** The slot could not be read (the Sprite did not answer, or its lease is not ours to parse): never touched. */
+  | { readonly kind: 'unknown' }
   | {
       readonly kind: 'held';
       readonly lease: BrowserSlotLease;
+      /** Since the session's last accepted instruction or the lease was taken, whichever is later — it does not grow while the session is used. */
+      readonly quietMs: number;
       /** The worker's own report, or `null` when it did not answer for the lease's session. */
       readonly worker: { readonly idleMs: number } | null;
-      /** The worker ended itself for idleness (its marker is present). */
+      /** The lease's session's worker ended itself for idleness (its marker names that session). */
       readonly ended: boolean;
     };
 
@@ -54,8 +59,9 @@ export type DecideBrowserSlotOptions = {
 export const isSlotAbandoned = (slot: BrowserSlotObservation, reclaimAfterIdleMs: number): boolean => {
   if (slot.kind !== 'held') return false;
   if (slot.ended) return true;
-  if (slot.worker !== null && slot.lease.state === 'own') return slot.worker.idleMs >= reclaimAfterIdleMs;
-  return slot.lease.heldMs >= reclaimAfterIdleMs;
+  // The heartbeat, not the worker's own idle clock: a worker the platform
+  // restarted for an abandoned session reports itself freshly idle.
+  return slot.quietMs >= reclaimAfterIdleMs;
 };
 
 export const decideBrowserSlot = ({ sessionId, slots, reclaimAfterIdleMs }: DecideBrowserSlotOptions): BrowserSlotDecision => {

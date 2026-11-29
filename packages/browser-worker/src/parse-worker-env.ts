@@ -18,6 +18,8 @@ export type WorkerConfig = {
    * an abandoned session's browser again.
    */
   readonly endedMarker: string | null;
+  /** A file touched on every accepted instruction, so a substrate can tell a live session from an abandoned one while the worker sleeps. */
+  readonly heartbeatFile: string | null;
 };
 
 export type WorkerEnvRefusal = 'session-id-missing' | 'session-id-invalid' | 'control-key-missing' | 'control-key-invalid' | 'allowed-origins-invalid' | 'port-invalid';
@@ -76,6 +78,7 @@ export const parseWorkerEnv = (env: Readonly<Record<string, string | undefined>>
       profileRoot: present(env.BROWSER_PROFILE_ROOT),
       executablePath: present(env.BROWSER_EXECUTABLE_PATH),
       endedMarker: present(env.BROWSER_WORKER_ENDED_MARKER),
+      heartbeatFile: present(env.BROWSER_WORKER_HEARTBEAT),
     },
   };
 };
