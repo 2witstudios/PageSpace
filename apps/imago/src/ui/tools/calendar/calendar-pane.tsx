@@ -73,7 +73,7 @@ function FilterRow({ label, dotClass, on, onToggle, trailing }: {
  * not on-prem; then user events, agent events and tasks. The filters live in the shared calendar
  * filter store, so the grid follows the pane. Picking a date or Event opens the calendar's screen.
  */
-export function CalendarPane({ driveId, close, variant, leading, scope: scopeSwitch = null, allDrives = false }: ToolPaneProps & { readonly allDrives?: boolean }): ReactNode {
+export function CalendarPane({ driveId, scope: scopeSwitch = null, allDrives = false, ...chrome }: ToolPaneProps & { readonly allDrives?: boolean }): ReactNode {
   const { state, update } = useCalendarState();
   const drives = useDriveStore((store) => store.drives);
   const drive = drives.find((entry) => entry.id === driveId);
@@ -119,13 +119,11 @@ export function CalendarPane({ driveId, close, variant, leading, scope: scopeSwi
   const allVisible = calendars.every((calendar) => !hiddenCalendars.includes(calendar.key));
 
   return renderToolPane({
+    ...chrome,
     title: 'Calendar',
     label: 'Calendars',
     actions: eventButton,
-    close,
     scope: scopeSwitch,
-    variant,
-    leading,
     children: (
       <>
         <MiniMonth date={state.date} onSelect={(date) => update({ date: formatCalendarDate(date) })} />

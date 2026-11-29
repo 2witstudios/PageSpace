@@ -1,23 +1,13 @@
 import type { IconName } from '../../components/icon/icon-names';
-import {
-  activeRailItem,
-  calendarUnread,
-  filesUnread,
-  messagesUnread,
-  moreItems,
-  railItems,
-  secondaryItems,
-  settingsItem,
-  tasksUnread,
-} from '../rail/rail-items';
-import type { Section, Stage } from '../stage/stage';
+import { activeRailItem, moreItems, railItems, secondaryItems, sectionCounts, settingsItem, unreadName } from '../rail/rail-items';
+import { stageFor, type Section, type Stage } from '../stage/stage';
 
 /** The drawer's section rows: the spine's sections, then Calendar and Console. */
-export type DrawerSection = Extract<Section, 'chat' | 'files' | 'messages' | 'tasks' | 'calendar' | 'agents'>;
+const drawerSections = ['chat', 'files', 'messages', 'tasks', 'calendar', 'agents'] as const satisfies readonly Section[];
 
-const drawerSections: readonly string[] = ['chat', 'files', 'messages', 'tasks', 'calendar', 'agents'];
+export type DrawerSection = (typeof drawerSections)[number];
 
-const isDrawerSection = (id: string): id is DrawerSection => drawerSections.includes(id);
+const isDrawerSection = (id: string): id is DrawerSection => (drawerSections as readonly string[]).includes(id);
 
 export type DrawerRow = {
   readonly id: DrawerSection;
@@ -36,12 +26,7 @@ export type DrawerRow = {
 /** What each section counts, from apps/web's /api/sidebar/badges body; Home and Console count nothing. */
 export type DrawerCounts = Readonly<Partial<Record<DrawerSection, number>>>;
 
-export const drawerCounts = (badges: unknown): DrawerCounts => ({
-  files: filesUnread(badges),
-  messages: messagesUnread(badges),
-  tasks: tasksUnread(badges),
-  calendar: calendarUnread(badges),
-});
+export const drawerCounts: (badges: unknown) => DrawerCounts = sectionCounts;
 
 /**
  * The section the drawer opens on: the URL's. DMs are Messages'; the account, the
@@ -67,7 +52,7 @@ export const drawerRows = (driveId: string | null, selected: DrawerSection, coun
         label: entry.label,
         href: entry.href,
         count,
-        name: count > 0 ? `${entry.label}, ${count} unread` : entry.label,
+        name: unreadName(entry.label, count),
         selected: entry.id === selected,
       },
     ];
@@ -87,22 +72,26 @@ export const drawerTap = (row: DrawerRow): DrawerTap =>
 
 /**
  * The list under the rows is the section's left pane. The URL's own section keeps the route's
- * stage, so its open page or conversation stays marked; another section shows as its landing
- * route would, in the drawer's drive.
+ * stage, so its open page or conversation stays marked; another section shows as its row's
+ * landing route does, in the drawer's drive.
  */
-export const drawerStageFor = (stage: Stage, section: DrawerSection, driveId: string | null): Stage =>
-  stage.section === section ? stage : { driveId, section, list: 'list', object: null };
+export const drawerStageFor = (stage: Stage, section: DrawerSection, driveId: string | null): Stage => {
+  if (stage.section === section) return stage;
+  const landing = [...railItems(driveId), ...secondaryItems(driveId)].find((entry) => entry.id === section)?.href ?? null;
+  return landing === null ? { driveId, section, list: 'list', object: null } : stageFor(landing);
+};
 
 /** Behind the footer's Drive settings: the settings, then the housekeeping tools the bar used to hide in More. */
 export type DrawerLink = { readonly id: string; readonly icon: IconName; readonly label: string; readonly href: string | null };
 
 export const drawerHousekeeping = (driveId: string | null): readonly DrawerLink[] => [settingsItem(driveId), ...moreItems(driveId)];
 
-const count = (value: number): number => (Number.isSafeInteger(value) && value > 0 ? value : 0);
-
-/** Everything the drawer counts, for the dot on Open sidebar: its sections' counts and the notifications. */
+/**
+ * Everything the drawer counts, for the dot on Open sidebar: its sections' counts and the
+ * notifications, each already a count (rail-items and notification-count drop anything else).
+ */
 export const drawerUnread = (counts: DrawerCounts, notifications: number): number =>
-  Object.values(counts).reduce((total: number, value) => total + count(value ?? 0), count(notifications));
+  Object.values(counts).reduce((total: number, value) => total + (value ?? 0), notifications);
 
 /** Open sidebar's accessible name: "Open sidebar, 8 unread" when there is anything unread. */
-export const openSidebarName = (unread: number): string => (unread > 0 ? `Open sidebar, ${unread} unread` : 'Open sidebar');
+export const openSidebarName = (unread: number): string => unreadName('Open sidebar', unread);

@@ -43,7 +43,7 @@ function WorkflowRow({ driveId, workflow, selected }: { readonly driveId: string
 }
 
 /** The Workflows tool's pane (C-Drive-Workflows): the drive's scheduled workflows; a row opens it on the Workflows screen (?id=). */
-export function WorkflowsPane({ driveId, close, variant, leading }: ToolPaneProps): ReactNode {
+export function WorkflowsPane({ driveId, ...chrome }: ToolPaneProps): ReactNode {
   const router = useRouter();
   const selectedId = useSearchParams().get('id');
   const { data, error, isLoading } = useWorkflowList(driveId);
@@ -59,6 +59,7 @@ export function WorkflowsPane({ driveId, close, variant, leading }: ToolPaneProp
   }
 
   return renderToolPane({
+    ...chrome,
     title: 'Workflows',
     actions: (
       <button type="button" className={newWorkflowClass} onClick={() => router.push(toolScreenHref(driveId, 'workflows', '?new=1'))}>
@@ -66,9 +67,6 @@ export function WorkflowsPane({ driveId, close, variant, leading }: ToolPaneProp
         New
       </button>
     ),
-    close,
-    variant,
-    leading,
     children: rows,
   });
 }

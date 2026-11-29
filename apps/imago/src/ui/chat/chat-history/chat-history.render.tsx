@@ -37,8 +37,8 @@ export type ChatHistoryRenderProps = {
   readonly onFilter: (value: string) => void;
   /** A row's time beside its title: now, 9:40, Sun, Oct 8. */
   readonly timeOf: (iso: string) => string;
-  /** `drawer`: the list under the phone drawer's section rows, "Recent chats", with no Close sidebar. */
-  readonly variant?: 'list' | 'drawer';
+  /** The list under the phone drawer's section rows: "Recent chats", with no Close sidebar. */
+  readonly drawer?: boolean;
 };
 
 /** lucide at stroke 1.5 / 16px (DEC-8); the control carries the name. */
@@ -104,12 +104,12 @@ const renderRows = (props: ChatHistoryRenderProps): ReactNode => {
  * where Home has no other list, it is "Recent chats" and the drawer closes instead.
  */
 export function renderChatHistory(props: ChatHistoryRenderProps): ReactNode {
-  const drawer = props.variant === 'drawer';
+  const drawer = props.drawer === true;
   return (
     <section className={listPaneClass(drawer ? 'drawer' : 'list')} aria-label="Chat history">
       {renderPaneHeader({
         title: drawer ? 'Recent chats' : 'Chats',
-        size: drawer ? 'drawer' : 'column',
+        drawer,
         actions: (
           <>
             <button type="button" aria-label="New chat" className={paneControlClass} onClick={props.startNewChat}>

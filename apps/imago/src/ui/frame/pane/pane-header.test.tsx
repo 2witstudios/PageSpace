@@ -30,7 +30,7 @@ describe('renderPaneHeader()', () => {
   });
 
   test('the drawer size', () => {
-    const html = renderToString(renderPaneHeader({ title: 'Messages', size: 'drawer' }));
+    const html = renderToString(renderPaneHeader({ title: 'Messages', drawer: true }));
     assert({
       given: 'a header over a list in the phone drawer',
       should: 'take the small head, with no column rule and none of the phone column head',

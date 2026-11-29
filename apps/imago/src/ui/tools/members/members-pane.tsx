@@ -14,7 +14,7 @@ import { useMembersRoster } from './use-members-roster';
  * member's profile (C-Members-Profile) lists the people, agents and guests with the current one
  * marked; the invite form (C-Members-Invite) lists who is waiting to join and the invite links.
  */
-export function MembersPane({ driveId, close, variant: paneVariant, leading }: ToolPaneProps): ReactNode {
+export function MembersPane({ driveId, ...chrome }: ToolPaneProps): ReactNode {
   const variant = membersVariantFor(usePathname());
   const overview = variant.kind === 'overview';
   const roster = useMembersRoster(driveId, overview);
@@ -22,11 +22,9 @@ export function MembersPane({ driveId, close, variant: paneVariant, leading }: T
 
   if (variant.kind === 'overview') {
     return renderToolPane({
+      ...chrome,
       title: 'Members',
       label: 'Member groups',
-      close,
-      variant: paneVariant,
-      leading,
       children: renderMembersPaneBody({
         driveId,
         groups: roster.roster === undefined && roster.error === undefined ? undefined : memberGroups(roster.roster),
@@ -41,11 +39,9 @@ export function MembersPane({ driveId, close, variant: paneVariant, leading }: T
       ? renderProfilePaneBody({ driveId, currentUserId: variant.userId, directory: directory.directory, error: directory.error !== undefined, retry: directory.retry })
       : renderInvitePaneBody({ driveId, directory: directory.directory, error: directory.error !== undefined, retry: directory.retry });
   return renderToolPane({
+    ...chrome,
     title: 'Members',
     label: variant.kind === 'profile' ? 'Members' : 'Member groups',
-    close,
-    variant: paneVariant,
-    leading,
     children: body,
   });
 }

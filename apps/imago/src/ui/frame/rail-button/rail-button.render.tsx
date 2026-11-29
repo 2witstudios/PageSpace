@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import type { MouseEvent, ReactNode } from 'react';
 import type { IconName } from '../../components/icon/icon-names';
-import type { RailPlace } from '../rail/rail-items';
+import { unreadName, type RailPlace } from '../rail/rail-items';
 import { renderIcon } from '../../components/icon/icon.render';
 import { ImagoOrb } from '../../metal/imago-orb/imago-orb';
 import {
@@ -38,10 +38,10 @@ export const renderRailTooltip = (label: string): ReactNode => (
   </span>
 );
 
-/** The amber count on a spine tile: hidden at zero, "99+" past 99. */
-export const renderSpineCount = (count: number): ReactNode =>
+/** The amber count on a spine tile (or `className`'s, such as the drawer's marker blue): hidden at zero, "99+" past 99. */
+export const renderSpineCount = (count: number, className: string = spineCountClass): ReactNode =>
   count > 0 ? (
-    <span className={spineCountClass} aria-hidden="true">
+    <span className={className} aria-hidden="true">
       {count > 99 ? '99+' : count}
     </span>
   ) : null;
@@ -56,7 +56,7 @@ const ariaCurrent: Readonly<Record<RailPlace, 'page' | 'true'>> = { page: 'page'
 export function renderRailButton(props: RailButtonRenderProps): ReactNode {
   const { icon, imago = false, label, href, current, unread, onReopen, size = 'small' } = props;
   const active = current !== null;
-  const name = unread > 0 ? `${label}, ${unread} unread` : label;
+  const name = unreadName(label, unread);
   const inner = (
     <>
       {active ? <span className={spineMarkerClass(size)} aria-hidden="true" /> : null}

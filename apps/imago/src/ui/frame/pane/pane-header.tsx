@@ -9,14 +9,14 @@ export type PaneHeaderProps = {
   readonly leading?: ReactNode;
   /** The section's scope switch, right after the title: this drive or All drives. */
   readonly scope?: ReactNode;
-  /** `drawer`: the small head over a list in the phone drawer, not a column's. */
-  readonly size?: 'column' | 'drawer';
+  /** The small head over a list in the phone drawer, not a column's. */
+  readonly drawer?: boolean;
 };
 
 /** The leading slot sits beside the title, so it never covers it. */
-export function renderPaneHeader({ title, actions, leading, scope, size = 'column' }: PaneHeaderProps): ReactNode {
+export function renderPaneHeader({ title, actions, leading, scope, drawer = false }: PaneHeaderProps): ReactNode {
   return (
-    <header className={size === 'drawer' ? paneHeaderDrawerClass : paneHeaderClass}>
+    <header className={drawer ? paneHeaderDrawerClass : paneHeaderClass}>
       {leading === undefined || leading === null ? null : (
         <span className="flex flex-none" data-leading="">
           {leading}

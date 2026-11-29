@@ -32,7 +32,7 @@ export function renderListPane(props: ListPaneRenderProps): ReactNode {
         title,
         scope,
         leading,
-        size: variant === 'drawer' ? 'drawer' : 'column',
+        drawer: variant === 'drawer',
         actions: (
           <span className="flex flex-none items-center gap-1">
             {actions}

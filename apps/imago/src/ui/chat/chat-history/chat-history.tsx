@@ -21,8 +21,8 @@ const selectNew = (state: UiState) => state.resources.chatNew;
 const selectStreaming = (state: UiState) => state.resources.streaming?.conversationId ?? null;
 
 export type ChatHistoryProps = {
-  /** `drawer`: the phone drawer's Home list. */
-  readonly variant?: 'list' | 'drawer';
+  /** The phone drawer's Home list. */
+  readonly drawer?: boolean;
   /**
    * Void action, after a chat or New chat is picked: the drawer shows the chat it picked, since a
    * pick changes only shell state and no navigation would close it.
@@ -30,7 +30,7 @@ export type ChatHistoryProps = {
   readonly onPick?: () => void;
 };
 
-export function ChatHistory({ variant = 'list', onPick }: ChatHistoryProps = {}) {
+export function ChatHistory({ drawer = false, onPick }: ChatHistoryProps = {}) {
   const { agents, agentId, error: agentsError } = useChatAgent();
   const { conversations, error, hasMore, isLoadingMore, loadMore, revalidate } = useAgentConversations(agentId);
   const chatConversationId = useUiState(selectConversation);
@@ -87,6 +87,6 @@ export function ChatHistory({ variant = 'list', onPick }: ChatHistoryProps = {})
     filter,
     onFilter: setFilter,
     timeOf: (iso) => historyRowTime(iso, new Date()),
-    variant,
+    drawer,
   });
 }

@@ -1,15 +1,16 @@
 'use client';
 
 import { usePathname, useSearchParams } from 'next/navigation';
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import DriveSwitcherDialog from '@/retained/components/layout/navbar/DriveSwitcherDialog';
+import { createContext, useContext, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useMyOrganizations } from '@/retained/hooks/useMyOrganizations';
 import { useUnreadBadges } from '../../messages/use-messages/use-messages';
 import { useUiState } from '../../store/store';
 import type { UiState } from '../../store/state';
 import { dispatch, transactions } from '../../store/transactions';
 import { AvatarMenu } from '../avatar-menu/avatar-menu';
+import { useDisclosure } from '../disclosure/use-disclosure';
 import type { DriveSummary } from '../drives/drives';
+import { useDriveSwitcher } from '../drives/use-drive-switcher';
 import { useNotificationCount } from '../rail/notification-count';
 import type { Stage } from '../stage/stage';
 import {
@@ -18,7 +19,7 @@ import {
   drawerRows,
   drawerSectionFor,
   drawerUnread,
-  openSidebarName,
+  type DrawerCounts,
   type DrawerSection,
 } from './phone-drawer-model';
 import { renderOpenSidebar, renderPhoneDrawer } from './phone-drawer.render';
@@ -26,6 +27,20 @@ import { renderOpenSidebar, renderPhoneDrawer } from './phone-drawer.render';
 const selectOpen = (state: UiState) => state.resources.phoneDrawerOpen;
 
 const close = () => dispatch(transactions.closePhoneDrawer, undefined);
+
+type PhoneCounts = { readonly sections: DrawerCounts; readonly notifications: number };
+
+const PhoneCountsContext = createContext<PhoneCounts>({ sections: {}, notifications: 0 });
+
+/**
+ * apps/web's unread counts for the phone frame, read once: Open sidebar (in whichever head is on
+ * screen) and the open drawer share these subscriptions rather than each refetching on every push.
+ */
+export function PhoneCountsProvider({ children }: { readonly children: ReactNode }) {
+  const { badges } = useUnreadBadges();
+  const notifications = useNotificationCount();
+  return <PhoneCountsContext.Provider value={{ sections: drawerCounts(badges), notifications }}>{children}</PhoneCountsContext.Provider>;
+}
 
 /** What Tab can reach inside the drawer, in document order. */
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select, textarea, summary, [tabindex]:not([tabindex="-1"])';
@@ -64,12 +79,11 @@ export type PhoneDrawerProps = {
 
 /** The open drawer: mounted only while open, so each opening starts on the URL's section. */
 function DrawerPanel({ stage, driveId, drive, list }: PhoneDrawerProps) {
-  const { badges } = useUnreadBadges();
-  const notifications = useNotificationCount();
+  const counts = useContext(PhoneCountsContext);
   const { orgById } = useMyOrganizations();
   const [picked, setPicked] = useState<DrawerSection | null>(null);
-  const [switchOpen, setSwitchOpen] = useState(false);
-  const [switchMounted, setSwitchMounted] = useState(false);
+  const switcher = useDriveSwitcher();
+  const settingsMenu = useDisclosure();
   const panel = useRef<HTMLDivElement>(null);
   const selected = picked ?? drawerSectionFor(stage);
 
@@ -87,7 +101,7 @@ function DrawerPanel({ stage, driveId, drive, list }: PhoneDrawerProps) {
   }, []);
 
   return renderPhoneDrawer({
-    rows: drawerRows(driveId, selected, drawerCounts(badges)),
+    rows: drawerRows(driveId, selected, counts.sections),
     onSelect: setPicked,
     onLand: close,
     drive: drive === undefined ? null : {
@@ -96,25 +110,24 @@ function DrawerPanel({ stage, driveId, drive, list }: PhoneDrawerProps) {
       color: drive.color,
       orgAvatarUrl: orgById(drive.orgId)?.avatarUrl ?? null,
     },
-    onSwitch: () => {
-      setSwitchMounted(true);
-      setSwitchOpen((was) => !was);
-    },
-    switchOpen,
-    switcher: switchMounted ? <DriveSwitcherDialog open={switchOpen} onOpenChange={setSwitchOpen} /> : null,
+    onSwitch: switcher.toggle,
+    switchOpen: switcher.open,
+    switcher: switcher.dialog,
     onSearch: () => {
       close();
       dispatch(transactions.openPalette, undefined);
     },
     list: list(selected),
     account: <AvatarMenu active={stage.section === 'account'} drawer />,
-    notifications: { href: '/notifications', unread: notifications, current: stage.section === 'notifications' },
+    notifications: { href: '/notifications', unread: counts.notifications, current: stage.section === 'notifications' },
     housekeeping: drawerHousekeeping(driveId),
+    settingsMenu: { open: settingsMenu.open, onToggle: settingsMenu.setOpen, ref: settingsMenu.ref },
     onDismiss: close,
     onKeyDown: (event) => {
       const element = panel.current;
       if (element === null) return;
-      if (event.key === 'Escape' && event.target instanceof Node && element.contains(event.target)) {
+      // An open footer menu (the account, Drive settings) takes Escape first and closes alone.
+      if (event.key === 'Escape' && event.target instanceof Node && element.contains(event.target) && element.querySelector('details[open]') === null) {
         event.preventDefault();
         close();
         return;
@@ -141,9 +154,11 @@ export function PhoneDrawer(props: PhoneDrawerProps) {
 
 /** Open sidebar, bound to the store and to everything the drawer counts (messages, tasks, invites, mentions, notifications). */
 export function OpenSidebar(): ReactNode {
-  const { badges } = useUnreadBadges();
-  const notifications = useNotificationCount();
+  const counts = useContext(PhoneCountsContext);
   const open = useUiState(selectOpen);
-  const unread = drawerUnread(drawerCounts(badges), notifications);
-  return renderOpenSidebar({ unread, name: openSidebarName(unread), open, onOpen: () => dispatch(transactions.openPhoneDrawer, undefined) });
+  return renderOpenSidebar({
+    unread: drawerUnread(counts.sections, counts.notifications),
+    open,
+    onOpen: () => dispatch(transactions.openPhoneDrawer, undefined),
+  });
 }

@@ -1,10 +1,8 @@
 import { cn } from '../../cn';
+import { phoneHitControlClass } from './phone-head-class';
 
 /** The layer over the whole phone frame while the drawer is open: the scrim, the panel on its left. */
 export const phoneDrawerLayerClass = 'absolute inset-0 z-popover';
-
-/** The scrim behind the drawer: a tap anywhere on it closes the drawer. */
-export const phoneDrawerScrimClass = 'absolute inset-0 cursor-default border-0 bg-fill p-0';
 
 /** The drawer: min(328px, 85vw) wide, full height, sliding in from the left edge. */
 export const phoneDrawerClass =
@@ -47,7 +45,7 @@ export const phoneDrawerRowClass = (selected: boolean, enabled = true): string =
 
 export const phoneDrawerRowLabelClass = 'min-w-0 flex-1 truncate';
 
-/** A row's count, in the spine marker's blue: hidden at zero, "99+" past 99. */
+/** A row's count, in the spine marker's blue (renderSpineCount hides it at zero, "99+" past 99). */
 export const phoneDrawerCountClass =
   'flex h-spine-count min-w-spine-count flex-none items-center justify-center rounded-round bg-spine-marker px-1 text-badge leading-none font-bold text-spine';
 
@@ -58,17 +56,9 @@ export const phoneDrawerListClass = 'flex min-h-0 flex-1 flex-col';
 export const phoneDrawerFooterClass =
   'flex flex-none items-center gap-1 border-t border-hairline px-2 py-1 phone-safe-bottom';
 
-/** A 44px ghost control in the footer. */
-export const phoneDrawerFooterControlClass =
-  'relative flex size-phone-hit flex-none cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent text-ink no-underline summary-plain hover:bg-fill hover:no-underline';
+/** A 44px ghost control in the footer; Drive settings is a <details> summary. */
+export const phoneDrawerFooterControlClass = cn(phoneHitControlClass, 'summary-plain');
 
 /** The unread dot on Notifications and on Open sidebar. */
 export const phoneUnreadDotClass = 'absolute top-2 right-2 size-phone-dot rounded-round bg-accent';
 
-/** Drive settings' menu, opening upwards from the footer. */
-export const phoneDrawerMenuClass =
-  'absolute right-0 bottom-full z-popover m-0 mb-2 flex w-max list-none flex-col gap-1 rounded-lg border border-hairline p-1 shadow-2 surface-glass-raised';
-
-/** Open sidebar, in the leading slot of every phone head: 44px, the panel-left icon. */
-export const phoneOpenSidebarClass =
-  'relative flex size-phone-hit flex-none cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent text-ink hover:bg-fill';

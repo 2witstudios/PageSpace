@@ -35,9 +35,12 @@ export const creditsBuyClass = 'inline-flex items-center gap-1 pt-1 text-xs font
 /** The "Unverified" tag on the Verify Email row. */
 export const accountBadgeClass = 'ml-auto rounded-md px-2 py-1 text-xs font-medium text-status-warning-ink bg-status-warning/10';
 
-/** In the phone drawer's footer the menu opens upwards from the account, over the list. */
-export const drawerAccountMenuClass =
-  'absolute bottom-full left-0 z-popover m-0 mb-2 flex w-max list-none flex-col gap-1 rounded-lg border border-hairline p-1 shadow-2 surface-glass-raised';
+/**
+ * A menu in the phone drawer's footer, opening upwards over the list from its control: the
+ * account's from the left edge, Drive settings' from the right.
+ */
+export const drawerMenuClass = (side: 'left' | 'right'): string =>
+  `absolute ${side === 'left' ? 'left-0' : 'right-0'} bottom-full z-popover m-0 mb-2 flex w-max list-none flex-col gap-1 rounded-lg border border-hairline p-1 shadow-2 surface-glass-raised`;
 
 /** The account in the drawer's footer: the avatar beside the viewer's name, a 44px row; ringed while the account is open. */
 export const drawerAccountSummaryClass = (active: boolean): string =>

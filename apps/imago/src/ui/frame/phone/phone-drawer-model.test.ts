@@ -118,6 +118,15 @@ describe('drawerStageFor()', () => {
       expected: { driveId: 'd1', section: 'tasks', list: 'list', object: null },
     });
   });
+
+  test('a landing route that opens a screen', () => {
+    assert({
+      given: 'Calendar selected on a Files page, and Tasks with no drive',
+      should: 'show Calendar as its row\u2019s route opens it (the calendar screen beside its pane), and Tasks with nothing open',
+      actual: [drawerStageFor(page, 'calendar', 'd1'), drawerStageFor(page, 'tasks', null)],
+      expected: [stageFor('/d1/calendar/view'), { driveId: null, section: 'tasks', list: 'list', object: null }],
+    });
+  });
 });
 
 describe('drawerHousekeeping()', () => {
@@ -150,9 +159,9 @@ describe('drawerUnread() and openSidebarName()', () => {
 
   test('nothing unread', () => {
     assert({
-      given: 'no badges and a non-count of notifications',
+      given: 'no badges and no notifications',
       should: 'name the opener plainly',
-      actual: openSidebarName(drawerUnread(drawerCounts(undefined), Number.NaN)),
+      actual: openSidebarName(drawerUnread(drawerCounts(undefined), 0)),
       expected: 'Open sidebar',
     });
   });

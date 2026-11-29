@@ -15,7 +15,7 @@ import {
   creditsFigureClass,
   creditsHeadClass,
   creditsNoteClass,
-  drawerAccountMenuClass,
+  drawerMenuClass,
   drawerAccountSummaryClass,
 } from './avatar-menu-class';
 import { countOf, type CreditsCard } from './avatar-menu-model';
@@ -102,7 +102,7 @@ export function renderAvatarMenu(props: AvatarMenuRenderProps): ReactNode {
           {renderRailTooltip('Account')}
         </summary>
       )}
-      <ul className={drawer ? drawerAccountMenuClass : accountMenuClass} aria-label="Account">
+      <ul className={drawer ? drawerMenuClass('left') : accountMenuClass} aria-label="Account">
         {name === null ? null : (
           <li className={accountHeadClass} data-account-name="">
             <span className={accountNameClass}>{name}</span>

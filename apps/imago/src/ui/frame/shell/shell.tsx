@@ -38,7 +38,7 @@ import { Rail } from '../rail/rail';
 import { PhoneAsk, PhonePageAsk } from '../phone/phone-ask';
 import { PhoneChatBack } from '../phone/phone-chat-back';
 import { PhoneDocHead } from '../phone/phone-doc-head';
-import { OpenSidebar, PhoneDrawer } from '../phone/phone-drawer';
+import { OpenSidebar, PhoneCountsProvider, PhoneDrawer } from '../phone/phone-drawer';
 import { drawerStageFor } from '../phone/phone-drawer-model';
 import { phoneDocBodyClass } from '../phone/phone-doc-class';
 import type { PaneVariant } from '../list-pane/list-pane-class';
@@ -157,7 +157,7 @@ type PhoneHead = {
 const listFor = (stage: Stage, list: ListPaneSlot | 'drawer', head: PhoneHead = {}): ReactNode => {
   if (list === 'closed') return null;
   const variant: PaneVariant = list;
-  if (stage.section === 'chat') return <ChatHistory variant={variant === 'drawer' ? 'drawer' : 'list'} onPick={head.onChatPick} />;
+  if (stage.section === 'chat') return <ChatHistory drawer={variant === 'drawer'} onPick={head.onChatPick} />;
   const tool = toolOf(stage);
   if (tool !== null) {
     return stage.driveId === null ? null : (
@@ -166,7 +166,8 @@ const listFor = (stage: Stage, list: ListPaneSlot | 'drawer', head: PhoneHead = 
         driveId={stage.driveId}
         variant={variant}
         leading={head.leading}
-        close={variant === 'drawer' ? null : <><CloseSidebar section={tool} />{head.trailing}</>}
+        trailing={head.trailing}
+        close={<CloseSidebar section={tool} />}
       />
     );
   }
@@ -274,7 +275,8 @@ export function Shell({ children, homeDriveId, initialDrives }: ShellProps) {
   const phoneDrive = railDrive(stage, homeDriveId);
   const phoneChatHref = driveHomeHref(phoneDrive);
   const phoneAsk = phoneChatHref === null ? null : <PhoneAsk href={phoneChatHref} />;
-  const objectLeading = phone ? <OpenSidebar /> : opener(stage, columns, 'page');
+  const phoneLeading = <OpenSidebar />;
+  const objectLeading = phone ? phoneLeading : opener(stage, columns, 'page');
   const pageTrailing = (
     <span className="flex flex-none items-center gap-1">
       {columns.askPill ? <AskPill label={askLabelFor(stage)} /> : null}
@@ -310,7 +312,7 @@ export function Shell({ children, homeDriveId, initialDrives }: ShellProps) {
       stage={stage}
       driveName={drive?.name}
       homeDriveId={homeDriveId}
-      leading={phone ? <OpenSidebar /> : opener(stage, columns, 'imago')}
+      leading={phone ? phoneLeading : opener(stage, columns, 'imago')}
       trailing={columns.collapseImago ? <CollapseImago /> : columns.closeImago ? <CloseImago /> : null}
     />
   );
@@ -327,7 +329,7 @@ export function Shell({ children, homeDriveId, initialDrives }: ShellProps) {
             stage={stage}
             pageId={pageObject.pageId}
             driveKey={phoneDrive ?? 'home'}
-            leading={<OpenSidebar />}
+            leading={phoneLeading}
             ask={<PhonePageAsk pageId={pageObject.pageId} onPress={() => setAskedAt(pathname)} />}
           />
           <div className={`${phoneDocBodyClass} overflow-y-auto`} data-phone-doc-body="">{children}</div>
@@ -339,12 +341,12 @@ export function Shell({ children, homeDriveId, initialDrives }: ShellProps) {
         stage={stage}
         driveName={drive?.name}
         homeDriveId={homeDriveId}
-        leading={pageObject === null ? <OpenSidebar /> : <><OpenSidebar /><PhoneChatBack pageId={pageObject.pageId} onBack={() => setAskedAt(null)} /></>}
+        leading={pageObject === null ? phoneLeading : <>{phoneLeading}<PhoneChatBack pageId={pageObject.pageId} onBack={() => setAskedAt(null)} /></>}
         trailing={null}
       />
     );
     // One column (C-Resp-Phone-Tree): the page the URL names; else the section's own screen.
-    const listScreen = missing ? null : listFor(stage, layout.list, { leading: <OpenSidebar />, trailing: phoneAsk });
+    const listScreen = missing ? null : listFor(stage, layout.list, { leading: phoneLeading, trailing: phoneAsk });
     const screen =
       asking
         ? phoneChat
@@ -359,7 +361,7 @@ export function Shell({ children, homeDriveId, initialDrives }: ShellProps) {
       dispatch(transactions.closePhoneDrawer, undefined);
       if (!onHomeChat && phoneChatHref !== null) router.push(phoneChatHref);
     };
-    return <HomeDriveProvider value={homeDriveId}>{renderPhoneShell({
+    return <HomeDriveProvider value={homeDriveId}><PhoneCountsProvider>{renderPhoneShell({
       stage,
       hydrated,
       screen: <><RetainedSurface fill={false}><OrgSurfaceBanner /></RetainedSurface>{screen}</>,
@@ -372,7 +374,7 @@ export function Shell({ children, homeDriveId, initialDrives }: ShellProps) {
         />
       ),
       palette: <><CommandPalette stage={routeStage} homeDriveId={homeDriveId} drives={drives} /><RetainedSurface fill={false}><OrgReauthenticationPrompt /></RetainedSurface></>,
-    })}</HomeDriveProvider>;
+    })}</PhoneCountsProvider></HomeDriveProvider>;
   }
   // Only a docked column drags: the narrow pane sheet and the Imago overlay keep their token widths.
   const docked = dockedColumns(sizes, row.width, {

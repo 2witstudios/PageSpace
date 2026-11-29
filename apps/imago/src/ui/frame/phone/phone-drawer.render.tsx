@@ -1,9 +1,14 @@
 import Link from 'next/link';
-import type { KeyboardEvent, ReactNode, Ref } from 'react';
+import type { KeyboardEvent, ReactNode, Ref, SyntheticEvent } from 'react';
 import { renderIcon } from '../../components/icon/icon.render';
 import { renderDriveMark, type DriveMarkDrive } from '../../components/drive-mark/drive-mark.render';
-import { accountItemClass } from '../avatar-menu/avatar-menu-class';
-import type { DrawerLink, DrawerRow, DrawerSection } from './phone-drawer-model';
+import { drawerMenuClass } from '../avatar-menu/avatar-menu-class';
+import { renderSpineCount } from '../rail-button/rail-button.render';
+import { unreadName } from '../rail/rail-items';
+import { renderToolMenuRow } from '../rail/rail.render';
+import { drawerTap, openSidebarName, type DrawerLink, type DrawerRow, type DrawerSection } from './phone-drawer-model';
+import { phoneSheetScrimClass } from './phone-doc-class';
+import { phoneHitControlClass } from './phone-head-class';
 import {
   phoneDrawerClass,
   phoneDrawerCountClass,
@@ -12,18 +17,15 @@ import {
   phoneDrawerFooterControlClass,
   phoneDrawerLayerClass,
   phoneDrawerListClass,
-  phoneDrawerMenuClass,
   phoneDrawerRowClass,
   phoneDrawerRowLabelClass,
   phoneDrawerRowsClass,
-  phoneDrawerScrimClass,
   phoneDrawerSpineClass,
   phoneDrawerSpineControlClass,
   phoneDrawerSwitchClass,
   phoneDrawerSwitchNameClass,
   phoneDrawerSwitchTileFillClass,
   phoneDrawerSwitchTileShapeClass,
-  phoneOpenSidebarClass,
   phoneUnreadDotClass,
 } from './phone-drawer-class';
 
@@ -39,7 +41,7 @@ export type PhoneDrawerRenderProps = {
   /** Void action: the selected row's link was followed, so the drawer closes. */
   readonly onLand: () => void;
   /** The open drive; null until the drive list has it. */
-  readonly drive: (Omit<DriveMarkDrive, 'name'> & { readonly name: string }) | null;
+  readonly drive: DriveMarkDrive | null;
   /** Void action: the drive tile was pressed. */
   readonly onSwitch: () => void;
   readonly switchOpen: boolean;
@@ -52,8 +54,13 @@ export type PhoneDrawerRenderProps = {
   /** The account menu, at the foot. */
   readonly account: ReactNode;
   readonly notifications: { readonly href: string; readonly unread: number; readonly current: boolean };
-  /** Behind Drive settings: the settings and the housekeeping tools. */
+  /** Behind Drive settings: the settings and the housekeeping tools, in a menu that closes as menus do. */
   readonly housekeeping: readonly DrawerLink[];
+  readonly settingsMenu: {
+    readonly open: boolean;
+    readonly onToggle: (open: boolean) => void;
+    readonly ref?: Ref<HTMLDetailsElement>;
+  };
   /** Void action: the scrim was pressed. */
   readonly onDismiss: () => void;
   /** Escape and the focus trap, bound by the container. */
@@ -61,39 +68,36 @@ export type PhoneDrawerRenderProps = {
   readonly panelRef?: Ref<HTMLDivElement>;
 };
 
-/** The marker-blue count on a section row: hidden at zero, "99+" past 99. */
-const renderCount = (count: number): ReactNode =>
-  count > 0 ? (
-    <span className={phoneDrawerCountClass} aria-hidden="true">
-      {count > 99 ? '99+' : count}
-    </span>
-  ) : null;
-
 const renderRow = (row: DrawerRow, props: PhoneDrawerRenderProps): ReactNode => {
   const inner = (
     <>
       {renderIcon({ name: row.icon, size: 20 })}
       <span className={phoneDrawerRowLabelClass}>{row.label}</span>
-      {renderCount(row.count)}
+      {renderSpineCount(row.count, phoneDrawerCountClass)}
     </>
   );
-  if (row.href === null) {
-    return (
-      <button type="button" className={phoneDrawerRowClass(false, false)} aria-label={row.name} disabled>
-        {inner}
-      </button>
-    );
-  }
   // The selected row lands on its section's route; any other swaps the list below in place.
-  return row.selected ? (
-    <Link href={row.href} prefetch={true} className={phoneDrawerRowClass(true)} aria-label={row.name} aria-current="true" onClick={props.onLand}>
-      {inner}
-    </Link>
-  ) : (
-    <button type="button" className={phoneDrawerRowClass(false)} aria-label={row.name} onClick={() => props.onSelect(row.id)}>
-      {inner}
-    </button>
-  );
+  const tap = drawerTap(row);
+  switch (tap.kind) {
+    case 'none':
+      return (
+        <button type="button" className={phoneDrawerRowClass(false, false)} aria-label={row.name} disabled>
+          {inner}
+        </button>
+      );
+    case 'navigate':
+      return (
+        <Link href={tap.href} prefetch={true} className={phoneDrawerRowClass(true)} aria-label={row.name} aria-current="true" onClick={props.onLand}>
+          {inner}
+        </Link>
+      );
+    case 'select':
+      return (
+        <button type="button" className={phoneDrawerRowClass(false)} aria-label={row.name} onClick={() => props.onSelect(tap.section)}>
+          {inner}
+        </button>
+      );
+  }
 };
 
 const renderDriveSwitch = (props: PhoneDrawerRenderProps): ReactNode => (
@@ -126,31 +130,24 @@ const renderFooter = (props: PhoneDrawerRenderProps): ReactNode => {
         href={notifications.href}
         prefetch={true}
         className={phoneDrawerFooterControlClass}
-        aria-label={notifications.unread > 0 ? `Notifications, ${notifications.unread} unread` : 'Notifications'}
+        aria-label={unreadName('Notifications', notifications.unread)}
         aria-current={notifications.current ? 'page' : undefined}
       >
         {renderIcon({ name: 'bell', size: 19 })}
         {notifications.unread > 0 ? <span className={phoneUnreadDotClass} aria-hidden="true" /> : null}
       </Link>
-      <details className="relative">
+      <details
+        ref={props.settingsMenu.ref}
+        className="relative"
+        open={props.settingsMenu.open}
+        onToggle={(event: SyntheticEvent<HTMLDetailsElement>) => props.settingsMenu.onToggle(event.currentTarget.open)}
+      >
         <summary className={phoneDrawerFooterControlClass} aria-label="Drive settings">
           {renderIcon({ name: 'settings', size: 19 })}
         </summary>
-        <ul className={phoneDrawerMenuClass} aria-label="Drive settings">
+        <ul className={drawerMenuClass('right')} aria-label="Drive settings">
           {props.housekeeping.map((entry) => (
-            <li key={entry.id}>
-              {entry.href === null ? (
-                <span className={accountItemClass} aria-disabled="true">
-                  {renderIcon({ name: entry.icon, size: 16 })}
-                  {entry.label}
-                </span>
-              ) : (
-                <Link href={entry.href} prefetch={true} className={accountItemClass}>
-                  {renderIcon({ name: entry.icon, size: 16 })}
-                  {entry.label}
-                </Link>
-              )}
-            </li>
+            <li key={entry.id}>{renderToolMenuRow(entry)}</li>
           ))}
         </ul>
       </details>
@@ -166,7 +163,7 @@ const renderFooter = (props: PhoneDrawerRenderProps): ReactNode => {
 export function renderPhoneDrawer(props: PhoneDrawerRenderProps): ReactNode {
   return (
     <div className={phoneDrawerLayerClass} data-slot="phone-drawer">
-      <button type="button" className={phoneDrawerScrimClass} aria-label="Dismiss sidebar" tabIndex={-1} onClick={props.onDismiss} />
+      <button type="button" className={phoneSheetScrimClass} aria-label="Dismiss sidebar" tabIndex={-1} onClick={props.onDismiss} />
       <div
         ref={props.panelRef}
         role="dialog"
@@ -202,22 +199,20 @@ export function renderPhoneDrawer(props: PhoneDrawerRenderProps): ReactNode {
 }
 
 export type OpenSidebarRenderProps = {
-  /** Everything the drawer counts; the dot shows above zero. */
+  /** Everything the drawer counts; the dot and "Open sidebar, 8 unread" show above zero. */
   readonly unread: number;
-  /** Its accessible name, from the model: "Open sidebar, 8 unread". */
-  readonly name: string;
   readonly open: boolean;
   /** Void action: opens the drawer. */
   readonly onOpen: () => void;
 };
 
 /** Open sidebar, in the leading slot of every phone head: the panel-left icon, an accent dot while anything is unread. */
-export function renderOpenSidebar({ unread, name, open, onOpen }: OpenSidebarRenderProps): ReactNode {
+export function renderOpenSidebar({ unread, open, onOpen }: OpenSidebarRenderProps): ReactNode {
   return (
     <button
       type="button"
-      className={phoneOpenSidebarClass}
-      aria-label={name}
+      className={phoneHitControlClass}
+      aria-label={openSidebarName(unread)}
       aria-haspopup="dialog"
       aria-expanded={open}
       data-phone-drawer-opener=""

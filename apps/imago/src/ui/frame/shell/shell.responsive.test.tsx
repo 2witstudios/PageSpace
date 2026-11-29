@@ -171,12 +171,12 @@ vi.mock('@/ui/chat/chat-history/chat-history', async () => {
   const { useState } = await import('react');
   const { dispatch, transactions } = await import('../../store/transactions');
   return {
-    ChatHistory: ({ variant = 'list', onPick }: { variant?: 'list' | 'drawer'; onPick?: () => void }) => {
+    ChatHistory: ({ drawer = false, onPick }: { drawer?: boolean; onPick?: () => void }) => {
       useState(() => {
         historyMounts.count += 1;
         return historyMounts.count;
       });
-      return variant === 'drawer'
+      return drawer
         ? h('section', { 'aria-label': 'Chat history', 'data-variant': 'drawer' }, h('button', { type: 'button', 'aria-label': 'Open Q3 launch', onClick: onPick }))
         : h(
             'section',
@@ -189,8 +189,8 @@ vi.mock('@/ui/chat/chat-history/chat-history', async () => {
 
 // A drive tool's pane loads its own data; its suites prove it. Here it only has to be in the list slot.
 vi.mock('@/ui/frame/tool-pane/tool-pane', () => ({
-  ToolPane: ({ tool, driveId, variant, leading, close }: { tool: string; driveId: string; variant?: string; leading?: ReactNode; close?: ReactNode }) =>
-    h('div', { 'data-tool-pane': `${tool}:${driveId}`, 'data-variant': variant }, leading, close),
+  ToolPane: ({ tool, driveId, variant, leading, trailing }: { tool: string; driveId: string; variant?: string; leading?: ReactNode; trailing?: ReactNode }) =>
+    h('div', { 'data-tool-pane': `${tool}:${driveId}`, 'data-variant': variant }, leading, trailing),
 }));
 
 const { Shell } = await import('./shell');

@@ -27,7 +27,7 @@ vi.mock('../avatar-menu/avatar-menu', () => ({
   AvatarMenu: ({ drawer }: { drawer?: boolean }) => h('details', { 'data-account': drawer ? 'drawer' : 'rail' }, h('summary', { 'aria-label': 'Account menu' })),
 }));
 
-const { OpenSidebar, PhoneDrawer } = await import('./phone-drawer');
+const { OpenSidebar, PhoneCountsProvider, PhoneDrawer } = await import('./phone-drawer');
 
 const listed: DrawerSection[] = [];
 const list = (section: DrawerSection): ReactNode => {
@@ -37,7 +37,7 @@ const list = (section: DrawerSection): ReactNode => {
 
 const tree = (driveId: string | null) =>
   h(
-    'div',
+    PhoneCountsProvider,
     null,
     h('header', null, h(OpenSidebar)),
     h(PhoneDrawer, { stage: stageFor(navigation.pathname), driveId, drive: driveId === null ? undefined : { name: 'Studio' }, list }),
@@ -255,6 +255,26 @@ describe('PhoneDrawer', () => {
       should: 'close the drawer each time',
       actual: [afterPath, afterQuery],
       expected: [[false, null], false],
+    });
+  });
+
+  test('Escape in an open footer menu closes the menu, not the drawer', async () => {
+    const root = render();
+    open(root);
+    const summary = dialog(root)?.querySelector<HTMLElement>('summary[aria-label="Drive settings"]') ?? null;
+    // The suite cancels clicks (links would navigate), which also stops a summary opening its <details>.
+    act(() => {
+      if (summary?.parentElement instanceof HTMLDetailsElement) summary.parentElement.open = true;
+    });
+    // <details> announces its toggle on the next task.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    const opened = dialog(root)?.querySelector('details[open]') !== null;
+    key(summary, { key: 'Escape' });
+    assert({
+      given: 'Drive settings opened, then Escape',
+      should: 'close Drive settings and keep the drawer open',
+      actual: [opened, dialog(root)?.querySelector('details[open]') ?? null, dialog(root) !== null],
+      expected: [true, null, true],
     });
   });
 
