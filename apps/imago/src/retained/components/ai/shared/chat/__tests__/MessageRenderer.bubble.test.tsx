@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Popover, PopoverContent, PopoverTrigger } from '@/retained/components/ui/popover';
+import { Dialog, DialogContent, DialogTitle } from '@/retained/components/ui/dialog';
+import { useState } from 'react';
 import { MessageRenderer } from '../MessageRenderer';
 import { CompactMessageRenderer } from '../CompactMessageRenderer';
 import type { ConversationMessage } from '../message-types';
@@ -303,16 +305,98 @@ describe.each(renderers)('%s — the message menu', (_name, Renderer) => {
     document.removeEventListener('pointerdown', outside);
   });
 
-  it('keeps the browser’s menu on code with a mouse, and opens ours on a touch long-press (it has Copy)', async () => {
+  it('opens ours on code, with a mouse and on a touch long-press: a reply that is only code still reaches Retry and Delete', async () => {
     const code = message({ role: 'assistant', parts: [{ type: 'text', text: '```\nnpm run build\n```' }] });
-    const mouse = render(<Renderer message={code} {...handlers()} />);
-    expect(rightClick(mouse.container.querySelector('pre')!)).toBe(false);
+    const mouse = render(<Renderer message={code} {...handlers()} isLastAssistantMessage />);
+    expect(rightClick(mouse.container.querySelector('pre')!)).toBe(true);
+    expect(await screen.findByTestId('message-retry')).toBeInTheDocument();
+    expect(screen.getByTestId('message-delete')).toBeInTheDocument();
     mouse.unmount();
 
     const touch = render(<Renderer message={code} {...handlers()} />);
     // Android sends the long-press to the page as a contextmenu after a touch pointerdown.
     expect(rightClick(touch.container.querySelector('pre')!, 'touch')).toBe(true);
     expect(await screen.findByTestId('message-copy')).toBeInTheDocument();
+  });
+
+  it('forgets a selection taken for a right-click the browser’s menu got (select, right-click a link, clear, Shift+F10, Copy)', async () => {
+    const { container } = render(<Renderer message={message({ parts: [{ type: 'text', text: 'The quick brown fox at https://example.com/fox' }] })} {...handlers()} />);
+    const menuTarget = target(container)!;
+    const words = menuTarget.querySelector('p')!.firstChild!;
+    const range = document.createRange();
+    range.setStart(words, 4);
+    range.setEnd(words, 9);
+    window.getSelection()!.addRange(range);
+
+    expect(rightClick(menuTarget.querySelector('a')!)).toBe(false);
+    window.getSelection()!.removeAllRanges();
+    menuTarget.focus();
+    fireEvent.keyDown(menuTarget, { key: 'F10', shiftKey: true });
+    await userEvent.click(await screen.findByTestId('message-copy'));
+
+    expect(writeText).toHaveBeenCalledWith('The quick brown fox at https://example.com/fox');
+  });
+
+  it('copies the whole message, every text part, when nothing is selected', async () => {
+    const reply = message({
+      role: 'assistant',
+      parts: [
+        { type: 'text', text: 'Renaming it now.' },
+        { type: 'tool-rename_page', toolCallId: 't1', state: 'output-available', input: { title: 'Plan' }, output: { success: true } },
+        { type: 'text', text: 'Done: it is called Plan.' },
+      ] as ConversationMessage['parts'],
+    });
+    const { container } = render(<Renderer message={reply} {...handlers()} />);
+    // Right-click the second run of text: Copy still takes the whole reply.
+    fireEvent.contextMenu(container.querySelectorAll<HTMLElement>('[data-message-menu]')[1]!);
+    await userEvent.click(await screen.findByTestId('message-copy'));
+
+    expect(writeText).toHaveBeenCalledWith('Renaming it now.\n\nDone: it is called Plan.');
+  });
+
+  it('opens Delete’s confirmation once the menu has closed, so cancelling leaves the page clickable', async () => {
+    const composer = vi.fn();
+    const { container } = render(<><Renderer message={message()} {...handlers()} /><button type="button" onClick={composer}>Composer</button></>);
+    fireEvent.contextMenu(target(container)!);
+    await userEvent.click(await screen.findByTestId('message-delete'));
+    await userEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    await waitFor(() => expect(document.body.style.pointerEvents).not.toBe('none'));
+    await userEvent.click(screen.getByRole('button', { name: 'Composer' }));
+    expect(composer).toHaveBeenCalled();
+  });
+
+  it('opens Undo’s dialog once the menu has closed, so closing it leaves the page clickable', async () => {
+    const composer = vi.fn();
+    function WithUndoDialog() {
+      const [open, setOpen] = useState(false);
+      const reply = message({
+        role: 'assistant',
+        parts: [
+          { type: 'text', text: 'Renamed it.' },
+          { type: 'tool-rename_page', toolCallId: 't1', state: 'output-available', input: { title: 'Plan' }, output: { success: true } },
+        ] as ConversationMessage['parts'],
+      });
+      return (
+        <>
+          <Renderer message={reply} {...handlers()} onUndoFromHere={() => setOpen(true)} />
+          <Dialog open={open} onOpenChange={setOpen}>
+            <DialogContent><DialogTitle>Undo changes</DialogTitle><button type="button" onClick={() => setOpen(false)}>Keep changes</button></DialogContent>
+          </Dialog>
+          <button type="button" onClick={composer}>Composer</button>
+        </>
+      );
+    }
+    const { container } = render(<WithUndoDialog />);
+    fireEvent.contextMenu(target(container)!);
+    await userEvent.click(await screen.findByTestId('message-undo'));
+    await userEvent.click(await screen.findByRole('button', { name: 'Keep changes' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await waitFor(() => expect(document.body.style.pointerEvents).not.toBe('none'));
+    await userEvent.click(screen.getByRole('button', { name: 'Composer' }));
+    expect(composer).toHaveBeenCalled();
   });
 
   it('keeps a touch long-press on a link the browser’s', () => {

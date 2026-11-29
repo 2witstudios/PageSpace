@@ -83,6 +83,7 @@ import { createAIProvider, updateUserProviderSettings, createProviderErrorRespon
 import { pageSpaceTools } from '@/lib/ai/core/ai-tools';
 import { extractMessageContent, extractToolCalls, extractToolResults, sanitizeMessagesForModel, convertDbMessageToUIMessage } from '@/lib/ai/core/message-utils';
 import { messageRepository } from '@/lib/repositories/message-repository';
+import { authorDisplayName } from '@/lib/repositories/message-authors';
 import { buildAssistantPersistencePayload } from '@/lib/ai/core/persistAssistantParts';
 import { processMentionsInMessage, buildMentionSystemPrompt } from '@/lib/ai/core/mention-processor';
 import {
@@ -1913,7 +1914,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
 
     const [userProfile] = await userProfilePromise;
     turnTimer.mark('display_name_ready');
-    const displayName = userProfile?.displayName ?? user?.name ?? 'Someone';
+    const displayName = authorDisplayName(userProfile?.displayName, user?.name) ?? 'Someone';
 
     // Reuse the row the conversationId validation above already fetched. A conversation
     // that did NOT exist then was created by this request, so it is private by

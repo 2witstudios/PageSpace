@@ -107,6 +107,26 @@ describe('SidebarMessagesContent — one tab stop for the thread', () => {
     expect(document.activeElement).toBe(third);
   });
 
+  it('follows the newest message as replies arrive, until the viewer picks one', async () => {
+    const thread = (list: UIMessage[]) => (
+      <Conversation className="h-full">
+        <SidebarMessagesContent messages={list} assistantName="Imago" contextLabel={null} lastAssistantMessageId="m2" lastUserMessageId="m3" displayIsStreaming={false} remoteStreams={[]} />
+      </Conversation>
+    );
+    const four = [...three, { id: 'm4', role: 'assistant', parts: [{ type: 'text', text: 'Four' }] } as UIMessage];
+    const five = [...four, { id: 'm5', role: 'user', parts: [{ type: 'text', text: 'Five' }] } as UIMessage];
+    const { container, rerender } = render(thread(three));
+    await waitFor(() => expect(stops(container)).toEqual([-1, -1, 0]));
+
+    rerender(thread(four));
+    await waitFor(() => expect(stops(container)).toEqual([-1, -1, -1, 0]));
+
+    // Once the viewer has focused a message, it stays the tab stop as more arrive.
+    messages(container)[1].focus();
+    rerender(thread(five));
+    await waitFor(() => expect(stops(container)).toEqual([-1, 0, -1, -1, -1]));
+  });
+
   it('still opens the focused message’s menu with Shift+F10', async () => {
     const { container } = renderThree();
     const [, second] = messages(container);

@@ -1,6 +1,6 @@
 import { describe, test } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { copyTextFor, messageMenuItems, messageTimeLabel } from '../message-actions';
+import { copyTextFor, messageMenuItems, messageTimeLabel, wholeMessageText } from '../message-actions';
 
 const every = { canEdit: true, canRetry: true, canUndo: true, canDelete: true } as const;
 
@@ -96,3 +96,20 @@ describe('messageTimeLabel', () => {
     });
   });
 });
+
+describe('wholeMessageText', () => {
+  test('a reply in several runs around its tool calls', () => {
+    assert({
+      given: 'text runs split by a tool call, one of them blank',
+      should: 'join every non-blank run in order, each a paragraph of its own',
+      actual: wholeMessageText([
+        { type: 'text-group', parts: [{ type: 'text', text: 'Renaming ' }, { type: 'text', text: 'it now.' }] },
+        { type: 'tool-rename_page', toolCallId: 't1', toolName: 'rename_page', state: 'done' },
+        { type: 'text-group', parts: [{ type: 'text', text: '  ' }] },
+        { type: 'text-group', parts: [{ type: 'text', text: 'Done.' }] },
+      ]),
+      expected: 'Renaming it now.\n\nDone.',
+    });
+  });
+});
+

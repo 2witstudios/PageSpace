@@ -6,6 +6,7 @@ import { ToolCallRenderer, ToolRunGroup } from './tool-calls';
 
 import { MessageTextBlock } from './MessageTextBlock';
 import { isOwnMessage } from './message-author';
+import { wholeMessageText } from './message-actions';
 import { DeleteMessageDialog } from './DeleteMessageDialog';
 import { TodoListMessage } from './TodoListMessage';
 import { ErrorBoundary } from '@/retained/components/ai/shared/ErrorBoundary';
@@ -153,6 +154,7 @@ export const MessageRenderer: React.FC<MessageRendererProps> = React.memo(({
   // ============================================
   // Render standard messages
   // ============================================
+  const wholeText = wholeMessageText(groupedParts);
   return (
     <>
       <div key={message.id} data-testid="chat-message" data-role={message.role} aria-busy={isStreaming || undefined} data-message-id={message.id} className={cn("flex min-w-0 flex-col gap-1", isHighlighted && "find-highlight", isCurrentMatch && "find-highlight-current")}>
@@ -179,6 +181,7 @@ export const MessageRenderer: React.FC<MessageRendererProps> = React.memo(({
                 onCancelEdit={() => setIsEditing(false)}
                 isStreaming={isStreaming}
                 spoken={isSpokenTurn(message)}
+                copyText={wholeText}
               />
             );
           } else if (isFileGroupPart(group)) {

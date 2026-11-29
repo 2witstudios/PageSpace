@@ -32,13 +32,16 @@ const txMock = {
 vi.mock('@pagespace/db/db', () => ({
   db: {
     transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(txMock)),
-    // The post-commit author lookup.
-    select: vi.fn(() => ({ from: vi.fn(() => ({ where: vi.fn(() => ({ limit: mockUserLimit })) })) })),
+    // The author lookup (message-authors.ts): users left-joined to their profile.
+    select: vi.fn(() => ({ from: vi.fn(() => ({ leftJoin: vi.fn(() => ({ where: mockUserLimit })) })) })),
   },
 }));
 vi.mock('@pagespace/db/schema/core', () => ({}));
 vi.mock('@pagespace/db/schema/auth', () => ({
   users: { id: 'users.id', name: 'users.name', image: 'users.image', accountType: 'users.account_type' },
+}));
+vi.mock('@pagespace/db/schema/members', () => ({
+  userProfiles: { userId: 'user_profiles.user_id', displayName: 'user_profiles.display_name' },
 }));
 vi.mock('@pagespace/db/schema/conversations', () => ({
   messages: { id: 'messages.id', conversationId: 'messages.conversation_id', role: 'messages.role', status: 'messages.status', pageId: 'messages.page_id', isActive: 'messages.is_active', createdAt: 'messages.created_at' },
@@ -51,6 +54,7 @@ vi.mock('@pagespace/lib/encryption/field-crypto', () => ({
 }));
 vi.mock('@pagespace/db/operators', () => ({
   eq: vi.fn((field: unknown, value: unknown) => ({ kind: 'eq', field, value })),
+  inArray: vi.fn((field: unknown, values: unknown) => ({ kind: 'inArray', field, values })),
   and: vi.fn((...conds: unknown[]) => ({ kind: 'and', conds })),
   or: vi.fn((...conds: unknown[]) => ({ kind: 'or', conds })),
   ne: vi.fn((field: unknown, value: unknown) => ({ kind: 'ne', field, value })),
@@ -119,7 +123,7 @@ beforeEach(() => {
   mockValues.mockReturnValue({ onConflictDoUpdate: vi.fn().mockReturnValue({ returning: mockReturning }) });
   mockReturning.mockResolvedValue([{ id: 'msg-1', source: null }]);
   mockBumpConversationRev.mockResolvedValue(null);
-  mockUserLimit.mockResolvedValue([{ name: 'enc:Ada Lovelace', accountType: 'agent' }]);
+  mockUserLimit.mockResolvedValue([{ id: 'u-ada', name: 'enc:Ada Lovelace', accountType: 'agent', profileName: null }]);
 });
 
 describe('savePageMessage — the event names the author', () => {
@@ -129,6 +133,13 @@ describe('savePageMessage — the event names the author', () => {
 
     expect({ userId: message.userId, userName: message.userName, userAccountType: message.userAccountType })
       .toEqual({ userId: 'u-ada', userName: 'Ada Lovelace', userAccountType: 'agent' });
+  });
+
+  it('names the author by their profile’s display name first, as the chat:user_message broadcast does', async () => {
+    mockUserLimit.mockResolvedValue([{ id: 'u-ada', name: 'enc:Ada Lovelace', accountType: 'user', profileName: 'Ada L.' }]);
+    await save();
+
+    expect((await emitted()).userName).toBe('Ada L.');
   });
 
   it('the server names the author, not the client-supplied message', async () => {
@@ -175,7 +186,7 @@ describe('event order', () => {
 
   it('a user message’s event (rev N) goes out before the reply placeholder’s (rev N+1), however slow the author lookup', async () => {
     mockBumpConversationRev.mockResolvedValueOnce(bumped(7)).mockResolvedValueOnce(bumped(8));
-    mockUserLimit.mockImplementation(() => new Promise((resolve) => setTimeout(() => resolve([{ name: 'enc:Ada', accountType: 'user' }]), 20)));
+    mockUserLimit.mockImplementation(() => new Promise((resolve) => setTimeout(() => resolve([{ id: 'u-ada', name: 'enc:Ada', accountType: 'user', profileName: null }]), 20)));
 
     // The chat turn: save the prompt, then plant the reply's streaming placeholder.
     await save();

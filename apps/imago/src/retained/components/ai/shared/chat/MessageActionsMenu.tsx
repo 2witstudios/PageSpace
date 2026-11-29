@@ -47,16 +47,12 @@ const selectionIn = (element: HTMLElement | null): Selected => {
 };
 
 /**
- * What keeps the browser's own menu inside a message: a link ("Open link in new tab", "Copy link"),
- * an image ("Save image as…"), and with a mouse a code block, whose text is often copied in part.
- * On touch a code block is ours: a long-press there would otherwise do nothing at all (the message
- * suppresses selection and the callout), and our menu has Copy.
+ * What keeps the browser's own menu inside a message: a link ("Open link in new tab", "Copy link")
+ * and an image ("Save image as…"), with any pointer. A code block is ours: a reply that is only
+ * code must still reach Retry and Delete, and its own copy button and our Copy cover copying.
  */
-export const nativeMenuTarget = (target: EventTarget | null, pointerType: string): boolean => {
-  if (!(target instanceof Element)) return false;
-  const touch = pointerType === 'touch' || pointerType === 'pen';
-  return target.closest(touch ? 'a, img' : 'a, img, pre') !== null;
-};
+export const nativeMenuTarget = (target: EventTarget | null): boolean =>
+  target instanceof Element && target.closest('a, img') !== null;
 
 /**
  * One message's menu, a right-click away (a long-press on touch, Shift+F10 or the Menu key from
@@ -81,8 +77,15 @@ export function MessageActionsMenu({
   const target = useRef<HTMLDivElement>(null);
   // The selection as it stood when the right button went down. On a Mac the right-click itself
   // selects the word under the pointer before `contextmenu` fires, and that is not something the
-  // viewer chose to copy.
+  // viewer chose to copy. It belongs to that one right-click: the contextmenu right after it takes
+  // it (and drops it if the browser's menu gets the event), and any other pointerdown or key
+  // clears it, so a later open (Shift+F10) reads the selection as it is then.
   const beforeRightClick = useRef<Selected | null>(null);
+  const forThisOpen = useRef<Selected | null>(null);
+  // Delete and Undo open a dialog. Opening it while this modal menu is still closing left
+  // `pointer-events: none` on the body (the dialog kept the menu's value and put it back), so the
+  // dialog waits until the menu has closed and handed focus back.
+  const afterClose = useRef<(() => void) | null>(null);
   // Fixed when the menu opens: choosing Copy moves focus into the menu first.
   const copyChoice = useRef(text);
   // Set from the pointerdown (or keydown) that precedes every contextmenu: while it is set the
@@ -127,8 +130,8 @@ export function MessageActionsMenu({
   return (
     <ContextMenu
       onOpenChange={(open) => {
-        if (open) copyChoice.current = copyTextFor({ ...(beforeRightClick.current ?? selectionIn(target.current)), whole: text });
-        beforeRightClick.current = null;
+        if (open) copyChoice.current = copyTextFor({ ...(forThisOpen.current ?? selectionIn(target.current)), whole: text });
+        forThisOpen.current = null;
       }}
     >
       <ContextMenuTrigger asChild disabled={nativeMenu}>
@@ -138,20 +141,40 @@ export function MessageActionsMenu({
           data-message-menu=""
           onKeyDown={openFromKeyboard}
           onPointerDownCapture={(event) => {
-            markNativeMenu(nativeMenuTarget(event.target, event.pointerType));
-            if (event.button === 2) beforeRightClick.current = selectionIn(target.current);
+            markNativeMenu(nativeMenuTarget(event.target));
+            beforeRightClick.current = event.button === 2 ? selectionIn(target.current) : null;
           }}
           onMouseDownCapture={(event) => {
-            if (event.button === 2) beforeRightClick.current = selectionIn(target.current);
+            // pointerdown already took the snapshot; the browser changes the selection after both.
+            if (event.button === 2 && beforeRightClick.current === null) beforeRightClick.current = selectionIn(target.current);
           }}
-          // The Menu key on a focused link inside the message: the link's menu is the browser's.
-          onKeyDownCapture={(event) => markNativeMenu(event.target !== event.currentTarget && nativeMenuTarget(event.target, 'mouse'))}
+          onContextMenuCapture={() => {
+            // Only the contextmenu right after the right button went down may use its snapshot,
+            // and not at all when the event is the browser's (the trigger is disabled).
+            forThisOpen.current = nativeMenu ? null : beforeRightClick.current;
+            beforeRightClick.current = null;
+          }}
+          onKeyDownCapture={(event) => {
+            beforeRightClick.current = null;
+            // The Menu key on a focused link inside the message: the link's menu is the browser's.
+            markNativeMenu(event.target !== event.currentTarget && nativeMenuTarget(event.target));
+          }}
           className={cn(className, menuTargetClass)}
         >
           {children}
         </div>
       </ContextMenuTrigger>
-      <ContextMenuContent className="w-52">
+      <ContextMenuContent
+        className="w-52"
+        onCloseAutoFocus={(event) => {
+          const run = afterClose.current;
+          afterClose.current = null;
+          if (!run) return;
+          // The dialog takes focus; handing it back to the message first would only flash a ring.
+          event.preventDefault();
+          run();
+        }}
+      >
         {createdAt && (
           <ContextMenuLabel data-testid="message-time" className="flex items-center gap-1 text-xs font-normal text-muted-foreground">
             {messageTimeLabel(createdAt, Boolean(editedAt))}
@@ -167,12 +190,12 @@ export function MessageActionsMenu({
             case 'retry':
               return <ContextMenuItem key={item} data-testid="message-retry" disabled={retryDisabled} onSelect={onRetry}><RotateCw />Retry</ContextMenuItem>;
             case 'undo':
-              return <ContextMenuItem key={item} data-testid="message-undo" onSelect={onUndoFromHere}><Undo2 />Undo changes from here</ContextMenuItem>;
+              return <ContextMenuItem key={item} data-testid="message-undo" onSelect={() => { afterClose.current = onUndoFromHere ?? null; }}><Undo2 />Undo changes from here</ContextMenuItem>;
             case 'delete':
               return (
                 <React.Fragment key={item}>
                   <ContextMenuSeparator />
-                  <ContextMenuItem data-testid="message-delete" variant="destructive" onSelect={onDelete}><Trash2 />Delete</ContextMenuItem>
+                  <ContextMenuItem data-testid="message-delete" variant="destructive" onSelect={() => { afterClose.current = onDelete ?? null; }}><Trash2 />Delete</ContextMenuItem>
                 </React.Fragment>
               );
           }

@@ -33,6 +33,8 @@ export interface MessageTextBlockProps {
   isStreaming?: boolean;
   /** Turn was spoken into a live voice call, not typed. */
   spoken?: boolean;
+  /** The whole message's text (every text part), which Copy takes when nothing is selected. */
+  copyText?: string;
 }
 
 /** An assistant reply's reading style, per renderer; the user bubble is the same in both. */
@@ -65,6 +67,7 @@ export const MessageTextBlock: React.FC<MessageTextBlockProps> = React.memo(({
   onCancelEdit,
   isStreaming = false,
   spoken = false,
+  copyText,
 }) => {
   const content = parts.map(part => part.text).join('');
 
@@ -87,7 +90,7 @@ export const MessageTextBlock: React.FC<MessageTextBlockProps> = React.memo(({
       onDelete={onDelete}
       onRetry={onRetry}
       onUndoFromHere={onUndoFromHere}
-      text={content}
+      text={copyText ?? content}
       createdAt={createdAt}
       editedAt={editedAt}
       spoken={spoken}

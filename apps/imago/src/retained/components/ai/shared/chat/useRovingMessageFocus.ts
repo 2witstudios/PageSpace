@@ -19,11 +19,13 @@ export function useRovingMessageFocus<T extends HTMLElement>() {
   useEffect(() => {
     const list = ref.current;
     if (!list) return;
-    let active: HTMLElement | null = null;
+    // The message the viewer last focused. Until there is one (or once it is gone), the tab stop is
+    // the newest message, re-read on every sync so it follows the thread as replies arrive.
+    let chosen: HTMLElement | null = null;
     const messages = () => [...list.querySelectorAll<HTMLElement>(MESSAGE)];
     const sync = () => {
       const all = messages();
-      if (!active || !list.contains(active)) active = all.at(-1) ?? null;
+      const active = chosen && list.contains(chosen) ? chosen : (all.at(-1) ?? null);
       for (const message of all) {
         const tabIndex = message === active ? 0 : -1;
         if (message.tabIndex !== tabIndex) message.tabIndex = tabIndex;
@@ -31,7 +33,7 @@ export function useRovingMessageFocus<T extends HTMLElement>() {
     };
     const onFocusIn = (event: FocusEvent) => {
       if (!(event.target instanceof HTMLElement) || !event.target.matches(MESSAGE)) return;
-      active = event.target;
+      chosen = event.target;
       sync();
     };
     const onKeyDown = (event: KeyboardEvent) => {

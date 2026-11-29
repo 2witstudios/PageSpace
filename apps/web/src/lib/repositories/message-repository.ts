@@ -49,6 +49,8 @@ import type { UIMessage } from 'ai';
 import { db } from '@pagespace/db/db';
 import { eq, and, ne, lt, gte, asc, desc } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
+import { userProfiles } from '@pagespace/db/schema/members';
+import { authorDisplayName, messageAuthorsById } from './message-authors';
 import { conversations, messages } from '@pagespace/db/schema/conversations';
 import { decryptFieldValuesOnce } from '@pagespace/lib/encryption/field-crypto';
 import { loggers } from '@pagespace/lib/logging/logger-config';
@@ -429,8 +431,7 @@ const buildEventMessage = (args: {
 };
 
 /**
- * A user message's author display fields for its live event, as the history read gives them
- * (`getMessagesForPage`: name decrypted, `users.accountType` for the AgentBadge).
+ * A user message's author display fields for its live event, as the history reads give them.
  *
  * Resolved BEFORE the save's transaction, never between the commit and the emit: an await there
  * let the next write's event (the reply's streaming placeholder, rev N+1) go out ahead of this
@@ -442,21 +443,7 @@ const eventAuthorOf = async (
   userId: string | null | undefined,
 ): Promise<{ userName?: string | null; userAccountType?: string | null }> => {
   if (role !== 'user' || !userId) return {};
-  try {
-    const [author] = await db
-      .select({ name: users.name, accountType: users.accountType })
-      .from(users)
-      .where(eq(users.id, userId))
-      .limit(1);
-    if (!author) return {};
-    const nameOf = await decryptFieldValuesOnce([author.name]);
-    return { userName: nameOf(author.name), userAccountType: author.accountType };
-  } catch (error) {
-    loggers.ai.warn('messageRepository: event author lookup failed', {
-      error: error instanceof Error ? error.message : 'unknown',
-    });
-    return {};
-  }
+  return (await messageAuthorsById([userId])).get(userId) ?? {};
 };
 
 const normalizeHook = async (
@@ -1364,12 +1351,14 @@ export const messageRepository = {
         ...unifiedColumns,
         pageId: derivedPageId(),
         userName: users.name,
+        userProfileName: userProfiles.displayName,
         userAccountType: users.accountType,
         userImage: users.image,
       })
       .from(messages)
       .innerJoin(conversations, eq(conversations.id, messages.conversationId))
       .leftJoin(users, eq(messages.userId, users.id))
+      .leftJoin(userProfiles, eq(userProfiles.userId, messages.userId))
       .where(and(
         unifiedPageScope(pageId),
         eq(messages.isActive, true),
@@ -1385,7 +1374,10 @@ export const messageRepository = {
     // returns a lookup — fail-closed to null for anything it was not given,
     // matching `decryptField(null)`'s own answer.
     const authorName = await decryptFieldValuesOnce(rows.map((m) => m.userName));
-    return rows.map((m) => ({ ...m, userName: authorName(m.userName) })) as UnifiedPageMessageWithAuthor[];
+    return rows.map(({ userProfileName, ...m }) => ({
+      ...m,
+      userName: authorDisplayName(userProfileName, authorName(m.userName)),
+    })) as UnifiedPageMessageWithAuthor[];
   },
 
   /**

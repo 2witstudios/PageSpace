@@ -4,6 +4,7 @@ import { Button } from '@/retained/components/ui/button';
 import { CompactToolCallRenderer, CompactToolRunGroup } from './tool-calls';
 import { MessageTextBlock } from './MessageTextBlock';
 import { isOwnMessage } from './message-author';
+import { wholeMessageText } from './message-actions';
 import { DeleteMessageDialog } from './DeleteMessageDialog';
 import { CompactTodoListMessage } from './CompactTodoListMessage';
 import { ErrorBoundary } from '@/retained/components/ai/shared/ErrorBoundary';
@@ -144,6 +145,7 @@ export const CompactMessageRenderer: React.FC<CompactMessageRendererProps> = Rea
   // ============================================
   // Render standard messages
   // ============================================
+  const wholeText = wholeMessageText(groupedParts);
   return (
     <>
       <div key={message.id} data-testid="chat-message" data-role={message.role} aria-busy={isStreaming || undefined} data-message-id={message.id} className="flex min-w-0 max-w-full flex-col gap-1">
@@ -170,6 +172,7 @@ export const CompactMessageRenderer: React.FC<CompactMessageRendererProps> = Rea
                 onCancelEdit={() => setIsEditing(false)}
                 isStreaming={isStreaming}
                 spoken={isSpokenTurn(message)}
+                copyText={wholeText}
               />
             );
           } else if (isFileGroupPart(group)) {

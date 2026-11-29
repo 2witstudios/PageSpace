@@ -1,3 +1,5 @@
+import { isTextGroupPart, type GroupedPart } from './message-types';
+
 /**
  * What a chat message's right-click (long-press on touch) menu offers. Pure, so the renderers and
  * their tests share one rule.
@@ -25,6 +27,17 @@ export const messageMenuItems = ({ canEdit, canRetry, canUndo, canDelete }: Mess
     ...(canUndo ? (['undo'] as const) : []),
     ...(canDelete ? (['delete'] as const) : []),
   ];
+
+/**
+ * A message's whole text, for Copy with nothing selected: every text part, in order. A reply's
+ * text can sit in several runs around its tool calls; each run is a paragraph of its own.
+ */
+export const wholeMessageText = (groups: readonly GroupedPart[]): string =>
+  groups
+    .filter(isTextGroupPart)
+    .map((group) => group.parts.map((part) => part.text).join(''))
+    .filter((text) => text.trim() !== '')
+    .join('\n\n');
 
 /** Copy takes what the viewer selected inside this message, or else the whole message. */
 export const copyTextFor = ({ selected, inside, whole }: { readonly selected: string; readonly inside: boolean; readonly whole: string }): string =>

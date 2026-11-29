@@ -161,6 +161,8 @@ function baseChatState(overrides: Record<string, unknown> = {}) {
 
 beforeEach(() => {
   localStorage.clear();
+  // Each test reads only the props its own render handed the messages content.
+  sidebarContent.props = null;
   imageState.attachments = []; imageState.files = []; imageState.remove.mockClear();
   setUiState(createInitialState());
   chatState.current = baseChatState();
@@ -297,12 +299,16 @@ describe('SessionChat', () => {
     ['a console pane', { context: 'console' as const }],
   ])('hands a read-only viewer no message actions in %s, Undo included', (_surface, props) => {
     render(<SessionChat agent={agentFixture()} conversationId="conv-1" context="page" isReadOnly {...props} />);
+    expect(screen.getByTestId('sidebar-messages-content')).toBeInTheDocument();
+    expect(sidebarContent.props).not.toBeNull();
     const { handleEdit, handleDelete, handleRetry, handleUndoFromHere } = sidebarContent.props ?? {};
     expect([handleEdit, handleDelete, handleRetry, handleUndoFromHere]).toEqual([undefined, undefined, undefined, undefined]);
   });
 
   it('hands an editor every message action', () => {
     render(<SessionChat agent={agentFixture()} conversationId="conv-1" context="console" />);
+    expect(screen.getByTestId('sidebar-messages-content')).toBeInTheDocument();
+    expect(sidebarContent.props).not.toBeNull();
     const { handleEdit, handleDelete, handleRetry, handleUndoFromHere } = sidebarContent.props ?? {};
     expect([handleEdit, handleDelete, handleRetry, handleUndoFromHere].every((handler) => typeof handler === 'function')).toBe(true);
   });
