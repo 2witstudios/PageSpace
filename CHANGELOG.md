@@ -5,6 +5,14 @@ All notable user-facing changes to PageSpace are documented here. Format follows
 
 ## [Unreleased]
 
+- **Local Environments: a connected computer no longer goes quiet for minutes at a time (opt-in).**
+  The connection `pagespace env connect` holds is renewed every 10 minutes. PageSpace used to close
+  an expired connection only on a 5-minute sweep, and in between it kept sending work to it and
+  then ignored the answer: a command or file write could run (or wait for your approval) on your
+  computer while your agent saw "Command execution failed or timed out" two minutes later. The
+  connection now closes the moment it expires, `pagespace env connect` reconnects within a second,
+  and nothing is ever sent down a connection whose answer would be thrown away. Local Environments
+  stay behind `LOCAL_ENVS_ENABLED`, off by default.
 - **The Windows desktop app updates itself again.** After "Update Available", the download now finishes and you're offered "Restart Now". Before, the download quietly failed every time, so Windows users never got an update.
   - **A failed update download now tells you.** You see "Update Failed" with the reason and a button that opens the downloads page, so you can install the new version yourself. A failed background check (for example, when you're offline) still doesn't interrupt you.
   - **One "Update Available" per version.** The check every four hours no longer shows the message again while the update is downloading or after it's ready. Help → Check for Updates... still tells you where things stand.

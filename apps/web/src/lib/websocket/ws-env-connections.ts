@@ -79,6 +79,10 @@ export const ENV_SESSION_REVALIDATION_INTERVAL_MS = 5 * 60 * 1000; // 5 minutes 
 const connections = new Map<string, WebSocket>();
 const connectionMetadata = new Map<WebSocket, EnvConnectionMetadata>();
 const lostListeners = new Set<(envId: string, ws: WebSocket) => void>();
+/** One timer per socket that closes it the instant its session expires. Dies with the socket. */
+const expiryTimers = new Map<WebSocket, ReturnType<typeof setTimeout>>();
+/** `setTimeout`'s ceiling (~24.8 days); a later expiry is left to the sweep and the send-path check. */
+const MAX_TIMER_DELAY_MS = 2_147_483_647;
 
 let cleanupInterval: NodeJS.Timeout | null = null;
 
@@ -111,6 +115,58 @@ function emitLost(envId: string, ws: WebSocket): void {
   }
 }
 
+function clearExpiryTimer(ws: WebSocket): void {
+  const timer = expiryTimers.get(ws);
+  if (timer !== undefined) clearTimeout(timer);
+  expiryTimers.delete(ws);
+}
+
+/**
+ * SESSION EXPIRY IS ENFORCED AT THE INSTANT IT PASSES. The bridge token lives
+ * `ENV_BRIDGE_TOKEN_TTL_MS` (10 min) and the sweep below runs every 5, so
+ * leaving expiry to the sweep left a window of up to 5 minutes in which this
+ * server still SENT grants to the socket (`getAuthorizedEnvConnection` did not
+ * look at expiry) and then DROPPED the machine's reply
+ * (`checkEnvConnectionHealth` on the result path does) — the request ran, or
+ * froze under a challenge, on the machine while the agent waited out a 125 s
+ * timeout. Found by the exit gate's re-run on the merged tree, 2026-11-29.
+ *
+ * Closing 1000 "Session expired" is the daemon's cue to re-mint its token and
+ * reconnect within 500 ms (`ws-client.ts`, `EXPIRED_REASON_RE`); the lost
+ * listener cancels anything in flight with a typed disconnect instead of a
+ * silent timeout.
+ */
+function expireEnvConnection(envId: string, ws: WebSocket): void {
+  const metadata = connectionMetadata.get(ws);
+  clearExpiryTimer(ws);
+  if (!metadata) return;
+  wsLogger().warn('Closing env connection at session expiry', {
+    envId,
+    sessionId: metadata.sessionId,
+    expiredAt: metadata.sessionExpiresAt?.toISOString(),
+    action: 'session_expired_close',
+  });
+  if (ws.readyState === 0 || ws.readyState === 1) {
+    try {
+      ws.close(1000, 'Session expired');
+    } catch (error) {
+      wsLogger().warn('Error closing expired env connection', { envId, error: error instanceof Error ? error.message : String(error), action: 'close_error' });
+    }
+  }
+  unregisterEnvConnection(envId, ws);
+}
+
+function scheduleExpiry(envId: string, ws: WebSocket, expiresAt: Date | undefined): void {
+  clearExpiryTimer(ws);
+  if (!expiresAt) return;
+  const delay = Math.max(0, expiresAt.getTime() - Date.now());
+  if (delay > MAX_TIMER_DELAY_MS) return;
+  const timer = setTimeout(() => expireEnvConnection(envId, ws), delay);
+  // Never keep the process alive for a socket's sake.
+  if (typeof timer === 'object' && timer !== null && 'unref' in timer) timer.unref();
+  expiryTimers.set(ws, timer);
+}
+
 /**
  * Register the env's socket. A previous socket for the SAME env is closed with
  * the documented supersede code — the newer wins. Its metadata is dropped now,
@@ -128,6 +184,7 @@ export function registerEnvConnection(envId: string, ws: WebSocket, input: Regis
       }
     }
     connectionMetadata.delete(existing);
+    clearExpiryTimer(existing);
   }
 
   connections.set(envId, ws);
@@ -144,6 +201,7 @@ export function registerEnvConnection(envId: string, ws: WebSocket, input: Regis
     state: 'hello_pending',
     wsToken: input.wsToken,
   });
+  scheduleExpiry(envId, ws, input.sessionExpiresAt);
 
   wsLogger().info('Env connection registered', {
     envId,
@@ -169,8 +227,9 @@ export function unregisterEnvConnection(envId: string, ws: WebSocket): boolean {
   } else {
     wsLogger().debug('Skipped unregistering stale env connection', { envId, action: 'unregister_skipped', reason: 'not_active_connection' });
   }
-  // Always clean up metadata for this specific WebSocket
+  // Always clean up metadata (and the expiry timer) for this specific WebSocket
   connectionMetadata.delete(ws);
+  clearExpiryTimer(ws);
   if (wasLive) emitLost(envId, ws);
   return wasLive;
 }
@@ -186,6 +245,11 @@ export function getAuthorizedEnvConnection(envId: string): WebSocket | undefined
   if (!ws) return undefined;
   const metadata = connectionMetadata.get(ws);
   if (!metadata || metadata.state !== 'authorized' || ws.readyState !== 1) return undefined;
+  // Never hand out a socket whose reply the result path would drop — see `expireEnvConnection`.
+  if (metadata.sessionExpiresAt && Date.now() > metadata.sessionExpiresAt.getTime()) {
+    expireEnvConnection(envId, ws);
+    return undefined;
+  }
   return ws;
 }
 
@@ -477,6 +541,8 @@ export function checkEnvConnectionHealth(ws: WebSocket): EnvConnectionHealthChec
 /** @internal testing only — clears connection STATE and stops the sweep; lost listeners are module wiring (the bridge client subscribes once) and stay. */
 export function clearAllEnvConnectionsForTesting(): void {
   stopEnvCleanupInterval();
+  for (const timer of expiryTimers.values()) clearTimeout(timer);
+  expiryTimers.clear();
   connections.clear();
   connectionMetadata.clear();
 }

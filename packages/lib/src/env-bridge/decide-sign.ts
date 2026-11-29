@@ -15,8 +15,9 @@
  *
  * The cloud opt-in comes first so a deployment that has not enabled local
  * envs never evaluates anything else; a revoked env refuses before its policy
- * is read; `paused` is RESERVED now for the Stop button (a later wave feeds
- * it) so the order is settled once and never re-litigated; the policy is
+ * is read; `paused` is the Stop button (GA wave 3 feeds it from
+ * `drive_env_local.pausedAt`), placed so the order is settled once and never
+ * re-litigated; the policy is
  * last because it is the only reason the owner can change from the settings
  * page.
  *
@@ -37,7 +38,7 @@ export interface DecideSignInput {
   readonly serverPolicy: ServerPolicy | null;
   /** `drive_env_local.revokedAt !== null` — or no sibling at all (a dead local env). */
   readonly envRevoked: boolean;
-  /** The Stop button's flag (reserved; nothing sets it yet). Omitted = not paused. */
+  /** The Stop button's flag — `drive_env_local.pausedAt IS NOT NULL`, fed by `bridge-client.ts`. Omitted = not paused. */
   readonly paused?: boolean;
   /** `LOCAL_ENVS_ENABLED` for this deployment. */
   readonly flagEnabled: boolean;
