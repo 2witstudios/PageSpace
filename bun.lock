@@ -592,7 +592,7 @@
     },
     "packages/cli": {
       "name": "@pagespace/cli",
-      "version": "1.12.1",
+      "version": "1.13.0",
       "bin": {
         "pagespace": "./dist/bin.js",
         "pagespace-mcp": "./dist/bin-pagespace-mcp.js",
