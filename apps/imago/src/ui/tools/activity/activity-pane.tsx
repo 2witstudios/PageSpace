@@ -53,7 +53,7 @@ const labelClass = 'text-2xs font-medium text-ink-faint';
  * timeline reads the same state. On Home (`allDrives`) the timeline is the viewer's own activity
  * across every drive, so there is no one else to filter by.
  */
-export function ActivityPane({ driveId, close, variant, scope: scopeSwitch = null, allDrives = false }: ToolPaneProps & { readonly allDrives?: boolean }): ReactNode {
+export function ActivityPane({ driveId, close, variant, leading, scope: scopeSwitch = null, allDrives = false }: ToolPaneProps & { readonly allDrives?: boolean }): ReactNode {
   const queryDriveId = allDrives ? null : driveId;
   const client = useApiClient();
   const screen = useToolScreen(driveId, 'activity');
@@ -98,6 +98,7 @@ export function ActivityPane({ driveId, close, variant, scope: scopeSwitch = nul
     close,
     scope: scopeSwitch,
     variant,
+    leading,
     children: (
       <div className="flex flex-col gap-4 px-1 py-2">
         {renderToolScreenRow({ href: toolScreenHref(driveId, 'activity'), label: 'All activity', selected: screen.onScreen && searchParams.toString() === '' })}

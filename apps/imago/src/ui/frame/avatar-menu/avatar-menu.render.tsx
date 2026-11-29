@@ -1,8 +1,7 @@
 import Link from 'next/link';
 import type { ReactNode, Ref, SyntheticEvent } from 'react';
 import { renderAvatar } from '../../components/avatar/avatar.render';
-import { renderIcon } from '../../components/icon/icon.render';
-import { renderRailTooltip, renderSpineCount } from '../rail-button/rail-button.render';
+import { renderRailTooltip } from '../rail-button/rail-button.render';
 import {
   accountBadgeClass,
   accountEmailClass,
@@ -16,8 +15,8 @@ import {
   creditsFigureClass,
   creditsHeadClass,
   creditsNoteClass,
-  phoneAccountMenuClass,
-  phoneMoreClass,
+  drawerAccountMenuClass,
+  drawerAccountSummaryClass,
 } from './avatar-menu-class';
 import { countOf, type CreditsCard } from './avatar-menu-model';
 
@@ -56,10 +55,10 @@ export type AvatarMenuRenderProps = {
   /** The account is open: the avatar carries the spine's active ring. */
   readonly active?: boolean;
   /**
-   * The phone bottom bar's More item (C-Resp-Phone-Tree): the same menu behind a bar item named
-   * "More, {n} notifications", opening upwards instead of beside the spine.
+   * The phone drawer's footer: the same menu behind the avatar and the viewer's name, opening
+   * upwards instead of beside the spine.
    */
-  readonly more?: { readonly notifications: number } | undefined;
+  readonly drawer?: boolean;
 };
 
 /**
@@ -83,31 +82,27 @@ export function renderAvatarMenu(props: AvatarMenuRenderProps): ReactNode {
     verifyEmail,
     detailsRef,
     active = false,
-    more,
+    drawer = false,
   } = props;
   return (
     <details
       ref={detailsRef}
-      className={more === undefined ? 'relative' : 'relative flex flex-1'}
+      className={drawer ? 'relative min-w-0' : 'relative'}
       open={open}
       onToggle={(event: SyntheticEvent<HTMLDetailsElement>) => onToggle(event.currentTarget.open)}
     >
-      {more === undefined ? (
+      {drawer ? (
+        <summary className={drawerAccountSummaryClass(active)} aria-label="Account menu">
+          {renderAvatar({ name: name ?? '', src: image ?? undefined, size: 'md' })}
+          {name === null ? null : <span className="min-w-0 truncate">{name}</span>}
+        </summary>
+      ) : (
         <summary className={avatarSummaryClass(active)} aria-label="Account menu">
           {renderAvatar({ name: name ?? '', src: image ?? undefined, size: 'md' })}
           {renderRailTooltip('Account')}
         </summary>
-      ) : (
-        <summary
-          className={phoneMoreClass(active)}
-          aria-label={more.notifications > 0 ? `More, ${more.notifications} notifications` : 'More'}
-        >
-          {renderIcon({ name: 'more', size: 21 })}
-          More
-          {renderSpineCount(more.notifications)}
-        </summary>
       )}
-      <ul className={more === undefined ? accountMenuClass : phoneAccountMenuClass} aria-label="Account">
+      <ul className={drawer ? drawerAccountMenuClass : accountMenuClass} aria-label="Account">
         {name === null ? null : (
           <li className={accountHeadClass} data-account-name="">
             <span className={accountNameClass}>{name}</span>

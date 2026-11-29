@@ -1,34 +1,39 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { renderPaneHeader } from '../pane/pane-header';
-import { listBodyClass, listPaneClass } from '../list-pane/list-pane-class';
+import { listBodyClass, listPaneClass, type PaneVariant } from '../list-pane/list-pane-class';
 import { cn } from '../../cn';
-import type { ListPane } from '../stage/stage';
 
-/** What every drive tool's pane is given: its drive, and the head's Close sidebar. */
+/**
+ * What every drive tool's pane is given: its drive, and the head's last control (Close sidebar
+ * in the column, Ask as a phone screen, nothing in the phone drawer).
+ */
 export type ToolPaneProps = {
   readonly driveId: string;
   readonly close: ReactNode;
   /** The head's scope switch, for a tool that reads this drive or every drive. */
   readonly scope?: ReactNode;
-  /** Wide beside the chat alone, narrow beside the tool's open screen. */
-  readonly variant?: Exclude<ListPane, 'closed'>;
+  /** Wide beside the chat alone, narrow beside the tool's open screen, or the phone drawer's list. */
+  readonly variant?: PaneVariant;
+  /** Ahead of the title: the phone screen's Open sidebar. */
+  readonly leading?: ReactNode;
 };
 
 /** The pane chrome a tool pane sits in: the 48px head with its title, actions and Close sidebar, then the body. */
-export function renderToolPane({ title, label, actions, close, scope = null, variant = 'tree', children }: {
+export function renderToolPane({ title, label, actions, close, scope = null, variant = 'tree', leading = null, children }: {
   readonly title: string;
   /** The tool's scope switch beside the title: this drive or All drives. */
   readonly scope?: ReactNode;
   readonly label?: string;
   readonly actions?: ReactNode;
   readonly close: ReactNode;
-  readonly variant?: Exclude<ListPane, 'closed'>;
+  readonly variant?: PaneVariant;
+  readonly leading?: ReactNode;
   readonly children?: ReactNode;
 }): ReactNode {
   return (
     <section className={listPaneClass(variant)} aria-label={label ?? title}>
-      {renderPaneHeader({ title, scope, actions: <>{actions}{close}</> })}
+      {renderPaneHeader({ title, scope, leading, size: variant === 'drawer' ? 'drawer' : 'column', actions: <>{actions}{close}</> })}
       <div className={listBodyClass}>{children}</div>
     </section>
   );

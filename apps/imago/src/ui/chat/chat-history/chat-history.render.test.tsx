@@ -96,6 +96,16 @@ describe('renderChatHistory', () => {
     });
   });
 
+  test('in the phone drawer', () => {
+    const html = markup({ variant: 'drawer' });
+    assert({
+      given: 'the history as the phone drawer\u2019s Home list',
+      should: 'name it Recent chats, keep New chat and drop Close sidebar',
+      actual: [html.includes('>Recent chats<'), html.includes('aria-label="New chat"'), html.includes('aria-label="Close sidebar"')],
+      expected: [true, true, false],
+    });
+  });
+
   test('loading, failed and empty', () => {
     const loading = markup({ list: { status: 'loading' } });
     const failed = markup({ list: { status: 'error' } });

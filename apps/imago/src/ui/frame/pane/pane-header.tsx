@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { paneHeaderClass } from './pane-class';
+import { paneHeaderClass, paneHeaderDrawerClass } from './pane-class';
 
 export type PaneHeaderProps = {
   readonly title: ReactNode;
@@ -9,12 +9,14 @@ export type PaneHeaderProps = {
   readonly leading?: ReactNode;
   /** The section's scope switch, right after the title: this drive or All drives. */
   readonly scope?: ReactNode;
+  /** `drawer`: the small head over a list in the phone drawer, not a column's. */
+  readonly size?: 'column' | 'drawer';
 };
 
 /** The leading slot sits beside the title, so it never covers it. */
-export function renderPaneHeader({ title, actions, leading, scope }: PaneHeaderProps): ReactNode {
+export function renderPaneHeader({ title, actions, leading, scope, size = 'column' }: PaneHeaderProps): ReactNode {
   return (
-    <header className={paneHeaderClass}>
+    <header className={size === 'drawer' ? paneHeaderDrawerClass : paneHeaderClass}>
       {leading === undefined || leading === null ? null : (
         <span className="flex flex-none" data-leading="">
           {leading}

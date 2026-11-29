@@ -20,7 +20,17 @@ const selectConversation = (state: UiState) => state.resources.chatConversationI
 const selectNew = (state: UiState) => state.resources.chatNew;
 const selectStreaming = (state: UiState) => state.resources.streaming?.conversationId ?? null;
 
-export function ChatHistory() {
+export type ChatHistoryProps = {
+  /** `drawer`: the phone drawer's Home list. */
+  readonly variant?: 'list' | 'drawer';
+  /**
+   * Void action, after a chat or New chat is picked: the drawer shows the chat it picked, since a
+   * pick changes only shell state and no navigation would close it.
+   */
+  readonly onPick?: () => void;
+};
+
+export function ChatHistory({ variant = 'list', onPick }: ChatHistoryProps = {}) {
   const { agents, agentId, error: agentsError } = useChatAgent();
   const { conversations, error, hasMore, isLoadingMore, loadMore, revalidate } = useAgentConversations(agentId);
   const chatConversationId = useUiState(selectConversation);
@@ -69,13 +79,14 @@ export function ChatHistory() {
   return renderChatHistory({
     list,
     activeId,
-    selectConversation: (conversationId) => { useRetainedChatSelection.getState().select(null); dispatch(transactions.openConversation, conversationId); },
-    startNewChat: () => { useRetainedChatSelection.getState().select(null); dispatch(transactions.startNewChat, undefined); },
+    selectConversation: (conversationId) => { useRetainedChatSelection.getState().select(null); dispatch(transactions.openConversation, conversationId); onPick?.(); },
+    startNewChat: () => { useRetainedChatSelection.getState().select(null); dispatch(transactions.startNewChat, undefined); onPick?.(); },
     hide: () => dispatch(transactions.collapseSection, 'chat'),
     loadMore: () => void loadMore(),
     retry: () => void revalidate(),
     filter,
     onFilter: setFilter,
     timeOf: (iso) => historyRowTime(iso, new Date()),
+    variant,
   });
 }

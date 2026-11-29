@@ -3,8 +3,8 @@
 import { useImagoPageId } from '../../chat/use-chat-data/use-chat-data';
 import { useEffect, useState, type ReactNode } from 'react';
 import { ListPane } from '../../frame/list-pane/list-pane';
-import type { ListPane as ListPaneVariant } from '../../frame/stage/stage';
-import { listBodyClass } from '../../frame/list-pane/list-pane-class';
+import type { PaneVariant } from '../../frame/list-pane/list-pane-class';
+import { usePhone } from '../../frame/viewport/use-viewport-tier';
 import { renderIcon } from '../../components/icon/icon.render';
 import { RetainedSurface } from '@/retained-adapters/retained-provider';
 import PageTree from '@/retained/components/layout/left-sidebar/page-tree/PageTree';
@@ -22,13 +22,12 @@ import { renderNewPageButton } from './files-pane.render';
 export type FilesPaneProps = {
   readonly driveId: string;
   readonly selectedPageId: string | null;
-  readonly variant: Exclude<ListPaneVariant, 'closed'>;
+  readonly variant: PaneVariant;
   readonly title: string;
-  /**
-   * The phone's full-screen pane (C-Resp-Phone-Tree): the given head replaces the pane head
-   * (the New page button is handed to it), rows are 44px and there is no Close sidebar.
-   */
-  readonly phoneHeader?: (newPage: ReactNode) => ReactNode;
+  /** The phone screen's Open sidebar, ahead of the title. */
+  readonly leading?: ReactNode;
+  /** The phone screen's Ask, after New page. */
+  readonly trailing?: ReactNode;
 };
 
 /** The 32px filter field at the top of the pane (SPEC v3: radius 8, fill). */
@@ -39,10 +38,11 @@ const filterClass = 'mx-px mb-2 flex h-filter flex-none items-center gap-2 round
  * Close sidebar; "Search pages"; then Favorites (this drive's favorite pages), Recents (with
  * their ages) and Pages, classic's page tree reused as it is, each group folding under its
  * label. Switched to All drives, Favorites and Recents are every drive's, each naming its drive,
- * and Pages gives way to the drives to pick from.
+ * and Pages gives way to the drives to pick from. On a phone (its own screen, or the drawer's
+ * list) the rows are 44px.
  */
-export function FilesPane({ driveId, selectedPageId, variant, title, phoneHeader }: FilesPaneProps) {
-  const phone = phoneHeader !== undefined;
+export function FilesPane({ driveId, selectedPageId, variant, title, leading, trailing }: FilesPaneProps) {
+  const phone = usePhone();
   const [filter, setFilter] = useState('');
   const drives = useDriveStore((state) => state.drives);
   const fetchDrives = useDriveStore((state) => state.fetchDrives);
@@ -107,21 +107,8 @@ export function FilesPane({ driveId, selectedPageId, variant, title, phoneHeader
       )}
     </>
   );
-  if (phoneHeader !== undefined) {
-    return (
-      <section aria-label={title} className="flex h-full min-h-0 w-full flex-col">
-        {phoneHeader(
-          <>
-            {scope}
-            {actions}
-          </>,
-        )}
-        <div className={listBodyClass}>{body}</div>
-      </section>
-    );
-  }
   return (
-    <ListPane section="files" variant={variant} title={title} actions={actions} scope={scope}>
+    <ListPane section="files" variant={variant} title={title} actions={actions} scope={scope} leading={leading} trailing={trailing}>
       {body}
     </ListPane>
   );

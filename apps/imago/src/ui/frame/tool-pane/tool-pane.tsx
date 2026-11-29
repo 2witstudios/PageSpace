@@ -21,7 +21,7 @@ import type { ToolPaneProps } from './tool-pane.render';
  * tool's screen in the middle. Calendar, Console and Activity carry a scope switch in their
  * head: this drive, or every drive.
  */
-export function ToolPane({ tool, driveId, close, variant }: ToolPaneProps & { readonly tool: DriveTool }): ReactNode {
+export function ToolPane({ tool, driveId, close, variant, leading }: ToolPaneProps & { readonly tool: DriveTool }): ReactNode {
   const scopes = useSectionScopes();
   const isHome = useIsHome(driveId);
   const scoped = hasScope(tool) ? tool : null;
@@ -29,16 +29,16 @@ export function ToolPane({ tool, driveId, close, variant }: ToolPaneProps & { re
   const scope = scoped === null ? null : <ScopeSwitch section={scoped} driveId={driveId} />;
   switch (tool) {
     case 'calendar':
-      return <CalendarPane driveId={driveId} close={close} variant={variant} scope={scope} allDrives={allDrives} />;
+      return <CalendarPane driveId={driveId} close={close} variant={variant} leading={leading} scope={scope} allDrives={allDrives} />;
     case 'agents':
-      return <ConsolePane driveId={driveId} close={close} variant={variant} scope={scope} allDrives={allDrives} />;
+      return <ConsolePane driveId={driveId} close={close} variant={variant} leading={leading} scope={scope} allDrives={allDrives} />;
     case 'workflows':
-      return <WorkflowsPane driveId={driveId} close={close} variant={variant} />;
+      return <WorkflowsPane driveId={driveId} close={close} variant={variant} leading={leading} />;
     case 'activity':
-      return <ActivityPane driveId={driveId} close={close} variant={variant} scope={scope} allDrives={allDrives} />;
+      return <ActivityPane driveId={driveId} close={close} variant={variant} leading={leading} scope={scope} allDrives={allDrives} />;
     case 'members':
-      return <MembersPane driveId={driveId} close={close} variant={variant} />;
+      return <MembersPane driveId={driveId} close={close} variant={variant} leading={leading} />;
     case 'trash':
-      return <TrashPane driveId={driveId} close={close} variant={variant} />;
+      return <TrashPane driveId={driveId} close={close} variant={variant} leading={leading} />;
   }
 }
