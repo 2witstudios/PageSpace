@@ -157,7 +157,7 @@ export function useMessageRendererState({
   const hasToolCalls = message.role === 'assistant' && groupedParts.some(g => isProcessedToolPart(g) || isToolRunGroupPart(g));
 
   const isInterrupted = message.role === 'assistant' && message.status === 'interrupted';
-  // The renderer's own text block already renders its own retry button in its footer whenever it
+  // The renderer's own text block already offers Retry in its right-click menu whenever it
   // has non-empty content — the message-level retry button that consumes this exists ONLY for the
   // case the text block can't cover (empty or tool-only content, where no text block ever
   // renders). Without this check, a normal interrupted message with real text would show two

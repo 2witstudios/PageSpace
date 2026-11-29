@@ -1,0 +1,232 @@
+// @vitest-environment jsdom
+import '@/retained/test/setup';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MessageRenderer } from '../MessageRenderer';
+import { CompactMessageRenderer } from '../CompactMessageRenderer';
+import type { ConversationMessage } from '../message-types';
+
+vi.mock('@/retained/hooks/useAuth', () => ({
+  useAuth: () => ({ user: { id: 'user-1', name: 'Test User' } }),
+}));
+
+vi.mock('@/retained/hooks/useSocket', () => ({
+  useSocket: () => null,
+}));
+
+const message = (overrides: Partial<ConversationMessage> = {}): ConversationMessage => ({
+  id: 'msg-1',
+  role: 'user',
+  parts: [{ type: 'text', text: 'Thanks' }],
+  createdAt: new Date(2026, 10, 29, 15, 7, 42),
+  ...overrides,
+});
+
+const handlers = () => ({
+  onEdit: vi.fn(async () => undefined),
+  onDelete: vi.fn(async () => undefined),
+  onRetry: vi.fn(),
+  onUndoFromHere: vi.fn(),
+});
+
+const renderers = [
+  ['MessageRenderer', MessageRenderer],
+  ['CompactMessageRenderer', CompactMessageRenderer],
+] as const;
+
+const bubbleOf = (container: HTMLElement) => container.querySelector('[data-testid="chat-message"] .rounded-2xl');
+const menuItems = () => screen.getAllByRole('menuitem').map((item) => item.textContent);
+
+describe.each(renderers)('%s — a user message', (_name, Renderer) => {
+  it('is the viewer’s compact bubble: right-aligned, as wide as its words, no name row', () => {
+    const { container } = render(<Renderer message={message()} />);
+    const bubble = bubbleOf(container);
+
+    expect(bubble?.className.split(' ')).toEqual(
+      expect.arrayContaining(['ml-auto', 'w-fit', 'max-w-[85%]', 'px-3', 'py-2', 'rounded-2xl', 'bg-primary-soft', 'text-chat']),
+    );
+    expect(screen.queryByTestId('message-sender')).not.toBeInTheDocument();
+    expect(screen.queryByText('Test User')).not.toBeInTheDocument();
+  });
+
+  it('reads at text-chat with the snug bubble prose, its first and last block the ones its edge rules reach', () => {
+    const { container } = render(<Renderer message={message({ parts: [{ type: 'text', text: 'One\n\nTwo\n\n- three' }] })} />);
+    const prose = bubbleOf(container)?.querySelector('.chat-bubble-prose');
+
+    expect(prose?.classList.contains('prose-chat')).toBe(true);
+    // .chat-bubble-prose zeroes the first block's top margin and the last block's bottom one with
+    // :first-child / :last-child; Streamdown must keep the blocks as siblings for that to land.
+    const blocks = [...(prose?.querySelectorAll('p, ul') ?? [])];
+    expect(blocks.map((block) => block.tagName)).toEqual(['P', 'P', 'UL']);
+    expect(blocks[0]?.matches(':first-child')).toBe(true);
+    expect(blocks[2]?.matches(':last-child')).toBe(true);
+    expect(blocks[1]?.parentElement).toBe(blocks[0]?.parentElement);
+  });
+
+  it('is still the viewer’s when the stored author id is theirs', () => {
+    const { container } = render(<Renderer message={message({ userId: 'user-1', userName: 'Test User' })} />);
+
+    expect(bubbleOf(container)?.classList.contains('bg-primary-soft')).toBe(true);
+    expect(screen.queryByTestId('message-sender')).not.toBeInTheDocument();
+  });
+
+  it('from someone else, has their muted name over a neutral bubble', () => {
+    const { container } = render(<Renderer message={message({ userId: 'user-2', userName: 'Ada Lovelace', userAccountType: 'human' })} />);
+    const bubble = bubbleOf(container);
+
+    expect(screen.getByTestId('message-sender')).toHaveTextContent('Ada Lovelace');
+    expect(screen.getByTestId('message-sender').className).toContain('text-2xs');
+    expect(bubble?.classList.contains('bg-primary-soft')).toBe(false);
+    expect(bubble?.className.split(' ')).toEqual(expect.arrayContaining(['bg-surface-sunken', 'border', 'border-hairline']));
+    expect(screen.queryByLabelText('AI agent account')).not.toBeInTheDocument();
+  });
+
+  it('from an agent writing as a user, badges the agent beside its name', () => {
+    render(<Renderer message={message({ userId: 'agent-1', userName: 'PageSpace Support', userAccountType: 'agent' })} />);
+
+    expect(screen.getByTestId('message-sender')).toHaveTextContent('PageSpace Support');
+    expect(screen.getByLabelText('AI agent account')).toBeInTheDocument();
+  });
+
+  it('shows no time, footer or buttons: its actions are in its menu', () => {
+    const { container } = render(<Renderer message={message()} {...handlers()} isLastUserMessage />);
+
+    expect(container.querySelectorAll('button')).toHaveLength(0);
+    expect(container.textContent).toBe('Thanks');
+  });
+});
+
+describe.each(renderers)('%s — the message menu', (_name, Renderer) => {
+  let writeText: ReturnType<typeof vi.fn>;
+  beforeEach(() => {
+    writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+  });
+  afterEach(() => {
+    window.getSelection()?.removeAllRanges();
+  });
+
+  const target = (container: HTMLElement) => container.querySelector<HTMLElement>('[data-message-menu]');
+
+  it('opens on right-click with the time, then Copy, Edit, Retry and Delete', async () => {
+    const { container } = render(<Renderer message={message({ editedAt: new Date() })} {...handlers()} isLastUserMessage />);
+    fireEvent.contextMenu(target(container)!);
+
+    const time = new Date(2026, 10, 29, 15, 7, 42).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    expect(await screen.findByTestId('message-time')).toHaveTextContent(`${time} · edited`);
+    expect(menuItems()).toEqual(['Copy', 'Edit', 'Retry', 'Delete']);
+    expect(screen.getByTestId('message-retry')).toBeInTheDocument();
+    expect(screen.getByTestId('message-delete').getAttribute('data-variant')).toBe('destructive');
+    expect(screen.getByRole('separator')).toBeInTheDocument();
+  });
+
+  it('marks a spoken turn in its time label', async () => {
+    const { container } = render(<Renderer message={message({ source: 'voice' })} {...handlers()} />);
+    fireEvent.contextMenu(target(container)!);
+
+    expect(await screen.findByTestId('message-time')).toContainElement(screen.getByTestId('spoken-turn-glyph'));
+  });
+
+  it('offers a reply no Edit', async () => {
+    const { container } = render(<Renderer message={message({ role: 'assistant', parts: [{ type: 'text', text: 'Hello' }] })} {...handlers()} isLastAssistantMessage />);
+    fireEvent.contextMenu(target(container)!);
+
+    await screen.findByTestId('message-copy');
+    expect(menuItems()).toEqual(['Copy', 'Retry', 'Delete']);
+  });
+
+  it('offers a reply that changed things Undo changes from here, before Delete', async () => {
+    const reply = message({
+      role: 'assistant',
+      parts: [
+        { type: 'text', text: 'Renamed it.' },
+        { type: 'tool-rename_page', toolCallId: 't1', state: 'output-available', input: { title: 'Plan' }, output: { success: true } },
+      ] as ConversationMessage['parts'],
+    });
+    const actions = handlers();
+    const { container } = render(<Renderer message={reply} {...actions} isLastAssistantMessage />);
+    fireEvent.contextMenu(target(container)!);
+    await userEvent.click(await screen.findByTestId('message-undo'));
+
+    expect(actions.onUndoFromHere).toHaveBeenCalledWith('msg-1');
+  });
+
+  it('keeps Retry disabled while a retry is in flight', async () => {
+    const actions = handlers();
+    const { container } = render(<Renderer message={message()} {...actions} isLastUserMessage retryDisabled />);
+    fireEvent.contextMenu(target(container)!);
+
+    expect(await screen.findByTestId('message-retry')).toHaveAttribute('data-disabled');
+  });
+
+  it('copies the whole message when nothing in it is selected', async () => {
+    const { container } = render(<Renderer message={message()} {...handlers()} />);
+    fireEvent.contextMenu(target(container)!);
+    await userEvent.click(await screen.findByTestId('message-copy'));
+
+    expect(writeText).toHaveBeenCalledWith('Thanks');
+  });
+
+  it('copies just the selection made inside the message', async () => {
+    const { container } = render(<Renderer message={message({ parts: [{ type: 'text', text: 'The quick brown fox' }] })} {...handlers()} />);
+    const words = target(container)!.querySelector('p')!.firstChild!;
+    const range = document.createRange();
+    range.setStart(words, 4);
+    range.setEnd(words, 9);
+    window.getSelection()!.addRange(range);
+    fireEvent.contextMenu(target(container)!);
+    await userEvent.click(await screen.findByTestId('message-copy'));
+
+    expect(writeText).toHaveBeenCalledWith('quick');
+  });
+
+  it('edits from the menu, the bubble opening to its full width for the editor', async () => {
+    const { container } = render(<Renderer message={message()} {...handlers()} />);
+    fireEvent.contextMenu(target(container)!);
+    await userEvent.click(await screen.findByTestId('message-edit'));
+
+    expect(await screen.findByRole('textbox')).toHaveValue('Thanks');
+    expect(bubbleOf(container)?.classList.contains('w-full')).toBe(true);
+    expect(bubbleOf(container)?.classList.contains('w-fit')).toBe(false);
+  });
+
+  it('asks before deleting, from the menu', async () => {
+    const { container } = render(<Renderer message={message()} {...handlers()} />);
+    fireEvent.contextMenu(target(container)!);
+    await userEvent.click(await screen.findByTestId('message-delete'));
+
+    expect(await screen.findByRole('alertdialog')).toBeInTheDocument();
+  });
+
+  it('is focusable and opens from the keyboard with Shift+F10 or the Menu key', async () => {
+    const { container, unmount } = render(<Renderer message={message()} {...handlers()} />);
+    const focusable = target(container)!;
+    expect(focusable.tabIndex).toBe(0);
+    expect(focusable.className).toContain('focus-visible:ring-2');
+    fireEvent.keyDown(focusable, { key: 'F10', shiftKey: true });
+    expect(await screen.findByTestId('message-copy')).toBeInTheDocument();
+    unmount();
+
+    const again = render(<Renderer message={message()} {...handlers()} />);
+    fireEvent.keyDown(target(again.container)!, { key: 'ContextMenu' });
+    expect(await screen.findByTestId('message-copy')).toBeInTheDocument();
+  });
+
+  it('keeps a long-press for the menu on touch: no iOS callout, no selection on coarse pointers', () => {
+    const { container } = render(<Renderer message={message()} {...handlers()} />);
+
+    expect(target(container)!.className.split(' ')).toEqual(
+      expect.arrayContaining(['[-webkit-touch-callout:none]', 'pointer-coarse:select-none']),
+    );
+  });
+
+  it('gives a read-only message no menu of its own, so the browser’s stays', async () => {
+    const { container } = render(<Renderer message={message()} />);
+
+    expect(target(container)).toBeNull();
+    expect(container.querySelector('[tabindex]')).toBeNull();
+    fireEvent.contextMenu(bubbleOf(container)!);
+    await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
+  });
+});

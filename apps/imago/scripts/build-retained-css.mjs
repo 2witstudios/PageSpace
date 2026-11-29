@@ -34,6 +34,7 @@ css += `
   --color-type-doc: var(--type-doc); --color-type-tasks: var(--type-tasks); --color-type-sheet: var(--type-sheet);
   --color-type-channel: var(--type-channel); --color-type-folder: var(--type-folder); --color-type-agent: var(--type-agent);
   --color-type-canvas: var(--type-canvas); --color-type-code: var(--type-code); --color-type-file: var(--type-file);
+  --color-surface-sunken: var(--surface-sunken); --color-hairline: var(--hairline);
 }
 .dark { color-scheme: dark; }
 .retained-ui { isolation: isolate; }
@@ -47,6 +48,14 @@ css += `
    wins over .prose's own 1rem; prose children are em-relative and follow it. */
 @theme { --text-2xs: ${imagoToken('text-2xs')}; --text-chat: ${imagoToken('text-chat')}; }
 .prose-chat { font-size: var(--text-chat); }
+/* A chat bubble's words, snug: a one-line message is one line of text-chat inside the bubble's
+   padding. Streamdown puts its blocks in a wrapper of its own (div.space-y-4), out of reach of
+   .prose's own first/last-child rules, so a bubble's first block kept prose's top margin and its
+   last block the bottom one. Unlayered, so this wins over .prose, space-y-4 and each block's my-*. */
+.chat-bubble-prose { line-height: 1.5; }
+.chat-bubble-prose :is(p, ul, ol, blockquote, pre, table, h1, h2, h3, h4, h5, h6, hr, figure) { margin-block: 0.5em; }
+.chat-bubble-prose :is(p, ul, ol, blockquote, pre, table, h1, h2, h3, h4, h5, h6, hr, figure):first-child { margin-top: 0; }
+.chat-bubble-prose :is(p, ul, ol, blockquote, pre, table, h1, h2, h3, h4, h5, h6, hr, figure):last-child { margin-bottom: 0; }
 .prose-red { --tw-prose-body: var(--color-red-700); }
 .holographic-card { position: relative; }
 `;

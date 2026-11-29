@@ -115,6 +115,7 @@ vi.mock('@/retained/components/ai/shared/chat/ChatErrorBanner', () => ({
 }));
 
 import SessionChat from '../SessionChat';
+import { ChatColumnProvider } from '@/retained/components/ai/shared/chat/chat-column';
 import AssistantSessionChat from '../AssistantSessionChat';
 
 function agentFixture(): AgentInfo {
@@ -272,6 +273,24 @@ describe('SessionChat', () => {
       strip({ messagesLoadStatus: 'loaded' }),
       strip({ messagesLoadStatus: 'loaded', messages: [{ id: 'm1', role: 'user', parts: [{ type: 'text', text: 'Hi' }] }] }),
     ]).toEqual([true, true, true, false, true]);
+  });
+
+  // Imago's full-screen chat: the scroller spans the pane (scrollbar at its edge), and only what
+  // reads in it is centred, the composer included.
+  it('centres the composer in a roomy chat’s column, outside the full-width scroller', () => {
+    const column = 'mx-auto w-full max-w-imago-ground';
+    render(
+      <ChatColumnProvider value={column}>
+        <SessionChat agent={agentFixture()} conversationId="conv-1" context="page" imagoComposer={{ placeholder: 'Ask anything…' }} />
+      </ChatColumnProvider>,
+    );
+    expect(screen.getByTestId('chat-input').closest('.border-t')?.className).toContain(column);
+    expect(screen.getByRole('log').closest('.max-w-imago-ground')).toBeNull();
+  });
+
+  it('leaves a docked chat’s composer full width', () => {
+    render(<SessionChat agent={agentFixture()} conversationId="conv-1" context="page" imagoComposer={{ placeholder: 'Ask anything…' }} />);
+    expect(screen.getByTestId('chat-input').closest('.border-t')?.className).not.toContain('max-w-imago-ground');
   });
 
   it('shows the load-error banner with a retry action that calls reloadConversation', () => {

@@ -54,3 +54,53 @@ describe('the retained touch-screen field floor', () => {
     });
   });
 });
+
+/** Each unlayered rule's declarations by selector: what beats .prose (layered) whatever its specificity. */
+const unlayeredRules = (): Map<string, Record<string, string>> => {
+  const rules = new Map<string, Record<string, string>>();
+  sheet.walkRules((rule) => {
+    for (let node: postcss.Node | undefined = rule.parent; node; node = node.parent) {
+      if (node.type === 'atrule' && (node as postcss.AtRule).name === 'layer') return;
+    }
+    const decls: Record<string, string> = {};
+    rule.walkDecls((decl) => {
+      decls[decl.prop] = decl.value;
+    });
+    rules.set(rule.selector, decls);
+  });
+  return rules;
+};
+
+describe('a chat bubble’s words', () => {
+  const blocks = ':is(p, ul, ol, blockquote, pre, table, h1, h2, h3, h4, h5, h6, hr, figure)';
+
+  test('sit snug inside the bubble, ahead of prose’s own margins', () => {
+    const rules = unlayeredRules();
+
+    assert({
+      given: 'a user bubble’s prose (.chat-bubble-prose), whose blocks Streamdown wraps out of .prose’s first/last-child reach',
+      should: 'set line-height 1.5, 0.5em between blocks, and no margin at the top of the first or the bottom of the last, unlayered',
+      actual: [
+        rules.get('.chat-bubble-prose'),
+        rules.get(`.chat-bubble-prose ${blocks}`),
+        rules.get(`.chat-bubble-prose ${blocks}:first-child`),
+        rules.get(`.chat-bubble-prose ${blocks}:last-child`),
+      ],
+      expected: [{ 'line-height': '1.5' }, { 'margin-block': '0.5em' }, { 'margin-top': '0' }, { 'margin-bottom': '0' }],
+    });
+  });
+
+  test('a collaborator’s bubble has imago’s sunken surface and hairline', () => {
+    const declsOf = (selector: string): Record<string, string> => {
+      const decls: Record<string, string> = {};
+      sheet.walkRules(selector, (rule) => rule.walkDecls((decl) => { decls[decl.prop] = decl.value; }));
+      return decls;
+    };
+    assert({
+      given: 'the retained utilities the neutral bubble uses',
+      should: 'paint with imago’s own --surface-sunken and --hairline',
+      actual: [declsOf('.bg-surface-sunken')['background-color'], declsOf('.border-hairline')['border-color']],
+      expected: ['var(--surface-sunken)', 'var(--hairline)'],
+    });
+  });
+});

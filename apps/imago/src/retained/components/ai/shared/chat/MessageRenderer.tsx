@@ -4,130 +4,18 @@ import { RotateCw } from 'lucide-react';
 import { Button } from '@/retained/components/ui/button';
 import { ToolCallRenderer, ToolRunGroup } from './tool-calls';
 
-import { StreamingMarkdown } from './StreamingMarkdown';
-import { MessageActionButtons } from './MessageActionButtons';
-import { MessageEditor } from './MessageEditor';
+import { MessageTextBlock } from './MessageTextBlock';
+import { isOwnMessage } from './message-author';
 import { DeleteMessageDialog } from './DeleteMessageDialog';
 import { TodoListMessage } from './TodoListMessage';
 import { ErrorBoundary } from '@/retained/components/ai/shared/ErrorBoundary';
 import { useMessageRendererState } from './useMessageRendererState';
-import type { ConversationMessage, TextPart } from './message-types';
+import type { ConversationMessage } from './message-types';
 import { isTextGroupPart, isProcessedToolPart, isFileGroupPart, isCommandExecutionPart, isSpendFallbackPart, isToolRunGroupPart } from './message-types';
 import { ImageMessageContent } from './ImageMessageContent';
-import { SpokenTurnGlyph, isSpokenTurn } from './SpokenTurnGlyph';
-import { AgentBadge } from '@/retained/components/shared/AgentBadge';
+import { isSpokenTurn } from './SpokenTurnGlyph';
 import { SpendFallbackNotice } from '@/retained/components/messages/SpendFallbackNotice';
 import { CommandExecutionIndicator } from '@/retained/components/messages/CommandExecutionIndicator';
-
-interface TextBlockProps {
-  parts: TextPart[];
-  role: 'user' | 'assistant' | 'system';
-  senderName?: string;
-  /** `users.accountType` of the sender; an agent gets an AgentBadge. */
-  senderAccountType?: string | null;
-  createdAt?: Date;
-  editedAt?: Date | null;
-  onEdit?: () => void;
-  onDelete?: () => void;
-  onRetry?: () => void;
-  /** A retry is already in flight — see MessageActionButtons.retryDisabled. */
-  retryDisabled?: boolean;
-  onUndoFromHere?: () => void;
-  isEditing?: boolean;
-  onSaveEdit?: (newContent: string) => Promise<void>;
-  onCancelEdit?: () => void;
-  /** Whether this message is currently being streamed (for progressive markdown rendering) */
-  isStreaming?: boolean;
-  /** Turn was spoken into a live voice call, not typed. */
-  spoken?: boolean;
-}
-
-/**
- * Renders a group of consecutive text parts as a single block
- */
-const TextBlock: React.FC<TextBlockProps> = React.memo(({
-  parts,
-  role,
-  senderName,
-  senderAccountType,
-  createdAt,
-  editedAt,
-  onEdit,
-  onDelete,
-  onRetry,
-  retryDisabled = false,
-  onUndoFromHere,
-  isEditing,
-  onSaveEdit,
-  onCancelEdit,
-  isStreaming = false,
-  spoken = false
-}) => {
-  const content = parts.map(part => part.text).join('');
-
-  if (!content.trim() && !isEditing) return null;
-
-  return (
-    <div
-      className={`group relative mb-1 ${role === 'user'
-        ? 'p-3 rounded-lg bg-primary-soft ml-2 sm:ml-8'
-        : 'mr-2 sm:mr-8'
-        }`}
-    >
-      {role === 'user' && (
-        <div className="flex items-center mb-1">
-          <div className="text-sm font-medium text-primary dark:text-primary">
-            {senderName}
-          </div>
-          <AgentBadge accountType={senderAccountType} className="ml-1.5" />
-        </div>
-      )}
-
-      {isEditing && onSaveEdit && onCancelEdit ? (
-        <MessageEditor
-          initialContent={content}
-          onSave={onSaveEdit}
-          onCancel={onCancelEdit}
-        />
-      ) : (
-        <>
-          <div className="text-gray-900 dark:text-gray-100 prose prose-sm dark:prose-invert max-w-full prose-pre:bg-gray-100 dark:prose-pre:bg-gray-800">
-            <div className="[overflow-wrap:break-word] [hyphens:auto] [text-wrap:pretty]">
-              <StreamingMarkdown
-                content={content}
-                isStreaming={isStreaming}
-                renderHtmlAsText={role === 'user'}
-              />
-            </div>
-          </div>
-          {/* Always show footer with buttons; timestamp only when createdAt exists */}
-          <div className="flex items-center justify-between mt-2">
-            <div className="flex items-center gap-1.5 text-xs text-gray-500">
-              {createdAt && (
-                <>
-                  {new Date(createdAt).toLocaleTimeString()}
-                  {editedAt && <span className="ml-2">(edited)</span>}
-                </>
-              )}
-              {spoken && <SpokenTurnGlyph />}
-            </div>
-            {onEdit && onDelete && !isEditing && (
-              <MessageActionButtons
-                onEdit={onEdit}
-                onDelete={onDelete}
-                onRetry={onRetry}
-                retryDisabled={retryDisabled}
-                onUndoFromHere={onUndoFromHere}
-              />
-            )}
-          </div>
-        </>
-      )}
-    </div>
-  );
-});
-
-TextBlock.displayName = 'TextBlock';
 
 interface MessageRendererProps {
   message: ConversationMessage;
@@ -267,20 +155,20 @@ export const MessageRenderer: React.FC<MessageRendererProps> = React.memo(({
   // ============================================
   return (
     <>
-      <div key={message.id} data-testid="chat-message" data-role={message.role} aria-busy={isStreaming || undefined} data-message-id={message.id} className={cn("mb-2", isHighlighted && "find-highlight", isCurrentMatch && "find-highlight-current")}>
+      <div key={message.id} data-testid="chat-message" data-role={message.role} aria-busy={isStreaming || undefined} data-message-id={message.id} className={cn("flex min-w-0 flex-col gap-1", isHighlighted && "find-highlight", isCurrentMatch && "find-highlight-current")}>
         {groupedParts.map((group, index) => {
           if (isTextGroupPart(group)) {
-            const isLastTextBlock = index === groupedParts.length - 1;
-
             return (
-              <TextBlock
+              <MessageTextBlock
+                variant="full"
+                own={isOwnMessage(message, user?.id)}
                 key={`${message.id}-text-${index}`}
                 parts={group.parts}
                 role={message.role as 'user' | 'assistant' | 'system'}
-                senderName={message.userName ?? user?.name ?? 'Unknown'}
-                senderAccountType={message.userName ? message.userAccountType : undefined}
-                createdAt={isLastTextBlock ? createdAt : undefined}
-                editedAt={isLastTextBlock ? editedAt : undefined}
+                senderName={message.userName ?? 'Unknown'}
+                senderAccountType={message.userAccountType}
+                createdAt={createdAt}
+                editedAt={editedAt}
                 onEdit={onEdit ? () => setIsEditing(true) : undefined}
                 onDelete={onDelete ? () => setShowDeleteDialog(true) : undefined}
                 onRetry={canRetry ? handleRetry : undefined}
@@ -352,7 +240,7 @@ export const MessageRenderer: React.FC<MessageRendererProps> = React.memo(({
               <span className="text-gray-500 dark:text-gray-400">Generation was cut short — retry to continue.</span>
             )}
             {/* An interrupted message with empty or tool-only content never renders a TextBlock
-                (its footer is where the retry button normally lives) — this is the only retry
+                (its right-click menu is where Retry normally lives) — this is the only retry
                 control such a message gets. Gated on !hasNonEmptyTextBlock so a message that DID
                 stream real text before dying doesn't show this button twice. */}
             {canRetry && !hasNonEmptyTextBlock && (

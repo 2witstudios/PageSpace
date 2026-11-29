@@ -28,14 +28,20 @@ import { useHomeSignals } from '@/retained/hooks/useHomeSignals';
 import { SpendStrip } from '@/ui/chat/spend-strip/spend-strip';
 import { useDriveSpend } from '@/retained/hooks/useConversationSpend';
 import { OnboardingGate } from '@/retained/components/onboarding/OnboardingGate';
+import { ChatColumnProvider, useChatColumnClass } from '@/retained/components/ai/shared/chat/chat-column';
+import { cn } from '@/retained/lib/utils';
 
 /** Classic's Home line and suggestions for a new, empty conversation; picking one fills the composer. */
 function HomeWelcome({ imago }: { imago: boolean }) {
   const { line } = useHomeSignals();
-  return <div className="flex min-h-0 flex-1 flex-col items-center justify-center overflow-auto px-4">
+  const column = useChatColumnClass();
+  const welcome = <>
     {imago && <ImagoOrb size="hero" live label="Imago" />}
     <HomeLine line={line} />
     <HomeSuggestions suggestions={line.suggestions} onSelect={text => dispatch(transactions.setChatDraft, text)} />
+  </>;
+  return <div className="flex min-h-0 flex-1 flex-col items-center justify-center overflow-auto px-4">
+    {column === '' ? welcome : <div className={cn('flex flex-col items-center', column)}>{welcome}</div>}
   </div>;
 }
 
@@ -55,6 +61,12 @@ type RetainedChatProps = {
    * move the Imago column.
    */
   isolated?: boolean;
+  /**
+   * The reading column the chat's content is centred in, when the chat fills a wider pane
+   * (Imago's full-screen chat). The scroller itself spans the pane, so its scrollbar is at the
+   * pane's edge and the gutters scroll the thread. Omitted wherever the chat already fits.
+   */
+  column?: string;
 };
 
 /**
@@ -70,11 +82,13 @@ export function RetainedChat(props: RetainedChatProps) {
   const imago = imagoPageId !== null && shownAgentId === imagoPageId;
   useImagoPhase(imago ? (selection?.conversationId ?? props.conversationId) : null);
   return <ImagoThread value={imago}>
-    <div className="contents" {...(imago ? { 'data-imago-chat': '' } : {})}><RetainedChatHost {...props} imago={imago} /></div>
+    <ChatColumnProvider value={props.column ?? ''}>
+      <div className="contents" {...(imago ? { 'data-imago-chat': '' } : {})}><RetainedChatHost {...props} imago={imago} /></div>
+    </ChatColumnProvider>
   </ImagoThread>;
 }
 
-function RetainedChatHost({ agentId, name, conversationId, resolving, placeholder, aboveComposer, ownsCreditsAlert, home, isolated, imago }: RetainedChatProps & { imago: boolean }) {
+function RetainedChatHost({ agentId, name, conversationId, resolving, placeholder, aboveComposer, ownsCreditsAlert, home, isolated, imago, column = '' }: RetainedChatProps & { imago: boolean }) {
   const sharedSelection = useRetainedChatSelection(state => state.selection);
   const selection = isolated ? null : sharedSelection;
   const selectedAgentId = selection ? selection.agentId : agentId;
@@ -156,8 +170,8 @@ function RetainedChatHost({ agentId, name, conversationId, resolving, placeholde
       ? <HomeWelcome imago={imago} />
       : <ChatMessagesArea messages={[]} isLoading={false} isStreaming={false} />}</div>
     {home && <OnboardingGate />}
-    {creationError && <p role="alert" className="px-2 text-sm text-destructive">Could not open this chat. Try sending again.</p>}
-    <div className="p-2">{aboveComposer}<SpendStrip conversationId={null} driveId={page.driveId} hasMessages={false} onChooseDraftSource={permissions?.canEdit === true && !preparing ? chooseDraftSource : undefined} /><ChatInput value={input}
+    {creationError && <p role="alert" className={cn('px-2 text-sm text-destructive', column)}>Could not open this chat. Try sending again.</p>}
+    <div className={cn('p-2', column)}>{aboveComposer}<SpendStrip conversationId={null} driveId={page.driveId} hasMessages={false} onChooseDraftSource={permissions?.canEdit === true && !preparing ? chooseDraftSource : undefined} /><ChatInput value={input}
       onChange={value => dispatch(transactions.setChatDraft, value)} onSend={() => void prepareFirstSend()}
       disabled={preparing || permissions?.canEdit !== true}
       sendDisabled={firstSendPreviewResolved === false} isStreaming={false} onStop={() => undefined} hideModelSelector variant="sidebar" showMention

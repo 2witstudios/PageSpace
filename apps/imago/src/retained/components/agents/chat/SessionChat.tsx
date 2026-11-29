@@ -30,6 +30,8 @@ import { UndoAiChangesDialog } from '@/retained/components/ai/shared/chat';
 import { AskUserAnswerProvider } from '@/retained/components/ai/shared/chat/ask-user/AskUserAnswerContext';
 import { ChatErrorBanner } from '@/retained/components/ai/shared/chat/ChatErrorBanner';
 import { ChatMessagesArea } from '@/retained/components/ai/shared/chat/ChatMessagesArea';
+import { useChatColumnClass } from '@/retained/components/ai/shared/chat/chat-column';
+import { cn } from '@/retained/lib/utils';
 import { VoiceCallBarForConversation } from '@/retained/components/ai/voice/realtime';
 import { ImagoVoiceCallToggle } from './ImagoVoiceCallToggle';
 import { Conversation, ConversationScrollButton } from '@/retained/components/ai/ui/conversation';
@@ -171,6 +173,7 @@ export function SessionChatView({
   const [showError, setShowError] = useState(true);
   const [undoMessageId, setUndoMessageId] = useState<string | null>(null);
   const sideQuestion = useSideQuestion(conversationId);
+  const column = useChatColumnClass();
 
   useOpenPagePane({ sessionId, conversationId, messages: chat.messages });
 
@@ -294,7 +297,7 @@ export function SessionChatView({
         )}
       </div>
 
-      <div className="shrink-0 space-y-1.5 border-t border-border p-2">
+      <div className={cn('shrink-0 space-y-1.5 border-t border-border p-2', column)}>
         {sideQuestion.state && <SideQuestionCard state={sideQuestion.state} onDismiss={sideQuestion.dismiss} />}
         <ChatErrorBanner
           cause={chat.errorCause}

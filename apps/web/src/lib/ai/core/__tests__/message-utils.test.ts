@@ -306,4 +306,12 @@ describe('convertDbMessageToUIMessage — the author account type', () => {
     expect((converted as { userName?: string | null }).userName).toBe('PageSpace Support');
     expect(accountTypeOf(converted)).toBe('human');
   });
+
+  // Imago tells the viewer's own messages from a collaborator's by this id, never by the name.
+  it('should carry the author\'s user id on both paths', async () => {
+    const userIdOf = (m: UIMessage) => (m as { userId?: string | null }).userId;
+    const structured = JSON.stringify({ textParts: ['hi'], partsOrder: [{ index: 0, type: 'text' }], originalContent: 'hi' });
+    expect(userIdOf(await convertDbMessageToUIMessage(row('hi', 'human')))).toBe('u1');
+    expect(userIdOf(await convertDbMessageToUIMessage(row(structured, 'human')))).toBe('u1');
+  });
 });

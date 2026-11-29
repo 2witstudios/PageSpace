@@ -1,0 +1,27 @@
+import { cn } from '@/retained/lib/utils';
+
+/**
+ * A user message's bubble: right-aligned and as wide as its words, up to 85% of the thread. The
+ * viewer's own is primary; someone else's (a collaborator, or an agent writing as a user) is
+ * neutral. While it is edited it opens to its full width so the editor has room.
+ */
+export const userBubbleClass = ({ own, editing }: { readonly own: boolean; readonly editing: boolean }): string =>
+  cn(
+    'ml-auto min-w-0 max-w-[85%] rounded-2xl px-3 py-2 text-chat',
+    editing ? 'w-full' : 'w-fit',
+    own ? 'bg-primary-soft' : 'border border-hairline bg-surface-sunken',
+  );
+
+/** The bubble's words: the chat size, snug line-height and block margins (see `.chat-bubble-prose`). */
+export const userBubbleProseClass =
+  'chat-bubble-prose prose prose-chat dark:prose-invert min-w-0 max-w-full break-words text-gray-900 dark:text-gray-100';
+
+/** Someone else's name over their bubble: small, muted, right-aligned. */
+export const senderNameClass = 'mb-0.5 flex max-w-[85%] items-center justify-end gap-1.5 self-end text-2xs text-muted-foreground';
+
+/**
+ * A message that has a menu: focusable (Shift+F10 or the Menu key opens it), and on touch the
+ * long-press opens the menu rather than iOS's callout or a text selection (Copy covers that).
+ */
+export const menuTargetClass =
+  'outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background [-webkit-touch-callout:none] pointer-coarse:select-none';

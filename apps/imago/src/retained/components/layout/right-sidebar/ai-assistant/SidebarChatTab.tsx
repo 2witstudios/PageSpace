@@ -10,6 +10,8 @@ import { hasVisionCapability } from '@/retained/lib/ai/core/vision-models';
 import { Loader2, Plus } from 'lucide-react';
 import { CompactMessageRenderer, AISelector, AiUsageMonitor, TasksDropdown, PlanChip } from '@/retained/components/ai/shared';
 import { UndoAiChangesDialog, VirtualizedMessageList } from '@/retained/components/ai/shared/chat';
+import { useChatColumnClass } from '@/retained/components/ai/shared/chat/chat-column';
+import { cn } from '@/retained/lib/utils';
 import {
   Conversation,
   ConversationContent,
@@ -109,6 +111,7 @@ export const SidebarMessagesContent: React.FC<SidebarMessagesContentProps> = ({
   hasMoreOlder,
 }) => {
   const scrollRef = useConversationScrollRef();
+  const column = useChatColumnClass();
   // Also virtualize whenever an older page remains, regardless of the count threshold —
   // the regular branch below has no scroll listener of its own, so "load older" would
   // otherwise be unreachable for a conversation with more history than the cache
@@ -151,7 +154,7 @@ export const SidebarMessagesContent: React.FC<SidebarMessagesContentProps> = ({
   ]);
 
   return (
-    <ConversationContent data-testid="chat-messages-area" className="p-3 min-w-0 gap-1.5">
+    <ConversationContent data-testid="chat-messages-area" className={cn('p-3 min-w-0 gap-3', column)}>
       {isEmpty ? (
         <div className="flex items-center justify-center h-20 text-muted-foreground text-xs text-center overflow-hidden">
           <div className="max-w-full px-2">
@@ -173,7 +176,7 @@ export const SidebarMessagesContent: React.FC<SidebarMessagesContentProps> = ({
           isLoadingOlder={isLoadingOlder}
           estimatedRowHeight={60}
           overscan={5}
-          gap={6}
+          gap={12}
         />
       ) : (
         // Regular rendering for smaller conversations

@@ -243,6 +243,46 @@ test('a typed draft survives chat → files → chat, with the caret back in the
   expect(await probeOf(page), 'the page reloaded').toBe('same document');
 });
 
+test('a message’s actions are a right-click away, and an edit made there is stored', async ({ browser, baseURL }) => {
+  const page = await signedIn(browser, baseURL, imagoPath(user.homeDriveId));
+  await ready(page);
+  await ask(page, 'Draft the agenda');
+  await turnEnded(page);
+  await expect(said(page, 'assistant')).toHaveText(/pong/);
+
+  // The viewer's own words: a bubble with no name over it, and no buttons on screen.
+  const mine = said(page, 'user');
+  await expect(mine.getByTestId('message-sender')).toHaveCount(0);
+  await expect(mine.getByRole('button')).toHaveCount(0);
+
+  // A reply's menu: Copy and Retry, never Edit.
+  await said(page, 'assistant').getByText(/pong/).click({ button: 'right' });
+  await expect(page.getByTestId('message-copy')).toBeVisible();
+  await expect(page.getByTestId('message-retry')).toBeVisible();
+  await expect(page.getByTestId('message-edit')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+
+  // The viewer's message: its time, Copy, Edit and Delete; Edit opens the editor in place.
+  await mine.getByText('Draft the agenda', { exact: true }).click({ button: 'right' });
+  await expect(page.getByTestId('message-time')).toBeVisible();
+  await expect(page.getByTestId('message-delete')).toBeVisible();
+  await page.getByTestId('message-edit').click();
+  const editor = mine.getByRole('textbox');
+  await editor.fill('Draft the agenda for Monday');
+  const saved = page.waitForResponse(response => response.request().method() === 'PATCH' && response.url().includes('/messages/'));
+  await mine.getByRole('button', { name: 'Save' }).click();
+  expect((await saved).ok()).toBe(true);
+  await expect(mine).toHaveText(/Draft the agenda for Monday/);
+
+  // Stored: after a reload the edit reads back, still the viewer's own (no name), marked edited.
+  await page.reload();
+  await ready(page);
+  await expect(said(page, 'user')).toHaveText(/Draft the agenda for Monday/);
+  await expect(said(page, 'user').getByTestId('message-sender')).toHaveCount(0);
+  await said(page, 'user').getByText('Draft the agenda for Monday', { exact: true }).click({ button: 'right' });
+  await expect(page.getByTestId('message-time')).toHaveText(/· edited/);
+});
+
 test('the history switches between two conversations', async ({ browser, baseURL }) => {
   const page = await signedIn(browser, baseURL, imagoPath(user.homeDriveId));
   await ready(page);

@@ -103,7 +103,7 @@ interface ToolPart {
 /** Extended UIMessage with extra fields stored in our database */
 type MessageStatus = 'streaming' | 'complete' | 'interrupted';
 
-type ExtendedUIMessage = UIMessage & { editedAt?: Date | null; messageType: string; createdAt?: Date; userName?: string | null; userAccountType?: string | null; status?: MessageStatus; source?: string | null };
+type ExtendedUIMessage = UIMessage & { editedAt?: Date | null; messageType: string; createdAt?: Date; userId?: string | null; userName?: string | null; userAccountType?: string | null; status?: MessageStatus; source?: string | null };
 
 interface DatabaseMessage {
   id: string;
@@ -324,7 +324,7 @@ export async function convertDbMessageToUIMessage(dbMessage: DatabaseMessage): P
 
     try {
       const structured = await reconstructFromStructuredContent(dbMessage, parsed);
-      return { ...structured, userName: dbMessage.userName, userAccountType: dbMessage.userAccountType, status: dbMessage.status, source: dbMessage.source ?? null } as ExtendedUIMessage;
+      return { ...structured, userId: dbMessage.userId, userName: dbMessage.userName, userAccountType: dbMessage.userAccountType, status: dbMessage.status, source: dbMessage.source ?? null } as ExtendedUIMessage;
     } catch (error) {
       // Reconstruction failed (e.g. S3 presign error) — fall back to the
       // original plain-text content rather than leaking the raw structured
@@ -337,6 +337,7 @@ export async function convertDbMessageToUIMessage(dbMessage: DatabaseMessage): P
         createdAt: dbMessage.createdAt,
         editedAt: dbMessage.editedAt,
         messageType: dbMessage.messageType || 'standard',
+        userId: dbMessage.userId,
         userName: dbMessage.userName,
         userAccountType: dbMessage.userAccountType,
         status: dbMessage.status,
@@ -356,6 +357,7 @@ export async function convertDbMessageToUIMessage(dbMessage: DatabaseMessage): P
     editedAt: dbMessage.editedAt,
     messageType: dbMessage.messageType || 'standard',
     status: dbMessage.status,
+    userId: dbMessage.userId,
     userName: dbMessage.userName,
     userAccountType: dbMessage.userAccountType,
     source: dbMessage.source ?? null,

@@ -17,6 +17,19 @@ const threads: Readonly<Record<ChatDensity, string>> = {
 
 export const chatThreadClass = (density: ChatDensity): string => threads[density];
 
+/**
+ * The reused chat's host fills the pane at every density. Centring the host instead made its
+ * scroller the centred column: the scrollbar sat mid-screen and the gutters did not scroll.
+ */
+export const chatHostClass = 'h-full min-h-0';
+
+/**
+ * Where a roomy chat's content reads: centred at the ground's width inside the full-width
+ * scroller, as are its composer and its welcome. A dense chat already fits its column.
+ */
+export const chatColumnClass = (density: ChatDensity): string =>
+  density === 'roomy' ? 'mx-auto w-full max-w-imago-ground' : '';
+
 /** The thread scrolls; the header and composer stay put. */
 export const chatScrollClass = 'min-h-0 flex-1 overflow-y-auto';
 
