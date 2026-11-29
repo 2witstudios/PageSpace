@@ -2,6 +2,13 @@
 # Post-deploy smoke test: poll /api/health until it reports a genuinely healthy,
 # DB-connected instance (not just "the process answers HTTP").
 #
+# Passes on HTTP 200 + checks.database=connected + status=healthy. The one degraded
+# shape it accepts (with a warning) is monitoring-only: checks.monitoring=misconfigured
+# and no `error` — /api/health itself treats that as a config warning, not a
+# traffic-serving failure, and an unset MONITORING_INGEST_KEY on staging must not block
+# every prod deploy. Any degraded response carrying an `error` (DB or handler failure)
+# still fails.
+#
 # Usage:
 #   smoke-test.sh <base-url> [retries] [delay-seconds]
 set -euo pipefail
@@ -28,13 +35,22 @@ for i in $(seq 1 "$RETRIES"); do
   if [ "$HTTP_CODE" = "200" ]; then
     STATUS=$(jq -r '.status // ""' "$RESPONSE_FILE" 2>/dev/null || echo "")
     DATABASE=$(jq -r '.checks.database // ""' "$RESPONSE_FILE" 2>/dev/null || echo "")
+    MONITORING=$(jq -r '.checks.monitoring // ""' "$RESPONSE_FILE" 2>/dev/null || echo "")
+    ERROR=$(jq -r '.error // ""' "$RESPONSE_FILE" 2>/dev/null || echo "")
 
-    if [ "$STATUS" = "healthy" ] && [ "$DATABASE" = "connected" ]; then
+    if [ "$DATABASE" = "connected" ] && [ "$STATUS" = "healthy" ]; then
       echo "Smoke test PASSED: $HEALTH_URL -> 200, status=healthy, database=connected"
       exit 0
     fi
 
-    echo "  [$i/$RETRIES] HTTP 200 but status=$STATUS database=$DATABASE — retrying in ${DELAY}s"
+    if [ "$DATABASE" = "connected" ] && [ "$STATUS" = "degraded" ] \
+      && [ "$MONITORING" = "misconfigured" ] && [ -z "$ERROR" ]; then
+      echo "::warning::$HEALTH_URL reports monitoring=misconfigured (set MONITORING_INGEST_KEY or MONITORING_INGEST_DISABLED=true on the app)"
+      echo "Smoke test PASSED: $HEALTH_URL -> 200, database=connected (degraded by monitoring config only)"
+      exit 0
+    fi
+
+    echo "  [$i/$RETRIES] HTTP 200 but status=$STATUS database=$DATABASE monitoring=$MONITORING — retrying in ${DELAY}s"
   else
     echo "  [$i/$RETRIES] HTTP $HTTP_CODE — retrying in ${DELAY}s"
   fi
