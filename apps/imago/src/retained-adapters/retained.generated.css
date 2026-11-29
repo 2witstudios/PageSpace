@@ -1046,6 +1046,9 @@
     .bottom-44 {
       bottom: calc(var(--spacing) * 44);
     }
+    .bottom-\[calc\(var\(--composer-clear\)\+0\.5rem\)\] {
+      bottom: calc(var(--composer-clear) + 0.5rem);
+    }
     .-left-px {
       left: -1px;
     }
@@ -4257,12 +4260,27 @@
       --tw-gradient-position: to right in oklab;
       background-image: linear-gradient(var(--tw-gradient-stops));
     }
+    .bg-gradient-to-t {
+      --tw-gradient-position: to top in oklab;
+      background-image: linear-gradient(var(--tw-gradient-stops));
+    }
+    .from-background {
+      --tw-gradient-from: var(--background);
+      --tw-gradient-stops: var(--tw-gradient-via-stops, var(--tw-gradient-position), var(--tw-gradient-from) var(--tw-gradient-from-position), var(--tw-gradient-to) var(--tw-gradient-to-position));
+    }
     .from-neutral-900 {
       --tw-gradient-from: var(--color-neutral-900);
       --tw-gradient-stops: var(--tw-gradient-via-stops, var(--tw-gradient-position), var(--tw-gradient-from) var(--tw-gradient-from-position), var(--tw-gradient-to) var(--tw-gradient-to-position));
     }
+    .from-50\% {
+      --tw-gradient-from-position: 50%;
+    }
     .to-neutral-50 {
       --tw-gradient-to: var(--color-neutral-50);
+      --tw-gradient-stops: var(--tw-gradient-via-stops, var(--tw-gradient-position), var(--tw-gradient-from) var(--tw-gradient-from-position), var(--tw-gradient-to) var(--tw-gradient-to-position));
+    }
+    .to-transparent {
+      --tw-gradient-to: transparent;
       --tw-gradient-stops: var(--tw-gradient-via-stops, var(--tw-gradient-position), var(--tw-gradient-from) var(--tw-gradient-from-position), var(--tw-gradient-to) var(--tw-gradient-to-position));
     }
     .fill-current {
@@ -4528,6 +4546,9 @@
     }
     .pb-\[calc\(2rem\+env\(safe-area-inset-bottom\)\)\] {
       padding-bottom: calc(2rem + env(safe-area-inset-bottom));
+    }
+    .pb-\[calc\(var\(--composer-clear\)\+0\.75rem\)\] {
+      padding-bottom: calc(var(--composer-clear) + 0.75rem);
     }
     .pl-1 {
       padding-left: calc(var(--spacing) * 1);
