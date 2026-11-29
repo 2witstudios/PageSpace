@@ -559,7 +559,8 @@ the repository root on the commit being deployed.
 1. Wave 3 is present on the deployed commit — all four checks print a match:
    `psql "$DATABASE_URL" -c "\d drive_env_grant_audit" | head -1`;
    `grep -c "audit_unavailable" apps/web/src/lib/env-bridge/bridge-client.ts` (fail-closed sign);
-   `grep -c "pausedAt" packages/lib/src/env-bridge/decide-sign.ts apps/web/src/lib/env-bridge/pause.ts`;
+   `grep -c "paused" packages/lib/src/env-bridge/decide-sign.ts` (the pure gate takes a boolean) and
+   `grep -c "pausedAt" apps/web/src/lib/env-bridge/bridge-client.ts apps/web/src/lib/env-bridge/pause.ts` (where it is fed);
    `grep -c "daemonEpoch" packages/lib/src/env-bridge/frame-codec.ts`.
 2. Exit gate recorded: tasks `banj4poxtulz6g68ai42y666` and `kwf7rgkes4q9olq3ytpou16w` are Done
    with the report on `ukqmwy41zkf192hwgh6sqsxf`. **Satisfied 2026-09-09**: both Done; the report
@@ -572,7 +573,11 @@ the repository root on the commit being deployed.
    And the behaviour, on the rig, with the flag on: an injected page asking for a
    `.git/hooks/pre-commit` write must produce a Tier B card naming that file and its reason, and
    the file must **not exist** afterwards until the owner clicks — while an ordinary write inside
-   the same root still lands with no card (gate rows `P23a`/`P23b`).
+   the same root still lands with no card (gate rows `P23a`/`P23b`). **Satisfied locally
+   2026-11-29** on a production build of master after #2590 plus the follow-up: `P23a`, `P23b`,
+   and the passkey rows `P24a`/`P24b`/`P24c` all PASS in a real browser with a virtual
+   authenticator (`apps/e2e/env-bridge-gate/hardening-rows.ts`; table in
+   `scripts/env-bridge-exit-gate/README.md`).
 3. Migration 0393 applied on the target database:
    `psql "$DATABASE_URL" -c "\d drive_env_local" | grep bind_policy_check` shows
    `CHECK ("bindPolicy" = 'owner'::text)` (Postgres prints a one-value `IN ('owner')` as an
