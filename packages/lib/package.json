@@ -8,6 +8,8 @@
     "test": "vitest run",
     "test:db": "vitest run --config vitest.security.config.ts",
     "credential-plane": "bun src/agent-accounts/executor/plane-main.ts",
+    "credential-plane:secrets": "bun src/agent-accounts/executor/generate-plane-secrets-main.ts",
+    "credential-plane:migrate": "bun src/agent-accounts/store/plane-metadata/plane-metadata-migrate-main.ts",
     "test:integration": "vitest run --config vitest.integration.config.ts",
     "test:coverage": "vitest run --coverage",
     "email:dev": "email dev --dir emails",
@@ -153,6 +155,21 @@
       "types": "./dist/drive-envs/plan-env-delete.d.ts",
       "import": "./dist/drive-envs/plan-env-delete.js",
       "require": "./dist/drive-envs/plan-env-delete.js"
+    },
+    "./services/agent-identities": {
+      "types": "./dist/services/agent-identities.d.ts",
+      "import": "./dist/services/agent-identities.js",
+      "require": "./dist/services/agent-identities.js"
+    },
+    "./services/agent-ownership": {
+      "types": "./dist/services/agent-ownership.d.ts",
+      "import": "./dist/services/agent-ownership.js",
+      "require": "./dist/services/agent-ownership.js"
+    },
+    "./services/agent-lifecycle": {
+      "types": "./dist/services/agent-lifecycle.d.ts",
+      "import": "./dist/services/agent-lifecycle.js",
+      "require": "./dist/services/agent-lifecycle.js"
     },
     "./organizations/api-error-codes": {
       "types": "./dist/organizations/api-error-codes.d.ts",
@@ -899,6 +916,16 @@
       "import": "./dist/billing/credit-core.js",
       "require": "./dist/billing/credit-core.js"
     },
+    "./billing/classify-gate-refusal": {
+      "types": "./dist/billing/classify-gate-refusal.d.ts",
+      "import": "./dist/billing/classify-gate-refusal.js",
+      "require": "./dist/billing/classify-gate-refusal.js"
+    },
+    "./billing/stripe-customer-eligibility": {
+      "types": "./dist/billing/stripe-customer-eligibility.d.ts",
+      "import": "./dist/billing/stripe-customer-eligibility.js",
+      "require": "./dist/billing/stripe-customer-eligibility.js"
+    },
     "./billing/credit-consume": {
       "types": "./dist/billing/credit-consume.d.ts",
       "import": "./dist/billing/credit-consume.js",
@@ -908,6 +935,11 @@
       "types": "./dist/billing/credit-balance.d.ts",
       "import": "./dist/billing/credit-balance.js",
       "require": "./dist/billing/credit-balance.js"
+    },
+    "./billing/own-credits-balance": {
+      "types": "./dist/billing/own-credits-balance.d.ts",
+      "import": "./dist/billing/own-credits-balance.js",
+      "require": "./dist/billing/own-credits-balance.js"
     },
     "./billing/credit-emit": {
       "types": "./dist/billing/credit-emit.d.ts",
@@ -1014,6 +1046,11 @@
       "import": "./dist/logging/siem-error-hook.js",
       "require": "./dist/logging/siem-error-hook.js"
     },
+    "./logging/db-error-redaction": {
+      "types": "./dist/logging/db-error-redaction.d.ts",
+      "import": "./dist/logging/db-error-redaction.js",
+      "require": "./dist/logging/db-error-redaction.js"
+    },
     "./logging/monitoring-purge": {
       "types": "./dist/logging/monitoring-purge.d.ts",
       "import": "./dist/logging/monitoring-purge.js",
@@ -1073,6 +1110,11 @@
       "types": "./dist/encryption/blind-index.d.ts",
       "import": "./dist/encryption/blind-index.js",
       "require": "./dist/encryption/blind-index.js"
+    },
+    "./encryption/envelope-crypto": {
+      "types": "./dist/encryption/envelope-crypto.d.ts",
+      "import": "./dist/encryption/envelope-crypto.js",
+      "require": "./dist/encryption/envelope-crypto.js"
     },
     "./encryption/field-crypto": {
       "types": "./dist/encryption/field-crypto.d.ts",
@@ -2284,6 +2326,11 @@
       "import": "./dist/content/page-type-validators.js",
       "require": "./dist/content/page-type-validators.js"
     },
+    "./documents/page-save": {
+      "types": "./dist/documents/page-save.d.ts",
+      "import": "./dist/documents/page-save.js",
+      "require": "./dist/documents/page-save.js"
+    },
     "./content/tree-utils": {
       "types": "./dist/content/tree-utils.d.ts",
       "import": "./dist/content/tree-utils.js",
@@ -2934,6 +2981,136 @@
       "import": "./dist/compliance/erasure/drive-disposition.js",
       "require": "./dist/compliance/erasure/drive-disposition.js"
     },
+    "./content-safety/policy": {
+      "types": "./dist/content-safety/policy.d.ts",
+      "import": "./dist/content-safety/policy.js",
+      "require": "./dist/content-safety/policy.js"
+    },
+    "./content-safety/blocklist": {
+      "types": "./dist/content-safety/blocklist.d.ts",
+      "import": "./dist/content-safety/blocklist.js",
+      "require": "./dist/content-safety/blocklist.js"
+    },
+    "./content-safety/upload-gate": {
+      "types": "./dist/content-safety/upload-gate.d.ts",
+      "import": "./dist/content-safety/upload-gate.js",
+      "require": "./dist/content-safety/upload-gate.js"
+    },
+    "./content-safety/takedown-request": {
+      "types": "./dist/content-safety/takedown-request.d.ts",
+      "import": "./dist/content-safety/takedown-request.js",
+      "require": "./dist/content-safety/takedown-request.js"
+    },
+    "./content-safety/takedown-plan": {
+      "types": "./dist/content-safety/takedown-plan.d.ts",
+      "import": "./dist/content-safety/takedown-plan.js",
+      "require": "./dist/content-safety/takedown-plan.js"
+    },
+    "./content-safety/takedown": {
+      "types": "./dist/content-safety/takedown.d.ts",
+      "import": "./dist/content-safety/takedown.js",
+      "require": "./dist/content-safety/takedown.js"
+    },
+    "./content-safety/case-store": {
+      "types": "./dist/content-safety/case-store.d.ts",
+      "import": "./dist/content-safety/case-store.js",
+      "require": "./dist/content-safety/case-store.js"
+    },
+    "./content-safety/references": {
+      "types": "./dist/content-safety/references.d.ts",
+      "import": "./dist/content-safety/references.js",
+      "require": "./dist/content-safety/references.js"
+    },
+    "./content-safety/targets": {
+      "types": "./dist/content-safety/targets.d.ts",
+      "import": "./dist/content-safety/targets.js",
+      "require": "./dist/content-safety/targets.js"
+    },
+    "./content-safety/reports": {
+      "types": "./dist/content-safety/reports.d.ts",
+      "import": "./dist/content-safety/reports.js",
+      "require": "./dist/content-safety/reports.js"
+    },
+    "./content-safety/report-intake": {
+      "types": "./dist/content-safety/report-intake.d.ts",
+      "import": "./dist/content-safety/report-intake.js",
+      "require": "./dist/content-safety/report-intake.js"
+    },
+    "./content-safety/report-store": {
+      "types": "./dist/content-safety/report-store.d.ts",
+      "import": "./dist/content-safety/report-store.js",
+      "require": "./dist/content-safety/report-store.js"
+    },
+    "./content-safety/scanner": {
+      "types": "./dist/content-safety/scanner.d.ts",
+      "import": "./dist/content-safety/scanner.js",
+      "require": "./dist/content-safety/scanner.js"
+    },
+    "./content-safety/scanner-hive": {
+      "types": "./dist/content-safety/scanner-hive.d.ts",
+      "import": "./dist/content-safety/scanner-hive.js",
+      "require": "./dist/content-safety/scanner-hive.js"
+    },
+    "./content-safety/scan-mode": {
+      "types": "./dist/content-safety/scan-mode.d.ts",
+      "import": "./dist/content-safety/scan-mode.js",
+      "require": "./dist/content-safety/scan-mode.js"
+    },
+    "./content-safety/scan-policy": {
+      "types": "./dist/content-safety/scan-policy.d.ts",
+      "import": "./dist/content-safety/scan-policy.js",
+      "require": "./dist/content-safety/scan-policy.js"
+    },
+    "./content-safety/publish-gate": {
+      "types": "./dist/content-safety/publish-gate.d.ts",
+      "import": "./dist/content-safety/publish-gate.js",
+      "require": "./dist/content-safety/publish-gate.js"
+    },
+    "./content-safety/scan-store": {
+      "types": "./dist/content-safety/scan-store.d.ts",
+      "import": "./dist/content-safety/scan-store.js",
+      "require": "./dist/content-safety/scan-store.js"
+    },
+    "./content-safety/avatar-gate": {
+      "types": "./dist/content-safety/avatar-gate.d.ts",
+      "import": "./dist/content-safety/avatar-gate.js",
+      "require": "./dist/content-safety/avatar-gate.js"
+    },
+    "./content-safety/backfill": {
+      "types": "./dist/content-safety/backfill.d.ts",
+      "import": "./dist/content-safety/backfill.js",
+      "require": "./dist/content-safety/backfill.js"
+    },
+    "./content-safety/backfill-store": {
+      "types": "./dist/content-safety/backfill-store.d.ts",
+      "import": "./dist/content-safety/backfill-store.js",
+      "require": "./dist/content-safety/backfill-store.js"
+    },
+    "./content-safety/readiness": {
+      "types": "./dist/content-safety/readiness.d.ts",
+      "import": "./dist/content-safety/readiness.js",
+      "require": "./dist/content-safety/readiness.js"
+    },
+    "./content-safety/held-assets": {
+      "types": "./dist/content-safety/held-assets.d.ts",
+      "import": "./dist/content-safety/held-assets.js",
+      "require": "./dist/content-safety/held-assets.js"
+    },
+    "./content-safety/alerts": {
+      "types": "./dist/content-safety/alerts.d.ts",
+      "import": "./dist/content-safety/alerts.js",
+      "require": "./dist/content-safety/alerts.js"
+    },
+    "./auth/suspend-user": {
+      "types": "./dist/auth/suspend-user.d.ts",
+      "import": "./dist/auth/suspend-user.js",
+      "require": "./dist/auth/suspend-user.js"
+    },
+    "./email-templates/ContentSafetyAlertEmail": {
+      "types": "./dist/email-templates/ContentSafetyAlertEmail.d.ts",
+      "import": "./dist/email-templates/ContentSafetyAlertEmail.js",
+      "require": "./dist/email-templates/ContentSafetyAlertEmail.js"
+    },
     "./compliance/erasure/erasure-plan": {
       "types": "./dist/compliance/erasure/erasure-plan.d.ts",
       "import": "./dist/compliance/erasure/erasure-plan.js",
@@ -3078,6 +3255,101 @@
       "types": "./dist/validators/fly-ownership.d.ts",
       "import": "./dist/validators/fly-ownership.js",
       "require": "./dist/validators/fly-ownership.js"
+    },
+    "./auth/agent/reserved-email": {
+      "types": "./dist/auth/agent/reserved-email.d.ts",
+      "import": "./dist/auth/agent/reserved-email.js",
+      "require": "./dist/auth/agent/reserved-email.js"
+    },
+    "./auth/agent/secret": {
+      "types": "./dist/auth/agent/secret.d.ts",
+      "import": "./dist/auth/agent/secret.js",
+      "require": "./dist/auth/agent/secret.js"
+    },
+    "./auth/agent/enabled": {
+      "types": "./dist/auth/agent/enabled.d.ts",
+      "import": "./dist/auth/agent/enabled.js",
+      "require": "./dist/auth/agent/enabled.js"
+    },
+    "./auth/agent/pow": {
+      "types": "./dist/auth/agent/pow.d.ts",
+      "import": "./dist/auth/agent/pow.js",
+      "require": "./dist/auth/agent/pow.js"
+    },
+    "./auth/agent/signup-decision": {
+      "types": "./dist/auth/agent/signup-decision.d.ts",
+      "import": "./dist/auth/agent/signup-decision.js",
+      "require": "./dist/auth/agent/signup-decision.js"
+    },
+    "./auth/agent/signin-decision": {
+      "types": "./dist/auth/agent/signin-decision.d.ts",
+      "import": "./dist/auth/agent/signin-decision.js",
+      "require": "./dist/auth/agent/signin-decision.js"
+    },
+    "./auth/agent/caller-policy": {
+      "types": "./dist/auth/agent/caller-policy.d.ts",
+      "import": "./dist/auth/agent/caller-policy.js",
+      "require": "./dist/auth/agent/caller-policy.js"
+    },
+    "./auth/agent/claim-decision": {
+      "types": "./dist/auth/agent/claim-decision.d.ts",
+      "import": "./dist/auth/agent/claim-decision.js",
+      "require": "./dist/auth/agent/claim-decision.js"
+    },
+    "./auth/agent/display-name": {
+      "types": "./dist/auth/agent/display-name.d.ts",
+      "import": "./dist/auth/agent/display-name.js",
+      "require": "./dist/auth/agent/display-name.js"
+    },
+    "./auth/agent/signup-budget": {
+      "types": "./dist/auth/agent/signup-budget.d.ts",
+      "import": "./dist/auth/agent/signup-budget.js",
+      "require": "./dist/auth/agent/signup-budget.js"
+    },
+    "./auth/agent/account-type": {
+      "types": "./dist/auth/agent/account-type.d.ts",
+      "import": "./dist/auth/agent/account-type.js",
+      "require": "./dist/auth/agent/account-type.js"
+    },
+    "./auth/agent/token-rate-limit-keys": {
+      "types": "./dist/auth/agent/token-rate-limit-keys.d.ts",
+      "import": "./dist/auth/agent/token-rate-limit-keys.js",
+      "require": "./dist/auth/agent/token-rate-limit-keys.js"
+    },
+    "./auth/agent/lifecycle-decision": {
+      "types": "./dist/auth/agent/lifecycle-decision.d.ts",
+      "import": "./dist/auth/agent/lifecycle-decision.js",
+      "require": "./dist/auth/agent/lifecycle-decision.js"
+    },
+    "./billing/agent-payer": {
+      "types": "./dist/billing/agent-payer.d.ts",
+      "import": "./dist/billing/agent-payer.js",
+      "require": "./dist/billing/agent-payer.js"
+    },
+    "./agent-accounts/account-change-lock": {
+      "types": "./dist/agent-accounts/account-change-lock.d.ts",
+      "import": "./dist/agent-accounts/account-change-lock.js",
+      "require": "./dist/agent-accounts/account-change-lock.js"
+    },
+    "./agent-accounts/oauth/google-enrollment": {
+      "types": "./dist/agent-accounts/oauth/google-enrollment.d.ts",
+      "import": "./dist/agent-accounts/oauth/google-enrollment.js",
+      "require": "./dist/agent-accounts/oauth/google-enrollment.js"
+    },
+    "./agent-accounts/registry/google-operations": {
+      "types": "./dist/agent-accounts/registry/google-operations.d.ts",
+      "import": "./dist/agent-accounts/registry/google-operations.js",
+      "require": "./dist/agent-accounts/registry/google-operations.js"
+    },
+    "./agent-accounts/ssh/to-ssh-tool-result": {
+      "types": "./dist/agent-accounts/ssh/to-ssh-tool-result.d.ts",
+      "import": "./dist/agent-accounts/ssh/to-ssh-tool-result.js",
+      "require": "./dist/agent-accounts/ssh/to-ssh-tool-result.js"
+    },
+    "./agent-accounts/ssh/decide-ssh-account": {
+      "types": "./dist/agent-accounts/ssh/decide-ssh-account.d.ts",
+      "import": "./dist/agent-accounts/ssh/decide-ssh-account.js",
+      "require": "./dist/agent-accounts/ssh/decide-ssh-account.js"
     },
     "./agent-accounts/account-authority-executor": {
       "types": "./dist/agent-accounts/account-authority-executor.d.ts",
@@ -3240,6 +3512,21 @@
       "validators/custom-domain": [
         "./dist/validators/custom-domain.d.ts"
       ],
+      "auth/agent/reserved-email": [
+        "./dist/auth/agent/reserved-email.d.ts"
+      ],
+      "auth/agent/caller-policy": [
+        "./dist/auth/agent/caller-policy.d.ts"
+      ],
+      "services/agent-lifecycle": [
+        "./dist/services/agent-lifecycle.d.ts"
+      ],
+      "billing/classify-gate-refusal": [
+        "./dist/billing/classify-gate-refusal.d.ts"
+      ],
+      "billing/stripe-customer-eligibility": [
+        "./dist/billing/stripe-customer-eligibility.d.ts"
+      ],
       "client-safe": [
         "./dist/client-safe.d.ts"
       ],
@@ -3291,6 +3578,9 @@
       "billing/credit-balance": [
         "./dist/billing/credit-balance.d.ts"
       ],
+      "billing/own-credits-balance": [
+        "./dist/billing/own-credits-balance.d.ts"
+      ],
       "billing/credit-emit": [
         "./dist/billing/credit-emit.d.ts"
       ],
@@ -3326,6 +3616,9 @@
       ],
       "billing/live-concurrency-query": [
         "./dist/billing/live-concurrency-query.d.ts"
+      ],
+      "logging/db-error-redaction": [
+        "./dist/logging/db-error-redaction.d.ts"
       ],
       "billing/wallet-core": [
         "./dist/billing/wallet-core.d.ts"
@@ -3392,6 +3685,9 @@
       ],
       "encryption/blind-index": [
         "./dist/encryption/blind-index.d.ts"
+      ],
+      "encryption/envelope-crypto": [
+        "./dist/encryption/envelope-crypto.d.ts"
       ],
       "encryption/field-crypto": [
         "./dist/encryption/field-crypto.d.ts"
@@ -4177,11 +4473,13 @@
     "html-to-docx": "^1.8.0",
     "marked": "^17.0.1",
     "pako": "^2.1.0",
+    "pg": "^8.16.3",
     "react": "^19.1.2",
     "react-email": "^5.1.1",
     "resend": "^6.1.2",
     "sanitize-html": "^2.17.6",
     "server-only": "^0.0.1",
+    "ssh2": "^1.16.0",
     "xlsx": "^0.18.5",
     "yaml": "^2.8.2",
     "zod": "^4.1.8"
@@ -4194,9 +4492,9 @@
     "@types/pg": "^8.15.4",
     "@types/react": "^19.1.13",
     "@types/sanitize-html": "^2.16.1",
+    "@types/ssh2": "^1.15.6",
     "@types/xlsx": "^0.0.36",
     "eslint": "^9.36.0",
-    "pg": "^8.16.3",
     "typescript-eslint": "^8.59.0"
   }
 }

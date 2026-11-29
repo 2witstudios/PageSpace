@@ -98,8 +98,17 @@ vi.mock('@pagespace/db/schema/core', () => ({ pages: {} }));
 vi.mock('@pagespace/db/schema/members', () => ({ driveMembers: {}, pagePermissions: {} }));
 
 // --- Audit + logger seams ------------------------------------------------------
+const mockFindBlockedUploads = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => new Set<string>()));
+vi.mock('@pagespace/lib/content-safety/upload-gate', () => ({
+  findBlockedUploads: mockFindBlockedUploads,
+}));
 vi.mock('@pagespace/lib/audit/audit-log', () => ({
   auditRequest: vi.fn(),
+}));
+// Legacy (non-hash) file ids resolve through `files.storagePath`; no such rows here.
+vi.mock('@/lib/upload/stored-content-hash', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/upload/stored-content-hash')>()),
+  loadFileStoragePaths: vi.fn(async () => new Map<string, string | null>()),
 }));
 vi.mock('@pagespace/lib/logging/logger-config', () => ({
   loggers: {
@@ -657,6 +666,44 @@ describe('POST /api/channels/[pageId]/messages (thread reply)', () => {
     expect(mockCreateMentionNotification).not.toHaveBeenCalled();
   });
 
+  it('carries an agent sender\'s accountType on the mention channel_updated payload (Agent Signup Phase 2c)', async () => {
+    const replyCreatedAt = new Date('2026-05-04T12:00:00Z');
+    mockInsertChannelThreadReply.mockResolvedValueOnce({
+      kind: 'ok',
+      reply: { id: 'reply-1', createdAt: replyCreatedAt },
+      mirror: null,
+      rootId: PARENT_ID,
+      replyCount: 1,
+      lastReplyAt: replyCreatedAt,
+    });
+    mockLoadChannelMessageWithRelations.mockResolvedValueOnce({
+      id: 'reply-1',
+      parentId: PARENT_ID,
+      pageId: PAGE_ID,
+      content: 'hey @[Bob](user-bob:user)',
+      createdAt: replyCreatedAt.toISOString(),
+      user: { id: USER_ID, name: 'Helper', image: null, accountType: 'agent' },
+    });
+    mockListChannelThreadFollowers.mockResolvedValueOnce([USER_ID]);
+    const dbModule = (await import('@pagespace/db/db')) as unknown as {
+      db: { query: { pages: { findFirst: ReturnType<typeof vi.fn> } } };
+    };
+    dbModule.db.query.pages.findFirst.mockResolvedValueOnce({
+      driveId: 'drive-1',
+      title: 'General',
+      drive: { ownerId: 'owner-1', name: 'Workspace', slug: 'workspace' },
+    });
+    const { canUserViewPage } = await import('@pagespace/lib/permissions/permissions');
+    vi.mocked(canUserViewPage).mockResolvedValue(true);
+
+    await callPost({ content: 'hey @[Bob](user-bob:user)', parentId: PARENT_ID });
+
+    const payload = mockBroadcastInboxEvent.mock.calls.find(
+      ([userId, p]) => userId === 'user-bob' && (p as { operation: string }).operation === 'channel_updated'
+    )?.[1];
+    expect(payload).toMatchObject({ lastMessageSender: 'Helper', lastMessageSenderAccountType: 'agent' });
+  });
+
   it('does NOT emit channel_updated to a mentioned user who cannot view the channel', async () => {
     const replyCreatedAt = new Date('2026-05-04T12:00:00Z');
     mockInsertChannelThreadReply.mockResolvedValueOnce({
@@ -793,6 +840,34 @@ describe('POST /api/channels/[pageId]/messages (top-level — existing path)', (
         ],
       }),
     );
+  });
+
+  it('refuses a send whose attachment is on the content blocklist, with a neutral 422 and no insert', async () => {
+    const HASH_1 = '1'.repeat(64);
+    const HASH_2 = '2'.repeat(64);
+    mockFindBlockedUploads.mockResolvedValueOnce(new Set([HASH_2]));
+
+    const res = await callPost({
+      content: 'look at these',
+      attachments: [
+        { fileId: HASH_1, attachmentMeta: IMAGE_META },
+        { fileId: HASH_2, attachmentMeta: IMAGE_META },
+      ],
+    });
+
+    expect(res.status).toBe(422);
+    expect(await res.json()).toEqual({ error: "This file can't be uploaded" });
+    expect(mockInsertChannelMessageWithAttachment).not.toHaveBeenCalled();
+    expect(mockFindBlockedUploads).toHaveBeenCalledWith(
+      [HASH_1, HASH_2],
+      expect.objectContaining({ entryPoint: 'attachment.send', details: expect.objectContaining({ targetType: 'page' }) }),
+    );
+  });
+
+  it('does not consult the blocklist for a message with no attachments', async () => {
+    await callPost({ content: 'just text' });
+
+    expect(mockFindBlockedUploads).not.toHaveBeenCalled();
   });
 
   it('refuses a body carrying both the array and the legacy pair', async () => {

@@ -48,6 +48,12 @@ export type SecurityEventType =
   | 'auth.session.revoked'
   | 'auth.device.registered'
   | 'auth.device.revoked'
+  // Agent identities (ADR 0008, Agent Signup Phase 4). `claimed`: a human approved
+  // a claim and now owns (and pays for) the agent; resourceId is the agent's user
+  // id. `revoked`: the owner revoked the agent — its secret stops signing in and
+  // every live token and mcp_ key dies in the same transaction.
+  | 'auth.agent.claimed'
+  | 'auth.agent.revoked'
   | 'authz.access.granted'
   | 'authz.access.denied'
   | 'authz.permission.granted'
@@ -84,6 +90,42 @@ export type SecurityEventType =
   | 'security.suspicious.activity'
   // Personal-data breach / security incident recorded (#979, Art 33/34).
   | 'security.incident.created'
+  // Content safety: an attempt to store, attach or copy bytes whose hash is on the
+  // content blocklist was refused. resourceId is the content hash. Its own type (not
+  // `authz.access.denied`) so case tooling can find attempts without reading `details`.
+  | 'content.upload.blocked'
+  // Content safety takedowns, one type per action so each can be queried on its own.
+  // resourceId is the case target (hash, page, drive or user ID); details.caseId links the case.
+  | 'content.takedown.global'
+  | 'content.takedown.page_unpublished'
+  | 'content.takedown.sites_parked'
+  | 'content.takedown.sites_restored'
+  | 'content.takedown.avatar'
+  // An admin looked up a takedown target or the case list (metadata only, never the file).
+  | 'content.case.read'
+  // Content reports (PR 3). `created`: a report opened a new case under review.
+  // `attached`: a report joined the case already under review for that target.
+  // `resolved`: staff closed a reported case (dismissed or actioned). resourceId is
+  // the case ID; details carry the category and report count, never the reporter's text.
+  | 'content.report.created'
+  | 'content.report.attached'
+  | 'content.report.resolved'
+  // Publish-gate scans (PR 4), one type per scanner outcome. resourceId is the content
+  // hash; details carry the mode, whether the asset was promoted, the file ID and, for a
+  // flag or match, the case ID. Never a URL, filename or vendor response body.
+  | 'content.scan.clean'
+  | 'content.scan.hash_match'
+  | 'content.scan.flagged'
+  | 'content.scan.error'
+  | 'content.scan.unscanned'
+  // PR 5. `unverified`: a video whose hash pass was clean but which the classifier never
+  // scored (held under enforce). `avatar.rejected`: a profile-picture upload was refused
+  // (not a real image, blocked, or held by the scan); the old avatar is left in place.
+  // `backfill.unpublished`: the backfill took a flagged, already-public file or avatar off
+  // the web under enforce (no block). resourceId is the content hash.
+  | 'content.scan.unverified'
+  | 'content.avatar.rejected'
+  | 'content.backfill.unpublished'
   // Agent-account credential brokering (L1·G1b, ADR 0004 §5). The `allowed`
   // row is written and durably accepted BEFORE the operation runs, and the
   // outcome row is keyed by the same grant id, so the chain carries both

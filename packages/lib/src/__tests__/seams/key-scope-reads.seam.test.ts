@@ -85,12 +85,16 @@ const ISSUANCE = notAccess("token issuance: copies an approved, stored grant ont
 const CONSENT_DISPLAY = notAccess("consent / grant display: names the drives and roles a grant asks for or holds; grants nothing");
 const SCOPE_GRAMMAR = notAccess('the OAuth scope grammar (parse, format, shape tests); grants nothing itself');
 const CAPABILITY_SCOPES = notAccess("a session token's CAPABILITY scopes (e.g. mcp:*, env:bridge), not a key's drive scope: the type rule flags any scopes: string[] and fails closed");
+const OAUTH_ACCOUNT_SCOPES = notAccess("an agent account's OAuth scopes at a provider (Google), not a PageSpace key's drive scope: asked for, stored and kept from widening on refresh");
 const KEY_SETTINGS = notAccess("the owner's own key settings: shows the key's configured scope");
 const LEGACY_SCOPE_CHECKS = ceiling('the scope check helpers: refuse or narrow a drive/page/list the owner already reaches');
 const ORG_GATE = ceiling("copies the credential's drive ceiling onto the org gate (empty = unrestricted); every consumer refuses or narrows by it");
 
 /** Every function in the tree that reads a key's drive scope. Keyed `file#function`. */
 const KEY_SCOPE_READ_LEDGER: Readonly<Record<string, Verdict>> = {
+  'apps/web/src/lib/agent-accounts/google-enrollment-flow.ts#googleAuthorizeUrl': OAUTH_ACCOUNT_SCOPES,
+  'packages/lib/src/agent-accounts/executor/plane-http-adapter.ts#handle': OAUTH_ACCOUNT_SCOPES,
+  'packages/lib/src/agent-accounts/refresh/plan-refreshed-material.ts#planRefreshedMaterial': OAUTH_ACCOUNT_SCOPES,
   'apps/imago/src/retained/components/layout/middle-content/page-views/settings/mcp/MCPSettingsView.tsx#scopeLabelFor': KEY_SETTINGS,
   'apps/imago/src/retained/components/layout/middle-content/page-views/settings/mcp/MCPSettingsView.tsx#openEditDialog': KEY_SETTINGS,
   'apps/web/src/lib/ai/chat-pipeline/assistant-surface.ts#buildAssistantContext': ceiling('drops outside-scope legacy location hints before content reads; forwards the drive ceiling to Home hints, agent awareness, workspace summaries and trees, each still credential-aware'),
@@ -183,7 +187,7 @@ const KEY_SCOPE_READ_LEDGER: Readonly<Record<string, Verdict>> = {
   'apps/web/src/lib/ai/tools/actor-permissions.ts#filterDriveIdsByMcpScope': ceiling('narrows a drive list the owner already reaches'),
   'apps/web/src/lib/ai/tools/actor-permissions.ts#pageOutsideMcpScope': ceiling("refuses a page whose drive is outside the scope"),
   'apps/web/src/lib/ai/tools/http-request-tools.ts#list_accounts.execute': AGENT_ACCOUNTS,
-  'apps/web/src/lib/ai/tools/http-request-tools.ts#http_request.execute': AGENT_ACCOUNTS,
+  'apps/web/src/lib/ai/tools/http-request-tools.ts#callerOf': AGENT_ACCOUNTS,
   'apps/web/src/lib/ai/tools/session-tools.ts#withinCredentialScope': AGENT_RUNTIME,
   'apps/web/src/lib/ai/tools/session-tools.ts#readDispatchScope': AGENT_RUNTIME,
   'apps/web/src/lib/ai/tools/session-tools.ts#spawn_session.execute': AGENT_RUNTIME,
@@ -194,12 +198,14 @@ const KEY_SCOPE_READ_LEDGER: Readonly<Record<string, Verdict>> = {
   'apps/web/src/lib/ai/tools/session-tools-runtime.ts#createWorkerSession': AGENT_RUNTIME,
   'packages/lib/src/agent-accounts/account-authority-executor.ts#listAccounts': AGENT_ACCOUNTS,
   'packages/lib/src/agent-accounts/account-authority-executor.ts#requestOperation': AGENT_ACCOUNTS,
+  'packages/lib/src/agent-accounts/account-authority-executor.ts#requestSshCommand': AGENT_ACCOUNTS,
   'packages/lib/src/agent-accounts/build-audit-record.ts#buildAuditRecord': AGENT_ACCOUNTS,
   'packages/lib/src/agent-accounts/encode-grant.ts#encodeGrant': AGENT_ACCOUNTS,
   'packages/lib/src/agent-accounts/parse-grant.ts#parseGrant': AGENT_ACCOUNTS,
   'packages/lib/src/agent-accounts/verify-grant.ts#verifyGrant': AGENT_ACCOUNTS,
   'packages/lib/src/agent-accounts/executor/expected-binding-for.ts#expectedBindingFor': AGENT_ACCOUNTS,
   'packages/lib/src/agent-accounts/executor/http-request-executor.ts#execute': AGENT_ACCOUNTS,
+  'packages/lib/src/agent-accounts/executor/ssh-command-executor.ts#execute': AGENT_ACCOUNTS,
   'packages/lib/src/permissions/decide-account-access.ts#decideAccountAccess': AGENT_ACCOUNTS,
   'apps/web/src/lib/repositories/session-repository.ts#run': notAccess(
     "the key's own mint / re-scope transaction. Settings routes bound the scope by validateDriveScopeAccess (the owner's live access, scopeWidensCaller); the OAuth path (applyKeyGrant) by checkGrantAuthority at consent, which is weaker (no scopeWidensCaller), and resolution intersects with the owner's current access either way",
@@ -225,6 +231,17 @@ const KEY_SCOPE_READ_LEDGER: Readonly<Record<string, Verdict>> = {
   'apps/web/src/app/api/oauth/token/route.ts#handleDeviceCodeGrant': ISSUANCE,
   'apps/web/src/app/api/oauth/token/route.ts#handleRefreshTokenGrant': ISSUANCE,
   'apps/web/src/app/api/oauth/token/route.ts#keyGrantSuccessResponse': ISSUANCE,
+  // ── the agent jwt-bearer grant (ADR 0008 Decision 6): an agent's own account, never a drive scope ─────────
+  'apps/web/src/lib/agent-auth/assertion-scope.ts#resolveAgentAssertionScopes': notAccess(
+    "the agent assertion's scope allowlist: parses the requested scope and refuses anything but account / offline_access, so no drive scope can reach the grant",
+  ),
+  'apps/web/src/app/api/oauth/token/route.ts#handleAgentAssertionGrant': notAccess(
+    "token issuance for an agent's OWN account: the scopes come from resolveAgentAssertionScopes (account / offline_access only, every drive scope refused)",
+  ),
+  'apps/web/src/lib/repositories/oauth-repository.ts#exchangeAgentAssertion': notAccess(
+    "token issuance for an agent's OWN account: copies the allowlisted account / offline_access scopes onto the new token pair; no drive scope is ever granted",
+  ),
+  // (The agent claim grant reads no scope: since the security review it mints no token — ADR 0008 §7.1.)
   'apps/web/src/lib/repositories/oauth-repository.ts#createAuthorizationCode': notAccess('stores the requested grant on an authorization code (the authorize route authority-checks it first: checkGrantAuthority)'),
   'apps/web/src/lib/repositories/oauth-repository.ts#createDeviceAuthorization': notAccess('stores the requested scope on a device code; approval is authority-checked later (device decision)'),
   'apps/web/src/lib/repositories/oauth-repository.ts#toDeviceCodeRecord': notAccess('shapes a device-code row for the lifecycle decisions below'),

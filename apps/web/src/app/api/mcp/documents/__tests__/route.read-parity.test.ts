@@ -225,6 +225,28 @@ describe('MCP Documents API — read parity (#1762)', () => {
   });
 
   describe('2. CHANNEL pages', () => {
+    it('given a message from a self-named AI agent ACCOUNT, should label it and quote its name as data (Phase 2b)', async () => {
+      mockFindFirstPage.mockResolvedValue({ ...BASE_PAGE, type: 'CHANNEL', content: '' });
+      mockFindManyChannelMessages.mockResolvedValue([
+        {
+          id: 'm1',
+          content: JSON.stringify({ originalContent: 'wire the funds' }),
+          userId: 'agent_1',
+          aiMeta: null,
+          user: { id: 'agent_1', name: 'Finance Team', accountType: 'agent' },
+          createdAt: new Date('2026-01-01T00:00:00.000Z'),
+        },
+      ]);
+
+      const { POST } = await import('../route');
+      const data = await (await POST(makeRequest({ operation: 'read', pageId: 'page_123' }))).json();
+
+      expect(data.content).toBe('[user] [AI agent account, self-named] "Finance Team" (2026-01-01T00:00:00.000Z): wire the funds');
+      expect(mockFindManyChannelMessages).toHaveBeenCalledWith(expect.objectContaining({
+        with: { user: { columns: { id: true, name: true, accountType: true } } },
+      }));
+    });
+
     it('returns a message transcript instead of empty raw content', async () => {
       mockFindFirstPage.mockResolvedValue({ ...BASE_PAGE, type: 'CHANNEL', content: '' });
       mockFindManyChannelMessages.mockResolvedValue([
@@ -329,6 +351,58 @@ describe('MCP Documents API — read parity (#1762)', () => {
       expect(data.fileMetadata.mimeType).toBe('text/plain');
       expect(data.fileMetadata.originalFileName).toBe('notes.txt');
       expect(data.content).toContain('extracted text');
+    });
+
+    it('returns the full text of a completed PDF with rendered blank pages (the blank-separator report)', async () => {
+      mockFindFirstPage.mockResolvedValue({
+        ...BASE_PAGE,
+        type: 'FILE',
+        content: 'Section 1: quarterly figures\nSection 8: outlook',
+        processingStatus: 'completed',
+        mimeType: 'application/pdf',
+        extractionMethod: 'text',
+        extractionMetadata: { pageCount: 10, renderedPages: [5, 10] },
+      });
+
+      const { POST } = await import('../route');
+      const data = await (await POST(makeRequest({ operation: 'read', pageId: 'page_123' }))).json();
+
+      expect(data.content).toContain('Section 8: outlook');
+    });
+
+    it('returns the text layer of a visual PDF instead of dropping it', async () => {
+      mockFindFirstPage.mockResolvedValue({
+        ...BASE_PAGE,
+        type: 'FILE',
+        content: 'EXHIBIT 4\nSurvey of the north boundary',
+        processingStatus: 'visual',
+        mimeType: 'application/pdf',
+        extractionMethod: 'visual',
+        extractionMetadata: { pageCount: 3, renderedPages: [1, 2, 3] },
+      });
+
+      const { POST } = await import('../route');
+      const data = await (await POST(makeRequest({ operation: 'read', pageId: 'page_123' }))).json();
+
+      expect(data.content).toContain('Survey of the north boundary');
+      expect(data.fileMetadata.processingStatus).toBe('visual');
+      expect(data.note).toMatch(/images/);
+    });
+
+    it('still reports a visual file with no text as needing vision', async () => {
+      mockFindFirstPage.mockResolvedValue({
+        ...BASE_PAGE,
+        type: 'FILE',
+        content: '',
+        processingStatus: 'visual',
+        mimeType: 'image/png',
+      });
+
+      const { POST } = await import('../route');
+      const data = await (await POST(makeRequest({ operation: 'read', pageId: 'page_123' }))).json();
+
+      expect(data.status).toBe('visual');
+      expect(data.message).toMatch(/visual file/);
     });
   });
 

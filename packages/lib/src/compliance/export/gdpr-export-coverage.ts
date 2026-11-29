@@ -163,6 +163,36 @@ export const EXPORTED_TABLES: Readonly<Record<string, ExportCategory>> = {
   wallets: 'wallet',
   wallet_funding_legs: 'wallet',
   drive_spend_overrides: 'wallet',
+  // An agent's own login (ADR 0008). Its owner link, claim time, source, last
+  // sign-in and revocation are facts about the subject; the secret and claim
+  // token are not exported (see AGENT_IDENTITY_WITHHELD_COLUMNS).
+  agent_identities: 'agentIdentity',
+};
+
+/**
+ * The `agent_identities` columns `collectUserAgentIdentity` selects. Together
+ * with {@link AGENT_IDENTITY_WITHHELD_COLUMNS} this is a per-column decision for
+ * the table, checked against the schema by the coverage test.
+ */
+export const AGENT_IDENTITY_EXPORTED_COLUMNS = [
+  'userId',
+  'ownerUserId',
+  'claimedAt',
+  'source',
+  'lastAuthAt',
+  'createdAt',
+  'revokedAt',
+  'secretVersion',
+  'createdByIp',
+] as const;
+
+const AGENT_CREDENTIAL_COLUMN =
+  'Credential material for the agent account (a SHA3-256 hash or the identifying prefix of its live secret) — disclosing it in a downloadable bundle would help an attacker who obtains the bundle, and it describes a credential, not the subject.';
+
+/** `agent_identities` columns deliberately NOT exported, each with its reason. */
+export const AGENT_IDENTITY_WITHHELD_COLUMNS: Readonly<Record<string, string>> = {
+  secretHash: AGENT_CREDENTIAL_COLUMN,
+  secretPrefix: AGENT_CREDENTIAL_COLUMN,
 };
 
 /**
@@ -246,6 +276,10 @@ export const EXCLUDED_TABLES: Readonly<Record<string, string>> = {
     // token value is stored, and nothing in the row is authored by or about the
     // subject.
     'app_deploy_token_mints',
+    // The claim ceremony row (ADR 0008): a hashed user code with its approval
+    // state — same shape and reasoning as `oauth_device_codes`. The agent's own
+    // identity row is exported under `agentIdentity` (below), secrets withheld.
+    'agent_claims',
   ),
 
   ...withReason(
@@ -262,6 +296,10 @@ export const EXCLUDED_TABLES: Readonly<Record<string, string>> = {
     // grant they bound could no longer verify. The credentialed action itself
     // IS disclosed, from the hash-chained security audit, not from here.
     'agent_account_grant_nonces',
+    // Proof-of-work challenges for the agent signup door (ADR 0008 Decision
+    // 10): a hashed random challenge, a difficulty and an expiry, issued
+    // before any account exists and bound to no user.
+    'agent_signup_challenges',
     // The published-app DEDICATED SUBSCRIPTION teardown outbox — same shape and
     // same reasoning as `app_hosting_reclaims` immediately above, just pointed
     // at a Stripe subscription id instead of a Fly app name. Nothing here is
@@ -519,6 +557,20 @@ export const EXCLUDED_TABLES: Readonly<Record<string, string>> = {
     'PERMANENT, deliberate post-erasure suppression record [D-OW-27], like a do-not-contact list: when a member who left or was removed from an org deletes their account, the org keeps only a KEYED blind index (HMAC-SHA256 under the server index key) of their normalized email, so a new account with that address is not auto-joined back by a verified domain (SEC-1). It holds no user id and no recoverable email, so it cannot be tied to a data subject or exported to one; account deletion WRITES it (the retained minimum) rather than removing it. It goes with the org, and an org Admin can clear it by typing the address.',
   org_audit_outbox:
     'A transient delivery queue for org audit events (AUD-1): each row is an org event staged with its change and deleted once appended to the security audit chain, normally within the same request. It holds ids and counts only (an actor id, never content or names), and the audit chain row it becomes is the record; like the other outboxes it is operational plumbing, not the subject\'s data.',
+  // Content safety (0383). No FKs by design — these rows must survive the
+  // erasure of whoever they name (packages/db/src/schema/content-safety.ts).
+  content_blocks:
+    'The content-hash blocklist: a sha256, a category (csam, malware, illegal_other, policy), its source, a case id and the admin who added it. It names no subject except createdBy, an attribution of the admin who acted. That is the operator\'s enforcement record, not the admin\'s personal data.',
+  content_scans:
+    'A scan-verdict cache keyed by content hash (verdict, provider, scores). It holds no user, page or drive id, so no row can be attributed to a subject.',
+  content_cases:
+    'Trust-and-safety case records behind takedowns and reports: legal-preservation evidence kept past account erasure. Not in the automated export. (1) For the person whose content a case targets, disclosure could prejudice the investigation of a criminal offence (CSAM, malware). That is the national restriction implementing Art 23(1)(d), to be confirmed with counsel per jurisdiction. Each case also names a reporter, another person (Art 15(4)). (2) For a subject who FILED a report (reporterUserId), the row holds their own reason and contact. But it also names the reported content and its owner, and its status reveals the investigation\'s outcome, so it cannot be exported mechanically. Either subject\'s request is answered by hand through the case process, where each disclosure can be weighed.',
+  content_reports:
+    'Individual reports filed against a trust-and-safety case: a case id, a category, the reporter\'s own description, its source (signed-in or the public report page), the reporter\'s user id when signed in and an optional contact email. No IP address is stored. It is part of the case record above and is excluded for the same reasons. For the reporter, the row is their own words and contact, but it is tied to a case that names the reported content and its owner, so exporting it mechanically would disclose another person\'s data (Art 15(4)) and could prejudice an investigation (Art 23(1)(d)). For the reported person, it names the reporter. Either subject\'s request is answered by hand through the case process.',
+  content_site_holds:
+    'Enforcement holds that keep a drive\'s published sites offline: a drive id, a holder key (case:<id> or user:<id>), its source, an optional case id and suspended user id, and the admin who placed it. It is part of the trust-and-safety case record above and is excluded for the same reasons: it is operator enforcement state, and disclosing a case-held drive could prejudice an investigation (Art 23(1)(d)). A hold placed for a suspension names the suspended account, which already learns of its own suspension and the parked sites through the account itself; a request about it is answered by hand through the case process.',
+  content_scan_backfill:
+    'A single progress row for the background scan of already-published files and avatars (0387): its phase, the last storage key it finished, pass counts and a lease. Counts are totals. The one key it keeps is a cursor, a published asset\'s content-hash key or, during the avatar phase, an avatar object path (which embeds one user id); it is overwritten as the scan moves on and says nothing about that user beyond that their avatar exists. Operational state of the scanner, not the subject\'s data.',
   user_builtin_agents:
     'System pointers from a built-in agent key (imago; the retired imago-planner and imago-researcher pointers are dropped at the subject\'s next provisioning) to the AI_CHAT page provisioned for the subject; nothing in a row is authored by the subject. The agent pages are exported with the subject\'s Home drive like any other page (id, title, type, content); their system prompt and enabled tools are not exported — they are copied from the code registry, not authored by the subject.',
 };

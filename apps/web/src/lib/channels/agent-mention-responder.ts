@@ -1,6 +1,7 @@
 import { db } from '@pagespace/db/db'
 import { and, desc, eq, inArray } from '@pagespace/db/operators'
 import { pages } from '@pagespace/db/schema/core'
+import { modelContextUserLabel } from '@pagespace/lib/auth/agent/display-name'
 import { channelMessages } from '@pagespace/db/schema/chat';
 import { canActorEditPage, canActorConsultAgent } from '@/lib/ai/tools/actor-permissions'
 import { loggers } from '@pagespace/lib/logging/logger-config';
@@ -30,6 +31,7 @@ import { DEFAULT_MODEL } from '@/lib/ai/core/ai-providers-config';
 import { files, type AttachmentMeta } from '@pagespace/db/schema/storage';
 import type { ChannelMessageAiMeta } from '@pagespace/db/schema/chat';
 import { canUserAccessFile } from '@pagespace/lib/permissions/file-access';
+import { findBlockedHashes } from '@pagespace/lib/content-safety/blocklist';
 import { generatePresignedUrl, getPresignedUrlTtl, toContentHash } from '@/lib/presigned-url';
 import { isAllowedImageType } from '@/lib/validation/image-validation';
 import {
@@ -62,7 +64,8 @@ export interface MentionedAgent {
 export interface RecentChannelMessage {
   content: string;
   createdAt: Date;
-  user: { name: string | null } | null;
+  /** `accountType` marks a self-named AI agent account in the transcript (Phase 2b). */
+  user: { name: string | null; accountType?: 'human' | 'agent' | null } | null;
   aiMeta: ChannelMessageAiMeta | null;
   fileId: string | null;
   attachmentMeta: AttachmentMeta | null;
@@ -148,7 +151,7 @@ function buildChannelTranscript(
   messages: Array<{
     content: string;
     createdAt: Date;
-    user: { name: string | null } | null;
+    user: { name: string | null; accountType?: 'human' | 'agent' | null } | null;
     aiMeta: { senderName: string } | null;
   }>
 ): string {
@@ -157,7 +160,9 @@ function buildChannelTranscript(
   }
 
   const lines = messages.map((message) => {
-    const senderName = message.aiMeta?.senderName || message.user?.name || 'Unknown';
+    // An agent ACCOUNT chose its own name: labelled and quoted as data (Phase 2b).
+    const senderName = message.aiMeta?.senderName
+      || modelContextUserLabel({ name: message.user?.name, accountType: message.user?.accountType });
     const timestamp = message.createdAt.toISOString();
     const displayContent = toSingleLine(
       convertMentionsToDisplayText(message.content || ''),
@@ -265,6 +270,7 @@ export async function fetchRecentChannelMessages(channelId: string): Promise<Rec
       user: {
         columns: {
           name: true,
+          accountType: true,
         },
       },
       attachments: {
@@ -352,6 +358,12 @@ async function resolveImageAttachmentsForContext(
     columns: { id: true, driveId: true, sizeBytes: true, mimeType: true, storagePath: true },
   });
   const filesById = new Map(fileRows.map((file) => [file.id, file]));
+  // One blocklist query for the whole batch. A taken-down attachment is treated
+  // like one the agent cannot access: no URL is signed for it, so the model
+  // never receives the bytes or a dead link.
+  const removedHashes = await findBlockedHashes(
+    fileRows.flatMap((file) => (file.storagePath ? [toContentHash(file.storagePath)] : [])),
+  );
 
   const candidates: RecentImageFileCandidate[] = await Promise.all(
     [...latestByFileId.values()].map(async (message) => {
@@ -379,7 +391,8 @@ async function resolveImageAttachmentsForContext(
         };
       }
 
-      const accessible = await canUserAccessFile(actor, file.id, file.driveId);
+      const accessible =
+        !removedHashes.has(toContentHash(file.storagePath)) && (await canUserAccessFile(actor, file.id, file.driveId));
       const url = accessible
         ? await generatePresignedUrl(
             toContentHash(file.storagePath),

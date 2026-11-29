@@ -44,6 +44,7 @@ import type { DriveEnvApprovalDTO } from '@pagespace/lib/drive-envs/env-contract
 import type { DriveEnvActivityDTO } from '@pagespace/lib/drive-envs/env-contract';
 import {
   createDriveEnv,
+  ensureHomeDriveEnv,
   listDriveEnvs,
   localFactsFor,
   renameDriveEnv,
@@ -54,6 +55,7 @@ import {
   rebuildDriveEnv,
   toDriveEnvDTO,
   type CreateDriveEnvResult,
+  type EnsureHomeDriveEnvResult,
   type RenameDriveEnvResult,
   type SetLocalEnvServerPolicyResult,
   type SetLocalEnvPausedResult,
@@ -411,6 +413,20 @@ export async function createEnvInDrive(input: {
       // [D-OW-28] A member at their cap of the org's credits cannot add a billable env.
       admitCreator: admitDriveComputeCreator,
     },
+  });
+}
+
+/**
+ * The owner's Home env in their Home drive, minted on first use (no Sprite —
+ * envs provision lazily). Outside the env cap and the tier allowance by design;
+ * the org's persistent-environments switch still applies. See `ensureHomeDriveEnv`.
+ */
+export async function ensureHomeEnvInDrive(input: { homeDriveId: string; ownerId: string }): Promise<EnsureHomeDriveEnvResult> {
+  const store = await getDriveEnvStore();
+  return ensureHomeDriveEnv({
+    homeDriveId: input.homeDriveId,
+    ownerId: input.ownerId,
+    deps: { store, getDriveOrgPolicies: driveOrgPolicies, now: () => new Date() },
   });
 }
 

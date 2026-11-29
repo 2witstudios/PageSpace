@@ -20,6 +20,7 @@ import { notifyMentionedUsers } from '@/lib/channels/notify-mentioned-users';
 import type { AttachmentMeta } from '@pagespace/lib/types';
 import { MAX_MESSAGE_ATTACHMENTS, parseMessageAttachments } from '@pagespace/lib/services/attachment-upload-core';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
+import { refuseBlockedAttachments } from '@/lib/upload/content-blocked-response';
 
 interface ChannelInboxFanoutInput {
   pageId: string;
@@ -28,6 +29,8 @@ interface ChannelInboxFanoutInput {
   lastMessageAt: string;
   lastMessagePreview: string;
   lastMessageSender: string | undefined;
+  /** users.accountType of a user sender; null for an AI page sender (Agent Signup Phase 2c). */
+  lastMessageSenderAccountType: string | null;
 }
 
 /**
@@ -72,6 +75,7 @@ async function fanOutChannelInboxUpdate(
           lastMessageAt: input.lastMessageAt,
           lastMessagePreview: input.lastMessagePreview,
           lastMessageSender: input.lastMessageSender,
+          lastMessageSenderAccountType: input.lastMessageSenderAccountType,
         })
       )
   );
@@ -248,6 +252,15 @@ export async function POST(req: Request, { params }: { params: Promise<{ pageId:
   }
   const attachments = parsedAttachments.attachments;
 
+  // Content blocklist: a send attaches stored files by hash without uploading.
+  const blockedAttachments = await refuseBlockedAttachments({
+    fileIds: attachments.map((a) => a.fileId),
+    request: req,
+    userId,
+    details: { targetType: 'page', targetId: pageId },
+  });
+  if (blockedAttachments) return blockedAttachments;
+
   const messageContent = typeof content === 'string' ? content : '';
   const parentId = typeof rawParentId === 'string' ? rawParentId.trim() : '';
   const quotedMessageId = typeof rawQuotedMessageId === 'string' ? rawQuotedMessageId.trim() : '';
@@ -401,6 +414,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ pageId:
           replyWithRelations?.user?.name ||
           'Member',
       };
+      // The inbox marks an agent sender (Phase 2c); an AI page persona is not a user account.
+      const replySenderAccountType = replyWithRelations?.aiMeta?.senderName
+        ? null
+        : replyWithRelations?.user?.accountType ?? null;
       const replyCreatedAt = result.lastReplyAt.toISOString();
 
       const followers = await channelMessageRepository.listChannelThreadFollowers(result.rootId);
@@ -479,6 +496,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ pageId:
               lastMessageAt: replyCreatedAt,
               lastMessagePreview: replyPreview,
               lastMessageSender: replySender.name,
+              lastMessageSenderAccountType: replySenderAccountType,
             })
           )
         );
@@ -505,6 +523,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ pageId:
             : replyCreatedAt,
           lastMessagePreview: mirrorPreview,
           lastMessageSender: replySender.name,
+          lastMessageSenderAccountType: replySenderAccountType,
         });
       }
 
@@ -657,6 +676,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ pageId:
         lastMessageAt: newMessage?.createdAt?.toISOString() || new Date().toISOString(),
         lastMessagePreview: messagePreview,
         lastMessageSender: newMessage?.aiMeta?.senderName || newMessage?.user?.name || undefined,
+        lastMessageSenderAccountType: newMessage?.aiMeta?.senderName ? null : newMessage?.user?.accountType ?? null,
       });
 
       await notifyMentionedUsers({

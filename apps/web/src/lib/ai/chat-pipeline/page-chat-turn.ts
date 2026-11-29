@@ -74,6 +74,7 @@ import { actorFromAuth } from '../../auth/request-actor';
  * other.
  */
 import { ConversationHistoryDeletedError } from '@/lib/repositories/resolve-or-create-conversation';
+import { userMessageSaveRefusal } from './user-message-save-refusal';
 // Mention-notification RECIPIENTS are an audience (third parties), so they resolve through getUsersWhoCanViewPage.
 import { getUsersWhoCanViewPage } from '@pagespace/lib/permissions/permissions';
 import { getActorInfo } from '@pagespace/lib/monitoring/activity-logger';
@@ -119,7 +120,7 @@ import { shouldExposeImageGen } from '@/lib/ai/core/image-gen-access';
 import { DEFAULT_IMAGE_MODEL } from '@/lib/ai/core/model-capabilities';
 import { getPageTreeContext } from '@/lib/ai/core/page-tree-context';
 import { getModelCapabilities } from '@/lib/ai/core/model-capabilities';
-import { guardReadPageToolForVision } from '@/lib/ai/tools/read-page-vision-output';
+import { guardToolResultMedia } from '@/lib/ai/tools/tool-media-guard';
 import { convertMCPToolsToAISDKSchemas, parseMCPToolName, sanitizeToolNamesForProvider } from '@/lib/ai/core/mcp-tool-converter';
 import { getUserPersonalization } from '@/lib/ai/core/personalization-utils';
 import { applyToolExposureMode, ALWAYS_UPFRONT_TOOLS } from '@/lib/ai/tools/tool-exposure';
@@ -166,7 +167,7 @@ import { locationContextToPageContext, pageContextToLocationContext } from '@/li
 import type { LocationContext } from '@/lib/ai/shared/chat-types';
 import type { ContextRef } from '@/lib/ai/shared/buildContextRef';
 import { validateUserMessageFileParts, hasFileParts } from '@/lib/ai/core/validate-image-parts';
-import { hasVisionCapability } from '@/lib/ai/core/model-capabilities';
+import { hasVisionCapability, getToolMediaCapabilities } from '@/lib/ai/core/model-capabilities';
 import { conversationRepository } from '@/lib/repositories/conversation-repository';
 import { deriveConversationTitle } from '@/lib/repositories/derive-conversation-title';
 
@@ -1064,9 +1065,8 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
             .catch((err) => loggers.ai.error('AI Chat: Failed to expand mentions', err as Error));
         }
       } catch (error) {
-        if (error instanceof ConversationHistoryDeletedError) {
-          return NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
-        }
+        const refusal = userMessageSaveRefusal(error);
+        if (refusal) return refusal;
         loggers.ai.error('AI Chat API: Failed to save user message', error as Error);
         return NextResponse.json({
           error: 'Failed to save message to database',
@@ -1655,12 +1655,10 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     // earlier turn when the model had vision) being re-embedded as an image when
     // convertToModelMessages re-converts history for a model that no longer has
     // vision. Must run before prepareHistoryForModel/finishModelRequest below.
-    if (filteredTools.read_page) {
-      filteredTools = {
-        ...filteredTools,
-        read_page: guardReadPageToolForVision(filteredTools.read_page, hasVisionCapability(resolvedModelName ?? currentModel)),
-      };
-    }
+    filteredTools = guardToolResultMedia(
+      filteredTools,
+      getToolMediaCapabilities(resolvedModelName ?? currentModel, currentProvider),
+    );
 
     // Build system prompt BEFORE history loading so its token estimate is
     // available for prepareConversationContext's context-window budget math.
@@ -1956,6 +1954,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
       messageId: serverAssistantMessageId!,
       userId: userId!,
       displayName,
+      accountType: user?.accountType,
       browserSessionId,
       streamId,
       isShared: isConversationShared,

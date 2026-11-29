@@ -252,7 +252,7 @@ describe('binding a session to an environment', () => {
     // this falls out of the same comparison with no branch of its own. Leaf D
     // relaxed that comparison for LOCAL envs only, where [D-6]'s owner-only
     // bind gate is the ownership check; the database CHECK that used to say
-    // the same thing is gone (0382), so this service-level refusal is now the
+    // the same thing is gone (0393), so this service-level refusal is now the
     // whole of the guarantee for this substrate.
     const envId = await seedEnv();
     expect(await trySpawn({ envId, driveId: null })).toEqual({ ok: false, reason: 'env_not_found' });
@@ -609,7 +609,7 @@ describe('the database\'s own guard', () => {
   });
 
   it('should ACCEPT an env-bound session with no drive — the CHECK is gone, and the guarantee moved to spawnAgentSession (leaf D)', async () => {
-    // `agent_workspaces_env_needs_drive_check` was dropped in 0382 so a
+    // `agent_workspaces_env_needs_drive_check` was dropped in 0393 so a
     // driveless global-assistant session can bind the user's OWN machine,
     // where [D-6]'s owner-only bind gate is the real ownership check. The
     // database no longer forbids the shape; `spawnAgentSession` is what

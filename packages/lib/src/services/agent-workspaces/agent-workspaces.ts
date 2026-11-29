@@ -126,7 +126,7 @@ export type SpawnAgentSessionResult =
  * rather than introducing a new ownership one ([D-4]).
  *
  * The database CHECK that used to say the same thing
- * (`agent_workspaces_env_needs_drive_check`) is dropped in migration 0382 for
+ * (`agent_workspaces_env_needs_drive_check`) is dropped in migration 0393 for
  * this reason; its schema docblock records where the guarantee now lives, which
  * is here.
  *

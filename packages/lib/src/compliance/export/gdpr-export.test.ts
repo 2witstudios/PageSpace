@@ -21,6 +21,7 @@ const { mockTable } = vi.hoisted(() => {
     timezone: `${name}.timezone`,
     createdAt: `${name}.createdAt`,
     updatedAt: `${name}.updatedAt`,
+    accountType: `${name}.accountType`,
     slug: `${name}.slug`,
     ownerId: `${name}.ownerId`,
     role: `${name}.role`,
@@ -102,6 +103,7 @@ vi.mock('@pagespace/db/schema/drive-envs', () => ({ driveEnvs: mockTable('driveE
 vi.mock('@pagespace/db/schema/drive-env-local', () => ({ driveEnvLocal: mockTable('driveEnvLocal') }));
 vi.mock('@pagespace/db/schema/drive-env-grant-audit', () => ({ driveEnvGrantAudit: mockTable('driveEnvGrantAudit') }));
 vi.mock('@pagespace/db/schema/drive-env-approvals', () => ({ driveEnvApprovals: mockTable('driveEnvApprovals') }));
+vi.mock('@pagespace/db/schema/agent-identities', () => ({ agentIdentities: mockTable('agentIdentities') }));
 vi.mock('@pagespace/db/schema/core', () => ({
   drives: mockTable('drives'),
   pages: mockTable('pages'),
@@ -241,6 +243,14 @@ describe('collectUserProfile', () => {
     const result = await collectUserProfile(db as never, 'user-1');
 
     expect(result).toEqual(profile);
+  });
+
+  it('given any account, should select accountType into the profile (ADR 0008 Decision 1)', async () => {
+    const db = createLimitDb([{ id: 'agent-1', accountType: 'agent' }]);
+
+    await collectUserProfile(db as never, 'agent-1');
+
+    expect(db.select).toHaveBeenCalledWith(expect.objectContaining({ accountType: 'users.accountType' }));
   });
 
   it('given_userDoesNotExist_returnsNull', async () => {
@@ -993,6 +1003,8 @@ describe('collectAllUserData', () => {
     expect(Array.isArray(result!.localEnvironments)).toBe(true);
     expect(Array.isArray(result!.localEnvironmentActivity)).toBe(true);
     expect(Array.isArray(result!.localEnvironmentApprovals)).toBe(true);
+    // An agent account's own identity row (ADR 0008), secrets withheld.
+    expect(Array.isArray(result!.agentIdentity)).toBe(true);
     expect(result!.personalization).toBeNull();
   });
 });

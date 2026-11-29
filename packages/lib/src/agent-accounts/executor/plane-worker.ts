@@ -36,6 +36,12 @@ import { createPinnedHttpsClient, DEFAULT_PINNED_HTTPS_LIMITS } from './pinned-h
 import { createHttpRequestExecutor } from './http-request-executor';
 import { createPlaneRequestHandler } from './plane-http-adapter';
 import { sweepOrphanedRefs } from './plane-orphan-sweep-worker';
+import { hmacSha3_256 } from './plane-crypto';
+import { OAUTH_PROVIDER_ENDPOINTS } from '../refresh/oauth-provider-endpoints';
+import { AGENT_ACCOUNT_OPERATIONS } from '../registry/google-operations';
+import { createPlaneRefreshWorker } from './plane-refresh';
+import { createSshClient } from './ssh-client';
+import { createSshCommandExecutor } from './ssh-command-executor';
 
 const sha3: HashBytes = (bytes) => createHash('sha3-256').update(bytes).digest('hex');
 const sha256: HashBytes = (bytes) => createHash('sha256').update(bytes).digest('hex');
@@ -51,6 +57,7 @@ const MAX_RELEASED_BODY_BYTES = 256 * 1024;
 const DNS_TIMEOUT_MS = 5_000;
 const ORPHAN_SWEEP_INTERVAL_MS = 30 * 60_000;
 
+
 export async function startCredentialPlane({ config }: { readonly config: PlaneConfig }): Promise<Server> {
   const metadataPool = new Pool({ connectionString: config.metadataDatabaseUrl });
   const metadata = createPlaneMetadataRepository({ pool: metadataPool as never });
@@ -63,11 +70,39 @@ export async function startCredentialPlane({ config }: { readonly config: PlaneC
     resolveCredentials: (input) => provisioner.credentialsFor(input),
     hash: sha3,
     writeDigestKey: config.writeDigestKey,
-    hmac: (key, bytes) => createHmac('sha3-256', key).update(bytes).digest('hex'),
+    // Never createHmac('sha3-256'): Bun, the plane's runtime, rejects that digest (plane-crypto.ts).
+    hmac: hmacSha3_256,
     now: () => Date.now(),
     consentPublicKey: config.consentPublicKey ?? new Uint8Array(0),
     verify: verifyEd25519,
     consentLedger: createConsentLedgerRepository({ pool: metadataPool }),
+  });
+  const usage = createUsageLedgerRepository({ pool: metadataPool });
+  const network = createPinnedHttpsClient({
+    // DNS gets its own deadline: the pinned client's timer starts only at connect (review HIGH-2).
+    resolveHost: async (hostname) => {
+      const answers = await Promise.race([
+        lookup(hostname, { all: true, verbatim: true }),
+        new Promise<never>((_, reject) => setTimeout(() => reject(new Error('dns timeout')), DNS_TIMEOUT_MS)),
+      ]);
+      return answers.map((answer) => ({ address: answer.address, family: answer.family === 6 ? 6 : 4 }));
+    },
+    isPublic: isPublicIp,
+    limits: DEFAULT_PINNED_HTTPS_LIMITS,
+  });
+  const refresh = createPlaneRefreshWorker({
+    store,
+    metadata,
+    advisoryLockPool: metadata.advisoryLockPool,
+    metadataPool,
+    provisioner,
+    accounts: createAgentAccountRepository({ db }),
+    network,
+    endpoints: OAUTH_PROVIDER_ENDPOINTS,
+    clientFor: (providerSlug) => config.oauthClients[providerSlug] ?? null,
+    presenterKeyId: config.presenterKeyId,
+    hash: sha3,
+    now: () => Date.now(),
   });
   const executor = createHttpRequestExecutor({
     store,
@@ -76,20 +111,10 @@ export async function startCredentialPlane({ config }: { readonly config: PlaneC
     grantGate: createGrantGate({ replayStore: createReplayStoreRepository({ db }) }),
     audited: createAuditedExecutor({ auditRepository: createAgentAccountAuditRepository({ appendPath: createSecurityAuditRepository({ db }) }), hash: sha3 }),
     planeScope: (ref) => metadata.read(ref).then((facts) => facts?.scope ?? null),
-    usage: createUsageLedgerRepository({ pool: metadataPool }),
-    network: createPinnedHttpsClient({
-      // DNS gets its own deadline: the pinned client's timer starts only at connect (review HIGH-2).
-      resolveHost: async (hostname) => {
-        const answers = await Promise.race([
-          lookup(hostname, { all: true, verbatim: true }),
-          new Promise<never>((_, reject) => setTimeout(() => reject(new Error('dns timeout')), DNS_TIMEOUT_MS)),
-        ]);
-        return answers.map((answer) => ({ address: answer.address, family: answer.family === 6 ? 6 : 4 }));
-      },
-      isPublic: isPublicIp,
-      limits: DEFAULT_PINNED_HTTPS_LIMITS,
-    }),
-    registry: [],
+    usage,
+    refresh,
+    network,
+    registry: AGENT_ACCOUNT_OPERATIONS,
     issuerPublicKey: config.authorityPublicKey,
     presenterKeyId: config.presenterKeyId,
     verify: verifyEd25519,
@@ -99,12 +124,41 @@ export async function startCredentialPlane({ config }: { readonly config: PlaneC
     rotationGraceMs: 300_000,
     maxReleasedBodyBytes: MAX_RELEASED_BODY_BYTES,
   });
+  const resolveHost = async (hostname: string) => {
+    const answers = await Promise.race([
+      lookup(hostname, { all: true, verbatim: true }),
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error('dns timeout')), DNS_TIMEOUT_MS)),
+    ]);
+    return answers.map((answer) => ({ address: answer.address, family: answer.family === 6 ? (6 as const) : (4 as const) }));
+  };
+  // SSH reaches public addresses only: the plane sits on Fly's private network.
+  const sshClient = createSshClient({ resolveHost, isPublic: isPublicIp });
+  const sshExecutor = createSshCommandExecutor({
+    store,
+    provisioner,
+    accounts: createAgentAccountRepository({ db }),
+    grantGate: createGrantGate({ replayStore: createReplayStoreRepository({ db }) }),
+    audited: createAuditedExecutor({ auditRepository: createAgentAccountAuditRepository({ appendPath: createSecurityAuditRepository({ db }) }), hash: sha3 }),
+    ssh: sshClient,
+    planeScope: (ref) => metadata.read(ref).then((facts) => facts?.scope ?? null),
+    usage,
+    issuerPublicKey: config.authorityPublicKey,
+    presenterKeyId: config.presenterKeyId,
+    verify: verifyEd25519,
+    hash: sha3,
+    sha256,
+    now: () => Date.now(),
+    rotationGraceMs: 300_000,
+  });
   const server = createServer(
     createPlaneRequestHandler({
       secret: config.serviceSecret,
       store,
+      usage,
+      oauth: { endpoints: OAUTH_PROVIDER_ENDPOINTS, clientFor: (providerSlug) => config.oauthClients[providerSlug] ?? null, network },
       provisioner,
       executor,
+      ssh: { client: sshClient, executor: sshExecutor },
       hmac: (key, text) => createHmac('sha256', key).update(text).digest('hex'),
       sha256,
       now: () => Date.now(),

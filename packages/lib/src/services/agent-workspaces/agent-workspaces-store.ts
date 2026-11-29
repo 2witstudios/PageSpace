@@ -89,7 +89,7 @@ export interface NewAgentSessionInput {
    * that the actor may bind it, is `spawnAgentSession`'s check: the owner-only
    * `gateLocalEnvBind` for a local env, `env.driveId === driveId` for every
    * other substrate. There is no database backstop under the drive half any
-   * more (`agent_workspaces_env_needs_drive_check` was dropped in 0382 so a
+   * more (`agent_workspaces_env_needs_drive_check` was dropped in 0393 so a
    * driveless global-assistant session can bind the user's own machine — see
    * the schema docblock where it used to live).
    */

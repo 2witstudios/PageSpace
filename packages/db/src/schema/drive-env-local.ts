@@ -38,7 +38,7 @@ export { DRIVE_ENV_SUBSTRATES };
  *   is driven by its OWNER only ([D-6], invariant 13) — the enrolling user
  *   binds, approves, stops and edits policy; drive admins keep Delete and
  *   Revoke and never get Bind. The values that would have widened it
- *   (`admins`, `members`) were REMOVED from the CHECK in 0291 rather than
+ *   (`admins`, `members`) were REMOVED from the CHECK in 0393 rather than
  *   hidden, so the row cannot hold them; the pure gate is `decideBind` in
  *   `env-bridge`, which denies any other value as drift.
  * - **Stop is a stamp, not a deletion.** `pausedAt` (GA wave 3) pauses the

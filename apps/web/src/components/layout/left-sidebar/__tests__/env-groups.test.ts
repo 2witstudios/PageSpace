@@ -4,7 +4,7 @@
  * listing's own name order.
  */
 import { describe, it, expect } from 'vitest';
-import { partitionSessionsByEnv } from '../env-groups';
+import { partitionSessionsByEnv, splitPreviousSessions } from '../env-groups';
 import type { DriveEnvDTO } from '@pagespace/lib/drive-envs/env-contract';
 
 type SpriteEnvDTO = Extract<DriveEnvDTO, { substrate: 'sprite' }>;
@@ -15,6 +15,7 @@ const env = (over: Partial<SpriteEnvDTO> & { id: string; name: string }): DriveE
   substrate: 'sprite',
   status: 'none',
   visibleToGlobalAssistant: false,
+  isHome: false,
   createdAt: '2026-08-01T00:00:00.000Z',
   ...over,
 });
@@ -23,7 +24,7 @@ const session = (workspaceId: string, envId: string | null) => ({ workspaceId, e
 
 describe('partitionSessionsByEnv — the substrate rides along', () => {
   it('given a local env, should carry substrate local on its group so the row can withhold Sprite-only actions; an orphan carries null', () => {
-    const local: DriveEnvDTO = { id: 'env-l', driveId: 'drive-1', name: 'mac', substrate: 'local', status: 'disconnected', label: 'jono-macstudio', enrolled: false, serverPolicy: { ops: ['fs_read', 'fs_write'], checkpoint: false }, ownerId: 'user-owner', capabilities: null, paused: false, visibleToGlobalAssistant: false, createdAt: '2026-08-01T00:00:00.000Z' };
+    const local: DriveEnvDTO = { id: 'env-l', driveId: 'drive-1', name: 'mac', substrate: 'local', status: 'disconnected', label: 'jono-macstudio', enrolled: false, isHome: false, serverPolicy: { ops: ['fs_read', 'fs_write'], checkpoint: false }, ownerId: 'user-owner', capabilities: null, paused: false, visibleToGlobalAssistant: false, createdAt: '2026-08-01T00:00:00.000Z' };
     const r = partitionSessionsByEnv([session('x', 'env-ghost')], [env({ id: 'env-s', name: 'cloud' }), local]);
     expect(r.envGroups.map((g) => [g.envId, g.substrate])).toEqual([
       ['env-s', 'sprite'],
@@ -33,7 +34,7 @@ describe('partitionSessionsByEnv — the substrate rides along', () => {
   });
 
   it('given a local env, should carry its machine label and enrollment fact; a Sprite env and an orphan carry null for both', () => {
-    const local: DriveEnvDTO = { id: 'env-l', driveId: 'drive-1', name: 'mac', substrate: 'local', status: 'disconnected', label: 'jono-macstudio', enrolled: false, serverPolicy: { ops: ['fs_read', 'fs_write'], checkpoint: false }, ownerId: 'user-owner', capabilities: null, paused: false, visibleToGlobalAssistant: false, createdAt: '2026-08-01T00:00:00.000Z' };
+    const local: DriveEnvDTO = { id: 'env-l', driveId: 'drive-1', name: 'mac', substrate: 'local', status: 'disconnected', label: 'jono-macstudio', enrolled: false, isHome: false, serverPolicy: { ops: ['fs_read', 'fs_write'], checkpoint: false }, ownerId: 'user-owner', capabilities: null, paused: false, visibleToGlobalAssistant: false, createdAt: '2026-08-01T00:00:00.000Z' };
     const r = partitionSessionsByEnv([session('x', 'env-ghost')], [env({ id: 'env-s', name: 'cloud' }), local]);
     expect(r.envGroups.map((g) => [g.envId, g.machineLabel, g.enrolled])).toEqual([
       ['env-s', null, null],
@@ -83,11 +84,29 @@ describe('partitionSessionsByEnv', () => {
 });
 
 describe('ownerId — who sees the activity panel (GA wave 3)', () => {
-  const sprite: DriveEnvDTO = { id: 'env-s', driveId: 'drive-1', name: 'cloud', substrate: 'sprite', status: 'none', visibleToGlobalAssistant: false, createdAt: '2026-08-01T00:00:00.000Z' };
-  const local: DriveEnvDTO = { id: 'env-l', driveId: 'drive-1', name: 'mac', substrate: 'local', status: 'connected', label: 'm', enrolled: true, serverPolicy: { ops: [], checkpoint: false }, ownerId: 'user-owner', capabilities: null, paused: false, visibleToGlobalAssistant: false, createdAt: '2026-08-01T00:00:00.000Z' };
+  const sprite: DriveEnvDTO = { id: 'env-s', driveId: 'drive-1', name: 'cloud', substrate: 'sprite', status: 'none', isHome: false, visibleToGlobalAssistant: false, createdAt: '2026-08-01T00:00:00.000Z' };
+  const local: DriveEnvDTO = { id: 'env-l', driveId: 'drive-1', name: 'mac', substrate: 'local', status: 'connected', label: 'm', enrolled: true, isHome: false, serverPolicy: { ops: [], checkpoint: false }, ownerId: 'user-owner', capabilities: null, paused: false, visibleToGlobalAssistant: false, createdAt: '2026-08-01T00:00:00.000Z' };
 
   it('carries a LOCAL env\'s ownerId onto its group and null for a Sprite env and an orphan', () => {
     const { envGroups } = partitionSessionsByEnv([{ id: 's', envId: 'env-ghost' }], [sprite, local]);
     expect(envGroups.map((g) => [g.envId, g.ownerId])).toEqual([[ 'env-s', null ], [ 'env-l', 'user-owner' ], [ 'env-ghost', null ]]);
+  });
+});
+
+describe('splitPreviousSessions — the ephemeral sessions from before Home', () => {
+  const home = env({ id: 'env-home', name: 'Home', isHome: true, createdAt: '2026-11-01T00:00:00.000Z' });
+  const loose = (workspaceId: string, createdAt: string) => ({ workspaceId, envId: null, createdAt });
+
+  it('given a drive with no Home env, should leave every loose session current — "previous" only means something once Home exists', () => {
+    const r = splitPreviousSessions([loose('a', '2026-10-01T00:00:00.000Z')], [env({ id: 'env-s', name: 'dev' })]);
+    expect(r).toEqual({ current: [loose('a', '2026-10-01T00:00:00.000Z')], previous: [] });
+  });
+
+  it('given a Home env, should file the ephemeral sessions created BEFORE it as previous and keep later ones (an explicit "New sandbox") current', () => {
+    const old = loose('old', '2026-10-01T00:00:00.000Z');
+    const fresh = loose('fresh', '2026-11-02T00:00:00.000Z');
+    const r = splitPreviousSessions([old, fresh], [home]);
+    expect(r.previous).toEqual([old]);
+    expect(r.current).toEqual([fresh]);
   });
 });
