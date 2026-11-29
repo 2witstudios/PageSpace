@@ -90,7 +90,7 @@ ENV SENTRY_PROJECT=$SENTRY_PROJECT
 ENV NEXT_TELEMETRY_DISABLED=1
 
 # Build dependent packages first (db + lib must compile before web)
-RUN bun run --filter '@pagespace/db' build && bun run --filter '@pagespace/lib' build && bun run --filter '@pagespace/editor' build && bun run --filter '@pagespace/browser-worker' build
+RUN bun run --filter '@pagespace/db' build && bun run --filter '@pagespace/lib' build && bun run --filter '@pagespace/editor' build && bun run --filter '@pagespace/browser-worker' build && bun run --filter '@pagespace/browser-worker' build:sprite-bundle
 
 # Build with development env to ensure Tailwind v4 processes correctly.
 # Next's production build of apps/web peaks just under Node's ~4GB default heap and
@@ -121,6 +121,8 @@ RUN mkdir -p /app/apps/web/.next/cache && chown -R node:node /app/apps/web/.next
 COPY --from=builder /app/apps/web/.next/standalone .
 COPY --from=builder /app/apps/web/.next/static ./apps/web/.next/static
 COPY --from=builder /app/apps/web/public ./apps/web/public
+# The browser worker as one file, shipped into an agent's Sprite on first use (BROWSER_SUBSTRATE=sprites).
+COPY --from=builder /app/packages/browser-worker/dist-sprite ./browser-worker-sprite
 
 USER node
 

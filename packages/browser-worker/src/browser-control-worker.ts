@@ -69,6 +69,8 @@ export type BrowserControlWorkerOptions = {
   readonly idleShutdownMs?: number;
   /** Called once the worker has shut itself down for idleness. */
   readonly onExpire?: () => void;
+  /** Called after each accepted instruction (a substrate's liveness heartbeat). Must not throw. */
+  readonly onInstructed?: () => void;
   readonly operationDeadlineMs?: number;
 };
 
@@ -123,6 +125,7 @@ export const startBrowserControlWorker = async ({
   egress,
   idleShutdownMs = 15 * 60 * 1000,
   onExpire,
+  onInstructed,
   operationDeadlineMs = OPERATION_DEADLINE_MS,
 }: BrowserControlWorkerOptions): Promise<BrowserControlWorker> => {
   const controlKey = importControlKey(controlPublicKey);
@@ -279,6 +282,7 @@ export const startBrowserControlWorker = async ({
     if (!verdict.ok) return { status: 401, body: { error: verdict.reason } };
     seenNonces.set(verdict.claims.nonce, verdict.claims.exp);
     lastInstructedAt = now;
+    onInstructed?.();
 
     const { actor, command } = verdict.claims;
     switch (command.type) {
@@ -322,7 +326,10 @@ export const startBrowserControlWorker = async ({
   const server = createServer((req, res) => {
     if (req.method === 'GET' && req.url === '/healthz') {
       req.resume();
-      return respond(res, { status: 200, body: { ok: true } });
+      // Which session this worker serves and how long since it was last
+      // instructed: what lets a substrate that keeps machines tell a slot in
+      // use from one it may reclaim (`decide-browser-slot.ts`).
+      return respond(res, { status: 200, body: { ok: true, sessionId, idleMs: Math.max(0, clock() - lastInstructedAt) } });
     }
     if (req.method !== 'POST' || req.url !== '/control') {
       req.resume();

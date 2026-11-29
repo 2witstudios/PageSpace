@@ -22,3 +22,19 @@ export const deriveBrowserSessionId = ({ tenantId, ownerId, agentId, conversatio
     .update(JSON.stringify(['browser-session:v1', tenantId, ownerId, agentId, conversationId]))
     .digest('hex')
     .slice(0, ID_HEX_LENGTH)}`;
+
+export type BrowserMachineCoordinates = Omit<BrowserSessionCoordinates, 'conversationId'>;
+
+/**
+ * The id of the machine(s) a (tenant, owner, agent) runs its browser
+ * sessions on. A substrate that keeps machines between sessions (Sprites)
+ * keys them by this, so an agent's sessions reuse its own installed browser
+ * and never another principal's: a different agent or owner is a different
+ * machine. The conversation is deliberately absent — sessions of one agent
+ * share the machine, never a profile.
+ */
+export const deriveBrowserMachineId = ({ tenantId, ownerId, agentId }: BrowserMachineCoordinates): string =>
+  `bwm_${createHash('sha256')
+    .update(JSON.stringify(['browser-machine:v1', tenantId, ownerId, agentId]))
+    .digest('hex')
+    .slice(0, ID_HEX_LENGTH)}`;

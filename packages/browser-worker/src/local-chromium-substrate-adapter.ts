@@ -16,7 +16,7 @@ import { spawn } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import type { BrowserSessionShape, BrowserSessionSpec, BrowserSubstrate, ProvisionedBrowserSession, WorkerRequest, WorkerResponse } from './browser-substrate.ts';
+import type { BrowserSessionKey, BrowserSessionShape, BrowserSessionSpec, BrowserSubstrate, ProvisionedBrowserSession, WorkerRequest, WorkerResponse } from './browser-substrate.ts';
 
 export type LocalWorkerProcess = {
   readonly url: string;
@@ -133,12 +133,12 @@ export const createLocalChromiumSubstrate = ({
     }
   };
 
-  const find = async (sessionId: string): Promise<ProvisionedBrowserSession | null> => {
+  const find = async ({ sessionId }: BrowserSessionKey): Promise<ProvisionedBrowserSession | null> => {
     const entry = sessions.get(sessionId);
     return entry === undefined ? null : (await entry.catch(() => null))?.session ?? null;
   };
 
-  const destroy = async (sessionId: string): Promise<void> => {
+  const destroy = async ({ sessionId }: BrowserSessionKey): Promise<void> => {
     const entry = sessions.get(sessionId);
     sessions.delete(sessionId);
     const started = entry === undefined ? null : await entry.catch(() => null);

@@ -4,16 +4,20 @@
  * agent, but its compute is recorded under and capped against `actorId` — the person whose turn
  * this is (`ctx.userId`) — never the session owner.
  */
-import { deriveBrowserSessionId } from '@pagespace/browser-worker/derive-browser-session-id';
+import { deriveBrowserMachineId, deriveBrowserSessionId } from '@pagespace/browser-worker/derive-browser-session-id';
 import type { SandboxActorContext } from '@pagespace/lib/services/sandbox/tool-runners';
 import type { BrowserBilling } from './browser-metering-adapter';
 
-export function browserSessionFor(ctx: Pick<SandboxActorContext, 'userId' | 'tenantId' | 'driveId' | 'ownerId' | 'conversationId' | 'agentPageId' | 'automationRef'>): { sessionId: string; agentId: string; billing: BrowserBilling } {
+export function browserSessionFor(ctx: Pick<SandboxActorContext, 'userId' | 'tenantId' | 'driveId' | 'ownerId' | 'conversationId' | 'agentPageId' | 'automationRef'>): { sessionId: string; machineId: string; agentId: string; billing: BrowserBilling } {
   const ownerId = ctx.ownerId ?? ctx.userId;
   const agentId = ctx.agentPageId ?? `global:${ctx.userId}`;
   const sessionId = deriveBrowserSessionId({ tenantId: ctx.tenantId, ownerId, agentId, conversationId: ctx.conversationId });
+  // The agent's browser machine is keyed like its session minus the conversation: one agent's
+  // conversations reuse its installed browser, never another principal's.
+  const machineId = deriveBrowserMachineId({ tenantId: ctx.tenantId, ownerId, agentId });
   return {
     sessionId,
+    machineId,
     agentId,
     billing: { driveId: ctx.driveId ?? null, ownerId, actorId: ctx.userId, agentPageId: ctx.agentPageId ?? null, conversationId: ctx.conversationId, automationRef: ctx.automationRef ?? null },
   };
