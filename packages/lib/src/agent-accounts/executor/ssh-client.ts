@@ -64,9 +64,39 @@ const sha256Base64 = (bytes: Uint8Array) => createHash('sha256').update(bytes).d
 const fingerprintOf = (key: Buffer) => sshFingerprintOf({ publicKeyBlob: new Uint8Array(key), sha256Base64 });
 
 /** An OpenSSH ed25519 key pair generated in the plane (the private half never leaves it). */
-export function generateSshKeyPair(comment: string): { readonly privateKey: string; readonly publicKey: string } {
+export type SshKeyPair = { readonly privateKey: string; readonly publicKey: string };
+
+/** At most this many draws before giving up: a bad draw is ~1 in 200, so 8 in a row is not chance. */
+export const SSH_KEYGEN_ATTEMPTS = 8;
+
+/**
+ * Does this pair actually work: the private half parses, its public half is the
+ * one we would hand out, and it signs something the public half verifies?
+ * ssh2's own generator emits an OpenSSH private key that ssh2 itself rejects
+ * ("Malformed OpenSSH private key") about once in 200 draws; stored, that
+ * account could never connect.
+ */
+export function isUsableSshKeyPair(pair: SshKeyPair): boolean {
+  const priv = utils.parseKey(pair.privateKey);
+  const pub = utils.parseKey(pair.publicKey);
+  if (priv instanceof Error || Array.isArray(priv) || pub instanceof Error || Array.isArray(pub)) return false;
+  if (!priv.isPrivateKey() || !priv.getPublicSSH().equals(pub.getPublicSSH())) return false;
+  const probe = Buffer.from('pagespace-ssh-keygen-probe');
+  const signature = priv.sign(probe);
+  return !(signature instanceof Error) && pub.verify(probe, signature) === true;
+}
+
+const drawSshKeyPair = (comment: string): SshKeyPair => {
   const pair = utils.generateKeyPairSync('ed25519', { comment });
   return { privateKey: pair.private, publicKey: pair.public.trim() };
+};
+
+export function generateSshKeyPair(comment: string, draw: (comment: string) => SshKeyPair = drawSshKeyPair): SshKeyPair {
+  for (let attempt = 0; attempt < SSH_KEYGEN_ATTEMPTS; attempt++) {
+    const pair = draw(comment);
+    if (isUsableSshKeyPair(pair)) return pair;
+  }
+  throw new Error('SSH key generation produced no usable key pair');
 }
 
 export function createSshClient({

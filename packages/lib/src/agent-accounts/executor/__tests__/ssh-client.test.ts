@@ -10,7 +10,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { createServer as createTcpServer, type AddressInfo } from 'node:net';
 import { Server, utils, type AuthContext, type Connection } from 'ssh2';
-import { createSshClient, generateSshKeyPair } from '../ssh-client';
+import { createSshClient, generateSshKeyPair, isUsableSshKeyPair, SSH_KEYGEN_ATTEMPTS, type SshKeyPair } from '../ssh-client';
 import { sshFingerprintOf } from '../../ssh/ssh-command';
 
 const hostPair = generateSshKeyPair('host');
@@ -115,4 +115,27 @@ describe('createSshClient', () => {
     rude.close();
     expect(probe.ok).toBe(false);
   }, 20_000);
+});
+
+describe('generateSshKeyPair', () => {
+  it('given ssh2 occasionally emitting a private key it cannot parse back, should only ever return pairs that parse, match and sign', () => {
+    // ssh2's own generator fails ~1 in 200; 1,000 draws all usable is what an account needs.
+    const pairs = Array.from({ length: 1_000 }, (_, i) => generateSshKeyPair(`k${i}`));
+    expect(pairs.filter((pair) => !isUsableSshKeyPair(pair))).toEqual([]);
+  });
+
+  it('given a draw that yields an unusable pair first, should draw again and return the usable one', () => {
+    const good = generateSshKeyPair('good');
+    const draws: SshKeyPair[] = [{ privateKey: '-----BEGIN OPENSSH PRIVATE KEY-----\nAAAA\n-----END OPENSSH PRIVATE KEY-----', publicKey: good.publicKey }, { privateKey: good.privateKey, publicKey: generateSshKeyPair('other').publicKey }, good];
+    let calls = 0;
+    expect(generateSshKeyPair('agent', () => draws[calls++]!)).toEqual(good);
+    expect(calls).toBe(3);
+  });
+
+  it('given a draw that never yields a usable pair, should throw after a bounded number of draws rather than store a broken key', () => {
+    let calls = 0;
+    const broken = () => (calls++, { privateKey: 'nope', publicKey: 'nope' });
+    expect(() => generateSshKeyPair('agent', broken)).toThrow('no usable key pair');
+    expect(calls).toBe(SSH_KEYGEN_ATTEMPTS);
+  });
 });
