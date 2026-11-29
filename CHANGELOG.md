@@ -5,6 +5,10 @@ All notable user-facing changes to PageSpace are documented here. Format follows
 
 ## [Unreleased]
 
+- **The PageSpace CLI 1.13.0 lets your own computer be a PageSpace environment.** `pagespace env enroll`, `env connect`, `env disconnect`, `env policy` and `env owner-keys` bind a machine to a local Environment and serve your agents' file and command requests from it. This needs a server with Local Environments, which pagespace.ai now is. Update with `npm i -g @pagespace/cli@latest`.
+  - **A CLI older than 1.13.0 cannot connect.** The bridge protocol changed, so `pagespace env connect` from 1.12.0 or earlier is refused. Update the CLI before you enrol or connect a machine.
+  - **A command your agent runs on your computer is not sandboxed.** It runs as you, with your privileges, and can read and change anything you can. Each program needs your passkey-verified click the first time it runs. Read [what you are agreeing to](https://pagespace.ai/docs/security/local-environments) before you turn on Run commands.
+  - **`pagespace agent claim` keeps waiting through a network blip** instead of giving up with "Polling the claim failed" while the code is still valid.
 - **Local Environments: a connected computer no longer goes quiet for minutes at a time (opt-in).**
   The connection `pagespace env connect` holds is renewed every 10 minutes. PageSpace used to close
   an expired connection only on a 5-minute sweep, and in between it kept sending work to it and
