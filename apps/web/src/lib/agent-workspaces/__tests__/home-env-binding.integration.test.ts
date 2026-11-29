@@ -23,6 +23,7 @@ import { and, eq, isNotNull } from '@pagespace/db/operators';
 import { drives, pages } from '@pagespace/db/schema/core';
 import { agentWorkspaces } from '@pagespace/db/schema/agent-workspaces';
 import { driveEnvs } from '@pagespace/db/schema/drive-envs';
+import { driveEnvLocal } from '@pagespace/db/schema/drive-env-local';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
@@ -164,6 +165,63 @@ describe('auto-created sessions bind to an env (single-sandbox model)', { timeou
 
     expect(results.every((result) => result.ok)).toBe(true);
     expect(await homeEnvsOf(homeDriveId)).toHaveLength(1);
+  });
+
+  // ---------------------------------------------------------------------------
+  // Home (#3015) x the global assistant's reach (#2616). Home is the default
+  // every automatic path lands in; a LOCAL machine is reachable only through an
+  // explicit opaque environmentId. These pin that the two never meet: not even
+  // a local env that is the owner's, in the Home drive, named "Home" and
+  // switched ON for the global assistant becomes Home or receives the session.
+  // ---------------------------------------------------------------------------
+  it('given the owner\'s own LOCAL machine named "Home" in the Home drive, visible to the global assistant, should mint a SPRITE Home beside it and bind the Global Assistant there — never to the machine', async () => {
+    if (!dbAvailable) return;
+    const owner = await factories.createUser();
+    await ensureHomeEnvForOwner(owner.id);
+    const homeDriveId = (await homeDriveIdOf(owner.id)) as string;
+    await db.delete(driveEnvs).where(eq(driveEnvs.driveId, homeDriveId));
+    const now = new Date();
+    const [machine] = await db
+      .insert(driveEnvs)
+      .values({ driveId: homeDriveId, name: 'Home', substrate: 'local', visibleToGlobalAssistant: true, createdBy: owner.id, createdAt: now, updatedAt: now })
+      .returning();
+    await db.insert(driveEnvLocal).values({ envId: machine.id, ownerId: owner.id, label: 'owner-laptop', enrollmentId: `enr_${machine.id}`, machinePublicKey: 'pk', machineKeyFingerprint: 'fp', serverKeyId: 'k1' });
+
+    const ensured = await ensureGlobalSandboxSession(await globalConversation(owner.id), credentialActor(owner.id, null));
+
+    if (!ensured.ok) throw new Error(`ensure failed: ${ensured.reason}`);
+    const homes = await homeEnvsOf(homeDriveId);
+    expect(homes).toHaveLength(1);
+    expect(homes[0]).toMatchObject({ substrate: 'sprite', name: 'Home sandbox', isHome: true });
+    expect(ensured.session.envId).toBe(homes[0].id);
+    expect(ensured.session.envId).not.toBe(machine.id);
+    const [stillMachine] = await db.select().from(driveEnvs).where(eq(driveEnvs.id, machine.id));
+    expect(stillMachine).toMatchObject({ substrate: 'local', isHome: false });
+  });
+
+  it('given the owner\'s visible LOCAL machine and an existing Home, should keep every Global Assistant auto-session on Home — a visible machine is reachable, never the default', async () => {
+    if (!dbAvailable) return;
+    const owner = await factories.createUser();
+    const home = await ensureHomeEnvForOwner(owner.id);
+    if (!home.ok) throw new Error('expected Home');
+    const now = new Date();
+    const [machine] = await db
+      .insert(driveEnvs)
+      .values({ driveId: home.homeDriveId, name: 'laptop', substrate: 'local', visibleToGlobalAssistant: true, createdBy: owner.id, createdAt: now, updatedAt: now })
+      .returning();
+    await db.insert(driveEnvLocal).values({ envId: machine.id, ownerId: owner.id, label: 'owner-laptop', enrollmentId: `enr_${machine.id}`, machinePublicKey: 'pk', machineKeyFingerprint: 'fp', serverKeyId: 'k1' });
+
+    const actor = credentialActor(owner.id, null);
+    const first = await ensureGlobalSandboxSession(await globalConversation(owner.id), actor);
+    const second = await ensureGlobalSandboxSession(await globalConversation(owner.id), actor);
+
+    if (!first.ok || !second.ok) throw new Error('ensure failed');
+    expect([first.session.envId, second.session.envId]).toEqual([home.envId, home.envId]);
+    const onMachine = await db
+      .select({ id: agentWorkspaces.id })
+      .from(agentWorkspaces)
+      .where(eq(agentWorkspaces.envId, machine.id));
+    expect(onMachine).toHaveLength(0);
   });
 
   it('given a page agent with Sandbox on and a defaultEnvId, should bind its auto-session to that env', async () => {

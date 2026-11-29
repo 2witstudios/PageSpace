@@ -187,6 +187,7 @@ describe('isTeardownStillRequested', () => {
       substrate: 'sprite',
       name: 'staging',
       createdBy: null,
+      visibleToGlobalAssistant: false,
       isHome: false,
       spriteKey: null,
       sandboxId: 'pgs-env-1',
