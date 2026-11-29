@@ -206,3 +206,128 @@ describe('the dev scripts', () => {
     }
   });
 });
+
+/**
+ * electron-builder writes every target of a platform into the same output
+ * directory, so two targets that resolve to the same file name silently
+ * overwrite each other — whichever builds last wins. On Windows that was the
+ * portable build overwriting the NSIS installer, while `latest.yml` still
+ * described the installer: every auto-update download failed its sha512/size
+ * check and never reached "Update Ready".
+ *
+ * Resolution follows electron-builder: the target's own block (`nsis`,
+ * `portable`, `dmg`, `appImage`, …), then the platform block, then the
+ * top-level `artifactName`. Configs are merged the way `extends` merges them:
+ * objects deep-merge, everything else is replaced by the variant.
+ */
+type JsonObject = { [key: string]: unknown };
+
+function isObject(value: unknown): value is JsonObject {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function deepMerge(base: JsonObject, override: JsonObject): JsonObject {
+  const merged: JsonObject = { ...base };
+  for (const [key, value] of Object.entries(override)) {
+    const existing = merged[key];
+    merged[key] = isObject(existing) && isObject(value) ? deepMerge(existing, value) : value;
+  }
+  return merged;
+}
+
+function resolveExtends(file: string): JsonObject {
+  const config: unknown = JSON.parse(readFileSync(join(ROOT, file), 'utf8'));
+  if (!isObject(config)) throw new Error(`${file} is not a JSON object`);
+  const { extends: parent, ...own } = config;
+  if (typeof parent !== 'string') return own;
+  return deepMerge(resolveExtends(parent), own);
+}
+
+type Platform = 'mac' | 'win' | 'linux';
+const PLATFORMS: readonly Platform[] = ['mac', 'win', 'linux'];
+
+/** The file extension each target produces, and the block that configures it. */
+const TARGETS: Record<string, { ext: string; block?: string }> = {
+  dmg: { ext: 'dmg', block: 'dmg' },
+  zip: { ext: 'zip' },
+  pkg: { ext: 'pkg', block: 'pkg' },
+  nsis: { ext: 'exe', block: 'nsis' },
+  portable: { ext: 'exe', block: 'portable' },
+  msi: { ext: 'msi', block: 'msi' },
+  appx: { ext: 'appx', block: 'appx' },
+  AppImage: { ext: 'AppImage', block: 'appImage' },
+  deb: { ext: 'deb', block: 'deb' },
+  rpm: { ext: 'rpm', block: 'rpm' },
+  snap: { ext: 'snap', block: 'snap' },
+};
+
+function targetNames(platformConfig: JsonObject): string[] {
+  const targets = platformConfig.target;
+  const list = Array.isArray(targets) ? targets : [targets];
+  return list.map((entry: unknown) => {
+    if (typeof entry === 'string') return entry;
+    if (isObject(entry) && typeof entry.target === 'string') return entry.target;
+    throw new Error(`unrecognised target entry: ${JSON.stringify(entry)}`);
+  });
+}
+
+function stringField(block: unknown, field: string): string | undefined {
+  if (!isObject(block)) return undefined;
+  const value = block[field];
+  return typeof value === 'string' ? value : undefined;
+}
+
+type ResolvedArtifact = { platform: Platform; target: string; file: string };
+
+function resolveArtifacts(config: JsonObject, platform: Platform): ResolvedArtifact[] {
+  const platformConfig = config[platform];
+  if (!isObject(platformConfig)) return [];
+  const productName = stringField(config, 'productName');
+  if (!productName) throw new Error('config has no productName');
+
+  return targetNames(platformConfig).map((target) => {
+    const spec = TARGETS[target];
+    if (!spec) throw new Error(`no extension known for ${platform} target "${target}"`);
+    const pattern =
+      (spec.block ? stringField(config[spec.block], 'artifactName') : undefined) ??
+      stringField(platformConfig, 'artifactName') ??
+      stringField(config, 'artifactName');
+    if (!pattern) throw new Error(`${platform} target "${target}" has no artifactName`);
+    const file = pattern
+      .replaceAll('${productName}', productName)
+      .replaceAll('${ext}', spec.ext);
+    return { platform, target, file };
+  });
+}
+
+describe.each(APP_VARIANTS)('the %s artifact names', (variant) => {
+  const merged = resolveExtends(CONFIG_FILES[variant]);
+
+  it.each(PLATFORMS)('never give two %s targets the same file', (platform) => {
+    const artifacts = resolveArtifacts(merged, platform);
+    expect(artifacts.length).toBeGreaterThan(0);
+    const files = artifacts.map((a) => a.file);
+    expect(new Set(files).size, `${platform}: ${JSON.stringify(artifacts)}`).toBe(files.length);
+  });
+
+  it('never give two targets on any platform the same file', () => {
+    const files = PLATFORMS.flatMap((platform) => resolveArtifacts(merged, platform)).map(
+      (a) => a.file,
+    );
+    expect(new Set(files).size).toBe(files.length);
+  });
+});
+
+describe('the PageSpace Windows release', () => {
+  const merged = resolveExtends(CONFIG_FILES.pagespace);
+  const byTarget = Object.fromEntries(
+    resolveArtifacts(merged, 'win').map((a) => [a.target, a.file]),
+  );
+
+  // latest.yml describes the NSIS build, so the installer's name is what the
+  // auto-updater downloads; the portable build must sit beside it, not on it.
+  it('names the installer and the portable build distinctly', () => {
+    expect(byTarget.nsis).toBe('PageSpace-Setup.exe');
+    expect(byTarget.portable).toBe('PageSpace-Portable.exe');
+  });
+});

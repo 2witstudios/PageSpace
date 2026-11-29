@@ -30,9 +30,13 @@
     "maintainer": "support@pagespace.ai"
   },
   "nsis": {
+    "artifactName": "${productName}-Setup.${ext}",
     "oneClick": false,
     "allowToChangeInstallationDirectory": true,
     "createDesktopShortcut": true,
     "createStartMenuShortcut": true
+  },
+  "portable": {
+    "artifactName": "${productName}-Portable.${ext}"
   }
 }
