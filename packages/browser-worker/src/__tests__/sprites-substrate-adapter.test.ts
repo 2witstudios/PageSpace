@@ -268,7 +268,7 @@ describe('createSpritesBrowserSubstrate', () => {
       actual: {
         wipedBeforeStart: sprite.scripts.some((s) => s.startsWith('pkill')),
         clearedMarker: sprite.scripts.some((s) => s.startsWith('rm -f') && s.endsWith('worker-ended')),
-        lastPolicyPins: JSON.stringify(sprite.policies[sprite.policies.length - 1]).includes('accounts.example.com'),
+        lastPolicyPins: (sprite.policies[sprite.policies.length - 1] as { rules: { domain?: string; action?: string }[] }).rules.some((rule) => rule.domain === 'accounts.example.com' && rule.action === 'allow'),
         wipesFirst: script.indexOf('rm -rf') < script.indexOf('exec node'),
         idlesWhenEnded: script.startsWith('if [ "$(cat "$BROWSER_WORKER_ENDED_MARKER" 2>/dev/null)" = "$BROWSER_SESSION_ID" ]; then exec sleep infinity; fi'),
         noToken: !args.some((arg) => arg.includes('org-token')),
