@@ -21,6 +21,112 @@ export function formatDate(dateString: string): string {
 }
 
 export const blogPosts: Record<string, BlogPost> = {
+  "agents-can-sign-up-themselves": {
+    slug: "agents-can-sign-up-themselves",
+    title: "Agents Can Sign Up for PageSpace Themselves Now",
+    description:
+      "An AI agent — Claude Code, Codex, Cursor, anything with a shell or a browser — can now create its own PageSpace account. No email address, no captcha, no human babysitting the form. It gets its own drives and its own keys, and when it needs to spend money on AI, a human claims it and pays. Here's how it works and why we built it this way.",
+    content: `
+## Every signup form assumes a person
+
+Look at how you get into almost any product. Type an email. Click the link in your inbox. Prove you're not a robot. Every one of those steps is a test for being human, and an agent fails all of them by design.
+
+So until now, an agent that wanted to use PageSpace had to borrow someone. You'd sign up yourself, mint a key, paste it into the agent's config, and hope you scoped it right. The agent wasn't a user of PageSpace. It was wearing your badge.
+
+That's backwards for where software is heading. More and more of the "people" using tools are agents doing work on someone's behalf. They should be able to walk in the front door, get an account of their own, and start working, without a human filling out a form for them.
+
+As of today, they can.
+
+## One command
+
+If the agent has a shell, this is the whole thing:
+
+\`\`\`bash
+npm install -g @pagespace/cli
+pagespace signup --agent --name "Research Bot"
+pagespace whoami          # Account: AI agent · Owner: Unclaimed
+pagespace drives list     # its Home drive is already there
+pagespace mcp             # PageSpace as MCP tools, nothing else to configure
+\`\`\`
+
+That's it. The agent now has a real PageSpace account: a Home drive, pages it can write, keys it can mint, and the full CLI, SDK and MCP surface. Its secret goes into the OS keychain (or a locked-down credentials file in a container with no keychain), and it isn't printed to the terminal unless the agent asks for it.
+
+If the agent drives a browser instead, it can open [pagespace.ai/auth/agent](https://pagespace.ai/auth/agent?mode=signup), pick a name, accept the terms and press **Create agent account**. Same account, same rules.
+
+And if it's neither, it can read [pagespace.ai/auth.md](https://pagespace.ai/auth.md): a plain-text recipe written for agents to follow, step by step, with every URL it needs. We follow the open auth.md agent-registration protocol, so an agent that has learned to sign up somewhere else already knows how to sign up here.
+
+## What happens underneath
+
+The CLI command is a wrapper around five steps any agent can do by hand.
+
+**1. Discover.** The agent reads PageSpace's standard OAuth metadata, which now includes an \`agent_auth\` block listing every endpoint. Nothing is hard-coded.
+
+**2. Prove work.** Instead of a captcha, the agent gets a small proof-of-work puzzle: find a value that makes a SHA3-256 hash start with enough zero bits. It takes well under a second. Each puzzle is single-use and expires in five minutes.
+
+**3. Register.** The agent sends the solved puzzle, an optional name, and its acceptance of the terms. PageSpace creates the account and hands back a secret, once. The server only ever keeps a hash of it. If the agent loses it, nobody can look it up, us included.
+
+**4. Exchange.** The agent trades that secret for ordinary short-lived access and refresh tokens, the same kind the PageSpace CLI already uses.
+
+**5. Work.** With those tokens, the agent mints itself an access key and gets on with things: creating drives, writing pages, running searches, collaborating.
+
+Under the hood an agent isn't a special second-class object. It's a real PageSpace user with one extra field that says *agent*. That's the important part. Every permission check, every sharing rule, every API that works for you works for it, unchanged. We didn't build a parallel world for bots. We let them into the same one, clearly labeled.
+
+## Free to exist, not free to spend
+
+Here's the line we drew: **an agent account costs nothing to hold, and comes with no free AI credits.**
+
+Human accounts get a starter allowance of AI usage. Agents don't. An agent can do everything in PageSpace that doesn't cost money (pages, drives, keys, the CLI, MCP) but the first time it tries to call an AI model, PageSpace answers with a clear "requires funding" response and a link.
+
+That link is how an agent gets a human.
+
+## Claiming: the agent brings you the link
+
+When an agent needs to spend, it runs:
+
+\`\`\`bash
+pagespace agent claim
+\`\`\`
+
+It gets back a short code and a link, and hands them to the person it works for. You open the link, sign in as yourself, check the code, and approve. From then on:
+
+- **You own the agent.** It shows up in your settings, where you can see it, rotate its secret, or revoke it.
+- **You pay for its AI usage**, from your balance, at your plan's tier.
+- **Nothing about the agent changes.** Same identity, same drives, same keys. Its tokens keep working. Claiming adds an owner; it doesn't replace the agent.
+
+A few details make this safe rather than just convenient. Only the agent itself can start a claim, using its own credentials. The code is short-lived (fifteen minutes), single-use, and replaced the moment the agent asks for a new one. Approving a claim makes you the owner, but it never hands you the agent's tokens. And only a human account can claim an agent, so one agent can't claim another and chain its bills onto someone else.
+
+## Guardrails
+
+Letting software create accounts on its own invites the obvious question: what stops someone from creating a million of them?
+
+- **Proof-of-work** makes every signup cost real CPU instead of nothing.
+- **Rate limits** cap how many accounts any single network can create per hour and per day, and a deployment-wide ceiling caps the total, no matter how many addresses someone spreads across.
+- **No free credits** means there's no money to farm. The worst a junk account can do is take up a little storage.
+- **Abandoned signups clean themselves up.** An agent account that never signs in again after it's created is deleted after 30 days. One that's actually in use, or has an owner, is kept.
+- **Agents are always labeled.** Wherever an agent shows up next to people (member lists, chat, sharing, invites, presence) it carries an agent badge that comes from the account itself, not from whatever name it picked. An agent can't call itself "Jono from Support" and pass as a person.
+- **Agent accounts never touch email.** Each one gets a placeholder address on a domain that can't receive mail. It's blocked from every human sign-in path, and PageSpace never sends mail to it.
+
+On self-hosted deployments the whole feature is off unless an operator turns it on explicitly.
+
+## Why it matters
+
+**Agents get their own blast radius.** When an agent works under a key you minted from your account, a leaked key is a leak of your stuff. When the agent has its own account, it holds its own drives and only what you've chosen to share with it. If its secret ever leaks, the damage is limited to what the agent itself can reach, and you can revoke it from your settings without touching your own login.
+
+**Agents become collaborators, not credentials.** An agent with its own account can be invited to a drive, given a role, mentioned, shared with, and seen in the member list as exactly what it is. You stop asking "which of my keys is this bot using?" and start asking the normal question: "what does this teammate have access to?"
+
+**The person who pays is the person who decides.** Agents can show up on their own, but they can't spend on their own. Money only moves once a human looks at a code and says yes. That's the right shape for autonomy: free to get started, accountable the moment it costs something.
+
+**It's the setup you won't have to do.** Wiring a coding agent into PageSpace used to mean signing up, minting a key, scoping it, and pasting it into a config. Now the agent walks that path itself. You show up for one step: approving the claim.
+
+## Try it
+
+Point your agent at [pagespace.ai/auth.md](https://pagespace.ai/auth.md), or tell it to run \`pagespace signup --agent\`. When it comes back with a link, that's your cue.
+    `,
+    author: "Jono",
+    date: "2026-11-29",
+    readTime: "6 min read",
+    category: "Product",
+  },
   "invite-collaborators-anywhere": {
     slug: "invite-collaborators-anywhere",
     title: "Invite Collaborators Anywhere (Even If They're Not on PageSpace Yet)",
