@@ -11,6 +11,13 @@ export type WorkerConfig = {
   readonly port: number;
   readonly profileRoot: string | null;
   readonly executablePath: string | null;
+  /**
+   * Where to record that this worker ended itself for idleness. When set,
+   * an expired worker writes this file and stays quiet instead of exiting: a
+   * substrate that restarts exited services (Sprites) would otherwise start
+   * an abandoned session's browser again.
+   */
+  readonly endedMarker: string | null;
 };
 
 export type WorkerEnvRefusal = 'session-id-missing' | 'session-id-invalid' | 'control-key-missing' | 'control-key-invalid' | 'allowed-origins-invalid' | 'port-invalid';
@@ -68,6 +75,7 @@ export const parseWorkerEnv = (env: Readonly<Record<string, string | undefined>>
       port,
       profileRoot: present(env.BROWSER_PROFILE_ROOT),
       executablePath: present(env.BROWSER_EXECUTABLE_PATH),
+      endedMarker: present(env.BROWSER_WORKER_ENDED_MARKER),
     },
   };
 };

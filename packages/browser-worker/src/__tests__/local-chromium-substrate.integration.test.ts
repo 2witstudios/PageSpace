@@ -20,7 +20,7 @@ const signer = createTestSigner();
 const DIST_ENTRY = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'dist', 'standalone-browser-worker.js');
 
 const listTabs = async (substrate: BrowserSubstrate, sessionId: string) => {
-  const session = await substrate.find(sessionId);
+  const session = await substrate.find({ sessionId, machineId: 'bwm_local' });
   if (session === null) return null;
   const instruction = signer.instruct({ sid: sessionId, actor: { kind: 'agent', agentId: 'a1' }, command: { type: 'operation', operation: { kind: 'tabs', action: 'list' } } });
   const response = await session.send({ method: 'POST', path: '/control', headers: {}, body: instruction });
@@ -38,12 +38,12 @@ describe('local chromium substrate', () => {
         return { url: worker.url, stop: worker.close };
       },
     });
-    const spec = { sessionId: 'bws_local_1', controlPublicKey: signer.publicKey, allowedOrigins: null };
+    const spec = { sessionId: 'bws_local_1', machineId: 'bwm_local', controlPublicKey: signer.publicKey, allowedOrigins: null };
     const [a, b] = await Promise.all([substrate.provision(spec), substrate.provision(spec)]);
     const tabs = await listTabs(substrate, spec.sessionId);
     const profilesWhileLive = (await readdir(profileRoot)).length;
-    await substrate.destroy(spec.sessionId);
-    const afterDestroy = { found: await substrate.find(spec.sessionId), profiles: (await readdir(profileRoot)).length };
+    await substrate.destroy(spec);
+    const afterDestroy = { found: await substrate.find(spec), profiles: (await readdir(profileRoot)).length };
     await rm(profileRoot, { recursive: true, force: true });
     assert({
       given: 'two concurrent provisions of one session, a tab listing, then destroy',
@@ -56,15 +56,15 @@ describe('local chromium substrate', () => {
   it.skipIf(!existsSync(DIST_ENTRY))('spawns the built worker as its own process with a minimal environment', async () => {
     process.env.PAGESPACE_TEST_SERVER_SECRET = 'must-not-leak';
     const substrate = createLocalChromiumSubstrate({ entryPath: DIST_ENTRY });
-    const spec = { sessionId: 'bws_local_spawn', controlPublicKey: signer.publicKey, allowedOrigins: null };
+    const spec = { sessionId: 'bws_local_spawn', machineId: 'bwm_local', controlPublicKey: signer.publicKey, allowedOrigins: null };
     await substrate.provision(spec);
     const tabs = await listTabs(substrate, spec.sessionId);
-    await substrate.destroy(spec.sessionId);
+    await substrate.destroy(spec);
     delete process.env.PAGESPACE_TEST_SERVER_SECRET;
     assert({
       given: 'the built entry point',
       should: 'start, obey a signed instruction, and stop',
-      actual: { tabs, afterDestroy: await substrate.find(spec.sessionId) },
+      actual: { tabs, afterDestroy: await substrate.find(spec) },
       expected: { tabs: { status: 200, ok: true }, afterDestroy: null },
     });
   });

@@ -1,6 +1,6 @@
 import { describe, it } from 'vitest';
 import { assert } from './riteway.js';
-import { deriveBrowserSessionId } from '../derive-browser-session-id.js';
+import { deriveBrowserMachineId, deriveBrowserSessionId } from '../derive-browser-session-id.js';
 
 const base = { tenantId: 'tenant-1', ownerId: 'user-1', agentId: 'agent-page-1', conversationId: 'conv-1' };
 
@@ -29,6 +29,31 @@ describe('deriveBrowserSessionId', () => {
       should: 'give a different id for each',
       actual: ids.size,
       expected: variants.length + 1,
+    });
+  });
+});
+
+describe('deriveBrowserMachineId', () => {
+  const machine = { tenantId: 'tenant-1', ownerId: 'user-1', agentId: 'agent-page-1' };
+
+  it('gives every conversation of one agent the same machine, and every other principal a different one', () => {
+    const id = deriveBrowserMachineId(machine);
+    const others = [
+      { ...machine, tenantId: 'tenant-2' },
+      { ...machine, ownerId: 'user-2' },
+      { ...machine, agentId: 'agent-page-2' },
+      { ...machine, tenantId: 'tenant-1user-1', ownerId: '' },
+    ].map(deriveBrowserMachineId);
+    assert({
+      given: 'the same (tenant, owner, agent), and variants differing in one field',
+      should: 'give one stable bwm_ id, distinct from every variant and from the session ids',
+      actual: {
+        shape: /^bwm_[0-9a-f]{40}$/.test(id),
+        stable: id === deriveBrowserMachineId({ ...machine }),
+        distinct: new Set([id, ...others]).size,
+        notASession: id.slice(4) !== deriveBrowserSessionId({ ...machine, conversationId: '' }).slice(4),
+      },
+      expected: { shape: true, stable: true, distinct: 5, notASession: true },
     });
   });
 });

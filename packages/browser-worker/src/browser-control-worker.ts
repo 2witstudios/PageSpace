@@ -322,7 +322,10 @@ export const startBrowserControlWorker = async ({
   const server = createServer((req, res) => {
     if (req.method === 'GET' && req.url === '/healthz') {
       req.resume();
-      return respond(res, { status: 200, body: { ok: true } });
+      // Which session this worker serves and how long since it was last
+      // instructed: what lets a substrate that keeps machines tell a slot in
+      // use from one it may reclaim (`decide-browser-slot.ts`).
+      return respond(res, { status: 200, body: { ok: true, sessionId, idleMs: Math.max(0, clock() - lastInstructedAt) } });
     }
     if (req.method !== 'POST' || req.url !== '/control') {
       req.resume();

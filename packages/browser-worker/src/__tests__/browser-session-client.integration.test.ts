@@ -61,7 +61,8 @@ const setup = async (options: { readonly refuse?: boolean; readonly refuseAfter?
   return { client, launched, meterCalls, workers, advance: (ms: number) => (now += ms) };
 };
 
-const ref = (sessionId: string) => ({ sessionId, allowedOrigins: null, billing: { payerId: 'payer-1' } });
+const MACHINE = 'bwm_client';
+const ref = (sessionId: string) => ({ sessionId, machineId: MACHINE, allowedOrigins: null, billing: { payerId: 'payer-1' } });
 
 describe('browser session client', () => {
   it('holds before provisioning, provisions once, and settles the lifetime at the real shape', async () => {
@@ -71,7 +72,7 @@ describe('browser session client', () => {
       client.operate({ session: ref('bws_client_1'), agentId: 'agent-1', operation: { kind: 'tabs', action: 'list' } }),
     ]);
     advance(90_000);
-    await client.end('bws_client_1');
+    await client.end({ sessionId: 'bws_client_1', machineId: MACHINE });
     assert({
       given: 'two concurrent operations on a new session, 90 s, then end',
       should: 'hold once, start one worker, answer both, and settle 90 s at 2 vCPU / 2 GB on the local substrate',
@@ -101,9 +102,9 @@ describe('browser session client', () => {
   it('lets the human take the session and cuts the agent off, then destroys idle sessions', async () => {
     const { client, advance, meterCalls } = await setup();
     await client.operate({ session: ref('bws_client_3'), agentId: 'agent-1', operation: { kind: 'tabs', action: 'list' } });
-    const takeOver = await client.human({ sessionId: 'bws_client_3', userId: 'user-1', command: { type: 'take-over' } });
+    const takeOver = await client.human({ session: { sessionId: 'bws_client_3', machineId: MACHINE }, userId: 'user-1', command: { type: 'take-over' } });
     const agentDuring = await client.operate({ session: ref('bws_client_3'), agentId: 'agent-1', operation: { kind: 'read' } });
-    const noSession = await client.human({ sessionId: 'bws_client_missing', userId: 'user-1', command: { type: 'view-frame' } });
+    const noSession = await client.human({ session: { sessionId: 'bws_client_missing', machineId: MACHINE }, userId: 'user-1', command: { type: 'view-frame' } });
     advance(61_000);
     const swept = await client.sweepIdle();
     assert({
@@ -160,7 +161,7 @@ describe('browser session client', () => {
     await workers[0].close();
     const dead = await op();
     const revived = await op();
-    await client.end('bws_client_5');
+    await client.end({ sessionId: 'bws_client_5', machineId: MACHINE });
     assert({
       given: 'a 20 s boot, 10 s of use, a worker that dies, then two more calls',
       should: 'settle the dead session including its boot, answer unavailable once, and serve the next call from a fresh worker',

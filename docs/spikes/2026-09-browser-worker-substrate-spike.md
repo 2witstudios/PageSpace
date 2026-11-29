@@ -137,6 +137,35 @@ Run once against the production Sprites org with one throwaway Sprite (`createSp
 - **Verdict:** the zygote/Firecracker concern above does not reproduce on the current Sprite kernel. Option 1 stays the recommendation.
 - **Hand-off to the deploy step:** ship Chromium and the worker as a prebuilt bundle fetched at bootstrap (or keep a warm pool), instead of running `playwright install` at provision.
 
+### 3b. Probes #3–#6 (2026-11-29) and the revision: a Sprite per agent, not per session
+
+Probe #1 left the install cost open. Four more throwaway-Sprite runs against the production org settled it, and changed the lifecycle in §3.6:
+
+- **#3, install once + checkpoint restore.** A detached install (`nohup`, polled every 10 s, so no exec outlives the keepalive) of Chromium with its system libraries took **52 s** and 863 MB. A second Chromium launch on the same Sprite took **307 ms**. Restoring a checkpoint taken before a session did **not** remove the profile that session wrote, and a second restore took 114 s. Checkpoint restore is not a wipe, so R3 still forbids checkpoints on browser Sprites, and they are not the reuse mechanism either.
+- **#4, service semantics.** A Sprite service that exits 0 is restarted (four restarts in 12 s). `deleteService` delivers SIGTERM. `getSprite` rejects ("sprite not found") for a missing name.
+- **#5, Playwright 1.60 on the Sprite OS.** Sprites run Ubuntu 26.04, for which Playwright 1.60 has no dependency table (`Cannot install dependencies for ubuntu26.04-x64`). Installing with `PLAYWRIGHT_HOST_PLATFORM_OVERRIDE=ubuntu24.04-x64` works (75 s), and the downloaded browser then launches with no override.
+- **#6, end to end through the real adapter and session client** (`createSpritesBrowserSubstrate` + `createBrowserSessionClient`, a real Ed25519 control key):
+  - first session of a new agent: about 60 s (install), then navigate in 1–4 s;
+  - next session on the kept Sprite: navigate in 5.5–8.4 s;
+  - after 90 s idle (Sprite `warm`): 12.5 s;
+  - a session past the agent's slot limit: refused, without taking over the live one;
+  - after a session ends: no profile directory and no Chromium process left (the first run found one profile left behind, so `destroy` now kills any leftover browser and wipes the profile directory itself);
+  - a worker that expired itself and was restarted by the platform stays silent and holds no browser.
+
+**Revised lifecycle (supersedes the "destroyed after the session" line of §3.6):**
+
+- Each (tenant, owner, agent) keeps up to three Sprites (`bwm-<machine>-<slot>`, one per concurrent conversation). The machine id omits the conversation, so one agent's conversations reuse its installed browser. A different agent or owner is always a different machine.
+- The browser is installed once per Sprite, under a directory named by the worker bundle's digest and the install recipe. A new release installs beside the old one.
+- Every session gets a fresh worker service and a fresh profile. The service command wipes the profile root before the worker starts. `destroy` deletes the service, kills any leftover Chromium and wipes the profile root. The Sprite is kept, pauses when idle and bills only its disk (about 1 GB).
+- A worker that ends itself for idleness writes an "ended" marker. A restart then idles instead of starting a browser for an abandoned session. The next claim clears the marker.
+- R3 and R15 still hold for the thing they protect, the profile. Only the installed browser outlives a session.
+
+Residuals:
+
+- Browser Sprites of a deleted agent are not yet removed.
+- Their disk is not metered to the owner.
+- The first browser use by a new agent waits about a minute.
+
 ## 4. Option 2 — Browserbase (+ 1Password Agentic Autofill) for cloud
 
 ### 4.1 Isolation

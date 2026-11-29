@@ -14,13 +14,14 @@
  * hold is a refused session, never an unmetered one.
  *
  * Lifetime (S3 R15): a session idle past `idleTimeoutMs` is destroyed, not
- * paused — no browser profile outlives the work that needed it. The idle
+ * paused — no browser profile outlives the work that needed it. (A substrate
+ * may keep the emptied machine for the agent's next session.) The idle
  * clock lives in this process; a session another web instance provisioned
  * is ended by that instance or by the substrate's own reaping.
  */
 import { randomBytes } from 'node:crypto';
 import type { BrowserControlResponse, BrowserOperation } from './browser-operation.ts';
-import type { BrowserSessionShape, BrowserSubstrate, ProvisionedBrowserSession, WorkerResponse } from './browser-substrate.ts';
+import { isBrowserSubstrateBusy, type BrowserSessionKey, type BrowserSessionShape, type BrowserSubstrate, type ProvisionedBrowserSession, type WorkerResponse } from './browser-substrate.ts';
 import {
   CONTROL_INSTRUCTION_AUDIENCE,
   CONTROL_INSTRUCTION_VERSION,
@@ -48,6 +49,7 @@ export type BrowserMeter<B> = {
 
 export type BrowserSessionRef<B> = {
   readonly sessionId: string;
+  readonly machineId: string;
   readonly allowedOrigins: readonly string[] | null;
   readonly billing: B;
 };
@@ -67,12 +69,13 @@ export type BrowserSessionClientOptions<B> = {
 export type BrowserSessionClient<B> = {
   readonly operate: (input: { readonly session: BrowserSessionRef<B>; readonly agentId: string; readonly operation: BrowserOperation }) => Promise<BrowserControlResponse>;
   /** A human's command through the live pane. Never provisions: there is nothing to watch until the agent starts a session. */
-  readonly human: (input: { readonly sessionId: string; readonly userId: string; readonly command: Exclude<ControlCommand, { type: 'operation' }> }) => Promise<WorkerResponse>;
-  readonly end: (sessionId: string) => Promise<void>;
+  readonly human: (input: { readonly session: BrowserSessionKey; readonly userId: string; readonly command: Exclude<ControlCommand, { type: 'operation' }> }) => Promise<WorkerResponse>;
+  readonly end: (session: BrowserSessionKey) => Promise<void>;
   readonly sweepIdle: () => Promise<readonly string[]>;
 };
 
 type LiveSession<B> = {
+  readonly key: BrowserSessionKey;
   readonly session: ProvisionedBrowserSession;
   readonly billing: B;
   hold: BrowserMeterHold;
@@ -130,8 +133,8 @@ export const createBrowserSessionClient = <B>({
       // booting the browser run on the paid substrate too.
       const startedAt = clock();
       try {
-        const session = await substrate.provision({ sessionId: ref.sessionId, controlPublicKey, allowedOrigins: ref.allowedOrigins });
-        return { session, billing: ref.billing, hold: held.hold, settledAt: startedAt, lastUsedAt: clock(), renewal: null };
+        const session = await substrate.provision({ sessionId: ref.sessionId, machineId: ref.machineId, controlPublicKey, allowedOrigins: ref.allowedOrigins });
+        return { key: { sessionId: ref.sessionId, machineId: ref.machineId }, session, billing: ref.billing, hold: held.hold, settledAt: startedAt, lastUsedAt: clock(), renewal: null };
       } catch (error) {
         await meter.close({ billing: ref.billing, hold: held.hold, activeSeconds: 0, shape: substrate.shape, substrate: substrate.substrate });
         throw error;
@@ -151,8 +154,8 @@ export const createBrowserSessionClient = <B>({
     let opened: LiveSession<B> | { readonly refused: string };
     try {
       opened = await open(ref);
-    } catch {
-      return unavailable('The browser could not be started. Try again shortly.');
+    } catch (error) {
+      return unavailable(isBrowserSubstrateBusy(error) ? error.message : 'The browser could not be started. Try again shortly.');
     }
     if ('refused' in opened) return { ok: false, refusal: { reason: 'billing-denied', detail: opened.refused } };
     const renewed = await renewIfDue(ref.sessionId, opened);
@@ -163,16 +166,16 @@ export const createBrowserSessionClient = <B>({
       // A worker that cannot answer (exited, expired, unreachable, or no longer
       // pinned to our key) is not a session: settle and remove it, so the next
       // call provisions a fresh one instead of retrying a dead end forever.
-      await end(ref.sessionId).catch(() => undefined);
+      await end(ref).catch(() => undefined);
       return unavailable(`The browser did not answer (${response?.status ?? 'no response'}); a fresh one will be started on the next call.`);
     }
     return JSON.parse(response.body) as BrowserControlResponse;
   };
 
-  const human: BrowserSessionClient<B>['human'] = async ({ sessionId, userId, command }) => {
-    const entry = live.get(sessionId);
+  const human: BrowserSessionClient<B>['human'] = async ({ session: key, userId, command }) => {
+    const entry = live.get(key.sessionId);
     const opened = entry === undefined ? null : await entry.catch(() => null);
-    const session = opened !== null && !('refused' in opened) ? opened.session : await substrate.find(sessionId);
+    const session = opened !== null && !('refused' in opened) ? opened.session : await substrate.find(key);
     if (session === null) return { status: 404, body: '{"error":"no-session"}' };
     if (opened !== null && !('refused' in opened)) opened.lastUsedAt = clock();
     return send(session, { kind: 'human', userId }, command);
@@ -205,30 +208,30 @@ export const createBrowserSessionClient = <B>({
     if (!held.ok) {
       opened.hold = { holdId: null, charge: opened.hold.charge };
       live.delete(sessionId);
-      await substrate.destroy(sessionId);
+      await substrate.destroy(opened.key);
       return held.reason;
     }
     opened.hold = held.hold;
     return null;
   };
 
-  const end = async (sessionId: string): Promise<void> => {
-    const entry = live.get(sessionId);
-    live.delete(sessionId);
+  const end = async (key: BrowserSessionKey): Promise<void> => {
+    const entry = live.get(key.sessionId);
+    live.delete(key.sessionId);
     const opened = entry === undefined ? null : await entry.catch(() => null);
-    await substrate.destroy(sessionId);
+    await substrate.destroy(key);
     if (opened !== null && !('refused' in opened)) await settle(opened, clock());
   };
 
   const sweepIdle = async (): Promise<readonly string[]> => {
     const now = clock();
-    const idle: string[] = [];
-    for (const [sessionId, entry] of live) {
+    const idle: BrowserSessionKey[] = [];
+    for (const entry of live.values()) {
       const opened = await entry.catch(() => null);
-      if (opened !== null && !('refused' in opened) && now - opened.lastUsedAt >= idleTimeoutMs) idle.push(sessionId);
+      if (opened !== null && !('refused' in opened) && now - opened.lastUsedAt >= idleTimeoutMs) idle.push(opened.key);
     }
     await Promise.all(idle.map(end));
-    return idle;
+    return idle.map((key) => key.sessionId);
   };
 
   return { operate, human, end, sweepIdle };

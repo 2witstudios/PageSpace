@@ -4,7 +4,7 @@
  *
  * Nothing is exposed unless an operator configures BOTH:
  *  - `BROWSER_SUBSTRATE` — `local` (a worker process per session on this
- *    host; development and onprem) or `sprites` (a Sprite per session, D-19),
+ *    host; development and onprem) or `sprites` (an agent's own Sprites, D-19),
  *    and
  *  - `BROWSER_WORKER_SIGNING_KEY` — a base64 PKCS#8 Ed25519 private key. Its
  *    public half is pinned into every worker at provision; the private half
@@ -20,18 +20,20 @@
  * compiles the package from source) does not have.
  *
  * `sprites` additionally needs `SPRITES_API_TOKEN` (held by the adapter,
- * used only to reach the worker's port), `BROWSER_WORKER_SPRITE_BOOTSTRAP`
- * (the operator's install command that puts Chromium and the worker bundle in
- * a fresh Sprite) and `BROWSER_WORKER_SPRITE_ENTRY` (the worker entry path in
- * the Sprite). That a Chromium boots in a Sprite is S3's unverified premise
- * (G6a probe #1), so this path stays dark until an approved probe proves it.
+ * used only to reach the worker's port and to set up the agent's Sprites)
+ * and the worker bundle `build:sprite-bundle` produces — `worker.mjs` and
+ * `worker.json` in `BROWSER_WORKER_SPRITE_BUNDLE_DIR` (the web image puts
+ * them in `/app/browser-worker-sprite`). Each agent keeps its own Sprites with
+ * the browser installed once; every session gets a fresh worker and profile.
  */
 import type { Tool } from 'ai';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { createPrivateKey, createPublicKey, sign as nodeSign, type KeyObject } from 'node:crypto';
 import { SpritesClient } from '@fly/sprites';
 import { createLocalChromiumSubstrate, defaultWorkerEntry } from '@pagespace/browser-worker/local-chromium-substrate-adapter';
-import { createSpritesBrowserSubstrate, type SpriteHandle } from '@pagespace/browser-worker/sprites-substrate-adapter';
+import { createSpritesBrowserSubstrate, type SpriteWorkerBundle } from '@pagespace/browser-worker/sprites-substrate-adapter';
+import { createSpriteShell, createSpritesHost } from './browser-sprites-host';
 import { createBrowserSessionClient, type BrowserSessionClient } from '@pagespace/browser-worker/browser-session-client';
 import type { BrowserSubstrate } from '@pagespace/browser-worker/browser-substrate';
 import { createBrowserTools, type OperateBrowser } from './browser-tools';
@@ -59,22 +61,25 @@ const loadControlKey = (raw: string | undefined): ControlKey | null => {
   };
 };
 
+const DEFAULT_SPRITE_BUNDLE_DIR = '/app/browser-worker-sprite';
+
+/** The worker bundle and its manifest, or `null` when they are not where configured. */
+const loadSpriteWorkerBundle = (dir: string): SpriteWorkerBundle | null => {
+  try {
+    const manifest = JSON.parse(readFileSync(join(dir, 'worker.json'), 'utf8')) as { version?: unknown; playwrightVersion?: unknown };
+    if (typeof manifest.version !== 'string' || typeof manifest.playwrightVersion !== 'string') return null;
+    return { code: new Uint8Array(readFileSync(join(dir, 'worker.mjs'))), version: manifest.version, playwrightVersion: manifest.playwrightVersion };
+  } catch {
+    return null;
+  }
+};
+
 const buildSpritesSubstrate = (): BrowserSubstrate | null => {
   const token = process.env.SPRITES_API_TOKEN?.trim();
-  const bootstrap = process.env.BROWSER_WORKER_SPRITE_BOOTSTRAP?.trim();
-  const entry = process.env.BROWSER_WORKER_SPRITE_ENTRY?.trim();
-  if (!token || !bootstrap || !entry) return null;
+  const bundle = loadSpriteWorkerBundle(process.env.BROWSER_WORKER_SPRITE_BUNDLE_DIR?.trim() || DEFAULT_SPRITE_BUNDLE_DIR);
+  if (!token || bundle === null) return null;
   const client = new SpritesClient(token);
-  return createSpritesBrowserSubstrate({
-    host: client,
-    token,
-    installWorker: async (sprite: SpriteHandle) => {
-      const handle = await client.getSprite(sprite.name);
-      const result = await handle.exec(bootstrap);
-      if (result.exitCode !== 0) throw new Error(`browser worker bootstrap failed (${result.exitCode})`);
-      return { cmd: 'node', args: [entry] };
-    },
-  });
+  return createSpritesBrowserSubstrate({ host: createSpritesHost(client), shell: createSpriteShell(client), bundle, token });
 };
 
 const buildSubstrate = (): BrowserSubstrate | null => {
@@ -117,8 +122,8 @@ export function isBrowserSubstrateConfigured(): boolean {
 const operate: OperateBrowser = async ({ ctx, operation }) => {
   const client = browserSessionClient();
   if (client === null) return { ok: false, refusal: { reason: 'unavailable', detail: 'The browser is not configured on this server.' } };
-  const { sessionId, agentId, billing } = browserSessionFor(ctx);
-  return client.operate({ session: { sessionId, allowedOrigins: null, billing }, agentId, operation });
+  const { sessionId, machineId, agentId, billing } = browserSessionFor(ctx);
+  return client.operate({ session: { sessionId, machineId, allowedOrigins: null, billing }, agentId, operation });
 };
 
 /**
