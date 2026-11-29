@@ -43,7 +43,7 @@ describe('phone drawer classes', () => {
         phoneHitControlClass,
       ],
       expected: [
-        'absolute inset-y-0 left-0 flex w-phone-drawer flex-col rounded-r-drawer bg-background shadow-drawer outline-none phone-drawer-motion',
+        'absolute inset-y-0 left-0 z-popover flex w-phone-drawer flex-col rounded-r-drawer bg-background shadow-drawer outline-none phone-drawer-motion',
         'flex h-phone-row w-full items-center gap-3 rounded-xl border-0 px-3 text-left text-base no-underline hover:no-underline bg-surface-raised font-semibold text-ink shadow-lift',
         'flex h-phone-row w-full items-center gap-3 rounded-xl border-0 px-3 text-left text-base no-underline hover:no-underline bg-transparent font-medium text-ink-muted cursor-pointer hover:bg-fill hover:text-ink',
         'flex h-phone-row w-full items-center gap-3 rounded-xl border-0 px-3 text-left text-base no-underline hover:no-underline bg-transparent font-medium text-ink-muted cursor-default opacity-60',

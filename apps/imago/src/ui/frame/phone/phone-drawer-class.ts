@@ -6,11 +6,12 @@ export const phoneDrawerLayerClass = 'absolute inset-0 z-popover';
 
 /**
  * The drawer: min(328px, 85vw) wide, full height, sliding in from the left edge, one material from
- * top to bottom with a rounded open edge and a shadow cast over the screen. It does not clip: a
+ * top to bottom with a rounded open edge and a shadow cast over the screen, stacked over its scrim
+ * (the scrim shares the layer's z-index and comes first). It does not clip: a
  * footer menu wider than the drawer (the account's, at 320px) opens over the scrim.
  */
 export const phoneDrawerClass =
-  'absolute inset-y-0 left-0 flex w-phone-drawer flex-col rounded-r-drawer bg-background shadow-drawer outline-none phone-drawer-motion';
+  'absolute inset-y-0 left-0 z-popover flex w-phone-drawer flex-col rounded-r-drawer bg-background shadow-drawer outline-none phone-drawer-motion';
 
 /** The top block: the drive row and the section rows, on the drawer's own ground, from under the status bar. */
 export const phoneDrawerSpineClass = 'flex flex-none flex-col gap-1 px-3 pb-2 text-ink phone-safe-top';
