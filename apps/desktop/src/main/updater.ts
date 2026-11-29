@@ -28,17 +28,29 @@ function record(event: UpdateEvent): UpdatePrompt {
 type CheckResult = Awaited<ReturnType<typeof autoUpdater.checkForUpdates>>;
 
 /**
- * Start a check without leaving a promise to reject unhandled. Both a failed
- * check and a failed download also arrive through the `error` event, which is
- * where they are reported.
+ * Start a check. Failures are told apart by which promise rejects, not by the
+ * `error` event, which fires for both and cannot say which: the returned
+ * promise rejecting is a failed check (callers decide whether to say so), and
+ * the check's download promise rejecting is a failed download of the version
+ * it found.
  */
 function runCheck(): Promise<CheckResult> {
   return autoUpdater.checkForUpdates().then((result) => {
-    result?.downloadPromise?.catch(() => {
-      // Reported through the `error` event.
-    });
+    const download = result?.downloadPromise;
+    if (result && download) {
+      const { version } = result.updateInfo;
+      download.catch((error: unknown) => {
+        if (record({ type: 'download-failed', version }) === 'failed') {
+          showFailedDialog(error);
+        }
+      });
+    }
     return result;
   });
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error && error.message ? error.message : 'Unknown error occurred';
 }
 
 function showAvailableDialog(version: string): void {
@@ -71,20 +83,22 @@ function showReadyDialog(version: string): void {
     });
 }
 
-function showFailedDialog(error: Error): void {
+function showFailedDialog(error: unknown): void {
   void dialog
     .showMessageBox({
       type: 'error',
       title: 'Update Failed',
       message: `The ${APP_IDENTITY.displayName} update could not be downloaded.`,
-      detail: error.message || 'Unknown error occurred',
+      detail: errorMessage(error),
       buttons: ['Open Downloads Page', 'OK'],
       defaultId: 0,
       cancelId: 1,
     })
     .then((result) => {
       if (result.response === 0) {
-        void shell.openExternal(DOWNLOADS_PAGE);
+        shell.openExternal(DOWNLOADS_PAGE).catch((openError: unknown) => {
+          console.error('Could not open the downloads page:', openError);
+        });
       }
     });
 }
@@ -110,12 +124,10 @@ export function setupAutoUpdater(): void {
   // Listeners first: the first check can emit before it resolves.
   autoUpdater.on('checking-for-update', () => {
     console.log('Checking for updates...');
-    record({ type: 'checking' });
   });
 
   autoUpdater.on('update-not-available', () => {
     console.log('No updates available');
-    record({ type: 'not-available' });
   });
 
   autoUpdater.on('update-available', (info) => {
@@ -132,11 +144,10 @@ export function setupAutoUpdater(): void {
     }
   });
 
+  // Logged only: runCheck attributes each failure to the check or the
+  // download that produced it, and reports the downloads.
   autoUpdater.on('error', (error) => {
     console.error('Auto-updater error:', error);
-    if (record({ type: 'error' }) === 'failed') {
-      showFailedDialog(error);
-    }
   });
 
   // Not checkForUpdatesAndNotify: the dialogs above already tell the user, and
@@ -157,6 +168,7 @@ export function checkForUpdates(): void {
     .then((result) => {
       const outcome = manualCheckOutcome(
         before,
+        updateState,
         result
           ? { isUpdateAvailable: result.isUpdateAvailable, version: result.updateInfo.version }
           : null,
@@ -171,8 +183,8 @@ export function checkForUpdates(): void {
         case 'downloading':
           showAvailableDialog(outcome.version);
           return;
-        case 'announced':
-          // The update-available handler has just shown it.
+        case 'handled':
+          // The event handlers have already told the user during this check.
           return;
       }
     })
@@ -182,7 +194,7 @@ export function checkForUpdates(): void {
         type: 'error',
         title: 'Update Check Failed',
         message: 'Unable to check for updates. Please try again later.',
-        detail: error instanceof Error && error.message ? error.message : 'Unknown error occurred',
+        detail: errorMessage(error),
         buttons: ['OK'],
       });
     });
