@@ -169,12 +169,37 @@ describe('stagePlugin slice', () => {
   test('its own resources and transactions', () => {
     assert({
       given: 'the stage slice',
-      should: 'start with no pane hidden, the narrow sheet shut and Imago open, and own the pane and Imago transactions',
+      should: 'start with no pane hidden, the narrow sheet and phone drawer shut and Imago open, and own the pane, drawer and Imago transactions',
       actual: [stagePlugin.resources(), Object.keys(stagePlugin.transactions).sort()],
       expected: [
-        { collapsedSections: [], imagoCollapsed: false, imagoClosed: false, paneSheetOpen: false },
-        ['closeImago', 'closePaneSheet', 'collapseImago', 'collapseSection', 'expandImago', 'expandSection', 'openImago'],
+        { collapsedSections: [], imagoCollapsed: false, imagoClosed: false, paneSheetOpen: false, phoneDrawerOpen: false },
+        ['closeImago', 'closePaneSheet', 'closePhoneDrawer', 'collapseImago', 'collapseSection', 'expandImago', 'expandSection', 'openImago', 'openPhoneDrawer'],
       ],
+    });
+  });
+});
+
+describe('phone drawer transactions', () => {
+  const { openPhoneDrawer, closePhoneDrawer } = stagePlugin.transactions;
+  const start = createInitialState();
+
+  test('open and close', () => {
+    const opened = openPhoneDrawer(start);
+    assert({
+      given: 'the drawer shut, then opened, then closed',
+      should: 'record it open, then shut',
+      actual: [opened.resources.phoneDrawerOpen, closePhoneDrawer(opened).resources.phoneDrawerOpen],
+      expected: [true, false],
+    });
+  });
+
+  test('a repeat changes nothing', () => {
+    const opened = openPhoneDrawer(start);
+    assert({
+      given: 'the drawer already in the asked state',
+      should: 'return the same snapshot, so nothing re-renders',
+      actual: [closePhoneDrawer(start) === start, openPhoneDrawer(opened) === opened],
+      expected: [true, true],
     });
   });
 });
