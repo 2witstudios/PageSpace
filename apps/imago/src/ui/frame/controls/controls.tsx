@@ -14,9 +14,10 @@ import { askPillClass, headControlClass, headDividerClass } from './controls-cla
  * (left-panel icon), every middle area closes (×), and Imago docked collapses to the right
  * (right-panel icon), leaving the Ask pill.
  *
- * A phone has no columns to collapse: one screen fills it and the bottom bar moves between
- * them, so the sidebar and Imago controls render nothing there. Close page stays until each
- * phone screen has its own Back.
+ * A phone has no columns to collapse: one screen fills it and the left drawer (Open sidebar, in
+ * every phone head) moves between them, so the sidebar and Imago controls render nothing there.
+ * Close page stays on the screens whose head is not a page's, as a one-tap way back to the
+ * section's list.
  */
 
 /** At the end of a left pane's head. */
