@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { spawnSync, execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync, chmodSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync, chmodSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -69,7 +69,7 @@ describe('resolve-migration-baseline.sh', () => {
   it('given the deployed-commit lookup, should ask for the last successful master push run of docker-images.yml', () => {
     run();
 
-    const calls = execFileSync('cat', [join(binDir, 'gh-calls.txt')], { encoding: 'utf-8' });
+    const calls = readFileSync(join(binDir, 'gh-calls.txt'), 'utf-8');
     expect(['--workflow docker-images.yml', '--branch master', '--event push', '--status success'].filter((flag) => !calls.includes(flag))).toEqual([]);
   });
 
