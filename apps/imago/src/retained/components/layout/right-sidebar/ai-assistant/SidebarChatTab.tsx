@@ -93,6 +93,8 @@ export interface SidebarMessagesContentProps {
    *  branch had no near-top detection at all, so "load older" was unreachable below the
    *  threshold no matter how much older history existed). */
   hasMoreOlder?: boolean;
+  /** Extra classes for the scrolled content, e.g. the clearance a floating composer needs at its end. */
+  contentClassName?: string;
 }
 
 export const SidebarMessagesContent: React.FC<SidebarMessagesContentProps> = ({
@@ -110,6 +112,7 @@ export const SidebarMessagesContent: React.FC<SidebarMessagesContentProps> = ({
   onScrollNearTop,
   isLoadingOlder,
   hasMoreOlder,
+  contentClassName,
 }) => {
   const scrollRef = useConversationScrollRef();
   const column = useChatColumnClass();
@@ -156,7 +159,7 @@ export const SidebarMessagesContent: React.FC<SidebarMessagesContentProps> = ({
   ]);
 
   return (
-    <ConversationContent data-testid="chat-messages-area" className={cn('p-3 min-w-0 gap-3', column)}>
+    <ConversationContent data-testid="chat-messages-area" className={cn('p-3 min-w-0 gap-3', column, contentClassName)}>
       {/* display: contents, so the thread's gap still spaces the messages; one tab stop for them all. */}
       <div ref={roving} className="contents">
       {isEmpty ? (

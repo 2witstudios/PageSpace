@@ -290,8 +290,29 @@ describe('SessionChat', () => {
         <SessionChat agent={agentFixture()} conversationId="conv-1" context="page" imagoComposer={{ placeholder: 'Ask anything…' }} />
       </ChatColumnProvider>,
     );
-    expect(screen.getByTestId('chat-input').closest('.border-t')?.className).toContain(column);
+    expect(screen.getByTestId('chat-input').closest('.space-y-1\\.5')?.className).toContain(column);
     expect(screen.getByRole('log').closest('.max-w-imago-ground')).toBeNull();
+  });
+
+  // Imago's composer floats over the thread, as classic's main chat does: no strip or rule above
+  // it, the thread scrolls under it, and the thread's end clears it.
+  it('floats Imago’s composer over the thread instead of docking it in a ruled strip', () => {
+    render(<SessionChat agent={agentFixture()} conversationId="conv-1" context="page" imagoComposer={{ placeholder: 'Ask anything…' }} />);
+    const composer = screen.getByTestId('session-chat-composer');
+    expect({
+      inComposer: composer.contains(screen.getByTestId('chat-input')),
+      overlays: composer.className.includes('absolute'),
+      overThread: composer.parentElement?.contains(screen.getByRole('log')),
+      ruled: screen.getByTestId('chat-input').closest('.border-t') !== null,
+      cleared: sidebarContent.props?.contentClassName === 'pb-[calc(var(--composer-clear)+0.75rem)]',
+    }).toEqual({ inComposer: true, overlays: true, overThread: true, ruled: false, cleared: true });
+  });
+
+  it('keeps a console chat’s composer docked under the thread', () => {
+    render(<SessionChat agent={agentFixture()} conversationId="conv-1" context="console" />);
+    expect(screen.queryByTestId('session-chat-composer')).toBeNull();
+    expect(screen.getByTestId('chat-input').closest('.border-t')).not.toBeNull();
+    expect(sidebarContent.props?.contentClassName).toBeUndefined();
   });
 
   it.each([
@@ -349,7 +370,7 @@ describe('SessionChat', () => {
 
   it('leaves a docked chat’s composer full width', () => {
     render(<SessionChat agent={agentFixture()} conversationId="conv-1" context="page" imagoComposer={{ placeholder: 'Ask anything…' }} />);
-    expect(screen.getByTestId('chat-input').closest('.border-t')?.className).not.toContain('max-w-imago-ground');
+    expect(screen.getByTestId('chat-input').closest('.space-y-1\\.5')?.className).not.toContain('max-w-imago-ground');
   });
 
   it('shows the load-error banner with a retry action that calls reloadConversation', () => {

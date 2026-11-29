@@ -144,6 +144,21 @@ export interface SessionChatViewProps {
   imagoComposer?: { readonly placeholder: string; readonly aboveComposer?: React.ReactNode; readonly ownsCreditsAlert?: boolean };
 }
 
+/** An element's rendered height, kept current while `enabled`; 0 until it has been measured. */
+function useElementHeight(ref: React.RefObject<HTMLElement | null>, enabled: boolean): number {
+  const [height, setHeight] = useState(0);
+  useEffect(() => {
+    const element = ref.current;
+    if (!enabled || !element || typeof ResizeObserver === 'undefined') return;
+    const sync = () => setHeight(element.offsetHeight);
+    sync();
+    const observer = new ResizeObserver(sync);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [ref, enabled]);
+  return height;
+}
+
 export function SessionChatView({
   sessionId,
   conversationId,
@@ -174,6 +189,12 @@ export function SessionChatView({
   const [undoMessageId, setUndoMessageId] = useState<string | null>(null);
   const sideQuestion = useSideQuestion(conversationId);
   const column = useChatColumnClass();
+  // Imago's composer floats over the thread, as classic's main chat does (InputPositioner): no
+  // strip and no rule above it, and the thread scrolls under it. The thread's end clears it by
+  // its measured height, so the last message never hides behind the card.
+  const floats = imagoComposer !== undefined;
+  const composerRef = useRef<HTMLDivElement>(null);
+  const composerClear = useElementHeight(composerRef, floats);
 
   useOpenPagePane({ sessionId, conversationId, messages: chat.messages });
 
@@ -228,6 +249,55 @@ export function SessionChatView({
   const showLoading =
     chat.isMessagesLoading && chat.messages.length === 0 && chat.remoteStreams.length === 0;
 
+  const composer = (
+    <>
+      {sideQuestion.state && <SideQuestionCard state={sideQuestion.state} onDismiss={sideQuestion.dismiss} />}
+      <ChatErrorBanner
+        cause={chat.errorCause}
+        show={showError && !(imagoComposer?.ownsCreditsAlert === true && chat.errorCause?.code === 'out_of_credits')}
+        onClearError={() => {
+          setShowError(false);
+          chat.dismissError();
+        }}
+      />
+      {imagoComposer?.aboveComposer}
+      {spendScope && !isReadOnly && (imagoComposer
+        ? <SpendStrip conversationId={conversationId} {...spendScope} hasMessages={chat.messages.length > 0 || chat.messagesLoadStatus !== 'loaded'} />
+        : <ComposerSpendStrip conversationId={conversationId} {...spendScope} hasMessages={chat.messages.length > 0} persistentBelowLg />)}
+      <ChatInput
+        value={input}
+        onChange={setInput}
+        onSend={() => void handleSendClick()}
+        onSideQuestion={handleSideQuestion}
+        onStop={() => void chat.handleStop()}
+        isStreaming={chat.displayIsStreaming}
+        isStopping={chat.isStopping}
+        disabled={isReadOnly}
+        sendDisabled={sendPausedBySpend}
+        placeholder={isReadOnly ? 'View only' : imagoComposer?.placeholder ?? `Message ${name}...`}
+        inputLabel={imagoComposer ? `Message ${name}` : undefined}
+        hideModelSelector
+        variant={context === 'console' || imagoComposer ? 'sidebar' : 'main'}
+        showMention={imagoComposer !== undefined && !isReadOnly}
+        voiceCall={imagoComposer !== undefined && !isReadOnly && agentId !== undefined ? <ImagoVoiceCallToggle agentId={agentId} conversationId={conversationId} /> : undefined}
+        hasVision={hasVisionCapability(visionModel)}
+        attachments={attachments}
+        onAddFiles={addFiles}
+        onRemoveFile={removeFile}
+        driveId={commandDriveId ?? undefined}
+        crossDrive
+        commandDriveId={commandDriveId ?? undefined}
+        remoteStreamingUser={remoteStreamingUser}
+        queuedMessages={chat.queuedSends}
+        onEnqueue={isReadOnly ? undefined : handleEnqueue}
+        onRemoveQueued={chat.removeQueuedSend}
+        onClearQueued={chat.clearQueuedSends}
+        onCancelQueue={chat.cancelQueuedDrain}
+        isQueueFull={chat.isQueueFull}
+      />
+    </>
+  );
+
   return (
     // isReadOnly viewers get no answer plumbing at all — same as rendering
     // outside a chat surface entirely — so AskUserQuestionCard's options and
@@ -237,6 +307,7 @@ export function SessionChatView({
     <div
       data-testid="session-chat"
       className="@container flex h-full min-w-0 min-h-0 flex-col bg-background"
+      style={floats ? ({ '--composer-clear': `${composerClear}px` } as React.CSSProperties) : undefined}
     >
       {/* In a roomy chat every bar in the thread reads in its column, as the messages do. */}
       {imagoComposer && (column
@@ -256,7 +327,7 @@ export function SessionChatView({
         </div>
       )}
 
-      <div className="min-h-0 min-w-0 flex-1 overflow-hidden flex flex-col">
+      <div className={cn('min-h-0 min-w-0 flex-1 overflow-hidden flex flex-col', floats && 'relative')}>
         {showLoading ? (
           <div data-testid="session-chat-loading" className={cn('flex h-full items-center justify-center', column)}>
             <Loader2 className="size-4 animate-spin text-muted-foreground" />
@@ -294,58 +365,19 @@ export function SessionChatView({
               onScrollNearTop={chat.handleScrollNearTop}
               isLoadingOlder={chat.isLoadingOlder}
               hasMoreOlder={chat.hasMoreOlder}
+              contentClassName={floats ? 'pb-[calc(var(--composer-clear)+0.75rem)]' : undefined}
             />
-            <ConversationScrollButton className="bottom-6 z-10" />
+            <ConversationScrollButton className={floats ? 'bottom-[calc(var(--composer-clear)+0.5rem)] z-20' : 'bottom-6 z-10'} />
           </Conversation>
+        )}
+        {floats && (
+          <div ref={composerRef} data-testid="session-chat-composer" className="pointer-events-none absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-background from-50% to-transparent px-3 pt-6 pb-3">
+            <div className={cn('pointer-events-auto space-y-1.5', column)}>{composer}</div>
+          </div>
         )}
       </div>
 
-      <div className={cn('shrink-0 space-y-1.5 border-t border-border p-2', column)}>
-        {sideQuestion.state && <SideQuestionCard state={sideQuestion.state} onDismiss={sideQuestion.dismiss} />}
-        <ChatErrorBanner
-          cause={chat.errorCause}
-          show={showError && !(imagoComposer?.ownsCreditsAlert === true && chat.errorCause?.code === 'out_of_credits')}
-          onClearError={() => {
-            setShowError(false);
-            chat.dismissError();
-          }}
-        />
-        {imagoComposer?.aboveComposer}
-        {spendScope && !isReadOnly && (imagoComposer
-          ? <SpendStrip conversationId={conversationId} {...spendScope} hasMessages={chat.messages.length > 0 || chat.messagesLoadStatus !== 'loaded'} />
-          : <ComposerSpendStrip conversationId={conversationId} {...spendScope} hasMessages={chat.messages.length > 0} persistentBelowLg />)}
-        <ChatInput
-          value={input}
-          onChange={setInput}
-          onSend={() => void handleSendClick()}
-          onSideQuestion={handleSideQuestion}
-          onStop={() => void chat.handleStop()}
-          isStreaming={chat.displayIsStreaming}
-          isStopping={chat.isStopping}
-          disabled={isReadOnly}
-          sendDisabled={sendPausedBySpend}
-          placeholder={isReadOnly ? 'View only' : imagoComposer?.placeholder ?? `Message ${name}...`}
-          inputLabel={imagoComposer ? `Message ${name}` : undefined}
-          hideModelSelector
-          variant={context === 'console' || imagoComposer ? 'sidebar' : 'main'}
-          showMention={imagoComposer !== undefined && !isReadOnly}
-          voiceCall={imagoComposer !== undefined && !isReadOnly && agentId !== undefined ? <ImagoVoiceCallToggle agentId={agentId} conversationId={conversationId} /> : undefined}
-          hasVision={hasVisionCapability(visionModel)}
-          attachments={attachments}
-          onAddFiles={addFiles}
-          onRemoveFile={removeFile}
-          driveId={commandDriveId ?? undefined}
-          crossDrive
-          commandDriveId={commandDriveId ?? undefined}
-          remoteStreamingUser={remoteStreamingUser}
-          queuedMessages={chat.queuedSends}
-          onEnqueue={isReadOnly ? undefined : handleEnqueue}
-          onRemoveQueued={chat.removeQueuedSend}
-          onClearQueued={chat.clearQueuedSends}
-          onCancelQueue={chat.cancelQueuedDrain}
-          isQueueFull={chat.isQueueFull}
-        />
-      </div>
+      {!floats && <div className={cn('shrink-0 space-y-1.5 border-t border-border p-2', column)}>{composer}</div>}
 
       {/* Only the console path renders this itself — ChatMessagesArea (page
           context) already owns its own UndoAiChangesDialog internally. */}
