@@ -107,6 +107,14 @@ suites at a database you want to keep.
   URL. `(shell)/error.tsx` keeps the rail and panes when a route throws.
 - `src/ui/frame` is the shell: rail, panes, drive switcher, and the edge states (`edge-state`,
   `not-found`) that an empty section, a failed request (with "Try again") and an unknown id render.
+- Under 600px (`src/ui/frame/phone`) the shell shows one screen, chosen by the URL, running to the
+  bottom edge with no bottom bar. Every screen's head starts with Open sidebar, which opens a left
+  drawer: the drive switcher and Search, the rail's sections as rows (`railItems` then
+  `secondaryItems`), the selected section's own left pane in its `drawer` variant, and the account,
+  Notifications and Drive settings at the foot. Tapping another section swaps the list in place;
+  tapping the selected one goes to its landing route. Every screen but a chat ends its head with Ask.
+  A document's Formatting toolbar stays hidden until the editor has focus, then docks over the
+  on-screen keyboard (`visualViewport`).
 - `src/ui/{files,messages,tasks}` are the sections, on `apps/web`'s routes through `src/api`'s
   client and SWR.
 - Class strings live in `*-class.ts` modules with exact-string tests, against the token-locked
