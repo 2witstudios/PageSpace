@@ -22,4 +22,16 @@ describe('browserSessionFor — the browser session a tool call operates, and wh
     const run = browserSessionFor({ userId: 'marcus', tenantId: 't1', driveId: 'drive-1', ownerId: 'lena', conversationId: 'conv-3', agentPageId: 'agent-1', automationRef: 'workflow:wf-digest' });
     expect(run.billing.automationRef).toBe('workflow:wf-digest');
   });
+
+  it('one agent\'s conversations share its browser machine; another agent or owner never does', () => {
+    const base = { userId: 'priya', tenantId: 't1', driveId: 'drive-1', ownerId: 'priya', agentPageId: 'agent-1' };
+    const first = browserSessionFor({ ...base, conversationId: 'conv-1' });
+    const second = browserSessionFor({ ...base, conversationId: 'conv-2' });
+    const otherAgent = browserSessionFor({ ...base, conversationId: 'conv-1', agentPageId: 'agent-2' });
+    const otherOwner = browserSessionFor({ ...base, conversationId: 'conv-1', ownerId: 'ben' });
+
+    expect(second.sessionId).not.toBe(first.sessionId);
+    expect(second.machineId).toBe(first.machineId);
+    expect(new Set([first.machineId, otherAgent.machineId, otherOwner.machineId]).size).toBe(3);
+  });
 });

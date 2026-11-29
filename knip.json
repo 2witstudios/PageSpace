@@ -771,7 +771,8 @@
     "apps/e2e": {
       "ignore": [
         "support/mock-server-main.ts",
-        "support/e2e-proxy.ts"
+        "support/e2e-proxy.ts",
+        "env-bridge-gate/hardening-rows.ts"
       ]
     }
   },

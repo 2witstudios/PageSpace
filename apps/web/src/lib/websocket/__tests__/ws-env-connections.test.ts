@@ -156,6 +156,72 @@ describe('ws-env-connections — the per-env registry', () => {
     expect(getAuthorizedEnvConnection('env-a')).toBeUndefined();
   });
 
+  /*
+   * Found by the 2026-11-29 gate re-run on the merged tree. The daemon's socket
+   * token lives 10 minutes; the sweep that closed an expired socket ran every
+   * 5. In between, the server still SENT grants to the expired socket (this
+   * accessor did not look at expiry) and then DROPPED the machine's reply
+   * (`checkEnvConnectionHealth` on the result path does) — so the request ran
+   * or froze on the machine while the agent got a 125 s timeout. The daemon
+   * reconnects 500 ms after a close whose reason says "expired", so closing at
+   * expiry is what makes the token roll over before any request meets it.
+   */
+  describe('session expiry is enforced at the instant it passes, not at the next sweep', () => {
+    it('given an authorized socket whose session has expired, should NOT hand it out for server→daemon frames, and should close it 1000 "Session expired" so the daemon re-mints its token', () => {
+      const lost: string[] = [];
+      const off = onEnvConnectionLost((envId) => lost.push(envId));
+      const ws = socket();
+      registerEnvConnection('env-a', ws, meta('env-a', { sessionExpiresAt: new Date(NOW.getTime() + 1000) }));
+      markEnvAuthorized(ws);
+      expect(getAuthorizedEnvConnection('env-a')).toBe(ws);
+
+      vi.setSystemTime(new Date(NOW.getTime() + 2000)); // the clock passes expiry; no timer has run
+
+      expect(getAuthorizedEnvConnection('env-a')).toBeUndefined();
+      expect(ws.close).toHaveBeenCalledWith(1000, 'Session expired');
+      expect(getEnvConnection('env-a')).toBeUndefined();
+      expect(lost).toEqual(['env-a']);
+      off();
+    });
+
+    it('given an authorized socket left idle, should close it 1000 "Session expired" AT its expiry and fire the lost listener once', () => {
+      const lost: string[] = [];
+      const off = onEnvConnectionLost((envId) => lost.push(envId));
+      const ws = socket();
+      registerEnvConnection('env-a', ws, meta('env-a', { sessionExpiresAt: new Date(NOW.getTime() + 10 * 60 * 1000) }));
+      markEnvAuthorized(ws);
+
+      vi.advanceTimersByTime(10 * 60 * 1000 - 1);
+      expect(ws.close).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(2);
+
+      expect(ws.close).toHaveBeenCalledTimes(1);
+      expect(ws.close).toHaveBeenCalledWith(1000, 'Session expired');
+      expect(getEnvConnection('env-a')).toBeUndefined();
+      expect(lost).toEqual(['env-a']);
+      off();
+    });
+
+    it('given the socket was superseded before its expiry, should close nothing when the expiry passes (the timer dies with the socket)', () => {
+      const lost: string[] = [];
+      const off = onEnvConnectionLost((envId) => lost.push(envId));
+      const old = socket();
+      registerEnvConnection('env-a', old, meta('env-a', { sessionExpiresAt: new Date(NOW.getTime() + 1000) }));
+      const fresh = socket();
+      registerEnvConnection('env-a', fresh, meta('env-a', { sessionExpiresAt: new Date(NOW.getTime() + 60 * 60 * 1000) }));
+      markEnvAuthorized(fresh);
+      vi.mocked(old.close).mockClear();
+
+      vi.advanceTimersByTime(5000);
+
+      expect(old.close).not.toHaveBeenCalled();
+      expect(fresh.close).not.toHaveBeenCalled();
+      expect(getAuthorizedEnvConnection('env-a')).toBe(fresh);
+      expect(lost).toEqual([]);
+      off();
+    });
+  });
+
   it('should verify the fingerprint against what was registered', () => {
     const ws = socket();
     registerEnvConnection('env-a', ws, meta('env-a', { fingerprint: 'fp-1' }));

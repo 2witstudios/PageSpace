@@ -25,6 +25,7 @@
  */
 
 import { envInt, type EnvSource } from '../../billing/env-parse';
+import { loggableMessage, redactQueryParams } from '../../logging/error-cause';
 import type { SubscriptionTier } from '../subscription-utils';
 import {
   SANDBOX_TIMEOUT_MS,
@@ -393,7 +394,8 @@ export interface SandboxRunDeps {
    */
   resolveBillingSession?: (ctx: SandboxActorContext) => Promise<
     | { workspaceId: string; driveId: string | null; ownerId: string }
-    | { deny: SandboxToolDenialReason }
+    /** `cause` is logged, never shown to the agent: what actually went wrong underneath `deny`. */
+    | { deny: SandboxToolDenialReason; cause?: unknown }
     | null
   >;
   /**
@@ -422,6 +424,30 @@ function safeLogError(
   ...args: Parameters<NonNullable<SandboxRunDeps['logger']>['error']>
 ): void {
   try { logger?.error(...args); } catch { /* Logging must not alter tool control flow. */ }
+}
+
+const UNPRINTABLE_CAUSE = '[unprintable cause]';
+
+/**
+ * An acquisition `cause` as a log-safe string: never the raw object, which may
+ * not serialize. A cause can be a raw DB error message (`persist_failed`), so
+ * a failed query's bound params are redacted the way the logger redacts them
+ * on an Error. Never throws: a cause that defeats both `JSON.stringify` and
+ * `String()` (a cyclic null-prototype object) logs a placeholder, so logging
+ * cannot turn a denial into a rejection.
+ */
+function describeCause(cause: unknown): string {
+  try {
+    if (typeof cause === 'string') return redactQueryParams(cause);
+    if (cause instanceof Error) return loggableMessage(cause);
+    return redactQueryParams(JSON.stringify(cause) ?? String(cause));
+  } catch {
+    try {
+      return redactQueryParams(String(cause));
+    } catch {
+      return UNPRINTABLE_CAUSE;
+    }
+  }
 }
 
 function asError(value: unknown): Error | undefined {
@@ -886,7 +912,16 @@ export async function withMachineBilling<S>(
   // independent resolution might still succeed against a session a
   // concurrent sibling call bound in the interim.
   const billingSession = deps.resolveBillingSession ? await deps.resolveBillingSession(ctx) : null;
-  if (billingSession && 'deny' in billingSession) return fail(billingSession.deny);
+  if (billingSession && 'deny' in billingSession) {
+    safeLogError(deps.logger, 'Sandbox billing session could not be resolved', {
+      reason: billingSession.deny,
+      ...(billingSession.cause !== undefined ? { cause: describeCause(billingSession.cause) } : {}),
+      userId: ctx.userId,
+      driveId: ctx.driveId,
+      conversationId: ctx.conversationId,
+    });
+    return fail(billingSession.deny);
+  }
   if (!billingSession) return run();
 
   const charge = await billing.resolveCharge({
@@ -967,7 +1002,16 @@ export async function openSession(
     const acquired = await deps.acquireSandbox(acquireRequest(ctx));
     if (!acquired.ok) {
       deps.quota.releaseSlot({ userId: ctx.userId });
-      const context = { reason: acquired.reason, userId: ctx.userId, driveId: ctx.driveId, conversationId: ctx.conversationId, requestOrigin: ctx.requestOrigin };
+      // `cause` is what turns a bare `provision_failed` into something an
+      // operator can act on (spawn fault vs. vanished sandbox vs. a ceiling).
+      const context = {
+        reason: acquired.reason,
+        ...(acquired.cause !== undefined ? { cause: describeCause(acquired.cause) } : {}),
+        userId: ctx.userId,
+        driveId: ctx.driveId,
+        conversationId: ctx.conversationId,
+        requestOrigin: ctx.requestOrigin,
+      };
       if (AUTHZ_DENY_REASONS.has(acquired.reason)) {
         safeLogWarn(deps.logger, 'Sandbox access denied', context);
       } else {

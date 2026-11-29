@@ -6,6 +6,15 @@ All notable user-facing changes to PageSpace are documented here. Format follows
 ## [Unreleased]
 
 - **For self-hosters: `/api/health` now returns HTTP 503 when the database stays unreachable.** It used to answer 200 even with the database down, so uptime monitors and container health checks never saw an outage. It switches to 503 only after three failed checks in a row, so one brief blip won't restart a healthy server, and it goes back to 200 as soon as the database answers. A missing monitoring key is still only a warning in the response.
+- **Local Environments: a connected computer no longer goes quiet for minutes at a time (opt-in).**
+  The connection `pagespace env connect` holds is renewed every 10 minutes. PageSpace used to close
+  an expired connection only on a 5-minute sweep, and in between it kept sending work to it and
+  then ignored the answer: a command or file write could run (or wait for your approval) on your
+  computer while your agent saw "Command execution failed or timed out" two minutes later. The
+  connection now closes the moment it expires, `pagespace env connect` reconnects within a second,
+  and nothing is ever sent down a connection whose answer would be thrown away. Local Environments
+  stay behind `LOCAL_ENVS_ENABLED`, off by default.
+- **Higher environment and sandbox limits on paid plans.** Pro and Business can now have up to 100 environments each, up from 2 and 10. You're billed for what an environment actually uses, so the old count only blocked work your plan would have paid for. Pro can also have up to 50 live agent sandboxes at once, up from 10, and Business up to 100, up from 50. Before, agents could hit "plan limit for live agent sessions" even when you had nothing running, because sandboxes from old, idle sessions still counted.
 - **The Windows desktop app updates itself again.** After "Update Available", the download now finishes and you're offered "Restart Now". Before, the download quietly failed every time, so Windows users never got an update.
   - **A failed update download now tells you.** You see "Update Failed" with the reason and a button that opens the downloads page, so you can install the new version yourself. A failed background check (for example, when you're offline) still doesn't interrupt you.
   - **One "Update Available" per version.** The check every four hours no longer shows the message again while the update is downloading or after it's ready. Help → Check for Updates... still tells you where things stand.
@@ -15,6 +24,11 @@ All notable user-facing changes to PageSpace are documented here. Format follows
   - **Open the sidebar from the top-left of any screen.** It shows a dot when something is unread. The sidebar lists Home, Pages, Messages, Tasks, Calendar and Console with their unread counts, and under them the chosen section's own list: your recent chats, the page tree, channels and DMs, task lists, upcoming events, or agents and sessions. Tap another section to see its list without leaving the screen you're on; tap the highlighted one to go to that section. Your drive switcher and Search are at the top; your account, Notifications and Drive settings (with Workflows, Activity, Members and Trash) are at the bottom.
   - **Ask is in the top-right corner** of every screen except chats. On a page it opens Imago on that page, as before.
   - **The formatting toolbar appears only while you're editing** a document, just above the keyboard, and the text you're typing stays above it. "Saving…" and "Saved" stay in the corner of the page while it's hidden.
+- **Agents can use a web browser.** An agent with code execution can open pages, read them, click, type and take screenshots, in its own browser running on a separate virtual machine that its code sandbox cannot reach.
+  - **Each agent has its own browser machine.** One agent's conversations share its machine, so the browser is installed only once, the first time that agent uses it (about a minute). After that, a browser is ready in a few seconds. Another agent, or the same agent owned by someone else, never shares the machine.
+  - **Nothing from a browsing session is kept.** Every conversation starts with an empty browser profile. When it ends, the browser is closed and its cookies and storage are deleted. Only the installed browser stays on the machine.
+  - **Up to three browsers at once per agent.** A fourth conversation is told the agent's browsers are busy. It never takes over another conversation's browser.
+  - Browser time is billed like code execution, at the machine's real size (2 vCPU, 2 GB).
 - **Imago's chat is calmer and easier to read.**
   - **Bigger chat text, and you choose the size.** Messages and the box you type in are now 15px, a step above the sidebar. A new text-size control in the account menu, under the theme switcher, scales all of Imago's text (Small, Default, Large, Larger) and remembers your choice.
   - **No billing line in the chat unless it matters.** Imago only shows who pays above the message box when you have more than one source to choose from before you start, or when a source is refused. Your balance lives in the account menu.

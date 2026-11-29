@@ -13,14 +13,14 @@ describe('parseWorkerEnv', () => {
       actual: parseWorkerEnv(base),
       expected: {
         ok: true,
-        config: { sessionId: 'bws_abc123', controlPublicKey: KEY, allowedOrigins: null, host: '127.0.0.1', port: 8080, profileRoot: null, executablePath: null },
+        config: { sessionId: 'bws_abc123', controlPublicKey: KEY, allowedOrigins: null, host: '127.0.0.1', port: 8080, profileRoot: null, executablePath: null, endedMarker: null, heartbeatFile: null },
       },
     });
   });
 
   it('reads every optional setting', () => {
     assert({
-      given: 'pinned origins, a host, a port, a profile root and a browser path',
+      given: 'pinned origins, a host, a port, a profile root, a browser path and an ended marker',
       should: 'carry each through',
       actual: parseWorkerEnv({
         ...base,
@@ -29,10 +29,12 @@ describe('parseWorkerEnv', () => {
         BROWSER_WORKER_PORT: '0',
         BROWSER_PROFILE_ROOT: '/var/browser',
         BROWSER_EXECUTABLE_PATH: '/opt/chrome',
+        BROWSER_WORKER_ENDED_MARKER: '/var/browser-ended',
+        BROWSER_WORKER_HEARTBEAT: '/var/browser-heartbeat',
       }),
       expected: {
         ok: true,
-        config: { sessionId: 'bws_abc123', controlPublicKey: KEY, allowedOrigins: ['https://example.com'], host: '0.0.0.0', port: 0, profileRoot: '/var/browser', executablePath: '/opt/chrome' },
+        config: { sessionId: 'bws_abc123', controlPublicKey: KEY, allowedOrigins: ['https://example.com'], host: '0.0.0.0', port: 0, profileRoot: '/var/browser', executablePath: '/opt/chrome', endedMarker: '/var/browser-ended', heartbeatFile: '/var/browser-heartbeat' },
       },
     });
   });

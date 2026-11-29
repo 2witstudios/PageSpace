@@ -11,7 +11,8 @@
     "test": "vitest run",
     "test:coverage": "vitest run --coverage && vitest run --config vitest.integration.config.ts",
     "test:integration": "vitest run --config vitest.integration.config.ts",
-    "lint": "eslint src"
+    "lint": "eslint src",
+    "build:sprite-bundle": "bun scripts/build-sprite-bundle.ts"
   },
   "exports": {
     "./browser-control-worker": {
