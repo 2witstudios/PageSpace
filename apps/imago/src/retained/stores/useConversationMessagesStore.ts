@@ -30,6 +30,7 @@ import { seedEmpty, type ConversationCacheEntry, type ConversationMessagesById }
 export { MAX_QUEUED_SENDS };
 export type { QueuedSendsByConversationId };
 import type { MessageEditPayload } from '@/retained/lib/ai/streams/applyMessageEdit';
+import { noteComposedHere } from '@/retained/stores/conversationMessages/composedHere';
 import { revertAskUserAnswer, type AskUserAnswerPayload, type AskUserAnswerRevertPayload } from '@/retained/lib/ai/streams/applyAskUserAnswer';
 
 export type { ConversationCacheEntry, ConversationMessagesById };
@@ -202,6 +203,8 @@ export const useConversationMessagesStore = create<ConversationMessagesState>((s
   },
 
   addOptimisticSend: (conversationId, message) => {
+    // The one door every send enters by: what tells the renderer this message is the viewer's.
+    noteComposedHere(message.id);
     set((state) => ({ byConversationId: applyOptimisticSend(state.byConversationId, { conversationId, message }) }));
   },
 

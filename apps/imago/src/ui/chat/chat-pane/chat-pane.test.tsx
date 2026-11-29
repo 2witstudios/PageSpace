@@ -14,7 +14,7 @@ import { chatPaths } from '../chat-api/chat-api';
 
 // This suite checks the shell/host contract; the retained pipeline and input
 // have their own behavioral suites and real-server browser coverage in 36.
-const host = vi.hoisted(() => ({ props: null as { agentId: string | null; conversationId: string | null; resolving: boolean; name: string; placeholder?: string; aboveComposer?: ReactNode } | null }));
+const host = vi.hoisted(() => ({ props: null as { agentId: string | null; conversationId: string | null; resolving: boolean; name: string; placeholder?: string; aboveComposer?: ReactNode; column?: string } | null }));
 vi.mock('@/retained-adapters/retained-chat', () => ({ RetainedChat: (props: NonNullable<typeof host.props>) => { host.props = props; return <div data-retained-host="" />; } }));
 // Imago's Model section reuses classic's selector inside a themed retained surface; both have
 // their own suites. Here the section only has to be there while Imago is picked.
@@ -72,6 +72,21 @@ describe('persistent chat orchestration', () => {
   it('is roomy on the settings nav alone, where Imago is the ground', async () => {
     const { container } = show('/d1/settings'); await settle();
     expect(container.querySelector('aside[aria-label="Imago"]')?.getAttribute('data-density')).toBe('roomy');
+  });
+
+  // The scroller is the chat's own, inside this host: a centred host made the scroller the
+  // centred column, its scrollbar mid-screen and the gutters dead to the wheel.
+  it('fills the pane with the roomy chat host and centres only its content', async () => {
+    const { container } = show('/d1/settings'); await settle();
+    const hostClass = container.querySelector('[data-retained-host]')?.parentElement?.className.split(' ');
+    expect(hostClass).toEqual(['h-full', 'min-h-0']);
+    expect(host.props?.column).toBe('mx-auto w-full max-w-imago-ground');
+  });
+
+  it('leaves the docked chat as it was: a host that fills its column, and no column of its own', async () => {
+    const { container } = show('/d1/settings/general'); await settle();
+    expect(container.querySelector('[data-retained-host]')?.parentElement?.className).toBe('h-full min-h-0');
+    expect(host.props?.column).toBe('');
   });
 });
 

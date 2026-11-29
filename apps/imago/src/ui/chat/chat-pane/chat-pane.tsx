@@ -37,6 +37,7 @@ import { shownConversationId } from '../chat-plugin';
 import { useAgentConversations, useDriveAgents } from '../use-chat-data/use-chat-data';
 import { useChatAgent } from '../use-chat-agent/use-chat-agent';
 import { renderChatPane } from './chat-pane.render';
+import { chatColumnClass, chatHostClass } from './chat-pane-class';
 
 export type ChatPaneProps = {
   readonly stage: Stage;
@@ -122,7 +123,7 @@ export function ChatPane({ stage, driveName, homeDriveId, leading = null, traili
   const ground = groundFor(stage);
   // A side chat with an agent beside a page, before its first message: the invitation and chips (IMC-3.11).
   const sideChatEmpty = chosenAgent !== null && stage.object?.kind === 'page' && conversationId === null && !resolving;
-  const thread = view === 'history' ? <ImagoHistory agentId={agentId} activeId={conversationId} /> : <div ref={chatHost} className={context.density === 'roomy' ? 'mx-auto h-full min-h-0 w-full max-w-imago-ground' : 'h-full min-h-0'}><RetainedChat home={stage.section === 'chat'} agentId={agentId} name={agentName} conversationId={conversationId} resolving={resolving} placeholder={context.placeholder} ownsCreditsAlert aboveComposer={<>{sideChatEmpty ? <SideChatEmpty agentName={agentName} /> : null}<OutOfCreditsAlert conversationId={conversationId} /><ChipsRow conversationId={conversationId} agentId={agentId} driveId={stage.driveId ?? undefined} /></>} /></div>;
+  const thread = view === 'history' ? <ImagoHistory agentId={agentId} activeId={conversationId} /> : <div ref={chatHost} className={chatHostClass}><RetainedChat home={stage.section === 'chat'} column={chatColumnClass(context.density)} agentId={agentId} name={agentName} conversationId={conversationId} resolving={resolving} placeholder={context.placeholder} ownsCreditsAlert aboveComposer={<>{sideChatEmpty ? <SideChatEmpty agentName={agentName} /> : null}<OutOfCreditsAlert conversationId={conversationId} /><ChipsRow conversationId={conversationId} agentId={agentId} driveId={stage.driveId ?? undefined} /></>} /></div>;
   return renderChatPane({
     density: context.density,
     agentName: headerAgent?.title ?? agentName,

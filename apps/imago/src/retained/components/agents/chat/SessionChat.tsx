@@ -30,6 +30,8 @@ import { UndoAiChangesDialog } from '@/retained/components/ai/shared/chat';
 import { AskUserAnswerProvider } from '@/retained/components/ai/shared/chat/ask-user/AskUserAnswerContext';
 import { ChatErrorBanner } from '@/retained/components/ai/shared/chat/ChatErrorBanner';
 import { ChatMessagesArea } from '@/retained/components/ai/shared/chat/ChatMessagesArea';
+import { useChatColumnClass } from '@/retained/components/ai/shared/chat/chat-column';
+import { cn } from '@/retained/lib/utils';
 import { VoiceCallBarForConversation } from '@/retained/components/ai/voice/realtime';
 import { ImagoVoiceCallToggle } from './ImagoVoiceCallToggle';
 import { Conversation, ConversationScrollButton } from '@/retained/components/ai/ui/conversation';
@@ -171,6 +173,7 @@ export function SessionChatView({
   const [showError, setShowError] = useState(true);
   const [undoMessageId, setUndoMessageId] = useState<string | null>(null);
   const sideQuestion = useSideQuestion(conversationId);
+  const column = useChatColumnClass();
 
   useOpenPagePane({ sessionId, conversationId, messages: chat.messages });
 
@@ -235,9 +238,12 @@ export function SessionChatView({
       data-testid="session-chat"
       className="@container flex h-full min-w-0 min-h-0 flex-col bg-background"
     >
-      {imagoComposer && <VoiceCallBarForConversation conversationId={conversationId} assistantName={name} />}
+      {/* In a roomy chat every bar in the thread reads in its column, as the messages do. */}
+      {imagoComposer && (column
+        ? <div data-testid="voice-call-bar-column" className={column}><VoiceCallBarForConversation conversationId={conversationId} assistantName={name} /></div>
+        : <VoiceCallBarForConversation conversationId={conversationId} assistantName={name} />)}
       {chat.hasLoadError && (
-        <div className="flex items-center justify-between gap-2 border-b border-destructive/20 bg-destructive/10 px-3 py-1.5 text-xs text-destructive">
+        <div data-testid="session-chat-load-error" className={cn('flex items-center justify-between gap-2 border-b border-destructive/20 bg-destructive/10 px-3 py-1.5 text-xs text-destructive', column)}>
           <span className="truncate">Failed to load messages</span>
           <Button
             variant="ghost"
@@ -252,7 +258,7 @@ export function SessionChatView({
 
       <div className="min-h-0 min-w-0 flex-1 overflow-hidden flex flex-col">
         {showLoading ? (
-          <div data-testid="session-chat-loading" className="flex h-full items-center justify-center">
+          <div data-testid="session-chat-loading" className={cn('flex h-full items-center justify-center', column)}>
             <Loader2 className="size-4 animate-spin text-muted-foreground" />
           </div>
         ) : context === 'page' && !imagoComposer ? (
@@ -280,7 +286,7 @@ export function SessionChatView({
               handleEdit={!isReadOnly ? chat.handleEdit : undefined}
               handleDelete={!isReadOnly ? chat.handleDelete : undefined}
               handleRetry={!isReadOnly ? chat.handleRetry : undefined}
-              handleUndoFromHere={(messageId) => setUndoMessageId(messageId)}
+              handleUndoFromHere={!isReadOnly ? (messageId) => setUndoMessageId(messageId) : undefined}
               lastAssistantMessageId={chat.lastAssistantMessageId}
               lastUserMessageId={chat.lastUserMessageId}
               displayIsStreaming={chat.displayIsStreaming}
@@ -294,7 +300,7 @@ export function SessionChatView({
         )}
       </div>
 
-      <div className="shrink-0 space-y-1.5 border-t border-border p-2">
+      <div className={cn('shrink-0 space-y-1.5 border-t border-border p-2', column)}>
         {sideQuestion.state && <SideQuestionCard state={sideQuestion.state} onDismiss={sideQuestion.dismiss} />}
         <ChatErrorBanner
           cause={chat.errorCause}

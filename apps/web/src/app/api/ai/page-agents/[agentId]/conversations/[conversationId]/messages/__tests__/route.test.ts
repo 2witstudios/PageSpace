@@ -16,6 +16,10 @@ import type { SessionAuthResult } from '@/lib/auth';
 // listing query now goes `select → from → innerJoin → where → orderBy →
 // limit`, and the cursor lookup is a `select → from → where → limit` instead
 // of a relational `db.query.chatMessages.findFirst`.
+const listing = vi.hoisted(() => ({ rows: [] as Record<string, unknown>[] }));
+const authors = vi.hoisted(() => ({ messageAuthorsById: vi.fn(async () => new Map()) }));
+vi.mock('@/lib/repositories/message-authors', () => authors);
+
 vi.mock('@pagespace/db/db', () => ({
   db: {
     query: {
@@ -26,7 +30,7 @@ vi.mock('@pagespace/db/db', () => ({
         innerJoin: vi.fn(() => ({
           where: vi.fn(() => ({
             orderBy: vi.fn(() => ({
-              limit: vi.fn().mockResolvedValue([]),
+              limit: vi.fn(async () => listing.rows),
             })),
           })),
         })),
@@ -163,6 +167,8 @@ const createContext = (agentId: string, conversationId: string) => ({
 describe('GET /api/ai/page-agents/[agentId]/conversations/[conversationId]/messages', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    listing.rows = [];
+    authors.messageAuthorsById.mockResolvedValue(new Map());
 
     vi.mocked(authenticateRequestWithOptions).mockResolvedValue(mockWebAuth());
     vi.mocked(isAuthError).mockReturnValue(false);
@@ -219,4 +225,26 @@ describe('GET /api/ai/page-agents/[agentId]/conversations/[conversationId]/messa
       expect(response.status).toBe(200);
     });
   });
+
+  // Imago calls a message the viewer's own by its author id, and shows a collaborator's name over
+  // theirs: the stored thread must name its authors as the live events do.
+  describe('message authors', () => {
+    const row = (id: string, role: 'user' | 'assistant', userId: string | null) => ({
+      id, role, userId, content: id, toolCalls: null, toolResults: null, createdAt: new Date('2025-01-01'),
+      isActive: true, editedAt: null, messageType: 'standard', status: 'complete', pageId: mockAgentId,
+    });
+
+    it('names each user message’s author, and leaves replies unnamed', async () => {
+      vi.mocked(conversationRepository.getConversation).mockResolvedValue(mockConversationRow({ userId: 'other_user', isShared: true }));
+      listing.rows = [row('m2', 'assistant', null), row('m1', 'user', 'u-ada')];
+      authors.messageAuthorsById.mockResolvedValue(new Map([['u-ada', { userName: 'Ada L.', userAccountType: 'user' }]]));
+
+      const response = await GET(createRequest(mockAgentId, mockConversationId), createContext(mockAgentId, mockConversationId));
+      const body = await response.json() as { messages: Array<{ id: string; userId: string | null; userName?: string }> };
+
+      expect(authors.messageAuthorsById).toHaveBeenCalledWith(['u-ada']);
+      expect(body.messages.map((m) => [m.id, m.userId, m.userName])).toEqual([['m1', 'u-ada', 'Ada L.'], ['m2', null, undefined]]);
+    });
+  });
 });
+

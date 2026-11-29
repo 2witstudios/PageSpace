@@ -6,6 +6,7 @@ import {
   extractToolResults,
   convertDbMessageToUIMessage,
   sanitizeMessagesForModel,
+  convertGlobalAssistantMessageToUIMessage,
 } from '../message-utils';
 
 /** Helper to build a UIMessage with typed parts */
@@ -305,5 +306,36 @@ describe('convertDbMessageToUIMessage — the author account type', () => {
     const converted = await convertDbMessageToUIMessage(row('hi', 'human'));
     expect((converted as { userName?: string | null }).userName).toBe('PageSpace Support');
     expect(accountTypeOf(converted)).toBe('human');
+  });
+
+  // Imago tells the viewer's own messages from a collaborator's by this id, never by the name.
+  it('should carry the author\'s user id on both paths', async () => {
+    const userIdOf = (m: UIMessage) => (m as { userId?: string | null }).userId;
+    const structured = JSON.stringify({ textParts: ['hi'], partsOrder: [{ index: 0, type: 'text' }], originalContent: 'hi' });
+    expect(userIdOf(await convertDbMessageToUIMessage(row('hi', 'human')))).toBe('u1');
+    expect(userIdOf(await convertDbMessageToUIMessage(row(structured, 'human')))).toBe('u1');
+  });
+});
+
+// The global assistant's history names its author too: Imago calls a message the viewer's own by
+// this id, and presumes nothing of a message without one.
+describe('convertGlobalAssistantMessageToUIMessage — the author id', () => {
+  const row = (content: string): Parameters<typeof convertGlobalAssistantMessageToUIMessage>[0] => ({
+    id: 'g1',
+    conversationId: 'conv-1',
+    userId: 'u1',
+    role: 'user',
+    content,
+    toolCalls: null,
+    toolResults: null,
+    createdAt: new Date('2026-01-01T00:00:00Z'),
+    isActive: true,
+  });
+  const userIdOf = (m: UIMessage) => (m as { userId?: string | null }).userId;
+
+  it('should carry the author\'s user id on both paths', async () => {
+    const structured = JSON.stringify({ textParts: ['hi'], partsOrder: [{ index: 0, type: 'text' }], originalContent: 'hi' });
+    expect(userIdOf(await convertGlobalAssistantMessageToUIMessage(row('hi')))).toBe('u1');
+    expect(userIdOf(await convertGlobalAssistantMessageToUIMessage(row(structured)))).toBe('u1');
   });
 });

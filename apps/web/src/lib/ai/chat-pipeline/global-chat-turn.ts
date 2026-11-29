@@ -53,6 +53,7 @@ import { toolModelContext } from '@/lib/ai/core/tool-model-context';
 import { commandsForModel } from '@/lib/ai/core/command-model-policy';
 import { extractMessageContent, extractToolCalls, extractToolResults, sanitizeMessagesForModel, convertGlobalAssistantMessageToUIMessage } from '@/lib/ai/core/message-utils';
 import { messageRepository } from '@/lib/repositories/message-repository';
+import { turnActorDisplayName } from '@/lib/repositories/message-authors';
 import { buildAssistantPersistencePayload } from '@/lib/ai/core/persistAssistantParts';
 import { processMentionsInMessage, buildMentionSystemPrompt } from '@/lib/ai/core/mention-processor';
 import {
@@ -69,9 +70,7 @@ import { convertMCPToolsToAISDKSchemas, parseMCPToolName, sanitizeToolNamesForPr
 import { db } from '@pagespace/db/db'
 import { eq } from '@pagespace/db/operators'
 import { users } from '@pagespace/db/schema/auth';
-import { decryptField } from '@pagespace/lib/encryption/field-crypto';
 import { conversations } from '@pagespace/db/schema/conversations';
-import { userProfiles } from '@pagespace/db/schema/members';
 import { createId } from '@paralleldrive/cuid2';
 import { getMCPBridge } from '@/lib/mcp';
 import { loggers } from '@pagespace/lib/logging/logger-config';
@@ -141,22 +140,6 @@ export interface GlobalChatTurnContext {
   timer: TurnTimer;
 }
 
-/**
- * The display name that rides realtime broadcast `triggeredBy` payloads:
- * the profile displayName if set, else the account name (decrypted at the
- * edge — GDPR #965), else 'Someone'. Shared by the main generation flow and
- * the solo-/help short-circuit so the two can't drift.
- */
-async function resolveDisplayName(userId: string): Promise<string> {
-  const [authUserResult, profileResult] = await Promise.allSettled([
-    db.select({ name: users.name }).from(users).where(eq(users.id, userId)).limit(1),
-    db.select({ displayName: userProfiles.displayName }).from(userProfiles).where(eq(userProfiles.userId, userId)).limit(1),
-  ]);
-  const authUserNameRaw = authUserResult.status === 'fulfilled' ? authUserResult.value[0]?.name ?? null : null;
-  const authUserName = await decryptField(authUserNameRaw);
-  const profileDisplayName = profileResult.status === 'fulfilled' ? profileResult.value[0]?.displayName ?? null : null;
-  return profileDisplayName ?? authUserName ?? 'Someone';
-}
 
 
 /**
@@ -650,7 +633,7 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
     // neither side of the turn until a refetch.
     if (isSoloHelpRequest) {
       const helpChannelId = globalChannelId(userId);
-      const helpDisplayName = await resolveDisplayName(userId);
+      const helpDisplayName = await turnActorDisplayName(userId);
 
       if (conversationIsNew) {
         broadcastGlobalConversationAdded(helpChannelId, {
@@ -1140,7 +1123,7 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
     activeStreamId = streamId;
 
     const channelId = globalChannelId(userId);
-    const displayName = await resolveDisplayName(userId);
+    const displayName = await turnActorDisplayName(userId);
     turnTimer.mark('display_name_ready');
 
     if (conversationIsNew) {

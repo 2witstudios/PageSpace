@@ -10,6 +10,9 @@ import { hasVisionCapability } from '@/retained/lib/ai/core/vision-models';
 import { Loader2, Plus } from 'lucide-react';
 import { CompactMessageRenderer, AISelector, AiUsageMonitor, TasksDropdown, PlanChip } from '@/retained/components/ai/shared';
 import { UndoAiChangesDialog, VirtualizedMessageList } from '@/retained/components/ai/shared/chat';
+import { useChatColumnClass } from '@/retained/components/ai/shared/chat/chat-column';
+import { useRovingMessageFocus } from '@/retained/components/ai/shared/chat/useRovingMessageFocus';
+import { cn } from '@/retained/lib/utils';
 import {
   Conversation,
   ConversationContent,
@@ -74,7 +77,7 @@ export interface SidebarMessagesContentProps {
   handleEdit?: (messageId: string, newContent: string) => Promise<void>;
   handleDelete?: (messageId: string) => Promise<void>;
   handleRetry?: () => Promise<void>;
-  handleUndoFromHere: (messageId: string) => void;
+  handleUndoFromHere?: (messageId: string) => void;
   lastAssistantMessageId: string | undefined;
   lastUserMessageId: string | undefined;
   displayIsStreaming: boolean;
@@ -109,6 +112,8 @@ export const SidebarMessagesContent: React.FC<SidebarMessagesContentProps> = ({
   hasMoreOlder,
 }) => {
   const scrollRef = useConversationScrollRef();
+  const column = useChatColumnClass();
+  const roving = useRovingMessageFocus<HTMLDivElement>();
   // Also virtualize whenever an older page remains, regardless of the count threshold —
   // the regular branch below has no scroll listener of its own, so "load older" would
   // otherwise be unreachable for a conversation with more history than the cache
@@ -151,7 +156,9 @@ export const SidebarMessagesContent: React.FC<SidebarMessagesContentProps> = ({
   ]);
 
   return (
-    <ConversationContent data-testid="chat-messages-area" className="p-3 min-w-0 gap-1.5">
+    <ConversationContent data-testid="chat-messages-area" className={cn('p-3 min-w-0 gap-3', column)}>
+      {/* display: contents, so the thread's gap still spaces the messages; one tab stop for them all. */}
+      <div ref={roving} className="contents">
       {isEmpty ? (
         <div className="flex items-center justify-center h-20 text-muted-foreground text-xs text-center overflow-hidden">
           <div className="max-w-full px-2">
@@ -173,7 +180,7 @@ export const SidebarMessagesContent: React.FC<SidebarMessagesContentProps> = ({
           isLoadingOlder={isLoadingOlder}
           estimatedRowHeight={60}
           overscan={5}
-          gap={6}
+          gap={12}
         />
       ) : (
         // Regular rendering for smaller conversations
@@ -196,6 +203,7 @@ export const SidebarMessagesContent: React.FC<SidebarMessagesContentProps> = ({
           </div>
         </div>
       )}
+      </div>
     </ConversationContent>
   );
 };

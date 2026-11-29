@@ -6,6 +6,7 @@ import { conversations, messages } from '@pagespace/db/schema/conversations';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { convertDbMessageToUIMessage } from '@/lib/ai/core/message-utils';
+import { messageAuthorsById } from '@/lib/repositories/message-authors';
 import { parseBoundedIntParam } from '@/lib/utils/query-params';
 import { conversationRepository } from '@/lib/repositories/conversation-repository';
 import { unifiedPageScope, derivedPageId } from '@/lib/repositories/unified-message-scope';
@@ -212,8 +213,14 @@ export async function GET(
     // Reverse messages to show in chronological order (oldest first)
     const orderedMessages = messagesToReturn.reverse();
 
-    // Convert to UIMessage format
-    const uiMessages = await Promise.all(orderedMessages.map(convertDbMessageToUIMessage));
+    // Convert to UIMessage format, each user message naming its author as every other reader does
+    // (a shared conversation shows a collaborator's name over their words, live and on reload).
+    const authors = await messageAuthorsById(orderedMessages.filter((m) => m.role === 'user').map((m) => m.userId));
+    const uiMessages = await Promise.all(orderedMessages.map(async (row) => {
+      const uiMessage = await convertDbMessageToUIMessage(row);
+      const author = row.role === 'user' && row.userId ? authors.get(row.userId) : undefined;
+      return author ? { ...uiMessage, ...author } : uiMessage;
+    }));
 
     // Determine cursors for pagination
     const nextCursor = hasMore && orderedMessages.length > 0

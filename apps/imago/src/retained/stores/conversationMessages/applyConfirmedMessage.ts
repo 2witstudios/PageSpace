@@ -1,5 +1,6 @@
 import type { UIMessage } from 'ai';
 import { seedEmpty } from './seedEmpty';
+import { keepAuthor } from './keepAuthor';
 import type { ConversationMessagesById } from './seedEmpty';
 
 export interface ApplyConfirmedMessageEvent {
@@ -46,7 +47,7 @@ export const applyConfirmedMessage = (
   const messages =
     index === -1
       ? [...existing.messages, event.message]
-      : existing.messages.map((m, i) => (i === index ? event.message : m));
+      : existing.messages.map((m, i) => (i === index ? keepAuthor(m, event.message) : m));
 
   return {
     ...byConversationId,

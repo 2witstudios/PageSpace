@@ -53,6 +53,11 @@ const chat = (page: Page) => page.getByRole('complementary', { name: 'Imago', ex
 const composer = (page: Page) => chat(page).getByLabel('Message Imago', { exact: true });
 const sendButton = (page: Page) => chat(page).getByRole('button', { name: 'Send message', exact: true });
 const stopButton = (page: Page) => chat(page).getByRole('button', { name: 'Stop generating', exact: true });
+/**
+ * The message menu that is open now. Radix keeps a closed menu mounted (data-state="closed") for its
+ * exit animation, so a page-wide lookup can briefly see two.
+ */
+const openMenu = (page: Page) => page.locator('[role="menu"][data-state="open"]');
 const said = (page: Page, role: 'user' | 'assistant') => chat(page).locator(`[data-testid="chat-message"][data-role="${role}"]`);
 /**
  * The empty chat home: Imago greets with its Home line and suggestions in place of the old
@@ -241,6 +246,49 @@ test('a typed draft survives chat → files → chat, with the caret back in the
   await expect(search).toBeFocused();
   await expect(composer(page)).not.toBeFocused();
   expect(await probeOf(page), 'the page reloaded').toBe('same document');
+});
+
+test('a message’s actions are a right-click away, and an edit made there is stored', async ({ browser, baseURL }) => {
+  const page = await signedIn(browser, baseURL, imagoPath(user.homeDriveId));
+  await ready(page);
+  await ask(page, 'Draft the agenda');
+  await turnEnded(page);
+  await expect(said(page, 'assistant')).toHaveText(/pong/);
+
+  // The viewer's own words: a bubble with no name over it, and no buttons on screen.
+  const mine = said(page, 'user');
+  await expect(mine.getByTestId('message-sender')).toHaveCount(0);
+  await expect(mine.getByRole('button')).toHaveCount(0);
+
+  // A reply's menu: Copy, Edit (as the old buttons offered) and Retry.
+  await said(page, 'assistant').getByText(/pong/).click({ button: 'right' });
+  await expect(openMenu(page).getByTestId('message-copy')).toBeVisible();
+  await expect(openMenu(page).getByTestId('message-edit')).toBeVisible();
+  await expect(openMenu(page).getByTestId('message-retry')).toBeVisible();
+  await page.keyboard.press('Escape');
+  // Escape closes it. A closed menu stays mounted through its exit animation, so wait for it to go
+  // before opening the next one; every lookup below reads the open menu only.
+  await expect(page.getByRole('menu')).toHaveCount(0);
+
+  // The viewer's message: its time, Copy, Edit and Delete; Edit opens the editor in place.
+  await mine.getByText('Draft the agenda', { exact: true }).click({ button: 'right' });
+  await expect(openMenu(page).getByTestId('message-time')).toBeVisible();
+  await expect(openMenu(page).getByTestId('message-delete')).toBeVisible();
+  await openMenu(page).getByTestId('message-edit').click();
+  const editor = mine.getByRole('textbox');
+  await editor.fill('Draft the agenda for Monday');
+  const saved = page.waitForResponse(response => response.request().method() === 'PATCH' && response.url().includes('/messages/'));
+  await mine.getByRole('button', { name: 'Save' }).click();
+  expect((await saved).ok()).toBe(true);
+  await expect(mine).toHaveText(/Draft the agenda for Monday/);
+
+  // Stored: after a reload the edit reads back, still the viewer's own (no name), marked edited.
+  await page.reload();
+  await ready(page);
+  await expect(said(page, 'user')).toHaveText(/Draft the agenda for Monday/);
+  await expect(said(page, 'user').getByTestId('message-sender')).toHaveCount(0);
+  await said(page, 'user').getByText('Draft the agenda for Monday', { exact: true }).click({ button: 'right' });
+  await expect(openMenu(page).getByTestId('message-time')).toHaveText(/· edited/);
 });
 
 test('the history switches between two conversations', async ({ browser, baseURL }) => {

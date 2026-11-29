@@ -44,8 +44,12 @@ vi.mock('@/retained/lib/draft/draft.io', async (importOriginal) => ({
 }));
 // A pane's own attachments (classic's useImageAttachments) read the same fixture, so the composer wiring holds either way.
 vi.mock('@/retained/lib/ai/shared/hooks/useImageAttachments', () => ({ useImageAttachments: () => ({ attachments: imageState.attachments, addFiles: vi.fn(), removeFile: imageState.remove, getFilesForSend: () => imageState.files }) }));
+const sidebarContent = vi.hoisted(() => ({ props: null as Record<string, unknown> | null }));
 vi.mock('@/retained/components/layout/right-sidebar/ai-assistant/SidebarChatTab', () => ({
-  SidebarMessagesContent: () => <div data-testid="sidebar-messages-content" />,
+  SidebarMessagesContent: (props: Record<string, unknown>) => {
+    sidebarContent.props = props;
+    return <div data-testid="sidebar-messages-content" />;
+  },
 }));
 
 vi.mock('@/retained/components/ai/chat/input', () => ({
@@ -115,6 +119,7 @@ vi.mock('@/retained/components/ai/shared/chat/ChatErrorBanner', () => ({
 }));
 
 import SessionChat from '../SessionChat';
+import { ChatColumnProvider } from '@/retained/components/ai/shared/chat/chat-column';
 import AssistantSessionChat from '../AssistantSessionChat';
 
 function agentFixture(): AgentInfo {
@@ -156,6 +161,8 @@ function baseChatState(overrides: Record<string, unknown> = {}) {
 
 beforeEach(() => {
   localStorage.clear();
+  // Each test reads only the props its own render handed the messages content.
+  sidebarContent.props = null;
   imageState.attachments = []; imageState.files = []; imageState.remove.mockClear();
   setUiState(createInitialState());
   chatState.current = baseChatState();
@@ -272,6 +279,77 @@ describe('SessionChat', () => {
       strip({ messagesLoadStatus: 'loaded' }),
       strip({ messagesLoadStatus: 'loaded', messages: [{ id: 'm1', role: 'user', parts: [{ type: 'text', text: 'Hi' }] }] }),
     ]).toEqual([true, true, true, false, true]);
+  });
+
+  // Imago's full-screen chat: the scroller spans the pane (scrollbar at its edge), and only what
+  // reads in it is centred, the composer included.
+  it('centres the composer in a roomy chat’s column, outside the full-width scroller', () => {
+    const column = 'mx-auto w-full max-w-imago-ground';
+    render(
+      <ChatColumnProvider value={column}>
+        <SessionChat agent={agentFixture()} conversationId="conv-1" context="page" imagoComposer={{ placeholder: 'Ask anything…' }} />
+      </ChatColumnProvider>,
+    );
+    expect(screen.getByTestId('chat-input').closest('.border-t')?.className).toContain(column);
+    expect(screen.getByRole('log').closest('.max-w-imago-ground')).toBeNull();
+  });
+
+  it.each([
+    ['Imago’s column', { imagoComposer: { placeholder: 'Ask anything…' } }],
+    ['a console pane', { context: 'console' as const }],
+  ])('hands a read-only viewer no message actions in %s, Undo included', (_surface, props) => {
+    render(<SessionChat agent={agentFixture()} conversationId="conv-1" context="page" isReadOnly {...props} />);
+    expect(screen.getByTestId('sidebar-messages-content')).toBeInTheDocument();
+    expect(sidebarContent.props).not.toBeNull();
+    const { handleEdit, handleDelete, handleRetry, handleUndoFromHere } = sidebarContent.props ?? {};
+    expect([handleEdit, handleDelete, handleRetry, handleUndoFromHere]).toEqual([undefined, undefined, undefined, undefined]);
+  });
+
+  it('hands an editor every message action', () => {
+    render(<SessionChat agent={agentFixture()} conversationId="conv-1" context="console" />);
+    expect(screen.getByTestId('sidebar-messages-content')).toBeInTheDocument();
+    expect(sidebarContent.props).not.toBeNull();
+    const { handleEdit, handleDelete, handleRetry, handleUndoFromHere } = sidebarContent.props ?? {};
+    expect([handleEdit, handleDelete, handleRetry, handleUndoFromHere].every((handler) => typeof handler === 'function')).toBe(true);
+  });
+
+  it('keeps a roomy chat’s in-thread bars in its column: the failed-to-load bar and the loading spinner', () => {
+    const column = 'mx-auto w-full max-w-imago-ground';
+    chatState.current = baseChatState({ hasLoadError: true });
+    const failed = render(
+      <ChatColumnProvider value={column}>
+        <SessionChat agent={agentFixture()} conversationId="conv-1" context="page" imagoComposer={{ placeholder: 'Ask anything…' }} />
+      </ChatColumnProvider>,
+    );
+    expect(screen.getByTestId('session-chat-load-error').className).toContain(column);
+    failed.unmount();
+
+    chatState.current = baseChatState({ isMessagesLoading: true });
+    render(
+      <ChatColumnProvider value={column}>
+        <SessionChat agent={agentFixture()} conversationId="conv-1" context="page" imagoComposer={{ placeholder: 'Ask anything…' }} />
+      </ChatColumnProvider>,
+    );
+    expect(screen.getByTestId('session-chat-loading').className).toContain(column);
+  });
+
+  it('wraps the voice-call bar in a roomy chat’s column, and leaves it bare when docked', () => {
+    const column = 'mx-auto w-full max-w-imago-ground';
+    const roomy = render(
+      <ChatColumnProvider value={column}>
+        <SessionChat agent={agentFixture()} conversationId="conv-1" context="page" imagoComposer={{ placeholder: 'Ask anything…' }} />
+      </ChatColumnProvider>,
+    );
+    expect(screen.getByTestId('voice-call-bar-column').className).toBe(column);
+    roomy.unmount();
+
+    render(<SessionChat agent={agentFixture()} conversationId="conv-1" context="page" imagoComposer={{ placeholder: 'Ask anything…' }} />);
+    expect(screen.queryByTestId('voice-call-bar-column')).toBeNull();
+  });
+
+  it('leaves a docked chat’s composer full width', () => {
+    render(<SessionChat agent={agentFixture()} conversationId="conv-1" context="page" imagoComposer={{ placeholder: 'Ask anything…' }} />);
+    expect(screen.getByTestId('chat-input').closest('.border-t')?.className).not.toContain('max-w-imago-ground');
   });
 
   it('shows the load-error banner with a retry action that calls reloadConversation', () => {

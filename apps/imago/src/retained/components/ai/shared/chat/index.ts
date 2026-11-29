@@ -15,7 +15,6 @@ export { CompactMessageRenderer } from './CompactMessageRenderer';
 export { StreamingMarkdown } from './StreamingMarkdown';
 export { TodoListMessage } from './TodoListMessage';
 export { CompactTodoListMessage } from './CompactTodoListMessage';
-export { MessageActionButtons } from './MessageActionButtons';
 export { MessageEditor } from './MessageEditor';
 export { DeleteMessageDialog } from './DeleteMessageDialog';
 export { UndoAiChangesDialog } from './UndoAiChangesDialog';

@@ -712,7 +712,8 @@ export interface ChatUserMessagePayload {
   message: import('ai').UIMessage;
   pageId: string;
   conversationId: string;
-  triggeredBy: { userId: string; displayName: string; browserSessionId: string };
+  /** `accountType` only for an agent sender, so a live agent-authored message gets its AgentBadge. */
+  triggeredBy: { userId: string; displayName: string; browserSessionId: string; accountType?: 'agent' };
 }
 
 export interface ChatMessageEditedPayload {

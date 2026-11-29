@@ -15,6 +15,7 @@
  * strategy, is enumerated in `handle-chat-turn.ts`'s divergence table.
  */
 
+import { isAgentAccount } from '@pagespace/lib/auth/agent/display-name';
 import { NextResponse } from 'next/server';
 import {
   streamText,
@@ -82,6 +83,7 @@ import { createAIProvider, updateUserProviderSettings, createProviderErrorRespon
 import { pageSpaceTools } from '@/lib/ai/core/ai-tools';
 import { extractMessageContent, extractToolCalls, extractToolResults, sanitizeMessagesForModel, convertDbMessageToUIMessage } from '@/lib/ai/core/message-utils';
 import { messageRepository } from '@/lib/repositories/message-repository';
+import { turnActorDisplayName } from '@/lib/repositories/message-authors';
 import { buildAssistantPersistencePayload } from '@/lib/ai/core/persistAssistantParts';
 import { processMentionsInMessage, buildMentionSystemPrompt } from '@/lib/ai/core/mention-processor';
 import {
@@ -142,7 +144,6 @@ import { eq } from '@pagespace/db/operators'
 import { users } from '@pagespace/db/schema/auth'
 import { pages, drives } from '@pagespace/db/schema/core';
 import { conversations } from '@pagespace/db/schema/conversations';
-import { userProfiles } from '@pagespace/db/schema/members';
 import { createId, isCuid } from '@paralleldrive/cuid2';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
@@ -1080,7 +1081,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
       // (not awaited) and joined via askUserSyncPromise just before the
       // history load below, so its DB round trip overlaps with the
       // independent setup in between instead of blocking it — same pattern
-      // as userProfilePromise a few lines down.
+      // as displayNamePromise a few lines down.
       askUserSyncPromise = dismissPendingAskUserForPageConversation({
         pageId: chatId as string,
         conversationId,
@@ -1134,7 +1135,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
           message: userMessage,
           pageId: chatId!,
           conversationId: conversationId!,
-          triggeredBy: { userId: userId!, displayName: user?.name ?? 'Someone', browserSessionId },
+          triggeredBy: { userId: userId!, displayName: user?.name ?? 'Someone', browserSessionId, ...(isAgentAccount(user?.accountType) ? { accountType: 'agent' as const } : {}) },
         }).catch(() => {});
       }
 
@@ -1159,15 +1160,10 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     const currentProvider = selectedProvider || user?.currentAiProvider || DEFAULT_PROVIDER;
     const currentModel = selectedModel || user?.currentAiModel || DEFAULT_MODEL;
 
-    // Kick off the userProfiles displayName fetch early so it overlaps with downstream
-    // setup (rate-limit checks, tool resolution, conversation load) and never blocks the
-    // lifecycle handoff. Falls back to [] on failure so consumers don't have to handle rejection.
-    const userProfilePromise = db
-      .select({ displayName: userProfiles.displayName })
-      .from(userProfiles)
-      .where(eq(userProfiles.userId, userId))
-      .limit(1)
-      .catch(() => [] as { displayName: string | null }[]);
+    // Kick off the display-name read early so it overlaps with downstream setup (rate-limit
+    // checks, tool resolution, conversation load) and never blocks the lifecycle handoff. The
+    // account name is the one the gate already loaded; the read never rejects.
+    const displayNamePromise = turnActorDisplayName(userId, user?.name ?? null);
 
     turnTimer.mark('message_saved');
 
@@ -1910,9 +1906,8 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     const { streamId, signal: abortSignal, controller: abortController } = createStreamAbortController({ userId, messageId: serverAssistantMessageId });
     activeStreamId = streamId;
 
-    const [userProfile] = await userProfilePromise;
+    const displayName = await displayNamePromise;
     turnTimer.mark('display_name_ready');
-    const displayName = userProfile?.displayName ?? user?.name ?? 'Someone';
 
     // Reuse the row the conversationId validation above already fetched. A conversation
     // that did NOT exist then was created by this request, so it is private by
@@ -1938,7 +1933,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
           message: userMessage,
           pageId: chatId,
           conversationId: conversationId!,
-          triggeredBy: { userId: userId!, displayName, browserSessionId },
+          triggeredBy: { userId: userId!, displayName, browserSessionId, ...(isAgentAccount(user?.accountType) ? { accountType: 'agent' as const } : {}) },
         }).catch(() => {});
       }
     }

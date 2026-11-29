@@ -1,3 +1,4 @@
+import { keepAuthor } from './keepAuthor';
 import type { UIMessage } from 'ai';
 import { applyMessageEdit } from '@/retained/lib/ai/streams/applyMessageEdit';
 import { applyMessageDelete } from '@/retained/lib/ai/streams/applyMessageDelete';
@@ -71,7 +72,7 @@ export const replayPendingMutations = (
       const index = acc.findIndex((m) => m.id === mutation.message.id);
       return index === -1
         ? [...acc, mutation.message]
-        : acc.map((m, i) => (i === index ? mutation.message : m));
+        : acc.map((m, i) => (i === index ? keepAuthor(m, mutation.message) : m));
     }
     if (mutation.type === 'edit') {
       return applyMessageEdit(acc, mutation.payload);

@@ -32,6 +32,8 @@ import {
 import { useStickToBottomContext } from 'use-stick-to-bottom';
 import { useChatPullToRefresh } from '@/retained/hooks/useChatPullToRefresh';
 import { cn } from '@/retained/lib/utils';
+import { useChatColumnClass } from './chat-column';
+import { useRovingMessageFocus } from './useRovingMessageFocus';
 import type { PendingStream } from '@/retained/stores/usePendingStreamsStore';
 
 // Threshold for enabling virtualization - below this count, regular rendering is fine
@@ -104,6 +106,8 @@ const ChatMessagesAreaInner = forwardRef<ChatMessagesAreaRef, ChatMessagesAreaPr
     const [undoDialogMessageId, setUndoDialogMessageId] = useState<string | null>(null);
     const { scrollToBottom } = useStickToBottomContext();
     const scrollRef = useConversationScrollRef();
+    const column = useChatColumnClass();
+    const roving = useRovingMessageFocus<HTMLDivElement>();
     const virtualizerRef = useRef<VirtualizedMessageListRef>(null);
 
     // Pull-up refresh for checking missed messages
@@ -247,12 +251,14 @@ const ChatMessagesAreaInner = forwardRef<ChatMessagesAreaRef, ChatMessagesAreaPr
       <>
         <ConversationContent
           data-testid="chat-messages-area"
-          className="max-w-4xl mx-auto w-full px-4 gap-2 pt-3 pb-44 sm:pb-34"
+          className={cn(column || 'max-w-4xl mx-auto w-full', 'px-4 gap-3 pt-3 pb-44 sm:pb-34')}
           onTouchStart={touchHandlers.onTouchStart}
           onTouchMove={touchHandlers.onTouchMove}
           onTouchEnd={touchHandlers.onTouchEnd}
           onTouchCancel={touchHandlers.onTouchCancel}
         >
+          {/* display: contents, so the thread's gap still spaces the messages; one tab stop for them all. */}
+          <div ref={roving} className="contents">
           {isLoadingOlder && LoadingOlderIndicator}
 
           {areaMode === 'skeleton' ? (
@@ -270,7 +276,7 @@ const ChatMessagesAreaInner = forwardRef<ChatMessagesAreaRef, ChatMessagesAreaPr
               isLoadingOlder={isLoadingOlder}
               estimatedRowHeight={100}
               overscan={5}
-              gap={8}
+              gap={12}
             />
           ) : (
             // Regular rendering for smaller conversations
@@ -291,6 +297,7 @@ const ChatMessagesAreaInner = forwardRef<ChatMessagesAreaRef, ChatMessagesAreaPr
           {(isStreaming || hasRemoteStream) && areaMode !== 'skeleton' && (
             <StreamingIndicator />
           )}
+          </div>
         </ConversationContent>
 
         {/* Pull-up refresh spinner indicator */}

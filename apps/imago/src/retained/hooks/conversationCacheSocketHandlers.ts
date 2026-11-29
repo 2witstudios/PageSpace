@@ -6,6 +6,7 @@ import { synthesizeAssistantMessage } from '@/retained/lib/ai/streams/synthesize
 import { shouldReloadOnComountComplete } from '@/retained/lib/ai/streams/shouldReloadOnComountComplete';
 import { cacheHasConsistentFinalMessage } from '@/retained/lib/ai/streams/cacheHasConsistentFinalMessage';
 import type { MessageEditPayload } from '@/retained/lib/ai/streams/applyMessageEdit';
+import { withRemoteAuthor } from '@/retained/components/ai/shared/chat/message-author';
 
 export interface ConversationCacheHandlerDeps {
   /**
@@ -57,8 +58,11 @@ export const buildConversationCacheHandlers = ({
   reloadConversation,
   refreshSnapshot,
 }: ConversationCacheHandlerDeps) => ({
-  onUserMessage: (message: UIMessage, payload: { conversationId: string }) => {
-    conversationMessagesActions.applyRemoteUserMessage(payload.conversationId, message);
+  onUserMessage: (message: UIMessage, payload: { conversationId: string; triggeredBy?: { userId: string; displayName: string; accountType?: 'agent' } }) => {
+    // The broadcast is the sender's client-side message, with no author: stamp who sent it, so
+    // the thread can tell a collaborator's words from the viewer's (isOwnMessage).
+    const authored = payload.triggeredBy ? withRemoteAuthor(message, payload.triggeredBy) : message;
+    conversationMessagesActions.applyRemoteUserMessage(payload.conversationId, authored);
   },
 
   onMessageEdited: (payload: { messageId: string; conversationId: string; parts: UIMessage['parts']; editedAt: string }) => {

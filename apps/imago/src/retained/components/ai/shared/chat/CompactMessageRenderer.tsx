@@ -2,134 +2,19 @@ import React from 'react';
 import { RotateCw } from 'lucide-react';
 import { Button } from '@/retained/components/ui/button';
 import { CompactToolCallRenderer, CompactToolRunGroup } from './tool-calls';
-import { StreamingMarkdown } from './StreamingMarkdown';
-import { MessageActionButtons } from './MessageActionButtons';
-import { MessageEditor } from './MessageEditor';
+import { MessageTextBlock } from './MessageTextBlock';
+import { isOwnMessage } from './message-author';
+import { wholeMessageText } from './message-actions';
 import { DeleteMessageDialog } from './DeleteMessageDialog';
 import { CompactTodoListMessage } from './CompactTodoListMessage';
 import { ErrorBoundary } from '@/retained/components/ai/shared/ErrorBoundary';
 import { useMessageRendererState } from './useMessageRendererState';
-import type { ConversationMessage, TextPart } from './message-types';
+import type { ConversationMessage } from './message-types';
 import { isTextGroupPart, isProcessedToolPart, isFileGroupPart, isCommandExecutionPart, isSpendFallbackPart, isToolRunGroupPart } from './message-types';
 import { SpendFallbackNotice } from '@/retained/components/messages/SpendFallbackNotice';
 import { CommandExecutionIndicator } from '@/retained/components/messages/CommandExecutionIndicator';
 import { ImageMessageContent } from './ImageMessageContent';
-import { SpokenTurnGlyph, isSpokenTurn } from './SpokenTurnGlyph';
-import { AgentBadge } from '@/retained/components/shared/AgentBadge';
-import styles from './CompactMessageRenderer.module.css';
-
-interface CompactTextBlockProps {
-  parts: TextPart[];
-  role: 'user' | 'assistant' | 'system';
-  senderName?: string;
-  /** `users.accountType` of the sender; an agent gets an AgentBadge. */
-  senderAccountType?: string | null;
-  createdAt?: Date;
-  editedAt?: Date | null;
-  onEdit?: () => void;
-  onDelete?: () => void;
-  onRetry?: () => void;
-  /** A retry is already in flight — see MessageActionButtons.retryDisabled. */
-  retryDisabled?: boolean;
-  onUndoFromHere?: () => void;
-  isEditing?: boolean;
-  onSaveEdit?: (newContent: string) => Promise<void>;
-  onCancelEdit?: () => void;
-  /** Whether this message is currently being streamed (for progressive markdown rendering) */
-  isStreaming?: boolean;
-  /** Turn was spoken into a live voice call, not typed. */
-  spoken?: boolean;
-}
-
-/**
- * Compact text block for sidebar - minimal margins and padding
- * Memoized to prevent unnecessary re-renders during streaming
- */
-const CompactTextBlock: React.FC<CompactTextBlockProps> = React.memo(({
-  parts,
-  role,
-  senderName,
-  senderAccountType,
-  createdAt,
-  editedAt,
-  onEdit,
-  onDelete,
-  onRetry,
-  retryDisabled = false,
-  onUndoFromHere,
-  isEditing,
-  onSaveEdit,
-  onCancelEdit,
-  isStreaming = false,
-  spoken = false
-}) => {
-  const content = parts.map(part => part.text).join('');
-
-  if (!content.trim() && !isEditing) return null;
-
-  return (
-    <div
-      className={`group relative text-chat mb-1 min-w-0 max-w-full ${role === 'user'
-          ? 'p-2 rounded-md bg-primary-soft ml-2'
-          : ''
-        }`}
-    >
-      {role === 'user' && (
-        <div className="flex items-center mb-0.5">
-          <div className="text-sm font-medium text-primary dark:text-primary">
-            {senderName}
-          </div>
-          <AgentBadge accountType={senderAccountType} className="ml-1.5" />
-        </div>
-      )}
-
-      {isEditing && onSaveEdit && onCancelEdit ? (
-        <div className="text-chat">
-          <MessageEditor
-            initialContent={content}
-            onSave={onSaveEdit}
-            onCancel={onCancelEdit}
-            placeholder="Edit message..."
-          />
-        </div>
-      ) : (
-        <>
-          <div className={`text-gray-900 dark:text-gray-100 prose prose-chat dark:prose-invert min-w-0 max-w-full break-words ${styles.compactProseContent}`}>
-            <StreamingMarkdown
-              content={content}
-              isStreaming={isStreaming}
-              renderHtmlAsText={role === 'user'}
-            />
-          </div>
-          {/* Always show footer with buttons; timestamp only when createdAt exists */}
-          <div className="flex items-center justify-between mt-1">
-            <div className="flex items-center gap-1 text-2xs text-gray-500">
-              {createdAt && (
-                <>
-                  {new Date(createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                  {editedAt && <span className="ml-1">(edited)</span>}
-                </>
-              )}
-              {spoken && <SpokenTurnGlyph />}
-            </div>
-            {onEdit && onDelete && !isEditing && (
-              <MessageActionButtons
-                onEdit={onEdit}
-                onDelete={onDelete}
-                onRetry={onRetry}
-                retryDisabled={retryDisabled}
-                onUndoFromHere={onUndoFromHere}
-                compact
-              />
-            )}
-          </div>
-        </>
-      )}
-    </div>
-  );
-});
-
-CompactTextBlock.displayName = 'CompactTextBlock';
+import { isSpokenTurn } from './SpokenTurnGlyph';
 
 interface CompactMessageRendererProps {
   message: ConversationMessage;
@@ -260,22 +145,23 @@ export const CompactMessageRenderer: React.FC<CompactMessageRendererProps> = Rea
   // ============================================
   // Render standard messages
   // ============================================
+  const wholeText = wholeMessageText(groupedParts);
   return (
     <>
-      <div key={message.id} data-testid="chat-message" data-role={message.role} aria-busy={isStreaming || undefined} data-message-id={message.id} className="mb-1 min-w-0 max-w-full">
+      <div key={message.id} data-testid="chat-message" data-role={message.role} aria-busy={isStreaming || undefined} data-message-id={message.id} className="flex min-w-0 max-w-full flex-col gap-1">
         {groupedParts.map((group, index) => {
           if (isTextGroupPart(group)) {
-            const isLastTextBlock = index === groupedParts.length - 1;
-
             return (
-              <CompactTextBlock
+              <MessageTextBlock
+                variant="compact"
+                own={isOwnMessage(message, user?.id)}
                 key={`${message.id}-text-${index}`}
                 parts={group.parts}
                 role={message.role as 'user' | 'assistant' | 'system'}
-                senderName={message.userName ?? user?.name ?? 'Unknown'}
-                senderAccountType={message.userName ? message.userAccountType : undefined}
-                createdAt={isLastTextBlock ? createdAt : undefined}
-                editedAt={isLastTextBlock ? editedAt : undefined}
+                senderName={message.userName ?? 'Unknown'}
+                senderAccountType={message.userAccountType}
+                createdAt={createdAt}
+                editedAt={editedAt}
                 onEdit={onEdit ? () => setIsEditing(true) : undefined}
                 onDelete={onDelete ? () => setShowDeleteDialog(true) : undefined}
                 onRetry={canRetry ? handleRetry : undefined}
@@ -286,6 +172,7 @@ export const CompactMessageRenderer: React.FC<CompactMessageRendererProps> = Rea
                 onCancelEdit={() => setIsEditing(false)}
                 isStreaming={isStreaming}
                 spoken={isSpokenTurn(message)}
+                copyText={wholeText}
               />
             );
           } else if (isFileGroupPart(group)) {
@@ -298,7 +185,7 @@ export const CompactMessageRenderer: React.FC<CompactMessageRendererProps> = Rea
             );
           } else if (isToolRunGroupPart(group)) {
             return (
-              <div key={`${message.id}-toolrun-${group.runKey}`} className="mt-1">
+              <div key={`${message.id}-toolrun-${group.runKey}`}>
                 <CompactToolRunGroup
                   parts={group.parts}
                   runKey={group.runKey}
@@ -309,7 +196,7 @@ export const CompactMessageRenderer: React.FC<CompactMessageRendererProps> = Rea
             );
           } else if (isProcessedToolPart(group)) {
             return (
-              <div key={`${message.id}-tool-${index}`} className="mt-1">
+              <div key={`${message.id}-tool-${index}`}>
                 <CompactToolCallRenderer
                   part={{
                     type: group.type,
@@ -326,13 +213,13 @@ export const CompactMessageRenderer: React.FC<CompactMessageRendererProps> = Rea
             );
           } else if (isCommandExecutionPart(group)) {
             return (
-              <div key={`${message.id}-command-${index}`} className="mt-1">
+              <div key={`${message.id}-command-${index}`}>
                 <CommandExecutionIndicator data={group.data} />
               </div>
             );
           } else if (isSpendFallbackPart(group)) {
             return (
-              <div key={`${message.id}-spend-fallback-${index}`} className="mt-1">
+              <div key={`${message.id}-spend-fallback-${index}`}>
                 <SpendFallbackNotice data={group.data} />
               </div>
             );
@@ -347,8 +234,8 @@ export const CompactMessageRenderer: React.FC<CompactMessageRendererProps> = Rea
             {canRetry && (
               <span className="text-gray-500 dark:text-gray-400">Cut short — retry to continue.</span>
             )}
-            {/* CompactTextBlock is the only other place a retry button lives, and it only
-                renders for non-empty content — this is the sole retry control for an
+            {/* The text block's right-click menu is the only other place Retry lives, and it
+                only renders for non-empty content — this is the sole retry control for an
                 empty/tool-only interrupted message. Gated on !hasNonEmptyTextBlock so a message
                 that DID stream real text doesn't show the button twice. */}
             {canRetry && !hasNonEmptyTextBlock && (
