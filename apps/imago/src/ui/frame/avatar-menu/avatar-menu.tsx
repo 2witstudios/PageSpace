@@ -48,9 +48,9 @@ export const profileFrom = (body: unknown): Profile => {
  * The avatar menu, bound to the viewer's profile, the credit balance, the page's theme, the
  * feedback dialog, the verify-email action and web's logout.
  * `active`: the account is open, so the avatar carries the spine's ring.
- * `more`: the phone bar's More item, which opens this same menu.
+ * `drawer`: the phone drawer's footer, which opens this same menu upwards.
  */
-export function AvatarMenu({ active = false, more }: { readonly active?: boolean; readonly more?: { readonly notifications: number } } = {}) {
+export function AvatarMenu({ active = false, drawer = false }: { readonly active?: boolean; readonly drawer?: boolean } = {}) {
   const { data } = useSWR<unknown>(ME);
   // The live balance: /api/credits once, then each authoritative credits:updated push applied
   // in place (and a refetch when the tab is shown again), so the card follows every turn.
@@ -87,7 +87,7 @@ export function AvatarMenu({ active = false, more }: { readonly active?: boolean
         verifyEmail: profile.emailVerified === false ? { onVerify: () => { setOpen(false); void resend(); } } : null,
         detailsRef: ref,
         active,
-        more,
+        drawer,
       })}
       <FeedbackDialog isOpen={feedbackOpen} onClose={() => setFeedbackOpen(false)} />
     </>

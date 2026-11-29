@@ -173,17 +173,29 @@ describe('renderAvatarMenu()', () => {
 });
 
 describe('the text-size control', () => {
-  test('right after the theme, in the rail menu and the phone More menu alike', () => {
+  test('right after the theme, in the rail menu and the phone drawer\u2019s alike', () => {
     const after = (html: string) => {
       const listed = rows(html);
       return listed[listed.indexOf('Theme') + 1];
     };
 
     assert({
-      given: 'the menu behind the rail avatar and behind the phone bar’s More',
+      given: 'the menu behind the rail avatar and behind the phone drawer\u2019s account',
       should: 'hold the text-size control in the row after the theme switcher in both',
-      actual: [after(markup()), after(markup({ more: { notifications: 0 } }))],
+      actual: [after(markup()), after(markup({ drawer: true }))],
       expected: ['Text size', 'Text size'],
+    });
+  });
+});
+
+describe('the phone drawer\u2019s account', () => {
+  test('the avatar beside the name, opening upwards', () => {
+    const html = markup({ drawer: true });
+    assert({
+      given: 'the menu in the drawer footer',
+      should: 'draw the avatar and the name in the summary named Account menu, with no rail tooltip',
+      actual: [html.includes('aria-label="Account menu"'), html.includes('data-rail-tooltip'), html.includes('bottom-full')],
+      expected: [true, false, true],
     });
   });
 });

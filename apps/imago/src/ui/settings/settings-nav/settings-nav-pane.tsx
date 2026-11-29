@@ -9,7 +9,6 @@ import { useDriveStore } from '@/retained/hooks/useDrive';
 import { useMyOrganizations } from '@/retained/hooks/useMyOrganizations';
 import { useOrgRealtime } from '@/retained/hooks/useOrgs';
 import { ListPane } from '../../frame/list-pane/list-pane';
-import type { ListPane as ListPaneVariant } from '../../frame/stage/stage';
 import { accountNav, activeNavHref, driveSettingsNav, type NavContext, type NavItem } from './settings-nav';
 import { navGroupLabelClass, navRowClass } from './settings-nav-class';
 
@@ -45,28 +44,33 @@ const rows = (items: readonly NavItem[], active: string | null): ReactNode =>
     </Link>
   ));
 
-type NavPaneVariant = Exclude<ListPaneVariant, 'closed'>;
+/** Where a nav pane sits: the shell's column, or a phone screen whose head carries Open sidebar and Ask. */
+type NavPaneProps = {
+  readonly variant?: 'list' | 'tree';
+  readonly leading?: ReactNode;
+  readonly trailing?: ReactNode;
+};
 
 /** The "Drive settings" pane: the drive's settings in the SPEC's fixed order (IMC-1.11). Picking one opens it in the middle. */
-export function DriveSettingsNavPane({ driveId, variant = 'tree' }: { readonly driveId: string; readonly variant?: NavPaneVariant }) {
+export function DriveSettingsNavPane({ driveId, variant = 'tree', leading, trailing }: NavPaneProps & { readonly driveId: string }) {
   const pathname = usePathname() ?? '/';
   const drive = useDriveStore((state) => state.drives.find((entry) => entry.id === driveId));
   const access = drive === undefined ? undefined : { role: drive.role ?? (drive.isOwned ? 'OWNER' : 'MEMBER'), home: drive.kind === 'HOME' } as const;
   const items = driveSettingsNav(driveId, navContext(), access);
   return (
-    <ListPane section="settings" variant={variant} title="Drive settings">
+    <ListPane section="settings" variant={variant} title="Drive settings" leading={leading} trailing={trailing}>
       <nav aria-label="Drive settings">{rows(items, activeNavHref(items, pathname))}</nav>
     </ListPane>
   );
 }
 
 /** The "Account" pane: the account screens grouped You · AI · Plan & data · Connections · Other. */
-export function AccountNavPane({ variant = 'tree' }: { readonly variant?: NavPaneVariant }) {
+export function AccountNavPane({ variant = 'tree', leading, trailing }: NavPaneProps) {
   const pathname = usePathname() ?? '/';
   const groups = useAccountNav();
   const active = activeNavHref(groups.flatMap((group) => group.items), pathname);
   return (
-    <ListPane section="account" variant={variant} title="Account">
+    <ListPane section="account" variant={variant} title="Account" leading={leading} trailing={trailing}>
       <nav aria-label="Account">
         {groups.map((group) => (
           <div key={group.label} className="flex flex-col gap-px pb-2">

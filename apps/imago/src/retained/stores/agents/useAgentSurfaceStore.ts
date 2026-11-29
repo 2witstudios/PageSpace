@@ -54,6 +54,12 @@ interface HydrateInput {
 interface AgentSurfaceState {
   /** Which surface we're on, so transitions stay inside it. Null = `/dashboard/agents`. */
   driveId: string | null;
+  /**
+   * The imago Console route (basePath-relative, `/<drive>/agents`) a driveless selection is
+   * written to. Its pane can list every drive from outside that route (the phone drawer over a
+   * page), where keeping the current path would leave the session unopened. Null keeps the path.
+   */
+  consolePath: string | null;
   /** The selected SESSION (workspace) — what the centre view's pane grid renders. */
   selectedSessionId: string | null;
   /** The conversation inside that session the grid opened on. */
@@ -126,7 +132,7 @@ export const useAgentSurfaceStore = create<AgentSurfaceState>()((set, get) => {
     const url = agentSelectionAddress(
       buildAgentSelectionUrl({ driveId, sessionId: next.sessionId, conversationId: next.conversationId, agentId: next.agentId }),
       driveId,
-      window.location.pathname,
+      get().consolePath === null ? window.location.pathname : `/imago${get().consolePath}`,
     );
     if (url === currentUrl()) return;
     window.history.pushState({}, '', url);
@@ -142,6 +148,7 @@ export const useAgentSurfaceStore = create<AgentSurfaceState>()((set, get) => {
 
   return {
     driveId: null,
+    consolePath: null,
     selectedSessionId: null,
     selectedConversationId: null,
     selectedAgentId: null,

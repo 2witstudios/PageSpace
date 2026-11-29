@@ -29,6 +29,16 @@ describe('renderPaneHeader()', () => {
     });
   });
 
+  test('the drawer size', () => {
+    const html = renderToString(renderPaneHeader({ title: 'Messages', drawer: true }));
+    assert({
+      given: 'a header over a list in the phone drawer',
+      should: 'take the small head, with no column rule and none of the phone column head',
+      actual: [html.includes('h-pane-header'), html.includes('border-b'), html.includes('phone:h-phone-head')],
+      expected: [true, false, false],
+    });
+  });
+
   test('title only', () => {
     const html = renderToString(renderPaneHeader({ title: 'Settings' }));
     assert({

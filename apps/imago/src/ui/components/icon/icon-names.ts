@@ -38,6 +38,7 @@ import {
   MessagesSquare,
   Monitor,
   Moon,
+  PanelLeft,
   PanelLeftClose,
   PanelLeftOpen,
   PanelRightClose,
@@ -125,6 +126,8 @@ export const icons = {
   // The Files pane's filter field (IMC-1.8).
   filter: ListFilter,
   // The v3.2 column controls (IMC-1.6): Close/Show sidebar, Collapse Imago.
+  // The phone heads' Open sidebar, which opens the drawer of sections.
+  panelLeft: PanelLeft,
   panelLeftClose: PanelLeftClose,
   panelLeftOpen: PanelLeftOpen,
   panelRightClose: PanelRightClose,

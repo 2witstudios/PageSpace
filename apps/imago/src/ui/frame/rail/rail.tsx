@@ -9,14 +9,11 @@ import { NotificationBell } from './notification-bell';
 import {
   activeRailItem,
   activeRailPlace,
-  calendarUnread,
-  filesUnread,
-  messagesUnread,
-  tasksUnread,
   moreItems,
   railDrive,
   railItems,
   secondaryItems,
+  sectionCounts,
   settingsItem,
 } from './rail-items';
 import { renderRail } from './rail.render';
@@ -53,12 +50,7 @@ export function Rail({ stage, layout, homeDriveId, brand, footer }: RailProps) {
     settings: settingsItem(driveId),
     activeId: activeRailItem(stage),
     activeAt: activeRailPlace(stage),
-    unread: {
-      messages: messagesUnread(badges),
-      files: filesUnread(badges),
-      tasks: tasksUnread(badges),
-      calendar: calendarUnread(badges),
-    },
+    unread: sectionCounts(badges),
     bell: <NotificationBell count={notifications} current={stage.section === 'notifications'} />,
     onSearch: () => dispatch(transactions.openPalette, undefined),
     onReopen:

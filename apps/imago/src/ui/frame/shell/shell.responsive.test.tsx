@@ -17,7 +17,7 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 // The URL is the shell's only input besides the store. Next's router is the
 // seam: a navigation is a new pathname with the same layout still mounted.
-const navigation = vi.hoisted(() => ({ pathname: '/drive-1' as string | null, search: '' }));
+const navigation = vi.hoisted(() => ({ pathname: '/drive-1' as string | null, search: '', pushed: [] as string[] }));
 vi.mock('@/retained-adapters/retained-provider', () => ({ RetainedSurface: ({ children }: { children: React.ReactNode }) => children }));
 vi.mock('@/retained/components/auth/OrgReauthenticationPrompt', () => ({ OrgReauthenticationPrompt: () => null }));
 vi.mock('@/retained/components/orgs/OrgSurfaceBanner', () => ({ OrgSurfaceBanner: () => null }));
@@ -26,7 +26,7 @@ vi.mock('next/navigation', () => ({
   usePathname: () => navigation.pathname,
   useSearchParams: () => new URLSearchParams(navigation.search),
   // The palette navigates through the router; its own suite proves where.
-  useRouter: () => ({ push: () => {} }),
+  useRouter: () => ({ push: (path: string) => navigation.pushed.push(path) }),
 }));
 // The avatar menu's theme and text-size switchers need the root layout's providers;
 // their own suites prove them. Here they only have to be in the menu.
@@ -68,11 +68,13 @@ vi.mock('@/ui/messages/messages-pane/messages-pane', () => ({
 vi.mock('@/ui/tasks/tasks-pane/tasks-pane', () => ({
   TasksPane: ({ driveId, selectedPageId }: { driveId: string; selectedPageId: string | null }) =>
     h('div', { 'data-tasks-pane': driveId, 'data-selected': selectedPageId ?? '' }),
+  NewTaskListAction: () => h('button', { type: 'button', 'aria-label': 'New task list' }),
 }));
 
 // The files pane loads its tree through SWR and realtime; its own suite
 // proves it against the real hooks. Here it draws the real list pane (so
-// Close sidebar behaves as in the app) around what the shell handed it.
+// Close sidebar, and a phone head's Open sidebar and Ask, behave as in the app)
+// around what the shell handed it.
 vi.mock('@/ui/files/files-pane/files-pane', async () => {
   const { ListPane } = await import('@/ui/frame/list-pane/list-pane');
   return {
@@ -81,25 +83,21 @@ vi.mock('@/ui/files/files-pane/files-pane', async () => {
       selectedPageId,
       variant,
       title,
-      phoneHeader,
+      leading,
+      trailing,
     }: {
       driveId: string;
       selectedPageId: string | null;
-      variant: 'list' | 'tree';
+      variant: 'list' | 'tree' | 'drawer';
       title: string;
-      phoneHeader?: (newPage: ReactNode) => ReactNode;
+      leading?: ReactNode;
+      trailing?: ReactNode;
     }) =>
-      phoneHeader === undefined
-        ? h(
-            ListPane,
-            { section: 'files', variant, title },
-            h('div', { 'data-files-pane': driveId, 'data-selected': selectedPageId ?? '' }),
-          )
-        : h(
-            'section',
-            { 'aria-label': title, 'data-phone-files': driveId },
-            phoneHeader(h('button', { type: 'button', 'aria-label': 'New page' })),
-          ),
+      h(
+        ListPane,
+        { section: 'files', variant, title, leading, trailing, actions: h('button', { type: 'button', 'aria-label': 'New page' }) },
+        h('div', { 'data-files-pane': driveId, 'data-selected': selectedPageId ?? '', 'data-variant': variant }),
+      ),
   };
 });
 
@@ -152,9 +150,15 @@ vi.mock('@/ui/files/page-head/page-head', async () => {
 });
 
 // The phone page head and Back load the page, its trail and the drive's tabs; their own suite proves them.
+// Here the head only has to carry the shell's Open sidebar and Ask.
 vi.mock('@/ui/frame/phone/phone-doc-head', () => ({
-  PhoneDocHead: ({ pageId }: { pageId: string }) => h('header', { 'data-phone-head': pageId }, h('a', { 'aria-label': 'Back to Pages', href: '/' })),
+  PhoneDocHead: ({ pageId, leading, ask }: { pageId: string; leading?: ReactNode; ask?: ReactNode }) => h('header', { 'data-phone-head': pageId }, leading, ask),
 }));
+// Ask on a page reads the page's type; its own suite proves the composer rule. Here every page is a document.
+vi.mock('@/ui/frame/phone/phone-ask', async () => {
+  const actual = await vi.importActual<typeof import('../phone/phone-ask')>('../phone/phone-ask');
+  return { ...actual, PhonePageAsk: ({ onPress }: { onPress: () => void }) => h(actual.PhoneAsk, { onPress }) };
+});
 vi.mock('@/ui/frame/phone/phone-chat-back', () => ({
   PhoneChatBack: ({ onBack }: { onBack: () => void }) => h('button', { type: 'button', 'aria-label': 'Back to Q4 Launch Plan', onClick: onBack }),
 }));
@@ -167,23 +171,26 @@ vi.mock('@/ui/chat/chat-history/chat-history', async () => {
   const { useState } = await import('react');
   const { dispatch, transactions } = await import('../../store/transactions');
   return {
-    ChatHistory: () => {
+    ChatHistory: ({ drawer = false, onPick }: { drawer?: boolean; onPick?: () => void }) => {
       useState(() => {
         historyMounts.count += 1;
         return historyMounts.count;
       });
-      return h(
-        'section',
-        { 'aria-label': 'Chat history' },
-        h('button', { type: 'button', 'aria-label': 'Close sidebar', onClick: () => dispatch(transactions.collapseSection, 'chat') }),
-      );
+      return drawer
+        ? h('section', { 'aria-label': 'Chat history', 'data-variant': 'drawer' }, h('button', { type: 'button', 'aria-label': 'Open Q3 launch', onClick: onPick }))
+        : h(
+            'section',
+            { 'aria-label': 'Chat history' },
+            h('button', { type: 'button', 'aria-label': 'Close sidebar', onClick: () => dispatch(transactions.collapseSection, 'chat') }),
+          );
     },
   };
 });
 
 // A drive tool's pane loads its own data; its suites prove it. Here it only has to be in the list slot.
 vi.mock('@/ui/frame/tool-pane/tool-pane', () => ({
-  ToolPane: ({ tool, driveId }: { tool: string; driveId: string }) => h('div', { 'data-tool-pane': `${tool}:${driveId}` }),
+  ToolPane: ({ tool, driveId, variant, leading, trailing }: { tool: string; driveId: string; variant?: string; leading?: ReactNode; trailing?: ReactNode }) =>
+    h('div', { 'data-tool-pane': `${tool}:${driveId}`, 'data-variant': variant }, leading, trailing),
 }));
 
 const { Shell } = await import('./shell');
@@ -332,38 +339,52 @@ describe('Shell at 600 to 1023', () => {
 });
 
 describe('Shell on a phone (C-Resp-Phone-Tree)', () => {
-  beforeEach(() => setWidth(390));
+  beforeEach(() => {
+    setWidth(390);
+    navigation.pushed = [];
+  });
 
-  test('one column: no spine, no tab bar, and the bottom bar names the active section', () => {
+  const opener = () => container.querySelector<HTMLElement>('[data-phone-drawer-opener]');
+  const askOf = () => Array.from(container.querySelectorAll('a, button')).find((control) => control.textContent === 'Ask');
+  const drawer = () => container.querySelector('[role="dialog"][aria-label="Sidebar"]');
+  const openDrawer = () => {
+    const button = opener();
+    if (button === null) throw new Error('no Open sidebar');
+    act(() => button.click());
+  };
+
+  test('one column: no spine, no tab bar and no bottom chrome', () => {
     render('/drive-1/files');
-    const bar = container.querySelector('nav[data-slot="phone-bar"]');
     assert({
       given: 'the Files section at 390px',
-      should: 'show one nav "Sections" (the bottom bar) with Files current, and no rail',
+      should: 'show no rail, no bottom bar, no floating Ask and no "Sections" nav, only the screen and its head',
       actual: [
-        container.querySelectorAll('nav[aria-label="Sections"]').length,
         container.querySelector('[data-slot="rail"]'),
-        bar?.querySelector('[aria-current="page"]')?.getAttribute('aria-label'),
+        container.querySelector('[data-slot="phone-bar"]'),
+        container.querySelectorAll('nav[aria-label="Sections"]').length,
         container.querySelector('[data-slot="chat"]'),
+        container.querySelector('main')?.nextElementSibling?.tagName,
       ],
-      expected: [1, null, 'Pages', null],
+      expected: [null, null, 0, null, undefined],
     });
   });
 
-  test('the Files tree fills the screen under the phone head, with a floating Ask', () => {
+  test('the Files tree fills the screen under the phone head: Open sidebar, New page and Ask', () => {
     render('/drive-1/files');
+    const head = container.querySelector('section[aria-label="Files"] header');
     assert({
       given: 'the Files section at 390px',
-      should: 'render the full-screen pane with the drive switcher, Search, Notifications, New page and an Ask link to the chat',
+      should: 'lead the head with Open sidebar, keep New page, end on an Ask link to the drive chat, and leave the switcher, Search and the bell to the drawer',
       actual: [
-        container.querySelector('[data-phone-files]')?.getAttribute('data-phone-files'),
-        byLabel('Switch drive: Alpha') !== null,
-        byLabel('Search') !== null,
-        byLabel('Notifications') !== null,
-        byLabel('New page') !== null,
-        Array.from(container.querySelectorAll('a')).find((a) => a.textContent === 'Ask')?.getAttribute('href'),
+        container.querySelector('[data-files-pane]')?.getAttribute('data-files-pane'),
+        head?.firstElementChild?.querySelector('[data-phone-drawer-opener]') !== null,
+        head?.querySelector('[aria-label="New page"]') !== null,
+        askOf()?.getAttribute('href'),
+        byLabel('Switch drive: Alpha'),
+        byLabel('Search'),
+        container.querySelector('[aria-label^="Notifications"]'),
       ],
-      expected: ['drive-1', true, true, true, true, '/drive-1'],
+      expected: ['drive-1', true, true, '/drive-1', null, null, null],
     });
   });
 
@@ -372,53 +393,55 @@ describe('Shell on a phone (C-Resp-Phone-Tree)', () => {
     assert({
       given: 'a page address at 390px',
       should: 'show the page screen and no Files pane',
-      actual: [container.querySelector('[data-route]') !== null, container.querySelector('[data-phone-files]'), byLabel('page page-1') === null],
+      actual: [container.querySelector('[data-route]') !== null, container.querySelector('[data-files-pane]'), byLabel('page page-1') === null],
       expected: [true, null, true],
     });
   });
 
-  test('a page shows its phone head, the bottom bar and a floating Ask button', () => {
+  test('a page shows its phone head with Open sidebar and Ask, and no Imago', () => {
     render('/drive-1/files/page-1');
+    const head = container.querySelector('[data-phone-head]');
     assert({
       given: 'a page at 390px',
-      should: 'draw the phone page head, the bottom bar and Ask, and no Imago',
+      should: 'draw the phone page head led by Open sidebar and ended by Ask, a body clear of the home indicator, and no Imago',
       actual: [
-        container.querySelector('[data-phone-head]')?.getAttribute('data-phone-head'),
-        container.querySelector('nav[data-slot="phone-bar"]') !== null,
-        Array.from(container.querySelectorAll('button')).some((b) => b.textContent === 'Ask'),
+        head?.getAttribute('data-phone-head'),
+        head?.firstElementChild?.hasAttribute('data-phone-drawer-opener'),
+        head?.lastElementChild?.textContent,
+        container.querySelector('[data-phone-doc-body]')?.className.includes('phone-safe-bottom'),
         byLabel('Imago'),
       ],
-      expected: ['page-1', true, true, null],
+      expected: ['page-1', true, 'Ask', true, null],
     });
   });
 
-  test('Ask opens Imago full-screen with Back and no bottom bar; Back returns to the page', () => {
+  test('Ask opens Imago full-screen with Back; Back returns to the page', () => {
     render('/drive-1/files/page-1');
-    act(() => Array.from(container.querySelectorAll('button')).find((b) => b.textContent === 'Ask')?.click());
+    act(() => (askOf() as HTMLElement | undefined)?.click());
     assert({
       given: 'Ask pressed on a phone page',
-      should: 'show Imago with Back to the page, hide the bottom bar, the page and Ask',
+      should: 'show Imago with Open sidebar and Back to the page, and hide the page and Ask',
       actual: [
         byLabel('Imago') !== null,
+        opener() !== null,
         byLabel('Back to Q4 Launch Plan') !== null,
-        container.querySelector('nav[data-slot="phone-bar"]'),
         container.querySelector('[data-route]'),
-        Array.from(container.querySelectorAll('button')).some((b) => b.textContent === 'Ask'),
+        askOf(),
       ],
-      expected: [true, true, null, null, false],
+      expected: [true, true, true, null, undefined],
     });
     press('Back to Q4 Launch Plan');
     assert({
       given: 'Back pressed',
-      should: 'return to the page with the bottom bar visible',
-      actual: [byLabel('Imago'), container.querySelector('[data-route]') !== null, container.querySelector('nav[data-slot="phone-bar"]') !== null],
-      expected: [null, true, true],
+      should: 'return to the page with its Ask',
+      actual: [byLabel('Imago'), container.querySelector('[data-route]') !== null, askOf()?.textContent],
+      expected: [null, true, 'Ask'],
     });
   });
 
   test('leaving the page ends its full-screen Imago', () => {
     render('/drive-1/files/page-1');
-    act(() => Array.from(container.querySelectorAll('button')).find((b) => b.textContent === 'Ask')?.click());
+    act(() => (askOf() as HTMLElement | undefined)?.click());
     render('/drive-1/files/page-2');
     assert({
       given: 'a navigation to another page while asking',
@@ -428,31 +451,80 @@ describe('Shell on a phone (C-Resp-Phone-Tree)', () => {
     });
   });
 
-  test('Search opens the palette from the head', () => {
-    render('/drive-1/files');
-    press('Search');
-    assert({ given: 'Search pressed on a phone', should: 'open the palette', actual: getUiState().resources.paletteOpen, expected: true });
-  });
-
-  test('More opens the account menu', () => {
-    render('/drive-1/files');
-    const more = container.querySelector('summary[aria-label^="More"]');
-    if (!(more instanceof HTMLElement)) throw new Error('no More');
+  test('every phone screen opens the drawer, and every screen but a chat asks Imago', () => {
+    const screens = ['/drive-1', '/drive-1/files', '/drive-1/files/page-1', '/drive-1/messages', '/drive-1/tasks', '/drive-1/calendar', '/drive-1/agents', '/drive-1/trash', '/dm', '/notifications'];
+    const seen = screens.map((path) => {
+      render(path);
+      return [path, opener() !== null, askOf() !== undefined];
+    });
     assert({
-      given: 'the bottom bar',
-      should: 'carry More as the account menu trigger',
-      actual: [more.closest('details')?.querySelector('ul')?.getAttribute('aria-label'), more.closest('nav')?.getAttribute('aria-label')],
-      expected: ['Account', 'Sections'],
+      given: 'Home, Pages, a page, Messages, Tasks, Calendar, Console, Trash, DMs and the notifications',
+      should: 'lead each head with Open sidebar, and end every one but the Home chat with Ask',
+      actual: seen,
+      expected: screens.map((path) => [path, true, path !== '/drive-1']),
     });
   });
 
-  test('a conversation or chat section also gets the bottom bar', () => {
+  test('Open sidebar opens the drawer on the URL\u2019s section, and Search there opens the palette', () => {
+    render('/drive-1/files');
+    openDrawer();
+    const opened = [drawer() !== null, drawer()?.querySelector('[aria-current]')?.getAttribute('aria-label'), container.querySelector('[data-variant="drawer"]')?.getAttribute('data-files-pane')];
+    press('Search');
+    assert({
+      given: 'Open sidebar pressed on the Files tree, then Search in the drawer',
+      should: 'open the drawer on Pages with the drive\u2019s tree, then close it for the palette',
+      actual: [opened, getUiState().resources.paletteOpen, drawer()],
+      expected: [[true, 'Pages', 'drive-1'], true, null],
+    });
+  });
+
+  test('the drawer swaps lists in place and lands on the selected section', () => {
+    render('/drive-1/files/page-1');
+    openDrawer();
+    press('Messages');
+    const swapped = [container.querySelector('[role="dialog"] [data-messages-pane]')?.getAttribute('data-messages-pane'), drawer() !== null, navigation.pathname];
+    press('Console');
+    const tool = container.querySelector('[role="dialog"] [data-tool-pane]');
+    assert({
+      given: 'Messages, then Console tapped in the drawer over a page',
+      should: 'show the drive\u2019s channels, then its Console pane in the drawer variant, with no navigation and the drawer open',
+      actual: [swapped, tool?.getAttribute('data-tool-pane'), tool?.getAttribute('data-variant'), navigation.pushed],
+      expected: [['drive-1', true, '/drive-1/files/page-1'], 'agents:drive-1', 'drawer', []],
+    });
+  });
+
+  test('a chat picked from the drawer\u2019s Home list shows the Home chat', () => {
+    render('/drive-1/files/page-1');
+    openDrawer();
+    press('Home');
+    press('Open Q3 launch');
+    assert({
+      given: 'a past chat picked from Home\u2019s list over a page',
+      should: 'close the drawer and go to the drive\u2019s Home chat',
+      actual: [drawer(), navigation.pushed],
+      expected: [null, ['/drive-1']],
+    });
+  });
+
+  test('the account menu sits in the drawer\u2019s footer', () => {
+    render('/drive-1/files');
+    openDrawer();
+    const account = container.querySelector('summary[aria-label="Account menu"]');
+    assert({
+      given: 'the drawer open',
+      should: 'carry the account menu trigger inside the Sidebar dialog',
+      actual: [account?.closest('details')?.querySelector('ul')?.getAttribute('aria-label'), account?.closest('[role="dialog"]')?.getAttribute('aria-label')],
+      expected: ['Account', 'Sidebar'],
+    });
+  });
+
+  test('the chat section is Imago with Open sidebar and no Ask', () => {
     render('/drive-1');
     assert({
       given: 'the chat section at 390px',
-      should: 'show Imago as the screen with the bar',
-      actual: [byLabel('Imago') !== null, container.querySelector('nav[data-slot="phone-bar"]') !== null],
-      expected: [true, true],
+      should: 'show Imago as the screen, led by Open sidebar, with no bottom bar',
+      actual: [byLabel('Imago') !== null, byLabel('Imago')?.querySelector('[data-phone-drawer-opener]') !== null, container.querySelector('[data-slot="phone-bar"]')],
+      expected: [true, true, null],
     });
   });
 });

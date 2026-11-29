@@ -11,11 +11,10 @@ import { usePageTrail } from '../../tasks/use-tasks/use-tasks';
 import { RetainedSurface } from '@/retained-adapters/retained-provider';
 import { PageViewers } from '@/retained/components/common/PageViewers';
 import { usePagePresence } from '@/retained/hooks/usePagePresence';
-import { stageTitle, type Stage } from '../stage/stage';
+import type { Stage } from '../stage/stage';
 import { pageTabOf } from '../tabs/tab-label';
-import { sectionPath } from '../tabs/tabs-model';
 import { useOpenTabs } from '../tabs/use-open-tabs';
-import { phoneHeadControlClass } from './phone-files-header-class';
+import { phoneHeadControlClass } from './phone-head-class';
 import { renderPhoneDocHead } from './phone-doc-head.render';
 import { PhoneOpenPages } from './phone-open-pages';
 
@@ -24,13 +23,17 @@ export type PhoneDocHeadProps = {
   readonly pageId: string;
   /** The drive whose tabs these are. */
   readonly driveKey: string;
+  /** Open sidebar, in the leading slot. */
+  readonly leading?: ReactNode;
+  /** Ask, at the end; the shell leaves it out on a page with its own composer. */
+  readonly ask?: ReactNode;
 };
 
 /**
  * The phone page head bound to the page API, the page trail, presence and the drive's open
  * tabs. The open-pages sheet opens from its count button.
  */
-export function PhoneDocHead({ stage, pageId, driveKey }: PhoneDocHeadProps): ReactNode {
+export function PhoneDocHead({ stage, pageId, driveKey, leading = null, ask = null }: PhoneDocHeadProps): ReactNode {
   const { data } = usePage(pageId);
   const page = pageTabOf(data);
   const driveId = driveIdOf(data);
@@ -48,9 +51,7 @@ export function PhoneDocHead({ stage, pageId, driveKey }: PhoneDocHeadProps): Re
   return (
     <>
       {renderPhoneDocHead({
-        // A channel opened from Messages goes back to Messages, a task list to Tasks.
-        backHref: sectionPath(stage),
-        backLabel: stageTitle(stage),
+        leading,
         parent,
         title: page?.title ?? (settled ? (trail?.at(-1)?.title ?? '') : ''),
         presence:
@@ -74,6 +75,7 @@ export function PhoneDocHead({ stage, pageId, driveKey }: PhoneDocHeadProps): Re
               }
             />
           ),
+        ask,
       })}
       {driveId === null ? null : <PageHeadDialogs pageId={pageId} driveId={driveId} dialog={dialog} onClose={() => setDialog(null)} />}
       {sheet ? <PhoneOpenPages open={open} onDismiss={() => setSheet(false)} /> : null}

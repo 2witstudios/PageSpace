@@ -78,36 +78,46 @@ beforeEach(() => {
 afterEach(unmountAll);
 
 describe('PhoneDocHead (IMC-11.3)', () => {
-  test('Back to its section, the parent over the title, presence, the count and Page actions', async () => {
+  test('the parent over the title, presence, the count and Page actions', async () => {
     const root = render();
     await settle(() => {
       if (label(root, 'Page actions') === null) throw new Error('page not loaded');
     });
     assert({
       given: 'Q4 Launch Plan inside Launch with three open pages',
-      should: 'draw the board head',
+      should: 'draw the board head, with no Back: the drawer holds the way back',
       actual: [
-        label(root, 'Back to Pages')?.getAttribute('href'),
+        root.querySelector('[aria-label^="Back"]'),
         root.querySelector('header')?.textContent?.startsWith('LaunchQ4 Launch Plan'),
         root.querySelector('[title="Dana is here"]')?.textContent,
         label(root, '3 open pages')?.textContent,
         root.querySelector('[role="dialog"]'),
       ],
-      expected: ['/d1/files', true, 'DA', '3', null],
+      expected: [null, true, 'DA', '3', null],
     });
   });
 
-  test('Back returns to the section the page was opened from', async () => {
-    navigation.pathname = '/d1/messages/plan';
-    const root = render();
+  test('Open sidebar leads and Ask ends the head', async () => {
+    const root = mount(
+      <ImagoSWRProvider client={client}>
+        <PhoneDocHead
+          stage={stageFor(navigation.pathname)}
+          pageId="plan"
+          driveKey="d1"
+          leading={<button type="button" aria-label="Open sidebar" />}
+          ask={<button type="button">Ask</button>}
+        />
+      </ImagoSWRProvider>,
+    );
     await settle(() => {
       if (label(root, 'Page actions') === null) throw new Error('page not loaded');
     });
+    const controls = [...(root.querySelector('header')?.children ?? [])];
     assert({
-      given: 'a page opened from Messages',
-      should: 'go Back to Messages, not Pages',
-      actual: [label(root, 'Back to Messages')?.getAttribute('href'), label(root, 'Back to Pages')],
-      expected: ['/d1/messages', null],
+      given: 'the head with the shell\u2019s Open sidebar and Ask',
+      should: 'draw Open sidebar first and Ask last, top-right',
+      actual: [controls[0]?.getAttribute('aria-label'), controls.at(-1)?.textContent],
+      expected: ['Open sidebar', 'Ask'],
     });
   });
 

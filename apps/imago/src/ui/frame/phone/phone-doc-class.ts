@@ -14,8 +14,8 @@ export const phonePresenceClass = 'mr-1 flex flex-none items-center';
 export const phoneCountChipClass =
   'grid h-6 min-w-6 place-items-center rounded-md border-2 border-current px-1 font-mono text-xs font-bold';
 
-/** The page body of a phone: the toolbar scrolls sideways and its tools are at least 38px. */
-export const phoneDocBodyClass = 'min-h-0 flex-1 phone-doc-body';
+/** The page body of a phone: the toolbar scrolls sideways, its tools are at least 38px, and its scroll end clears the home indicator. */
+export const phoneDocBodyClass = 'min-h-0 flex-1 phone-doc-body phone-safe-bottom';
 
 /** The scrim behind the open-pages sheet. */
 export const phoneSheetScrimClass = 'absolute inset-0 z-popover cursor-default border-0 bg-fill p-0';
