@@ -34,10 +34,10 @@ describe('messageMenuItems', () => {
 
   test('a read-only message', () => {
     assert({
-      given: 'a message with no actions at all',
-      should: 'offer no custom menu, so the browser’s own one stays',
+      given: 'a message the viewer may not change',
+      should: 'still offer Copy (its time sits above it), and nothing else',
       actual: messageMenuItems({ canEdit: false, canRetry: false, canUndo: false, canDelete: false }),
-      expected: [],
+      expected: ['copy'],
     });
   });
 });

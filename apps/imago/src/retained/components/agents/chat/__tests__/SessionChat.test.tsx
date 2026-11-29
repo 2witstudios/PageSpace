@@ -307,6 +307,40 @@ describe('SessionChat', () => {
     expect([handleEdit, handleDelete, handleRetry, handleUndoFromHere].every((handler) => typeof handler === 'function')).toBe(true);
   });
 
+  it('keeps a roomy chat’s in-thread bars in its column: the failed-to-load bar and the loading spinner', () => {
+    const column = 'mx-auto w-full max-w-imago-ground';
+    chatState.current = baseChatState({ hasLoadError: true });
+    const failed = render(
+      <ChatColumnProvider value={column}>
+        <SessionChat agent={agentFixture()} conversationId="conv-1" context="page" imagoComposer={{ placeholder: 'Ask anything…' }} />
+      </ChatColumnProvider>,
+    );
+    expect(screen.getByTestId('session-chat-load-error').className).toContain(column);
+    failed.unmount();
+
+    chatState.current = baseChatState({ isMessagesLoading: true });
+    render(
+      <ChatColumnProvider value={column}>
+        <SessionChat agent={agentFixture()} conversationId="conv-1" context="page" imagoComposer={{ placeholder: 'Ask anything…' }} />
+      </ChatColumnProvider>,
+    );
+    expect(screen.getByTestId('session-chat-loading').className).toContain(column);
+  });
+
+  it('wraps the voice-call bar in a roomy chat’s column, and leaves it bare when docked', () => {
+    const column = 'mx-auto w-full max-w-imago-ground';
+    const roomy = render(
+      <ChatColumnProvider value={column}>
+        <SessionChat agent={agentFixture()} conversationId="conv-1" context="page" imagoComposer={{ placeholder: 'Ask anything…' }} />
+      </ChatColumnProvider>,
+    );
+    expect(screen.getByTestId('voice-call-bar-column').className).toBe(column);
+    roomy.unmount();
+
+    render(<SessionChat agent={agentFixture()} conversationId="conv-1" context="page" imagoComposer={{ placeholder: 'Ask anything…' }} />);
+    expect(screen.queryByTestId('voice-call-bar-column')).toBeNull();
+  });
+
   it('leaves a docked chat’s composer full width', () => {
     render(<SessionChat agent={agentFixture()} conversationId="conv-1" context="page" imagoComposer={{ placeholder: 'Ask anything…' }} />);
     expect(screen.getByTestId('chat-input').closest('.border-t')?.className).not.toContain('max-w-imago-ground');

@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import '@/retained/test/setup';
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { Popover, PopoverContent, PopoverTrigger } from '@/retained/components/ui/popover';
 import { MessageRenderer } from '../MessageRenderer';
 import { CompactMessageRenderer } from '../CompactMessageRenderer';
 import type { ConversationMessage } from '../message-types';
@@ -256,17 +257,68 @@ describe.each(renderers)('%s — the message menu', (_name, Renderer) => {
     await waitFor(() => expect(toastError).toHaveBeenCalledWith("Couldn't copy"));
   });
 
+  /** A right-click as a browser sends it: the pointerdown first, then the contextmenu. Says whether ours took it. */
+  const rightClick = (element: Element, pointerType = 'mouse'): boolean => {
+    // jsdom has no PointerEvent, so fireEvent would drop pointerType: set it on the event itself.
+    const down = new MouseEvent('pointerdown', { bubbles: true, cancelable: true, button: 2 });
+    Object.defineProperty(down, 'pointerType', { value: pointerType });
+    act(() => {
+      element.dispatchEvent(down);
+    });
+    const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 4, clientY: 4 });
+    element.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+
   it('leaves the browser’s menu on a link, so Open link in new tab and Copy link still work', async () => {
     const { container } = render(<Renderer message={message({ parts: [{ type: 'text', text: 'See https://example.com/docs now' }] })} {...handlers()} />);
     const link = target(container)!.querySelector('a')!;
-    const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 4, clientY: 4 });
-    link.dispatchEvent(event);
 
-    expect(event.defaultPrevented).toBe(false);
+    expect(rightClick(link)).toBe(false);
     await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
     // The words around the link still open ours.
-    fireEvent.contextMenu(target(container)!.querySelector('p')!);
+    expect(rightClick(target(container)!.querySelector('p')!)).toBe(true);
     expect(await screen.findByTestId('message-copy')).toBeInTheDocument();
+  });
+
+  it('lets a pointerdown on a link reach the page, so an open popover still closes', async () => {
+    const outside = vi.fn();
+    document.addEventListener('pointerdown', outside);
+    const { container } = render(
+      <>
+        <Popover defaultOpen>
+          <PopoverTrigger>Options</PopoverTrigger>
+          <PopoverContent>Popover body</PopoverContent>
+        </Popover>
+        <Renderer message={message({ parts: [{ type: 'text', text: 'See https://example.com/docs now' }] })} {...handlers()} />
+      </>,
+    );
+    expect(await screen.findByText('Popover body')).toBeInTheDocument();
+    // Radix registers its outside-pointerdown listener a tick after opening.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fireEvent.pointerDown(target(container)!.querySelector('a')!, { button: 0, pointerType: 'mouse' });
+
+    expect(outside).toHaveBeenCalled();
+    await waitFor(() => expect(screen.queryByText('Popover body')).not.toBeInTheDocument());
+    document.removeEventListener('pointerdown', outside);
+  });
+
+  it('keeps the browser’s menu on code with a mouse, and opens ours on a touch long-press (it has Copy)', async () => {
+    const code = message({ role: 'assistant', parts: [{ type: 'text', text: '```\nnpm run build\n```' }] });
+    const mouse = render(<Renderer message={code} {...handlers()} />);
+    expect(rightClick(mouse.container.querySelector('pre')!)).toBe(false);
+    mouse.unmount();
+
+    const touch = render(<Renderer message={code} {...handlers()} />);
+    // Android sends the long-press to the page as a contextmenu after a touch pointerdown.
+    expect(rightClick(touch.container.querySelector('pre')!, 'touch')).toBe(true);
+    expect(await screen.findByTestId('message-copy')).toBeInTheDocument();
+  });
+
+  it('keeps a touch long-press on a link the browser’s', () => {
+    const { container } = render(<Renderer message={message({ parts: [{ type: 'text', text: 'See https://example.com/docs now' }] })} {...handlers()} />);
+
+    expect(rightClick(target(container)!.querySelector('a')!, 'touch')).toBe(false);
   });
 
   it('edits from the menu, the bubble opening to its full width for the editor', async () => {
@@ -290,7 +342,10 @@ describe.each(renderers)('%s — the message menu', (_name, Renderer) => {
   it('is focusable and opens from the keyboard with Shift+F10 or the Menu key', async () => {
     const { container, unmount } = render(<Renderer message={message()} {...handlers()} />);
     const focusable = target(container)!;
-    expect(focusable.tabIndex).toBe(0);
+    // Focusable, but not a tab stop of its own: its thread's list makes one message the tab stop.
+    expect(focusable.tabIndex).toBe(-1);
+    focusable.focus();
+    expect(document.activeElement).toBe(focusable);
     expect(focusable.className).toContain('focus-visible:ring-2');
     fireEvent.keyDown(focusable, { key: 'F10', shiftKey: true });
     expect(await screen.findByTestId('message-copy')).toBeInTheDocument();
@@ -309,12 +364,13 @@ describe.each(renderers)('%s — the message menu', (_name, Renderer) => {
     );
   });
 
-  it('gives a read-only message no menu of its own, so the browser’s stays', async () => {
-    const { container } = render(<Renderer message={message()} />);
+  it('gives a read-only viewer the time and Copy, and nothing else', async () => {
+    const { container } = render(<Renderer message={message({ editedAt: new Date() })} />);
+    fireEvent.contextMenu(target(container)!);
 
-    expect(target(container)).toBeNull();
-    expect(container.querySelector('[tabindex]')).toBeNull();
-    fireEvent.contextMenu(bubbleOf(container)!);
-    await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
+    expect(await screen.findByTestId('message-time')).toHaveTextContent('· edited');
+    expect(menuItems()).toEqual(['Copy']);
+    await userEvent.click(screen.getByTestId('message-copy'));
+    expect(writeText).toHaveBeenCalledWith('Thanks');
   });
 });

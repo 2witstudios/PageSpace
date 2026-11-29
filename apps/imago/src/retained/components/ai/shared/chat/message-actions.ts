@@ -13,20 +13,18 @@ export type MessageCapabilities = {
 };
 
 /**
- * The menu's items, in order. Copy is always there because the menu replaces the browser's own.
- * Edit is offered on a reply as on the viewer's words, as the old buttons did. A message with no
- * action at all gets no menu (an empty list), so a read-only viewer keeps the browser's menu.
+ * The menu's items, in order. Copy is always there, for every viewer: the menu replaces the
+ * browser's own. Edit is offered on a reply as on the viewer's words, as the old buttons did. A
+ * read-only viewer gets Copy alone (with the time above it).
  */
-export const messageMenuItems = ({ canEdit, canRetry, canUndo, canDelete }: MessageCapabilities): readonly MessageMenuItem[] => {
-  if (!canEdit && !canRetry && !canUndo && !canDelete) return [];
-  return [
+export const messageMenuItems = ({ canEdit, canRetry, canUndo, canDelete }: MessageCapabilities): readonly MessageMenuItem[] =>
+  [
     'copy',
     ...(canEdit ? (['edit'] as const) : []),
     ...(canRetry ? (['retry'] as const) : []),
     ...(canUndo ? (['undo'] as const) : []),
     ...(canDelete ? (['delete'] as const) : []),
   ];
-};
 
 /** Copy takes what the viewer selected inside this message, or else the whole message. */
 export const copyTextFor = ({ selected, inside, whole }: { readonly selected: string; readonly inside: boolean; readonly whole: string }): string =>

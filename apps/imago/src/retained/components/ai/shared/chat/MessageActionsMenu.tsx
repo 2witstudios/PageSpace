@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useRef } from 'react';
+import React, { useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { toast } from 'sonner';
 import { Copy, Pencil, RotateCw, Trash2, Undo2 } from 'lucide-react';
 import {
@@ -29,6 +30,8 @@ export interface MessageActionsMenuProps {
   /** A retry is already in flight: a second one would regenerate (and bill) a second time. */
   retryDisabled?: boolean;
   onUndoFromHere?: () => void;
+  /** No menu at all: the message is being edited, and the editor's own Save and Cancel are its actions. */
+  plain?: boolean;
   className?: string;
   children: React.ReactNode;
 }
@@ -45,16 +48,21 @@ const selectionIn = (element: HTMLElement | null): Selected => {
 
 /**
  * What keeps the browser's own menu inside a message: a link ("Open link in new tab", "Copy link"),
- * an image ("Save image as…") and a code block, whose text is often copied in part.
+ * an image ("Save image as…"), and with a mouse a code block, whose text is often copied in part.
+ * On touch a code block is ours: a long-press there would otherwise do nothing at all (the message
+ * suppresses selection and the callout), and our menu has Copy.
  */
-const NATIVE_MENU_TARGETS = 'a, img, pre';
-const wantsNativeMenu = (event: React.SyntheticEvent): boolean =>
-  event.target instanceof Element && event.target.closest(NATIVE_MENU_TARGETS) !== null;
+export const nativeMenuTarget = (target: EventTarget | null, pointerType: string): boolean => {
+  if (!(target instanceof Element)) return false;
+  const touch = pointerType === 'touch' || pointerType === 'pen';
+  return target.closest(touch ? 'a, img' : 'a, img, pre') !== null;
+};
 
 /**
- * One message's actions, a right-click away (a long-press on touch, Shift+F10 or the Menu key
- * from the keyboard). There are no visible buttons. A message with no actions renders as a plain
- * block, so the browser's own menu stays; so does a right-click on a link, an image or code.
+ * One message's menu, a right-click away (a long-press on touch, Shift+F10 or the Menu key from
+ * the keyboard). There are no visible buttons. Every message has it, with its time and Copy; the
+ * rest are whatever the viewer may do. A right-click on a link, an image or code stays the
+ * browser's.
  */
 export function MessageActionsMenu({
   text,
@@ -66,6 +74,7 @@ export function MessageActionsMenu({
   onRetry,
   retryDisabled = false,
   onUndoFromHere,
+  plain = false,
   className,
   children,
 }: MessageActionsMenuProps) {
@@ -76,18 +85,24 @@ export function MessageActionsMenu({
   const beforeRightClick = useRef<Selected | null>(null);
   // Fixed when the menu opens: choosing Copy moves focus into the menu first.
   const copyChoice = useRef(text);
+  // Set from the pointerdown (or keydown) that precedes every contextmenu: while it is set the
+  // trigger is disabled, so the event goes to the browser untouched. Nothing stops propagation, so
+  // outside-click handlers (an open popover's) still see the pointerdown. Committed synchronously
+  // (flushSync, in the capture phase): the trigger's own bubble-phase handler for this same
+  // pointerdown is where a touch long-press starts, and it must already be the disabled one.
+  const [nativeMenu, setNativeMenu] = useState(false);
+  const markNativeMenu = (native: boolean) => {
+    if (native !== nativeMenu) flushSync(() => setNativeMenu(native));
+  };
+
+  if (plain) return <div className={className}>{children}</div>;
+
   const items = messageMenuItems({
     canEdit: onEdit !== undefined,
     canRetry: onRetry !== undefined,
     canUndo: onUndoFromHere !== undefined,
     canDelete: onDelete !== undefined,
   });
-
-  if (items.length === 0) return <div className={className}>{children}</div>;
-
-  const noteSelection = (event: React.PointerEvent | React.MouseEvent) => {
-    if (event.button === 2) beforeRightClick.current = selectionIn(target.current);
-  };
 
   const openFromKeyboard = (event: React.KeyboardEvent<HTMLDivElement>) => {
     if (event.target !== event.currentTarget) return;
@@ -116,25 +131,21 @@ export function MessageActionsMenu({
         beforeRightClick.current = null;
       }}
     >
-      <ContextMenuTrigger asChild>
+      <ContextMenuTrigger asChild disabled={nativeMenu}>
         <div
           ref={target}
-          tabIndex={0}
+          tabIndex={-1}
           data-message-menu=""
           onKeyDown={openFromKeyboard}
           onPointerDownCapture={(event) => {
-            noteSelection(event);
-            // A long-press on a link or image is the browser's, as a right-click on one is.
-            if (wantsNativeMenu(event)) event.stopPropagation();
+            markNativeMenu(nativeMenuTarget(event.target, event.pointerType));
+            if (event.button === 2) beforeRightClick.current = selectionIn(target.current);
           }}
-          onMouseDownCapture={noteSelection}
-          onContextMenuCapture={(event) => {
-            // Stopped before Radix's own handler, and not default-prevented: the browser's menu opens.
-            if (wantsNativeMenu(event)) {
-              beforeRightClick.current = null;
-              event.stopPropagation();
-            }
+          onMouseDownCapture={(event) => {
+            if (event.button === 2) beforeRightClick.current = selectionIn(target.current);
           }}
+          // The Menu key on a focused link inside the message: the link's menu is the browser's.
+          onKeyDownCapture={(event) => markNativeMenu(event.target !== event.currentTarget && nativeMenuTarget(event.target, 'mouse'))}
           className={cn(className, menuTargetClass)}
         >
           {children}

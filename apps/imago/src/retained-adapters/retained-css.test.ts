@@ -104,3 +104,19 @@ describe('a chat bubble’s words', () => {
     });
   });
 });
+
+describe('what the retained stylesheet is built from', () => {
+  test('a class named only in a test does not ship', () => {
+    const selectors = new Set<string>();
+    sheet.walkRules((rule) => {
+      selectors.add(rule.selector);
+    });
+
+    assert({
+      given: 'the build’s sources, with __tests__ folders and *.test.* files excluded',
+      should: 'not compile a class that only a test fixture names (the composed-here test’s `m-500` id)',
+      actual: selectors.has('.m-500'),
+      expected: false,
+    });
+  });
+});

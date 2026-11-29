@@ -1133,14 +1133,8 @@
     .m-0 {
       margin: calc(var(--spacing) * 0);
     }
-    .m-1 {
-      margin: calc(var(--spacing) * 1);
-    }
     .m-5 {
       margin: calc(var(--spacing) * 5);
-    }
-    .m-500 {
-      margin: calc(var(--spacing) * 500);
     }
     .-mx-1 {
       margin-inline: calc(var(--spacing) * -1);

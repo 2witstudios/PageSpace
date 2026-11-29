@@ -372,7 +372,7 @@ const serverTriggered = (userId: string): ConversationEventTriggeredBy => ({
 
 /**
  * A sent message as its client supplied it, minus any author it claims: who wrote a message is
- * the server's to say (`userId` from the session, the name from `withEventAuthor`), never the
+ * the server's to say (`userId` from the session, the name from `eventAuthorOf`), never the
  * sender's, or a collaborator could post under someone else's name.
  */
 const withoutClaimedAuthor = (message: UIMessage): UIMessage => {
@@ -430,25 +430,32 @@ const buildEventMessage = (args: {
 
 /**
  * A user message's author display fields for its live event, as the history read gives them
- * (`getMessagesForPage`: name decrypted, `users.accountType` for the AgentBadge). Best-effort:
- * the event already names the author by `userId`, so a failed lookup only leaves the name off.
+ * (`getMessagesForPage`: name decrypted, `users.accountType` for the AgentBadge).
+ *
+ * Resolved BEFORE the save's transaction, never between the commit and the emit: an await there
+ * let the next write's event (the reply's streaming placeholder, rev N+1) go out ahead of this
+ * one (rev N), and every subscriber saw a gap and refetched. Best-effort: the event already names
+ * the author by `userId`, so a failed lookup only leaves the name off.
  */
-const withEventAuthor = async <T extends UIMessage>(message: T, role: string, userId: string | null | undefined): Promise<T> => {
-  if (role !== 'user' || !userId) return message;
+const eventAuthorOf = async (
+  role: string,
+  userId: string | null | undefined,
+): Promise<{ userName?: string | null; userAccountType?: string | null }> => {
+  if (role !== 'user' || !userId) return {};
   try {
     const [author] = await db
       .select({ name: users.name, accountType: users.accountType })
       .from(users)
       .where(eq(users.id, userId))
       .limit(1);
-    if (!author) return message;
+    if (!author) return {};
     const nameOf = await decryptFieldValuesOnce([author.name]);
-    return { ...message, userName: nameOf(author.name), userAccountType: author.accountType };
+    return { userName: nameOf(author.name), userAccountType: author.accountType };
   } catch (error) {
     loggers.ai.warn('messageRepository: event author lookup failed', {
       error: error instanceof Error ? error.message : 'unknown',
     });
-    return message;
+    return {};
   }
 };
 
@@ -472,8 +479,6 @@ const emitAfterSave = (args: {
   existed: boolean;
   conversationCreated: boolean;
   eventMessage: UIMessage & { status?: string; createdAt?: Date };
-  /** The saved row's role and author: a user message's event carries its author's name too. */
-  author?: { role: string; userId: string | null };
 }): void => {
   const ctx = args.row ? emitContextFromRow(args.row, args.fallbackCtx.triggeredBy) : args.fallbackCtx;
   const lastMessageAt = args.row?.lastMessageAt ?? null;
@@ -490,10 +495,7 @@ const emitAfterSave = (args: {
       });
     }
     const emit = args.existed ? conversationEvents.messageUpdated : conversationEvents.messageCreated;
-    const eventMessage = args.author
-      ? await withEventAuthor(args.eventMessage, args.author.role, args.author.userId)
-      : args.eventMessage;
-    await emit.call(conversationEvents, ctx, eventMessage, lastMessageAt, {
+    await emit.call(conversationEvents, ctx, args.eventMessage, lastMessageAt, {
       // No conversations row → owner unknown → no directory room to target.
       skipDirectory: args.row === null,
     });
@@ -720,6 +722,7 @@ export const messageRepository = {
     beforeSave?: BeforeSaveHook;
   }): Promise<MessageWriteResult> {
     args = await withScreenedAttachments(args);
+    const author = await eventAuthorOf(args.role, args.userId);
     const outcome = await db.transaction(async (tx) => {
       const hook = await normalizeHook(tx, args.beforeSave);
       if (!hook.proceed) return null;
@@ -746,22 +749,24 @@ export const messageRepository = {
       row: outcome.row,
       existed: outcome.existed,
       conversationCreated: outcome.conversationCreated,
-      eventMessage: buildEventMessage({
-        messageId: args.messageId,
-        role: args.role,
-        content: args.content,
-        uiMessage: args.uiMessage,
-        status: args.status ?? 'complete',
-        // The PERSISTED value, not the argument. `source` is insert-only, so a
-        // second write to the same id without one would otherwise broadcast
-        // `null` over a row that still says 'voice' — and `isSpokenTurn` reads
-        // this field, so an open thread would drop the mic glyph and grow it
-        // back on refresh. That is exactly what carrying the field was meant to
-        // prevent.
-        source: outcome.storedSource,
-        userId: args.userId,
-      }),
-      author: { role: args.role, userId: args.userId },
+      eventMessage: {
+        ...buildEventMessage({
+          messageId: args.messageId,
+          role: args.role,
+          content: args.content,
+          uiMessage: args.uiMessage,
+          status: args.status ?? 'complete',
+          // The PERSISTED value, not the argument. `source` is insert-only, so a
+          // second write to the same id without one would otherwise broadcast
+          // `null` over a row that still says 'voice' — and `isSpokenTurn` reads
+          // this field, so an open thread would drop the mic glyph and grow it
+          // back on refresh. That is exactly what carrying the field was meant to
+          // prevent.
+          source: outcome.storedSource,
+          userId: args.userId,
+        }),
+        ...author,
+      },
       fallbackCtx: {
         conversationId: args.conversationId,
         rev: outcome.row?.rev ?? 0,
@@ -794,6 +799,7 @@ export const messageRepository = {
     beforeSave?: BeforeSaveHook;
   }): Promise<MessageWriteResult> {
     args = await withScreenedAttachments(args);
+    const author = await eventAuthorOf(args.role, args.userId);
     const outcome = await db.transaction(async (tx) => {
       const hook = await normalizeHook(tx, args.beforeSave);
       if (!hook.proceed) return null;
@@ -820,22 +826,24 @@ export const messageRepository = {
       row: outcome.row,
       existed: outcome.existed,
       conversationCreated: outcome.conversationCreated,
-      eventMessage: buildEventMessage({
-        messageId: args.messageId,
-        role: args.role,
-        content: args.content,
-        uiMessage: args.uiMessage,
-        status: args.status ?? 'complete',
-        // The PERSISTED value, not the argument. `source` is insert-only, so a
-        // second write to the same id without one would otherwise broadcast
-        // `null` over a row that still says 'voice' — and `isSpokenTurn` reads
-        // this field, so an open thread would drop the mic glyph and grow it
-        // back on refresh. That is exactly what carrying the field was meant to
-        // prevent.
-        source: outcome.storedSource,
-        userId: args.userId,
-      }),
-      author: { role: args.role, userId: args.userId },
+      eventMessage: {
+        ...buildEventMessage({
+          messageId: args.messageId,
+          role: args.role,
+          content: args.content,
+          uiMessage: args.uiMessage,
+          status: args.status ?? 'complete',
+          // The PERSISTED value, not the argument. `source` is insert-only, so a
+          // second write to the same id without one would otherwise broadcast
+          // `null` over a row that still says 'voice' — and `isSpokenTurn` reads
+          // this field, so an open thread would drop the mic glyph and grow it
+          // back on refresh. That is exactly what carrying the field was meant to
+          // prevent.
+          source: outcome.storedSource,
+          userId: args.userId,
+        }),
+        ...author,
+      },
       fallbackCtx: {
         conversationId: args.conversationId,
         rev: outcome.row?.rev ?? 0,
@@ -1069,7 +1077,7 @@ export const messageRepository = {
       const ctx = contextForMutation(row, args.conversationId, { kind: 'page', pageId: args.pageId }, args.legacyTriggeredBy);
       await conversationEvents.messageUpdated(
         ctx,
-        await withEventAuthor({ ...uiMessage, id: args.messageId } as UIMessage, updated.role, updated.userId),
+        { ...uiMessage, id: args.messageId } as UIMessage,
         row?.lastMessageAt ?? null,
         { skipDirectory: row === null },
       );
@@ -1159,7 +1167,7 @@ export const messageRepository = {
         ctx,
         // Spread like the page twin, not buildEventMessage: the event replaces
         // the message in place, so it must keep the row's own createdAt.
-        await withEventAuthor({ ...uiMessage, id: args.messageId, source: updated.source } as UIMessage, updated.role, updated.userId),
+        { ...uiMessage, id: args.messageId, source: updated.source } as UIMessage,
         row?.lastMessageAt ?? null,
         { skipDirectory: row === null },
       );

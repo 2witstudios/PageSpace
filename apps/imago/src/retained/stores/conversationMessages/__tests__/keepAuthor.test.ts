@@ -64,6 +64,33 @@ describe('a collaborator’s message confirmed without an author', () => {
     });
   });
 
+  test('a confirmed copy that names the same author by id only', () => {
+    const stamped = applyRemoteUserMessage({}, {
+      conversationId: 'c1',
+      message: withRemoteAuthor(sent, { userId: 'u-ada', displayName: 'Ada', accountType: 'agent' }),
+    });
+    const confirmed = applyConfirmedMessage(stamped, { conversationId: 'c1', message: { ...sent, userId: 'u-ada' } as Authored });
+
+    assert({
+      given: 'an edit’s event that carries the author’s id but not their name or account type',
+      should: 'keep the cached name and account type',
+      actual: authorOf(confirmed.c1?.messages[0]),
+      expected: { userId: 'u-ada', userName: 'Ada', userAccountType: 'agent' },
+    });
+  });
+
+  test('a confirmed copy that names a different author', () => {
+    const stamped = applyRemoteUserMessage({}, { conversationId: 'c1', message: withRemoteAuthor(sent, { userId: 'u-ada', displayName: 'Ada' }) });
+    const confirmed = applyConfirmedMessage(stamped, { conversationId: 'c1', message: { ...sent, userId: 'u-grace' } as Authored });
+
+    assert({
+      given: 'a confirmed copy whose author id differs from the cached one',
+      should: 'take the server’s author whole, not mix in the cached name',
+      actual: authorOf(confirmed.c1?.messages[0]),
+      expected: { userId: 'u-grace', userName: undefined, userAccountType: undefined },
+    });
+  });
+
   test('replayed over a load', () => {
     const final = { ...sent, parts: [{ type: 'text', text: 'Hi all, final' }] } as UIMessage;
     const replayed = replayPendingMutations(

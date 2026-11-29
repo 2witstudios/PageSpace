@@ -79,21 +79,19 @@ export const MessageTextBlock: React.FC<MessageTextBlockProps> = React.memo(({
       <StreamingMarkdown content={content} isStreaming={isStreaming} renderHtmlAsText={user} />
     </div>
   );
-  // While editing there is no menu: the editor's own Save and Cancel are the actions.
-  const actions = editing ? {} : {
-    onEdit,
-    onDelete,
-    onRetry,
-    onUndoFromHere,
-  };
   const block = (
     <MessageActionsMenu
+      // While editing there is no menu: the editor's own Save and Cancel are the actions.
+      plain={editing}
+      onEdit={onEdit}
+      onDelete={onDelete}
+      onRetry={onRetry}
+      onUndoFromHere={onUndoFromHere}
       text={content}
       createdAt={createdAt}
       editedAt={editedAt}
       spoken={spoken}
       retryDisabled={retryDisabled}
-      {...actions}
       className={user ? userBubbleClass({ own, editing }) : replyBlockClass[variant]}
     >
       {body}

@@ -18,10 +18,12 @@ const { mockValues, mockReturning, mockBumpConversationRev, mockUserLimit } = vi
   mockUserLimit: vi.fn(),
 }));
 
+const txLimit = () => vi.fn().mockResolvedValue([]);
 const txMock = {
   select: vi.fn().mockReturnValue({
     from: vi.fn().mockReturnValue({
-      where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([]) }),
+      // `.for('update')` is the streaming placeholder's row lock.
+      where: vi.fn().mockReturnValue({ limit: txLimit(), for: vi.fn().mockReturnValue({ limit: txLimit() }) }),
     }),
   }),
   insert: vi.fn().mockReturnValue({ values: mockValues }),
@@ -80,7 +82,14 @@ vi.mock('@/lib/websocket/socket-utils', () => ({
 }));
 vi.mock('@/lib/repositories/conversation-rev', () => ({
   bumpConversationRev: mockBumpConversationRev,
-  emitContextFromRow: vi.fn(),
+  emitContextFromRow: vi.fn((row: { id: string; rev: number; userId: string }, triggeredBy: unknown) => ({
+    conversationId: row.id,
+    rev: row.rev,
+    scope: { kind: 'page', pageId: 'page-1' },
+    ownerId: row.userId,
+    isShared: true,
+    triggeredBy,
+  })),
 }));
 
 import { messageRepository } from '../message-repository';
@@ -154,5 +163,27 @@ describe('savePageMessage — the event names the author', () => {
     const message = await emitted();
 
     expect([message.userId, message.userName]).toEqual(['u-ada', undefined]);
+  });
+});
+
+describe('event order', () => {
+  /** A conversations row as `bumpConversationRev` returns it, at a given rev. */
+  const bumped = (rev: number) => ({
+    id: 'conv-1', rev, userId: 'u-owner', isShared: true, title: 'T', type: 'page', contextId: 'page-1',
+    createdAt: new Date(), lastMessageAt: new Date(),
+  });
+
+  it('a user message’s event (rev N) goes out before the reply placeholder’s (rev N+1), however slow the author lookup', async () => {
+    mockBumpConversationRev.mockResolvedValueOnce(bumped(7)).mockResolvedValueOnce(bumped(8));
+    mockUserLimit.mockImplementation(() => new Promise((resolve) => setTimeout(() => resolve([{ name: 'enc:Ada', accountType: 'user' }]), 20)));
+
+    // The chat turn: save the prompt, then plant the reply's streaming placeholder.
+    await save();
+    await messageRepository.insertPageStreamingPlaceholder({ messageId: 'reply-1', pageId: 'page-1', conversationId: 'conv-1' });
+
+    await vi.waitFor(() => expect(vi.mocked(conversationEvents.messageCreated)).toHaveBeenCalledTimes(2));
+    const order = vi.mocked(conversationEvents.messageCreated).mock.calls.map(([ctx, message]) => [ctx.rev, (message as UIMessage).id]);
+    expect(order).toEqual([[7, 'msg-1'], [8, 'reply-1']]);
+    expect((vi.mocked(conversationEvents.messageCreated).mock.calls[0][1] as Authored).userName).toBe('Ada');
   });
 });

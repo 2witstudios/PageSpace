@@ -20,6 +20,11 @@ css = css.replace('../styles/tiptap.css', '../retained/styles/tiptap.css');
 css = css.replace('@import "tailwindcss";', '@import "tailwindcss" source(none);');
 css += '\n@plugin "../../node_modules/@tailwindcss/typography";\n';
 css += `\n@source "${path.join(appRoot, 'src/retained')}";\n@source "${path.join(appRoot, 'src/retained-adapters')}";\n`;
+// Tests are not the product: a class named only in a test (`m-500` from a fixture id) must not
+// ship in the stylesheet.
+for (const dir of ['src/retained', 'src/retained-adapters']) {
+  css += `@source not "${path.join(appRoot, dir)}/**/__tests__/**";\n@source not "${path.join(appRoot, dir)}/**/*.test.*";\n`;
+}
 css += `
 @theme inline { --color-destructive-foreground: #fff; }
 /* Imago C v3 palette (IMC-1.2): the same names imago's own utilities use, so a

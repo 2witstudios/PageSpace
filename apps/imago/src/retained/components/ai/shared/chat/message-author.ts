@@ -38,6 +38,7 @@ export const withRemoteAuthor = (
     ...authored,
     userId: triggeredBy.userId,
     userName: triggeredBy.displayName,
-    ...(triggeredBy.accountType === 'agent' ? { userAccountType: 'agent' } : {}),
+    // From the server's `triggeredBy` only: an account type the message itself claims is dropped.
+    userAccountType: triggeredBy.accountType === 'agent' ? 'agent' : undefined,
   };
 };

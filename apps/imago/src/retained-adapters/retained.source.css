@@ -1234,6 +1234,10 @@ body.keyboard-open {
 
 @source "/Users/jono/production/PageSpace/.pu/worktrees/wt-vfybo8l4/apps/imago/src/retained";
 @source "/Users/jono/production/PageSpace/.pu/worktrees/wt-vfybo8l4/apps/imago/src/retained-adapters";
+@source not "/Users/jono/production/PageSpace/.pu/worktrees/wt-vfybo8l4/apps/imago/src/retained/**/__tests__/**";
+@source not "/Users/jono/production/PageSpace/.pu/worktrees/wt-vfybo8l4/apps/imago/src/retained/**/*.test.*";
+@source not "/Users/jono/production/PageSpace/.pu/worktrees/wt-vfybo8l4/apps/imago/src/retained-adapters/**/__tests__/**";
+@source not "/Users/jono/production/PageSpace/.pu/worktrees/wt-vfybo8l4/apps/imago/src/retained-adapters/**/*.test.*";
 
 @theme inline { --color-destructive-foreground: #fff; }
 /* Imago C v3 palette (IMC-1.2): the same names imago's own utilities use, so a

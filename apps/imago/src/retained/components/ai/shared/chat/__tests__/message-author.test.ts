@@ -88,7 +88,7 @@ describe('withRemoteAuthor', () => {
       given: 'a user message broadcast by another tab, with who triggered it',
       should: 'carry that author’s id and name, so the thread can tell it is not the viewer’s',
       actual: withRemoteAuthor(broadcast, { userId: 'u-ada', displayName: 'Ada' }),
-      expected: { ...broadcast, userId: 'u-ada', userName: 'Ada' },
+      expected: { ...broadcast, userId: 'u-ada', userName: 'Ada', userAccountType: undefined },
     });
   });
 
@@ -97,7 +97,17 @@ describe('withRemoteAuthor', () => {
       given: 'a broadcast message carrying a userName of its own (client-supplied)',
       should: 'name the sender the server says sent it',
       actual: withRemoteAuthor(named, { userId: 'u-ada', displayName: 'Ada' }),
-      expected: { ...broadcast, userName: 'Ada', userId: 'u-ada' },
+      expected: { ...broadcast, userName: 'Ada', userId: 'u-ada', userAccountType: undefined },
+    });
+  });
+
+  test('a broadcast whose message claims an account type', () => {
+    const claimed: ConversationMessage = { ...broadcast, userAccountType: 'human' };
+    assert({
+      given: 'a broadcast message carrying a userAccountType of its own, from a sender the server does not mark',
+      should: 'drop the claimed account type',
+      actual: withRemoteAuthor(claimed, { userId: 'u-ada', displayName: 'Ada' }).userAccountType,
+      expected: undefined,
     });
   });
 

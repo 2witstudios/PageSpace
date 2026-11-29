@@ -238,9 +238,12 @@ export function SessionChatView({
       data-testid="session-chat"
       className="@container flex h-full min-w-0 min-h-0 flex-col bg-background"
     >
-      {imagoComposer && <VoiceCallBarForConversation conversationId={conversationId} assistantName={name} />}
+      {/* In a roomy chat every bar in the thread reads in its column, as the messages do. */}
+      {imagoComposer && (column
+        ? <div data-testid="voice-call-bar-column" className={column}><VoiceCallBarForConversation conversationId={conversationId} assistantName={name} /></div>
+        : <VoiceCallBarForConversation conversationId={conversationId} assistantName={name} />)}
       {chat.hasLoadError && (
-        <div className="flex items-center justify-between gap-2 border-b border-destructive/20 bg-destructive/10 px-3 py-1.5 text-xs text-destructive">
+        <div data-testid="session-chat-load-error" className={cn('flex items-center justify-between gap-2 border-b border-destructive/20 bg-destructive/10 px-3 py-1.5 text-xs text-destructive', column)}>
           <span className="truncate">Failed to load messages</span>
           <Button
             variant="ghost"
@@ -255,7 +258,7 @@ export function SessionChatView({
 
       <div className="min-h-0 min-w-0 flex-1 overflow-hidden flex flex-col">
         {showLoading ? (
-          <div data-testid="session-chat-loading" className="flex h-full items-center justify-center">
+          <div data-testid="session-chat-loading" className={cn('flex h-full items-center justify-center', column)}>
             <Loader2 className="size-4 animate-spin text-muted-foreground" />
           </div>
         ) : context === 'page' && !imagoComposer ? (
