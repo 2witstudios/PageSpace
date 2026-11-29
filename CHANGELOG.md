@@ -5,6 +5,7 @@ All notable user-facing changes to PageSpace are documented here. Format follows
 
 ## [Unreleased]
 
+- **For self-hosters: `/api/health` now returns HTTP 503 when the database stays unreachable.** It used to answer 200 even with the database down, so uptime monitors and container health checks never saw an outage. It switches to 503 only after three failed checks in a row, so one brief blip won't restart a healthy server, and it goes back to 200 as soon as the database answers. A missing monitoring key is still only a warning in the response.
 - **The PageSpace CLI 1.13.0 lets your own computer be a PageSpace environment.** `pagespace env enroll`, `env connect`, `env disconnect`, `env policy` and `env owner-keys` bind a machine to a local Environment and serve your agents' file and command requests from it. This needs a server with Local Environments, which pagespace.ai now is. Update with `npm i -g @pagespace/cli@latest`.
   - **A CLI older than 1.13.0 cannot connect.** The bridge protocol changed, so `pagespace env connect` from 1.12.0 or earlier is refused. Update the CLI before you enrol or connect a machine.
   - **A command your agent runs on your computer is not sandboxed.** It runs as you, with your privileges, and can read and change anything you can. Each program needs your passkey-verified click the first time it runs. Read [what you are agreeing to](https://pagespace.ai/docs/security/local-environments) before you turn on Run commands.

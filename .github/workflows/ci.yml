@@ -819,6 +819,41 @@ jobs:
       - name: Knip (unused code gate)
         run: bun run knip:check
 
+  migration-safety:
+    name: Destructive Migration Check
+    runs-on: ubuntu-latest
+    # actions: read lets resolve-migration-baseline.sh look up the last deployed commit
+    # when the event carries no baseline sha (manual dispatch).
+    permissions:
+      contents: read
+      actions: read
+
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+
+      # Newly added packages/db/drizzle/*.sql migrations that contain a destructive
+      # statement (DROP TABLE/COLUMN, TRUNCATE, a type change, an enum-swap rename,
+      # or a NOT NULL column with no DEFAULT) must carry a leading
+      # `-- destructive-migration-ack: <reason>` comment. See
+      # scripts/check-destructive-migrations.ts for the full pattern list and scope
+      # notes (per-file only, not retroactive on existing migrations).
+      #
+      # Baseline: the PR base / push `before` sha when the event has one; otherwise (manual
+      # dispatch, branch-creating push) the last successfully deployed master commit, so
+      # every migration added since the last deploy is checked. No baseline → fail closed.
+      - name: Check for unacknowledged destructive migrations
+        run: |
+          BASE_REF=$(scripts/deploy/resolve-migration-baseline.sh "$EVENT_BASE_SHA")
+          bun scripts/check-destructive-migrations.ts "$BASE_REF"
+        env:
+          EVENT_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          GH_TOKEN: ${{ github.token }}
+
   # Organizations & Wallets: every requirement ID in the Spec must be named by a test that
   # actually PASSED in CI — not merely named in source. See scripts/check-spec-coverage.ts's
   # module comment for why this reads Vitest's and Playwright's own JSON reporter output

@@ -26,20 +26,54 @@ interface HealthResponse {
   error?: string;
 }
 
+// Fly's health check has no failure-count threshold of its own — a single failed
+// probe right after the grace period elapses is enough to fail a rolling deploy.
+// Require this many CONSECUTIVE failures before reporting unhealthy over HTTP, so
+// one transient blip (e.g. a slow DB reconnect) doesn't flip the check.
+const CONSECUTIVE_FAILURE_THRESHOLD = 3;
+let consecutiveDbFailures = 0;
+
 const checkDatabase = async (): Promise<boolean> => {
   try {
     await db.execute(sql`SELECT 1`);
+    consecutiveDbFailures = 0;
     return true;
   } catch {
+    consecutiveDbFailures += 1;
     return false;
   }
 };
 
+// Diagnostics only: if one of these helpers is itself what threw, fall back instead of
+// throwing again from the catch path (that would escape as a non-JSON framework 500).
+const orFallback = <T,>(read: () => T, fallback: T): T => {
+  try {
+    return read();
+  } catch {
+    return fallback;
+  }
+};
+
+const jsonResponse = (body: HealthResponse, status: number): Response =>
+  Response.json(body, {
+    status,
+    headers: {
+      'Cache-Control': 'no-store, no-cache, must-revalidate',
+    },
+  });
+
 export async function GET(_request: Request): Promise<Response> {
   const startTime = Date.now();
 
+  // checkDatabase never throws, so its verdict survives a later diagnostics failure and
+  // ONLY the database decides the HTTP status. 503 is reserved for a sustained DB outage:
+  // monitoring misconfiguration is a config warning, and a throw from the pool/monitoring
+  // diagnostics below is not evidence the instance cannot serve traffic — neither should
+  // make Fly cycle machines or fail a rolling deploy.
+  const dbHealthy = await checkDatabase();
+  const httpStatus = consecutiveDbFailures >= CONSECUTIVE_FAILURE_THRESHOLD ? 503 : 200;
+
   try {
-    const dbHealthy = await checkDatabase();
     const monitoringStatus = getMonitoringIngestStatus();
     const memoryUsage = process.memoryUsage();
     const warnings: string[] = [];
@@ -87,38 +121,29 @@ export async function GET(_request: Request): Promise<Response> {
       });
     }
 
-    return Response.json(response, {
-      status: 200,
-      headers: {
-        'Cache-Control': 'no-store, no-cache, must-revalidate',
-      },
-    });
+    return jsonResponse(response, httpStatus);
   } catch (error) {
     loggers.api.error('Health check failed', error as Error);
 
-    const response: HealthResponse = {
-      status: 'degraded',
-      service: 'pagespace-web',
-      version: process.env.npm_package_version || '0.0.0',
-      timestamp: new Date().toISOString(),
-      checks: {
-        database: 'disconnected',
-        monitoring: getMonitoringIngestStatus(),
+    return jsonResponse(
+      {
+        status: 'degraded',
+        service: 'pagespace-web',
+        version: process.env.npm_package_version || '0.0.0',
+        timestamp: new Date().toISOString(),
+        checks: {
+          database: dbHealthy ? 'connected' : 'disconnected',
+          monitoring: orFallback(getMonitoringIngestStatus, 'misconfigured'),
+        },
+        memory: {
+          heapUsed: 0,
+          heapTotal: 0,
+          rss: 0,
+        },
+        pool: orFallback(getPoolStats, { total: 0, idle: 0, waiting: 0 }),
+        error: 'Health check failed unexpectedly',
       },
-      memory: {
-        heapUsed: 0,
-        heapTotal: 0,
-        rss: 0,
-      },
-      pool: getPoolStats(),
-      error: 'Health check failed unexpectedly',
-    };
-
-    return Response.json(response, {
-      status: 200,
-      headers: {
-        'Cache-Control': 'no-store, no-cache, must-revalidate',
-      },
-    });
+      httpStatus
+    );
   }
 }

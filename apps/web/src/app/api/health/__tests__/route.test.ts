@@ -1,5 +1,8 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { GET } from '../route';
+// GET is re-imported fresh per test (see beforeEach) because route.ts tracks
+// consecutive DB failures in module-level state — a static import would leak
+// that counter across tests.
+let GET: typeof import('../route').GET;
 const mockExecute = vi.hoisted(() => vi.fn());
 const mockGetPoolStats = vi.hoisted(() => vi.fn());
 const mockGetMonitoringIngestStatus = vi.hoisted(() => vi.fn());
@@ -31,8 +34,10 @@ vi.mock('@/middleware/monitoring', () => ({
 }));
 
 describe('GET /api/health', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.clearAllMocks();
+    vi.resetModules();
+    ({ GET } = await import('../route'));
     mockGetMonitoringIngestStatus.mockReturnValue('active');
     mockGetPoolStats.mockReturnValue({ total: 0, idle: 0, waiting: 0 });
   });
@@ -112,7 +117,7 @@ describe('GET /api/health', () => {
   });
 
   describe('database failures', () => {
-    it('given database connection fails, should return degraded status', async () => {
+    it('given a single database failure, should report degraded but still return 200 (debounced)', async () => {
       mockExecute.mockRejectedValue(new Error('Connection refused'));
 
       const request = new Request('https://example.com/api/health', {
@@ -125,21 +130,103 @@ describe('GET /api/health', () => {
       expect(response.status).toBe(200);
       expect(body.status).toBe('degraded');
       expect(body.checks.database).toBe('disconnected');
+      expect(body.error).toContain('Database');
     });
 
-    it('given database timeout, should return degraded with error details', async () => {
-      mockExecute.mockRejectedValue(new Error('Query timeout'));
+    it('given two consecutive database failures, should still return 200', async () => {
+      mockExecute.mockRejectedValue(new Error('Connection refused'));
+      const request = new Request('https://example.com/api/health', { method: 'GET' });
 
-      const request = new Request('https://example.com/api/health', {
-        method: 'GET',
+      await GET(request);
+      const response = await GET(request);
+
+      expect(response.status).toBe(200);
+    });
+
+    it('given three consecutive database failures, should return 503', async () => {
+      mockExecute.mockRejectedValue(new Error('Connection refused'));
+      const request = new Request('https://example.com/api/health', { method: 'GET' });
+
+      await GET(request);
+      await GET(request);
+      const response = await GET(request);
+      const body = await response.json();
+
+      expect(response.status).toBe(503);
+      expect(body.status).toBe('degraded');
+    });
+
+    it('given a recovery after sustained failures, should return to 200', async () => {
+      mockExecute.mockRejectedValue(new Error('Connection refused'));
+      const request = new Request('https://example.com/api/health', { method: 'GET' });
+      await GET(request);
+      await GET(request);
+      await GET(request);
+
+      mockExecute.mockResolvedValue([{ '1': 1 }]);
+      const response = await GET(request);
+      const body = await response.json();
+
+      expect(response.status).toBe(200);
+      expect(body.status).toBe('healthy');
+    });
+  });
+
+  describe('unexpected (non-database) errors', () => {
+    const request = new Request('https://example.com/api/health', { method: 'GET' });
+
+    it('given a diagnostics helper throws repeatedly while the database is connected, should keep returning 200 with a JSON body', async () => {
+      mockExecute.mockResolvedValue([{ '1': 1 }]);
+      mockGetPoolStats.mockImplementation(() => {
+        throw new Error('pool stats unavailable');
+      });
+
+      const responses = [await GET(request), await GET(request), await GET(request), await GET(request)];
+      const last = await responses[3].json();
+
+      expect({
+        statuses: responses.map((r) => r.status),
+        status: last.status,
+        database: last.checks.database,
+        pool: last.pool,
+        error: last.error,
+      }).toEqual({
+        statuses: [200, 200, 200, 200],
+        status: 'degraded',
+        database: 'connected',
+        pool: { total: 0, idle: 0, waiting: 0 },
+        error: 'Health check failed unexpectedly',
+      });
+    });
+
+    it('given monitoring status throws, should fall back instead of throwing again from the catch path', async () => {
+      mockExecute.mockResolvedValue([{ '1': 1 }]);
+      mockGetMonitoringIngestStatus.mockImplementation(() => {
+        throw new Error('monitoring config unreadable');
       });
 
       const response = await GET(request);
       const body = await response.json();
 
-      expect(response.status).toBe(200);
-      expect(body.status).toBe('degraded');
-      expect(body.error).toContain('Database');
+      expect({ status: response.status, monitoring: body.checks.monitoring, database: body.checks.database }).toEqual({
+        status: 200,
+        monitoring: 'misconfigured',
+        database: 'connected',
+      });
+    });
+
+    it('given a sustained database outage AND a diagnostics throw, should still return 503 and report the database disconnected', async () => {
+      mockExecute.mockRejectedValue(new Error('Connection refused'));
+      mockGetPoolStats.mockImplementation(() => {
+        throw new Error('pool stats unavailable');
+      });
+
+      await GET(request);
+      await GET(request);
+      const response = await GET(request);
+      const body = await response.json();
+
+      expect({ status: response.status, database: body.checks.database }).toEqual({ status: 503, database: 'disconnected' });
     });
   });
 
