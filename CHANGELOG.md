@@ -8,7 +8,7 @@ All notable user-facing changes to PageSpace are documented here. Format follows
 - **The Windows desktop app updates itself again.** After "Update Available", the download now finishes and you're offered "Restart Now". Before, the download quietly failed every time, so Windows users never got an update.
   - **A failed update download now tells you.** You see "Update Failed" with the reason and a button that opens the downloads page, so you can install the new version yourself. A failed background check (for example, when you're offline) still doesn't interrupt you.
   - **One "Update Available" per version.** The check every four hours no longer shows the message again while the update is downloading or after it's ready. Help → Check for Updates... still tells you where things stand.
-  - **New Windows file names.** The installer is now `PageSpace-Setup.exe` and the portable app is `PageSpace-Portable.exe`.
+  - **New Windows file names.** The installer is now `PageSpace-Setup.exe` and the portable app is `PageSpace-Portable.exe`. The downloads page now offers both, and every download there is version 1.0.27. It was still serving 1.0.18, and its Windows link gave you the portable app instead of the installer.
 - **macOS and Windows updates download only what changed.** Releases now include the files the updater needs to fetch just the changed parts of an update instead of the whole app.
 - **Imago's chat is calmer and easier to read.**
   - **Bigger chat text, and you choose the size.** Messages and the box you type in are now 15px, a step above the sidebar. A new text-size control in the account menu, under the theme switcher, scales all of Imago's text (Small, Default, Large, Larger) and remembers your choice.
