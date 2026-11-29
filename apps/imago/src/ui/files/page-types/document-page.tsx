@@ -11,6 +11,7 @@ import { FindBar } from '@/retained/components/find/FindBar';
 import { useFindStore } from '@/retained/stores/useFindStore';
 import { getEffectiveBinding, matchesKeyEvent } from '@/retained/stores/useHotkeyStore';
 import { ToolbarStrip } from '@/ui/frame/toolbar-strip/toolbar-strip';
+import { PhoneToolbarDock } from '@/ui/frame/phone/phone-toolbar-dock';
 import { usePage } from '../page-object/page-object';
 import { SaveStatus, type PageTypeProps } from './shared';
 
@@ -93,7 +94,10 @@ export function DocumentTitle({ pageId }: { readonly pageId: string }) {
   );
 }
 
-/** A document in the v3 middle (C-Files-Doc): the Formatting strip, the in-body title, then the editor. */
+/**
+ * A document in the v3 middle (C-Files-Doc): the Formatting strip, the in-body title, then the editor.
+ * On a phone the strip takes no row under the head: it docks over the keyboard while editing.
+ */
 export function DocumentPage({ page, driveId, pageId }: PageTypeProps) {
   useFindShortcut();
   return (
@@ -103,7 +107,9 @@ export function DocumentPage({ page, driveId, pageId }: PageTypeProps) {
         driveId={driveId}
         renderToolbar={(state) => (
           <>
-            <FormattingStrip pageId={page.id} state={state} />
+            <PhoneToolbarDock>
+              <FormattingStrip pageId={page.id} state={state} />
+            </PhoneToolbarDock>
             <FindStrip />
           </>
         )}
