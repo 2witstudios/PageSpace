@@ -22,7 +22,7 @@ export type SpriteWorkerInstallPlan = {
   readonly prepare: string;
   /** Prints `ready` when this version is installed, `missing` otherwise. */
   readonly check: string;
-  /** Starts the install detached and returns at once. */
+  /** Starts the install detached (or finds one running) and returns at once. */
   readonly start: string;
   /** Prints `pending`, or the install's exit code once it has finished. */
   readonly poll: string;
@@ -35,6 +35,7 @@ export type SpriteWorkerInstallPlan = {
 };
 
 const PLAYWRIGHT_INSTALL_PLATFORM = 'ubuntu24.04-x64';
+const STALE_INSTALL_LOCK_MINUTES = 15;
 /** Bump when the install steps change, so Sprites installed the old way install again. */
 const INSTALL_RECIPE = 2;
 const VERSION = /^[a-f0-9]{16,64}$/;
@@ -61,10 +62,67 @@ export const planSpriteWorkerInstall = ({ version, playwrightVersion }: { readon
     entry: `${dir}/worker.mjs`,
     prepare: `mkdir -p ${dir} ${SPRITE_WORKER_HOME}/profiles`,
     check: `test -f ${dir}/ready && echo ready || echo missing`,
-    start: `rm -f ${dir}/install.done && (nohup bash -c '(${steps}) > ${dir}/install.log 2>&1; echo $? > ${dir}/install.done' > /dev/null 2>&1 &) && echo started`,
+    // One install at a time per Sprite: `mkdir` is the lock (atomic), taken
+    // here and released by the install when it finishes. A lock older than
+    // the longest install is a crashed one and is broken. A caller that finds
+    // the lock held prints `running` and polls the install already under way.
+    start: [
+      `find ${dir}/.installing -maxdepth 0 -mmin +${STALE_INSTALL_LOCK_MINUTES} -exec rmdir {} \\; 2>/dev/null`,
+      `if mkdir ${dir}/.installing 2>/dev/null; then rm -f ${dir}/install.done && (nohup bash -c '(${steps}) > ${dir}/install.log 2>&1; echo $? > ${dir}/install.done; rmdir ${dir}/.installing' > /dev/null 2>&1 &) && echo started; else echo running; fi`,
+    ].join('; '),
     poll: `cat ${dir}/install.done 2>/dev/null || echo pending`,
     log: `tail -c 2000 ${dir}/install.log 2>/dev/null`,
     profileRoot: `${SPRITE_WORKER_HOME}/profiles`,
     endedMarker: `${SPRITE_WORKER_HOME}/worker-ended`,
   };
 };
+
+/**
+ * A slot's lease file and the scripts that read and change it. The lease is
+ * `own <session> <epoch ms>` or `drain <session> <epoch ms>`, or absent when
+ * the slot is free. It changes only by compare-and-set under `flock`, so of
+ * two web instances acting on one slot exactly one wins, and nobody evicts,
+ * starts or stops a worker without holding the lease.
+ */
+export const SPRITE_SLOT_LEASE = `${SPRITE_WORKER_HOME}/lease`;
+const LEASE_VALUE = /^((own|drain) [A-Za-z0-9_-]{1,128} \d{1,16})?$/;
+
+export type SpriteSlotLeaseValue = { readonly state: 'own' | 'drain'; readonly sessionId: string; readonly takenAt: number };
+
+export const formatSlotLease = ({ state, sessionId, takenAt }: SpriteSlotLeaseValue): string => {
+  const value = `${state} ${sessionId} ${Math.floor(takenAt)}`;
+  if (!LEASE_VALUE.test(value)) throw new Error('lease must name a valid session id');
+  return value;
+};
+
+/** The lease a read returned, or `null` for a free slot or anything unreadable (treated as free only by the CAS that expects it verbatim). */
+export const parseSlotLease = (raw: string): SpriteSlotLeaseValue | null => {
+  const match = /^(own|drain) ([A-Za-z0-9_-]{1,128}) (\d{1,16})$/.exec(raw.trim());
+  return match === null ? null : { state: match[1] as 'own' | 'drain', sessionId: match[2]!, takenAt: Number(match[3]) };
+};
+
+/** Prints `lease=<lease>` (nothing after `=` when free), then `ended` or `live`. */
+export const planReadSlot = (plan: Pick<SpriteWorkerInstallPlan, 'endedMarker'>): string =>
+  `printf 'lease=%s\\n' "$(cat ${SPRITE_SLOT_LEASE} 2>/dev/null)"; test -e ${plan.endedMarker} && echo ended || echo live`;
+
+/** Replaces the lease with `next` (empty frees the slot) only if it still reads `expected`; prints `won` or `lost`. */
+export const planSwapSlotLease = (expected: string, next: string): string => {
+  if (!LEASE_VALUE.test(expected) || !LEASE_VALUE.test(next)) throw new Error('lease values must be well formed');
+  const write = next === '' ? `rm -f ${SPRITE_SLOT_LEASE}` : `printf '%s' "${next}" > ${SPRITE_SLOT_LEASE}.tmp && mv ${SPRITE_SLOT_LEASE}.tmp ${SPRITE_SLOT_LEASE}`;
+  return [
+    `mkdir -p ${SPRITE_WORKER_HOME}`,
+    `exec 9>>${SPRITE_WORKER_HOME}/.lease.lock`,
+    'flock -w 10 9',
+    `cur=$(cat ${SPRITE_SLOT_LEASE} 2>/dev/null || true)`,
+    `if [ "$cur" = "${expected}" ]; then ${write} && echo won; else echo lost; fi`,
+  ].join(' && ');
+};
+
+/**
+ * Kills any browser still using the profile root and empties it. The
+ * worker's own SIGTERM cleanup can be cut short by the platform (probe #6),
+ * and a kept Sprite may then sit paused for days with a logged-in profile.
+ * `[u]` keeps the pattern from matching this command's own shell.
+ */
+export const planWipeProfiles = (plan: Pick<SpriteWorkerInstallPlan, 'profileRoot'>): string =>
+  `pkill -KILL -f '[u]ser-data-dir=${plan.profileRoot}/' ; rm -rf -- ${plan.profileRoot} && mkdir -p -m 700 ${plan.profileRoot}`;

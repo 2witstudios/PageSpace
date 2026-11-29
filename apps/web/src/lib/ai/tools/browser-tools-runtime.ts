@@ -62,6 +62,7 @@ const loadControlKey = (raw: string | undefined): ControlKey | null => {
 };
 
 const DEFAULT_SPRITE_BUNDLE_DIR = '/app/browser-worker-sprite';
+const REAP_INTERVAL_MS = 10 * 60 * 1000;
 
 /** The worker bundle and its manifest, or `null` when they are not where configured. */
 const loadSpriteWorkerBundle = (dir: string): SpriteWorkerBundle | null => {
@@ -111,6 +112,10 @@ function browserSessionClient(): BrowserSessionClient<BrowserBilling> | null {
   }
   const client = createBrowserSessionClient<BrowserBilling>({ substrate, controlPublicKey: key.publicKey, sign: key.sign, meter: createBrowserMeter() });
   setInterval(() => void client.sweepIdle().catch(() => undefined), IDLE_SWEEP_INTERVAL_MS).unref();
+  // Machines outlive this process: empty the ones whose sessions no web process will end (a
+  // restart or deploy forgets its sessions, and a paused Sprite's worker cannot time itself out).
+  const reap = substrate.reap;
+  if (reap !== undefined) setInterval(() => void reap().catch(() => undefined), REAP_INTERVAL_MS).unref();
   cached = { client };
   return client;
 }

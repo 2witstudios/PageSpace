@@ -25,6 +25,16 @@ export function createSpritesHost(client: SpritesClient): SpritesHost {
   return {
     createSprite: async (name, config) => handleOf(await client.createSprite(name, config)),
     getSprite: async (name) => handleOf(await client.getSprite(name)),
+    listSprites: async (prefix) => {
+      const found: { name: string; status: string }[] = [];
+      let continuationToken: string | undefined;
+      do {
+        const page = await client.listSprites({ prefix, continuationToken });
+        found.push(...page.sprites.map((sprite) => ({ name: sprite.name, status: sprite.status })));
+        continuationToken = page.hasMore ? page.nextContinuationToken : undefined;
+      } while (continuationToken !== undefined);
+      return found;
+    },
     deleteSprite: (name) => client.deleteSprite(name),
   };
 }

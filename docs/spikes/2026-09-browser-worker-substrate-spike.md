@@ -150,21 +150,35 @@ Probe #1 left the install cost open. Four more throwaway-Sprite runs against the
   - after 90 s idle (Sprite `warm`): 12.5 s;
   - a session past the agent's slot limit: refused, without taking over the live one;
   - after a session ends: no profile directory and no Chromium process left (the first run found one profile left behind, so `destroy` now kills any leftover browser and wipes the profile directory itself);
-  - a worker that expired itself and was restarted by the platform stays silent and holds no browser.
+  - a worker that expired itself and was restarted by the platform stays silent and holds no browser;
+  - rerun on the lease design: first session 71 s, later ones 3.3 s and 2.9 s, an orphaned session emptied by another instance's reaper, and no lease, profile or Chromium left after each session.
+
+- **#7, the edge and sleep.**
+  - The Sprites edge strips `Authorization` before proxying, so the org token never reaches the VM.
+  - A Sprite with no traffic went `warm` after about 60 s and `cold` by 120 s. Its processes were frozen and later resumed, not restarted. A worker's own idle timer therefore does not fire while its Sprite sleeps.
 
 **Revised lifecycle (supersedes the "destroyed after the session" line of §3.6):**
 
 - Each (tenant, owner, agent) keeps up to three Sprites (`bwm-<machine>-<slot>`, one per concurrent conversation). The machine id omits the conversation, so one agent's conversations reuse its installed browser. A different agent or owner is always a different machine.
-- The browser is installed once per Sprite, under a directory named by the worker bundle's digest and the install recipe. A new release installs beside the old one.
-- Every session gets a fresh worker service and a fresh profile. The service command wipes the profile root before the worker starts. `destroy` deletes the service, kills any leftover Chromium and wipes the profile root. The Sprite is kept, pauses when idle and bills only its disk (about 1 GB).
-- A worker that ends itself for idleness writes an "ended" marker. A restart then idles instead of starting a browser for an abandoned session. The next claim clears the marker.
+- **The slot lease.** Ownership of a slot is a lease file in the Sprite, `own <session> <ms>` or `drain <session> <ms>`. It changes only by compare-and-set under `flock`:
+  - only the lease holder installs, evicts, starts or stops a worker;
+  - of two web instances racing for a slot, exactly one wins;
+  - `destroy` empties only a slot whose lease is still its session's.
+- **When a slot can be claimed.** A slot held by another session can be claimed only once that session is over. Its worker must have ended itself, gone 12 minutes without an instruction, or, answering nothing (installing, hung, or slow to wake), held the lease that long. A failed health check never hands a live browser to someone else.
+- The browser is installed once per Sprite, under a directory named by the worker bundle's digest and the install recipe. The install is detached and runs behind its own lock.
+- **A fresh worker and profile per session:**
+  - the service command wipes the profile root before the worker starts;
+  - a claim, a failed claim and `destroy` all delete the service, kill any leftover Chromium and wipe the profile root;
+  - the Sprite is kept, sleeps when idle and bills only its disk (about 1 GB).
+- **Workers that end themselves.** A worker that ends itself for idleness writes an "ended" marker. The platform's restart then idles instead of starting a browser for an abandoned session.
+- **The reaper.** Because a web process forgets its sessions on restart or deploy, and a sleeping Sprite's worker cannot time out, web sweeps every 10 minutes. It empties any slot whose session is over, and skips cold Sprites it last found empty. Probe #6, rerun on this design, confirmed reaping from a second instance.
 - R3 and R15 still hold for the thing they protect, the profile. Only the installed browser outlives a session.
 
 Residuals:
 
 - Browser Sprites of a deleted agent are not yet removed.
 - Their disk is not metered to the owner.
-- The first browser use by a new agent waits about a minute.
+- The first browser use by a new agent waits for the install: 52 s to 280 s observed, against a 5-minute chat request. An install cut off by the request keeps running, and the next call finds it ready or under way.
 
 ## 4. Option 2 — Browserbase (+ 1Password Agentic Autofill) for cloud
 

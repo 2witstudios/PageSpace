@@ -77,6 +77,12 @@ export type BrowserSubstrate = {
   readonly find: (key: BrowserSessionKey) => Promise<ProvisionedBrowserSession | null>;
   /** Removes the session's process and profile (a kept machine stays, empty). Idempotent. */
   readonly destroy: (key: BrowserSessionKey) => Promise<void>;
+  /**
+   * For a substrate whose machines outlive web processes: empties every
+   * machine whose session is over, including those no live web process
+   * remembers. Run periodically; returns how many it emptied.
+   */
+  readonly reap?: () => Promise<number>;
 };
 
 /**

@@ -19,7 +19,10 @@ export const browserSpriteName = (sessionId: string): string =>
  * slot suffix is kept whole however long the id, so two slots never share a
  * name.
  */
+/** Every browser machine Sprite's name starts with this (and nothing else's does). */
+export const BROWSER_MACHINE_SPRITE_PREFIX = 'bwm-';
+
 export const browserMachineSpriteName = (machineId: string, slot: number): string => {
   const suffix = `-${slot}`;
-  return `${`bwm-${label(machineId).replace(/^bwm-+/, '')}`.slice(0, BROWSER_SPRITE_NAME_MAX - suffix.length)}${suffix}`;
+  return `${`${BROWSER_MACHINE_SPRITE_PREFIX}${label(machineId).replace(/^bwm-+/, '')}`.slice(0, BROWSER_SPRITE_NAME_MAX - suffix.length)}${suffix}`;
 };

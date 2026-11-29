@@ -34,10 +34,18 @@
  * composition root passes adapters over a real `SpritesClient`.
  */
 import { browserSubstrateBusy, type BrowserSessionKey, type BrowserSessionShape, type BrowserSessionSpec, type BrowserSubstrate, type ProvisionedBrowserSession, type WorkerRequest, type WorkerResponse } from './browser-substrate.ts';
-import { browserMachineSpriteName } from './browser-sprite-name.ts';
-import { decideBrowserSlot, type BrowserSlotObservation } from './decide-browser-slot.ts';
+import { BROWSER_MACHINE_SPRITE_PREFIX, browserMachineSpriteName } from './browser-sprite-name.ts';
+import { decideBrowserSlot, isSlotAbandoned, type BrowserSlotObservation } from './decide-browser-slot.ts';
 import { planBrowserNetworkPolicy, type BrowserNetworkPolicy } from './plan-browser-network-policy.ts';
-import { planSpriteWorkerInstall, type SpriteWorkerInstallPlan } from './plan-sprite-worker-install.ts';
+import {
+  formatSlotLease,
+  parseSlotLease,
+  planReadSlot,
+  planSpriteWorkerInstall,
+  planSwapSlotLease,
+  planWipeProfiles,
+  type SpriteWorkerInstallPlan,
+} from './plan-sprite-worker-install.ts';
 
 export type SpriteHandle = {
   readonly name: string;
@@ -51,6 +59,8 @@ export type SpritesHost = {
   readonly createSprite: (name: string, config?: { ramMB?: number; cpus?: number }) => Promise<SpriteHandle>;
   /** Rejects when no Sprite has this name. */
   readonly getSprite: (name: string) => Promise<SpriteHandle>;
+  /** Every Sprite with this name prefix, across pages, with its platform status (`running`, `warm`, `cold`). */
+  readonly listSprites: (prefix: string) => Promise<readonly { readonly name: string; readonly status: string }[]>;
   readonly deleteSprite: (name: string) => Promise<void>;
 };
 
@@ -93,6 +103,9 @@ const WORKER_PORT = 8080;
 /** A paused Sprite wakes in seconds; one that does not answer by then has no worker. */
 const HEALTH_TIMEOUT_MS = 10_000;
 const INSTALL_POLL_MS = 3_000;
+const SESSION_ID = /^[A-Za-z0-9_-]{1,128}$/;
+/** Claims lost to a racing web instance before giving up. */
+const MAX_CLAIM_ATTEMPTS = 3;
 /**
  * The worker service's command (`$0` is the entry). Sprites restart a service
  * whenever it exits, so a worker that ended itself leaves the ended marker
@@ -160,23 +173,49 @@ export const createSpritesBrowserSubstrate = ({
     return typeof body?.sessionId === 'string' && typeof body.idleMs === 'number' ? { sessionId: body.sessionId, idleMs: body.idleMs } : null;
   };
 
-  const observe = async (machineId: string): Promise<readonly { readonly sprite: SpriteHandle | null; readonly observation: BrowserSlotObservation }[]> =>
-    Promise.all(
-      slots.map(async (slot) => {
-        const sprite = await host.getSprite(browserMachineSpriteName(machineId, slot)).catch(() => null);
-        if (sprite === null) return { sprite, observation: { kind: 'absent' } as const };
-        const health = await healthOf(sprite);
-        return { sprite, observation: health === null ? ({ kind: 'idle' } as const) : ({ kind: 'serving', ...health } as const) };
-      }),
-    );
-
   const run = async (name: string, script: string): Promise<string> => {
     const result = await shell.run(name, script);
     if (result.exitCode !== 0) throw new Error(`browser machine command failed (${result.exitCode})`);
     return result.stdout.trim();
   };
 
-  /** Installs this bundle's worker and Chromium unless already there. Idempotent. */
+  type ObservedSlot = { readonly name: string; readonly sprite: SpriteHandle | null; readonly lease: string; readonly observation: BrowserSlotObservation };
+
+  /** One kept Sprite: its lease, its ended marker, and whether its worker answers for the lease's session. */
+  const observeSprite = async (name: string, sprite: SpriteHandle): Promise<ObservedSlot> => {
+    const lines = (await run(name, planReadSlot(plan))).split('\n');
+    const leaseLine = (lines.find((line) => line.startsWith('lease=')) ?? 'lease=').slice('lease='.length);
+    const marker = lines.find((line) => line === 'ended' || line === 'live') ?? 'live';
+    const lease = parseSlotLease(leaseLine);
+    if (lease === null) return { name, sprite, lease: leaseLine.trim(), observation: { kind: 'free' } };
+    const health = await healthOf(sprite);
+    return {
+      name,
+      sprite,
+      lease: formatSlotLease(lease),
+      observation: {
+        kind: 'held',
+        lease: { state: lease.state, sessionId: lease.sessionId, heldMs: Math.max(0, clock() - lease.takenAt) },
+        worker: health !== null && health.sessionId === lease.sessionId ? { idleMs: health.idleMs } : null,
+        ended: marker === 'ended',
+      },
+    };
+  };
+
+  const observe = async (machineId: string): Promise<readonly ObservedSlot[]> =>
+    Promise.all(
+      slots.map(async (slot) => {
+        const name = browserMachineSpriteName(machineId, slot);
+        const sprite = await host.getSprite(name).catch(() => null);
+        if (sprite === null) return { name, sprite, lease: '', observation: { kind: 'absent' } as const };
+        return observeSprite(name, sprite);
+      }),
+    );
+
+  /** Compare-and-set on a slot's lease; `true` when this call changed it. */
+  const swapLease = async (name: string, expected: string, next: string): Promise<boolean> => (await run(name, planSwapSlotLease(expected, next))) === 'won';
+
+  /** Installs this bundle's worker and Chromium unless already there. Idempotent; one install at a time per Sprite. */
   const ensureInstalled = async (sprite: SpriteHandle): Promise<void> => {
     if ((await run(sprite.name, plan.check)) === 'ready') return;
     await run(sprite.name, plan.prepare);
@@ -197,26 +236,33 @@ export const createSpritesBrowserSubstrate = ({
     throw new Error('browser install did not finish in time');
   };
 
-  /** Resolves once the worker answers for `sessionId`; another session answering means a racing claim won the slot. */
+  /** Stops the worker and leaves no browser process or profile behind. Only a lease holder calls this. */
+  const empty = async (sprite: SpriteHandle): Promise<void> => {
+    await sprite.deleteService(WORKER_SERVICE).catch(() => undefined);
+    await run(sprite.name, planWipeProfiles(plan));
+  };
+
   const waitServing = async (sprite: SpriteHandle, sessionId: string): Promise<void> => {
     const deadline = clock() + readyTimeoutMs;
     while (clock() < deadline) {
-      const health = await healthOf(sprite);
-      if (health?.sessionId === sessionId) return;
-      if (health !== null) throw new Error('browser machine was claimed by another session');
+      if ((await healthOf(sprite))?.sessionId === sessionId) return;
       await sleep(1_000);
     }
     throw new Error('browser worker did not become healthy in its Sprite');
   };
 
-  const claim = async (spec: BrowserSessionSpec, slot: number, existing: SpriteHandle | null): Promise<ProvisionedBrowserSession> => {
+  /** Takes the slot's lease (from exactly what was observed), then sets the slot up for this session. `lost` when another claim won it. */
+  const claim = async (spec: BrowserSessionSpec, slot: ObservedSlot, create: boolean): Promise<ProvisionedBrowserSession | 'lost'> => {
     const provisionedAt = clock();
-    const name = browserMachineSpriteName(spec.machineId, slot);
-    const sprite = existing ?? (await host.createSprite(name, { cpus: shape.cpus, ramMB: shape.memoryGB * 1024 }));
+    const sprite = create ? await host.createSprite(slot.name, { cpus: shape.cpus, ramMB: shape.memoryGB * 1024 }).catch(() => null) : slot.sprite;
+    // A racing create of the same name failed here: the other claim owns that Sprite.
+    if (sprite === null) return 'lost';
+    const lease = formatSlotLease({ state: 'own', sessionId: spec.sessionId, takenAt: clock() });
+    if (!(await swapLease(slot.name, slot.lease, lease))) return 'lost';
+    // From here this call holds the slot: nobody else evicts, installs or starts on it.
     try {
       await ensureInstalled(sprite);
-      // Stops a reclaimed worker; its SIGTERM handler removes its profile, and the launch below wipes the rest.
-      await sprite.deleteService(WORKER_SERVICE).catch(() => undefined);
+      await empty(sprite);
       await run(sprite.name, `rm -f ${plan.endedMarker}`);
       await sprite.updateNetworkPolicy(toSdkPolicy(planBrowserNetworkPolicy({ allowedOrigins: spec.allowedOrigins })));
       const env = [
@@ -233,42 +279,83 @@ export const createSpritesBrowserSubstrate = ({
       await waitServing(sprite, spec.sessionId);
       return sessionFor(spec.sessionId, sprite, provisionedAt);
     } catch (error) {
-      // A Sprite this call created and could not set up holds nothing worth keeping.
-      if (existing === null) await host.deleteSprite(name).catch(() => undefined);
+      // Leave nothing running or on disk, then give the slot back — or, for a
+      // Sprite this call created, delete it: no one else can be on it.
+      await empty(sprite).catch(() => undefined);
+      if (create) await host.deleteSprite(slot.name).catch(() => undefined);
+      else await swapLease(slot.name, lease, '').catch(() => undefined);
       throw error;
     }
   };
 
   const provision = async (spec: BrowserSessionSpec): Promise<ProvisionedBrowserSession> => {
-    const observed = await observe(spec.machineId);
-    const decision = decideBrowserSlot({ sessionId: spec.sessionId, slots: observed.map((slot) => slot.observation), reclaimAfterIdleMs });
-    if (decision.action === 'busy') throw browserSubstrateBusy(`This agent already has ${maxSlots} browser${maxSlots === 1 ? "" : "s"} open in other conversations. Finish one of them, or try again in a few minutes.`);
-    const sprite = observed[decision.slot]!.sprite;
-    if (decision.action === 'reuse') return sessionFor(spec.sessionId, sprite!, clock());
-    return claim(spec, decision.slot, decision.create ? null : sprite);
+    if (!SESSION_ID.test(spec.sessionId)) throw new Error('browser session id is not well formed');
+    for (let attempt = 0; attempt < MAX_CLAIM_ATTEMPTS; attempt++) {
+      const observed = await observe(spec.machineId);
+      const decision = decideBrowserSlot({ sessionId: spec.sessionId, slots: observed.map((slot) => slot.observation), reclaimAfterIdleMs });
+      if (decision.action === 'busy') {
+        throw browserSubstrateBusy(`This agent already has ${maxSlots} browser${maxSlots === 1 ? '' : 's'} open in other conversations. Finish one of them, or try again in a few minutes.`);
+      }
+      const slot = observed[decision.slot]!;
+      if (decision.action === 'reuse') return sessionFor(spec.sessionId, slot.sprite!, clock());
+      const claimed = await claim(spec, slot, decision.create);
+      if (claimed !== 'lost') return claimed;
+    }
+    throw new Error('browser machine claims kept losing to other sessions');
   };
 
-  const locate = async ({ sessionId, machineId }: BrowserSessionKey): Promise<SpriteHandle | null> => {
-    const observed = await observe(machineId);
-    const serving = observed.find(({ observation }) => observation.kind === 'serving' && observation.sessionId === sessionId);
-    return serving?.sprite ?? null;
-  };
+  const heldBy = (slot: ObservedSlot, sessionId: string): boolean =>
+    slot.observation.kind === 'held' && slot.observation.lease.state === 'own' && slot.observation.lease.sessionId === sessionId;
 
   const find = async (key: BrowserSessionKey): Promise<ProvisionedBrowserSession | null> => {
-    const sprite = await locate(key);
-    return sprite === null ? null : sessionFor(key.sessionId, sprite, clock());
+    const slot = (await observe(key.machineId)).find((observed) => heldBy(observed, key.sessionId));
+    return slot?.sprite === null || slot === undefined ? null : sessionFor(key.sessionId, slot.sprite, clock());
+  };
+
+  /** Empties a slot whose lease reads `lease`: mark it draining (so no one claims it meanwhile), empty it, free it. */
+  const drain = async (slot: ObservedSlot, sessionId: string): Promise<boolean> => {
+    if (slot.sprite === null) return false;
+    const draining = formatSlotLease({ state: 'drain', sessionId, takenAt: clock() });
+    if (!(await swapLease(slot.name, slot.lease, draining))) return false;
+    await empty(slot.sprite);
+    await swapLease(slot.name, draining, '');
+    return true;
   };
 
   const destroy = async (key: BrowserSessionKey): Promise<void> => {
-    const sprite = await locate(key).catch(() => null);
-    if (sprite === null) return;
-    await sprite.deleteService(WORKER_SERVICE).catch(() => undefined);
-    // The worker removes its profile on SIGTERM, but the platform may kill it
-    // before that finishes (probe #6 found one left behind). The Sprite is
-    // kept and may sit paused for days: it must not keep a logged-in profile.
-    // `[u]` keeps the pattern from matching this command's own shell.
-    await run(sprite.name, `pkill -KILL -f '[u]ser-data-dir=${plan.profileRoot}/' ; rm -rf -- ${plan.profileRoot} && mkdir -p -m 700 ${plan.profileRoot}`).catch(() => undefined);
+    const observed = await observe(key.machineId).catch(() => []);
+    // Only the slot this session still holds: a slot since reclaimed by another session is not ours to stop.
+    await Promise.all(observed.filter((slot) => heldBy(slot, key.sessionId)).map((slot) => drain(slot, key.sessionId).catch(() => false)));
   };
 
-  return { substrate: 'sprites', shape, provision, find, destroy };
+  /**
+   * Empties every browser Sprite whose session is over — the sweep for
+   * sessions their web process can no longer end (it restarted, or was
+   * redeployed). Returns how many slots it emptied.
+   */
+  /** Sprites the last sweep found empty; a cold one has not been woken since, so it is still empty. */
+  const sweptEmpty = new Set<string>();
+
+  const reap = async (): Promise<number> => {
+    const sprites = await host.listSprites(BROWSER_MACHINE_SPRITE_PREFIX).catch(() => []);
+    let emptied = 0;
+    for (const { name, status } of sprites) {
+      // Checking wakes a Sprite; one asleep since it was last seen empty cannot have gained a session.
+      if (status === 'cold' && sweptEmpty.has(name)) continue;
+      sweptEmpty.delete(name);
+      const sprite = await host.getSprite(name).catch(() => null);
+      if (sprite === null) continue;
+      const slot = await observeSprite(name, sprite).catch(() => null);
+      if (slot === null) continue;
+      if (slot.observation.kind === 'free') sweptEmpty.add(name);
+      if (slot.observation.kind !== 'held' || !isSlotAbandoned(slot.observation, reclaimAfterIdleMs)) continue;
+      if (await drain(slot, slot.observation.lease.sessionId).catch(() => false)) {
+        emptied += 1;
+        sweptEmpty.add(name);
+      }
+    }
+    return emptied;
+  };
+
+  return { substrate: 'sprites', shape, provision, find, destroy, reap };
 };

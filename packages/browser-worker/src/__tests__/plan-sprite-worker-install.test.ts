@@ -10,14 +10,15 @@ describe('planSpriteWorkerInstall', () => {
     const dir = `/home/sprite/.pagespace-browser/${version}-r2`;
     assert({
       given: 'a bundle digest and a Playwright version',
-      should: 'put the entry, the ready mark and the install under that build, pin the driver version, and detach the install',
+      should: 'put the entry, the ready mark and the install under that build, pin the driver version, and detach the install behind a lock',
       actual: {
         entry: plan.entry,
         check: plan.check,
         pinsDriver: plan.start.includes('playwright-core@1.60.0'),
         installsBrowserWithLibraries: plan.start.includes('install --with-deps chromium'),
         readyIsLast: plan.start.indexOf(`touch ${dir}/ready`) > plan.start.indexOf('install --with-deps'),
-        detached: plan.start.includes('nohup') && plan.start.trimEnd().endsWith('echo started'),
+        detached: plan.start.includes('nohup') && plan.start.includes('echo started'),
+        oneAtATime: plan.start.includes(`if mkdir ${dir}/.installing`) && plan.start.includes('else echo running') && plan.start.includes(`rmdir ${dir}/.installing'`),
         profileOutsideBuild: !plan.profileRoot.startsWith(dir),
       },
       expected: {
@@ -27,6 +28,7 @@ describe('planSpriteWorkerInstall', () => {
         installsBrowserWithLibraries: true,
         readyIsLast: true,
         detached: true,
+        oneAtATime: true,
         profileOutsideBuild: true,
       },
     });
