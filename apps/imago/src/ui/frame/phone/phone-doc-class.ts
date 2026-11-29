@@ -18,7 +18,7 @@ export const phoneCountChipClass =
 export const phoneDocBodyClass = 'min-h-0 flex-1 phone-doc-body phone-safe-bottom';
 
 /** The scrim behind the open-pages sheet. */
-export const phoneSheetScrimClass = 'absolute inset-0 z-popover cursor-default border-0 bg-fill p-0';
+export const phoneSheetScrimClass = 'absolute inset-0 z-popover cursor-default border-0 bg-scrim p-0';
 
 /** The open-pages bottom sheet; past 80% of the screen its rows scroll. */
 export const phoneSheetClass =

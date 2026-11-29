@@ -33,7 +33,7 @@ describe('phone drawer classes', () => {
   test('exact strings', () => {
     assert({
       given: 'the drawer, a selected, a quiet and a disabled row, a count and the 44px control of Open sidebar',
-      should: 'size the drawer to min(328px, 85vw), fill the selected row with the spine’s active white, and count in the marker blue',
+      should: 'size the drawer to min(328px, 85vw) as one material with a rounded open edge, raise the selected row as a card, and count on the accent',
       actual: [
         drawer.phoneDrawerClass,
         drawer.phoneDrawerRowClass(true),
@@ -43,12 +43,37 @@ describe('phone drawer classes', () => {
         phoneHitControlClass,
       ],
       expected: [
-        'absolute inset-y-0 left-0 flex w-phone-drawer flex-col bg-background shadow-sheet outline-none phone-drawer-motion',
-        'flex h-phone-row w-full items-center gap-3 rounded-lg border-0 px-3 text-left text-base no-underline hover:no-underline bg-spine-active font-semibold text-spine-on',
-        'flex h-phone-row w-full items-center gap-3 rounded-lg border-0 px-3 text-left text-base no-underline hover:no-underline bg-transparent font-medium text-spine-quiet cursor-pointer hover:bg-spine-hover',
-        'flex h-phone-row w-full items-center gap-3 rounded-lg border-0 px-3 text-left text-base no-underline hover:no-underline bg-transparent font-medium text-spine-quiet cursor-default opacity-60',
-        'flex h-spine-count min-w-spine-count flex-none items-center justify-center rounded-round bg-spine-marker px-1 text-badge leading-none font-bold text-spine',
+        'absolute inset-y-0 left-0 flex w-phone-drawer flex-col rounded-r-drawer bg-background shadow-drawer outline-none phone-drawer-motion',
+        'flex h-phone-row w-full items-center gap-3 rounded-xl border-0 px-3 text-left text-base no-underline hover:no-underline bg-surface-raised font-semibold text-ink shadow-lift',
+        'flex h-phone-row w-full items-center gap-3 rounded-xl border-0 px-3 text-left text-base no-underline hover:no-underline bg-transparent font-medium text-ink-muted cursor-pointer hover:bg-fill hover:text-ink',
+        'flex h-phone-row w-full items-center gap-3 rounded-xl border-0 px-3 text-left text-base no-underline hover:no-underline bg-transparent font-medium text-ink-muted cursor-default opacity-60',
+        'flex h-spine-count min-w-spine-count flex-none items-center justify-center rounded-round bg-accent px-1 text-badge leading-none font-bold text-accent-ink',
         'relative flex size-phone-hit flex-none cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent text-ink no-underline hover:bg-fill hover:no-underline',
+      ],
+    });
+  });
+
+  test('the phone head, Ask, the selected row’s icon, the dock and the scrim', () => {
+    assert({
+      given: 'the phone head, its Ask pill, a selected and a quiet row icon, the editing dock and the drawer footer',
+      should: 'drop every rule for a layer that lifts off the ground, and mark the selected section in the accent',
+      actual: [
+        phoneHeadClass,
+        phoneHeadAskClass,
+        drawer.phoneDrawerRowIconClass(true),
+        drawer.phoneDrawerRowIconClass(false),
+        phoneToolbarDockClass(true, true),
+        drawer.phoneDrawerFooterClass,
+        drawer.phoneDrawerSpineClass,
+      ],
+      expected: [
+        'flex h-phone-head flex-none items-center gap-1 pr-1 pl-1',
+        'mx-1 flex h-phone-ask flex-none cursor-pointer items-center gap-1 rounded-round border-0 bg-surface-raised pr-3 pl-2 text-sm font-semibold text-ink no-underline shadow-lift hover:no-underline',
+        'flex-none text-accent',
+        'flex-none',
+        'fixed right-0 bottom-0 left-0 z-popover bg-surface-raised shadow-dock',
+        'flex flex-none items-center gap-1 px-3 py-2 phone-safe-bottom',
+        'flex flex-none flex-col gap-1 px-3 pb-2 text-ink phone-safe-top',
       ],
     });
   });

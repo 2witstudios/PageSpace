@@ -99,7 +99,7 @@ export function InputActions({
               : 'Queue message'
         }
       >
-        <ArrowRight className="h-4 w-4 transition-all duration-200 group-hover:-rotate-90 group-hover:text-foreground" />
+        <ArrowRight className="h-4 w-4 transition-all duration-200 group-hover:-rotate-90 group-hover:text-foreground phone:group-hover:text-background" />
         {queuedCount > 0 && (
           <span
             data-testid="chat-queue-count"
@@ -152,12 +152,14 @@ export function InputActions({
         'group flex items-center justify-center shrink-0 rounded-full disabled:opacity-50',
         size,
         // Primary blue in light mode, muted in dark mode (consistent across variants)
-        'bg-primary text-primary-foreground dark:bg-muted dark:text-muted-foreground'
+        'bg-primary text-primary-foreground dark:bg-muted dark:text-muted-foreground',
+        // Imago on a phone: an ink disc (light on dark), so the accent stays for focus and links.
+        'phone:bg-foreground phone:text-background phone:dark:bg-foreground phone:dark:text-background'
       )}
       title="Send message"
       aria-label="Send message"
     >
-      <ArrowRight className="h-4 w-4 transition-all duration-200 group-hover:-rotate-90 group-hover:text-foreground" />
+      <ArrowRight className="h-4 w-4 transition-all duration-200 group-hover:-rotate-90 group-hover:text-foreground phone:group-hover:text-background" />
     </button>
   );
 

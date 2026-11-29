@@ -1239,6 +1239,11 @@ body.keyboard-open {
 @source not "/Users/jono/production/PageSpace/.pu/worktrees/wt-vfybo8l4/apps/imago/src/retained-adapters/**/__tests__/**";
 @source not "/Users/jono/production/PageSpace/.pu/worktrees/wt-vfybo8l4/apps/imago/src/retained-adapters/**/*.test.*";
 
+/* Inside Imago's phone frame (data-tier="phone"), as imago's own `phone:` variant: a retained
+   surface restyles itself for the phone (the floating composer, Send, the viewer's bubbles), with
+   the phone palette's shadows as variables (src/app/theme/phone.css). */
+@custom-variant phone (&:where([data-tier="phone"] *));
+
 @theme inline { --color-destructive-foreground: #fff; }
 /* Imago C v3 palette (IMC-1.2): the same names imago's own utilities use, so a
    re-skinned classic component reads bg-spine, bg-tint, text-type-doc... The

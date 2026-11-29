@@ -10,11 +10,11 @@ const PHONE_DOC_BODY = 'data-phone-doc-body';
 
 /**
  * Idle, the toolbar takes no row under the head; while editing it is fixed to the bottom of the
- * visual viewport, over the keyboard, on the page ground with a hairline over it. With no keyboard
- * up (a hardware keyboard) it clears the home indicator instead.
+ * visual viewport, over the keyboard, a raised strip casting its shadow up over the page. With no
+ * keyboard up (a hardware keyboard) it clears the home indicator instead.
  */
 export const phoneToolbarDockClass = (editing: boolean, keyboard: boolean): string =>
-  editing ? cn('fixed right-0 bottom-0 left-0 z-popover border-t border-hairline bg-background', keyboard ? '' : 'phone-safe-bottom') : 'hidden';
+  editing ? cn('fixed right-0 bottom-0 left-0 z-popover bg-surface-raised shadow-dock', keyboard ? '' : 'phone-safe-bottom') : 'hidden';
 
 /** What stays on screen while the strip is hidden (Saving… / Saved), over the top-right of the page. */
 export const phoneToolbarIdleClass = 'pointer-events-none absolute top-1 right-3 z-rail text-xs';

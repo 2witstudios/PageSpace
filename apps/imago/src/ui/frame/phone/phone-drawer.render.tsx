@@ -18,6 +18,7 @@ import {
   phoneDrawerLayerClass,
   phoneDrawerListClass,
   phoneDrawerRowClass,
+  phoneDrawerRowIconClass,
   phoneDrawerRowLabelClass,
   phoneDrawerRowsClass,
   phoneDrawerSpineClass,
@@ -73,7 +74,7 @@ export type PhoneDrawerRenderProps = {
 const renderRow = (row: DrawerRow, props: PhoneDrawerRenderProps): ReactNode => {
   const inner = (
     <>
-      {renderIcon({ name: row.icon, size: 20 })}
+      {renderIcon({ name: row.icon, size: 20, className: phoneDrawerRowIconClass(row.selected) })}
       <span className={phoneDrawerRowLabelClass}>{row.label}</span>
       {renderSpineCount(row.count, phoneDrawerCountClass)}
     </>
@@ -159,7 +160,7 @@ const renderFooter = (props: PhoneDrawerRenderProps): ReactNode => {
 
 /**
  * The phone's left drawer (Imago's rail and list pane in one): over a scrim, a modal panel with
- * the drive row (switcher, Search), the section rows on the spine's blue, the selected
+ * the drive row (switcher, Search), the section rows on the drawer's ground, the selected
  * section's list, and the account, Notifications and Drive settings at the foot.
  */
 export function renderPhoneDrawer(props: PhoneDrawerRenderProps): ReactNode {

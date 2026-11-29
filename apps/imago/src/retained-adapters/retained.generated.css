@@ -8456,6 +8456,104 @@
         opacity: 100%;
       }
     }
+    .phone\:rounded-\[20px\] {
+      &:where([data-tier="phone"] *) {
+        border-radius: 20px;
+      }
+    }
+    .phone\:rounded-\[26px\] {
+      &:where([data-tier="phone"] *) {
+        border-radius: 26px;
+      }
+    }
+    .phone\:rounded-br-md {
+      &:where([data-tier="phone"] *) {
+        border-bottom-right-radius: calc(var(--radius) - 2px);
+      }
+    }
+    .phone\:border-transparent {
+      &:where([data-tier="phone"] *) {
+        border-color: transparent;
+      }
+    }
+    .phone\:bg-card {
+      &:where([data-tier="phone"] *) {
+        background-color: var(--card);
+      }
+    }
+    .phone\:bg-foreground {
+      &:where([data-tier="phone"] *) {
+        background-color: var(--foreground);
+      }
+    }
+    .phone\:px-3\.5 {
+      &:where([data-tier="phone"] *) {
+        padding-inline: calc(var(--spacing) * 3.5);
+      }
+    }
+    .phone\:py-2\.5 {
+      &:where([data-tier="phone"] *) {
+        padding-block: calc(var(--spacing) * 2.5);
+      }
+    }
+    .phone\:text-background {
+      &:where([data-tier="phone"] *) {
+        color: var(--background);
+      }
+    }
+    .phone\:shadow-\[var\(--phone-float\)\] {
+      &:where([data-tier="phone"] *) {
+        --tw-shadow: var(--phone-float);
+        box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
+      }
+    }
+    .phone\:shadow-\[var\(--phone-lift\)\] {
+      &:where([data-tier="phone"] *) {
+        --tw-shadow: var(--phone-lift);
+        box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
+      }
+    }
+    .phone\:group-hover\:text-background {
+      &:where([data-tier="phone"] *) {
+        &:is(:where(.group):hover *) {
+          @media (hover: hover) {
+            color: var(--background);
+          }
+        }
+      }
+    }
+    .phone\:focus-within\:border-ring\/30 {
+      &:where([data-tier="phone"] *) {
+        &:focus-within {
+          border-color: var(--ring);
+          @supports (color: color-mix(in lab, red, red)) {
+            border-color: color-mix(in oklab, var(--ring) 30%, transparent);
+          }
+        }
+      }
+    }
+    .phone\:focus-within\:shadow-\[var\(--phone-float\)\] {
+      &:where([data-tier="phone"] *) {
+        &:focus-within {
+          --tw-shadow: var(--phone-float);
+          box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
+        }
+      }
+    }
+    .phone\:dark\:bg-foreground {
+      &:where([data-tier="phone"] *) {
+        &:is(.dark *) {
+          background-color: var(--foreground);
+        }
+      }
+    }
+    .phone\:dark\:text-background {
+      &:where([data-tier="phone"] *) {
+        &:is(.dark *) {
+          color: var(--background);
+        }
+      }
+    }
     .\[\&_\:is\(a\,img\)\]\:\[-webkit-touch-callout\:default\] {
       & :is(a,img) {
         -webkit-touch-callout: default;
