@@ -222,20 +222,56 @@ describe('PhoneDrawer', () => {
     });
   });
 
-  test('focus is trapped while it is open', () => {
+  test('focus is trapped while it is open, from the visible last stop', () => {
     const root = render();
     open(root);
     const panel = dialog(root);
-    const focusable = [...(panel?.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), summary') ?? [])];
-    act(() => focusable.at(-1)?.focus());
-    key(focusable.at(-1) ?? null, { key: 'Tab' });
-    const wrapped = document.activeElement === focusable[0];
-    key(focusable[0] ?? null, { key: 'Tab', shiftKey: true });
+    const summary = panel?.querySelector<HTMLElement>('summary[aria-label="Drive settings"]') ?? null;
+    const first = byLabel(root, 'Switch drive: Studio');
+    act(() => summary?.focus());
+    key(summary, { key: 'Tab' });
+    const wrapped = document.activeElement === first;
+    key(first, { key: 'Tab', shiftKey: true });
     assert({
-      given: 'Tab on the last control, then Shift+Tab on the first',
-      should: 'wrap to the first, then to the last, never leaving the drawer',
-      actual: [wrapped, document.activeElement === focusable.at(-1)],
+      given: 'Tab on Drive settings (its menu closed, so its links are out of reach), then Shift+Tab on the drive switcher',
+      should: 'wrap to the drive switcher, then back to Drive settings, never leaving the drawer',
+      actual: [wrapped, document.activeElement === summary],
       expected: [true, true],
+    });
+  });
+
+  test('tapping the item already open closes the drawer', () => {
+    const root = render();
+    open(root);
+    act(() => root.querySelector<HTMLElement>('[data-list] a')?.click());
+    const listed = getUiState().resources.phoneDrawerOpen;
+    open(root);
+    act(() => byLabel(root, 'Notifications, 2 unread')?.click());
+    assert({
+      given: 'a link in the list and Notifications followed with no change to the URL',
+      should: 'close the drawer each time',
+      actual: [listed, getUiState().resources.phoneDrawerOpen],
+      expected: [false, false],
+    });
+  });
+
+  test('a footer menu closes on a press elsewhere in the drawer', async () => {
+    const root = render();
+    open(root);
+    const menu = dialog(root)?.querySelector<HTMLDetailsElement>('summary[aria-label="Drive settings"]')?.parentElement;
+    act(() => {
+      if (menu instanceof HTMLDetailsElement) menu.open = true;
+    });
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    const opened = menu instanceof HTMLDetailsElement && menu.open;
+    act(() => {
+      byLabel(root, 'Search')?.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+    });
+    assert({
+      given: 'Drive settings open, then a press on Search',
+      should: 'close Drive settings',
+      actual: [opened, menu instanceof HTMLDetailsElement && menu.open],
+      expected: [true, false],
     });
   });
 

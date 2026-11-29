@@ -20,8 +20,8 @@ afterEach(() => {
   nav.replace.mockReset();
 });
 
-function PickDate() {
-  const { update } = useCalendarState();
+function PickDate({ driveId }: { readonly driveId?: string }) {
+  const { update } = useCalendarState(driveId);
   return (
     <button type="button" onClick={() => update({ date: '2026-10-21' })}>
       Pick
@@ -51,6 +51,22 @@ describe('useCalendarState() update', () => {
       should: 'replace the address in place, keeping the rest of the query',
       actual: [nav.replace.mock.calls[0]?.[0], nav.push.mock.calls.length],
       expected: ['/d1/calendar/view?view=week&date=2026-10-21', 0],
+    });
+  });
+
+  test('from the pane over another section (the phone drawer)', () => {
+    const pushed = ['/d1/files/p1', '/d1/tasks', '/d2/calendar/view'].map((pathname) => {
+      nav.pathname = pathname;
+      nav.push.mockReset();
+      const root = mount(<PickDate driveId="d1" />);
+      click(root.querySelector('button')!);
+      return nav.push.mock.calls[0]?.[0];
+    });
+    assert({
+      given: 'a date picked in d1\u2019s Calendar pane over a page, over Tasks and over another drive\u2019s calendar',
+      should: 'push d1\u2019s calendar screen each time, never an address built from the page in view',
+      actual: [pushed, nav.replace.mock.calls.length],
+      expected: [['/d1/calendar/view?date=2026-10-21', '/d1/calendar/view?date=2026-10-21', '/d1/calendar/view?date=2026-10-21'], 0],
     });
   });
 });

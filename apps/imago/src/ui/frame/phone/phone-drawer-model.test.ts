@@ -110,6 +110,15 @@ describe('drawerStageFor()', () => {
     assert({ given: 'Files selected on a Files page', should: 'keep the route stage', actual: drawerStageFor(page, 'files', 'd1'), expected: page });
   });
 
+  test('a driveless address lists the drawer\u2019s drive', () => {
+    assert({
+      given: 'Files selected on /p/p1 (a page with no drive in its address) in the Home drive\u2019s drawer',
+      should: 'list the Home drive\u2019s tree, the page still marked',
+      actual: drawerStageFor(stageFor('/p/p1'), 'files', 'home'),
+      expected: { ...stageFor('/p/p1'), driveId: 'home' },
+    });
+  });
+
   test('another section shows as its landing route', () => {
     assert({
       given: 'Tasks selected on a Files page',

@@ -35,7 +35,10 @@ const page = () =>
     h(
       'div',
       { 'data-phone-doc-body': '' },
-      h(PhoneToolbarDock, null, h('div', { role: 'toolbar', 'aria-label': 'Formatting' }, h('button', { type: 'button' }, 'Bold'))),
+      h(PhoneToolbarDock, {
+        idle: h('span', { 'data-save': '' }, 'Saved'),
+        children: h('div', { role: 'toolbar', 'aria-label': 'Formatting' }, h('button', { type: 'button' }, 'Bold'), h('span', null, 'Saved')),
+      }),
       h('div', { contentEditable: 'true', suppressContentEditableWarning: true, tabIndex: 0, 'data-editor': '' }, 'text'),
       h('input', { 'aria-label': 'Title' }),
     ),
@@ -151,6 +154,58 @@ describe('PhoneToolbarDock', () => {
       should: 'stop the press from taking focus off the editor, and hide the toolbar for the title',
       actual: [press.defaultPrevented, dockOf(root)?.getAttribute('data-phone-toolbar')],
       expected: [true, 'idle'],
+    });
+  });
+
+  test('the page body gives up the space the keyboard and the strip cover', () => {
+    setWidth(390);
+    const root = page();
+    const body = root.querySelector<HTMLElement>('[data-phone-doc-body]');
+    act(() => root.querySelector<HTMLElement>('[data-editor]')?.focus());
+    const editing = body?.style.paddingBottom;
+    act(() => root.querySelector<HTMLElement>('[data-editor]')?.blur());
+    assert({
+      given: 'the editor focused over iOS Safari\u2019s 344px keyboard, then blurred',
+      should: 'pad the body by the keyboard and the strip, so the last lines and the caret stay above it, then drop the padding',
+      actual: [editing, body?.style.paddingBottom],
+      expected: ['344px', ''],
+    });
+  });
+
+  test('the save state stays up while the strip is hidden', () => {
+    setWidth(390);
+    const root = page();
+    const idle = root.querySelector('[data-phone-toolbar-idle]')?.textContent;
+    act(() => root.querySelector<HTMLElement>('[data-editor]')?.focus());
+    assert({
+      given: 'a phone page nobody is editing, then the editor focused',
+      should: 'show Saved over the page while the strip is hidden, and leave it to the strip while editing',
+      actual: [idle, root.querySelector('[data-phone-toolbar-idle]')],
+      expected: ['Saved', null],
+    });
+  });
+
+  test('a new edit never starts at the last edit\u2019s offset', async () => {
+    setWidth(390);
+    const root = page();
+    const editor = root.querySelector<HTMLElement>('[data-editor]');
+    act(() => editor?.focus());
+    act(() => editor?.blur());
+    // A hardware keyboard this time: the visual viewport is the whole layout viewport.
+    viewport.height = 844;
+    // Every style the dock took on the way, each mutation's previous value as it was written.
+    const styles: string[] = [];
+    const dock = dockOf(root);
+    const observer = new MutationObserver((records) => records.forEach((record) => styles.push(record.oldValue ?? '')));
+    if (dock !== null) observer.observe(dock, { attributes: true, attributeFilter: ['style'], attributeOldValue: true });
+    act(() => editor?.focus());
+    await act(() => Promise.resolve());
+    observer.disconnect();
+    assert({
+      given: 'an edit over a 344px keyboard ended, then a new edit with no on-screen keyboard',
+      should: 'never paint the dock at the old 344px on the way',
+      actual: [styles.some((style) => style.includes('344px')), dock?.style.bottom],
+      expected: [false, ''],
     });
   });
 

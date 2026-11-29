@@ -1,6 +1,6 @@
 import { describe, test } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { listBodyClass, listPaneClass } from './list-pane-class';
+import { listBodyClass, listBodyClassFor, listPaneClass } from './list-pane-class';
 
 describe('listPaneClass()', () => {
   test('the variants', () => {
@@ -22,6 +22,15 @@ describe('listPaneClass()', () => {
       should: 'scroll on its own under the header, padded 8px, its end clear of the home indicator on a phone',
       actual: listBodyClass,
       expected: 'flex min-h-0 flex-1 flex-col gap-px overflow-y-auto px-2 py-2 phone:phone-safe-bottom',
+    });
+  });
+
+  test('the body in the phone drawer', () => {
+    assert({
+      given: 'a column body and a drawer body',
+      should: 'pad the column\u2019s scroll end by the home indicator, and leave that to the drawer\u2019s footer',
+      actual: [listBodyClassFor('tree'), listBodyClassFor('drawer').includes('phone-safe-bottom')],
+      expected: [listBodyClass, false],
     });
   });
 });

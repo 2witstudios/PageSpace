@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { renderPaneHeader } from '../pane/pane-header';
-import { listBodyClass, listPaneClass, type PaneVariant } from './list-pane-class';
+import { listBodyClassFor, listPaneClass, type PaneVariant } from './list-pane-class';
 
 export type ListPaneRenderProps = {
   /** `list` is the 300px stage-2 pane; `tree` the 260px one beside an object or a nav; `drawer` the phone drawer's list. */
@@ -41,7 +41,7 @@ export function renderListPane(props: ListPaneRenderProps): ReactNode {
           </span>
         ),
       })}
-      <div className={listBodyClass}>{children}</div>
+      <div className={listBodyClassFor(variant)}>{children}</div>
     </section>
   );
 }

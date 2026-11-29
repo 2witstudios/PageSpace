@@ -4,9 +4,12 @@ import { phoneHitControlClass } from './phone-head-class';
 /** The layer over the whole phone frame while the drawer is open: the scrim, the panel on its left. */
 export const phoneDrawerLayerClass = 'absolute inset-0 z-popover';
 
-/** The drawer: min(328px, 85vw) wide, full height, sliding in from the left edge. */
+/**
+ * The drawer: min(328px, 85vw) wide, full height, sliding in from the left edge. It does not clip:
+ * a footer menu wider than the drawer (the account's, at 320px) opens over the scrim.
+ */
 export const phoneDrawerClass =
-  'absolute inset-y-0 left-0 flex w-phone-drawer flex-col overflow-hidden bg-background shadow-sheet outline-none phone-drawer-motion';
+  'absolute inset-y-0 left-0 flex w-phone-drawer flex-col bg-background shadow-sheet outline-none phone-drawer-motion';
 
 /** The spine block at the top: the drive row and the section rows, on the spine's blue, from under the status bar. */
 export const phoneDrawerSpineClass = 'flex flex-none flex-col gap-1 bg-spine px-2 pb-2 text-spine-on phone-safe-top';

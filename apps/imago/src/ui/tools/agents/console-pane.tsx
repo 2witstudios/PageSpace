@@ -18,17 +18,23 @@ import { dispatch, transactions } from '../../store/transactions';
 export function ConsolePane({ driveId, scope: scopeSwitch = null, allDrives = false, ...chrome }: ToolPaneProps & { readonly allDrives?: boolean }): ReactNode {
   // A pick here writes its URL from the store's drive scope. The route's AgentsSurface sets it
   // too, but a phone shows this pane as its screen without the route, so the pane sets it itself.
+  // Listing every drive, a pick has no drive of its own to write: it goes to this Console's route,
+  // wherever the pane is shown (the phone drawer can show it over any page).
   const scope = allDrives ? null : driveId;
   useEffect(() => {
-    useAgentSurfaceStore.setState({ driveId: scope });
-  }, [scope]);
+    useAgentSurfaceStore.setState({ driveId: scope, consolePath: `/${encodeURIComponent(driveId)}/agents` });
+    return () => useAgentSurfaceStore.setState({ consolePath: null });
+  }, [scope, driveId]);
   // Every row here selects through the agent surface store, the same session included (a page
   // or shell row reselects it), and changes only the query. Each selection closes the narrow
-  // pane sheet, as a navigation does, so the pane it opened is not left covered.
+  // pane sheet and the phone drawer, as a navigation does, so the pane it opened is not left
+  // covered; re-picking the open session changes no URL, so no route effect would.
   useEffect(
     () =>
       useAgentSurfaceStore.subscribe((state, previous) => {
-        if (state.driveId === previous.driveId) dispatch(transactions.closePaneSheet, undefined);
+        if (state.driveId !== previous.driveId || state.consolePath !== previous.consolePath) return;
+        dispatch(transactions.closePaneSheet, undefined);
+        dispatch(transactions.closePhoneDrawer, undefined);
       }),
     [],
   );

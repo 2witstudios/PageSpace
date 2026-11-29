@@ -40,7 +40,7 @@ export const accountBadgeClass = 'ml-auto rounded-md px-2 py-1 text-xs font-medi
  * account's from the left edge, Drive settings' from the right.
  */
 export const drawerMenuClass = (side: 'left' | 'right'): string =>
-  `absolute ${side === 'left' ? 'left-0' : 'right-0'} bottom-full z-popover m-0 mb-2 flex w-max list-none flex-col gap-1 rounded-lg border border-hairline p-1 shadow-2 surface-glass-raised`;
+  `absolute ${side === 'left' ? 'left-0' : 'right-0'} bottom-full z-popover m-0 mb-2 flex w-max max-w-phone-menu list-none flex-col gap-1 rounded-lg border border-hairline p-1 shadow-2 surface-glass-raised`;
 
 /** The account in the drawer's footer: the avatar beside the viewer's name, a 44px row; ringed while the account is open. */
 export const drawerAccountSummaryClass = (active: boolean): string =>

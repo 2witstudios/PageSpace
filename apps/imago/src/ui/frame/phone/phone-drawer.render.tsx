@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import type { KeyboardEvent, ReactNode, Ref, SyntheticEvent } from 'react';
+import type { KeyboardEvent, MouseEvent, ReactNode, Ref, SyntheticEvent } from 'react';
 import { renderIcon } from '../../components/icon/icon.render';
 import { renderDriveMark, type DriveMarkDrive } from '../../components/drive-mark/drive-mark.render';
 import { drawerMenuClass } from '../avatar-menu/avatar-menu-class';
@@ -65,6 +65,8 @@ export type PhoneDrawerRenderProps = {
   readonly onDismiss: () => void;
   /** Escape and the focus trap, bound by the container. */
   readonly onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void;
+  /** Void action, before any press in the drawer: a followed link closes it. */
+  readonly onClickCapture?: (event: MouseEvent<HTMLDivElement>) => void;
   readonly panelRef?: Ref<HTMLDivElement>;
 };
 
@@ -172,6 +174,7 @@ export function renderPhoneDrawer(props: PhoneDrawerRenderProps): ReactNode {
         tabIndex={-1}
         className={phoneDrawerClass}
         onKeyDown={props.onKeyDown}
+        onClickCapture={props.onClickCapture}
       >
         <div className={phoneDrawerSpineClass}>
           <div className={phoneDrawerDriveRowClass}>

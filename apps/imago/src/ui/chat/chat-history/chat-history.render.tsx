@@ -2,7 +2,7 @@ import { PanelLeftClose, Plus, Search } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { renderButton } from '../../components/button/button.render';
 import { renderListGroup } from '../../components/list-group/list-group.render';
-import { listBodyClass, listPaneClass } from '../../frame/list-pane/list-pane-class';
+import { listBodyClassFor, listPaneClass } from '../../frame/list-pane/list-pane-class';
 import { paneControlClass } from '../../frame/pane/pane-class';
 import { renderPaneHeader } from '../../frame/pane/pane-header';
 import { chatHistoryFilterClass, chatHistoryNoteClass, chatHistoryRowClass, chatHistoryTimeClass, chatHistoryTitleClass } from './chat-history-class';
@@ -123,7 +123,7 @@ export function renderChatHistory(props: ChatHistoryRenderProps): ReactNode {
           </>
         ),
       })}
-      <div className={listBodyClass}>
+      <div className={listBodyClassFor(drawer ? 'drawer' : 'list')}>
         <label className={chatHistoryFilterClass}>
           <Search {...icon} />
           <input

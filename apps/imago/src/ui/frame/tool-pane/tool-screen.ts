@@ -27,7 +27,9 @@ export type ToolScreen = {
 export function useToolScreen(driveId: string, tool: ScreenTool): ToolScreen {
   const pathname = usePathname() ?? '/';
   const router = useRouter();
-  const onScreen = stageFor(pathname).object !== null;
+  // Only this tool's own screen in this drive: the pane can sit in the phone drawer over any page.
+  const here = stageFor(pathname);
+  const onScreen = here.section === tool && here.driveId === driveId && here.object !== null;
   const open = useCallback(
     (search: string) => {
       if (onScreen) router.replace(`${pathname}${search}`, { scroll: false });

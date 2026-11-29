@@ -42,8 +42,18 @@ export function PhoneCountsProvider({ children }: { readonly children: ReactNode
   return <PhoneCountsContext.Provider value={{ sections: drawerCounts(badges), notifications }}>{children}</PhoneCountsContext.Provider>;
 }
 
-/** What Tab can reach inside the drawer, in document order. */
+/** What Tab could reach inside the drawer, in document order. */
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select, textarea, summary, [tabindex]:not([tabindex="-1"])';
+
+/**
+ * Whether Tab can land on it now: not inside a closed menu (its own summary still can), not
+ * hidden and not inert. A closed footer menu's links are in the DOM but not reachable.
+ */
+const reachable = (element: HTMLElement): boolean => {
+  const closed = element.closest('details:not([open])');
+  if (closed !== null && element.closest('summary')?.parentElement !== closed) return false;
+  return element.closest('[hidden], [inert], [aria-hidden="true"]') === null;
+};
 
 /**
  * Tab and Shift+Tab wrap inside the drawer, so focus never reaches the screen behind it. The
@@ -52,7 +62,7 @@ const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), selec
  */
 const trapFocus = (event: KeyboardEvent<HTMLDivElement>, panel: HTMLElement): void => {
   if (event.key !== 'Tab' || !(event.target instanceof Node) || !panel.contains(event.target)) return;
-  const focusable = Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE));
+  const focusable = Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(reachable);
   const first = focusable[0];
   const last = focusable.at(-1);
   if (first === undefined || last === undefined) return;
@@ -123,6 +133,11 @@ function DrawerPanel({ stage, driveId, drive, list }: PhoneDrawerProps) {
     housekeeping: drawerHousekeeping(driveId),
     settingsMenu: { open: settingsMenu.open, onToggle: settingsMenu.setOpen, ref: settingsMenu.ref },
     onDismiss: close,
+    // Any link followed in the drawer closes it, the open page or screen included: tapping the
+    // item already in view changes no URL, so the route effect alone would leave it up.
+    onClickCapture: (event) => {
+      if (event.target instanceof Element && panel.current?.contains(event.target) === true && event.target.closest('a[href]') !== null) close();
+    },
     onKeyDown: (event) => {
       const element = panel.current;
       if (element === null) return;

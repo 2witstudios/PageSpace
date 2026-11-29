@@ -266,4 +266,6 @@
   --spacing-phone-sheet-row: 48px;
   --spacing-phone-drawer: min(328px, 85vw);
   --spacing-phone-dot: 8px;
+  /* A drawer footer menu never runs past the screen, however narrow the drawer (85vw at 320px). */
+  --spacing-phone-menu: calc(100vw - 16px);
 }

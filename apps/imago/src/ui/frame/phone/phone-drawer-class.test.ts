@@ -43,13 +43,22 @@ describe('phone drawer classes', () => {
         phoneHitControlClass,
       ],
       expected: [
-        'absolute inset-y-0 left-0 flex w-phone-drawer flex-col overflow-hidden bg-background shadow-sheet outline-none phone-drawer-motion',
+        'absolute inset-y-0 left-0 flex w-phone-drawer flex-col bg-background shadow-sheet outline-none phone-drawer-motion',
         'flex h-phone-row w-full items-center gap-3 rounded-lg border-0 px-3 text-left text-base no-underline hover:no-underline bg-spine-active font-semibold text-spine-on',
         'flex h-phone-row w-full items-center gap-3 rounded-lg border-0 px-3 text-left text-base no-underline hover:no-underline bg-transparent font-medium text-spine-quiet cursor-pointer hover:bg-spine-hover',
         'flex h-phone-row w-full items-center gap-3 rounded-lg border-0 px-3 text-left text-base no-underline hover:no-underline bg-transparent font-medium text-spine-quiet cursor-default opacity-60',
         'flex h-spine-count min-w-spine-count flex-none items-center justify-center rounded-round bg-spine-marker px-1 text-badge leading-none font-bold text-spine',
         'relative flex size-phone-hit flex-none cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent text-ink no-underline hover:bg-fill hover:no-underline',
       ],
+    });
+  });
+
+  test('nothing in the footer is clipped at 320px', () => {
+    assert({
+      given: 'the drawer (272px wide on a 320px phone) and its footer menus',
+      should: 'not clip what it holds, and cap a footer menu at the screen so the account\u2019s opens whole over the scrim',
+      actual: [drawer.phoneDrawerClass.includes('overflow-hidden'), drawerMenuClass('left').includes('max-w-phone-menu'), drawerMenuClass('right').includes('max-w-phone-menu')],
+      expected: [false, true, true],
     });
   });
 

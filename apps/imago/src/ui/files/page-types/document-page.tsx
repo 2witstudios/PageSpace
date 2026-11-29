@@ -107,7 +107,7 @@ export function DocumentPage({ page, driveId, pageId }: PageTypeProps) {
         driveId={driveId}
         renderToolbar={(state) => (
           <>
-            <PhoneToolbarDock>
+            <PhoneToolbarDock idle={<SaveStatus pageId={page.id} />}>
               <FormattingStrip pageId={page.id} state={state} />
             </PhoneToolbarDock>
             <FindStrip />

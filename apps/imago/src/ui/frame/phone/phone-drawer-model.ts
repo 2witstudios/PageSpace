@@ -76,7 +76,8 @@ export const drawerTap = (row: DrawerRow): DrawerTap =>
  * landing route does, in the drawer's drive.
  */
 export const drawerStageFor = (stage: Stage, section: DrawerSection, driveId: string | null): Stage => {
-  if (stage.section === section) return stage;
+  // A driveless address (/p/<id>, /dm/<id>) lists the drawer's drive, keeping what it has open marked.
+  if (stage.section === section) return stage.driveId === null ? { ...stage, driveId } : stage;
   const landing = [...railItems(driveId), ...secondaryItems(driveId)].find((entry) => entry.id === section)?.href ?? null;
   return landing === null ? { driveId, section, list: 'list', object: null } : stageFor(landing);
 };
