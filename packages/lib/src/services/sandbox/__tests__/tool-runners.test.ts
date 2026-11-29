@@ -276,6 +276,58 @@ describe('runBashInSandbox', () => {
     expect(errors[0][1]).toMatchObject({ cause: 'sprite create timed out' });
   });
 
+  it('given a cause carrying a failed query\'s bound params, should log the SQL shape with the params redacted', async () => {
+    // `persist_failed` carries a raw DB error message as its cause, and a
+    // Drizzle "Failed query" message ends in the bound values, which may be secret.
+    const errors: Array<[string, unknown]> = [];
+    const queryError = 'Failed query: insert into "agent_workspaces" ("token") values ($1)\nparams: s3cr3t-value';
+    const { deps } = makeDeps({
+      acquireSandbox: async () => ({ ok: false as const, reason: 'provision_failed' as const, cause: queryError }),
+      logger: { error: (message, context) => { errors.push([message, context]); } },
+    });
+
+    await runBashInSandbox({ command: 'echo hi', ctx: makeCtx(), deps });
+
+    const cause = (errors[0][1] as { cause: string }).cause;
+    expect(cause).toContain('Failed query: insert into "agent_workspaces"');
+    expect(cause).toContain('params: [redacted]');
+    expect(cause).not.toContain('s3cr3t-value');
+  });
+
+  it('given an Error cause whose message carries bound params, should redact them', async () => {
+    const errors: Array<[string, unknown]> = [];
+    const { deps } = makeDeps({
+      acquireSandbox: async () => ({
+        ok: false as const,
+        reason: 'provision_failed' as const,
+        cause: new Error('Failed query: select 1 where x = $1\nparams: s3cr3t-value'),
+      }),
+      logger: { error: (message, context) => { errors.push([message, context]); } },
+    });
+
+    await runBashInSandbox({ command: 'echo hi', ctx: makeCtx(), deps });
+
+    expect((errors[0][1] as { cause: string }).cause).not.toContain('s3cr3t-value');
+  });
+
+  it('given a cause that cannot be stringified at all, should still log a placeholder and return the denial — never throw', async () => {
+    // A cyclic null-prototype object defeats both JSON.stringify and String().
+    const unprintable: Record<string, unknown> = Object.create(null);
+    unprintable.self = unprintable;
+    const errors: Array<[string, unknown]> = [];
+    const { deps, slots } = makeDeps({
+      acquireSandbox: async () => ({ ok: false as const, reason: 'provision_failed' as const, cause: unprintable }),
+      logger: { error: (message, context) => { errors.push([message, context]); } },
+    });
+
+    const result = await runBashInSandbox({ command: 'echo hi', ctx: makeCtx(), deps });
+
+    expect(result).toMatchObject({ success: false, reason: 'provision_failed' });
+    expect(errors).toHaveLength(1);
+    expect(errors[0][1]).toMatchObject({ cause: '[unprintable cause]' });
+    expect(slots.released).toBe(1);
+  });
+
   it('given a provisioning failure with NO stated cause, should stay generic', async () => {
     const { deps } = makeDeps({
       acquireSandbox: async () => ({ ok: false as const, reason: 'provision_failed' as const }),
@@ -1575,6 +1627,23 @@ describe('runBashInSandbox — machine billing (Terminal Epic 3)', () => {
     expect(errors).toHaveLength(1);
     expect(errors[0][0]).toBe('Sandbox billing session could not be resolved');
     expect(errors[0][1]).toMatchObject({ reason: 'provision_failed', cause: 'spawn_failed' });
+  });
+
+  it('given resolveBillingSession denies with an unprintable cause, should still return the denial — logging must not turn a refusal into a throw', async () => {
+    const unprintable: Record<string, unknown> = Object.create(null);
+    unprintable.self = unprintable;
+    const errors: Array<[string, unknown]> = [];
+    const { billing } = makeBilling();
+    const { deps } = makeDeps({
+      billing,
+      resolveBillingSession: async () => ({ deny: 'provision_failed', cause: unprintable }),
+      logger: { error: (message, context) => { errors.push([message, context]); } },
+    });
+
+    const result = await runBashInSandbox({ command: 'echo hi', ctx: makeCtx(), deps });
+
+    expect(result).toMatchObject({ success: false, reason: 'provision_failed' });
+    expect(errors[0][1]).toMatchObject({ cause: '[unprintable cause]' });
   });
 
   it('places a hold BEFORE the machine is acquired, keyed to the payer resolved from the SESSION', async () => {

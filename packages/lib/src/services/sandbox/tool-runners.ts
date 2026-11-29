@@ -25,6 +25,7 @@
  */
 
 import { envInt, type EnvSource } from '../../billing/env-parse';
+import { loggableMessage, redactQueryParams } from '../../logging/error-cause';
 import type { SubscriptionTier } from '../subscription-utils';
 import {
   SANDBOX_TIMEOUT_MS,
@@ -425,14 +426,27 @@ function safeLogError(
   try { logger?.error(...args); } catch { /* Logging must not alter tool control flow. */ }
 }
 
-/** An acquisition `cause` as a log-safe string: never the raw object, which may not serialize. */
+const UNPRINTABLE_CAUSE = '[unprintable cause]';
+
+/**
+ * An acquisition `cause` as a log-safe string: never the raw object, which may
+ * not serialize. A cause can be a raw DB error message (`persist_failed`), so
+ * a failed query's bound params are redacted the way the logger redacts them
+ * on an Error. Never throws: a cause that defeats both `JSON.stringify` and
+ * `String()` (a cyclic null-prototype object) logs a placeholder, so logging
+ * cannot turn a denial into a rejection.
+ */
 function describeCause(cause: unknown): string {
-  if (typeof cause === 'string') return cause;
-  if (cause instanceof Error) return cause.message;
   try {
-    return JSON.stringify(cause) ?? String(cause);
+    if (typeof cause === 'string') return redactQueryParams(cause);
+    if (cause instanceof Error) return loggableMessage(cause);
+    return redactQueryParams(JSON.stringify(cause) ?? String(cause));
   } catch {
-    return String(cause);
+    try {
+      return redactQueryParams(String(cause));
+    } catch {
+      return UNPRINTABLE_CAUSE;
+    }
   }
 }
 

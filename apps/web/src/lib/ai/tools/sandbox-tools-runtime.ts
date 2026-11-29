@@ -491,7 +491,10 @@ export function buildRealSandboxRunDeps({
         if (ctx.userId !== actor.userId) return null;
         const ensured = await ensureEnvironmentSession({ actor, envId: target.id, driveId: target.substrate === 'local' ? null : target.driveId });
         if (!ensured.ok) {
-          return { deny: ensured.reason === 'session_limit_reached' ? 'session_limit_reached' : 'provision_failed' };
+          return {
+            deny: ensured.reason === 'session_limit_reached' ? 'session_limit_reached' : 'provision_failed',
+            cause: ensured.reason,
+          };
         }
         return { workspaceId: ensured.session.id, driveId: target.driveId, ownerId: ensured.session.ownerId };
       }
