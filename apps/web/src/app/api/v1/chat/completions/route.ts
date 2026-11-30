@@ -410,7 +410,7 @@ export async function POST(request: Request): Promise<Response> {
       filteredTools = filterToolsForSandboxTier(filteredTools, sandboxTierEligible) as ToolSet;
       // browser_login only for an agent with a website login this caller can use (slice 4).
       if ('browser_login' in filteredTools) {
-        filteredTools = filterToolsForLoginAccounts(filteredTools, await hasUsableLoginAccount({ actor: actorFromAuth(authResult), owner: { kind: 'agent_page', agentPageId: page.id } })) as ToolSet;
+        filteredTools = filterToolsForLoginAccounts(filteredTools, await hasUsableLoginAccount({ actor: actorFromAuth(authResult), owner: { kind: 'agent_page', agentPageId: page.id }, allowedDriveIds: getAllowedDriveIds(authResult) })) as ToolSet;
       }
       // spawn_session/send_session used to be stripped here: this route
       // authenticates via MCP/API credentials, never a browser session cookie,
@@ -456,7 +456,7 @@ export async function POST(request: Request): Promise<Response> {
       filteredTools = filterToolsForSandboxTier(filteredTools, sandboxTierEligible) as ToolSet;
       // browser_login only for an agent with a website login this caller can use (slice 4).
       if ('browser_login' in filteredTools) {
-        filteredTools = filterToolsForLoginAccounts(filteredTools, await hasUsableLoginAccount({ actor: actorFromAuth(authResult), owner: { kind: 'agent_page', agentPageId: page.id } })) as ToolSet;
+        filteredTools = filterToolsForLoginAccounts(filteredTools, await hasUsableLoginAccount({ actor: actorFromAuth(authResult), owner: { kind: 'agent_page', agentPageId: page.id }, allowedDriveIds: getAllowedDriveIds(authResult) })) as ToolSet;
       }
       // spawn_session/send_session used to be stripped here: this route
       // authenticates via MCP/API credentials, never a browser session cookie,

@@ -1,7 +1,7 @@
 import { describe, it } from 'vitest';
 import { createHmac } from 'node:crypto';
 import { assert } from './riteway';
-import { codeAt, encodeBase32, encodeTotpSecret, parseTotpSecret, totpWindow, type TotpHmac, type TotpParameters } from '../totp';
+import { codeAt, decodeBase32, encodeBase32, encodeTotpSecret, parseTotpSecret, totpWindow, type TotpHmac, type TotpParameters } from '../totp';
 
 const hmac: TotpHmac = ({ algorithm, key, message }) => new Uint8Array(createHmac(algorithm.toLowerCase(), key).update(message).digest());
 const seed = (ascii: string) => encodeBase32(new TextEncoder().encode(ascii));
@@ -33,6 +33,31 @@ describe('totp (RFC 6238 Appendix B)', () => {
       should: 'start at the step 30–60 s and pick the 60–90 s code at 61 s; none after the window',
       actual: { spans: codes.map((code) => [code.from, code.until]), later: codeAt({ codes, now: 61_000 }) === codes[1]!.code, expired: codeAt({ codes, now: 120_000 }) },
       expected: { spans: [[30_000, 60_000], [60_000, 90_000], [90_000, 120_000]], later: true, expired: null },
+    });
+  });
+});
+
+describe('decodeBase32 (canonical only)', () => {
+  it('given lengths that cannot end on a whole byte, or leftover bits that are not zero, should refuse', () => {
+    const valid = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ';
+    assert({
+      given: 'a valid seed, then one extra character (33 % 8 = 1), then a 34-character seed whose last character sets padding bits, then the same with zero padding bits',
+      should: 'decode the first and the last, refuse the two non-canonical ones',
+      actual: [`${valid}`, `${valid}A`, `${valid}GF`, `${valid}GE`].map((seed) => decodeBase32(seed) !== null),
+      expected: [true, false, false, true],
+    });
+  });
+});
+
+describe('a seed stored before the strict rule', () => {
+  it('given a non-canonical stored seed, should refuse it at enrollment but still read it (and its codes) when stored', () => {
+    const legacy = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGF';
+    const stored = parseTotpSecret(legacy, { strict: false });
+    assert({
+      given: 'a 34-character seed with non-zero padding bits',
+      should: 'be totp_invalid when enrolled, readable when stored, with codes from the same key bytes as its canonical spelling',
+      actual: [parseTotpSecret(legacy).ok, stored.ok, stored.ok && totpWindow({ totp: stored.totp, now: 59_000, steps: 1, hmac })[0]!.code === totpWindow({ totp: { ...stored.totp, secret: 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGE' }, now: 59_000, steps: 1, hmac })[0]!.code],
+      expected: [false, true, true],
     });
   });
 });

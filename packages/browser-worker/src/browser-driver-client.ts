@@ -19,6 +19,11 @@
  *  - Elements are reached by snapshot ref (`aria-ref=`), never a selector
  *    the caller writes, and nothing is evaluated in the page. The package's
  *    lint config refuses the Playwright methods that would do either.
+ *  - Once this browser has typed a login, no picture of a page shows it: a
+ *    screenshot (the agent's or the live pane's) paints over every input,
+ *    textarea, editable region and frame, and is refused outright while any
+ *    filled value is visible as page text — a "show password" toggle, a value
+ *    copied into the page. Text the agent reads is scrubbed by the worker.
  *  - A website login (`login`, slice 4) is found by the driver's OWN fixed
  *    selectors in the MAIN frame only (a login form inside an iframe is
  *    another document, possibly another site's) and typed through element
@@ -32,10 +37,11 @@
  *    every place the field's form could submit to.
  */
 import { rm } from 'node:fs/promises';
-import { chromium, type BrowserContext, type ElementHandle, type Page, type Route } from 'playwright-core';
+import { chromium, type BrowserContext, type ElementHandle, type Frame, type Page, type Route } from 'playwright-core';
 import type { BrowserControlResponse, BrowserOperation, BrowserOperationResult, LoginFilled, PageSummary } from './browser-operation.ts';
 import { decideFillOrigin, type FillOriginRefusal, type FillStep } from '@pagespace/lib/agent-accounts/password/decide-fill-origin';
 import { codeAt, type TotpCode } from '@pagespace/lib/agent-accounts/password/totp';
+import { fillKnownValues } from '@pagespace/lib/agent-accounts/password/redact-fill-secrets';
 import type { HumanInput } from './control-instruction.ts';
 
 export type BrowserDriverOptions = {
@@ -103,8 +109,8 @@ const USERNAME_SELECTORS: readonly string[] = [
   'input[type="email"]:visible',
   'input[autocomplete~="email"]:visible',
   ...['name*="user" i', 'id*="user" i', 'name*="login" i', 'id*="login" i', 'name*="email" i', 'id*="email" i'].map((attribute) => `input[${attribute}]${NOT_A_SECRET_FIELD}:visible`),
-  'input[type="text"]:visible',
-  'input:not([type]):visible',
+  'input[type="text"]:not([autocomplete="one-time-code"]):visible',
+  'input:not([type]):not([autocomplete="one-time-code"]):visible',
 ];
 const TOTP_SELECTOR = [
   'input[autocomplete="one-time-code"]',
@@ -114,13 +120,24 @@ const TOTP_SELECTOR = [
   .map((selector) => `${selector}:visible`)
   .join(', ');
 
+const CODE_EXPIRED_DETAIL =
+  'The site asked for an authenticator code, but none this login carried is valid now (the browser’s clock may differ from PageSpace’s). The password was submitted; call browser_login again on the code page to enter a fresh code.';
+
 const ORIGIN_DETAIL: Readonly<Record<FillOriginRefusal, string>> = {
   page_origin_not_allowed: 'The page is not on one of this login’s sites (it may have redirected elsewhere), so the login stopped.',
   page_origin_not_approved: 'The page is not on the site this login was approved for, so the login stopped.',
   form_target_not_allowed: 'The login form would send the password to a site this login is not for, so the login stopped.',
 };
 
-const refused = (reason: 'element-not-found' | 'tab-not-found' | 'navigation-denied' | 'operation-failed' | 'origin-not-allowed' | 'login-form-not-found' | 'credential-unavailable', detail: string): BrowserControlResponse => ({
+/** What a screenshot paints over once a login has been typed: anything that can hold or show a typed value. */
+const MASKED_SELECTOR = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), iframe, frame, embed, object';
+/** Below this a value is not a secret that can be recognised in text (`redactKnownValues`). */
+const MIN_SHOWN_LENGTH = 4;
+
+const refused = (
+  reason: 'element-not-found' | 'tab-not-found' | 'navigation-denied' | 'operation-failed' | 'origin-not-allowed' | 'login-form-not-found' | 'credential-unavailable' | 'observation-suppressed',
+  detail: string,
+): BrowserControlResponse => ({
   ok: false,
   refusal: { reason, detail },
 });
@@ -171,10 +188,36 @@ export const createBrowserDriver = async ({
 
   const findTab = (tabId: string): Page | null => context.pages().find((page) => tabIds.get(page) === tabId) ?? null;
 
-  const screenshot = async (page: Page): Promise<{ readonly mediaType: 'image/jpeg'; readonly base64: string }> => ({
-    mediaType: 'image/jpeg',
-    base64: (await page.screenshot({ type: 'jpeg', quality: SCREENSHOT_QUALITY })).toString('base64'),
-  });
+  /** Every spelling of every login typed in THIS browser context; the context (and this driver) ends with them. */
+  const typedValues: string[] = [];
+
+  /**
+   * Is any typed value VISIBLE on the page right now: as rendered text, or as the value of a field that does not mask
+   * it (a password field switched to `type=text` by a "show password" toggle)? Every frame. A masked password field's
+   * own value does not count, since it paints as dots. (The aria snapshot cannot tell the two apart: it prints a
+   * password field's value in clear, which is why `browser_read` is scrubbed by the worker and this check reads the page.)
+   */
+  const showsTypedValue = async (page: Page): Promise<boolean> => {
+    if (typedValues.length === 0) return false;
+    const hit = (text: string) => typedValues.some((value) => value.length >= MIN_SHOWN_LENGTH && text.includes(value));
+    for (const frame of page.frames()) {
+      const text = await frame.locator('body').innerText({ timeout: ACTION_TIMEOUT_MS }).catch(() => '');
+      if (hit(text)) return true;
+      const fields = await frame.$$('input:not([type="password"]):not([type="hidden"]), textarea').catch(() => []);
+      for (const field of fields) {
+        if (hit(await field.inputValue({ timeout: ACTION_TIMEOUT_MS }).catch(() => ''))) return true;
+      }
+    }
+    return false;
+  };
+
+  const screenshot = async (page: Page): Promise<{ readonly image: { readonly mediaType: 'image/jpeg'; readonly base64: string }; readonly masked: boolean }> => {
+    const masked = typedValues.length > 0;
+    const bytes = await page.screenshot({ type: 'jpeg', quality: SCREENSHOT_QUALITY, ...(masked ? { mask: [page.locator(MASKED_SELECTOR)] } : {}) });
+    return { image: { mediaType: 'image/jpeg', base64: bytes.toString('base64') }, masked };
+  };
+
+  const SHOWN_DETAIL = 'The page shows a password this browser filled in, so no screenshot was taken. Use browser_read instead.';
 
   const navigate = async (page: Page, url: string): Promise<BrowserControlResponse | null> => {
     try {
@@ -217,8 +260,14 @@ export const createBrowserDriver = async ({
           const truncated = snapshot.length > MAX_SNAPSHOT_CHARS;
           return ok({ kind: 'read', page: await summarize(page), snapshot: truncated ? snapshot.slice(0, MAX_SNAPSHOT_CHARS) : snapshot, truncated });
         }
-        case 'screenshot':
-          return ok({ kind: 'screenshot', page: await summarize(page), image: await screenshot(page) });
+        case 'screenshot': {
+          if (await showsTypedValue(page)) return refused('observation-suppressed', SHOWN_DETAIL);
+          const shot = await screenshot(page);
+          // Checked again AFTER capture: page script that showed a value between the first check and the capture
+          // (and still shows it) withholds the picture. Script that shows and hides it inside that window is ADR §10f.
+          if (await showsTypedValue(page)) return refused('observation-suppressed', SHOWN_DETAIL);
+          return ok({ kind: 'screenshot', page: await summarize(page), image: shot.image, masked: shot.masked });
+        }
         case 'tabs': {
           if (operation.action === 'open') {
             const previous = active;
@@ -268,6 +317,14 @@ export const createBrowserDriver = async ({
 
   const login = async (fill: LoginFill): Promise<BrowserControlResponse> => {
     const page = await activePage();
+    // From the first keystroke on, every picture of this browser is masked (and refused while a value shows).
+    typedValues.push(...fillKnownValues({ password: fill.password, totpCodes: fill.totp.map((code) => code.code) }));
+    // Every document the main frame commits during this login, a back-forward-cache restore included.
+    let mainFrameNavigations = 0;
+    const countNavigation = (navigated: Frame) => {
+      if (navigated === page.mainFrame()) mainFrameNavigations += 1;
+    };
+    page.on('framenavigated', countNavigation);
     const filled = { username: false, password: false, totp: false };
     const done = async (): Promise<BrowserControlResponse> => ok({ kind: 'login', page: await summarize(page), filled: { ...filled } satisfies LoginFilled });
 
@@ -322,10 +379,14 @@ export const createBrowserDriver = async ({
     };
 
     const typeInto = async (field: ElementHandle, value: string, step: FillStep, secret: boolean): Promise<BrowserControlResponse | null> => {
+      // The hold goes on BEFORE the check, so no navigation can start between the check and the keystrokes; one already
+      // in flight (or a back-forward-cache restore, which sends no request) is caught by the navigation count below.
+      await holdPage();
       const refusal = await admits(field, step);
       if (refusal !== null) return refusal;
-      await holdPage();
+      const navigationsBefore = mainFrameNavigations;
       await field.fill(value, { timeout: ACTION_TIMEOUT_MS });
+      if (mainFrameNavigations !== navigationsBefore) return refused('origin-not-allowed', 'The page changed while the login was being typed, so it was stopped.');
       // A secret must have landed in THIS field, on a page still on the account's sites; anything else stops here.
       const landed = !secret || (await field.inputValue({ timeout: ACTION_TIMEOUT_MS }).then((typed) => typed === value, () => false));
       const still = await admits(field, step);
@@ -349,6 +410,16 @@ export const createBrowserDriver = async ({
 
     try {
       let password = await findField(page, [PASSWORD_SELECTOR]);
+      // A page asking only for an authenticator code (a retry after an expired code): the code step alone.
+      const codeOnly = password === null && fill.totp.length > 0 ? await findField(page, [TOTP_SELECTOR]) : null;
+      if (codeOnly !== null) {
+        const code = codeAt({ codes: fill.totp, now: fill.clock() });
+        if (code === null) return refused('credential-unavailable', CODE_EXPIRED_DETAIL);
+        const entered = (await typeInto(codeOnly, code, 'first', true)) ?? (await submit(codeOnly));
+        if (entered !== null) return entered;
+        filled.totp = true;
+        return await done();
+      }
       if (password === null) {
         // A two-step sign-in: the username first, then the password on the next page.
         const username = await findField(page, USERNAME_SELECTORS);
@@ -375,6 +446,8 @@ export const createBrowserDriver = async ({
       if (fill.totp.length > 0) {
         const codeField = await waitForField(TOTP_SELECTOR);
         const code = codeAt({ codes: fill.totp, now: fill.clock() });
+        // A code step with no code valid right now is said plainly, never skipped as if there were none.
+        if (codeField !== null && code === null) return refused('credential-unavailable', CODE_EXPIRED_DETAIL);
         if (codeField !== null && code !== null) {
           const entered = (await typeInto(codeField, code, 'later', true)) ?? (await submit(codeField));
           if (entered !== null) return entered;
@@ -386,13 +459,18 @@ export const createBrowserDriver = async ({
       // Never the error's text: Playwright's messages quote the call, and the call carries the value typed.
       return refused('operation-failed', 'The login did not complete; the page may have changed.');
     } finally {
+      page.off('framenavigated', countNavigation);
       await releasePage();
     }
   };
 
   const frame = async (): Promise<BrowserFrame> => {
     const page = await activePage();
-    return { image: await screenshot(page), page: await summarize(page) };
+    // The live pane is masked the same way; while a filled value shows as text it gets no picture at all.
+    if (await showsTypedValue(page)) throw new Error('a filled value is shown on the page');
+    const shot = await screenshot(page);
+    if (await showsTypedValue(page)) throw new Error('a filled value is shown on the page');
+    return { image: shot.image, page: await summarize(page) };
   };
 
   const humanInput = async (input: HumanInput): Promise<void> => {

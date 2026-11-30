@@ -11,7 +11,9 @@ import type { BrowserBilling } from './browser-metering-adapter';
 export function browserSessionFor(ctx: Pick<SandboxActorContext, 'userId' | 'tenantId' | 'driveId' | 'ownerId' | 'conversationId' | 'agentPageId' | 'automationRef'>): { sessionId: string; machineId: string; agentId: string; billing: BrowserBilling } {
   const ownerId = ctx.ownerId ?? ctx.userId;
   const agentId = ctx.agentPageId ?? `global:${ctx.userId}`;
-  const sessionId = deriveBrowserSessionId({ tenantId: ctx.tenantId, ownerId, agentId, conversationId: ctx.conversationId });
+  // Keyed to the person whose turn this is as well: a browser signed in for one person (a website login) is never
+  // driven by another person's turn in the same shared conversation.
+  const sessionId = deriveBrowserSessionId({ tenantId: ctx.tenantId, ownerId, agentId, conversationId: ctx.conversationId, actingUserId: ctx.userId });
   // The agent's browser machine is keyed like its session minus the conversation: one agent's
   // conversations reuse its installed browser, never another principal's.
   const machineId = deriveBrowserMachineId({ tenantId: ctx.tenantId, ownerId, agentId });
