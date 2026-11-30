@@ -36,7 +36,7 @@ describe('adversarial: password-kind-channel', () => {
   });
 
   it('given a website login, should canonicalize only on the browser-worker channel, as privilege, which no standing policy may cover (slice 4)', () => {
-    const verdict = canonicalizeBrowserLogin({ origin: 'https://shop.example', allowedOrigins: ['https://shop.example:443'], sha256: () => 'h' });
+    const verdict = canonicalizeBrowserLogin({ origin: 'https://shop.example', allowedOrigins: ['https://shop.example:443'], run: { human: 'u', agentPageId: null, conversationId: 'c' }, sha256: () => 'h' });
     expect([verdict.ok && verdict.canonical.channel, BROWSER_LOGIN_OPERATION.class, ALWAYS_ALLOWED_BY_CLASS[BROWSER_LOGIN_OPERATION.class]]).toEqual(['browser-worker', 'privilege', false]);
   });
 

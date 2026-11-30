@@ -230,7 +230,8 @@ export function authorizeSsh(input: Omit<AuthorizeInput, 'request' | 'registry'>
 /**
  * `authorizeBrowserLogin` — the same intersection for ONE website login (slice 4): the browser signing in to
  * one of a `password` account's pinned sites. The login is canonicalized against the account's origins
- * (`origin_not_allowed` → `destination_denied`), digested, and — being `privilege/browser.login` — always
+ * (`origin_not_allowed` → `destination_denied`), digested over the site AND the run (person, agent page,
+ * conversation — an approval signs in only the conversation it was given in), and — being `privilege/browser.login` — always
  * needs a concrete approval with step-up; the grant's audience is `browser-worker`, the only channel that may
  * resolve a password. Pure.
  */
@@ -238,7 +239,13 @@ export function authorizeBrowserLogin(input: Omit<AuthorizeInput, 'request' | 'r
   const refused = entitle(input, LOGIN_KINDS);
   if (refused !== null) return refused;
   const account = input.account!;
-  const canonicalized = canonicalizeBrowserLogin({ origin: input.origin, allowedOrigins: account.allowedOrigins, sha256: input.sha256 });
+  const { caller } = input;
+  const canonicalized = canonicalizeBrowserLogin({
+    origin: input.origin,
+    allowedOrigins: account.allowedOrigins,
+    run: { human: caller.actingHumanUserId, agentPageId: caller.agentPageId, conversationId: caller.conversationId },
+    sha256: input.sha256,
+  });
   if (!canonicalized.ok) return canonicalized.reason === 'origin_not_allowed' ? { ok: false, reason: 'destination_denied', rule: 'origin_not_allowed' } : { ok: false, reason: 'request_refused', rule: 'malformed' };
   return issue(input, account, canonicalized.canonical);
 }

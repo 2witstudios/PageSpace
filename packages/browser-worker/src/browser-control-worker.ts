@@ -50,7 +50,7 @@ import { reduceHumanControlMode, type HumanControlEvent, type HumanControlTransi
 import { createBrowserDriver, type BrowserDriver, type BrowserDriverOptions } from './browser-driver-client.ts';
 import { startBrowserEgressProxy, type BrowserEgressProxy, type BrowserEgressProxyOptions } from './browser-egress-proxy-adapter.ts';
 import { generateFillKey, openFill, type FillPayload, type FillSealKey } from '@pagespace/lib/agent-accounts/password/fill-seal';
-import { fillKnownValues, redactFillSecrets } from '@pagespace/lib/agent-accounts/password/redact-fill-secrets';
+import { fillKnownValues, redactFillSecrets, trimTruncatedTail } from '@pagespace/lib/agent-accounts/password/redact-fill-secrets';
 
 export type WorkerAudit = {
   readonly mode: HumanControlState;
@@ -210,8 +210,12 @@ export const startBrowserControlWorker = async ({
     }
     counters.agentResultsReleased += 1;
     if (mode.state !== 'agent-control') counters.agentResultsReleasedOutsideAgentControl += 1;
-    const scrubbed = redactFillSecrets({ value: response, knownValues: filledValues.flat(), skipKeys: ['base64'] });
-    if (scrubbed.redacted) counters.loginEchoesRedacted += 1;
+    const knownValues = filledValues.flat();
+    // A snapshot cut at its bound may end in the start of a filled value: drop that tail before scrubbing whole values.
+    const tail = response.ok && response.result.kind === 'read' && response.result.truncated ? trimTruncatedTail({ text: response.result.snapshot, knownValues }) : null;
+    const untailed: BrowserControlResponse = tail !== null && tail.redacted && response.ok && response.result.kind === 'read' ? { ok: true, result: { ...response.result, snapshot: tail.text } } : response;
+    const scrubbed = redactFillSecrets({ value: untailed, knownValues, skipKeys: ['base64'] });
+    if (scrubbed.redacted || tail?.redacted === true) counters.loginEchoesRedacted += 1;
     return scrubbed.value;
   };
 

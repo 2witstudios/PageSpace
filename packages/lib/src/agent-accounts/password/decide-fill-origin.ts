@@ -14,9 +14,11 @@
  *   approved this login for); later steps may continue on any of the
  *   account's origins (a sign-in that moves from `example.com` to
  *   `login.example.com`, both pinned);
- * - the form the password would be submitted with must post to one of the
- *   allowed origins too: a form on an allowed page whose `action` points
- *   elsewhere would hand the password to that elsewhere on submit.
+ * - every place the field's form could submit to must be one of the allowed
+ *   origins too: its `action` and each submit control's `formaction`,
+ *   resolved against the document's base URL (`<base href>`) as a browser
+ *   resolves them. A form on an allowed page that posts elsewhere would hand
+ *   the password to that elsewhere on submit.
  */
 import type { CanonicalOrigin } from '../canonical-request';
 import { canonicalOriginOf } from '../normalize-origin';
@@ -27,37 +29,47 @@ export type FillOriginRefusal = 'page_origin_not_allowed' | 'page_origin_not_app
 
 export type FillOriginVerdict = { readonly fill: true; readonly origin: CanonicalOrigin } | { readonly fill: false; readonly reason: FillOriginRefusal };
 
-const originOf = (raw: string, base?: string): CanonicalOrigin | null => {
-  let url: URL;
+const parse = (raw: string, base?: string): URL | null => {
   try {
-    url = base === undefined ? new URL(raw) : new URL(raw, base);
+    return base === undefined ? new URL(raw) : new URL(raw, base);
   } catch {
     return null;
   }
+};
+
+const originOf = (url: URL | null): CanonicalOrigin | null => {
+  if (url === null) return null;
   const verdict = canonicalOriginOf(url);
   return verdict.ok ? verdict.origin : null;
 };
 
 export function decideFillOrigin({
   pageUrl,
-  formAction,
+  baseHref,
+  formTargets,
   approvedOrigin,
   allowedOrigins,
   step,
 }: {
   /** The page's top-level URL at this moment. */
   readonly pageUrl: string;
-  /** The `action` attribute of the form the field belongs to; null when there is no form or no attribute. */
-  readonly formAction: string | null;
+  /** The document's `<base href>`, or null. */
+  readonly baseHref: string | null;
+  /** The field's form's `action` and its submit controls' `formaction`s, as written; `[]` with no form. */
+  readonly formTargets: readonly string[];
   readonly approvedOrigin: string;
   readonly allowedOrigins: readonly string[];
   readonly step: FillStep;
 }): FillOriginVerdict {
-  const origin = originOf(pageUrl);
-  if (origin === null || !allowedOrigins.includes(origin)) return { fill: false, reason: 'page_origin_not_allowed' };
+  const page = parse(pageUrl);
+  const origin = originOf(page);
+  if (page === null || origin === null || !allowedOrigins.includes(origin)) return { fill: false, reason: 'page_origin_not_allowed' };
   if (step === 'first' && origin !== approvedOrigin) return { fill: false, reason: 'page_origin_not_approved' };
-  if (formAction !== null && formAction.trim() !== '') {
-    const target = originOf(formAction.trim(), pageUrl);
+  const base = baseHref === null || baseHref.trim() === '' ? page : parse(baseHref.trim(), page.href);
+  for (const raw of formTargets) {
+    // An empty target submits to the document itself, whose origin is checked above.
+    if (raw.trim() === '') continue;
+    const target = base === null ? null : originOf(parse(raw.trim(), base.href));
     if (target === null || !allowedOrigins.includes(target)) return { fill: false, reason: 'form_target_not_allowed' };
   }
   return { fill: true, origin };

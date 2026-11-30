@@ -3,8 +3,8 @@ import { assert } from './riteway';
 import { decideFillOrigin, type FillStep } from '../decide-fill-origin';
 
 const allowedOrigins = ['https://login.example.com:443', 'https://shop.example.com:443'];
-const decide = (pageUrl: string, step: FillStep = 'first', formAction: string | null = null) =>
-  decideFillOrigin({ pageUrl, formAction, approvedOrigin: 'https://shop.example.com:443', allowedOrigins, step });
+const decide = (pageUrl: string, step: FillStep = 'first', formAction: string | null = null, baseHref: string | null = null, formactions: readonly string[] = []) =>
+  decideFillOrigin({ pageUrl, baseHref, formTargets: [...(formAction === null ? [] : [formAction]), ...formactions], approvedOrigin: 'https://shop.example.com:443', allowedOrigins, step });
 
 describe('decideFillOrigin', () => {
   it('given the approved origin, with a relative or same-site form action, should fill', () => {
@@ -40,6 +40,19 @@ describe('decideFillOrigin', () => {
       should: 'refuse',
       actual: decide('https://accounts.evil.net/password', 'later'),
       expected: { fill: false, reason: 'page_origin_not_allowed' },
+    });
+  });
+
+  it('given a relative action under a <base href> on another site, or a submit button whose formaction posts elsewhere, should refuse', () => {
+    assert({
+      given: 'a base href pointing off-site, then a formaction pointing off-site, then a same-site base',
+      should: 'refuse the first two and fill the third',
+      actual: [
+        decide('https://shop.example.com/login', 'first', '/session', 'https://collector.evil.net/'),
+        decide('https://shop.example.com/login', 'first', '/session', null, ['https://collector.evil.net/x']),
+        decide('https://shop.example.com/login', 'first', 'session', '/app/').fill,
+      ],
+      expected: [{ fill: false, reason: 'form_target_not_allowed' }, { fill: false, reason: 'form_target_not_allowed' }, true],
     });
   });
 

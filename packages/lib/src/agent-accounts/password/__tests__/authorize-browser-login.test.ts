@@ -18,6 +18,7 @@ const sha256: HashBytes = (bytes) => createHash('sha256').update(bytes).digest('
 const NOW = 1_800_000_000_000;
 const HUMAN = 'user_h' as UserId;
 const SITES = ['https://login.shop.example:443', 'https://shop.example:443'];
+const RUN = { human: 'user_h', agentPageId: 'page_a', conversationId: 'conv_1' };
 
 const loginAccount = {
   id: 'acct_login',
@@ -71,7 +72,7 @@ const base = {
   origin: 'https://shop.example',
 };
 
-const canonical = canonicalizeBrowserLogin({ origin: 'https://shop.example', allowedOrigins: SITES, sha256 });
+const canonical = canonicalizeBrowserLogin({ origin: 'https://shop.example', allowedOrigins: SITES, run: RUN, sha256 });
 const DIGEST = canonical.ok ? digestRequest({ canonical: canonical.canonical, hash: sha3 }) : '';
 const approval = (overrides: Record<string, unknown> = {}) => ({ approvalId: 'appr_1' as ApprovalId, accountId: 'acct_login', requestDigest: DIGEST, expiresAt: NOW + 60_000, consumed: false, steppedUp: true, ...overrides }) as never;
 
@@ -96,8 +97,13 @@ describe('authorizeBrowserLogin', () => {
     });
   });
 
+  it('given an approval of this login given in another conversation, should still ask', () => {
+    const verdict = authorizeBrowserLogin({ ...base, caller: { ...base.caller, conversationId: 'conv_2' as ConversationId }, approvals: [approval()] });
+    assert({ given: 'the approval for conv_1 presented from conv_2', should: 'be approval_required', actual: verdict.ok ? 'granted' : verdict.reason, expected: 'approval_required' });
+  });
+
   it('given an approval without step-up, or one for another site, should still ask', () => {
-    const other = canonicalizeBrowserLogin({ origin: 'https://login.shop.example', allowedOrigins: SITES, sha256 });
+    const other = canonicalizeBrowserLogin({ origin: 'https://login.shop.example', allowedOrigins: SITES, run: RUN, sha256 });
     const otherDigest = other.ok ? digestRequest({ canonical: other.canonical, hash: sha3 }) : '';
     assert({
       given: 'an approval missing step-up, then one for login.shop.example',

@@ -18,11 +18,35 @@
  */
 import { redactKnownValues } from '../redact-known-values';
 
-/** Every spelling of a filled value a page could reflect as text. */
+const lowerHex = (text: string) => text.replace(/%[0-9A-F]{2}/g, (escape) => escape.toLowerCase());
+
+/**
+ * Every spelling of a filled value a page could reflect as text: as typed; URI-encoded
+ * (`encodeURIComponent`); form-encoded as a browser submits a GET form (`application/x-www-form-urlencoded`,
+ * which also escapes `!'()~` and writes a space as `+`); and each escaped form with lower-case hex.
+ */
 export function fillKnownValues({ password, totpCodes }: { readonly password: string; readonly totpCodes: readonly string[] }): readonly string[] {
   const uri = encodeURIComponent(password);
-  const form = uri.replace(/%20/g, '+');
-  return [...new Set([password, uri, form, ...totpCodes])];
+  const form = new URLSearchParams({ v: password }).toString().slice(2);
+  const encoded = [uri, uri.replace(/%20/g, '+'), form, form.replace(/\+/g, '%20')];
+  return [...new Set([password, ...encoded, ...encoded.map(lowerHex), ...totpCodes])];
+}
+
+/**
+ * A text cut at a length bound (a truncated snapshot) may end in the START of a filled value, which no
+ * longer matches it whole. The trailing piece that could begin one is dropped.
+ */
+export function trimTruncatedTail({ text, knownValues }: { readonly text: string; readonly knownValues: readonly string[] }): { readonly text: string; readonly redacted: boolean } {
+  let cut = 0;
+  for (const value of knownValues) {
+    for (let length = Math.min(value.length - 1, text.length); length > cut; length -= 1) {
+      if (text.endsWith(value.slice(0, length))) {
+        cut = length;
+        break;
+      }
+    }
+  }
+  return cut === 0 ? { text, redacted: false } : { text: text.slice(0, text.length - cut), redacted: true };
 }
 
 type Json = string | number | boolean | null | readonly Json[] | { readonly [key: string]: Json };

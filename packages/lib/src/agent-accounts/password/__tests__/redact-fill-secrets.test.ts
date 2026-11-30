@@ -1,6 +1,6 @@
 import { describe, it } from 'vitest';
 import { assert } from './riteway';
-import { fillKnownValues, redactFillSecrets } from '../redact-fill-secrets';
+import { fillKnownValues, redactFillSecrets, trimTruncatedTail } from '../redact-fill-secrets';
 
 const knownValues = fillKnownValues({ password: 'p@ss word!', totpCodes: ['492039'] });
 
@@ -31,6 +31,27 @@ describe('redactFillSecrets', () => {
           },
         },
       },
+    });
+  });
+
+  it('given a password with characters only form encoding escapes, should scrub the spelling a GET form submits', () => {
+    const password = "Hunter2!(x)~*'";
+    const submitted = new URLSearchParams({ password }).toString();
+    const known = fillKnownValues({ password, totpCodes: [] });
+    assert({
+      given: `a URL carrying ${submitted}, upper- and lower-case hex`,
+      should: 'scrub both',
+      actual: [submitted, submitted.replace(/%[0-9A-F]{2}/g, (escape) => escape.toLowerCase())].map((query) => redactFillSecrets({ value: `https://shop.example/welcome?${query}`, knownValues: known }).value),
+      expected: ['https://shop.example/welcome?password=[redacted]', 'https://shop.example/welcome?password=[redacted]'],
+    });
+  });
+
+  it('given a truncated text that ends in the start of a filled value, should drop that tail', () => {
+    assert({
+      given: 'a snapshot cut inside the password, and one cut elsewhere',
+      should: 'trim the partial password, leave the other alone',
+      actual: [trimTruncatedTail({ text: '- text: you typed p@ss wo', knownValues }), trimTruncatedTail({ text: '- text: hello', knownValues })],
+      expected: [{ text: '- text: you typed ', redacted: true }, { text: '- text: hello', redacted: false }],
     });
   });
 

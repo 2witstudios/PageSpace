@@ -22,14 +22,16 @@
  *  - A website login (`login`, slice 4) is found by the driver's OWN fixed
  *    selectors in the MAIN frame only (a login form inside an iframe is
  *    another document, possibly another site's) and typed through element
- *    HANDLES: a handle belongs to one document, so if the page navigates
- *    between the origin check and the keystrokes, the fill fails instead of
- *    landing in the next page's field. Before every field and before
- *    submitting, `decideFillOrigin` is asked about the page's CURRENT
- *    top-level URL and the field's form target.
+ *    HANDLES. Playwright's `fill` selects the handle's field and then types
+ *    through the PAGE's keyboard, so while a field is typed every main-frame
+ *    navigation is aborted (`page.route`), and afterwards the value must be
+ *    in that very field on a page still on the account's sites — anything
+ *    else stops the login. Before every field and before submitting,
+ *    `decideFillOrigin` is asked about the page's CURRENT top-level URL and
+ *    every place the field's form could submit to.
  */
 import { rm } from 'node:fs/promises';
-import { chromium, type BrowserContext, type ElementHandle, type Page } from 'playwright-core';
+import { chromium, type BrowserContext, type ElementHandle, type Page, type Route } from 'playwright-core';
 import type { BrowserControlResponse, BrowserOperation, BrowserOperationResult, LoginFilled, PageSummary } from './browser-operation.ts';
 import { decideFillOrigin, type FillOriginRefusal, type FillStep } from '@pagespace/lib/agent-accounts/password/decide-fill-origin';
 import { codeAt, type TotpCode } from '@pagespace/lib/agent-accounts/password/totp';
@@ -268,20 +270,56 @@ export const createBrowserDriver = async ({
     const filled = { username: false, password: false, totp: false };
     const done = async (): Promise<BrowserControlResponse> => ok({ kind: 'login', page: await summarize(page), filled: { ...filled } satisfies LoginFilled });
 
-    /** May this field be typed into right now? Main frame only; the page's current origin and the field's form target. */
+    /** A CSS attribute value, quoted. */
+    const quoted = (value: string) => `"${value.replace(/["\\]/g, (char) => `\\${char}`)}"`;
+
+    /** The form a field submits with: the one its `form` attribute names, or the one it sits in. */
+    const formOf = async (field: ElementHandle): Promise<ElementHandle | null> => {
+      const formId = await field.getAttribute('form');
+      if (formId !== null && formId !== '') return page.mainFrame().$(`form[id=${quoted(formId)}]`);
+      return field.$('xpath=ancestor::form[1]');
+    };
+
+    /** Every place a form could submit to: its `action`, and each submit control's `formaction` (inside it or tied to it by `form=`). */
+    const targetsOf = async (form: ElementHandle | null): Promise<readonly string[]> => {
+      if (form === null) return [];
+      const action = (await form.getAttribute('action')) ?? '';
+      const formId = await form.getAttribute('id');
+      const tied = formId === null || formId === '' ? [] : await page.mainFrame().$$(`[form=${quoted(formId)}][formaction]`);
+      const controls = [...(await form.$$('[formaction]')), ...tied];
+      const formactions = await Promise.all(controls.map((control) => control.getAttribute('formaction')));
+      return [action, ...formactions.filter((target): target is string => target !== null)];
+    };
+
+    /** May this field be typed into right now? Main frame only; the page's current origin and the field's form targets. */
     const admits = async (field: ElementHandle, step: FillStep): Promise<BrowserControlResponse | null> => {
       if ((await field.ownerFrame()) !== page.mainFrame()) return refused('origin-not-allowed', ORIGIN_DETAIL.page_origin_not_allowed);
-      const form = await field.$('xpath=ancestor::form[1]');
-      const formAction = form === null ? null : await form.getAttribute('action');
-      const verdict = decideFillOrigin({ pageUrl: page.url(), formAction, approvedOrigin: fill.origin, allowedOrigins: fill.allowedOrigins, step });
+      const base = await page.mainFrame().$('base[href]');
+      const baseHref = base === null ? null : await base.getAttribute('href');
+      const verdict = decideFillOrigin({ pageUrl: page.url(), baseHref, formTargets: await targetsOf(await formOf(field)), approvedOrigin: fill.origin, allowedOrigins: fill.allowedOrigins, step });
       return verdict.fill ? null : refused('origin-not-allowed', ORIGIN_DETAIL[verdict.reason]);
     };
 
-    const typeInto = async (field: ElementHandle, value: string, step: FillStep): Promise<BrowserControlResponse | null> => {
+    /** While a value is typed, the page stays put: a main-frame navigation is aborted, so keystrokes cannot follow it. */
+    const holdingNavigation = async (work: () => Promise<void>): Promise<void> => {
+      const hold = (route: Route) => (route.request().isNavigationRequest() && route.request().frame() === page.mainFrame() ? route.abort() : route.fallback());
+      await page.route('**/*', hold);
+      try {
+        await work();
+      } finally {
+        await page.unroute('**/*', hold).catch(() => undefined);
+      }
+    };
+
+    const typeInto = async (field: ElementHandle, value: string, step: FillStep, secret: boolean): Promise<BrowserControlResponse | null> => {
       const refusal = await admits(field, step);
       if (refusal !== null) return refusal;
-      await field.fill(value, { timeout: ACTION_TIMEOUT_MS });
-      return null;
+      await holdingNavigation(() => field.fill(value, { timeout: ACTION_TIMEOUT_MS }));
+      // A secret must have landed in THIS field, on a page still on the account's sites; anything else stops here.
+      const landed = !secret || (await field.inputValue({ timeout: ACTION_TIMEOUT_MS }).then((typed) => typed === value, () => false));
+      const still = await admits(field, step);
+      if (still !== null) return still;
+      return landed ? null : refused('origin-not-allowed', 'The page changed while the login was being typed, so it was stopped.');
     };
 
     const submit = async (field: ElementHandle): Promise<BrowserControlResponse | null> => {
@@ -303,7 +341,7 @@ export const createBrowserDriver = async ({
         // A two-step sign-in: the username first, then the password on the next page.
         const username = await findField(page, USERNAME_SELECTORS);
         if (username === null) return refused('login-form-not-found', 'No sign-in form is on this page.');
-        const typed = (await typeInto(username, fill.username, 'first')) ?? (await submit(username));
+        const typed = (await typeInto(username, fill.username, 'first', false)) ?? (await submit(username));
         if (typed !== null) return typed;
         filled.username = true;
         password = await waitForField(PASSWORD_SELECTOR);
@@ -312,13 +350,13 @@ export const createBrowserDriver = async ({
         const form = await password.$('xpath=ancestor::form[1]');
         const username = (form === null ? null : await findField(page, USERNAME_SELECTORS, form)) ?? (await findField(page, USERNAME_SELECTORS));
         if (username !== null) {
-          const typed = await typeInto(username, fill.username, 'first');
+          const typed = await typeInto(username, fill.username, 'first', false);
           if (typed !== null) return typed;
           filled.username = true;
         }
       }
       // The password's own first check is the approved origin unless a username step already moved on.
-      const typed = (await typeInto(password, fill.password, filled.username ? 'later' : 'first')) ?? (await submit(password));
+      const typed = (await typeInto(password, fill.password, filled.username ? 'later' : 'first', true)) ?? (await submit(password));
       if (typed !== null) return typed;
       filled.password = true;
 
@@ -326,14 +364,15 @@ export const createBrowserDriver = async ({
         const codeField = await waitForField(TOTP_SELECTOR);
         const code = codeAt({ codes: fill.totp, now: fill.clock() });
         if (codeField !== null && code !== null) {
-          const entered = (await typeInto(codeField, code, 'later')) ?? (await submit(codeField));
+          const entered = (await typeInto(codeField, code, 'later', true)) ?? (await submit(codeField));
           if (entered !== null) return entered;
           filled.totp = true;
         }
       }
       return await done();
-    } catch (error) {
-      return refused('operation-failed', errorText(error));
+    } catch {
+      // Never the error's text: Playwright's messages quote the call, and the call carries the value typed.
+      return refused('operation-failed', 'The login did not complete; the page may have changed.');
     }
   };
 

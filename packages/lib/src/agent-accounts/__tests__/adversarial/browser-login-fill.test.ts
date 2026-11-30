@@ -18,15 +18,15 @@ const CODE = '839201';
 describe('adversarial: browser-login-fill', () => {
   it('given a fill on a page outside the account’s sites (a lookalike host, another port, plain http), should refuse every one', () => {
     const pages = ['https://shop.example.evil.net/login', 'https://shop.example:8443/login', 'http://shop.example/login', 'https://xn--shp-mna.example/login'];
-    expect(pages.map((pageUrl) => decideFillOrigin({ pageUrl, formAction: null, approvedOrigin: SITES[0]!, allowedOrigins: SITES, step: 'first' }).fill)).toEqual([false, false, false, false]);
+    expect(pages.map((pageUrl) => decideFillOrigin({ pageUrl, baseHref: null, formTargets: [], approvedOrigin: SITES[0]!, allowedOrigins: SITES, step: 'first' }).fill)).toEqual([false, false, false, false]);
   });
 
   it('given a cross-origin redirect after the username step, should refuse to type the password on the page it lands on', () => {
-    expect(decideFillOrigin({ pageUrl: 'https://idp.evil.net/password', formAction: null, approvedOrigin: SITES[0]!, allowedOrigins: SITES, step: 'later' })).toEqual({ fill: false, reason: 'page_origin_not_allowed' });
+    expect(decideFillOrigin({ pageUrl: 'https://idp.evil.net/password', baseHref: null, formTargets: [], approvedOrigin: SITES[0]!, allowedOrigins: SITES, step: 'later' })).toEqual({ fill: false, reason: 'page_origin_not_allowed' });
   });
 
   it('given an allowed page with an injected form that posts elsewhere, should refuse (the password would be submitted to that elsewhere)', () => {
-    expect(decideFillOrigin({ pageUrl: 'https://shop.example/login', formAction: '//collector.evil.net/x', approvedOrigin: SITES[0]!, allowedOrigins: SITES, step: 'first' })).toEqual({ fill: false, reason: 'form_target_not_allowed' });
+    expect(decideFillOrigin({ pageUrl: 'https://shop.example/login', baseHref: null, formTargets: ['//collector.evil.net/x'], approvedOrigin: SITES[0]!, allowedOrigins: SITES, step: 'first' })).toEqual({ fill: false, reason: 'form_target_not_allowed' });
   });
 
   it('given a page that reflects the filled password and code into the URL, title and text, should release none of it to the agent', () => {

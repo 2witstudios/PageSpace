@@ -112,7 +112,8 @@ export function createBrowserFillExecutor(deps: BrowserFillExecutorDeps): Browse
       const plane = row === null || identityBase === null ? null : await planeFacts(row, identityBase);
 
       // The plane's stored sites, never the main-DB row's.
-      const canonicalized = canonicalizeBrowserLogin({ origin, allowedOrigins: plane?.allowedOrigins ?? [], sha256: deps.sha256 });
+      // The run the login is for: the verifier below holds the grant to these same principals.
+      const canonicalized = canonicalizeBrowserLogin({ origin, allowedOrigins: plane?.allowedOrigins ?? [], run: { human: run.human.userId, agentPageId: run.agentPageId, conversationId: run.conversationId }, sha256: deps.sha256 });
       if (!canonicalized.ok) return deny(claim, 'digest_mismatch', now);
       const canonical = canonicalized.canonical;
 
