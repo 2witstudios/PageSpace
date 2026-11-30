@@ -12,7 +12,7 @@
  * counted as failed and retried on the next run; nothing here throws.
  */
 import type { StoreAdapter } from '../store/store-adapter';
-import type { AccountId, TenantId } from '@pagespace/db/schema/agent-accounts';
+import type { AccountId, AgentAccountRecord, TenantId } from '@pagespace/db/schema/agent-accounts';
 import type { PlaneMetadataRepository } from '../store/plane-metadata-repository';
 import type { TenantProvisioner } from '../store/infisical-tenant-provisioner-client';
 import type { AgentAccountRepository } from '../agent-account-repository';
@@ -81,23 +81,37 @@ export async function sweepAbandonedModelKeys({
   readonly store: Pick<StoreAdapter, 'delete'>;
   readonly now: () => number;
 }): Promise<{ readonly scanned: number; readonly erased: number; readonly failed: number }> {
-  let rows: Awaited<ReturnType<AgentAccountRepository['listUnactivated']>>;
-  try {
-    rows = await accounts.listUnactivated({ providerSlug: MODEL_KEY_PROVIDER_SLUG, createdBefore: now() - ORPHAN_GRACE_MS, limit: PAGE_SIZE });
-  } catch {
-    return { scanned: 0, erased: 0, failed: 1 };
-  }
+  const createdBefore = now() - ORPHAN_GRACE_MS;
+  let scanned = 0;
   let erased = 0;
   let failed = 0;
-  for (const row of rows) {
+  // Paged past every row, so rows that keep failing never keep the sweep from the ones after them.
+  let after: Parameters<AgentAccountRepository['listUnactivated']>[0]['after'] = null;
+  for (;;) {
+    let rows: Awaited<ReturnType<AgentAccountRepository['listUnactivated']>>;
+    try {
+      rows = await accounts.listUnactivated({ providerSlug: MODEL_KEY_PROVIDER_SLUG, createdBefore, after, limit: PAGE_SIZE });
+    } catch {
+      failed += 1;
+      break;
+    }
+    scanned += rows.length;
+    for (const row of rows) {
+      if (await eraseAbandoned(row)) erased += 1;
+      else failed += 1;
+    }
+    if (rows.length < PAGE_SIZE) break;
+    const last = rows[rows.length - 1]!;
+    after = { createdAt: last.createdAt, id: last.id };
+  }
+  return { scanned, erased, failed };
+
+  async function eraseAbandoned(row: AgentAccountRecord): Promise<boolean> {
     // The row's ids are the plane's: a model key's ref is exactly its row.
     const ref = { tenantId: row.tenantId as TenantId, accountId: row.id as AccountId, kind: row.kind };
     const tenant = await provisioner.identityOf(ref.tenantId).catch(() => null);
     const deleted = tenant === null ? null : await store.delete({ ref, identity: { tenantId: ref.tenantId, identityId: tenant.identityId, channel: 'manage', blastRadius: 'tenant' }, upstream: 'not_attempted' }).catch(() => null);
     const gone = deleted !== null && (deleted.ok || deleted.reason === 'not_found');
-    const removed = gone && (await accounts.remove(row.id).then(() => true, () => false));
-    if (removed) erased += 1;
-    else failed += 1;
+    return gone && accounts.remove(row.id).then(() => true, () => false);
   }
-  return { scanned: rows.length, erased, failed };
 }

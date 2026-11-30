@@ -144,9 +144,12 @@ describe('createAgentAccountRepository — against the real database', () => {
     const otherProvider = await repo.insert({ draft, owner: { kind: 'user', userId: owner }, tenantId, approvalPolicy: null });
     await db.update(agentAccounts).set({ createdAt: new Date(Date.now() - 3 * 3_600_000) }).where(eq(agentAccounts.id, otherProvider.id));
     const mine = new Set([older, old, fresh, activated, revoked, otherProvider.id]);
-    const listed = (await repo.listUnactivated({ providerSlug: 'openrouter-model-key', createdBefore: Date.now() - 3_600_000, limit: 10_000 })).map((row) => row.id).filter((id) => mine.has(id));
+    const cutoff = Date.now() - 3_600_000;
+    const listed = (await repo.listUnactivated({ providerSlug: 'openrouter-model-key', createdBefore: cutoff, after: null, limit: 10_000 })).map((row) => row.id).filter((id) => mine.has(id));
+    const [olderRow] = await db.select().from(agentAccounts).where(eq(agentAccounts.id, older));
+    const pastOlder = (await repo.listUnactivated({ providerSlug: 'openrouter-model-key', createdBefore: cutoff, after: { createdAt: olderRow!.createdAt, id: older }, limit: 10_000 })).map((row) => row.id).filter((id) => mine.has(id));
     await db.delete(users).where(eq(users.id, owner));
-    expect(listed).toEqual([older, old]);
+    expect({ listed, pastOlder }).toEqual({ listed: [older, old], pastOlder: [old] });
   });
 
   it('given the owning user deleted, should cascade the accounts away', async () => {

@@ -12,16 +12,24 @@ import { MODEL_KEY_PROVIDER_SLUG } from '../inference/model-key';
 
 const NOW = 50_000_000;
 
-const row = (id: string, tenantId = 'tenant_1') => ({ id, tenantId, kind: 'api_key' }) as unknown as AgentAccountRecord;
+const row = (id: string, tenantId = 'tenant_1', createdAt = 1_000) => ({ id, tenantId, kind: 'api_key', createdAt: new Date(createdAt) }) as unknown as AgentAccountRecord;
+
+type Cursor = { readonly createdAt: Date; readonly id: string } | null;
+const pastCursor = (r: AgentAccountRecord, after: Cursor) =>
+  after === null || r.createdAt.getTime() > after.createdAt.getTime() || (r.createdAt.getTime() === after.createdAt.getTime() && r.id > after.id);
 
 function world({ rows, deleteAnswers = {}, tenants = ['tenant_1'] }: { rows: AgentAccountRecord[]; deleteAnswers?: Record<string, DeleteResult | 'throws'>; tenants?: string[] }) {
   const table = new Map(rows.map((r) => [r.id, r]));
   const listed: unknown[] = [];
   const deleted: DeleteInput[] = [];
   const accounts = {
-    listUnactivated: async (input: { providerSlug: string; createdBefore: number; limit: number }) => {
+    // Like the real query: oldest first, after the cursor, one page at a time.
+    listUnactivated: async (input: { providerSlug: string; createdBefore: number; after: Cursor; limit: number }) => {
       listed.push(input);
-      return [...table.values()];
+      return [...table.values()]
+        .filter((r) => pastCursor(r, input.after))
+        .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || (a.id < b.id ? -1 : 1))
+        .slice(0, input.limit);
     },
     remove: async (id: string) => void table.delete(id),
   };
@@ -51,7 +59,7 @@ describe('sweepAbandonedModelKeys', () => {
       rows: [...w.table.keys()],
     }).toEqual({
       result: { scanned: 1, erased: 1, failed: 0 },
-      listed: [{ providerSlug: MODEL_KEY_PROVIDER_SLUG, createdBefore: NOW - ORPHAN_GRACE_MS, limit: 200 }],
+      listed: [{ providerSlug: MODEL_KEY_PROVIDER_SLUG, createdBefore: NOW - ORPHAN_GRACE_MS, after: null, limit: 200 }],
       deleted: [{ ref: { tenantId: 'tenant_1', accountId: 'acct_1', kind: 'api_key' }, channel: 'manage', identityId: 'identity_tenant_1' }],
       rows: [],
     });
@@ -74,6 +82,18 @@ describe('sweepAbandonedModelKeys', () => {
     });
   });
 
+  it('given a full first page of rows that keep failing, should still reach and erase the row after them', async () => {
+    const stuck = Array.from({ length: 200 }, (_, i) => row(`stuck_${String(i).padStart(3, '0')}`, 'tenant_gone', 1_000));
+    const w = world({ rows: [...stuck, row('acct_later', 'tenant_1', 2_000)] });
+    const result = await w.sweep();
+    expect({ result, later: w.table.has('acct_later'), stuckKept: stuck.every((r) => w.table.has(r.id)), pages: w.listed.length }).toEqual({
+      result: { scanned: 201, erased: 1, failed: 200 },
+      later: false,
+      stuckKept: true,
+      pages: 2,
+    });
+  });
+
   it('given material the vault no longer holds, should remove the row', async () => {
     const w = world({ rows: [row('acct_1')], deleteAnswers: { acct_1: { ok: false, reason: 'not_found' } as DeleteResult } });
     expect([await w.sweep(), [...w.table.keys()]]).toEqual([{ scanned: 1, erased: 1, failed: 0 }, []]);
@@ -86,7 +106,7 @@ describe('sweepAbandonedModelKeys', () => {
 
   it('given the row removal failing after the material was deleted, should count it failed so the next run finishes it', async () => {
     const result = await sweepAbandonedModelKeys({
-      accounts: { listUnactivated: async () => [row('acct_1')], remove: async () => Promise.reject(new Error('db down')) },
+      accounts: { listUnactivated: async ({ after }) => (after === null ? [row('acct_1')] : []), remove: async () => Promise.reject(new Error('db down')) },
       provisioner: { identityOf: async () => ({ identityId: 'identity_tenant_1' }) as never },
       store: { delete: async () => ({ ok: true, removed: true, upstream: 'not_attempted' }) as DeleteResult },
       now: () => NOW,

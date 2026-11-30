@@ -742,6 +742,15 @@ describe('POST /api/ai/global/[id]/messages — usage logging durability (R4)', 
       expect([foreign.status, refused.status, vi.mocked(markManagedConversation).mock.calls.length]).toEqual([404, 402, 0]);
     });
 
+    it('a managed turn marks its conversation before it saves the message a side question could read', async () => {
+      const { markManagedConversation } = await import('@/lib/ai/core/model-key-source');
+      const { messageRepository } = await import('@/lib/repositories/message-repository');
+      await POST(makeRequest(), makeContext());
+      const [marked] = vi.mocked(markManagedConversation).mock.invocationCallOrder;
+      const [saved] = vi.mocked(messageRepository.saveGlobalMessage).mock.invocationCallOrder;
+      expect({ marked: marked !== undefined, saved: saved !== undefined, markedFirst: marked < saved }).toEqual({ marked: true, saved: true, markedFirst: true });
+    });
+
     it('a managed turn whose mark cannot be written stops before it saves anything or runs a model', async () => {
       const { markManagedConversation } = await import('@/lib/ai/core/model-key-source');
       const { messageRepository } = await import('@/lib/repositories/message-repository');
