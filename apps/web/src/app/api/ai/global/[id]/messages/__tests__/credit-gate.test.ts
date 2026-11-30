@@ -733,6 +733,15 @@ describe('POST /api/ai/global/[id]/messages — usage logging durability (R4)', 
       expect([response.status, ((await response.json()) as { code: string }).code, vi.mocked(createAIProvider).mock.calls.length]).toEqual([409, 'byok_key_mismatch', 0]);
     });
 
+    it('a managed turn on someone else\'s conversation id, or one the credit gate refuses, marks nothing', async () => {
+      const { markManagedConversation } = await import('@/lib/ai/core/model-key-source');
+      vi.mocked(resolveOrCreateConversation).mockRejectedValueOnce(new ConversationOwnershipError());
+      const foreign = await POST(makeRequest(), makeContext());
+      vi.mocked(canConsumeAI).mockResolvedValueOnce({ allowed: false, reason: 'out_of_credits' });
+      const refused = await POST(makeRequest(), makeContext());
+      expect([foreign.status, refused.status, vi.mocked(markManagedConversation).mock.calls.length]).toEqual([404, 402, 0]);
+    });
+
     it('a managed turn is gated and billed as managed', async () => {
       await POST(makeRequest(), makeContext());
       await captured.createUIMessageStreamOptions.execute?.({ write: vi.fn() });

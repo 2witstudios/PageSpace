@@ -8,22 +8,30 @@
  *   goes back to that run.
  * - Otherwise the call's own decision (`resolve`), refused (503) when the person's key cannot be used.
  *
- * A turn on PageSpace's key marks its conversation here (I10), before the turn saves anything.
+ * A turn on PageSpace's key marks its conversation with `markManagedTurn` (I10) — once the turn has proved the
+ * conversation is the caller's and passed its credit gate (a refused or foreign request marks nothing), and before it
+ * saves anything.
  */
 import type { NextResponse } from 'next/server';
 import { markManagedConversation, type ModelKeyDecision, type ModelKeySource } from '@/lib/ai/core/model-key-source';
+
+/** A turn's key, and whether the turn runs a model at all (a solo /help does not). */
+export type TurnKey = { readonly source: ModelKeySource; readonly runsModel: boolean };
 import { createByokKeyMismatchResponse, createByokUnavailableResponse } from '@/lib/ai/core/byok-responses';
 
 export async function decideTurnKey(input: {
   readonly soloHelp: boolean;
   readonly callerKeySource: ModelKeySource | undefined;
-  readonly conversationId: string | null | undefined;
   readonly resolve: () => Promise<ModelKeyDecision>;
-}): Promise<{ readonly source: ModelKeySource } | { readonly refusal: NextResponse }> {
-  if (input.soloHelp) return { source: 'managed' };
+}): Promise<TurnKey | { readonly refusal: NextResponse }> {
+  if (input.soloHelp) return { source: 'managed', runsModel: false };
   const decision: ModelKeyDecision = input.callerKeySource === 'managed' ? { source: 'managed' } : await input.resolve();
   if (decision.source === 'refused') return { refusal: createByokUnavailableResponse() };
   if (input.callerKeySource === 'user_key' && decision.source !== 'user_key') return { refusal: createByokKeyMismatchResponse() };
-  if (decision.source === 'managed') await markManagedConversation(input.conversationId);
-  return { source: decision.source };
+  return { source: decision.source, runsModel: true };
+}
+
+/** Mark a managed turn's conversation (I10): after its ownership and credit gate, before it saves anything. */
+export async function markManagedTurn(turnKey: TurnKey, conversationId: string | null | undefined): Promise<void> {
+  if (turnKey.runsModel && turnKey.source === 'managed') await markManagedConversation(conversationId);
 }

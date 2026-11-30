@@ -46,7 +46,7 @@ import { MAX_CHAT_INFLIGHT } from '@pagespace/lib/billing/credit-pricing';
 import { canConsumeAI } from '@pagespace/lib/billing/credit-gate';
 import { isMeteringExempt } from '@pagespace/lib/ai/model-defaults';
 import { resolveModelKeySource, type ModelKeySource } from '@/lib/ai/core/model-key-source';
-import { decideTurnKey } from './turn-key';
+import { decideTurnKey, markManagedTurn } from './turn-key';
 import { estimateChatHoldCentsForModel } from '@pagespace/lib/monitoring/chat-pricing';
 import { makeOnStepFinishHandler } from '@/lib/ai/core/step-finish-handler';
 import { releaseHold } from '@pagespace/lib/billing/credit-consume';
@@ -822,7 +822,6 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     const keyDecision = await decideTurnKey({
       soloHelp: isSoloHelpRequest,
       callerKeySource: ctx.callerKeySource,
-      conversationId,
       resolve: () => resolveModelKeySource({ userId: userId!, provider: gateProvider, driveId: page.driveId, contentDriveIds: memberContextDriveIds, conversationId }),
     });
     if ('refusal' in keyDecision) return keyDecision.refusal;
@@ -897,6 +896,9 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
       );
     }
     turnTimer.mark('conversation_ensured');
+    // BYOK (ADR 0009 I10): the caller may write this conversation (vetted above) and the gate admitted the turn: a
+    // managed turn marks it now, before its message is saved.
+    await markManagedTurn(keyDecision, conversationId);
 
     // Save user's message immediately to database (database-first approach)
     const userMessage = messages[messages.length - 1]; // Last message is the new user message

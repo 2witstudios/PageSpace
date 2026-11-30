@@ -36,7 +36,7 @@ import { UNGATED_TURN_CREDIT, personalTurnTiers, turnCreditAfterGate, type TurnC
 import { writeTurnPreamble } from './turn-preamble';
 import { isMeteringExempt } from '@pagespace/lib/ai/model-defaults';
 import { resolveModelKeySource, type ModelKeyDecision, type ModelKeySource } from '@/lib/ai/core/model-key-source';
-import { decideTurnKey } from './turn-key';
+import { decideTurnKey, markManagedTurn } from './turn-key';
 import { estimateChatHoldCentsForModel } from '@pagespace/lib/monitoring/chat-pricing';
 import { releaseHold } from '@pagespace/lib/billing/credit-consume';
 import { creditGateErrorResponse } from '@/lib/subscription/credit-gate-response';
@@ -411,6 +411,7 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
     /** What the gate reserved against, for the mid-stream ceiling below. */
     let availableBalanceCents: number | null = null;
     let assistantKey: ModelKeyDecision = { source: 'managed' };
+    let turnKey: Awaited<ReturnType<typeof decideTurnKey>> = { source: 'managed', runsModel: false };
     let gatePair: { provider: string; model: string } | null = null;
     {
       const [gateUser] = await db
@@ -446,14 +447,13 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
       credit = { spend: locationSpend };
       // BYOK (ADR 0009): decided ONCE, on the same resolved provider and drive the gate uses, and the conversation
       // the turn replays (turn-key.ts). A turn on the person's own OpenRouter key takes no credit hold and is never charged.
-      const turnKey = await decideTurnKey({
+      turnKey = await decideTurnKey({
         soloHelp: isSoloHelpRequest,
         callerKeySource: ctx.callerKeySource,
-        conversationId,
         resolve: () => resolveModelKeySource({ userId, provider: gateProvider, driveId: locationContext?.currentDrive?.id ?? null, conversationId }),
       });
       if ('refusal' in turnKey) return turnKey.refusal;
-      assistantKey = turnKey;
+      assistantKey = { source: turnKey.source };
       assistantKeySource = assistantKey.source;
       if (!isMeteringExempt(gateProvider) && assistantKeySource !== 'user_key' && !isSoloHelpRequest) {
         const creditGate = await canConsumeAI(userId, personalTurnTiers(gateUser?.subscriptionTier).gate, {
@@ -499,6 +499,9 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
       }
       throw e;
     }
+    // BYOK (ADR 0009 I10): the conversation is the caller's and the gate admitted the turn: a managed turn marks it now,
+    // before its message is saved.
+    if (!('refusal' in turnKey)) await markManagedTurn(turnKey, conversation.id);
 
     // Process @mentions in the user's message
     let mentionSystemPrompt = '';
