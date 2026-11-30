@@ -311,7 +311,7 @@ async function startPlane({ isPublic = () => true, wrapAudit = (r: AgentAccountA
     rotationGraceMs: 300_000,
   });
   const server = createHttpServer(
-    createPlaneRequestHandler({ secret: SECRET, store, usage, oauth: { endpoints, clientFor, network }, ssh: { client: sshClient, executor: sshExecutor }, inference, browser: { executor: browserFill }, provisioner, executor, hmac: (key, text) => createHmac('sha256', key).update(text).digest('hex'), sha256: (bytes) => createHash('sha256').update(bytes).digest('hex'), now: () => Date.now() }),
+    createPlaneRequestHandler({ secret: SECRET, store, usage, oauth: { endpoints, clientFor, network }, ssh: { client: sshClient, executor: sshExecutor }, inference, browser: { executor: browserFill }, provisioner, executor, modelKeyCleanup: createModelKeyCleanupRepository({ db }), hmac: (key, text) => createHmac('sha256', key).update(text).digest('hex'), sha256: (bytes) => createHash('sha256').update(bytes).digest('hex'), now: () => Date.now() }),
   );
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
   planes.push(server);
