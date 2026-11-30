@@ -57,6 +57,8 @@ export interface SpawnedChild {
   stderr: Readable | null;
   on(event: 'error', listener: (error: Error) => void): unknown;
   on(event: 'close', listener: (code: number | null, signal: NodeJS.Signals | null) => void): unknown;
+  /** The PROCESS ended (its pipes may stay open, held by a descendant). */
+  on(event: 'exit', listener: (code: number | null, signal: NodeJS.Signals | null) => void): unknown;
 }
 
 export interface SpawnOptionsUsed {
@@ -213,9 +215,20 @@ function collect(stream: Readable | null, budget: { remaining: number; truncated
 }
 
 export function createExecRunner(deps: ExecRunnerDeps): ExecRunner {
-  /** Live pid → what to do once it has been killed (arm the grace timer of its run). */
+  /**
+   * Killable pid → its run's "arm the grace timer". On Windows an entry is
+   * dropped the moment the child EXITS: the pid then belongs to nobody, the
+   * OS may hand it to an unrelated process, and `taskkill /T /F` on it would
+   * end that process's whole tree (CodeRabbit on #3057). On POSIX the entry
+   * stays until the run ends — the kill there targets the process GROUP,
+   * which outlives its leader while any member holds it and cannot be
+   * reused until it is empty.
+   */
   const live = new Map<number, () => void>();
+  /** Every in-flight run's "arm the grace timer", killable or not — Stop completes them all. */
+  const runs = new Set<() => void>();
   const graceMs = deps.killGraceMs ?? KILL_GRACE_MS;
+  const windows = deps.resolver.platform === 'win32';
 
   const kill = (pid: number) => {
     try {
@@ -234,6 +247,8 @@ export function createExecRunner(deps: ExecRunnerDeps): ExecRunner {
         kill(pid);
         killed += 1;
       }
+      // A run whose child already exited (Windows) has nothing left to signal, but may still be held open by its pipes.
+      for (const armGrace of [...runs]) armGrace();
       return killed;
     },
     async run(request) {
@@ -248,7 +263,6 @@ export function createExecRunner(deps: ExecRunnerDeps): ExecRunner {
         return { exitCode: EXIT_NOT_FOUND, stdout: Buffer.alloc(0), stderr: Buffer.from(`command not found: ${request.cmd}\n`), truncated: false, timedOut: false };
       }
 
-      const windows = deps.resolver.platform === 'win32';
       const cwd = platformPaths(deps.resolver.platform).toNative(request.cwd);
       const env: Record<string, string> = windows ? windowsChildEnv(request.env, deps.resolver.env, enhancedPath(deps.resolver)) : { ...request.env, PATH: enhancedPath(deps.resolver) };
       const base = { cwd, env, detached: !windows, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true } as const;
@@ -263,12 +277,19 @@ export function createExecRunner(deps: ExecRunnerDeps): ExecRunner {
         if (graceTimer === undefined) graceTimer = setTimeout(() => forceClose(), graceMs);
       };
       if (pid !== undefined) live.set(pid, afterKill);
+      runs.add(afterKill);
+      child.on('exit', () => {
+        // Windows: the pid is no longer ours — never signal it again (POSIX keeps the group; see `live`).
+        if (windows && pid !== undefined && live.get(pid) === afterKill) live.delete(pid);
+      });
 
       const budget = { remaining: request.maxBytes, truncated: false };
       let timedOut = false;
       const timer = setTimeout(() => {
         timedOut = true;
-        if (pid !== undefined) kill(pid);
+        // Signal only a pid that is still this run's; an exited Windows child is not, so just complete within the grace.
+        if (pid !== undefined && live.get(pid) === afterKill) kill(pid);
+        else afterKill();
       }, request.timeoutMs);
 
       const stdout = collect(child.stdout, budget);
@@ -298,7 +319,9 @@ export function createExecRunner(deps: ExecRunnerDeps): ExecRunner {
       } finally {
         clearTimeout(timer);
         if (graceTimer !== undefined) clearTimeout(graceTimer);
-        if (pid !== undefined) live.delete(pid);
+        runs.delete(afterKill);
+        // Only THIS run's entry: after a Windows exit the pid may already belong to a newer run.
+        if (pid !== undefined && live.get(pid) === afterKill) live.delete(pid);
       }
     },
   };

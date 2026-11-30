@@ -283,6 +283,67 @@ describe('exec-runner on Windows (F): no process groups, no execute bits, cmd sh
     expect(d.spawn).not.toHaveBeenCalled();
   });
 
+  it('a child that EXITED while a descendant holds its pipes is never signalled afterwards — the timeout does not taskkill a possibly reused pid, yet the run still completes within the grace (CodeRabbit on #3057)', async () => {
+    vi.useFakeTimers();
+    try {
+      const d = winDeps();
+      const child = fakeChild(5150);
+      d.spawn.mockReturnValue(child);
+      const runner = createExecRunner({ ...d, killGraceMs: 1_000 });
+      const done = runner.run({ ...WIN_REQUEST, timeoutMs: 5_000 });
+      child.emit('exit', 0, null);
+      expect(runner.liveCount()).toBe(0);
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(d.killGroup).not.toHaveBeenCalled();
+      expect(runner.killAll()).toBe(0);
+      expect(d.killGroup).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(await done).toMatchObject({ timedOut: true });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a pid REUSED by a newer run keeps that run\'s entry when the older run finishes — Stop can still kill the newer run', async () => {
+    const d = winDeps();
+    const first = fakeChild(6060);
+    const second = fakeChild(6060);
+    d.spawn.mockReturnValueOnce(first).mockReturnValueOnce(second);
+    const runner = createExecRunner(d);
+    const firstDone = runner.run(WIN_REQUEST);
+    first.emit('exit', 0, null); // Windows: 6060 is free; the OS hands it to the next spawn
+    const secondDone = runner.run(WIN_REQUEST);
+    first.stdout.end();
+    first.stderr.end();
+    first.emit('close', 0, null);
+    await firstDone;
+    expect(runner.liveCount()).toBe(1);
+    expect(runner.killAll()).toBe(1);
+    expect(d.killGroup).toHaveBeenCalledWith(6060, 'SIGKILL');
+    second.stdout.end();
+    second.stderr.end();
+    second.emit('close', 1, null);
+    await secondDone;
+    expect(runner.liveCount()).toBe(0);
+  });
+
+  it('POSIX is unchanged: after the leader exits, a timeout still kills the PROCESS GROUP (it outlives its leader and is not reused while members hold it)', async () => {
+    vi.useFakeTimers();
+    try {
+      const d = deps();
+      const child = fakeChild(7070);
+      d.spawn.mockReturnValue(child);
+      const done = createExecRunner({ ...d, killGraceMs: 500 }).run(REQUEST);
+      child.emit('exit', 0, null);
+      await vi.advanceTimersByTimeAsync(REQUEST.timeoutMs);
+      expect(d.killGroup).toHaveBeenCalledWith(7070, 'SIGKILL');
+      await vi.advanceTimersByTimeAsync(500);
+      await done;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('windowsKillTree: taskkill /PID <pid> /T /F from System32, hidden, never for a non-positive pid', () => {
     const spawn = vi.fn<SpawnLike>().mockReturnValue(fakeChild(1));
     const kill = windowsKillTree(spawn, winResolver.env);
