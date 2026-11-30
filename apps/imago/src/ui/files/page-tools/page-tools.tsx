@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
 import { useSWRConfig } from 'swr';
 import { RetainedSurface } from '@/retained-adapters/retained-provider';
 import { PageHistory } from '@/retained-adapters/page-history';
@@ -45,6 +45,40 @@ export type PageToolsMenu = {
   readonly run: (action: PageToolAction) => void;
 };
 
+/** Converts the document; null until the converter has mounted. */
+type Convert = (nextMode: ContentMode, currentMode: ContentMode) => Promise<void>;
+
+/**
+ * The document's format conversion, rendered beside the sheet and dialog and drawing nothing. It
+ * owns useDocument, which re-renders with every keystroke in the document; kept here, only this
+ * child re-renders, not the page head. It hands `convert` up through a ref and reports a
+ * conversion starting and ending.
+ */
+function ContentModeConverter({
+  pageId,
+  refresh,
+  convertRef,
+  onConverting,
+}: {
+  readonly pageId: string;
+  readonly refresh: () => Promise<unknown>;
+  readonly convertRef: MutableRefObject<Convert | null>;
+  readonly onConverting: (converting: boolean) => void;
+}) {
+  const { isConverting, convert } = useContentModeConversion(pageId, refresh);
+  useEffect(() => {
+    convertRef.current = convert;
+  }, [convert, convertRef]);
+  useEffect(
+    () => () => {
+      convertRef.current = null;
+    },
+    [convertRef],
+  );
+  useEffect(() => onConverting(isConverting), [isConverting, onConverting]);
+  return null;
+}
+
 export type PageTools = {
   readonly menu: PageToolsMenu;
   /** The Page history sheet and the Publish settings dialog, rendered outside the menu. */
@@ -67,7 +101,8 @@ export function usePageTools(pageId: string): PageTools {
   const fetchStatus = usePublishStatusStore((state) => state.fetchStatus);
   const { status, isBusy, publish, unpublish, copyLink, saveSettings } = usePublishActions(pageId);
   const refresh = useCallback(() => mutate(pageKey(pageId)), [mutate, pageId]);
-  const { isConverting, convert } = useContentModeConversion(pageId, refresh);
+  const convertRef = useRef<Convert | null>(null);
+  const [converting, setConverting] = useState(false);
   const contentMode = contentModeOf(body);
 
   const run = (action: PageToolAction) => {
@@ -91,7 +126,7 @@ export function usePageTools(pageId: string): PageTools {
         void unpublish();
         return;
       case 'format':
-        void convert(action.mode, contentMode);
+        void convertRef.current?.(action.mode, contentMode);
         return;
     }
   };
@@ -100,7 +135,7 @@ export function usePageTools(pageId: string): PageTools {
     publish: page === null ? null : publishMenuStateOf(page.type, publishable, status),
     publishing: isBusy,
     contentMode,
-    converting: isConverting,
+    converting,
     onOpen: () => {
       if (publishable) void fetchStatus(pageId);
     },
@@ -111,6 +146,9 @@ export function usePageTools(pageId: string): PageTools {
     page === null ? null : (
       <RetainedSurface fill={false}>
         <PageHistory pageId={pageId} pageTitle={page.title} open={historyOpen} onOpenChange={setHistoryOpen} />
+        {page.type === 'DOCUMENT' ? (
+          <ContentModeConverter pageId={pageId} refresh={refresh} convertRef={convertRef} onConverting={setConverting} />
+        ) : null}
         {status === undefined ? null : (
           <PublishSettingsDialog
             open={settingsOpen}

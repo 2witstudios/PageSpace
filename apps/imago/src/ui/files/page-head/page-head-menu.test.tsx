@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { usePublishStatusStore } from '@/retained/stores/usePublishStatusStore';
 import { useDocumentManagerStore } from '@/retained/stores/useDocumentManagerStore';
 
@@ -13,6 +13,7 @@ const state = vi.hoisted(() => ({
   calls: [] as { url: string; method: string; body?: unknown }[],
   toast: Object.assign(vi.fn(), { loading: vi.fn(() => 'id'), success: vi.fn(), error: vi.fn(), warning: vi.fn() }),
   mutate: vi.fn(async () => undefined),
+  headRenders: 0,
 }));
 
 vi.mock('@/retained-adapters/retained-provider', () => ({ RetainedSurface: ({ children }: { children: ReactNode }) => children }));
@@ -23,7 +24,13 @@ vi.mock('../page-object/page-object', () => ({ usePage: () => ({ data: state.pag
 vi.mock('../../tasks/use-tasks/use-tasks', () => ({ usePageTrail: () => ({ trail: undefined }) }));
 vi.mock('@/retained/hooks/usePagePresence', () => ({ usePagePresence: () => {} }));
 vi.mock('@/retained/hooks/useSocket', () => ({ useSocket: () => ({ id: 'socket-1' }) }));
-vi.mock('@/retained/components/common/PageViewers', () => ({ PageViewers: () => null }));
+// PageViewers renders on every PageHead render (it is not memoized): it counts the head's renders.
+vi.mock('@/retained/components/common/PageViewers', () => ({
+  PageViewers: () => {
+    state.headRenders += 1;
+    return null;
+  },
+}));
 vi.mock('@/retained/components/layout/middle-content/content-header/page-settings/ShareDialog', () => ({ ShareDialog: () => <button type="button">Share</button> }));
 vi.mock('./page-head-dialogs', () => ({ PageHeadDialogs: () => null, openAddChild: vi.fn() }));
 vi.mock('@/retained/components/layout/right-sidebar/ai-assistant/SidebarActivityTab', () => ({ default: () => <p>Activity for the page</p> }));
@@ -67,6 +74,7 @@ afterEach(() => {
   state.page = { id: 'plan', title: 'Q4 Launch Plan', type: 'DOCUMENT', isPrivate: false, parentId: null, driveId: 'd1', contentMode: 'html' };
   state.publish = { published: false, available: true, canEdit: true };
   state.calls = [];
+  state.headRenders = 0;
   vi.clearAllMocks();
   vi.restoreAllMocks();
 });
@@ -229,5 +237,31 @@ describe('PageHead menu: Format', () => {
     head();
     openMenu();
     expect(screen.queryByRole('menuitem', { name: 'Format' })).toBeNull();
+  });
+});
+
+describe('PageHead: typing in the document does not re-render the head', () => {
+  it('keeps the head still while the document store changes on every keystroke', async () => {
+    useDocumentManagerStore.getState().upsertDocument('plan', '', 'html', 1);
+    head();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const settled = state.headRenders;
+    expect(settled).toBeGreaterThan(0);
+    for (const content of ['x', 'xy', 'xyz', 'xyz!']) {
+      act(() => useDocumentManagerStore.getState().updateDocument('plan', { content, isDirty: true, lastUpdateTime: Date.now() }));
+    }
+    expect(state.headRenders).toBe(settled);
+  });
+
+  it('still converts after edits, saving them first', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    useDocumentManagerStore.getState().upsertDocument('plan', '', 'html', 1);
+    head();
+    act(() => useDocumentManagerStore.getState().updateDocument('plan', { content: 'typed', isDirty: true, lastUpdateTime: Date.now() - 1000 }));
+    openMenu();
+    fireEvent.keyDown(screen.getByRole('menuitem', { name: 'Format' }), { key: 'Enter' });
+    fireEvent.click(within(screen.getByRole('menu', { name: 'Format' })).getByRole('menuitemradio', { name: 'Markdown' }));
+    await waitFor(() => expect(state.toast.success).toHaveBeenCalledWith('Converted to Markdown'));
+    expect(callsTo('/api/pages/plan', 'PATCH')).toHaveLength(1);
   });
 });
