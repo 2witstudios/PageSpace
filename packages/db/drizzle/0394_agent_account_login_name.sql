@@ -1,0 +1,1 @@
+ALTER TABLE "agent_accounts" ADD COLUMN "loginName" text;

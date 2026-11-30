@@ -10,9 +10,12 @@
  * (connection refused, host not found) is `plane_unavailable`; a 4xx is the
  * plane rejecting the call before executing anything (`refused`). `put` and
  * `revoke` report every failure as `plane_unavailable`; their callers keep the
- * state that lets the operation be reconciled or repeated.
+ * state that lets the operation be reconciled or repeated. A lost
+ * `browserFill` answer is `plane_unavailable` too: the plane only SEALS a
+ * login there, and a sealed login that never reached the browser was typed
+ * nowhere.
  */
-export type PlaneRoute = 'put' | 'revoke' | 'delete' | 'describe' | 'rebind' | 'usage' | 'oauthExchange' | 'sshHostKey' | 'sshEnroll' | 'sshExec' | 'inferenceStream' | 'execute';
+export type PlaneRoute = 'put' | 'revoke' | 'delete' | 'describe' | 'rebind' | 'usage' | 'oauthExchange' | 'sshHostKey' | 'sshEnroll' | 'sshExec' | 'inferenceStream' | 'browserFill' | 'execute';
 
 export type PlaneCallFailure =
   | { readonly kind: 'timeout' }

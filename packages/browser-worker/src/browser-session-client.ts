@@ -31,6 +31,7 @@ import {
 } from './control-instruction.ts';
 import { encodeControlInstruction } from './encode-control-instruction.ts';
 import type { ComputeCharge } from '@pagespace/lib/billing/compute-charge';
+import { isFillSealKey, type FillSealKey } from '@pagespace/lib/agent-accounts/password/fill-seal';
 
 /**
  * What `open` placed. `charge` is the payer this INTERVAL was held on, and it settles there: the
@@ -68,8 +69,15 @@ export type BrowserSessionClientOptions<B> = {
 
 export type BrowserSessionClient<B> = {
   readonly operate: (input: { readonly session: BrowserSessionRef<B>; readonly agentId: string; readonly operation: BrowserOperation }) => Promise<BrowserControlResponse>;
+  /**
+   * A one-time fill key from the session's worker, for ONE website login the credential plane will seal to it
+   * (slice 4). Starts the session like `operate` (it is the agent's browser either way); `null` when the worker
+   * cannot take a login now (not running, not the agent's turn). The key is public; the login sealed to it
+   * then travels in a `login` operation this process cannot read.
+   */
+  readonly prepareFill: (input: { readonly session: BrowserSessionRef<B>; readonly agentId: string }) => Promise<FillSealKey | null>;
   /** A human's command through the live pane. Never provisions: there is nothing to watch until the agent starts a session. */
-  readonly human: (input: { readonly session: BrowserSessionKey; readonly userId: string; readonly command: Exclude<ControlCommand, { type: 'operation' }> }) => Promise<WorkerResponse>;
+  readonly human: (input: { readonly session: BrowserSessionKey; readonly userId: string; readonly command: Exclude<ControlCommand, { type: 'operation' | 'fill-key' }> }) => Promise<WorkerResponse>;
   readonly end: (session: BrowserSessionKey) => Promise<void>;
   readonly sweepIdle: () => Promise<readonly string[]>;
 };
@@ -150,7 +158,8 @@ export const createBrowserSessionClient = <B>({
     return opening;
   };
 
-  const operate: BrowserSessionClient<B>['operate'] = async ({ session: ref, agentId, operation }) => {
+  /** The live, paid-for session for an agent call, or the refusal to hand back. */
+  const ready = async (ref: BrowserSessionRef<B>): Promise<LiveSession<B> | BrowserControlResponse> => {
     let opened: LiveSession<B> | { readonly refused: string };
     try {
       opened = await open(ref);
@@ -161,6 +170,30 @@ export const createBrowserSessionClient = <B>({
     const renewed = await renewIfDue(ref.sessionId, opened);
     if (renewed !== null) return { ok: false, refusal: { reason: 'billing-denied', detail: renewed } };
     opened.lastUsedAt = clock();
+    return opened;
+  };
+
+  const prepareFill: BrowserSessionClient<B>['prepareFill'] = async ({ session: ref, agentId }) => {
+    const opened = await ready(ref);
+    if ('ok' in opened) return null;
+    const response = await send(opened.session, { kind: 'agent', agentId }, { type: 'fill-key' }).catch(() => null);
+    // A worker that is gone (no answer, or not one that obeys our key) is ended as `operate` ends it; a live worker's
+    // refusal (409: a person has the browser) leaves the session alone.
+    if (response === null || (response.status !== 200 && response.status !== 409)) {
+      await end(ref).catch(() => undefined);
+      return null;
+    }
+    try {
+      const key: unknown = JSON.parse(response.body);
+      return isFillSealKey(key) ? { fillId: key.fillId, publicKey: key.publicKey } : null;
+    } catch {
+      return null;
+    }
+  };
+
+  const operate: BrowserSessionClient<B>['operate'] = async ({ session: ref, agentId, operation }) => {
+    const opened = await ready(ref);
+    if ('ok' in opened) return opened;
     const response = await send(opened.session, { kind: 'agent', agentId }, { type: 'operation', operation }).catch(() => null);
     if (response === null || response.status !== 200) {
       // A worker that cannot answer (exited, expired, unreachable, or no longer
@@ -234,5 +267,5 @@ export const createBrowserSessionClient = <B>({
     return idle.map((key) => key.sessionId);
   };
 
-  return { operate, human, end, sweepIdle };
+  return { operate, prepareFill, human, end, sweepIdle };
 };

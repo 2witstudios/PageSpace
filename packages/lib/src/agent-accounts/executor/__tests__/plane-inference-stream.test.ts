@@ -48,6 +48,7 @@ async function listen(inference: InferenceExecutor): Promise<string> {
     oauth: null,
     ssh: null,
     inference,
+    browser: null,
     provisioner: { ensureTenant: untouched, identityOf: untouched },
     executor: { execute: untouched } as unknown as PlaneRequestHandlerDeps['executor'],
     hmac,

@@ -7,7 +7,9 @@
  * is a billable machine exactly like a sandbox (S3 R14). Then the agent's
  * allowlist narrows the set, and a read-only agent keeps only the tools that
  * observe (read, screenshot): navigating, clicking, typing and opening tabs
- * can all submit something to the web.
+ * can all submit something to the web. `browser_login` (slice 4) is offered
+ * only when the agent can use a website login (`loginAccountAvailable`):
+ * without one it has nothing to log in with.
  *
  * The registry asks it with every gate (through the request-time filters for
  * the per-agent switch, tier and read-only). The tool's execute path asks it
@@ -29,11 +31,16 @@ export type DecideToolExposureOptions = {
   };
   /** Whether the paying principal's tier may run machines. */
   readonly tierEligible: boolean;
+  /** Whether this agent can use at least one ready website login (a `password` account). */
+  readonly loginAccountAvailable: boolean;
 };
 
-export const decideToolExposure = ({ substrateConfigured, codeExecutionEnabled, agent, tierEligible }: DecideToolExposureOptions): readonly BrowserToolName[] => {
+export const decideToolExposure = ({ substrateConfigured, codeExecutionEnabled, agent, tierEligible, loginAccountAvailable }: DecideToolExposureOptions): readonly BrowserToolName[] => {
   if (!substrateConfigured || !codeExecutionEnabled || !agent.sandboxEnabled || !tierEligible) return [];
   return BROWSER_TOOL_NAMES.filter(
-    (name) => (agent.enabledTools === null || agent.enabledTools.includes(name)) && !(agent.readOnly && BROWSER_MUTATING_TOOL_NAMES.includes(name)),
+    (name) =>
+      (agent.enabledTools === null || agent.enabledTools.includes(name)) &&
+      !(agent.readOnly && BROWSER_MUTATING_TOOL_NAMES.includes(name)) &&
+      (name !== 'browser_login' || loginAccountAvailable),
   );
 };

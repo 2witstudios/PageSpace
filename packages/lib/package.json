@@ -3351,6 +3351,41 @@
       "import": "./dist/agent-accounts/ssh/decide-ssh-account.js",
       "require": "./dist/agent-accounts/ssh/decide-ssh-account.js"
     },
+    "./agent-accounts/password/fill-seal": {
+      "types": "./dist/agent-accounts/password/fill-seal.d.ts",
+      "import": "./dist/agent-accounts/password/fill-seal.js",
+      "require": "./dist/agent-accounts/password/fill-seal.js"
+    },
+    "./agent-accounts/password/decide-fill-origin": {
+      "types": "./dist/agent-accounts/password/decide-fill-origin.d.ts",
+      "import": "./dist/agent-accounts/password/decide-fill-origin.js",
+      "require": "./dist/agent-accounts/password/decide-fill-origin.js"
+    },
+    "./agent-accounts/password/redact-fill-secrets": {
+      "types": "./dist/agent-accounts/password/redact-fill-secrets.d.ts",
+      "import": "./dist/agent-accounts/password/redact-fill-secrets.js",
+      "require": "./dist/agent-accounts/password/redact-fill-secrets.js"
+    },
+    "./agent-accounts/password/totp": {
+      "types": "./dist/agent-accounts/password/totp.d.ts",
+      "import": "./dist/agent-accounts/password/totp.js",
+      "require": "./dist/agent-accounts/password/totp.js"
+    },
+    "./agent-accounts/password/to-browser-login-tool-result": {
+      "types": "./dist/agent-accounts/password/to-browser-login-tool-result.d.ts",
+      "import": "./dist/agent-accounts/password/to-browser-login-tool-result.js",
+      "require": "./dist/agent-accounts/password/to-browser-login-tool-result.js"
+    },
+    "./agent-accounts/password/decide-password-account": {
+      "types": "./dist/agent-accounts/password/decide-password-account.d.ts",
+      "import": "./dist/agent-accounts/password/decide-password-account.js",
+      "require": "./dist/agent-accounts/password/decide-password-account.js"
+    },
+    "./agent-accounts/password/browser-login": {
+      "types": "./dist/agent-accounts/password/browser-login.d.ts",
+      "import": "./dist/agent-accounts/password/browser-login.js",
+      "require": "./dist/agent-accounts/password/browser-login.js"
+    },
     "./agent-accounts/account-authority-executor": {
       "types": "./dist/agent-accounts/account-authority-executor.d.ts",
       "import": "./dist/agent-accounts/account-authority-executor.js",

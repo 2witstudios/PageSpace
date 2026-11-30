@@ -60,7 +60,7 @@ describe('not ask_user — pinned by reading the source', () => {
 describe('route-level injection — the same discipline as ask_user, gated on a LOCAL env binding', () => {
   it('the ONE injection lives in withEnvApprovalTool: the spread sits after the local-env guard, and the pause list gains the tool only then', () => {
     const source = read('lib/ai/core/local-env-binding.ts');
-    const guard = source.indexOf("if (binding === null) return { tools, pauseToolNames, injected: false };");
+    const guard = source.indexOf('if (binding === null) return { tools, pauseToolNames, injected: false, environmentPrompt };');
     const spread = source.indexOf('...envApprovalTools');
     expect(guard).toBeGreaterThan(-1);
     expect(spread).toBeGreaterThan(guard);

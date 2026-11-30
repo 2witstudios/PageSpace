@@ -44,9 +44,13 @@ import { createSshClient } from './ssh-client';
 import { createSshCommandExecutor } from './ssh-command-executor';
 import { createInferenceExecutor } from './inference-executor';
 import { createPinnedHttpsStreamClient } from './pinned-https-stream';
+import { createBrowserFillExecutor } from './browser-fill-executor';
+import type { TotpHmac } from '../password/totp';
 
 const sha3: HashBytes = (bytes) => createHash('sha3-256').update(bytes).digest('hex');
 const sha256: HashBytes = (bytes) => createHash('sha256').update(bytes).digest('hex');
+/** RFC 6238 HMACs. SHA-1/256/512 HMACs run under Bun; only SHA3's does not (plane-crypto.ts). */
+const totpHmac: TotpHmac = ({ algorithm, key, message }) => new Uint8Array(createHmac(algorithm.toLowerCase(), key).update(message).digest());
 const verifyEd25519: Ed25519Verify = (message, signature, publicKey) => {
   try {
     return nodeVerify(null, message, createPublicKey({ key: Buffer.from(publicKey), type: 'spki', format: 'der' }), signature);
@@ -170,6 +174,22 @@ export async function startCredentialPlane({ config }: { readonly config: PlaneC
     now: () => Date.now(),
     rotationGraceMs: 300_000,
   });
+  // Website logins: the plane seals the login to the browser worker's one-time key; it never types it.
+  const browserFill = createBrowserFillExecutor({
+    store,
+    provisioner,
+    accounts: createAgentAccountRepository({ db }),
+    grantGate: createGrantGate({ replayStore: createReplayStoreRepository({ db }) }),
+    audited: createAuditedExecutor({ auditRepository: createAgentAccountAuditRepository({ appendPath: createSecurityAuditRepository({ db }) }), hash: sha3 }),
+    issuerPublicKey: config.authorityPublicKey,
+    presenterKeyId: config.presenterKeyId,
+    verify: verifyEd25519,
+    hash: sha3,
+    sha256,
+    totpHmac,
+    now: () => Date.now(),
+    rotationGraceMs: 300_000,
+  });
   const server = createServer(
     createPlaneRequestHandler({
       secret: config.serviceSecret,
@@ -180,6 +200,7 @@ export async function startCredentialPlane({ config }: { readonly config: PlaneC
       executor,
       ssh: { client: sshClient, executor: sshExecutor },
       inference: inferenceExecutor,
+      browser: { executor: browserFill },
       hmac: (key, text) => createHmac('sha256', key).update(text).digest('hex'),
       sha256,
       now: () => Date.now(),

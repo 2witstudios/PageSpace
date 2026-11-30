@@ -8,8 +8,9 @@
  * (`revoke`, `delete`), read its bindings' version and consenters
  * (`describe`, metadata only), rewrite its bindings (`rebind` — a widening is
  * refused by the plane unless it carries an `OwnerConsent`), read its policy
- * window's usage (`usage`), and run a request under a signed grant
- * (`execute`). It can never ask for material back: there is no such route.
+ * window's usage (`usage`), run a request under a signed grant
+ * (`execute`), and have a website login sealed to a browser worker
+ * (`browserFill` — web relays the sealed blob and cannot open it). It can never ask for material back: there is no such route.
  *
  * Every call is signed over method, path, body digest and time
  * (`signPlaneRequest`). A failed call is classified by `classifyPlaneCallFailure`:
@@ -21,6 +22,7 @@ import { createHash, createHmac } from 'node:crypto';
 import type { DeleteResult, PutResult, RebindResult, RevokeResult } from './store/store-adapter';
 import type { HttpExecutionResult } from './executor/decide-execution-result';
 import type { SshExecutionResult } from './executor/decide-ssh-result';
+import type { BrowserFillResult } from './executor/browser-fill-executor';
 import type {
   PlaneDeleteBody,
   PlaneDescribeBody,
@@ -31,6 +33,7 @@ import type {
   PlaneSshEnrollBody,
   PlaneSshEnrollResult,
   PlaneSshExecBody,
+  PlaneBrowserFillBody,
   PlaneSshHostKeyBody,
   PlaneSshHostKeyResult,
   PlanePutBody,
@@ -63,6 +66,8 @@ export type PlaneClient = {
   /** The plane generates the key; only the public half comes back. */
   readonly sshEnroll: (body: PlaneSshEnrollBody) => Promise<PlaneSshEnrollResult | PlaneUnavailable>;
   readonly sshExec: (body: PlaneSshExecBody) => Promise<SshExecutionResult | PlaneUnavailable | { readonly ok: false; readonly reason: 'outcome_unknown' | 'refused' }>;
+  /** Seal a website login to one browser worker's one-time key; only the sealed blob comes back. */
+  readonly browserFill: (body: PlaneBrowserFillBody) => Promise<BrowserFillResult | PlaneUnavailable>;
   readonly execute: (body: PlaneExecuteBody) => Promise<HttpExecutionResult | PlaneUnavailable>;
   /**
    * One model call on a person's own model key (ADR 0009). On success the Response IS OpenRouter's answer —
@@ -166,6 +171,7 @@ export function createPlaneClient({
     sshEnroll: (body) => call<PlaneSshEnrollResult>('sshEnroll', PLANE_ROUTES.sshEnroll, body) as Promise<PlaneSshEnrollResult | PlaneUnavailable>,
     sshExec: (body) => call<SshExecutionResult>('sshExec', PLANE_ROUTES.sshExec, body) as Promise<SshExecutionResult | PlaneUnavailable | { readonly ok: false; readonly reason: 'outcome_unknown' | 'refused' }>,
     oauthExchange: (body) => call<PlaneOAuthExchangeResult>('oauthExchange', PLANE_ROUTES.oauthExchange, body) as Promise<PlaneOAuthExchangeResult | PlaneUnavailable>,
+    browserFill: (body) => call<BrowserFillResult>('browserFill', PLANE_ROUTES.browserFill, body) as Promise<BrowserFillResult | PlaneUnavailable>,
     execute: (body) => call<HttpExecutionResult>('execute', PLANE_ROUTES.execute, body) as Promise<HttpExecutionResult | PlaneUnavailable>,
   };
 }

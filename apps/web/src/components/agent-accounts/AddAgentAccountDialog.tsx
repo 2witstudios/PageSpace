@@ -14,7 +14,7 @@ import { useEditingStore } from '@/stores/useEditingStore';
 import { agentAccountsUrl, type AgentAccountScope } from '@/hooks/useAgentAccounts';
 
 type Placement = 'bearer' | 'authorization' | 'header' | 'query';
-type Mode = 'key' | 'google' | 'ssh';
+type Mode = 'key' | 'google' | 'ssh' | 'login';
 
 /** What a person can let the agent do with a Google account; each is one narrow Google permission. */
 const GOOGLE_SERVICE_OPTIONS: readonly { readonly id: string; readonly label: string }[] = [
@@ -46,7 +46,25 @@ const REFUSAL_COPY: Readonly<Record<string, string>> = {
   services_empty: 'Choose at least one thing the agent may do.',
   not_configured: 'Agent accounts are not set up on this PageSpace deployment.',
   plane_unavailable: 'The credential service is unavailable. Try again later.',
+  origins_too_many: 'A login can have at most 10 sites.',
 };
+
+/** A website login's refusals, where they read differently from an SSH account's. */
+const LOGIN_REFUSAL_COPY: Readonly<Record<string, string>> = {
+  origin_invalid: 'Each site must be an https:// address with no path, like https://example.com.',
+  origins_empty: 'Enter the site the login is for.',
+  username_invalid: 'Enter the username or email the site signs in with.',
+  password_invalid: 'The password must be at least 4 characters, on one line.',
+  totp_invalid: 'That authenticator setup was not recognized. Paste the otpauth:// link from the QR code, or the setup key (letters A–Z and digits 2–7).',
+};
+
+/** The personal-login acknowledgment for a password (threat model §9, Λ3), word for word. */
+const LOGIN_PERSONAL_COPY =
+  'You are giving your agent a password. PageSpace stores it encrypted in a separate credential vault and only ever fills it into a login form inside an isolated browser, with the agent unable to watch. The site you log into will receive the password, as it would from you. We recommend a dedicated account for your agent rather than your personal login.';
+
+/** The sites a person typed, one per line or separated by commas or spaces. */
+const sitesOf = (text: string) => text.split(/[\s,]+/).map((site) => site.trim()).filter((site) => site !== '');
+const siteLabel = (origin: string) => origin.replace(/^https:\/\//, '').replace(/:443$/, '');
 
 /**
  * Add an account for an agent (or, in personal settings, for your global assistant). The dialog LEADS
@@ -75,8 +93,19 @@ export function AddAgentAccountDialog({ scope, open, onOpenChange, onCreated }: 
   const probeTarget = useRef('');
   const [fingerprintConfirmed, setFingerprintConfirmed] = useState(false);
   const [createdPublicKey, setCreatedPublicKey] = useState<string | null>(null);
+  const [loginSites, setLoginSites] = useState('');
+  const [loginUsername, setLoginUsername] = useState('');
+  const [loginPassword, setLoginPassword] = useState('');
+  const [loginTotp, setLoginTotp] = useState('');
 
-  const dirty = open && (name !== '' || origin !== '' || apiKey !== '' || sshHost !== '');
+  // Cancel, Escape or a click outside: the panel keeps this dialog mounted, so a typed password or seed must not survive it.
+  useEffect(() => {
+    if (open) return;
+    setLoginPassword('');
+    setLoginTotp('');
+  }, [open]);
+
+  const dirty = open && (name !== '' || origin !== '' || apiKey !== '' || sshHost !== '' || loginSites !== '' || loginUsername !== '' || loginPassword !== '' || loginTotp !== '');
   useEffect(() => {
     const componentId = `add-agent-account-${mountId}`;
     if (dirty) useEditingStore.getState().startEditing(componentId, 'form');
@@ -99,13 +128,18 @@ export function AddAgentAccountDialog({ scope, open, onOpenChange, onCreated }: 
     setProbed(null);
     setFingerprintConfirmed(false);
     setCreatedPublicKey(null);
+    setLoginSites('');
+    setLoginUsername('');
+    setLoginPassword('');
+    setLoginTotp('');
   };
 
   const needsName = placement === 'header' || placement === 'query';
   const canSubmitKey = name.trim() !== '' && origin.trim() !== '' && apiKey !== '' && (!needsName || placementName.trim() !== '') && (ownership === 'dedicated' || acknowledged) && !submitting;
   const canSubmitGoogle = name.trim() !== '' && services.length > 0 && (ownership === 'dedicated' || acknowledged) && !submitting;
   const canSubmitSsh = name.trim() !== '' && sshHost.trim() !== '' && sshUser.trim() !== '' && probed !== null && fingerprintConfirmed && (ownership === 'dedicated' || acknowledged) && !submitting;
-  const canSubmit = mode === 'google' ? canSubmitGoogle : mode === 'ssh' ? canSubmitSsh : canSubmitKey;
+  const canSubmitLogin = name.trim() !== '' && sitesOf(loginSites).length > 0 && loginUsername.trim() !== '' && loginPassword !== '' && (ownership === 'dedicated' || acknowledged) && !submitting;
+  const canSubmit = mode === 'google' ? canSubmitGoogle : mode === 'ssh' ? canSubmitSsh : mode === 'login' ? canSubmitLogin : canSubmitKey;
   const ownerBody = () => (scope.kind === 'user' ? { kind: 'user' } : { kind: 'agent_page', agentPageId: scope.pageId });
   const refusalCopy = (error: unknown, fallback: string) => REFUSAL_COPY[error instanceof ApiRequestError ? error.message : ''] ?? fallback;
 
@@ -148,6 +182,34 @@ export function AddAgentAccountDialog({ scope, open, onOpenChange, onCreated }: 
       onCreated();
     } catch (error) {
       toast.error(refusalCopy(error, 'The SSH account could not be added.'));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  /** The login goes to the credential vault once; the dialog forgets the password and seed once it is stored, or when it closes. */
+  const createLogin = async () => {
+    setSubmitting(true);
+    const password = loginPassword;
+    const totp = loginTotp.trim();
+    try {
+      const { account } = await post<{ account: { loginName: string | null; allowedOrigins: string[] } }>('/api/agent-accounts/password', {
+        owner: ownerBody(),
+        name: name.trim(),
+        allowedOrigins: sitesOf(loginSites),
+        username: loginUsername.trim(),
+        password,
+        totp: totp === '' ? null : totp,
+        ownership,
+        acknowledged: ownership === 'personal' && acknowledged,
+      });
+      toast.success(`Website login added: ${account.loginName ?? loginUsername.trim()}@${siteLabel(account.allowedOrigins[0] ?? '')}. The password is in the credential vault; the agent will only ever see the account's name.`);
+      reset();
+      onCreated();
+      onOpenChange(false);
+    } catch (error) {
+      const reason = error instanceof ApiRequestError ? error.message : '';
+      toast.error(LOGIN_REFUSAL_COPY[reason] ?? REFUSAL_COPY[reason] ?? 'The website login could not be added.');
     } finally {
       setSubmitting(false);
     }
@@ -206,12 +268,14 @@ export function AddAgentAccountDialog({ scope, open, onOpenChange, onCreated }: 
         <DialogHeader>
           <DialogTitle>Add an account</DialogTitle>
           <DialogDescription>
-            The agent uses this account to call one site&apos;s API. PageSpace keeps the key in a separate credential vault and adds it to each request itself — the agent never sees it. The site you connect to still receives the key with each request, as it would from you.
+            {mode === 'login'
+              ? 'The agent signs in to a website in its own isolated browser. PageSpace keeps the password in a separate credential vault and the browser types it into the site’s sign-in form itself — the agent never sees it, and every sign-in asks you first.'
+              : 'The agent uses this account to call one site’s API. PageSpace keeps the key in a separate credential vault and adds it to each request itself — the agent never sees it. The site you connect to still receives the key with each request, as it would from you.'}
           </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-4">
-          <RadioGroup value={mode} onValueChange={(value) => setMode(value as Mode)} className="grid grid-cols-3 gap-2">
+          <RadioGroup value={mode} onValueChange={(value) => setMode(value as Mode)} className="grid grid-cols-2 gap-2">
             <Label htmlFor={`${mountId}-mode-key`} className="flex items-center gap-2 rounded-md border p-3 font-normal cursor-pointer">
               <RadioGroupItem value="key" id={`${mountId}-mode-key`} /> An API key or token
             </Label>
@@ -220,6 +284,9 @@ export function AddAgentAccountDialog({ scope, open, onOpenChange, onCreated }: 
             </Label>
             <Label htmlFor={`${mountId}-mode-ssh`} className="flex items-center gap-2 rounded-md border p-3 font-normal cursor-pointer">
               <RadioGroupItem value="ssh" id={`${mountId}-mode-ssh`} /> An SSH server
+            </Label>
+            <Label htmlFor={`${mountId}-mode-login`} className="flex items-center gap-2 rounded-md border p-3 font-normal cursor-pointer">
+              <RadioGroupItem value="login" id={`${mountId}-mode-login`} /> A website login
             </Label>
           </RadioGroup>
 
@@ -249,7 +316,7 @@ export function AddAgentAccountDialog({ scope, open, onOpenChange, onCreated }: 
             </div>
           </RadioGroup>
 
-          {ownership === 'personal' && (
+          {ownership === 'personal' && mode !== 'login' && (
             <div className="flex items-start gap-2 rounded-md border border-amber-300/60 bg-amber-50/60 dark:bg-amber-950/20 p-3">
               <Checkbox id={`${mountId}-ack`} checked={acknowledged} onCheckedChange={(value) => setAcknowledged(value === true)} className="mt-0.5" />
               <Label htmlFor={`${mountId}-ack`} className="font-normal leading-snug text-sm">
@@ -257,10 +324,21 @@ export function AddAgentAccountDialog({ scope, open, onOpenChange, onCreated }: 
               </Label>
             </div>
           )}
+          {ownership === 'personal' && mode === 'login' && (
+            <div className="space-y-2 rounded-md border border-amber-300/60 bg-amber-50/60 dark:bg-amber-950/20 p-3">
+              <p className="text-sm leading-snug">{LOGIN_PERSONAL_COPY}</p>
+              <div className="flex items-start gap-2">
+                <Checkbox id={`${mountId}-ack-login`} checked={acknowledged} onCheckedChange={(value) => setAcknowledged(value === true)} className="mt-0.5" />
+                <Label htmlFor={`${mountId}-ack-login`} className="font-normal leading-snug text-sm">
+                  I understand this is my personal login.
+                </Label>
+              </div>
+            </div>
+          )}
 
           <div className="space-y-1">
             <Label htmlFor={`${mountId}-name`}>Name</Label>
-            <Input id={`${mountId}-name`} value={name} onChange={(event) => setName(event.target.value)} placeholder={mode === 'google' ? 'Agent Google' : mode === 'ssh' ? 'Build server' : 'Weather API'} maxLength={100} />
+            <Input id={`${mountId}-name`} value={name} onChange={(event) => setName(event.target.value)} placeholder={mode === 'google' ? 'Agent Google' : mode === 'ssh' ? 'Build server' : mode === 'login' ? 'Shop account' : 'Weather API'} maxLength={100} />
           </div>
           {mode === 'ssh' && createdPublicKey === null && (
             <div className="space-y-3">
@@ -297,6 +375,30 @@ export function AddAgentAccountDialog({ scope, open, onOpenChange, onCreated }: 
                 </div>
               )}
               <p className="text-xs text-muted-foreground">PageSpace creates a new key for this account and shows you its public half to install. Each command asks you first, unless you change that in Permissions.</p>
+            </div>
+          )}
+          {mode === 'login' && (
+            <div className="space-y-3">
+              <div className="space-y-1">
+                <Label htmlFor={`${mountId}-login-sites`}>Sites</Label>
+                <Input id={`${mountId}-login-sites`} value={loginSites} onChange={(event) => setLoginSites(event.target.value)} placeholder="https://example.com, https://login.example.com" />
+                <p className="text-xs text-muted-foreground">The browser fills this login only on these sites. A sign-in page on any other site — including one a link or redirect leads to — is refused.</p>
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor={`${mountId}-login-username`}>Username or email</Label>
+                <Input id={`${mountId}-login-username`} value={loginUsername} onChange={(event) => setLoginUsername(event.target.value)} autoComplete="off" placeholder="agent@example.com" />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor={`${mountId}-login-password`}>Password</Label>
+                <Input id={`${mountId}-login-password`} type="password" autoComplete="new-password" value={loginPassword} onChange={(event) => setLoginPassword(event.target.value)} />
+                <p className="text-xs text-muted-foreground">Stored once in the credential vault and never shown again — not to you, not to the agent.</p>
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor={`${mountId}-login-totp`}>Authenticator setup (optional)</Label>
+                <Input id={`${mountId}-login-totp`} type="password" autoComplete="off" value={loginTotp} onChange={(event) => setLoginTotp(event.target.value)} placeholder="otpauth://totp/… or the setup key" />
+                <p className="text-xs text-muted-foreground">If the site asks for a code from an authenticator app, paste the otpauth:// link from its QR code or the setup key. The browser then types the current code when the site asks.</p>
+              </div>
+              <p className="text-xs text-muted-foreground">Every sign-in asks you first, with a passkey check. Use a login made for the agent where the site allows it.</p>
             </div>
           )}
           {mode === 'google' && (
@@ -371,7 +473,7 @@ export function AddAgentAccountDialog({ scope, open, onOpenChange, onCreated }: 
               Done
             </Button>
           ) : (
-            <Button type="button" onClick={mode === 'google' ? connectGoogle : mode === 'ssh' ? createSsh : submit} disabled={!canSubmit}>
+            <Button type="button" onClick={mode === 'google' ? connectGoogle : mode === 'ssh' ? createSsh : mode === 'login' ? createLogin : submit} disabled={!canSubmit}>
               {mode === 'google' ? 'Continue to Google' : 'Add account'}
             </Button>
           )}

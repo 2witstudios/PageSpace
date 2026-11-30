@@ -221,6 +221,26 @@ describe('createLocalEnvSandboxHost — files', () => {
     await expect(handle.writeFiles([{ path: '/w/a', content: 'x' }])).rejects.toMatchObject({ reason: 'permission_denied' });
   });
 
+  it('should hand the machine paths relative to ITS root, never the cloud sandbox root — /workspace does not exist there', async () => {
+    const fake = fakeTransport({ reply: async () => execReply() });
+    const handle = await connectedHandle(fake);
+    await handle.exec({ cmd: 'sh', args: ['-c', 'ls'], cwd: '/workspace' });
+    await handle.exec({ cmd: 'sh', args: ['-c', 'ls'], cwd: '/workspace/src' });
+    // The bare root becomes NO cwd: the daemon starts in its own primary root.
+    expect(fake.sent[0]).toEqual({ type: 'grant_exec', cmd: 'sh', args: ['-c', 'ls'] });
+    expect(fake.sent[1]).toEqual({ type: 'grant_exec', cmd: 'sh', args: ['-c', 'ls'], cwd: 'src' });
+  });
+
+  it('should hand file reads and writes the same root-relative paths', async () => {
+    const reads = fakeTransport({ reply: async () => ({ type: 'fs_read_result', grantId: 'g1', found: true, contentB64: b64('x'), sig: b64('s') }) });
+    await (await connectedHandle(reads)).readFile({ path: '/workspace/notes/a.md' });
+    expect(reads.sent[0]).toEqual({ type: 'grant_fs_read', paths: ['notes/a.md'] });
+
+    const writes = fakeTransport({ reply: async () => ({ type: 'fs_write_result', grantId: 'g1', ok: true, sig: b64('s') }) });
+    await (await connectedHandle(writes)).writeFiles([{ path: '/workspace/out.txt', content: 'hi' }]);
+    expect(writes.sent[0]).toMatchObject({ type: 'grant_fs_write', files: [{ path: 'out.txt' }] });
+  });
+
   it('should read a file back through a grant_fs_read naming exactly that path', async () => {
     const fake = fakeTransport({ reply: async () => ({ type: 'fs_read_result', grantId: 'g1', found: true, contentB64: b64('body'), sig: b64('s') }) });
     const handle = await connectedHandle(fake);

@@ -51,6 +51,41 @@ describe('parseControlCommand', () => {
     });
   });
 
+  it('parses a sealed login and the fill-key command, and nothing that rides along', () => {
+    const sealed = { v: 1, epk: 'A'.repeat(43), iv: 'B'.repeat(16), ct: 'C'.repeat(200), tag: 'D'.repeat(22) };
+    assert({
+      given: 'a login operation carrying a sealed blob and an extra field, and a fill-key command',
+      should: 'keep exactly the fill id and the sealed fields',
+      actual: [
+        parseControlCommand({ type: 'operation', operation: { kind: 'login', fillId: 'fill_id_0123456789', sealed: { ...sealed, extra: 'x' }, password: 'hunter2' } }),
+        parseControlCommand({ type: 'fill-key', publicKey: 'injected' }),
+      ],
+      expected: [{ type: 'operation', operation: { kind: 'login', fillId: 'fill_id_0123456789', sealed } }, { type: 'fill-key' }],
+    });
+  });
+
+  it('refuses a login that is not a well-formed sealed blob', () => {
+    const sealed = { v: 1, epk: 'A'.repeat(43), iv: 'B'.repeat(16), ct: 'C'.repeat(200), tag: 'D'.repeat(22) };
+    const refused = [
+      { kind: 'login', sealed },
+      { kind: 'login', fillId: 'short', sealed },
+      { kind: 'login', fillId: 'fill_id_0123456789' },
+      { kind: 'login', fillId: 'fill_id_0123456789', sealed: null },
+      { kind: 'login', fillId: 'fill_id_0123456789', sealed: { ...sealed, v: 2 } },
+      { kind: 'login', fillId: 'fill_id_0123456789', sealed: { ...sealed, epk: 'A'.repeat(44) } },
+      { kind: 'login', fillId: 'fill_id_0123456789', sealed: { ...sealed, iv: 'not base64url!' } },
+      { kind: 'login', fillId: 'fill_id_0123456789', sealed: { ...sealed, ct: 'C'.repeat(BROWSER_OPERATION_LIMITS.maxSealedChars + 1) } },
+      { kind: 'login', fillId: 'fill_id_0123456789', sealed: { ...sealed, tag: '' } },
+      { kind: 'login', fillId: 'fill_id_0123456789', sealed: { ...sealed, tag: 7 } },
+    ];
+    assert({
+      given: 'logins missing a fill id or carrying a malformed sealed blob',
+      should: 'refuse each',
+      actual: refused.map((operation) => parseControlCommand({ type: 'operation', operation })),
+      expected: refused.map(() => null),
+    });
+  });
+
   it('refuses anything that is not a typed command', () => {
     const tooLongUrl = `https://example.com/${'a'.repeat(BROWSER_OPERATION_LIMITS.maxUrlLength)}`;
     const refused = [

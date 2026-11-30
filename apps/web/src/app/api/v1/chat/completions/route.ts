@@ -26,7 +26,8 @@ import { buildSystemPrompt } from '@/lib/ai/core/system-prompt';
 import { sanitizeMessagesForModel, extractMessageContent, convertDbMessageToUIMessage, extractToolResults, screenFilePartsAgainstBlocklist } from '@/lib/ai/core/message-utils';
 import { messageRepository } from '@/lib/repositories/message-repository';
 import { pageSpaceTools } from '@/lib/ai/core/ai-tools';
-import { filterToolsForReadOnly, filterToolsForMcpScope, filterToolsForImageGen, filterToolsForSandboxEnablement, filterToolsForSandboxTier } from '@/lib/ai/core/tool-filtering';
+import { filterToolsForReadOnly, filterToolsForMcpScope, filterToolsForImageGen, filterToolsForSandboxEnablement, filterToolsForSandboxTier, filterToolsForLoginAccounts } from '@/lib/ai/core/tool-filtering';
+import { hasUsableLoginAccount } from '@/lib/agent-accounts/login-account-availability';
 import { resolveSandboxToolEligibilityForConversation } from '@/lib/ai/core/sandbox-tool-eligibility';
 import { getModelCapabilities, hasVisionCapability, getToolMediaCapabilities } from '@/lib/ai/core/model-capabilities';
 import { hasFileParts, validateUserMessageFileParts } from '@/lib/ai/core/validate-image-parts';
@@ -415,6 +416,10 @@ export async function POST(request: Request): Promise<Response> {
       // Tier strips only COMPUTE tools; the chat-only session family stays
       // available to free payers (sessions/chat are free on every plan).
       filteredTools = filterToolsForSandboxTier(filteredTools, sandboxTierEligible) as ToolSet;
+      // browser_login only for an agent with a website login this caller can use (slice 4).
+      if ('browser_login' in filteredTools) {
+        filteredTools = filterToolsForLoginAccounts(filteredTools, await hasUsableLoginAccount({ actor: actorFromAuth(authResult), owner: { kind: 'agent_page', agentPageId: page.id } })) as ToolSet;
+      }
       // spawn_session/send_session used to be stripped here: this route
       // authenticates via MCP/API credentials, never a browser session cookie,
       // and dispatch worked by forwarding that cookie — so the pair could only
@@ -457,6 +462,10 @@ export async function POST(request: Request): Promise<Response> {
       // Tier strips only COMPUTE tools; the chat-only session family stays
       // available to free payers (sessions/chat are free on every plan).
       filteredTools = filterToolsForSandboxTier(filteredTools, sandboxTierEligible) as ToolSet;
+      // browser_login only for an agent with a website login this caller can use (slice 4).
+      if ('browser_login' in filteredTools) {
+        filteredTools = filterToolsForLoginAccounts(filteredTools, await hasUsableLoginAccount({ actor: actorFromAuth(authResult), owner: { kind: 'agent_page', agentPageId: page.id } })) as ToolSet;
+      }
       // spawn_session/send_session used to be stripped here: this route
       // authenticates via MCP/API credentials, never a browser session cookie,
       // and dispatch worked by forwarding that cookie — so the pair could only

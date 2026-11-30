@@ -27,6 +27,7 @@
 import { envInt, type EnvSource } from '../../billing/env-parse';
 import { loggableMessage, redactQueryParams } from '../../logging/error-cause';
 import type { SubscriptionTier } from '../subscription-utils';
+import type { SessionEnvironment } from './environment-directory';
 import {
   SANDBOX_TIMEOUT_MS,
   SANDBOX_MAX_TIMEOUT_MS,
@@ -147,6 +148,15 @@ export interface SandboxActorContext {
    * the owner switched their machine on for.
    */
   conversationKind?: 'global' | 'page';
+  /**
+   * The persistent environment this conversation's SESSION is bound to, if
+   * any — what the conversation's own address actually runs on. Read once by
+   * the chat-context resolver from the bound session's `envId`, so the
+   * directory and every result can say WHERE the own sandbox is (for a local
+   * env: the person's own computer) instead of calling it a cloud sandbox.
+   * Descriptive only: routing goes through the session row, never this.
+   */
+  sessionEnvironment?: SessionEnvironment;
   /**
    * SPEND-10: the automation (its stored reference, automation-attribution) this turn runs for when no person is present, so compute
    * its tools meter (a browser session) is listed under that automation, not its creator.

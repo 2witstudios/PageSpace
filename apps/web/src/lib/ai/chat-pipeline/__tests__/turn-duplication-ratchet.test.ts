@@ -99,8 +99,13 @@ const SPEC = path.join(repoRoot(), 'docs/2.0-architecture/agent-sessions.md');
  * together with the deleted-conversation 404 both turns already copied, so one identical
  * line (the `instanceof` branch) left and two arrived: the shared module's import and its
  * one call.
+ *
+ * 154 → 155 (local environments, session awareness): both turns hand the per-turn
+ * SESSION ENVIRONMENT block (where an env-bound session runs) to the volatile context.
+ * The lookup is EXTRACTED — it rides the shared `withEnvApprovalTool` both turns already
+ * call — so the one new identical line is that block's field on the builder call.
  */
-const RECORDED_IDENTICAL_LINES = 154;
+const RECORDED_IDENTICAL_LINES = 155;
 
 /** Substantive lines: no blanks, no comments, trimmed. */
 const substantiveLines = (file: string): string[] =>

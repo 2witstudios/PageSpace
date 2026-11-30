@@ -50,6 +50,8 @@ import { sshTargetOf } from '../ssh/ssh-command';
 import type { InferenceExecutor, InferenceStarted } from './inference-executor';
 import { INFERENCE_UPSTREAM_HEADER, INFERENCE_UPSTREAM_STATUS_HEADER, planeInferenceStreamBody } from './plane-wire';
 import { planeSshEnrollBody, planeSshExecBody, planeSshHostKeyBody, type PlaneSshEnrollResult, type PlaneSshHostKeyResult } from './plane-wire';
+import { planeBrowserFillBody } from './plane-wire';
+import type { BrowserFillExecutor } from './browser-fill-executor';
 
 const MAX_BODY_BYTES = 1_500_000;
 /** A model call's body (≤ 8 MiB of text) JSON-escaped inside the signed envelope. */
@@ -69,6 +71,8 @@ export type PlaneRequestHandlerDeps = {
   readonly ssh: { readonly client: Pick<SshClient, 'hostKey'>; readonly executor: SshCommandExecutor } | null;
   /** A person's own model key (ADR 0009): the streamed model-call executor; null = inference is off. */
   readonly inference: InferenceExecutor | null;
+  /** Website logins (slice 4): seals a `password` account to one browser worker; null = logins are off. */
+  readonly browser: { readonly executor: BrowserFillExecutor } | null;
   readonly hmac: (key: string, text: string) => string;
   readonly sha256: (bytes: Uint8Array) => string;
   readonly now: () => number;
@@ -334,6 +338,26 @@ export function createPlaneRequestHandler(deps: PlaneRequestHandlerDeps): (req: 
         return;
       }
       return pipeInference(req, res, result);
+    }
+
+    if (path === PLANE_ROUTES.browserFill) {
+      const parsed = planeBrowserFillBody.safeParse(json);
+      if (!parsed.success) return send(res, 400, { error: 'malformed' });
+      if (deps.browser === null) return send(res, 404, { error: 'not_found' });
+      const { grant, signature: grantSignature, origin, sealTo, run } = parsed.data;
+      const result = await deps.browser.executor.execute({
+        grant,
+        signature: grantSignature,
+        origin,
+        sealTo,
+        run: {
+          human: { userId: run.human.userId as UserId, sessionId: run.human.sessionId as SessionId | null },
+          agentPageId: run.agentPageId as AgentPageId | null,
+          conversationId: run.conversationId as ConversationId,
+          runId: run.runId as RunId,
+        },
+      });
+      return send(res, 200, result);
     }
 
     if (path === PLANE_ROUTES.usage) {

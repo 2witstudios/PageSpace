@@ -229,6 +229,8 @@ export const agentAccounts = pgTable(
     lastUsedAt: timestamp('lastUsedAt', { mode: 'date', withTimezone: true }),
     /** An `ssh_key` account's PUBLIC key (OpenSSH line), for the person to install; never secret. Null for every other kind. */
     publicKey: text('publicKey'),
+    /** A `password` account's login name, shown as `username@site`; the password itself is only ever in the plane. Null for every other kind. */
+    loginName: text('loginName'),
     createdAt: timestamp('createdAt', { mode: 'date', withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updatedAt', { mode: 'date', withTimezone: true }).notNull().defaultNow(),
     revokedAt: timestamp('revokedAt', { mode: 'date', withTimezone: true }),

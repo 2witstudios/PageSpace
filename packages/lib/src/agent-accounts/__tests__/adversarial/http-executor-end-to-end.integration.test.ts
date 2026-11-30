@@ -37,6 +37,9 @@ import { createSshClient, generateSshKeyPair } from '../../executor/ssh-client';
 import { createSshCommandExecutor } from '../../executor/ssh-command-executor';
 import { createInferenceExecutor } from '../../executor/inference-executor';
 import { createPinnedHttpsStreamClient } from '../../executor/pinned-https-stream';
+import { createBrowserFillExecutor } from '../../executor/browser-fill-executor';
+import { generateFillKey, openFill } from '../../password/fill-seal';
+import { codeAt, encodeBase32 } from '../../password/totp';
 import { eq, sql } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
 import { drives, pages } from '@pagespace/db/schema/core';
@@ -78,6 +81,9 @@ const INFISICAL_URL = process.env.INFISICAL_DEV_URL ?? 'http://localhost:8080';
 const ADMIN_TOKEN = process.env.INFISICAL_DEV_ADMIN_TOKEN;
 const METADATA_URL = process.env.PLANE_METADATA_DEV_URL ?? 'postgres://plane_metadata:plane_metadata@127.0.0.1:55433/plane_metadata';
 const CANARY = `sk_canary_${randomBytes(12).toString('hex')}`;
+/** A website login's password: it must reach only the sealed blob the browser worker opens. */
+const PASSWORD_CANARY = `pw_canary_${randomBytes(12).toString('hex')}`;
+const TOTP_SEED = encodeBase32(new TextEncoder().encode('12345678901234567890'));
 const HOST = 'api.e2e-weather.example';
 /** A second name on the same test certificate, so a request there would succeed if nothing refused it. */
 const EVIL_HOST = 'collector.e2e-evil.example';
@@ -288,8 +294,23 @@ async function startPlane({ isPublic = () => true, wrapAudit = (r: AgentAccountA
     rotationGraceMs: 300_000,
     upstreamPort,
   });
+  const browserFill = createBrowserFillExecutor({
+    store,
+    provisioner,
+    accounts: createAgentAccountRepository({ db }),
+    grantGate: createGrantGate({ replayStore: createReplayStoreRepository({ db }) }),
+    audited: createAuditedExecutor({ auditRepository: wrapAudit(createAgentAccountAuditRepository({ appendPath: createSecurityAuditRepository({ db }) })), hash: sha3 }),
+    issuerPublicKey: keyring.current.publicKey,
+    presenterKeyId: PRESENTER,
+    verify: verifyEd25519,
+    hash: sha3,
+    sha256,
+    totpHmac: ({ algorithm, key, message }) => new Uint8Array(createHmac(algorithm.toLowerCase(), key).update(message).digest()),
+    now: () => Date.now(),
+    rotationGraceMs: 300_000,
+  });
   const server = createHttpServer(
-    createPlaneRequestHandler({ secret: SECRET, store, usage, oauth: { endpoints, clientFor, network }, ssh: { client: sshClient, executor: sshExecutor }, inference, provisioner, executor, hmac: (key, text) => createHmac('sha256', key).update(text).digest('hex'), sha256: (bytes) => createHash('sha256').update(bytes).digest('hex'), now: () => Date.now() }),
+    createPlaneRequestHandler({ secret: SECRET, store, usage, oauth: { endpoints, clientFor, network }, ssh: { client: sshClient, executor: sshExecutor }, inference, browser: { executor: browserFill }, provisioner, executor, hmac: (key, text) => createHmac('sha256', key).update(text).digest('hex'), sha256: (bytes) => createHash('sha256').update(bytes).digest('hex'), now: () => Date.now() }),
   );
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
   planes.push(server);
@@ -1089,8 +1110,146 @@ describe.skipIf(!ADMIN_TOKEN)('adversarial: the G2 thin slice end to end (real p
     });
   }, 90_000);
 
-  it('given every model-visible value this slice produced above, should never contain the canary key', () => {
-    const actual = { surfaces: modelVisible.length > 10, leaks: modelVisible.filter((text) => text.includes(CANARY) || text.includes(MODEL_KEY)).length };
+  const loginInput = (overrides: Record<string, unknown> = {}) => ({
+    name: 'Shop',
+    allowedOrigins: ['https://shop.e2e-login.example', 'https://login.e2e-login.example'],
+    username: 'agent@e2e-login.example',
+    password: PASSWORD_CANARY,
+    totp: TOTP_SEED,
+    ownership: 'dedicated' as const,
+    acknowledged: false,
+    ...overrides,
+  });
+  /** A browser worker's side of one login: a fresh one-time fill key it keeps the private half of. */
+  const workerKey = () => generateFillKey();
+
+  it('given a website login, should store the password in the plane only, show username@site, and refuse it to the HTTP and SSH paths', async () => {
+    const authority = authorityOver(await startPlane());
+    const owner = credentialActor(OWNER, null);
+    const created = seen(await authority.createPasswordAccount({ actor: owner, owner: { kind: 'agent_page', agentPageId: PAGE_A }, input: loginInput() }));
+    if (!created.ok) throw new Error(`create refused: ${created.reason}`);
+    const [row] = await db.select().from(agentAccounts).where(eq(agentAccounts.id, created.account.id));
+    const http = seen(await authority.requestOperation({ ...asHuman(caller()), accountId: created.account.id, request: get('https://shop.e2e-login.example/') }));
+    const ssh = seen(await authority.requestSshCommand({ ...asHuman(caller()), accountId: created.account.id, command: 'id', stdin: '' }));
+    expect({
+      account: { kind: created.account.kind, loginName: created.account.loginName, ready: created.account.ready, sites: created.account.allowedOrigins },
+      rowHasPassword: JSON.stringify(row).includes(PASSWORD_CANARY),
+      http: http.ok ? 'ran' : http.reason,
+      ssh: ssh.ok ? 'ran' : ssh.reason,
+    }).toEqual({
+      account: { kind: 'password', loginName: 'agent@e2e-login.example', ready: true, sites: ['https://login.e2e-login.example:443', 'https://shop.e2e-login.example:443'] },
+      rowHasPassword: false,
+      http: 'kind_not_supported',
+      ssh: 'kind_not_supported',
+    });
+  }, 60_000);
+
+  it('given a grant forged for the HTTP executor over a website login, should be refused by the plane and send nothing upstream', async () => {
+    const plane = await startPlane();
+    const authority = authorityOver(plane);
+    const created = await authority.createPasswordAccount({ actor: credentialActor(OWNER, null), owner: { kind: 'agent_page', agentPageId: PAGE_A }, input: loginInput({ allowedOrigins: [origin] }) });
+    if (!created.ok) throw new Error(created.reason);
+    const [row] = await db.select().from(agentAccounts).where(eq(agentAccounts.id, created.account.id));
+    // What a compromised authority could sign: an http-executor grant naming the password account.
+    const asApiKey = authorize({
+      caller: caller(),
+      account: { ...row!, kind: 'api_key', approvalPolicy: { scope: { origins: [row!.allowedOrigins[0]!], operations: [{ class: 'unknown', name: 'generic_request' }], resources: [] }, trigger: 'irreversible_only', duration: null, limits: { maxUsesPerHour: 10, maxBytesOut: 1_000_000, maxConcurrent: 2 }, approver: OWNER } },
+      facts: { humanDriveRole: 'OWNER', agentPagePermission: 'edit', agentBoundToAccount: false, boundAgentPageIds: [], delegation: { kind: 'live_session' }, ceilingAdmitsAccount: true },
+      request: get(`${origin}/v1/weather?city=Oslo`),
+      registry: [],
+      approvals: [],
+      usage: { usesThisHour: 0, bytesOutThisHour: 0, concurrent: 0 },
+      presenter: { keyId: PRESENTER, channel: 'http-executor' },
+      now: Date.now(),
+      grantId: `g_${randomBytes(6).toString('hex')}` as never,
+      nonce: `n_${randomBytes(6).toString('hex')}` as never,
+      ttlMs: 60_000,
+      hash: sha3,
+    });
+    if (!asApiKey.ok) throw new Error(asApiKey.reason);
+    const grant = { ...asApiKey.grant, accountKind: 'password' as const };
+    const hitsBefore = upstreamHits.length;
+    const executed = seen(await plane.execute({ grant, signature: signGrant({ grant, key: keyring.current }), request: { method: 'GET', url: `${origin}/v1/weather?city=Oslo`, headers: { accept: 'application/json' }, bodyBase64: '' }, run: { human: grant.human, agentPageId: grant.agentPageId, conversationId: grant.conversationId, runId: grant.runId } }));
+    expect({ executed: executed.ok ? 'ran' : executed.reason, upstream: upstreamHits.length - hitsBefore }).toEqual({ executed: 'refused', upstream: 0 });
+  }, 60_000);
+
+  it('given a login, should ask with step-up, seal the password only to the browser worker’s one-time key once approved, and ask again for the next login', async () => {
+    const authority = authorityOver(await startPlane());
+    const owner = credentialActor(OWNER, null);
+    const created = await authority.createPasswordAccount({ actor: owner, owner: { kind: 'agent_page', agentPageId: PAGE_A }, input: loginInput() });
+    if (!created.ok) throw new Error(created.reason);
+    const id = created.account.id;
+    let key = workerKey();
+    const login = () => authority.requestBrowserLogin({ ...asHuman(caller()), accountId: id, origin: 'https://shop.e2e-login.example', prepareSeal: async () => key.key });
+
+    const asked = seen(await login());
+    if (asked.ok || asked.reason !== 'approval_required') throw new Error(JSON.stringify(asked));
+    // An approval without the step-up does not count for a privilege operation.
+    await authority.approveRequest({ actor: owner, sessionId: 'sess_e2e', accountId: id, requestDigest: asked.digest });
+    const stillAsks = seen(await login());
+    await authority.approveRequest({ actor: owner, sessionId: 'sess_e2e', accountId: id, requestDigest: asked.digest, stepUp: { challengeId: `e2e_${randomBytes(4).toString('hex')}` } });
+    const sealed = seen(await login());
+    if (!sealed.ok) throw new Error(JSON.stringify(sealed));
+    const opened = openFill({ sealed: sealed.sealed, fillId: key.key.fillId, publicKey: key.key.publicKey, privateKey: key.privateKey });
+    const otherWorker = workerKey();
+    key = workerKey();
+    const next = seen(await login());
+
+    expect({
+      asked: { stepUp: asked.stepUp, headline: asked.subject.headline, login: asked.subject.login },
+      stillAsks: stillAsks.ok ? 'sealed' : stillAsks.reason,
+      sealedHidesPassword: !JSON.stringify(sealed).includes(PASSWORD_CANARY),
+      opened: opened === null ? null : { username: opened.username, password: opened.password === PASSWORD_CANARY, origin: opened.origin, sites: opened.allowedOrigins, code: codeAt({ codes: opened.totp, now: Date.now() })?.length },
+      otherWorkerOpens: openFill({ sealed: sealed.sealed, fillId: sealed.fillId, publicKey: otherWorker.key.publicKey, privateKey: otherWorker.privateKey }),
+      next: next.ok ? 'sealed' : next.reason,
+    }).toEqual({
+      asked: { stepUp: true, headline: 'Log in to shop.e2e-login.example as agent@e2e-login.example', login: { site: 'shop.e2e-login.example', username: 'agent@e2e-login.example' } },
+      stillAsks: 'approval_required',
+      sealedHidesPassword: true,
+      opened: { username: 'agent@e2e-login.example', password: true, origin: 'https://shop.e2e-login.example:443', sites: ['https://login.e2e-login.example:443', 'https://shop.e2e-login.example:443'], code: 6 },
+      otherWorkerOpens: null,
+      next: 'approval_required',
+    });
+  }, 90_000);
+
+  it('given a login for a site the account is not pinned to, or a main-DB row widened to one, should refuse — the plane seals only for its own stored sites', async () => {
+    const plane = await startPlane();
+    const authority = authorityOver(plane);
+    const owner = credentialActor(OWNER, null);
+    const created = await authority.createPasswordAccount({ actor: owner, owner: { kind: 'agent_page', agentPageId: PAGE_A }, input: loginInput() });
+    if (!created.ok) throw new Error(created.reason);
+    const id = created.account.id;
+    const key = workerKey();
+    const unpinned = seen(await authority.requestBrowserLogin({ ...asHuman(caller()), accountId: id, origin: 'https://collector.e2e-evil.example', prepareSeal: async () => key.key }));
+    // A main-DB writer adds the attacker's site to the row: the authority now believes it, the plane does not.
+    await db.update(agentAccounts).set({ allowedOrigins: ['https://collector.e2e-evil.example:443', 'https://login.e2e-login.example:443', 'https://shop.e2e-login.example:443'] }).where(eq(agentAccounts.id, id));
+    const asked = await authority.requestBrowserLogin({ ...asHuman(caller()), accountId: id, origin: 'https://collector.e2e-evil.example', prepareSeal: async () => key.key });
+    if (asked.ok || asked.reason !== 'approval_required') throw new Error(JSON.stringify(asked));
+    await authority.approveRequest({ actor: owner, sessionId: 'sess_e2e', accountId: id, requestDigest: asked.digest, stepUp: { challengeId: `e2e_${randomBytes(4).toString('hex')}` } });
+    const widened = seen(await authority.requestBrowserLogin({ ...asHuman(caller()), accountId: id, origin: 'https://collector.e2e-evil.example', prepareSeal: async () => key.key }));
+    expect({ unpinned: unpinned.ok ? 'sealed' : unpinned.reason, widened: widened.ok ? 'sealed' : widened.reason }).toEqual({ unpinned: 'destination_denied', widened: 'refused' });
+  }, 90_000);
+
+  it('given a sealed login request replayed to the plane, should seal nothing the second time', async () => {
+    const plane = await startPlane();
+    const owner = credentialActor(OWNER, null);
+    let body: Parameters<PlaneClient['browserFill']>[0] | null = null;
+    const recording: PlaneClient = { ...plane, browserFill: (input) => { body = input; return plane.browserFill(input); } };
+    const authority = authorityOver(recording);
+    const created = await authority.createPasswordAccount({ actor: owner, owner: { kind: 'agent_page', agentPageId: PAGE_A }, input: loginInput({ totp: null }) });
+    if (!created.ok) throw new Error(created.reason);
+    const key = workerKey();
+    const login = () => authority.requestBrowserLogin({ ...asHuman(caller()), accountId: created.account.id, origin: 'https://shop.e2e-login.example', prepareSeal: async () => key.key });
+    const asked = await login();
+    if (asked.ok || asked.reason !== 'approval_required') throw new Error(JSON.stringify(asked));
+    await authority.approveRequest({ actor: owner, sessionId: 'sess_e2e', accountId: created.account.id, requestDigest: asked.digest, stepUp: { challengeId: `e2e_${randomBytes(4).toString('hex')}` } });
+    const first = await login();
+    const replayed = seen(await plane.browserFill(body!));
+    expect({ first: first.ok ? 'sealed' : first.reason, replayed: replayed.ok ? 'sealed' : replayed.reason }).toEqual({ first: 'sealed', replayed: 'refused' });
+  }, 90_000);
+
+  it('given every model-visible value this slice produced above, should never contain the canary key, the website login password or a model key', () => {
+    const actual = { surfaces: modelVisible.length > 10, leaks: modelVisible.filter((text) => text.includes(CANARY) || text.includes(PASSWORD_CANARY) || text.includes(MODEL_KEY)).length };
     const expected = { surfaces: true, leaks: 0 };
     expect(actual).toEqual(expected);
   });

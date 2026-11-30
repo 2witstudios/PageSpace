@@ -45,7 +45,7 @@ export type PlaneAttestedFacts = {
 };
 
 /** The executors whose grants this binding is built for. */
-export type BoundExecutor = 'http-executor' | 'ssh-executor' | 'inference-executor';
+export type BoundExecutor = 'http-executor' | 'ssh-executor' | 'browser-worker' | 'inference-executor';
 
 export function expectedBindingFor<C extends BoundExecutor = 'http-executor'>({
   run,
