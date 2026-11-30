@@ -221,7 +221,7 @@ interface EnvFixture {
  * Default empty, so every pre-environments test in this file keeps describing a
  * drive that has none and its flat session list is unchanged.
  */
-/** What `GET …/envs/<id>/activity` answers — the audit rows a machine's OWNER sees on its row. */
+/** What `GET …/envs/<id>/activity` would answer — the sidebar must never ask (the panel lives on the settings page). */
 let activityRows: Array<Record<string, unknown>> = [];
 
 const respondWithSessions = (
@@ -235,7 +235,7 @@ const respondWithSessions = (
   envsFail: () => boolean = () => false,
 ) => {
   mockFetchWithAuth.mockImplementation(async (url: string, init?: { method?: string }) => {
-    // The owner-only activity read (GA wave 3): answered from `activityRows`, and matched BEFORE the listing so it is never mistaken for one.
+    // The owner-only activity read: answered from `activityRows` so a stray request would render, and matched BEFORE the listing so it is never mistaken for one.
     if (typeof url === 'string' && url.endsWith('/activity')) {
       return { ok: true, status: 200, json: async () => ({ activity: activityRows }) };
     }
@@ -3164,34 +3164,27 @@ describe('AgentsSidebar', () => {
     });
 
     /**
-     * THE ACTIVITY PANEL IS THE OWNER'S (GA wave 3, leaf 2; [D-6]). What the
-     * agent is running on a person's computer is shown to the person who
-     * enrolled it and to nobody else — not to a drive admin who can delete
-     * it, and not before a machine has enrolled. A non-owner's sidebar never
-     * even asks the route, so it never fills with 403s.
+     * A LOCAL ROW IS A ROW, LIKE A CLOUD ONE. The machine's activity (Running
+     * now / Recent) lives on the environment's settings page, not under its
+     * sidebar row: there it read "nothing running" beside a live session and
+     * pushed the agent list down. The sidebar never even asks the activity
+     * route. Starting a session on the machine is still its owner's alone ([D-6]).
      */
-    describe('live activity on the row', () => {
+    describe('a local env row', () => {
       const enrolledMac = (ownerId: string) => ({ id: 'env-mac', name: 'mac', status: 'connected' as const, substrate: 'local' as const, label: 'jono-macstudio', enrolled: true, ownerId, capabilities: null, paused: false, serverPolicy: { ops: ['exec'], checkpoint: false } });
       const running = { id: 'row-1', envId: 'env-mac', grantId: 'g-1', userId: 'user-owner', sessionId: 's', conversationId: 'c', op: 'exec', summary: "exec: sh -c 'bun test'", verdict: 'signed', exitCode: null, challengeId: null, approvalScope: null, ts: '2026-09-09T12:00:00.000Z', resultAt: null };
 
-      test('the machine OWNER sees "Running now" with the command under the row, read from the owner-only route', async () => {
+      test('even the machine OWNER\'s enrolled row renders no activity panel, and the activity route is never asked', async () => {
         mockUseAuth.mockReturnValue({ user: { id: 'user-owner', role: 'user' }, isLoading: false });
         activityRows = [running];
         respondWithSessions([], [enrolledMac('user-owner') as unknown as EnvFixture]);
         renderSidebar();
-        const panel = await screen.findByTestId('env-activity-panel-env-mac');
-        expect(panel).toHaveTextContent('Running now (1)');
-        expect(panel).toHaveTextContent("exec: sh -c 'bun test'");
-        expect(mockFetchWithAuth).toHaveBeenCalledWith('/api/drives/drive-1/envs/env-mac/activity');
-      });
-
-      test('a drive ADMIN who did not enrol the machine gets no panel and the route is never asked', async () => {
-        mockUseAuth.mockReturnValue({ user: { id: 'user-admin', role: 'user' }, isLoading: false });
-        activityRows = [running];
-        respondWithSessions([], [enrolledMac('user-owner') as unknown as EnvFixture]);
-        renderSidebar();
-        await screen.findByTestId('sidebar-env-env-mac');
+        const row = await screen.findByTestId('sidebar-env-env-mac');
+        // The row is fully rendered (the owner's "+" is there) before we assert the absence.
+        expect(within(row).getByLabelText('New session in mac')).toBeDefined();
         expect(screen.queryByTestId('env-activity-panel-env-mac')).toBeNull();
+        expect(screen.queryByText(/Running now/)).toBeNull();
+        expect(screen.queryByText("exec: sh -c 'bun test'")).toBeNull();
         expect(mockFetchWithAuth.mock.calls.some(([url]) => typeof url === 'string' && url.endsWith('/activity'))).toBe(false);
       });
 
@@ -3224,14 +3217,6 @@ describe('AgentsSidebar', () => {
         renderSidebar();
         const row = await screen.findByTestId('sidebar-env-env-mac');
         expect(within(row).getAllByText('mac')).toHaveLength(1);
-      });
-
-      test('before the machine has enrolled there is nothing to watch: no panel even for the owner', async () => {
-        mockUseAuth.mockReturnValue({ user: { id: 'user-owner', role: 'user' }, isLoading: false });
-        respondWithSessions([], [{ ...enrolledMac('user-owner'), enrolled: false, status: 'disconnected' } as unknown as EnvFixture]);
-        renderSidebar();
-        await screen.findByTestId('sidebar-env-env-mac');
-        expect(screen.queryByTestId('env-activity-panel-env-mac')).toBeNull();
       });
     });
 

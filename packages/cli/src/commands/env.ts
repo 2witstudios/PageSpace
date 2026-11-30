@@ -31,7 +31,7 @@ import type { CommandHandler } from '../router/router.js';
 import { generateMachineKeypair, signWithMachineKey } from '../env-bridge/keypair.js';
 import type { GenerateMachineKeypair, SignWithMachineKey } from '../env-bridge/keypair.js';
 import { BridgeTokenError, mintBridgeToken, postJson, refusalOf } from '../env-bridge/token.js';
-import { defaultPolicyPath, describePolicyWarnings, openPolicyFile, parseMachinePolicyText, writePolicyFile, type OpenedPolicyFile } from '../env-bridge/policy.js';
+import { defaultPolicyPath, describePolicyWarnings, moveAsidePolicyFile, openPolicyFile, parseMachinePolicyText, writePolicyFile, type OpenedPolicyFile } from '../env-bridge/policy.js';
 import { GRANT_OPS, type GrantOp, type PinnedOwnerApproval } from '../env-bridge/lib-core.js';
 
 type Fetch = typeof globalThis.fetch;
@@ -54,8 +54,10 @@ export interface EnvEnrollHandlerDeps {
   readonly cwd: () => string;
   /** … whether a policy already exists (never overwritten) … */
   readonly openPolicy: (path: string) => OpenedPolicyFile | null;
-  /** … and the 0600 write. */
+  /** … the 0600 write … */
   readonly writePolicyFile: (path: string, content: string) => Promise<void>;
+  /** … and moving aside an existing policy that does not name the owner (it is backed up, never deleted). */
+  readonly moveAsidePolicyFile: (path: string, backupPath: string) => Promise<void>;
 }
 
 /**
@@ -148,9 +150,33 @@ export function describePolicyDiff(existing: string, scaffold: string): string {
   return lines.join('\n');
 }
 
-type PolicyScaffoldOutcome = { path: string; scaffolded: boolean; kept: boolean; ops: readonly GrantOp[]; diff: string | null; warning: string | null; error: string | null };
+type PolicyScaffoldOutcome = {
+  path: string;
+  scaffolded: boolean;
+  kept: boolean;
+  /** Where an existing policy that did not name the owner was moved before the scaffold replaced it. */
+  replacedBackup: string | null;
+  ops: readonly GrantOp[];
+  diff: string | null;
+  warning: string | null;
+  error: string | null;
+};
 
-/** Write the scaffold IFF no policy file exists; never touch an existing one, but say when it does not name the owner — and show the diff it would have written. */
+/** Where a replaced policy is moved: beside it, stamped with the moment, so two enrolls never collide. */
+function policyBackupPath(path: string, now: number): string {
+  return `${path}.bak-${new Date(now).toISOString().replace(/[:.]/g, '-')}`;
+}
+
+/**
+ * Write the scaffold when no policy file exists. An existing policy that names
+ * the owner is kept untouched (with the diff the scaffold would have made).
+ *
+ * An existing policy that does NOT name the owner is moved aside and replaced:
+ * it can only ever refuse the person enrolling (`principal_not_allowed` on every
+ * request), and keeping it with a warning left a freshly enrolled machine that
+ * silently did nothing. It is backed up beside itself, never deleted. One that
+ * cannot be read or parsed is still left alone — we cannot tell whose it is.
+ */
 async function scaffoldPolicyForOwner(deps: EnvEnrollHandlerDeps, env: Readonly<Record<string, string | undefined>>, ownerId: string, ops: readonly GrantOp[]): Promise<PolicyScaffoldOutcome> {
   const path = defaultPolicyPath(env, deps.homedir);
   let existing: OpenedPolicyFile | null;
@@ -158,16 +184,34 @@ async function scaffoldPolicyForOwner(deps: EnvEnrollHandlerDeps, env: Readonly<
     existing = deps.openPolicy(path);
   } catch (error) {
     // Unreadable is not "missing": leave whatever is there alone.
-    return { path, scaffolded: false, kept: true, ops, diff: null, warning: null, error: `could not read the existing policy: ${messageOf(error)}` };
+    return { path, scaffolded: false, kept: true, replacedBackup: null, ops, diff: null, warning: null, error: `could not read the existing policy: ${messageOf(error)}` };
   }
   const content = scaffoldedPolicy({ ownerId, root: deps.cwd(), ops });
+  let replacedBackup: string | null = null;
   if (existing !== null) {
     const parsed = parseMachinePolicyText(existing.content);
-    const warning =
-      parsed !== null && !parsed.principals.includes(ownerId)
+    const namesSomeoneElse = parsed !== null && !parsed.principals.includes(ownerId);
+    if (!namesSomeoneElse || parseMachinePolicyText(content) === null) {
+      const warning = namesSomeoneElse
         ? `The existing policy at ${path} does not name you (${ownerId}) in "principals", so requests from your own sessions will be denied principal_not_allowed until you add it.`
         : null;
-    return { path, scaffolded: false, kept: true, ops, diff: describePolicyDiff(existing.content, content), warning, error: null };
+      return { path, scaffolded: false, kept: true, replacedBackup: null, ops, diff: describePolicyDiff(existing.content, content), warning, error: null };
+    }
+    replacedBackup = policyBackupPath(path, deps.now());
+    try {
+      await deps.moveAsidePolicyFile(path, replacedBackup);
+    } catch (error) {
+      return {
+        path,
+        scaffolded: false,
+        kept: true,
+        replacedBackup: null,
+        ops,
+        diff: null,
+        warning: null,
+        error: `the existing policy does not name you (${ownerId}) and could not be moved aside (${messageOf(error)}), so it was left in place and every request from your sessions will be denied principal_not_allowed`,
+      };
+    }
   }
   // Never guess a root for someone's machine (Codex P2 on #2582): the scaffold
   // must be a policy `connect` will accept, so it is parsed with the same
@@ -179,6 +223,7 @@ async function scaffoldPolicyForOwner(deps: EnvEnrollHandlerDeps, env: Readonly<
       path,
       scaffolded: false,
       kept: false,
+      replacedBackup: null,
       ops,
       diff: null,
       warning: null,
@@ -189,9 +234,10 @@ async function scaffoldPolicyForOwner(deps: EnvEnrollHandlerDeps, env: Readonly<
   }
   try {
     await deps.writePolicyFile(path, content);
-    return { path, scaffolded: true, kept: false, ops, diff: null, warning: null, error: null };
+    return { path, scaffolded: true, kept: false, replacedBackup, ops, diff: null, warning: null, error: null };
   } catch (error) {
-    return { path, scaffolded: false, kept: false, ops, diff: null, warning: null, error: messageOf(error) };
+    const restoreHint = replacedBackup === null ? '' : ` (your previous policy is at ${replacedBackup})`;
+    return { path, scaffolded: false, kept: false, replacedBackup, ops, diff: null, warning: null, error: `${messageOf(error)}${restoreHint}` };
   }
 }
 
@@ -299,7 +345,7 @@ export function createEnvEnrollHandler(deps: EnvEnrollHandlerDeps): CommandHandl
           ownerId,
           // Credential IDS only — never the keys — so a script can see what was pinned without the output carrying key material around.
           ownerApproval: ownerApproval === null ? null : { rpId: ownerApproval.rpId, origin: ownerApproval.origin, credentialIds: ownerApproval.credentials.map((credential) => credential.credentialId) },
-          policy: policy && { path: policy.path, scaffolded: policy.scaffolded, kept: policy.kept, ops: policy.ops },
+          policy: policy && { path: policy.path, scaffolded: policy.scaffolded, kept: policy.kept, replacedBackup: policy.replacedBackup, ops: policy.ops },
         })}\n`,
       );
     } else {
@@ -307,6 +353,9 @@ export function createEnvEnrollHandler(deps: EnvEnrollHandlerDeps): CommandHandl
         `Enrolled this machine as environment ${result.envId} on ${host}.\n` +
           `Pinned server signing key ${result.serverKeyId}. The machine key stays in this machine's credential store (profile "${machineProfileName(result.enrollmentId)}").\n`,
       );
+      if (policy?.replacedBackup && policy.scaffolded) {
+        ctx.stdout.write(`Your existing policy at ${policy.path} did not name you (${ownerId}) in "principals", so it would have refused every request from your sessions. Moved it to ${policy.replacedBackup}.\n`);
+      }
       if (policy?.scaffolded) {
         const headless = policy.ops.length > 0 ? `pre-approved ops ${policy.ops.join(', ')} (file work inside the root runs without asking)` : 'no pre-approved ops';
         ctx.stdout.write(
@@ -427,6 +476,7 @@ export const envEnrollHandler: CommandHandler = createEnvEnrollHandler({
   cwd: () => process.cwd(),
   openPolicy: openPolicyFile,
   writePolicyFile,
+  moveAsidePolicyFile,
 });
 
 export const envTokenHandler: CommandHandler = createEnvTokenHandler({

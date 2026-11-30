@@ -8,14 +8,14 @@
  *
  * Rendered ONLY for the machine's OWNER ([D-6]): every row names a command
  * the owner's agent ran on the owner's own computer. The caller decides
- * (the sidebar compares `ownerId` to the viewer; the settings page the same)
+ * (the environment settings page and the account's local-environments page)
  * and passes `enabled` — this component never asks the server on a
- * non-owner's behalf.
+ * non-owner's behalf. It is not in the sidebar: a narrow row there had no room
+ * for it and read "nothing running" beside a live session.
  *
  * Two lists, not one with a status column: "Running now" is the whole point
- * of the panel and must never be scrolled away by history. `compact` is the
- * sidebar shape — running rows plus the last few — and the settings page
- * renders the full tail.
+ * of the panel and must never be scrolled away by history. `tailSize` sets
+ * how much history follows it.
  */
 
 import { useMemo } from 'react';
@@ -31,9 +31,7 @@ export interface EnvActivityPanelProps {
   enabled: boolean;
   /** `account`: read through the owner-scoped account route (no drive membership needed). */
   scope?: 'drive' | 'account';
-  /** The sidebar shape: running rows plus a short tail. */
-  compact?: boolean;
-  /** How many settled rows the tail shows (compact: 3; full: 20). */
+  /** How many settled rows the tail shows (default 20). */
   tailSize?: number;
   className?: string;
 }
@@ -64,10 +62,10 @@ function timeOf(iso: string): string {
   return Number.isNaN(date.getTime()) ? '' : date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 }
 
-function ActivityRow({ row, compact }: { row: DriveEnvActivityDTO; compact: boolean }) {
+function ActivityRow({ row }: { row: DriveEnvActivityDTO }) {
   const { label, tone } = describeVerdict(row);
   return (
-    <li data-testid={`env-activity-${row.id}`} data-verdict={row.verdict} className={cn('flex min-w-0 items-start gap-2', compact ? 'text-[11px]' : 'text-sm')}>
+    <li data-testid={`env-activity-${row.id}`} data-verdict={row.verdict} className="flex min-w-0 items-start gap-2 text-sm">
       {tone === 'running' ? (
         <Loader2 role="img" aria-label="Running" className="mt-0.5 size-3 shrink-0 animate-spin text-emerald-500" />
       ) : (
@@ -80,50 +78,47 @@ function ActivityRow({ row, compact }: { row: DriveEnvActivityDTO; compact: bool
         <span className={cn('block truncate', TONE_CLASS[tone])}>
           {label}
           {row.approvalScope !== null && ` · approved (${row.approvalScope})`}
-          {!compact && ` · ${timeOf(row.ts)}`}
+          {` · ${timeOf(row.ts)}`}
         </span>
       </span>
     </li>
   );
 }
 
-export function EnvActivityPanel({ driveId, envId, enabled, compact = false, tailSize, className, scope = 'drive' }: EnvActivityPanelProps) {
+export function EnvActivityPanel({ driveId, envId, enabled, tailSize = 20, className, scope = 'drive' }: EnvActivityPanelProps) {
   const { activity, running, isLoading, error } = useEnvActivity({ driveId, envId, scope }, { enabled });
-  const tail = useMemo(() => activity.filter((row) => !(row.verdict === 'signed' && row.resultAt === null)).slice(0, tailSize ?? (compact ? 3 : 20)), [activity, compact, tailSize]);
+  const tail = useMemo(() => activity.filter((row) => !(row.verdict === 'signed' && row.resultAt === null)).slice(0, tailSize), [activity, tailSize]);
 
   if (!enabled) return null;
 
   return (
-    <section aria-label="Machine activity" data-testid={`env-activity-panel-${envId}`} className={cn('space-y-2', compact ? 'pl-6 pr-1 py-1' : '', className)}>
+    <section aria-label="Machine activity" data-testid={`env-activity-panel-${envId}`} className={cn('space-y-2', className)}>
       <div>
-        <h4 className={cn('font-medium text-muted-foreground', compact ? 'text-[10px] uppercase tracking-wide' : 'text-xs uppercase tracking-wide')}>
+        <h4 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
           Running now{running.length > 0 && ` (${running.length})`}
         </h4>
         {running.length === 0 ? (
-          <p className={cn('text-muted-foreground', compact ? 'text-[11px]' : 'text-sm')}>{isLoading ? 'Loading…' : 'Nothing is running on this machine.'}</p>
+          <p className="text-sm text-muted-foreground">{isLoading ? 'Loading…' : 'Nothing is running on this machine.'}</p>
         ) : (
           <ul className="space-y-1">
             {running.map((row) => (
-              <ActivityRow key={row.id} row={row} compact={compact} />
+              <ActivityRow key={row.id} row={row} />
             ))}
           </ul>
         )}
       </div>
-      {(tail.length > 0 || !compact) && (
-        <div>
-          <h4 className={cn('font-medium text-muted-foreground', compact ? 'text-[10px] uppercase tracking-wide' : 'text-xs uppercase tracking-wide')}>Recent</h4>
-          {tail.length === 0 ? (
-            <p className={cn('text-muted-foreground', compact ? 'text-[11px]' : 'text-sm')}>{error ? 'Could not load activity.' : 'Nothing has run yet.'}</p>
-          ) : (
-            <ul className="space-y-1">
-              {tail.map((row) => (
-                <ActivityRow key={row.id} row={row} compact={compact} />
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
-      {error && compact ? <p className="text-[11px] text-red-600 dark:text-red-400">Could not load activity.</p> : null}
+      <div>
+        <h4 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Recent</h4>
+        {tail.length === 0 ? (
+          <p className="text-sm text-muted-foreground">{error ? 'Could not load activity.' : 'Nothing has run yet.'}</p>
+        ) : (
+          <ul className="space-y-1">
+            {tail.map((row) => (
+              <ActivityRow key={row.id} row={row} />
+            ))}
+          </ul>
+        )}
+      </div>
     </section>
   );
 }
