@@ -1,14 +1,35 @@
 # PageSpace Codebase Guidelines
 
-## 0. WORKTREES: ALWAYS `pu`, NEVER THE MAIN CHECKOUT
+## 0. AGENTS AND WORKTREES: ALWAYS `pu spawn`
 
-**Every code edit happens in a `pu` worktree. No exceptions.**
+**Code changes are made by an agent that `pu spawn` started in its own `pu` worktree. No other way.**
 
-- **Start with `pu spawn`.** Before the first edit, create the worktree: `pu spawn --name <task> --base origin/master` (add `--agent terminal` for a worktree with a plain shell). Then do every edit, build, test and commit inside `.pu/worktrees/<wt-id>`.
-- **Never edit in the main checkout** (`/Users/jono/production/PageSpace`). It stays on `master`, clean, for the person using it. An agent started in the main checkout reads there, and nothing more.
-- **Never create a worktree any other way.** No `git worktree add`, no Claude Code worktrees (`EnterWorktree`, `isolation: "worktree"`, `.claude/worktrees/`), no `.worktrees/`. `pu` doesn't track those, so the person can't see them in `pu status`, `pu watch` or `pu diff`.
-- **Already edited the main checkout by mistake?** Stop. `pu spawn` a worktree, move the changes there (`git diff | git -C <wt> apply`), restore the main checkout, and say what happened.
-- **Asked to spawn an agent for a task? Pass the request on as given.** When the person says "spawn an agent to do X" (or "pu orchestrate an agent to X"), run `pu spawn "<their request, verbatim>" --name <task> --base origin/master` and nothing more. No discovery first, no reading code, no adding your own findings, scope or plan to the prompt. The spawned agent does its own discovery. They delegate so that your context holds only their intent, not the investigation.
+### 0.1. Only `pu` worktrees, and only from inside them
+
+> "never spawn claude worktrees always spawn pu worktrees, i never fucking want to see an agent spawned in main working in a worktree directly again"
+
+- **An agent in the main checkout** (`/Users/jono/production/PageSpace`) reads, answers and spawns. It never edits files: not in the main checkout, and not in a worktree by reaching into it from outside. The main checkout stays on `master`, clean.
+- **For any code change, spawn the agent that will make it:** `pu spawn '<task>' --name <task> --base origin/master`. It works in its own `.pu/worktrees/<wt-id>`.
+- **An agent `pu` started in a worktree** works in that worktree only.
+- **No other kind of worktree.** No `git worktree add`, no Claude Code worktrees (`EnterWorktree`, `isolation: "worktree"`, `.claude/worktrees/`), no `.worktrees/`. `pu` doesn't track them, so the person can't see them in `pu status`, `pu watch` or `pu diff`.
+
+### 0.2. "Spawn an agent to do X": pass X on verbatim
+
+> "if i just say spawn an agent to do something, I literally did that so you WOULDNT have the context polluting your window and only have the intent"
+
+- **Spawn with their words as the prompt, and nothing more.** No discovery first, no reading code, no findings, scope or plan of your own added. The spawned agent does its own discovery.
+- **Pass the request as one literal argument** so the shell can't expand it: `pu spawn '<request>' --name <task> --base origin/master`. If the request contains a single quote, write it to a file in your scratchpad and use `pu spawn --file <path>`.
+
+### 0.3. A worktree gets a working agent, never a blank terminal
+
+> "why are there blank terminals in those worktrees with no working agents ... why didnt you just spawn agents"
+
+- **A worktree exists because an agent was spawned to do a task in it.** Never `pu spawn --agent terminal`, or `pu spawn` with no prompt, to get an empty worktree to edit from elsewhere.
+- **Each worktree belongs to the agent working in it.** Don't edit, build or commit in another agent's worktree. To give it more work, `pu send` to that agent.
+
+### 0.4. Edited the main checkout by mistake?
+
+Stop. Set every change aside, staged, unstaged and untracked: `git stash push -u -m "<unique-tag>"`, note its SHA from `git stash list --format='%H %gs'`, and check `git status` is clean. Then `pu spawn` an agent with the original task, telling it to start with `git stash apply <sha>` and to drop that stash entry once it has checked the changes arrived. Tell the person what happened.
 
 ## 1. TECH STACK & ARCHITECTURE
 
