@@ -5,6 +5,7 @@ All notable user-facing changes to PageSpace are documented here. Format follows
 
 ## [Unreleased]
 
+- **Imago: adding "This computer" as an environment works again.** It failed every time with an error about a missing server policy. The form now asks what PageSpace may do on that computer: reading and writing files are on, and running commands is off until you turn it on.
 - **Imago: the message box floats over the chat, as it does in classic PageSpace.** There is no longer a ruled strip along the bottom of the chat. The box sits on its own card, and messages scroll up underneath it; the last message always stops just above it.
 - **Imago on phones has a warmer, calmer look.** Screens sit on a soft stone background instead of stark white, and things are set apart by gentle shadows instead of thin lines.
   - **No line under the top bar.** Ask and the chat's agent picker are now raised pills.
