@@ -277,6 +277,14 @@ describe('exec-runner on Windows (F): no process groups, no execute bits, cmd sh
     expect(d.spawn.mock.calls[0]![1]).toEqual(['%PATH%', 'a"b', 'hi!']);
   });
 
+  it('`sh -c …` with no POSIX shell installed answers 127 with what to install (Git for Windows), never a bare "command not found"', async () => {
+    const d = winDeps();
+    const outcome = await createExecRunner(d).run({ ...WIN_REQUEST, cmd: 'sh', args: ['-c', 'ls'] });
+    expect(outcome.exitCode).toBe(127);
+    expect(outcome.stderr.toString()).toMatch(/No POSIX shell found: install Git for Windows/);
+    expect(d.spawn).not.toHaveBeenCalled();
+  });
+
   it('a cwd with no Windows meaning is refused before anything spawns', async () => {
     const d = winDeps();
     await expect(createExecRunner(d).run({ ...WIN_REQUEST, cwd: '/etc' })).rejects.toThrow(/no meaning/);

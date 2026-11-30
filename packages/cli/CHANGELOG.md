@@ -8,6 +8,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - **`pagespace env connect` runs on Windows.** It used to refuse to start there. Every `env`
   command now works on Windows (PowerShell or Command Prompt), with these Windows-specific rules:
+  - **Install Git for Windows first.** Agents run their shell commands through `sh`, which Windows
+    doesn't have. The daemon uses Git's `sh.exe` and `bash.exe`, even when Git put only `Git\cmd` on
+    your PATH, and finds per-user installs too. Without Git, `env connect` warns at startup, and
+    shell commands fail with a message saying to install it instead of "command not found".
   - **Paths.** The policy file takes Windows roots (`"C:\\Users\\me\\proj"` or `"C:/Users/me/proj"`),
     and requests may name native or relative paths. Prompts and the audit log show them as
     `/c/Users/me/proj`. Paths Windows would reinterpret are refused: alternate data streams

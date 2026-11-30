@@ -44,7 +44,7 @@ import { createAuditLog, defaultAuditPath } from '../../env-bridge/audit-log.js'
 import { createAskPrompter, describeScope, describeSubject } from '../../env-bridge/ask.js';
 import { createApprovalsStore, defaultApprovalsPath, writeApprovalsFile } from '../../env-bridge/approvals-store.js';
 import { createChallengeStore } from '../../env-bridge/challenge-store.js';
-import { resolveCommand, windowsApprovalArgv0, type CommandResolverDeps } from '../../env-bridge/command-resolver.js';
+import { NO_POSIX_SHELL_MESSAGE, resolveCommand, windowsApprovalArgv0, type CommandResolverDeps } from '../../env-bridge/command-resolver.js';
 import { APPROVAL_SCOPES, type ApprovalScope } from '../../env-bridge/lib-core.js';
 import { createDispatcher, DAEMON_CAPABILITIES } from '../../env-bridge/dispatcher.js';
 import { createNodeExecRunner, type ExecRunner } from '../../env-bridge/exec-runner.js';
@@ -253,6 +253,8 @@ export function createEnvConnectHandler(deps: EnvConnectHandlerDeps): CommandHan
       isDirectory: (path) => isDirectory(path),
       listDir: (path) => listDir(path),
     };
+    // Windows: agents run every shell command as `sh -c …`; say NOW if there is no sh, not at the first failed command.
+    if (deps.platform === 'win32' && resolveCommand('sh', resolver) === null) ctx.stderr.write(`Warning: ${NO_POSIX_SHELL_MESSAGE}\n`);
     const execRunner = deps.createExecRunner(resolver);
     const fsRunner = deps.createFsRunner();
     const ask = loaded.policy?.mode === 'ask' && ctx.isTTY ? createAskPrompter({ confirm: deps.confirm, chooseScope: deps.chooseScope, write: (chunk) => ctx.stderr.write(chunk) }) : null;

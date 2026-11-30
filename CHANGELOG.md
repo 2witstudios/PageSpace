@@ -5,7 +5,7 @@ All notable user-facing changes to PageSpace are documented here. Format follows
 
 ## [Unreleased]
 
-- **Local Environments work on Windows.** You can now enrol and connect a Windows computer with `pagespace env enroll` and `pagespace env connect` (CLI 1.13.2), from PowerShell or Command Prompt. The setup panel no longer tells you not to enrol from Windows.
+- **Local Environments work on Windows.** You can now enrol and connect a Windows computer with `pagespace env enroll` and `pagespace env connect` (CLI 1.13.2), from PowerShell or Command Prompt, with Git for Windows installed (agents' shell commands run in its `sh`). The setup panel no longer tells you not to enrol from Windows.
 - **Creating an environment looks and works the same in classic PageSpace and Imago, and the form no longer changes shape after it opens.**
   - **Imago asks for one name.** Adding "This computer" in Imago asked for an environment name and then a separate machine label. It now asks once, as classic does.
   - **The form opens in its final shape.** In classic, the "New environment" form could open with only the name field, then add the Cloud sandbox / This computer choice a moment later. "New environment" now appears only once PageSpace knows which options to show. Every time the form opens it starts blank, with Cloud sandbox selected, and never briefly shows what you entered last time.

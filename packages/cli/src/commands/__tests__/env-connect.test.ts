@@ -243,6 +243,8 @@ describe('pagespace env connect <enrollmentId>', () => {
       const c = ctx(false);
       expect(await h.handler(c.ctx, intent(['env', 'connect', 'enr_1']))).toBe(EXIT_SUCCESS);
       expect(c.err.text()).toMatch(/roots \/c\/Users\/me\/proj/);
+      // No Git for Windows on this (test) machine: said at startup, not at the first failed command.
+      expect(c.err.text()).toMatch(/Warning: No POSIX shell found: install Git for Windows/);
       expect(c.err.text()).not.toMatch(/ignored|deny-all/);
       await flush();
       expect(h.sockets).toHaveLength(1);
@@ -309,6 +311,16 @@ describe('pagespace env connect <enrollmentId>', () => {
       h.signals[0]!('SIGINT');
       await flush();
     });
+  });
+
+  it('on macOS/Linux there is no POSIX-shell warning', async () => {
+    const h = harness();
+    const c = ctx(false);
+    await h.handler(c.ctx, intent(['env', 'connect', 'enr_1']));
+    expect(c.err.text()).not.toMatch(/No POSIX shell/);
+    await flush();
+    h.signals[0]!('SIGINT');
+    await flush();
   });
 
   it('B (CWE-319): a plaintext non-loopback host is refused before any credential or socket work', async () => {

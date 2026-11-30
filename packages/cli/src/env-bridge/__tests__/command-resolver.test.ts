@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { enhancedPathDirs, isWindowsScriptHost, resolveCommand, windowsApprovalArgv0, type CommandResolverDeps } from '../command-resolver.js';
+import { enhancedPathDirs, gitForWindowsRoots, isWindowsScriptHost, NO_POSIX_SHELL_MESSAGE, resolveCommand, windowsApprovalArgv0, type CommandResolverDeps } from '../command-resolver.js';
 
 function deps(files: Record<string, 'x' | 'f' | 'd'>, overrides: Partial<CommandResolverDeps> = {}): CommandResolverDeps {
   return {
@@ -117,6 +117,56 @@ describe('command-resolver (lifted from apps/desktop command-resolver.ts; fs-onl
       expect(windowsApprovalArgv0('C:\\PROGRA~1\\Git\\cmd\\git.exe', real)).toBe('C:\\Program Files\\Git\\cmd\\git.exe');
       expect(windowsApprovalArgv0('C:\\tools\\gone.exe', () => { throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' }); })).toBeNull();
       expect(windowsApprovalArgv0(null, real)).toBeNull();
+    });
+
+    describe('Git for Windows shells (Codex P1 on #3057: the agent bash tool always sends `sh -c …`)', () => {
+      it('Git\\cmd on PATH but NOT Git\\bin: sh and bash resolve to Git\\bin\\sh.exe / bash.exe, derived from the git.exe on PATH', () => {
+        const d = win({ 'D:\\Tools\\Git\\cmd\\git.exe': 'x', 'D:\\Tools\\Git\\bin': 'd', 'D:\\Tools\\Git\\bin\\sh.exe': 'x', 'D:\\Tools\\Git\\bin\\bash.exe': 'x' }, { Path: 'C:\\Windows\\System32;D:\\Tools\\Git\\cmd' });
+        expect(resolveCommand('sh', d)).toBe('D:\\Tools\\Git\\bin\\sh.exe');
+        expect(resolveCommand('bash', d)).toBe('D:\\Tools\\Git\\bin\\bash.exe');
+        expect(resolveCommand('SH.EXE', d)).toBe('D:\\Tools\\Git\\bin\\sh.exe');
+      });
+
+      it('Git\\bin and Git\\usr\\bin join the child PATH AFTER the inherited PATH, so Git\'s find/sort never shadow Windows\' own', () => {
+        const d = win({ 'D:\\Tools\\Git\\cmd\\git.exe': 'x', 'D:\\Tools\\Git\\bin': 'd' }, { Path: 'C:\\Windows\\System32;D:\\Tools\\Git\\cmd' });
+        const dirs = enhancedPathDirs(d);
+        expect(dirs.slice(-2)).toEqual(['D:\\Tools\\Git\\bin', 'D:\\Tools\\Git\\usr\\bin']);
+        expect(dirs.indexOf('C:\\Windows\\System32')).toBeLessThan(dirs.indexOf('D:\\Tools\\Git\\usr\\bin'));
+      });
+
+      it('a per-user install under %LOCALAPPDATA%\\Programs\\Git is found with nothing on PATH', () => {
+        const d = win({ 'C:\\Users\\me\\AppData\\Local\\Programs\\Git\\bin': 'd', 'C:\\Users\\me\\AppData\\Local\\Programs\\Git\\bin\\sh.exe': 'x' }, { LOCALAPPDATA: 'C:\\Users\\me\\AppData\\Local' });
+        expect(resolveCommand('sh', d)).toBe('C:\\Users\\me\\AppData\\Local\\Programs\\Git\\bin\\sh.exe');
+      });
+
+      it('the standard %ProgramFiles%\\Git and %ProgramFiles(x86)%\\Git roots are found', () => {
+        expect(resolveCommand('sh', win({ 'C:\\Program Files\\Git\\bin': 'd', 'C:\\Program Files\\Git\\bin\\sh.exe': 'x' }))).toBe('C:\\Program Files\\Git\\bin\\sh.exe');
+        expect(resolveCommand('bash', win({ 'C:\\Program Files (x86)\\Git\\bin': 'd', 'C:\\Program Files (x86)\\Git\\bin\\bash.exe': 'x' }, { 'ProgramFiles(x86)': 'C:\\Program Files (x86)' }))).toBe('C:\\Program Files (x86)\\Git\\bin\\bash.exe');
+      });
+
+      it('`bash` means Git\'s bash even when System32\'s bash.exe (the WSL launcher) is earlier on PATH', () => {
+        const d = win({ 'C:\\Windows\\System32\\bash.exe': 'x', 'C:\\Program Files\\Git\\bin': 'd', 'C:\\Program Files\\Git\\bin\\bash.exe': 'x' }, { Path: 'C:\\Windows\\System32' });
+        expect(resolveCommand('bash', d)).toBe('C:\\Program Files\\Git\\bin\\bash.exe');
+      });
+
+      it('a `…\\cmd` PATH entry WITHOUT git.exe, or a root without bin, is not a Git install', () => {
+        expect(gitForWindowsRoots(win({ 'D:\\Other\\bin': 'd' }, { Path: 'D:\\Other\\cmd' }))).toEqual([]);
+        expect(gitForWindowsRoots(win({ 'D:\\Git\\cmd\\git.exe': 'x' }, { Path: 'D:\\Git\\cmd' }))).toEqual([]);
+      });
+
+      it('no Git at all: sh does not resolve, and the message says what to install', () => {
+        expect(resolveCommand('sh', win({}))).toBeNull();
+        expect(NO_POSIX_SHELL_MESSAGE).toMatch(/install Git for Windows \(https:\/\/git-scm\.com\/download\/win\)/);
+      });
+
+      it('the resolved Git sh.exe / bash.exe stay SHELLS: no durable-approval subject, ever', () => {
+        const d = win({ 'C:\\Program Files\\Git\\bin': 'd', 'C:\\Program Files\\Git\\bin\\sh.exe': 'x', 'C:\\Program Files\\Git\\bin\\bash.exe': 'x' });
+        for (const name of ['sh', 'bash']) {
+          const resolved = resolveCommand(name, d);
+          expect(isWindowsScriptHost(resolved as string)).toBe(true);
+          expect(windowsApprovalArgv0(resolved, (path) => path)).toBeNull();
+        }
+      });
     });
 
     it('on POSIX a .exe is never guessed', () => {

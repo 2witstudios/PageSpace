@@ -3138,6 +3138,7 @@ describe('AgentsSidebar', () => {
       const text = panel.textContent ?? '';
       expect(text).toMatch(/macOS, Linux and Windows/);
       expect(text).toMatch(/PowerShell/);
+      expect(text).toMatch(/install Git for Windows first/);
       expect(text).not.toMatch(/Do not enrol from a Windows machine/);
       expect(text.indexOf('macOS, Linux and Windows')).toBeLessThan(text.indexOf('pagespace env enroll'));
     });

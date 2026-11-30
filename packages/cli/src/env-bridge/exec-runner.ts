@@ -47,7 +47,7 @@ import { constants as osConstants } from 'node:os';
 import type { Readable } from 'node:stream';
 import type { NormalizedRequest } from './lib-core.js';
 import { isHardDeniedEnvVar } from './lib-core.js';
-import { enhancedPath, resolveCommand, type CommandResolverDeps } from './command-resolver.js';
+import { enhancedPath, isPosixShellName, NO_POSIX_SHELL_MESSAGE, resolveCommand, type CommandResolverDeps } from './command-resolver.js';
 import { countTrailing, platformPaths, trimTrailing } from './platform-paths.js';
 
 /** The slice of `ChildProcess` the runner needs; a test fake is an EventEmitter with two PassThroughs. */
@@ -260,7 +260,9 @@ export function createExecRunner(deps: ExecRunnerDeps): ExecRunner {
 
       const command = resolveCommand(request.cmd, deps.resolver);
       if (command === null) {
-        return { exitCode: EXIT_NOT_FOUND, stdout: Buffer.alloc(0), stderr: Buffer.from(`command not found: ${request.cmd}\n`), truncated: false, timedOut: false };
+        // Windows: `sh` is how the agent's bash tool runs everything — say what to install, not just "not found".
+        const why = deps.resolver.platform === 'win32' && isPosixShellName(request.cmd) ? NO_POSIX_SHELL_MESSAGE : `command not found: ${request.cmd}`;
+        return { exitCode: EXIT_NOT_FOUND, stdout: Buffer.alloc(0), stderr: Buffer.from(`${why}\n`), truncated: false, timedOut: false };
       }
 
       const cwd = platformPaths(deps.resolver.platform).toNative(request.cwd);

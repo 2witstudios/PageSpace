@@ -45,6 +45,72 @@ function envValue(deps: CommandResolverDeps, name: string): string | undefined {
   return undefined;
 }
 
+/**
+ * What a Windows daemon says when an agent's `sh -c …` (how the agent's bash
+ * tool runs every command) has no shell to run in. Git for Windows is the
+ * prerequisite: it ships `sh.exe` and `bash.exe` in `Git\bin`.
+ */
+export const NO_POSIX_SHELL_MESSAGE =
+  'No POSIX shell found: install Git for Windows (https://git-scm.com/download/win), which provides sh.exe and bash.exe. Agents run their shell commands through sh, so until it is installed they fail on this computer.';
+
+/** `sh` / `bash` by any Windows spelling of the bare name (`SH`, `bash.exe`). */
+export function isPosixShellName(command: string): boolean {
+  return /^(sh|bash)(\.exe)?$/i.test(command);
+}
+
+/** The parent directory of a Windows path (`C:\a\b` → `C:\a`), or `null` at a root. */
+function windowsParent(dir: string): string | null {
+  let end = dir.length;
+  while (end > 0 && (dir[end - 1] === '\\' || dir[end - 1] === '/')) end -= 1;
+  const cut = Math.max(dir.lastIndexOf('\\', end - 1), dir.lastIndexOf('/', end - 1));
+  return cut <= 2 ? null : dir.slice(0, cut);
+}
+
+/**
+ * Git for Windows install roots, from the DAEMON's environment only (the
+ * resolver never sees a request's env): the standard locations —
+ * `%ProgramFiles%\Git`, `%ProgramFiles(x86)%\Git`,
+ * `%LOCALAPPDATA%\Programs\Git` (a per-user install) — then the root of any
+ * `…\Git\cmd` directory on PATH that holds `git.exe`, because Git's default
+ * PATH option exposes only `cmd` (Codex P1 on #3057). Only roots with a
+ * `bin` directory count.
+ */
+export function gitForWindowsRoots(deps: CommandResolverDeps): string[] {
+  const candidates: string[] = [];
+  for (const base of [envValue(deps, 'ProgramFiles'), envValue(deps, 'ProgramFiles(x86)'), envValue(deps, 'ProgramW6432')]) if (base) candidates.push(`${base}\\Git`);
+  const localAppData = envValue(deps, 'LOCALAPPDATA');
+  if (localAppData) candidates.push(`${localAppData}\\Programs\\Git`);
+  for (const dir of (envValue(deps, 'PATH') ?? '').split(';')) {
+    const trimmed = dir.trim();
+    if (!/[\\/]cmd[\\/]?$/i.test(trimmed)) continue;
+    try {
+      if (!deps.isExecutableFile(`${trimmed.replace(/[\\/]$/, '')}\\git.exe`)) continue;
+    } catch {
+      continue;
+    }
+    const root = windowsParent(trimmed);
+    if (root !== null) candidates.push(root);
+  }
+  const seen = new Set<string>();
+  const roots: string[] = [];
+  for (const root of candidates) {
+    const key = root.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    try {
+      if (deps.isDirectory(`${root}\\bin`)) roots.push(root);
+    } catch {
+      // unreadable: not an install we can use
+    }
+  }
+  return roots;
+}
+
+/** Git's shell directories for every install root: `bin` (sh.exe, bash.exe — wrappers that set up Git's environment) then `usr\bin` (the Unix tools). */
+export function gitShellDirs(deps: CommandResolverDeps): string[] {
+  return gitForWindowsRoots(deps).flatMap((root) => [`${root}\\bin`, `${root}\\usr\\bin`]);
+}
+
 /** Well-known install locations checked BEFORE the inherited PATH, in this order. */
 function commonDirs(deps: CommandResolverDeps): readonly string[] {
   if (isWindows(deps)) {
@@ -104,7 +170,8 @@ export function enhancedPathDirs(deps: CommandResolverDeps): readonly string[] {
     else expanded.push(dir);
   }
   const inherited = (envValue(deps, 'PATH') ?? '').split(separator).filter((entry) => entry.length > 0);
-  return [...new Set([...expanded, ...inherited])];
+  // Windows: Git's shell dirs go LAST, so its Unix `find`/`sort` never shadow Windows' own for a bare command.
+  return [...new Set([...expanded, ...inherited, ...(isWindows(deps) ? gitShellDirs(deps) : [])])];
 }
 
 /** The PATH string the child is given: the enhanced dirs joined with the platform separator. */
@@ -130,6 +197,19 @@ export function resolveCommand(command: string, deps: CommandResolverDeps): stri
     return command;
   }
   if (command.includes('/') || command.includes('\\')) return null;
+  // Windows `sh` / `bash` mean Git for Windows' shells, whatever else PATH
+  // holds (System32's bash.exe is the WSL launcher, a different system).
+  if (isWindows(deps) && isPosixShellName(command)) {
+    const exe = `${command.replace(/\.exe$/i, '').toLowerCase()}.exe`;
+    for (const root of gitForWindowsRoots(deps)) {
+      const candidate = `${root}\\bin\\${exe}`;
+      try {
+        if (deps.isExecutableFile(candidate)) return candidate;
+      } catch {
+        // keep looking
+      }
+    }
+  }
   const suffixes = isWindows(deps) ? windowsSuffixes(command, deps) : [''];
   const join = isWindows(deps) ? '\\' : '/';
   for (const dir of enhancedPathDirs(deps)) {

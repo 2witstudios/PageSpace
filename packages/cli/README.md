@@ -515,7 +515,18 @@ deletes the machine key. After a server restart it reconnects with exponential b
 In this release the daemon serves `exec`, `fs_read` and `fs_write`; PTY sessions are advertised as
 unsupported.
 
-**Platform:** every `env` command runs on macOS, Linux and Windows. On Windows the daemon:
+**Platform:** every `env` command runs on macOS, Linux and Windows.
+
+**Windows prerequisite: [Git for Windows](https://git-scm.com/download/win).** Agents run their
+shell commands as `sh -c …`, and Windows has no `sh` of its own. The daemon finds Git's `sh.exe` and
+`bash.exe` in `Git\bin` under `%ProgramFiles%`, `%ProgramFiles(x86)%` or
+`%LOCALAPPDATA%\Programs`, or next to the `git.exe` on your PATH, even when Git's installer put
+only `Git\cmd` on PATH. `sh`/`bash` always mean Git's, never System32's WSL launcher. Without Git,
+`env connect` warns when it starts, and each shell command fails with "No POSIX shell found:
+install Git for Windows". Git's `bin` and `usr\bin` are added to the end of the commands' PATH, so
+Windows' own `find` and `sort` still come first.
+
+On Windows the daemon:
 
 - accepts native roots in the policy file (`"C:\\Users\\me\\proj"`, with JSON's escaped
   backslashes, or `"C:/Users/me/proj"`) and native or relative paths in requests, and shows them in

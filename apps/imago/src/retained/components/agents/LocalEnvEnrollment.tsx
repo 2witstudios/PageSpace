@@ -92,8 +92,11 @@ export function LocalEnvEnrollmentPanel({
       {/* Said BEFORE the commands: which machines can run them, and that the
           folder they run in becomes the environment's root. */}
       <p className="text-xs text-muted-foreground">
-        <span className="font-medium text-foreground">macOS, Linux and Windows.</span> On Windows, run the commands in
-        PowerShell or Command Prompt. Run them from the project folder sessions should work in: on a computer with no
+        <span className="font-medium text-foreground">macOS, Linux and Windows.</span> On Windows, install{' '}
+        <a href="https://git-scm.com/download/win" target="_blank" rel="noreferrer" className="underline">
+          Git for Windows
+        </a>{' '}
+        first (agents run their shell commands in its sh), then run the commands in PowerShell or Command Prompt. Run them from the project folder sessions should work in: on a computer with no
         environment policy yet, enrolling makes that folder the root.
       </p>
 
