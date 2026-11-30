@@ -155,7 +155,7 @@ export default function SettingsPage() {
         },
         {
           title: "Agent Accounts",
-          description: "API keys your global assistant can use without ever seeing them",
+          description: "API keys, Google and SSH accounts your global assistant can use without ever seeing them",
           icon: KeyRound,
           href: "/settings/agent-accounts",
           available: true,
