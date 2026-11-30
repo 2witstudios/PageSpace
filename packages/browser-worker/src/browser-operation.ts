@@ -18,9 +18,10 @@
  * The worker opens it, types it only on a page of the account's sites, and
  * returns which fields it filled — never the login.
  */
+import { MAX_SESSION_SEALED_CHARS } from '@pagespace/lib/agent-accounts/password/session-seal';
 import type { SealedFill } from '@pagespace/lib/agent-accounts/password/fill-seal';
 
-export const BROWSER_OPERATION_KINDS = ['navigate', 'click', 'type', 'read', 'screenshot', 'tabs', 'login'] as const;
+export const BROWSER_OPERATION_KINDS = ['navigate', 'click', 'type', 'read', 'screenshot', 'tabs', 'login', 'restore'] as const;
 export type BrowserOperationKind = (typeof BROWSER_OPERATION_KINDS)[number];
 
 export type TabAction =
@@ -36,7 +37,9 @@ export type BrowserOperation =
   | { readonly kind: 'read' }
   | { readonly kind: 'screenshot' }
   | ({ readonly kind: 'tabs' } & TabAction)
-  | { readonly kind: 'login'; readonly fillId: string; readonly sealed: SealedFill };
+  | { readonly kind: 'login'; readonly fillId: string; readonly sealed: SealedFill }
+  /** A saved sign-in (slice 4c), SEALED by the plane to a one-time key this worker issued: restored, never shown. */
+  | { readonly kind: 'restore'; readonly fillId: string; readonly sealed: SealedFill };
 
 /** Which parts of a login the worker typed. */
 export type LoginFilled = { readonly username: boolean; readonly password: boolean; readonly totp: boolean };
@@ -60,7 +63,20 @@ export type BrowserOperationResult =
       readonly masked: boolean;
     }
   | { readonly kind: 'tabs'; readonly tabs: readonly PageSummary[]; readonly activeTabId: string | null }
-  | { readonly kind: 'login'; readonly page: PageSummary; readonly filled: LoginFilled };
+  | {
+      readonly kind: 'login';
+      readonly page: PageSummary;
+      readonly filled: LoginFilled;
+      /**
+       * Positive evidence the site signed the browser in (slice 4c): its cookies or storage changed during the login AND
+       * the page it settled on asks for no password or code. Only such a sign-in may be saved.
+       */
+      readonly authenticated?: boolean;
+      /** This sign-in's id in this browser (set by the worker when `authenticated`): a capture names the one it saves. */
+      readonly signInId?: string;
+    }
+  /** The page a restored sign-in opened on — never what was restored. */
+  | { readonly kind: 'restore'; readonly page: PageSummary; readonly signInId?: string };
 
 /**
  * Why a session refused an operation. Every refusal is data the tool hands
@@ -84,6 +100,8 @@ export const BROWSER_REFUSAL_REASONS = [
   'credential-unavailable',
   /** The browser was replaced before a login (it held as many logins as one browser may); nothing was typed. */
   'browser-reset',
+  /** A saved sign-in was restored, but the site asked to sign in again: it no longer accepts it (slice 4c). */
+  'signed-out',
 ] as const;
 export type BrowserRefusalReason = (typeof BROWSER_REFUSAL_REASONS)[number];
 
@@ -99,4 +117,6 @@ export const BROWSER_OPERATION_LIMITS = Object.freeze({
   maxTabIdLength: 64,
   /** A sealed login's ciphertext, base64url; a real one is far smaller. */
   maxSealedChars: 16_384,
+  /** A sealed saved sign-in's ciphertext (`MAX_SESSION_SEALED_CHARS`). */
+  maxSealedSessionChars: MAX_SESSION_SEALED_CHARS,
 });

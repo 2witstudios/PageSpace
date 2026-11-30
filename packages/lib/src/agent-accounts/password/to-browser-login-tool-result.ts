@@ -11,6 +11,7 @@
 import type { ApprovalSubject } from '../canonical-request';
 import type { RequestDigest } from '../grant';
 import type { BrowserLoginResult } from '../account-authority-executor';
+import type { SaveSessionResult, SessionRestoreResult } from '../saved-session-authority';
 
 /** What the browser worker reported for the `login` operation, in the shape this module needs. */
 export type BrowserLoginOutcome =
@@ -28,6 +29,10 @@ export type BrowserLoginToolResult =
       readonly site: string;
       readonly page: { readonly tabId: string; readonly url: string; readonly title: string };
       readonly filled: { readonly username: boolean; readonly password: boolean; readonly totp: boolean };
+      /** Signed in from a saved sign-in (slice 4c): nothing was typed. */
+      readonly restored: boolean;
+      /** Until when this sign-in is saved for the person (and reused instead of the password); null = not saved. */
+      readonly signedInUntil: number | null;
       readonly message: string;
     }
   | {
@@ -71,7 +76,42 @@ const BROWSER_MESSAGES: Readonly<Record<string, string>> = {
 
 const siteOf = (origin: string) => origin.replace(/^https:\/\//, '').replace(/:443$/, '');
 
-export function toBrowserLoginToolResult({ accountId, authority, browser }: { readonly accountId: string; readonly authority: BrowserLoginResult; readonly browser: BrowserLoginOutcome | null }): BrowserLoginToolResult {
+const NOTHING_FILLED = { username: false, password: false, totp: false } as const;
+
+/** What the browser worker reported for the `restore` operation. */
+export type SessionRestoreOutcome = { readonly ok: true; readonly page: { readonly tabId: string; readonly url: string; readonly title: string } } | { readonly ok: false; readonly reason: string; readonly detail: string };
+
+/** A saved sign-in reused (slice 4c) — or why not. `no_saved_session` never reaches here: the caller types the password instead. */
+export function toSessionRestoreToolResult({ accountId, authority, browser }: { readonly accountId: string; readonly authority: Exclude<SessionRestoreResult, { readonly reason: 'no_saved_session' }>; readonly browser: SessionRestoreOutcome | null }): BrowserLoginToolResult {
+  if (!authority.ok) {
+    if (authority.reason === 'approval_required') {
+      return {
+        ok: false,
+        accountId,
+        error: 'approval_required',
+        message:
+          'This login has a saved sign-in for this person. A person must approve reusing it first (no password is typed). Ask them to approve it in the card shown, then call browser_login again with the same account and site. To sign in with the password instead, call browser_login with usePassword: true.',
+        approval: { accountId: authority.sessionAccountId, requestDigest: authority.digest, subject: authority.subject, stepUp: authority.stepUp },
+      };
+    }
+    return { ok: false, accountId, error: authority.reason, message: AUTHORITY_MESSAGES[authority.reason] ?? 'The saved sign-in was not used.' };
+  }
+  if (browser === null) return { ok: false, accountId, error: 'browser_unavailable', message: AUTHORITY_MESSAGES.browser_unavailable! };
+  if (!browser.ok) return { ok: false, accountId, error: browser.reason, message: BROWSER_MESSAGES[browser.reason] ?? 'The saved sign-in could not be restored.' };
+  return {
+    ok: true,
+    accountId,
+    site: siteOf(authority.origin),
+    page: browser.page,
+    filled: NOTHING_FILLED,
+    restored: true,
+    signedInUntil: authority.signedInUntil,
+    message:
+      'The browser was signed in from a saved sign-in; nothing was typed and you never see it. Use browser_read to check you are signed in. If the site asks you to sign in again, call browser_login with usePassword: true.',
+  };
+}
+
+export function toBrowserLoginToolResult({ accountId, authority, browser, saved = null }: { readonly accountId: string; readonly authority: BrowserLoginResult; readonly browser: BrowserLoginOutcome | null; readonly saved?: SaveSessionResult | null }): BrowserLoginToolResult {
   if (!authority.ok) {
     if (authority.reason === 'approval_required') {
       return {
@@ -92,6 +132,8 @@ export function toBrowserLoginToolResult({ accountId, authority, browser }: { re
     site: siteOf(authority.origin),
     page: browser.page,
     filled: browser.filled,
+    restored: false,
+    signedInUntil: saved !== null && saved.ok ? saved.expiresAt : null,
     message: 'The login form was filled and submitted. You never see the password. Use browser_read to check whether the site signed you in (it may ask for something else, such as a code sent by email).',
   };
 }

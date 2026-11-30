@@ -2886,6 +2886,48 @@ describe('AgentsSidebar', () => {
       expect(screen.queryByLabelText('Machine label')).toBeNull();
     });
 
+    test('until the agents listing answers, "New environment" is not offered — so the create form can never open as a bare name and then grow the substrate choice', async () => {
+      const user = userEvent.setup();
+      // The listing has not answered yet: no drive entry carries the flag.
+      mockUsePageAgents.mockImplementation((driveId?: string, options?: { enabled?: boolean }) => ({
+        ...defaultPageAgents(driveId, options),
+        agentsByDrive: [],
+        isLoading: true,
+      }));
+      respondWithSessions([], []);
+      const { rerender } = renderSidebar();
+
+      await user.click(await screen.findByLabelText('New session'));
+      expect(await screen.findByText('Global Assistant')).toBeDefined();
+      expect(screen.queryByText('New environment')).toBeNull();
+
+      // It answers, with local envs on: the entry appears, and the form it opens
+      // has its final shape on the very first render.
+      enableLocalEnvs();
+      rerender(
+        <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+          <AgentsSidebar />
+        </SWRConfig>,
+      );
+      await user.click(await screen.findByText('New environment'));
+      expect(screen.getByLabelText('Environment name')).toBeDefined();
+      expect((screen.getByLabelText('Cloud sandbox') as HTMLInputElement).checked).toBe(true);
+      expect(screen.getByLabelText('This computer')).toBeDefined();
+    });
+
+    test('the flag is deployment-wide: a drive the cached listing predates still offers "This computer"', async () => {
+      const user = userEvent.setup();
+      // The listing knows another drive only; drive-1 is newer than it.
+      mockUsePageAgents.mockImplementation((driveId?: string, options?: { enabled?: boolean }) => ({
+        ...defaultPageAgents(driveId, options),
+        agentsByDrive: [{ driveId: 'drive-other', driveName: 'Other', agentCount: 0, agents: [], localEnvsEnabled: true }],
+      }));
+      respondWithSessions([], []);
+      renderSidebar();
+      await openCreateStep(user);
+      expect(screen.getByLabelText('This computer')).toBeDefined();
+    });
+
     test('with the flag on, leaving the default (cloud) selected posts the byte-identical body the cloud path always sent', async () => {
       const user = userEvent.setup();
       enableLocalEnvs();
@@ -3128,6 +3170,81 @@ describe('AgentsSidebar', () => {
       expect((await screen.findByTestId('enrollment-code')).textContent).toBe(CODE);
       await user.click(screen.getByRole('button', { name: 'Done' }));
       expect(screen.queryByTestId('enrollment-code')).toBeNull();
+    });
+
+    test('a late code shown over a NEWER create form hands that form back exactly as it was when dismissed (Codex on #3058)', async () => {
+      const user = userEvent.setup();
+      enableLocalEnvs();
+      respondWithSessions([], []);
+      let resolveFirst: ((value: unknown) => void) | undefined;
+      mockPost
+        .mockImplementationOnce(() => new Promise((resolve) => { resolveFirst = resolve; }))
+        // The newer form's own create: still in flight when the old code lands.
+        .mockImplementationOnce(() => new Promise(() => {}));
+      renderSidebar();
+
+      // First create: submitted, then abandoned.
+      await openCreateStep(user);
+      await user.click(screen.getByLabelText('This computer'));
+      await user.type(screen.getByLabelText('Environment name'), 'mac');
+      await user.click(screen.getByRole('button', { name: 'Create environment' }));
+      await user.keyboard('{Escape}');
+
+      // A newer create, half-filled and submitted.
+      await openCreateStep(user);
+      await user.click(screen.getByLabelText('This computer'));
+      await user.click(screen.getByLabelText('Run commands'));
+      await user.type(screen.getByLabelText('Environment name'), 'studio');
+      await user.click(screen.getByRole('button', { name: 'Create environment' }));
+      expect(screen.getByRole('button', { name: 'Creating…' })).toBeDisabled();
+
+      // The FIRST create lands now: its code pre-empts the newer form.
+      await act(async () => {
+        resolveFirst?.({ env: localEnv, enrollment: { enrollmentId: 'enr_1', code: CODE, expiresAt: expiresAt() } });
+      });
+      expect((await screen.findByTestId('enrollment-code')).textContent).toBe(CODE);
+      await user.click(screen.getByRole('button', { name: 'Done' }));
+
+      // The newer form is back as it was: its text, its choices, and its
+      // request still in flight — not a blank form with Create re-enabled.
+      expect((screen.getByLabelText('Environment name') as HTMLInputElement).value).toBe('studio');
+      expect((screen.getByLabelText('This computer') as HTMLInputElement).checked).toBe(true);
+      expect((screen.getByLabelText('Run commands') as HTMLInputElement).checked).toBe(true);
+      expect(screen.getByRole('button', { name: 'Creating…' })).toBeDisabled();
+      expect(mockPost).toHaveBeenCalledTimes(2);
+    });
+
+    test('a late code shown over the session-name step hands back the name being typed when dismissed (Codex on #3058)', async () => {
+      const user = userEvent.setup();
+      enableLocalEnvs();
+      respondWithSessions([], [{ id: 'env-1', name: 'staging', status: 'running' }]);
+      let resolveCreate: ((value: unknown) => void) | undefined;
+      mockPost.mockImplementationOnce(() => new Promise((resolve) => { resolveCreate = resolve; }));
+      renderSidebar();
+      await screen.findByTestId('sidebar-env-env-1');
+
+      // A local create, submitted and then abandoned.
+      await openCreateStep(user);
+      await user.click(screen.getByLabelText('This computer'));
+      await user.type(screen.getByLabelText('Environment name'), 'mac');
+      await user.click(screen.getByRole('button', { name: 'Create environment' }));
+      await user.keyboard('{Escape}');
+
+      // A new session flow, part-way through naming.
+      await user.click(screen.getByLabelText('New session'));
+      await user.click(await screen.findByText('Researcher'));
+      await user.click(await screen.findByText('New sandbox'));
+      await user.type(await screen.findByLabelText('Session name'), 'api refactor');
+
+      // The abandoned create lands: its code covers the naming step.
+      await act(async () => {
+        resolveCreate?.({ env: localEnv, enrollment: { enrollmentId: 'enr_1', code: CODE, expiresAt: expiresAt() } });
+      });
+      expect((await screen.findByTestId('enrollment-code')).textContent).toBe(CODE);
+      await user.click(screen.getByRole('button', { name: 'Done' }));
+
+      // Back on the naming step with what was typed, not a blank field.
+      expect((screen.getByLabelText('Session name') as HTMLInputElement).value).toBe('api refactor');
     });
 
     test('a local env row says it is a computer, names the machine, and reads as awaiting enrollment until a machine enrols', async () => {

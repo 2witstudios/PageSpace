@@ -15,7 +15,7 @@
  * login there, and a sealed login that never reached the browser was typed
  * nowhere.
  */
-export type PlaneRoute = 'put' | 'revoke' | 'delete' | 'describe' | 'rebind' | 'usage' | 'oauthExchange' | 'sshHostKey' | 'sshEnroll' | 'sshExec' | 'inferenceStream' | 'browserFill' | 'execute';
+export type PlaneRoute = 'put' | 'revoke' | 'delete' | 'describe' | 'rebind' | 'usage' | 'oauthExchange' | 'sshHostKey' | 'sshEnroll' | 'sshExec' | 'inferenceStream' | 'browserFill' | 'captureKey' | 'sessionPut' | 'browserRestore' | 'execute';
 
 export type PlaneCallFailure =
   | { readonly kind: 'timeout' }

@@ -59,7 +59,13 @@ function delegationFactOf(row: DelegationRow, now: number): DelegationFact {
 
 export type AgentAccountRepository = {
   readonly insert: (input: {
-    readonly draft: Pick<AccountDraft, 'name' | 'allowedOrigins' | 'acknowledgment'> & { readonly kind: AccountKind; readonly providerSlug?: string | null; readonly loginName?: string | null };
+    readonly draft: Pick<AccountDraft, 'name' | 'allowedOrigins' | 'acknowledgment'> & {
+      readonly kind: AccountKind;
+      readonly providerSlug?: string | null;
+      readonly loginName?: string | null;
+      /** A saved sign-in (`session`, slice 4c): the login it came from, its person, its agent (null = the global assistant) and its end. */
+      readonly savedSession?: { readonly loginAccountId: string; readonly sessionUserId: string; readonly sessionAgentPageId: string | null; readonly sessionExpiresAt: number } | null;
+    };
     readonly owner: AccountOwnerRef;
     readonly tenantId: TenantId;
     readonly approvalPolicy: AccountApprovalPolicy | null;
@@ -67,6 +73,22 @@ export type AgentAccountRepository = {
   readonly setName: (input: { readonly id: string; readonly name: string }) => Promise<void>;
   /** An SSH account's public key, as the plane generated it (not secret). */
   readonly setPublicKey: (input: { readonly id: string; readonly publicKey: string }) => Promise<void>;
+  /** A website login's saved-sign-in settings (slice 4c). */
+  readonly setSessionPolicy: (input: { readonly id: string; readonly policy: unknown; readonly at: number }) => Promise<void>;
+  /**
+   * The ready, unexpired, active saved sign-in of ONE person for a login (newest), or null — for ONE agent (an agent
+   * page, or null for the global assistant), or for any of theirs when `agentPageId` is omitted.
+   */
+  readonly findLiveSession: (input: { readonly loginAccountId: string; readonly userId: string; readonly agentPageId?: string | null; readonly now: number }) => Promise<AgentAccountRecord | null>;
+  /**
+   * A batch of a login's not-yet-revoked saved sign-ins (ready or not), of one person when `userId` is given (and of one
+   * of their agents when `agentPageId` is given too; null = the global assistant), oldest
+   * first. Callers revoke a batch and ask again until it comes back empty (`revokeSessionsOfLogin`), so no count of
+   * sign-ins is ever too many to revoke.
+   */
+  readonly listLiveSessionsOfLogin: (input: { readonly loginAccountId: string; readonly userId?: string; readonly agentPageId?: string | null; readonly limit: number }) => Promise<readonly AgentAccountRecord[]>;
+  /** Whether ONE person has a ready, unexpired saved sign-in that unattended runs they start on this agent may reuse. */
+  readonly hasDelegatedLiveSession: (input: { readonly userId: string; readonly agentPageId: string; readonly now: number }) => Promise<boolean>;
   /** The first committed put: 0 → version. `false` when the row is gone or already provisioned. */
   readonly setCredentialVersion: (input: { readonly id: string; readonly version: number }) => Promise<boolean>;
   readonly remove: (id: string) => Promise<void>;
@@ -149,6 +171,10 @@ export type AgentAccountRepository = {
   } | null>;
 };
 
+/** A saved sign-in's agent: one agent page, the global assistant (null), or — undefined — any. */
+const sessionAgentIs = (agentPageId: string | null | undefined) =>
+  agentPageId === undefined ? undefined : agentPageId === null ? eq(agentAccounts.sessionGlobalAssistant, true) : eq(agentAccounts.sessionAgentPageId, agentPageId);
+
 export function createAgentAccountRepository({ db }: { readonly db: AgentAccountDatabase }): AgentAccountRepository {
   return {
     async insert({ draft, owner, tenantId, approvalPolicy }) {
@@ -167,6 +193,16 @@ export function createAgentAccountRepository({ db }: { readonly db: AgentAccount
           approvalPolicy,
           acknowledgment: draft.acknowledgment,
           loginName: draft.kind === 'password' ? (draft.loginName ?? null) : null,
+          ...(draft.kind === 'session' && draft.savedSession
+            ? {
+                sessionFormat: 'storage-state-v1' as const,
+                loginAccountId: draft.savedSession.loginAccountId,
+                sessionUserId: draft.savedSession.sessionUserId,
+                sessionAgentPageId: draft.savedSession.sessionAgentPageId,
+                sessionGlobalAssistant: draft.savedSession.sessionAgentPageId === null,
+                sessionExpiresAt: new Date(draft.savedSession.sessionExpiresAt),
+              }
+            : {}),
         })
         .returning();
       return row!;
@@ -174,6 +210,71 @@ export function createAgentAccountRepository({ db }: { readonly db: AgentAccount
 
     async setName({ id, name }) {
       await db.update(agentAccounts).set({ name, updatedAt: new Date() }).where(eq(agentAccounts.id, id));
+    },
+
+    async setSessionPolicy({ id, policy, at }) {
+      await db.update(agentAccounts).set({ sessionPolicy: policy, updatedAt: new Date(at) }).where(and(eq(agentAccounts.id, id), eq(agentAccounts.kind, 'password')));
+    },
+
+    async findLiveSession({ loginAccountId, userId, agentPageId, now }) {
+      const rows = await db
+        .select()
+        .from(agentAccounts)
+        .where(
+          and(
+            eq(agentAccounts.loginAccountId, loginAccountId),
+            eq(agentAccounts.sessionUserId, userId),
+            sessionAgentIs(agentPageId),
+            eq(agentAccounts.kind, 'session'),
+            eq(agentAccounts.status, 'active'),
+            gt(agentAccounts.credentialVersion, 0),
+            gt(agentAccounts.sessionExpiresAt, new Date(now)),
+          ),
+        )
+        .orderBy(desc(agentAccounts.createdAt))
+        .limit(1);
+      return rows[0] ?? null;
+    },
+
+    async hasDelegatedLiveSession({ userId, agentPageId, now }) {
+      const at = new Date(now);
+      const rows = await db
+        .select({ id: agentAccounts.id })
+        .from(agentAccounts)
+        .innerJoin(agentAccountDelegations, eq(agentAccountDelegations.accountId, agentAccounts.id))
+        .where(
+          and(
+            eq(agentAccounts.kind, 'session'),
+            eq(agentAccounts.sessionUserId, userId),
+            sessionAgentIs(agentPageId),
+            eq(agentAccounts.status, 'active'),
+            gt(agentAccounts.credentialVersion, 0),
+            gt(agentAccounts.sessionExpiresAt, at),
+            eq(agentAccountDelegations.agentPageId, agentPageId),
+            eq(agentAccountDelegations.delegatedByUserId, userId),
+            isNull(agentAccountDelegations.revokedAt),
+            gt(agentAccountDelegations.expiresAt, at),
+          ),
+        )
+        .limit(1);
+      return rows.length > 0;
+    },
+
+    async listLiveSessionsOfLogin({ loginAccountId, userId, agentPageId, limit }) {
+      return db
+        .select()
+        .from(agentAccounts)
+        .where(
+          and(
+            eq(agentAccounts.loginAccountId, loginAccountId),
+            eq(agentAccounts.kind, 'session'),
+            inArray(agentAccounts.status, ['active', 'needs_reauth']),
+            userId === undefined ? undefined : eq(agentAccounts.sessionUserId, userId),
+            sessionAgentIs(agentPageId),
+          ),
+        )
+        .orderBy(agentAccounts.createdAt, agentAccounts.id)
+        .limit(limit);
     },
 
     async setPublicKey({ id, publicKey }) {
@@ -221,7 +322,14 @@ export function createAgentAccountRepository({ db }: { readonly db: AgentAccount
       const rows = await db
         .select({ id: agentAccounts.id })
         .from(agentAccounts)
-        .where(and(inArray(agentAccounts.id, [...ids]), ne(agentAccounts.status, 'deleted')))
+        .where(
+          and(
+            inArray(agentAccounts.id, [...ids]),
+            ne(agentAccounts.status, 'deleted'),
+            // A saved sign-in past its end is gone for the plane's orphan sweep, which then erases its material (slice 4c).
+            sql`NOT (${agentAccounts.kind} = 'session' AND ${agentAccounts.sessionExpiresAt} IS NOT NULL AND ${agentAccounts.sessionExpiresAt} <= now())`,
+          ),
+        )
         .limit(ids.length);
       return rows.map((row) => row.id);
     },

@@ -1,5 +1,5 @@
 {
-  "id": "0e10aec4-5df9-42e5-9794-00503cd375fd",
+  "id": "98a15788-c62f-4efc-b500-6ed32643cebb",
   "prevId": "0ee3b9fa-c4f9-40d6-b3ec-9ee8a8dcc6e1",
   "version": "7",
   "dialect": "postgresql",
@@ -6433,13 +6433,6 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
-        },
-        "key_source": {
-          "name": "key_source",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'managed'"
         },
         "metadata": {
           "name": "metadata",
@@ -29439,6 +29432,30 @@
           "primaryKey": false,
           "notNull": false
         },
+        "loginAccountId": {
+          "name": "loginAccountId",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "sessionUserId": {
+          "name": "sessionUserId",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "sessionExpiresAt": {
+          "name": "sessionExpiresAt",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "sessionPolicy": {
+          "name": "sessionPolicy",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "createdAt": {
           "name": "createdAt",
           "type": "timestamp with time zone",
@@ -29505,6 +29522,21 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "agent_accounts_login_account_id_idx": {
+          "name": "agent_accounts_login_account_id_idx",
+          "columns": [
+            {
+              "expression": "loginAccountId",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -29546,6 +29578,32 @@
           ],
           "onDelete": "cascade",
           "onUpdate": "no action"
+        },
+        "agent_accounts_loginAccountId_agent_accounts_id_fk": {
+          "name": "agent_accounts_loginAccountId_agent_accounts_id_fk",
+          "tableFrom": "agent_accounts",
+          "tableTo": "agent_accounts",
+          "columnsFrom": [
+            "loginAccountId"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "agent_accounts_sessionUserId_users_id_fk": {
+          "name": "agent_accounts_sessionUserId_users_id_fk",
+          "tableFrom": "agent_accounts",
+          "tableTo": "users",
+          "columnsFrom": [
+            "sessionUserId"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -29571,6 +29629,10 @@
         "agent_accounts_session_http_chk": {
           "name": "agent_accounts_session_http_chk",
           "value": "\"agent_accounts\".\"sessionHttpEnabled\" = false OR \"agent_accounts\".\"kind\" = 'session'"
+        },
+        "agent_accounts_saved_session_chk": {
+          "name": "agent_accounts_saved_session_chk",
+          "value": "(\"agent_accounts\".\"loginAccountId\" IS NULL AND \"agent_accounts\".\"sessionUserId\" IS NULL AND \"agent_accounts\".\"sessionExpiresAt\" IS NULL) OR \"agent_accounts\".\"kind\" = 'session'"
         },
         "agent_accounts_versions_chk": {
           "name": "agent_accounts_versions_chk",
@@ -29785,153 +29847,6 @@
           ]
         }
       },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.feature_flag_user_overrides": {
-      "name": "feature_flag_user_overrides",
-      "schema": "",
-      "columns": {
-        "flag_key": {
-          "name": "flag_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "enabled": {
-          "name": "enabled",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_by": {
-          "name": "updated_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "feature_flag_user_overrides_user_idx": {
-          "name": "feature_flag_user_overrides_user_idx",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "feature_flag_user_overrides_user_id_users_id_fk": {
-          "name": "feature_flag_user_overrides_user_id_users_id_fk",
-          "tableFrom": "feature_flag_user_overrides",
-          "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "feature_flag_user_overrides_flag_key_user_id_pk": {
-          "name": "feature_flag_user_overrides_flag_key_user_id_pk",
-          "columns": [
-            "flag_key",
-            "user_id"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.feature_flags": {
-      "name": "feature_flags",
-      "schema": "",
-      "columns": {
-        "key": {
-          "name": "key",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "enabled_by_default": {
-          "name": "enabled_by_default",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_by": {
-          "name": "updated_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.model_key_managed_conversations": {
-      "name": "model_key_managed_conversations",
-      "schema": "",
-      "columns": {
-        "conversation_id": {
-          "name": "conversation_id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "marked_at": {
-          "name": "marked_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},

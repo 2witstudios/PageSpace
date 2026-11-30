@@ -37,7 +37,7 @@ const setup = (
   };
   const login: LoginBrowser = async ({ ctx, accountId, origin }) => {
     recorder.logins.push({ accountId, origin, userId: ctx.userId });
-    return { ok: true, accountId, site: 'shop.example', page: PAGE, filled: { username: true, password: true, totp: false }, message: 'filled' };
+    return { ok: true, accountId, site: 'shop.example', page: PAGE, filled: { username: true, password: true, totp: false }, restored: false, signedInUntil: null, message: 'filled' };
   };
   const tools = createBrowserTools({
     resolveContext: async () => (options.resolveError !== undefined ? { error: options.resolveError } : ACTOR),
@@ -62,7 +62,7 @@ describe('browser_login', () => {
       given: 'a browser_login call',
       should: 'gate the actor once, never send a raw operation, and hand back the login path’s result',
       actual: { output, logins: recorder.logins, gated: recorder.gated.length, operations: recorder.operations.length },
-      expected: { output: { ok: true, accountId: 'acct_1', site: 'shop.example', page: PAGE, filled: { username: true, password: true, totp: false }, message: 'filled' }, logins: [{ accountId: 'acct_1', origin: 'https://shop.example', userId: 'user-1' }], gated: 1, operations: 0 },
+      expected: { output: { ok: true, accountId: 'acct_1', site: 'shop.example', page: PAGE, filled: { username: true, password: true, totp: false }, restored: false, signedInUntil: null, message: 'filled' }, logins: [{ accountId: 'acct_1', origin: 'https://shop.example', userId: 'user-1' }], gated: 1, operations: 0 },
     });
   });
 

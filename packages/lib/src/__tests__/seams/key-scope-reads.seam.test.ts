@@ -210,6 +210,10 @@ const KEY_SCOPE_READ_LEDGER: Readonly<Record<string, Verdict>> = {
   'packages/lib/src/agent-accounts/executor/ssh-command-executor.ts#execute': AGENT_ACCOUNTS,
   'packages/lib/src/agent-accounts/executor/inference-executor.ts#execute': AGENT_ACCOUNTS,
   'packages/lib/src/agent-accounts/executor/browser-fill-executor.ts#execute': AGENT_ACCOUNTS,
+  // Saved sign-ins (slice 4c): the same ceiling check as a login, before saving and before a restore, and the plane's.
+  'packages/lib/src/agent-accounts/executor/browser-session-executor.ts#restore': AGENT_ACCOUNTS,
+  'packages/lib/src/agent-accounts/saved-session-authority.ts#saveBrowserSession': AGENT_ACCOUNTS,
+  'packages/lib/src/agent-accounts/saved-session-authority.ts#requestSessionRestore': AGENT_ACCOUNTS,
   'packages/lib/src/permissions/decide-account-access.ts#decideAccountAccess': AGENT_ACCOUNTS,
   'apps/web/src/lib/repositories/session-repository.ts#run': notAccess(
     "the key's own mint / re-scope transaction. Settings routes bound the scope by validateDriveScopeAccess (the owner's live access, scopeWidensCaller); the OAuth path (applyKeyGrant) by checkGrantAuthority at consent, which is weaker (no scopeWidensCaller), and resolution intersects with the owner's current access either way",
