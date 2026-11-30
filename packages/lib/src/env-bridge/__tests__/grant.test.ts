@@ -257,7 +257,7 @@ describe('verifyGrant — the daemon-side authorization gate (invariant 3)', () 
 
   it('should enforce a fixed deny order: request binding is checked before the signature', () => {
     const grant = makeGrant();
-    const verdict = run(grant, { signature: signWith(rogue.privateKey, grant), request: { op: 'pty_open', args: { cols: 80, rows: 24, cwd: null, command: null, args: [] } } });
+    const verdict = run(grant, { signature: signWith(rogue.privateKey, grant), request: { op: 'pty_open', args: { cols: 80, rows: 24, cwd: null, command: null, args: [], ephPub: 'RVBI' } } });
     expect(verdict).toEqual({ ok: false, reason: 'op_mismatch' });
   });
 });

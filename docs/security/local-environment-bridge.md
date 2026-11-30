@@ -194,7 +194,7 @@ designed.
 | Owner's click on every `exec` class (Tier B) | `packages/cli/src/env-bridge/challenge-store.ts` (the machine freezes the exact request); `apps/web/src/lib/ai/tools/env-approval-tools.ts` (`request_env_approval`, injected only when the session is bound to a local env — `apps/web/src/lib/ai/core/local-env-binding.ts`); `apps/web/src/app/api/env-bridge/approvals/[challengeId]/route.ts` (the click, checked against `drive_env_local.ownerId`); `dispatcher.ts` (byte-compare against the frozen request before anything runs) | **Yes, as the default the enroller establishes — not as a rule the daemon enforces against its owner.** `scaffoldedPolicy` never writes `exec` into machine `ops`; but an owner who edits `exec` into `ops`, or runs `allowlist` mode with `exec`, is `preapproved_op` in `decideExecution` (`decide-execution.ts`, the `preapproved` branch) and runs with no challenge and no click. Honoured on purpose: the owner's machine, the owner's deliberate edit — the same principle wave 1 applied to a hand-edited `principals` list. A loud warning at `env connect` / `env policy` when `exec` is in machine `ops` is **PENDING (wave 3)**. Register entry R-11. Where the click applies, the authorization never passes through the model: it is an authenticated request, signed by the server as an `approvalIntent`, verified by the machine. |
 | **The human is proven to the machine** (hardening B) | `packages/lib/src/env-bridge/owner-approval.ts` (the challenge derived over `{domain, envId, challengeId, requestHash, scope}`, and the total verifier — COSE → JWK for every algorithm the app can register (ES256, EdDSA, RS256 — SimpleWebAuthn's default `supportedAlgorithmIDs`, pinned by a test against it), then `type` → challenge → origin → `rpIdHash` → user-present → credential in the pinned set → signature); `packages/cli/src/env-bridge/dispatcher.ts` (runs it before the byte-compare; anything else is `approval_unproven` and nothing runs); `packages/cli/src/env-bridge/crypto.ts` (`envBridgeSha256`, `es256Verify`); credentials pinned at enrolment in `packages/lib/src/services/drive-envs/drive-envs.ts` → `drive_env_local.ownerCredentials` and `packages/cli/src/credentials/serialize.ts` (`MachineHostCredential.ownerApproval`); relayed by `apps/web/src/app/api/env-bridge/approvals/[challengeId]/route.ts` and produced by `EnvApprovalCard.tsx` | **Yes.** Until this row existed the machine had NO proof a human clicked: the owner-only check lived entirely in the web route, which the daemon cannot observe, so anyone holding the signing key AND standing where the server stands could send a grant, read the challenge id and frozen request straight back out of the daemon's own `ask_pending` reply, and answer it themselves — the byte-compare passing by construction. Now a chat approval must carry a WebAuthn assertion from a credential pinned at enrolment, over a challenge derived from the request THIS machine froze, so it cannot be forged, moved to another request, another question, another machine, or — because the owner's chosen **scope** is in the binding too — relayed as a wider, durable approval than the one they granted. **Fail closed:** nothing pinned ⇒ the chat path is refused before a question is even frozen, and the terminal prompt (which never involved the server) is used instead. **Trust on first use is the boundary:** the set is written once, at enrolment, and no frame, no server answer and no CLI command may extend it — re-enrol to change it. |
 | Durable approvals, machine-authoritative | `packages/cli/src/env-bridge/approvals-store.ts` (`~/.pagespace/env-approvals.json`, 0600, owner-only, re-read per decision); `decide-approval.ts` | **Yes.** The server can revoke one (`apps/web/src/app/api/drives/[driveId]/envs/[envId]/approvals/[approvalId]/route.ts`, over the signed revoke frame, 200 only on the machine's signed ack) and can never add one. |
-| Machine-signed results | `packages/lib/src/env-bridge/machine-signatures.ts`; `apps/web/src/lib/env-bridge/result-verifier.ts`; an unverified result is never delivered | **Yes**, for `exec` and fs results and `grant_denied`. PTY frames are out of scope ([D-2], M2). |
+| Machine-signed results | `packages/lib/src/env-bridge/machine-signatures.ts`; `apps/web/src/lib/env-bridge/result-verifier.ts`; an unverified result is never delivered | **Yes**, for `exec` and fs results, `grant_denied` and `pty_opened` (which carries the machine's half of the PTY key exchange). PTY stream frames are authenticated by the per-session channel MAC instead — see [D-2]. |
 | Revocation, server side | `packages/lib/src/services/drive-envs/local-env-revoke.ts` and `apps/web/src/lib/env-bridge/revoke.ts`: stamp `revokedAt` (CAS), revoke every `env:bridge` session, close the live socket 1008; `decideSign` and the token route refuse the enrollment from then on | **Yes, immediate and unconditional.** DELETE on a local env revokes the machine first (`envs/[envId]/route.ts`). |
 | Revocation, machine side | the signed `revoke` frame (`revoke.ts`, `buildRevokeFrame`) is pushed only over a live socket **on this replica**; the daemon deletes its key on a verified frame (`ws-client.ts` reducer effect `deleteKey`); Ctrl-C and `env disconnect` kill every process group the daemon started (`exec-runner.ts`, `killAll`) | **Best-effort, and reported as such** (`notifyMachineOfRevoke` returns `no_live_socket` when the machine is offline or held by another replica). In that case the machine keeps an inert key: every reconnect is refused (`token/route.ts`, `revoked` → 410) and the daemon retries forever until stopped locally. The key is removed only by hand. |
 | Audit, machine side | `packages/cli/src/env-bridge/audit-log.ts` (one JSON line per decision, keyed by `grantId`, and — since hardening A — naming the file paths an fs op touched: the confined real paths on an allow, the requested ones on a refusal) | **Yes, but fail-open**: a failed write is swallowed and reported once to daemon stderr. Register entry R-1. |
@@ -276,8 +276,23 @@ flag is on, any later change to the hello bytes needs a version field and a migr
   runner-level sandbox, not a pure-core change; adopting it later is the post-GA confinement
   task. The cost is the verdict above. The amendment's specific defect is closed (approvals
   keyed on the program, not the session).
-- **[D-2] PTY is a session-bound channel.** Open; M2 is out of scope for GA. Nothing in this
-  document covers PTY frames.
+- **[D-2] PTY is a session-bound channel.** **RESOLVED (M2): per-session HMAC derived at
+  `pty_open`** (`packages/lib/src/env-bridge/pty-channel.ts`). The server puts an ephemeral
+  X25519 public key in `grant_pty_open`, inside the grant's `argsHash`, so the server-signed
+  grant names the exact exchange it authorizes. The machine answers with `pty_opened`
+  carrying its own ephemeral key, signed under the enrolled machine key like every other
+  result (invariant 7). Both ends derive one HMAC-SHA256 key per direction with HKDF over the
+  X25519 secret, salted with the grant id, the session id and both public keys. Every later
+  frame — `pty_data`, `pty_exit` from the machine; `pty_input`, `pty_resize`, `pty_kill` to
+  it — carries a strictly increasing per-direction `seq` and a MAC over its canonical
+  payload. A receiver accepts exactly the next `seq` and ends the session on any refusal, so
+  a frame cannot be injected, dropped, reordered, replayed, moved to another session, or
+  turned from output into an exit. A low-order (all-zero) agreement yields no keys. The
+  ephemeral private keys never leave the process that minted them and the channel keys never
+  travel. Opening a terminal is always an **ask** — `approvalSubjects` is null for
+  `pty_open`, so no durable approval covers one — unless the owner writes `pty_open` into
+  machine `ops`, which `env connect` / `env policy` warn about (`pty_preapproved`).
+  Confidentiality of the stream is TLS's, as for every frame.
 - **[D-3] A local machine is a substrate of an environment**, created in the ordinary
   environment-creation flow; the dialog is the only place the enrollment code is shown.
 - **[D-4] A global assistant cannot reach any environment.** **RESOLVED 2026-09-12** — it can
@@ -636,8 +651,6 @@ the repository root on the commit being deployed.
 
 ## Out of scope
 
-- **PTY sessions (M2).** `pty_open` is advertised unsupported by the daemon
-  (`dispatcher.ts`, `DAEMON_CAPABILITIES`); the PTY frame model needs [D-2].
 - **Consumers (M3).** PanePicker and the `pagespace pane` viewer.
 - **Session-level taint.** R-16, and the app-wide answer to prompt injection rather than an
   environment feature.

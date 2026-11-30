@@ -20,6 +20,10 @@
  *   because the enroller never scaffolds `exec` into the machine ops; an
  *   owner who hand-edits it in runs every exec grant WITHOUT a click. Stated
  *   in one line naming the consequence and the way back.
+ * - `pty_preapproved` (M2): `pty_open` in `ops`. A terminal is every command
+ *   at once, so `pty_open` is never scaffolded and never durably approvable
+ *   (`approvalSubjects` is null for it); an owner who adds it lets PageSpace
+ *   open an interactive shell on this machine without a click.
  *
  * Printed by `env connect` (which audits every code it prints as
  * `policy_warning:<code>`) and by `env policy`.
@@ -28,7 +32,7 @@
  */
 import type { MachinePolicy } from './policy-types';
 
-export type PolicyWarningCode = 'principals_widen_d6' | 'exec_allowlisted' | 'root_is_home';
+export type PolicyWarningCode = 'principals_widen_d6' | 'exec_allowlisted' | 'pty_preapproved' | 'root_is_home';
 
 export interface PolicyWarning {
   readonly code: PolicyWarningCode;
@@ -36,6 +40,7 @@ export interface PolicyWarning {
 }
 
 export const EXEC_ALLOWLISTED_WARNING = 'exec is allowlisted: commands run on this machine without a click — remove exec from ops to restore the approval prompt';
+export const PTY_PREAPPROVED_WARNING = 'pty_open is in ops: PageSpace can open an interactive terminal on this machine without a click — remove pty_open from ops to restore the approval prompt';
 
 /** The policy fields these warnings are decided from. */
 export type PolicyWarningInput = Pick<MachinePolicy, 'mode' | 'ops' | 'principals' | 'roots'>;
@@ -72,6 +77,9 @@ export function policyWarnings(policy: PolicyWarningInput, options: PolicyWarnin
   }
   if (policy.mode === 'allowlist' && policy.ops.includes('exec')) {
     warnings.push({ code: 'exec_allowlisted', message: EXEC_ALLOWLISTED_WARNING });
+  }
+  if (policy.ops.includes('pty_open')) {
+    warnings.push({ code: 'pty_preapproved', message: PTY_PREAPPROVED_WARNING });
   }
   const homedir = options.homedir;
   if (typeof homedir === 'string' && homedir.length > 0) {

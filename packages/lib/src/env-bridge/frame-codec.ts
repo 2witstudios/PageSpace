@@ -37,6 +37,19 @@ const posInt = z.number().int().positive();
  * refused whole — never truncated, never partially written.
  */
 export const MAX_FS_WRITE_FILES = 32;
+/**
+ * The largest RAW chunk one `pty_data` / `pty_input` frame may carry. Far
+ * under any frame limit on purpose: a terminal is a stream, and a small,
+ * fixed chunk keeps one frame from monopolising the socket the exec and fs
+ * results share. A sender splits; a receiver refuses anything bigger as
+ * malformed.
+ */
+export const MAX_PTY_CHUNK_BYTES = 64 * 1024;
+const MAX_PTY_CHUNK_B64_CHARS = Math.ceil(MAX_PTY_CHUNK_BYTES / 3) * 4;
+const ptyChunkB64 = b64.refine((value) => value.length <= MAX_PTY_CHUNK_B64_CHARS, { message: 'pty chunk over MAX_PTY_CHUNK_BYTES' });
+/** The signals the server may ask a PTY to receive — a closed set, never a free string the daemon would hand to `kill`. */
+export const PTY_KILL_SIGNALS = ['SIGHUP', 'SIGINT', 'SIGTERM', 'SIGKILL'] as const;
+export type PtyKillSignal = (typeof PTY_KILL_SIGNALS)[number];
 /** The grant travels opaque; `verifyGrant` is the strict parser. */
 const opaqueGrant = z.record(z.string(), z.unknown());
 
@@ -89,9 +102,19 @@ const pendingRequest = z
 const pendingWriteFile = z.object({ path: nonEmpty, mode: nonNegInt.nullable(), bytes: nonNegInt, reason: z.enum(SENSITIVE_WRITE_REASONS).nullable() }).strict();
 const pendingApproval = z.object({ challengeId: nonEmpty, expiresAt: nonNegInt, request: pendingRequest, files: z.array(pendingWriteFile).max(MAX_FS_WRITE_FILES).optional() }).strict();
 const grantDenied = z.object({ type: z.literal('grant_denied'), grantId: nonEmpty, reason: nonEmpty, pending: pendingApproval.optional(), sig: b64 });
-const ptyOpened = z.object({ type: z.literal('pty_opened'), grantId: nonEmpty, sessionId: nonEmpty });
-const ptyData = z.object({ type: z.literal('pty_data'), sessionId: nonEmpty, seq: nonNegInt, dataB64: b64 });
-const ptyExit = z.object({ type: z.literal('pty_exit'), sessionId: nonEmpty, code: z.number().int() });
+/**
+ * PTY frames ([D-2], M2 — `pty-channel.ts`). `pty_opened` answers the
+ * `grant_pty_open` and is a SIGNED machine result like every other answer to
+ * a grant (invariant 7): it carries the machine's ephemeral X25519 key, so the
+ * per-session channel keys both sides derive are bound to a key the enrolled
+ * machine vouched for. Every frame AFTER the open — either direction — carries
+ * a strictly increasing `seq` and a `mac` under the session's direction key:
+ * nothing can be injected, dropped, reordered or replayed between the two ends
+ * without the receiver refusing it.
+ */
+const ptyOpened = z.object({ type: z.literal('pty_opened'), grantId: nonEmpty, sessionId: nonEmpty, ephPub: b64, sig: b64 });
+const ptyData = z.object({ type: z.literal('pty_data'), sessionId: nonEmpty, seq: nonNegInt, dataB64: ptyChunkB64, mac: b64 });
+const ptyExit = z.object({ type: z.literal('pty_exit'), sessionId: nonEmpty, seq: nonNegInt, code: z.number().int(), mac: b64 });
 const pong = z.object({ type: z.literal('pong'), ts: nonNegInt });
 /** The machine's signed acknowledgement of an approval revoke (GA wave 2): exactly this many rows were deleted for this id. */
 const approvalRevokeResult = z.object({ type: z.literal('approval_revoke_result'), approvalId: nonEmpty, removed: nonNegInt, sig: b64 });
@@ -142,10 +165,12 @@ const grantPtyOpen = z.object({
   cwd: z.string().optional(),
   command: z.string().optional(),
   args: z.array(z.string()).optional(),
+  /** The server's ephemeral X25519 public key (raw 32 bytes, base64) — inside the grant's `argsHash`, so it cannot be swapped in flight. */
+  ephPub: b64,
 });
-const ptyInput = z.object({ type: z.literal('pty_input'), sessionId: nonEmpty, seq: nonNegInt, dataB64: b64 });
-const ptyResize = z.object({ type: z.literal('pty_resize'), sessionId: nonEmpty, cols: posInt, rows: posInt });
-const ptyKill = z.object({ type: z.literal('pty_kill'), sessionId: nonEmpty, signal: z.string().optional() });
+const ptyInput = z.object({ type: z.literal('pty_input'), sessionId: nonEmpty, seq: nonNegInt, dataB64: ptyChunkB64, mac: b64 });
+const ptyResize = z.object({ type: z.literal('pty_resize'), sessionId: nonEmpty, seq: nonNegInt, cols: posInt, rows: posInt, mac: b64 });
+const ptyKill = z.object({ type: z.literal('pty_kill'), sessionId: nonEmpty, seq: nonNegInt, signal: z.enum(PTY_KILL_SIGNALS).optional(), mac: b64 });
 /** `approvalId` present ⇒ revoke ONE durable approval on the machine (GA wave 2); absent ⇒ revoke the enrollment (delete the key). Signed under different domains, so neither can be turned into the other. */
 const revoke = z.object({ type: z.literal('revoke'), sig: b64, issuedAt: nonNegInt, reason: z.string().optional(), approvalId: nonEmpty.optional() });
 const ping = z.object({ type: z.literal('ping'), ts: nonNegInt });
