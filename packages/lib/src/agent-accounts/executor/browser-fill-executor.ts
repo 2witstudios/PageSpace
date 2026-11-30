@@ -118,6 +118,9 @@ export function createBrowserFillExecutor(deps: BrowserFillExecutorDeps): Browse
       const canonical = canonicalized.canonical;
 
       const approvalRow = await deps.accounts.findApproval(parsed.grant.approvalId).catch(() => null);
+      // Defense in depth: a login is privilege, so the approval it spends must carry the approver's step-up — checked
+      // here against the stored row too, not only by the authority that signed the grant.
+      if (approvalRow !== null && !approvalRow.steppedUp) return deny(claim, 'approval_mismatch', now);
       const delegation: DelegationFact =
         parsed.grant.delegationId === null ? { kind: 'none' } : ((await deps.accounts.findDelegation({ delegationId: parsed.grant.delegationId, now }).catch(() => null)) ?? { kind: 'none' });
       const verdict = await deps.grantGate.present<'browser-worker'>({
@@ -149,11 +152,15 @@ export function createBrowserFillExecutor(deps: BrowserFillExecutorDeps): Browse
           const resolved = await deps.store.resolve<'browser-worker', 'password'>({ ref, version: grant.credentialVersion, grant, identity: { ...identityBase, channel: 'browser-worker' } });
           if (!resolved.ok) return { kind: 'upstream_failed', upstreamStatus: null };
           const { username, password, totpSecret } = resolved.material;
-          const totp = totpSecret === null ? null : parseTotpSecret(totpSecret);
+          // A stored seed is read leniently (it may predate the strict base32 rule); one that cannot be read at all is a
+          // credential the plane cannot use — refused, never sealed without its codes as if the account had none.
+          const totp = totpSecret === null ? null : parseTotpSecret(totpSecret, { strict: false });
+          if (totp !== null && !totp.ok) return { kind: 'upstream_failed', upstreamStatus: null };
           // Enough steps to outlast the sealed login (plus the step `now` is in), never fewer than the default three.
           const steps = totp !== null && totp.ok ? Math.max(TOTP_STEPS_SEALED, Math.ceil(SEALED_FILL_TTL_MS / (totp.totp.period * 1000)) + 1) : 0;
-          const codes: readonly TotpCode[] = totp !== null && totp.ok ? totpWindow({ totp: totp.totp, now, steps, hmac: deps.totpHmac }) : [];
-          sealed = sealFill({ to: sealTo, payload: { origin: canonical.origin, allowedOrigins: [...plane.allowedOrigins], username, password, totp: codes, exp: expiresAt } });
+          // From the step BEFORE now, so a browser whose clock runs up to one period behind the plane's still has a code.
+          const codes: readonly TotpCode[] = totp !== null && totp.ok ? totpWindow({ totp: totp.totp, now: now - totp.totp.period * 1000, steps: steps + 1, hmac: deps.totpHmac }) : [];
+          sealed = sealFill({ to: sealTo, payload: { origin: canonical.origin, allowedOrigins: [...plane.allowedOrigins], username, password, totp: codes, exp: expiresAt, forUserId: grant.human.userId } });
           return sealed === null ? { kind: 'upstream_failed', upstreamStatus: null } : { kind: 'executed', upstreamStatus: null };
         },
       });

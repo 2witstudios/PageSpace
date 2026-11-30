@@ -3,7 +3,8 @@ import { NextResponse } from 'next/server';
 import { convertToModelMessages, generateText, stepCountIs, hasToolCall } from 'ai';
 import { finishTool, FINISH_TOOL_NAME } from '@/lib/ai/tools/finish-tool';
 import { mergeToolSets } from '@/lib/ai/core/tool-utils';
-import { filterToolsForMcpScope, filterToolsForImageGen, filterToolsForSandboxEnablement } from '@/lib/ai/core/tool-filtering';
+import { filterToolsForMcpScope, filterToolsForImageGen, filterToolsForSandboxEnablement, filterToolsForAgentAccounts, filterToolsForLoginAccounts } from '@/lib/ai/core/tool-filtering';
+import { hasUsableLoginAccount } from '@/lib/agent-accounts/login-account-availability';
 import { authenticateRequestWithOptions, isAuthError, isMCPAuthResult, checkMCPPageScope, getAllowedDriveIds, isScopedMCPAuth, canPrincipalViewPage, isPrincipalDriveMember } from '@/lib/auth';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
 import { AIMonitoring, discardUsageOutcome } from '@pagespace/lib/monitoring/ai-monitoring';
@@ -674,10 +675,17 @@ export async function POST(request: Request) {
           )
         )
       : {};
-    const availableTools = filterToolsForSandboxEnablement(
+    const sandboxed = filterToolsForSandboxEnablement(
       allowedTools,
       Boolean(agent.sandboxEnabled),
     );
+    // The agent-account tools need the credential plane, and browser_login a website login this caller can use
+    // within their credential ceiling — as on every other surface.
+    const accountTools = filterToolsForAgentAccounts(sandboxed);
+    const availableTools =
+      'browser_login' in accountTools
+        ? filterToolsForLoginAccounts(accountTools, await hasUsableLoginAccount({ actor: actorFromAuth(auth), owner: { kind: 'agent_page', agentPageId: agentId }, allowedDriveIds: getAllowedDriveIds(auth) }))
+        : accountTools;
 
     // INTEGRATION TOOLS: resolve and merge integration tools for this agent
     let toolsForRun: Record<string, unknown> = availableTools;
