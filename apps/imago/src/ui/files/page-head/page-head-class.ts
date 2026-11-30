@@ -8,6 +8,3 @@ export const crumbClass = (current: boolean): string =>
   current ? 'min-w-0 truncate font-semibold text-ink' : 'flex-none text-ink-muted';
 
 export const crumbSeparatorClass = 'flex-none text-ink-faint';
-
-export const pageActionsMenuClass =
-  'absolute top-full right-0 z-popover mt-1 flex w-max min-w-menu flex-col gap-1 rounded-lg border border-hairline bg-surface-raised p-1 shadow-2';

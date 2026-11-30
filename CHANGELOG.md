@@ -5,6 +5,7 @@ All notable user-facing changes to PageSpace are documented here. Format follows
 
 ## [Unreleased]
 
+- **Imago: one menu for each page.** The two "…" buttons at the top of a page are now one, and Version history, Publish, Format and Export are in it, on phones too.
 - **AI agents always end a turn with a reply.** Some models, most often Gemini and OpenAI models, could run their tools and then end the turn without writing anything, so the chat showed only tool activity. Now, if a model finishes without a closing message, PageSpace asks it once more for a reply with tools turned off, and that reply appears in the same message. This applies to page agents, the global assistant, agents asked by other agents, and workflows and scheduled agents.
 - **Preview: bring your own OpenRouter key.** An admin can now turn this on for specific people in Admin → Feature Flags. Those people get a "Use your own OpenRouter key" card in Settings → AI.
   - **Your own model calls run on your key and cost no PageSpace credits.** That covers chat, the global assistant, side questions, agent-to-agent calls, images and your automations. Pro-tier models are available on your key whatever your plan.

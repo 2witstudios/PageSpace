@@ -6,6 +6,7 @@ import { usePage } from '../../files/page-object/page-object';
 import { PageActionsMenu } from '../../files/page-actions/page-actions';
 import type { PageActionDialog } from '../../files/page-actions/page-actions-model';
 import { PageHeadDialogs, openAddChild } from '../../files/page-head/page-head-dialogs';
+import { usePageTools } from '../../files/page-tools/page-tools';
 import { driveIdOf, isCollaborative } from '../../files/page-head/page-head-model';
 import { usePageTrail } from '../../tasks/use-tasks/use-tasks';
 import { RetainedSurface } from '@/retained-adapters/retained-provider';
@@ -39,6 +40,7 @@ export function PhoneDocHead({ stage, pageId, driveKey, leading = null, ask = nu
   const driveId = driveIdOf(data);
   const { trail } = usePageTrail(pageId);
   usePagePresence(pageId);
+  const tools = usePageTools(pageId);
   const open = useOpenTabs(stage, driveKey);
   const [sheet, setSheet] = useState(false);
   const [dialog, setDialog] = useState<PageActionDialog | null>(null);
@@ -68,6 +70,7 @@ export function PhoneDocHead({ stage, pageId, driveKey, leading = null, ask = nu
               driveId={driveId}
               pageId={pageId}
               onDialog={openDialog}
+              tools={tools.menu}
               trigger={
                 <button type="button" className={phoneHeadControlClass} aria-label="Page actions">
                   {renderIcon({ name: 'more', size: 18 })}
@@ -77,6 +80,7 @@ export function PhoneDocHead({ stage, pageId, driveKey, leading = null, ask = nu
           ),
         ask,
       })}
+      {tools.element}
       {driveId === null ? null : <PageHeadDialogs pageId={pageId} driveId={driveId} dialog={dialog} onClose={() => setDialog(null)} />}
       {sheet ? <PhoneOpenPages open={open} onDismiss={() => setSheet(false)} /> : null}
     </>

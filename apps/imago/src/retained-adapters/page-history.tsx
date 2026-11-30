@@ -1,23 +1,25 @@
 'use client';
-import { useState } from 'react';
 import { History, X } from 'lucide-react';
 import { Button } from '@/retained/components/ui/button';
-import { Sheet, SheetClose, SheetContent, SheetTitle, SheetTrigger } from '@/retained/components/ui/sheet';
+import { Sheet, SheetClose, SheetContent, SheetTitle } from '@/retained/components/ui/sheet';
 import SidebarActivityTab from '@/retained/components/layout/right-sidebar/ai-assistant/SidebarActivityTab';
 
+export type PageHistoryProps = {
+  readonly pageId: string;
+  readonly pageTitle: string;
+  readonly open: boolean;
+  /** Void action: the sheet asks to open or close. */
+  readonly onOpenChange: (open: boolean) => void;
+};
+
 /**
- * "Version history" from the page "…" menu. Opens the Page history side sheet for this page:
- * search, All / AI changes, the retention meta and the expandable rows with undo / rollback.
+ * "Version history" from the page "…" menu: the Page history side sheet for this page (search,
+ * All / AI changes, the retention meta and the expandable rows with undo / rollback). It has no
+ * trigger of its own; the page's tools own whether it is open.
  */
-export function PageHistory({ pageId, pageTitle }: { readonly pageId: string; readonly pageTitle: string }) {
-  const [open, setOpen] = useState(false);
+export function PageHistory({ pageId, pageTitle, open, onOpenChange }: PageHistoryProps) {
   return (
-    <Sheet open={open} onOpenChange={setOpen}>
-      <SheetTrigger asChild>
-        <Button variant="ghost" size="sm" className="justify-start">
-          Version history
-        </Button>
-      </SheetTrigger>
+    <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
         side="right"
         showCloseButton={false}
