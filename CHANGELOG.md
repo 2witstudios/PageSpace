@@ -5,6 +5,10 @@ All notable user-facing changes to PageSpace are documented here. Format follows
 
 ## [Unreleased]
 
+- **Creating an environment looks and works the same in classic PageSpace and Imago, and the form no longer changes shape after it opens.**
+  - **Imago asks for one name.** Adding "This computer" in Imago asked for an environment name and then a separate machine label. It now asks once, as classic does.
+  - **The form opens in its final shape.** In classic, the "New environment" form could open with only the name field, then add the Cloud sandbox / This computer choice a moment later. "New environment" now appears only once PageSpace knows which options to show. Every time the form opens it starts blank, with Cloud sandbox selected, and never briefly shows what you entered last time.
+  - **Imago matches classic in a few more ways when you start a session.** Only agents that can run code are offered for a local environment, a drive's default environment is suggested first, and when there are no environments to choose from, the server picks where the session runs.
 - **Revoking an agent account while it is still being added now leaves nothing behind.** If you revoked an API key, SSH or Google account in the moment PageSpace was storing it, the account showed as revoked but its key or tokens could stay in the credential vault. Now they are erased, and adding the account reports that it did not complete.
 - **Website logins are kept to the person who approved them.**
   - In a shared conversation, each person's turn now uses their own browser, so a site account one person signed in to is never used during someone else's turn, and nobody else can take control of that browser.

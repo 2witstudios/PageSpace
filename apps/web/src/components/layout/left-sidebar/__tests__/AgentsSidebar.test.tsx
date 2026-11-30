@@ -2886,6 +2886,48 @@ describe('AgentsSidebar', () => {
       expect(screen.queryByLabelText('Machine label')).toBeNull();
     });
 
+    test('until the agents listing answers, "New environment" is not offered — so the create form can never open as a bare name and then grow the substrate choice', async () => {
+      const user = userEvent.setup();
+      // The listing has not answered yet: no drive entry carries the flag.
+      mockUsePageAgents.mockImplementation((driveId?: string, options?: { enabled?: boolean }) => ({
+        ...defaultPageAgents(driveId, options),
+        agentsByDrive: [],
+        isLoading: true,
+      }));
+      respondWithSessions([], []);
+      const { rerender } = renderSidebar();
+
+      await user.click(await screen.findByLabelText('New session'));
+      expect(await screen.findByText('Global Assistant')).toBeDefined();
+      expect(screen.queryByText('New environment')).toBeNull();
+
+      // It answers, with local envs on: the entry appears, and the form it opens
+      // has its final shape on the very first render.
+      enableLocalEnvs();
+      rerender(
+        <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+          <AgentsSidebar />
+        </SWRConfig>,
+      );
+      await user.click(await screen.findByText('New environment'));
+      expect(screen.getByLabelText('Environment name')).toBeDefined();
+      expect((screen.getByLabelText('Cloud sandbox') as HTMLInputElement).checked).toBe(true);
+      expect(screen.getByLabelText('This computer')).toBeDefined();
+    });
+
+    test('the flag is deployment-wide: a drive the cached listing predates still offers "This computer"', async () => {
+      const user = userEvent.setup();
+      // The listing knows another drive only; drive-1 is newer than it.
+      mockUsePageAgents.mockImplementation((driveId?: string, options?: { enabled?: boolean }) => ({
+        ...defaultPageAgents(driveId, options),
+        agentsByDrive: [{ driveId: 'drive-other', driveName: 'Other', agentCount: 0, agents: [], localEnvsEnabled: true }],
+      }));
+      respondWithSessions([], []);
+      renderSidebar();
+      await openCreateStep(user);
+      expect(screen.getByLabelText('This computer')).toBeDefined();
+    });
+
     test('with the flag on, leaving the default (cloud) selected posts the byte-identical body the cloud path always sent', async () => {
       const user = userEvent.setup();
       enableLocalEnvs();
