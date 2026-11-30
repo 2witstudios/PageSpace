@@ -21,7 +21,7 @@ describe('createAccountChangeLock', () => {
       seen.push(lockLost);
       return 'done';
     });
-    expect([result, seen[0] === signal]).toEqual([{ acquired: true, result: { key: 'agent-accounts:change:acct_1', ran: 'done' } }, true]);
+    expect([result, seen[0] === signal]).toEqual([{ acquired: true, result: { key: 'agent-accounts:change:acct_1', ran: 'done' }, lockLost: false }, true]);
   });
 
   it('given the lock busy or its connection failing, should run nothing and report it not acquired', async () => {

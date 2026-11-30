@@ -304,7 +304,7 @@ export type AccountAuthorityDeps = {
   /** The origins each provider's accounts may be pinned to (default: Google's APIs); an edit never adds another. */
   readonly providerOrigins?: Readonly<Record<string, readonly string[]>>;
   /** `fn` gets the lock's loss signal: aborted once exclusion is gone (its connection died), for steps that need it. */
-  readonly lockAccount: <T>(accountId: string, fn: (lockLost?: AbortSignal) => Promise<T>) => Promise<{ readonly acquired: true; readonly result: T } | { readonly acquired: false }>;
+  readonly lockAccount: <T>(accountId: string, fn: (lockLost?: AbortSignal) => Promise<T>) => Promise<{ readonly acquired: true; readonly result: T; readonly lockLost?: boolean } | { readonly acquired: false }>;
   /** SHA3-256. */
   readonly hash: HashBytes;
   /** SHA-256 (an SSH command's body digest); defaults to node:crypto. */
@@ -574,6 +574,16 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
     return started.ok ? started : { ok: false, reason: started.reason };
   }
 
+  /**
+   * A save that lost its lock after the key reached the plane: the key is taken out of the vault (deleted, or revoked
+   * once versioned) and the row revoked, so neither a stale row nor stored material outlives it — the orphan sweep
+   * only reaps material whose row is gone. Falls back to revoking the row alone when the plane cannot be reached.
+   */
+  async function abandonModelKey(row: AgentAccountRecord): Promise<ModelKeyChangeResult> {
+    if (!(await retire(row))) await deps.accounts.markRevoked({ id: row.id, at: deps.now() });
+    return { ok: false, reason: 'conflict' };
+  }
+
   /** `setModelKey` under the person's model-key lock: store, activate and check the new key, then retire the ones it supersedes. */
   async function storeModelKey(userId: UserId, apiKey: string, lockLost?: AbortSignal): Promise<ModelKeyChangeResult> {
     const previous = await modelKeyRows(userId);
@@ -585,6 +595,11 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
       tenantId,
       approvalPolicy: modelKeyApprovalPolicy({ approver: userId }),
     });
+    // Exclusion already gone (the lock's connection died before the key was written): store nothing.
+    if (lockLost?.aborted) {
+      await deps.accounts.remove(row.id);
+      return { ok: false, reason: 'conflict' };
+    }
     const { scope, bindings } = planeBindingsFor({ row, boundAgentPageIds: [], hash: deps.hash });
     const put = await deps.plane.put({
       ref: { tenantId, accountId: row.id, kind: 'api_key' },
@@ -603,10 +618,7 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
     }
     // Exclusion is gone (the lock's connection died while the key was being stored): a removal may have run since, so
     // the key is never activated. It is revoked here, and the person saves again.
-    if (lockLost?.aborted) {
-      await deps.accounts.markRevoked({ id: row.id, at: deps.now() });
-      return { ok: false, reason: 'conflict' };
-    }
+    if (lockLost?.aborted) return abandonModelKey(row);
     await deps.accounts.setCredentialVersion({ id: row.id, version: put.version });
     // The person's standing consent for their unattended runs (workflows, crons, agent-to-agent): model calls only, on OpenRouter only.
     await deps.accounts.insertDelegation({ accountId: row.id, agentPageId: null, delegatedByUserId: userId, scope: MODEL_KEY_SCOPE, expiresAt: deps.now() + MODEL_KEY_DELEGATION_TTL_MS });
@@ -625,10 +637,7 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
     }
     // Exclusion lost during the check (the key check is a network call): a removal may have run meanwhile, so the new
     // key does not stay active. It is revoked, and the person saves again.
-    if (lockLost?.aborted) {
-      await deps.accounts.markRevoked({ id: stored.id, at: deps.now() });
-      return { ok: false, reason: 'conflict' };
-    }
+    if (lockLost?.aborted) return abandonModelKey(stored);
     // A previous key that could not be revoked stays active, so the next save or removal retries it; the result
     // says so rather than reporting a clean replacement.
     let allRetired = true;
@@ -652,11 +661,12 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
     },
 
     async removeModelKey({ actor }) {
-      return lockModelKey(actor.userId, async () => {
+      return lockModelKey(actor.userId, async (lockLost) => {
         for (const row of await modelKeyRows(actor.userId)) {
           if (!(await retire(row))) return { ok: false, reason: 'plane_unavailable' };
         }
-        return { ok: true, account: null };
+        // Exclusion lost while removing: a save may have stored a key since this read, so success cannot be claimed.
+        return lockLost?.aborted ? { ok: false, reason: 'conflict' } : { ok: true, account: null };
       });
     },
 

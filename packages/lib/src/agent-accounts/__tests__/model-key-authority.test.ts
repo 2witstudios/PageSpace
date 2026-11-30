@@ -58,6 +58,7 @@ function harness() {
   let heldLock: AbortController | null = null;
   let loseLockOnPut = false;
   let loseLockOnCheck = false;
+  let loseLockOnList = false;
   /** How the next put fails, if it does: `definite` stored nothing, `uncertain` may have. */
   let putFailure: 'definite' | 'uncertain' | null = null;
   const revoked: string[] = [];
@@ -66,7 +67,10 @@ function harness() {
   const active = () => [...rows.values()].filter((row) => row.status === 'active' && row.credentialVersion > 0).map((row) => row.id);
 
   const accounts = {
-    listForUser: async (userId: string) => [...rows.values()].filter((row) => row.ownerUserId === userId),
+    listForUser: async (userId: string) => {
+      if (loseLockOnList) heldLock?.abort(new Error('lock connection died'));
+      return [...rows.values()].filter((row) => row.ownerUserId === userId);
+    },
     insert: async ({ draft, tenantId, approvalPolicy }) => {
       nextId += 1;
       clock += 1;
@@ -195,6 +199,9 @@ function harness() {
     loseLockOnKeyCheck: () => {
       loseLockOnCheck = true;
     },
+    loseLockOnNextList: () => {
+      loseLockOnList = true;
+    },
     failPuts: (how: 'definite' | 'uncertain') => {
       putFailure = how;
     },
@@ -261,7 +268,21 @@ describe('setModelKey / removeModelKey', () => {
     const h = harness();
     h.loseLockOnNextPut();
     const saved = await h.authority.setModelKey({ actor, apiKey: keyA });
-    expect({ saved, active: h.active() }).toEqual({ saved: { ok: false, reason: 'conflict' }, active: [] });
+    // The material that reached the plane is taken out again: the orphan sweep only reaps refs whose row is gone.
+    expect({ saved, active: h.active(), deleted: h.deleted }).toEqual({ saved: { ok: false, reason: 'conflict' }, active: [], deleted: ['acct_1'] });
+  });
+
+  it('given a save whose lock is lost before it writes anything, should store nothing at all', async () => {
+    const h = harness();
+    h.loseLockOnNextList();
+    const saved = await h.authority.setModelKey({ actor, apiKey: keyA });
+    expect({ saved, rows: h.rows.size, deleted: h.deleted }).toEqual({ saved: { ok: false, reason: 'conflict' }, rows: 0, deleted: [] });
+  });
+
+  it('given a removal whose lock is lost while it reads the keys, should not claim success (a save may have stored one since)', async () => {
+    const h = harness();
+    h.loseLockOnNextList();
+    expect(await h.authority.removeModelKey({ actor })).toEqual({ ok: false, reason: 'conflict' });
   });
 
   it('given the lock lost during the key check, should not leave the new key active', async () => {

@@ -12,6 +12,6 @@ export function createAccountChangeLock(pool: AdvisoryLockPool): AccountAuthorit
     // The lock's loss signal reaches the change, so a step that must not run without exclusion can stop (a model
     // key's activation, ADR 0009).
     const locked = await withAdvisoryLock(pool, `agent-accounts:change:${accountId}`, (signal) => fn(signal));
-    return locked.outcome === 'acquired' ? { acquired: true, result: locked.result } : { acquired: false };
+    return locked.outcome === 'acquired' ? { acquired: true, result: locked.result, lockLost: locked.lockLost } : { acquired: false };
   };
 }
