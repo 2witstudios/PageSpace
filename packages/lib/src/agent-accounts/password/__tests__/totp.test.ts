@@ -49,6 +49,19 @@ describe('decodeBase32 (canonical only)', () => {
   });
 });
 
+describe('a seed stored before the strict rule', () => {
+  it('given a non-canonical stored seed, should refuse it at enrollment but still read it (and its codes) when stored', () => {
+    const legacy = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGF';
+    const stored = parseTotpSecret(legacy, { strict: false });
+    assert({
+      given: 'a 34-character seed with non-zero padding bits',
+      should: 'be totp_invalid when enrolled, readable when stored, with codes from the same key bytes as its canonical spelling',
+      actual: [parseTotpSecret(legacy).ok, stored.ok, stored.ok && totpWindow({ totp: stored.totp, now: 59_000, steps: 1, hmac })[0]!.code === totpWindow({ totp: { ...stored.totp, secret: 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGE' }, now: 59_000, steps: 1, hmac })[0]!.code],
+      expected: [false, true, true],
+    });
+  });
+});
+
 describe('parseTotpSecret', () => {
   const base = seed('12345678901234567890');
 

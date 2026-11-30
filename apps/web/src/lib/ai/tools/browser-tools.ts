@@ -111,12 +111,13 @@ const failure = (response: Extract<BrowserControlResponse, { ok: false }>): Tool
 
 /** Screenshot bytes go to the model as an image part, never as a JSON string. */
 export function toModelOutputForBrowserScreenshot(output: unknown): ToolResultOutput {
-  const shot = output as { success?: unknown; imageBase64?: unknown; mediaType?: unknown; page?: { url?: string; title?: string } };
+  const shot = output as { success?: unknown; imageBase64?: unknown; mediaType?: unknown; page?: { url?: string; title?: string }; note?: unknown };
   if (shot?.success === true && typeof shot.imageBase64 === 'string' && typeof shot.mediaType === 'string') {
+    const note = typeof shot.note === 'string' ? ` ${shot.note}` : '';
     return {
       type: 'content',
       value: [
-        { type: 'text', text: `Screenshot of ${shot.page?.title ?? 'the page'} (${shot.page?.url ?? ''}). ${UNTRUSTED_NOTE}` },
+        { type: 'text', text: `Screenshot of ${shot.page?.title ?? 'the page'} (${shot.page?.url ?? ''}).${note} ${UNTRUSTED_NOTE}` },
         { type: 'image-data', data: shot.imageBase64, mediaType: shot.mediaType },
       ],
     } as unknown as ToolResultOutput;

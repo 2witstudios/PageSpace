@@ -384,7 +384,8 @@ Implements the `password` kind end to end (§4.2, threat model §5 "vault-rule f
   - **TOTP.** The plane also seals the previous step's code (a worker clock up to one period behind still has one). A code step with no code valid now is refused with its reason, never skipped. Seeds must be canonical base32.
   - **Step-up, re-checked.** The plane refuses a login grant whose stored approval carries no step-up.
   - **Exposure.** `browser_login` exposure honours the caller's drive-scope ceiling, on the consult route as well.
-  - **Residuals.** Script on an allowed page can still move focus into a cross-origin frame between Playwright's select and its keystrokes; the post-fill checks stop the login but cannot recall the keystrokes. HTTP and SSH privileged approvals are still not re-checked for step-up at the plane.
+  - **Seeds.** Enrollment requires canonical base32; a seed stored earlier is still read leniently, so its codes keep matching the site, and a stored setup the plane cannot read at all refuses the login instead of sealing it without codes. A page asking only for a code (a retry) is the code step, never a username step.
+  - **Residuals.** Script on an allowed page can still move focus into a cross-origin frame between Playwright's select and its keystrokes; the post-fill checks stop the login but cannot recall the keystrokes. A screenshot is checked before AND after capture, but page script that shows a filled value and hides it again inside that window can still be photographed (the agent cannot run script; this is the allowed site's own). HTTP and SSH privileged approvals are still not re-checked for step-up at the plane.
 
 ## 11. Consequences
 

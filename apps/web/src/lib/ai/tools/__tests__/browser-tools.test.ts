@@ -97,7 +97,8 @@ describe('browser_screenshot after a sign-in', () => {
   it('tells the model the fields are hidden when the browser masked them', async () => {
     const { tools } = setup(() => ({ ok: true, result: { kind: 'screenshot', page: PAGE, image: { mediaType: 'image/jpeg', base64: 'AAAA' }, masked: true } }));
     const output = (await call(tools, 'browser_screenshot', {}, { userId: 'user-1', modelCapabilities: { hasVision: true, hasPdfInput: false, hasToolResultMedia: true, hasTools: true, model: 'm', provider: 'p' } })) as { note?: string };
-    assert({ given: 'a masked screenshot', should: 'say form fields are hidden', actual: output.note?.startsWith('Form fields and embedded frames are hidden'), expected: true });
+    const modelText = (toModelOutputForBrowserScreenshot(output) as unknown as { value: { type: string; text?: string }[] }).value[0]?.text ?? '';
+    assert({ given: 'a masked screenshot', should: 'say form fields are hidden, in the result and in what the model is shown', actual: [output.note?.startsWith('Form fields and embedded frames are hidden'), modelText.includes('Form fields and embedded frames are hidden')], expected: [true, true] });
   });
 });
 

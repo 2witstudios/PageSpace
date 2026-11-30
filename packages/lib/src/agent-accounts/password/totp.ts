@@ -47,9 +47,13 @@ const DIGITS: readonly TotpParameters['digits'][] = [6, 7, 8];
 /** Unpadded base32 lengths that end on a whole byte: 1, 3 and 6 leftover characters cannot encode one. */
 const CANONICAL_TAILS: ReadonlySet<number> = new Set([0, 2, 4, 5, 7]);
 
-/** RFC 4648 base32 → bytes; null unless it is the canonical encoding (whole bytes, zero padding bits). */
-export function decodeBase32(secret: string): Uint8Array | null {
-  if (!/^[A-Z2-7]+$/.test(secret) || !CANONICAL_TAILS.has(secret.length % 8)) return null;
+/**
+ * RFC 4648 base32 → bytes. `strict` (enrollment): null unless it is the canonical encoding (whole bytes, zero padding
+ * bits). Lenient (a seed already stored): the leftover bits are ignored, as authenticator apps do, so a seed accepted
+ * before the strict rule keeps producing the codes the site expects.
+ */
+export function decodeBase32(secret: string, { strict = true }: { readonly strict?: boolean } = {}): Uint8Array | null {
+  if (!/^[A-Z2-7]+$/.test(secret) || (strict && !CANONICAL_TAILS.has(secret.length % 8))) return null;
   const bytes: number[] = [];
   let buffer = 0;
   let bits = 0;
@@ -62,7 +66,7 @@ export function decodeBase32(secret: string): Uint8Array | null {
     }
   }
   // The bits left over must be zero: two seeds that decode alike must be one seed.
-  if ((buffer & ((1 << bits) - 1)) !== 0) return null;
+  if (strict && (buffer & ((1 << bits) - 1)) !== 0) return null;
   return new Uint8Array(bytes);
 }
 
@@ -83,9 +87,9 @@ export function encodeBase32(bytes: Uint8Array): string {
 }
 
 /** A seed as people copy it: spaces, hyphens, lower case and `=` padding tolerated. */
-function normalizeSeed(raw: string): string | null {
+function normalizeSeed(raw: string, strict: boolean): string | null {
   const seed = raw.replace(/[\s-]/g, '').replace(/=+$/, '').toUpperCase();
-  const bytes = decodeBase32(seed);
+  const bytes = decodeBase32(seed, { strict });
   if (bytes === null || bytes.byteLength < MIN_SECRET_BYTES || bytes.byteLength > MAX_SECRET_BYTES) return null;
   return seed;
 }
@@ -94,13 +98,16 @@ export type ParseTotpVerdict = { readonly ok: true; readonly totp: TotpParameter
 
 const INVALID: ParseTotpVerdict = { ok: false, reason: 'totp_invalid' };
 
-/** An `otpauth://totp/…` URI or a bare base32 seed → canonical parameters. HOTP (counter-based) is refused. */
-export function parseTotpSecret(raw: string): ParseTotpVerdict {
+/**
+ * An `otpauth://totp/…` URI or a bare base32 seed → canonical parameters. HOTP (counter-based) is refused. Strict by
+ * default (enrollment); `{ strict: false }` reads a seed already stored (the plane, when it computes codes).
+ */
+export function parseTotpSecret(raw: string, { strict = true }: { readonly strict?: boolean } = {}): ParseTotpVerdict {
   if (typeof raw !== 'string') return INVALID;
   const trimmed = raw.trim();
   if (trimmed.length === 0 || trimmed.length > 2_048) return INVALID;
   if (!/^otpauth:/i.test(trimmed)) {
-    const secret = normalizeSeed(trimmed);
+    const secret = normalizeSeed(trimmed, strict);
     return secret === null ? INVALID : { ok: true, totp: { secret, algorithm: 'SHA1', digits: 6, period: 30 } };
   }
   let url: URL;
@@ -110,7 +117,7 @@ export function parseTotpSecret(raw: string): ParseTotpVerdict {
     return INVALID;
   }
   if (url.protocol !== 'otpauth:' || url.host.toLowerCase() !== 'totp') return INVALID;
-  const secret = normalizeSeed(url.searchParams.get('secret') ?? '');
+  const secret = normalizeSeed(url.searchParams.get('secret') ?? '', strict);
   const algorithm = (url.searchParams.get('algorithm') ?? 'SHA1').toUpperCase();
   const digits = Number(url.searchParams.get('digits') ?? '6');
   const period = Number(url.searchParams.get('period') ?? '30');
@@ -126,7 +133,7 @@ export function encodeTotpSecret(totp: TotpParameters): string {
 
 /** RFC 4226 §5.3: the HOTP value of one counter. */
 export function hotpCode({ totp, counter, hmac }: { readonly totp: TotpParameters; readonly counter: number; readonly hmac: TotpHmac }): string {
-  const key = decodeBase32(totp.secret) ?? new Uint8Array(0);
+  const key = decodeBase32(totp.secret, { strict: false }) ?? new Uint8Array(0);
   const message = new Uint8Array(8);
   let value = counter;
   for (let index = 7; index >= 0; index -= 1) {

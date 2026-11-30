@@ -82,7 +82,7 @@ function signedLogin({ grantId = 'grant_1', origin = 'https://shop.example' }: {
   return { grant: granted.grant, signature: signGrant({ grant: granted.grant, key: authorityKey }), approval: { approvalId: approval.approvalId, accountId: row.id, requestDigest: asked.digest, consumedByGrantId: granted.grant.grantId, expiresAt: approval.expiresAt, steppedUp: true } };
 }
 
-function harness({ planeSites = SITES, recordOutcome = true, period = 30, steppedUp = true }: { readonly planeSites?: readonly string[]; readonly recordOutcome?: boolean; readonly period?: number; readonly steppedUp?: boolean } = {}) {
+function harness({ planeSites = SITES, recordOutcome = true, period = 30, steppedUp = true, totpSecret }: { readonly planeSites?: readonly string[]; readonly recordOutcome?: boolean; readonly period?: number; readonly steppedUp?: boolean; readonly totpSecret?: string } = {}) {
   const spent = new Set<string>();
   const replayStore: ReplayStoreRepository = {
     lookup: async ({ nonce }) => ({ ok: true, recorded: spent.has(nonce) ? ({ grantId: 'x', expiresAt: NOW + 1 } as never) : null }),
@@ -110,7 +110,7 @@ function harness({ planeSites = SITES, recordOutcome = true, period = 30, steppe
       describe: async () => ({ ok: true, kind: 'password', version: 1 as never, previousVersion: null, bindings: { ...bindings, allowedOrigins: planeSites as never }, consenters: { kind: 'pinned', userIds: [HUMAN] }, createdAt: NOW, rotatedAt: null, revokedAt: null }),
       resolve: (async (input: { readonly identity: { readonly channel: string } }) => {
         resolved.push(input.identity.channel);
-        return { ok: true, kind: 'password', version: 1, material: { username: 'agent', password: PASSWORD, totpSecret: encodeTotpSecret({ secret: encodeBase32(new TextEncoder().encode('12345678901234567890')), algorithm: 'SHA1', digits: 6, period }) } };
+        return { ok: true, kind: 'password', version: 1, material: { username: 'agent', password: PASSWORD, totpSecret: totpSecret ?? encodeTotpSecret({ secret: encodeBase32(new TextEncoder().encode('12345678901234567890')), algorithm: 'SHA1', digits: 6, period }) } };
       }) as never,
     },
     provisioner: { identityOf: async () => ({ identityId: 'ident_1' }) as never },
@@ -207,6 +207,13 @@ describe('createBrowserFillExecutor', () => {
     const { grant, signature } = signedLogin();
     const result = await executor.execute({ grant, signature, origin: 'https://shop.example', sealTo: generateFillKey().key, run });
     assert({ given: 'a signed grant over an approval without step-up', should: 'refuse with nothing resolved', actual: [result, resolved.length, audit], expected: [{ ok: false, reason: 'refused' }, 0, ['denied:approval_mismatch']] });
+  });
+
+  it('given a stored TOTP setup the plane cannot read at all, should refuse rather than seal the login without its codes', async () => {
+    const { executor } = harness({ totpSecret: 'otpauth://totp/x?secret=!!!' });
+    const { grant, signature } = signedLogin();
+    const result = await executor.execute({ grant, signature, origin: 'https://shop.example', sealTo: generateFillKey().key, run });
+    assert({ given: 'an unreadable stored seed', should: 'be credential_unavailable', actual: result, expected: { ok: false, reason: 'credential_unavailable' } });
   });
 
   it('given an audit chain that did not record the release, should hand out nothing', async () => {

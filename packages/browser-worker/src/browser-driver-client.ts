@@ -109,8 +109,8 @@ const USERNAME_SELECTORS: readonly string[] = [
   'input[type="email"]:visible',
   'input[autocomplete~="email"]:visible',
   ...['name*="user" i', 'id*="user" i', 'name*="login" i', 'id*="login" i', 'name*="email" i', 'id*="email" i'].map((attribute) => `input[${attribute}]${NOT_A_SECRET_FIELD}:visible`),
-  'input[type="text"]:visible',
-  'input:not([type]):visible',
+  'input[type="text"]:not([autocomplete="one-time-code"]):visible',
+  'input:not([type]):not([autocomplete="one-time-code"]):visible',
 ];
 const TOTP_SELECTOR = [
   'input[autocomplete="one-time-code"]',
@@ -119,6 +119,9 @@ const TOTP_SELECTOR = [
 ]
   .map((selector) => `${selector}:visible`)
   .join(', ');
+
+const CODE_EXPIRED_DETAIL =
+  'The site asked for an authenticator code, but none this login carried is valid now (the browser’s clock may differ from PageSpace’s). The password was submitted; call browser_login again on the code page to enter a fresh code.';
 
 const ORIGIN_DETAIL: Readonly<Record<FillOriginRefusal, string>> = {
   page_origin_not_allowed: 'The page is not on one of this login’s sites (it may have redirected elsewhere), so the login stopped.',
@@ -260,6 +263,9 @@ export const createBrowserDriver = async ({
         case 'screenshot': {
           if (await showsTypedValue(page)) return refused('observation-suppressed', SHOWN_DETAIL);
           const shot = await screenshot(page);
+          // Checked again AFTER capture: page script that showed a value between the first check and the capture
+          // (and still shows it) withholds the picture. Script that shows and hides it inside that window is ADR §10f.
+          if (await showsTypedValue(page)) return refused('observation-suppressed', SHOWN_DETAIL);
           return ok({ kind: 'screenshot', page: await summarize(page), image: shot.image, masked: shot.masked });
         }
         case 'tabs': {
@@ -404,6 +410,16 @@ export const createBrowserDriver = async ({
 
     try {
       let password = await findField(page, [PASSWORD_SELECTOR]);
+      // A page asking only for an authenticator code (a retry after an expired code): the code step alone.
+      const codeOnly = password === null && fill.totp.length > 0 ? await findField(page, [TOTP_SELECTOR]) : null;
+      if (codeOnly !== null) {
+        const code = codeAt({ codes: fill.totp, now: fill.clock() });
+        if (code === null) return refused('credential-unavailable', CODE_EXPIRED_DETAIL);
+        const entered = (await typeInto(codeOnly, code, 'first', true)) ?? (await submit(codeOnly));
+        if (entered !== null) return entered;
+        filled.totp = true;
+        return await done();
+      }
       if (password === null) {
         // A two-step sign-in: the username first, then the password on the next page.
         const username = await findField(page, USERNAME_SELECTORS);
@@ -431,7 +447,7 @@ export const createBrowserDriver = async ({
         const codeField = await waitForField(TOTP_SELECTOR);
         const code = codeAt({ codes: fill.totp, now: fill.clock() });
         // A code step with no code valid right now is said plainly, never skipped as if there were none.
-        if (codeField !== null && code === null) return refused('credential-unavailable', 'The site asked for an authenticator code, but none this login carried is valid now (the browser’s clock may differ from PageSpace’s). The password was submitted; call browser_login again for a fresh code.');
+        if (codeField !== null && code === null) return refused('credential-unavailable', CODE_EXPIRED_DETAIL);
         if (codeField !== null && code !== null) {
           const entered = (await typeInto(codeField, code, 'later', true)) ?? (await submit(codeField));
           if (entered !== null) return entered;
@@ -452,7 +468,9 @@ export const createBrowserDriver = async ({
     const page = await activePage();
     // The live pane is masked the same way; while a filled value shows as text it gets no picture at all.
     if (await showsTypedValue(page)) throw new Error('a filled value is shown on the page');
-    return { image: (await screenshot(page)).image, page: await summarize(page) };
+    const shot = await screenshot(page);
+    if (await showsTypedValue(page)) throw new Error('a filled value is shown on the page');
+    return { image: shot.image, page: await summarize(page) };
   };
 
   const humanInput = async (input: HumanInput): Promise<void> => {
