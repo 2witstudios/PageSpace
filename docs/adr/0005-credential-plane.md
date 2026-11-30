@@ -400,6 +400,47 @@ The adversarial end-to-end suite covers this against the real plane and Infisica
 - it replays the schedule in which the revoke's erase precedes the put and its status change would follow the re-read;
 - it refuses the creation's erase, and requires the sweep to remove the material.
 
+## 10h. Amendment 2026-11-30 — saved sign-ins (agent accounts slice 4c)
+After an approved website login (§10f), the browser's signed-in state for that login's sites can be kept and reused, so the password is typed once rather than at every sign-in.
+
+**Decision — a linked `session` account, not a second secret under the login.** A saved sign-in is its own `agent_accounts` row. It has kind `session` and `sessionFormat` `storage-state-v1` (§4.2), and `loginAccountId` points at the login. It has the login's owner, tenant, sites and acknowledgment, and it belongs to one person (`sessionUserId`, the person who approved the login). `sessionExpiresAt` records when it stops being offered (migration `0395`, with CHECKs that only a `session` row carries these columns). The reasons:
+- **Its own reference.** The saved sign-in gets its own plane ref, version, consenters, scope digest, audit rows, usage window, revocation and orphan sweep, all of which already exist. The login's ref is never widened to carry a second secret with a different class (§10f: the password is `privilege`; reuse is `write`, ADR 0004 §3.4 amendment).
+- **Its own approval policy.** A login can never have one; a saved sign-in can, bounded to its own life. That is what makes "reuse without asking" possible without touching the password's never-standing rule.
+- **One per person.** Several people can use one login, so each person's saved sign-in is a row of its own. Restore checks the row's person, and the plane checks its own copy (below).
+- **What it costs.** The rows are hidden from listings, edits, bindings and delegations made by hand (`isSavedSessionRow`), and the authority has to keep them tied to their login. Revoking, editing or detaching the login revokes its saved sign-ins, and a restore also requires the login to be live.
+
+**Capture (worker → plane; web relays).**
+1. After a password login succeeds, web asks the authority to `saveBrowserSession`. The authority checks that the actor is the acting human in a live session and has `use` of the login, and that the login keeps sign-ins (`maxAgeDays > 0`). It then inserts a not-ready `session` row, fetches the plane's capture key, and asks the browser to `capture`.
+2. The worker answers only for a site it typed (or restored) a login on, using the sites and person the PLANE sealed into that login. It reads the context's storage state through one module (`browser-site-state.ts`, the only file the lint lets call `storageState` / `setStorageState`). It keeps only those sites' cookies (host-only on a site, or a domain cookie a site falls under, never a bare TLD) and their exact-origin localStorage. It caps the state at 48 KiB, so a sealed one fits a control instruction, and seals it to the plane's capture key, with the row id as associated data.
+3. The capture key is X25519, derived (HKDF, its own label) from the plane's existing write-digest secret, so it needs no new secret and every replica agrees. Web only ever holds its public half.
+4. The plane's `sessionPut` opens the capture and checks it names this row. It keeps only the cookies and storage of the row's stored sites that the worker also kept, binds the material to the capture's person (`boundUserId`), and bounds it with `notAfter` (the row's expiry, at most 90 days). It stores it by an ingress `put`, and `settleFirstPut` erases it if the row was revoked meanwhile.
+5. Finally the person's previous saved sign-in for that login is revoked (one per person per login), and a delegation is created when scheduled reuse is on.
+
+Web never holds the cookies.
+
+**Restore (plane → worker).**
+1. `browser_login` first asks for `requestSessionRestore` unless the model passes `usePassword`. With no live saved sign-in of the acting person, it types the password as before. Any other refusal, such as an approval to ask for, is answered as is and never falls back to the password.
+2. The authority authorizes (ADR 0004 §3.4 amendment) and signs a `browser-worker` grant for the session row.
+3. The plane's `browserRestore` verifies the grant, re-canonicalizes against its stored sites, reserves usage for a policy grant, and audits. It resolves the material as `browser-worker` and refuses it unless `boundUserId` is the grant's human and `notAfter` has not passed. It then seals `{origin, allowedOrigins (the plane's), state, exp: now + 60 s, forUserId}` to the worker's one-time fill key, with a different HKDF label than a login, so neither blob opens as the other.
+4. The worker refuses a restore into a browser holding another person's login. It merges the sites' part into the context (other sites' state is kept) and opens the site.
+
+**What never comes back.** From the moment a session is restored or captured, its token values (12 characters or more) are scrubbed from everything the agent receives, alongside filled passwords. Screenshots are masked, and refused while one shows as page text. The tool result carries the site and the page, and "restored", "signed in until". `list_accounts` says only that a saved sign-in exists and until when. Audit rows carry the digest.
+
+**Expiry and revocation.**
+- The person sets the life on the login: 0 (never save), 1, 7 (default), 30 or 90 days. It is enforced three ways: the row's `sessionExpiresAt` (never offered past it), the plane's `notAfter` (never handed out past it), and the standing policy's `duration.until`.
+- Changing the settings revokes everyone's saved sign-ins for the login. Revoking, editing or detaching the login revokes them too.
+- Signing out (`Signed in: until <date> · Sign out` on the Accounts row) revokes your own. A saved sign-in is revoked row-first, so the authority stops signing for it at once, and then at the plane.
+
+**`session` and the HTTP executor are unchanged.** `ResolvableBy`, `decideResolveCaller` and the verifier's `RESOLVABLE` let `http-executor` resolve a `session` only through `resolveSessionOverHttp` with `sessionHttp`. Saved sign-ins never set `sessionHttpEnabled`, and `authorize` refuses the kind (`kind_not_supported`). The end-to-end suite forges an `http-executor` grant over a saved sign-in, and the plane refuses it with nothing sent upstream.
+
+**Not built — saving a sign-in the person finished by hand.** The live pane's take-over is not wired into web yet (there is no caller of the human control path), so a sign-in a person completes in the pane is not captured. The worker's `capture` already refuses any browser that signed in nowhere through a sealed login or restore. When the pane lands, a person's own login there needs its own capture trigger, with the person, not a sealed login, as the source of `forUserId`.
+
+**Residuals.**
+- Web picks the keys (§10f): it chooses the worker key a restore is sealed to and relays the capture key's public half. A compromised web process could substitute either. Sealing keeps the cookies off web's code path; it is not a key boundary against web itself.
+- A domain cookie (`.example.com`) set by the site is kept, and the browser will also send it to that domain's other hosts, as it did when the person signed in. That is the site's own scoping.
+- IndexedDB and sessionStorage are not saved, so a site that keeps its session only there is not restored, and the agent falls back to the password.
+- A site may refuse a restored session (device binding, IP checks). The result says to call `browser_login` with `usePassword: true`.
+
 ## 11. Consequences
 
 - One new store dependency (self-hosted Infisical, D-21 revised; §10b), one project per tenant, identities per D-29. No second store: Nango is never provisioned unless D-24 says isolate.

@@ -105,6 +105,8 @@ Main-DB integrity is a stated dependency: authorization reads mutable rows (owne
 
 **Amendment 2026-11-29 (slice 4, ADR 0005 §10f).** As built, the browser-fill executor is split: the PLANE resolves the `password` account and seals it to a one-time X25519 key the browser worker made; web relays the sealed blob and never holds plaintext; the WORKER opens it once and types it only on a page whose current top-level origin (and form target) is one of the plane-stored sites. The TOTP seed stays in the plane, which seals only the codes for the current step and the following ones (at least two, enough to outlast the 60-second sealed login) — so the TOTP row's "computing one code" happens in the plane, and the worker holds codes, never the seed. Stated residual: web chooses the key it forwards, so a compromised web process can open a login it had a grant for (§10f).
 
+**Amendment 2026-11-30 (slice 4c, ADR 0005 §10h).** A saved sign-in's cookies and localStorage live in the plane as a `session` account. They cross web only sealed (worker → plane to the plane's derived capture key, plane → worker to a one-time fill key) and are plaintext only in the plane and in the browser worker's context. The worker scrubs their token values from everything the agent receives, as it does a typed password.
+
 ## 6. Attack table
 
 Rows A1–A12 are Codex's, each with our mitigation and the gate that must show the acceptance case green in the **one** adversarial harness (`packages/lib/src/agent-accounts/__tests__/adversarial/`). Rows B-* fold the B0 baseline's Mediums and Lows at their verified `file:line` (commit `632ba653a`), so the harness inherits every live finding. Highs are listed with their status.
@@ -176,6 +178,9 @@ Rows A1–A12 are Codex's, each with our mitigation and the gate that must show 
 | C5 | Two overlapping refreshes / rotation race | per-account advisory lock + version-check-then-write; post-write verify; loser reconciles (ADR 0005 §5) | G3 |
 | C6 | Deleting a store entry believed to revoke upstream | deletion semantics separate `brokerDenied` from `upstreamRevoked`; UI states which happened (ADR 0005 §5.3) | G2, G3 |
 | C7 | Audit outage silently enables unaudited use | audit acceptance is durable **before** execute; unavailable audit ⇒ refuse (ADR 0004 §6) | G1b |
+| C8 | A saved sign-in restored for someone else's turn (slice 4c) | the authority restores only the acting person's own saved sign-in (`sessionUserId`); only that person may approve its reuse; the plane refuses material whose `boundUserId` is not the grant's human, whatever the main DB says; the worker refuses a restore into a browser holding another person's login (ADR 0005 §10h) | 4c e2e (forged grant at the plane) + Chromium |
+| C9 | A saved sign-in captures another site's cookies (an identity provider, a tracker) | filtered to the login's plane-sealed sites in the worker, again to the stored sites in the plane; storage APIs reachable from ONE lint-exempt module that only returns the sites' part (ADR 0005 §10h) | 4c Chromium (sites-only) + e2e + mutation pairs |
+| C10 | A saved session replayed over plain HTTP | unchanged: `http-executor` resolves `session` only via `resolveSessionOverHttp` with `sessionHttp`; saved sign-ins never set it; `authorize` refuses the kind | 4c e2e (forged `http-executor` grant, nothing upstream) |
 
 ## 7. Deployment-mode trust statements
 
