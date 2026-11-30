@@ -528,8 +528,9 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
     const ref = refOf(row);
     const done = row.credentialVersion === 0 ? await deps.plane.delete({ ref }) : await deps.plane.revoke({ ref });
     if (!done.ok && done.reason !== 'not_found') return false;
-    // A key a crashed save stranded before activation may still have its cleanup ref: its material is gone now.
-    if (row.credentialVersion === 0) await deps.modelKeyCleanup.clear(row.id).catch(() => undefined);
+    // A key stranded before activation (its save crashed after sending the put) keeps its cleanup ref: that put may
+    // still be running at the plane and land after this delete. The sweep deletes again past the grace period, when no
+    // write can still land, and only then clears the ref.
     return (await deps.accounts.markRevoked({ id: row.id, at: deps.now() })) !== null;
   }
 

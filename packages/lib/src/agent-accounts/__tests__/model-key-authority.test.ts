@@ -281,8 +281,9 @@ describe('setModelKey / removeModelKey', () => {
     expect({ revoked: h.revoked, active: h.active(), saved: [first.ok, second.ok] }).toEqual({ revoked: ['acct_1'], active: ['acct_2'], saved: [true, true] });
   });
 
-  it('given a key a crashed save stranded at credentialVersion 0, should erase it on removal', async () => {
+  it('given a key a crashed save stranded at credentialVersion 0, should erase it on removal and keep its cleanup ref (the crashed save\'s put may still land)', async () => {
     const h = harness();
+    h.cleanupRefs.add('acct_stranded');
     h.rows.set('acct_stranded', {
       id: 'acct_stranded',
       kind: 'api_key',
@@ -297,7 +298,7 @@ describe('setModelKey / removeModelKey', () => {
       createdAt: new Date(1),
     } as unknown as AgentAccountRecord);
     const removed = await h.authority.removeModelKey({ actor });
-    expect({ removed, deleted: h.deleted, status: h.rows.get('acct_stranded')?.status }).toEqual({ removed: { ok: true, account: null }, deleted: ['acct_stranded'], status: 'revoked' });
+    expect({ removed, deleted: h.deleted, status: h.rows.get('acct_stranded')?.status, refs: [...h.cleanupRefs] }).toEqual({ removed: { ok: true, account: null }, deleted: ['acct_stranded'], status: 'revoked', refs: ['acct_stranded'] });
   });
 
   it('given the lock lost while the key was being stored (a removal may have run since), should never activate the key', async () => {
