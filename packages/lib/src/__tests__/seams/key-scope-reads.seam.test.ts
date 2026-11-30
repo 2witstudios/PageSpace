@@ -206,6 +206,7 @@ const KEY_SCOPE_READ_LEDGER: Readonly<Record<string, Verdict>> = {
   'packages/lib/src/agent-accounts/executor/expected-binding-for.ts#expectedBindingFor': AGENT_ACCOUNTS,
   'packages/lib/src/agent-accounts/executor/http-request-executor.ts#execute': AGENT_ACCOUNTS,
   'packages/lib/src/agent-accounts/executor/ssh-command-executor.ts#execute': AGENT_ACCOUNTS,
+  'packages/lib/src/agent-accounts/executor/inference-executor.ts#execute': AGENT_ACCOUNTS,
   'packages/lib/src/permissions/decide-account-access.ts#decideAccountAccess': AGENT_ACCOUNTS,
   'apps/web/src/lib/repositories/session-repository.ts#run': notAccess(
     "the key's own mint / re-scope transaction. Settings routes bound the scope by validateDriveScopeAccess (the owner's live access, scopeWidensCaller); the OAuth path (applyKeyGrant) by checkGrantAuthority at consent, which is weaker (no scopeWidensCaller), and resolution intersects with the owner's current access either way",
