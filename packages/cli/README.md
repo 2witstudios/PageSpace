@@ -512,8 +512,13 @@ PageSpace. Ctrl-C, `env disconnect` (which signals the running daemon's pid from
 `~/.pagespace/env-connect.<enrollmentId>.pid`), or a server-signed revoke stops it; a revoke also
 deletes the machine key. After a server restart it reconnects with exponential backoff.
 
-In this release the daemon serves `exec`, `fs_read` and `fs_write`; PTY sessions are advertised as
-unsupported.
+The daemon serves `exec`, `fs_read`, `fs_write` and interactive terminals (`pty_open`). A
+terminal opens your login shell (`$SHELL -l`; `%ComSpec%` on Windows) in a policy root, needs your
+approval every time unless you put `pty_open` in `ops`, and ends when you close it, press Stop,
+revoke the machine, or the daemon disconnects. Its keystrokes and output are authenticated per
+session (the server cannot inject input into, or forge output from, a terminal it did not open
+with this machine). Terminals need the bundled native PTY library; where it cannot load, the
+daemon says so at connect and advertises terminals as unsupported.
 
 **Platform:** every `env` command runs on macOS, Linux and Windows.
 
@@ -622,9 +627,10 @@ run commands as you.
 - `principals` — PageSpace user ids allowed to drive this machine. A request from anyone else is
   denied `principal_not_allowed`, whatever the server thinks. Each of these users can run commands
   as you on this machine, subject to `mode` and `ops`.
-- `ops` — any of `exec`, `fs_read`, `fs_write` (`pty_open` is reserved for a later release). These
-  are operation kinds, not programs: `exec` covers every command, and there is no per-executable
-  allowlist.
+- `ops` — any of `exec`, `fs_read`, `fs_write`, `pty_open`. These are operation kinds, not
+  programs: `exec` covers every command, and there is no per-executable allowlist. `pty_open` in
+  `ops` opens terminals **without asking** — `env connect` and `env policy` warn when it is there;
+  leave it out to approve each terminal.
 - `roots` — absolute directories every working directory and every file path must resolve inside
   (symlinks are resolved; `..` is refused). Roots confine the paths an agent can *name*. They do
   not confine a command once it is running: an approved `exec` with its cwd inside a root still

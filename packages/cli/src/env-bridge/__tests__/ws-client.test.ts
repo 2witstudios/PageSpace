@@ -102,6 +102,34 @@ describe('ws-client — lifted reconnect/backoff/heartbeat; state driven by redu
     expect(h.socket().sent[2]).toContain('grant_denied');
   });
 
+  it('M2: push sends a daemon-originated frame ONLY on an authorized socket; a reply\'s `after` runs once the reply is on the wire; any close fires onSocketClosed', async () => {
+    const order: string[] = [];
+    const onSocketClosed = vi.fn();
+    const DATA: Frame = { type: 'pty_data', sessionId: 'pty_1', seq: 0, dataB64: '', mac: 'AAAA' };
+    const h = harness({
+      onSocketClosed,
+      dispatcher: { handle: vi.fn(async (frame: Frame): Promise<DispatchResult> => (frame.type === 'ping' ? { kind: 'reply', frame: { type: 'pong', ts: 9 } } : { kind: 'reply', frame: { type: 'grant_denied', grantId: 'g1', reason: 'x', sig: 'AAAA' }, after: () => void order.push(`after:${h.socket().sent.length}`) })) },
+    });
+    h.connection.start();
+    await flush();
+    h.socket().open();
+    h.connection.push(DATA);
+    expect(h.socket().sent).toHaveLength(1); // hello only — not authorized yet, so nothing pushed
+    h.socket().receive(PING);
+    await flush();
+    h.connection.push(DATA);
+    expect(h.socket().sent.at(-1)).toBe(encodeFrame(DATA));
+    h.socket().receive(GRANT);
+    await flush();
+    // The reply was the 4th frame sent (hello, pong, pty_data, grant_denied) before `after` ran.
+    expect(order).toEqual(['after:4']);
+    h.socket().drop(1006);
+    expect(onSocketClosed).toHaveBeenCalledTimes(1);
+    const sentBefore = h.socket().sent.length;
+    h.connection.push(DATA);
+    expect(h.socket().sent).toHaveLength(sentBefore);
+  });
+
   it('R2: a frame that fails decodeFrame is dropped + audited; the process does not throw and the dispatcher is not called', async () => {
     const h = harness();
     h.connection.start();

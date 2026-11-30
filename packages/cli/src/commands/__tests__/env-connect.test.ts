@@ -180,6 +180,8 @@ function harness(overrides: Partial<EnvConnectHandlerDeps> & { policy?: string |
     statMode: () => null,
     createExecRunner: () => execRunner,
     createFsRunner: () => ({ read: async () => ({ kind: 'read', found: false }), write: async () => ({ kind: 'write', ok: true }) }),
+    // No native PTY in the harness by default: the daemon advertises pty:false (the M2 tests below supply one).
+    createPtyRunner: async () => null,
     createSocket: (url, headers) => { const s = new FakeSocket(url, headers); sockets.push(s); return s; },
     confirm: async () => false,
     writeApprovals: async (path, content) => void approvalWrites.push({ path, content }),
@@ -497,6 +499,18 @@ describe('pagespace env connect <enrollmentId>', () => {
     h.socket().open();
     const hello = decodeFrame(h.socket().sent[0]!, { maxFrameBytes: 1 << 20 });
     expect(hello).toMatchObject({ ok: true, frame: { type: 'hello', envId: 'env_1', capabilities: { shell: true, pty: false, fs: true, checkpoint: false }, policyDigest: '' } });
+    expect(verifyHello({ hello: (hello as { frame: Extract<Frame, { type: 'hello' }> }).frame, expectedEnvId: 'env_1', machinePublicKey: decodeBase64(machine.publicKey)!, verify: ed25519Verify })).toEqual({ ok: true });
+  });
+
+  it('M2: given a PTY runner that loaded, should advertise pty:true in the signed hello; and a socket close ends every terminal', async () => {
+    const killAll = vi.fn(() => 0);
+    const h = harness({ createPtyRunner: async () => ({ start: () => { throw new Error('unused'); }, killAll, liveCount: () => 0 }) });
+    const c = ctx(false);
+    expect(await h.handler(c.ctx, intent(['env', 'connect', 'enr_1']))).toBe(EXIT_SUCCESS);
+    await flush();
+    h.socket().open();
+    const hello = decodeFrame(h.socket().sent[0]!, { maxFrameBytes: 1 << 20 });
+    expect(hello).toMatchObject({ ok: true, frame: { type: 'hello', capabilities: { shell: true, pty: true, fs: true, checkpoint: false } } });
     expect(verifyHello({ hello: (hello as { frame: Extract<Frame, { type: 'hello' }> }).frame, expectedEnvId: 'env_1', machinePublicKey: decodeBase64(machine.publicKey)!, verify: ed25519Verify })).toEqual({ ok: true });
   });
 

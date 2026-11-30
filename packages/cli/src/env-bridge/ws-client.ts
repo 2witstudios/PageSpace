@@ -71,6 +71,11 @@ export interface BridgeConnectionDeps {
   readonly limits: FrameLimits;
   readonly backoff: BackoffPolicy;
   readonly idleTimeoutMs: number;
+  /**
+   * The socket this connection was using is gone (any close). Live terminals
+   * end here: the server's half of each PTY channel lived with that socket.
+   */
+  readonly onSocketClosed?: () => void;
 }
 
 export interface BridgeConnectionStatus {
@@ -84,6 +89,12 @@ export interface BridgeConnection {
   /** Ctrl-C / `env disconnect`: close cleanly and never reconnect. */
   stop(reason: string): void;
   status(): BridgeConnectionStatus;
+  /**
+   * Send a frame the daemon originates (terminal output, M2) on the live,
+   * AUTHORIZED socket. Dropped — never queued — when there is none: a
+   * terminal's channel does not survive its socket.
+   */
+  push(frame: Frame): void;
 }
 
 const EXPIRED_REASON_RE = /expired/i;
@@ -144,7 +155,10 @@ export function createBridgeConnection(deps: BridgeConnectionDeps): BridgeConnec
           break;
         case 'dispatch': {
           const result = await deps.dispatcher.handle(effect.frame);
-          if (result.kind === 'reply') send(target, result.frame);
+          if (result.kind === 'reply') {
+            send(target, result.frame);
+            result.after?.();
+          }
           else if (result.kind === 'revoke_verified') await revoke(target);
           else if (result.kind === 'approval_revoked') {
             // Signed ack back to the server; the enrollment stands and the socket stays open.
@@ -249,6 +263,7 @@ export function createBridgeConnection(deps: BridgeConnectionDeps): BridgeConnec
     target.on('close', (code, reason) => {
       clearIdle();
       if (socket === target) socket = null;
+      deps.onSocketClosed?.();
       const reasonText = reason.toString();
       deps.log(`disconnected (${code}${reasonText ? ` ${reasonText}` : ''})`);
       const reduction = reduceBridgeSession(session, { type: 'disconnect' });
@@ -290,5 +305,9 @@ export function createBridgeConnection(deps: BridgeConnectionDeps): BridgeConnec
       }
     },
     status: () => ({ session: session.status, attempts, stopped }),
+    push(frame) {
+      if (socket === null || session.status !== 'authorized') return;
+      send(socket, frame);
+    },
   };
 }

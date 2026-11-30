@@ -596,6 +596,11 @@
       "import": "./dist/env-bridge/owner-approval.js",
       "require": "./dist/env-bridge/owner-approval.js"
     },
+    "./env-bridge/pty-channel": {
+      "types": "./dist/env-bridge/pty-channel.d.ts",
+      "import": "./dist/env-bridge/pty-channel.js",
+      "require": "./dist/env-bridge/pty-channel.js"
+    },
     "./env-bridge/machine-signatures": {
       "types": "./dist/env-bridge/machine-signatures.d.ts",
       "import": "./dist/env-bridge/machine-signatures.js",

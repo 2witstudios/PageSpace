@@ -31,14 +31,14 @@ import { homedir as osHomedir, userInfo } from 'node:os';
 import { dirname } from 'node:path';
 import WebSocket from 'ws';
 import { decodeBase64 } from '../../env-bridge/lib-core.js';
-import type { PathProbe } from '../../env-bridge/lib-core.js';
+import type { Frame, PathProbe } from '../../env-bridge/lib-core.js';
 import { createCredentialStore } from '../../credentials/store.js';
 import type { CredentialStore } from '../../credentials/store.js';
 import { machineProfileName } from '../../credentials/serialize.js';
 import { EXIT_RUNTIME_ERROR, EXIT_SUCCESS, EXIT_USAGE_ERROR } from '../../exit-codes.js';
 import type { CommandHandler } from '../../router/router.js';
 import { signWithMachineKey, type SignWithMachineKey } from '../../env-bridge/keypair.js';
-import { ed25519Verify, envBridgeHash, envBridgeSha256, webauthnVerify } from '../../env-bridge/crypto.js';
+import { createEphemeralX25519, ed25519Verify, envBridgeHash, envBridgeHkdf, envBridgeHmac, envBridgeSha256, webauthnVerify } from '../../env-bridge/crypto.js';
 import type { PinnedOwnerApproval } from '../../env-bridge/lib-core.js';
 import { createAuditLog, defaultAuditPath } from '../../env-bridge/audit-log.js';
 import { createAskPrompter, describeScope, describeSubject } from '../../env-bridge/ask.js';
@@ -46,7 +46,9 @@ import { createApprovalsStore, defaultApprovalsPath, writeApprovalsFile } from '
 import { createChallengeStore } from '../../env-bridge/challenge-store.js';
 import { NO_POSIX_SHELL_MESSAGE, resolveCommand, windowsApprovalArgv0, type CommandResolverDeps } from '../../env-bridge/command-resolver.js';
 import { APPROVAL_SCOPES, type ApprovalScope } from '../../env-bridge/lib-core.js';
-import { createDispatcher, DAEMON_CAPABILITIES } from '../../env-bridge/dispatcher.js';
+import { createDispatcher, daemonCapabilities } from '../../env-bridge/dispatcher.js';
+import { loadNodePtyRunner, type PtyRunner } from '../../env-bridge/pty-runner.js';
+import { createPtySessions } from '../../env-bridge/pty-sessions.js';
 import { createNodeExecRunner, type ExecRunner } from '../../env-bridge/exec-runner.js';
 import { createFsRunner, type FsRunner } from '../../env-bridge/fs-runner.js';
 import { createDaemonNonceStore } from '../../env-bridge/nonce-store.js';
@@ -125,6 +127,8 @@ export interface EnvConnectHandlerDeps {
   readonly statMode: (path: string) => number | null;
   readonly createExecRunner: (resolver: CommandResolverDeps) => ExecRunner;
   readonly createFsRunner: () => FsRunner;
+  /** The terminal runner (M2); `null` when the native PTY library cannot load here — the daemon then advertises `pty: false`. */
+  readonly createPtyRunner: (resolver: CommandResolverDeps) => Promise<PtyRunner | null>;
   readonly createSocket: SocketFactory;
   readonly confirm: (message: string) => Promise<boolean>;
   /** How long a terminal approval is remembered (GA wave 2); omitted ⇒ the default scope. */
@@ -257,6 +261,13 @@ export function createEnvConnectHandler(deps: EnvConnectHandlerDeps): CommandHan
     if (deps.platform === 'win32' && resolveCommand('sh', resolver) === null) ctx.stderr.write(`Warning: ${NO_POSIX_SHELL_MESSAGE}\n`);
     const execRunner = deps.createExecRunner(resolver);
     const fsRunner = deps.createFsRunner();
+    const ptyRunner = await deps.createPtyRunner(resolver);
+    // Terminal output is pushed on whatever socket is live; bound once the connection exists below.
+    let pushFrame: (frame: Frame) => void = () => undefined;
+    const pty = ptyRunner === null
+      ? undefined
+      : createPtySessions({ runner: ptyRunner, hkdf: envBridgeHkdf, hmac: envBridgeHmac, newEphemeral: createEphemeralX25519, newSessionId: () => `pty_${randomUUID()}`, push: (frame) => pushFrame(frame), audit, log });
+    if (ptyRunner === null) log('terminals unavailable: the native PTY library did not load on this machine (pty: false)');
     const ask = loaded.policy?.mode === 'ask' && ctx.isTTY ? createAskPrompter({ confirm: deps.confirm, chooseScope: deps.chooseScope, write: (chunk) => ctx.stderr.write(chunk) }) : null;
     // Tier B: a request the terminal cannot (or should not) be asked about is
     // frozen here and answered by the owner's click in the chat.
@@ -292,6 +303,7 @@ export function createEnvConnectHandler(deps: EnvConnectHandlerDeps): CommandHan
       statMode: deps.statMode,
       execRunner,
       fsRunner,
+      ...(pty !== undefined && { pty }),
       audit,
       ask,
       approvals,
@@ -328,6 +340,7 @@ export function createEnvConnectHandler(deps: EnvConnectHandlerDeps): CommandHan
       stopStopPoll();
       connection.stop(why);
       execRunner.killAll();
+      pty?.killAll();
       await inFlightPidWrite.catch(() => undefined);
       await deps.pidFile.remove(pidPath).catch(() => undefined);
       deps.exit(code);
@@ -338,7 +351,7 @@ export function createEnvConnectHandler(deps: EnvConnectHandlerDeps): CommandHan
       mintToken: async () => (await mintBridgeToken({ host, credential, fetch: deps.fetch, sign: deps.sign })).token,
       // `daemonEpoch` (GA wave 3, Codex P2 #7): minted ONCE per process — a reconnect keeps it, a restart changes it — and
       // attested inside the signed hello, so the server may expire this process's session approvals when it changes.
-      hello: () => signHello({ type: 'hello', envId: credential.envId, capabilities: DAEMON_CAPABILITIES, policyDigest: loaded.digest, daemonEpoch }, { privateKey: credential.privateKey, sign: deps.sign }),
+      hello: () => signHello({ type: 'hello', envId: credential.envId, capabilities: daemonCapabilities(pty !== undefined), policyDigest: loaded.digest, daemonEpoch }, { privateKey: credential.privateKey, sign: deps.sign }),
       dispatcher,
       audit,
       createSocket: deps.createSocket,
@@ -355,7 +368,12 @@ export function createEnvConnectHandler(deps: EnvConnectHandlerDeps): CommandHan
       limits: DEFAULT_FRAME_LIMITS,
       backoff: DEFAULT_BACKOFF,
       idleTimeoutMs: DEFAULT_IDLE_TIMEOUT_MS,
+      // A terminal's channel lived with the socket it was opened on.
+      onSocketClosed: () => {
+        pty?.killAll();
+      },
     });
+    pushFrame = (frame) => connection.push(frame);
 
     deps.onSignal((signal) => {
       ctx.stderr.write(`\n${signal}: disconnecting.\n`);
@@ -511,6 +529,7 @@ export const envConnectHandler: CommandHandler = createEnvConnectHandler({
   statMode: createStatMode(),
   createExecRunner: createNodeExecRunner,
   createFsRunner: () => createFsRunner(),
+  createPtyRunner: loadNodePtyRunner,
   createSocket: (url, headers) => new WebSocket(url, { headers }),
   confirm: clackConfirm,
   chooseScope: clackChooseScope,

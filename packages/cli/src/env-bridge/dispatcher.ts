@@ -15,9 +15,13 @@
  *
  * The frames this receives have already been decoded (`decodeFrame`) and
  * dispatched by the session reducer (`reduceBridgeSession`) in `ws-client.ts`;
- * a frame that reaches `handle` was accepted by both. PTY frames are dropped
- * in M1, and `grant_pty_open` is denied `unsupported` BEFORE verification —
- * nothing this daemon cannot do should cost a nonce or a signature check.
+ * a frame that reaches `handle` was accepted by both. A `grant_pty_open` (M2)
+ * runs the same pipeline as every grant; on `allow` the terminal is opened by
+ * `pty-sessions.ts` and answered with a signed `pty_opened` carrying this
+ * machine's half of the channel key exchange ([D-2]). A daemon without a PTY
+ * runner advertises `pty: false`, so the core refuses `op_not_advertised`.
+ * The stream frames that follow (`pty_input`, `pty_resize`, `pty_kill`) are
+ * authenticated by the session's channel, not by a grant.
  *
  * SERVER POLICY. `decideExecution` intersects three inputs: the advertised
  * capabilities, the server's allow-set and the machine policy. The server's
@@ -53,9 +57,12 @@ import type { FsRunner } from './fs-runner.js';
 import type { AskPrompter } from './ask.js';
 import type { ApprovalsStore } from './approvals-store.js';
 import type { ChallengeStore } from './challenge-store.js';
+import type { PtySessions } from './pty-sessions.js';
 
-/** What this daemon can do in M1: shell and files. PTY is M2; checkpoints are never assumed (invariant 12). */
-export const DAEMON_CAPABILITIES: AdvertisedCapabilities = { shell: true, pty: false, fs: true, checkpoint: false };
+/** What this daemon can do: shell and files always; a terminal (M2) only where the native PTY library loaded; checkpoints never (invariant 12). */
+export function daemonCapabilities(pty: boolean): AdvertisedCapabilities {
+  return { shell: true, pty, fs: true, checkpoint: false };
+}
 
 /**
  * The server-policy input to `decideExecution`, satisfied by the signature
@@ -112,6 +119,8 @@ export interface DispatcherDeps {
   readonly statMode?: (path: string) => number | null;
   readonly execRunner: ExecRunner;
   readonly fsRunner: FsRunner;
+  /** Live terminals (M2). Omitted ⇒ this daemon advertises `pty: false` and opens none. */
+  readonly pty?: PtySessions;
   readonly audit: AuditLog;
   /** `null` when the daemon cannot prompt (headless); an `ask` verdict is then a deny. */
   readonly ask: AskPrompter | null;
@@ -153,7 +162,10 @@ export interface DispatcherDeps {
 }
 
 export type DispatchResult =
-  | { readonly kind: 'reply'; readonly frame: Frame }
+  /** `after` runs once `frame` is on the wire — a terminal starts streaming only after its `pty_opened` was sent. */
+  | { readonly kind: 'reply'; readonly frame: Frame; readonly after?: () => void }
+  /** A PTY stream frame applied to its session; nothing to send back. */
+  | { readonly kind: 'handled' }
   | { readonly kind: 'revoke_verified' }
   /** ONE durable approval was deleted on the server's signed request (GA wave 2); the enrollment and the key stand. `frame` is the machine-signed ack to send back. */
   | { readonly kind: 'approval_revoked'; readonly approvalId: string; readonly removed: number; readonly frame: Frame }
@@ -282,7 +294,6 @@ export function createDispatcher(deps: DispatcherDeps): Dispatcher {
     let auditPaths: readonly string[] | null = executionRequest.paths ?? null;
     /** `denied`, with the paths this frame is about attached — every refusal in this function names the file (A5). */
     const refuse = (grantId: string, reason: string, audit: { grant: Grant | null; op: string; verdict?: string }): Promise<DispatchResult> => denied(grantId, reason, { ...audit, paths: auditPaths });
-    if (frame.type === 'grant_pty_open') return refuse(grantIdOf(frame), 'unsupported', { grant: null, op: request.op });
 
     // Evict spent nonces first (synchronous, so has+add below stay atomic): the store is bounded by one TTL.
     deps.nonces.evictExpired(deps.now());
@@ -310,7 +321,7 @@ export function createDispatcher(deps: DispatcherDeps): Dispatcher {
       request: deps.toBridgePath === undefined ? executionRequest : toBridgeRequest(executionRequest, deps.toBridgePath, deps.policy()?.roots ?? []),
       machinePolicy: deps.policy(),
       serverPolicy: SERVER_POLICY_CARRIED_BY_SIGNATURE,
-      capabilities: DAEMON_CAPABILITIES,
+      capabilities: daemonCapabilities(deps.pty !== undefined),
       probe: deps.probe,
       ...(deps.statMode !== undefined && { statMode: deps.statMode }),
       // Durable approvals are read from the machine's own file (and this
@@ -481,8 +492,19 @@ export function createDispatcher(deps: DispatcherDeps): Dispatcher {
           await deps.audit.record({ grantId: grant.grantId, principal: grant.principal, op: grant.op, verdict: outcome.ok ? allowVerdict : `${allowVerdict}:write_failed:${outcome.error ?? ''}`, argsHash: grant.argsHash, exitCode: null, paths: auditPaths });
           return reply({ type: 'fs_write_result', grantId: grant.grantId, ok: outcome.ok, ...(outcome.error !== undefined && { error: outcome.error }) });
         }
-        case 'pty_open':
-          return refuse(grant.grantId, 'unsupported', { grant, op: grant.op });
+        case 'pty_open': {
+          if (deps.pty === undefined || frame.type !== 'grant_pty_open') return refuse(grant.grantId, 'unsupported', { grant, op: grant.op });
+          // The server's half of the exchange is read from the frame the grant was VERIFIED against (`ephPub` is inside argsHash).
+          const opened = deps.pty.open({ grant, request: normalized, cols: frame.cols, rows: frame.rows, serverEphPub: frame.ephPub });
+          if (!opened.ok) return refuse(grant.grantId, opened.reason, { grant, op: grant.op });
+          await deps.audit.record({ grantId: grant.grantId, principal: grant.principal, op: grant.op, verdict: `${allowVerdict}:pty:${opened.sessionId}`, argsHash: grant.argsHash, exitCode: null, paths: auditPaths });
+          // Re-checked after the await, as before every runner: a Stop that landed meanwhile wins.
+          if (predatesPause(grant)) {
+            opened.abort();
+            return refuse(grant.grantId, 'paused', { grant, op: grant.op });
+          }
+          return { kind: 'reply', frame: signResultFrame({ type: 'pty_opened', grantId: grant.grantId, sessionId: opened.sessionId, ephPub: opened.ephPub }, signer), after: opened.start };
+        }
       }
     } catch (error) {
       deps.log(`runner refused grant ${grant.grantId}: ${messageOf(error)}`);
@@ -538,7 +560,7 @@ export function createDispatcher(deps: DispatcherDeps): Dispatcher {
     }
     // Latched BEFORE the kill (and never rolled back): a handler resuming from an await after this point sees it.
     pausedAt = Math.max(pausedAt ?? 0, frame.pausedAt);
-    const killed = deps.execRunner.killAll();
+    const killed = deps.execRunner.killAll() + (deps.pty?.killAll() ?? 0);
     const dropped = deps.challenges?.clear() ?? 0;
     await deps.audit.record({ grantId: null, principal: null, op: 'pause', verdict: `paused:killed:${killed}`, argsHash: null, exitCode: null });
     return { kind: 'paused', pausedAt: frame.pausedAt, killed, dropped, frame: signResultFrame({ type: 'pause_result', envId: deps.envId, pausedAt: frame.pausedAt, killed }, signer) };
@@ -550,6 +572,15 @@ export function createDispatcher(deps: DispatcherDeps): Dispatcher {
       if (frame.type === 'revoke') return handleRevoke(frame);
       if (frame.type === 'pause') return handlePause(frame);
       if (isGrantFrame(frame)) return handleGrant(frame);
+      if (frame.type === 'pty_input' || frame.type === 'pty_resize' || frame.type === 'pty_kill') {
+        if (deps.pty === undefined) {
+          await deps.audit.record({ grantId: null, principal: null, op: frame.type, verdict: 'dropped:unsupported_frame', argsHash: null, exitCode: null });
+          return { kind: 'dropped', reason: 'unsupported_frame' };
+        }
+        // The session's channel authenticates it; `handle` audits every refusal itself.
+        const dropped = await deps.pty.handle(frame);
+        return dropped === null ? { kind: 'handled' } : { kind: 'dropped', reason: dropped };
+      }
       await deps.audit.record({ grantId: null, principal: null, op: frame.type, verdict: 'dropped:unsupported_frame', argsHash: null, exitCode: null });
       return { kind: 'dropped', reason: 'unsupported_frame' };
     },
