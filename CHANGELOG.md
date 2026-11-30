@@ -5,6 +5,7 @@ All notable user-facing changes to PageSpace are documented here. Format follows
 
 ## [Unreleased]
 
+- **Local Environments work on Windows.** You can now enrol and connect a Windows computer with `pagespace env enroll` and `pagespace env connect` (CLI 1.13.1), from PowerShell or Command Prompt. The setup panel no longer tells you not to enrol from Windows.
 - **Revoking an agent account while it is still being added now leaves nothing behind.** If you revoked an API key, SSH or Google account in the moment PageSpace was storing it, the account showed as revoked but its key or tokens could stay in the credential vault. Now they are erased, and adding the account reports that it did not complete.
 - **Website logins are kept to the person who approved them.**
   - In a shared conversation, each person's turn now uses their own browser, so a site account one person signed in to is never used during someone else's turn, and nobody else can take control of that browser.
