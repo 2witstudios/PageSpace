@@ -3000,6 +3000,39 @@ describe('AgentsSidebar', () => {
       expect(mockPost).toHaveBeenCalledTimes(2);
     });
 
+    test('a late code shown over the session-name step hands back the name being typed when dismissed (Codex on #3058)', async () => {
+      const user = userEvent.setup();
+      enableLocalEnvs();
+      respondWithSessions([], [{ id: 'env-1', name: 'staging', status: 'running' }]);
+      let resolveCreate: ((value: unknown) => void) | undefined;
+      mockPost.mockImplementationOnce(() => new Promise((resolve) => { resolveCreate = resolve; }));
+      renderSidebar();
+      await screen.findByTestId('sidebar-env-env-1');
+
+      // A local create, submitted and then abandoned.
+      await openCreateStep(user);
+      await user.click(screen.getByLabelText('This computer'));
+      await user.type(screen.getByLabelText('Environment name'), 'mac');
+      await user.click(screen.getByRole('button', { name: 'Create environment' }));
+      await user.keyboard('{Escape}');
+
+      // A new session flow, part-way through naming.
+      await user.click(screen.getByLabelText('New session'));
+      await user.click(await screen.findByText('Researcher'));
+      await user.click(await screen.findByText('New sandbox'));
+      await user.type(await screen.findByLabelText('Session name'), 'api refactor');
+
+      // The abandoned create lands: its code covers the naming step.
+      await act(async () => {
+        resolveCreate?.({ env: localEnv, enrollment: { enrollmentId: 'enr_1', code: CODE, expiresAt: expiresAt() } });
+      });
+      expect((await screen.findByTestId('enrollment-code')).textContent).toBe(CODE);
+      await user.click(screen.getByRole('button', { name: 'Done' }));
+
+      // Back on the naming step with what was typed, not a blank field.
+      expect((screen.getByLabelText('Session name') as HTMLInputElement).value).toBe('api refactor');
+    });
+
     test('a local env row says it is a computer, names the machine, and reads as awaiting enrollment until a machine enrols', async () => {
       respondWithSessions([], [{ id: 'env-mac', name: 'mac', status: 'disconnected', substrate: 'local', label: 'jono-macstudio', enrolled: false }]);
       renderSidebar();

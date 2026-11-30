@@ -667,6 +667,13 @@ function SpawnSessionPalette({
   // `'enrollment'` pre-empts even that: it is the one-time code of a local env
   // that was just created, and it is shown wherever the flow is — or is not,
   // since a create can land after the palette closed.
+  //
+  // So there are two answers. `flowStep` is where the FLOW is; `step` is what
+  // is on screen, which is the flow's step unless a code covers it. The two
+  // forms that hold typed input (naming a session, creating an environment)
+  // are mounted by `flowStep` and only HIDDEN by `step`, so a code shown over
+  // them hands them back exactly as they were when it is dismissed.
+  //
   // A LOCAL environment is somebody's computer, reachable only through the
   // sandbox tools: an agent with its sandbox off is never offered one (the
   // spawn route refuses the bind too). Cloud environments stay listed — they
@@ -674,10 +681,8 @@ function SpawnSessionPalette({
   const pickedAgentLacksSandbox =
     pick?.kind === 'agent' && agents.find((agent) => agent.id === pick.agentPageId)?.sandboxEnabled !== true;
   const envs = pickedAgentLacksSandbox ? allEnvs.filter((env) => env.substrate !== 'local') : allEnvs;
-  const step: 'target' | 'pending' | 'error' | 'env' | 'name' | 'new-env' | 'enrollment' =
-    enrollment !== null
-      ? 'enrollment'
-      : newEnvFrom !== null
+  const flowStep: 'target' | 'pending' | 'error' | 'env' | 'name' | 'new-env' =
+    newEnvFrom !== null
       ? 'new-env'
       : pick === null
         ? 'target'
@@ -692,6 +697,7 @@ function SpawnSessionPalette({
               : envs.length > 0
                 ? 'env'
                 : 'name';
+  const step: typeof flowStep | 'enrollment' = enrollment !== null ? 'enrollment' : flowStep;
   const chosenEnv = pick?.envId ? (envs.find((env) => env.id === pick.envId) ?? null) : null;
 
   // The picked agent's own default env (a PREFERENCE from its Settings
@@ -876,9 +882,7 @@ function SpawnSessionPalette({
             )}
           </CommandList>
         </>
-      ) : step === 'name' ? (
-        <SessionNameForm placeholder={pick?.label ?? 'Session'} spawning={spawning} onSubmit={onSubmitName} />
-      ) : (
+      ) : step === 'name' ? null /* rendered below, outside this chain — see there */ : (
         <>
           <CommandInput placeholder="Search agents…" autoFocus />
           <CommandList>
@@ -958,16 +962,21 @@ function SpawnSessionPalette({
           put two focus traps on screen at once. Cancel returns to whichever
           step asked.
 
-          Mounted for as long as a create step is OPEN (`newEnvFrom`), not
-          only while it is the step on screen: a late local create's code step
-          can pre-empt it (`'enrollment'`), and when that code is dismissed
-          the form must come back exactly as it was — what was typed, the
-          substrate and policy choices, and a still-in-flight request's
-          disabled button. Hidden meanwhile, never unmounted; a genuinely new
-          opening (`newEnvFrom` null → set) is what mounts a fresh one. */}
-      {newEnvFrom !== null && (
+          Both forms below are mounted for as long as the FLOW is on their
+          step (`flowStep`), not only while it is the step on screen: a late
+          local create's code (`'enrollment'`) can cover either, and when that
+          code is dismissed the form must come back exactly as it was — what
+          was typed, the substrate and policy choices, a still-in-flight
+          request's disabled button. Hidden meanwhile, never unmounted; a
+          genuinely new arrival at the step is what mounts a fresh one. */}
+      {flowStep === 'new-env' && (
         <div hidden={step !== 'new-env'}>
           <NewEnvironmentForm canCreateLocalEnv={canCreateLocalEnv} onCreate={onCreateEnv} onCancel={onCancelNewEnv} />
+        </div>
+      )}
+      {flowStep === 'name' && (
+        <div hidden={step !== 'name'}>
+          <SessionNameForm placeholder={pick?.label ?? 'Session'} spawning={spawning} onSubmit={onSubmitName} />
         </div>
       )}
     </CommandDialog>
@@ -1154,7 +1163,8 @@ function NewEnvironmentForm({
  * reason as `NewEnvironmentForm` — every naming step is a fresh mount, so it is
  * blank on its first frame. Reset by an effect, it showed the previous spawn's
  * name for a frame first (most visibly from the Assistant "+", which opens
- * straight onto this step).
+ * straight onto this step). Like that form, it is hidden rather than unmounted
+ * while a late enrollment code covers it.
  */
 function SessionNameForm({
   placeholder,
