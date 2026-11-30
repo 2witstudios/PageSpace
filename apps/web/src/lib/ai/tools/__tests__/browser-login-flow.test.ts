@@ -61,7 +61,9 @@ describe('runBrowserLogin', () => {
     const { client, authority, input } = fakes();
     const result = await runBrowserLogin(input());
     const capture = (client.captureSession.mock.calls as unknown as [{ accountId: string; origin: string; session: unknown }][])[0]![0];
-    expect({ restored: result.ok && result.restored, until: result.ok ? result.signedInUntil : null, capture: { accountId: capture.accountId, origin: capture.origin, session: capture.session }, secretFree: secretFree(result) }).toEqual({
+    expect({ askedSaved: authority.requestSessionRestore.mock.calls.length, typed: authority.requestBrowserLogin.mock.calls.length, restored: result.ok && result.restored, until: result.ok ? result.signedInUntil : null, capture: { accountId: capture.accountId, origin: capture.origin, session: capture.session }, secretFree: secretFree(result) }).toEqual({
+      askedSaved: 1,
+      typed: 1,
       restored: false,
       until: 77,
       capture: { accountId: 'sess_row', origin: 'https://shop.example:443', session: { sessionId: 'bws_1', machineId: 'm_1' } },
