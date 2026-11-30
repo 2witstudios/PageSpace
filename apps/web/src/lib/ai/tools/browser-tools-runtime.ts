@@ -41,6 +41,7 @@ import { toBrowserLoginToolResult, type BrowserLoginOutcome } from '@pagespace/l
 import { getAccountAuthority } from '@/lib/agent-accounts/account-authority-client';
 import { toolActor } from './actor-permissions';
 import { callerOf } from './http-request-tools';
+import type { ConversationId } from '@pagespace/lib/agent-accounts/grant';
 import { createBrowserMeter, type BrowserBilling } from './browser-metering-adapter';
 import { browserSessionFor } from './browser-session-for';
 import { productionSandboxGate, resolveSandboxActorContext } from './sandbox-tools-runtime';
@@ -148,7 +149,9 @@ const login: LoginBrowser = async ({ ctx, context, accountId, origin }) => {
   const session = { sessionId, machineId, allowedOrigins: null, billing };
   const authorized = await authority.requestBrowserLogin({
     actor: toolActor(context),
-    caller: callerOf(context),
+    // The login is bound to the browser session's own conversation (never callerOf's per-turn fallback), so the
+    // approval a person gives is redeemed by the retry in that same conversation and browser.
+    caller: { ...callerOf(context), conversationId: ctx.conversationId as ConversationId },
     accountId,
     origin,
     prepareSeal: () => client.prepareFill({ session, agentId }),

@@ -254,16 +254,17 @@ describe('browser login (real Chromium)', () => {
     });
   });
 
-  it('holds the page while the password is typed: a page that jumps to another site mid-fill stops the login and reaches nothing', async () => {
+  it('holds the page while the password is typed: a page that jumps to another site mid-fill is held on the site and reaches nothing else', async () => {
     await navigate(`${shop()}/login-hop`);
     const mark = received.length;
     const result = await login();
     const toEvil = receivedSince(mark).filter((request) => request.host === 'evil.login.test');
+    const posts = receivedSince(mark).filter((request) => request.method === 'POST');
     assert({
       given: 'a sign-in page that navigates to evil.login.test when the password field is focused',
-      should: 'abort that navigation (so no keystroke follows it to evil.login.test), stop the login, and send nothing anywhere',
-      actual: { ok: result.ok, toEvil: toEvil.length, posts: receivedSince(mark).filter((request) => request.method === 'POST').length, leaks: leaks(result) },
-      expected: { ok: false, toEvil: 0, posts: 0, leaks: false },
+      should: 'cancel that navigation so no keystroke follows it, stay on shop.login.test, and send the password nowhere but there',
+      actual: { ok: result.ok, toEvil: toEvil.length, postsElsewhere: posts.filter((request) => request.host !== 'shop.login.test').length, submittedToShop: posts.some((request) => request.path === '/session' && new URLSearchParams(request.body).get('password') === PASSWORD), leaks: leaks(result) },
+      expected: { ok: true, toEvil: 0, postsElsewhere: 0, submittedToShop: true, leaks: false },
     });
   });
 

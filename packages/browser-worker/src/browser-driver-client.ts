@@ -23,8 +23,9 @@
  *    selectors in the MAIN frame only (a login form inside an iframe is
  *    another document, possibly another site's) and typed through element
  *    HANDLES. Playwright's `fill` selects the handle's field and then types
- *    through the PAGE's keyboard, so while a field is typed every main-frame
- *    navigation is aborted (`page.route`), and afterwards the value must be
+ *    through the PAGE's keyboard, so from a step's first keystroke until its
+ *    submit every main-frame navigation is cancelled (`page.route`), and after
+ *    each field the value must be
  *    in that very field on a page still on the account's sites — anything
  *    else stops the login. Before every field and before submitting,
  *    `decideFillOrigin` is asked about the page's CURRENT top-level URL and
@@ -300,21 +301,31 @@ export const createBrowserDriver = async ({
       return verdict.fill ? null : refused('origin-not-allowed', ORIGIN_DETAIL[verdict.reason]);
     };
 
-    /** While a value is typed, the page stays put: a main-frame navigation is aborted, so keystrokes cannot follow it. */
-    const holdingNavigation = async (work: () => Promise<void>): Promise<void> => {
-      const hold = (route: Route) => (route.request().isNavigationRequest() && route.request().frame() === page.mainFrame() ? route.abort() : route.fallback());
+    /**
+     * From a step's first keystroke until that step is submitted, the page stays put: every main-frame navigation is
+     * cancelled (`aborted`, so Chromium keeps the page rather than showing an error page), so keystrokes cannot follow a
+     * page that navigates itself away — even one whose request goes out after the keystrokes. It is released for the
+     * submit and while the next step loads, so a site's own redirects after a submit still run. A code field that
+     * submits itself on the last digit is cancelled the same way; the explicit submit sends it.
+     */
+    let held = false;
+    const hold = (route: Route) => (route.request().isNavigationRequest() && route.request().frame() === page.mainFrame() ? route.abort('aborted') : route.fallback());
+    const holdPage = async () => {
+      if (held) return;
       await page.route('**/*', hold);
-      try {
-        await work();
-      } finally {
-        await page.unroute('**/*', hold).catch(() => undefined);
-      }
+      held = true;
+    };
+    const releasePage = async () => {
+      if (!held) return;
+      held = false;
+      await page.unroute('**/*', hold).catch(() => undefined);
     };
 
     const typeInto = async (field: ElementHandle, value: string, step: FillStep, secret: boolean): Promise<BrowserControlResponse | null> => {
       const refusal = await admits(field, step);
       if (refusal !== null) return refusal;
-      await holdingNavigation(() => field.fill(value, { timeout: ACTION_TIMEOUT_MS }));
+      await holdPage();
+      await field.fill(value, { timeout: ACTION_TIMEOUT_MS });
       // A secret must have landed in THIS field, on a page still on the account's sites; anything else stops here.
       const landed = !secret || (await field.inputValue({ timeout: ACTION_TIMEOUT_MS }).then((typed) => typed === value, () => false));
       const still = await admits(field, step);
@@ -325,6 +336,7 @@ export const createBrowserDriver = async ({
     const submit = async (field: ElementHandle): Promise<BrowserControlResponse | null> => {
       const refusal = await admits(field, 'later');
       if (refusal !== null) return refusal;
+      await releasePage();
       await field.press('Enter', { timeout: ACTION_TIMEOUT_MS });
       await page.waitForLoadState('domcontentloaded', { timeout: NAVIGATION_TIMEOUT_MS }).catch(() => undefined);
       return null;
@@ -373,6 +385,8 @@ export const createBrowserDriver = async ({
     } catch {
       // Never the error's text: Playwright's messages quote the call, and the call carries the value typed.
       return refused('operation-failed', 'The login did not complete; the page may have changed.');
+    } finally {
+      await releasePage();
     }
   };
 
