@@ -99,7 +99,7 @@ export function AgentAccountsPanel({ scope }: { readonly scope: AgentAccountScop
             <KeyRound className="h-4 w-4" /> Accounts
           </CardTitle>
           <CardDescription>
-            {scope.kind === 'user' ? 'API keys your global assistant — and any agent you attach them to — can use.' : 'API keys this agent can use.'} The agent refers to an account by name and never sees its key. Open Permissions to choose sites, approvals and scheduled use.
+            {scope.kind === 'user' ? 'API keys, Google accounts and SSH keys your global assistant — and any agent you attach them to — can use.' : 'API keys, Google accounts and SSH keys this agent can use.'} The agent refers to an account by name and never sees its key, token or password. Open Permissions to choose sites, approvals and scheduled use.
           </CardDescription>
         </div>
         {configured && (

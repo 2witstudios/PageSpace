@@ -156,7 +156,7 @@ const SETTINGS_ITEMS: AgentSettingsMenuItem[] = [
   {
     key: 'accounts',
     title: 'Accounts',
-    description: 'API keys this agent can use without ever seeing them',
+    description: 'API keys, Google and SSH accounts this agent can use without ever seeing them',
     icon: KeyRound,
   },
 ];
