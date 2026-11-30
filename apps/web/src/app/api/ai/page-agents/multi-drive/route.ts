@@ -35,6 +35,8 @@ interface AgentSummary {
   enabledToolsCount?: number;
   hasSystemPrompt: boolean;
   defaultEnvId?: string | null;
+  /** The agent's sandbox switch: an agent without it has no tools to run in an environment, so the spawn palette does not offer it for one. */
+  sandboxEnabled: boolean;
 }
 
 /**
@@ -157,7 +159,8 @@ export async function GET(request: Request) {
           content: pages.content,
           createdAt: pages.createdAt,
           updatedAt: pages.updatedAt,
-          defaultEnvId: pages.defaultEnvId
+          defaultEnvId: pages.defaultEnvId,
+          sandboxEnabled: pages.sandboxEnabled,
         })
         .from(pages)
         .where(and(
@@ -188,6 +191,7 @@ export async function GET(request: Request) {
             driveSlug: drive.slug,
             hasSystemPrompt: !!agent.systemPrompt,
             defaultEnvId: agent.defaultEnvId,
+            sandboxEnabled: agent.sandboxEnabled,
           };
 
           // Add system prompt if requested

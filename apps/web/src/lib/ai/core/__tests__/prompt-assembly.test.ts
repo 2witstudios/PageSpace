@@ -93,6 +93,25 @@ describe('buildVolatileTurnContext', () => {
       expect(result).toBe('TIME\n\nMENTION');
     });
   });
+
+  describe('given environmentPrompt', () => {
+    it('is included right after location — where the session runs, next to where the user is', () => {
+      const result = buildVolatileTurnContext({
+        timestampPrompt: 'TIME',
+        locationPrompt: 'LOCATION',
+        environmentPrompt: 'ENVIRONMENT',
+        mentionPrompt: 'MENTION',
+        commandPrompt: 'COMMAND',
+      });
+      expect(result).toBe('TIME\n\nLOCATION\n\nENVIRONMENT\n\nMENTION\n\nCOMMAND');
+    });
+
+    it('is omitted when absent or blank (a session started in no environment)', () => {
+      const base = { timestampPrompt: 'TIME', mentionPrompt: '', commandPrompt: '' };
+      expect(buildVolatileTurnContext(base)).toBe('TIME');
+      expect(buildVolatileTurnContext({ ...base, environmentPrompt: '  ' })).toBe('TIME');
+    });
+  });
 });
 
 // ─── appendTurnContextToLastUserMessage ──────────────────────────────────────

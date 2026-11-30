@@ -108,9 +108,49 @@ export const COPY_THE_ID_NOTICE =
 export const NO_VISIBLE_ENVIRONMENTS_NOTICE =
   "You have no other environments available: there is no cloud environment in a drive you can run code in, and no computer of your own switched on for your assistant. The only place you can run anything is this conversation's own sandbox, listed above.";
 
+/**
+ * The persistent environment this conversation's SESSION is bound to, when it
+ * is bound to one.
+ *
+ * A session spawned "in" an environment runs its own sandbox THERE: the
+ * conversation-id address routes through the session row's `envId` to that
+ * environment's machine (`ensureAgentSessionSandbox` → `ensureDriveEnvSandbox`),
+ * which for a LOCAL env is the person's own computer. Without this the own row
+ * claimed to be a cloud sandbox and the model was told it had no computer of
+ * its own — while every command it ran landed on exactly that computer.
+ */
+export interface SessionEnvironment {
+  /** The `drive_envs.id` the session is bound to. Never the address — the conversation id stays the address. */
+  readonly envId: string;
+  /** The environment's name, as its owner gave it. */
+  readonly name: string;
+  readonly substrate: 'sprite' | 'local';
+  /** A LOCAL env's machine label; `null` for a cloud env. */
+  readonly machineLabel: string | null;
+}
+
+/**
+ * What the conversation's own sandbox is called when its session is bound to
+ * an environment — said so the model (and the person it reports to) knows
+ * WHERE the own address runs, not just that it is "its own".
+ */
+export function sessionEnvironmentLabel(env: SessionEnvironment): string {
+  if (env.substrate === 'local') {
+    const machine = env.machineLabel !== null && env.machineLabel !== env.name ? ` (${env.machineLabel})` : '';
+    return `This session's environment "${env.name}": the person's own computer${machine}`;
+  }
+  return `This session's environment "${env.name}" (cloud sandbox)`;
+}
+
+/** Said instead of the no-computer notice when the session itself already runs on the person's computer. */
+export const SESSION_ON_LOCAL_MACHINE_NOTICE =
+  "This conversation's own id runs on the person's own computer — the local environment this session was started in. There are no other environments available.";
+
 export interface EnvironmentDirectoryInput {
   /** This conversation's own sandbox — always present, always first. */
   readonly conversation: { readonly id: string; readonly driveId: string | null };
+  /** The environment the conversation's session is bound to, if any — it is what the own row runs on. */
+  readonly sessionEnvironment?: SessionEnvironment | null;
   /** The persistent environments the caller may reach, already filtered for access AND visibility by the store. */
   readonly environments: readonly {
     readonly id: string;
@@ -124,20 +164,27 @@ export interface EnvironmentDirectoryInput {
 export const OWN_SANDBOX_LABEL = "This conversation's own sandbox";
 
 export function buildEnvironmentDirectory(input: EnvironmentDirectoryInput): EnvironmentDirectory {
+  const bound = input.sessionEnvironment ?? null;
   const own: EnvironmentListing = {
     id: input.conversation.id,
-    label: OWN_SANDBOX_LABEL,
-    substrate: 'sprite',
+    label: bound === null ? OWN_SANDBOX_LABEL : sessionEnvironmentLabel(bound),
+    substrate: bound === null ? 'sprite' : bound.substrate,
     driveId: input.conversation.driveId,
     kind: 'conversation',
   };
-  const named: EnvironmentListing[] = input.environments.map((env) => ({
-    id: env.id,
-    label: env.label,
-    substrate: env.substrate,
-    driveId: env.driveId,
-    kind: 'environment',
-  }));
-  const notice = named.length === 0 ? `${NO_VISIBLE_ENVIRONMENTS_NOTICE} ${COPY_THE_ID_NOTICE}` : COPY_THE_ID_NOTICE;
+  const named: EnvironmentListing[] = input.environments
+    // The bound environment IS the own row. Listing it a second time under its
+    // drive-env id would hand the model two addresses for one machine, and the
+    // second one spawns a SEPARATE session there (`ensureEnvironmentSession`).
+    .filter((env) => bound === null || env.id !== bound.envId)
+    .map((env) => ({
+      id: env.id,
+      label: env.label,
+      substrate: env.substrate,
+      driveId: env.driveId,
+      kind: 'environment',
+    }));
+  const emptyNotice = bound?.substrate === 'local' ? SESSION_ON_LOCAL_MACHINE_NOTICE : NO_VISIBLE_ENVIRONMENTS_NOTICE;
+  const notice = named.length === 0 ? `${emptyNotice} ${COPY_THE_ID_NOTICE}` : COPY_THE_ID_NOTICE;
   return { environments: [own, ...named], notice };
 }

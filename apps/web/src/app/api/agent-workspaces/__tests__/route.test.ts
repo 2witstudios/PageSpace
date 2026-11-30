@@ -102,6 +102,10 @@ vi.mock('@/lib/agent-workspaces/workspace-shells-runtime', () => ({
 vi.mock('@/lib/agent-workspaces/workspace-node-runtime', () => ({
   readWorkspaceNodesBulk: (...args: unknown[]) => mockReadWorkspaceNodesBulk(...args),
 }));
+const { mockFindEnvById } = vi.hoisted(() => ({ mockFindEnvById: vi.fn() }));
+vi.mock('@/lib/drive-envs/drive-envs-runtime', () => ({
+  getDriveEnvStore: async () => ({ findById: (...args: unknown[]) => mockFindEnvById(...args) }),
+}));
 
 import { GET, POST } from '../route';
 
@@ -1004,6 +1008,29 @@ describe('POST /api/agent-workspaces — spawn ceiling (review M6/F4)', () => {
     mockCountActiveSessionsForOwner.mockResolvedValue(0);
     mockSpawnSession.mockResolvedValue({ ok: true, session: { id: 'ses-new' } });
     await spawn({ driveId: 'drive-1', envId: 'env-1' });
+    expect(mockSpawnSession).toHaveBeenCalledWith(expect.objectContaining({ envId: 'env-1' }));
+  });
+
+  it('refuses to start a sandbox-less agent on a LOCAL environment — it would have no way to touch the machine', async () => {
+    mockCheckAccessForSubject.mockResolvedValue({ allowed: true });
+    mockGetAiAgent.mockResolvedValue({ id: 'agent-1', title: 'Agent', type: 'AI_CHAT', driveId: 'drive-1', defaultEnvId: null, sandboxEnabled: false });
+    mockCanPrincipalViewPage.mockResolvedValue(true);
+    mockCountActiveSessionsForOwner.mockResolvedValue(0);
+    mockFindEnvById.mockResolvedValue({ id: 'env-mac', substrate: 'local' });
+    const response = await spawn({ driveId: 'drive-1', agentPageId: 'agent-1', envId: 'env-mac' });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ reason: 'agent_sandbox_disabled' });
+    expect(mockSpawnSession).not.toHaveBeenCalled();
+  });
+
+  it('still starts a sandbox-less agent in a CLOUD environment', async () => {
+    mockCheckAccessForSubject.mockResolvedValue({ allowed: true });
+    mockGetAiAgent.mockResolvedValue({ id: 'agent-1', title: 'Agent', type: 'AI_CHAT', driveId: 'drive-1', defaultEnvId: null, sandboxEnabled: false });
+    mockCanPrincipalViewPage.mockResolvedValue(true);
+    mockCountActiveSessionsForOwner.mockResolvedValue(0);
+    mockFindEnvById.mockResolvedValue({ id: 'env-1', substrate: 'sprite' });
+    mockSpawnSession.mockResolvedValue({ ok: true, session: { id: 'ses-new' } });
+    await spawn({ driveId: 'drive-1', agentPageId: 'agent-1', envId: 'env-1' });
     expect(mockSpawnSession).toHaveBeenCalledWith(expect.objectContaining({ envId: 'env-1' }));
   });
 

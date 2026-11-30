@@ -411,6 +411,62 @@ describe('resolveSandboxActorContext', () => {
     });
   });
 
+  describe('given a session started IN an environment', () => {
+    const MAC = { envId: 'env_mac', name: 'Mac Studio', substrate: 'local' as const, machineLabel: 'jono-macstudio' };
+
+    it('carries the bound environment on the context, so the own sandbox can say where it runs', async () => {
+      const looked: string[] = [];
+      const resolve = createResolveSandboxActorContext(
+        makeDeps({
+          findSessionForConversation: async () => ({ driveId: null, ownerId: 'u1', envId: 'env_mac' }),
+          findSessionEnvironment: async (envId) => {
+            looked.push(envId);
+            return MAC;
+          },
+        }),
+      );
+      const result = await resolve(baseGlobalContext);
+      expect('error' in result).toBe(false);
+      if ('error' in result) return;
+      expect(result.sessionEnvironment).toEqual(MAC);
+      expect(looked).toEqual(['env_mac']);
+    });
+
+    it('describes the own sandbox generically, never refusing, when the environment read fails', async () => {
+      const resolve = createResolveSandboxActorContext(
+        makeDeps({
+          findSessionForConversation: async () => ({ driveId: null, ownerId: 'u1', envId: 'env_mac' }),
+          findSessionEnvironment: async () => {
+            throw new Error('db down');
+          },
+        }),
+      );
+      const result = await resolve(baseGlobalContext);
+      expect('error' in result).toBe(false);
+      if ('error' in result) return;
+      expect(result.sessionEnvironment).toBeUndefined();
+    });
+
+    it('never looks one up for an ephemeral session', async () => {
+      const resolve = createResolveSandboxActorContext(
+        makeDeps({
+          findSessionForConversation: async () => ({ driveId: null, ownerId: 'u1', envId: null }),
+          findSessionEnvironment: async () => {
+            throw new Error('must not read an environment for an unbound session');
+          },
+        }),
+      );
+      const result = await resolve(baseGlobalContext);
+      if ('error' in result) throw new Error(result.error);
+      expect(result.sessionEnvironment).toBeUndefined();
+    });
+
+    it('names the own sandbox target after the bound environment', () => {
+      expect(ownSandboxTarget({ conversationId: 'conv-1', sessionEnvironment: MAC }).label).toMatch(/"Mac Studio": the person's own computer \(jono-macstudio\)/);
+      expect(ownSandboxTarget({ conversationId: 'conv-1' }).label).toBe("This conversation's own sandbox");
+    });
+  });
+
   describe('turnId stamping (Sprites Platform Alignment 5-2)', () => {
     // Deliberately fresh, standalone context objects per test (not the shared
     // module-level `baseGlobalContext`, which sibling tests above mutate

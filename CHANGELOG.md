@@ -5,6 +5,12 @@ All notable user-facing changes to PageSpace are documented here. Format follows
 
 ## [Unreleased]
 
+- **Local Environments: an agent session started on your computer now knows it's on your computer, and can work there.**
+  - **The agent is told where it runs on every turn.** It learns that the session is on your computer, which machine it is, whether it's connected or paused, and what PageSpace may ask it to do (read files, write files, run commands). Before, the environment list called it "this conversation's own sandbox", labelled it a cloud sandbox, and said you had no computer switched on.
+  - **Commands and file operations run in the folder you allowed.** They used to be sent to `/workspace`, the cloud sandbox's folder, which doesn't exist on your computer, so your machine refused every one. They now start in the first folder in your machine's policy file, and file paths are relative to it.
+  - **A "+" on your local environment** starts a session there, the same as on a cloud environment. Only the machine's owner sees it, and only after the machine has enrolled.
+  - **You name a local environment once.** Adding "This computer" no longer asks for an environment name and then a separate machine label; the one name is used for both.
+  - **Only agents that can run code are offered for a local environment.** An agent with its sandbox switched off has no way to work on your computer, so it isn't listed when you start a session from an environment's "+", and PageSpace refuses to start one there.
 - **Agent Accounts screens now say what they hold.** The Accounts section of an agent's settings, and Settings → Agent Accounts, described themselves as being for API keys only. They also hold Google accounts and SSH keys, and now say so.
 - **Imago on desktop: your avatar opens its menu again.** Clicking the avatar at the bottom of the left rail seemed to do nothing, because the menu opened hidden behind the chat's message box. The rail's menus now always appear on top.
 - **Imago: adding "This computer" as an environment works again.** It failed every time with an error about a missing server policy. The form now asks what PageSpace may do on that computer: reading and writing files are on, and running commands is off until you turn it on.
