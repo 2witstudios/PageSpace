@@ -5,6 +5,7 @@ All notable user-facing changes to PageSpace are documented here. Format follows
 
 ## [Unreleased]
 
+- **Agent Accounts screens now say what they hold.** The Accounts section of an agent's settings, and Settings → Agent Accounts, described themselves as being for API keys only. They also hold Google accounts and SSH keys, and now say so.
 - **Imago on desktop: your avatar opens its menu again.** Clicking the avatar at the bottom of the left rail seemed to do nothing, because the menu opened hidden behind the chat's message box. The rail's menus now always appear on top.
 - **Imago: adding "This computer" as an environment works again.** It failed every time with an error about a missing server policy. The form now asks what PageSpace may do on that computer: reading and writing files are on, and running commands is off until you turn it on.
 - **Imago: the message box floats over the chat, as it does in classic PageSpace.** There is no longer a ruled strip along the bottom of the chat. The box sits on its own card, and messages scroll up underneath it; the last message always stops just above it.
