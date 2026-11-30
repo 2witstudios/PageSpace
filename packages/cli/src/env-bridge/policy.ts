@@ -129,7 +129,7 @@ export function untrustedFileReason(opened: OpenedPolicyFile, path: string, trus
  * `confinePath` would normalize to `/c` — are refused too (Codex P2 on #3057).
  */
 function isWholeDrive(bridge: string): boolean {
-  return /^\/[a-z]$/.test(posix.normalize(bridge).replace(/\/+$/, ''));
+  return /^\/[a-z]$/i.test(posix.normalize(bridge).replace(/\/+$/, ''));
 }
 
 /**

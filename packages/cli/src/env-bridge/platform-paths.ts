@@ -9,8 +9,9 @@
  *
  *  - IN (native → bridge): the policy's roots, every cwd and path a frame
  *    names, and every `realpath` the probe answers.
- *    `C:\Users\me\proj` ⇄ `/c/Users/me/proj` (drive letter lower-cased, so
- *    `c:\` and `C:\` are one root).
+ *    `C:\Users\me\proj` ⇄ `/c/Users/me/proj` (drive letter lower-cased —
+ *    in a native path AND in one already in bridge form — so `c:\`, `C:\`,
+ *    `/C/` and `/c/` are one root).
  *  - OUT (bridge → native): the moment a runner or probe touches the real
  *    filesystem or spawns a process.
  *
@@ -80,6 +81,15 @@ export function windowsToBridgePath(input: string): string | null {
     body = path.slice(2) || '/';
   } else if (/^[A-Za-z]:/.test(path)) {
     return null; // drive-relative `C:foo`
+  } else {
+    // Already bridge form: the drive letter is canonicalized too, so `/C/x`
+    // and `/c/x` are one path to every check after this (Codex P2 on #3057:
+    // an upper-case `/C/` root slipped past the whole-drive refusal).
+    const bridgeDrive = BRIDGE_DRIVE.exec(path);
+    if (bridgeDrive !== null) {
+      prefix = `/${(bridgeDrive[1] as string).toLowerCase()}`;
+      body = path.slice(2) || '/';
+    }
   }
   if (!body.split('/').every(isSafeWindowsSegment)) return null;
   return `${prefix}${body}`;

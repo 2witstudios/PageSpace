@@ -202,6 +202,10 @@ describe('policy loader on Windows (F): trust by LOCATION (inside the profile), 
     expect(loaded.policy?.roots).toEqual(['/c/Users/me/proj', '/d/work']);
   });
 
+  it('an upper-case bridge-form root is canonicalized to the lower-case drive the probe answers with', () => {
+    expect(loadMachinePolicy(winDeps({ ...VALID, roots: ['/C/Users/me/proj'] })).policy?.roots).toEqual(['/c/Users/me/proj']);
+  });
+
   it('the profile check is case-insensitive and on a separator boundary', () => {
     expect(loadMachinePolicy(winDeps(VALID, 'c:\\users\\ME\\.pagespace\\env-policy.json')).reason).toBeNull();
     expect(loadMachinePolicy(winDeps(VALID, 'C:\\Users\\me2\\env-policy.json')).reason).toBe('outside_profile');
@@ -232,6 +236,9 @@ describe('policy loader on Windows (F): trust by LOCATION (inside the profile), 
     ['a whole drive with doubled separators', 'C:\\\\'],
     ['a whole drive spelled C:/./', 'C:/./'],
     ['a whole drive in bridge form', '/c/'],
+    ['a whole drive in upper-case bridge form /C/', '/C/'],
+    ['a whole drive in upper-case bridge form /C', '/C'],
+    ['a whole drive in upper-case bridge form /C/.', '/C/.'],
     ['a UNC share', '\\\\server\\share'],
     ['a drive-relative root', 'C:proj'],
     ['a stream', 'C:\\proj:x'],
