@@ -115,9 +115,9 @@ const TOTP_SELECTOR = [
   .join(', ');
 
 const ORIGIN_DETAIL: Readonly<Record<FillOriginRefusal, string>> = {
-  page_origin_not_allowed: 'The page is not on one of this login’s sites (it may have redirected elsewhere), so nothing more was typed.',
-  page_origin_not_approved: 'The page is not on the site this login was approved for, so nothing was typed.',
-  form_target_not_allowed: 'The login form would send the password to a site this login is not for, so nothing more was typed.',
+  page_origin_not_allowed: 'The page is not on one of this login’s sites (it may have redirected elsewhere), so the login stopped.',
+  page_origin_not_approved: 'The page is not on the site this login was approved for, so the login stopped.',
+  form_target_not_allowed: 'The login form would send the password to a site this login is not for, so the login stopped.',
 };
 
 const refused = (reason: 'element-not-found' | 'tab-not-found' | 'navigation-denied' | 'operation-failed' | 'origin-not-allowed' | 'login-form-not-found' | 'credential-unavailable', detail: string): BrowserControlResponse => ({

@@ -37,8 +37,8 @@ describe('toBrowserLoginToolResult', () => {
     assert({
       given: 'a refusal for the page origin',
       should: 'name it and point at browser_navigate',
-      actual: result.ok === false ? [result.error, result.message.includes('browser_navigate')] : null,
-      expected: ['origin-not-allowed', true],
+      actual: result.ok === false ? [result.error, result.message.includes('browser_navigate'), result.message.includes('nothing was typed')] : null,
+      expected: ['origin-not-allowed', true, false],
     });
   });
 });

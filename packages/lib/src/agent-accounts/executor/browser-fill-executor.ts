@@ -37,7 +37,7 @@ import { expectedBindingFor, type PlaneAttestedFacts, type RunEnvelope } from '.
 
 /** How long a sealed login stays openable: one relay hop and a worker that is already awake. */
 export const SEALED_FILL_TTL_MS = 60_000;
-/** The current TOTP step and the next two: a login that reaches its code step a minute later still has one. */
+/** At least the current TOTP step and the next two; more for a short period, so a code outlasts the sealed login. */
 export const TOTP_STEPS_SEALED = 3;
 
 export type BrowserFillResult =
@@ -150,7 +150,9 @@ export function createBrowserFillExecutor(deps: BrowserFillExecutorDeps): Browse
           if (!resolved.ok) return { kind: 'upstream_failed', upstreamStatus: null };
           const { username, password, totpSecret } = resolved.material;
           const totp = totpSecret === null ? null : parseTotpSecret(totpSecret);
-          const codes: readonly TotpCode[] = totp !== null && totp.ok ? totpWindow({ totp: totp.totp, now, steps: TOTP_STEPS_SEALED, hmac: deps.totpHmac }) : [];
+          // Enough steps to outlast the sealed login (plus the step `now` is in), never fewer than the default three.
+          const steps = totp !== null && totp.ok ? Math.max(TOTP_STEPS_SEALED, Math.ceil(SEALED_FILL_TTL_MS / (totp.totp.period * 1000)) + 1) : 0;
+          const codes: readonly TotpCode[] = totp !== null && totp.ok ? totpWindow({ totp: totp.totp, now, steps, hmac: deps.totpHmac }) : [];
           sealed = sealFill({ to: sealTo, payload: { origin: canonical.origin, allowedOrigins: [...plane.allowedOrigins], username, password, totp: codes, exp: expiresAt } });
           return sealed === null ? { kind: 'upstream_failed', upstreamStatus: null } : { kind: 'executed', upstreamStatus: null };
         },

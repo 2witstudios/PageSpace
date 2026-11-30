@@ -55,6 +55,18 @@ describe('redactFillSecrets', () => {
     });
   });
 
+  it('given a password that ends in its own prefix, scrubbed whole and then trimmed, should release none of it', () => {
+    const password = 'BlueSky42BlueSky42';
+    const known = fillKnownValues({ password, totpCodes: [] });
+    const whole = redactFillSecrets({ value: `- text: ${password}`, knownValues: known }).value;
+    assert({
+      given: 'a truncated snapshot ending in the complete password',
+      should: 'scrub the whole value first, leaving no half for the tail trim to expose',
+      actual: trimTruncatedTail({ text: whole, knownValues: known }).text.includes('BlueSky'),
+      expected: false,
+    });
+  });
+
   it('given a screenshot, should leave its pixels untouched', () => {
     const shot = { image: { mediaType: 'image/jpeg', base64: 'AAAA492039AAAA' }, page: { url: 'https://shop.example.com/', title: 'Shop' } };
     assert({

@@ -98,6 +98,13 @@ export function AddAgentAccountDialog({ scope, open, onOpenChange, onCreated }: 
   const [loginPassword, setLoginPassword] = useState('');
   const [loginTotp, setLoginTotp] = useState('');
 
+  // Cancel, Escape or a click outside: the panel keeps this dialog mounted, so a typed password or seed must not survive it.
+  useEffect(() => {
+    if (open) return;
+    setLoginPassword('');
+    setLoginTotp('');
+  }, [open]);
+
   const dirty = open && (name !== '' || origin !== '' || apiKey !== '' || sshHost !== '' || loginSites !== '' || loginUsername !== '' || loginPassword !== '' || loginTotp !== '');
   useEffect(() => {
     const componentId = `add-agent-account-${mountId}`;
@@ -180,13 +187,11 @@ export function AddAgentAccountDialog({ scope, open, onOpenChange, onCreated }: 
     }
   };
 
-  /** The login goes to the credential vault once; the dialog forgets the password and seed whatever the answer. */
+  /** The login goes to the credential vault once; the dialog forgets the password and seed once it is stored, or when it closes. */
   const createLogin = async () => {
     setSubmitting(true);
     const password = loginPassword;
     const totp = loginTotp.trim();
-    setLoginPassword('');
-    setLoginTotp('');
     try {
       const { account } = await post<{ account: { loginName: string | null; allowedOrigins: string[] } }>('/api/agent-accounts/password', {
         owner: ownerBody(),
@@ -204,7 +209,7 @@ export function AddAgentAccountDialog({ scope, open, onOpenChange, onCreated }: 
       onOpenChange(false);
     } catch (error) {
       const reason = error instanceof ApiRequestError ? error.message : '';
-      toast.error(LOGIN_REFUSAL_COPY[reason] ?? REFUSAL_COPY[reason] ?? 'The website login could not be added. Enter the password again to retry.');
+      toast.error(LOGIN_REFUSAL_COPY[reason] ?? REFUSAL_COPY[reason] ?? 'The website login could not be added.');
     } finally {
       setSubmitting(false);
     }

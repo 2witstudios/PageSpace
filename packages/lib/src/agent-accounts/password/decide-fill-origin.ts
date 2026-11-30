@@ -67,9 +67,10 @@ export function decideFillOrigin({
   if (step === 'first' && origin !== approvedOrigin) return { fill: false, reason: 'page_origin_not_approved' };
   const base = baseHref === null || baseHref.trim() === '' ? page : parse(baseHref.trim(), page.href);
   for (const raw of formTargets) {
-    // An empty target submits to the document itself, whose origin is checked above.
-    if (raw.trim() === '') continue;
-    const target = base === null ? null : originOf(parse(raw.trim(), base.href));
+    // Only an EMPTY attribute submits to the document itself (checked above); anything else — whitespace included,
+    // which the URL parser trims to '' — resolves against the base URL, as a browser resolves it.
+    if (raw === '') continue;
+    const target = base === null ? null : originOf(parse(raw, base.href));
     if (target === null || !allowedOrigins.includes(target)) return { fill: false, reason: 'form_target_not_allowed' };
   }
   return { fill: true, origin };

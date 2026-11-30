@@ -177,7 +177,12 @@ export const createBrowserSessionClient = <B>({
     const opened = await ready(ref);
     if ('ok' in opened) return null;
     const response = await send(opened.session, { kind: 'agent', agentId }, { type: 'fill-key' }).catch(() => null);
-    if (response === null || response.status !== 200) return null;
+    // A worker that is gone (no answer, or not one that obeys our key) is ended as `operate` ends it; a live worker's
+    // refusal (409: a person has the browser) leaves the session alone.
+    if (response === null || (response.status !== 200 && response.status !== 409)) {
+      await end(ref).catch(() => undefined);
+      return null;
+    }
     try {
       const key: unknown = JSON.parse(response.body);
       return isFillSealKey(key) ? { fillId: key.fillId, publicKey: key.publicKey } : null;

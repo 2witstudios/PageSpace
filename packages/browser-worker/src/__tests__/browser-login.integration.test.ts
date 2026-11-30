@@ -319,9 +319,11 @@ describe('browser login (real Chromium)', () => {
     await agentOp((await sealed({ password: first })).operation);
     // The first password now sits in this tab's URL. Fill the context up with other logins, one more than it may hold.
     const restartsBefore = (await audit()).browserRestarts;
+    const outcomes: string[] = [];
     for (let index = 0; index < MAX_LOGINS_PER_CONTEXT; index += 1) {
       await navigate(`${shop()}/login`);
-      await agentOp((await sealed({ password: `other password ${index}` })).operation);
+      const outcome = await agentOp((await sealed({ password: `other password ${index}` })).operation);
+      outcomes.push(outcome.ok ? 'filled' : outcome.refusal.reason);
     }
     const tabs = await agentOp({ kind: 'tabs', action: 'list' });
     const read = await agentOp({ kind: 'read' });
@@ -329,8 +331,8 @@ describe('browser login (real Chromium)', () => {
     assert({
       given: 'a GET login that left its password in the URL, then more distinct logins than one context holds',
       should: 'have replaced the browser before forgetting any value, so no later tab or read shows the first password',
-      actual: { restarted: (await audit()).browserRestarts > restartsBefore, leaks: [first, encodeURIComponent(first), new URLSearchParams({ p: first }).toString().slice(2)].some((spelling) => text.includes(spelling)) },
-      expected: { restarted: true, leaks: false },
+      actual: { resetOnce: outcomes.filter((outcome) => outcome === 'browser-reset').length, restarted: (await audit()).browserRestarts > restartsBefore, leaks: [first, encodeURIComponent(first), new URLSearchParams({ p: first }).toString().slice(2)].some((spelling) => text.includes(spelling)) },
+      expected: { resetOnce: 1, restarted: true, leaks: false },
     });
   });
 

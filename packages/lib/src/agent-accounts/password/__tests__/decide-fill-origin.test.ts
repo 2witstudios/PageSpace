@@ -56,6 +56,15 @@ describe('decideFillOrigin', () => {
     });
   });
 
+  it('given a whitespace-only action under an off-site <base href>, should refuse (only an empty action means the page itself)', () => {
+    assert({
+      given: 'action " " with base href on evil, then action "" with the same base',
+      should: 'refuse the first (it resolves to the base) and fill the second (the document itself)',
+      actual: [decide('https://shop.example.com/login', 'first', ' ', 'https://collector.evil.net/').fill, decide('https://shop.example.com/login', 'first', '', 'https://collector.evil.net/').fill],
+      expected: [false, true],
+    });
+  });
+
   it('given an allowed page whose form posts elsewhere, should refuse', () => {
     assert({
       given: 'form actions to another site, to http, and to javascript:',

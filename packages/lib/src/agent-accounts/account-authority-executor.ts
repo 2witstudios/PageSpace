@@ -645,7 +645,13 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
       }
       await deps.accounts.setCredentialVersion({ id: row.id, version: put.version });
       const stored = await deps.accounts.find(row.id);
-      return stored === null ? { ok: false, reason: 'store_refused' } : { ok: true, account: toSafeAccount({ row: stored }) };
+      // Revoked (or removed) while the put was in flight: the revoke found nothing to erase yet, so erase it now —
+      // no password may outlive its account's revocation in the vault.
+      if (stored === null || stored.status !== 'active') {
+        await deps.plane.delete({ ref: { tenantId, accountId: row.id, kind: 'password' } }).catch(() => undefined);
+        return { ok: false, reason: 'store_refused' };
+      }
+      return { ok: true, account: toSafeAccount({ row: stored }) };
     },
 
     async requestBrowserLogin({ actor, caller, accountId, origin, prepareSeal }) {
@@ -692,7 +698,8 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
       const sealTo = await prepareSeal().catch(() => null);
       if (sealTo === null) return { ok: false, reason: 'browser_unavailable' };
       if (verdict.approvalToConsume !== null) {
-        const consumed = await deps.accounts.consumeApproval({ approvalId: verdict.approvalToConsume, grantId: verdict.grant.grantId, now });
+        // Judged at the time it is spent, after the browser's wait: an approval that lapsed meanwhile asks again.
+        const consumed = await deps.accounts.consumeApproval({ approvalId: verdict.approvalToConsume, grantId: verdict.grant.grantId, now: deps.now() });
         if (!consumed) return { ok: false, reason: 'approval_required', digest: verdict.grant.requestDigest, subject: loginSubject(renderApprovalSubject({ canonical: verdict.canonical })), stepUp: verdict.approvalStepUp };
       }
       const signature = signGrant({ grant: verdict.grant, key: deps.authorityKey });

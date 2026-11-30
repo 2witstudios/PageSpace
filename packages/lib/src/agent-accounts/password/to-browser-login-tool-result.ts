@@ -56,7 +56,8 @@ const AUTHORITY_MESSAGES: Readonly<Record<string, string>> = {
 };
 
 const BROWSER_MESSAGES: Readonly<Record<string, string>> = {
-  'origin-not-allowed': 'The browser is not on that site’s login page (or the page moved to another site), so nothing was typed. browser_navigate to the login page first, then call browser_login again.',
+  'origin-not-allowed': 'The login stopped: the browser is not on that site’s sign-in page, or the page moved to another site or would send the password elsewhere. Some fields may already be filled. browser_navigate to the sign-in page again before calling browser_login.',
+  'browser-reset': 'To keep earlier logins private, the browser was started fresh and nothing was typed. browser_navigate to the sign-in page, then call browser_login again (the person will need to approve it again).',
   'login-form-not-found': 'No login form was found on the current page. Open the site’s sign-in page with browser_navigate (and browser_read to check it), then call browser_login again.',
   'credential-unavailable': 'The browser could not open the login it was given; nothing was typed. Try browser_login again.',
   'human-control': 'A person is controlling the browser; wait until they hand it back.',

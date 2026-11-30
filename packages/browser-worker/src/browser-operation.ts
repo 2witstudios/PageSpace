@@ -76,6 +76,8 @@ export const BROWSER_REFUSAL_REASONS = [
   'login-form-not-found',
   /** A sealed login this worker cannot open: unknown or spent fill key, expired, or tampered. */
   'credential-unavailable',
+  /** The browser was replaced before a login (it held as many logins as one browser may); nothing was typed. */
+  'browser-reset',
 ] as const;
 export type BrowserRefusalReason = (typeof BROWSER_REFUSAL_REASONS)[number];
 

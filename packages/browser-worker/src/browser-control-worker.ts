@@ -178,8 +178,13 @@ export const startBrowserControlWorker = async ({
   const fillKeys = new Map<string, { readonly key: FillSealKey; readonly privateKey: KeyObject; readonly expiresAt: number }>();
   /** Every spelling of every login typed into the CURRENT browser context, by password; dropped only with the context. */
   let filled = new Map<string, ReadonlySet<string>>();
-  /** Logins opened but not yet typed: a fresh context keeps scrubbing them. */
-  const pendingLogins = new Set<string>();
+  /** Logins opened but not yet typed, counted per password: a fresh context keeps scrubbing them. */
+  const pendingLogins = new Map<string, number>();
+  const settlePending = (password: string): void => {
+    const left = (pendingLogins.get(password) ?? 1) - 1;
+    if (left > 0) pendingLogins.set(password, left);
+    else pendingLogins.delete(password);
+  };
   const counters = {
     agentResultsReleased: 0,
     agentResultsReleasedOutsideAgentControl: 0,
@@ -216,12 +221,12 @@ export const startBrowserControlWorker = async ({
     counters.agentResultsReleased += 1;
     if (mode.state !== 'agent-control') counters.agentResultsReleasedOutsideAgentControl += 1;
     const knownValues = [...filled.values()].flatMap((values) => [...values]);
-    // A snapshot cut at its bound may end in the start of a filled value: drop that tail before scrubbing whole values.
-    const tail = response.ok && response.result.kind === 'read' && response.result.truncated ? trimTruncatedTail({ text: response.result.snapshot, knownValues }) : null;
-    const untailed: BrowserControlResponse = tail !== null && tail.redacted && response.ok && response.result.kind === 'read' ? { ok: true, result: { ...response.result, snapshot: tail.text } } : response;
-    const scrubbed = redactFillSecrets({ value: untailed, knownValues, skipKeys: ['base64'] });
+    // Whole values first; then a snapshot cut at its bound may still end in the START of one, which is dropped.
+    const scrubbed = redactFillSecrets({ value: response, knownValues, skipKeys: ['base64'] });
+    const released = scrubbed.value;
+    const tail = released.ok && released.result.kind === 'read' && released.result.truncated ? trimTruncatedTail({ text: released.result.snapshot, knownValues }) : null;
     if (scrubbed.redacted || tail?.redacted === true) counters.loginEchoesRedacted += 1;
-    return scrubbed.value;
+    return tail !== null && tail.redacted && released.ok && released.result.kind === 'read' ? { ok: true, result: { ...released.result, snapshot: tail.text } } : released;
   };
 
   const mintFillKey = (): FillSealKey => {
@@ -247,17 +252,18 @@ export const startBrowserControlWorker = async ({
   const rememberFilled = (payload: FillPayload): void => {
     const values = fillKnownValues({ password: payload.password, totpCodes: payload.totp.map((code) => code.code) });
     filled.set(payload.password, new Set([...(filled.get(payload.password) ?? []), ...values]));
-    pendingLogins.add(payload.password);
+    pendingLogins.set(payload.password, (pendingLogins.get(payload.password) ?? 0) + 1);
   };
 
   /**
    * Before typing a login into a context that already holds the most it may: replace the browser, so nothing of the
    * logins it held can be shown again, and only then forget them (keeping the logins still waiting to be typed).
    */
-  const makeRoomForLogin = async (): Promise<void> => {
-    if (filled.size <= MAX_LOGINS_PER_CONTEXT) return;
+  const makeRoomForLogin = async (): Promise<boolean> => {
+    if (filled.size <= MAX_LOGINS_PER_CONTEXT) return false;
     await restartBrowser();
     filled = new Map([...filled].filter(([password]) => pendingLogins.has(password)));
+    return true;
   };
 
   const refuseForMode = (): BrowserControlResponse =>
@@ -301,8 +307,18 @@ export const startBrowserControlWorker = async ({
         return refuseForMode();
       }
       if (login !== null) {
-        await makeRoomForLogin();
-        pendingLogins.delete(login.password);
+        // The queue may have held this login past its expiry: a stale login is never typed.
+        if (login.exp + FILL_CLOCK_SKEW_MS <= clock()) {
+          settlePending(login.password);
+          counters.loginsRefused += 1;
+          return releaseToAgent(refusal('credential-unavailable', 'This login expired while it waited for the browser; nothing was typed.'), operation.kind, admittedEpoch);
+        }
+        const reset = await makeRoomForLogin();
+        settlePending(login.password);
+        if (reset) {
+          counters.loginsRefused += 1;
+          return releaseToAgent(refusal('browser-reset', 'To keep earlier logins private, the browser was started fresh; nothing was typed.'), operation.kind, admittedEpoch);
+        }
       }
       if (driver === null) return refuseForMode();
       const work = login === null ? driver.run(operation) : driver.login({ origin: login.origin, allowedOrigins: login.allowedOrigins, username: login.username, password: login.password, totp: login.totp, clock });

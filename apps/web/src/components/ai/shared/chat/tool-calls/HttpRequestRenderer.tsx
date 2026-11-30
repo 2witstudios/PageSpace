@@ -239,7 +239,7 @@ export const BrowserLoginRenderer: React.FC<{ readonly origin?: string; readonly
             {output.page?.title ? <div className="truncate">Now on: {output.page.title}</div> : null}
           </>
         ) : (
-          <div>{output.message ?? 'The sign-in did not happen.'}</div>
+          <div>{output.message ?? (typeof output.error === 'string' && output.error.length > 0 ? output.error : 'The sign-in did not happen.')}</div>
         )}
       </div>
     </div>

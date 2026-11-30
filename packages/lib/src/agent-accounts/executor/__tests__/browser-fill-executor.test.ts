@@ -82,7 +82,7 @@ function signedLogin({ grantId = 'grant_1', origin = 'https://shop.example' }: {
   return { grant: granted.grant, signature: signGrant({ grant: granted.grant, key: authorityKey }), approval: { approvalId: approval.approvalId, accountId: row.id, requestDigest: asked.digest, consumedByGrantId: granted.grant.grantId, expiresAt: approval.expiresAt } };
 }
 
-function harness({ planeSites = SITES, recordOutcome = true }: { readonly planeSites?: readonly string[]; readonly recordOutcome?: boolean } = {}) {
+function harness({ planeSites = SITES, recordOutcome = true, period = 30 }: { readonly planeSites?: readonly string[]; readonly recordOutcome?: boolean; readonly period?: number } = {}) {
   const spent = new Set<string>();
   const replayStore: ReplayStoreRepository = {
     lookup: async ({ nonce }) => ({ ok: true, recorded: spent.has(nonce) ? ({ grantId: 'x', expiresAt: NOW + 1 } as never) : null }),
@@ -110,7 +110,7 @@ function harness({ planeSites = SITES, recordOutcome = true }: { readonly planeS
       describe: async () => ({ ok: true, kind: 'password', version: 1 as never, previousVersion: null, bindings: { ...bindings, allowedOrigins: planeSites as never }, consenters: { kind: 'pinned', userIds: [HUMAN] }, createdAt: NOW, rotatedAt: null, revokedAt: null }),
       resolve: (async (input: { readonly identity: { readonly channel: string } }) => {
         resolved.push(input.identity.channel);
-        return { ok: true, kind: 'password', version: 1, material: { username: 'agent', password: PASSWORD, totpSecret: encodeTotpSecret({ secret: encodeBase32(new TextEncoder().encode('12345678901234567890')), algorithm: 'SHA1', digits: 6, period: 30 }) } };
+        return { ok: true, kind: 'password', version: 1, material: { username: 'agent', password: PASSWORD, totpSecret: encodeTotpSecret({ secret: encodeBase32(new TextEncoder().encode('12345678901234567890')), algorithm: 'SHA1', digits: 6, period }) } };
       }) as never,
     },
     provisioner: { identityOf: async () => ({ identityId: 'ident_1' }) as never },
@@ -147,6 +147,20 @@ describe('createBrowserFillExecutor', () => {
         auditLeaks: audit.some((line) => line.includes(PASSWORD)),
       },
       expected: { ok: true, resolved: ['browser-worker'], opened: { username: 'agent', password: true, origin: 'https://shop.example:443', sites: SITES, codes: 3, exp: NOW + 60_000 }, answerLeaks: false, auditLeaks: false },
+    });
+  });
+
+  it('given a site with a 15-second TOTP period, should seal enough codes to outlast the sealed login', async () => {
+    const { executor } = harness({ period: 15 });
+    const { grant, signature } = signedLogin();
+    const worker = generateFillKey();
+    const result = await executor.execute({ grant, signature, origin: 'https://shop.example', sealTo: worker.key, run });
+    const opened = result.ok ? openFill({ sealed: result.sealed, fillId: worker.key.fillId, publicKey: worker.key.publicKey, privateKey: worker.privateKey }) : null;
+    assert({
+      given: '15 s steps and a 60 s sealed login',
+      should: 'seal codes valid until at least the login expires',
+      actual: opened !== null && opened.totp.length > 0 && opened.totp[opened.totp.length - 1]!.until >= opened.exp,
+      expected: true,
     });
   });
 
