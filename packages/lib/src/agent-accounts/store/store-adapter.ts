@@ -106,6 +106,13 @@ export type SecretMaterialByKind = {
     readonly cookies: readonly SessionCookie[];
     /** Present only for `storage-state-v1`. */
     readonly storage: readonly SessionStorageEntry[] | null;
+    /**
+     * The person this session was captured for (slice 4c): the plane restores it only under a grant whose human is
+     * this user. Plane-attested — it is in the vault, not the main-DB row. Null for a session not bound to one person.
+     */
+    readonly boundUserId: string | null;
+    /** Epoch ms after which the plane never hands it out, whatever the main-DB row says; null = no plane-side bound. */
+    readonly notAfter: number | null;
   };
   readonly password: {
     readonly username: string;

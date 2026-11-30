@@ -59,7 +59,13 @@ function delegationFactOf(row: DelegationRow, now: number): DelegationFact {
 
 export type AgentAccountRepository = {
   readonly insert: (input: {
-    readonly draft: Pick<AccountDraft, 'name' | 'allowedOrigins' | 'acknowledgment'> & { readonly kind: AccountKind; readonly providerSlug?: string | null; readonly loginName?: string | null };
+    readonly draft: Pick<AccountDraft, 'name' | 'allowedOrigins' | 'acknowledgment'> & {
+      readonly kind: AccountKind;
+      readonly providerSlug?: string | null;
+      readonly loginName?: string | null;
+      /** A saved sign-in (`session`, slice 4c): the login it came from, its person and its end. */
+      readonly savedSession?: { readonly loginAccountId: string; readonly sessionUserId: string; readonly sessionExpiresAt: number } | null;
+    };
     readonly owner: AccountOwnerRef;
     readonly tenantId: TenantId;
     readonly approvalPolicy: AccountApprovalPolicy | null;
@@ -67,6 +73,12 @@ export type AgentAccountRepository = {
   readonly setName: (input: { readonly id: string; readonly name: string }) => Promise<void>;
   /** An SSH account's public key, as the plane generated it (not secret). */
   readonly setPublicKey: (input: { readonly id: string; readonly publicKey: string }) => Promise<void>;
+  /** A website login's saved-sign-in settings (slice 4c). */
+  readonly setSessionPolicy: (input: { readonly id: string; readonly policy: unknown; readonly at: number }) => Promise<void>;
+  /** The ready, unexpired, active saved sign-in of ONE person for a login (newest), or null. */
+  readonly findLiveSession: (input: { readonly loginAccountId: string; readonly userId: string; readonly now: number }) => Promise<AgentAccountRecord | null>;
+  /** Every not-yet-revoked saved sign-in of a login (any person, ready or not): revoked with it. */
+  readonly listLiveSessionsOfLogin: (loginAccountId: string) => Promise<readonly AgentAccountRecord[]>;
   /** The first committed put: 0 → version. `false` when the row is gone or already provisioned. */
   readonly setCredentialVersion: (input: { readonly id: string; readonly version: number }) => Promise<boolean>;
   readonly remove: (id: string) => Promise<void>;
@@ -165,6 +177,14 @@ export function createAgentAccountRepository({ db }: { readonly db: AgentAccount
           approvalPolicy,
           acknowledgment: draft.acknowledgment,
           loginName: draft.kind === 'password' ? (draft.loginName ?? null) : null,
+          ...(draft.kind === 'session' && draft.savedSession
+            ? {
+                sessionFormat: 'storage-state-v1' as const,
+                loginAccountId: draft.savedSession.loginAccountId,
+                sessionUserId: draft.savedSession.sessionUserId,
+                sessionExpiresAt: new Date(draft.savedSession.sessionExpiresAt),
+              }
+            : {}),
         })
         .returning();
       return row!;
@@ -172,6 +192,37 @@ export function createAgentAccountRepository({ db }: { readonly db: AgentAccount
 
     async setName({ id, name }) {
       await db.update(agentAccounts).set({ name, updatedAt: new Date() }).where(eq(agentAccounts.id, id));
+    },
+
+    async setSessionPolicy({ id, policy, at }) {
+      await db.update(agentAccounts).set({ sessionPolicy: policy, updatedAt: new Date(at) }).where(and(eq(agentAccounts.id, id), eq(agentAccounts.kind, 'password')));
+    },
+
+    async findLiveSession({ loginAccountId, userId, now }) {
+      const rows = await db
+        .select()
+        .from(agentAccounts)
+        .where(
+          and(
+            eq(agentAccounts.loginAccountId, loginAccountId),
+            eq(agentAccounts.sessionUserId, userId),
+            eq(agentAccounts.kind, 'session'),
+            eq(agentAccounts.status, 'active'),
+            gt(agentAccounts.credentialVersion, 0),
+            gt(agentAccounts.sessionExpiresAt, new Date(now)),
+          ),
+        )
+        .orderBy(desc(agentAccounts.createdAt))
+        .limit(1);
+      return rows[0] ?? null;
+    },
+
+    async listLiveSessionsOfLogin(loginAccountId) {
+      return db
+        .select()
+        .from(agentAccounts)
+        .where(and(eq(agentAccounts.loginAccountId, loginAccountId), eq(agentAccounts.kind, 'session'), inArray(agentAccounts.status, ['active', 'needs_reauth'])))
+        .limit(MAX_LISTED_ACCOUNTS);
     },
 
     async setPublicKey({ id, publicKey }) {

@@ -6,11 +6,12 @@
  */
 import { z } from 'zod';
 import type { PlaneConsenters } from '../store/store-adapter';
+import { MAX_SESSION_SEALED_CHARS } from '../password/session-seal';
 
 /** The kinds the plane holds and the HTTP executor presents (`api_key`, `bearer`, `oauth2`). */
 export const PLANE_HTTP_KINDS = ['api_key', 'bearer', 'oauth2'] as const;
 /** Every kind a plane ref may name on the wire. */
-const PLANE_REF_KINDS = [...PLANE_HTTP_KINDS, 'ssh_key', 'password'] as const;
+const PLANE_REF_KINDS = [...PLANE_HTTP_KINDS, 'ssh_key', 'password', 'session'] as const;
 export type PlaneHttpKind = (typeof PLANE_HTTP_KINDS)[number];
 
 const ref = z.object({ tenantId: z.string().min(1), accountId: z.string().min(1), kind: z.enum(PLANE_REF_KINDS) }).strict();
@@ -157,6 +158,33 @@ export const planeBrowserFillBody = z
   })
   .strict();
 
+const sealedBlob = (maxChars: number) =>
+  z
+    .object({ v: z.literal(1), epk: z.string().regex(/^[A-Za-z0-9_-]{43}$/), iv: z.string().regex(/^[A-Za-z0-9_-]{16}$/), ct: z.string().min(1).max(maxChars).regex(/^[A-Za-z0-9_-]+$/), tag: z.string().regex(/^[A-Za-z0-9_-]{22}$/) })
+    .strict();
+
+/** The plane's capture key (public half), for a browser worker to seal a captured sign-in to (slice 4c). */
+export const planeCaptureKeyBody = z.object({}).strict();
+
+/**
+ * Store a captured sign-in (slice 4c): sealed by the browser worker to the plane's capture key, relayed by web with the
+ * new `session` account's bindings. The plane opens it, keeps only the account's sites, binds it to the person whose
+ * login it came from, bounds it by `notAfter` (and its own ceiling), and stores it by an ingress `put`.
+ */
+export const planeSessionPutBody = z
+  .object({
+    ref: ref.extend({ kind: z.literal('session') }),
+    sealed: sealedBlob(MAX_SESSION_SEALED_CHARS),
+    notAfter: z.number().int().positive(),
+    bindings: z.record(z.string(), z.unknown()),
+    scope: z.record(z.string(), z.unknown()),
+    consenters,
+  })
+  .strict();
+
+/** Restore a saved sign-in under a signed `browser-worker` grant, sealed to the worker's one-time key (slice 4c). */
+export const planeBrowserRestoreBody = planeBrowserFillBody;
+
 /** The policy window's counters for a ref (the plane's own usage ledger). */
 export const planeUsageBody = z.object({ ref }).strict();
 
@@ -196,6 +224,8 @@ export type PlaneSshHostKeyBody = z.infer<typeof planeSshHostKeyBody>;
 export type PlaneSshEnrollBody = z.infer<typeof planeSshEnrollBody>;
 export type PlaneSshExecBody = z.infer<typeof planeSshExecBody>;
 export type PlaneBrowserFillBody = z.infer<typeof planeBrowserFillBody>;
+export type PlaneSessionPutBody = z.infer<typeof planeSessionPutBody>;
+export type PlaneBrowserRestoreBody = z.infer<typeof planeBrowserRestoreBody>;
 export type PlaneSshHostKeyResult = { readonly ok: true; readonly fingerprint: string; readonly algorithm: string } | { readonly ok: false; readonly reason: 'unresolvable' | 'address_refused' | 'unreachable' | 'timeout' | 'host_key_mismatch' | 'auth_failed' };
 export type PlaneSshEnrollResult =
   | { readonly ok: true; readonly version: number; readonly publicKey: string }
@@ -240,5 +270,8 @@ export const PLANE_ROUTES = {
   sshEnroll: '/v1/ssh/enroll',
   sshExec: '/v1/ssh/exec',
   browserFill: '/v1/browser/fill',
+  captureKey: '/v1/browser/capture-key',
+  sessionPut: '/v1/browser/session/put',
+  browserRestore: '/v1/browser/session/restore',
   execute: '/v1/http/execute',
 } as const;

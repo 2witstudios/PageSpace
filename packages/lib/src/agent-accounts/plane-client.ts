@@ -23,6 +23,8 @@ import type { DeleteResult, PutResult, RebindResult, RevokeResult } from './stor
 import type { HttpExecutionResult } from './executor/decide-execution-result';
 import type { SshExecutionResult } from './executor/decide-ssh-result';
 import type { BrowserFillResult } from './executor/browser-fill-executor';
+import type { SessionIngestResult } from './executor/browser-session-executor';
+import type { CaptureSealKey } from './password/session-seal';
 import type {
   PlaneDeleteBody,
   PlaneDescribeBody,
@@ -34,6 +36,8 @@ import type {
   PlaneSshEnrollResult,
   PlaneSshExecBody,
   PlaneBrowserFillBody,
+  PlaneBrowserRestoreBody,
+  PlaneSessionPutBody,
   PlaneSshHostKeyBody,
   PlaneSshHostKeyResult,
   PlanePutBody,
@@ -68,6 +72,12 @@ export type PlaneClient = {
   readonly sshExec: (body: PlaneSshExecBody) => Promise<SshExecutionResult | PlaneUnavailable | { readonly ok: false; readonly reason: 'outcome_unknown' | 'refused' }>;
   /** Seal a website login to one browser worker's one-time key; only the sealed blob comes back. */
   readonly browserFill: (body: PlaneBrowserFillBody) => Promise<BrowserFillResult | PlaneUnavailable>;
+  /** The plane's capture key (public half) a browser worker seals a captured sign-in to. */
+  readonly captureKey: () => Promise<{ readonly ok: true; readonly key: CaptureSealKey } | PlaneUnavailable>;
+  /** Store a sealed captured sign-in as a `session` account; web relays it and cannot open it. */
+  readonly sessionPut: (body: PlaneSessionPutBody) => Promise<SessionIngestResult | PlaneUnavailable>;
+  /** Restore a saved sign-in, sealed to a browser worker's one-time key. */
+  readonly browserRestore: (body: PlaneBrowserRestoreBody) => Promise<BrowserFillResult | PlaneUnavailable>;
   readonly execute: (body: PlaneExecuteBody) => Promise<HttpExecutionResult | PlaneUnavailable>;
 };
 
@@ -126,6 +136,9 @@ export function createPlaneClient({
     sshExec: (body) => call<SshExecutionResult>('sshExec', PLANE_ROUTES.sshExec, body) as Promise<SshExecutionResult | PlaneUnavailable | { readonly ok: false; readonly reason: 'outcome_unknown' | 'refused' }>,
     oauthExchange: (body) => call<PlaneOAuthExchangeResult>('oauthExchange', PLANE_ROUTES.oauthExchange, body) as Promise<PlaneOAuthExchangeResult | PlaneUnavailable>,
     browserFill: (body) => call<BrowserFillResult>('browserFill', PLANE_ROUTES.browserFill, body) as Promise<BrowserFillResult | PlaneUnavailable>,
+    captureKey: () => call<{ ok: true; key: CaptureSealKey }>('captureKey', PLANE_ROUTES.captureKey, {}) as Promise<{ readonly ok: true; readonly key: CaptureSealKey } | PlaneUnavailable>,
+    sessionPut: (body) => call<SessionIngestResult>('sessionPut', PLANE_ROUTES.sessionPut, body) as Promise<SessionIngestResult | PlaneUnavailable>,
+    browserRestore: (body) => call<BrowserFillResult>('browserRestore', PLANE_ROUTES.browserRestore, body) as Promise<BrowserFillResult | PlaneUnavailable>,
     execute: (body) => call<HttpExecutionResult>('execute', PLANE_ROUTES.execute, body) as Promise<HttpExecutionResult | PlaneUnavailable>,
   };
 }

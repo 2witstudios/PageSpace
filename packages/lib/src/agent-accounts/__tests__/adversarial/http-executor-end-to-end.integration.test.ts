@@ -37,6 +37,11 @@ import { createSshClient, generateSshKeyPair } from '../../executor/ssh-client';
 import { createSshCommandExecutor } from '../../executor/ssh-command-executor';
 import { createBrowserFillExecutor } from '../../executor/browser-fill-executor';
 import { generateFillKey, openFill } from '../../password/fill-seal';
+import { createBrowserSessionExecutor } from '../../executor/browser-session-executor';
+import { deriveCaptureKey, openSessionRestore, sealSessionCapture } from '../../password/session-seal';
+import { authorizeSessionRestore } from '../../authorize';
+import type { BrowserStorageState } from '../../password/session-state';
+import { driveMembers } from '@pagespace/db/schema/members';
 import { codeAt, encodeBase32 } from '../../password/totp';
 import { eq, sql } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
@@ -81,6 +86,10 @@ const METADATA_URL = process.env.PLANE_METADATA_DEV_URL ?? 'postgres://plane_met
 const CANARY = `sk_canary_${randomBytes(12).toString('hex')}`;
 /** A website login's password: it must reach only the sealed blob the browser worker opens. */
 const PASSWORD_CANARY = `pw_canary_${randomBytes(12).toString('hex')}`;
+/** A saved sign-in's session cookie: it must reach only the sealed blob the browser worker opens. */
+const SESSION_CANARY = `sess_canary_${randomBytes(12).toString('hex')}`;
+/** The plane's write-digest secret, which its capture key is derived from (one per suite, as one per deployment). */
+const CAPTURE_SECRET = new Uint8Array(randomBytes(32));
 const TOTP_SEED = encodeBase32(new TextEncoder().encode('12345678901234567890'));
 const HOST = 'api.e2e-weather.example';
 /** A second name on the same test certificate, so a request there would succeed if nothing refused it. */
@@ -89,6 +98,8 @@ const RUN = `g2e2e${Date.now()}`;
 // Real PageSpace ids are cuid2; the centralized permission functions refuse anything else.
 const OWNER = createId() as UserId;
 const VIEWER = createId() as UserId;
+/** A second person who may use the agent's accounts (a drive member who can edit the agent page). */
+const EDITOR = createId() as UserId;
 const DRIVE = createId();
 const PAGE_A = createId() as AgentPageId;
 const PAGE_B = createId() as AgentPageId;
@@ -261,8 +272,25 @@ async function startPlane({ isPublic = () => true, wrapAudit = (r: AgentAccountA
     now: () => Date.now(),
     rotationGraceMs: 300_000,
   });
+  const browserSessions = createBrowserSessionExecutor({
+    store,
+    provisioner,
+    accounts: createAgentAccountRepository({ db }),
+    grantGate: createGrantGate({ replayStore: createReplayStoreRepository({ db }) }),
+    audited: createAuditedExecutor({ auditRepository: wrapAudit(createAgentAccountAuditRepository({ appendPath: createSecurityAuditRepository({ db }) })), hash: sha3 }),
+    planeScope: (ref) => metadata.read(ref).then((facts) => facts?.scope ?? null),
+    usage,
+    captureKey: deriveCaptureKey(CAPTURE_SECRET),
+    issuerPublicKey: keyring.current.publicKey,
+    presenterKeyId: PRESENTER,
+    verify: verifyEd25519,
+    hash: sha3,
+    sha256,
+    now: () => Date.now(),
+    rotationGraceMs: 300_000,
+  });
   const server = createHttpServer(
-    createPlaneRequestHandler({ secret: SECRET, store, usage, oauth: { endpoints, clientFor, network }, ssh: { client: sshClient, executor: sshExecutor }, browser: { executor: browserFill }, provisioner, executor, hmac: (key, text) => createHmac('sha256', key).update(text).digest('hex'), sha256: (bytes) => createHash('sha256').update(bytes).digest('hex'), now: () => Date.now() }),
+    createPlaneRequestHandler({ secret: SECRET, store, usage, oauth: { endpoints, clientFor, network }, ssh: { client: sshClient, executor: sshExecutor }, browser: { executor: browserFill, sessions: browserSessions }, provisioner, executor, hmac: (key, text) => createHmac('sha256', key).update(text).digest('hex'), sha256: (bytes) => createHash('sha256').update(bytes).digest('hex'), now: () => Date.now() }),
   );
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
   planes.push(server);
@@ -345,6 +373,7 @@ describe.skipIf(!ADMIN_TOKEN)('adversarial: the G2 thin slice end to end (real p
     await db.insert(users).values([
       { id: OWNER, name: 'owner', email: `${OWNER}@example.test` },
       { id: VIEWER, name: 'viewer', email: `${VIEWER}@example.test` },
+      { id: EDITOR, name: 'editor', email: `${EDITOR}@example.test` },
     ]);
     await db.insert(drives).values({ id: DRIVE, name: 'd', slug: DRIVE, ownerId: OWNER });
     await db.insert(pages).values([
@@ -352,6 +381,8 @@ describe.skipIf(!ADMIN_TOKEN)('adversarial: the G2 thin slice end to end (real p
       { id: PAGE_B, title: 'agent b', type: 'AI_CHAT', driveId: DRIVE, position: 1 },
     ]);
     await db.insert(pagePermissions).values({ pageId: PAGE_A, userId: VIEWER, canView: true, canEdit: false, canShare: false, canDelete: false });
+    await db.insert(driveMembers).values({ driveId: DRIVE, userId: EDITOR, role: 'ADMIN', acceptedAt: new Date() });
+    await db.insert(pagePermissions).values({ pageId: PAGE_A, userId: EDITOR, canView: true, canEdit: true, canShare: false, canDelete: false });
   }, 120_000);
 
   afterAll(async () => {
@@ -360,6 +391,7 @@ describe.skipIf(!ADMIN_TOKEN)('adversarial: the G2 thin slice end to end (real p
     sshServer?.close();
     await db.delete(users).where(eq(users.id, OWNER));
     await db.delete(users).where(eq(users.id, VIEWER));
+    await db.delete(users).where(eq(users.id, EDITOR));
     await metadataPool?.end();
     if (certDir) rmSync(certDir, { recursive: true, force: true });
   });
@@ -1314,8 +1346,274 @@ describe.skipIf(!ADMIN_TOKEN)('adversarial: the G2 thin slice end to end (real p
     expect({ created: created.ok && created.account.ready, used: used.ok ? used.response.status : used.reason }).toEqual({ created: true, used: 200 });
   }, 60_000);
 
-  it('given every model-visible value this slice produced above, should never contain the canary key or the website login password', () => {
-    const actual = { surfaces: modelVisible.length > 10, leaks: modelVisible.filter((text) => text.includes(CANARY) || text.includes(PASSWORD_CANARY)).length };
+  // ── Saved sign-ins (slice 4c) ────────────────────────────────────────────────────────────────────────────────
+  /** What the browser held after signing in: the shop's cookies and storage, an identity provider's and a tracker's. */
+  const signedInState = (): BrowserStorageState => ({
+    cookies: [
+      { name: 'sid', value: SESSION_CANARY, domain: 'shop.e2e-login.example', path: '/', expires: -1, httpOnly: true, secure: true, sameSite: 'Lax' },
+      { name: 'remember', value: `remember_${SESSION_CANARY}`, domain: '.e2e-login.example', path: '/', expires: Math.floor(Date.now() / 1000) + 86_400, httpOnly: true, secure: true, sameSite: 'Lax' },
+      { name: 'idp', value: `idp_${SESSION_CANARY}`, domain: 'idp.e2e-other.example', path: '/', expires: -1, httpOnly: true, secure: true, sameSite: 'None' },
+      { name: 'track', value: 'tracker-0123456789', domain: '.e2e-evil.example', path: '/', expires: -1, httpOnly: false, secure: true, sameSite: 'None' },
+    ],
+    origins: [
+      { origin: 'https://shop.e2e-login.example', localStorage: [{ name: 'jwt', value: `jwt_${SESSION_CANARY}` }] },
+      { origin: 'https://idp.e2e-other.example', localStorage: [{ name: 'k', value: 'v' }] },
+    ],
+  });
+
+  /** A website login, signed in once (stepped-up approval → the worker opened the sealed login), as the worker saw it. */
+  async function signedInLogin(authority: AccountAuthority, as: UserId = OWNER) {
+    const created = await authority.createPasswordAccount({ actor: credentialActor(OWNER, null), owner: { kind: 'agent_page', agentPageId: PAGE_A }, input: loginInput() });
+    if (!created.ok) throw new Error(created.reason);
+    const id = created.account.id;
+    const key = workerKey();
+    const c = caller({ actorUserId: as, actingHumanUserId: as });
+    const login = () => authority.requestBrowserLogin({ ...asHuman(c), accountId: id, origin: 'https://shop.e2e-login.example', prepareSeal: async () => key.key });
+    const asked = await login();
+    if (asked.ok || asked.reason !== 'approval_required') throw new Error(JSON.stringify(asked));
+    await authority.approveRequest({ actor: credentialActor(as, null), sessionId: 'sess_e2e', accountId: id, requestDigest: asked.digest, stepUp: { challengeId: `e2e_${randomBytes(4).toString('hex')}` } });
+    const sealed = await login();
+    if (!sealed.ok) throw new Error(JSON.stringify(sealed));
+    const fill = openFill({ sealed: sealed.sealed, fillId: key.key.fillId, publicKey: key.key.publicKey, privateKey: key.privateKey });
+    if (fill === null) throw new Error('fill did not open');
+    return { id, fill, caller: c };
+  }
+
+  /** The worker's capture: its signed-in state for the login's PLANE-sealed sites, for the person the login was typed for. */
+  const captureFor =
+    (fill: { readonly forUserId: string; readonly allowedOrigins: readonly string[] }, state: BrowserStorageState = signedInState()) =>
+    async ({ accountId, captureKey }: { readonly accountId: string; readonly captureKey: { readonly keyId: string; readonly publicKey: string } }) =>
+      sealSessionCapture({ to: captureKey, payload: { accountId, forUserId: fill.forUserId, allowedOrigins: fill.allowedOrigins, state, capturedAt: Date.now() } });
+
+  const restoreAs = (authority: AccountAuthority, loginAccountId: string, c: ReturnType<typeof caller>, key = workerKey()) =>
+    authority.requestSessionRestore({ ...asHuman(c), loginAccountId, origin: 'https://shop.e2e-login.example', prepareSeal: async () => key.key }).then((result) => ({ result, key }));
+
+  it('given an approved login, should save its signed-in state in the plane only — the sites’ cookies only — and show "signed in until" on the login, never the session as an account', async () => {
+    const authority = authorityOver(await startPlane());
+    const { id, fill, caller: c } = await signedInLogin(authority);
+    const before = Date.now();
+    const saved = seen(await authority.saveBrowserSession({ ...asHuman(c), loginAccountId: id, capture: captureFor(fill) }));
+    if (!saved.ok) throw new Error(saved.reason);
+    const [row] = await db.select().from(agentAccounts).where(eq(agentAccounts.id, saved.sessionAccountId));
+    const listed = seen(await authority.listAccounts({ actor: credentialActor(OWNER, null), owner: { kind: 'agent_page', agentPageId: PAGE_A } }));
+    const login = listed?.find((account) => account.id === id);
+    const days = (until: number | null | undefined) => (until == null ? null : Math.round((until - before) / 86_400_000));
+    expect({
+      row: { kind: row!.kind, format: row!.sessionFormat, login: row!.loginAccountId === id, person: row!.sessionUserId, ready: row!.credentialVersion > 0, holdsCookie: JSON.stringify(row).includes(SESSION_CANARY) },
+      signedInDays: days(login?.signedInUntil),
+      sessionListed: listed?.some((account) => account.id === saved.sessionAccountId),
+      savedDays: days(saved.expiresAt),
+    }).toEqual({ row: { kind: 'session', format: 'storage-state-v1', login: true, person: OWNER, ready: true, holdsCookie: false }, signedInDays: 7, sessionListed: false, savedDays: 7 });
+  }, 120_000);
+
+  it('given a saved sign-in, should ask once (no passkey) to reuse it, then hand the worker ONLY the sites’ cookies and storage, sealed to its one-time key', async () => {
+    const authority = authorityOver(await startPlane());
+    const { id, fill, caller: c } = await signedInLogin(authority);
+    const saved = await authority.saveBrowserSession({ ...asHuman(c), loginAccountId: id, capture: captureFor(fill) });
+    if (!saved.ok) throw new Error(saved.reason);
+    const asked = seen((await restoreAs(authority, id, c)).result);
+    if (asked.ok || asked.reason !== 'approval_required') throw new Error(JSON.stringify(asked));
+    await authority.approveRequest({ actor: credentialActor(OWNER, null), sessionId: 'sess_e2e', accountId: asked.sessionAccountId, requestDigest: asked.digest });
+    const { result: restored, key } = await restoreAs(authority, id, c);
+    seen(restored);
+    if (!restored.ok) throw new Error(JSON.stringify(restored));
+    const opened = openSessionRestore({ sealed: restored.sealed, fillId: key.key.fillId, publicKey: key.key.publicKey, privateKey: key.privateKey });
+    const again = seen((await restoreAs(authority, id, c)).result);
+    expect({
+      asked: { stepUp: asked.stepUp, headline: asked.subject.headline, login: asked.subject.login, operation: asked.subject.operation },
+      cookies: opened?.state.cookies.map((cookie) => cookie.domain),
+      origins: opened?.state.origins.map((entry) => entry.origin),
+      forUserId: opened?.forUserId,
+      sealedHidesCookie: !JSON.stringify(restored).includes(SESSION_CANARY),
+      otherWorkerOpens: openSessionRestore({ sealed: restored.sealed, fillId: restored.fillId, publicKey: workerKey().key.publicKey, privateKey: workerKey().privateKey }),
+      again: again.ok ? 'sealed' : again.reason,
+    }).toEqual({
+      asked: { stepUp: false, headline: 'Use the saved sign-in to shop.e2e-login.example as agent@e2e-login.example', login: { site: 'shop.e2e-login.example', username: 'agent@e2e-login.example', saved: true }, operation: asked.subject.operation },
+      cookies: ['shop.e2e-login.example', '.e2e-login.example'],
+      origins: ['https://shop.e2e-login.example'],
+      forUserId: OWNER,
+      sealedHidesCookie: true,
+      otherWorkerOpens: null,
+      again: 'approval_required',
+    });
+  }, 120_000);
+
+  it('given another person’s turn on the same agent, should never restore someone else’s saved sign-in — not by the authority, not by a forged grant at the plane', async () => {
+    const plane = await startPlane();
+    const authority = authorityOver(plane);
+    const { id, fill, caller: c } = await signedInLogin(authority);
+    const saved = await authority.saveBrowserSession({ ...asHuman(c), loginAccountId: id, capture: captureFor(fill) });
+    if (!saved.ok) throw new Error(saved.reason);
+    const editorTurn = caller({ actorUserId: EDITOR, actingHumanUserId: EDITOR, sessionId: 'sess_editor' as SessionId });
+    const viaAuthority = seen((await restoreAs(authority, id, editorTurn)).result);
+    // The editor cannot approve the owner's saved sign-in either.
+    const asked = (await restoreAs(authority, id, c)).result;
+    if (asked.ok || asked.reason !== 'approval_required') throw new Error(JSON.stringify(asked));
+    const editorApproves = await authority.approveRequest({ actor: credentialActor(EDITOR, null), sessionId: 'sess_editor', accountId: asked.sessionAccountId, requestDigest: asked.digest });
+    // A compromised authority signs a restore grant for the editor's run over the owner's saved sign-in.
+    const [row] = await db.select().from(agentAccounts).where(eq(agentAccounts.id, saved.sessionAccountId));
+    const forged = authorizeSessionRestore({
+      caller: editorTurn,
+      account: { ...row!, sessionUserId: EDITOR },
+      facts: { humanDriveRole: 'ADMIN', agentPagePermission: 'edit', agentBoundToAccount: false, boundAgentPageIds: [], delegation: { kind: 'live_session' }, ceilingAdmitsAccount: true },
+      origin: 'https://shop.e2e-login.example',
+      sha256,
+      approvals: [],
+      usage: { usesThisHour: 0, bytesOutThisHour: 0, concurrent: 0 },
+      presenter: { keyId: PRESENTER, channel: 'browser-worker' },
+      now: Date.now(),
+      grantId: `g_${randomBytes(6).toString('hex')}` as never,
+      nonce: `n_${randomBytes(6).toString('hex')}` as never,
+      ttlMs: 60_000,
+      hash: sha3,
+    });
+    if (forged.ok || forged.reason !== 'approval_required') throw new Error(JSON.stringify(forged));
+    // Approve it outright in the DB, as a compromised authority could.
+    const repo = createAgentAccountRepository({ db });
+    const approvalId = await repo.insertApproval({ accountId: row!.id, requestDigest: forged.digest, approvedByUserId: EDITOR, approvedViaSessionId: 'sess_editor', stepUpChallengeId: null, expiresAt: Date.now() + 60_000 });
+    const approved = authorizeSessionRestore({
+      caller: editorTurn,
+      account: { ...row!, sessionUserId: EDITOR },
+      facts: { humanDriveRole: 'ADMIN', agentPagePermission: 'edit', agentBoundToAccount: false, boundAgentPageIds: [], delegation: { kind: 'live_session' }, ceilingAdmitsAccount: true },
+      origin: 'https://shop.e2e-login.example',
+      sha256,
+      approvals: await createAgentAccountRepository({ db }).openApprovals({ accountId: row!.id, now: Date.now() }),
+      usage: { usesThisHour: 0, bytesOutThisHour: 0, concurrent: 0 },
+      presenter: { keyId: PRESENTER, channel: 'browser-worker' },
+      now: Date.now(),
+      grantId: `g_${randomBytes(6).toString('hex')}` as never,
+      nonce: `n_${randomBytes(6).toString('hex')}` as never,
+      ttlMs: 60_000,
+      hash: sha3,
+    });
+    if (!approved.ok) throw new Error(JSON.stringify(approved));
+    // …and spends the approval on that grant, exactly as it would for a real restore.
+    await repo.consumeApproval({ approvalId, grantId: approved.grant.grantId, now: Date.now() });
+    const key = workerKey();
+    const atPlane = seen(
+      await plane.browserRestore({
+        grant: approved.grant,
+        signature: signGrant({ grant: approved.grant, key: keyring.current }),
+        origin: approved.canonical.origin,
+        sealTo: key.key,
+        run: { human: approved.grant.human, agentPageId: approved.grant.agentPageId, conversationId: approved.grant.conversationId, runId: approved.grant.runId },
+      }),
+    );
+    expect({ viaAuthority: viaAuthority.ok ? 'sealed' : viaAuthority.reason, editorApproves: editorApproves.ok ? 'approved' : editorApproves.reason, atPlane: atPlane.ok ? 'sealed' : atPlane.reason }).toEqual({
+      viaAuthority: 'no_saved_session',
+      editorApproves: 'account_unavailable',
+      atPlane: 'credential_unavailable',
+    });
+  }, 120_000);
+
+  it('given a grant forged for the HTTP executor over a saved sign-in (sessionHttp off), should be refused by the plane and send nothing upstream', async () => {
+    const plane = await startPlane();
+    const authority = authorityOver(plane);
+    const { id, fill, caller: c } = await signedInLogin(authority);
+    const saved = await authority.saveBrowserSession({ ...asHuman(c), loginAccountId: id, capture: captureFor(fill) });
+    if (!saved.ok) throw new Error(saved.reason);
+    const [row] = await db.select().from(agentAccounts).where(eq(agentAccounts.id, saved.sessionAccountId));
+    const asApiKey = authorize({
+      caller: caller(),
+      account: { ...row!, kind: 'api_key', approvalPolicy: { scope: { origins: [...row!.allowedOrigins], operations: [{ class: 'unknown', name: 'generic_request' }], resources: [] }, trigger: 'irreversible_only', duration: null, limits: { maxUsesPerHour: 10, maxBytesOut: 1_000_000, maxConcurrent: 2 }, approver: OWNER } },
+      facts: { humanDriveRole: 'OWNER', agentPagePermission: 'edit', agentBoundToAccount: false, boundAgentPageIds: [], delegation: { kind: 'live_session' }, ceilingAdmitsAccount: true },
+      request: get('https://shop.e2e-login.example/'),
+      registry: [],
+      approvals: [],
+      usage: { usesThisHour: 0, bytesOutThisHour: 0, concurrent: 0 },
+      presenter: { keyId: PRESENTER, channel: 'http-executor' },
+      now: Date.now(),
+      grantId: `g_${randomBytes(6).toString('hex')}` as never,
+      nonce: `n_${randomBytes(6).toString('hex')}` as never,
+      ttlMs: 60_000,
+      hash: sha3,
+    });
+    const viaAuthority = seen(await authority.requestOperation({ ...asHuman(caller()), accountId: saved.sessionAccountId, request: get('https://shop.e2e-login.example/') }));
+    const hitsBefore = upstreamHits.length;
+    const executed = asApiKey.ok
+      ? seen(await plane.execute({ grant: { ...asApiKey.grant, accountKind: 'session' as const }, signature: signGrant({ grant: { ...asApiKey.grant, accountKind: 'session' as const }, key: keyring.current }), request: { method: 'GET', url: 'https://shop.e2e-login.example/', headers: { accept: 'application/json' }, bodyBase64: '' }, run: { human: asApiKey.grant.human, agentPageId: asApiKey.grant.agentPageId, conversationId: asApiKey.grant.conversationId, runId: asApiKey.grant.runId } }))
+      : asApiKey;
+    expect({ viaAuthority: viaAuthority.ok ? 'ran' : viaAuthority.reason, executed: executed.ok ? 'ran' : executed.reason, upstream: upstreamHits.length - hitsBefore }).toEqual({ viaAuthority: 'kind_not_supported', executed: 'refused', upstream: 0 });
+  }, 120_000);
+
+  it('given "reuse without asking", should need a passkey to turn it on, sign everyone out, then reuse the next saved sign-in by the standing approval (never the password)', async () => {
+    const authority = authorityOver(await startPlane());
+    const owner = credentialActor(OWNER, null);
+    const { id, fill, caller: c } = await signedInLogin(authority);
+    const first = await authority.saveBrowserSession({ ...asHuman(c), loginAccountId: id, capture: captureFor(fill) });
+    if (!first.ok) throw new Error(first.reason);
+    const policy = { maxAgeDays: 3, reuseWithoutAsking: true, allowScheduled: false };
+    const noPasskey = await authority.updateSessionPolicy({ actor: owner, accountId: id, policy, stepUp: null });
+    const withPasskey = await authority.updateSessionPolicy({ actor: owner, accountId: id, policy, stepUp: { challengeId: `e2e_${randomBytes(4).toString('hex')}` } });
+    const afterChange = (await restoreAs(authority, id, c)).result;
+    const second = await authority.saveBrowserSession({ ...asHuman(c), loginAccountId: id, capture: captureFor(fill) });
+    if (!second.ok) throw new Error(second.reason);
+    const { result: reused } = await restoreAs(authority, id, c);
+    seen(reused);
+    const [firstRow] = await db.select().from(agentAccounts).where(eq(agentAccounts.id, first.sessionAccountId));
+    expect({
+      noPasskey: noPasskey.ok ? 'changed' : noPasskey.reason,
+      withPasskey: withPasskey.ok ? withPasskey.settings.sessionPolicy : withPasskey.reason,
+      afterChange: afterChange.ok ? 'sealed' : afterChange.reason,
+      firstRevoked: firstRow!.status,
+      secondDays: Math.round((second.expiresAt - Date.now()) / 86_400_000),
+      reused: reused.ok ? 'sealed' : reused.reason,
+    }).toEqual({ noPasskey: 'step_up_required', withPasskey: policy, afterChange: 'no_saved_session', firstRevoked: 'revoked', secondDays: 3, reused: 'sealed' });
+  }, 120_000);
+
+  it('given a new sign-in, a sign-out or the login revoked, should keep one saved sign-in per person, and end it — the plane refusing it too', async () => {
+    const plane = await startPlane();
+    const authority = authorityOver(plane);
+    const owner = credentialActor(OWNER, null);
+    const { id, fill, caller: c } = await signedInLogin(authority);
+    const first = await authority.saveBrowserSession({ ...asHuman(c), loginAccountId: id, capture: captureFor(fill) });
+    const second = await authority.saveBrowserSession({ ...asHuman(c), loginAccountId: id, capture: captureFor(fill) });
+    if (!first.ok || !second.ok) throw new Error('save refused');
+    const statusOf = async (accountId: string) => (await db.select().from(agentAccounts).where(eq(agentAccounts.id, accountId)))[0]!.status;
+    const firstAfterSecond = await statusOf(first.sessionAccountId);
+    const signedOut = await authority.signOutSession({ actor: owner, loginAccountId: id });
+    const afterSignOut = { status: await statusOf(second.sessionAccountId), restore: (await restoreAs(authority, id, c)).result };
+    const third = await authority.saveBrowserSession({ ...asHuman(c), loginAccountId: id, capture: captureFor(fill) });
+    if (!third.ok) throw new Error(third.reason);
+    const revoked = await authority.revokeAccount({ actor: owner, accountId: id });
+    const [thirdRow] = await db.select().from(agentAccounts).where(eq(agentAccounts.id, third.sessionAccountId));
+    const described = await plane.describe({ ref: { tenantId: thirdRow!.tenantId, accountId: thirdRow!.id, kind: 'session' } });
+    const listed = await authority.listAccounts({ actor: owner, owner: { kind: 'agent_page', agentPageId: PAGE_A } });
+    expect({
+      firstAfterSecond,
+      signedOut: signedOut.ok ? signedOut.signedOut : signedOut.reason,
+      afterSignOut: { status: afterSignOut.status, restore: afterSignOut.restore.ok ? 'sealed' : afterSignOut.restore.reason },
+      revoked: revoked.ok ? revoked.account.status : revoked.reason,
+      thirdRow: thirdRow!.status,
+      planeRevoked: described.ok ? described.revoked : described.reason,
+      signedInUntil: listed?.find((account) => account.id === id)?.signedInUntil ?? null,
+    }).toEqual({ firstAfterSecond: 'revoked', signedOut: 1, afterSignOut: { status: 'revoked', restore: 'no_saved_session' }, revoked: 'revoked', thirdRow: 'revoked', planeRevoked: true, signedInUntil: null });
+  }, 150_000);
+
+  it('given a capture sealed for another account, cookies for no site of the login, or a login set to keep none, should store nothing', async () => {
+    const plane = await startPlane();
+    const authority = authorityOver(plane);
+    const owner = credentialActor(OWNER, null);
+    const { id, fill, caller: c } = await signedInLogin(authority);
+    const misaddressed = await authority.saveBrowserSession({
+      ...asHuman(c),
+      loginAccountId: id,
+      capture: async ({ captureKey }) => sealSessionCapture({ to: captureKey, payload: { accountId: 'acct_someone_else_0123456', forUserId: OWNER, allowedOrigins: fill.allowedOrigins, state: signedInState(), capturedAt: Date.now() } }),
+    });
+    const offSite = await authority.saveBrowserSession({ ...asHuman(c), loginAccountId: id, capture: captureFor({ forUserId: OWNER, allowedOrigins: ['https://idp.e2e-other.example:443'] }) });
+    await authority.updateSessionPolicy({ actor: owner, accountId: id, policy: { maxAgeDays: 0, reuseWithoutAsking: false, allowScheduled: false }, stepUp: null });
+    const keepsNone = await authority.saveBrowserSession({ ...asHuman(c), loginAccountId: id, capture: captureFor(fill) });
+    const sessions = await db.select().from(agentAccounts).where(eq(agentAccounts.loginAccountId, id));
+    expect({ misaddressed: misaddressed.ok ? 'saved' : misaddressed.reason, offSite: offSite.ok ? 'saved' : offSite.reason, keepsNone: keepsNone.ok ? 'saved' : keepsNone.reason, rows: sessions.length }).toEqual({
+      misaddressed: 'store_refused',
+      offSite: 'store_refused',
+      keepsNone: 'not_saved',
+      rows: 0,
+    });
+  }, 120_000);
+
+  it('given every model-visible value this slice produced above, should never contain the canary key, the website login password or a saved session cookie', () => {
+    const actual = { surfaces: modelVisible.length > 10, leaks: modelVisible.filter((text) => text.includes(CANARY) || text.includes(PASSWORD_CANARY) || text.includes(SESSION_CANARY)).length };
     const expected = { surfaces: true, leaks: 0 };
     expect(actual).toEqual(expected);
   });

@@ -74,6 +74,8 @@ import type { AccessActor } from '../permissions/access-actor';
 import { signGrant } from './sign-grant';
 import { settleFirstPut } from './settle-first-put';
 import { renderApprovalSubject } from './render-approval-subject';
+import { createSavedSessions, isSavedSessionRow, type SavedSessions } from './saved-session-authority';
+import { decideSessionPolicyEdit, sessionPolicyOf, type SessionPolicy, type SessionPolicyEditVerdict } from './password/session-policy';
 
 /** How long a human's allow-once decision stays redeemable. */
 const APPROVAL_TTL_MS = 10 * 60_000;
@@ -121,6 +123,8 @@ export type AccountSettings = {
   readonly autoApprove: { readonly enabled: true; readonly maxUsesPerHour: number; readonly until: number | null; readonly classes: readonly ('read' | 'write')[] } | null;
   /** Uses in the policy's rolling hour, from the plane's ledger; null when it could not be read. */
   readonly usesThisHour: number | null;
+  /** A website login's saved-sign-in settings (slice 4c); null for every other kind. */
+  readonly sessionPolicy: SessionPolicy | null;
   readonly bindings: readonly AccountBindingSummary[];
   readonly delegations: readonly AccountDelegationSummary[];
   /** Only the owner of a user-owned account can attach it to agents. */
@@ -152,7 +156,7 @@ export type AccountChangeRefusal =
         | 'delegation_unavailable';
     };
 
-export type AccountChangeResult = { readonly ok: true; readonly settings: AccountSettings } | AccountChangeRefusal;
+export type AccountChangeResult = { readonly ok: true; readonly settings: AccountSettings } | AccountChangeRefusal | Extract<SessionPolicyEditVerdict, { readonly ok: false }>;
 
 export type OAuthEnrollmentRefusal =
   | Extract<GoogleEnrollmentVerdict, { readonly ok: false }>
@@ -175,7 +179,9 @@ export type BrowserLoginResult =
   | Extract<BrowserFillResult, { readonly ok: false }>
   | { readonly ok: false; readonly reason: 'plane_unavailable' };
 
-export type AccountAuthority = {
+export type AccountAuthority = Pick<SavedSessions, 'saveBrowserSession' | 'requestSessionRestore' | 'signOutSession'> & {
+  /** A website login's saved-sign-in settings. Widening (longer, reuse without asking, scheduled runs) needs step-up; any change signs everyone out. */
+  readonly updateSessionPolicy: (input: { readonly actor: AccessActor; readonly accountId: string; readonly policy: SessionPolicy; readonly stepUp: StepUpProof | null }) => Promise<AccountChangeResult>;
   readonly createAccount: (input: { readonly actor: AccessActor; readonly owner: AccountOwnerTarget; readonly input: CreateAccountInput }) => Promise<CreateAccountResult>;
   /** `allowedDriveIds`: the caller's credential ceiling (`[]` = none); accounts outside it are not listed. */
   readonly listAccounts: (input: { readonly actor: AccessActor; readonly owner: AccountOwnerTarget; readonly allowedDriveIds?: readonly string[] }) => Promise<readonly SafeAccount[] | null>;
@@ -315,6 +321,46 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
     return { ...access, use: access.use && pagePermissionSuffices(row, { agentPageId }, { agentPagePermission: permission }) };
   }
 
+  /** Revoke one account (no cascade). */
+  async function revokeOne({ actor, accountId }: { readonly actor: AccessActor; readonly accountId: string }): Promise<{ readonly ok: true; readonly account: SafeAccount } | { readonly ok: false; readonly reason: 'account_unavailable' | 'plane_unavailable' }> {
+    const row = await deps.accounts.find(accountId);
+    if (row === null || !(await accessOf(row, actor)).manage) return { ok: false, reason: 'account_unavailable' };
+    const ref = refOf(row);
+    if (row.credentialVersion === 0) {
+      // A not-ready account: its first put may not have committed yet, or committed without a plane record to
+      // revoke (second review MED-1). Mark the row revoked FIRST, then erase outright: a put that commits after this
+      // erase is erased by the creation itself (`settleFirstPut` re-reads the row and sees it revoked).
+      const marked = await deps.accounts.markRevoked({ id: row.id, at: deps.now() });
+      if (marked === null) return { ok: false, reason: 'account_unavailable' };
+      const erased = await deps.plane.delete({ ref });
+      if (erased.ok || erased.reason === 'not_found') return { ok: true, account: toSafeAccount({ row: marked }) };
+      // Revoked and unusable already. A put may have committed meanwhile: broker-deny the ref at the plane too (so the
+      // plane refuses it on its own, whatever the main DB says), then leave the erase durably pending for the sweep.
+      await deps.plane.revoke({ ref }).catch(() => undefined);
+      await deps.accounts.markErasePending({ id: row.id, at: deps.now() });
+      const pending = await deps.accounts.find(row.id);
+      return { ok: true, account: toSafeAccount({ row: pending ?? marked }) };
+    }
+    const done = await deps.plane.revoke({ ref });
+    if (!done.ok && done.reason !== 'not_found') return { ok: false, reason: 'plane_unavailable' };
+    const marked = await deps.accounts.markRevoked({ id: row.id, at: deps.now() });
+    return marked === null ? { ok: false, reason: 'account_unavailable' } : { ok: true, account: toSafeAccount({ row: marked }) };
+  }
+
+  const sessions = createSavedSessions({
+    accounts: deps.accounts,
+    facts: deps.facts,
+    plane: deps.plane,
+    authorityKey: deps.authorityKey,
+    presenterKeyId: deps.presenterKeyId,
+    hash: deps.hash,
+    sha256: deps.sha256,
+    now: deps.now,
+    newId,
+    grantTtlMs: GRANT_TTL_MS,
+    accessOf,
+  });
+
   async function ownerRefFor(owner: AccountOwnerTarget, actorUserId: UserId): Promise<AccountOwnerRef | null> {
     if (owner.kind === 'user') return { kind: 'user', userId: actorUserId };
     const driveId = await deps.facts.pageDrive(owner.agentPageId);
@@ -332,6 +378,7 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
       account: toSafeAccount({ row }),
       autoApprove: autoApproveOf(row.approvalPolicy),
       usesThisHour: usage !== null && usage.ok ? usage.usesThisHour : null,
+      sessionPolicy: row.kind === 'password' ? sessionPolicyOf(row.sessionPolicy) : null,
       bindings,
       delegations,
       canBind: row.ownerKind === 'user',
@@ -341,7 +388,8 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
   /** The row, when the actor may change it (`grant`) and it is live; null otherwise. */
   async function changeable(accountId: string, actor: AccessActor): Promise<AgentAccountRecord | null> {
     const row = await deps.accounts.find(accountId);
-    if (row === null || row.status !== 'active' || row.credentialVersion < 1) return null;
+    // A saved sign-in is changed only through its login (settings, sign out, revoke): never edited, bound or delegated itself.
+    if (row === null || row.status !== 'active' || row.credentialVersion < 1 || isSavedSessionRow(row)) return null;
     return (await accessOf(row, actor)).grant ? row : null;
   }
 
@@ -489,8 +537,11 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
 
     async listAccounts({ actor, owner, allowedDriveIds = [] }) {
       const actorUserId = actor.userId as UserId;
-      const withinCeiling = (row: AgentAccountRecord) => isDriveWithinCredentialScope(allowedDriveIds, row.ownerDriveId);
-      if (owner.kind === 'user') return (await deps.accounts.listForUser(actorUserId)).filter(withinCeiling).map((row) => toSafeAccount({ row }));
+      // Saved sign-ins are never listed as accounts: they show on their login as "Signed in until …" (the viewer's own).
+      const withinCeiling = (row: AgentAccountRecord) => isDriveWithinCredentialScope(allowedDriveIds, row.ownerDriveId) && !isSavedSessionRow(row);
+      const safe = (rows: readonly AgentAccountRecord[]) =>
+        Promise.all(rows.map(async (row) => toSafeAccount({ row, signedInUntil: row.kind === 'password' && row.status === 'active' ? await sessions.signedInUntil({ loginAccountId: row.id, userId: actorUserId }) : null })));
+      if (owner.kind === 'user') return safe((await deps.accounts.listForUser(actorUserId)).filter(withinCeiling));
       // Decided from the caller's standing on the page BEFORE any row is read, so a refusal says nothing about
       // whether the page has accounts (review LOW-2).
       const driveId = await deps.facts.pageDrive(owner.agentPageId);
@@ -502,32 +553,32 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
       const owned = (await deps.accounts.listForAgentPage(owner.agentPageId)).filter((row) => row.ownerDriveId === driveId && withinCeiling(row));
       // The viewer's OWN accounts attached to this agent — never anyone else's (a binding does not share an account).
       const attached = (await deps.accounts.listBoundForUserOnPage({ agentPageId: owner.agentPageId, userId: actorUserId })).filter(withinCeiling);
-      return [...owned, ...attached].map((row) => toSafeAccount({ row }));
+      return safe([...owned, ...attached]);
+    },
+
+    saveBrowserSession: sessions.saveBrowserSession,
+    requestSessionRestore: sessions.requestSessionRestore,
+    signOutSession: sessions.signOutSession,
+
+    async updateSessionPolicy({ actor, accountId, policy, stepUp }) {
+      return serialized(accountId, actor, async (row) => {
+        if (row.kind !== 'password') return refused('account_unavailable');
+        const verdict = decideSessionPolicyEdit({ current: sessionPolicyOf(row.sessionPolicy), next: policy });
+        if (!verdict.ok) return verdict;
+        if (verdict.widens && stepUp === null) return refused('step_up_required');
+        await deps.accounts.setSessionPolicy({ id: row.id, policy: verdict.policy, at: deps.now() });
+        // Saved sign-ins carry the terms they were saved under: any change signs everyone out.
+        await sessions.revokeSessionsOfLogin({ loginAccountId: row.id });
+        const updated = await deps.accounts.find(row.id);
+        return { ok: true, settings: await settingsOf(updated ?? row) };
+      });
     },
 
     async revokeAccount({ actor, accountId }) {
-      const row = await deps.accounts.find(accountId);
-      if (row === null || !(await accessOf(row, actor)).manage) return { ok: false, reason: 'account_unavailable' };
-      const ref = refOf(row);
-      if (row.credentialVersion === 0) {
-        // A not-ready account: its first put may not have committed yet, or committed without a plane record to
-        // revoke (second review MED-1). Mark the row revoked FIRST, then erase outright: a put that commits after this
-        // erase is erased by the creation itself (`settleFirstPut` re-reads the row and sees it revoked).
-        const marked = await deps.accounts.markRevoked({ id: row.id, at: deps.now() });
-        if (marked === null) return { ok: false, reason: 'account_unavailable' };
-        const erased = await deps.plane.delete({ ref });
-        if (erased.ok || erased.reason === 'not_found') return { ok: true, account: toSafeAccount({ row: marked }) };
-        // Revoked and unusable already. A put may have committed meanwhile: broker-deny the ref at the plane too (so the
-        // plane refuses it on its own, whatever the main DB says), then leave the erase durably pending for the sweep.
-        await deps.plane.revoke({ ref }).catch(() => undefined);
-        await deps.accounts.markErasePending({ id: row.id, at: deps.now() });
-        const pending = await deps.accounts.find(row.id);
-        return { ok: true, account: toSafeAccount({ row: pending ?? marked }) };
-      }
-      const done = await deps.plane.revoke({ ref });
-      if (!done.ok && done.reason !== 'not_found') return { ok: false, reason: 'plane_unavailable' };
-      const marked = await deps.accounts.markRevoked({ id: row.id, at: deps.now() });
-      return marked === null ? { ok: false, reason: 'account_unavailable' } : { ok: true, account: toSafeAccount({ row: marked }) };
+      const result = await revokeOne({ actor, accountId });
+      // Revoking a website login revokes every saved sign-in it left (unusable already: a restore needs a live login).
+      if (result.ok && result.account.kind === 'password') await sessions.revokeSessionsOfLogin({ loginAccountId: result.account.id });
+      return result;
     },
 
     async requestOperation({ actor, caller, accountId, request }) {
@@ -590,6 +641,8 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
       const actorUserId = actor.userId as UserId;
       const row = await deps.accounts.find(accountId);
       if (row === null || !(await accessOf(row, actor)).use) return { ok: false, reason: 'account_unavailable' };
+      // A saved sign-in is one person's: only they approve its reuse.
+      if (isSavedSessionRow(row) && row.sessionUserId !== actorUserId) return { ok: false, reason: 'account_unavailable' };
       const expiresAt = deps.now() + APPROVAL_TTL_MS;
       const approvalId = await deps.accounts.insertApproval({ accountId: row.id, requestDigest: requestDigest as RequestDigest, approvedByUserId: actorUserId, approvedViaSessionId: sessionId, stepUpChallengeId: stepUp?.challengeId ?? null, expiresAt });
       return { ok: true, approvalId, expiresAt };
@@ -826,7 +879,7 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
 
     async describeAccount({ actor, accountId }) {
       const row = await deps.accounts.find(accountId);
-      if (row === null || !(await accessOf(row, actor)).manage) return refused('account_unavailable');
+      if (row === null || isSavedSessionRow(row) || !(await accessOf(row, actor)).manage) return refused('account_unavailable');
       return { ok: true, settings: await settingsOf(row) };
     },
 
@@ -845,7 +898,10 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
       const rebound = await rebindTo({ row, next, boundAgentPageIds: bound, actor, stepUp });
       if (!rebound.ok) return rebound;
       const updated = await recordScope(row, next, rebound.policyVersion);
-      return updated === null ? refused('conflict') : { ok: true, settings: await settingsOf(updated) };
+      if (updated === null) return refused('conflict');
+      // A login's sites or approvals changed: its saved sign-ins (captured under the old terms) go.
+      if (row.kind === 'password') await sessions.revokeSessionsOfLogin({ loginAccountId: row.id });
+      return { ok: true, settings: await settingsOf(updated) };
       });
     },
 
@@ -882,6 +938,8 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
       await deps.accounts.revokeBinding({ accountId: row.id, agentPageId, at });
       // Unattended use on that agent ends with the attachment: re-attaching later never revives it.
       await deps.accounts.revokeDelegationsForPage({ accountId: row.id, agentPageId, at });
+      // Saved sign-ins of a login reach agents through it: detached, they go.
+      if (row.kind === 'password') await sessions.revokeSessionsOfLogin({ loginAccountId: row.id });
       return { ok: true, settings: await settingsOf(updated) };
       });
     },
