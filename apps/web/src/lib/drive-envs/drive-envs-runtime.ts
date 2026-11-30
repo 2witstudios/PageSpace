@@ -42,6 +42,7 @@ import { createDbGrantAuditStore, toDriveEnvActivityDTO, GRANT_AUDIT_LIST_LIMIT,
 import { createDbApprovalMirrorStore, toDriveEnvApprovalDTO, APPROVAL_MIRROR_LIST_LIMIT, type ApprovalMirrorStore, type DriveEnvApprovalRecord, type RememberApprovalInput } from '@pagespace/lib/services/drive-envs/approval-mirror-store';
 import type { DriveEnvApprovalDTO } from '@pagespace/lib/drive-envs/env-contract';
 import type { DriveEnvActivityDTO } from '@pagespace/lib/drive-envs/env-contract';
+import type { SessionEnvironment } from '@pagespace/lib/services/sandbox/environment-directory';
 import {
   createDriveEnv,
   ensureHomeDriveEnv,
@@ -474,6 +475,21 @@ export async function readEnvDTO(env: DriveEnvRecord): Promise<DriveEnvDTO> {
   const [store, liveConnection] = await Promise.all([getDriveEnvStore(), liveConnectionReader()]);
   const sibling = await store.findLocalByEnvId(env.id);
   return toDriveEnvDTO(env, localFactsFor(env, sibling ?? undefined, liveConnection(env.id), Date.now()));
+}
+
+/**
+ * What a SESSION bound to `envId` runs on, as the sandbox tools describe it —
+ * name, substrate and (local only) the machine's label. `null` when the env row
+ * is gone. A pure description: no access is decided here, because the session
+ * row's binding already was (`decideBind` at spawn).
+ */
+export async function findSessionEnvironmentFacts(envId: string): Promise<SessionEnvironment | null> {
+  const store = await getDriveEnvStore();
+  const env = await store.findById(envId);
+  if (!env) return null;
+  if (env.substrate !== 'local') return { envId: env.id, name: env.name, substrate: 'sprite', machineLabel: null };
+  const sibling = await store.findLocalByEnvId(env.id);
+  return { envId: env.id, name: env.name, substrate: 'local', machineLabel: sibling?.label ?? null };
 }
 
 export async function renameEnv(input: { envId: string; name: string }): Promise<RenameDriveEnvResult> {

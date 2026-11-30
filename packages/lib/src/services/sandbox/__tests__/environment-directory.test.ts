@@ -11,6 +11,8 @@ import {
   COPY_THE_ID_NOTICE,
   NO_VISIBLE_ENVIRONMENTS_NOTICE,
   OWN_SANDBOX_LABEL,
+  SESSION_ON_LOCAL_MACHINE_NOTICE,
+  sessionEnvironmentLabel,
 } from '../environment-directory';
 
 const CONVERSATION = { id: 'conv_kv725pqqj5go7rcvp2mv', driveId: null };
@@ -65,10 +67,55 @@ describe('buildEnvironmentDirectory', () => {
     expect(environments[0]!.driveId).toBe('drive_9');
   });
 
-  it('passes the store\'s rows through unchanged — the builder shapes, it never filters', () => {
+  it('passes the store\'s rows through unchanged when the session is bound to no environment', () => {
     const second = { id: 'env_2', label: 'office-linux', substrate: 'local' as const, driveId: 'drive_2' };
     const { environments } = buildEnvironmentDirectory({ conversation: CONVERSATION, environments: [MAC, second] });
     expect(environments.map((row) => row.id)).toEqual([CONVERSATION.id, MAC.id, second.id]);
+  });
+});
+
+describe('buildEnvironmentDirectory — a session started IN an environment', () => {
+  const LOCAL_SESSION_ENV = { envId: MAC.id, name: 'Mac Studio', substrate: 'local' as const, machineLabel: 'jono-macstudio' };
+
+  it('given a session bound to a LOCAL env, should describe the own row as the person\'s computer, not a cloud sandbox', () => {
+    const { environments } = buildEnvironmentDirectory({ conversation: CONVERSATION, sessionEnvironment: LOCAL_SESSION_ENV, environments: [] });
+    expect(environments[0]).toEqual({
+      id: CONVERSATION.id,
+      label: sessionEnvironmentLabel(LOCAL_SESSION_ENV),
+      substrate: 'local',
+      driveId: null,
+      kind: 'conversation',
+    });
+    expect(environments[0]!.label).toMatch(/own computer/);
+    expect(environments[0]!.label).toContain('Mac Studio');
+    expect(environments[0]!.label).toContain('jono-macstudio');
+  });
+
+  it('given that local session and nothing else reachable, should NOT claim there is no computer of the person\'s own', () => {
+    const { notice } = buildEnvironmentDirectory({ conversation: CONVERSATION, sessionEnvironment: LOCAL_SESSION_ENV, environments: [] });
+    expect(notice).not.toContain(NO_VISIBLE_ENVIRONMENTS_NOTICE);
+    expect(notice).toContain(SESSION_ON_LOCAL_MACHINE_NOTICE);
+    expect(notice).toContain(COPY_THE_ID_NOTICE);
+  });
+
+  it('given the bound env is ALSO in the reachable list, should list it once — as the own row — and keep the others', () => {
+    const other = { id: 'env_2', label: 'office-linux', substrate: 'local' as const, driveId: 'drive_2' };
+    const { environments } = buildEnvironmentDirectory({ conversation: CONVERSATION, sessionEnvironment: LOCAL_SESSION_ENV, environments: [MAC, other] });
+    expect(environments.map((row) => row.id)).toEqual([CONVERSATION.id, other.id]);
+  });
+
+  it('given a session bound to a CLOUD env, should name it and keep the cloud substrate', () => {
+    const cloud = { envId: 'env_cloud', name: 'dev', substrate: 'sprite' as const, machineLabel: null };
+    const directory = buildEnvironmentDirectory({ conversation: CONVERSATION, sessionEnvironment: cloud, environments: [] });
+    expect(directory.environments[0]).toMatchObject({ substrate: 'sprite', label: sessionEnvironmentLabel(cloud) });
+    expect(directory.environments[0]!.label).toMatch(/"dev" \(cloud sandbox\)/);
+    expect(directory.notice).toContain(NO_VISIBLE_ENVIRONMENTS_NOTICE);
+  });
+
+  it('given the machine label equals the env name, should not repeat it', () => {
+    expect(sessionEnvironmentLabel({ envId: 'e', name: 'my-laptop', substrate: 'local', machineLabel: 'my-laptop' })).toBe(
+      'This session\'s environment "my-laptop": the person\'s own computer',
+    );
   });
 });
 

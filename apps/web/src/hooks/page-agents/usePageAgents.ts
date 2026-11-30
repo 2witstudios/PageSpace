@@ -26,6 +26,8 @@ export interface AgentSummary {
   enabledToolsCount?: number;
   hasSystemPrompt: boolean;
   defaultEnvId?: string | null;
+  /** The agent's sandbox switch. Absent from an older server = unknown, treated as off where it gates anything. */
+  sandboxEnabled?: boolean;
 }
 
 /**

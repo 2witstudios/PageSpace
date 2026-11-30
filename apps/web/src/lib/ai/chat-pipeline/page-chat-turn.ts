@@ -2016,6 +2016,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
               buildVolatileTurnContext({
                 timestampPrompt: timestampSystemPrompt,
                 locationPrompt,
+                environmentPrompt: envApproval.environmentPrompt,
                 mentionPrompt: mentionSystemPrompt,
                 commandCatalogPrompt: userCommandCatalog.catalogPrompt,
                 commandPrompt: commandSystemPrompt,

@@ -49,7 +49,7 @@ interface PageAgentsResult {
     driveId: string;
     driveName: string;
     agentCount: number;
-    agents: { id: string; title: string | null; driveId: string }[];
+    agents: { id: string; title: string | null; driveId: string; sandboxEnabled?: boolean }[];
     /** The deployment's `LOCAL_ENVS_ENABLED`, ridden per drive the way `sandboxEligible` is. Absent = off. */
     localEnvsEnabled?: boolean;
   }[];
@@ -68,8 +68,12 @@ const defaultPageAgents = (driveId?: string, options?: { enabled?: boolean }): P
         {
           driveId: 'drive-1',
           driveName: 'Alpha',
-          agentCount: 1,
-          agents: [{ id: 'agent-1', title: 'Researcher', driveId: 'drive-1' }],
+          agentCount: 2,
+          agents: [
+            { id: 'agent-1', title: 'Researcher', driveId: 'drive-1', sandboxEnabled: true },
+            // Its sandbox is off: it has no tools to run anything in an environment.
+            { id: 'agent-2', title: 'Notetaker', driveId: 'drive-1', sandboxEnabled: false },
+          ],
         },
       ]
     : [],
@@ -2899,7 +2903,7 @@ describe('AgentsSidebar', () => {
       expect(screen.queryByText(/enrol/i)).toBeNull();
     });
 
-    test('choosing "This computer" asks for a machine label and posts substrate local with it', async () => {
+    test('choosing "This computer" asks for ONE name and posts substrate local with that name as the machine label too', async () => {
       const user = userEvent.setup();
       enableLocalEnvs();
       respondWithSessions([], []);
@@ -2907,14 +2911,15 @@ describe('AgentsSidebar', () => {
       renderSidebar();
       await openCreateStep(user);
       await user.click(screen.getByLabelText('This computer'));
+      // No second "what is it called" question: the name IS the machine's name.
+      expect(screen.queryByLabelText('Machine label')).toBeNull();
       await user.type(screen.getByLabelText('Environment name'), 'mac');
-      await user.type(await screen.findByLabelText('Machine label'), 'jono-macstudio');
       await user.click(screen.getByRole('button', { name: 'Create environment' }));
       await waitFor(() =>
         expect(mockPost).toHaveBeenCalledWith('/api/drives/drive-1/envs', {
           name: 'mac',
           substrate: 'local',
-          label: 'jono-macstudio',
+          label: 'mac',
           // The dialog's default: files in, commands OUT. The server writes exactly this.
           serverPolicy: { ops: ['fs_read', 'fs_write'], checkpoint: false },
         }),
@@ -2969,7 +2974,6 @@ describe('AgentsSidebar', () => {
       await openCreateStep(user);
       await user.click(screen.getByLabelText('This computer'));
       await user.type(screen.getByLabelText('Environment name'), 'mac');
-      await user.type(await screen.findByLabelText('Machine label'), 'jono-macstudio');
       await user.click(screen.getByLabelText('Run commands'));
       await user.click(screen.getByRole('button', { name: 'Create environment' }));
       await waitFor(() => expect(mockPost).toHaveBeenCalledWith('/api/drives/drive-1/envs', expect.objectContaining({ serverPolicy: { ops: ['fs_read', 'fs_write', 'exec'], checkpoint: false } })));
@@ -2988,7 +2992,6 @@ describe('AgentsSidebar', () => {
       await openCreateStep(user);
       await user.click(screen.getByLabelText('This computer'));
       await user.type(screen.getByLabelText('Environment name'), 'mac');
-      await user.type(await screen.findByLabelText('Machine label'), 'jono-macstudio');
       await user.click(screen.getByLabelText('Run commands'));
       await user.click(screen.getByLabelText('Write files'));
       await user.click(screen.getByRole('button', { name: 'Create environment' }));
@@ -2996,7 +2999,7 @@ describe('AgentsSidebar', () => {
         expect(mockPost).toHaveBeenCalledWith('/api/drives/drive-1/envs', {
           name: 'mac',
           substrate: 'local',
-          label: 'jono-macstudio',
+          label: 'mac',
           serverPolicy: { ops: ['fs_read', 'exec'], checkpoint: false },
         }),
       );
@@ -3011,7 +3014,6 @@ describe('AgentsSidebar', () => {
       await openCreateStep(user);
       await user.click(screen.getByLabelText('This computer'));
       await user.type(screen.getByLabelText('Environment name'), 'mac');
-      await user.type(await screen.findByLabelText('Machine label'), 'jono-macstudio');
       await user.click(screen.getByRole('button', { name: 'Create environment' }));
 
       // The code, exactly once on screen, in its own element.
@@ -3045,7 +3047,6 @@ describe('AgentsSidebar', () => {
       await openCreateStep(user);
       await user.click(screen.getByLabelText('This computer'));
       await user.type(screen.getByLabelText('Environment name'), 'mac');
-      await user.type(await screen.findByLabelText('Machine label'), 'jono-macstudio');
       await user.click(screen.getByRole('button', { name: 'Create environment' }));
       await user.click(await screen.findByRole('button', { name: 'Copy code' }));
       expect(await navigator.clipboard.readText()).toBe(CODE);
@@ -3072,7 +3073,6 @@ describe('AgentsSidebar', () => {
       await user.click(await screen.findByText('New environment…'));
       await user.click(await screen.findByLabelText('This computer'));
       await user.type(screen.getByLabelText('Environment name'), 'mac');
-      await user.type(await screen.findByLabelText('Machine label'), 'jono-macstudio');
       await user.click(screen.getByRole('button', { name: 'Create environment' }));
       await user.click(await screen.findByRole('button', { name: 'Done' }));
       // The env step again — NOT the name step with the new env preselected.
@@ -3080,6 +3080,32 @@ describe('AgentsSidebar', () => {
       expect(screen.queryByPlaceholderText('Researcher')).toBeNull();
       expect(screen.getByText('in mac')).toBeDefined();
       expect(screen.getByText('on jono-macstudio')).toBeDefined();
+    });
+
+    test('an agent with its sandbox off is never offered a local machine — cloud environments stay', async () => {
+      const user = userEvent.setup();
+      enableLocalEnvs();
+      respondWithSessions([], [
+        { id: 'env-1', name: 'staging', status: 'running' },
+        { id: 'env-mac', name: 'mac', status: 'connected', substrate: 'local', label: 'jono-macstudio', enrolled: true },
+      ]);
+      renderSidebar();
+      await screen.findByTestId('sidebar-env-env-1');
+      await user.click(screen.getByLabelText('New session'));
+      await user.click(await screen.findByText('Notetaker'));
+      expect(await screen.findByText('in staging')).toBeDefined();
+      expect(screen.queryByText('in mac')).toBeNull();
+    });
+
+    test("an environment row's \"+\" offers only agents that can run there", async () => {
+      const user = userEvent.setup();
+      respondWithSessions([], [{ id: 'env-1', name: 'staging', status: 'running' }]);
+      renderSidebar();
+      const envRow = await screen.findByTestId('sidebar-env-env-1');
+      await user.click(within(envRow).getByLabelText('New session in staging'));
+      expect(await screen.findByText('Researcher')).toBeDefined();
+      expect(screen.getByText('Global Assistant')).toBeDefined();
+      expect(screen.queryByText('Notetaker')).toBeNull();
     });
 
     test('a local create that lands after the palette was closed still shows the code — the credential is never silently dropped', async () => {
@@ -3092,7 +3118,6 @@ describe('AgentsSidebar', () => {
       await openCreateStep(user);
       await user.click(screen.getByLabelText('This computer'));
       await user.type(screen.getByLabelText('Environment name'), 'mac');
-      await user.type(await screen.findByLabelText('Machine label'), 'jono-macstudio');
       await user.click(screen.getByRole('button', { name: 'Create environment' }));
       await user.keyboard('{Escape}');
       expect(screen.queryByLabelText('Environment name')).toBeNull();
@@ -3168,6 +3193,37 @@ describe('AgentsSidebar', () => {
         await screen.findByTestId('sidebar-env-env-mac');
         expect(screen.queryByTestId('env-activity-panel-env-mac')).toBeNull();
         expect(mockFetchWithAuth.mock.calls.some(([url]) => typeof url === 'string' && url.endsWith('/activity'))).toBe(false);
+      });
+
+      test('the machine OWNER gets a "+" to start a session on it, once it has enrolled', async () => {
+        mockUseAuth.mockReturnValue({ user: { id: 'user-owner', role: 'user' }, isLoading: false });
+        respondWithSessions([], [enrolledMac('user-owner') as unknown as EnvFixture]);
+        renderSidebar();
+        const row = await screen.findByTestId('sidebar-env-env-mac');
+        expect(within(row).getByLabelText('New session in mac')).toBeDefined();
+      });
+
+      test('nobody else gets the "+": the server binds a computer for its owner alone', async () => {
+        mockUseAuth.mockReturnValue({ user: { id: 'user-admin', role: 'user' }, isLoading: false });
+        respondWithSessions([], [enrolledMac('user-owner') as unknown as EnvFixture]);
+        renderSidebar();
+        const row = await screen.findByTestId('sidebar-env-env-mac');
+        expect(within(row).queryByLabelText('New session in mac')).toBeNull();
+      });
+
+      test('no "+" while the machine is still awaiting enrollment, even for the owner', async () => {
+        mockUseAuth.mockReturnValue({ user: { id: 'user-owner', role: 'user' }, isLoading: false });
+        respondWithSessions([], [{ ...enrolledMac('user-owner'), enrolled: false, status: 'disconnected' } as unknown as EnvFixture]);
+        renderSidebar();
+        const row = await screen.findByTestId('sidebar-env-env-mac');
+        expect(within(row).queryByLabelText('New session in mac')).toBeNull();
+      });
+
+      test('a machine named the same as its environment shows the name once', async () => {
+        respondWithSessions([], [{ ...enrolledMac('user-owner'), label: 'mac' } as unknown as EnvFixture]);
+        renderSidebar();
+        const row = await screen.findByTestId('sidebar-env-env-mac');
+        expect(within(row).getAllByText('mac')).toHaveLength(1);
       });
 
       test('before the machine has enrolled there is nothing to watch: no panel even for the owner', async () => {
@@ -3246,7 +3302,6 @@ describe('AgentsSidebar', () => {
       await openCreateStep(user);
       await user.click(screen.getByLabelText('This computer'));
       await user.type(screen.getByLabelText('Environment name'), 'mac');
-      await user.type(await screen.findByLabelText('Machine label'), 'jono-macstudio');
       await user.click(screen.getByRole('button', { name: 'Create environment' }));
       const panel = (await screen.findByTestId('enrollment-commands')).closest('[data-testid="enrollment-panel"]') as HTMLElement;
       const text = panel.textContent ?? '';

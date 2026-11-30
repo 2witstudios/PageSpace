@@ -1209,6 +1209,7 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
             buildVolatileTurnContext({
               timestampPrompt: timestampSystemPrompt,
               locationPrompt,
+              environmentPrompt: envApproval.environmentPrompt,
               mentionPrompt: mentionSystemPrompt,
               commandCatalogPrompt: userCommandCatalog.catalogPrompt,
               commandPrompt: commandSystemPrompt,

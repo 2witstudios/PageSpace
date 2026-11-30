@@ -56,7 +56,7 @@ import { computeTierForDrive } from '@pagespace/lib/billing/sandbox-eligibility'
 import { createSandboxTools, type ListReachableEnvironments, type ResolveEnvironmentTarget, type ResolveSandboxContext, type SandboxGate } from './sandbox-tools';
 import { conversationMayReachPersistentEnvironments, decideEnvReach, ENV_UNREACHABLE_MESSAGE } from '@pagespace/lib/env-bridge/decide-env-reach';
 import { anyReachableEnvironmentPayerAllows } from '@/lib/ai/core/reachable-environment-payers';
-import { OWN_SANDBOX_LABEL } from '@pagespace/lib/services/sandbox/environment-directory';
+import { OWN_SANDBOX_LABEL, sessionEnvironmentLabel, type SessionEnvironment } from '@pagespace/lib/services/sandbox/environment-directory';
 import type { SandboxEnvironmentTarget } from '@pagespace/lib/services/sandbox/tool-runners';
 import {
   findSessionForConversation,
@@ -552,7 +552,14 @@ export interface ResolveSandboxActorContextDeps {
   /** The conversation's bound session (null = unbound) — the payer source for GLOBAL conversations. */
   findSessionForConversation: (
     conversationId: string,
-  ) => Promise<{ driveId: string | null; ownerId: string } | null>;
+  ) => Promise<{ driveId: string | null; ownerId: string; envId?: string | null } | null>;
+  /**
+   * The facts of the environment a bound session runs in — what the own
+   * address is called in the directory and on every result. Optional so a
+   * test that does not care about environments need not stub it; absent (or
+   * failing) leaves the own sandbox described generically, never refused.
+   */
+  findSessionEnvironment?: (envId: string) => Promise<SessionEnvironment | null>;
 }
 
 const defaultResolveDeps: ResolveSandboxActorContextDeps = {
@@ -570,6 +577,10 @@ const defaultResolveDeps: ResolveSandboxActorContextDeps = {
     db.query.users.findFirst({ where: eq(users.id, userId), columns: { subscriptionTier: true } }),
   getActorInfo,
   findSessionForConversation,
+  findSessionEnvironment: async (envId) => {
+    const { findSessionEnvironmentFacts } = await import('@/lib/drive-envs/drive-envs-runtime');
+    return findSessionEnvironmentFacts(envId);
+  },
 };
 
 /**
@@ -615,6 +626,13 @@ export function createResolveSandboxActorContext(
     //    shapes the denial, never a grant. No driveId fails closed; don't
     //    assume global intent when the source type is absent.
     const session = await deps.findSessionForConversation(conversationId);
+    // What the own address RUNS ON when the session was started in an
+    // environment. Descriptive only — a failed read describes the sandbox
+    // generically rather than refusing the call.
+    const sessionEnvironment =
+      session?.envId && deps.findSessionEnvironment
+        ? await deps.findSessionEnvironment(session.envId).catch(() => null)
+        : null;
     let driveId: string | undefined;
     let sessionOwnerId: string | undefined;
     if (session) {
@@ -677,6 +695,7 @@ export function createResolveSandboxActorContext(
       // WAL-9: an org drive's compute runs on the org's tier, not the lead's own plan.
       tier: computeTierForDrive(drive, toPersonalSubscriptionTier(payerRow?.subscriptionTier), await isOrgLapsedForDrive(drive)),
       turnId,
+      ...(sessionEnvironment ? { sessionEnvironment } : {}),
       ...(context?.creditSpend?.automationRef ? { automationRef: context.creditSpend.automationRef } : {}),
     };
 
@@ -765,8 +784,13 @@ export const productionListReachableEnvironments: ListReachableEnvironments = as
  * without a target. They say so explicitly here rather than relying on a
  * fallback: the whole point of leaf C is that no layer has one.
  */
-export function ownSandboxTarget(ctx: { conversationId: string; driveId?: string }): SandboxEnvironmentTarget {
-  return { id: ctx.conversationId, kind: 'conversation', label: OWN_SANDBOX_LABEL, driveId: ctx.driveId ?? null };
+export function ownSandboxTarget(ctx: { conversationId: string; driveId?: string; sessionEnvironment?: SessionEnvironment }): SandboxEnvironmentTarget {
+  return { id: ctx.conversationId, kind: 'conversation', label: ownSandboxLabel(ctx), driveId: ctx.driveId ?? null };
+}
+
+/** The own sandbox's name: the bound environment's when the session runs in one, else the generic label. */
+function ownSandboxLabel(ctx: { sessionEnvironment?: SessionEnvironment }): string {
+  return ctx.sessionEnvironment ? sessionEnvironmentLabel(ctx.sessionEnvironment) : OWN_SANDBOX_LABEL;
 }
 
 export const productionResolveEnvironmentTarget: ResolveEnvironmentTarget = async ({ ctx, actor, environmentId }) => {
@@ -776,7 +800,7 @@ export const productionResolveEnvironmentTarget: ResolveEnvironmentTarget = asyn
     // a second resolution that could disagree with the first.
     return {
       ok: true,
-      target: { id: environmentId, kind: 'conversation', label: OWN_SANDBOX_LABEL, driveId: ctx.driveId ?? null },
+      target: { id: environmentId, kind: 'conversation', label: ownSandboxLabel(ctx), driveId: ctx.driveId ?? null },
       // Its own coordinates, unchanged — including the drive it authorizes
       // against, which for the conversation's own sandbox is the drive it is in.
       payer: { driveId: ctx.driveId, ownerId: ctx.ownerId ?? ctx.userId, tenantId: ctx.tenantId, tier: ctx.tier, gateDriveId: ctx.driveId },

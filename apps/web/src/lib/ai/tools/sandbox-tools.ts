@@ -404,6 +404,9 @@ export function createSandboxTools({ runDeps, resolveContext, gate, gateDiscover
         // id — the address the runtime already resolves a session through.
         return buildEnvironmentDirectory({
           conversation: { id: opened.ctx.conversationId, driveId: opened.ctx.driveId ?? null },
+          // The session's own environment, so the own row says it runs THERE
+          // (a local env: the person's computer) rather than in a cloud sandbox.
+          sessionEnvironment: opened.ctx.sessionEnvironment ?? null,
           environments,
         });
       },
