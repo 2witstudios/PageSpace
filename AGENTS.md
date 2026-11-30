@@ -8,6 +8,7 @@
 - **Never edit in the main checkout** (`/Users/jono/production/PageSpace`). It stays on `master`, clean, for the person using it. An agent started in the main checkout reads there, and nothing more.
 - **Never create a worktree any other way.** No `git worktree add`, no Claude Code worktrees (`EnterWorktree`, `isolation: "worktree"`, `.claude/worktrees/`), no `.worktrees/`. `pu` doesn't track those, so the person can't see them in `pu status`, `pu watch` or `pu diff`.
 - **Already edited the main checkout by mistake?** Stop. `pu spawn` a worktree, move the changes there (`git diff | git -C <wt> apply`), restore the main checkout, and say what happened.
+- **Asked to spawn an agent for a task? Pass the request on as given.** When the person says "spawn an agent to do X" (or "pu orchestrate an agent to X"), run `pu spawn "<their request, verbatim>" --name <task> --base origin/master` and nothing more. No discovery first, no reading code, no adding your own findings, scope or plan to the prompt. The spawned agent does its own discovery. They delegate so that your context holds only their intent, not the investigation.
 
 ## 1. TECH STACK & ARCHITECTURE
 
