@@ -15,7 +15,7 @@
  * (`__tests__/agent-account-repository.integration.test.ts`).
  */
 import type { db as defaultDb } from '@pagespace/db/db';
-import { and, desc, eq, gt, gte, inArray, isNull, sql } from '@pagespace/db/operators';
+import { and, desc, eq, gt, gte, inArray, isNull, ne, sql } from '@pagespace/db/operators';
 import { agentAccountApprovals, agentAccountBindings, agentAccountDelegations, agentAccounts, type AccountKind, type AccountId, type AccountOwnerRef, type AgentAccountRecord, type TenantId } from '@pagespace/db/schema/agent-accounts';
 import type { AgentPageId, ApprovalId, DelegationFact, DelegationId, GrantId, RequestDigest, UserId } from './grant';
 import type { AccountApprovalPolicy, ApprovalScope } from './approval';
@@ -71,7 +71,10 @@ export type AgentAccountRepository = {
   readonly setCredentialVersion: (input: { readonly id: string; readonly version: number }) => Promise<boolean>;
   readonly remove: (id: string) => Promise<void>;
   readonly find: (id: string) => Promise<AgentAccountRecord | null>;
-  /** Which of these ids still have a reference row (the plane's orphan sweep, review MED-1). */
+  /**
+   * Which of these ids still have a reference row that may keep its material (the plane's orphan sweep, review
+   * MED-1). A row marked `deleted` (an erase that could not be done at once) counts as gone, so the sweep erases it.
+   */
   readonly existingIds: (ids: readonly string[]) => Promise<readonly string[]>;
   readonly listForUser: (userId: string) => Promise<readonly AgentAccountRecord[]>;
   readonly listForAgentPage: (agentPageId: string) => Promise<readonly AgentAccountRecord[]>;
@@ -82,6 +85,11 @@ export type AgentAccountRepository = {
   readonly advanceCredentialVersion: (input: { readonly id: string; readonly from: number; readonly to: number }) => Promise<boolean>;
   /** Upstream grant dead (refresh revoked/rejected): `active` → `needs_reauth`; never touches a revoked or deleted row. */
   readonly markNeedsReauth: (input: { readonly id: string; readonly at: number }) => Promise<boolean>;
+  /**
+   * The account's material must be erased but could not be at once: `deleted` (unusable, like `revoked`), which the
+   * plane's orphan sweep reads as "erase this ref" and retries on every run until it is gone.
+   */
+  readonly markErasePending: (input: { readonly id: string; readonly at: number }) => Promise<void>;
   /** Broker-denied from now on; bumps policyVersion. null when the row is gone. */
   readonly markRevoked: (input: { readonly id: string; readonly at: number }) => Promise<AgentAccountRecord | null>;
   readonly touchLastUsed: (input: { readonly id: string; readonly at: number }) => Promise<void>;
@@ -208,7 +216,11 @@ export function createAgentAccountRepository({ db }: { readonly db: AgentAccount
 
     async existingIds(ids) {
       if (ids.length === 0) return [];
-      const rows = await db.select({ id: agentAccounts.id }).from(agentAccounts).where(inArray(agentAccounts.id, [...ids])).limit(ids.length);
+      const rows = await db
+        .select({ id: agentAccounts.id })
+        .from(agentAccounts)
+        .where(and(inArray(agentAccounts.id, [...ids]), ne(agentAccounts.status, 'deleted')))
+        .limit(ids.length);
       return rows.map((row) => row.id);
     },
 
@@ -218,6 +230,13 @@ export function createAgentAccountRepository({ db }: { readonly db: AgentAccount
 
     async listForAgentPage(agentPageId) {
       return db.select().from(agentAccounts).where(eq(agentAccounts.ownerAgentPageId, agentPageId)).orderBy(desc(agentAccounts.createdAt)).limit(MAX_LISTED_ACCOUNTS);
+    },
+
+    async markErasePending({ id, at }) {
+      await db
+        .update(agentAccounts)
+        .set({ status: 'deleted', revokedAt: sql`coalesce(${agentAccounts.revokedAt}, ${new Date(at)})`, policyVersion: sql`${agentAccounts.policyVersion} + 1`, updatedAt: new Date(at) })
+        .where(eq(agentAccounts.id, id));
     },
 
     async markRevoked({ id, at }) {
