@@ -23,6 +23,7 @@ import {
   TrendingUp,
   Users,
   X,
+  Flag,
   type LucideIcon,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -91,6 +92,7 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { href: '/tables', label: 'Database', icon: Database },
       { href: '/global-prompt', label: 'Global Prompt', icon: MessageSquareText },
+      { href: '/feature-flags', label: 'Feature Flags', icon: Flag },
     ],
   },
 ];
