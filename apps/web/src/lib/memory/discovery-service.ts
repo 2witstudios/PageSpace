@@ -361,6 +361,7 @@ async function runDiscoveryPass(
   const reservation = await reserveMemoryCall(userId, {
     provider: providerResult.provider,
     model: providerResult.modelName,
+    keySource: providerResult.keySource,
     inputChars: systemPrompt.length + conversationContext.length,
   });
   if (!reservation.allowed) {
@@ -388,6 +389,7 @@ async function runDiscoveryPass(
 
     // Settles the reservation once (trackUsage takes the hold).
     discardUsageOutcome(AIMonitoring.trackUsage({
+      keySource: providerResult.keySource,
       userId,
       provider: providerResult.provider,
       model: providerResult.modelName,

@@ -17,7 +17,11 @@ export async function generateTranscriptSummary(
   billing: { driveId: string; userId: string; walletId?: string; automationRef?: string },
 ): Promise<string> {
   try {
-    const provider = await createAIProvider(userId, {}, { driveId: billing.driveId });
+    // BYOK (ADR 0009): the key may only be the billed person's; recorded under anyone else, the call stays managed.
+    const provider = await createAIProvider(userId, {}, {
+      driveId: billing.driveId,
+      ...(billing.userId === userId ? {} : { keySource: { source: 'managed' } as const }),
+    });
     if (isProviderError(provider)) {
       loggers.api.warn('Zoom summary: AI provider unavailable', { userId, error: provider.error });
       return '';
@@ -31,6 +35,7 @@ export async function generateTranscriptSummary(
     });
 
     discardUsageOutcome(AIMonitoring.trackUsage({
+      keySource: provider.keySource,
       userId: billing.userId,
       provider: provider.provider,
       model: provider.modelName,

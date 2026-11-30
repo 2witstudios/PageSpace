@@ -290,7 +290,12 @@ describe('POST /api/v1/chat/completions', () => {
     const response = await POST(makeRequest(validBody));
     const body = await response.json();
 
-    expect(vi.mocked(createAIProvider).mock.calls.at(-1)?.[2]).toEqual({ driveId: 'drive-abc', contentDriveIds: ['drive-abc'] });
+    expect(vi.mocked(createAIProvider).mock.calls.at(-1)?.[2]).toEqual({
+      driveId: 'drive-abc',
+      contentDriveIds: ['drive-abc'],
+      // BYOK: the run this call belongs to (a stateless MCP call names no session or conversation).
+      modelCall: { sessionId: null, conversationId: null },
+    });
     expect({ status: response.status, code: body.code, policy: body.policy }).toEqual({ status: 403, code: 'org_policy', policy: 'modelAllowlist' });
   });
 
@@ -384,7 +389,11 @@ describe('POST /api/v1/chat/completions', () => {
   test('POL-8 (partial) a completion run from a session in another drive is judged by the agent drive\'s org policy too (D-OW-64)', async () => {
     const { createAIProvider } = await import('@/lib/ai/core/provider-factory');
     await POST(makeRequest({ ...validBody, drive_context: 'drive-a' }));
-    expect(vi.mocked(createAIProvider).mock.calls.at(-1)?.[2]).toEqual({ driveId: 'drive-a', contentDriveIds: ['drive-abc'] });
+    expect(vi.mocked(createAIProvider).mock.calls.at(-1)?.[2]).toEqual({
+      driveId: 'drive-a',
+      contentDriveIds: ['drive-abc'],
+      modelCall: { sessionId: null, conversationId: null },
+    });
   });
 
   test('SPEND-7 (partial) a drive_context the caller cannot use is refused 403 before anything is reserved', async () => {

@@ -767,6 +767,10 @@ What would be genuinely useful or interesting to say right now? Maybe it's an ob
     // Track AI usage
     const usage = result.usage;
     discardUsageOutcome(AIMonitoring.trackUsage({
+      // BYOK (ADR 0009): the factory decided whose key ran, judged on every drive and org whose content this
+      // pulse carries (not known yet at the gate). On the person's own key the row is recorded, never charged,
+      // and the gate's hold is released.
+      keySource: providerResult.keySource,
       userId,
       provider: providerResult.provider,
       model: providerResult.modelName,

@@ -61,6 +61,11 @@ vi.mock('@pagespace/db/db', () => ({
 vi.mock('@pagespace/lib/permissions/conversation-access', () => ({ canAccessConversation: mocks.access }));
 vi.mock('@/lib/repositories/message-repository', () => ({ messageRepository: { getMessagesByConversationId: mocks.messages } }));
 vi.mock('@/lib/ai/core/plan-binding', () => ({ getActivePlan: mocks.plan }));
+// BYOK (ADR 0009): whose key the call runs on — managed here.
+vi.mock('@/lib/ai/core/model-key-source', () => ({
+  resolveModelKeySource: vi.fn().mockResolvedValue({ source: 'managed' }),
+}));
+
 vi.mock('@/lib/ai/core/provider-factory', () => ({ createAIProvider: mocks.provider }));
 vi.mock('@/lib/ai/core/ai-providers-config', () => ({
   ADMIN_ONLY_PROVIDERS: new Set(['glm']),

@@ -115,10 +115,17 @@ export async function runCompaction(params: RunCompactionParams): Promise<void> 
       }
     }
 
+    // BYOK (ADR 0009): a key may only ever be the FUNDER's. The provider is built for the turn's user, so it may
+    // decide on their key only when they are also who pays; recorded under anyone else (a manual Run's presser),
+    // the compaction stays managed.
     const providerResult = await createAIProvider(userId, {
       selectedProvider: provider,
       selectedModel: compactionModel,
-    }, { driveId: spendDriveId(spend) });
+    }, {
+      driveId: spendDriveId(spend),
+      modelCall: { conversationId },
+      ...(billedUserId === userId ? {} : { keySource: { source: 'managed' } as const }),
+    });
 
     if (isProviderError(providerResult)) {
       console.warn('[compaction] provider unavailable:', providerResult.error);
@@ -150,7 +157,8 @@ export async function runCompaction(params: RunCompactionParams): Promise<void> 
     // no charge, and the stored summary and pointer stay exactly as they were, so the
     // conversation keeps working from the context it already had.
     const admission = callAdmission({
-      meteringExempt: isMeteringExempt(runProvider),
+      // On the person's own key there is nothing to reserve: no hold, no charge.
+      meteringExempt: isMeteringExempt(runProvider) || providerResult.keySource === 'user_key',
       spend,
       estCostCents: estimateChatHoldCentsForModel(runModel, {
         inputTokens: estimateTokens(JSON.stringify(transcriptMessages)) + (previousSummary ? estimateTokens(previousSummary) : 0),
@@ -178,6 +186,7 @@ export async function runCompaction(params: RunCompactionParams): Promise<void> 
       settled = true;
       holdHandedOff = true;
       await AIMonitoring.trackUsage({
+        keySource: providerResult.keySource,
         userId: billedUserId,
         provider: runProvider,
         model: runModel,

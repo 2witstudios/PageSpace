@@ -345,6 +345,7 @@ Return JSON with the full new content for each field that should change. Use nul
     const reservation = await reserveMemoryCall(userId, {
       provider: providerResult.provider,
       model: providerResult.modelName,
+      keySource: providerResult.keySource,
       inputChars: EVALUATOR_SYSTEM_PROMPT.length + userPrompt.length,
     });
     if (!reservation.allowed) {
@@ -365,6 +366,7 @@ Return JSON with the full new content for each field that should change. Use nul
 
     // Settles the reservation once (trackUsage takes the hold).
     discardUsageOutcome(AIMonitoring.trackUsage({
+      keySource: providerResult.keySource,
       userId,
       provider: providerResult.provider,
       model: providerResult.modelName,

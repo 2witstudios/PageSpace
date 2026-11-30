@@ -217,6 +217,13 @@ describe('generate_image destination', () => {
     expect(res.summary).toContain('Home workspace gallery');
   });
 
+  it('BYOK (ADR 0009) given the image runs on the person\'s own key, should reserve no credits and record keySource user_key', async () => {
+    okGeneration();
+    createImageProvider.mockResolvedValueOnce({ client: IMAGE_CLIENT, provider: 'google', modelName: 'google/gemini-3.1-flash-image', keySource: 'user_key' });
+    await run({ prompt: 'a diagram' }, { ...admin({}), ...inDrive('drive-work') });
+    expect([canConsumeAI.mock.calls.length, trackUsage.mock.calls[0]?.[0]?.keySource, trackUsage.mock.calls[0]?.[0]?.holdId]).toEqual([0, 'user_key', undefined]);
+  });
+
   // An explicitly named destination must fail loudly rather than silently
   // redirecting to Home — and it must fail BEFORE any spend.
   it('POL-8 (partial) builds the image model through the provider factory for the turn\'s drive and the destination drive; a refusal reserves nothing and calls no model', async () => {
@@ -225,7 +232,7 @@ describe('generate_image destination', () => {
 
     const res = (await run({ prompt: 'a diagram' }, { ...admin({ creditSpend }), ...inDrive('drive-work') })) as { success: boolean; error?: string };
 
-    expect(createImageProvider).toHaveBeenCalledWith({ model: expect.any(String) }, { driveId: 'drive-work', contentDriveIds: ['drive-work'] });
+    expect(createImageProvider).toHaveBeenCalledWith({ model: expect.any(String) }, expect.objectContaining({ driveId: 'drive-work', contentDriveIds: ['drive-work'], userId: expect.any(String) }));
     expect(res).toMatchObject({ success: false, error: expect.stringContaining("doesn't allow that AI model") });
     expect(canConsumeAI).not.toHaveBeenCalled();
     expect(generateImageBytes).not.toHaveBeenCalled();

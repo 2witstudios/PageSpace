@@ -52,7 +52,12 @@ const MAX_AGENT_DEPTH = 2;
  * Get configured AI model for agent using the centralized provider factory
  * Handles provider-specific setup and fallbacks
  */
-async function getConfiguredModel(userId: string, agentConfig: { aiProvider?: string | null; aiModel?: string | null; driveId: string }, spend: SpendTarget) {
+async function getConfiguredModel(
+  userId: string,
+  agentConfig: { aiProvider?: string | null; aiModel?: string | null; driveId: string },
+  spend: SpendTarget,
+  byok: { billedUserId: string; modelCall: { sessionId: string | null; conversationId: string } },
+) {
   const { aiProvider, aiModel } = agentConfig;
 
   // Use default provider/model if agent doesn't have specific configuration
@@ -66,7 +71,14 @@ async function getConfiguredModel(userId: string, agentConfig: { aiProvider?: st
 
   // POL-8: the org of the drive this call runs in (its spend drive; none for personal spend) AND the org of the
   // consulted agent's own drive, whose content (its prompt, its pages) reaches the model whoever calls.
-  const providerResult = await createAIProvider(userId, providerRequest, { driveId: spendDriveId(spend), contentDriveIds: [agentConfig.driveId] });
+  // BYOK (ADR 0009): a key may only ever be the FUNDER's. The factory decides on the caller's key only when the
+  // caller is also who pays; a consult funded by someone else (a manual Run's presser) stays managed.
+  const providerResult = await createAIProvider(userId, providerRequest, {
+    driveId: spendDriveId(spend),
+    contentDriveIds: [agentConfig.driveId],
+    modelCall: byok.modelCall,
+    ...(byok.billedUserId === userId ? {} : { keySource: { source: 'managed' } as const }),
+  });
 
   if (isProviderError(providerResult)) {
     throw new Error(providerResult.error);
@@ -717,12 +729,20 @@ export async function executeAskAgent(
         systemPrompt += `\n\nYou are being consulted by another agent or user${executionContext?.locationContext?.currentPage?.title ? ` (${executionContext.locationContext.currentPage.title})` : ''}. This is a persistent conversation - you have access to the full conversation history. Respond helpfully based on your expertise and the conversation context.`;
         
         // 8. Get configured model for agent
+        // The consumer the turn's gate bound (a manual Run's presser), else the caller (review #2817 P2-3):
+        // the one person who funds this consult, whose own model key may pay for it (ADR 0009).
+        const billedUserId = executionContext?.creditSpend?.userId ?? userId;
         const providerResult = await getConfiguredModel(userId, {
           aiProvider: targetAgent.aiProvider,
           aiModel: targetAgent.aiModel,
           driveId: targetAgent.driveId,
-        }, executionContext?.creditSpend?.spend ?? PERSONAL_SPEND);
+        }, executionContext?.creditSpend?.spend ?? PERSONAL_SPEND, {
+          billedUserId,
+          modelCall: { sessionId: executionContext?.authSessionId ?? null, conversationId: activeConversationId },
+        });
         const { model, provider: resolvedProvider, modelName: resolvedModelName } = providerResult;
+        // BYOK: the factory's decision drives the gate and billing below — no hold, no charge on the person's key.
+        const askKeySource = providerResult.keySource ?? 'managed';
 
         // 9. Filter tools for agent. Nested calls inherit the top-level caller's MCP
         // drive scope via nestedContext below, so a scoped token must not be able to
@@ -855,10 +875,9 @@ export async function executeAskAgent(
         // resolved (a follow-on target: that source or a refusal by name, never a fallback of its own;
         // a mention's drive wallet; personal with no gated caller) and settles that hold. A wallet
         // that cannot cover it refuses the consultation and charges nothing.
-        const billedUserId = executionContext?.creditSpend?.userId ?? userId;
         const askSpend = executionContext?.creditSpend?.spend ?? PERSONAL_SPEND;
         const admission = callAdmission({
-          meteringExempt: isMeteringExempt(resolvedProvider),
+          meteringExempt: isMeteringExempt(resolvedProvider) || askKeySource === 'user_key',
           spend: askSpend,
           estCostCents: estimateChatHoldCentsForModel(resolvedModelName),
         });
@@ -938,6 +957,7 @@ export async function executeAskAgent(
         // it runs in, not the drive the agent lives in); a flat-rate provider takes no hold and
         // settles nothing.
         await AIMonitoring.trackUsage({
+          keySource: askKeySource,
           // The consumer the turn's gate bound (a manual Run's presser), else the caller (review #2817 P2-3).
           userId: billedUserId,
           provider: resolvedProvider,

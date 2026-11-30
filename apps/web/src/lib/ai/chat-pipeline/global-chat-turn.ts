@@ -35,6 +35,8 @@ import { conversationSpend } from '@pagespace/lib/billing/spend-target';
 import { UNGATED_TURN_CREDIT, personalTurnTiers, turnCreditAfterGate, type TurnCredit } from './turn-credit';
 import { writeTurnPreamble } from './turn-preamble';
 import { isMeteringExempt } from '@pagespace/lib/ai/model-defaults';
+import { resolveModelKeySource, type ModelKeyDecision, type ModelKeySource } from '@/lib/ai/core/model-key-source';
+import { createByokUnavailableResponse } from '@/lib/ai/core/byok-responses';
 import { estimateChatHoldCentsForModel } from '@pagespace/lib/monitoring/chat-pricing';
 import { releaseHold } from '@pagespace/lib/billing/credit-consume';
 import { creditGateErrorResponse } from '@/lib/subscription/credit-gate-response';
@@ -193,6 +195,8 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
   let holdId: string | undefined;
   // What the gate named: the wallet, the source and the funding tier (see turn-credit).
   let credit: TurnCredit = UNGATED_TURN_CREDIT;
+  // BYOK (ADR 0009): whose key the turn runs on, decided once for the gate, the provider and billing.
+  let assistantKeySource: ModelKeySource = 'managed';
   // Becomes true once the stream owns the hold (its onFinish will release it via
   // trackUsage). Until then, any early return/throw below must release the hold so a
   // pre-generation exit (auth/permission/provider/save failure) doesn't strand the
@@ -400,6 +404,7 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
     let userImageGenerationModel: string | null = null;
     /** What the gate reserved against, for the mid-stream ceiling below. */
     let availableBalanceCents: number | null = null;
+    let assistantKey: ModelKeyDecision = { source: 'managed' };
     {
       const [gateUser] = await db
         .select({
@@ -429,7 +434,12 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
       // before the conversation is resolved.
       const locationSpend = conversationSpend(locationContext?.currentDrive?.id, conversationId);
       credit = { spend: locationSpend };
-      if (!isMeteringExempt(gateProvider) && !isSoloHelpRequest) {
+      // BYOK (ADR 0009): decided ONCE, on the same resolved provider and drive the gate uses. A turn on
+      // the person's own OpenRouter key takes no credit hold and is never charged.
+      assistantKey = await resolveModelKeySource({ userId, provider: gateProvider, driveId: locationContext?.currentDrive?.id ?? null });
+      if (assistantKey.source === 'refused') return createByokUnavailableResponse();
+      assistantKeySource = assistantKey.source;
+      if (!isMeteringExempt(gateProvider) && assistantKeySource !== 'user_key' && !isSoloHelpRequest) {
         const creditGate = await canConsumeAI(userId, personalTurnTiers(gateUser?.subscriptionTier).gate, {
           spend: locationSpend,
           estCostCents: estimateChatHoldCentsForModel(selectedModel),
@@ -681,7 +691,8 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
     };
 
     // POL-8: the org of the drive the turn runs in (the same server-resolved drive the spend uses).
-    const providerResult = await createAIProvider(userId, providerRequest, { driveId: locationContext?.currentDrive?.id ?? null });
+    // BYOK: the SAME decision the gate acted on, so the provider runs on the key the gate assumed.
+    const providerResult = await createAIProvider(userId, providerRequest, { driveId: locationContext?.currentDrive?.id ?? null, keySource: assistantKey, modelCall: { sessionId: authSessionIdOf(auth) ?? null, conversationId } });
 
     if (isProviderError(providerResult)) {
       return createProviderErrorResponse(providerResult);
@@ -715,6 +726,7 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
       subscriptionTier: credit.entitlementTier ?? userSubscriptionTier,
       isAdmin: auth.role === 'admin',
       requiresProSubscription,
+      ownKey: assistantKeySource === 'user_key',
     });
     if (!admission.allowed) {
       if (admission.reason === 'provider_admin_only') return createAdminRestrictedResponse();
@@ -1416,6 +1428,7 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
           });
 
           await AIMonitoring.trackUsage({
+            keySource: assistantKeySource,
             userId: userId!,
             provider: currentProvider,
             model: currentModel,

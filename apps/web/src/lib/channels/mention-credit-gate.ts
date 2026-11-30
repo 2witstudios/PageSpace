@@ -8,6 +8,8 @@ import { MAX_CHAT_INFLIGHT } from '@pagespace/lib/billing/credit-pricing';
 import { personTriggeredSpend } from '@pagespace/lib/billing/spend-target';
 import type { ToolExecutionContext } from '@/lib/ai/core/types';
 import { creditDeniedError } from '@/lib/workflows/workflow-credit-gate';
+import { resolveModelKeySource } from '@/lib/ai/core/model-key-source';
+import { BYOK_UNAVAILABLE_MESSAGE } from '@/lib/ai/core/byok-responses';
 
 type MentionCreditSpend = NonNullable<ToolExecutionContext['creditSpend']>;
 
@@ -34,17 +36,34 @@ export type MentionCreditHold =
 export async function acquireMentionCreditHold(input: {
   userId: string;
   driveId: string | null | undefined;
+  /**
+   * BYOK (ADR 0009): the provider the reply will run and the drive the agent lives in — the same scope
+   * ask_agent's provider factory decides on. On the sender's own OpenRouter key the reply reserves nothing
+   * (ask_agent then takes no hold of its own either, and never charges). Absent: gated as before.
+   */
+  keyScope?: { provider: string; agentDriveId?: string | null };
 }): Promise<MentionCreditHold> {
   // A mention outside any drive has no drive wallet, and a person-less reply never falls
   // back to a person: nothing to spend, so nothing runs.
   if (!input.driveId) return { allowed: false, error: 'AI credit gate denied: no drive to spend' };
+
+  const spend = personTriggeredSpend(input.driveId);
+  if (input.keyScope) {
+    const keyDecision = await resolveModelKeySource({
+      userId: input.userId,
+      provider: input.keyScope.provider,
+      driveId: input.driveId,
+      contentDriveIds: input.keyScope.agentDriveId ? [input.keyScope.agentDriveId] : [],
+    });
+    if (keyDecision.source === 'refused') return { allowed: false, error: BYOK_UNAVAILABLE_MESSAGE };
+    if (keyDecision.source === 'user_key') return { allowed: true, creditSpend: { spend }, release: () => {} };
+  }
 
   const [sender] = await db
     .select({ subscriptionTier: users.subscriptionTier })
     .from(users)
     .where(eq(users.id, input.userId));
 
-  const spend = personTriggeredSpend(input.driveId);
   const gate = await canConsumeAI(
     input.userId,
     toPersonalSubscriptionTier(sender?.subscriptionTier),

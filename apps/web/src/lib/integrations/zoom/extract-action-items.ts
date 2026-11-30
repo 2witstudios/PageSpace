@@ -21,7 +21,11 @@ export async function extractActionItems(
   billing: { driveId: string; userId: string; walletId?: string; automationRef?: string },
 ): Promise<ActionItem[]> {
   try {
-    const provider = await createAIProvider(userId, {}, { driveId: billing.driveId });
+    // BYOK (ADR 0009): the key may only be the billed person's; recorded under anyone else, the call stays managed.
+    const provider = await createAIProvider(userId, {}, {
+      driveId: billing.driveId,
+      ...(billing.userId === userId ? {} : { keySource: { source: 'managed' } as const }),
+    });
     if (isProviderError(provider)) {
       loggers.api.warn('Zoom action items: AI provider unavailable', { userId, error: provider.error });
       return [];
@@ -35,6 +39,7 @@ export async function extractActionItems(
     });
 
     discardUsageOutcome(AIMonitoring.trackUsage({
+      keySource: provider.keySource,
       userId: billing.userId,
       provider: provider.provider,
       model: provider.modelName,

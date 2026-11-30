@@ -228,6 +228,11 @@ vi.mock('@pagespace/lib/billing/credit-gate', () => ({
   canConsumeAI: vi.fn().mockResolvedValue({ allowed: true, reason: 'unlimited' }),
 }));
 
+// BYOK (ADR 0009): whose key the turn runs on. Managed unless a test says otherwise.
+vi.mock('@/lib/ai/core/model-key-source', () => ({
+  resolveModelKeySource: vi.fn().mockResolvedValue({ source: 'managed' }),
+}));
+
 vi.mock('@/lib/ai/core/provider-factory', () => ({
   createAIProvider: vi.fn().mockResolvedValue({ model: {}, provider: 'openai', modelName: 'openai/gpt-5.4-nano' }),
   updateUserProviderSettings: vi.fn(),
@@ -378,6 +383,8 @@ import { canConsumeAI } from '@pagespace/lib/billing/credit-gate';
 import { PERSONAL_SPEND, conversationSpend } from '@pagespace/lib/billing/spend-target';
 import { resolveRequestContext } from '@/lib/ai/core/resolve-request-context';
 import { AIMonitoring } from '@pagespace/lib/monitoring/ai-monitoring';
+import { resolveModelKeySource } from '@/lib/ai/core/model-key-source';
+import { createAIProvider } from '@/lib/ai/core/provider-factory';
 import { streamText } from 'ai';
 import { resolveOrCreateConversation, ConversationOwnershipError } from '@/lib/repositories/resolve-or-create-conversation';
 
@@ -447,6 +454,7 @@ describe('POST /api/ai/global/[id]/messages — prepaid credit gate', () => {
     captured.totalUsage = { inputTokens: 10, outputTokens: 5, totalTokens: 15 };
     vi.mocked(authenticateRequestWithOptions).mockResolvedValue(mockAuth());
     vi.mocked(canConsumeAI).mockResolvedValue({ allowed: true, reason: 'unlimited' });
+    vi.mocked(resolveModelKeySource).mockResolvedValue({ source: 'managed' });
     mockCreateStreamLifecycle.mockResolvedValue({ channel: makeFakeChannel(), finish: mockLifecycleFinish, getParts: vi.fn().mockResolvedValue([]) });
   });
 
@@ -510,10 +518,18 @@ describe('POST /api/ai/global/[id]/messages — prepaid credit gate', () => {
   it('POL-8 (partial) the provider factory is named the SERVER-resolved drive with a contextRef, and no drive at all without one', async () => {
     const { createAIProvider } = await import('@/lib/ai/core/provider-factory');
     await POST(makeRequest({ contextRef: { routeType: 'drive', driveId: 'drive-client-claimed' } }), makeContext());
-    expect(vi.mocked(createAIProvider).mock.calls.at(-1)?.[2]).toEqual({ driveId: 'drive-server-resolved' });
+    expect(vi.mocked(createAIProvider).mock.calls.at(-1)?.[2]).toEqual({
+      driveId: 'drive-server-resolved',
+      keySource: { source: 'managed' },
+      modelCall: { sessionId: 'sess-1', conversationId: 'conv-1' },
+    });
 
     await POST(makeRequest(), makeContext());
-    expect(vi.mocked(createAIProvider).mock.calls.at(-1)?.[2]).toEqual({ driveId: null });
+    expect(vi.mocked(createAIProvider).mock.calls.at(-1)?.[2]).toEqual({
+      driveId: null,
+      keySource: { source: 'managed' },
+      modelCall: { sessionId: 'sess-1', conversationId: 'conv-1' },
+    });
   });
 
   it('SPEND-8 (partial) a request carrying the removed client-computed locationContext is refused (400) before any gate or spend: it never runs on personal credits inside a drive the server did not resolve', async () => {
@@ -549,6 +565,7 @@ describe('POST /api/ai/global/[id]/messages — usage logging durability (R4)', 
     captured.streamTextOptions = {};
     vi.mocked(authenticateRequestWithOptions).mockResolvedValue(mockAuth());
     vi.mocked(canConsumeAI).mockResolvedValue({ allowed: true, reason: 'unlimited' });
+    vi.mocked(resolveModelKeySource).mockResolvedValue({ source: 'managed' });
     mockCreateStreamLifecycle.mockResolvedValue({ channel: makeFakeChannel(), finish: mockLifecycleFinish, getParts: vi.fn().mockResolvedValue([]) });
   });
 
@@ -672,5 +689,48 @@ describe('POST /api/ai/global/[id]/messages — usage logging durability (R4)', 
     expect(AIMonitoring.trackUsage).toHaveBeenCalledTimes(1);
     const call = vi.mocked(AIMonitoring.trackUsage).mock.calls[0][0];
     expect(call.totalTokens).toBe(10);
+  });
+
+  describe('BYOK (ADR 0009): one key decision for the gate, the provider and billing', () => {
+    it('a turn on the person\'s own key takes no credit hold, hands the factory that same decision, and bills nothing', async () => {
+      const ownKey = { source: 'user_key' } as const;
+      vi.mocked(resolveModelKeySource).mockResolvedValue(ownKey);
+      // A person with no PageSpace credits at all: the gate would refuse, so it must never be asked.
+      vi.mocked(canConsumeAI).mockResolvedValue({ allowed: false, reason: 'out_of_credits' });
+
+      const response = await POST(makeRequest(), makeContext());
+      await captured.createUIMessageStreamOptions.execute?.({ write: vi.fn() });
+      await captured.createUIMessageStreamOptions.onFinish?.({ responseMessage: mockResponseMessage });
+
+      expect(response.status).toBe(200);
+      expect(canConsumeAI).not.toHaveBeenCalled();
+      expect(vi.mocked(resolveModelKeySource).mock.calls[0]?.[0]).toEqual({ userId: 'user-1', provider: 'openai', driveId: null });
+      expect(vi.mocked(createAIProvider).mock.calls.at(-1)?.[2]?.keySource).toBe(ownKey);
+      expect(AIMonitoring.trackUsage).toHaveBeenCalledTimes(1);
+      const call = vi.mocked(AIMonitoring.trackUsage).mock.calls[0][0];
+      expect({ keySource: call.keySource, holdId: call.holdId }).toEqual({ keySource: 'user_key', holdId: undefined });
+    });
+
+    it('a managed turn is gated and billed as managed', async () => {
+      await POST(makeRequest(), makeContext());
+      await captured.createUIMessageStreamOptions.execute?.({ write: vi.fn() });
+      await captured.createUIMessageStreamOptions.onFinish?.({ responseMessage: mockResponseMessage });
+
+      expect(canConsumeAI).toHaveBeenCalledTimes(1);
+      expect(AIMonitoring.trackUsage).toHaveBeenCalledTimes(1);
+      expect(vi.mocked(AIMonitoring.trackUsage).mock.calls[0][0].keySource).toBe('managed');
+    });
+
+    it('a refused decision answers 503 byok_unavailable before any gate, provider or stream', async () => {
+      vi.mocked(resolveModelKeySource).mockResolvedValue({ source: 'refused', reason: 'byok_unavailable' });
+
+      const response = await POST(makeRequest(), makeContext());
+
+      expect(response.status).toBe(503);
+      expect((await response.json()).code).toBe('byok_unavailable');
+      expect(canConsumeAI).not.toHaveBeenCalled();
+      expect(createAIProvider).not.toHaveBeenCalled();
+      expect(streamText).not.toHaveBeenCalled();
+    });
   });
 });

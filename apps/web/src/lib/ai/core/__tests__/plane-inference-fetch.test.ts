@@ -13,7 +13,7 @@ const authorityWith = (requestInference: AccountAuthority['requestInference']) =
 
 describe('createPlaneInferenceFetch', () => {
   it('given a chat-completions request, should send the exact body for this person and return OpenRouter\'s answer', async () => {
-    const requestInference = vi.fn(async () => ({ ok: true as const, response: new Response('data: [DONE]\n\n', { status: 200, headers: { 'content-type': 'text/event-stream' } }) }));
+    const requestInference = vi.fn(async (_input: Parameters<AccountAuthority['requestInference']>[0]) => ({ ok: true as const, response: new Response('data: [DONE]\n\n', { status: 200, headers: { 'content-type': 'text/event-stream' } }) }));
     const planeFetch = createPlaneInferenceFetch({ authority: authorityWith(requestInference), context });
     const response = await planeFetch('https://openrouter.ai/api/v1/chat/completions', { method: 'POST', body, headers: { authorization: 'Bearer held-by-the-credential-plane' } });
     expect({ status: response.status, text: await response.text(), call: requestInference.mock.calls[0]?.[0] }).toEqual({

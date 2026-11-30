@@ -59,6 +59,8 @@ export interface MentionedAgent {
   hasVision: boolean;
   /** POL-8: the provider and model this agent's reply will run (its configured pair, else the default). */
   runModel: AgentRunModel;
+  /** The drive the agent page lives in (its content reaches the model): part of the BYOK key decision. */
+  driveId?: string | null;
 }
 
 export interface RecentChannelMessage {
@@ -229,6 +231,7 @@ export async function resolveMentionedAgents(content: string): Promise<Mentioned
       enabledTools: true,
       aiProvider: true,
       aiModel: true,
+      driveId: true,
     },
   });
 
@@ -250,6 +253,7 @@ export async function resolveMentionedAgents(content: string): Promise<Mentioned
       enabledTools: Array.isArray(page.enabledTools) ? page.enabledTools : null,
       hasVision: hasVisionCapability(page.aiModel || DEFAULT_MODEL),
       runModel: agentRunModel(page),
+      driveId: page.driveId ?? null,
     });
   }
 
@@ -764,7 +768,12 @@ export async function triggerMentionedAgentResponses(
         } else {
           // SPEND-6: the reply spends the channel's drive wallet or is skipped — never the
           // sender's credits — gated before the model call and settled on that wallet.
-          const hold = await acquireMentionCreditHold({ userId: params.sender.userId, driveId: params.driveId });
+          // BYOK (ADR 0009): on the sender's own OpenRouter key (a personal drive only) the reply reserves nothing.
+          const hold = await acquireMentionCreditHold({
+            userId: params.sender.userId,
+            driveId: params.driveId,
+            keyScope: { provider: agent.runModel.provider, agentDriveId: agent.driveId ?? null },
+          });
           if (!hold.allowed) {
             channelMentionLogger.warn('Mentioned agent skipped (credit gate denied)', {
               channelId: params.channelId,

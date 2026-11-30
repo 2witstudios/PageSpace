@@ -763,7 +763,14 @@ async function runExecution(
       selectedModel,
     };
 
-    const providerResult = await createAIProvider(input.createdBy, providerRequest, { driveId: input.driveId });
+    // BYOK (ADR 0009): a key may only ever be the FUNDER's. The factory decides on the creator's key only when the
+    // creator is also who the run is billed to (an org drive's run is managed regardless); a manual Run pressed by
+    // someone else stays managed.
+    const billedUserId = input.creditSpend.userId ?? input.createdBy;
+    const providerResult = await createAIProvider(input.createdBy, providerRequest, {
+      driveId: input.driveId,
+      ...(billedUserId === input.createdBy ? {} : { keySource: { source: 'managed' } as const }),
+    });
 
     if (isProviderError(providerResult)) {
       return { success: false, durationMs: Date.now() - startTime, error: `AI provider error: ${providerResult.error}` };
@@ -1061,6 +1068,7 @@ async function runExecution(
     // (HIST-03, #2736) — the same contract the consult route settles on.
     const usage = result.totalUsage;
     await AIMonitoring.trackUsage({
+      keySource: providerResult.keySource,
       // Counted as the consumer the run's gate bound: a manual Run's presser, else the creator (review #2817 P2-3).
       userId: input.creditSpend.userId ?? input.createdBy,
       provider: providerResult.provider,

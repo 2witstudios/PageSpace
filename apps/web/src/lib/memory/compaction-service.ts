@@ -118,6 +118,7 @@ export async function compactField(
   const reservation = await reserveMemoryCall(userId, {
     provider: providerResult.provider,
     model: providerResult.modelName,
+    keySource: providerResult.keySource,
     inputChars: content.length,
   });
   if (!reservation.allowed) {
@@ -152,6 +153,7 @@ Compact this by deleting anything that does not change AI behaviour. Output only
 
     // Settles the reservation once (trackUsage takes the hold).
     discardUsageOutcome(AIMonitoring.trackUsage({
+      keySource: providerResult.keySource,
       userId,
       provider: providerResult.provider,
       model: providerResult.modelName,
