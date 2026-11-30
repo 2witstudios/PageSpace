@@ -158,11 +158,14 @@ export function createSavedSessions(deps: SavedSessionDeps): SavedSessions {
    * save publishes only if these are unchanged when it finishes (`publish`), so a settings change, an edit or an
    * attachment racing a save never leaves a session saved under the terms it replaced.
    */
-  async function termsOf(loginAccountId: string): Promise<string | null> {
-    const login = await liveLogin(loginAccountId);
-    if (login === null) return null;
+  async function termsFor(login: AgentAccountRecord): Promise<string> {
     const bound = await deps.accounts.boundAgentPageIds(login.id);
     return JSON.stringify({ policy: sessionPolicyOf(login.sessionPolicy), sites: [...login.allowedOrigins].sort(), bound: [...bound].sort(), acknowledgment: login.acknowledgment });
+  }
+
+  async function termsOf(loginAccountId: string): Promise<string | null> {
+    const login = await liveLogin(loginAccountId);
+    return login === null ? null : termsFor(login);
   }
 
   /**
@@ -170,10 +173,13 @@ export function createSavedSessions(deps: SavedSessionDeps): SavedSessions {
    * finished before (its terms differ: the new session is retired) or waits until after (its own sweep then revokes
    * the new session). A lock that stays busy retires the session too: never published on a guess.
    */
-  async function publish(input: { readonly loginAccountId: string; readonly terms: string; readonly publishWith: () => Promise<void> }): Promise<'published' | 'superseded'> {
+  async function publish(input: { readonly loginAccountId: string; readonly sessionAccountId: string; readonly terms: string; readonly publishWith: () => Promise<void> }): Promise<'published' | 'superseded'> {
     for (let attempt = 0; attempt < PUBLISH_LOCK_ATTEMPTS; attempt += 1) {
       const locked = await deps.lockAccount(input.loginAccountId, async () => {
         if ((await termsOf(input.loginAccountId)) !== input.terms) return 'superseded' as const;
+        // Still live itself: an overlapping save of the same person may have published first and revoked it. Then it
+        // revokes nothing (that save's session stays the one saved sign-in) and is retired.
+        if ((await deps.accounts.find(input.sessionAccountId))?.status !== 'active') return 'superseded' as const;
         await input.publishWith();
         return 'published' as const;
       });
@@ -204,11 +210,12 @@ export function createSavedSessions(deps: SavedSessionDeps): SavedSessions {
       if (actor.userId !== caller.actingHumanUserId || caller.sessionId === null) return { ok: false, reason: 'refused' };
       const login = await liveLogin(loginAccountId);
       if (login === null || !(await deps.accessOf(login, actor)).use || !isDriveWithinCredentialScope(caller.callerCeiling.allowedDriveIds, login.ownerDriveId)) return { ok: false, reason: 'account_unavailable' };
+      // The settings and the terms checked at publication come from ONE read of the login: an edit after it is caught.
       const policy = sessionPolicyOf(login.sessionPolicy);
-      const terms = await termsOf(login.id);
+      const terms = await termsFor(login);
       const now = deps.now();
       const expiresAt = sessionExpiresAt({ policy, now });
-      if (expiresAt === null || terms === null) return { ok: false, reason: 'not_saved' };
+      if (expiresAt === null) return { ok: false, reason: 'not_saved' };
 
       const owner = ownerRefOf(login);
       const row = await deps.accounts.insert({
@@ -261,6 +268,7 @@ export function createSavedSessions(deps: SavedSessionDeps): SavedSessions {
       if (!settled.ok) return settled;
       const published = await publish({
         loginAccountId: login.id,
+        sessionAccountId: row.id,
         terms,
         publishWith: async () => {
           // One saved sign-in per person per login: the previous one is revoked.

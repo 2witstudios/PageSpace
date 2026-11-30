@@ -154,21 +154,23 @@ export function toWritableStorageState(state: BrowserStorageState): WritableStor
   };
 }
 
-/** Any value this long is scrubbed, whatever it looks like. */
-const TOKEN_ALWAYS_LENGTH = 12;
 /** Shorter than this is never a session token (too little entropy to authenticate anyone). */
 const TOKEN_MIN_LENGTH = 6;
+/** From this long, a token-shaped string counts even without digits (a long random value). */
+const TOKEN_LONG_LENGTH = 32;
+/** The characters tokens are made of (base64/base64url, hex, JWT dots, URI escapes): never spaces, `@`, quotes. */
+const TOKEN_CHARSET = /^[A-Za-z0-9._~+/=%-]+$/;
 
 /**
- * Is this stored value a token worth scrubbing? Twelve characters or more, always. From six to eleven, only when it
- * mixes letters with digits (or is hex/base64-ish with a digit): a short token is random, while the short values a page
- * also prints as text — `true`, `en`, `light`, `1`, `2024` — are words or plain numbers. Scrubbing those would shred
- * ordinary text, so they are left alone.
+ * Is this stored value a token worth scrubbing? It must be TOKEN-SHAPED at every length: only token characters (so a
+ * display name, an email address or a sentence never is), and either mixing letters with digits, or 32 characters or
+ * more. Six characters at least. The short values a page also prints as text — `true`, `en`, `light`, `2024` — are
+ * words or plain numbers and are left alone, as are long plain words; scrubbing them would shred ordinary text and,
+ * for screenshots, refuse a picture of any page showing one.
  */
 export function isSessionToken(value: string): boolean {
-  if (value.length >= TOKEN_ALWAYS_LENGTH) return true;
-  if (value.length < TOKEN_MIN_LENGTH) return false;
-  return /[0-9]/.test(value) && /[A-Za-z]/.test(value) && /^[A-Za-z0-9._~+/=%-]+$/.test(value);
+  if (value.length < TOKEN_MIN_LENGTH || !TOKEN_CHARSET.test(value)) return false;
+  return (/[0-9]/.test(value) && /[A-Za-z]/.test(value)) || value.length >= TOKEN_LONG_LENGTH;
 }
 
 /** Every string leaf of a JSON value (a stored `{"access_token": "…"}` hides its token inside). */

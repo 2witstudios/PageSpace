@@ -59,21 +59,27 @@ describe('sessionKnownValues', () => {
 
 describe('isSessionToken', () => {
   it('scrubs anything 12 or longer and short random tokens; leaves words and plain numbers', () => {
-    const values = ['a1b2c3', 'Zx9_k2Lm', 'k8s-token1', 'true', 'en', 'light', '2024', '123456789', 'dark-mode', 'abc12', 'aaaaaaaaaaaa'];
-    assert({ given: 'short tokens, flags, words and numbers', should: 'mark only the tokens', actual: values.map(isSessionToken), expected: [true, true, true, false, false, false, false, false, false, false, true] });
+    const values = ['a1b2c3', 'Zx9_k2Lm', 'k8s-token1', 'true', 'en', 'light', '2024', '123456789', 'dark-mode', 'abc12', 'authenticated', 'Ada Lovelace the 2nd', 'ada2024@example.com', 'deadbeefcafebabedeadbeefcafebabe', '{"a":"b1"}'];
+    assert({
+      given: 'short tokens, flags, words, numbers, a long word, a display name, an email, a long hex value and JSON',
+      should: 'mark only the token-shaped values',
+      actual: values.map(isSessionToken),
+      expected: [true, true, true, false, false, false, false, false, false, false, false, false, false, true, false],
+    });
   });
 });
 
 describe('sessionKnownValues with structured storage', () => {
-  it('registers the tokens inside a JSON value (raw or URI-encoded), alongside the whole value', () => {
+  it('registers the tokens inside a JSON value (raw or URI-encoded)', () => {
     const json = JSON.stringify({ access_token: 'at_0123456789abcdef', refresh: { token: 'r1x9q2' }, theme: 'dark', expires: 3600 });
     const state: BrowserStorageState = { cookies: [cookie('shop.example.com', 'auth', encodeURIComponent(JSON.stringify({ sid: 'S3ss10nZ' })))], origins: [{ origin: 'https://shop.example.com', localStorage: [{ name: 'auth', value: json }] }] };
     const known = sessionKnownValues(state);
     assert({
       given: 'a URI-encoded JSON cookie and a JSON localStorage entry',
-      should: 'scrub the nested tokens and the whole values, never the flags inside',
+      should: 'scrub the nested tokens, never the flags inside',
+      // The whole JSON text is not token-shaped (quotes, braces): its tokens are registered instead.
       actual: ['at_0123456789abcdef', 'r1x9q2', 'S3ss10nZ', json, 'dark', '3600'].map((value) => known.includes(value)),
-      expected: [true, true, true, true, false, false],
+      expected: [true, true, true, false, false, false],
     });
   });
 });

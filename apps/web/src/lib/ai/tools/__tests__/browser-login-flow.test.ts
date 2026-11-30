@@ -101,4 +101,13 @@ describe('runBrowserLogin', () => {
     const result = await runBrowserLogin(input());
     expect({ signedOut: authority.signOutSession.mock.calls.length, typedAsked: authority.requestBrowserLogin.mock.calls.length, error: result.ok ? 'ok' : result.error, stepUp: !result.ok && 'approval' in result ? result.approval.stepUp : null }).toEqual({ signedOut: 1, typedAsked: 1, error: 'approval_required', stepUp: true });
   });
+
+  it('given a saved sign-in the site rejects and a sign-out that fails, should stop there — never type the password while it stays restorable', async () => {
+    const { client, authority, input } = fakes();
+    authority.requestSessionRestore.mockResolvedValueOnce({ ok: true, sealed: SEALED, fillId: 'fill_0123456789abcdef', expiresAt: 1, origin: 'https://shop.example:443', sessionAccountId: 'sess_row', signedInUntil: 99 });
+    client.operate.mockResolvedValueOnce({ ok: false, refusal: { reason: 'signed-out', detail: 'asked to sign in again' } } as never);
+    authority.signOutSession.mockRejectedValueOnce(new Error('db down'));
+    const result = await runBrowserLogin(input());
+    expect({ error: result.ok ? 'ok' : result.error, typedAsked: authority.requestBrowserLogin.mock.calls.length }).toEqual({ error: 'sign_out_failed', typedAsked: 0 });
+  });
 });

@@ -301,8 +301,12 @@ async function startPlane({ isPublic = () => true, wrapAudit = (r: AgentAccountA
 const CONSENT_PAIR = generateKeyPairSync('ed25519');
 const CONSENT_KEY = { sign: (message: Uint8Array) => new Uint8Array(nodeSign(null, message, CONSENT_PAIR.privateKey)) };
 
-const authorityOver = (plane: PlaneClient, accounts: ReturnType<typeof createAgentAccountRepository> = createAgentAccountRepository({ db })): AccountAuthority =>
-  createAccountAuthority({ accounts, facts: createAccountFactsRepository(), plane, authorityKey: keyring.current, presenterKeyId: PRESENTER, registry: AGENT_ACCOUNT_OPERATIONS, providerOrigins: { google: [...GOOGLE_ORIGINS, new URL(origin).origin + (new URL(origin).port ? '' : ':443')] }, consentKey: CONSENT_KEY, lockAccount: createAccountChangeLock(getAdvisoryLockPool()), hash: sha3, now: () => Date.now() });
+const authorityOver = (
+  plane: PlaneClient,
+  accounts: ReturnType<typeof createAgentAccountRepository> = createAgentAccountRepository({ db }),
+  lockAccount: Parameters<typeof createAccountAuthority>[0]['lockAccount'] = createAccountChangeLock(getAdvisoryLockPool()),
+): AccountAuthority =>
+  createAccountAuthority({ accounts, facts: createAccountFactsRepository(), plane, authorityKey: keyring.current, presenterKeyId: PRESENTER, registry: AGENT_ACCOUNT_OPERATIONS, providerOrigins: { google: [...GOOGLE_ORIGINS, new URL(origin).origin + (new URL(origin).port ? '' : ':443')] }, consentKey: CONSENT_KEY, lockAccount, hash: sha3, now: () => Date.now() });
 
 const caller = (overrides: Partial<Parameters<AccountAuthority['requestOperation']>[0]['caller']> = {}) => ({
   actorUserId: OWNER,
@@ -1760,6 +1764,48 @@ describe.skipIf(!ADMIN_TOKEN)('adversarial: the G2 thin slice end to end (real p
     const { metadata, provisioner, store } = planeStore();
     await sweepOrphanedRefs({ metadata, accounts: createAgentAccountRepository({ db }), provisioner, store, now: () => Date.now() + ORPHAN_GRACE_MS + 1 });
     expect({ before, after: await vaultOf(plane, { tenantId: (await sessionRowsOf(id))[0]!.tenantId, id: saved.sessionAccountId }) }).toEqual({ before: 'live material', after: 'not_found' });
+  }, 150_000);
+
+  it('given an edit that waits for a passkey, should leave the saved sign-in alone; given one the plane then refuses, should leave nobody signed in under the old terms', async () => {
+    const plane = await startPlane();
+    const owner = credentialActor(OWNER, null);
+    const { id, fill, caller: c } = await signedInLogin(authorityOver(plane));
+    const saved = await authorityOver(plane).saveBrowserSession({ ...asHuman(c), loginAccountId: id, capture: captureFor(fill) });
+    if (!saved.ok) throw new Error(saved.reason);
+    const [login] = await db.select().from(agentAccounts).where(eq(agentAccounts.id, id));
+    // Widening (another site) without a passkey: refused before anything is applied.
+    const pending = await authorityOver(plane).updateAccount({ actor: owner, accountId: id, edit: { allowedOrigins: [...login!.allowedOrigins, 'https://more.e2e-login.example:443'], autoApprove: { enabled: false } } as never, stepUp: null });
+    const afterPending = (await sessionRowsOf(id)).map((row) => row.status);
+    // Narrowing (one site fewer), but the plane refuses the rebind.
+    const refusing: PlaneClient = { ...plane, rebind: async () => ({ ok: false, reason: 'version_conflict' }) };
+    const refused = await authorityOver(refusing).updateAccount({ actor: owner, accountId: id, edit: { allowedOrigins: ['https://shop.e2e-login.example:443'], autoApprove: { enabled: false } } as never, stepUp: null });
+    const [unchanged] = await db.select().from(agentAccounts).where(eq(agentAccounts.id, id));
+    expect({ pending: pending.ok ? 'applied' : pending.reason, afterPending, refused: refused.ok ? 'applied' : refused.reason, sites: unchanged!.allowedOrigins.length, afterRefused: (await sessionRowsOf(id)).map((row) => row.status) }).toEqual({
+      pending: 'step_up_required',
+      afterPending: ['active'],
+      refused: 'conflict',
+      sites: 2,
+      afterRefused: ['revoked'],
+    });
+  }, 150_000);
+
+  it('given two saves of the same person overlapping, should keep exactly one saved sign-in', async () => {
+    const plane = await startPlane();
+    const { id, fill, caller: c } = await signedInLogin(authorityOver(plane));
+    const realLock = createAccountChangeLock(getAdvisoryLockPool());
+    let second: Promise<unknown> | null = null;
+    // Save A has settled and is about to publish: save B runs to completion first (settles AND publishes).
+    const interleaving: Parameters<typeof createAccountAuthority>[0]['lockAccount'] = async (accountId, fn) => {
+      if (accountId === id && second === null) {
+        second = authorityOver(plane).saveBrowserSession({ ...asHuman(c), loginAccountId: id, capture: captureFor(fill) });
+        await second;
+      }
+      return realLock(accountId, fn);
+    };
+    const first = await authorityOver(plane, createAgentAccountRepository({ db }), interleaving).saveBrowserSession({ ...asHuman(c), loginAccountId: id, capture: captureFor(fill) });
+    const other = (await (second as unknown as Promise<{ ok: boolean }>));
+    const rows = await sessionRowsOf(id);
+    expect({ first: first.ok ? 'saved' : first.reason, second: other.ok, live: rows.filter((row) => row.status === 'active').length }).toEqual({ first: 'superseded', second: true, live: 1 });
   }, 150_000);
 
   it('given more saved sign-ins than one batch, should revoke every one of them with the login', async () => {

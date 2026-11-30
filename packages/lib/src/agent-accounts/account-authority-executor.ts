@@ -443,6 +443,10 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
             sign: deps.consentKey.sign,
             hash: deps.hash,
           });
+    // A website login's saved sign-ins were captured under its current sites, approvals and attachments: they are
+    // signed out NOW — every check has passed, nothing is applied yet. A change that then fails leaves the old terms
+    // with nobody signed in under them; a sign-out that fails applies nothing (slice 4c, review #3054).
+    if (row.kind === 'password') await sessions.revokeSessionsOfLogin({ loginAccountId: row.id });
     const rebound = await deps.plane.rebind({
       ref,
       expectedVersion: described.policyVersion,
@@ -903,8 +907,6 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
       if (!rebound.ok) return rebound;
       const updated = await recordScope(row, next, rebound.policyVersion);
       if (updated === null) return refused('conflict');
-      // A login's sites or approvals changed: its saved sign-ins (captured under the old terms) go.
-      if (row.kind === 'password') await sessions.revokeSessionsOfLogin({ loginAccountId: row.id });
       return { ok: true, settings: await settingsOf(updated) };
       });
     },
@@ -924,9 +926,8 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
       const updated = await recordScope(row, unchangedScope(row), rebound.policyVersion);
       if (updated === null) return refused('conflict');
       await deps.accounts.upsertBinding({ accountId: row.id, agentPageId, boundByUserId: actor.userId, at: deps.now() });
-      // A login's saved sign-ins were stored with the attachments it had: attached anew, they are signed out (a restore
-      // would otherwise present attachments the plane never stored for them, and be refused).
-      if (row.kind === 'password') await sessions.revokeSessionsOfLogin({ loginAccountId: row.id });
+      // (A login's saved sign-ins were signed out by `rebindTo`, before the attachment was applied: they were stored
+      // with the attachments it had, and a restore would otherwise present ones the plane never stored for them.)
       return { ok: true, settings: await settingsOf(updated) };
       });
     },
@@ -945,8 +946,7 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
       await deps.accounts.revokeBinding({ accountId: row.id, agentPageId, at });
       // Unattended use on that agent ends with the attachment: re-attaching later never revives it.
       await deps.accounts.revokeDelegationsForPage({ accountId: row.id, agentPageId, at });
-      // Saved sign-ins of a login reach agents through it: detached, they go.
-      if (row.kind === 'password') await sessions.revokeSessionsOfLogin({ loginAccountId: row.id });
+      // (Saved sign-ins of a login reach agents through it: `rebindTo` signed them out before the detach was applied.)
       return { ok: true, settings: await settingsOf(updated) };
       });
     },
