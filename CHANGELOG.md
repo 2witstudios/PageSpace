@@ -5,6 +5,7 @@ All notable user-facing changes to PageSpace are documented here. Format follows
 
 ## [Unreleased]
 
+- **Imago: one menu for each page.** The two "…" buttons at the top of a page are now one, and Version history, Publish, Format and Export are in it, on phones too.
 - **Preview: bring your own OpenRouter key.** An admin can now turn this on for specific people in Admin → Feature Flags. Those people get a "Use your own OpenRouter key" card in Settings → AI.
   - **Your own model calls run on your key and cost no PageSpace credits.** That covers chat, the global assistant, side questions, agent-to-agent calls, images and your automations. Pro-tier models are available on your key whatever your plan.
   - **PageSpace never stores your key.** It goes once to an isolated credential service, is added to each request there, and is removed from anything that comes back. It can never be read back by PageSpace or by an agent, and agents cannot use it as a tool.

@@ -30,9 +30,19 @@ vi.mock('@/ui/files/page-head/page-head-dialogs', () => ({
     dialogs.addChild += 1;
   },
 }));
+const PAGE_TOOLS = vi.hoisted(() => ({ menu: { tools: 'of the page' } }));
+vi.mock('@/ui/files/page-tools/page-tools', () => ({
+  usePageTools: () => ({ menu: PAGE_TOOLS.menu, element: h('p', { 'data-page-tools': '' }, 'Page history and Publish settings') }),
+}));
 vi.mock('@/ui/files/page-actions/page-actions', () => ({
-  PageActionsMenu: ({ trigger, onDialog }: { trigger: ReactNode; onDialog: (dialog: string) => void }) =>
-    h('span', null, trigger, h('button', { type: 'button', 'aria-label': 'Rename item', onClick: () => onDialog('rename') }), h('button', { type: 'button', 'aria-label': 'Add child item', onClick: () => onDialog('add-child') })),
+  PageActionsMenu: ({ trigger, onDialog, tools }: { trigger: ReactNode; onDialog: (dialog: string) => void; tools?: unknown }) =>
+    h(
+      'span',
+      { 'data-menu-tools': tools === PAGE_TOOLS.menu ? 'page' : 'none' },
+      trigger,
+      h('button', { type: 'button', 'aria-label': 'Rename item', onClick: () => onDialog('rename') }),
+      h('button', { type: 'button', 'aria-label': 'Add child item', onClick: () => onDialog('add-child') }),
+    ),
 }));
 
 const { PhoneDocHead } = await import('./phone-doc-head');
@@ -41,6 +51,8 @@ const PAGES: Readonly<Record<string, unknown>> = {
   '/api/pages/plan': { id: 'plan', title: 'Q4 Launch Plan', type: 'DOCUMENT', driveId: 'd1' },
   '/api/pages/pricing': { id: 'pricing', title: 'Pricing Model', type: 'SHEET', driveId: 'd1' },
   '/api/pages/ops': { id: 'ops', title: 'launch-ops', type: 'CHANNEL', driveId: 'd1' },
+  '/api/pages/tasks': { id: 'tasks', title: 'Launch tasks', type: 'TASK_LIST', driveId: 'd1' },
+  '/api/pages/board': { id: 'board', title: 'Launch board', type: 'CANVAS', driveId: 'd1' },
 };
 
 const client = createApiClient({
@@ -225,6 +237,28 @@ describe('PhoneDocHead (IMC-11.3)', () => {
       should: 'show the title alone',
       actual: root.querySelector('header')?.textContent?.startsWith('Q4 Launch PlanDA3'),
       expected: true,
+    });
+  });
+
+  test.each(['plan', 'pricing', 'tasks', 'board'])('the %s head has one "…": Page actions, holding the page tools', async (pageId) => {
+    const root = mount(
+      <ImagoSWRProvider client={client}>
+        <PhoneDocHead stage={stageFor(navigation.pathname)} pageId={pageId} driveKey="d1" />
+      </ImagoSWRProvider>,
+    );
+    await settle(() => {
+      if (label(root, 'Page actions') === null) throw new Error('page not loaded');
+    });
+    assert({
+      given: 'a document, a sheet, a task list and a canvas on a phone',
+      should: 'show one Page actions trigger, no Page tools, and hand the menu the page tools with their sheet and dialog beside it',
+      actual: [
+        root.querySelectorAll('[aria-label="Page actions"]').length,
+        root.querySelectorAll('[aria-label="Page tools"]').length,
+        root.querySelector('[data-menu-tools]')?.getAttribute('data-menu-tools'),
+        root.querySelector('[data-page-tools]') !== null,
+      ],
+      expected: [1, 0, 'page', true],
     });
   });
 });

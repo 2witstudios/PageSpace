@@ -1,6 +1,18 @@
 import { describe, test } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { exportFormatsFor, favoriteLabel, homePageLabel, pageActionGroups, pageActionsLabel, protectLabel, type PageActionsState } from './page-actions-model';
+import {
+  exportFormatsFor,
+  favoriteLabel,
+  homePageLabel,
+  pageActionGroups,
+  pageActionsLabel,
+  protectLabel,
+  publishMenuStateOf,
+  type PageActionItem,
+  type PageActionsState,
+  type PublishMenuState,
+  type PublishStatusView,
+} from './page-actions-model';
 
 const base: PageActionsState = {
   pageType: 'DOCUMENT',
@@ -8,7 +20,8 @@ const base: PageActionsState = {
   isPrivate: false,
   isHomePage: false,
   canManageDrive: false,
-  absorbHeader: false,
+  surface: 'row',
+  publish: null,
 };
 
 const labelsOf = (state: PageActionsState): string[][] =>
@@ -24,13 +37,14 @@ describe('pageActionGroups() (IMC-9.3)', () => {
     });
   });
 
-  test('a document offers the tree actions in PageTreeItem order, grouped as the board groups them', () => {
+  test('a document row offers the tree actions in PageTreeItem order, grouped as the board groups them', () => {
     assert({
-      given: 'a document the viewer cannot manage the drive of',
-      should: 'list Open in new tab, child, rename, favorite, protect, permissions | select, move, copy | trash',
+      given: 'a document on a tree row, the viewer cannot manage the drive of',
+      should: 'list Open in new tab, child, rename, favorite, protect, permissions | Export | select, move, copy | trash',
       actual: labelsOf(base),
       expected: [
         ['Open in new tab', 'Add child page', 'Rename', 'Favorite', 'Protect page', 'Permissions'],
+        ['Export'],
         ['Select multiple', 'Move to...', 'Copy to...'],
         ['Trash'],
       ],
@@ -63,33 +77,6 @@ describe('pageActionGroups() (IMC-9.3)', () => {
       expected: 'Remove as home page',
     });
   });
-
-  test('absorbing the header adds Export and Print, with the formats for the page type', () => {
-    assert({
-      given: 'a sheet with the header flag on',
-      should: 'offer an Export submenu of CSV and Excel, then Print, in their own group',
-      actual: pageActionGroups({ ...base, pageType: 'SHEET', absorbHeader: true }).at(1)?.map((item) => item.label),
-      expected: ['Export', 'Print'],
-    });
-  });
-
-  test('the header flag off leaves Export and Print out of the menu', () => {
-    assert({
-      given: 'a document with the header flag off',
-      should: 'not offer Export or Print',
-      actual: labelsOf(base).flat().filter((label) => label === 'Export' || label === 'Print'),
-      expected: [],
-    });
-  });
-
-  test('a page type with no export formats has no Export even with the flag on', () => {
-    assert({
-      given: 'a canvas with the header flag on',
-      should: 'offer no Export group',
-      actual: exportFormatsFor('CANVAS'),
-      expected: [],
-    });
-  });
 });
 
 describe('exportFormatsFor()', () => {
@@ -99,6 +86,166 @@ describe('exportFormatsFor()', () => {
       should: 'name each type\'s formats',
       actual: [exportFormatsFor('DOCUMENT'), exportFormatsFor('SHEET')],
       expected: [['docx', 'markdown'], ['csv', 'xlsx']],
+    });
+  });
+});
+
+const PUBLISHED: PublishMenuState = { kind: 'published', url: 'https://pub.example/plan', stale: false };
+const STALE: PublishMenuState = { kind: 'published', url: 'https://pub.example/plan', stale: true };
+const UNPUBLISHED: PublishMenuState = { kind: 'unpublished' };
+
+/** The page group (second) as labels; a submenu writes "Label ▸". */
+const pageGroupOf = (state: PageActionsState): string[] =>
+  (pageActionGroups(state).at(1) ?? []).map((item) => (item.kind === 'published' || item.kind === 'format' || item.kind === 'export' ? `${item.label} ▸` : item.label));
+
+describe('pageActionGroups() — the page group, by type × surface × publish state', () => {
+  const head = (pageType: PageActionsState['pageType'], publish: PublishMenuState | null): PageActionsState => ({ ...base, pageType, surface: 'head', publish });
+
+  test.each([
+    ['DOCUMENT', null, ['Version history', 'Format ▸', 'Export ▸', 'Print']],
+    ['DOCUMENT', UNPUBLISHED, ['Version history', 'Publish to web', 'Format ▸', 'Export ▸', 'Print']],
+    ['DOCUMENT', PUBLISHED, ['Version history', 'Published ▸', 'Format ▸', 'Export ▸', 'Print']],
+    ['SHEET', null, ['Version history', 'Export ▸', 'Print']],
+    ['SHEET', UNPUBLISHED, ['Version history', 'Publish to web', 'Export ▸', 'Print']],
+    ['SHEET', PUBLISHED, ['Version history', 'Published ▸', 'Export ▸', 'Print']],
+    ['TASK_LIST', null, ['Version history']],
+    ['TASK_LIST', UNPUBLISHED, ['Version history', 'Publish to web']],
+    ['TASK_LIST', PUBLISHED, ['Version history', 'Published ▸']],
+    ['CANVAS', null, ['Version history']],
+    ['CODE', UNPUBLISHED, ['Version history', 'Publish to web']],
+    ['FOLDER', null, ['Version history']],
+  ] as const)('the head of a %s, publish %o', (pageType, publish, expected) => {
+    assert({
+      given: `a ${pageType} head with publish ${publish === null ? 'hidden' : publish.kind}`,
+      should: 'offer Version history, Publish, Format (documents), Export and Print (types that export)',
+      actual: pageGroupOf(head(pageType, publish)),
+      expected: [...expected],
+    });
+  });
+
+  test.each([
+    ['DOCUMENT', ['Export']],
+    ['SHEET', ['Export']],
+    ['TASK_LIST', []],
+    ['CANVAS', []],
+  ] as const)('a %s tree row gets Export alone', (pageType, expected) => {
+    assert({
+      given: `a ${pageType} tree row, even with a publish state`,
+      should: 'leave out Version history, Publish, Format and Print',
+      actual: pageActionGroups({ ...base, pageType, surface: 'row', publish: PUBLISHED })
+        .flat()
+        .filter((item) => ['history', 'publish', 'published', 'format', 'export', 'print'].includes(item.kind))
+        .map((item) => item.label),
+      expected: [...expected],
+    });
+  });
+
+  test('the head keeps the other groups unchanged around the page group', () => {
+    assert({
+      given: 'a sheet head',
+      should: 'put the page group second, between navigation and the tree group',
+      actual: labelsOf({ ...base, pageType: 'SHEET', surface: 'head', publish: null }),
+      expected: [
+        ['Open in new tab', 'Add child page', 'Rename', 'Favorite', 'Protect page', 'Permissions'],
+        ['Version history', 'Export', 'Print'],
+        ['Select multiple', 'Move to...', 'Copy to...'],
+        ['Trash'],
+      ],
+    });
+  });
+
+  const publishedOf = (publish: PublishMenuState): string[][] => {
+    const item = pageActionGroups(head('DOCUMENT', publish)).flat().find((candidate): candidate is Extract<PageActionItem, { kind: 'published' }> => candidate.kind === 'published');
+    return (item?.groups ?? []).map((group) => group.map((entry) => entry.label));
+  };
+
+  test('a published page opens a Published submenu', () => {
+    assert({
+      given: 'a published page whose live copy is current',
+      should: 'offer Open published page, Copy link, Publish settings… | Unpublish',
+      actual: publishedOf(PUBLISHED),
+      expected: [['Open published page', 'Copy link', 'Publish settings…'], ['Unpublish']],
+    });
+  });
+
+  test('a stale published page offers Publish changes', () => {
+    assert({
+      given: 'a published page with changes not yet live',
+      should: 'add Publish changes after Copy link',
+      actual: publishedOf(STALE),
+      expected: [['Open published page', 'Copy link', 'Publish changes', 'Publish settings…'], ['Unpublish']],
+    });
+  });
+
+  test('Open published page carries the published URL', () => {
+    const item = pageActionGroups(head('DOCUMENT', PUBLISHED)).flat().find((candidate) => candidate.kind === 'published');
+    assert({
+      given: 'a published page',
+      should: 'link Open published page to its URL',
+      actual: item?.kind === 'published' ? item.groups[0]?.[0] : undefined,
+      expected: { kind: 'open-published', label: 'Open published page', url: 'https://pub.example/plan' },
+    });
+  });
+
+  test('Format offers Rich text and Markdown', () => {
+    const item = pageActionGroups(head('DOCUMENT', null)).flat().find((candidate) => candidate.kind === 'format');
+    assert({
+      given: 'a document head',
+      should: 'offer the two formats',
+      actual: item?.kind === 'format' ? item.choices.map((choice) => choice.label) : [],
+      expected: ['Rich text', 'Markdown'],
+    });
+  });
+});
+
+describe('publishMenuStateOf()', () => {
+  const status = (overrides: Partial<PublishStatusView> = {}): PublishStatusView => ({
+    published: false,
+    url: null,
+    available: true,
+    canEdit: true,
+    isStale: false,
+    ...overrides,
+  });
+
+  test('hidden while loading, where unavailable, for a viewer who cannot edit, and for a canvas', () => {
+    assert({
+      given: 'no status yet, publishing unavailable, a view-only viewer, a canvas, a type that cannot publish',
+      should: 'offer no Publish',
+      actual: [
+        publishMenuStateOf('DOCUMENT', true, undefined),
+        publishMenuStateOf('DOCUMENT', true, status({ available: false })),
+        publishMenuStateOf('DOCUMENT', true, status({ canEdit: false })),
+        publishMenuStateOf('CANVAS', true, status()),
+        publishMenuStateOf('FOLDER', false, status()),
+      ],
+      expected: [null, null, null, null, null],
+    });
+  });
+
+  test('unpublished, published and stale', () => {
+    assert({
+      given: 'an unpublished page, a published one, and a stale published one',
+      should: 'offer Publish to web, or the Published submenu with its URL and staleness',
+      actual: [
+        publishMenuStateOf('DOCUMENT', true, status()),
+        publishMenuStateOf('DOCUMENT', true, status({ published: true, url: 'https://x' })),
+        publishMenuStateOf('SHEET', true, status({ published: true, url: 'https://x', isStale: true })),
+      ],
+      expected: [
+        { kind: 'unpublished' },
+        { kind: 'published', url: 'https://x', stale: false },
+        { kind: 'published', url: 'https://x', stale: true },
+      ],
+    });
+  });
+
+  test('published without a URL reads as unpublished', () => {
+    assert({
+      given: 'a published status that carries no URL',
+      should: 'offer Publish to web, as the classic controls do',
+      actual: publishMenuStateOf('DOCUMENT', true, status({ published: true, url: null })),
+      expected: { kind: 'unpublished' },
     });
   });
 });
