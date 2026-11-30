@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createHash } from 'node:crypto';
 import { createEnvDisconnectHandler, PID_STALE_MS, type EnvDisconnectHandlerDeps } from '../env/disconnect.js';
 import { createEnvPolicyHandler, type EnvPolicyHandlerDeps } from '../env/policy.js';
-import { pidFilePath } from '../env/connect.js';
+import { pidFilePath, stopFilePath, type StopRequest } from '../env/connect.js';
 import type { HandlerContext } from '../../handler-context.js';
 import { parseArgv } from '../../argv/parse.js';
 import { EXIT_RUNTIME_ERROR, EXIT_SUCCESS, EXIT_USAGE_ERROR } from '../../exit-codes.js';
@@ -32,7 +32,7 @@ describe('pagespace env disconnect <enrollmentId> (C: never signal from a bare p
   function deps(overrides: Partial<EnvDisconnectHandlerDeps> = {}) {
     const kill = vi.fn<(pid: number, signal: NodeJS.Signals | 0) => void>();
     const removePidFile = vi.fn<(path: string) => void>();
-    return { kill, removePidFile, handler: createEnvDisconnectHandler({ homedir: HOME, readPidFile: () => ({ record: RECORD, ageMs: 5_000 }), removePidFile, kill, ...overrides }) };
+    return { kill, removePidFile, handler: createEnvDisconnectHandler({ homedir: HOME, platform: 'linux', readPidFile: () => ({ record: RECORD, ageMs: 5_000 }), removePidFile, kill, ...overrides }) };
   }
 
   it('given no enrollmentId, should exit 2 with usage', async () => {
@@ -48,6 +48,24 @@ describe('pagespace env disconnect <enrollmentId> (C: never signal from a bare p
     expect(await d.handler(c.ctx, intent(['env', 'disconnect', 'enr_1']))).toBe(EXIT_SUCCESS);
     expect(d.kill.mock.calls).toEqual([[777, 0], [777, 'SIGTERM']]);
     expect(c.out.text()).toMatch(/777/);
+  });
+
+  it('F (Windows): never signals (TerminateProcess would skip the daemon\'s shutdown) — after the same probe it leaves a stop request naming the record\'s startedAt', async () => {
+    const writeStopRequest = vi.fn<(path: string, request: StopRequest) => void>();
+    const d = deps({ platform: 'win32', writeStopRequest });
+    const c = ctx();
+    expect(await d.handler(c.ctx, intent(['env', 'disconnect', 'enr_1']))).toBe(EXIT_SUCCESS);
+    expect(d.kill.mock.calls).toEqual([[777, 0]]);
+    expect(writeStopRequest).toHaveBeenCalledWith(stopFilePath(HOME, 'enr_1'), { startedAt: 1_000 });
+    expect(c.out.text()).toMatch(/Asked env connect \(pid 777\)/);
+  });
+
+  it('F (Windows): a stale record is refused before any stop request is written', async () => {
+    const writeStopRequest = vi.fn<(path: string, request: StopRequest) => void>();
+    const d = deps({ platform: 'win32', writeStopRequest, readPidFile: () => ({ record: RECORD, ageMs: PID_STALE_MS + 1 }) });
+    const c = ctx();
+    expect(await d.handler(c.ctx, intent(['env', 'disconnect', 'enr_1']))).toBe(EXIT_RUNTIME_ERROR);
+    expect(writeStopRequest).not.toHaveBeenCalled();
   });
 
   it('given no pid file, should exit 1 naming the path', async () => {

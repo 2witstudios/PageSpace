@@ -12,12 +12,19 @@
  * it must be fresh (a record older than `PID_STALE_MS` means the daemon stopped
  * refreshing it — dead), and the process must answer a `signal 0` probe. A
  * record that fails any check is removed and the command refuses.
+ *
+ * WINDOWS. `process.kill(pid, 'SIGTERM')` there is TerminateProcess — no
+ * handler runs, so the daemon's children would outlive it and its pid file
+ * would stay. After the same validation, this writes a stop request naming
+ * the record's `startedAt` (`StopRequest` in `connect.ts`) instead, and the
+ * daemon shuts down the ordinary way within `STOP_POLL_MS`.
  */
-import { readFileSync, statSync, unlinkSync } from 'node:fs';
+import { mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { homedir as osHomedir } from 'node:os';
 import { EXIT_RUNTIME_ERROR, EXIT_SUCCESS, EXIT_USAGE_ERROR } from '../../exit-codes.js';
 import type { CommandHandler } from '../../router/router.js';
-import { PID_HEARTBEAT_MS, pidFilePath, type PidRecord } from './connect.js';
+import { PID_HEARTBEAT_MS, pidFilePath, stopFilePath, type PidRecord, type StopRequest } from './connect.js';
 
 /** A record older than this (its file has not been refreshed for three heartbeats) is treated as a dead daemon. */
 export const PID_STALE_MS = PID_HEARTBEAT_MS * 3;
@@ -37,6 +44,10 @@ export interface EnvDisconnectHandlerDeps {
   readonly removePidFile: (path: string) => void;
   /** `signal 0` probes liveness; a real signal stops it. Throws `code: 'ESRCH'` when the process is gone, `'EPERM'` when it is someone else's. */
   readonly kill: (pid: number, signal: NodeJS.Signals | 0) => void;
+  /** Defaults to `process.platform`; `win32` stops the daemon with a stop request instead of a signal. */
+  readonly platform?: NodeJS.Platform | string;
+  /** Windows: leave a stop request for the daemon (`StopRequest`). */
+  readonly writeStopRequest?: (path: string, request: StopRequest) => void;
 }
 
 const codeOf = (error: unknown): string | undefined => (typeof error === 'object' && error !== null && 'code' in error ? String((error as { code: unknown }).code) : undefined);
@@ -81,6 +92,19 @@ export function createEnvDisconnectHandler(deps: EnvDisconnectHandlerDeps): Comm
       return EXIT_RUNTIME_ERROR;
     }
 
+    if ((deps.platform ?? process.platform) === 'win32') {
+      const stopPath = stopFilePath(deps.homedir, enrollmentId);
+      try {
+        (deps.writeStopRequest ?? writeStopRequest)(stopPath, { startedAt: record.startedAt });
+      } catch (error) {
+        ctx.stderr.write(`Could not ask env connect (pid ${record.pid}) to stop: ${error instanceof Error ? error.message : String(error)}\n`);
+        return EXIT_RUNTIME_ERROR;
+      }
+      if (intent.flags.json) ctx.stdout.write(`${JSON.stringify({ enrollmentId, pid: record.pid, stopRequest: stopPath })}\n`);
+      else ctx.stdout.write(`Asked env connect (pid ${record.pid}) for enrollment ${enrollmentId} to stop; within a second it closes its socket and ends its children.\n`);
+      return EXIT_SUCCESS;
+    }
+
     try {
       deps.kill(record.pid, 'SIGTERM');
     } catch (error) {
@@ -118,6 +142,11 @@ function readPidFile(path: string): ReadPidResult | null {
   const { pid, startedAt, argv0 } = parsed as Partial<PidRecord>;
   if (typeof pid !== 'number' || typeof startedAt !== 'number' || typeof argv0 !== 'string') return invalid;
   return { record: { pid, startedAt, argv0 }, ageMs };
+}
+
+function writeStopRequest(path: string, request: StopRequest): void {
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  writeFileSync(path, `${JSON.stringify(request)}\n`, { mode: 0o600 });
 }
 
 export const envDisconnectHandler: CommandHandler = createEnvDisconnectHandler({

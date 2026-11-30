@@ -5,7 +5,7 @@ import { encodeFrame, decodeFrame, type Frame } from '@pagespace/lib/env-bridge/
 import { encodeRevokeForSigning, verifyHello } from '@pagespace/lib/env-bridge/machine-signatures';
 import { canonicalizeArgs, decodeBase64, encodeGrant, type Grant } from '@pagespace/lib/env-bridge/grant';
 import { grantRequestForFrame, type GrantFrame } from '@pagespace/lib/env-bridge/grant-args';
-import { createEnvConnectHandler, PID_HEARTBEAT_MS, pidFilePath, type EnvConnectHandlerDeps, type PidRecord } from '../env/connect.js';
+import { createEnvConnectHandler, PID_HEARTBEAT_MS, pidFilePath, STOP_POLL_MS, stopFilePath, type EnvConnectHandlerDeps, type PidRecord } from '../env/connect.js';
 import { bridgeSocketUrl } from '../../env-bridge/secure-host.js';
 import { generateMachineKeypair, signWithMachineKey } from '../../env-bridge/keypair.js';
 import { ed25519Verify, envBridgeHash } from '../../env-bridge/crypto.js';
@@ -117,10 +117,10 @@ function fakeStore(initial: HostCredential | null = CREDENTIAL): CredentialStore
   };
 }
 
-function ctx(isTTY: boolean) {
+function ctx(isTTY: boolean, env: Record<string, string> = {}) {
   const out = sink();
   const err = sink();
-  return { ctx: { stdout: out, stderr: err, env: { PAGESPACE_API_URL: HOST }, isTTY } as unknown as HandlerContext, out, err };
+  return { ctx: { stdout: out, stderr: err, env: { PAGESPACE_API_URL: HOST, ...env }, isTTY } as unknown as HandlerContext, out, err };
 }
 
 /** What `run.ts` hands a handler: the parsed intent with the two-segment route path stripped from `args`. */
@@ -171,10 +171,11 @@ function harness(overrides: Partial<EnvConnectHandlerDeps> & { policy?: string |
     openPolicy: (path) => {
       if (path.endsWith('env-approvals.json')) return null;
       if (policyStat === null || policy === null) return null;
-      return { uid: policyStat.uid, mode: policyStat.mode, content: policy };
+      return { uid: policyStat.uid, mode: policyStat.mode, identity: { dev: 1n, ino: 7n }, content: policy };
     },
     appendAuditLine: async (_path, line) => void auditLines.push(line),
     pidFile: { write: async (path, record) => void pidWrites.push({ path, record }), remove: async (path) => void pidRemoves.push(path) },
+    stopFile: { read: async () => null, remove: async () => undefined },
     probe: { realpath: (path) => (path === '/home/me/proj' ? path : null), isSymlink: () => false },
     statMode: () => null,
     createExecRunner: () => execRunner,
@@ -213,12 +214,113 @@ describe('pagespace env connect <enrollmentId>', () => {
     expect(h.sockets).toHaveLength(0);
   });
 
-  it('F: on win32 the daemon refuses to start with a clear message (no process groups, no O_NOFOLLOW) and never connects', async () => {
-    const h = harness({ platform: 'win32' });
-    const c = ctx(true);
-    expect(await h.handler(c.ctx, intent(['env', 'connect', 'enr_1']))).toBe(EXIT_RUNTIME_ERROR);
-    expect(c.err.text()).toMatch(/Windows is not supported/);
-    expect(h.sockets).toHaveLength(0);
+  describe('F (Windows): the daemon runs on win32', () => {
+    const WIN_HOME = 'C:\\Users\\me';
+    const WIN_POLICY = JSON.stringify({ mode: 'allowlist', principals: ['u1'], ops: ['exec'], roots: ['C:\\Users\\me\\proj'], envAllowlist: [] });
+    function winHarness(stop: { pending: { startedAt: number } | null; removed: string[] }) {
+      return harness({
+        platform: 'win32',
+        homedir: WIN_HOME,
+        realpathNative: (path) => path,
+        fileIdentityOf: () => ({ dev: 1n, ino: 7n }),
+        policy: WIN_POLICY,
+        // A Windows stat: uid 0, mode 0666 — the POSIX checks would refuse it; the profile rule trusts it.
+        policyStat: { uid: 0, mode: 0o100666 },
+        probe: { realpath: (path) => (path === '/c/Users/me/proj' ? path : null), isSymlink: () => false },
+        stopFile: {
+          read: async () => stop.pending,
+          remove: async (path) => {
+            stop.removed.push(path);
+            stop.pending = null;
+          },
+        },
+      });
+    }
+
+    it('starts, trusts a policy inside the profile despite its uid/mode, translates its native root, and connects', async () => {
+      const stop = { pending: null, removed: [] as string[] };
+      const h = winHarness(stop);
+      const c = ctx(false);
+      expect(await h.handler(c.ctx, intent(['env', 'connect', 'enr_1']))).toBe(EXIT_SUCCESS);
+      expect(c.err.text()).toMatch(/roots \/c\/Users\/me\/proj/);
+      // No Git for Windows on this (test) machine: said at startup, not at the first failed command.
+      expect(c.err.text()).toMatch(/Warning: No POSIX shell found: install Git for Windows/);
+      expect(c.err.text()).not.toMatch(/ignored|deny-all/);
+      await flush();
+      expect(h.sockets).toHaveLength(1);
+      // A stop request left for an earlier daemon is cleared at start.
+      expect(stop.removed).toEqual([stopFilePath(WIN_HOME, 'enr_1')]);
+      h.signals[0]!('SIGINT');
+      await flush();
+    });
+
+    it('env disconnect\'s stop request (naming THIS daemon\'s startedAt) shuts it down the ordinary way: socket closed, children killed, pid file removed, exit 0', async () => {
+      const stop = { pending: null as { startedAt: number } | null, removed: [] as string[] };
+      const h = winHarness(stop);
+      const c = ctx(false);
+      await h.handler(c.ctx, intent(['env', 'connect', 'enr_1']));
+      await flush();
+      h.socket().open();
+      stop.pending = { startedAt: NOW };
+      await vi.advanceTimersByTimeAsync(STOP_POLL_MS);
+      await flush();
+      expect(h.socket().closed).toEqual({ code: 1000, reason: 'disconnect' });
+      expect(h.execRunner.killed).toBe(1);
+      expect(h.pidRemoves).toEqual([pidFilePath(WIN_HOME, 'enr_1')]);
+      expect(h.exit).toHaveBeenCalledWith(EXIT_SUCCESS);
+    });
+
+    it('the stale stop request is cleared BEFORE the pid record is published, so a disconnect that reads the new record cannot have its request deleted (CodeRabbit on #3057)', async () => {
+      const order: string[] = [];
+      const stop = { pending: null as { startedAt: number } | null, removed: [] as string[] };
+      const inner = winHarness(stop);
+      const h = harness({
+        ...inner.deps,
+        stopFile: { read: async () => null, remove: async () => void order.push('stop-removed') },
+        pidFile: { write: async () => void order.push('pid-written'), remove: async () => undefined },
+      });
+      const c = ctx(false);
+      await h.handler(c.ctx, intent(['env', 'connect', 'enr_1']));
+      await flush();
+      expect(order.slice(0, 2)).toEqual(['stop-removed', 'pid-written']);
+      inner.signals[0]!('SIGINT');
+      await flush();
+    });
+
+    it('a stop request naming ANOTHER startedAt (an earlier daemon\'s) is removed and ignored', async () => {
+      const stop = { pending: null as { startedAt: number } | null, removed: [] as string[] };
+      const h = winHarness(stop);
+      const c = ctx(false);
+      await h.handler(c.ctx, intent(['env', 'connect', 'enr_1']));
+      await flush();
+      stop.pending = { startedAt: NOW - 60_000 };
+      await vi.advanceTimersByTimeAsync(STOP_POLL_MS);
+      await flush();
+      expect(stop.removed).toHaveLength(2);
+      expect(h.exit).not.toHaveBeenCalled();
+      h.signals[0]!('SIGINT');
+      await flush();
+    });
+
+    it('a policy OUTSIDE the profile is refused (outside_profile): the daemon starts and denies everything', async () => {
+      const h = harness({ platform: 'win32', homedir: WIN_HOME, realpathNative: (path) => path, policy: WIN_POLICY, policyStat: { uid: 0, mode: 0o100666 } });
+      const c = ctx(false, { PAGESPACE_ENV_POLICY: 'D:\\shared\\env-policy.json' });
+      expect(await h.handler(c.ctx, intent(['env', 'connect', 'enr_1']))).toBe(EXIT_SUCCESS);
+      expect(c.err.text()).toMatch(/outside your user profile/);
+      await flush();
+      h.signals[0]!('SIGINT');
+      await flush();
+    });
+  });
+
+  it('on macOS/Linux there is no POSIX-shell warning', async () => {
+    const h = harness();
+    const c = ctx(false);
+    await h.handler(c.ctx, intent(['env', 'connect', 'enr_1']));
+    expect(c.err.text()).not.toMatch(/No POSIX shell/);
+    await flush();
+    h.signals[0]!('SIGINT');
+    await flush();
   });
 
   it('B (CWE-319): a plaintext non-loopback host is refused before any credential or socket work', async () => {

@@ -49,6 +49,15 @@ describe('classifyWrite — a write that can become a command asks the owner (ha
     expect(classify(`${ROOT}/src/index.ts`, mode)).toEqual({ sensitive: true, reason: 'executable_bit' });
   });
 
+  it.each(['bin/tool.exe', 'scripts/deploy.cmd', 'build.BAT', 'setup.ps1', 'x.com', 'run.vbs', 'install.msi'])('given %s (a Windows program by EXTENSION), should be executable_bit at ANY mode, requested or existing — Windows has no execute bit (Codex P1 on #3057)', (name) => {
+    for (const mode of [null, 0o644, 0o600]) expect(classify(`${ROOT}/${name}`, mode)).toEqual({ sensitive: true, reason: 'executable_bit' });
+    expect(classifyWrite({ path: `${ROOT}/${name}`, mode: null, existingMode: 0o666 })).toEqual({ sensitive: true, reason: 'executable_bit' });
+  });
+
+  it.each(['src/app.js', 'docs/command.md', 'notes.exe.txt', 'executor.ts', 'src/combat.ts'])('given %s, an ordinary name that merely CONTAINS a program extension, should NOT be sensitive', (name) => {
+    expect(classify(`${ROOT}/${name}`, 0o644)).toEqual({ sensitive: false });
+  });
+
   it.each<[string, number | null]>([
     [`${ROOT}/src/index.ts`, null],
     [`${ROOT}/src/index.ts`, 0o644],

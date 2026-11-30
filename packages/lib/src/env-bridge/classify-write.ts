@@ -36,6 +36,19 @@
  * because the chmod will strip the bit. (Codex P1 on the first cut of this
  * module.)
  *
+ * WINDOWS HAS NO EXECUTE BIT. There, a file is a program because of its
+ * EXTENSION: `deploy.cmd` and `tool.exe` run when named, whatever any mode
+ * says (Windows reports every writable file as `0o666`, and a requested mode
+ * is never consulted by the OS). So a name ending in a Windows program or
+ * script-host extension (`WINDOWS_EXECUTABLE_EXTENSIONS`) is escalated as
+ * `executable_bit` on EVERY platform — the daemon on a Mac may be writing
+ * into a repository a Windows machine runs, and the cost is one click on a
+ * `.bat`. `.js` is deliberately absent (Windows Script Host can run it, but
+ * every web project writes hundreds; nothing in the bridge runs one). The
+ * existing reason is reused rather than a new one added: the reason is a
+ * closed enum on the wire (`frame-codec`), and an older server would refuse
+ * a frame naming a reason it does not know. (Codex P1 on #3057.)
+ *
  * The existing mode is INJECTED (`sensitiveWrites`' third argument), never
  * looked up here: this module has no I/O, and the probe is the one thing in
  * its neighbourhood that touches a filesystem. The caller is responsible for
@@ -96,6 +109,8 @@ const TOOL_CONFIG = new Set(['.pre-commit-config.yaml', '.gitattributes', '.gitm
 
 /** Any executable bit — owner, group or other. */
 const EXECUTABLE_BITS = 0o111;
+/** Extensions Windows runs as a program or hands to a script host, whatever the file's mode. */
+const WINDOWS_EXECUTABLE_EXTENSIONS = ['.exe', '.com', '.bat', '.cmd', '.ps1', '.psm1', '.vbs', '.vbe', '.jse', '.wsf', '.wsh', '.hta', '.msi', '.msp', '.scr', '.cpl', '.pif', '.reg'];
 
 const sensitive = (reason: SensitiveWriteReason): WriteClassification => ({ sensitive: true, reason });
 
@@ -130,6 +145,8 @@ export function classifyWrite(input: ClassifyWriteInput): WriteClassification {
   // for nothing — what the file already is, because the runner will not chmod.
   const effectiveMode = input.mode ?? input.existingMode ?? null;
   if (effectiveMode !== null && (effectiveMode & EXECUTABLE_BITS) !== 0) return sensitive('executable_bit');
+  // Windows: the extension, not any mode, makes it a program.
+  if (name !== undefined && WINDOWS_EXECUTABLE_EXTENSIONS.some((ext) => name.endsWith(ext))) return sensitive('executable_bit');
   return { sensitive: false };
 }
 
@@ -196,6 +213,6 @@ export function describeSensitiveWrite(reason: SensitiveWriteReason): string {
     case 'tool_config':
       return 'configures a tool to run commands for you';
     case 'executable_bit':
-      return 'would be made executable';
+      return 'would be executable (an execute bit, or a program extension such as .exe or .cmd)';
   }
 }

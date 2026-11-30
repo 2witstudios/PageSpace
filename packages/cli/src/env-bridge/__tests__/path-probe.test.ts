@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { confinePath } from '@pagespace/lib/env-bridge/confine-path';
 import { createPathProbe, createStatMode, type ProbeFs } from '../path-probe.js';
+import { platformPaths } from '../platform-paths.js';
 
 const errno = (code: string) => Object.assign(new Error(code), { code });
 
@@ -59,5 +60,37 @@ describe('createStatMode — the OPPOSITE posture to realpath, deliberately (Cod
     const statMode = createStatMode(fs({ mode: () => { throw errno(code); } }));
     expect(() => statMode('/root/x')).not.toThrow();
     expect(statMode('/root/x')).toBeNull();
+  });
+});
+
+describe('path-probe on Windows (F): bridge form in, bridge form out, untranslatable fails closed', () => {
+  const WIN = platformPaths('win32');
+
+  it('asks the filesystem with the NATIVE path and answers in bridge form, so confinePath works on a Windows root', () => {
+    const asked: string[] = [];
+    const probe = createPathProbe(fs({ realpath: () => 'C:\\Users\\me\\proj\\src', lstat: () => false }), WIN);
+    const spy = createPathProbe({ ...fs({ lstat: () => false }), realpath: (path) => { asked.push(path); return path === 'C:\\Users\\me\\proj' ? 'C:\\Users\\me\\proj' : 'C:\\Users\\me\\proj\\src'; } }, WIN);
+    expect(probe.realpath('/c/Users/me/proj/src')).toBe('/c/Users/me/proj/src');
+    expect(confinePath('src', ['/c/Users/me/proj'], spy)).toEqual({ ok: true, path: '/c/Users/me/proj/src' });
+    expect(asked).toContain('C:\\Users\\me\\proj');
+  });
+
+  it('a real path that leaves the drive namespace (a junction into a UNC share) is THROWN — unresolvable, never "missing"', () => {
+    const probe = createPathProbe(fs({ realpath: () => '\\\\server\\share\\x', lstat: () => false }), WIN);
+    expect(() => probe.realpath('/c/proj/x')).toThrow(/no meaning/);
+    expect(confinePath('/c/proj/x', ['/c/proj'], { realpath: (path) => (path === '/c/proj' ? path : probe.realpath(path)), isSymlink: () => false })).toEqual({ ok: false, reason: 'unresolvable' });
+  });
+
+  it('isSymlink on a path with no Windows meaning throws, which confinePath reads as "a symlink" (fail closed)', () => {
+    const probe = createPathProbe(fs({ lstat: () => false }), WIN);
+    expect(() => probe.isSymlink('/etc/passwd')).toThrow(/no meaning/);
+  });
+
+  it('statMode asks with the native path, and is null for an untranslatable one', () => {
+    const asked: string[] = [];
+    const statMode = createStatMode({ ...fs({}), mode: (path) => { asked.push(path); return 0o100666; } }, WIN);
+    expect(statMode('/c/proj/a.txt')).toBe(0o666);
+    expect(asked).toEqual(['C:\\proj\\a.txt']);
+    expect(statMode('/etc/passwd')).toBeNull();
   });
 });

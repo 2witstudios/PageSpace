@@ -5,6 +5,7 @@ All notable user-facing changes to PageSpace are documented here. Format follows
 
 ## [Unreleased]
 
+- **Local Environments work on Windows.** You can now enrol and connect a Windows computer with `pagespace env enroll` and `pagespace env connect` (CLI 1.13.2), from PowerShell or Command Prompt, with Git for Windows installed (agents' shell commands run in its `sh`). The setup panel no longer tells you not to enrol from Windows.
 - **Agents stay signed in to websites, so you approve the password once.** After you approve a website login, the agent's browser can keep that sign-in for you, and the next time the agent needs the site it reuses it instead of typing the password.
   - **The saved sign-in is yours alone, and that agent's.** It is only reused in your own conversations with the agent that signed in, never during someone else's turn on a shared agent and never by another of your agents or your global assistant (each signs in for itself). Only you can approve reusing it.
   - **It holds only that site's cookies and saved site data.** Cookies and storage from any other site the browser visited along the way are never saved or changed. A sign-in is only saved once the site has actually signed the agent in, not when it still asks for a code. The sign-in is stored in the credential vault like the password, and neither you nor the agent can see it.
