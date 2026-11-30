@@ -60,10 +60,10 @@ test('creates through the retained palette, edits with the retained toolbar and 
   await expect(themedEditor).toBeVisible();
   await expect(editor).toBeVisible();
   await page.keyboard.press('Escape');
-  // v3 has no second header bar: Version history lives in the page head's "…" Page tools menu (the
-  // Page actions menu beside it holds the page's rename, move and delete).
-  await page.locator('[data-slot="object"] summary[aria-label="Page tools"]').click();
-  await page.getByRole('button', { name: 'Version history', exact: true }).click();
+  // v3 has no second header bar: Version history lives in the page head's one "…" menu, Page
+  // actions, beside the page's rename, move and delete.
+  await page.locator('[data-slot="object"]').getByRole('button', { name: 'Page actions', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Version history', exact: true }).click();
   const history = page.getByRole('dialog', { name: 'Page history' });
   await expect(history).toBeVisible();
   // The sheet lists this page's own activity, starting from its creation.
