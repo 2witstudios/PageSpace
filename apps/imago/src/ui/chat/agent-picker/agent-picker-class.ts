@@ -1,8 +1,11 @@
 import { cn } from '../../cn';
 
-/** The picker's trigger in Imago's head: spark tile, the agent's name, a chevron (C-Files-Doc). */
+/**
+ * The picker's trigger in Imago's head: spark tile, the agent's name, a chevron (C-Files-Doc). On a
+ * phone it is a raised pill lifted off the ground, the one object in the head.
+ */
 export const pickerTriggerClass =
-  'group -ml-1 flex h-8 cursor-pointer items-center gap-2 rounded-md px-1 text-sm font-semibold text-ink summary-plain hover:bg-fill';
+  'group -ml-1 flex h-8 cursor-pointer items-center gap-2 rounded-md px-1 text-sm font-semibold text-ink summary-plain hover:bg-fill phone:ml-0 phone:h-phone-ask phone:rounded-round phone:bg-surface-raised phone:pr-3 phone:pl-1 phone:text-base phone:shadow-lift';
 
 /** The 22px spark tile: spine blue for Imago, the agent hue for a drive agent. */
 export const agentTileClass = (imago: boolean, size: 'head' | 'row'): string =>

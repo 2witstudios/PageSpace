@@ -16,6 +16,7 @@ const themeFiles = [
   join(appDir, 'theme/frame.css'),
   join(appDir, 'theme/components.css'),
   join(appDir, 'theme/v3.css'),
+  join(appDir, 'theme/phone.css'),
 ];
 const tailwindTheme = join(
   dirname(createRequire(import.meta.url).resolve('tailwindcss')),

@@ -26,6 +26,12 @@ for (const dir of ['src/retained', 'src/retained-adapters']) {
   css += `@source not "${path.join(appRoot, dir)}/**/__tests__/**";\n@source not "${path.join(appRoot, dir)}/**/*.test.*";\n`;
 }
 css += `
+/* Inside Imago's phone frame (data-tier="phone"), as imago's own \`phone:\` variant: a retained
+   surface restyles itself for the phone (the floating composer, Send, the viewer's bubbles), with
+   the phone palette's shadows as variables (src/app/theme/phone.css). */
+@custom-variant phone (&:where([data-tier="phone"] *));
+`;
+css += `
 @theme inline { --color-destructive-foreground: #fff; }
 /* Imago C v3 palette (IMC-1.2): the same names imago's own utilities use, so a
    re-skinned classic component reads bg-spine, bg-tint, text-type-doc... The
