@@ -5,6 +5,13 @@ All notable user-facing changes to PageSpace are documented here. Format follows
 
 ## [Unreleased]
 
+- **Preview: bring your own OpenRouter key.** An admin can now turn this on for specific people in Admin → Feature Flags. Those people get a "Use your own OpenRouter key" card in Settings → AI.
+  - **Your own model calls run on your key and cost no PageSpace credits.** That covers chat, the global assistant, side questions, agent-to-agent calls, images and your automations. Pro-tier models are available on your key whatever your plan.
+  - **PageSpace never stores your key.** It goes once to an isolated credential service, is added to each request there, and is removed from anything that comes back. It can never be read back by PageSpace or by an agent, and agents cannot use it as a tool.
+  - **Calls in an organization's drives always use PageSpace's key**, so an org's content is never sent through a personal OpenRouter account.
+  - **If your key can't be used, the call stops with a message.** It never quietly switches to PageSpace's key. Usage on your key is capped at 1,200 calls an hour. For safety, create a separate OpenRouter key with a credit limit.
+  - Removing the key in Settings takes it out of PageSpace. It keeps working at OpenRouter until you revoke it there.
+
 - **Imago: the message box floats over the chat, as it does in classic PageSpace.** There is no longer a ruled strip along the bottom of the chat. The box sits on its own card, and messages scroll up underneath it; the last message always stops just above it.
 - **Imago on phones has a warmer, calmer look.** Screens sit on a soft stone background instead of stark white, and things are set apart by gentle shadows instead of thin lines.
   - **No line under the top bar.** Ask and the chat's agent picker are now raised pills.
