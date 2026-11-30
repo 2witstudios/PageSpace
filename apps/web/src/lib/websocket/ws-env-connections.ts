@@ -234,6 +234,25 @@ export function unregisterEnvConnection(envId: string, ws: WebSocket): boolean {
   return wasLive;
 }
 
+/**
+ * In-band renewal (M2, `session_renew`): move an AUTHORIZED live socket onto a
+ * fresh `env:bridge` session the route has already validated — new session id
+ * (what revalidation checks), new token, new expiry (rescheduled). Only the
+ * env's live socket may be renewed; a superseded one is left to die.
+ * @returns whether the socket was renewed.
+ */
+export function renewEnvConnectionSession(ws: WebSocket, input: { sessionId: string; sessionExpiresAt: Date; wsToken: string }): boolean {
+  const metadata = connectionMetadata.get(ws);
+  if (!metadata || metadata.state !== 'authorized' || connections.get(metadata.envId) !== ws) return false;
+  metadata.sessionId = input.sessionId;
+  metadata.sessionExpiresAt = input.sessionExpiresAt;
+  metadata.wsToken = input.wsToken;
+  metadata.lastRevalidated = new Date();
+  scheduleExpiry(metadata.envId, ws, input.sessionExpiresAt);
+  wsLogger().info('Env connection session renewed', { envId: metadata.envId, sessionId: input.sessionId, sessionExpiresAt: input.sessionExpiresAt.toISOString(), action: 'session_renewed' });
+  return true;
+}
+
 /** The env's registered socket in ANY state — for close/cleanup paths, never for sending frames. */
 export function getEnvConnection(envId: string): WebSocket | undefined {
   return connections.get(envId);

@@ -131,6 +131,11 @@
       "import": "./dist/agent-workspaces/session-contract.js",
       "require": "./dist/agent-workspaces/session-contract.js"
     },
+    "./agent-workspaces/local-pty-contract": {
+      "types": "./dist/agent-workspaces/local-pty-contract.d.ts",
+      "import": "./dist/agent-workspaces/local-pty-contract.js",
+      "require": "./dist/agent-workspaces/local-pty-contract.js"
+    },
     "./agent-workspaces/shells-contract": {
       "types": "./dist/agent-workspaces/shells-contract.d.ts",
       "import": "./dist/agent-workspaces/shells-contract.js",

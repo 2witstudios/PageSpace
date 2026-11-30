@@ -47,6 +47,8 @@ import { approvalExpiry } from '@pagespace/lib/env-bridge/decide-approval';
 import { approvalAssertionSchema } from '@pagespace/lib/env-bridge/grant';
 import { deriveOwnerApprovalChallenge } from '@pagespace/lib/env-bridge/owner-approval';
 import { envBridgeSha256 } from '@/lib/env-bridge/crypto';
+import { peekPtyChannelRegistry } from '@/lib/env-bridge/pty-channels';
+import { replayToInstance, resolveHolderRoute } from '@/lib/env-bridge/instance-routing';
 
 const AUTH_OPTIONS_READ = { allow: ['session'] as const, requireCSRF: false };
 const AUTH_OPTIONS_WRITE = { allow: ['session'] as const, requireCSRF: true };
@@ -72,6 +74,21 @@ const bodySchema = z
   .strict();
 
 type Params = { params: Promise<{ challengeId: string }> };
+
+/**
+ * The pending question lives in the memory of the web instance that holds the
+ * machine's socket — the only one that could re-issue it anyway. A click that
+ * lands elsewhere and names its env (`?envId=`) is replayed to that instance
+ * (M2; it was simply "expired" before). A routing hint only: the instance
+ * that serves it authenticates and authorizes the click from scratch.
+ */
+async function replayIfHeldElsewhere(request: Request, challengeId: string): Promise<Response | null> {
+  if (getPendingApprovalStore().get(challengeId, Date.now()) !== undefined) return null;
+  const envId = new URL(request.url).searchParams.get('envId');
+  if (envId === null || envId.length === 0) return null;
+  const route = await resolveHolderRoute(envId, request);
+  return route.kind === 'replay' ? replayToInstance(route.instanceId) : null;
+}
 
 /** The pending entry and the sibling it belongs to, or the response that ends the request. */
 async function loadForOwner(request: Request, challengeId: string, userId: string, now: number): Promise<{ ok: true; pending: PendingEnvApproval; ownerId: string; sibling: NonNullable<LocalSibling> } | { ok: false; response: Response }> {
@@ -137,6 +154,8 @@ export async function GET(request: Request, context: Params) {
   if (!isLocalEnvsEnabled()) return NextResponse.json({ error: 'Not found' }, { status: 404 });
   try {
     const { challengeId } = await context.params;
+    const elsewhere = await replayIfHeldElsewhere(request, challengeId);
+    if (elsewhere) return elsewhere;
     const auth = await authenticateRequestWithOptions(request, AUTH_OPTIONS_READ);
     if (isAuthError(auth)) return auth.error;
     const loaded = await loadForOwner(request, challengeId, auth.userId, Date.now());
@@ -197,6 +216,9 @@ function outcomeOf(challengeId: string, scope: RequestEnvApprovalOutput['scope']
       return reply.ok ? { challengeId, outcome: 'allowed', scope } : { challengeId, outcome: 'failed', scope, error: reply.error ?? 'write failed' };
     case 'fs_read_result':
       return { challengeId, outcome: 'allowed', scope };
+    case 'pty_opened':
+      // A terminal (M2): it is open now, on the stream that asked for it.
+      return { challengeId, outcome: 'allowed', scope };
     case 'approval_revoke_result':
     case 'pause_result':
       // Not an answer to a grant; a click can never be answered by an ack.
@@ -216,6 +238,8 @@ export async function POST(request: Request, context: Params) {
   if (!isLocalEnvsEnabled()) return NextResponse.json({ error: 'Not found' }, { status: 404 });
   try {
     const { challengeId } = await context.params;
+    const elsewhere = await replayIfHeldElsewhere(request, challengeId);
+    if (elsewhere) return elsewhere;
     const auth = await authenticateRequestWithOptions(request, AUTH_OPTIONS_WRITE);
     if (isAuthError(auth)) return auth.error;
 
@@ -231,6 +255,8 @@ export async function POST(request: Request, context: Params) {
 
     if (parsed.data.decision === 'deny') {
       store.take(challengeId, now);
+      // A terminal waiting on this answer ends now, rather than at the question's expiry.
+      peekPtyChannelRegistry()?.denyApproval(challengeId);
       auditRequest(request, { eventType: 'data.write', userId: auth.userId, resourceType: 'drive_env', resourceId: pending.envId, details: { route: 'env-bridge/approvals', operation: 'deny', challengeId } });
       const output: RequestEnvApprovalOutput = { challengeId, outcome: 'denied' };
       return NextResponse.json(output);
@@ -270,6 +296,8 @@ export async function POST(request: Request, context: Params) {
       return NextResponse.json(output, { status: 502 });
     }
     const output = outcomeOf(challengeId, scope, reply);
+    // A terminal waiting on this answer (M2) takes the machine's verified reply and opens on its own stream.
+    peekPtyChannelRegistry()?.completeApproval(challengeId, reply);
     // `approval_unproven` means the machine could not USE the proof — no
     // passkey pinned, a cancelled or malformed assertion, a scope it was not
     // made for. The owner has not answered anything, and the daemon has not
@@ -279,7 +307,8 @@ export async function POST(request: Request, context: Params) {
     // (it ran on a byte-compared match, under the challenge id, for every
     // scope but `once`), so the server records what the owner can now see and
     // revoke. Visibility only: nothing here can widen what runs.
-    if (output.outcome === 'allowed' && scope !== 'once') {
+    // A terminal is never remembered by the machine (no durable subject), so there is nothing to mirror.
+    if (output.outcome === 'allowed' && scope !== 'once' && pending.pending.request.op !== 'pty_open') {
       const frozen = pending.pending.request;
       // A session-scoped row is tied to the daemon process that holds it (its last hello's epoch, Codex P2 #7).
       const epoch = scope === 'session' ? ((await (await getDriveEnvStore()).findLocalByEnvId(pending.envId))?.daemonEpoch ?? null) : null;

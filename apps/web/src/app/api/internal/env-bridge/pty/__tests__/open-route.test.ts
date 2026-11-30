@@ -1,0 +1,93 @@
+/**
+ * POST /api/internal/env-bridge/pty/open (M2): the signature is checked before
+ * the body is read as anything; the request is replayed to the instance that
+ * holds the machine; the PERSON is gated here; and a terminal's life streams
+ * back as server-sent events, ending with exactly one `exit`.
+ */
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { createSignedBroadcastHeaders } from '@pagespace/lib/auth/broadcast-auth';
+import type { PtyChannelListener } from '@/lib/env-bridge/pty-channels';
+
+vi.mock('@pagespace/lib/services/drive-envs/local-envs-enabled', () => ({ isLocalEnvsEnabled: vi.fn(() => true) }));
+vi.mock('@pagespace/lib/logging/logger-config', () => ({ loggers: { api: { warn: vi.fn(), error: vi.fn(), info: vi.fn() } }, logger: { child: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn() }) } }));
+const resolveHolderRoute = vi.fn();
+vi.mock('@/lib/env-bridge/instance-routing', async (importOriginal) => ({ ...(await importOriginal<object>()), resolveHolderRoute: (...args: unknown[]) => resolveHolderRoute(...args) }));
+const gateLocalEnvBind = vi.fn();
+vi.mock('@/lib/drive-envs/drive-envs-runtime', () => ({ gateLocalEnvBind: (...args: unknown[]) => gateLocalEnvBind(...args) }));
+const registry = { open: vi.fn(), close: vi.fn(), abandonPending: vi.fn() };
+vi.mock('@/lib/env-bridge/pty-channels', () => ({ getPtyChannelRegistry: async () => registry }));
+
+process.env.REALTIME_BROADCAST_SECRET = 'x'.repeat(48);
+
+const BODY = { envId: 'env_1', workspaceId: 'ws_1', shellId: 'sh_1', actor: { userId: 'owner', authentication: { authenticatedAtMs: 1, assurance: 'single_factor' } }, cols: 80, rows: 24 };
+
+async function post(body: unknown = BODY, sign = true) {
+  const raw = JSON.stringify(body);
+  const headers = sign ? createSignedBroadcastHeaders(raw) : { 'content-type': 'application/json' };
+  const { POST } = await import('../open/route');
+  return POST(new Request('https://web.test/api/internal/env-bridge/pty/open', { method: 'POST', body: raw, headers }));
+}
+
+async function readEvents(response: Response): Promise<unknown[]> {
+  const text = await response.text();
+  return text.split('\n\n').filter((chunk) => chunk.startsWith('data: ')).map((chunk) => JSON.parse(chunk.slice(6)));
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  resolveHolderRoute.mockResolvedValue({ kind: 'local' });
+  gateLocalEnvBind.mockResolvedValue({ ok: true, envId: 'env_1' });
+});
+
+describe('POST /api/internal/env-bridge/pty/open', () => {
+  it('given no valid signature, should 401 and touch nothing', async () => {
+    const response = await post(BODY, false);
+    expect(response.status).toBe(401);
+    expect(gateLocalEnvBind).not.toHaveBeenCalled();
+    expect(registry.open).not.toHaveBeenCalled();
+  });
+
+  it('given another instance holds the machine, should answer fly-replay to it', async () => {
+    resolveHolderRoute.mockResolvedValue({ kind: 'replay', instanceId: 'abc123' });
+    const response = await post();
+    expect(response.headers.get('fly-replay')).toBe('instance=abc123');
+    expect(registry.open).not.toHaveBeenCalled();
+  });
+
+  it('given the machine is not connected anywhere, should 409 not_connected', async () => {
+    resolveHolderRoute.mockResolvedValue({ kind: 'not_connected' });
+    const response = await post();
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ reason: 'not_connected' });
+  });
+
+  it('given the person is refused by the local-env gate (not the owner), should 403 and sign nothing', async () => {
+    gateLocalEnvBind.mockResolvedValue({ ok: false, refusal: 'bind_policy' });
+    const response = await post();
+    expect(response.status).toBe(403);
+    expect(gateLocalEnvBind).toHaveBeenCalledWith({ envId: 'env_1', requester: expect.objectContaining({ via: 'credential', userId: 'owner' }) });
+    expect(registry.open).not.toHaveBeenCalled();
+  });
+
+  it('given an allowed open, should stream opened → data → exit under the grant principal (session, shell) and close', async () => {
+    registry.open.mockImplementation(async ({ listener }: { listener: PtyChannelListener }) => {
+      listener.onOpened('pty_1');
+      listener.onData(Buffer.from('hi'));
+      listener.onExit(0, 'exited');
+      return { kind: 'opened', sessionId: 'pty_1' };
+    });
+    const response = await post();
+    expect(response.headers.get('content-type')).toBe('text/event-stream');
+    expect(await readEvents(response)).toEqual([
+      { type: 'opened', sessionId: 'pty_1' },
+      { type: 'data', dataB64: Buffer.from('hi').toString('base64') },
+      { type: 'exit', code: 0, reason: 'exited' },
+    ]);
+    expect(registry.open).toHaveBeenCalledWith(expect.objectContaining({ envId: 'env_1', cols: 80, rows: 24, principal: { userId: 'owner', sessionId: 'ws_1', conversationId: 'shell:sh_1' } }));
+  });
+
+  it('given a body that is not the contract, should 400', async () => {
+    const response = await post({ ...BODY, cols: 0 });
+    expect(response.status).toBe(400);
+  });
+});

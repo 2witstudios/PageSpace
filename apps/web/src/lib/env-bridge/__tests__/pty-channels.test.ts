@@ -1,0 +1,218 @@
+/**
+ * The web end of a local terminal (M2), against a simulated MACHINE end built
+ * from the same pure core the daemon runs — so every assertion is about bytes
+ * the two ends actually agree on. Matrix: open → opened; approval → pending,
+ * then the click's reply opens it (or a deny / expiry ends it); output is
+ * delivered only when authenticated and in order; a forged frame ends the
+ * terminal and tells the machine to kill it; input is sealed and chunked; the
+ * socket's loss or a Stop ends everything; closing hangs up.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { WebSocket } from 'ws';
+import { decodeFrame, MAX_PTY_CHUNK_BYTES, type Frame } from '@pagespace/lib/env-bridge/frame-codec';
+import type { MachineResultFrame } from '@pagespace/lib/env-bridge/machine-signatures';
+import { acceptPtyFrame, derivePtyChannelKeys, openPtyChannel, sealNextPtyFrame, type PtyChannelState, type PtyStreamFrame } from '@pagespace/lib/env-bridge/pty-channel';
+import type { UnsignedGrantFrame } from '@pagespace/lib/env-bridge/grant-args';
+import { createEphemeralX25519, envBridgeHkdf as hkdf, envBridgeHmac as hmac } from '../crypto';
+import { EnvBridgeError } from '../bridge-client';
+import { PtyChannelRegistry, type PtyChannelListener } from '../pty-channels';
+
+vi.mock('@pagespace/lib/logging/logger-config', () => ({ logger: { child: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }) } }));
+
+const ENV = 'env_1';
+const PRINCIPAL = { userId: 'owner', sessionId: 'ws_1', conversationId: 'shell:sh_1' };
+
+function fakeSocket() {
+  const sent: Frame[] = [];
+  const ws = { readyState: 1, send: (raw: string) => { const decoded = decodeFrame(raw, { maxFrameBytes: 1 << 21 }); if (decoded.ok) sent.push(decoded.frame); } } as unknown as WebSocket;
+  return { ws, sent };
+}
+
+function recorder() {
+  const events: string[] = [];
+  const data: Buffer[] = [];
+  const listener: PtyChannelListener = {
+    onPending: ({ challengeId }) => void events.push(`pending:${challengeId}`),
+    onOpened: (id) => void events.push(`opened:${id}`),
+    onData: (bytes) => void data.push(bytes),
+    onExit: (code, reason) => void events.push(`exit:${code}:${reason}`),
+  };
+  return { events, data, listener };
+}
+
+/** A machine that answers grant_pty_open the way the daemon does, and keeps its channel end. */
+function machine() {
+  let state: PtyChannelState | null = null;
+  const respond = (frame: UnsignedGrantFrame, grantId = 'grant_1', sessionId = 'pty_1'): MachineResultFrame => {
+    if (frame.type !== 'grant_pty_open') throw new Error('not a pty open');
+    const eph = createEphemeralX25519();
+    const keys = derivePtyChannelKeys({ grantId, sessionId, serverEphPub: frame.ephPub, machineEphPub: eph.publicKeyB64, sharedSecret: eph.agree(frame.ephPub)!, hkdf })!;
+    state = openPtyChannel({ sessionId, keys, sends: 'machine_to_server' });
+    return { type: 'pty_opened', grantId, sessionId, ephPub: eph.publicKeyB64, sig: 'AAAA' };
+  };
+  const emit = (body: Parameters<typeof sealNextPtyFrame>[1]) => {
+    const sealed = sealNextPtyFrame(state!, body, hmac);
+    state = sealed.state;
+    return sealed.frame as Extract<PtyStreamFrame, { type: 'pty_data' | 'pty_exit' }>;
+  };
+  const receive = (frame: Frame) => {
+    const accepted = acceptPtyFrame(state!, frame as PtyStreamFrame, hmac);
+    state = accepted.state;
+    return accepted.verdict;
+  };
+  return { respond, emit, receive };
+}
+
+function setup(reply?: (frame: UnsignedGrantFrame) => MachineResultFrame | Promise<MachineResultFrame>) {
+  const socket = fakeSocket();
+  const m = machine();
+  let lastFrame: UnsignedGrantFrame | null = null;
+  const sendGrant = vi.fn(async ({ frame }: { frame: UnsignedGrantFrame }) => {
+    lastFrame = frame;
+    return reply ? reply(frame) : m.respond(frame);
+  });
+  const registry = new PtyChannelRegistry({ client: { sendGrant } as never, getAuthorizedConnection: () => socket.ws, newEphemeral: createEphemeralX25519, hkdf, hmac, now: () => Date.now() });
+  return { socket, m, sendGrant, registry, lastFrame: () => lastFrame };
+}
+
+beforeEach(() => vi.useFakeTimers());
+afterEach(() => vi.useRealTimers());
+
+describe('PtyChannelRegistry', () => {
+  it('given a machine that opens, should sign a grant_pty_open carrying this instance\'s ephemeral key, report opened, and deliver authenticated output', async () => {
+    const t = setup();
+    const r = recorder();
+    expect(await t.registry.open({ envId: ENV, principal: PRINCIPAL, cols: 80, rows: 24, listener: r.listener })).toEqual({ kind: 'opened', sessionId: 'pty_1' });
+    expect(t.lastFrame()).toMatchObject({ type: 'grant_pty_open', cols: 80, rows: 24, ephPub: expect.any(String) });
+    expect(t.sendGrant).toHaveBeenCalledWith(expect.objectContaining({ envId: ENV, principal: PRINCIPAL }));
+    expect(r.events).toEqual(['opened:pty_1']);
+    expect(t.registry.handleMachineFrame(t.socket.ws, t.m.emit({ type: 'pty_data', dataB64: Buffer.from('$ ').toString('base64') }))).toBe('delivered');
+    expect(Buffer.concat(r.data).toString()).toBe('$ ');
+    expect(t.registry.handleMachineFrame(t.socket.ws, t.m.emit({ type: 'pty_exit', code: 0 }))).toBe('ended');
+    expect(r.events.at(-1)).toBe('exit:0:exited');
+    expect(t.registry.liveCount()).toBe(0);
+  });
+
+  it('given FORGED output (bad MAC), should refuse it, deliver nothing, end the terminal, and tell the machine to kill it', async () => {
+    const t = setup();
+    const r = recorder();
+    await t.registry.open({ envId: ENV, principal: PRINCIPAL, cols: 80, rows: 24, listener: r.listener });
+    const genuine = t.m.emit({ type: 'pty_data', dataB64: Buffer.from('ok').toString('base64') });
+    const forged = { ...genuine, dataB64: Buffer.from('\u001b]52;c;cGF5bG9hZA==\u0007').toString('base64') };
+    expect(t.registry.handleMachineFrame(t.socket.ws, forged)).toBe('refused_bad_mac');
+    expect(r.data).toEqual([]);
+    expect(r.events.at(-1)).toBe('exit:null:channel_error');
+    expect(t.socket.sent.map((f) => f.type)).toEqual(['pty_kill']);
+    expect(t.m.receive(t.socket.sent[0]!)).toEqual({ ok: true });
+  });
+
+  it('given a REPLAYED output frame, should refuse it out_of_order', async () => {
+    const t = setup();
+    const r = recorder();
+    await t.registry.open({ envId: ENV, principal: PRINCIPAL, cols: 80, rows: 24, listener: r.listener });
+    const frame = t.m.emit({ type: 'pty_data', dataB64: '' });
+    expect(t.registry.handleMachineFrame(t.socket.ws, frame)).toBe('delivered');
+    expect(t.registry.handleMachineFrame(t.socket.ws, frame)).toBe('refused_out_of_order');
+  });
+
+  it('given output on ANOTHER socket, or for an unknown session, should drop it untouched', async () => {
+    const t = setup();
+    const r = recorder();
+    await t.registry.open({ envId: ENV, principal: PRINCIPAL, cols: 80, rows: 24, listener: r.listener });
+    const other = fakeSocket();
+    const frame = t.m.emit({ type: 'pty_data', dataB64: '' });
+    expect(t.registry.handleMachineFrame(other.ws, frame)).toBe('dropped_wrong_socket');
+    expect(t.registry.handleMachineFrame(t.socket.ws, { ...frame, sessionId: 'pty_x' })).toBe('dropped_unknown_session');
+    expect(t.registry.handleMachineFrame(t.socket.ws, frame)).toBe('delivered');
+  });
+
+  it('should seal input the machine accepts, split at MAX_PTY_CHUNK_BYTES; resize and kill are sealed too', async () => {
+    const t = setup();
+    const r = recorder();
+    await t.registry.open({ envId: ENV, principal: PRINCIPAL, cols: 80, rows: 24, listener: r.listener });
+    expect(t.registry.write('pty_1', Buffer.alloc(MAX_PTY_CHUNK_BYTES + 1, 0x61))).toBe(true);
+    expect(t.registry.resize('pty_1', 120, 40)).toBe(true);
+    expect(t.registry.kill('pty_1', 'SIGINT')).toBe(true);
+    expect(t.socket.sent.map((f) => f.type)).toEqual(['pty_input', 'pty_input', 'pty_resize', 'pty_kill']);
+    for (const frame of t.socket.sent) expect(t.m.receive(frame)).toEqual({ ok: true });
+    expect(t.registry.write('pty_nope', Buffer.from('x'))).toBe(false);
+  });
+
+  it('close() should hang up (SIGHUP) and forget the terminal', async () => {
+    const t = setup();
+    const r = recorder();
+    await t.registry.open({ envId: ENV, principal: PRINCIPAL, cols: 80, rows: 24, listener: r.listener });
+    t.registry.close('pty_1');
+    expect(t.socket.sent.at(-1)).toMatchObject({ type: 'pty_kill', signal: 'SIGHUP' });
+    expect(r.events.at(-1)).toBe('exit:null:closed');
+    expect(t.registry.hasSession('pty_1')).toBe(false);
+  });
+
+  describe('approval', () => {
+    const askPending = (expiresAt: number): MachineResultFrame => ({ type: 'grant_denied', grantId: 'grant_1', reason: 'ask_pending:ch_1', pending: { challengeId: 'ch_1', expiresAt, request: { op: 'pty_open', args: [], cwd: '/proj', paths: [], env: {}, timeoutMs: 1, maxBytes: 1, clamped: false } }, sig: 'AAAA' });
+
+    it('given ask_pending, should report pending; the click\'s verified reply (re-issued with the SAME key) opens the terminal on the waiting stream', async () => {
+      const t = setup((frame) => askPending(Date.now() + 60_000));
+      const r = recorder();
+      expect(await t.registry.open({ envId: ENV, principal: PRINCIPAL, cols: 80, rows: 24, listener: r.listener })).toEqual({ kind: 'pending', challengeId: 'ch_1' });
+      expect(r.events).toEqual(['pending:ch_1']);
+      // The click route re-issues the remembered frame; the machine answers it.
+      expect(t.registry.completeApproval('ch_1', t.m.respond(t.lastFrame()!))).toBe(true);
+      expect(r.events).toEqual(['pending:ch_1', 'opened:pty_1']);
+      expect(t.registry.handleMachineFrame(t.socket.ws, t.m.emit({ type: 'pty_data', dataB64: '' }))).toBe('delivered');
+    });
+
+    it('given a click the machine could not verify (approval_unproven), should keep waiting', async () => {
+      const t = setup(() => askPending(Date.now() + 60_000));
+      const r = recorder();
+      await t.registry.open({ envId: ENV, principal: PRINCIPAL, cols: 80, rows: 24, listener: r.listener });
+      expect(t.registry.completeApproval('ch_1', { type: 'grant_denied', grantId: 'grant_2', reason: 'approval_unproven', sig: 'AAAA' })).toBe(true);
+      expect(r.events).toEqual(['pending:ch_1']);
+    });
+
+    it('given a deny, or the question expiring, should end the waiting terminal', async () => {
+      const denied = setup(() => askPending(Date.now() + 60_000));
+      const r1 = recorder();
+      await denied.registry.open({ envId: ENV, principal: PRINCIPAL, cols: 80, rows: 24, listener: r1.listener });
+      expect(denied.registry.denyApproval('ch_1')).toBe(true);
+      expect(r1.events.at(-1)).toBe('exit:null:declined');
+
+      const expiring = setup(() => askPending(Date.now() + 1_000));
+      const r2 = recorder();
+      await expiring.registry.open({ envId: ENV, principal: PRINCIPAL, cols: 80, rows: 24, listener: r2.listener });
+      await vi.advanceTimersByTimeAsync(1_001);
+      expect(r2.events.at(-1)).toBe('exit:null:approval_expired');
+      expect(expiring.registry.completeApproval('ch_1', expiring.m.respond(expiring.lastFrame()!))).toBe(false);
+    });
+  });
+
+  it('given a bridge refusal (not connected, Stop, policy), should end with the matching reason', async () => {
+    for (const [error, reason] of [
+      [new EnvBridgeError('not_connected', 'x'), 'not_connected'],
+      [new EnvBridgeError('server_denied', 'x', { reason: 'paused' }), 'paused'],
+      [new EnvBridgeError('server_denied', 'x', { reason: 'server_denied' }), 'denied'],
+    ] as const) {
+      const t = setup(() => {
+        throw error;
+      });
+      const r = recorder();
+      expect(await t.registry.open({ envId: ENV, principal: PRINCIPAL, cols: 80, rows: 24, listener: r.listener })).toEqual({ kind: 'ended', reason });
+      expect(r.events).toEqual([`exit:null:${reason}`]);
+    }
+  });
+
+  it('given a machine that cannot open terminals (op_not_advertised), should end unsupported', async () => {
+    const t = setup(() => ({ type: 'grant_denied', grantId: 'g', reason: 'op_not_advertised', sig: 'AAAA' }));
+    const r = recorder();
+    expect(await t.registry.open({ envId: ENV, principal: PRINCIPAL, cols: 80, rows: 24, listener: r.listener })).toEqual({ kind: 'ended', reason: 'unsupported' });
+  });
+
+  it('endEnv should end every terminal and every waiting open of that env, and nothing else', async () => {
+    const t = setup();
+    const r = recorder();
+    await t.registry.open({ envId: ENV, principal: PRINCIPAL, cols: 80, rows: 24, listener: r.listener });
+    expect(t.registry.endEnv('env_other', 'disconnected')).toBe(0);
+    expect(t.registry.endEnv(ENV, 'disconnected')).toBe(1);
+    expect(r.events.at(-1)).toBe('exit:null:disconnected');
+  });
+});
