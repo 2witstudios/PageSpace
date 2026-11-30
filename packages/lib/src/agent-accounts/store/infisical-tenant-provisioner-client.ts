@@ -32,6 +32,11 @@ export type TenantProvisioner = {
   readonly projectOf: (tenantId: TenantId) => Promise<{ readonly projectId: string } | null>;
   /** The project and identity of an already-provisioned tenant; null when none (never creates). */
   readonly identityOf: (tenantId: TenantId) => Promise<{ readonly projectId: string; readonly identityId: string } | null>;
+  /**
+   * Like `identityOf`, but a tenant never provisioned (`absent`) is told apart from a lookup that failed
+   * (`unavailable`): an erasure must never read an outage as "nothing of this account can be in the vault".
+   */
+  readonly lookupIdentity: (tenantId: TenantId) => Promise<{ readonly projectId: string; readonly identityId: string } | 'absent' | 'unavailable'>;
   /** Short-lived Universal Auth credentials for the tenant's identity; null when the tenant is not provisioned or minting failed. */
   readonly credentialsFor: (input: { readonly tenantId: TenantId; readonly identityId: string }) => Promise<InfisicalCredentials | null>;
 };
@@ -164,6 +169,15 @@ export function createInfisicalTenantProvisioner({
         return row === null ? null : { projectId: row.project_id, identityId: row.identity_id };
       } catch {
         return null;
+      }
+    },
+
+    async lookupIdentity(tenantId) {
+      try {
+        const row = await read(tenantId);
+        return row === null ? 'absent' : { projectId: row.project_id, identityId: row.identity_id };
+      } catch {
+        return 'unavailable';
       }
     },
 

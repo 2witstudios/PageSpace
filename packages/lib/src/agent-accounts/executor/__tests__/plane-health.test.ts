@@ -25,7 +25,7 @@ const deps: PlaneRequestHandlerDeps = {
   ssh: null,
   inference: null,
   browser: null,
-  provisioner: { ensureTenant: untouched, identityOf: untouched },
+  provisioner: { ensureTenant: untouched, identityOf: untouched, lookupIdentity: untouched },
   executor: { execute: untouched } as unknown as PlaneRequestHandlerDeps['executor'],
   hmac: (key, text) => createHmac('sha256', key).update(text).digest('hex'),
   sha256: (bytes) => createHash('sha256').update(bytes).digest('hex'),

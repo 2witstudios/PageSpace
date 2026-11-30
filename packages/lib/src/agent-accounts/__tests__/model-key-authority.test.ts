@@ -343,11 +343,19 @@ describe('setModelKey / removeModelKey', () => {
     });
   });
 
-  it('given an uncertain write to the plane, should delete whatever reached the vault and keep no row and no cleanup ref', async () => {
+  it('given an uncertain write whose delete succeeds, should keep the cleanup ref anyway: the timed-out put may still land after that delete', async () => {
+    // The sweep deletes again from the ref past the grace period, when no put can still be running.
     const h = harness();
     h.failPuts('uncertain');
     const saved = await h.authority.setModelKey({ actor, apiKey: keyA });
-    expect({ saved, rows: h.rows.size, deleted: h.deleted, refs: h.cleanupRefs.size }).toEqual({ saved: { ok: false, reason: 'plane_unavailable' }, rows: 0, deleted: ['acct_1'], refs: 0 });
+    expect({ saved, rows: h.rows.size, deleted: h.deleted, refs: [...h.cleanupRefs] }).toEqual({ saved: { ok: false, reason: 'plane_unavailable' }, rows: 0, deleted: ['acct_1'], refs: ['acct_1'] });
+  });
+
+  it('given a committed key abandoned and deleted (OpenRouter rejected it), should clear its cleanup ref: no write can still land', async () => {
+    const h = harness();
+    h.setKeyCheckStatus(401);
+    const rejected = await h.authority.setModelKey({ actor, apiKey: keyA });
+    expect({ rejected, deleted: h.deleted, refs: h.cleanupRefs.size }).toEqual({ rejected: { ok: false, reason: 'key_rejected' }, deleted: ['acct_1'], refs: 0 });
   });
 
   it('given a save, should record its cleanup ref before the vault write and clear it once the write committed', async () => {

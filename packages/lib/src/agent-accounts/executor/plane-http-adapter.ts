@@ -65,7 +65,7 @@ export type PlaneRequestHandlerDeps = {
   readonly usage: Pick<UsageLedger, 'window'>;
   /** Code exchange at enrollment: the pinned endpoints, the plane's OAuth clients and its pinned HTTPS client. */
   readonly oauth: { readonly endpoints: OAuthEndpointRegistry; readonly clientFor: (providerSlug: string) => OAuthClientCredentials | null; readonly network: PinnedHttpsClient } | null;
-  readonly provisioner: Pick<TenantProvisioner, 'ensureTenant' | 'identityOf'>;
+  readonly provisioner: Pick<TenantProvisioner, 'ensureTenant' | 'identityOf' | 'lookupIdentity'>;
   readonly executor: HttpRequestExecutor;
   /** SSH accounts (slice 5): the transport for host-key probes and the command executor; null = SSH is off. */
   readonly ssh: { readonly client: Pick<SshClient, 'hostKey'>; readonly executor: SshCommandExecutor } | null;
@@ -184,9 +184,11 @@ export function createPlaneRequestHandler(deps: PlaneRequestHandlerDeps): (req: 
       const parsed = planeDeleteBody.safeParse(json);
       if (!parsed.success) return send(res, 400, { error: 'malformed' });
       const { ref } = parsed.data;
-      const tenant = await deps.provisioner.identityOf(ref.tenantId as TenantId);
+      const tenant = await deps.provisioner.lookupIdentity(ref.tenantId as TenantId);
+      // A lookup that failed is not "no tenant": the caller keeps whatever references the material and retries.
+      if (tenant === 'unavailable') return send(res, 200, { ok: false, reason: 'store_unavailable' });
       // No tenant project was ever created: nothing of this account can be in the vault.
-      if (tenant === null) return send(res, 200, { ok: true, removed: true, upstream: 'not_attempted' });
+      if (tenant === 'absent') return send(res, 200, { ok: true, removed: true, upstream: 'not_attempted' });
       const result = await deps.store.delete({ ref: ref as SecretRef, upstream: 'not_attempted', identity: { tenantId: ref.tenantId as TenantId, identityId: tenant.identityId, channel: 'manage', blastRadius: 'tenant' } });
       return send(res, 200, result.ok || result.reason === 'not_found' ? { ok: true, removed: true, upstream: 'not_attempted' } : result);
     }

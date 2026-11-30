@@ -49,7 +49,7 @@ async function listen(inference: InferenceExecutor | null): Promise<string> {
     ssh: null,
     inference,
     browser: null,
-    provisioner: { ensureTenant: untouched, identityOf: untouched },
+    provisioner: { ensureTenant: untouched, identityOf: untouched, lookupIdentity: untouched },
     executor: { execute: untouched } as unknown as PlaneRequestHandlerDeps['executor'],
     hmac,
     sha256,
