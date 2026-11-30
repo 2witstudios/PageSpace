@@ -159,6 +159,7 @@ export type ResolvableBy<C extends PresenterChannel> = {
   readonly 'browser-worker': 'session' | 'password';
   readonly 'refresh-worker': 'oauth2';
   readonly 'ssh-executor': 'ssh_key';
+  readonly 'inference-executor': 'api_key';
 }[C];
 
 /** `oauth2` as ordinary executors see it: the access token only, never the refresh token. */

@@ -47,9 +47,13 @@ import type { SshClient } from './ssh-client';
 import { generateSshKeyPair } from './ssh-client';
 import type { SshCommandExecutor } from './ssh-command-executor';
 import { sshTargetOf } from '../ssh/ssh-command';
+import type { InferenceExecutor, InferenceStarted } from './inference-executor';
+import { INFERENCE_UPSTREAM_HEADER, INFERENCE_UPSTREAM_STATUS_HEADER, planeInferenceStreamBody } from './plane-wire';
 import { planeSshEnrollBody, planeSshExecBody, planeSshHostKeyBody, type PlaneSshEnrollResult, type PlaneSshHostKeyResult } from './plane-wire';
 
 const MAX_BODY_BYTES = 1_500_000;
+/** A model call's body (≤ 8 MiB of text) JSON-escaped inside the signed envelope. */
+const MAX_INFERENCE_BODY_BYTES = 20 * 1024 * 1024;
 /** The liveness probe the image HEALTHCHECK and Fly's `[checks.health]` call. */
 export const PLANE_HEALTH_PATH = '/health';
 
@@ -63,18 +67,20 @@ export type PlaneRequestHandlerDeps = {
   readonly executor: HttpRequestExecutor;
   /** SSH accounts (slice 5): the transport for host-key probes and the command executor; null = SSH is off. */
   readonly ssh: { readonly client: Pick<SshClient, 'hostKey'>; readonly executor: SshCommandExecutor } | null;
+  /** A person's own model key (ADR 0009): the streamed model-call executor; null = inference is off. */
+  readonly inference: InferenceExecutor | null;
   readonly hmac: (key: string, text: string) => string;
   readonly sha256: (bytes: Uint8Array) => string;
   readonly now: () => number;
 };
 
-function readBody(req: IncomingMessage): Promise<Uint8Array | null> {
+function readBody(req: IncomingMessage, maxBytes: number): Promise<Uint8Array | null> {
   return new Promise((resolve) => {
     const chunks: Buffer[] = [];
     let size = 0;
     req.on('data', (chunk: Buffer) => {
       size += chunk.byteLength;
-      if (size > MAX_BODY_BYTES) {
+      if (size > maxBytes) {
         resolve(null);
         req.destroy();
         return;
@@ -92,6 +98,35 @@ function send(res: ServerResponse, status: number, body: unknown): void {
   res.end(text);
 }
 
+/**
+ * Stream an upstream answer back to the web process: the scrubbed bytes, OpenRouter's status beside them,
+ * and only a content type the executor released. When the web process goes away the upstream call stops.
+ */
+async function pipeInference(req: IncomingMessage, res: ServerResponse, started: InferenceStarted): Promise<void> {
+  res.writeHead(200, {
+    'content-type': started.contentType,
+    'cache-control': 'no-store',
+    [INFERENCE_UPSTREAM_HEADER]: 'upstream',
+    [INFERENCE_UPSTREAM_STATUS_HEADER]: String(started.status),
+  });
+  let open = true;
+  res.on('close', () => {
+    open = false;
+    started.cancel();
+  });
+  req.on('aborted', () => started.cancel());
+  try {
+    for await (const chunk of started.body) {
+      if (!open) break;
+      if (!res.write(chunk)) await new Promise<void>((resume) => res.once('drain', resume));
+    }
+  } catch {
+    started.cancel();
+  }
+  if (open) res.end();
+  await started.finished;
+}
+
 function parseJson(bytes: Uint8Array): unknown {
   try {
     return JSON.parse(new TextDecoder().decode(bytes));
@@ -106,7 +141,7 @@ export function createPlaneRequestHandler(deps: PlaneRequestHandlerDeps): (req: 
     // Liveness for the platform's probe: unauthenticated, GET-only, and it says nothing beyond "up".
     if (req.method === 'GET' && path === PLANE_HEALTH_PATH) return send(res, 200, { ok: true });
     if (req.method !== 'POST'|| !Object.values(PLANE_ROUTES).includes(path as never)) return send(res, 404, { error: 'not_found' });
-    const body = await readBody(req);
+    const body = await readBody(req, path === PLANE_ROUTES.inferenceStream ? MAX_INFERENCE_BODY_BYTES : MAX_BODY_BYTES);
     if (body === null) return send(res, 413, { error: 'too_large' });
     const header = req.headers[PLANE_SIGNATURE_HEADER];
     const signature = decidePlaneRequestSignature({ header: typeof header === 'string' ? header : null, method: 'POST', path, body, secret: deps.secret, now: deps.now(), hmac: deps.hmac, sha256: deps.sha256 });
@@ -265,6 +300,26 @@ export function createPlaneRequestHandler(deps: PlaneRequestHandlerDeps): (req: 
         },
       });
       return send(res, 200, result);
+    }
+
+    if (path === PLANE_ROUTES.inferenceStream) {
+      const parsed = planeInferenceStreamBody.safeParse(json);
+      if (!parsed.success) return send(res, 400, { error: 'malformed' });
+      if (deps.inference === null) return send(res, 404, { error: 'not_found' });
+      const { grant, signature: grantSignature, body: modelBody, run } = parsed.data;
+      const result = await deps.inference.execute({
+        grant,
+        signature: grantSignature,
+        body: modelBody,
+        run: {
+          human: { userId: run.human.userId as UserId, sessionId: run.human.sessionId as SessionId | null },
+          agentPageId: null,
+          conversationId: run.conversationId as ConversationId,
+          runId: run.runId as RunId,
+        },
+      });
+      if (!result.ok) return send(res, 200, result);
+      return pipeInference(req, res, result);
     }
 
     if (path === PLANE_ROUTES.usage) {

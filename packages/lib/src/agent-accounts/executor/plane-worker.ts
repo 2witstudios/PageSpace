@@ -42,6 +42,8 @@ import { AGENT_ACCOUNT_OPERATIONS } from '../registry/google-operations';
 import { createPlaneRefreshWorker } from './plane-refresh';
 import { createSshClient } from './ssh-client';
 import { createSshCommandExecutor } from './ssh-command-executor';
+import { createInferenceExecutor } from './inference-executor';
+import { createPinnedHttpsStreamClient } from './pinned-https-stream';
 
 const sha3: HashBytes = (bytes) => createHash('sha3-256').update(bytes).digest('hex');
 const sha256: HashBytes = (bytes) => createHash('sha256').update(bytes).digest('hex');
@@ -150,6 +152,24 @@ export async function startCredentialPlane({ config }: { readonly config: PlaneC
     now: () => Date.now(),
     rotationGraceMs: 300_000,
   });
+  // A person's own model key (ADR 0009): streamed model calls to openrouter.ai, public addresses only.
+  const inferenceExecutor = createInferenceExecutor({
+    store,
+    provisioner,
+    accounts: createAgentAccountRepository({ db }),
+    grantGate: createGrantGate({ replayStore: createReplayStoreRepository({ db }) }),
+    audited: createAuditedExecutor({ auditRepository: createAgentAccountAuditRepository({ appendPath: createSecurityAuditRepository({ db }) }), hash: sha3 }),
+    network: createPinnedHttpsStreamClient({ resolveHost, isPublic: isPublicIp }),
+    planeScope: (ref) => metadata.read(ref).then((facts) => facts?.scope ?? null),
+    usage,
+    issuerPublicKey: config.authorityPublicKey,
+    presenterKeyId: config.presenterKeyId,
+    verify: verifyEd25519,
+    hash: sha3,
+    sha256,
+    now: () => Date.now(),
+    rotationGraceMs: 300_000,
+  });
   const server = createServer(
     createPlaneRequestHandler({
       secret: config.serviceSecret,
@@ -159,6 +179,7 @@ export async function startCredentialPlane({ config }: { readonly config: PlaneC
       provisioner,
       executor,
       ssh: { client: sshClient, executor: sshExecutor },
+      inference: inferenceExecutor,
       hmac: (key, text) => createHmac('sha256', key).update(text).digest('hex'),
       sha256,
       now: () => Date.now(),

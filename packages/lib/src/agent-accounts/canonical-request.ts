@@ -19,6 +19,8 @@ export type RelayMethod = 'git-receive-pack' | 'git-upload-pack' | 'lfs-batch' |
 export type BrowserMethod = 'navigate' | 'click' | 'type' | 'read' | 'wait' | 'fill';
 /** One SSH command on the account's pinned host (slice 5). */
 export type SshMethod = 'EXEC';
+/** One model call to the person's pinned inference endpoint (ADR 0009). */
+export type InferenceMethod = 'POST';
 
 /** The closed method set per channel; anything else is `malformed`. */
 export type MethodFor = {
@@ -26,6 +28,7 @@ export type MethodFor = {
   readonly 'relay-runner': RelayMethod;
   readonly 'browser-worker': BrowserMethod;
   readonly 'ssh-executor': SshMethod;
+  readonly 'inference-executor': InferenceMethod;
 };
 
 /**

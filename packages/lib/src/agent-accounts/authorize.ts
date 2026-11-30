@@ -59,6 +59,7 @@ import { canonicalizeRequest } from './canonicalize-request';
 import { digestRequest } from './digest-request';
 import { renderApprovalSubject } from './render-approval-subject';
 import { decideApproval } from './decide-approval';
+import { canonicalizeInferenceRequest, isModelKeyAccount } from './inference/model-key';
 import { decideDestination, type DestinationVerdict } from './decide-destination';
 import { planeBindingsFor } from './plane-bindings-for';
 import { digestBindings } from './store/digest-bindings';
@@ -162,6 +163,7 @@ export function pagePermissionSuffices(account: Pick<AgentAccountRecord, 'ownerK
 /** The kinds each request shape may use: HTTP presents keys and tokens; an SSH command presents an SSH key. */
 const HTTP_KINDS: readonly AgentAccountRecord['kind'][] = ['api_key', 'bearer', 'oauth2'];
 const SSH_KINDS: readonly AgentAccountRecord['kind'][] = ['ssh_key'];
+const INFERENCE_KINDS: readonly AgentAccountRecord['kind'][] = ['api_key'];
 
 /** Steps 1–2: entitlement (one `account_unavailable` for every failure of it), then kind and provisioning. */
 function entitle(input: Pick<AuthorizeInput, 'caller' | 'account' | 'facts'>, kinds: readonly AgentAccountRecord['kind'][]): AuthorizeRefusal | null {
@@ -198,6 +200,8 @@ export function authorize(input: AuthorizeInput): AuthorizeVerdict {
   const refused = entitle(input, HTTP_KINDS);
   if (refused !== null) return refused;
   const account = input.account!;
+  // A person's model key is never an agent's tool: only `authorizeInference` issues grants for it (ADR 0009).
+  if (isModelKeyAccount(account)) return { ok: false, reason: 'kind_not_supported' };
   const canonicalized = canonicalizeRequest({ request: input.request, providerSlug: account.providerSlug, registry: input.registry });
   if (!canonicalized.ok) return { ok: false, reason: 'request_refused', rule: canonicalized.reason };
   const canonical = canonicalized.canonical;
@@ -221,6 +225,28 @@ export function authorizeSsh(input: Omit<AuthorizeInput, 'request' | 'registry'>
   // A bad command or input is the caller's to fix; a bad target is a broken row. Both are malformed requests.
   if (!canonicalized.ok) return { ok: false, reason: 'request_refused', rule: 'malformed' };
   return issue(input, account, canonicalized.canonical);
+}
+
+/**
+ * `authorizeInference` — one model call on the person's own model key (ADR 0009). The same intersection,
+ * narrowed: the account must be a user-owned model key of the acting human, the call is never an agent
+ * page's (`agentPageId` is forced to null, so a page agent's binding can neither widen nor be needed), and
+ * the body is canonicalized against the pinned OpenRouter endpoint. A live session or the person's standing
+ * inference delegation stands for the human. Pure.
+ */
+export function authorizeInference(input: Omit<AuthorizeInput, 'request' | 'registry' | 'caller'> & { readonly caller: Omit<AuthorizeCaller, 'agentPageId'>; readonly body: string; readonly sha256: HashBytes }): AuthorizeVerdict {
+  const caller: AuthorizeCaller = { ...input.caller, agentPageId: null };
+  const facts: AuthorizeFacts = { ...input.facts, agentPagePermission: 'none', agentBoundToAccount: false };
+  const scoped = { ...input, caller, facts };
+  const account = input.account;
+  if (account === null || !isModelKeyAccount(account) || account.ownerKind !== 'user' || account.ownerUserId !== caller.actingHumanUserId) return UNAVAILABLE;
+  const refused = entitle(scoped, INFERENCE_KINDS);
+  if (refused !== null) return refused;
+  const canonicalized = canonicalizeInferenceRequest({ body: input.body, sha256: input.sha256 });
+  if (!canonicalized.ok) return { ok: false, reason: 'request_refused', rule: 'malformed' };
+  const destination = decideDestination({ url: `${canonicalized.canonical.origin}${canonicalized.canonical.path}`, allowedOrigins: account.allowedOrigins as CanonicalRequest['origin'][], hop: 'initial' });
+  if (!destination.allow) return { ok: false, reason: 'destination_denied', rule: destination.reason };
+  return issue(scoped, account, canonicalized.canonical);
 }
 
 /** Steps 4–5 for a canonical request the caller already admitted: digest, approval, and the unsigned grant. */
@@ -263,7 +289,7 @@ function issue(input: Omit<AuthorizeInput, 'request' | 'registry'>, account: Age
   const grant: AgentAccountGrant = {
     grantId: input.grantId,
     iss: 'pagespace-account-authority',
-    aud: canonical.channel === 'ssh-executor' ? 'ssh-executor' : 'http-executor',
+    aud: canonical.channel === 'ssh-executor' ? 'ssh-executor' : canonical.channel === 'inference-executor' ? 'inference-executor' : 'http-executor',
     tenantId: account.tenantId as TenantId,
     human: { userId: caller.actingHumanUserId, sessionId: caller.sessionId },
     delegationId: caller.sessionId === null && facts.delegation.kind === 'delegation' ? facts.delegation.delegationId : null,

@@ -31,7 +31,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { AccountOwnerRef, AgentAccountRecord } from '@pagespace/db/schema/agent-accounts';
 import type { AccountId } from '@pagespace/db/schema/agent-accounts';
-import type { AgentPageId, ApprovalId, DriveId, GrantId, HashBytes, Nonce, PresenterKeyId, RequestDigest, UserId } from './grant';
+import type { AgentPageId, ApprovalId, ConversationId, RunId, SessionId, DriveId, GrantId, HashBytes, Nonce, PresenterKeyId, RequestDigest, UserId } from './grant';
 import type { AccountAccessLevel } from '../permissions/account-permissions';
 import type { ApprovalSubject, CanonicalRequestInput, OperationRegistry } from './canonical-request';
 import type { AuthorityKey } from './account-authority-key';
@@ -51,7 +51,8 @@ import { GOOGLE_ORIGINS } from './registry/google-operations';
 import { decideGoogleEnrollment, type GoogleEnrollmentInput, type GoogleEnrollmentVerdict } from './oauth/google-enrollment';
 import type { PlaneOAuthExchangeResult, PlaneSshHostKeyResult } from './executor/plane-wire';
 import type { SshExecutionResult } from './executor/decide-ssh-result';
-import { authorizeSsh } from './authorize';
+import { authorizeSsh, authorizeInference } from './authorize';
+import { decideModelKeyInput, INFERENCE_ORIGIN, isModelKeyAccount, MODEL_KEY_ACCOUNT_NAME, MODEL_KEY_DELEGATION_TTL_MS, MODEL_KEY_PLACEMENT, MODEL_KEY_PROVIDER_SLUG, MODEL_KEY_SCOPE, modelKeyApprovalPolicy } from './inference/model-key';
 import { decideSshAccount, type SshAccountInput, type SshAccountVerdict } from './ssh/decide-ssh-account';
 import { normalizeSshTarget, sshTargetOf } from './ssh/ssh-command';
 import type { ReleasedResponse } from './filter-response';
@@ -161,7 +162,37 @@ export type SshCommandResult =
   | { readonly ok: false; readonly reason: 'approval_required'; readonly digest: RequestDigest; readonly subject: ApprovalSubject; readonly stepUp: boolean }
   | { readonly ok: false; readonly reason: 'plane_unavailable' };
 
+/** Who is making one model call on their own key (ADR 0009). A model call is the person's, never an agent page's. */
+export type InferenceCaller = {
+  readonly userId: UserId;
+  /** The live session driving the call; null = unattended (a workflow, a cron, an agent-to-agent hop): the person's inference delegation stands for them. */
+  readonly sessionId: SessionId | null;
+  readonly conversationId: ConversationId;
+  readonly runId: RunId;
+};
+
+export type InferenceRefusal = {
+  readonly ok: false;
+  /**
+   * `no_model_key`: the person has no usable key. `limits_exceeded`: the hourly or concurrency ceiling.
+   * Everything else means the call never reached OpenRouter, or may have (`outcome_unknown`).
+   */
+  readonly reason: 'no_model_key' | 'request_refused' | 'limits_exceeded' | 'refused' | 'upstream_unreachable' | 'audit_unavailable' | 'plane_unavailable' | 'outcome_unknown';
+};
+
+export type ModelKeyChangeResult =
+  | { readonly ok: true; readonly account: SafeAccount | null }
+  | { readonly ok: false; readonly reason: 'key_invalid' | 'plane_unavailable' | 'store_refused' };
+
 export type AccountAuthority = {
+  /** The person's active model key, as safe metadata (never the key); null when they have none. */
+  readonly getModelKey: (input: { readonly actor: AccessActor }) => Promise<SafeAccount | null>;
+  /** Store a new model key (write-only to the plane) with its bounded policy and inference delegation, retiring any previous one. */
+  readonly setModelKey: (input: { readonly actor: AccessActor; readonly apiKey: string }) => Promise<ModelKeyChangeResult>;
+  /** Revoke the person's model key; their calls go back to PageSpace's key. */
+  readonly removeModelKey: (input: { readonly actor: AccessActor }) => Promise<ModelKeyChangeResult>;
+  /** One model call on the person's own key, streamed through the plane's inference executor. */
+  readonly requestInference: (input: { readonly caller: InferenceCaller; readonly body: string; readonly signal?: AbortSignal }) => Promise<{ readonly ok: true; readonly response: Response } | InferenceRefusal>;
   readonly createAccount: (input: { readonly actor: AccessActor; readonly owner: AccountOwnerTarget; readonly input: CreateAccountInput }) => Promise<CreateAccountResult>;
   /** `allowedDriveIds`: the caller's credential ceiling (`[]` = none); accounts outside it are not listed. */
   readonly listAccounts: (input: { readonly actor: AccessActor; readonly owner: AccountOwnerTarget; readonly allowedDriveIds?: readonly string[] }) => Promise<readonly SafeAccount[] | null>;
@@ -310,7 +341,8 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
   /** The row, when the actor may change it (`grant`) and it is live; null otherwise. */
   async function changeable(accountId: string, actor: AccessActor): Promise<AgentAccountRecord | null> {
     const row = await deps.accounts.find(accountId);
-    if (row === null || row.status !== 'active' || row.credentialVersion < 1) return null;
+    // A model key is changed only through set/removeModelKey: no origins, bindings or delegations of its own (ADR 0009).
+    if (row === null || row.status !== 'active' || row.credentialVersion < 1 || isModelKeyAccount(row)) return null;
     return (await accessOf(row, actor)).grant ? row : null;
   }
 
@@ -417,7 +449,116 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
     return decideAccountCreatePermission({ owner: ownerRef, actorUserId: actor.userId as UserId, humanDriveRole: role }) ? { ok: true, ownerRef } : { ok: false, reason: 'forbidden' };
   }
 
+  /** The person's active, provisioned model keys (normally one; more only between a set and the old key's revoke). */
+  async function activeModelKeys(userId: string): Promise<readonly AgentAccountRecord[]> {
+    const rows = await deps.accounts.listForUser(userId);
+    return rows
+      .filter((row) => isModelKeyAccount(row) && row.ownerKind === 'user' && row.status === 'active' && row.credentialVersion > 0)
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+  }
+
+  async function retire(row: AgentAccountRecord): Promise<boolean> {
+    const ref = refOf(row);
+    const done = row.credentialVersion === 0 ? await deps.plane.delete({ ref }) : await deps.plane.revoke({ ref });
+    if (!done.ok && done.reason !== 'not_found') return false;
+    return (await deps.accounts.markRevoked({ id: row.id, at: deps.now() })) !== null;
+  }
+
   return {
+    async getModelKey({ actor }) {
+      const [newest] = await activeModelKeys(actor.userId);
+      return newest === undefined ? null : toSafeAccount({ row: newest });
+    },
+
+    async setModelKey({ actor, apiKey }) {
+      const input = decideModelKeyInput({ apiKey });
+      if (!input.ok) return input;
+      const userId = actor.userId as UserId;
+      const previous = await activeModelKeys(userId);
+      const ownerRef: AccountOwnerRef = { kind: 'user', userId };
+      const tenantId = deriveTenantId({ owner: ownerRef });
+      const row = await deps.accounts.insert({
+        draft: { kind: 'api_key', name: MODEL_KEY_ACCOUNT_NAME, allowedOrigins: [INFERENCE_ORIGIN], acknowledgment: 'dedicated_agent_account', providerSlug: MODEL_KEY_PROVIDER_SLUG },
+        owner: ownerRef,
+        tenantId,
+        approvalPolicy: modelKeyApprovalPolicy({ approver: userId }),
+      });
+      const { scope, bindings } = planeBindingsFor({ row, boundAgentPageIds: [], hash: deps.hash });
+      const put = await deps.plane.put({
+        ref: { tenantId, accountId: row.id, kind: 'api_key' },
+        material: { kind: 'api_key', material: { value: input.apiKey, placement: MODEL_KEY_PLACEMENT } },
+        bindings: bindings as unknown as Record<string, unknown>,
+        scope: scope as unknown as Record<string, unknown>,
+        consenters: { kind: 'owner' },
+      });
+      if (!put.ok) {
+        // As createAccount: only a definite refusal stored nothing. An uncertain one keeps the row (revoked, so it
+        // is never used) for the plane's orphan sweep to reconcile, rather than orphaning material in the vault.
+        const definite = put.reason === 'kind_mismatch' || put.reason === 'consenters_invalid' || put.reason === 'identity_refused' || put.reason === 'version_conflict';
+        if (definite) await deps.accounts.remove(row.id);
+        else await deps.accounts.markRevoked({ id: row.id, at: deps.now() });
+        return { ok: false, reason: definite ? 'store_refused' : 'plane_unavailable' };
+      }
+      await deps.accounts.setCredentialVersion({ id: row.id, version: put.version });
+      // The person's standing consent for their unattended runs (workflows, crons, agent-to-agent): model calls only, on OpenRouter only.
+      await deps.accounts.insertDelegation({ accountId: row.id, agentPageId: null, delegatedByUserId: userId, scope: MODEL_KEY_SCOPE, expiresAt: deps.now() + MODEL_KEY_DELEGATION_TTL_MS });
+      for (const old of previous) await retire(old);
+      const stored = await deps.accounts.find(row.id);
+      return stored === null ? { ok: false, reason: 'store_refused' } : { ok: true, account: toSafeAccount({ row: stored }) };
+    },
+
+    async removeModelKey({ actor }) {
+      for (const row of await activeModelKeys(actor.userId)) {
+        if (!(await retire(row))) return { ok: false, reason: 'plane_unavailable' };
+      }
+      return { ok: true, account: null };
+    },
+
+    async requestInference({ caller, body, signal }) {
+      const now = deps.now();
+      const [row] = await activeModelKeys(caller.userId);
+      if (row === undefined) return { ok: false, reason: 'no_model_key' };
+      const delegation: DelegationFact =
+        caller.sessionId !== null ? { kind: 'none' } : ((await deps.accounts.activeDelegation({ accountId: row.id, agentPageId: null, delegatedByUserId: caller.userId, now })) ?? { kind: 'none' });
+      const counted = await deps.plane.usage({ ref: refOf(row) });
+      const usage: UsageCounters = counted.ok ? { usesThisHour: counted.usesThisHour, bytesOutThisHour: counted.bytesOutThisHour, concurrent: counted.concurrent } : ZERO_USAGE;
+      const verdict = authorizeInference({
+        caller: {
+          actorUserId: caller.userId,
+          actingHumanUserId: caller.userId,
+          sessionId: caller.sessionId,
+          conversationId: caller.conversationId,
+          runId: caller.runId,
+          // The key is the person's own and pays for their calls; a drive-scoped token limits drive access, not whose key runs.
+          callerCeiling: { allowedDriveIds: [], originatingMcpTokenId: null },
+        },
+        account: row,
+        facts: { humanDriveRole: null, agentPagePermission: 'none', agentBoundToAccount: false, boundAgentPageIds: [], delegation, ceilingAdmitsAccount: true },
+        body,
+        sha256: deps.sha256,
+        approvals: [],
+        usage,
+        presenter: { keyId: deps.presenterKeyId, channel: 'inference-executor' },
+        now,
+        grantId: newId() as GrantId,
+        nonce: newId() as Nonce,
+        ttlMs: GRANT_TTL_MS,
+        hash: deps.hash,
+      });
+      if (!verdict.ok) {
+        if (verdict.reason === 'limits_exceeded') return { ok: false, reason: 'limits_exceeded' };
+        if (verdict.reason === 'request_refused') return { ok: false, reason: 'request_refused' };
+        // Anything else (no delegation, a policy that no longer covers it) means the key cannot be used as stored.
+        return { ok: false, reason: 'no_model_key' };
+      }
+      const signature = signGrant({ grant: verdict.grant, key: deps.authorityKey });
+      const started = await deps.plane.inferStream(
+        { grant: verdict.grant, signature, body, run: { human: verdict.grant.human, agentPageId: null, conversationId: verdict.grant.conversationId, runId: verdict.grant.runId } },
+        { signal },
+      );
+      return started.ok ? started : { ok: false, reason: started.reason };
+    },
+
     async createAccount({ actor, owner, input }) {
       const actorUserId = actor.userId as UserId;
       const ownerRef = await ownerRefFor(owner, actorUserId);
@@ -459,7 +600,7 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
     async listAccounts({ actor, owner, allowedDriveIds = [] }) {
       const actorUserId = actor.userId as UserId;
       const withinCeiling = (row: AgentAccountRecord) => isDriveWithinCredentialScope(allowedDriveIds, row.ownerDriveId);
-      if (owner.kind === 'user') return (await deps.accounts.listForUser(actorUserId)).filter(withinCeiling).map((row) => toSafeAccount({ row }));
+      if (owner.kind === 'user') return (await deps.accounts.listForUser(actorUserId)).filter((row) => withinCeiling(row) && !isModelKeyAccount(row)).map((row) => toSafeAccount({ row }));
       // Decided from the caller's standing on the page BEFORE any row is read, so a refusal says nothing about
       // whether the page has accounts (review LOW-2).
       const driveId = await deps.facts.pageDrive(owner.agentPageId);

@@ -3505,6 +3505,31 @@
       "types": "./dist/organizations/open-role-floor.d.ts",
       "import": "./dist/organizations/open-role-floor.js",
       "require": "./dist/organizations/open-role-floor.js"
+    },
+    "./feature-flags/flags": {
+      "types": "./dist/feature-flags/flags.d.ts",
+      "import": "./dist/feature-flags/flags.js",
+      "require": "./dist/feature-flags/flags.js"
+    },
+    "./feature-flags/decide-feature-flag": {
+      "types": "./dist/feature-flags/decide-feature-flag.d.ts",
+      "import": "./dist/feature-flags/decide-feature-flag.js",
+      "require": "./dist/feature-flags/decide-feature-flag.js"
+    },
+    "./feature-flags/feature-flag-repository": {
+      "types": "./dist/feature-flags/feature-flag-repository.d.ts",
+      "import": "./dist/feature-flags/feature-flag-repository.js",
+      "require": "./dist/feature-flags/feature-flag-repository.js"
+    },
+    "./agent-accounts/inference/model-key": {
+      "types": "./dist/agent-accounts/inference/model-key.d.ts",
+      "import": "./dist/agent-accounts/inference/model-key.js",
+      "require": "./dist/agent-accounts/inference/model-key.js"
+    },
+    "./agent-accounts/inference/stream-scrubber": {
+      "types": "./dist/agent-accounts/inference/stream-scrubber.d.ts",
+      "import": "./dist/agent-accounts/inference/stream-scrubber.js",
+      "require": "./dist/agent-accounts/inference/stream-scrubber.js"
     }
   },
   "typesVersions": {
@@ -4453,6 +4478,21 @@
       ],
       "organizations/open-role-floor": [
         "./dist/organizations/open-role-floor.d.ts"
+      ],
+      "feature-flags/flags": [
+        "./dist/feature-flags/flags.d.ts"
+      ],
+      "feature-flags/decide-feature-flag": [
+        "./dist/feature-flags/decide-feature-flag.d.ts"
+      ],
+      "feature-flags/feature-flag-repository": [
+        "./dist/feature-flags/feature-flag-repository.d.ts"
+      ],
+      "agent-accounts/inference/model-key": [
+        "./dist/agent-accounts/inference/model-key.d.ts"
+      ],
+      "agent-accounts/inference/stream-scrubber": [
+        "./dist/agent-accounts/inference/stream-scrubber.d.ts"
       ]
     }
   },

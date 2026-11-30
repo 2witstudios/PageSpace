@@ -128,6 +128,32 @@ export const planeSshExecBody = z
   })
   .strict();
 
+/**
+ * One model call on a person's own model key (ADR 0009): the exact chat-completions body text, under a signed
+ * `inference-executor` grant. The plane answers either a refusal (JSON) or the upstream's stream itself, marked
+ * with `INFERENCE_UPSTREAM_HEADER`.
+ */
+export const planeInferenceStreamBody = z
+  .object({
+    grant: z.unknown(),
+    signature: z.string().min(1).max(512),
+    body: z.string().min(2).max(8 * 1024 * 1024),
+    run: z
+      .object({
+        human: z.object({ userId: z.string().min(1), sessionId: z.string().min(1).nullable() }).strict(),
+        agentPageId: z.null(),
+        conversationId: z.string().min(1),
+        runId: z.string().min(1),
+      })
+      .strict(),
+  })
+  .strict();
+
+/** Present (value `upstream`) when the plane's response body IS the upstream's response. */
+export const INFERENCE_UPSTREAM_HEADER = 'x-pagespace-inference';
+/** The upstream's own HTTP status, carried beside it. */
+export const INFERENCE_UPSTREAM_STATUS_HEADER = 'x-pagespace-upstream-status';
+
 /** The policy window's counters for a ref (the plane's own usage ledger). */
 export const planeUsageBody = z.object({ ref }).strict();
 
@@ -166,6 +192,9 @@ export type PlaneOAuthExchangeBody = z.infer<typeof planeOAuthExchangeBody>;
 export type PlaneSshHostKeyBody = z.infer<typeof planeSshHostKeyBody>;
 export type PlaneSshEnrollBody = z.infer<typeof planeSshEnrollBody>;
 export type PlaneSshExecBody = z.infer<typeof planeSshExecBody>;
+export type PlaneInferenceStreamBody = z.infer<typeof planeInferenceStreamBody>;
+/** Why a model call never reached OpenRouter. The reasons are the person's, never an agent's. */
+export type PlaneInferenceRefusal = { readonly ok: false; readonly reason: 'refused' | 'limits_exceeded' | 'upstream_unreachable' | 'audit_unavailable' };
 export type PlaneSshHostKeyResult = { readonly ok: true; readonly fingerprint: string; readonly algorithm: string } | { readonly ok: false; readonly reason: 'unresolvable' | 'address_refused' | 'unreachable' | 'timeout' | 'host_key_mismatch' | 'auth_failed' };
 export type PlaneSshEnrollResult =
   | { readonly ok: true; readonly version: number; readonly publicKey: string }
@@ -209,5 +238,6 @@ export const PLANE_ROUTES = {
   sshHostKey: '/v1/ssh/hostkey',
   sshEnroll: '/v1/ssh/enroll',
   sshExec: '/v1/ssh/exec',
+  inferenceStream: '/v1/inference/stream',
   execute: '/v1/http/execute',
 } as const;

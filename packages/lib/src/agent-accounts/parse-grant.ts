@@ -40,7 +40,7 @@ import { ACCOUNT_KIND_VALUES } from '@pagespace/db/schema/agent-accounts';
 import { GRANT_ISSUER } from './grant-constants';
 import { decideSandboxBinding } from './decide-sandbox-binding';
 
-const PRESENTER_CHANNELS = ['http-executor', 'relay-runner', 'browser-worker', 'refresh-worker', 'ssh-executor'] as const satisfies readonly PresenterChannel[];
+const PRESENTER_CHANNELS = ['http-executor', 'relay-runner', 'browser-worker', 'refresh-worker', 'ssh-executor', 'inference-executor'] as const satisfies readonly PresenterChannel[];
 /** The schema's own list: a kind added there is a kind a grant may name. */
 const ACCOUNT_KINDS = ACCOUNT_KIND_VALUES;
 const OPERATION_CLASSES = ['read', 'write', 'irreversible', 'privilege', 'unknown'] as const;
