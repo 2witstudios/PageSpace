@@ -1152,6 +1152,79 @@ describe.skipIf(!ADMIN_TOKEN)('adversarial: the G2 thin slice end to end (real p
     expect({ first: first.ok ? 'sealed' : first.reason, replayed: replayed.ok ? 'sealed' : replayed.reason }).toEqual({ first: 'sealed', replayed: 'refused' });
   }, 90_000);
 
+  /**
+   * Revoke-during-create (point guard, after #3050): a creation inserts its row at credentialVersion 0 and only then
+   * writes the vault. A revoke that lands in between takes the "never committed" path — erase, which finds nothing
+   * yet — and marks the row revoked; the write then commits. The plane wrapper below revokes the account at exactly
+   * that moment, for every creation path, and the vault must end up holding nothing for it.
+   */
+  const revokingDuringCreate = (plane: PlaneClient, route: 'put' | 'sshEnroll' | 'oauthExchange') => {
+    const owner = credentialActor(OWNER, null);
+    let authority: AccountAuthority | null = null;
+    const revokeFirst = async (accountId: string) => {
+      const revoked = await authority!.revokeAccount({ actor: owner, accountId });
+      if (!revoked.ok) throw new Error(`revoke refused: ${revoked.reason}`);
+    };
+    const client: PlaneClient = {
+      ...plane,
+      put: async (body) => (route === 'put' ? (await revokeFirst(body.ref.accountId), plane.put(body)) : plane.put(body)),
+      sshEnroll: async (body) => (route === 'sshEnroll' ? (await revokeFirst(body.ref.accountId), plane.sshEnroll(body)) : plane.sshEnroll(body)),
+      oauthExchange: async (body) => (route === 'oauthExchange' ? (await revokeFirst(body.ref.accountId), plane.oauthExchange(body)) : plane.oauthExchange(body)),
+    };
+    authority = authorityOver(client);
+    return { authority, owner };
+  };
+
+  /** What the plane still holds for the only account the owner created under `name`, and that row's status. */
+  const leftBehind = async (plane: PlaneClient, name: string) => {
+    const [row] = await db.select().from(agentAccounts).where(sql`${agentAccounts.name} LIKE ${`${name}%`} AND ${agentAccounts.ownerAgentPageId} = ${PAGE_A} AND ${agentAccounts.createdAt} > now() - interval '2 minutes'`).orderBy(sql`${agentAccounts.createdAt} DESC`).limit(1);
+    if (row === undefined) return { row: 'gone', plane: 'n/a' };
+    const described = await plane.describe({ ref: { tenantId: row.tenantId, accountId: row.id, kind: row.kind as never } });
+    return { row: row.status, plane: described.ok ? (described.revoked ? 'revoked material retained' : 'live material') : described.reason };
+  };
+
+  it('given an API key account revoked while its first put is in flight, should leave nothing in the vault and report no account', async () => {
+    const plane = await startPlane();
+    const { authority, owner } = revokingDuringCreate(plane, 'put');
+    const name = `Race key ${randomBytes(3).toString('hex')}`;
+    const created = seen(await authority.createAccount({ actor: owner, owner: { kind: 'agent_page', agentPageId: PAGE_A }, input: { ...createInput(true), name } }));
+    expect({ created: created.ok ? 'created' : created.reason, left: await leftBehind(plane, name) }).toEqual({ created: 'store_refused', left: { row: 'revoked', plane: 'not_found' } });
+  }, 60_000);
+
+  it('given an SSH account revoked while the plane generates and stores its key, should leave nothing in the vault and report no account', async () => {
+    const plane = await startPlane();
+    const { authority, owner } = revokingDuringCreate(plane, 'sshEnroll');
+    const probed = await authority.probeSshHost({ actor: owner, owner: { kind: 'agent_page', agentPageId: PAGE_A }, host: 'build.e2e.example', port: sshPort });
+    if (!probed.ok) throw new Error(probed.reason);
+    const name = `Race ssh ${randomBytes(3).toString('hex')}`;
+    const created = seen(await authority.createSshAccount({ actor: owner, owner: { kind: 'agent_page', agentPageId: PAGE_A }, input: { ...sshInput(probed.fingerprint), name } }));
+    expect({ created: created.ok ? 'created' : created.reason, left: await leftBehind(plane, name) }).toEqual({ created: 'store_refused', left: { row: 'revoked', plane: 'not_found' } });
+  }, 60_000);
+
+  it('given a Google account revoked while the plane exchanges its code, should leave no tokens in the vault and report no account', async () => {
+    const plane = await startPlane();
+    const { authority, owner } = revokingDuringCreate(plane, 'oauthExchange');
+    const name = `Race google ${randomBytes(3).toString('hex')}`;
+    const connected = seen(await authority.completeOAuthEnrollment({ actor: owner, owner: { kind: 'agent_page', agentPageId: PAGE_A }, input: { ...googleInput, name }, code: GOOD_CODE, codeVerifier: VERIFIER, redirectUri: 'https://pagespace.e2e/callback' }));
+    expect({ connected: connected.ok ? 'connected' : connected.reason, left: await leftBehind(plane, name) }).toEqual({ connected: 'store_refused', left: { row: 'revoked', plane: 'not_found' } });
+  }, 90_000);
+
+  it('given a website login revoked while its first put is in flight, should leave no password in the vault and report no account', async () => {
+    const plane = await startPlane();
+    const { authority, owner } = revokingDuringCreate(plane, 'put');
+    const name = `Race login ${randomBytes(3).toString('hex')}`;
+    const created = seen(await authority.createPasswordAccount({ actor: owner, owner: { kind: 'agent_page', agentPageId: PAGE_A }, input: loginInput({ name }) }));
+    expect({ created: created.ok ? 'created' : created.reason, left: await leftBehind(plane, name) }).toEqual({ created: 'store_refused', left: { row: 'revoked', plane: 'not_found' } });
+  }, 60_000);
+
+  it('given an account created with no revoke racing it, should still be created and usable (the settle step changes nothing else)', async () => {
+    const plane = await startPlane();
+    const authority = authorityOver(plane);
+    const created = await authority.createAccount({ actor: credentialActor(OWNER, null), owner: { kind: 'agent_page', agentPageId: PAGE_A }, input: createInput(true) });
+    const used = created.ok ? await authority.requestOperation({ ...asHuman(caller()), accountId: created.account.id, request: get(`${origin}/v1/weather?city=Oslo`) }) : created;
+    expect({ created: created.ok && created.account.ready, used: used.ok ? used.response.status : used.reason }).toEqual({ created: true, used: 200 });
+  }, 60_000);
+
   it('given every model-visible value this slice produced above, should never contain the canary key or the website login password', () => {
     const actual = { surfaces: modelVisible.length > 10, leaks: modelVisible.filter((text) => text.includes(CANARY) || text.includes(PASSWORD_CANARY)).length };
     const expected = { surfaces: true, leaks: 0 };
