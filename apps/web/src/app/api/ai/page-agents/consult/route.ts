@@ -13,7 +13,7 @@ const AUTH_OPTIONS = { allow: ['session', 'mcp'] as const, requireCSRF: true };
 /** The repository-wide id contract: what `createId()` (cuid2) produces. */
 const CUID2_PATTERN = /^[a-z][a-z0-9]{1,31}$/;
 import { createAIProvider, isProviderError, type ProviderRequest } from '@/lib/ai/core/provider-factory';
-import { resolveModelKeySource, type ModelKeyDecision } from '@/lib/ai/core/model-key-source';
+import { markManagedConversation, resolveModelKeySource, type ModelKeyDecision } from '@/lib/ai/core/model-key-source';
 import { createByokUnavailableResponse } from '@/lib/ai/core/byok-responses';
 import { toolModelContext } from '@/lib/ai/core/tool-model-context';
 import { pageSpaceTools } from '@/lib/ai/core/ai-tools';
@@ -576,6 +576,10 @@ export async function POST(request: Request) {
       role: 'user',
       content: consultationMessage
     });
+
+    // BYOK (ADR 0009 I10): the conversation is the caller's (checked above) and the gate admitted the call: a managed
+    // consult marks it now, before its question (which may carry an org's context) is saved.
+    if (keyDecision.source === 'managed') await markManagedConversation(activeConversationId);
 
     // Persist the question immediately so it survives even if generation fails below.
     const userMessageId = createId();

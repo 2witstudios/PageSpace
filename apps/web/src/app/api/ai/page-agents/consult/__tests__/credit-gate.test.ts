@@ -311,6 +311,18 @@ describe('POST /api/ai/page-agents/consult — prepaid credit gate', () => {
     vi.mocked(isModelAllowedForTier).mockImplementation(() => true);
   });
 
+  it('BYOK (ADR 0009 I10) a managed consult marks its conversation after the gate and before its question is saved; a refused one marks nothing', async () => {
+    const { markManagedConversation } = await import('@/lib/ai/core/model-key-source');
+    const { messageRepository } = await import('@/lib/repositories/message-repository');
+    vi.mocked(canConsumeAI).mockResolvedValueOnce({ allowed: false, reason: 'out_of_credits' });
+    await POST(makeRequest());
+    const markedWhenRefused = vi.mocked(markManagedConversation).mock.calls.length;
+    await POST(makeRequest());
+    const [markOrder] = vi.mocked(markManagedConversation).mock.invocationCallOrder;
+    const [saveOrder] = vi.mocked(messageRepository.savePageMessage).mock.invocationCallOrder;
+    expect([markedWhenRefused, vi.mocked(markManagedConversation).mock.calls.length, markOrder < saveOrder]).toEqual([0, 1, true]);
+  });
+
   it('does not block with a 402 when the gate allows', async () => {
     vi.mocked(canConsumeAI).mockResolvedValue({ allowed: true, reason: 'ok' });
 

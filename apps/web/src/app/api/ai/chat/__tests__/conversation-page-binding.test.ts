@@ -229,6 +229,7 @@ vi.mock('ai', () => ({
 vi.mock('@paralleldrive/cuid2', () => ({
   createId: vi.fn().mockReturnValue('generated_id'),
   init: vi.fn(() => vi.fn(() => 'test-cuid')),
+  isCuid: (id: string) => /^[a-z][a-z0-9]{23}$/.test(id),
 }));
 
 vi.mock('@/lib/logging/mask', () => ({ maskIdentifier: vi.fn((id: string) => `***${id.slice(-3)}`) }));
@@ -427,6 +428,27 @@ describe('POST /api/ai/chat - a conversation must belong to the page it is sent 
       await POST(post(CONVERSATION));
 
       expect(conversationRepository.createConversation).toHaveBeenCalled();
+    });
+  });
+
+  describe('BYOK (ADR 0009 I10): a managed turn marks only a conversation the caller may write', () => {
+    // An unused id passes the first check; another request creates its row before this turn's create, which then
+    // answers `exists`. The row is authorized again before the mark: someone else's private row is never marked.
+    const FRESH = 'tz4a98xxat96iws9zmbrgj3a';
+    const raced = (row: Record<string, unknown>) => {
+      vi.mocked(conversationRepository.getConversation)
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(conversationRow({ id: FRESH, ...row }) as never);
+    };
+
+    it('given an id another person\'s request created in between, should not mark it; given the caller\'s own, should', async () => {
+      const { markManagedConversation } = await import('@/lib/ai/core/model-key-source');
+      raced({ userId: VICTIM, type: 'page', contextId: THIS_PAGE, isShared: false });
+      await POST(post(FRESH));
+      const markedForeign = vi.mocked(markManagedConversation).mock.calls.length;
+      raced({ userId: ATTACKER, type: 'page', contextId: THIS_PAGE });
+      await POST(post(FRESH));
+      expect([markedForeign, vi.mocked(markManagedConversation).mock.calls]).toEqual([0, [[FRESH]]]);
     });
   });
 
