@@ -72,6 +72,9 @@ export type PlaneClient = {
   readonly inferStream: (body: PlaneInferenceStreamBody, options?: { readonly signal?: AbortSignal }) => Promise<{ readonly ok: true; readonly response: Response } | PlaneInferenceRefusal | PlaneUnavailable | { readonly ok: false; readonly reason: 'outcome_unknown' | 'refused' }>;
 };
 
+/** Statuses whose Response must have a null body (Fetch spec); an upstream may answer with one. */
+const NULL_BODY_STATUSES: ReadonlySet<number> = new Set([204, 205, 304]);
+
 /** A streamed model call may run for the executor's whole 10 minutes. */
 const INFERENCE_TIMEOUT_MS = 11 * 60_000;
 
@@ -133,10 +136,14 @@ export function createPlaneClient({
       if (response.status !== 200) return failed('inferenceStream', { kind: 'status', status: response.status });
       if (response.headers.get(INFERENCE_UPSTREAM_HEADER) !== 'upstream') return (await response.json()) as PlaneInferenceRefusal;
       const upstreamStatus = Number(response.headers.get(INFERENCE_UPSTREAM_STATUS_HEADER));
+      const status = Number.isInteger(upstreamStatus) && upstreamStatus >= 200 && upstreamStatus <= 599 ? upstreamStatus : 502;
+      // A null-body status cannot carry the transport's body stream (`new Response` throws): drop it.
+      const nullBody = NULL_BODY_STATUSES.has(status);
+      if (nullBody) await response.body?.cancel().catch(() => undefined);
       return {
         ok: true as const,
-        response: new Response(response.body, {
-          status: Number.isInteger(upstreamStatus) && upstreamStatus >= 200 && upstreamStatus <= 599 ? upstreamStatus : 502,
+        response: new Response(nullBody ? null : response.body, {
+          status,
           headers: { 'content-type': response.headers.get('content-type') ?? 'application/octet-stream' },
         }),
       };
