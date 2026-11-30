@@ -3124,7 +3124,7 @@ describe('AgentsSidebar', () => {
       expect(within(screen.getByTestId('sidebar-env-env-mac')).queryByLabelText('Awaiting enrollment')).toBeNull();
     });
 
-    test('the code step says, BEFORE the commands, that the daemon runs on macOS and Linux only — enrolling from Windows would pin a machine that can never connect', async () => {
+    test('the code step says, BEFORE the commands, which platforms run them (Windows included) and that the folder becomes the root', async () => {
       const user = userEvent.setup();
       enableLocalEnvs();
       respondWithSessions([], []);
@@ -3136,9 +3136,11 @@ describe('AgentsSidebar', () => {
       await user.click(screen.getByRole('button', { name: 'Create environment' }));
       const panel = (await screen.findByTestId('enrollment-commands')).closest('[data-testid="enrollment-panel"]') as HTMLElement;
       const text = panel.textContent ?? '';
-      expect(text).toMatch(/macOS and Linux only/);
-      expect(text).toMatch(/Windows/);
-      expect(text.indexOf('macOS and Linux only')).toBeLessThan(text.indexOf('pagespace env enroll'));
+      expect(text).toMatch(/macOS, Linux and Windows/);
+      expect(text).toMatch(/PowerShell/);
+      expect(text).toMatch(/install Git for Windows first/);
+      expect(text).not.toMatch(/Do not enrol from a Windows machine/);
+      expect(text.indexOf('macOS, Linux and Windows')).toBeLessThan(text.indexOf('pagespace env enroll'));
     });
 
     test('a refused re-issue (the machine enrolled meanwhile) is reported, not shown as a code', async () => {

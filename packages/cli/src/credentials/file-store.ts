@@ -4,6 +4,14 @@
  * a file with group/other permissions (fail closed) rather than silently
  * trusting it. All (de)serialization/permission decisions are pure functions
  * from serialize.ts; this class is the only place that touches `node:fs`.
+ *
+ * WINDOWS. A Windows `stat` reports only the read-only attribute as mode
+ * bits — every writable file is `0666` — so the group/other check would
+ * refuse the very file this store just wrote, and the keychain fallback
+ * (taken when a secret is over Credential Manager's 2560-byte limit, as a
+ * machine credential with pinned passkeys can be) would be unusable. There
+ * the check is skipped: the file lives in the user's profile, whose ACL
+ * already limits it to the user, SYSTEM and Administrators.
  */
 import { promises as fs } from 'node:fs';
 import { homedir } from 'node:os';
@@ -40,13 +48,17 @@ function isErrnoException(error: unknown): error is NodeJS.ErrnoException {
 
 export interface FileCredentialStoreOptions {
   readonly path?: string;
+  /** Defaults to `process.platform`; on `win32` POSIX mode bits are not checked (see the module comment). */
+  readonly platform?: NodeJS.Platform | string;
 }
 
 export class FileCredentialStore {
   private readonly path: string;
+  private readonly platform: NodeJS.Platform | string;
 
   constructor(options: FileCredentialStoreOptions = {}) {
     this.path = options.path ?? defaultCredentialsPath();
+    this.platform = options.platform ?? process.platform;
   }
 
   async get(host: string, profile: string = DEFAULT_PROFILE_NAME): Promise<HostCredential | null> {
@@ -90,7 +102,7 @@ export class FileCredentialStore {
     try {
       const stat = await handle.stat();
       const mode = stat.mode & 0o777;
-      if (!isSecureMode(mode)) {
+      if (this.platform !== 'win32' && !isSecureMode(mode)) {
         throw new PermissionError(permissionFixItMessage(this.path, mode));
       }
 

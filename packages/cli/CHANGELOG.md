@@ -2,6 +2,48 @@
 
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.13.2] — 2026-11-30
+
+### Added
+
+- **`pagespace env connect` runs on Windows.** It used to refuse to start there. Every `env`
+  command now works on Windows (PowerShell or Command Prompt), with these Windows-specific rules:
+  - **Install Git for Windows first.** Agents run their shell commands through `sh`, which Windows
+    doesn't have. The daemon uses Git's `sh.exe` and `bash.exe`, even when Git put only `Git\cmd` on
+    your PATH, and finds per-user installs too. Without Git, `env connect` warns at startup, and
+    shell commands fail with a message saying to install it instead of "command not found".
+  - **Paths.** The policy file takes Windows roots (`"C:\\Users\\me\\proj"` or `"C:/Users/me/proj"`),
+    and requests may name native or relative paths. Prompts and the audit log show them as
+    `/c/Users/me/proj`. Paths Windows would reinterpret are refused: alternate data streams
+    (`file:stream`), device names (`NUL`, `COM1`), names ending in a dot or space, and UNC shares.
+    A whole drive (`C:\`) is not accepted as a root.
+  - **Stopping a command.** A timed-out or stopped command is ended with `taskkill /T /F`, which
+    stops it and the processes it started that are still running under it. A process whose parent
+    already exited is outside that tree and keeps running; the daemon still answers the request
+    within a couple of seconds instead of waiting for it.
+  - **`npx`, `npm` and other `.cmd` programs** run through `cmd.exe` with every argument quoted. An
+    argument containing `"`, `%`, `!` or a line break is refused for them, because cmd.exe would
+    act on it.
+  - **Approvals.** "Always allow" is never remembered for `cmd.exe`, PowerShell, `bash.exe` or
+    another shell or script host, because it would cover every script they are ever given. Each
+    such request asks.
+  - **Writing a program asks first.** A write to a file Windows runs by its extension (`.exe`,
+    `.com`, `.bat`, `.cmd`, `.ps1`, `.vbs`, `.msi` and similar) needs your approval, whatever mode
+    the request names, as an executable write does on macOS and Linux. This applies on every
+    platform, so writing a `.bat` on a Mac now asks too.
+  - **The policy and approvals files** must be inside your user profile. Windows reports no file
+    owner or POSIX permissions, so the profile's own access rules are what protect them. Junctions
+    and links are resolved first: a path under your profile that leads elsewhere doesn't count.
+  - **`env disconnect`** asks the daemon to stop instead of terminating it, so the daemon still
+    ends the commands it started.
+
+### Fixed
+
+- **The credentials file works on Windows.** When the OS keychain can't hold a credential (Windows
+  Credential Manager limits a secret's size), the CLI falls back to `~/.pagespace/credentials.json`.
+  On Windows it then refused to read the file it had just written, because Windows reports every
+  writable file as mode `0666`. It no longer checks POSIX permissions there.
+
 ## [1.13.1] — 2026-11-30
 
 ### Fixed

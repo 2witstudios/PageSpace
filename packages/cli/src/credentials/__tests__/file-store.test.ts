@@ -134,6 +134,14 @@ describe('FileCredentialStore', () => {
     await expect(store.get('pagespace.ai')).rejects.toThrow(PermissionError);
   });
 
+  it('F (Windows): mode bits are not a signal there (every writable file stats 0666), so the store reads back its own file instead of refusing it', async () => {
+    const store = new FileCredentialStore({ path: credentialsPath, platform: 'win32' });
+    await store.set('pagespace.ai', CRED_A);
+    await fs.chmod(credentialsPath, 0o666);
+
+    await expect(store.get('pagespace.ai')).resolves.toMatchObject({ refreshToken: CRED_A.refreshToken });
+  });
+
   it('permission error message names the file and a chmod fix-it, no token content', async () => {
     const store = new FileCredentialStore({ path: credentialsPath });
     await store.set('pagespace.ai', CRED_A);

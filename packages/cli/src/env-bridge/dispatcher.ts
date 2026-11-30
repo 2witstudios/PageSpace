@@ -37,6 +37,7 @@
  */
 import { GRANT_OPS, verifyGrant as libVerifyGrant, type Ed25519Verify, type Grant, type GrantVerdict, type HashBytes, type VerifyGrantInput } from './lib-core.js';
 import { executionRequestForFrame, GRANT_FRAME_TYPES, grantRequestForFrame, type GrantFrame } from './lib-core.js';
+import { trimTrailing } from './platform-paths.js';
 import { decideExecution as libDecideExecution, type DecideExecutionInput, type ExecutionVerdict, type NormalizedRequest } from './lib-core.js';
 import type { AdvertisedCapabilities, MachinePolicy, ServerPolicy } from './lib-core.js';
 import type { PathProbe } from './lib-core.js';
@@ -94,6 +95,14 @@ export interface DispatcherDeps {
   readonly nonces: DaemonNonceStore;
   readonly policy: () => MachinePolicy | null;
   readonly probe: PathProbe;
+  /**
+   * Windows only (`platform-paths.ts`): the wire's cwd and paths into the
+   * bridge form the core and the probe speak — `C:\proj\a.ts` and
+   * `src\a.ts` become `/c/proj/a.ts` and `src/a.ts`, so the core's own `..`
+   * check sees every segment. `null` = a path Windows would reinterpret (a
+   * stream, a device, UNC). Omitted on POSIX: the wire form IS the form.
+   */
+  readonly toBridgePath?: (path: string) => string | null;
   /**
    * The mode an existing file already has (`path-probe.ts`, `createStatMode`).
    * `decideExecution` calls it only for an `fs_write` that names no mode, and
@@ -174,6 +183,47 @@ function freezeRequest(request: NormalizedRequest): NormalizedRequest {
 }
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
+/**
+ * What an untranslatable path becomes: a NUL-bearing string the core's own
+ * `confinePath` refuses (`malformed` → `cwd_denied` / `path_denied`). The
+ * deny therefore lands at its FIXED place in the deny order — after the
+ * policy gates, like any other unconfinable path — instead of ahead of them.
+ */
+const UNTRANSLATABLE_PATH = '\0untranslatable';
+
+/**
+ * Windows names are case-insensitive, but the core's lexical root check is
+ * not (and must stay POSIX). So an absolute path that lies under a root when
+ * compared WITHOUT case has its root prefix respelled as the root is: the
+ * same directory, now written the way the core compares. Only the prefix is
+ * touched; the rest resolves through the probe (on-disk case), and the
+ * core's second, real-path check still confines it (CodeRabbit on #3057).
+ */
+function foldToRootCase(path: string, roots: readonly string[]): string {
+  if (!path.startsWith('/')) return path;
+  const lower = path.toLowerCase();
+  for (const root of roots) {
+    const base = trimTrailing(root, '/');
+    const rootLower = base.toLowerCase();
+    if (lower === rootLower || lower.startsWith(`${rootLower}/`)) return `${base}${path.slice(base.length)}`;
+  }
+  return path;
+}
+
+/** The request with its cwd and paths in bridge form (root prefixes in the roots' case); anything that is not a non-empty string is left for the core's shape check. */
+function toBridgeRequest(request: DecideExecutionInput['request'], toBridge: (path: string) => string | null, roots: readonly string[]): DecideExecutionInput['request'] {
+  const translate = <T,>(path: T): T | string => {
+    if (typeof path !== 'string' || path.length === 0) return path;
+    const bridge = toBridge(path);
+    return bridge === null ? UNTRANSLATABLE_PATH : foldToRootCase(bridge, roots);
+  };
+  return {
+    ...request,
+    ...(request.cwd !== undefined && { cwd: translate(request.cwd) }),
+    ...(Array.isArray(request.paths) && { paths: request.paths.map(translate) }),
+  };
+}
 
 /**
  * The fail-closed stand-ins for a daemon with no owner-approval gate wired.
@@ -257,7 +307,7 @@ export function createDispatcher(deps: DispatcherDeps): Dispatcher {
     let allowVerdict = 'allow';
     const decideInput: DecideExecutionInput = {
       grant,
-      request: executionRequest,
+      request: deps.toBridgePath === undefined ? executionRequest : toBridgeRequest(executionRequest, deps.toBridgePath, deps.policy()?.roots ?? []),
       machinePolicy: deps.policy(),
       serverPolicy: SERVER_POLICY_CARRIED_BY_SIGNATURE,
       capabilities: DAEMON_CAPABILITIES,

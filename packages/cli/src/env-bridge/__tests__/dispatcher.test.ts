@@ -8,6 +8,7 @@ import { execOutputCeiling, fsReadContentCeiling, type Frame } from '@pagespace/
 import type { MachinePolicy } from '@pagespace/lib/env-bridge/policy-types';
 import type { PathProbe } from '@pagespace/lib/env-bridge/confine-path';
 import { createDispatcher, DAEMON_CAPABILITIES, type DispatcherDeps } from '../dispatcher.js';
+import { platformPaths } from '../platform-paths.js';
 import { createDaemonNonceStore } from '../nonce-store.js';
 import { createApprovalsStore, type ApprovalsStore } from '../approvals-store.js';
 import { createChallengeStore, type ChallengeStore } from '../challenge-store.js';
@@ -1177,4 +1178,62 @@ describe('dispatcher — every grant: verifyGrant → decideExecution → runner
     });
   });
 
+});
+
+describe('dispatcher on Windows (F): wire paths into bridge form BEFORE the core, after the signature', () => {
+  const WIN_ROOT = '/c/Users/me/proj';
+  const WIN_POLICY: MachinePolicy = { ...POLICY, roots: [WIN_ROOT] };
+  const winProbe = () => fakeProbe({ [WIN_ROOT]: WIN_ROOT, [`${WIN_ROOT}/src`]: `${WIN_ROOT}/src`, [`${WIN_ROOT}/src/a.ts`]: `${WIN_ROOT}/src/a.ts` });
+  const winHarness = () => harness({ policy: () => WIN_POLICY, probe: winProbe(), toBridgePath: platformPaths('win32').toBridge });
+
+  it('a NATIVE cwd and a relative backslash path confine against the bridge-form root and reach the runner in bridge form', async () => {
+    const h = winHarness();
+    await h.dispatcher.handle(execFrame({ cwd: 'C:\\Users\\me\\proj\\src' }));
+    expect(h.spawnRun.mock.calls[0]![0].cwd).toBe(`${WIN_ROOT}/src`);
+    const read = await h.dispatcher.handle(signedGrant({ type: 'grant_fs_read', paths: ['src\\a.ts'] }));
+    expect(read).toMatchObject({ frame: { type: 'fs_read_result', found: true } });
+    expect(vi.mocked(h.fsRunner.read).mock.calls[0]![0].paths).toEqual([`${WIN_ROOT}/src/a.ts`]);
+  });
+
+  it('Windows names are case-insensitive: a path spelled in another case than the declared root still confines (no false refusal) — CodeRabbit on #3057', async () => {
+    const h = winHarness();
+    await h.dispatcher.handle(execFrame({ cwd: 'c:\\users\\ME\\PROJ\\src' }));
+    expect(h.spawnRun.mock.calls[0]![0].cwd).toBe(`${WIN_ROOT}/src`);
+    const read = await h.dispatcher.handle(signedGrant({ type: 'grant_fs_read', paths: ['C:/USERS/me/proj/src/a.ts'] }));
+    expect(read).toMatchObject({ frame: { type: 'fs_read_result', found: true } });
+  });
+
+  it('case folding respects the root BOUNDARY: a sibling directory sharing the root as a prefix is still outside', async () => {
+    const h = winHarness();
+    const result = await h.dispatcher.handle(signedGrant({ type: 'grant_fs_read', paths: ['C:\\Users\\me\\PROJ2\\a.ts'] }));
+    expect(result).toMatchObject({ frame: { type: 'grant_denied', reason: 'path_denied' } });
+    expect(h.fsRunner.read).not.toHaveBeenCalled();
+  });
+
+  it('a backslash `..` is SEEN by the core and refused (path_denied) — the runner is never reached', async () => {
+    const h = winHarness();
+    const result = await h.dispatcher.handle(signedGrant({ type: 'grant_fs_read', paths: ['src\\..\\..\\secret'] }));
+    expect(result).toMatchObject({ frame: { type: 'grant_denied', reason: 'path_denied' } });
+    expect(h.fsRunner.read).not.toHaveBeenCalled();
+  });
+
+  it.each([['an alternate data stream', 'src\\a.ts:hidden'], ['a UNC path', '\\\\server\\share\\a.ts'], ['a trailing dot', 'src\\a.ts.'], ['a device', 'C:\\Users\\me\\proj\\NUL']])('%s is refused path_denied, never run', async (_why, path) => {
+    const h = winHarness();
+    const result = await h.dispatcher.handle(signedGrant({ type: 'grant_fs_read', paths: [path] }));
+    expect(result).toMatchObject({ frame: { type: 'grant_denied', reason: 'path_denied' } });
+    expect(h.fsRunner.read).not.toHaveBeenCalled();
+  });
+
+  it('an untranslatable path is denied at its FIXED place in the deny order: a policy refusal still wins (no_policy, not path_denied)', async () => {
+    const h = harness({ policy: () => null, probe: winProbe(), toBridgePath: platformPaths('win32').toBridge });
+    const result = await h.dispatcher.handle(signedGrant({ type: 'grant_fs_read', paths: ['\\\\server\\share\\a.ts'] }));
+    expect(result).toMatchObject({ frame: { type: 'grant_denied', reason: 'no_policy' } });
+  });
+
+  it('an untranslatable cwd is cwd_denied', async () => {
+    const h = winHarness();
+    const result = await h.dispatcher.handle(execFrame({ cwd: 'C:proj' }));
+    expect(result).toMatchObject({ frame: { type: 'grant_denied', reason: 'cwd_denied' } });
+    expect(h.spawnRun).not.toHaveBeenCalled();
+  });
 });

@@ -28,6 +28,7 @@ function harness(fs: Fs = { content: null, stat: { uid: UID, mode: 0o100600 } },
   const deps: ApprovalsStoreDeps = {
     path: PATH,
     uid: UID,
+    platform: 'linux',
     open: (): OpenedPolicyFile | null => {
       if (fs.openError) throw fs.openError;
       if (fs.content === null) return null;
@@ -218,3 +219,15 @@ describe('the production writer', () => {
   });
 });
 
+
+describe('Windows (CodeRabbit on #3057): a file written where the trust rules will refuse it must not swallow the approval', () => {
+  it('a NEW approvals file outside the profile is written, refused on read-back, and the rows stay in force for this process', async () => {
+    const fs: Fs = { content: null, stat: { uid: 0, mode: 0o100666 } };
+    const h = harness(fs, { path: 'D:\\shared\\env-approvals.json', platform: 'win32', homedir: 'C:\\Users\\me', realpath: (p) => p, identityOf: () => ({ dev: 1n, ino: 1n }) });
+    await h.store.remember({ approvalId: 'ap_1', envId: 'env_1', userId: 'u1', op: 'exec', subjects: ['exec:C:\\tools\\git.exe'], scope: '30d' });
+    expect(h.writes).toHaveLength(1);
+    expect(h.store.reload().reason).toBe('outside_profile');
+    expect(h.store.entries().map((entry) => entry.approvalId)).toEqual(['ap_1']);
+    expect(h.logs.join('\n')).toMatch(/refused when read back \(outside_profile\)/);
+  });
+});

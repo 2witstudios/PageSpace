@@ -109,7 +109,7 @@ describe('EnvApprovalCard', () => {
       expect(shown).toContain('.git/hooks/pre-commit');
       expect(shown).toContain('12 bytes');
       expect(shown).toContain('version-control metadata');
-      expect(shown).not.toContain('would be made executable');
+      expect(shown).not.toContain('would be executable');
     });
   });
 
