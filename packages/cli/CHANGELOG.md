@@ -2,6 +2,20 @@
 
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.13.1] — 2026-11-30
+
+### Fixed
+
+- **`pagespace env enroll` replaces an existing policy file that does not name you.** A
+  `~/.pagespace/env-policy.json` left over from an earlier setup, whose `"principals"` did not
+  list the account enrolling, was kept, with only a warning. Every request from your own sessions
+  was then refused `principal_not_allowed`, and the agent saw only "Command execution failed or
+  timed out". Enroll now moves that file to `env-policy.json.bak-<ISO time>` beside it (copied
+  first, never over an existing backup, never deleted), writes the starter policy naming you, and
+  says both. `--json` reports where it went as `policy.replacedBackup`. A policy that names you is
+  kept as before, and so is one that cannot be read or parsed, since there is no way to tell whose it is.
+  If the old file cannot be moved, nothing is written and enroll exits non-zero, saying why.
+
 ## [1.13.0] — 2026-11-29
 
 **A CLI older than 1.13.0 cannot connect to a Local Environment.** The bridge's wire protocol

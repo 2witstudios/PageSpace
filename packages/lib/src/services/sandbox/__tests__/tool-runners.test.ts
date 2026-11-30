@@ -18,6 +18,7 @@ import {
   DENIAL_MESSAGES,
   localRefusalToToolDenial,
   pendingChallengeIdOf,
+  machineDenialMessage,
   type SandboxActorContext,
   type SandboxRunDeps,
 } from '../tool-runners';
@@ -2843,12 +2844,67 @@ describe('a LOCAL environment\'s two refusals stay distinguishable all the way t
     expect(await run(deps)).toMatchObject({ success: false, reason: 'local_approval_required', challengeId: 'ch_7' });
   });
 
-  it('GA wave 2 · leaf 5: any OTHER machine refusal stays execution_failed, and a bare or malformed ask_pending carries no id', async () => {
+  it('GA wave 2 · leaf 5: a machine answer that is not a policy word stays execution_failed (with the word), and a bare or malformed ask_pending carries no id', async () => {
     const { deps } = makeDeps({ reconnect: async () => makeSandbox({ runCommand: async () => { throw new LocalEnvGrantDeniedError('env-1', 'declined'); } }) });
-    expect(await runBashInSandbox({ command: 'x', ctx: makeCtx(), deps })).toEqual({ success: false, reason: 'execution_failed', error: DENIAL_MESSAGES.execution_failed });
+    expect(await runBashInSandbox({ command: 'x', ctx: makeCtx(), deps })).toEqual({
+      success: false,
+      reason: 'execution_failed',
+      error: `${DENIAL_MESSAGES.execution_failed} The computer reported: declined`,
+    });
     expect(pendingChallengeIdOf('ask_pending:')).toBeNull();
     expect(pendingChallengeIdOf('approval_mismatch')).toBeNull();
     expect(pendingChallengeIdOf('ask_pending:ch_1')).toBe('ch_1');
+  });
+
+  it('given the MACHINE refuses because the user is not a principal in its policy file, bash should answer local_machine_denied naming the word and the fix — not execution_failed', async () => {
+    const { deps } = makeDeps({ reconnect: async () => makeSandbox({ runCommand: async () => { throw new LocalEnvGrantDeniedError('env-1', 'principal_not_allowed'); } }) });
+    const result = await runBashInSandbox({ command: 'pwd', ctx: makeCtx(), deps });
+    expect(result).toMatchObject({ success: false, reason: 'local_machine_denied' });
+    const { error } = result as { error: string };
+    expect(error).toContain('principal_not_allowed');
+    expect(error).toContain('"principals"');
+    expect(error).toContain('pagespace env policy');
+    expect(error).toContain('Retrying will not help');
+  });
+
+  it.each([
+    ['readSandboxFile', (deps: SandboxRunDeps) => readSandboxFile({ path: 'a.txt', ctx: makeCtx(), deps })],
+    ['writeSandboxFile', (deps: SandboxRunDeps) => writeSandboxFile({ path: 'a.txt', content: 'hi', ctx: makeCtx(), deps })],
+  ] as const)('given the MACHINE refuses a path outside its roots, %s should answer local_machine_denied pointing at "roots"', async (_name, run) => {
+    const denied = async () => {
+      throw new LocalEnvGrantDeniedError('env-1', 'path_denied');
+    };
+    const { deps } = makeDeps({ reconnect: async () => makeSandbox({ writeFiles: denied, readFileToBuffer: denied }) });
+    const result = await run(deps);
+    expect(result).toMatchObject({ success: false, reason: 'local_machine_denied' });
+    expect((result as { error: string }).error).toContain('"roots"');
+  });
+
+  it('machineDenialMessage answers only for words the policy file decides: a write error, a file-count cap, the server\'s allow-set or the approval flow are not', () => {
+    expect(machineDenialMessage('no_policy')).toContain('pagespace env enroll');
+    expect(machineDenialMessage('policy_deny')).toContain('"mode"');
+    expect(machineDenialMessage('machine_denied')).toContain('"ops"');
+    expect(machineDenialMessage('too_many_files:9>8')).toBeNull();
+    expect(machineDenialMessage('fs_write_failed')).toBeNull();
+    expect(machineDenialMessage('server_denied')).toBeNull();
+    expect(machineDenialMessage('approval_expired')).toBeNull();
+    expect(machineDenialMessage('malformed')).toBeNull();
+    expect(machineDenialMessage('op_not_advertised')).toBeNull();
+    expect(machineDenialMessage('toString')).toBeNull();
+  });
+
+  it('given the MACHINE answers server_denied (its own re-check of the server allow-set), bash should answer local_server_denied — the settings page fixes it, not the policy file', async () => {
+    const { deps } = makeDeps({ reconnect: async () => makeSandbox({ runCommand: async () => { throw new LocalEnvGrantDeniedError('env-1', 'server_denied'); } }) });
+    expect(await runBashInSandbox({ command: 'x', ctx: makeCtx(), deps })).toEqual({ success: false, reason: 'local_server_denied', error: DENIAL_MESSAGES.local_server_denied });
+  });
+
+  it('given the MACHINE answers approval_expired, bash should stay execution_failed with the word — not blame the policy file', async () => {
+    const { deps } = makeDeps({ reconnect: async () => makeSandbox({ runCommand: async () => { throw new LocalEnvGrantDeniedError('env-1', 'approval_expired'); } }) });
+    expect(await runBashInSandbox({ command: 'x', ctx: makeCtx(), deps })).toEqual({
+      success: false,
+      reason: 'execution_failed',
+      error: `${DENIAL_MESSAGES.execution_failed} The computer reported: approval_expired`,
+    });
   });
 
   it('given the server policy allows reading but not WRITING, editSandboxFile should read fine and answer local_server_denied on the write leg', async () => {

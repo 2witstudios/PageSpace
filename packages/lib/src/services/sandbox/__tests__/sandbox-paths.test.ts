@@ -10,6 +10,23 @@ describe('resolveSandboxPath', () => {
     expect(resolveSandboxPath('a/b/c.txt')).toBe(`${SANDBOX_ROOT}/a/b/c.txt`);
   });
 
+  it('given ".", "./" or "/workspace/.", should resolve to the sandbox root itself', () => {
+    expect(resolveSandboxPath('.')).toBe(SANDBOX_ROOT);
+    expect(resolveSandboxPath('./')).toBe(SANDBOX_ROOT);
+    expect(resolveSandboxPath('/workspace/.')).toBe(SANDBOX_ROOT);
+  });
+
+  it('given a leading "./", should resolve the rest under the sandbox root', () => {
+    expect(resolveSandboxPath('./README.md')).toBe(`${SANDBOX_ROOT}/README.md`);
+    expect(resolveSandboxPath('.//a/b.txt')).toBe(`${SANDBOX_ROOT}/a/b.txt`);
+  });
+
+  it('given "." or ".." anywhere past the leading "./", should still reject it', () => {
+    expect(resolveSandboxPath('./../etc/passwd')).toBeNull();
+    expect(resolveSandboxPath('a/./b')).toBeNull();
+    expect(resolveSandboxPath('..')).toBeNull();
+  });
+
   it('given a parent-traversal path, should reject it', () => {
     expect(resolveSandboxPath('../../etc/passwd')).toBeNull();
   });

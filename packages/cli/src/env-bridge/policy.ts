@@ -19,7 +19,7 @@
  */
 import { createHash } from 'node:crypto';
 import { closeSync, constants as fsConstants, fstatSync, openSync, readFileSync } from 'node:fs';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, unlink, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { parseMachinePolicy, type MachinePolicy } from './lib-core.js';
 import { policyWarnings, type PolicyWarning, type PolicyWarningInput, type PolicyWarningOptions } from './lib-core.js';
@@ -152,6 +152,16 @@ export function parseMachinePolicyText(content: string): MachinePolicy | null {
 export async function writePolicyFile(path: string, content: string): Promise<void> {
   await mkdir(dirname(path), { recursive: true, mode: 0o700 });
   await writeFile(path, content, { mode: 0o600, flag: 'wx' });
+}
+
+/**
+ * Move an existing policy aside so a fresh one can take its place: copied to
+ * `backupPath` (never over an existing file — `COPYFILE_EXCL`) and only then
+ * removed, so a failure part-way leaves the original where it was.
+ */
+export async function moveAsidePolicyFile(path: string, backupPath: string): Promise<void> {
+  await copyFile(path, backupPath, fsConstants.COPYFILE_EXCL);
+  await unlink(path);
 }
 
 /**

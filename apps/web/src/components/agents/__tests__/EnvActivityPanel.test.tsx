@@ -40,7 +40,7 @@ describe('describeVerdict — the audit vocabulary in the owner\'s words', () =>
 describe('EnvActivityPanel', () => {
   it('given running and settled rows, shows "Running now" first with the live indicator, then the recent tail with what each did', () => {
     feed([row({ id: 'run', summary: "exec: sh -c 'sleep 30'" }), row({ id: 'done', summary: 'exec: git status', verdict: 'completed', exitCode: 0, resultAt: '2026-09-09T11:59:00.000Z' }), row({ id: 'ref', summary: 'exec: rm -rf /', verdict: 'refused:server_denied', resultAt: '2026-09-09T11:58:00.000Z', grantId: null })]);
-    render(<EnvActivityPanel driveId="drive-1" envId="env-1" enabled compact />);
+    render(<EnvActivityPanel driveId="drive-1" envId="env-1" enabled />);
     expect(mockUseEnvActivity).toHaveBeenCalledWith({ driveId: 'drive-1', envId: 'env-1', scope: 'drive' }, { enabled: true });
     const panel = screen.getByTestId('env-activity-panel-env-1');
     expect(panel).toHaveTextContent('Running now (1)');
@@ -64,11 +64,17 @@ describe('EnvActivityPanel', () => {
     expect(screen.getByText('Nothing has run yet.')).toBeInTheDocument();
   });
 
-  it('compact: the tail is capped at three settled rows, running rows are never capped', () => {
+  it('tailSize caps the settled rows; running rows are never capped', () => {
     feed([row({ id: 'a' }), row({ id: 'b' }), ...[1, 2, 3, 4, 5].map((n) => row({ id: `d${n}`, verdict: 'completed', exitCode: 0, resultAt: 't' }))]);
-    render(<EnvActivityPanel driveId="drive-1" envId="env-1" enabled compact />);
+    render(<EnvActivityPanel driveId="drive-1" envId="env-1" enabled tailSize={3} />);
     const panel = screen.getByTestId('env-activity-panel-env-1');
     expect(panel.querySelectorAll('li')).toHaveLength(5);
+  });
+
+  it('without a tailSize, shows up to twenty settled rows', () => {
+    feed(Array.from({ length: 25 }, (_, n) => row({ id: `d${n}`, verdict: 'completed', exitCode: 0, resultAt: 't' })));
+    render(<EnvActivityPanel driveId="drive-1" envId="env-1" enabled />);
+    expect(screen.getByTestId('env-activity-panel-env-1').querySelectorAll('li')).toHaveLength(20);
   });
 
   it('given enabled: false (not the machine owner), renders nothing and passes the disabled flag to the hook', () => {
