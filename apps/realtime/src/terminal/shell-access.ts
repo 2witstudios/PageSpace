@@ -28,6 +28,7 @@
  */
 
 import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
+import { parseLocalEnvSandboxId } from '@pagespace/lib/services/sandbox/sandbox-host';
 import { resolveShellLaunchSpec } from '@pagespace/lib/services/agent-workspaces/shell-types';
 import type { AgentSessionAccessSubject } from '@pagespace/lib/agent-workspaces/decide-workspace-access';
 import type { ShellDTO } from '@pagespace/lib/agent-workspaces/shells-contract';
@@ -206,6 +207,30 @@ export function buildShellCheckAuth(deps: ShellCheckAuthDeps): ShellCheckAuthFn 
           return { ok: false, reason: ensured.reason };
         }
 
+        const spec = resolveShellLaunchSpec(shell.agentType);
+
+        // A LOCAL environment (M2): the shell runs on the owner's own machine,
+        // reached through the web instance that holds its bridge socket — there
+        // is no Sprite to look up. Everything else here (the slot, the audit)
+        // is the same as for a cloud shell.
+        const localEnvId = parseLocalEnvSandboxId(ensured.sandboxId);
+        if (localEnvId !== null) {
+          deps.writeAudit({ userId, actorEmail, driveId, command: shell.command ?? spec.command });
+          return {
+            ok: true,
+            backend: 'local',
+            envId: localEnvId,
+            shellId: shell.shellId,
+            workspaceId: shell.workspaceId,
+            sandboxId: ensured.sandboxId,
+            cwd,
+            command: spec.command,
+            args: spec.args,
+            commandOverride: shell.command,
+            releaseSlot,
+          };
+        }
+
         let sprite: SpriteInstanceLike;
         try {
           sprite = await deps.getSprite(ensured.sandboxId);
@@ -214,8 +239,6 @@ export function buildShellCheckAuth(deps: ShellCheckAuthDeps): ShellCheckAuthFn 
           deps.logSandboxLookupFailed({ userId, sandboxId: ensured.sandboxId });
           return { ok: false, reason: 'provision_failed', sandboxId: ensured.sandboxId };
         }
-
-        const spec = resolveShellLaunchSpec(shell.agentType);
 
         deps.writeAudit({
           userId,

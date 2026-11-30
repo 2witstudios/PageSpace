@@ -392,6 +392,25 @@ describe('buildShellCheckAuth — access half', () => {
 });
 
 describe('buildShellCheckAuth — resolveSandbox thunk', () => {
+  it('given a session bound to a LOCAL environment (M2), should resolve a local backend — no Sprite looked up — keeping the slot and the audit', async () => {
+    const audits: unknown[] = [];
+    const { deps, calls } = buildDeps({
+      ensureSessionSandbox: async () => {
+        calls.ensureSessionSandbox += 1;
+        return { ok: true, sandboxId: 'local-env:env-9' };
+      },
+      writeAudit: (row) => void audits.push(row),
+    });
+    const auth = await buildShellCheckAuth(deps)({ actor: credentialActor('u-1', null), shellId: 'shl-1' });
+    const sandbox = auth.ok ? await auth.resolveSandbox() : auth;
+    assert({
+      given: 'the shared ensure answering with a local environment\'s address',
+      should: 'hand back a local backend for that env, never read a Sprite, and still audit the launch',
+      actual: { backend: sandbox.ok ? (sandbox as { backend?: string }).backend : null, envId: sandbox.ok ? (sandbox as { envId?: string }).envId : null, spriteCalls: calls.getSprite, audits: audits.length },
+      expected: { backend: 'local', envId: 'env-9', spriteCalls: 0, audits: 1 },
+    });
+  });
+
   it('AUTHORIZES a connect whose concurrency slots are all consumed, so long as the caller does not create a PTY', async () => {
     // The regression this guards (inherited from the predecessor): the slot
     // used to be reserved by the access check itself. A free-tier user

@@ -94,6 +94,9 @@ import { createDbSessionShellStore } from '@pagespace/lib/services/agent-workspa
 import { createDbAgentSessionStore } from '@pagespace/lib/services/agent-workspaces/agent-workspaces-store';
 import { createDbDriveEnvStore } from '@pagespace/lib/services/drive-envs/drive-envs-store';
 import { ensureDriveEnvSandbox } from '@pagespace/lib/services/drive-envs/env-provision-deps';
+import { createLocalPtyShellOpener } from './terminal/local-pty-shell';
+import { localEnvSandboxId, parseLocalEnvSandboxId } from '@pagespace/lib/services/sandbox/sandbox-host';
+import { environmentsDecision } from '@pagespace/lib/organizations/org-action-decisions';
 import { ensureAgentSessionSandbox } from '@pagespace/lib/services/agent-workspaces/agent-workspace-sprite';
 import { resolveSandboxNetworkOptions } from '@pagespace/lib/services/sandbox/network-options';
 import { getConfiguredEgressIpTag } from '@pagespace/lib/services/sandbox/egress-ip';
@@ -304,8 +307,20 @@ async function ensureShellSessionSandbox({ workspaceId, actor }: { workspaceId: 
       // `ensureDriveEnvSandbox` the web tier binds, so both processes fold one
       // keyspace under one tenant. Routing lives inside
       // `ensureAgentSessionSandbox`; this is only the binding it calls.
-      ensureEnvSandbox: async ({ envId, intent }) =>
-        ensureDriveEnvSandbox({
+      ensureEnvSandbox: async ({ envId, intent }) => {
+        // A LOCAL env (M2): the machine's socket lives in a WEB process, so this
+        // process can neither gate it (no live-connection reading here) nor
+        // reach it. It answers with the env's derived address and nothing else;
+        // the terminal is opened through the web instance holding the socket,
+        // which runs the full local-env gate for the person before signing a
+        // thing. The org's environments switch is still honoured here, exactly
+        // where `ensureDriveEnvSandbox` honours it.
+        const envRow = await (await dbDriveEnvStorePromise).findById(envId);
+        if (envRow?.substrate === 'local') {
+          if (!environmentsDecision((await getDrivePolicies(envRow.driveId))?.policies ?? null).ok) return { ok: false, reason: 'provision_failed', detail: 'org_policy' };
+          return { ok: true, sandboxId: localEnvSandboxId(envId), resumed: true };
+        }
+        return ensureDriveEnvSandbox({
           envId,
           intent,
           requester: actor,
@@ -316,7 +331,8 @@ async function ensureShellSessionSandbox({ workspaceId, actor }: { workspaceId: 
             // POL-10: the org's persistent-environments switch, read live at every start (same reader the web tier binds).
             getDriveOrgPolicies: async (id) => (await getDrivePolicies(id))?.policies ?? null,
           },
-        }),
+        });
+      },
       checkConcurrency: async ({ ownerId, alreadyProvisioned }) => {
         // Tier of the PAYER — the session's tenant (drive owner, else session
         // owner), resolved above — not the session creator's own tier (review
@@ -349,6 +365,9 @@ async function ensureShellSessionSandbox({ workspaceId, actor }: { workspaceId: 
   // capped at 20s, and neither is awaited — but it is two execs where one would
   // do. Suppressing it needs the provisioner to report whether it measured,
   // which is a change to the shared holder core.
+  // A local machine (M2) has no Sprite to measure or watch: nothing PageSpace runs there is billed or previewed.
+  if (parseLocalEnvSandboxId(result.sandboxId) !== null) return { ok: true, sandboxId: result.sandboxId };
+
   void measureWarmSessionStorageOnResume(row.id, result.sandboxId);
 
   // The sprite is awake (it was just ensured for a shell): attach the
@@ -492,6 +511,11 @@ const shellCheckAuth = buildShellCheckAuth({
 const shellSessionDeps: ShellSessionDeps = {
   sessionMap: agentTerminalSessionMap,
   openShell: openPtyShell,
+  // Terminals on a LOCAL environment (M2) open through the web instance holding the machine's socket.
+  openLocalShell: createLocalPtyShellOpener({
+    webUrl: process.env.WEB_APP_URL,
+    log: (message, meta) => loggers.realtime.info(message, meta),
+  }),
   checkAuth: shellCheckAuth,
   persistSpriteExecId: async ({ shellId, spriteExecId }) => {
     const store = await dbSessionShellStorePromise;

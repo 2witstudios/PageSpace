@@ -3773,3 +3773,101 @@ describe('settleAccruedWindow — the payer is re-read at each window boundary',
     expect(billing.resolveCharge).not.toHaveBeenCalled();
   });
 });
+
+describe('ensureShellSession — a LOCAL environment terminal (M2)', () => {
+  let sessionMap: ReturnType<typeof createTerminalSessionMap>;
+  let openShell: ReturnType<typeof vi.fn> & OpenShellFn;
+  let persistSpriteExecId: ReturnType<typeof vi.fn>;
+
+  function makeLocalAuth() {
+    const releaseSlot = vi.fn();
+    const sandbox = {
+      ok: true as const,
+      backend: 'local' as const,
+      envId: 'env-local-1',
+      shellId: 'shell-row-1',
+      workspaceId: 'conv-1',
+      sandboxId: 'local-env:env-local-1',
+      cwd: SANDBOX_ROOT,
+      command: 'shell',
+      args: [],
+      commandOverride: null,
+      releaseSlot,
+    };
+    return { ok: true as const, sessionKey: 'shell:shl-local', charge: OWNER_CHARGE, ownerId: 'owner-1', actorId: 'user1', driveId: 'drive-1', resolveSandbox: vi.fn(async () => sandbox), releaseSlot };
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    sessionMap = createTerminalSessionMap();
+    openShell = vi.fn() as unknown as ReturnType<typeof vi.fn> & OpenShellFn;
+    persistSpriteExecId = vi.fn().mockResolvedValue(undefined);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('should open through openLocalShell (never a Sprite), with no billing window, no task hold and no charge — and route approval state to viewers', async () => {
+    const local = makeShell();
+    let captured: Parameters<NonNullable<Parameters<typeof ensureShellSession>[0]['openLocalShell']>>[0] | undefined;
+    const openLocalShell = vi.fn((args) => {
+      captured = args;
+      return local;
+    });
+    const billing = makeBilling();
+    const createTaskHold = vi.fn();
+    const access = makeLocalAuth();
+    const emitApproval = vi.fn();
+    const result = await ensureShellSession(
+      { sessionMap, openShell, openLocalShell, checkAuth: vi.fn() as unknown as ShellCheckAuthFn, persistSpriteExecId, billing, createTaskHold },
+      { access, target: { shellId: 'shl-local' }, actor: credentialActor('user1', null), cols: 100, rows: 30, abandoned: () => false, viewer: { key: 'v1', viewer: { actor: credentialActor('user1', null), emitOutput: vi.fn(), emitClosed: vi.fn(), emitError: vi.fn(), emitApproval } } } as unknown as Parameters<typeof ensureShellSession>[1],
+    );
+    const session = sessionMap.getByKey('shell:shl-local');
+    assert({
+      given: 'a session bound to a local environment',
+      should: 'open a local terminal for the owner\'s login shell, unmetered, with no Sprite touched',
+      actual: {
+        kind: result.kind,
+        sprite: openShell.mock.calls.length,
+        localArgs: { envId: captured?.envId, workspaceId: captured?.workspaceId, shellId: captured?.shellId, cols: captured?.cols, rows: captured?.rows, command: captured?.command, actor: captured?.actor.userId },
+        billed: billing.gate.mock.calls.length,
+        held: createTaskHold.mock.calls.length,
+        charge: session?.charge,
+        resumed: result.kind === 'created' ? result.resumed : null,
+      },
+      expected: {
+        kind: 'created',
+        sprite: 0,
+        localArgs: { envId: 'env-local-1', workspaceId: 'conv-1', shellId: 'shell-row-1', cols: 100, rows: 30, command: undefined, actor: 'user1' },
+        billed: 0,
+        held: 0,
+        charge: undefined,
+        resumed: false,
+      },
+    });
+
+    captured?.onApproval?.({ challengeId: 'ch_1', envId: 'env-local-1', expiresAt: 9 });
+    expect(emitApproval).toHaveBeenCalledWith({ challengeId: 'ch_1', envId: 'env-local-1', expiresAt: 9 });
+    expect(session?.pendingApproval).toEqual({ challengeId: 'ch_1', envId: 'env-local-1', expiresAt: 9 });
+
+    captured?.onExit(0);
+    expect(access.releaseSlot).toHaveBeenCalledTimes(1);
+    expect(sessionMap.getByKey('shell:shl-local')).toBeUndefined();
+  });
+
+  it('given no local opener configured, should fail to open rather than fall back to a Sprite', async () => {
+    const access = makeLocalAuth();
+    const result = await ensureShellSession(
+      { sessionMap, openShell, checkAuth: vi.fn() as unknown as ShellCheckAuthFn, persistSpriteExecId },
+      { access, target: { shellId: 'shl-local' }, actor: credentialActor('user1', null), cols: 80, rows: 24, abandoned: () => false } as unknown as Parameters<typeof ensureShellSession>[1],
+    );
+    expect(result).toEqual({ kind: 'failed', reason: 'open_failed' });
+    expect(openShell).not.toHaveBeenCalled();
+    expect(access.releaseSlot).toHaveBeenCalledTimes(1);
+  });
+
+  it('connectFailureMessage should turn a local refusal into what to do', () => {
+    expect(connectFailureMessage({ kind: 'failed', reason: 'denied', message: 'local_refused' })).toMatch(/pagespace env connect/);
+  });
+});

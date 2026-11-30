@@ -1,0 +1,250 @@
+/**
+ * A terminal on a LOCAL environment — the owner's own machine (M2) — behind
+ * the same `PtyShell` interface every Sprite shell implements, so the session
+ * map, scrollback, multi-viewer fan-out, re-auth tick and idle reap all work
+ * on it unchanged.
+ *
+ * The machine's bridge socket terminates in a WEB process, not here, so this
+ * is a client of the signed proxy (`LOCAL_PTY_ROUTES`):
+ *
+ * - `open` is one long `text/event-stream` response carrying the terminal's
+ *   whole life: `pending` (the owner must approve), `opened`, `data`…, `exit`;
+ * - keystrokes, resizes and kills are small signed POSTs addressed by the
+ *   session id `opened` named. Keystrokes are SERIALIZED — one request in
+ *   flight, the rest coalesced behind it — because HTTP requests do not keep
+ *   the order a terminal needs.
+ *
+ * Nothing here authorizes anything: the web instance re-runs the local-env
+ * gate for the person this terminal is for before it signs a grant, and the
+ * machine applies its owner's policy after that.
+ */
+import { StringDecoder } from 'node:string_decoder';
+import { createSignedBroadcastHeaders } from '@pagespace/lib/auth/broadcast-auth';
+import { LOCAL_PTY_ROUTES, localPtyEventSchema, type LocalPtyEndReason, type LocalPtyEvent } from '@pagespace/lib/agent-workspaces/local-pty-contract';
+import type { VerifiedAuthentication } from '@pagespace/lib/auth/authentication-evidence';
+import type { PtyShell, TeardownTrigger } from './sprites-shell';
+import type { ShellApproval } from './terminal-session-map';
+
+export type OpenLocalPtyShellArgs = {
+  envId: string;
+  workspaceId: string;
+  shellId: string;
+  /** Who this terminal is for — re-gated by the web instance before anything is signed. */
+  actor: { userId: string; authentication: VerifiedAuthentication | null };
+  cols: number;
+  rows: number;
+  /** Absent: the owner's login shell. */
+  command?: string;
+  args?: string[];
+  onOutput(data: string): void;
+  onExit(exitCode: number): void;
+  /** The machine is waiting for its owner to approve this terminal (`null`: no longer). */
+  onApproval?(approval: ShellApproval | null): void;
+};
+
+export type OpenLocalShellFn = (args: OpenLocalPtyShellArgs) => PtyShell;
+
+export type LocalPtyClientDeps = {
+  /** The web app's base URL (`WEB_APP_URL`). Unset ⇒ every local terminal fails to open, said plainly. */
+  webUrl: string | undefined;
+  fetchFn?: typeof fetch;
+  signHeaders?: (body: string) => Record<string, string>;
+  log?: (message: string, meta?: Record<string, unknown>) => void;
+};
+
+/** How long a keystroke/resize/kill POST may take before it is abandoned. */
+const CONTROL_TIMEOUT_MS = 15_000;
+
+/** The sentence a person at the pane reads for each way a local terminal ends without exiting. */
+export function localPtyEndMessage(reason: LocalPtyEndReason | string): string | undefined {
+  switch (reason) {
+    case 'exited':
+    case 'closed':
+      return undefined;
+    case 'not_connected':
+      return 'Your computer is not connected. Run "pagespace env connect" on it, then open a new terminal.';
+    case 'disconnected':
+      return 'The connection to your computer was lost.';
+    case 'paused':
+      return 'This environment is stopped. Resume it in its settings to open terminals.';
+    case 'revoked':
+      return 'This computer\'s enrollment was revoked.';
+    case 'declined':
+      return 'The terminal was not approved.';
+    case 'approval_expired':
+      return 'The terminal was not approved in time.';
+    case 'unsupported':
+      return 'Terminals are not available on this computer: update the PageSpace CLI ("pagespace env connect" must report terminals as supported), and allow "Terminal" in the environment\'s settings.';
+    case 'denied':
+      return 'Terminals are not allowed on this environment — allow "Terminal" in its settings (and only its owner can open one).';
+    case 'channel_error':
+      return 'The terminal stream failed an integrity check and was closed.';
+    default:
+      return 'The terminal could not be opened.';
+  }
+}
+
+/** The local command a shell row launches: its override, else the agent type's — and for a plain shell, the owner's own login shell (no command). */
+export function localLaunch(input: { command: string; args: string[]; commandOverride: string | null }): { command?: string; args?: string[] } {
+  if (input.commandOverride) return { command: 'sh', args: ['-c', input.commandOverride] };
+  if (input.command === 'shell') return {};
+  return { command: input.command, args: input.args };
+}
+
+export function createLocalPtyShellOpener(deps: LocalPtyClientDeps): OpenLocalShellFn {
+  const fetchFn = deps.fetchFn ?? fetch;
+  // Resolved per request, not at construction: the opener is built at process start, the signer is only needed when a terminal opens.
+  const signHeaders = (body: string) => (deps.signHeaders ?? createSignedBroadcastHeaders)(body);
+  const log = deps.log ?? (() => undefined);
+
+  return (args) => {
+    const decoder = new StringDecoder('utf8');
+    const abort = new AbortController();
+    let sessionId: string | null = null;
+    let killed = false;
+    let exited = false;
+    let pendingInput = '';
+    let inputInFlight = false;
+    let pendingSize: { cols: number; rows: number } | null = null;
+
+    const post = async (path: string, payload: unknown, signal?: AbortSignal): Promise<Response> => {
+      const body = JSON.stringify(payload);
+      return fetchFn(`${deps.webUrl}${path}`, { method: 'POST', headers: { ...signHeaders(body), 'content-type': 'application/json' }, body, ...(signal !== undefined && { signal }) });
+    };
+
+    const finish = (code: number, reason: LocalPtyEndReason | string) => {
+      if (exited) return;
+      exited = true;
+      args.onApproval?.(null);
+      if (killed) return; // the handler ended this session itself; nobody is listening for an exit
+      const tail = decoder.end();
+      if (tail.length > 0) args.onOutput(tail);
+      const message = localPtyEndMessage(reason);
+      if (message !== undefined) args.onOutput(`\r\n\x1b[33m${message}\x1b[0m\r\n`);
+      args.onExit(code);
+    };
+
+    const flushInput = () => {
+      if (inputInFlight || sessionId === null || pendingInput.length === 0 || exited) return;
+      const data = pendingInput;
+      pendingInput = '';
+      inputInFlight = true;
+      void post(LOCAL_PTY_ROUTES.input, { envId: args.envId, sessionId, dataB64: Buffer.from(data, 'utf8').toString('base64') }, AbortSignal.timeout(CONTROL_TIMEOUT_MS))
+        .then((response) => {
+          if (!response.ok) log('Local terminal refused input', { envId: args.envId, status: response.status });
+        })
+        .catch((error: unknown) => log('Local terminal input failed', { envId: args.envId, error: error instanceof Error ? error.message : String(error) }))
+        .finally(() => {
+          inputInFlight = false;
+          flushInput();
+        });
+    };
+
+    const sendResize = (cols: number, rows: number) => {
+      if (sessionId === null) {
+        pendingSize = { cols, rows };
+        return;
+      }
+      void post(LOCAL_PTY_ROUTES.resize, { envId: args.envId, sessionId, cols, rows }, AbortSignal.timeout(CONTROL_TIMEOUT_MS)).catch(() => undefined);
+    };
+
+    const onEvent = (event: LocalPtyEvent) => {
+      switch (event.type) {
+        case 'pending':
+          args.onOutput('\r\n\x1b[33mWaiting for you to approve this terminal — in PageSpace, or in the terminal running "pagespace env connect" on your computer.\x1b[0m\r\n');
+          args.onApproval?.({ challengeId: event.challengeId, envId: args.envId, expiresAt: event.expiresAt });
+          return;
+        case 'opened':
+          sessionId = event.sessionId;
+          args.onApproval?.(null);
+          if (pendingSize !== null) {
+            const size = pendingSize;
+            pendingSize = null;
+            sendResize(size.cols, size.rows);
+          }
+          flushInput();
+          return;
+        case 'data': {
+          const text = decoder.write(Buffer.from(event.dataB64, 'base64'));
+          if (text.length > 0) args.onOutput(text);
+          return;
+        }
+        case 'exit':
+          finish(event.code ?? 1, event.reason);
+          return;
+      }
+    };
+
+    const run = async () => {
+      if (!deps.webUrl) {
+        finish(1, 'not_configured');
+        return;
+      }
+      const response = await post(
+        LOCAL_PTY_ROUTES.open,
+        { envId: args.envId, workspaceId: args.workspaceId, shellId: args.shellId, actor: args.actor, cols: args.cols, rows: args.rows, ...(args.command !== undefined && { command: args.command }), ...(args.args !== undefined && args.args.length > 0 && { args: args.args }) },
+        abort.signal,
+      );
+      if (!response.ok || response.body === null) {
+        const refusal = (await response.json().catch(() => null)) as { reason?: string } | null;
+        log('Local terminal open refused', { envId: args.envId, status: response.status, reason: refusal?.reason });
+        finish(1, refusal?.reason ?? 'error');
+        return;
+      }
+      const reader = response.body.getReader();
+      const text = new TextDecoder();
+      let buffered = '';
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffered += text.decode(value, { stream: true });
+        let boundary = buffered.indexOf('\n\n');
+        while (boundary !== -1) {
+          const chunk = buffered.slice(0, boundary);
+          buffered = buffered.slice(boundary + 2);
+          boundary = buffered.indexOf('\n\n');
+          if (!chunk.startsWith('data: ')) continue; // a keepalive comment
+          let parsed: unknown;
+          try {
+            parsed = JSON.parse(chunk.slice(6));
+          } catch {
+            continue;
+          }
+          const event = localPtyEventSchema.safeParse(parsed);
+          if (event.success) onEvent(event.data);
+        }
+      }
+      // The stream ended without saying how the terminal did.
+      finish(1, 'disconnected');
+    };
+
+    void run().catch((error: unknown) => {
+      if (!killed) log('Local terminal stream failed', { envId: args.envId, error: error instanceof Error ? error.message : String(error) });
+      finish(1, 'disconnected');
+    });
+
+    return {
+      write(data) {
+        if (exited) return;
+        pendingInput += data;
+        flushInput();
+      },
+      resize(cols, rows) {
+        if (!exited) sendResize(cols, rows);
+      },
+      kill(trigger: TeardownTrigger) {
+        if (killed) return;
+        killed = true;
+        // Hang the terminal up on the machine, then drop the stream (which the web side also treats as a hang-up).
+        if (sessionId !== null && !exited) {
+          void post(LOCAL_PTY_ROUTES.kill, { envId: args.envId, sessionId, signal: 'SIGHUP' }, AbortSignal.timeout(CONTROL_TIMEOUT_MS)).catch(() => undefined);
+        }
+        log('Local terminal killed', { envId: args.envId, trigger });
+        abort.abort();
+      },
+      // A local machine is not paused or woken by attention: nothing to do when viewers come and go.
+      setViewerAttached() {},
+      isQuiesced: () => false,
+    };
+  };
+}

@@ -1,6 +1,7 @@
 import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
 import type { TerminalSessionMap, TerminalSession, TerminalViewer } from './terminal-session-map';
-import { DETACHED_IDLE_MS, appendScrollback, broadcastOutput, broadcastClosed } from './terminal-session-map';
+import { DETACHED_IDLE_MS, appendScrollback, broadcastOutput, broadcastClosed, broadcastApproval } from './terminal-session-map';
+import { localLaunch, type OpenLocalShellFn } from './local-pty-shell';
 import type { OpenPtyShellArgs, PtyShell } from './sprites-shell';
 import type { SpriteInstanceLike } from '@pagespace/lib/services/sandbox/sandbox-client/sprites';
 import type { TaskHoldController } from '@pagespace/lib/services/sandbox/sandbox-client/sprite-tasks';
@@ -66,31 +67,46 @@ import { scrollbackLines, capTailBytes } from '@pagespace/lib/services/agent-wor
  * (create) path — reattaching to a live in-memory session never resolves it.
  */
 export type ShellSandboxResult =
-  | {
-      ok: true;
-      shellId: string;
-      /** The owning workspace id (`agent_workspaces.id`) — no conversation involved, a shell is a PTY, not a chat thread. */
-      workspaceId: string;
-      sandboxId: string;
-      /** The working directory for a FRESH session — always `SANDBOX_ROOT` (`/workspace`). */
-      cwd: string;
+  | (ShellSandboxCommon & {
+      /** A cloud shell (absent on every result that predates local terminals). */
+      backend?: 'sprite';
       sprite: SpriteInstanceLike;
-      /** The agentType's resolved launch command — the literal sentinel `'shell'` when unresolved to an actual shell binary yet (see `resolveShellCommand`). */
-      command: string;
-      args: string[];
-      /** A per-shell program override, or null to use `command`/`args` as-is. */
-      commandOverride: string | null;
       /** The Sprite exec-session id this shell was last known to run under, if any. */
       spriteExecId: string | null;
+    })
+  | (ShellSandboxCommon & {
       /**
-       * Releases the concurrency slot this resolution reserved for the PTY it is
-       * about to start. Present ONLY here, on the success result, because this
-       * is the only path that reserves one — a reattach starts no PTY, takes no
-       * slot, and so has nothing to release.
+       * A shell on a LOCAL environment — the owner's own machine (M2). Opened
+       * through the web instance holding the machine's bridge socket
+       * (`openLocalShell`); no Sprite, no billing window, no task hold.
        */
-      releaseSlot: () => void;
-    }
+      backend: 'local';
+      envId: string;
+    })
   | { ok: false; reason: string; sandboxId?: string };
+
+/** What every successful sandbox resolution carries, whatever runs the shell. */
+type ShellSandboxCommon = {
+  ok: true;
+  shellId: string;
+  /** The owning workspace id (`agent_workspaces.id`) — no conversation involved, a shell is a PTY, not a chat thread. */
+  workspaceId: string;
+  sandboxId: string;
+  /** The working directory for a FRESH session — always `SANDBOX_ROOT` (`/workspace`) on a Sprite; the policy's primary root on a local machine. */
+  cwd: string;
+  /** The agentType's resolved launch command — the literal sentinel `'shell'` when unresolved to an actual shell binary yet (see `resolveShellCommand`). */
+  command: string;
+  args: string[];
+  /** A per-shell program override, or null to use `command`/`args` as-is. */
+  commandOverride: string | null;
+  /**
+   * Releases the concurrency slot this resolution reserved for the PTY it is
+   * about to start. Present ONLY here, on the success result, because this
+   * is the only path that reserves one — a reattach starts no PTY, takes no
+   * slot, and so has nothing to release.
+   */
+  releaseSlot: () => void;
+};
 
 /**
  * The CHEAP half of a connect: a DB-only authorization verdict plus the session
@@ -233,6 +249,12 @@ export function planColdTailPersist(
 export type ShellSessionDeps = {
   sessionMap: TerminalSessionMap;
   openShell: OpenShellFn;
+  /**
+   * Opens a terminal on a LOCAL environment (M2) through the web instance that
+   * holds the machine's socket. Omitted ⇒ local shells fail to open, said
+   * plainly — never silently routed to a Sprite.
+   */
+  openLocalShell?: OpenLocalShellFn;
   checkAuth: ShellCheckAuthFn;
   /** Best-effort: persists the Sprite session id this shell is now known to run under (to `agent_workspace_shells`), so a later reconnect — even after a realtime-process restart — reattaches to THIS session rather than creating a duplicate. */
   persistSpriteExecId: (args: { shellId: string; spriteExecId: string }) => Promise<void>;
@@ -1175,7 +1197,7 @@ export async function ensureShellSession(
   deps: ShellSessionDeps,
   request: EnsureShellSessionRequest,
 ): Promise<EnsureShellSessionResult> {
-  const { sessionMap, openShell, checkAuth, persistSpriteExecId, billing, createTaskHold, persistColdTail } = deps;
+  const { sessionMap, openShell, openLocalShell, checkAuth, persistSpriteExecId, billing, createTaskHold, persistColdTail } = deps;
   const { access, target, actor, cols, rows, viewer } = request;
   const { shellId } = target;
   const { sessionKey } = access;
@@ -1258,7 +1280,10 @@ export async function ensureShellSession(
     // checkAuth: that also runs on every periodic re-auth tick below, which
     // must never place a second hold for the same still-open session.
     let holdId: string | undefined;
-    if (billing) {
+    // A LOCAL terminal (M2) runs on the owner's own machine: PageSpace meters no compute for it, so no window is held,
+    // settled or charged — `charge` stays unset on the session, which makes every billing helper a no-op for it.
+    const local = sandbox.backend === 'local' ? sandbox : null;
+    if (billing && local === null) {
       // The slot is already reserved, and nothing owns it yet — no session
       // exists to release it on teardown. A gate that THROWS (a billing/DB blip)
       // would otherwise propagate straight out of onConnect with the slot still
@@ -1284,7 +1309,7 @@ export async function ensureShellSession(
     }
     const connectedAt = Date.now();
 
-    const { sandboxId, sprite } = sandbox;
+    const { sandboxId } = sandbox;
 
     // Resolved BEFORE the shell opens, deliberately. It is the answer to
     // "was this agent already running", and it must be in hand by the time
@@ -1293,7 +1318,8 @@ export async function ensureShellSession(
     // `ready` does. A client that types a starting prompt on first output
     // would then type it without yet knowing the agent was resumed, which is
     // precisely the hazard `resumed` exists to prevent.
-    const liveness = await sessionLiveness(sprite, sandbox.spriteExecId);
+    // A local terminal is always a FRESH process: nothing on the machine outlives the channel it was opened on.
+    const liveness = sandbox.backend === 'local' ? 'gone' : await sessionLiveness(sandbox.sprite, sandbox.spriteExecId);
     const resumed = resumedFor(liveness);
 
     // The verdict has to CONSTRAIN the attach, not merely predict it.
@@ -1310,7 +1336,7 @@ export async function ensureShellSession(
     // `unknown` we could not settle) keeps the id — abandoning a running agent
     // to start a second one is the worse error, and it is the same policy
     // `planReconnect` already applies on every reconnect.
-    const attachSessionId = liveness === 'gone' ? undefined : (sandbox.spriteExecId ?? undefined);
+    const attachSessionId = sandbox.backend === 'local' || liveness === 'gone' ? undefined : (sandbox.spriteExecId ?? undefined);
 
     // The pane is already gone. Do not START the agent just to reap it.
     //
@@ -1339,7 +1365,7 @@ export async function ensureShellSession(
       lastViewerActor: actor,
       spriteExecId: attachSessionId,
       releaseSlot,
-      charge: access.charge,
+      ...(local === null && { charge: access.charge }),
       ownerId: access.ownerId,
       actorId: access.actorId,
       holdId,
@@ -1389,10 +1415,39 @@ export async function ensureShellSession(
       commandOverride: sandbox.commandOverride,
     });
 
+    /** The local terminal (M2): the same output/exit plumbing as a Sprite shell, plus the owner's approval state. */
+    const openLocal = (target: Extract<ShellSandboxResult, { backend: 'local' }>): PtyShell => {
+      if (openLocalShell === undefined) throw new Error('local terminals are not configured on this realtime process');
+      return openLocalShell({
+        envId: target.envId,
+        workspaceId: target.workspaceId,
+        shellId: target.shellId,
+        actor: { userId: actor.userId, authentication: actor.via === 'credential' ? actor.authentication : null },
+        cols,
+        rows,
+        ...localLaunch({ command: target.command, args: target.args, commandOverride: target.commandOverride }),
+        onOutput: (data) => {
+          session.lastOutputAt = Date.now();
+          appendScrollback(session, data);
+          broadcastOutput(session, data);
+        },
+        onExit: (exitCode) => {
+          session.releaseSlot();
+          loggers.realtime.info('Local shell session closed', { exitCode, sandboxId, sessionKey });
+          broadcastApproval(session, null);
+          broadcastClosed(session, exitCode);
+          endShellSession(sessionEndDeps, sessionMap, session, sessionKey);
+        },
+        onApproval: (approval) => broadcastApproval(session, approval),
+      });
+    };
+
     let shell: PtyShell;
     try {
-      shell = openShell({
-        sprite,
+      shell = sandbox.backend === 'local'
+        ? openLocal(sandbox)
+        : openShell({
+        sprite: sandbox.sprite,
         cols,
         rows,
         sessionId: attachSessionId,
@@ -1498,8 +1553,8 @@ export async function ensureShellSession(
     // path: a reattach joins a session whose controller and heartbeat already
     // live for exactly as long as the session does (cleared in
     // endShellSession).
-    if (createTaskHold) {
-      session.taskHold = createTaskHold({ sprite, sessionKey });
+    if (createTaskHold && sandbox.backend !== 'local') {
+      session.taskHold = createTaskHold({ sprite: sandbox.sprite, sessionKey });
       session.holdInterval = startTaskHoldHeartbeat(session.taskHold, sessionMap, session, sessionKey);
     }
 
@@ -1507,7 +1562,7 @@ export async function ensureShellSession(
     // re-hold on an interval so a realtime restart loses at most one interval
     // of runtime, not the whole session. A gate DENIAL (payer out of credits)
     // tears the session down exactly like a failed re-auth below.
-    if (billing) {
+    if (billing && local === null) {
       session.settleInterval = startSettleHeartbeat(billing, sessionMap, session, sessionKey, persistColdTail);
     }
 
@@ -1670,9 +1725,10 @@ export function connectFailureMessage(failure: Extract<EnsureShellSessionResult,
       // chip beside this pane calls a sandbox. The tool-facing version of this
       // refusal (`DENIAL_MESSAGES.session_limit_reached`) does say "session",
       // correctly: its reader is an agent.
-      return failure.message === 'session_limit_reached'
-        ? 'Your plan\'s limit for running sandboxes is already in use — stop one before starting another.'
-        : `Shell access denied: ${failure.message ?? 'unknown'}`;
+      if (failure.message === 'session_limit_reached') return 'Your plan\'s limit for running sandboxes is already in use — stop one before starting another.';
+      // A LOCAL environment the person cannot reach right now (M2): say what to do, not the internal verdict.
+      if (failure.message === 'local_refused') return 'This terminal runs on your own computer, which PageSpace cannot reach right now. Run "pagespace env connect" on it and try again.';
+      return `Shell access denied: ${failure.message ?? 'unknown'}`;
     case 'insolvent':
       return failure.message ?? 'Insufficient credits to open a shell session.';
     case 'open_failed':
@@ -1696,6 +1752,7 @@ export function composeSocketKey(socketId: string, connectionId: string): string
 export function buildShellHandlers({
   sessionMap,
   openShell,
+  openLocalShell,
   checkAuth,
   socket,
   persistSpriteExecId,
@@ -1796,6 +1853,8 @@ export function buildShellHandlers({
     emitOutput: (data) => socket.emit('shell:output', { data, connectionId }),
     emitClosed: (exitCode) => socket.emit('shell:closed', { exitCode, connectionId }),
     emitError: (message) => socket.emit('shell:error', { message, connectionId }),
+    // A local terminal waiting for its owner (M2): the pane offers Approve; `null` clears it.
+    emitApproval: (approval) => socket.emit('shell:approval', { approval, connectionId }),
   });
 
   /**
@@ -1872,6 +1931,8 @@ export function buildShellHandlers({
       resumed: session.hasOutput || session.resumedAtCreate,
       connectionId,
     });
+    // A local terminal still waiting for its owner's approval (M2): this pane offers Approve too.
+    if (session.pendingApproval) socket.emit('shell:approval', { approval: session.pendingApproval, connectionId });
   }
 
   /**
@@ -1987,7 +2048,7 @@ export function buildShellHandlers({
     // things only a socket has: the pane that will watch the result, and
     // whether that pane is still there by the time there is one.
     const outcome = await ensureShellSession(
-      { sessionMap, openShell, checkAuth, persistSpriteExecId, billing, createTaskHold, persistColdTail },
+      { sessionMap, openShell, openLocalShell, checkAuth, persistSpriteExecId, billing, createTaskHold, persistColdTail },
       {
         access: plan.access,
         target: { shellId },
