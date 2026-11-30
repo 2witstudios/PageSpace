@@ -221,6 +221,7 @@ describe('pagespace env connect <enrollmentId>', () => {
       return harness({
         platform: 'win32',
         homedir: WIN_HOME,
+        realpathNative: (path) => path,
         policy: WIN_POLICY,
         // A Windows stat: uid 0, mode 0666 — the POSIX checks would refuse it; the profile rule trusts it.
         policyStat: { uid: 0, mode: 0o100666 },
@@ -282,7 +283,7 @@ describe('pagespace env connect <enrollmentId>', () => {
     });
 
     it('a policy OUTSIDE the profile is refused (outside_profile): the daemon starts and denies everything', async () => {
-      const h = harness({ platform: 'win32', homedir: WIN_HOME, policy: WIN_POLICY, policyStat: { uid: 0, mode: 0o100666 } });
+      const h = harness({ platform: 'win32', homedir: WIN_HOME, realpathNative: (path) => path, policy: WIN_POLICY, policyStat: { uid: 0, mode: 0o100666 } });
       const c = ctx(false, { PAGESPACE_ENV_POLICY: 'D:\\shared\\env-policy.json' });
       expect(await h.handler(c.ctx, intent(['env', 'connect', 'enr_1']))).toBe(EXIT_SUCCESS);
       expect(c.err.text()).toMatch(/outside your user profile/);

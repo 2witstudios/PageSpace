@@ -21,8 +21,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - **Approvals.** "Always allow" is never remembered for `cmd.exe`, PowerShell, `bash.exe` or
     another shell or script host, because it would cover every script they are ever given. Each
     such request asks.
+  - **Writing a program asks first.** A write to a file Windows runs by its extension (`.exe`,
+    `.com`, `.bat`, `.cmd`, `.ps1`, `.vbs`, `.msi` and similar) needs your approval, whatever mode
+    the request names, as an executable write does on macOS and Linux. This applies on every
+    platform, so writing a `.bat` on a Mac now asks too.
   - **The policy and approvals files** must be inside your user profile. Windows reports no file
-    owner or POSIX permissions, so the profile's own access rules are what protect them.
+    owner or POSIX permissions, so the profile's own access rules are what protect them. Junctions
+    and links are resolved first: a path under your profile that leads elsewhere doesn't count.
   - **`env disconnect`** asks the daemon to stop instead of terminating it, so the daemon still
     ends the commands it started.
 

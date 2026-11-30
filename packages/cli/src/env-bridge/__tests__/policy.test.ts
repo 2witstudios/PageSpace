@@ -158,11 +158,12 @@ describe('openPolicyFile — the production adapter reads owner, mode AND conten
 describe('policy loader on Windows (F): trust by LOCATION (inside the profile), native roots translated', () => {
   const HOME_WIN = 'C:\\Users\\me';
   /** A Windows stat: no owner (uid 0), mode 0666 for any writable file — the POSIX rules would refuse every file. */
-  const winDeps = (content: unknown, path = `${HOME_WIN}\\.pagespace\\env-policy.json`): PolicyLoaderDeps => ({
+  const winDeps = (content: unknown, path = `${HOME_WIN}\\.pagespace\\env-policy.json`, realpath: (path: string) => string = (p) => p): PolicyLoaderDeps => ({
     path,
     uid: -1,
     platform: 'win32',
     homedir: HOME_WIN,
+    realpath,
     open: () => ({ uid: 0, mode: 0o100666, content: typeof content === 'string' ? content : JSON.stringify(content) }),
   });
 
@@ -175,6 +176,19 @@ describe('policy loader on Windows (F): trust by LOCATION (inside the profile), 
   it('the profile check is case-insensitive and on a separator boundary', () => {
     expect(loadMachinePolicy(winDeps(VALID, 'c:\\users\\ME\\.pagespace\\env-policy.json')).reason).toBeNull();
     expect(loadMachinePolicy(winDeps(VALID, 'C:\\Users\\me2\\env-policy.json')).reason).toBe('outside_profile');
+  });
+
+  it('trusts the RESOLVED location: a junction under the profile into a shared directory is outside_profile (Codex P1 on #3057)', () => {
+    const viaJunction = 'C:\\Users\\me\\shared\\env-policy.json';
+    const realpath = (p: string) => (p === viaJunction ? 'D:\\public\\env-policy.json' : p);
+    expect(loadMachinePolicy(winDeps(VALID, viaJunction, realpath))).toMatchObject({ policy: null, reason: 'outside_profile' });
+  });
+
+  it('a path that cannot be resolved is not trusted (fail closed)', () => {
+    const realpath = () => {
+      throw Object.assign(new Error('EACCES'), { code: 'EACCES' });
+    };
+    expect(loadMachinePolicy(winDeps(VALID, undefined, realpath))).toMatchObject({ policy: null, reason: 'outside_profile' });
   });
 
   it('refuses a file OUTSIDE the profile (outside_profile → deny-all), and says where to keep it', () => {

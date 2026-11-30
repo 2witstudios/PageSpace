@@ -112,6 +112,8 @@ export interface EnvConnectHandlerDeps {
   readonly argv0: string;
   readonly platform: NodeJS.Platform | string;
   readonly openPolicy: (path: string) => OpenedPolicyFile | null;
+  /** Windows: resolve junctions and links in the policy/approvals path before trusting its location; defaults to `realpathSync.native`. */
+  readonly realpathNative?: (path: string) => string;
   readonly appendAuditLine: (path: string, line: string) => Promise<void>;
   readonly pidFile: PidFileStore;
   /** Windows only: where `env disconnect` asks this daemon to stop (see `StopRequest`). */
@@ -201,7 +203,7 @@ export function createEnvConnectHandler(deps: EnvConnectHandlerDeps): CommandHan
 
     // Policy: loaded once; its absence is a running daemon that denies everything.
     const policyPath = defaultPolicyPath(ctx.env, deps.homedir);
-    const trust = { uid: deps.uid, platform: deps.platform, homedir: deps.homedir };
+    const trust = { uid: deps.uid, platform: deps.platform, homedir: deps.homedir, ...(deps.realpathNative !== undefined && { realpath: deps.realpathNative }) };
     const loaded = loadMachinePolicy({ path: policyPath, ...trust, open: deps.openPolicy });
     if (loaded.policy === null) {
       ctx.stderr.write(`${describePolicyRefusal(loaded.reason ?? 'missing', policyPath)}\n`);

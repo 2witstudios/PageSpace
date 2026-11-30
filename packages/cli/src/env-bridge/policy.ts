@@ -26,14 +26,20 @@
  * folder at the root of a second drive, which Authenticated Users may
  * modify). So on Windows the trust rule is LOCATION: the file must lie inside
  * the profile (`outside_profile` otherwise), which the default
- * `~/.pagespace/…` always does. Roots may be written natively
+ * `~/.pagespace/…` always does. The location checked is the RESOLVED one
+ * (`realpathSync.native`, both sides): a junction or symlink under the
+ * profile that leads into a shared directory would otherwise pass a check
+ * on the name while the open reads a file other users can edit (Codex P1 on
+ * #3057). A path that cannot be resolved is not trusted. What remains is a
+ * directory INSIDE the profile whose ACL the owner widened themselves —
+ * reading ACLs needs native code. Roots may be written natively
  * (`"C:\\Users\\me\\proj"` or `"C:/Users/me/proj"`) and are translated to
  * bridge form (`platform-paths.ts`) before the strict parser sees them; a
  * root that cannot be (UNC, a stream, a device) or that is a whole drive
  * fails the parse like any other bad root.
  */
 import { createHash } from 'node:crypto';
-import { closeSync, constants as fsConstants, fstatSync, openSync, readFileSync } from 'node:fs';
+import { closeSync, constants as fsConstants, fstatSync, openSync, readFileSync, realpathSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { homedir as osHomedir } from 'node:os';
 import { dirname, win32 } from 'node:path';
@@ -62,6 +68,8 @@ export interface FileTrustContext {
   readonly platform?: NodeJS.Platform | string;
   /** The user's profile directory, for the Windows rule; defaults to `os.homedir()`. */
   readonly homedir?: string;
+  /** Windows: resolve every junction and link in a path; defaults to `realpathSync.native`. May throw (⇒ untrusted). */
+  readonly realpath?: (path: string) => string;
 }
 
 export interface PolicyLoaderDeps extends FileTrustContext {
@@ -102,7 +110,14 @@ function isInsideWindowsDir(path: string, dir: string): boolean {
  * the two files can never be held to different rules.
  */
 export function untrustedFileReason(opened: OpenedPolicyFile, path: string, trust: FileTrustContext): 'wrong_owner' | 'writable_by_others' | 'outside_profile' | null {
-  if ((trust.platform ?? process.platform) === 'win32') return isInsideWindowsDir(path, trust.homedir ?? osHomedir()) ? null : 'outside_profile';
+  if ((trust.platform ?? process.platform) === 'win32') {
+    const resolve = trust.realpath ?? realpathSync.native;
+    try {
+      return isInsideWindowsDir(resolve(path), resolve(trust.homedir ?? osHomedir())) ? null : 'outside_profile';
+    } catch {
+      return 'outside_profile';
+    }
+  }
   if (opened.uid !== trust.uid) return 'wrong_owner';
   if ((opened.mode & WRITABLE_BY_OTHERS_MASK) !== 0) return 'writable_by_others';
   return null;

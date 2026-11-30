@@ -532,6 +532,9 @@ unsupported.
   `cmd.exe` with every argument quoted, and refuses an argument containing `"`, `%`, `!` or a
   line break for them, because cmd.exe would interpret it. `.exe` programs get their arguments
   unchanged. Commands are found through `PATHEXT`, never as an extensionless file;
+- asks before writing a Windows program (`.exe`, `.com`, `.bat`, `.cmd`, `.ps1`, `.vbs`, `.msi`, …),
+  whatever mode the request names, because Windows runs a file by its extension, not an execute
+  bit. This applies on every platform, so a `.bat` written on a Mac asks too;
 - never remembers an approval for a shell or script host (`cmd.exe`, `powershell.exe`, `pwsh.exe`,
   `bash.exe`, `wscript.exe`, …): approving one would approve every script it is ever given, so each
   such request is asked about;
@@ -570,7 +573,8 @@ The daemon reads `~/.pagespace/env-policy.json` (or the path in `PAGESPACE_ENV_P
 own this file; PageSpace never sees or edits it. It must be owned by the user running `env connect`
 and must not be writable by group or world (`chmod 600`) — otherwise it is ignored. On Windows,
 which reports no file owner and no POSIX permissions, it must instead be inside your user profile
-(`%USERPROFILE%`), which only you, SYSTEM and Administrators can write by default. The approvals
+(`%USERPROFILE%`), which only you, SYSTEM and Administrators can write by default. Junctions and
+links are resolved first: a path under your profile that leads elsewhere doesn't count. The approvals
 file follows the same rule. **No policy file, or one that is unreadable, invalid, wrongly owned,
 writable by others or (on Windows) outside your profile, means every request is denied**
 (`no_policy`); the daemon still connects so you can see the Environment and fix the file.
