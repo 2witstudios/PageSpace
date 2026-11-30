@@ -109,8 +109,11 @@ const FILL_KEY_TTL_MS = 60_000;
 const MAX_FILL_KEYS = 4;
 /** The plane's clock and this worker's may differ by this much (as for control instructions). */
 const FILL_CLOCK_SKEW_MS = 30_000;
-/** Logins whose values are scrubbed from later results; the oldest is forgotten past this. */
-const MAX_REMEMBERED_LOGINS = 16;
+/**
+ * Distinct logins one browser context may hold. Their values are scrubbed for as long as the context lives (an old
+ * tab or history entry can still show one); a login past this starts a FRESH browser first, never forgets a value.
+ */
+export const MAX_LOGINS_PER_CONTEXT = 16;
 
 const TIMED_OUT = Symbol('timed-out');
 const withDeadline = <T>(work: Promise<T>, ms: number): Promise<T | typeof TIMED_OUT> =>
@@ -173,8 +176,10 @@ export const startBrowserControlWorker = async ({
   const seenNonces = new Map<string, number>();
   let lastInstructedAt = clock();
   const fillKeys = new Map<string, { readonly key: FillSealKey; readonly privateKey: KeyObject; readonly expiresAt: number }>();
-  /** Every spelling of every login this worker typed, newest last. */
-  let filledValues: (readonly string[])[] = [];
+  /** Every spelling of every login typed into the CURRENT browser context, by password; dropped only with the context. */
+  let filled = new Map<string, ReadonlySet<string>>();
+  /** Logins opened but not yet typed: a fresh context keeps scrubbing them. */
+  const pendingLogins = new Set<string>();
   const counters = {
     agentResultsReleased: 0,
     agentResultsReleasedOutsideAgentControl: 0,
@@ -210,7 +215,7 @@ export const startBrowserControlWorker = async ({
     }
     counters.agentResultsReleased += 1;
     if (mode.state !== 'agent-control') counters.agentResultsReleasedOutsideAgentControl += 1;
-    const knownValues = filledValues.flat();
+    const knownValues = [...filled.values()].flatMap((values) => [...values]);
     // A snapshot cut at its bound may end in the start of a filled value: drop that tail before scrubbing whole values.
     const tail = response.ok && response.result.kind === 'read' && response.result.truncated ? trimTruncatedTail({ text: response.result.snapshot, knownValues }) : null;
     const untailed: BrowserControlResponse = tail !== null && tail.redacted && response.ok && response.result.kind === 'read' ? { ok: true, result: { ...response.result, snapshot: tail.text } } : response;
@@ -240,7 +245,19 @@ export const startBrowserControlWorker = async ({
   };
 
   const rememberFilled = (payload: FillPayload): void => {
-    filledValues = [...filledValues, fillKnownValues({ password: payload.password, totpCodes: payload.totp.map((code) => code.code) })].slice(-MAX_REMEMBERED_LOGINS);
+    const values = fillKnownValues({ password: payload.password, totpCodes: payload.totp.map((code) => code.code) });
+    filled.set(payload.password, new Set([...(filled.get(payload.password) ?? []), ...values]));
+    pendingLogins.add(payload.password);
+  };
+
+  /**
+   * Before typing a login into a context that already holds the most it may: replace the browser, so nothing of the
+   * logins it held can be shown again, and only then forget them (keeping the logins still waiting to be typed).
+   */
+  const makeRoomForLogin = async (): Promise<void> => {
+    if (filled.size <= MAX_LOGINS_PER_CONTEXT) return;
+    await restartBrowser();
+    filled = new Map([...filled].filter(([password]) => pendingLogins.has(password)));
   };
 
   const refuseForMode = (): BrowserControlResponse =>
@@ -283,6 +300,11 @@ export const startBrowserControlWorker = async ({
         counters.agentActionsCancelled += 1;
         return refuseForMode();
       }
+      if (login !== null) {
+        await makeRoomForLogin();
+        pendingLogins.delete(login.password);
+      }
+      if (driver === null) return refuseForMode();
       const work = login === null ? driver.run(operation) : driver.login({ origin: login.origin, allowedOrigins: login.allowedOrigins, username: login.username, password: login.password, totp: login.totp, clock });
       const outcome = await withDeadline(work, operationDeadlineMs);
       if (login !== null && outcome !== TIMED_OUT) counters[outcome.ok ? 'loginsFilled' : 'loginsRefused'] += 1;
@@ -436,7 +458,8 @@ export const startBrowserControlWorker = async ({
       await driver?.close();
       driver = null;
       fillKeys.clear();
-      filledValues = [];
+      filled = new Map();
+      pendingLogins.clear();
       await proxy.close();
     })();
     return closed;

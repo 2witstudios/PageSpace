@@ -19,7 +19,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { assert } from './riteway.js';
 import { createTestSigner } from './support/control-signer.js';
-import { startBrowserControlWorker, type BrowserControlWorker, type WorkerAudit } from '../browser-control-worker.js';
+import { MAX_LOGINS_PER_CONTEXT, startBrowserControlWorker, type BrowserControlWorker, type WorkerAudit } from '../browser-control-worker.js';
 import { createBrowserDriver } from '../browser-driver-client.js';
 import type { ControlActor, ControlCommand } from '../control-instruction.js';
 import type { BrowserControlResponse, BrowserOperation } from '../browser-operation.js';
@@ -123,10 +123,10 @@ const SEED = encodeBase32(new TextEncoder().encode('12345678901234567890'));
 const hmac = ({ algorithm, key, message }: { algorithm: string; key: Uint8Array; message: Uint8Array }) => new Uint8Array(createHmac(algorithm.toLowerCase(), key).update(message).digest());
 
 /** What the plane would seal: this login, for `origin`, on the account's `sites`. */
-const sealed = async ({ origin = shop(), sites = [shop()], totp = false }: { readonly origin?: string; readonly sites?: readonly string[]; readonly totp?: boolean } = {}) => {
+const sealed = async ({ origin = shop(), sites = [shop()], totp = false, password = PASSWORD }: { readonly origin?: string; readonly sites?: readonly string[]; readonly totp?: boolean; readonly password?: string } = {}) => {
   const key = await fillKey();
   const codes = totp ? totpWindow({ totp: { secret: SEED, algorithm: 'SHA1', digits: 6, period: 30 }, now: Date.now(), steps: 3, hmac }) : [];
-  const seal = sealFill({ to: key, payload: { origin, allowedOrigins: sites, username: USERNAME, password: PASSWORD, totp: codes, exp: Date.now() + 60_000 } });
+  const seal = sealFill({ to: key, payload: { origin, allowedOrigins: sites, username: USERNAME, password, totp: codes, exp: Date.now() + 60_000 } });
   if (seal === null) throw new Error('seal failed');
   return { operation: { kind: 'login', fillId: key.fillId, sealed: seal } as BrowserOperation, codes };
 };
@@ -310,6 +310,27 @@ describe('browser login (real Chromium)', () => {
       should: 'fill once, then refuse credential-unavailable twice, and refuse the person',
       actual: [first.ok, again.ok ? 'filled' : again.refusal.reason, unknown.ok ? 'filled' : unknown.refusal.reason, human.status],
       expected: [true, 'credential-unavailable', 'credential-unavailable', 401],
+    });
+  });
+
+  it('keeps scrubbing a login for as long as its browser can still show it, and starts a fresh browser rather than forget one', async () => {
+    const first = 'First canary pw!1';
+    await navigate(`${shop()}/login-get`);
+    await agentOp((await sealed({ password: first })).operation);
+    // The first password now sits in this tab's URL. Fill the context up with other logins, one more than it may hold.
+    const restartsBefore = (await audit()).browserRestarts;
+    for (let index = 0; index < MAX_LOGINS_PER_CONTEXT; index += 1) {
+      await navigate(`${shop()}/login`);
+      await agentOp((await sealed({ password: `other password ${index}` })).operation);
+    }
+    const tabs = await agentOp({ kind: 'tabs', action: 'list' });
+    const read = await agentOp({ kind: 'read' });
+    const text = JSON.stringify([tabs, read]);
+    assert({
+      given: 'a GET login that left its password in the URL, then more distinct logins than one context holds',
+      should: 'have replaced the browser before forgetting any value, so no later tab or read shows the first password',
+      actual: { restarted: (await audit()).browserRestarts > restartsBefore, leaks: [first, encodeURIComponent(first), new URLSearchParams({ p: first }).toString().slice(2)].some((spelling) => text.includes(spelling)) },
+      expected: { restarted: true, leaks: false },
     });
   });
 
