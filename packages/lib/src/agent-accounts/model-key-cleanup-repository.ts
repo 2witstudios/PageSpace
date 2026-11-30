@@ -5,7 +5,7 @@
  * foreign key, so it outlives the account row and its owner.
  */
 import type { db as defaultDb } from '@pagespace/db/db';
-import { and, asc, eq, gt, lt, or, sql } from '@pagespace/db/operators';
+import { and, asc, eq, gt, isNull, lt, or, sql } from '@pagespace/db/operators';
 import { modelKeyCleanupRefs } from '@pagespace/db/schema/model-key-history';
 
 export type ModelKeyCleanupRef = {
@@ -13,6 +13,7 @@ export type ModelKeyCleanupRef = {
   readonly tenantId: string;
   readonly kind: string;
   readonly recordedAt: Date;
+  readonly fencedAt: Date | null;
 };
 
 export type ModelKeyCleanupRepository = {
@@ -23,6 +24,10 @@ export type ModelKeyCleanupRepository = {
   readonly record: (ref: { readonly accountId: string; readonly tenantId: string; readonly kind: string }) => Promise<void>;
   /** The write is known (committed, refused) or its material is erased. */
   readonly clear: (accountId: string) => Promise<void>;
+  /** The sweep is about to delete this account's material: from now on the plane refuses its first write. Idempotent. */
+  readonly fence: (accountId: string) => Promise<void>;
+  /** Whether a first write for this account may still land: its ref exists and is not fenced (the plane, under its writer lock). */
+  readonly admitsWrite: (accountId: string) => Promise<boolean>;
   /** Refs last recorded before `recordedBefore`, oldest first and after the `after` ref (a page cursor). */
   readonly listDue: (input: {
     readonly recordedBefore: number;
@@ -31,7 +36,7 @@ export type ModelKeyCleanupRepository = {
   }) => Promise<readonly ModelKeyCleanupRef[]>;
 };
 
-type CleanupDatabase = Pick<typeof defaultDb, 'insert' | 'delete' | 'select'>;
+type CleanupDatabase = Pick<typeof defaultDb, 'insert' | 'delete' | 'select' | 'update'>;
 
 export function createModelKeyCleanupRepository({ db }: { readonly db: CleanupDatabase }): ModelKeyCleanupRepository {
   return {
@@ -44,6 +49,22 @@ export function createModelKeyCleanupRepository({ db }: { readonly db: CleanupDa
 
     async clear(accountId) {
       await db.delete(modelKeyCleanupRefs).where(eq(modelKeyCleanupRefs.accountId, accountId));
+    },
+
+    async fence(accountId) {
+      await db
+        .update(modelKeyCleanupRefs)
+        .set({ fencedAt: sql`coalesce(${modelKeyCleanupRefs.fencedAt}, now())` })
+        .where(eq(modelKeyCleanupRefs.accountId, accountId));
+    },
+
+    async admitsWrite(accountId) {
+      const [open] = await db
+        .select({ accountId: modelKeyCleanupRefs.accountId })
+        .from(modelKeyCleanupRefs)
+        .where(and(eq(modelKeyCleanupRefs.accountId, accountId), isNull(modelKeyCleanupRefs.fencedAt)))
+        .limit(1);
+      return open !== undefined;
     },
 
     async listDue({ recordedBefore, after, limit }) {

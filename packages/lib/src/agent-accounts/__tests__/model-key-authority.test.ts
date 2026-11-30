@@ -62,7 +62,7 @@ function harness() {
   /** `delete` answers plane_unavailable while true. */
   let deleteDown = false;
   /** How the next put fails, if it does: `definite` stored nothing, `uncertain` may have. */
-  let putFailure: 'definite' | 'uncertain' | null = null;
+  let putFailure: 'definite' | 'uncertain' | 'fenced' | null = null;
   const revoked: string[] = [];
   const deleted: string[] = [];
   /** The order of cleanup-ref writes and vault writes. */
@@ -72,6 +72,7 @@ function harness() {
   /** When each cleanup ref was last recorded, and when the put was sent (the harness clock). */
   const recordedAt = new Map<string, number>();
   let putSentAt: number | null = null;
+  const putFences: string[] = [];
   /** How long the save stalls while it prepares its write (the bindings digest), once, on the harness clock. */
   let stallWhilePreparingMs = 0;
   let cleanupDown = false;
@@ -154,14 +155,15 @@ function harness() {
   } satisfies Partial<AgentAccountRepository>;
 
   const plane = {
-    put: async ({ ref }: { ref: { accountId: string } }) => {
+    put: async ({ ref, fence }: { ref: { accountId: string }; fence?: string }) => {
       events.push(`put:${ref.accountId}`);
+      putFences.push(fence ?? 'none');
       putSentAt = clock;
       const waiting = putGate;
       putGate = null;
       if (waiting !== null) await waiting.opened;
       if (loseLockOnPut) heldLock?.abort(new Error('lock connection died'));
-      if (putFailure !== null) return { ok: false, reason: putFailure === 'definite' ? 'kind_mismatch' : 'plane_unavailable' } as never;
+      if (putFailure !== null) return { ok: false, reason: putFailure === 'definite' ? 'kind_mismatch' : putFailure === 'fenced' ? 'fenced' : 'plane_unavailable' } as never;
       return { ok: true, version: 1 } as never;
     },
     revoke: async ({ ref }) => {
@@ -260,7 +262,8 @@ function harness() {
         rows.set(`other_${i}`, { id: `other_${i}`, kind: 'api_key', ownerKind: 'user', ownerUserId: HUMAN, providerSlug: null, credentialVersion: 1, status: 'active', createdAt: new Date(clock) } as unknown as AgentAccountRecord);
       }
     },
-    failPuts: (how: 'definite' | 'uncertain' | null) => {
+    putFences,
+    failPuts: (how: 'definite' | 'uncertain' | 'fenced' | null) => {
       putFailure = how;
     },
   };
@@ -405,6 +408,19 @@ describe('setModelKey / removeModelKey', () => {
     putGate.open();
     await saving;
     expect({ refs: inFlight.refs, datedFromSend: inFlight.recordedAt === inFlight.putSentAt, stalled: (inFlight.putSentAt ?? 0) >= 20 * 60_000 }).toEqual({ refs: ['acct_1'], datedFromSend: true, stalled: true });
+  });
+
+  it('given a save, should send its write fenced by its cleanup ref', async () => {
+    const h = harness();
+    await h.authority.setModelKey({ actor, apiKey: keyA });
+    expect(h.putFences).toEqual(['model_key_cleanup_ref']);
+  });
+
+  it('given a write the plane refused as fenced (the sweep took the ref over), should store nothing, keep no row, and leave the ref to the sweep', async () => {
+    const h = harness();
+    h.failPuts('fenced');
+    const saved = await h.authority.setModelKey({ actor, apiKey: keyA });
+    expect({ saved, rows: h.rows.size, deleted: h.deleted, refs: [...h.cleanupRefs] }).toEqual({ saved: { ok: false, reason: 'conflict' }, rows: 0, deleted: [], refs: ['acct_1'] });
   });
 
   it('given a cleanup ref that cannot be recorded, should write nothing to the vault and keep no row', async () => {

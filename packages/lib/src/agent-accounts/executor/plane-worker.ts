@@ -192,9 +192,12 @@ export async function startCredentialPlane({ config }: { readonly config: PlaneC
     now: () => Date.now(),
     rotationGraceMs: 300_000,
   });
+  // Model-key cleanup refs (ADR 0009): a fenced first write is admitted against them, and the sweep below settles them.
+  const cleanupRefs = createModelKeyCleanupRepository({ db });
   const server = createServer(
     createPlaneRequestHandler({
       secret: config.serviceSecret,
+      modelKeyCleanup: cleanupRefs,
       store,
       usage,
       oauth: { endpoints: OAUTH_PROVIDER_ENDPOINTS, clientFor: (providerSlug) => config.oauthClients[providerSlug] ?? null, network },
@@ -211,7 +214,6 @@ export async function startCredentialPlane({ config }: { readonly config: PlaneC
   await new Promise<void>((resolve) => server.listen(config.port, resolve));
   // Erasure reaches the vault: refs whose reference row cascaded away are deleted (review MED-1).
   const accounts = createAgentAccountRepository({ db });
-  const cleanupRefs = createModelKeyCleanupRepository({ db });
   // The main DB's advisory locks, as web takes them: the sweep settles a model key's cleanup ref only under its owner's lock.
   const lockModelKey = createAccountChangeLock(getAdvisoryLockPool());
   const sweep = setInterval(() => {

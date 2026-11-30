@@ -32,6 +32,7 @@ import type { TenantId } from '@pagespace/db/schema/agent-accounts';
 import type { OwnerConsent, PlaneBindings, PlaneConsenters, PlaneScope, SecretRef, StoreAdapter } from '../store/store-adapter';
 import type { UsageLedger } from '../store/usage-ledger-repository';
 import type { PolicyVersion } from '@pagespace/db/schema/agent-accounts';
+import type { ModelKeyCleanupRepository } from '../model-key-cleanup-repository';
 import type { TenantProvisioner } from '../store/infisical-tenant-provisioner-client';
 import type { AgentPageId, ConversationId, RunId, SessionId, UserId } from '../grant';
 import type { HttpRequestExecutor } from './http-request-executor';
@@ -66,6 +67,8 @@ export type PlaneRequestHandlerDeps = {
   /** Code exchange at enrollment: the pinned endpoints, the plane's OAuth clients and its pinned HTTPS client. */
   readonly oauth: { readonly endpoints: OAuthEndpointRegistry; readonly clientFor: (providerSlug: string) => OAuthClientCredentials | null; readonly network: PinnedHttpsClient } | null;
   readonly provisioner: Pick<TenantProvisioner, 'ensureTenant' | 'identityOf' | 'lookupIdentity'>;
+  /** Model-key cleanup refs (ADR 0009), for fenced first writes; a fenced write with none wired is refused. */
+  readonly modelKeyCleanup?: Pick<ModelKeyCleanupRepository, 'admitsWrite'>;
   readonly executor: HttpRequestExecutor;
   /** SSH accounts (slice 5): the transport for host-key probes and the command executor; null = SSH is off. */
   readonly ssh: { readonly client: Pick<SshClient, 'hostKey'>; readonly executor: SshCommandExecutor } | null;
@@ -155,9 +158,13 @@ export function createPlaneRequestHandler(deps: PlaneRequestHandlerDeps): (req: 
     if (path === PLANE_ROUTES.put) {
       const parsed = planePutBody.safeParse(json);
       if (!parsed.success) return send(res, 400, { error: 'malformed' });
-      const { ref, material, bindings, scope, consenters } = parsed.data;
+      const { ref, material, bindings, scope, consenters, fence } = parsed.data;
       const tenant = await deps.provisioner.ensureTenant(ref.tenantId as TenantId);
       if (tenant === null) return send(res, 503, { ok: false, reason: 'store_unavailable' });
+      // A fenced write (a model key's, ADR 0009) is admitted only while its cleanup ref is open; with no ref store wired,
+      // it is refused rather than written unfenced.
+      const modelKeyCleanup = deps.modelKeyCleanup;
+      const admitFirstWrite = fence === undefined ? undefined : modelKeyCleanup === undefined ? async () => false : () => modelKeyCleanup.admitsWrite(ref.accountId);
       const result = await deps.store.put({
         ref: ref as SecretRef,
         material,
@@ -166,6 +173,7 @@ export function createPlaneRequestHandler(deps: PlaneRequestHandlerDeps): (req: 
         scope: scope as unknown as PlaneScope,
         consenters: consenters as PlaneConsenters,
         identity: { tenantId: ref.tenantId as TenantId, identityId: tenant.identityId, channel: 'ingress', blastRadius: 'tenant' },
+        ...(admitFirstWrite === undefined ? {} : { admitFirstWrite }),
       });
       return send(res, 200, result);
     }
@@ -254,7 +262,8 @@ export function createPlaneRequestHandler(deps: PlaneRequestHandlerDeps): (req: 
         consenters: consenters as PlaneConsenters,
         identity: { tenantId: ref.tenantId as TenantId, identityId: tenant.identityId, channel: 'ingress', blastRadius: 'tenant' },
       });
-      return send(res, 200, (put.ok ? { ok: true, version: put.version, email: planned.email, scopes: planned.material.scopes } : { ok: false, reason: put.reason }) satisfies PlaneOAuthExchangeResult);
+      // No admit hook is passed, so this write is never `fenced` (only a model key's first write is).
+      return send(res, 200, (put.ok ? { ok: true, version: put.version, email: planned.email, scopes: planned.material.scopes } : { ok: false, reason: put.reason as Exclude<typeof put.reason, 'fenced'> }) satisfies PlaneOAuthExchangeResult);
     }
 
     if (path === PLANE_ROUTES.sshHostKey) {
@@ -285,7 +294,8 @@ export function createPlaneRequestHandler(deps: PlaneRequestHandlerDeps): (req: 
         consenters: consenters as PlaneConsenters,
         identity: { tenantId: ref.tenantId as TenantId, identityId: tenant.identityId, channel: 'ingress', blastRadius: 'tenant' },
       });
-      return send(res, 200, (put.ok ? { ok: true, version: put.version, publicKey: pair.publicKey } : { ok: false, reason: put.reason }) satisfies PlaneSshEnrollResult);
+      // No admit hook is passed, so this write is never `fenced` (only a model key's first write is).
+      return send(res, 200, (put.ok ? { ok: true, version: put.version, publicKey: pair.publicKey } : { ok: false, reason: put.reason as Exclude<typeof put.reason, 'fenced'> }) satisfies PlaneSshEnrollResult);
     }
 
     if (path === PLANE_ROUTES.sshExec) {

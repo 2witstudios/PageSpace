@@ -66,6 +66,19 @@ describe('createModelKeyCleanupRepository — against the real database', () => 
     expect({ refreshed: after!.recordedAt.getTime() > before!.recordedAt.getTime() + 3_000_000, rows: [after!.tenantId, after!.kind] }).toEqual({ refreshed: true, rows: ['user:again', 'api_key'] });
   });
 
+  it('given a ref fenced by the sweep, should no longer admit its write, and a later record must not reopen it', async () => {
+    const accountId = `${RUN}_fence`;
+    await record(accountId, 'user:fence', 0);
+    const openAtFirst = await refs.admitsWrite(accountId);
+    await refs.fence(accountId);
+    await refs.fence(accountId);
+    const afterFence = await refs.admitsWrite(accountId);
+    await refs.record({ accountId, tenantId: 'user:fence', kind: 'api_key' });
+    const afterRecord = await refs.admitsWrite(accountId);
+    const unknown = await refs.admitsWrite(`${RUN}_never`);
+    expect({ openAtFirst, afterFence, afterRecord, unknown }).toEqual({ openAtFirst: true, afterFence: false, afterRecord: false, unknown: false });
+  });
+
   it('given refs of several ages, should list only those due, oldest first, page past a cursor, and clear one', async () => {
     const [older, old, fresh] = [`${RUN}_older`, `${RUN}_old`, `${RUN}_fresh`];
     await record(older, 'user:a', 3 * 3_600_000);

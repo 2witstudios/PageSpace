@@ -34,6 +34,12 @@ export const modelKeyCleanupRefs = pgTable(
     tenantId: text('tenant_id').notNull(),
     kind: text('kind').notNull(),
     recordedAt: timestamp('recorded_at', { mode: 'date', withTimezone: true }).defaultNow().notNull(),
+    /**
+     * Set by the plane's sweep before it deletes the material. From then on the plane refuses any first write for this
+     * account (it checks this row under the writer lock it holds for the vault write), so a write still in flight can
+     * never land after the delete. The row goes once the delete succeeded.
+     */
+    fencedAt: timestamp('fenced_at', { mode: 'date', withTimezone: true }),
   },
   (table) => ({
     recordedIdx: index('model_key_cleanup_refs_recorded_idx').on(table.recordedAt, table.accountId),

@@ -1,5 +1,5 @@
 {
-  "id": "ae78b0de-7919-4bd0-88ee-51b767cd224e",
+  "id": "48445a1d-2720-49be-a78d-08b5f6976f91",
   "prevId": "0e10aec4-5df9-42e5-9794-00503cd375fd",
   "version": "7",
   "dialect": "postgresql",
@@ -29939,6 +29939,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "fenced_at": {
+          "name": "fenced_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {

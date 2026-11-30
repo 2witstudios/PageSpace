@@ -71,8 +71,9 @@ export async function sweepOrphanedRefs({
  * finished: its write may have left material with no plane metadata, which `sweepOrphanedRefs` cannot see, and its
  * owner and account row may be gone. Unless its
  * account row shows the key activated (credentialVersion > 0: the plane's metadata owns the material, only the ref is
- * stale), the material is deleted (the plane's delete searches the vault with or without metadata), then the row if
- * one is left, then the ref. Paged past every ref, so refs that keep failing never block the ones after them; a ref
+ * stale), the ref is fenced (the plane then refuses that account's first write), the material is deleted (the plane's
+ * delete searches the vault with or without metadata, under the writer lock the fence is checked under), then the row
+ * if one is left, then the ref. Paged past every ref, so refs that keep failing never block the ones after them; a ref
  * the sweep cannot finish stays for the next run. Nothing here throws.
  */
 export async function sweepAbandonedModelKeys({
@@ -83,7 +84,7 @@ export async function sweepAbandonedModelKeys({
   lockModelKey,
   now,
 }: {
-  readonly cleanupRefs: Pick<ModelKeyCleanupRepository, 'listDue' | 'clear'>;
+  readonly cleanupRefs: Pick<ModelKeyCleanupRepository, 'listDue' | 'clear' | 'fence'>;
   /** The per-person lock web's model-key saves hold (`modelKeyLockKey`): a ref is settled only while it is held. */
   readonly lockModelKey: AccountAuthorityDeps['lockAccount'];
   readonly accounts: Pick<AgentAccountRepository, 'find' | 'remove'>;
@@ -128,6 +129,10 @@ export async function sweepAbandonedModelKeys({
     const row = await accounts.find(cleanup.accountId).catch(() => undefined);
     if (row === undefined) return false;
     if (row === null || row.credentialVersion === 0) {
+      // Fenced BEFORE the delete: from here the plane refuses this account's first write (checked under the writer lock
+      // the delete takes), so a write still in flight either finished before the delete or never lands. A ref stays
+      // fenced until the delete succeeded, so it is still the reference if this pass cannot finish.
+      if (!(await cleanupRefs.fence(cleanup.accountId).then(() => true, () => false))) return false;
       const ref = { tenantId: cleanup.tenantId as TenantId, accountId: cleanup.accountId as AccountId, kind: cleanup.kind as AccountKind };
       const tenant = await provisioner.identityOf(ref.tenantId).catch(() => null);
       const deleted = tenant === null ? null : await store.delete({ ref, identity: { tenantId: ref.tenantId, identityId: tenant.identityId, channel: 'manage', blastRadius: 'tenant' }, upstream: 'not_attempted' }).catch(() => null);

@@ -41,6 +41,11 @@ export const planePutBody = z
     bindings: z.record(z.string(), z.unknown()),
     scope: z.record(z.string(), z.unknown()),
     consenters,
+    /**
+     * A model key's first write (ADR 0009): admitted only while its cleanup ref exists and is not fenced, checked
+     * under the writer lock that serializes it with the sweep's delete, so a write still in flight never lands after it.
+     */
+    fence: z.literal('model_key_cleanup_ref').optional(),
   })
   .strict();
 

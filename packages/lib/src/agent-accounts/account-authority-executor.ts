@@ -639,7 +639,15 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
       bindings: bindings as unknown as Record<string, unknown>,
       scope: scope as unknown as Record<string, unknown>,
       consenters: { kind: 'owner' },
+      // The plane admits this first write only while its cleanup ref is open (not fenced by the sweep), under the writer
+      // lock the sweep's delete takes: however late it arrives, it never lands after that delete.
+      fence: 'model_key_cleanup_ref',
     });
+    // Fenced: the sweep has taken this ref over (it deletes, then clears it) and nothing was written.
+    if (!put.ok && put.reason === 'fenced') {
+      await deps.accounts.remove(row.id);
+      return { ok: false, reason: 'conflict' };
+    }
     if (!put.ok) {
       // Only a definite refusal stored nothing. An uncertain one may have: the key is abandoned, so whatever reached
       // the vault is deleted now or, from its cleanup ref, by the plane's sweep.
