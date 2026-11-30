@@ -172,8 +172,8 @@ describe('markManagedConversation', () => {
     expect(values.mock.calls.length).toBe(0);
   });
 
-  it('given the write failing, should not fail the call (the usage log is still its record)', async () => {
+  it('given the write failing, should throw, so the managed call does not run and nothing is saved unmarked', async () => {
     mockInsert.mockImplementation(() => { throw new Error('db down'); });
-    await expect(markManagedConversation('c1')).resolves.toBeUndefined();
+    await expect(markManagedConversation('c1')).rejects.toThrow('db down');
   });
 });

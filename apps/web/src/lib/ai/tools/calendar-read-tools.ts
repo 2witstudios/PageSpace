@@ -366,8 +366,16 @@ export const calendarReadTools = {
             orderBy: [desc(calendarEvents.startAt)],
           });
 
+          // POL-8, and BYOK (ADR 0009 I6): an event shared INTO this drive is still its home drive's content, so that
+          // drive's org judges the model (and refuses a run on the person's own key), as get_calendar_event does.
+          const homeDriveIds = [...new Set(events.map((e) => e.driveId).filter((id): id is string => !!id && id !== driveId))];
+          const readableHomes = new Set(
+            (await Promise.all(homeDriveIds.map(async (id) => ((await driveReadableByModel(ctx as ToolExecutionContext, id)) ? id : null)))).filter((id): id is string => id !== null),
+          );
+          const readableEvents = events.filter((e) => !e.driveId || e.driveId === driveId || readableHomes.has(e.driveId));
+
           const userTz = (ctx as ToolExecutionContext)?.timezone;
-          const expandedEvents = expandRecurringEvents(events, parsedStartDate, parsedEndDate);
+          const expandedEvents = expandRecurringEvents(readableEvents, parsedStartDate, parsedEndDate);
           const triggerMap = await fetchTriggerInfoForEvents(expandedEvents);
           const formattedEvents = await Promise.all(expandedEvents.map((e) => formatEventForResponse(e, userTz, triggerMap.get(e.id))));
 

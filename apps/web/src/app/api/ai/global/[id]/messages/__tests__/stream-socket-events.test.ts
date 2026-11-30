@@ -51,6 +51,11 @@ const { mockTakeOverConversationStreams } = vi.hoisted(() => ({
 // The bound-session lookup for payer-derived sandbox eligibility (review
 // #2326) hits the real DB through the agent-sessions runtime; this suite's
 // conversations are unbound, so the eligibility path takes the userId branch.
+// BYOK (ADR 0009): the managed-conversation mark is a write of its own; the key decision itself stays real.
+vi.mock('@/lib/ai/core/model-key-source', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/ai/core/model-key-source')>()),
+  markManagedConversation: vi.fn(async () => undefined),
+}));
 vi.mock('@/lib/agent-workspaces/agent-workspaces-runtime', () => ({
   findSessionForConversation: vi.fn().mockResolvedValue(null),
 }));

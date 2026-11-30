@@ -31,7 +31,6 @@ import { and, eq, inArray, ne } from '@pagespace/db/operators';
 import { drives } from '@pagespace/db/schema/core';
 import { aiUsageLogs } from '@pagespace/db/schema/monitoring';
 import { modelKeyManagedConversations } from '@pagespace/db/schema/model-key-history';
-import { loggers } from '@pagespace/lib/logging/logger-config';
 import { isOnPrem } from '@pagespace/lib/deployment-mode';
 import { isDriveLead } from '@pagespace/lib/permissions/drive-relationship';
 import { isFeatureEnabled } from '@pagespace/lib/feature-flags/feature-flag-repository';
@@ -125,17 +124,13 @@ export async function conversationRanOnManagedKey(conversationId: string | null 
 /**
  * Mark a conversation as having run on PageSpace's key, BEFORE that call runs, so the mark is durable before any
  * content it protects is saved (a side question, a later turn, a compaction read it). Every managed call that names a
- * conversation marks it, whoever makes it: a conversation is shared (a page agent's thread, a session worker), so
- * another person's managed turn in it must keep it off a personal key too. A failed write is logged, and the call
- * still runs: the usage log remains the record, so only a failure of both would leave the conversation unmarked.
+ * conversation marks it, whoever makes it and whether or not anyone has their own key switched on yet: a conversation
+ * is shared (a page agent's thread, a session worker), and a person may switch their key on later. Fails closed: a mark
+ * that cannot be written throws, so the managed call does not run and leaves nothing unmarked behind.
  */
 export async function markManagedConversation(conversationId: string | null | undefined): Promise<void> {
   if (typeof conversationId !== 'string' || conversationId.length === 0) return;
-  try {
-    await db.insert(modelKeyManagedConversations).values({ conversationId }).onConflictDoNothing();
-  } catch (error) {
-    loggers.ai.warn('BYOK: could not mark a conversation as run on PageSpace\'s key', { conversationId, error: error instanceof Error ? error.message : String(error) });
-  }
+  await db.insert(modelKeyManagedConversations).values({ conversationId }).onConflictDoNothing();
 }
 
 /** Read the facts and decide. Cheap when the flag is off (one indexed read, no account lookup). */

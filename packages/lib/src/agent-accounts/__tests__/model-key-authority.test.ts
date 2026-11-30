@@ -59,6 +59,8 @@ function harness() {
   let loseLockOnPut = false;
   let loseLockOnCheck = false;
   let loseLockOnList = false;
+  /** `delete` answers plane_unavailable while true. */
+  let deleteDown = false;
   /** How the next put fails, if it does: `definite` stored nothing, `uncertain` may have. */
   let putFailure: 'definite' | 'uncertain' | null = null;
   const revoked: string[] = [];
@@ -142,6 +144,7 @@ function harness() {
       return { ok: true } as never;
     },
     delete: async ({ ref }) => {
+      if (deleteDown) return { ok: false, reason: 'plane_unavailable' } as never;
       deleted.push(ref.accountId);
       return { ok: true } as never;
     },
@@ -201,6 +204,9 @@ function harness() {
     },
     loseLockOnNextList: () => {
       loseLockOnList = true;
+    },
+    setDeleteDown: (down: boolean) => {
+      deleteDown = down;
     },
     failPuts: (how: 'definite' | 'uncertain') => {
       putFailure = how;
@@ -293,13 +299,25 @@ describe('setModelKey / removeModelKey', () => {
     expect({ saved, active: h.active() }).toEqual({ saved: { ok: false, reason: 'conflict' }, active: [] });
   });
 
-  it('given a key OpenRouter rejects that the plane cannot revoke right now, should still never make it the person\'s key', async () => {
+  it('given a key OpenRouter rejects that the plane cannot delete right now, should never make it the person\'s key and leave no row behind (the orphan sweep erases its material)', async () => {
     const h = harness();
     const first = await h.authority.setModelKey({ actor, apiKey: keyA });
     h.setKeyCheckStatus(401);
-    h.setRevokeDown(true);
+    h.setDeleteDown(true);
     const rejected = await h.authority.setModelKey({ actor, apiKey: keyB });
-    expect({ rejected, active: h.active() }).toEqual({ rejected: { ok: false, reason: 'key_rejected' }, active: [(first as Extract<typeof first, { ok: true }>).account?.id] });
+    expect({ rejected, active: h.active(), rejectedRowKept: h.rows.has('acct_2') }).toEqual({
+      rejected: { ok: false, reason: 'key_rejected' },
+      active: [(first as Extract<typeof first, { ok: true }>).account?.id],
+      rejectedRowKept: false,
+    });
+  });
+
+  it('given an uncertain write to the plane, should keep no row, so whatever reached the vault is the orphan sweep\'s to erase', async () => {
+    const h = harness();
+    h.failPuts('uncertain');
+    h.setDeleteDown(true);
+    const saved = await h.authority.setModelKey({ actor, apiKey: keyA });
+    expect({ saved, rows: h.rows.size }).toEqual({ saved: { ok: false, reason: 'plane_unavailable' }, rows: 0 });
   });
 
   it('given a previous key the plane cannot revoke, should report the new key stored and the previous one still active, and retire it on the next removal', async () => {
