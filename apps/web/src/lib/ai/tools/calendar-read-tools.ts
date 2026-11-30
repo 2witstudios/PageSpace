@@ -10,7 +10,7 @@ import type { CalendarTriggerMetadata } from '@pagespace/db/schema/calendar-trig
 import { isUserDriveMember, getDriveIdsForUser } from '@pagespace/lib/permissions/permissions';
 import { isUserMemberOfAnyEventDrive, listEventDrives, getAllDriveIdsForEvent } from '@pagespace/lib/services/calendar-event-drive-service';
 import type { ToolExecutionContext } from '../core/types';
-import { driveDeniedByAppToken, filterDriveIdsByAppTokenScope, isMcpScoped, toolActor } from './actor-permissions';
+import { driveDeniedByAppToken, driveReadableByModel, filterDriveIdsByAppTokenScope, isMcpScoped, toolActor } from './actor-permissions';
 import { normalizeTimezone, getTimezoneOffsetMinutes, formatDateInTimezone, isNaiveISODatetime, parseNaiveDatetimeInTimezone } from '../core/timestamp-utils';
 import { expandRecurringEvents } from '../../workflows/recurrence-utils';
 import { checkActorDriveAuthentication } from '@pagespace/lib/permissions/actor-authentication';
@@ -27,6 +27,9 @@ async function canAccessEvent(
   const actor = toolActor(context);
   // SEC-2/3: an org drive's event is that org's content, whoever created or attends it.
   if (event.driveId && !(await checkActorDriveAuthentication(actor, event.driveId)).allowed) return false;
+  // POL-8, and BYOK (ADR 0009 I6): the event's content is its HOME drive's, so that drive's org judges the model (and
+  // refuses a run on the person's own key) even when the event is reached through a drive it was shared into.
+  if (context && event.driveId && !(await driveReadableByModel(context, event.driveId))) return false;
   // A scoped MCP token must have access to at least one of the event's drives
   // (home drive + any shared drives). Check all drives so tokens scoped to a
   // shared drive can still reach the event.

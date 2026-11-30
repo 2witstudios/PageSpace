@@ -92,9 +92,14 @@ function run(overrides: Overrides = {}) {
   });
 }
 
+
+/** What an authorization came to: `issued`, else the refusal's reason. */
+const verdictOutcome = (verdict: { ok: true } | { ok: false; reason: string }): string => (verdict.ok ? 'issued' : verdict.reason);
+
 describe('authorizeInference', () => {
   it('given the person in a live session and their own model key, should issue an inference-executor grant naming no agent page, by policy', () => {
     const actual = run();
+    expect(verdictOutcome(actual)).toBe('issued');
     expect(actual.ok && { aud: actual.grant.aud, agentPageId: actual.grant.agentPageId, approvalId: actual.grant.approvalId, op: actual.grant.operation, delegationId: actual.grant.delegationId, resources: actual.canonical.resources }).toEqual({
       aud: 'inference-executor',
       agentPageId: null,
@@ -108,11 +113,11 @@ describe('authorizeInference', () => {
   it('given an unattended run with the inference delegation, should carry the delegation; without one, should issue nothing', () => {
     const delegated = run({ sessionId: null, delegation });
     const none = run({ sessionId: null });
-    expect([delegated.ok && delegated.grant.delegationId, none.ok ? 'issued' : none.reason]).toEqual(['del_1', 'account_unavailable']);
+    expect([delegated.ok && delegated.grant.delegationId, verdictOutcome(none)]).toEqual(['del_1', 'account_unavailable']);
   });
 
   it('given someone else running the call, should be unavailable exactly as a missing key', () => {
-    expect([run({ actingHumanUserId: 'user_other' as UserId }), run({ account: null })].map((verdict) => (verdict.ok ? 'issued' : verdict.reason))).toEqual(['account_unavailable', 'account_unavailable']);
+    expect([run({ actingHumanUserId: 'user_other' as UserId }), run({ account: null })].map((verdict) => verdictOutcome(verdict))).toEqual(['account_unavailable', 'account_unavailable']);
   });
 
   it('given an ordinary api_key account, a revoked model key or a not-yet-stored one, should refuse', () => {
@@ -120,23 +125,23 @@ describe('authorizeInference', () => {
       run({ account: { ...modelKey, providerSlug: null } as AgentAccountRecord }),
       run({ account: { ...modelKey, status: 'revoked' } as AgentAccountRecord }),
       run({ account: { ...modelKey, credentialVersion: 0 } as AgentAccountRecord }),
-    ].map((verdict) => (verdict.ok ? 'issued' : verdict.reason));
+    ].map((verdict) => verdictOutcome(verdict));
     expect(actual).toEqual(['account_unavailable', 'account_unavailable', 'not_provisioned']);
   });
 
   it('given a model key whose stored origin is not OpenRouter, should refuse the destination', () => {
     const actual = run({ account: { ...modelKey, allowedOrigins: ['https://evil.example'] } as AgentAccountRecord });
-    expect(actual.ok ? 'issued' : actual.reason).toBe('destination_denied');
+    expect(verdictOutcome(actual)).toBe('destination_denied');
   });
 
   it('given the hourly ceiling reached, should refuse with limits_exceeded rather than ask anyone', () => {
     const actual = run({ usage: { usesThisHour: 1200, bytesOutThisHour: 0, concurrent: 0 } });
-    expect(actual.ok ? 'issued' : actual.reason).toBe('limits_exceeded');
+    expect(verdictOutcome(actual)).toBe('limits_exceeded');
   });
 
   it('given a body that is not a model call, should refuse the request', () => {
     const actual = run({ body: '{"messages":[]}' });
-    expect(actual.ok ? 'issued' : actual.reason).toBe('request_refused');
+    expect(verdictOutcome(actual)).toBe('request_refused');
   });
 });
 
@@ -157,6 +162,6 @@ describe('authorize (http_request) on a model key', () => {
       ttlMs: 60_000,
       hash: sha3,
     });
-    expect(actual.ok ? 'issued' : actual.reason).toBe('kind_not_supported');
+    expect(verdictOutcome(actual)).toBe('kind_not_supported');
   });
 });

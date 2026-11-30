@@ -448,6 +448,7 @@ function buildMentionerContext(
   conversationId: string,
   locationContext: ToolExecutionContext['locationContext'],
   creditSpend?: ToolExecutionContext['creditSpend'],
+  gatedKeySource?: ToolExecutionContext['gatedKeySource'],
 ): ToolExecutionContext {
   return {
     userId: params.sender.userId,
@@ -457,6 +458,8 @@ function buildMentionerContext(
     requestOrigin: 'user',
     agentCallDepth: 0,
     ...(creditSpend ? { creditSpend } : {}),
+    // BYOK (ADR 0009): the key the reply's gate decided (and judged its command pages for); ask_agent keeps it.
+    ...(gatedKeySource ? { gatedKeySource } : {}),
   } as ToolExecutionContext;
 }
 
@@ -768,7 +771,7 @@ export async function triggerMentionedAgentResponses(
           const hold = await acquireMentionCreditHold({
             userId: params.sender.userId,
             driveId: params.driveId,
-            keyScope: { provider: agent.runModel.provider, agentDriveId: agent.driveId ?? null, conversationId: mentionConversationId },
+            keyScope: { provider: agent.runModel.provider, agentId: agent.id, agentDriveId: agent.driveId ?? null, conversationId: mentionConversationId },
           });
           if (!hold.allowed) {
             channelMentionLogger.warn('Mentioned agent skipped (credit gate denied)', {
@@ -804,7 +807,7 @@ export async function triggerMentionedAgentResponses(
               {
                 toolCallId: `channel-mention-ask-${params.sourceMessageId}-${agent.id}`,
                 messages: [],
-                experimental_context: buildMentionerContext(params, mentionConversationId, locationContext, hold.creditSpend),
+                experimental_context: buildMentionerContext(params, mentionConversationId, locationContext, hold.creditSpend, hold.keySource),
               }
             );
           } finally {

@@ -82,6 +82,12 @@ export const agentDispatchPayloadSchema = z.object({
     authenticatedAtMs: z.number().int().nonnegative(),
     assurance: z.enum(['single_factor', 'user_verified_passkey']),
   }).nullable(),
+  /**
+   * BYOK (ADR 0009): whose key the DISPATCHING model run is on. The worker's turn keeps it: on PageSpace's key it
+   * stays there (the message may carry an org's content); on the person's own key it must run there too, or it is
+   * refused (its answer would carry content back). Absent from an older signer: the turn decides on its own.
+   */
+  callerKeySource: z.enum(['managed', 'user_key']).optional(),
 });
 
 export type AgentDispatchPayload = z.infer<typeof agentDispatchPayloadSchema>;

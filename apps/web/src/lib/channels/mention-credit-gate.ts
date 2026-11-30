@@ -9,6 +9,7 @@ import { personTriggeredSpend } from '@pagespace/lib/billing/spend-target';
 import type { ToolExecutionContext } from '@/lib/ai/core/types';
 import { creditDeniedError } from '@/lib/workflows/workflow-credit-gate';
 import { resolveModelKeySource, type ModelKeySource } from '@/lib/ai/core/model-key-source';
+import { getAgentContextDrives } from '@pagespace/lib/services/drive-agent-service';
 import { BYOK_UNAVAILABLE_MESSAGE } from '@/lib/ai/core/byok-responses';
 
 type MentionCreditSpend = NonNullable<ToolExecutionContext['creditSpend']>;
@@ -42,7 +43,7 @@ export async function acquireMentionCreditHold(input: {
    * ask_agent's provider factory decides on. On the sender's own OpenRouter key the reply reserves nothing
    * (ask_agent then takes no hold of its own either, and never charges). Absent: gated as before.
    */
-  keyScope?: { provider: string; agentDriveId?: string | null; conversationId?: string | null };
+  keyScope?: { provider: string; agentId?: string; agentDriveId?: string | null; conversationId?: string | null };
 }): Promise<MentionCreditHold> {
   // A mention outside any drive has no drive wallet, and a person-less reply never falls
   // back to a person: nothing to spend, so nothing runs.
@@ -54,7 +55,11 @@ export async function acquireMentionCreditHold(input: {
       userId: input.userId,
       provider: input.keyScope.provider,
       driveId: input.driveId,
-      contentDriveIds: input.keyScope.agentDriveId ? [input.keyScope.agentDriveId] : [],
+      // The agent's home drive and the context drives whose prompts ask_agent injects: the reply's whole content scope.
+      contentDriveIds: [
+        ...(input.keyScope.agentDriveId ? [input.keyScope.agentDriveId] : []),
+        ...(input.keyScope.agentId ? (await getAgentContextDrives(input.keyScope.agentId)).map((drive) => drive.driveId) : []),
+      ],
       conversationId: input.keyScope.conversationId ?? null,
     });
     if (keyDecision.source === 'refused') return { allowed: false, error: BYOK_UNAVAILABLE_MESSAGE };

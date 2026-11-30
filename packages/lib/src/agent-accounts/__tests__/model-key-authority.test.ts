@@ -54,6 +54,11 @@ function harness() {
   let revokeDown = false;
   /** What OpenRouter answers the key check; null = the check cannot run. */
   let keyCheckStatus: number | null = null;
+  /** The held lock's loss signal, and whether the next put loses it (its connection dies mid-store). */
+  let heldLock: AbortController | null = null;
+  let loseLockOnPut = false;
+  /** How the next put fails, if it does: `definite` stored nothing, `uncertain` may have. */
+  let putFailure: 'definite' | 'uncertain' | null = null;
   const revoked: string[] = [];
   const deleted: string[] = [];
 
@@ -122,6 +127,8 @@ function harness() {
       const waiting = putGate;
       putGate = null;
       if (waiting !== null) await waiting.opened;
+      if (loseLockOnPut) heldLock?.abort(new Error('lock connection died'));
+      if (putFailure !== null) return { ok: false, reason: putFailure === 'definite' ? 'kind_mismatch' : 'plane_unavailable' } as never;
       return { ok: true, version: 1 } as never;
     },
     revoke: async ({ ref }) => {
@@ -141,8 +148,9 @@ function harness() {
   const lockAccount: AccountAuthorityDeps['lockAccount'] = async (key, fn) => {
     if (held.has(key)) return { acquired: false };
     held.add(key);
+    heldLock = new AbortController();
     try {
-      return { acquired: true, result: await fn() };
+      return { acquired: true, result: await fn(heldLock.signal) };
     } finally {
       held.delete(key);
     }
@@ -176,6 +184,12 @@ function harness() {
     },
     setKeyCheckStatus: (status: number | null) => {
       keyCheckStatus = status;
+    },
+    loseLockOnNextPut: () => {
+      loseLockOnPut = true;
+    },
+    failPuts: (how: 'definite' | 'uncertain') => {
+      putFailure = how;
     },
   };
 }
@@ -214,9 +228,7 @@ describe('setModelKey / removeModelKey', () => {
     const h = harness();
     const first = await h.authority.setModelKey({ actor, apiKey: keyA });
     const second = await h.authority.setModelKey({ actor, apiKey: keyB });
-    const firstId = first.ok ? first.account?.id : null;
-    const secondId = second.ok ? second.account?.id : null;
-    expect({ revoked: h.revoked, active: h.active() }).toEqual({ revoked: [firstId], active: [secondId] });
+    expect({ revoked: h.revoked, active: h.active(), saved: [first.ok, second.ok] }).toEqual({ revoked: ['acct_1'], active: ['acct_2'], saved: [true, true] });
   });
 
   it('given a key a crashed save stranded at credentialVersion 0, should erase it on removal', async () => {
@@ -238,14 +250,20 @@ describe('setModelKey / removeModelKey', () => {
     expect({ removed, deleted: h.deleted, status: h.rows.get('acct_stranded')?.status }).toEqual({ removed: { ok: true, account: null }, deleted: ['acct_stranded'], status: 'revoked' });
   });
 
+  it('given the lock lost while the key was being stored (a removal may have run since), should never activate the key', async () => {
+    const h = harness();
+    h.loseLockOnNextPut();
+    const saved = await h.authority.setModelKey({ actor, apiKey: keyA });
+    expect({ saved, active: h.active() }).toEqual({ saved: { ok: false, reason: 'conflict' }, active: [] });
+  });
+
   it('given a key OpenRouter rejects that the plane cannot revoke right now, should still never make it the person\'s key', async () => {
     const h = harness();
     const first = await h.authority.setModelKey({ actor, apiKey: keyA });
     h.setKeyCheckStatus(401);
     h.setRevokeDown(true);
     const rejected = await h.authority.setModelKey({ actor, apiKey: keyB });
-    const firstId = first.ok ? first.account?.id : null;
-    expect({ rejected: rejected.ok ? 'ok' : rejected.reason, active: h.active() }).toEqual({ rejected: 'key_rejected', active: [firstId] });
+    expect({ rejected, active: h.active() }).toEqual({ rejected: { ok: false, reason: 'key_rejected' }, active: [(first as Extract<typeof first, { ok: true }>).account?.id] });
   });
 
   it('given a previous key the plane cannot revoke, should report the new key stored and the previous one still active, and retire it on the next removal', async () => {
@@ -256,19 +274,59 @@ describe('setModelKey / removeModelKey', () => {
     const activeAfter = h.active();
     h.setRevokeDown(false);
     const removed = await h.authority.removeModelKey({ actor });
-    const firstId = first.ok ? first.account?.id : null;
     expect({
-      second: second.ok ? 'ok' : second.reason,
-      newKeyNamed: !second.ok && second.reason === 'previous_key_active' ? second.account.id : null,
+      first: first.ok,
+      second,
       activeAfter,
       removed,
       activeAtEnd: h.active(),
     }).toEqual({
-      second: 'previous_key_active',
-      newKeyNamed: 'acct_2',
-      activeAfter: [firstId, 'acct_2'],
+      first: true,
+      second: { ok: false, reason: 'previous_key_active', account: expect.objectContaining({ id: 'acct_2' }), verified: false },
+      activeAfter: ['acct_1', 'acct_2'],
       removed: { ok: true, account: null },
       activeAtEnd: [],
     });
   });
+
+  it('given a value that is not an OpenRouter key, should refuse it before touching the plane', async () => {
+    const h = harness();
+    expect([await h.authority.setModelKey({ actor, apiKey: 'not-a-key' }), h.active()]).toEqual([{ ok: false, reason: 'key_invalid' }, []]);
+  });
+
+  it('given the plane refusing to store the key, should report why and leave nothing active (a definite refusal stores nothing; an uncertain one keeps no usable row)', async () => {
+    const definite = harness();
+    definite.failPuts('definite');
+    const refused = await definite.authority.setModelKey({ actor, apiKey: keyA });
+    const uncertain = harness();
+    uncertain.failPuts('uncertain');
+    const unsure = await uncertain.authority.setModelKey({ actor, apiKey: keyA });
+    expect([refused, definite.rows.size, unsure, uncertain.active()]).toEqual([{ ok: false, reason: 'store_refused' }, 0, { ok: false, reason: 'plane_unavailable' }, []]);
+  });
+
+  it('given OpenRouter accepting the key at the check, should report it verified', async () => {
+    const h = harness();
+    h.setKeyCheckStatus(200);
+    const saved = await h.authority.setModelKey({ actor, apiKey: keyA });
+    expect(saved).toMatchObject({ ok: true, verified: true });
+  });
+
+  it('given a removal the plane cannot carry out, should report the plane unavailable and keep the key listed', async () => {
+    const h = harness();
+    await h.authority.setModelKey({ actor, apiKey: keyA });
+    h.setRevokeDown(true);
+    const removed = await h.authority.removeModelKey({ actor });
+    expect([removed, h.active().length]).toEqual([{ ok: false, reason: 'plane_unavailable' }, 1]);
+  });
+
+  it('given a model call with no key, or one the plane cannot carry, should say which without sending anything else', async () => {
+    const h = harness();
+    const caller = { userId: HUMAN, sessionId: 'sess_1' as never, conversationId: 'conv_1' as never, runId: 'run_1' as never };
+    const body = JSON.stringify({ model: 'openai/gpt-5.5', messages: [] });
+    const none = await h.authority.requestInference({ caller, body });
+    await h.authority.setModelKey({ actor, apiKey: keyA });
+    const down = await h.authority.requestInference({ caller, body });
+    expect([none, down]).toEqual([{ ok: false, reason: 'no_model_key' }, { ok: false, reason: 'plane_unavailable' }]);
+  });
 });
+

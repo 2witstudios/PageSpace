@@ -512,6 +512,9 @@ export const EXCLUDED_TABLES: Readonly<Record<string, string>> = {
     'agent_workspace_node_revs',
     'ai_pending_abort_intents',
     'conversation_compactions',
+    // BYOK (ADR 0009): a conversation ran on PageSpace's key — a routing mark derived from the subject's AI usage,
+    // which is exported under `aiUsage`.
+    'model_key_managed_conversations',
     'user_page_views',
     'message_drafts',
   ),

@@ -22,7 +22,7 @@ import { getDrivePolicies, getOrgPolicies } from '@pagespace/lib/organizations/p
 import { modelDecision } from '@pagespace/lib/organizations/org-action-decisions';
 import { randomUUID } from 'node:crypto';
 import { getManagedProviderKey } from './ai-utils';
-import { resolveModelKeySource, type ModelKeyDecision, type ModelKeySource } from './model-key-source';
+import { markManagedConversation, resolveModelKeySource, type ModelKeyDecision, type ModelKeySource } from './model-key-source';
 import { createPlaneInferenceFetch } from './plane-inference-fetch';
 import { BYOK_UNAVAILABLE_MESSAGE } from './byok-responses';
 import { getBackendProvider } from './provider-backend';
@@ -216,6 +216,10 @@ export async function createAIProvider(
       conversationId: options.modelCall?.conversationId ?? null,
     }));
   if (keyDecision.source === 'refused') return byokUnavailable();
+  // I10: a managed call marks its conversation BEFORE it runs, so no content it produces is ever saved unmarked.
+  if (keyDecision.source === 'managed') {
+    await markManagedConversation({ userId, conversationId: options.modelCall?.conversationId, byokActive: keyDecision.byokActive });
+  }
   // A gate that decided on the person's key decided it for OpenRouter. Should the pair that runs not be OpenRouter
   // (the saved selection changed between the two reads), that decision does not hold: a call on PageSpace's key
   // must never be recorded as the person's (it would be neither held nor charged), so it is refused, not run.

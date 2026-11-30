@@ -31,6 +31,7 @@
  * across the hop on a value no caller can forge.
  */
 
+import { conversationRanOnManagedKey } from '@/lib/ai/core/model-key-source';
 import { createId } from '@paralleldrive/cuid2';
 import { db } from '@pagespace/db/db';
 import { and, eq, inArray, isNotNull, ne, desc } from '@pagespace/db/operators';
@@ -215,6 +216,8 @@ export async function dispatchThroughChatPipeline(input: {
   depth: number;
   wait: boolean;
   scope: { allowedDriveIds: string[]; mcpTokenId?: string };
+  /** BYOK (ADR 0009): the key the dispatching run is on, signed into the hop so the worker's turn keeps it. */
+  callerKeySource?: 'managed' | 'user_key';
 }): Promise<DispatchOutcome> {
   const base = resolveSelfBaseUrl();
   if (!base) {
@@ -250,6 +253,7 @@ export async function dispatchThroughChatPipeline(input: {
     text: input.input,
     // The worker opens org drives exactly as far as the dispatching credential could.
     authentication: derivedCredentialEvidence(input.actor),
+    ...(input.callerKeySource ? { callerKeySource: input.callerKeySource } : {}),
   });
 
   const requestHeaders: Record<string, string> = {
@@ -1314,6 +1318,8 @@ export function buildSessionToolsDeps(): SessionToolsDeps {
     dispatch: dispatchThroughChatPipeline,
 
     readTranscript: readSessionTranscript,
+
+    conversationRanOnManagedKey,
 
     killWorker: async ({ conversationId, streamOwnerId, actingUserId }) => {
       // Abort as the STREAM'S OWNER, not the caller.

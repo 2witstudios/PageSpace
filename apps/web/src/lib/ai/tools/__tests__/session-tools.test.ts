@@ -371,6 +371,13 @@ describe('send_session', () => {
     );
   });
 
+  it('BYOK (ADR 0009) should carry the key the calling run is on, so the worker\'s turn keeps it', async () => {
+    const deps = makeDeps();
+    const tools = createSessionTools(deps);
+    await run(tools.send_session, { sessionId: 's1', input: 'continue' }, contextOptions({ modelKeySource: 'managed' }));
+    expect(deps.dispatch).toHaveBeenCalledWith(expect.objectContaining({ conversationId: 's1', callerKeySource: 'managed' }));
+  });
+
   it('given a caller at the depth cap, should refuse the send too — a send IS a dispatch', async () => {
     const deps = makeDeps();
     const tools = createSessionTools(deps);
@@ -750,6 +757,16 @@ describe('read_session', () => {
     expect(result.untrusted).toBe(UNTRUSTED_TRANSCRIPT_NOTE);
     expect(result.messages[1].content).toContain('[truncated');
     expect(result.messages[1].pending).toBe(true);
+  });
+
+  it('BYOK (ADR 0009) given a caller on the person\'s own key and a session that ran on PageSpace\'s key, should refuse the transcript; one that never did, should return it', async () => {
+    const ranManaged = vi.fn(async (conversationId: string) => conversationId === 's1');
+    const deps = makeDeps({ conversationRanOnManagedKey: ranManaged, readTranscript: vi.fn(async () => [{ role: 'user' as const, content: 'hi', at: new Date('2026-07-28T00:00:00Z') }]) });
+    const tools = createSessionTools(deps);
+    const refused = (await run(tools.read_session, { sessionId: 's1' }, contextOptions({ modelKeySource: 'user_key' }))) as { success: boolean };
+    ranManaged.mockResolvedValue(false);
+    const allowed = (await run(tools.read_session, { sessionId: 's1' }, contextOptions({ modelKeySource: 'user_key' }))) as { success: boolean };
+    expect([refused.success, allowed.success]).toEqual([false, true]);
   });
 
   it('given an empty transcript, should answer it as a real (empty) answer', async () => {

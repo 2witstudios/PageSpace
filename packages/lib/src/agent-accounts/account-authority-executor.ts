@@ -303,7 +303,8 @@ export type AccountAuthorityDeps = {
    */
   /** The origins each provider's accounts may be pinned to (default: Google's APIs); an edit never adds another. */
   readonly providerOrigins?: Readonly<Record<string, readonly string[]>>;
-  readonly lockAccount: <T>(accountId: string, fn: () => Promise<T>) => Promise<{ readonly acquired: true; readonly result: T } | { readonly acquired: false }>;
+  /** `fn` gets the lock's loss signal: aborted once exclusion is gone (its connection died), for steps that need it. */
+  readonly lockAccount: <T>(accountId: string, fn: (lockLost?: AbortSignal) => Promise<T>) => Promise<{ readonly acquired: true; readonly result: T } | { readonly acquired: false }>;
   /** SHA3-256. */
   readonly hash: HashBytes;
   /** SHA-256 (an SSH command's body digest); defaults to node:crypto. */
@@ -514,7 +515,7 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
    * its activation retired nothing and reported success, then the save activated the removed key; two saves
    * could each leave a key active. A change that finds the lock held is `conflict` and changes nothing.
    */
-  async function lockModelKey(userId: string, fn: () => Promise<ModelKeyChangeResult>): Promise<ModelKeyChangeResult> {
+  async function lockModelKey(userId: string, fn: (lockLost?: AbortSignal) => Promise<ModelKeyChangeResult>): Promise<ModelKeyChangeResult> {
     const locked = await deps.lockAccount(`model-key:user:${userId}`, fn);
     return locked.acquired ? locked.result : { ok: false, reason: 'conflict' };
   }
@@ -574,7 +575,7 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
   }
 
   /** `setModelKey` under the person's model-key lock: store, activate and check the new key, then retire the ones it supersedes. */
-  async function storeModelKey(userId: UserId, apiKey: string): Promise<ModelKeyChangeResult> {
+  async function storeModelKey(userId: UserId, apiKey: string, lockLost?: AbortSignal): Promise<ModelKeyChangeResult> {
     const previous = await modelKeyRows(userId);
     const ownerRef: AccountOwnerRef = { kind: 'user', userId };
     const tenantId = deriveTenantId({ owner: ownerRef });
@@ -599,6 +600,12 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
       if (definite) await deps.accounts.remove(row.id);
       else await deps.accounts.markRevoked({ id: row.id, at: deps.now() });
       return { ok: false, reason: definite ? 'store_refused' : 'plane_unavailable' };
+    }
+    // Exclusion is gone (the lock's connection died while the key was being stored): a removal may have run since, so
+    // the key is never activated. It is revoked here, and the person saves again.
+    if (lockLost?.aborted) {
+      await deps.accounts.markRevoked({ id: row.id, at: deps.now() });
+      return { ok: false, reason: 'conflict' };
     }
     await deps.accounts.setCredentialVersion({ id: row.id, version: put.version });
     // The person's standing consent for their unattended runs (workflows, crons, agent-to-agent): model calls only, on OpenRouter only.
@@ -635,7 +642,7 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
       const input = decideModelKeyInput({ apiKey });
       if (!input.ok) return input;
       const userId = actor.userId as UserId;
-      return lockModelKey(userId, () => storeModelKey(userId, input.apiKey));
+      return lockModelKey(userId, (lockLost) => storeModelKey(userId, input.apiKey, lockLost));
     },
 
     async removeModelKey({ actor }) {

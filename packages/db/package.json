@@ -67,6 +67,10 @@
       "types": "./dist/schema/feature-flags.d.ts",
       "default": "./dist/schema/feature-flags.js"
     },
+    "./schema/model-key-history": {
+      "types": "./dist/schema/model-key-history.d.ts",
+      "default": "./dist/schema/model-key-history.js"
+    },
     "./schema/agent-account-grant-nonces": {
       "types": "./dist/schema/agent-account-grant-nonces.d.ts",
       "default": "./dist/schema/agent-account-grant-nonces.js"

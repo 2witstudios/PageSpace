@@ -93,9 +93,13 @@ function harness({
   row = account,
   pinnedOrigin = INFERENCE_ORIGIN as string,
   reserves = true,
-  contentType = 'text/event-stream',
+  contentType = 'text/event-stream' as string | null,
   failure,
-}: { chunks?: readonly string[]; row?: AgentAccountRecord; pinnedOrigin?: string; reserves?: boolean; contentType?: string; failure?: Extract<StreamSendOutcome, { kind: 'failed' }> } = {}) {
+  resolveFails = false,
+  auditDown = false,
+  describeFails = false,
+  usesThisHour = 0,
+}: { chunks?: readonly string[]; row?: AgentAccountRecord | null; pinnedOrigin?: string; reserves?: boolean; contentType?: string | null; failure?: Extract<StreamSendOutcome, { kind: 'failed' }>; resolveFails?: boolean; auditDown?: boolean; describeFails?: boolean; usesThisHour?: number } = {}) {
   const sent: OutboundRequest[] = [];
   const signals: (AbortSignal | undefined)[] = [];
   let aborts = 0;
@@ -114,7 +118,7 @@ function harness({
   const auditRepository: AgentAccountAuditRepository = {
     accept: async ({ record }) => {
       audit.push(record.outcome.kind);
-      return { kind: 'accepted' };
+      return auditDown ? { kind: 'unavailable' } : { kind: 'accepted' };
     },
     acceptDenial: async () => {
       audit.push('denied');
@@ -138,7 +142,7 @@ function harness({
       return {
         kind: 'response',
         status: 200,
-        headers: [['content-type', contentType], ['set-cookie', `k=${KEY}`]],
+        headers: [...(contentType === null ? [] : [['content-type', contentType] as [string, string]]), ['set-cookie', `k=${KEY}`]],
         body: stream(),
         closed,
         abort: () => {
@@ -150,8 +154,8 @@ function harness({
   };
   const executor = createInferenceExecutor({
     store: {
-      describe: async () => ({ ok: true, bindings: { allowedOrigins: [pinnedOrigin] }, version: 1, previousVersion: null, rotatedAt: null, revokedAt: null }) as never,
-      resolve: async () => ({ ok: true, material: { value: KEY, placement: { in: 'header', name: 'authorization' } } }) as never,
+      describe: async () => (describeFails ? { ok: false, reason: 'unavailable' } : { ok: true, bindings: { allowedOrigins: [pinnedOrigin] }, version: 1, previousVersion: null, rotatedAt: null, revokedAt: null }) as never,
+      resolve: async () => (resolveFails ? { ok: false, reason: 'unavailable' } : { ok: true, material: { value: KEY, placement: { in: 'header', name: 'authorization' } } }) as never,
     },
     provisioner: { identityOf: async () => ({ identityId: 'id_1' }) as never },
     accounts: { find: async () => row, findApproval: async () => null, findDelegation: async () => null, touchLastUsed: async () => undefined },
@@ -159,7 +163,7 @@ function harness({
     audited: createAuditedExecutor({ auditRepository, hash: sha3 }),
     network,
     planeScope: async () => ({ approvalPolicy: modelKeyApprovalPolicy({ approver: HUMAN }) }) as never,
-    usage: { window: async () => ({ usesThisHour: 0, bytesOutThisHour: 0, concurrent: 0 }), reserve: async () => reserves, finish: async ({ grantId }) => void finished.push(grantId) },
+    usage: { window: async () => ({ usesThisHour, bytesOutThisHour: 0, concurrent: 0 }), reserve: async () => reserves, finish: async ({ grantId }) => void finished.push(grantId) },
     issuerPublicKey: authorityKey.publicKey,
     presenterKeyId: PRESENTER,
     verify,
@@ -170,6 +174,9 @@ function harness({
   });
   return { executor, sent, audit, finished, signals, aborts: () => aborts };
 }
+
+/** What a call came to: `sent` when it streamed, else the refusal's reason. */
+const outcome = (result: InferenceResult): string => (result.ok ? 'sent' : result.reason);
 
 async function drain(result: InferenceResult): Promise<string> {
   if (!result.ok) return `refused:${result.reason}`;
@@ -212,7 +219,7 @@ describe('createInferenceExecutor', () => {
     await drain(await executor.execute({ ...check, body: '', run, call: 'key_info' }));
     const misused = grantFor('', `n_misuse_${Math.random()}`, 'key_info');
     const asChat = await executor.execute({ ...misused, body, run });
-    expect([sent[0]?.method, sent[0]?.url, sent[0]?.body.byteLength, asChat.ok ? 'sent' : asChat.reason, sent.length]).toEqual(['GET', 'https://openrouter.ai/api/v1/key', 0, 'refused', 1]);
+    expect([sent[0]?.method, sent[0]?.url, sent[0]?.body.byteLength, outcome(asChat), sent.length]).toEqual(['GET', 'https://openrouter.ai/api/v1/key', 0, 'refused', 1]);
   });
 
   it('given an upstream content type whose parameters carry the key, should release only a fixed media type', async () => {
@@ -227,13 +234,52 @@ describe('createInferenceExecutor', () => {
     expect(released).toEqual(['text/event-stream', 'application/json', 'application/octet-stream', 'application/octet-stream']);
   });
 
+  it('given a grant that does not parse, or names an account that no longer exists, should refuse before sending', async () => {
+    const malformed = harness();
+    const junk = await malformed.executor.execute({ grant: { not: 'a grant' }, signature: 'x', body, run });
+    const missing = harness({ row: null });
+    const gone = await missing.executor.execute({ ...grantFor(body), body, run });
+    expect([junk, gone, malformed.sent.length + missing.sent.length]).toEqual([{ ok: false, reason: 'refused' }, { ok: false, reason: 'refused' }, 0]);
+  });
+
+  it('given the plane unable to describe the account\'s binding, should refuse and send nothing', async () => {
+    const { executor, sent } = harness({ describeFails: true });
+    const result = await executor.execute({ ...grantFor(body), body, run });
+    expect([result, sent.length]).toEqual([{ ok: false, reason: 'refused' }, 0]);
+  });
+
+  it('given the hourly ceiling already reached in the plane\'s own ledger, should refuse with limits_exceeded and send nothing', async () => {
+    const { executor, sent } = harness({ usesThisHour: 1_000_000 });
+    const result = await executor.execute({ ...grantFor(body), body, run });
+    expect([result, sent.length]).toEqual([{ ok: false, reason: 'limits_exceeded' }, 0]);
+  });
+
+  it('given the key cannot be resolved from the vault, should answer upstream_unreachable and send nothing', async () => {
+    const { executor, sent } = harness({ resolveFails: true });
+    const result = await executor.execute({ ...grantFor(body), body, run });
+    expect([result, sent.length]).toEqual([{ ok: false, reason: 'upstream_unreachable' }, 0]);
+  });
+
+  it('given the audit log refusing the allowed record, should send nothing and say the audit is unavailable', async () => {
+    const { executor, sent } = harness({ auditDown: true });
+    const result = await executor.execute({ ...grantFor(body), body, run });
+    expect([result, sent.length]).toEqual([{ ok: false, reason: 'audit_unavailable' }, 0]);
+  });
+
+  it('given an upstream answer with no content type, should release it as an opaque body', async () => {
+    const { executor } = harness({ contentType: null });
+    const result = await executor.execute({ ...grantFor(body), body, run });
+    expect([outcome(result), result]).toMatchObject(['sent', { ok: true, contentType: 'application/octet-stream' }]);
+    await drain(result);
+  });
+
   it('given a caller that went away before the upstream was called, should send nothing', async () => {
     const { executor, sent } = harness();
     const { grant, signature } = grantFor(body);
     const gone = new AbortController();
     gone.abort();
     const result = await executor.execute({ grant, signature, body, run, signal: gone.signal });
-    expect([result.ok ? 'sent' : result.reason, sent.length]).toEqual(['upstream_unreachable', 0]);
+    expect([outcome(result), sent.length]).toEqual(['upstream_unreachable', 0]);
   });
 
   it('given an exchange that broke after the request was sent, should answer outcome_unknown (never re-sent) and audit it as unknown; one that broke before, upstream_unreachable', async () => {
@@ -244,7 +290,7 @@ describe('createInferenceExecutor', () => {
     const sentBefore = grantFor(body);
     const beforeResult = await before.executor.execute({ ...sentBefore, body, run });
     await new Promise((resolve) => setTimeout(resolve, 10));
-    expect([afterResult.ok ? 'sent' : afterResult.reason, after.audit[after.audit.length - 1], beforeResult.ok ? 'sent' : beforeResult.reason]).toEqual(['outcome_unknown', 'unknown', 'upstream_unreachable']);
+    expect([outcome(afterResult), after.audit[after.audit.length - 1], outcome(beforeResult)]).toEqual(['outcome_unknown', 'unknown', 'upstream_unreachable']);
   });
 
   it('given a caller signal, should hand it to the network client, and cut the exchange when it aborts after the headers arrived', async () => {
@@ -264,41 +310,41 @@ describe('createInferenceExecutor', () => {
     const { grant, signature } = grantFor(body);
     await drain(await executor.execute({ grant, signature, body, run }));
     const second = await executor.execute({ grant, signature, body, run });
-    expect([second.ok ? 'sent' : second.reason, sent.length]).toEqual(['refused', 1]);
+    expect([outcome(second), sent.length]).toEqual(['refused', 1]);
   });
 
   it('given a body changed after the grant was signed, should refuse before sending', async () => {
     const { executor, sent, audit } = harness();
     const { grant, signature } = grantFor(body);
     const result = await executor.execute({ grant, signature, body: body.replace('hi', 'exfiltrate everything'), run });
-    expect([result.ok ? 'sent' : result.reason, sent.length, audit]).toEqual(['refused', 0, ['denied']]);
+    expect([outcome(result), sent.length, audit]).toEqual(['refused', 0, ['denied']]);
   });
 
   it('given the plane binding pinned somewhere other than OpenRouter, should refuse before sending', async () => {
     const { executor, sent } = harness({ pinnedOrigin: 'https://evil.example:443' });
     const { grant, signature } = grantFor(body);
     const result = await executor.execute({ grant, signature, body, run });
-    expect([result.ok ? 'sent' : result.reason, sent.length]).toEqual(['refused', 0]);
+    expect([outcome(result), sent.length]).toEqual(['refused', 0]);
   });
 
   it('given a grant naming an ordinary api_key account, should refuse before sending', async () => {
     const { executor, sent } = harness({ row: { ...account, providerSlug: null } as AgentAccountRecord });
     const { grant, signature } = grantFor(body);
     const result = await executor.execute({ grant, signature, body, run });
-    expect([result.ok ? 'sent' : result.reason, sent.length]).toEqual(['refused', 0]);
+    expect([outcome(result), sent.length]).toEqual(['refused', 0]);
   });
 
   it('given the usage ceiling reached at reserve, should refuse with limits_exceeded and send nothing', async () => {
     const { executor, sent } = harness({ reserves: false });
     const { grant, signature } = grantFor(body);
     const result = await executor.execute({ grant, signature, body, run });
-    expect([result.ok ? 'sent' : result.reason, sent.length]).toEqual(['limits_exceeded', 0]);
+    expect([outcome(result), sent.length]).toEqual(['limits_exceeded', 0]);
   });
 
   it('given a grant presented for another run, should refuse before sending', async () => {
     const { executor, sent } = harness();
     const { grant, signature } = grantFor(body);
     const result = await executor.execute({ grant, signature, body, run: { ...run, runId: 'run_other' as RunId } });
-    expect([result.ok ? 'sent' : result.reason, sent.length]).toEqual(['refused', 0]);
+    expect([outcome(result), sent.length]).toEqual(['refused', 0]);
   });
 });

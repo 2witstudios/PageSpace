@@ -63,6 +63,15 @@ async function pageDeniedByModelPolicy(context: ModelRunFields, pageId: string):
 }
 
 /**
+ * The same model check for a resource whose content lives in `driveId` but that is reached through another drive (a
+ * calendar event shared into a drive the actor can open): the content's own drive decides, not the drive it was
+ * reached through.
+ */
+export async function driveReadableByModel(context: ModelRunFields, driveId: string): Promise<boolean> {
+  return !(await driveDeniedByModelPolicy(context, driveId));
+}
+
+/**
  * POL-8 for content injected into a run outside a tool call (a command's pages): the same model check the tools
  * get, without the access check the caller has already made.
  */

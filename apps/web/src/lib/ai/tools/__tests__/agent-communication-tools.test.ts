@@ -195,7 +195,8 @@ vi.mock('@/lib/ai/core/user-credit-hold', () => ({ gateUserCall: mockGateUserCal
 const mockReleaseHold = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
 vi.mock('@pagespace/lib/billing/credit-consume', () => ({ releaseHold: mockReleaseHold }));
 
-import { agentCommunicationTools, executeAskAgent, CONSULT_NEEDS_PAGESPACE_KEY } from '../agent-communication-tools';
+import { agentCommunicationTools, executeAskAgent } from '../agent-communication-tools';
+import { BYOK_KEY_MISMATCH_MESSAGE } from '../../core/byok-responses';
 import { toolModelContext } from '../../core/tool-model-context';
 import { db } from '@pagespace/db/db';
 import { canActorViewPage, canActorConsultAgent, isMcpScoped, resolveActingAgentId, filterDriveIdsByAppTokenScope, filterDriveIdsByMcpScope } from '../actor-permissions';
@@ -657,7 +658,7 @@ describe('agent-communication-tools', () => {
           { agentPath: '/test/agent', agentId: 'agent-1', question: 'Test question' },
           { toolCallId: '1', messages: [], experimental_context: { userId: 'user-123', accessActor: credentialActor('user-123', null), ...toolModelContext({ provider: 'openrouter', modelName: 'openai/gpt-5.4-nano', keySource: 'user_key' }) } as ToolExecutionContext },
         );
-        expect([vi.mocked(createAIProvider).mock.calls.at(-1)?.[2]?.keySource, JSON.stringify(result).includes(CONSULT_NEEDS_PAGESPACE_KEY.slice(0, 40)), vi.mocked(AIMonitoring.trackUsage).mock.calls.length]).toEqual([undefined, true, 0]);
+        expect([vi.mocked(createAIProvider).mock.calls.at(-1)?.[2]?.keySource, JSON.stringify(result).includes(BYOK_KEY_MISMATCH_MESSAGE.slice(0, 40)), vi.mocked(AIMonitoring.trackUsage).mock.calls.length]).toEqual([undefined, true, 0]);
       });
 
       it('should set parentAgentId from calling agent location context', async () => {

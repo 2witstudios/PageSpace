@@ -23,6 +23,7 @@ import { messageRepository } from '@/lib/repositories/message-repository';
 import { conversationRepository } from '@/lib/repositories/conversation-repository';
 import { DEFAULT_PROVIDER, DEFAULT_MODEL, AI_PROVIDERS, getModelDisplayName } from '@/lib/ai/core/ai-providers-config';
 import type { ModelKeySource } from '@/lib/ai/core/model-key-source';
+import { BYOK_KEY_MISMATCH_MESSAGE } from '@/lib/ai/core/byok-responses';
 import { buildTimestampSystemPrompt } from '@/lib/ai/core/timestamp-utils';
 import type { ToolExecutionContext } from '@/lib/ai/core/types';
 import { createId } from '@paralleldrive/cuid2';
@@ -53,10 +54,6 @@ const MAX_AGENT_DEPTH = 2;
  * Get configured AI model for agent using the centralized provider factory
  * Handles provider-specific setup and fallbacks
  */
-/** Why a run on the person's own key may not consult an agent that runs on PageSpace's key (ADR 0009 I6). */
-export const CONSULT_NEEDS_PAGESPACE_KEY =
-  'This agent runs on PageSpace\'s key here (an organization governs its content, or its conversation already used PageSpace\'s key), so it cannot answer a conversation that runs on your own OpenRouter key.';
-
 async function getConfiguredModel(
   userId: string,
   agentConfig: { aiProvider?: string | null; aiModel?: string | null; driveId: string },
@@ -107,7 +104,7 @@ async function getConfiguredModel(
   // A caller on the person's own key cannot take an answer made on PageSpace's key: that answer may carry an org's
   // content (the agent's drive, its context drives, its own reads), and it would go back to the person's key.
   if (byok.parentKeySource === 'user_key' && providerResult.keySource !== 'user_key') {
-    throw new Error(CONSULT_NEEDS_PAGESPACE_KEY);
+    throw new Error(BYOK_KEY_MISMATCH_MESSAGE);
   }
 
   // The pro-model gate, for the tier of whoever funds this consult (WAL-8, POL-8): the drive wallet's root owner for a
@@ -689,18 +686,6 @@ export async function executeAskAgent(
         const callingPage = executionContext?.locationContext?.currentPage;
         const sourceAgentId = callingPage?.type === 'AI_CHAT' ? callingPage.id : null;
 
-        // Save user message to database
-        await messageRepository.savePageMessage({
-          messageId: userMessageId,
-          pageId: agentId,
-          conversationId: activeConversationId,
-          userId: userId, // Track which user (via calling agent) asked the question
-          role: 'user',
-          content: userMessageContent,
-          sourceAgentId, // Track which AI agent sent this message (for agent-to-agent communication)
-          uiMessage: userMessage, // Durable parts only — transient presigned image parts are deliberately excluded
-        });
-
         // Add user message to conversation
         messages.push(modelUserMessage);
 
@@ -770,9 +755,23 @@ export async function executeAskAgent(
           billedUserId,
           modelCall: { sessionId: executionContext?.authSessionId ?? null, conversationId: activeConversationId },
           contextDriveIds,
-          parentKeySource: executionContext?.modelKeySource,
+          parentKeySource: executionContext?.modelKeySource ?? executionContext?.gatedKeySource,
         });
         const { model, provider: resolvedProvider, modelName: resolvedModelName } = providerResult;
+
+        // Save the question once the model is built: a consult refused there (an org policy, the plan, or the key the
+        // caller is on) leaves nothing in the conversation, and a managed one has already been marked as such by the
+        // factory, before its question is stored (ADR 0009 I10).
+        await messageRepository.savePageMessage({
+          messageId: userMessageId,
+          pageId: agentId,
+          conversationId: activeConversationId,
+          userId: userId, // Track which user (via calling agent) asked the question
+          role: 'user',
+          content: userMessageContent,
+          sourceAgentId, // Track which AI agent sent this message (for agent-to-agent communication)
+          uiMessage: userMessage, // Durable parts only — transient presigned image parts are deliberately excluded
+        });
         // BYOK: the factory's decision drives the gate and billing below — no hold, no charge on the person's key.
         const askKeySource = providerResult.keySource ?? 'managed';
 

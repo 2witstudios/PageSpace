@@ -30,6 +30,8 @@ import { db } from '@pagespace/db/db';
 import { and, eq, inArray, ne } from '@pagespace/db/operators';
 import { drives } from '@pagespace/db/schema/core';
 import { aiUsageLogs } from '@pagespace/db/schema/monitoring';
+import { modelKeyManagedConversations } from '@pagespace/db/schema/model-key-history';
+import { loggers } from '@pagespace/lib/logging/logger-config';
 import { isOnPrem } from '@pagespace/lib/deployment-mode';
 import { isDriveLead } from '@pagespace/lib/permissions/drive-relationship';
 import { isFeatureEnabled } from '@pagespace/lib/feature-flags/feature-flag-repository';
@@ -40,9 +42,18 @@ import { getBackendProvider } from './provider-backend';
 
 export type ModelKeySource = 'managed' | 'user_key';
 
-export type ModelKeyDecision = { readonly source: ModelKeySource } | { readonly source: 'refused'; readonly reason: 'byok_unavailable' };
+export type ModelKeyDecision =
+  | { readonly source: 'user_key' }
+  /**
+   * `byokActive`: whether the person has their own key switched on — then a managed call in a conversation is marked
+   * (I10), since that conversation could otherwise move to their key later. Absent when the decision did not read it.
+   */
+  | { readonly source: 'managed'; readonly byokActive?: boolean }
+  | { readonly source: 'refused'; readonly reason: 'byok_unavailable' };
 
 const MANAGED: ModelKeyDecision = Object.freeze({ source: 'managed' });
+const MANAGED_NO_OWN_KEY: ModelKeyDecision = Object.freeze({ source: 'managed', byokActive: false });
+const MANAGED_OWN_KEY: ModelKeyDecision = Object.freeze({ source: 'managed', byokActive: true });
 const REFUSED: ModelKeyDecision = Object.freeze({ source: 'refused', reason: 'byok_unavailable' });
 
 export type ModelKeyFacts = {
@@ -63,9 +74,9 @@ export type ModelKeyFacts = {
 };
 
 export function decideModelKeySource(facts: ModelKeyFacts): ModelKeyDecision {
-  if (facts.onPrem || facts.backend !== 'openrouter') return MANAGED;
-  if (facts.flagEnabled === false || !facts.hasModelKey) return MANAGED;
-  if (facts.orgGoverned || facts.fundedByAnother || facts.conversationOnManagedKey) return MANAGED;
+  if (facts.onPrem) return MANAGED_NO_OWN_KEY;
+  if (facts.flagEnabled === false || !facts.hasModelKey) return MANAGED_NO_OWN_KEY;
+  if (facts.backend !== 'openrouter' || facts.orgGoverned || facts.fundedByAnother || facts.conversationOnManagedKey) return MANAGED_OWN_KEY;
   if (facts.flagEnabled === null || !facts.planeConfigured) return REFUSED;
   return { source: 'user_key' };
 }
@@ -100,8 +111,19 @@ async function hasActiveModelKey(userId: string): Promise<boolean> {
   return rows.some((row) => isModelKeyAccount(row) && row.ownerKind === 'user' && row.status === 'active' && row.credentialVersion > 0);
 }
 
-async function conversationHasManagedCall(conversationId: string | null | undefined): Promise<boolean> {
+/**
+ * Whether a conversation ever ran on PageSpace's key (I10): marked before its managed call ran (written by the
+ * provider factory for a person with their own key switched on), or — for a conversation older than the mark, or a
+ * person who had no key then — a managed call in its usage log.
+ */
+export async function conversationRanOnManagedKey(conversationId: string | null | undefined): Promise<boolean> {
   if (typeof conversationId !== 'string' || conversationId.length === 0) return false;
+  const [marked] = await db
+    .select({ conversationId: modelKeyManagedConversations.conversationId })
+    .from(modelKeyManagedConversations)
+    .where(eq(modelKeyManagedConversations.conversationId, conversationId))
+    .limit(1);
+  if (marked !== undefined) return true;
   const [row] = await db
     .select({ id: aiUsageLogs.id })
     .from(aiUsageLogs)
@@ -110,13 +132,39 @@ async function conversationHasManagedCall(conversationId: string | null | undefi
   return row !== undefined;
 }
 
+/**
+ * Mark a conversation as having run on PageSpace's key, BEFORE that call runs, so the mark is durable before any
+ * content it protects is saved (a side question, a later turn, a compaction read it). Only for a person with their
+ * own key switched on: nobody else's conversation can move to a personal key. `byokActive` from the decision spares
+ * the lookup; absent, it is read here. A failed write is logged, and the call still runs: the usage log remains the
+ * record, so only a failure of both would leave the conversation unmarked.
+ */
+export async function markManagedConversation(input: {
+  readonly userId: string;
+  readonly conversationId: string | null | undefined;
+  readonly byokActive?: boolean;
+}): Promise<void> {
+  const { userId, conversationId } = input;
+  if (typeof conversationId !== 'string' || conversationId.length === 0 || input.byokActive === false) return;
+  try {
+    const active = input.byokActive ?? ((await readFlag(userId)) !== false && (await hasActiveModelKey(userId)));
+    if (!active) return;
+    await db.insert(modelKeyManagedConversations).values({ conversationId, userId }).onConflictDoNothing();
+  } catch (error) {
+    loggers.ai.warn('BYOK: could not mark a conversation as run on PageSpace\'s key', { conversationId, error: error instanceof Error ? error.message : String(error) });
+  }
+}
+
 /** Read the facts and decide. Cheap when the flag is off (one indexed read, no account lookup). */
 export async function resolveModelKeySource(scope: ModelKeyCallScope): Promise<ModelKeyDecision> {
   const onPrem = isOnPrem();
   const backend = getBackendProvider(scope.provider);
-  if (onPrem || backend !== 'openrouter') return MANAGED;
+  if (onPrem) return MANAGED_NO_OWN_KEY;
+  // Not OpenRouter: never the person's key, and not worth a read to learn whether they have one (`markManagedConversation`
+  // reads it when it matters).
+  if (backend !== 'openrouter') return MANAGED;
   const flagEnabled = await readFlag(scope.userId);
-  if (flagEnabled === false) return MANAGED;
+  if (flagEnabled === false) return MANAGED_NO_OWN_KEY;
   let hasModelKey: boolean;
   try {
     hasModelKey = await hasActiveModelKey(scope.userId);
@@ -126,7 +174,7 @@ export async function resolveModelKeySource(scope: ModelKeyCallScope): Promise<M
     if (flagEnabled === null) return MANAGED;
     throw error;
   }
-  if (!hasModelKey) return MANAGED;
+  if (!hasModelKey) return MANAGED_NO_OWN_KEY;
 
   const driveIds = uniqueIds([scope.driveId, ...(scope.contentDriveIds ?? [])]);
   const driveRows = driveIds.length === 0 ? [] : await db.select({ id: drives.id, orgId: drives.orgId, ownerId: drives.ownerId }).from(drives).where(inArray(drives.id, driveIds));
@@ -134,7 +182,7 @@ export async function resolveModelKeySource(scope: ModelKeyCallScope): Promise<M
   // A drive that no longer exists has no owner to prove: it is not the person's.
   const callDrive = scope.driveId ? driveRows.find((drive) => drive.id === scope.driveId) : undefined;
   const fundedByAnother = typeof scope.driveId === 'string' && scope.driveId.length > 0 && !(callDrive && isDriveLead(scope.userId, callDrive));
-  const conversationOnManagedKey = orgGoverned || fundedByAnother ? false : await conversationHasManagedCall(scope.conversationId);
+  const conversationOnManagedKey = orgGoverned || fundedByAnother ? false : await conversationRanOnManagedKey(scope.conversationId);
 
   return decideModelKeySource({ onPrem, backend, flagEnabled, hasModelKey, orgGoverned, fundedByAnother, conversationOnManagedKey, planeConfigured: isAgentAccountsConfigured() });
 }

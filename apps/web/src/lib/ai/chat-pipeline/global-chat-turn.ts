@@ -36,7 +36,7 @@ import { UNGATED_TURN_CREDIT, personalTurnTiers, turnCreditAfterGate, type TurnC
 import { writeTurnPreamble } from './turn-preamble';
 import { isMeteringExempt } from '@pagespace/lib/ai/model-defaults';
 import { resolveModelKeySource, type ModelKeyDecision, type ModelKeySource } from '@/lib/ai/core/model-key-source';
-import { createByokUnavailableResponse } from '@/lib/ai/core/byok-responses';
+import { createByokKeyMismatchResponse, createByokUnavailableResponse } from '@/lib/ai/core/byok-responses';
 import { estimateChatHoldCentsForModel } from '@pagespace/lib/monitoring/chat-pricing';
 import { releaseHold } from '@pagespace/lib/billing/credit-consume';
 import { creditGateErrorResponse } from '@/lib/subscription/credit-gate-response';
@@ -140,6 +140,12 @@ export interface GlobalChatTurnContext {
   urlConversationId?: string;
   /** Time-to-first-token instrumentation, started when the request arrived. */
   timer: TurnTimer;
+  /**
+   * BYOK (ADR 0009): set on a dispatched worker's turn — the key its dispatching model run was on. On PageSpace's key
+   * the turn stays there (the message may carry an org's content); on the person's key it must run there too, or it
+   * is refused (its answer goes back to that run).
+   */
+  callerKeySource?: 'managed' | 'user_key';
 }
 
 
@@ -443,8 +449,11 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
       // /help runs no model, so it needs no decision (nor a credential plane).
       assistantKey = isSoloHelpRequest
         ? { source: 'managed' }
-        : await resolveModelKeySource({ userId, provider: gateProvider, driveId: locationContext?.currentDrive?.id ?? null, conversationId });
+        : ctx.callerKeySource === 'managed'
+          ? { source: 'managed' }
+          : await resolveModelKeySource({ userId, provider: gateProvider, driveId: locationContext?.currentDrive?.id ?? null, conversationId });
       if (assistantKey.source === 'refused') return createByokUnavailableResponse();
+      if (ctx.callerKeySource === 'user_key' && !isSoloHelpRequest && assistantKey.source !== 'user_key') return createByokKeyMismatchResponse();
       assistantKeySource = assistantKey.source;
       if (!isMeteringExempt(gateProvider) && assistantKeySource !== 'user_key' && !isSoloHelpRequest) {
         const creditGate = await canConsumeAI(userId, personalTurnTiers(gateUser?.subscriptionTier).gate, {

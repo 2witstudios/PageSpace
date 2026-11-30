@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { createHash } from 'node:crypto';
 import type { UserId } from '../../grant';
-import { canonicalizeInferenceRequest, isModelKeyAccount, MAX_INFERENCE_BODY_BYTES, MODEL_KEY_PROVIDER_SLUG, modelKeyApprovalPolicy } from '../model-key';
+import { canonicalizeInferenceRequest, isModelKeyAccount, MAX_INFERENCE_BODY_BYTES, MODEL_KEY_PROVIDER_SLUG, modelKeyApprovalPolicy, decideModelKeyInput } from '../model-key';
 import { decideApproval } from '../../decide-approval';
 
 const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
@@ -36,8 +36,14 @@ describe('canonicalizeInferenceRequest', () => {
       canonicalizeInferenceRequest({ body: JSON.stringify({ model: '' }), sha256 }),
       canonicalizeInferenceRequest({ body: JSON.stringify({ model: 'a b' }), sha256 }),
       canonicalizeInferenceRequest({ body: JSON.stringify({ model: 'm', pad: 'x'.repeat(MAX_INFERENCE_BODY_BYTES) }), sha256 }),
-    ].map((verdict) => (verdict.ok ? 'ok' : verdict.reason));
-    expect(actual).toEqual(['body_not_json', 'body_not_json', 'model_invalid', 'model_invalid', 'body_too_large']);
+    ];
+    expect(actual).toEqual([
+      { ok: false, reason: 'body_not_json' },
+      { ok: false, reason: 'body_not_json' },
+      { ok: false, reason: 'model_invalid' },
+      { ok: false, reason: 'model_invalid' },
+      { ok: false, reason: 'body_too_large' },
+    ]);
   });
 });
 
@@ -49,7 +55,7 @@ describe('canonicalizeInferenceRequest (key check)', () => {
 
   it('given a body with the key check, should refuse it', () => {
     const actual = canonicalizeInferenceRequest({ body: '{"x":1}', sha256, call: 'key_info' });
-    expect(actual.ok ? 'ok' : actual.reason).toBe('body_not_json');
+    expect(actual).toEqual({ ok: false, reason: 'body_not_json' });
   });
 
   it('given a chat grant presented as a key check, should digest differently', () => {
@@ -90,3 +96,16 @@ describe('isModelKeyAccount', () => {
     expect([isModelKeyAccount({ providerSlug: MODEL_KEY_PROVIDER_SLUG }), isModelKeyAccount({ providerSlug: 'google' }), isModelKeyAccount({ providerSlug: null })]).toEqual([true, false, false]);
   });
 });
+
+describe('decideModelKeyInput', () => {
+  it('given a pasted OpenRouter key with surrounding whitespace, should accept it trimmed', () => {
+    const key = `sk-or-v1-${'a'.repeat(32)}`;
+    expect(decideModelKeyInput({ apiKey: `  ${key}\n` })).toEqual({ ok: true, apiKey: key });
+  });
+
+  it('given anything that is not an OpenRouter key (another vendor\'s, too short, unprintable, not a string), should refuse it as key_invalid', () => {
+    const inputs: unknown[] = [`sk-ant-${'a'.repeat(32)}`, 'sk-or-short', `sk-or-v1-${'a'.repeat(20)}\u0000`, 42, null];
+    expect(inputs.map((apiKey) => decideModelKeyInput({ apiKey }))).toEqual(inputs.map(() => ({ ok: false, reason: 'key_invalid' })));
+  });
+});
+

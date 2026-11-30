@@ -199,5 +199,7 @@ export async function POST(request: Request) {
     // The page surface's strategy selection is the one that resolves a global
     // conversation from its id — the same path dispatch has always targeted.
     surface: 'page-chat',
+    // BYOK (ADR 0009): signed, so a worker keeps the key the dispatching run was on.
+    ...(payload.callerKeySource ? { callerKeySource: payload.callerKeySource } : {}),
   });
 }

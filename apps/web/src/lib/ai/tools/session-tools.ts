@@ -693,7 +693,14 @@ export interface SessionToolsDeps {
      * the process boundary and silently re-widening to full access.
      */
     scope: { allowedDriveIds: string[]; mcpTokenId?: string };
+    /** BYOK (ADR 0009): the key the dispatching model run is on; the worker's turn keeps it. */
+    callerKeySource?: 'managed' | 'user_key';
   }) => Promise<DispatchOutcome>;
+  /**
+   * BYOK (ADR 0009 I10): whether a conversation ever ran on PageSpace's key. A caller on the person's own key may not
+   * read such a transcript (it may hold an org's content). Absent: treated as yes for such a caller (fail closed).
+   */
+  conversationRanOnManagedKey?: (conversationId: string) => Promise<boolean>;
   /** The worker's transcript tail, oldest first, already limited. */
   readTranscript: (input: {
     conversationId: string;
@@ -1040,6 +1047,13 @@ const SPAWN_DENIALS: Record<
   missing_prompt: 'A worker session must be spawned WITH work — pass a non-empty prompt.',
   depth_exceeded: `This conversation is already ${MAX_AGENT_DEPTH} agent-dispatches deep, and a chain may not go deeper. Do the work here, or report back to the agent at the top of the chain.`,
   session_full: `This session already has ${MAX_SESSION_CONVERSATIONS} conversations, its maximum. Reuse an existing worker (send_session) instead of spawning another.`,
+};
+
+/** Why a run on the person's own key may not read a worker's transcript (ADR 0009 I6, I10). */
+const MANAGED_TRANSCRIPT_DENIAL = {
+  success: false as const,
+  error:
+    'This session has run on PageSpace\'s key, so its transcript may hold an organization\'s content. It cannot be read into a conversation that runs on your own OpenRouter key.',
 };
 
 const DEPTH_DENIAL = {
@@ -1684,6 +1698,7 @@ export function createSessionTools(deps: SessionToolsDeps): {
           depth: plan.childDepth,
           wait: wait === true,
           scope: readDispatchScope(context),
+          callerKeySource: context?.modelKeySource,
         });
         if (!dispatched.ok) {
           // The worker EXISTS either way — report the id with the failure so
@@ -1734,6 +1749,7 @@ export function createSessionTools(deps: SessionToolsDeps): {
           depth: readDepth(context) + 1,
           wait: wait === true,
           scope: readDispatchScope(context),
+          callerKeySource: context?.modelKeySource,
         });
         if (!dispatched.ok) return dispatchFailure(dispatched);
 
@@ -1757,8 +1773,13 @@ export function createSessionTools(deps: SessionToolsDeps): {
       execute: async ({ sessionId, tail }, options) => {
         // The wire's `sessionId` IS the worker's conversation id (spec §4).
         const conversationId = sessionId;
-        const opened = await openAddressableSession(readContext(options), conversationId);
+        const context = readContext(options);
+        const opened = await openAddressableSession(context, conversationId);
         if (!opened.ok) return opened.error;
+        // BYOK (ADR 0009): a run on the person's own key never reads a transcript made on PageSpace's key.
+        if (context?.modelKeySource === 'user_key' && (deps.conversationRanOnManagedKey === undefined || (await deps.conversationRanOnManagedKey(conversationId)))) {
+          return MANAGED_TRANSCRIPT_DENIAL;
+        }
 
         const limit = tail ?? DEFAULT_TRANSCRIPT_TAIL;
         const entries = await deps.readTranscript({

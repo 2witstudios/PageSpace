@@ -65,7 +65,8 @@ vi.mock('@pagespace/lib/organizations/policy-reader', () => ({ getDrivePolicies,
 
 // BYOK (ADR 0009): whose key runs is decided in model-key-source (tested there); here it is PageSpace's unless a test says.
 const resolveModelKeySource = vi.hoisted(() => vi.fn(async (_scope: unknown) => ({ source: 'managed' as const })));
-vi.mock('../model-key-source', () => ({ resolveModelKeySource }));
+const markManagedConversation = vi.hoisted(() => vi.fn(async (_input: unknown) => undefined));
+vi.mock('../model-key-source', () => ({ resolveModelKeySource, markManagedConversation }));
 vi.mock('@/lib/agent-accounts/account-authority-client', () => ({ getAccountAuthority: vi.fn(() => null) }));
 
 import { DEFAULT_ORG_POLICIES } from '@pagespace/lib/organizations/policies-core';
@@ -586,6 +587,17 @@ describe('provider-factory', () => {
         keySource: { source: 'user_key' },
       });
       expect(isProviderError(result) ? result.status : 'built').toBe(409);
+    });
+
+    it('given a call on PageSpace\'s key in a conversation, should mark the conversation before the model is built (I10)', async () => {
+      process.env.OPENROUTER_DEFAULT_API_KEY = 'or-key';
+      await createAIProvider('user-123', { selectedProvider: 'anthropic', selectedModel: 'anthropic/claude-sonnet-4.6' }, {
+        user: { currentAiProvider: 'anthropic', currentAiModel: 'anthropic/claude-sonnet-4.6' },
+        driveId: null,
+        keySource: { source: 'managed', byokActive: true },
+        modelCall: { conversationId: 'conv-1' },
+      });
+      expect(markManagedConversation.mock.calls.at(-1)?.[0]).toEqual({ userId: 'user-123', conversationId: 'conv-1', byokActive: true });
     });
 
     it('given content that only the key decision counts, should decide on it with the conversation, without POL-8 judging it', async () => {
