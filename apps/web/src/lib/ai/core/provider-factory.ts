@@ -20,7 +20,13 @@ import { users } from '@pagespace/db/schema/auth';
 import { isOnPrem } from '@pagespace/lib/deployment-mode';
 import { getDrivePolicies, getOrgPolicies } from '@pagespace/lib/organizations/policy-reader';
 import { modelDecision } from '@pagespace/lib/organizations/org-action-decisions';
+import { randomUUID } from 'node:crypto';
 import { getManagedProviderKey } from './ai-utils';
+import { markManagedConversation, resolveModelKeySource, type ModelKeyDecision, type ModelKeySource } from './model-key-source';
+import { createPlaneInferenceFetch } from './plane-inference-fetch';
+import { BYOK_UNAVAILABLE_MESSAGE } from './byok-responses';
+import { getBackendProvider } from './provider-backend';
+import { getAccountAuthority } from '@/lib/agent-accounts/account-authority-client';
 import { AI_PROVIDERS, ONPREM_ALLOWED_PROVIDERS, resolveProviderModel } from './ai-providers-config';
 
 // The local/on-prem providers (ONPREM_ALLOWED_PROVIDERS = ollama/lmstudio/azure_openai)
@@ -57,6 +63,19 @@ export interface ProviderFactoryOptions {
   contentDriveIds?: readonly string[];
   /** Retained provenance of derived input, including sources no longer represented by a current drive. */
   contentOrgIds?: readonly string[];
+  /**
+   * BYOK (ADR 0009): whose key this call runs on, when the caller already decided it (at its credit gate) —
+   * so the gate, the provider and billing act on ONE decision. Omitted: decided here.
+   */
+  keySource?: ModelKeyDecision;
+  /** The run this call belongs to, for the audit of a call on the person's own key. */
+  modelCall?: { readonly sessionId?: string | null; readonly conversationId?: string | null };
+  /**
+   * Content that reaches the model beyond `contentDriveIds`/`contentOrgIds`, counted ONLY by the BYOK key decision
+   * (ADR 0009 I6): an agent's context drives, memory distilled from orgs. POL-8 judges that content where it is read,
+   * so it is not re-judged here.
+   */
+  keyOnlyContent?: { readonly driveIds?: readonly string[]; readonly orgIds?: readonly string[] };
 }
 
 /**
@@ -90,14 +109,44 @@ export interface ProviderResult {
   model: LanguageModel;
   provider: string;
   modelName: string;
+  /** Whose key the call runs on: `user_key` is never billed in credits (ADR 0009). Absent = `managed`. */
+  keySource?: ModelKeySource;
 }
 
 export interface ProviderError {
   error: string;
   status: number;
-  /** Set when an org policy refused the call (POL-8), with the policy's key. */
-  code?: 'org_policy';
+  /** Set when an org policy refused the call (POL-8), with the policy's key; `byok_unavailable` when the person's own key cannot be used (ADR 0009). */
+  code?: 'org_policy' | 'byok_unavailable';
   policy?: string;
+}
+
+function byokUnavailable(): ProviderError {
+  return { error: BYOK_UNAVAILABLE_MESSAGE, status: 503, code: 'byok_unavailable' };
+}
+
+/**
+ * OpenRouter on the person's own key (ADR 0009): no key here at all — the plane-backed fetch turns each request
+ * into a one-use grant the credential plane verifies before it adds the key. Always OpenRouter's real origin:
+ * `OPENROUTER_BASE_URL` (a test stub for PageSpace's key) never applies to a person's key.
+ */
+function userKeyOpenRouter(userId: string, options: Pick<ProviderFactoryOptions, 'modelCall'>) {
+  return createOpenRouter({
+    apiKey: 'held-by-the-credential-plane',
+    fetch: createPlaneInferenceFetch({
+      authority: getAccountAuthority(),
+      context: {
+        userId,
+        sessionId: options.modelCall?.sessionId ?? null,
+        conversationId: options.modelCall?.conversationId ?? `model-call-${randomUUID()}`,
+        runId: randomUUID(),
+      },
+    }),
+  });
+}
+
+function keyDecisionStale(): ProviderError {
+  return { error: 'The model for this request changed while it was starting. Nothing was sent; try again.', status: 409 };
 }
 
 function notConfigured(provider: string): ProviderError {
@@ -154,6 +203,26 @@ export async function createAIProvider(
       status: 403,
     };
   }
+
+  // ADR 0009: one decision about whose key runs, shared with the gate when the caller made it there.
+  const keyDecision =
+    options.keySource ??
+    (await resolveModelKeySource({
+      userId,
+      provider: currentProvider,
+      driveId: options.driveId,
+      contentDriveIds: [...(options.contentDriveIds ?? []), ...(options.keyOnlyContent?.driveIds ?? [])],
+      contentOrgIds: [...(options.contentOrgIds ?? []), ...(options.keyOnlyContent?.orgIds ?? [])],
+      conversationId: options.modelCall?.conversationId ?? null,
+    }));
+  if (keyDecision.source === 'refused') return byokUnavailable();
+  // I10: a managed call marks its conversation BEFORE it runs, so no content it produces is ever saved unmarked.
+  if (keyDecision.source === 'managed') await markManagedConversation(options.modelCall?.conversationId);
+  // A gate that decided on the person's key decided it for OpenRouter. Should the pair that runs not be OpenRouter
+  // (the saved selection changed between the two reads), that decision does not hold: a call on PageSpace's key
+  // must never be recorded as the person's (it would be neither held nor charged), so it is refused, not run.
+  if (keyDecision.source === 'user_key' && getBackendProvider(currentProvider) !== 'openrouter') return keyDecisionStale();
+  const keySource: ModelKeySource = keyDecision.source;
 
   try {
     let model;
@@ -240,13 +309,14 @@ export async function createAIProvider(
       // Every cloud vendor is served through OpenRouter. The model id already
       // carries its vendor prefix (openai/…, anthropic/…) and is forwarded as-is.
       const managed = getManagedProviderKey('openrouter');
-      if (!managed?.apiKey) return notConfigured('OpenRouter');
+      // A person's own key needs no deployment key at all.
+      if (keySource === 'managed' && !managed?.apiKey) return notConfigured('OpenRouter');
       // X-OpenRouter-Cache enables OpenRouter's response cache (default 300s TTL):
       // byte-identical repeat requests are served from cache at $0 with zeroed
       // usage. See timestamp-utils.ts — the system-prompt timestamp is bucketed
       // to the cache window so genuine repeats (regenerate/retry) can HIT.
-      const openrouter = createOpenRouter({
-        apiKey: managed.apiKey,
+      const openrouter = keySource === 'user_key' ? userKeyOpenRouter(userId, options) : createOpenRouter({
+        apiKey: managed?.apiKey,
         // OPENROUTER_BASE_URL lets a non-prod environment (e.g. e2e) redirect the
         // OpenRouter API at a deterministic stub that returns known usage.cost, so
         // billing can be asserted end-to-end. Unset in prod → real OpenRouter.
@@ -281,6 +351,7 @@ export async function createAIProvider(
       model,
       provider: currentProvider,
       modelName: currentModel,
+      keySource,
     };
   } catch (error) {
     console.error('Error creating AI provider:', error);
@@ -333,11 +404,28 @@ function providerOfModelId(modelId: string): string {
  */
 export async function createImageProvider(
   request: { model: string },
-  options: Pick<ProviderFactoryOptions, 'driveId' | 'contentDriveIds' | 'contentOrgIds'>,
-): Promise<{ client: OpenRouterImageClient; provider: string; modelName: string } | ProviderError> {
+  options: Pick<ProviderFactoryOptions, 'driveId' | 'contentDriveIds' | 'contentOrgIds' | 'keySource' | 'modelCall'> & {
+    /** Whose own key may pay for the image (the billed person); absent = PageSpace's key. */
+    readonly userId?: string;
+  },
+): Promise<{ client: OpenRouterImageClient; provider: string; modelName: string; keySource: ModelKeySource } | ProviderError> {
   const provider = providerOfModelId(request.model);
   const refusal = await orgModelRefusal([options.driveId, ...(options.contentDriveIds ?? [])], [{ modelId: request.model, provider }], options.contentOrgIds);
   if (refusal) return refusal;
+  const keyDecision =
+    options.keySource ??
+    (options.userId === undefined
+      ? { source: 'managed' as const }
+      : await resolveModelKeySource({
+          userId: options.userId,
+          provider: 'openrouter',
+          driveId: options.driveId,
+          contentDriveIds: options.contentDriveIds,
+          contentOrgIds: options.contentOrgIds,
+          conversationId: options.modelCall?.conversationId ?? null,
+        }));
+  if (keyDecision.source === 'refused') return byokUnavailable();
+  if (keyDecision.source === 'user_key' && options.userId !== undefined) return { client: userKeyOpenRouter(options.userId, options), provider, modelName: request.model, keySource: 'user_key' };
   const managed = getManagedProviderKey('openrouter');
   if (!managed?.apiKey) return notConfigured('OpenRouter');
   const client = createOpenRouter({
@@ -345,7 +433,7 @@ export async function createImageProvider(
     ...(process.env.OPENROUTER_BASE_URL ? { baseURL: process.env.OPENROUTER_BASE_URL } : {}),
     headers: { 'X-OpenRouter-Cache': 'true' },
   });
-  return { client, provider, modelName: request.model };
+  return { client, provider, modelName: request.model, keySource: 'managed' };
 }
 
 export function createProviderErrorResponse(error: ProviderError): NextResponse {

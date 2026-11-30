@@ -173,6 +173,7 @@ export type ResolvableBy<C extends PresenterChannel> = {
   readonly 'browser-worker': 'session' | 'password';
   readonly 'refresh-worker': 'oauth2';
   readonly 'ssh-executor': 'ssh_key';
+  readonly 'inference-executor': 'api_key';
 }[C];
 
 /** `oauth2` as ordinary executors see it: the access token only, never the refresh token. */
@@ -270,13 +271,18 @@ export type PutInput = {
   readonly consenters: PlaneConsenters;
   /** The write-only credential-ingress identity (ADR 0005 §2.1); any other channel is `identity_refused` at runtime (G1c review). */
   readonly identity: StoreIdentity & { readonly channel: 'ingress' };
+  /**
+   * Asked under the writer lock immediately before a FIRST write reaches the vault; `false` (or a throw) refuses it as
+   * `fenced` with nothing written. A model key's cleanup fence (ADR 0009): the sweep's delete takes the same lock.
+   */
+  readonly admitFirstWrite?: () => Promise<boolean>;
 };
 
 export type PutResult =
   | { readonly ok: true; readonly version: CredentialVersion }
   | {
       readonly ok: false;
-      readonly reason: 'version_conflict' | 'write_unverified' | 'lock_unavailable' | 'store_unavailable' | 'kind_mismatch' | 'consenters_invalid' | 'identity_refused';
+      readonly reason: 'version_conflict' | 'write_unverified' | 'lock_unavailable' | 'store_unavailable' | 'kind_mismatch' | 'consenters_invalid' | 'identity_refused' | 'fenced';
     };
 
 export type ResolveInput<C extends PresenterChannel, K extends ResolvableBy<C> = ResolvableBy<C>> = {

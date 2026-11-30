@@ -14,6 +14,7 @@ import {
 import { isUserDriveMember } from '@pagespace/lib/permissions/permissions';
 import { automationRunOwner } from '@pagespace/lib/permissions/automation-ownership';
 import { canConsumeAI } from '@pagespace/lib/billing/credit-gate';
+import { runsOnOwnKey } from '@/lib/ai/core/model-key-source';
 import { automationSpend } from '@pagespace/lib/billing/spend-target';
 import { creditDeniedError } from '@/lib/workflows/workflow-credit-gate';
 import { WEBHOOK_DAILY_EXPOSURE_CAP_CENTS, CREDIT_HOLD_ESTIMATE_CENTS } from '@pagespace/lib/billing/credit-pricing';
@@ -216,7 +217,10 @@ export async function executePageWebhookTrigger(
         .select({ subscriptionTier: users.subscriptionTier })
         .from(users)
         .where(eq(users.id, ownerId));
-      const gate = await canConsumeAI(
+      // BYOK (ADR 0009): a run on the owner's own OpenRouter key needs no PageSpace credits: no hold.
+      const gate = (await runsOnOwnKey({ userId: ownerId, driveId: workflow.driveId }))
+        ? { allowed: true as const, reason: 'ok' as const, holdId: undefined, walletId: undefined }
+        : await canConsumeAI(
         ownerId,
         toPersonalSubscriptionTier(owner?.subscriptionTier),
         {

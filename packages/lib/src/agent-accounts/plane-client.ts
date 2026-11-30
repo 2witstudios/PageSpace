@@ -45,7 +45,7 @@ import type {
   PlaneUsageBody,
   PlaneUsageResult,
 } from './executor/plane-wire';
-import { PLANE_ROUTES } from './executor/plane-wire';
+import { INFERENCE_UPSTREAM_HEADER, INFERENCE_UPSTREAM_STATUS_HEADER, PLANE_ROUTES, type PlaneInferenceRefusal, type PlaneInferenceStreamBody } from './executor/plane-wire';
 import { z } from 'zod';
 import { PLANE_SIGNATURE_HEADER, signPlaneRequest } from './executor/plane-request-signature';
 import { classifyPlaneCallFailure, type PlaneCallFailure, type PlaneRoute } from './classify-plane-call-failure';
@@ -79,7 +79,19 @@ export type PlaneClient = {
   /** Restore a saved sign-in, sealed to a browser worker's one-time key. */
   readonly browserRestore: (body: PlaneBrowserFillBody) => Promise<BrowserFillResult | PlaneUnavailable>;
   readonly execute: (body: PlaneExecuteBody) => Promise<HttpExecutionResult | PlaneUnavailable>;
+  /**
+   * One model call on a person's own model key (ADR 0009). On success the Response IS OpenRouter's answer —
+   * its status and content type, the body streamed through the plane with the key scrubbed. A refusal or a
+   * plane that could not be reached is a typed reason, never a Response.
+   */
+  readonly inferStream: (body: PlaneInferenceStreamBody, options?: { readonly signal?: AbortSignal }) => Promise<{ readonly ok: true; readonly response: Response } | PlaneInferenceRefusal | PlaneUnavailable | { readonly ok: false; readonly reason: 'outcome_unknown' | 'refused' }>;
 };
+
+/** Statuses whose Response must have a null body (Fetch spec); an upstream may answer with one. */
+const NULL_BODY_STATUSES: ReadonlySet<number> = new Set([204, 205, 304]);
+
+/** A streamed model call may run for the executor's whole 10 minutes. */
+const INFERENCE_TIMEOUT_MS = 11 * 60_000;
 
 const hmac = (key: string, text: string) => createHmac('sha256', key).update(text).digest('hex');
 const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
@@ -140,7 +152,41 @@ export function createPlaneClient({
     }
   }
 
+  async function inferStream(body: PlaneInferenceStreamBody, options: { readonly signal?: AbortSignal } = {}) {
+    const path = PLANE_ROUTES.inferenceStream;
+    const bytes = new TextEncoder().encode(JSON.stringify(body));
+    const header = signPlaneRequest({ method: 'POST', path, body: bytes, secret, now: now(), hmac, sha256 });
+    const signals = [AbortSignal.timeout(INFERENCE_TIMEOUT_MS), ...(options.signal ? [options.signal] : [])];
+    try {
+      const response = await fetchImpl(`${baseUrl.replace(/\/$/, '')}${path}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', [PLANE_SIGNATURE_HEADER]: header },
+        body: bytes,
+        signal: AbortSignal.any(signals),
+      });
+      if (response.status !== 200) return failed('inferenceStream', { kind: 'status', status: response.status });
+      if (response.headers.get(INFERENCE_UPSTREAM_HEADER) !== 'upstream') return (await response.json()) as PlaneInferenceRefusal;
+      const upstreamStatus = Number(response.headers.get(INFERENCE_UPSTREAM_STATUS_HEADER));
+      const status = Number.isInteger(upstreamStatus) && upstreamStatus >= 200 && upstreamStatus <= 599 ? upstreamStatus : 502;
+      // A null-body status cannot carry the transport's body stream (`new Response` throws): drop it.
+      const nullBody = NULL_BODY_STATUSES.has(status);
+      if (nullBody) await response.body?.cancel().catch(() => undefined);
+      return {
+        ok: true as const,
+        response: new Response(nullBody ? null : response.body, {
+          status,
+          headers: { 'content-type': response.headers.get('content-type') ?? 'application/octet-stream' },
+        }),
+      };
+    } catch (error) {
+      if (error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')) return failed('inferenceStream', { kind: 'timeout' });
+      const code = (error as { cause?: { code?: unknown } }).cause?.code ?? (error as { code?: unknown }).code;
+      return failed('inferenceStream', { kind: 'network', code: typeof code === 'string' ? code : null });
+    }
+  }
+
   return {
+    inferStream,
     put: (body) => call<PutResult>('put', PLANE_ROUTES.put, body) as Promise<PutResult | PlaneUnavailable>,
     revoke: (body) => call<RevokeResult>('revoke', PLANE_ROUTES.revoke, body) as Promise<RevokeResult | PlaneUnavailable>,
     delete: (body) => call<DeleteResult>('delete', PLANE_ROUTES.delete, body) as Promise<DeleteResult | PlaneUnavailable>,

@@ -35,6 +35,8 @@ import { conversationSpend } from '@pagespace/lib/billing/spend-target';
 import { UNGATED_TURN_CREDIT, personalTurnTiers, turnCreditAfterGate, type TurnCredit } from './turn-credit';
 import { writeTurnPreamble } from './turn-preamble';
 import { isMeteringExempt } from '@pagespace/lib/ai/model-defaults';
+import { resolveModelKeySource, type ModelKeyDecision, type ModelKeySource } from '@/lib/ai/core/model-key-source';
+import { decideTurnKey, markManagedTurn } from './turn-key';
 import { estimateChatHoldCentsForModel } from '@pagespace/lib/monitoring/chat-pricing';
 import { releaseHold } from '@pagespace/lib/billing/credit-consume';
 import { creditGateErrorResponse } from '@/lib/subscription/credit-gate-response';
@@ -138,6 +140,12 @@ export interface GlobalChatTurnContext {
   urlConversationId?: string;
   /** Time-to-first-token instrumentation, started when the request arrived. */
   timer: TurnTimer;
+  /**
+   * BYOK (ADR 0009): set on a dispatched worker's turn — the key its dispatching model run was on. On PageSpace's key
+   * the turn stays there (the message may carry an org's content); on the person's key it must run there too, or it
+   * is refused (its answer goes back to that run).
+   */
+  callerKeySource?: 'managed' | 'user_key';
 }
 
 
@@ -193,6 +201,8 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
   let holdId: string | undefined;
   // What the gate named: the wallet, the source and the funding tier (see turn-credit).
   let credit: TurnCredit = UNGATED_TURN_CREDIT;
+  // BYOK (ADR 0009): whose key the turn runs on, decided once for the gate, the provider and billing.
+  let assistantKeySource: ModelKeySource = 'managed';
   // Becomes true once the stream owns the hold (its onFinish will release it via
   // trackUsage). Until then, any early return/throw below must release the hold so a
   // pre-generation exit (auth/permission/provider/save failure) doesn't strand the
@@ -400,6 +410,9 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
     let userImageGenerationModel: string | null = null;
     /** What the gate reserved against, for the mid-stream ceiling below. */
     let availableBalanceCents: number | null = null;
+    let assistantKey: ModelKeyDecision = { source: 'managed' };
+    let turnKey: Awaited<ReturnType<typeof decideTurnKey>> = { source: 'managed', runsModel: false };
+    let gatePair: { provider: string; model: string } | null = null;
     {
       const [gateUser] = await db
         .select({
@@ -417,8 +430,11 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
       // and never debit at settle (see isMeteringExempt in trackAIUsage). Key the skip
       // on the RESOLVED provider (what actually runs): `glm` + an invalid model resolves
       // to the metered default, which must still be gated.
-      const { provider: gateProvider } = resolveProviderModel(
+      const { provider: gateProvider, model: gateModel } = resolveProviderModel(
         selectedProvider, selectedModel, gateUser?.currentAiProvider, gateUser?.currentAiModel);
+      // The pair the gate judged is the pair the turn runs: the factory must not re-read a saved selection that
+      // changed in between (a key decided for OpenRouter must never be applied to another backend).
+      gatePair = { provider: gateProvider, model: gateModel };
       // A solo /help never reaches streamText (see isSoloHelpRequest below), so
       // it costs nothing — skip the gate entirely rather than take a hold that
       // would need special-cased release on the short-circuit path.
@@ -429,7 +445,17 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
       // before the conversation is resolved.
       const locationSpend = conversationSpend(locationContext?.currentDrive?.id, conversationId);
       credit = { spend: locationSpend };
-      if (!isMeteringExempt(gateProvider) && !isSoloHelpRequest) {
+      // BYOK (ADR 0009): decided ONCE, on the same resolved provider and drive the gate uses, and the conversation
+      // the turn replays (turn-key.ts). A turn on the person's own OpenRouter key takes no credit hold and is never charged.
+      turnKey = await decideTurnKey({
+        soloHelp: isSoloHelpRequest,
+        callerKeySource: ctx.callerKeySource,
+        resolve: () => resolveModelKeySource({ userId, provider: gateProvider, driveId: locationContext?.currentDrive?.id ?? null, conversationId }),
+      });
+      if ('refusal' in turnKey) return turnKey.refusal;
+      assistantKey = { source: turnKey.source };
+      assistantKeySource = assistantKey.source;
+      if (!isMeteringExempt(gateProvider) && assistantKeySource !== 'user_key' && !isSoloHelpRequest) {
         const creditGate = await canConsumeAI(userId, personalTurnTiers(gateUser?.subscriptionTier).gate, {
           spend: locationSpend,
           estCostCents: estimateChatHoldCentsForModel(selectedModel),
@@ -473,6 +499,9 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
       }
       throw e;
     }
+    // BYOK (ADR 0009 I10): the conversation is the caller's and the gate admitted the turn: a managed turn marks it now,
+    // before its message is saved.
+    if (!('refusal' in turnKey)) await markManagedTurn(turnKey, conversation.id);
 
     // Process @mentions in the user's message
     let mentionSystemPrompt = '';
@@ -675,13 +704,16 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
     }
 
     // Create AI provider using factory service
+    // An explicit selection is passed as asked (POL-8 judges it as asked); one left to the saved settings is pinned
+    // to the pair the gate resolved from them.
     const providerRequest: ProviderRequest = {
-      selectedProvider,
-      selectedModel,
+      selectedProvider: selectedProvider || gatePair?.provider,
+      selectedModel: selectedModel || gatePair?.model,
     };
 
     // POL-8: the org of the drive the turn runs in (the same server-resolved drive the spend uses).
-    const providerResult = await createAIProvider(userId, providerRequest, { driveId: locationContext?.currentDrive?.id ?? null });
+    // BYOK: the SAME decision the gate acted on, so the provider runs on the key the gate assumed.
+    const providerResult = await createAIProvider(userId, providerRequest, { driveId: locationContext?.currentDrive?.id ?? null, keySource: assistantKey, modelCall: { sessionId: authSessionIdOf(auth) ?? null, conversationId } });
 
     if (isProviderError(providerResult)) {
       return createProviderErrorResponse(providerResult);
@@ -715,6 +747,7 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
       subscriptionTier: credit.entitlementTier ?? userSubscriptionTier,
       isAdmin: auth.role === 'admin',
       requiresProSubscription,
+      ownKey: assistantKeySource === 'user_key',
     });
     if (!admission.allowed) {
       if (admission.reason === 'provider_admin_only') return createAdminRestrictedResponse();
@@ -850,6 +883,7 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
       readOnly: readOnlyMode,
       showPageTree: showPageTree === true,
       allowedDriveIds: getAllowedDriveIds(auth),
+      modelKeySource: assistantKeySource,
       timer: turnTimer,
     });
     const { personalization, locationPrompt, drivePromptSection, agentAwarenessPrompt, pageTreePrompt } = assistantContext;
@@ -1045,6 +1079,8 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
           tools: finalTools as Record<string, unknown>,
           user: { id: userId, role: auth.role ?? null },
           spend: credit.spend,
+          // BYOK: the compaction this turn schedules decides as the turn did (ADR 0009).
+          keySource: assistantKeySource,
         });
         turnTimer.mark('history_compacted');
 
@@ -1417,6 +1453,7 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
           });
 
           await AIMonitoring.trackUsage({
+            keySource: assistantKeySource,
             userId: userId!,
             provider: currentProvider,
             model: currentModel,

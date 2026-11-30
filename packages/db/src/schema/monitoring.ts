@@ -202,6 +202,13 @@ export const aiUsageLogs = pgTable('ai_usage_logs', {
    */
   unattributedAt: timestamp('unattributed_at', { mode: 'date', withTimezone: true }),
 
+  /**
+   * BYOK: whose provider key paid for this call upstream. 'managed' = PageSpace's deployment key
+   * (billed in credits); 'user_key' = the person's own OpenRouter key through the credential plane
+   * (never billed in credits, never reconciled against PageSpace's OpenRouter account).
+   */
+  keySource: text('key_source').default('managed').notNull(),
+
   // Metadata
   metadata: jsonb('metadata'),
 

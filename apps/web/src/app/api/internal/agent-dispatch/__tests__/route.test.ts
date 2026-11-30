@@ -136,6 +136,12 @@ describe('POST /api/internal/agent-dispatch', () => {
     expect(loadServicePrincipalMock).toHaveBeenCalledWith(expect.objectContaining({ authentication: null }));
   });
 
+  it('BYOK (ADR 0009) hands the worker\'s turn the key the dispatching run was on, from the signed payload; none when the signer named none', async () => {
+    await POST(signed({ ...PAYLOAD, callerKeySource: 'managed' }));
+    await POST(signed());
+    expect([dispatchChatTurnMock.mock.calls[0][0].callerKeySource, dispatchChatTurnMock.mock.calls[1][0].callerKeySource]).toEqual(['managed', undefined]);
+  });
+
   it('runs the turn as the user named in the signed payload', async () => {
     await POST(signed());
 

@@ -208,6 +208,7 @@ const KEY_SCOPE_READ_LEDGER: Readonly<Record<string, Verdict>> = {
   'packages/lib/src/agent-accounts/executor/expected-binding-for.ts#expectedBindingFor': AGENT_ACCOUNTS,
   'packages/lib/src/agent-accounts/executor/http-request-executor.ts#execute': AGENT_ACCOUNTS,
   'packages/lib/src/agent-accounts/executor/ssh-command-executor.ts#execute': AGENT_ACCOUNTS,
+  'packages/lib/src/agent-accounts/executor/inference-executor.ts#execute': AGENT_ACCOUNTS,
   'packages/lib/src/agent-accounts/executor/browser-fill-executor.ts#execute': AGENT_ACCOUNTS,
   // Saved sign-ins (slice 4c): the same ceiling check as a login, before saving and before a restore, and the plane's.
   'packages/lib/src/agent-accounts/executor/browser-session-executor.ts#restore': AGENT_ACCOUNTS,

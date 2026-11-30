@@ -372,7 +372,7 @@ describe('executeWorkflow', () => {
 
     const result = await executeWorkflow(input);
 
-    expect(modelEntitlement).toHaveBeenCalledWith({ userId: input.createdBy, provider: 'openai', model: 'openai/gpt-6-sol', spend: { kind: 'automation', driveId: input.driveId } });
+    expect(modelEntitlement).toHaveBeenCalledWith({ userId: input.createdBy, provider: 'openai', model: 'openai/gpt-6-sol', spend: { kind: 'automation', driveId: input.driveId }, ownKey: false });
     expect(result).toMatchObject({ success: false, error: expect.stringContaining('paid plans') });
   });
 

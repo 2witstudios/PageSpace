@@ -42,6 +42,11 @@ export const planePutBody = z
     bindings: z.record(z.string(), z.unknown()),
     scope: z.record(z.string(), z.unknown()),
     consenters,
+    /**
+     * A model key's first write (ADR 0009): admitted only while its cleanup ref exists and is not fenced, checked
+     * under the writer lock that serializes it with the sweep's delete, so a write still in flight never lands after it.
+     */
+    fence: z.literal('model_key_cleanup_ref').optional(),
   })
   .strict();
 
@@ -137,6 +142,34 @@ export const planeSshExecBody = z
   .strict();
 
 /**
+ * One model call on a person's own model key (ADR 0009): the exact chat-completions body text, under a signed
+ * `inference-executor` grant. The plane answers either a refusal (JSON) or the upstream's stream itself, marked
+ * with `INFERENCE_UPSTREAM_HEADER`.
+ */
+export const planeInferenceStreamBody = z
+  .object({
+    grant: z.unknown(),
+    signature: z.string().min(1).max(512),
+    /** `chat` (default): a model call with `body`. `key_info`: the one-time key check, `body` empty. */
+    call: z.enum(['chat', 'key_info']).default('chat'),
+    body: z.string().max(8 * 1024 * 1024),
+    run: z
+      .object({
+        human: z.object({ userId: z.string().min(1), sessionId: z.string().min(1).nullable() }).strict(),
+        agentPageId: z.null(),
+        conversationId: z.string().min(1),
+        runId: z.string().min(1),
+      })
+      .strict(),
+  })
+  .strict();
+
+/** Present (value `upstream`) when the plane's response body IS the upstream's response. */
+export const INFERENCE_UPSTREAM_HEADER = 'x-pagespace-inference';
+/** The upstream's own HTTP status, carried beside it. */
+export const INFERENCE_UPSTREAM_STATUS_HEADER = 'x-pagespace-upstream-status';
+
+/**
  * Seal a website login to ONE browser worker under a signed `browser-worker` grant (slice 4). The plane
  * verifies the grant, checks `origin` against ITS stored sites, resolves the `password` account and answers
  * the login sealed to `sealTo` (a one-time X25519 key the worker made) — web relays it and cannot read it.
@@ -221,6 +254,14 @@ export type PlaneOAuthExchangeBody = z.infer<typeof planeOAuthExchangeBody>;
 export type PlaneSshHostKeyBody = z.infer<typeof planeSshHostKeyBody>;
 export type PlaneSshEnrollBody = z.infer<typeof planeSshEnrollBody>;
 export type PlaneSshExecBody = z.infer<typeof planeSshExecBody>;
+/** The input shape: `call` may be omitted (a model call). */
+export type PlaneInferenceStreamBody = z.input<typeof planeInferenceStreamBody>;
+/**
+ * Why a model call did not stream back. The reasons are the person's, never an agent's. Every one but
+ * `outcome_unknown` means nothing reached OpenRouter; `outcome_unknown` means the request was sent and the exchange
+ * broke after, so OpenRouter may have run (and billed) it — never to be re-sent automatically.
+ */
+export type PlaneInferenceRefusal = { readonly ok: false; readonly reason: 'refused' | 'limits_exceeded' | 'upstream_unreachable' | 'audit_unavailable' | 'outcome_unknown' };
 export type PlaneBrowserFillBody = z.infer<typeof planeBrowserFillBody>;
 export type PlaneSessionPutBody = z.infer<typeof planeSessionPutBody>;
 export type PlaneSshHostKeyResult = { readonly ok: true; readonly fingerprint: string; readonly algorithm: string } | { readonly ok: false; readonly reason: 'unresolvable' | 'address_refused' | 'unreachable' | 'timeout' | 'host_key_mismatch' | 'auth_failed' };
@@ -266,6 +307,7 @@ export const PLANE_ROUTES = {
   sshHostKey: '/v1/ssh/hostkey',
   sshEnroll: '/v1/ssh/enroll',
   sshExec: '/v1/ssh/exec',
+  inferenceStream: '/v1/inference/stream',
   browserFill: '/v1/browser/fill',
   captureKey: '/v1/browser/capture-key',
   sessionPut: '/v1/browser/session/put',

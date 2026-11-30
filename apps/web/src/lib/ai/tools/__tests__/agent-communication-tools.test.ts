@@ -196,6 +196,8 @@ const mockReleaseHold = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
 vi.mock('@pagespace/lib/billing/credit-consume', () => ({ releaseHold: mockReleaseHold }));
 
 import { agentCommunicationTools, executeAskAgent } from '../agent-communication-tools';
+import { BYOK_KEY_MISMATCH_MESSAGE } from '../../core/byok-responses';
+import { toolModelContext } from '../../core/tool-model-context';
 import { db } from '@pagespace/db/db';
 import { canActorViewPage, canActorConsultAgent, isMcpScoped, resolveActingAgentId, filterDriveIdsByAppTokenScope, filterDriveIdsByMcpScope } from '../actor-permissions';
 import { listAgentDrives, getAgentContextDrives } from '@pagespace/lib/services/drive-agent-service';
@@ -636,9 +638,27 @@ describe('agent-communication-tools', () => {
           { toolCallId: '1', messages: [], experimental_context: { userId: 'user-123', creditSpend: { spend } } as ToolExecutionContext },
         );
 
-        expect(modelEntitlement).toHaveBeenCalledWith({ userId: 'user-123', provider: 'openai', model: 'openai/gpt-5.4-nano', spend });
+        expect(modelEntitlement).toHaveBeenCalledWith({ userId: 'user-123', provider: 'openai', model: 'openai/gpt-5.4-nano', spend, ownKey: false });
         expect(JSON.stringify(result)).toContain('paid plans');
         expect(AIMonitoring.trackUsage).not.toHaveBeenCalled();
+      });
+
+      it('BYOK (ADR 0009) given a calling run on PageSpace\'s key, should keep the consult there: its question may carry an org\'s content', async () => {
+        await executeAskAgent(
+          { agentPath: '/test/agent', agentId: 'agent-1', question: 'Test question' },
+          { toolCallId: '1', messages: [], experimental_context: { userId: 'user-123', accessActor: credentialActor('user-123', null), ...toolModelContext({ provider: 'openai', modelName: 'openai/gpt-5.4-nano', keySource: 'managed' }) } as ToolExecutionContext },
+        );
+        expect(vi.mocked(createAIProvider).mock.calls.at(-1)?.[2]?.keySource).toEqual({ source: 'managed' });
+      });
+
+      it('BYOK (ADR 0009) given a calling run on the person\'s own key and a consult that lands on PageSpace\'s, should refuse it: its answer would carry org content back to the person\'s key', async () => {
+        // The default mock provider resolves with no keySource: PageSpace's key.
+        vi.mocked(AIMonitoring.trackUsage).mockClear();
+        const result = await executeAskAgent(
+          { agentPath: '/test/agent', agentId: 'agent-1', question: 'Test question' },
+          { toolCallId: '1', messages: [], experimental_context: { userId: 'user-123', accessActor: credentialActor('user-123', null), ...toolModelContext({ provider: 'openrouter', modelName: 'openai/gpt-5.4-nano', keySource: 'user_key' }) } as ToolExecutionContext },
+        );
+        expect([vi.mocked(createAIProvider).mock.calls.at(-1)?.[2]?.keySource, JSON.stringify(result).includes(BYOK_KEY_MISMATCH_MESSAGE.slice(0, 40)), vi.mocked(AIMonitoring.trackUsage).mock.calls.length]).toEqual([undefined, true, 0]);
       });
 
       it('should set parentAgentId from calling agent location context', async () => {
@@ -1142,7 +1162,8 @@ describe('agent-communication-tools', () => {
           context
         );
 
-        expect(runCompaction).toHaveBeenCalledWith(pendingCompaction);
+        // BYOK (ADR 0009): the consulted agent's home drive rides along for the compaction's key decision.
+        expect(runCompaction).toHaveBeenCalledWith({ ...pendingCompaction, contentDriveIds: ['drive-1'] });
       });
 
       it('SPEND-6 (partial) the compaction a mention reply schedules is gated on the drive the reply was gated on, never the sender', async () => {
@@ -1187,7 +1208,8 @@ describe('agent-communication-tools', () => {
         // History preparation names the reply's own target, so the compaction it plans
         // reserves on the drive wallet (runCompaction gates on it) or does not run.
         expect(vi.mocked(prepareHistoryForModel).mock.calls[0][0].spend).toEqual({ kind: 'automation', driveId: 'drive-1' });
-        expect(runCompaction).toHaveBeenCalledWith(pendingCompaction);
+        // BYOK (ADR 0009): the consulted agent's home drive rides along for the compaction's key decision.
+        expect(runCompaction).toHaveBeenCalledWith({ ...pendingCompaction, contentDriveIds: ['drive-1'] });
       });
 
       it('SPEND-6 (partial) WAL-7 (partial) inside a manual Run, ask_agent records its usage AND schedules its compaction as the person who pressed Run, not the workflow\'s creator (review #2817 P3-A)', async () => {

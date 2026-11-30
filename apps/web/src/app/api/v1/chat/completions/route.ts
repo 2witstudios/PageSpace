@@ -257,7 +257,11 @@ export async function POST(request: Request): Promise<Response> {
   const providerResult = await createAIProvider(authResult.userId, {
     selectedProvider: page.aiProvider ?? undefined,
     selectedModel: page.aiModel ?? undefined,
-  }, { driveId: sessionDriveId, contentDriveIds: [page.driveId] });
+  }, {
+    driveId: sessionDriveId,
+    contentDriveIds: [page.driveId],
+    modelCall: { sessionId: authResult.tokenType === 'session' ? authResult.sessionId : null, conversationId: incomingConversationId ?? null },
+  });
   if (isProviderError(providerResult)) {
     return NextResponse.json({ error: providerResult.error, ...(providerResult.code ? { code: providerResult.code, policy: providerResult.policy } : {}) }, { status: providerResult.status });
   }
@@ -266,6 +270,9 @@ export async function POST(request: Request): Promise<Response> {
   // agent configured with `glm` + an invalid model resolves to the metered default,
   // so both the admin gate and the credit gate below key off this, not the raw config.
   const effectiveProvider = providerResult.provider;
+  // BYOK (ADR 0009): the factory decided whose key runs (on the resolved provider and the same drives); the
+  // gate and billing act on that one decision. On the person's own OpenRouter key: no hold, no charge.
+  const ownKey = providerResult.keySource === 'user_key';
 
   // 6a. Vision-capability gate — judged against the RESOLVED model (post
   // catalog-substitution), not the raw page config: a null or invalid configured model
@@ -298,6 +305,7 @@ export async function POST(request: Request): Promise<Response> {
     subscriptionTier: await resolveEntitlementTier(authResult.userId, consumerTier, spend),
     isAdmin: gateUser?.role === 'admin',
     requiresProSubscription,
+    ownKey,
   });
   if (!admission.allowed) {
     auditRequest(request, { eventType: 'authz.access.denied', userId: authResult.userId, resourceType: 'openai_inference', resourceId: pageId, details: { reason: admission.reason, provider: effectiveProvider, method: 'POST' }, riskScore: 0.5 });
@@ -314,7 +322,7 @@ export async function POST(request: Request): Promise<Response> {
   // SPEND-4: a drive rule that moved the call to another source is reported on the response
   // (the X-Spend-Fallback-* headers), never applied silently.
   let spendFallback: SpendFallbackNotice | null = null;
-  if (!isMeteringExempt(effectiveProvider)) {
+  if (!isMeteringExempt(effectiveProvider) && !ownKey) {
     const creditGate = await canConsumeAI(authResult.userId, consumerTier, {
       spend,
       estCostCents: estimateChatHoldCentsForModel(page.aiModel ?? undefined),
@@ -611,6 +619,9 @@ export async function POST(request: Request): Promise<Response> {
         tools: finalTools as Record<string, unknown>,
         user: { id: authResult.userId, role: gateUser?.role ?? null },
         spend,
+        // BYOK: the compaction this call schedules decides as the call did, on the agent page's drive too (ADR 0009).
+        keySource: providerResult.keySource,
+        contentDriveIds: [page.driveId],
       });
       v1ScheduleCompaction = prepared.scheduleCompaction;
       ({ modelMessages: compactedModelMessages } = await finishModelRequest({ prepared, tools: finalTools }));
@@ -678,6 +689,7 @@ export async function POST(request: Request): Promise<Response> {
       // transaction (idempotent if the hold is already gone). success:false on abort/error
       // still bills burned tokens while marking the run unsuccessful.
       await AIMonitoring.trackUsage({
+        keySource: providerResult.keySource,
         userId: authResult.userId,
         provider: providerResult.provider,
         model: providerResult.modelName,

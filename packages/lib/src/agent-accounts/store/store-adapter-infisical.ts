@@ -256,6 +256,8 @@ export function createInfisicalStoreAdapter(deps: StoreAdapterInfisicalDeps): St
     readonly identity: StoreIdentity;
     /** Only `rotate` sets this — snapshot the material being replaced for grace resolves. */
     readonly rotation: boolean;
+    /** `put` only: see `PutInput.admitFirstWrite`. */
+    readonly admitFirstWrite?: () => Promise<boolean>;
   }): Promise<PutResult> {
     const { ref, material, expectedVersion, bindings, identity, rotation } = input;
     if (ref.tenantId !== identity.tenantId) return { ok: false, reason: 'store_unavailable' };
@@ -339,6 +341,9 @@ export function createInfisicalStoreAdapter(deps: StoreAdapterInfisicalDeps): St
           return aborted ? { ok: false, reason: 'store_unavailable' } : { ok: false, reason: 'write_unverified' };
         }
       } else {
+        // A fenced first write (a model key's cleanup ref, ADR 0009) is admitted here, under the writer lock its
+        // sweep's delete also takes: once the sweep has fenced the ref, a write still in flight is refused unwritten.
+        if (input.admitFirstWrite !== undefined && !(await input.admitFirstWrite().catch(() => false))) return { ok: false, reason: 'fenced' };
         const created = await deps.infisical.createSecret({ projectId, credentials, secretKey, secretValue, secretComment });
         if (!created.ok) {
           // G1c E1: a first put finding its key already in Infisical has met an orphan from an earlier

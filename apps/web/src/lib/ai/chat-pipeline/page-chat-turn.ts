@@ -45,6 +45,8 @@ import {
 import { MAX_CHAT_INFLIGHT } from '@pagespace/lib/billing/credit-pricing';
 import { canConsumeAI } from '@pagespace/lib/billing/credit-gate';
 import { isMeteringExempt } from '@pagespace/lib/ai/model-defaults';
+import { resolveModelKeySource, type ModelKeySource } from '@/lib/ai/core/model-key-source';
+import { decideTurnKey, markManagedTurn } from './turn-key';
 import { estimateChatHoldCentsForModel } from '@pagespace/lib/monitoring/chat-pricing';
 import { makeOnStepFinishHandler } from '@/lib/ai/core/step-finish-handler';
 import { releaseHold } from '@pagespace/lib/billing/credit-consume';
@@ -188,6 +190,12 @@ export interface PageChatTurnContext {
   body: unknown;
   /** Time-to-first-token instrumentation, started when the request arrived. */
   timer: TurnTimer;
+  /**
+   * BYOK (ADR 0009): set on a dispatched worker's turn — the key its dispatching model run was on. On PageSpace's key
+   * the turn stays there (the message may carry an org's content); on the person's key it must run there too, or it
+   * is refused (its answer goes back to that run).
+   */
+  callerKeySource?: 'managed' | 'user_key';
 }
 
 
@@ -368,6 +376,8 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
   let bufferedPartsAtStreamError: Awaited<ReturnType<StreamLifecycleHandle['getParts']>> | undefined;
   // The credit-gate reservation for this request, released when usage is billed.
   let holdId: string | undefined;
+  // BYOK (ADR 0009): whose key the turn runs on; read by the error path's billing too.
+  let turnKeySource: ModelKeySource = 'managed';
   // What the gate named: the wallet, the source and the funding tier (see turn-credit).
   let credit: TurnCredit = UNGATED_TURN_CREDIT;
   // True once the stream/error handler owns the hold's release. Any earlier
@@ -618,12 +628,15 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     // this path (the tool layer enforces the same ceiling for actor-driven
     // reads; this is the equivalent for a value the route reads directly).
     let memberDriveContextPrefix = '';
+    // BYOK (ADR 0009 I6): the drives whose prompts reach the model, so an org's drive keeps the turn on PageSpace's key.
+    let memberContextDriveIds: string[] = [];
     try {
       const allowedDriveIds = getAllowedDriveIds(authResult);
       const allContextDrives = await getAgentContextDrives(chatId);
       const contextDrives = allowedDriveIds.length > 0
         ? allContextDrives.filter((d) => allowedDriveIds.includes(d.driveId))
         : allContextDrives;
+      memberContextDriveIds = contextDrives.map((d) => d.driveId);
       if (contextDrives.length > 0) {
         memberDriveContextPrefix = contextDrives
           .map((d) => `## DRIVE CONTEXT: ${d.driveName}\n\n${d.drivePrompt}\n\n---\n\n`)
@@ -803,7 +816,17 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     // SPEND-3: the source the gate preselected for a conversation with none stored. A first turn
     // gates before its row exists, so it is pinned right after the row is created (below).
     let conversationSourceWalletId: string | undefined;
-    if (!isMeteringExempt(gateProvider) && !isSoloHelpRequest) {
+    // BYOK (ADR 0009): whose key this turn runs on, decided ONCE for the gate, the provider and billing, on every
+    // drive whose content the turn carries and the conversation it replays. A turn on the person's own OpenRouter
+    // key takes no credit hold and is never charged (turn-key.ts).
+    const keyDecision = await decideTurnKey({
+      soloHelp: isSoloHelpRequest,
+      callerKeySource: ctx.callerKeySource,
+      resolve: () => resolveModelKeySource({ userId: userId!, provider: gateProvider, driveId: page.driveId, contentDriveIds: memberContextDriveIds, conversationId }),
+    });
+    if ('refusal' in keyDecision) return keyDecision.refusal;
+    turnKeySource = keyDecision.source;
+    if (!isMeteringExempt(gateProvider) && turnKeySource !== 'user_key' && !isSoloHelpRequest) {
       const creditGate = await canConsumeAI(userId, personalTurnTiers(user?.subscriptionTier).gate, {
         spend: pageSpend,
         estCostCents: estimateChatHoldCentsForModel(selectedModel),
@@ -848,8 +871,10 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     // owned by someone else, and the pre-existing behavior (proceed; the
     // message write's own in-transaction create/lock decides) is deliberately
     // preserved here rather than changed under cover of a fail-closed fix.
+    let createOutcome: Awaited<ReturnType<typeof conversationRepository.createConversation>> | null = null;
     try {
       const created = await conversationRepository.createConversation(conversationId, userId!, chatId);
+      createOutcome = created;
       if (created === 'message_owner_conflict') {
         loggers.ai.warn('AI Chat API: conversation id already owned by another user\'s messages', {
           conversationId,
@@ -873,6 +898,19 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
       );
     }
     turnTimer.mark('conversation_ensured');
+    // A conversation not vetted above whose row another request created in between (this turn's create answered
+    // `exists`) is authorized now as the vetting would have: the caller never appends to, or marks, a conversation
+    // they may not write.
+    if (existingConversation === null && createOutcome === 'exists') {
+      const raced = await conversationRepository.getConversation(conversationId);
+      if (raced === null || !authorizePageConversation(raced, { userId: userId!, pageId: chatId! }).allowed) {
+        loggers.ai.warn('AI Chat API: rejected a conversation another request created first', { userId, conversationId });
+        return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+      }
+    }
+    // BYOK (ADR 0009 I10): the gate admitted the turn and the caller may write the conversation: a managed turn marks
+    // it before its message is saved. A conversation whose messages are someone else's is never marked.
+    if (createOutcome !== 'message_owner_conflict') await markManagedTurn(keyDecision, conversationId);
 
     // Save user's message immediately to database (database-first approach)
     const userMessage = messages[messages.length - 1]; // Last message is the new user message
@@ -1186,6 +1224,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
       subscriptionTier: credit.entitlementTier ?? personalTurnTiers(user?.subscriptionTier).capability,
       isAdmin: isAdminUser,
       requiresProSubscription,
+      ownKey: turnKeySource === 'user_key',
     });
     if (!admission.allowed) {
       if (admission.reason === 'provider_admin_only') return createAdminRestrictedResponse();
@@ -1267,7 +1306,12 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     };
 
     // Thread the already-loaded user row through the factory so it skips redundant DB selects.
-    const providerResult = await createAIProvider(userId, providerRequest, { user: user ?? null, driveId: page.driveId });
+    const providerResult = await createAIProvider(userId, providerRequest, {
+      user: user ?? null,
+      driveId: page.driveId,
+      keySource: keyDecision,
+      modelCall: { sessionId: authSessionIdOf(authResult) ?? null, conversationId },
+    });
 
 
     // POL-8: a command's pages reach this turn's model only when their org allows the model it resolved.
@@ -1683,6 +1727,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
         showPageTree: page.includePageTree === true,
         allowedDriveIds: getAllowedDriveIds(authResult),
         excludedDriveIds: imagoContext.excludedDriveIds,
+        modelKeySource: turnKeySource,
         timer: turnTimer,
       });
       personalization = assistantContext.personalization;
@@ -1690,7 +1735,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
       timestampSystemPrompt = assistantContext.timestampPrompt;
     } else {
       // Fetch user personalization for AI system prompt injection
-      personalization = await getUserPersonalization(turnActor);
+      personalization = await getUserPersonalization(turnActor, { modelKeySource: turnKeySource });
       turnTimer.mark('personalization');
       if (personalization) {
         loggers.ai.debug('AI Chat API: User personalization loaded', {
@@ -1888,6 +1933,9 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
       tools: filteredTools as Record<string, unknown>,
       user: user ? { id: user.id, role: user.role } : null,
       spend: credit.spend,
+      // BYOK: the compaction this turn schedules decides as the turn did (ADR 0009).
+      keySource: turnKeySource,
+      contentDriveIds: memberContextDriveIds,
     });
     turnTimer.mark('history_compacted');
     const { scheduleCompaction } = prepared;
@@ -2317,6 +2365,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
 
             // Use enhanced AI monitoring with token usage from SDK
             await AIMonitoring.trackUsage({
+              keySource: turnKeySource,
               userId: userId!,
               provider: resolvedProvider ?? currentProvider,
               model: resolvedModelName!,
@@ -2488,6 +2537,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     // Track AI usage even for errors using enhanced monitoring
     // Note: conversationId might not be available in error path, use chatId as fallback
     await AIMonitoring.trackUsage({
+      keySource: turnKeySource,
       userId: userId || 'unknown',
       provider: (resolvedProvider ?? selectedProvider) || 'unknown',
       model: billingModel,

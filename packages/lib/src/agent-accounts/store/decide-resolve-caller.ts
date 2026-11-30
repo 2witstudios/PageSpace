@@ -34,6 +34,9 @@ export const decideResolveCaller: DecideResolveCaller = ({ aud, kind, sessionHtt
       return kind === 'api_key' || kind === 'bearer' || kind === 'oauth2' ? ALLOW : DENY;
     case 'relay-runner':
       return kind === 'api_key' || kind === 'bearer' || kind === 'oauth2' ? ALLOW : DENY;
+    case 'inference-executor':
+      // A person's model key (ADR 0009) is an api_key; the inference executor reads nothing else.
+      return kind === 'api_key' ? ALLOW : DENY;
     case 'ssh-executor':
       // An SSH key is the SSH executor's alone, and that is all it may read.
       return kind === 'ssh_key' ? ALLOW : DENY;

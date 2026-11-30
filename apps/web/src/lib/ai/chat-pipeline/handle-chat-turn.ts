@@ -273,6 +273,7 @@ export async function dispatchChatTurn({
   surface,
   urlConversationId,
   timer: entryTimer,
+  callerKeySource,
 }: {
   request: Request;
   auth: AuthResult;
@@ -280,6 +281,8 @@ export async function dispatchChatTurn({
   body: Record<string, unknown>;
   surface: ChatTurnSurface;
   urlConversationId?: string;
+  /** BYOK (ADR 0009): a dispatched worker's turn keeps the key its dispatching run was on. */
+  callerKeySource?: 'managed' | 'user_key';
   /**
    * The timer `handleChatTurn` armed at request entry, so TTFT and the watchdog cover
    * auth and body parse. A caller that authenticated by other means passes none.
@@ -294,7 +297,7 @@ export async function dispatchChatTurn({
   if (!entryTimer) timer.mark('authenticated');
   timer.annotate({ surface, userId: auth.userId });
   return endTurnAfter(timer, () =>
-    selectAndRunTurn({ request, auth, browserSessionId, body, surface, urlConversationId, timer }),
+    selectAndRunTurn({ request, auth, browserSessionId, body, surface, urlConversationId, timer, callerKeySource }),
   );
 }
 
@@ -306,6 +309,7 @@ async function selectAndRunTurn({
   surface,
   urlConversationId,
   timer,
+  callerKeySource,
 }: {
   request: Request;
   auth: AuthResult;
@@ -314,6 +318,7 @@ async function selectAndRunTurn({
   surface: ChatTurnSurface;
   urlConversationId?: string;
   timer: TurnTimer;
+  callerKeySource?: 'managed' | 'user_key';
 }): Promise<Response> {
   const isPageSurface = surface === 'page-chat';
 
@@ -326,6 +331,7 @@ async function selectAndRunTurn({
       body,
       urlConversationId,
       timer,
+      callerKeySource,
     });
   }
 
@@ -403,13 +409,14 @@ async function selectAndRunTurn({
           // and it is the one that just resolved.
           urlConversationId: undefined,
           timer,
+          callerKeySource,
         });
       }
     }
   }
 
   timer.annotate({ strategy: 'page' });
-  return runPageChatTurn({ request, auth, browserSessionId, body, timer });
+  return runPageChatTurn({ request, auth, browserSessionId, body, timer, callerKeySource });
 }
 
 /**

@@ -358,6 +358,33 @@ describe.skipIf(!infisicalReachable)('createInfisicalStoreAdapter — integratio
     }
   });
 
+  it('given a fenced first write (ADR 0009: a model key whose cleanup ref the sweep fenced), should refuse it as fenced and leave nothing in the vault; an admitted one is written', async () => {
+    const adapter = makeAdapter();
+    const bindings = (accountId: string): PlaneBindings => ({ tenantId: TENANT_A, ownerRef: { kind: 'user', userId: OWNER_A }, allowedOrigins: ['https://example.com' as CanonicalOrigin], policyVersion: 1 as PolicyVersion, policyDigest: EXAMPLE_DIGEST, kind: 'api_key' });
+    const identity = { tenantId: TENANT_A, identityId: identityA.identityId, blastRadius: 'tenant' as const };
+    const put = (accountId: AccountId, admit: boolean) =>
+      adapter.put({
+        ref: { tenantId: TENANT_A, accountId, kind: 'api_key' as const },
+        material: { kind: 'api_key', material: { value: 'sk-synthetic', placement: { in: 'header', name: 'Authorization' } } },
+        expectedVersion: null,
+        bindings: bindings(accountId),
+        identity,
+        admitFirstWrite: async () => admit,
+      });
+    const fencedId = `acct-fenced-${NOW}` as AccountId;
+    const admittedId = `acct-admitted-${NOW}` as AccountId;
+    const fenced = await put(fencedId, false);
+    const fencedDescribed = await adapter.describe({ ref: { tenantId: TENANT_A, accountId: fencedId, kind: 'api_key' }, identity });
+    const erasedNothing = await adapter.delete({ ref: { tenantId: TENANT_A, accountId: fencedId, kind: 'api_key' }, identity, upstream: 'not_attempted' });
+    const admitted = await put(admittedId, true);
+    expect({ fenced, fencedDescribed: fencedDescribed.ok ? 'found' : fencedDescribed.reason, erasedNothing: erasedNothing.ok ? 'removed' : erasedNothing.reason, admitted }).toEqual({
+      fenced: { ok: false, reason: 'fenced' },
+      fencedDescribed: 'not_found',
+      erasedNothing: 'not_found',
+      admitted: { ok: true, version: 1 },
+    });
+  });
+
   it('given resolve with a wrong-tenant identity, should return not_found', async () => {
     const adapter = makeAdapter();
     const accountId = `acct-wrong-tenant-${NOW}` as AccountId;

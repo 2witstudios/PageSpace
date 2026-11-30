@@ -68,15 +68,17 @@ async function queryDriveAgents(driveId: string): Promise<DriveAgent[]> {
  */
 export async function buildAgentAwarenessPrompt(
   actor: AccessActor,
-  options: { canDelegate?: boolean; excludedDriveIds?: ReadonlySet<string>; allowedDriveIds?: readonly string[] } = {},
+  options: { canDelegate?: boolean; excludedDriveIds?: ReadonlySet<string>; allowedDriveIds?: readonly string[]; withoutOrgDrives?: boolean } = {},
 ): Promise<string> {
   try {
-    // Every live drive, minus any the caller's agent is kept out of (Imago).
+    // Every live drive, minus any the caller's agent is kept out of (Imago) — and every org's drive for a turn on
+    // the person's own OpenRouter key (ADR 0009 I6).
     const allDrives = (await db
-      .select({ id: drives.id, name: drives.name })
+      .select({ id: drives.id, name: drives.name, orgId: drives.orgId })
       .from(drives)
       .where(eq(drives.isTrashed, false)))
       .filter((drive) => !options.excludedDriveIds?.has(drive.id) &&
+        !(options.withoutOrgDrives && drive.orgId !== null) &&
         (!options.allowedDriveIds?.length || options.allowedDriveIds.includes(drive.id)));
 
     const accessibleDrives: Array<{ id: string; name: string }> = [];

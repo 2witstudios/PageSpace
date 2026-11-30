@@ -5,6 +5,15 @@ All notable user-facing changes to PageSpace are documented here. Format follows
 
 ## [Unreleased]
 
+- **Preview: bring your own OpenRouter key.** An admin can now turn this on for specific people in Admin → Feature Flags. Those people get a "Use your own OpenRouter key" card in Settings → AI.
+  - **Your own model calls run on your key and cost no PageSpace credits.** That covers chat, the global assistant, side questions, agent-to-agent calls, images and your automations. Pro-tier models are available on your key whatever your plan.
+  - **PageSpace never stores your key.** It goes once to an isolated credential service, is added to each request there, and is removed from anything that comes back. It can never be read back by PageSpace or by an agent, and agents cannot use it as a tool.
+  - **Calls in an organization's drives always use PageSpace's key**, so an org's content is never sent through a personal OpenRouter account. On your key, the assistant cannot read organization drives, and memory learned from them is left out.
+  - **Your key only pays for calls you fund yourself.** Calls in a drive someone else owns, and conversations that have already used PageSpace's key, stay on PageSpace's key.
+  - Work handed between agents keeps the key it started on. An agent started from a conversation on PageSpace's key runs on PageSpace's key. A conversation on your key can't consult an agent, or read a session, that runs on PageSpace's key.
+  - If an admin switches the preview off for you, PageSpace stops using your key and Settings still lets you remove it.
+  - **If your key can't be used, the call stops with a message.** It never quietly switches to PageSpace's key. Usage on your key is capped at 1,200 calls an hour. For safety, create a separate OpenRouter key with a credit limit.
+  - Removing the key in Settings takes it out of PageSpace. It keeps working at OpenRouter until you revoke it there.
 - **Local Environments work on Windows.** You can now enrol and connect a Windows computer with `pagespace env enroll` and `pagespace env connect` (CLI 1.13.2), from PowerShell or Command Prompt, with Git for Windows installed (agents' shell commands run in its `sh`). The setup panel no longer tells you not to enrol from Windows.
 - **Agents stay signed in to websites, so you approve the password once.** After you approve a website login, the agent's browser can keep that sign-in for you, and the next time the agent needs the site it reuses it instead of typing the password.
   - **The saved sign-in is yours alone, and that agent's.** It is only reused in your own conversations with the agent that signed in, never during someone else's turn on a shared agent and never by another of your agents or your global assistant (each signs in for itself). Only you can approve reusing it.

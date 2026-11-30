@@ -130,15 +130,17 @@ export async function getPageTreeContext(
  */
 export async function getDriveListSummary(
   actor: AccessActor,
-  options: { excludedDriveIds?: ReadonlySet<string>; allowedDriveIds?: readonly string[] } = {},
+  options: { excludedDriveIds?: ReadonlySet<string>; allowedDriveIds?: readonly string[]; withoutOrgDrives?: boolean } = {},
 ): Promise<string> {
   try {
-    // Get all non-trashed drives, minus any the caller's agent is kept out of
+    // Get all non-trashed drives, minus any the caller's agent is kept out of — and every org's drive for a turn on
+    // the person's own OpenRouter key (ADR 0009 I6)
     const allDrives = (await db
-      .select({ id: drives.id, name: drives.name })
+      .select({ id: drives.id, name: drives.name, orgId: drives.orgId })
       .from(drives)
       .where(eq(drives.isTrashed, false)))
       .filter((drive) => !options.excludedDriveIds?.has(drive.id) &&
+        !(options.withoutOrgDrives && drive.orgId !== null) &&
         (!options.allowedDriveIds?.length || options.allowedDriveIds.includes(drive.id)));
 
     // Filter to drives the user has access to (parallel permission checks)

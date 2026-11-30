@@ -210,6 +210,8 @@ export async function writeAiUsage(usage: {
   walletId?: string;
   /** SPEND-10: the automation (its stored reference, automation-attribution) the call ran for with no person present. */
   automationRef?: string;
+  /** BYOK (ADR 0009): whose provider key ran the call; default 'managed'. */
+  keySource?: 'managed' | 'user_key';
   success?: boolean;
   error?: string;
   source?: string;
@@ -250,6 +252,7 @@ export async function writeAiUsage(usage: {
       sessionId: usage.sessionId,
       walletId: usage.walletId,
       automationRef: usage.automationRef,
+      keySource: usage.keySource ?? 'managed',
       success: usage.success,
       error: usage.error,
       source: usage.source,

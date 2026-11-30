@@ -27,6 +27,13 @@ export interface PrepareConversationContextParams {
    * (see runCompaction), so it spends where the turn spent or not at all.
    */
   spend: SpendTarget;
+  /**
+   * BYOK (ADR 0009): whose key the turn runs on, and the drives whose content it carries beyond the spend drive. The
+   * compaction of a turn on PageSpace's key stays there (its transcript may hold an org's content, I10, even before
+   * the turn's own usage row is written); one on the person's key decides on the same drives the turn did.
+   */
+  keySource?: 'managed' | 'user_key';
+  contentDriveIds?: readonly string[];
 }
 
 export interface PreparedContext {
@@ -56,6 +63,8 @@ export async function prepareConversationContext(
     tools,
     user,
     spend,
+    keySource,
+    contentDriveIds,
   } = params;
 
   const noop = () => undefined;
@@ -110,6 +119,8 @@ export async function prepareConversationContext(
           model,
           plan: result.compactionPlan,
           spend,
+          ...(keySource ? { turnKeySource: keySource } : {}),
+          ...(contentDriveIds && contentDriveIds.length > 0 ? { contentDriveIds } : {}),
         }
       : null;
 

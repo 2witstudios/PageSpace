@@ -9,6 +9,7 @@ import { CREDIT_HOLD_ESTIMATE_CENTS, MAX_CHAT_INFLIGHT } from '@pagespace/lib/bi
 import type { GateReason } from '@pagespace/lib/billing/credit-core';
 import { creditDeniedError } from '@pagespace/lib/billing/automation-run-record';
 import { resolveSteps, hasAiStep, countAiSteps } from './core/step-plan';
+import { runsOnOwnKey } from '@/lib/ai/core/model-key-source';
 import type { RunAdmission, RunCreditSpend, WorkflowExecutionInput } from './workflow-executor';
 
 /**
@@ -73,6 +74,12 @@ export async function acquireWorkflowCreditHold(
   const target = triggeredBy ? personTriggeredSpend(input.driveId) : automationSpend(input.driveId);
   const steps = resolveSteps({ steps: input.steps ?? null, prompt: input.prompt, agentPageId: input.agentPageId });
   if (!hasAiStep(steps)) return { allowed: true, release: () => {}, creditSpend: { spend: target, userId } };
+
+  // BYOK (ADR 0009): a run on the creator's own OpenRouter key needs no PageSpace credits, so it takes no hold.
+  // Only when the gated person IS the creator: the executor uses the creator's key only then.
+  if (userId === input.createdBy && (await runsOnOwnKey({ userId, driveId: input.driveId }))) {
+    return { allowed: true, release: () => {}, creditSpend: { spend: target, userId } };
+  }
 
   const [user] = await db
     .select({ subscriptionTier: users.subscriptionTier })

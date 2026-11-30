@@ -20,6 +20,11 @@ const { mockCanConsumeAI, mockReleaseHold, mockSelectWhere, mentionLogger } = vi
 
 // POL-9: the responder asks the channel drive's org whether agents may reply on their own; no org in these tests.
 const getDrivePolicies = vi.hoisted(() => vi.fn());
+// BYOK (ADR 0009): the gate reads the agent's context drives for its key decision; none here.
+vi.mock('@pagespace/lib/services/drive-agent-service', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@pagespace/lib/services/drive-agent-service')>()),
+  getAgentContextDrives: vi.fn(async () => []),
+}));
 vi.mock('@pagespace/lib/organizations/policy-reader', () => ({ getDrivePolicies }));
 
 vi.mock('@pagespace/lib/billing/credit-gate', () => ({ canConsumeAI: mockCanConsumeAI }));

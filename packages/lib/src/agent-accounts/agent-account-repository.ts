@@ -99,6 +99,8 @@ export type AgentAccountRepository = {
    */
   readonly existingIds: (ids: readonly string[]) => Promise<readonly string[]>;
   readonly listForUser: (userId: string) => Promise<readonly AgentAccountRecord[]>;
+  /** Every row of one provider this person owns, newest first: a lookup the listing's cap must never hide a row from. */
+  readonly listForUserWithProvider: (input: { readonly userId: string; readonly providerSlug: string }) => Promise<readonly AgentAccountRecord[]>;
   readonly listForAgentPage: (agentPageId: string) => Promise<readonly AgentAccountRecord[]>;
   /**
    * The refresh worker's rotation, mirrored: `from` → `to` only while the row still reads `from`
@@ -334,6 +336,10 @@ export function createAgentAccountRepository({ db }: { readonly db: AgentAccount
 
     async listForUser(userId) {
       return db.select().from(agentAccounts).where(eq(agentAccounts.ownerUserId, userId)).orderBy(desc(agentAccounts.createdAt)).limit(MAX_LISTED_ACCOUNTS);
+    },
+
+    async listForUserWithProvider({ userId, providerSlug }) {
+      return db.select().from(agentAccounts).where(and(eq(agentAccounts.ownerUserId, userId), eq(agentAccounts.providerSlug, providerSlug))).orderBy(desc(agentAccounts.createdAt));
     },
 
     async listForAgentPage(agentPageId) {

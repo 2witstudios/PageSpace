@@ -2,6 +2,7 @@ import { convertToModelMessages, generateText, stepCountIs, hasToolCall, type To
 import { finishTool, FINISH_TOOL_NAME } from '@/lib/ai/tools/finish-tool';
 import { mergeToolSets } from '@/lib/ai/core/tool-utils';
 import { createId } from '@paralleldrive/cuid2';
+import { markManagedConversation } from '@/lib/ai/core/model-key-source';
 import { createAIProvider, isProviderError, type ProviderRequest } from '@/lib/ai/core/provider-factory';
 import { toolModelContext } from '@/lib/ai/core/tool-model-context';
 import { MODEL_ENTITLEMENT_MESSAGES, modelEntitlement } from '@/lib/ai/core/model-entitlement';
@@ -764,7 +765,14 @@ async function runExecution(
       selectedModel,
     };
 
-    const providerResult = await createAIProvider(input.createdBy, providerRequest, { driveId: input.driveId });
+    // BYOK (ADR 0009): a key may only ever be the FUNDER's. The factory decides on the creator's key only when the
+    // creator is also who the run is billed to (an org drive's run is managed regardless); a manual Run pressed by
+    // someone else stays managed.
+    const billedUserId = input.creditSpend.userId ?? input.createdBy;
+    const providerResult = await createAIProvider(input.createdBy, providerRequest, {
+      driveId: input.driveId,
+      ...(billedUserId === input.createdBy ? {} : { keySource: { source: 'managed' } as const }),
+    });
 
     if (isProviderError(providerResult)) {
       return { success: false, durationMs: Date.now() - startTime, error: `AI provider error: ${providerResult.error}` };
@@ -777,6 +785,7 @@ async function runExecution(
       provider: providerResult.provider,
       model: providerResult.modelName,
       spend: input.creditSpend.spend,
+      ownKey: providerResult.keySource === 'user_key',
     });
     if (!entitlement.allowed) {
       return { success: false, durationMs: Date.now() - startTime, error: MODEL_ENTITLEMENT_MESSAGES[entitlement.reason] };
@@ -948,6 +957,9 @@ async function runExecution(
       }
       conversationId = plainConversationId;
     }
+    // BYOK (ADR 0009 I10): a run on PageSpace's key marks its conversation before the model runs (the factory ran
+    // before the conversation existed), so continuing it in chat never moves it to the person's own key.
+    if (providerResult.keySource !== 'user_key') await markManagedConversation(conversationId);
 
     // 7. Build execution context
     const agentActor = workflowActor(input, agent.driveId);
@@ -1068,6 +1080,8 @@ async function runExecution(
     // (HIST-03, #2736) — the same contract the consult route settles on.
     const usage = result.totalUsage;
     await AIMonitoring.trackUsage({
+      keySource: providerResult.keySource,
+      conversationId,
       // Counted as the consumer the run's gate bound: a manual Run's presser, else the creator (review #2817 P2-3).
       userId: input.creditSpend.userId ?? input.createdBy,
       provider: providerResult.provider,

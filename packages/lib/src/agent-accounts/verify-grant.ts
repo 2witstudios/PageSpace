@@ -64,6 +64,8 @@ const RESOLVABLE: Readonly<Record<PresenterChannel, Readonly<Record<AccountKind,
   'refresh-worker': { api_key: false, bearer: false, oauth2: true, session: false, password: false, ssh_key: false },
   // An SSH key reaches the SSH executor and nothing else; the SSH executor reaches nothing else.
   'ssh-executor': { api_key: false, bearer: false, oauth2: false, session: false, password: false, ssh_key: true },
+  // A person's own model key (ADR 0009): an api_key, and nothing else, reaches the inference executor.
+  'inference-executor': { api_key: true, bearer: false, oauth2: false, session: false, password: false, ssh_key: false },
 };
 
 function kindResolvable(grant: AgentAccountGrant): boolean {

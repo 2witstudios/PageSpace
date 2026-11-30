@@ -71,6 +71,10 @@ vi.mock('@pagespace/lib/services/calendar-event-drive-service', () => ({
   getAllDriveIdsForEvent: vi.fn().mockResolvedValue(['drive-1']),
 }));
 
+// POL-8 / BYOK: a drive's org policies. Default: no org; a test names the org drive.
+const mockGetDrivePolicies = vi.hoisted(() => vi.fn(async (_driveId: string) => null as null | { orgId: string; policies: Record<string, never> }));
+vi.mock('@pagespace/lib/organizations/policy-reader', () => ({ getDrivePolicies: mockGetDrivePolicies }));
+
 vi.mock('@pagespace/lib/logging/logger-config', () => ({
   loggers: {
     ai: {
@@ -321,6 +325,27 @@ describe('calendar-read-tools', () => {
       });
     });
 
+    it('BYOK (ADR 0009) given a drive listing on the person\'s own key, should leave out an org event shared into that drive and keep the drive\'s own', async () => {
+      mockIsUserDriveMember.mockResolvedValue(true);
+      (mockDb.select as ReturnType<typeof vi.fn>).mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([{ eventId: 'event-org' }]) }) });
+      (mockDb.select as ReturnType<typeof vi.fn>).mockReturnValueOnce({ from: vi.fn().mockReturnValue({ innerJoin: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([]) }) }) });
+      mockDb.query.calendarEvents.findMany = vi.fn().mockResolvedValue([
+        createMockEvent({ id: 'event-own', driveId: 'personal-drive' }),
+        createMockEvent({ id: 'event-org', driveId: 'org-drive' }),
+      ]);
+      mockGetDrivePolicies.mockImplementation(async (id: string) => (id === 'org-drive' ? { orgId: 'org-1', policies: {} } : null));
+      const context = {
+        toolCallId: '1',
+        messages: [],
+        experimental_context: { userId: 'user-123', accessActor: credentialActor('user-123', null), aiProvider: 'openrouter', aiModel: 'openai/gpt-5.5', runsModel: true, modelKeySource: 'user_key' } as ToolExecutionContext,
+      };
+
+      const result = await calendarReadTools.list_calendar_events.execute!({ startDate: '2024-01-01', endDate: '2024-01-31', context: 'drive' as const, driveId: 'personal-drive' }, context);
+
+      mockGetDrivePolicies.mockImplementation(async () => null);
+      expect((result as { data: { events: Array<{ id: string }> } }).data.events.map((event) => event.id)).toEqual(['event-own']);
+    });
+
     describe('user context', () => {
       it('returns empty array when no events found', async () => {
         mockGetDriveIdsForUser.mockResolvedValue([]);
@@ -550,6 +575,23 @@ describe('calendar-read-tools', () => {
         actual: (result as { error?: string }).error?.toLowerCase().includes('not found'),
         expected: true,
       });
+    });
+
+    it('BYOK (ADR 0009) given an org event shared into a personal drive, on a run on the person\'s own key, should refuse it: its home drive decides', async () => {
+      const { getAllDriveIdsForEvent } = await import('@pagespace/lib/services/calendar-event-drive-service');
+      vi.mocked(getAllDriveIdsForEvent).mockResolvedValueOnce(['org-drive', 'personal-drive']);
+      mockGetDrivePolicies.mockImplementation(async (driveId: string) => (driveId === 'org-drive' ? { orgId: 'org-1', policies: {} } : null));
+      mockDb.query.calendarEvents.findFirst = vi.fn().mockResolvedValue(createMockEvent({ driveId: 'org-drive' }));
+      const context = {
+        toolCallId: '1',
+        messages: [],
+        experimental_context: { userId: 'user-123', accessActor: credentialActor('user-123', null), aiProvider: 'openrouter', aiModel: 'openai/gpt-5.5', runsModel: true, modelKeySource: 'user_key' } as ToolExecutionContext,
+      };
+
+      const result = await calendarReadTools.get_calendar_event.execute!({ eventId: 'event-1' }, context);
+
+      expect((result as { success: boolean }).success).toBe(false);
+      mockGetDrivePolicies.mockImplementation(async () => null);
     });
 
     it('returns error when user lacks access to event', async () => {

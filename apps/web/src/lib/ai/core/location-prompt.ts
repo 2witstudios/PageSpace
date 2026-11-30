@@ -48,11 +48,16 @@ export interface LocationPromptInput {
   agentAccess?: LocationAgentAccess;
 }
 
-export type LocationAgentAccess = { kind: 'excluded' };
+/** `excluded`: the user keeps the agent out of the drive. `org_on_own_key`: an org's drive, on a turn on the person's own OpenRouter key (ADR 0009 I6). */
+export type LocationAgentAccess = { kind: 'excluded' } | { kind: 'org_on_own_key' };
 
 const EXCLUDED_LOCATION = `LOCATION (current, this turn):
 • The user is looking at a workspace they keep you out of — you cannot read or change anything in it, so neither its name nor its pages are shown to you. If they want you to work here, they can let you back in from its settings
 • When the user says "here" or "this", they mean that workspace: tell them it is outside your reach`;
+
+const ORG_ON_OWN_KEY_LOCATION = `LOCATION (current, this turn):
+• The user is looking at an organization's workspace. This conversation runs on their own OpenRouter key, which never carries an organization's content, so neither its name nor its pages are shown to you and you cannot read or change anything in it
+• When the user says "here" or "this", they mean that workspace: tell them it is outside your reach while this conversation runs on their own key`;
 
 export function buildLocationTurnPrompt(input: LocationPromptInput | undefined): string {
   if (!input || (!input.currentPage && !input.currentDrive)) {
@@ -74,6 +79,7 @@ export function buildLocationTurnPrompt(input: LocationPromptInput | undefined):
   }
 
   if (input.agentAccess?.kind === 'excluded') return EXCLUDED_LOCATION;
+  if (input.agentAccess?.kind === 'org_on_own_key') return ORG_ON_OWN_KEY_LOCATION;
 
   const lines: string[] = ['LOCATION (current, this turn):'];
 

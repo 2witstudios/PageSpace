@@ -14,6 +14,8 @@ const AUTH_OPTIONS = { allow: ['session', 'mcp'] as const, requireCSRF: true };
 /** The repository-wide id contract: what `createId()` (cuid2) produces. */
 const CUID2_PATTERN = /^[a-z][a-z0-9]{1,31}$/;
 import { createAIProvider, isProviderError, type ProviderRequest } from '@/lib/ai/core/provider-factory';
+import { markManagedConversation, resolveModelKeySource, type ModelKeyDecision } from '@/lib/ai/core/model-key-source';
+import { createByokUnavailableResponse } from '@/lib/ai/core/byok-responses';
 import { toolModelContext } from '@/lib/ai/core/tool-model-context';
 import { pageSpaceTools } from '@/lib/ai/core/ai-tools';
 import { buildTimestampSystemPrompt } from '@/lib/ai/core/timestamp-utils';
@@ -144,7 +146,12 @@ function formatToolExecutionResults(steps: unknown[]): string {
  * Get configured AI model for agent using the centralized provider factory
  * Handles provider-specific setup and fallbacks
  */
-async function getConfiguredModel(userId: string, agentConfig: { aiProvider?: string | null; aiModel?: string | null }, drives: { driveId: string; agentDriveId: string }) {
+async function getConfiguredModel(
+  userId: string,
+  agentConfig: { aiProvider?: string | null; aiModel?: string | null },
+  drives: { driveId: string; agentDriveId: string },
+  byok: { keySource: ModelKeyDecision; modelCall: { sessionId: string | null; conversationId: string } },
+) {
   const { aiProvider, aiModel } = agentConfig;
 
   // Use default provider/model if agent doesn't have specific configuration
@@ -158,7 +165,13 @@ async function getConfiguredModel(userId: string, agentConfig: { aiProvider?: st
 
   // POL-8: the org of the drive the consultation runs in (its session's, where its spend is attributed, SPEND-7)
   // AND the org of the drive the agent lives in — the intersection of both allowlists (D-OW-64).
-  const providerResult = await createAIProvider(userId, providerRequest, { driveId: drives.driveId, contentDriveIds: [drives.agentDriveId] });
+  // BYOK (ADR 0009): the SAME key decision the route's credit gate acted on.
+  const providerResult = await createAIProvider(userId, providerRequest, {
+    driveId: drives.driveId,
+    contentDriveIds: [drives.agentDriveId],
+    keySource: byok.keySource,
+    modelCall: byok.modelCall,
+  });
 
   if (isProviderError(providerResult)) {
     // An org-policy refusal keeps its status and policy so the route can answer 403 (POL-8), not a 500.
@@ -347,6 +360,13 @@ export async function POST(request: Request) {
     const sessionDrive = spendDriveId(spend) ?? agent.driveId;
     let conversationSourceWalletId: string | undefined;
 
+    // BYOK (ADR 0009): whose key this consultation runs on, decided ONCE (same provider and drives the
+    // gate and the factory use) for the gate, the provider and billing. On the person's own OpenRouter
+    // key there is no hold and no charge.
+    const keyDecision = await resolveModelKeySource({ userId, provider: effectiveProvider, driveId: sessionDrive, contentDriveIds: [agent.driveId], conversationId: activeConversationId });
+    if (keyDecision.source === 'refused') return createByokUnavailableResponse();
+    const ownKey = keyDecision.source === 'user_key';
+
     // The SHARED entitlement decision a chat turn applies (generation-admission.ts): an
     // admin-only provider is a role block (a viewer of a glm-configured shared agent must
     // never consume the admin subscription), a paid-tier model a tier block — for the tier
@@ -357,6 +377,7 @@ export async function POST(request: Request) {
       subscriptionTier: await resolveEntitlementTier(userId, consumerTier, spend),
       isAdmin: gateUser?.role === 'admin',
       requiresProSubscription,
+      ownKey,
     });
     if (!admission.allowed) {
       auditRequest(request, { eventType: 'authz.access.denied', userId, resourceType: 'page_agent', resourceId: agentId, details: { reason: admission.reason, provider: effectiveProvider, action: 'consult', method: 'POST' }, riskScore: 0.5 });
@@ -369,7 +390,7 @@ export async function POST(request: Request) {
     // SPEND-4: a drive rule that moved the call to another source is reported in the answer
     // (`spendFallback` and the X-Spend-Fallback-* headers), never applied silently.
     let spendFallback: SpendFallbackNotice | null = null;
-    if (!isMeteringExempt(effectiveProvider)) {
+    if (!isMeteringExempt(effectiveProvider) && !ownKey) {
       const creditGate = await canConsumeAI(userId, consumerTier, {
         spend,
         estCostCents: estimateChatHoldCentsForModel(agent.aiModel ?? undefined),
@@ -557,6 +578,10 @@ export async function POST(request: Request) {
       content: consultationMessage
     });
 
+    // BYOK (ADR 0009 I10): the conversation is the caller's (checked above) and the gate admitted the call: a managed
+    // consult marks it now, before its question (which may carry an org's context) is saved.
+    if (keyDecision.source === 'managed') await markManagedConversation(activeConversationId);
+
     // Persist the question immediately so it survives even if generation fails below.
     const userMessageId = createId();
     await messageRepository.savePageMessage({
@@ -576,7 +601,10 @@ export async function POST(request: Request) {
       const providerResult = await getConfiguredModel(userId, {
         aiProvider: agent.aiProvider,
         aiModel: agent.aiModel
-      }, { driveId: sessionDrive, agentDriveId: agent.driveId });
+      }, { driveId: sessionDrive, agentDriveId: agent.driveId }, {
+        keySource: keyDecision,
+        modelCall: { sessionId: auth.tokenType === 'session' ? auth.sessionId : null, conversationId: activeConversationId },
+      });
       model = providerResult.model;
       resolvedProvider = providerResult.provider;
       resolvedModelName = providerResult.modelName;
@@ -601,7 +629,8 @@ export async function POST(request: Request) {
       accessActor: actorFromAuth(auth),
       timezone: userTimezone,
       // POL-8: the tools are judged by the model this run resolved (an agent with no model runs the default).
-      ...toolModelContext({ provider: resolvedProvider, modelName: resolvedModelName }),
+      // BYOK: and whose key it runs on, so a run on the person's own key reads no org drive (ADR 0009 I6).
+      ...toolModelContext({ provider: resolvedProvider, modelName: resolvedModelName, keySource: ownKey ? 'user_key' : 'managed' }),
       conversationId: `agent-consult-${agentId}-${Date.now()}`,
       creditSpend: { spend, walletId },
       locationContext: {
@@ -842,6 +871,7 @@ export async function POST(request: Request) {
       // final step.
       const usage = result.totalUsage;
       discardUsageOutcome(AIMonitoring.trackUsage({
+        keySource: keyDecision.source,
         userId,
         provider: resolvedProvider,
         model: resolvedModelName,
@@ -851,6 +881,8 @@ export async function POST(request: Request) {
         totalTokens: usage?.totalTokens ?? (usage ? ((usage.inputTokens ?? 0) + (usage.outputTokens ?? 0)) : undefined),
         pageId: agentId,
         driveId: sessionDrive,
+        // The conversation the call answers: what keeps it on PageSpace's key once it ran there (ADR 0009 I10).
+        conversationId: activeConversationId,
         success: true,
         holdId,
         walletId,

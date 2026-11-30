@@ -16,7 +16,7 @@ import { createServer, type Server } from 'node:http';
 import { lookup } from 'node:dns/promises';
 import { createHash, createHmac, createPublicKey, verify as nodeVerify } from 'node:crypto';
 import { Pool } from 'pg';
-import { db } from '@pagespace/db/db';
+import { db, getAdvisoryLockPool } from '@pagespace/db/db';
 import type { Ed25519Verify, HashBytes } from '../grant';
 import type { PlaneConfig } from './parse-plane-env';
 import { isPublicIp } from '../../security/web-fetch-ssrf';
@@ -35,13 +35,17 @@ import { createAgentAccountRepository } from '../agent-account-repository';
 import { createPinnedHttpsClient, DEFAULT_PINNED_HTTPS_LIMITS } from './pinned-https-client';
 import { createHttpRequestExecutor } from './http-request-executor';
 import { createPlaneRequestHandler } from './plane-http-adapter';
-import { sweepOrphanedRefs } from './plane-orphan-sweep-worker';
+import { sweepAbandonedModelKeys, sweepOrphanedRefs } from './plane-orphan-sweep-worker';
+import { createModelKeyCleanupRepository } from '../model-key-cleanup-repository';
+import { createAccountChangeLock } from '../account-change-lock';
 import { hmacSha3_256 } from './plane-crypto';
 import { OAUTH_PROVIDER_ENDPOINTS } from '../refresh/oauth-provider-endpoints';
 import { AGENT_ACCOUNT_OPERATIONS } from '../registry/google-operations';
 import { createPlaneRefreshWorker } from './plane-refresh';
 import { createSshClient } from './ssh-client';
 import { createSshCommandExecutor } from './ssh-command-executor';
+import { createInferenceExecutor } from './inference-executor';
+import { createPinnedHttpsStreamClient } from './pinned-https-stream';
 import { createBrowserFillExecutor } from './browser-fill-executor';
 import { createBrowserSessionExecutor } from './browser-session-executor';
 import { deriveCaptureKey } from '../password/session-seal';
@@ -156,6 +160,24 @@ export async function startCredentialPlane({ config }: { readonly config: PlaneC
     now: () => Date.now(),
     rotationGraceMs: 300_000,
   });
+  // A person's own model key (ADR 0009): streamed model calls to openrouter.ai, public addresses only.
+  const inferenceExecutor = createInferenceExecutor({
+    store,
+    provisioner,
+    accounts: createAgentAccountRepository({ db }),
+    grantGate: createGrantGate({ replayStore: createReplayStoreRepository({ db }) }),
+    audited: createAuditedExecutor({ auditRepository: createAgentAccountAuditRepository({ appendPath: createSecurityAuditRepository({ db }) }), hash: sha3 }),
+    network: createPinnedHttpsStreamClient({ resolveHost, isPublic: isPublicIp }),
+    planeScope: (ref) => metadata.read(ref).then((facts) => facts?.scope ?? null),
+    usage,
+    issuerPublicKey: config.authorityPublicKey,
+    presenterKeyId: config.presenterKeyId,
+    verify: verifyEd25519,
+    hash: sha3,
+    sha256,
+    now: () => Date.now(),
+    rotationGraceMs: 300_000,
+  });
   // Website logins: the plane seals the login to the browser worker's one-time key; it never types it.
   const browserFill = createBrowserFillExecutor({
     store,
@@ -172,6 +194,8 @@ export async function startCredentialPlane({ config }: { readonly config: PlaneC
     now: () => Date.now(),
     rotationGraceMs: 300_000,
   });
+  // Model-key cleanup refs (ADR 0009): a fenced first write is admitted against them, and the sweep below settles them.
+  const cleanupRefs = createModelKeyCleanupRepository({ db });
   // Saved sign-ins: ingest a capture sealed to the plane's capture key, and restore one under a grant.
   const browserSessions = createBrowserSessionExecutor({
     store,
@@ -193,12 +217,14 @@ export async function startCredentialPlane({ config }: { readonly config: PlaneC
   const server = createServer(
     createPlaneRequestHandler({
       secret: config.serviceSecret,
+      modelKeyCleanup: cleanupRefs,
       store,
       usage,
       oauth: { endpoints: OAUTH_PROVIDER_ENDPOINTS, clientFor: (providerSlug) => config.oauthClients[providerSlug] ?? null, network },
       provisioner,
       executor,
       ssh: { client: sshClient, executor: sshExecutor },
+      inference: inferenceExecutor,
       browser: { executor: browserFill, sessions: browserSessions },
       hmac: (key, text) => createHmac('sha256', key).update(text).digest('hex'),
       sha256,
@@ -208,8 +234,12 @@ export async function startCredentialPlane({ config }: { readonly config: PlaneC
   await new Promise<void>((resolve) => server.listen(config.port, resolve));
   // Erasure reaches the vault: refs whose reference row cascaded away are deleted (review MED-1).
   const accounts = createAgentAccountRepository({ db });
+  // The main DB's advisory locks, as web takes them: the sweep settles a model key's cleanup ref only under its owner's lock.
+  const lockModelKey = createAccountChangeLock(getAdvisoryLockPool());
   const sweep = setInterval(() => {
-    void sweepOrphanedRefs({ metadata, accounts, provisioner, store, now: () => Date.now() }).catch(() => undefined);
+    void sweepOrphanedRefs({ metadata, accounts, provisioner, store, now: () => Date.now() })
+      .then(() => sweepAbandonedModelKeys({ cleanupRefs, accounts, provisioner, store, lockModelKey, now: () => Date.now() }))
+      .catch(() => undefined);
   }, ORPHAN_SWEEP_INTERVAL_MS);
   sweep.unref();
   server.on('close', () => {

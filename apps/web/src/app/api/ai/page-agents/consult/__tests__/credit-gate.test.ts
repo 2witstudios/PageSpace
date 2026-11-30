@@ -116,6 +116,12 @@ vi.mock('@pagespace/lib/monitoring/ai-monitoring', () => ({
   },
 }));
 
+// BYOK (ADR 0009): whose key the call runs on — managed here.
+vi.mock('@/lib/ai/core/model-key-source', () => ({
+  resolveModelKeySource: vi.fn().mockResolvedValue({ source: 'managed' }),
+  markManagedConversation: vi.fn(async () => undefined),
+}));
+
 vi.mock('@/lib/ai/core/provider-factory', () => ({
   createAIProvider: vi.fn().mockResolvedValue({ model: {}, provider: 'openai', modelName: 'openai/gpt-5.4-nano' }),
   isProviderError: vi.fn().mockReturnValue(false),
@@ -222,7 +228,13 @@ describe('POST /api/ai/page-agents/consult — prepaid credit gate', () => {
     expect(res.status).toBe(200);
     expect(vi.mocked(canConsumeAI).mock.calls[0]?.[2]?.spend).toEqual({ kind: 'drive', driveId: 'drive-a', chosen: null });
     // The session drive's org AND the agent drive's org both judge the model (D-OW-64).
-    expect(vi.mocked(createAIProvider).mock.calls.at(-1)?.[2]).toEqual({ driveId: 'drive-a', contentDriveIds: ['drive-1'] });
+    expect(vi.mocked(createAIProvider).mock.calls.at(-1)?.[2]).toEqual({
+      driveId: 'drive-a',
+      contentDriveIds: ['drive-1'],
+      // BYOK: the same key decision the gate acted on, and the run it belongs to.
+      keySource: { source: 'managed' },
+      modelCall: { sessionId: 'sess-1', conversationId: expect.any(String) },
+    });
     const { AIMonitoring } = await import('@pagespace/lib/monitoring/ai-monitoring');
     expect(AIMonitoring.trackUsage).toHaveBeenCalledWith(expect.objectContaining({ driveId: 'drive-a', walletId: 'w-a', holdId: 'h-1' }));
   });
@@ -243,7 +255,12 @@ describe('POST /api/ai/page-agents/consult — prepaid credit gate', () => {
   it('POL-8 (partial) the agent\'s drive is named to the provider factory, and an org-policy refusal is a 403 naming the policy, not a 500', async () => {
     vi.mocked(canConsumeAI).mockResolvedValue({ allowed: true, reason: 'ok' });
     await POST(makeRequest());
-    expect(vi.mocked(createAIProvider).mock.calls.at(-1)?.[2]).toEqual({ driveId: 'drive-1', contentDriveIds: ['drive-1'] });
+    expect(vi.mocked(createAIProvider).mock.calls.at(-1)?.[2]).toEqual({
+      driveId: 'drive-1',
+      contentDriveIds: ['drive-1'],
+      keySource: { source: 'managed' },
+      modelCall: { sessionId: 'sess-1', conversationId: expect.any(String) },
+    });
 
     vi.mocked(createAIProvider).mockResolvedValueOnce({ error: "This organization doesn't allow that AI model.", status: 403, code: 'org_policy', policy: 'modelAllowlist' } as never);
     const { isProviderError } = await import('@/lib/ai/core/provider-factory');
@@ -292,6 +309,18 @@ describe('POST /api/ai/page-agents/consult — prepaid credit gate', () => {
     expect(canConsumeAI).not.toHaveBeenCalled();
     expect(generateText).not.toHaveBeenCalled();
     vi.mocked(isModelAllowedForTier).mockImplementation(() => true);
+  });
+
+  it('BYOK (ADR 0009 I10) a managed consult marks its conversation after the gate and before its question is saved; a refused one marks nothing', async () => {
+    const { markManagedConversation } = await import('@/lib/ai/core/model-key-source');
+    const { messageRepository } = await import('@/lib/repositories/message-repository');
+    vi.mocked(canConsumeAI).mockResolvedValueOnce({ allowed: false, reason: 'out_of_credits' });
+    await POST(makeRequest());
+    const markedWhenRefused = vi.mocked(markManagedConversation).mock.calls.length;
+    await POST(makeRequest());
+    const [markOrder] = vi.mocked(markManagedConversation).mock.invocationCallOrder;
+    const [saveOrder] = vi.mocked(messageRepository.savePageMessage).mock.invocationCallOrder;
+    expect([markedWhenRefused, vi.mocked(markManagedConversation).mock.calls.length, markOrder < saveOrder]).toEqual([0, 1, true]);
   });
 
   it('does not block with a 402 when the gate allows', async () => {
