@@ -515,6 +515,10 @@ export const EXCLUDED_TABLES: Readonly<Record<string, string>> = {
     // BYOK (ADR 0009): a conversation ran on PageSpace's key — a routing mark keyed by conversation id alone, naming no
     // person, derived from AI usage that is exported under `aiUsage`.
     'model_key_managed_conversations',
+    // BYOK (ADR 0009): a cleanup reference to a model key's vault material while a save's first write is unconfirmed —
+    // ids only (the account's and its plane tenant's), never key material, and gone once the write is known or the
+    // material erased. The model-key account's own row is exported under `agentAccounts`.
+    'model_key_cleanup_refs',
     'user_page_views',
     'message_drafts',
   ),

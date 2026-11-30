@@ -3401,6 +3401,11 @@
       "import": "./dist/agent-accounts/agent-account-repository.js",
       "require": "./dist/agent-accounts/agent-account-repository.js"
     },
+    "./agent-accounts/model-key-cleanup-repository": {
+      "types": "./dist/agent-accounts/model-key-cleanup-repository.d.ts",
+      "import": "./dist/agent-accounts/model-key-cleanup-repository.js",
+      "require": "./dist/agent-accounts/model-key-cleanup-repository.js"
+    },
     "./agent-accounts/plane-client": {
       "types": "./dist/agent-accounts/plane-client.d.ts",
       "import": "./dist/agent-accounts/plane-client.js",

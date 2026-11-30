@@ -62,6 +62,7 @@ import { createGrantGate } from '../../grant-gate-executor';
 import { createAgentAccountAuditRepository, type AgentAccountAuditRepository } from '../../audit-repository';
 import { createAuditedExecutor } from '../../audit-gate-executor';
 import { createAgentAccountRepository } from '../../agent-account-repository';
+import { createModelKeyCleanupRepository } from '../../model-key-cleanup-repository';
 import { createAccountFactsRepository } from '../../account-facts-repository';
 import { createAccountAuthority, type AccountAuthority } from '../../account-authority-executor';
 import { createPlaneClient, type PlaneClient } from '../../plane-client';
@@ -322,7 +323,7 @@ const CONSENT_PAIR = generateKeyPairSync('ed25519');
 const CONSENT_KEY = { sign: (message: Uint8Array) => new Uint8Array(nodeSign(null, message, CONSENT_PAIR.privateKey)) };
 
 const authorityOver = (plane: PlaneClient): AccountAuthority =>
-  createAccountAuthority({ accounts: createAgentAccountRepository({ db }), facts: createAccountFactsRepository(), plane, authorityKey: keyring.current, presenterKeyId: PRESENTER, registry: AGENT_ACCOUNT_OPERATIONS, providerOrigins: { google: [...GOOGLE_ORIGINS, new URL(origin).origin + (new URL(origin).port ? '' : ':443')] }, consentKey: CONSENT_KEY, lockAccount: createAccountChangeLock(getAdvisoryLockPool()), hash: sha3, now: () => Date.now() });
+  createAccountAuthority({ accounts: createAgentAccountRepository({ db }), facts: createAccountFactsRepository(), plane, authorityKey: keyring.current, presenterKeyId: PRESENTER, registry: AGENT_ACCOUNT_OPERATIONS, providerOrigins: { google: [...GOOGLE_ORIGINS, new URL(origin).origin + (new URL(origin).port ? '' : ':443')] }, consentKey: CONSENT_KEY, lockAccount: createAccountChangeLock(getAdvisoryLockPool()), modelKeyCleanup: createModelKeyCleanupRepository({ db }), hash: sha3, now: () => Date.now() });
 
 const caller = (overrides: Partial<Parameters<AccountAuthority['requestOperation']>[0]['caller']> = {}) => ({
   actorUserId: OWNER,
@@ -877,7 +878,7 @@ describe.skipIf(!ADMIN_TOKEN)('adversarial: the G2 thin slice end to end (real p
     if (!created.ok) throw new Error(created.reason);
     // An authority that wrongly believes VIEWER is a drive admin signs a real consent for them: the plane, which pinned
     // only the drive's consenters at creation, still refuses it.
-    const forged = createAccountAuthority({ accounts: createAgentAccountRepository({ db }), facts: { ...createAccountFactsRepository(), driveRole: async () => 'ADMIN' }, plane, authorityKey: keyring.current, presenterKeyId: PRESENTER, registry: AGENT_ACCOUNT_OPERATIONS, providerOrigins: { google: [...GOOGLE_ORIGINS, new URL(origin).origin + (new URL(origin).port ? '' : ':443')] }, consentKey: CONSENT_KEY, lockAccount: createAccountChangeLock(getAdvisoryLockPool()), hash: sha3, now: () => Date.now() });
+    const forged = createAccountAuthority({ accounts: createAgentAccountRepository({ db }), facts: { ...createAccountFactsRepository(), driveRole: async () => 'ADMIN' }, plane, authorityKey: keyring.current, presenterKeyId: PRESENTER, registry: AGENT_ACCOUNT_OPERATIONS, providerOrigins: { google: [...GOOGLE_ORIGINS, new URL(origin).origin + (new URL(origin).port ? '' : ':443')] }, consentKey: CONSENT_KEY, lockAccount: createAccountChangeLock(getAdvisoryLockPool()), modelKeyCleanup: createModelKeyCleanupRepository({ db }), hash: sha3, now: () => Date.now() });
     const actual = await forged.updateAccount({ actor: credentialActor(VIEWER, null), accountId: created.account.id, edit: { allowedOrigins: [origin], autoApprove: on(10) }, stepUp: STEP_UP });
     expect(actual.ok ? 'widened' : actual.reason).toEqual('not_a_consenter');
   }, 60_000);

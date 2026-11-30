@@ -12,12 +12,12 @@
  * counted as failed and retried on the next run; nothing here throws.
  */
 import type { StoreAdapter } from '../store/store-adapter';
-import type { AccountId, AgentAccountRecord, TenantId } from '@pagespace/db/schema/agent-accounts';
+import type { AccountId, AccountKind, TenantId } from '@pagespace/db/schema/agent-accounts';
 import type { PlaneMetadataRepository } from '../store/plane-metadata-repository';
 import type { TenantProvisioner } from '../store/infisical-tenant-provisioner-client';
 import type { AgentAccountRepository } from '../agent-account-repository';
 import { decideOrphanedRefs, ORPHAN_GRACE_MS } from './decide-orphaned-refs';
-import { MODEL_KEY_PROVIDER_SLUG } from '../inference/model-key';
+import type { ModelKeyCleanupRef, ModelKeyCleanupRepository } from '../model-key-cleanup-repository';
 
 const PAGE_SIZE = 200;
 
@@ -63,20 +63,24 @@ export async function sweepOrphanedRefs({
 }
 
 /**
- * `sweepAbandonedModelKeys` — a model key a save gave up on (ADR 0009) without the plane confirming its write keeps
- * its never-activated row (credentialVersion 0) as the only reference to whatever reached the vault: the plane may
- * hold that material with no metadata row, which `sweepOrphanedRefs` cannot see. Past `ORPHAN_GRACE_MS` (no save
- * runs that long) such a row is abandoned: its material is deleted, which searches the vault with or without
- * metadata, and the row goes only once the delete succeeded. A row the sweep cannot finish stays for the next run;
- * nothing here throws.
+ * `sweepAbandonedModelKeys` — a model key's save records a cleanup ref (`model_key_cleanup_refs`, no foreign key)
+ * before its first vault write and clears it once that write is known (ADR 0009). A ref still there past
+ * `ORPHAN_GRACE_MS` (no save runs that long) belongs to a save that never finished: its write may have left material
+ * with no plane metadata, which `sweepOrphanedRefs` cannot see, and its owner and account row may be gone. Unless its
+ * account row shows the key activated (credentialVersion > 0: the plane's metadata owns the material, only the ref is
+ * stale), the material is deleted (the plane's delete searches the vault with or without metadata), then the row if
+ * one is left, then the ref. Paged past every ref, so refs that keep failing never block the ones after them; a ref
+ * the sweep cannot finish stays for the next run. Nothing here throws.
  */
 export async function sweepAbandonedModelKeys({
+  cleanupRefs,
   accounts,
   provisioner,
   store,
   now,
 }: {
-  readonly accounts: Pick<AgentAccountRepository, 'listUnactivated' | 'remove'>;
+  readonly cleanupRefs: Pick<ModelKeyCleanupRepository, 'listDue' | 'clear'>;
+  readonly accounts: Pick<AgentAccountRepository, 'find' | 'remove'>;
   readonly provisioner: Pick<TenantProvisioner, 'identityOf'>;
   readonly store: Pick<StoreAdapter, 'delete'>;
   readonly now: () => number;
@@ -85,33 +89,36 @@ export async function sweepAbandonedModelKeys({
   let scanned = 0;
   let erased = 0;
   let failed = 0;
-  // Paged past every row, so rows that keep failing never keep the sweep from the ones after them.
-  let after: Parameters<AgentAccountRepository['listUnactivated']>[0]['after'] = null;
+  let after: Parameters<ModelKeyCleanupRepository['listDue']>[0]['after'] = null;
   for (;;) {
-    let rows: Awaited<ReturnType<AgentAccountRepository['listUnactivated']>>;
+    let refs: Awaited<ReturnType<ModelKeyCleanupRepository['listDue']>>;
     try {
-      rows = await accounts.listUnactivated({ providerSlug: MODEL_KEY_PROVIDER_SLUG, createdBefore, after, limit: PAGE_SIZE });
+      refs = await cleanupRefs.listDue({ createdBefore, after, limit: PAGE_SIZE });
     } catch {
       failed += 1;
       break;
     }
-    scanned += rows.length;
-    for (const row of rows) {
-      if (await eraseAbandoned(row)) erased += 1;
+    scanned += refs.length;
+    for (const ref of refs) {
+      if (await settle(ref)) erased += 1;
       else failed += 1;
     }
-    if (rows.length < PAGE_SIZE) break;
-    const last = rows[rows.length - 1]!;
-    after = { createdAt: last.createdAt, id: last.id };
+    if (refs.length < PAGE_SIZE) break;
+    const last = refs[refs.length - 1]!;
+    after = { createdAt: last.createdAt, accountId: last.accountId };
   }
   return { scanned, erased, failed };
 
-  async function eraseAbandoned(row: AgentAccountRecord): Promise<boolean> {
-    // The row's ids are the plane's: a model key's ref is exactly its row.
-    const ref = { tenantId: row.tenantId as TenantId, accountId: row.id as AccountId, kind: row.kind };
-    const tenant = await provisioner.identityOf(ref.tenantId).catch(() => null);
-    const deleted = tenant === null ? null : await store.delete({ ref, identity: { tenantId: ref.tenantId, identityId: tenant.identityId, channel: 'manage', blastRadius: 'tenant' }, upstream: 'not_attempted' }).catch(() => null);
-    const gone = deleted !== null && (deleted.ok || deleted.reason === 'not_found');
-    return gone && accounts.remove(row.id).then(() => true, () => false);
+  async function settle(cleanup: ModelKeyCleanupRef): Promise<boolean> {
+    const row = await accounts.find(cleanup.accountId).catch(() => undefined);
+    if (row === undefined) return false;
+    if (row === null || row.credentialVersion === 0) {
+      const ref = { tenantId: cleanup.tenantId as TenantId, accountId: cleanup.accountId as AccountId, kind: cleanup.kind as AccountKind };
+      const tenant = await provisioner.identityOf(ref.tenantId).catch(() => null);
+      const deleted = tenant === null ? null : await store.delete({ ref, identity: { tenantId: ref.tenantId, identityId: tenant.identityId, channel: 'manage', blastRadius: 'tenant' }, upstream: 'not_attempted' }).catch(() => null);
+      if (deleted === null || (!deleted.ok && deleted.reason !== 'not_found')) return false;
+      if (row !== null && !(await accounts.remove(row.id).then(() => true, () => false))) return false;
+    }
+    return cleanupRefs.clear(cleanup.accountId).then(() => true, () => false);
   }
 }

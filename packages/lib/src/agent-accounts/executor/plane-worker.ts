@@ -36,6 +36,7 @@ import { createPinnedHttpsClient, DEFAULT_PINNED_HTTPS_LIMITS } from './pinned-h
 import { createHttpRequestExecutor } from './http-request-executor';
 import { createPlaneRequestHandler } from './plane-http-adapter';
 import { sweepAbandonedModelKeys, sweepOrphanedRefs } from './plane-orphan-sweep-worker';
+import { createModelKeyCleanupRepository } from '../model-key-cleanup-repository';
 import { hmacSha3_256 } from './plane-crypto';
 import { OAUTH_PROVIDER_ENDPOINTS } from '../refresh/oauth-provider-endpoints';
 import { AGENT_ACCOUNT_OPERATIONS } from '../registry/google-operations';
@@ -209,9 +210,10 @@ export async function startCredentialPlane({ config }: { readonly config: PlaneC
   await new Promise<void>((resolve) => server.listen(config.port, resolve));
   // Erasure reaches the vault: refs whose reference row cascaded away are deleted (review MED-1).
   const accounts = createAgentAccountRepository({ db });
+  const cleanupRefs = createModelKeyCleanupRepository({ db });
   const sweep = setInterval(() => {
     void sweepOrphanedRefs({ metadata, accounts, provisioner, store, now: () => Date.now() })
-      .then(() => sweepAbandonedModelKeys({ accounts, provisioner, store, now: () => Date.now() }))
+      .then(() => sweepAbandonedModelKeys({ cleanupRefs, accounts, provisioner, store, now: () => Date.now() }))
       .catch(() => undefined);
   }, ORPHAN_SWEEP_INTERVAL_MS);
   sweep.unref();

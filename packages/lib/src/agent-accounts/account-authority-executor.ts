@@ -36,6 +36,7 @@ import type { AccountAccessLevel } from '../permissions/account-permissions';
 import type { ApprovalSubject, CanonicalRequestInput, OperationRegistry } from './canonical-request';
 import type { AuthorityKey } from './account-authority-key';
 import type { AgentAccountRepository } from './agent-account-repository';
+import type { ModelKeyCleanupRepository } from './model-key-cleanup-repository';
 import type { AccountFactsRepository } from './account-facts-repository';
 import type { PlaneClient } from './plane-client';
 import type { PlaneHttpKind, PlanePutBody } from './executor/plane-wire';
@@ -306,6 +307,8 @@ export type AccountAuthorityDeps = {
   readonly providerOrigins?: Readonly<Record<string, readonly string[]>>;
   /** `fn` gets the lock's loss signal: aborted once exclusion is gone (its connection died), for steps that need it. */
   readonly lockAccount: <T>(accountId: string, fn: (lockLost?: AbortSignal) => Promise<T>) => Promise<{ readonly acquired: true; readonly result: T; readonly lockLost?: boolean } | { readonly acquired: false }>;
+  /** Model-key cleanup refs (ADR 0009): written before a model key's first vault write, cleared once it is known. */
+  readonly modelKeyCleanup: Pick<ModelKeyCleanupRepository, 'record' | 'clear'>;
   /** SHA3-256. */
   readonly hash: HashBytes;
   /** SHA-256 (an SSH command's body digest); defaults to node:crypto. */
@@ -525,6 +528,8 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
     const ref = refOf(row);
     const done = row.credentialVersion === 0 ? await deps.plane.delete({ ref }) : await deps.plane.revoke({ ref });
     if (!done.ok && done.reason !== 'not_found') return false;
+    // A key a crashed save stranded before activation may still have its cleanup ref: its material is gone now.
+    if (row.credentialVersion === 0) await deps.modelKeyCleanup.clear(row.id).catch(() => undefined);
     return (await deps.accounts.markRevoked({ id: row.id, at: deps.now() })) !== null;
   }
 
@@ -578,17 +583,15 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
   /**
    * A key a save gives up on (it lost its lock, OpenRouter rejected it, or the plane's answer to its write was
    * uncertain) never becomes the person's key: its material is deleted from the vault and its row removed. If the
-   * plane cannot delete it now:
-   * - a write the plane committed (`stored`) has plane metadata, so its row is removed anyway: a ref with no row is
-   *   what the orphan sweep erases, on every pass until it succeeds;
-   * - a write the plane did not confirm may have left material with no metadata, which the sweep cannot see, so its
-   *   never-activated row stays as the reference to it, and the next save or removal retires it.
+   * plane cannot delete it now, its cleanup ref (`model_key_cleanup_refs`, no foreign key) stays, re-recorded if the
+   * write had committed and cleared it: the plane's abandoned-model-key sweep erases the material from that ref,
+   * whether or not the plane holds metadata for it, and even after the person and their rows are gone.
    */
-  async function abandonModelKey(row: AgentAccountRecord, result: ModelKeyChangeResult, { stored }: { readonly stored: boolean }): Promise<ModelKeyChangeResult> {
+  async function abandonModelKey(row: AgentAccountRecord, result: ModelKeyChangeResult): Promise<ModelKeyChangeResult> {
     const deleted = await deps.plane.delete({ ref: refOf(row) }).catch(() => null);
     const gone = deleted !== null && (deleted.ok || deleted.reason === 'not_found');
-    // Never activated (credentialVersion 0), the kept row runs no call and Settings does not show it.
-    if (!gone && !stored) return result;
+    if (gone) await deps.modelKeyCleanup.clear(row.id).catch(() => undefined);
+    else await deps.modelKeyCleanup.record(refOf(row)).catch(() => undefined);
     await deps.accounts.remove(row.id);
     return result;
   }
@@ -609,6 +612,14 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
       await deps.accounts.remove(row.id);
       return { ok: false, reason: 'conflict' };
     }
+    // The cleanup ref goes down BEFORE the vault write and has no foreign key: whatever this write leaves in the vault
+    // can be found and erased from it, even if the write is never confirmed and the person is deleted meanwhile.
+    // Without it, nothing is written.
+    const recorded = await deps.modelKeyCleanup.record(refOf(row)).then(() => true, () => false);
+    if (!recorded) {
+      await deps.accounts.remove(row.id);
+      return { ok: false, reason: 'plane_unavailable' };
+    }
     const { scope, bindings } = planeBindingsFor({ row, boundAgentPageIds: [], hash: deps.hash });
     const put = await deps.plane.put({
       ref: { tenantId, accountId: row.id, kind: 'api_key' },
@@ -619,15 +630,19 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
     });
     if (!put.ok) {
       // Only a definite refusal stored nothing. An uncertain one may have: the key is abandoned, so whatever reached
-      // the vault is deleted now or by the orphan sweep (its row is gone).
+      // the vault is deleted now or, from its cleanup ref, by the plane's sweep.
       const definite = put.reason === 'kind_mismatch' || put.reason === 'consenters_invalid' || put.reason === 'identity_refused' || put.reason === 'version_conflict';
-      if (!definite) return abandonModelKey(row, { ok: false, reason: 'plane_unavailable' }, { stored: false });
+      if (!definite) return abandonModelKey(row, { ok: false, reason: 'plane_unavailable' });
+      await deps.modelKeyCleanup.clear(row.id).catch(() => undefined);
       await deps.accounts.remove(row.id);
       return { ok: false, reason: 'store_refused' };
     }
+    // Committed: the plane's own metadata references the material now (its orphan sweep erases it once the row is
+    // gone), so the cleanup ref is no longer needed. One left behind is dropped by the sweep once the key is active.
+    await deps.modelKeyCleanup.clear(row.id).catch(() => undefined);
     // Exclusion is gone (the lock's connection died while the key was being stored): a removal may have run since, so
     // the key is never activated, and the person saves again.
-    if (lockLost?.aborted) return abandonModelKey(row, { ok: false, reason: 'conflict' }, { stored: true });
+    if (lockLost?.aborted) return abandonModelKey(row, { ok: false, reason: 'conflict' });
     await deps.accounts.setCredentialVersion({ id: row.id, version: put.version });
     // The person's standing consent for their unattended runs (workflows, crons, agent-to-agent): model calls only, on OpenRouter only.
     await deps.accounts.insertDelegation({ accountId: row.id, agentPageId: null, delegatedByUserId: userId, scope: MODEL_KEY_SCOPE, expiresAt: deps.now() + MODEL_KEY_DELEGATION_TTL_MS });
@@ -640,11 +655,11 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
     if (checked.ok) await checked.response.body?.cancel().catch(() => undefined);
     if (status === 401 || status === 403) {
       // A key OpenRouter refused never becomes the person's key: it is abandoned (deleted now, or by the orphan sweep).
-      return abandonModelKey(stored, { ok: false, reason: 'key_rejected' }, { stored: true });
+      return abandonModelKey(stored, { ok: false, reason: 'key_rejected' });
     }
     // Exclusion lost during the check (the key check is a network call): a removal may have run meanwhile, so the new
     // key does not stay active. It is revoked, and the person saves again.
-    if (lockLost?.aborted) return abandonModelKey(stored, { ok: false, reason: 'conflict' }, { stored: true });
+    if (lockLost?.aborted) return abandonModelKey(stored, { ok: false, reason: 'conflict' });
     // A previous key that could not be revoked stays active, so the next save or removal retries it; the result
     // says so rather than reporting a clean replacement.
     let allRetired = true;

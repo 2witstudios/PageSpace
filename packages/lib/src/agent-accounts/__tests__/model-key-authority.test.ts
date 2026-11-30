@@ -65,6 +65,19 @@ function harness() {
   let putFailure: 'definite' | 'uncertain' | null = null;
   const revoked: string[] = [];
   const deleted: string[] = [];
+  /** The order of cleanup-ref writes and vault writes. */
+  const events: string[] = [];
+  /** model_key_cleanup_refs, by account id. */
+  const cleanupRefs = new Set<string>();
+  let cleanupDown = false;
+  const modelKeyCleanup = {
+    record: async ({ accountId }: { accountId: string }) => {
+      if (cleanupDown) throw new Error('db down');
+      events.push(`record:${accountId}`);
+      cleanupRefs.add(accountId);
+    },
+    clear: async (accountId: string) => void cleanupRefs.delete(accountId),
+  };
 
   const active = () => [...rows.values()].filter((row) => row.status === 'active' && row.credentialVersion > 0).map((row) => row.id);
 
@@ -133,7 +146,8 @@ function harness() {
   } satisfies Partial<AgentAccountRepository>;
 
   const plane = {
-    put: async () => {
+    put: async ({ ref }: { ref: { accountId: string } }) => {
+      events.push(`put:${ref.accountId}`);
       const waiting = putGate;
       putGate = null;
       if (waiting !== null) await waiting.opened;
@@ -179,6 +193,7 @@ function harness() {
     registry: {} as never,
     consentKey: null,
     lockAccount,
+    modelKeyCleanup,
     hash: sha3,
     now: () => clock,
   });
@@ -189,6 +204,11 @@ function harness() {
     active,
     revoked,
     deleted,
+    events,
+    cleanupRefs,
+    setCleanupDown: (down: boolean) => {
+      cleanupDown = down;
+    },
     holdNextPut: () => {
       putGate = gate();
       return putGate;
@@ -309,41 +329,53 @@ describe('setModelKey / removeModelKey', () => {
     expect({ saved, active: h.active() }).toEqual({ saved: { ok: false, reason: 'conflict' }, active: [] });
   });
 
-  it('given a key OpenRouter rejects that the plane cannot delete right now, should never make it the person\'s key and leave no row behind (the orphan sweep erases its material)', async () => {
+  it('given a key OpenRouter rejects that the plane cannot delete right now, should never make it the person\'s key, leave no row behind, and keep a cleanup ref for the sweep', async () => {
     const h = harness();
     const first = await h.authority.setModelKey({ actor, apiKey: keyA });
     h.setKeyCheckStatus(401);
     h.setDeleteDown(true);
     const rejected = await h.authority.setModelKey({ actor, apiKey: keyB });
-    expect({ rejected, active: h.active(), rejectedRowKept: h.rows.has('acct_2') }).toEqual({
+    expect({ rejected, active: h.active(), rejectedRowKept: h.rows.has('acct_2'), refs: [...h.cleanupRefs] }).toEqual({
       rejected: { ok: false, reason: 'key_rejected' },
       active: [(first as Extract<typeof first, { ok: true }>).account?.id],
       rejectedRowKept: false,
+      refs: ['acct_2'],
     });
   });
 
-  it('given an uncertain write to the plane, should delete whatever reached the vault and keep no row', async () => {
+  it('given an uncertain write to the plane, should delete whatever reached the vault and keep no row and no cleanup ref', async () => {
     const h = harness();
     h.failPuts('uncertain');
     const saved = await h.authority.setModelKey({ actor, apiKey: keyA });
-    expect({ saved, rows: h.rows.size, deleted: h.deleted }).toEqual({ saved: { ok: false, reason: 'plane_unavailable' }, rows: 0, deleted: ['acct_1'] });
+    expect({ saved, rows: h.rows.size, deleted: h.deleted, refs: h.cleanupRefs.size }).toEqual({ saved: { ok: false, reason: 'plane_unavailable' }, rows: 0, deleted: ['acct_1'], refs: 0 });
   });
 
-  it('given an uncertain write the plane cannot delete right now, should keep its inactive row as the reference, and erase it at the next removal', async () => {
-    // The vault may hold the material with no plane metadata, which the orphan sweep cannot see: the row is what finds it.
+  it('given a save, should record its cleanup ref before the vault write and clear it once the write committed', async () => {
+    const h = harness();
+    const saved = await h.authority.setModelKey({ actor, apiKey: keyA });
+    expect({ saved: saved.ok, events: h.events, refs: h.cleanupRefs.size }).toEqual({ saved: true, events: ['record:acct_1', 'put:acct_1'], refs: 0 });
+  });
+
+  it('given a cleanup ref that cannot be recorded, should write nothing to the vault and keep no row', async () => {
+    const h = harness();
+    h.setCleanupDown(true);
+    const saved = await h.authority.setModelKey({ actor, apiKey: keyA });
+    expect({ saved, events: h.events, rows: h.rows.size }).toEqual({ saved: { ok: false, reason: 'plane_unavailable' }, events: [], rows: 0 });
+  });
+
+  it('given an uncertain write the plane cannot delete right now, should remove the row and keep the cleanup ref, recorded before the write, for the sweep', async () => {
+    // The vault may hold the material with no plane metadata, which the orphan sweep cannot see: the ref, which has no
+    // foreign key, still finds it after the row (or the person) is gone.
     const h = harness();
     h.failPuts('uncertain');
     h.setDeleteDown(true);
     const saved = await h.authority.setModelKey({ actor, apiKey: keyA });
-    const kept = { rows: [...h.rows.keys()], active: h.active(), shown: await h.authority.getModelKey({ actor }) };
-    h.setDeleteDown(false);
-    const removed = await h.authority.removeModelKey({ actor });
-    expect({ saved, kept, removed, deleted: h.deleted, live: [...h.rows.values()].filter((row) => row.status === 'active').length }).toEqual({
+    expect({ saved, rows: h.rows.size, refs: [...h.cleanupRefs], events: h.events }).toEqual({
       saved: { ok: false, reason: 'plane_unavailable' },
-      kept: { rows: ['acct_1'], active: [], shown: null },
-      removed: { ok: true, account: null },
-      deleted: ['acct_1'],
-      live: 0,
+      rows: 0,
+      refs: ['acct_1'],
+      // Recorded before the write; abandoning re-records it (idempotent), which also covers a write that committed.
+      events: ['record:acct_1', 'put:acct_1', 'record:acct_1'],
     });
   });
 
@@ -356,17 +388,6 @@ describe('setModelKey / removeModelKey', () => {
     expect({ saved: saved.ok, shown: shown?.id, removed, revoked: h.revoked, status: h.rows.get('acct_1')?.status }).toEqual({
       saved: true, shown: 'acct_1', removed: { ok: true, account: null }, revoked: ['acct_1'], status: 'revoked',
     });
-  });
-
-  it('given an uncertain write the plane cannot delete right now, should erase it when the person saves again', async () => {
-    const h = harness();
-    h.failPuts('uncertain');
-    h.setDeleteDown(true);
-    await h.authority.setModelKey({ actor, apiKey: keyA });
-    h.failPuts(null);
-    h.setDeleteDown(false);
-    const saved = await h.authority.setModelKey({ actor, apiKey: keyB });
-    expect({ saved: saved.ok, deleted: h.deleted, active: h.active() }).toEqual({ saved: true, deleted: ['acct_1'], active: ['acct_2'] });
   });
 
   it('given a previous key the plane cannot revoke, should report the new key stored and the previous one still active, and retire it on the next removal', async () => {
@@ -404,7 +425,7 @@ describe('setModelKey / removeModelKey', () => {
     const uncertain = harness();
     uncertain.failPuts('uncertain');
     const unsure = await uncertain.authority.setModelKey({ actor, apiKey: keyA });
-    expect([refused, definite.rows.size, unsure, uncertain.active()]).toEqual([{ ok: false, reason: 'store_refused' }, 0, { ok: false, reason: 'plane_unavailable' }, []]);
+    expect([refused, definite.rows.size, definite.cleanupRefs.size, unsure, uncertain.active()]).toEqual([{ ok: false, reason: 'store_refused' }, 0, 0, { ok: false, reason: 'plane_unavailable' }, []]);
   });
 
   it('given OpenRouter accepting the key at the check, should report it verified', async () => {

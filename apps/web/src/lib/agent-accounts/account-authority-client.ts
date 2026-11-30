@@ -22,6 +22,7 @@ import type { PresenterKeyId } from '@pagespace/lib/agent-accounts/grant';
 import { AGENT_ACCOUNT_OPERATIONS } from '@pagespace/lib/agent-accounts/registry/google-operations';
 import { db, getAdvisoryLockPool } from '@pagespace/db/db';
 import { createAccountChangeLock } from '@pagespace/lib/agent-accounts/account-change-lock';
+import { createModelKeyCleanupRepository } from '@pagespace/lib/agent-accounts/model-key-cleanup-repository';
 
 let cached: AccountAuthority | null | undefined;
 
@@ -43,6 +44,7 @@ export function getAccountAuthority(): AccountAuthority | null {
       registry: AGENT_ACCOUNT_OPERATIONS,
       consentKey: loadAccountConsentSigningKey(process.env),
       lockAccount: createAccountChangeLock(getAdvisoryLockPool()),
+      modelKeyCleanup: createModelKeyCleanupRepository({ db }),
       hash: (bytes) => createHash('sha3-256').update(bytes).digest('hex'),
       now: () => Date.now(),
     });
