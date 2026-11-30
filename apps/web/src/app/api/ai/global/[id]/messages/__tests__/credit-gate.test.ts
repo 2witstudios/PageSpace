@@ -742,6 +742,18 @@ describe('POST /api/ai/global/[id]/messages — usage logging durability (R4)', 
       expect([foreign.status, refused.status, vi.mocked(markManagedConversation).mock.calls.length]).toEqual([404, 402, 0]);
     });
 
+    it('a managed turn whose mark cannot be written stops before it saves anything or runs a model', async () => {
+      const { markManagedConversation } = await import('@/lib/ai/core/model-key-source');
+      const { messageRepository } = await import('@/lib/repositories/message-repository');
+      vi.mocked(markManagedConversation).mockRejectedValueOnce(new Error('db down'));
+      const response = await POST(makeRequest(), makeContext());
+      expect({
+        failed: response.status >= 500,
+        saved: vi.mocked(messageRepository.saveGlobalMessage).mock.calls.length,
+        provider: vi.mocked(createAIProvider).mock.calls.length,
+      }).toEqual({ failed: true, saved: 0, provider: 0 });
+    });
+
     it('a managed turn is gated and billed as managed', async () => {
       await POST(makeRequest(), makeContext());
       await captured.createUIMessageStreamOptions.execute?.({ write: vi.fn() });

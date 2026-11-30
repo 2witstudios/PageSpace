@@ -35,7 +35,7 @@ import { isOnPrem } from '@pagespace/lib/deployment-mode';
 import { isDriveLead } from '@pagespace/lib/permissions/drive-relationship';
 import { isFeatureEnabled } from '@pagespace/lib/feature-flags/feature-flag-repository';
 import { createAgentAccountRepository } from '@pagespace/lib/agent-accounts/agent-account-repository';
-import { isModelKeyAccount } from '@pagespace/lib/agent-accounts/inference/model-key';
+import { isModelKeyAccount, MODEL_KEY_PROVIDER_SLUG } from '@pagespace/lib/agent-accounts/inference/model-key';
 import { isAgentAccountsConfigured } from '@/lib/agent-accounts/agent-accounts-config';
 import { getBackendProvider } from './provider-backend';
 
@@ -97,7 +97,7 @@ async function readFlag(userId: string): Promise<boolean | null> {
 }
 
 async function hasActiveModelKey(userId: string): Promise<boolean> {
-  const rows = await createAgentAccountRepository({ db }).listForUser(userId);
+  const rows = await createAgentAccountRepository({ db }).listForUserWithProvider({ userId, providerSlug: MODEL_KEY_PROVIDER_SLUG });
   return rows.some((row) => isModelKeyAccount(row) && row.ownerKind === 'user' && row.status === 'active' && row.credentialVersion > 0);
 }
 

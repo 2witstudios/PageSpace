@@ -493,7 +493,7 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
 
   /** The person's active, provisioned model keys (normally one; more only between a set and the old key's revoke). */
   async function activeModelKeys(userId: string): Promise<readonly AgentAccountRecord[]> {
-    const rows = await deps.accounts.listForUser(userId);
+    const rows = await deps.accounts.listForUserWithProvider({ userId, providerSlug: MODEL_KEY_PROVIDER_SLUG });
     return rows
       .filter((row) => isModelKeyAccount(row) && row.ownerKind === 'user' && row.status === 'active' && row.credentialVersion > 0)
       .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
@@ -504,7 +504,7 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
    * credentialVersion 0 cannot belong to a save in progress: it is one a crashed save stranded, and is retired too.
    */
   async function modelKeyRows(userId: string): Promise<readonly AgentAccountRecord[]> {
-    const rows = await deps.accounts.listForUser(userId);
+    const rows = await deps.accounts.listForUserWithProvider({ userId, providerSlug: MODEL_KEY_PROVIDER_SLUG });
     return rows.filter((row) => isModelKeyAccount(row) && row.ownerKind === 'user' && row.status === 'active');
   }
 

@@ -19,8 +19,8 @@ vi.mock('@pagespace/lib/logging/logger-config', () => ({ loggers: { ai: { warn: 
 vi.mock('@pagespace/lib/deployment-mode', () => ({ isOnPrem: mockIsOnPrem }));
 vi.mock('@pagespace/lib/permissions/drive-relationship', () => ({ isDriveLead: (userId: string, drive: { ownerId: string | null }) => drive.ownerId === userId }));
 vi.mock('@pagespace/lib/feature-flags/feature-flag-repository', () => ({ isFeatureEnabled: mockIsFeatureEnabled }));
-vi.mock('@pagespace/lib/agent-accounts/agent-account-repository', () => ({ createAgentAccountRepository: () => ({ listForUser: mockListForUser }) }));
-vi.mock('@pagespace/lib/agent-accounts/inference/model-key', () => ({ isModelKeyAccount: (row: { slug: string }) => row.slug === 'openrouter-model-key' }));
+vi.mock('@pagespace/lib/agent-accounts/agent-account-repository', () => ({ createAgentAccountRepository: () => ({ listForUserWithProvider: mockListForUser }) }));
+vi.mock('@pagespace/lib/agent-accounts/inference/model-key', () => ({ MODEL_KEY_PROVIDER_SLUG: 'openrouter-model-key', isModelKeyAccount: (row: { slug: string }) => row.slug === 'openrouter-model-key' }));
 vi.mock('@/lib/agent-accounts/agent-accounts-config', () => ({ isAgentAccountsConfigured: mockPlaneConfigured }));
 
 import { decideModelKeySource, isBilledKeySource, markManagedConversation, resolveModelKeySource } from '../model-key-source';

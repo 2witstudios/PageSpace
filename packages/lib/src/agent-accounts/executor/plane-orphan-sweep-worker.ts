@@ -12,10 +12,12 @@
  * counted as failed and retried on the next run; nothing here throws.
  */
 import type { StoreAdapter } from '../store/store-adapter';
+import type { AccountId, TenantId } from '@pagespace/db/schema/agent-accounts';
 import type { PlaneMetadataRepository } from '../store/plane-metadata-repository';
 import type { TenantProvisioner } from '../store/infisical-tenant-provisioner-client';
 import type { AgentAccountRepository } from '../agent-account-repository';
-import { decideOrphanedRefs } from './decide-orphaned-refs';
+import { decideOrphanedRefs, ORPHAN_GRACE_MS } from './decide-orphaned-refs';
+import { MODEL_KEY_PROVIDER_SLUG } from '../inference/model-key';
 
 const PAGE_SIZE = 200;
 
@@ -58,4 +60,44 @@ export async function sweepOrphanedRefs({
     after = page[page.length - 1]!.ref;
   }
   return { scanned, erased, failed };
+}
+
+/**
+ * `sweepAbandonedModelKeys` — a model key a save gave up on (ADR 0009) without the plane confirming its write keeps
+ * its never-activated row (credentialVersion 0) as the only reference to whatever reached the vault: the plane may
+ * hold that material with no metadata row, which `sweepOrphanedRefs` cannot see. Past `ORPHAN_GRACE_MS` (no save
+ * runs that long) such a row is abandoned: its material is deleted, which searches the vault with or without
+ * metadata, and the row goes only once the delete succeeded. A row the sweep cannot finish stays for the next run;
+ * nothing here throws.
+ */
+export async function sweepAbandonedModelKeys({
+  accounts,
+  provisioner,
+  store,
+  now,
+}: {
+  readonly accounts: Pick<AgentAccountRepository, 'listUnactivated' | 'remove'>;
+  readonly provisioner: Pick<TenantProvisioner, 'identityOf'>;
+  readonly store: Pick<StoreAdapter, 'delete'>;
+  readonly now: () => number;
+}): Promise<{ readonly scanned: number; readonly erased: number; readonly failed: number }> {
+  let rows: Awaited<ReturnType<AgentAccountRepository['listUnactivated']>>;
+  try {
+    rows = await accounts.listUnactivated({ providerSlug: MODEL_KEY_PROVIDER_SLUG, createdBefore: now() - ORPHAN_GRACE_MS, limit: PAGE_SIZE });
+  } catch {
+    return { scanned: 0, erased: 0, failed: 1 };
+  }
+  let erased = 0;
+  let failed = 0;
+  for (const row of rows) {
+    // The row's ids are the plane's: a model key's ref is exactly its row.
+    const ref = { tenantId: row.tenantId as TenantId, accountId: row.id as AccountId, kind: row.kind };
+    const tenant = await provisioner.identityOf(ref.tenantId).catch(() => null);
+    const deleted = tenant === null ? null : await store.delete({ ref, identity: { tenantId: ref.tenantId, identityId: tenant.identityId, channel: 'manage', blastRadius: 'tenant' }, upstream: 'not_attempted' }).catch(() => null);
+    const gone = deleted !== null && (deleted.ok || deleted.reason === 'not_found');
+    const removed = gone && (await accounts.remove(row.id).then(() => true, () => false));
+    if (removed) erased += 1;
+    else failed += 1;
+  }
+  return { scanned: rows.length, erased, failed };
 }

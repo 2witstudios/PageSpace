@@ -15,7 +15,7 @@
  * (`__tests__/agent-account-repository.integration.test.ts`).
  */
 import type { db as defaultDb } from '@pagespace/db/db';
-import { and, desc, eq, gt, gte, inArray, isNull, sql } from '@pagespace/db/operators';
+import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, sql } from '@pagespace/db/operators';
 import { agentAccountApprovals, agentAccountBindings, agentAccountDelegations, agentAccounts, type AccountKind, type AccountId, type AccountOwnerRef, type AgentAccountRecord, type TenantId } from '@pagespace/db/schema/agent-accounts';
 import type { AgentPageId, ApprovalId, DelegationFact, DelegationId, GrantId, RequestDigest, UserId } from './grant';
 import type { AccountApprovalPolicy, ApprovalScope } from './approval';
@@ -74,6 +74,13 @@ export type AgentAccountRepository = {
   /** Which of these ids still have a reference row (the plane's orphan sweep, review MED-1). */
   readonly existingIds: (ids: readonly string[]) => Promise<readonly string[]>;
   readonly listForUser: (userId: string) => Promise<readonly AgentAccountRecord[]>;
+  /** Every row of one provider this person owns, newest first: a lookup the listing's cap must never hide a row from. */
+  readonly listForUserWithProvider: (input: { readonly userId: string; readonly providerSlug: string }) => Promise<readonly AgentAccountRecord[]>;
+  /**
+   * Rows of one provider a save never activated (`active`, credentialVersion 0) and created before `createdBefore`,
+   * oldest first: what an abandoned save left behind, for the plane's sweep.
+   */
+  readonly listUnactivated: (input: { readonly providerSlug: string; readonly createdBefore: number; readonly limit: number }) => Promise<readonly AgentAccountRecord[]>;
   readonly listForAgentPage: (agentPageId: string) => Promise<readonly AgentAccountRecord[]>;
   /**
    * The refresh worker's rotation, mirrored: `from` → `to` only while the row still reads `from`
@@ -214,6 +221,19 @@ export function createAgentAccountRepository({ db }: { readonly db: AgentAccount
 
     async listForUser(userId) {
       return db.select().from(agentAccounts).where(eq(agentAccounts.ownerUserId, userId)).orderBy(desc(agentAccounts.createdAt)).limit(MAX_LISTED_ACCOUNTS);
+    },
+
+    async listForUserWithProvider({ userId, providerSlug }) {
+      return db.select().from(agentAccounts).where(and(eq(agentAccounts.ownerUserId, userId), eq(agentAccounts.providerSlug, providerSlug))).orderBy(desc(agentAccounts.createdAt));
+    },
+
+    async listUnactivated({ providerSlug, createdBefore, limit }) {
+      return db
+        .select()
+        .from(agentAccounts)
+        .where(and(eq(agentAccounts.providerSlug, providerSlug), eq(agentAccounts.status, 'active'), eq(agentAccounts.credentialVersion, 0), lt(agentAccounts.createdAt, new Date(createdBefore))))
+        .orderBy(asc(agentAccounts.createdAt))
+        .limit(limit);
     },
 
     async listForAgentPage(agentPageId) {

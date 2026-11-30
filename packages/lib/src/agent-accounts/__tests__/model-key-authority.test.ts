@@ -69,9 +69,12 @@ function harness() {
   const active = () => [...rows.values()].filter((row) => row.status === 'active' && row.credentialVersion > 0).map((row) => row.id);
 
   const accounts = {
-    listForUser: async (userId: string) => {
+    // Like the real listing, capped at the 100 newest rows: a model-key lookup must never go through it.
+    listForUser: async (userId: string) =>
+      [...rows.values()].filter((row) => row.ownerUserId === userId).sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime()).slice(0, 100),
+    listForUserWithProvider: async ({ userId, providerSlug }: { userId: string; providerSlug: string }) => {
       if (loseLockOnList) heldLock?.abort(new Error('lock connection died'));
-      return [...rows.values()].filter((row) => row.ownerUserId === userId);
+      return [...rows.values()].filter((row) => row.ownerUserId === userId && row.providerSlug === providerSlug);
     },
     insert: async ({ draft, tenantId, approvalPolicy }) => {
       nextId += 1;
@@ -208,6 +211,13 @@ function harness() {
     setDeleteDown: (down: boolean) => {
       deleteDown = down;
     },
+    /** `count` newer accounts of another kind (an agent's website logins, say), so the model key is not among the newest. */
+    addOtherAccounts: (count: number) => {
+      for (let i = 0; i < count; i += 1) {
+        clock += 1;
+        rows.set(`other_${i}`, { id: `other_${i}`, kind: 'api_key', ownerKind: 'user', ownerUserId: HUMAN, providerSlug: null, credentialVersion: 1, status: 'active', createdAt: new Date(clock) } as unknown as AgentAccountRecord);
+      }
+    },
     failPuts: (how: 'definite' | 'uncertain' | null) => {
       putFailure = how;
     },
@@ -334,6 +344,17 @@ describe('setModelKey / removeModelKey', () => {
       removed: { ok: true, account: null },
       deleted: ['acct_1'],
       live: 0,
+    });
+  });
+
+  it('given a model key older than 100 of the person\'s other accounts, should still find it to use and to remove', async () => {
+    const h = harness();
+    const saved = await h.authority.setModelKey({ actor, apiKey: keyA });
+    h.addOtherAccounts(100);
+    const shown = await h.authority.getModelKey({ actor });
+    const removed = await h.authority.removeModelKey({ actor });
+    expect({ saved: saved.ok, shown: shown?.id, removed, revoked: h.revoked, status: h.rows.get('acct_1')?.status }).toEqual({
+      saved: true, shown: 'acct_1', removed: { ok: true, account: null }, revoked: ['acct_1'], status: 'revoked',
     });
   });
 

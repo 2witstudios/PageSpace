@@ -898,10 +898,10 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
       );
     }
     turnTimer.mark('conversation_ensured');
-    // An id the caller named that had no row, which another request created in between (this turn's create answered
-    // `exists`), is authorized now as the vetting above would have: the caller never appends to, or marks, a
-    // conversation they may not write.
-    if (requestConversationId && existingConversation === null && createOutcome === 'exists') {
+    // A conversation not vetted above whose row another request created in between (this turn's create answered
+    // `exists`) is authorized now as the vetting would have: the caller never appends to, or marks, a conversation
+    // they may not write.
+    if (existingConversation === null && createOutcome === 'exists') {
       const raced = await conversationRepository.getConversation(conversationId);
       if (raced === null || !authorizePageConversation(raced, { userId: userId!, pageId: chatId! }).allowed) {
         loggers.ai.warn('AI Chat API: rejected a conversation another request created first', { userId, conversationId });
