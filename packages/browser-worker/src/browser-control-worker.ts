@@ -51,7 +51,8 @@ import { createBrowserDriver, type BrowserDriver, type BrowserDriverOptions } fr
 import { startBrowserEgressProxy, type BrowserEgressProxy, type BrowserEgressProxyOptions } from './browser-egress-proxy-adapter.ts';
 import { generateFillKey, openFill, type FillPayload, type FillSealKey } from '@pagespace/lib/agent-accounts/password/fill-seal';
 import { openSessionRestore, sealSessionCapture, type SessionRestorePayload } from '@pagespace/lib/agent-accounts/password/session-seal';
-import { sessionKnownValues } from '@pagespace/lib/agent-accounts/password/session-state';
+import { holdsSiteState, sessionKnownValues, sitesShareCookies } from '@pagespace/lib/agent-accounts/password/session-state';
+import type { SessionAgent } from '@pagespace/lib/agent-accounts/password/session-agent';
 import { normalizeOrigin } from '@pagespace/lib/agent-accounts/normalize-origin';
 import { fillKnownValues, redactFillSecrets, trimTruncatedTail } from '@pagespace/lib/agent-accounts/password/redact-fill-secrets';
 
@@ -117,8 +118,12 @@ const FILL_CLOCK_SKEW_MS = 30_000;
  * tab or history entry can still show one); a login past this starts a FRESH browser first, never forgets a value.
  */
 export const MAX_LOGINS_PER_CONTEXT = 16;
-/** Saved sign-in token values kept for scrubbing; the oldest go first. */
-const MAX_SESSION_VALUES = 2_000;
+/**
+ * Saved sign-in token values one browser context keeps for scrubbing (review L1). None is ever forgotten while the
+ * context lives: a restore that would take it past this starts a FRESH browser first (as `MAX_LOGINS_PER_CONTEXT`),
+ * so the old values go only with the context that could show them. One restore alone is bounded by the state cap.
+ */
+export const MAX_SESSION_VALUES = 2_000;
 
 const TIMED_OUT = Symbol('timed-out');
 const withDeadline = <T>(work: Promise<T>, ms: number): Promise<T | typeof TIMED_OUT> =>
@@ -141,6 +146,19 @@ const importControlKey = (controlPublicKey: string): KeyObject => {
   const key = createPublicKey({ key: Buffer.from(controlPublicKey, 'base64'), format: 'der', type: 'spki' });
   if (key.asymmetricKeyType !== 'ed25519') throw new Error('browser worker: control key must be Ed25519');
   return key;
+};
+
+/**
+ * A sign-in this browser holds (slice 4c): a login typed or a saved sign-in restored, with the sites, person and agent
+ * the PLANE sealed into it, and — once saved, or when restored — when the saved sign-in ends.
+ */
+type SignedIn = {
+  readonly signInId: string;
+  readonly allowedOrigins: readonly string[];
+  readonly forUserId: string;
+  /** Absent only for a login from a plane that predates saved sign-ins: never captured. */
+  readonly forAgent: SessionAgent | undefined;
+  readonly until: number | null;
 };
 
 export const startBrowserControlWorker = async ({
@@ -189,14 +207,16 @@ export const startBrowserControlWorker = async ({
    * Which sites this browser is signed in to, and for whom (slice 4c): a login typed or a saved sign-in restored here,
    * with the sites and the person the PLANE sealed into it. Only these may be captured. A fresh profile has none.
    */
-  let signedIn: { readonly signInId: string; readonly allowedOrigins: readonly string[]; readonly forUserId: string }[] = [];
-  /** Saved sign-ins' token values, restored or captured here: scrubbed from everything the agent receives. */
-  let sessionValues: string[] = [];
-  /** Remembered at the NEWEST end (a value seen again moves there), so the oldest-unused go first at the cap. */
+  let signedIn: SignedIn[] = [];
+  /** Saved sign-ins' token values restored or captured in THIS browser context: scrubbed from everything the agent receives, never evicted. */
+  let sessionValues = new Set<string>();
+  /** The values of restores admitted but not yet run: scrubbed from now on, whichever context they land in. */
+  const pendingSessionValues = new Map<symbol, readonly string[]>();
   const rememberSessionValues = (values: readonly string[]): void => {
-    const incoming = new Set(values);
-    sessionValues = [...sessionValues.filter((value) => !incoming.has(value)), ...incoming].slice(-MAX_SESSION_VALUES);
+    for (const value of values) sessionValues.add(value);
   };
+  /** A saved sign-in held here has passed its end: the browser must start fresh before the agent acts again. */
+  const signInExpired = (): boolean => signedIn.some((entry) => entry.until !== null && entry.until <= clock());
   /** Logins opened but not yet typed, counted per password: a fresh context keeps scrubbing them. */
   const pendingLogins = new Map<string, number>();
   const settlePending = (password: string): void => {
@@ -242,7 +262,7 @@ export const startBrowserControlWorker = async ({
     }
     counters.agentResultsReleased += 1;
     if (mode.state !== 'agent-control') counters.agentResultsReleasedOutsideAgentControl += 1;
-    const knownValues = [...[...filled.values()].flatMap((values) => [...values]), ...sessionValues];
+    const knownValues = [...[...filled.values()].flatMap((values) => [...values]), ...sessionValues, ...[...pendingSessionValues.values()].flat()];
     // Whole values first; then a snapshot cut at its bound may still end in the START of one, which is dropped.
     const scrubbed = redactFillSecrets({ value: response, knownValues, skipKeys: ['base64'] });
     const released = scrubbed.value;
@@ -283,12 +303,14 @@ export const startBrowserControlWorker = async ({
   };
 
   /**
-   * Signed in to these sites for this person: a new id, replacing any earlier sign-in that shares a site (the browser's
-   * state for that site is now this one's), so a capture naming the earlier one is refused.
+   * Signed in to these sites for this person: a new id, replacing any earlier sign-in whose sites could share a cookie
+   * with these (review M1) — the same site, or a sibling under one parent domain (`mail.` and `calendar.example.com`
+   * share `.example.com`). The browser's cookies there may now be this sign-in's, so a capture naming the earlier one is
+   * refused. Every sign-in and capture runs on the one agent queue, so nothing interleaves between this and a capture.
    */
-  const recordSignedIn = (entry: { readonly allowedOrigins: readonly string[]; readonly forUserId: string }): string => {
+  const recordSignedIn = (entry: Omit<SignedIn, 'signInId'>): string => {
     const signInId = randomBytes(18).toString('base64url');
-    signedIn = [...signedIn.filter((held) => !held.allowedOrigins.some((site) => entry.allowedOrigins.includes(site))), { signInId, allowedOrigins: [...entry.allowedOrigins], forUserId: entry.forUserId }];
+    signedIn = [...signedIn.filter((held) => !sitesShareCookies({ a: held.allowedOrigins, b: entry.allowedOrigins })), { ...entry, signInId, allowedOrigins: [...entry.allowedOrigins] }];
     return signInId;
   };
 
@@ -320,9 +342,10 @@ export const startBrowserControlWorker = async ({
     const previous = driver;
     driver = null;
     counters.browserRestarts += 1;
-    // A fresh profile holds nobody's login, and is signed in nowhere.
+    // A fresh profile holds nobody's login, is signed in nowhere, and can show no value the old one held.
     loginHolders = new Set();
     signedIn = [];
+    sessionValues = new Set();
     if (previous !== null) await withDeadline(previous.close(), CLOSE_DEADLINE_MS);
     driver = await launch();
   };
@@ -340,6 +363,7 @@ export const startBrowserControlWorker = async ({
       if (verdict.verdict === 'deny') return Promise.resolve(releaseToAgent(refusal('navigation-denied', verdict.reason), operation.kind, epoch));
     }
     let restore: SessionRestorePayload | null = null;
+    const restoreValues = Symbol('restore');
     if (operation.kind === 'restore') {
       restore = openRestore(operation);
       if (restore === null) {
@@ -347,7 +371,7 @@ export const startBrowserControlWorker = async ({
         return Promise.resolve(releaseToAgent(refusal('credential-unavailable', 'This saved sign-in could not be opened here (its key was spent, expired or never issued by this browser).'), operation.kind, epoch));
       }
       // Scrubbed from everything released from now on, before anything is restored.
-      rememberSessionValues(sessionKnownValues(restore.state));
+      pendingSessionValues.set(restoreValues, sessionKnownValues(restore.state));
     }
     let login: FillPayload | null = null;
     if (operation.kind === 'login') {
@@ -363,7 +387,14 @@ export const startBrowserControlWorker = async ({
     const result = agentQueue.then(async (): Promise<BrowserControlResponse> => {
       if (admittedEpoch !== epoch || driver === null) {
         counters.agentActionsCancelled += 1;
+        if (login !== null) settlePending(login.password);
         return refuseForMode();
+      }
+      if (signInExpired()) {
+        // A saved sign-in this browser holds has ended: nothing more is done signed in with it.
+        await restartBrowser();
+        if (login !== null) settlePending(login.password);
+        return releaseToAgent(refusal('browser-reset', 'A saved sign-in this browser held has ended, so the browser was started fresh; nothing was done. Try again.'), operation.kind, admittedEpoch);
       }
       if (login !== null) loginHolders.add(login.forUserId);
       if (login !== null) {
@@ -388,6 +419,12 @@ export const startBrowserControlWorker = async ({
           counters.sessionsRefused += 1;
           return releaseToAgent(refusal('credential-unavailable', 'This saved sign-in expired, or this browser holds another person’s login; nothing was restored.'), operation.kind, admittedEpoch);
         }
+        // Every value is kept while the context lives: past the most it keeps, a fresh browser first (review L1).
+        const values = pendingSessionValues.get(restoreValues) ?? [];
+        if (sessionValues.size > 0 && sessionValues.size + values.length > MAX_SESSION_VALUES) await restartBrowser();
+        rememberSessionValues(values);
+        pendingSessionValues.delete(restoreValues);
+        if (driver === null) return refuseForMode();
         loginHolders.add(opened.forUserId);
         const restored = await withDeadline(driver.restoreSession({ origin: opened.origin, allowedOrigins: opened.allowedOrigins, state: opened.state }), operationDeadlineMs);
         if (restored === TIMED_OUT) {
@@ -396,14 +433,18 @@ export const startBrowserControlWorker = async ({
         }
         counters[restored.ok ? 'sessionsRestored' : 'sessionsRefused'] += 1;
         if (!restored.ok || restored.result.kind !== 'restore') return releaseToAgent(restored, operation.kind, admittedEpoch);
-        return releaseToAgent({ ok: true, result: { ...restored.result, signInId: recordSignedIn(opened) } }, operation.kind, admittedEpoch);
+        return releaseToAgent(
+          { ok: true, result: { ...restored.result, signInId: recordSignedIn({ allowedOrigins: opened.allowedOrigins, forUserId: opened.forUserId, forAgent: opened.forAgent, until: opened.signedInUntil }) } },
+          operation.kind,
+          admittedEpoch,
+        );
       }
       const work = login === null ? driver.run(operation) : driver.login({ origin: login.origin, allowedOrigins: login.allowedOrigins, username: login.username, password: login.password, totp: login.totp, clock });
       const outcome = await withDeadline(work, operationDeadlineMs);
       if (login !== null && outcome !== TIMED_OUT) counters[outcome.ok ? 'loginsFilled' : 'loginsRefused'] += 1;
       // Only a sign-in the driver saw take effect is recorded (and so may be saved), never a merely submitted form.
       if (login !== null && outcome !== TIMED_OUT && outcome.ok && outcome.result.kind === 'login' && outcome.result.authenticated === true) {
-        return releaseToAgent({ ok: true, result: { ...outcome.result, signInId: recordSignedIn(login) } }, operation.kind, admittedEpoch);
+        return releaseToAgent({ ok: true, result: { ...outcome.result, signInId: recordSignedIn({ allowedOrigins: login.allowedOrigins, forUserId: login.forUserId, forAgent: login.forAgent, until: null }) } }, operation.kind, admittedEpoch);
       }
       if (outcome === TIMED_OUT) {
         await restartBrowser();
@@ -415,6 +456,8 @@ export const startBrowserControlWorker = async ({
       () => undefined,
       () => undefined,
     );
+    // A restore that never ran leaves no values behind (it put nothing in the browser).
+    void result.finally(() => pendingSessionValues.delete(restoreValues)).catch(() => undefined);
     return result.catch(() => releaseToAgent(refusal('operation-failed', 'The browser operation failed.'), operation.kind, admittedEpoch));
   };
 
@@ -500,7 +543,36 @@ export const startBrowserControlWorker = async ({
         if (actor.kind !== 'agent') return { status: 403, body: { error: 'actor-not-permitted' } };
         if (!decideActionAdmission({ mode, actor }).admit) return { status: 409, body: { refused: mode.state } };
         return captureSession(command);
+      case 'sign-out':
+        return signOut(command.allowedOrigins);
     }
+  };
+
+  /**
+   * End this browser's sign-in to a login's sites (review #3054: a sign-out, a revoke or an edit ends the live browser
+   * too, not only the saved copy). Queued behind the agent's operations, so it sees the page they left; if the browser
+   * holds any cookie or stored value of those sites — or a sign-in to them, or one that could share their cookies —
+   * it starts fresh. Whatever the person was doing in it ends too: a sign-out means signed out.
+   */
+  const signOut = async (sites: readonly string[]): Promise<Reply> => {
+    const done = agentQueue.then(async () => {
+      if (driver === null) return false;
+      const held = signedIn.some((entry) => sitesShareCookies({ a: entry.allowedOrigins, b: sites }));
+      const state = held ? null : await withDeadline(driver.captureSiteState(sites), operationDeadlineMs);
+      const holdsState = held || state === TIMED_OUT || state === null || holdsSiteState(state);
+      if (!holdsState) return false;
+      await restartBrowser();
+      return true;
+    });
+    agentQueue = done.then(
+      () => undefined,
+      () => undefined,
+    );
+    // A browser that cannot even be read or restarted is ended by its caller (web destroys the session).
+    return done.then(
+      (signedOut) => ({ status: 200, body: { signedOut } }),
+      () => ({ status: 500, body: { error: 'sign-out-failed' } }),
+    );
   };
 
   /**
@@ -518,6 +590,8 @@ export const startBrowserControlWorker = async ({
     };
     const first = current();
     if (first === 'not-signed-in') return { status: 404, body: { error: 'not-signed-in' } };
+    // Only a sign-in the plane sealed an agent into is saved: it is that agent's only (review M2).
+    if (first !== 'login-held' && first.forAgent === undefined) return { status: 409, body: { error: 'capture-failed' } };
     if (first === 'login-held') return { status: 409, body: { rejected: 'login-held', mode: mode.state } };
     const admittedEpoch = epoch;
     // Checked again where the browser is read: a restart, a take-over or a later sign-in while this waited in the queue
@@ -535,9 +609,13 @@ export const startBrowserControlWorker = async ({
     const captured = await read.catch(() => null);
     if (captured === null) return { status: 409, body: { error: 'capture-failed' } };
     const { held, state } = captured;
+    if (held.forAgent === undefined) return { status: 409, body: { error: 'capture-failed' } };
     rememberSessionValues(sessionKnownValues(state));
-    const sealed = sealSessionCapture({ to: command.captureKey, payload: { accountId: command.accountId, forUserId: held.forUserId, allowedOrigins: held.allowedOrigins, state, capturedAt: clock() } });
+    const sealed = sealSessionCapture({ to: command.captureKey, payload: { accountId: command.accountId, forUserId: held.forUserId, forAgent: held.forAgent, allowedOrigins: held.allowedOrigins, state, capturedAt: clock() } });
     if (sealed === null) return { status: 400, body: { error: 'capture-key-invalid' } };
+    // Saved now, it ends when the saved sign-in does: the browser does not stay signed in past it.
+    const until = command.until;
+    if (until !== undefined) signedIn = signedIn.map((entry) => (entry.signInId === held.signInId ? { ...entry, until: entry.until === null ? until : Math.min(entry.until, until) } : entry));
     counters.sessionsCaptured += 1;
     return { status: 200, body: { sealed } };
   };
@@ -605,7 +683,8 @@ export const startBrowserControlWorker = async ({
       filled = new Map();
       pendingLogins.clear();
       signedIn = [];
-      sessionValues = [];
+      sessionValues = new Set();
+      pendingSessionValues.clear();
       await proxy.close();
     })();
     return closed;

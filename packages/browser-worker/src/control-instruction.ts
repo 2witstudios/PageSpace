@@ -69,7 +69,15 @@ export type ControlCommand =
       /** The sign-in to save (a login or restore result's `signInId`): refused once a later sign-in replaced it. */
       readonly signInId: string;
       readonly captureKey: { readonly keyId: string; readonly publicKey: string };
-    };
+      /** When the saved sign-in ends (epoch ms): the browser starts fresh rather than stay signed in past it. */
+      readonly until?: number;
+    }
+  /**
+   * End this browser's sign-in to a login's sites (review #3054): the person signed out, or the login was revoked,
+   * edited or detached. Web's, never the agent's. If the browser holds anything of those sites it starts fresh, before
+   * the next agent action; answered `{ signedOut }`.
+   */
+  | { readonly type: 'sign-out'; readonly allowedOrigins: readonly string[] };
 
 export type ControlCommandType = ControlCommand['type'];
 

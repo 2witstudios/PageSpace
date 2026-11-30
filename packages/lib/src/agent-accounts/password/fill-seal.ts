@@ -30,6 +30,7 @@
  */
 import { createCipheriv, createDecipheriv, createPublicKey, diffieHellman, generateKeyPairSync, hkdfSync, randomBytes, type KeyObject } from 'node:crypto';
 import type { TotpCode } from './totp';
+import { isSessionAgent, type SessionAgent } from './session-agent';
 
 export const FILL_SEAL_VERSION = 1;
 const INFO_PREFIX = 'pagespace-browser-fill-v1';
@@ -59,6 +60,12 @@ export type FillPayload = {
   readonly exp: number;
   /** The person this login was approved for (the grant's human): only they may take over a browser holding it. */
   readonly forUserId: string;
+  /**
+   * The agent this login was approved for (the grant's agent page, or the global assistant; slice 4c review M2): a
+   * sign-in it leaves is saved for this agent only. Absent only from a plane that predates saved sign-ins — then the
+   * worker saves nothing of it.
+   */
+  readonly forAgent?: SessionAgent;
 };
 
 /** The fill key a worker hands out: an id and the raw X25519 public key, base64url. */
@@ -164,7 +171,8 @@ const isPayload = (value: unknown, fillId: string): value is FillPayload => {
     payload.totp.every((code) => typeof code?.code === 'string' && typeof code.from === 'number' && typeof code.until === 'number') &&
     typeof payload.exp === 'number' &&
     typeof payload.forUserId === 'string' &&
-    payload.forUserId.length > 0
+    payload.forUserId.length > 0 &&
+    (payload.forAgent === undefined || isSessionAgent(payload.forAgent))
   );
 };
 

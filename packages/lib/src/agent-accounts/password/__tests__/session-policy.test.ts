@@ -5,7 +5,7 @@ import type { AgentPageId, ApprovalId, ConversationId, GrantId, HashBytes, Nonce
 import { assert } from './riteway';
 import { ALWAYS_ALLOWED_BY_CLASS } from '../../always-allowed-by-class';
 import { authorize, authorizeBrowserLogin, authorizeSessionRestore } from '../../authorize';
-import { DEFAULT_SESSION_POLICY, SESSION_RESTORE_OPERATION, decideSessionPolicyEdit, sessionApprovalPolicyFor, sessionPolicyOf } from '../session-policy';
+import { DEFAULT_SESSION_POLICY, SESSION_RESTORE_OPERATION, decideSessionPolicyEdit, sessionApprovalPolicyFor, sessionPolicyOf, sessionPolicySetterOf, storedSessionPolicy } from '../session-policy';
 
 const sha3: HashBytes = (bytes) => createHash('sha3-256').update(bytes).digest('hex');
 const sha256: HashBytes = (bytes) => h('sha256').update(bytes).digest('hex');
@@ -34,6 +34,15 @@ describe('sessionPolicyOf / decideSessionPolicyEdit', () => {
       should: 'widen for 30 days and scheduled reuse; narrow for 1 day and reuse off; refuse scheduled without reuse',
       actual: [widens({ ...current, maxAgeDays: 30 }), widens({ ...current, allowScheduled: true }), widens({ ...current, maxAgeDays: 1 }), widens({ ...current, reuseWithoutAsking: false }), widens({ maxAgeDays: 7, reuseWithoutAsking: false, allowScheduled: true })],
       expected: [true, true, false, false, 'scheduled_needs_reuse'],
+    });
+  });
+
+  it('reads who set the stored settings, and nobody for settings never set or set by no one', () => {
+    assert({
+      given: 'settings stored with a setter, without one, and none at all',
+      should: 'give the setter, then null twice — and the settings themselves without the setter',
+      actual: [sessionPolicySetterOf(storedSessionPolicy({ policy: DEFAULT_SESSION_POLICY, setByUserId: 'user_admin' })), sessionPolicySetterOf({ maxAgeDays: 7 }), sessionPolicySetterOf(null), sessionPolicyOf(storedSessionPolicy({ policy: DEFAULT_SESSION_POLICY, setByUserId: 'user_admin' }))],
+      expected: ['user_admin', null, null, DEFAULT_SESSION_POLICY],
     });
   });
 
@@ -69,6 +78,8 @@ const sessionRow = (over: Record<string, unknown> = {}) =>
     loginName: null,
     loginAccountId: 'acct_login',
     sessionUserId: HUMAN,
+    sessionAgentPageId: 'page_a',
+    sessionGlobalAssistant: false,
     sessionExpiresAt: new Date(NOW + 60_000),
     sessionPolicy: null,
     createdAt: new Date(NOW - 10_000),
@@ -110,6 +121,29 @@ describe('authorizeSessionRestore', () => {
     const expired = authorizeSessionRestore({ ...base, account: sessionRow({ sessionExpiresAt: new Date(NOW - 1) }) });
     const elsewhere = authorizeSessionRestore({ ...base, origin: 'https://evil.example' });
     assert({ given: 'three refusals', should: 'be unavailable, unavailable and destination_denied', actual: [otherPerson, expired, elsewhere].map((v) => (v.ok ? 'granted' : v.reason)), expected: ['account_unavailable', 'account_unavailable', 'destination_denied'] });
+  });
+
+  it('given another agent’s turn of the same person, or their global assistant’s, should refuse a sign-in saved through agent A', () => {
+    // The person's own login, attached to agents A and B: every one of these runs may use the login itself.
+    const own = { ownerKind: 'user', ownerUserId: HUMAN, ownerAgentPageId: null, ownerDriveId: null, tenantId: `user:${HUMAN}` } as const;
+    const attached = { ...base.facts, humanDriveRole: null, agentBoundToAccount: true, boundAgentPageIds: ['page_a', 'page_b'] as AgentPageId[] };
+    const restore = (account: Partial<AgentAccountRecord>, agentPageId: string | null) =>
+      authorizeSessionRestore({ ...base, account: sessionRow({ ...own, ...account }), facts: { ...attached, agentBoundToAccount: agentPageId !== null }, caller: { ...base.caller, agentPageId: agentPageId as AgentPageId | null } });
+    const throughA = { sessionAgentPageId: 'page_a', sessionGlobalAssistant: false };
+    const throughGlobal = { sessionAgentPageId: null, sessionGlobalAssistant: true };
+    assert({
+      given: 'a sign-in saved through A, asked for by A, B and the global assistant; one saved by the global assistant, asked for by it and by A; one naming no agent',
+      should: 'grant only the agent each was saved through; refuse every other as unavailable',
+      actual: [
+        restore(throughA, 'page_a'),
+        restore(throughA, 'page_b'),
+        restore(throughA, null),
+        restore(throughGlobal, null),
+        restore(throughGlobal, 'page_a'),
+        restore({ sessionAgentPageId: null, sessionGlobalAssistant: null }, null),
+      ].map((v) => (v.ok ? 'granted' : v.reason)),
+      expected: ['approval_required', 'account_unavailable', 'account_unavailable', 'approval_required', 'account_unavailable', 'account_unavailable'],
+    });
   });
 
   it('given a saved sign-in asked for by the HTTP path, or a login path, should refuse the kind (http-executor still needs sessionHttp)', () => {

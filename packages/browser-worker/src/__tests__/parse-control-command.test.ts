@@ -123,6 +123,35 @@ describe('parseControlCommand', () => {
     assert({ given: 'malformed restores and captures', should: 'refuse each', actual: refused.map((command) => parseControlCommand(command)), expected: refused.map(() => null) });
   });
 
+  it('parses a capture that says when the saved sign-in ends, and a sign-out for a login’s sites (review #3054)', () => {
+    const captureKey = { keyId: 'ck_0123456789abcdef', publicKey: 'E'.repeat(43) };
+    const capture = { type: 'capture', accountId: 'acct0123456789abcdef', origin: 'https://shop.example', signInId: 'signin_0123456789ab', captureKey } as const;
+    assert({
+      given: 'a capture with an end, and a sign-out for two sites with an extra field',
+      should: 'keep the end, and exactly the sites, as the plane spells them',
+      actual: [parseControlCommand({ ...capture, until: 1_800_000_000_000 }), parseControlCommand({ type: 'sign-out', allowedOrigins: ['https://shop.example', 'https://mail.example:8443'], userId: 'x' })],
+      expected: [{ ...capture, until: 1_800_000_000_000 }, { type: 'sign-out', allowedOrigins: ['https://shop.example:443', 'https://mail.example:8443'] }],
+    });
+  });
+
+  it('refuses a capture whose end is not a time, and a sign-out naming no site, too many or not sites', () => {
+    const captureKey = { keyId: 'ck_0123456789abcdef', publicKey: 'E'.repeat(43) };
+    const capture = { type: 'capture', accountId: 'acct0123456789abcdef', origin: 'https://shop.example', signInId: 'signin_0123456789ab', captureKey };
+    const refused = [
+      { ...capture, until: '1800000000000' },
+      { ...capture, until: -1 },
+      { ...capture, until: 1.5 },
+      { ...capture, until: Infinity },
+      { type: 'sign-out' },
+      { type: 'sign-out', allowedOrigins: [] },
+      { type: 'sign-out', allowedOrigins: 'https://shop.example' },
+      { type: 'sign-out', allowedOrigins: ['not a url'] },
+      { type: 'sign-out', allowedOrigins: [7] },
+      { type: 'sign-out', allowedOrigins: Array.from({ length: 51 }, (_, index) => `https://s${index}.example`) },
+    ];
+    assert({ given: 'malformed captures and sign-outs', should: 'refuse each', actual: refused.map((command) => parseControlCommand(command)), expected: refused.map(() => null) });
+  });
+
   it('refuses anything that is not a typed command', () => {
     const tooLongUrl = `https://example.com/${'a'.repeat(BROWSER_OPERATION_LIMITS.maxUrlLength)}`;
     const refused = [

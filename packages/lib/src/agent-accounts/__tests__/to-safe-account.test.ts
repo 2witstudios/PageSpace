@@ -40,6 +40,8 @@ const row: AgentAccountRecord = {
   loginName: null,
   loginAccountId: null,
   sessionUserId: null,
+  sessionAgentPageId: null,
+  sessionGlobalAssistant: null,
   sessionExpiresAt: null,
   sessionPolicy: null,
   createdAt: new Date(1_800_000_000_000),

@@ -65,6 +65,8 @@ export type BrowserSessionClientOptions<B> = {
   readonly idleTimeoutMs?: number;
   readonly instructionTtlMs?: number;
   readonly settleIntervalMs?: number;
+  /** The person a session's browser is for (its billing actor): a sign-out reaches only that person's browsers. */
+  readonly personOf?: (billing: B) => string;
 };
 
 export type BrowserSessionClient<B> = {
@@ -89,9 +91,17 @@ export type BrowserSessionClient<B> = {
     /** The login (or restore) result's `signInId`: only that sign-in is saved. */
     readonly signInId: string;
     readonly captureKey: { readonly keyId: string; readonly publicKey: string };
+    /** When the saved sign-in ends: the browser starts fresh rather than stay signed in past it. */
+    readonly until?: number;
   }) => Promise<SealedFill | null>;
+  /**
+   * End the sign-in to a login's sites in every live browser this process runs for one person (or, null, for anyone):
+   * the person signed out, or the login was revoked, edited or detached (review #3054). A browser that cannot confirm it
+   * is ended outright. Browsers another web process runs are not reached (ADR 0005 §10h residual).
+   */
+  readonly signOut: (input: { readonly allowedOrigins: readonly string[]; readonly userId: string | null }) => Promise<{ readonly reached: readonly string[]; readonly ended: readonly string[] }>;
   /** A human's command through the live pane. Never provisions: there is nothing to watch until the agent starts a session. */
-  readonly human: (input: { readonly session: BrowserSessionKey; readonly userId: string; readonly command: Exclude<ControlCommand, { type: 'operation' | 'fill-key' | 'capture' }> }) => Promise<WorkerResponse>;
+  readonly human: (input: { readonly session: BrowserSessionKey; readonly userId: string; readonly command: Exclude<ControlCommand, { type: 'operation' | 'fill-key' | 'capture' | 'sign-out' }> }) => Promise<WorkerResponse>;
   readonly end: (session: BrowserSessionKey) => Promise<void>;
   readonly sweepIdle: () => Promise<readonly string[]>;
 };
@@ -122,6 +132,7 @@ export const createBrowserSessionClient = <B>({
   idleTimeoutMs = DEFAULT_IDLE_TIMEOUT_MS,
   instructionTtlMs = DEFAULT_INSTRUCTION_TTL_MS,
   settleIntervalMs = DEFAULT_SETTLE_INTERVAL_MS,
+  personOf,
 }: BrowserSessionClientOptions<B>): BrowserSessionClient<B> => {
   const live = new Map<string, Promise<LiveSession<B> | { readonly refused: string }>>();
 
@@ -205,12 +216,12 @@ export const createBrowserSessionClient = <B>({
     }
   };
 
-  const captureSession: BrowserSessionClient<B>['captureSession'] = async ({ session: key, agentId, accountId, origin, signInId, captureKey }) => {
+  const captureSession: BrowserSessionClient<B>['captureSession'] = async ({ session: key, agentId, accountId, origin, signInId, captureKey, until }) => {
     const entry = live.get(key.sessionId);
     const opened = entry === undefined ? null : await entry.catch(() => null);
     if (opened === null || 'refused' in opened) return null;
     opened.lastUsedAt = clock();
-    const response = await send(opened.session, { kind: 'agent', agentId }, { type: 'capture', accountId, origin, signInId, captureKey }).catch(() => null);
+    const response = await send(opened.session, { kind: 'agent', agentId }, { type: 'capture', accountId, origin, signInId, captureKey, ...(until === undefined ? {} : { until }) }).catch(() => null);
     if (response === null || response.status !== 200) return null;
     try {
       const body = JSON.parse(response.body) as { readonly sealed?: unknown };
@@ -299,5 +310,25 @@ export const createBrowserSessionClient = <B>({
     return idle.map((key) => key.sessionId);
   };
 
-  return { operate, prepareFill, captureSession, human, end, sweepIdle };
+  const signOut: BrowserSessionClient<B>['signOut'] = async ({ allowedOrigins, userId }) => {
+    const reached: string[] = [];
+    const ended: string[] = [];
+    for (const entry of [...live.values()]) {
+      const opened = await entry.catch(() => null);
+      if (opened === null || 'refused' in opened) continue;
+      const person = personOf?.(opened.billing) ?? 'pagespace';
+      if (userId !== null && person !== userId) continue;
+      const response = await send(opened.session, { kind: 'human', userId: person }, { type: 'sign-out', allowedOrigins }).catch(() => null);
+      if (response !== null && response.status === 200) {
+        reached.push(opened.key.sessionId);
+        continue;
+      }
+      // Not confirmed: the browser itself goes (it may still hold the sign-in).
+      await end(opened.key).catch(() => undefined);
+      ended.push(opened.key.sessionId);
+    }
+    return { reached, ended };
+  };
+
+  return { operate, prepareFill, captureSession, signOut, human, end, sweepIdle };
 };

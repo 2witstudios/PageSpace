@@ -51,4 +51,18 @@ describe('fill seal', () => {
       expected: null,
     });
   });
+
+  it('given a login sealed for an agent, should carry that agent; given one naming a malformed agent, should refuse it', () => {
+    const worker = generateFillKey();
+    const open = (forAgent: unknown) => {
+      const sealed = sealFill({ to: worker.key, payload: { ...payload, forAgent } as never })!;
+      return openFill({ sealed, fillId: worker.key.fillId, publicKey: worker.key.publicKey, privateKey: worker.privateKey });
+    };
+    assert({
+      given: 'a login for agent page A, one for no agent field (an older plane), and one naming a malformed agent',
+      should: 'carry A, open without an agent, and refuse the malformed one',
+      actual: [open({ kind: 'agent', agentPageId: 'page_a' })?.forAgent, open(undefined)?.forAgent ?? 'none', open({ kind: 'agent' })],
+      expected: [{ kind: 'agent', agentPageId: 'page_a' }, 'none', null],
+    });
+  });
 });

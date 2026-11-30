@@ -62,7 +62,7 @@ const MAX_ID_LENGTH = 128;
 
 const PERMITTED_COMMANDS: Readonly<Record<ControlActor['kind'], readonly ControlCommandType[]>> = {
   agent: ['operation', 'fill-key', 'capture'],
-  human: ['take-over', 'release', 'view-frame', 'human-input', 'audit'],
+  human: ['take-over', 'release', 'view-frame', 'human-input', 'audit', 'sign-out'],
 };
 
 const deny = (reason: ControlInstructionDenyReason): ControlInstructionVerdict => ({ ok: false, reason });

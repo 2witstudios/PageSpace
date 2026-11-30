@@ -39,6 +39,19 @@ export function sessionPolicyOf(stored: unknown): SessionPolicy {
   return { maxAgeDays: age, reuseWithoutAsking: reuse, allowScheduled: reuse && value.allowScheduled === true };
 }
 
+/**
+ * Who set the stored settings (review L2): the person who stepped up to turn on "reuse without asking" or "scheduled
+ * runs". A saved sign-in's standing approval names them as its approver; a delegation is minted only for their own
+ * sign-ins. Null when the settings were never set (the defaults: nothing standing).
+ */
+export function sessionPolicySetterOf(stored: unknown): string | null {
+  const value = stored as { readonly setByUserId?: unknown } | null;
+  return typeof value === 'object' && value !== null && typeof value.setByUserId === 'string' && value.setByUserId.length > 0 ? value.setByUserId : null;
+}
+
+/** What is stored for a login: its settings and who set them. */
+export const storedSessionPolicy = ({ policy, setByUserId }: { readonly policy: SessionPolicy; readonly setByUserId: string }) => ({ ...policy, setByUserId });
+
 export type SessionPolicyEditVerdict =
   | { readonly ok: true; readonly policy: SessionPolicy; readonly widens: boolean }
   | { readonly ok: false; readonly reason: 'max_age_invalid' | 'scheduled_needs_reuse' };

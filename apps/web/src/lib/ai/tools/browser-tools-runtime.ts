@@ -45,6 +45,7 @@ import { callerOf } from './http-request-tools';
 import type { ConversationId } from '@pagespace/lib/agent-accounts/grant';
 import { createBrowserMeter, type BrowserBilling } from './browser-metering-adapter';
 import { browserSessionFor } from './browser-session-for';
+import { registerLiveBrowserSignOut } from '@/lib/agent-accounts/live-browser-sign-out';
 import { productionSandboxGate, resolveSandboxActorContext } from './sandbox-tools-runtime';
 
 const IDLE_SWEEP_INTERVAL_MS = 60_000;
@@ -116,7 +117,11 @@ function browserSessionClient(): BrowserSessionClient<BrowserBilling> | null {
     cached = null;
     return null;
   }
-  const client = createBrowserSessionClient<BrowserBilling>({ substrate, controlPublicKey: key.publicKey, sign: key.sign, meter: createBrowserMeter() });
+  // A browser is one person's (its billing actor): a person's sign-out reaches only their browsers.
+  const client = createBrowserSessionClient<BrowserBilling>({ substrate, controlPublicKey: key.publicKey, sign: key.sign, meter: createBrowserMeter(), personOf: (billing) => billing.actorId });
+  registerLiveBrowserSignOut(async (input) => {
+    await client.signOut(input);
+  });
   setInterval(() => void client.sweepIdle().catch(() => undefined), IDLE_SWEEP_INTERVAL_MS).unref();
   // Machines outlive this process: empty the ones whose sessions no web process will end (a
   // restart or deploy forgets its sessions, and a paused Sprite's worker cannot time itself out).

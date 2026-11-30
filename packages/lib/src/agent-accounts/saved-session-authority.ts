@@ -4,7 +4,8 @@
  *
  * A saved sign-in is its OWN account row: kind `session`, format `storage-state-v1`, linked to the website login it
  * came from (`loginAccountId`), owned like it, on the same sites, and belonging to ONE person (`sessionUserId`, the
- * person who approved the login). A linked row — rather than a second secret under the login — because everything an
+ * person who approved the login) on ONE agent (`sessionAgentPageId`, or `sessionGlobalAssistant`: the agent whose run
+ * typed it). A linked row — rather than a second secret under the login — because everything an
  * account already has then applies to it unchanged: its own plane ref and version, its own standing approval (which
  * a login can never have: typing the password is never-standing privilege), its own usage window, delegations,
  * audit rows, revocation and orphan sweep; and the password's ref is never widened to carry a second, differently
@@ -40,7 +41,7 @@ import { ownerRefOf, planeBindingsFor } from './plane-bindings-for';
 import { settleFirstPut } from './settle-first-put';
 import { signGrant } from './sign-grant';
 import { renderApprovalSubject } from './render-approval-subject';
-import { sessionApprovalPolicyFor, sessionExpiresAt, sessionPolicyOf } from './password/session-policy';
+import { sessionApprovalPolicyFor, sessionExpiresAt, sessionPolicyOf, sessionPolicySetterOf } from './password/session-policy';
 
 export type SaveSessionResult =
   | { readonly ok: true; readonly sessionAccountId: string; readonly expiresAt: number }
@@ -62,8 +63,11 @@ export type SavedSessions = {
     readonly actor: AccessActor;
     readonly caller: AuthorizeCaller;
     readonly loginAccountId: string;
-    /** Ask the browser to seal its signed-in state for `accountId` to the plane's capture key; null = it could not. */
-    readonly capture: (target: { readonly accountId: string; readonly captureKey: CaptureSealKey }) => Promise<SealedFill | null>;
+    /**
+     * Ask the browser to seal its signed-in state for `accountId` to the plane's capture key; null = it could not.
+     * `until`: when the saved sign-in ends — the browser holding it starts fresh then too.
+     */
+    readonly capture: (target: { readonly accountId: string; readonly captureKey: CaptureSealKey; readonly until: number }) => Promise<SealedFill | null>;
   }) => Promise<SaveSessionResult>;
   readonly requestSessionRestore: (input: {
     readonly actor: AccessActor;
@@ -74,12 +78,16 @@ export type SavedSessions = {
   }) => Promise<SessionRestoreResult>;
   /** The person's own saved sign-in for a login: revoked. */
   readonly signOutSession: (input: { readonly actor: AccessActor; readonly loginAccountId: string }) => Promise<{ readonly ok: true; readonly signedOut: number } | { readonly ok: false; readonly reason: 'account_unavailable' }>;
-  /** Every saved sign-in of a login, whoever's: revoked (the login was revoked, edited or detached). */
-  readonly revokeSessionsOfLogin: (input: { readonly loginAccountId: string; readonly exceptId?: string; readonly userId?: string }) => Promise<number>;
+  /**
+   * Every saved sign-in of a login, whoever's (or one person's, of one of their agents): revoked. `endLiveSignIns`: the
+   * login was signed out, revoked, edited or detached — the browsers still signed in to its sites end too, before this
+   * returns (review: a live browser stays signed in).
+   */
+  readonly revokeSessionsOfLogin: (input: { readonly loginAccountId: string; readonly exceptId?: string; readonly userId?: string; readonly agentPageId?: string | null; readonly endLiveSignIns?: boolean }) => Promise<number>;
   /** Whether unattended runs this person starts on this agent may reuse a saved sign-in (exposure only: restore decides again). */
   readonly hasSchedulableSavedSession: (input: { readonly actor: AccessActor; readonly agentPageId: string }) => Promise<boolean>;
-  /** When THIS person's saved sign-in for the login stops being offered, or null. */
-  readonly signedInUntil: (input: { readonly loginAccountId: string; readonly userId: string }) => Promise<number | null>;
+  /** When THIS person's saved sign-in for the login stops being offered (for one agent, or the latest of any), or null. */
+  readonly signedInUntil: (input: { readonly loginAccountId: string; readonly userId: string; readonly agentPageId?: string | null }) => Promise<number | null>;
 };
 
 /** A saved sign-in row (never listed, edited or bound as an account of its own). */
@@ -101,6 +109,11 @@ export type SavedSessionDeps = {
   readonly lockAccount: <T>(accountId: string, fn: () => Promise<T>) => Promise<{ readonly acquired: true; readonly result: T } | { readonly acquired: false }>;
   /** Between attempts at a busy lock (tests pass 0). */
   readonly lockRetryDelayMs?: number;
+  /**
+   * End the live browsers signed in to these sites — one person's, or (null) anyone's — before the sign-out returns.
+   * Absent where no browser runs (the plane, tests of the vault alone).
+   */
+  readonly endLiveSignIns?: (input: { readonly allowedOrigins: readonly string[]; readonly userId: string | null }) => Promise<void>;
 };
 
 const REVOKE_BATCH = 50;
@@ -131,11 +144,33 @@ export function createSavedSessions(deps: SavedSessionDeps): SavedSessions {
   }
 
   /** Every (or one person's) live saved sign-in of a login, revoked batch by batch until none is left. */
-  async function revokeSessionsOfLogin({ loginAccountId, exceptId, userId }: { readonly loginAccountId: string; readonly exceptId?: string; readonly userId?: string }): Promise<number> {
+  async function revokeSessionsOfLogin({
+    loginAccountId,
+    exceptId,
+    userId,
+    agentPageId,
+    endLiveSignIns = false,
+  }: {
+    readonly loginAccountId: string;
+    readonly exceptId?: string;
+    readonly userId?: string;
+    readonly agentPageId?: string | null;
+    readonly endLiveSignIns?: boolean;
+  }): Promise<number> {
+    const revoked = await revokeStored({ loginAccountId, exceptId, userId, agentPageId });
+    if (endLiveSignIns && deps.endLiveSignIns !== undefined) {
+      // The vault's copy is gone; now the browsers holding the sign-in itself, whether restored or typed there.
+      const login = await deps.accounts.find(loginAccountId);
+      if (login !== null) await deps.endLiveSignIns({ allowedOrigins: [...login.allowedOrigins], userId: userId ?? null });
+    }
+    return revoked;
+  }
+
+  async function revokeStored({ loginAccountId, exceptId, userId, agentPageId }: { readonly loginAccountId: string; readonly exceptId?: string; readonly userId?: string; readonly agentPageId?: string | null }): Promise<number> {
     let revoked = 0;
     const seen = new Set<string>();
     for (;;) {
-      const batch = await deps.accounts.listLiveSessionsOfLogin({ loginAccountId, userId, limit: REVOKE_BATCH + 1 });
+      const batch = await deps.accounts.listLiveSessionsOfLogin({ loginAccountId, userId, agentPageId, limit: REVOKE_BATCH + 1 });
       const due = batch.filter((row) => row.id !== exceptId && !seen.has(row.id));
       for (const row of due) {
         seen.add(row.id);
@@ -194,15 +229,15 @@ export function createSavedSessions(deps: SavedSessionDeps): SavedSessions {
 
     hasSchedulableSavedSession: ({ actor, agentPageId }) => deps.accounts.hasDelegatedLiveSession({ userId: actor.userId, agentPageId, now: deps.now() }),
 
-    async signedInUntil({ loginAccountId, userId }) {
-      const live = await deps.accounts.findLiveSession({ loginAccountId, userId, now: deps.now() });
+    async signedInUntil({ loginAccountId, userId, agentPageId }) {
+      const live = await deps.accounts.findLiveSession({ loginAccountId, userId, agentPageId, now: deps.now() });
       return live?.sessionExpiresAt?.getTime() ?? null;
     },
 
     async signOutSession({ actor, loginAccountId }) {
       const login = await deps.accounts.find(loginAccountId);
       if (login === null || login.kind !== 'password' || !(await deps.accessOf(login, actor)).view) return { ok: false, reason: 'account_unavailable' };
-      return { ok: true, signedOut: await revokeSessionsOfLogin({ loginAccountId, userId: actor.userId }) };
+      return { ok: true, signedOut: await revokeSessionsOfLogin({ loginAccountId, userId: actor.userId, endLiveSignIns: true }) };
     },
 
     async saveBrowserSession({ actor, caller, loginAccountId, capture }) {
@@ -212,6 +247,8 @@ export function createSavedSessions(deps: SavedSessionDeps): SavedSessions {
       if (login === null || !(await deps.accessOf(login, actor)).use || !isDriveWithinCredentialScope(caller.callerCeiling.allowedDriveIds, login.ownerDriveId)) return { ok: false, reason: 'account_unavailable' };
       // The settings and the terms checked at publication come from ONE read of the login: an edit after it is caught.
       const policy = sessionPolicyOf(login.sessionPolicy);
+      // Whoever stepped up to set the settings: the standing approval is theirs (review L2), never a member's who never gave one.
+      const setter = sessionPolicySetterOf(login.sessionPolicy);
       const terms = await termsFor(login);
       const now = deps.now();
       const expiresAt = sessionExpiresAt({ policy, now });
@@ -224,11 +261,12 @@ export function createSavedSessions(deps: SavedSessionDeps): SavedSessions {
           name: `${login.name} (signed in)`.slice(0, 200),
           allowedOrigins: [...login.allowedOrigins] as never,
           acknowledgment: login.acknowledgment,
-          savedSession: { loginAccountId: login.id, sessionUserId: actor.userId, sessionExpiresAt: expiresAt },
+          // Bound to (person, agent): this person's turn on this agent (or their global assistant) only.
+          savedSession: { loginAccountId: login.id, sessionUserId: actor.userId, sessionAgentPageId: caller.agentPageId, sessionExpiresAt: expiresAt },
         },
         owner,
         tenantId: login.tenantId as never,
-        approvalPolicy: policy.reuseWithoutAsking ? sessionApprovalPolicyFor({ allowedOrigins: login.allowedOrigins as never, until: expiresAt, approver: actor.userId as UserId }) : null,
+        approvalPolicy: policy.reuseWithoutAsking && setter !== null ? sessionApprovalPolicyFor({ allowedOrigins: login.allowedOrigins as never, until: expiresAt, approver: setter as UserId }) : null,
       });
       const boundAgentPageIds = await deps.accounts.boundAgentPageIds(login.id);
       const { scope, bindings } = planeBindingsFor({ row, boundAgentPageIds, hash: deps.hash });
@@ -239,7 +277,7 @@ export function createSavedSessions(deps: SavedSessionDeps): SavedSessions {
         await deps.accounts.remove(row.id);
         return { ok: false, reason: 'plane_unavailable' };
       }
-      const sealed = await capture({ accountId: row.id, captureKey: key.key }).catch(() => null);
+      const sealed = await capture({ accountId: row.id, captureKey: key.key, until: expiresAt }).catch(() => null);
       if (sealed === null) {
         await deps.accounts.remove(row.id);
         return { ok: false, reason: 'browser_unavailable' };
@@ -271,11 +309,13 @@ export function createSavedSessions(deps: SavedSessionDeps): SavedSessions {
         sessionAccountId: row.id,
         terms,
         publishWith: async () => {
-          // One saved sign-in per person per login: the previous one is revoked.
-          await revokeSessionsOfLogin({ loginAccountId: login.id, userId: actor.userId, exceptId: row.id });
-          // "Scheduled runs may use it": a delegation for this agent, by this person, for its life.
-          if (policy.allowScheduled && caller.agentPageId !== null && row.approvalPolicy !== null) {
-            const standing = sessionApprovalPolicyFor({ allowedOrigins: login.allowedOrigins as never, until: expiresAt, approver: actor.userId as UserId });
+          // One saved sign-in per person per agent per login: that agent's previous one is revoked (the browser now
+          // holds this one, so no live browser is ended).
+          await revokeSessionsOfLogin({ loginAccountId: login.id, userId: actor.userId, agentPageId: caller.agentPageId, exceptId: row.id });
+          // "Scheduled runs may use it": a delegation for this agent, by this person, for its life — only when this
+          // person is the one who chose it (review L2): a member is never delegated for by someone else's choice.
+          if (policy.allowScheduled && caller.agentPageId !== null && row.approvalPolicy !== null && setter === actor.userId) {
+            const standing = sessionApprovalPolicyFor({ allowedOrigins: login.allowedOrigins as never, until: expiresAt, approver: setter as UserId });
             await deps.accounts.insertDelegation({ accountId: row.id, agentPageId: caller.agentPageId, delegatedByUserId: actor.userId, scope: standing.scope, expiresAt });
           }
         },
@@ -293,7 +333,8 @@ export function createSavedSessions(deps: SavedSessionDeps): SavedSessions {
       const now = deps.now();
       // The login must still stand: a saved sign-in never outlives it, whatever its own row says.
       const login = await liveLogin(loginAccountId);
-      const row = login === null ? null : await deps.accounts.findLiveSession({ loginAccountId: login.id, userId: caller.actingHumanUserId, now });
+      // This person's, saved through THIS agent (or their global assistant): another agent of theirs finds none.
+      const row = login === null ? null : await deps.accounts.findLiveSession({ loginAccountId: login.id, userId: caller.actingHumanUserId, agentPageId: caller.agentPageId, now });
       if (login === null || row === null) return { ok: false, reason: 'no_saved_session' };
       const humanDriveRole = row.ownerDriveId ? await deps.facts.driveRole({ driveId: row.ownerDriveId, actor }) : null;
       const agentPagePermission = caller.agentPageId === null ? 'none' : await deps.facts.pagePermission({ actor, pageId: caller.agentPageId });

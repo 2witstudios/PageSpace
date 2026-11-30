@@ -12,6 +12,7 @@
  * dropped — before sealing in the worker and again in the plane before storing. The result is the `session` kind's
  * material in its declared format, `storage-state-v1` (ADR 0005 §4.2), and back.
  */
+import type { SessionAgent } from './session-agent';
 import type { CanonicalOrigin } from '../canonical-request';
 import type { SecretMaterialByKind, SessionCookie, SessionStorageEntry } from '../store/store-adapter';
 import { canonicalOriginOf } from '../normalize-origin';
@@ -58,6 +59,22 @@ export function cookieBelongsToSites({ domain, allowedOrigins }: { readonly doma
   // A single label (`.com`) is a top-level domain, never a site's own cookie domain.
   if (bare.length === 0 || !bare.includes('.')) return false;
   return hostsOf(allowedOrigins).some((host) => host === bare || (domainCookie && host.endsWith(`.${bare}`)));
+}
+
+const IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/;
+
+/** The widest domain a cookie set by this host could be scoped to: its last two labels (an IP address is only itself). */
+const cookieScopeOf = (host: string): string => (IPV4.test(host) || host.includes(':') ? host : host.split('.').slice(-2).join('.'));
+
+/**
+ * Could two logins' sites share a cookie (review M1)? Yes if any of their hosts are equal, or could both see one
+ * parent-domain cookie — `mail.example.com` and `calendar.example.com` share `.example.com`. Conservative: without a
+ * public-suffix list, two sites under one two-label public suffix (`a.example.co.uk`, `b.other.co.uk`) count as
+ * sharing too. A browser signed in to one of them then is never trusted to hold the other's sign-in as it was.
+ */
+export function sitesShareCookies({ a, b }: { readonly a: readonly string[]; readonly b: readonly string[] }): boolean {
+  const scopes = new Set(hostsOf(a).map(cookieScopeOf));
+  return hostsOf(b).some((host) => scopes.has(cookieScopeOf(host)));
 }
 
 const canonical = (origin: string): CanonicalOrigin | null => {
@@ -111,8 +128,8 @@ export function isBrowserStorageState(value: unknown): value is BrowserStorageSt
   return cookiesOk && originsOk;
 }
 
-/** The plane's stored form (`storage-state-v1`), bound to the person it was captured for and when it stops working. */
-export function toSessionMaterial({ state, boundUserId, notAfter }: { readonly state: BrowserStorageState; readonly boundUserId: string; readonly notAfter: number }): SessionMaterial {
+/** The plane's stored form (`storage-state-v1`), bound to the person and agent it was captured for and when it stops working. */
+export function toSessionMaterial({ state, boundUserId, boundAgent, notAfter }: { readonly state: BrowserStorageState; readonly boundUserId: string; readonly boundAgent: SessionAgent; readonly notAfter: number }): SessionMaterial {
   const cookies: SessionCookie[] = state.cookies.map((cookie) => ({
     name: cookie.name,
     value: cookie.value,
@@ -127,7 +144,7 @@ export function toSessionMaterial({ state, boundUserId, notAfter }: { readonly s
     const origin = canonical(entry.origin);
     return origin === null ? [] : [{ origin, localStorage: entry.localStorage.map((item) => [item.name, item.value] as const), indexedDb: [] }];
   });
-  return { format: 'storage-state-v1', cookies, storage, boundUserId, notAfter };
+  return { format: 'storage-state-v1', cookies, storage, boundUserId, boundAgent, notAfter };
 }
 
 /** Back to what the browser takes. A canonical origin with the default port is written as the page's own origin. */
@@ -215,6 +232,11 @@ export function siteStateChanged({ before, after }: { readonly before: BrowserSt
   ];
   const seen = new Set(keys(before));
   return keys(after).some((key) => !seen.has(key));
+}
+
+/** Does this state hold anything — a cookie, or a stored value — of its sites (a browser still signed in there, perhaps)? */
+export function holdsSiteState(state: BrowserStorageState): boolean {
+  return state.cookies.length > 0 || state.origins.some((entry) => entry.localStorage.length > 0);
 }
 
 /** The serialized size the caps are counted in. */

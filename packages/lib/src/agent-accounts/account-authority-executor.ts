@@ -75,7 +75,7 @@ import { signGrant } from './sign-grant';
 import { settleFirstPut } from './settle-first-put';
 import { renderApprovalSubject } from './render-approval-subject';
 import { createSavedSessions, isSavedSessionRow, type SavedSessions } from './saved-session-authority';
-import { decideSessionPolicyEdit, sessionPolicyOf, type SessionPolicy, type SessionPolicyEditVerdict } from './password/session-policy';
+import { decideSessionPolicyEdit, sessionPolicyOf, storedSessionPolicy, type SessionPolicy, type SessionPolicyEditVerdict } from './password/session-policy';
 
 /** How long a human's allow-once decision stays redeemable. */
 const APPROVAL_TTL_MS = 10 * 60_000;
@@ -275,6 +275,12 @@ export type AccountAuthorityDeps = {
   readonly sha256?: HashBytes;
   readonly now: () => number;
   readonly newId?: () => string;
+  /**
+   * End the live browsers signed in to a login's sites (one person's, or anyone's) — a sign-out, a revoke, an edit, a
+   * detach or a settings change ends the browser's own sign-in too, not only the saved copy. Web wires its browser
+   * client; absent elsewhere.
+   */
+  readonly endLiveSignIns?: (input: { readonly allowedOrigins: readonly string[]; readonly userId: string | null }) => Promise<void>;
 };
 
 /** An SSH account's pinned target, or null for any other account. */
@@ -360,6 +366,7 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
     grantTtlMs: GRANT_TTL_MS,
     accessOf,
     lockAccount: deps.lockAccount,
+    endLiveSignIns: deps.endLiveSignIns,
   });
 
   async function ownerRefFor(owner: AccountOwnerTarget, actorUserId: UserId): Promise<AccountOwnerRef | null> {
@@ -446,7 +453,7 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
     // A website login's saved sign-ins were captured under its current sites, approvals and attachments: they are
     // signed out NOW — every check has passed, nothing is applied yet. A change that then fails leaves the old terms
     // with nobody signed in under them; a sign-out that fails applies nothing (slice 4c, review #3054).
-    if (row.kind === 'password') await sessions.revokeSessionsOfLogin({ loginAccountId: row.id });
+    if (row.kind === 'password') await sessions.revokeSessionsOfLogin({ loginAccountId: row.id, endLiveSignIns: true });
     const rebound = await deps.plane.rebind({
       ref,
       expectedVersion: described.policyVersion,
@@ -545,7 +552,15 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
       // Saved sign-ins are never listed as accounts: they show on their login as "Signed in until …" (the viewer's own).
       const withinCeiling = (row: AgentAccountRecord) => isDriveWithinCredentialScope(allowedDriveIds, row.ownerDriveId) && !isSavedSessionRow(row);
       const safe = (rows: readonly AgentAccountRecord[]) =>
-        Promise.all(rows.map(async (row) => toSafeAccount({ row, signedInUntil: row.kind === 'password' && row.status === 'active' ? await sessions.signedInUntil({ loginAccountId: row.id, userId: actorUserId }) : null })));
+        Promise.all(
+          rows.map(async (row) =>
+            toSafeAccount({
+              row,
+              // On an agent's page, the viewer's sign-in through THAT agent; on their own list, their latest through any.
+              signedInUntil: row.kind === 'password' && row.status === 'active' ? await sessions.signedInUntil({ loginAccountId: row.id, userId: actorUserId, agentPageId: owner.kind === 'agent_page' ? owner.agentPageId : undefined }) : null,
+            }),
+          ),
+        );
       if (owner.kind === 'user') return safe((await deps.accounts.listForUser(actorUserId)).filter(withinCeiling));
       // Decided from the caller's standing on the page BEFORE any row is read, so a refusal says nothing about
       // whether the page has accounts (review LOW-2).
@@ -575,17 +590,23 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
         // Saved sign-ins carry the terms they were saved under: any change signs everyone out. Signed out FIRST, then
         // the new terms written, all under the login's change lock: a revocation that fails leaves the old terms and
         // nobody signed in under them; a save racing this waits for the lock and finds its terms changed.
-        await sessions.revokeSessionsOfLogin({ loginAccountId: row.id });
-        await deps.accounts.setSessionPolicy({ id: row.id, policy: verdict.policy, at: deps.now() });
+        await sessions.revokeSessionsOfLogin({ loginAccountId: row.id, endLiveSignIns: true });
+        // Stored with who set it: a standing approval it leads to is theirs (review L2).
+        await deps.accounts.setSessionPolicy({ id: row.id, policy: storedSessionPolicy({ policy: verdict.policy, setByUserId: actor.userId }), at: deps.now() });
         const updated = await deps.accounts.find(row.id);
         return { ok: true, settings: await settingsOf(updated ?? row) };
       });
     },
 
     async revokeAccount({ actor, accountId }) {
+      // A saved sign-in is never revoked as an account (review L3): that path broker-denies without erasing. It ends by
+      // signing out of its login, which erases it.
+      const target = await deps.accounts.find(accountId);
+      if (target !== null && isSavedSessionRow(target)) return { ok: false, reason: 'account_unavailable' };
       const result = await revokeOne({ actor, accountId });
-      // Revoking a website login revokes every saved sign-in it left (unusable already: a restore needs a live login).
-      if (result.ok && result.account.kind === 'password') await sessions.revokeSessionsOfLogin({ loginAccountId: result.account.id });
+      // Revoking a website login revokes every saved sign-in it left (unusable already: a restore needs a live login),
+      // and ends the browsers still signed in with it.
+      if (result.ok && result.account.kind === 'password') await sessions.revokeSessionsOfLogin({ loginAccountId: result.account.id, endLiveSignIns: true });
       return result;
     },
 

@@ -26,8 +26,8 @@ const fakes = () => {
     requestSessionRestore: vi.fn(async (): Promise<unknown> => ({ ok: false, reason: 'no_saved_session' })),
     requestBrowserLogin: vi.fn(async (): Promise<unknown> => ({ ok: true, sealed: SEALED, fillId: 'fill_0123456789abcdef', expiresAt: 1, origin: 'https://shop.example:443' })),
     signOutSession: vi.fn(async (): Promise<unknown> => ({ ok: true, signedOut: 1 })),
-    saveBrowserSession: vi.fn(async ({ capture }: { capture: (target: { accountId: string; captureKey: { keyId: string; publicKey: string } }) => Promise<unknown> }): Promise<unknown> => {
-      const sealed = await capture({ accountId: 'sess_row', captureKey: { keyId: 'ck_1', publicKey: 'P'.repeat(43) } });
+    saveBrowserSession: vi.fn(async ({ capture }: { capture: (target: { accountId: string; captureKey: { keyId: string; publicKey: string }; until: number }) => Promise<unknown> }): Promise<unknown> => {
+      const sealed = await capture({ accountId: 'sess_row', captureKey: { keyId: 'ck_1', publicKey: 'P'.repeat(43) }, until: 77 });
       return sealed === null ? { ok: false, reason: 'browser_unavailable' } : { ok: true, sessionAccountId: 'sess_row', expiresAt: 77 };
     }),
   };
@@ -61,13 +61,14 @@ describe('runBrowserLogin', () => {
   it('given no saved sign-in, should type the password, then save the sign-in by relaying the browser’s sealed capture for that site', async () => {
     const { client, authority, input } = fakes();
     const result = await runBrowserLogin(input());
-    const capture = (client.captureSession.mock.calls as unknown as [{ accountId: string; origin: string; session: unknown; signInId: string }][])[0]![0];
-    expect({ askedSaved: authority.requestSessionRestore.mock.calls.length, typed: authority.requestBrowserLogin.mock.calls.length, restored: result.ok && result.restored, until: result.ok ? result.signedInUntil : null, capture: { accountId: capture.accountId, origin: capture.origin, session: capture.session, signInId: capture.signInId }, secretFree: secretFree(result) }).toEqual({
+    const capture = (client.captureSession.mock.calls as unknown as [{ accountId: string; origin: string; session: unknown; signInId: string; until: number }][])[0]![0];
+    expect({ askedSaved: authority.requestSessionRestore.mock.calls.length, typed: authority.requestBrowserLogin.mock.calls.length, restored: result.ok && result.restored, until: result.ok ? result.signedInUntil : null, capture: { accountId: capture.accountId, origin: capture.origin, session: capture.session, signInId: capture.signInId, until: capture.until }, secretFree: secretFree(result) }).toEqual({
       askedSaved: 1,
       typed: 1,
       restored: false,
       until: 77,
-      capture: { accountId: 'sess_row', origin: 'https://shop.example:443', session: { sessionId: 'bws_1', machineId: 'm_1' }, signInId: 'signin_login_1' },
+      // The browser is told when the saved sign-in ends, so it does not stay signed in past it.
+      capture: { accountId: 'sess_row', origin: 'https://shop.example:443', session: { sessionId: 'bws_1', machineId: 'm_1' }, signInId: 'signin_login_1', until: 77 },
       secretFree: true,
     });
   });

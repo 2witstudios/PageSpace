@@ -68,8 +68,8 @@ export async function runBrowserLogin<B>({ client, authority, session, agentId, 
           actor,
           caller,
           loginAccountId: accountId,
-          capture: ({ accountId: sessionAccountId, captureKey }) =>
-            client.captureSession({ session: { sessionId: session.sessionId, machineId: session.machineId }, agentId, accountId: sessionAccountId, origin: authorized.origin, signInId, captureKey }),
+          capture: ({ accountId: sessionAccountId, captureKey, until }) =>
+            client.captureSession({ session: { sessionId: session.sessionId, machineId: session.machineId }, agentId, accountId: sessionAccountId, origin: authorized.origin, signInId, captureKey, until }),
         })
         .catch(() => null)
     : null;

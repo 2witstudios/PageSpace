@@ -6,10 +6,13 @@
  * Neither direction ever handles another site's state:
  * - `readSiteState` returns only what belongs to the given sites (`filterStorageStateToSites`): the identity
  *   provider, trackers and every other site the browser touched are dropped before the state leaves here.
- * - `writeSiteState` touches only the given sites. Their own cookies are cleared (by name, domain and path) and the
- *   restored ones added; their localStorage is written in their own origin. Nothing of any other site — its cookies,
- *   localStorage, IndexedDB, origin-private files, credentials — is read, cleared or rewritten. (Playwright's
- *   `setStorageState` is not used: it clears every origin's storage, and blocks on any open database connection.)
+ * - `writeSiteState` touches only the given sites. Their own HOST-ONLY cookies are cleared (by name, domain and path)
+ *   and the restored ones added; their localStorage is written in their own origin. A parent-domain cookie
+ *   (`.example.com`) is shared with sibling sites, so it is never cleared: it is only replaced, when the restored state
+ *   has one of the same name, domain and path (review M1) — restoring calendar.example.com never signs
+ *   mail.example.com out. Nothing of any other site — its cookies, localStorage, IndexedDB, origin-private files,
+ *   credentials — is read, cleared or rewritten. (Playwright's `setStorageState` is not used: it clears every
+ *   origin's storage, and blocks on any open database connection.)
  *
  * What it reads goes, sealed, to the plane; what it writes came, sealed, from it. Neither the agent nor web sees it.
  */
@@ -37,7 +40,8 @@ export async function writeSiteState({ context, page, state, allowedOrigins }: {
   // Only the sites' part of what is restored, whatever was sealed (the plane filtered it too).
   const restored = toWritableStorageState(filterStorageStateToSites({ state, allowedOrigins }).state);
   for (const cookie of await context.cookies()) {
-    if (cookieBelongsToSites({ domain: cookie.domain, allowedOrigins })) await context.clearCookies({ name: cookie.name, domain: cookie.domain, path: cookie.path });
+    // Host-only (no leading dot): the site's own. A domain cookie is left to `addCookies`, which replaces it only by the same name, domain and path.
+    if (!cookie.domain.startsWith('.') && cookieBelongsToSites({ domain: cookie.domain, allowedOrigins })) await context.clearCookies({ name: cookie.name, domain: cookie.domain, path: cookie.path });
   }
   if (restored.cookies.length > 0) await context.addCookies(restored.cookies);
   for (const entry of restored.origins) {

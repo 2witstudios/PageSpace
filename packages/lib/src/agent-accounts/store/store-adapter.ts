@@ -23,6 +23,7 @@ import type {
   SessionFormat,
   TenantId,
 } from '@pagespace/db/schema/agent-accounts';
+import type { SessionAgent } from '../password/session-agent';
 import type { AgentPageId, BindingDigest, Brand, ConsentId, Ed25519Verify, HashBytes, PresenterChannel, UserId, VerifiedGrant } from '../grant';
 import type { CanonicalOrigin, ResourceRestrictions } from '../canonical-request';
 import type { AccountApprovalPolicy } from '../approval';
@@ -111,6 +112,12 @@ export type SecretMaterialByKind = {
      * this user. Plane-attested — it is in the vault, not the main-DB row. Null for a session not bound to one person.
      */
     readonly boundUserId: string | null;
+    /**
+     * …and the agent (slice 4c review M2): the plane restores it only under a grant for this agent page, or — `global` —
+     * for the person's global assistant. Plane-attested like `boundUserId`. Null for a session bound to no agent, which
+     * no saved-sign-in restore accepts.
+     */
+    readonly boundAgent: SessionAgent | null;
     /** Epoch ms after which the plane never hands it out, whatever the main-DB row says; null = no plane-side bound. */
     readonly notAfter: number | null;
   };

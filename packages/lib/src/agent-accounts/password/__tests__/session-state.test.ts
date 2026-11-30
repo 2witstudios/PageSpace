@@ -1,6 +1,6 @@
 import { describe, it } from 'vitest';
 import { assert } from './riteway';
-import { cookieBelongsToSites, filterStorageStateToSites, fromSessionMaterial, isSessionToken, siteStateChanged, sessionKnownValues, toSessionMaterial, type BrowserStorageState } from '../session-state';
+import { cookieBelongsToSites, filterStorageStateToSites, holdsSiteState, sitesShareCookies, fromSessionMaterial, isSessionToken, siteStateChanged, sessionKnownValues, toSessionMaterial, type BrowserStorageState } from '../session-state';
 
 const SITES = ['https://shop.example.com:443', 'https://login.example.com:443'];
 const cookie = (domain: string, name = 'sid', value = 'token-0123456789abcdef') => ({ name, value, domain, path: '/', expires: -1, httpOnly: true, secure: true, sameSite: 'Lax' as const });
@@ -40,7 +40,7 @@ describe('filterStorageStateToSites', () => {
 describe('the stored form', () => {
   it('round-trips through storage-state-v1, bound to a person and an end, with session cookies kept as session cookies', () => {
     const state: BrowserStorageState = { cookies: [cookie('shop.example.com'), { ...cookie('.example.com', 'remember'), expires: 1_900_000_000 }], origins: [{ origin: 'https://shop.example.com', localStorage: [{ name: 'auth', value: 'v' }] }] };
-    const material = toSessionMaterial({ state, boundUserId: 'user_1', notAfter: 5 });
+    const material = toSessionMaterial({ state, boundUserId: 'user_1', boundAgent: { kind: 'agent', agentPageId: 'page_a' }, notAfter: 5 });
     assert({
       given: 'a filtered state',
       should: 'store canonical origins and null expiry for session cookies, and read back the same state',
@@ -91,5 +91,43 @@ describe('siteStateChanged', () => {
     const addedStorage: BrowserStorageState = { ...before, origins: [{ origin: 'https://shop.example.com', localStorage: [{ name: 'a', value: '1' }, { name: 'jwt', value: 'x' }] }] };
     const removedOnly: BrowserStorageState = { cookies: [], origins: [] };
     assert({ given: 'the same state, a changed cookie, an added stored value, and only removals', should: 'be false, true, true, false', actual: [before, changedCookie, addedStorage, removedOnly].map((after) => siteStateChanged({ before, after })), expected: [false, true, true, false] });
+  });
+});
+
+describe('sitesShareCookies (review M1)', () => {
+  it('treats sites that can share a parent-domain cookie as one, and unrelated sites as separate', () => {
+    const share = (a: string[], b: string[]) => sitesShareCookies({ a, b });
+    assert({
+      given: 'the same site; sibling subdomains; a site and its parent; different domains; IP addresses; and a two-label public suffix',
+      should: 'share for the first three and the conservative public suffix; not for different domains or different IPs',
+      actual: [
+        share(['https://shop.example.com:443'], ['https://shop.example.com:443']),
+        share(['https://mail.example.com:443'], ['https://calendar.example.com:443']),
+        share(['https://example.com:443'], ['https://www.example.com:443']),
+        share(['https://shop.example.com:443'], ['https://shop.example.org:443']),
+        share(['https://10.0.0.1:443'], ['https://10.0.0.2:443']),
+        share(['https://10.0.0.1:443'], ['https://10.0.0.1:8443']),
+        share(['https://a.example.co.uk:443'], ['https://b.other.co.uk:443']),
+        share(['https://x.test:443', 'https://mail.example.com:443'], ['https://calendar.example.com:443']),
+      ],
+      expected: [true, true, true, false, false, true, true, true],
+    });
+  });
+});
+
+describe('holdsSiteState', () => {
+  it('holds something with a cookie or a stored value, and nothing with neither', () => {
+    const cookie = { name: 'sid', value: 'v', domain: 'shop.example.com', path: '/', expires: -1, httpOnly: true, secure: true, sameSite: 'Lax' as const };
+    assert({
+      given: 'a cookie only, a stored value only, an origin with no values, and nothing',
+      should: 'hold, hold, not hold, not hold',
+      actual: [
+        holdsSiteState({ cookies: [cookie], origins: [] }),
+        holdsSiteState({ cookies: [], origins: [{ origin: 'https://shop.example.com', localStorage: [{ name: 'k', value: 'v' }] }] }),
+        holdsSiteState({ cookies: [], origins: [{ origin: 'https://shop.example.com', localStorage: [] }] }),
+        holdsSiteState({ cookies: [], origins: [] }),
+      ],
+      expected: [true, true, false, false],
+    });
   });
 });

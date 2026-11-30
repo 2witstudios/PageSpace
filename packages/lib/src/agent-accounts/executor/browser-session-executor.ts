@@ -4,13 +4,14 @@
  * INGEST (`sessionPut`). A browser worker sealed a captured sign-in to the plane's capture key; web relays it with the
  * new `session` account's bindings. The plane opens it (only its capture key can), checks it names this account, keeps
  * ONLY the cookies and localStorage of the account's stored sites (again — the worker already did, over the sites the
- * plane sealed into the login), bounds its life, binds it to the person whose login it came from, and stores it by an
+ * plane sealed into the login), bounds its life, binds it to the person and the agent whose login it came from (both
+ * from the plane-sealed login, through the worker — never web's say), and stores it by an
  * ingress `put`. Web never sees the cookies.
  *
  * RESTORE (`browserRestore`). The SSH and fill executors' twin: verify a `browser-worker` grant over the restore
  * (`write/browser.session.restore`, which a standing approval may cover — then usage is reserved), canonicalize
  * against the PLANE's stored sites, audit, resolve the `session` material, and hand it out only if it is the grant's
- * human's and not past its plane-held `notAfter`; sealed to the worker's one-time key, like a login.
+ * human's, for the grant's agent, and not past its plane-held `notAfter`; sealed to the worker's one-time key, like a login.
  */
 import type { AgentAccountRecord, TenantId } from '@pagespace/db/schema/agent-accounts';
 import type { DelegationFact, Ed25519Verify, HashBytes, PresenterKeyId, VerifiedGrant } from '../grant';
@@ -27,6 +28,7 @@ import { parseGrant } from '../parse-grant';
 import { digestRequest } from '../digest-request';
 import { canonicalizeSessionRestore, MAX_SESSION_AGE_DAYS } from '../password/session-policy';
 import { openSessionCapture, sealSessionRestore } from '../password/session-seal';
+import { isSessionAgentFor } from '../password/session-agent';
 import { filterStorageStateToSites, fromSessionMaterial, MAX_SESSION_STATE_BYTES, storageStateBytes, toSessionMaterial } from '../password/session-state';
 import { approvalFactFor } from './approval-fact-for';
 import { decidePolicyUsage } from './decide-policy-usage';
@@ -106,7 +108,7 @@ export function createBrowserSessionExecutor(deps: BrowserSessionExecutorDeps): 
       if (tenant === null) return { ok: false, reason: 'store_unavailable' };
       return deps.store.put({
         ref,
-        material: { kind: 'session', material: toSessionMaterial({ state, boundUserId: payload.forUserId, notAfter: Math.min(notAfter, now + MAX_SESSION_LIFETIME_MS) }) },
+        material: { kind: 'session', material: toSessionMaterial({ state, boundUserId: payload.forUserId, boundAgent: payload.forAgent, notAfter: Math.min(notAfter, now + MAX_SESSION_LIFETIME_MS) }) },
         expectedVersion: null,
         bindings,
         scope,
@@ -186,11 +188,12 @@ export function createBrowserSessionExecutor(deps: BrowserSessionExecutorDeps): 
             const resolved = await deps.store.resolve<'browser-worker', 'session'>({ ref, version: grant.credentialVersion, grant, identity: { ...identityBase, channel: 'browser-worker' } });
             if (!resolved.ok) return { kind: 'upstream_failed', upstreamStatus: null };
             const material = resolved.material;
-            // Plane-attested terms, whatever the main DB says: this person's, and not past its end.
-            if (material.boundUserId !== grant.human.userId || (material.notAfter !== null && material.notAfter <= now)) return { kind: 'upstream_failed', upstreamStatus: null };
+            // Plane-attested terms, whatever the main DB or a signed grant says: this person's, this agent's, and not past its end.
+            if (material.boundUserId !== grant.human.userId || !isSessionAgentFor({ agent: material.boundAgent, agentPageId: grant.agentPageId }) || (material.notAfter !== null && material.notAfter <= now))
+              return { kind: 'upstream_failed', upstreamStatus: null };
             // Never openable past the saved sign-in's own end.
             sealedExp = material.notAfter === null ? expiresAt : Math.min(expiresAt, material.notAfter);
-            sealed = sealSessionRestore({ to: sealTo, payload: { origin: canonical.origin, allowedOrigins: [...plane.allowedOrigins], state: fromSessionMaterial(material), exp: sealedExp, forUserId: grant.human.userId } });
+            sealed = sealSessionRestore({ to: sealTo, payload: { origin: canonical.origin, allowedOrigins: [...plane.allowedOrigins], state: fromSessionMaterial(material), exp: sealedExp, forUserId: grant.human.userId, forAgent: material.boundAgent!, signedInUntil: material.notAfter ?? sealedExp } });
             return sealed === null ? { kind: 'upstream_failed', upstreamStatus: null } : { kind: 'executed', upstreamStatus: null };
           },
         });

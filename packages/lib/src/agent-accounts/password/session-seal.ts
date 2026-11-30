@@ -10,13 +10,14 @@
  * handed its PUBLIC half. The account id is the associated data: a capture sealed for one account opens for no other.
  *
  * RESTORE (plane → worker). Exactly the fill path's shape: the worker's one-time fill key, a short expiry, the
- * plane's stored sites — and the person the session belongs to, which the worker records as it does a login's.
+ * plane's stored sites — and the person and agent the session belongs to, which the worker records as it does a login's.
  *
  * Stated residual (as for logins, §10f): web chooses the keys it forwards and provisions the worker.
  */
 import { createPrivateKey, hkdfSync, type KeyObject } from 'node:crypto';
 import { openBox, publicKeyOf, sealBox, type FillSealKey, type SealedFill } from './fill-seal';
 import { isBrowserStorageState, MAX_SESSION_STATE_BYTES, type BrowserStorageState } from './session-state';
+import { isSessionAgent, type SessionAgent } from './session-agent';
 
 const RESTORE_INFO = 'pagespace-browser-session-v1';
 const CAPTURE_INFO = 'pagespace-browser-capture-v1';
@@ -41,6 +42,10 @@ export type SessionRestorePayload = {
   readonly exp: number;
   /** The person it belongs to: only their turns restore it, only they may take over a browser holding it. */
   readonly forUserId: string;
+  /** The agent it belongs to (the plane-held binding): recorded with the sign-in, so a capture of it stays this agent's. */
+  readonly forAgent: SessionAgent;
+  /** When the saved sign-in ends (the plane's `notAfter`): the worker starts a fresh browser rather than stay signed in past it. */
+  readonly signedInUntil: number;
 };
 
 /** What the worker seals for the plane after a sign-in. */
@@ -51,6 +56,8 @@ export type SessionCapturePayload = {
   readonly accountId: string;
   /** The person whose login the worker typed (the login's sealed `forUserId`). */
   readonly forUserId: string;
+  /** The agent whose run typed the login (the login's sealed `forAgent`): the saved sign-in is that agent's only. */
+  readonly forAgent: SessionAgent;
   /** The sites the worker kept it to: the login's PLANE-sealed sites. */
   readonly allowedOrigins: readonly string[];
   readonly state: BrowserStorageState;
@@ -91,7 +98,10 @@ export function openSessionRestore({ sealed, fillId, publicKey, privateKey }: { 
       isBrowserStorageState(payload.state) &&
       typeof payload.exp === 'number' &&
       typeof payload.forUserId === 'string' &&
-      payload.forUserId.length > 0;
+      payload.forUserId.length > 0 &&
+      isSessionAgent(payload.forAgent) &&
+      typeof payload.signedInUntil === 'number' &&
+      Number.isFinite(payload.signedInUntil);
     return ok ? (payload as SessionRestorePayload) : null;
   } catch {
     return null;
@@ -116,6 +126,7 @@ export function openSessionCapture({ sealed, accountId, key }: { readonly sealed
       payload.accountId === accountId &&
       typeof payload.forUserId === 'string' &&
       payload.forUserId.length > 0 &&
+      isSessionAgent(payload.forAgent) &&
       stringList(payload.allowedOrigins) &&
       isBrowserStorageState(payload.state) &&
       typeof payload.capturedAt === 'number';

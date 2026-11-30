@@ -63,8 +63,8 @@ export type AgentAccountRepository = {
       readonly kind: AccountKind;
       readonly providerSlug?: string | null;
       readonly loginName?: string | null;
-      /** A saved sign-in (`session`, slice 4c): the login it came from, its person and its end. */
-      readonly savedSession?: { readonly loginAccountId: string; readonly sessionUserId: string; readonly sessionExpiresAt: number } | null;
+      /** A saved sign-in (`session`, slice 4c): the login it came from, its person, its agent (null = the global assistant) and its end. */
+      readonly savedSession?: { readonly loginAccountId: string; readonly sessionUserId: string; readonly sessionAgentPageId: string | null; readonly sessionExpiresAt: number } | null;
     };
     readonly owner: AccountOwnerRef;
     readonly tenantId: TenantId;
@@ -75,14 +75,18 @@ export type AgentAccountRepository = {
   readonly setPublicKey: (input: { readonly id: string; readonly publicKey: string }) => Promise<void>;
   /** A website login's saved-sign-in settings (slice 4c). */
   readonly setSessionPolicy: (input: { readonly id: string; readonly policy: unknown; readonly at: number }) => Promise<void>;
-  /** The ready, unexpired, active saved sign-in of ONE person for a login (newest), or null. */
-  readonly findLiveSession: (input: { readonly loginAccountId: string; readonly userId: string; readonly now: number }) => Promise<AgentAccountRecord | null>;
   /**
-   * A batch of a login's not-yet-revoked saved sign-ins (ready or not), of one person when `userId` is given, oldest
+   * The ready, unexpired, active saved sign-in of ONE person for a login (newest), or null — for ONE agent (an agent
+   * page, or null for the global assistant), or for any of theirs when `agentPageId` is omitted.
+   */
+  readonly findLiveSession: (input: { readonly loginAccountId: string; readonly userId: string; readonly agentPageId?: string | null; readonly now: number }) => Promise<AgentAccountRecord | null>;
+  /**
+   * A batch of a login's not-yet-revoked saved sign-ins (ready or not), of one person when `userId` is given (and of one
+   * of their agents when `agentPageId` is given too; null = the global assistant), oldest
    * first. Callers revoke a batch and ask again until it comes back empty (`revokeSessionsOfLogin`), so no count of
    * sign-ins is ever too many to revoke.
    */
-  readonly listLiveSessionsOfLogin: (input: { readonly loginAccountId: string; readonly userId?: string; readonly limit: number }) => Promise<readonly AgentAccountRecord[]>;
+  readonly listLiveSessionsOfLogin: (input: { readonly loginAccountId: string; readonly userId?: string; readonly agentPageId?: string | null; readonly limit: number }) => Promise<readonly AgentAccountRecord[]>;
   /** Whether ONE person has a ready, unexpired saved sign-in that unattended runs they start on this agent may reuse. */
   readonly hasDelegatedLiveSession: (input: { readonly userId: string; readonly agentPageId: string; readonly now: number }) => Promise<boolean>;
   /** The first committed put: 0 → version. `false` when the row is gone or already provisioned. */
@@ -165,6 +169,10 @@ export type AgentAccountRepository = {
   } | null>;
 };
 
+/** A saved sign-in's agent: one agent page, the global assistant (null), or — undefined — any. */
+const sessionAgentIs = (agentPageId: string | null | undefined) =>
+  agentPageId === undefined ? undefined : agentPageId === null ? eq(agentAccounts.sessionGlobalAssistant, true) : eq(agentAccounts.sessionAgentPageId, agentPageId);
+
 export function createAgentAccountRepository({ db }: { readonly db: AgentAccountDatabase }): AgentAccountRepository {
   return {
     async insert({ draft, owner, tenantId, approvalPolicy }) {
@@ -188,6 +196,8 @@ export function createAgentAccountRepository({ db }: { readonly db: AgentAccount
                 sessionFormat: 'storage-state-v1' as const,
                 loginAccountId: draft.savedSession.loginAccountId,
                 sessionUserId: draft.savedSession.sessionUserId,
+                sessionAgentPageId: draft.savedSession.sessionAgentPageId,
+                sessionGlobalAssistant: draft.savedSession.sessionAgentPageId === null,
                 sessionExpiresAt: new Date(draft.savedSession.sessionExpiresAt),
               }
             : {}),
@@ -204,7 +214,7 @@ export function createAgentAccountRepository({ db }: { readonly db: AgentAccount
       await db.update(agentAccounts).set({ sessionPolicy: policy, updatedAt: new Date(at) }).where(and(eq(agentAccounts.id, id), eq(agentAccounts.kind, 'password')));
     },
 
-    async findLiveSession({ loginAccountId, userId, now }) {
+    async findLiveSession({ loginAccountId, userId, agentPageId, now }) {
       const rows = await db
         .select()
         .from(agentAccounts)
@@ -212,6 +222,7 @@ export function createAgentAccountRepository({ db }: { readonly db: AgentAccount
           and(
             eq(agentAccounts.loginAccountId, loginAccountId),
             eq(agentAccounts.sessionUserId, userId),
+            sessionAgentIs(agentPageId),
             eq(agentAccounts.kind, 'session'),
             eq(agentAccounts.status, 'active'),
             gt(agentAccounts.credentialVersion, 0),
@@ -233,6 +244,7 @@ export function createAgentAccountRepository({ db }: { readonly db: AgentAccount
           and(
             eq(agentAccounts.kind, 'session'),
             eq(agentAccounts.sessionUserId, userId),
+            sessionAgentIs(agentPageId),
             eq(agentAccounts.status, 'active'),
             gt(agentAccounts.credentialVersion, 0),
             gt(agentAccounts.sessionExpiresAt, at),
@@ -246,7 +258,7 @@ export function createAgentAccountRepository({ db }: { readonly db: AgentAccount
       return rows.length > 0;
     },
 
-    async listLiveSessionsOfLogin({ loginAccountId, userId, limit }) {
+    async listLiveSessionsOfLogin({ loginAccountId, userId, agentPageId, limit }) {
       return db
         .select()
         .from(agentAccounts)
@@ -256,6 +268,7 @@ export function createAgentAccountRepository({ db }: { readonly db: AgentAccount
             eq(agentAccounts.kind, 'session'),
             inArray(agentAccounts.status, ['active', 'needs_reauth']),
             userId === undefined ? undefined : eq(agentAccounts.sessionUserId, userId),
+            sessionAgentIs(agentPageId),
           ),
         )
         .orderBy(agentAccounts.createdAt, agentAccounts.id)

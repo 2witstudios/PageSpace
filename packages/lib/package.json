@@ -3361,6 +3361,11 @@
       "import": "./dist/agent-accounts/normalize-origin.js",
       "require": "./dist/agent-accounts/normalize-origin.js"
     },
+    "./agent-accounts/password/session-agent": {
+      "types": "./dist/agent-accounts/password/session-agent.d.ts",
+      "import": "./dist/agent-accounts/password/session-agent.js",
+      "require": "./dist/agent-accounts/password/session-agent.js"
+    },
     "./agent-accounts/password/session-state": {
       "types": "./dist/agent-accounts/password/session-state.d.ts",
       "import": "./dist/agent-accounts/password/session-state.js",
