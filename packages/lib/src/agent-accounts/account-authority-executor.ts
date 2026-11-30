@@ -517,7 +517,9 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
         if (marked === null) return { ok: false, reason: 'account_unavailable' };
         const erased = await deps.plane.delete({ ref });
         if (erased.ok || erased.reason === 'not_found') return { ok: true, account: toSafeAccount({ row: marked }) };
-        // Revoked and unusable already; the erase is left durably pending for the plane's sweep.
+        // Revoked and unusable already. A put may have committed meanwhile: broker-deny the ref at the plane too (so the
+        // plane refuses it on its own, whatever the main DB says), then leave the erase durably pending for the sweep.
+        await deps.plane.revoke({ ref }).catch(() => undefined);
         await deps.accounts.markErasePending({ id: row.id, at: deps.now() });
         const pending = await deps.accounts.find(row.id);
         return { ok: true, account: toSafeAccount({ row: pending ?? marked }) };

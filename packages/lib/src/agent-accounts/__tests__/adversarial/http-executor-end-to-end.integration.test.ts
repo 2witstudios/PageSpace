@@ -1283,6 +1283,29 @@ describe.skipIf(!ADMIN_TOKEN)('adversarial: the G2 thin slice end to end (real p
     });
   }, 90_000);
 
+  it('given a not-ready account whose put committed but whose answer was lost, revoked while the plane refuses the erase, should deny the ref at the plane at once and leave the erase to the sweep', async () => {
+    const plane = await startPlane();
+    const owner = credentialActor(OWNER, null);
+    // The put commits in the plane, but the answer never reaches the authority: the row stays at version 0.
+    const lossy: PlaneClient = { ...plane, put: async (body) => (await plane.put(body), { ok: false, reason: 'plane_unavailable' }) };
+    const name = `Lost put ${randomBytes(3).toString('hex')}`;
+    const created = await authorityOver(lossy).createAccount({ actor: owner, owner: { kind: 'agent_page', agentPageId: PAGE_A }, input: { ...createInput(true), name } });
+    const [row] = await db.select().from(agentAccounts).where(sql`${agentAccounts.name} = ${name}`).limit(1);
+    // The revoke's erase is refused, as an outage would.
+    const refusingErase: PlaneClient = { ...plane, delete: async () => ({ ok: false, reason: 'store_unavailable' }) };
+    const revoked = await authorityOver(refusingErase).revokeAccount({ actor: owner, accountId: row!.id });
+    const pending = await leftBehind(plane, name);
+    const { metadata, provisioner, store } = planeStore();
+    await sweepOrphanedRefs({ metadata, accounts: createAgentAccountRepository({ db }), provisioner, store, now: () => Date.now() + ORPHAN_GRACE_MS + 1 });
+    expect({ created: created.ok ? 'created' : created.reason, version: row!.credentialVersion, revoked: revoked.ok ? revoked.account.status : revoked.reason, pending, swept: await leftBehind(plane, name) }).toEqual({
+      created: 'plane_unavailable',
+      version: 0,
+      revoked: 'deleted',
+      pending: { row: 'deleted', plane: 'revoked material retained' },
+      swept: { row: 'deleted', plane: 'not_found' },
+    });
+  }, 90_000);
+
   it('given an account created with no revoke racing it, should still be created and usable (the settle step changes nothing else)', async () => {
     const plane = await startPlane();
     const authority = authorityOver(plane);
