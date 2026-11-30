@@ -63,6 +63,7 @@ import { decideDestination, type DestinationVerdict } from './decide-destination
 import { planeBindingsFor } from './plane-bindings-for';
 import { digestBindings } from './store/digest-bindings';
 import { canonicalizeSshCommand } from './ssh/ssh-command';
+import { canonicalizeBrowserLogin } from './password/browser-login';
 
 const GRANT_MAX_TTL_MS: GrantLimits['maxTtlMs'] = 900_000;
 
@@ -162,6 +163,9 @@ export function pagePermissionSuffices(account: Pick<AgentAccountRecord, 'ownerK
 /** The kinds each request shape may use: HTTP presents keys and tokens; an SSH command presents an SSH key. */
 const HTTP_KINDS: readonly AgentAccountRecord['kind'][] = ['api_key', 'bearer', 'oauth2'];
 const SSH_KINDS: readonly AgentAccountRecord['kind'][] = ['ssh_key'];
+/** A website login is typed by the browser worker; nothing else presents a `password` account. */
+const LOGIN_KINDS: readonly AgentAccountRecord['kind'][] = ['password'];
+
 
 /** Steps 1–2: entitlement (one `account_unavailable` for every failure of it), then kind and provisioning. */
 function entitle(input: Pick<AuthorizeInput, 'caller' | 'account' | 'facts'>, kinds: readonly AgentAccountRecord['kind'][]): AuthorizeRefusal | null {
@@ -223,6 +227,29 @@ export function authorizeSsh(input: Omit<AuthorizeInput, 'request' | 'registry'>
   return issue(input, account, canonicalized.canonical);
 }
 
+/**
+ * `authorizeBrowserLogin` — the same intersection for ONE website login (slice 4): the browser signing in to
+ * one of a `password` account's pinned sites. The login is canonicalized against the account's origins
+ * (`origin_not_allowed` → `destination_denied`), digested over the site AND the run (person, agent page,
+ * conversation — an approval signs in only the conversation it was given in), and — being `privilege/browser.login` — always
+ * needs a concrete approval with step-up; the grant's audience is `browser-worker`, the only channel that may
+ * resolve a password. Pure.
+ */
+export function authorizeBrowserLogin(input: Omit<AuthorizeInput, 'request' | 'registry'> & { readonly origin: string; readonly sha256: HashBytes }): AuthorizeVerdict {
+  const refused = entitle(input, LOGIN_KINDS);
+  if (refused !== null) return refused;
+  const account = input.account!;
+  const { caller } = input;
+  const canonicalized = canonicalizeBrowserLogin({
+    origin: input.origin,
+    allowedOrigins: account.allowedOrigins,
+    run: { human: caller.actingHumanUserId, agentPageId: caller.agentPageId, conversationId: caller.conversationId },
+    sha256: input.sha256,
+  });
+  if (!canonicalized.ok) return canonicalized.reason === 'origin_not_allowed' ? { ok: false, reason: 'destination_denied', rule: 'origin_not_allowed' } : { ok: false, reason: 'request_refused', rule: 'malformed' };
+  return issue(input, account, canonicalized.canonical);
+}
+
 /** Steps 4–5 for a canonical request the caller already admitted: digest, approval, and the unsigned grant. */
 function issue(input: Omit<AuthorizeInput, 'request' | 'registry'>, account: AgentAccountRecord, canonical: CanonicalRequest): AuthorizeVerdict {
   const { caller, facts } = input;
@@ -263,7 +290,8 @@ function issue(input: Omit<AuthorizeInput, 'request' | 'registry'>, account: Age
   const grant: AgentAccountGrant = {
     grantId: input.grantId,
     iss: 'pagespace-account-authority',
-    aud: canonical.channel === 'ssh-executor' ? 'ssh-executor' : 'http-executor',
+    // The SSH and browser channels have their own executors; every other request is the HTTP executor's.
+    aud: canonical.channel === 'ssh-executor' || canonical.channel === 'browser-worker' ? canonical.channel : 'http-executor',
     tenantId: account.tenantId as TenantId,
     human: { userId: caller.actingHumanUserId, sessionId: caller.sessionId },
     delegationId: caller.sessionId === null && facts.delegation.kind === 'delegation' ? facts.delegation.delegationId : null,

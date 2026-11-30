@@ -103,6 +103,8 @@ Main-DB integrity is a stated dependency: authorization reads mutable rows (owne
 | Workload / presenter private keys | the executor process that signs; the server signing key (`auth/env-bridge-signing-key.ts` pattern, separate key per audience) | process lifetime; rotated | guest filesystem/env/snapshots (S1 §3.1: root reads everything), Next.js request handlers |
 | Grant (signed, one-use) | the issuer, the presenter, the replay store (nonce + `exp` only) | ≤ 15 min (ADR 0004 §2.3) | the model, the sandbox, logs beyond `grantId` |
 
+**Amendment 2026-11-29 (slice 4, ADR 0005 §10f).** As built, the browser-fill executor is split: the PLANE resolves the `password` account and seals it to a one-time X25519 key the browser worker made; web relays the sealed blob and never holds plaintext; the WORKER opens it once and types it only on a page whose current top-level origin (and form target) is one of the plane-stored sites. The TOTP seed stays in the plane, which seals only the codes for the current step and the following ones (at least two, enough to outlast the 60-second sealed login) — so the TOTP row's "computing one code" happens in the plane, and the worker holds codes, never the seed. Stated residual: web chooses the key it forwards, so a compromised web process can open a login it had a grant for (§10f).
+
 ## 6. Attack table
 
 Rows A1–A12 are Codex's, each with our mitigation and the gate that must show the acceptance case green in the **one** adversarial harness (`packages/lib/src/agent-accounts/__tests__/adversarial/`). Rows B-* fold the B0 baseline's Mediums and Lows at their verified `file:line` (commit `632ba653a`), so the harness inherits every live finding. Highs are listed with their status.

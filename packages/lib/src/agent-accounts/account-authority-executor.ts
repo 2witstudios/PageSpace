@@ -51,7 +51,10 @@ import { GOOGLE_ORIGINS } from './registry/google-operations';
 import { decideGoogleEnrollment, type GoogleEnrollmentInput, type GoogleEnrollmentVerdict } from './oauth/google-enrollment';
 import type { PlaneOAuthExchangeResult, PlaneSshHostKeyResult } from './executor/plane-wire';
 import type { SshExecutionResult } from './executor/decide-ssh-result';
-import { authorizeSsh } from './authorize';
+import { authorizeSsh, authorizeBrowserLogin } from './authorize';
+import { decidePasswordAccount, type PasswordAccountInput, type PasswordAccountRefusal } from './password/decide-password-account';
+import type { FillSealKey, SealedFill } from './password/fill-seal';
+import type { BrowserFillResult } from './executor/browser-fill-executor';
 import { decideSshAccount, type SshAccountInput, type SshAccountVerdict } from './ssh/decide-ssh-account';
 import { normalizeSshTarget, sshTargetOf } from './ssh/ssh-command';
 import type { ReleasedResponse } from './filter-response';
@@ -161,6 +164,16 @@ export type SshCommandResult =
   | { readonly ok: false; readonly reason: 'approval_required'; readonly digest: RequestDigest; readonly subject: ApprovalSubject; readonly stepUp: boolean }
   | { readonly ok: false; readonly reason: 'plane_unavailable' };
 
+/** What the authority answers a website login: the login sealed to the browser worker, or why not. */
+export type BrowserLoginResult =
+  | { readonly ok: true; readonly sealed: SealedFill; readonly fillId: string; readonly expiresAt: number; readonly origin: string }
+  | Exclude<AuthorizeRefusal, { readonly reason: 'approval_required' }>
+  | { readonly ok: false; readonly reason: 'approval_required'; readonly digest: RequestDigest; readonly subject: ApprovalSubject; readonly stepUp: boolean }
+  /** The browser could not hand out a fill key (not running, busy, a person has it): nothing was sealed. */
+  | { readonly ok: false; readonly reason: 'browser_unavailable' }
+  | Extract<BrowserFillResult, { readonly ok: false }>
+  | { readonly ok: false; readonly reason: 'plane_unavailable' };
+
 export type AccountAuthority = {
   readonly createAccount: (input: { readonly actor: AccessActor; readonly owner: AccountOwnerTarget; readonly input: CreateAccountInput }) => Promise<CreateAccountResult>;
   /** `allowedDriveIds`: the caller's credential ceiling (`[]` = none); accounts outside it are not listed. */
@@ -197,6 +210,23 @@ export type AccountAuthority = {
     | Extract<SshAccountVerdict, { readonly ok: false }>
     | { readonly ok: false; readonly reason: 'forbidden' | 'owner_not_found' | 'plane_unavailable' | 'store_refused' }
   >;
+  /** Create a website login: the password (and TOTP setup) goes to the plane once; the row keeps the username only. */
+  readonly createPasswordAccount: (input: { readonly actor: AccessActor; readonly owner: AccountOwnerTarget; readonly input: PasswordAccountInput }) => Promise<
+    { readonly ok: true; readonly account: SafeAccount } | PasswordAccountRefusal | { readonly ok: false; readonly reason: 'forbidden' | 'owner_not_found' | 'plane_unavailable' | 'store_refused' }
+  >;
+  /**
+   * Log the browser in to one of a website login's sites. Authorized like any use (`authorizeBrowserLogin`:
+   * privilege, so a stepped-up approval of this exact login); only then is the browser asked for a one-time
+   * fill key (`prepareSeal`), the approval spent, and the plane asked to seal the login to that key. The
+   * answer is the sealed blob for the caller to relay to the browser — never the password.
+   */
+  readonly requestBrowserLogin: (input: {
+    readonly actor: AccessActor;
+    readonly caller: AuthorizeCaller;
+    readonly accountId: string;
+    readonly origin: string;
+    readonly prepareSeal: () => Promise<FillSealKey | null>;
+  }) => Promise<BrowserLoginResult>;
   /** `actor`: the acting human's credential; it must be `caller.actingHumanUserId`. */
   readonly requestSshCommand: (input: { readonly actor: AccessActor; readonly caller: AuthorizeCaller; readonly accountId: string; readonly command: string; readonly stdin: string }) => Promise<SshCommandResult>;
   /**
@@ -590,6 +620,100 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
       return stored === null ? { ok: false, reason: 'store_refused' } : { ok: true, account: toSafeAccount({ row: stored }), publicKey: enrolled.publicKey };
     },
 
+    async createPasswordAccount({ actor, owner, input }) {
+      const allowed = await creatableOwner(actor, owner);
+      if (!allowed.ok) return allowed;
+      const verdict = decidePasswordAccount({ input });
+      if (!verdict.ok) return verdict;
+      const { ownerRef } = allowed;
+      const tenantId = deriveTenantId({ owner: ownerRef });
+      const row = await deps.accounts.insert({ draft: verdict.draft, owner: ownerRef, tenantId, approvalPolicy: null });
+      const { scope, bindings } = planeBindingsFor({ row, boundAgentPageIds: [], hash: deps.hash });
+      const consenters: PlanePutBody['consenters'] = ownerRef.kind === 'user' ? { kind: 'owner' } : { kind: 'pinned', userIds: [...(await deps.facts.driveConsenters(ownerRef.driveId))] };
+      const put = await deps.plane.put({
+        ref: { tenantId, accountId: row.id, kind: 'password' },
+        material: { kind: 'password', material: { ...verdict.material } },
+        bindings: bindings as unknown as Record<string, unknown>,
+        scope: scope as unknown as Record<string, unknown>,
+        consenters,
+      });
+      if (!put.ok) {
+        // As for a key: a definite refusal stored nothing (the row goes); an uncertain one keeps a not-ready, revocable row.
+        const definite = put.reason === 'kind_mismatch' || put.reason === 'consenters_invalid' || put.reason === 'identity_refused' || put.reason === 'version_conflict';
+        if (definite) await deps.accounts.remove(row.id);
+        return { ok: false, reason: definite ? 'store_refused' : 'plane_unavailable' };
+      }
+      await deps.accounts.setCredentialVersion({ id: row.id, version: put.version });
+      const stored = await deps.accounts.find(row.id);
+      // Revoked (or removed) while the put was in flight: the revoke found nothing to erase yet, so erase it now —
+      // no password may outlive its account's revocation in the vault.
+      if (stored === null || stored.status !== 'active') {
+        await deps.plane.delete({ ref: { tenantId, accountId: row.id, kind: 'password' } }).catch(() => undefined);
+        return { ok: false, reason: 'store_refused' };
+      }
+      return { ok: true, account: toSafeAccount({ row: stored }) };
+    },
+
+    async requestBrowserLogin({ actor, caller, accountId, origin, prepareSeal }) {
+      if (actor.userId !== caller.actingHumanUserId) return { ok: false, reason: 'refused' };
+      const now = deps.now();
+      const row = await deps.accounts.find(accountId);
+      const humanDriveRole = row?.ownerDriveId ? await deps.facts.driveRole({ driveId: row.ownerDriveId, actor }) : null;
+      const agentPagePermission = caller.agentPageId === null ? 'none' : await deps.facts.pagePermission({ actor, pageId: caller.agentPageId });
+      const boundAgentPageIds = row === null ? [] : await deps.accounts.boundAgentPageIds(row.id);
+      const delegation: DelegationFact =
+        row === null || caller.sessionId !== null
+          ? { kind: 'none' }
+          : ((await deps.accounts.activeDelegation({ accountId: row.id, agentPageId: caller.agentPageId, delegatedByUserId: caller.actingHumanUserId, now })) ?? { kind: 'none' });
+      const verdict = authorizeBrowserLogin({
+        caller,
+        account: row,
+        facts: {
+          humanDriveRole,
+          agentPagePermission,
+          agentBoundToAccount: caller.agentPageId !== null && boundAgentPageIds.includes(caller.agentPageId),
+          boundAgentPageIds,
+          delegation,
+          ceilingAdmitsAccount: isDriveWithinCredentialScope(caller.callerCeiling.allowedDriveIds, row?.ownerDriveId ?? null),
+        },
+        origin,
+        sha256: deps.sha256,
+        // A login is privilege: never a standing policy, so the usage counters never decide it.
+        approvals: row === null ? [] : await deps.accounts.openApprovals({ accountId: row.id, now }),
+        usage: ZERO_USAGE,
+        presenter: { keyId: deps.presenterKeyId, channel: 'browser-worker' },
+        now,
+        grantId: newId() as GrantId,
+        nonce: newId() as Nonce,
+        ttlMs: GRANT_TTL_MS,
+        hash: deps.hash,
+      });
+      const loginSubject = (subject: ApprovalSubject): ApprovalSubject => {
+        const site = subject.origin.replace(/^https:\/\//, '').replace(/:443$/, '');
+        const username = row?.loginName ?? null;
+        return { ...subject, headline: username === null ? `Log in to ${site}` : `Log in to ${site} as ${username}`, login: { site, username } };
+      };
+      if (!verdict.ok) return verdict.reason === 'approval_required' ? { ...verdict, subject: loginSubject(verdict.subject) } : verdict;
+      // The browser's one-time key BEFORE the approval is spent: a browser that cannot take a login costs no approval.
+      const sealTo = await prepareSeal().catch(() => null);
+      if (sealTo === null) return { ok: false, reason: 'browser_unavailable' };
+      if (verdict.approvalToConsume !== null) {
+        // Judged at the time it is spent, after the browser's wait: an approval that lapsed meanwhile asks again.
+        const consumed = await deps.accounts.consumeApproval({ approvalId: verdict.approvalToConsume, grantId: verdict.grant.grantId, now: deps.now() });
+        if (!consumed) return { ok: false, reason: 'approval_required', digest: verdict.grant.requestDigest, subject: loginSubject(renderApprovalSubject({ canonical: verdict.canonical })), stepUp: verdict.approvalStepUp };
+      }
+      const signature = signGrant({ grant: verdict.grant, key: deps.authorityKey });
+      const sealed = await deps.plane.browserFill({
+        grant: verdict.grant,
+        signature,
+        origin: verdict.canonical.origin,
+        sealTo: { fillId: sealTo.fillId, publicKey: sealTo.publicKey },
+        run: { human: verdict.grant.human, agentPageId: verdict.grant.agentPageId, conversationId: verdict.grant.conversationId, runId: verdict.grant.runId },
+      });
+      if (!sealed.ok) return sealed;
+      return { ok: true, sealed: sealed.sealed, fillId: sealTo.fillId, expiresAt: sealed.expiresAt, origin: verdict.canonical.origin };
+    },
+
     async requestSshCommand({ actor, caller, accountId, command, stdin }) {
       if (actor.userId !== caller.actingHumanUserId) return { ok: false, reason: 'refused' };
       const now = deps.now();
@@ -703,11 +827,11 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
       const stored = (row.approvalPolicy ?? null) as AccountApprovalPolicy | null;
       const bound = await deps.accounts.boundAgentPageIds(row.id);
       // First as the stored approver: if that cannot widen the policy, the approver stays (no consent needed).
-      const asStored = decideAccountEdit({ edit, editor: actor.userId as UserId, storedApprover: stored?.approver ?? null, keepApprover: true, providerSlug: row.providerSlug, sshTarget: sshTargetOfRow(row), providerOrigins: providerOriginsOf(row), now: deps.now() });
+      const asStored = decideAccountEdit({ edit, editor: actor.userId as UserId, storedApprover: stored?.approver ?? null, keepApprover: true, providerSlug: row.providerSlug, sshTarget: sshTargetOfRow(row), providerOrigins: providerOriginsOf(row), loginAccount: row.kind === 'password', now: deps.now() });
       if (!asStored.ok) return asStored;
       const current = planeBindingsFor({ row, boundAgentPageIds: bound, hash: deps.hash }).scope;
       const narrowsAsStored = isScopeNarrowing({ stored: current, next: { ...current, allowedOrigins: [...asStored.allowedOrigins].sort(), approvalPolicy: asStored.approvalPolicy } as PlaneScope });
-      const verdict = narrowsAsStored ? asStored : decideAccountEdit({ edit, editor: actor.userId as UserId, storedApprover: null, keepApprover: false, providerSlug: row.providerSlug, sshTarget: sshTargetOfRow(row), providerOrigins: providerOriginsOf(row), now: deps.now() });
+      const verdict = narrowsAsStored ? asStored : decideAccountEdit({ edit, editor: actor.userId as UserId, storedApprover: null, keepApprover: false, providerSlug: row.providerSlug, sshTarget: sshTargetOfRow(row), providerOrigins: providerOriginsOf(row), loginAccount: row.kind === 'password', now: deps.now() });
       if (!verdict.ok) return verdict;
       const next = { allowedOrigins: verdict.allowedOrigins, approvalPolicy: verdict.approvalPolicy };
       const rebound = await rebindTo({ row, next, boundAgentPageIds: bound, actor, stepUp });

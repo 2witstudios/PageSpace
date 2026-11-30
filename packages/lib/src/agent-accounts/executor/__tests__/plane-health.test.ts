@@ -23,6 +23,7 @@ const deps: PlaneRequestHandlerDeps = {
   usage: { window: untouched },
   oauth: null,
   ssh: null,
+      browser: null,
   provisioner: { ensureTenant: untouched, identityOf: untouched },
   executor: { execute: untouched } as unknown as PlaneRequestHandlerDeps['executor'],
   hmac: (key, text) => createHmac('sha256', key).update(text).digest('hex'),

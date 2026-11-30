@@ -15,6 +15,7 @@
  * strategy, is enumerated in `handle-chat-turn.ts`'s divergence table.
  */
 
+import { hasUsableLoginAccount } from '@/lib/agent-accounts/login-account-availability';
 import { isAgentAccount } from '@pagespace/lib/auth/agent/display-name';
 import { NextResponse } from 'next/server';
 import {
@@ -116,6 +117,7 @@ import {
   filterToolsForSandboxEnablement,
   filterToolsForSandboxTier,
   filterToolsForAgentAccounts,
+  filterToolsForLoginAccounts,
 } from '@/lib/ai/core/tool-filtering';
 import { resolveSandboxToolEligibilityForConversation } from '@/lib/ai/core/sandbox-tool-eligibility';
 import { shouldExposeImageGen } from '@/lib/ai/core/image-gen-access';
@@ -1399,6 +1401,11 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
       // The tier gate strips only the COMPUTE tools — a free payer keeps the
       // chat-only session family (sessions/chat are free on every plan).
       filteredTools = filterToolsForSandboxTier(filteredTools, sandboxTierEligible) as ToolSet;
+      // browser_login only for an agent that has a website login this person can use (slice 4).
+      if ('browser_login' in filteredTools) {
+        const loginAvailable = await hasUsableLoginAccount({ actor: turnActor, owner: { kind: 'agent_page', agentPageId: page.id } });
+        filteredTools = filterToolsForLoginAccounts(filteredTools, loginAvailable) as ToolSet;
+      }
       // spawn_session/send_session used to be stripped for MCP-authenticated
       // requests, because dispatch worked by forwarding the caller's browser
       // session cookie and an MCP request has none — so advertising them could

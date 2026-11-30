@@ -1,5 +1,7 @@
 /**
- * The agent-facing browser tools, one per typed operation. `web_fetch` is
+ * The agent-facing browser tools, one per typed operation. `browser_login`
+ * (slice 4) exists only for an agent that has a website login
+ * (`decideToolExposure`). `web_fetch` is
  * not superseded by any of these (G6a brief item 3).
  */
 export const BROWSER_TOOL_NAMES = [
@@ -9,6 +11,7 @@ export const BROWSER_TOOL_NAMES = [
   'browser_read',
   'browser_screenshot',
   'browser_tabs',
+  'browser_login',
 ] as const;
 export type BrowserToolName = (typeof BROWSER_TOOL_NAMES)[number];
 
@@ -21,4 +24,6 @@ export const BROWSER_MUTATING_TOOL_NAMES: readonly BrowserToolName[] = Object.fr
   'browser_click',
   'browser_type',
   'browser_tabs',
+  // Signs the browser in to a site as an account: it acts there from then on.
+  'browser_login',
 ]);

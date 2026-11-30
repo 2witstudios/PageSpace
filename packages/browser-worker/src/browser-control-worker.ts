@@ -19,6 +19,15 @@
  * even if the session is back in agent-control by the time it completes,
  * because it describes the context the human was given.
  *
+ * Website logins (slice 4). The worker hands out one-time X25519 fill keys
+ * (`fill-key`, agent only, a few at a time, a minute each) and opens a sealed
+ * `login` with the key it names — once: the key is forgotten whether or not
+ * it opens. The plaintext lives only in this closure for the one operation;
+ * the driver types it on a page `decideFillOrigin` admits, field by field.
+ * From then on every string released to the agent passes `redactFillSecrets`
+ * over every login this worker has filled, so a page that reflects the
+ * password (a GET form, an echo, a title) hands the agent `[redacted]`.
+ *
  * `audit().agentResultsReleasedOutsideAgentControl` is the gate exit metric
  * (L5a: "observation cut in human-control mode, event count = 0"); it is
  * incremented at the send point, so a defect anywhere upstream shows here.
@@ -40,6 +49,8 @@ import { decideWorkerExpiry } from './decide-worker-expiry.ts';
 import { reduceHumanControlMode, type HumanControlEvent, type HumanControlTransition } from './reduce-human-control-mode.ts';
 import { createBrowserDriver, type BrowserDriver, type BrowserDriverOptions } from './browser-driver-client.ts';
 import { startBrowserEgressProxy, type BrowserEgressProxy, type BrowserEgressProxyOptions } from './browser-egress-proxy-adapter.ts';
+import { generateFillKey, openFill, type FillPayload, type FillSealKey } from '@pagespace/lib/agent-accounts/password/fill-seal';
+import { fillKnownValues, redactFillSecrets, trimTruncatedTail } from '@pagespace/lib/agent-accounts/password/redact-fill-secrets';
 
 export type WorkerAudit = {
   readonly mode: HumanControlState;
@@ -51,6 +62,10 @@ export type WorkerAudit = {
   readonly agentActionsCancelled: number;
   readonly egressRefusals: number;
   readonly browserRestarts: number;
+  readonly loginsFilled: number;
+  readonly loginsRefused: number;
+  /** Agent-bound results in which a filled login was found and scrubbed. */
+  readonly loginEchoesRedacted: number;
 };
 
 export type BrowserControlWorkerOptions = {
@@ -89,6 +104,16 @@ type Reply = { readonly status: number; readonly body: unknown };
  */
 export const OPERATION_DEADLINE_MS = 45_000;
 const CLOSE_DEADLINE_MS = 10_000;
+/** A fill key is for the login about to be sealed to it: a minute, and only a few outstanding. */
+const FILL_KEY_TTL_MS = 60_000;
+const MAX_FILL_KEYS = 4;
+/** The plane's clock and this worker's may differ by this much (as for control instructions). */
+const FILL_CLOCK_SKEW_MS = 30_000;
+/**
+ * Distinct logins one browser context may hold. Their values are scrubbed for as long as the context lives (an old
+ * tab or history entry can still show one); a login past this starts a FRESH browser first, never forgets a value.
+ */
+export const MAX_LOGINS_PER_CONTEXT = 16;
 
 const TIMED_OUT = Symbol('timed-out');
 const withDeadline = <T>(work: Promise<T>, ms: number): Promise<T | typeof TIMED_OUT> =>
@@ -150,6 +175,16 @@ export const startBrowserControlWorker = async ({
   let controlQueue: Promise<unknown> = Promise.resolve();
   const seenNonces = new Map<string, number>();
   let lastInstructedAt = clock();
+  const fillKeys = new Map<string, { readonly key: FillSealKey; readonly privateKey: KeyObject; readonly expiresAt: number }>();
+  /** Every spelling of every login typed into the CURRENT browser context, by password; dropped only with the context. */
+  let filled = new Map<string, ReadonlySet<string>>();
+  /** Logins opened but not yet typed, counted per password: a fresh context keeps scrubbing them. */
+  const pendingLogins = new Map<string, number>();
+  const settlePending = (password: string): void => {
+    const left = (pendingLogins.get(password) ?? 1) - 1;
+    if (left > 0) pendingLogins.set(password, left);
+    else pendingLogins.delete(password);
+  };
   const counters = {
     agentResultsReleased: 0,
     agentResultsReleasedOutsideAgentControl: 0,
@@ -157,6 +192,9 @@ export const startBrowserControlWorker = async ({
     agentActionsRefused: 0,
     agentActionsCancelled: 0,
     browserRestarts: 0,
+    loginsFilled: 0,
+    loginsRefused: 0,
+    loginEchoesRedacted: 0,
   };
 
   const apply = (event: HumanControlEvent): HumanControlTransition => {
@@ -182,7 +220,50 @@ export const startBrowserControlWorker = async ({
     }
     counters.agentResultsReleased += 1;
     if (mode.state !== 'agent-control') counters.agentResultsReleasedOutsideAgentControl += 1;
-    return response;
+    const knownValues = [...filled.values()].flatMap((values) => [...values]);
+    // Whole values first; then a snapshot cut at its bound may still end in the START of one, which is dropped.
+    const scrubbed = redactFillSecrets({ value: response, knownValues, skipKeys: ['base64'] });
+    const released = scrubbed.value;
+    const tail = released.ok && released.result.kind === 'read' && released.result.truncated ? trimTruncatedTail({ text: released.result.snapshot, knownValues }) : null;
+    if (scrubbed.redacted || tail?.redacted === true) counters.loginEchoesRedacted += 1;
+    return tail !== null && tail.redacted && released.ok && released.result.kind === 'read' ? { ok: true, result: { ...released.result, snapshot: tail.text } } : released;
+  };
+
+  const mintFillKey = (): FillSealKey => {
+    const now = clock();
+    for (const [fillId, entry] of fillKeys) if (entry.expiresAt <= now) fillKeys.delete(fillId);
+    while (fillKeys.size >= MAX_FILL_KEYS) fillKeys.delete(fillKeys.keys().next().value as string);
+    const fresh = generateFillKey();
+    fillKeys.set(fresh.key.fillId, { ...fresh, expiresAt: now + FILL_KEY_TTL_MS });
+    return fresh.key;
+  };
+
+  /** The login sealed to one of this worker's fill keys — the key spent either way — or null. */
+  const openLogin = (operation: Extract<BrowserOperation, { kind: 'login' }>): FillPayload | null => {
+    const entry = fillKeys.get(operation.fillId);
+    fillKeys.delete(operation.fillId);
+    const now = clock();
+    if (entry === undefined || entry.expiresAt <= now) return null;
+    const payload = openFill({ sealed: operation.sealed, fillId: operation.fillId, publicKey: entry.key.publicKey, privateKey: entry.privateKey });
+    if (payload === null || payload.exp + FILL_CLOCK_SKEW_MS <= now || !payload.allowedOrigins.includes(payload.origin)) return null;
+    return payload;
+  };
+
+  const rememberFilled = (payload: FillPayload): void => {
+    const values = fillKnownValues({ password: payload.password, totpCodes: payload.totp.map((code) => code.code) });
+    filled.set(payload.password, new Set([...(filled.get(payload.password) ?? []), ...values]));
+    pendingLogins.set(payload.password, (pendingLogins.get(payload.password) ?? 0) + 1);
+  };
+
+  /**
+   * Before typing a login into a context that already holds the most it may: replace the browser, so nothing of the
+   * logins it held can be shown again, and only then forget them (keeping the logins still waiting to be typed).
+   */
+  const makeRoomForLogin = async (): Promise<boolean> => {
+    if (filled.size <= MAX_LOGINS_PER_CONTEXT) return false;
+    await restartBrowser();
+    filled = new Map([...filled].filter(([password]) => pendingLogins.has(password)));
+    return true;
   };
 
   const refuseForMode = (): BrowserControlResponse =>
@@ -209,13 +290,40 @@ export const startBrowserControlWorker = async ({
       const verdict = decideNavigation({ url: operation.url, resolvedAddresses: null, allowedOrigins });
       if (verdict.verdict === 'deny') return Promise.resolve(releaseToAgent(refusal('navigation-denied', verdict.reason), operation.kind, epoch));
     }
+    let login: FillPayload | null = null;
+    if (operation.kind === 'login') {
+      login = openLogin(operation);
+      if (login === null) {
+        counters.loginsRefused += 1;
+        return Promise.resolve(releaseToAgent(refusal('credential-unavailable', 'This login could not be opened here (its key was spent, expired or never issued by this browser).'), operation.kind, epoch));
+      }
+      // Scrubbed from everything released from now on — before the first keystroke, so even a partial fill's result is clean.
+      rememberFilled(login);
+    }
     const admittedEpoch = epoch;
     const result = agentQueue.then(async (): Promise<BrowserControlResponse> => {
       if (admittedEpoch !== epoch || driver === null) {
         counters.agentActionsCancelled += 1;
         return refuseForMode();
       }
-      const outcome = await withDeadline(driver.run(operation), operationDeadlineMs);
+      if (login !== null) {
+        // The queue may have held this login past its expiry: a stale login is never typed.
+        if (login.exp + FILL_CLOCK_SKEW_MS <= clock()) {
+          settlePending(login.password);
+          counters.loginsRefused += 1;
+          return releaseToAgent(refusal('credential-unavailable', 'This login expired while it waited for the browser; nothing was typed.'), operation.kind, admittedEpoch);
+        }
+        const reset = await makeRoomForLogin();
+        settlePending(login.password);
+        if (reset) {
+          counters.loginsRefused += 1;
+          return releaseToAgent(refusal('browser-reset', 'To keep earlier logins private, the browser was started fresh; nothing was typed.'), operation.kind, admittedEpoch);
+        }
+      }
+      if (driver === null) return refuseForMode();
+      const work = login === null ? driver.run(operation) : driver.login({ origin: login.origin, allowedOrigins: login.allowedOrigins, username: login.username, password: login.password, totp: login.totp, clock });
+      const outcome = await withDeadline(work, operationDeadlineMs);
+      if (login !== null && outcome !== TIMED_OUT) counters[outcome.ok ? 'loginsFilled' : 'loginsRefused'] += 1;
       if (outcome === TIMED_OUT) {
         await restartBrowser();
         return releaseToAgent(refusal('operation-failed', 'The page stopped responding; the browser was restarted.'), operation.kind, admittedEpoch);
@@ -298,6 +406,11 @@ export const startBrowserControlWorker = async ({
         return humanInput(actor, command.input);
       case 'audit':
         return { status: 200, body: audit() };
+      case 'fill-key':
+        // For the agent's own login only, and only while the agent has the page.
+        if (actor.kind !== 'agent') return { status: 403, body: { error: 'actor-not-permitted' } };
+        if (!decideActionAdmission({ mode, actor }).admit) return { status: 409, body: { refused: mode.state } };
+        return { status: 200, body: mintFillKey() };
     }
   };
 
@@ -360,6 +473,9 @@ export const startBrowserControlWorker = async ({
       });
       await driver?.close();
       driver = null;
+      fillKeys.clear();
+      filled = new Map();
+      pendingLogins.clear();
       await proxy.close();
     })();
     return closed;

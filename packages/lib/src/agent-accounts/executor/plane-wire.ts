@@ -10,7 +10,7 @@ import type { PlaneConsenters } from '../store/store-adapter';
 /** The kinds the plane holds and the HTTP executor presents (`api_key`, `bearer`, `oauth2`). */
 export const PLANE_HTTP_KINDS = ['api_key', 'bearer', 'oauth2'] as const;
 /** Every kind a plane ref may name on the wire. */
-const PLANE_REF_KINDS = [...PLANE_HTTP_KINDS, 'ssh_key'] as const;
+const PLANE_REF_KINDS = [...PLANE_HTTP_KINDS, 'ssh_key', 'password'] as const;
 export type PlaneHttpKind = (typeof PLANE_HTTP_KINDS)[number];
 
 const ref = z.object({ tenantId: z.string().min(1), accountId: z.string().min(1), kind: z.enum(PLANE_REF_KINDS) }).strict();
@@ -23,6 +23,13 @@ const material = z.discriminatedUnion('kind', [
     })
     .strict(),
   z.object({ kind: z.literal('bearer'), material: z.object({ token: z.string().min(1).max(8_192), expiresAt: z.number().int().positive().nullable() }).strict() }).strict(),
+  // A website login (slice 4): typed into a login form by the browser worker, never resolvable by any other executor.
+  z
+    .object({
+      kind: z.literal('password'),
+      material: z.object({ username: z.string().min(1).max(256), password: z.string().min(1).max(1_024), totpSecret: z.string().min(1).max(2_048).regex(/^otpauth:\/\/totp\//).nullable() }).strict(),
+    })
+    .strict(),
 ]);
 
 const consenters = z.union([z.object({ kind: z.literal('owner') }).strict(), z.object({ kind: z.literal('pinned'), userIds: z.array(z.string().min(1)).min(1) }).strict()]);
@@ -128,6 +135,28 @@ export const planeSshExecBody = z
   })
   .strict();
 
+/**
+ * Seal a website login to ONE browser worker under a signed `browser-worker` grant (slice 4). The plane
+ * verifies the grant, checks `origin` against ITS stored sites, resolves the `password` account and answers
+ * the login sealed to `sealTo` (a one-time X25519 key the worker made) — web relays it and cannot read it.
+ */
+export const planeBrowserFillBody = z
+  .object({
+    grant: z.unknown(),
+    signature: z.string().min(1).max(512),
+    origin: z.string().min(1).max(2_048),
+    sealTo: z.object({ fillId: z.string().regex(/^[A-Za-z0-9_-]{16,64}$/), publicKey: z.string().regex(/^[A-Za-z0-9_-]{43}$/) }).strict(),
+    run: z
+      .object({
+        human: z.object({ userId: z.string().min(1), sessionId: z.string().min(1).nullable() }).strict(),
+        agentPageId: z.string().min(1).nullable(),
+        conversationId: z.string().min(1),
+        runId: z.string().min(1),
+      })
+      .strict(),
+  })
+  .strict();
+
 /** The policy window's counters for a ref (the plane's own usage ledger). */
 export const planeUsageBody = z.object({ ref }).strict();
 
@@ -166,6 +195,7 @@ export type PlaneOAuthExchangeBody = z.infer<typeof planeOAuthExchangeBody>;
 export type PlaneSshHostKeyBody = z.infer<typeof planeSshHostKeyBody>;
 export type PlaneSshEnrollBody = z.infer<typeof planeSshEnrollBody>;
 export type PlaneSshExecBody = z.infer<typeof planeSshExecBody>;
+export type PlaneBrowserFillBody = z.infer<typeof planeBrowserFillBody>;
 export type PlaneSshHostKeyResult = { readonly ok: true; readonly fingerprint: string; readonly algorithm: string } | { readonly ok: false; readonly reason: 'unresolvable' | 'address_refused' | 'unreachable' | 'timeout' | 'host_key_mismatch' | 'auth_failed' };
 export type PlaneSshEnrollResult =
   | { readonly ok: true; readonly version: number; readonly publicKey: string }
@@ -209,5 +239,6 @@ export const PLANE_ROUTES = {
   sshHostKey: '/v1/ssh/hostkey',
   sshEnroll: '/v1/ssh/enroll',
   sshExec: '/v1/ssh/exec',
+  browserFill: '/v1/browser/fill',
   execute: '/v1/http/execute',
 } as const;

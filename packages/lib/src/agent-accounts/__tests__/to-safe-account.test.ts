@@ -37,6 +37,7 @@ const row: AgentAccountRecord = {
   upstreamRevocation: null,
   lastUsedAt: new Date(1_800_000_100_000),
   publicKey: null,
+  loginName: null,
   createdAt: new Date(1_800_000_000_000),
   updatedAt: new Date(1_800_000_050_000),
   revokedAt: null,
@@ -60,6 +61,7 @@ describe('toSafeAccount', () => {
       revokedAt: null,
       ready: true,
       publicKey: null,
+      loginName: null,
     };
     expect(actual).toEqual(expected);
   });
@@ -75,6 +77,12 @@ describe('toSafeAccount', () => {
     const keys = Object.keys(toSafeAccount({ row }));
     const actual = ['tenantId', 'ownerUserId', 'ownerAgentPageId', 'ownerDriveId', 'approvalPolicy', 'resourceRestrictions', 'credentialVersion', 'policyVersion'].filter((key) => keys.includes(key));
     const expected: string[] = [];
+    expect(actual).toEqual(expected);
+  });
+
+  it('given a website login, should show its username and nothing else of the login; given another kind carrying one, should not', () => {
+    const actual = [toSafeAccount({ row: { ...row, kind: 'password', loginName: 'agent@shop.example' } }).loginName, toSafeAccount({ row: { ...row, loginName: 'stray' } }).loginName];
+    const expected = ['agent@shop.example', null];
     expect(actual).toEqual(expected);
   });
 

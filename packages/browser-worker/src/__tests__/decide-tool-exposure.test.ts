@@ -8,13 +8,14 @@ const open: DecideToolExposureOptions = {
   codeExecutionEnabled: true,
   agent: { sandboxEnabled: true, enabledTools: null, readOnly: false },
   tierEligible: true,
+  loginAccountAvailable: true,
 };
 
 describe('decideToolExposure', () => {
   it('exposes every browser tool when every gate is open', () => {
     assert({
       given: 'a configured substrate, code execution on, a sandbox-enabled agent without an allowlist, and an eligible tier',
-      should: 'expose all six browser tools',
+      should: 'expose all seven browser tools, browser_login included',
       actual: decideToolExposure(open),
       expected: BROWSER_TOOL_NAMES,
     });
@@ -32,6 +33,15 @@ describe('decideToolExposure', () => {
       should: 'expose no browser tool in each case',
       actual: closed.map((options) => decideToolExposure(options)),
       expected: closed.map(() => []),
+    });
+  });
+
+  it('offers browser_login only to an agent that can use a website login', () => {
+    assert({
+      given: 'every gate open but no usable website login',
+      should: 'expose every browser tool except browser_login',
+      actual: decideToolExposure({ ...open, loginAccountAvailable: false }),
+      expected: BROWSER_TOOL_NAMES.filter((name) => name !== 'browser_login'),
     });
   });
 

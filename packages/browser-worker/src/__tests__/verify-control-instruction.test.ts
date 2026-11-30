@@ -129,12 +129,22 @@ describe('verifyControlInstruction', () => {
       claims({ command: { type: 'human-input', input: { kind: 'text', text: 'x' } } }),
       claims({ command: { type: 'audit' } }),
       claims({ actor: { kind: 'human', userId: 'user-1' }, command: { type: 'operation', operation: { kind: 'read' } } }),
+      claims({ actor: { kind: 'human', userId: 'user-1' }, command: { type: 'fill-key' } }),
     ];
     assert({
-      given: 'an agent asking to take over, type as a human or read the audit, and a human issuing an agent operation',
+      given: 'an agent asking to take over, type as a human or read the audit, and a human issuing an agent operation or asking for a fill key',
       should: 'refuse each as a command the actor may not issue',
       actual: cases.map((c) => verifyWith(encodeControlInstruction({ claims: c, sign: server.sign }))),
       expected: cases.map(() => ({ ok: false, reason: 'actor-not-permitted' })),
+    });
+  });
+
+  it('accepts a fill-key request from the agent', () => {
+    assert({
+      given: 'the agent asking for a one-time fill key',
+      should: 'accept it',
+      actual: verifyWith(encodeControlInstruction({ claims: claims({ command: { type: 'fill-key' } }), sign: server.sign })).ok,
+      expected: true,
     });
   });
 

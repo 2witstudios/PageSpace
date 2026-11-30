@@ -448,12 +448,21 @@ export function filterToolsForAgentAllowlist<T>(
   );
 }
 
-/** The agent-account tool, offered only when the deployment configured the credential plane (G2). */
-const AGENT_ACCOUNT_TOOLS = new Set(['http_request', 'list_accounts', 'ssh_exec']);
+/** The agent-account tools, offered only when the deployment configured the credential plane (G2). */
+const AGENT_ACCOUNT_TOOLS = new Set(['http_request', 'list_accounts', 'ssh_exec', 'browser_login']);
 
 export function filterToolsForAgentAccounts<T>(tools: Record<string, T>, configured: boolean = isAgentAccountsConfigured()): Record<string, T> {
   if (configured) return tools;
   return Object.fromEntries(Object.entries(tools).filter(([name]) => !AGENT_ACCOUNT_TOOLS.has(name)));
+}
+
+/**
+ * `browser_login` (slice 4) only for an agent that can use a ready website login: without one it has nothing
+ * to log in with. The caller asks `hasUsableLoginAccount` only when the tool survived the other filters.
+ */
+export function filterToolsForLoginAccounts<T>(tools: Record<string, T>, loginAccountAvailable: boolean): Record<string, T> {
+  if (loginAccountAvailable || !('browser_login' in tools)) return tools;
+  return Object.fromEntries(Object.entries(tools).filter(([name]) => name !== 'browser_login'));
 }
 
 /**

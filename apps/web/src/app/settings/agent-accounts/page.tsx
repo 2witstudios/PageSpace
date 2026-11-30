@@ -6,8 +6,8 @@ import { Button } from '@/components/ui/button';
 import { AgentAccountsPanel } from '@/components/agent-accounts/AgentAccountsPanel';
 
 /**
- * Personal settings → Agent Accounts: API keys, Google accounts and SSH keys the signed-in
- * person's global assistant can use.
+ * Personal settings → Agent Accounts: API keys, Google and SSH accounts, and website logins the
+ * signed-in person's global assistant can use.
  * The same panel as an agent page's Accounts settings, scoped to accounts the person owns.
  */
 export default function AgentAccountsSettingsPage() {

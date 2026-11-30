@@ -36,7 +36,12 @@ import { createSpritesBrowserSubstrate, type SpriteWorkerBundle } from '@pagespa
 import { createSpriteShell, createSpritesHost } from './browser-sprites-host';
 import { createBrowserSessionClient, type BrowserSessionClient } from '@pagespace/browser-worker/browser-session-client';
 import type { BrowserSubstrate } from '@pagespace/browser-worker/browser-substrate';
-import { createBrowserTools, type OperateBrowser } from './browser-tools';
+import { createBrowserTools, type LoginBrowser, type OperateBrowser } from './browser-tools';
+import { toBrowserLoginToolResult, type BrowserLoginOutcome } from '@pagespace/lib/agent-accounts/password/to-browser-login-tool-result';
+import { getAccountAuthority } from '@/lib/agent-accounts/account-authority-client';
+import { toolActor } from './actor-permissions';
+import { callerOf } from './http-request-tools';
+import type { ConversationId } from '@pagespace/lib/agent-accounts/grant';
 import { createBrowserMeter, type BrowserBilling } from './browser-metering-adapter';
 import { browserSessionFor } from './browser-session-for';
 import { productionSandboxGate, resolveSandboxActorContext } from './sandbox-tools-runtime';
@@ -132,11 +137,41 @@ const operate: OperateBrowser = async ({ ctx, operation }) => {
 };
 
 /**
+ * A website login (slice 4): the authority decides and gets the approval; the browser hands out a one-time
+ * key; the plane seals the login to it; this process relays the sealed blob in a `login` operation it cannot
+ * read, and hands the model only what the browser reports (the page, which fields it filled).
+ */
+const login: LoginBrowser = async ({ ctx, context, accountId, origin }) => {
+  const client = browserSessionClient();
+  const authority = getAccountAuthority();
+  if (client === null || authority === null) return toBrowserLoginToolResult({ accountId, authority: { ok: false, reason: 'browser_unavailable' }, browser: null });
+  const { sessionId, machineId, agentId, billing } = browserSessionFor(ctx);
+  const session = { sessionId, machineId, allowedOrigins: null, billing };
+  const authorized = await authority.requestBrowserLogin({
+    actor: toolActor(context),
+    // The login is bound to the browser session's own conversation (never callerOf's per-turn fallback), so the
+    // approval a person gives is redeemed by the retry in that same conversation and browser.
+    caller: { ...callerOf(context), conversationId: ctx.conversationId as ConversationId },
+    accountId,
+    origin,
+    prepareSeal: () => client.prepareFill({ session, agentId }),
+  });
+  if (!authorized.ok) return toBrowserLoginToolResult({ accountId, authority: authorized, browser: null });
+  const response = await client.operate({ session, agentId, operation: { kind: 'login', fillId: authorized.fillId, sealed: authorized.sealed } });
+  const browser: BrowserLoginOutcome = !response.ok
+    ? { ok: false, reason: response.refusal.reason, detail: response.refusal.detail }
+    : response.result.kind === 'login'
+      ? { ok: true, page: response.result.page, filled: response.result.filled }
+      : { ok: false, reason: 'operation-failed', detail: 'The browser answered with something other than a login.' };
+  return toBrowserLoginToolResult({ accountId, authority: authorized, browser });
+};
+
+/**
  * Production browser tools, or none. Registered next to the sandbox tools
  * behind the CODE_EXECUTION kill switch, and only when a substrate and key
  * are configured — an unconfigured server shows the model no browser at all.
  */
 export function buildBrowserTools(): Record<string, Tool> {
   if (!isBrowserSubstrateConfigured()) return {};
-  return createBrowserTools({ resolveContext: resolveSandboxActorContext, gate: productionSandboxGate, operate });
+  return createBrowserTools({ resolveContext: resolveSandboxActorContext, gate: productionSandboxGate, operate, login });
 }
