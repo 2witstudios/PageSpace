@@ -79,8 +79,16 @@ export type InferenceResult = InferenceStarted | PlaneInferenceRefusal;
 export type InferenceExecutor = { readonly execute: (input: InferenceRequest) => Promise<InferenceResult> };
 
 const REFUSED: PlaneInferenceRefusal = { ok: false, reason: 'refused' };
-/** The upstream headers a caller may see: nothing that could carry the key or tracking, only how to read the body. */
-const RELEASED_CONTENT_TYPES = /^(text\/event-stream|application\/json)\b/i;
+/**
+ * The content type a caller may see: a FIXED value chosen by the upstream's media type, never the upstream's own
+ * header — its parameters (`text/event-stream; token=…`) are not scrubbed and could carry the key.
+ */
+export function releasedContentType(upstream: string): 'text/event-stream' | 'application/json' | 'application/octet-stream' {
+  const media = (upstream.split(';')[0] ?? '').trim().toLowerCase();
+  if (media === 'text/event-stream') return 'text/event-stream';
+  if (media === 'application/json') return 'application/json';
+  return 'application/octet-stream';
+}
 
 export function createInferenceExecutor(deps: InferenceExecutorDeps): InferenceExecutor {
   const presenter = { keyId: deps.presenterKeyId, channel: 'inference-executor' as const };
@@ -215,7 +223,7 @@ export function createInferenceExecutor(deps: InferenceExecutorDeps): InferenceE
         announce({
           ok: true,
           status: sent.status,
-          contentType: RELEASED_CONTENT_TYPES.test(contentType) ? contentType : 'application/octet-stream',
+          contentType: releasedContentType(contentType),
           body: released(),
           cancel: sent.abort,
           finished,

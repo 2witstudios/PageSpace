@@ -88,7 +88,13 @@ function grantFor(text: string, nonce = `n_${Math.random()}`, call: 'chat' | 'ke
   return { grant: verdict.grant, signature: signGrant({ grant: verdict.grant, key: authorityKey }) };
 }
 
-function harness({ chunks = [`data: {"echo":"${KEY.slice(0, 20)}`, `${KEY.slice(20)}"}\n\n`, 'data: [DONE]\n\n'], row = account, pinnedOrigin = INFERENCE_ORIGIN as string, reserves = true }: { chunks?: readonly string[]; row?: AgentAccountRecord; pinnedOrigin?: string; reserves?: boolean } = {}) {
+function harness({
+  chunks = [`data: {"echo":"${KEY.slice(0, 20)}`, `${KEY.slice(20)}"}\n\n`, 'data: [DONE]\n\n'],
+  row = account,
+  pinnedOrigin = INFERENCE_ORIGIN as string,
+  reserves = true,
+  contentType = 'text/event-stream',
+}: { chunks?: readonly string[]; row?: AgentAccountRecord; pinnedOrigin?: string; reserves?: boolean; contentType?: string } = {}) {
   const sent: OutboundRequest[] = [];
   const audit: string[] = [];
   const finished: string[] = [];
@@ -123,7 +129,7 @@ function harness({ chunks = [`data: {"echo":"${KEY.slice(0, 20)}`, `${KEY.slice(
         for (const chunk of chunks) yield new TextEncoder().encode(chunk);
         close('complete');
       }
-      return { kind: 'response', status: 200, headers: [['content-type', 'text/event-stream'], ['set-cookie', `k=${KEY}`]], body: stream(), closed, abort: () => close('cut') };
+      return { kind: 'response', status: 200, headers: [['content-type', contentType], ['set-cookie', `k=${KEY}`]], body: stream(), closed, abort: () => close('cut') };
     },
   };
   const executor = createInferenceExecutor({
@@ -191,6 +197,18 @@ describe('createInferenceExecutor', () => {
     const misused = grantFor('', `n_misuse_${Math.random()}`, 'key_info');
     const asChat = await executor.execute({ ...misused, body, run });
     expect([sent[0]?.method, sent[0]?.url, sent[0]?.body.byteLength, asChat.ok ? 'sent' : asChat.reason, sent.length]).toEqual(['GET', 'https://openrouter.ai/api/v1/key', 0, 'refused', 1]);
+  });
+
+  it('given an upstream content type whose parameters carry the key, should release only a fixed media type', async () => {
+    const released: string[] = [];
+    for (const contentType of [`text/event-stream; token=${KEY}`, `Application/JSON;charset=utf-8;k=${KEY}`, `text/html; k=${KEY}`, `text/event-streamx; k=${KEY}`]) {
+      const { executor } = harness({ contentType });
+      const { grant, signature } = grantFor(body);
+      const result = await executor.execute({ grant, signature, body, run });
+      await drain(result);
+      released.push(result.ok ? result.contentType : `refused:${result.reason}`);
+    }
+    expect(released).toEqual(['text/event-stream', 'application/json', 'application/octet-stream', 'application/octet-stream']);
   });
 
   it('given the same grant presented twice, should send nothing the second time', async () => {
