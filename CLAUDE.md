@@ -16,6 +16,7 @@ scripts/          Backfill scripts, changelog generator, coverage tools
 
 ## Critical Rules
 
+- **Code edits only in a `pu` worktree.** `pu spawn --name <task> --base origin/master` before the first edit, then work inside `.pu/worktrees/<wt-id>`. Never edit the main checkout. Never use `git worktree add` or Claude Code worktrees (`EnterWorktree`, `isolation: "worktree"`, `.claude/worktrees/`): the person can't see those in `pu`. Full rule: AGENTS.md §0.
 - **bun only**. Never npm/pnpm. Bun workspace breaks otherwise.
 - **Next.js 15 async params**: `params` in dynamic routes are Promises. Always `await context.params`. Destructuring without await = silent runtime bug.
 - **Migrations**: Never edit SQL in `packages/db/drizzle/`. Run `bun run db:generate` from schema changes.

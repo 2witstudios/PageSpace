@@ -1,5 +1,14 @@
 # PageSpace Codebase Guidelines
 
+## 0. WORKTREES: ALWAYS `pu`, NEVER THE MAIN CHECKOUT
+
+**Every code edit happens in a `pu` worktree. No exceptions.**
+
+- **Start with `pu spawn`.** Before the first edit, create the worktree: `pu spawn --name <task> --base origin/master` (add `--agent terminal` for a worktree with a plain shell). Then do every edit, build, test and commit inside `.pu/worktrees/<wt-id>`.
+- **Never edit in the main checkout** (`/Users/jono/production/PageSpace`). It stays on `master`, clean, for the person using it. An agent started in the main checkout reads there, and nothing more.
+- **Never create a worktree any other way.** No `git worktree add`, no Claude Code worktrees (`EnterWorktree`, `isolation: "worktree"`, `.claude/worktrees/`), no `.worktrees/`. `pu` doesn't track those, so the person can't see them in `pu status`, `pu watch` or `pu diff`.
+- **Already edited the main checkout by mistake?** Stop. `pu spawn` a worktree, move the changes there (`git diff | git -C <wt> apply`), restore the main checkout, and say what happened.
+
 ## 1. TECH STACK & ARCHITECTURE
 
 ### 1.1. Core Technology Stack
