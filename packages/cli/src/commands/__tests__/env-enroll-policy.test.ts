@@ -1,8 +1,9 @@
 /**
  * `pagespace env enroll` scaffolds the machine policy with `principals:
  * [<ownerId>]` (D-6, invariant 13 — defence in depth: the machine refuses
- * everyone but its owner even if the server is wrong). An existing policy is
- * never overwritten; a hand-edited one naming others is the owner's call.
+ * everyone but its owner even if the server is wrong). An existing policy that
+ * names the owner is never overwritten. One that does NOT name the owner can
+ * only refuse them, so it is moved aside (backed up, never deleted) and replaced.
  */
 import { describe, expect, it, vi } from 'vitest';
 import { createEnvEnrollHandler, type EnvEnrollHandlerDeps } from '../env.js';
@@ -58,6 +59,7 @@ const ENROLLED = { enrollmentId: 'enr_1', envId: 'env_1', serverKeyId: 'k1', ser
 function deps(over: Partial<EnvEnrollHandlerDeps> & { existing?: OpenedPolicyFile | null; response?: Record<string, unknown> } = {}) {
   const { existing = null, response = ENROLLED, ...rest } = over;
   const writes: Array<{ path: string; content: string }> = [];
+  const movedAside: Array<{ path: string; backupPath: string }> = [];
   const handler = createEnvEnrollHandler({
     createCredentialStore: memoryStore,
     generateKeypair: () => ({ publicKey: 'PUB', privateKey: 'PRIV' }),
@@ -69,9 +71,12 @@ function deps(over: Partial<EnvEnrollHandlerDeps> & { existing?: OpenedPolicyFil
     writePolicyFile: async (path, content) => {
       writes.push({ path, content });
     },
+    moveAsidePolicyFile: async (path, backupPath) => {
+      movedAside.push({ path, backupPath });
+    },
     ...rest,
   });
-  return { handler, writes };
+  return { handler, writes, movedAside };
 }
 
 const enroll = (d: ReturnType<typeof deps>, c: ReturnType<typeof ctx>) => d.handler(c.ctx, intent(['env', 'enroll', 'enr_1', 'CODE', '--host', 'https://ps.test']));
@@ -163,14 +168,56 @@ describe('pagespace env enroll — scaffolds the policy with the OWNER as its on
     });
   });
 
-  it('given an existing policy that does NOT name the owner, should keep it and WARN that the owner\'s own requests will be denied principal_not_allowed', async () => {
-    const existing: OpenedPolicyFile = { uid: 501, mode: 0o100600, content: JSON.stringify({ mode: 'ask', principals: ['usr_someone_else'], ops: [], roots: ['/srv'], envAllowlist: [] }) };
-    const d = deps({ existing });
-    const c = ctx();
-    expect(await enroll(d, c)).toBe(EXIT_SUCCESS);
-    expect(d.writes).toHaveLength(0);
-    expect(c.err.text()).toContain('principal_not_allowed');
-    expect(c.err.text()).toContain(OWNER);
+  describe('an existing policy that does NOT name the owner (it could only ever refuse them)', () => {
+    const foreign: OpenedPolicyFile = { uid: 501, mode: 0o100600, content: JSON.stringify({ mode: 'ask', principals: ['usr_someone_else'], ops: [], roots: ['/srv'], envAllowlist: [] }) };
+    const policyPath = `${HOME}/.pagespace/env-policy.json`;
+
+    it('should move it aside to a timestamped backup, write a fresh scaffold naming the owner, and say both', async () => {
+      const d = deps({ existing: foreign });
+      const c = ctx();
+      expect(await enroll(d, c)).toBe(EXIT_SUCCESS);
+      expect(d.movedAside).toEqual([{ path: policyPath, backupPath: `${policyPath}.bak-2023-11-14T22-13-20-000Z` }]);
+      expect(d.writes).toHaveLength(1);
+      expect(JSON.parse(d.writes[0]!.content)).toMatchObject({ principals: [OWNER], roots: [CWD] });
+      const out = c.out.text();
+      expect(out).toContain('did not name you');
+      expect(out).toContain(`${policyPath}.bak-2023-11-14T22-13-20-000Z`);
+      expect(out).toMatch(/Wrote a starter policy/);
+    });
+
+    it('with --json, should report where the old policy went', async () => {
+      const d = deps({ existing: foreign });
+      const c = ctx();
+      await d.handler(c.ctx, intent(['env', 'enroll', 'enr_1', 'CODE', '--host', 'https://ps.test', '--json']));
+      expect(JSON.parse(c.out.text()).policy).toMatchObject({ scaffolded: true, kept: false, replacedBackup: `${policyPath}.bak-2023-11-14T22-13-20-000Z` });
+    });
+
+    it('given the move fails, should leave the old file, write nothing, and exit non-zero naming principal_not_allowed', async () => {
+      const d = deps({ existing: foreign, moveAsidePolicyFile: async () => { throw new Error('EACCES'); } });
+      const c = ctx();
+      expect(await enroll(d, c)).not.toBe(EXIT_SUCCESS);
+      expect(d.writes).toHaveLength(0);
+      expect(c.err.text()).toContain('principal_not_allowed');
+      expect(c.err.text()).toContain('EACCES');
+    });
+
+    it('given enroll runs from a root the parser refuses, should KEEP the old file (no backup, no write) and warn, rather than leave no policy at all', async () => {
+      const d = deps({ existing: foreign, cwd: () => '/' });
+      const c = ctx();
+      await enroll(d, c);
+      expect(d.movedAside).toHaveLength(0);
+      expect(d.writes).toHaveLength(0);
+      expect(c.err.text()).toContain('principal_not_allowed');
+    });
+
+    it('given an existing file that does not PARSE, should leave it alone — we cannot tell whose it is', async () => {
+      const d = deps({ existing: { uid: 501, mode: 0o100600, content: '{ not json' } });
+      const c = ctx();
+      await enroll(d, c);
+      expect(d.movedAside).toHaveLength(0);
+      expect(d.writes).toHaveLength(0);
+      expect(c.out.text()).toMatch(/kept/i);
+    });
   });
 
   it('given a server that did not answer ownerId (an older deployment), should enroll, scaffold nothing, and say why', async () => {

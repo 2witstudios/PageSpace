@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { createHash } from 'node:crypto';
-import { chmodSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir, userInfo } from 'node:os';
 import { join } from 'node:path';
-import { defaultPolicyPath, describePolicyRefusal, loadMachinePolicy, openPolicyFile, type OpenedPolicyFile, type PolicyLoaderDeps } from '../policy.js';
+import { defaultPolicyPath, describePolicyRefusal, loadMachinePolicy, moveAsidePolicyFile, openPolicyFile, type OpenedPolicyFile, type PolicyLoaderDeps } from '../policy.js';
 
 const VALID = {
   mode: 'allowlist',
@@ -151,5 +151,34 @@ describe('openPolicyFile — the production adapter reads owner, mode AND conten
 
   it('cleanup', () => {
     rmSync(dir, { recursive: true, force: true });
+  });
+});
+
+describe('moveAsidePolicyFile — the backup `env enroll` makes before replacing a policy that does not name its owner', () => {
+  it('should copy the policy to the backup path and then remove the original', async () => {
+    const tmp = mkdtempSync(join(tmpdir(), 'ps-policy-move-'));
+    try {
+      const path = join(tmp, 'env-policy.json');
+      writeFileSync(path, '{"old":true}', { mode: 0o600 });
+      await moveAsidePolicyFile(path, `${path}.bak-1`);
+      expect(existsSync(path)).toBe(false);
+      expect(readFileSync(`${path}.bak-1`, 'utf8')).toBe('{"old":true}');
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it('should never overwrite an existing backup, and leave the original in place when it cannot', async () => {
+    const tmp = mkdtempSync(join(tmpdir(), 'ps-policy-move-'));
+    try {
+      const path = join(tmp, 'env-policy.json');
+      writeFileSync(path, '{"old":true}', { mode: 0o600 });
+      writeFileSync(`${path}.bak-1`, 'earlier backup');
+      await expect(moveAsidePolicyFile(path, `${path}.bak-1`)).rejects.toThrow();
+      expect(readFileSync(path, 'utf8')).toBe('{"old":true}');
+      expect(readFileSync(`${path}.bak-1`, 'utf8')).toBe('earlier backup');
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
   });
 });
