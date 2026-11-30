@@ -348,7 +348,11 @@ export function createEnvConnectHandler(deps: EnvConnectHandlerDeps): CommandHan
 
     const connection = createBridgeConnection({
       url: bridgeSocketUrl(host, credential.envId),
-      mintToken: async () => (await mintBridgeToken({ host, credential, fetch: deps.fetch, sign: deps.sign })).token,
+      // The lifetime rides along so the connection renews in-band before expiry (terminals outlive the short TTL).
+      mintToken: async () => {
+        const minted = await mintBridgeToken({ host, credential, fetch: deps.fetch, sign: deps.sign });
+        return typeof minted.expiresInMs === 'number' && minted.expiresInMs > 0 ? { token: minted.token, expiresInMs: minted.expiresInMs } : minted.token;
+      },
       // `daemonEpoch` (GA wave 3, Codex P2 #7): minted ONCE per process — a reconnect keeps it, a restart changes it — and
       // attested inside the signed hello, so the server may expire this process's session approvals when it changes.
       hello: () => signHello({ type: 'hello', envId: credential.envId, capabilities: daemonCapabilities(pty !== undefined), policyDigest: loaded.digest, daemonEpoch }, { privateKey: credential.privateKey, sign: deps.sign }),

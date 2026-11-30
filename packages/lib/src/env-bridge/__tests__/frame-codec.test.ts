@@ -18,6 +18,7 @@ const SAMPLES: Record<Frame['type'], Frame> = {
   pty_opened: { type: 'pty_opened', grantId: 'g1', sessionId: 'p1', ephPub: B64, sig: B64 },
   pty_data: { type: 'pty_data', sessionId: 'p1', seq: 0, dataB64: B64, mac: B64 },
   pty_exit: { type: 'pty_exit', sessionId: 'p1', seq: 1, code: 0, mac: B64 },
+  session_renew: { type: 'session_renew', token: 'ps_mcp_abc' },
   pong: { type: 'pong', ts: 1 },
   // server → machine
   grant_exec: { type: 'grant_exec', grant: GRANT, sig: B64, cmd: 'ls', args: ['-la'], cwd: '/home/u/proj', env: { LANG: 'C' }, timeoutMs: 1000, maxBytes: 1024 },
@@ -65,6 +66,7 @@ function generate(type: Frame['type'], r: () => number): Frame {
     case 'pty_opened': return { type, grantId: randomStr(r), sessionId: randomStr(r), ephPub: randomB64(r), sig: randomB64(r) || B64 };
     case 'pty_data': return { type, sessionId: randomStr(r), seq: randomInt(r), dataB64: randomB64(r), mac: randomB64(r) || B64 };
     case 'pty_exit': return { type, sessionId: randomStr(r), seq: randomInt(r), code: randomInt(r, 256), mac: randomB64(r) || B64 };
+    case 'session_renew': return { type, token: randomStr(r) || 't' };
     case 'pong': return { type, ts: randomInt(r) };
     case 'grant_exec': return { type, grant: g, sig: B64, cmd: randomStr(r), args: Array.from({ length: randomInt(r, 4) }, () => randomStr(r)), cwd: `/${randomStr(r)}`, env: { [randomStr(r).toUpperCase()]: randomStr(r) }, timeoutMs: randomInt(r), maxBytes: randomInt(r) };
     case 'grant_fs_read': return { type, grant: g, sig: B64, paths: [`/${randomStr(r)}`] };

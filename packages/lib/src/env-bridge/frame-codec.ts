@@ -116,6 +116,18 @@ const ptyOpened = z.object({ type: z.literal('pty_opened'), grantId: nonEmpty, s
 const ptyData = z.object({ type: z.literal('pty_data'), sessionId: nonEmpty, seq: nonNegInt, dataB64: ptyChunkB64, mac: b64 });
 const ptyExit = z.object({ type: z.literal('pty_exit'), sessionId: nonEmpty, seq: nonNegInt, code: z.number().int(), mac: b64 });
 const pong = z.object({ type: z.literal('pong'), ts: nonNegInt });
+/**
+ * In-band renewal of the socket's `env:bridge` session (M2). The token is one
+ * the daemon just EARNED through the machine-key challenge (`/api/env-bridge/
+ * token`), exactly as it earns the one it connects with; the server validates
+ * it under the same rules as the upgrade (type, scope, bound to this env, the
+ * enrollment live and owned by the token's user) and moves the socket's
+ * expiry to it. Without this the server closes every socket when its token
+ * expires, and a terminal — whose channel lives with its socket — would die
+ * every few minutes. A server that predates it drops the frame
+ * (`unknown_type`), and the socket simply cycles as it always did.
+ */
+const sessionRenew = z.object({ type: z.literal('session_renew'), token: nonEmpty });
 /** The machine's signed acknowledgement of an approval revoke (GA wave 2): exactly this many rows were deleted for this id. */
 const approvalRevokeResult = z.object({ type: z.literal('approval_revoke_result'), approvalId: nonEmpty, removed: nonNegInt, sig: b64 });
 /**
@@ -185,7 +197,7 @@ const ping = z.object({ type: z.literal('ping'), ts: nonNegInt });
 const pause = z.object({ type: z.literal('pause'), sig: b64, issuedAt: nonNegInt, pausedAt: nonNegInt });
 
 const frameSchema = z.discriminatedUnion('type', [
-  hello, execResult, fsReadResult, fsWriteResult, grantDenied, approvalRevokeResult, pauseResult, ptyOpened, ptyData, ptyExit, pong,
+  hello, execResult, fsReadResult, fsWriteResult, grantDenied, approvalRevokeResult, pauseResult, ptyOpened, ptyData, ptyExit, pong, sessionRenew,
   grantExec, grantFsRead, grantFsWrite, grantPtyOpen, ptyInput, ptyResize, ptyKill, revoke, pause, ping,
 ]);
 
@@ -196,7 +208,7 @@ export type FrameType = Frame['type'];
 
 /** The closed set. A `type` outside it is `unknown_type`, full stop. */
 export const FRAME_TYPES: ReadonlySet<FrameType> = new Set<FrameType>([
-  'hello', 'exec_result', 'fs_read_result', 'fs_write_result', 'grant_denied', 'approval_revoke_result', 'pause_result', 'pty_opened', 'pty_data', 'pty_exit', 'pong',
+  'hello', 'exec_result', 'fs_read_result', 'fs_write_result', 'grant_denied', 'approval_revoke_result', 'pause_result', 'pty_opened', 'pty_data', 'pty_exit', 'pong', 'session_renew',
   'grant_exec', 'grant_fs_read', 'grant_fs_write', 'grant_pty_open', 'pty_input', 'pty_resize', 'pty_kill', 'revoke', 'pause', 'ping',
 ]);
 
@@ -207,7 +219,7 @@ export const FRAME_TYPES: ReadonlySet<FrameType> = new Set<FrameType>([
  * `exec_result` arriving from the server. Every frame type is in exactly one.
  */
 export const MACHINE_TO_SERVER_FRAME_TYPES: ReadonlySet<FrameType> = new Set<FrameType>([
-  'hello', 'exec_result', 'fs_read_result', 'fs_write_result', 'grant_denied', 'approval_revoke_result', 'pause_result', 'pty_opened', 'pty_data', 'pty_exit', 'pong',
+  'hello', 'exec_result', 'fs_read_result', 'fs_write_result', 'grant_denied', 'approval_revoke_result', 'pause_result', 'pty_opened', 'pty_data', 'pty_exit', 'pong', 'session_renew',
 ]);
 export const SERVER_TO_MACHINE_FRAME_TYPES: ReadonlySet<FrameType> = new Set<FrameType>([
   'grant_exec', 'grant_fs_read', 'grant_fs_write', 'grant_pty_open', 'pty_input', 'pty_resize', 'pty_kill', 'revoke', 'pause', 'ping',

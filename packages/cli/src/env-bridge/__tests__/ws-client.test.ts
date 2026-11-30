@@ -130,6 +130,32 @@ describe('ws-client — lifted reconnect/backoff/heartbeat; state driven by redu
     expect(h.socket().sent).toHaveLength(sentBefore);
   });
 
+  it('M2: given a mint that reports the token lifetime, should renew the session IN-BAND shortly before expiry (and again after), never redialling; a plain-string mint never renews', async () => {
+    let n = 0;
+    const h = harness({ mintToken: vi.fn(async () => ({ token: `tok_${++n}`, expiresInMs: 600_000 })) });
+    h.connection.start();
+    await flush();
+    h.socket().open();
+    h.socket().receive(PING);
+    await flush();
+    await vi.advanceTimersByTimeAsync(600_000 - 60_000 - 1);
+    expect(h.socket().sent.some((raw) => raw.includes('session_renew'))).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(h.socket().sent.at(-1)).toBe(encodeFrame({ type: 'session_renew', token: 'tok_2' }));
+    await vi.advanceTimersByTimeAsync(540_000);
+    expect(h.socket().sent.at(-1)).toBe(encodeFrame({ type: 'session_renew', token: 'tok_3' }));
+    expect(h.sockets).toHaveLength(1);
+
+    const plain = harness();
+    plain.connection.start();
+    await flush();
+    plain.socket().open();
+    plain.socket().receive(PING);
+    await flush();
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    expect(plain.socket().sent.some((raw) => raw.includes('session_renew'))).toBe(false);
+  });
+
   it('R2: a frame that fails decodeFrame is dropped + audited; the process does not throw and the dispatcher is not called', async () => {
     const h = harness();
     h.connection.start();

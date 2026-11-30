@@ -52,11 +52,25 @@ export const DEFAULT_BACKOFF: BackoffPolicy = { initialMs: 1_000, maxMs: 30_000,
 /** Three missed server pings (30 s cadence) — matches the server's own LOCAL_ENV_HEARTBEAT_WINDOW_MS. */
 export const DEFAULT_IDLE_TIMEOUT_MS = 90_000;
 export const DEFAULT_FRAME_LIMITS: FrameLimits = { maxFrameBytes: 1024 * 1024 };
+/** Renew this long before the session token expires. */
+export const SESSION_RENEW_LEAD_MS = 60_000;
+/** After a failed renewal, try again this soon (the server closes the socket at expiry if none lands). */
+export const SESSION_RENEW_RETRY_MS = 15_000;
+
+export interface MintedToken {
+  readonly token: string;
+  readonly expiresInMs: number;
+}
 
 export interface BridgeConnectionDeps {
   readonly url: string;
-  /** Called on EVERY connect; never cached. */
-  readonly mintToken: () => Promise<string>;
+  /**
+   * Called on EVERY connect; never cached. When it also reports the token's
+   * lifetime, the connection RENEWS its session in-band (`session_renew`)
+   * shortly before expiry, so the socket — and every terminal riding it —
+   * survives the token's short TTL instead of being closed and redialled.
+   */
+  readonly mintToken: () => Promise<string | MintedToken>;
   /** The signed hello for this connect (policy digest may have changed). */
   readonly hello: () => HelloFrame;
   readonly dispatcher: Dispatcher;
@@ -107,6 +121,37 @@ export function createBridgeConnection(deps: BridgeConnectionDeps): BridgeConnec
   let stopped = false;
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   let idleTimer: ReturnType<typeof setTimeout> | null = null;
+  let renewTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The current socket's token lifetime, when the mint reported one. */
+  let tokenExpiresInMs: number | null = null;
+
+  const clearRenew = () => {
+    if (renewTimer !== null) clearTimeout(renewTimer);
+    renewTimer = null;
+  };
+  /** Schedule the next in-band renewal for `target`, `expiresInMs` from now. */
+  const armRenew = (target: BridgeSocket, expiresInMs: number) => {
+    clearRenew();
+    const delay = Math.max(5_000, expiresInMs - SESSION_RENEW_LEAD_MS);
+    renewTimer = setTimeout(() => {
+      renewTimer = null;
+      void renew(target);
+    }, delay);
+  };
+  const renew = async (target: BridgeSocket) => {
+    if (stopped || socket !== target || session.status !== 'authorized') return;
+    let minted: string | MintedToken;
+    try {
+      minted = await deps.mintToken();
+    } catch (error) {
+      deps.log(`session renewal failed: ${error instanceof Error ? error.message : String(error)}; retrying`);
+      if (socket === target) armRenew(target, SESSION_RENEW_RETRY_MS + SESSION_RENEW_LEAD_MS);
+      return;
+    }
+    if (stopped || socket !== target || session.status !== 'authorized' || typeof minted === 'string') return;
+    send(target, { type: 'session_renew', token: minted.token });
+    armRenew(target, minted.expiresInMs);
+  };
 
   const clearReconnect = () => {
     if (reconnectTimer !== null) clearTimeout(reconnectTimer);
@@ -190,6 +235,7 @@ export function createBridgeConnection(deps: BridgeConnectionDeps): BridgeConnec
     await perform(target, reduction.effects, null);
     clearReconnect();
     clearIdle();
+    clearRenew();
     try {
       target.close(1000, 'revoked');
     } catch {
@@ -212,6 +258,7 @@ export function createBridgeConnection(deps: BridgeConnectionDeps): BridgeConnec
       session = ack.state;
       attempts = 0;
       deps.log('authorized');
+      if (tokenExpiresInMs !== null) armRenew(target, tokenExpiresInMs);
       await perform(target, ack.effects, frame);
     }
     const reduction = reduceBridgeSession(session, { type: 'frame', frame });
@@ -227,7 +274,9 @@ export function createBridgeConnection(deps: BridgeConnectionDeps): BridgeConnec
 
     let token: string;
     try {
-      token = await deps.mintToken();
+      const minted = await deps.mintToken();
+      token = typeof minted === 'string' ? minted : minted.token;
+      tokenExpiresInMs = typeof minted === 'string' ? null : minted.expiresInMs;
     } catch (error) {
       deps.log(`token refused: ${error instanceof Error ? error.message : String(error)}`);
       session = reduceBridgeSession(session, { type: 'disconnect' }).state;
@@ -262,6 +311,7 @@ export function createBridgeConnection(deps: BridgeConnectionDeps): BridgeConnec
     });
     target.on('close', (code, reason) => {
       clearIdle();
+      clearRenew();
       if (socket === target) socket = null;
       deps.onSocketClosed?.();
       const reasonText = reason.toString();
@@ -296,6 +346,7 @@ export function createBridgeConnection(deps: BridgeConnectionDeps): BridgeConnec
       stopped = true;
       clearReconnect();
       clearIdle();
+      clearRenew();
       if (socket !== null) {
         try {
           socket.close(1000, reason);

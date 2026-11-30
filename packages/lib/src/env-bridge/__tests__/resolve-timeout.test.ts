@@ -24,18 +24,18 @@ describe('resolveTimeout — the 30s bridge default must never apply to exec or 
     expect(resolveTimeout({ op, timeoutMs: 5_000 })).toEqual({ execTimeoutMs: 5_000, correlatorTimeoutMs: 5_000 + D.correlatorMarginMs });
   });
 
-  it('given pty_open, the correlator should be unbounded (heartbeat-monitored) while the OPEN handshake itself stays bounded', () => {
-    expect(resolveTimeout({ op: 'pty_open' })).toEqual({ execTimeoutMs: D.ptyOpenHandshakeMs, correlatorTimeoutMs: 'unbounded' });
+  it('given pty_open, the correlator should wait only for the bounded OPEN handshake (the channel is not correlated)', () => {
+    expect(resolveTimeout({ op: 'pty_open' })).toEqual({ execTimeoutMs: D.ptyOpenHandshakeMs, correlatorTimeoutMs: D.ptyOpenHandshakeMs + D.correlatorMarginMs });
   });
 
-  it('given pty_open with a timeoutMs, should ignore it for the channel (still unbounded) — a PTY is not a command', () => {
-    expect(resolveTimeout({ op: 'pty_open', timeoutMs: 1_000 }).correlatorTimeoutMs).toBe('unbounded');
+  it('given pty_open with a timeoutMs, should ignore it — a PTY is not a command', () => {
+    expect(resolveTimeout({ op: 'pty_open', timeoutMs: 1_000 }).correlatorTimeoutMs).toBe(D.ptyOpenHandshakeMs + D.correlatorMarginMs);
   });
 
   it('should honour injected defaults', () => {
     const custom = { execTimeoutMs: 1_000, correlatorMarginMs: 10, ptyOpenHandshakeMs: 99 };
     expect(resolveTimeout({ op: 'exec' }, custom)).toEqual({ execTimeoutMs: 1_000, correlatorTimeoutMs: 1_010 });
-    expect(resolveTimeout({ op: 'pty_open' }, custom)).toEqual({ execTimeoutMs: 99, correlatorTimeoutMs: 'unbounded' });
+    expect(resolveTimeout({ op: 'pty_open' }, custom)).toEqual({ execTimeoutMs: 99, correlatorTimeoutMs: 109 });
   });
 
   it('the defaults themselves must be positive integers, and the exec default must exceed the legacy 30s bridge default', () => {
