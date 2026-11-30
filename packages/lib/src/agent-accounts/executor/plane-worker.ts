@@ -43,6 +43,8 @@ import { createPlaneRefreshWorker } from './plane-refresh';
 import { createSshClient } from './ssh-client';
 import { createSshCommandExecutor } from './ssh-command-executor';
 import { createBrowserFillExecutor } from './browser-fill-executor';
+import { createBrowserSessionExecutor } from './browser-session-executor';
+import { deriveCaptureKey } from '../password/session-seal';
 import type { TotpHmac } from '../password/totp';
 
 const sha3: HashBytes = (bytes) => createHash('sha3-256').update(bytes).digest('hex');
@@ -170,6 +172,24 @@ export async function startCredentialPlane({ config }: { readonly config: PlaneC
     now: () => Date.now(),
     rotationGraceMs: 300_000,
   });
+  // Saved sign-ins: ingest a capture sealed to the plane's capture key, and restore one under a grant.
+  const browserSessions = createBrowserSessionExecutor({
+    store,
+    provisioner,
+    accounts: createAgentAccountRepository({ db }),
+    grantGate: createGrantGate({ replayStore: createReplayStoreRepository({ db }) }),
+    audited: createAuditedExecutor({ auditRepository: createAgentAccountAuditRepository({ appendPath: createSecurityAuditRepository({ db }) }), hash: sha3 }),
+    planeScope: (ref) => metadata.read(ref).then((facts) => facts?.scope ?? null),
+    usage,
+    captureKey: deriveCaptureKey(config.writeDigestKey),
+    issuerPublicKey: config.authorityPublicKey,
+    presenterKeyId: config.presenterKeyId,
+    verify: verifyEd25519,
+    hash: sha3,
+    sha256,
+    now: () => Date.now(),
+    rotationGraceMs: 300_000,
+  });
   const server = createServer(
     createPlaneRequestHandler({
       secret: config.serviceSecret,
@@ -179,7 +199,7 @@ export async function startCredentialPlane({ config }: { readonly config: PlaneC
       provisioner,
       executor,
       ssh: { client: sshClient, executor: sshExecutor },
-      browser: { executor: browserFill },
+      browser: { executor: browserFill, sessions: browserSessions },
       hmac: (key, text) => createHmac('sha256', key).update(text).digest('hex'),
       sha256,
       now: () => Date.now(),

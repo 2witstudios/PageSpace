@@ -91,6 +91,17 @@ export function AgentAccountsPanel({ scope }: { readonly scope: AgentAccountScop
     }
   };
 
+  /** Your saved sign-in for a website login (slice 4c): the agent types the password again next time. */
+  const signOut = async (accountId: string) => {
+    try {
+      await post(`/api/agent-accounts/${accountId}/sign-out`, {});
+      toast.success('Signed out. The next sign-in types the password again, with your approval.');
+      await mutate();
+    } catch {
+      toast.error('Could not sign out.');
+    }
+  };
+
   return (
     <Card>
       <CardHeader className="flex flex-row items-start justify-between gap-2">
@@ -131,6 +142,14 @@ export function AgentAccountsPanel({ scope }: { readonly scope: AgentAccountScop
                 {account.kind === 'password' && account.loginName ? account.allowedOrigins.map((origin) => `${account.loginName}@${hostOf(origin)}`).join(', ') : account.allowedOrigins.map(hostOf).join(', ')} · id {account.id}
                 {account.lastUsedAt ? ` · last used ${new Date(account.lastUsedAt).toLocaleString()}` : ''}
               </div>
+              {account.kind === 'password' && account.status === 'active' && account.signedInUntil !== null && (
+                <div className="text-xs text-muted-foreground" data-testid={`signed-in-${account.id}`}>
+                  Signed in: until {new Date(account.signedInUntil).toLocaleDateString(undefined, { dateStyle: 'medium' })} ·{' '}
+                  <button type="button" className="underline underline-offset-2 hover:text-foreground" onClick={() => void signOut(account.id)}>
+                    Sign out
+                  </button>
+                </div>
+              )}
             </div>
             {account.status === 'active' && (
               <div className="flex shrink-0 gap-2">

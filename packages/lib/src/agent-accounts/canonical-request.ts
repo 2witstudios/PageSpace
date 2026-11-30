@@ -256,7 +256,7 @@ export type ApprovalSubject = {
   /** Its standard input, verbatim — the digest covers it, so the person must see it too ('' = none). */
   readonly stdin?: string;
   /** A website login (slice 4): the site and the account's username — never the password. */
-  readonly login?: { readonly site: string; readonly username: string | null };
+  readonly login?: { readonly site: string; readonly username: string | null; /** Reusing a saved sign-in (slice 4c): nothing is typed. */ readonly saved?: boolean };
 };
 
 /**

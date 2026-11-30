@@ -38,6 +38,16 @@ export const updateAgentAccountBody = z
 
 export const bindAgentAccountBody = z.object({ agentPageId: z.string().min(1).max(64), stepUpToken }).strict();
 
+/** A website login's saved-sign-in settings (slice 4c). Widening (longer, reuse without asking, scheduled runs) needs step-up. */
+export const updateSessionPolicyBody = z
+  .object({
+    maxAgeDays: z.number().int().min(0).max(90),
+    reuseWithoutAsking: z.boolean(),
+    allowScheduled: z.boolean(),
+    stepUpToken,
+  })
+  .strict();
+
 /** How long unattended use lasts, in days from now (the SERVER's clock — a skewed browser cannot make 90 days fail). */
 export const createDelegationBody = z.object({ agentPageId: z.string().min(1).max(64), days: z.number().int().min(1).max(90), stepUpToken }).strict();
 
@@ -58,6 +68,8 @@ export const CHANGE_REFUSAL_STATUS: Readonly<Record<string, number>> = {
   conflict: 409,
   bindings_full: 409,
   delegation_unavailable: 404,
+  max_age_invalid: 400,
+  scheduled_needs_reuse: 400,
 };
 
 export const approveAgentAccountRequestBody = z

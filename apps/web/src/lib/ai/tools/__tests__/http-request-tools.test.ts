@@ -92,6 +92,18 @@ describe('list_accounts tool (Codex P1: the model needs account ids)', () => {
     expect(actual).toEqual(expected);
   });
 
+  it('given website logins, should show the username and whether the person has a saved sign-in — never more', async () => {
+    const until = Date.UTC(2026, 11, 7);
+    mockAuthority.listAccounts.mockResolvedValue([account({ id: 'acct_l1', kind: 'password', name: 'Shop', allowedOrigins: ['https://shop.example:443'], loginName: 'agent', signedInUntil: until }), account({ id: 'acct_l2', kind: 'password', name: 'Bank', allowedOrigins: ['https://bank.example:443'], loginName: 'agent', signedInUntil: null })]);
+    const result = await listAccounts({ userId: 'user_1', chatSource: { type: 'page', agentPageId: 'page_a' } });
+    expect(result).toEqual({
+      accounts: [
+        { accountId: 'acct_l1', name: 'Shop', kind: 'login', username: 'agent', signedInUntil: new Date(until).toISOString(), sites: ['https://shop.example'], ready: true },
+        { accountId: 'acct_l2', name: 'Bank', kind: 'login', username: 'agent', sites: ['https://bank.example'], ready: true },
+      ],
+    });
+  });
+
   it('given a drive-scoped credential, should hand its ceiling to the authority so accounts outside it are not listed', async () => {
     mockAuthority.listAccounts.mockResolvedValue([]);
     await listAccounts({ userId: 'user_1', chatSource: { type: 'global' }, mcpAllowedDriveIds: ['drive_a'] });

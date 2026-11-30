@@ -11,6 +11,8 @@ export type AgentAccountSettings = {
   readonly account: SafeAccount;
   readonly autoApprove: { readonly enabled: true; readonly maxUsesPerHour: number; readonly until: number | null; readonly classes: readonly ('read' | 'write')[] } | null;
   readonly usesThisHour: number | null;
+  /** A website login's saved-sign-in settings (slice 4c); null for every other kind. */
+  readonly sessionPolicy: { readonly maxAgeDays: number; readonly reuseWithoutAsking: boolean; readonly allowScheduled: boolean } | null;
   readonly bindings: readonly { readonly agentPageId: string; readonly title: string | null; readonly boundAt: number }[];
   readonly delegations: readonly { readonly id: string; readonly agentPageId: string | null; readonly title: string | null; readonly expiresAt: number; readonly createdAt: number }[];
   readonly canBind: boolean;

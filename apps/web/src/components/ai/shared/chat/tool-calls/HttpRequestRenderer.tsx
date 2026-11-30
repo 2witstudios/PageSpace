@@ -22,7 +22,7 @@ export type HttpRequestApprovalSubject = {
   /** Its standard input, verbatim ('' = none): the approval covers it. */
   readonly stdin?: string;
   /** A website login (slice 4): the site and the account's username — never the password. */
-  readonly login?: { readonly site: string; readonly username: string | null };
+  readonly login?: { readonly site: string; readonly username: string | null; /** Reusing a saved sign-in (slice 4c): nothing is typed. */ readonly saved?: boolean };
 };
 
 export type HttpRequestToolOutput = {
@@ -67,7 +67,7 @@ function ApprovalCard({ approval }: { readonly approval: NonNullable<HttpRequest
     <div className="rounded-lg border border-amber-300/60 bg-amber-50/60 dark:bg-amber-950/20 p-3 my-2 space-y-2">
       <div className="flex items-center gap-2 text-sm font-medium">
         <ShieldAlert className="h-4 w-4 text-amber-600" />
-        {subject.login !== undefined ? 'Approve this sign-in?' : subject.command !== undefined ? 'Approve this command?' : 'Approve this request?'}
+        {subject.login?.saved === true ? 'Reuse your saved sign-in?' : subject.login !== undefined ? 'Approve this sign-in?' : subject.command !== undefined ? 'Approve this command?' : 'Approve this request?'}
       </div>
       {subject.headline && <div className="text-xs">{subject.headline}</div>}
       {subject.login !== undefined ? (
@@ -101,7 +101,9 @@ function ApprovalCard({ approval }: { readonly approval: NonNullable<HttpRequest
       )}
       <div className="text-xs text-muted-foreground">
         {subject.bodyBytes ? `Body: ${subject.bodyBytes} bytes. ` : ''}
-        {subject.login !== undefined
+        {subject.login?.saved === true
+          ? 'The agent’s isolated browser is signed in again from the sign-in you saved earlier; nothing is typed, and the agent never sees it. Once signed in, the agent can act on the site as this account. Approving allows this one reuse.'
+          : subject.login !== undefined
           ? 'The agent’s isolated browser types the password into this site’s sign-in form itself; the agent never sees it, and it is typed on this site only. Once signed in, the agent can act on the site as this account. Approving allows this one sign-in.'
           : subject.command !== undefined
             ? 'PageSpace’s credential service runs it with the account’s key, on that server only; the agent never sees the key. Approving allows this exact command once.'
@@ -210,6 +212,10 @@ export type BrowserLoginToolOutput = {
   readonly site?: string;
   readonly page?: { readonly url?: string; readonly title?: string };
   readonly filled?: { readonly username?: boolean; readonly password?: boolean; readonly totp?: boolean };
+  /** Signed in from a saved sign-in (slice 4c): nothing was typed. */
+  readonly restored?: boolean;
+  /** Until when the sign-in is saved for you; null when it was not saved. */
+  readonly signedInUntil?: number | null;
   readonly error?: string;
   readonly message?: string;
   readonly approval?: HttpRequestToolOutput['approval'];
@@ -230,12 +236,17 @@ export const BrowserLoginRenderer: React.FC<{ readonly origin?: string; readonly
         <KeyRound className="h-3.5 w-3.5 text-muted-foreground" />
         <span className="font-semibold">Sign in</span>
         <span className="font-mono truncate">{site}</span>
-        {ok && <span className="ml-auto rounded px-1.5 py-0.5 bg-green-100 dark:bg-green-900/40">submitted</span>}
+        {ok && <span className="ml-auto rounded px-1.5 py-0.5 bg-green-100 dark:bg-green-900/40">{output.restored === true ? 'restored' : 'submitted'}</span>}
       </div>
       <div className="p-3 text-xs text-muted-foreground space-y-1">
         {ok ? (
           <>
-            <div>Filled {filled.length > 0 ? filled.join(', ') : 'nothing'} and submitted the form. The agent never saw the password.</div>
+            {output.restored === true ? (
+              <div>Signed in from your saved sign-in; nothing was typed. The agent never saw it.</div>
+            ) : (
+              <div>Filled {filled.length > 0 ? filled.join(', ') : 'nothing'} and submitted the form. The agent never saw the password.</div>
+            )}
+            {typeof output.signedInUntil === 'number' ? <div>Signed in until {new Date(output.signedInUntil).toLocaleDateString(undefined, { dateStyle: 'medium' })}.</div> : null}
             {output.page?.title ? <div className="truncate">Now on: {output.page.title}</div> : null}
           </>
         ) : (

@@ -30,6 +30,7 @@
  */
 import { createCipheriv, createDecipheriv, createPublicKey, diffieHellman, generateKeyPairSync, hkdfSync, randomBytes, type KeyObject } from 'node:crypto';
 import type { TotpCode } from './totp';
+import { isSessionAgent, type SessionAgent } from './session-agent';
 
 export const FILL_SEAL_VERSION = 1;
 const INFO_PREFIX = 'pagespace-browser-fill-v1';
@@ -59,6 +60,18 @@ export type FillPayload = {
   readonly exp: number;
   /** The person this login was approved for (the grant's human): only they may take over a browser holding it. */
   readonly forUserId: string;
+  /**
+   * The agent this login was approved for (the grant's agent page, or the global assistant; slice 4c review M2): a
+   * sign-in it leaves is saved for this agent only. Absent only from a plane that predates saved sign-ins — then the
+   * worker saves nothing of it.
+   */
+  readonly forAgent?: SessionAgent;
+  /**
+   * The login account (the grant's `accountId`; delta N2): the browser remembers which logins it was signed in with, so
+   * a sign-out, revoke or edit of THIS login ends it and nothing else. Absent only from an older plane — then any
+   * sign-out ends the browser.
+   */
+  readonly accountId?: string;
 };
 
 /** The fill key a worker hands out: an id and the raw X25519 public key, base64url. */
@@ -90,8 +103,46 @@ const importPublicKey = (raw: string): KeyObject | null => {
   }
 };
 
-const deriveKey = ({ shared, epk, recipient, fillId }: { readonly shared: Buffer; readonly epk: string; readonly recipient: string; readonly fillId: string }): Buffer =>
-  Buffer.from(hkdfSync('sha256', shared, Buffer.from(`${epk}.${recipient}`), Buffer.from(`${INFO_PREFIX}|${fillId}`), KEY_BYTES));
+const deriveKey = ({ shared, epk, recipient, id, info }: { readonly shared: Buffer; readonly epk: string; readonly recipient: string; readonly id: string; readonly info: string }): Buffer =>
+  Buffer.from(hkdfSync('sha256', shared, Buffer.from(`${epk}.${recipient}`), Buffer.from(`${info}|${id}`), KEY_BYTES));
+
+/**
+ * The sealing core every purpose shares (a login to a worker, a saved session to a worker, a captured session to the
+ * plane): ephemeral-static X25519 → HKDF-SHA256 → AES-256-GCM, `id` as associated data. `info` separates purposes, so a
+ * blob sealed for one can never be opened as another.
+ */
+export function sealBox({ recipientPublicKey, id, info, plaintext }: { readonly recipientPublicKey: string; readonly id: string; readonly info: string; readonly plaintext: string }): SealedFill | null {
+  const recipient = importPublicKey(recipientPublicKey);
+  if (recipient === null || !FILL_ID_RE.test(id)) return null;
+  const ephemeral = generateKeyPairSync('x25519');
+  const epk = rawPublicKey(ephemeral.publicKey);
+  const key = deriveKey({ shared: diffieHellman({ privateKey: ephemeral.privateKey, publicKey: recipient }), epk, recipient: recipientPublicKey, id, info });
+  const iv = randomBytes(IV_BYTES);
+  const cipher = createCipheriv('aes-256-gcm', key, iv);
+  cipher.setAAD(Buffer.from(id));
+  const ct = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
+  return { v: FILL_SEAL_VERSION, epk, iv: b64u(iv), ct: b64u(ct), tag: b64u(cipher.getAuthTag()) };
+}
+
+/** Open what `sealBox` sealed for this purpose and id; null for anything that does not authenticate. */
+export function openBox({ sealed, id, info, publicKey, privateKey, maxChars }: { readonly sealed: SealedFill; readonly id: string; readonly info: string; readonly publicKey: string; readonly privateKey: KeyObject; readonly maxChars: number }): string | null {
+  const epk = importPublicKey(sealed.epk);
+  if (epk === null || sealed.v !== FILL_SEAL_VERSION || sealed.ct.length > maxChars) return null;
+  try {
+    const key = deriveKey({ shared: diffieHellman({ privateKey, publicKey: epk }), epk: sealed.epk, recipient: publicKey, id, info });
+    const decipher = createDecipheriv('aes-256-gcm', key, fromB64u(sealed.iv), { authTagLength: TAG_BYTES });
+    decipher.setAAD(Buffer.from(id));
+    decipher.setAuthTag(fromB64u(sealed.tag));
+    return Buffer.concat([decipher.update(fromB64u(sealed.ct)), decipher.final()]).toString('utf8');
+  } catch {
+    return null;
+  }
+}
+
+/** The raw X25519 public key of a private key, base64url (what a sealer is given). */
+export function publicKeyOf(privateKey: KeyObject): string {
+  return rawPublicKey(createPublicKey(privateKey));
+}
 
 export function isFillSealKey(value: unknown): value is FillSealKey {
   const key = value as Partial<FillSealKey> | null;
@@ -106,17 +157,8 @@ export function generateFillKey(): { readonly key: FillSealKey; readonly private
 
 /** Seal one login to one fill key; null when the key is not an X25519 public key. */
 export function sealFill({ to, payload }: { readonly to: FillSealKey; readonly payload: Omit<FillPayload, 'v' | 'fillId'> }): SealedFill | null {
-  const recipient = importPublicKey(to.publicKey);
-  if (recipient === null || !FILL_ID_RE.test(to.fillId)) return null;
-  const ephemeral = generateKeyPairSync('x25519');
-  const epk = rawPublicKey(ephemeral.publicKey);
-  const key = deriveKey({ shared: diffieHellman({ privateKey: ephemeral.privateKey, publicKey: recipient }), epk, recipient: to.publicKey, fillId: to.fillId });
-  const iv = randomBytes(IV_BYTES);
-  const cipher = createCipheriv('aes-256-gcm', key, iv);
-  cipher.setAAD(Buffer.from(to.fillId));
   const body: FillPayload = { v: FILL_SEAL_VERSION, fillId: to.fillId, ...payload };
-  const ct = Buffer.concat([cipher.update(JSON.stringify(body), 'utf8'), cipher.final()]);
-  return { v: FILL_SEAL_VERSION, epk, iv: b64u(iv), ct: b64u(ct), tag: b64u(cipher.getAuthTag()) };
+  return sealBox({ recipientPublicKey: to.publicKey, id: to.fillId, info: INFO_PREFIX, plaintext: JSON.stringify(body) });
 }
 
 const isPayload = (value: unknown, fillId: string): value is FillPayload => {
@@ -135,20 +177,17 @@ const isPayload = (value: unknown, fillId: string): value is FillPayload => {
     payload.totp.every((code) => typeof code?.code === 'string' && typeof code.from === 'number' && typeof code.until === 'number') &&
     typeof payload.exp === 'number' &&
     typeof payload.forUserId === 'string' &&
-    payload.forUserId.length > 0
+    payload.forUserId.length > 0 &&
+    (payload.forAgent === undefined || isSessionAgent(payload.forAgent)) &&
+    (payload.accountId === undefined || (typeof payload.accountId === 'string' && payload.accountId.length > 0))
   );
 };
 
 /** Open a sealed login with the one-time key it was sealed to; null for anything that does not authenticate. */
 export function openFill({ sealed, fillId, publicKey, privateKey }: { readonly sealed: SealedFill; readonly fillId: string; readonly publicKey: string; readonly privateKey: KeyObject }): FillPayload | null {
-  const epk = importPublicKey(sealed.epk);
-  if (epk === null || sealed.v !== FILL_SEAL_VERSION || sealed.ct.length > MAX_SEALED_CIPHERTEXT_CHARS) return null;
+  const plain = openBox({ sealed, id: fillId, info: INFO_PREFIX, publicKey, privateKey, maxChars: MAX_SEALED_CIPHERTEXT_CHARS });
+  if (plain === null) return null;
   try {
-    const key = deriveKey({ shared: diffieHellman({ privateKey, publicKey: epk }), epk: sealed.epk, recipient: publicKey, fillId });
-    const decipher = createDecipheriv('aes-256-gcm', key, fromB64u(sealed.iv), { authTagLength: TAG_BYTES });
-    decipher.setAAD(Buffer.from(fillId));
-    decipher.setAuthTag(fromB64u(sealed.tag));
-    const plain = Buffer.concat([decipher.update(fromB64u(sealed.ct)), decipher.final()]).toString('utf8');
     const payload: unknown = JSON.parse(plain);
     return isPayload(payload, fillId) ? payload : null;
   } catch {

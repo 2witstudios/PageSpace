@@ -16,7 +16,8 @@ export type ActionAdmission = { readonly admit: true } | { readonly admit: false
 
 export type DecideActionAdmissionOptions = {
   readonly mode: HumanControlMode;
-  readonly actor: ControlActor;
+  /** The agent, or a person: web's own actor never acts on the page. */
+  readonly actor: Exclude<ControlActor, { readonly kind: 'web' }>;
 };
 
 export const decideActionAdmission = ({ mode, actor }: DecideActionAdmissionOptions): ActionAdmission => {

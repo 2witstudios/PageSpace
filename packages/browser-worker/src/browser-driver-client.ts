@@ -43,6 +43,8 @@ import { decideFillOrigin, type FillOriginRefusal, type FillStep } from '@pagesp
 import { codeAt, type TotpCode } from '@pagespace/lib/agent-accounts/password/totp';
 import { fillKnownValues } from '@pagespace/lib/agent-accounts/password/redact-fill-secrets';
 import type { HumanInput } from './control-instruction.ts';
+import { sessionKnownValues, siteStateChanged, type BrowserStorageState } from '@pagespace/lib/agent-accounts/password/session-state';
+import { readSiteState, writeSiteState } from './browser-site-state.ts';
 
 export type BrowserDriverOptions = {
   readonly profileDir: string;
@@ -68,9 +70,16 @@ export type LoginFill = {
   readonly clock: () => number;
 };
 
+/** An opened saved sign-in, for the one `restore` operation it was sealed for. */
+export type SessionRestore = { readonly origin: string; readonly allowedOrigins: readonly string[]; readonly state: BrowserStorageState };
+
 export type BrowserDriver = {
   readonly run: (operation: BrowserOperation) => Promise<BrowserControlResponse>;
   readonly login: (fill: LoginFill) => Promise<BrowserControlResponse>;
+  /** Put a saved sign-in into this context (its sites only), then open its site. */
+  readonly restoreSession: (restore: SessionRestore) => Promise<BrowserControlResponse>;
+  /** This context's signed-in state for these sites only; null when it cannot be read. */
+  readonly captureSiteState: (allowedOrigins: readonly string[]) => Promise<BrowserStorageState | null>;
   readonly frame: () => Promise<BrowserFrame>;
   readonly humanInput: (input: HumanInput) => Promise<void>;
   readonly close: () => Promise<void>;
@@ -99,6 +108,8 @@ const CHROMIUM_ARGS: readonly string[] = [
   '--password-store=basic',
 ];
 
+/** How long a submitted sign-in may take to settle before it is judged (slice 4c). */
+const SIGN_IN_SETTLE_MS = 5_000;
 /** How long a two-step sign-in may take to show its next field. */
 const LOGIN_STEP_TIMEOUT_MS = 10_000;
 const NOT_A_SECRET_FIELD = ':not([type="password"]):not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="checkbox"]):not([type="radio"])';
@@ -135,7 +146,7 @@ const MASKED_SELECTOR = 'input, textarea, select, [contenteditable]:not([content
 const MIN_SHOWN_LENGTH = 4;
 
 const refused = (
-  reason: 'element-not-found' | 'tab-not-found' | 'navigation-denied' | 'operation-failed' | 'origin-not-allowed' | 'login-form-not-found' | 'credential-unavailable' | 'observation-suppressed',
+  reason: 'element-not-found' | 'tab-not-found' | 'navigation-denied' | 'operation-failed' | 'origin-not-allowed' | 'login-form-not-found' | 'credential-unavailable' | 'observation-suppressed' | 'signed-out',
   detail: string,
 ): BrowserControlResponse => ({
   ok: false,
@@ -300,6 +311,9 @@ export const createBrowserDriver = async ({
         case 'login':
           // Only an opened login is typed, through `login` below; a sealed one never reaches the page.
           return refused('credential-unavailable', 'A login must be opened by the worker first.');
+        case 'restore':
+          // Only an opened saved sign-in is restored, through `restoreSession` below.
+          return refused('credential-unavailable', 'A saved sign-in must be opened by the worker first.');
       }
     } catch (error) {
       return refused('operation-failed', errorText(error));
@@ -326,7 +340,12 @@ export const createBrowserDriver = async ({
     };
     page.on('framenavigated', countNavigation);
     const filled = { username: false, password: false, totp: false };
-    const done = async (): Promise<BrowserControlResponse> => ok({ kind: 'login', page: await summarize(page), filled: { ...filled } satisfies LoginFilled });
+    // The sites' state before anything is typed, to tell a sign-in from a submitted form (slice 4c).
+    const before = await readSiteState({ context, allowedOrigins: fill.allowedOrigins }).catch(() => null);
+    const done = async (): Promise<BrowserControlResponse> => {
+      const authenticated = await signedInSince({ page, before, allowedOrigins: fill.allowedOrigins });
+      return ok({ kind: 'login', page: await summarize(page), filled: { ...filled } satisfies LoginFilled, authenticated });
+    };
 
     /** A CSS attribute value, quoted. */
     const quoted = (value: string) => `"${value.replace(/["\\]/g, (char) => `\\${char}`)}"`;
@@ -464,6 +483,56 @@ export const createBrowserDriver = async ({
     }
   };
 
+  /** Does the page (its main frame) ask for a password or a code — a sign-in or a challenge, not a signed-in page? */
+  const asksToSignIn = async (page: Page): Promise<boolean> => {
+    for (const selector of [PASSWORD_SELECTOR, TOTP_SELECTOR]) {
+      if ((await page.mainFrame().$(selector).catch(() => null)) !== null) return true;
+    }
+    return false;
+  };
+
+  /**
+   * Positive evidence of a sign-in, never "the form went away": once the page settles, the site must have set or changed
+   * a cookie or a stored value on its sites since `before`, AND the page must ask for no password or code (an emailed
+   * code, a second password, a CAPTCHA'd retry are all challenges). Site-agnostic, so a heuristic: ADR 0005 §10h.
+   */
+  const signedInSince = async ({ page, before, allowedOrigins }: { readonly page: Page; readonly before: BrowserStorageState | null; readonly allowedOrigins: readonly string[] }): Promise<boolean> => {
+    if (before === null) return false;
+    await page.waitForLoadState('load', { timeout: SIGN_IN_SETTLE_MS }).catch(() => undefined);
+    const after = await readSiteState({ context, allowedOrigins }).catch(() => null);
+    if (after === null || (await asksToSignIn(page))) return false;
+    // The site's new tokens are masked from pictures from now on, as a typed password is.
+    typedValues.push(...sessionKnownValues(after));
+    return siteStateChanged({ before, after });
+  };
+
+  const restoreSession = async (restore: SessionRestore): Promise<BrowserControlResponse> => {
+    // Its tokens are masked from every picture, and refused while one shows as text, from now on.
+    typedValues.push(...sessionKnownValues(restore.state));
+    try {
+      await writeSiteState({ context, page: await activePage(), state: restore.state, allowedOrigins: restore.allowedOrigins });
+    } catch {
+      // Never the error's text: it may quote what was being set.
+      return refused('operation-failed', 'The saved sign-in could not be restored.');
+    }
+    const page = await activePage();
+    const failure = await navigate(page, restore.origin);
+    if (failure !== null) return failure;
+    // The site asks to sign in again: it no longer accepts this session (expired, revoked, bound to a device).
+    if (await asksToSignIn(page)) return refused('signed-out', 'The site did not accept the saved sign-in and asked to sign in again.');
+    return ok({ kind: 'restore', page: await summarize(page) });
+  };
+
+  const captureSiteState = async (allowedOrigins: readonly string[]): Promise<BrowserStorageState | null> => {
+    try {
+      const state = await readSiteState({ context, allowedOrigins });
+      typedValues.push(...sessionKnownValues(state));
+      return state;
+    } catch {
+      return null;
+    }
+  };
+
   const frame = async (): Promise<BrowserFrame> => {
     const page = await activePage();
     // The live pane is masked the same way; while a filled value shows as text it gets no picture at all.
@@ -493,5 +562,5 @@ export const createBrowserDriver = async ({
     await rm(profileDir, { recursive: true, force: true });
   };
 
-  return { run, login, frame, humanInput, close };
+  return { run, login, restoreSession, captureSiteState, frame, humanInput, close };
 };
