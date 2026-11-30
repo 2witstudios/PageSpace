@@ -66,9 +66,10 @@ export async function sweepOrphanedRefs({
 
 /**
  * `sweepAbandonedModelKeys` — a model key's save records a cleanup ref (`model_key_cleanup_refs`, no foreign key)
- * before its first vault write and clears it once that write is known (ADR 0009). A ref still there past
- * `ORPHAN_GRACE_MS` (no save runs that long) belongs to a save that never finished: its write may have left material
- * with no plane metadata, which `sweepOrphanedRefs` cannot see, and its owner and account row may be gone. Unless its
+ * as the last step before its first vault write is sent, and clears it once that write is known (ADR 0009). A ref
+ * last recorded more than `ORPHAN_GRACE_MS` ago (no write in flight takes that long) belongs to a save that never
+ * finished: its write may have left material with no plane metadata, which `sweepOrphanedRefs` cannot see, and its
+ * owner and account row may be gone. Unless its
  * account row shows the key activated (credentialVersion > 0: the plane's metadata owns the material, only the ref is
  * stale), the material is deleted (the plane's delete searches the vault with or without metadata), then the row if
  * one is left, then the ref. Paged past every ref, so refs that keep failing never block the ones after them; a ref
@@ -90,7 +91,7 @@ export async function sweepAbandonedModelKeys({
   readonly store: Pick<StoreAdapter, 'delete'>;
   readonly now: () => number;
 }): Promise<{ readonly scanned: number; readonly erased: number; readonly failed: number }> {
-  const createdBefore = now() - ORPHAN_GRACE_MS;
+  const recordedBefore = now() - ORPHAN_GRACE_MS;
   let scanned = 0;
   let erased = 0;
   let failed = 0;
@@ -98,7 +99,7 @@ export async function sweepAbandonedModelKeys({
   for (;;) {
     let refs: Awaited<ReturnType<ModelKeyCleanupRepository['listDue']>>;
     try {
-      refs = await cleanupRefs.listDue({ createdBefore, after, limit: PAGE_SIZE });
+      refs = await cleanupRefs.listDue({ recordedBefore, after, limit: PAGE_SIZE });
     } catch {
       failed += 1;
       break;
@@ -110,7 +111,7 @@ export async function sweepAbandonedModelKeys({
     }
     if (refs.length < PAGE_SIZE) break;
     const last = refs[refs.length - 1]!;
-    after = { createdAt: last.createdAt, accountId: last.accountId };
+    after = { recordedAt: last.recordedAt, accountId: last.accountId };
   }
   return { scanned, erased, failed };
 

@@ -33,7 +33,7 @@ afterAll(async () => {
 async function record(accountId: string, tenantId: string, ageMs: number): Promise<void> {
   recorded.push(accountId);
   await refs.record({ accountId, tenantId, kind: 'api_key' });
-  await db.update(modelKeyCleanupRefs).set({ createdAt: new Date(Date.now() - ageMs) }).where(eq(modelKeyCleanupRefs.accountId, accountId));
+  await db.update(modelKeyCleanupRefs).set({ recordedAt: new Date(Date.now() - ageMs) }).where(eq(modelKeyCleanupRefs.accountId, accountId));
 }
 
 describe('createModelKeyCleanupRepository — against the real database', () => {
@@ -57,18 +57,26 @@ describe('createModelKeyCleanupRepository — against the real database', () => 
     });
   });
 
+  it('given a ref recorded again, should refresh its time: the grace period counts from the latest write sent', async () => {
+    const accountId = `${RUN}_again`;
+    await record(accountId, 'user:again', 3 * 3_600_000);
+    const [before] = await db.select().from(modelKeyCleanupRefs).where(eq(modelKeyCleanupRefs.accountId, accountId));
+    await refs.record({ accountId, tenantId: 'user:again', kind: 'api_key' });
+    const [after] = await db.select().from(modelKeyCleanupRefs).where(eq(modelKeyCleanupRefs.accountId, accountId));
+    expect({ refreshed: after!.recordedAt.getTime() > before!.recordedAt.getTime() + 3_000_000, rows: [after!.tenantId, after!.kind] }).toEqual({ refreshed: true, rows: ['user:again', 'api_key'] });
+  });
+
   it('given refs of several ages, should list only those due, oldest first, page past a cursor, and clear one', async () => {
     const [older, old, fresh] = [`${RUN}_older`, `${RUN}_old`, `${RUN}_fresh`];
     await record(older, 'user:a', 3 * 3_600_000);
     await record(old, 'user:b', 2 * 3_600_000);
     await record(fresh, 'user:c', 60_000);
-    await refs.record({ accountId: old, tenantId: 'user:b', kind: 'api_key' });
     const mine = new Set([older, old, fresh]);
     const cutoff = Date.now() - 3_600_000;
-    const due = (await refs.listDue({ createdBefore: cutoff, after: null, limit: 10_000 })).filter((r) => mine.has(r.accountId));
-    const pastOlder = (await refs.listDue({ createdBefore: cutoff, after: { createdAt: due[0]!.createdAt, accountId: older }, limit: 10_000 })).filter((r) => mine.has(r.accountId));
+    const due = (await refs.listDue({ recordedBefore: cutoff, after: null, limit: 10_000 })).filter((r) => mine.has(r.accountId));
+    const pastOlder = (await refs.listDue({ recordedBefore: cutoff, after: { recordedAt: due[0]!.recordedAt, accountId: older }, limit: 10_000 })).filter((r) => mine.has(r.accountId));
     await refs.clear(older);
-    const afterClear = (await refs.listDue({ createdBefore: cutoff, after: null, limit: 10_000 })).filter((r) => mine.has(r.accountId));
+    const afterClear = (await refs.listDue({ recordedBefore: cutoff, after: null, limit: 10_000 })).filter((r) => mine.has(r.accountId));
     expect({ due: due.map((r) => r.accountId), pastOlder: pastOlder.map((r) => r.accountId), afterClear: afterClear.map((r) => r.accountId) }).toEqual({
       due: [older, old],
       pastOlder: [old],

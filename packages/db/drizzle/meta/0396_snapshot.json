@@ -1,5 +1,5 @@
 {
-  "id": "039a05d7-bd35-4b63-8d11-526e03aeab44",
+  "id": "ae78b0de-7919-4bd0-88ee-51b767cd224e",
   "prevId": "0e10aec4-5df9-42e5-9794-00503cd375fd",
   "version": "7",
   "dialect": "postgresql",
@@ -29933,8 +29933,8 @@
           "primaryKey": false,
           "notNull": true
         },
-        "created_at": {
-          "name": "created_at",
+        "recorded_at": {
+          "name": "recorded_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true,
@@ -29942,11 +29942,11 @@
         }
       },
       "indexes": {
-        "model_key_cleanup_refs_created_idx": {
-          "name": "model_key_cleanup_refs_created_idx",
+        "model_key_cleanup_refs_recorded_idx": {
+          "name": "model_key_cleanup_refs_recorded_idx",
           "columns": [
             {
-              "expression": "created_at",
+              "expression": "recorded_at",
               "isExpression": false,
               "asc": true,
               "nulls": "last"

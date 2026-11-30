@@ -69,6 +69,11 @@ function harness() {
   const events: string[] = [];
   /** model_key_cleanup_refs, by account id. */
   const cleanupRefs = new Set<string>();
+  /** When each cleanup ref was last recorded, and when the put was sent (the harness clock). */
+  const recordedAt = new Map<string, number>();
+  let putSentAt: number | null = null;
+  /** How long the save stalls while it prepares its write (the bindings digest), once, on the harness clock. */
+  let stallWhilePreparingMs = 0;
   let cleanupDown = false;
   let loseLockOnRecord = false;
   const modelKeyCleanup = {
@@ -76,6 +81,7 @@ function harness() {
       if (cleanupDown) throw new Error('db down');
       events.push(`record:${accountId}`);
       cleanupRefs.add(accountId);
+      recordedAt.set(accountId, clock);
       if (loseLockOnRecord) heldLock?.abort(new Error('lock connection died'));
     },
     clear: async (accountId: string) => void cleanupRefs.delete(accountId),
@@ -150,6 +156,7 @@ function harness() {
   const plane = {
     put: async ({ ref }: { ref: { accountId: string } }) => {
       events.push(`put:${ref.accountId}`);
+      putSentAt = clock;
       const waiting = putGate;
       putGate = null;
       if (waiting !== null) await waiting.opened;
@@ -196,7 +203,12 @@ function harness() {
     consentKey: null,
     lockAccount,
     modelKeyCleanup,
-    hash: sha3,
+    // Preparing the write (the bindings digest) is where a slow process can stall between its insert and its put.
+    hash: (bytes) => {
+      clock += stallWhilePreparingMs;
+      stallWhilePreparingMs = 0;
+      return sha3(bytes);
+    },
     now: () => clock,
   });
 
@@ -214,6 +226,11 @@ function harness() {
     loseLockOnRecord: () => {
       loseLockOnRecord = true;
     },
+    stallWhilePreparing: (ms: number) => {
+      stallWhilePreparingMs = ms;
+    },
+    recordedAt,
+    putSentAt: () => putSentAt,
     holdNextPut: () => {
       putGate = gate();
       return putGate;
@@ -375,6 +392,19 @@ describe('setModelKey / removeModelKey', () => {
     h.loseLockOnRecord();
     const saved = await h.authority.setModelKey({ actor, apiKey: keyA });
     expect({ saved, events: h.events, rows: h.rows.size, refs: h.cleanupRefs.size }).toEqual({ saved: { ok: false, reason: 'conflict' }, events: ['record:acct_1'], rows: 0, refs: 0 });
+  });
+
+  it('given a save that stalls past the sweep\'s grace period before sending its write, should date its cleanup ref from when the write was sent, not from before the stall', async () => {
+    // A crash with that write in flight leaves a ref the sweep treats as young until the write can no longer land.
+    const h = harness();
+    h.stallWhilePreparing(20 * 60_000);
+    const putGate = h.holdNextPut();
+    const saving = h.authority.setModelKey({ actor, apiKey: keyA });
+    await settle();
+    const inFlight = { refs: [...h.cleanupRefs], recordedAt: h.recordedAt.get('acct_1'), putSentAt: h.putSentAt() };
+    putGate.open();
+    await saving;
+    expect({ refs: inFlight.refs, datedFromSend: inFlight.recordedAt === inFlight.putSentAt, stalled: (inFlight.putSentAt ?? 0) >= 20 * 60_000 }).toEqual({ refs: ['acct_1'], datedFromSend: true, stalled: true });
   });
 
   it('given a cleanup ref that cannot be recorded, should write nothing to the vault and keep no row', async () => {

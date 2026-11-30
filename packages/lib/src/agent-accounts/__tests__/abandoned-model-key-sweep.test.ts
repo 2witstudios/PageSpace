@@ -13,12 +13,12 @@ import { ORPHAN_GRACE_MS } from '../executor/decide-orphaned-refs';
 const NOW = 50_000_000;
 const OK: DeleteResult = { ok: true, removed: true, upstream: 'not_attempted' } as DeleteResult;
 
-const ref = (accountId: string, tenantId = 'user:u1', createdAt = 1_000): ModelKeyCleanupRef => ({ accountId, tenantId, kind: 'api_key', createdAt: new Date(createdAt) });
+const ref = (accountId: string, tenantId = 'user:u1', recordedAt = 1_000): ModelKeyCleanupRef => ({ accountId, tenantId, kind: 'api_key', recordedAt: new Date(recordedAt) });
 const accountRow = (id: string, credentialVersion: number) => ({ id, credentialVersion }) as unknown as AgentAccountRecord;
 
-type Cursor = { readonly createdAt: Date; readonly accountId: string } | null;
+type Cursor = { readonly recordedAt: Date; readonly accountId: string } | null;
 const pastCursor = (r: ModelKeyCleanupRef, after: Cursor) =>
-  after === null || r.createdAt.getTime() > after.createdAt.getTime() || (r.createdAt.getTime() === after.createdAt.getTime() && r.accountId > after.accountId);
+  after === null || r.recordedAt.getTime() > after.recordedAt.getTime() || (r.recordedAt.getTime() === after.recordedAt.getTime() && r.accountId > after.accountId);
 const onePage = (refs: ModelKeyCleanupRef[]) => async ({ after }: { after: Cursor }) => (after === null ? refs : []);
 /** The per-person lock, as `createAccountChangeLock` answers: refused while `held` names the key. */
 const lockOver = (held: Set<string>) => async <T>(key: string, fn: () => Promise<T>) => (held.has(key) ? ({ acquired: false } as const) : ({ acquired: true, result: await fn() } as const));
@@ -30,11 +30,11 @@ function world({ refs, rows = [], deleteAnswers = {}, tenants = ['user:u1'], hel
   const deleted: DeleteInput[] = [];
   const cleanupRefs = {
     // Like the real query: oldest first, after the cursor, one page at a time.
-    listDue: async (input: { createdBefore: number; after: Cursor; limit: number }) => {
+    listDue: async (input: { recordedBefore: number; after: Cursor; limit: number }) => {
       listed.push(input);
       return [...refTable.values()]
         .filter((r) => pastCursor(r, input.after))
-        .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || (a.accountId < b.accountId ? -1 : 1))
+        .sort((a, b) => a.recordedAt.getTime() - b.recordedAt.getTime() || (a.accountId < b.accountId ? -1 : 1))
         .slice(0, input.limit);
     },
     clear: async (accountId: string) => void refTable.delete(accountId),
@@ -69,7 +69,7 @@ describe('sweepAbandonedModelKeys', () => {
       refs: [...w.refTable.keys()],
     }).toEqual({
       result: { scanned: 1, erased: 1, failed: 0 },
-      listed: [{ createdBefore: NOW - ORPHAN_GRACE_MS, after: null, limit: 200 }],
+      listed: [{ recordedBefore: NOW - ORPHAN_GRACE_MS, after: null, limit: 200 }],
       deleted: [{ ref: { tenantId: 'user:u1', accountId: 'acct_1', kind: 'api_key' }, channel: 'manage', identityId: 'identity_user:u1' }],
       refs: [],
     });

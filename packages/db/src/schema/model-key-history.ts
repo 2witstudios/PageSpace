@@ -17,9 +17,10 @@ export const modelKeyManagedConversations = pgTable('model_key_managed_conversat
 
 /**
  * BYOK (ADR 0009) — where a model key's material may sit in the vault before the plane has confirmed it. A save writes
- * the row BEFORE the plane's first write and clears it once the write is known (committed, so the plane's own
- * metadata references the material; or refused, so nothing was stored). A write never confirmed leaves the row, and
- * the plane's abandoned-model-key sweep deletes the material and then the row.
+ * the row as its last step before sending the plane's first write (`recorded_at` is that moment, refreshed on every
+ * record, so the sweep's grace period counts from the latest write sent) and clears it once the write is known
+ * (committed, so the plane's own metadata references the material; or refused, so nothing was stored). A write never
+ * confirmed leaves the row, and the plane's abandoned-model-key sweep deletes the material and then the row.
  *
  * No foreign key, on purpose: the reference must outlive the account row and its owner. Deleting the person cascades
  * the account row away, and a write the plane never confirmed has no plane metadata either, so this row is then the
@@ -32,9 +33,9 @@ export const modelKeyCleanupRefs = pgTable(
     accountId: text('account_id').primaryKey(),
     tenantId: text('tenant_id').notNull(),
     kind: text('kind').notNull(),
-    createdAt: timestamp('created_at', { mode: 'date', withTimezone: true }).defaultNow().notNull(),
+    recordedAt: timestamp('recorded_at', { mode: 'date', withTimezone: true }).defaultNow().notNull(),
   },
   (table) => ({
-    createdIdx: index('model_key_cleanup_refs_created_idx').on(table.createdAt, table.accountId),
+    recordedIdx: index('model_key_cleanup_refs_recorded_idx').on(table.recordedAt, table.accountId),
   }),
 );

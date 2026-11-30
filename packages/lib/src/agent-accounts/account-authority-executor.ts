@@ -615,9 +615,12 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
       await deps.accounts.remove(row.id);
       return { ok: false, reason: 'conflict' };
     }
-    // The cleanup ref goes down BEFORE the vault write and has no foreign key: whatever this write leaves in the vault
-    // can be found and erased from it, even if the write is never confirmed and the person is deleted meanwhile.
-    // Without it, nothing is written.
+    const { scope, bindings } = planeBindingsFor({ row, boundAgentPageIds: [], hash: deps.hash });
+    // The cleanup ref goes down as the LAST step before the vault write is sent, and has no foreign key: whatever this
+    // write leaves in the vault can be found and erased from it, even if the write is never confirmed and the person
+    // is deleted meanwhile. Recorded (or refreshed) here rather than earlier, its time is when the write was sent, so a
+    // save that stalled before sending cannot age its own ref past the sweep's grace period. Without it, nothing is
+    // written.
     const recorded = await deps.modelKeyCleanup.record(refOf(row)).then(() => true, () => false);
     if (!recorded) {
       await deps.accounts.remove(row.id);
@@ -630,7 +633,6 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
       await deps.accounts.remove(row.id);
       return { ok: false, reason: 'conflict' };
     }
-    const { scope, bindings } = planeBindingsFor({ row, boundAgentPageIds: [], hash: deps.hash });
     const put = await deps.plane.put({
       ref: { tenantId, accountId: row.id, kind: 'api_key' },
       material: { kind: 'api_key', material: { value: apiKey, placement: MODEL_KEY_PLACEMENT } },
