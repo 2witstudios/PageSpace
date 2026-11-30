@@ -73,6 +73,8 @@ export const httpRequestTools = {
             // A website login is used only through browser_login; the agent learns its username, never its password.
             kind: account.kind === 'password' ? 'login' : undefined,
             username: account.kind === 'password' ? (account.loginName ?? undefined) : undefined,
+            // Whether the person has a saved sign-in browser_login will reuse (never the sign-in itself).
+            signedInUntil: account.kind === 'password' && account.signedInUntil !== null ? new Date(account.signedInUntil).toISOString() : undefined,
             sites: account.allowedOrigins.map(siteOf),
             ready: account.ready,
           })),

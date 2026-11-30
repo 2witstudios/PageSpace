@@ -79,6 +79,8 @@ export type AgentAccountRepository = {
   readonly findLiveSession: (input: { readonly loginAccountId: string; readonly userId: string; readonly now: number }) => Promise<AgentAccountRecord | null>;
   /** Every not-yet-revoked saved sign-in of a login (any person, ready or not): revoked with it. */
   readonly listLiveSessionsOfLogin: (loginAccountId: string) => Promise<readonly AgentAccountRecord[]>;
+  /** Whether ONE person has a ready, unexpired saved sign-in that unattended runs they start on this agent may reuse. */
+  readonly hasDelegatedLiveSession: (input: { readonly userId: string; readonly agentPageId: string; readonly now: number }) => Promise<boolean>;
   /** The first committed put: 0 → version. `false` when the row is gone or already provisioned. */
   readonly setCredentialVersion: (input: { readonly id: string; readonly version: number }) => Promise<boolean>;
   readonly remove: (id: string) => Promise<void>;
@@ -215,6 +217,29 @@ export function createAgentAccountRepository({ db }: { readonly db: AgentAccount
         .orderBy(desc(agentAccounts.createdAt))
         .limit(1);
       return rows[0] ?? null;
+    },
+
+    async hasDelegatedLiveSession({ userId, agentPageId, now }) {
+      const at = new Date(now);
+      const rows = await db
+        .select({ id: agentAccounts.id })
+        .from(agentAccounts)
+        .innerJoin(agentAccountDelegations, eq(agentAccountDelegations.accountId, agentAccounts.id))
+        .where(
+          and(
+            eq(agentAccounts.kind, 'session'),
+            eq(agentAccounts.sessionUserId, userId),
+            eq(agentAccounts.status, 'active'),
+            gt(agentAccounts.credentialVersion, 0),
+            gt(agentAccounts.sessionExpiresAt, at),
+            eq(agentAccountDelegations.agentPageId, agentPageId),
+            eq(agentAccountDelegations.delegatedByUserId, userId),
+            isNull(agentAccountDelegations.revokedAt),
+            gt(agentAccountDelegations.expiresAt, at),
+          ),
+        )
+        .limit(1);
+      return rows.length > 0;
     },
 
     async listLiveSessionsOfLogin(loginAccountId) {

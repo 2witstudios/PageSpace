@@ -179,7 +179,7 @@ export type BrowserLoginResult =
   | Extract<BrowserFillResult, { readonly ok: false }>
   | { readonly ok: false; readonly reason: 'plane_unavailable' };
 
-export type AccountAuthority = Pick<SavedSessions, 'saveBrowserSession' | 'requestSessionRestore' | 'signOutSession'> & {
+export type AccountAuthority = Pick<SavedSessions, 'saveBrowserSession' | 'requestSessionRestore' | 'signOutSession' | 'hasSchedulableSavedSession'> & {
   /** A website login's saved-sign-in settings. Widening (longer, reuse without asking, scheduled runs) needs step-up; any change signs everyone out. */
   readonly updateSessionPolicy: (input: { readonly actor: AccessActor; readonly accountId: string; readonly policy: SessionPolicy; readonly stepUp: StepUpProof | null }) => Promise<AccountChangeResult>;
   readonly createAccount: (input: { readonly actor: AccessActor; readonly owner: AccountOwnerTarget; readonly input: CreateAccountInput }) => Promise<CreateAccountResult>;
@@ -559,6 +559,7 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
     saveBrowserSession: sessions.saveBrowserSession,
     requestSessionRestore: sessions.requestSessionRestore,
     signOutSession: sessions.signOutSession,
+    hasSchedulableSavedSession: sessions.hasSchedulableSavedSession,
 
     async updateSessionPolicy({ actor, accountId, policy, stepUp }) {
       return serialized(accountId, actor, async (row) => {

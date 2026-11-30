@@ -48,7 +48,7 @@ export type OperateBrowser = (input: { readonly ctx: SandboxActorContext; readon
  * account use, the login sealed by the credential plane to the browser's one-time key, then typed by the
  * browser on the account's site. Resolves to the model-facing result — never the login.
  */
-export type LoginBrowser = (input: { readonly ctx: SandboxActorContext; readonly context: ToolExecutionContext; readonly accountId: string; readonly origin: string }) => Promise<BrowserLoginToolResult>;
+export type LoginBrowser = (input: { readonly ctx: SandboxActorContext; readonly context: ToolExecutionContext; readonly accountId: string; readonly origin: string; readonly usePassword?: boolean }) => Promise<BrowserLoginToolResult>;
 
 export type BrowserToolsDeps = {
   readonly resolveContext: ResolveSandboxContext;
@@ -83,6 +83,7 @@ const browserLoginInputSchema = z
   .object({
     accountId: z.string().min(1).max(64).describe('The id of the website login to use (list_accounts shows them, kind "login").'),
     origin: z.string().min(1).max(BROWSER_OPERATION_LIMITS.maxUrlLength).describe('The site to log in to, as https://host — one of the account’s sites.'),
+    usePassword: z.boolean().optional().describe('Sign in with the password even when a saved sign-in exists (for when the site signed you out). Default false.'),
   })
   .strict();
 const browserTabsInputSchema = z
@@ -252,12 +253,12 @@ export function createBrowserTools({ resolveContext, gate, operate, login }: Bro
 
     browser_login: tool({
       description:
-        "Sign the browser in to a website with one of your website logins (list_accounts shows them, kind \"login\"). First browser_navigate to the site's sign-in page; then call this with the account id and the site (https://host). The browser fills the username, password and any authenticator code itself — you never see them — but only on that site: a page on another site, or one that redirects elsewhere, is refused. Every login needs the person's approval first; if the result says approval_required, ask them to approve it, then call browser_login again. Afterwards use browser_read to check whether the site signed you in.",
+        "Sign the browser in to a website with one of your website logins (list_accounts shows them, kind \"login\"). First browser_navigate to the site's sign-in page; then call this with the account id and the site (https://host). The browser fills the username, password and any authenticator code itself — you never see them — but only on that site: a page on another site, or one that redirects elsewhere, is refused. Every login needs the person's approval first; if the result says approval_required, ask them to approve it, then call browser_login again. When the person has a saved sign-in for the login, it is reused instead of typing the password (still with their approval, unless they chose to reuse it without asking); if the site then asks you to sign in again, call browser_login with usePassword: true. Afterwards use browser_read to check whether the site signed you in.",
       inputSchema: browserLoginInputSchema,
-      execute: async ({ accountId, origin }, options) => {
+      execute: async ({ accountId, origin, usePassword }, options) => {
         const admitted = await admit('browser_login', options);
         if ('success' in admitted) return admitted;
-        return login({ ctx: admitted.ctx, context: admitted.context, accountId, origin });
+        return login({ ctx: admitted.ctx, context: admitted.context, accountId, origin, usePassword });
       },
     }),
 

@@ -1561,6 +1561,31 @@ describe.skipIf(!ADMIN_TOKEN)('adversarial: the G2 thin slice end to end (real p
     }).toEqual({ noPasskey: 'step_up_required', withPasskey: policy, afterChange: 'no_saved_session', firstRevoked: 'revoked', secondDays: 3, reused: 'sealed' });
   }, 120_000);
 
+  it('given "scheduled runs may reuse it", should let an unattended run the person started on THIS agent reuse it — never another agent, never the password', async () => {
+    const authority = authorityOver(await startPlane());
+    const owner = credentialActor(OWNER, null);
+    const { id, fill, caller: c } = await signedInLogin(authority);
+    const offeredBefore = await authority.hasSchedulableSavedSession({ actor: owner, agentPageId: PAGE_A });
+    await authority.updateSessionPolicy({ actor: owner, accountId: id, policy: { maxAgeDays: 7, reuseWithoutAsking: true, allowScheduled: true }, stepUp: { challengeId: `e2e_${randomBytes(4).toString('hex')}` } });
+    const saved = await authority.saveBrowserSession({ ...asHuman(c), loginAccountId: id, capture: captureFor(fill) });
+    if (!saved.ok) throw new Error(saved.reason);
+    const unattended = caller({ sessionId: null });
+    const { result: scheduled } = await restoreAs(authority, id, unattended);
+    seen(scheduled);
+    const otherAgent = await restoreAs(authority, id, caller({ sessionId: null, agentPageId: PAGE_B }));
+    const password = seen(await authority.requestBrowserLogin({ ...asHuman(unattended), accountId: id, origin: 'https://shop.e2e-login.example', prepareSeal: async () => workerKey().key }));
+    expect({
+      offeredBefore,
+      offeredHere: await authority.hasSchedulableSavedSession({ actor: owner, agentPageId: PAGE_A }),
+      offeredElsewhere: await authority.hasSchedulableSavedSession({ actor: owner, agentPageId: PAGE_B }),
+      offeredToEditor: await authority.hasSchedulableSavedSession({ actor: credentialActor(EDITOR, null), agentPageId: PAGE_A }),
+      scheduled: scheduled.ok ? 'sealed' : scheduled.reason,
+      otherAgent: otherAgent.result.ok ? 'sealed' : otherAgent.result.reason,
+      password: password.ok ? 'sealed' : password.reason,
+      // Neither another agent nor the password path is open to an unattended run.
+    }).toEqual({ offeredBefore: false, offeredHere: true, offeredElsewhere: false, offeredToEditor: false, scheduled: 'sealed', otherAgent: 'account_unavailable', password: 'account_unavailable' });
+  }, 120_000);
+
   it('given a new sign-in, a sign-out or the login revoked, should keep one saved sign-in per person, and end it — the plane refusing it too', async () => {
     const plane = await startPlane();
     const authority = authorityOver(plane);

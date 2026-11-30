@@ -75,6 +75,8 @@ export type SavedSessions = {
   readonly signOutSession: (input: { readonly actor: AccessActor; readonly loginAccountId: string }) => Promise<{ readonly ok: true; readonly signedOut: number } | { readonly ok: false; readonly reason: 'account_unavailable' }>;
   /** Every saved sign-in of a login, whoever's: revoked (the login was revoked, edited or detached). */
   readonly revokeSessionsOfLogin: (input: { readonly loginAccountId: string; readonly exceptId?: string; readonly userId?: string }) => Promise<number>;
+  /** Whether unattended runs this person starts on this agent may reuse a saved sign-in (exposure only: restore decides again). */
+  readonly hasSchedulableSavedSession: (input: { readonly actor: AccessActor; readonly agentPageId: string }) => Promise<boolean>;
   /** When THIS person's saved sign-in for the login stops being offered, or null. */
   readonly signedInUntil: (input: { readonly loginAccountId: string; readonly userId: string }) => Promise<number | null>;
 };
@@ -133,6 +135,8 @@ export function createSavedSessions(deps: SavedSessionDeps): SavedSessions {
 
   return {
     revokeSessionsOfLogin,
+
+    hasSchedulableSavedSession: ({ actor, agentPageId }) => deps.accounts.hasDelegatedLiveSession({ userId: actor.userId, agentPageId, now: deps.now() }),
 
     async signedInUntil({ loginAccountId, userId }) {
       const live = await deps.accounts.findLiveSession({ loginAccountId, userId, now: deps.now() });

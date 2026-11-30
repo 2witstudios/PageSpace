@@ -77,6 +77,10 @@ export function AgentAccountPermissionsDialog({
   const [allowWrites, setAllowWrites] = useState(false);
   const [busy, setBusy] = useState(false);
   const [dirty, setDirty] = useState(false);
+  const [sessionDays, setSessionDays] = useState('7');
+  const [reuseWithoutAsking, setReuseWithoutAsking] = useState(false);
+  const [allowScheduled, setAllowScheduled] = useState(false);
+  const [sessionDirty, setSessionDirty] = useState(false);
 
   // Load the stored permissions into the form whenever a fresh copy arrives and nothing is being edited.
   useEffect(() => {
@@ -90,14 +94,24 @@ export function AgentAccountPermissionsDialog({
   }, [settings, dirty]);
 
   useEffect(() => {
+    if (settings?.sessionPolicy == null || sessionDirty) return;
+    setSessionDays(String(settings.sessionPolicy.maxAgeDays));
+    setReuseWithoutAsking(settings.sessionPolicy.reuseWithoutAsking);
+    setAllowScheduled(settings.sessionPolicy.allowScheduled);
+  }, [settings, sessionDirty]);
+
+  useEffect(() => {
     const componentId = `agent-account-permissions-${mountId}`;
-    if (open && dirty) useEditingStore.getState().startEditing(componentId, 'form');
+    if (open && (dirty || sessionDirty)) useEditingStore.getState().startEditing(componentId, 'form');
     else useEditingStore.getState().endEditing(componentId);
     return () => useEditingStore.getState().endEditing(componentId);
-  }, [open, dirty, mountId]);
+  }, [open, dirty, sessionDirty, mountId]);
 
   const close = (next: boolean) => {
-    if (!next) setDirty(false);
+    if (!next) {
+      setDirty(false);
+      setSessionDirty(false);
+    }
     onOpenChange(next);
   };
 
@@ -201,6 +215,21 @@ export function AgentAccountPermissionsDialog({
     setDirty(true);
     setter(value);
   };
+  const editSession = <T,>(setter: (value: T) => void) => (value: T) => {
+    setSessionDirty(true);
+    setter(value);
+  };
+
+  /** A website login's saved sign-ins (slice 4c). Longer, or reuse without asking, asks you to confirm it is you. */
+  const saveSessionPolicy = () =>
+    run(async () => {
+      if (accountId === null) return;
+      const url = `/api/agent-accounts/${accountId}/session-policy`;
+      const body = { maxAgeDays: Number(sessionDays), reuseWithoutAsking, allowScheduled: reuseWithoutAsking && allowScheduled };
+      const result = await sendAccountChange({ accountId, method: 'POST', url, body }, (payload) => post<{ settings: AgentAccountSettings }>(url, payload));
+      if (result !== 'awaiting_email') setSessionDirty(false);
+      await applied(result, 'Saved sign-in settings saved. Anyone signed in with this login was signed out.');
+    }, 'The saved sign-in settings could not be saved.');
 
   return (
     <Dialog open={open} onOpenChange={close}>
@@ -246,7 +275,7 @@ export function AgentAccountPermissionsDialog({
             <section className="space-y-2">
               <h3 className="text-sm font-medium">Approval</h3>
               {isLoginAccount ? (
-                <p className="text-sm text-muted-foreground">Every sign-in asks you first, with a passkey. Signing in lets the agent act on the site as this account, so it is never allowed without asking.</p>
+                <p className="text-sm text-muted-foreground">Signing in with the password always asks you first, with a passkey: it lets the agent act on the site as this account, so it is never allowed without asking.</p>
               ) : (
               <RadioGroup value={autoApprove ? 'auto' : 'ask'} onValueChange={(value) => edit(setAutoApprove)(value === 'auto')} className="space-y-2">
                 <div className="flex items-start gap-2">
@@ -328,9 +357,46 @@ export function AgentAccountPermissionsDialog({
             )}
 
             {isLoginAccount ? (
-              <section className="space-y-1">
-                <h3 className="text-sm font-medium">Scheduled runs and workflows</h3>
-                <p className="text-sm text-muted-foreground">Scheduled runs cannot sign in with this login: every sign-in needs you there to approve it.</p>
+              <section className="space-y-2" aria-label="Saved sign-in">
+                <h3 className="text-sm font-medium">Saved sign-in</h3>
+                <p className="text-xs text-muted-foreground">
+                  After you approve a sign-in, the browser can keep you signed in to these sites (their cookies only, stored like the password and never shown to the agent). It is yours: only your conversations reuse it, and the agent never types the password while it lasts.
+                </p>
+                <div className="flex items-center gap-2">
+                  <Label htmlFor={`${mountId}-session-days`} className="font-normal text-sm">
+                    Keep me signed in
+                  </Label>
+                  <Select value={sessionDays} onValueChange={editSession(setSessionDays)}>
+                    <SelectTrigger id={`${mountId}-session-days`} className="w-40">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="0">Don&apos;t save it</SelectItem>
+                      <SelectItem value="1">For 1 day</SelectItem>
+                      <SelectItem value="7">For 7 days</SelectItem>
+                      <SelectItem value="30">For 30 days</SelectItem>
+                      <SelectItem value="90">For 90 days</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="flex items-start gap-2">
+                  <Checkbox id={`${mountId}-reuse`} checked={reuseWithoutAsking} disabled={sessionDays === '0'} onCheckedChange={(value) => editSession(setReuseWithoutAsking)(value === true)} className="mt-0.5" />
+                  <Label htmlFor={`${mountId}-reuse`} className="font-normal leading-snug text-sm">
+                    Reuse it without asking. Otherwise each reuse asks you in the chat (no passkey needed).
+                  </Label>
+                </div>
+                <div className="flex items-start gap-2">
+                  <Checkbox id={`${mountId}-scheduled`} checked={reuseWithoutAsking && allowScheduled} disabled={sessionDays === '0' || !reuseWithoutAsking} onCheckedChange={(value) => editSession(setAllowScheduled)(value === true)} className="mt-0.5" />
+                  <Label htmlFor={`${mountId}-scheduled`} className="font-normal leading-snug text-sm">
+                    Scheduled runs and workflows you start may reuse it. They can never type the password.
+                  </Label>
+                </div>
+                <p className="text-xs text-muted-foreground">Changing these signs everyone out of this login. Keeping it longer or reusing it without asking asks you to confirm it is you.</p>
+                <div className="flex justify-end">
+                  <Button type="button" size="sm" onClick={saveSessionPolicy} disabled={busy || !sessionDirty}>
+                    Save sign-in settings
+                  </Button>
+                </div>
               </section>
             ) : (
             <section className="space-y-2">
