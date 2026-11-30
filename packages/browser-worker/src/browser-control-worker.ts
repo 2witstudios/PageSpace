@@ -364,7 +364,9 @@ export const startBrowserControlWorker = async ({
   const viewFrame = async (): Promise<Reply> => {
     if (decideObservationRelease({ mode: mode.state, kind: 'screenshot', audience: 'human' }) === 'suppress') return { status: 403, body: { error: 'suppressed' } };
     if (driver === null) return { status: 503, body: { error: 'restarting', mode: mode.state } };
-    return { status: 200, body: { mode: mode.state, ...(await driver.frame()) } };
+    // A frame the driver will not take (a filled password shows on the page) is withheld, not an error.
+    const shown = await driver.frame().catch(() => null);
+    return shown === null ? { status: 403, body: { error: 'suppressed' } } : { status: 200, body: { mode: mode.state, ...shown } };
   };
 
   const humanInput = async (actor: ControlActor, input: HumanInput): Promise<Reply> => {

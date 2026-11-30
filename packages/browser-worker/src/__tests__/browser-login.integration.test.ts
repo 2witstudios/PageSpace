@@ -86,6 +86,16 @@ const routes = (host: string, method: string, path: string, body: string): { sta
       return { status: 200, html: page('Sign in', `${loginForm('/session')}<script>document.getElementById('p').addEventListener('focus', () => { location.href = '${evil()}/catch'; });</script>`) };
     case '/catch':
       return { status: 200, html: page('Catch', '<input id="c" autofocus>') };
+    case '/login-reveal':
+      // A sign-in page whose form stays put on submit and offers a "Show password" toggle — what a prompt-injected
+      // agent would click before taking a screenshot.
+      return {
+        status: 200,
+        html: page(
+          'Sign in',
+          `<form onsubmit="event.preventDefault()"><label for="u">Email</label><input id="u" name="email" type="email" autocomplete="username"><label for="p">Password</label><input id="p" name="password" type="password"><button type="button" onclick="var f=document.getElementById('p');f.type=f.type==='password'?'text':'password'">Show password</button><button type="button" onclick="document.getElementById('echo').textContent=document.getElementById('p').value">Copy password</button></form><p id="echo"></p>`,
+        ),
+      };
     case '/no-form':
       return { status: 200, html: page('Nothing', '<p>No form here.</p>') };
     default:
@@ -333,6 +343,37 @@ describe('browser login (real Chromium)', () => {
       should: 'have replaced the browser before forgetting any value, so no later tab or read shows the first password',
       actual: { resetOnce: outcomes.filter((outcome) => outcome === 'browser-reset').length, restarted: (await audit()).browserRestarts > restartsBefore, leaks: [first, encodeURIComponent(first), new URLSearchParams({ p: first }).toString().slice(2)].some((spelling) => text.includes(spelling)) },
       expected: { resetOnce: 1, restarted: true, leaks: false },
+    });
+  });
+
+  it('takes no picture of a password the agent reveals: a show-password toggle or a copy into the page is refused, and other screenshots are masked', async () => {
+    await navigate(`${shop()}/login-reveal`);
+    const filled = await login();
+    const refOf = async (label: RegExp) => {
+      const read = await agentOp({ kind: 'read' });
+      const line = (read.ok && read.result.kind === 'read' ? read.result.snapshot : '').split('\n').find((l) => label.test(l)) ?? '';
+      return /\[ref=([A-Za-z0-9]+)\]/.exec(line)?.[1] ?? 'missing';
+    };
+    const beforeReveal = await agentOp({ kind: 'screenshot' });
+    await agentOp({ kind: 'click', ref: await refOf(/Show password/) });
+    const afterToggle = await agentOp({ kind: 'screenshot' });
+    const readAfterToggle = await agentOp({ kind: 'read' });
+    await agentOp({ kind: 'click', ref: await refOf(/Show password/) });
+    await agentOp({ kind: 'click', ref: await refOf(/Copy password/) });
+    const afterCopy = await agentOp({ kind: 'screenshot' });
+    const frame = await command(ALICE, { type: 'view-frame' });
+    assert({
+      given: 'a filled sign-in page, a screenshot, then the agent clicking "Show password", then "Copy password"',
+      should: 'mask the first screenshot, refuse both screenshots while the password shows as text, keep it out of the read, and give the live pane no frame either',
+      actual: {
+        filled: filled.ok,
+        beforeReveal: beforeReveal.ok && beforeReveal.result.kind === 'screenshot' ? { masked: beforeReveal.result.masked } : beforeReveal,
+        afterToggle: afterToggle.ok ? 'screenshot taken' : afterToggle.refusal.reason,
+        readLeaks: leaks(readAfterToggle),
+        afterCopy: afterCopy.ok ? 'screenshot taken' : afterCopy.refusal.reason,
+        frame: frame.status,
+      },
+      expected: { filled: true, beforeReveal: { masked: true }, afterToggle: 'observation-suppressed', readLeaks: false, afterCopy: 'observation-suppressed', frame: 403 },
     });
   });
 

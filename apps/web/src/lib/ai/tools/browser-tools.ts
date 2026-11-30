@@ -237,7 +237,14 @@ export function createBrowserTools({ resolveContext, gate, operate, login }: Bro
         if (isFailure(response)) return response;
         if (!response.ok) return failure(response);
         if (response.result.kind !== 'screenshot') return { success: true };
-        return { success: true, page: response.result.page, mediaType: response.result.image.mediaType, imageBase64: response.result.image.base64 };
+        return {
+          success: true,
+          page: response.result.page,
+          mediaType: response.result.image.mediaType,
+          imageBase64: response.result.image.base64,
+          // After a sign-in in this browser, form fields and embedded frames are painted over.
+          ...(response.result.masked ? { note: 'Form fields and embedded frames are hidden in this screenshot because this browser has signed in to a site. Use browser_read to see their text.' } : {}),
+        };
       },
       toModelOutput: ({ output }) => toModelOutputForBrowserScreenshot(output),
     }),

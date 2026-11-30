@@ -52,7 +52,13 @@ export type BrowserOperationResult =
   | { readonly kind: 'click'; readonly page: PageSummary }
   | { readonly kind: 'type'; readonly page: PageSummary }
   | { readonly kind: 'read'; readonly page: PageSummary; readonly snapshot: string; readonly truncated: boolean }
-  | { readonly kind: 'screenshot'; readonly page: PageSummary; readonly image: { readonly mediaType: 'image/jpeg'; readonly base64: string } }
+  | {
+      readonly kind: 'screenshot';
+      readonly page: PageSummary;
+      readonly image: { readonly mediaType: 'image/jpeg'; readonly base64: string };
+      /** Every field, editable region and frame painted over, because this browser has typed a login. */
+      readonly masked: boolean;
+    }
   | { readonly kind: 'tabs'; readonly tabs: readonly PageSummary[]; readonly activeTabId: string | null }
   | { readonly kind: 'login'; readonly page: PageSummary; readonly filled: LoginFilled };
 
