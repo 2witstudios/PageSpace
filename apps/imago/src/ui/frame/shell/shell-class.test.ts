@@ -149,7 +149,7 @@ describe('shell frame classes', () => {
       should: 'round the sheet’s top-left, lift it off the spine, and stack the tab bar over a row that fills the rest',
       actual: [stageSheetClass, columnsRowClass],
       expected: [
-        'mt-2 flex min-w-0 flex-1 flex-col overflow-hidden rounded-tl-stage bg-background shadow-sheet',
+        'isolate mt-2 flex min-w-0 flex-1 flex-col overflow-hidden rounded-tl-stage bg-background shadow-sheet',
         'relative flex min-h-0 flex-1',
       ],
     });
@@ -233,6 +233,22 @@ describe('the rail above the panes', () => {
         panes.map((decls) => decls.has('z-index')),
       ],
       expected: [false, 'relative', '--z-index-rail', true, [false, false]],
+    });
+  });
+
+  // A pane's own layers (the floating chat composer is z-10, its scroll button
+  // z-20) would otherwise compete with the rail in the root stacking context
+  // and, coming later in the DOM, paint over the rail's avatar and More menus:
+  // the account menu opened, hidden under the composer's fade, on desktop.
+  test('the stage sheet is its own stacking context, so nothing in a pane outranks the rail', async () => {
+    const css = await compile(stageSheetClass.split(' '));
+    const sheet = declarations(css, stageSheetClass);
+
+    assert({
+      given: 'the stage sheet holding every pane beside the rail',
+      should: 'isolate its children so their z-indexes stay inside it, while the sheet itself takes no z-index',
+      actual: [sheet.get('isolation'), sheet.has('z-index')],
+      expected: ['isolate', false],
     });
   });
 });

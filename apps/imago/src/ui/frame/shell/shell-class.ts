@@ -43,10 +43,11 @@ export const shellClass = 'flex h-dvh w-full overflow-hidden bg-spine';
 
 /**
  * The stage sheet beside the spine (SPEC v3): rounded 22px at its top-left, set 8px down, the
- * tab bar on top and the columns below.
+ * tab bar on top and the columns below. `isolate` keeps every pane's own z-index (the floating
+ * chat composer, its scroll button) inside the sheet, so none can paint over the rail's menus.
  */
 export const stageSheetClass =
-  'mt-2 flex min-w-0 flex-1 flex-col overflow-hidden rounded-tl-stage bg-background shadow-sheet';
+  'isolate mt-2 flex min-w-0 flex-1 flex-col overflow-hidden rounded-tl-stage bg-background shadow-sheet';
 
 /** The row of columns under the tab bar. */
 export const columnsRowClass = 'relative flex min-h-0 flex-1';
