@@ -5,7 +5,11 @@ All notable user-facing changes to PageSpace are documented here. Format follows
 
 ## [Unreleased]
 
-- **Local Environments work on Windows.** You can now enrol and connect a Windows computer with `pagespace env enroll` and `pagespace env connect` (CLI 1.13.1), from PowerShell or Command Prompt. The setup panel no longer tells you not to enrol from Windows.
+- **Local Environments work on Windows.** You can now enrol and connect a Windows computer with `pagespace env enroll` and `pagespace env connect` (CLI 1.13.2), from PowerShell or Command Prompt. The setup panel no longer tells you not to enrol from Windows.
+- **When your own computer refuses an agent's request, the agent now says why and how to fix it.** Before, every refusal from a Local Environment read as "Command execution failed or timed out", even when your computer's policy file was the reason. Now the agent names your computer's reason (the same word as in `~/.pagespace/env-audit.jsonl`) and the line of `~/.pagespace/env-policy.json` to change: for example, that the file does not list you in `"principals"`, or that a folder is outside `"roots"`.
+  - **`.` works as a folder.** An agent can now use `.`, `./` or `./README.md` for the environment's folder and the files in it. Before, `.` was refused as a path that leaves the folder.
+  - **`pagespace env enroll` replaces a policy file that does not name you, and keeps a backup.** An old `env-policy.json` left over from an earlier setup could refuse every request from your own sessions. Enrolling now moves it to `env-policy.json.bak-<date>`, writes a new one that names you, and says so. A policy that names you is still kept as it is. Update with `npm i -g @pagespace/cli@latest` (1.13.1).
+  - **The sidebar no longer shows Running now / Recent under a local environment.** It could say nothing was running while an agent session was working there, and it pushed the agent list down. You can see what your computer is running on the environment's settings page and in Settings → Local environments.
 - **Revoking an agent account while it is still being added now leaves nothing behind.** If you revoked an API key, SSH or Google account in the moment PageSpace was storing it, the account showed as revoked but its key or tokens could stay in the credential vault. Now they are erased, and adding the account reports that it did not complete.
 - **Website logins are kept to the person who approved them.**
   - In a shared conversation, each person's turn now uses their own browser, so a site account one person signed in to is never used during someone else's turn, and nobody else can take control of that browser.
@@ -347,8 +351,8 @@ All notable user-facing changes to PageSpace are documented here. Format follows
 - **Local Environments: you can see what your computer is doing, and you can stop it (opt-in).**
   Every request PageSpace signs for a local Environment — and every one it refuses — is now
   recorded on the server under the same id the machine writes to its own audit log, so the two
-  finally join. The Environment's owner sees it live: **Running now** and **Recent** appear under
-  the Environment in the sidebar, on its settings page, and on the new account page, updating the
+  finally join. The Environment's owner sees it live: **Running now** and **Recent** appear on
+  the Environment's settings page and on the new account page, updating the
   moment a command starts and the moment it ends. **Stop** pauses the Environment without deleting
   it or revoking the machine: PageSpace signs nothing more for it, anything waiting fails at once
   with a plain reason instead of timing out, and the machine kills what it was already running and

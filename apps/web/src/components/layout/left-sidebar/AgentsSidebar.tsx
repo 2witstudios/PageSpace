@@ -21,7 +21,6 @@ import { toast } from 'sonner';
 import useSWR, { useSWRConfig, type ScopedMutator } from 'swr';
 
 import EndSessionDialog, { EndPreviousSessionsDialog } from '@/components/agents/EndSessionDialog';
-import { EnvActivityPanel } from '@/components/agents/EnvActivityPanel';
 import { RenameDialog } from '@/components/dialogs/RenameDialog';
 import { useSpawnSession } from '@/components/agents/useSpawnSession';
 import DrivePickerDialog from '@/components/agents/DrivePickerDialog';
@@ -949,7 +948,7 @@ function DriveEnvRow({
   group: EnvGroup<SessionListEntry>;
   canManage: boolean;
   isOwner: boolean;
-  /** The signed-in user — compared to a LOCAL env's `ownerId` to decide who sees the activity panel. */
+  /** The signed-in user — compared to a LOCAL env's `ownerId` to decide who may start a session in it. */
   viewerId: string | null;
   agentNamesById: Map<string, string>;
   onEnvsChanged: () => void;
@@ -1063,10 +1062,11 @@ function DriveEnvRow({
   // Only an AWAITING-ENROLLMENT local env offers a new code: once a machine
   // has enrolled the server would refuse, and offering a refusal is noise.
   const awaitingEnrollment = isLocal && group.enrolled === false;
-  // THE MACHINE'S OWNER, not the drive's ([D-6]): the live activity panel —
-  // what the agent is running on this computer right now — is shown to the
-  // user who enrolled it and to nobody else. Not `canManage`: a drive admin
-  // who did not enrol the machine can delete it but must not watch it.
+  // THE MACHINE'S OWNER, not the drive's ([D-6]): only the user who enrolled
+  // this computer may start a session on it (the "+" below). Not `canManage`:
+  // a drive admin who did not enrol the machine can delete it but must not run
+  // on it. The machine's activity (Running now / Recent) is not shown here —
+  // it lives on the environment's settings page, where there is room for it.
   const isMachineOwner = isLocal && group.enrolled === true && viewerId !== null && group.ownerId === viewerId;
   const selectedSessionId = useAgentSurfaceStore((state) => state.selectedSessionId);
   // WHERE this environment's preview pane would open: the session the user is
@@ -1163,8 +1163,6 @@ function DriveEnvRow({
       ) : (
         <div className={cn('group flex w-full items-center', rowClassName)}>{rowInner}</div>
       )}
-
-      {isMachineOwner && expanded && <EnvActivityPanel driveId={driveId} envId={group.envId} enabled compact />}
 
       <DriveEnvNameDialog
         open={renaming}
