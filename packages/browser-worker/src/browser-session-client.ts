@@ -31,7 +31,7 @@ import {
 } from './control-instruction.ts';
 import { encodeControlInstruction } from './encode-control-instruction.ts';
 import type { ComputeCharge } from '@pagespace/lib/billing/compute-charge';
-import { isFillSealKey, type FillSealKey } from '@pagespace/lib/agent-accounts/password/fill-seal';
+import { isFillSealKey, type FillSealKey, type SealedFill } from '@pagespace/lib/agent-accounts/password/fill-seal';
 
 /**
  * What `open` placed. `charge` is the payer this INTERVAL was held on, and it settles there: the
@@ -76,8 +76,14 @@ export type BrowserSessionClient<B> = {
    * then travels in a `login` operation this process cannot read.
    */
   readonly prepareFill: (input: { readonly session: BrowserSessionRef<B>; readonly agentId: string }) => Promise<FillSealKey | null>;
+  /**
+   * Ask the browser to seal its signed-in state for the site's login to the plane's capture key (slice 4c). The answer
+   * is a blob only the plane opens; null when this browser is not signed in there or could not read it. Never starts a
+   * browser: there is nothing to capture in a fresh one.
+   */
+  readonly captureSession: (input: { readonly session: BrowserSessionKey; readonly agentId: string; readonly accountId: string; readonly origin: string; readonly captureKey: { readonly keyId: string; readonly publicKey: string } }) => Promise<SealedFill | null>;
   /** A human's command through the live pane. Never provisions: there is nothing to watch until the agent starts a session. */
-  readonly human: (input: { readonly session: BrowserSessionKey; readonly userId: string; readonly command: Exclude<ControlCommand, { type: 'operation' | 'fill-key' }> }) => Promise<WorkerResponse>;
+  readonly human: (input: { readonly session: BrowserSessionKey; readonly userId: string; readonly command: Exclude<ControlCommand, { type: 'operation' | 'fill-key' | 'capture' }> }) => Promise<WorkerResponse>;
   readonly end: (session: BrowserSessionKey) => Promise<void>;
   readonly sweepIdle: () => Promise<readonly string[]>;
 };
@@ -191,6 +197,24 @@ export const createBrowserSessionClient = <B>({
     }
   };
 
+  const captureSession: BrowserSessionClient<B>['captureSession'] = async ({ session: key, agentId, accountId, origin, captureKey }) => {
+    const entry = live.get(key.sessionId);
+    const opened = entry === undefined ? null : await entry.catch(() => null);
+    if (opened === null || 'refused' in opened) return null;
+    opened.lastUsedAt = clock();
+    const response = await send(opened.session, { kind: 'agent', agentId }, { type: 'capture', accountId, origin, captureKey }).catch(() => null);
+    if (response === null || response.status !== 200) return null;
+    try {
+      const body = JSON.parse(response.body) as { readonly sealed?: unknown };
+      const sealed = body.sealed as Partial<SealedFill> | undefined;
+      return sealed !== undefined && sealed !== null && sealed.v === 1 && typeof sealed.epk === 'string' && typeof sealed.iv === 'string' && typeof sealed.ct === 'string' && typeof sealed.tag === 'string'
+        ? { v: 1, epk: sealed.epk, iv: sealed.iv, ct: sealed.ct, tag: sealed.tag }
+        : null;
+    } catch {
+      return null;
+    }
+  };
+
   const operate: BrowserSessionClient<B>['operate'] = async ({ session: ref, agentId, operation }) => {
     const opened = await ready(ref);
     if ('ok' in opened) return opened;
@@ -267,5 +291,5 @@ export const createBrowserSessionClient = <B>({
     return idle.map((key) => key.sessionId);
   };
 
-  return { operate, prepareFill, human, end, sweepIdle };
+  return { operate, prepareFill, captureSession, human, end, sweepIdle };
 };

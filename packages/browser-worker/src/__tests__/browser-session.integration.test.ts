@@ -1,0 +1,264 @@
+/**
+ * Saved sign-ins against the real thing (slice 4c): real Chromium over its pipe, the real egress proxy, real
+ * Ed25519-signed instructions and a real HTTPS site that signs people in with real cookies and localStorage.
+ *
+ * The plane's two halves are played here exactly as it plays them: a login sealed to the worker's fill key
+ * (`sealFill`); a capture the worker seals to the plane's capture key, opened (`openSessionCapture`), kept to the
+ * account's sites and re-sealed to ANOTHER worker's fill key (`sealSessionRestore`).
+ *
+ * Rows: signed in by password in one browser, saved, restored into a brand-new browser — still signed in, nothing
+ * typed; only the account's sites are captured (the cookie and storage another site set are never stored); a
+ * browser that never signed in has nothing to capture, and a person cannot ask for one; the session's tokens never
+ * reach what the agent reads; and one person's saved sign-in never goes into a browser holding another's login.
+ */
+import { afterAll, beforeAll, describe, it } from 'vitest';
+import { createServer as createHttpsServer, type Server } from 'node:https';
+import { connect, type AddressInfo } from 'node:net';
+import { execFileSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { assert } from './riteway.js';
+import { createTestSigner } from './support/control-signer.js';
+import { startBrowserControlWorker, type BrowserControlWorker } from '../browser-control-worker.js';
+import { createBrowserDriver } from '../browser-driver-client.js';
+import type { ControlActor, ControlCommand } from '../control-instruction.js';
+import type { BrowserControlResponse, BrowserOperation } from '../browser-operation.js';
+import { sealFill, type FillSealKey, type SealedFill } from '@pagespace/lib/agent-accounts/password/fill-seal';
+import { deriveCaptureKey, openSessionCapture, sealSessionRestore, type SessionCapturePayload } from '@pagespace/lib/agent-accounts/password/session-seal';
+import { filterStorageStateToSites, fromSessionMaterial, toSessionMaterial } from '@pagespace/lib/agent-accounts/password/session-state';
+
+const FAKE_PUBLIC = '93.184.216.34';
+const AGENT: ControlActor = { kind: 'agent', agentId: 'agent-page-1' };
+const ALICE_ID = 'user-alice';
+const ALICE: ControlActor = { kind: 'human', userId: ALICE_ID };
+const USERNAME = 'agent@shop.login.test';
+const PASSWORD = 'Pw canary!4be1+&q';
+const ACCOUNT = 'acctSavedSession0123456789';
+const PLANE = deriveCaptureKey(new Uint8Array(randomBytes(32)));
+
+const signer = createTestSigner();
+/** Session tokens the site handed out, by kind, so a leak of any of them is seen. */
+const issued: string[] = [];
+let site: Server;
+let sitePort = 0;
+let certDir: string;
+const workers: { readonly worker: BrowserControlWorker; readonly profileRoot: string }[] = [];
+
+const shop = () => `https://shop.login.test:${sitePort}`;
+const evil = () => `https://evil.login.test:${sitePort}`;
+const SITES = () => [`https://shop.login.test:${sitePort}`];
+const page = (title: string, body: string) => `<!doctype html><html><head><title>${title}</title></head><body>${body}</body></html>`;
+
+const cookieOf = (header: string | undefined, name: string): string | null => {
+  const match = (header ?? '').split(/;\s*/).find((part) => part.startsWith(`${name}=`));
+  return match === undefined ? null : match.slice(name.length + 1);
+};
+
+const routes = (host: string, method: string, path: string): { status: number; headers?: Record<string, string | string[]>; html?: string } => {
+  const url = new URL(path, `https://${host}`);
+  if (host === 'evil.login.test' && url.pathname === '/track') {
+    // Another site the browser passed through: its cookie and storage must never be saved with the shop's.
+    const track = `track_${randomBytes(12).toString('hex')}`;
+    issued.push(track);
+    return { status: 200, headers: { 'set-cookie': `track=${track}; Path=/; Secure; SameSite=None` }, html: page('Elsewhere', `<p>Elsewhere</p><script>localStorage.setItem('evil', '${track}')</script>`) };
+  }
+  if (method === 'POST' && url.pathname === '/session') {
+    const sid = `sid_${randomBytes(16).toString('hex')}`;
+    const csrf = `csrf_${randomBytes(16).toString('hex')}`;
+    const jwt = `jwt_${randomBytes(16).toString('hex')}`;
+    issued.push(sid, csrf, jwt);
+    return {
+      status: 200,
+      // A host-only HttpOnly session cookie, a script-readable one, and a token kept in localStorage.
+      headers: { 'set-cookie': [`sid=${sid}; Path=/; Secure; HttpOnly; SameSite=Lax`, `csrf=${csrf}; Path=/; Secure; SameSite=Lax; Max-Age=86400`] },
+      html: page('Welcome', `<p>Signed in.</p><script>localStorage.setItem('jwt', '${jwt}')</script>`),
+    };
+  }
+  switch (url.pathname) {
+    case '/login':
+      return { status: 200, html: page('Sign in', '<form method="post" action="/session"><label for="u">Email</label><input id="u" name="email" type="email" autocomplete="username"><label for="p">Password</label><input id="p" name="password" type="password"><button type="submit">Sign in</button></form>') };
+    default:
+      return { status: 404, html: page('Not found', '') };
+  }
+};
+
+const startSite = async (): Promise<void> => {
+  certDir = await mkdtemp(join(tmpdir(), 'bw-session-cert-'));
+  execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', 'key.pem', '-out', 'cert.pem', '-subj', '/CN=login.test', '-days', '1', '-addext', 'subjectAltName=DNS:shop.login.test,DNS:evil.login.test'], { cwd: certDir, stdio: 'ignore' });
+  site = createHttpsServer({ key: await readFile(join(certDir, 'key.pem')), cert: await readFile(join(certDir, 'cert.pem')) }, (req, res) => {
+    req.on('data', () => undefined);
+    req.on('end', () => {
+      const host = (req.headers.host ?? '').split(':')[0]!;
+      const url = new URL(req.url ?? '/', `https://${host}`);
+      // Signed in iff the browser sends a session cookie this site issued. A careless page: it prints what scripts
+      // can read (its script-readable cookie and its stored token) into the page.
+      if (url.pathname === '/account') {
+        const sid = cookieOf(req.headers.cookie, 'sid');
+        const signedIn = sid !== null && issued.includes(sid);
+        const html = page(signedIn ? 'Your account' : 'Sign in', `<p>${signedIn ? `Signed in as ${USERNAME}` : 'Not signed in'}</p><p id="echo"></p><script>document.getElementById('echo').textContent = document.cookie + ' ' + (localStorage.getItem('jwt') || '')</script>`);
+        res.writeHead(200, { 'content-type': 'text/html' }).end(html);
+        return;
+      }
+      const route = routes(host, req.method ?? 'GET', req.url ?? '/');
+      res.writeHead(route.status, { 'content-type': 'text/html', ...(route.headers ?? {}) }).end(route.html ?? '');
+    });
+  });
+  await new Promise<void>((done) => site.listen(0, '127.0.0.1', () => done()));
+  sitePort = (site.address() as AddressInfo).port;
+};
+
+/** A fresh browser worker: its own profile, its own Chromium — a brand-new browser context. */
+const startWorker = async (sessionId: string) => {
+  const profileRoot = await mkdtemp(join(tmpdir(), 'bw-session-'));
+  const worker = await startBrowserControlWorker({
+    sessionId,
+    controlPublicKey: signer.publicKey,
+    allowedOrigins: null,
+    listen: { host: '127.0.0.1', port: 0 },
+    profileRoot,
+    launchDriver: (options) => createBrowserDriver({ ...options, ignoreHttpsErrors: true }),
+    egress: {
+      resolve: async (host) => (host.endsWith('login.test') ? [FAKE_PUBLIC] : []),
+      dial: (address, port) => (address === FAKE_PUBLIC ? connect({ host: '127.0.0.1', port: sitePort }) : connect({ host: address, port })),
+    },
+  });
+  workers.push({ worker, profileRoot });
+  const post = async (instruction: string) => {
+    const response = await fetch(`${worker.url}/control`, { method: 'POST', body: instruction });
+    return { status: response.status, body: (await response.json()) as unknown };
+  };
+  const command = (actor: ControlActor, cmd: ControlCommand) => post(signer.instruct({ sid: sessionId, actor, command: cmd }));
+  const op = async (operation: BrowserOperation) => (await command(AGENT, { type: 'operation', operation })).body as BrowserControlResponse;
+  const fillKey = async () => (await command(AGENT, { type: 'fill-key' })).body as FillSealKey;
+  return {
+    command,
+    op,
+    navigate: (url: string) => op({ kind: 'navigate', url }),
+    read: () => op({ kind: 'read' }),
+    screenshot: () => op({ kind: 'screenshot' }),
+    login: async (forUserId = ALICE_ID) => {
+      const key = await fillKey();
+      const sealed = sealFill({ to: key, payload: { origin: shop(), allowedOrigins: SITES(), username: USERNAME, password: PASSWORD, totp: [], exp: Date.now() + 60_000, forUserId } });
+      return op({ kind: 'login', fillId: key.fillId, sealed: sealed! });
+    },
+    capture: (actor: ControlActor = AGENT) => command(actor, { type: 'capture', accountId: ACCOUNT, origin: shop(), captureKey: PLANE.key }),
+    restore: async (payload: SessionCapturePayload, forUserId = payload.forUserId) => {
+      const key = await fillKey();
+      // The plane's half: keep the account's sites, bind, and seal to this worker's one-time key.
+      const kept = filterStorageStateToSites({ state: payload.state, allowedOrigins: SITES() }).state;
+      const stored = fromSessionMaterial(toSessionMaterial({ state: kept, boundUserId: forUserId, notAfter: Date.now() + 60_000 }));
+      const sealed = sealSessionRestore({ to: key, payload: { origin: shop(), allowedOrigins: SITES(), state: stored, exp: Date.now() + 60_000, forUserId } });
+      return op({ kind: 'restore', fillId: key.fillId, sealed: sealed! });
+    },
+  };
+};
+
+/** The plane opening what a worker captured. */
+const opened = (body: unknown): SessionCapturePayload | null => {
+  const sealed = (body as { sealed?: SealedFill }).sealed;
+  return sealed === undefined ? null : openSessionCapture({ sealed, accountId: ACCOUNT, key: PLANE });
+};
+
+const leaksToken = (value: unknown) => {
+  const text = JSON.stringify(value);
+  return issued.some((token) => text.includes(token)) || text.includes(PASSWORD);
+};
+const signedInText = (response: BrowserControlResponse) => (response.ok && response.result.kind === 'read' ? response.result.snapshot.includes(`Signed in as ${USERNAME}`) : null);
+
+beforeAll(async () => {
+  await startSite();
+});
+
+afterAll(async () => {
+  for (const { worker, profileRoot } of workers) {
+    await worker.close();
+    await rm(profileRoot, { recursive: true, force: true });
+  }
+  await new Promise((done) => site?.close(done));
+  await rm(certDir, { recursive: true, force: true });
+});
+
+describe('saved sign-ins (real Chromium)', () => {
+  it('signs in once by password, saves it, and a brand-new browser restored from it is still signed in — nothing typed, no token released', async () => {
+    const first = await startWorker('bws_session_first');
+    await first.navigate(`${shop()}/login`);
+    const loggedIn = await first.login();
+    const captured = await first.capture();
+    const payload = opened(captured.body);
+    if (payload === null) throw new Error(`capture did not open: ${JSON.stringify(captured)}`);
+
+    const second = await startWorker('bws_session_second');
+    const before = await second.navigate(`${shop()}/account`);
+    const beforeRead = await second.read();
+    const restored = await second.restore(payload);
+    await second.navigate(`${shop()}/account`);
+    const afterRead = await second.read();
+    const shot = await second.screenshot();
+    assert({
+      given: 'a password login in one browser, captured, and restored into another',
+      should: 'leave the new browser signed in, keep every token out of what the agent sees, and take no picture of a page showing one',
+      actual: {
+        loggedIn: loggedIn.ok,
+        capturedFor: [payload.forUserId, payload.allowedOrigins],
+        beforeSignedIn: [before.ok, signedInText(beforeRead)],
+        restored: restored.ok && restored.result.kind === 'restore' ? new URL(restored.result.page.url).host : restored,
+        afterSignedIn: signedInText(afterRead),
+        shot: shot.ok ? 'taken' : shot.refusal.reason,
+        leaks: [captured, restored, afterRead, shot].map(leaksToken),
+      },
+      expected: {
+        loggedIn: true,
+        capturedFor: [ALICE_ID, SITES()],
+        beforeSignedIn: [true, false],
+        restored: `shop.login.test:${sitePort}`,
+        afterSignedIn: true,
+        shot: 'observation-suppressed',
+        leaks: [false, false, false, false],
+      },
+    });
+  });
+
+  it('captures only the account’s sites: the cookie and storage another site set are never in the capture', async () => {
+    const worker = await startWorker('bws_session_sites');
+    await worker.navigate(`${evil()}/track`);
+    await worker.navigate(`${shop()}/login`);
+    await worker.login();
+    const payload = opened((await worker.capture()).body);
+    const evilTokens = issued.filter((token) => token.startsWith('track_'));
+    assert({
+      given: 'a browser that visited evil.login.test (cookie + localStorage) before signing in to shop.login.test',
+      should: 'capture the shop’s cookies and storage only',
+      actual: {
+        cookieHosts: [...new Set(payload?.state.cookies.map((cookie) => cookie.domain))],
+        cookieNames: payload?.state.cookies.map((cookie) => cookie.name).sort(),
+        origins: payload?.state.origins.map((entry) => entry.origin),
+        anyEvilToken: evilTokens.some((token) => JSON.stringify(payload).includes(token)),
+      },
+      expected: { cookieHosts: ['shop.login.test'], cookieNames: ['csrf', 'sid'], origins: [shop()], anyEvilToken: false },
+    });
+  });
+
+  it('has nothing to capture in a browser that never signed in, and never captures for a person', async () => {
+    const worker = await startWorker('bws_session_none');
+    await worker.navigate(`${shop()}/account`);
+    const none = await worker.capture();
+    const byPerson = await worker.capture(ALICE);
+    // A person's capture never reaches the worker's dispatch: the instruction itself is refused (actor-not-permitted).
+    assert({ given: 'no login in this browser, then a person asking', should: 'answer 404 not-signed-in, then refuse the instruction', actual: [none.status, none.body, byPerson.status], expected: [404, { error: 'not-signed-in' }, 401] });
+  });
+
+  it('never restores one person’s saved sign-in into a browser holding another person’s login', async () => {
+    const source = await startWorker('bws_session_bob_source');
+    await source.navigate(`${shop()}/login`);
+    await source.login('user-bob');
+    const bobs = opened((await source.capture()).body);
+    if (bobs === null) throw new Error('capture failed');
+    const alices = await startWorker('bws_session_alice');
+    await alices.navigate(`${shop()}/login`);
+    await alices.login(ALICE_ID);
+    const restored = await alices.restore(bobs);
+    assert({ given: 'Bob’s saved sign-in and a browser holding Alice’s login', should: 'refuse and restore nothing', actual: restored.ok ? 'restored' : restored.refusal.reason, expected: 'credential-unavailable' });
+  });
+});

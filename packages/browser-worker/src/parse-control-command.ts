@@ -37,12 +37,12 @@ const B64U_PATTERN = /^[A-Za-z0-9_-]+$/;
 const asB64u = (value: unknown, max: number): string | null => (typeof value === 'string' && value.length > 0 && value.length <= max && B64U_PATTERN.test(value) ? value : null);
 
 /** A sealed login's shape only — whether it opens is the worker's one-time key's to say. */
-const parseSealed = (value: unknown): SealedFill | null => {
+const parseSealed = (value: unknown, maxChars: number = BROWSER_OPERATION_LIMITS.maxSealedChars): SealedFill | null => {
   const sealed = asObject(value);
   if (sealed === null || sealed.v !== 1) return null;
   const epk = asB64u(sealed.epk, 43);
   const iv = asB64u(sealed.iv, 16);
-  const ct = asB64u(sealed.ct, BROWSER_OPERATION_LIMITS.maxSealedChars);
+  const ct = asB64u(sealed.ct, maxChars);
   const tag = asB64u(sealed.tag, 22);
   return epk === null || iv === null || ct === null || tag === null ? null : { v: 1, epk, iv, ct, tag };
 };
@@ -99,6 +99,11 @@ const parseOperation = (value: unknown): BrowserOperation | null => {
       const sealed = parseSealed(operation.sealed);
       return fillId === null || sealed === null ? null : { kind: 'login', fillId, sealed };
     }
+    case 'restore': {
+      const fillId = typeof operation.fillId === 'string' && FILL_ID_PATTERN.test(operation.fillId) ? operation.fillId : null;
+      const sealed = parseSealed(operation.sealed, BROWSER_OPERATION_LIMITS.maxSealedSessionChars);
+      return fillId === null || sealed === null ? null : { kind: 'restore', fillId, sealed };
+    }
     default:
       return null;
   }
@@ -144,6 +149,14 @@ export const parseControlCommand = (value: unknown): ControlCommand | null => {
     case 'audit':
     case 'fill-key':
       return { type: command.type };
+    case 'capture': {
+      const accountId = typeof command.accountId === 'string' && FILL_ID_PATTERN.test(command.accountId) ? command.accountId : null;
+      const origin = asUrl(command.origin);
+      const key = asObject(command.captureKey);
+      const keyId = key !== null && typeof key.keyId === 'string' && key.keyId.length > 0 && key.keyId.length <= 64 ? key.keyId : null;
+      const publicKey = key === null ? null : asB64u(key.publicKey, 43);
+      return accountId === null || origin === null || keyId === null || publicKey === null || publicKey.length !== 43 ? null : { type: 'capture', accountId, origin, captureKey: { keyId, publicKey } };
+    }
     default:
       return null;
   }

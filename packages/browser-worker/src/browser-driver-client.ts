@@ -43,6 +43,8 @@ import { decideFillOrigin, type FillOriginRefusal, type FillStep } from '@pagesp
 import { codeAt, type TotpCode } from '@pagespace/lib/agent-accounts/password/totp';
 import { fillKnownValues } from '@pagespace/lib/agent-accounts/password/redact-fill-secrets';
 import type { HumanInput } from './control-instruction.ts';
+import { sessionKnownValues, type BrowserStorageState } from '@pagespace/lib/agent-accounts/password/session-state';
+import { readSiteState, writeSiteState } from './browser-site-state.ts';
 
 export type BrowserDriverOptions = {
   readonly profileDir: string;
@@ -68,9 +70,16 @@ export type LoginFill = {
   readonly clock: () => number;
 };
 
+/** An opened saved sign-in, for the one `restore` operation it was sealed for. */
+export type SessionRestore = { readonly origin: string; readonly allowedOrigins: readonly string[]; readonly state: BrowserStorageState };
+
 export type BrowserDriver = {
   readonly run: (operation: BrowserOperation) => Promise<BrowserControlResponse>;
   readonly login: (fill: LoginFill) => Promise<BrowserControlResponse>;
+  /** Put a saved sign-in into this context (its sites only), then open its site. */
+  readonly restoreSession: (restore: SessionRestore) => Promise<BrowserControlResponse>;
+  /** This context's signed-in state for these sites only; null when it cannot be read. */
+  readonly captureSiteState: (allowedOrigins: readonly string[]) => Promise<BrowserStorageState | null>;
   readonly frame: () => Promise<BrowserFrame>;
   readonly humanInput: (input: HumanInput) => Promise<void>;
   readonly close: () => Promise<void>;
@@ -300,6 +309,9 @@ export const createBrowserDriver = async ({
         case 'login':
           // Only an opened login is typed, through `login` below; a sealed one never reaches the page.
           return refused('credential-unavailable', 'A login must be opened by the worker first.');
+        case 'restore':
+          // Only an opened saved sign-in is restored, through `restoreSession` below.
+          return refused('credential-unavailable', 'A saved sign-in must be opened by the worker first.');
       }
     } catch (error) {
       return refused('operation-failed', errorText(error));
@@ -464,6 +476,30 @@ export const createBrowserDriver = async ({
     }
   };
 
+  const restoreSession = async (restore: SessionRestore): Promise<BrowserControlResponse> => {
+    // Its tokens are masked from every picture, and refused while one shows as text, from now on.
+    typedValues.push(...sessionKnownValues(restore.state));
+    try {
+      await writeSiteState({ context, state: restore.state, allowedOrigins: restore.allowedOrigins });
+    } catch {
+      // Never the error's text: it may quote what was being set.
+      return refused('operation-failed', 'The saved sign-in could not be restored.');
+    }
+    const page = await activePage();
+    const failure = await navigate(page, restore.origin);
+    return failure ?? ok({ kind: 'restore', page: await summarize(page) });
+  };
+
+  const captureSiteState = async (allowedOrigins: readonly string[]): Promise<BrowserStorageState | null> => {
+    try {
+      const state = await readSiteState({ context, allowedOrigins });
+      typedValues.push(...sessionKnownValues(state));
+      return state;
+    } catch {
+      return null;
+    }
+  };
+
   const frame = async (): Promise<BrowserFrame> => {
     const page = await activePage();
     // The live pane is masked the same way; while a filled value shows as text it gets no picture at all.
@@ -493,5 +529,5 @@ export const createBrowserDriver = async ({
     await rm(profileDir, { recursive: true, force: true });
   };
 
-  return { run, login, frame, humanInput, close };
+  return { run, login, restoreSession, captureSiteState, frame, humanInput, close };
 };

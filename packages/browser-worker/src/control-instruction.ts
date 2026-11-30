@@ -56,7 +56,13 @@ export type ControlCommand =
   | { readonly type: 'human-input'; readonly input: HumanInput }
   | { readonly type: 'audit' }
   /** A one-time X25519 key for ONE website login (slice 4): answered `{ fillId, publicKey }`; the private half never leaves. */
-  | { readonly type: 'fill-key' };
+  | { readonly type: 'fill-key' }
+  /**
+   * Seal this browser's signed-in state for a login's sites to the PLANE's capture key (slice 4c), for the saved
+   * sign-in `accountId`. Answered `{ sealed }` — only the plane can open it. Only after a login (or a restore) on
+   * that site in this browser; the sites and the person are the ones the PLANE sealed into that login.
+   */
+  | { readonly type: 'capture'; readonly accountId: string; readonly origin: string; readonly captureKey: { readonly keyId: string; readonly publicKey: string } };
 
 export type ControlCommandType = ControlCommand['type'];
 

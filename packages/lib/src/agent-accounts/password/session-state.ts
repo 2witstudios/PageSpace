@@ -34,8 +34,12 @@ export type BrowserStorageState = {
 
 export type SessionMaterial = SecretMaterialByKind['session'];
 
-/** A saved session larger than this is not a sign-in, and would not fit a control instruction once sealed. */
-export const MAX_SESSION_STATE_BYTES = 128 * 1024;
+/**
+ * A saved session larger than this is not a sign-in (a real one is a few KiB). The bound is what still fits one browser
+ * control instruction once sealed: base64url (4/3) of the state, its envelope, then base64url again on the wire — about
+ * 98 KiB, under the 128 KiB instruction cap.
+ */
+export const MAX_SESSION_STATE_BYTES = 48 * 1024;
 const MAX_COOKIES = 300;
 
 const hostsOf = (allowedOrigins: readonly string[]): readonly string[] =>
@@ -148,6 +152,19 @@ export function mergeStorageState({ current, restored, allowedOrigins }: { reado
     return origin === null || !allowedOrigins.includes(origin);
   });
   return { cookies: [...kept, ...restored.cookies], origins: [...keptOrigins, ...restored.origins] };
+}
+
+/** Playwright's `setStorageState` argument (its own, mutable, shape): a copy, so nothing it does reaches the caller's state. */
+export type WritableStorageState = {
+  cookies: { name: string; value: string; domain: string; path: string; expires: number; httpOnly: boolean; secure: boolean; sameSite: 'Strict' | 'Lax' | 'None' }[];
+  origins: { origin: string; localStorage: { name: string; value: string }[] }[];
+};
+
+export function toWritableStorageState(state: BrowserStorageState): WritableStorageState {
+  return {
+    cookies: state.cookies.map((cookie) => ({ ...cookie })),
+    origins: state.origins.map((entry) => ({ origin: entry.origin, localStorage: entry.localStorage.map((item) => ({ ...item })) })),
+  };
 }
 
 /** Below this a cookie or storage value is not a token: scrubbing `true` or `en` would shred ordinary text. */

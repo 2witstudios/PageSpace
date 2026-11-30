@@ -86,6 +86,37 @@ describe('parseControlCommand', () => {
     });
   });
 
+  it('parses a sealed saved sign-in and a capture command, and nothing that rides along', () => {
+    const sealed = { v: 1, epk: 'A'.repeat(43), iv: 'B'.repeat(16), ct: 'C'.repeat(40_000), tag: 'D'.repeat(22) };
+    const captureKey = { keyId: 'ck_0123456789abcdef', publicKey: 'E'.repeat(43) };
+    assert({
+      given: 'a restore carrying a session-sized sealed blob and extras, and a capture with an extra state field',
+      should: 'keep exactly the declared fields (a capture never carries state in)',
+      actual: [
+        parseControlCommand({ type: 'operation', operation: { kind: 'restore', fillId: 'fill_id_0123456789', sealed: { ...sealed, extra: 'x' }, cookies: [] } }),
+        parseControlCommand({ type: 'capture', accountId: 'acct0123456789abcdef', origin: 'https://shop.example', captureKey: { ...captureKey, privateKey: 'x' }, state: { cookies: [] } }),
+      ],
+      expected: [
+        { type: 'operation', operation: { kind: 'restore', fillId: 'fill_id_0123456789', sealed } },
+        { type: 'capture', accountId: 'acct0123456789abcdef', origin: 'https://shop.example', captureKey },
+      ],
+    });
+  });
+
+  it('refuses a restore or capture that is not well formed', () => {
+    const sealed = { v: 1, epk: 'A'.repeat(43), iv: 'B'.repeat(16), ct: 'C'.repeat(200), tag: 'D'.repeat(22) };
+    const captureKey = { keyId: 'ck_0123456789abcdef', publicKey: 'E'.repeat(43) };
+    const refused = [
+      { type: 'operation', operation: { kind: 'restore', fillId: 'short', sealed } },
+      { type: 'operation', operation: { kind: 'restore', fillId: 'fill_id_0123456789', sealed: { ...sealed, ct: 'C'.repeat(BROWSER_OPERATION_LIMITS.maxSealedSessionChars + 1) } } },
+      { type: 'capture', accountId: 'short', origin: 'https://shop.example', captureKey },
+      { type: 'capture', accountId: 'acct0123456789abcdef', captureKey },
+      { type: 'capture', accountId: 'acct0123456789abcdef', origin: 'https://shop.example', captureKey: { ...captureKey, publicKey: 'E'.repeat(42) } },
+      { type: 'capture', accountId: 'acct0123456789abcdef', origin: 'https://shop.example', captureKey: { publicKey: captureKey.publicKey } },
+    ];
+    assert({ given: 'malformed restores and captures', should: 'refuse each', actual: refused.map((command) => parseControlCommand(command)), expected: refused.map(() => null) });
+  });
+
   it('refuses anything that is not a typed command', () => {
     const tooLongUrl = `https://example.com/${'a'.repeat(BROWSER_OPERATION_LIMITS.maxUrlLength)}`;
     const refused = [
