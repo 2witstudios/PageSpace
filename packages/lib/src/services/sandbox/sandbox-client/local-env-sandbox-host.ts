@@ -49,6 +49,34 @@ import type { MachineResultFrame } from '../../../env-bridge/machine-signatures'
 import type { UnsignedGrantFrame } from '../../../env-bridge/grant-args';
 import { MAX_FS_WRITE_FILES } from '../../../env-bridge/frame-codec';
 import type { RunCommandArgs, SandboxRunResult, WriteFileEntry } from './types';
+import { SANDBOX_ROOT } from '../sandbox-paths';
+
+/**
+ * A sandbox path, as the person's machine must receive it.
+ *
+ * The tool runners confine every path to the CLOUD sandbox's root
+ * (`SANDBOX_ROOT = '/workspace'`), so a local env was handed `/workspace/...`
+ * paths and a `/workspace` cwd on every call. That folder does not exist on the
+ * person's computer, and the daemon confines every path to the roots in ITS
+ * policy file (`confinePath`), so every command and file operation was
+ * refused as outside the root. The machine's roots never leave the machine,
+ * and they should not have to: the daemon resolves a RELATIVE path against its
+ * primary root. So the sandbox-root prefix is dropped here, at the one place
+ * that knows the target is a local machine, and what is left is relative to
+ * the folder the owner chose. Confinement is unchanged — the daemon still
+ * decides, against its own roots, before anything runs.
+ */
+export function toMachinePath(path: string): string {
+  if (path === SANDBOX_ROOT) return '.';
+  if (path.startsWith(`${SANDBOX_ROOT}/`)) return path.slice(SANDBOX_ROOT.length + 1) || '.';
+  return path;
+}
+
+/** The cwd a machine receives: none for the sandbox root itself, so the daemon uses its own primary root. */
+function toMachineCwd(cwd: string | undefined): string | undefined {
+  if (cwd === undefined || cwd === SANDBOX_ROOT) return undefined;
+  return toMachinePath(cwd);
+}
 
 /**
  * The socket, as this host needs it: send one granted request and resolve with
@@ -196,11 +224,12 @@ function buildHandle({ transport, envId }: { transport: BridgeTransport; envId: 
     egressPolicyToken: undefined,
 
     async exec(args: RunCommandArgs): Promise<SandboxRunResult> {
+      const cwd = toMachineCwd(args.cwd);
       const frame: UnsignedGrantFrame = {
         type: 'grant_exec',
         cmd: args.cmd,
         ...(args.args !== undefined && { args: args.args }),
-        ...(args.cwd !== undefined && { cwd: args.cwd }),
+        ...(cwd !== undefined && { cwd }),
         ...(args.env !== undefined && { env: args.env }),
         ...(args.timeoutMs !== undefined && { timeoutMs: args.timeoutMs }),
         ...(args.maxBytes !== undefined && { maxBytes: args.maxBytes }),
@@ -224,7 +253,7 @@ function buildHandle({ transport, envId }: { transport: BridgeTransport; envId: 
       const frame: UnsignedGrantFrame = {
         type: 'grant_fs_write',
         files: files.map((file) => ({
-          path: file.path,
+          path: toMachinePath(file.path),
           contentB64: Buffer.from(typeof file.content === 'string' ? Buffer.from(file.content, 'utf8') : file.content).toString('base64'),
           ...(file.mode !== undefined && { mode: file.mode }),
         })),
@@ -237,7 +266,7 @@ function buildHandle({ transport, envId }: { transport: BridgeTransport; envId: 
     },
 
     async readFile(args: { path: string }): Promise<Buffer | null> {
-      const frame: UnsignedGrantFrame = { type: 'grant_fs_read', paths: [args.path] };
+      const frame: UnsignedGrantFrame = { type: 'grant_fs_read', paths: [toMachinePath(args.path)] };
       const result = expectFrame(envId, await transport.sendGrant({ envId, frame }), 'fs_read_result');
       // `found: false` is the seam's documented null (a missing file), not a
       // failure — same shape the Sprite host answers with.

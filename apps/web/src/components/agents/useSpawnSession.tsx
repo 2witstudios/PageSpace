@@ -293,10 +293,15 @@ export function useSpawnSession(agentsByDrive: DriveWithAgents[], onSpawned?: ()
     mutate: retryPaletteEnvs,
   } = useDriveEnvs(envsDriveId);
 
-  const paletteAgents = useMemo(
-    () => (spawnTarget ? (agentsByDrive.find((entry) => entry.driveId === spawnTarget.driveId)?.agents ?? []) : []),
-    [agentsByDrive, spawnTarget],
-  );
+  const paletteAgents = useMemo(() => {
+    if (!spawnTarget) return [];
+    const agents = agentsByDrive.find((entry) => entry.driveId === spawnTarget.driveId)?.agents ?? [];
+    // Opened from an ENVIRONMENT's row: the session will run there, and an
+    // agent with its sandbox switched off has no tool to run anything with —
+    // a session that cannot touch the place it was started in. Only agents
+    // that can are offered (the Global Assistant and Shell always can).
+    return spawnTarget.envId != null ? agents.filter((agent) => agent.sandboxEnabled === true) : agents;
+  }, [agentsByDrive, spawnTarget]);
 
   // Server-resolved per-drive: the drive OWNER's tier, not the requester's —
   // same rule the in-session PanePicker's `canRunSandbox` follows. Defaults
@@ -514,7 +519,7 @@ function SpawnSessionPalette({
   open,
   driveName,
   agents,
-  envs,
+  envs: allEnvs,
   envsLoading,
   envsError,
   envsErrorSkipsStep,
@@ -605,10 +610,11 @@ function SpawnSessionPalette({
   // be refused (a name already taken) and hold its text while the session name
   // below is still blank, and neither must ever prefill the other.
   const [envName, setEnvName] = useState('');
-  // The substrate choice and the machine label, reset with the step like the
-  // name. Cloud is the default every time; nothing remembers "local".
+  // The substrate choice, reset with the step like the name. Cloud is the
+  // default every time; nothing remembers "local". A local env has ONE name:
+  // it is sent as the machine's label too, because to the person they are the
+  // same thing and asking twice read as two different questions.
   const [envSubstrate, setEnvSubstrate] = useState<'sprite' | 'local'>('sprite');
-  const [envLabel, setEnvLabel] = useState('');
   // The SERVER policy for a local env (GA wave 1: PageSpace's say in what may
   // run on the machine, written at mint). Files in by default; commands OFF
   // behind their own toggle, because `exec` runs as the owner with no sandbox
@@ -665,7 +671,6 @@ function SpawnSessionPalette({
     if (newEnvFrom === null) return;
     setEnvName('');
     setEnvSubstrate('sprite');
-    setEnvLabel('');
     // EVERY policy toggle too (Codex P1 on #2582): a create step that opened
     // with "Run commands" still on from the last one would hand the next
     // machine command execution silently — the one default that must never
@@ -713,6 +718,13 @@ function SpawnSessionPalette({
   // `'enrollment'` pre-empts even that: it is the one-time code of a local env
   // that was just created, and it is shown wherever the flow is — or is not,
   // since a create can land after the palette closed.
+  // A LOCAL environment is somebody's computer, reachable only through the
+  // sandbox tools: an agent with its sandbox off is never offered one (the
+  // spawn route refuses the bind too). Cloud environments stay listed — they
+  // are where a session nobody chose a place for already goes.
+  const pickedAgentLacksSandbox =
+    pick?.kind === 'agent' && agents.find((agent) => agent.id === pick.agentPageId)?.sandboxEnabled !== true;
+  const envs = pickedAgentLacksSandbox ? allEnvs.filter((env) => env.substrate !== 'local') : allEnvs;
   const step: 'target' | 'pending' | 'error' | 'env' | 'name' | 'new-env' | 'enrollment' =
     enrollment !== null
       ? 'enrollment'
@@ -810,12 +822,10 @@ function SpawnSessionPalette({
           onSubmit={(event) => {
             event.preventDefault();
             const trimmed = envName.trim();
-            const trimmedLabel = envLabel.trim();
             if (!trimmed || creatingEnv) return;
             // Local only when it was OFFERED: a stale 'local' can never reach
             // the request if the option is not on screen.
             const local = canCreateLocalEnv && envSubstrate === 'local';
-            if (local && !trimmedLabel) return;
             const attempt = createAttempt.current;
             setCreatingEnv(true);
             // Order is the op order the contract shows; only what is ticked is sent.
@@ -825,7 +835,7 @@ function SpawnSessionPalette({
               ...(allowExec ? (['exec'] as const) : []),
             ];
             void onCreateEnv(
-              local ? { name: trimmed, substrate: 'local', label: trimmedLabel, serverPolicy: { ops, checkpoint: false } } : { name: trimmed, substrate: 'sprite' },
+              local ? { name: trimmed, substrate: 'local', label: trimmed, serverPolicy: { ops, checkpoint: false } } : { name: trimmed, substrate: 'sprite' },
             ).finally(() => {
               // Only the attempt still on screen may re-enable the form. An
               // older one landing must leave the current request's POST looking
@@ -839,8 +849,9 @@ function SpawnSessionPalette({
             aria-label="Environment name"
             value={envName}
             onChange={(event) => setEnvName(event.target.value)}
-            maxLength={MAX_DRIVE_ENV_NAME_LENGTH}
-            placeholder="dev"
+            // The name doubles as a local env's machine label, so it must fit both.
+            maxLength={Math.min(MAX_DRIVE_ENV_NAME_LENGTH, MAX_DRIVE_ENV_LABEL_LENGTH)}
+            placeholder={canCreateLocalEnv && envSubstrate === 'local' ? 'my-laptop' : 'dev'}
             disabled={creatingEnv}
             className="flex h-10 w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm outline-hidden placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50"
           />
@@ -884,14 +895,6 @@ function SpawnSessionPalette({
               </label>
               {envSubstrate === 'local' && (
                 <>
-                  <input
-                    aria-label="Machine label"
-                    value={envLabel}
-                    onChange={(event) => setEnvLabel(event.target.value)}
-                    maxLength={MAX_DRIVE_ENV_LABEL_LENGTH}
-                    placeholder="Machine label, e.g. my-laptop"
-                    className="flex h-10 w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm outline-hidden placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50"
-                  />
                   {/* What PageSpace may ask this machine to do — the server
                       policy, chosen here and enforced when a grant is signed.
                       Files are the safe default (blast radius = the roots in
@@ -926,7 +929,7 @@ function SpawnSessionPalette({
             <button
               type="submit"
               className="rounded-md border border-input px-3 py-1.5 text-sm hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50"
-              disabled={creatingEnv || envName.trim().length === 0 || (canCreateLocalEnv && envSubstrate === 'local' && envLabel.trim().length === 0)}
+              disabled={creatingEnv || envName.trim().length === 0}
             >
               {creatingEnv ? 'Creating…' : 'Create environment'}
             </button>
@@ -1028,7 +1031,7 @@ function SpawnSessionPalette({
                     <Boxes className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
                   )}
                   <span className="truncate">in {env.name}</span>
-                  {env.substrate === 'local' && (
+                  {env.substrate === 'local' && env.label !== env.name && (
                     <span className="ml-auto shrink-0 truncate text-xs text-muted-foreground">on {env.label}</span>
                   )}
                 </CommandItem>
