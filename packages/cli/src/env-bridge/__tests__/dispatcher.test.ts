@@ -1195,6 +1195,21 @@ describe('dispatcher on Windows (F): wire paths into bridge form BEFORE the core
     expect(vi.mocked(h.fsRunner.read).mock.calls[0]![0].paths).toEqual([`${WIN_ROOT}/src/a.ts`]);
   });
 
+  it('Windows names are case-insensitive: a path spelled in another case than the declared root still confines (no false refusal) — CodeRabbit on #3057', async () => {
+    const h = winHarness();
+    await h.dispatcher.handle(execFrame({ cwd: 'c:\\users\\ME\\PROJ\\src' }));
+    expect(h.spawnRun.mock.calls[0]![0].cwd).toBe(`${WIN_ROOT}/src`);
+    const read = await h.dispatcher.handle(signedGrant({ type: 'grant_fs_read', paths: ['C:/USERS/me/proj/src/a.ts'] }));
+    expect(read).toMatchObject({ frame: { type: 'fs_read_result', found: true } });
+  });
+
+  it('case folding respects the root BOUNDARY: a sibling directory sharing the root as a prefix is still outside', async () => {
+    const h = winHarness();
+    const result = await h.dispatcher.handle(signedGrant({ type: 'grant_fs_read', paths: ['C:\\Users\\me\\PROJ2\\a.ts'] }));
+    expect(result).toMatchObject({ frame: { type: 'grant_denied', reason: 'path_denied' } });
+    expect(h.fsRunner.read).not.toHaveBeenCalled();
+  });
+
   it('a backslash `..` is SEEN by the core and refused (path_denied) — the runner is never reached', async () => {
     const h = winHarness();
     const result = await h.dispatcher.handle(signedGrant({ type: 'grant_fs_read', paths: ['src\\..\\..\\secret'] }));

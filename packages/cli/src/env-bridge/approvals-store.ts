@@ -129,6 +129,15 @@ export function createApprovalsStore(deps: ApprovalsStoreDeps): ApprovalsStore {
     }
     try {
       await deps.write(deps.path, serializeApprovalsFile(next));
+      // A file that did not exist was never checked: re-read it under the
+      // trust rules. One they refuse (on Windows, a path outside the profile)
+      // will contribute nothing at the next decision, so the rows must stay
+      // in this process instead of vanishing (CodeRabbit on #3057).
+      const written = load();
+      if (written.reason !== null && written.reason !== 'missing') {
+        log(`wrote ${deps.path}, but it is refused when read back (${written.reason}); the approval is kept for this process only`);
+        return false;
+      }
       return true;
     } catch (error) {
       log(`could not write ${deps.path}: ${error instanceof Error ? error.message : String(error)}; the approval is kept for this process only`);

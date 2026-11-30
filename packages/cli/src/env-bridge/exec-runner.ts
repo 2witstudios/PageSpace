@@ -77,7 +77,20 @@ export interface ExecRunnerDeps {
   /** Signal a whole process group (POSIX) / end a whole process tree (Windows). */
   readonly killGroup: (pid: number, signal: NodeJS.Signals) => void;
   readonly resolver: CommandResolverDeps;
+  /** How long a killed run may take to `close` before it is completed anyway; defaults to `KILL_GRACE_MS`. */
+  readonly killGraceMs?: number;
 }
+
+/**
+ * After a timeout or Stop kill, how long the runner waits for the child's
+ * `close` before completing the run anyway. `close` waits for the PIPES, and
+ * a descendant that inherited them and outlived the kill — on Windows, one
+ * whose parent exited before `taskkill /T` walked the tree; on POSIX, one
+ * that left the process group — holds them open for as long as it lives.
+ * The run must not wait on that (CodeRabbit on #3057): the pipes are
+ * destroyed, the output read so far is returned, `timedOut` stays set.
+ */
+export const KILL_GRACE_MS = 2_000;
 
 export interface ExecOutcome {
   readonly exitCode: number;
@@ -200,7 +213,9 @@ function collect(stream: Readable | null, budget: { remaining: number; truncated
 }
 
 export function createExecRunner(deps: ExecRunnerDeps): ExecRunner {
-  const live = new Set<number>();
+  /** Live pid → what to do once it has been killed (arm the grace timer of its run). */
+  const live = new Map<number, () => void>();
+  const graceMs = deps.killGraceMs ?? KILL_GRACE_MS;
 
   const kill = (pid: number) => {
     try {
@@ -208,13 +223,14 @@ export function createExecRunner(deps: ExecRunnerDeps): ExecRunner {
     } catch {
       // Already gone (ESRCH) — nothing to do.
     }
+    live.get(pid)?.();
   };
 
   return {
     liveCount: () => live.size,
     killAll() {
       let killed = 0;
-      for (const pid of live) {
+      for (const pid of [...live.keys()]) {
         kill(pid);
         killed += 1;
       }
@@ -240,7 +256,13 @@ export function createExecRunner(deps: ExecRunnerDeps): ExecRunner {
         ? deps.spawn(system32(deps.resolver.env, 'cmd.exe'), windowsBatchCommandLine(command, request.args ?? []), { ...base, windowsVerbatimArguments: true })
         : deps.spawn(command, request.args ?? [], base);
       const pid = child.pid;
-      if (pid !== undefined) live.add(pid);
+      let forceClose: () => void = () => undefined;
+      let graceTimer: ReturnType<typeof setTimeout> | undefined;
+      // Once killed, the run completes within the grace period whether or not the pipes ever close.
+      const afterKill = () => {
+        if (graceTimer === undefined) graceTimer = setTimeout(() => forceClose(), graceMs);
+      };
+      if (pid !== undefined) live.set(pid, afterKill);
 
       const budget = { remaining: request.maxBytes, truncated: false };
       let timedOut = false;
@@ -259,6 +281,11 @@ export function createExecRunner(deps: ExecRunnerDeps): ExecRunner {
           resolve({ code: null, signal: null, error });
         });
         child.on('close', (code, signal) => resolve({ code, signal, error: null }));
+        forceClose = () => {
+          child.stdout?.destroy();
+          child.stderr?.destroy();
+          resolve({ code: null, signal: 'SIGKILL', error: null });
+        };
       });
 
       try {
@@ -270,6 +297,7 @@ export function createExecRunner(deps: ExecRunnerDeps): ExecRunner {
         return { exitCode: exitCodeOf(result.code, result.signal), stdout: out, stderr: err, truncated: budget.truncated, timedOut };
       } finally {
         clearTimeout(timer);
+        if (graceTimer !== undefined) clearTimeout(graceTimer);
         if (pid !== undefined) live.delete(pid);
       }
     },

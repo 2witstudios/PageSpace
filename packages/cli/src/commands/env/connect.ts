@@ -52,7 +52,7 @@ import { createFsRunner, type FsRunner } from '../../env-bridge/fs-runner.js';
 import { createDaemonNonceStore } from '../../env-bridge/nonce-store.js';
 import { createPathProbe, createStatMode } from '../../env-bridge/path-probe.js';
 import { platformPaths } from '../../env-bridge/platform-paths.js';
-import { defaultPolicyPath, describePolicyRefusal, loadMachinePolicy, openPolicyFile, type OpenedPolicyFile, describePolicyWarnings } from '../../env-bridge/policy.js';
+import { defaultPolicyPath, describePolicyRefusal, loadMachinePolicy, openPolicyFile, type FileIdentity, type OpenedPolicyFile, describePolicyWarnings } from '../../env-bridge/policy.js';
 import { signHello } from '../../env-bridge/result-signer.js';
 import { mintBridgeToken } from '../../env-bridge/token.js';
 import { assertSecureHost, bridgeSocketUrl } from '../../env-bridge/secure-host.js';
@@ -114,6 +114,8 @@ export interface EnvConnectHandlerDeps {
   readonly openPolicy: (path: string) => OpenedPolicyFile | null;
   /** Windows: resolve junctions and links in the policy/approvals path before trusting its location; defaults to `realpathSync.native`. */
   readonly realpathNative?: (path: string) => string;
+  /** Windows: the identity of the file at a resolved path, compared with the one the policy/approvals descriptor read; defaults to `statSync(…, { bigint: true })`. */
+  readonly fileIdentityOf?: (path: string) => FileIdentity;
   readonly appendAuditLine: (path: string, line: string) => Promise<void>;
   readonly pidFile: PidFileStore;
   /** Windows only: where `env disconnect` asks this daemon to stop (see `StopRequest`). */
@@ -203,7 +205,13 @@ export function createEnvConnectHandler(deps: EnvConnectHandlerDeps): CommandHan
 
     // Policy: loaded once; its absence is a running daemon that denies everything.
     const policyPath = defaultPolicyPath(ctx.env, deps.homedir);
-    const trust = { uid: deps.uid, platform: deps.platform, homedir: deps.homedir, ...(deps.realpathNative !== undefined && { realpath: deps.realpathNative }) };
+    const trust = {
+      uid: deps.uid,
+      platform: deps.platform,
+      homedir: deps.homedir,
+      ...(deps.realpathNative !== undefined && { realpath: deps.realpathNative }),
+      ...(deps.fileIdentityOf !== undefined && { identityOf: deps.fileIdentityOf }),
+    };
     const loaded = loadMachinePolicy({ path: policyPath, ...trust, open: deps.openPolicy });
     if (loaded.policy === null) {
       ctx.stderr.write(`${describePolicyRefusal(loaded.reason ?? 'missing', policyPath)}\n`);
@@ -359,6 +367,12 @@ export function createEnvConnectHandler(deps: EnvConnectHandlerDeps): CommandHan
       });
       return inFlightPidWrite;
     };
+    // Windows: a stop request left for an EARLIER daemon is cleared BEFORE
+    // this daemon's pid record is published — after it, an `env disconnect`
+    // that read the new record could have its fresh request deleted here
+    // (CodeRabbit on #3057). Requests arriving later are matched by startedAt.
+    const stopPath = stopFilePath(deps.homedir, enrollmentId);
+    if (deps.platform === 'win32') await deps.stopFile.remove(stopPath).catch(() => undefined);
     await writePid();
     // Refresh the record so its age proves the daemon is still alive (a crashed
     // daemon's file goes stale and env disconnect refuses to signal its pid).
@@ -368,10 +382,8 @@ export function createEnvConnectHandler(deps: EnvConnectHandlerDeps): CommandHan
 
     // Windows: `env disconnect` cannot signal (see `StopRequest`); it leaves a
     // stop request naming this daemon's startedAt, polled here. One left for
-    // an earlier daemon is cleared at start and never honoured.
+    // an earlier daemon was cleared above, before the pid record went out.
     if (deps.platform === 'win32') {
-      const stopPath = stopFilePath(deps.homedir, enrollmentId);
-      await deps.stopFile.remove(stopPath).catch(() => undefined);
       let polling = false;
       const stopTimer = setInterval(() => {
         if (polling || exiting) return;

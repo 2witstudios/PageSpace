@@ -109,6 +109,49 @@ describe('exec-runner — the ONLY child_process call site; runs a NormalizedReq
     }
   });
 
+  it('given a killed child whose pipes are held open by a surviving descendant (no close ever), should complete after the kill grace with the output so far — never hang (CodeRabbit on #3057)', async () => {
+    vi.useFakeTimers();
+    try {
+      const d = deps();
+      const child = fakeChild(778);
+      d.spawn.mockReturnValue(child);
+      const done = createExecRunner({ ...d, killGraceMs: 2_000 }).run(REQUEST);
+      child.stdout.write('partial');
+      await vi.advanceTimersByTimeAsync(REQUEST.timeoutMs);
+      expect(d.killGroup).toHaveBeenCalledWith(778, 'SIGKILL');
+      let settled = false;
+      void done.then(() => {
+        settled = true;
+      });
+      await vi.advanceTimersByTimeAsync(1_999);
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      const outcome = await done;
+      expect(outcome).toMatchObject({ timedOut: true, exitCode: 137 });
+      expect(outcome.stdout.toString()).toBe('partial');
+      expect(child.stdout.destroyed).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('Stop (killAll) also completes a run whose pipes never close, after the grace', async () => {
+    vi.useFakeTimers();
+    try {
+      const d = deps();
+      const child = fakeChild(779);
+      d.spawn.mockReturnValue(child);
+      const runner = createExecRunner({ ...d, killGraceMs: 500 });
+      const done = runner.run({ ...REQUEST, timeoutMs: 60_000 });
+      expect(runner.killAll()).toBe(1);
+      await vi.advanceTimersByTimeAsync(500);
+      expect((await done).exitCode).toBe(137);
+      expect(runner.liveCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('given a spawn error (EACCES), should resolve 126 with the message rather than reject', async () => {
     const d = deps();
     const child = fakeChild();

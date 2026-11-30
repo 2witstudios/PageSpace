@@ -171,7 +171,7 @@ function harness(overrides: Partial<EnvConnectHandlerDeps> & { policy?: string |
     openPolicy: (path) => {
       if (path.endsWith('env-approvals.json')) return null;
       if (policyStat === null || policy === null) return null;
-      return { uid: policyStat.uid, mode: policyStat.mode, content: policy };
+      return { uid: policyStat.uid, mode: policyStat.mode, identity: { dev: 1n, ino: 7n }, content: policy };
     },
     appendAuditLine: async (_path, line) => void auditLines.push(line),
     pidFile: { write: async (path, record) => void pidWrites.push({ path, record }), remove: async (path) => void pidRemoves.push(path) },
@@ -222,6 +222,7 @@ describe('pagespace env connect <enrollmentId>', () => {
         platform: 'win32',
         homedir: WIN_HOME,
         realpathNative: (path) => path,
+        fileIdentityOf: () => ({ dev: 1n, ino: 7n }),
         policy: WIN_POLICY,
         // A Windows stat: uid 0, mode 0666 — the POSIX checks would refuse it; the profile rule trusts it.
         policyStat: { uid: 0, mode: 0o100666 },
@@ -265,6 +266,23 @@ describe('pagespace env connect <enrollmentId>', () => {
       expect(h.execRunner.killed).toBe(1);
       expect(h.pidRemoves).toEqual([pidFilePath(WIN_HOME, 'enr_1')]);
       expect(h.exit).toHaveBeenCalledWith(EXIT_SUCCESS);
+    });
+
+    it('the stale stop request is cleared BEFORE the pid record is published, so a disconnect that reads the new record cannot have its request deleted (CodeRabbit on #3057)', async () => {
+      const order: string[] = [];
+      const stop = { pending: null as { startedAt: number } | null, removed: [] as string[] };
+      const inner = winHarness(stop);
+      const h = harness({
+        ...inner.deps,
+        stopFile: { read: async () => null, remove: async () => void order.push('stop-removed') },
+        pidFile: { write: async () => void order.push('pid-written'), remove: async () => undefined },
+      });
+      const c = ctx(false);
+      await h.handler(c.ctx, intent(['env', 'connect', 'enr_1']));
+      await flush();
+      expect(order.slice(0, 2)).toEqual(['stop-removed', 'pid-written']);
+      inner.signals[0]!('SIGINT');
+      await flush();
     });
 
     it('a stop request naming ANOTHER startedAt (an earlier daemon\'s) is removed and ignored', async () => {

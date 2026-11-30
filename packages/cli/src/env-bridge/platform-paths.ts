@@ -22,7 +22,8 @@
  *  - UNC and device namespaces (`\\server\share`, `\\.\`, `\\?\UNC\`): not a
  *    drive path, never under a root. (`\\?\C:\…` is unwrapped to `C:\…`.)
  *  - drive-relative `C:foo` and a bare `C:` (relative to a per-drive cwd the
- *    daemon does not control);
+ *    daemon does not control), and current-drive-rooted `\proj` (whichever
+ *    drive the daemon happens to run on);
  *  - `:` anywhere past the drive — an NTFS alternate data stream
  *    (`file.txt:hidden`) is a different object than the file;
  *  - a segment ending in `.` or space, which Win32 silently strips
@@ -63,6 +64,11 @@ function isSafeWindowsSegment(segment: string): boolean {
  */
 export function windowsToBridgePath(input: string): string | null {
   if (input.length === 0 || input.includes('\0')) return null;
+  // `\c\proj` is rooted on the CURRENT drive (`D:\c\proj` when the daemon
+  // runs on D:), not drive C: — converting it would make it the bridge path
+  // `/c/proj`. Refused; `\\…` (UNC / namespaces) is handled below and
+  // `/c/proj` (forward slashes) is bridge form (CodeRabbit on #3057).
+  if (input.startsWith('\\') && !input.startsWith('\\\\')) return null;
   let path = input.replace(/\\/g, '/');
 
   // Win32 namespaces: only `\\?\C:\…` (a long-path spelling of a drive path) is accepted.

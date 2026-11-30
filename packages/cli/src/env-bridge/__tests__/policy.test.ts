@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createHash } from 'node:crypto';
-import { chmodSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { defaultPolicyPath, describePolicyRefusal, describePolicyWarnings, loadMachinePolicy, moveAsidePolicyFile, openPolicyFile, parseMachinePolicyText, type OpenedPolicyFile, type PolicyLoaderDeps } from '../policy.js';
@@ -193,7 +193,8 @@ describe('policy loader on Windows (F): trust by LOCATION (inside the profile), 
     platform: 'win32',
     homedir: HOME_WIN,
     realpath,
-    open: () => ({ uid: 0, mode: 0o100666, content: typeof content === 'string' ? content : JSON.stringify(content) }),
+    identityOf: () => ({ dev: 1n, ino: 42n }),
+    open: () => ({ uid: 0, mode: 0o100666, identity: { dev: 1n, ino: 42n }, content: typeof content === 'string' ? content : JSON.stringify(content) }),
   });
 
   it('trusts a file inside the profile despite uid 0 / mode 0666, and translates native roots to bridge form', () => {
@@ -215,6 +216,29 @@ describe('policy loader on Windows (F): trust by LOCATION (inside the profile), 
     const viaJunction = 'C:\\Users\\me\\shared\\env-policy.json';
     const realpath = (p: string) => (p === viaJunction ? 'D:\\public\\env-policy.json' : p);
     expect(loadMachinePolicy(winDeps(VALID, viaJunction, realpath))).toMatchObject({ policy: null, reason: 'outside_profile' });
+  });
+
+  it('binds the location check to the BYTES: when the in-profile file the name resolves to is not the file the descriptor read, it is outside_profile (CodeRabbit on #3057)', () => {
+    expect(loadMachinePolicy({ ...winDeps(VALID), identityOf: () => ({ dev: 1n, ino: 99n }) })).toMatchObject({ policy: null, reason: 'outside_profile' });
+    expect(loadMachinePolicy({ ...winDeps(VALID), identityOf: () => ({ dev: 2n, ino: 42n }) })).toMatchObject({ policy: null, reason: 'outside_profile' });
+  });
+
+  it('an opened file with no identity is not trusted on Windows (fail closed)', () => {
+    const deps = winDeps(VALID);
+    expect(loadMachinePolicy({ ...deps, open: () => ({ uid: 0, mode: 0o100666, content: JSON.stringify(VALID) }) })).toMatchObject({ policy: null, reason: 'outside_profile' });
+  });
+
+  it('openPolicyFile reports the descriptor\'s identity from the same fstat (bigint)', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ps-policy-id-'));
+    try {
+      const path = join(dir, 'env-policy.json');
+      writeFileSync(path, '{}', { mode: 0o600 });
+      const opened = openPolicyFile(path);
+      expect(typeof opened?.identity?.ino).toBe('bigint');
+      expect(opened?.identity?.ino).toBe(statSync(path, { bigint: true }).ino);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('a path that cannot be resolved is not trusted (fail closed)', () => {
@@ -255,5 +279,16 @@ describe('policy loader on Windows (F): trust by LOCATION (inside the profile), 
   it('the home-directory warning compares bridge-form roots with a bridge-form home', () => {
     const policy = loadMachinePolicy(winDeps({ ...VALID, roots: ['C:\\Users\\me'] })).policy!;
     expect(describePolicyWarnings(policy, { homedir: HOME_WIN }, 'win32').map((w) => w.code)).toContain('root_is_home');
+  });
+
+  it('root_is_home folds case on Windows: a root C:\\users\\ME covers the home C:\\Users\\me, and C:\\USERS covers it too — the warning keeps the root as written (CodeRabbit on #3057)', () => {
+    for (const root of ['C:\\users\\ME', 'C:\\USERS']) {
+      const policy = loadMachinePolicy(winDeps({ ...VALID, roots: [root] })).policy!;
+      const warnings = describePolicyWarnings(policy, { homedir: HOME_WIN }, 'win32');
+      expect(warnings.map((w) => w.code)).toContain('root_is_home');
+      expect(warnings.find((w) => w.code === 'root_is_home')?.message).toContain(policy.roots[0]);
+    }
+    const sibling = loadMachinePolicy(winDeps({ ...VALID, roots: ['C:\\Users\\me2'] })).policy!;
+    expect(describePolicyWarnings(sibling, { homedir: HOME_WIN }, 'win32').map((w) => w.code)).not.toContain('root_is_home');
   });
 });

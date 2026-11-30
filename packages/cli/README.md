@@ -527,7 +527,8 @@ unsupported.
   refused rather than guessed at;
 - ends a timed-out or stopped command with `taskkill /T /F` (the command and everything it
   started), since Windows has no process groups. A grandchild whose parent already exited is
-  outside that tree and is not reached;
+  outside that tree and is not reached, but the request is still answered within a couple of
+  seconds rather than waiting for it to let go of the command's output;
 - runs `.cmd` / `.bat` programs (`npx`, `npm`, `pnpm`, `yarn` install as these) through
   `cmd.exe` with every argument quoted, and refuses an argument containing `"`, `%`, `!` or a
   line break for them, because cmd.exe would interpret it. `.exe` programs get their arguments

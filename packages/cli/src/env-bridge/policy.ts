@@ -39,7 +39,7 @@
  * fails the parse like any other bad root.
  */
 import { createHash } from 'node:crypto';
-import { closeSync, constants as fsConstants, fstatSync, openSync, readFileSync, realpathSync } from 'node:fs';
+import { closeSync, constants as fsConstants, fstatSync, openSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { copyFile, mkdir, unlink, writeFile } from 'node:fs/promises';
 import { homedir as osHomedir } from 'node:os';
 import { dirname, posix, win32 } from 'node:path';
@@ -58,6 +58,18 @@ export interface OpenedPolicyFile {
   /** The full st_mode; only the permission bits are inspected. */
   readonly mode: number;
   readonly content: string;
+  /**
+   * The opened file's identity, from the SAME `fstat` — what binds the Windows
+   * location check to the bytes that were read. Absent ⇒ not trusted on
+   * Windows (POSIX does not need it: owner and mode already come from the fd).
+   */
+  readonly identity?: FileIdentity;
+}
+
+/** A file's identity: volume and file id (`bigint`: NTFS ids exceed 2^53). */
+export interface FileIdentity {
+  readonly dev: bigint;
+  readonly ino: bigint;
 }
 
 /** Who is asking to trust a local file: the uid on POSIX; the platform and profile directory decide the Windows rule. */
@@ -70,6 +82,8 @@ export interface FileTrustContext {
   readonly homedir?: string;
   /** Windows: resolve every junction and link in a path; defaults to `realpathSync.native`. May throw (⇒ untrusted). */
   readonly realpath?: (path: string) => string;
+  /** Windows: the identity of the file at a RESOLVED path, to compare with the one the descriptor opened; defaults to `statSync(…, { bigint: true })`. May throw (⇒ untrusted). */
+  readonly identityOf?: (path: string) => FileIdentity;
 }
 
 export interface PolicyLoaderDeps extends FileTrustContext {
@@ -112,8 +126,18 @@ function isInsideWindowsDir(path: string, dir: string): boolean {
 export function untrustedFileReason(opened: OpenedPolicyFile, path: string, trust: FileTrustContext): 'wrong_owner' | 'writable_by_others' | 'outside_profile' | null {
   if ((trust.platform ?? process.platform) === 'win32') {
     const resolve = trust.realpath ?? realpathSync.native;
+    const identityOf = trust.identityOf ?? ((resolved: string) => statSync(resolved, { bigint: true }));
     try {
-      return isInsideWindowsDir(resolve(path), resolve(trust.homedir ?? osHomedir())) ? null : 'outside_profile';
+      const real = resolve(path);
+      if (!isInsideWindowsDir(real, resolve(trust.homedir ?? osHomedir()))) return 'outside_profile';
+      // Bind the check to the BYTES (CodeRabbit on #3057): the in-profile
+      // file the name resolves to NOW must be the very file the descriptor
+      // read — a path retargeted between the open and the realpath would
+      // otherwise vouch for bytes read from somewhere else.
+      const held = opened.identity;
+      if (held === undefined) return 'outside_profile';
+      const named = identityOf(real);
+      return named.dev === held.dev && named.ino === held.ino ? null : 'outside_profile';
     } catch {
       return 'outside_profile';
     }
@@ -191,8 +215,8 @@ export function openPolicyFile(path: string): OpenedPolicyFile | null {
     throw error;
   }
   try {
-    const stat = fstatSync(fd);
-    return { uid: stat.uid, mode: stat.mode, content: readFileSync(fd, 'utf8') };
+    const stat = fstatSync(fd, { bigint: true });
+    return { uid: Number(stat.uid), mode: Number(stat.mode), identity: { dev: stat.dev, ino: stat.ino }, content: readFileSync(fd, 'utf8') };
   } finally {
     closeSync(fd);
   }
@@ -268,7 +292,18 @@ export function describePolicyWarnings(policy: PolicyWarningInput, options: Poli
   if (platform === 'win32' && typeof options.homedir === 'string') {
     const { homedir, ...rest } = options;
     const bridgeHome = windowsToBridgePath(homedir as string);
-    return policyWarnings(policy, bridgeHome === null ? rest : { ...rest, homedir: bridgeHome });
+    if (bridgeHome === null) return policyWarnings(policy, rest);
+    // Windows names are case-insensitive: `C:\users\ME` covers `C:\Users\me`.
+    // The core compares exactly, so hand it the home spelled in the case of
+    // the first root that covers it; the root text in the warning stays as
+    // the owner wrote it (CodeRabbit on #3057).
+    const home = bridgeHome.replace(/\/+$/, '');
+    const covering = policy.roots.map((root) => root.replace(/\/+$/, '')).find((root) => {
+      const r = root.toLowerCase();
+      const h = home.toLowerCase();
+      return h === r || h.startsWith(`${r}/`);
+    });
+    return policyWarnings(policy, { ...rest, homedir: covering === undefined ? bridgeHome : `${covering}${home.slice(covering.length)}` });
   }
   return policyWarnings(policy, options);
 }

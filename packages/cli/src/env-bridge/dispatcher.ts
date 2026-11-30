@@ -191,9 +191,32 @@ const messageOf = (error: unknown): string => (error instanceof Error ? error.me
  */
 const UNTRANSLATABLE_PATH = '\0untranslatable';
 
-/** The request with its cwd and paths in bridge form; anything that is not a non-empty string is left for the core's shape check. */
-function toBridgeRequest(request: DecideExecutionInput['request'], toBridge: (path: string) => string | null): DecideExecutionInput['request'] {
-  const translate = <T,>(path: T): T | string => (typeof path === 'string' && path.length > 0 ? (toBridge(path) ?? UNTRANSLATABLE_PATH) : path);
+/**
+ * Windows names are case-insensitive, but the core's lexical root check is
+ * not (and must stay POSIX). So an absolute path that lies under a root when
+ * compared WITHOUT case has its root prefix respelled as the root is: the
+ * same directory, now written the way the core compares. Only the prefix is
+ * touched; the rest resolves through the probe (on-disk case), and the
+ * core's second, real-path check still confines it (CodeRabbit on #3057).
+ */
+function foldToRootCase(path: string, roots: readonly string[]): string {
+  if (!path.startsWith('/')) return path;
+  const lower = path.toLowerCase();
+  for (const root of roots) {
+    const base = root.replace(/\/+$/, '');
+    const rootLower = base.toLowerCase();
+    if (lower === rootLower || lower.startsWith(`${rootLower}/`)) return `${base}${path.slice(base.length)}`;
+  }
+  return path;
+}
+
+/** The request with its cwd and paths in bridge form (root prefixes in the roots' case); anything that is not a non-empty string is left for the core's shape check. */
+function toBridgeRequest(request: DecideExecutionInput['request'], toBridge: (path: string) => string | null, roots: readonly string[]): DecideExecutionInput['request'] {
+  const translate = <T,>(path: T): T | string => {
+    if (typeof path !== 'string' || path.length === 0) return path;
+    const bridge = toBridge(path);
+    return bridge === null ? UNTRANSLATABLE_PATH : foldToRootCase(bridge, roots);
+  };
   return {
     ...request,
     ...(request.cwd !== undefined && { cwd: translate(request.cwd) }),
@@ -283,7 +306,7 @@ export function createDispatcher(deps: DispatcherDeps): Dispatcher {
     let allowVerdict = 'allow';
     const decideInput: DecideExecutionInput = {
       grant,
-      request: deps.toBridgePath === undefined ? executionRequest : toBridgeRequest(executionRequest, deps.toBridgePath),
+      request: deps.toBridgePath === undefined ? executionRequest : toBridgeRequest(executionRequest, deps.toBridgePath, deps.policy()?.roots ?? []),
       machinePolicy: deps.policy(),
       serverPolicy: SERVER_POLICY_CARRIED_BY_SIGNATURE,
       capabilities: DAEMON_CAPABILITIES,

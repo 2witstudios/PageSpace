@@ -14,7 +14,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
     (`file:stream`), device names (`NUL`, `COM1`), names ending in a dot or space, and UNC shares.
     A whole drive (`C:\`) is not accepted as a root.
   - **Stopping a command.** A timed-out or stopped command is ended with `taskkill /T /F`, which
-    reaches it and everything it started.
+    stops it and the processes it started that are still running under it. A process whose parent
+    already exited is outside that tree and keeps running; the daemon still answers the request
+    within a couple of seconds instead of waiting for it.
   - **`npx`, `npm` and other `.cmd` programs** run through `cmd.exe` with every argument quoted. An
     argument containing `"`, `%`, `!` or a line break is refused for them, because cmd.exe would
     act on it.

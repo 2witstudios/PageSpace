@@ -49,6 +49,8 @@ describe('platform-paths — Windows paths in the bridge form the POSIX core spe
       ['a control character', 'C:\\proj\\a\u0001b'],
       ['a NUL', 'C:\\proj\\a\0b'],
       ['the empty string', ''],
+      ['a current-drive-rooted path (\\c\\proj is D:\\c\\proj on drive D:, not C:)', '\\c\\proj\\x'],
+      ['a current-drive-rooted path with mixed separators', '\\c/proj'],
     ])('refuses %s', (_why, input) => {
       expect(windowsToBridgePath(input)).toBeNull();
     });
