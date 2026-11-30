@@ -2,7 +2,7 @@ import { describe, it } from 'vitest';
 import { assert } from './riteway.js';
 import { deriveBrowserMachineId, deriveBrowserSessionId } from '../derive-browser-session-id.js';
 
-const base = { tenantId: 'tenant-1', ownerId: 'user-1', agentId: 'agent-page-1', conversationId: 'conv-1' };
+const base = { tenantId: 'tenant-1', ownerId: 'user-1', agentId: 'agent-page-1', conversationId: 'conv-1', actingUserId: 'user-1' };
 
 describe('deriveBrowserSessionId', () => {
   it('names one session per tenant, owner, agent and conversation, the same way every time', () => {
@@ -21,6 +21,8 @@ describe('deriveBrowserSessionId', () => {
       { ...base, ownerId: 'user-2' },
       { ...base, agentId: 'agent-page-2' },
       { ...base, conversationId: 'conv-2' },
+      // Another person driving the same shared conversation gets their own browser (a login is one person's).
+      { ...base, actingUserId: 'user-3' },
       { ...base, tenantId: 'tenant-1user-1', ownerId: '' },
     ];
     const ids = new Set([deriveBrowserSessionId(base), ...variants.map((v) => deriveBrowserSessionId(v))]);
@@ -51,7 +53,7 @@ describe('deriveBrowserMachineId', () => {
         shape: /^bwm_[0-9a-f]{40}$/.test(id),
         stable: id === deriveBrowserMachineId({ ...machine }),
         distinct: new Set([id, ...others]).size,
-        notASession: id.slice(4) !== deriveBrowserSessionId({ ...machine, conversationId: '' }).slice(4),
+        notASession: id.slice(4) !== deriveBrowserSessionId({ ...machine, conversationId: '', actingUserId: '' }).slice(4),
       },
       expected: { shape: true, stable: true, distinct: 5, notASession: true },
     });

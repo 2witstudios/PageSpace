@@ -44,8 +44,12 @@ const MAX_PERIOD = 300;
 const ALGORITHMS: readonly TotpAlgorithm[] = ['SHA1', 'SHA256', 'SHA512'];
 const DIGITS: readonly TotpParameters['digits'][] = [6, 7, 8];
 
+/** Unpadded base32 lengths that end on a whole byte: 1, 3 and 6 leftover characters cannot encode one. */
+const CANONICAL_TAILS: ReadonlySet<number> = new Set([0, 2, 4, 5, 7]);
+
+/** RFC 4648 base32 → bytes; null unless it is the canonical encoding (whole bytes, zero padding bits). */
 export function decodeBase32(secret: string): Uint8Array | null {
-  if (!/^[A-Z2-7]+$/.test(secret)) return null;
+  if (!/^[A-Z2-7]+$/.test(secret) || !CANONICAL_TAILS.has(secret.length % 8)) return null;
   const bytes: number[] = [];
   let buffer = 0;
   let bits = 0;
@@ -57,6 +61,8 @@ export function decodeBase32(secret: string): Uint8Array | null {
       bytes.push((buffer >> bits) & 0xff);
     }
   }
+  // The bits left over must be zero: two seeds that decode alike must be one seed.
+  if ((buffer & ((1 << bits) - 1)) !== 0) return null;
   return new Uint8Array(bytes);
 }
 

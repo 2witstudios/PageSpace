@@ -430,6 +430,8 @@ export const createBrowserDriver = async ({
       if (fill.totp.length > 0) {
         const codeField = await waitForField(TOTP_SELECTOR);
         const code = codeAt({ codes: fill.totp, now: fill.clock() });
+        // A code step with no code valid right now is said plainly, never skipped as if there were none.
+        if (codeField !== null && code === null) return refused('credential-unavailable', 'The site asked for an authenticator code, but none this login carried is valid now (the browser’s clock may differ from PageSpace’s). The password was submitted; call browser_login again for a fresh code.');
         if (codeField !== null && code !== null) {
           const entered = (await typeInto(codeField, code, 'later', true)) ?? (await submit(codeField));
           if (entered !== null) return entered;

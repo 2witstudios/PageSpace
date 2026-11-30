@@ -79,10 +79,10 @@ function signedLogin({ grantId = 'grant_1', origin = 'https://shop.example' }: {
   const approval = { approvalId: 'appr_1' as ApprovalId, accountId: row.id, requestDigest: asked.digest, expiresAt: NOW + 60_000, consumed: false, steppedUp: true };
   const granted = authorizeBrowserLogin({ caller, account: row, facts, approvals: [approval], usage: { usesThisHour: 0, bytesOutThisHour: 0, concurrent: 0 }, presenter: { keyId: PRESENTER, channel: 'browser-worker' }, now: NOW, grantId: grantId as GrantId, nonce: `nonce_${grantId}` as Nonce, ttlMs: 60_000, hash: sha3, sha256, origin });
   if (!granted.ok) throw new Error(granted.reason);
-  return { grant: granted.grant, signature: signGrant({ grant: granted.grant, key: authorityKey }), approval: { approvalId: approval.approvalId, accountId: row.id, requestDigest: asked.digest, consumedByGrantId: granted.grant.grantId, expiresAt: approval.expiresAt } };
+  return { grant: granted.grant, signature: signGrant({ grant: granted.grant, key: authorityKey }), approval: { approvalId: approval.approvalId, accountId: row.id, requestDigest: asked.digest, consumedByGrantId: granted.grant.grantId, expiresAt: approval.expiresAt, steppedUp: true } };
 }
 
-function harness({ planeSites = SITES, recordOutcome = true, period = 30 }: { readonly planeSites?: readonly string[]; readonly recordOutcome?: boolean; readonly period?: number } = {}) {
+function harness({ planeSites = SITES, recordOutcome = true, period = 30, steppedUp = true }: { readonly planeSites?: readonly string[]; readonly recordOutcome?: boolean; readonly period?: number; readonly steppedUp?: boolean } = {}) {
   const spent = new Set<string>();
   const replayStore: ReplayStoreRepository = {
     lookup: async ({ nonce }) => ({ ok: true, recorded: spent.has(nonce) ? ({ grantId: 'x', expiresAt: NOW + 1 } as never) : null }),
@@ -114,7 +114,7 @@ function harness({ planeSites = SITES, recordOutcome = true, period = 30 }: { re
       }) as never,
     },
     provisioner: { identityOf: async () => ({ identityId: 'ident_1' }) as never },
-    accounts: { find: async () => row, findApproval: async () => approval, findDelegation: async () => null, touchLastUsed: async () => undefined },
+    accounts: { find: async () => row, findApproval: async () => ({ ...approval, steppedUp }), findDelegation: async () => null, touchLastUsed: async () => undefined },
     grantGate: createGrantGate({ replayStore }),
     audited,
     issuerPublicKey: authorityKey.publicKey,
@@ -142,11 +142,11 @@ describe('createBrowserFillExecutor', () => {
       actual: {
         ok: result.ok,
         resolved,
-        opened: opened && { username: opened.username, password: opened.password === PASSWORD, origin: opened.origin, sites: opened.allowedOrigins, codes: opened.totp.length, exp: opened.exp },
+        opened: opened && { username: opened.username, password: opened.password === PASSWORD, origin: opened.origin, sites: opened.allowedOrigins, codes: opened.totp.length, exp: opened.exp, forUserId: opened.forUserId },
         answerLeaks: JSON.stringify(result).includes(PASSWORD),
         auditLeaks: audit.some((line) => line.includes(PASSWORD)),
       },
-      expected: { ok: true, resolved: ['browser-worker'], opened: { username: 'agent', password: true, origin: 'https://shop.example:443', sites: SITES, codes: 3, exp: NOW + 60_000 }, answerLeaks: false, auditLeaks: false },
+      expected: { ok: true, resolved: ['browser-worker'], opened: { username: 'agent', password: true, origin: 'https://shop.example:443', sites: SITES, codes: 4, exp: NOW + 60_000, forUserId: HUMAN }, answerLeaks: false, auditLeaks: false },
     });
   });
 
@@ -200,6 +200,13 @@ describe('createBrowserFillExecutor', () => {
     const policy = { ...signedLogin().grant, approvalId: 'policy' as const };
     const result = await executor.execute({ grant: policy, signature: signGrant({ grant: policy, key: authorityKey }), origin: 'https://shop.example', sealTo: generateFillKey().key, run });
     assert({ given: 'approvalId policy', should: 'refuse', actual: [result, resolved.length], expected: [{ ok: false, reason: 'refused' }, 0] });
+  });
+
+  it('given an approval row the approver never stepped up for, should refuse — the plane re-checks a privileged approval', async () => {
+    const { executor, resolved, audit } = harness({ steppedUp: false });
+    const { grant, signature } = signedLogin();
+    const result = await executor.execute({ grant, signature, origin: 'https://shop.example', sealTo: generateFillKey().key, run });
+    assert({ given: 'a signed grant over an approval without step-up', should: 'refuse with nothing resolved', actual: [result, resolved.length, audit], expected: [{ ok: false, reason: 'refused' }, 0, ['denied:approval_mismatch']] });
   });
 
   it('given an audit chain that did not record the release, should hand out nothing', async () => {

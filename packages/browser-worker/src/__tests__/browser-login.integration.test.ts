@@ -137,10 +137,10 @@ const SEED = encodeBase32(new TextEncoder().encode('12345678901234567890'));
 const hmac = ({ algorithm, key, message }: { algorithm: string; key: Uint8Array; message: Uint8Array }) => new Uint8Array(createHmac(algorithm.toLowerCase(), key).update(message).digest());
 
 /** What the plane would seal: this login, for `origin`, on the account's `sites`. */
-const sealed = async ({ origin = shop(), sites = [shop()], totp = false, password = PASSWORD }: { readonly origin?: string; readonly sites?: readonly string[]; readonly totp?: boolean; readonly password?: string } = {}) => {
+const sealed = async ({ origin = shop(), sites = [shop()], totp = false, password = PASSWORD, forUser = 'user-alice', totpNow = Date.now() }: { readonly origin?: string; readonly sites?: readonly string[]; readonly totp?: boolean; readonly password?: string; readonly forUser?: string; readonly totpNow?: number } = {}) => {
   const key = await fillKey();
-  const codes = totp ? totpWindow({ totp: { secret: SEED, algorithm: 'SHA1', digits: 6, period: 30 }, now: Date.now(), steps: 3, hmac }) : [];
-  const seal = sealFill({ to: key, payload: { origin, allowedOrigins: sites, username: USERNAME, password, totp: codes, exp: Date.now() + 60_000 } });
+  const codes = totp ? totpWindow({ totp: { secret: SEED, algorithm: 'SHA1', digits: 6, period: 30 }, now: totpNow, steps: 3, hmac }) : [];
+  const seal = sealFill({ to: key, payload: { origin, allowedOrigins: sites, username: USERNAME, password, totp: codes, exp: Date.now() + 60_000, forUserId: forUser } });
   if (seal === null) throw new Error('seal failed');
   return { operation: { kind: 'login', fillId: key.fillId, sealed: seal } as BrowserOperation, codes };
 };
@@ -310,6 +310,20 @@ describe('browser login (real Chromium)', () => {
     });
   });
 
+  it('says plainly when no carried authenticator code is valid at the code step, instead of skipping it', async () => {
+    await navigate(`${shop()}/login-mfa`);
+    const mark = received.length;
+    // Codes for a window five minutes ahead: a browser clock that far behind the plane's has none valid now.
+    const { operation } = await sealed({ totp: true, totpNow: Date.now() + 5 * 60_000 });
+    const result = await agentOp(operation);
+    assert({
+      given: 'a code step and only future codes',
+      should: 'refuse credential-unavailable and send no code',
+      actual: { result: result.ok ? 'filled' : result.refusal.reason, codeSent: receivedSince(mark).some((request) => request.path === '/otp') },
+      expected: { result: 'credential-unavailable', codeSent: false },
+    });
+  });
+
   it('releases none of a password the page reflects into its URL, title and text', async () => {
     await navigate(`${shop()}/login-get`);
     const before = (await audit()).loginEchoesRedacted;
@@ -391,6 +405,20 @@ describe('browser login (real Chromium)', () => {
         frame: frame.status,
       },
       expected: { filled: true, beforeReveal: { masked: true }, afterToggle: 'observation-suppressed', readLeaks: false, afterCopy: 'observation-suppressed', frame: 403 },
+    });
+  });
+
+  it('hands a browser holding one person’s login to nobody else: another person cannot take it over, the holder can', async () => {
+    await navigate(`${shop()}/login`);
+    await login({ forUser: 'user-alice' });
+    const bob = await command({ kind: 'human', userId: 'user-bob' }, { type: 'take-over' });
+    const alice = await command(ALICE, { type: 'take-over' });
+    const released = await command(ALICE, { type: 'release' });
+    assert({
+      given: 'a browser signed in for user-alice',
+      should: 'refuse user-bob’s take-over and let user-alice take over and hand back',
+      actual: [bob.status, (bob.body as { rejected?: string }).rejected, alice.status, released.status],
+      expected: [409, 'login-held', 200, 200],
     });
   });
 

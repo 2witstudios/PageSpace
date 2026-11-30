@@ -178,6 +178,8 @@ export const startBrowserControlWorker = async ({
   const fillKeys = new Map<string, { readonly key: FillSealKey; readonly privateKey: KeyObject; readonly expiresAt: number }>();
   /** Every spelling of every login typed into the CURRENT browser context, by password; dropped only with the context. */
   let filled = new Map<string, ReadonlySet<string>>();
+  /** Whose logins this browser context holds: a person may take over only a browser holding none but their own. */
+  let loginHolders = new Set<string>();
   /** Logins opened but not yet typed, counted per password: a fresh context keeps scrubbing them. */
   const pendingLogins = new Map<string, number>();
   const settlePending = (password: string): void => {
@@ -253,6 +255,7 @@ export const startBrowserControlWorker = async ({
     const values = fillKnownValues({ password: payload.password, totpCodes: payload.totp.map((code) => code.code) });
     filled.set(payload.password, new Set([...(filled.get(payload.password) ?? []), ...values]));
     pendingLogins.set(payload.password, (pendingLogins.get(payload.password) ?? 0) + 1);
+    loginHolders.add(payload.forUserId);
   };
 
   /**
@@ -263,6 +266,8 @@ export const startBrowserControlWorker = async ({
     if (filled.size <= MAX_LOGINS_PER_CONTEXT) return false;
     await restartBrowser();
     filled = new Map([...filled].filter(([password]) => pendingLogins.has(password)));
+    // The fresh browser holds no login yet; the ones still queued are re-recorded as they are typed.
+    loginHolders = new Set();
     return true;
   };
 
@@ -274,6 +279,8 @@ export const startBrowserControlWorker = async ({
     const previous = driver;
     driver = null;
     counters.browserRestarts += 1;
+    // A fresh profile holds nobody's login.
+    loginHolders = new Set();
     if (previous !== null) await withDeadline(previous.close(), CLOSE_DEADLINE_MS);
     driver = await launch();
   };
@@ -306,6 +313,7 @@ export const startBrowserControlWorker = async ({
         counters.agentActionsCancelled += 1;
         return refuseForMode();
       }
+      if (login !== null) loginHolders.add(login.forUserId);
       if (login !== null) {
         // The queue may have held this login past its expiry: a stale login is never typed.
         if (login.exp + FILL_CLOCK_SKEW_MS <= clock()) {
@@ -339,6 +347,8 @@ export const startBrowserControlWorker = async ({
 
   const takeOver = (userId: string): Promise<Reply> =>
     serialized(async () => {
+      // A browser signed in for someone else is not handed to this person.
+      if ([...loginHolders].some((holder) => holder !== userId)) return { status: 409, body: { rejected: 'login-held', mode: mode.state } };
       const transition = apply({ type: 'take-over', by: { userId } });
       if (transition.rejected !== null) return { status: 409, body: { rejected: transition.rejected, mode: mode.state } };
       if (transition.effects.includes('cancel-agent-actions')) {
