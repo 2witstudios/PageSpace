@@ -1,0 +1,5 @@
+ALTER TABLE "agent_accounts" ADD COLUMN "sessionAgentPageId" text;--> statement-breakpoint
+ALTER TABLE "agent_accounts" ADD COLUMN "sessionGlobalAssistant" boolean;--> statement-breakpoint
+ALTER TABLE "agent_accounts" ADD CONSTRAINT "agent_accounts_sessionAgentPageId_pages_id_fk" FOREIGN KEY ("sessionAgentPageId") REFERENCES "public"."pages"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "agent_accounts" ADD CONSTRAINT "agent_accounts_saved_session_agent_chk" CHECK (("agent_accounts"."loginAccountId" IS NULL AND "agent_accounts"."sessionAgentPageId" IS NULL AND "agent_accounts"."sessionGlobalAssistant" IS NULL)
+        OR ("agent_accounts"."loginAccountId" IS NOT NULL AND (("agent_accounts"."sessionGlobalAssistant" = true AND "agent_accounts"."sessionAgentPageId" IS NULL) OR ("agent_accounts"."sessionGlobalAssistant" = false AND "agent_accounts"."sessionAgentPageId" IS NOT NULL))));

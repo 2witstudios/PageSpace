@@ -57,7 +57,7 @@ const setup = async (options: { readonly refuse?: boolean; readonly refuseAfter?
       expect(hold.charge).toEqual({ kind: 'user', userId: billing.payerId });
     },
   };
-  const client = createBrowserSessionClient<Billing>({ substrate, controlPublicKey, sign, meter, clock: () => now, idleTimeoutMs: 60_000, settleIntervalMs: 120_000 });
+  const client = createBrowserSessionClient<Billing>({ substrate, controlPublicKey, sign, meter, personOf: (billing) => billing.payerId, clock: () => now, idleTimeoutMs: 60_000, settleIntervalMs: 120_000 });
   return { client, launched, meterCalls, workers, advance: (ms: number) => (now += ms) };
 };
 
@@ -174,6 +174,29 @@ describe('browser session client', () => {
         results: ['ok', 'unavailable', 'ok'],
         launched: ['bws_client_5', 'bws_client_5'],
         firstSettlement: ['close', 'payer-1', 'hold-1', 30, { cpus: 2, memoryGB: 2 }, 'local'],
+      },
+    });
+  });
+
+  it('signs out every live browser of one person (or of everyone) for a login, and ends one that cannot answer', async () => {
+    const { client, workers } = await setup();
+    const of = (sessionId: string, payerId: string) => ({ sessionId, machineId: MACHINE, allowedOrigins: null, billing: { payerId } });
+    await client.operate({ session: of('bws_client_so_1', 'person-1'), agentId: 'agent-1', operation: { kind: 'tabs', action: 'list' } });
+    await client.operate({ session: of('bws_client_so_2', 'person-2'), agentId: 'agent-1', operation: { kind: 'tabs', action: 'list' } });
+    await client.operate({ session: of('bws_client_so_3', 'person-1'), agentId: 'agent-2', operation: { kind: 'tabs', action: 'list' } });
+    const onePerson = await client.signOut({ loginAccountId: 'acctLoginShop0123456789', userId: 'person-1' });
+    // The third browser stops answering: a sign-out it cannot confirm ends it.
+    await workers[2]!.close();
+    const everyone = await client.signOut({ loginAccountId: 'acctLoginShop0123456789', userId: null });
+    const afterEnd = await client.operate({ session: of('bws_client_so_3', 'person-1'), agentId: 'agent-2', operation: { kind: 'tabs', action: 'list' } });
+    assert({
+      given: 'three live browsers (two of person 1), a sign-out for person 1, then one for everyone after the third stopped answering',
+      should: 'reach only person 1’s browsers first; then reach all, ending the one that did not answer (a fresh one starts next time)',
+      actual: { onePerson, everyone, afterEnd: afterEnd.ok },
+      expected: {
+        onePerson: { reached: ['bws_client_so_1', 'bws_client_so_3'], ended: [] },
+        everyone: { reached: ['bws_client_so_1', 'bws_client_so_2'], ended: ['bws_client_so_3'] },
+        afterEnd: true,
       },
     });
   });

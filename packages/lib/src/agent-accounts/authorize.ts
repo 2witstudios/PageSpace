@@ -64,6 +64,7 @@ import { planeBindingsFor } from './plane-bindings-for';
 import { digestBindings } from './store/digest-bindings';
 import { canonicalizeSshCommand } from './ssh/ssh-command';
 import { canonicalizeBrowserLogin } from './password/browser-login';
+import { canonicalizeSessionRestore } from './password/session-policy';
 
 const GRANT_MAX_TTL_MS: GrantLimits['maxTtlMs'] = 900_000;
 
@@ -165,6 +166,8 @@ const HTTP_KINDS: readonly AgentAccountRecord['kind'][] = ['api_key', 'bearer', 
 const SSH_KINDS: readonly AgentAccountRecord['kind'][] = ['ssh_key'];
 /** A website login is typed by the browser worker; nothing else presents a `password` account. */
 const LOGIN_KINDS: readonly AgentAccountRecord['kind'][] = ['password'];
+/** A saved sign-in is restored by the browser worker; nothing else presents a `session` account through this path. */
+const SESSION_KINDS: readonly AgentAccountRecord['kind'][] = ['session'];
 
 
 /** Steps 1–2: entitlement (one `account_unavailable` for every failure of it), then kind and provisioning. */
@@ -241,6 +244,33 @@ export function authorizeBrowserLogin(input: Omit<AuthorizeInput, 'request' | 'r
   const account = input.account!;
   const { caller } = input;
   const canonicalized = canonicalizeBrowserLogin({
+    origin: input.origin,
+    allowedOrigins: account.allowedOrigins,
+    run: { human: caller.actingHumanUserId, agentPageId: caller.agentPageId, conversationId: caller.conversationId },
+    sha256: input.sha256,
+  });
+  if (!canonicalized.ok) return canonicalized.reason === 'origin_not_allowed' ? { ok: false, reason: 'destination_denied', rule: 'origin_not_allowed' } : { ok: false, reason: 'request_refused', rule: 'malformed' };
+  return issue(input, account, canonicalized.canonical);
+}
+
+/**
+ * `authorizeSessionRestore` — reusing a saved sign-in (slice 4c): restoring a `session` account into the agent's
+ * browser on one of its sites. The same intersection, plus the saved sign-in's own terms: it is the acting human's
+ * (`sessionUserId` — someone else's turn cannot restore it, and it is `account_unavailable` exactly as a missing one),
+ * it is the calling agent's (`sessionAgentPageId`, or `sessionGlobalAssistant` for the global assistant — another
+ * agent's turn of the same person cannot restore it either), and it has not expired. The operation is `write/browser.session.restore`, which a bounded standing approval may
+ * cover; the grant is for `browser-worker`. Pure.
+ */
+export function authorizeSessionRestore(input: Omit<AuthorizeInput, 'request' | 'registry'> & { readonly origin: string; readonly sha256: HashBytes }): AuthorizeVerdict {
+  const refused = entitle(input, SESSION_KINDS);
+  if (refused !== null) return refused;
+  const account = input.account!;
+  const { caller } = input;
+  if (account.sessionUserId !== caller.actingHumanUserId) return UNAVAILABLE;
+  // …and this agent's: signed in through another agent (or the global assistant), it is not this agent's to restore.
+  if (!(caller.agentPageId === null ? account.sessionGlobalAssistant === true && account.sessionAgentPageId === null : account.sessionGlobalAssistant === false && account.sessionAgentPageId === caller.agentPageId)) return UNAVAILABLE;
+  if (account.sessionExpiresAt === null || account.sessionExpiresAt.getTime() <= input.now) return UNAVAILABLE;
+  const canonicalized = canonicalizeSessionRestore({
     origin: input.origin,
     allowedOrigins: account.allowedOrigins,
     run: { human: caller.actingHumanUserId, agentPageId: caller.agentPageId, conversationId: caller.conversationId },

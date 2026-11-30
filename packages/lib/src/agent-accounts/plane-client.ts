@@ -23,6 +23,8 @@ import type { DeleteResult, PutResult, RebindResult, RevokeResult } from './stor
 import type { HttpExecutionResult } from './executor/decide-execution-result';
 import type { SshExecutionResult } from './executor/decide-ssh-result';
 import type { BrowserFillResult } from './executor/browser-fill-executor';
+import type { SessionIngestResult } from './executor/browser-session-executor';
+import type { CaptureSealKey } from './password/session-seal';
 import type {
   PlaneDeleteBody,
   PlaneDescribeBody,
@@ -34,6 +36,7 @@ import type {
   PlaneSshEnrollResult,
   PlaneSshExecBody,
   PlaneBrowserFillBody,
+  PlaneSessionPutBody,
   PlaneSshHostKeyBody,
   PlaneSshHostKeyResult,
   PlanePutBody,
@@ -43,6 +46,7 @@ import type {
   PlaneUsageResult,
 } from './executor/plane-wire';
 import { PLANE_ROUTES } from './executor/plane-wire';
+import { z } from 'zod';
 import { PLANE_SIGNATURE_HEADER, signPlaneRequest } from './executor/plane-request-signature';
 import { classifyPlaneCallFailure, type PlaneCallFailure, type PlaneRoute } from './classify-plane-call-failure';
 
@@ -68,6 +72,12 @@ export type PlaneClient = {
   readonly sshExec: (body: PlaneSshExecBody) => Promise<SshExecutionResult | PlaneUnavailable | { readonly ok: false; readonly reason: 'outcome_unknown' | 'refused' }>;
   /** Seal a website login to one browser worker's one-time key; only the sealed blob comes back. */
   readonly browserFill: (body: PlaneBrowserFillBody) => Promise<BrowserFillResult | PlaneUnavailable>;
+  /** The plane's capture key (public half) a browser worker seals a captured sign-in to. */
+  readonly captureKey: () => Promise<{ readonly ok: true; readonly key: CaptureSealKey } | PlaneUnavailable>;
+  /** Store a sealed captured sign-in as a `session` account; web relays it and cannot open it. */
+  readonly sessionPut: (body: PlaneSessionPutBody) => Promise<SessionIngestResult | PlaneUnavailable>;
+  /** Restore a saved sign-in, sealed to a browser worker's one-time key. */
+  readonly browserRestore: (body: PlaneBrowserFillBody) => Promise<BrowserFillResult | PlaneUnavailable>;
   readonly execute: (body: PlaneExecuteBody) => Promise<HttpExecutionResult | PlaneUnavailable>;
 };
 
@@ -91,6 +101,22 @@ export function createPlaneClient({
     const reason = classifyPlaneCallFailure({ route, failure });
     return { ok: false as const, reason };
   };
+
+  /**
+   * Saved sign-ins' replies are parsed, not cast (slice 4c): a 200 that is not one of the route's shapes is the plane
+   * being unavailable. For `sessionPut` that is an UNCERTAIN outcome, so the caller keeps (and cleans up) its row rather
+   * than assume nothing was stored.
+   */
+  const sealedReply = z.object({ v: z.literal(1), epk: z.string(), iv: z.string(), ct: z.string(), tag: z.string() }).strict();
+  const refusedReply = z.object({ ok: z.literal(false), reason: z.string() });
+  const captureKeyReply = z.object({ ok: z.literal(true), key: z.object({ keyId: z.string().min(1), publicKey: z.string().regex(/^[A-Za-z0-9_-]{43}$/) }) });
+  const sessionPutReply = z.union([z.object({ ok: z.literal(true), version: z.number().int().positive() }), refusedReply]);
+  const restoreReply = z.union([z.object({ ok: z.literal(true), sealed: sealedReply, expiresAt: z.number() }), refusedReply]);
+  async function parsed<T>(route: PlaneRoute, path: string, body: unknown, schema: z.ZodType): Promise<T | ReturnType<typeof failed>> {
+    const reply = await call<unknown>(route, path, body);
+    if (typeof reply === 'object' && reply !== null && (reply as { ok?: unknown }).ok === false && (reply as { reason?: unknown }).reason === 'plane_unavailable') return reply as ReturnType<typeof failed>;
+    return schema.safeParse(reply).success ? (reply as T) : failed(route, { kind: 'status', status: 502 });
+  }
 
   /** An SSH command may take the executor's whole 60 s, after DNS, describe and audit: give it room before calling it unknown. */
   const timeoutFor = (route: PlaneRoute) => (route === 'sshExec' ? Math.max(timeoutMs, 90_000) : timeoutMs);
@@ -126,6 +152,9 @@ export function createPlaneClient({
     sshExec: (body) => call<SshExecutionResult>('sshExec', PLANE_ROUTES.sshExec, body) as Promise<SshExecutionResult | PlaneUnavailable | { readonly ok: false; readonly reason: 'outcome_unknown' | 'refused' }>,
     oauthExchange: (body) => call<PlaneOAuthExchangeResult>('oauthExchange', PLANE_ROUTES.oauthExchange, body) as Promise<PlaneOAuthExchangeResult | PlaneUnavailable>,
     browserFill: (body) => call<BrowserFillResult>('browserFill', PLANE_ROUTES.browserFill, body) as Promise<BrowserFillResult | PlaneUnavailable>,
+    captureKey: () => parsed<{ ok: true; key: CaptureSealKey }>('captureKey', PLANE_ROUTES.captureKey, {}, captureKeyReply) as Promise<{ readonly ok: true; readonly key: CaptureSealKey } | PlaneUnavailable>,
+    sessionPut: (body) => parsed<SessionIngestResult>('sessionPut', PLANE_ROUTES.sessionPut, body, sessionPutReply) as Promise<SessionIngestResult | PlaneUnavailable>,
+    browserRestore: (body) => parsed<BrowserFillResult>('browserRestore', PLANE_ROUTES.browserRestore, body, restoreReply) as Promise<BrowserFillResult | PlaneUnavailable>,
     execute: (body) => call<HttpExecutionResult>('execute', PLANE_ROUTES.execute, body) as Promise<HttpExecutionResult | PlaneUnavailable>,
   };
 }

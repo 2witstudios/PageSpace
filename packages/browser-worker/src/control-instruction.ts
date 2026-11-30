@@ -37,7 +37,12 @@ export const CONTROL_INSTRUCTION_MAX_BYTES = 128 * 1024;
 
 export type ControlActor =
   | { readonly kind: 'agent'; readonly agentId: string }
-  | { readonly kind: 'human'; readonly userId: string };
+  | { readonly kind: 'human'; readonly userId: string }
+  /**
+   * The web process itself, acting on no one's behalf in the browser (delta N3): it may only sign a browser out. Its
+   * own kind, so no person's command — through the live pane or otherwise — can ever carry it.
+   */
+  | { readonly kind: 'web' };
 
 /** A human's input through the live pane — pixels and keys, never a DOM query. */
 export type HumanInput =
@@ -56,7 +61,28 @@ export type ControlCommand =
   | { readonly type: 'human-input'; readonly input: HumanInput }
   | { readonly type: 'audit' }
   /** A one-time X25519 key for ONE website login (slice 4): answered `{ fillId, publicKey }`; the private half never leaves. */
-  | { readonly type: 'fill-key' };
+  | { readonly type: 'fill-key' }
+  /**
+   * Seal this browser's signed-in state for a login's sites to the PLANE's capture key (slice 4c), for the saved
+   * sign-in `accountId`. Answered `{ sealed }` — only the plane can open it. Only after a login (or a restore) on
+   * that site in this browser; the sites and the person are the ones the PLANE sealed into that login.
+   */
+  | {
+      readonly type: 'capture';
+      readonly accountId: string;
+      readonly origin: string;
+      /** The sign-in to save (a login or restore result's `signInId`): refused once a later sign-in replaced it. */
+      readonly signInId: string;
+      readonly captureKey: { readonly keyId: string; readonly publicKey: string };
+      /** When the saved sign-in ends (epoch ms): the browser starts fresh rather than stay signed in past it. */
+      readonly until?: number;
+    }
+  /**
+   * End this browser's sign-in with one login (review #3054): the person signed out, or the login was revoked, edited
+   * or detached. The `web` actor's only command. If the browser holds, or held, a sign-in from that login (typed, or
+   * restored from one of its saved sign-ins) it starts fresh before the next agent action; answered `{ signedOut }`.
+   */
+  | { readonly type: 'sign-out'; readonly loginAccountId: string };
 
 export type ControlCommandType = ControlCommand['type'];
 

@@ -3356,6 +3356,41 @@
       "import": "./dist/agent-accounts/password/fill-seal.js",
       "require": "./dist/agent-accounts/password/fill-seal.js"
     },
+    "./agent-accounts/normalize-origin": {
+      "types": "./dist/agent-accounts/normalize-origin.d.ts",
+      "import": "./dist/agent-accounts/normalize-origin.js",
+      "require": "./dist/agent-accounts/normalize-origin.js"
+    },
+    "./agent-accounts/password/session-agent": {
+      "types": "./dist/agent-accounts/password/session-agent.d.ts",
+      "import": "./dist/agent-accounts/password/session-agent.js",
+      "require": "./dist/agent-accounts/password/session-agent.js"
+    },
+    "./agent-accounts/password/session-state": {
+      "types": "./dist/agent-accounts/password/session-state.d.ts",
+      "import": "./dist/agent-accounts/password/session-state.js",
+      "require": "./dist/agent-accounts/password/session-state.js"
+    },
+    "./agent-accounts/password/session-seal": {
+      "types": "./dist/agent-accounts/password/session-seal.d.ts",
+      "import": "./dist/agent-accounts/password/session-seal.js",
+      "require": "./dist/agent-accounts/password/session-seal.js"
+    },
+    "./agent-accounts/password/session-policy": {
+      "types": "./dist/agent-accounts/password/session-policy.d.ts",
+      "import": "./dist/agent-accounts/password/session-policy.js",
+      "require": "./dist/agent-accounts/password/session-policy.js"
+    },
+    "./agent-accounts/saved-session-authority": {
+      "types": "./dist/agent-accounts/saved-session-authority.d.ts",
+      "import": "./dist/agent-accounts/saved-session-authority.js",
+      "require": "./dist/agent-accounts/saved-session-authority.js"
+    },
+    "./agent-accounts/executor/browser-session-executor": {
+      "types": "./dist/agent-accounts/executor/browser-session-executor.d.ts",
+      "import": "./dist/agent-accounts/executor/browser-session-executor.js",
+      "require": "./dist/agent-accounts/executor/browser-session-executor.js"
+    },
     "./agent-accounts/password/decide-fill-origin": {
       "types": "./dist/agent-accounts/password/decide-fill-origin.d.ts",
       "import": "./dist/agent-accounts/password/decide-fill-origin.js",
@@ -4515,6 +4550,7 @@
     "sanitize-html": "^2.17.6",
     "server-only": "^0.0.1",
     "ssh2": "^1.16.0",
+    "tldts": "^7.0.19",
     "xlsx": "^0.18.5",
     "yaml": "^2.8.2",
     "zod": "^4.1.8"

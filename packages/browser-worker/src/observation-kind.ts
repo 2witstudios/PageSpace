@@ -41,4 +41,6 @@ export const OBSERVATION_KIND_BY_OPERATION: Readonly<Record<BrowserOperationKind
   tabs: 'tab-list',
   // A login's result is the page it ended on and which fields were filled: cut like any action's result.
   login: 'action-result',
+  // A restored sign-in's result is the page it opened on: cut like any action's result.
+  restore: 'action-result',
 });

@@ -9,6 +9,7 @@ import { pageSpaceTools } from '@/lib/ai/core/ai-tools';
 import { automationRunUnreserved, automationSpend } from '@pagespace/lib/billing/spend-target';
 import { automationRefFor } from '@pagespace/lib/billing/automation-attribution';
 import { isBillingEnabled } from '@pagespace/lib/deployment-mode';
+import { getAccountAuthority } from '@/lib/agent-accounts/account-authority-client';
 import { filterToolsForEphemeralWorkspace, filterToolsForImageGen, filterToolsForSandboxEnablement, filterToolsForSandboxTier, filterToolsForLoginAccounts, SANDBOX_COMPUTE_TOOL_NAMES } from '@/lib/ai/core/tool-filtering';
 import { resolveSandboxToolEligibility } from '@/lib/ai/core/sandbox-tool-eligibility';
 import { spawnSession, createConversationInSession, endSession } from '@/lib/agent-workspaces/agent-workspaces-runtime';
@@ -810,9 +811,12 @@ async function runExecution(
     // Tier strips only COMPUTE tools — the chat-only session family stays
     // (sessions/chat are free on every plan).
     availableTools = filterToolsForSandboxTier(availableTools, workflowSandboxTierEligible) as ToolSet;
-    // A workflow runs unattended, and every website login needs a person's stepped-up approval (slice 4):
-    // browser_login could only ever be refused here, so it is never offered.
-    availableTools = filterToolsForLoginAccounts(availableTools, false) as ToolSet;
+    // A workflow runs unattended, and typing a website login's password needs a person's stepped-up approval
+    // (slice 4), so that is never possible here. What IS possible (slice 4c): reusing the saved sign-in of the
+    // person who started the run, when they allowed scheduled runs on this agent to reuse it. browser_login is
+    // offered only then; the authority and the plane decide again at the restore.
+    const schedulableSignIn = await (getAccountAuthority()?.hasSchedulableSavedSession({ actor: workflowActor(input, agent.driveId), agentPageId: agent.id }) ?? Promise.resolve(false)).catch(() => false);
+    availableTools = filterToolsForLoginAccounts(availableTools, schedulableSignIn) as ToolSet;
 
     // Workflows execute the same page agent used in chat, so they should also
     // inherit integration grants such as GitHub/Notion tools.
