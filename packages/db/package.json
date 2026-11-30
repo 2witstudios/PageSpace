@@ -63,6 +63,10 @@
       "types": "./dist/schema/agent-accounts.d.ts",
       "default": "./dist/schema/agent-accounts.js"
     },
+    "./schema/feature-flags": {
+      "types": "./dist/schema/feature-flags.d.ts",
+      "default": "./dist/schema/feature-flags.js"
+    },
     "./schema/agent-account-grant-nonces": {
       "types": "./dist/schema/agent-account-grant-nonces.d.ts",
       "default": "./dist/schema/agent-account-grant-nonces.js"
