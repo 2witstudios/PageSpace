@@ -9,6 +9,7 @@ import type {
 } from 'ai';
 import type { ProviderMetadataCarrier } from '@pagespace/lib/monitoring/ai-monitoring';
 import { classifyAttempt } from './agent-finish-classifier';
+import { needsFinalReply, stepHasReplyText, type ReplyStep } from './final-reply';
 import { pipeUIMessageStreamStrippingStart } from './stream-pipe-utils';
 
 /**
@@ -20,6 +21,15 @@ import { pipeUIMessageStreamStrippingStart } from './stream-pipe-utils';
  * three never drift.
  */
 export const AGENT_MAX_STEPS = 100;
+
+/**
+ * Per-call overrides the shell asks `buildStreamText` to apply. Only the forced
+ * final-reply call sets one: `toolChoice: 'none'` so the model can only answer in
+ * text (see final-reply.ts).
+ */
+export interface AgentCallOptions {
+  toolChoice?: 'none';
+}
 
 /** Minimal shape of a `streamText` result the retry shell consumes. */
 export type AgentStreamResult = Pick<
@@ -42,7 +52,7 @@ export interface RunAgentWithRetryParams {
    * all route-specific config (model, system, tools, experimental_context, onChunk →
    * multicast, onAbort, maxRetries). The shell only swaps `messages` per attempt.
    */
-  buildStreamText: (messages: ModelMessage[]) => AgentStreamResult;
+  buildStreamText: (messages: ModelMessage[], callOptions?: AgentCallOptions) => AgentStreamResult;
   /**
    * The rewrite `buildStreamText` applies to the messages before the provider sees
    * them (e.g. appending the volatile turn context). Used to price the prompt of a
@@ -107,6 +117,11 @@ export interface RunAgentWithRetryResult {
   attempts: number;
   finalOutcome: 'clean' | 'terminal' | 'exhausted';
   terminalReason?: string;
+  /**
+   * Set when a clean loop ended without a reply to the user and the shell ran one
+   * extra text-only call to get one. `replied` is whether that call wrote text.
+   */
+  finalReplyCall?: { replied: boolean };
   /** Set only when an abort landed while a step was still streaming. */
   abortedStep?: AbortedStepEstimate;
 }
@@ -180,6 +195,20 @@ const messagesText = (messages: ModelMessage[]): string => {
 };
 
 /**
+ * Drops assistant messages with nothing in them. A step that produced no output still
+ * leaves one in `response.messages`, and providers reject an empty assistant turn when
+ * it is sent back as history.
+ */
+const withoutEmptyAssistantMessages = (messages: ModelMessage[]): ModelMessage[] =>
+  messages.filter(
+    (message) =>
+      message.role !== 'assistant' ||
+      (typeof message.content === 'string'
+        ? message.content.trim().length > 0
+        : message.content.some((part) => part.type !== 'text' || part.text.trim().length > 0)),
+  );
+
+/**
  * Run the agent loop with conservative, server-side, in-request retries.
  *
  * The loop lives INSIDE createUIMessageStream's `execute`, so `onFinish` still fires
@@ -225,13 +254,19 @@ export async function runAgentWithRetry(
   let finalOutcome: RunAgentWithRetryResult['finalOutcome'] = 'clean';
   let terminalReason: string | undefined;
   let abortedStep: AbortedStepEstimate | undefined;
+  let finalReplyCall: RunAgentWithRetryResult['finalReplyCall'];
+  // What the clean attempt produced, for the final-reply check after the loop.
+  let cleanSteps: ReadonlyArray<ReplyStep> = [];
+  let cleanResponseMessages: ModelMessage[] = [];
 
   // One envelope around all attempts; inner start/finish are suppressed below.
   safeWrite({ type: 'start' });
 
-  for (let attempt = 0; attempt <= maxRetries; attempt++) {
-    attempts = attempt + 1;
-
+  /**
+   * One model call: stream it into the shared envelope, add its steps and usage to the
+   * running totals, and report what the caller needs to decide what happens next.
+   */
+  const runCall = async (messages: ModelMessage[], callOptions?: AgentCallOptions) => {
     let caughtError: unknown;
     let emittedContent = false;
     // Which step is streaming, and what it has produced so far — read only if an abort
@@ -247,7 +282,7 @@ export async function runAgentWithRetry(
     // config) is caught and classified, not allowed to escape the single envelope.
     let aiResult: AgentStreamResult | undefined;
     try {
-      aiResult = buildStreamText(baseMessages);
+      aiResult = buildStreamText(messages, callOptions);
       await pipeUIMessageStreamStrippingStart(aiResult, writer, {
         suppressStart: true,
         suppressFinish: true,
@@ -299,9 +334,8 @@ export async function runAgentWithRetry(
     const responseMessages: ModelMessage[] = aiResult
       ? await Promise.resolve(aiResult.response).then((r) => r.messages).catch(() => [])
       : [];
-    const steps: ProviderMetadataCarrier[] = aiResult
-      ? await Promise.resolve(aiResult.steps).then((s) => s as ProviderMetadataCarrier[]).catch(() => [])
-      : [];
+    const stepResults = aiResult ? await Promise.resolve(aiResult.steps).catch(() => []) : [];
+    const steps = stepResults as ProviderMetadataCarrier[];
     const usage = aiResult ? await Promise.resolve(aiResult.totalUsage).catch(() => undefined) : undefined;
 
     // An abort after a step finished resolves `totalUsage` with no token counts (ai@6
@@ -324,7 +358,7 @@ export async function runAgentWithRetry(
       const prior = (steps.at(-1) as { usage?: LanguageModelUsage } | undefined)?.usage;
       const priorReasoning = prior?.outputTokenDetails?.reasoningTokens ?? prior?.reasoningTokens ?? 0;
       abortedStep = {
-        promptText: messagesText(toSentMessages(baseMessages)),
+        promptText: messagesText(toSentMessages(messages)),
         ...(prior && hasTokenCounts(prior)
           ? {
               priorStepContextTokens:
@@ -338,11 +372,20 @@ export async function runAgentWithRetry(
       };
     }
 
+    return { finishReason, caughtError, responseMessages, stepResults, emittedContent };
+  };
+
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    attempts = attempt + 1;
+
+    const { finishReason, caughtError, responseMessages, stepResults, emittedContent } =
+      await runCall(baseMessages);
+
     const outcome = classifyAttempt({
       finishReason,
       caughtError,
       responseMessages,
-      stepCount: steps.length,
+      stepCount: stepResults.length,
       maxSteps,
       finishToolName,
       pauseToolNames,
@@ -352,6 +395,8 @@ export async function runAgentWithRetry(
 
     if (outcome.kind === 'clean') {
       finalOutcome = 'clean';
+      cleanSteps = stepResults;
+      cleanResponseMessages = responseMessages;
       break;
     }
     if (outcome.kind === 'terminal') {
@@ -405,6 +450,36 @@ export async function runAgentWithRetry(
     }
   }
 
+  // The loop ended cleanly but its last step wrote nothing the user can read — an
+  // empty `stop` after tool results, or a provider that ignored the forced reply step
+  // after a silent finish (see final-reply.ts). Ask once more, text only, continuing
+  // from where the loop stopped so the reply lands in the same message.
+  if (
+    finalOutcome === 'clean' &&
+    !abortSignal.aborted &&
+    needsFinalReply(cleanSteps) &&
+    Date.now() - startTimeMs < maxDurationMs
+  ) {
+    logger.info('runAgentWithRetry: loop ended without a reply, requesting a text-only final reply', {
+      steps: cleanSteps.length,
+    });
+    const replyCall = await runCall(
+      [...baseMessages, ...withoutEmptyAssistantMessages(cleanResponseMessages)],
+      { toolChoice: 'none' },
+    );
+    const replied = replyCall.stepResults.some(stepHasReplyText);
+    finalReplyCall = { replied };
+    if (abortSignal.aborted) {
+      finalOutcome = 'terminal';
+      terminalReason = 'aborted';
+    } else if (!replied) {
+      logger.warn('runAgentWithRetry: agent turn ended without a reply to the user', {
+        finishReason: replyCall.finishReason,
+        error: replyCall.caughtError instanceof Error ? replyCall.caughtError.message : undefined,
+      });
+    }
+  }
+
   // Surface a non-network error whenever we give up without a usable result: any retry
   // exhaustion (provider-error / ambiguous / time-budget — these attempts produced no
   // content) or an after-content provider-error terminal. NOT for content-bearing
@@ -421,5 +496,13 @@ export async function runAgentWithRetry(
 
   safeWrite({ type: 'finish' });
 
-  return { accumulatedSteps, accumulatedUsage, attempts, finalOutcome, terminalReason, abortedStep };
+  return {
+    accumulatedSteps,
+    accumulatedUsage,
+    attempts,
+    finalOutcome,
+    terminalReason,
+    abortedStep,
+    ...(finalReplyCall ? { finalReplyCall } : {}),
+  };
 }

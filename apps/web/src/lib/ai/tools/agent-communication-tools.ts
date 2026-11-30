@@ -1,5 +1,6 @@
-import { tool, stepCountIs, hasToolCall } from 'ai';
+import { tool, stepCountIs } from 'ai';
 import { finishTool, FINISH_TOOL_NAME } from './finish-tool';
+import { finishWithReply, forceReplyStep } from '@/lib/ai/core/final-reply';
 import { z } from 'zod';
 import { generateText, UIMessage, type ToolSet } from 'ai';
 import { db } from '@pagespace/db/db'
@@ -946,11 +947,15 @@ export async function executeAskAgent(
                 messages: agentModelMessages,
                 tools: { ...allAgentTools, ...finishTool } as Parameters<typeof generateText>[0]['tools'],
                 experimental_context: nestedContext,
-                stopWhen: [hasToolCall(FINISH_TOOL_NAME), stepCountIs(20)],
+                stopWhen: [finishWithReply(FINISH_TOOL_NAME), stepCountIs(20)],
                 // Per-step cap: history is prepared once, but this loop runs many model
                 // calls, so one run's oversized tool payloads would otherwise accumulate
                 // for its whole duration (#2461 — see cap-step-tool-payloads.ts).
-                prepareStep: ({ messages: stepMessages }) => ({ messages: capStepToolPayloads(stepMessages) }),
+                prepareStep: ({ messages: stepMessages, steps }) => ({
+                  messages: capStepToolPayloads(stepMessages),
+                  // After a silent finish call, force one text-only reply step (see final-reply.ts).
+                  ...forceReplyStep(steps, FINISH_TOOL_NAME),
+                }),
                 maxRetries: 3,
                 onStepFinish: ({ toolCalls }) => {
                   if (toolCalls?.length > 0) {
