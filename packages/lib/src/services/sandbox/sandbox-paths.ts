@@ -67,5 +67,26 @@ export function resolveSandboxPath(userPath: string): string | null {
   if (typeof userPath !== 'string' || userPath.length === 0) {
     return null;
   }
-  return resolvePathWithinSync(SANDBOX_ROOT, stripSandboxRootPrefix(userPath));
+  return resolvePathWithinSync(SANDBOX_ROOT, stripLeadingCurrentDir(stripSandboxRootPrefix(userPath)));
+}
+
+/**
+ * `.` is the root and `./x` is `x`. The validator below refuses any `.`
+ * segment, which made the most natural thing a model types — `cwd: "."`, or
+ * `readFile("./README.md")` — a `path_escape`. Only LEADING `./` (and a bare
+ * `.`) are dropped: a `.` or `..` anywhere else still reaches the validator
+ * and is still refused.
+ */
+function stripLeadingCurrentDir(path: string): string {
+  let rest = path;
+  for (;;) {
+    if (rest === '.') return '';
+    if (rest.startsWith('./')) {
+      let i = 2;
+      while (rest[i] === '/') i++;
+      rest = rest.slice(i);
+      continue;
+    }
+    return rest;
+  }
 }

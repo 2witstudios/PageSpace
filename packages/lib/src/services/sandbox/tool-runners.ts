@@ -50,6 +50,7 @@ import { getValidatedEnv } from '../../config/env-validation';
 import type { ExecutableSandbox, SandboxRunResult } from './sandbox-client/types';
 import { LocalEnvUnsupportedError } from './sandbox-host';
 import { LocalEnvGrantDeniedError, LocalEnvServerDeniedError } from './sandbox-client/local-env-sandbox-host';
+import type { ExecDenyReason } from '../../env-bridge/decide-execution';
 import { findSentinel } from './sandbox-client/stdout-sentinel';
 import type { CodeExecutionAuditInput, CodeExecutionAnomaly } from './audit';
 import type { UsageTrackingOutcome } from '../../monitoring/ai-monitoring';
@@ -577,6 +578,16 @@ export type SandboxToolDenialReason =
    * id and stop. `challengeId` rides the failure so the model has it.
    */
   | 'local_approval_required'
+  /**
+   * The MACHINE refused the grant under its own policy file
+   * (`~/.pagespace/env-policy.json`): the requester is not a principal, the
+   * path or cwd is outside its roots, the op is not allowed. A fourth word
+   * because the fix is on that computer's policy file — not `env connect`,
+   * not the settings page — and retrying never helps. The daemon's own deny
+   * word rides in the message so the person can match it to the machine's
+   * audit log.
+   */
+  | 'local_machine_denied'
   | 'error';
 
 /**
@@ -735,8 +746,58 @@ export const DENIAL_MESSAGES: Record<SandboxToolDenialReason, string> = {
     'This request needs the machine owner\'s approval in the chat before it runs. The machine has frozen the exact request under a challenge. '
     + 'Call request_env_approval with this challengeId and STOP; when the owner answers, the outcome (and the command\'s output, if it ran) is returned as that tool\'s result. '
     + 'Do not retry the command and do not rephrase it — the owner approves exactly what was frozen.',
+  local_machine_denied:
+    "The person's own computer refused this request under its policy file (~/.pagespace/env-policy.json on that machine). "
+    + 'Retrying will not help — tell the person what was refused and how to fix it.',
   error: 'Code execution could not be completed.',
 };
+
+/**
+ * The daemon deny words (`decideExecution`'s `ExecDenyReason`) that only the
+ * machine's policy file can change. The rest are not policy refusals:
+ * `server_denied` is the server's allow-set (the settings page),
+ * `op_not_advertised` is a daemon too old for the op, `op_mismatch`/`malformed`
+ * are a broken request, and `approval_*` belong to the approval flow.
+ */
+type MachinePolicyDenyReason = Extract<
+  ExecDenyReason,
+  'no_policy' | 'policy_deny' | 'principal_not_allowed' | 'machine_denied' | 'cwd_denied' | 'path_denied'
+>;
+
+/**
+ * What to tell the person when their computer refused under its policy, keyed
+ * by the deny word. Each names the field of the policy file that has to change,
+ * because "it failed" sends them hunting in the wrong layer.
+ */
+const MACHINE_DENIAL_FIXES: Readonly<Record<MachinePolicyDenyReason, string>> = {
+  no_policy:
+    'That computer has no usable policy file (missing, unreadable, or rejected). Run `pagespace env policy` on it to see why, or re-run `pagespace env enroll`, then restart `pagespace env connect`.',
+  policy_deny:
+    'The policy file\'s "mode" is "deny", so it refuses everything. Change "mode" to "ask" or "allowlist" and restart `pagespace env connect`.',
+  principal_not_allowed:
+    'The policy file does not list this user in "principals". Run `pagespace env policy` on that computer to see it, then add the user id to "principals" (or re-run `pagespace env enroll`, which replaces a policy that does not name its owner) and restart `pagespace env connect`.',
+  machine_denied:
+    'The policy file does not pre-approve this kind of operation and its "mode" is not "ask". Add the operation to "ops", or set "mode" to "ask", and restart `pagespace env connect`.',
+  cwd_denied:
+    'The working directory is outside the folders the policy allows ("roots"). Use a relative path inside the allowed folder, or add the folder to "roots" and restart `pagespace env connect`.',
+  path_denied:
+    'The path is outside the folders the policy allows ("roots"). Use a relative path inside the allowed folder, or add the folder to "roots" and restart `pagespace env connect`.',
+};
+
+function isMachinePolicyDenyReason(reason: string): reason is MachinePolicyDenyReason {
+  return Object.prototype.hasOwnProperty.call(MACHINE_DENIAL_FIXES, reason);
+}
+
+/**
+ * The agent's answer when the MACHINE refused under its policy: the generic
+ * sentence, the daemon's word, and the fix for that word. `null` for a word
+ * the policy file does not decide (`too_many_files:…`, a write error,
+ * `server_denied`, `approval_expired`, …).
+ */
+export function machineDenialMessage(reason: string): string | null {
+  if (!isMachinePolicyDenyReason(reason)) return null;
+  return `${DENIAL_MESSAGES.local_machine_denied} Machine reason: ${reason}. ${MACHINE_DENIAL_FIXES[reason]}`;
+}
 
 /** The reason prefix the daemon answers with while a request waits for the owner's click (`ask_pending:<challengeId>`). */
 export const ASK_PENDING_PREFIX = 'ask_pending:';
@@ -783,11 +844,13 @@ function fail(
 
 /**
  * How a LOCAL env's refusal that reached the runner as a thrown error becomes
- * the agent's answer. Three words, three owners: the SERVER refused to sign
+ * the agent's answer. Three refusals, three fixes: the SERVER refused to sign
  * (`local_server_denied`, fixed on the settings page); the MACHINE is waiting
  * for its owner's click (`local_approval_required`, fixed by the owner in the
- * chat — the challenge id rides along so the agent can ask); anything else is
- * the generic execution failure it always was.
+ * chat — the challenge id rides along so the agent can ask); the MACHINE
+ * refused under its policy file (`local_machine_denied`, fixed in that file,
+ * with the daemon's word and the field to change). Anything else is the generic
+ * execution failure, with the machine's word appended when there is one.
  */
 function localFailureFor(error: unknown): SandboxToolFailure {
   if (error instanceof LocalEnvServerDeniedError) return fail('local_server_denied');
@@ -796,6 +859,11 @@ function localFailureFor(error: unknown): SandboxToolFailure {
     if (challengeId !== null) {
       return { success: false, reason: 'local_approval_required', error: `${DENIAL_MESSAGES.local_approval_required} challengeId: ${challengeId}`, challengeId };
     }
+    // The daemon re-checks the server's allow-set too; that refusal is fixed on the settings page, same as the server's own.
+    if (error.reason === 'server_denied') return fail('local_server_denied');
+    const message = machineDenialMessage(error.reason);
+    if (message !== null) return { success: false, reason: 'local_machine_denied', error: message };
+    return { success: false, reason: 'execution_failed', error: `${DENIAL_MESSAGES.execution_failed} The computer reported: ${error.reason}` };
   }
   return fail('execution_failed');
 }
