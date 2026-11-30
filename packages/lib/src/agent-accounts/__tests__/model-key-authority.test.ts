@@ -1,0 +1,253 @@
+/**
+ * ADR 0009 — `setModelKey` / `removeModelKey` on the real account authority, around an in-memory account table,
+ * a fake plane and an in-memory try-lock standing in for the main-DB advisory lock. Pinned here:
+ * - a removal while a save is still storing its key does not report success, and never leaves the key active;
+ * - two overlapping saves leave at most one active key;
+ * - a removal also erases a key a crashed save stranded at credentialVersion 0;
+ * - a save whose previous key could not be revoked says so (the new key stored, the old one still active),
+ *   and the next removal retries it.
+ */
+import { describe, expect, it } from 'vitest';
+import { createHash, generateKeyPairSync, sign as nodeSign } from 'node:crypto';
+import type { AgentAccountRecord } from '@pagespace/db/schema/agent-accounts';
+import type { HashBytes, PresenterKeyId, UserId } from '../grant';
+import type { AuthorityKey } from '../account-authority-key';
+import type { AgentAccountRepository } from '../agent-account-repository';
+import type { PlaneClient } from '../plane-client';
+import { createAccountAuthority, type AccountAuthorityDeps } from '../account-authority-executor';
+import { INFERENCE_ORIGIN, MODEL_KEY_ACCOUNT_NAME, MODEL_KEY_PROVIDER_SLUG } from '../inference/model-key';
+import { credentialActor } from '../../permissions/access-actor';
+
+const sha3: HashBytes = (bytes) => createHash('sha3-256').update(bytes).digest('hex');
+const pair = generateKeyPairSync('ed25519');
+const authorityKey: AuthorityKey = {
+  keyId: 'k1',
+  publicKey: new Uint8Array(pair.publicKey.export({ type: 'spki', format: 'der' })),
+  sign: (message) => new Uint8Array(nodeSign(null, message, pair.privateKey)),
+};
+const HUMAN = 'user_mk' as UserId;
+const actor = credentialActor(HUMAN, null);
+const keyA = `sk-or-v1-${'a'.repeat(40)}`;
+const keyB = `sk-or-v1-${'b'.repeat(40)}`;
+
+type Gate = { readonly opened: Promise<void>; readonly open: () => void };
+function gate(): Gate {
+  let open: () => void = () => undefined;
+  const opened = new Promise<void>((done) => {
+    open = done;
+  });
+  return { opened, open };
+}
+
+/** Let every pending microtask and immediate callback run. */
+const settle = () => new Promise<void>((done) => setImmediate(done));
+
+function harness() {
+  const rows = new Map<string, AgentAccountRecord>();
+  const held = new Set<string>();
+  let clock = 1_000_000;
+  let nextId = 0;
+  /** Hold the next `put` until opened. */
+  let putGate: Gate | null = null;
+  /** `revoke` answers plane_unavailable while true. */
+  let revokeDown = false;
+  const revoked: string[] = [];
+  const deleted: string[] = [];
+
+  const active = () => [...rows.values()].filter((row) => row.status === 'active' && row.credentialVersion > 0).map((row) => row.id);
+
+  const accounts = {
+    listForUser: async (userId: string) => [...rows.values()].filter((row) => row.ownerUserId === userId),
+    insert: async ({ draft, tenantId, approvalPolicy }) => {
+      nextId += 1;
+      clock += 1;
+      const row = {
+        id: `acct_${nextId}`,
+        kind: draft.kind,
+        ownerKind: 'user',
+        ownerUserId: HUMAN,
+        ownerAgentPageId: null,
+        ownerDriveId: null,
+        tenantId,
+        name: draft.name,
+        providerSlug: draft.providerSlug ?? null,
+        allowedOrigins: [...draft.allowedOrigins],
+        auxiliaryOrigins: [],
+        resourceRestrictions: {},
+        approvalPolicy,
+        credentialVersion: 0,
+        policyVersion: 1,
+        acknowledgment: draft.acknowledgment,
+        sessionFormat: null,
+        sessionHttpEnabled: false,
+        status: 'active',
+        upstreamRevocation: null,
+        lastUsedAt: null,
+        createdAt: new Date(clock),
+        updatedAt: new Date(clock),
+        revokedAt: null,
+      } as unknown as AgentAccountRecord;
+      rows.set(row.id, row);
+      return row;
+    },
+    setCredentialVersion: async ({ id, version }) => {
+      const row = rows.get(id);
+      if (row === undefined || row.credentialVersion !== 0) return false;
+      rows.set(id, { ...row, credentialVersion: version });
+      return true;
+    },
+    insertDelegation: async () => 'del_1' as never,
+    find: async (id: string) => rows.get(id) ?? null,
+    remove: async (id: string) => void rows.delete(id),
+    markRevoked: async ({ id, at }) => {
+      const row = rows.get(id);
+      if (row === undefined) return null;
+      const next = { ...row, status: 'revoked', revokedAt: new Date(at) } as AgentAccountRecord;
+      rows.set(id, next);
+      return next;
+    },
+    // No delegation: the key check is refused before the plane, so `verified` is false and the flow goes on.
+    activeDelegation: async () => null,
+  } satisfies Partial<AgentAccountRepository>;
+
+  const plane = {
+    put: async () => {
+      const waiting = putGate;
+      putGate = null;
+      if (waiting !== null) await waiting.opened;
+      return { ok: true, version: 1 } as never;
+    },
+    revoke: async ({ ref }) => {
+      if (revokeDown) return { ok: false, reason: 'plane_unavailable' };
+      revoked.push(ref.accountId);
+      return { ok: true } as never;
+    },
+    delete: async ({ ref }) => {
+      deleted.push(ref.accountId);
+      return { ok: true } as never;
+    },
+    usage: async () => ({ ok: false, reason: 'plane_unavailable' }),
+    inferStream: async () => ({ ok: false, reason: 'plane_unavailable' }),
+  } satisfies Partial<PlaneClient>;
+
+  const lockAccount: AccountAuthorityDeps['lockAccount'] = async (key, fn) => {
+    if (held.has(key)) return { acquired: false };
+    held.add(key);
+    try {
+      return { acquired: true, result: await fn() };
+    } finally {
+      held.delete(key);
+    }
+  };
+
+  const authority = createAccountAuthority({
+    accounts: accounts as unknown as AgentAccountRepository,
+    facts: {} as never,
+    plane: plane as unknown as PlaneClient,
+    authorityKey,
+    presenterKeyId: 'pk_1' as PresenterKeyId,
+    registry: {} as never,
+    consentKey: null,
+    lockAccount,
+    hash: sha3,
+    now: () => clock,
+  });
+
+  return {
+    authority,
+    rows,
+    active,
+    revoked,
+    deleted,
+    holdNextPut: () => {
+      putGate = gate();
+      return putGate;
+    },
+    setRevokeDown: (down: boolean) => {
+      revokeDown = down;
+    },
+  };
+}
+
+describe('setModelKey / removeModelKey', () => {
+  it('given a removal while a save is still storing its key, should not report success, and a removal after it leaves no key active', async () => {
+    const h = harness();
+    const held = h.holdNextPut();
+    const saving = h.authority.setModelKey({ actor, apiKey: keyA });
+    await settle();
+    const duringSave = await h.authority.removeModelKey({ actor });
+    held.open();
+    const saved = await saving;
+    const activeAfterSave = h.active().length;
+    const afterSave = await h.authority.removeModelKey({ actor });
+    expect({ duringSave, saved: saved.ok, activeAfterSave, afterSave, activeAtEnd: h.active() }).toEqual({
+      duringSave: { ok: false, reason: 'conflict' },
+      saved: true,
+      activeAfterSave: 1,
+      afterSave: { ok: true, account: null },
+      activeAtEnd: [],
+    });
+  });
+
+  it('given two overlapping saves, should store one and refuse the other, leaving exactly one key active', async () => {
+    const h = harness();
+    const held = h.holdNextPut();
+    const first = h.authority.setModelKey({ actor, apiKey: keyA });
+    await settle();
+    const second = await h.authority.setModelKey({ actor, apiKey: keyB });
+    held.open();
+    expect({ first: (await first).ok, second, active: h.active().length }).toEqual({ first: true, second: { ok: false, reason: 'conflict' }, active: 1 });
+  });
+
+  it('given a second save after the first, should retire the first key and leave only the new one active', async () => {
+    const h = harness();
+    const first = await h.authority.setModelKey({ actor, apiKey: keyA });
+    const second = await h.authority.setModelKey({ actor, apiKey: keyB });
+    const firstId = first.ok ? first.account?.id : null;
+    const secondId = second.ok ? second.account?.id : null;
+    expect({ revoked: h.revoked, active: h.active() }).toEqual({ revoked: [firstId], active: [secondId] });
+  });
+
+  it('given a key a crashed save stranded at credentialVersion 0, should erase it on removal', async () => {
+    const h = harness();
+    h.rows.set('acct_stranded', {
+      id: 'acct_stranded',
+      kind: 'api_key',
+      ownerKind: 'user',
+      ownerUserId: HUMAN,
+      tenantId: `user:${HUMAN}`,
+      name: MODEL_KEY_ACCOUNT_NAME,
+      providerSlug: MODEL_KEY_PROVIDER_SLUG,
+      allowedOrigins: [INFERENCE_ORIGIN],
+      credentialVersion: 0,
+      status: 'active',
+      createdAt: new Date(1),
+    } as unknown as AgentAccountRecord);
+    const removed = await h.authority.removeModelKey({ actor });
+    expect({ removed, deleted: h.deleted, status: h.rows.get('acct_stranded')?.status }).toEqual({ removed: { ok: true, account: null }, deleted: ['acct_stranded'], status: 'revoked' });
+  });
+
+  it('given a previous key the plane cannot revoke, should report the new key stored and the previous one still active, and retire it on the next removal', async () => {
+    const h = harness();
+    const first = await h.authority.setModelKey({ actor, apiKey: keyA });
+    h.setRevokeDown(true);
+    const second = await h.authority.setModelKey({ actor, apiKey: keyB });
+    const activeAfter = h.active();
+    h.setRevokeDown(false);
+    const removed = await h.authority.removeModelKey({ actor });
+    const firstId = first.ok ? first.account?.id : null;
+    expect({
+      second: second.ok ? 'ok' : second.reason,
+      newKeyNamed: !second.ok && second.reason === 'previous_key_active' ? second.account.id : null,
+      activeAfter,
+      removed,
+      activeAtEnd: h.active(),
+    }).toEqual({
+      second: 'previous_key_active',
+      newKeyNamed: 'acct_2',
+      activeAfter: [firstId, 'acct_2'],
+      removed: { ok: true, account: null },
+      activeAtEnd: [],
+    });
+  });
+});

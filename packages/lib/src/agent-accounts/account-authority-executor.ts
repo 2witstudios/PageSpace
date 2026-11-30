@@ -183,8 +183,17 @@ export type InferenceRefusal = {
 export type ModelKeyChangeResult =
   /** `verified`: OpenRouter accepted the key when it was added; false when the check could not run (the key is kept). */
   | { readonly ok: true; readonly account: SafeAccount | null; readonly verified?: boolean }
-  /** `key_rejected`: OpenRouter refused the key; it was revoked at once and the previous key, if any, kept. */
-  | { readonly ok: false; readonly reason: 'key_invalid' | 'key_rejected' | 'plane_unavailable' | 'store_refused' };
+  /**
+   * `key_rejected`: OpenRouter refused the key; it was revoked at once and the previous key, if any, kept.
+   * `conflict`: another save or removal of this person's key is running; nothing was changed — retry after it.
+   */
+  | { readonly ok: false; readonly reason: 'key_invalid' | 'key_rejected' | 'plane_unavailable' | 'store_refused' | 'conflict' }
+  /**
+   * The NEW key is stored and is the one calls use (`account`, `verified` as on success), but at least one
+   * previous key could not be revoked and is still active. Not a failure of the new key; the previous key
+   * stays listed as active, and the next save or removal retries its revocation.
+   */
+  | { readonly ok: false; readonly reason: 'previous_key_active'; readonly account: SafeAccount; readonly verified: boolean };
 
 export type AccountAuthority = {
   /** The person's active model key, as safe metadata (never the key); null when they have none. */
@@ -459,6 +468,27 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
       .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
   }
 
+  /**
+   * Every active model-key row of the person, ready or not. Read only under `lockModelKey`, where a row still at
+   * credentialVersion 0 cannot belong to a save in progress: it is one a crashed save stranded, and is retired too.
+   */
+  async function modelKeyRows(userId: string): Promise<readonly AgentAccountRecord[]> {
+    const rows = await deps.accounts.listForUser(userId);
+    return rows.filter((row) => isModelKeyAccount(row) && row.ownerKind === 'user' && row.status === 'active');
+  }
+
+  /**
+   * Saves and removals of one person's model key run one at a time across every web replica: the same
+   * session-level advisory try-lock as an account change (`lockAccount`), on a per-user key, held across the
+   * plane calls. Without it a removal that ran while a save was between its insert (credentialVersion 0) and
+   * its activation retired nothing and reported success, then the save activated the removed key; two saves
+   * could each leave a key active. A change that finds the lock held is `conflict` and changes nothing.
+   */
+  async function lockModelKey(userId: string, fn: () => Promise<ModelKeyChangeResult>): Promise<ModelKeyChangeResult> {
+    const locked = await deps.lockAccount(`model-key:user:${userId}`, fn);
+    return locked.acquired ? locked.result : { ok: false, reason: 'conflict' };
+  }
+
   async function retire(row: AgentAccountRecord): Promise<boolean> {
     const ref = refOf(row);
     const done = row.credentialVersion === 0 ? await deps.plane.delete({ ref }) : await deps.plane.revoke({ ref });
@@ -513,6 +543,56 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
     return started.ok ? started : { ok: false, reason: started.reason };
   }
 
+  /** `setModelKey` under the person's model-key lock: store, activate and check the new key, then retire the ones it supersedes. */
+  async function storeModelKey(userId: UserId, apiKey: string): Promise<ModelKeyChangeResult> {
+    const previous = await modelKeyRows(userId);
+    const ownerRef: AccountOwnerRef = { kind: 'user', userId };
+    const tenantId = deriveTenantId({ owner: ownerRef });
+    const row = await deps.accounts.insert({
+      draft: { kind: 'api_key', name: MODEL_KEY_ACCOUNT_NAME, allowedOrigins: [INFERENCE_ORIGIN], acknowledgment: 'dedicated_agent_account', providerSlug: MODEL_KEY_PROVIDER_SLUG },
+      owner: ownerRef,
+      tenantId,
+      approvalPolicy: modelKeyApprovalPolicy({ approver: userId }),
+    });
+    const { scope, bindings } = planeBindingsFor({ row, boundAgentPageIds: [], hash: deps.hash });
+    const put = await deps.plane.put({
+      ref: { tenantId, accountId: row.id, kind: 'api_key' },
+      material: { kind: 'api_key', material: { value: apiKey, placement: MODEL_KEY_PLACEMENT } },
+      bindings: bindings as unknown as Record<string, unknown>,
+      scope: scope as unknown as Record<string, unknown>,
+      consenters: { kind: 'owner' },
+    });
+    if (!put.ok) {
+      // As createAccount: only a definite refusal stored nothing. An uncertain one keeps the row (revoked, so it
+      // is never used) for the plane's orphan sweep to reconcile, rather than orphaning material in the vault.
+      const definite = put.reason === 'kind_mismatch' || put.reason === 'consenters_invalid' || put.reason === 'identity_refused' || put.reason === 'version_conflict';
+      if (definite) await deps.accounts.remove(row.id);
+      else await deps.accounts.markRevoked({ id: row.id, at: deps.now() });
+      return { ok: false, reason: definite ? 'store_refused' : 'plane_unavailable' };
+    }
+    await deps.accounts.setCredentialVersion({ id: row.id, version: put.version });
+    // The person's standing consent for their unattended runs (workflows, crons, agent-to-agent): model calls only, on OpenRouter only.
+    await deps.accounts.insertDelegation({ accountId: row.id, agentPageId: null, delegatedByUserId: userId, scope: MODEL_KEY_SCOPE, expiresAt: deps.now() + MODEL_KEY_DELEGATION_TTL_MS });
+    const stored = await deps.accounts.find(row.id);
+    if (stored === null) return { ok: false, reason: 'store_refused' };
+    // Check the key with OpenRouter through the plane (GET /api/v1/key: free, read-only), BEFORE the previous key
+    // is retired, so a mistyped key never replaces a working one.
+    const checked = await inference({ caller: { userId, sessionId: null, conversationId: `model-key-check-${row.id}` as ConversationId, runId: newId() as RunId }, body: '', call: 'key_info' });
+    const status = checked.ok ? checked.response.status : null;
+    if (checked.ok) await checked.response.body?.cancel().catch(() => undefined);
+    if (status === 401 || status === 403) {
+      await retire(stored);
+      return { ok: false, reason: 'key_rejected' };
+    }
+    // A previous key that could not be revoked stays active, so the next save or removal retries it; the result
+    // says so rather than reporting a clean replacement.
+    let allRetired = true;
+    for (const old of previous) if (!(await retire(old))) allRetired = false;
+    const account = toSafeAccount({ row: stored });
+    const verified = status !== null && status >= 200 && status < 300;
+    return allRetired ? { ok: true, account, verified } : { ok: false, reason: 'previous_key_active', account, verified };
+  }
+
   return {
     async getModelKey({ actor }) {
       const [newest] = await activeModelKeys(actor.userId);
@@ -523,54 +603,16 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
       const input = decideModelKeyInput({ apiKey });
       if (!input.ok) return input;
       const userId = actor.userId as UserId;
-      const previous = await activeModelKeys(userId);
-      const ownerRef: AccountOwnerRef = { kind: 'user', userId };
-      const tenantId = deriveTenantId({ owner: ownerRef });
-      const row = await deps.accounts.insert({
-        draft: { kind: 'api_key', name: MODEL_KEY_ACCOUNT_NAME, allowedOrigins: [INFERENCE_ORIGIN], acknowledgment: 'dedicated_agent_account', providerSlug: MODEL_KEY_PROVIDER_SLUG },
-        owner: ownerRef,
-        tenantId,
-        approvalPolicy: modelKeyApprovalPolicy({ approver: userId }),
-      });
-      const { scope, bindings } = planeBindingsFor({ row, boundAgentPageIds: [], hash: deps.hash });
-      const put = await deps.plane.put({
-        ref: { tenantId, accountId: row.id, kind: 'api_key' },
-        material: { kind: 'api_key', material: { value: input.apiKey, placement: MODEL_KEY_PLACEMENT } },
-        bindings: bindings as unknown as Record<string, unknown>,
-        scope: scope as unknown as Record<string, unknown>,
-        consenters: { kind: 'owner' },
-      });
-      if (!put.ok) {
-        // As createAccount: only a definite refusal stored nothing. An uncertain one keeps the row (revoked, so it
-        // is never used) for the plane's orphan sweep to reconcile, rather than orphaning material in the vault.
-        const definite = put.reason === 'kind_mismatch' || put.reason === 'consenters_invalid' || put.reason === 'identity_refused' || put.reason === 'version_conflict';
-        if (definite) await deps.accounts.remove(row.id);
-        else await deps.accounts.markRevoked({ id: row.id, at: deps.now() });
-        return { ok: false, reason: definite ? 'store_refused' : 'plane_unavailable' };
-      }
-      await deps.accounts.setCredentialVersion({ id: row.id, version: put.version });
-      // The person's standing consent for their unattended runs (workflows, crons, agent-to-agent): model calls only, on OpenRouter only.
-      await deps.accounts.insertDelegation({ accountId: row.id, agentPageId: null, delegatedByUserId: userId, scope: MODEL_KEY_SCOPE, expiresAt: deps.now() + MODEL_KEY_DELEGATION_TTL_MS });
-      const stored = await deps.accounts.find(row.id);
-      if (stored === null) return { ok: false, reason: 'store_refused' };
-      // Check the key with OpenRouter through the plane (GET /api/v1/key: free, read-only), BEFORE the previous key
-      // is retired, so a mistyped key never replaces a working one.
-      const checked = await inference({ caller: { userId, sessionId: null, conversationId: `model-key-check-${row.id}` as ConversationId, runId: newId() as RunId }, body: '', call: 'key_info' });
-      const status = checked.ok ? checked.response.status : null;
-      if (checked.ok) await checked.response.body?.cancel().catch(() => undefined);
-      if (status === 401 || status === 403) {
-        await retire(stored);
-        return { ok: false, reason: 'key_rejected' };
-      }
-      for (const old of previous) await retire(old);
-      return { ok: true, account: toSafeAccount({ row: stored }), verified: status !== null && status >= 200 && status < 300 };
+      return lockModelKey(userId, () => storeModelKey(userId, input.apiKey));
     },
 
     async removeModelKey({ actor }) {
-      for (const row of await activeModelKeys(actor.userId)) {
-        if (!(await retire(row))) return { ok: false, reason: 'plane_unavailable' };
-      }
-      return { ok: true, account: null };
+      return lockModelKey(actor.userId, async () => {
+        for (const row of await modelKeyRows(actor.userId)) {
+          if (!(await retire(row))) return { ok: false, reason: 'plane_unavailable' };
+        }
+        return { ok: true, account: null };
+      });
     },
 
     requestInference: (input) => inference(input),
