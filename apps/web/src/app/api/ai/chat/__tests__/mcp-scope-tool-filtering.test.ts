@@ -13,9 +13,11 @@ import type { SessionAuthResult, MCPAuthResult } from '@/lib/auth';
 // without needing to mock the entire downstream streaming pipeline.
 // ============================================================================
 
+vi.mock('@/lib/ai/core/model-key-source', () => ({ resolveModelKeySource: vi.fn(async () => ({ source: 'managed' })) }));
 vi.mock('@/lib/auth', () => ({
   authenticateRequestWithOptions: vi.fn(),
   isAuthError: vi.fn((result: unknown) => result != null && typeof result === 'object' && 'error' in result),
+  authSessionIdOf: vi.fn(() => null),
   isMCPAuthResult: vi.fn((result: { tokenType?: string }) => result?.tokenType === 'mcp'),
   checkMCPPageScope: vi.fn().mockResolvedValue(null),
   getAllowedDriveIds: vi.fn((auth: { allowedDriveIds?: string[] }) => auth.allowedDriveIds ?? []),

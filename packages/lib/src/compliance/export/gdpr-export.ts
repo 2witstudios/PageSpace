@@ -22,6 +22,7 @@ import { taskLists, taskItems } from '@pagespace/db/schema/tasks';
 import { sessions } from '@pagespace/db/schema/sessions';
 import { notifications } from '@pagespace/db/schema/notifications';
 import { displayPreferences } from '@pagespace/db/schema/display-preferences';
+import { featureFlagUserOverrides } from '@pagespace/db/schema/feature-flags';
 import { userPersonalization, personalizationCandidates } from '@pagespace/db/schema/personalization';
 import { pulseSummaries } from '@pagespace/db/schema/dashboard';
 import { userHotkeyPreferences } from '@pagespace/db/schema/hotkeys';
@@ -296,6 +297,8 @@ export interface UserSettingsExport {
   emailNotifications: { notificationType: string; emailEnabled: boolean; updatedAt: Date }[];
   /** The subject's per-drive Imago access choices (the toggle), one row per drive they set it for. */
   imagoDriveAccess: { driveId: string; enabled: boolean; updatedAt: Date }[];
+  /** Preview features an admin turned on or off for the subject in particular (feature_flag_user_overrides). */
+  featureFlags: { flagKey: string; enabled: boolean; updatedAt: Date }[];
 }
 
 export interface UserPersonalizationExport {
@@ -1347,7 +1350,7 @@ export async function collectUserDisplayPreferences(database: DB, userId: string
 
 /** Every settings row the subject owns, in one Art 15 category. */
 export async function collectUserSettings(database: DB, userId: string): Promise<UserSettingsExport> {
-  const [hotkeys, automation, toast, email, imagoAccess] = await Promise.all([
+  const [hotkeys, automation, toast, email, imagoAccess, flags] = await Promise.all([
     database
       .select({ hotkeyId: userHotkeyPreferences.hotkeyId, binding: userHotkeyPreferences.binding, updatedAt: userHotkeyPreferences.updatedAt })
       .from(userHotkeyPreferences)
@@ -1368,6 +1371,11 @@ export async function collectUserSettings(database: DB, userId: string): Promise
       .select({ driveId: imagoDriveAccess.driveId, enabled: imagoDriveAccess.enabled, updatedAt: imagoDriveAccess.updatedAt })
       .from(imagoDriveAccess)
       .where(eq(imagoDriveAccess.userId, userId)),
+    // Who set it is an admin's id, another person's data: only what is on for the subject, and when.
+    database
+      .select({ flagKey: featureFlagUserOverrides.flagKey, enabled: featureFlagUserOverrides.enabled, updatedAt: featureFlagUserOverrides.updatedAt })
+      .from(featureFlagUserOverrides)
+      .where(eq(featureFlagUserOverrides.userId, userId)),
   ]);
   return {
     hotkeys,
@@ -1377,6 +1385,7 @@ export async function collectUserSettings(database: DB, userId: string): Promise
     toastNotifications: toast[0] ?? null,
     emailNotifications: email,
     imagoDriveAccess: imagoAccess,
+    featureFlags: flags,
   };
 }
 

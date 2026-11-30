@@ -99,6 +99,8 @@ export const EXPORTED_TABLES: Readonly<Record<string, ExportCategory>> = {
   email_notification_preferences: 'settings',
   // The subject's own per-drive Imago access choices (IMG-4.6a).
   imago_drive_access: 'settings',
+  // A preview feature an admin turned on or off for the subject in particular (ADR 0009's byok_model_key).
+  feature_flag_user_overrides: 'settings',
   // Added with this guard — the omission that motivated it.
   agent_workspaces: 'agentWorkspaces',
   // L2·G2 agent accounts: the subject's own accounts (metadata only) and the decisions they gave.
@@ -354,6 +356,8 @@ export const EXCLUDED_TABLES: Readonly<Record<string, string>> = {
 
   ...withReason(
     ORGANISATION_OWNED,
+    // A feature flag's default for everyone: the platform's rollout switch, about no one in particular.
+    'feature_flags',
     'drive_agent_members',
     'drive_backup_files',
     'drive_backup_members',

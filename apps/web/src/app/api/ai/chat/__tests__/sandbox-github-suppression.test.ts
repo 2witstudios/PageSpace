@@ -18,9 +18,11 @@ import type { SessionAuthResult } from '@/lib/auth';
 // unit test cannot observe.
 // ============================================================================
 
+vi.mock('@/lib/ai/core/model-key-source', () => ({ resolveModelKeySource: vi.fn(async () => ({ source: 'managed' })) }));
 vi.mock('@/lib/auth', () => ({
   authenticateRequestWithOptions: vi.fn(),
   isAuthError: vi.fn((result: unknown) => result != null && typeof result === 'object' && 'error' in result),
+  authSessionIdOf: vi.fn(() => null),
   isMCPAuthResult: vi.fn(() => false),
   checkMCPPageScope: vi.fn().mockResolvedValue(null),
   getAllowedDriveIds: vi.fn(() => []),

@@ -83,7 +83,7 @@ describe('collectUserAgentIdentity (real Postgres)', () => {
       profile, drives: [], pages: [], sheets: [], messages: [], files: [], activity: [], systemLogs: [],
       apiMetrics: [], errorLogs: [], aiUsage: [], tasks: [], sessions: [], notifications: [],
       displayPreferences: [],
-      settings: { hotkeys: [], automation: null, toastNotifications: null, emailNotifications: [], imagoDriveAccess: [] },
+      settings: { hotkeys: [], automation: null, toastNotifications: null, emailNotifications: [], imagoDriveAccess: [], featureFlags: [] },
       personalization: null, personalizationCandidates: [], pulseSummaries: [], withheld: [], agentWorkspaces: [],
       agentAccounts: { accounts: [], approvalsGiven: [], bindingsMade: [], delegationsGiven: [] }, streamState: [], contentTags: [],
       localEnvironments: [], localEnvironmentActivity: [], localEnvironmentApprovals: [], agentIdentity, organizations: [],
