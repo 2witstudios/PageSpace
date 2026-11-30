@@ -60,6 +60,8 @@ export type InferenceRequest = {
   /** Default `chat`. */
   readonly call?: InferenceCall;
   readonly run: RunEnvelope;
+  /** The caller went away: nothing is sent if it has not been yet, and a started exchange is cut. */
+  readonly signal?: AbortSignal;
 };
 
 export type InferenceStarted = {
@@ -105,7 +107,7 @@ export function createInferenceExecutor(deps: InferenceExecutorDeps): InferenceE
   }
 
   return {
-    async execute({ grant: claim, signature, body, run, call = 'chat' }) {
+    async execute({ grant: claim, signature, body, run, call = 'chat', signal }) {
       const now = deps.now();
       const parsed = parseGrant({ grant: claim });
       if (!parsed.ok) return deny(claim, 'malformed', now);
@@ -174,6 +176,10 @@ export function createInferenceExecutor(deps: InferenceExecutorDeps): InferenceE
       });
 
       const act = async (): Promise<OperationOutcome> => {
+        if (signal?.aborted) {
+          announce({ ok: false, reason: 'upstream_unreachable' });
+          return { kind: 'upstream_failed', upstreamStatus: null };
+        }
         const resolved = await deps.store.resolve<'inference-executor', 'api_key'>({
           ref: { tenantId: identityBase.tenantId, accountId: grant.accountId, kind: 'api_key' },
           version: grant.credentialVersion,
@@ -204,12 +210,20 @@ export function createInferenceExecutor(deps: InferenceExecutorDeps): InferenceE
                   ['x-title', 'PageSpace'],
                 ],
           body: new TextEncoder().encode(body),
-        });
+        }, { signal });
         if (sent.kind !== 'response') {
           announce({ ok: false, reason: 'upstream_unreachable' });
           return sent.kind === 'failed' && sent.phase === 'after_send' ? { kind: 'unknown' } : { kind: 'upstream_failed', upstreamStatus: null };
         }
         const upstream = sent;
+        // The caller may go away after the headers arrived but before anyone pipes the body: cut it then too.
+        if (signal !== undefined) {
+          if (signal.aborted) sent.abort();
+          else {
+            signal.addEventListener('abort', sent.abort, { once: true });
+            void sent.closed.finally(() => signal.removeEventListener('abort', sent.abort));
+          }
+        }
         const scrubber = createStreamScrubber({ knownValues: [key, `Bearer ${key}`] });
         async function* released(): AsyncGenerator<Uint8Array> {
           for await (const chunk of upstream.body) {

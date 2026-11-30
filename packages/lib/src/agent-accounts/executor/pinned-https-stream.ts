@@ -44,9 +44,12 @@ export type StreamedResponse = {
 export type StreamSendOutcome =
   | StreamedResponse
   | { readonly kind: 'refused'; readonly reason: 'dns_failed' | 'no_address' | 'non_public_address' | 'busy' }
-  | { readonly kind: 'failed'; readonly phase: 'before_send' | 'after_send'; readonly reason: 'tls' | 'connect' | 'timeout' | 'upgrade_refused' | 'network' };
+  | { readonly kind: 'failed'; readonly phase: 'before_send' | 'after_send'; readonly reason: 'tls' | 'connect' | 'timeout' | 'upgrade_refused' | 'network' | 'aborted' };
 
-export type PinnedHttpsStreamClient = { readonly stream: (request: OutboundRequest) => Promise<StreamSendOutcome> };
+export type PinnedHttpsStreamClient = {
+  /** `signal`: the caller went away. Before any byte is sent nothing is; after, the exchange is cut as `abort` does. */
+  readonly stream: (request: OutboundRequest, options?: { readonly signal?: AbortSignal }) => Promise<StreamSendOutcome>;
+};
 
 export function createPinnedHttpsStreamClient({
   resolveHost,
@@ -63,7 +66,8 @@ export function createPinnedHttpsStreamClient({
   let inFlight = 0;
 
   return {
-    async stream(outbound) {
+    async stream(outbound, { signal } = {}) {
+      if (signal?.aborted) return { kind: 'failed', phase: 'before_send', reason: 'aborted' };
       if (inFlight >= limits.maxConcurrent) return { kind: 'refused', reason: 'busy' };
       inFlight += 1;
       let released = false;
@@ -84,7 +88,7 @@ export function createPinnedHttpsStreamClient({
         release();
         return { kind: 'refused', reason: pinned.reason };
       }
-      const outcome = await streamPinned(outbound, pinned, limits, ca);
+      const outcome = await streamPinned(outbound, pinned, limits, ca, signal);
       if (outcome.kind === 'response') void outcome.closed.finally(release);
       else release();
       return outcome;
@@ -92,8 +96,15 @@ export function createPinnedHttpsStreamClient({
   };
 }
 
-function streamPinned(outbound: OutboundRequest, pinned: { readonly address: string; readonly family: 4 | 6 }, limits: PinnedStreamLimits, ca: string | undefined): Promise<StreamSendOutcome> {
+function streamPinned(
+  outbound: OutboundRequest,
+  pinned: { readonly address: string; readonly family: 4 | 6 },
+  limits: PinnedStreamLimits,
+  ca: string | undefined,
+  signal: AbortSignal | undefined,
+): Promise<StreamSendOutcome> {
   return new Promise((resolve) => {
+    if (signal?.aborted) return resolve({ kind: 'failed', phase: 'before_send', reason: 'aborted' });
     let settled = false;
     let handshakeDone = false;
     let response: IncomingMessage | null = null;
@@ -140,6 +151,12 @@ function streamPinned(outbound: OutboundRequest, pinned: { readonly address: str
       settle({ kind: 'failed', phase: handshakeDone ? 'after_send' : 'before_send', reason: 'timeout' });
       closeResult('cut');
     }, limits.totalTimeoutMs);
+    const onAbort = () => {
+      abort();
+      settle({ kind: 'failed', phase: handshakeDone ? 'after_send' : 'before_send', reason: 'aborted' });
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+    void closed.finally(() => signal?.removeEventListener('abort', onAbort));
 
     req.on('socket', (socket) => {
       socket.once('secureConnect', () => {

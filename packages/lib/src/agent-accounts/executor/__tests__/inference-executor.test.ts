@@ -96,6 +96,8 @@ function harness({
   contentType = 'text/event-stream',
 }: { chunks?: readonly string[]; row?: AgentAccountRecord; pinnedOrigin?: string; reserves?: boolean; contentType?: string } = {}) {
   const sent: OutboundRequest[] = [];
+  const signals: (AbortSignal | undefined)[] = [];
+  let aborts = 0;
   const audit: string[] = [];
   const finished: string[] = [];
   const spent = new Set<string>();
@@ -119,8 +121,10 @@ function harness({
     },
   };
   const network = {
-    stream: async (request: OutboundRequest): Promise<StreamSendOutcome> => {
+    stream: async (request: OutboundRequest, options?: { readonly signal?: AbortSignal }): Promise<StreamSendOutcome> => {
+      if (options?.signal?.aborted) return { kind: 'failed', phase: 'before_send', reason: 'aborted' };
       sent.push(request);
+      signals.push(options?.signal);
       let close: (how: 'complete' | 'cut') => void = () => undefined;
       const closed = new Promise<'complete' | 'cut'>((done) => {
         close = done;
@@ -129,7 +133,17 @@ function harness({
         for (const chunk of chunks) yield new TextEncoder().encode(chunk);
         close('complete');
       }
-      return { kind: 'response', status: 200, headers: [['content-type', contentType], ['set-cookie', `k=${KEY}`]], body: stream(), closed, abort: () => close('cut') };
+      return {
+        kind: 'response',
+        status: 200,
+        headers: [['content-type', contentType], ['set-cookie', `k=${KEY}`]],
+        body: stream(),
+        closed,
+        abort: () => {
+          aborts += 1;
+          close('cut');
+        },
+      };
     },
   };
   const executor = createInferenceExecutor({
@@ -152,7 +166,7 @@ function harness({
     now: () => Date.now(),
     rotationGraceMs: 300_000,
   });
-  return { executor, sent, audit, finished };
+  return { executor, sent, audit, finished, signals, aborts: () => aborts };
 }
 
 async function drain(result: InferenceResult): Promise<string> {
@@ -209,6 +223,27 @@ describe('createInferenceExecutor', () => {
       released.push(result.ok ? result.contentType : `refused:${result.reason}`);
     }
     expect(released).toEqual(['text/event-stream', 'application/json', 'application/octet-stream', 'application/octet-stream']);
+  });
+
+  it('given a caller that went away before the upstream was called, should send nothing', async () => {
+    const { executor, sent } = harness();
+    const { grant, signature } = grantFor(body);
+    const gone = new AbortController();
+    gone.abort();
+    const result = await executor.execute({ grant, signature, body, run, signal: gone.signal });
+    expect([result.ok ? 'sent' : result.reason, sent.length]).toEqual(['upstream_unreachable', 0]);
+  });
+
+  it('given a caller signal, should hand it to the network client, and cut the exchange when it aborts after the headers arrived', async () => {
+    const { executor, signals, aborts } = harness();
+    const { grant, signature } = grantFor(body);
+    const gone = new AbortController();
+    const result = await executor.execute({ grant, signature, body, run, signal: gone.signal });
+    const handed = signals[0] === gone.signal;
+    const beforeAbort = aborts();
+    gone.abort();
+    if (result.ok) await result.finished;
+    expect({ ok: result.ok, handed, beforeAbort, afterAbort: aborts() }).toEqual({ ok: true, handed: true, beforeAbort: 0, afterAbort: 1 });
   });
 
   it('given the same grant presented twice, should send nothing the second time', async () => {

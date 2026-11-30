@@ -307,7 +307,14 @@ export function createPlaneRequestHandler(deps: PlaneRequestHandlerDeps): (req: 
       if (!parsed.success) return send(res, 400, { error: 'malformed' });
       if (deps.inference === null) return send(res, 404, { error: 'not_found' });
       const { grant, signature: grantSignature, body: modelBody, run } = parsed.data;
+      // Installed BEFORE waiting for the upstream's headers: a web process that goes away meanwhile stops the
+      // call (nothing is sent, or the exchange is cut) instead of leaving it to run to its ten-minute limit.
+      const gone = new AbortController();
+      const stop = () => gone.abort();
+      res.on('close', stop);
+      req.on('aborted', stop);
       const result = await deps.inference.execute({
+        signal: gone.signal,
         call: parsed.data.call,
         grant,
         signature: grantSignature,
@@ -320,6 +327,12 @@ export function createPlaneRequestHandler(deps: PlaneRequestHandlerDeps): (req: 
         },
       });
       if (!result.ok) return send(res, 200, result);
+      if (gone.signal.aborted || res.destroyed) {
+        // The caller left while the upstream was answering: nobody will read it.
+        result.cancel();
+        await result.finished;
+        return;
+      }
       return pipeInference(req, res, result);
     }
 
