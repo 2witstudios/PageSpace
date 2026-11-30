@@ -12,7 +12,6 @@ import type { AgentAccountRecord } from '@pagespace/db/schema/agent-accounts';
 import type { ConversationId, DelegationId, GrantId, HashBytes, Nonce, PresenterKeyId, RunId, SessionId, UserId } from '../../grant';
 import { authorize, authorizeInference } from '../../authorize';
 import { INFERENCE_ORIGIN, MODEL_KEY_PROVIDER_SLUG, MODEL_KEY_SCOPE, modelKeyApprovalPolicy } from '../model-key';
-import { OPERATION_REGISTRY_FIXTURE } from '../../__tests__/operation-registry.fixture';
 
 const sha3: HashBytes = (bytes) => createHash('sha3-256').update(bytes).digest('hex');
 const sha256: HashBytes = (bytes) => createHash('sha256').update(bytes).digest('hex');
@@ -148,7 +147,7 @@ describe('authorize (http_request) on a model key', () => {
       account: modelKey,
       facts: { humanDriveRole: null, agentPagePermission: 'none', agentBoundToAccount: false, boundAgentPageIds: [], delegation: { kind: 'none' }, ceilingAdmitsAccount: true },
       request: { channel: 'http-executor', method: 'POST', url: 'https://openrouter.ai/api/v1/chat/completions', headers: { 'content-type': 'application/json' }, body: new TextEncoder().encode(body) },
-      registry: OPERATION_REGISTRY_FIXTURE,
+      registry: [],
       approvals: [],
       usage: { usesThisHour: 0, bytesOutThisHour: 0, concurrent: 0 },
       presenter: { keyId: 'pk_1' as PresenterKeyId, channel: 'http-executor' },

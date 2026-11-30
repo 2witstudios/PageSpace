@@ -47,6 +47,8 @@ export type InferenceExecutorDeps = {
   readonly sha256: HashBytes;
   readonly now: () => number;
   readonly rotationGraceMs: StoreLimits['rotationGraceMs'];
+  /** Tests only: the port OpenRouter's pinned hostname is reached on (the hostname, path and TLS name never change). */
+  readonly upstreamPort?: number;
 };
 
 export type InferenceRequest = {
@@ -178,7 +180,7 @@ export function createInferenceExecutor(deps: InferenceExecutorDeps): InferenceE
           method: 'POST',
           url: INFERENCE_URL,
           hostname: target.hostname,
-          port: 443,
+          port: deps.upstreamPort ?? 443,
           headers: [
             ['accept', 'text/event-stream, application/json'],
             ['accept-encoding', 'identity'],
