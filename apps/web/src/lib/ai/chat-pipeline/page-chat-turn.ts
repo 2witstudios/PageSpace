@@ -44,6 +44,8 @@ import {
 import { MAX_CHAT_INFLIGHT } from '@pagespace/lib/billing/credit-pricing';
 import { canConsumeAI } from '@pagespace/lib/billing/credit-gate';
 import { isMeteringExempt } from '@pagespace/lib/ai/model-defaults';
+import { resolveModelKeySource, type ModelKeySource } from '@/lib/ai/core/model-key-source';
+import { createByokUnavailableResponse } from '@/lib/ai/core/byok-responses';
 import { estimateChatHoldCentsForModel } from '@pagespace/lib/monitoring/chat-pricing';
 import { makeOnStepFinishHandler } from '@/lib/ai/core/step-finish-handler';
 import { releaseHold } from '@pagespace/lib/billing/credit-consume';
@@ -366,6 +368,8 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
   let bufferedPartsAtStreamError: Awaited<ReturnType<StreamLifecycleHandle['getParts']>> | undefined;
   // The credit-gate reservation for this request, released when usage is billed.
   let holdId: string | undefined;
+  // BYOK (ADR 0009): whose key the turn runs on; read by the error path's billing too.
+  let turnKeySource: ModelKeySource = 'managed';
   // What the gate named: the wallet, the source and the funding tier (see turn-credit).
   let credit: TurnCredit = UNGATED_TURN_CREDIT;
   // True once the stream/error handler owns the hold's release. Any earlier
@@ -801,7 +805,12 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     // SPEND-3: the source the gate preselected for a conversation with none stored. A first turn
     // gates before its row exists, so it is pinned right after the row is created (below).
     let conversationSourceWalletId: string | undefined;
-    if (!isMeteringExempt(gateProvider) && !isSoloHelpRequest) {
+    // BYOK (ADR 0009): whose key this turn runs on, decided ONCE for the gate, the provider and billing.
+    // A turn on the person's own OpenRouter key takes no credit hold and is never charged.
+    const keyDecision = await resolveModelKeySource({ userId, provider: gateProvider, driveId: page.driveId });
+    if (keyDecision.source === 'refused') return createByokUnavailableResponse();
+    turnKeySource = keyDecision.source;
+    if (!isMeteringExempt(gateProvider) && turnKeySource !== 'user_key' && !isSoloHelpRequest) {
       const creditGate = await canConsumeAI(userId, personalTurnTiers(user?.subscriptionTier).gate, {
         spend: pageSpend,
         estCostCents: estimateChatHoldCentsForModel(selectedModel),
@@ -1184,6 +1193,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
       subscriptionTier: credit.entitlementTier ?? personalTurnTiers(user?.subscriptionTier).capability,
       isAdmin: isAdminUser,
       requiresProSubscription,
+      ownKey: turnKeySource === 'user_key',
     });
     if (!admission.allowed) {
       if (admission.reason === 'provider_admin_only') return createAdminRestrictedResponse();
@@ -1265,7 +1275,12 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     };
 
     // Thread the already-loaded user row through the factory so it skips redundant DB selects.
-    const providerResult = await createAIProvider(userId, providerRequest, { user: user ?? null, driveId: page.driveId });
+    const providerResult = await createAIProvider(userId, providerRequest, {
+      user: user ?? null,
+      driveId: page.driveId,
+      keySource: keyDecision,
+      modelCall: { sessionId: authSessionIdOf(authResult) ?? null, conversationId },
+    });
 
 
     // POL-8: a command's pages reach this turn's model only when their org allows the model it resolved.
@@ -2309,6 +2324,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
 
             // Use enhanced AI monitoring with token usage from SDK
             await AIMonitoring.trackUsage({
+              keySource: turnKeySource,
               userId: userId!,
               provider: resolvedProvider ?? currentProvider,
               model: resolvedModelName!,
@@ -2480,6 +2496,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     // Track AI usage even for errors using enhanced monitoring
     // Note: conversationId might not be available in error path, use chatId as fallback
     await AIMonitoring.trackUsage({
+      keySource: turnKeySource,
       userId: userId || 'unknown',
       provider: (resolvedProvider ?? selectedProvider) || 'unknown',
       model: billingModel,

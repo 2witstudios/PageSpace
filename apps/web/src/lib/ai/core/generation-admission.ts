@@ -47,6 +47,11 @@ export function resolveGenerationAdmission(input: {
     subscriptionTier: string | undefined,
     isAdmin: boolean,
   ) => boolean;
+  /**
+   * BYOK (ADR 0009): the call runs on the person's own OpenRouter key, so they pay OpenRouter directly and no
+   * PageSpace tier gates the model. The admin-only role gate still applies.
+   */
+  ownKey?: boolean;
 }): GenerationAdmission {
   const { provider, model, subscriptionTier, isAdmin } = input;
 
@@ -57,7 +62,7 @@ export function resolveGenerationAdmission(input: {
     return { allowed: false, reason: 'provider_admin_only' };
   }
 
-  if (input.requiresProSubscription(provider, model, subscriptionTier, isAdmin)) {
+  if (!input.ownKey && input.requiresProSubscription(provider, model, subscriptionTier, isAdmin)) {
     return { allowed: false, reason: 'subscription_required' };
   }
 

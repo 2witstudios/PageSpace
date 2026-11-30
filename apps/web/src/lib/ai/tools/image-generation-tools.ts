@@ -180,9 +180,14 @@ restricted to app administrators.`,
 
       // POL-8: the image model is built by the provider factory, which judges it against the org allowlists of the
       // drive the turn runs in and of the drive the image lands in. Refused before any credit is reserved.
+      // Gated and recorded as the consumer the turn's gate bound (a manual Run's presser), else the caller.
+      const billedUserId = context?.creditSpend?.userId ?? userId;
       const imageProvider = await createImageProvider({ model }, {
         driveId: spendDriveId(context?.creditSpend?.spend ?? PERSONAL_SPEND),
         contentDriveIds: target.targetDriveId ? [target.targetDriveId] : [],
+        // BYOK (ADR 0009): the billed person's own OpenRouter key may pay for the image.
+        userId: billedUserId,
+        modelCall: { sessionId: context?.authSessionId ?? null, conversationId: context?.conversationId ?? null },
       });
       if (isProviderError(imageProvider)) {
         return { success: false, error: imageProvider.error };
@@ -192,12 +197,14 @@ restricted to app administrators.`,
       // The image spends the wallet the turn it runs in already named (WAL-5, SPEND-4):
       // the same drive and source, never a different one. Outside a gated turn there is
       // no drive session, so it spends personal credits (SPEND-8).
-      // Gated and recorded as the consumer the turn's gate bound (a manual Run's presser), else the caller.
-      const billedUserId = context?.creditSpend?.userId ?? userId;
-      const gate = await canConsumeAI(billedUserId, (tier ?? 'free') as SubscriptionTier, {
-        spend: context?.creditSpend?.spend ?? PERSONAL_SPEND,
-        estCostCents: IMAGE_GEN_HOLD_ESTIMATE_CENTS,
-      });
+      const ownKey = imageProvider.keySource === 'user_key';
+      // On the person's own key there is nothing to reserve: no hold, no charge.
+      const gate = ownKey
+        ? { allowed: true as const, holdId: undefined, walletId: undefined }
+        : await canConsumeAI(billedUserId, (tier ?? 'free') as SubscriptionTier, {
+            spend: context?.creditSpend?.spend ?? PERSONAL_SPEND,
+            estCostCents: IMAGE_GEN_HOLD_ESTIMATE_CENTS,
+          });
       if (!gate.allowed) {
         return {
           success: false,
@@ -233,6 +240,7 @@ restricted to app administrators.`,
       }) => {
         const resolved = resolveImageCost(args.providerCostDollars);
         const settle = await AIMonitoring.trackUsage({
+          keySource: imageProvider.keySource,
           userId: billedUserId,
           provider: 'openrouter',
           model,
