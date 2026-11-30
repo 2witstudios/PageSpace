@@ -11,6 +11,7 @@
 import type { AccountAuthority, InferenceRefusal } from '@pagespace/lib/agent-accounts/account-authority-executor';
 import type { ConversationId, RunId, SessionId, UserId } from '@pagespace/lib/agent-accounts/grant';
 import { INFERENCE_URL } from '@pagespace/lib/agent-accounts/inference/model-key';
+import { BYOK_UNAVAILABLE_MESSAGE } from './byok-responses';
 
 export type PlaneInferenceContext = {
   readonly userId: string;
@@ -38,7 +39,7 @@ const REFUSAL_COPY: Record<InferenceRefusal['reason'], { readonly status: number
 };
 
 export function byokErrorResponse(reason: InferenceRefusal['reason'] | 'byok_unavailable'): Response {
-  const copy = reason === 'byok_unavailable' ? { status: 503, message: 'Your own OpenRouter key is switched on, but this deployment cannot use it right now. PageSpace did not use its own key instead.' } : REFUSAL_COPY[reason];
+  const copy = reason === 'byok_unavailable' ? { status: 503, message: BYOK_UNAVAILABLE_MESSAGE } : REFUSAL_COPY[reason];
   return new Response(JSON.stringify({ error: { message: copy.message, code: copy.status, metadata: { byok: reason } } }), { status: copy.status, headers: { 'content-type': 'application/json' } });
 }
 

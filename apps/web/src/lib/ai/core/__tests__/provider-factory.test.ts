@@ -64,7 +64,7 @@ const getOrgPolicies = vi.hoisted(() => vi.fn());
 vi.mock('@pagespace/lib/organizations/policy-reader', () => ({ getDrivePolicies, getOrgPolicies }));
 
 // BYOK (ADR 0009): whose key runs is decided in model-key-source (tested there); here it is PageSpace's unless a test says.
-const resolveModelKeySource = vi.hoisted(() => vi.fn(async () => ({ source: 'managed' as const })));
+const resolveModelKeySource = vi.hoisted(() => vi.fn(async (_scope: unknown) => ({ source: 'managed' as const })));
 vi.mock('../model-key-source', () => ({ resolveModelKeySource }));
 vi.mock('@/lib/agent-accounts/account-authority-client', () => ({ getAccountAuthority: vi.fn(() => null) }));
 

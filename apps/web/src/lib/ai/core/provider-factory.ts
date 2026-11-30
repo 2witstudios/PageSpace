@@ -24,6 +24,7 @@ import { randomUUID } from 'node:crypto';
 import { getManagedProviderKey } from './ai-utils';
 import { resolveModelKeySource, type ModelKeyDecision, type ModelKeySource } from './model-key-source';
 import { createPlaneInferenceFetch } from './plane-inference-fetch';
+import { BYOK_UNAVAILABLE_MESSAGE } from './byok-responses';
 import { getBackendProvider } from './provider-backend';
 import { getAccountAuthority } from '@/lib/agent-accounts/account-authority-client';
 import { AI_PROVIDERS, ONPREM_ALLOWED_PROVIDERS, resolveProviderModel } from './ai-providers-config';
@@ -121,11 +122,7 @@ export interface ProviderError {
 }
 
 function byokUnavailable(): ProviderError {
-  return {
-    error: 'Your own OpenRouter key is switched on, but this deployment cannot use it right now. PageSpace did not use its own key instead.',
-    status: 503,
-    code: 'byok_unavailable',
-  };
+  return { error: BYOK_UNAVAILABLE_MESSAGE, status: 503, code: 'byok_unavailable' };
 }
 
 /**
