@@ -2,6 +2,29 @@
 
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.14.0] — 2026-11-30
+
+### Added
+
+- **Terminals on your computer.** A Shell pane in a PageSpace session bound to this computer's
+  environment now opens a real terminal here: your login shell (`$SHELL -l`; `%ComSpec%` on Windows)
+  in your policy's first root, running as you.
+  - **You approve every terminal** — in PageSpace (with your passkey) or at the `env connect`
+    prompt — unless you add `pty_open` to `"ops"` in `~/.pagespace/env-policy.json`. `env connect`
+    and `env policy` warn when it is there. A terminal can never be remembered as "always allow".
+  - **Keystrokes and output are authenticated per terminal.** Opening one exchanges fresh keys
+    with PageSpace, signed by this machine's key; every keystroke, resize and byte of output after
+    that carries a code only the two ends of that terminal can produce, in strict order. A forged,
+    replayed or reordered frame ends the terminal.
+  - **A terminal ends** when you close it, the shell exits, you press Stop, the machine is revoked,
+    or the daemon disconnects. Stop's count of what it ended includes terminals.
+  - Terminals need the native PTY library bundled with the CLI (`@lydell/node-pty`, prebuilt for
+    macOS, Linux and Windows). Where it cannot load, `env connect` says so and the machine reports
+    terminals as unsupported.
+- **The connection renews itself.** `env connect` renews its session a minute before the token
+  expires instead of reconnecting every ten minutes, so an open terminal is not cut off. A server
+  that predates this keeps working as before.
+
 ## [1.13.2] — 2026-11-30
 
 ### Added

@@ -73,6 +73,8 @@ export function localPtyEndMessage(reason: LocalPtyEndReason | string): string |
       return 'The terminal was not approved.';
     case 'approval_expired':
       return 'The terminal was not approved in time.';
+    case 'approval_unavailable':
+      return 'Your computer has no way to ask you to approve this terminal: run "pagespace env connect" in a terminal you can answer, or add a passkey and re-enroll the computer.';
     case 'unsupported':
       return 'Terminals are not available on this computer: update the PageSpace CLI ("pagespace env connect" must report terminals as supported), and allow "Terminal" in the environment\'s settings.';
     case 'denied':

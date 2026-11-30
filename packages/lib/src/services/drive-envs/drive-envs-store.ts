@@ -749,6 +749,7 @@ export async function createDbDriveEnvStore(now: () => Date = () => new Date()):
     serverKeyId: driveEnvLocal.serverKeyId,
     capabilities: driveEnvLocal.capabilities,
     daemonEpoch: driveEnvLocal.daemonEpoch,
+    holderInstanceId: driveEnvLocal.holderInstanceId,
     serverPolicy: driveEnvLocal.serverPolicy,
     ownerCredentials: driveEnvLocal.ownerCredentials,
     bindPolicy: driveEnvLocal.bindPolicy,

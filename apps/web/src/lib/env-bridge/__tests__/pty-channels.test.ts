@@ -152,7 +152,7 @@ describe('PtyChannelRegistry', () => {
     const askPending = (expiresAt: number): MachineResultFrame => ({ type: 'grant_denied', grantId: 'grant_1', reason: 'ask_pending:ch_1', pending: { challengeId: 'ch_1', expiresAt, request: { op: 'pty_open', args: [], cwd: '/proj', paths: [], env: {}, timeoutMs: 1, maxBytes: 1, clamped: false } }, sig: 'AAAA' });
 
     it('given ask_pending, should report pending; the click\'s verified reply (re-issued with the SAME key) opens the terminal on the waiting stream', async () => {
-      const t = setup((frame) => askPending(Date.now() + 60_000));
+      const t = setup(() => askPending(Date.now() + 60_000));
       const r = recorder();
       expect(await t.registry.open({ envId: ENV, principal: PRINCIPAL, cols: 80, rows: 24, listener: r.listener })).toEqual({ kind: 'pending', challengeId: 'ch_1' });
       expect(r.events).toEqual(['pending:ch_1']);

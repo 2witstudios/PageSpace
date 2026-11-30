@@ -102,6 +102,7 @@ export const LOCAL_PTY_END_REASONS = [
   'denied',
   'declined',
   'approval_expired',
+  'approval_unavailable',
   'unsupported',
   'channel_error',
   'closed',

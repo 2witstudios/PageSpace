@@ -111,6 +111,8 @@ export function endReasonForError(error: unknown): LocalPtyEndReason {
 function endReasonForDenial(reason: string): LocalPtyEndReason {
   if (reason === 'declined') return 'declined';
   if (reason === 'approval_expired') return 'approval_expired';
+  // The machine had nowhere to ask its owner that it could trust the answer from.
+  if (reason === 'ask_unavailable' || reason === 'approval_unproven') return 'approval_unavailable';
   if (reason === 'paused') return 'paused';
   if (reason === 'op_not_advertised' || reason === 'unsupported') return 'unsupported';
   return 'denied';
