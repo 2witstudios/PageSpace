@@ -37,7 +37,7 @@
  *    every place the field's form could submit to.
  */
 import { rm } from 'node:fs/promises';
-import { chromium, type BrowserContext, type ElementHandle, type Page, type Route } from 'playwright-core';
+import { chromium, type BrowserContext, type ElementHandle, type Frame, type Page, type Route } from 'playwright-core';
 import type { BrowserControlResponse, BrowserOperation, BrowserOperationResult, LoginFilled, PageSummary } from './browser-operation.ts';
 import { decideFillOrigin, type FillOriginRefusal, type FillStep } from '@pagespace/lib/agent-accounts/password/decide-fill-origin';
 import { codeAt, type TotpCode } from '@pagespace/lib/agent-accounts/password/totp';
@@ -313,6 +313,12 @@ export const createBrowserDriver = async ({
     const page = await activePage();
     // From the first keystroke on, every picture of this browser is masked (and refused while a value shows).
     typedValues.push(...fillKnownValues({ password: fill.password, totpCodes: fill.totp.map((code) => code.code) }));
+    // Every document the main frame commits during this login, a back-forward-cache restore included.
+    let mainFrameNavigations = 0;
+    const countNavigation = (navigated: Frame) => {
+      if (navigated === page.mainFrame()) mainFrameNavigations += 1;
+    };
+    page.on('framenavigated', countNavigation);
     const filled = { username: false, password: false, totp: false };
     const done = async (): Promise<BrowserControlResponse> => ok({ kind: 'login', page: await summarize(page), filled: { ...filled } satisfies LoginFilled });
 
@@ -367,10 +373,14 @@ export const createBrowserDriver = async ({
     };
 
     const typeInto = async (field: ElementHandle, value: string, step: FillStep, secret: boolean): Promise<BrowserControlResponse | null> => {
+      // The hold goes on BEFORE the check, so no navigation can start between the check and the keystrokes; one already
+      // in flight (or a back-forward-cache restore, which sends no request) is caught by the navigation count below.
+      await holdPage();
       const refusal = await admits(field, step);
       if (refusal !== null) return refusal;
-      await holdPage();
+      const navigationsBefore = mainFrameNavigations;
       await field.fill(value, { timeout: ACTION_TIMEOUT_MS });
+      if (mainFrameNavigations !== navigationsBefore) return refused('origin-not-allowed', 'The page changed while the login was being typed, so it was stopped.');
       // A secret must have landed in THIS field, on a page still on the account's sites; anything else stops here.
       const landed = !secret || (await field.inputValue({ timeout: ACTION_TIMEOUT_MS }).then((typed) => typed === value, () => false));
       const still = await admits(field, step);
@@ -431,6 +441,7 @@ export const createBrowserDriver = async ({
       // Never the error's text: Playwright's messages quote the call, and the call carries the value typed.
       return refused('operation-failed', 'The login did not complete; the page may have changed.');
     } finally {
+      page.off('framenavigated', countNavigation);
       await releasePage();
     }
   };
