@@ -1959,27 +1959,53 @@ describe.skipIf(!ADMIN_TOKEN)('adversarial: the G2 thin slice end to end (real p
     });
   }, 120_000);
 
-  it('given a sign-out, a revoke or a settings change, should end the live browsers signed in to the login’s sites — but never on a new save replacing the old', async () => {
-    const ended: { readonly allowedOrigins: readonly string[]; readonly userId: string | null }[] = [];
+  it('given a sign-out, a revoke or a settings change, should end the live browsers that held this login — first, while the login still stands — but never on a new save replacing the old', async () => {
+    const ended: { readonly loginAccountId: string; readonly userId: string | null; readonly loginStatus: string | undefined }[] = [];
+    let watched = '';
     const authority = authorityOver(await startPlane(), undefined, undefined, async (input) => {
-      ended.push(input);
+      // What the login looked like when its browsers were signed out: still standing, for every change (delta: revoke order).
+      const [login] = await db.select().from(agentAccounts).where(eq(agentAccounts.id, watched));
+      ended.push({ ...input, loginStatus: login?.status });
     });
     const owner = credentialActor(OWNER, null);
     const { id, fill, caller: c } = await signedInLogin(authority);
+    watched = id;
     await authority.saveBrowserSession({ ...asHuman(c), loginAccountId: id, capture: captureFor(fill) });
     await authority.saveBrowserSession({ ...asHuman(c), loginAccountId: id, capture: captureFor(fill) });
     const afterSaves = ended.length;
     await authority.signOutSession({ actor: owner, loginAccountId: id });
     await authority.updateSessionPolicy({ actor: owner, accountId: id, policy: { maxAgeDays: 3, reuseWithoutAsking: false, allowScheduled: false }, stepUp: null });
-    await authority.revokeAccount({ actor: owner, accountId: id });
-    expect({ afterSaves, ended }).toEqual({
+    const revoked = await authority.revokeAccount({ actor: owner, accountId: id });
+    expect({ afterSaves, ended, revoked: revoked.ok }).toEqual({
       afterSaves: 0,
       ended: [
-        { allowedOrigins: fill.allowedOrigins, userId: OWNER },
-        { allowedOrigins: fill.allowedOrigins, userId: null },
-        { allowedOrigins: fill.allowedOrigins, userId: null },
+        { loginAccountId: id, userId: OWNER, loginStatus: 'active' },
+        { loginAccountId: id, userId: null, loginStatus: 'active' },
+        { loginAccountId: id, userId: null, loginStatus: 'active' },
       ],
+      revoked: true,
     });
+  }, 120_000);
+
+  it('given a narrowing edit by another manager, should keep the approver who stepped up; given a stepped-up edit, should make its editor the approver', async () => {
+    const authority = authorityOver(await startPlane());
+    const owner = credentialActor(OWNER, null);
+    const admin = credentialActor(EDITOR, null);
+    const { id, fill, caller: c } = await signedInLogin(authority, EDITOR);
+    const approverAfter = async () => {
+      const saved = await authority.saveBrowserSession({ ...asHuman(c), loginAccountId: id, capture: captureFor(fill) });
+      if (!saved.ok) throw new Error(saved.reason);
+      const [row] = await db.select().from(agentAccounts).where(eq(agentAccounts.id, saved.sessionAccountId));
+      return (row!.approvalPolicy as { approver?: string } | null)?.approver ?? null;
+    };
+    await authority.updateSessionPolicy({ actor: owner, accountId: id, policy: { maxAgeDays: 30, reuseWithoutAsking: true, allowScheduled: false }, stepUp: { challengeId: `e2e_${randomBytes(4).toString('hex')}` } });
+    // Another manager shortens it: no passkey needed, and they did not choose "reuse without asking".
+    const narrowed = await authority.updateSessionPolicy({ actor: admin, accountId: id, policy: { maxAgeDays: 7, reuseWithoutAsking: true, allowScheduled: false }, stepUp: null });
+    const afterNarrowing = await approverAfter();
+    // They lengthen it again, with a passkey: now it is their choice.
+    await authority.updateSessionPolicy({ actor: admin, accountId: id, policy: { maxAgeDays: 30, reuseWithoutAsking: true, allowScheduled: false }, stepUp: { challengeId: `e2e_${randomBytes(4).toString('hex')}` } });
+    const afterWidening = await approverAfter();
+    expect({ narrowed: narrowed.ok, afterNarrowing, afterWidening }).toEqual({ narrowed: true, afterNarrowing: OWNER, afterWidening: EDITOR });
   }, 120_000);
 
   it('given every model-visible value this slice produced above, should never contain the canary key, the website login password or a saved session cookie', () => {

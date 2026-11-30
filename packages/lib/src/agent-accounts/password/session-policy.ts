@@ -49,8 +49,8 @@ export function sessionPolicySetterOf(stored: unknown): string | null {
   return typeof value === 'object' && value !== null && typeof value.setByUserId === 'string' && value.setByUserId.length > 0 ? value.setByUserId : null;
 }
 
-/** What is stored for a login: its settings and who set them. */
-export const storedSessionPolicy = ({ policy, setByUserId }: { readonly policy: SessionPolicy; readonly setByUserId: string }) => ({ ...policy, setByUserId });
+/** What is stored for a login: its settings and who set them (null: nobody has stepped up for them yet). */
+export const storedSessionPolicy = ({ policy, setByUserId }: { readonly policy: SessionPolicy; readonly setByUserId: string | null }) => (setByUserId === null ? { ...policy } : { ...policy, setByUserId });
 
 export type SessionPolicyEditVerdict =
   | { readonly ok: true; readonly policy: SessionPolicy; readonly widens: boolean }

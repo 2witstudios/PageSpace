@@ -95,11 +95,12 @@ export type BrowserSessionClient<B> = {
     readonly until?: number;
   }) => Promise<SealedFill | null>;
   /**
-   * End the sign-in to a login's sites in every live browser this process runs for one person (or, null, for anyone):
-   * the person signed out, or the login was revoked, edited or detached (review #3054). A browser that cannot confirm it
-   * is ended outright. Browsers another web process runs are not reached (ADR 0005 §10h residual).
+   * End the sign-in with one login in every live browser this process runs for one person (or, null, for anyone): the
+   * person signed out, or the login was revoked, edited or detached (review #3054). Each browser starts fresh only if it
+   * held a sign-in from that login. A browser that cannot confirm it is ended outright. Browsers another web process
+   * runs are not reached (ADR 0005 §10h residual).
    */
-  readonly signOut: (input: { readonly allowedOrigins: readonly string[]; readonly userId: string | null }) => Promise<{ readonly reached: readonly string[]; readonly ended: readonly string[] }>;
+  readonly signOut: (input: { readonly loginAccountId: string; readonly userId: string | null }) => Promise<{ readonly reached: readonly string[]; readonly ended: readonly string[] }>;
   /** A human's command through the live pane. Never provisions: there is nothing to watch until the agent starts a session. */
   readonly human: (input: { readonly session: BrowserSessionKey; readonly userId: string; readonly command: Exclude<ControlCommand, { type: 'operation' | 'fill-key' | 'capture' | 'sign-out' }> }) => Promise<WorkerResponse>;
   readonly end: (session: BrowserSessionKey) => Promise<void>;
@@ -310,15 +311,15 @@ export const createBrowserSessionClient = <B>({
     return idle.map((key) => key.sessionId);
   };
 
-  const signOut: BrowserSessionClient<B>['signOut'] = async ({ allowedOrigins, userId }) => {
+  const signOut: BrowserSessionClient<B>['signOut'] = async ({ loginAccountId, userId }) => {
     const reached: string[] = [];
     const ended: string[] = [];
     for (const entry of [...live.values()]) {
       const opened = await entry.catch(() => null);
       if (opened === null || 'refused' in opened) continue;
-      const person = personOf?.(opened.billing) ?? 'pagespace';
-      if (userId !== null && person !== userId) continue;
-      const response = await send(opened.session, { kind: 'human', userId: person }, { type: 'sign-out', allowedOrigins }).catch(() => null);
+      if (userId !== null && personOf?.(opened.billing) !== userId) continue;
+      // Web's own actor: the one kind of instruction no person's command can produce (delta N3).
+      const response = await send(opened.session, { kind: 'web' }, { type: 'sign-out', loginAccountId }).catch(() => null);
       if (response !== null && response.status === 200) {
         reached.push(opened.key.sessionId);
         continue;

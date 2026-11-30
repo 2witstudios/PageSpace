@@ -36,6 +36,10 @@ const ALICE: ControlActor = { kind: 'human', userId: ALICE_ID };
 const USERNAME = 'agent@shop.login.test';
 const PASSWORD = 'Pw canary!4be1+&q';
 const ACCOUNT = 'acctSavedSession0123456789';
+/** The website logins the plane seals into what it hands the browser (the grant's account). */
+const LOGIN = 'acctLoginShop0123456789';
+const MAIL_LOGIN = 'acctLoginMail0123456789';
+const CALENDAR_LOGIN = 'acctLoginCalendar012345';
 const PLANE = deriveCaptureKey(new Uint8Array(randomBytes(32)));
 
 const signer = createTestSigner();
@@ -198,24 +202,24 @@ const startWorker = async (sessionId: string) => {
     navigate: (url: string) => op({ kind: 'navigate', url }),
     read: () => op({ kind: 'read' }),
     screenshot: () => op({ kind: 'screenshot' }),
-    login: async (forUserId = ALICE_ID, at: { readonly origin: string; readonly sites: readonly string[] } = { origin: shop(), sites: SITES() }) => {
+    login: async (forUserId = ALICE_ID, at: { readonly origin: string; readonly sites: readonly string[]; readonly accountId?: string } = { origin: shop(), sites: SITES() }) => {
       const key = await fillKey();
-      const sealed = sealFill({ to: key, payload: { origin: at.origin, allowedOrigins: at.sites, username: USERNAME, password: PASSWORD, totp: [], exp: Date.now() + 60_000, forUserId, forAgent: AGENT_PAGE } });
+      const sealed = sealFill({ to: key, payload: { origin: at.origin, allowedOrigins: at.sites, username: USERNAME, password: PASSWORD, totp: [], exp: Date.now() + 60_000, forUserId, forAgent: AGENT_PAGE, accountId: at.accountId ?? LOGIN } });
       return remember(await op({ kind: 'login', fillId: key.fillId, sealed: sealed! }));
     },
     capture: (actor: ControlActor = AGENT, signInId: string = lastSignIn ?? 'no_sign_in_0123456789', origin: string = shop(), until?: number) =>
       command(actor, { type: 'capture', accountId: ACCOUNT, origin, signInId, captureKey: PLANE.key, ...(until === undefined ? {} : { until }) }),
-    restore: async (payload: SessionCapturePayload, forUserId = payload.forUserId, at: { readonly origin: string; readonly sites: readonly string[]; readonly signedInUntil?: number } = { origin: shop(), sites: SITES() }) => {
+    restore: async (payload: SessionCapturePayload, forUserId = payload.forUserId, at: { readonly origin: string; readonly sites: readonly string[]; readonly signedInUntil?: number; readonly accountId?: string } = { origin: shop(), sites: SITES() }) => {
       const key = await fillKey();
       // The plane's half: keep the account's sites, bind, and seal to this worker's one-time key.
       const kept = filterStorageStateToSites({ state: payload.state, allowedOrigins: at.sites }).state;
       const until = at.signedInUntil ?? Date.now() + 60_000;
       const stored = fromSessionMaterial(toSessionMaterial({ state: kept, boundUserId: forUserId, boundAgent: AGENT_PAGE, notAfter: until }));
-      const sealed = sealSessionRestore({ to: key, payload: { origin: at.origin, allowedOrigins: at.sites, state: stored, exp: Date.now() + 60_000, forUserId, forAgent: AGENT_PAGE, signedInUntil: until } });
+      const sealed = sealSessionRestore({ to: key, payload: { origin: at.origin, allowedOrigins: at.sites, state: stored, exp: Date.now() + 60_000, forUserId, forAgent: AGENT_PAGE, signedInUntil: until, loginAccountId: at.accountId ?? LOGIN } });
       return remember(await op({ kind: 'restore', fillId: key.fillId, sealed: sealed! }));
     },
-    /** Web ending this browser's sign-in to these sites (a sign-out, a revoke, an edit). */
-    signOut: (sites: readonly string[]) => command(ALICE, { type: 'sign-out', allowedOrigins: sites }),
+    /** Web ending this browser's sign-in with one login (a sign-out, a revoke, an edit): web's own actor. */
+    signOut: (loginAccountId: string, actor: ControlActor = { kind: 'web' }) => command(actor, { type: 'sign-out', loginAccountId }),
     restarts: async () => ((await command(ALICE, { type: 'audit' })).body as { browserRestarts: number }).browserRestarts,
   };
 };
@@ -400,8 +404,8 @@ describe('saved sign-ins (real Chromium)', () => {
   });
 
   // ── Independent security review (#3054) ─────────────────────────────────────────────────────────────────────
-  const MAIL = () => ({ origin: mail(), sites: [mail()] });
-  const CALENDAR = () => ({ origin: calendar(), sites: [calendar()] });
+  const MAIL = () => ({ origin: mail(), sites: [mail()], accountId: MAIL_LOGIN });
+  const CALENDAR = () => ({ origin: calendar(), sites: [calendar()], accountId: CALENDAR_LOGIN });
 
   it('carries the agent the login was sealed for into what it captures', async () => {
     const worker = await startWorker('bws_session_agent');
@@ -497,18 +501,58 @@ describe('saved sign-ins (real Chromium)', () => {
     await worker.login();
     await worker.navigate(`${shop()}/account`);
     const before = signedInText(await worker.read());
-    const elsewhere = await worker.signOut(['https://unrelated.example:443']);
+    const otherLogin = await worker.signOut('acctSomeOtherLogin012345');
     await worker.navigate(`${shop()}/account`);
-    const afterElsewhere = signedInText(await worker.read());
-    const signedOut = await worker.signOut(SITES());
+    const afterOther = signedInText(await worker.read());
+    const signedOut = await worker.signOut(LOGIN);
     await worker.navigate(`${shop()}/account`);
     const after = signedInText(await worker.read());
     const capture = await worker.capture();
     assert({
-      given: 'a browser signed in to the shop, a sign-out for an unrelated site, then one for the shop',
+      given: 'a browser signed in with the shop login, a sign-out of another login, then one of the shop login',
       should: 'stay signed in after the first, and be signed out (nothing left to capture) after the second',
-      actual: { before, elsewhere: elsewhere.body, afterElsewhere, signedOut: signedOut.body, after, capture: capture.status },
-      expected: { before: true, elsewhere: { signedOut: false }, afterElsewhere: true, signedOut: { signedOut: true }, after: false, capture: 404 },
+      actual: { before, otherLogin: otherLogin.body, afterOther, signedOut: signedOut.body, after, capture: capture.status },
+      expected: { before: true, otherLogin: { signedOut: false }, afterOther: true, signedOut: { signedOut: true }, after: false, capture: 404 },
+    });
+  });
+
+  it('leaves alone a browser that only visited the login’s site, never signed in with that login (delta N2)', async () => {
+    const worker = await startWorker('bws_session_visited_only');
+    await worker.navigate(`${evil()}/track`);
+    await worker.navigate(`${shop()}/login`);
+    const signedOut = await worker.signOut(LOGIN);
+    assert({ given: 'a browser holding the sites’ cookies and storage but no sign-in with the login', should: 'not restart it', actual: { signedOut: signedOut.body, restarts: await worker.restarts() }, expected: { signedOut: { signedOut: false }, restarts: 0 } });
+  });
+
+  it('takes a sign-out only from web’s own actor, never from a person (delta N3)', async () => {
+    const worker = await startWorker('bws_session_sign_out_actor');
+    await worker.navigate(`${shop()}/login`);
+    await worker.login();
+    const byPerson = await worker.signOut(LOGIN, ALICE);
+    const byAgent = await worker.signOut(LOGIN, AGENT);
+    assert({ given: 'a sign-out instruction from a person, then from the agent', should: 'refuse both, and leave the browser as it was', actual: { byPerson: byPerson.status, byAgent: byAgent.status, restarts: await worker.restarts() }, expected: { byPerson: 401, byAgent: 401, restarts: 0 } });
+  });
+
+  it('keeps a restored sign-in’s end even after a sibling sign-in replaces it (delta N1)', async () => {
+    const source = await startWorker('bws_session_n1_source');
+    await source.navigate(`${mail()}/login`);
+    await source.login(ALICE_ID, MAIL());
+    const payload = opened((await source.capture(AGENT, source.lastSignIn() ?? 'none', mail())).body);
+    if (payload === null) throw new Error('capture failed');
+    const worker = await startWorker('bws_session_n1');
+    const restored = await worker.restore(payload, ALICE_ID, { ...MAIL(), signedInUntil: Date.now() + 4_000 });
+    // A sibling sign-in replaces the mail sign-in's record — but the mail cookies stay in this browser.
+    await worker.navigate(`${calendar()}/login`);
+    await worker.login(ALICE_ID, CALENDAR());
+    await new Promise((done) => setTimeout(done, 4_500));
+    const next = await worker.navigate(`${mail()}/account`);
+    await worker.navigate(`${mail()}/account`);
+    const after = signedInText(await worker.read());
+    assert({
+      given: 'mail restored to last four seconds, then a calendar sign-in, then an action after five',
+      should: 'refuse that action as a fresh browser, and no longer be signed in to mail',
+      actual: { restored: restored.ok, next: next.ok ? 'ran' : next.refusal.reason, after },
+      expected: { restored: true, next: 'browser-reset', after: false },
     });
   });
 

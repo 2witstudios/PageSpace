@@ -161,7 +161,7 @@ export function createBrowserFillExecutor(deps: BrowserFillExecutorDeps): Browse
           const steps = totp !== null && totp.ok ? Math.max(TOTP_STEPS_SEALED, Math.ceil(SEALED_FILL_TTL_MS / (totp.totp.period * 1000)) + 1) : 0;
           // From the step BEFORE now, so a browser whose clock runs up to one period behind the plane's still has a code.
           const codes: readonly TotpCode[] = totp !== null && totp.ok ? totpWindow({ totp: totp.totp, now: now - totp.totp.period * 1000, steps: steps + 1, hmac: deps.totpHmac }) : [];
-          sealed = sealFill({ to: sealTo, payload: { origin: canonical.origin, allowedOrigins: [...plane.allowedOrigins], username, password, totp: codes, exp: expiresAt, forUserId: grant.human.userId, forAgent: sessionAgentOf(grant.agentPageId) } });
+          sealed = sealFill({ to: sealTo, payload: { origin: canonical.origin, allowedOrigins: [...plane.allowedOrigins], username, password, totp: codes, exp: expiresAt, forUserId: grant.human.userId, forAgent: sessionAgentOf(grant.agentPageId), accountId: grant.accountId } });
           return sealed === null ? { kind: 'upstream_failed', upstreamStatus: null } : { kind: 'executed', upstreamStatus: null };
         },
       });

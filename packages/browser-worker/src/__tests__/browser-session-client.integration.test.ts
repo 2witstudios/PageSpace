@@ -178,17 +178,16 @@ describe('browser session client', () => {
     });
   });
 
-  it('signs out every live browser of one person (or of everyone) for a login’s sites, and ends one that cannot answer', async () => {
+  it('signs out every live browser of one person (or of everyone) for a login, and ends one that cannot answer', async () => {
     const { client, workers } = await setup();
     const of = (sessionId: string, payerId: string) => ({ sessionId, machineId: MACHINE, allowedOrigins: null, billing: { payerId } });
     await client.operate({ session: of('bws_client_so_1', 'person-1'), agentId: 'agent-1', operation: { kind: 'tabs', action: 'list' } });
     await client.operate({ session: of('bws_client_so_2', 'person-2'), agentId: 'agent-1', operation: { kind: 'tabs', action: 'list' } });
     await client.operate({ session: of('bws_client_so_3', 'person-1'), agentId: 'agent-2', operation: { kind: 'tabs', action: 'list' } });
-    const sites = ['https://shop.example:443'];
-    const onePerson = await client.signOut({ allowedOrigins: sites, userId: 'person-1' });
+    const onePerson = await client.signOut({ loginAccountId: 'acctLoginShop0123456789', userId: 'person-1' });
     // The third browser stops answering: a sign-out it cannot confirm ends it.
     await workers[2]!.close();
-    const everyone = await client.signOut({ allowedOrigins: sites, userId: null });
+    const everyone = await client.signOut({ loginAccountId: 'acctLoginShop0123456789', userId: null });
     const afterEnd = await client.operate({ session: of('bws_client_so_3', 'person-1'), agentId: 'agent-2', operation: { kind: 'tabs', action: 'list' } });
     assert({
       given: 'three live browsers (two of person 1), a sign-out for person 1, then one for everyone after the third stopped answering',

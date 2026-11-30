@@ -11,7 +11,6 @@
 import { BROWSER_OPERATION_LIMITS, type BrowserOperation, type TabAction } from './browser-operation.ts';
 import type { SealedFill } from '@pagespace/lib/agent-accounts/password/fill-seal';
 import { HUMAN_KEYS, type ControlCommand, type HumanInput, type HumanKey } from './control-instruction.ts';
-import { normalizeOrigin } from '@pagespace/lib/agent-accounts/normalize-origin';
 
 type Json = Readonly<Record<string, unknown>>;
 
@@ -34,8 +33,6 @@ const asRef = (value: unknown): string | null => (typeof value === 'string' && R
 const asTabId = (value: unknown): string | null => (typeof value === 'string' && TAB_ID_PATTERN.test(value) ? value : null);
 
 const FILL_ID_PATTERN = /^[A-Za-z0-9_-]{16,64}$/;
-/** A login has at most this many sites (as the plane's bindings). */
-const MAX_SIGN_OUT_SITES = 50;
 const B64U_PATTERN = /^[A-Za-z0-9_-]+$/;
 const asB64u = (value: unknown, max: number): string | null => (typeof value === 'string' && value.length > 0 && value.length <= max && B64U_PATTERN.test(value) ? value : null);
 
@@ -164,9 +161,8 @@ export const parseControlCommand = (value: unknown): ControlCommand | null => {
       return until === undefined ? { type: 'capture', accountId, origin, signInId, captureKey: { keyId, publicKey } } : { type: 'capture', accountId, origin, signInId, captureKey: { keyId, publicKey }, until };
     }
     case 'sign-out': {
-      // Each one a real origin, as the plane stores a login's sites (`https://host:port`).
-      const sites = Array.isArray(command.allowedOrigins) ? (command.allowedOrigins as readonly unknown[]).map((site) => (asUrl(site) === null ? null : normalizeOrigin({ raw: site as string }))).map((verdict) => (verdict?.ok ? verdict.origin : null)) : [];
-      return sites.length === 0 || sites.length > MAX_SIGN_OUT_SITES || sites.some((site) => site === null) ? null : { type: 'sign-out', allowedOrigins: sites as string[] };
+      const loginAccountId = typeof command.loginAccountId === 'string' && FILL_ID_PATTERN.test(command.loginAccountId) ? command.loginAccountId : null;
+      return loginAccountId === null ? null : { type: 'sign-out', loginAccountId };
     }
     default:
       return null;

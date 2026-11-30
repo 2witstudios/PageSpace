@@ -1,6 +1,6 @@
 import { describe, it } from 'vitest';
 import { assert } from './riteway';
-import { cookieBelongsToSites, filterStorageStateToSites, holdsSiteState, sitesShareCookies, fromSessionMaterial, isSessionToken, siteStateChanged, sessionKnownValues, toSessionMaterial, type BrowserStorageState } from '../session-state';
+import { cookieBelongsToSites, filterStorageStateToSites, sitesShareCookies, fromSessionMaterial, isSessionToken, siteStateChanged, sessionKnownValues, toSessionMaterial, type BrowserStorageState } from '../session-state';
 
 const SITES = ['https://shop.example.com:443', 'https://login.example.com:443'];
 const cookie = (domain: string, name = 'sid', value = 'token-0123456789abcdef') => ({ name, value, domain, path: '/', expires: -1, httpOnly: true, secure: true, sameSite: 'Lax' as const });
@@ -94,40 +94,38 @@ describe('siteStateChanged', () => {
   });
 });
 
-describe('sitesShareCookies (review M1)', () => {
-  it('treats sites that can share a parent-domain cookie as one, and unrelated sites as separate', () => {
-    const share = (a: string[], b: string[]) => sitesShareCookies({ a, b });
+describe('sitesShareCookies (review M1; delta: public suffix list)', () => {
+  const share = (a: string[], b: string[]) => sitesShareCookies({ a, b });
+  it('treats sites under one registrable domain as sharing cookies, and sites under different ones — even on one public suffix — as separate', () => {
     assert({
-      given: 'the same site; sibling subdomains; a site and its parent; different domains; IP addresses; and a two-label public suffix',
-      should: 'share for the first three and the conservative public suffix; not for different domains or different IPs',
+      given: 'the same site; sibling subdomains; a site and its parent; two sites of one co.uk domain; different domains; two co.uk domains; two github.io sites; a mixed list',
+      should: 'share for the first four and the mixed list; not for different domains, different co.uk domains or different github.io sites',
       actual: [
         share(['https://shop.example.com:443'], ['https://shop.example.com:443']),
         share(['https://mail.example.com:443'], ['https://calendar.example.com:443']),
         share(['https://example.com:443'], ['https://www.example.com:443']),
+        share(['https://a.example.co.uk:443'], ['https://b.example.co.uk:443']),
         share(['https://shop.example.com:443'], ['https://shop.example.org:443']),
-        share(['https://10.0.0.1:443'], ['https://10.0.0.2:443']),
-        share(['https://10.0.0.1:443'], ['https://10.0.0.1:8443']),
-        share(['https://a.example.co.uk:443'], ['https://b.other.co.uk:443']),
-        share(['https://x.test:443', 'https://mail.example.com:443'], ['https://calendar.example.com:443']),
+        share(['https://example.co.uk:443'], ['https://other.co.uk:443']),
+        share(['https://alice.github.io:443'], ['https://bob.github.io:443']),
+        share(['https://x.example.org:443', 'https://mail.example.com:443'], ['https://calendar.example.com:443']),
       ],
-      expected: [true, true, true, false, false, true, true, true],
+      expected: [true, true, true, true, false, false, false, true],
     });
   });
-});
 
-describe('holdsSiteState', () => {
-  it('holds something with a cookie or a stored value, and nothing with neither', () => {
-    const cookie = { name: 'sid', value: 'v', domain: 'shop.example.com', path: '/', expires: -1, httpOnly: true, secure: true, sameSite: 'Lax' as const };
+  it('compares IP addresses and single-label hosts exactly, and scopes an unlisted suffix as the browser does (its last two labels)', () => {
     assert({
-      given: 'a cookie only, a stored value only, an origin with no values, and nothing',
-      should: 'hold, hold, not hold, not hold',
+      given: 'two IPs, two IPs ending alike, one IP on two ports, two single-label hosts, and two hosts under an unlisted suffix',
+      should: 'separate, separate, share, separate, and share (a browser lets both set a .login.test cookie)',
       actual: [
-        holdsSiteState({ cookies: [cookie], origins: [] }),
-        holdsSiteState({ cookies: [], origins: [{ origin: 'https://shop.example.com', localStorage: [{ name: 'k', value: 'v' }] }] }),
-        holdsSiteState({ cookies: [], origins: [{ origin: 'https://shop.example.com', localStorage: [] }] }),
-        holdsSiteState({ cookies: [], origins: [] }),
+        share(['https://10.0.0.1:443'], ['https://10.0.0.2:443']),
+        share(['https://10.1.0.1:443'], ['https://10.2.0.1:443']),
+        share(['https://10.0.0.1:443'], ['https://10.0.0.1:8443']),
+        share(['https://intranet:443'], ['https://wiki:443']),
+        share(['https://mail.login.test:443'], ['https://calendar.login.test:443']),
       ],
-      expected: [true, true, false, false],
+      expected: [false, false, true, false, true],
     });
   });
 });

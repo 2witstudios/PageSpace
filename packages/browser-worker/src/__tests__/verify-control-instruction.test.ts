@@ -131,14 +131,30 @@ describe('verifyControlInstruction', () => {
       claims({ actor: { kind: 'human', userId: 'user-1' }, command: { type: 'operation', operation: { kind: 'read' } } }),
       claims({ actor: { kind: 'human', userId: 'user-1' }, command: { type: 'fill-key' } }),
       claims({ actor: { kind: 'human', userId: 'user-1' }, command: { type: 'capture', accountId: 'acct0123456789abcdef', origin: 'https://shop.example', signInId: 'signin_0123456789ab', captureKey: { keyId: 'ck_1', publicKey: 'E'.repeat(43) } } }),
-      // Signing a browser out is web's (a person's sign-out, a revoke): the agent cannot drive it.
-      claims({ command: { type: 'sign-out', allowedOrigins: ['https://shop.example'] } }),
+      // Signing a browser out is web's own (a person's sign-out, a revoke): neither the agent nor a person — through the
+      // pane or otherwise — can send it (delta N3).
+      claims({ command: { type: 'sign-out', loginAccountId: 'acct_login_0123456789' } }),
+      claims({ actor: { kind: 'human', userId: 'user-1' }, command: { type: 'sign-out', loginAccountId: 'acct_login_0123456789' } }),
+      // …and web's own actor sends nothing else.
+      claims({ actor: { kind: 'web' }, command: { type: 'take-over' } }),
+      claims({ actor: { kind: 'web' }, command: { type: 'operation', operation: { kind: 'read' } } }),
+      claims({ actor: { kind: 'web' }, command: { type: 'audit' } }),
     ];
     assert({
       given: 'an agent asking to take over, type as a human or read the audit, and a human issuing an agent operation, asking for a fill key or a capture',
       should: 'refuse each as a command the actor may not issue',
       actual: cases.map((c) => verifyWith(encodeControlInstruction({ claims: c, sign: server.sign }))),
       expected: cases.map(() => ({ ok: false, reason: 'actor-not-permitted' })),
+    });
+  });
+
+  it('accepts a sign-out from web’s own actor, and refuses that actor carrying anything else (delta N3)', () => {
+    const signOut = { type: 'sign-out', loginAccountId: 'acct_login_0123456789' } as const;
+    assert({
+      given: 'a sign-out from the web actor, and a web actor that carries an id',
+      should: 'accept the first; refuse the second as malformed',
+      actual: [verifyWith(encodeControlInstruction({ claims: claims({ actor: { kind: 'web' }, command: signOut }), sign: server.sign })).ok, verifyWith(encodeControlInstruction({ claims: claims({ actor: { kind: 'web', userId: 'user-1' } as never, command: signOut }), sign: server.sign })).ok],
+      expected: [true, false],
     });
   });
 
@@ -153,9 +169,9 @@ describe('verifyControlInstruction', () => {
 
   it('accepts the human commands from a human', () => {
     const human = { kind: 'human', userId: 'user-1' } as const;
-    const commands = [{ type: 'take-over' }, { type: 'release' }, { type: 'view-frame' }, { type: 'audit' }, { type: 'human-input', input: { kind: 'key', key: 'Tab' } }, { type: 'sign-out', allowedOrigins: ['https://shop.example'] }] as const;
+    const commands = [{ type: 'take-over' }, { type: 'release' }, { type: 'view-frame' }, { type: 'audit' }, { type: 'human-input', input: { kind: 'key', key: 'Tab' } }] as const;
     assert({
-      given: 'take-over, release, view-frame, audit, human input and a sign-out from a human',
+      given: 'take-over, release, view-frame, audit and human input from a human',
       should: 'accept each',
       actual: commands.map((command) => verifyWith(encodeControlInstruction({ claims: claims({ actor: human, command }), sign: server.sign })).ok),
       expected: commands.map(() => true),

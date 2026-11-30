@@ -37,7 +37,12 @@ export const CONTROL_INSTRUCTION_MAX_BYTES = 128 * 1024;
 
 export type ControlActor =
   | { readonly kind: 'agent'; readonly agentId: string }
-  | { readonly kind: 'human'; readonly userId: string };
+  | { readonly kind: 'human'; readonly userId: string }
+  /**
+   * The web process itself, acting on no one's behalf in the browser (delta N3): it may only sign a browser out. Its
+   * own kind, so no person's command — through the live pane or otherwise — can ever carry it.
+   */
+  | { readonly kind: 'web' };
 
 /** A human's input through the live pane — pixels and keys, never a DOM query. */
 export type HumanInput =
@@ -73,11 +78,11 @@ export type ControlCommand =
       readonly until?: number;
     }
   /**
-   * End this browser's sign-in to a login's sites (review #3054): the person signed out, or the login was revoked,
-   * edited or detached. Web's, never the agent's. If the browser holds anything of those sites it starts fresh, before
-   * the next agent action; answered `{ signedOut }`.
+   * End this browser's sign-in with one login (review #3054): the person signed out, or the login was revoked, edited
+   * or detached. The `web` actor's only command. If the browser holds, or held, a sign-in from that login (typed, or
+   * restored from one of its saved sign-ins) it starts fresh before the next agent action; answered `{ signedOut }`.
    */
-  | { readonly type: 'sign-out'; readonly allowedOrigins: readonly string[] };
+  | { readonly type: 'sign-out'; readonly loginAccountId: string };
 
 export type ControlCommandType = ControlCommand['type'];
 

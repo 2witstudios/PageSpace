@@ -37,13 +37,13 @@ describe('session capture (worker → plane)', () => {
 describe('session restore (plane → worker)', () => {
   it('opens only with the worker’s one-time key, and is never mistaken for a sealed login (or the reverse)', () => {
     const worker = generateFillKey();
-    const sealed = sealSessionRestore({ to: worker.key, payload: { origin: 'https://shop.example.com:443', allowedOrigins: ['https://shop.example.com:443'], state, exp: 5, forUserId: 'user_1', forAgent: { kind: 'global' }, signedInUntil: 9 } })!;
+    const sealed = sealSessionRestore({ to: worker.key, payload: { origin: 'https://shop.example.com:443', allowedOrigins: ['https://shop.example.com:443'], state, exp: 5, forUserId: 'user_1', forAgent: { kind: 'global' }, signedInUntil: 9, loginAccountId: 'acct_login_0123456789' } })!;
     const args = { sealed, fillId: worker.key.fillId, publicKey: worker.key.publicKey, privateKey: worker.privateKey };
     assert({
       given: 'a restore sealed to a fill key',
       should: 'open as a session restore for that person, not as a login',
-      actual: { forUserId: openSessionRestore(args)?.forUserId, forAgent: openSessionRestore(args)?.forAgent, until: openSessionRestore(args)?.signedInUntil, asLogin: openFill(args), otherWorker: openSessionRestore({ ...args, privateKey: generateFillKey().privateKey }) },
-      expected: { forUserId: 'user_1', forAgent: { kind: 'global' }, until: 9, asLogin: null, otherWorker: null },
+      actual: { forUserId: openSessionRestore(args)?.forUserId, forAgent: openSessionRestore(args)?.forAgent, until: openSessionRestore(args)?.signedInUntil, login: openSessionRestore(args)?.loginAccountId, asLogin: openFill(args), otherWorker: openSessionRestore({ ...args, privateKey: generateFillKey().privateKey }) },
+      expected: { forUserId: 'user_1', forAgent: { kind: 'global' }, until: 9, login: 'acct_login_0123456789', asLogin: null, otherWorker: null },
     });
   });
 });
@@ -55,7 +55,7 @@ describe('the agent a saved sign-in is sealed for (review M2)', () => {
     const capture = (forAgent: unknown) =>
       openSessionCapture({ sealed: sealSessionCapture({ to: plane.key, payload: { accountId: ACCOUNT, forUserId: 'user_1', forAgent, allowedOrigins: ['https://shop.example.com:443'], state, capturedAt: 1 } as never })!, accountId: ACCOUNT, key: plane })?.forAgent ?? null;
     const restore = (forAgent: unknown) => {
-      const sealed = sealSessionRestore({ to: worker.key, payload: { origin: 'https://shop.example.com:443', allowedOrigins: ['https://shop.example.com:443'], state, exp: 5, forUserId: 'user_1', forAgent, signedInUntil: 9 } as never })!;
+      const sealed = sealSessionRestore({ to: worker.key, payload: { origin: 'https://shop.example.com:443', allowedOrigins: ['https://shop.example.com:443'], state, exp: 5, forUserId: 'user_1', forAgent, signedInUntil: 9, loginAccountId: 'acct_login_0123456789' } as never })!;
       return openSessionRestore({ sealed, fillId: worker.key.fillId, publicKey: worker.key.publicKey, privateKey: worker.privateKey })?.forAgent ?? null;
     };
     const malformed = [undefined, null, {}, { kind: 'agent' }, { kind: 'agent', agentPageId: '' }, { kind: 'global', agentPageId: 'page_a' }];
@@ -72,9 +72,20 @@ describe('when a restored sign-in ends', () => {
   it('refuses a restore that does not say when the sign-in ends', () => {
     const worker = generateFillKey();
     const open = (signedInUntil: unknown) => {
-      const sealed = sealSessionRestore({ to: worker.key, payload: { origin: 'https://shop.example.com:443', allowedOrigins: ['https://shop.example.com:443'], state, exp: 5, forUserId: 'user_1', forAgent: { kind: 'global' }, signedInUntil } as never })!;
+      const sealed = sealSessionRestore({ to: worker.key, payload: { origin: 'https://shop.example.com:443', allowedOrigins: ['https://shop.example.com:443'], state, exp: 5, forUserId: 'user_1', forAgent: { kind: 'global' }, signedInUntil, loginAccountId: 'acct_login_0123456789' } as never })!;
       return openSessionRestore({ sealed, fillId: worker.key.fillId, publicKey: worker.key.publicKey, privateKey: worker.privateKey })?.signedInUntil ?? null;
     };
     assert({ given: 'an end, none, a string and infinity', should: 'open only the first', actual: [open(9), open(undefined), open('9'), open(Infinity)], expected: [9, null, null, null] });
+  });
+});
+
+describe('the login a restored sign-in came from (delta N2)', () => {
+  it('refuses a restore that does not name its login', () => {
+    const worker = generateFillKey();
+    const open = (loginAccountId: unknown) => {
+      const sealed = sealSessionRestore({ to: worker.key, payload: { origin: 'https://shop.example.com:443', allowedOrigins: ['https://shop.example.com:443'], state, exp: 5, forUserId: 'user_1', forAgent: { kind: 'global' }, signedInUntil: 9, loginAccountId } as never })!;
+      return openSessionRestore({ sealed, fillId: worker.key.fillId, publicKey: worker.key.publicKey, privateKey: worker.privateKey })?.loginAccountId ?? null;
+    };
+    assert({ given: 'a login id, none, an empty one and a number', should: 'open only the first', actual: [open('acct_login_0123456789'), open(undefined), open(''), open(7)], expected: ['acct_login_0123456789', null, null, null] });
   });
 });

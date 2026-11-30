@@ -75,7 +75,7 @@ import { signGrant } from './sign-grant';
 import { settleFirstPut } from './settle-first-put';
 import { renderApprovalSubject } from './render-approval-subject';
 import { createSavedSessions, isSavedSessionRow, type SavedSessions } from './saved-session-authority';
-import { decideSessionPolicyEdit, sessionPolicyOf, storedSessionPolicy, type SessionPolicy, type SessionPolicyEditVerdict } from './password/session-policy';
+import { decideSessionPolicyEdit, sessionPolicyOf, sessionPolicySetterOf, storedSessionPolicy, type SessionPolicy, type SessionPolicyEditVerdict } from './password/session-policy';
 
 /** How long a human's allow-once decision stays redeemable. */
 const APPROVAL_TTL_MS = 10 * 60_000;
@@ -276,11 +276,11 @@ export type AccountAuthorityDeps = {
   readonly now: () => number;
   readonly newId?: () => string;
   /**
-   * End the live browsers signed in to a login's sites (one person's, or anyone's) — a sign-out, a revoke, an edit, a
-   * detach or a settings change ends the browser's own sign-in too, not only the saved copy. Web wires its browser
-   * client; absent elsewhere.
+   * End the live browsers that hold, or held, a sign-in from a login (one person's, or anyone's) — a sign-out, a revoke,
+   * an edit, a detach or a settings change ends the browser's own sign-in too, not only the saved copy. Web wires its
+   * browser client; absent elsewhere.
    */
-  readonly endLiveSignIns?: (input: { readonly allowedOrigins: readonly string[]; readonly userId: string | null }) => Promise<void>;
+  readonly endLiveSignIns?: (input: { readonly loginAccountId: string; readonly userId: string | null }) => Promise<void>;
 };
 
 /** An SSH account's pinned target, or null for any other account. */
@@ -591,8 +591,10 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
         // the new terms written, all under the login's change lock: a revocation that fails leaves the old terms and
         // nobody signed in under them; a save racing this waits for the lock and finds its terms changed.
         await sessions.revokeSessionsOfLogin({ loginAccountId: row.id, endLiveSignIns: true });
-        // Stored with who set it: a standing approval it leads to is theirs (review L2).
-        await deps.accounts.setSessionPolicy({ id: row.id, policy: storedSessionPolicy({ policy: verdict.policy, setByUserId: actor.userId }), at: deps.now() });
+        // Stored with who set it: a standing approval it leads to is theirs (review L2). Only a stepped-up (widening)
+        // change makes its editor the approver; a narrowing edit needs no passkey, so it keeps whoever stepped up last.
+        const setByUserId = verdict.widens ? actor.userId : sessionPolicySetterOf(row.sessionPolicy);
+        await deps.accounts.setSessionPolicy({ id: row.id, policy: storedSessionPolicy({ policy: verdict.policy, setByUserId }), at: deps.now() });
         const updated = await deps.accounts.find(row.id);
         return { ok: true, settings: await settingsOf(updated ?? row) };
       });
@@ -603,10 +605,12 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
       // signing out of its login, which erases it.
       const target = await deps.accounts.find(accountId);
       if (target !== null && isSavedSessionRow(target)) return { ok: false, reason: 'account_unavailable' };
+      // A website login's saved sign-ins and the live browsers signed in with it end FIRST, as for every other change to
+      // a login: nothing stays signed in once the login is gone, even if the revoke itself then fails.
+      if (target !== null && target.kind === 'password' && (await accessOf(target, actor)).manage) await sessions.revokeSessionsOfLogin({ loginAccountId: target.id, endLiveSignIns: true });
       const result = await revokeOne({ actor, accountId });
-      // Revoking a website login revokes every saved sign-in it left (unusable already: a restore needs a live login),
-      // and ends the browsers still signed in with it.
-      if (result.ok && result.account.kind === 'password') await sessions.revokeSessionsOfLogin({ loginAccountId: result.account.id, endLiveSignIns: true });
+      // …and any saved while the revoke ran (unusable already: a restore needs a live login).
+      if (result.ok && result.account.kind === 'password') await sessions.revokeSessionsOfLogin({ loginAccountId: result.account.id });
       return result;
     },
 

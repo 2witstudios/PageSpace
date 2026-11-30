@@ -6,7 +6,8 @@
  * The account authority is built without the browser tools (they may not be configured), so the browser runtime
  * registers its session client here when it builds one. A process that never built one runs no browser: nothing to end.
  */
-export type EndLiveSignIns = (input: { readonly allowedOrigins: readonly string[]; readonly userId: string | null }) => Promise<void>;
+/** The login whose sign-ins end, in the browsers of one person (or, null, of anyone). */
+export type EndLiveSignIns = (input: { readonly loginAccountId: string; readonly userId: string | null }) => Promise<void>;
 
 let registered: EndLiveSignIns | null = null;
 

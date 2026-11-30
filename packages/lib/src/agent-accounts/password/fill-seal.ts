@@ -66,6 +66,12 @@ export type FillPayload = {
    * worker saves nothing of it.
    */
   readonly forAgent?: SessionAgent;
+  /**
+   * The login account (the grant's `accountId`; delta N2): the browser remembers which logins it was signed in with, so
+   * a sign-out, revoke or edit of THIS login ends it and nothing else. Absent only from an older plane — then any
+   * sign-out ends the browser.
+   */
+  readonly accountId?: string;
 };
 
 /** The fill key a worker hands out: an id and the raw X25519 public key, base64url. */
@@ -172,7 +178,8 @@ const isPayload = (value: unknown, fillId: string): value is FillPayload => {
     typeof payload.exp === 'number' &&
     typeof payload.forUserId === 'string' &&
     payload.forUserId.length > 0 &&
-    (payload.forAgent === undefined || isSessionAgent(payload.forAgent))
+    (payload.forAgent === undefined || isSessionAgent(payload.forAgent)) &&
+    (payload.accountId === undefined || (typeof payload.accountId === 'string' && payload.accountId.length > 0))
   );
 };
 

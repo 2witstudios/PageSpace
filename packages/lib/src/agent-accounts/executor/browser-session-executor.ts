@@ -188,12 +188,15 @@ export function createBrowserSessionExecutor(deps: BrowserSessionExecutorDeps): 
             const resolved = await deps.store.resolve<'browser-worker', 'session'>({ ref, version: grant.credentialVersion, grant, identity: { ...identityBase, channel: 'browser-worker' } });
             if (!resolved.ok) return { kind: 'upstream_failed', upstreamStatus: null };
             const material = resolved.material;
+            // A saved sign-in always names its login (the browser is signed out by it); anything else is not one.
+            if (row.loginAccountId === null) return { kind: 'upstream_failed', upstreamStatus: null };
+            const loginAccountId = row.loginAccountId;
             // Plane-attested terms, whatever the main DB or a signed grant says: this person's, this agent's, and not past its end.
             if (material.boundUserId !== grant.human.userId || !isSessionAgentFor({ agent: material.boundAgent, agentPageId: grant.agentPageId }) || (material.notAfter !== null && material.notAfter <= now))
               return { kind: 'upstream_failed', upstreamStatus: null };
             // Never openable past the saved sign-in's own end.
             sealedExp = material.notAfter === null ? expiresAt : Math.min(expiresAt, material.notAfter);
-            sealed = sealSessionRestore({ to: sealTo, payload: { origin: canonical.origin, allowedOrigins: [...plane.allowedOrigins], state: fromSessionMaterial(material), exp: sealedExp, forUserId: grant.human.userId, forAgent: material.boundAgent!, signedInUntil: material.notAfter ?? sealedExp } });
+            sealed = sealSessionRestore({ to: sealTo, payload: { origin: canonical.origin, allowedOrigins: [...plane.allowedOrigins], state: fromSessionMaterial(material), exp: sealedExp, forUserId: grant.human.userId, forAgent: material.boundAgent!, signedInUntil: material.notAfter ?? sealedExp, loginAccountId } });
             return sealed === null ? { kind: 'upstream_failed', upstreamStatus: null } : { kind: 'executed', upstreamStatus: null };
           },
         });

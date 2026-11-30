@@ -110,10 +110,10 @@ export type SavedSessionDeps = {
   /** Between attempts at a busy lock (tests pass 0). */
   readonly lockRetryDelayMs?: number;
   /**
-   * End the live browsers signed in to these sites — one person's, or (null) anyone's — before the sign-out returns.
-   * Absent where no browser runs (the plane, tests of the vault alone).
+   * End the live browsers that hold, or held, a sign-in from this login (typed, or restored from one of its saved
+   * sign-ins) — one person's, or (null) anyone's — before the sign-out returns. Absent where no browser runs.
    */
-  readonly endLiveSignIns?: (input: { readonly allowedOrigins: readonly string[]; readonly userId: string | null }) => Promise<void>;
+  readonly endLiveSignIns?: (input: { readonly loginAccountId: string; readonly userId: string | null }) => Promise<void>;
 };
 
 const REVOKE_BATCH = 50;
@@ -160,8 +160,7 @@ export function createSavedSessions(deps: SavedSessionDeps): SavedSessions {
     const revoked = await revokeStored({ loginAccountId, exceptId, userId, agentPageId });
     if (endLiveSignIns && deps.endLiveSignIns !== undefined) {
       // The vault's copy is gone; now the browsers holding the sign-in itself, whether restored or typed there.
-      const login = await deps.accounts.find(loginAccountId);
-      if (login !== null) await deps.endLiveSignIns({ allowedOrigins: [...login.allowedOrigins], userId: userId ?? null });
+      await deps.endLiveSignIns({ loginAccountId, userId: userId ?? null });
     }
     return revoked;
   }

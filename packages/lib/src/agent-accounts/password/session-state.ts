@@ -15,6 +15,7 @@
 import type { SessionAgent } from './session-agent';
 import type { CanonicalOrigin } from '../canonical-request';
 import type { SecretMaterialByKind, SessionCookie, SessionStorageEntry } from '../store/store-adapter';
+import { parse as parseDomain } from 'tldts';
 import { canonicalOriginOf } from '../normalize-origin';
 
 /** Playwright's storage-state shape, as `context.storageState()` returns it and `setStorageState` takes it. */
@@ -61,16 +62,22 @@ export function cookieBelongsToSites({ domain, allowedOrigins }: { readonly doma
   return hostsOf(allowedOrigins).some((host) => host === bare || (domainCookie && host.endsWith(`.${bare}`)));
 }
 
-const IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/;
-
-/** The widest domain a cookie set by this host could be scoped to: its last two labels (an IP address is only itself). */
-const cookieScopeOf = (host: string): string => (IPV4.test(host) || host.includes(':') ? host : host.split('.').slice(-2).join('.'));
+/**
+ * The widest domain a cookie set by this host could be scoped to: its registrable domain (eTLD+1) by the Public
+ * Suffix List, private suffixes included (`alice.github.io` is its own, as browsers treat it). A suffix the list does
+ * not name takes its default rule (the last two labels), which is how Chromium scopes cookies there too. An IP address,
+ * or a host with no registrable domain (`localhost`, a bare suffix), is only itself.
+ */
+const cookieScopeOf = (host: string): string => {
+  const parsed = parseDomain(host, { allowPrivateDomains: true });
+  return parsed.isIp === true || parsed.domain === null ? host : parsed.domain;
+};
 
 /**
- * Could two logins' sites share a cookie (review M1)? Yes if any of their hosts are equal, or could both see one
- * parent-domain cookie — `mail.example.com` and `calendar.example.com` share `.example.com`. Conservative: without a
- * public-suffix list, two sites under one two-label public suffix (`a.example.co.uk`, `b.other.co.uk`) count as
- * sharing too. A browser signed in to one of them then is never trusted to hold the other's sign-in as it was.
+ * Could two logins' sites share a cookie (review M1)? Yes if any of their hosts are equal, or are under one registrable
+ * domain — `mail.example.com` and `calendar.example.com` share `.example.com`; `a.example.co.uk` and `b.example.co.uk`
+ * share `.example.co.uk`; `alice.github.io` and `bob.github.io` share nothing. A browser signed in to one of them then
+ * is never trusted to hold the other's sign-in as it was.
  */
 export function sitesShareCookies({ a, b }: { readonly a: readonly string[]; readonly b: readonly string[] }): boolean {
   const scopes = new Set(hostsOf(a).map(cookieScopeOf));
@@ -232,11 +239,6 @@ export function siteStateChanged({ before, after }: { readonly before: BrowserSt
   ];
   const seen = new Set(keys(before));
   return keys(after).some((key) => !seen.has(key));
-}
-
-/** Does this state hold anything — a cookie, or a stored value — of its sites (a browser still signed in there, perhaps)? */
-export function holdsSiteState(state: BrowserStorageState): boolean {
-  return state.cookies.length > 0 || state.origins.some((entry) => entry.localStorage.length > 0);
 }
 
 /** The serialized size the caps are counted in. */

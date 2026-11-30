@@ -46,6 +46,8 @@ export type SessionRestorePayload = {
   readonly forAgent: SessionAgent;
   /** When the saved sign-in ends (the plane's `notAfter`): the worker starts a fresh browser rather than stay signed in past it. */
   readonly signedInUntil: number;
+  /** The login it was saved from (delta N2): a sign-out, revoke or edit of that login ends the browser holding it. */
+  readonly loginAccountId: string;
 };
 
 /** What the worker seals for the plane after a sign-in. */
@@ -101,7 +103,9 @@ export function openSessionRestore({ sealed, fillId, publicKey, privateKey }: { 
       payload.forUserId.length > 0 &&
       isSessionAgent(payload.forAgent) &&
       typeof payload.signedInUntil === 'number' &&
-      Number.isFinite(payload.signedInUntil);
+      Number.isFinite(payload.signedInUntil) &&
+      typeof payload.loginAccountId === 'string' &&
+      payload.loginAccountId.length > 0;
     return ok ? (payload as SessionRestorePayload) : null;
   } catch {
     return null;

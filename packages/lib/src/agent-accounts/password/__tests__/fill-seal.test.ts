@@ -65,4 +65,18 @@ describe('fill seal', () => {
       expected: [{ kind: 'agent', agentPageId: 'page_a' }, 'none', null],
     });
   });
+
+  it('given a login sealed for its account, should carry it; given a malformed account id, should refuse it (delta N2)', () => {
+    const worker = generateFillKey();
+    const open = (accountId: unknown) => {
+      const sealed = sealFill({ to: worker.key, payload: { ...payload, accountId } as never })!;
+      return openFill({ sealed, fillId: worker.key.fillId, publicKey: worker.key.publicKey, privateKey: worker.privateKey });
+    };
+    assert({
+      given: 'a login sealed for its account, one from an older plane, and two malformed ids',
+      should: 'carry the id, open without one, and refuse the malformed',
+      actual: [open('acct_login_0123456789')?.accountId, open(undefined)?.accountId ?? 'none', open(''), open(7)],
+      expected: ['acct_login_0123456789', 'none', null, null],
+    });
+  });
 });
