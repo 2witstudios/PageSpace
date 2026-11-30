@@ -871,10 +871,10 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     // owned by someone else, and the pre-existing behavior (proceed; the
     // message write's own in-transaction create/lock decides) is deliberately
     // preserved here rather than changed under cover of a fail-closed fix.
-    let conversationCreated = false;
+    let createOutcome: Awaited<ReturnType<typeof conversationRepository.createConversation>> | null = null;
     try {
       const created = await conversationRepository.createConversation(conversationId, userId!, chatId);
-      conversationCreated = created === 'created';
+      createOutcome = created;
       if (created === 'message_owner_conflict') {
         loggers.ai.warn('AI Chat API: conversation id already owned by another user\'s messages', {
           conversationId,
@@ -898,14 +898,19 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
       );
     }
     turnTimer.mark('conversation_ensured');
-    // BYOK (ADR 0009 I10): the gate admitted the turn and the conversation is one the caller may write — the row this
-    // turn created, the one vetted above, or (an id another request created in between) the row re-authorized now: a
-    // managed turn marks it before its message is saved. A row the caller may not write is never marked.
-    const conversationIsCallers =
-      conversationCreated ||
-      existingConversation !== null ||
-      await conversationRepository.getConversation(conversationId).then((row) => row !== null && authorizePageConversation(row, { userId: userId!, pageId: chatId! }).allowed);
-    if (conversationIsCallers) await markManagedTurn(keyDecision, conversationId);
+    // An id the caller named that had no row, which another request created in between (this turn's create answered
+    // `exists`), is authorized now as the vetting above would have: the caller never appends to, or marks, a
+    // conversation they may not write.
+    if (requestConversationId && existingConversation === null && createOutcome === 'exists') {
+      const raced = await conversationRepository.getConversation(conversationId);
+      if (raced === null || !authorizePageConversation(raced, { userId: userId!, pageId: chatId! }).allowed) {
+        loggers.ai.warn('AI Chat API: rejected a conversation another request created first', { userId, conversationId });
+        return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+      }
+    }
+    // BYOK (ADR 0009 I10): the gate admitted the turn and the caller may write the conversation: a managed turn marks
+    // it before its message is saved. A conversation whose messages are someone else's is never marked.
+    if (createOutcome !== 'message_owner_conflict') await markManagedTurn(keyDecision, conversationId);
 
     // Save user's message immediately to database (database-first approach)
     const userMessage = messages[messages.length - 1]; // Last message is the new user message

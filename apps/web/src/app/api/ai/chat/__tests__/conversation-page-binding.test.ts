@@ -441,14 +441,27 @@ describe('POST /api/ai/chat - a conversation must belong to the page it is sent 
         .mockResolvedValueOnce(conversationRow({ id: FRESH, ...row }) as never);
     };
 
-    it('given an id another person\'s request created in between, should not mark it; given the caller\'s own, should', async () => {
+    it('given an id another person\'s request created in between, should refuse before saving, marking or running a model', async () => {
       const { markManagedConversation } = await import('@/lib/ai/core/model-key-source');
+      const { createAIProvider } = await import('@/lib/ai/core/provider-factory');
+      const { messageRepository } = await import('@/lib/repositories/message-repository');
+      const save = vi.spyOn(messageRepository, 'savePageMessage');
       raced({ userId: VICTIM, type: 'page', contextId: THIS_PAGE, isShared: false });
-      await POST(post(FRESH));
-      const markedForeign = vi.mocked(markManagedConversation).mock.calls.length;
+      const response = await POST(post(FRESH));
+      expect({
+        status: response.status,
+        marked: vi.mocked(markManagedConversation).mock.calls.length,
+        saved: save.mock.calls.length,
+        provider: vi.mocked(createAIProvider).mock.calls.length,
+        model: vi.mocked(streamText).mock.calls.length,
+      }).toEqual({ status: 403, marked: 0, saved: 0, provider: 0, model: 0 });
+    });
+
+    it('given the caller\'s own conversation created in between (another of their tabs), should mark it and go on', async () => {
+      const { markManagedConversation } = await import('@/lib/ai/core/model-key-source');
       raced({ userId: ATTACKER, type: 'page', contextId: THIS_PAGE });
       await POST(post(FRESH));
-      expect([markedForeign, vi.mocked(markManagedConversation).mock.calls]).toEqual([0, [[FRESH]]]);
+      expect(vi.mocked(markManagedConversation).mock.calls).toEqual([[FRESH]]);
     });
   });
 

@@ -208,7 +208,7 @@ function harness() {
     setDeleteDown: (down: boolean) => {
       deleteDown = down;
     },
-    failPuts: (how: 'definite' | 'uncertain') => {
+    failPuts: (how: 'definite' | 'uncertain' | null) => {
       putFailure = how;
     },
   };
@@ -312,12 +312,40 @@ describe('setModelKey / removeModelKey', () => {
     });
   });
 
-  it('given an uncertain write to the plane, should keep no row, so whatever reached the vault is the orphan sweep\'s to erase', async () => {
+  it('given an uncertain write to the plane, should delete whatever reached the vault and keep no row', async () => {
+    const h = harness();
+    h.failPuts('uncertain');
+    const saved = await h.authority.setModelKey({ actor, apiKey: keyA });
+    expect({ saved, rows: h.rows.size, deleted: h.deleted }).toEqual({ saved: { ok: false, reason: 'plane_unavailable' }, rows: 0, deleted: ['acct_1'] });
+  });
+
+  it('given an uncertain write the plane cannot delete right now, should keep its inactive row as the reference, and erase it at the next removal', async () => {
+    // The vault may hold the material with no plane metadata, which the orphan sweep cannot see: the row is what finds it.
     const h = harness();
     h.failPuts('uncertain');
     h.setDeleteDown(true);
     const saved = await h.authority.setModelKey({ actor, apiKey: keyA });
-    expect({ saved, rows: h.rows.size }).toEqual({ saved: { ok: false, reason: 'plane_unavailable' }, rows: 0 });
+    const kept = { rows: [...h.rows.keys()], active: h.active(), shown: await h.authority.getModelKey({ actor }) };
+    h.setDeleteDown(false);
+    const removed = await h.authority.removeModelKey({ actor });
+    expect({ saved, kept, removed, deleted: h.deleted, live: [...h.rows.values()].filter((row) => row.status === 'active').length }).toEqual({
+      saved: { ok: false, reason: 'plane_unavailable' },
+      kept: { rows: ['acct_1'], active: [], shown: null },
+      removed: { ok: true, account: null },
+      deleted: ['acct_1'],
+      live: 0,
+    });
+  });
+
+  it('given an uncertain write the plane cannot delete right now, should erase it when the person saves again', async () => {
+    const h = harness();
+    h.failPuts('uncertain');
+    h.setDeleteDown(true);
+    await h.authority.setModelKey({ actor, apiKey: keyA });
+    h.failPuts(null);
+    h.setDeleteDown(false);
+    const saved = await h.authority.setModelKey({ actor, apiKey: keyB });
+    expect({ saved: saved.ok, deleted: h.deleted, active: h.active() }).toEqual({ saved: true, deleted: ['acct_1'], active: ['acct_2'] });
   });
 
   it('given a previous key the plane cannot revoke, should report the new key stored and the previous one still active, and retire it on the next removal', async () => {
