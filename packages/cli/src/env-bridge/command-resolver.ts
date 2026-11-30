@@ -22,7 +22,7 @@
  * tried as given. Candidates are joined with `\`. An absolute command in
  * bridge form (`/c/tools/x.exe`, `platform-paths.ts`) is returned native.
  */
-import { bridgeToWindowsPath } from './platform-paths.js';
+import { bridgeToWindowsPath, windowsToBridgePath } from './platform-paths.js';
 
 export interface CommandResolverDeps {
   readonly platform: NodeJS.Platform | string;
@@ -118,6 +118,12 @@ export function enhancedPath(deps: CommandResolverDeps): string {
  */
 export function resolveCommand(command: string, deps: CommandResolverDeps): string | null {
   if (isWindows(deps)) {
+    // A spelling Win32 rewrites before running it — a trailing `.` or space
+    // (`cmd.exe.` runs cmd.exe), a stream (`cmd.exe::$DATA`), a device name —
+    // would otherwise reach the approval matcher as a name that is not the
+    // program that runs. Refused, by the same segment rules as every path
+    // (Codex P1 on #3057).
+    if (windowsToBridgePath(command) === null) return null;
     if (/^[A-Za-z]:[\\/]/.test(command)) return command;
     if (command.startsWith('/')) return bridgeToWindowsPath(command);
   } else if (command.startsWith('/')) {
@@ -177,7 +183,39 @@ const WINDOWS_SCRIPT_HOSTS = new Set(['cmd', 'powershell', 'powershell_ise', 'pw
  * is asked about — never covered by an earlier "always allow".
  */
 export function isWindowsScriptHost(program: string): boolean {
-  const base = program.slice(Math.max(program.lastIndexOf('/'), program.lastIndexOf('\\')) + 1).toLowerCase();
-  const stem = base.replace(/\.(exe|com|bat|cmd)$/, '');
-  return WINDOWS_SCRIPT_HOSTS.has(stem);
+  return WINDOWS_SCRIPT_HOSTS.has(canonicalProgramStem(program));
+}
+
+/**
+ * The name Win32 actually launches, reduced to its stem: the last segment,
+ * any `:stream` suffix dropped, trailing dots and spaces stripped (as Win32
+ * strips them), lower-cased, and a program extension removed.
+ * `C:\Windows\System32\CMD.EXE. ` and `cmd.exe::$DATA` are both `cmd`.
+ */
+function canonicalProgramStem(program: string): string {
+  let base = program.slice(Math.max(program.lastIndexOf('/'), program.lastIndexOf('\\')) + 1);
+  const stream = base.indexOf(':');
+  if (stream !== -1) base = base.slice(0, stream);
+  let end = base.length;
+  while (end > 0 && (base[end - 1] === '.' || base[end - 1] === ' ')) end -= 1;
+  return base.slice(0, end).toLowerCase().replace(/\.(exe|com|bat|cmd)$/, '');
+}
+
+/**
+ * Windows: the durable-approval subject for a resolved program, or `null`
+ * for none (asked every time). The program is first resolved to its REAL
+ * long name — an 8.3 alias (`POWERS~1.EXE`) or a link names a script host no
+ * string rule could recognise — and a script host, or a program whose real
+ * name cannot be read, gets no subject. Otherwise the real path IS the
+ * subject, so every spelling of one program is one approval.
+ */
+export function windowsApprovalArgv0(resolved: string | null, realpath: (path: string) => string): string | null {
+  if (resolved === null) return null;
+  let real: string;
+  try {
+    real = realpath(resolved);
+  } catch {
+    return null;
+  }
+  return isWindowsScriptHost(resolved) || isWindowsScriptHost(real) ? null : real;
 }

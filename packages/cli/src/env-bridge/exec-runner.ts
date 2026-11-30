@@ -48,7 +48,7 @@ import type { Readable } from 'node:stream';
 import type { NormalizedRequest } from './lib-core.js';
 import { isHardDeniedEnvVar } from './lib-core.js';
 import { enhancedPath, resolveCommand, type CommandResolverDeps } from './command-resolver.js';
-import { platformPaths } from './platform-paths.js';
+import { countTrailing, platformPaths, trimTrailing } from './platform-paths.js';
 
 /** The slice of `ChildProcess` the runner needs; a test fake is an EventEmitter with two PassThroughs. */
 export interface SpawnedChild {
@@ -131,7 +131,7 @@ function envLookup(env: Readonly<Record<string, string | undefined>>, name: stri
 /** `%SystemRoot%\System32\<exe>` from the daemon's env; never `ComSpec`/PATH, which say where to look, not what Windows is. */
 function system32(env: Readonly<Record<string, string | undefined>>, exe: string): string {
   const root = envLookup(env, 'SystemRoot') ?? 'C:\\Windows';
-  return `${root.replace(/\\+$/, '')}\\System32\\${exe}`;
+  return `${trimTrailing(root, '\\')}\\System32\\${exe}`;
 }
 
 /** Characters cmd.exe acts on even inside double quotes, or that end the line; an argument carrying one is refused, never escaped. */
@@ -145,7 +145,7 @@ const BATCH_UNSAFE = /["%!\r\n\0]/;
  */
 function quoteBatchArgument(arg: string): string {
   if (BATCH_UNSAFE.test(arg)) throw new Error(`exec-runner: refusing a batch-file argument containing " % ! or a line break: ${JSON.stringify(arg)}`);
-  const trailing = /\\*$/.exec(arg)?.[0].length ?? 0;
+  const trailing = countTrailing(arg, '\\');
   return `"${arg}${'\\'.repeat(trailing)}"`;
 }
 

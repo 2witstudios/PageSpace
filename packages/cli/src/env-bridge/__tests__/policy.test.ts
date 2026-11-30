@@ -203,6 +203,15 @@ describe('policy loader on Windows (F): trust by LOCATION (inside the profile), 
     expect(loaded.policy?.roots).toEqual(['/c/Users/me/proj', '/d/work']);
   });
 
+  it('a root with a long run of separators loads (or is refused) promptly — the whole-drive check is linear (CodeQL on #3057)', () => {
+    const started = performance.now();
+    expect(loadMachinePolicy(winDeps({ ...VALID, roots: [`/c${'/'.repeat(100_000)}x`] })).reason).toBeNull();
+    expect(loadMachinePolicy(winDeps({ ...VALID, roots: [`/C${'/'.repeat(100_000)}`] })).reason).toBe('invalid_schema');
+    const policy = loadMachinePolicy(winDeps({ ...VALID, roots: ['C:\\Users\\me\\proj'] })).policy!;
+    describePolicyWarnings({ ...policy, roots: [`/c/Users${'/'.repeat(100_000)}me`] }, { homedir: HOME_WIN }, 'win32');
+    expect(performance.now() - started).toBeLessThan(2_000);
+  });
+
   it('an upper-case bridge-form root is canonicalized to the lower-case drive the probe answers with', () => {
     expect(loadMachinePolicy(winDeps({ ...VALID, roots: ['/C/Users/me/proj'] })).policy?.roots).toEqual(['/c/Users/me/proj']);
   });

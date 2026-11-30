@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { enhancedPathDirs, isWindowsScriptHost, resolveCommand, type CommandResolverDeps } from '../command-resolver.js';
+import { enhancedPathDirs, isWindowsScriptHost, resolveCommand, windowsApprovalArgv0, type CommandResolverDeps } from '../command-resolver.js';
 
 function deps(files: Record<string, 'x' | 'f' | 'd'>, overrides: Partial<CommandResolverDeps> = {}): CommandResolverDeps {
   return {
@@ -94,6 +94,29 @@ describe('command-resolver (lifted from apps/desktop command-resolver.ts; fs-onl
       for (const program of ['C:\\Program Files\\nodejs\\node.exe', 'C:\\tools\\git.exe', 'npx.cmd', 'bashful.exe', 'cmdlet-runner.exe']) {
         expect(isWindowsScriptHost(program)).toBe(false);
       }
+    });
+
+    it('Codex P1 on #3057: a command spelled the way Win32 REWRITES before launching it is refused at resolve time — trailing dot/space, a stream, a device', () => {
+      const d = win({ 'C:\\Windows\\System32\\cmd.exe': 'x', 'C:\\tools\\tool.exe': 'x' });
+      for (const alias of ['C:\\Windows\\System32\\cmd.exe.', 'C:\\Windows\\System32\\cmd.exe ', 'C:\\Windows\\System32\\powershell.exe.', 'C:\\Windows\\System32\\cmd.exe::$DATA', 'C:\\tools\\nul', 'cmd.exe.', 'cmd.exe ', 'cmd.exe::$DATA', '/c/Windows/System32/cmd.exe.']) {
+        expect(resolveCommand(alias, d)).toBeNull();
+      }
+      expect(resolveCommand('C:\\Windows\\System32\\CMD.EXE', d)).toBe('C:\\Windows\\System32\\CMD.EXE');
+    });
+
+    it('the classifier compares the CANONICAL name, case-insensitively: cmd.exe., CMD.EXE, cmd.exe<space>, powershell.exe., cmd.exe::$DATA are all script hosts', () => {
+      for (const alias of ['C:\\Windows\\System32\\cmd.exe.', 'C:\\Windows\\System32\\CMD.EXE', 'C:\\Windows\\System32\\cmd.exe ', 'C:\\Windows\\System32\\powershell.exe.', 'C:\\Windows\\System32\\cmd.exe::$DATA', 'cmd.exe. . ']) {
+        expect(isWindowsScriptHost(alias)).toBe(true);
+      }
+    });
+
+    it('windowsApprovalArgv0 classifies the REAL long name: an 8.3 alias of PowerShell gets no subject; an ordinary program gets its real path; an unreadable one gets none', () => {
+      const real = (path: string) => ({ 'C:\\WINDOWS\\SYSTEM32\\WINDOW~1\\v1.0\\POWERS~1.EXE': 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', 'C:\\PROGRA~1\\Git\\cmd\\git.exe': 'C:\\Program Files\\Git\\cmd\\git.exe' })[path] ?? path;
+      expect(windowsApprovalArgv0('C:\\WINDOWS\\SYSTEM32\\WINDOW~1\\v1.0\\POWERS~1.EXE', real)).toBeNull();
+      expect(windowsApprovalArgv0('C:\\Windows\\System32\\cmd.exe', real)).toBeNull();
+      expect(windowsApprovalArgv0('C:\\PROGRA~1\\Git\\cmd\\git.exe', real)).toBe('C:\\Program Files\\Git\\cmd\\git.exe');
+      expect(windowsApprovalArgv0('C:\\tools\\gone.exe', () => { throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' }); })).toBeNull();
+      expect(windowsApprovalArgv0(null, real)).toBeNull();
     });
 
     it('on POSIX a .exe is never guessed', () => {

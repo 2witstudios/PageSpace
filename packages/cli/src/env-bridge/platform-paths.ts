@@ -41,6 +41,25 @@
  * Pure: no filesystem, no `process.platform` — callers pass the platform.
  */
 
+/**
+ * `path` without its trailing `sep` characters (never reducing it below one
+ * character, so `/` stays `/`). A scan, not `/\/+$/`: an end-anchored
+ * repeat is retried from every position, which is quadratic on a long run
+ * of separators that is not at the end (CodeQL on #3057).
+ */
+export function trimTrailing(path: string, sep: string): string {
+  let end = path.length;
+  while (end > 1 && path[end - 1] === sep) end -= 1;
+  return path.slice(0, end);
+}
+
+/** How many `ch` characters `text` ends with — the linear form of `/ch*$/`. */
+export function countTrailing(text: string, ch: string): number {
+  let count = 0;
+  while (count < text.length && text[text.length - 1 - count] === ch) count += 1;
+  return count;
+}
+
 const DRIVE_ABSOLUTE = /^([A-Za-z]):\//;
 const BRIDGE_DRIVE = /^\/([A-Za-z])(\/|$)/;
 const RESERVED_DEVICE = /^(con|prn|aux|nul|conin\$|conout\$|com[0-9¹²³]|lpt[0-9¹²³])(\..*)?$/i;

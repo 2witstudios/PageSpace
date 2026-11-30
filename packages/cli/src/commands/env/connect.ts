@@ -26,7 +26,7 @@
 import { randomUUID } from 'node:crypto';
 import * as clack from '@clack/prompts';
 import { appendFile, mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
-import { readdirSync, statSync } from 'node:fs';
+import { readdirSync, realpathSync, statSync } from 'node:fs';
 import { homedir as osHomedir, userInfo } from 'node:os';
 import { dirname } from 'node:path';
 import WebSocket from 'ws';
@@ -44,7 +44,7 @@ import { createAuditLog, defaultAuditPath } from '../../env-bridge/audit-log.js'
 import { createAskPrompter, describeScope, describeSubject } from '../../env-bridge/ask.js';
 import { createApprovalsStore, defaultApprovalsPath, writeApprovalsFile } from '../../env-bridge/approvals-store.js';
 import { createChallengeStore } from '../../env-bridge/challenge-store.js';
-import { isWindowsScriptHost, resolveCommand, type CommandResolverDeps } from '../../env-bridge/command-resolver.js';
+import { resolveCommand, windowsApprovalArgv0, type CommandResolverDeps } from '../../env-bridge/command-resolver.js';
 import { APPROVAL_SCOPES, type ApprovalScope } from '../../env-bridge/lib-core.js';
 import { createDispatcher, DAEMON_CAPABILITIES } from '../../env-bridge/dispatcher.js';
 import { createNodeExecRunner, type ExecRunner } from '../../env-bridge/exec-runner.js';
@@ -295,9 +295,10 @@ export function createEnvConnectHandler(deps: EnvConnectHandlerDeps): CommandHan
       approvals,
       // Windows: a shell or script host never gets a durable-approval subject
       // (`isWindowsScriptHost`) — approving cmd.exe once must not approve every script.
+      // The real long name is classified, so an 8.3 alias (POWERS~1.EXE) cannot pass for an ordinary program.
       resolveArgv0: (name) => {
         const resolved = resolveCommand(name, resolver);
-        return deps.platform === 'win32' && resolved !== null && isWindowsScriptHost(resolved) ? null : resolved;
+        return deps.platform === 'win32' ? windowsApprovalArgv0(resolved, deps.realpathNative ?? realpathSync.native) : resolved;
       },
       ids: { approvalId: deps.approvalId },
       challenges,

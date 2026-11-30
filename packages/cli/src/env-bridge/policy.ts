@@ -45,7 +45,7 @@ import { homedir as osHomedir } from 'node:os';
 import { dirname, posix, win32 } from 'node:path';
 import { parseMachinePolicy, type MachinePolicy } from './lib-core.js';
 import { policyWarnings, type PolicyWarning, type PolicyWarningInput, type PolicyWarningOptions } from './lib-core.js';
-import { windowsToBridgePath } from './platform-paths.js';
+import { trimTrailing, windowsToBridgePath } from './platform-paths.js';
 
 export const POLICY_FILE_NAME = 'env-policy.json';
 export const POLICY_PATH_ENV_VAR = 'PAGESPACE_ENV_POLICY';
@@ -112,7 +112,7 @@ function refused(path: string, reason: PolicyLoadReason): LoadedPolicy {
 /** Whether `path` lies inside `dir`, Windows rules: resolved, case-insensitive, on a separator boundary. */
 function isInsideWindowsDir(path: string, dir: string): boolean {
   const target = win32.resolve(path).toLowerCase();
-  const base = win32.resolve(dir).toLowerCase().replace(/\\+$/, '');
+  const base = trimTrailing(win32.resolve(dir).toLowerCase(), '\\');
   return target.startsWith(`${base}\\`);
 }
 
@@ -153,7 +153,7 @@ export function untrustedFileReason(opened: OpenedPolicyFile, path: string, trus
  * `confinePath` would normalize to `/c` — are refused too (Codex P2 on #3057).
  */
 function isWholeDrive(bridge: string): boolean {
-  return /^\/[a-z]$/i.test(posix.normalize(bridge).replace(/\/+$/, ''));
+  return /^\/[a-z]$/i.test(trimTrailing(posix.normalize(bridge), '/'));
 }
 
 /**
@@ -297,8 +297,8 @@ export function describePolicyWarnings(policy: PolicyWarningInput, options: Poli
     // The core compares exactly, so hand it the home spelled in the case of
     // the first root that covers it; the root text in the warning stays as
     // the owner wrote it (CodeRabbit on #3057).
-    const home = bridgeHome.replace(/\/+$/, '');
-    const covering = policy.roots.map((root) => root.replace(/\/+$/, '')).find((root) => {
+    const home = trimTrailing(bridgeHome, '/');
+    const covering = policy.roots.map((root) => trimTrailing(root, '/')).find((root) => {
       const r = root.toLowerCase();
       const h = home.toLowerCase();
       return h === r || h.startsWith(`${r}/`);

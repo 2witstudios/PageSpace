@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { confinePath } from '@pagespace/lib/env-bridge/confine-path';
-import { bridgeToWindowsPath, platformPaths, UntranslatablePathError, windowsToBridgePath } from '../platform-paths.js';
+import { bridgeToWindowsPath, countTrailing, platformPaths, trimTrailing, UntranslatablePathError, windowsToBridgePath } from '../platform-paths.js';
 
 describe('platform-paths — Windows paths in the bridge form the POSIX core speaks', () => {
   describe('windowsToBridgePath (native/wire → bridge)', () => {
@@ -103,5 +103,24 @@ describe('platform-paths — Windows paths in the bridge form the POSIX core spe
       expect(paths.toNative('/c/proj')).toBe('C:\\proj');
       expect(() => paths.toNative('/etc/passwd')).toThrow(UntranslatablePathError);
     });
+  });
+});
+
+describe('trimTrailing / countTrailing — linear, so a long run of separators cannot stall the daemon (CodeQL on #3057)', () => {
+  it('trims trailing separators, never below one character', () => {
+    expect(trimTrailing('/c/proj///', '/')).toBe('/c/proj');
+    expect(trimTrailing('/', '/')).toBe('/');
+    expect(trimTrailing('C:\\Windows\\\\', '\\')).toBe('C:\\Windows');
+    expect(countTrailing('dir\\\\', '\\')).toBe(2);
+    expect(countTrailing('abc', '\\')).toBe(0);
+  });
+
+  it('handles 200k separators NOT at the end (the quadratic case for /\\/+$/) in well under a second', () => {
+    const hostile = `/c${'/'.repeat(200_000)}x`;
+    const started = performance.now();
+    expect(trimTrailing(hostile, '/')).toBe(hostile);
+    expect(countTrailing(`${'\\'.repeat(200_000)}x`, '\\')).toBe(0);
+    expect(windowsToBridgePath(`C:\\${'\\'.repeat(200_000)}x`)).not.toBeUndefined();
+    expect(performance.now() - started).toBeLessThan(1_000);
   });
 });
