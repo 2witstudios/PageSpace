@@ -472,10 +472,18 @@ export async function runAgentWithRetry(
     if (abortSignal.aborted) {
       finalOutcome = 'terminal';
       terminalReason = 'aborted';
+    } else if (replyCall.caughtError !== undefined || replyCall.finishReason === 'error') {
+      // The loop's own work is already on the wire, so this is the after-content case:
+      // no retry, and the error surfaces below instead of a finish with no reply.
+      finalOutcome = 'terminal';
+      terminalReason = 'provider-error';
+      logger.warn('runAgentWithRetry: final-reply call failed', {
+        replied,
+        error: replyCall.caughtError instanceof Error ? replyCall.caughtError.message : undefined,
+      });
     } else if (!replied) {
       logger.warn('runAgentWithRetry: agent turn ended without a reply to the user', {
         finishReason: replyCall.finishReason,
-        error: replyCall.caughtError instanceof Error ? replyCall.caughtError.message : undefined,
       });
     }
   }

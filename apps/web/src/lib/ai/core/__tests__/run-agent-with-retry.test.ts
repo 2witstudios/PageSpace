@@ -268,6 +268,31 @@ describe('runAgentWithRetry final reply', () => {
     });
   });
 
+  it('given a final-reply call that fails at the provider, should surface an error instead of a silent finish', async () => {
+    const { result, chunks } = await run([silentEnd, { finishReason: 'error', throwOnPipe: true, steps: [] }]);
+    assert({
+      given: 'an empty stop followed by a provider failure on the reply call',
+      should: 'end terminal with a provider error, write one error chunk, and keep one envelope',
+      actual: {
+        finalOutcome: result.finalOutcome,
+        terminalReason: result.terminalReason,
+        errors: chunks.filter((c) => c.type === 'error').length,
+        lastChunk: chunks.at(-1)?.type,
+      },
+      expected: { finalOutcome: 'terminal', terminalReason: 'provider-error', errors: 1, lastChunk: 'finish' },
+    });
+  });
+
+  it('given a final-reply call that drops mid-reply, should surface an error', async () => {
+    const { result } = await run([silentEnd, { finishReason: 'stop', throwAfterContent: true, steps: [] }]);
+    assert({
+      given: 'a reply that streamed some text and then dropped',
+      should: 'end terminal with a provider error',
+      actual: { finalOutcome: result.finalOutcome, terminalReason: result.terminalReason },
+      expected: { finalOutcome: 'terminal', terminalReason: 'provider-error' },
+    });
+  });
+
   it('given a continuation that still wrote nothing, should report it and warn', async () => {
     const warnings: string[] = [];
     const logger = { info: () => {}, warn: (msg: string) => { warnings.push(msg); } };
