@@ -68,6 +68,12 @@ describe('PUT /api/user/model-key', () => {
     expect((await PUT(req('PUT', { apiKey: CANARY }))).status).toBe(503);
   });
 
+  it('given a key OpenRouter rejects, should answer 400 key_rejected', async () => {
+    mockAuthority.setModelKey.mockResolvedValue({ ok: false, reason: 'key_rejected' });
+    const response = await PUT(req('PUT', { apiKey: CANARY }));
+    expect([response.status, (await response.json()).error]).toEqual([400, 'key_rejected']);
+  });
+
   it('given a refusal, should name the reason and never the key', async () => {
     mockAuthority.setModelKey.mockResolvedValue({ ok: false, reason: 'key_invalid' });
     const response = await PUT(req('PUT', { apiKey: CANARY }));

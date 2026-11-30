@@ -41,6 +41,24 @@ describe('canonicalizeInferenceRequest', () => {
   });
 });
 
+describe('canonicalizeInferenceRequest (key check)', () => {
+  it('given the key check, should pin a bodiless GET to /api/v1/key as a read', () => {
+    const actual = canonicalizeInferenceRequest({ body: '', sha256, call: 'key_info' });
+    expect(actual.ok && [actual.canonical.method, actual.canonical.path, actual.canonical.operation, actual.canonical.resources]).toEqual(['GET', '/api/v1/key', { class: 'read', name: 'openrouter.key_info' }, []]);
+  });
+
+  it('given a body with the key check, should refuse it', () => {
+    const actual = canonicalizeInferenceRequest({ body: '{"x":1}', sha256, call: 'key_info' });
+    expect(actual.ok ? 'ok' : actual.reason).toBe('body_not_json');
+  });
+
+  it('given a chat grant presented as a key check, should digest differently', () => {
+    const chat = canonicalizeInferenceRequest({ body, sha256 });
+    const check = canonicalizeInferenceRequest({ body: '', sha256, call: 'key_info' });
+    expect(chat.ok && check.ok && chat.canonical.operation.name !== check.canonical.operation.name).toBe(true);
+  });
+});
+
 describe('modelKeyApprovalPolicy', () => {
   const policy = modelKeyApprovalPolicy({ approver: 'u1' as UserId });
   const canonical = (() => {

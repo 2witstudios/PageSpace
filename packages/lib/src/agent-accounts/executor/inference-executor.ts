@@ -23,7 +23,7 @@ import type { PinnedHttpsStreamClient } from './pinned-https-stream';
 import type { PlaneInferenceRefusal } from './plane-wire';
 import { parseGrant } from '../parse-grant';
 import { digestRequest } from '../digest-request';
-import { canonicalizeInferenceRequest, INFERENCE_ORIGIN, INFERENCE_URL, isModelKeyAccount } from '../inference/model-key';
+import { canonicalizeInferenceRequest, INFERENCE_ORIGIN, INFERENCE_URL, isModelKeyAccount, KEY_INFO_URL, type InferenceCall } from '../inference/model-key';
 import { createStreamScrubber } from '../inference/stream-scrubber';
 import { decidePolicyUsage } from './decide-policy-usage';
 import { approvalFactFor } from './approval-fact-for';
@@ -55,8 +55,10 @@ export type InferenceRequest = {
   /** Untrusted until verified. */
   readonly grant: unknown;
   readonly signature: string;
-  /** The exact chat-completions body text. */
+  /** The exact chat-completions body text ('' for the key check). */
   readonly body: string;
+  /** Default `chat`. */
+  readonly call?: InferenceCall;
   readonly run: RunEnvelope;
 };
 
@@ -95,7 +97,7 @@ export function createInferenceExecutor(deps: InferenceExecutorDeps): InferenceE
   }
 
   return {
-    async execute({ grant: claim, signature, body, run }) {
+    async execute({ grant: claim, signature, body, run, call = 'chat' }) {
       const now = deps.now();
       const parsed = parseGrant({ grant: claim });
       if (!parsed.ok) return deny(claim, 'malformed', now);
@@ -109,7 +111,7 @@ export function createInferenceExecutor(deps: InferenceExecutorDeps): InferenceE
 
       // The plane's pinned origin, never the main-DB row's: it must be OpenRouter and nothing else.
       const pinnedToInference = plane !== null && plane.allowedOrigins.length === 1 && plane.allowedOrigins[0] === INFERENCE_ORIGIN;
-      const canonicalized = canonicalizeInferenceRequest({ body, sha256: deps.sha256 });
+      const canonicalized = canonicalizeInferenceRequest({ body, sha256: deps.sha256, call });
       if (!canonicalized.ok || !pinnedToInference) return deny(claim, 'digest_mismatch', now);
       const canonical = canonicalized.canonical;
 
@@ -175,19 +177,24 @@ export function createInferenceExecutor(deps: InferenceExecutorDeps): InferenceE
           return { kind: 'upstream_failed', upstreamStatus: null };
         }
         const key = resolved.material.value;
-        const target = new URL(INFERENCE_URL);
+        // Only the two pinned endpoints, chosen by the digested call, never by anything the caller names.
+        const url = call === 'key_info' ? KEY_INFO_URL : INFERENCE_URL;
+        const target = new URL(url);
         const sent = await deps.network.stream({
-          method: 'POST',
-          url: INFERENCE_URL,
+          method: call === 'key_info' ? 'GET' : 'POST',
+          url,
           hostname: target.hostname,
           port: deps.upstreamPort ?? 443,
-          headers: [
-            ['accept', 'text/event-stream, application/json'],
-            ['accept-encoding', 'identity'],
-            ['authorization', `Bearer ${key}`],
-            ['content-type', 'application/json'],
-            ['x-title', 'PageSpace'],
-          ],
+          headers:
+            call === 'key_info'
+              ? [['accept', 'application/json'], ['accept-encoding', 'identity'], ['authorization', `Bearer ${key}`]]
+              : [
+                  ['accept', 'text/event-stream, application/json'],
+                  ['accept-encoding', 'identity'],
+                  ['authorization', `Bearer ${key}`],
+                  ['content-type', 'application/json'],
+                  ['x-title', 'PageSpace'],
+                ],
           body: new TextEncoder().encode(body),
         });
         if (sent.kind !== 'response') {

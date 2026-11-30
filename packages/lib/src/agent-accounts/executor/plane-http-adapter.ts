@@ -308,6 +308,7 @@ export function createPlaneRequestHandler(deps: PlaneRequestHandlerDeps): (req: 
       if (deps.inference === null) return send(res, 404, { error: 'not_found' });
       const { grant, signature: grantSignature, body: modelBody, run } = parsed.data;
       const result = await deps.inference.execute({
+        call: parsed.data.call,
         grant,
         signature: grantSignature,
         body: modelBody,

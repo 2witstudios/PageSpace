@@ -137,7 +137,9 @@ export const planeInferenceStreamBody = z
   .object({
     grant: z.unknown(),
     signature: z.string().min(1).max(512),
-    body: z.string().min(2).max(8 * 1024 * 1024),
+    /** `chat` (default): a model call with `body`. `key_info`: the one-time key check, `body` empty. */
+    call: z.enum(['chat', 'key_info']).default('chat'),
+    body: z.string().max(8 * 1024 * 1024),
     run: z
       .object({
         human: z.object({ userId: z.string().min(1), sessionId: z.string().min(1).nullable() }).strict(),
@@ -192,7 +194,8 @@ export type PlaneOAuthExchangeBody = z.infer<typeof planeOAuthExchangeBody>;
 export type PlaneSshHostKeyBody = z.infer<typeof planeSshHostKeyBody>;
 export type PlaneSshEnrollBody = z.infer<typeof planeSshEnrollBody>;
 export type PlaneSshExecBody = z.infer<typeof planeSshExecBody>;
-export type PlaneInferenceStreamBody = z.infer<typeof planeInferenceStreamBody>;
+/** The input shape: `call` may be omitted (a model call). */
+export type PlaneInferenceStreamBody = z.input<typeof planeInferenceStreamBody>;
 /** Why a model call never reached OpenRouter. The reasons are the person's, never an agent's. */
 export type PlaneInferenceRefusal = { readonly ok: false; readonly reason: 'refused' | 'limits_exceeded' | 'upstream_unreachable' | 'audit_unavailable' };
 export type PlaneSshHostKeyResult = { readonly ok: true; readonly fingerprint: string; readonly algorithm: string } | { readonly ok: false; readonly reason: 'unresolvable' | 'address_refused' | 'unreachable' | 'timeout' | 'host_key_mismatch' | 'auth_failed' };

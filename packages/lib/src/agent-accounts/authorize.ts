@@ -59,7 +59,7 @@ import { canonicalizeRequest } from './canonicalize-request';
 import { digestRequest } from './digest-request';
 import { renderApprovalSubject } from './render-approval-subject';
 import { decideApproval } from './decide-approval';
-import { canonicalizeInferenceRequest, isModelKeyAccount } from './inference/model-key';
+import { canonicalizeInferenceRequest, isModelKeyAccount, type InferenceCall } from './inference/model-key';
 import { decideDestination, type DestinationVerdict } from './decide-destination';
 import { planeBindingsFor } from './plane-bindings-for';
 import { digestBindings } from './store/digest-bindings';
@@ -234,7 +234,7 @@ export function authorizeSsh(input: Omit<AuthorizeInput, 'request' | 'registry'>
  * the body is canonicalized against the pinned OpenRouter endpoint. A live session or the person's standing
  * inference delegation stands for the human. Pure.
  */
-export function authorizeInference(input: Omit<AuthorizeInput, 'request' | 'registry' | 'caller'> & { readonly caller: Omit<AuthorizeCaller, 'agentPageId'>; readonly body: string; readonly sha256: HashBytes }): AuthorizeVerdict {
+export function authorizeInference(input: Omit<AuthorizeInput, 'request' | 'registry' | 'caller'> & { readonly caller: Omit<AuthorizeCaller, 'agentPageId'>; readonly body: string; readonly sha256: HashBytes; readonly call?: InferenceCall }): AuthorizeVerdict {
   const caller: AuthorizeCaller = { ...input.caller, agentPageId: null };
   const facts: AuthorizeFacts = { ...input.facts, agentPagePermission: 'none', agentBoundToAccount: false };
   const scoped = { ...input, caller, facts };
@@ -242,7 +242,7 @@ export function authorizeInference(input: Omit<AuthorizeInput, 'request' | 'regi
   if (account === null || !isModelKeyAccount(account) || account.ownerKind !== 'user' || account.ownerUserId !== caller.actingHumanUserId) return UNAVAILABLE;
   const refused = entitle(scoped, INFERENCE_KINDS);
   if (refused !== null) return refused;
-  const canonicalized = canonicalizeInferenceRequest({ body: input.body, sha256: input.sha256 });
+  const canonicalized = canonicalizeInferenceRequest({ body: input.body, sha256: input.sha256, call: input.call ?? 'chat' });
   if (!canonicalized.ok) return { ok: false, reason: 'request_refused', rule: 'malformed' };
   const destination = decideDestination({ url: `${canonicalized.canonical.origin}${canonicalized.canonical.path}`, allowedOrigins: account.allowedOrigins as CanonicalRequest['origin'][], hop: 'initial' });
   if (!destination.allow) return { ok: false, reason: 'destination_denied', rule: destination.reason };

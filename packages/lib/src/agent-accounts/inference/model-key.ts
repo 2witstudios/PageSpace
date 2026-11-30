@@ -26,6 +26,13 @@ export const INFERENCE_PATH = '/api/v1/chat/completions';
 export const INFERENCE_URL = `https://openrouter.ai${INFERENCE_PATH}`;
 /** `write`: it spends the person's money, so it needs a bounded policy, but it is never irreversible or privileged. */
 export const INFERENCE_OPERATION: OperationRef = { class: 'write', name: 'openrouter.chat_completion' };
+/** OpenRouter's "who am I" for a key: free, read-only, used once to check a key when it is added. */
+export const KEY_INFO_PATH = '/api/v1/key';
+export const KEY_INFO_URL = `https://openrouter.ai${KEY_INFO_PATH}`;
+export const KEY_INFO_OPERATION: OperationRef = { class: 'read', name: 'openrouter.key_info' };
+
+/** The two calls a model key can make: a model call, and the one-time key check. */
+export type InferenceCall = 'chat' | 'key_info';
 /** Large contexts with images run to a few MiB; anything past this is not a model call we send. */
 export const MAX_INFERENCE_BODY_BYTES = 8 * 1024 * 1024;
 /** The key is sent as a bearer token; stored with this placement for the record (the executor builds the header itself). */
@@ -41,7 +48,7 @@ export const MODEL_KEY_DELEGATION_TTL_MS = 365 * 24 * 60 * 60 * 1000;
  */
 export const MODEL_KEY_LIMITS: AccountApprovalPolicy['limits'] = { maxUsesPerHour: 1200, maxBytesOut: 1024 * 1024 * 1024, maxConcurrent: 12 };
 
-export const MODEL_KEY_SCOPE: ApprovalScope = { origins: [INFERENCE_ORIGIN], operations: [INFERENCE_OPERATION], resources: [] };
+export const MODEL_KEY_SCOPE: ApprovalScope = { origins: [INFERENCE_ORIGIN], operations: [INFERENCE_OPERATION, KEY_INFO_OPERATION], resources: [] };
 
 export function modelKeyApprovalPolicy({ approver }: { readonly approver: UserId }): AccountApprovalPolicy {
   return { scope: MODEL_KEY_SCOPE, trigger: 'irreversible_only', duration: null, limits: MODEL_KEY_LIMITS, approver };
@@ -56,7 +63,16 @@ export type InferenceRequestVerdict = { readonly ok: true; readonly canonical: C
  * Canonicalize one model call from the exact body text that will be sent. Both sides run this over the same
  * text — the authority to sign, the plane to verify — so a body changed in between is `digest_mismatch`.
  */
-export function canonicalizeInferenceRequest({ body, sha256 }: { readonly body: string; readonly sha256: HashBytes }): InferenceRequestVerdict {
+export function canonicalizeInferenceRequest({ body, sha256, call = 'chat' }: { readonly body: string; readonly sha256: HashBytes; readonly call?: InferenceCall }): InferenceRequestVerdict {
+  if (call === 'key_info') {
+    // A GET with no body: nothing to digest but the empty body, nothing to bind.
+    if (body !== '') return { ok: false, reason: 'body_not_json' };
+    return {
+      ok: true,
+      model: '',
+      canonical: { channel: 'inference-executor', method: 'GET', origin: INFERENCE_ORIGIN, path: KEY_INFO_PATH, query: [], headers: [], bodySha256: sha256(new Uint8Array(0)), resources: [], operation: KEY_INFO_OPERATION },
+    };
+  }
   const bytes = new TextEncoder().encode(body);
   if (bytes.byteLength > MAX_INFERENCE_BODY_BYTES) return { ok: false, reason: 'body_too_large' };
   let parsed: unknown;

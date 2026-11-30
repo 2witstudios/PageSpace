@@ -55,9 +55,9 @@ export async function PUT(request: Request) {
 
   try {
     const result = await authority.setModelKey({ actor: actorFromAuth(auth), apiKey: parsed.data.apiKey });
-    if (!result.ok) return NextResponse.json({ error: result.reason }, { status: result.reason === 'key_invalid' ? 400 : 503 });
+    if (!result.ok) return NextResponse.json({ error: result.reason }, { status: result.reason === 'key_invalid' || result.reason === 'key_rejected' ? 400 : 503 });
     auditRequest(request, { eventType: 'auth.token.created', userId: auth.userId, resourceType: 'agent_account', resourceId: result.account?.id ?? 'model_key' });
-    return NextResponse.json({ key: shownKey(result.account) }, { status: 201 });
+    return NextResponse.json({ key: shownKey(result.account), verified: result.verified ?? false }, { status: 201 });
   } catch (error) {
     loggers.api.error('Error storing model key', error as Error);
     return NextResponse.json({ error: 'Failed to store model key' }, { status: 500 });

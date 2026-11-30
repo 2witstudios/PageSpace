@@ -52,7 +52,7 @@ import { decideGoogleEnrollment, type GoogleEnrollmentInput, type GoogleEnrollme
 import type { PlaneOAuthExchangeResult, PlaneSshHostKeyResult } from './executor/plane-wire';
 import type { SshExecutionResult } from './executor/decide-ssh-result';
 import { authorizeSsh, authorizeInference } from './authorize';
-import { decideModelKeyInput, INFERENCE_ORIGIN, isModelKeyAccount, MODEL_KEY_ACCOUNT_NAME, MODEL_KEY_DELEGATION_TTL_MS, MODEL_KEY_PLACEMENT, MODEL_KEY_PROVIDER_SLUG, MODEL_KEY_SCOPE, modelKeyApprovalPolicy } from './inference/model-key';
+import { decideModelKeyInput, type InferenceCall, INFERENCE_ORIGIN, isModelKeyAccount, MODEL_KEY_ACCOUNT_NAME, MODEL_KEY_DELEGATION_TTL_MS, MODEL_KEY_PLACEMENT, MODEL_KEY_PROVIDER_SLUG, MODEL_KEY_SCOPE, modelKeyApprovalPolicy } from './inference/model-key';
 import { decideSshAccount, type SshAccountInput, type SshAccountVerdict } from './ssh/decide-ssh-account';
 import { normalizeSshTarget, sshTargetOf } from './ssh/ssh-command';
 import type { ReleasedResponse } from './filter-response';
@@ -181,8 +181,10 @@ export type InferenceRefusal = {
 };
 
 export type ModelKeyChangeResult =
-  | { readonly ok: true; readonly account: SafeAccount | null }
-  | { readonly ok: false; readonly reason: 'key_invalid' | 'plane_unavailable' | 'store_refused' };
+  /** `verified`: OpenRouter accepted the key when it was added; false when the check could not run (the key is kept). */
+  | { readonly ok: true; readonly account: SafeAccount | null; readonly verified?: boolean }
+  /** `key_rejected`: OpenRouter refused the key; it was revoked at once and the previous key, if any, kept. */
+  | { readonly ok: false; readonly reason: 'key_invalid' | 'key_rejected' | 'plane_unavailable' | 'store_refused' };
 
 export type AccountAuthority = {
   /** The person's active model key, as safe metadata (never the key); null when they have none. */
@@ -192,7 +194,7 @@ export type AccountAuthority = {
   /** Revoke the person's model key; their calls go back to PageSpace's key. */
   readonly removeModelKey: (input: { readonly actor: AccessActor }) => Promise<ModelKeyChangeResult>;
   /** One model call on the person's own key, streamed through the plane's inference executor. */
-  readonly requestInference: (input: { readonly caller: InferenceCaller; readonly body: string; readonly signal?: AbortSignal }) => Promise<{ readonly ok: true; readonly response: Response } | InferenceRefusal>;
+  readonly requestInference: (input: { readonly caller: InferenceCaller; readonly body: string; readonly call?: InferenceCall; readonly signal?: AbortSignal }) => Promise<{ readonly ok: true; readonly response: Response } | InferenceRefusal>;
   readonly createAccount: (input: { readonly actor: AccessActor; readonly owner: AccountOwnerTarget; readonly input: CreateAccountInput }) => Promise<CreateAccountResult>;
   /** `allowedDriveIds`: the caller's credential ceiling (`[]` = none); accounts outside it are not listed. */
   readonly listAccounts: (input: { readonly actor: AccessActor; readonly owner: AccountOwnerTarget; readonly allowedDriveIds?: readonly string[] }) => Promise<readonly SafeAccount[] | null>;
@@ -464,6 +466,53 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
     return (await deps.accounts.markRevoked({ id: row.id, at: deps.now() })) !== null;
   }
 
+  /** One model call (or the key check) on the person's own key: see `AccountAuthority.requestInference`. */
+  async function inference({ caller, body, call = 'chat', signal }: Parameters<AccountAuthority['requestInference']>[0]): ReturnType<AccountAuthority['requestInference']> {
+    const now = deps.now();
+    const [row] = await activeModelKeys(caller.userId);
+    if (row === undefined) return { ok: false, reason: 'no_model_key' };
+    const delegation: DelegationFact =
+      caller.sessionId !== null ? { kind: 'none' } : ((await deps.accounts.activeDelegation({ accountId: row.id, agentPageId: null, delegatedByUserId: caller.userId, now })) ?? { kind: 'none' });
+    const counted = await deps.plane.usage({ ref: refOf(row) });
+    const usage: UsageCounters = counted.ok ? { usesThisHour: counted.usesThisHour, bytesOutThisHour: counted.bytesOutThisHour, concurrent: counted.concurrent } : ZERO_USAGE;
+    const verdict = authorizeInference({
+      caller: {
+        actorUserId: caller.userId,
+        actingHumanUserId: caller.userId,
+        sessionId: caller.sessionId,
+        conversationId: caller.conversationId,
+        runId: caller.runId,
+        // The key is the person's own and pays for their calls; a drive-scoped token limits drive access, not whose key runs.
+        callerCeiling: { allowedDriveIds: [], originatingMcpTokenId: null },
+      },
+      account: row,
+      facts: { humanDriveRole: null, agentPagePermission: 'none', agentBoundToAccount: false, boundAgentPageIds: [], delegation, ceilingAdmitsAccount: true },
+      body,
+      call,
+      sha256: deps.sha256,
+      approvals: [],
+      usage,
+      presenter: { keyId: deps.presenterKeyId, channel: 'inference-executor' },
+      now,
+      grantId: newId() as GrantId,
+      nonce: newId() as Nonce,
+      ttlMs: GRANT_TTL_MS,
+      hash: deps.hash,
+    });
+    if (!verdict.ok) {
+      if (verdict.reason === 'limits_exceeded') return { ok: false, reason: 'limits_exceeded' };
+      if (verdict.reason === 'request_refused') return { ok: false, reason: 'request_refused' };
+      // Anything else (no delegation, a policy that no longer covers it) means the key cannot be used as stored.
+      return { ok: false, reason: 'no_model_key' };
+    }
+    const signature = signGrant({ grant: verdict.grant, key: deps.authorityKey });
+    const started = await deps.plane.inferStream(
+      { grant: verdict.grant, signature, body, call, run: { human: verdict.grant.human, agentPageId: null, conversationId: verdict.grant.conversationId, runId: verdict.grant.runId } },
+      { signal },
+    );
+    return started.ok ? started : { ok: false, reason: started.reason };
+  }
+
   return {
     async getModelKey({ actor }) {
       const [newest] = await activeModelKeys(actor.userId);
@@ -502,9 +551,19 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
       await deps.accounts.setCredentialVersion({ id: row.id, version: put.version });
       // The person's standing consent for their unattended runs (workflows, crons, agent-to-agent): model calls only, on OpenRouter only.
       await deps.accounts.insertDelegation({ accountId: row.id, agentPageId: null, delegatedByUserId: userId, scope: MODEL_KEY_SCOPE, expiresAt: deps.now() + MODEL_KEY_DELEGATION_TTL_MS });
-      for (const old of previous) await retire(old);
       const stored = await deps.accounts.find(row.id);
-      return stored === null ? { ok: false, reason: 'store_refused' } : { ok: true, account: toSafeAccount({ row: stored }) };
+      if (stored === null) return { ok: false, reason: 'store_refused' };
+      // Check the key with OpenRouter through the plane (GET /api/v1/key: free, read-only), BEFORE the previous key
+      // is retired, so a mistyped key never replaces a working one.
+      const checked = await inference({ caller: { userId, sessionId: null, conversationId: `model-key-check-${row.id}` as ConversationId, runId: newId() as RunId }, body: '', call: 'key_info' });
+      const status = checked.ok ? checked.response.status : null;
+      if (checked.ok) await checked.response.body?.cancel().catch(() => undefined);
+      if (status === 401 || status === 403) {
+        await retire(stored);
+        return { ok: false, reason: 'key_rejected' };
+      }
+      for (const old of previous) await retire(old);
+      return { ok: true, account: toSafeAccount({ row: stored }), verified: status !== null && status >= 200 && status < 300 };
     },
 
     async removeModelKey({ actor }) {
@@ -514,50 +573,7 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
       return { ok: true, account: null };
     },
 
-    async requestInference({ caller, body, signal }) {
-      const now = deps.now();
-      const [row] = await activeModelKeys(caller.userId);
-      if (row === undefined) return { ok: false, reason: 'no_model_key' };
-      const delegation: DelegationFact =
-        caller.sessionId !== null ? { kind: 'none' } : ((await deps.accounts.activeDelegation({ accountId: row.id, agentPageId: null, delegatedByUserId: caller.userId, now })) ?? { kind: 'none' });
-      const counted = await deps.plane.usage({ ref: refOf(row) });
-      const usage: UsageCounters = counted.ok ? { usesThisHour: counted.usesThisHour, bytesOutThisHour: counted.bytesOutThisHour, concurrent: counted.concurrent } : ZERO_USAGE;
-      const verdict = authorizeInference({
-        caller: {
-          actorUserId: caller.userId,
-          actingHumanUserId: caller.userId,
-          sessionId: caller.sessionId,
-          conversationId: caller.conversationId,
-          runId: caller.runId,
-          // The key is the person's own and pays for their calls; a drive-scoped token limits drive access, not whose key runs.
-          callerCeiling: { allowedDriveIds: [], originatingMcpTokenId: null },
-        },
-        account: row,
-        facts: { humanDriveRole: null, agentPagePermission: 'none', agentBoundToAccount: false, boundAgentPageIds: [], delegation, ceilingAdmitsAccount: true },
-        body,
-        sha256: deps.sha256,
-        approvals: [],
-        usage,
-        presenter: { keyId: deps.presenterKeyId, channel: 'inference-executor' },
-        now,
-        grantId: newId() as GrantId,
-        nonce: newId() as Nonce,
-        ttlMs: GRANT_TTL_MS,
-        hash: deps.hash,
-      });
-      if (!verdict.ok) {
-        if (verdict.reason === 'limits_exceeded') return { ok: false, reason: 'limits_exceeded' };
-        if (verdict.reason === 'request_refused') return { ok: false, reason: 'request_refused' };
-        // Anything else (no delegation, a policy that no longer covers it) means the key cannot be used as stored.
-        return { ok: false, reason: 'no_model_key' };
-      }
-      const signature = signGrant({ grant: verdict.grant, key: deps.authorityKey });
-      const started = await deps.plane.inferStream(
-        { grant: verdict.grant, signature, body, run: { human: verdict.grant.human, agentPageId: null, conversationId: verdict.grant.conversationId, runId: verdict.grant.runId } },
-        { signal },
-      );
-      return started.ok ? started : { ok: false, reason: started.reason };
-    },
+    requestInference: (input) => inference(input),
 
     async createAccount({ actor, owner, input }) {
       const actorUserId = actor.userId as UserId;

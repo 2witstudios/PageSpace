@@ -20,7 +20,7 @@ export type BrowserMethod = 'navigate' | 'click' | 'type' | 'read' | 'wait' | 'f
 /** One SSH command on the account's pinned host (slice 5). */
 export type SshMethod = 'EXEC';
 /** One model call to the person's pinned inference endpoint (ADR 0009). */
-export type InferenceMethod = 'POST';
+export type InferenceMethod = 'POST' | 'GET';
 
 /** The closed method set per channel; anything else is `malformed`. */
 export type MethodFor = {

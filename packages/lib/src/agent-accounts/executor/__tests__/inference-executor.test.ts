@@ -67,8 +67,9 @@ const account = {
 
 const run = { human: { userId: HUMAN, sessionId: 'sess_1' as SessionId }, agentPageId: null, conversationId: 'conv_1' as ConversationId, runId: 'run_1' as RunId };
 
-function grantFor(text: string, nonce = `n_${Math.random()}`) {
+function grantFor(text: string, nonce = `n_${Math.random()}`, call: 'chat' | 'key_info' = 'chat') {
   const verdict = authorizeInference({
+    call,
     caller: { actorUserId: HUMAN, actingHumanUserId: HUMAN, sessionId: run.human.sessionId, conversationId: run.conversationId, runId: run.runId, callerCeiling: { allowedDriveIds: [], originatingMcpTokenId: null } },
     account,
     facts: { humanDriveRole: null, agentPagePermission: 'none', agentBoundToAccount: false, boundAgentPageIds: [], delegation: { kind: 'none' }, ceilingAdmitsAccount: true },
@@ -181,6 +182,15 @@ describe('createInferenceExecutor', () => {
       audit: ['allowed', 'executed'],
       usageFinished: 1,
     });
+  });
+
+  it('given a key-check grant, should GET only /api/v1/key with no body, and refuse it presented as a model call', async () => {
+    const { executor, sent } = harness({ chunks: ['{"data":{"label":"x"}}'] });
+    const check = grantFor('', `n_check_${Math.random()}`, 'key_info');
+    await drain(await executor.execute({ ...check, body: '', run, call: 'key_info' }));
+    const misused = grantFor('', `n_misuse_${Math.random()}`, 'key_info');
+    const asChat = await executor.execute({ ...misused, body, run });
+    expect([sent[0]?.method, sent[0]?.url, sent[0]?.body.byteLength, asChat.ok ? 'sent' : asChat.reason, sent.length]).toEqual(['GET', 'https://openrouter.ai/api/v1/key', 0, 'refused', 1]);
   });
 
   it('given the same grant presented twice, should send nothing the second time', async () => {

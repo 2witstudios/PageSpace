@@ -160,6 +160,12 @@ function startUpstream(): Promise<void> {
       });
       return;
     }
+    if (req.url === '/api/v1/key' && req.method === 'GET') {
+      // OpenRouter's key check: only the person's real key is accepted.
+      const ok = req.headers.authorization === `Bearer ${MODEL_KEY}`;
+      res.writeHead(ok ? 200 : 401, { 'content-type': 'application/json' });
+      return res.end(ok ? '{"data":{"label":"e2e"}}' : '{"error":{"message":"User not found.","code":401}}');
+    }
     if (req.url === '/api/v1/chat/completions' && req.method === 'POST') {
       // OpenRouter, as the inference executor reaches it: the person's key as a bearer token, and a stream that echoes it.
       if (req.headers.authorization !== `Bearer ${MODEL_KEY}`) {
@@ -1038,6 +1044,9 @@ describe.skipIf(!ADMIN_TOKEN)('adversarial: the G2 thin slice end to end (real p
   it('given a person adds their own OpenRouter key, should store it write-only, stream a model call through the plane on it with the key scrubbed, and stop once it is removed', async () => {
     const authority = authorityOver(await startPlane());
     const owner = credentialActor(OWNER, null);
+    // A key OpenRouter rejects is revoked at once and never becomes the person's key.
+    const rejected = await authority.setModelKey({ actor: owner, apiKey: `sk-or-v1-${randomBytes(20).toString('hex')}` });
+    const afterRejected = await authority.getModelKey({ actor: owner });
     const set = await authority.setModelKey({ actor: owner, apiKey: MODEL_KEY });
     if (!set.ok) throw new Error(set.reason);
     const shown = seen(await authority.getModelKey({ actor: owner }));
@@ -1054,6 +1063,9 @@ describe.skipIf(!ADMIN_TOKEN)('adversarial: the G2 thin slice end to end (real p
     await authority.removeModelKey({ actor: owner });
     const afterRemove = await authority.requestInference({ caller: { ...inferenceCaller, runId: `${RUN}_inf3` as RunId }, body });
     expect({
+      rejected: rejected.ok ? 'stored' : rejected.reason,
+      afterRejected,
+      verified: set.verified,
       shown: shown?.providerSlug,
       listed: (listed ?? []).some((account) => account.providerSlug === 'openrouter-model-key'),
       status: live.response.status,
@@ -1063,6 +1075,9 @@ describe.skipIf(!ADMIN_TOKEN)('adversarial: the G2 thin slice end to end (real p
       afterRemove: afterRemove.ok ? 'streamed' : afterRemove.reason,
       leaks: [streamed, unattendedText].filter((text) => typeof text === 'string' && text.includes(MODEL_KEY)).length,
     }).toEqual({
+      rejected: 'key_rejected',
+      afterRejected: null,
+      verified: true,
       shown: 'openrouter-model-key',
       listed: false,
       status: 200,

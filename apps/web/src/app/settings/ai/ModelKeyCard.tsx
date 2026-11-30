@@ -21,6 +21,7 @@ type ModelKeyState = { readonly enabled: boolean; readonly available: boolean; r
 
 const ERROR_COPY: Record<string, string> = {
   key_invalid: 'That does not look like an OpenRouter key. It starts with "sk-or-".',
+  key_rejected: 'OpenRouter did not accept that key. Check it and try again. Your previous key, if any, is unchanged.',
   not_enabled: 'Bringing your own key is not switched on for your account.',
   not_configured: 'This deployment cannot store keys right now.',
   plane_unavailable: 'Your key could not be stored right now. Try again in a moment.',
@@ -65,10 +66,11 @@ export function ModelKeyCard() {
   async function save() {
     setSaving(true);
     try {
-      const result = await put<{ key: ShownKey }>('/api/user/model-key', { apiKey: draft });
+      const result = await put<{ key: ShownKey; verified: boolean }>('/api/user/model-key', { apiKey: draft });
       setState((current) => (current === null ? current : { ...current, key: result.key }));
       setDraft('');
-      toast.success('Your OpenRouter key is saved. Your model calls now run on it.');
+      if (result.verified) toast.success('OpenRouter accepted your key. Your model calls now run on it.');
+      else toast.warning('Your key is saved, but OpenRouter could not be reached to check it. If it is wrong, your next chat will say so.');
     } catch (error) {
       const reason = error instanceof ApiRequestError ? (error.body as { error?: string } | undefined)?.error : undefined;
       toast.error(ERROR_COPY[reason ?? ''] ?? 'Your key could not be saved.');
