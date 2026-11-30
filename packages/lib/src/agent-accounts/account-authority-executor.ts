@@ -483,7 +483,7 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
         return { ok: false, reason: definite ? 'store_refused' : 'plane_unavailable' };
       }
       // Revoked while the put was in flight: what was just stored is erased (`settleFirstPut`).
-      const settled = await settleFirstPut({ accounts: deps.accounts, plane: deps.plane, ref: { tenantId, accountId: row.id, kind: verdict.draft.kind }, version: put.version });
+      const settled = await settleFirstPut({ accounts: deps.accounts, plane: deps.plane, now: deps.now, ref: { tenantId, accountId: row.id, kind: verdict.draft.kind }, version: put.version });
       return settled.ok ? { ok: true, account: toSafeAccount({ row: settled.row }) } : settled;
     },
 
@@ -509,9 +509,20 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
       const row = await deps.accounts.find(accountId);
       if (row === null || !(await accessOf(row, actor)).manage) return { ok: false, reason: 'account_unavailable' };
       const ref = refOf(row);
-      // A not-ready account (its first put never committed) may still have left material in the vault with no
-      // plane record to revoke: erase it outright instead (second review MED-1).
-      const done = row.credentialVersion === 0 ? await deps.plane.delete({ ref }) : await deps.plane.revoke({ ref });
+      if (row.credentialVersion === 0) {
+        // A not-ready account: its first put may not have committed yet, or committed without a plane record to
+        // revoke (second review MED-1). Mark the row revoked FIRST, then erase outright: a put that commits after this
+        // erase is erased by the creation itself (`settleFirstPut` re-reads the row and sees it revoked).
+        const marked = await deps.accounts.markRevoked({ id: row.id, at: deps.now() });
+        if (marked === null) return { ok: false, reason: 'account_unavailable' };
+        const erased = await deps.plane.delete({ ref });
+        if (erased.ok || erased.reason === 'not_found') return { ok: true, account: toSafeAccount({ row: marked }) };
+        // Revoked and unusable already; the erase is left durably pending for the plane's sweep.
+        await deps.accounts.markErasePending({ id: row.id, at: deps.now() });
+        const pending = await deps.accounts.find(row.id);
+        return { ok: true, account: toSafeAccount({ row: pending ?? marked }) };
+      }
+      const done = await deps.plane.revoke({ ref });
       if (!done.ok && done.reason !== 'not_found') return { ok: false, reason: 'plane_unavailable' };
       const marked = await deps.accounts.markRevoked({ id: row.id, at: deps.now() });
       return marked === null ? { ok: false, reason: 'account_unavailable' } : { ok: true, account: toSafeAccount({ row: marked }) };
@@ -617,7 +628,7 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
       // The public key first: the plane never hands it out again, so an account must not become ready without it.
       await deps.accounts.setPublicKey({ id: row.id, publicKey: enrolled.publicKey });
       // Revoked while the plane generated and stored the key: the key is erased (`settleFirstPut`).
-      const settled = await settleFirstPut({ accounts: deps.accounts, plane: deps.plane, ref: { tenantId, accountId: row.id, kind: 'ssh_key' }, version: enrolled.version });
+      const settled = await settleFirstPut({ accounts: deps.accounts, plane: deps.plane, now: deps.now, ref: { tenantId, accountId: row.id, kind: 'ssh_key' }, version: enrolled.version });
       return settled.ok ? { ok: true, account: toSafeAccount({ row: settled.row }), publicKey: enrolled.publicKey } : settled;
     },
 
@@ -645,7 +656,7 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
         return { ok: false, reason: definite ? 'store_refused' : 'plane_unavailable' };
       }
       // Revoked while the put was in flight: the password is erased (`settleFirstPut`).
-      const settled = await settleFirstPut({ accounts: deps.accounts, plane: deps.plane, ref: { tenantId, accountId: row.id, kind: 'password' }, version: put.version });
+      const settled = await settleFirstPut({ accounts: deps.accounts, plane: deps.plane, now: deps.now, ref: { tenantId, accountId: row.id, kind: 'password' }, version: put.version });
       return settled.ok ? { ok: true, account: toSafeAccount({ row: settled.row }) } : settled;
     },
 
@@ -807,7 +818,7 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
       // Which Google account it is, in the name the agent and the person see.
       await deps.accounts.setName({ id: row.id, name: `${verdict.draft.name} (${exchanged.email})`.slice(0, 200) });
       // Revoked while the plane exchanged the code: the tokens are erased (`settleFirstPut`).
-      const settled = await settleFirstPut({ accounts: deps.accounts, plane: deps.plane, ref: { tenantId, accountId: row.id, kind: 'oauth2' }, version: exchanged.version });
+      const settled = await settleFirstPut({ accounts: deps.accounts, plane: deps.plane, now: deps.now, ref: { tenantId, accountId: row.id, kind: 'oauth2' }, version: exchanged.version });
       return settled.ok ? { ok: true, account: toSafeAccount({ row: settled.row }), email: exchanged.email } : settled;
     },
 

@@ -379,7 +379,16 @@ Implements the `password` kind end to end (§4.2, threat model §5 "vault-rule f
 ## 10g. Amendment 2026-11-30 — a revoke during creation leaves nothing in the vault
 Every creation path inserts its reference row at `credentialVersion` 0 and only then has the plane write the vault (an ingress `put`, `sshEnroll`, `oauthExchange`). A `revokeAccount` that lands in between takes the not-yet-committed path: `delete`, which finds nothing yet, then marks the row revoked. The write then committed, and the creation reported success, so the vault held a live credential for a revoked account.
 
-All five creation paths (API key, bearer, SSH, Google, website login) now finish through ONE step, `settleFirstPut`. It records the version and reads the row again. If the row is no longer active (revoked, or gone with its owner), it erases what was just stored, broker-denies the ref (`revoke`) when the erase is refused or unreachable, and refuses the creation (`store_refused`). A revoke after the re-read finds `credentialVersion > 0` and takes the ordinary `revoke` path. The adversarial end-to-end suite revokes each kind at exactly the moment between insert and write, against the real plane and Infisical, and requires the plane to hold nothing afterwards. Residual: if the erase AND the fallback revoke both fail, material stays in the vault under a revoked row. Every resolve is still refused, because the row is not `active`, but nothing sweeps it: the orphan sweep reaps only refs whose row is gone.
+All five creation paths (API key, bearer, SSH, Google, website login) now finish through ONE step, `settleFirstPut`. It records the version and reads the row again. If the row is no longer active (revoked, or gone with its owner), it erases what was just stored and refuses the creation (`store_refused`).
+
+The revoke side changed too: for an account whose first put has not committed, `revokeAccount` marks the row revoked BEFORE it erases. That makes every schedule end erased. Either the creation's re-read sees `revoked` and erases, or the put committed before that re-read, and so before the revoke's own erase, which then removes it.
+
+An erase that is refused or unreachable is not left to chance. The ref is broker-denied at once (`revoke`), and the row is marked `deleted`, which no longer counts as an existing row for the plane's orphan sweep (`existingIds`). The sweep therefore erases it on its next run and keeps retrying until it is gone. A revoke after the re-read finds `credentialVersion > 0` and takes the ordinary `revoke` path.
+
+The adversarial end-to-end suite covers this against the real plane and Infisical:
+- it revokes each kind between insert and write;
+- it replays the schedule in which the revoke's erase precedes the put and its status change would follow the re-read;
+- it refuses the creation's erase, and requires the sweep to remove the material.
 
 ## 11. Consequences
 

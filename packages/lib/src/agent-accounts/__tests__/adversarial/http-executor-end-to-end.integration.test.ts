@@ -1217,6 +1217,72 @@ describe.skipIf(!ADMIN_TOKEN)('adversarial: the G2 thin slice end to end (real p
     expect({ created: created.ok ? 'created' : created.reason, left: await leftBehind(plane, name) }).toEqual({ created: 'store_refused', left: { row: 'revoked', plane: 'not_found' } });
   }, 60_000);
 
+  it('given a revoke whose erase reaches the plane BEFORE the first put and whose status change would land AFTER the creation re-reads its row, should still leave nothing in the vault', async () => {
+    // CodeRabbit on #3052: revoke reads v0 → erases (nothing yet) → [put commits; the creation re-reads: active] →
+    // revoke marks the row. The revoke now marks the row FIRST, so the creation's re-read sees it revoked.
+    const plane = await startPlane();
+    const owner = credentialActor(OWNER, null);
+    let authority: AccountAuthority | null = null;
+    let revoking: Promise<unknown> | null = null;
+    let eraseReached: () => void = () => undefined;
+    const reached = new Promise<void>((resolve) => (eraseReached = resolve));
+    let releaseErase: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => (releaseErase = resolve));
+    let holdNext = true;
+    const client: PlaneClient = {
+      ...plane,
+      delete: async (body) => {
+        const answer = await plane.delete(body);
+        if (holdNext) {
+          // The revoke's own erase: it has run (and found nothing); its caller does not continue until released.
+          holdNext = false;
+          eraseReached();
+          await held;
+        }
+        return answer;
+      },
+      put: async (body) => {
+        revoking = authority!.revokeAccount({ actor: owner, accountId: body.ref.accountId });
+        await reached;
+        return plane.put(body);
+      },
+    };
+    authority = authorityOver(client);
+    const name = `Race ordered ${randomBytes(3).toString('hex')}`;
+    const created = seen(await authority.createAccount({ actor: owner, owner: { kind: 'agent_page', agentPageId: PAGE_A }, input: { ...createInput(true), name } }));
+    releaseErase();
+    await revoking;
+    expect({ created: created.ok ? 'created' : created.reason, left: await leftBehind(plane, name) }).toEqual({ created: 'store_refused', left: { row: 'revoked', plane: 'not_found' } });
+  }, 60_000);
+
+  it('given an erase the plane refuses during a raced creation, should deny the ref at once and leave the erase durably pending until the sweep removes it', async () => {
+    const plane = await startPlane();
+    const owner = credentialActor(OWNER, null);
+    let authority: AccountAuthority | null = null;
+    let settleErases = 0;
+    const client: PlaneClient = {
+      ...plane,
+      put: async (body) => {
+        const revoked = await authority!.revokeAccount({ actor: owner, accountId: body.ref.accountId });
+        if (!revoked.ok) throw new Error(revoked.reason);
+        return plane.put(body);
+      },
+      // The revoke's erase goes through (nothing to erase yet); the creation's own erase is refused, as an outage would.
+      delete: async (body) => (settleErases++ === 0 ? plane.delete(body) : { ok: false, reason: 'store_unavailable' }),
+    };
+    authority = authorityOver(client);
+    const name = `Race pending ${randomBytes(3).toString('hex')}`;
+    const created = await authority.createAccount({ actor: owner, owner: { kind: 'agent_page', agentPageId: PAGE_A }, input: { ...createInput(true), name } });
+    const pending = await leftBehind(plane, name);
+    const { metadata, provisioner, store } = planeStore();
+    await sweepOrphanedRefs({ metadata, accounts: createAgentAccountRepository({ db }), provisioner, store, now: () => Date.now() + ORPHAN_GRACE_MS + 1 });
+    expect({ created: created.ok ? 'created' : created.reason, pending, swept: await leftBehind(plane, name) }).toEqual({
+      created: 'store_refused',
+      pending: { row: 'deleted', plane: 'revoked material retained' },
+      swept: { row: 'deleted', plane: 'not_found' },
+    });
+  }, 90_000);
+
   it('given an account created with no revoke racing it, should still be created and usable (the settle step changes nothing else)', async () => {
     const plane = await startPlane();
     const authority = authorityOver(plane);
