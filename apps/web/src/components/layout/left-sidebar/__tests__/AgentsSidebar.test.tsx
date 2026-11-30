@@ -3172,6 +3172,48 @@ describe('AgentsSidebar', () => {
       expect(screen.queryByTestId('enrollment-code')).toBeNull();
     });
 
+    test('a late code shown over a NEWER create form hands that form back exactly as it was when dismissed (Codex on #3058)', async () => {
+      const user = userEvent.setup();
+      enableLocalEnvs();
+      respondWithSessions([], []);
+      let resolveFirst: ((value: unknown) => void) | undefined;
+      mockPost
+        .mockImplementationOnce(() => new Promise((resolve) => { resolveFirst = resolve; }))
+        // The newer form's own create: still in flight when the old code lands.
+        .mockImplementationOnce(() => new Promise(() => {}));
+      renderSidebar();
+
+      // First create: submitted, then abandoned.
+      await openCreateStep(user);
+      await user.click(screen.getByLabelText('This computer'));
+      await user.type(screen.getByLabelText('Environment name'), 'mac');
+      await user.click(screen.getByRole('button', { name: 'Create environment' }));
+      await user.keyboard('{Escape}');
+
+      // A newer create, half-filled and submitted.
+      await openCreateStep(user);
+      await user.click(screen.getByLabelText('This computer'));
+      await user.click(screen.getByLabelText('Run commands'));
+      await user.type(screen.getByLabelText('Environment name'), 'studio');
+      await user.click(screen.getByRole('button', { name: 'Create environment' }));
+      expect(screen.getByRole('button', { name: 'Creating…' })).toBeDisabled();
+
+      // The FIRST create lands now: its code pre-empts the newer form.
+      await act(async () => {
+        resolveFirst?.({ env: localEnv, enrollment: { enrollmentId: 'enr_1', code: CODE, expiresAt: expiresAt() } });
+      });
+      expect((await screen.findByTestId('enrollment-code')).textContent).toBe(CODE);
+      await user.click(screen.getByRole('button', { name: 'Done' }));
+
+      // The newer form is back as it was: its text, its choices, and its
+      // request still in flight — not a blank form with Create re-enabled.
+      expect((screen.getByLabelText('Environment name') as HTMLInputElement).value).toBe('studio');
+      expect((screen.getByLabelText('This computer') as HTMLInputElement).checked).toBe(true);
+      expect((screen.getByLabelText('Run commands') as HTMLInputElement).checked).toBe(true);
+      expect(screen.getByRole('button', { name: 'Creating…' })).toBeDisabled();
+      expect(mockPost).toHaveBeenCalledTimes(2);
+    });
+
     test('a local env row says it is a computer, names the machine, and reads as awaiting enrollment until a machine enrols', async () => {
       respondWithSessions([], [{ id: 'env-mac', name: 'mac', status: 'disconnected', substrate: 'local', label: 'jono-macstudio', enrolled: false }]);
       renderSidebar();

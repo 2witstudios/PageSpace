@@ -761,13 +761,7 @@ function SpawnSessionPalette({
             </button>
           </div>
         </div>
-      ) : step === 'new-env' ? (
-        /* The create form lives IN the palette rather than in a dialog over it:
-           this is one continuous keyboard flow, and a second Radix layer would
-           put two focus traps on screen at once. Cancel returns to whichever
-           step asked. */
-        <NewEnvironmentForm canCreateLocalEnv={canCreateLocalEnv} onCreate={onCreateEnv} onCancel={onCancelNewEnv} />
-      ) : step === 'pending' ? (
+      ) : step === 'new-env' ? null /* rendered below, outside this chain — see there */ : step === 'pending' ? (
         /* Deliberately inert — no input to focus and nothing selectable. The
            question ("where should it run?") is already on screen; only its
            options are missing, so this holds the user's place rather than
@@ -959,6 +953,23 @@ function SpawnSessionPalette({
           </CommandList>
         </>
       )}
+      {/* The create form lives IN the palette rather than in a dialog over it:
+          this is one continuous keyboard flow, and a second Radix layer would
+          put two focus traps on screen at once. Cancel returns to whichever
+          step asked.
+
+          Mounted for as long as a create step is OPEN (`newEnvFrom`), not
+          only while it is the step on screen: a late local create's code step
+          can pre-empt it (`'enrollment'`), and when that code is dismissed
+          the form must come back exactly as it was — what was typed, the
+          substrate and policy choices, and a still-in-flight request's
+          disabled button. Hidden meanwhile, never unmounted; a genuinely new
+          opening (`newEnvFrom` null → set) is what mounts a fresh one. */}
+      {newEnvFrom !== null && (
+        <div hidden={step !== 'new-env'}>
+          <NewEnvironmentForm canCreateLocalEnv={canCreateLocalEnv} onCreate={onCreateEnv} onCancel={onCancelNewEnv} />
+        </div>
+      )}
     </CommandDialog>
   );
 }
@@ -979,7 +990,9 @@ function SpawnSessionPalette({
  * that is gone, so it can never re-enable (or wedge) the form of the next one.
  *
  * It stays mounted across a refused create (`onCreate` resolving while the step
- * is still on screen — a name already taken), which keeps what was typed.
+ * is still on screen — a name already taken), which keeps what was typed, and
+ * across a late enrollment code shown over it (the palette hides it then
+ * rather than unmounting it).
  */
 function NewEnvironmentForm({
   canCreateLocalEnv,
