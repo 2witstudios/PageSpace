@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { createHash } from 'node:crypto';
 import type { UserId } from '../../grant';
-import { canonicalizeInferenceRequest, isModelKeyAccount, MAX_INFERENCE_BODY_BYTES, MODEL_KEY_PROVIDER_SLUG, modelKeyApprovalPolicy, decideModelKeyInput } from '../model-key';
+import { canonicalizeInferenceRequest, isModelKeyAccount, MAX_INFERENCE_BODY_BYTES, MODEL_KEY_PROVIDER_SLUG, modelKeyApprovalPolicy, decideModelKeyInput, modelKeyLockKey, modelKeyTenantUserId } from '../model-key';
 import { decideApproval } from '../../decide-approval';
 
 const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
@@ -109,3 +109,8 @@ describe('decideModelKeyInput', () => {
   });
 });
 
+describe('modelKeyLockKey / modelKeyTenantUserId', () => {
+  it('given a person, should name their model-key lock; given a tenant, should name its person only when it is a person\'s', () => {
+    expect([modelKeyLockKey('u1'), modelKeyTenantUserId('user:u1'), modelKeyTenantUserId('user:'), modelKeyTenantUserId('drive:d1')]).toEqual(['model-key:user:u1', 'u1', null, null]);
+  });
+});

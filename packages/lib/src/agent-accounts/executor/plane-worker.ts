@@ -16,7 +16,7 @@ import { createServer, type Server } from 'node:http';
 import { lookup } from 'node:dns/promises';
 import { createHash, createHmac, createPublicKey, verify as nodeVerify } from 'node:crypto';
 import { Pool } from 'pg';
-import { db } from '@pagespace/db/db';
+import { db, getAdvisoryLockPool } from '@pagespace/db/db';
 import type { Ed25519Verify, HashBytes } from '../grant';
 import type { PlaneConfig } from './parse-plane-env';
 import { isPublicIp } from '../../security/web-fetch-ssrf';
@@ -37,6 +37,7 @@ import { createHttpRequestExecutor } from './http-request-executor';
 import { createPlaneRequestHandler } from './plane-http-adapter';
 import { sweepAbandonedModelKeys, sweepOrphanedRefs } from './plane-orphan-sweep-worker';
 import { createModelKeyCleanupRepository } from '../model-key-cleanup-repository';
+import { createAccountChangeLock } from '../account-change-lock';
 import { hmacSha3_256 } from './plane-crypto';
 import { OAUTH_PROVIDER_ENDPOINTS } from '../refresh/oauth-provider-endpoints';
 import { AGENT_ACCOUNT_OPERATIONS } from '../registry/google-operations';
@@ -211,9 +212,11 @@ export async function startCredentialPlane({ config }: { readonly config: PlaneC
   // Erasure reaches the vault: refs whose reference row cascaded away are deleted (review MED-1).
   const accounts = createAgentAccountRepository({ db });
   const cleanupRefs = createModelKeyCleanupRepository({ db });
+  // The main DB's advisory locks, as web takes them: the sweep settles a model key's cleanup ref only under its owner's lock.
+  const lockModelKey = createAccountChangeLock(getAdvisoryLockPool());
   const sweep = setInterval(() => {
     void sweepOrphanedRefs({ metadata, accounts, provisioner, store, now: () => Date.now() })
-      .then(() => sweepAbandonedModelKeys({ cleanupRefs, accounts, provisioner, store, now: () => Date.now() }))
+      .then(() => sweepAbandonedModelKeys({ cleanupRefs, accounts, provisioner, store, lockModelKey, now: () => Date.now() }))
       .catch(() => undefined);
   }, ORPHAN_SWEEP_INTERVAL_MS);
   sweep.unref();

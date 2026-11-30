@@ -26,6 +26,7 @@ The options:
    - The plane's abandoned-model-key sweep (`sweepAbandonedModelKeys`, on the orphan sweep's timer) reads references older than the orphan grace period. It deletes the material, which the plane's delete finds with or without plane metadata, then any row left, then the reference.
    - The reference has no foreign key, so it survives the account row and the person. Material from a write the plane never confirmed is erased even if they are deleted first.
    - A reference whose key was activated is only dropped.
+   - The sweep settles a reference only while holding the person's model-key lock, the same main-DB advisory lock their saves and removals hold. A save that is still running, however stalled, keeps the reference from being touched. A save that loses the lock before sending its write never sends it. A reference is cleared only by the save that committed or was refused, by an abandonment whose delete succeeded after a committed write, or by the sweep, so no write can land after its reference is gone.
    - The sweep pages past references it cannot finish yet.
    - The plane's main-DB role needs `SELECT, DELETE` on the table (PageSpace-Deploy `fly/plane-main-db-role.sql`).
    Every model-key lookup reads all of the person's model-key rows, not the capped account listing.

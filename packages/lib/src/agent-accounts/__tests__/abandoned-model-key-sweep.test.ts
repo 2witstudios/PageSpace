@@ -13,15 +13,17 @@ import { ORPHAN_GRACE_MS } from '../executor/decide-orphaned-refs';
 const NOW = 50_000_000;
 const OK: DeleteResult = { ok: true, removed: true, upstream: 'not_attempted' } as DeleteResult;
 
-const ref = (accountId: string, tenantId = 'tenant_1', createdAt = 1_000): ModelKeyCleanupRef => ({ accountId, tenantId, kind: 'api_key', createdAt: new Date(createdAt) });
+const ref = (accountId: string, tenantId = 'user:u1', createdAt = 1_000): ModelKeyCleanupRef => ({ accountId, tenantId, kind: 'api_key', createdAt: new Date(createdAt) });
 const accountRow = (id: string, credentialVersion: number) => ({ id, credentialVersion }) as unknown as AgentAccountRecord;
 
 type Cursor = { readonly createdAt: Date; readonly accountId: string } | null;
 const pastCursor = (r: ModelKeyCleanupRef, after: Cursor) =>
   after === null || r.createdAt.getTime() > after.createdAt.getTime() || (r.createdAt.getTime() === after.createdAt.getTime() && r.accountId > after.accountId);
 const onePage = (refs: ModelKeyCleanupRef[]) => async ({ after }: { after: Cursor }) => (after === null ? refs : []);
+/** The per-person lock, as `createAccountChangeLock` answers: refused while `held` names the key. */
+const lockOver = (held: Set<string>) => async <T>(key: string, fn: () => Promise<T>) => (held.has(key) ? ({ acquired: false } as const) : ({ acquired: true, result: await fn() } as const));
 
-function world({ refs, rows = [], deleteAnswers = {}, tenants = ['tenant_1'] }: { refs: ModelKeyCleanupRef[]; rows?: AgentAccountRecord[]; deleteAnswers?: Record<string, DeleteResult | 'throws'>; tenants?: string[] }) {
+function world({ refs, rows = [], deleteAnswers = {}, tenants = ['user:u1'], held = new Set<string>() }: { refs: ModelKeyCleanupRef[]; rows?: AgentAccountRecord[]; deleteAnswers?: Record<string, DeleteResult | 'throws'>; tenants?: string[]; held?: Set<string> }) {
   const refTable = new Map(refs.map((r) => [r.accountId, r]));
   const rowTable = new Map(rows.map((r) => [r.id, r]));
   const listed: unknown[] = [];
@@ -52,8 +54,8 @@ function world({ refs, rows = [], deleteAnswers = {}, tenants = ['tenant_1'] }: 
       return answer;
     },
   };
-  const sweep = () => sweepAbandonedModelKeys({ cleanupRefs, accounts, provisioner, store, now: () => NOW });
-  return { refTable, rowTable, listed, deleted, sweep, answer: (id: string, result: DeleteResult | 'throws') => void (deleteAnswers[id] = result) };
+  const sweep = () => sweepAbandonedModelKeys({ cleanupRefs, accounts, provisioner, store, lockModelKey: lockOver(held), now: () => NOW });
+  return { refTable, rowTable, listed, deleted, held, sweep, answer: (id: string, result: DeleteResult | 'throws') => void (deleteAnswers[id] = result) };
 }
 
 describe('sweepAbandonedModelKeys', () => {
@@ -68,7 +70,7 @@ describe('sweepAbandonedModelKeys', () => {
     }).toEqual({
       result: { scanned: 1, erased: 1, failed: 0 },
       listed: [{ createdBefore: NOW - ORPHAN_GRACE_MS, after: null, limit: 200 }],
-      deleted: [{ ref: { tenantId: 'tenant_1', accountId: 'acct_1', kind: 'api_key' }, channel: 'manage', identityId: 'identity_tenant_1' }],
+      deleted: [{ ref: { tenantId: 'user:u1', accountId: 'acct_1', kind: 'api_key' }, channel: 'manage', identityId: 'identity_user:u1' }],
       refs: [],
     });
   });
@@ -101,8 +103,8 @@ describe('sweepAbandonedModelKeys', () => {
   });
 
   it('given a full first page of refs that keep failing, should still reach and erase the ref after them', async () => {
-    const stuck = Array.from({ length: 200 }, (_, i) => ref(`stuck_${String(i).padStart(3, '0')}`, 'tenant_gone', 1_000));
-    const w = world({ refs: [...stuck, ref('acct_later', 'tenant_1', 2_000)] });
+    const stuck = Array.from({ length: 200 }, (_, i) => ref(`stuck_${String(i).padStart(3, '0')}`, 'user:gone', 1_000));
+    const w = world({ refs: [...stuck, ref('acct_later', 'user:u1', 2_000)] });
     const result = await w.sweep();
     expect({ result, later: w.refTable.has('acct_later'), stuckKept: stuck.every((r) => w.refTable.has(r.accountId)), pages: w.listed.length }).toEqual({
       result: { scanned: 201, erased: 1, failed: 200 },
@@ -112,18 +114,49 @@ describe('sweepAbandonedModelKeys', () => {
     });
   });
 
+  it('given a save still running for that person (stalled past the grace period, its write not yet sent), should leave the ref alone until the save lets go of the person\'s lock', async () => {
+    const w = world({ refs: [ref('acct_1', 'user:u1')], held: new Set(['model-key:user:u1']) });
+    const whileSaving = await w.sweep();
+    const untouched = { deleted: w.deleted.length, refs: [...w.refTable.keys()] };
+    w.held.clear();
+    const afterwards = await w.sweep();
+    expect({ whileSaving, untouched, afterwards, refs: [...w.refTable.keys()] }).toEqual({
+      whileSaving: { scanned: 1, erased: 0, failed: 1 },
+      untouched: { deleted: 0, refs: ['acct_1'] },
+      afterwards: { scanned: 1, erased: 1, failed: 0 },
+      refs: [],
+    });
+  });
+
+  it('given a ref whose tenant is not a person\'s, or a lock that cannot be taken, should keep it', async () => {
+    const odd = world({ refs: [ref('acct_1', 'drive:d1')], tenants: ['drive:d1'] });
+    const lockDown = await sweepAbandonedModelKeys({
+      cleanupRefs: { listDue: onePage([ref('acct_2')]), clear: async () => undefined },
+      accounts: { find: async () => null, remove: async () => undefined },
+      provisioner: { identityOf: async () => ({ identityId: 'identity_user:u1' }) as never },
+      store: { delete: async () => OK },
+      lockModelKey: async () => Promise.reject(new Error('lock pool down')),
+      now: () => NOW,
+    });
+    expect({ odd: await odd.sweep(), oddDeleted: odd.deleted.length, lockDown }).toEqual({
+      odd: { scanned: 1, erased: 0, failed: 1 },
+      oddDeleted: 0,
+      lockDown: { scanned: 1, erased: 0, failed: 1 },
+    });
+  });
+
   it('given material the vault no longer holds, should drop the ref', async () => {
     const w = world({ refs: [ref('acct_1')], deleteAnswers: { acct_1: { ok: false, reason: 'not_found' } as DeleteResult } });
     expect([await w.sweep(), [...w.refTable.keys()]]).toEqual([{ scanned: 1, erased: 1, failed: 0 }, []]);
   });
 
   it('given a tenant the plane cannot resolve, should touch nothing and keep the ref for the next run', async () => {
-    const w = world({ refs: [ref('acct_1', 'tenant_gone')] });
+    const w = world({ refs: [ref('acct_1', 'user:gone')] });
     expect([await w.sweep(), w.deleted.length, [...w.refTable.keys()]]).toEqual([{ scanned: 1, erased: 0, failed: 1 }, 0, ['acct_1']]);
   });
 
   it('given the account row unreadable, its removal failing, or the ref not clearing, should report it failed for the next run', async () => {
-    const base = { provisioner: { identityOf: async () => ({ identityId: 'identity_tenant_1' }) as never }, store: { delete: async () => OK }, now: () => NOW };
+    const base = { provisioner: { identityOf: async () => ({ identityId: 'identity_user:u1' }) as never }, store: { delete: async () => OK }, lockModelKey: lockOver(new Set()), now: () => NOW };
     const unreadable = await sweepAbandonedModelKeys({ ...base, cleanupRefs: { listDue: onePage([ref('acct_1')]), clear: async () => undefined }, accounts: { find: async () => Promise.reject(new Error('db down')), remove: async () => undefined } });
     const unremovable = await sweepAbandonedModelKeys({ ...base, cleanupRefs: { listDue: onePage([ref('acct_1')]), clear: async () => undefined }, accounts: { find: async () => accountRow('acct_1', 0), remove: async () => Promise.reject(new Error('db down')) } });
     const uncleared = await sweepAbandonedModelKeys({ ...base, cleanupRefs: { listDue: onePage([ref('acct_1')]), clear: async () => Promise.reject(new Error('db down')) }, accounts: { find: async () => null, remove: async () => undefined } });
@@ -137,6 +170,7 @@ describe('sweepAbandonedModelKeys', () => {
       accounts: { find: async () => null, remove: async () => undefined },
       provisioner: { identityOf: async () => null },
       store: { delete: async () => OK },
+      lockModelKey: lockOver(new Set()),
       now: () => NOW,
     });
     expect(result).toEqual({ scanned: 0, erased: 0, failed: 1 });

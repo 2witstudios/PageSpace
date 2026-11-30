@@ -56,7 +56,7 @@ import { authorizeSsh, authorizeBrowserLogin, authorizeInference } from './autho
 import { decidePasswordAccount, type PasswordAccountInput, type PasswordAccountRefusal } from './password/decide-password-account';
 import type { FillSealKey, SealedFill } from './password/fill-seal';
 import type { BrowserFillResult } from './executor/browser-fill-executor';
-import { decideModelKeyInput, type InferenceCall, INFERENCE_ORIGIN, isModelKeyAccount, MODEL_KEY_ACCOUNT_NAME, MODEL_KEY_DELEGATION_TTL_MS, MODEL_KEY_PLACEMENT, MODEL_KEY_PROVIDER_SLUG, MODEL_KEY_SCOPE, modelKeyApprovalPolicy } from './inference/model-key';
+import { decideModelKeyInput, type InferenceCall, INFERENCE_ORIGIN, isModelKeyAccount, MODEL_KEY_ACCOUNT_NAME, MODEL_KEY_DELEGATION_TTL_MS, MODEL_KEY_PLACEMENT, MODEL_KEY_PROVIDER_SLUG, MODEL_KEY_SCOPE, modelKeyApprovalPolicy, modelKeyLockKey } from './inference/model-key';
 import { decideSshAccount, type SshAccountInput, type SshAccountVerdict } from './ssh/decide-ssh-account';
 import { normalizeSshTarget, sshTargetOf } from './ssh/ssh-command';
 import type { ReleasedResponse } from './filter-response';
@@ -520,7 +520,7 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
    * could each leave a key active. A change that finds the lock held is `conflict` and changes nothing.
    */
   async function lockModelKey(userId: string, fn: (lockLost?: AbortSignal) => Promise<ModelKeyChangeResult>): Promise<ModelKeyChangeResult> {
-    const locked = await deps.lockAccount(`model-key:user:${userId}`, fn);
+    const locked = await deps.lockAccount(modelKeyLockKey(userId), fn);
     return locked.acquired ? locked.result : { ok: false, reason: 'conflict' };
   }
 
@@ -622,6 +622,13 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
     if (!recorded) {
       await deps.accounts.remove(row.id);
       return { ok: false, reason: 'plane_unavailable' };
+    }
+    // The plane's sweep acts on a cleanup ref only while it holds this person's lock. Lost before the write is sent,
+    // the sweep may already be acting on this ref, so the write is never sent.
+    if (lockLost?.aborted) {
+      await deps.modelKeyCleanup.clear(row.id).catch(() => undefined);
+      await deps.accounts.remove(row.id);
+      return { ok: false, reason: 'conflict' };
     }
     const { scope, bindings } = planeBindingsFor({ row, boundAgentPageIds: [], hash: deps.hash });
     const put = await deps.plane.put({

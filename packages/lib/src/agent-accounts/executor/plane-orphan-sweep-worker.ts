@@ -18,6 +18,8 @@ import type { TenantProvisioner } from '../store/infisical-tenant-provisioner-cl
 import type { AgentAccountRepository } from '../agent-account-repository';
 import { decideOrphanedRefs, ORPHAN_GRACE_MS } from './decide-orphaned-refs';
 import type { ModelKeyCleanupRef, ModelKeyCleanupRepository } from '../model-key-cleanup-repository';
+import type { AccountAuthorityDeps } from '../account-authority-executor';
+import { modelKeyLockKey, modelKeyTenantUserId } from '../inference/model-key';
 
 const PAGE_SIZE = 200;
 
@@ -77,9 +79,12 @@ export async function sweepAbandonedModelKeys({
   accounts,
   provisioner,
   store,
+  lockModelKey,
   now,
 }: {
   readonly cleanupRefs: Pick<ModelKeyCleanupRepository, 'listDue' | 'clear'>;
+  /** The per-person lock web's model-key saves hold (`modelKeyLockKey`): a ref is settled only while it is held. */
+  readonly lockModelKey: AccountAuthorityDeps['lockAccount'];
   readonly accounts: Pick<AgentAccountRepository, 'find' | 'remove'>;
   readonly provisioner: Pick<TenantProvisioner, 'identityOf'>;
   readonly store: Pick<StoreAdapter, 'delete'>;
@@ -109,7 +114,16 @@ export async function sweepAbandonedModelKeys({
   }
   return { scanned, erased, failed };
 
+  // Under the person's model-key lock: a save that recorded this ref and has not sent its write yet holds that lock,
+  // however long it stalls, so the ref is skipped this run. A save whose process died has released it.
   async function settle(cleanup: ModelKeyCleanupRef): Promise<boolean> {
+    const userId = modelKeyTenantUserId(cleanup.tenantId);
+    if (userId === null) return false;
+    const locked = await lockModelKey(modelKeyLockKey(userId), () => settleLocked(cleanup)).catch(() => ({ acquired: false }) as const);
+    return locked.acquired && locked.result;
+  }
+
+  async function settleLocked(cleanup: ModelKeyCleanupRef): Promise<boolean> {
     const row = await accounts.find(cleanup.accountId).catch(() => undefined);
     if (row === undefined) return false;
     if (row === null || row.credentialVersion === 0) {

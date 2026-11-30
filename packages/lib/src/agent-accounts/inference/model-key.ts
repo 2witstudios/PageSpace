@@ -102,6 +102,20 @@ export function canonicalizeInferenceRequest({ body, sha256, call = 'chat' }: { 
 }
 
 /** Whether an agent account row is a person's model key. */
+/**
+ * The per-person lock every change to a model key runs under (web's saves and removals), and that the plane's
+ * abandoned-model-key sweep takes before it acts on a cleanup ref: a save still running holds it, however long it
+ * stalls, so the sweep never clears a ref a save is about to write under.
+ */
+export function modelKeyLockKey(userId: string): string {
+  return `model-key:user:${userId}`;
+}
+
+/** The person a model key's plane tenant belongs to (`user:<id>`); null for a tenant no model key has. */
+export function modelKeyTenantUserId(tenantId: string): string | null {
+  return tenantId.startsWith('user:') && tenantId.length > 'user:'.length ? tenantId.slice('user:'.length) : null;
+}
+
 export function isModelKeyAccount(row: { readonly providerSlug: string | null }): boolean {
   return row.providerSlug === MODEL_KEY_PROVIDER_SLUG;
 }

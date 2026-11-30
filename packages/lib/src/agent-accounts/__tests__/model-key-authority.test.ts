@@ -70,11 +70,13 @@ function harness() {
   /** model_key_cleanup_refs, by account id. */
   const cleanupRefs = new Set<string>();
   let cleanupDown = false;
+  let loseLockOnRecord = false;
   const modelKeyCleanup = {
     record: async ({ accountId }: { accountId: string }) => {
       if (cleanupDown) throw new Error('db down');
       events.push(`record:${accountId}`);
       cleanupRefs.add(accountId);
+      if (loseLockOnRecord) heldLock?.abort(new Error('lock connection died'));
     },
     clear: async (accountId: string) => void cleanupRefs.delete(accountId),
   };
@@ -208,6 +210,9 @@ function harness() {
     cleanupRefs,
     setCleanupDown: (down: boolean) => {
       cleanupDown = down;
+    },
+    loseLockOnRecord: () => {
+      loseLockOnRecord = true;
     },
     holdNextPut: () => {
       putGate = gate();
@@ -363,6 +368,13 @@ describe('setModelKey / removeModelKey', () => {
     const h = harness();
     const saved = await h.authority.setModelKey({ actor, apiKey: keyA });
     expect({ saved: saved.ok, events: h.events, refs: h.cleanupRefs.size }).toEqual({ saved: true, events: ['record:acct_1', 'put:acct_1'], refs: 0 });
+  });
+
+  it('given the lock lost after the cleanup ref is recorded but before the write is sent, should never send the write (the sweep may be acting on that ref)', async () => {
+    const h = harness();
+    h.loseLockOnRecord();
+    const saved = await h.authority.setModelKey({ actor, apiKey: keyA });
+    expect({ saved, events: h.events, rows: h.rows.size, refs: h.cleanupRefs.size }).toEqual({ saved: { ok: false, reason: 'conflict' }, events: ['record:acct_1'], rows: 0, refs: 0 });
   });
 
   it('given a cleanup ref that cannot be recorded, should write nothing to the vault and keep no row', async () => {
