@@ -25,7 +25,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import * as clack from '@clack/prompts';
-import { appendFile, mkdir, unlink, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
 import { readdirSync, statSync } from 'node:fs';
 import { homedir as osHomedir, userInfo } from 'node:os';
 import { dirname } from 'node:path';
@@ -44,13 +44,14 @@ import { createAuditLog, defaultAuditPath } from '../../env-bridge/audit-log.js'
 import { createAskPrompter, describeScope, describeSubject } from '../../env-bridge/ask.js';
 import { createApprovalsStore, defaultApprovalsPath, writeApprovalsFile } from '../../env-bridge/approvals-store.js';
 import { createChallengeStore } from '../../env-bridge/challenge-store.js';
-import { resolveCommand, type CommandResolverDeps } from '../../env-bridge/command-resolver.js';
+import { isWindowsScriptHost, resolveCommand, type CommandResolverDeps } from '../../env-bridge/command-resolver.js';
 import { APPROVAL_SCOPES, type ApprovalScope } from '../../env-bridge/lib-core.js';
 import { createDispatcher, DAEMON_CAPABILITIES } from '../../env-bridge/dispatcher.js';
 import { createNodeExecRunner, type ExecRunner } from '../../env-bridge/exec-runner.js';
 import { createFsRunner, type FsRunner } from '../../env-bridge/fs-runner.js';
 import { createDaemonNonceStore } from '../../env-bridge/nonce-store.js';
 import { createPathProbe, createStatMode } from '../../env-bridge/path-probe.js';
+import { platformPaths } from '../../env-bridge/platform-paths.js';
 import { defaultPolicyPath, describePolicyRefusal, loadMachinePolicy, openPolicyFile, type OpenedPolicyFile, describePolicyWarnings } from '../../env-bridge/policy.js';
 import { signHello } from '../../env-bridge/result-signer.js';
 import { mintBridgeToken } from '../../env-bridge/token.js';
@@ -74,6 +75,28 @@ export interface PidFileStore {
   remove(path: string): Promise<void>;
 }
 
+/**
+ * `env disconnect`'s request to stop, on Windows. There, `process.kill` is
+ * TerminateProcess: the daemon would die without running its shutdown — its
+ * children left running, its pid file left behind. So `env disconnect`
+ * writes this file instead, naming the `startedAt` of the record it
+ * validated, and the daemon polls for it and shuts down the ordinary way. A
+ * request naming another `startedAt` (left for an earlier daemon) is
+ * removed and ignored.
+ */
+export interface StopRequest {
+  readonly startedAt: number;
+}
+
+export interface StopFileStore {
+  /** `null` when there is none (or it is not a stop request). */
+  read(path: string): Promise<StopRequest | null>;
+  remove(path: string): Promise<void>;
+}
+
+/** How often a Windows daemon looks for a stop request. */
+export const STOP_POLL_MS = 1_000;
+
 /** How often the pid record is refreshed while the daemon lives; `env disconnect` treats a record older than PID_STALE_MS as dead. */
 export const PID_HEARTBEAT_MS = 30_000;
 
@@ -91,6 +114,8 @@ export interface EnvConnectHandlerDeps {
   readonly openPolicy: (path: string) => OpenedPolicyFile | null;
   readonly appendAuditLine: (path: string, line: string) => Promise<void>;
   readonly pidFile: PidFileStore;
+  /** Windows only: where `env disconnect` asks this daemon to stop (see `StopRequest`). */
+  readonly stopFile: StopFileStore;
   readonly probe: PathProbe;
   /** The mode an existing file already has — the sensitive-write classifier's "will this still be executable?" (Codex P1 on hardening A). */
   readonly statMode: (path: string) => number | null;
@@ -143,16 +168,16 @@ export function pidFilePath(homedir: string, enrollmentId: string): string {
   return `${homedir}/.pagespace/env-connect.${enrollmentId}.pid`;
 }
 
+export function stopFilePath(homedir: string, enrollmentId: string): string {
+  return `${homedir}/.pagespace/env-connect.${enrollmentId}.stop`;
+}
+
 export function createEnvConnectHandler(deps: EnvConnectHandlerDeps): CommandHandler {
   return async (ctx, intent) => {
     const [enrollmentId] = intent.args;
     if (!enrollmentId) {
       ctx.stderr.write('Usage: pagespace env connect <enrollmentId> [--host <url>]\n');
       return EXIT_USAGE_ERROR;
-    }
-    if (deps.platform === 'win32') {
-      ctx.stderr.write('Windows is not supported by the bridge daemon yet: it relies on POSIX process groups to kill a timed-out command and on O_NOFOLLOW to open files safely, neither of which Windows provides. Run env connect on macOS or Linux.\n');
-      return EXIT_RUNTIME_ERROR;
     }
     let host: string;
     try {
@@ -176,12 +201,13 @@ export function createEnvConnectHandler(deps: EnvConnectHandlerDeps): CommandHan
 
     // Policy: loaded once; its absence is a running daemon that denies everything.
     const policyPath = defaultPolicyPath(ctx.env, deps.homedir);
-    const loaded = loadMachinePolicy({ path: policyPath, uid: deps.uid, open: deps.openPolicy });
+    const trust = { uid: deps.uid, platform: deps.platform, homedir: deps.homedir };
+    const loaded = loadMachinePolicy({ path: policyPath, ...trust, open: deps.openPolicy });
     if (loaded.policy === null) {
       ctx.stderr.write(`${describePolicyRefusal(loaded.reason ?? 'missing', policyPath)}\n`);
     } else {
       ctx.stderr.write(`Policy ${policyPath}: mode ${loaded.policy.mode}, principals ${loaded.policy.principals.join(', ') || '(none)'}, ops ${loaded.policy.ops.join(', ') || '(none)'}, roots ${loaded.policy.roots.join(', ')}\n`);
-      for (const warning of describePolicyWarnings(loaded.policy, { homedir: deps.homedir })) ctx.stderr.write(`${warning.message}\n`);
+      for (const warning of describePolicyWarnings(loaded.policy, { homedir: deps.homedir }, deps.platform)) ctx.stderr.write(`${warning.message}\n`);
       if (loaded.policy.mode === 'ask') {
         ctx.stderr.write(
           askInChat(ctx)
@@ -206,14 +232,14 @@ export function createEnvConnectHandler(deps: EnvConnectHandlerDeps): CommandHan
     // loop is over CODES: a new warning is audited by existing, not by adding
     // another special case here.
     if (loaded.policy !== null) {
-      for (const warning of describePolicyWarnings(loaded.policy, { homedir: deps.homedir })) {
+      for (const warning of describePolicyWarnings(loaded.policy, { homedir: deps.homedir }, deps.platform)) {
         await audit.record({ grantId: null, principal: null, op: 'policy', verdict: `policy_warning:${warning.code}`, argsHash: null, exitCode: null });
       }
     }
     const resolver: CommandResolverDeps = {
       platform: deps.platform,
       env: ctx.env,
-      isExecutableFile: (path) => isExecutable(path),
+      isExecutableFile: (path) => isExecutable(path, deps.platform),
       isDirectory: (path) => isDirectory(path),
       listDir: (path) => listDir(path),
     };
@@ -228,7 +254,7 @@ export function createEnvConnectHandler(deps: EnvConnectHandlerDeps): CommandHan
     // one-descriptor adapter and trust rules as the policy. Re-read at every
     // decision; written only after an owner's byte-compared approval.
     const approvalsPath = defaultApprovalsPath(ctx.env, deps.homedir);
-    const approvals = createApprovalsStore({ path: approvalsPath, uid: deps.uid, open: deps.openPolicy, write: deps.writeApprovals, now: deps.now, log });
+    const approvals = createApprovalsStore({ path: approvalsPath, ...trust, open: deps.openPolicy, write: deps.writeApprovals, now: deps.now, log });
     const approvalsLoaded = approvals.reload();
     ctx.stderr.write(
       approvalsLoaded.reason === null || approvalsLoaded.reason === 'missing'
@@ -250,13 +276,19 @@ export function createEnvConnectHandler(deps: EnvConnectHandlerDeps): CommandHan
       nonces: createDaemonNonceStore(),
       policy: () => loaded.policy,
       probe: deps.probe,
+      ...(deps.platform === 'win32' && { toBridgePath: platformPaths(deps.platform).toBridge }),
       statMode: deps.statMode,
       execRunner,
       fsRunner,
       audit,
       ask,
       approvals,
-      resolveArgv0: (name) => resolveCommand(name, resolver),
+      // Windows: a shell or script host never gets a durable-approval subject
+      // (`isWindowsScriptHost`) — approving cmd.exe once must not approve every script.
+      resolveArgv0: (name) => {
+        const resolved = resolveCommand(name, resolver);
+        return deps.platform === 'win32' && resolved !== null && isWindowsScriptHost(resolved) ? null : resolved;
+      },
       ids: { approvalId: deps.approvalId },
       challenges,
       // The owner's pinned passkeys (hardening B): what lets this daemon
@@ -275,10 +307,12 @@ export function createEnvConnectHandler(deps: EnvConnectHandlerDeps): CommandHan
     // stale pid file after disconnect.
     let inFlightPidWrite: Promise<void> = Promise.resolve();
     let stopHeartbeat = () => undefined as void;
+    let stopStopPoll = () => undefined as void;
     const shutdown = async (code: number, why: string) => {
       if (exiting) return;
       exiting = true;
       stopHeartbeat();
+      stopStopPoll();
       connection.stop(why);
       execRunner.killAll();
       await inFlightPidWrite.catch(() => undefined);
@@ -330,6 +364,34 @@ export function createEnvConnectHandler(deps: EnvConnectHandlerDeps): CommandHan
     if (typeof pidTimer.unref === 'function') pidTimer.unref();
     stopHeartbeat = () => clearInterval(pidTimer);
 
+    // Windows: `env disconnect` cannot signal (see `StopRequest`); it leaves a
+    // stop request naming this daemon's startedAt, polled here. One left for
+    // an earlier daemon is cleared at start and never honoured.
+    if (deps.platform === 'win32') {
+      const stopPath = stopFilePath(deps.homedir, enrollmentId);
+      await deps.stopFile.remove(stopPath).catch(() => undefined);
+      let polling = false;
+      const stopTimer = setInterval(() => {
+        if (polling || exiting) return;
+        polling = true;
+        void deps.stopFile
+          .read(stopPath)
+          .then(async (request) => {
+            if (request === null) return;
+            await deps.stopFile.remove(stopPath).catch(() => undefined);
+            if (request.startedAt !== pidRecord.startedAt) return;
+            ctx.stderr.write('\nenv disconnect: disconnecting.\n');
+            await shutdown(EXIT_SUCCESS, 'disconnect');
+          })
+          .catch(() => undefined)
+          .finally(() => {
+            polling = false;
+          });
+      }, STOP_POLL_MS);
+      if (typeof stopTimer.unref === 'function') stopTimer.unref();
+      stopStopPoll = () => clearInterval(stopTimer);
+    }
+
     ctx.stderr.write(`Connecting environment ${credential.envId} (enrollment ${enrollmentId}) to ${host}. Audit log: ${auditPath}. Ctrl-C to disconnect.\n`);
     connection.start();
     deps.onStarted?.({ connection, execRunner });
@@ -339,10 +401,11 @@ export function createEnvConnectHandler(deps: EnvConnectHandlerDeps): CommandHan
 
 // ---- production bindings ----------------------------------------------------
 
-function isExecutable(path: string): boolean {
+/** POSIX: a file with an execute bit. Windows has no execute bits (`stat` never sets them); there the resolver only asks about PATHEXT names, so a file is enough. */
+function isExecutable(path: string, platform: NodeJS.Platform | string): boolean {
   try {
     const stat = statSync(path);
-    return stat.isFile() && (stat.mode & 0o111) !== 0;
+    return stat.isFile() && (platform === 'win32' || (stat.mode & 0o111) !== 0);
   } catch {
     return false;
   }
@@ -359,6 +422,28 @@ function isDirectory(path: string): boolean {
 function listDir(path: string): readonly string[] {
   return readdirSync(path);
 }
+
+export const nodeStopFile: StopFileStore = {
+  async read(path) {
+    let raw: string;
+    try {
+      raw = await readFile(path, 'utf8');
+    } catch {
+      return null;
+    }
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      if (typeof parsed !== 'object' || parsed === null) return null;
+      const { startedAt } = parsed as Partial<StopRequest>;
+      return typeof startedAt === 'number' && Number.isFinite(startedAt) ? { startedAt } : null;
+    } catch {
+      return null;
+    }
+  },
+  async remove(path) {
+    await unlink(path);
+  },
+};
 
 export const nodePidFile: PidFileStore = {
   async write(path, record) {
@@ -404,6 +489,7 @@ export const envConnectHandler: CommandHandler = createEnvConnectHandler({
   openPolicy: openPolicyFile,
   appendAuditLine,
   pidFile: nodePidFile,
+  stopFile: nodeStopFile,
   probe: createPathProbe(),
   statMode: createStatMode(),
   createExecRunner: createNodeExecRunner,
@@ -417,6 +503,11 @@ export const envConnectHandler: CommandHandler = createEnvConnectHandler({
   onSignal: (handler) => {
     process.on('SIGINT', () => handler('SIGINT'));
     process.on('SIGTERM', () => handler('SIGTERM'));
+    // Windows: Ctrl-Break, and the console window closing (a few seconds' grace before the OS ends the process).
+    if (process.platform === 'win32') {
+      process.on('SIGBREAK', () => handler('SIGBREAK'));
+      process.on('SIGHUP', () => handler('SIGHUP'));
+    }
   },
   exit: (code) => process.exit(code),
 });

@@ -18,6 +18,29 @@
  * `sh -c 'sleep 30'` leaves no orphan), `maxBytes` caps stdout+stderr
  * together and flags `truncated` while still draining the pipes so the child
  * is never blocked on a full pipe. `killAll` is what Ctrl-C calls.
+ *
+ * WINDOWS (the platform is the resolver's). There are no process groups and
+ * no signals, so:
+ *  - the child is NOT detached (a detached Windows child has no console, and
+ *    every console program it starts would pop a window of its own); the
+ *    kill is `taskkill /T /F`, which ends the child and every descendant it
+ *    started — by parent pid, so a grandchild whose parent already exited is
+ *    out of its reach (no Job Objects without native code);
+ *  - the cwd arrives in bridge form (`platform-paths.ts`) and is spawned
+ *    native;
+ *  - env names are case-insensitive, so the hard-deny backstop compares
+ *    upper-cased (`Path`, `node_options` are `PATH`, `NODE_OPTIONS`), and
+ *    the child also gets the few variables Windows itself cannot run without
+ *    (`WINDOWS_BASELINE_ENV`, from the daemon's own environment — never the
+ *    request's);
+ *  - a `.cmd` / `.bat` (how npm, npx, pnpm and yarn install on Windows)
+ *    cannot be spawned directly (Node refuses since CVE-2024-27980), and
+ *    `shell: true` would hand every argument to cmd.exe's parser. So the
+ *    runner builds the cmd.exe line itself (`windowsBatchCommandLine`): every
+ *    argument double-quoted, which makes cmd's operators (`& | < > ( ) ^`)
+ *    literal, and any argument carrying what quoting cannot neutralise —
+ *    `"`, `%` (expanded even inside quotes), `!` (delayed expansion), a line
+ *    break — is REFUSED rather than escaped.
  */
 import { spawn as nodeSpawn } from 'node:child_process';
 import { constants as osConstants } from 'node:os';
@@ -25,6 +48,7 @@ import type { Readable } from 'node:stream';
 import type { NormalizedRequest } from './lib-core.js';
 import { isHardDeniedEnvVar } from './lib-core.js';
 import { enhancedPath, resolveCommand, type CommandResolverDeps } from './command-resolver.js';
+import { platformPaths } from './platform-paths.js';
 
 /** The slice of `ChildProcess` the runner needs; a test fake is an EventEmitter with two PassThroughs. */
 export interface SpawnedChild {
@@ -38,16 +62,19 @@ export interface SpawnedChild {
 export interface SpawnOptionsUsed {
   readonly cwd: string;
   readonly env: Record<string, string>;
-  readonly detached: true;
+  /** POSIX: its own process group, so the whole tree can be killed. Windows: false (see the module comment). */
+  readonly detached: boolean;
   readonly stdio: readonly ['ignore', 'pipe', 'pipe'];
   readonly windowsHide: true;
+  /** Windows `.cmd` / `.bat` only: the cmd.exe line is pre-quoted by `windowsBatchCommandLine`. */
+  readonly windowsVerbatimArguments?: true;
 }
 
 export type SpawnLike = (command: string, args: readonly string[], options: SpawnOptionsUsed) => SpawnedChild;
 
 export interface ExecRunnerDeps {
   readonly spawn: SpawnLike;
-  /** Signal a whole process group. */
+  /** Signal a whole process group (POSIX) / end a whole process tree (Windows). */
   readonly killGroup: (pid: number, signal: NodeJS.Signals) => void;
   readonly resolver: CommandResolverDeps;
 }
@@ -70,6 +97,74 @@ export interface ExecRunner {
 
 const EXIT_CANNOT_EXECUTE = 126;
 const EXIT_NOT_FOUND = 127;
+
+/**
+ * What a Windows child gets from the DAEMON's environment, because Windows
+ * programs fail without them (Winsock and CryptoAPI need `SystemRoot`; cmd
+ * needs `ComSpec` and `PATHEXT`; temp files need `TEMP`). Facts about this
+ * machine, not anything a request can set: a request variable of the same
+ * name (any case) is replaced. The POSIX child gets none of this — it has
+ * only the scrubbed env plus PATH, and so, apart from these, does this one.
+ */
+export const WINDOWS_BASELINE_ENV: readonly string[] = ['SystemRoot', 'SystemDrive', 'windir', 'ComSpec', 'PATHEXT', 'TEMP', 'TMP'];
+
+/** An env var by name, case-insensitively (Windows semantics). */
+function envLookup(env: Readonly<Record<string, string | undefined>>, name: string): string | undefined {
+  const upper = name.toUpperCase();
+  for (const [key, value] of Object.entries(env)) if (key.toUpperCase() === upper && value !== undefined) return value;
+  return undefined;
+}
+
+/** `%SystemRoot%\System32\<exe>` from the daemon's env; never `ComSpec`/PATH, which say where to look, not what Windows is. */
+function system32(env: Readonly<Record<string, string | undefined>>, exe: string): string {
+  const root = envLookup(env, 'SystemRoot') ?? 'C:\\Windows';
+  return `${root.replace(/\\+$/, '')}\\System32\\${exe}`;
+}
+
+/** Characters cmd.exe acts on even inside double quotes, or that end the line; an argument carrying one is refused, never escaped. */
+const BATCH_UNSAFE = /["%!\r\n\0]/;
+
+/**
+ * One argument, double-quoted so that cmd.exe treats it as literal text AND
+ * the program the batch file hands it to (via `%*`, parsed by the C runtime's
+ * rules) reads back the same string: a run of backslashes before the closing
+ * quote is doubled so it cannot escape it. Throws on `BATCH_UNSAFE`.
+ */
+function quoteBatchArgument(arg: string): string {
+  if (BATCH_UNSAFE.test(arg)) throw new Error(`exec-runner: refusing a batch-file argument containing " % ! or a line break: ${JSON.stringify(arg)}`);
+  const trailing = /\\*$/.exec(arg)?.[0].length ?? 0;
+  return `"${arg}${'\\'.repeat(trailing)}"`;
+}
+
+/**
+ * The cmd.exe arguments that run `script` (a resolved `.cmd`/`.bat`) with
+ * `args`, for `spawn(cmd.exe, …, { windowsVerbatimArguments: true })`:
+ * `/d` skips AutoRun commands from the registry, `/v:off` forces delayed
+ * expansion off whatever the registry says, `/s /c "…"` strips exactly the
+ * outer quotes and runs the rest as written. Exported for its tests.
+ */
+export function windowsBatchCommandLine(script: string, args: readonly string[]): string[] {
+  if (BATCH_UNSAFE.test(script)) throw new Error(`exec-runner: refusing a batch-file path containing " % ! or a line break: ${script}`);
+  const line = [`"${script}"`, ...args.map(quoteBatchArgument)].join(' ');
+  return ['/d', '/s', '/v:off', '/c', `"${line}"`];
+}
+
+const isBatchFile = (path: string): boolean => /\.(cmd|bat)$/i.test(path);
+
+/** The child's env on Windows: the request's (backstopped case-insensitively), the baseline over it, PATH last. */
+function windowsChildEnv(request: Readonly<Record<string, string>>, daemonEnv: Readonly<Record<string, string | undefined>>, path: string): Record<string, string> {
+  const hooks = Object.keys(request).filter((name) => isHardDeniedEnvVar(name.toUpperCase()));
+  if (hooks.length > 0) throw new Error(`exec-runner: refusing to spawn with hard-denied env (${hooks.join(', ')})`);
+  const baseline = new Set(WINDOWS_BASELINE_ENV.map((name) => name.toUpperCase()));
+  const env: Record<string, string> = {};
+  for (const [name, value] of Object.entries(request)) if (!baseline.has(name.toUpperCase())) env[name] = value;
+  for (const name of WINDOWS_BASELINE_ENV) {
+    const value = envLookup(daemonEnv, name);
+    if (value !== undefined) env[name] = value;
+  }
+  env.PATH = path;
+  return env;
+}
 
 function exitCodeOf(code: number | null, signal: NodeJS.Signals | null): number {
   if (code !== null) return code;
@@ -137,8 +232,13 @@ export function createExecRunner(deps: ExecRunnerDeps): ExecRunner {
         return { exitCode: EXIT_NOT_FOUND, stdout: Buffer.alloc(0), stderr: Buffer.from(`command not found: ${request.cmd}\n`), truncated: false, timedOut: false };
       }
 
-      const env: Record<string, string> = { ...request.env, PATH: enhancedPath(deps.resolver) };
-      const child = deps.spawn(command, request.args ?? [], { cwd: request.cwd, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+      const windows = deps.resolver.platform === 'win32';
+      const cwd = platformPaths(deps.resolver.platform).toNative(request.cwd);
+      const env: Record<string, string> = windows ? windowsChildEnv(request.env, deps.resolver.env, enhancedPath(deps.resolver)) : { ...request.env, PATH: enhancedPath(deps.resolver) };
+      const base = { cwd, env, detached: !windows, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true } as const;
+      const child = windows && isBatchFile(command)
+        ? deps.spawn(system32(deps.resolver.env, 'cmd.exe'), windowsBatchCommandLine(command, request.args ?? []), { ...base, windowsVerbatimArguments: true })
+        : deps.spawn(command, request.args ?? [], base);
       const pid = child.pid;
       if (pid !== undefined) live.add(pid);
 
@@ -176,11 +276,28 @@ export function createExecRunner(deps: ExecRunnerDeps): ExecRunner {
   };
 }
 
-/** The production runner: real `spawn`, real process-group kill, real filesystem for PATH resolution. */
+/**
+ * Windows' tree kill: `taskkill /PID <pid> /T /F`, started and not awaited —
+ * the killed child's own `close` is what the runner waits for. A failure to
+ * start it surfaces as a throw the caller already treats as "already gone".
+ */
+export function windowsKillTree(spawn: SpawnLike, daemonEnv: Readonly<Record<string, string | undefined>>): (pid: number) => void {
+  return (pid) => {
+    if (!Number.isInteger(pid) || pid <= 0) throw new Error(`exec-runner: refusing to kill pid ${pid}`);
+    const taskkill = spawn(system32(daemonEnv, 'taskkill.exe'), ['/PID', String(pid), '/T', '/F'], { cwd: system32(daemonEnv, ''), env: windowsChildEnv({}, daemonEnv, ''), detached: false, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    taskkill.on('error', () => undefined);
+    taskkill.stdout?.resume();
+    taskkill.stderr?.resume();
+  };
+}
+
+/** The production runner: real `spawn`, real process-group (POSIX) or process-tree (Windows) kill, real filesystem for PATH resolution. */
 export function createNodeExecRunner(resolver: CommandResolverDeps): ExecRunner {
+  const spawn = nodeSpawn as unknown as SpawnLike;
+  const killTree = windowsKillTree(spawn, resolver.env);
   return createExecRunner({
-    spawn: nodeSpawn as unknown as SpawnLike,
-    killGroup: (pid, signal) => process.kill(-pid, signal),
+    spawn,
+    killGroup: resolver.platform === 'win32' ? (pid) => killTree(pid) : (pid, signal) => process.kill(-pid, signal),
     resolver,
   });
 }

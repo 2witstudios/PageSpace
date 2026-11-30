@@ -13,7 +13,17 @@
  * agent-supplied relative path with a cwd itself — if the agent wants a
  * script in the repo, it names it absolutely (and the path still has to
  * confine).
+ *
+ * WINDOWS. Env names are case-insensitive there (`Path`, not `PATH`, is the
+ * usual spelling), the search dirs are the Windows install locations, and a
+ * bare name is tried ONLY with the PATHEXT extensions — never bare: npm puts
+ * an extensionless POSIX shell script (`npx`) beside `npx.cmd`, and spawning
+ * that fails. A name that already carries a PATHEXT extension (`git.exe`) is
+ * tried as given. Candidates are joined with `\`. An absolute command in
+ * bridge form (`/c/tools/x.exe`, `platform-paths.ts`) is returned native.
  */
+import { bridgeToWindowsPath } from './platform-paths.js';
+
 export interface CommandResolverDeps {
   readonly platform: NodeJS.Platform | string;
   /** Reads PATH and (on Windows) PATHEXT. */
@@ -24,18 +34,37 @@ export interface CommandResolverDeps {
   readonly listDir: (path: string) => readonly string[];
 }
 
+const isWindows = (deps: CommandResolverDeps): boolean => deps.platform === 'win32';
+
+/** An env var by name — case-insensitively on Windows, where `Path` and `PATH` are one variable. */
+function envValue(deps: CommandResolverDeps, name: string): string | undefined {
+  const exact = deps.env[name];
+  if (exact !== undefined || !isWindows(deps)) return exact;
+  const upper = name.toUpperCase();
+  for (const [key, value] of Object.entries(deps.env)) if (key.toUpperCase() === upper && value !== undefined) return value;
+  return undefined;
+}
+
 /** Well-known install locations checked BEFORE the inherited PATH, in this order. */
 function commonDirs(deps: CommandResolverDeps): readonly string[] {
+  if (isWindows(deps)) {
+    const programFiles = envValue(deps, 'ProgramFiles') ?? 'C:\\Program Files';
+    const appData = envValue(deps, 'APPDATA');
+    const nvmSymlink = envValue(deps, 'NVM_SYMLINK'); // nvm-windows' active version
+    return [
+      `${programFiles}\\nodejs`,
+      ...(nvmSymlink ? [nvmSymlink] : []),
+      ...(appData ? [`${appData}\\npm`] : []),
+      `${programFiles}\\Git\\cmd`,
+    ];
+  }
   const home = deps.env.HOME;
-  const appData = deps.env.APPDATA;
   return [
     '/usr/local/bin',
     '/usr/bin',
     '/opt/homebrew/bin', // Apple Silicon Homebrew
     '/home/linuxbrew/.linuxbrew/bin', // Linux Homebrew
     ...(home ? [`${home}/.nvm/versions/node`, `${home}/.fnm/node-versions`] : []),
-    ...(appData ? [`${appData}\\npm`] : []),
-    'C:\\Program Files\\nodejs',
   ];
 }
 
@@ -68,13 +97,13 @@ function expandVersionManagerDirs(base: string, deps: CommandResolverDeps): stri
 
 /** The directories a bare command is searched in: well-known dirs (version managers expanded), then the inherited PATH. */
 export function enhancedPathDirs(deps: CommandResolverDeps): readonly string[] {
-  const separator = deps.platform === 'win32' ? ';' : ':';
+  const separator = isWindows(deps) ? ';' : ':';
   const expanded: string[] = [];
   for (const dir of commonDirs(deps)) {
     if (isVersionManagerRoot(dir)) expanded.push(...expandVersionManagerDirs(dir, deps));
     else expanded.push(dir);
   }
-  const inherited = (deps.env.PATH ?? '').split(separator).filter((entry) => entry.length > 0);
+  const inherited = (envValue(deps, 'PATH') ?? '').split(separator).filter((entry) => entry.length > 0);
   return [...new Set([...expanded, ...inherited])];
 }
 
@@ -88,13 +117,18 @@ export function enhancedPath(deps: CommandResolverDeps): string {
  * resolved to an executable file (the runner reports 127, never guesses).
  */
 export function resolveCommand(command: string, deps: CommandResolverDeps): string | null {
-  const isAbsolute = command.startsWith('/') || /^[A-Za-z]:[\\/]/.test(command);
-  if (isAbsolute) return command;
+  if (isWindows(deps)) {
+    if (/^[A-Za-z]:[\\/]/.test(command)) return command;
+    if (command.startsWith('/')) return bridgeToWindowsPath(command);
+  } else if (command.startsWith('/')) {
+    return command;
+  }
   if (command.includes('/') || command.includes('\\')) return null;
-  const suffixes = deps.platform === 'win32' ? windowsExtensions(deps) : [''];
+  const suffixes = isWindows(deps) ? windowsSuffixes(command, deps) : [''];
+  const join = isWindows(deps) ? '\\' : '/';
   for (const dir of enhancedPathDirs(deps)) {
     for (const suffix of suffixes) {
-      const candidate = `${dir}/${command}${suffix}`;
+      const candidate = `${dir.endsWith(join) ? dir.slice(0, -1) : dir}${join}${command}${suffix}`;
       try {
         if (deps.isExecutableFile(candidate)) return candidate;
       } catch {
@@ -105,9 +139,45 @@ export function resolveCommand(command: string, deps: CommandResolverDeps): stri
   return null;
 }
 
-/** Extensions a bare Windows command may carry, from PATHEXT (a `node` request must find `node.exe`); a sensible default set when PATHEXT is unset. Always includes the empty suffix so an explicit `foo.exe` still matches. */
-function windowsExtensions(deps: CommandResolverDeps): string[] {
-  const fromEnv = (deps.env.PATHEXT ?? '').split(';').map((ext) => ext.trim()).filter((ext) => ext.length > 0);
+/** The PATHEXT extensions, dotted and upper-cased; a sensible default set when PATHEXT is unset. */
+export function windowsExecutableExtensions(env: Readonly<Record<string, string | undefined>>): string[] {
+  const raw = envValue({ platform: 'win32', env, isExecutableFile: () => false, isDirectory: () => false, listDir: () => [] }, 'PATHEXT') ?? '';
+  const fromEnv = raw.split(';').map((ext) => ext.trim()).filter((ext) => ext.length > 0 && ext !== '.');
   const exts = fromEnv.length > 0 ? fromEnv : ['.COM', '.EXE', '.BAT', '.CMD'];
-  return ['', ...exts.map((ext) => (ext.startsWith('.') ? ext : `.${ext}`)), ...exts.map((ext) => (ext.startsWith('.') ? ext : `.${ext}`).toLowerCase())];
+  return [...new Set(exts.map((ext) => (ext.startsWith('.') ? ext : `.${ext}`).toUpperCase()))];
+}
+
+/**
+ * The suffixes a Windows command is tried with: as given when it already
+ * ends in a PATHEXT extension (`git.exe`), otherwise each PATHEXT extension
+ * and NEVER the bare name (see the module comment). The filesystem is
+ * case-insensitive, so one spelling per extension is enough.
+ */
+function windowsSuffixes(command: string, deps: CommandResolverDeps): string[] {
+  const exts = windowsExecutableExtensions(deps.env);
+  const upper = command.toUpperCase();
+  if (exts.some((ext) => upper.endsWith(ext))) return [''];
+  return exts.map((ext) => ext.toLowerCase());
+}
+
+/**
+ * Programs that run whatever script they are handed — so approving one is
+ * approving every script it will ever be given. The approval matcher in the
+ * core recognises the POSIX shells by bare name (`sh`, `bash`, …) and keys a
+ * `sh -c` on the commands inside it; it cannot recognise `cmd.exe`,
+ * `powershell.exe`, `pwsh.exe`, the script hosts, or a shell named with an
+ * extension or a Windows path (`C:\Program Files\Git\bin\bash.exe`).
+ */
+const WINDOWS_SCRIPT_HOSTS = new Set(['cmd', 'powershell', 'powershell_ise', 'pwsh', 'wsl', 'wscript', 'cscript', 'mshta', 'rundll32', 'sh', 'bash', 'zsh', 'dash', 'ksh']);
+
+/**
+ * Windows: whether `program` (a name or a resolved path, either separator,
+ * any case, with or without an extension) is a shell or script host. The
+ * daemon then gives it NO durable-approval subject, so every such request
+ * is asked about — never covered by an earlier "always allow".
+ */
+export function isWindowsScriptHost(program: string): boolean {
+  const base = program.slice(Math.max(program.lastIndexOf('/'), program.lastIndexOf('\\')) + 1).toLowerCase();
+  const stem = base.replace(/\.(exe|com|bat|cmd)$/, '');
+  return WINDOWS_SCRIPT_HOSTS.has(stem);
 }

@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { chmodSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir, userInfo } from 'node:os';
 import { join } from 'node:path';
-import { defaultPolicyPath, describePolicyRefusal, loadMachinePolicy, openPolicyFile, type OpenedPolicyFile, type PolicyLoaderDeps } from '../policy.js';
+import { defaultPolicyPath, describePolicyRefusal, describePolicyWarnings, loadMachinePolicy, openPolicyFile, parseMachinePolicyText, type OpenedPolicyFile, type PolicyLoaderDeps } from '../policy.js';
 
 const VALID = {
   mode: 'allowlist',
@@ -30,6 +30,7 @@ function deps(overrides: Overrides = {}): PolicyLoaderDeps {
   return {
     path: '/home/me/.pagespace/env-policy.json',
     uid: UID,
+    platform: 'linux',
     open: (): OpenedPolicyFile | null => {
       const stat = typeof statValue === 'function' ? statValue() : statValue;
       if (stat === null) return null;
@@ -151,5 +152,54 @@ describe('openPolicyFile — the production adapter reads owner, mode AND conten
 
   it('cleanup', () => {
     rmSync(dir, { recursive: true, force: true });
+  });
+});
+
+describe('policy loader on Windows (F): trust by LOCATION (inside the profile), native roots translated', () => {
+  const HOME_WIN = 'C:\\Users\\me';
+  /** A Windows stat: no owner (uid 0), mode 0666 for any writable file — the POSIX rules would refuse every file. */
+  const winDeps = (content: unknown, path = `${HOME_WIN}\\.pagespace\\env-policy.json`): PolicyLoaderDeps => ({
+    path,
+    uid: -1,
+    platform: 'win32',
+    homedir: HOME_WIN,
+    open: () => ({ uid: 0, mode: 0o100666, content: typeof content === 'string' ? content : JSON.stringify(content) }),
+  });
+
+  it('trusts a file inside the profile despite uid 0 / mode 0666, and translates native roots to bridge form', () => {
+    const loaded = loadMachinePolicy(winDeps({ ...VALID, roots: ['C:\\Users\\me\\proj', 'd:/work'] }));
+    expect(loaded.reason).toBeNull();
+    expect(loaded.policy?.roots).toEqual(['/c/Users/me/proj', '/d/work']);
+  });
+
+  it('the profile check is case-insensitive and on a separator boundary', () => {
+    expect(loadMachinePolicy(winDeps(VALID, 'c:\\users\\ME\\.pagespace\\env-policy.json')).reason).toBeNull();
+    expect(loadMachinePolicy(winDeps(VALID, 'C:\\Users\\me2\\env-policy.json')).reason).toBe('outside_profile');
+  });
+
+  it('refuses a file OUTSIDE the profile (outside_profile → deny-all), and says where to keep it', () => {
+    const loaded = loadMachinePolicy(winDeps(VALID, 'D:\\shared\\env-policy.json'));
+    expect(loaded).toMatchObject({ policy: null, reason: 'outside_profile' });
+    expect(describePolicyRefusal('outside_profile', 'D:\\shared\\env-policy.json')).toMatch(/outside your user profile/);
+  });
+
+  it.each([
+    ['a whole drive', 'C:\\'],
+    ['a UNC share', '\\\\server\\share'],
+    ['a drive-relative root', 'C:proj'],
+    ['a stream', 'C:\\proj:x'],
+    ['a relative root', 'proj'],
+  ])('refuses the WHOLE policy when a root is %s', (_why, root) => {
+    expect(loadMachinePolicy(winDeps({ ...VALID, roots: ['C:\\Users\\me\\proj', root] }))).toMatchObject({ policy: null, reason: 'invalid_schema' });
+  });
+
+  it('parseMachinePolicyText translates the same way (what enroll checks its scaffold with)', () => {
+    expect(parseMachinePolicyText(JSON.stringify({ ...VALID, roots: ['C:\\Users\\me\\proj'] }), 'win32')?.roots).toEqual(['/c/Users/me/proj']);
+    expect(parseMachinePolicyText(JSON.stringify({ ...VALID, roots: ['C:\\Users\\me\\proj'] }), 'linux')).toBeNull();
+  });
+
+  it('the home-directory warning compares bridge-form roots with a bridge-form home', () => {
+    const policy = loadMachinePolicy(winDeps({ ...VALID, roots: ['C:\\Users\\me'] })).policy!;
+    expect(describePolicyWarnings(policy, { homedir: HOME_WIN }, 'win32').map((w) => w.code)).toContain('root_is_home');
   });
 });

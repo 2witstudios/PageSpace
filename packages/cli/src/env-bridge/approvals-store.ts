@@ -18,8 +18,9 @@
  * `__tests__/invariants.test.ts`.
  *
  * Trust rules are the policy file's, through the SAME one-descriptor adapter
- * (`openPolicyFile`, CWE-367): owned by the daemon's uid, not writable by
- * group or world, opened with `O_NOFOLLOW`. A file that fails any check, or
+ * (`openPolicyFile`, CWE-367, and `untrustedFileReason`): owned by the
+ * daemon's uid, not writable by group or world, opened with `O_NOFOLLOW` —
+ * on Windows, inside the user's profile. A file that fails any check, or
  * whose contents the strict parser refuses, contributes NOTHING — never a
  * partial list — and is never overwritten by this daemon. The file is
  * re-read at every decision, so an out-of-band edit, chmod or delete takes
@@ -32,18 +33,13 @@
 import { mkdir, rename, unlink, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { APPROVALS_FILE_VERSION, approvalExpiry, isDurableScope, parseApprovalsFile, type ApprovalScope, type DurableApproval, type GrantOp } from './lib-core.js';
-import type { OpenedPolicyFile, PolicyLoadReason } from './policy.js';
+import { untrustedFileReason, type FileTrustContext, type OpenedPolicyFile, type PolicyLoadReason } from './policy.js';
 
 export const APPROVALS_FILE_NAME = 'env-approvals.json';
 export const APPROVALS_PATH_ENV_VAR = 'PAGESPACE_ENV_APPROVALS';
 
-/** Group or world write bits — the same mask the policy loader uses. */
-const WRITABLE_BY_OTHERS_MASK = 0o022;
-
-export interface ApprovalsStoreDeps {
+export interface ApprovalsStoreDeps extends FileTrustContext {
   readonly path: string;
-  /** The uid the daemon runs as; the file must be owned by it. */
-  readonly uid: number;
   /** ONE open: fstat identity and content together; `null` when missing; throws ⇒ unreadable. */
   readonly open: (path: string) => OpenedPolicyFile | null;
   /** Atomic 0600 write (production: `writeApprovalsFile`). */
@@ -112,8 +108,8 @@ export function createApprovalsStore(deps: ApprovalsStoreDeps): ApprovalsStore {
       return { approvals: [], reason: 'unreadable' };
     }
     if (opened === null) return { approvals: [], reason: 'missing' };
-    if (opened.uid !== deps.uid) return { approvals: [], reason: 'wrong_owner' };
-    if ((opened.mode & WRITABLE_BY_OTHERS_MASK) !== 0) return { approvals: [], reason: 'writable_by_others' };
+    const untrusted = untrustedFileReason(opened, deps.path, deps);
+    if (untrusted !== null) return { approvals: [], reason: untrusted };
     let parsed: unknown;
     try {
       parsed = JSON.parse(opened.content);

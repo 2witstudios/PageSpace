@@ -89,14 +89,12 @@ export function LocalEnvEnrollmentPanel({
         “{envName}” is a local environment: sessions in it run on {machineLabel}, not in a cloud sandbox. On that
         computer, install the PageSpace CLI if you have not (<code className="text-xs">npm install -g @pagespace/cli</code>), then run:
       </p>
-      {/* Said BEFORE the commands, because the first one succeeds anywhere: on
-          Windows `env enroll` would pin this environment to a machine that
-          `env connect` refuses (t08 gated the daemon to POSIX), and an enrolled
-          environment can never be issued another code. */}
+      {/* Said BEFORE the commands: which machines can run them, and that the
+          folder they run in becomes the environment's root. */}
       <p className="text-xs text-muted-foreground">
-        <span className="font-medium text-foreground">macOS and Linux only.</span> The bridge daemon does not run on
-        Windows. Do not enrol from a Windows machine: enrolling would tie this environment to a computer that cannot
-        connect, and it could not then be moved to another one.
+        <span className="font-medium text-foreground">macOS, Linux and Windows.</span> On Windows, run the commands in
+        PowerShell or Command Prompt. Run them from the project folder sessions should work in: on a computer with no
+        environment policy yet, enrolling makes that folder the root.
       </p>
 
       <div className="space-y-1.5">

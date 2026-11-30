@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { enhancedPathDirs, resolveCommand, type CommandResolverDeps } from '../command-resolver.js';
+import { enhancedPathDirs, isWindowsScriptHost, resolveCommand, type CommandResolverDeps } from '../command-resolver.js';
 
 function deps(files: Record<string, 'x' | 'f' | 'd'>, overrides: Partial<CommandResolverDeps> = {}): CommandResolverDeps {
   return {
@@ -51,12 +51,54 @@ describe('command-resolver (lifted from apps/desktop command-resolver.ts; fs-onl
     expect(dirs[dirs.length - 1]).toBe('/custom/bin');
   });
 
-  it('F (win32): a bare name is probed with PATHEXT extensions (node → node.exe), default extensions when PATHEXT is unset', () => {
-    const win = deps({ 'C:\\Program Files\\nodejs/node.exe': 'x' }, { platform: 'win32', env: { PATH: 'C:\\tools', PATHEXT: '.COM;.EXE;.BAT' } });
-    expect(resolveCommand('node', win)).toBe('C:\\Program Files\\nodejs/node.exe');
-    const noPathext = deps({ 'C:\\tools/git.cmd': 'x' }, { platform: 'win32', env: { PATH: 'C:\\tools' } });
-    expect(resolveCommand('git', noPathext)).toBe('C:\\tools/git.cmd');
-    expect(resolveCommand('node', deps({ '/usr/local/bin/node.exe': 'x' }))).toBeNull();
+  describe('F (win32)', () => {
+    const win = (files: Record<string, 'x' | 'f' | 'd'>, env: Record<string, string> = {}) => deps(files, { platform: 'win32', env: { Path: 'C:\\tools', ProgramFiles: 'C:\\Program Files', ...env } });
+
+    it('a bare name is probed with PATHEXT extensions (node → node.exe), joined with \\, Program Files\\nodejs first', () => {
+      expect(resolveCommand('node', win({ 'C:\\Program Files\\nodejs\\node.exe': 'x' }, { PATHEXT: '.COM;.EXE;.BAT' }))).toBe('C:\\Program Files\\nodejs\\node.exe');
+    });
+
+    it('default extensions when PATHEXT is unset, and the inherited Path is read case-insensitively', () => {
+      expect(resolveCommand('git', win({ 'C:\\tools\\git.cmd': 'x' }))).toBe('C:\\tools\\git.cmd');
+    });
+
+    it('NEVER matches the extensionless file: npm ships a POSIX `npx` script beside `npx.cmd`', () => {
+      const d = win({ 'C:\\Program Files\\nodejs\\npx': 'x', 'C:\\Program Files\\nodejs\\npx.cmd': 'x' });
+      expect(resolveCommand('npx', d)).toBe('C:\\Program Files\\nodejs\\npx.cmd');
+      expect(resolveCommand('npx', win({ 'C:\\Program Files\\nodejs\\npx': 'x' }))).toBeNull();
+    });
+
+    it('a name that already carries a PATHEXT extension is tried as given', () => {
+      expect(resolveCommand('git.exe', win({ 'C:\\tools\\git.exe': 'x' }))).toBe('C:\\tools\\git.exe');
+    });
+
+    it('PATHEXT order wins within a directory (.EXE before .CMD)', () => {
+      expect(resolveCommand('tool', win({ 'C:\\tools\\tool.cmd': 'x', 'C:\\tools\\tool.exe': 'x' }))).toBe('C:\\tools\\tool.exe');
+    });
+
+    it('an absolute native command is returned as given; a bridge-form one (/c/…) is returned native; an untranslatable one is null', () => {
+      expect(resolveCommand('C:\\tools\\x.exe', win({}))).toBe('C:\\tools\\x.exe');
+      expect(resolveCommand('/c/tools/x.exe', win({}))).toBe('C:\\tools\\x.exe');
+      expect(resolveCommand('/usr/bin/env', win({}))).toBeNull();
+    });
+
+    it('the enhanced PATH uses `;` and includes APPDATA\\npm and NVM_SYMLINK', () => {
+      const dirs = enhancedPathDirs(win({}, { APPDATA: 'C:\\Users\\me\\AppData\\Roaming', NVM_SYMLINK: 'C:\\nvm4w\\nodejs' }));
+      expect(dirs).toEqual(['C:\\Program Files\\nodejs', 'C:\\nvm4w\\nodejs', 'C:\\Users\\me\\AppData\\Roaming\\npm', 'C:\\Program Files\\Git\\cmd', 'C:\\tools']);
+    });
+
+    it('isWindowsScriptHost: shells and script hosts by any spelling (case, extension, either separator) — never an ordinary program', () => {
+      for (const host of ['C:\\Windows\\System32\\cmd.exe', 'CMD.EXE', 'powershell', 'C:/Program Files/PowerShell/7/pwsh.exe', 'C:\\Program Files\\Git\\bin\\bash.exe', 'sh.exe', 'wscript.exe', 'mshta.exe']) {
+        expect(isWindowsScriptHost(host)).toBe(true);
+      }
+      for (const program of ['C:\\Program Files\\nodejs\\node.exe', 'C:\\tools\\git.exe', 'npx.cmd', 'bashful.exe', 'cmdlet-runner.exe']) {
+        expect(isWindowsScriptHost(program)).toBe(false);
+      }
+    });
+
+    it('on POSIX a .exe is never guessed', () => {
+      expect(resolveCommand('node', deps({ '/usr/local/bin/node.exe': 'x' }))).toBeNull();
+    });
   });
 
   it('given a listDir that throws, should skip that dir rather than fail the resolution', () => {

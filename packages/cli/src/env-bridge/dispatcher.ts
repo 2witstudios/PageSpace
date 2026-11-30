@@ -95,6 +95,14 @@ export interface DispatcherDeps {
   readonly policy: () => MachinePolicy | null;
   readonly probe: PathProbe;
   /**
+   * Windows only (`platform-paths.ts`): the wire's cwd and paths into the
+   * bridge form the core and the probe speak — `C:\proj\a.ts` and
+   * `src\a.ts` become `/c/proj/a.ts` and `src/a.ts`, so the core's own `..`
+   * check sees every segment. `null` = a path Windows would reinterpret (a
+   * stream, a device, UNC). Omitted on POSIX: the wire form IS the form.
+   */
+  readonly toBridgePath?: (path: string) => string | null;
+  /**
    * The mode an existing file already has (`path-probe.ts`, `createStatMode`).
    * `decideExecution` calls it only for an `fs_write` that names no mode, and
    * only on a confined path, to answer "will this file be executable after the
@@ -174,6 +182,24 @@ function freezeRequest(request: NormalizedRequest): NormalizedRequest {
 }
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
+/**
+ * What an untranslatable path becomes: a NUL-bearing string the core's own
+ * `confinePath` refuses (`malformed` → `cwd_denied` / `path_denied`). The
+ * deny therefore lands at its FIXED place in the deny order — after the
+ * policy gates, like any other unconfinable path — instead of ahead of them.
+ */
+const UNTRANSLATABLE_PATH = '\0untranslatable';
+
+/** The request with its cwd and paths in bridge form; anything that is not a non-empty string is left for the core's shape check. */
+function toBridgeRequest(request: DecideExecutionInput['request'], toBridge: (path: string) => string | null): DecideExecutionInput['request'] {
+  const translate = <T,>(path: T): T | string => (typeof path === 'string' && path.length > 0 ? (toBridge(path) ?? UNTRANSLATABLE_PATH) : path);
+  return {
+    ...request,
+    ...(request.cwd !== undefined && { cwd: translate(request.cwd) }),
+    ...(Array.isArray(request.paths) && { paths: request.paths.map(translate) }),
+  };
+}
 
 /**
  * The fail-closed stand-ins for a daemon with no owner-approval gate wired.
@@ -257,7 +283,7 @@ export function createDispatcher(deps: DispatcherDeps): Dispatcher {
     let allowVerdict = 'allow';
     const decideInput: DecideExecutionInput = {
       grant,
-      request: executionRequest,
+      request: deps.toBridgePath === undefined ? executionRequest : toBridgeRequest(executionRequest, deps.toBridgePath),
       machinePolicy: deps.policy(),
       serverPolicy: SERVER_POLICY_CARRIED_BY_SIGNATURE,
       capabilities: DAEMON_CAPABILITIES,

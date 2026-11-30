@@ -28,6 +28,7 @@ function harness(fs: Fs = { content: null, stat: { uid: UID, mode: 0o100600 } },
   const deps: ApprovalsStoreDeps = {
     path: PATH,
     uid: UID,
+    platform: 'linux',
     open: (): OpenedPolicyFile | null => {
       if (fs.openError) throw fs.openError;
       if (fs.content === null) return null;
