@@ -623,6 +623,12 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
       if (!(await retire(stored))) await deps.accounts.markRevoked({ id: stored.id, at: deps.now() });
       return { ok: false, reason: 'key_rejected' };
     }
+    // Exclusion lost during the check (the key check is a network call): a removal may have run meanwhile, so the new
+    // key does not stay active. It is revoked, and the person saves again.
+    if (lockLost?.aborted) {
+      await deps.accounts.markRevoked({ id: stored.id, at: deps.now() });
+      return { ok: false, reason: 'conflict' };
+    }
     // A previous key that could not be revoked stays active, so the next save or removal retries it; the result
     // says so rather than reporting a clean replacement.
     let allRetired = true;

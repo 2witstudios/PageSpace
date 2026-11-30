@@ -42,18 +42,9 @@ import { getBackendProvider } from './provider-backend';
 
 export type ModelKeySource = 'managed' | 'user_key';
 
-export type ModelKeyDecision =
-  | { readonly source: 'user_key' }
-  /**
-   * `byokActive`: whether the person has their own key switched on — then a managed call in a conversation is marked
-   * (I10), since that conversation could otherwise move to their key later. Absent when the decision did not read it.
-   */
-  | { readonly source: 'managed'; readonly byokActive?: boolean }
-  | { readonly source: 'refused'; readonly reason: 'byok_unavailable' };
+export type ModelKeyDecision = { readonly source: ModelKeySource } | { readonly source: 'refused'; readonly reason: 'byok_unavailable' };
 
 const MANAGED: ModelKeyDecision = Object.freeze({ source: 'managed' });
-const MANAGED_NO_OWN_KEY: ModelKeyDecision = Object.freeze({ source: 'managed', byokActive: false });
-const MANAGED_OWN_KEY: ModelKeyDecision = Object.freeze({ source: 'managed', byokActive: true });
 const REFUSED: ModelKeyDecision = Object.freeze({ source: 'refused', reason: 'byok_unavailable' });
 
 export type ModelKeyFacts = {
@@ -74,9 +65,9 @@ export type ModelKeyFacts = {
 };
 
 export function decideModelKeySource(facts: ModelKeyFacts): ModelKeyDecision {
-  if (facts.onPrem) return MANAGED_NO_OWN_KEY;
-  if (facts.flagEnabled === false || !facts.hasModelKey) return MANAGED_NO_OWN_KEY;
-  if (facts.backend !== 'openrouter' || facts.orgGoverned || facts.fundedByAnother || facts.conversationOnManagedKey) return MANAGED_OWN_KEY;
+  if (facts.onPrem || facts.backend !== 'openrouter') return MANAGED;
+  if (facts.flagEnabled === false || !facts.hasModelKey) return MANAGED;
+  if (facts.orgGoverned || facts.fundedByAnother || facts.conversationOnManagedKey) return MANAGED;
   if (facts.flagEnabled === null || !facts.planeConfigured) return REFUSED;
   return { source: 'user_key' };
 }
@@ -112,9 +103,8 @@ async function hasActiveModelKey(userId: string): Promise<boolean> {
 }
 
 /**
- * Whether a conversation ever ran on PageSpace's key (I10): marked before its managed call ran (written by the
- * provider factory for a person with their own key switched on), or — for a conversation older than the mark, or a
- * person who had no key then — a managed call in its usage log.
+ * Whether a conversation ever ran on PageSpace's key (I10): marked before its managed call ran (the provider factory
+ * marks every one), or — for a conversation older than the mark — a managed call in its usage log.
  */
 export async function conversationRanOnManagedKey(conversationId: string | null | undefined): Promise<boolean> {
   if (typeof conversationId !== 'string' || conversationId.length === 0) return false;
@@ -134,22 +124,15 @@ export async function conversationRanOnManagedKey(conversationId: string | null 
 
 /**
  * Mark a conversation as having run on PageSpace's key, BEFORE that call runs, so the mark is durable before any
- * content it protects is saved (a side question, a later turn, a compaction read it). Only for a person with their
- * own key switched on: nobody else's conversation can move to a personal key. `byokActive` from the decision spares
- * the lookup; absent, it is read here. A failed write is logged, and the call still runs: the usage log remains the
- * record, so only a failure of both would leave the conversation unmarked.
+ * content it protects is saved (a side question, a later turn, a compaction read it). Every managed call that names a
+ * conversation marks it, whoever makes it: a conversation is shared (a page agent's thread, a session worker), so
+ * another person's managed turn in it must keep it off a personal key too. A failed write is logged, and the call
+ * still runs: the usage log remains the record, so only a failure of both would leave the conversation unmarked.
  */
-export async function markManagedConversation(input: {
-  readonly userId: string;
-  readonly conversationId: string | null | undefined;
-  readonly byokActive?: boolean;
-}): Promise<void> {
-  const { userId, conversationId } = input;
-  if (typeof conversationId !== 'string' || conversationId.length === 0 || input.byokActive === false) return;
+export async function markManagedConversation(conversationId: string | null | undefined): Promise<void> {
+  if (typeof conversationId !== 'string' || conversationId.length === 0) return;
   try {
-    const active = input.byokActive ?? ((await readFlag(userId)) !== false && (await hasActiveModelKey(userId)));
-    if (!active) return;
-    await db.insert(modelKeyManagedConversations).values({ conversationId, userId }).onConflictDoNothing();
+    await db.insert(modelKeyManagedConversations).values({ conversationId }).onConflictDoNothing();
   } catch (error) {
     loggers.ai.warn('BYOK: could not mark a conversation as run on PageSpace\'s key', { conversationId, error: error instanceof Error ? error.message : String(error) });
   }
@@ -159,12 +142,9 @@ export async function markManagedConversation(input: {
 export async function resolveModelKeySource(scope: ModelKeyCallScope): Promise<ModelKeyDecision> {
   const onPrem = isOnPrem();
   const backend = getBackendProvider(scope.provider);
-  if (onPrem) return MANAGED_NO_OWN_KEY;
-  // Not OpenRouter: never the person's key, and not worth a read to learn whether they have one (`markManagedConversation`
-  // reads it when it matters).
-  if (backend !== 'openrouter') return MANAGED;
+  if (onPrem || backend !== 'openrouter') return MANAGED;
   const flagEnabled = await readFlag(scope.userId);
-  if (flagEnabled === false) return MANAGED_NO_OWN_KEY;
+  if (flagEnabled === false) return MANAGED;
   let hasModelKey: boolean;
   try {
     hasModelKey = await hasActiveModelKey(scope.userId);
@@ -174,7 +154,7 @@ export async function resolveModelKeySource(scope: ModelKeyCallScope): Promise<M
     if (flagEnabled === null) return MANAGED;
     throw error;
   }
-  if (!hasModelKey) return MANAGED_NO_OWN_KEY;
+  if (!hasModelKey) return MANAGED;
 
   const driveIds = uniqueIds([scope.driveId, ...(scope.contentDriveIds ?? [])]);
   const driveRows = driveIds.length === 0 ? [] : await db.select({ id: drives.id, orgId: drives.orgId, ownerId: drives.ownerId }).from(drives).where(inArray(drives.id, driveIds));

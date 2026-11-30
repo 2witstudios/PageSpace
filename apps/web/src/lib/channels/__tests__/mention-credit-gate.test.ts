@@ -16,7 +16,7 @@ vi.mock('@pagespace/db/schema/auth', () => ({ users: { id: 'id', subscriptionTie
 vi.mock('@pagespace/lib/billing/credit-gate', () => ({ canConsumeAI: mockCanConsumeAI }));
 vi.mock('@pagespace/lib/billing/credit-consume', () => ({ releaseHold: mockReleaseHold }));
 vi.mock('@pagespace/lib/billing/credit-pricing', () => ({ MAX_CHAT_INFLIGHT: 3 }));
-vi.mock('@/lib/ai/core/model-key-source', () => ({ resolveModelKeySource: mockResolveModelKeySource }));
+vi.mock('@/lib/ai/core/model-key-source', () => ({ resolveModelKeySource: mockResolveModelKeySource, markManagedConversation: vi.fn(async () => undefined) }));
 vi.mock('@pagespace/lib/services/drive-agent-service', () => ({ getAgentContextDrives: mockGetAgentContextDrives }));
 
 import { acquireMentionCreditHold } from '../mention-credit-gate';
@@ -76,7 +76,7 @@ describe('acquireMentionCreditHold', () => {
 
   it('BYOK (ADR 0009) decides the reply\'s key on its whole content scope (the agent\'s drive and its context drives) and reports the key it gated for', async () => {
     mockGetAgentContextDrives.mockResolvedValue([{ driveId: 'drive-org-context', driveName: 'Org', drivePrompt: 'x' }]);
-    mockResolveModelKeySource.mockResolvedValue({ source: 'managed', byokActive: true });
+    mockResolveModelKeySource.mockResolvedValue({ source: 'managed' });
     mockCanConsumeAI.mockResolvedValue({ allowed: true, reason: 'ok', holdId: 'hold-1', walletId: 'w-product' });
 
     const hold = await acquireMentionCreditHold({ userId: 'user-marcus', driveId: 'drive-product', keyScope: { provider: 'openai', agentId: 'agent-1', agentDriveId: 'drive-agent', conversationId: 'conv-1' } });

@@ -65,7 +65,7 @@ vi.mock('@/lib/ai/core/ai-providers-config', () => ({
   resolveProviderModel: (provider: string, model: string) => ({ provider, model }),
 }));
 // BYOK (ADR 0009): PageSpace's key unless a test says the person may run on their own.
-vi.mock('@/lib/ai/core/model-key-source', () => ({ resolveModelKeySource: vi.fn().mockResolvedValue({ source: 'managed' }) }));
+vi.mock('@/lib/ai/core/model-key-source', () => ({ resolveModelKeySource: vi.fn().mockResolvedValue({ source: 'managed' }), markManagedConversation: vi.fn(async () => undefined) }));
 vi.mock('@/lib/ai/core/timestamp-utils', () => ({
   buildTimestampSystemPrompt: vi.fn().mockReturnValue(''),
   getUserTimeOfDay: vi.fn().mockReturnValue('morning'),

@@ -57,6 +57,7 @@ function harness() {
   /** The held lock's loss signal, and whether the next put loses it (its connection dies mid-store). */
   let heldLock: AbortController | null = null;
   let loseLockOnPut = false;
+  let loseLockOnCheck = false;
   /** How the next put fails, if it does: `definite` stored nothing, `uncertain` may have. */
   let putFailure: 'definite' | 'uncertain' | null = null;
   const revoked: string[] = [];
@@ -141,8 +142,11 @@ function harness() {
       return { ok: true } as never;
     },
     usage: async () => ({ ok: false, reason: 'plane_unavailable' }),
-    // The key check: unreachable unless a test sets OpenRouter's answer.
-    inferStream: async () => (keyCheckStatus === null ? { ok: false, reason: 'plane_unavailable' } : { ok: true, response: new Response(null, { status: keyCheckStatus }) }),
+    // The key check: unreachable unless a test sets OpenRouter's answer. It may lose the lock, as a long call can.
+    inferStream: async () => {
+      if (loseLockOnCheck) heldLock?.abort(new Error('lock connection died'));
+      return keyCheckStatus === null ? { ok: false, reason: 'plane_unavailable' } : { ok: true, response: new Response(null, { status: keyCheckStatus }) };
+    },
   } satisfies Partial<PlaneClient>;
 
   const lockAccount: AccountAuthorityDeps['lockAccount'] = async (key, fn) => {
@@ -187,6 +191,9 @@ function harness() {
     },
     loseLockOnNextPut: () => {
       loseLockOnPut = true;
+    },
+    loseLockOnKeyCheck: () => {
+      loseLockOnCheck = true;
     },
     failPuts: (how: 'definite' | 'uncertain') => {
       putFailure = how;
@@ -253,6 +260,14 @@ describe('setModelKey / removeModelKey', () => {
   it('given the lock lost while the key was being stored (a removal may have run since), should never activate the key', async () => {
     const h = harness();
     h.loseLockOnNextPut();
+    const saved = await h.authority.setModelKey({ actor, apiKey: keyA });
+    expect({ saved, active: h.active() }).toEqual({ saved: { ok: false, reason: 'conflict' }, active: [] });
+  });
+
+  it('given the lock lost during the key check, should not leave the new key active', async () => {
+    const h = harness();
+    h.setKeyCheckStatus(200);
+    h.loseLockOnKeyCheck();
     const saved = await h.authority.setModelKey({ actor, apiKey: keyA });
     expect({ saved, active: h.active() }).toEqual({ saved: { ok: false, reason: 'conflict' }, active: [] });
   });

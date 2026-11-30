@@ -47,15 +47,15 @@ describe('decideModelKeySource', () => {
   });
 
   it('given a call an org governs (its drive or its content), should use PageSpace\'s key, never the person\'s', () => {
-    expect(decideModelKeySource({ ...base, orgGoverned: true })).toEqual({ source: 'managed', byokActive: true });
+    expect(decideModelKeySource({ ...base, orgGoverned: true })).toEqual({ source: 'managed' });
   });
 
   it('given a call in a drive someone else owns, whose wallet may pay, should use PageSpace\'s key (a key is only ever the funder\'s)', () => {
-    expect(decideModelKeySource({ ...base, fundedByAnother: true })).toEqual({ source: 'managed', byokActive: true });
+    expect(decideModelKeySource({ ...base, fundedByAnother: true })).toEqual({ source: 'managed' });
   });
 
   it('given a conversation that already ran on PageSpace\'s key, should stay there: its history may hold an org\'s content', () => {
-    expect(decideModelKeySource({ ...base, conversationOnManagedKey: true })).toEqual({ source: 'managed', byokActive: true });
+    expect(decideModelKeySource({ ...base, conversationOnManagedKey: true })).toEqual({ source: 'managed' });
   });
 
   it('given a call that would use the person\'s key but no credential plane, should refuse rather than run on PageSpace\'s key', () => {
@@ -107,16 +107,16 @@ describe('resolveModelKeySource', () => {
 
   it('given a call in a personal drive another person owns, should use PageSpace\'s key', async () => {
     readsReturn({ drives: [{ id: 'd1', orgId: null, ownerId: 'u2' }] });
-    expect(await resolveModelKeySource({ userId: 'u1', provider: 'openrouter', driveId: 'd1' })).toEqual({ source: 'managed', byokActive: true });
+    expect(await resolveModelKeySource({ userId: 'u1', provider: 'openrouter', driveId: 'd1' })).toEqual({ source: 'managed' });
   });
 
   it('given a content drive an org owns, should use PageSpace\'s key whoever owns the call\'s drive', async () => {
     readsReturn({ drives: [{ id: 'd1', orgId: null, ownerId: 'u1' }, { id: 'org-drive', orgId: 'org1', ownerId: 'u3' }] });
-    expect(await resolveModelKeySource({ userId: 'u1', provider: 'openrouter', driveId: 'd1', contentDriveIds: ['org-drive'] })).toEqual({ source: 'managed', byokActive: true });
+    expect(await resolveModelKeySource({ userId: 'u1', provider: 'openrouter', driveId: 'd1', contentDriveIds: ['org-drive'] })).toEqual({ source: 'managed' });
   });
 
   it('given org-derived content (memory distilled from an org), should use PageSpace\'s key', async () => {
-    expect(await resolveModelKeySource({ userId: 'u1', provider: 'openrouter', driveId: null, contentOrgIds: ['org1'] })).toEqual({ source: 'managed', byokActive: true });
+    expect(await resolveModelKeySource({ userId: 'u1', provider: 'openrouter', driveId: null, contentOrgIds: ['org1'] })).toEqual({ source: 'managed' });
   });
 
   it('given a conversation with a call on PageSpace\'s key, should keep it there; with none, should use the person\'s key', async () => {
@@ -159,24 +159,21 @@ describe('markManagedConversation', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockInsert.mockReturnValue({ values });
-    mockIsFeatureEnabled.mockResolvedValue(true);
-    mockListForUser.mockResolvedValue([{ slug: 'openrouter-model-key', ownerKind: 'user', status: 'active', credentialVersion: 1 }]);
   });
 
-  it('given a person with their own key switched on, should mark the conversation before the managed call runs', async () => {
-    await markManagedConversation({ userId: 'u1', conversationId: 'c1' });
-    expect(values.mock.calls).toEqual([[{ conversationId: 'c1', userId: 'u1' }]]);
+  it('given a managed call in a conversation, should mark the conversation alone, whoever made the call', async () => {
+    await markManagedConversation('c1');
+    expect(values.mock.calls).toEqual([[{ conversationId: 'c1' }]]);
   });
 
-  it('given a decision that read no own key, or no conversation, should write nothing and read nothing', async () => {
-    await markManagedConversation({ userId: 'u1', conversationId: 'c1', byokActive: false });
-    await markManagedConversation({ userId: 'u1', conversationId: null });
-    expect([values.mock.calls.length, mockIsFeatureEnabled.mock.calls.length]).toEqual([0, 0]);
-  });
-
-  it('given the flag off for the person, should write nothing', async () => {
-    mockIsFeatureEnabled.mockResolvedValue(false);
-    await markManagedConversation({ userId: 'u1', conversationId: 'c1' });
+  it('given no conversation, should write nothing', async () => {
+    await markManagedConversation(null);
+    await markManagedConversation('');
     expect(values.mock.calls.length).toBe(0);
+  });
+
+  it('given the write failing, should not fail the call (the usage log is still its record)', async () => {
+    mockInsert.mockImplementation(() => { throw new Error('db down'); });
+    await expect(markManagedConversation('c1')).resolves.toBeUndefined();
   });
 });

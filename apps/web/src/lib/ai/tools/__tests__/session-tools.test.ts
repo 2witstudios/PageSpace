@@ -208,6 +208,14 @@ describe('list_sessions', () => {
 });
 
 describe('spawn_session', () => {
+  it('BYOK (ADR 0009) should carry the calling run\'s key to the worker, and PageSpace\'s key for a run that names none (voice)', async () => {
+    const deps = makeDeps();
+    const tools = createSessionTools(deps);
+    await run(tools.spawn_session, { name: 'worker', prompt: 'do the thing' }, contextOptions({ modelKeySource: 'user_key' }));
+    await run(tools.spawn_session, { name: 'worker', prompt: 'do the thing' }, contextOptions({ aiProvider: 'openai', aiModel: 'gpt-realtime' }));
+    expect(vi.mocked(deps.dispatch).mock.calls.map((call) => call[0].callerKeySource)).toEqual(['user_key', 'managed']);
+  });
+
   it('should create a labeled worker and dispatch its first turn one level deeper', async () => {
     const deps = makeDeps();
     const tools = createSessionTools(deps);

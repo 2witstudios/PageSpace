@@ -27,6 +27,7 @@ vi.mock('@/lib/ai/core/plan-binding', () => ({ getActivePlan: mocks.plan }));
 // BYOK (ADR 0009): whose key the call runs on — managed here.
 vi.mock('@/lib/ai/core/model-key-source', () => ({
   resolveModelKeySource: vi.fn().mockResolvedValue({ source: 'managed' }),
+  markManagedConversation: vi.fn(async () => undefined),
 }));
 
 vi.mock('@/lib/ai/core/provider-factory', () => ({ createAIProvider: mocks.provider }));

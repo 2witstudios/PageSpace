@@ -231,6 +231,7 @@ vi.mock('@pagespace/lib/billing/credit-gate', () => ({
 // BYOK (ADR 0009): whose key the turn runs on. Managed unless a test says otherwise.
 vi.mock('@/lib/ai/core/model-key-source', () => ({
   resolveModelKeySource: vi.fn().mockResolvedValue({ source: 'managed' }),
+  markManagedConversation: vi.fn(async () => undefined),
 }));
 
 vi.mock('@/lib/ai/core/provider-factory', () => ({
@@ -705,10 +706,31 @@ describe('POST /api/ai/global/[id]/messages — usage logging durability (R4)', 
       expect(response.status).toBe(200);
       expect(canConsumeAI).not.toHaveBeenCalled();
       expect(vi.mocked(resolveModelKeySource).mock.calls[0]?.[0]).toEqual({ userId: 'user-1', provider: 'openai', driveId: null, conversationId: 'conv-1' });
-      expect(vi.mocked(createAIProvider).mock.calls.at(-1)?.[2]?.keySource).toBe(ownKey);
+      expect(vi.mocked(createAIProvider).mock.calls.at(-1)?.[2]?.keySource).toEqual(ownKey);
       expect(AIMonitoring.trackUsage).toHaveBeenCalledTimes(1);
       const call = vi.mocked(AIMonitoring.trackUsage).mock.calls[0][0];
       expect({ keySource: call.keySource, holdId: call.holdId }).toEqual({ keySource: 'user_key', holdId: undefined });
+    });
+
+    it('a session worker dispatched from a run on PageSpace\'s key stays there, and its conversation is marked before anything is saved', async () => {
+      vi.mocked(resolveModelKeySource).mockResolvedValue({ source: 'user_key' });
+      const { dispatchChatTurn } = await import('@/lib/ai/chat-pipeline/handle-chat-turn');
+      const { markManagedConversation } = await import('@/lib/ai/core/model-key-source');
+      const body = { messages: [{ id: 'msg_1', role: 'user', parts: [{ type: 'text', text: 'Hello' }] }], selectedProvider: 'openai', selectedModel: 'openai/gpt-5.4-nano', conversationId: 'conv-1' };
+
+      await dispatchChatTurn({ request: makeRequest(), auth: mockAuth(), browserSessionId: 'session-1', body, surface: 'global-messages', urlConversationId: 'conv-1', callerKeySource: 'managed' });
+
+      expect([vi.mocked(resolveModelKeySource).mock.calls.length, vi.mocked(createAIProvider).mock.calls.at(-1)?.[2]?.keySource, vi.mocked(markManagedConversation).mock.calls[0]?.[0]]).toEqual([0, { source: 'managed' }, 'conv-1']);
+    });
+
+    it('a session worker dispatched from a run on the person\'s own key that would land on PageSpace\'s key is refused (409), before any provider', async () => {
+      vi.mocked(resolveModelKeySource).mockResolvedValue({ source: 'managed' });
+      const { dispatchChatTurn } = await import('@/lib/ai/chat-pipeline/handle-chat-turn');
+      const body = { messages: [{ id: 'msg_1', role: 'user', parts: [{ type: 'text', text: 'Hello' }] }], selectedProvider: 'openai', selectedModel: 'openai/gpt-5.4-nano', conversationId: 'conv-1' };
+
+      const response = await dispatchChatTurn({ request: makeRequest(), auth: mockAuth(), browserSessionId: 'session-1', body, surface: 'global-messages', urlConversationId: 'conv-1', callerKeySource: 'user_key' });
+
+      expect([response.status, ((await response.json()) as { code: string }).code, vi.mocked(createAIProvider).mock.calls.length]).toEqual([409, 'byok_key_mismatch', 0]);
     });
 
     it('a managed turn is gated and billed as managed', async () => {

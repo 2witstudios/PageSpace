@@ -2,6 +2,7 @@ import { convertToModelMessages, generateText, stepCountIs, hasToolCall, type To
 import { finishTool, FINISH_TOOL_NAME } from '@/lib/ai/tools/finish-tool';
 import { mergeToolSets } from '@/lib/ai/core/tool-utils';
 import { createId } from '@paralleldrive/cuid2';
+import { markManagedConversation } from '@/lib/ai/core/model-key-source';
 import { createAIProvider, isProviderError, type ProviderRequest } from '@/lib/ai/core/provider-factory';
 import { toolModelContext } from '@/lib/ai/core/tool-model-context';
 import { MODEL_ENTITLEMENT_MESSAGES, modelEntitlement } from '@/lib/ai/core/model-entitlement';
@@ -952,6 +953,9 @@ async function runExecution(
       }
       conversationId = plainConversationId;
     }
+    // BYOK (ADR 0009 I10): a run on PageSpace's key marks its conversation before the model runs (the factory ran
+    // before the conversation existed), so continuing it in chat never moves it to the person's own key.
+    if (providerResult.keySource !== 'user_key') await markManagedConversation(conversationId);
 
     // 7. Build execution context
     const agentActor = workflowActor(input, agent.driveId);
@@ -1073,6 +1077,7 @@ async function runExecution(
     const usage = result.totalUsage;
     await AIMonitoring.trackUsage({
       keySource: providerResult.keySource,
+      conversationId,
       // Counted as the consumer the run's gate bound: a manual Run's presser, else the creator (review #2817 P2-3).
       userId: input.creditSpend.userId ?? input.createdBy,
       provider: providerResult.provider,

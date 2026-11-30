@@ -65,7 +65,7 @@ vi.mock('@pagespace/lib/organizations/policy-reader', () => ({ getDrivePolicies,
 
 // BYOK (ADR 0009): whose key runs is decided in model-key-source (tested there); here it is PageSpace's unless a test says.
 const resolveModelKeySource = vi.hoisted(() => vi.fn(async (_scope: unknown) => ({ source: 'managed' as const })));
-const markManagedConversation = vi.hoisted(() => vi.fn(async (_input: unknown) => undefined));
+const markManagedConversation = vi.hoisted(() => vi.fn(async (_conversationId: unknown) => undefined));
 vi.mock('../model-key-source', () => ({ resolveModelKeySource, markManagedConversation }));
 vi.mock('@/lib/agent-accounts/account-authority-client', () => ({ getAccountAuthority: vi.fn(() => null) }));
 
@@ -594,10 +594,13 @@ describe('provider-factory', () => {
       await createAIProvider('user-123', { selectedProvider: 'anthropic', selectedModel: 'anthropic/claude-sonnet-4.6' }, {
         user: { currentAiProvider: 'anthropic', currentAiModel: 'anthropic/claude-sonnet-4.6' },
         driveId: null,
-        keySource: { source: 'managed', byokActive: true },
+        keySource: { source: 'managed' },
         modelCall: { conversationId: 'conv-1' },
       });
-      expect(markManagedConversation.mock.calls.at(-1)?.[0]).toEqual({ userId: 'user-123', conversationId: 'conv-1', byokActive: true });
+      // Marked first: the OpenRouter client (and so any model call) comes after the mark.
+      const markedAt = markManagedConversation.mock.invocationCallOrder.at(-1) ?? Infinity;
+      const builtAt = vi.mocked(createOpenRouter).mock.invocationCallOrder.at(-1) ?? -Infinity;
+      expect([markManagedConversation.mock.calls.at(-1)?.[0], markedAt < builtAt]).toEqual(['conv-1', true]);
     });
 
     it('given content that only the key decision counts, should decide on it with the conversation, without POL-8 judging it', async () => {

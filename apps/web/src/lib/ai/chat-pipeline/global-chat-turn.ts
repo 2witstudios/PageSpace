@@ -36,7 +36,7 @@ import { UNGATED_TURN_CREDIT, personalTurnTiers, turnCreditAfterGate, type TurnC
 import { writeTurnPreamble } from './turn-preamble';
 import { isMeteringExempt } from '@pagespace/lib/ai/model-defaults';
 import { resolveModelKeySource, type ModelKeyDecision, type ModelKeySource } from '@/lib/ai/core/model-key-source';
-import { createByokKeyMismatchResponse, createByokUnavailableResponse } from '@/lib/ai/core/byok-responses';
+import { decideTurnKey } from './turn-key';
 import { estimateChatHoldCentsForModel } from '@pagespace/lib/monitoring/chat-pricing';
 import { releaseHold } from '@pagespace/lib/billing/credit-consume';
 import { creditGateErrorResponse } from '@/lib/subscription/credit-gate-response';
@@ -445,15 +445,15 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
       const locationSpend = conversationSpend(locationContext?.currentDrive?.id, conversationId);
       credit = { spend: locationSpend };
       // BYOK (ADR 0009): decided ONCE, on the same resolved provider and drive the gate uses, and the conversation
-      // the turn replays. A turn on the person's own OpenRouter key takes no credit hold and is never charged. A solo
-      // /help runs no model, so it needs no decision (nor a credential plane).
-      assistantKey = isSoloHelpRequest
-        ? { source: 'managed' }
-        : ctx.callerKeySource === 'managed'
-          ? { source: 'managed' }
-          : await resolveModelKeySource({ userId, provider: gateProvider, driveId: locationContext?.currentDrive?.id ?? null, conversationId });
-      if (assistantKey.source === 'refused') return createByokUnavailableResponse();
-      if (ctx.callerKeySource === 'user_key' && !isSoloHelpRequest && assistantKey.source !== 'user_key') return createByokKeyMismatchResponse();
+      // the turn replays (turn-key.ts). A turn on the person's own OpenRouter key takes no credit hold and is never charged.
+      const turnKey = await decideTurnKey({
+        soloHelp: isSoloHelpRequest,
+        callerKeySource: ctx.callerKeySource,
+        conversationId,
+        resolve: () => resolveModelKeySource({ userId, provider: gateProvider, driveId: locationContext?.currentDrive?.id ?? null, conversationId }),
+      });
+      if ('refusal' in turnKey) return turnKey.refusal;
+      assistantKey = turnKey;
       assistantKeySource = assistantKey.source;
       if (!isMeteringExempt(gateProvider) && assistantKeySource !== 'user_key' && !isSoloHelpRequest) {
         const creditGate = await canConsumeAI(userId, personalTurnTiers(gateUser?.subscriptionTier).gate, {

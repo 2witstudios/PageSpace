@@ -1,3 +1,4 @@
+import { upstreamKeySource } from '../core/tool-model-context';
 import { resolvePersonalCapabilityTier } from '@pagespace/lib/billing/deployment-capability';
 import { tool } from 'ai';
 import { z } from 'zod';
@@ -190,7 +191,7 @@ restricted to app administrators.`,
         // PageSpace's key, as that run's chat steps do (workflow-executor.ts).
         // And a turn on PageSpace's key keeps its image there: the prompt comes from that turn, which may have read an
         // org's content (ADR 0009 I6).
-        ...(billedUserId === userId && context?.modelKeySource !== 'managed' ? { userId } : {}),
+        ...(billedUserId === userId && upstreamKeySource(context) !== 'managed' ? { userId } : {}),
         modelCall: { sessionId: context?.authSessionId ?? null, conversationId: context?.conversationId ?? null },
       });
       if (isProviderError(imageProvider)) {

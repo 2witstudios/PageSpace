@@ -17,7 +17,7 @@ import { listAgentDrives, getAgentContextDrives } from '@pagespace/lib/services/
 import { listAccessibleDrives } from '@pagespace/lib/services/drive-service';
 import { filterToolsForMcpScope, filterToolsForSandboxEnablement } from '@/lib/ai/core/tool-filtering';
 import { createAIProvider, isProviderError, type ProviderRequest } from '@/lib/ai/core/provider-factory';
-import { toolModelContext } from '@/lib/ai/core/tool-model-context';
+import { toolModelContext, upstreamKeySource } from '@/lib/ai/core/tool-model-context';
 import { sanitizeMessagesForModel, convertDbMessageToUIMessage } from '@/lib/ai/core/message-utils';
 import { messageRepository } from '@/lib/repositories/message-repository';
 import { conversationRepository } from '@/lib/repositories/conversation-repository';
@@ -755,7 +755,7 @@ export async function executeAskAgent(
           billedUserId,
           modelCall: { sessionId: executionContext?.authSessionId ?? null, conversationId: activeConversationId },
           contextDriveIds,
-          parentKeySource: executionContext?.modelKeySource ?? executionContext?.gatedKeySource,
+          parentKeySource: upstreamKeySource(executionContext),
         });
         const { model, provider: resolvedProvider, modelName: resolvedModelName } = providerResult;
 

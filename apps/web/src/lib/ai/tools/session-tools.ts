@@ -66,6 +66,7 @@
  * wire name.
  */
 
+import { upstreamKeySource } from '../core/tool-model-context';
 import { tool, type Tool } from 'ai';
 import { z } from 'zod';
 import {
@@ -1698,7 +1699,7 @@ export function createSessionTools(deps: SessionToolsDeps): {
           depth: plan.childDepth,
           wait: wait === true,
           scope: readDispatchScope(context),
-          callerKeySource: context?.modelKeySource,
+          callerKeySource: upstreamKeySource(context),
         });
         if (!dispatched.ok) {
           // The worker EXISTS either way — report the id with the failure so
@@ -1749,7 +1750,7 @@ export function createSessionTools(deps: SessionToolsDeps): {
           depth: readDepth(context) + 1,
           wait: wait === true,
           scope: readDispatchScope(context),
-          callerKeySource: context?.modelKeySource,
+          callerKeySource: upstreamKeySource(context),
         });
         if (!dispatched.ok) return dispatchFailure(dispatched);
 
@@ -1777,7 +1778,7 @@ export function createSessionTools(deps: SessionToolsDeps): {
         const opened = await openAddressableSession(context, conversationId);
         if (!opened.ok) return opened.error;
         // BYOK (ADR 0009): a run on the person's own key never reads a transcript made on PageSpace's key.
-        if (context?.modelKeySource === 'user_key' && (deps.conversationRanOnManagedKey === undefined || (await deps.conversationRanOnManagedKey(conversationId)))) {
+        if (upstreamKeySource(context) === 'user_key' && (deps.conversationRanOnManagedKey === undefined || (await deps.conversationRanOnManagedKey(conversationId)))) {
           return MANAGED_TRANSCRIPT_DENIAL;
         }
 
