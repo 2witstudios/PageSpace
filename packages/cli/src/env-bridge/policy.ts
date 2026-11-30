@@ -42,7 +42,7 @@ import { createHash } from 'node:crypto';
 import { closeSync, constants as fsConstants, fstatSync, openSync, readFileSync, realpathSync } from 'node:fs';
 import { copyFile, mkdir, unlink, writeFile } from 'node:fs/promises';
 import { homedir as osHomedir } from 'node:os';
-import { dirname, win32 } from 'node:path';
+import { dirname, posix, win32 } from 'node:path';
 import { parseMachinePolicy, type MachinePolicy } from './lib-core.js';
 import { policyWarnings, type PolicyWarning, type PolicyWarningInput, type PolicyWarningOptions } from './lib-core.js';
 import { windowsToBridgePath } from './platform-paths.js';
@@ -123,8 +123,14 @@ export function untrustedFileReason(opened: OpenedPolicyFile, path: string, trus
   return null;
 }
 
-/** A bare drive (`/c`) is the Windows filesystem root: as vacuous a root as `/`. */
-const WHOLE_DRIVE = /^\/[a-z]\/?$/;
+/**
+ * A bare drive (`/c`) is the Windows filesystem root: as vacuous a root as
+ * `/`. Tested on the NORMALIZED root, so `C:\.`, `C:\\` and `C:/./` — which
+ * `confinePath` would normalize to `/c` — are refused too (Codex P2 on #3057).
+ */
+function isWholeDrive(bridge: string): boolean {
+  return /^\/[a-z]$/.test(posix.normalize(bridge).replace(/\/+$/, ''));
+}
 
 /**
  * On Windows, the parsed JSON with every root in bridge form; a root that
@@ -139,7 +145,7 @@ function withPlatformRoots(parsed: unknown, platform: NodeJS.Platform | string):
   const translated = roots.map((root) => {
     if (typeof root !== 'string') return root;
     const bridge = windowsToBridgePath(root);
-    return bridge === null || !bridge.startsWith('/') || WHOLE_DRIVE.test(bridge) ? '' : bridge;
+    return bridge === null || !bridge.startsWith('/') || isWholeDrive(bridge) ? '' : bridge;
   });
   return { ...(parsed as Record<string, unknown>), roots: translated };
 }

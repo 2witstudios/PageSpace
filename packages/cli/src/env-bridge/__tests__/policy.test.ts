@@ -228,6 +228,10 @@ describe('policy loader on Windows (F): trust by LOCATION (inside the profile), 
 
   it.each([
     ['a whole drive', 'C:\\'],
+    ['a whole drive spelled C:\\.', 'C:\\.'],
+    ['a whole drive with doubled separators', 'C:\\\\'],
+    ['a whole drive spelled C:/./', 'C:/./'],
+    ['a whole drive in bridge form', '/c/'],
     ['a UNC share', '\\\\server\\share'],
     ['a drive-relative root', 'C:proj'],
     ['a stream', 'C:\\proj:x'],
