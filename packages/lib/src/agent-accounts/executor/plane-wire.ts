@@ -182,9 +182,6 @@ export const planeSessionPutBody = z
   })
   .strict();
 
-/** Restore a saved sign-in under a signed `browser-worker` grant, sealed to the worker's one-time key (slice 4c). */
-export const planeBrowserRestoreBody = planeBrowserFillBody;
-
 /** The policy window's counters for a ref (the plane's own usage ledger). */
 export const planeUsageBody = z.object({ ref }).strict();
 
@@ -225,7 +222,6 @@ export type PlaneSshEnrollBody = z.infer<typeof planeSshEnrollBody>;
 export type PlaneSshExecBody = z.infer<typeof planeSshExecBody>;
 export type PlaneBrowserFillBody = z.infer<typeof planeBrowserFillBody>;
 export type PlaneSessionPutBody = z.infer<typeof planeSessionPutBody>;
-export type PlaneBrowserRestoreBody = z.infer<typeof planeBrowserRestoreBody>;
 export type PlaneSshHostKeyResult = { readonly ok: true; readonly fingerprint: string; readonly algorithm: string } | { readonly ok: false; readonly reason: 'unresolvable' | 'address_refused' | 'unreachable' | 'timeout' | 'host_key_mismatch' | 'auth_failed' };
 export type PlaneSshEnrollResult =
   | { readonly ok: true; readonly version: number; readonly publicKey: string }

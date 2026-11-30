@@ -113,6 +113,10 @@ describe('parseControlCommand', () => {
       { type: 'capture', accountId: 'acct0123456789abcdef', captureKey },
       { type: 'capture', accountId: 'acct0123456789abcdef', origin: 'https://shop.example', captureKey: { ...captureKey, publicKey: 'E'.repeat(42) } },
       { type: 'capture', accountId: 'acct0123456789abcdef', origin: 'https://shop.example', captureKey: { publicKey: captureKey.publicKey } },
+      { type: 'capture', accountId: 'acct0123456789abcdef', origin: 'https://shop.example' },
+      { type: 'capture', accountId: 7, origin: 'https://shop.example', captureKey },
+      { type: 'capture', accountId: 'acct0123456789abcdef', origin: 'https://shop.example', captureKey: { ...captureKey, keyId: '' } },
+      { type: 'capture', accountId: 'acct0123456789abcdef', origin: 'https://shop.example', captureKey: { ...captureKey, keyId: 'k'.repeat(65) } },
     ];
     assert({ given: 'malformed restores and captures', should: 'refuse each', actual: refused.map((command) => parseControlCommand(command)), expected: refused.map(() => null) });
   });

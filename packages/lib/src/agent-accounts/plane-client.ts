@@ -36,7 +36,6 @@ import type {
   PlaneSshEnrollResult,
   PlaneSshExecBody,
   PlaneBrowserFillBody,
-  PlaneBrowserRestoreBody,
   PlaneSessionPutBody,
   PlaneSshHostKeyBody,
   PlaneSshHostKeyResult,
@@ -77,7 +76,7 @@ export type PlaneClient = {
   /** Store a sealed captured sign-in as a `session` account; web relays it and cannot open it. */
   readonly sessionPut: (body: PlaneSessionPutBody) => Promise<SessionIngestResult | PlaneUnavailable>;
   /** Restore a saved sign-in, sealed to a browser worker's one-time key. */
-  readonly browserRestore: (body: PlaneBrowserRestoreBody) => Promise<BrowserFillResult | PlaneUnavailable>;
+  readonly browserRestore: (body: PlaneBrowserFillBody) => Promise<BrowserFillResult | PlaneUnavailable>;
   readonly execute: (body: PlaneExecuteBody) => Promise<HttpExecutionResult | PlaneUnavailable>;
 };
 

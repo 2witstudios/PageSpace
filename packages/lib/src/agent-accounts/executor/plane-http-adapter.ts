@@ -48,7 +48,7 @@ import { generateSshKeyPair } from './ssh-client';
 import type { SshCommandExecutor } from './ssh-command-executor';
 import { sshTargetOf } from '../ssh/ssh-command';
 import { planeSshEnrollBody, planeSshExecBody, planeSshHostKeyBody, type PlaneSshEnrollResult, type PlaneSshHostKeyResult } from './plane-wire';
-import { planeBrowserFillBody, planeBrowserRestoreBody, planeCaptureKeyBody, planeSessionPutBody } from './plane-wire';
+import { planeBrowserFillBody, planeCaptureKeyBody, planeSessionPutBody } from './plane-wire';
 import type { BrowserFillExecutor } from './browser-fill-executor';
 import type { BrowserSessionExecutor } from './browser-session-executor';
 
@@ -306,7 +306,8 @@ export function createPlaneRequestHandler(deps: PlaneRequestHandlerDeps): (req: 
         const result = await sessions.ingest({ ref: ref as SecretRef & { kind: 'session' }, sealed, notAfter, bindings: bindings as unknown as PlaneBindings, scope: scope as unknown as PlaneScope, consenters: consenters as PlaneConsenters });
         return send(res, 200, result);
       }
-      const parsed = planeBrowserRestoreBody.safeParse(json);
+      // A restore's body is a fill's: a signed browser-worker grant, the site, the worker's one-time key and the run.
+      const parsed = planeBrowserFillBody.safeParse(json);
       if (!parsed.success) return send(res, 400, { error: 'malformed' });
       const { grant, signature: grantSignature, origin, sealTo, run } = parsed.data;
       const result = await sessions.restore({

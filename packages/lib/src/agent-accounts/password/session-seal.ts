@@ -15,7 +15,7 @@
  * Stated residual (as for logins, §10f): web chooses the keys it forwards and provisions the worker.
  */
 import { createPrivateKey, hkdfSync, type KeyObject } from 'node:crypto';
-import { FILL_ID_RE, openBox, publicKeyOf, sealBox, type FillSealKey, type SealedFill } from './fill-seal';
+import { openBox, publicKeyOf, sealBox, type FillSealKey, type SealedFill } from './fill-seal';
 import { isBrowserStorageState, MAX_SESSION_STATE_BYTES, type BrowserStorageState } from './session-state';
 
 const RESTORE_INFO = 'pagespace-browser-session-v1';
@@ -97,9 +97,6 @@ export function openSessionRestore({ sealed, fillId, publicKey, privateKey }: { 
     return null;
   }
 }
-
-/** The account id must be a usable associated-data id (the fill-id alphabet). */
-export const isCaptureAccountId = (accountId: string): boolean => FILL_ID_RE.test(accountId);
 
 export function sealSessionCapture({ to, payload }: { readonly to: CaptureSealKey; readonly payload: Omit<SessionCapturePayload, 'v' | 'kind'> }): SealedFill | null {
   const body: SessionCapturePayload = { v: SESSION_SEAL_VERSION, kind: 'session-capture', ...payload };

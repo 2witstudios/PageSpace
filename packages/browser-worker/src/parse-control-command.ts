@@ -153,9 +153,9 @@ export const parseControlCommand = (value: unknown): ControlCommand | null => {
       const accountId = typeof command.accountId === 'string' && FILL_ID_PATTERN.test(command.accountId) ? command.accountId : null;
       const origin = asUrl(command.origin);
       const key = asObject(command.captureKey);
-      const keyId = key !== null && typeof key.keyId === 'string' && key.keyId.length > 0 && key.keyId.length <= 64 ? key.keyId : null;
-      const publicKey = key === null ? null : asB64u(key.publicKey, 43);
-      return accountId === null || origin === null || keyId === null || publicKey === null || publicKey.length !== 43 ? null : { type: 'capture', accountId, origin, captureKey: { keyId, publicKey } };
+      const keyId = typeof key?.keyId === 'string' && key.keyId.length > 0 && key.keyId.length <= 64 ? key.keyId : null;
+      const publicKey = asB64u(key?.publicKey, 43);
+      return accountId === null || origin === null || keyId === null || publicKey?.length !== 43 ? null : { type: 'capture', accountId, origin, captureKey: { keyId, publicKey } };
     }
     default:
       return null;
