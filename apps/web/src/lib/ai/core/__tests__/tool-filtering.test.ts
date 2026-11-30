@@ -21,6 +21,7 @@ import {
   SANDBOX_TOOL_NAMES,
   SESSION_FAMILY_TOOL_NAMES,
   filterToolsForAgentAccounts,
+  filterToolsForLoginAccounts,
   WRITE_TOOLS,
 } from '../tool-filtering';
 import { SANDBOX_CORE_TOOL_NAMES, createSandboxTools } from '../../tools/sandbox-tools';
@@ -658,7 +659,7 @@ describe('SANDBOX_TOOL_NAMES', () => {
   });
 
   it('BROWSER_TOOL_NAMES never drifts from what createBrowserTools actually builds', () => {
-    const built = createBrowserTools({ resolveContext: (() => {}) as never, gate: (() => {}) as never, operate: (() => {}) as never });
+    const built = createBrowserTools({ resolveContext: (() => {}) as never, gate: (() => {}) as never, operate: (() => {}) as never, login: (() => {}) as never });
     expect(Object.keys(built).sort()).toEqual([...BROWSER_TOOL_NAMES].sort());
   });
 });
@@ -688,6 +689,26 @@ describe('browser tools under the sandbox gates (G6a)', () => {
       gateDiscovery: (() => {}) as never,
     });
     expect(Object.keys(built).sort()).toEqual([...SANDBOX_CORE_TOOL_NAMES].sort());
+  });
+});
+
+describe('filterToolsForLoginAccounts (slice 4 website logins)', () => {
+  const tools = { browser_login: 'l', browser_read: 'r', http_request: 'h' };
+
+  it('given an agent with a usable website login, should keep browser_login', () => {
+    expect(Object.keys(filterToolsForLoginAccounts(tools, true))).toEqual(['browser_login', 'browser_read', 'http_request']);
+  });
+
+  it('given an agent with none, should drop only browser_login', () => {
+    expect(Object.keys(filterToolsForLoginAccounts(tools, false))).toEqual(['browser_read', 'http_request']);
+  });
+
+  it('given the credential plane not configured, should drop browser_login with the other account tools', () => {
+    expect(Object.keys(filterToolsForAgentAccounts(tools, false))).toEqual(['browser_read']);
+  });
+
+  it('given a read-only agent, should drop browser_login — signing in lets the agent act on the site', () => {
+    expect(Object.keys(filterToolsForReadOnly(tools, true))).toEqual(['browser_read']);
   });
 });
 

@@ -147,6 +147,8 @@ export function AgentAccountPermissionsDialog({
   const isAgentAccount = settings?.account.ownerKind === 'agent_page';
   const isProviderAccount = (settings?.account.providerSlug ?? null) !== null;
   const isSshAccount = settings?.account.kind === 'ssh_key';
+  /** A website login: logging in is a privileged operation, so it always asks — there is no standing policy to edit. */
+  const isLoginAccount = settings?.account.kind === 'password';
   const { allAgents } = usePageAgents(undefined, { enabled: open && settings?.canBind === true, refreshInterval: 0 });
   const boundIds = useMemo(() => new Set(settings?.bindings.map((binding) => binding.agentPageId) ?? []), [settings]);
   const attachable = allAgents.filter((agent) => !boundIds.has(agent.id));
@@ -205,7 +207,7 @@ export function AgentAccountPermissionsDialog({
       <DialogContent className="max-w-xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Permissions{settings ? ` — ${settings.account.name}` : ''}</DialogTitle>
-          <DialogDescription>Decide what this account can be used for. Restricting applies at once; allowing more asks you to confirm it is you. The agent never sees the key.</DialogDescription>
+          <DialogDescription>Decide what this account can be used for. Restricting applies at once; allowing more asks you to confirm it is you. The agent never sees the key or password.</DialogDescription>
         </DialogHeader>
 
         {isLoading && <Skeleton className="h-40 w-full" />}
@@ -222,7 +224,11 @@ export function AgentAccountPermissionsDialog({
             ) : (
             <section className="space-y-2">
               <h3 className="text-sm font-medium">Sites</h3>
-              <p className="text-xs text-muted-foreground">The account is sent only to these addresses — never other sites, other ports or redirects.</p>
+              <p className="text-xs text-muted-foreground">
+                {isLoginAccount
+                  ? 'The browser fills this login only on these sites — never a sign-in page on another site, including one a redirect leads to.'
+                  : 'The account is sent only to these addresses — never other sites, other ports or redirects.'}
+              </p>
               {origins.map((origin, index) => (
                 <div key={index} className="flex items-center gap-2">
                   <Input value={origin} onChange={(event) => edit(setOrigins)(origins.map((value, at) => (at === index ? event.target.value : value)))} placeholder="https://api.example.com" aria-label={`Site ${index + 1}`} />
@@ -239,6 +245,9 @@ export function AgentAccountPermissionsDialog({
 
             <section className="space-y-2">
               <h3 className="text-sm font-medium">Approval</h3>
+              {isLoginAccount ? (
+                <p className="text-sm text-muted-foreground">Every sign-in asks you first, with a passkey. Signing in lets the agent act on the site as this account, so it is never allowed without asking.</p>
+              ) : (
               <RadioGroup value={autoApprove ? 'auto' : 'ask'} onValueChange={(value) => edit(setAutoApprove)(value === 'auto')} className="space-y-2">
                 <div className="flex items-start gap-2">
                   <RadioGroupItem value="ask" id={`${mountId}-ask`} className="mt-0.5" />
@@ -253,7 +262,8 @@ export function AgentAccountPermissionsDialog({
                   </Label>
                 </div>
               </RadioGroup>
-              {autoApprove && (
+              )}
+              {autoApprove && !isLoginAccount && (
                 <div className="grid grid-cols-2 gap-3 pl-6">
                   {isProviderAccount && (
                     <div className="col-span-2 flex items-start gap-2">
@@ -317,6 +327,12 @@ export function AgentAccountPermissionsDialog({
               </section>
             )}
 
+            {isLoginAccount ? (
+              <section className="space-y-1">
+                <h3 className="text-sm font-medium">Scheduled runs and workflows</h3>
+                <p className="text-sm text-muted-foreground">Scheduled runs cannot sign in with this login: every sign-in needs you there to approve it.</p>
+              </section>
+            ) : (
             <section className="space-y-2">
               <h3 className="text-sm font-medium">Scheduled runs and workflows</h3>
               <p className="text-xs text-muted-foreground">These run without you there to approve anything, so they can use the account only within &quot;Allow without asking&quot;, only when you started them, and only until the date you pick.</p>
@@ -367,6 +383,7 @@ export function AgentAccountPermissionsDialog({
                 </div>
               )}
             </section>
+            )}
           </div>
         )}
 

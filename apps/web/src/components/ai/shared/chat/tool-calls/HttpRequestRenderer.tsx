@@ -21,6 +21,8 @@ export type HttpRequestApprovalSubject = {
   readonly command?: string;
   /** Its standard input, verbatim ('' = none): the approval covers it. */
   readonly stdin?: string;
+  /** A website login (slice 4): the site and the account's username — never the password. */
+  readonly login?: { readonly site: string; readonly username: string | null };
 };
 
 export type HttpRequestToolOutput = {
@@ -65,10 +67,14 @@ function ApprovalCard({ approval }: { readonly approval: NonNullable<HttpRequest
     <div className="rounded-lg border border-amber-300/60 bg-amber-50/60 dark:bg-amber-950/20 p-3 my-2 space-y-2">
       <div className="flex items-center gap-2 text-sm font-medium">
         <ShieldAlert className="h-4 w-4 text-amber-600" />
-        {subject.command !== undefined ? 'Approve this command?' : 'Approve this request?'}
+        {subject.login !== undefined ? 'Approve this sign-in?' : subject.command !== undefined ? 'Approve this command?' : 'Approve this request?'}
       </div>
       {subject.headline && <div className="text-xs">{subject.headline}</div>}
-      {subject.command !== undefined ? (
+      {subject.login !== undefined ? (
+        <div className="text-xs font-mono break-all">
+          {subject.login.username === null ? subject.login.site : `${subject.login.username}@${subject.login.site}`}
+        </div>
+      ) : subject.command !== undefined ? (
         <>
           <pre className="text-xs font-mono whitespace-pre-wrap break-all rounded bg-background/60 border p-2">{subject.command}</pre>
           {subject.stdin ? (
@@ -95,14 +101,18 @@ function ApprovalCard({ approval }: { readonly approval: NonNullable<HttpRequest
       )}
       <div className="text-xs text-muted-foreground">
         {subject.bodyBytes ? `Body: ${subject.bodyBytes} bytes. ` : ''}
-        {subject.command !== undefined
-          ? 'PageSpace’s credential service runs it with the account’s key, on that server only; the agent never sees the key. Approving allows this exact command once.'
-          : 'The account’s key is added by PageSpace’s credential service; the agent never sees it. Approving allows this one request once.'}
+        {subject.login !== undefined
+          ? 'The agent’s isolated browser types the password into this site’s sign-in form itself; the agent never sees it, and it is typed on this site only. Once signed in, the agent can act on the site as this account. Approving allows this one sign-in.'
+          : subject.command !== undefined
+            ? 'PageSpace’s credential service runs it with the account’s key, on that server only; the agent never sees the key. Approving allows this exact command once.'
+            : 'The account’s key is added by PageSpace’s credential service; the agent never sees it. Approving allows this one request once.'}
       </div>
-      {approval.stepUp && state !== 'approved' && <div className="text-xs text-muted-foreground">This one grants someone else access, so approving asks for your passkey.</div>}
+      {approval.stepUp && state !== 'approved' && (
+        <div className="text-xs text-muted-foreground">{subject.login !== undefined ? 'Signing in gives the agent this account on the site, so approving asks for your passkey.' : 'This one grants someone else access, so approving asks for your passkey.'}</div>
+      )}
       {state === 'approved' ? (
         <div className="flex items-center gap-1 text-xs text-green-700 dark:text-green-400">
-          <ShieldCheck className="h-3.5 w-3.5" /> Approved. Ask the agent to send the same request again.
+          <ShieldCheck className="h-3.5 w-3.5" /> {subject.login !== undefined ? 'Approved. Ask the agent to sign in again.' : 'Approved. Ask the agent to send the same request again.'}
         </div>
       ) : (
         <div className="flex items-center gap-2">
@@ -191,6 +201,47 @@ export const SshCommandRenderer: React.FC<{ readonly command?: string; readonly 
       ) : (
         <div className="p-3 text-xs text-muted-foreground">{output.message ?? 'The command did not run.'}</div>
       )}
+    </div>
+  );
+});
+
+export type BrowserLoginToolOutput = {
+  readonly ok?: boolean;
+  readonly site?: string;
+  readonly page?: { readonly url?: string; readonly title?: string };
+  readonly filled?: { readonly username?: boolean; readonly password?: boolean; readonly totp?: boolean };
+  readonly error?: string;
+  readonly message?: string;
+  readonly approval?: HttpRequestToolOutput['approval'];
+};
+
+/**
+ * BrowserLoginRenderer — a `browser_login` call (slice 4): the approval card, where the browser ended up and
+ * which fields it filled, or the refusal's guidance. There is no password to show: none is ever in the result.
+ */
+export const BrowserLoginRenderer: React.FC<{ readonly origin?: string; readonly output: BrowserLoginToolOutput }> = memo(function BrowserLoginRenderer({ origin, output }) {
+  if (output.error === 'approval_required' && output.approval) return <ApprovalCard approval={output.approval} />;
+  const ok = output.ok === true;
+  const site = output.site ?? origin?.replace(/^https:\/\//, '');
+  const filled = output.filled === undefined ? [] : [output.filled.username && 'username', output.filled.password && 'password', output.filled.totp && 'authenticator code'].filter((part): part is string => typeof part === 'string');
+  return (
+    <div className="rounded-lg border bg-card overflow-hidden my-2 shadow-sm">
+      <div className="flex items-center gap-2 px-3 py-2 border-b text-xs">
+        <KeyRound className="h-3.5 w-3.5 text-muted-foreground" />
+        <span className="font-semibold">Sign in</span>
+        <span className="font-mono truncate">{site}</span>
+        {ok && <span className="ml-auto rounded px-1.5 py-0.5 bg-green-100 dark:bg-green-900/40">submitted</span>}
+      </div>
+      <div className="p-3 text-xs text-muted-foreground space-y-1">
+        {ok ? (
+          <>
+            <div>Filled {filled.length > 0 ? filled.join(', ') : 'nothing'} and submitted the form. The agent never saw the password.</div>
+            {output.page?.title ? <div className="truncate">Now on: {output.page.title}</div> : null}
+          </>
+        ) : (
+          <div>{output.message ?? 'The sign-in did not happen.'}</div>
+        )}
+      </div>
     </div>
   );
 });

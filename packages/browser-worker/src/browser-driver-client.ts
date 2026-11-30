@@ -19,10 +19,20 @@
  *  - Elements are reached by snapshot ref (`aria-ref=`), never a selector
  *    the caller writes, and nothing is evaluated in the page. The package's
  *    lint config refuses the Playwright methods that would do either.
+ *  - A website login (`login`, slice 4) is found by the driver's OWN fixed
+ *    selectors in the MAIN frame only (a login form inside an iframe is
+ *    another document, possibly another site's) and typed through element
+ *    HANDLES: a handle belongs to one document, so if the page navigates
+ *    between the origin check and the keystrokes, the fill fails instead of
+ *    landing in the next page's field. Before every field and before
+ *    submitting, `decideFillOrigin` is asked about the page's CURRENT
+ *    top-level URL and the field's form target.
  */
 import { rm } from 'node:fs/promises';
-import { chromium, type BrowserContext, type Page } from 'playwright-core';
-import type { BrowserControlResponse, BrowserOperation, BrowserOperationResult, PageSummary } from './browser-operation.ts';
+import { chromium, type BrowserContext, type ElementHandle, type Page } from 'playwright-core';
+import type { BrowserControlResponse, BrowserOperation, BrowserOperationResult, LoginFilled, PageSummary } from './browser-operation.ts';
+import { decideFillOrigin, type FillOriginRefusal, type FillStep } from '@pagespace/lib/agent-accounts/password/decide-fill-origin';
+import { codeAt, type TotpCode } from '@pagespace/lib/agent-accounts/password/totp';
 import type { HumanInput } from './control-instruction.ts';
 
 export type BrowserDriverOptions = {
@@ -30,6 +40,8 @@ export type BrowserDriverOptions = {
   readonly proxyUrl: string;
   readonly executablePath?: string;
   readonly viewport?: { readonly width: number; readonly height: number };
+  /** Tests only, for a site on a self-signed certificate; the worker never sets it. */
+  readonly ignoreHttpsErrors?: boolean;
 };
 
 export type BrowserFrame = {
@@ -37,8 +49,19 @@ export type BrowserFrame = {
   readonly page: PageSummary | null;
 };
 
+/** An opened website login, for the one `login` operation it was sealed for. */
+export type LoginFill = {
+  readonly origin: string;
+  readonly allowedOrigins: readonly string[];
+  readonly username: string;
+  readonly password: string;
+  readonly totp: readonly TotpCode[];
+  readonly clock: () => number;
+};
+
 export type BrowserDriver = {
   readonly run: (operation: BrowserOperation) => Promise<BrowserControlResponse>;
+  readonly login: (fill: LoginFill) => Promise<BrowserControlResponse>;
   readonly frame: () => Promise<BrowserFrame>;
   readonly humanInput: (input: HumanInput) => Promise<void>;
   readonly close: () => Promise<void>;
@@ -67,7 +90,34 @@ const CHROMIUM_ARGS: readonly string[] = [
   '--password-store=basic',
 ];
 
-const refused = (reason: 'element-not-found' | 'tab-not-found' | 'navigation-denied' | 'operation-failed', detail: string): BrowserControlResponse => ({
+/** How long a two-step sign-in may take to show its next field. */
+const LOGIN_STEP_TIMEOUT_MS = 10_000;
+const NOT_A_SECRET_FIELD = ':not([type="password"]):not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="checkbox"]):not([type="radio"])';
+const PASSWORD_SELECTOR = 'input[type="password"]:visible';
+/** In order of how sure each is to be the username field. */
+const USERNAME_SELECTORS: readonly string[] = [
+  'input[autocomplete~="username"]:visible',
+  'input[type="email"]:visible',
+  'input[autocomplete~="email"]:visible',
+  ...['name*="user" i', 'id*="user" i', 'name*="login" i', 'id*="login" i', 'name*="email" i', 'id*="email" i'].map((attribute) => `input[${attribute}]${NOT_A_SECRET_FIELD}:visible`),
+  'input[type="text"]:visible',
+  'input:not([type]):visible',
+];
+const TOTP_SELECTOR = [
+  'input[autocomplete="one-time-code"]',
+  ...['name*="otp" i', 'id*="otp" i', 'name*="totp" i', 'name*="2fa" i', 'name*="mfa" i', 'name*="code" i'].map((attribute) => `input[${attribute}]${NOT_A_SECRET_FIELD}`),
+  'input[inputmode="numeric"]',
+]
+  .map((selector) => `${selector}:visible`)
+  .join(', ');
+
+const ORIGIN_DETAIL: Readonly<Record<FillOriginRefusal, string>> = {
+  page_origin_not_allowed: 'The page is not on one of this login’s sites (it may have redirected elsewhere), so nothing more was typed.',
+  page_origin_not_approved: 'The page is not on the site this login was approved for, so nothing was typed.',
+  form_target_not_allowed: 'The login form would send the password to a site this login is not for, so nothing more was typed.',
+};
+
+const refused = (reason: 'element-not-found' | 'tab-not-found' | 'navigation-denied' | 'operation-failed' | 'origin-not-allowed' | 'login-form-not-found' | 'credential-unavailable', detail: string): BrowserControlResponse => ({
   ok: false,
   refusal: { reason, detail },
 });
@@ -79,6 +129,7 @@ export const createBrowserDriver = async ({
   proxyUrl,
   executablePath,
   viewport = { width: 1280, height: 800 },
+  ignoreHttpsErrors = false,
 }: BrowserDriverOptions): Promise<BrowserDriver> => {
   const context: BrowserContext = await chromium.launchPersistentContext(profileDir, {
     headless: true,
@@ -86,6 +137,7 @@ export const createBrowserDriver = async ({
     proxy: { server: proxyUrl, bypass: '<-loopback>' },
     acceptDownloads: false,
     serviceWorkers: 'block',
+    ignoreHTTPSErrors: ignoreHttpsErrors,
     viewport,
     args: [...CHROMIUM_ARGS],
   });
@@ -193,7 +245,93 @@ export const createBrowserDriver = async ({
             activeTabId: active === null ? null : (tabIds.get(active) ?? null),
           });
         }
+        case 'login':
+          // Only an opened login is typed, through `login` below; a sealed one never reaches the page.
+          return refused('credential-unavailable', 'A login must be opened by the worker first.');
       }
+    } catch (error) {
+      return refused('operation-failed', errorText(error));
+    }
+  };
+
+  /** The first visible match in the page's MAIN frame, as a handle bound to the document it is in. */
+  const findField = async (page: Page, selectors: readonly string[], within: ElementHandle | null = null): Promise<ElementHandle | null> => {
+    for (const selector of selectors) {
+      const handle = within === null ? await page.mainFrame().$(selector) : await within.$(selector);
+      if (handle !== null) return handle;
+    }
+    return null;
+  };
+
+  const login = async (fill: LoginFill): Promise<BrowserControlResponse> => {
+    const page = await activePage();
+    const filled = { username: false, password: false, totp: false };
+    const done = async (): Promise<BrowserControlResponse> => ok({ kind: 'login', page: await summarize(page), filled: { ...filled } satisfies LoginFilled });
+
+    /** May this field be typed into right now? Main frame only; the page's current origin and the field's form target. */
+    const admits = async (field: ElementHandle, step: FillStep): Promise<BrowserControlResponse | null> => {
+      if ((await field.ownerFrame()) !== page.mainFrame()) return refused('origin-not-allowed', ORIGIN_DETAIL.page_origin_not_allowed);
+      const form = await field.$('xpath=ancestor::form[1]');
+      const formAction = form === null ? null : await form.getAttribute('action');
+      const verdict = decideFillOrigin({ pageUrl: page.url(), formAction, approvedOrigin: fill.origin, allowedOrigins: fill.allowedOrigins, step });
+      return verdict.fill ? null : refused('origin-not-allowed', ORIGIN_DETAIL[verdict.reason]);
+    };
+
+    const typeInto = async (field: ElementHandle, value: string, step: FillStep): Promise<BrowserControlResponse | null> => {
+      const refusal = await admits(field, step);
+      if (refusal !== null) return refusal;
+      await field.fill(value, { timeout: ACTION_TIMEOUT_MS });
+      return null;
+    };
+
+    const submit = async (field: ElementHandle): Promise<BrowserControlResponse | null> => {
+      const refusal = await admits(field, 'later');
+      if (refusal !== null) return refusal;
+      await field.press('Enter', { timeout: ACTION_TIMEOUT_MS });
+      await page.waitForLoadState('domcontentloaded', { timeout: NAVIGATION_TIMEOUT_MS }).catch(() => undefined);
+      return null;
+    };
+
+    const waitForField = async (selector: string): Promise<ElementHandle | null> => {
+      await page.mainFrame().locator(selector).first().waitFor({ state: 'visible', timeout: LOGIN_STEP_TIMEOUT_MS }).catch(() => undefined);
+      return page.mainFrame().$(selector);
+    };
+
+    try {
+      let password = await findField(page, [PASSWORD_SELECTOR]);
+      if (password === null) {
+        // A two-step sign-in: the username first, then the password on the next page.
+        const username = await findField(page, USERNAME_SELECTORS);
+        if (username === null) return refused('login-form-not-found', 'No sign-in form is on this page.');
+        const typed = (await typeInto(username, fill.username, 'first')) ?? (await submit(username));
+        if (typed !== null) return typed;
+        filled.username = true;
+        password = await waitForField(PASSWORD_SELECTOR);
+        if (password === null) return refused('login-form-not-found', 'The site did not ask for a password after the username.');
+      } else {
+        const form = await password.$('xpath=ancestor::form[1]');
+        const username = (form === null ? null : await findField(page, USERNAME_SELECTORS, form)) ?? (await findField(page, USERNAME_SELECTORS));
+        if (username !== null) {
+          const typed = await typeInto(username, fill.username, 'first');
+          if (typed !== null) return typed;
+          filled.username = true;
+        }
+      }
+      // The password's own first check is the approved origin unless a username step already moved on.
+      const typed = (await typeInto(password, fill.password, filled.username ? 'later' : 'first')) ?? (await submit(password));
+      if (typed !== null) return typed;
+      filled.password = true;
+
+      if (fill.totp.length > 0) {
+        const codeField = await waitForField(TOTP_SELECTOR);
+        const code = codeAt({ codes: fill.totp, now: fill.clock() });
+        if (codeField !== null && code !== null) {
+          const entered = (await typeInto(codeField, code, 'later')) ?? (await submit(codeField));
+          if (entered !== null) return entered;
+          filled.totp = true;
+        }
+      }
+      return await done();
     } catch (error) {
       return refused('operation-failed', errorText(error));
     }
@@ -224,5 +362,5 @@ export const createBrowserDriver = async ({
     await rm(profileDir, { recursive: true, force: true });
   };
 
-  return { run, frame, humanInput, close };
+  return { run, login, frame, humanInput, close };
 };

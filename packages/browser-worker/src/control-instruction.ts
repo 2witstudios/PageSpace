@@ -54,7 +54,9 @@ export type ControlCommand =
   | { readonly type: 'release' }
   | { readonly type: 'view-frame' }
   | { readonly type: 'human-input'; readonly input: HumanInput }
-  | { readonly type: 'audit' };
+  | { readonly type: 'audit' }
+  /** A one-time X25519 key for ONE website login (slice 4): answered `{ fillId, publicKey }`; the private half never leaves. */
+  | { readonly type: 'fill-key' };
 
 export type ControlCommandType = ControlCommand['type'];
 

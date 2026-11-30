@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { assert } from '@/test/riteway';
-import { createBrowserTools, toModelOutputForBrowserScreenshot, type OperateBrowser } from '../browser-tools';
+import { createBrowserTools, toModelOutputForBrowserScreenshot, type LoginBrowser, type OperateBrowser } from '../browser-tools';
 import type { BrowserControlResponse, BrowserOperation } from '@pagespace/browser-worker/browser-operation';
 import type { SandboxActorContext } from '@pagespace/lib/services/sandbox/tool-runners';
 import type { ToolExecutionContext } from '../../core/types';
@@ -24,16 +24,20 @@ const ACTOR: SandboxActorContext = {
 
 const PAGE = { tabId: 'tab-1', url: 'https://example.com/', title: 'Example' };
 
-type Recorder = { readonly operations: BrowserOperation[]; readonly gated: SandboxActorContext[] };
+type Recorder = { readonly operations: BrowserOperation[]; readonly gated: SandboxActorContext[]; readonly logins: { accountId: string; origin: string; userId: string }[] };
 
 const setup = (
   answer: (operation: BrowserOperation) => BrowserControlResponse,
   options: { readonly gateOk?: boolean; readonly resolveError?: string } = {},
 ) => {
-  const recorder: Recorder = { operations: [], gated: [] };
+  const recorder: Recorder = { operations: [], gated: [], logins: [] };
   const operate: OperateBrowser = async ({ operation }) => {
     recorder.operations.push(operation);
     return answer(operation);
+  };
+  const login: LoginBrowser = async ({ ctx, accountId, origin }) => {
+    recorder.logins.push({ accountId, origin, userId: ctx.userId });
+    return { ok: true, accountId, site: 'shop.example', page: PAGE, filled: { username: true, password: true, totp: false }, message: 'filled' };
   };
   const tools = createBrowserTools({
     resolveContext: async () => (options.resolveError !== undefined ? { error: options.resolveError } : ACTOR),
@@ -42,12 +46,52 @@ const setup = (
       return options.gateOk === false ? { ok: false, reason: 'tier_ineligible', error: 'Running code requires a Pro plan or above.' } : { ok: true };
     },
     operate,
+    login,
   });
   return { tools, recorder };
 };
 
 const call = (tools: ReturnType<typeof createBrowserTools>, name: keyof ReturnType<typeof createBrowserTools>, input: unknown, context: Partial<ToolExecutionContext> = { userId: 'user-1' }) =>
   tools[name].execute!(input as never, { toolCallId: '1', messages: [], experimental_context: withActor(context) } as never);
+
+describe('browser_login', () => {
+  it('passes the account and site to the login path after the same gate as every browser tool, and returns its result', async () => {
+    const { tools, recorder } = setup(() => ({ ok: true, result: { kind: 'read', page: PAGE, snapshot: '', truncated: false } }));
+    const output = await call(tools, 'browser_login', { accountId: 'acct_1', origin: 'https://shop.example' });
+    assert({
+      given: 'a browser_login call',
+      should: 'gate the actor once, never send a raw operation, and hand back the login path’s result',
+      actual: { output, logins: recorder.logins, gated: recorder.gated.length, operations: recorder.operations.length },
+      expected: { output: { ok: true, accountId: 'acct_1', site: 'shop.example', page: PAGE, filled: { username: true, password: true, totp: false }, message: 'filled' }, logins: [{ accountId: 'acct_1', origin: 'https://shop.example', userId: 'user-1' }], gated: 1, operations: 0 },
+    });
+  });
+
+  it('refuses for an agent not given browser_login, and stops at a closed gate', async () => {
+    const notGiven = setup(() => ({ ok: true, result: { kind: 'read', page: PAGE, snapshot: '', truncated: false } }));
+    const closed = setup(() => ({ ok: true, result: { kind: 'read', page: PAGE, snapshot: '', truncated: false } }), { gateOk: false });
+    assert({
+      given: 'an allowlist without browser_login, and a tier-ineligible payer',
+      should: 'refuse both without reaching the login path',
+      actual: [
+        await call(notGiven.tools, 'browser_login', { accountId: 'a', origin: 'https://shop.example' }, { userId: 'user-1', enabledTools: ['browser_read'] }),
+        (await call(closed.tools, 'browser_login', { accountId: 'a', origin: 'https://shop.example' }) as { reason?: string }).reason,
+        notGiven.recorder.logins.length + closed.recorder.logins.length,
+      ],
+      expected: [{ success: false, error: 'browser_login is not enabled for this agent.' }, 'tier_ineligible', 0],
+    });
+  });
+
+  it('accepts only an account id and a site — no password, no selector', () => {
+    const { tools } = setup(() => ({ ok: true, result: { kind: 'read', page: PAGE, snapshot: '', truncated: false } }));
+    const schema = tools.browser_login.inputSchema as unknown as { safeParse: (value: unknown) => { success: boolean } };
+    assert({
+      given: 'a well-formed call and one smuggling a password',
+      should: 'accept the first and refuse the second',
+      actual: [schema.safeParse({ accountId: 'a', origin: 'https://shop.example' }).success, schema.safeParse({ accountId: 'a', origin: 'https://shop.example', password: 'x' }).success],
+      expected: [true, false],
+    });
+  });
+});
 
 describe('browser tools', () => {
   it('turns browser_navigate into one typed navigate and returns the page', async () => {

@@ -114,6 +114,7 @@ const DECLARED_BUT_NOT_REGISTERED = new Set([
   'browser_read',
   'browser_screenshot',
   'browser_tabs',
+  'browser_login',
 ]);
 
 describe('every declared tool is registered', () => {

@@ -39,4 +39,6 @@ export const OBSERVATION_KIND_BY_OPERATION: Readonly<Record<BrowserOperationKind
   read: 'accessibility-snapshot',
   screenshot: 'screenshot',
   tabs: 'tab-list',
+  // A login's result is the page it ended on and which fields were filled: cut like any action's result.
+  login: 'action-result',
 });

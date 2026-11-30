@@ -48,6 +48,8 @@ import { generateSshKeyPair } from './ssh-client';
 import type { SshCommandExecutor } from './ssh-command-executor';
 import { sshTargetOf } from '../ssh/ssh-command';
 import { planeSshEnrollBody, planeSshExecBody, planeSshHostKeyBody, type PlaneSshEnrollResult, type PlaneSshHostKeyResult } from './plane-wire';
+import { planeBrowserFillBody } from './plane-wire';
+import type { BrowserFillExecutor } from './browser-fill-executor';
 
 const MAX_BODY_BYTES = 1_500_000;
 /** The liveness probe the image HEALTHCHECK and Fly's `[checks.health]` call. */
@@ -63,6 +65,8 @@ export type PlaneRequestHandlerDeps = {
   readonly executor: HttpRequestExecutor;
   /** SSH accounts (slice 5): the transport for host-key probes and the command executor; null = SSH is off. */
   readonly ssh: { readonly client: Pick<SshClient, 'hostKey'>; readonly executor: SshCommandExecutor } | null;
+  /** Website logins (slice 4): seals a `password` account to one browser worker; null = logins are off. */
+  readonly browser: { readonly executor: BrowserFillExecutor } | null;
   readonly hmac: (key: string, text: string) => string;
   readonly sha256: (bytes: Uint8Array) => string;
   readonly now: () => number;
@@ -257,6 +261,26 @@ export function createPlaneRequestHandler(deps: PlaneRequestHandlerDeps): (req: 
         signature: grantSignature,
         command,
         stdin,
+        run: {
+          human: { userId: run.human.userId as UserId, sessionId: run.human.sessionId as SessionId | null },
+          agentPageId: run.agentPageId as AgentPageId | null,
+          conversationId: run.conversationId as ConversationId,
+          runId: run.runId as RunId,
+        },
+      });
+      return send(res, 200, result);
+    }
+
+    if (path === PLANE_ROUTES.browserFill) {
+      const parsed = planeBrowserFillBody.safeParse(json);
+      if (!parsed.success) return send(res, 400, { error: 'malformed' });
+      if (deps.browser === null) return send(res, 404, { error: 'not_found' });
+      const { grant, signature: grantSignature, origin, sealTo, run } = parsed.data;
+      const result = await deps.browser.executor.execute({
+        grant,
+        signature: grantSignature,
+        origin,
+        sealTo,
         run: {
           human: { userId: run.human.userId as UserId, sessionId: run.human.sessionId as SessionId | null },
           agentPageId: run.agentPageId as AgentPageId | null,

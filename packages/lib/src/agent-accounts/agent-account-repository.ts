@@ -59,7 +59,7 @@ function delegationFactOf(row: DelegationRow, now: number): DelegationFact {
 
 export type AgentAccountRepository = {
   readonly insert: (input: {
-    readonly draft: Pick<AccountDraft, 'name' | 'allowedOrigins' | 'acknowledgment'> & { readonly kind: AccountKind; readonly providerSlug?: string | null };
+    readonly draft: Pick<AccountDraft, 'name' | 'allowedOrigins' | 'acknowledgment'> & { readonly kind: AccountKind; readonly providerSlug?: string | null; readonly loginName?: string | null };
     readonly owner: AccountOwnerRef;
     readonly tenantId: TenantId;
     readonly approvalPolicy: AccountApprovalPolicy | null;
@@ -154,6 +154,7 @@ export function createAgentAccountRepository({ db }: { readonly db: AgentAccount
           allowedOrigins: [...draft.allowedOrigins],
           approvalPolicy,
           acknowledgment: draft.acknowledgment,
+          loginName: draft.kind === 'password' ? (draft.loginName ?? null) : null,
         })
         .returning();
       return row!;

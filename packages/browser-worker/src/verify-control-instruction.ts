@@ -61,7 +61,7 @@ const NONCE = /^[A-Za-z0-9_-]{16,128}$/;
 const MAX_ID_LENGTH = 128;
 
 const PERMITTED_COMMANDS: Readonly<Record<ControlActor['kind'], readonly ControlCommandType[]>> = {
-  agent: ['operation'],
+  agent: ['operation', 'fill-key'],
   human: ['take-over', 'release', 'view-frame', 'human-input', 'audit'],
 };
 

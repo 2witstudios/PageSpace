@@ -9,6 +9,7 @@
  * snapshot `ref` alphabet only — a CSS selector is a DOM query and is refused.
  */
 import { BROWSER_OPERATION_LIMITS, type BrowserOperation, type TabAction } from './browser-operation.ts';
+import type { SealedFill } from '@pagespace/lib/agent-accounts/password/fill-seal';
 import { HUMAN_KEYS, type ControlCommand, type HumanInput, type HumanKey } from './control-instruction.ts';
 
 type Json = Readonly<Record<string, unknown>>;
@@ -30,6 +31,21 @@ const asText = (value: unknown): string | null =>
 const asRef = (value: unknown): string | null => (typeof value === 'string' && REF_PATTERN.test(value) ? value : null);
 
 const asTabId = (value: unknown): string | null => (typeof value === 'string' && TAB_ID_PATTERN.test(value) ? value : null);
+
+const FILL_ID_PATTERN = /^[A-Za-z0-9_-]{16,64}$/;
+const B64U_PATTERN = /^[A-Za-z0-9_-]+$/;
+const asB64u = (value: unknown, max: number): string | null => (typeof value === 'string' && value.length > 0 && value.length <= max && B64U_PATTERN.test(value) ? value : null);
+
+/** A sealed login's shape only — whether it opens is the worker's one-time key's to say. */
+const parseSealed = (value: unknown): SealedFill | null => {
+  const sealed = asObject(value);
+  if (sealed === null || sealed.v !== 1) return null;
+  const epk = asB64u(sealed.epk, 43);
+  const iv = asB64u(sealed.iv, 16);
+  const ct = asB64u(sealed.ct, BROWSER_OPERATION_LIMITS.maxSealedChars);
+  const tag = asB64u(sealed.tag, 22);
+  return epk === null || iv === null || ct === null || tag === null ? null : { v: 1, epk, iv, ct, tag };
+};
 
 const asCoordinate = (value: unknown): number | null =>
   typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= MAX_COORDINATE ? value : null;
@@ -78,6 +94,11 @@ const parseOperation = (value: unknown): BrowserOperation | null => {
       const action = parseTabAction(operation);
       return action === null ? null : { kind: 'tabs', ...action };
     }
+    case 'login': {
+      const fillId = typeof operation.fillId === 'string' && FILL_ID_PATTERN.test(operation.fillId) ? operation.fillId : null;
+      const sealed = parseSealed(operation.sealed);
+      return fillId === null || sealed === null ? null : { kind: 'login', fillId, sealed };
+    }
     default:
       return null;
   }
@@ -121,6 +142,7 @@ export const parseControlCommand = (value: unknown): ControlCommand | null => {
     case 'release':
     case 'view-frame':
     case 'audit':
+    case 'fill-key':
       return { type: command.type };
     default:
       return null;

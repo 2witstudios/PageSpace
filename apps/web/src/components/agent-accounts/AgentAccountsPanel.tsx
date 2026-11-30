@@ -99,7 +99,7 @@ export function AgentAccountsPanel({ scope }: { readonly scope: AgentAccountScop
             <KeyRound className="h-4 w-4" /> Accounts
           </CardTitle>
           <CardDescription>
-            {scope.kind === 'user' ? 'API keys your global assistant — and any agent you attach them to — can use.' : 'API keys this agent can use.'} The agent refers to an account by name and never sees its key. Open Permissions to choose sites, approvals and scheduled use.
+            {scope.kind === 'user' ? 'API keys, Google and SSH accounts, and website logins your global assistant — and any agent you attach them to — can use.' : 'API keys, Google and SSH accounts, and website logins this agent can use.'} The agent refers to an account by name and never sees its key, token or password. Open Permissions to choose sites, approvals and scheduled use.
           </CardDescription>
         </div>
         {configured && (
@@ -122,12 +122,13 @@ export function AgentAccountsPanel({ scope }: { readonly scope: AgentAccountScop
                 {!account.ready && account.status === 'active' && <Badge variant="outline">Not ready — add it again</Badge>}
                 {account.providerSlug === 'google' && <Badge variant="outline">Google</Badge>}
                 {account.kind === 'ssh_key' && <Badge variant="outline">SSH</Badge>}
+                {account.kind === 'password' && <Badge variant="outline">Website login</Badge>}
                 {account.status === 'needs_reauth' && <Badge variant="destructive">Google sign-in expired — connect it again</Badge>}
                 <Badge variant="outline">{account.acknowledgment === 'personal_login_acknowledged' ? 'Personal login (acknowledged)' : 'Dedicated account'}</Badge>
                 {scope.kind === 'agent_page' && account.ownerKind === 'user' && <Badge variant="outline">Yours, attached</Badge>}
               </div>
               <div className="text-xs text-muted-foreground truncate">
-                {account.allowedOrigins.map(hostOf).join(', ')} · id {account.id}
+                {account.kind === 'password' && account.loginName ? account.allowedOrigins.map((origin) => `${account.loginName}@${hostOf(origin)}`).join(', ') : account.allowedOrigins.map(hostOf).join(', ')} · id {account.id}
                 {account.lastUsedAt ? ` · last used ${new Date(account.lastUsedAt).toLocaleString()}` : ''}
               </div>
             </div>

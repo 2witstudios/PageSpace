@@ -5,6 +5,12 @@ All notable user-facing changes to PageSpace are documented here. Format follows
 
 ## [Unreleased]
 
+- **Agents can sign in to websites with a login you give them.** In an agent's Accounts settings (or Settings → Agent Accounts), choose **Add account → A website login**: enter the site (or sites), the username and the password, and — if the site asks for an authenticator code — its setup key or the `otpauth://` link from its QR code. The password and the setup key go to PageSpace's credential vault and are never shown again, to you or the agent; the account shows as `username@site`.
+  - The agent asks with **browser_login**: its isolated browser types the username, the password and the current authenticator code into the site's sign-in form itself. The agent never sees any of them, and nothing it reads afterwards contains them, even if the site shows the password back.
+  - The browser fills the login only on the site you added. A sign-in page on another site is refused, including one a redirect leads to between the username and password steps, and so is a form that would send the password to another site.
+  - Every sign-in asks you first, with your passkey: once signed in, the agent can act on the site as that account. Scheduled runs cannot sign in.
+  - Use a login made for the agent where the site allows it. A personal login needs an explicit tick saying you understand it is yours.
+- **Agent Accounts screens now say what they hold.** The Accounts section of an agent's settings, and Settings → Agent Accounts, described themselves as being for API keys only. They also hold Google accounts, SSH keys and website logins, and now say so.
 - **Imago: the message box floats over the chat, as it does in classic PageSpace.** There is no longer a ruled strip along the bottom of the chat. The box sits on its own card, and messages scroll up underneath it; the last message always stops just above it.
 - **Imago on phones has a warmer, calmer look.** Screens sit on a soft stone background instead of stark white, and things are set apart by gentle shadows instead of thin lines.
   - **No line under the top bar.** Ask and the chat's agent picker are now raised pills.

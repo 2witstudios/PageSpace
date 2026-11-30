@@ -27,10 +27,12 @@
  * out of. For the Global Assistant it is empty and the output is what that
  * turn assembled before this module existed.
  */
+import { hasUsableLoginAccount } from '@/lib/agent-accounts/login-account-availability';
 import type { ToolSet } from 'ai';
 import { pageSpaceTools } from '@/lib/ai/core/ai-tools';
 import {
   filterToolsForAgentAccounts,
+  filterToolsForLoginAccounts,
   filterToolsForImageGen,
   filterToolsForMcpScope,
   filterToolsForReadOnly,
@@ -103,7 +105,7 @@ export async function selectAssistantTools(input: AssistantToolSelectionInput): 
   // chat-session family) are stripped for a tier-ineligible payer BEFORE
   // anything reads this set — including integration resolution, whose
   // sandbox-git-overlap suppression keys on these tool NAMES.
-  const allTools = filterToolsForImageGen(
+  const filtered = filterToolsForImageGen(
     filterToolsForWebSearch(
       filterToolsForReadOnly(
         filterToolsForAgentAccounts(
@@ -118,6 +120,8 @@ export async function selectAssistantTools(input: AssistantToolSelectionInput): 
     ),
     shouldExposeImageGen({ imageGenEnabled: input.imageGen, isAdmin: input.isAdmin, hasToolDef: true }),
   ) as ToolSet;
+  // browser_login only when this person has a website login of their own (slice 4); asked only when it survived.
+  const allTools = 'browser_login' in filtered ? (filterToolsForLoginAccounts(filtered, await hasUsableLoginAccount({ actor: input.actor, owner: { kind: 'user' } })) as ToolSet) : filtered;
 
   // Core tools (plus the always-upfront runtime toggles) go to the model with
   // full schemas; everything else is reachable only via execute_tool.

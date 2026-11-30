@@ -11,9 +11,16 @@
  * Elements are addressed by the `ref` an accessibility snapshot printed
  * (`[ref=e12]`), never by a CSS selector or a script: a selector language is
  * a query language over the DOM, and the agent gets no DOM.
+ *
+ * `login` (slice 4) is the one operation the agent cannot phrase: it carries a
+ * website login SEALED by the credential plane to a one-time key this worker
+ * made (`fill-key`), which the web server relays without being able to read.
+ * The worker opens it, types it only on a page of the account's sites, and
+ * returns which fields it filled — never the login.
  */
+import type { SealedFill } from '@pagespace/lib/agent-accounts/password/fill-seal';
 
-export const BROWSER_OPERATION_KINDS = ['navigate', 'click', 'type', 'read', 'screenshot', 'tabs'] as const;
+export const BROWSER_OPERATION_KINDS = ['navigate', 'click', 'type', 'read', 'screenshot', 'tabs', 'login'] as const;
 export type BrowserOperationKind = (typeof BROWSER_OPERATION_KINDS)[number];
 
 export type TabAction =
@@ -28,7 +35,11 @@ export type BrowserOperation =
   | { readonly kind: 'type'; readonly ref: string; readonly text: string; readonly submit: boolean }
   | { readonly kind: 'read' }
   | { readonly kind: 'screenshot' }
-  | ({ readonly kind: 'tabs' } & TabAction);
+  | ({ readonly kind: 'tabs' } & TabAction)
+  | { readonly kind: 'login'; readonly fillId: string; readonly sealed: SealedFill };
+
+/** Which parts of a login the worker typed. */
+export type LoginFilled = { readonly username: boolean; readonly password: boolean; readonly totp: boolean };
 
 export type PageSummary = {
   readonly tabId: string;
@@ -42,7 +53,8 @@ export type BrowserOperationResult =
   | { readonly kind: 'type'; readonly page: PageSummary }
   | { readonly kind: 'read'; readonly page: PageSummary; readonly snapshot: string; readonly truncated: boolean }
   | { readonly kind: 'screenshot'; readonly page: PageSummary; readonly image: { readonly mediaType: 'image/jpeg'; readonly base64: string } }
-  | { readonly kind: 'tabs'; readonly tabs: readonly PageSummary[]; readonly activeTabId: string | null };
+  | { readonly kind: 'tabs'; readonly tabs: readonly PageSummary[]; readonly activeTabId: string | null }
+  | { readonly kind: 'login'; readonly page: PageSummary; readonly filled: LoginFilled };
 
 /**
  * Why a session refused an operation. Every refusal is data the tool hands
@@ -59,6 +71,11 @@ export const BROWSER_REFUSAL_REASONS = [
   'operation-failed',
   'billing-denied',
   'unavailable',
+  /** A login refused because the page (or its form) is not on one of the account's sites. */
+  'origin-not-allowed',
+  'login-form-not-found',
+  /** A sealed login this worker cannot open: unknown or spent fill key, expired, or tampered. */
+  'credential-unavailable',
 ] as const;
 export type BrowserRefusalReason = (typeof BROWSER_REFUSAL_REASONS)[number];
 
@@ -72,4 +89,6 @@ export const BROWSER_OPERATION_LIMITS = Object.freeze({
   maxTextLength: 10_000,
   maxRefLength: 32,
   maxTabIdLength: 64,
+  /** A sealed login's ciphertext, base64url; a real one is far smaller. */
+  maxSealedChars: 16_384,
 });

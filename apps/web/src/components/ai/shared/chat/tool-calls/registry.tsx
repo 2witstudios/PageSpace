@@ -19,7 +19,7 @@ import type { FormatOpInput, RegionInput, RuleInput } from '@/lib/ai/tools/sheet
 import { AgentConfigRenderer, type AgentConfigData } from './AgentConfigRenderer';
 import { ModelListRenderer, type ModelListProvider } from './ModelListRenderer';
 import { WebFetchRenderer } from './WebFetchRenderer';
-import { HttpRequestRenderer, SshCommandRenderer, type HttpRequestToolOutput, type SshCommandToolOutput } from './HttpRequestRenderer';
+import { BrowserLoginRenderer, HttpRequestRenderer, SshCommandRenderer, type BrowserLoginToolOutput, type HttpRequestToolOutput, type SshCommandToolOutput } from './HttpRequestRenderer';
 import { TaskStatusRenderer } from './TaskStatusRenderer';
 import { CalendarEventRenderer, type CalendarEventData } from './calendar/CalendarEventRenderer';
 import { CalendarEventListRenderer } from './calendar/CalendarEventListRenderer';
@@ -920,6 +920,7 @@ export const toolRenderers: Record<string, ToolRenderer> = {
     <HttpRequestRenderer method={parsedInput?.method as string | undefined} url={parsedInput?.url as string | undefined} output={parsedOutput as HttpRequestToolOutput} />
   ),
   ssh_exec: ({ parsedInput, parsedOutput }) => <SshCommandRenderer command={parsedInput?.command as string | undefined} output={parsedOutput as SshCommandToolOutput} />,
+  browser_login: ({ parsedInput, parsedOutput }) => <BrowserLoginRenderer origin={parsedInput?.origin as string | undefined} output={parsedOutput as BrowserLoginToolOutput} />,
   web_fetch: ({ parsedInput, parsedOutput }) => {
     if (parsedOutput.success === false) return null;
     const url = (parsedOutput.url as string | undefined) ?? (parsedInput?.url as string | undefined);
