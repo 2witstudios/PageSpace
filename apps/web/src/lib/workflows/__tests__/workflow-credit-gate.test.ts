@@ -7,7 +7,9 @@ const {
   mockSelectWhere,
   mockCanConsumeAI,
   mockReleaseHold,
+  mockRunsOnOwnKey,
 } = vi.hoisted(() => ({
+  mockRunsOnOwnKey: vi.fn(),
   mockSelect: vi.fn(),
   mockSelectFrom: vi.fn(),
   mockSelectWhere: vi.fn(),
@@ -20,6 +22,7 @@ vi.mock('@pagespace/db/operators', () => ({ eq: vi.fn() }));
 vi.mock('@pagespace/db/schema/auth', () => ({ users: { id: 'id', subscriptionTier: 'subscriptionTier' } }));
 vi.mock('@pagespace/lib/billing/credit-gate', () => ({ canConsumeAI: mockCanConsumeAI }));
 vi.mock('@pagespace/lib/billing/credit-consume', () => ({ releaseHold: mockReleaseHold }));
+vi.mock('@/lib/ai/core/model-key-source', () => ({ runsOnOwnKey: mockRunsOnOwnKey }));
 vi.mock('@pagespace/lib/billing/credit-pricing', () => ({
   CREDIT_HOLD_ESTIMATE_CENTS: 10,
   MAX_CHAT_INFLIGHT: 3,
@@ -38,6 +41,20 @@ describe('acquireWorkflowCreditHold', () => {
     mockSelectFrom.mockReturnValue({ where: mockSelectWhere });
     mockSelectWhere.mockResolvedValue([{ subscriptionTier: 'pro' }]);
     mockReleaseHold.mockResolvedValue(undefined);
+    mockRunsOnOwnKey.mockResolvedValue(false);
+  });
+
+  it('BYOK (ADR 0009) given a run on the creator\'s own OpenRouter key, should take no hold and need no PageSpace credits', async () => {
+    mockRunsOnOwnKey.mockResolvedValue(true);
+    const hold = await acquireWorkflowCreditHold(LEGACY_AI_WORKFLOW, 'scheduled');
+    expect([hold.allowed, mockCanConsumeAI.mock.calls.length, mockRunsOnOwnKey.mock.calls[0]?.[0]]).toEqual([true, 0, { userId: 'user_1', driveId: 'drive_product' }]);
+  });
+
+  it('BYOK (ADR 0009) given a manual Run pressed by someone other than the creator, should gate as before: their run is never on the creator\'s key', async () => {
+    mockRunsOnOwnKey.mockResolvedValue(true);
+    mockCanConsumeAI.mockResolvedValue({ allowed: true, reason: 'ok', holdId: 'hold_1', walletId: 'w_product' });
+    await acquireWorkflowCreditHold(LEGACY_AI_WORKFLOW, 'interactive', 'user_2');
+    expect([mockCanConsumeAI.mock.calls.length, mockRunsOnOwnKey.mock.calls.length]).toEqual([1, 0]);
   });
 
   it('SPEND-6 (partial) a workflow run spends its drive\'s wallet, gated as the workflow\'s CREATOR (whose caps bind it, [D-OW-34]) — never their own credits', async () => {

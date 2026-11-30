@@ -78,6 +78,17 @@ export async function resolveModelKeySource(scope: ModelKeyCallScope): Promise<M
   return decideModelKeySource({ onPrem, backend, flagEnabled, hasModelKey, orgGoverned, planeConfigured: isAgentAccountsConfigured() });
 }
 
+/**
+ * For a gate that runs before its steps' providers are known (a workflow, a trigger): whether a run by this
+ * person in this drive will run on their own key. Every cloud model goes through OpenRouter, so the answer is
+ * the OpenRouter decision. Only true when the gated person is also the one whose key the executor uses (the
+ * creator); a step that ends up on PageSpace's key anyway (an org-governed content drive) is still billed at
+ * settle, it just took no hold.
+ */
+export async function runsOnOwnKey({ userId, driveId }: { readonly userId: string; readonly driveId: string | null }): Promise<boolean> {
+  return (await resolveModelKeySource({ userId, provider: 'openrouter', driveId })).source === 'user_key';
+}
+
 /** Whether a call on this key source is billed in PageSpace credits. */
 export function isBilledKeySource(source: ModelKeySource | undefined): boolean {
   return source !== 'user_key';

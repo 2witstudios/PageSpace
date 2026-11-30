@@ -10,6 +10,7 @@ import { executeWorkflow, type WorkflowExecutionResult, type WorkflowExecutionIn
 import { isUserDriveMember } from '@pagespace/lib/permissions/permissions';
 import { automationRunOwner } from '@pagespace/lib/permissions/automation-ownership';
 import { canConsumeAI } from '@pagespace/lib/billing/credit-gate';
+import { runsOnOwnKey } from '@/lib/ai/core/model-key-source';
 import { automationSpend } from '@pagespace/lib/billing/spend-target';
 import { creditDeniedError } from '@/lib/workflows/workflow-credit-gate';
 import { releaseHold } from '@pagespace/lib/billing/credit-consume';
@@ -96,7 +97,10 @@ export async function executeWebhookTrigger(
     //    SPEND-6: a trigger has no person present; it spends the workflow's drive wallet
     //    or is skipped, never anyone's own credits or allowance.
     const spend = automationSpend(workflow.driveId);
-    const gate = await canConsumeAI(
+    // BYOK (ADR 0009): a run on the owner's own OpenRouter key needs no PageSpace credits: no hold.
+    const gate = (await runsOnOwnKey({ userId: ownerId, driveId: workflow.driveId }))
+      ? { allowed: true as const, reason: 'ok' as const, holdId: undefined, walletId: undefined }
+      : await canConsumeAI(
       ownerId,
       toPersonalSubscriptionTier(workflowOwner?.subscriptionTier),
       { spend, skipDailyCap: true },

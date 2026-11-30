@@ -221,7 +221,7 @@ describe('generate_image destination', () => {
     okGeneration();
     createImageProvider.mockResolvedValueOnce({ client: IMAGE_CLIENT, provider: 'google', modelName: 'google/gemini-3.1-flash-image', keySource: 'user_key' });
     await run({ prompt: 'a diagram' }, { ...admin({}), ...inDrive('drive-work') });
-    expect([canConsumeAI.mock.calls.length, trackUsage.mock.calls[0]?.[0]?.keySource, trackUsage.mock.calls[0]?.[0]?.holdId]).toEqual([0, 'user_key', undefined]);
+    expect([canConsumeAI.mock.calls.length, (trackUsage.mock.calls[0]?.[0] as { keySource?: string } | undefined)?.keySource, (trackUsage.mock.calls[0]?.[0] as { holdId?: string } | undefined)?.holdId]).toEqual([0, 'user_key', undefined]);
   });
 
   // An explicitly named destination must fail loudly rather than silently
