@@ -10,6 +10,7 @@
 
 import { generateText } from 'ai';
 import { createAIProvider, isProviderError } from '@/lib/ai/core/provider-factory';
+import { readMemoryOrgIds } from './candidate-service';
 import { BACKGROUND_HEAVY_PROVIDER, BACKGROUND_HEAVY_MODEL } from '@/lib/ai/core/ai-providers-config';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { AIMonitoring, discardUsageOutcome } from '@pagespace/lib/monitoring/ai-monitoring';
@@ -99,10 +100,11 @@ export async function compactField(
 ): Promise<CompactionOutcome> {
   const compactTo = compactionTarget(field);
 
+  // BYOK (ADR 0009 I6): the page restates the orgs memory was distilled from; the key decision runs on them.
   const providerResult = await createAIProvider(userId, {
     selectedProvider: BACKGROUND_HEAVY_PROVIDER,
     selectedModel: BACKGROUND_HEAVY_MODEL,
-  }, { driveId: null });
+  }, { driveId: null, keyOnlyContent: { orgIds: await readMemoryOrgIds(userId) } });
 
   if (isProviderError(providerResult)) {
     loggers.api.error('Memory compaction: provider error', {

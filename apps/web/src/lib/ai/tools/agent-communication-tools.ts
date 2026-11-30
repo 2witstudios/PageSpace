@@ -56,7 +56,12 @@ async function getConfiguredModel(
   userId: string,
   agentConfig: { aiProvider?: string | null; aiModel?: string | null; driveId: string },
   spend: SpendTarget,
-  byok: { billedUserId: string; modelCall: { sessionId: string | null; conversationId: string } },
+  byok: {
+    billedUserId: string;
+    modelCall: { sessionId: string | null; conversationId: string };
+    /** The drives whose prompts the consult injects (the agent's includeContext member drives): content too. */
+    contextDriveIds: readonly string[];
+  },
 ) {
   const { aiProvider, aiModel } = agentConfig;
 
@@ -73,9 +78,12 @@ async function getConfiguredModel(
   // consulted agent's own drive, whose content (its prompt, its pages) reaches the model whoever calls.
   // BYOK (ADR 0009): a key may only ever be the FUNDER's. The factory decides on the caller's key only when the
   // caller is also who pays; a consult funded by someone else (a manual Run's presser) stays managed.
+  // The key decision also counts the context drives whose prompts reach the model (ADR 0009 I6): an org's keeps the
+  // consult on PageSpace's key.
   const providerResult = await createAIProvider(userId, providerRequest, {
     driveId: spendDriveId(spend),
     contentDriveIds: [agentConfig.driveId],
+    keyOnlyContent: { driveIds: byok.contextDriveIds },
     modelCall: byok.modelCall,
     ...(byok.billedUserId === userId ? {} : { keySource: { source: 'managed' } as const }),
   });
@@ -86,7 +94,8 @@ async function getConfiguredModel(
 
   // The pro-model gate, for the tier of whoever funds this consult (WAL-8, POL-8): the drive wallet's root owner for a
   // mention reply or an in-drive consult, the caller's own on their own credits. Keyed on the model that will run.
-  const entitlement = await modelEntitlement({ userId, provider: providerResult.provider, model: providerResult.modelName, spend });
+  // On the person's own key they pay OpenRouter directly: no PageSpace tier gates the model (admin-only still applies).
+  const entitlement = await modelEntitlement({ userId, provider: providerResult.provider, model: providerResult.modelName, spend, ownKey: providerResult.keySource === 'user_key' });
   if (!entitlement.allowed) {
     throw new Error(MODEL_ENTITLEMENT_MESSAGES[entitlement.reason]);
   }
@@ -689,10 +698,13 @@ export async function executeAskAgent(
         // responder, which invokes this same execute — gets the same drive
         // context uniformly. Scope-filtered so a scoped MCP caller can't pull
         // a member drive's prompt outside its own token scope.
+        // BYOK (ADR 0009 I6): the drives whose prompts reach the model, part of the key decision below.
+        let contextDriveIds: string[] = [];
         try {
           const allContextDrives = await getAgentContextDrives(agentId);
           const allowedIds = new Set(filterDriveIdsByMcpScope(executionContext, allContextDrives.map((d) => d.driveId)));
           const contextDrives = allContextDrives.filter((d) => allowedIds.has(d.driveId));
+          contextDriveIds = contextDrives.map((d) => d.driveId);
           if (contextDrives.length > 0) {
             const memberDriveContextPrefix = contextDrives
               .map((d) => `## DRIVE CONTEXT: ${d.driveName}\n\n${d.drivePrompt}\n\n---\n\n`)
@@ -739,6 +751,7 @@ export async function executeAskAgent(
         }, executionContext?.creditSpend?.spend ?? PERSONAL_SPEND, {
           billedUserId,
           modelCall: { sessionId: executionContext?.authSessionId ?? null, conversationId: activeConversationId },
+          contextDriveIds,
         });
         const { model, provider: resolvedProvider, modelName: resolvedModelName } = providerResult;
         // BYOK: the factory's decision drives the gate and billing below — no hold, no charge on the person's key.
@@ -947,7 +960,12 @@ export async function executeAskAgent(
         // runCompaction gates and reserves on the caller's spend target before its own model
         // call, and skips (persisting nothing) when that source cannot cover it.
         if (prepared.pendingCompaction) {
-          void runCompaction({ ...prepared.pendingCompaction, billedUserId: executionContext?.creditSpend?.userId, automationRef: executionContext?.creditSpend?.automationRef });
+          void runCompaction({
+            ...prepared.pendingCompaction,
+            billedUserId: executionContext?.creditSpend?.userId,
+            automationRef: executionContext?.creditSpend?.automationRef,
+            contentDriveIds: [targetAgent.driveId, ...contextDriveIds],
+          });
         }
 
         // Settle the sub-agent run on its own hold. totalUsage meters every tool-loop round-trip

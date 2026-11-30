@@ -185,8 +185,10 @@ restricted to app administrators.`,
       const imageProvider = await createImageProvider({ model }, {
         driveId: spendDriveId(context?.creditSpend?.spend ?? PERSONAL_SPEND),
         contentDriveIds: target.targetDriveId ? [target.targetDriveId] : [],
-        // BYOK (ADR 0009): the billed person's own OpenRouter key may pay for the image.
-        userId: billedUserId,
+        // BYOK (ADR 0009 I9): a key is only ever the funder's. The caller's own OpenRouter key may pay for the image
+        // only when the caller is who the turn bills; an image in a manual Run pressed by someone else stays on
+        // PageSpace's key, as that run's chat steps do (workflow-executor.ts).
+        ...(billedUserId === userId ? { userId } : {}),
         modelCall: { sessionId: context?.authSessionId ?? null, conversationId: context?.conversationId ?? null },
       });
       if (isProviderError(imageProvider)) {

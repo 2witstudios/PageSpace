@@ -783,6 +783,7 @@ async function runExecution(
       provider: providerResult.provider,
       model: providerResult.modelName,
       spend: input.creditSpend.spend,
+      ownKey: providerResult.keySource === 'user_key',
     });
     if (!entitlement.allowed) {
       return { success: false, durationMs: Date.now() - startTime, error: MODEL_ENTITLEMENT_MESSAGES[entitlement.reason] };

@@ -204,13 +204,14 @@ Examples of good rules claims:
  */
 async function gatherRecentConversations(
   userId: string,
+  memberDrives: { driveIds: string[]; allReadable: boolean },
   lookbackDays: number = LOOKBACK_DAYS
 ): Promise<ConversationMessage[]> {
   const lookbackDate = new Date();
   lookbackDate.setDate(lookbackDate.getDate() - lookbackDays);
 
   const allMessages: ConversationMessage[] = [];
-  const { driveIds, allReadable } = await readableMemberDrives(userId);
+  const { driveIds, allReadable } = memberDrives;
 
   // Global/DM conversations. eq(type, 'global') is REQUIRED — see D6 comment
   // in agent-epic "Agent-Session Single Source of Truth". POL-8: read only when
@@ -342,12 +343,14 @@ async function runDiscoveryPass(
   systemPrompt: string,
   conversationContext: string,
   /** Same order as the numbered transcript, so a cited index resolves to a real timestamp. */
-  messageDates: Date[]
+  messageDates: Date[],
+  /** The orgs whose content the transcript may carry: the key decision runs on them (ADR 0009 I6). */
+  contentOrgIds: readonly string[],
 ): Promise<PassOutcome> {
   const providerResult = await createAIProvider(userId, {
     selectedProvider: BACKGROUND_HEAVY_PROVIDER,
     selectedModel: BACKGROUND_HEAVY_MODEL,
-  }, { driveId: null });
+  }, { driveId: null, keyOnlyContent: { orgIds: contentOrgIds } });
 
   if (isProviderError(providerResult)) {
     loggers.api.warn(`Memory discovery ${passName} pass failed: provider error`, {
@@ -434,8 +437,9 @@ async function runDiscoveryPass(
  * Returns a unified set of claims across all three fields.
  */
 export async function runDiscoveryPasses(userId: string): Promise<DiscoveryResult> {
+  const memberDrives = await readableMemberDrives(userId);
   const [recentMessages, recentActivity] = await Promise.all([
-    gatherRecentConversations(userId),
+    gatherRecentConversations(userId, memberDrives),
     gatherRecentActivity(userId),
   ]);
 
@@ -479,6 +483,13 @@ export async function runDiscoveryPasses(userId: string): Promise<DiscoveryResul
 
   const fullContext = conversationContext + activityContext;
 
+  // BYOK (ADR 0009 I6): the orgs whose content the passes may read. A global-assistant conversation carries no drive,
+  // so any org the person is a member of may be in it (as readableMemberDrives already assumes for POL-8): with one
+  // in the window, every member org counts, and an org member's passes stay on PageSpace's key.
+  const keyContentOrgIds = windowed.some((m) => m.driveId === null)
+    ? [...new Set([...orgIds, ...(await orgIdsOfDrives(memberDrives.driveIds))])]
+    : orgIds;
+
   // Run three focused passes in parallel. Each pass owns its field and stamps
   // it onto every claim it returns, so the model's own tag never decides which
   // page a claim lands in. Each pass reserves its own credits before its model
@@ -492,7 +503,8 @@ export async function runDiscoveryPasses(userId: string): Promise<DiscoveryResul
       'bio',
       DISCOVERY_PROMPT_BASE + '\n\n' + WORLDVIEW_SPECIFIC,
       fullContext,
-      messageDates
+      messageDates,
+      keyContentOrgIds,
     ),
     runDiscoveryPass(
       userId,
@@ -500,7 +512,8 @@ export async function runDiscoveryPasses(userId: string): Promise<DiscoveryResul
       'writingStyle',
       DISCOVERY_PROMPT_BASE + '\n\n' + COMMUNICATION_SPECIFIC,
       fullContext,
-      messageDates
+      messageDates,
+      keyContentOrgIds,
     ),
     runDiscoveryPass(
       userId,
@@ -508,7 +521,8 @@ export async function runDiscoveryPasses(userId: string): Promise<DiscoveryResul
       'rules',
       DISCOVERY_PROMPT_BASE + '\n\n' + RULES_SPECIFIC,
       fullContext,
-      messageDates
+      messageDates,
+      keyContentOrgIds,
     ),
   ]);
 

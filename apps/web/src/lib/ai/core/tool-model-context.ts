@@ -1,24 +1,26 @@
 import type { ProviderResult } from './provider-factory';
 import { DEFAULT_MODEL, DEFAULT_PROVIDER, resolveProviderModel } from './ai-providers-config';
 
-/** A run's resolved provider and model, as the provider factory names them. */
-export type AgentRunModel = Pick<ProviderResult, 'provider' | 'modelName'>;
+/** A run's resolved provider and model, as the provider factory names them, and whose key it runs on. */
+export type AgentRunModel = Pick<ProviderResult, 'provider' | 'modelName' | 'keySource'>;
 
 /** What a model run's tool context carries about the model it runs (see toolModelContext). */
 export interface ToolModelContext {
   aiProvider: string;
   aiModel: string;
   runsModel: true;
+  modelKeySource: 'managed' | 'user_key';
 }
 
 /**
  * POL-8: the model a run's tools are judged by — the provider and model the provider factory RESOLVED for the run (an
  * agent with no model is the default it fell back to), never a raw agent setting or the caller's. Marked as a model
  * run, so a context that loses the pair is refused at the tool boundary (actor-permissions.ts) rather than passed.
- * Every tool context built for a model run takes its model from here.
+ * Every tool context built for a model run takes its model from here — and, with it, whose key the run is on, so a run
+ * on the person's own key (ADR 0009) has its org-drive reads refused at the same boundary.
  */
 export function toolModelContext(resolved: AgentRunModel): ToolModelContext {
-  return { aiProvider: resolved.provider, aiModel: resolved.modelName, runsModel: true };
+  return { aiProvider: resolved.provider, aiModel: resolved.modelName, runsModel: true, modelKeySource: resolved.keySource ?? 'managed' };
 }
 
 /**

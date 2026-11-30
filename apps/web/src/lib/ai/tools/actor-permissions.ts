@@ -38,16 +38,22 @@ import { toolModelDecision } from '@pagespace/lib/organizations/org-action-decis
  * pair is refused, never passed. Only a context that runs no model at all (no pair, not marked) is not judged here.
  */
 /** The part of a tool context the POL-8 model check reads. */
-export type ModelRunFields = Pick<ToolExecutionContext, 'runsModel' | 'aiProvider' | 'aiModel'>;
+export type ModelRunFields = Pick<ToolExecutionContext, 'runsModel' | 'aiProvider' | 'aiModel' | 'modelKeySource'>;
 
 function judgesModel(context: ModelRunFields): boolean {
-  return Boolean(context.runsModel || context.aiProvider || context.aiModel);
+  return Boolean(context.runsModel || context.aiProvider || context.aiModel || context.modelKeySource);
 }
 
+/**
+ * BYOK (ADR 0009 I6) at the same boundary: a run on the person's own OpenRouter key reads no org's drive, whatever
+ * model it runs — the org's content would otherwise be logged in a personal OpenRouter account outside its control.
+ * So a run on their key never adds org content to its conversation, and org content never reaches their key.
+ */
 async function driveDeniedByModelPolicy(context: ModelRunFields, driveId: string): Promise<boolean> {
   if (!judgesModel(context)) return false;
-  const policies = (await getDrivePolicies(driveId))?.policies ?? null;
-  return !toolModelDecision(policies, { provider: context.aiProvider, modelId: context.aiModel }).ok;
+  const governing = await getDrivePolicies(driveId);
+  if (governing !== null && context.modelKeySource === 'user_key') return true;
+  return !toolModelDecision(governing?.policies ?? null, { provider: context.aiProvider, modelId: context.aiModel }).ok;
 }
 
 async function pageDeniedByModelPolicy(context: ModelRunFields, pageId: string): Promise<boolean> {

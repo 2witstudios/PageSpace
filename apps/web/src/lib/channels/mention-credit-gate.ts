@@ -8,13 +8,14 @@ import { MAX_CHAT_INFLIGHT } from '@pagespace/lib/billing/credit-pricing';
 import { personTriggeredSpend } from '@pagespace/lib/billing/spend-target';
 import type { ToolExecutionContext } from '@/lib/ai/core/types';
 import { creditDeniedError } from '@/lib/workflows/workflow-credit-gate';
-import { resolveModelKeySource } from '@/lib/ai/core/model-key-source';
+import { resolveModelKeySource, type ModelKeySource } from '@/lib/ai/core/model-key-source';
 import { BYOK_UNAVAILABLE_MESSAGE } from '@/lib/ai/core/byok-responses';
 
 type MentionCreditSpend = NonNullable<ToolExecutionContext['creditSpend']>;
 
 export type MentionCreditHold =
-  | { allowed: true; creditSpend: MentionCreditSpend; release: () => void }
+  /** `keySource`: whose key the reply was gated for (ADR 0009), so what reaches its model is judged for that key. */
+  | { allowed: true; creditSpend: MentionCreditSpend; release: () => void; keySource: ModelKeySource }
   | { allowed: false; error: string };
 
 /**
@@ -41,7 +42,7 @@ export async function acquireMentionCreditHold(input: {
    * ask_agent's provider factory decides on. On the sender's own OpenRouter key the reply reserves nothing
    * (ask_agent then takes no hold of its own either, and never charges). Absent: gated as before.
    */
-  keyScope?: { provider: string; agentDriveId?: string | null };
+  keyScope?: { provider: string; agentDriveId?: string | null; conversationId?: string | null };
 }): Promise<MentionCreditHold> {
   // A mention outside any drive has no drive wallet, and a person-less reply never falls
   // back to a person: nothing to spend, so nothing runs.
@@ -54,9 +55,10 @@ export async function acquireMentionCreditHold(input: {
       provider: input.keyScope.provider,
       driveId: input.driveId,
       contentDriveIds: input.keyScope.agentDriveId ? [input.keyScope.agentDriveId] : [],
+      conversationId: input.keyScope.conversationId ?? null,
     });
     if (keyDecision.source === 'refused') return { allowed: false, error: BYOK_UNAVAILABLE_MESSAGE };
-    if (keyDecision.source === 'user_key') return { allowed: true, creditSpend: { spend }, release: () => {} };
+    if (keyDecision.source === 'user_key') return { allowed: true, creditSpend: { spend }, release: () => {}, keySource: 'user_key' };
   }
 
   const [sender] = await db
@@ -76,6 +78,7 @@ export async function acquireMentionCreditHold(input: {
   return {
     allowed: true,
     creditSpend: { spend, walletId: gate.walletId, ...(holdId ? { reservedHoldId: holdId } : {}) },
+    keySource: 'managed',
     release: () => {
       if (released || !holdId) return;
       released = true;

@@ -1,10 +1,38 @@
-import { describe, it, expect } from 'vitest';
-import { decideModelKeySource, isBilledKeySource } from '../model-key-source';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const base = { onPrem: false, backend: 'openrouter', flagEnabled: true, hasModelKey: true, orgGoverned: false, planeConfigured: true };
+const { mockIsFeatureEnabled, mockListForUser, mockSelect, mockIsOnPrem, mockPlaneConfigured } = vi.hoisted(() => ({
+  mockIsFeatureEnabled: vi.fn(),
+  mockListForUser: vi.fn(),
+  mockSelect: vi.fn(),
+  mockIsOnPrem: vi.fn(() => false),
+  mockPlaneConfigured: vi.fn(() => true),
+}));
+
+vi.mock('@pagespace/db/db', () => ({ db: { select: mockSelect } }));
+vi.mock('@pagespace/db/operators', () => ({ and: vi.fn(), eq: vi.fn(), inArray: vi.fn(), ne: vi.fn() }));
+vi.mock('@pagespace/db/schema/core', () => ({ drives: { id: 'id', orgId: 'orgId', ownerId: 'ownerId' } }));
+vi.mock('@pagespace/db/schema/monitoring', () => ({ aiUsageLogs: { id: 'id', conversationId: 'conversationId', keySource: 'keySource' } }));
+vi.mock('@pagespace/lib/deployment-mode', () => ({ isOnPrem: mockIsOnPrem }));
+vi.mock('@pagespace/lib/feature-flags/feature-flag-repository', () => ({ isFeatureEnabled: mockIsFeatureEnabled }));
+vi.mock('@pagespace/lib/agent-accounts/agent-account-repository', () => ({ createAgentAccountRepository: () => ({ listForUser: mockListForUser }) }));
+vi.mock('@pagespace/lib/agent-accounts/inference/model-key', () => ({ isModelKeyAccount: (row: { slug: string }) => row.slug === 'openrouter-model-key' }));
+vi.mock('@/lib/agent-accounts/agent-accounts-config', () => ({ isAgentAccountsConfigured: mockPlaneConfigured }));
+
+import { decideModelKeySource, isBilledKeySource, resolveModelKeySource } from '../model-key-source';
+
+const base = {
+  onPrem: false,
+  backend: 'openrouter',
+  flagEnabled: true,
+  hasModelKey: true,
+  orgGoverned: false,
+  fundedByAnother: false,
+  conversationOnManagedKey: false,
+  planeConfigured: true,
+};
 
 describe('decideModelKeySource', () => {
-  it('given an enabled person with a key, on OpenRouter, outside any org, should use their key', () => {
+  it('given an enabled person with a key, on OpenRouter, outside any org, funding it themselves, should use their key', () => {
     expect(decideModelKeySource(base)).toEqual({ source: 'user_key' });
   });
 
@@ -17,13 +45,100 @@ describe('decideModelKeySource', () => {
     expect(decideModelKeySource({ ...base, orgGoverned: true })).toEqual({ source: 'managed' });
   });
 
+  it('given a call in a drive someone else owns, whose wallet may pay, should use PageSpace\'s key (a key is only ever the funder\'s)', () => {
+    expect(decideModelKeySource({ ...base, fundedByAnother: true })).toEqual({ source: 'managed' });
+  });
+
+  it('given a conversation that already ran on PageSpace\'s key, should stay there: its history may hold an org\'s content', () => {
+    expect(decideModelKeySource({ ...base, conversationOnManagedKey: true })).toEqual({ source: 'managed' });
+  });
+
   it('given a call that would use the person\'s key but no credential plane, should refuse rather than run on PageSpace\'s key', () => {
     expect(decideModelKeySource({ ...base, planeConfigured: false })).toEqual({ source: 'refused', reason: 'byok_unavailable' });
+  });
+
+  it('given a flag whose state could not be read, for a person with a key, should refuse rather than bill PageSpace credits', () => {
+    expect(decideModelKeySource({ ...base, flagEnabled: null })).toEqual({ source: 'refused', reason: 'byok_unavailable' });
+  });
+
+  it('given a flag whose state could not be read but a call PageSpace\'s key would run anyway, should use PageSpace\'s key', () => {
+    const actual = [{ hasModelKey: false }, { orgGoverned: true }, { fundedByAnother: true }].map((change) => decideModelKeySource({ ...base, flagEnabled: null, ...change }).source);
+    expect(actual).toEqual(['managed', 'managed', 'managed']);
   });
 });
 
 describe('isBilledKeySource', () => {
   it('given the person\'s own key, should not bill; anything else, should', () => {
     expect([isBilledKeySource('user_key'), isBilledKeySource('managed'), isBilledKeySource(undefined)]).toEqual([false, true, true]);
+  });
+});
+
+/** db.select().from().where() resolves to the drive rows; .limit() on it resolves to the usage rows. */
+function readsReturn({ drives = [], usage = [] }: { drives?: Array<{ id: string; orgId: string | null; ownerId: string }>; usage?: Array<{ id: string }> }) {
+  mockSelect.mockImplementation((columns: Record<string, unknown>) => ({
+    from: () => ({
+      where: () => {
+        const rows = 'ownerId' in columns ? drives : usage;
+        return Object.assign(Promise.resolve(rows), { limit: async () => rows });
+      },
+    }),
+  }));
+}
+
+describe('resolveModelKeySource', () => {
+  const activeKey = { slug: 'openrouter-model-key', ownerKind: 'user', status: 'active', credentialVersion: 1 };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockIsFeatureEnabled.mockResolvedValue(true);
+    mockListForUser.mockResolvedValue([activeKey]);
+    readsReturn({});
+  });
+
+  it('given a call in the person\'s own personal drive, should use their key', async () => {
+    readsReturn({ drives: [{ id: 'd1', orgId: null, ownerId: 'u1' }] });
+    expect(await resolveModelKeySource({ userId: 'u1', provider: 'openrouter', driveId: 'd1' })).toEqual({ source: 'user_key' });
+  });
+
+  it('given a call in a personal drive another person owns, should use PageSpace\'s key', async () => {
+    readsReturn({ drives: [{ id: 'd1', orgId: null, ownerId: 'u2' }] });
+    expect(await resolveModelKeySource({ userId: 'u1', provider: 'openrouter', driveId: 'd1' })).toEqual({ source: 'managed' });
+  });
+
+  it('given a content drive an org owns, should use PageSpace\'s key whoever owns the call\'s drive', async () => {
+    readsReturn({ drives: [{ id: 'd1', orgId: null, ownerId: 'u1' }, { id: 'org-drive', orgId: 'org1', ownerId: 'u3' }] });
+    expect(await resolveModelKeySource({ userId: 'u1', provider: 'openrouter', driveId: 'd1', contentDriveIds: ['org-drive'] })).toEqual({ source: 'managed' });
+  });
+
+  it('given org-derived content (memory distilled from an org), should use PageSpace\'s key', async () => {
+    expect(await resolveModelKeySource({ userId: 'u1', provider: 'openrouter', driveId: null, contentOrgIds: ['org1'] })).toEqual({ source: 'managed' });
+  });
+
+  it('given a conversation with a call on PageSpace\'s key, should keep it there; with none, should use the person\'s key', async () => {
+    readsReturn({ usage: [{ id: 'log1' }] });
+    const withManaged = await resolveModelKeySource({ userId: 'u1', provider: 'openrouter', driveId: null, conversationId: 'c1' });
+    readsReturn({ usage: [] });
+    const withoutManaged = await resolveModelKeySource({ userId: 'u1', provider: 'openrouter', driveId: null, conversationId: 'c1' });
+    expect([withManaged.source, withoutManaged.source]).toEqual(['managed', 'user_key']);
+  });
+
+  it('given a flag lookup that fails, for a person with a key, should refuse; for one without, should use PageSpace\'s key', async () => {
+    mockIsFeatureEnabled.mockRejectedValue(new Error('db down'));
+    const withKey = await resolveModelKeySource({ userId: 'u1', provider: 'openrouter', driveId: null });
+    mockListForUser.mockResolvedValue([]);
+    const withoutKey = await resolveModelKeySource({ userId: 'u1', provider: 'openrouter', driveId: null });
+    expect([withKey.source, withoutKey.source]).toEqual(['refused', 'managed']);
+  });
+
+  it('given neither the flag nor the keys readable, should leave the call to PageSpace\'s path, which reads the same database', async () => {
+    mockIsFeatureEnabled.mockRejectedValue(new Error('db down'));
+    mockListForUser.mockRejectedValue(new Error('db down'));
+    expect(await resolveModelKeySource({ userId: 'u1', provider: 'openrouter', driveId: null })).toEqual({ source: 'managed' });
+  });
+
+  it('given the flag off, should read no key and no drive', async () => {
+    mockIsFeatureEnabled.mockResolvedValue(false);
+    const decision = await resolveModelKeySource({ userId: 'u1', provider: 'openrouter', driveId: 'd1' });
+    expect([decision.source, mockListForUser.mock.calls.length, mockSelect.mock.calls.length]).toEqual(['managed', 0, 0]);
   });
 });

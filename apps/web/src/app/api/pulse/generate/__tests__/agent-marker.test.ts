@@ -40,7 +40,10 @@ vi.mock('@/lib/ai/core/timestamp-utils', () => ({
 vi.mock('@/lib/ai/core/ai-providers-config', () => ({
   BACKGROUND_LIGHT_PROVIDER: 'anthropic',
   BACKGROUND_LIGHT_MODEL: 'anthropic/claude-test',
+  resolveProviderModel: (provider: string, model: string) => ({ provider, model }),
 }));
+// BYOK (ADR 0009): PageSpace's key; the gate's timing is pinned in credit-gate.test.ts.
+vi.mock('@/lib/ai/core/model-key-source', () => ({ resolveModelKeySource: vi.fn(async () => ({ source: 'managed' })) }));
 
 vi.mock('@/lib/ai/core/provider-factory', () => ({
   createAIProvider: vi.fn().mockResolvedValue({ model: {}, provider: 'anthropic', modelName: 'anthropic/claude-test' }),

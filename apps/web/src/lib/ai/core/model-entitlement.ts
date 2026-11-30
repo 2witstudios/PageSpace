@@ -24,6 +24,8 @@ export async function modelEntitlement(input: {
   provider: string;
   model: string;
   spend: SpendTarget;
+  /** BYOK (ADR 0009): the call runs on the person's own OpenRouter key, so no PageSpace tier gates the model. */
+  ownKey?: boolean;
 }): Promise<GenerationAdmission> {
   const [user] = await db
     .select({ subscriptionTier: users.subscriptionTier, role: users.role })
@@ -36,5 +38,6 @@ export async function modelEntitlement(input: {
     subscriptionTier: await resolveEntitlementTier(input.userId, toPersonalSubscriptionTier(user?.subscriptionTier), input.spend),
     isAdmin: user?.role === 'admin',
     requiresProSubscription,
+    ownKey: input.ownKey,
   });
 }

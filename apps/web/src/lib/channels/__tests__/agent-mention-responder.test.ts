@@ -228,7 +228,7 @@ describe('agent-mention-responder', () => {
     await triggerMentionedAgentResponses({ ...baseParams, content: 'Thoughts? @[Budget Agent](agent-1:page)' });
 
     // BYOK (ADR 0009): the gate is told the provider the reply runs and the agent's drive, so it decides whose key pays.
-    expect(mockAcquireMentionCreditHold).toHaveBeenCalledWith({ userId: 'user-1', driveId: 'drive-1', keyScope: { provider: expect.any(String), agentDriveId: null } });
+    expect(mockAcquireMentionCreditHold).toHaveBeenCalledWith({ userId: 'user-1', driveId: 'drive-1', keyScope: { provider: expect.any(String), agentDriveId: null, conversationId: 'channel:channel-1:agent:agent-1' } });
     expect(mockAcquireMentionCreditHold.mock.invocationCallOrder[0]).toBeLessThan(mockAskAgentExecute.mock.invocationCallOrder[0]);
     const askContext = mockAskAgentExecute.mock.calls[0][1].experimental_context;
     expect(askContext.creditSpend).toEqual({ spend: { kind: 'automation', driveId: 'drive-1' }, walletId: 'w-drive-1' });

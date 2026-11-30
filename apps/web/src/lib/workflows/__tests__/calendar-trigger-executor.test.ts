@@ -97,6 +97,8 @@ vi.mock('@/lib/workflows/workflow-executor', () => ({
   executeWorkflow: mockExecuteWorkflow,
 }));
 
+// BYOK (ADR 0009): no run here is on the scheduler's own key (that gate is tested in workflow-credit-gate.test.ts).
+vi.mock('@/lib/ai/core/model-key-source', () => ({ runsOnOwnKey: vi.fn(async () => false) }));
 vi.mock('@pagespace/lib/billing/credit-gate', () => ({
   canConsumeAI: mockCanConsumeAI,
 }));

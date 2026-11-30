@@ -37,6 +37,13 @@ describe('createPlaneInferenceFetch', () => {
     expect([response.status, json.error.metadata.byok, json.error.message.includes('limit')]).toEqual([429, 'limits_exceeded', true]);
   });
 
+  it('given an outcome the plane could not confirm, should answer a status the AI SDK never retries, so a call that may have run on the person\'s key is not sent again', async () => {
+    const planeFetch = createPlaneInferenceFetch({ authority: authorityWith(async () => ({ ok: false as const, reason: 'outcome_unknown' as const })), context });
+    const response = await planeFetch('https://openrouter.ai/api/v1/chat/completions', { method: 'POST', body });
+    const sdkRetries = [408, 409, 429].includes(response.status) || response.status >= 500;
+    expect({ status: response.status, sdkRetries }).toEqual({ status: 424, sdkRetries: false });
+  });
+
   it('given no credential plane at all, should refuse and never send anything', async () => {
     const response = await createPlaneInferenceFetch({ authority: null, context })('https://openrouter.ai/api/v1/chat/completions', { method: 'POST', body });
     expect(response.status).toBe(503);

@@ -63,6 +63,11 @@ const getDrivePolicies = vi.hoisted(() => vi.fn());
 const getOrgPolicies = vi.hoisted(() => vi.fn());
 vi.mock('@pagespace/lib/organizations/policy-reader', () => ({ getDrivePolicies, getOrgPolicies }));
 
+// BYOK (ADR 0009): whose key runs is decided in model-key-source (tested there); here it is PageSpace's unless a test says.
+const resolveModelKeySource = vi.hoisted(() => vi.fn(async () => ({ source: 'managed' as const })));
+vi.mock('../model-key-source', () => ({ resolveModelKeySource }));
+vi.mock('@/lib/agent-accounts/account-authority-client', () => ({ getAccountAuthority: vi.fn(() => null) }));
+
 import { DEFAULT_ORG_POLICIES } from '@pagespace/lib/organizations/policies-core';
 import { DEFAULT_AI_MODEL, DEFAULT_AI_PROVIDER } from '@pagespace/lib/ai/model-defaults';
 import {
@@ -570,6 +575,31 @@ describe('provider-factory', () => {
         expect(mockDb.select).not.toHaveBeenCalled();
         expect(mockDb.update).not.toHaveBeenCalled();
       });
+    });
+  });
+
+  describe('createAIProvider — whose key runs (ADR 0009)', () => {
+    it('given a gate that decided on the person\'s key but a pair that resolves off OpenRouter, should refuse rather than run PageSpace\'s key as theirs', async () => {
+      process.env.OLLAMA_BASE_URL = 'http://localhost:11434';
+      const result = await createAIProvider('user-123', { selectedProvider: 'ollama', selectedModel: 'llama3.2' }, {
+        driveId: null,
+        keySource: { source: 'user_key' },
+      });
+      expect(isProviderError(result) ? result.status : 'built').toBe(409);
+    });
+
+    it('given content that only the key decision counts, should decide on it with the conversation, without POL-8 judging it', async () => {
+      process.env.OPENROUTER_DEFAULT_API_KEY = 'or-key';
+      await createAIProvider('user-123', { selectedProvider: 'anthropic', selectedModel: 'anthropic/claude-sonnet-4.6' }, {
+        user: { currentAiProvider: 'anthropic', currentAiModel: 'anthropic/claude-sonnet-4.6' },
+        driveId: null,
+        keyOnlyContent: { driveIds: ['context-drive'], orgIds: ['org-1'] },
+        modelCall: { conversationId: 'conv-1' },
+      });
+      expect([resolveModelKeySource.mock.calls.at(-1)?.[0], getDrivePolicies.mock.calls.length]).toEqual([
+        { userId: 'user-123', provider: 'anthropic', driveId: null, contentDriveIds: ['context-drive'], contentOrgIds: ['org-1'], conversationId: 'conv-1' },
+        0,
+      ]);
     });
   });
 

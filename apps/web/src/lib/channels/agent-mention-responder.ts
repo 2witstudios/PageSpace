@@ -753,14 +753,9 @@ export async function triggerMentionedAgentResponses(
     for (const agent of eligibleAgents) {
       try {
         const mentionConversationId = mentionConversationIdFor(params.channelId, agent.id);
-        // POL-8: a command's pages reach this agent's model only when their org allows the model its reply runs.
-        const agentCommands = await commandsForModel(commandPlans, toolModelContext(agent.runModel));
-        const commandContext = agentCommands.prompt;
-        const commandExecution = isSoloHelpMention
+        let commandExecution: CommandExecutionData[] | undefined = isSoloHelpMention
           ? [{ label: 'help', status: 'used' as const }]
-          : agentCommands.plans.length > 0
-            ? agentCommands.plans.map(commandExecutionDataFromPlan)
-            : undefined;
+          : undefined;
 
         let replyContent: string;
         if (isSoloHelpMention) {
@@ -768,11 +763,12 @@ export async function triggerMentionedAgentResponses(
         } else {
           // SPEND-6: the reply spends the channel's drive wallet or is skipped — never the
           // sender's credits — gated before the model call and settled on that wallet.
-          // BYOK (ADR 0009): on the sender's own OpenRouter key (a personal drive only) the reply reserves nothing.
+          // BYOK (ADR 0009): on the sender's own OpenRouter key (a drive the sender owns, no org) the reply
+          // reserves nothing.
           const hold = await acquireMentionCreditHold({
             userId: params.sender.userId,
             driveId: params.driveId,
-            keyScope: { provider: agent.runModel.provider, agentDriveId: agent.driveId ?? null },
+            keyScope: { provider: agent.runModel.provider, agentDriveId: agent.driveId ?? null, conversationId: mentionConversationId },
           });
           if (!hold.allowed) {
             channelMentionLogger.warn('Mentioned agent skipped (credit gate denied)', {
@@ -784,6 +780,11 @@ export async function triggerMentionedAgentResponses(
           }
           let rawAskResult: unknown;
           try {
+            // POL-8: a command's pages reach this agent's model only when their org allows the model its reply runs —
+            // and, on the sender's own key, never from an org's drive (ADR 0009 I6). Judged once the gate decided the key.
+            const agentCommands = await commandsForModel(commandPlans, toolModelContext({ ...agent.runModel, keySource: hold.keySource }));
+            const commandContext = agentCommands.prompt;
+            if (agentCommands.plans.length > 0) commandExecution = agentCommands.plans.map(commandExecutionDataFromPlan);
             rawAskResult = await askAgentExecute(
               {
                 agentPath: `/${agent.title}`,

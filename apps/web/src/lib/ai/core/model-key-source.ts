@@ -10,16 +10,26 @@
  *  - the person has an active model key;
  *  - no org governs the call or its content (I6): a personal OpenRouter account
  *    would otherwise log an org's content outside the org's control, and the org
- *    pays for its own drives' calls. That is a routing rule, not a fallback.
+ *    pays for its own drives' calls. That is a routing rule, not a fallback;
+ *  - the person is who funds the call (I9): it runs in no drive, or in a drive
+ *    they own, whose wallet is their own money. In someone else's drive its
+ *    wallet may pay, so the call stays on PageSpace's key and is billed as before;
+ *  - the conversation has never run on PageSpace's key (I10): a turn on PageSpace's
+ *    key may have read an org's content into the history (a global turn in an org
+ *    drive, a tool read under a model the org allows), and that history is replayed
+ *    on every later turn. A conversation moves from the person's key to PageSpace's,
+ *    never back. On the person's key, the tool boundary refuses org drives
+ *    (actor-permissions.ts), so their own turns never add org content.
  * Otherwise `managed`, exactly as before the flag existed.
  *
  * And once a call would use the person's key, it never quietly switches to
- * PageSpace's key (I7): if the credential plane is not configured, the call is
- * refused with a reason the person can read.
+ * PageSpace's key (I7): if the credential plane is not configured, or whether the
+ * flag is on cannot be read, the call is refused with a reason the person can read.
  */
 import { db } from '@pagespace/db/db';
-import { inArray } from '@pagespace/db/operators';
+import { and, eq, inArray, ne } from '@pagespace/db/operators';
 import { drives } from '@pagespace/db/schema/core';
+import { aiUsageLogs } from '@pagespace/db/schema/monitoring';
 import { isOnPrem } from '@pagespace/lib/deployment-mode';
 import { isFeatureEnabled } from '@pagespace/lib/feature-flags/feature-flag-repository';
 import { createAgentAccountRepository } from '@pagespace/lib/agent-accounts/agent-account-repository';
@@ -31,22 +41,31 @@ export type ModelKeySource = 'managed' | 'user_key';
 
 export type ModelKeyDecision = { readonly source: ModelKeySource } | { readonly source: 'refused'; readonly reason: 'byok_unavailable' };
 
+const MANAGED: ModelKeyDecision = Object.freeze({ source: 'managed' });
+const REFUSED: ModelKeyDecision = Object.freeze({ source: 'refused', reason: 'byok_unavailable' });
+
 export type ModelKeyFacts = {
   readonly onPrem: boolean;
   /** The backend the resolved provider runs on (`openrouter` for every cloud vendor). */
   readonly backend: string;
-  readonly flagEnabled: boolean;
+  /** Whether the flag is on for this person; null when the lookup failed (the state is unknown, not off). */
+  readonly flagEnabled: boolean | null;
   readonly hasModelKey: boolean;
   /** The call's drive, a content drive, or derived content belongs to an org. */
   readonly orgGoverned: boolean;
+  /** The call runs in a drive someone else owns, whose wallet may fund it. */
+  readonly fundedByAnother: boolean;
+  /** The conversation already has a call on PageSpace's key. */
+  readonly conversationOnManagedKey: boolean;
   /** The credential plane and grant-signing key are configured on this deployment. */
   readonly planeConfigured: boolean;
 };
 
 export function decideModelKeySource(facts: ModelKeyFacts): ModelKeyDecision {
-  if (facts.onPrem || facts.backend !== 'openrouter') return { source: 'managed' };
-  if (!facts.flagEnabled || !facts.hasModelKey || facts.orgGoverned) return { source: 'managed' };
-  if (!facts.planeConfigured) return { source: 'refused', reason: 'byok_unavailable' };
+  if (facts.onPrem || facts.backend !== 'openrouter') return MANAGED;
+  if (facts.flagEnabled === false || !facts.hasModelKey) return MANAGED;
+  if (facts.orgGoverned || facts.fundedByAnother || facts.conversationOnManagedKey) return MANAGED;
+  if (facts.flagEnabled === null || !facts.planeConfigured) return REFUSED;
   return { source: 'user_key' };
 }
 
@@ -54,36 +73,77 @@ export type ModelKeyCallScope = {
   readonly userId: string;
   /** The resolved provider that will run (catalog key, e.g. `anthropic`, `openrouter`, `glm`). */
   readonly provider: string;
-  /** The drive the call runs in; null when none. */
+  /** The drive the call runs in and spends in; null when none. */
   readonly driveId: string | null;
+  /** Other drives whose content reaches the model (an agent's home drive, its context drives). */
   readonly contentDriveIds?: readonly string[];
+  /** Orgs whose derived content reaches the model (memory distilled from an org's conversations). */
   readonly contentOrgIds?: readonly string[];
+  /** The conversation whose history the call replays, if any. */
+  readonly conversationId?: string | null;
 };
+
+const uniqueIds = (ids: ReadonlyArray<string | null | undefined>): string[] =>
+  [...new Set(ids.filter((id): id is string => typeof id === 'string' && id.length > 0))];
+
+async function readFlag(userId: string): Promise<boolean | null> {
+  try {
+    return await isFeatureEnabled('byok_model_key', userId);
+  } catch {
+    return null;
+  }
+}
+
+async function hasActiveModelKey(userId: string): Promise<boolean> {
+  const rows = await createAgentAccountRepository({ db }).listForUser(userId);
+  return rows.some((row) => isModelKeyAccount(row) && row.ownerKind === 'user' && row.status === 'active' && row.credentialVersion > 0);
+}
+
+async function conversationHasManagedCall(conversationId: string | null | undefined): Promise<boolean> {
+  if (typeof conversationId !== 'string' || conversationId.length === 0) return false;
+  const [row] = await db
+    .select({ id: aiUsageLogs.id })
+    .from(aiUsageLogs)
+    .where(and(eq(aiUsageLogs.conversationId, conversationId), ne(aiUsageLogs.keySource, 'user_key')))
+    .limit(1);
+  return row !== undefined;
+}
 
 /** Read the facts and decide. Cheap when the flag is off (one indexed read, no account lookup). */
 export async function resolveModelKeySource(scope: ModelKeyCallScope): Promise<ModelKeyDecision> {
   const onPrem = isOnPrem();
   const backend = getBackendProvider(scope.provider);
-  if (onPrem || backend !== 'openrouter') return { source: 'managed' };
-  const flagEnabled = await isFeatureEnabled('byok_model_key', scope.userId).catch(() => false);
-  if (!flagEnabled) return { source: 'managed' };
+  if (onPrem || backend !== 'openrouter') return MANAGED;
+  const flagEnabled = await readFlag(scope.userId);
+  if (flagEnabled === false) return MANAGED;
+  let hasModelKey: boolean;
+  try {
+    hasModelKey = await hasActiveModelKey(scope.userId);
+  } catch (error) {
+    // Neither the flag nor the keys could be read: nothing shows this person has a key to protect, and PageSpace's
+    // path reads the same database for its own credit gate, so it decides. With the flag known on, it is an error.
+    if (flagEnabled === null) return MANAGED;
+    throw error;
+  }
+  if (!hasModelKey) return MANAGED;
 
-  const driveIds = [...new Set([scope.driveId, ...(scope.contentDriveIds ?? [])].filter((id): id is string => typeof id === 'string' && id.length > 0))];
-  const orgDrives = driveIds.length === 0 ? [] : await db.select({ orgId: drives.orgId }).from(drives).where(inArray(drives.id, driveIds));
-  const orgGoverned = (scope.contentOrgIds?.length ?? 0) > 0 || orgDrives.some((drive) => drive.orgId !== null);
+  const driveIds = uniqueIds([scope.driveId, ...(scope.contentDriveIds ?? [])]);
+  const driveRows = driveIds.length === 0 ? [] : await db.select({ id: drives.id, orgId: drives.orgId, ownerId: drives.ownerId }).from(drives).where(inArray(drives.id, driveIds));
+  const orgGoverned = uniqueIds(scope.contentOrgIds ?? []).length > 0 || driveRows.some((drive) => drive.orgId !== null);
+  // A drive that no longer exists has no owner to prove: it is not the person's.
+  const callDrive = scope.driveId ? driveRows.find((drive) => drive.id === scope.driveId) : undefined;
+  const fundedByAnother = typeof scope.driveId === 'string' && scope.driveId.length > 0 && callDrive?.ownerId !== scope.userId;
+  const conversationOnManagedKey = orgGoverned || fundedByAnother ? false : await conversationHasManagedCall(scope.conversationId);
 
-  const rows = await createAgentAccountRepository({ db }).listForUser(scope.userId);
-  const hasModelKey = rows.some((row) => isModelKeyAccount(row) && row.ownerKind === 'user' && row.status === 'active' && row.credentialVersion > 0);
-
-  return decideModelKeySource({ onPrem, backend, flagEnabled, hasModelKey, orgGoverned, planeConfigured: isAgentAccountsConfigured() });
+  return decideModelKeySource({ onPrem, backend, flagEnabled, hasModelKey, orgGoverned, fundedByAnother, conversationOnManagedKey, planeConfigured: isAgentAccountsConfigured() });
 }
 
 /**
  * For a gate that runs before its steps' providers are known (a workflow, a trigger): whether a run by this
  * person in this drive will run on their own key. Every cloud model goes through OpenRouter, so the answer is
  * the OpenRouter decision. Only true when the gated person is also the one whose key the executor uses (the
- * creator); a step that ends up on PageSpace's key anyway (an org-governed content drive) is still billed at
- * settle, it just took no hold.
+ * creator) and owns the drive; a step that ends up on PageSpace's key anyway is still billed at settle, it
+ * just took no hold.
  */
 export async function runsOnOwnKey({ userId, driveId }: { readonly userId: string; readonly driveId: string | null }): Promise<boolean> {
   return (await resolveModelKeySource({ userId, provider: 'openrouter', driveId })).source === 'user_key';

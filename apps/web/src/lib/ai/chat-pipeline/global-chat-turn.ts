@@ -405,6 +405,7 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
     /** What the gate reserved against, for the mid-stream ceiling below. */
     let availableBalanceCents: number | null = null;
     let assistantKey: ModelKeyDecision = { source: 'managed' };
+    let gatePair: { provider: string; model: string } | null = null;
     {
       const [gateUser] = await db
         .select({
@@ -422,8 +423,11 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
       // and never debit at settle (see isMeteringExempt in trackAIUsage). Key the skip
       // on the RESOLVED provider (what actually runs): `glm` + an invalid model resolves
       // to the metered default, which must still be gated.
-      const { provider: gateProvider } = resolveProviderModel(
+      const { provider: gateProvider, model: gateModel } = resolveProviderModel(
         selectedProvider, selectedModel, gateUser?.currentAiProvider, gateUser?.currentAiModel);
+      // The pair the gate judged is the pair the turn runs: the factory must not re-read a saved selection that
+      // changed in between (a key decided for OpenRouter must never be applied to another backend).
+      gatePair = { provider: gateProvider, model: gateModel };
       // A solo /help never reaches streamText (see isSoloHelpRequest below), so
       // it costs nothing — skip the gate entirely rather than take a hold that
       // would need special-cased release on the short-circuit path.
@@ -434,9 +438,12 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
       // before the conversation is resolved.
       const locationSpend = conversationSpend(locationContext?.currentDrive?.id, conversationId);
       credit = { spend: locationSpend };
-      // BYOK (ADR 0009): decided ONCE, on the same resolved provider and drive the gate uses. A turn on
-      // the person's own OpenRouter key takes no credit hold and is never charged.
-      assistantKey = await resolveModelKeySource({ userId, provider: gateProvider, driveId: locationContext?.currentDrive?.id ?? null });
+      // BYOK (ADR 0009): decided ONCE, on the same resolved provider and drive the gate uses, and the conversation
+      // the turn replays. A turn on the person's own OpenRouter key takes no credit hold and is never charged. A solo
+      // /help runs no model, so it needs no decision (nor a credential plane).
+      assistantKey = isSoloHelpRequest
+        ? { source: 'managed' }
+        : await resolveModelKeySource({ userId, provider: gateProvider, driveId: locationContext?.currentDrive?.id ?? null, conversationId });
       if (assistantKey.source === 'refused') return createByokUnavailableResponse();
       assistantKeySource = assistantKey.source;
       if (!isMeteringExempt(gateProvider) && assistantKeySource !== 'user_key' && !isSoloHelpRequest) {
@@ -685,9 +692,11 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
     }
 
     // Create AI provider using factory service
+    // An explicit selection is passed as asked (POL-8 judges it as asked); one left to the saved settings is pinned
+    // to the pair the gate resolved from them.
     const providerRequest: ProviderRequest = {
-      selectedProvider,
-      selectedModel,
+      selectedProvider: selectedProvider || gatePair?.provider,
+      selectedModel: selectedModel || gatePair?.model,
     };
 
     // POL-8: the org of the drive the turn runs in (the same server-resolved drive the spend uses).
@@ -862,6 +871,7 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
       readOnly: readOnlyMode,
       showPageTree: showPageTree === true,
       allowedDriveIds: getAllowedDriveIds(auth),
+      modelKeySource: assistantKeySource,
       timer: turnTimer,
     });
     const { personalization, locationPrompt, drivePromptSection, agentAwarenessPrompt, pageTreePrompt } = assistantContext;

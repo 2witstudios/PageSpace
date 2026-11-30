@@ -362,7 +362,7 @@ export async function POST(request: Request) {
     // BYOK (ADR 0009): whose key this consultation runs on, decided ONCE (same provider and drives the
     // gate and the factory use) for the gate, the provider and billing. On the person's own OpenRouter
     // key there is no hold and no charge.
-    const keyDecision = await resolveModelKeySource({ userId, provider: effectiveProvider, driveId: sessionDrive, contentDriveIds: [agent.driveId] });
+    const keyDecision = await resolveModelKeySource({ userId, provider: effectiveProvider, driveId: sessionDrive, contentDriveIds: [agent.driveId], conversationId: activeConversationId });
     if (keyDecision.source === 'refused') return createByokUnavailableResponse();
     const ownKey = keyDecision.source === 'user_key';
 
@@ -624,7 +624,8 @@ export async function POST(request: Request) {
       accessActor: actorFromAuth(auth),
       timezone: userTimezone,
       // POL-8: the tools are judged by the model this run resolved (an agent with no model runs the default).
-      ...toolModelContext({ provider: resolvedProvider, modelName: resolvedModelName }),
+      // BYOK: and whose key it runs on, so a run on the person's own key reads no org drive (ADR 0009 I6).
+      ...toolModelContext({ provider: resolvedProvider, modelName: resolvedModelName, keySource: ownKey ? 'user_key' : 'managed' }),
       conversationId: `agent-consult-${agentId}-${Date.now()}`,
       creditSpend: { spend, walletId },
       locationContext: {

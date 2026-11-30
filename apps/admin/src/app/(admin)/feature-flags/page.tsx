@@ -67,7 +67,8 @@ function FlagPeople({ flag, onChanged }: { flag: FlagState; onChanged: () => voi
   async function act(run: () => Promise<string | null>) {
     setBusy(true);
     setError(null);
-    const failed = await run();
+    // A request that rejects (network loss) is a failure to show, not an exception that leaves the buttons disabled.
+    const failed = await run().catch((err: unknown) => (err instanceof Error ? err.message : "Request failed"));
     setBusy(false);
     if (failed) return setError(failed);
     people.refetch();

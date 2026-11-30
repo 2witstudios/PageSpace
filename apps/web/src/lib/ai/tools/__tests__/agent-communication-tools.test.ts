@@ -636,7 +636,7 @@ describe('agent-communication-tools', () => {
           { toolCallId: '1', messages: [], experimental_context: { userId: 'user-123', creditSpend: { spend } } as ToolExecutionContext },
         );
 
-        expect(modelEntitlement).toHaveBeenCalledWith({ userId: 'user-123', provider: 'openai', model: 'openai/gpt-5.4-nano', spend });
+        expect(modelEntitlement).toHaveBeenCalledWith({ userId: 'user-123', provider: 'openai', model: 'openai/gpt-5.4-nano', spend, ownKey: false });
         expect(JSON.stringify(result)).toContain('paid plans');
         expect(AIMonitoring.trackUsage).not.toHaveBeenCalled();
       });
@@ -1142,7 +1142,8 @@ describe('agent-communication-tools', () => {
           context
         );
 
-        expect(runCompaction).toHaveBeenCalledWith(pendingCompaction);
+        // BYOK (ADR 0009): the consulted agent's home drive rides along for the compaction's key decision.
+        expect(runCompaction).toHaveBeenCalledWith({ ...pendingCompaction, contentDriveIds: ['drive-1'] });
       });
 
       it('SPEND-6 (partial) the compaction a mention reply schedules is gated on the drive the reply was gated on, never the sender', async () => {
@@ -1187,7 +1188,8 @@ describe('agent-communication-tools', () => {
         // History preparation names the reply's own target, so the compaction it plans
         // reserves on the drive wallet (runCompaction gates on it) or does not run.
         expect(vi.mocked(prepareHistoryForModel).mock.calls[0][0].spend).toEqual({ kind: 'automation', driveId: 'drive-1' });
-        expect(runCompaction).toHaveBeenCalledWith(pendingCompaction);
+        // BYOK (ADR 0009): the consulted agent's home drive rides along for the compaction's key decision.
+        expect(runCompaction).toHaveBeenCalledWith({ ...pendingCompaction, contentDriveIds: ['drive-1'] });
       });
 
       it('SPEND-6 (partial) WAL-7 (partial) inside a manual Run, ask_agent records its usage AND schedules its compaction as the person who pressed Run, not the workflow\'s creator (review #2817 P3-A)', async () => {

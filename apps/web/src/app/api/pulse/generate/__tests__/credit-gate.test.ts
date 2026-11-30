@@ -62,7 +62,10 @@ vi.mock('@/lib/ai/core/provider-factory', () => ({
 vi.mock('@/lib/ai/core/ai-providers-config', () => ({
   BACKGROUND_LIGHT_PROVIDER: 'openai',
   BACKGROUND_LIGHT_MODEL: 'openai/gpt-5.4-mini',
+  resolveProviderModel: (provider: string, model: string) => ({ provider, model }),
 }));
+// BYOK (ADR 0009): PageSpace's key unless a test says the person may run on their own.
+vi.mock('@/lib/ai/core/model-key-source', () => ({ resolveModelKeySource: vi.fn().mockResolvedValue({ source: 'managed' }) }));
 vi.mock('@/lib/ai/core/timestamp-utils', () => ({
   buildTimestampSystemPrompt: vi.fn().mockReturnValue(''),
   getUserTimeOfDay: vi.fn().mockReturnValue('morning'),
@@ -82,6 +85,7 @@ import { canConsumeAI } from '@pagespace/lib/billing/credit-gate';
 import { MAX_CHAT_INFLIGHT } from '@pagespace/lib/billing/credit-pricing';
 import { createAIProvider } from '@/lib/ai/core/provider-factory';
 import { generateText } from 'ai';
+import { resolveModelKeySource } from '@/lib/ai/core/model-key-source';
 
 const mockAuth = () => ({
   userId: 'user-1',
@@ -143,5 +147,15 @@ describe('POST /api/pulse/generate — prepaid credit gate', () => {
     // hold uses the default) but does apply the chat in-flight cap to bound concurrent
     // overdraw.
     expect(canConsumeAI).toHaveBeenCalledWith('user-1', 'pro', { spend: { kind: 'personal' }, maxInFlight: MAX_CHAT_INFLIGHT });
+  });
+
+  it('BYOK (ADR 0009) given someone who may run on their own key, should not gate before the pulse knows whose content it reads (the factory decides the key; only PageSpace\'s key is gated)', async () => {
+    vi.mocked(resolveModelKeySource).mockResolvedValueOnce({ source: 'user_key' });
+    vi.mocked(canConsumeAI).mockResolvedValue({ allowed: false, reason: 'out_of_credits' });
+
+    const response = await POST(makeRequest());
+
+    // Not refused out_of_credits up front: an empty PageSpace balance does not stop a pulse on the person's own key.
+    expect([response.status === 402, vi.mocked(canConsumeAI).mock.calls.length]).toEqual([false, 0]);
   });
 });

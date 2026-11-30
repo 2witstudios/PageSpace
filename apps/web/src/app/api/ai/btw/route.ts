@@ -82,9 +82,11 @@ export async function POST(request: Request) {
     // Prepaid credit gate BEFORE the provider is built: out_of_credits -> 402, the
     // in-flight cap -> 429. Metering-exempt providers bill on a flat external plan,
     // so they skip the gate (no hold) exactly as the chat pipeline does.
-    // BYOK (ADR 0009): whose key the call runs on, decided ONCE for the gate, the provider and billing.
-    // On the person's own OpenRouter key there is no hold and no charge.
-    const keyDecision = await resolveModelKeySource({ userId, provider: effectiveProvider, driveId: sessionDriveId });
+    // BYOK (ADR 0009): whose key the call runs on, decided ONCE for the gate, the provider and billing — and on
+    // the conversation whose snapshot the side question carries: one that ever ran on PageSpace's key may hold an
+    // org's content in its tool results, so it stays there (I10). On the person's own OpenRouter key there is no hold
+    // and no charge.
+    const keyDecision = await resolveModelKeySource({ userId, provider: effectiveProvider, driveId: sessionDriveId, conversationId });
     if (keyDecision.source === 'refused') return createByokUnavailableResponse();
     const ownKey = keyDecision.source === 'user_key';
     let entitlementTier: SubscriptionTier | undefined;

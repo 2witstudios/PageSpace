@@ -11,6 +11,8 @@ import { assert } from '@/test/riteway';
  */
 
 vi.mock('@pagespace/db/db', () => ({ db: {} }));
+// BYOK (ADR 0009): the orgs the memory restates feed the key decision; none here.
+vi.mock('../candidate-service', () => ({ readMemoryOrgIds: vi.fn(async () => []) }));
 vi.mock('@pagespace/db/operators', () => ({
   and: vi.fn(),
   eq: vi.fn(),

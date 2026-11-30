@@ -82,6 +82,20 @@ describe('PUT /api/user/model-key', () => {
   });
 });
 
+describe('PUT /api/user/model-key, a save that partly completed or raced', () => {
+  it('given a new key stored while an older one could not be revoked yet, should answer 201 with the new key and say so', async () => {
+    mockAuthority.setModelKey.mockResolvedValue({ ok: false, reason: 'previous_key_active', account, verified: true });
+    const response = await PUT(req('PUT', { apiKey: CANARY }));
+    expect([response.status, await response.json()]).toEqual([201, { key: { id: 'acct_mk', createdAt: 1, lastUsedAt: null, status: 'active' }, verified: true, previousKeyActive: true }]);
+  });
+
+  it('given another change of the person\'s key still running, should answer 409 so they retry', async () => {
+    mockAuthority.setModelKey.mockResolvedValue({ ok: false, reason: 'conflict' });
+    mockAuthority.removeModelKey.mockResolvedValue({ ok: false, reason: 'conflict' });
+    expect([(await PUT(req('PUT', { apiKey: CANARY }))).status, (await DELETE(req('DELETE'))).status]).toEqual([409, 409]);
+  });
+});
+
 describe('GET /api/user/model-key', () => {
   it('given an enabled person with a key, should show its metadata only', async () => {
     mockAuthority.getModelKey.mockResolvedValue(account);
@@ -89,10 +103,31 @@ describe('GET /api/user/model-key', () => {
     expect(body).toEqual({ enabled: true, available: true, key: { id: 'acct_mk', createdAt: 1, lastUsedAt: null, status: 'active' } });
   });
 
-  it('given a person the admin has not enabled, should say so and read nothing', async () => {
+  it('given a person the admin has not enabled and no key, should say so and show no key', async () => {
     mockFlag.mockResolvedValue(false);
+    mockAuthority.getModelKey.mockResolvedValue(null);
     const body = await (await GET(req('GET'))).json();
-    expect([body, mockAuthority.getModelKey.mock.calls.length]).toEqual([{ enabled: false, available: true, key: null }, 0]);
+    expect(body).toEqual({ enabled: false, available: true, key: null });
+  });
+
+  it('given the flag switched off after the person added a key, should still show the key so they can remove it', async () => {
+    mockFlag.mockResolvedValue(false);
+    mockAuthority.getModelKey.mockResolvedValue(account);
+    const body = await (await GET(req('GET'))).json();
+    expect(body).toEqual({ enabled: false, available: true, key: { id: 'acct_mk', createdAt: 1, lastUsedAt: null, status: 'active' } });
+  });
+
+  it('given a person not enabled whose key cannot be read, should answer normally with no key', async () => {
+    mockFlag.mockResolvedValue(false);
+    mockAuthority.getModelKey.mockRejectedValue(new Error('plane down'));
+    const response = await GET(req('GET'));
+    expect([response.status, await response.json()]).toEqual([200, { enabled: false, available: true, key: null }]);
+  });
+
+  it('given on-prem, should read nothing', async () => {
+    mockOnPrem.mockReturnValue(true);
+    const body = await (await GET(req('GET'))).json();
+    expect([body.key, mockAuthority.getModelKey.mock.calls.length]).toEqual([null, 0]);
   });
 });
 

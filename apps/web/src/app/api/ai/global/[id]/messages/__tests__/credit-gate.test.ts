@@ -704,7 +704,7 @@ describe('POST /api/ai/global/[id]/messages — usage logging durability (R4)', 
 
       expect(response.status).toBe(200);
       expect(canConsumeAI).not.toHaveBeenCalled();
-      expect(vi.mocked(resolveModelKeySource).mock.calls[0]?.[0]).toEqual({ userId: 'user-1', provider: 'openai', driveId: null });
+      expect(vi.mocked(resolveModelKeySource).mock.calls[0]?.[0]).toEqual({ userId: 'user-1', provider: 'openai', driveId: null, conversationId: 'conv-1' });
       expect(vi.mocked(createAIProvider).mock.calls.at(-1)?.[2]?.keySource).toBe(ownKey);
       expect(AIMonitoring.trackUsage).toHaveBeenCalledTimes(1);
       const call = vi.mocked(AIMonitoring.trackUsage).mock.calls[0][0];

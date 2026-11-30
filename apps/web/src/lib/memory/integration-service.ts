@@ -28,6 +28,7 @@ import { pages, drives } from '@pagespace/db/schema/core';
 import { userPersonalization, personalizationCandidates } from '@pagespace/db/schema/personalization';
 import { generateText } from 'ai';
 import { createAIProvider, isProviderError } from '@/lib/ai/core/provider-factory';
+import { readMemoryOrgIds } from './candidate-service';
 import { BACKGROUND_HEAVY_PROVIDER, BACKGROUND_HEAVY_MODEL } from '@/lib/ai/core/ai-providers-config';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { AIMonitoring, discardUsageOutcome } from '@pagespace/lib/monitoring/ai-monitoring';
@@ -285,10 +286,12 @@ Return JSON with this structure:
 
 Remember: You are writing the COMPLETE page, not just additions. Preserve what matters, remove what doesn't.`;
 
+  // BYOK (ADR 0009 I6): the pages restate their orgs, the candidates theirs; the key decision runs on both.
+  const contentOrgIds = [...new Set([...(await readMemoryOrgIds(userId)), ...candidates.flatMap((candidate) => candidate.orgIds)])];
   const providerResult = await createAIProvider(userId, {
     selectedProvider: BACKGROUND_HEAVY_PROVIDER,
     selectedModel: BACKGROUND_HEAVY_MODEL,
-  }, { driveId: null });
+  }, { driveId: null, keyOnlyContent: { orgIds: contentOrgIds } });
 
   if (isProviderError(providerResult)) {
     loggers.api.error('Memory integration: provider error', {

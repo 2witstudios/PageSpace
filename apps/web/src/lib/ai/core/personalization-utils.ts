@@ -52,11 +52,15 @@ function truncateField(content: string, maxLength: number): string {
  * when memory discovery distilled it from an org whose sign-in policy refuses
  * the actor's credential (SEC-2/3, D-OW-62): the memory is one free-text merge,
  * so it is withheld whole rather than served with that org's content in it.
+ * And withheld whole, for the same reason, from a turn on the person's own
+ * OpenRouter key when it was distilled from any org's content (ADR 0009 I6): a
+ * personal OpenRouter account never carries an org's content.
  * Errors are swallowed — personalization is optional and must never take a
  * conversation down with it.
  */
 export async function getUserPersonalization(
-  actor: AccessActor
+  actor: AccessActor,
+  options: { readonly modelKeySource?: 'managed' | 'user_key' } = {},
 ): Promise<PersonalizationInfo | null> {
   const { userId } = actor;
   try {
@@ -75,6 +79,11 @@ export async function getUserPersonalization(
     });
 
     if (!personalization || !personalization.enabled) {
+      return null;
+    }
+
+    if (options.modelKeySource === 'user_key' && personalization.memoryOrgIds.length > 0) {
+      loggers.api.debug('Personalization withheld: distilled from an org, on a turn on the person\'s own key', { userId });
       return null;
     }
 

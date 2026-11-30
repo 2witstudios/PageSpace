@@ -403,6 +403,16 @@ export async function redactSettledEvidence(
   return redacted.length;
 }
 
+/** The orgs the user's memory pages may restate (D-OW-62): none for a user with no memory row. */
+export async function readMemoryOrgIds(userId: string): Promise<string[]> {
+  const [row] = await db
+    .select({ memoryOrgIds: userPersonalization.memoryOrgIds })
+    .from(userPersonalization)
+    .where(eq(userPersonalization.userId, userId))
+    .limit(1);
+  return row?.memoryOrgIds ?? [];
+}
+
 /**
  * Union `orgIds` into the user's `memoryOrgIds` (D-OW-62): what the memory pages may now restate. Memory pages are
  * free-text merges, so attribution is per row, never per sentence, and only ever grows — an org drops out only when

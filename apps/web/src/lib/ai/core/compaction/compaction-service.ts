@@ -45,6 +45,12 @@ export interface RunCompactionParams {
   billedUserId?: string;
   /** SPEND-10: the automation (its stored reference, automation-attribution) the turn ran for when no person was present; its usage is listed as it. */
   automationRef?: string;
+  /**
+   * Drives whose content the transcript carries beyond the spend drive (a consulted agent's home drive and its context
+   * drives), counted by the BYOK key decision (ADR 0009 I6) so the summary of an org agent's conversation never runs
+   * on a personal key.
+   */
+  contentDriveIds?: readonly string[];
 }
 
 async function summarize(
@@ -123,6 +129,7 @@ export async function runCompaction(params: RunCompactionParams): Promise<void> 
       selectedModel: compactionModel,
     }, {
       driveId: spendDriveId(spend),
+      keyOnlyContent: { driveIds: params.contentDriveIds },
       modelCall: { conversationId },
       ...(billedUserId === userId ? {} : { keySource: { source: 'managed' } as const }),
     });

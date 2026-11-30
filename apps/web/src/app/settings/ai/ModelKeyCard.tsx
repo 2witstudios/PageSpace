@@ -1,9 +1,10 @@
 'use client';
 
 /**
- * "Use your own OpenRouter key" (ADR 0009). Shown only to people an admin enabled. The key is sent once to
+ * "Use your own OpenRouter key" (ADR 0009). Shown to people an admin enabled. The key is sent once to
  * the credential plane and never shown again: this card knows only whether a key is set and when it was
- * last used. Calls in org drives always use PageSpace's key, which the copy says plainly.
+ * last used. Calls in org drives (and in drives someone else owns) always use PageSpace's key, which the copy says
+ * plainly. A key left after an admin switched the flag off is shown for removal only.
  */
 import { useEffect, useId, useState } from 'react';
 import { toast } from 'sonner';
@@ -26,6 +27,7 @@ const ERROR_COPY: Record<string, string> = {
   not_configured: 'This deployment cannot store keys right now.',
   plane_unavailable: 'Your key could not be stored right now. Try again in a moment.',
   store_refused: 'Your key could not be stored. Try again in a moment.',
+  conflict: 'Another change to your key is in progress. Try again in a moment.',
 };
 
 const formatTime = (ms: number | null) => (ms === null ? 'never' : new Date(ms).toLocaleString());
@@ -61,16 +63,18 @@ export function ModelKeyCard() {
     return () => useEditingStore.getState().endEditing(componentId);
   }, [draft, componentId]);
 
-  if (state === null || !state.enabled) return null;
+  // Not enabled: shown only to remove a key left from before the admin switched the flag off.
+  if (state === null || (!state.enabled && state.key === null)) return null;
 
   async function save() {
     setSaving(true);
     try {
-      const result = await put<{ key: ShownKey; verified: boolean }>('/api/user/model-key', { apiKey: draft });
+      const result = await put<{ key: ShownKey; verified: boolean; previousKeyActive?: boolean }>('/api/user/model-key', { apiKey: draft });
       setState((current) => (current === null ? current : { ...current, key: result.key }));
       setDraft('');
       if (result.verified) toast.success('OpenRouter accepted your key. Your model calls now run on it.');
       else toast.warning('Your key is saved, but OpenRouter could not be reached to check it. If it is wrong, your next chat will say so.');
+      if (result.previousKeyActive) toast.warning('Your previous key could not be removed from PageSpace yet. Your calls use the new key; save or remove again to clear the old one.');
     } catch (error) {
       const reason = error instanceof ApiRequestError ? (error.body as { error?: string } | undefined)?.error : undefined;
       toast.error(ERROR_COPY[reason ?? ''] ?? 'Your key could not be saved.');
@@ -85,8 +89,9 @@ export function ModelKeyCard() {
       await del('/api/user/model-key');
       setState((current) => (current === null ? current : { ...current, key: null }));
       toast.success('Your key is removed from PageSpace. It still works at OpenRouter until you revoke it there.');
-    } catch {
-      toast.error('Your key could not be removed right now.');
+    } catch (error) {
+      const reason = error instanceof ApiRequestError ? (error.body as { error?: string } | undefined)?.error : undefined;
+      toast.error(reason === 'conflict' ? ERROR_COPY.conflict : 'Your key could not be removed right now.');
     } finally {
       setSaving(false);
     }
@@ -101,7 +106,7 @@ export function ModelKeyCard() {
           <Badge variant="secondary">Preview</Badge>
         </CardTitle>
         <CardDescription>
-          Your own model calls run on your OpenRouter key and are not charged PageSpace credits. Calls in an organization&apos;s drives always use PageSpace&apos;s key.
+          Your own model calls run on your OpenRouter key and are not charged PageSpace credits. Calls in an organization&apos;s drive or in a drive someone else owns, and conversations that have already used PageSpace&apos;s key, stay on PageSpace&apos;s key. On your key, the assistant cannot read organization drives.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -111,6 +116,10 @@ export function ModelKeyCard() {
             PageSpace never stores your key. It goes straight to an isolated credential service, is added to each request there, and can never be read back, by PageSpace or by an agent. For safety, create a separate key for PageSpace with a credit limit in your OpenRouter settings.
           </p>
         </div>
+
+        {!state.enabled && (
+          <p className="text-sm text-muted-foreground">Bringing your own key is switched off for your account, so PageSpace no longer uses this key. You can remove it.</p>
+        )}
 
         {!state.available ? (
           <p className="text-sm text-muted-foreground">This deployment cannot use your own key right now.</p>
@@ -128,7 +137,7 @@ export function ModelKeyCard() {
           </div>
         ) : null}
 
-        {state.available && (
+        {state.available && state.enabled && (
           <form
             className="space-y-2 max-w-md"
             onSubmit={(event) => {

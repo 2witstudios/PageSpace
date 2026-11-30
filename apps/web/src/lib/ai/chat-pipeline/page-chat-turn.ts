@@ -44,7 +44,7 @@ import {
 import { MAX_CHAT_INFLIGHT } from '@pagespace/lib/billing/credit-pricing';
 import { canConsumeAI } from '@pagespace/lib/billing/credit-gate';
 import { isMeteringExempt } from '@pagespace/lib/ai/model-defaults';
-import { resolveModelKeySource, type ModelKeySource } from '@/lib/ai/core/model-key-source';
+import { resolveModelKeySource, type ModelKeyDecision, type ModelKeySource } from '@/lib/ai/core/model-key-source';
 import { createByokUnavailableResponse } from '@/lib/ai/core/byok-responses';
 import { estimateChatHoldCentsForModel } from '@pagespace/lib/monitoring/chat-pricing';
 import { makeOnStepFinishHandler } from '@/lib/ai/core/step-finish-handler';
@@ -620,12 +620,15 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     // this path (the tool layer enforces the same ceiling for actor-driven
     // reads; this is the equivalent for a value the route reads directly).
     let memberDriveContextPrefix = '';
+    // BYOK (ADR 0009 I6): the drives whose prompts reach the model, so an org's drive keeps the turn on PageSpace's key.
+    let memberContextDriveIds: string[] = [];
     try {
       const allowedDriveIds = getAllowedDriveIds(authResult);
       const allContextDrives = await getAgentContextDrives(chatId);
       const contextDrives = allowedDriveIds.length > 0
         ? allContextDrives.filter((d) => allowedDriveIds.includes(d.driveId))
         : allContextDrives;
+      memberContextDriveIds = contextDrives.map((d) => d.driveId);
       if (contextDrives.length > 0) {
         memberDriveContextPrefix = contextDrives
           .map((d) => `## DRIVE CONTEXT: ${d.driveName}\n\n${d.drivePrompt}\n\n---\n\n`)
@@ -805,9 +808,12 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     // SPEND-3: the source the gate preselected for a conversation with none stored. A first turn
     // gates before its row exists, so it is pinned right after the row is created (below).
     let conversationSourceWalletId: string | undefined;
-    // BYOK (ADR 0009): whose key this turn runs on, decided ONCE for the gate, the provider and billing.
-    // A turn on the person's own OpenRouter key takes no credit hold and is never charged.
-    const keyDecision = await resolveModelKeySource({ userId, provider: gateProvider, driveId: page.driveId });
+    // BYOK (ADR 0009): whose key this turn runs on, decided ONCE for the gate, the provider and billing, on every
+    // drive whose content the turn carries and the conversation it replays. A turn on the person's own OpenRouter
+    // key takes no credit hold and is never charged. A solo /help runs no model, so it needs no decision (nor a plane).
+    const keyDecision: ModelKeyDecision = isSoloHelpRequest
+      ? { source: 'managed' }
+      : await resolveModelKeySource({ userId, provider: gateProvider, driveId: page.driveId, contentDriveIds: memberContextDriveIds, conversationId });
     if (keyDecision.source === 'refused') return createByokUnavailableResponse();
     turnKeySource = keyDecision.source;
     if (!isMeteringExempt(gateProvider) && turnKeySource !== 'user_key' && !isSoloHelpRequest) {
@@ -1691,6 +1697,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
         showPageTree: page.includePageTree === true,
         allowedDriveIds: getAllowedDriveIds(authResult),
         excludedDriveIds: imagoContext.excludedDriveIds,
+        modelKeySource: turnKeySource,
         timer: turnTimer,
       });
       personalization = assistantContext.personalization;
@@ -1698,7 +1705,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
       timestampSystemPrompt = assistantContext.timestampPrompt;
     } else {
       // Fetch user personalization for AI system prompt injection
-      personalization = await getUserPersonalization(turnActor);
+      personalization = await getUserPersonalization(turnActor, { modelKeySource: turnKeySource });
       turnTimer.mark('personalization');
       if (personalization) {
         loggers.ai.debug('AI Chat API: User personalization loaded', {

@@ -32,7 +32,9 @@ const REFUSAL_COPY: Record<InferenceRefusal['reason'], { readonly status: number
   upstream_unreachable: { status: 502, message: 'OpenRouter could not be reached with your key.' },
   audit_unavailable: { status: 503, message: 'Your OpenRouter key cannot be used right now (the audit log is unavailable). Nothing was sent.' },
   plane_unavailable: { status: 503, message: 'Your OpenRouter key cannot be used right now (the credential plane is unavailable). Nothing was sent.' },
-  outcome_unknown: { status: 504, message: 'The call on your OpenRouter key did not finish; it may have been billed by OpenRouter.' },
+  // Not a 5xx: the AI SDK retries 408/409/429/5xx on its own, and a call that may already have run (and been billed
+  // by OpenRouter) on the person's key must never be sent again automatically. 424 is not retried.
+  outcome_unknown: { status: 424, message: 'The call on your OpenRouter key did not finish; it may have been billed by OpenRouter.' },
 };
 
 export function byokErrorResponse(reason: InferenceRefusal['reason'] | 'byok_unavailable'): Response {

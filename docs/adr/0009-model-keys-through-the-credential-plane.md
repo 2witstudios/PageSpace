@@ -18,7 +18,7 @@ The options:
 
 ## Decision
 
-1. **A model key is an agent account.** It is a user-owned `api_key` account with the reserved `providerSlug` `openrouter-model-key`, pinned to `https://openrouter.ai:443`. The plane stores it with an ingress `put` (write-only). No main-DB column, web variable or response carries it.
+1. **A model key is an agent account.** It is a user-owned `api_key` account with the reserved `providerSlug` `openrouter-model-key`, pinned to `https://openrouter.ai:443`. The plane stores it with an ingress `put` (write-only). No main-DB column, response or later web request carries it. The one exception is ingress: during the submission request, the web process holds the key just long enough to validate its shape and hand it to `put` (`setModelKey`). It is never persisted there and never present at inference time.
 2. **It is never an agent's tool.** `authorize` (http_request) refuses it as `kind_not_supported`, `listAccounts` hides it, and `changeable` refuses every edit, binding and delegation on it. Only `setModelKey`, `removeModelKey` and `authorizeInference` touch it.
 3. **New presenter `inference-executor`.**
    - It resolves `api_key` only, and `api_key` reaches no executor besides HTTP and relay.
@@ -51,30 +51,41 @@ The options:
    - the backend is OpenRouter;
    - the flag is on for the person;
    - the person has an active model key;
-   - **no org governs the call or its content**.
+   - **no org governs the call or its content.** That covers the call's drive, its content drives (an agent's home drive, its context drives) and derived content (memory distilled from an org, discovery over org conversations);
+   - **the person funds the call.** It runs in no drive, or in a drive they own, whose wallet is their own money. In someone else's drive that drive's wallet may pay, so the call stays on PageSpace's key;
+   - **the conversation has never run on PageSpace's key.** A managed turn may have read an org's content into the history, and every later turn replays that history. So a conversation can move from the person's key to PageSpace's, but never back. The signal is a managed `ai_usage_logs` row for the conversation.
 
-   Otherwise it returns `managed`. If the plane is not configured it returns `refused` (`byok_unavailable`). The credit gate, the provider factory and billing all act on that one decision.
-9. **No silent fallback.** On `user_key`, the provider is OpenRouter with a plane-backed `fetch` and no key. Every refusal is answered as an OpenRouter-shaped error the person reads in chat. Nothing routes from there to PageSpace's key, and `OPENROUTER_BASE_URL` never applies.
-10. **Billing.**
-    - A `user_key` call takes no credit hold and lifts the pro-tier model gate. The admin-only provider gate and org allowlists still apply.
+   Otherwise it returns `managed`. It returns `refused` (`byok_unavailable`) in two cases, both for a person with a key: the plane is not configured, or the flag lookup failed (the state is unknown, so the call is not quietly billed to PageSpace credits). The credit gate, the provider factory and billing all act on that one decision. If the provider that actually runs is not OpenRouter (the saved selection changed between the gate and the factory), the factory refuses the call. It never applies a `user_key` decision to another backend.
+9. **On the person's key, no org content reaches the model.** These are enforced where the content is read, not by the decision alone:
+   - **Tools.** The tool boundary that already judges org model allowlists (POL-8, `actor-permissions.ts`) refuses every org drive on a `user_key` run, whatever the allowlist says. This covers page reads, drive listings and searches, and command pages injected into the prompt. Because of this, a turn on the person's key never adds org content to its conversation.
+   - **Assistant context.** No org drive in view, no org drive in the workspace summary or the agent list, and no memory distilled from an org (`memoryOrgIds`).
+   - **Background passes.** Memory discovery, integration and compaction, and chat compaction, decide on the orgs and drives their input carries.
+10. **No silent fallback.** On `user_key`, the provider is OpenRouter with a plane-backed `fetch` and no key. Every refusal is answered as an OpenRouter-shaped error the person reads in chat. Nothing routes from there to PageSpace's key, and `OPENROUTER_BASE_URL` never applies.
+11. **Billing.**
+    - A `user_key` call takes no credit hold and lifts the pro-tier model gate, ask_agent and workflows included. The admin-only provider gate and org allowlists still apply.
+    - Pulse decides whose key runs once it knows the drives and orgs its content comes from, then gates. On the person's key it takes no hold.
+    - An `outcome_unknown` answer (the call may have run and been billed by OpenRouter) uses a status the AI SDK does not retry, so it is never sent again automatically.
     - `ai_usage_logs.key_source = 'user_key'` is recorded, and the call is never settled, reconciled (`cost-reconcile`) or re-settled by the orphan sweep (`credit-backfill`).
-11. **Feature flag.**
+12. **Feature flag.**
     - `feature_flags` holds a flag's default and `feature_flag_user_overrides` holds per-person settings. The keys are fixed in code (`FEATURE_FLAG_KEYS`).
     - A flag nobody set is off. `byok_model_key` is off on-prem whatever is set.
     - Admins change flags in Admin → Feature Flags (audited `admin.settings.changed`).
+    - When the flag is switched off for someone, their key is no longer used, and Settings still offers to remove it.
 
 ## Invariants (each is a test)
 
 | # | Invariant | Test |
 |---|---|---|
-| I1 | The key is never in the main DB, the web process or a response | `model-key/__tests__/route.test.ts` (canary), e2e canary sweep |
+| I1 | The key is never in the main DB, a response or the web process (beyond the ingress request that hands it to the plane) | `model-key/__tests__/route.test.ts` (canary), e2e canary sweep |
 | I2 | One grant per upstream request; replay, changed body and other run are refused before sending | `executor/__tests__/inference-executor.test.ts` |
 | I3 | Only `https://openrouter.ai:443/api/v1/chat/completions`, read from the plane's binding | `inference-executor.test.ts`, `authorize-inference.test.ts`, `plane-inference-fetch.test.ts` |
 | I4 | The key is scrubbed from the stream, including when split across chunks | `inference/__tests__/stream-scrubber.test.ts`, e2e |
 | I5 | Audit `allowed` before send, outcome after the stream | `inference-executor.test.ts` |
-| I6 | Org-governed calls never use a person's key | `model-key-source.test.ts` |
-| I7 | A user-key call is never retried on PageSpace's key | `model-key-source.test.ts`, `plane-inference-fetch.test.ts` |
+| I6 | Org-governed calls never use a person's key, and a run on their key reads no org drive | `model-key-source.test.ts`, `actor-permissions-byok.test.ts` |
+| I7 | A user-key call is never retried on PageSpace's key, nor automatically re-sent when its outcome is unknown | `model-key-source.test.ts`, `plane-inference-fetch.test.ts` |
 | I8 | Spend is bounded (hourly and concurrent ceilings refuse) | `model-key.test.ts`, `authorize-inference.test.ts`, `inference-executor.test.ts` |
+| I9 | A key is only ever the funder's: a call in someone else's drive, or funded by someone other than the caller, stays on PageSpace's key | `model-key-source.test.ts`, `image-generation-tools.test.ts`, `workflow-credit-gate.test.ts` |
+| I10 | A conversation that ran on PageSpace's key never moves to the person's key | `model-key-source.test.ts` |
 
 ## Consequences
 
@@ -83,3 +94,5 @@ The options:
 - Each agent step costs one grant, one nonce write, one `describe`, one Infisical `resolve` and two audit rows. Q2 in the plan asks whether to cache the resolved key for the grant's TTL. The default is no cache, measured on staging.
 - Voice (direct OpenAI) is out of scope. It keeps PageSpace's key and billing.
 - A per-org "let members use their own keys" policy is a later slice. I6 is unconditional until then.
+- An org member using their key in a personal space has an assistant that cannot read their org drives, and conversations that touched PageSpace's key stay on it. That is the price of I6 and I10, and the Settings card says so.
+- Residual risk: memory discovery records which orgs' drives it read (D-OW-62), but not which orgs a global conversation it read may have drawn on. Its own passes treat global conversations as touching every org the person is in. The bio, style and rules it writes are filtered for personal, portable facts, not project content.

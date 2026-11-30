@@ -24,6 +24,7 @@ import { randomUUID } from 'node:crypto';
 import { getManagedProviderKey } from './ai-utils';
 import { resolveModelKeySource, type ModelKeyDecision, type ModelKeySource } from './model-key-source';
 import { createPlaneInferenceFetch } from './plane-inference-fetch';
+import { getBackendProvider } from './provider-backend';
 import { getAccountAuthority } from '@/lib/agent-accounts/account-authority-client';
 import { AI_PROVIDERS, ONPREM_ALLOWED_PROVIDERS, resolveProviderModel } from './ai-providers-config';
 
@@ -68,6 +69,12 @@ export interface ProviderFactoryOptions {
   keySource?: ModelKeyDecision;
   /** The run this call belongs to, for the audit of a call on the person's own key. */
   modelCall?: { readonly sessionId?: string | null; readonly conversationId?: string | null };
+  /**
+   * Content that reaches the model beyond `contentDriveIds`/`contentOrgIds`, counted ONLY by the BYOK key decision
+   * (ADR 0009 I6): an agent's context drives, memory distilled from orgs. POL-8 judges that content where it is read,
+   * so it is not re-judged here.
+   */
+  keyOnlyContent?: { readonly driveIds?: readonly string[]; readonly orgIds?: readonly string[] };
 }
 
 /**
@@ -141,6 +148,10 @@ function userKeyOpenRouter(userId: string, options: Pick<ProviderFactoryOptions,
   });
 }
 
+function keyDecisionStale(): ProviderError {
+  return { error: 'The model for this request changed while it was starting. Nothing was sent; try again.', status: 409 };
+}
+
 function notConfigured(provider: string): ProviderError {
   return {
     error: `${provider} provider is not configured on this deployment.`,
@@ -199,8 +210,19 @@ export async function createAIProvider(
   // ADR 0009: one decision about whose key runs, shared with the gate when the caller made it there.
   const keyDecision =
     options.keySource ??
-    (await resolveModelKeySource({ userId, provider: currentProvider, driveId: options.driveId, contentDriveIds: options.contentDriveIds, contentOrgIds: options.contentOrgIds }));
+    (await resolveModelKeySource({
+      userId,
+      provider: currentProvider,
+      driveId: options.driveId,
+      contentDriveIds: [...(options.contentDriveIds ?? []), ...(options.keyOnlyContent?.driveIds ?? [])],
+      contentOrgIds: [...(options.contentOrgIds ?? []), ...(options.keyOnlyContent?.orgIds ?? [])],
+      conversationId: options.modelCall?.conversationId ?? null,
+    }));
   if (keyDecision.source === 'refused') return byokUnavailable();
+  // A gate that decided on the person's key decided it for OpenRouter. Should the pair that runs not be OpenRouter
+  // (the saved selection changed between the two reads), that decision does not hold: a call on PageSpace's key
+  // must never be recorded as the person's (it would be neither held nor charged), so it is refused, not run.
+  if (keyDecision.source === 'user_key' && getBackendProvider(currentProvider) !== 'openrouter') return keyDecisionStale();
   const keySource: ModelKeySource = keyDecision.source;
 
   try {
@@ -395,7 +417,14 @@ export async function createImageProvider(
     options.keySource ??
     (options.userId === undefined
       ? { source: 'managed' as const }
-      : await resolveModelKeySource({ userId: options.userId, provider: 'openrouter', driveId: options.driveId, contentDriveIds: options.contentDriveIds, contentOrgIds: options.contentOrgIds }));
+      : await resolveModelKeySource({
+          userId: options.userId,
+          provider: 'openrouter',
+          driveId: options.driveId,
+          contentDriveIds: options.contentDriveIds,
+          contentOrgIds: options.contentOrgIds,
+          conversationId: options.modelCall?.conversationId ?? null,
+        }));
   if (keyDecision.source === 'refused') return byokUnavailable();
   if (keyDecision.source === 'user_key' && options.userId !== undefined) return { client: userKeyOpenRouter(options.userId, options), provider, modelName: request.model, keySource: 'user_key' };
   const managed = getManagedProviderKey('openrouter');
