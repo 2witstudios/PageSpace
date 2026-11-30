@@ -62,7 +62,14 @@ export type ControlCommand =
    * sign-in `accountId`. Answered `{ sealed }` — only the plane can open it. Only after a login (or a restore) on
    * that site in this browser; the sites and the person are the ones the PLANE sealed into that login.
    */
-  | { readonly type: 'capture'; readonly accountId: string; readonly origin: string; readonly captureKey: { readonly keyId: string; readonly publicKey: string } };
+  | {
+      readonly type: 'capture';
+      readonly accountId: string;
+      readonly origin: string;
+      /** The sign-in to save (a login or restore result's `signInId`): refused once a later sign-in replaced it. */
+      readonly signInId: string;
+      readonly captureKey: { readonly keyId: string; readonly publicKey: string };
+    };
 
 export type ControlCommandType = ControlCommand['type'];
 

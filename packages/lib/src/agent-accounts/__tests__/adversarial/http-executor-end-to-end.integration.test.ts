@@ -301,8 +301,8 @@ async function startPlane({ isPublic = () => true, wrapAudit = (r: AgentAccountA
 const CONSENT_PAIR = generateKeyPairSync('ed25519');
 const CONSENT_KEY = { sign: (message: Uint8Array) => new Uint8Array(nodeSign(null, message, CONSENT_PAIR.privateKey)) };
 
-const authorityOver = (plane: PlaneClient): AccountAuthority =>
-  createAccountAuthority({ accounts: createAgentAccountRepository({ db }), facts: createAccountFactsRepository(), plane, authorityKey: keyring.current, presenterKeyId: PRESENTER, registry: AGENT_ACCOUNT_OPERATIONS, providerOrigins: { google: [...GOOGLE_ORIGINS, new URL(origin).origin + (new URL(origin).port ? '' : ':443')] }, consentKey: CONSENT_KEY, lockAccount: createAccountChangeLock(getAdvisoryLockPool()), hash: sha3, now: () => Date.now() });
+const authorityOver = (plane: PlaneClient, accounts: ReturnType<typeof createAgentAccountRepository> = createAgentAccountRepository({ db })): AccountAuthority =>
+  createAccountAuthority({ accounts, facts: createAccountFactsRepository(), plane, authorityKey: keyring.current, presenterKeyId: PRESENTER, registry: AGENT_ACCOUNT_OPERATIONS, providerOrigins: { google: [...GOOGLE_ORIGINS, new URL(origin).origin + (new URL(origin).port ? '' : ':443')] }, consentKey: CONSENT_KEY, lockAccount: createAccountChangeLock(getAdvisoryLockPool()), hash: sha3, now: () => Date.now() });
 
 const caller = (overrides: Partial<Parameters<AccountAuthority['requestOperation']>[0]['caller']> = {}) => ({
   actorUserId: OWNER,
@@ -1362,10 +1362,15 @@ describe.skipIf(!ADMIN_TOKEN)('adversarial: the G2 thin slice end to end (real p
   });
 
   /** A website login, signed in once (stepped-up approval → the worker opened the sealed login), as the worker saw it. */
-  async function signedInLogin(authority: AccountAuthority, as: UserId = OWNER) {
-    const created = await authority.createPasswordAccount({ actor: credentialActor(OWNER, null), owner: { kind: 'agent_page', agentPageId: PAGE_A }, input: loginInput() });
+  async function signedInLogin(authority: AccountAuthority, as: UserId = OWNER, owned: 'agent_page' | 'user' = 'agent_page') {
+    const created = await authority.createPasswordAccount({ actor: credentialActor(OWNER, null), owner: owned === 'user' ? { kind: 'user' } : { kind: 'agent_page', agentPageId: PAGE_A }, input: loginInput() });
     if (!created.ok) throw new Error(created.reason);
     const id = created.account.id;
+    // A login of the person's own is used on an agent only once attached to it.
+    if (owned === 'user') {
+      const bound = await authority.bindAccount({ actor: credentialActor(OWNER, null), accountId: id, agentPageId: PAGE_A, stepUp: { challengeId: `e2e_${randomBytes(4).toString('hex')}` } });
+      if (!bound.ok) throw new Error(`bind: ${bound.reason}`);
+    }
     const key = workerKey();
     const c = caller({ actorUserId: as, actingHumanUserId: as });
     const login = () => authority.requestBrowserLogin({ ...asHuman(c), accountId: id, origin: 'https://shop.e2e-login.example', prepareSeal: async () => key.key });
@@ -1612,7 +1617,8 @@ describe.skipIf(!ADMIN_TOKEN)('adversarial: the G2 thin slice end to end (real p
       thirdRow: thirdRow!.status,
       planeRevoked: described.ok ? described.revoked : described.reason,
       signedInUntil: listed?.find((account) => account.id === id)?.signedInUntil ?? null,
-    }).toEqual({ firstAfterSecond: 'revoked', signedOut: 1, afterSignOut: { status: 'revoked', restore: 'no_saved_session' }, revoked: 'revoked', thirdRow: 'revoked', planeRevoked: true, signedInUntil: null });
+      // A signed-out session is erased from the vault, not merely broker-denied.
+    }).toEqual({ firstAfterSecond: 'revoked', signedOut: 1, afterSignOut: { status: 'revoked', restore: 'no_saved_session' }, revoked: 'revoked', thirdRow: 'revoked', planeRevoked: 'not_found', signedInUntil: null });
   }, 150_000);
 
   it('given a capture sealed for another account, cookies for no site of the login, or a login set to keep none, should store nothing', async () => {
@@ -1636,6 +1642,144 @@ describe.skipIf(!ADMIN_TOKEN)('adversarial: the G2 thin slice end to end (real p
       rows: 0,
     });
   }, 120_000);
+
+  // ── Saved sign-ins: review fixes (#3054) ─────────────────────────────────────────────────────────────────────
+  const sessionRowsOf = (loginAccountId: string) => db.select().from(agentAccounts).where(eq(agentAccounts.loginAccountId, loginAccountId));
+  const vaultOf = async (plane: PlaneClient, row: { readonly tenantId: string; readonly id: string }) => {
+    const described = await plane.describe({ ref: { tenantId: row.tenantId, accountId: row.id, kind: 'session' } });
+    return described.ok ? (described.revoked ? 'revoked material retained' : 'live material') : described.reason;
+  };
+
+  it('given a save whose plane write lands but whose answer is lost, should leave nothing in the vault — never a session nobody can clean up', async () => {
+    const plane = await startPlane();
+    const losing: PlaneClient = { ...plane, sessionPut: async (body) => (await plane.sessionPut(body), { ok: false, reason: 'plane_unavailable' }) };
+    const authority = authorityOver(losing);
+    const { id, fill, caller: c } = await signedInLogin(authority);
+    const saved = await authority.saveBrowserSession({ ...asHuman(c), loginAccountId: id, capture: captureFor(fill) });
+    const [row] = await sessionRowsOf(id);
+    expect({ saved: saved.ok ? 'saved' : saved.reason, row: row?.status, vault: row === undefined ? 'no row' : await vaultOf(plane, row) }).toEqual({ saved: 'plane_unavailable', row: 'revoked', vault: 'not_found' });
+  }, 120_000);
+
+  it('given the login’s settings changed while a sign-in was being saved, should keep nothing saved under the replaced settings', async () => {
+    const plane = await startPlane();
+    const owner = credentialActor(OWNER, null);
+    let authority: AccountAuthority | null = null;
+    let loginId = '';
+    // The person shortens the saved sign-in's life while the plane is storing one.
+    const racing: PlaneClient = {
+      ...plane,
+      sessionPut: async (body) => {
+        await authority!.updateSessionPolicy({ actor: owner, accountId: loginId, policy: { maxAgeDays: 1, reuseWithoutAsking: false, allowScheduled: false }, stepUp: null });
+        return plane.sessionPut(body);
+      },
+    };
+    authority = authorityOver(racing);
+    const { id, fill, caller: c } = await signedInLogin(authority);
+    loginId = id;
+    const saved = await authority.saveBrowserSession({ ...asHuman(c), loginAccountId: id, capture: captureFor(fill) });
+    const rows = await sessionRowsOf(id);
+    const listed = await authority.listAccounts({ actor: owner, owner: { kind: 'agent_page', agentPageId: PAGE_A } });
+    expect({
+      saved: saved.ok ? 'saved' : saved.reason,
+      rows: rows.map((row) => row.status),
+      vault: await Promise.all(rows.map((row) => vaultOf(plane, row))),
+      signedInUntil: listed?.find((account) => account.id === id)?.signedInUntil ?? null,
+      // The change's own sweep caught the not-ready session; its put is then erased by the save (`settleFirstPut`).
+    }).toEqual({ saved: 'store_refused', rows: ['revoked'], vault: ['not_found'], signedInUntil: null });
+  }, 120_000);
+
+  it('given the login’s settings changed after a save read them but before its session existed, should retire the session as superseded', async () => {
+    const plane = await startPlane();
+    const owner = credentialActor(OWNER, null);
+    const repository = createAgentAccountRepository({ db });
+    let loginId = '';
+    // The change lands between the save reading the settings and inserting its session (the sweep sees nothing yet).
+    const racing = {
+      ...repository,
+      insert: async (input: Parameters<typeof repository.insert>[0]) => {
+        if (input.draft.kind === 'session') await authorityOver(plane).updateSessionPolicy({ actor: owner, accountId: loginId, policy: { maxAgeDays: 1, reuseWithoutAsking: false, allowScheduled: false }, stepUp: null });
+        return repository.insert(input);
+      },
+    };
+    const { id, fill, caller: c } = await signedInLogin(authorityOver(plane));
+    loginId = id;
+    const saved = await authorityOver(plane, racing).saveBrowserSession({ ...asHuman(c), loginAccountId: id, capture: captureFor(fill) });
+    const rows = await sessionRowsOf(id);
+    expect({ saved: saved.ok ? 'saved' : saved.reason, rows: rows.map((row) => row.status), vault: await Promise.all(rows.map((row) => vaultOf(plane, row))) }).toEqual({ saved: 'superseded', rows: ['revoked'], vault: ['not_found'] });
+  }, 120_000);
+
+  it('given a login of the person’s own attached to another agent, should sign its saved sign-ins out (the plane stored the attachments they had)', async () => {
+    const authority = authorityOver(await startPlane());
+    const owner = credentialActor(OWNER, null);
+    const { id, fill, caller: c } = await signedInLogin(authority, OWNER, 'user');
+    const saved = await authority.saveBrowserSession({ ...asHuman(c), loginAccountId: id, capture: captureFor(fill) });
+    if (!saved.ok) throw new Error(saved.reason);
+    const before = (await restoreAs(authority, id, c)).result;
+    const bound = await authority.bindAccount({ actor: owner, accountId: id, agentPageId: PAGE_B, stepUp: { challengeId: `e2e_${randomBytes(4).toString('hex')}` } });
+    const after = (await restoreAs(authority, id, c)).result;
+    expect({ before: before.ok ? 'sealed' : before.reason, bound: bound.ok, after: after.ok ? 'sealed' : after.reason }).toEqual({ before: 'approval_required', bound: true, after: 'no_saved_session' });
+  }, 120_000);
+
+  it('given a sign-out the plane cannot complete, should still end it for good: broker-denied, then erased by the sweep', async () => {
+    const plane = await startPlane();
+    const failing: PlaneClient = { ...plane, delete: async () => ({ ok: false, reason: 'store_unavailable' }) };
+    const { id, fill, caller: c } = await signedInLogin(authorityOver(plane));
+    const saved = await authorityOver(plane).saveBrowserSession({ ...asHuman(c), loginAccountId: id, capture: captureFor(fill) });
+    if (!saved.ok) throw new Error(saved.reason);
+    const signedOut = await authorityOver(failing).signOutSession({ actor: credentialActor(OWNER, null), loginAccountId: id });
+    const [row] = await sessionRowsOf(id);
+    const pending = await vaultOf(plane, row!);
+    const { metadata, provisioner, store } = planeStore();
+    await sweepOrphanedRefs({ metadata, accounts: createAgentAccountRepository({ db }), provisioner, store, now: () => Date.now() + ORPHAN_GRACE_MS + 1 });
+    expect({ signedOut: signedOut.ok ? signedOut.signedOut : signedOut.reason, row: row!.status, pending, swept: await vaultOf(plane, row!) }).toEqual({ signedOut: 1, row: 'deleted', pending: 'revoked material retained', swept: 'not_found' });
+  }, 150_000);
+
+  it('given a settings change whose sign-out fails, should keep the old settings (signed out first, written after)', async () => {
+    const plane = await startPlane();
+    const repository = createAgentAccountRepository({ db });
+    const breaking = { ...repository, markRevoked: async () => Promise.reject(new Error('db down')) };
+    const { id, fill, caller: c } = await signedInLogin(authorityOver(plane));
+    const saved = await authorityOver(plane).saveBrowserSession({ ...asHuman(c), loginAccountId: id, capture: captureFor(fill) });
+    if (!saved.ok) throw new Error(saved.reason);
+    const changed = await authorityOver(plane, breaking).updateSessionPolicy({ actor: credentialActor(OWNER, null), accountId: id, policy: { maxAgeDays: 1, reuseWithoutAsking: false, allowScheduled: false }, stepUp: null }).then(
+      (result) => (result.ok ? 'changed' : result.reason),
+      () => 'threw',
+    );
+    const [login] = await db.select().from(agentAccounts).where(eq(agentAccounts.id, id));
+    expect({ changed, policy: login!.sessionPolicy }).toEqual({ changed: 'threw', policy: null });
+  }, 120_000);
+
+  it('given a saved sign-in past its end, should be erased from the vault by the plane’s sweep', async () => {
+    const plane = await startPlane();
+    const authority = authorityOver(plane);
+    const { id, fill, caller: c } = await signedInLogin(authority);
+    const saved = await authority.saveBrowserSession({ ...asHuman(c), loginAccountId: id, capture: captureFor(fill) });
+    if (!saved.ok) throw new Error(saved.reason);
+    const before = await vaultOf(plane, { tenantId: (await sessionRowsOf(id))[0]!.tenantId, id: saved.sessionAccountId });
+    await db.update(agentAccounts).set({ sessionExpiresAt: new Date(Date.now() - 1_000) }).where(eq(agentAccounts.id, saved.sessionAccountId));
+    const { metadata, provisioner, store } = planeStore();
+    await sweepOrphanedRefs({ metadata, accounts: createAgentAccountRepository({ db }), provisioner, store, now: () => Date.now() + ORPHAN_GRACE_MS + 1 });
+    expect({ before, after: await vaultOf(plane, { tenantId: (await sessionRowsOf(id))[0]!.tenantId, id: saved.sessionAccountId }) }).toEqual({ before: 'live material', after: 'not_found' });
+  }, 150_000);
+
+  it('given more saved sign-ins than one batch, should revoke every one of them with the login', async () => {
+    const plane = await startPlane();
+    const authority = authorityOver(plane);
+    const { id } = await signedInLogin(authority);
+    const [login] = await db.select().from(agentAccounts).where(eq(agentAccounts.id, id));
+    const repository = createAgentAccountRepository({ db });
+    for (let index = 0; index < 120; index += 1) {
+      await repository.insert({
+        draft: { kind: 'session', name: `Bulk ${index}`, allowedOrigins: [...login!.allowedOrigins] as never, acknowledgment: login!.acknowledgment, savedSession: { loginAccountId: id, sessionUserId: OWNER, sessionExpiresAt: Date.now() + 60_000 } },
+        owner: { kind: 'agent_page', agentPageId: PAGE_A, driveId: DRIVE },
+        tenantId: login!.tenantId as never,
+        approvalPolicy: null,
+      });
+    }
+    const revoked = await authority.revokeAccount({ actor: credentialActor(OWNER, null), accountId: id });
+    const left = (await sessionRowsOf(id)).filter((row) => row.status === 'active').length;
+    expect({ revoked: revoked.ok, left }).toEqual({ revoked: true, left: 0 });
+  }, 300_000);
 
   it('given every model-visible value this slice produced above, should never contain the canary key, the website login password or a saved session cookie', () => {
     const actual = { surfaces: modelVisible.length > 10, leaks: modelVisible.filter((text) => text.includes(CANARY) || text.includes(PASSWORD_CANARY) || text.includes(SESSION_CANARY)).length };

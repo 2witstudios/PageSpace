@@ -77,8 +77,12 @@ export type AgentAccountRepository = {
   readonly setSessionPolicy: (input: { readonly id: string; readonly policy: unknown; readonly at: number }) => Promise<void>;
   /** The ready, unexpired, active saved sign-in of ONE person for a login (newest), or null. */
   readonly findLiveSession: (input: { readonly loginAccountId: string; readonly userId: string; readonly now: number }) => Promise<AgentAccountRecord | null>;
-  /** Every not-yet-revoked saved sign-in of a login (any person, ready or not): revoked with it. */
-  readonly listLiveSessionsOfLogin: (loginAccountId: string) => Promise<readonly AgentAccountRecord[]>;
+  /**
+   * A batch of a login's not-yet-revoked saved sign-ins (ready or not), of one person when `userId` is given, oldest
+   * first. Callers revoke a batch and ask again until it comes back empty (`revokeSessionsOfLogin`), so no count of
+   * sign-ins is ever too many to revoke.
+   */
+  readonly listLiveSessionsOfLogin: (input: { readonly loginAccountId: string; readonly userId?: string; readonly limit: number }) => Promise<readonly AgentAccountRecord[]>;
   /** Whether ONE person has a ready, unexpired saved sign-in that unattended runs they start on this agent may reuse. */
   readonly hasDelegatedLiveSession: (input: { readonly userId: string; readonly agentPageId: string; readonly now: number }) => Promise<boolean>;
   /** The first committed put: 0 → version. `false` when the row is gone or already provisioned. */
@@ -242,12 +246,20 @@ export function createAgentAccountRepository({ db }: { readonly db: AgentAccount
       return rows.length > 0;
     },
 
-    async listLiveSessionsOfLogin(loginAccountId) {
+    async listLiveSessionsOfLogin({ loginAccountId, userId, limit }) {
       return db
         .select()
         .from(agentAccounts)
-        .where(and(eq(agentAccounts.loginAccountId, loginAccountId), eq(agentAccounts.kind, 'session'), inArray(agentAccounts.status, ['active', 'needs_reauth'])))
-        .limit(MAX_LISTED_ACCOUNTS);
+        .where(
+          and(
+            eq(agentAccounts.loginAccountId, loginAccountId),
+            eq(agentAccounts.kind, 'session'),
+            inArray(agentAccounts.status, ['active', 'needs_reauth']),
+            userId === undefined ? undefined : eq(agentAccounts.sessionUserId, userId),
+          ),
+        )
+        .orderBy(agentAccounts.createdAt, agentAccounts.id)
+        .limit(limit);
     },
 
     async setPublicKey({ id, publicKey }) {
@@ -295,7 +307,14 @@ export function createAgentAccountRepository({ db }: { readonly db: AgentAccount
       const rows = await db
         .select({ id: agentAccounts.id })
         .from(agentAccounts)
-        .where(and(inArray(agentAccounts.id, [...ids]), ne(agentAccounts.status, 'deleted')))
+        .where(
+          and(
+            inArray(agentAccounts.id, [...ids]),
+            ne(agentAccounts.status, 'deleted'),
+            // A saved sign-in past its end is gone for the plane's orphan sweep, which then erases its material (slice 4c).
+            sql`NOT (${agentAccounts.kind} = 'session' AND ${agentAccounts.sessionExpiresAt} IS NOT NULL AND ${agentAccounts.sessionExpiresAt} <= now())`,
+          ),
+        )
         .limit(ids.length);
       return rows.map((row) => row.id);
     },

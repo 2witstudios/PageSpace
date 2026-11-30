@@ -62,13 +62,14 @@ export default [
   },
   {
     // Saved sign-ins (slice 4c): ONE module reads and writes a context's storage, and only ever a login's sites'
-    // part of it (`browser-site-state.ts`: filtered on the way out, merged on the way in). Every other property
-    // stays forbidden there, and both stay forbidden everywhere else.
+    // part of it (`browser-site-state.ts`: filtered on the way out; on the way in, only the sites' own cookies are
+    // cleared and added, and their localStorage written in their own origin). Every other property stays forbidden
+    // there (`setStorageState` included: it clears every origin), and all of them stay forbidden everywhere else.
     files: ['src/browser-site-state.ts'],
     rules: {
       'no-restricted-properties': [
         'error',
-        ...FORBIDDEN_BROWSER_METHODS.filter((property) => property !== 'storageState' && property !== 'setStorageState').map((property) => ({ property, message: TYPED_ONLY })),
+        ...FORBIDDEN_BROWSER_METHODS.filter((property) => !['storageState', 'cookies', 'clearCookies', 'addCookies'].includes(property)).map((property) => ({ property, message: TYPED_ONLY })),
       ],
     },
   },

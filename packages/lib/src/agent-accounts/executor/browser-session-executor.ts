@@ -95,7 +95,9 @@ export function createBrowserSessionExecutor(deps: BrowserSessionExecutorDeps): 
     async ingest({ ref, sealed, notAfter, bindings, scope, consenters }) {
       const now = deps.now();
       const payload = openSessionCapture({ sealed, accountId: ref.accountId, key: deps.captureKey });
-      if (payload === null || bindings.kind !== 'session' || !Number.isFinite(notAfter) || notAfter <= now) return { ok: false, reason: 'capture_invalid' };
+      const storedSites: unknown = (bindings as { allowedOrigins?: unknown }).allowedOrigins;
+      if (payload === null || bindings.kind !== 'session' || !Array.isArray(storedSites) || !storedSites.every((site) => typeof site === 'string') || !Number.isFinite(notAfter) || notAfter <= now)
+        return { ok: false, reason: 'capture_invalid' };
       // The account's stored sites, and only those the worker itself kept it to.
       const sites = bindings.allowedOrigins.filter((origin) => payload.allowedOrigins.includes(origin));
       const { state } = filterStorageStateToSites({ state: payload.state, allowedOrigins: sites });
@@ -172,6 +174,7 @@ export function createBrowserSessionExecutor(deps: BrowserSessionExecutorDeps): 
 
       let sealed: SealedFill | null = null;
       const expiresAt = now + SEALED_SESSION_TTL_MS;
+      let sealedExp = expiresAt;
       try {
         const audited = await deps.audited.execute({
           grant,
@@ -185,7 +188,9 @@ export function createBrowserSessionExecutor(deps: BrowserSessionExecutorDeps): 
             const material = resolved.material;
             // Plane-attested terms, whatever the main DB says: this person's, and not past its end.
             if (material.boundUserId !== grant.human.userId || (material.notAfter !== null && material.notAfter <= now)) return { kind: 'upstream_failed', upstreamStatus: null };
-            sealed = sealSessionRestore({ to: sealTo, payload: { origin: canonical.origin, allowedOrigins: [...plane.allowedOrigins], state: fromSessionMaterial(material), exp: expiresAt, forUserId: grant.human.userId } });
+            // Never openable past the saved sign-in's own end.
+            sealedExp = material.notAfter === null ? expiresAt : Math.min(expiresAt, material.notAfter);
+            sealed = sealSessionRestore({ to: sealTo, payload: { origin: canonical.origin, allowedOrigins: [...plane.allowedOrigins], state: fromSessionMaterial(material), exp: sealedExp, forUserId: grant.human.userId } });
             return sealed === null ? { kind: 'upstream_failed', upstreamStatus: null } : { kind: 'executed', upstreamStatus: null };
           },
         });
@@ -193,7 +198,7 @@ export function createBrowserSessionExecutor(deps: BrowserSessionExecutorDeps): 
         if (sealed === null) return { ok: false, reason: 'credential_unavailable' };
         if (!audited.outcomeRecorded) return { ok: false, reason: 'outcome_unrecorded' };
         await deps.accounts.touchLastUsed({ id: row.id, at: now }).catch(() => undefined);
-        return { ok: true, sealed, expiresAt };
+        return { ok: true, sealed, expiresAt: sealedExp };
       } finally {
         if (grant.approvalId === 'policy') await deps.usage.finish({ grantId: grant.grantId, now: deps.now() });
       }

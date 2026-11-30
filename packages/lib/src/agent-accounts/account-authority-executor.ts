@@ -359,6 +359,7 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
     newId,
     grantTtlMs: GRANT_TTL_MS,
     accessOf,
+    lockAccount: deps.lockAccount,
   });
 
   async function ownerRefFor(owner: AccountOwnerTarget, actorUserId: UserId): Promise<AccountOwnerRef | null> {
@@ -567,9 +568,11 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
         const verdict = decideSessionPolicyEdit({ current: sessionPolicyOf(row.sessionPolicy), next: policy });
         if (!verdict.ok) return verdict;
         if (verdict.widens && stepUp === null) return refused('step_up_required');
-        await deps.accounts.setSessionPolicy({ id: row.id, policy: verdict.policy, at: deps.now() });
-        // Saved sign-ins carry the terms they were saved under: any change signs everyone out.
+        // Saved sign-ins carry the terms they were saved under: any change signs everyone out. Signed out FIRST, then
+        // the new terms written, all under the login's change lock: a revocation that fails leaves the old terms and
+        // nobody signed in under them; a save racing this waits for the lock and finds its terms changed.
         await sessions.revokeSessionsOfLogin({ loginAccountId: row.id });
+        await deps.accounts.setSessionPolicy({ id: row.id, policy: verdict.policy, at: deps.now() });
         const updated = await deps.accounts.find(row.id);
         return { ok: true, settings: await settingsOf(updated ?? row) };
       });
@@ -921,6 +924,9 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
       const updated = await recordScope(row, unchangedScope(row), rebound.policyVersion);
       if (updated === null) return refused('conflict');
       await deps.accounts.upsertBinding({ accountId: row.id, agentPageId, boundByUserId: actor.userId, at: deps.now() });
+      // A login's saved sign-ins were stored with the attachments it had: attached anew, they are signed out (a restore
+      // would otherwise present attachments the plane never stored for them, and be refused).
+      if (row.kind === 'password') await sessions.revokeSessionsOfLogin({ loginAccountId: row.id });
       return { ok: true, settings: await settingsOf(updated) };
       });
     },

@@ -1,6 +1,6 @@
 import { describe, it } from 'vitest';
 import { assert } from './riteway';
-import { cookieBelongsToSites, filterStorageStateToSites, fromSessionMaterial, mergeStorageState, sessionKnownValues, toSessionMaterial, type BrowserStorageState } from '../session-state';
+import { cookieBelongsToSites, filterStorageStateToSites, fromSessionMaterial, isSessionToken, siteStateChanged, sessionKnownValues, toSessionMaterial, type BrowserStorageState } from '../session-state';
 
 const SITES = ['https://shop.example.com:443', 'https://login.example.com:443'];
 const cookie = (domain: string, name = 'sid', value = 'token-0123456789abcdef') => ({ name, value, domain, path: '/', expires: -1, httpOnly: true, secure: true, sameSite: 'Lax' as const });
@@ -50,23 +50,40 @@ describe('the stored form', () => {
   });
 });
 
-describe('mergeStorageState', () => {
-  it('replaces the sites’ part of the browser’s state with the restored session and keeps every other site', () => {
-    const current: BrowserStorageState = { cookies: [cookie('shop.example.com', 'stale'), cookie('other.site.org', 'keep')], origins: [{ origin: 'https://other.site.org', localStorage: [{ name: 'k', value: 'v' }] }, { origin: 'https://shop.example.com', localStorage: [{ name: 'old', value: 'o' }] }] };
-    const restored: BrowserStorageState = { cookies: [cookie('shop.example.com', 'fresh')], origins: [{ origin: 'https://shop.example.com', localStorage: [{ name: 'auth', value: 'a' }] }] };
-    const merged = mergeStorageState({ current, restored, allowedOrigins: SITES });
-    assert({
-      given: 'a browser signed in elsewhere too, holding a stale cookie for the shop',
-      should: 'keep the other site, drop the stale shop state and add the restored one',
-      actual: { cookies: merged.cookies.map((c) => c.name), origins: merged.origins.map((o) => `${o.origin}:${o.localStorage.map((i) => i.name).join(',')}`) },
-      expected: { cookies: ['keep', 'fresh'], origins: ['https://other.site.org:k', 'https://shop.example.com:auth'] },
-    });
-  });
-});
-
 describe('sessionKnownValues', () => {
   it('scrubs tokens, never short flags', () => {
     const state: BrowserStorageState = { cookies: [cookie('shop.example.com', 'sid', 'token-0123456789abcdef'), cookie('shop.example.com', 'lang', 'en'), cookie('shop.example.com', 'ok', 'true')], origins: [{ origin: 'https://shop.example.com', localStorage: [{ name: 'jwt', value: 'eyJhbGciOiJIUzI1NiJ9.x.y' }] }] };
     assert({ given: 'a token, two flags and a stored JWT', should: 'list the token and the JWT only', actual: sessionKnownValues(state), expected: ['token-0123456789abcdef', 'eyJhbGciOiJIUzI1NiJ9.x.y'] });
+  });
+});
+
+describe('isSessionToken', () => {
+  it('scrubs anything 12 or longer and short random tokens; leaves words and plain numbers', () => {
+    const values = ['a1b2c3', 'Zx9_k2Lm', 'k8s-token1', 'true', 'en', 'light', '2024', '123456789', 'dark-mode', 'abc12', 'aaaaaaaaaaaa'];
+    assert({ given: 'short tokens, flags, words and numbers', should: 'mark only the tokens', actual: values.map(isSessionToken), expected: [true, true, true, false, false, false, false, false, false, false, true] });
+  });
+});
+
+describe('sessionKnownValues with structured storage', () => {
+  it('registers the tokens inside a JSON value (raw or URI-encoded), alongside the whole value', () => {
+    const json = JSON.stringify({ access_token: 'at_0123456789abcdef', refresh: { token: 'r1x9q2' }, theme: 'dark', expires: 3600 });
+    const state: BrowserStorageState = { cookies: [cookie('shop.example.com', 'auth', encodeURIComponent(JSON.stringify({ sid: 'S3ss10nZ' })))], origins: [{ origin: 'https://shop.example.com', localStorage: [{ name: 'auth', value: json }] }] };
+    const known = sessionKnownValues(state);
+    assert({
+      given: 'a URI-encoded JSON cookie and a JSON localStorage entry',
+      should: 'scrub the nested tokens and the whole values, never the flags inside',
+      actual: ['at_0123456789abcdef', 'r1x9q2', 'S3ss10nZ', json, 'dark', '3600'].map((value) => known.includes(value)),
+      expected: [true, true, true, true, false, false],
+    });
+  });
+});
+
+describe('siteStateChanged', () => {
+  it('sees a new or changed cookie or stored value, and nothing when the state is the same', () => {
+    const before: BrowserStorageState = { cookies: [cookie('shop.example.com', 'sid', 'old-0123456789')], origins: [{ origin: 'https://shop.example.com', localStorage: [{ name: 'a', value: '1' }] }] };
+    const changedCookie: BrowserStorageState = { ...before, cookies: [cookie('shop.example.com', 'sid', 'new-0123456789')] };
+    const addedStorage: BrowserStorageState = { ...before, origins: [{ origin: 'https://shop.example.com', localStorage: [{ name: 'a', value: '1' }, { name: 'jwt', value: 'x' }] }] };
+    const removedOnly: BrowserStorageState = { cookies: [], origins: [] };
+    assert({ given: 'the same state, a changed cookie, an added stored value, and only removals', should: 'be false, true, true, false', actual: [before, changedCookie, addedStorage, removedOnly].map((after) => siteStateChanged({ before, after })), expected: [false, true, true, false] });
   });
 });

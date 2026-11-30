@@ -19,12 +19,13 @@ const subject = { headline: 'Use the saved sign-in to shop.example', origin: 'ht
 const fakes = () => {
   const client = {
     prepareFill: vi.fn(async () => ({ fillId: 'fill_0123456789abcdef', publicKey: 'K'.repeat(43) })),
-    operate: vi.fn(async ({ operation }: { operation: { kind: string } }) => ({ ok: true as const, result: operation.kind === 'restore' ? { kind: 'restore' as const, page: PAGE } : { kind: 'login' as const, page: PAGE, filled: { username: true, password: true, totp: false } } })),
+    operate: vi.fn(async ({ operation }: { operation: { kind: string } }) => ({ ok: true as const, result: operation.kind === 'restore' ? { kind: 'restore' as const, page: PAGE, signInId: 'signin_restore_1' } : { kind: 'login' as const, page: PAGE, filled: { username: true, password: true, totp: false }, authenticated: true, signInId: 'signin_login_1' } })),
     captureSession: vi.fn(async () => CAPTURED),
   };
   const authority = {
     requestSessionRestore: vi.fn(async (): Promise<unknown> => ({ ok: false, reason: 'no_saved_session' })),
     requestBrowserLogin: vi.fn(async (): Promise<unknown> => ({ ok: true, sealed: SEALED, fillId: 'fill_0123456789abcdef', expiresAt: 1, origin: 'https://shop.example:443' })),
+    signOutSession: vi.fn(async (): Promise<unknown> => ({ ok: true, signedOut: 1 })),
     saveBrowserSession: vi.fn(async ({ capture }: { capture: (target: { accountId: string; captureKey: { keyId: string; publicKey: string } }) => Promise<unknown> }): Promise<unknown> => {
       const sealed = await capture({ accountId: 'sess_row', captureKey: { keyId: 'ck_1', publicKey: 'P'.repeat(43) } });
       return sealed === null ? { ok: false, reason: 'browser_unavailable' } : { ok: true, sessionAccountId: 'sess_row', expiresAt: 77 };
@@ -60,13 +61,13 @@ describe('runBrowserLogin', () => {
   it('given no saved sign-in, should type the password, then save the sign-in by relaying the browser’s sealed capture for that site', async () => {
     const { client, authority, input } = fakes();
     const result = await runBrowserLogin(input());
-    const capture = (client.captureSession.mock.calls as unknown as [{ accountId: string; origin: string; session: unknown }][])[0]![0];
-    expect({ askedSaved: authority.requestSessionRestore.mock.calls.length, typed: authority.requestBrowserLogin.mock.calls.length, restored: result.ok && result.restored, until: result.ok ? result.signedInUntil : null, capture: { accountId: capture.accountId, origin: capture.origin, session: capture.session }, secretFree: secretFree(result) }).toEqual({
+    const capture = (client.captureSession.mock.calls as unknown as [{ accountId: string; origin: string; session: unknown; signInId: string }][])[0]![0];
+    expect({ askedSaved: authority.requestSessionRestore.mock.calls.length, typed: authority.requestBrowserLogin.mock.calls.length, restored: result.ok && result.restored, until: result.ok ? result.signedInUntil : null, capture: { accountId: capture.accountId, origin: capture.origin, session: capture.session, signInId: capture.signInId }, secretFree: secretFree(result) }).toEqual({
       askedSaved: 1,
       typed: 1,
       restored: false,
       until: 77,
-      capture: { accountId: 'sess_row', origin: 'https://shop.example:443', session: { sessionId: 'bws_1', machineId: 'm_1' } },
+      capture: { accountId: 'sess_row', origin: 'https://shop.example:443', session: { sessionId: 'bws_1', machineId: 'm_1' }, signInId: 'signin_login_1' },
       secretFree: true,
     });
   });
@@ -83,5 +84,21 @@ describe('runBrowserLogin', () => {
     client.operate.mockResolvedValueOnce({ ok: false, refusal: { reason: 'login-form-not-found', detail: 'no form' } } as never);
     const result = await runBrowserLogin(input());
     expect({ error: result.ok ? 'ok' : result.error, saved: authority.saveBrowserSession.mock.calls.length }).toEqual({ error: 'login-form-not-found', saved: 0 });
+  });
+
+  it('given a login the browser did not see take effect (no sign-in id), should report it and save nothing', async () => {
+    const { client, authority, input } = fakes();
+    client.operate.mockResolvedValueOnce({ ok: true, result: { kind: 'login', page: PAGE, filled: { username: true, password: true, totp: false }, authenticated: false } } as never);
+    const result = await runBrowserLogin(input());
+    expect({ ok: result.ok, until: result.ok ? result.signedInUntil : 'x', saved: authority.saveBrowserSession.mock.calls.length }).toEqual({ ok: true, until: null, saved: 0 });
+  });
+
+  it('given a saved sign-in the site no longer accepts, should sign it out and take the password path (with its own approval)', async () => {
+    const { client, authority, input } = fakes();
+    authority.requestSessionRestore.mockResolvedValueOnce({ ok: true, sealed: SEALED, fillId: 'fill_0123456789abcdef', expiresAt: 1, origin: 'https://shop.example:443', sessionAccountId: 'sess_row', signedInUntil: 99 });
+    client.operate.mockResolvedValueOnce({ ok: false, refusal: { reason: 'signed-out', detail: 'asked to sign in again' } } as never);
+    authority.requestBrowserLogin.mockResolvedValueOnce({ ok: false, reason: 'approval_required', digest: 'd' as RequestDigest, subject: { ...subject, login: { site: 'shop.example', username: null } }, stepUp: true });
+    const result = await runBrowserLogin(input());
+    expect({ signedOut: authority.signOutSession.mock.calls.length, typedAsked: authority.requestBrowserLogin.mock.calls.length, error: result.ok ? 'ok' : result.error, stepUp: !result.ok && 'approval' in result ? result.approval.stepUp : null }).toEqual({ signedOut: 1, typedAsked: 1, error: 'approval_required', stepUp: true });
   });
 });

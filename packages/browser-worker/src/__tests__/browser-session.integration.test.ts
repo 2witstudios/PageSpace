@@ -64,6 +64,26 @@ const routes = (host: string, method: string, path: string): { status: number; h
     issued.push(track);
     return { status: 200, headers: { 'set-cookie': `track=${track}; Path=/; Secure; SameSite=None` }, html: page('Elsewhere', `<p>Elsewhere</p><script>localStorage.setItem('evil', '${track}')</script>`) };
   }
+  if (method === 'POST' && url.pathname === '/session-silent') {
+    // A page with no form that sets nothing: the form went away, but nothing signed the browser in.
+    return { status: 200, html: page('Thanks', '<p>Thanks for visiting.</p>') };
+  }
+  if (method === 'POST' && url.pathname === '/session-email') {
+    // The password is accepted, but the site then asks for a code it emailed: NOT signed in yet.
+    const pending = `pending_${randomBytes(12).toString('hex')}`;
+    issued.push(pending);
+    return { status: 200, headers: { 'set-cookie': `pending=${pending}; Path=/; Secure; HttpOnly; SameSite=Lax` }, html: page('Check your email', '<form method="post" action="/email-code"><label for="c">Code we emailed you</label><input id="c" name="code" autocomplete="one-time-code" inputmode="numeric"></form>') };
+  }
+  if (host === 'evil.login.test' && url.pathname === '/idb') {
+    // Another site keeping data in IndexedDB: a restore for the shop must leave it alone.
+    return {
+      status: 200,
+      html: page(
+        'IndexedDB',
+        `<p id="out">…</p><script>const open = indexedDB.open('keep', 1); open.onupgradeneeded = () => open.result.createObjectStore('kv', { keyPath: 'id' }); open.onsuccess = () => { const db = open.result; const get = db.transaction('kv').objectStore('kv').get('k'); get.onsuccess = () => { if (get.result) { document.getElementById('out').textContent = 'kept ' + get.result.value; } else { const tx = db.transaction('kv', 'readwrite'); tx.objectStore('kv').put({ id: 'k', value: 'v1' }); tx.oncomplete = () => { document.getElementById('out').textContent = 'stored now'; }; } }; };</script>`,
+      ),
+    };
+  }
   if (method === 'POST' && url.pathname === '/session') {
     const sid = `sid_${randomBytes(16).toString('hex')}`;
     const csrf = `csrf_${randomBytes(16).toString('hex')}`;
@@ -77,6 +97,10 @@ const routes = (host: string, method: string, path: string): { status: number; h
     };
   }
   switch (url.pathname) {
+    case '/login-silent':
+      return { status: 200, html: page('Sign in', '<form method="post" action="/session-silent"><label for="u">Email</label><input id="u" name="email" type="email" autocomplete="username"><label for="p">Password</label><input id="p" name="password" type="password"><button type="submit">Sign in</button></form>') };
+    case '/login-email':
+      return { status: 200, html: page('Sign in', '<form method="post" action="/session-email"><label for="u">Email</label><input id="u" name="email" type="email" autocomplete="username"><label for="p">Password</label><input id="p" name="password" type="password"><button type="submit">Sign in</button></form>') };
     case '/login':
       return { status: 200, html: page('Sign in', '<form method="post" action="/session"><label for="u">Email</label><input id="u" name="email" type="email" autocomplete="username"><label for="p">Password</label><input id="p" name="password" type="password"><button type="submit">Sign in</button></form>') };
     default:
@@ -94,9 +118,14 @@ const startSite = async (): Promise<void> => {
       const url = new URL(req.url ?? '/', `https://${host}`);
       // Signed in iff the browser sends a session cookie this site issued. A careless page: it prints what scripts
       // can read (its script-readable cookie and its stored token) into the page.
-      if (url.pathname === '/account') {
+      if (url.pathname === '/account' || (host === 'shop.login.test' && url.pathname === '/')) {
         const sid = cookieOf(req.headers.cookie, 'sid');
         const signedIn = sid !== null && issued.includes(sid);
+        // The site's home page asks a signed-out visitor to sign in.
+        if (!signedIn && url.pathname === '/') {
+          res.writeHead(200, { 'content-type': 'text/html' }).end(page('Sign in', '<form method="post" action="/session"><input name="email" type="email" autocomplete="username"><input name="password" type="password"></form>'));
+          return;
+        }
         const html = page(signedIn ? 'Your account' : 'Sign in', `<p>${signedIn ? `Signed in as ${USERNAME}` : 'Not signed in'}</p><p id="echo"></p><script>document.getElementById('echo').textContent = document.cookie + ' ' + (localStorage.getItem('jwt') || '')</script>`);
         res.writeHead(200, { 'content-type': 'text/html' }).end(html);
         return;
@@ -132,7 +161,14 @@ const startWorker = async (sessionId: string) => {
   const command = (actor: ControlActor, cmd: ControlCommand) => post(signer.instruct({ sid: sessionId, actor, command: cmd }));
   const op = async (operation: BrowserOperation) => (await command(AGENT, { type: 'operation', operation })).body as BrowserControlResponse;
   const fillKey = async () => (await command(AGENT, { type: 'fill-key' })).body as FillSealKey;
+  /** The latest sign-in's id this browser reported (a login or restore result). */
+  let lastSignIn: string | null = null;
+  const remember = (response: BrowserControlResponse) => {
+    if (response.ok && (response.result.kind === 'login' || response.result.kind === 'restore')) lastSignIn = response.result.signInId ?? null;
+    return response;
+  };
   return {
+    lastSignIn: () => lastSignIn,
     command,
     op,
     navigate: (url: string) => op({ kind: 'navigate', url }),
@@ -141,16 +177,16 @@ const startWorker = async (sessionId: string) => {
     login: async (forUserId = ALICE_ID) => {
       const key = await fillKey();
       const sealed = sealFill({ to: key, payload: { origin: shop(), allowedOrigins: SITES(), username: USERNAME, password: PASSWORD, totp: [], exp: Date.now() + 60_000, forUserId } });
-      return op({ kind: 'login', fillId: key.fillId, sealed: sealed! });
+      return remember(await op({ kind: 'login', fillId: key.fillId, sealed: sealed! }));
     },
-    capture: (actor: ControlActor = AGENT) => command(actor, { type: 'capture', accountId: ACCOUNT, origin: shop(), captureKey: PLANE.key }),
+    capture: (actor: ControlActor = AGENT, signInId: string = lastSignIn ?? 'no_sign_in_0123456789') => command(actor, { type: 'capture', accountId: ACCOUNT, origin: shop(), signInId, captureKey: PLANE.key }),
     restore: async (payload: SessionCapturePayload, forUserId = payload.forUserId) => {
       const key = await fillKey();
       // The plane's half: keep the account's sites, bind, and seal to this worker's one-time key.
       const kept = filterStorageStateToSites({ state: payload.state, allowedOrigins: SITES() }).state;
       const stored = fromSessionMaterial(toSessionMaterial({ state: kept, boundUserId: forUserId, notAfter: Date.now() + 60_000 }));
       const sealed = sealSessionRestore({ to: key, payload: { origin: shop(), allowedOrigins: SITES(), state: stored, exp: Date.now() + 60_000, forUserId } });
-      return op({ kind: 'restore', fillId: key.fillId, sealed: sealed! });
+      return remember(await op({ kind: 'restore', fillId: key.fillId, sealed: sealed! }));
     },
   };
 };
@@ -260,5 +296,77 @@ describe('saved sign-ins (real Chromium)', () => {
     await alices.login(ALICE_ID);
     const restored = await alices.restore(bobs);
     assert({ given: 'Bob’s saved sign-in and a browser holding Alice’s login', should: 'refuse and restore nothing', actual: restored.ok ? 'restored' : restored.refusal.reason, expected: 'credential-unavailable' });
+  });
+
+  it('never saves a login the site has not finished: a password followed by an emailed-code challenge is submitted, not signed in', async () => {
+    const worker = await startWorker('bws_session_email_code');
+    await worker.navigate(`${shop()}/login-email`);
+    const result = await worker.login();
+    const captured = await worker.capture();
+    assert({
+      given: 'a site that accepts the password and then asks for an emailed code',
+      should: 'report the login as filled but not signed in, give it no sign-in id, and have nothing to capture',
+      actual: { ok: result.ok, authenticated: result.ok && result.result.kind === 'login' ? result.result.authenticated : null, signInId: worker.lastSignIn(), captured: captured.status },
+      expected: { ok: true, authenticated: false, signInId: null, captured: 404 },
+    });
+  });
+
+  it('never saves a login whose form merely went away: a page that sets no cookie or stored value is not a sign-in', async () => {
+    const worker = await startWorker('bws_session_silent');
+    await worker.navigate(`${shop()}/login-silent`);
+    const result = await worker.login();
+    assert({ given: 'a submit that lands on a form-less page and sets nothing', should: 'not count as signed in', actual: { ok: result.ok, authenticated: result.ok && result.result.kind === 'login' ? result.result.authenticated : null, signInId: worker.lastSignIn() }, expected: { ok: true, authenticated: false, signInId: null } });
+  });
+
+  it('saves only the sign-in it names: a later login on the same site replaces it, and the earlier one is no longer captured', async () => {
+    const worker = await startWorker('bws_session_two_logins');
+    await worker.navigate(`${shop()}/login`);
+    await worker.login();
+    const first = worker.lastSignIn();
+    await worker.navigate(`${shop()}/login`);
+    await worker.login();
+    const second = worker.lastSignIn();
+    const stale = await worker.capture(AGENT, first ?? 'none');
+    const current = await worker.capture(AGENT, second ?? 'none');
+    assert({ given: 'two sign-ins to one site, then a capture naming each', should: 'refuse the replaced one and capture the current one', actual: { distinct: first !== second && first !== null, stale: stale.status, current: current.status }, expected: { distinct: true, stale: 404, current: 200 } });
+  });
+
+  it('reports a saved sign-in the site no longer accepts as signed out, rather than signed in', async () => {
+    const source = await startWorker('bws_session_stale_source');
+    await source.navigate(`${shop()}/login`);
+    await source.login();
+    const payload = opened((await source.capture()).body);
+    if (payload === null) throw new Error('capture failed');
+    // The site forgets every session it issued (a server-side sign-out).
+    issued.length = 0;
+    const target = await startWorker('bws_session_stale_target');
+    // The restore opens the account page, which now shows the sign-in form.
+    const restored = await target.restore({ ...payload }, payload.forUserId);
+    assert({ given: 'a restored session the site rejects', should: 'refuse it as signed-out and record no sign-in', actual: { result: restored.ok ? 'restored' : restored.refusal.reason, signInId: target.lastSignIn() }, expected: { result: 'signed-out', signInId: null } });
+  });
+
+  it('leaves another site’s IndexedDB as it was when it restores a sign-in', async () => {
+    const source = await startWorker('bws_session_idb_source');
+    await source.navigate(`${shop()}/login`);
+    await source.login();
+    const payload = opened((await source.capture()).body);
+    if (payload === null) throw new Error('capture failed');
+    const worker = await startWorker('bws_session_idb');
+    /** The page's own verdict, once its IndexedDB script has run (a read can come before it). */
+    const verdict = async (): Promise<string> => {
+      for (let attempt = 0; attempt < 30; attempt += 1) {
+        const response = await worker.read();
+        const found = response.ok && response.result.kind === 'read' ? response.result.snapshot.match(/(stored now|kept v1)/)?.[0] : undefined;
+        if (found !== undefined) return found;
+        await new Promise((done) => setTimeout(done, 100));
+      }
+      return 'no verdict';
+    };
+    await worker.navigate(`${evil()}/idb`);
+    const first = await verdict();
+    await worker.restore(payload);
+    await worker.navigate(`${evil()}/idb`);
+    const after = await verdict();
+    assert({ given: 'another site storing a value in IndexedDB, then a restore for the shop', should: 'find the value still there', actual: [first, after], expected: ['stored now', 'kept v1'] });
   });
 });

@@ -141,20 +141,7 @@ export function fromSessionMaterial(material: SessionMaterial): BrowserStorageSt
   };
 }
 
-/**
- * The browser's state with the sites' part replaced by the restored session: other sites the browser is signed in to
- * (other logins in this context) are kept, as are any non-site cookies.
- */
-export function mergeStorageState({ current, restored, allowedOrigins }: { readonly current: BrowserStorageState; readonly restored: BrowserStorageState; readonly allowedOrigins: readonly string[] }): BrowserStorageState {
-  const kept = (current.cookies ?? []).filter((cookie) => !cookieBelongsToSites({ domain: cookie.domain, allowedOrigins }));
-  const keptOrigins = (current.origins ?? []).filter((entry) => {
-    const origin = canonical(entry.origin);
-    return origin === null || !allowedOrigins.includes(origin);
-  });
-  return { cookies: [...kept, ...restored.cookies], origins: [...keptOrigins, ...restored.origins] };
-}
-
-/** Playwright's `setStorageState` argument (its own, mutable, shape): a copy, so nothing it does reaches the caller's state. */
+/** Playwright's own, mutable, cookie and storage shapes (`addCookies` takes the cookies): a copy, never the caller's state. */
 export type WritableStorageState = {
   cookies: { name: string; value: string; domain: string; path: string; expires: number; httpOnly: boolean; secure: boolean; sameSite: 'Strict' | 'Lax' | 'None' }[];
   origins: { origin: string; localStorage: { name: string; value: string }[] }[];
@@ -167,13 +154,65 @@ export function toWritableStorageState(state: BrowserStorageState): WritableStor
   };
 }
 
-/** Below this a cookie or storage value is not a token: scrubbing `true` or `en` would shred ordinary text. */
-const MIN_SESSION_VALUE_LENGTH = 12;
+/** Any value this long is scrubbed, whatever it looks like. */
+const TOKEN_ALWAYS_LENGTH = 12;
+/** Shorter than this is never a session token (too little entropy to authenticate anyone). */
+const TOKEN_MIN_LENGTH = 6;
 
-/** The session's values worth scrubbing from what the browser returns (its tokens, never short flags). */
+/**
+ * Is this stored value a token worth scrubbing? Twelve characters or more, always. From six to eleven, only when it
+ * mixes letters with digits (or is hex/base64-ish with a digit): a short token is random, while the short values a page
+ * also prints as text — `true`, `en`, `light`, `1`, `2024` — are words or plain numbers. Scrubbing those would shred
+ * ordinary text, so they are left alone.
+ */
+export function isSessionToken(value: string): boolean {
+  if (value.length >= TOKEN_ALWAYS_LENGTH) return true;
+  if (value.length < TOKEN_MIN_LENGTH) return false;
+  return /[0-9]/.test(value) && /[A-Za-z]/.test(value) && /^[A-Za-z0-9._~+/=%-]+$/.test(value);
+}
+
+/** Every string leaf of a JSON value (a stored `{"access_token": "…"}` hides its token inside). */
+const jsonLeaves = (value: unknown, depth = 0): readonly string[] => {
+  if (depth > 8) return [];
+  if (typeof value === 'string') return [value];
+  if (Array.isArray(value)) return value.flatMap((item) => jsonLeaves(item, depth + 1));
+  if (typeof value === 'object' && value !== null) return Object.values(value).flatMap((item) => jsonLeaves(item, depth + 1));
+  return [];
+};
+
+/** The value itself, its URI-decoded form, and — when it is JSON (raw or URI-encoded) — every string inside it. */
+const spellingsOf = (value: string): readonly string[] => {
+  let decoded = value;
+  try {
+    decoded = decodeURIComponent(value);
+  } catch {
+    // Not URI-encoded: the raw value stands.
+  }
+  const nested = [value, decoded].flatMap((text) => {
+    if (!/^\s*[[{"]/.test(text)) return [];
+    try {
+      return jsonLeaves(JSON.parse(text));
+    } catch {
+      return [];
+    }
+  });
+  return [value, decoded, ...nested];
+};
+
+/** The session's values worth scrubbing from what the browser returns: its tokens (`isSessionToken`), never short flags. */
 export function sessionKnownValues(state: BrowserStorageState): readonly string[] {
   const values = [...state.cookies.map((cookie) => cookie.value), ...state.origins.flatMap((entry) => entry.localStorage.map((item) => item.value))];
-  return [...new Set(values.filter((value) => value.length >= MIN_SESSION_VALUE_LENGTH))];
+  return [...new Set(values.flatMap(spellingsOf).filter(isSessionToken))];
+}
+
+/** Did the site set or change a cookie or a stored value between two reads of its state (a sign-in's positive sign)? */
+export function siteStateChanged({ before, after }: { readonly before: BrowserStorageState; readonly after: BrowserStorageState }): boolean {
+  const keys = (state: BrowserStorageState) => [
+    ...state.cookies.map((cookie) => `c|${cookie.domain}|${cookie.path}|${cookie.name}|${cookie.value}`),
+    ...state.origins.flatMap((entry) => entry.localStorage.map((item) => `s|${entry.origin}|${item.name}|${item.value}`)),
+  ];
+  const seen = new Set(keys(before));
+  return keys(after).some((key) => !seen.has(key));
 }
 
 /** The serialized size the caps are counted in. */

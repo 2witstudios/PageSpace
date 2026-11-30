@@ -94,11 +94,11 @@ describe('parseControlCommand', () => {
       should: 'keep exactly the declared fields (a capture never carries state in)',
       actual: [
         parseControlCommand({ type: 'operation', operation: { kind: 'restore', fillId: 'fill_id_0123456789', sealed: { ...sealed, extra: 'x' }, cookies: [] } }),
-        parseControlCommand({ type: 'capture', accountId: 'acct0123456789abcdef', origin: 'https://shop.example', captureKey: { ...captureKey, privateKey: 'x' }, state: { cookies: [] } }),
+        parseControlCommand({ type: 'capture', accountId: 'acct0123456789abcdef', origin: 'https://shop.example', signInId: 'signin_0123456789ab', captureKey: { ...captureKey, privateKey: 'x' }, state: { cookies: [] } }),
       ],
       expected: [
         { type: 'operation', operation: { kind: 'restore', fillId: 'fill_id_0123456789', sealed } },
-        { type: 'capture', accountId: 'acct0123456789abcdef', origin: 'https://shop.example', captureKey },
+        { type: 'capture', accountId: 'acct0123456789abcdef', origin: 'https://shop.example', signInId: 'signin_0123456789ab', captureKey },
       ],
     });
   });
@@ -109,7 +109,9 @@ describe('parseControlCommand', () => {
     const refused = [
       { type: 'operation', operation: { kind: 'restore', fillId: 'short', sealed } },
       { type: 'operation', operation: { kind: 'restore', fillId: 'fill_id_0123456789', sealed: { ...sealed, ct: 'C'.repeat(BROWSER_OPERATION_LIMITS.maxSealedSessionChars + 1) } } },
-      { type: 'capture', accountId: 'short', origin: 'https://shop.example', captureKey },
+      { type: 'capture', accountId: 'acct0123456789abcdef', origin: 'https://shop.example', captureKey },
+      { type: 'capture', accountId: 'acct0123456789abcdef', origin: 'https://shop.example', signInId: 'short', captureKey },
+      { type: 'capture', accountId: 'short', origin: 'https://shop.example', signInId: 'signin_0123456789ab', captureKey },
       { type: 'capture', accountId: 'acct0123456789abcdef', captureKey },
       { type: 'capture', accountId: 'acct0123456789abcdef', origin: 'https://shop.example', captureKey: { ...captureKey, publicKey: 'E'.repeat(42) } },
       { type: 'capture', accountId: 'acct0123456789abcdef', origin: 'https://shop.example', captureKey: { publicKey: captureKey.publicKey } },

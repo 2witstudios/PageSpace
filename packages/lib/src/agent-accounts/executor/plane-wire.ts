@@ -176,7 +176,8 @@ export const planeSessionPutBody = z
     ref: ref.extend({ kind: z.literal('session') }),
     sealed: sealedBlob(MAX_SESSION_SEALED_CHARS),
     notAfter: z.number().int().positive(),
-    bindings: z.record(z.string(), z.unknown()),
+    // What ingest reads is validated here, not asserted: a session's kind and its stored sites.
+    bindings: z.object({ kind: z.literal('session'), allowedOrigins: z.array(z.string().min(1)).min(1).max(50) }).passthrough(),
     scope: z.record(z.string(), z.unknown()),
     consenters,
   })

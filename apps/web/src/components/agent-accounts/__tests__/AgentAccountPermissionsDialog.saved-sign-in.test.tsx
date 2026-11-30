@@ -40,9 +40,12 @@ describe('AgentAccountPermissionsDialog — saved sign-in', () => {
     fireEvent.click(screen.getByLabelText(/Reuse it without asking/));
     fireEvent.click(screen.getByLabelText(/Scheduled runs and workflows you start may reuse it/));
     fireEvent.click(screen.getByRole('button', { name: 'Save sign-in settings' }));
+    // While the save is in flight the controls are locked, so no edit can be lost to the reply.
+    const lockedWhileSaving = screen.getByLabelText(/Reuse it without asking/).hasAttribute('disabled');
     await waitFor(() => expect(mockPost).toHaveBeenCalled());
-    expect({ scheduledDisabledFirst, call: mockPost.mock.calls[0] }).toEqual({
+    expect({ scheduledDisabledFirst, lockedWhileSaving, call: mockPost.mock.calls[0] }).toEqual({
       scheduledDisabledFirst: true,
+      lockedWhileSaving: true,
       call: ['/api/agent-accounts/acct_login/session-policy', { maxAgeDays: 7, reuseWithoutAsking: true, allowScheduled: true }],
     });
   });

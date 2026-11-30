@@ -5,9 +5,11 @@
  *
  * 1. Unless asked to type the password, a saved sign-in of THIS person is reused (`requestSessionRestore` → `restore`).
  *    A refusal other than "there is none" (an approval to ask for, a revoked login) is answered as is — it never
- *    silently falls back to typing the password, which needs its own, stronger approval.
- * 2. Otherwise the password is typed (`requestBrowserLogin` → `login`), and on success the sign-in is saved for this
- *    person (`saveBrowserSession`, the browser sealing it for the plane). A failure to save never fails the login.
+ *    silently falls back to typing the password, which needs its own, stronger approval. A saved sign-in the SITE no
+ *    longer accepts (`signed-out`) is signed out, and the password path follows — asking for its own approval.
+ * 2. Otherwise the password is typed (`requestBrowserLogin` → `login`). Only a sign-in the browser saw take effect
+ *    (it reports a `signInId`) is saved for this person (`saveBrowserSession`, the browser sealing exactly that
+ *    sign-in for the plane). A failure to save never fails the login.
  */
 import type { BrowserSessionClient } from '@pagespace/browser-worker/browser-session-client';
 import type { AccountAuthority } from '@pagespace/lib/agent-accounts/account-authority-executor';
@@ -17,7 +19,7 @@ import { toBrowserLoginToolResult, toSessionRestoreToolResult, type BrowserLogin
 
 export type BrowserLoginFlowInput<B> = {
   readonly client: Pick<BrowserSessionClient<B>, 'prepareFill' | 'operate' | 'captureSession'>;
-  readonly authority: Pick<AccountAuthority, 'requestSessionRestore' | 'requestBrowserLogin' | 'saveBrowserSession'>;
+  readonly authority: Pick<AccountAuthority, 'requestSessionRestore' | 'requestBrowserLogin' | 'saveBrowserSession' | 'signOutSession'>;
   readonly session: { readonly sessionId: string; readonly machineId: string; readonly allowedOrigins: null; readonly billing: B };
   readonly agentId: string;
   readonly actor: AccessActor;
@@ -39,9 +41,10 @@ export async function runBrowserLogin<B>({ client, authority, session, agentId, 
         : response.result.kind === 'restore'
           ? { ok: true, page: response.result.page }
           : { ok: false, reason: 'operation-failed', detail: 'The browser answered with something other than a restore.' };
-      return toSessionRestoreToolResult({ accountId, authority: restored, browser });
-    }
-    if (restored.reason !== 'no_saved_session') return toSessionRestoreToolResult({ accountId, authority: restored, browser: null });
+      if (browser.ok || browser.reason !== 'signed-out') return toSessionRestoreToolResult({ accountId, authority: restored, browser });
+      // The site no longer accepts it: it is signed out, and the password is the way in (with its own approval).
+      await authority.signOutSession({ actor, loginAccountId: accountId }).catch(() => undefined);
+    } else if (restored.reason !== 'no_saved_session') return toSessionRestoreToolResult({ accountId, authority: restored, browser: null });
   }
 
   const authorized = await authority.requestBrowserLogin({ actor, caller, accountId, origin, prepareSeal });
@@ -52,14 +55,16 @@ export async function runBrowserLogin<B>({ client, authority, session, agentId, 
     : response.result.kind === 'login'
       ? { ok: true, page: response.result.page, filled: response.result.filled }
       : { ok: false, reason: 'operation-failed', detail: 'The browser answered with something other than a login.' };
-  const saved = browser.ok
+  // Only a sign-in the browser saw take effect, and exactly that one, is saved.
+  const signInId = response.ok && response.result.kind === 'login' ? (response.result.signInId ?? null) : null;
+  const saved = browser.ok && signInId !== null
     ? await authority
         .saveBrowserSession({
           actor,
           caller,
           loginAccountId: accountId,
           capture: ({ accountId: sessionAccountId, captureKey }) =>
-            client.captureSession({ session: { sessionId: session.sessionId, machineId: session.machineId }, agentId, accountId: sessionAccountId, origin: authorized.origin, captureKey }),
+            client.captureSession({ session: { sessionId: session.sessionId, machineId: session.machineId }, agentId, accountId: sessionAccountId, origin: authorized.origin, signInId, captureKey }),
         })
         .catch(() => null)
     : null;

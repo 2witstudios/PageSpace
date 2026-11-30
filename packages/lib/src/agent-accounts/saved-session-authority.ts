@@ -28,7 +28,7 @@ import type { AuthorityKey } from './account-authority-key';
 import type { AgentAccountRepository } from './agent-account-repository';
 import type { AccountFactsRepository } from './account-facts-repository';
 import type { PlaneClient } from './plane-client';
-import type { PlanePutBody } from './executor/plane-wire';
+import type { PlanePutBody, PlaneSessionPutBody } from './executor/plane-wire';
 import type { UsageCounters } from './approval';
 import type { FillSealKey, SealedFill } from './password/fill-seal';
 import type { CaptureSealKey } from './password/session-seal';
@@ -44,7 +44,8 @@ import { sessionApprovalPolicyFor, sessionExpiresAt, sessionPolicyOf } from './p
 
 export type SaveSessionResult =
   | { readonly ok: true; readonly sessionAccountId: string; readonly expiresAt: number }
-  | { readonly ok: false; readonly reason: 'refused' | 'account_unavailable' | 'not_saved' | 'browser_unavailable' | 'plane_unavailable' | 'store_refused' };
+  /** `superseded`: the login's terms (its settings, sites or attachments) changed while it was being saved; nothing kept. */
+  | { readonly ok: false; readonly reason: 'refused' | 'account_unavailable' | 'not_saved' | 'browser_unavailable' | 'plane_unavailable' | 'store_refused' | 'superseded' };
 
 export type SessionRestoreResult =
   | { readonly ok: true; readonly sealed: SealedFill; readonly fillId: string; readonly expiresAt: number; readonly origin: string; readonly sessionAccountId: string; readonly signedInUntil: number }
@@ -96,7 +97,14 @@ export type SavedSessionDeps = {
   readonly newId: () => string;
   readonly grantTtlMs: number;
   readonly accessOf: (row: AgentAccountRecord, actor: AccessActor) => Promise<AccountAccessLevel>;
+  /** The per-account change lock every change to a login takes (`serialized`); a save publishes under it. */
+  readonly lockAccount: <T>(accountId: string, fn: () => Promise<T>) => Promise<{ readonly acquired: true; readonly result: T } | { readonly acquired: false }>;
+  /** Between attempts at a busy lock (tests pass 0). */
+  readonly lockRetryDelayMs?: number;
 };
+
+const REVOKE_BATCH = 50;
+const PUBLISH_LOCK_ATTEMPTS = 5;
 
 const ZERO_USAGE: UsageCounters = { usesThisHour: 0, bytesOutThisHour: 0, concurrent: 0 };
 
@@ -105,32 +113,74 @@ const siteOf = (origin: string) => origin.replace(/^https:\/\//, '').replace(/:4
 export function createSavedSessions(deps: SavedSessionDeps): SavedSessions {
   const refOf = (row: Pick<AgentAccountRecord, 'tenantId' | 'id'>) => ({ tenantId: row.tenantId, accountId: row.id, kind: 'session' as const });
 
-  /** Revoke one saved sign-in: the row first (the authority stops signing for it at once), then the plane. */
+  /**
+   * End one saved sign-in, durably. The row first (the authority stops signing for it at once), then its material is
+   * ERASED — a signed-out session has no reason to stay in the vault. If the erase is refused or unreachable, the ref is
+   * broker-denied and the row marked `deleted`, which the plane's orphan sweep (running on a timer, retrying until it
+   * succeeds) then erases: a failed plane call is never silently dropped. A capture still landing is erased by its own
+   * `settleFirstPut`, which re-reads the row.
+   */
   async function revokeSession(row: AgentAccountRecord): Promise<void> {
     const marked = await deps.accounts.markRevoked({ id: row.id, at: deps.now() });
     if (marked === null) return;
     const ref = refOf(row);
-    if (row.credentialVersion === 0) {
-      // Not ready: its capture may still be landing. Erase outright; `settleFirstPut` erases a put that lands later.
-      const erased = await deps.plane.delete({ ref }).catch(() => null);
-      if (erased !== null && (erased.ok || erased.reason === 'not_found')) return;
-      await deps.plane.revoke({ ref }).catch(() => undefined);
-      await deps.accounts.markErasePending({ id: row.id, at: deps.now() });
-      return;
-    }
+    const erased = await deps.plane.delete({ ref }).catch(() => null);
+    if (erased !== null && (erased.ok || erased.reason === 'not_found')) return;
     await deps.plane.revoke({ ref }).catch(() => undefined);
+    await deps.accounts.markErasePending({ id: row.id, at: deps.now() });
   }
 
+  /** Every (or one person's) live saved sign-in of a login, revoked batch by batch until none is left. */
   async function revokeSessionsOfLogin({ loginAccountId, exceptId, userId }: { readonly loginAccountId: string; readonly exceptId?: string; readonly userId?: string }): Promise<number> {
-    const rows = (await deps.accounts.listLiveSessionsOfLogin(loginAccountId)).filter((row) => row.id !== exceptId && (userId === undefined || row.sessionUserId === userId));
-    for (const row of rows) await revokeSession(row);
-    return rows.length;
+    let revoked = 0;
+    const seen = new Set<string>();
+    for (;;) {
+      const batch = await deps.accounts.listLiveSessionsOfLogin({ loginAccountId, userId, limit: REVOKE_BATCH + 1 });
+      const due = batch.filter((row) => row.id !== exceptId && !seen.has(row.id));
+      for (const row of due) {
+        seen.add(row.id);
+        await revokeSession(row);
+      }
+      revoked += due.length;
+      // Done when nothing new came back (a row that would not change status is never retried in a loop).
+      if (due.length === 0) return revoked;
+    }
   }
 
   /** The login, live and of the website-login kind. */
   async function liveLogin(loginAccountId: string): Promise<AgentAccountRecord | null> {
     const login = await deps.accounts.find(loginAccountId);
     return login !== null && login.kind === 'password' && login.status === 'active' && login.credentialVersion > 0 ? login : null;
+  }
+
+  /**
+   * The login's terms a saved sign-in was captured under: its settings, sites and attachments, and that it is live. A
+   * save publishes only if these are unchanged when it finishes (`publish`), so a settings change, an edit or an
+   * attachment racing a save never leaves a session saved under the terms it replaced.
+   */
+  async function termsOf(loginAccountId: string): Promise<string | null> {
+    const login = await liveLogin(loginAccountId);
+    if (login === null) return null;
+    const bound = await deps.accounts.boundAgentPageIds(login.id);
+    return JSON.stringify({ policy: sessionPolicyOf(login.sessionPolicy), sites: [...login.allowedOrigins].sort(), bound: [...bound].sort(), acknowledgment: login.acknowledgment });
+  }
+
+  /**
+   * The last step of a save, under the login's change lock — the lock every change to the login takes. A change either
+   * finished before (its terms differ: the new session is retired) or waits until after (its own sweep then revokes
+   * the new session). A lock that stays busy retires the session too: never published on a guess.
+   */
+  async function publish(input: { readonly loginAccountId: string; readonly terms: string; readonly publishWith: () => Promise<void> }): Promise<'published' | 'superseded'> {
+    for (let attempt = 0; attempt < PUBLISH_LOCK_ATTEMPTS; attempt += 1) {
+      const locked = await deps.lockAccount(input.loginAccountId, async () => {
+        if ((await termsOf(input.loginAccountId)) !== input.terms) return 'superseded' as const;
+        await input.publishWith();
+        return 'published' as const;
+      });
+      if (locked.acquired) return locked.result;
+      await new Promise((done) => setTimeout(done, deps.lockRetryDelayMs ?? 200));
+    }
+    return 'superseded';
   }
 
   return {
@@ -155,9 +205,10 @@ export function createSavedSessions(deps: SavedSessionDeps): SavedSessions {
       const login = await liveLogin(loginAccountId);
       if (login === null || !(await deps.accessOf(login, actor)).use || !isDriveWithinCredentialScope(caller.callerCeiling.allowedDriveIds, login.ownerDriveId)) return { ok: false, reason: 'account_unavailable' };
       const policy = sessionPolicyOf(login.sessionPolicy);
+      const terms = await termsOf(login.id);
       const now = deps.now();
       const expiresAt = sessionExpiresAt({ policy, now });
-      if (expiresAt === null) return { ok: false, reason: 'not_saved' };
+      if (expiresAt === null || terms === null) return { ok: false, reason: 'not_saved' };
 
       const owner = ownerRefOf(login);
       const row = await deps.accounts.insert({
@@ -190,29 +241,41 @@ export function createSavedSessions(deps: SavedSessionDeps): SavedSessions {
         ref: refOf(row),
         sealed,
         notAfter: expiresAt,
-        bindings: bindings as unknown as Record<string, unknown>,
+        bindings: bindings as unknown as PlaneSessionPutBody['bindings'],
         scope: scope as unknown as Record<string, unknown>,
         consenters,
       });
       if (!put.ok) {
         const definite = put.reason === 'capture_invalid' || put.reason === 'kind_mismatch' || put.reason === 'consenters_invalid' || put.reason === 'identity_refused' || put.reason === 'version_conflict';
-        if (definite) await deps.accounts.remove(row.id);
-        return { ok: false, reason: definite ? 'store_refused' : 'plane_unavailable' };
+        if (definite) {
+          await deps.accounts.remove(row.id);
+          return { ok: false, reason: 'store_refused' };
+        }
+        // Uncertain: the plane may have stored it and lost the answer. Never left behind: erased now, or left to the
+        // orphan sweep (`revokeSession`), so no unconfirmed write outlives this call without a cleanup path.
+        await revokeSession(row);
+        return { ok: false, reason: 'plane_unavailable' };
       }
       // Signed out, or the login revoked, while the plane stored it: erased (`settleFirstPut`).
       const settled = await settleFirstPut({ accounts: deps.accounts, plane: deps.plane, now: deps.now, ref: refOf(row), version: put.version });
       if (!settled.ok) return settled;
-      // The login went away meanwhile: its saved sign-ins go with it (this one included).
-      if ((await liveLogin(login.id)) === null) {
-        await revokeSessionsOfLogin({ loginAccountId: login.id });
-        return { ok: false, reason: 'account_unavailable' };
-      }
-      // One saved sign-in per person per login: the previous one is revoked.
-      await revokeSessionsOfLogin({ loginAccountId: login.id, userId: actor.userId, exceptId: row.id });
-      // "Scheduled runs may use it": a delegation for this agent, by this person, for its life.
-      if (policy.allowScheduled && caller.agentPageId !== null && row.approvalPolicy !== null) {
-        const standing = sessionApprovalPolicyFor({ allowedOrigins: login.allowedOrigins as never, until: expiresAt, approver: actor.userId as UserId });
-        await deps.accounts.insertDelegation({ accountId: row.id, agentPageId: caller.agentPageId, delegatedByUserId: actor.userId, scope: standing.scope, expiresAt });
+      const published = await publish({
+        loginAccountId: login.id,
+        terms,
+        publishWith: async () => {
+          // One saved sign-in per person per login: the previous one is revoked.
+          await revokeSessionsOfLogin({ loginAccountId: login.id, userId: actor.userId, exceptId: row.id });
+          // "Scheduled runs may use it": a delegation for this agent, by this person, for its life.
+          if (policy.allowScheduled && caller.agentPageId !== null && row.approvalPolicy !== null) {
+            const standing = sessionApprovalPolicyFor({ allowedOrigins: login.allowedOrigins as never, until: expiresAt, approver: actor.userId as UserId });
+            await deps.accounts.insertDelegation({ accountId: row.id, agentPageId: caller.agentPageId, delegatedByUserId: actor.userId, scope: standing.scope, expiresAt });
+          }
+        },
+      });
+      if (published === 'superseded') {
+        // The login changed (or went away) while this was saved: this session goes, under whatever terms it had.
+        await revokeSession(settled.row);
+        return { ok: false, reason: 'superseded' };
       }
       return { ok: true, sessionAccountId: row.id, expiresAt };
     },

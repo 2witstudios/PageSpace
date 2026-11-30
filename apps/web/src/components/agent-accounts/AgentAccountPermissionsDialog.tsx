@@ -360,13 +360,13 @@ export function AgentAccountPermissionsDialog({
               <section className="space-y-2" aria-label="Saved sign-in">
                 <h3 className="text-sm font-medium">Saved sign-in</h3>
                 <p className="text-xs text-muted-foreground">
-                  After you approve a sign-in, the browser can keep you signed in to these sites (their cookies only, stored like the password and never shown to the agent). It is yours: only your conversations reuse it, and the agent never types the password while it lasts.
+                  After you approve a sign-in, the browser can keep you signed in to these sites: their cookies and saved site data (localStorage), nothing of any other site, stored like the password and never shown to the agent. It is yours: only your conversations reuse it, and the agent never types the password while it lasts.
                 </p>
                 <div className="flex items-center gap-2">
                   <Label htmlFor={`${mountId}-session-days`} className="font-normal text-sm">
                     Keep me signed in
                   </Label>
-                  <Select value={sessionDays} onValueChange={editSession(setSessionDays)}>
+                  <Select value={sessionDays} onValueChange={editSession(setSessionDays)} disabled={busy}>
                     <SelectTrigger id={`${mountId}-session-days`} className="w-40">
                       <SelectValue />
                     </SelectTrigger>
@@ -380,13 +380,13 @@ export function AgentAccountPermissionsDialog({
                   </Select>
                 </div>
                 <div className="flex items-start gap-2">
-                  <Checkbox id={`${mountId}-reuse`} checked={reuseWithoutAsking} disabled={sessionDays === '0'} onCheckedChange={(value) => editSession(setReuseWithoutAsking)(value === true)} className="mt-0.5" />
+                  <Checkbox id={`${mountId}-reuse`} checked={reuseWithoutAsking} disabled={busy || sessionDays === '0'} onCheckedChange={(value) => editSession(setReuseWithoutAsking)(value === true)} className="mt-0.5" />
                   <Label htmlFor={`${mountId}-reuse`} className="font-normal leading-snug text-sm">
                     Reuse it without asking. Otherwise each reuse asks you in the chat (no passkey needed).
                   </Label>
                 </div>
                 <div className="flex items-start gap-2">
-                  <Checkbox id={`${mountId}-scheduled`} checked={reuseWithoutAsking && allowScheduled} disabled={sessionDays === '0' || !reuseWithoutAsking} onCheckedChange={(value) => editSession(setAllowScheduled)(value === true)} className="mt-0.5" />
+                  <Checkbox id={`${mountId}-scheduled`} checked={reuseWithoutAsking && allowScheduled} disabled={busy || sessionDays === '0' || !reuseWithoutAsking} onCheckedChange={(value) => editSession(setAllowScheduled)(value === true)} className="mt-0.5" />
                   <Label htmlFor={`${mountId}-scheduled`} className="font-normal leading-snug text-sm">
                     Scheduled runs and workflows you start may reuse it. They can never type the password.
                   </Label>

@@ -81,7 +81,15 @@ export type BrowserSessionClient<B> = {
    * is a blob only the plane opens; null when this browser is not signed in there or could not read it. Never starts a
    * browser: there is nothing to capture in a fresh one.
    */
-  readonly captureSession: (input: { readonly session: BrowserSessionKey; readonly agentId: string; readonly accountId: string; readonly origin: string; readonly captureKey: { readonly keyId: string; readonly publicKey: string } }) => Promise<SealedFill | null>;
+  readonly captureSession: (input: {
+    readonly session: BrowserSessionKey;
+    readonly agentId: string;
+    readonly accountId: string;
+    readonly origin: string;
+    /** The login (or restore) result's `signInId`: only that sign-in is saved. */
+    readonly signInId: string;
+    readonly captureKey: { readonly keyId: string; readonly publicKey: string };
+  }) => Promise<SealedFill | null>;
   /** A human's command through the live pane. Never provisions: there is nothing to watch until the agent starts a session. */
   readonly human: (input: { readonly session: BrowserSessionKey; readonly userId: string; readonly command: Exclude<ControlCommand, { type: 'operation' | 'fill-key' | 'capture' }> }) => Promise<WorkerResponse>;
   readonly end: (session: BrowserSessionKey) => Promise<void>;
@@ -197,12 +205,12 @@ export const createBrowserSessionClient = <B>({
     }
   };
 
-  const captureSession: BrowserSessionClient<B>['captureSession'] = async ({ session: key, agentId, accountId, origin, captureKey }) => {
+  const captureSession: BrowserSessionClient<B>['captureSession'] = async ({ session: key, agentId, accountId, origin, signInId, captureKey }) => {
     const entry = live.get(key.sessionId);
     const opened = entry === undefined ? null : await entry.catch(() => null);
     if (opened === null || 'refused' in opened) return null;
     opened.lastUsedAt = clock();
-    const response = await send(opened.session, { kind: 'agent', agentId }, { type: 'capture', accountId, origin, captureKey }).catch(() => null);
+    const response = await send(opened.session, { kind: 'agent', agentId }, { type: 'capture', accountId, origin, signInId, captureKey }).catch(() => null);
     if (response === null || response.status !== 200) return null;
     try {
       const body = JSON.parse(response.body) as { readonly sealed?: unknown };

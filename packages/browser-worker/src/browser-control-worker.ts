@@ -33,7 +33,7 @@
  * incremented at the send point, so a defect anywhere upstream shows here.
  */
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import { createPublicKey, verify as nodeVerify, type KeyObject } from 'node:crypto';
+import { createPublicKey, randomBytes, verify as nodeVerify, type KeyObject } from 'node:crypto';
 import { mkdtemp, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -189,11 +189,13 @@ export const startBrowserControlWorker = async ({
    * Which sites this browser is signed in to, and for whom (slice 4c): a login typed or a saved sign-in restored here,
    * with the sites and the person the PLANE sealed into it. Only these may be captured. A fresh profile has none.
    */
-  let signedIn: { readonly allowedOrigins: readonly string[]; readonly forUserId: string }[] = [];
+  let signedIn: { readonly signInId: string; readonly allowedOrigins: readonly string[]; readonly forUserId: string }[] = [];
   /** Saved sign-ins' token values, restored or captured here: scrubbed from everything the agent receives. */
   let sessionValues: string[] = [];
+  /** Remembered at the NEWEST end (a value seen again moves there), so the oldest-unused go first at the cap. */
   const rememberSessionValues = (values: readonly string[]): void => {
-    sessionValues = [...new Set([...sessionValues, ...values])].slice(-MAX_SESSION_VALUES);
+    const incoming = new Set(values);
+    sessionValues = [...sessionValues.filter((value) => !incoming.has(value)), ...incoming].slice(-MAX_SESSION_VALUES);
   };
   /** Logins opened but not yet typed, counted per password: a fresh context keeps scrubbing them. */
   const pendingLogins = new Map<string, number>();
@@ -280,10 +282,14 @@ export const startBrowserControlWorker = async ({
     return payload;
   };
 
-  /** Signed in to these sites for this person: the newest entry for the same sites wins. */
-  const recordSignedIn = (entry: { readonly allowedOrigins: readonly string[]; readonly forUserId: string }): void => {
-    const key = (sites: readonly string[]) => [...sites].sort().join(' ');
-    signedIn = [...signedIn.filter((held) => key(held.allowedOrigins) !== key(entry.allowedOrigins)), { allowedOrigins: [...entry.allowedOrigins], forUserId: entry.forUserId }];
+  /**
+   * Signed in to these sites for this person: a new id, replacing any earlier sign-in that shares a site (the browser's
+   * state for that site is now this one's), so a capture naming the earlier one is refused.
+   */
+  const recordSignedIn = (entry: { readonly allowedOrigins: readonly string[]; readonly forUserId: string }): string => {
+    const signInId = randomBytes(18).toString('base64url');
+    signedIn = [...signedIn.filter((held) => !held.allowedOrigins.some((site) => entry.allowedOrigins.includes(site))), { signInId, allowedOrigins: [...entry.allowedOrigins], forUserId: entry.forUserId }];
+    return signInId;
   };
 
   const rememberFilled = (payload: FillPayload): void => {
@@ -389,13 +395,16 @@ export const startBrowserControlWorker = async ({
           return releaseToAgent(refusal('operation-failed', 'The page stopped responding; the browser was restarted.'), operation.kind, admittedEpoch);
         }
         counters[restored.ok ? 'sessionsRestored' : 'sessionsRefused'] += 1;
-        if (restored.ok) recordSignedIn(opened);
-        return releaseToAgent(restored, operation.kind, admittedEpoch);
+        if (!restored.ok || restored.result.kind !== 'restore') return releaseToAgent(restored, operation.kind, admittedEpoch);
+        return releaseToAgent({ ok: true, result: { ...restored.result, signInId: recordSignedIn(opened) } }, operation.kind, admittedEpoch);
       }
       const work = login === null ? driver.run(operation) : driver.login({ origin: login.origin, allowedOrigins: login.allowedOrigins, username: login.username, password: login.password, totp: login.totp, clock });
       const outcome = await withDeadline(work, operationDeadlineMs);
       if (login !== null && outcome !== TIMED_OUT) counters[outcome.ok ? 'loginsFilled' : 'loginsRefused'] += 1;
-      if (login !== null && outcome !== TIMED_OUT && outcome.ok) recordSignedIn(login);
+      // Only a sign-in the driver saw take effect is recorded (and so may be saved), never a merely submitted form.
+      if (login !== null && outcome !== TIMED_OUT && outcome.ok && outcome.result.kind === 'login' && outcome.result.authenticated === true) {
+        return releaseToAgent({ ok: true, result: { ...outcome.result, signInId: recordSignedIn(login) } }, operation.kind, admittedEpoch);
+      }
       if (outcome === TIMED_OUT) {
         await restartBrowser();
         return releaseToAgent(refusal('operation-failed', 'The page stopped responding; the browser was restarted.'), operation.kind, admittedEpoch);
@@ -501,17 +510,31 @@ export const startBrowserControlWorker = async ({
    */
   const captureSession = async (command: Extract<ControlCommand, { type: 'capture' }>): Promise<Reply> => {
     const origin = normalizeOrigin({ raw: command.origin });
-    const held = origin.ok ? [...signedIn].reverse().find((entry) => entry.allowedOrigins.includes(origin.origin)) : undefined;
-    if (held === undefined) return { status: 404, body: { error: 'not-signed-in' } };
-    if ([...loginHolders].some((holder) => holder !== held.forUserId)) return { status: 409, body: { rejected: 'login-held', mode: mode.state } };
+    /** The named sign-in, still the browser's current one for that site, and no other person's login held. */
+    const current = () => {
+      const held = signedIn.find((entry) => entry.signInId === command.signInId);
+      if (held === undefined || !origin.ok || !held.allowedOrigins.includes(origin.origin)) return 'not-signed-in' as const;
+      return [...loginHolders].some((holder) => holder !== held.forUserId) ? ('login-held' as const) : held;
+    };
+    const first = current();
+    if (first === 'not-signed-in') return { status: 404, body: { error: 'not-signed-in' } };
+    if (first === 'login-held') return { status: 409, body: { rejected: 'login-held', mode: mode.state } };
     const admittedEpoch = epoch;
-    const read = agentQueue.then(async () => (admittedEpoch !== epoch || driver === null ? null : withDeadline(driver.captureSiteState(held.allowedOrigins), operationDeadlineMs)));
+    // Checked again where the browser is read: a restart, a take-over or a later sign-in while this waited in the queue
+    // leaves nothing of the named sign-in to save.
+    const read = agentQueue.then(async () => {
+      const held = current();
+      if (admittedEpoch !== epoch || driver === null || typeof held === 'string') return null;
+      const state = await withDeadline(driver.captureSiteState(held.allowedOrigins), operationDeadlineMs);
+      return state === TIMED_OUT || state === null ? null : { held, state };
+    });
     agentQueue = read.then(
       () => undefined,
       () => undefined,
     );
-    const state = await read.catch(() => null);
-    if (state === null || state === TIMED_OUT) return { status: 409, body: { error: 'capture-failed' } };
+    const captured = await read.catch(() => null);
+    if (captured === null) return { status: 409, body: { error: 'capture-failed' } };
+    const { held, state } = captured;
     rememberSessionValues(sessionKnownValues(state));
     const sealed = sealSessionCapture({ to: command.captureKey, payload: { accountId: command.accountId, forUserId: held.forUserId, allowedOrigins: held.allowedOrigins, state, capturedAt: clock() } });
     if (sealed === null) return { status: 400, body: { error: 'capture-key-invalid' } };

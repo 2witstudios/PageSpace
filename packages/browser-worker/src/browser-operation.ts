@@ -63,9 +63,20 @@ export type BrowserOperationResult =
       readonly masked: boolean;
     }
   | { readonly kind: 'tabs'; readonly tabs: readonly PageSummary[]; readonly activeTabId: string | null }
-  | { readonly kind: 'login'; readonly page: PageSummary; readonly filled: LoginFilled }
+  | {
+      readonly kind: 'login';
+      readonly page: PageSummary;
+      readonly filled: LoginFilled;
+      /**
+       * Positive evidence the site signed the browser in (slice 4c): its cookies or storage changed during the login AND
+       * the page it settled on asks for no password or code. Only such a sign-in may be saved.
+       */
+      readonly authenticated?: boolean;
+      /** This sign-in's id in this browser (set by the worker when `authenticated`): a capture names the one it saves. */
+      readonly signInId?: string;
+    }
   /** The page a restored sign-in opened on — never what was restored. */
-  | { readonly kind: 'restore'; readonly page: PageSummary };
+  | { readonly kind: 'restore'; readonly page: PageSummary; readonly signInId?: string };
 
 /**
  * Why a session refused an operation. Every refusal is data the tool hands
@@ -89,6 +100,8 @@ export const BROWSER_REFUSAL_REASONS = [
   'credential-unavailable',
   /** The browser was replaced before a login (it held as many logins as one browser may); nothing was typed. */
   'browser-reset',
+  /** A saved sign-in was restored, but the site asked to sign in again: it no longer accepts it (slice 4c). */
+  'signed-out',
 ] as const;
 export type BrowserRefusalReason = (typeof BROWSER_REFUSAL_REASONS)[number];
 
