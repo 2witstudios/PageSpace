@@ -59,7 +59,9 @@ The options:
 9. **On the person's key, no org content reaches the model.** These are enforced where the content is read, not by the decision alone:
    - **Tools.** The tool boundary that already judges org model allowlists (POL-8, `actor-permissions.ts`) refuses every org drive on a `user_key` run, whatever the allowlist says. This covers page reads, drive listings and searches, and command pages injected into the prompt. Because of this, a turn on the person's key never adds org content to its conversation.
    - **Assistant context.** No org drive in view, no org drive in the workspace summary or the agent list, and no memory distilled from an org (`memoryOrgIds`).
-   - **Background passes.** Memory discovery, integration and compaction, and chat compaction, decide on the orgs and drives their input carries.
+   - **Background passes.** Memory discovery, integration and compaction, and chat compaction, decide on the orgs and drives their input carries. A turn's compaction inherits the turn's key: a managed turn's compaction stays managed, even before that turn's usage row is written.
+   - **Nested runs inherit the caller's key.** A model run on PageSpace's key keeps the agents it consults (`ask_agent`) and the images it makes on PageSpace's key, because its question or prompt may carry org content. A run on the person's key refuses to consult an agent that would run on PageSpace's key, because that agent's answer may carry org content back to the person's key.
+   - **Unknown outcomes.** A plane exchange that breaks after the request was sent reports `outcome_unknown`, not `upstream_unreachable`, so it is never re-sent automatically.
 10. **No silent fallback.** On `user_key`, the provider is OpenRouter with a plane-backed `fetch` and no key. Every refusal is answered as an OpenRouter-shaped error the person reads in chat. Nothing routes from there to PageSpace's key, and `OPENROUTER_BASE_URL` never applies.
 11. **Billing.**
     - A `user_key` call takes no credit hold and lifts the pro-tier model gate, ask_agent and workflows included. The admin-only provider gate and org allowlists still apply.

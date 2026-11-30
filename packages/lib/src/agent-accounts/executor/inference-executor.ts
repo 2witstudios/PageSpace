@@ -212,8 +212,10 @@ export function createInferenceExecutor(deps: InferenceExecutorDeps): InferenceE
           body: new TextEncoder().encode(body),
         }, { signal });
         if (sent.kind !== 'response') {
-          announce({ ok: false, reason: 'upstream_unreachable' });
-          return sent.kind === 'failed' && sent.phase === 'after_send' ? { kind: 'unknown' } : { kind: 'upstream_failed', upstreamStatus: null };
+          // Broken after the request was sent: OpenRouter may have run it, so the caller is told it may have (ADR 0009 I7).
+          const afterSend = sent.kind === 'failed' && sent.phase === 'after_send';
+          announce({ ok: false, reason: afterSend ? 'outcome_unknown' : 'upstream_unreachable' });
+          return afterSend ? { kind: 'unknown' } : { kind: 'upstream_failed', upstreamStatus: null };
         }
         const upstream = sent;
         // The caller may go away after the headers arrived but before anyone pipes the body: cut it then too.

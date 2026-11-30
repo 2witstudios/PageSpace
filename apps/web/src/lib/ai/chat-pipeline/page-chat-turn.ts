@@ -1910,6 +1910,9 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
       tools: filteredTools as Record<string, unknown>,
       user: user ? { id: user.id, role: user.role } : null,
       spend: credit.spend,
+      // BYOK: the compaction this turn schedules decides as the turn did (ADR 0009).
+      keySource: turnKeySource,
+      contentDriveIds: memberContextDriveIds,
     });
     turnTimer.mark('history_compacted');
     const { scheduleCompaction } = prepared;

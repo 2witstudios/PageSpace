@@ -22,6 +22,7 @@ import { sanitizeMessagesForModel, convertDbMessageToUIMessage } from '@/lib/ai/
 import { messageRepository } from '@/lib/repositories/message-repository';
 import { conversationRepository } from '@/lib/repositories/conversation-repository';
 import { DEFAULT_PROVIDER, DEFAULT_MODEL, AI_PROVIDERS, getModelDisplayName } from '@/lib/ai/core/ai-providers-config';
+import type { ModelKeySource } from '@/lib/ai/core/model-key-source';
 import { buildTimestampSystemPrompt } from '@/lib/ai/core/timestamp-utils';
 import type { ToolExecutionContext } from '@/lib/ai/core/types';
 import { createId } from '@paralleldrive/cuid2';
@@ -52,6 +53,10 @@ const MAX_AGENT_DEPTH = 2;
  * Get configured AI model for agent using the centralized provider factory
  * Handles provider-specific setup and fallbacks
  */
+/** Why a run on the person's own key may not consult an agent that runs on PageSpace's key (ADR 0009 I6). */
+export const CONSULT_NEEDS_PAGESPACE_KEY =
+  'This agent runs on PageSpace\'s key here (an organization governs its content, or its conversation already used PageSpace\'s key), so it cannot answer a conversation that runs on your own OpenRouter key.';
+
 async function getConfiguredModel(
   userId: string,
   agentConfig: { aiProvider?: string | null; aiModel?: string | null; driveId: string },
@@ -61,6 +66,12 @@ async function getConfiguredModel(
     modelCall: { sessionId: string | null; conversationId: string };
     /** The drives whose prompts the consult injects (the agent's includeContext member drives): content too. */
     contextDriveIds: readonly string[];
+    /**
+     * The key the CALLING model run is on, when a model run calls (absent for a person-driven entry such as a channel
+     * mention, whose gate decided on its own). The consult's question comes from that run and its answer goes back to
+     * it, so the two keys must agree (ADR 0009 I6, I10).
+     */
+    parentKeySource?: ModelKeySource;
   },
 ) {
   const { aiProvider, aiModel } = agentConfig;
@@ -80,16 +91,23 @@ async function getConfiguredModel(
   // caller is also who pays; a consult funded by someone else (a manual Run's presser) stays managed.
   // The key decision also counts the context drives whose prompts reach the model (ADR 0009 I6): an org's keeps the
   // consult on PageSpace's key.
+  // A caller on PageSpace's key keeps the consult there: its question may carry an org's content.
+  const forceManaged = byok.billedUserId !== userId || byok.parentKeySource === 'managed';
   const providerResult = await createAIProvider(userId, providerRequest, {
     driveId: spendDriveId(spend),
     contentDriveIds: [agentConfig.driveId],
     keyOnlyContent: { driveIds: byok.contextDriveIds },
     modelCall: byok.modelCall,
-    ...(byok.billedUserId === userId ? {} : { keySource: { source: 'managed' } as const }),
+    ...(forceManaged ? { keySource: { source: 'managed' } as const } : {}),
   });
 
   if (isProviderError(providerResult)) {
     throw new Error(providerResult.error);
+  }
+  // A caller on the person's own key cannot take an answer made on PageSpace's key: that answer may carry an org's
+  // content (the agent's drive, its context drives, its own reads), and it would go back to the person's key.
+  if (byok.parentKeySource === 'user_key' && providerResult.keySource !== 'user_key') {
+    throw new Error(CONSULT_NEEDS_PAGESPACE_KEY);
   }
 
   // The pro-model gate, for the tier of whoever funds this consult (WAL-8, POL-8): the drive wallet's root owner for a
@@ -752,6 +770,7 @@ export async function executeAskAgent(
           billedUserId,
           modelCall: { sessionId: executionContext?.authSessionId ?? null, conversationId: activeConversationId },
           contextDriveIds,
+          parentKeySource: executionContext?.modelKeySource,
         });
         const { model, provider: resolvedProvider, modelName: resolvedModelName } = providerResult;
         // BYOK: the factory's decision drives the gate and billing below — no hold, no charge on the person's key.
@@ -880,6 +899,8 @@ export async function executeAskAgent(
           // spends (SPEND-7): its gate reserves on the caller's target, a mention's drive
           // wallet or nothing (SPEND-6). With no gated caller it is personal (SPEND-8).
           spend: executionContext?.creditSpend?.spend ?? PERSONAL_SPEND,
+          // BYOK: the compaction this consult schedules decides as the consult did (ADR 0009).
+          keySource: askKeySource,
         });
         const { modelMessages: agentModelMessages } = await finishModelRequest({ prepared, tools: executionTools as ToolSet });
 

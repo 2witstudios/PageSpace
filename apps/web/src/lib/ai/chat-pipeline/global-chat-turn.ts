@@ -1067,6 +1067,8 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
           tools: finalTools as Record<string, unknown>,
           user: { id: userId, role: auth.role ?? null },
           spend: credit.spend,
+          // BYOK: the compaction this turn schedules decides as the turn did (ADR 0009).
+          keySource: assistantKeySource,
         });
         turnTimer.mark('history_compacted');
 

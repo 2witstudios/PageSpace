@@ -7,6 +7,7 @@
  * - a save whose previous key could not be revoked says so (the new key stored, the old one still active),
  *   and the next removal retries it.
  */
+import { MODEL_KEY_SCOPE } from '../inference/model-key';
 import { describe, expect, it } from 'vitest';
 import { createHash, generateKeyPairSync, sign as nodeSign } from 'node:crypto';
 import type { AgentAccountRecord } from '@pagespace/db/schema/agent-accounts';
@@ -51,6 +52,8 @@ function harness() {
   let putGate: Gate | null = null;
   /** `revoke` answers plane_unavailable while true. */
   let revokeDown = false;
+  /** What OpenRouter answers the key check; null = the check cannot run. */
+  let keyCheckStatus: number | null = null;
   const revoked: string[] = [];
   const deleted: string[] = [];
 
@@ -106,8 +109,12 @@ function harness() {
       rows.set(id, next);
       return next;
     },
-    // No delegation: the key check is refused before the plane, so `verified` is false and the flow goes on.
-    activeDelegation: async () => null,
+    // No delegation unless a test runs the key check: then it is refused before the plane, `verified` is false and
+    // the flow goes on. With the check on, the person's standing model-key delegation stands for them.
+    activeDelegation: async ({ accountId }: { accountId: string }) =>
+      keyCheckStatus === null
+        ? null
+        : ({ kind: 'delegation', delegationId: 'del_1', accountId, agentPageId: null, delegatedBy: HUMAN, scope: MODEL_KEY_SCOPE, expired: false, revoked: false } as never),
   } satisfies Partial<AgentAccountRepository>;
 
   const plane = {
@@ -127,7 +134,8 @@ function harness() {
       return { ok: true } as never;
     },
     usage: async () => ({ ok: false, reason: 'plane_unavailable' }),
-    inferStream: async () => ({ ok: false, reason: 'plane_unavailable' }),
+    // The key check: unreachable unless a test sets OpenRouter's answer.
+    inferStream: async () => (keyCheckStatus === null ? { ok: false, reason: 'plane_unavailable' } : { ok: true, response: new Response(null, { status: keyCheckStatus }) }),
   } satisfies Partial<PlaneClient>;
 
   const lockAccount: AccountAuthorityDeps['lockAccount'] = async (key, fn) => {
@@ -165,6 +173,9 @@ function harness() {
     },
     setRevokeDown: (down: boolean) => {
       revokeDown = down;
+    },
+    setKeyCheckStatus: (status: number | null) => {
+      keyCheckStatus = status;
     },
   };
 }
@@ -225,6 +236,16 @@ describe('setModelKey / removeModelKey', () => {
     } as unknown as AgentAccountRecord);
     const removed = await h.authority.removeModelKey({ actor });
     expect({ removed, deleted: h.deleted, status: h.rows.get('acct_stranded')?.status }).toEqual({ removed: { ok: true, account: null }, deleted: ['acct_stranded'], status: 'revoked' });
+  });
+
+  it('given a key OpenRouter rejects that the plane cannot revoke right now, should still never make it the person\'s key', async () => {
+    const h = harness();
+    const first = await h.authority.setModelKey({ actor, apiKey: keyA });
+    h.setKeyCheckStatus(401);
+    h.setRevokeDown(true);
+    const rejected = await h.authority.setModelKey({ actor, apiKey: keyB });
+    const firstId = first.ok ? first.account?.id : null;
+    expect({ rejected: rejected.ok ? 'ok' : rejected.reason, active: h.active() }).toEqual({ rejected: 'key_rejected', active: [firstId] });
   });
 
   it('given a previous key the plane cannot revoke, should report the new key stored and the previous one still active, and retire it on the next removal', async () => {

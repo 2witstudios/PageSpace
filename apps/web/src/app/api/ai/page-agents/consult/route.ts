@@ -869,6 +869,8 @@ export async function POST(request: Request) {
         totalTokens: usage?.totalTokens ?? (usage ? ((usage.inputTokens ?? 0) + (usage.outputTokens ?? 0)) : undefined),
         pageId: agentId,
         driveId: sessionDrive,
+        // The conversation the call answers: what keeps it on PageSpace's key once it ran there (ADR 0009 I10).
+        conversationId: activeConversationId,
         success: true,
         holdId,
         walletId,

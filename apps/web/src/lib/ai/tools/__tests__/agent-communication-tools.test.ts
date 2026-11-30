@@ -195,7 +195,8 @@ vi.mock('@/lib/ai/core/user-credit-hold', () => ({ gateUserCall: mockGateUserCal
 const mockReleaseHold = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
 vi.mock('@pagespace/lib/billing/credit-consume', () => ({ releaseHold: mockReleaseHold }));
 
-import { agentCommunicationTools, executeAskAgent } from '../agent-communication-tools';
+import { agentCommunicationTools, executeAskAgent, CONSULT_NEEDS_PAGESPACE_KEY } from '../agent-communication-tools';
+import { toolModelContext } from '../../core/tool-model-context';
 import { db } from '@pagespace/db/db';
 import { canActorViewPage, canActorConsultAgent, isMcpScoped, resolveActingAgentId, filterDriveIdsByAppTokenScope, filterDriveIdsByMcpScope } from '../actor-permissions';
 import { listAgentDrives, getAgentContextDrives } from '@pagespace/lib/services/drive-agent-service';
@@ -639,6 +640,24 @@ describe('agent-communication-tools', () => {
         expect(modelEntitlement).toHaveBeenCalledWith({ userId: 'user-123', provider: 'openai', model: 'openai/gpt-5.4-nano', spend, ownKey: false });
         expect(JSON.stringify(result)).toContain('paid plans');
         expect(AIMonitoring.trackUsage).not.toHaveBeenCalled();
+      });
+
+      it('BYOK (ADR 0009) given a calling run on PageSpace\'s key, should keep the consult there: its question may carry an org\'s content', async () => {
+        await executeAskAgent(
+          { agentPath: '/test/agent', agentId: 'agent-1', question: 'Test question' },
+          { toolCallId: '1', messages: [], experimental_context: { userId: 'user-123', accessActor: credentialActor('user-123', null), ...toolModelContext({ provider: 'openai', modelName: 'openai/gpt-5.4-nano', keySource: 'managed' }) } as ToolExecutionContext },
+        );
+        expect(vi.mocked(createAIProvider).mock.calls.at(-1)?.[2]?.keySource).toEqual({ source: 'managed' });
+      });
+
+      it('BYOK (ADR 0009) given a calling run on the person\'s own key and a consult that lands on PageSpace\'s, should refuse it: its answer would carry org content back to the person\'s key', async () => {
+        // The default mock provider resolves with no keySource: PageSpace's key.
+        vi.mocked(AIMonitoring.trackUsage).mockClear();
+        const result = await executeAskAgent(
+          { agentPath: '/test/agent', agentId: 'agent-1', question: 'Test question' },
+          { toolCallId: '1', messages: [], experimental_context: { userId: 'user-123', accessActor: credentialActor('user-123', null), ...toolModelContext({ provider: 'openrouter', modelName: 'openai/gpt-5.4-nano', keySource: 'user_key' }) } as ToolExecutionContext },
+        );
+        expect([vi.mocked(createAIProvider).mock.calls.at(-1)?.[2]?.keySource, JSON.stringify(result).includes(CONSULT_NEEDS_PAGESPACE_KEY.slice(0, 40)), vi.mocked(AIMonitoring.trackUsage).mock.calls.length]).toEqual([undefined, true, 0]);
       });
 
       it('should set parentAgentId from calling agent location context', async () => {

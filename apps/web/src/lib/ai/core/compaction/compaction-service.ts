@@ -51,6 +51,8 @@ export interface RunCompactionParams {
    * on a personal key.
    */
   contentDriveIds?: readonly string[];
+  /** Whose key the turn this compaction belongs to ran on: a turn on PageSpace's key keeps its compaction there. */
+  turnKeySource?: 'managed' | 'user_key';
 }
 
 async function summarize(
@@ -123,7 +125,8 @@ export async function runCompaction(params: RunCompactionParams): Promise<void> 
 
     // BYOK (ADR 0009): a key may only ever be the FUNDER's. The provider is built for the turn's user, so it may
     // decide on their key only when they are also who pays; recorded under anyone else (a manual Run's presser),
-    // the compaction stays managed.
+    // the compaction stays managed. So does the compaction of a turn that ran on PageSpace's key (I10).
+    const forceManaged = billedUserId !== userId || params.turnKeySource === 'managed';
     const providerResult = await createAIProvider(userId, {
       selectedProvider: provider,
       selectedModel: compactionModel,
@@ -131,7 +134,7 @@ export async function runCompaction(params: RunCompactionParams): Promise<void> 
       driveId: spendDriveId(spend),
       keyOnlyContent: { driveIds: params.contentDriveIds },
       modelCall: { conversationId },
-      ...(billedUserId === userId ? {} : { keySource: { source: 'managed' } as const }),
+      ...(forceManaged ? { keySource: { source: 'managed' } as const } : {}),
     });
 
     if (isProviderError(providerResult)) {

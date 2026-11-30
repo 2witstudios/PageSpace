@@ -9,10 +9,12 @@ const { mockIsFeatureEnabled, mockListForUser, mockSelect, mockIsOnPrem, mockPla
 }));
 
 vi.mock('@pagespace/db/db', () => ({ db: { select: mockSelect } }));
-vi.mock('@pagespace/db/operators', () => ({ and: vi.fn(), eq: vi.fn(), inArray: vi.fn(), ne: vi.fn() }));
+const mockNe = vi.hoisted(() => vi.fn());
+vi.mock('@pagespace/db/operators', () => ({ and: vi.fn(), eq: vi.fn(), inArray: vi.fn(), ne: mockNe }));
 vi.mock('@pagespace/db/schema/core', () => ({ drives: { id: 'id', orgId: 'orgId', ownerId: 'ownerId' } }));
 vi.mock('@pagespace/db/schema/monitoring', () => ({ aiUsageLogs: { id: 'id', conversationId: 'conversationId', keySource: 'keySource' } }));
 vi.mock('@pagespace/lib/deployment-mode', () => ({ isOnPrem: mockIsOnPrem }));
+vi.mock('@pagespace/lib/permissions/drive-relationship', () => ({ isDriveLead: (userId: string, drive: { ownerId: string | null }) => drive.ownerId === userId }));
 vi.mock('@pagespace/lib/feature-flags/feature-flag-repository', () => ({ isFeatureEnabled: mockIsFeatureEnabled }));
 vi.mock('@pagespace/lib/agent-accounts/agent-account-repository', () => ({ createAgentAccountRepository: () => ({ listForUser: mockListForUser }) }));
 vi.mock('@pagespace/lib/agent-accounts/inference/model-key', () => ({ isModelKeyAccount: (row: { slug: string }) => row.slug === 'openrouter-model-key' }));
@@ -119,7 +121,8 @@ describe('resolveModelKeySource', () => {
     const withManaged = await resolveModelKeySource({ userId: 'u1', provider: 'openrouter', driveId: null, conversationId: 'c1' });
     readsReturn({ usage: [] });
     const withoutManaged = await resolveModelKeySource({ userId: 'u1', provider: 'openrouter', driveId: null, conversationId: 'c1' });
-    expect([withManaged.source, withoutManaged.source]).toEqual(['managed', 'user_key']);
+    // The ratchet reads only calls NOT on the person's key: one of their own calls never pins the conversation.
+    expect([withManaged.source, withoutManaged.source, mockNe.mock.calls[0]]).toEqual(['managed', 'user_key', ['keySource', 'user_key']]);
   });
 
   it('given a flag lookup that fails, for a person with a key, should refuse; for one without, should use PageSpace\'s key', async () => {

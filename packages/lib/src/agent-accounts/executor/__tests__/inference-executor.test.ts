@@ -94,7 +94,8 @@ function harness({
   pinnedOrigin = INFERENCE_ORIGIN as string,
   reserves = true,
   contentType = 'text/event-stream',
-}: { chunks?: readonly string[]; row?: AgentAccountRecord; pinnedOrigin?: string; reserves?: boolean; contentType?: string } = {}) {
+  failure,
+}: { chunks?: readonly string[]; row?: AgentAccountRecord; pinnedOrigin?: string; reserves?: boolean; contentType?: string; failure?: Extract<StreamSendOutcome, { kind: 'failed' }> } = {}) {
   const sent: OutboundRequest[] = [];
   const signals: (AbortSignal | undefined)[] = [];
   let aborts = 0;
@@ -125,6 +126,7 @@ function harness({
       if (options?.signal?.aborted) return { kind: 'failed', phase: 'before_send', reason: 'aborted' };
       sent.push(request);
       signals.push(options?.signal);
+      if (failure) return failure;
       let close: (how: 'complete' | 'cut') => void = () => undefined;
       const closed = new Promise<'complete' | 'cut'>((done) => {
         close = done;
@@ -232,6 +234,17 @@ describe('createInferenceExecutor', () => {
     gone.abort();
     const result = await executor.execute({ grant, signature, body, run, signal: gone.signal });
     expect([result.ok ? 'sent' : result.reason, sent.length]).toEqual(['upstream_unreachable', 0]);
+  });
+
+  it('given an exchange that broke after the request was sent, should answer outcome_unknown (never re-sent) and audit it as unknown; one that broke before, upstream_unreachable', async () => {
+    const after = harness({ failure: { kind: 'failed', phase: 'after_send', reason: 'timeout' } });
+    const sentAfter = grantFor(body);
+    const afterResult = await after.executor.execute({ ...sentAfter, body, run });
+    const before = harness({ failure: { kind: 'failed', phase: 'before_send', reason: 'connect' } });
+    const sentBefore = grantFor(body);
+    const beforeResult = await before.executor.execute({ ...sentBefore, body, run });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect([afterResult.ok ? 'sent' : afterResult.reason, after.audit[after.audit.length - 1], beforeResult.ok ? 'sent' : beforeResult.reason]).toEqual(['outcome_unknown', 'unknown', 'upstream_unreachable']);
   });
 
   it('given a caller signal, should hand it to the network client, and cut the exchange when it aborts after the headers arrived', async () => {

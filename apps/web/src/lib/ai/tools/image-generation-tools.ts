@@ -188,7 +188,9 @@ restricted to app administrators.`,
         // BYOK (ADR 0009 I9): a key is only ever the funder's. The caller's own OpenRouter key may pay for the image
         // only when the caller is who the turn bills; an image in a manual Run pressed by someone else stays on
         // PageSpace's key, as that run's chat steps do (workflow-executor.ts).
-        ...(billedUserId === userId ? { userId } : {}),
+        // And a turn on PageSpace's key keeps its image there: the prompt comes from that turn, which may have read an
+        // org's content (ADR 0009 I6).
+        ...(billedUserId === userId && context?.modelKeySource !== 'managed' ? { userId } : {}),
         modelCall: { sessionId: context?.authSessionId ?? null, conversationId: context?.conversationId ?? null },
       });
       if (isProviderError(imageProvider)) {

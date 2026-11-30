@@ -31,6 +31,7 @@ import { and, eq, inArray, ne } from '@pagespace/db/operators';
 import { drives } from '@pagespace/db/schema/core';
 import { aiUsageLogs } from '@pagespace/db/schema/monitoring';
 import { isOnPrem } from '@pagespace/lib/deployment-mode';
+import { isDriveLead } from '@pagespace/lib/permissions/drive-relationship';
 import { isFeatureEnabled } from '@pagespace/lib/feature-flags/feature-flag-repository';
 import { createAgentAccountRepository } from '@pagespace/lib/agent-accounts/agent-account-repository';
 import { isModelKeyAccount } from '@pagespace/lib/agent-accounts/inference/model-key';
@@ -132,7 +133,7 @@ export async function resolveModelKeySource(scope: ModelKeyCallScope): Promise<M
   const orgGoverned = uniqueIds(scope.contentOrgIds ?? []).length > 0 || driveRows.some((drive) => drive.orgId !== null);
   // A drive that no longer exists has no owner to prove: it is not the person's.
   const callDrive = scope.driveId ? driveRows.find((drive) => drive.id === scope.driveId) : undefined;
-  const fundedByAnother = typeof scope.driveId === 'string' && scope.driveId.length > 0 && callDrive?.ownerId !== scope.userId;
+  const fundedByAnother = typeof scope.driveId === 'string' && scope.driveId.length > 0 && !(callDrive && isDriveLead(scope.userId, callDrive));
   const conversationOnManagedKey = orgGoverned || fundedByAnother ? false : await conversationHasManagedCall(scope.conversationId);
 
   return decideModelKeySource({ onPrem, backend, flagEnabled, hasModelKey, orgGoverned, fundedByAnother, conversationOnManagedKey, planeConfigured: isAgentAccountsConfigured() });

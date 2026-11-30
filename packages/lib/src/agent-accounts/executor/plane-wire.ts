@@ -225,8 +225,12 @@ export type PlaneSshEnrollBody = z.infer<typeof planeSshEnrollBody>;
 export type PlaneSshExecBody = z.infer<typeof planeSshExecBody>;
 /** The input shape: `call` may be omitted (a model call). */
 export type PlaneInferenceStreamBody = z.input<typeof planeInferenceStreamBody>;
-/** Why a model call never reached OpenRouter. The reasons are the person's, never an agent's. */
-export type PlaneInferenceRefusal = { readonly ok: false; readonly reason: 'refused' | 'limits_exceeded' | 'upstream_unreachable' | 'audit_unavailable' };
+/**
+ * Why a model call did not stream back. The reasons are the person's, never an agent's. Every one but
+ * `outcome_unknown` means nothing reached OpenRouter; `outcome_unknown` means the request was sent and the exchange
+ * broke after, so OpenRouter may have run (and billed) it — never to be re-sent automatically.
+ */
+export type PlaneInferenceRefusal = { readonly ok: false; readonly reason: 'refused' | 'limits_exceeded' | 'upstream_unreachable' | 'audit_unavailable' | 'outcome_unknown' };
 export type PlaneBrowserFillBody = z.infer<typeof planeBrowserFillBody>;
 export type PlaneSshHostKeyResult = { readonly ok: true; readonly fingerprint: string; readonly algorithm: string } | { readonly ok: false; readonly reason: 'unresolvable' | 'address_refused' | 'unreachable' | 'timeout' | 'host_key_mismatch' | 'auth_failed' };
 export type PlaneSshEnrollResult =

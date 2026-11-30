@@ -619,6 +619,9 @@ export async function POST(request: Request): Promise<Response> {
         tools: finalTools as Record<string, unknown>,
         user: { id: authResult.userId, role: gateUser?.role ?? null },
         spend,
+        // BYOK: the compaction this call schedules decides as the call did, on the agent page's drive too (ADR 0009).
+        keySource: providerResult.keySource,
+        contentDriveIds: [page.driveId],
       });
       v1ScheduleCompaction = prepared.scheduleCompaction;
       ({ modelMessages: compactedModelMessages } = await finishModelRequest({ prepared, tools: finalTools }));

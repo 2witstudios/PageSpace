@@ -611,7 +611,9 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
     const status = checked.ok ? checked.response.status : null;
     if (checked.ok) await checked.response.body?.cancel().catch(() => undefined);
     if (status === 401 || status === 403) {
-      await retire(stored);
+      // A key OpenRouter refused must never become the person's key, even if the plane cannot revoke it right now:
+      // the row is revoked here, so no call resolves it, and the plane's orphan sweep reconciles the material.
+      if (!(await retire(stored))) await deps.accounts.markRevoked({ id: stored.id, at: deps.now() });
       return { ok: false, reason: 'key_rejected' };
     }
     // A previous key that could not be revoked stays active, so the next save or removal retries it; the result
