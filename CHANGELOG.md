@@ -14,6 +14,7 @@ All notable user-facing changes to PageSpace are documented here. Format follows
   - If an admin switches the preview off for you, PageSpace stops using your key and Settings still lets you remove it.
   - **If your key can't be used, the call stops with a message.** It never quietly switches to PageSpace's key. Usage on your key is capped at 1,200 calls an hour. For safety, create a separate OpenRouter key with a credit limit.
   - Removing the key in Settings takes it out of PageSpace. It keeps working at OpenRouter until you revoke it there.
+- **Revoking an agent account while it is still being added now leaves nothing behind.** If you revoked an API key, SSH or Google account in the moment PageSpace was storing it, the account showed as revoked but its key or tokens could stay in the credential vault. Now they are erased, and adding the account reports that it did not complete.
 - **Website logins are kept to the person who approved them.**
   - In a shared conversation, each person's turn now uses their own browser, so a site account one person signed in to is never used during someone else's turn, and nobody else can take control of that browser.
   - After a sign-in, screenshots hide every form field and embedded frame. While the page shows a filled-in password as text (for example after clicking "show password"), the agent cannot take a screenshot at all.
