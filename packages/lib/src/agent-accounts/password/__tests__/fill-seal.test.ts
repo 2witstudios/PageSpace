@@ -9,6 +9,7 @@ const payload: Omit<FillPayload, 'v' | 'fillId'> = {
   password: 'correct horse battery staple',
   totp: [{ from: 0, until: 30_000, code: '123456' }],
   exp: 1_000,
+  forUserId: 'user_1',
 };
 
 describe('fill seal', () => {

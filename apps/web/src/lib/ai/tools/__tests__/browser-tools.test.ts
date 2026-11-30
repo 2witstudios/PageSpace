@@ -93,6 +93,15 @@ describe('browser_login', () => {
   });
 });
 
+describe('browser_screenshot after a sign-in', () => {
+  it('tells the model the fields are hidden when the browser masked them', async () => {
+    const { tools } = setup(() => ({ ok: true, result: { kind: 'screenshot', page: PAGE, image: { mediaType: 'image/jpeg', base64: 'AAAA' }, masked: true } }));
+    const output = (await call(tools, 'browser_screenshot', {}, { userId: 'user-1', modelCapabilities: { hasVision: true, hasPdfInput: false, hasToolResultMedia: true, hasTools: true, model: 'm', provider: 'p' } })) as { note?: string };
+    const modelText = (toModelOutputForBrowserScreenshot(output) as unknown as { value: { type: string; text?: string }[] }).value[0]?.text ?? '';
+    assert({ given: 'a masked screenshot', should: 'say form fields are hidden, in the result and in what the model is shown', actual: [output.note?.startsWith('Form fields and embedded frames are hidden'), modelText.includes('Form fields and embedded frames are hidden')], expected: [true, true] });
+  });
+});
+
 describe('browser tools', () => {
   it('turns browser_navigate into one typed navigate and returns the page', async () => {
     const { tools, recorder } = setup(() => ({ ok: true, result: { kind: 'navigate', page: PAGE } }));
@@ -117,7 +126,7 @@ describe('browser tools', () => {
   });
 
   it('stops at the gate and at an unresolvable actor', async () => {
-    const denied = setup(() => ({ ok: true, result: { kind: 'screenshot', page: PAGE, image: { mediaType: 'image/jpeg', base64: 'AA' } } }), { gateOk: false });
+    const denied = setup(() => ({ ok: true, result: { kind: 'screenshot', page: PAGE, image: { mediaType: 'image/jpeg', base64: 'AA' }, masked: false } }), { gateOk: false });
     const unresolved = setup(() => ({ ok: true, result: { kind: 'read', page: PAGE, snapshot: '', truncated: false } }), { resolveError: 'No drive context.' });
     assert({
       given: 'a tier-ineligible payer, and a context that resolves to no actor',
@@ -157,7 +166,7 @@ describe('browser tools', () => {
   });
 
   it('delivers a screenshot as an image part, and refuses one to a model that cannot see', async () => {
-    const { tools, recorder } = setup(() => ({ ok: true, result: { kind: 'screenshot', page: PAGE, image: { mediaType: 'image/jpeg', base64: 'AAAA' } } }));
+    const { tools, recorder } = setup(() => ({ ok: true, result: { kind: 'screenshot', page: PAGE, image: { mediaType: 'image/jpeg', base64: 'AAAA' }, masked: false } }));
     const blind = await call(tools, 'browser_screenshot', {}, { userId: 'user-1', modelCapabilities: { hasVision: false, hasPdfInput: false, hasToolResultMedia: true, hasTools: true, model: 'm', provider: 'p' } });
     const seen = await call(tools, 'browser_screenshot', {}, { userId: 'user-1', modelCapabilities: { hasVision: true, hasPdfInput: false, hasToolResultMedia: true, hasTools: true, model: 'm', provider: 'p' } });
     const modelOutput = toModelOutputForBrowserScreenshot(seen) as unknown as { type: string; value: { type: string }[] };
@@ -174,7 +183,7 @@ describe('browser tools', () => {
   });
 
   it('refuses a screenshot to a vision model whose provider cannot receive tool-result images', async () => {
-    const { tools, recorder } = setup(() => ({ ok: true, result: { kind: 'screenshot', page: PAGE, image: { mediaType: 'image/jpeg', base64: 'AAAA' } } }));
+    const { tools, recorder } = setup(() => ({ ok: true, result: { kind: 'screenshot', page: PAGE, image: { mediaType: 'image/jpeg', base64: 'AAAA' }, masked: false } }));
     const result = await call(tools, 'browser_screenshot', {}, { userId: 'user-1', modelCapabilities: { hasVision: true, hasPdfInput: false, hasToolResultMedia: false, hasTools: true, model: 'm', provider: 'ollama' } });
     expect(result).toEqual({ success: false, error: "This model's provider cannot receive images in tool results; use browser_read instead." });
     expect(recorder.operations).toHaveLength(0);

@@ -142,6 +142,8 @@ export type AgentAccountRepository = {
     readonly requestDigest: RequestDigest;
     readonly consumedByGrantId: GrantId | null;
     readonly expiresAt: number;
+    /** Whether the approver stepped up (a passkey) for it; a privileged operation's approval must have. */
+    readonly steppedUp: boolean;
   } | null>;
 };
 
@@ -418,6 +420,7 @@ export function createAgentAccountRepository({ db }: { readonly db: AgentAccount
         requestDigest: row.requestDigest as RequestDigest,
         consumedByGrantId: (row.consumedByGrantId ?? null) as GrantId | null,
         expiresAt: row.expiresAt.getTime(),
+        steppedUp: row.stepUpChallengeId !== null,
       };
     },
   };

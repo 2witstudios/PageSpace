@@ -57,6 +57,8 @@ export type FillPayload = {
   readonly totp: readonly TotpCode[];
   /** Plane clock; the worker refuses a payload past it. */
   readonly exp: number;
+  /** The person this login was approved for (the grant's human): only they may take over a browser holding it. */
+  readonly forUserId: string;
 };
 
 /** The fill key a worker hands out: an id and the raw X25519 public key, base64url. */
@@ -131,7 +133,9 @@ const isPayload = (value: unknown, fillId: string): value is FillPayload => {
     typeof payload.password === 'string' &&
     Array.isArray(payload.totp) &&
     payload.totp.every((code) => typeof code?.code === 'string' && typeof code.from === 'number' && typeof code.until === 'number') &&
-    typeof payload.exp === 'number'
+    typeof payload.exp === 'number' &&
+    typeof payload.forUserId === 'string' &&
+    payload.forUserId.length > 0
   );
 };
 
