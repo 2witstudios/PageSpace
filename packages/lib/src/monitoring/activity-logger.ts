@@ -377,14 +377,29 @@ type ActivityBroadcastHook = (payload: {
   timestamp: string;
 }) => Promise<void>;
 
-let activityBroadcastHook: ActivityBroadcastHook | null = null;
+/**
+ * The hook slots live on a PROCESS-WIDE registry, not in module scope. The web app installs them once in
+ * `instrumentation.ts`, but a bundler may give that entry and the route handlers that log activity separate
+ * copies of this module (Turbopack dev compiles workspace packages from source per entry), and a module-scoped
+ * slot set in one copy is invisible to the other. One `globalThis` key makes every copy in the process share it.
+ */
+type ActivityHookSlots = {
+  broadcast: ActivityBroadcastHook | null;
+  trigger: ((event: WorkflowTriggerEvent) => Promise<void>) | null;
+};
+const HOOK_SLOTS_KEY = Symbol.for('pagespace.activityLogger.hooks');
+const hookSlots: ActivityHookSlots = (() => {
+  const registry = globalThis as typeof globalThis & { [HOOK_SLOTS_KEY]?: ActivityHookSlots };
+  registry[HOOK_SLOTS_KEY] ??= { broadcast: null, trigger: null };
+  return registry[HOOK_SLOTS_KEY];
+})();
 
 /**
  * Set the activity broadcast hook.
  * Called by the web app at startup to enable real-time activity updates.
  */
 export function setActivityBroadcastHook(hook: ActivityBroadcastHook | null): void {
-  activityBroadcastHook = hook;
+  hookSlots.broadcast = hook;
 }
 
 /**
@@ -407,19 +422,18 @@ export type WorkflowTriggerEvent = {
   resourceTitle?: string | null;
 };
 
-let workflowTriggerHook: ((event: WorkflowTriggerEvent) => Promise<void>) | null = null;
 
 /**
  * Set the workflow trigger hook.
  * Called by the web app at startup to enable event-triggered workflows.
  */
-export function setWorkflowTriggerHook(hook: typeof workflowTriggerHook): void {
-  workflowTriggerHook = hook;
+export function setWorkflowTriggerHook(hook: ActivityHookSlots['trigger']): void {
+  hookSlots.trigger = hook;
 }
 
 function fireWorkflowTrigger(values: ReturnType<typeof prepareActivityInsert>): void {
-  if (!workflowTriggerHook) return;
-  const hook = workflowTriggerHook;
+  const hook = hookSlots.trigger;
+  if (!hook) return;
   // Failure-isolated twice over: a hook that throws synchronously must not reach the write that logged this
   // activity (a deferred trigger runs in the caller's post-commit path), and a rejected promise is swallowed below.
   try {
@@ -567,8 +581,9 @@ export async function logActivity(input: ActivityLogInput): Promise<void> {
 
     // Broadcast and workflow triggers fire OUTSIDE the transaction
     // so they don't hold the advisory lock or risk emitting events for rolled-back writes
-    if (activityBroadcastHook) {
-      activityBroadcastHook({
+    const broadcast = hookSlots.broadcast;
+    if (broadcast) {
+      broadcast({
         activityId: values.id,
         operation: values.operation,
         resourceType: values.resourceType,
@@ -657,8 +672,9 @@ export async function logActivityWithTx(
   });
 
   // Broadcast for real-time updates (fire and forget, debounced)
-  if (activityBroadcastHook) {
-    activityBroadcastHook({
+  const broadcast = hookSlots.broadcast;
+  if (broadcast) {
+    broadcast({
       activityId: values.id,
       operation: values.operation,
       resourceType: values.resourceType,
@@ -674,7 +690,7 @@ export async function logActivityWithTx(
 
   // Return a deferred trigger so the caller can fire it after the transaction commits.
   // Firing inside the transaction risks emitting events for rolled-back writes.
-  return workflowTriggerHook
+  return hookSlots.trigger
     ? () => fireWorkflowTrigger(values)
     : undefined;
 }
