@@ -136,8 +136,9 @@ describe('AgentSettings — Scheduled (SLP-1.4)', () => {
     form.canEdit = false;
     const open = vi.fn();
     const container = mount(createElement(AgentSettings, { pageId: 'a-1', driveId: 'd-1', category: 'scheduled', categoryTitle: 'Scheduled', onOpenConversation: open }));
-    const panel = container.querySelector('[data-testid="scheduled-panel"]');
-    if (panel) click(panel);
+    const panel = container.querySelector<HTMLElement>('[data-testid="scheduled-panel"]');
+    if (!panel) throw new Error('the Scheduled panel did not render');
+    click(panel);
     assert({
       given: 'the Scheduled category for a viewer who cannot edit the agent',
       should: 'render the scheduled panel for this agent, open conversations through the host, and no settings form',

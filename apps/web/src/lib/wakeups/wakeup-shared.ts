@@ -77,8 +77,24 @@ const PAST_TENSE: Record<string, string> = {
   rollback: 'rolled back',
 };
 
-/** "Ada updated \"Roadmap\" (2 times)", grouped by actor, operation and page in first-seen order. */
-export function summarizeChanges(changes: WakeupChangeView[]): string[] {
+/** Longest page title or name a change summary carries. */
+export const UNTRUSTED_TEXT_MAX = 120;
+
+/**
+ * Page titles and display names are written by OTHER people, so they are untrusted when they reach a model:
+ * flattened to one line (no newline can start a fake "instructions" block), control characters removed, and capped.
+ */
+export function flattenUntrusted(value: string, max: number = UNTRUSTED_TEXT_MAX): string {
+  const flat = value.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
+}
+
+/**
+ * "Ada updated \"Roadmap\" (2 times)", grouped by actor, operation and page in first-seen order. With `quote`
+ * (the model-facing form) every name and title is a JSON string, so embedded quotes are escaped and the text reads
+ * unambiguously as data.
+ */
+export function summarizeChanges(changes: WakeupChangeView[], options: { quote?: boolean } = {}): string[] {
   const groups = new Map<string, { change: WakeupChangeView; count: number }>();
   for (const change of changes) {
     const key = `${change.actor}\u0000${change.operation}\u0000${change.pageId ?? ''}`;
@@ -87,8 +103,11 @@ export function summarizeChanges(changes: WakeupChangeView[]): string[] {
     else groups.set(key, { change, count: 1 });
   }
   return [...groups.values()].map(({ change, count }) => {
-    const verb = PAST_TENSE[change.operation] ?? change.operation;
-    const target = change.title ? `"${change.title}"` : 'a page';
-    return `${change.actor} ${verb} ${target}${count > 1 ? ` (${count} times)` : ''}`;
+    const verb = PAST_TENSE[change.operation] ?? flattenUntrusted(change.operation, 32);
+    const actor = flattenUntrusted(change.actor) || 'Someone';
+    const title = change.title ? flattenUntrusted(change.title) : null;
+    const who = options.quote ? JSON.stringify(actor) : actor;
+    const target = title ? (options.quote ? JSON.stringify(title) : `"${title}"`) : 'a page';
+    return `${who} ${verb} ${target}${count > 1 ? ` (${count} times)` : ''}`;
   });
 }

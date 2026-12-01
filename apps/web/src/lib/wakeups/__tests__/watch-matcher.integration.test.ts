@@ -16,8 +16,8 @@ import { conversations } from '@pagespace/db/schema/conversations';
 import { activityLogs } from '@pagespace/db/schema/monitoring';
 import { agentWakeups, type AgentWakeup } from '@pagespace/db/schema/agent-wakeups';
 import { factories } from '@pagespace/db/test/factories';
-import { logActivity, setWorkflowTriggerHook } from '@pagespace/lib/monitoring/activity-logger';
-import { installWatchMatcher, matchActivityToWatches, type WatchMatcherDeps } from '../watch-matcher';
+import { logActivity, setActivityTriggerHook, setWorkflowTriggerHook } from '@pagespace/lib/monitoring/activity-logger';
+import { installWatchMatcher, matchActivityToWatches, WATCH_HOOK_NAME, type WatchMatcherDeps } from '../watch-matcher';
 import { deliverDueWakeupsStep, type WakeupDeliveryDeps } from '../wakeup-engine';
 import type { WakeupDispatchInput } from '../wakeup-dispatch';
 
@@ -52,7 +52,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  setWorkflowTriggerHook(null);
+  setActivityTriggerHook(WATCH_HOOK_NAME, null);
   if (ownerIds.length > 0) {
     await db.delete(activityLogs).where(inArray(activityLogs.userId, ownerIds));
     await db.delete(users).where(inArray(users.id, ownerIds));
@@ -65,7 +65,7 @@ beforeEach(async () => {
   installWatchMatcher();
 });
 
-afterEach(() => setWorkflowTriggerHook(null));
+afterEach(() => setActivityTriggerHook(WATCH_HOOK_NAME, null));
 
 async function seedWatch(watch: AgentWakeup['watch'], over: Partial<typeof agentWakeups.$inferInsert> = {}): Promise<AgentWakeup> {
   const [row] = await db
@@ -134,7 +134,7 @@ describe('watch matcher on the activity-log stream', () => {
     expect(calls).toHaveLength(0);
     await deliverDueWakeupsStep(deps).run(new Date(armed + 1000));
     expect(calls).toHaveLength(1);
-    expect(calls[0].turn.text).toContain('Ada Editor updated "Roadmap" (3 times)');
+    expect(calls[0].turn.text).toContain('"Ada Editor" updated "Roadmap" (3 times)');
     expect(await reload(watch.id)).toMatchObject({ status: 'pending', fireAt: null, pendingChanges: [], fireCount: 1 });
 
     // The watch stays active: a later edit starts the next burst.
@@ -207,6 +207,21 @@ describe('watch matcher on the activity-log stream', () => {
     expect((await reload(watch.id)).pendingChanges).toHaveLength(50);
     // 53 full match passes against a real database: well past vitest's 5s default on a loaded machine.
   }, 30_000);
+});
+
+describe('the activity hook is shared, not taken (review)', () => {
+  it('given a workflow listener too, should deliver each event to both', async () => {
+    const workflowEvents: string[] = [];
+    setWorkflowTriggerHook(async (event) => { workflowEvents.push(event.resourceId); });
+    try {
+      const watch = await seedWatch({ pageIds: [docId] });
+      await edit(docId, 'Roadmap', editor);
+      expect((await settled(watch.id, (r) => r.pendingChanges.length === 1)).pendingChanges).toHaveLength(1);
+      expect(workflowEvents).toContain(docId);
+    } finally {
+      setWorkflowTriggerHook(null);
+    }
+  });
 });
 
 describe('failure isolation', () => {

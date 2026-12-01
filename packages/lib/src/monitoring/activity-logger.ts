@@ -383,14 +383,16 @@ type ActivityBroadcastHook = (payload: {
  * copies of this module (Turbopack dev compiles workspace packages from source per entry), and a module-scoped
  * slot set in one copy is invisible to the other. One `globalThis` key makes every copy in the process share it.
  */
+type ActivityTriggerHook = (event: WorkflowTriggerEvent) => Promise<void>;
 type ActivityHookSlots = {
   broadcast: ActivityBroadcastHook | null;
-  trigger: ((event: WorkflowTriggerEvent) => Promise<void>) | null;
+  /** Post-commit listeners by name — several features can listen without displacing each other. */
+  triggers: Map<string, ActivityTriggerHook>;
 };
 const HOOK_SLOTS_KEY = Symbol.for('pagespace.activityLogger.hooks');
 const hookSlots: ActivityHookSlots = (() => {
   const registry = globalThis as typeof globalThis & { [HOOK_SLOTS_KEY]?: ActivityHookSlots };
-  registry[HOOK_SLOTS_KEY] ??= { broadcast: null, trigger: null };
+  registry[HOOK_SLOTS_KEY] ??= { broadcast: null, triggers: new Map() };
   return registry[HOOK_SLOTS_KEY];
 })();
 
@@ -427,24 +429,33 @@ export type WorkflowTriggerEvent = {
  * Set the workflow trigger hook.
  * Called by the web app at startup to enable event-triggered workflows.
  */
-export function setWorkflowTriggerHook(hook: ActivityHookSlots['trigger']): void {
-  hookSlots.trigger = hook;
+export function setWorkflowTriggerHook(hook: ActivityTriggerHook | null): void {
+  setActivityTriggerHook('workflow', hook);
+}
+
+/**
+ * Register (or, with null, remove) a named post-commit listener for activity events. Each name has one slot; a
+ * second feature registers under its own name rather than replacing the first (agent watches use 'agent-watch').
+ */
+export function setActivityTriggerHook(name: string, hook: ActivityTriggerHook | null): void {
+  if (hook) hookSlots.triggers.set(name, hook);
+  else hookSlots.triggers.delete(name);
 }
 
 function fireWorkflowTrigger(values: ReturnType<typeof prepareActivityInsert>): void {
-  const hook = hookSlots.trigger;
-  if (!hook) return;
   // Failure-isolated twice over: a hook that throws synchronously must not reach the write that logged this
   // activity (a deferred trigger runs in the caller's post-commit path), and a rejected promise is swallowed below.
-  try {
-    fireHook(hook, values);
-  } catch {
-    // Workflow trigger failure shouldn't break anything
+  for (const hook of hookSlots.triggers.values()) {
+    try {
+      fireHook(hook, values);
+    } catch {
+      // Workflow trigger failure shouldn't break anything
+    }
   }
 }
 
 function fireHook(
-  hook: (event: WorkflowTriggerEvent) => Promise<void>,
+  hook: ActivityTriggerHook,
   values: ReturnType<typeof prepareActivityInsert>,
 ): void {
   hook({
@@ -690,7 +701,7 @@ export async function logActivityWithTx(
 
   // Return a deferred trigger so the caller can fire it after the transaction commits.
   // Firing inside the transaction risks emitting events for rolled-back writes.
-  return hookSlots.trigger
+  return hookSlots.triggers.size > 0
     ? () => fireWorkflowTrigger(values)
     : undefined;
 }

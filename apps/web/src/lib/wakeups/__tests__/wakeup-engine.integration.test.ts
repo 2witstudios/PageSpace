@@ -173,7 +173,7 @@ describe('deliverDueWakeupsStep', () => {
     const { calls, deps } = recordingDeps();
     await deliverDueWakeupsStep(deps).run(new Date());
     expect(calls).toHaveLength(1);
-    expect(calls[0].turn.text).toContain('Ada updated "Roadmap" (2 times)');
+    expect(calls[0].turn.text).toContain('"Ada" updated "Roadmap" (2 times)');
     expect(calls[0].turn.text).toContain('and 1 more changes');
     const after = await reload(watch.id);
     expect(after).toMatchObject({ status: 'pending', fireAt: null, pendingChanges: [], pendingOverflow: 0, fireCount: 1, windowFireCount: 1 });
@@ -199,7 +199,7 @@ describe('deliverDueWakeupsStep', () => {
 });
 
 describe('a watch whose delivery dies mid-flight (PR review P2)', () => {
-  it('should keep the claimed burst, and the stuck sweep should re-deliver the SAME changes plus any that arrived meanwhile', async () => {
+  it('should keep the claimed burst; the stuck sweep re-delivers it alone, and changes that arrived meanwhile fire next', async () => {
     const change = (actor: string) => ({ at: new Date().toISOString(), actor, operation: 'update', pageId: 'p1', title: 'Roadmap' });
     const watch = await seedWakeup({ kind: 'watch', watch: { pageIds: ['p1'] }, pendingChanges: [change('Ada')] });
 
@@ -212,13 +212,23 @@ describe('a watch whose delivery dies mid-flight (PR review P2)', () => {
     await db.update(agentWakeups).set({ pendingChanges: [change('Grace')], claimedAt: new Date(Date.now() - 11 * 60_000) }).where(eq(agentWakeups.id, watch.id));
     await resetStuckWakeupsStep().run(new Date());
 
+    // The retry carries the original burst only, under the same message id (a landed first attempt replays as delivered).
     const { calls, deps } = recordingDeps();
     await deliverDueWakeupsStep(deps).run(new Date());
     expect(calls).toHaveLength(1);
     expect(calls[0].messageId).toBe(claimed.deliveryMessageId);
-    expect(calls[0].turn.text).toContain('Ada updated "Roadmap"');
-    expect(calls[0].turn.text).toContain('Grace updated "Roadmap"');
-    expect(await reload(watch.id)).toMatchObject({ status: 'pending', inflightChanges: [], pendingChanges: [], fireCount: 1 });
+    expect(calls[0].turn.text).toContain('"Ada" updated "Roadmap"');
+    expect(calls[0].turn.text).not.toContain('Grace');
+    const settled = await reload(watch.id);
+    expect(settled).toMatchObject({ status: 'pending', inflightChanges: [], pendingChanges: [expect.objectContaining({ actor: 'Grace' })], fireCount: 1 });
+    expect(settled.fireAt).toBeInstanceOf(Date);
+
+    // Grace's change is the next burst, under a new message id.
+    await db.update(agentWakeups).set({ fireAt: new Date(Date.now() - 1000) }).where(eq(agentWakeups.id, watch.id));
+    await deliverDueWakeupsStep(deps).run(new Date());
+    expect(calls).toHaveLength(2);
+    expect(calls[1].turn.text).toContain('"Grace" updated "Roadmap"');
+    expect(calls[1].messageId).not.toBe(calls[0].messageId);
   });
 
   it('given a transient failure, should retry the same burst rather than drop it', async () => {
@@ -234,7 +244,7 @@ describe('a watch whose delivery dies mid-flight (PR review P2)', () => {
     await db.update(agentWakeups).set({ fireAt: new Date(Date.now() - 1000) }).where(eq(agentWakeups.id, watch.id));
     await deliverDueWakeupsStep(deps).run(new Date());
     expect(calls).toHaveLength(2);
-    expect(calls[1].turn.text).toContain('Ada updated "Roadmap"');
+    expect(calls[1].turn.text).toContain('"Ada" updated "Roadmap"');
     expect(calls[1].messageId).toBe(calls[0].messageId);
     expect(await reload(watch.id)).toMatchObject({ status: 'pending', inflightChanges: [], fireCount: 1 });
   });

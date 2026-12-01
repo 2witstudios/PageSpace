@@ -105,7 +105,7 @@ export function resetStuckWakeupsStep(): WakeupCronStep {
         .returning({ id: agentWakeups.id });
       const dropped = await db
         .update(agentWakeups)
-        .set({ status: 'pending', claimedAt: null, attempts: 0, deliveryMessageId: null, inflightChanges: [], inflightOverflow: 0, error: gaveUp, updatedAt: now })
+        .set({ status: 'pending', claimedAt: null, attempts: 0, deliveryMessageId: null, inflightChanges: [], inflightOverflow: 0, fireAt: rearmWatch(now), error: gaveUp, updatedAt: now })
         .where(and(stuck, eq(agentWakeups.kind, 'watch'), exhausted))
         .returning({ id: agentWakeups.id });
       const reset = await db
@@ -198,10 +198,11 @@ function asDate(value: Date | string): Date {
 }
 
 /**
- * Atomically claim up to `limit` due rows, pending → firing. A watch's buffered
- * changes move into `inflightChanges` (joining any burst a dead delivery left
- * there) in the same statement, so changes that arrive during delivery start the
- * next burst, and the claimed burst survives until the fire settles.
+ * Atomically claim up to `limit` due rows, pending → firing. On a fire's first
+ * claim a watch's buffered changes move into `inflightChanges` in the same
+ * statement, so changes that arrive during delivery start the next burst; the
+ * in-flight burst survives until the fire settles, and a retry re-delivers it
+ * unchanged under the same message id.
  */
 export async function claimDueWakeups(input: {
   now: Date;
@@ -229,17 +230,21 @@ export async function claimDueWakeups(input: {
       status = 'firing',
       "claimedAt" = ${utcTimestamp(now)},
       attempts = w.attempts + 1,
-      "inflightChanges" = CASE WHEN w.kind = 'watch' THEN (
+      -- A FIRST claim of a fire (no message id yet) moves the buffer into the in-flight burst. A RETRY of the same
+      -- fire (its message id already minted) re-delivers the in-flight burst ALONE: if the earlier attempt did land,
+      -- the dispatch answers the reused id as already delivered, and anything merged now would be lost with it.
+      -- Changes that arrived meanwhile stay pending and start the next burst (re-armed when this fire settles).
+      "inflightChanges" = CASE WHEN w.kind = 'watch' AND w."deliveryMessageId" IS NULL THEN (
         SELECT COALESCE(jsonb_agg(t.e ORDER BY t.i), '[]'::jsonb)
         FROM jsonb_array_elements(w."inflightChanges" || w."pendingChanges") WITH ORDINALITY AS t(e, i)
         WHERE t.i <= ${cap}
       ) ELSE w."inflightChanges" END,
-      "inflightOverflow" = CASE WHEN w.kind = 'watch' THEN
+      "inflightOverflow" = CASE WHEN w.kind = 'watch' AND w."deliveryMessageId" IS NULL THEN
         w."inflightOverflow" + w."pendingOverflow"
           + GREATEST(0, jsonb_array_length(w."inflightChanges") + jsonb_array_length(w."pendingChanges") - ${cap})
       ELSE w."inflightOverflow" END,
-      "pendingChanges" = CASE WHEN w.kind = 'watch' THEN '[]'::jsonb ELSE w."pendingChanges" END,
-      "pendingOverflow" = CASE WHEN w.kind = 'watch' THEN 0 ELSE w."pendingOverflow" END,
+      "pendingChanges" = CASE WHEN w.kind = 'watch' AND w."deliveryMessageId" IS NULL THEN '[]'::jsonb ELSE w."pendingChanges" END,
+      "pendingOverflow" = CASE WHEN w.kind = 'watch' AND w."deliveryMessageId" IS NULL THEN 0 ELSE w."pendingOverflow" END,
       "fireAt" = CASE WHEN w.kind = 'watch' THEN NULL ELSE w."fireAt" END,
       "updatedAt" = ${utcTimestamp(now)}
     FROM due
@@ -313,6 +318,16 @@ type Outcome =
   | { kind: 'refused'; error: string }
   /** Could not reach the pipeline, or it errored: retry within the attempt budget. */
   | { kind: 'transient'; error: string };
+
+/**
+ * When a watch's fire settles back to active: if changes are waiting in its buffer (they arrived while the fire was
+ * being delivered, or during a retry), arm the next burst; otherwise leave `fireAt` as it is.
+ */
+function rearmWatch(now: Date): SQL {
+  const armAt = utcTimestamp(new Date(now.getTime() + WAKEUP_LIMITS.watchDebounceMs));
+  return sql`CASE WHEN jsonb_array_length(${agentWakeups.pendingChanges}) > 0 OR ${agentWakeups.pendingOverflow} > 0
+    THEN COALESCE(${agentWakeups.fireAt}, ${armAt}) ELSE ${agentWakeups.fireAt} END`;
+}
 
 const MAX_CLAIM_PER_TICK = 50;
 const DELIVERY_CONCURRENCY = 5;
@@ -446,6 +461,7 @@ async function settle(
           deliveryMessageId: null,
           inflightChanges: [],
           inflightOverflow: 0,
+          fireAt: rearmWatch(now),
           fireCount: sql`${agentWakeups.fireCount} + 1`,
           windowStartedAt: next.windowStartedAt,
           windowFireCount: next.windowFireCount,
@@ -459,7 +475,7 @@ async function settle(
   if (outcome.kind === 'skipped') {
     await db
       .update(agentWakeups)
-      .set({ status: 'pending', claimedAt: null, attempts: 0, deliveryMessageId: null, inflightChanges: [], inflightOverflow: 0, updatedAt: now })
+      .set({ status: 'pending', claimedAt: null, attempts: 0, deliveryMessageId: null, inflightChanges: [], inflightOverflow: 0, fireAt: rearmWatch(now), updatedAt: now })
       .where(stillFiring);
     return 'skipped';
   }
@@ -496,7 +512,7 @@ async function settle(
   // A watch whose burst was refused, or ran out of attempts: drop that burst, stay active.
   await db
     .update(agentWakeups)
-    .set({ status: 'pending', error: outcome.error, claimedAt: null, attempts: 0, deliveryMessageId: null, inflightChanges: [], inflightOverflow: 0, updatedAt: now })
+    .set({ status: 'pending', error: outcome.error, claimedAt: null, attempts: 0, deliveryMessageId: null, inflightChanges: [], inflightOverflow: 0, fireAt: rearmWatch(now), updatedAt: now })
     .where(stillFiring);
   return 'failed';
 }

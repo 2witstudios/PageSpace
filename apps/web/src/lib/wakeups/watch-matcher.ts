@@ -3,7 +3,8 @@
  *
  * `workflows.eventTriggers` has no live matcher, so watches ride the one stream
  * every content write already produces: `logActivity` / `logActivityWithTx`
- * call the hook `installWatchMatcher` sets, after the write has committed.
+ * call the hook `installWatchMatcher` registers (its own named slot), after the
+ * write has committed.
  *
  * OFF THE WRITE'S PATH. The hook only schedules the match (`setImmediate`) and
  * returns; every error is caught and logged. A slow or failing matcher can
@@ -26,9 +27,10 @@ import { agentWakeups, type AgentWakeup, type AgentWatchChange } from '@pagespac
 import { conversations } from '@pagespace/db/schema/conversations';
 import { canUserViewPage } from '@pagespace/lib/permissions/permissions';
 import { automationActor, inDrives } from '@pagespace/lib/permissions/access-actor';
-import { setWorkflowTriggerHook, type WorkflowTriggerEvent } from '@pagespace/lib/monitoring/activity-logger';
+import { setActivityTriggerHook, type WorkflowTriggerEvent } from '@pagespace/lib/monitoring/activity-logger';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { WAKEUP_LIMITS } from './wakeup-policy';
+import { flattenUntrusted } from './wakeup-shared';
 
 const logger = loggers.ai.child({ module: 'agent-watch-matcher' });
 
@@ -130,10 +132,11 @@ export async function matchActivityToWatches(event: WorkflowTriggerEvent, overri
 
   const change: AgentWatchChange = {
     at: now.toISOString(),
-    actor: event.actorDisplayName?.trim() || 'Someone',
+    // Untrusted (written by other people): flattened and capped before it is stored.
+    actor: flattenUntrusted(event.actorDisplayName ?? '') || 'Someone',
     operation: event.operation,
     pageId,
-    title: event.resourceTitle ?? null,
+    title: event.resourceTitle ? flattenUntrusted(event.resourceTitle) : null,
   };
 
   let buffered = 0;
@@ -177,12 +180,16 @@ async function bufferChange(watchId: string, change: AgentWatchChange, now: Date
     .where(and(eq(agentWakeups.id, watchId), eq(agentWakeups.kind, 'watch'), inArray(agentWakeups.status, ['pending', 'firing'])));
 }
 
+/** The activity logger's named slot for agent watches (a workflow matcher would register under its own name). */
+export const WATCH_HOOK_NAME = 'agent-watch';
+
 /**
  * Install the matcher as the activity logger's post-commit hook (web process
  * startup). The hook defers the match off the caller's path and never throws.
  */
 export function installWatchMatcher(overrides: WatchMatcherDeps = {}): void {
-  setWorkflowTriggerHook(
+  setActivityTriggerHook(
+    WATCH_HOOK_NAME,
     (event) =>
       new Promise<void>((resolve) => {
         setImmediate(() => {

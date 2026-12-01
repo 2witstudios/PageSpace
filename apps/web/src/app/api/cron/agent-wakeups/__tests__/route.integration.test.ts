@@ -21,6 +21,17 @@ import { parseSignedAgentDispatch } from '@pagespace/lib/auth/agent-dispatch-pay
 import { computeCronSignature, _resetNonceStore } from '@/lib/auth/cron-auth';
 import { POST } from '../route';
 
+// Isolation, not a mock of behaviour: the route runs the REAL steps, but its deliver step only claims rows in this
+// file's conversations, so it cannot claim rows another test file (in a parallel fork, same database) seeded.
+const scope = vi.hoisted(() => ({ ids: [] as string[] }));
+vi.mock('@/lib/wakeups/wakeup-engine', async (importOriginal) => {
+  const engine = await importOriginal<typeof import('@/lib/wakeups/wakeup-engine')>();
+  return {
+    ...engine,
+    buildWakeupCronSteps: () => engine.buildWakeupCronSteps({ ...engine.defaultWakeupDeliveryDeps, scopeIds: scope.ids }),
+  };
+});
+
 const CRON_SECRET = 'test-cron-secret-agent-wakeups';
 const BROADCAST_SECRET = 'test-broadcast-secret-agent-wakeups-0123456789';
 const URL_PATH = '/api/cron/agent-wakeups';
@@ -66,6 +77,7 @@ beforeEach(async () => {
   _resetNonceStore();
   deliveries.length = 0;
   conversationId = createId();
+  scope.ids = [conversationId];
   await db.insert(conversations).values({ id: conversationId, userId: ownerId, type: 'page', contextId: agentPageId, updatedAt: new Date() });
   vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
     expect(url).toBe('http://web.internal:3000/api/internal/agent-dispatch');
