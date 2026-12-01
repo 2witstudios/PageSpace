@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { Bot, Cable, History, KeyRound, MessageSquare, Plus, Settings, Shield, Wrench, type LucideIcon } from 'lucide-react';
+import { Bot, Cable, History, KeyRound, MessageSquare, Moon, Plus, Settings, Shield, Wrench, type LucideIcon } from 'lucide-react';
 import { toast } from 'sonner';
 import Link from '@/retained-adapters/link';
 import { RetainedChat } from '@/retained-adapters/retained-chat';
@@ -31,7 +31,7 @@ const DEFAULT_CATEGORY: AgentSettingsCategory = 'behavior';
 const CATEGORY_PARAM = 'category';
 
 /**
- * The five category rows of the Settings tab, with the board's copy. The settings sub-nav lists
+ * The six category rows of the Settings tab, with the board's copy (Dreams: SLP-3.4). The settings sub-nav lists
  * them and the selected one's form draws beside it (IMC-3.12).
  */
 const AGENT_SETTINGS_ITEMS: readonly AgentSettingsMenuItem[] = [
@@ -40,6 +40,7 @@ const AGENT_SETTINGS_ITEMS: readonly AgentSettingsMenuItem[] = [
   { key: 'tools', title: 'Tools', description: 'Sandbox, default tools, exposure', icon: Wrench },
   { key: 'integrations', title: 'Integrations', description: 'Integration tools and webhooks', icon: Cable },
   { key: 'accounts', title: 'Accounts', description: 'API keys it can use unseen', icon: KeyRound },
+  { key: 'dreams', title: 'Dreams', description: 'Nightly memory tidy-up and dream journal', icon: Moon },
 ];
 
 export const agentSettingsItems = (): readonly AgentSettingsMenuItem[] => AGENT_SETTINGS_ITEMS;

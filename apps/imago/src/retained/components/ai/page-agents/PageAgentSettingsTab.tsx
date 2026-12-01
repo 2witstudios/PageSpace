@@ -7,7 +7,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/ret
 import { ScrollArea } from '@/retained/components/ui/scroll-area';
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectSeparator, SelectTrigger, SelectValue } from '@/retained/components/ui/select';
 import { Switch } from '@/retained/components/ui/switch';
-import { Loader2, Bot, FolderTree, Shield, Copy, Check, Code2, Wrench, TerminalSquare, Cable, ChevronLeft, KeyRound } from 'lucide-react';
+import { Loader2, Bot, FolderTree, Shield, Copy, Check, Code2, Wrench, TerminalSquare, Cable, ChevronLeft, KeyRound, Moon } from 'lucide-react';
 import { toast } from 'sonner';
 import { useSWRConfig } from 'swr';
 import { useForm, useFormState, Controller } from 'react-hook-form';
@@ -21,6 +21,7 @@ import { useEditingStore } from '@/retained/stores/useEditingStore';
 import { useAgentMembership } from '@/retained/lib/ai/shared/hooks/useAgentMembership';
 import { useDriveEnvs } from '@/retained/hooks/drive-envs/useDriveEnvs';
 import { AgentIntegrationsPanel } from './AgentIntegrationsPanel';
+import { AgentDreamsPanel } from './AgentDreamsPanel';
 import { AgentAccountsPanel } from '@/retained/components/agent-accounts/AgentAccountsPanel';
 import {
   AgentSettingsMenu,
@@ -43,6 +44,7 @@ interface AgentConfig {
   toolExposureMode?: 'upfront' | 'search';
   sandboxEnabled?: boolean;
   defaultEnvId?: string | null;
+  dreamEnabled?: boolean;
 }
 
 interface PageAgentSettingsTabProps {
@@ -132,6 +134,7 @@ interface FormData {
   toolExposureMode: 'upfront' | 'search';
   sandboxEnabled: boolean;
   defaultEnvId: string | null;
+  dreamEnabled: boolean;
 }
 
 /** The form values a saved config shows; provider and model fall back to the parent's selection. */
@@ -148,6 +151,7 @@ const formValuesFor = (config: AgentConfig, selectedProvider: string, selectedMo
   toolExposureMode: config.toolExposureMode ?? 'upfront',
   sandboxEnabled: config.sandboxEnabled ?? false,
   defaultEnvId: config.defaultEnvId ?? null,
+  dreamEnabled: config.dreamEnabled ?? false,
 });
 
 const SETTINGS_ITEMS: AgentSettingsMenuItem[] = [
@@ -180,6 +184,12 @@ const SETTINGS_ITEMS: AgentSettingsMenuItem[] = [
     title: 'Accounts',
     description: 'API keys this agent can use without ever seeing them',
     icon: KeyRound,
+  },
+  {
+    key: 'dreams',
+    title: 'Dreams',
+    description: 'Nightly reflection that tidies Agent Memory and writes a dream journal',
+    icon: Moon,
   },
 ];
 
@@ -266,6 +276,7 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
       toolExposureMode: config?.toolExposureMode ?? 'upfront',
       sandboxEnabled: config?.sandboxEnabled ?? false,
       defaultEnvId: config?.defaultEnvId ?? null,
+      dreamEnabled: config?.dreamEnabled ?? false,
     }
   });
 
@@ -456,6 +467,7 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
       if (dirtyFields.toolExposureMode) dirtyPatch.toolExposureMode = data.toolExposureMode;
       if (dirtyFields.sandboxEnabled) dirtyPatch.sandboxEnabled = data.sandboxEnabled;
       if (dirtyFields.defaultEnvId) dirtyPatch.defaultEnvId = data.defaultEnvId;
+      if (dirtyFields.dreamEnabled) dirtyPatch.dreamEnabled = data.dreamEnabled;
       const requestData = {
         ...dirtyPatch,
         ...(providerOrModelTouched && { aiProvider: resolvedProvider, aiModel: resolvedModel }),
@@ -1226,6 +1238,38 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
             )}
 
             {activeCategory === 'accounts' && <AgentAccountsPanel scope={{ kind: 'agent_page', pageId }} />}
+
+            {activeCategory === 'dreams' && (
+              <>
+                <Card>
+                  <CardHeader>
+                    <div className="flex items-center justify-between gap-4">
+                      <div className="flex items-center gap-2">
+                        <Moon className="h-5 w-5" />
+                        <div>
+                          <CardTitle className="text-lg">Dreaming</CardTitle>
+                          <CardDescription>
+                            Each night while you&apos;re away, this agent looks back over its day with you, tidies its Agent Memory and writes a dream journal you can read. Dreams use your AI credits.
+                          </CardDescription>
+                        </div>
+                      </div>
+                      <Controller
+                        name="dreamEnabled"
+                        control={control}
+                        render={({ field }) => (
+                          <Switch
+                            aria-label="Dreaming"
+                            checked={field.value}
+                            onCheckedChange={field.onChange}
+                          />
+                        )}
+                      />
+                    </div>
+                  </CardHeader>
+                </Card>
+                <AgentDreamsPanel pageId={pageId} />
+              </>
+            )}
           </>
         )}
       </form>
