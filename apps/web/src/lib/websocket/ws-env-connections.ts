@@ -416,7 +416,7 @@ async function cleanupStaleConnections(): Promise<void> {
 async function revalidateSessions(): Promise<void> {
   const now = Date.now();
 
-  const connectionsToValidate: Array<{ envId: string; ws: WebSocket; metadata: EnvConnectionMetadata }> = [];
+  const connectionsToValidate: Array<{ envId: string; ws: WebSocket; metadata: EnvConnectionMetadata; token: string }> = [];
 
   for (const [envId, ws] of connections.entries()) {
     const metadata = connectionMetadata.get(ws);
@@ -425,14 +425,14 @@ async function revalidateSessions(): Promise<void> {
     const lastRevalidated = metadata.lastRevalidated?.getTime() || 0;
     if (now - lastRevalidated < ENV_SESSION_REVALIDATION_INTERVAL_MS) continue;
 
-    connectionsToValidate.push({ envId, ws, metadata });
+    connectionsToValidate.push({ envId, ws, metadata, token: metadata.wsToken });
   }
 
   if (connectionsToValidate.length === 0) return;
 
   const validationResults = await Promise.allSettled(
-    connectionsToValidate.map(async ({ envId, ws, metadata }) => {
-      const claims = await sessionService.validateSession(metadata.wsToken!, { expectedType: 'mcp' });
+    connectionsToValidate.map(async ({ envId, ws, metadata, token }) => {
+      const claims = await sessionService.validateSession(token, { expectedType: 'mcp' });
       return { envId, ws, metadata, claims };
     }),
   );
@@ -441,7 +441,10 @@ async function revalidateSessions(): Promise<void> {
 
   for (let i = 0; i < validationResults.length; i++) {
     const result = validationResults[i];
-    const { envId, ws, metadata } = connectionsToValidate[i];
+    const { envId, ws, metadata, token } = connectionsToValidate[i];
+    // Renewed in-band (`session_renew`) while this check was in flight: the verdict is about a session
+    // the socket no longer holds, and the renewal has just validated the one it does.
+    if (metadata.wsToken !== token) continue;
 
     if (result.status === 'fulfilled') {
       metadata.lastRevalidated = new Date();

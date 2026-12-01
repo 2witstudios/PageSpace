@@ -1,6 +1,6 @@
 /** Reaching the instance that holds a machine's socket (M2): serve here, replay once to the holder, or say not connected — never loop. */
 import { describe, expect, it } from 'vitest';
-import { currentWebInstanceId, decideHolderRoute, replayToInstance } from '../instance-routing';
+import { currentWebInstanceId, decideHolderRoute, replayToInstance, serializeHolderWrite } from '../instance-routing';
 
 const base = { hasLocalSocket: false, holderInstanceId: 'abc123', selfInstanceId: 'def456', alreadyReplayed: false };
 
@@ -35,5 +35,30 @@ describe('currentWebInstanceId / replayToInstance', () => {
     const bad = replayToInstance('x\r\nset-cookie: a=b');
     expect(bad.headers.get('fly-replay')).toBeNull();
     expect(bad.status).toBe(409);
+  });
+});
+
+describe('serializeHolderWrite', () => {
+  it('given a slow release started before a replacement socket\'s hello on this instance, should commit the hello AFTER it (so the stamp survives)', async () => {
+    const order: string[] = [];
+    let finishRelease: () => void = () => undefined;
+    const release = serializeHolderWrite('env_1', () => new Promise<boolean>((resolve) => { finishRelease = () => { order.push('release'); resolve(true); }; }));
+    const hello = serializeHolderWrite('env_1', async () => { order.push('hello'); return true; });
+    await Promise.resolve();
+    expect(order).toEqual([]);
+    finishRelease();
+    expect(await Promise.all([release, hello])).toEqual([true, true]);
+    expect(order).toEqual(['release', 'hello']);
+  });
+
+  it('should keep going after a failed write, report each write\'s own outcome, and not hold one env\'s writes behind another\'s', async () => {
+    const failing = serializeHolderWrite('env_2', async () => { throw new Error('db down'); });
+    const after = serializeHolderWrite('env_2', async () => 'stamped');
+    let finishOther: () => void = () => undefined;
+    const blocked = serializeHolderWrite('env_3', () => new Promise<string>((resolve) => { finishOther = () => resolve('other'); }));
+    await expect(failing).rejects.toThrow('db down');
+    expect(await after).toBe('stamped');
+    finishOther();
+    expect(await blocked).toBe('other');
   });
 });

@@ -30,7 +30,7 @@ import { replayUnacknowledgedApprovalRevokes } from '@/lib/env-bridge/revoke';
 import { decodePinnedPublicKey, ed25519Verify } from '@/lib/env-bridge/crypto';
 import { ENV_BRIDGE_HELLO_TIMEOUT_MS, ENV_BRIDGE_PING_INTERVAL_MS } from '@/lib/env-bridge/ws-route-config';
 import { getPtyChannelRegistry, peekPtyChannelRegistry } from '@/lib/env-bridge/pty-channels';
-import { currentWebInstanceId } from '@/lib/env-bridge/instance-routing';
+import { currentWebInstanceId, serializeHolderWrite } from '@/lib/env-bridge/instance-routing';
 
 // Initialize cleanup interval on module load
 // This prevents memory leaks from stale connections
@@ -356,7 +356,10 @@ export async function UPGRADE(client: WebSocket, server: WebSocketServer, reques
       return;
     }
     const now = new Date();
-    const recorded = await (await getDriveEnvStore()).recordHello({ envId, capabilities: frame.capabilities, daemonEpoch: frame.daemonEpoch, now, holderInstanceId: currentWebInstanceId() });
+    // In order with this instance's holder releases for the env (`serializeHolderWrite`): a late release never clears this stamp.
+    const recorded = await serializeHolderWrite(envId, async () =>
+      (await getDriveEnvStore()).recordHello({ envId, capabilities: frame.capabilities, daemonEpoch: frame.daemonEpoch, now, holderInstanceId: currentWebInstanceId() }),
+    );
     if (!recorded) {
       // Revoked (or un-enrolled) between the upgrade and the hello: the CAS says no.
       refuse('env_bridge_hello_refused', 'enrollment no longer live', 'Environment revoked', 0.5);
@@ -696,9 +699,11 @@ export async function UPGRADE(client: WebSocket, server: WebSocketServer, reques
     // This instance no longer holds the machine — unless a newer socket for it landed here meanwhile.
     const holder = currentWebInstanceId();
     if (holder !== null && getEnvConnection(envId) === undefined) {
-      void getDriveEnvStore()
-        .then((store) => store.releaseHolder({ envId, holderInstanceId: holder, now: new Date() }))
-        .catch(() => undefined);
+      void serializeHolderWrite(envId, async () => {
+        // Re-checked at write time: a replacement socket that landed here meanwhile keeps the stamp.
+        if (getEnvConnection(envId) !== undefined) return false;
+        return (await getDriveEnvStore()).releaseHolder({ envId, holderInstanceId: holder, now: new Date() });
+      }).catch(() => undefined);
     }
   });
 

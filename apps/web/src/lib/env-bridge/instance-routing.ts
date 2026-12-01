@@ -16,6 +16,33 @@
  * check itself.
  */
 
+const holderWrites = new Map<string, Promise<unknown>>();
+
+/**
+ * Run this instance's writes of an env's holder stamp ONE AT A TIME, in the
+ * order they were asked for. A socket's close releases the stamp without
+ * waiting; a replacement socket landing on this same instance stamps the SAME
+ * id at its hello. Unserialized, a release that started first could commit
+ * after the replacement's stamp and clear it (the store's compare-and-set
+ * cannot tell two sockets on one instance apart), leaving a connected machine
+ * unroutable from every other instance until its next hello. Serialized, a
+ * release runs either before the hello (which then stamps) or after it — and
+ * re-checks for a live socket right before writing, so it then does nothing.
+ */
+export function serializeHolderWrite<T>(envId: string, write: () => Promise<T>): Promise<T> {
+  const previous = holderWrites.get(envId) ?? Promise.resolve();
+  const next = previous.then(write, write);
+  const settled = next.then(
+    () => undefined,
+    () => undefined,
+  );
+  holderWrites.set(envId, settled);
+  void settled.then(() => {
+    if (holderWrites.get(envId) === settled) holderWrites.delete(envId);
+  });
+  return next;
+}
+
 /** This process's instance id on a platform that names instances; `null` elsewhere (one unnamed instance). */
 export function currentWebInstanceId(env: Readonly<Record<string, string | undefined>> = process.env): string | null {
   const id = env.FLY_MACHINE_ID?.trim();
