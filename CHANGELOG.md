@@ -5,6 +5,7 @@ All notable user-facing changes to PageSpace are documented here. Format follows
 
 ## [Unreleased]
 
+- **Long AI chats with many tool calls stay small enough to keep working.** Each AI tool result is now stored at a bounded size: very large outputs keep their beginning and are marked as shortened, and images and PDFs are left intact. Reading a page no longer stores the document twice. Page edits store a short diff of what changed instead of two full copies of the page, and the chat still shows the change; the full text is in the page's version history. Earlier tool results in a conversation are also shortened when sent back to the model, as long text results already were.
 - **Imago: one menu for each page.** The two "…" buttons at the top of a page are now one, and Version history, Publish, Format and Export are in it, on phones too.
 - **AI agents always end a turn with a reply.** Some models, most often Gemini and OpenAI models, could run their tools and then end the turn without writing anything, so the chat showed only tool activity. Now, if a model finishes without a closing message, PageSpace asks it once more for a reply with tools turned off, and that reply appears in the same message. This applies to page agents, the global assistant, agents asked by other agents, and workflows and scheduled agents.
 - **Preview: bring your own OpenRouter key.** An admin can now turn this on for specific people in Admin → Feature Flags. Those people get a "Use your own OpenRouter key" card in Settings → AI.
