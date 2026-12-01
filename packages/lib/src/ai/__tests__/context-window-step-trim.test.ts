@@ -1,0 +1,265 @@
+import { describe, expect, it } from 'vitest';
+import {
+  buildModelContext,
+  planOldestFirstTrim,
+  trimTailSteps,
+  type CompactionMessage,
+  type CompactionMessagePart,
+  type TrimUnit,
+} from '../context-window';
+import { estimateMessageTokens } from '../../monitoring/ai-context-calculator';
+
+/** given/should/actual/expected inside an existing `it` (the shared shim declares its own `it`). */
+const assert = <T>({ given, should, actual, expected }: { given: string; should: string; actual: T; expected: T }) =>
+  expect(actual, `Given ${given}: should ${should}`).toEqual(expected);
+
+const unit = (role: TrimUnit['role'], tokens: number, stubbedTokens = tokens, droppable = true): TrimUnit => ({
+  role,
+  tokens,
+  stubbedTokens,
+  droppable,
+});
+
+describe('planOldestFirstTrim', () => {
+  it('keeps everything when nothing needs to go', () => {
+    assert({
+      given: 'no excess',
+      should: 'keep every unit',
+      actual: planOldestFirstTrim([unit('user', 10), unit('assistant', 100, 5)], 0),
+      expected: ['keep', 'keep'],
+    });
+  });
+
+  it('stubs the oldest step payloads before dropping anything', () => {
+    // u0 a1 a2 a3 u4 a5 — u4 is the latest user message, a5 the newest step.
+    const units = [unit('user', 10), unit('assistant', 100, 5), unit('assistant', 100, 5), unit('assistant', 100, 5), unit('user', 10), unit('assistant', 100, 5)];
+    assert({
+      given: 'an excess two stubs can cover',
+      should: 'stub the two oldest steps and keep the rest',
+      actual: planOldestFirstTrim(units, 150),
+      expected: ['keep', 'stub', 'stub', 'keep', 'keep', 'keep'],
+    });
+  });
+
+  it('drops the oldest units once stubbing is not enough, and keeps a user message first', () => {
+    const units = [unit('user', 10), unit('assistant', 100, 50), unit('assistant', 100, 50), unit('user', 10), unit('assistant', 100, 50), unit('assistant', 100, 50)];
+    assert({
+      given: 'an excess larger than every possible stub',
+      should: 'stub, then drop oldest first — never leaving an assistant step ahead of every user message',
+      actual: planOldestFirstTrim(units, 230),
+      expected: ['drop', 'drop', 'drop', 'keep', 'stub', 'keep'],
+    });
+  });
+
+  it('never touches the latest user message or the newest step, even when the excess cannot be met', () => {
+    const units = [unit('user', 10), unit('assistant', 1000, 900), unit('user', 5000), unit('assistant', 5000, 10)];
+    assert({
+      given: 'an excess nothing removable can cover',
+      should: 'drop all it may and leave the latest user message and newest step as they are',
+      actual: planOldestFirstTrim(units, 1_000_000),
+      expected: ['drop', 'drop', 'keep', 'keep'],
+    });
+  });
+
+  it('stubs but never drops a unit marked not droppable', () => {
+    const units = [unit('user', 10, 10, false), unit('assistant', 100, 50, false), unit('assistant', 100, 50), unit('user', 10, 10, false), unit('assistant', 100, 50)];
+    assert({
+      given: 'non-droppable units and an excess beyond stubbing',
+      should: 'stub them but drop only droppable ones',
+      actual: planOldestFirstTrim(units, 1000),
+      expected: ['keep', 'stub', 'drop', 'keep', 'keep'],
+    });
+  });
+});
+
+// ── UI-message (CompactionMessage) dialect ────────────────────────────────────
+
+const BIG = 'x'.repeat(4000); // ~1000 tokens
+
+const toolStep = (n: number): CompactionMessagePart[] => [
+  { type: 'step-start' },
+  { type: 'tool-read_page', toolCallId: `c${n}`, toolName: 'read_page', input: { pageId: `p${n}`, filler: BIG }, output: { content: BIG } } as CompactionMessagePart,
+];
+
+const autonomousTurn = (id: string, steps: number, finalText: string): CompactionMessage => ({
+  id,
+  role: 'assistant',
+  parts: [...Array.from({ length: steps }, (_, i) => toolStep(i)).flat(), { type: 'step-start' }, { type: 'text', text: finalText }],
+});
+
+const user = (id: string, text: string): CompactionMessage => ({ id, role: 'user', parts: [{ type: 'text', text }] });
+
+const tokensOf = (messages: CompactionMessage[]) =>
+  messages.reduce((sum, m) => sum + estimateMessageTokens(m as Parameters<typeof estimateMessageTokens>[0]), 0);
+
+const toolParts = (message: CompactionMessage) => (message.parts ?? []).filter((p) => p.type.startsWith('tool-'));
+
+describe('trimTailSteps', () => {
+  it('trims inside a single autonomous assistant turn, oldest steps first', () => {
+    const tail = [user('u1', 'do the big job'), autonomousTurn('a1', 10, 'all done'), user('u2', 'and now?')];
+    const trimmed = trimTailSteps(tail, 6000, { dropWholeMessages: false });
+    const a1 = trimmed[1];
+    const firstTool = toolParts(a1)[0] as { input?: unknown; output?: unknown };
+    assert({
+      given: 'one user message, one 10-step tool turn, and a new user message over budget',
+      should: 'keep all three messages, stub the oldest steps, keep the final reply text, and fit the budget',
+      actual: {
+        ids: trimmed.map((m) => m.id),
+        oldestStubbed: typeof firstTool.output === 'string' && String(firstTool.output).includes('context window'),
+        finalText: a1.parts?.at(-1),
+        fits: tokensOf(trimmed) <= 6000,
+        lastUserUntouched: trimmed[2] === tail[2],
+      },
+      expected: {
+        ids: ['u1', 'a1', 'u2'],
+        oldestStubbed: true,
+        finalText: { type: 'text', text: 'all done' },
+        fits: true,
+        lastUserUntouched: true,
+      },
+    });
+  });
+
+  it('drops the oldest steps of the turn when stubbing is not enough, keeping its newest step', () => {
+    const tail = [user('u1', 'go'), autonomousTurn('a1', 10, 'done')];
+    const trimmed = trimTailSteps(tail, 400, { dropWholeMessages: false });
+    assert({
+      given: 'a budget too small for even the stubbed steps',
+      should: 'drop the oldest steps, keep the user message and the newest step, and pair every result with its call',
+      actual: {
+        ids: trimmed.map((m) => m.id),
+        newestKept: trimmed[1].parts?.at(-1),
+        stepsLeft: (trimmed[1].parts ?? []).filter((p) => p.type === 'step-start').length < 11,
+      },
+      expected: { ids: ['u1', 'a1'], newestKept: { type: 'text', text: 'done' }, stepsLeft: true },
+    });
+  });
+
+  it('stubs canonical tool-call args and tool-result results too', () => {
+    const tail: CompactionMessage[] = [
+      user('u1', 'go'),
+      {
+        id: 'a1',
+        role: 'assistant',
+        parts: [
+          { type: 'step-start' },
+          { type: 'tool-call', toolCallId: 'c1', toolName: 'read_page', args: { body: BIG } },
+          { type: 'tool-result', toolCallId: 'c1', toolName: 'read_page', result: BIG },
+          { type: 'step-start' },
+          { type: 'text', text: 'done' },
+        ],
+      },
+    ];
+    const trimmed = trimTailSteps(tail, 1500, { dropWholeMessages: false });
+    const [call, result] = (trimmed[1].parts ?? []).filter((p) => p.type === 'tool-call' || p.type === 'tool-result');
+    assert({
+      given: 'a canonical-dialect step with large args and result',
+      should: 'replace both payloads with short stubs and keep the pair',
+      actual: {
+        argsShort: JSON.stringify(call.args).length < 300,
+        resultShort: typeof result.result === 'string' && (result.result as string).length < 300,
+        ids: [call.toolCallId, result.toolCallId],
+      },
+      expected: { argsShort: true, resultShort: true, ids: ['c1', 'c1'] },
+    });
+  });
+
+  it('may drop whole older messages only when allowed to', () => {
+    const tail = [user('u1', BIG), { id: 'a1', role: 'assistant', parts: [{ type: 'text', text: BIG }] } as CompactionMessage, user('u2', 'latest')];
+    assert({
+      given: 'old text-only messages over budget',
+      should: 'leave them when whole messages may not be dropped, and drop them when they may',
+      actual: [
+        trimTailSteps(tail, 1500, { dropWholeMessages: false }).map((m) => m.id),
+        trimTailSteps(tail, 1500, { dropWholeMessages: true }).map((m) => m.id),
+      ],
+      expected: [['u1', 'a1', 'u2'], ['u2']],
+    });
+  });
+});
+
+describe('buildModelContext — step-level hard cut (CHAT-7)', () => {
+  it('cuts inside one huge autonomous turn at the hard threshold', () => {
+    // gpt-3.5 → 16,385-token window. 30 steps × ~2,000 tokens ≈ 60k tokens: far over 0.95,
+    // with only three messages, so the whole-turn cut (minTailMessages 6) cannot run.
+    const messages = [user('u1', 'do the big job'), autonomousTurn('a1', 30, 'all done'), user('u2', 'continue')];
+    const result = buildModelContext({ messages, compaction: null, model: 'gpt-3.5', provider: 'openai', systemPromptTokens: 0, toolTokens: 0 });
+    assert({
+      given: 'one user message, one 30-step tool turn and the active user message, far over the window',
+      should: 'trim inside the assistant turn to the target ratio, keeping every message and the active turn',
+      actual: {
+        ids: result.tailMessages.map((m) => m.id),
+        emergencyTruncated: result.emergencyTruncated,
+        underTarget: result.usageRatio <= 0.4,
+        lastUser: result.tailMessages.at(-1) === messages[2],
+      },
+      expected: { ids: ['u1', 'a1', 'u2'], emergencyTruncated: true, underTarget: true, lastUser: true },
+    });
+  });
+
+  it('leaves a conversation under the hard threshold untouched', () => {
+    const messages = [user('u1', 'hi'), autonomousTurn('a1', 2, 'done'), user('u2', 'again')];
+    const result = buildModelContext({ messages, compaction: null, model: 'claude-sonnet-4-5', provider: 'anthropic', systemPromptTokens: 0, toolTokens: 0 });
+    assert({
+      given: 'a small conversation',
+      should: 'pass it through unchanged',
+      actual: { same: result.tailMessages[1] === messages[1], emergencyTruncated: result.emergencyTruncated },
+      expected: { same: true, emergencyTruncated: false },
+    });
+  });
+
+  it('forces the hard cut below the thresholds and to the window the provider reported', () => {
+    const messages = [
+      user('u1', BIG),
+      { id: 'a1', role: 'assistant', parts: [{ type: 'text', text: BIG }] } as CompactionMessage,
+      user('u2', 'second'),
+      autonomousTurn('a2', 6, 'done'),
+      user('u3', 'latest'),
+    ];
+    // ~10k tokens: a fraction of the 200k window, so nothing would trigger on its own.
+    const unforced = buildModelContext({ messages, compaction: null, model: 'claude-sonnet-4-5', provider: 'anthropic', systemPromptTokens: 0, toolTokens: 0 });
+    const forced = buildModelContext({
+      messages,
+      compaction: null,
+      model: 'claude-sonnet-4-5',
+      provider: 'anthropic',
+      systemPromptTokens: 0,
+      toolTokens: 0,
+      forceHardCut: true,
+      contextWindowOverride: 8000,
+    });
+    assert({
+      given: 'a provider that refused a prompt our estimate thought fit, with an 8k reported window',
+      should: 'cut to the target ratio of the reported window, keep the active turn, and plan a compaction of the earlier turns',
+      actual: {
+        unforcedTouched: unforced.emergencyTruncated,
+        forcedTruncated: forced.emergencyTruncated,
+        fits: tokensOf(forced.tailMessages) <= 8000 * 0.4,
+        last: forced.tailMessages.at(-1)?.id,
+        firstRole: forced.tailMessages[0]?.role,
+        planReason: forced.compactionPlan?.reason,
+        planCoversFirstTurn: forced.compactionPlan?.messagesToSummarize.map((m) => m.id).slice(0, 2),
+      },
+      expected: {
+        unforcedTouched: false,
+        forcedTruncated: true,
+        fits: true,
+        last: 'u3',
+        firstRole: 'user',
+        planReason: 'over-soft-threshold',
+        planCoversFirstTurn: ['u1', 'a1'],
+      },
+    });
+  });
+
+  it('plans no compaction when the only turn is the active one', () => {
+    const messages = [user('u1', 'go'), autonomousTurn('a1', 10, 'done')];
+    const forced = buildModelContext({ messages, compaction: null, model: 'gpt-3.5', provider: 'openai', systemPromptTokens: 0, toolTokens: 0, forceHardCut: true });
+    assert({
+      given: 'a forced cut of a conversation that is a single turn',
+      should: 'trim inside it and plan nothing to summarize',
+      actual: { plan: forced.compactionPlan, ids: forced.tailMessages.map((m) => m.id) },
+      expected: { plan: null, ids: ['u1', 'a1'] },
+    });
+  });
+});
