@@ -30,6 +30,9 @@ import { notifications } from '@pagespace/db/schema/notifications';
 import { rateLimitBuckets } from '@pagespace/db/schema/rate-limit-buckets';
 import { agentMessageDeliveries, userAgentMessagePreferences } from '@pagespace/db/schema/agent-messages';
 import { factories } from '@pagespace/db/test/factories';
+import { driveAgentMembers } from '@pagespace/db/schema/members';
+import { userBuiltinAgents } from '@pagespace/db/schema/user-builtin-agents';
+import { imagoDriveAccess } from '@pagespace/db/schema/imago-drive-access';
 import { sessionService } from '@pagespace/lib/auth/session-service';
 import { generateCSRFToken } from '@pagespace/lib/auth/csrf-utils';
 import { parseSignedAgentDispatch } from '@pagespace/lib/auth/agent-dispatch-payload';
@@ -38,7 +41,11 @@ import { computeCronSignature, _resetNonceStore } from '@/lib/auth/cron-auth';
 import { ensureTestDb } from '@/test/ensure-test-db';
 
 /** The tool calls the scripted model makes on its first step; its second step answers in text. */
-const script = vi.hoisted(() => ({ calls: [] as { toolName: string; input: Record<string, unknown> }[] }));
+const script = vi.hoisted(() => ({
+  calls: [] as { toolName: string; input: Record<string, unknown> }[],
+  /** What the tools handed back, as the model saw it on its next step (the tool messages, serialised). */
+  toolResults: '',
+}));
 
 vi.mock('@/lib/ai/core/provider-factory', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/ai/core/provider-factory')>();
@@ -49,8 +56,9 @@ vi.mock('@/lib/ai/core/provider-factory', async (importOriginal) => {
       let step = 0;
       const usage = { inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 }, outputTokens: { total: 1, text: 1, reasoning: 0 } };
       const model: InstanceType<typeof MockLanguageModelV3> = new Model({
-        doGenerate: async () => {
+        doGenerate: async (options) => {
           step += 1;
+          if (step > 1) script.toolResults += JSON.stringify(options.prompt.filter((message) => message.role === 'tool'));
           if (step === 1 && script.calls.length > 0) {
             return {
               content: script.calls.map((call, i) => ({ type: 'tool-call' as const, toolCallId: `call-${i}`, toolName: call.toolName, input: JSON.stringify(call.input) })),
@@ -101,15 +109,15 @@ async function browserSession(userId: string) {
   return { token, csrf: generateCSRFToken(claims.sessionId) };
 }
 
-function ask(body: Record<string, unknown>) {
+function ask(body: Record<string, unknown>, as: { token: string; csrf: string } = session) {
   return consult(
     new Request(`${APP_ORIGIN}/api/ai/page-agents/consult`, {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
-        cookie: `${COOKIE_CONFIG.session.name}=${session.token}`,
+        cookie: `${COOKIE_CONFIG.session.name}=${as.token}`,
         origin: APP_ORIGIN,
-        'x-csrf-token': session.csrf,
+        'x-csrf-token': as.csrf,
       },
       body: JSON.stringify({ agentId: agentPageId, ...body }),
     }),
@@ -176,6 +184,7 @@ beforeEach(() => {
   _resetNonceStore();
   dispatches.length = 0;
   script.calls = [];
+  script.toolResults = '';
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     if (String(url).endsWith('/api/internal/agent-dispatch')) {
       const headers = (init?.headers ?? {}) as Record<string, string>;
@@ -252,5 +261,113 @@ describe('POST /api/ai/page-agents/consult — conversation-bound tools (SLP-1.5
     const wakeups = await db.select().from(agentWakeups).where(eq(agentWakeups.conversationId, conversationId));
     expect(wakeups).toHaveLength(1);
     expect(wakeups[0]).toMatchObject({ userId: ownerId, agentPageId, conversationId, kind: 'at', prompt: 'Follow up on the launch.' });
+  });
+});
+
+/**
+ * Who a consult turn's tools act as (review of #3074). Binding the conversation-bound tools needs the agent in the
+ * turn's context, and the agent in the context is also who the actor gates judge. So the route carries the agent
+ * only for a caller who may EDIT the agent page, which is the gate page chat applies before it runs an agent. A
+ * view-only caller keeps running the tools as themself, exactly as consult did before.
+ *
+ * Each case reads a page through the real `read_page` tool and checks what the tool handed back to the model.
+ */
+describe('POST /api/ai/page-agents/consult — the tool actor (SLP-1.5 review)', () => {
+  const SECRET = 'SECRET-ONLY-THE-AGENT-REACHES';
+  let membershipAgentId = '';
+  let agentOnlyDocId = '';
+  let editor = { token: '', csrf: '' };
+  let viewer = { token: '', csrf: '' };
+  let editorId = '';
+  let viewerId = '';
+
+  beforeAll(async () => {
+    // A membership-scoped agent (userScopedAccess off) in the owner's drive, which is also a member of a drive
+    // that belongs to someone else and that neither caller can open.
+    membershipAgentId = (
+      await factories.createPage(driveId, { type: 'AI_CHAT', title: 'Researcher', enabledTools: ['read_page', 'schedule_wakeup'] })
+    ).id;
+    const outsider = await factories.createUser();
+    seeded.push(outsider.id);
+    const agentDrive = await factories.createDrive(outsider.id);
+    await db.insert(driveAgentMembers).values({ driveId: agentDrive.id, agentPageId: membershipAgentId, role: 'MEMBER' });
+    agentOnlyDocId = (await factories.createPage(agentDrive.id, { type: 'DOCUMENT', title: 'Agent-only', content: `<p>${SECRET}</p>` })).id;
+
+    const e = await factories.createUser();
+    const v = await factories.createUser();
+    seeded.push(e.id, v.id);
+    editorId = e.id;
+    viewerId = v.id;
+    await factories.createPagePermission(membershipAgentId, e.id, { canView: true, canEdit: true });
+    await factories.createPagePermission(membershipAgentId, v.id, { canView: true, canEdit: false });
+    editor = await browserSession(e.id);
+    viewer = await browserSession(v.id);
+  });
+
+  it('given a view-only caller, the tools should act as the caller: the agent-only drive stays out of reach and schedule_wakeup refuses', async () => {
+    const conversationId = createId();
+    script.calls = [
+      { toolName: 'read_page', input: { title: 'Doc', pageId: agentOnlyDocId } },
+      { toolName: 'schedule_wakeup', input: { delaySeconds: 120, prompt: 'Look again.' } },
+    ];
+    const response = await ask({ agentId: membershipAgentId, question: 'Read it.', newConversationId: conversationId }, viewer);
+    expect(response.status, await response.clone().text()).toBe(200);
+
+    expect(script.toolResults).toContain('read_page');
+    expect(script.toolResults).not.toContain(SECRET);
+    expect(script.toolResults).toContain('Insufficient permissions');
+    expect(script.toolResults).toContain('Cannot schedule a wakeup');
+    expect(await db.select().from(agentWakeups).where(eq(agentWakeups.conversationId, conversationId))).toHaveLength(0);
+    expect(await db.select().from(agentWakeups).where(eq(agentWakeups.userId, viewerId))).toHaveLength(0);
+  });
+
+  it('given a caller who may edit the agent, the tools should act as the agent, as page chat runs it: its drive is reachable and the wakeup binds', async () => {
+    const conversationId = createId();
+    script.calls = [
+      { toolName: 'read_page', input: { title: 'Doc', pageId: agentOnlyDocId } },
+      { toolName: 'schedule_wakeup', input: { delaySeconds: 120, prompt: 'Look again.' } },
+    ];
+    const response = await ask({ agentId: membershipAgentId, question: 'Read it.', newConversationId: conversationId }, editor);
+    expect(response.status, await response.clone().text()).toBe(200);
+
+    expect(script.toolResults).toContain(SECRET);
+    const wakeups = await db.select().from(agentWakeups).where(eq(agentWakeups.conversationId, conversationId));
+    expect(wakeups).toHaveLength(1);
+    expect(wakeups[0]).toMatchObject({ userId: editorId, agentPageId: membershipAgentId, conversationId });
+  });
+
+  it("given the owner's own Imago, the tools should act as Imago: a drive the owner keeps Imago out of is denied, their other drives are not", async () => {
+    const imagoId = (await factories.createPage(driveId, { type: 'AI_CHAT', title: 'Imago', enabledTools: ['read_page'] })).id;
+    await db.insert(userBuiltinAgents).values({ userId: ownerId, key: 'imago-actor-test', pageId: imagoId });
+    const excludedDrive = await factories.createDrive(ownerId);
+    await db.insert(imagoDriveAccess).values({ userId: ownerId, driveId: excludedDrive.id, enabled: false });
+    const excludedDocId = (await factories.createPage(excludedDrive.id, { type: 'DOCUMENT', title: 'Private', content: '<p>EXCLUDED-FROM-IMAGO</p>' })).id;
+    const openDocId = (await factories.createPage(driveId, { type: 'DOCUMENT', title: 'Open', content: '<p>VISIBLE-TO-IMAGO</p>' })).id;
+
+    script.calls = [{ toolName: 'read_page', input: { title: 'Doc', pageId: excludedDocId } }];
+    expect((await ask({ agentId: imagoId, question: 'Read it.' })).status).toBe(200);
+    expect(script.toolResults).not.toContain('EXCLUDED-FROM-IMAGO');
+    expect(script.toolResults).toContain('Insufficient permissions');
+
+    script.toolResults = '';
+    script.calls = [{ toolName: 'read_page', input: { title: 'Doc', pageId: openDocId } }];
+    expect((await ask({ agentId: imagoId, question: 'Read it.' })).status).toBe(200);
+    expect(script.toolResults).toContain('VISIBLE-TO-IMAGO');
+  });
+
+  it("given someone else's Imago, even with edit access to it, the tools should reach nothing — not even the caller's own pages", async () => {
+    const other = await factories.createUser();
+    seeded.push(other.id);
+    const otherDrive = await factories.createDrive(other.id);
+    const theirImagoId = (await factories.createPage(otherDrive.id, { type: 'AI_CHAT', title: 'Imago', enabledTools: ['read_page'] })).id;
+    await db.insert(userBuiltinAgents).values({ userId: other.id, key: 'imago', pageId: theirImagoId });
+    await factories.createPagePermission(theirImagoId, editorId, { canView: true, canEdit: true });
+    const editorDrive = await factories.createDrive(editorId);
+    const editorDocId = (await factories.createPage(editorDrive.id, { type: 'DOCUMENT', title: 'Mine', content: '<p>THE-CALLERS-OWN-PAGE</p>' })).id;
+
+    script.calls = [{ toolName: 'read_page', input: { title: 'Doc', pageId: editorDocId } }];
+    expect((await ask({ agentId: theirImagoId, question: 'Read it.' }, editor)).status).toBe(200);
+    expect(script.toolResults).not.toContain('THE-CALLERS-OWN-PAGE');
+    expect(script.toolResults).toContain('Insufficient permissions');
   });
 });

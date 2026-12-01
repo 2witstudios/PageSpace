@@ -6,7 +6,7 @@ import { finishWithReply, forceReplyStep } from '@/lib/ai/core/final-reply';
 import { mergeToolSets } from '@/lib/ai/core/tool-utils';
 import { filterToolsForMcpScope, filterToolsForImageGen, filterToolsForSandboxEnablement, filterToolsForAgentAccounts, filterToolsForLoginAccounts } from '@/lib/ai/core/tool-filtering';
 import { hasUsableLoginAccount } from '@/lib/agent-accounts/login-account-availability';
-import { authenticateRequestWithOptions, isAuthError, isMCPAuthResult, checkMCPPageScope, getAllowedDriveIds, isScopedMCPAuth, canPrincipalViewPage, isPrincipalDriveMember } from '@/lib/auth';
+import { authenticateRequestWithOptions, isAuthError, isMCPAuthResult, checkMCPPageScope, getAllowedDriveIds, isScopedMCPAuth, canPrincipalViewPage, canPrincipalEditPage, isPrincipalDriveMember } from '@/lib/auth';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
 import { AIMonitoring, discardUsageOutcome } from '@pagespace/lib/monitoring/ai-monitoring';
 
@@ -624,6 +624,9 @@ export async function POST(request: Request) {
     // Fetch user timezone for timezone-aware tool execution
     const userTimezone = await getUserTimezone(userId);
 
+    // Edit access is the gate page chat applies before it runs this agent as itself (see chatSource below).
+    const callerMayRunAsAgent = await canPrincipalEditPage(auth, agentId);
+
     // The id the answer is persisted under below, minted now so the tools can name it: notify_user
     // links the reply it is announcing, in the conversation it lives in (SLP-1.5).
     const assistantMessageId = createId();
@@ -641,9 +644,13 @@ export async function POST(request: Request) {
       // row; a synthetic id here made schedule_wakeup refuse "this conversation no longer exists".
       conversationId: activeConversationId,
       assistantMessageId,
-      // Who the turn runs as, exactly as a page chat with this agent passes it: the wakeup tools bind
-      // to this agent's conversation, notify_user names it, and the actor gates judge this agent.
-      chatSource: { type: 'page', agentPageId: agent.id, agentTitle: agent.title },
+      // Who the turn runs as. A caller who may EDIT the agent page is the one page chat lets run this
+      // agent (page-chat-turn.ts refuses everyone else), so for them the turn carries the agent exactly
+      // as a page chat does: the wakeup tools bind to this agent's conversation, notify_user names it,
+      // and the actor gates judge this agent. A caller with view access only keeps running the tools as
+      // themself, as consult always has: carrying the agent for them would hand a viewer the agent's
+      // drive reach (review of #3074). Their conversation-bound tools refuse, as before.
+      ...(callerMayRunAsAgent ? { chatSource: { type: 'page' as const, agentPageId: agent.id, agentTitle: agent.title } } : {}),
       creditSpend: { spend, walletId },
       locationContext: {
         currentPage: {
