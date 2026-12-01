@@ -15,13 +15,15 @@ import { eq, and } from '@pagespace/db/operators';
 import { pages } from '@pagespace/db/schema/core';
 import { canUserViewPage } from '@pagespace/lib/permissions/permissions';
 import { estimateTokens } from '@pagespace/lib/monitoring/ai-context-calculator';
+import { getDerivedPageOrgIds } from '@pagespace/lib/organizations/policy-reader';
 import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
 export const MEMORY_PAGE_TITLE = 'Agent Memory';
 
-const MEMORY_TOKEN_CAP = 2000;
+/** The Agent Memory budget, in estimated tokens: what a turn injects, and what a dream must fit (SLP-3.3). */
+export const MEMORY_TOKEN_CAP = 2000;
 const TRUNCATION_MARKER = '\n\n[Agent Memory truncated at ~2k-token cap]';
 
 // ─── Content fetch ────────────────────────────────────────────────────────────
@@ -32,13 +34,18 @@ const TRUNCATION_MARKER = '\n\n[Agent Memory truncated at ~2k-token cap]';
  *
  * Returns '' when:
  * - No non-trashed child page titled "Agent Memory" exists
- * - The user lacks view permission on that page
+ * - The user lacks view permission on that page (which also withholds a page a
+ *   dream rewrote from org content the credential's org refuses, D-OW-62)
+ * - The turn runs on the person's own OpenRouter key and a dream wrote org
+ *   content into the page: as for personalization (ADR 0009 I6), a personal
+ *   OpenRouter account never carries an org's content
  * - Content is empty or whitespace-only
  * - Any DB or permission error occurs (fail-open: never throws)
  */
 export async function getAgentMemoryContext(
   agentPageId: string,
   actor: AccessActor,
+  options: { readonly modelKeySource?: 'managed' | 'user_key' } = {},
 ): Promise<string> {
   try {
     const [memoryPage] = await db
@@ -57,6 +64,11 @@ export async function getAgentMemoryContext(
 
     const canView = await canUserViewPage(actor, memoryPage.id);
     if (!canView) return '';
+
+    if (options.modelKeySource === 'user_key') {
+      const derived = await getDerivedPageOrgIds([memoryPage.id]);
+      if ((derived.get(memoryPage.id) ?? []).length > 0) return '';
+    }
 
     const content = memoryPage.content ?? '';
     if (!content.trim()) return '';

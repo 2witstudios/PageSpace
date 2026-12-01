@@ -885,6 +885,53 @@ describe('PATCH /api/pages/[pageId]/agent-config', () => {
     });
   });
 
+  describe('dreamEnabled (SLP-3.1)', () => {
+    it('rejects a non-boolean rather than coercing it — "false" must not start nightly dreams', async () => {
+      setupPatchSelectChain([mockPage], [mockPage]);
+
+      const response = await PATCH(createPatchRequest({ dreamEnabled: 'false' }), mockParams);
+
+      expect(response.status).toBe(400);
+      expect(mockApplyPageMutation).not.toHaveBeenCalled();
+    });
+
+    it('refuses a page that is not an AI agent', async () => {
+      const documentPage = { ...mockPage, type: 'DOCUMENT' };
+      setupPatchSelectChain([documentPage], [documentPage]);
+
+      const response = await PATCH(createPatchRequest({ dreamEnabled: true }), mockParams);
+
+      expect(response.status).toBe(400);
+      expect(mockApplyPageMutation).not.toHaveBeenCalled();
+    });
+
+    it('refuses a caller who cannot edit the agent, through the centralized permission check', async () => {
+      mockCanUserEditPage.mockResolvedValueOnce(false);
+
+      const response = await PATCH(createPatchRequest({ dreamEnabled: true }), mockParams);
+
+      expect(response.status).toBe(403);
+      expect(mockCanUserEditPage).toHaveBeenCalled();
+      expect(mockApplyPageMutation).not.toHaveBeenCalled();
+    });
+
+    it('stores the switch through the page mutation path and returns it', async () => {
+      setupPatchSelectChain([mockPage], [{ ...mockPage, dreamEnabled: true }]);
+
+      const response = await PATCH(createPatchRequest({ dreamEnabled: true }), mockParams);
+      const body = await response.json();
+
+      expect(response.status).toBe(200);
+      expect(body.dreamEnabled).toBe(true);
+      expect(mockApplyPageMutation).toHaveBeenCalledWith(
+        expect.objectContaining({
+          operation: 'agent_config_update',
+          updates: expect.objectContaining({ dreamEnabled: true }),
+        })
+      );
+    });
+  });
+
   describe('defaultEnvId', () => {
     it('rejects a non-string, non-null value', async () => {
       setupPatchSelectChain([mockPage], [mockPage]);

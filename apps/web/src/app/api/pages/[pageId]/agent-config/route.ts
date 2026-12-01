@@ -97,6 +97,7 @@ export async function GET(
       toolExposureMode: page.toolExposureMode ?? 'upfront',
       sandboxEnabled: page.sandboxEnabled ?? false,
       defaultEnvId: page.defaultEnvId ?? null,
+      dreamEnabled: page.dreamEnabled ?? false,
     });
   } catch (error) {
     loggers.api.error('Error fetching page agent configuration:', error as Error);
@@ -137,6 +138,7 @@ export async function PATCH(
       toolExposureMode,
       sandboxEnabled,
       defaultEnvId,
+      dreamEnabled,
       expectedRevision,
     } = body;
 
@@ -292,6 +294,24 @@ export async function PATCH(
       }
     }
 
+    if (dreamEnabled !== undefined) {
+      // Rejected, not coerced, like sandboxEnabled: `Boolean("false")` is `true`, and
+      // this switch starts nightly model calls on the owner's credits (SLP-3.1).
+      if (typeof dreamEnabled !== 'boolean') {
+        return NextResponse.json(
+          { error: 'dreamEnabled must be a boolean' },
+          { status: 400 }
+        );
+      }
+      if (page.type !== 'AI_CHAT') {
+        return NextResponse.json(
+          { error: 'Only AI agents can dream' },
+          { status: 400 }
+        );
+      }
+      updateData.dreamEnabled = dreamEnabled;
+    }
+
     // Only update if there are changes
     let responsePage = page;
     if (Object.keys(updateData).length > 0) {
@@ -368,6 +388,7 @@ export async function PATCH(
       toolExposureMode: responsePage.toolExposureMode ?? 'upfront',
       sandboxEnabled: responsePage.sandboxEnabled ?? false,
       defaultEnvId: responsePage.defaultEnvId ?? null,
+      dreamEnabled: responsePage.dreamEnabled ?? false,
     });
   } catch (error) {
     loggers.api.error('Error updating page agent configuration:', error as Error);
