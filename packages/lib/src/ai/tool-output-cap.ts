@@ -81,50 +81,48 @@ function isBinaryMediaType(value: unknown): boolean {
   );
 }
 
-/** Base64 (standard or URL-safe), wrapped by line breaks at most — never spaces. */
-const BASE64_BODY = /^[A-Za-z0-9+/_\-\r\n]*={0,2}[\r\n]*$/;
+/**
+ * The WHOLE value is base64 (standard or URL-safe), wrapped by line breaks at
+ * most, never spaces: base64 at both ends with text between is text. Linear:
+ * line breaks after the body are only matched behind a `=`, so a near-miss
+ * cannot make the engine backtrack over a run of them.
+ */
+const BASE64_VALUE = /^[A-Za-z0-9+/_\-\r\n]*(?:=[\r\n]*){0,2}$/;
+
+/** A base64 data URL, header and whole body, in the same single pass. */
+const BASE64_DATA_URL =
+  /^data:[a-z0-9.+-]+\/[a-z0-9.+-]+(?:;[a-z0-9.+-]+=[^;,]*)*;base64,[A-Za-z0-9+/_\-\r\n]*(?:=[\r\n]*){0,2}$/i;
 
 /**
- * Base64 verdicts for long values, by the value itself. The binary search
- * re-measures the same media leaves once per probe; V8 caches a string's hash,
- * so a hit costs nothing next to re-scanning megabytes. Bounded, and only for
- * values long enough for a scan to matter.
+ * Decides which string leaves are media for ONE cap. The binary search
+ * re-measures the same leaves on every probe; the same string object comes back
+ * each time and V8 keeps its hash, so a verdict is looked up instead of
+ * re-scanning megabytes. The map lives as long as the call — nothing outlives
+ * it, so no image or PDF is held in memory after the cap returns.
  */
-const base64Verdicts = new Map<string, boolean>();
-const CACHED_VERDICT_MIN_CHARS = 4_096;
-const MAX_CACHED_VERDICTS = 256;
+class MediaClassifier {
+  private readonly verdicts = new Map<string, boolean>();
 
-/**
- * The WHOLE value is base64 (one linear pass): a value with base64 at its ends
- * and anything else in the middle is text, and is capped like text.
- */
-function looksBase64(value: string): boolean {
-  if (value.length < CACHED_VERDICT_MIN_CHARS) return BASE64_BODY.test(value);
-  const cached = base64Verdicts.get(value);
-  if (cached !== undefined) return cached;
-  const verdict = BASE64_BODY.test(value);
-  if (base64Verdicts.size >= MAX_CACHED_VERDICTS) base64Verdicts.clear();
-  base64Verdicts.set(value, verdict);
-  return verdict;
-}
+  private scan(value: string, pattern: RegExp): boolean {
+    if (value.length < 4_096) return pattern.test(value);
+    const cached = this.verdicts.get(value);
+    if (cached !== undefined) return cached;
+    const verdict = pattern.test(value);
+    this.verdicts.set(value, verdict);
+    return verdict;
+  }
 
-const DATA_URL_HEADER = /^data:[a-z0-9.+-]+\/[a-z0-9.+-]+(?:;[a-z0-9.+-]+=[^;,]*)*;base64,/i;
-
-function isDataUrl(value: string): boolean {
-  if (!value.startsWith('data:')) return false;
-  const header = DATA_URL_HEADER.exec(value.slice(0, 256));
-  return header !== null && looksBase64(value.slice(header[0].length));
-}
-
-/**
- * Media bytes the cap leaves whole: a base64 data URL, or a base64 `data` /
- * `imageBase64` / `base64` field beside a binary `mediaType` / `mimeType`.
- */
-function isMediaLeaf(holder: unknown, key: string, value: unknown): boolean {
-  if (typeof value !== 'string') return false;
-  if (isDataUrl(value)) return true;
-  if (!MEDIA_DATA_KEYS.has(key) || !isPlainObject(holder)) return false;
-  return (isBinaryMediaType(holder.mediaType) || isBinaryMediaType(holder.mimeType)) && looksBase64(value);
+  /**
+   * Media bytes the cap leaves whole: a base64 data URL, or a base64 `data` /
+   * `imageBase64` / `base64` field beside a binary `mediaType` / `mimeType`.
+   */
+  isMediaLeaf(holder: unknown, key: string, value: unknown): boolean {
+    if (typeof value !== 'string') return false;
+    if (value.startsWith('data:')) return this.scan(value, BASE64_DATA_URL);
+    if (!MEDIA_DATA_KEYS.has(key) || !isPlainObject(holder)) return false;
+    if (!isBinaryMediaType(holder.mediaType) && !isBinaryMediaType(holder.mimeType)) return false;
+    return this.scan(value, BASE64_VALUE);
+  }
 }
 
 /**
@@ -132,21 +130,24 @@ function isMediaLeaf(holder: unknown, key: string, value: unknown): boolean {
  * `undefined` (no output) measures 0.
  */
 export function measureToolOutputChars(output: unknown): number {
-  return measure(output, statsOf(output).hasMedia);
+  const media = new MediaClassifier();
+  return measure(output, statsOf(output, media).hasMedia ? media : null);
 }
 
-function statsOf(output: unknown): TreeStats {
-  return treeStats(output, undefined, '', { longestLeaf: 0, longestArray: 0, hasMedia: false });
+function statsOf(output: unknown, media: MediaClassifier): TreeStats {
+  return treeStats(output, undefined, '', { longestLeaf: 0, longestArray: 0, hasMedia: false }, media);
 }
 
-function mediaBlankingReplacer(this: unknown, key: string, value: unknown): unknown {
-  return isMediaLeaf(this, key, value) ? '' : value;
+/** JSON of `output` with media blanked; the per-node replacer runs only when there is media. */
+function serialize(output: unknown, media: MediaClassifier | null): string | undefined {
+  if (!media) return JSON.stringify(output);
+  return JSON.stringify(output, function (this: unknown, key: string, value: unknown) {
+    return media.isMediaLeaf(this, key, value) ? '' : value;
+  });
 }
 
-/** Serialized length; the per-node replacer only runs when the tree carries media. */
-function measure(output: unknown, withMedia: boolean): number {
-  const serialized = withMedia ? JSON.stringify(output, mediaBlankingReplacer) : JSON.stringify(output);
-  return serialized === undefined ? 0 : serialized.length;
+function measure(output: unknown, media: MediaClassifier | null): number {
+  return serialize(output, media)?.length ?? 0;
 }
 
 /** A previous cap's note at the end of `value`, read from its tail only. */
@@ -189,6 +190,7 @@ interface CutPlan {
   priorTotals: Map<string, number>;
   /** Filled in by the cut: every array that lost items. */
   cuts: ArrayCut[];
+  media: MediaClassifier;
 }
 
 const isContainer = (value: unknown): boolean => value !== null && typeof value === 'object';
@@ -204,7 +206,7 @@ const itemPath = (path: string, index: number, item: unknown) => (isContainer(it
  */
 function cutTree(node: Json, holder: unknown, key: string, path: string, plan: CutPlan): Json {
   if (typeof node === 'string') {
-    if (node.length <= plan.level + LEAF_NOTE_MAX_CHARS || isMediaLeaf(holder, key, node)) return node;
+    if (node.length <= plan.level + LEAF_NOTE_MAX_CHARS || plan.media.isMediaLeaf(holder, key, node)) return node;
     return cutString(node, plan.level);
   }
   if (Array.isArray(node)) {
@@ -296,15 +298,15 @@ interface TreeStats {
   hasMedia: boolean;
 }
 
-function treeStats(node: Json, holder: unknown, key: string, stats: TreeStats): TreeStats {
+function treeStats(node: Json, holder: unknown, key: string, stats: TreeStats, media: MediaClassifier): TreeStats {
   if (typeof node === 'string') {
-    if (isMediaLeaf(holder, key, node)) stats.hasMedia = true;
+    if (media.isMediaLeaf(holder, key, node)) stats.hasMedia = true;
     else if (node.length > stats.longestLeaf) stats.longestLeaf = node.length;
   } else if (Array.isArray(node)) {
     if (node.length > stats.longestArray) stats.longestArray = node.length;
-    for (let i = 0; i < node.length; i++) treeStats(node[i], node, String(i), stats);
+    for (let i = 0; i < node.length; i++) treeStats(node[i], node, String(i), stats, media);
   } else if (isPlainObject(node)) {
-    for (const childKey in node) treeStats(node[childKey], node, childKey, stats);
+    for (const childKey in node) treeStats(node[childKey], node, childKey, stats, media);
   }
   return stats;
 }
@@ -323,15 +325,18 @@ function largestFitting(lo: number, hi: number, fits: (n: number) => boolean): n
 function capString(output: string, budgetChars: number): string {
   // A string's serialized size is its JSON length, so search the kept head
   // length. A head longer than the budget can never fit, which bounds the search.
+  // (A top-level string is never media: media is a field beside its type, or a
+  // data URL, which the caller returned whole before getting here.)
   const keep = largestFitting(0, Math.min(output.length, budgetChars), (k) =>
-    measure(cutString(output, k), isDataUrl(output)) <= budgetChars,
+    measure(cutString(output, k), null) <= budgetChars,
   );
   return cutString(output, keep ?? 0);
 }
 
 export function capToolOutput(output: unknown, budgetChars: number): unknown {
-  const stats = statsOf(output);
-  const withMedia = stats.hasMedia;
+  const media = new MediaClassifier();
+  const stats = statsOf(output, media);
+  const withMedia = stats.hasMedia ? media : null;
   const originalChars = measure(output, withMedia);
   if (originalChars <= budgetChars) return output;
 
@@ -364,7 +369,7 @@ export function capToolOutput(output: unknown, budgetChars: number): unknown {
     return tree;
   };
   const build = (level: number, maxItems: number): Json => {
-    const plan: CutPlan = { level, maxItems, priorTotals, cuts: [] };
+    const plan: CutPlan = { level, maxItems, priorTotals, cuts: [], media };
     return mark(cutTree(output, undefined, '', '', plan), plan.cuts);
   };
   const fits = (tree: Json) => measure(tree, withMedia) <= budgetChars;
@@ -394,9 +399,9 @@ export function capToolOutput(output: unknown, budgetChars: number): unknown {
     originalChars: reportedOriginal,
     preview: '',
   };
-  const serialized = (withMedia ? JSON.stringify(output, mediaBlankingReplacer) : JSON.stringify(output)) ?? '';
+  const serialized = serialize(output, withMedia) ?? '';
   const room = largestFitting(0, Math.min(serialized.length, budgetChars), (n) =>
-    measure({ ...stubBase, preview: headOf(serialized, n) }, false) <= budgetChars,
+    measure({ ...stubBase, preview: headOf(serialized, n) }, null) <= budgetChars,
   );
   return { ...stubBase, preview: headOf(serialized, room ?? 0) };
 }

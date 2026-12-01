@@ -356,6 +356,31 @@ describe('capToolOutput', () => {
       expect((capToolOutput(field, 1_000) as typeof field).data).toContain('[truncated:');
     });
 
+    it('rejects a near-base64 value in linear time (no catastrophic backtracking)', () => {
+      const hostile = { url: `data:image/png;base64,${'\n'.repeat(100_000)}!` };
+      const field = { mimeType: 'image/png', data: `${'\r\n'.repeat(50_000)}!` };
+      const started = performance.now();
+      const cappedUrl = capToolOutput(hostile, 1_000) as typeof hostile;
+      const cappedField = capToolOutput(field, 1_000) as typeof field;
+      expect(performance.now() - started).toBeLessThan(1_000);
+      expect(cappedUrl.url).toContain('[truncated:');
+      expect(cappedField.data).toContain('[truncated:');
+    });
+
+    it.each([
+      ['QUJD\r\nQUJD=='],
+      ['QUJD=\n'],
+      ['QUJD==\r\n'],
+    ])('treats line-wrapped, padded base64 ending %j as media', (tail) => {
+      const output = { mimeType: 'image/png', data: 'QUJD'.repeat(2_000) + tail };
+      expect(capToolOutput(output, 100)).toBe(output);
+    });
+
+    it('treats base64 with a space in it as text', () => {
+      const output = { mimeType: 'image/png', data: `${'QUJD'.repeat(2_000)} QU JD` };
+      expect((capToolOutput(output, 1_000) as typeof output).data).toContain('[truncated:');
+    });
+
     it('keeps media bytes out of the preview stub', () => {
       const output: Record<string, unknown> = { mimeType: 'image/png', imageBase64: base64 };
       for (let i = 0; i < 2_000; i++) output[`key_${i}`] = i;
