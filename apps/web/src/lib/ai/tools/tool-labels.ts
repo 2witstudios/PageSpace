@@ -47,6 +47,8 @@ export const TOOL_NAME_MAP: Record<string, string> = {
   'read_conversation': 'Conversation',
   'send_channel_message': 'Send Message',
   'delete_channel_message': 'Delete Message',
+  // Agent messages (SLP-2)
+  'notify_user': 'Notify You',
   // Page write tools
   'replace_lines': 'Edit Document',
   'insert_content': 'Insert Content',

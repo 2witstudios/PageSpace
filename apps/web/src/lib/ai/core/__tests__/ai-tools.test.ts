@@ -208,6 +208,7 @@ import { formTools } from '../../tools/form-tools';
 import { imageGenerationTools } from '../../tools/image-generation-tools';
 import { pagePaneTools } from '../../tools/page-pane-tools-runtime';
 import { planTools } from '../../tools/plan-tools';
+import { notifyUserTools } from '../../tools/notify-user-tools';
 
 describe('ai-tools', () => {
   describe('pageSpaceTools aggregation', () => {
@@ -268,6 +269,7 @@ describe('ai-tools', () => {
         ...imageGenerationTools,
         ...pagePaneTools,
         ...planTools,
+        ...notifyUserTools,
       });
     });
 

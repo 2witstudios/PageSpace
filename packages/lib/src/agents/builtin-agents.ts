@@ -86,6 +86,9 @@ Search before you answer questions about the workspace, and cite the pages you u
       'get_activity',
       'list_agents',
       'multi_drive_list_agents',
+      // SLP-2: tell the owner about a reply (check-ins, wake-ups). Every chat turn also injects
+      // it; listing it here keeps it for the runs that read this stored allowlist instead.
+      'notify_user',
     ],
     includePageTree: true,
     userScopedAccess: true,
