@@ -218,10 +218,16 @@ const TOOL_RESULT_MAX_CHARS = 8000;
  * Truncate oversized tool-result parts within each message (pure: returns
  * copies of the messages it changes).
  *
- * Hard truncation can only drop whole messages; this handles the case where the
- * minTailMessages floor prevents any cut (e.g. 6 messages with 40k-token tool
- * results each). Applied after hard truncation so it's a last-resort safety net.
- * Any JSON output is capped — string or object — by `capToolOutput`.
+ * Runs on every replayed history, after hard truncation, so EVERY tool result
+ * from an earlier turn reaches the model at no more than `maxChars` (8000) —
+ * not only when the window is short. That is deliberate (Chat turn contract,
+ * Design C): an earlier result is context the model has moved past; a fresh
+ * read gets the full text, and the current turn's own results are bounded
+ * separately (capStepToolPayloads, 24k). It also covers the case hard
+ * truncation cannot: the minTailMessages floor preventing any cut (e.g. 6
+ * messages with 40k-token tool results each). Any JSON output is capped —
+ * string or object — by `capToolOutput`; media bytes are left to
+ * budgetToolResultMedia.
  */
 function isToolOutputPartForCap(part: CompactionMessagePart): boolean {
   if (part.type === 'tool-result') return true;

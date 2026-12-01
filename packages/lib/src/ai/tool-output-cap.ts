@@ -24,9 +24,10 @@
  * keys (plus `truncated: true` and `originalChars`, the serialized size before
  * any cap), a string stays a string, an array stays an array.
  *
- * Media is not this helper's business. Base64 image/PDF bytes (a `data`,
- * `imageBase64` or `base64` field beside a non-text `mediaType`/`mimeType`, or
- * a `data:…;base64,` URL) are neither counted against the budget nor cut —
+ * Media is not this helper's business. Base64 image/PDF bytes (a base64
+ * `data`, `imageBase64` or `base64` field beside a binary `mediaType` /
+ * `mimeType`, or a well-formed `data:…;base64,` URL) are neither counted
+ * against the budget nor cut, and never fill the preview stub —
  * truncated base64 is a corrupt file, not a shorter one. Their size is
  * governed by `budgetToolResultMedia` in the model view.
  *
@@ -62,21 +63,48 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return proto === Object.prototype || proto === null;
 }
 
-function isMediaType(value: unknown): boolean {
-  if (typeof value !== 'string' || value.length === 0) return false;
-  const type = value.toLowerCase();
-  return !type.startsWith('text/') && type !== 'application/json';
+/**
+ * A binary media type: image (not SVG, which is text), audio, video, PDF or
+ * opaque bytes. Text in any other dress (XML, JSON with parameters, JS) is
+ * text, and is capped like text.
+ */
+function isBinaryMediaType(value: unknown): boolean {
+  if (typeof value !== 'string') return false;
+  const type = value.toLowerCase().split(';')[0].trim();
+  if (type === 'image/svg+xml') return false;
+  return (
+    type.startsWith('image/') ||
+    type.startsWith('audio/') ||
+    type.startsWith('video/') ||
+    type === 'application/pdf' ||
+    type === 'application/octet-stream'
+  );
 }
+
+const BASE64_SAMPLE = /^[A-Za-z0-9+/_-]*={0,2}$/;
+
+/** Base64 by its head and tail; reading the whole value would cost a pass over megabytes. */
+function looksBase64(value: string): boolean {
+  return BASE64_SAMPLE.test(value.slice(0, 256).replace(/\s/g, '')) && BASE64_SAMPLE.test(value.slice(-64).replace(/\s/g, ''));
+}
+
+const DATA_URL_HEADER = /^data:[a-z0-9.+-]+\/[a-z0-9.+-]+(?:;[a-z0-9.+-]+=[^;,]*)*;base64,/i;
 
 function isDataUrl(value: string): boolean {
-  return value.startsWith('data:') && value.slice(0, 200).includes(';base64,');
+  if (!value.startsWith('data:')) return false;
+  const header = DATA_URL_HEADER.exec(value.slice(0, 256));
+  return header !== null && looksBase64(value.slice(header[0].length));
 }
 
+/**
+ * Media bytes the cap leaves whole: a base64 data URL, or a base64 `data` /
+ * `imageBase64` / `base64` field beside a binary `mediaType` / `mimeType`.
+ */
 function isMediaLeaf(holder: unknown, key: string, value: unknown): boolean {
   if (typeof value !== 'string') return false;
   if (isDataUrl(value)) return true;
   if (!MEDIA_DATA_KEYS.has(key) || !isPlainObject(holder)) return false;
-  return isMediaType(holder.mediaType) || isMediaType(holder.mimeType);
+  return (isBinaryMediaType(holder.mediaType) || isBinaryMediaType(holder.mimeType)) && looksBase64(value);
 }
 
 /**
@@ -326,7 +354,7 @@ export function capToolOutput(output: unknown, budgetChars: number): unknown {
     originalChars: reportedOriginal,
     preview: '',
   };
-  const serialized = JSON.stringify(output) ?? '';
+  const serialized = (withMedia ? JSON.stringify(output, mediaBlankingReplacer) : JSON.stringify(output)) ?? '';
   const room = largestFitting(0, Math.min(serialized.length, budgetChars), (n) =>
     measure({ ...stubBase, preview: headOf(serialized, n) }, false) <= budgetChars,
   );

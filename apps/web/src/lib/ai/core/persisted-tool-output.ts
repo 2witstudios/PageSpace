@@ -14,6 +14,10 @@ import { capToolOutput } from '@pagespace/lib/ai/tool-output-cap';
  * and clients page rows by count, not bytes, so an unbounded output makes the
  * row — and every reload and replay of it — unbounded too. Media bytes are not
  * counted (see `capToolOutput`).
+ *
+ * Outputs only. A tool call's input is what the model wrote, so the model's
+ * output-token limit already bounds it, and truncating it would change the
+ * call the transcript records. CHAT-6 bounds results.
  */
 export const PERSISTED_TOOL_OUTPUT_MAX_CHARS = 256 * 1024;
 

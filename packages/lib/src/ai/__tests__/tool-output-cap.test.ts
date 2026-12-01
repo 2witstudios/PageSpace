@@ -303,6 +303,38 @@ describe('capToolOutput', () => {
       expect(capToolOutput(output, 200)).toBe(output);
     });
 
+    it.each([
+      ['application/xml'],
+      ['application/json; charset=utf-8'],
+      ['image/svg+xml'],
+      ['application/javascript'],
+    ])('caps text carried as %s, which is not binary media', (mimeType) => {
+      const output = { mimeType, data: '<x>'.repeat(5_000) };
+      const capped = capToolOutput(output, 1_000) as typeof output;
+      expect(capped.data).toContain('[truncated:');
+      expect(size(capped)).toBeLessThanOrEqual(1_000);
+    });
+
+    it('caps a data field beside a binary media type when the value is not base64', () => {
+      const output = { mediaType: 'image/png', data: 'not base64 at all, just prose. '.repeat(500) };
+      const capped = capToolOutput(output, 1_000) as typeof output;
+      expect(capped.data).toContain('[truncated:');
+    });
+
+    it('caps a string that only looks like a data URL', () => {
+      const output = { url: `data:image/png;base64,${'this is prose, not base64 '.repeat(500)}` };
+      const capped = capToolOutput(output, 1_000) as typeof output;
+      expect(capped.url).toContain('[truncated:');
+    });
+
+    it('keeps media bytes out of the preview stub', () => {
+      const output: Record<string, unknown> = { mimeType: 'image/png', imageBase64: base64 };
+      for (let i = 0; i < 2_000; i++) output[`key_${i}`] = i;
+      const capped = capToolOutput(output, 2_000) as { preview: string };
+      expect(capped.preview).not.toContain('AAAAAAAAAA');
+      expect(capped.preview).toContain('key_0');
+    });
+
     it('still caps text-typed data fields', () => {
       const output = { mimeType: 'text/plain', data: 't'.repeat(10_000) };
       const capped = capToolOutput(output, 1_000) as typeof output;

@@ -18,6 +18,17 @@ describe('toModelOutputForCopyContent', () => {
     expect(out.value.pageId).toBe('p1');
   });
 
+  it('should drop the cap marker the diff alone triggered', () => {
+    const out = toModelOutputForCopyContent({
+      success: true,
+      bytesCopied: 42,
+      diff: { before: [], removed: [], added: ['y'], after: [] },
+      truncated: true,
+      originalChars: 30_000,
+    }) as { value: Record<string, unknown> };
+    expect(out.value).toEqual({ success: true, bytesCopied: 42 });
+  });
+
   it('should pass a refusal through unchanged', () => {
     const refusal = { success: false, error: 'Source is empty', message: 'nothing to copy' };
     const out = toModelOutputForCopyContent(refusal) as { value: Record<string, unknown> };

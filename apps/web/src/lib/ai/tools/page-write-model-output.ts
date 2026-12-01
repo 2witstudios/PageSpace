@@ -4,6 +4,7 @@
  * package transitively — same reasoning as `read-page-vision-output.ts`.
  */
 import type { Tool } from 'ai';
+import { capMarkerForProjection, isCapMarkerKey } from './model-output-cap-marker';
 
 type ToolModelOutputFn = NonNullable<Tool['toModelOutput']>;
 type ToolResultOutput = Awaited<ReturnType<ToolModelOutputFn>>;
@@ -36,8 +37,11 @@ export function toModelOutputForPageWrite(output: unknown): ToolResultOutput {
   const lean: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(output as Record<string, unknown>)) {
     if ((CONTENT_KEYS as readonly string[]).includes(key)) continue;
+    if (isCapMarkerKey(key)) continue;
     lean[key] = value;
   }
+
+  Object.assign(lean, capMarkerForProjection(output as Record<string, unknown>, CONTENT_KEYS));
 
   return { type: 'json', value: lean } as unknown as ToolResultOutput;
 }

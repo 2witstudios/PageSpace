@@ -32,6 +32,35 @@ describe('toModelOutputForPageWrite', () => {
     expect(out.value.newLineCount).toBe(40);
   });
 
+  // The history cap measures the stored result, diff included, before this
+  // projection drops the diff — so a result capped only for its diff must not
+  // tell the model that what it reads was cut.
+  it('should drop the cap marker the diff alone triggered', () => {
+    const out = toModelOutputForPageWrite({
+      success: true,
+      pageId: 'p1',
+      newLineCount: 40,
+      diff: { before: [], removed: ['x\n[truncated: showing 10 of 900 chars]'], added: [], after: [] },
+      truncated: true,
+      originalChars: 30_000,
+    }) as { value: Record<string, unknown> };
+    expect(out.value).toEqual({ success: true, pageId: 'p1', newLineCount: 40 });
+  });
+
+  it('should keep the marker for a shortened array the model still sees', () => {
+    const out = toModelOutputForPageWrite({
+      success: true,
+      nextSteps: ['a'],
+      diff: { removed: [], added: [] },
+      truncated: true,
+      originalChars: 30_000,
+      truncatedArrays: { 'diff.added': 'showing 2 of 900 items', nextSteps: 'showing 1 of 40 items' },
+    }) as { value: Record<string, unknown> };
+    expect(out.value.truncated).toBe(true);
+    expect(out.value.truncatedArrays).toEqual({ nextSteps: 'showing 1 of 40 items' });
+    expect(out.value.originalChars).toBeUndefined();
+  });
+
   it('should pass a refusal through unchanged (no content keys to strip)', () => {
     const refusal = { success: false, error: 'Line number out of range', totalLines: 12 };
     const out = toModelOutputForPageWrite(refusal) as { value: Record<string, unknown> };
