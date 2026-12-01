@@ -7,6 +7,7 @@ import { useAgentConfig } from '@/retained/lib/ai/shared/hooks/useAgentConfig';
 import { useProviderSettings } from '@/retained/lib/ai/shared/hooks/useProviderSettings';
 import { usePermissions } from '@/retained/hooks/usePermissions';
 import { Button } from '@/retained/components/ui/button';
+import { AgentScheduledPanel } from '@/retained/components/ai/page-agents/AgentScheduledPanel';
 
 /**
  * One category of an agent's settings, under the page's settings sub-nav. The sub-nav picks the
@@ -18,11 +19,14 @@ export function AgentSettings({
   driveId,
   category,
   categoryTitle,
+  onOpenConversation,
 }: {
   readonly pageId: string;
   readonly driveId: string;
   readonly category: AgentSettingsCategory;
   readonly categoryTitle: string;
+  /** Scheduled → a wakeup's conversation opens in the agent's Chat tab. */
+  readonly onOpenConversation?: (conversationId: string) => void;
 }) {
   const { permissions } = usePermissions(pageId);
   const { config, setConfig, revalidate } = useAgentConfig(pageId);
@@ -31,6 +35,15 @@ export function AgentSettings({
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
   const canEdit = permissions?.canEdit === true;
+
+  // Scheduled lists the viewer's OWN wakeups and watches, so it needs view access only, never the form.
+  if (category === 'scheduled') {
+    return (
+      <div className="h-full min-h-0 overflow-y-auto p-4">
+        <AgentScheduledPanel pageId={pageId} onOpenConversation={onOpenConversation} />
+      </div>
+    );
+  }
 
   return (
     <div className="flex h-full min-h-0 flex-col">

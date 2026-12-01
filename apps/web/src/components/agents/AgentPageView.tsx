@@ -709,6 +709,7 @@ export default function AgentPageView({ page }: AgentPageViewProps) {
                   onSavingChange={setIsSettingsSaving}
                   onDirtyChange={setIsSettingsDirty}
                   onSaved={handleSettingsSaved}
+                  onOpenConversation={handleSelectConversation}
                 />
               </div>
             )}
