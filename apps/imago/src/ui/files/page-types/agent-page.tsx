@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { Bot, Cable, History, KeyRound, MessageSquare, Plus, Settings, Shield, Wrench, type LucideIcon } from 'lucide-react';
 import { toast } from 'sonner';
 import Link from '@/retained-adapters/link';
@@ -14,6 +15,7 @@ import { useAgentConversations } from '@/ui/chat/use-chat-data/use-chat-data';
 import { ToolbarStrip } from '@/ui/frame/toolbar-strip/toolbar-strip';
 import { SettingsSubnav } from '@/ui/files/settings-subnav/settings-subnav';
 import { getUiState } from '@/ui/store/store';
+import { useScrollToMessage } from '@/retained/hooks/useScrollToMessage';
 import { dispatch, transactions } from '@/ui/store/transactions';
 import type { PageTypeProps } from './shared';
 
@@ -22,6 +24,9 @@ export type AgentView = 'chat' | 'history' | 'settings';
 
 const AGENT_VIEWS: readonly AgentView[] = ['chat', 'history', 'settings'];
 const TAB_PARAM = 'tab';
+/** A notification's deep link into one conversation, and the message in it (SLP-2.1). */
+const CONVERSATION_PARAM = 'conversationId';
+const MESSAGE_PARAM = 'messageId';
 
 /** The view a `?tab=` value names; anything else (or none) is the Chat tab. */
 export const agentViewFrom = (value: string | null): AgentView => AGENT_VIEWS.find((view) => view === value) ?? 'chat';
@@ -176,11 +181,34 @@ export function AgentPage({ page, driveId, pageId }: PageTypeProps) {
   const [category, setCategoryState] = useState<AgentSettingsCategory>(DEFAULT_CATEGORY);
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [chatKey, setChatKey] = useState(0);
+  const [linkedMessageId, setLinkedMessageId] = useState<string | null>(null);
+
+  // A notification deep link (SLP-2.1: `?conversationId=&messageId=`, from the bell for an
+  // agent's own message) opens that conversation on the Chat tab and scrolls to the message. Read
+  // reactively, so a link to this same agent works while the page is already open; the params are
+  // dropped once taken so a reload or a later History pick is not pulled back to them.
+  const searchParams = useSearchParams();
+  const linkedConversationId = searchParams?.get(CONVERSATION_PARAM) ?? null;
+  const linkedMessageParam = searchParams?.get(MESSAGE_PARAM) ?? null;
+  useEffect(() => {
+    if (!linkedConversationId) return;
+    setConversationId(linkedConversationId);
+    setChatKey((key) => key + 1);
+    setViewState('chat');
+    setLinkedMessageId(linkedMessageParam);
+    const url = new URL(window.location.href);
+    url.searchParams.delete(CONVERSATION_PARAM);
+    url.searchParams.delete(MESSAGE_PARAM);
+    url.searchParams.set(TAB_PARAM, 'chat');
+    window.history.replaceState(window.history.state, '', url);
+  }, [linkedConversationId, linkedMessageParam]);
+  const clearLinkedMessage = useCallback(() => setLinkedMessageId(null), []);
+  useScrollToMessage(linkedMessageId, clearLinkedMessage);
 
   // Read the tab once the page is on the client: the server has no address bar to read from.
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    setViewState(agentViewFrom(params.get(TAB_PARAM)));
+    if (!params.get(CONVERSATION_PARAM)) setViewState(agentViewFrom(params.get(TAB_PARAM)));
     setCategoryState(agentCategoryFrom(params.get(CATEGORY_PARAM)));
   }, []);
 

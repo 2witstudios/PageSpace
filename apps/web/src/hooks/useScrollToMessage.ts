@@ -8,6 +8,10 @@ const HIGHLIGHT_MS = 2500;
 const WAIT_MS = 15000;
 const HIGHLIGHT_CLASS = 'find-highlight-current';
 
+/** An attribute-selector-safe id: CSS.escape where the runtime has it, else quote/backslash escaping. */
+const escapeForSelector = (value: string): string =>
+  typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(value) : value.replace(/["\\]/g, '\\$&');
+
 /**
  * Scroll the chat message `messageId` into view and outline it briefly (SLP-2.1: opening an
  * agent-message notification lands on the message, not just the conversation). The message may
@@ -19,7 +23,7 @@ const HIGHLIGHT_CLASS = 'find-highlight-current';
 export function useScrollToMessage(messageId: string | null, onDone?: () => void): void {
   useEffect(() => {
     if (!messageId || typeof document === 'undefined') return;
-    const selector = `[data-message-id="${CSS.escape(messageId)}"]`;
+    const selector = `[data-message-id="${escapeForSelector(messageId)}"]`;
     let observer: MutationObserver | null = null;
     const timers: ReturnType<typeof setTimeout>[] = [];
 

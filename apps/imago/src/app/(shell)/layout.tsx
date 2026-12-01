@@ -4,6 +4,7 @@ import { getViewer } from '@/lib/auth/get-viewer';
 import type { DriveSummary } from '@/ui/frame/drives/drives';
 import { RetainedProvider } from '@/retained-adapters/retained-provider';
 import { Shell } from '@/ui/frame/shell/shell';
+import { TimezoneSync } from '@/ui/frame/timezone-sync/timezone-sync';
 
 /**
  * Every stage, drive-scoped or user-level, shares this one layout, so moving
@@ -23,6 +24,7 @@ export default async function ShellLayout({ children }: Readonly<{ children: Rea
   const initialDrives: DriveSummary[] = drives.map(({ id, name, kind, avatarUrl, color, orgId }) => ({ id, name, kind, avatarUrl, color, orgId }));
   return (
     <RetainedProvider><Shell homeDriveId={home?.id ?? null} initialDrives={initialDrives}>
+      <TimezoneSync userId={viewer.userId} />
       {children}
     </Shell></RetainedProvider>
   );

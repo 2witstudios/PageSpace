@@ -20,6 +20,7 @@ vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock('@/retained/lib/auth/auth-fetch', () => ({
   fetchWithAuth: vi.fn(),
   patch: vi.fn(),
+  put: vi.fn(),
 }));
 
 vi.mock('@/retained/hooks/useToastPreferences', () => ({
@@ -43,6 +44,7 @@ const ALL_TYPES = [
   'CONNECTION_ACCEPTED',
   'CONNECTION_REJECTED',
   'PRODUCT_UPDATE',
+  'AGENT_MESSAGE',
 ] as const;
 
 const respondWithEmailPrefs = (overrides: Partial<Record<(typeof ALL_TYPES)[number], boolean>> = {}) => {
@@ -114,14 +116,15 @@ describe('NotificationsSettingsPage (/account/notifications)', () => {
     });
   });
 
-  test('renders the twelve email switches in five named groups, each labelled Email: {label}', async () => {
+  test('renders the thirteen email switches in six named groups, each labelled Email: {label}', async () => {
     respondWithEmailPrefs();
     setPopupLevel('mentions');
     await renderPage();
-    const switches = screen.getAllByRole('switch');
-    expect(switches).toHaveLength(12);
+    const switches = screen.getAllByRole('switch').filter((element) => (element.getAttribute('aria-label') ?? '').startsWith('Email: '));
+    expect(switches).toHaveLength(13);
     for (const name of [
       'Email: New direct message',
+      'Email: Agent message',
       'Email: Added as collaborator',
       'Email: Page shared',
       'Email: Permissions updated',
@@ -136,7 +139,7 @@ describe('NotificationsSettingsPage (/account/notifications)', () => {
     ]) {
       expect(screen.getByRole('switch', { name })).toBeTruthy();
     }
-    for (const group of ['Direct messages', 'Collaboration', 'Workspaces', 'Connections', 'Product updates']) {
+    for (const group of ['Direct messages', 'Agent messages', 'Collaboration', 'Workspaces', 'Connections', 'Product updates']) {
       expect(screen.getByRole('heading', { level: 3, name: group })).toBeTruthy();
     }
   });

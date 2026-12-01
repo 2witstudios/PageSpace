@@ -19,6 +19,8 @@ export const TOAST_HIGH_SIGNAL_TYPES: ReadonlySet<NotificationType> = new Set([
   'NEW_DIRECT_MESSAGE',
   'TASK_ASSIGNED',
   'CONNECTION_REQUEST',
+  // SLP-2: an agent reached out to its owner on its own — it is addressed to you by definition.
+  'AGENT_MESSAGE',
 ]);
 
 export function isToastEligible(type: string, level: ToastNotificationLevel = 'all'): boolean {
