@@ -14,7 +14,7 @@ import { overflowRecoveryBudget, trimModelMessagesToBudget } from './context-ove
 import { withoutEmptyAssistantMessages } from './empty-assistant-messages';
 import { needsFinalReply, stepHasReplyText, type ReplyStep } from './final-reply';
 import { pipeUIMessageStreamStrippingStart } from './stream-pipe-utils';
-import { TURN_ERROR_MESSAGES, TURN_ERROR_PART_TYPE, type TurnErrorData } from '@/lib/ai/shared/turn-error';
+import { TURN_ERROR_PART_TYPE, turnErrorMessage, type TurnErrorData } from '@/lib/ai/shared/turn-error';
 
 /**
  * Hard cap on agent tool-loop steps per attempt. This single value carries a
@@ -60,9 +60,11 @@ export interface ContextOverflowRecovery {
   /**
    * Called once, on the first overflow, before the retry — the route schedules a compaction of
    * the conversation here, so the next turn starts from a summary instead of hitting it again.
-   * `reportedLimitTokens` is the limit the provider stated, when it stated one.
+   * `reportedLimitTokens` is the limit the provider stated, when it stated one. Returns whether a
+   * compaction actually started (a single long turn has nothing earlier to summarise), which
+   * decides whether the failure notice may tell the person to try again after it compacts.
    */
-  onOverflow?: (info: { reportedLimitTokens?: number }) => void;
+  onOverflow?: (info: { reportedLimitTokens?: number }) => boolean | void;
 }
 
 /** Minimal shape of a `streamText` result the retry shell consumes. */
@@ -286,6 +288,7 @@ export async function runAgentWithRetry(
   let callMessages = baseMessages;
   let callOptions: AgentCallOptions | undefined;
   let overflowRecoveryUsed = false;
+  let overflowCompactionStarted = false;
 
   // One envelope around all attempts; inner start/finish are suppressed below.
   safeWrite({ type: 'start' });
@@ -445,7 +448,7 @@ export async function runAgentWithRetry(
     });
     // Compaction now, not after the response: the person's next turn should not hit this again.
     try {
-      contextOverflow.onOverflow?.({ reportedLimitTokens });
+      overflowCompactionStarted = contextOverflow.onOverflow?.({ reportedLimitTokens }) === true;
     } catch (scheduleError) {
       logger.warn('runAgentWithRetry: scheduling compaction after an overflow failed', {
         error: scheduleError instanceof Error ? scheduleError.message : String(scheduleError),
@@ -607,9 +610,9 @@ export async function runAgentWithRetry(
   if (terminalReason === 'context-overflow') {
     // Specific and actionable, and in the reply itself: the part is persisted with the
     // message and rendered from its code (see turn-error.ts), unlike the error frame.
-    const data: TurnErrorData = { code: 'context-overflow' };
+    const data: TurnErrorData = { code: 'context-overflow', compacting: overflowCompactionStarted };
     safeWrite({ type: TURN_ERROR_PART_TYPE, data });
-    safeWrite({ type: 'error', errorText: TURN_ERROR_MESSAGES['context-overflow'] });
+    safeWrite({ type: 'error', errorText: turnErrorMessage(data) });
   } else if (finalOutcome === 'exhausted' || terminalReason === 'provider-error') {
     // Surface a non-network error whenever we give up without a usable result: any retry
     // exhaustion (provider-error / ambiguous / time-budget — these attempts produced no

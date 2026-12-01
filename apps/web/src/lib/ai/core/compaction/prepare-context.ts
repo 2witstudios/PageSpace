@@ -55,9 +55,10 @@ export interface PreparedContext {
    * so the person's next turn starts from a summary. Same spend target and key source as the
    * turn (ADR 0009). Runs at most once per turn, and makes a later scheduleCompaction() a
    * no-op, so one turn never pays for two compactions. Safe to call from inside the stream:
-   * it needs no request scope.
+   * it needs no request scope. Returns whether a compaction started — false when there is
+   * nothing before the active turn to summarise, or the caller is not eligible.
    */
-  scheduleOverflowCompaction: (info?: { reportedLimitTokens?: number }) => void;
+  scheduleOverflowCompaction: (info?: { reportedLimitTokens?: number }) => boolean;
 }
 
 export async function prepareConversationContext(
@@ -82,7 +83,7 @@ export async function prepareConversationContext(
 
   // Gate: non-admin users get exact legacy behavior
   if (!canUseCompaction(user)) {
-    return { messages, scheduleCompaction: noop, pendingCompaction: null, scheduleOverflowCompaction: noop };
+    return { messages, scheduleCompaction: noop, pendingCompaction: null, scheduleOverflowCompaction: () => false };
   }
 
   // Scoped read: a reused/colliding conversationId must never attach another
@@ -141,18 +142,19 @@ export async function prepareConversationContext(
   };
 
   const scheduleOverflowCompaction: PreparedContext['scheduleOverflowCompaction'] = (info) => {
-    if (compactionStarted) return;
+    if (compactionStarted) return false;
     const forced = buildModelContext({
       ...contextParams,
       forceHardCut: true,
       contextWindowOverride: info?.reportedLimitTokens,
     });
     const params = compactionParams(forced.compactionPlan);
-    if (!params) return;
+    if (!params) return false;
     compactionStarted = true;
     // runCompaction never throws: every failure is caught and logged inside it. The conversation
     // no longer fits, so the ordinary 60s gap between compactions does not hold this one back.
     void runCompaction({ ...params, bypassCooldown: true });
+    return true;
   };
 
   return { messages: contextMessages, scheduleCompaction, pendingCompaction, scheduleOverflowCompaction };

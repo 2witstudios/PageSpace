@@ -185,8 +185,9 @@ describe('prepareConversationContext — compaction after a context overflow (CH
     });
     expect(result.pendingCompaction, 'nothing is planned at turn start').toBeNull();
 
-    result.scheduleOverflowCompaction({ reportedLimitTokens: 1_000 });
+    const started = result.scheduleOverflowCompaction({ reportedLimitTokens: 1_000 });
 
+    expect(started, 'reports that a compaction started').toBe(true);
     expect(mockAfter, 'not deferred until the response ends').not.toHaveBeenCalled();
     expect(mockRun).toHaveBeenCalledTimes(1);
     const params = mockRun.mock.calls[0][0];
@@ -232,9 +233,7 @@ describe('prepareConversationContext — compaction after a context overflow (CH
     });
     const anonymous = await prepareConversationContext({ ...baseParams, messages: smallHistory(), user: null });
 
-    single.scheduleOverflowCompaction();
-    anonymous.scheduleOverflowCompaction();
-
+    expect([single.scheduleOverflowCompaction(), anonymous.scheduleOverflowCompaction()], 'reports that none started').toEqual([false, false]);
     expect(mockRun).not.toHaveBeenCalled();
   });
 });

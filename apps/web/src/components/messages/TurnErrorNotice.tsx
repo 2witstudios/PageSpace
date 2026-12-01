@@ -1,7 +1,7 @@
 'use client';
 
 import { AlertCircle } from 'lucide-react';
-import { TURN_ERROR_MESSAGES, turnErrorCode } from '@/lib/ai/shared/turn-error';
+import { parseTurnError, turnErrorMessage } from '@/lib/ai/shared/turn-error';
 
 /**
  * CHAT-7: the turn ended for a reason the person can act on — today, the conversation grew past
@@ -10,15 +10,15 @@ import { TURN_ERROR_MESSAGES, turnErrorCode } from '@/lib/ai/shared/turn-error';
  * nothing for an unknown code or a malformed payload (the part travels untyped).
  */
 export function TurnErrorNotice({ data }: { data: unknown }) {
-  const code = turnErrorCode(data);
-  if (code === null) return null;
+  const turnError = parseTurnError(data);
+  if (turnError === null) return null;
   return (
     <div
       data-testid="turn-error-notice"
       className="mt-1 inline-flex w-fit items-start gap-1.5 rounded-md border border-destructive/20 bg-destructive/10 px-2.5 py-1.5 text-xs text-destructive"
     >
       <AlertCircle size={13} aria-hidden="true" className="mt-px shrink-0" />
-      <span>{TURN_ERROR_MESSAGES[code]}</span>
+      <span>{turnErrorMessage(turnError)}</span>
     </div>
   );
 }

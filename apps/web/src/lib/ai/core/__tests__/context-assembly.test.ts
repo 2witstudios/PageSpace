@@ -455,3 +455,24 @@ describe('agentLoopPrepareStep — context overflow budget (CHAT-7)', () => {
     ).toEqual({ oldestStubbed: true, newestWhole: 'yyyyyyyyyy', firstRole: 'user' });
   });
 });
+
+describe('agentLoopPrepareStep — cache breakpoint B on a recovered call (CHAT-7)', () => {
+  const turn = () =>
+    [
+      { role: 'user', content: 'summary' },
+      { role: 'user', content: 'go' },
+      { role: 'assistant', content: [{ type: 'text', text: 'ok' }] },
+      { role: 'user', content: 'more' },
+    ] as Parameters<ReturnType<typeof agentLoopPrepareStep>>[0]['messages'];
+  const marked = (messages: Array<{ providerOptions?: unknown }>) => messages.map((m) => m.providerOptions !== undefined);
+
+  it('marks the stable boundary normally, and not when the call is cut to a budget', () => {
+    const normal = agentLoopPrepareStep(1)({ messages: turn() }).messages;
+    const recovered = agentLoopPrepareStep(1, { contextBudgetTokens: 100_000 })({ messages: turn() }).messages;
+    expect(
+      { normal: marked(normal), recovered: marked(recovered) },
+      'a cut can move what sits at the boundary index, so B is skipped there',
+    ).toEqual({ normal: [false, true, false, true], recovered: [false, false, false, true] });
+  });
+});
+

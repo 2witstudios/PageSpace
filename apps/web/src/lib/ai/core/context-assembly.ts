@@ -312,8 +312,11 @@ export function agentLoopPrepareStep(
   const { finishToolName, toolChoice, contextBudgetTokens } = replyOptions;
   const cut = (messages: ModelMessage[]) =>
     contextBudgetTokens === undefined ? messages : trimModelMessagesToBudget(messages, contextBudgetTokens);
+  // A cut can drop the messages ahead of the stable boundary, so whatever sits at its index on a
+  // recovered call is arbitrary: mark only breakpoint A there.
+  const boundary = contextBudgetTokens === undefined ? stableBoundaryIndex : 0;
   return ({ messages, steps }) => ({
-    messages: withCacheBreakpoints(cut(capStepToolPayloads(messages)), stableBoundaryIndex),
+    messages: withCacheBreakpoints(cut(capStepToolPayloads(messages)), boundary),
     // 3. forceReplyStep — after a finish call with no text, the next step may only
     //    answer in text, so the turn never ends without a reply (see final-reply.ts)
     ...(finishToolName && steps ? forceReplyStep(steps, finishToolName) : {}),

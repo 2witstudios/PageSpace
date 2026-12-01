@@ -19,7 +19,7 @@ vi.mock('@/lib/ai/core/compaction/prepare-context', () => ({ prepareConversation
 
 import { runAgentWithRetry, type AgentCallOptions, type AgentStreamResult } from '../run-agent-with-retry';
 import { agentLoopPrepareStep } from '../context-assembly';
-import { TURN_ERROR_MESSAGES, TURN_ERROR_PART_TYPE } from '@/lib/ai/shared/turn-error';
+import { TURN_ERROR_PART_TYPE, turnErrorMessage } from '@/lib/ai/shared/turn-error';
 
 /** The body Anthropic returns for a prompt over the window, as the SDK provider wraps it. */
 const anthropicOverflow = (limitTokens = 200_000) =>
@@ -77,7 +77,7 @@ const fakeResult = (a: FakeAttempt): AgentStreamResult =>
 
 const runScripted = (
   attempts: FakeAttempt[],
-  options: { baseMessages?: ModelMessage[]; recovery?: boolean; onOverflow?: (info: { reportedLimitTokens?: number }) => void } = {},
+  options: { baseMessages?: ModelMessage[]; recovery?: boolean; onOverflow?: (info: { reportedLimitTokens?: number }) => boolean | void } = {},
 ) => {
   const { writer, chunks } = makeWriter();
   const calls: Array<{ messages: ModelMessage[]; callOptions?: AgentCallOptions }> = [];
@@ -176,10 +176,25 @@ describe('runAgentWithRetry — context overflow before any content', () => {
         calls: 2,
         finalOutcome: 'terminal',
         terminalReason: 'context-overflow',
-        part: { type: TURN_ERROR_PART_TYPE, data: { code: 'context-overflow' } },
-        errorTexts: [TURN_ERROR_MESSAGES['context-overflow']],
+        part: { type: TURN_ERROR_PART_TYPE, data: { code: 'context-overflow', compacting: false } },
+        errorTexts: [turnErrorMessage({ code: 'context-overflow', compacting: false })],
         envelope: ['start', 'finish'],
       },
+    });
+  });
+
+  it('says to wait for compaction only when a compaction actually started', async () => {
+    const started = await runScripted([{ streamError: anthropicOverflow() }, { streamError: anthropicOverflow() }], { onOverflow: () => true });
+    const notStarted = await runScripted([{ streamError: anthropicOverflow() }, { streamError: anthropicOverflow() }], { onOverflow: () => false });
+    const partOf = (chunks: UIMessageChunk[]) => chunks.find((c) => c.type === TURN_ERROR_PART_TYPE);
+    assert({
+      given: 'a recovery that failed, once after compaction started and once when there was nothing to compact',
+      should: 'mark the part compacting only in the first case',
+      actual: [partOf(started.chunks), partOf(notStarted.chunks)],
+      expected: [
+        { type: TURN_ERROR_PART_TYPE, data: { code: 'context-overflow', compacting: true } },
+        { type: TURN_ERROR_PART_TYPE, data: { code: 'context-overflow', compacting: false } },
+      ],
     });
   });
 
@@ -419,7 +434,7 @@ describe('runAgentWithRetry — context overflow through streamText (real path)'
         part: chunks.some((c) => c.type === TURN_ERROR_PART_TYPE),
         errorTexts: chunks.flatMap((c) => (c.type === 'error' ? [c.errorText] : [])),
       },
-      expected: { terminalReason: 'context-overflow', part: true, errorTexts: [TURN_ERROR_MESSAGES['context-overflow']] },
+      expected: { terminalReason: 'context-overflow', part: true, errorTexts: [turnErrorMessage({ code: 'context-overflow', compacting: false })] },
     });
   });
 });
