@@ -110,15 +110,16 @@ const SPEC = path.join(repoRoot(), 'docs/2.0-architecture/agent-sessions.md');
  * forced step are EXTRACTED to `final-reply.ts` and the shared `agentLoopPrepareStep`; the
  * one new identical line is that module's import.
  *
- * 156 → 154 (chat turn contract, CHAT-2/3): both turns now read a resolved `TurnIntent`
+ * 156 → 155 (chat turn contract, CHAT-2/3): both turns now read a resolved `TurnIntent`
  * instead of the request's message array, and a regenerate is server-side. The @mention and
  * command-plan block both turns copied inline was EXTRACTED to `answered-message-prompts.ts`
  * (a regenerate needs it without the user-message save), and the regenerate read/supersede
  * and its refusals live once in `regenerate-turn.ts`. The new identical lines are those
- * modules' imports and calls, the intent destructure and the trimmed stream history; the
+ * modules' imports and calls, the intent destructure, the trimmed stream history, and the
+ * `else if (intent.kind === 'regenerate')` branch each turn must take on the intent; the
  * extraction removed more than they added.
  */
-const RECORDED_IDENTICAL_LINES = 154;
+const RECORDED_IDENTICAL_LINES = 155;
 
 /** Substantive lines: no blanks, no comments, trimmed. */
 const substantiveLines = (file: string): string[] =>
