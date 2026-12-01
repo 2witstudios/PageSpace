@@ -91,6 +91,7 @@ const BASE64_VALUE = /^[A-Za-z0-9+/_\-\r\n]*(?:=[\r\n]*){0,2}$/;
 
 const DATA_URL_PREFIX = 'data:';
 const BASE64_MARKER = ';base64,';
+const BASE64_MARKER_PATTERN = /;base64,/i;
 const MEDIA_TYPE = /^[a-z0-9.+-]{1,127}\/[a-z0-9.+-]{1,127}$/i;
 const DATA_URL_PARAM = /^[a-z0-9.+-]{1,127}=[^;,\s]{0,256}$/i;
 const MAX_DATA_URL_PARAMS = 16;
@@ -107,8 +108,11 @@ const MAX_DATA_URL_HEADER_CHARS = 255 + MAX_DATA_URL_PARAMS * (1 + 127 + 1 + 256
  */
 function isBase64DataUrl(value: string): boolean {
   // Case-insensitive like the scheme itself, over the header window only.
+  // `search` with a non-unicode /i folds ASCII alone, so the index it returns
+  // is an index into `value` (lowercasing a copy would not be: 'İ' becomes two
+  // characters and shifts every position after it).
   const window = value.slice(0, DATA_URL_PREFIX.length + MAX_DATA_URL_HEADER_CHARS + BASE64_MARKER.length);
-  const marker = window.toLowerCase().indexOf(BASE64_MARKER, DATA_URL_PREFIX.length);
+  const marker = window.search(BASE64_MARKER_PATTERN);
   if (marker < 0 || marker - DATA_URL_PREFIX.length > MAX_DATA_URL_HEADER_CHARS) return false;
   const [type, ...params] = value.slice(DATA_URL_PREFIX.length, marker).split(';');
   if (!MEDIA_TYPE.test(type) || params.length > MAX_DATA_URL_PARAMS) return false;

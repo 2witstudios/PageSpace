@@ -404,6 +404,11 @@ describe('capToolOutput', () => {
       expect(capToolOutput(output, 200)).toBe(output);
     });
 
+    it('finds the base64 marker at the right place when a header holds İ (lowercases to 2 chars)', () => {
+      const output = { url: `data:image/png;name=İstanbul.png;base64,${'QUJD'.repeat(50_000)}` };
+      expect(capToolOutput(output, 200)).toBe(output);
+    });
+
     it('treats a data URL with more than 16 header params as text', () => {
       const output = { url: `data:image/png${';a=b'.repeat(17)};base64,${'QUJD'.repeat(50_000)}` };
       expect((capToolOutput(output, 2_000) as typeof output).url).toContain('[truncated:');
