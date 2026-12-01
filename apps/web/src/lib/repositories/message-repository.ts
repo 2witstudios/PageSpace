@@ -654,6 +654,32 @@ function emitMaterialized(
 }
 
 /**
+ * The delete events for one tombstoned message: the legacy `chat:message_deleted` (page room or
+ * the owner's global channel) and the authoritative rev-carrying `conversation:message_deleted`.
+ * Awaitable so a caller emitting several can keep them in rev order; callers run it after commit,
+ * best-effort.
+ */
+async function emitMessageDeleted(args: {
+  messageId: string;
+  conversationId: string;
+  row: BumpedConversationRow | null;
+  scope: ConversationEmitContext['scope'];
+  legacyChannelId: string;
+  triggeredBy: TriggeredBy;
+}): Promise<void> {
+  await broadcastAiMessageDeleted({
+    messageId: args.messageId,
+    pageId: args.legacyChannelId,
+    conversationId: args.conversationId,
+    triggeredBy: args.triggeredBy,
+  });
+  const ctx = contextForMutation(args.row, args.conversationId, args.scope, args.triggeredBy);
+  await conversationEvents.messageDeleted(ctx, args.messageId, args.row?.lastMessageAt ?? null, {
+    skipDirectory: args.row === null,
+  });
+}
+
+/**
  * Content-blocklist screen for a message about to be saved — run BEFORE the save
  * transaction opens (it reads on the shared pool) and before any attachment
  * bytes are written.
@@ -1090,16 +1116,14 @@ export const messageRepository = {
     );
     if (outcome === 'no_match') return warnNoMatch('softDeletePageMessage', args);
 
-    void (async () => {
-      await broadcastAiMessageDeleted({
-        messageId: args.messageId,
-        pageId: args.pageId,
-        conversationId: args.conversationId,
-        triggeredBy: args.legacyTriggeredBy,
-      });
-      const ctx = contextForMutation(row, args.conversationId, { kind: 'page', pageId: args.pageId }, args.legacyTriggeredBy);
-      await conversationEvents.messageDeleted(ctx, args.messageId, row?.lastMessageAt ?? null, { skipDirectory: row === null });
-    })().catch((error) => {
+    emitMessageDeleted({
+      messageId: args.messageId,
+      conversationId: args.conversationId,
+      row,
+      scope: { kind: 'page', pageId: args.pageId },
+      legacyChannelId: args.pageId,
+      triggeredBy: args.legacyTriggeredBy,
+    }).catch((error) => {
       loggers.api.error('messageRepository: delete broadcast failed', error as Error, {
         messageId: args.messageId,
       });
@@ -1186,21 +1210,14 @@ export const messageRepository = {
     );
     if (outcome === 'no_match') return warnNoMatch('softDeleteGlobalMessage', args);
 
-    void (async () => {
-      await broadcastAiMessageDeleted({
-        messageId: args.messageId,
-        pageId: globalChannelId(args.ownerUserId),
-        conversationId: args.conversationId,
-        triggeredBy: args.legacyTriggeredBy,
-      });
-      const ctx = contextForMutation(
-        row,
-        args.conversationId,
-        { kind: 'global', ownerId: args.ownerUserId },
-        args.legacyTriggeredBy,
-      );
-      await conversationEvents.messageDeleted(ctx, args.messageId, row?.lastMessageAt ?? null, { skipDirectory: row === null });
-    })().catch((error) => {
+    emitMessageDeleted({
+      messageId: args.messageId,
+      conversationId: args.conversationId,
+      row,
+      scope: { kind: 'global', ownerId: args.ownerUserId },
+      legacyChannelId: globalChannelId(args.ownerUserId),
+      triggeredBy: args.legacyTriggeredBy,
+    }).catch((error) => {
       loggers.api.error('messageRepository: global delete broadcast failed', error as Error, {
         messageId: args.messageId,
       });
@@ -1292,7 +1309,7 @@ export const messageRepository = {
     legacyChannelId: string;
     triggeredBy: TriggeredBy;
   }): Promise<
-    | { outcome: 'superseded'; supersededIds: string[]; userMessage: UnifiedMessageRow }
+    | { outcome: 'superseded'; supersededIds: string[] }
     | { outcome: 'user_message_not_found' }
     | { outcome: 'not_latest_user_message' }
   > {
@@ -1307,7 +1324,7 @@ export const messageRepository = {
       if (conversation && !conversation.isActive) throw new ConversationHistoryDeletedError();
 
       const [userMessage] = await tx
-        .select(unifiedColumns)
+        .select({ id: messages.id, createdAt: messages.createdAt })
         .from(messages)
         .where(and(
           eq(messages.id, args.userMessageId),
@@ -1338,22 +1355,23 @@ export const messageRepository = {
         );
         if (outcome === 'written') superseded.push({ id: reply.id, row });
       }
-      return { outcome: 'superseded' as const, superseded, userMessage };
+      return { outcome: 'superseded' as const, superseded };
     });
 
     if (written.outcome !== 'superseded') return written;
 
     if (written.superseded.length > 0) {
       void (async () => {
+        // In order, so each event's rev arrives after the previous one's.
         for (const { id, row } of written.superseded) {
-          await broadcastAiMessageDeleted({
+          await emitMessageDeleted({
             messageId: id,
-            pageId: args.legacyChannelId,
             conversationId: args.conversationId,
+            row,
+            scope: args.scope,
+            legacyChannelId: args.legacyChannelId,
             triggeredBy: args.triggeredBy,
           });
-          const ctx = contextForMutation(row, args.conversationId, args.scope, args.triggeredBy);
-          await conversationEvents.messageDeleted(ctx, id, row?.lastMessageAt ?? null, { skipDirectory: row === null });
         }
       })().catch((error) => {
         loggers.api.error('messageRepository: regenerate supersede broadcast failed', error as Error, {
@@ -1362,11 +1380,7 @@ export const messageRepository = {
       });
     }
 
-    return {
-      outcome: 'superseded',
-      supersededIds: written.superseded.map(({ id }) => id),
-      userMessage: written.userMessage,
-    };
+    return { outcome: 'superseded', supersededIds: written.superseded.map(({ id }) => id) };
   },
 
   /**

@@ -13,12 +13,7 @@ import { NextResponse } from 'next/server';
 import type { UIMessage } from 'ai';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { messageRepository, type UnifiedMessageRow } from '@/lib/repositories/message-repository';
-import type { TurnIntent } from './turn-request';
 import { userMessageSaveRefusal } from './user-message-save-refusal';
-
-/** The NEW user message a turn carries. Only a `user_message` turn has one. */
-export const newUserMessageOf = (intent: TurnIntent): UIMessage | undefined =>
-  intent.kind === 'user_message' ? intent.message : undefined;
 
 /**
  * The stored user message a regenerate re-answers, from a conversation the caller has ALREADY

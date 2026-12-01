@@ -104,8 +104,8 @@ export interface ChatSessionSendOptions {
 }
 
 export interface ChatSessionRegenerateOptions extends ChatSessionSendOptions {
-  /** The user message to re-answer. Defaults to the conversation's last user message. */
-  userMessageId?: string;
+  /** The user message to re-answer — Retry plans it from the rendered list. */
+  userMessageId: string;
 }
 
 export interface UseChatSessionOptions {
@@ -161,10 +161,9 @@ export interface UseChatSessionResult {
   ) => Promise<void>;
   /**
    * Re-answer a user message — the server supersedes its replies and generates afresh. Same
-   * admission semantics as `sendMessage`. Rejects without sending when there is nothing to
-   * regenerate.
+   * admission semantics as `sendMessage`.
    */
-  regenerate: (conversationId: string, options?: ChatSessionRegenerateOptions) => Promise<void>;
+  regenerate: (conversationId: string, options: ChatSessionRegenerateOptions) => Promise<void>;
   /**
    * Record a client-side tool result and, when the turn is answerable, resume automatically.
    *
@@ -411,16 +410,10 @@ export const useChatSession = ({
   );
 
   const regenerate = useCallback(
-    async (targetConversationId: string, options?: ChatSessionRegenerateOptions): Promise<void> => {
+    async (targetConversationId: string, options: ChatSessionRegenerateOptions): Promise<void> => {
       // The server supersedes the old replies and regenerates from the database (CHAT-3); the
-      // request names only WHICH message to re-answer. The base IS the settled store view, so
-      // that message resolves after a reload too.
-      const request = regenerateTurnRequest(
-        getBaseMessagesRef.current(targetConversationId),
-        options?.userMessageId,
-      );
-      if (!request) throw new Error('Nothing to regenerate: this conversation has no user message.');
-      await dispatch(targetConversationId, { ...(options?.body ?? {}) }, request);
+      // request names only WHICH message to re-answer.
+      await dispatch(targetConversationId, { ...(options.body ?? {}) }, regenerateTurnRequest(options.userMessageId));
     },
     [dispatch],
   );

@@ -538,31 +538,6 @@ const GlobalAssistantView: React.FC = () => {
   effectiveIsStreamingRef.current = effectiveIsStreaming;
 
 
-  // The send-body builder is declared further down (it closes over state assembled below); Retry
-  // reads it at CLICK time through this ref, so a retry carries exactly what a send would.
-  const buildRequestBodyRef = useRef<() => Record<string, unknown>>(() => ({}));
-  const buildRetryBody = useCallback(() => buildRequestBodyRef.current(), []);
-
-  const { handleEdit, handleDelete, handleRetry } = useCacheMessageActions({
-    agentId: selectedAgent?.id || null,
-    conversationId: currentConversationId,
-    renderedMessages,
-    // Adapts the shell's explicit-conversation `regenerate` to the action hook's
-    // conversation-less one. Binding the id HERE is what makes a Retry unambiguous — it used
-    // to be inferred inside a shared `Chat` from whatever the surface had last touched, which
-    // is how a Retry could re-send another conversation's trail under this one's body.
-    regenerate: (opts?: { body?: Record<string, unknown>; userMessageId?: string }) => {
-      if (!currentConversationId) return;
-      void regenerate(currentConversationId, opts);
-    },
-    // A Retry is a regenerate TURN with the send's own body (CHAT-3): same model and toggles.
-    buildBody: buildRetryBody,
-    // Retry inherits send's optimistic path — see useCacheMessageActions.
-    wrapSend,
-    // …and its release: a retry that declines to dispatch would otherwise leave the pendingSend
-    // it registered standing.
-    releasePendingSend,
-  });
 
   // Display ids come from the RENDERED list (affordance placement + streaming
   // animation are display concerns; the actions above use the settled set).
@@ -771,7 +746,24 @@ const GlobalAssistantView: React.FC = () => {
     currentModel,
     mcpToolSchemas,
   ]);
-  buildRequestBodyRef.current = buildRequestBody;
+
+  const { handleEdit, handleDelete, handleRetry } = useCacheMessageActions({
+    agentId: selectedAgent?.id || null,
+    conversationId: currentConversationId,
+    renderedMessages,
+    // Adapts the shell's explicit-conversation `regenerate` to the action hook's
+    // conversation-less one. Binding the id HERE is what makes a Retry unambiguous — it used
+    // to be inferred inside a shared `Chat` from whatever the surface had last touched, which
+    // is how a Retry could re-send another conversation's trail under this one's body.
+    regenerate: (opts: { body: Record<string, unknown>; userMessageId: string }) => {
+      if (!currentConversationId) return;
+      void regenerate(currentConversationId, opts);
+    },
+    // A Retry is a regenerate TURN with the send's own body (CHAT-3): same model and toggles.
+    buildBody: buildRequestBody,
+    // Retry inherits send's optimistic path — see useCacheMessageActions.
+    wrapSend,
+  });
 
   /**
    * The one text send path, shared by the composer and the DRAIN (issue

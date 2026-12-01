@@ -1,5 +1,6 @@
 import type { UIMessage } from 'ai';
 import { ASK_USER_TOOL_NAME } from '@/retained/lib/ai/tools/ask-user-tools';
+import { extractClientAskUserResults, type ClientAskUserResult } from '@/retained/lib/ai/shared/ask-user-client';
 
 /**
  * THE TURN A CHAT REQUEST NAMES — the client half of the turn contract (CHAT-1).
@@ -17,9 +18,11 @@ import { ASK_USER_TOOL_NAME } from '@/retained/lib/ai/tools/ask-user-tools';
  *
  * A new message and an ask_user answer also carry `messages: [<one message>]` — the element an
  * OLD server pod reads (its last-message rule), so a rolling deploy can route a new tab's POST to
- * an old pod and still work. A new server ignores it when `turn` is present. It is one message, so
- * it does not grow either; for an ask_user answer it is stripped to the answered pausing parts,
- * because one autonomous turn is ONE assistant row and can itself carry megabytes of tool output.
+ * an old pod and still work. It is one message, so it does not grow either. A new message travels
+ * ONLY there (`turn` names the kind, the server reads the message from `messages`): its inline
+ * base64 attachments serialized twice would halve the room under the 32MB limit. For an ask_user
+ * answer the copy is stripped to the answered pausing parts, because one autonomous turn is ONE
+ * assistant row and can itself carry megabytes of tool output.
  *
  * A REGENERATE carries none, and fails closed on an old pod. An old pod would read a copy of the
  * user message as a NEW send: it never supersedes replies (the client used to DELETE them first),
@@ -27,50 +30,39 @@ import { ASK_USER_TOOL_NAME } from '@/retained/lib/ai/tools/ask-user-tools';
  * stay on screen. With nothing to read, the old pod answers 400 and the user can retry once the
  * deploy finishes — loud for minutes rather than silently wrong.
  */
+/**
+ * The turn as it goes on the wire. Differs from the server's `TurnIntent` in one place: a new
+ * message is not repeated inside `turn` (see the module docblock).
+ */
 export type ChatTurn =
-  | { kind: 'user_message'; message: UIMessage }
-  | { kind: 'tool_answer'; assistantMessageId: string; results: { toolCallId: string; output: unknown }[] }
+  | { kind: 'user_message' }
+  | { kind: 'tool_answer'; assistantMessageId: string; results: ClientAskUserResult[] }
   | { kind: 'regenerate'; userMessageId: string };
 
 export interface ChatTurnRequest {
   turn: ChatTurn;
-  /** Deploy-window compatibility: what an old server reads. Never more than one; none for a regenerate. */
+  /** The message a new turn carries, doubling as what an old server reads. None for a regenerate. */
   messages: UIMessage[];
 }
 
 export const userMessageTurnRequest = (message: UIMessage): ChatTurnRequest => ({
-  turn: { kind: 'user_message', message },
+  turn: { kind: 'user_message' },
   messages: [message],
 });
 
-/**
- * Re-answer a user message. Names `userMessageId` when the caller knows it (Retry plans it from
- * the rendered list), otherwise the conversation's last user message. Null when there is no user
- * message to regenerate from. Carries no deploy-window copy — see the module docblock.
- */
-export const regenerateTurnRequest = (
-  base: UIMessage[],
-  userMessageId?: string,
-): ChatTurnRequest | null => {
-  const id = userMessageId ?? [...base].reverse().find((message) => message.role === 'user')?.id;
-  if (!id) return null;
-  return { turn: { kind: 'regenerate', userMessageId: id }, messages: [] };
-};
+/** Re-answer a user message. Carries no deploy-window copy — see the module docblock. */
+export const regenerateTurnRequest = (userMessageId: string): ChatTurnRequest => ({
+  turn: { kind: 'regenerate', userMessageId },
+  messages: [],
+});
 
 /**
  * Resume a paused assistant message with its answered ask_user parts.
  * Takes the message AFTER the local answers were applied to it.
  */
-export const toolAnswerTurnRequest = (answered: UIMessage): ChatTurnRequest => {
-  const pausing = answered.parts.filter((part) => part.type === `tool-${ASK_USER_TOOL_NAME}`);
-  const results = pausing.flatMap((part) => {
-    const { toolCallId, state, output } = part as { toolCallId?: unknown; state?: unknown; output?: unknown };
-    return typeof toolCallId === 'string' && state === 'output-available' && output !== undefined
-      ? [{ toolCallId, output }]
-      : [];
-  });
-  return {
-    turn: { kind: 'tool_answer', assistantMessageId: answered.id, results },
-    messages: [{ id: answered.id, role: 'assistant', parts: pausing } as UIMessage],
-  };
-};
+export const toolAnswerTurnRequest = (answered: UIMessage): ChatTurnRequest => ({
+  turn: { kind: 'tool_answer', assistantMessageId: answered.id, results: extractClientAskUserResults(answered) },
+  messages: [
+    { id: answered.id, role: 'assistant', parts: answered.parts.filter((part) => part.type === `tool-${ASK_USER_TOOL_NAME}`) } as UIMessage,
+  ],
+});

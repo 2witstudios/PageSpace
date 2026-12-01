@@ -222,7 +222,7 @@ describe('CHAT-9 — a conversation dead in production accepts a follow-up', () 
     const before = await activeRows();
     const previousReply = before.at(-1)!;
     const followUpId = before.at(-2)!.id;
-    const request = regenerateTurnRequest(world.history, followUpId)!;
+    const request = regenerateTurnRequest(followUpId);
     const body = { ...settings(), ...request };
     expect(JSON.stringify(body).length).toBeLessThan(CHAT_MAX_BODY_BYTES);
     expect(body.turn).toEqual({ kind: 'regenerate', userMessageId: followUpId });

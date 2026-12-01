@@ -42,6 +42,26 @@ describe('resolveTurnIntent — the `turn` field', () => {
     });
   });
 
+  it('given a user_message turn that leaves the message to messages[], should resolve the one message the body carries', () => {
+    // What the client sends: the message travels ONCE, in the array an old server pod also reads,
+    // so an attachment-heavy message is not serialized twice into the body.
+    const resolved = resolveTurnIntent({ turn: { kind: 'user_message' }, messages: [userMessage('u9', 'hi')] });
+
+    expect(resolved).toEqual({
+      ok: true,
+      source: 'turn',
+      intent: { kind: 'user_message', message: userMessage('u9', 'hi') },
+    });
+  });
+
+  it.each([
+    ['no messages at all', {}],
+    ['an assistant message', { messages: [pausedAssistant()] }],
+    ['an empty array', { messages: [] }],
+  ])('given a message-less user_message turn with %s, should refuse it', (_label, rest) => {
+    expect(resolveTurnIntent({ turn: { kind: 'user_message' }, ...rest }).ok).toBe(false);
+  });
+
   it('given a tool_answer turn, should resolve the paused message id and the answers', () => {
     const resolved = resolveTurnIntent({
       turn: { kind: 'tool_answer', assistantMessageId: 'a1', results: [{ toolCallId: 'call-1', output: { answer: 'B' } }] },

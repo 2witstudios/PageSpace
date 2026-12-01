@@ -25,3 +25,9 @@ export const CHAT_MAX_BODY_BYTES = 32 * 1024 * 1024;
  * remove attachments" and keeps the composer's draft.
  */
 export const CHAT_BODY_TOO_LARGE_CODE = 'chat_body_too_large';
+
+/** The 413 body both the chat entry and the agent-dispatch hop answer. */
+export const CHAT_BODY_TOO_LARGE_BODY = {
+  error: `Request body too large (max ${CHAT_MAX_BODY_BYTES / (1024 * 1024)}MB)`,
+  code: CHAT_BODY_TOO_LARGE_CODE,
+} as const;

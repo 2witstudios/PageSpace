@@ -89,7 +89,7 @@
  *   - `runPageChatTurn` is ~2,500 lines in ONE function; `runGlobalChatTurn`
  *     ~1,550. Both interleave decision and effect throughout, so neither has an
  *     extractable core that can be unit-tested without a DB and a provider.
- *   - 155 substantive lines of 40+ characters are byte-identical between them
+ *   - 151 substantive lines of 40+ characters are byte-identical between them
  *     (of 1,528 and 960 respectively). Measured, not estimated — strip comments
  *     and blanks, compare the sets.
  *   - The longest identical runs are NOT scattered. They cluster at
@@ -131,8 +131,9 @@ import { AIMonitoring } from '@pagespace/lib/monitoring/ai-monitoring';
 import { runPageChatTurn } from './page-chat-turn';
 import { runGlobalChatTurn } from './global-chat-turn';
 import { createTurnTimer, endTurnAfter, type TurnTimer } from '@/lib/ai/core/turn-timing';
-import { CHAT_BODY_TOO_LARGE_CODE, CHAT_MAX_BODY_BYTES } from './chat-body-limit';
-import { resolveTurnIntent, type TurnIntent } from './turn-request';
+import { CHAT_BODY_TOO_LARGE_BODY, CHAT_MAX_BODY_BYTES } from './chat-body-limit';
+import { readBytesWithCap } from '@/lib/http/read-body-with-cap';
+import { resolveTurnIntent } from './turn-request';
 
 /**
  * Which public URL the turn arrived on. It decides the AUTH OPTIONS and the
@@ -157,14 +158,7 @@ const GLOBAL_AUTH = { allow: ['session'] as const, requireCSRF: true };
  */
 const TRUNCATION_MARGIN_BYTES = 1024 * 1024;
 
-const bodyTooLarge = (): NextResponse =>
-  NextResponse.json(
-    {
-      error: `Request body too large (max ${CHAT_MAX_BODY_BYTES / (1024 * 1024)}MB)`,
-      code: CHAT_BODY_TOO_LARGE_CODE,
-    },
-    { status: 413 },
-  );
+const bodyTooLarge = (): NextResponse => NextResponse.json(CHAT_BODY_TOO_LARGE_BODY, { status: 413 });
 
 /**
  * Whether an unparseable body is one that arrived CUT SHORT rather than one that was malformed
@@ -274,10 +268,14 @@ async function authenticateAndDispatch(
   //    Any OTHER unparseable body keeps the response it always had: each route's outer catch
   //    answered 500 with this exact message, and the page route also wrote a `success:false`
   //    usage row (below) — preserved, so nothing that watches those signals sees a change.
+  //
+  //    Read against the limit, so a sender with no (or a lying) `content-length` cannot make
+  //    the route buffer past it: going over is refused the moment it happens.
   let body: Record<string, unknown>;
   let receivedBytes = 0;
   try {
-    const raw = new Uint8Array(await request.arrayBuffer());
+    const raw = await readBytesWithCap(request, CHAT_MAX_BODY_BYTES);
+    if (raw === null) return bodyTooLarge();
     receivedBytes = raw.byteLength;
     body = JSON.parse(new TextDecoder().decode(raw)) as Record<string, unknown>;
   } catch (error) {
@@ -392,7 +390,7 @@ async function selectAndRunTurn({
     (isPageSurface ? loggers.ai : loggers.api).warn('Chat turn refused: invalid turn', { reason: resolved.error });
     return NextResponse.json({ error: 'invalid turn', details: resolved.error }, { status: 400 });
   }
-  const intent: TurnIntent = resolved.intent;
+  const { intent } = resolved;
   timer.annotate({ turnKind: intent.kind, turnSource: resolved.source });
 
   if (!isPageSurface) {

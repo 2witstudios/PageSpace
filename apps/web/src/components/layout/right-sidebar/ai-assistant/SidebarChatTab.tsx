@@ -441,30 +441,6 @@ const SidebarChatTab: React.FC = () => {
   displayIsStreamingRef.current = displayIsStreaming;
 
 
-  // The send-body builder is declared further down; Retry reads it at CLICK time through this
-  // ref, so a retry carries exactly what a send would (CHAT-3).
-  const buildRetryBodyRef = useRef<() => Record<string, unknown>>(() => ({}));
-  const buildRetryBody = useCallback(() => buildRetryBodyRef.current(), []);
-
-  const { handleEdit, handleDelete, handleRetry } = useCacheMessageActions({
-    agentId: selectedAgent?.id || null,
-    conversationId: currentConversationId,
-    renderedMessages,
-    // Adapts the shell's explicit-conversation `regenerate` to the action hook's
-    // conversation-less one. Binding the id HERE is what makes a Retry unambiguous.
-    regenerate: (opts?: { body?: Record<string, unknown>; userMessageId?: string }) => {
-      if (!currentConversationId) return;
-      void regenerate(currentConversationId, opts);
-    },
-    // A Retry is a regenerate TURN with the send's own body (CHAT-3): same model and toggles.
-    buildBody: buildRetryBody,
-    // Retry inherits send's optimistic path — the SAME wrapSend a send uses, so the composer
-    // locks and offers Stop from the click.
-    wrapSend,
-    // …and its release: a retry that declines to dispatch would otherwise leave the pendingSend
-    // it registered standing.
-    releasePendingSend,
-  });
 
   // Display ids come from the RENDERED list (affordance placement + streaming
   // animation are display concerns; the actions above use the settled set).
@@ -687,7 +663,30 @@ const SidebarChatTab: React.FC = () => {
     currentProvider,
     currentModel,
   ]);
-  buildRetryBodyRef.current = () => buildSidebarChatRequestBody(buildFreshContextRef(), !writeMode);
+
+  // The body a send from the composer carries right now — shared by the ask_user answer and Retry,
+  // so neither can drift from a real send.
+  const buildSendBody = useCallback(
+    () => buildSidebarChatRequestBody(buildFreshContextRef(), !writeMode),
+    [buildSidebarChatRequestBody, buildFreshContextRef, writeMode],
+  );
+
+  const { handleEdit, handleDelete, handleRetry } = useCacheMessageActions({
+    agentId: selectedAgent?.id || null,
+    conversationId: currentConversationId,
+    renderedMessages,
+    // Adapts the shell's explicit-conversation `regenerate` to the action hook's
+    // conversation-less one. Binding the id HERE is what makes a Retry unambiguous.
+    regenerate: (opts: { body: Record<string, unknown>; userMessageId: string }) => {
+      if (!currentConversationId) return;
+      void regenerate(currentConversationId, opts);
+    },
+    // A Retry is a regenerate TURN with the send's own body (CHAT-3): same model and toggles.
+    buildBody: buildSendBody,
+    // Retry inherits send's optimistic path — the SAME wrapSend a send uses, so the composer
+    // locks and offers Stop from the click.
+    wrapSend,
+  });
 
   /**
    * The one send path for the mode on screen, shared by the composer and the
@@ -805,10 +804,7 @@ const SidebarChatTab: React.FC = () => {
     addToolResult,
     wrapSend,
     releasePendingSend,
-    buildBody: useCallback(
-      () => buildSidebarChatRequestBody(buildFreshContextRef(), !writeMode),
-      [buildSidebarChatRequestBody, buildFreshContextRef, writeMode],
-    ),
+    buildBody: buildSendBody,
   });
 
   // NO heldStreamMsgIdRef (PR 5A): the stream's assistant messageId was latched here on the

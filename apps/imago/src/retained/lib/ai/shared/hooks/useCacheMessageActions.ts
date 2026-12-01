@@ -26,7 +26,7 @@
  * own-tab filter — so this tab's cache drops them the same way every other
  * subscriber's does.
  */
-import { useCallback, useMemo, useRef } from 'react';
+import { useCallback, useMemo } from 'react';
 import type { UIMessage } from 'ai';
 import { useMessageActions } from './useMessageActions';
 import { conversationMessagesActions } from '@/retained/hooks/conversationMessagesActions';
@@ -41,7 +41,7 @@ export interface UseCacheMessageActionsOptions {
   conversationId: string | null;
   /** The full rendered list (selectRenderedMessages output, mode included). */
   renderedMessages: RenderedMessage[];
-  regenerate: (options?: { body?: Record<string, unknown>; userMessageId?: string }) => void;
+  regenerate: (options: { body: Record<string, unknown>; userMessageId: string }) => void;
   /**
    * The surface's per-request body builder — the SAME one its send uses — so a Retry runs on
    * the send's model and toggles rather than on bare `{ chatId, conversationId }` (CHAT-3).
@@ -64,14 +64,6 @@ export interface UseCacheMessageActionsOptions {
    * handleRetry.
    */
   wrapSend: <T>(sendFn: () => T) => T | undefined;
-  /**
-   * The surface's `useSendHandoff.releasePendingSend` — the SAME one its send uses.
-   *
-   * Required because a retry can decline to dispatch after registering. That return path moves
-   * none of the handoff effect's dependencies, and the composer renders only Stop while a
-   * pendingSend stands — so without this the conversation would sit locked until unmount.
-   */
-  releasePendingSend: () => void;
 }
 
 /**
@@ -108,18 +100,11 @@ export function useCacheMessageActions({
   regenerate,
   buildBody,
   wrapSend,
-  releasePendingSend,
 }: UseCacheMessageActionsOptions): UseCacheMessageActionsResult {
   const stableMessages = useMemo(
     () => renderedMessages.filter((r) => r.mode !== 'streaming').map((r) => r.message),
     [renderedMessages],
   );
-
-  // The LIVE conversation, for reads that happen after an await — where the closure's captured
-  // `conversationId` is a snapshot of the retry, not of what is on screen now. See handleRetry's
-  // release.
-  const conversationIdRef = useRef(conversationId);
-  conversationIdRef.current = conversationId;
 
   const {
     handleEdit: handleEditBase,
@@ -187,22 +172,11 @@ export function useCacheMessageActions({
     // on screen until the server's `conversation:message_deleted` events remove them — moments
     // later, once the turn has superseded them — rather than vanishing locally on a claim the
     // server might not honour.
-    const outcome = await wrapSend(() => handleRetryBase(lastUserMessage.id));
-
-    // `undefined` means `wrapSend` had no conversation to register under, so it never called its
-    // argument and there is nothing here to undo.
-    if (!outcome || outcome.dispatched) return;
-
-    // Nothing else will clear the pendingSend on a declined retry: the handoff effect is keyed on
-    // state it never moved, so the composer would show Stop until unmount.
     //
-    // Scoped to the conversation this retry was for. `releasePendingSend` names whatever
-    // conversation it was BUILT for but guards on a ref shared across renders, so the stale copy
-    // this closure holds would happily release a send belonging to the conversation the user has
-    // since switched to. If the surface has moved on, `useSendHandoff`'s own conversation-change
-    // cleanup already released ours and there is nothing here to do.
-    if (conversationIdRef.current === conversationId) releasePendingSend();
-  }, [renderedMessages, handleRetryBase, conversationId, wrapSend, releasePendingSend]);
+    // It always dispatches once registered: `wrapSend` calls it only for a conversation, and the
+    // regenerate is an immediate POST — there is no decline path to release a pendingSend for.
+    wrapSend(() => handleRetryBase(lastUserMessage.id));
+  }, [renderedMessages, handleRetryBase, conversationId, wrapSend]);
 
   return { handleEdit, handleDelete, handleRetry, stableMessages };
 }

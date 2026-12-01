@@ -13,7 +13,7 @@
  *
  * The fix is to name the turn rather than ship the transcript:
  *
- *   turn: { kind: 'user_message', message }                                — a new message
+ *   turn: { kind: 'user_message' } + messages: [message]                    — a new message
  *   turn: { kind: 'tool_answer', assistantMessageId, results: [{ toolCallId, output }] }
  *                                                                          — ask_user answers
  *   turn: { kind: 'regenerate', userMessageId }                            — re-answer a message
@@ -38,7 +38,8 @@
 
 import { z } from 'zod';
 import type { UIMessage } from 'ai';
-import { extractClientAskUserResults, type ClientAskUserResult } from '@/lib/ai/core/ask-user-resume';
+import { extractClientAskUserResults, type ClientAskUserResult } from '@/lib/ai/shared/ask-user-client';
+import { SAFE_ID_PATTERN } from '@/lib/ai/streams/resolveMessageId';
 
 /** What a chat turn is, whichever wire shape named it. The strategies read this and nothing else. */
 export type TurnIntent =
@@ -50,12 +51,16 @@ export type TurnIntentResolution =
   | { ok: true; intent: TurnIntent; source: 'turn' | 'legacy' }
   | { ok: false; error: string };
 
+/** The NEW user message a turn carries. Only a `user_message` turn has one. */
+export const newUserMessageOf = (intent: TurnIntent): UIMessage | undefined =>
+  intent.kind === 'user_message' ? intent.message : undefined;
+
 /**
  * A persisted message id as the server will look it up. Same shape `resolveMessageId` accepts
  * for a client-minted id — bounded, URL-path safe — because these ids name rows the server
  * reads and writes, never ones it mints.
  */
-const messageIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/, 'invalid message id');
+const messageIdSchema = z.string().regex(SAFE_ID_PATTERN, 'invalid message id');
 
 /**
  * A user message as the strategies consume it: `parts` is what `extractMessageContent`, the
@@ -75,7 +80,10 @@ const toolAnswerResultSchema = z
   .transform(({ toolCallId, output }): ClientAskUserResult => ({ toolCallId, output }));
 
 const turnSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('user_message'), message: userMessageSchema }),
+  // `message` may be left to `messages[last]`: the client sends it there ONCE, in the array an
+  // old server pod also reads, rather than twice — inline base64 attachments would otherwise
+  // double the body and halve the room under the 32MB limit.
+  z.object({ kind: z.literal('user_message'), message: userMessageSchema.optional() }),
   z.object({
     kind: z.literal('tool_answer'),
     assistantMessageId: messageIdSchema,
@@ -112,18 +120,13 @@ export function resolveTurnIntent(body: unknown): TurnIntentResolution {
     const parsedTurn = turnSchema.safeParse(turn);
     if (!parsedTurn.success) return { ok: false, error: `turn: ${describe(parsedTurn.error)}` };
     const value = parsedTurn.data;
-    switch (value.kind) {
-      case 'user_message':
-        return { ok: true, source: 'turn', intent: { kind: 'user_message', message: value.message as UIMessage } };
-      case 'tool_answer':
-        return {
-          ok: true,
-          source: 'turn',
-          intent: { kind: 'tool_answer', assistantMessageId: value.assistantMessageId, results: value.results },
-        };
-      case 'regenerate':
-        return { ok: true, source: 'turn', intent: { kind: 'regenerate', userMessageId: value.userMessageId } };
+    if (value.kind !== 'user_message') return { ok: true, source: 'turn', intent: value };
+    if (value.message) {
+      return { ok: true, source: 'turn', intent: { kind: 'user_message', message: value.message as UIMessage } };
     }
+    const carried = userMessageSchema.safeParse(messages?.[messages.length - 1]);
+    if (!carried.success) return { ok: false, error: `turn: a user_message needs its message: ${describe(carried.error)}` };
+    return { ok: true, source: 'turn', intent: { kind: 'user_message', message: carried.data as UIMessage } };
   }
 
   if (!messages || messages.length === 0) {

@@ -84,7 +84,7 @@ import { getUsersWhoCanViewPage } from '@pagespace/lib/permissions/permissions';
 import { getActorInfo } from '@pagespace/lib/monitoring/activity-logger';
 import { createAIProvider, updateUserProviderSettings, createProviderErrorResponse, isProviderError, type ProviderRequest } from '@/lib/ai/core/provider-factory';
 import { pageSpaceTools } from '@/lib/ai/core/ai-tools';
-import { extractMessageContent, extractToolCalls, extractToolResults, sanitizeMessagesForModel, convertDbMessageToUIMessage } from '@/lib/ai/core/message-utils';
+import { extractMessageContent, extractToolCalls, extractToolResults, convertDbMessageToUIMessage } from '@/lib/ai/core/message-utils';
 import { messageRepository } from '@/lib/repositories/message-repository';
 import { turnActorDisplayName } from '@/lib/repositories/message-authors';
 import { buildAssistantPersistencePayload } from '@/lib/ai/core/persistAssistantParts';
@@ -173,9 +173,8 @@ import { validateUserMessageFileParts, hasFileParts } from '@/lib/ai/core/valida
 import { hasVisionCapability, getToolMediaCapabilities } from '@/lib/ai/core/model-capabilities';
 import { conversationRepository } from '@/lib/repositories/conversation-repository';
 import { deriveConversationTitle } from '@/lib/repositories/derive-conversation-title';
-import type { TurnIntent } from './turn-request';
-import { uiStreamOriginalMessages } from './stream-original-messages';
-import { newUserMessageOf, readRegenerateTarget, supersedeForRegenerate } from './regenerate-turn';
+import { newUserMessageOf, type TurnIntent } from './turn-request';
+import { readRegenerateTarget, supersedeForRegenerate } from './regenerate-turn';
 
 
 /**
@@ -772,20 +771,9 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     if (intent.kind === 'regenerate') {
       // A new conversation (no id supplied) has nothing to regenerate.
       if (!requestConversationId) return NextResponse.json({ error: 'Message not found' }, { status: 404 });
-      const target = await readRegenerateTarget(conversationId, intent.userMessageId, (row) => convertDbMessageToUIMessage({
-        id: row.id,
-        pageId: chatId,
-        userId: row.userId,
-        role: row.role,
-        content: row.content,
-        toolCalls: row.toolCalls,
-        toolResults: row.toolResults,
-        createdAt: row.createdAt,
-        isActive: row.isActive,
-        editedAt: row.editedAt,
-        messageType: row.messageType === 'todo_list' ? 'todo_list' : 'standard',
-        status: row.status,
-      }));
+      const target = await readRegenerateTarget(conversationId, intent.userMessageId, (row) =>
+        convertDbMessageToUIMessage({ ...row, pageId: chatId }),
+      );
       if (!target.ok) return target.response;
       regenerated = target.message;
     }
@@ -1160,15 +1148,18 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
       // so the history loaded below ends at that message and the model answers it afresh.
       // The message itself is not re-saved and its @mentions are not re-notified: it was
       // sent once. Its prompt sections ARE rebuilt, so the model sees what the first answer saw.
-      const refusal = await supersedeForRegenerate({
-        conversationId: conversationId!,
-        userMessageId: intent.userMessageId,
-        scope: { kind: 'page', pageId: chatId! },
-        legacyChannelId: chatId!,
-        triggeredBy: { userId: userId!, displayName: user?.name ?? 'Someone', browserSessionId },
-      });
+      // The two are independent: planning reads only the message's text.
+      const [refusal] = await Promise.all([
+        supersedeForRegenerate({
+          conversationId: conversationId!,
+          userMessageId: intent.userMessageId,
+          scope: { kind: 'page', pageId: chatId! },
+          legacyChannelId: chatId!,
+          triggeredBy: { userId: userId!, displayName: user?.name ?? 'Someone', browserSessionId },
+        }),
+        planAnsweredPrompts(userMessageContent),
+      ]);
       if (refusal) return refusal;
-      await planAnsweredPrompts(userMessageContent);
     }
 
     // The user's /help message is already durably saved above (same generic
@@ -1973,12 +1964,6 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     });
     turnTimer.mark('history_prepared');
 
-    // Intentional second sanitize (prepareHistoryForModel already sanitized once):
-    // createUIMessageStream must receive the FULL conversation history for the UI
-    // (originalMessages), not the compacted/elided model tail in preparedMessages —
-    // so conversationHistory is sanitized directly instead of reusing the seam output.
-    const sanitizedMessages = sanitizeMessagesForModel(conversationHistory);
-
     loggers.ai.debug('AI Chat API: Tools configured for Page AI', { toolCount: Object.keys(filteredTools).length });
     loggers.ai.info('AI Chat API: Starting streamText for Page AI', { model: currentModel, pageName: page.title });
     
@@ -2060,10 +2045,14 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     }
 
     try {
-      const sdkStream = createUIMessageStream({
-        // Trailing assistant rows trimmed so an ask_user resume starts a NEW reply rather
-        // than continuing the paused one (CHAT-8, stream-original-messages.ts).
-        originalMessages: uiStreamOriginalMessages(sanitizedMessages),
+      const sdkStream = createUIMessageStream<UIMessage>({
+        // EMPTY, deliberately (CHAT-8). The SDK uses `originalMessages` for one thing that
+        // matters here: when it ends with an assistant message, the stream CONTINUES that message
+        // — its parts are copied into `responseMessage`, which `onFinish` saves under the new
+        // server id. On an ask_user resume the DB history ends with the paused row, so the reply
+        // duplicated it. `onFinish` reads only `responseMessage`, so nothing needs the history;
+        // empty, the SDK always starts a new message under `generateId`'s server id.
+        originalMessages: [],
         generateId: () => serverAssistantMessageId!,
         execute: async ({ writer }) => {
           // Pre-aborted (#2028 item 1, see StreamLifecycleHandle.preAborted) — nothing past this

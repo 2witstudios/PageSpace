@@ -30,7 +30,7 @@ interface UseMessageActionsOptions {
   /**
    * Regenerate function (from useChatSession), bound to this conversation by the surface.
    */
-  regenerate: (options?: { body?: Record<string, unknown>; userMessageId?: string }) => void;
+  regenerate: (options: { body: Record<string, unknown>; userMessageId: string }) => void;
   /**
    * The surface's per-request body builder — the SAME one its send uses (provider/model,
    * read-only / web-search / image toggles, `contextRef`, `mcpTools`). A retry used to send only
@@ -44,26 +44,13 @@ interface UseMessageActionsOptions {
   onEditVersionChange?: () => void;
 }
 
-/**
- * What a retry did. A non-dispatch leaves a pendingSend registered that nothing else will clear
- * (the handoff effect is keyed on state that path never moves), so the caller releases it.
- *
- * Two reasons are gone with the client-side DELETE loop (CHAT-3): `delete-failed` (the server now
- * supersedes the replies inside its own turn, so there is no client DELETE to fail) and `stopped`
- * (it guarded the DELETE round trip, a window that no longer exists — a retry is now a POST as
- * immediate as a send's).
- */
-export type RetryOutcome =
-  | { dispatched: true }
-  | { dispatched: false; reason: 'no-conversation' };
-
 interface UseMessageActionsResult {
   /** Edit a message's content */
   handleEdit: (messageId: string, newContent: string) => Promise<void>;
   /** Delete a message */
   handleDelete: (messageId: string) => Promise<void>;
-  /** Re-answer `userMessageId` (default: the conversation's last user message). */
-  handleRetry: (userMessageId?: string) => Promise<RetryOutcome>;
+  /** Re-answer `userMessageId`: a server-side regenerate turn. */
+  handleRetry: (userMessageId: string) => void;
   /** Get the last assistant message ID */
   lastAssistantMessageId: string | undefined;
   /** Get the last user message ID */
@@ -195,11 +182,8 @@ export function useMessageActions({
   // The body is the surface's SEND body with this conversation stamped last, so the regenerated
   // reply runs on the same model and toggles a fresh send would. conversationId is included for
   // both modes — it is what determines which conversation this lands in after a switch.
-  //
-  // Reports whether it DISPATCHED, like `handleSend`: a caller holding a pendingSend has to know.
-  // See `useSendHandoff.releasePendingSend`.
-  const handleRetry = useCallback(async (userMessageId?: string): Promise<RetryOutcome> => {
-    if (!conversationId) return { dispatched: false, reason: 'no-conversation' };
+  const handleRetry = useCallback((userMessageId: string): void => {
+    if (!conversationId) return;
 
     regenerate({
       userMessageId,
@@ -208,7 +192,6 @@ export function useMessageActions({
         ...(isAgentMode ? { chatId: agentId, conversationId } : { conversationId }),
       },
     });
-    return { dispatched: true };
   }, [isAgentMode, agentId, conversationId, regenerate, buildBody]);
 
   // Compute last message IDs for UI

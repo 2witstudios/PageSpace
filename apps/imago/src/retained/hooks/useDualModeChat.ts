@@ -19,8 +19,8 @@ export interface UseDualModeChatReturn {
   error: Error | undefined;
   /** Clear current error state */
   clearError: () => void;
-  /** Re-answer a user message in `conversationId` (default: its last). A server-side regenerate turn. */
-  regenerate: (conversationId: string, options?: ChatSessionRegenerateOptions) => Promise<void>;
+  /** Re-answer a user message in `conversationId`. A server-side regenerate turn. */
+  regenerate: (conversationId: string, options: ChatSessionRegenerateOptions) => Promise<void>;
   /** Global mode status (for syncing to context) */
   globalStatus: ChatSessionStatus;
   /** Agent mode status. */
@@ -146,7 +146,7 @@ export function useDualModeChat({
   );
 
   const regenerate = useCallback(
-    (conversationId: string, options?: ChatSessionRegenerateOptions) =>
+    (conversationId: string, options: ChatSessionRegenerateOptions) =>
       active().regenerate(conversationId, options),
     [],
   );

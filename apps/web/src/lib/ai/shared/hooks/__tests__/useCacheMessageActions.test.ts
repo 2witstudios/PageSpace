@@ -9,33 +9,16 @@ import { useEditingStore } from '@/stores/useEditingStore';
 // throw a TDZ ReferenceError at transform time. vi.hoisted lifts this state alongside the mock.
 const mockState = vi.hoisted(() => {
   const state = {
-    handleRetryBaseResolve: undefined as (() => void) | undefined,
     /** What the wrapper handed `useMessageActions` on its last render. */
     lastBaseOptions: undefined as Record<string, unknown> | undefined,
-    // TYPED FROM THE REAL SIGNATURE, not `ReturnType<typeof vi.fn>` (CodeRabbit). Untyped, the
-    // `mockResolvedValueOnce` calls below accept any shape, so a change to `RetryOutcome` leaves
-    // these stubs describing a contract that no longer exists and typecheck says nothing. That
-    // is not hypothetical: this file's stubs returned bare booleans until `handleRetry` grew a
-    // named outcome, and only running the suite caught it.
-    handleRetryBase: undefined as
-      | ReturnType<typeof vi.fn<(userMessageId?: string) => Promise<import('../useMessageActions').RetryOutcome>>>
-      | undefined,
+    // Typed from the real signature, so a change to it fails typecheck here rather than leaving
+    // the stub describing a contract that no longer exists.
+    handleRetryBase: undefined as ReturnType<typeof vi.fn<(userMessageId: string) => void>> | undefined,
   };
   // ONE spy for the life of the file, not a fresh one per render. The hook re-renders (and
   // re-invokes this factory) on every prop change, so a spy created inside it silently reset
   // its own call count mid-test — which is invisible until a test spans a re-render.
-  //
-  // A real regenerate's underlying Promise resolves only once the new stream finishes
-  // (ai SDK makeRequest reads the response to completion) — held open here so the test
-  // can assert applyDelete already ran BEFORE this resolves (PR 6 review, CodeRabbit).
-  state.handleRetryBase = vi.fn(
-    () => new Promise<import('../useMessageActions').RetryOutcome>((resolve) => {
-      // Held open, and resolved with a DISPATCHED outcome: the cases that hold this promise are
-      // asserting what happens while a retry is in flight, and a retry that got as far as
-      // `regenerate` is what they are describing.
-      state.handleRetryBaseResolve = () => resolve({ dispatched: true });
-    }),
-  );
+  state.handleRetryBase = vi.fn((_userMessageId: string) => undefined);
   return state;
 });
 
@@ -79,14 +62,12 @@ const baseOptions = (
     regenerate: vi.fn(),
     buildBody: () => ({ selectedModel: 'model-x' }),
     wrapSend: makeWrapSend(conversationId),
-    releasePendingSend: vi.fn(),
     ...overrides,
   };
 };
 
 describe('useCacheMessageActions handleRetry', () => {
   beforeEach(() => {
-    mockState.handleRetryBaseResolve = undefined;
     useEditingStore.setState({ pendingSends: new Set() });
   });
 
@@ -106,7 +87,6 @@ describe('useCacheMessageActions handleRetry', () => {
     expect(mockState.handleRetryBase).toHaveBeenCalledWith('u1');
     expect(applyDeleteSpy).not.toHaveBeenCalled();
 
-    mockState.handleRetryBaseResolve?.();
     applyDeleteSpy.mockRestore();
   });
 
@@ -185,7 +165,6 @@ describe('useCacheMessageActions handleRetry', () => {
     expect(retriesBeforeInner).toBe(0);
     expect(retriesAfterInner).toBe(1);
 
-    mockState.handleRetryBaseResolve?.();
     applyDeleteSpy.mockRestore();
   });
 
@@ -212,7 +191,6 @@ describe('useCacheMessageActions handleRetry', () => {
     expect(wrapSendCalls).toBe(1);
     expect(mockState.handleRetryBase).toHaveBeenCalledTimes(1);
 
-    mockState.handleRetryBaseResolve?.();
     applyDeleteSpy.mockRestore();
   });
 
@@ -241,7 +219,6 @@ describe('useCacheMessageActions handleRetry', () => {
 
     expect(mockState.handleRetryBase).toHaveBeenCalledTimes(2);
 
-    mockState.handleRetryBaseResolve?.();
     applyDeleteSpy.mockRestore();
   });
 
@@ -268,79 +245,6 @@ describe('useCacheMessageActions handleRetry', () => {
 
     expect(mockState.handleRetryBase).toHaveBeenCalledTimes(1);
 
-    mockState.handleRetryBaseResolve?.();
-    applyDeleteSpy.mockRestore();
-  });
-
-  // The wiring for a retry that registers and then declines to dispatch. Nothing else clears the
-  // pendingSend on that path — the handoff effect is keyed on state it never moved — and the
-  // composer renders only Stop while one stands, so the conversation would sit locked until
-  // unmount.
-  it('given the retry declined to dispatch, should release the pending send it registered', async () => {
-    const applyDeleteSpy = vi.spyOn(conversationMessagesActions, 'applyDelete').mockImplementation(() => {});
-    mockState.handleRetryBase?.mockResolvedValueOnce({ dispatched: false, reason: 'no-conversation' });
-    const releasePendingSend = vi.fn();
-
-    const { result } = renderHook(() => useCacheMessageActions(baseOptions({ releasePendingSend })));
-
-    await act(async () => { await result.current.handleRetry(); });
-
-    expect(releasePendingSend).toHaveBeenCalledTimes(1);
-    applyDeleteSpy.mockRestore();
-  });
-
-  it('given the retry dispatched, should not release the pending send', async () => {
-    const applyDeleteSpy = vi.spyOn(conversationMessagesActions, 'applyDelete').mockImplementation(() => {});
-    mockState.handleRetryBase?.mockResolvedValueOnce({ dispatched: true });
-    const releasePendingSend = vi.fn();
-
-    const { result } = renderHook(() => useCacheMessageActions(baseOptions({ releasePendingSend })));
-
-    await act(async () => { await result.current.handleRetry(); });
-
-    expect(releasePendingSend).not.toHaveBeenCalled();
-    applyDeleteSpy.mockRestore();
-  });
-
-  // Same failure family as the P1 and P2 above, one level further out: this release runs AFTER
-  // an await, and `releasePendingSend` guards on a ref shared across renders — so the stale copy
-  // this closure holds would release whatever send is registered NOW, which after a switch
-  // belongs to the other conversation. `useSendHandoff`'s own conversation-change cleanup has
-  // already released ours by then, so there is nothing here to do but stay out of the way.
-  it('given the surface switched conversations before the retry declined, should not release the other conversation\'s send', async () => {
-    const applyDeleteSpy = vi.spyOn(conversationMessagesActions, 'applyDelete').mockImplementation(() => {});
-    mockState.handleRetryBase?.mockResolvedValueOnce({ dispatched: false, reason: 'no-conversation' });
-    const releasePendingSend = vi.fn();
-
-    const { result, rerender } = renderHook(
-      ({ conversationId }: { conversationId: string }) =>
-        useCacheMessageActions(baseOptions({ conversationId, releasePendingSend })),
-      { initialProps: { conversationId: 'conv-1' } },
-    );
-
-    // A's retry starts, then the user moves to B while it is still awaiting.
-    act(() => { void result.current.handleRetry(); });
-    rerender({ conversationId: 'conv-2' });
-    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
-
-    expect(releasePendingSend).not.toHaveBeenCalled();
-    applyDeleteSpy.mockRestore();
-  });
-
-  // Why the check is `=== false` and not falsy. With no conversation `wrapSend` never calls its
-  // argument and returns `undefined` — it registered nothing, so there is nothing to release,
-  // and releasing anyway would clear a pendingSend belonging to something else.
-  it('given no conversation, should not release anything', async () => {
-    const applyDeleteSpy = vi.spyOn(conversationMessagesActions, 'applyDelete').mockImplementation(() => {});
-    const releasePendingSend = vi.fn();
-
-    const { result } = renderHook(() =>
-      useCacheMessageActions(baseOptions({ conversationId: null, releasePendingSend })),
-    );
-
-    await act(async () => { await result.current.handleRetry(); });
-
-    expect(releasePendingSend).not.toHaveBeenCalled();
     applyDeleteSpy.mockRestore();
   });
 
@@ -390,7 +294,6 @@ describe('useCacheMessageActions handleRetry', () => {
 
     expect(mockState.handleRetryBase).toHaveBeenCalledTimes(2);
 
-    mockState.handleRetryBaseResolve?.();
     applyDeleteSpy.mockRestore();
   });
 });

@@ -289,6 +289,19 @@ describe('handleChatTurn — body limits (CHAT-4)', () => {
     expect(runGlobalChatTurn).not.toHaveBeenCalled();
   });
 
+  it('given an unlengthed body that runs past the limit, should stop reading at the limit and answer the typed 413', async () => {
+    const req = new Request('http://localhost/api/ai/chat', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-browser-session-id': 'browser-abc123' },
+      body: 'x'.repeat(CHAT_MAX_BODY_BYTES + 1),
+    });
+
+    const res = await handle(req, { surface: 'page-chat' });
+
+    expect(res.status).toBe(413);
+    expect(await res.json()).toMatchObject({ code: 'chat_body_too_large' });
+  });
+
   it('given a small malformed body with a truthful length, should keep the 500 (it was not truncated)', async () => {
     const body = '{"messages": [oops]}';
     const req = new Request('http://localhost/api/ai/chat', {

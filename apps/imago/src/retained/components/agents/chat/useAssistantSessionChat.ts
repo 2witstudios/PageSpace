@@ -306,16 +306,13 @@ export function useAssistantSessionChat({
     // Adapts the shell's explicit-conversation `regenerate` to the action hook's
     // conversation-less one. The id is bound HERE, where it is unambiguous, rather than being
     // inferred inside a shared `Chat` from whatever the surface last touched.
-    regenerate: (opts?: { body?: Record<string, unknown>; userMessageId?: string }) => {
+    regenerate: (opts: { body: Record<string, unknown>; userMessageId: string }) => {
       void regenerate(conversationId, opts);
     },
     // A Retry is a regenerate TURN with the send's own body (CHAT-3): same model and toggles.
     buildBody,
     // Retry inherits send's optimistic path — see useCacheMessageActions.
     wrapSend,
-    // …and its release: a retry that declines to dispatch would otherwise leave the pendingSend
-    // it registered standing.
-    releasePendingSend,
   });
 
   const lastAssistantMessageId = useMemo(

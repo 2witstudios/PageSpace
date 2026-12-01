@@ -118,8 +118,13 @@ const SPEC = path.join(repoRoot(), 'docs/2.0-architecture/agent-sessions.md');
  * modules' imports and calls, the intent destructure, the trimmed stream history, and the
  * `else if (intent.kind === 'regenerate')` branch each turn must take on the intent; the
  * extraction removed more than they added.
+ *
+ * 155 → 151 (same slice, /simplify pass): the UI stream's history went (both turns now pass
+ * `originalMessages: []`, so the second full-history sanitize and its import are gone), the
+ * regenerate read takes each turn's own row converter directly, and the intent helper moved
+ * next to the intent.
  */
-const RECORDED_IDENTICAL_LINES = 155;
+const RECORDED_IDENTICAL_LINES = 151;
 
 /** Substantive lines: no blanks, no comments, trimmed. */
 const substantiveLines = (file: string): string[] =>

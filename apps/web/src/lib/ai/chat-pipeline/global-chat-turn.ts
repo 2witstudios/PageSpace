@@ -53,7 +53,7 @@ import { buildAssistantContext, selectAssistantTools } from '@/lib/ai/chat-pipel
 import { createAIProvider, updateUserProviderSettings, createProviderErrorResponse, isProviderError, type ProviderRequest } from '@/lib/ai/core/provider-factory';
 import { toolModelContext } from '@/lib/ai/core/tool-model-context';
 import { commandsForModel } from '@/lib/ai/core/command-model-policy';
-import { extractMessageContent, extractToolCalls, extractToolResults, sanitizeMessagesForModel, convertGlobalAssistantMessageToUIMessage } from '@/lib/ai/core/message-utils';
+import { extractMessageContent, extractToolCalls, extractToolResults, convertGlobalAssistantMessageToUIMessage } from '@/lib/ai/core/message-utils';
 import { messageRepository } from '@/lib/repositories/message-repository';
 import { turnActorDisplayName } from '@/lib/repositories/message-authors';
 import { buildAssistantPersistencePayload } from '@/lib/ai/core/persistAssistantParts';
@@ -93,9 +93,8 @@ import { makeOnStepFinishHandler } from '@/lib/ai/core/step-finish-handler';
 import { resolveRequestContext } from '@/lib/ai/core/resolve-request-context';
 import { validateUserMessageFileParts, hasFileParts } from '@/lib/ai/core/validate-image-parts';
 import { userMessageSaveRefusal, userMessageSource } from './user-message-save-refusal';
-import type { TurnIntent } from './turn-request';
-import { uiStreamOriginalMessages } from './stream-original-messages';
-import { newUserMessageOf, readRegenerateTarget, supersedeForRegenerate } from './regenerate-turn';
+import { newUserMessageOf, type TurnIntent } from './turn-request';
+import { readRegenerateTarget, supersedeForRegenerate } from './regenerate-turn';
 import { hasVisionCapability, getToolMediaCapabilities } from '@/lib/ai/core/model-capabilities';
 import { guardToolResultMedia } from '@/lib/ai/tools/tool-media-guard';
 import { buildBuiltinSkillCatalog } from '@/lib/ai/core/skill-catalog';
@@ -374,19 +373,7 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
       if (!owned || owned.type !== 'global') {
         return NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
       }
-      const target = await readRegenerateTarget(conversationId, intent.userMessageId, (row) => convertGlobalAssistantMessageToUIMessage({
-        id: row.id,
-        conversationId: row.conversationId,
-        userId: row.userId,
-        role: row.role,
-        content: row.content,
-        toolCalls: row.toolCalls,
-        toolResults: row.toolResults,
-        createdAt: row.createdAt,
-        isActive: row.isActive,
-        editedAt: row.editedAt,
-        status: row.status,
-      }));
+      const target = await readRegenerateTarget(conversationId, intent.userMessageId, convertGlobalAssistantMessageToUIMessage);
       if (!target.ok) return target.response;
       regenerated = target.message;
     }
@@ -671,15 +658,19 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
     } else if (intent.kind === 'regenerate') {
       // REGENERATE (CHAT-3) — see the page twin: one repository write supersedes the replies
       // to the answered message; it is not re-saved, its prompt sections are rebuilt.
-      const refusal = await supersedeForRegenerate({
-        conversationId,
-        userMessageId: intent.userMessageId,
-        scope: { kind: 'global', ownerId: userId },
-        legacyChannelId: globalChannelId(userId),
-        triggeredBy: { userId, displayName: await turnActorDisplayName(userId), browserSessionId },
-      });
+      const [refusal] = await Promise.all([
+        turnActorDisplayName(userId).then((displayName) =>
+          supersedeForRegenerate({
+            conversationId,
+            userMessageId: intent.userMessageId,
+            scope: { kind: 'global', ownerId: userId },
+            legacyChannelId: globalChannelId(userId),
+            triggeredBy: { userId, displayName, browserSessionId },
+          }),
+        ),
+        applyAnsweredPrompts(userMessageContent),
+      ]);
       if (refusal) return refusal;
-      await applyAnsweredPrompts(userMessageContent);
     }
 
     // The user's /help message is already durably saved above (same generic
@@ -850,9 +841,6 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
       conversationId
     });
 
-    // Sanitize messages (removes tool parts without results, strips system role).
-    // NOTE: We use database-loaded messages, NOT requestMessages from client.
-    const sanitizedMessages = sanitizeMessagesForModel(conversationHistory);
 
     // modelMessages and stableBoundaryIndex are computed AFTER finalSystemPrompt
     // and finalTools are assembled (later in this handler), so that the compaction
@@ -1256,10 +1244,10 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
     // observability — so no separate usage/steps promises are needed.
     let agentRun: RunAgentWithRetryResult | undefined;
 
-    const sdkStream = createUIMessageStream({
-      // Trailing assistant rows trimmed so an ask_user resume starts a NEW reply rather than
-      // continuing the paused one (CHAT-8, stream-original-messages.ts).
-      originalMessages: uiStreamOriginalMessages(sanitizedMessages),
+    const sdkStream = createUIMessageStream<UIMessage>({
+      // EMPTY, deliberately (CHAT-8) — see the page twin: a trailing assistant row in the
+      // history made the SDK continue it and copy its parts into the new reply.
+      originalMessages: [],
       generateId: () => serverAssistantMessageId,
       execute: async ({ writer }) => {
         // Pre-aborted (#2028 item 1, see StreamLifecycleHandle.preAborted) — nothing past this

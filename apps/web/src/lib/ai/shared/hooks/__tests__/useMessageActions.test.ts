@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import type { UIMessage } from 'ai';
 import { del } from '@/lib/auth/auth-fetch';
-import { useMessageActions, type RetryOutcome } from '../useMessageActions';
+import { useMessageActions } from '../useMessageActions';
 
 // Partial, keeping the real module's exports. `del` stays a spy because the retry suite asserts
 // that a Retry issues NO client-side DELETE (CHAT-3); edit/delete still use `patch` / `del`.
@@ -57,12 +57,10 @@ describe('useMessageActions — handleRetry (server-side regenerate)', () => {
       }),
     );
 
-    let outcome: RetryOutcome | undefined;
-    await act(async () => {
-      outcome = await result.current.handleRetry('u1');
+    act(() => {
+      result.current.handleRetry('u1');
     });
 
-    expect(outcome).toEqual({ dispatched: true });
     expect(regenerate).toHaveBeenCalledWith({
       userMessageId: 'u1',
       body: {
@@ -86,8 +84,8 @@ describe('useMessageActions — handleRetry (server-side regenerate)', () => {
       }),
     );
 
-    await act(async () => {
-      await result.current.handleRetry('u1');
+    act(() => {
+      result.current.handleRetry('u1');
     });
 
     expect(regenerate).toHaveBeenCalledWith({
@@ -105,8 +103,8 @@ describe('useMessageActions — handleRetry (server-side regenerate)', () => {
     );
 
     rerender({ conversationId: 'conv-second' });
-    await act(async () => {
-      await result.current.handleRetry('u1');
+    act(() => {
+      result.current.handleRetry('u1');
     });
 
     expect(regenerate).toHaveBeenCalledWith({ userMessageId: 'u1', body: { conversationId: 'conv-second' } });
@@ -128,26 +126,24 @@ describe('useMessageActions — handleRetry (server-side regenerate)', () => {
       }),
     );
 
-    await act(async () => {
-      await result.current.handleRetry('u1');
+    act(() => {
+      result.current.handleRetry('u1');
     });
 
     expect(del).not.toHaveBeenCalled();
     expect(regenerate).toHaveBeenCalledTimes(1);
   });
 
-  it('given no conversation, should decline without regenerating', async () => {
+  it('given no conversation, should not regenerate', async () => {
     const regenerate = vi.fn();
     const { result } = renderHook(() =>
       useMessageActions({ agentId: null, conversationId: null, messages: [], regenerate, buildBody: () => ({}) }),
     );
 
-    let outcome: RetryOutcome | undefined;
-    await act(async () => {
-      outcome = await result.current.handleRetry('u1');
+    act(() => {
+      result.current.handleRetry('u1');
     });
 
-    expect(outcome).toEqual({ dispatched: false, reason: 'no-conversation' });
     expect(regenerate).not.toHaveBeenCalled();
   });
 });

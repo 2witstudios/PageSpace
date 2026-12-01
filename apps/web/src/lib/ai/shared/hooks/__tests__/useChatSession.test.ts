@@ -298,10 +298,26 @@ describe('useChatSession — the send', () => {
 
     expect(requestBody()).toEqual({
       chatId: 'page-1',
-      turn: { kind: 'user_message', message: userMessage('now') },
-      // Deploy window: an old server pod reads the LAST element of `messages`. One element.
+      turn: { kind: 'user_message' },
+      // The message travels ONCE: in the one-element array an old server pod also reads.
       messages: [userMessage('now')],
     });
+  });
+
+  it('serializes a message with attachments once, so the body limit is not halved', async () => {
+    const dataUrl = `data:image/png;base64,${'A'.repeat(50_000)}`;
+    const withImage = {
+      id: 'u-img',
+      role: 'user',
+      parts: [{ type: 'file', url: dataUrl, mediaType: 'image/png' }],
+    } as unknown as UIMessage;
+    const { result } = mount();
+
+    await act(async () => {
+      await result.current.sendMessage(withImage, 'conv-1');
+    });
+
+    expect(String(requestInit().body).split(dataUrl).length - 1).toBe(1);
   });
 });
 
@@ -349,8 +365,8 @@ describe('useChatSession — two conversations at once', () => {
     );
     // ...while A is STILL GENERATING, untouched. Asserted on what A's request actually
     // carried, not merely that it had a body.
-    expect(requestBody(0).turn).toEqual({ kind: 'user_message', message: userMessage('a') });
-    expect(requestBody(1).turn).toEqual({ kind: 'user_message', message: userMessage('b') });
+    expect(requestBody(0).messages).toEqual([userMessage('a')]);
+    expect(requestBody(1).messages).toEqual([userMessage('b')]);
 
     // Switching back shows A's send state, not B's — each conversation's status is its own.
     rerender({ conversationId: 'conv-A' });
@@ -498,26 +514,6 @@ describe('useChatSession — regenerate', () => {
       messages: [],
     });
   });
-
-  it('given no named message, regenerates the conversation\'s last user message', async () => {
-    const base = [userMessage('first'), { id: 'a1', role: 'assistant', parts: [] } as UIMessage];
-    const { result } = mount({ getBaseMessages: () => base });
-
-    await act(async () => {
-      await result.current.regenerate('conv-1');
-    });
-
-    expect(requestBody().turn).toEqual({ kind: 'regenerate', userMessageId: 'u-first' });
-  });
-
-  it('given a conversation with no user message, refuses without sending', async () => {
-    const { result } = mount({ getBaseMessages: () => [] });
-
-    await act(async () => {
-      await expect(result.current.regenerate('conv-1')).rejects.toThrow(/nothing to regenerate/i);
-    });
-    expect(fetchWithAuth).not.toHaveBeenCalled();
-  });
 });
 
 // CHAT-1 — THE OUTAGE, AS A PROPERTY. A request used to carry every settled message in the
@@ -554,7 +550,7 @@ describe('useChatSession — the request does not grow with the conversation (CH
     const { result, unmount } = mount({ getBaseMessages: () => base });
     await act(async () => {
       if (kind === 'user_message') await result.current.sendMessage(userMessage('next'), 'conv-1');
-      else if (kind === 'regenerate') await result.current.regenerate('conv-1');
+      else if (kind === 'regenerate') await result.current.regenerate('conv-1', { userMessageId: 'u-again' });
       else await result.current.addToolResult({ tool: 'ask_user', toolCallId: 'ask-1', output: { answers: ['ok'] }, conversationId: 'conv-1' });
     });
     unmount();
