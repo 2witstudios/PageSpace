@@ -215,6 +215,10 @@
       "types": "./dist/schema/automation-preferences.d.ts",
       "default": "./dist/schema/automation-preferences.js"
     },
+    "./schema/agent-messages": {
+      "types": "./dist/schema/agent-messages.d.ts",
+      "default": "./dist/schema/agent-messages.js"
+    },
     "./schema/push-notifications": {
       "types": "./dist/schema/push-notifications.d.ts",
       "default": "./dist/schema/push-notifications.js"

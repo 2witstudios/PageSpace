@@ -93,7 +93,7 @@ export const TENANT_EXPORT_COLUMNS: Readonly<Record<ExportTableName, TableColumn
       'lastStorageCalculated',
       'stripeCustomerId', 'subscriptionTier', 'tosAcceptedAt',
       'failedLoginAttempts', 'lockedUntil', 'suspendedAt', 'suspendedReason',
-      'timezone', 'createdAt', 'updatedAt', 'starterSkillsInstalledAt',
+      'timezone', 'timezoneSource', 'createdAt', 'updatedAt', 'starterSkillsInstalledAt',
       'onboardingCompletedAt', 'accountType',
     ],
     // `accountType` MUST travel: a tenant arriving with it defaulted would turn

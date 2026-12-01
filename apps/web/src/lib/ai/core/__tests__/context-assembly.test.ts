@@ -26,7 +26,7 @@ vi.mock('ai', async (importOriginal) => {
 });
 
 import { prepareConversationContext } from '@/lib/ai/core/compaction/prepare-context';
-import { prepareHistoryForModel, finishModelRequest, agentLoopPrepareStep } from '../context-assembly';
+import { prepareHistoryForModel, finishModelRequest, agentLoopPrepareStep, cacheBoundaryFor } from '../context-assembly';
 
 const mockPrepare = vi.mocked(prepareConversationContext);
 
@@ -473,6 +473,12 @@ describe('agentLoopPrepareStep — cache breakpoint B on a recovered call (CHAT-
       { normal: marked(normal), recovered: marked(recovered) },
       'a cut can move what sits at the boundary index, so B is skipped there',
     ).toEqual({ normal: [false, true, false, true], recovered: [false, false, false, true] });
+  });
+});
+
+describe('cacheBoundaryFor', () => {
+  it('keeps the stable boundary for an ordinary call and drops it for one cut to a budget', () => {
+    expect([cacheBoundaryFor(1), cacheBoundaryFor(1, {}), cacheBoundaryFor(1, { contextBudgetTokens: 5_000 })]).toEqual([1, 1, 0]);
   });
 });
 

@@ -1,4 +1,5 @@
 import { type LegacyNotification } from '@pagespace/lib/notifications/types';
+import { agentMessagePath } from '@pagespace/lib/notifications/agent-message-path';
 
 export type StoredNotification = LegacyNotification & { title: string; message: string };
 
@@ -44,6 +45,11 @@ export function resolveDestination(notification: StoredNotification): string | n
   // SPEND-6: a skipped automation opens the drive's workflows, where the run says why.
   if (notification.type === 'AUTOMATION_SKIPPED' && notification.driveId) {
     return `/dashboard/${notification.driveId}/workflows`;
+  }
+
+  // SLP-2.1: an agent's own message opens its conversation, scrolled to that message.
+  if (notification.type === 'AGENT_MESSAGE' && notification.metadata && typeof notification.metadata === 'object') {
+    return agentMessagePath({ driveId: notification.driveId, ...notification.metadata });
   }
 
   if (notification.drive?.id) {

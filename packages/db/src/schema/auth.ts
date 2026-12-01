@@ -84,6 +84,12 @@ export const users = pgTable('users', {
   // User timezone for correct time-of-day calculations (IANA timezone, e.g., "America/New_York")
   timezone: text('timezone'),
   /**
+   * Where `timezone` came from (SLP-2.4): 'browser' = saved from the browser's Intl value on app
+   * load, and kept in step with it; 'manual' = the person picked it in Settings, so app load never
+   * overwrites it. NULL = legacy (written by Pulse refresh), treated like 'browser'.
+   */
+  timezoneSource: text('timezoneSource'),
+  /**
    * Stamped once the starter skills (see packages/lib/src/commands/starter-skills.ts)
    * have been installed into this user's Home drive. NULL = never installed.
    *

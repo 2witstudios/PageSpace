@@ -8,6 +8,7 @@ import { ThemeProvider } from "@/components/providers/ThemeProvider";
 import { THEME_COOKIE_NAME } from "@/lib/theme-cookie";
 import ClientTrackingProvider from "@/components/providers/ClientTrackingProvider";
 import { DeepLinkHandler } from "@/components/DeepLinkHandler";
+import { TimezoneSync } from "@/components/providers/TimezoneSync";
 import ConsentProvider from "@/components/providers/ConsentProvider";
 import { Toaster } from "@/components/ui/sonner";
 import { getRequestNonce } from "@/lib/request-nonce";
@@ -192,6 +193,7 @@ export default async function RootLayout({
               rewritten to `/auth/signin`, and an invite tap is very often
               signed out — mounted any lower, the launch URL is never read. */}
           <DeepLinkHandler />
+          <TimezoneSync />
           {children}
           <ConsentProvider />
           <Toaster position="top-right" />

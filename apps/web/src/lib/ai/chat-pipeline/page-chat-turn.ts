@@ -36,6 +36,7 @@ import { mergeToolSets } from '@/lib/ai/core/tool-utils';
 import { finishTool, FINISH_TOOL_NAME } from '@/lib/ai/tools/finish-tool';
 import { finishWithReply } from '@/lib/ai/core/final-reply';
 import { askUserTools, ASK_USER_TOOL_NAME } from '@/lib/ai/tools/ask-user-tools';
+import { notifyUserTools } from '@/lib/ai/tools/notify-user-tools';
 import { REQUEST_ENV_APPROVAL_TOOL_NAME } from '@/lib/ai/tools/env-approval-tools';
 import { withEnvApprovalTool } from '@/lib/ai/core/local-env-binding';
 import {
@@ -141,7 +142,7 @@ import {
   appendTurnContextToLastUserMessage,
   withCacheBreakpoints,
 } from '@/lib/ai/core/prompt-assembly';
-import { prepareHistoryForModel, finishModelRequest, agentLoopPrepareStep } from '@/lib/ai/core/context-assembly';
+import { prepareHistoryForModel, finishModelRequest, agentLoopPrepareStep, cacheBoundaryFor } from '@/lib/ai/core/context-assembly';
 import { getAgentMemoryContext, buildAgentMemorySection } from '@/lib/ai/core/agent-memory';
 
 import { db } from '@pagespace/db/db'
@@ -1690,6 +1691,14 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     // Always inject the finish tool so the model can signal task completion
     filteredTools = { ...filteredTools, ...finishTool } as ToolSet;
 
+    // notify_user is available to every agent (SLP-2.2), whatever its saved
+    // allowlist or exposure mode: it can only ever notify the person this turn
+    // runs for, about this turn's reply. Someone else's Imago gets no tool at all
+    // (above), and that includes this one.
+    if (!foreignImago) {
+      filteredTools = { ...filteredTools, ...notifyUserTools } as ToolSet;
+    }
+
     // Interactive ask_user tool (execute-less, pauses the turn for user input).
     // Injected after allowlist/exposure transforms, like finish, so it is always
     // directly callable and never routed through tool_search/execute_tool.
@@ -2092,6 +2101,8 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
             // POL-8: the tools are judged by the model this turn resolved, not the raw selection.
             ...toolModelContext(providerResult),
             conversationId,
+            // notify_user opens the notification at this turn's reply (SLP-2.2).
+            assistantMessageId: serverAssistantMessageId,
             // Same normalized location the model prompt was built from, so
             // the two can never disagree about which workspace is in view.
             locationContext: turnLocation ? {
@@ -2173,12 +2184,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
               //   B) stableBoundaryIndex — the first tail message after the compaction
               //      summary (index 1 when a summary exists, 0 = disabled otherwise).
               //      This cross-request breakpoint survives until the next recompaction.
-              // A recovered call (CHAT-7) is cut to a budget, so whatever sits at the boundary index is
-              // arbitrary: mark only breakpoint A, as agentLoopPrepareStep does for its later steps.
-              const cachedMessages = withCacheBreakpoints(
-                messagesWithContext,
-                opts?.contextBudgetTokens === undefined ? stableBoundaryIndex : 0,
-              );
+              const cachedMessages = withCacheBreakpoints(messagesWithContext, cacheBoundaryFor(stableBoundaryIndex, opts));
               return streamText({
               model,
               // Stable system prompt — no volatile sections; stays byte-identical

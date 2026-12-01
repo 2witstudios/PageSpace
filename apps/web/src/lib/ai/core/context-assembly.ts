@@ -266,6 +266,19 @@ export async function finishModelRequest(params: FinishRequestParams): Promise<F
 // ─── Per-step seam ─────────────────────────────────────────────────────────────
 
 /**
+ * The stable cache boundary (breakpoint B) for a call, or 0 for none. A call recovered from a
+ * context overflow (CHAT-7) is cut to a budget, so whatever sits at the boundary index is
+ * arbitrary there: such a call marks only breakpoint A. Both the route factories (first step)
+ * and agentLoopPrepareStep (later steps) decide through this one function.
+ */
+export function cacheBoundaryFor(
+  stableBoundaryIndex: number,
+  callOptions?: { contextBudgetTokens?: number },
+): number {
+  return callOptions?.contextBudgetTokens === undefined ? stableBoundaryIndex : 0;
+}
+
+/**
  * The per-step counterpart to prepareHistoryForModel.
  *
  * That seam runs ONCE per turn. A turn is up to AGENT_MAX_STEPS model calls, and
@@ -312,9 +325,7 @@ export function agentLoopPrepareStep(
   const { finishToolName, toolChoice, contextBudgetTokens } = replyOptions;
   const cut = (messages: ModelMessage[]) =>
     contextBudgetTokens === undefined ? messages : trimModelMessagesToBudget(messages, contextBudgetTokens);
-  // A cut can drop the messages ahead of the stable boundary, so whatever sits at its index on a
-  // recovered call is arbitrary: mark only breakpoint A there.
-  const boundary = contextBudgetTokens === undefined ? stableBoundaryIndex : 0;
+  const boundary = cacheBoundaryFor(stableBoundaryIndex, { contextBudgetTokens });
   return ({ messages, steps }) => ({
     messages: withCacheBreakpoints(cut(capStepToolPayloads(messages)), boundary),
     // 3. forceReplyStep — after a finish call with no text, the next step may only

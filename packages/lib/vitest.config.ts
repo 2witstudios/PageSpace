@@ -76,6 +76,7 @@ export default defineConfig({
       // Runs only armed (vitest.integration.config.ts sets the wallet-leg invariant GUC).
       'src/test/__tests__/wallet-leg-invariant-armed.integration.test.ts',
       'src/agent-accounts/refresh/__tests__/refresh-worker.integration.test.ts',
+      'src/notifications/__tests__/agent-messages.integration.test.ts',
     ],
     // integration-db-teardown ends each file's `@pagespace/db` pool. This run is
     // ONE long-lived fork (singleFork below) that re-evaluates the module per
