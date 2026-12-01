@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { toErrorCause } from '../toErrorCause';
+import { DEFAULT_ERROR_MESSAGES, toErrorCause } from '../toErrorCause';
 import { creditGateErrorResponse } from '@/lib/subscription/credit-gate-response';
 
 describe('toErrorCause', () => {
@@ -132,5 +132,23 @@ describe('toErrorCause', () => {
     expect(cause.code).toBe('spend_source_refused');
     expect(cause.httpStatus).toBe(402);
     expect(cause.refusal).toEqual({ source: 'seat_allowance', reason: 'source_cap_reached', options: ['drive_wallet', 'own_credits'] });
+  });
+
+  // CHAT-4: the chat routes answer a body over (or cut short by) the 32MB limit with a typed 413.
+  it('given the chat routes\' 413, should explain that the message is too large and to remove attachments', () => {
+    const cause = toErrorCause(413, { error: 'Request body too large (max 32MB)', code: 'chat_body_too_large' });
+
+    expect(cause).toEqual({
+      code: 'body_too_large',
+      httpStatus: 413,
+      message: DEFAULT_ERROR_MESSAGES.body_too_large,
+      retryable: false,
+    });
+    expect(cause.message).toMatch(/too large/i);
+    expect(cause.message).toMatch(/attachment/i);
+  });
+
+  it('given any 413 (an upstream proxy with no JSON body), should still classify it as too large', () => {
+    expect(toErrorCause(413, undefined).code).toBe('body_too_large');
   });
 });

@@ -10,13 +10,15 @@ import { useEditingStore } from '@/stores/useEditingStore';
 const mockState = vi.hoisted(() => {
   const state = {
     handleRetryBaseResolve: undefined as (() => void) | undefined,
+    /** What the wrapper handed `useMessageActions` on its last render. */
+    lastBaseOptions: undefined as Record<string, unknown> | undefined,
     // TYPED FROM THE REAL SIGNATURE, not `ReturnType<typeof vi.fn>` (CodeRabbit). Untyped, the
     // `mockResolvedValueOnce` calls below accept any shape, so a change to `RetryOutcome` leaves
     // these stubs describing a contract that no longer exists and typecheck says nothing. That
     // is not hypothetical: this file's stubs returned bare booleans until `handleRetry` grew a
     // named outcome, and only running the suite caught it.
     handleRetryBase: undefined as
-      | ReturnType<typeof vi.fn<() => Promise<import('../useMessageActions').RetryOutcome>>>
+      | ReturnType<typeof vi.fn<(userMessageId?: string) => Promise<import('../useMessageActions').RetryOutcome>>>
       | undefined,
   };
   // ONE spy for the life of the file, not a fresh one per render. The hook re-renders (and
@@ -38,7 +40,8 @@ const mockState = vi.hoisted(() => {
 });
 
 vi.mock('../useMessageActions', () => ({
-  useMessageActions: () => ({
+  useMessageActions: (options: Record<string, unknown>) => ({
+    ...((mockState.lastBaseOptions = options), {}),
     handleEdit: vi.fn(),
     handleDelete: vi.fn(),
     handleRetry: mockState.handleRetryBase,
@@ -74,6 +77,7 @@ const baseOptions = (
       { mode: 'confirmed', message: assistantMsg('a1') },
     ],
     regenerate: vi.fn(),
+    buildBody: () => ({ selectedModel: 'model-x' }),
     wrapSend: makeWrapSend(conversationId),
     releasePendingSend: vi.fn(),
     ...overrides,
@@ -86,32 +90,35 @@ describe('useCacheMessageActions handleRetry', () => {
     useEditingStore.setState({ pendingSends: new Set() });
   });
 
-  it('given a retry, should apply the cache deletes BEFORE handleRetryBase (regenerate) settles, not after', async () => {
+  // CHAT-3: the superseded replies leave the cache through the SERVER's
+  // `conversation:message_deleted` events (one consecutive rev per row), not a local delete —
+  // a local delete was a claim about the server that had to be taken back whenever a client
+  // DELETE failed, and the server is now the only one deleting.
+  it('given a retry, should regenerate the planned user message and delete nothing from the cache itself', async () => {
     const applyDeleteSpy = vi.spyOn(conversationMessagesActions, 'applyDelete').mockImplementation(() => {});
+    mockState.handleRetryBase?.mockClear();
 
     const { result } = renderHook(() => useCacheMessageActions(baseOptions()));
 
-    let retryPromise: Promise<void> | undefined;
-    act(() => {
-      retryPromise = result.current.handleRetry();
-    });
-    // The handoff (prepareSend) resolves in a microtask before the deletes run.
+    act(() => { void result.current.handleRetry(); });
     await act(async () => { await Promise.resolve(); await Promise.resolve(); });
 
-    // handleRetryBase's promise is still pending (held open above) — the delete must
-    // already have happened, not be waiting on it.
-    expect(applyDeleteSpy).toHaveBeenCalledWith('conv-1', 'a1');
+    expect(mockState.handleRetryBase).toHaveBeenCalledWith('u1');
+    expect(applyDeleteSpy).not.toHaveBeenCalled();
 
     mockState.handleRetryBaseResolve?.();
-    await act(async () => {
-      await retryPromise;
-    });
     applyDeleteSpy.mockRestore();
   });
 
-  it('given a live stream anywhere in the rendered list, should plan no deletion (planRetry guard) and not call applyDelete', async () => {
-    const applyDeleteSpy = vi.spyOn(conversationMessagesActions, 'applyDelete').mockImplementation(() => {});
+  it('hands the surface\'s send-body builder to the retry, so a regenerate keeps the send\'s settings', () => {
+    const buildBody = () => ({ selectedModel: 'model-x', webSearchEnabled: true });
+    renderHook(() => useCacheMessageActions(baseOptions({ buildBody })));
 
+    expect(mockState.lastBaseOptions?.buildBody).toBe(buildBody);
+  });
+
+  it('given a live stream anywhere in the rendered list, should not regenerate (planRetry guard)', async () => {
+    mockState.handleRetryBase?.mockClear();
     const { result } = renderHook(() =>
       useCacheMessageActions(
         baseOptions({
@@ -127,8 +134,7 @@ describe('useCacheMessageActions handleRetry', () => {
       await result.current.handleRetry();
     });
 
-    expect(applyDeleteSpy).not.toHaveBeenCalled();
-    applyDeleteSpy.mockRestore();
+    expect(mockState.handleRetryBase).not.toHaveBeenCalled();
   });
 
   // Retry is a send (dual-stream fix): the handoff runs BEFORE the destructive steps, so a
@@ -266,15 +272,13 @@ describe('useCacheMessageActions handleRetry', () => {
     applyDeleteSpy.mockRestore();
   });
 
-  // The wiring for the one retry that registers and then declines to dispatch: a Stop landed
-  // while `useMessageActions.handleRetry` was deleting the superseded rows, so it returns false
-  // rather than starting a generation the user just asked not to start. Nothing else clears the
+  // The wiring for a retry that registers and then declines to dispatch. Nothing else clears the
   // pendingSend on that path — the handoff effect is keyed on state it never moved — and the
   // composer renders only Stop while one stands, so the conversation would sit locked until
   // unmount.
   it('given the retry declined to dispatch, should release the pending send it registered', async () => {
     const applyDeleteSpy = vi.spyOn(conversationMessagesActions, 'applyDelete').mockImplementation(() => {});
-    mockState.handleRetryBase?.mockResolvedValueOnce({ dispatched: false, reason: 'stopped' });
+    mockState.handleRetryBase?.mockResolvedValueOnce({ dispatched: false, reason: 'no-conversation' });
     const releasePendingSend = vi.fn();
 
     const { result } = renderHook(() => useCacheMessageActions(baseOptions({ releasePendingSend })));
@@ -283,68 +287,6 @@ describe('useCacheMessageActions handleRetry', () => {
 
     expect(releasePendingSend).toHaveBeenCalledTimes(1);
     applyDeleteSpy.mockRestore();
-  });
-
-  // The cache write was a claim about the server, and a failed delete means the server does not
-  // agree. It has to be taken back — not for tidiness, but because the NEXT retry plans its
-  // deletes from this same cache: leave it lying and that retry finds nothing to delete,
-  // dispatches, and hands the model its own previous answer. The same corruption the refusal
-  // just prevented, one click later.
-  it('given the deletes failed, should put the rows it removed back in the cache', async () => {
-    const applyDeleteSpy = vi.spyOn(conversationMessagesActions, 'applyDelete').mockImplementation(() => {});
-    const restoreSpy = vi.spyOn(conversationMessagesActions, 'applyConfirmedMessage').mockImplementation(() => {});
-    mockState.handleRetryBase?.mockResolvedValueOnce({ dispatched: false, reason: 'delete-failed', undeletedIds: ['a1'] });
-
-    const { result } = renderHook(() => useCacheMessageActions(baseOptions()));
-
-    await act(async () => { await result.current.handleRetry(); });
-
-    expect(restoreSpy).toHaveBeenCalledWith('conv-1', expect.objectContaining({ id: 'a1' }));
-    applyDeleteSpy.mockRestore();
-    restoreSpy.mockRestore();
-  });
-
-  // A PARTIAL failure is where naming the rows earns its keep: restoring one the server did
-  // manage to delete would leave the cache claiming a message that exists nowhere.
-  it('given only some deletes failed, should restore only the rows the server still holds', async () => {
-    const applyDeleteSpy = vi.spyOn(conversationMessagesActions, 'applyDelete').mockImplementation(() => {});
-    const restoreSpy = vi.spyOn(conversationMessagesActions, 'applyConfirmedMessage').mockImplementation(() => {});
-    mockState.handleRetryBase?.mockResolvedValueOnce({ dispatched: false, reason: 'delete-failed', undeletedIds: ['a2'] });
-
-    const { result } = renderHook(() =>
-      useCacheMessageActions(
-        baseOptions({
-          renderedMessages: [
-            { mode: 'confirmed', message: userMsg('u1') },
-            { mode: 'confirmed', message: assistantMsg('a1') },
-            { mode: 'confirmed', message: assistantMsg('a2') },
-          ],
-        }),
-      ),
-    );
-
-    await act(async () => { await result.current.handleRetry(); });
-
-    expect(restoreSpy).toHaveBeenCalledTimes(1);
-    expect(restoreSpy).toHaveBeenCalledWith('conv-1', expect.objectContaining({ id: 'a2' }));
-    applyDeleteSpy.mockRestore();
-    restoreSpy.mockRestore();
-  });
-
-  // A stopped retry deleted the rows for real, so putting them back would be the lie in the
-  // other direction — the user asked for that answer to go, and it went.
-  it('given a stopped retry, should leave the cache deleted', async () => {
-    const applyDeleteSpy = vi.spyOn(conversationMessagesActions, 'applyDelete').mockImplementation(() => {});
-    const restoreSpy = vi.spyOn(conversationMessagesActions, 'applyConfirmedMessage').mockImplementation(() => {});
-    mockState.handleRetryBase?.mockResolvedValueOnce({ dispatched: false, reason: 'stopped' });
-
-    const { result } = renderHook(() => useCacheMessageActions(baseOptions()));
-
-    await act(async () => { await result.current.handleRetry(); });
-
-    expect(restoreSpy).not.toHaveBeenCalled();
-    applyDeleteSpy.mockRestore();
-    restoreSpy.mockRestore();
   });
 
   it('given the retry dispatched, should not release the pending send', async () => {
@@ -367,7 +309,7 @@ describe('useCacheMessageActions handleRetry', () => {
   // already released ours by then, so there is nothing here to do but stay out of the way.
   it('given the surface switched conversations before the retry declined, should not release the other conversation\'s send', async () => {
     const applyDeleteSpy = vi.spyOn(conversationMessagesActions, 'applyDelete').mockImplementation(() => {});
-    mockState.handleRetryBase?.mockResolvedValueOnce({ dispatched: false, reason: 'stopped' });
+    mockState.handleRetryBase?.mockResolvedValueOnce({ dispatched: false, reason: 'no-conversation' });
     const releasePendingSend = vi.fn();
 
     const { result, rerender } = renderHook(

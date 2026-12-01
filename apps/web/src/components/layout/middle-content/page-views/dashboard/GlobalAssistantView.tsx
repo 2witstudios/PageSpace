@@ -109,6 +109,7 @@ import {
 } from '@/hooks/conversationMessagesLoaders';
 import { buildUserMessage } from '@/lib/ai/streams/buildUserMessage';
 import { rollbackOptimisticSendOnFailure } from '@/lib/ai/streams/rollbackOptimisticSendOnFailure';
+import { restoreDraftOnBodyTooLarge } from '@/lib/ai/shared/restoreDraftOnBodyTooLarge';
 import { createId } from '@paralleldrive/cuid2';
 
 
@@ -179,7 +180,7 @@ const GlobalAssistantView: React.FC = () => {
   const { preferences: displayPreferences } = useDisplayPreferences();
 
   // Image attachments for vision support
-  const { attachments, addFiles, removeFile, getFilesForSend } = useImageAttachments();
+  const { attachments, addFiles, removeFile, restoreFiles, getFilesForSend } = useImageAttachments();
 
   // Refs
   const chatLayoutRef = useRef<ChatLayoutRef>(null);
@@ -537,6 +538,11 @@ const GlobalAssistantView: React.FC = () => {
   effectiveIsStreamingRef.current = effectiveIsStreaming;
 
 
+  // The send-body builder is declared further down (it closes over state assembled below); Retry
+  // reads it at CLICK time through this ref, so a retry carries exactly what a send would.
+  const buildRequestBodyRef = useRef<() => Record<string, unknown>>(() => ({}));
+  const buildRetryBody = useCallback(() => buildRequestBodyRef.current(), []);
+
   const { handleEdit, handleDelete, handleRetry } = useCacheMessageActions({
     agentId: selectedAgent?.id || null,
     conversationId: currentConversationId,
@@ -545,14 +551,16 @@ const GlobalAssistantView: React.FC = () => {
     // conversation-less one. Binding the id HERE is what makes a Retry unambiguous — it used
     // to be inferred inside a shared `Chat` from whatever the surface had last touched, which
     // is how a Retry could re-send another conversation's trail under this one's body.
-    regenerate: (opts?: { body?: Record<string, unknown> }) => {
+    regenerate: (opts?: { body?: Record<string, unknown>; userMessageId?: string }) => {
       if (!currentConversationId) return;
       void regenerate(currentConversationId, opts);
     },
+    // A Retry is a regenerate TURN with the send's own body (CHAT-3): same model and toggles.
+    buildBody: buildRetryBody,
     // Retry inherits send's optimistic path — see useCacheMessageActions.
     wrapSend,
-    // …and its release: a retry stopped mid-DELETE dispatches nothing, and nothing else
-    // would clear the pendingSend it registered.
+    // …and its release: a retry that declines to dispatch would otherwise leave the pendingSend
+    // it registered standing.
     releasePendingSend,
   });
 
@@ -763,6 +771,7 @@ const GlobalAssistantView: React.FC = () => {
     currentModel,
     mcpToolSchemas,
   ]);
+  buildRequestBodyRef.current = buildRequestBody;
 
   /**
    * The one text send path, shared by the composer and the DRAIN (issue
@@ -819,7 +828,8 @@ const GlobalAssistantView: React.FC = () => {
     // The ids behind `files` — same processed filter getFilesForSend applies. Attachments are
     // cleared per-id AFTER the handoff confirms, so a refusal loses nothing and anything
     // attached DURING the wait (a different id) survives the clear.
-    const sentAttachmentIds = attachments.filter((a) => !a.processing && a.dataUrl).map((a) => a.id);
+    const sentAttachments = attachments.filter((a) => !a.processing && a.dataUrl);
+    const sentAttachmentIds = sentAttachments.map((a) => a.id);
 
     // Text clears immediately (typing during the wait must not merge into the old draft) and is
     // restored on refusal ONLY if the composer is still empty — newer keystrokes win.
@@ -851,11 +861,18 @@ const GlobalAssistantView: React.FC = () => {
     // Returned (not fire-and-forget) so a caller that must know whether the send
     // was admitted — the onboarding handoff, which restores the request on a
     // pre-admission failure like a 402 — can await it.
-    return rollbackOptimisticSendOnFailure(
+    const sent = rollbackOptimisticSendOnFailure(
       () => wrapSend(() => sendMessage(userMessage, currentConversationId, { body: requestBody })),
       currentConversationId,
       userMessage.id,
     );
+    // CHAT-4: refused as too large → the draft comes back so the user can trim it. Composer
+    // sends only — a programmatic send has no draft of the user's to restore.
+    if (!options?.clearComposer) return sent;
+    return restoreDraftOnBodyTooLarge(sent, () => {
+      setInput((current) => (current === '' ? text : current));
+      restoreFiles(sentAttachments);
+    });
     // Note: scrollToBottom is now handled by use-stick-to-bottom when pinned
   };
 
