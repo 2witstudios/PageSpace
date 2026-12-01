@@ -2117,7 +2117,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
               tools: filteredTools,
               // hasToolCall(ASK_USER_TOOL_NAME) is documentation: ask_user has no
               // execute, so v6 halts the loop on it anyway (finishReason 'tool-calls').
-              stopWhen: [finishWithReply(FINISH_TOOL_NAME), ...pauseToolNames.map((name) => hasToolCall(name)), stepCountIs(AGENT_MAX_STEPS)],
+              stopWhen: [finishWithReply(FINISH_TOOL_NAME), ...pauseToolNames.map((name) => hasToolCall(name)), stepCountIs(opts?.maxSteps ?? AGENT_MAX_STEPS)],
               // abortSignal from the abort registry — only fires on explicit user stop, never on client disconnect
               // creditAbortController fires when mid-stream credit check determines balance is exhausted
               abortSignal: creditAbortController

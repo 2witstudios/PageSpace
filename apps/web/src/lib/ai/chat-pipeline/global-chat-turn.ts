@@ -1290,7 +1290,7 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
             tools: finalTools,
             // hasToolCall on the pause tools is documentation: ask_user has no
             // execute, so v6 halts the loop on it anyway (finishReason 'tool-calls').
-            stopWhen: [finishWithReply(FINISH_TOOL_NAME), ...pauseToolNames.map((name) => hasToolCall(name)), stepCountIs(AGENT_MAX_STEPS)],
+            stopWhen: [finishWithReply(FINISH_TOOL_NAME), ...pauseToolNames.map((name) => hasToolCall(name)), stepCountIs(opts?.maxSteps ?? AGENT_MAX_STEPS)],
             // The user's Stop composed with the mid-stream credit ceiling —
             // the registry signal alone only fires on an explicit user stop.
             abortSignal: generationAbortSignal,

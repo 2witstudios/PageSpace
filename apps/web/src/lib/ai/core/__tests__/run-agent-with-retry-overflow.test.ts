@@ -210,6 +210,7 @@ describe('runAgentWithRetry — context overflow between steps', () => {
         finalOutcome: result.finalOutcome,
         continuation: calls[1].messages.map((m) => m.role),
         budgeted: typeof calls[1].callOptions?.contextBudgetTokens === 'number',
+        remainingSteps: calls[1].callOptions?.maxSteps,
         onOverflow: onOverflow.mock.calls.length,
         starts: chunks.filter((c) => c.type === 'start').length,
         finishes: chunks.filter((c) => c.type === 'finish').length,
@@ -220,6 +221,7 @@ describe('runAgentWithRetry — context overflow between steps', () => {
         finalOutcome: 'clean',
         continuation: ['user', 'assistant', 'tool'],
         budgeted: true,
+        remainingSteps: 99,
         onOverflow: 1,
         starts: 1,
         finishes: 1,
@@ -279,7 +281,8 @@ const runReal = (params: { limitChars: number; baseMessages: ModelMessage[]; con
         model,
         messages,
         tools,
-        stopWhen: stepCountIs(10),
+        // As both routes do: a continuation runs only the steps the turn has left.
+        stopWhen: stepCountIs(opts?.maxSteps ?? 10),
         maxRetries: 0,
         onError: () => {},
         // Exactly what both chat routes pass: the shell's call options flow into the per-step seam.

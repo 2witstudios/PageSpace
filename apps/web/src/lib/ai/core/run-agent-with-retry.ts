@@ -22,7 +22,8 @@ import { TURN_ERROR_MESSAGES, TURN_ERROR_PART_TYPE, type TurnErrorData } from '@
  * route's `stopWhen` AND the `maxSteps` passed to `runAgentWithRetry`, because the
  * classifier distinguishes a step-budget terminal from other tool-calls finishes by
  * comparing the step count to it. Keep it here, imported by every consumer, so the
- * three never drift.
+ * three never drift. (A call that continues a run after a context overflow passes its
+ * remaining share as `AgentCallOptions.maxSteps`; routes use that in its place.)
  */
 export const AGENT_MAX_STEPS = 100;
 
@@ -38,6 +39,12 @@ export interface AgentCallOptions {
    * tokens, so a recovered run that keeps working cannot grow back over the window.
    */
   contextBudgetTokens?: number;
+  /**
+   * The step cap for a call that continues a run which already took steps (a recovery after a
+   * mid-run overflow), so the turn as a whole stays within AGENT_MAX_STEPS. Routes use it in
+   * `stepCountIs(...)` in place of AGENT_MAX_STEPS when set.
+   */
+  maxSteps?: number;
 }
 
 /**
@@ -417,7 +424,7 @@ export async function runAgentWithRetry(
       caughtError,
       responseMessages,
       stepCount: stepResults.length,
-      maxSteps,
+      maxSteps: callOptions?.maxSteps ?? maxSteps,
       finishToolName,
       pauseToolNames,
       aborted: abortSignal.aborted,
@@ -459,7 +466,11 @@ export async function runAgentWithRetry(
         ? [...callMessages, ...withoutEmptyAssistantMessages(responseMessages)]
         : callMessages;
       callMessages = trimModelMessagesToBudget(resumeFrom, budget);
-      callOptions = { contextBudgetTokens: budget };
+      // A continuation runs only the steps the turn has left (the refused step never ran).
+      callOptions = {
+        contextBudgetTokens: budget,
+        ...(emittedContent ? { maxSteps: Math.max(1, maxSteps - stepResults.length) } : {}),
+      };
       logger.info('runAgentWithRetry: context overflow, retrying once on a cut context', {
         afterContent: emittedContent,
         finishedSteps: stepResults.length,
