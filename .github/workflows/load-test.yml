@@ -22,7 +22,7 @@ jobs:
 
     env:
       # Builds apps/web — see the NODE_OPTIONS note on the lint job in ci.yml.
-      NODE_OPTIONS: --max-old-space-size=6144
+      NODE_OPTIONS: --max-old-space-size=8192
 
     services:
       postgres:
