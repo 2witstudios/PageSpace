@@ -268,17 +268,6 @@ export function capStepToolPayloads(
   const callPositions = positionsOf(messages, isToolCallPart);
   const newestCallMessage = callPositions.at(-1) && messageOf(callPositions.at(-1)!);
 
-  // toolCallId -> that call's input, so a result routed through the
-  // `execute_tool` dispatcher can be judged by the tool it actually ran
-  // (`effectiveToolName`) instead of by the dispatcher's own name.
-  const callInputByCallId = new Map<string, unknown>();
-  for (const message of messages) {
-    if (!Array.isArray(message.content)) continue;
-    for (const part of message.content) {
-      if (isToolCallPart(part)) callInputByCallId.set(part.toolCallId, part.input);
-    }
-  }
-
   // Results are exempted by MESSAGE too, for the same reason as calls: a step
   // that read four files in parallel delivers four result parts in one tool
   // message, and keeping the last three PARTS would stub one of them — breaking
@@ -291,6 +280,31 @@ export function capStepToolPayloads(
     ...callPositions.filter((position) => messageOf(position) === newestCallMessage),
     ...resultPositions.filter((position) => keptResultMessages.has(messageOf(position))),
   ]);
+
+  return capPayloads(messages, maxChars, exempt);
+}
+
+/**
+ * Replace every tool payload in these messages larger than `minChars` with its stub — no
+ * retention window. The forced overflow cut (context-overflow-trim.ts) uses it on the steps
+ * it has chosen to give up, so they carry the same write-aware stub wording as the per-step cap.
+ */
+export function stubToolPayloads(messages: ModelMessage[], minChars: number): ModelMessage[] {
+  return capPayloads(messages, minChars, new Set());
+}
+
+/** Shared core: cap every payload over `maxChars` except those at an `exempt` position. */
+function capPayloads(messages: ModelMessage[], maxChars: number, exempt: Set<string>): ModelMessage[] {
+  // toolCallId -> that call's input, so a result routed through the
+  // `execute_tool` dispatcher can be judged by the tool it actually ran
+  // (`effectiveToolName`) instead of by the dispatcher's own name.
+  const callInputByCallId = new Map<string, unknown>();
+  for (const message of messages) {
+    if (!Array.isArray(message.content)) continue;
+    for (const part of message.content) {
+      if (isToolCallPart(part)) callInputByCallId.set(part.toolCallId, part.input);
+    }
+  }
 
   let didCap = false;
 

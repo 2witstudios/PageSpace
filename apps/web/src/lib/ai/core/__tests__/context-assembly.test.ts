@@ -247,19 +247,22 @@ describe('prepareHistoryForModel — elision/compaction coincidence', () => {
 });
 
 describe('prepareHistoryForModel — metadata passthrough', () => {
-  it('forwards scheduleCompaction and pendingCompaction from the compaction step', async () => {
+  it('forwards scheduleCompaction, pendingCompaction and scheduleOverflowCompaction from the compaction step', async () => {
     const scheduleCompaction = vi.fn();
+    const scheduleOverflowCompaction = vi.fn();
     const pendingCompaction = { conversationId: 'conv-1' } as never;
     mockPrepare.mockResolvedValueOnce({
       messages: pairs(1) as never,
       scheduleCompaction,
       pendingCompaction,
+      scheduleOverflowCompaction,
     });
 
     const result = await prepareHistoryForModel({ ...baseParams, history: pairs(1) });
 
     expect(result.scheduleCompaction).toBe(scheduleCompaction);
     expect(result.pendingCompaction).toBe(pendingCompaction);
+    expect(result.scheduleOverflowCompaction).toBe(scheduleOverflowCompaction);
   });
 });
 
@@ -309,6 +312,24 @@ describe('finishModelRequest', () => {
       expect.anything(),
       { tools: myTools }
     );
+  });
+
+  it('drops an assistant row with nothing the model can read (CHAT-7)', async () => {
+    // A turn that failed with no content — a context overflow that recovery could not fix —
+    // persists a row holding only its data-turn-error part; conversion leaves it as an empty
+    // assistant message, and providers refuse an empty assistant turn. Kept, it would make the
+    // conversation's NEXT turn fail too.
+    const converted = [
+      { role: 'user', content: [{ type: 'text', text: 'too long' }] },
+      { role: 'assistant', content: [] },
+      { role: 'assistant', content: [{ type: 'text', text: '   ' }] },
+      { role: 'user', content: [{ type: 'text', text: 'new conversation please' }] },
+    ] as unknown as Parameters<typeof import('ai').convertToModelMessages>[0];
+    const prepared = { summaryText: '', messages: tail, stableBoundaryIndex: 0 };
+
+    const { modelMessages } = await finishModelRequest({ prepared, tail: converted, tools: {} as never });
+
+    expect(modelMessages.map((m) => m.role)).toEqual(['user', 'user']);
   });
 
   it('empty tools — convertToModelMessages called with { tools: {} }', async () => {
@@ -394,5 +415,37 @@ describe('agentLoopPrepareStep', () => {
       },
       'the same message carries both the breakpoint and the post-cap payload',
     ).toEqual({ marked: true, newestStillWhole: true });
+  });
+});
+
+describe('agentLoopPrepareStep — context overflow budget (CHAT-7)', () => {
+  const big = 'y'.repeat(20_000); // ~5,000 tokens: under the 24k per-payload cap
+
+  const longTurn = () =>
+    [
+      { role: 'user', content: 'go' },
+      ...[1, 2, 3, 4].flatMap((n) => [
+        { role: 'assistant', content: [{ type: 'tool-call', toolCallId: `c${n}`, toolName: 'read_page', input: { pageId: `p${n}` } }] },
+        { role: 'tool', content: [{ type: 'tool-result', toolCallId: `c${n}`, toolName: 'read_page', output: { type: 'text', value: big } }] },
+      ]),
+    ] as Parameters<ReturnType<typeof agentLoopPrepareStep>>[0]['messages'];
+
+  const resultValues = (messages: Array<{ role: string; content: unknown }>) =>
+    messages
+      .filter((m) => m.role === 'tool')
+      .map((m) => String((m.content as Array<{ output: { value: unknown } }>)[0].output.value).slice(0, 10));
+
+  it('leaves every step whole without a budget', () => {
+    const { messages } = agentLoopPrepareStep(0)({ messages: longTurn() });
+    expect(resultValues(messages), 'payloads under the per-step cap are untouched').toEqual(['yyyyyyyyyy', 'yyyyyyyyyy', 'yyyyyyyyyy', 'yyyyyyyyyy']);
+  });
+
+  it('cuts every step of a recovered call to the budget, oldest first', () => {
+    const { messages } = agentLoopPrepareStep(0, { contextBudgetTokens: 8_000 })({ messages: longTurn() });
+    const values = resultValues(messages);
+    expect(
+      { oldestStubbed: !values[0].startsWith('y'), newestWhole: values.at(-1), firstRole: messages[0].role },
+      'the oldest results give way and the newest step stays whole',
+    ).toEqual({ oldestStubbed: true, newestWhole: 'yyyyyyyyyy', firstRole: 'user' });
   });
 });

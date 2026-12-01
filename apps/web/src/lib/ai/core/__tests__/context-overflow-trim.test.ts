@@ -1,0 +1,118 @@
+import { describe, it } from 'vitest';
+import type { ModelMessage } from 'ai';
+import { assert } from '@/test/riteway';
+import {
+  estimateModelMessagesTokens,
+  overflowRecoveryBudget,
+  trimModelMessagesToBudget,
+} from '../context-overflow-trim';
+
+const BIG = 'x'.repeat(8000); // ~2,000 tokens
+
+const user = (text: string): ModelMessage => ({ role: 'user', content: [{ type: 'text', text }] });
+
+/** One agent step: an assistant tool call and the tool message with its result. */
+const step = (n: number, toolName = 'read_page'): ModelMessage[] => [
+  { role: 'assistant', content: [{ type: 'tool-call', toolCallId: `c${n}`, toolName, input: { pageId: `p${n}`, body: BIG } }] },
+  { role: 'tool', content: [{ type: 'tool-result', toolCallId: `c${n}`, toolName, output: { type: 'text', value: BIG } }] },
+];
+
+const reply = (text: string): ModelMessage => ({ role: 'assistant', content: [{ type: 'text', text }] });
+
+const callIds = (messages: ModelMessage[]) =>
+  messages.flatMap((m) =>
+    Array.isArray(m.content)
+      ? m.content.flatMap((p) => (p.type === 'tool-call' || p.type === 'tool-result' ? [`${p.type}:${p.toolCallId}`] : []))
+      : [],
+  );
+
+describe('trimModelMessagesToBudget', () => {
+  it('returns the same array when it already fits', () => {
+    const messages = [user('hi'), ...step(1)];
+    assert({
+      given: 'messages under the budget',
+      should: 'return them untouched',
+      actual: trimModelMessagesToBudget(messages, 100_000) === messages,
+      expected: true,
+    });
+  });
+
+  it('stubs the oldest steps of the running turn first, keeping the newest step whole', () => {
+    // The mid-run shape: the turn's user message, then the steps this turn has run.
+    const messages = [user('do the job'), ...step(1), ...step(2), ...step(3), ...step(4)];
+    const trimmed = trimModelMessagesToBudget(messages, 10_000);
+    const firstResult = trimmed[2].content as Array<{ type: string; output?: { value?: unknown } }>;
+    assert({
+      given: 'a turn of four large steps over budget',
+      should: 'keep every message and call/result pair, stub the oldest result, keep the newest step whole, and fit',
+      actual: {
+        count: trimmed.length,
+        pairs: callIds(trimmed),
+        oldestStubbed: String(firstResult[0].output?.value).includes('elided'),
+        newestWhole: trimmed.at(-1) === messages.at(-1) && trimmed.at(-2) === messages.at(-2),
+        fits: estimateModelMessagesTokens(trimmed) <= 10_000,
+      },
+      expected: {
+        count: 9,
+        pairs: callIds(messages),
+        oldestStubbed: true,
+        newestWhole: true,
+        fits: true,
+      },
+    });
+  });
+
+  it('uses the write-tool stub for an edit, so the model never re-applies it', () => {
+    const messages = [user('edit it'), ...step(1, 'replace_lines'), ...step(2)];
+    const trimmed = trimModelMessagesToBudget(messages, 5_000);
+    const result = (trimmed[2].content as Array<{ output?: { value?: unknown } }>)[0].output?.value;
+    assert({
+      given: 'an old replace_lines step that has to be stubbed',
+      should: 'say the call already succeeded and must not be re-run',
+      actual: String(result).includes('must NOT be re-run'),
+      expected: true,
+    });
+  });
+
+  it('drops the oldest steps when stubs are not enough, keeping the latest user message and newest step', () => {
+    const messages = [user('old question'), reply('old answer'), user('do the job'), ...step(1), ...step(2), ...step(3), ...step(4)];
+    const trimmed = trimModelMessagesToBudget(messages, 2_200);
+    assert({
+      given: 'a budget the stubbed steps still exceed',
+      should: 'drop the earlier turn and the oldest steps, start with the latest user message, and keep the newest step whole',
+      actual: {
+        first: trimmed[0],
+        newestWhole: trimmed.at(-1) === messages.at(-1),
+        pairsIntact: callIds(trimmed).length % 2 === 0,
+        fewerSteps: callIds(trimmed).length < callIds(messages).length,
+      },
+      expected: { first: messages[2], newestWhole: true, pairsIntact: true, fewerSteps: true },
+    });
+  });
+
+  it('cuts history from an earlier huge turn before a new question (the pre-stream case)', () => {
+    const messages = [user('first job'), ...step(1), ...step(2), ...step(3), reply('done'), user('next question')];
+    const trimmed = trimModelMessagesToBudget(messages, 3_000);
+    assert({
+      given: 'an earlier autonomous turn and the new question over budget',
+      should: 'keep the new question last and fit the budget',
+      actual: { last: trimmed.at(-1), fits: estimateModelMessagesTokens(trimmed) <= 3_000, firstRole: trimmed[0].role },
+      expected: { last: messages.at(-1), fits: true, firstRole: 'user' },
+    });
+  });
+});
+
+describe('overflowRecoveryBudget', () => {
+  it('targets the compaction ratio of the smaller of our window and the reported limit, less the overhead', () => {
+    assert({
+      given: 'a 200k window, a reported 100k limit and 10k of system prompt and tools',
+      should: 'return 40% of 100k minus 10k',
+      actual: [
+        overflowRecoveryBudget({ contextWindowTokens: 200_000, overheadTokens: 10_000, reportedLimitTokens: 100_000 }),
+        overflowRecoveryBudget({ contextWindowTokens: 200_000, overheadTokens: 10_000 }),
+        overflowRecoveryBudget({ contextWindowTokens: 8_000, overheadTokens: 10_000 }),
+      ],
+      expected: [30_000, 70_000, 0],
+    });
+  });
+});
