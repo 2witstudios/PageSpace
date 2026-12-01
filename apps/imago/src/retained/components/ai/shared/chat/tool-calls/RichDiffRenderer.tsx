@@ -250,17 +250,21 @@ function regionsFromCompactDiff(diff: CompactLineDiff): ContextualRegion[] {
   if (diff.unchangedBefore > 0) regions.push({ type: 'collapsed', skippedCount: diff.unchangedBefore });
 
   const unchanged = (content: string): LineDiff => ({ type: 'unchanged', content });
-  regions.push({
-    type: 'hunk',
-    lines: [...diff.before.map(unchanged), ...computeLinesDiff(diff.removed, diff.added)],
-  });
-
+  const changed = [...diff.before.map(unchanged), ...computeLinesDiff(diff.removed, diff.added)];
+  const after = diff.after.map(unchanged);
   const omittedRemoved = diff.removedCount - diff.removed.length;
   const omittedAdded = diff.addedCount - diff.added.length;
-  if (omittedRemoved > 0) regions.push({ type: 'omitted', side: 'removed', skippedCount: omittedRemoved });
-  if (omittedAdded > 0) regions.push({ type: 'omitted', side: 'added', skippedCount: omittedAdded });
 
-  if (diff.after.length > 0) regions.push({ type: 'hunk', lines: diff.after.map(unchanged) });
+  if (omittedRemoved === 0 && omittedAdded === 0) {
+    // Nothing was capped away: one hunk, as the full-text diff draws it.
+    regions.push({ type: 'hunk', lines: [...changed, ...after] });
+  } else {
+    // The "not shown" counts sit where the missing lines would have been.
+    regions.push({ type: 'hunk', lines: changed });
+    if (omittedRemoved > 0) regions.push({ type: 'omitted', side: 'removed', skippedCount: omittedRemoved });
+    if (omittedAdded > 0) regions.push({ type: 'omitted', side: 'added', skippedCount: omittedAdded });
+    if (after.length > 0) regions.push({ type: 'hunk', lines: after });
+  }
   if (diff.unchangedAfter > 0) regions.push({ type: 'collapsed', skippedCount: diff.unchangedAfter });
   return regions;
 }
