@@ -491,7 +491,11 @@ describe('useChatSession — regenerate', () => {
       selectedModel: 'm-1',
       webSearchEnabled: true,
       turn: { kind: 'regenerate', userMessageId: 'u-the question' },
-      messages: [userMessage('the question')],
+      // NO deploy-window copy, deliberately: an old server would read it as a NEW message and
+      // regenerate with its previous reply still in context (it never superseded anything), then
+      // leave both replies on screen. With nothing to read it answers 400 and the user can retry —
+      // failing closed instead of silently producing the wrong answer.
+      messages: [],
     });
   });
 
