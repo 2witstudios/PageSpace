@@ -1,9 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import type { ModelMessage } from 'ai';
+import type { ModelMessage, ToolResultPart } from 'ai';
 import {
   buildVolatileTurnContext,
   appendTurnContextToLastUserMessage,
   withCacheBreakpoints,
+  withSystemCacheBreakpoint,
 } from '../prompt-assembly';
 
 // ─── buildVolatileTurnContext ─────────────────────────────────────────────────
@@ -220,6 +221,38 @@ function getCache(msg: ModelMessage): { type: string } | undefined {
   return (msg as MsgWithOptions).providerOptions?.openrouter?.cacheControl;
 }
 
+const toolResult = (toolCallId: string): ToolResultPart => ({
+  type: 'tool-result',
+  toolCallId,
+  toolName: 'read_page',
+  output: { type: 'json', value: { ok: true } },
+});
+
+/** One step's tool message: `width` results, as a step of `width` parallel calls delivers them. */
+const toolMsg = (width: number): ModelMessage => ({
+  role: 'tool',
+  content: Array.from({ length: width }, (_, i) => toolResult(`call-${i}`)),
+});
+
+/**
+ * Where the breakpoints are, in order: `'2'` is message 2 marked as a whole,
+ * `'2.4'` is part 4 of message 2. Asserting on the whole list is what catches a
+ * breakpoint left behind somewhere it should no longer be.
+ */
+function breakpointPositions(messages: ModelMessage[]): string[] {
+  const isMarked = (target: unknown): boolean =>
+    (target as { providerOptions?: { openrouter?: { cacheControl?: unknown } } }).providerOptions
+      ?.openrouter?.cacheControl !== undefined;
+
+  return messages.flatMap((message, i) => {
+    const parts: unknown[] = Array.isArray(message.content) ? message.content : [];
+    return [
+      ...(isMarked(message) ? [`${i}`] : []),
+      ...parts.flatMap((part, j) => (isMarked(part) ? [`${i}.${j}`] : [])),
+    ];
+  });
+}
+
 describe('withCacheBreakpoints', () => {
   const msg = (role: ModelMessage['role']): ModelMessage => ({ role, content: 'x' } as ModelMessage);
 
@@ -293,6 +326,159 @@ describe('withCacheBreakpoints', () => {
       expect(opts?.cacheControl).toEqual({ type: 'ephemeral' });
       expect((opts as Record<string, unknown>)?.user).toBe('u123');
     });
+  });
+
+  // The provider copies a tool MESSAGE's breakpoint onto every result it carries,
+  // and Anthropic rejects a request with more than four. So where a breakpoint
+  // sits inside a tool message decides whether a parallel step is accepted at all.
+  describe('given a tool message', () => {
+    it('marks only its last result, however many it carries', () => {
+      const result = withCacheBreakpoints([msg('user'), msg('assistant'), toolMsg(5)], 0);
+      expect(breakpointPositions(result)).toEqual(['2.4']);
+    });
+
+    it('marks the last RESULT when an approval response follows it', () => {
+      const withApproval: ModelMessage = {
+        role: 'tool',
+        content: [
+          toolResult('call-0'),
+          toolResult('call-1'),
+          { type: 'tool-approval-response', approvalId: 'a1', approved: true },
+        ],
+      };
+      const result = withCacheBreakpoints([msg('user'), withApproval], 0);
+      expect(breakpointPositions(result)).toEqual(['1.1']);
+    });
+
+    it('falls back to the message when it carries no result at all', () => {
+      const approvalOnly: ModelMessage = {
+        role: 'tool',
+        content: [{ type: 'tool-approval-response', approvalId: 'a1', approved: true }],
+      };
+      const result = withCacheBreakpoints([msg('user'), approvalOnly], 0);
+      expect(breakpointPositions(result)).toEqual(['1']);
+    });
+
+    it('marks a tool message at the stable boundary the same way', () => {
+      const result = withCacheBreakpoints([msg('user'), toolMsg(3), msg('assistant'), msg('user')], 1);
+      expect(breakpointPositions(result)).toEqual(['1.2', '3']);
+    });
+
+    it('does not mutate the tool message or its results', () => {
+      const tool = toolMsg(3);
+      withCacheBreakpoints([msg('user'), tool], 0);
+      expect(breakpointPositions([tool])).toEqual([]);
+    });
+
+    it('keeps the options a result already carries', () => {
+      const tagged: ModelMessage = {
+        role: 'tool',
+        content: [{ ...toolResult('call-0'), providerOptions: { openrouter: { tag: 't1' } } }],
+      };
+      const [marked] = withCacheBreakpoints([tagged], 0);
+      expect((marked.content[0] as ToolResultPart).providerOptions).toEqual({
+        openrouter: { tag: 't1', cacheControl: { type: 'ephemeral' } },
+      });
+    });
+  });
+
+  // An agent loop calls this once for the turn and again before every step, and
+  // each step is handed the turn's already-marked messages plus what the loop
+  // appended. The breakpoints have to MOVE, not accumulate.
+  describe('given messages it has already marked', () => {
+    it('moves the last-message breakpoint instead of leaving the old one behind', () => {
+      const turnStart = withCacheBreakpoints([msg('user'), msg('assistant'), msg('user')], 0);
+      expect(breakpointPositions(turnStart)).toEqual(['2']);
+
+      const nextStep = withCacheBreakpoints([...turnStart, msg('assistant'), toolMsg(4)], 0);
+      expect(breakpointPositions(nextStep)).toEqual(['4.3']);
+    });
+
+    it('moves it off an earlier tool message too', () => {
+      const stepOne = withCacheBreakpoints([msg('user'), msg('assistant'), toolMsg(2)], 0);
+      expect(breakpointPositions(stepOne)).toEqual(['2.1']);
+
+      const stepTwo = withCacheBreakpoints([...stepOne, msg('assistant'), toolMsg(3)], 0);
+      expect(breakpointPositions(stepTwo)).toEqual(['4.2']);
+    });
+
+    it('keeps the stable boundary where it is', () => {
+      const turnStart = withCacheBreakpoints([msg('user'), msg('assistant'), msg('user')], 1);
+      const nextStep = withCacheBreakpoints([...turnStart, msg('assistant'), toolMsg(6)], 1);
+      expect(breakpointPositions(nextStep)).toEqual(['1', '4.5']);
+    });
+
+    it('never leaves more than two, whatever the step width or step count', () => {
+      let messages: ModelMessage[] = withCacheBreakpoints([msg('user'), msg('assistant'), msg('user')], 1);
+      const counts = [1, 3, 4, 5, 12, 40].map((width) => {
+        messages = withCacheBreakpoints([...messages, msg('assistant'), toolMsg(width)], 1);
+        return breakpointPositions(messages).length;
+      });
+      expect(counts).toEqual([2, 2, 2, 2, 2, 2]);
+    });
+
+    it('leaves a cleared message exactly as it was before it was marked', () => {
+      const user = msg('user');
+      const turnStart = withCacheBreakpoints([user], 0);
+      const nextStep = withCacheBreakpoints([...turnStart, msg('assistant'), toolMsg(1)], 0);
+      expect(nextStep[0]).toStrictEqual(user);
+    });
+
+    it('clears only the breakpoint, keeping every other provider option', () => {
+      const reasoningDetails = [{ type: 'reasoning.text', text: 'thinking', signature: 'sig' }];
+      const assistant: ModelMessage = {
+        role: 'assistant',
+        content: 'x',
+        providerOptions: {
+          openrouter: { reasoning_details: reasoningDetails, cacheControl: { type: 'ephemeral' } },
+          anthropic: { note: 'kept' },
+        },
+      };
+      const [cleared] = withCacheBreakpoints([assistant, msg('user')], 0);
+      expect(cleared.providerOptions).toStrictEqual({
+        openrouter: { reasoning_details: reasoningDetails },
+        anthropic: { note: 'kept' },
+      });
+    });
+
+    it('keeps other provider namespaces when the breakpoint was the only openrouter option', () => {
+      const assistant: ModelMessage = {
+        role: 'assistant',
+        content: 'x',
+        providerOptions: { openrouter: { cacheControl: { type: 'ephemeral' } }, anthropic: { note: 'kept' } },
+      };
+      const [cleared] = withCacheBreakpoints([assistant, msg('user')], 0);
+      expect(cleared.providerOptions).toStrictEqual({ anthropic: { note: 'kept' } });
+    });
+
+    it('does not mutate the marked messages it was given', () => {
+      const turnStart = withCacheBreakpoints([msg('user'), msg('assistant'), toolMsg(2)], 0);
+      withCacheBreakpoints([...turnStart, msg('assistant'), toolMsg(3)], 0);
+      expect(breakpointPositions(turnStart)).toEqual(['2.1']);
+    });
+
+    it('hands back the same object for every message it does not touch', () => {
+      const messages: ModelMessage[] = [msg('user'), msg('assistant'), toolMsg(2), msg('user')];
+      const result = withCacheBreakpoints(messages, 0);
+      expect(result.slice(0, 3).map((m, i) => m === messages[i])).toEqual([true, true, true]);
+    });
+  });
+});
+
+// ─── withSystemCacheBreakpoint ───────────────────────────────────────────────
+
+describe('withSystemCacheBreakpoint', () => {
+  it('wraps the prompt as a system message carrying a breakpoint', () => {
+    expect(withSystemCacheBreakpoint('You are PageSpace.')).toStrictEqual({
+      role: 'system',
+      content: 'You are PageSpace.',
+      providerOptions: { openrouter: { cacheControl: { type: 'ephemeral' } } },
+    });
+  });
+
+  it('leaves the prompt text byte-identical, so the cached prefix is the prompt itself', () => {
+    const prompt = '  leading space, trailing newline\n';
+    expect(withSystemCacheBreakpoint(prompt).content).toBe(prompt);
   });
 });
 

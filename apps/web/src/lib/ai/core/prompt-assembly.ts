@@ -11,15 +11,16 @@
  * - Volatile per-turn data (timestamp, location, mention, command) lives on
  *   the last user message, NOT in the system prompt, so the system prefix
  *   stays byte-identical across turns and provider prefix caches survive.
- * - Cache breakpoints are placed at message-level via providerOptions so
- *   OpenRouter's Anthropic prefix cache can be activated per turn/step.
+ * - Cache breakpoints ride on providerOptions so OpenRouter's Anthropic prefix
+ *   cache can be activated per turn/step: one on the system prompt and at most
+ *   two on messages, inside the provider's limit of four per request.
  * - Nothing in this module reads the clock, performs I/O, or mutates its
  *   inputs. Every block is fetched by the caller and handed in as a string.
  *   The one environment read is the code-execution kill switch, and only as a
  *   default a caller may state instead — evaluated per call, never at import.
  */
 
-import type { ModelMessage } from 'ai';
+import type { ModelMessage, SystemModelMessage } from 'ai';
 import { isCodeExecutionEnabled } from '@pagespace/lib/services/sandbox/can-run-code';
 import {
   buildSystemPrompt,
@@ -376,25 +377,55 @@ export function appendTurnContextToLastUserMessage(
 
 // ─── Cache breakpoints ────────────────────────────────────────────────────────
 
+type ProviderOptions = NonNullable<ModelMessage['providerOptions']>;
+
+/** What a breakpoint can ride on: a message, or one result of a tool message. */
+type CacheMarkable = { providerOptions?: ProviderOptions };
+
 const EPHEMERAL_CACHE = { type: 'ephemeral' as const };
 
 /**
- * Return a NEW messages array with Anthropic/OpenRouter prompt-cache breakpoints
- * applied at two points:
+ * The stable system prompt as a system message carrying a cache breakpoint.
  *
- * A) The last message in the array (covers system+tools+full-history on every
- *    loop step after step 1, at 0.1× read cost).
+ * Tools and system render ahead of every message, so this breakpoint gives the
+ * largest fixed part of a request a read point nothing in `messages` can move.
+ * The last-message breakpoint cannot stand in for it across turns: the last user
+ * message is sent with the volatile turn context appended, so the bytes it was
+ * cached under never recur, and without this a conversation with no summary
+ * boundary starts every turn with nothing it can read.
  *
- * B) The message at `stableBoundaryIndex` if ≥ 1 (survives across requests;
- *    in future PRs this becomes the summary/elision chunk boundary).
+ * Pass the result as `system`, never inside `messages`.
+ */
+export function withSystemCacheBreakpoint(systemPrompt: string): SystemModelMessage {
+  const message: SystemModelMessage = { role: 'system', content: systemPrompt };
+  return setCacheBreakpoint(message);
+}
+
+/**
+ * Return a NEW messages array carrying exactly the message breakpoints for one
+ * request:
+ *
+ * A) The last message — the moving breakpoint. Each loop step reads the prefix
+ *    the step before it wrote and writes only what that step appended.
+ *
+ * B) The message at `stableBoundaryIndex` if ≥ 1 — the first tail message after
+ *    the compaction summary, whose bytes survive across requests until the next
+ *    recompaction.
  *
  * Rules:
- * - Never places a cross-request breakpoint on a message at or after
- *   `stableBoundaryIndex` that could have different bytes than when it was
- *   originally sent (only messages older than the latest user turn are stable).
+ * - Anthropic accepts at most four breakpoints per request and rejects the whole
+ *   request beyond that ("A maximum of 4 blocks with cache_control may be
+ *   provided"). With the system breakpoint a request carries three at most,
+ *   which holds because of the next two rules.
+ * - Breakpoints this function placed earlier are cleared first. A loop step is
+ *   handed the turn's initial messages, already marked, plus what the loop
+ *   appended; marking on top would leave the old position marked as well.
+ * - A tool message is marked on its LAST result only. Marked as a whole, the
+ *   provider copies the breakpoint onto every result it carries — one per
+ *   parallel tool call, which put a step of four calls over the limit.
  * - providerOptions is no-op-safe for non-Anthropic models and local providers
  *   (ollama/lmstudio/azure/glm ignore the openrouter key).
- * - Does NOT mutate the input array.
+ * - Does NOT mutate the input array or any of its messages.
  */
 export function withCacheBreakpoints(
   messages: ModelMessage[],
@@ -402,7 +433,7 @@ export function withCacheBreakpoints(
 ): ModelMessage[] {
   if (messages.length === 0) return messages;
 
-  const result = [...messages];
+  const result = messages.map(clearCacheBreakpoints);
 
   // A: always mark the final message
   const lastIdx = result.length - 1;
@@ -416,16 +447,59 @@ export function withCacheBreakpoints(
   return result;
 }
 
+/** Mark one message — a tool message on its last result, any other as a whole. */
 function addCacheBreakpoint(message: ModelMessage): ModelMessage {
-  const existing = (message as { providerOptions?: Record<string, unknown> }).providerOptions ?? {};
+  if (message.role !== 'tool') return setCacheBreakpoint(message);
+
+  for (let i = message.content.length - 1; i >= 0; i--) {
+    const part = message.content[i];
+    if (part.type !== 'tool-result') continue;
+    const content = [...message.content];
+    content[i] = setCacheBreakpoint(part);
+    return { ...message, content };
+  }
+
+  // No result to carry it (approval responses only): mark the message itself.
+  return setCacheBreakpoint(message);
+}
+
+/** Remove the breakpoints this module placed on a message and on its tool results. */
+function clearCacheBreakpoints(message: ModelMessage): ModelMessage {
+  const unmarked = unsetCacheBreakpoint(message);
+  if (unmarked.role !== 'tool') return unmarked;
+
+  const content = unmarked.content.map((part) =>
+    part.type === 'tool-result' ? unsetCacheBreakpoint(part) : part,
+  );
+  return content.some((part, i) => part !== unmarked.content[i])
+    ? { ...unmarked, content }
+    : unmarked;
+}
+
+function setCacheBreakpoint<T extends CacheMarkable>(target: T): T {
   return {
-    ...message,
+    ...target,
     providerOptions: {
-      ...existing,
-      openrouter: {
-        ...((existing.openrouter as Record<string, unknown>) ?? {}),
-        cacheControl: EPHEMERAL_CACHE,
-      },
+      ...target.providerOptions,
+      openrouter: { ...target.providerOptions?.openrouter, cacheControl: EPHEMERAL_CACHE },
     },
   };
+}
+
+/**
+ * The exact inverse of `setCacheBreakpoint`: every other provider option is kept,
+ * and a container the breakpoint was the only member of goes with it, so a
+ * cleared target is indistinguishable from one never marked. Returns the SAME
+ * object when there is nothing to clear.
+ */
+function unsetCacheBreakpoint<T extends CacheMarkable>(target: T): T {
+  const options: ProviderOptions | undefined = target.providerOptions;
+  if (options?.openrouter?.cacheControl === undefined) return target;
+
+  const { openrouter: { cacheControl: _cacheControl, ...openrouter }, ...others } = options;
+  const remaining: ProviderOptions =
+    Object.keys(openrouter).length > 0 ? { ...others, openrouter } : others;
+
+  const { providerOptions: _providerOptions, ...rest } = target;
+  return (Object.keys(remaining).length > 0 ? { ...rest, providerOptions: remaining } : rest) as T;
 }
