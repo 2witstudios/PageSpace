@@ -101,6 +101,9 @@ export const EARLY_FRAME_TTL_MS = 10_000;
 /** The most early-frame bytes held for one session, and the most sessions held at once. */
 export const MAX_EARLY_FRAME_BYTES = 1024 * 1024;
 export const MAX_EARLY_SESSIONS = 8;
+/** The most early frames held for one session, and what each frame costs against the byte budget whatever its payload (an empty frame is not free to keep). */
+export const MAX_EARLY_FRAMES_PER_SESSION = 64;
+const EARLY_FRAME_OVERHEAD_BYTES = 256;
 /** How many just-ended session ids are remembered, so their trailing output is dropped rather than held as "early". */
 const RECENTLY_ENDED_LIMIT = 256;
 
@@ -318,7 +321,7 @@ export class PtyChannelRegistry {
 
   /** Hold a frame whose channel has not attached yet. @returns false when it is over budget (and dropped). */
   private holdEarly(ws: WebSocket, frame: EarlyFrames['frames'][number]): boolean {
-    const size = frame.type === 'pty_data' ? frame.dataB64.length : 0;
+    const size = EARLY_FRAME_OVERHEAD_BYTES + (frame.type === 'pty_data' ? frame.dataB64.length : 0);
     let held = this.early.get(frame.sessionId);
     if (held === undefined) {
       if (this.early.size >= MAX_EARLY_SESSIONS) return false;
@@ -330,7 +333,7 @@ export class PtyChannelRegistry {
       held = { ws, frames: [], bytes: 0, timer };
       this.early.set(sessionId, held);
     }
-    if (held.ws !== ws || held.bytes + size > MAX_EARLY_FRAME_BYTES) return false;
+    if (held.ws !== ws || held.frames.length >= MAX_EARLY_FRAMES_PER_SESSION || held.bytes + size > MAX_EARLY_FRAME_BYTES) return false;
     held.frames.push(frame);
     held.bytes += size;
     return true;

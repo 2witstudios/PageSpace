@@ -15,7 +15,7 @@ import { acceptPtyFrame, derivePtyChannelKeys, openPtyChannel, sealNextPtyFrame,
 import type { UnsignedGrantFrame } from '@pagespace/lib/env-bridge/grant-args';
 import { createEphemeralX25519, envBridgeHkdf as hkdf, envBridgeHmac as hmac } from '../crypto';
 import { EnvBridgeError } from '../bridge-client';
-import { EARLY_FRAME_TTL_MS, MAX_EARLY_SESSIONS, PtyChannelRegistry, type PtyChannelListener } from '../pty-channels';
+import { EARLY_FRAME_TTL_MS, MAX_EARLY_FRAMES_PER_SESSION, MAX_EARLY_SESSIONS, PtyChannelRegistry, type PtyChannelListener } from '../pty-channels';
 
 vi.mock('@pagespace/lib/logging/logger-config', () => ({ logger: { child: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }) } }));
 
@@ -226,6 +226,16 @@ describe('PtyChannelRegistry', () => {
       expect(r.events.at(-1)).toBe('exit:null:disconnected');
       expect(t.registry.liveCount()).toBe(0);
     });
+  });
+
+  it('while an open waits for approval, should hold at most MAX_EARLY_FRAMES_PER_SESSION frames for one session, however empty they are', async () => {
+    const t = setup(() => ({ type: 'grant_denied', grantId: 'grant_1', reason: 'ask_pending:ch_1', pending: { challengeId: 'ch_1', expiresAt: Date.now() + 600_000, request: { op: 'pty_open', args: [], cwd: '/proj', paths: [], env: {}, timeoutMs: 1, maxBytes: 1, clamped: false } }, sig: 'AAAA' }));
+    await t.registry.open({ envId: ENV, principal: PRINCIPAL, cols: 80, rows: 24, listener: recorder().listener });
+    const empty = { type: 'pty_data' as const, sessionId: 'pty_flood', seq: 0, dataB64: '', mac: 'AAAA' };
+    const verdicts = Array.from({ length: MAX_EARLY_FRAMES_PER_SESSION + 1 }, () => t.registry.handleMachineFrame(t.socket.ws, empty));
+    expect(verdicts.filter((v) => v === 'held')).toHaveLength(MAX_EARLY_FRAMES_PER_SESSION);
+    expect(verdicts.at(-1)).toBe('dropped_unknown_session');
+    expect(t.registry.handleMachineFrame(t.socket.ws, { type: 'pty_exit', sessionId: 'pty_flood', seq: 0, code: 0, mac: 'AAAA' })).toBe('dropped_unknown_session');
   });
 
   describe('abandon (the stream went away)', () => {

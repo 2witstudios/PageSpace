@@ -56,6 +56,12 @@ export const DEFAULT_FRAME_LIMITS: FrameLimits = { maxFrameBytes: 1024 * 1024 };
 export const SESSION_RENEW_LEAD_MS = 60_000;
 /** After a failed renewal, try again this soon (the server closes the socket at expiry if none lands). */
 export const SESSION_RENEW_RETRY_MS = 15_000;
+/**
+ * The longest a renewal's mint may take. A mint has no timeout of its own, and one that stalls past the
+ * lead would let the socket expire before its `session_renew` is sent. Bounded like this, a first attempt
+ * and one retry (`SESSION_RENEW_RETRY_MS` later) both finish inside `SESSION_RENEW_LEAD_MS`.
+ */
+export const SESSION_RENEW_MINT_TIMEOUT_MS = 20_000;
 
 export interface MintedToken {
   readonly token: string;
@@ -153,7 +159,19 @@ export function createBridgeConnection(deps: BridgeConnectionDeps): BridgeConnec
     let minted: string | MintedToken;
     const mintStartedAt = now();
     try {
-      minted = await deps.mintToken();
+      minted = await new Promise<string | MintedToken>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error(`token mint took longer than ${SESSION_RENEW_MINT_TIMEOUT_MS} ms`)), SESSION_RENEW_MINT_TIMEOUT_MS);
+        deps.mintToken().then(
+          (value) => {
+            clearTimeout(timer);
+            resolve(value);
+          },
+          (error: unknown) => {
+            clearTimeout(timer);
+            reject(error);
+          },
+        );
+      });
     } catch (error) {
       deps.log(`session renewal failed: ${error instanceof Error ? error.message : String(error)}; retrying`);
       if (socket === target) armRenew(target, SESSION_RENEW_RETRY_MS + SESSION_RENEW_LEAD_MS);

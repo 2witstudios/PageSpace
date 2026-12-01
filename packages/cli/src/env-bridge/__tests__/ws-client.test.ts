@@ -3,7 +3,7 @@ import { EventEmitter } from 'node:events';
 import { encodeFrame, type Frame } from '@pagespace/lib/env-bridge/frame-codec';
 import { ENV_SUPERSEDED_CLOSE_CODE, ENV_SUPERSEDED_CLOSE_REASON } from '@pagespace/lib/env-bridge/bridge-session';
 import type { HelloFrame } from '@pagespace/lib/env-bridge/bridge-session';
-import { createBridgeConnection, type BridgeConnectionDeps, type BridgeSocket } from '../ws-client.js';
+import { createBridgeConnection, SESSION_RENEW_MINT_TIMEOUT_MS, SESSION_RENEW_RETRY_MS, type BridgeConnectionDeps, type BridgeSocket } from '../ws-client.js';
 import type { AuditEntry } from '../audit-log.js';
 import type { DispatchResult } from '../dispatcher.js';
 
@@ -200,26 +200,48 @@ describe('ws-client — lifted reconnect/backoff/heartbeat; state driven by redu
 
   it('M2: should count a token\'s lifetime from when its mint was REQUESTED, so a slow mint response cannot carry the socket past expiry', async () => {
     let n = 0;
-    // Each mint takes 70 s to come back; the server started the token's clock somewhere inside that.
-    const h = harness({ mintToken: vi.fn(() => new Promise<{ token: string; expiresInMs: number }>((resolve) => setTimeout(() => resolve({ token: `tok_${++n}`, expiresInMs: 600_000 }), 70_000))) });
+    // Each mint takes 15 s to come back (inside the renewal mint bound); the server started the token's clock somewhere inside that.
+    const h = harness({ mintToken: vi.fn(() => new Promise<{ token: string; expiresInMs: number }>((resolve) => setTimeout(() => resolve({ token: `tok_${++n}`, expiresInMs: 600_000 }), 15_000))) });
     h.connection.start();
-    await vi.advanceTimersByTimeAsync(70_000);
+    await vi.advanceTimersByTimeAsync(15_000);
     h.socket().open();
     h.socket().receive(PING);
     await flush();
-    // Renewal is requested 60 s before the expiry counted from the request (600 s after it): 470 s after the ack.
-    await vi.advanceTimersByTimeAsync(600_000 - 60_000 - 70_000 - 1);
+    // Renewal is requested 60 s before the expiry counted from the REQUEST (t=0): at t=540 s, i.e. 525 s after the ack.
+    await vi.advanceTimersByTimeAsync(600_000 - 60_000 - 15_000 - 1);
     expect(h.deps.mintToken).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(1);
     expect(h.deps.mintToken).toHaveBeenCalledTimes(2);
-    // That renewal's own 70 s is taken off ITS lifetime too: the next request comes 600 − 60 s after the first renewal was
-    // REQUESTED, i.e. 470 s after its response arrived (not 540 s, which would be counting from the response).
-    await vi.advanceTimersByTimeAsync(70_000);
+    await vi.advanceTimersByTimeAsync(15_000);
     expect(h.socket().sent.at(-1)).toBe(encodeFrame({ type: 'session_renew', token: 'tok_2' }));
-    await vi.advanceTimersByTimeAsync(600_000 - 60_000 - 70_000 - 1);
+    // The renewal's own 15 s comes off ITS lifetime too: the next request is 540 s after the previous REQUEST (525 s after its response).
+    await vi.advanceTimersByTimeAsync(600_000 - 60_000 - 15_000 - 1);
     expect(h.deps.mintToken).toHaveBeenCalledTimes(2);
     await vi.advanceTimersByTimeAsync(1);
     expect(h.deps.mintToken).toHaveBeenCalledTimes(3);
+  });
+
+  it('M2: given a renewal mint that stalls, should give up on it after SESSION_RENEW_MINT_TIMEOUT_MS and retry, so session_renew still reaches the server before expiry', async () => {
+    let n = 0;
+    const h = harness({
+      mintToken: vi.fn(() => {
+        n += 1;
+        // The first renewal's mint never answers; every other mint answers at once.
+        if (n === 2) return new Promise<{ token: string; expiresInMs: number }>(() => undefined);
+        return Promise.resolve({ token: `tok_${n}`, expiresInMs: 600_000 });
+      }),
+    });
+    h.connection.start();
+    await flush();
+    h.socket().open();
+    h.socket().receive(PING);
+    await flush();
+    // 540 s: the first renewal starts and stalls; 20 s later it is abandoned and a retry is scheduled 15 s on.
+    await vi.advanceTimersByTimeAsync(540_000 + SESSION_RENEW_MINT_TIMEOUT_MS + SESSION_RENEW_RETRY_MS);
+    const renewal = h.socket().sent.find((raw) => raw.includes('session_renew'));
+    expect(renewal).toBe(encodeFrame({ type: 'session_renew', token: 'tok_3' }));
+    // …well before the original token's 600 s expiry.
+    expect(540_000 + SESSION_RENEW_MINT_TIMEOUT_MS + SESSION_RENEW_RETRY_MS).toBeLessThan(600_000);
   });
 
   it('R2: a frame that fails decodeFrame is dropped + audited; the process does not throw and the dispatcher is not called', async () => {
