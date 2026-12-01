@@ -305,7 +305,7 @@ describe('POST /api/ai/page-agents/consult — the tool actor (SLP-1.5 review)',
     // A membership-scoped agent (userScopedAccess off) in the owner's drive, which is also a member of a drive
     // that belongs to someone else and that neither caller can open.
     membershipAgentId = (
-      await factories.createPage(driveId, { type: 'AI_CHAT', title: 'Researcher', enabledTools: ['read_page', 'schedule_wakeup'] })
+      await factories.createPage(driveId, { type: 'AI_CHAT', title: 'Researcher', enabledTools: ['read_page', 'schedule_wakeup', 'notify_user'] })
     ).id;
     const outsider = await factories.createUser();
     seeded.push(outsider.id);
@@ -329,6 +329,7 @@ describe('POST /api/ai/page-agents/consult — the tool actor (SLP-1.5 review)',
     script.calls = [
       { toolName: 'read_page', input: { title: 'Doc', pageId: agentOnlyDocId } },
       { toolName: 'schedule_wakeup', input: { delaySeconds: 120, prompt: 'Look again.' } },
+      { toolName: 'notify_user', input: { title: 'Read it', message: 'Done reading.' } },
     ];
     const response = await ask({ agentId: membershipAgentId, question: 'Read it.', newConversationId: conversationId }, viewer);
     expect(response.status, await response.clone().text()).toBe(200);
@@ -339,6 +340,10 @@ describe('POST /api/ai/page-agents/consult — the tool actor (SLP-1.5 review)',
     expect(script.toolResults).toContain('Cannot schedule a wakeup');
     expect(await db.select().from(agentWakeups).where(eq(agentWakeups.conversationId, conversationId))).toHaveLength(0);
     expect(await db.select().from(agentWakeups).where(eq(agentWakeups.userId, viewerId))).toHaveLength(0);
+    // notify_user refuses too: without the agent there is no agent message to announce, so nothing may be sent
+    // (it would otherwise go out mislabelled as the Global Assistant, linking a page-agent conversation).
+    expect(script.toolResults).toContain('no_conversation');
+    expect(await db.select().from(notifications).where(eq(notifications.userId, viewerId))).toHaveLength(0);
   });
 
   it('given a caller who may edit the agent, the tools should act as the agent, as page chat runs it: its drive is reachable and the wakeup binds', async () => {

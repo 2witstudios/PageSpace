@@ -643,14 +643,17 @@ export async function POST(request: Request) {
       // tools (schedule_wakeup, watch, notify_user, the session and sandbox tools) resolve it as a real
       // row; a synthetic id here made schedule_wakeup refuse "this conversation no longer exists".
       conversationId: activeConversationId,
-      assistantMessageId,
       // Who the turn runs as. A caller who may EDIT the agent page is the one page chat lets run this
       // agent (page-chat-turn.ts refuses everyone else), so for them the turn carries the agent exactly
       // as a page chat does: the wakeup tools bind to this agent's conversation, notify_user names it,
       // and the actor gates judge this agent. A caller with view access only keeps running the tools as
       // themself, as consult always has: carrying the agent for them would hand a viewer the agent's
       // drive reach (review of #3074). Their conversation-bound tools refuse, as before.
-      ...(callerMayRunAsAgent ? { chatSource: { type: 'page' as const, agentPageId: agent.id, agentTitle: agent.title } } : {}),
+      // The reply notify_user may announce goes with it: without the agent there is no agent message to
+      // announce, and notify_user would send it as the Global Assistant. Without the id it refuses.
+      ...(callerMayRunAsAgent
+        ? { chatSource: { type: 'page' as const, agentPageId: agent.id, agentTitle: agent.title }, assistantMessageId }
+        : {}),
       creditSpend: { spend, walletId },
       locationContext: {
         currentPage: {
