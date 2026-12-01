@@ -5,7 +5,7 @@
  * nothing said so. The plane now probes every privilege it needs at startup and names each missing GRANT.
  */
 import { describe, expect, it } from 'vitest';
-import { findMissingPlaneMainDbPrivileges, PLANE_MAIN_DB_PRIVILEGES, type PlaneMainDbPrivilege } from '../plane-main-db-privileges';
+import { describeErrorClass, findMissingPlaneMainDbPrivileges, PLANE_MAIN_DB_PRIVILEGES, type PlaneMainDbPrivilege } from '../plane-main-db-privileges';
 
 const key = (p: PlaneMainDbPrivilege) => `${p.privilege} ${p.object}${p.kind === 'column' ? `(${p.column})` : ''}`;
 
@@ -61,5 +61,20 @@ describe('findMissingPlaneMainDbPrivileges', () => {
 
   it('should require exactly what the model-key fence check and sweep use: SELECT, UPDATE and DELETE on model_key_cleanup_refs', () => {
     expect(PLANE_MAIN_DB_PRIVILEGES.filter((p) => p.object === 'model_key_cleanup_refs').map((p) => p.privilege)).toEqual(['SELECT', 'UPDATE', 'DELETE']);
+  });
+  it('given a probe that answers no row, should count the privilege as missing', async () => {
+    const result = await findMissingPlaneMainDbPrivileges(async () => ({ rows: [] }));
+    expect(result.ok && result.missing.length).toBe(PLANE_MAIN_DB_PRIVILEGES.length);
+  });
+});
+
+describe('describeErrorClass', () => {
+  it('should give the class and code when there is one, the class alone otherwise, and never a message', () => {
+    expect([
+      describeErrorClass(Object.assign(new Error('permission denied for table x'), { code: '42501' })),
+      describeErrorClass(new TypeError('secret-ish text')),
+      describeErrorClass('a thrown string'),
+      describeErrorClass({ code: 7 }),
+    ]).toEqual(['Error 42501', 'TypeError', 'unknown', 'unknown']);
   });
 });

@@ -42,3 +42,51 @@ describe('createInfisicalClient timeouts', () => {
     ]);
   });
 });
+
+describe('createInfisicalClient answers', () => {
+  /** Logs in, then answers every secret request with `status` and `body`. */
+  const answering = (status: number, body: unknown): FetchImpl => (input) =>
+    Promise.resolve(String(input).endsWith('/universal-auth/login') ? Response.json({ accessToken: 't' }) : Response.json(body, { status }));
+  const read = { projectId: 'p', credentials, secretKey: 'k' };
+
+  it('given Infisical answering, should return the secret, the new versions and the removal', async () => {
+    const client = createInfisicalClient({ baseUrl: 'https://vault.test', environment: 'prod' }, answering(200, { secret: { secretValue: 'v', secretComment: null, version: 3 } }));
+    expect(await Promise.all([client.getSecret(read), client.createSecret(write), client.updateSecret(write), client.deleteSecret(read)])).toEqual([
+      { ok: true, secret: { secretValue: 'v', secretComment: '', version: 3 } },
+      { ok: true, version: 3 },
+      { ok: true, version: 3 },
+      { ok: true },
+    ]);
+  });
+
+  it('given a missing secret, should say not_found where the call can tell', async () => {
+    const client = createInfisicalClient({ baseUrl: 'https://vault.test', environment: 'prod' }, answering(404, {}));
+    expect(await Promise.all([client.getSecret(read), client.createSecret(write), client.updateSecret(write), client.deleteSecret(read)])).toEqual([
+      { ok: false, reason: 'not_found' },
+      { ok: false, reason: 'unavailable' },
+      { ok: false, reason: 'not_found' },
+      { ok: false, reason: 'not_found' },
+    ]);
+  });
+
+  it('given a server error, should say unavailable', async () => {
+    const client = createInfisicalClient({ baseUrl: 'https://vault.test', environment: 'prod' }, answering(500, {}));
+    expect(await Promise.all([client.getSecret(read), client.updateSecret(write), client.deleteSecret(read)])).toEqual([
+      { ok: false, reason: 'unavailable' },
+      { ok: false, reason: 'unavailable' },
+      { ok: false, reason: 'unavailable' },
+    ]);
+  });
+
+  it('given a login refused or without a token, should send nothing', async () => {
+    const refused: FetchImpl = () => Promise.resolve(new Response('no', { status: 401 }));
+    const tokenless: FetchImpl = () => Promise.resolve(Response.json({}));
+    const a = createInfisicalClient({ baseUrl: 'https://vault.test', environment: 'prod' }, refused);
+    const b = createInfisicalClient({ baseUrl: 'https://vault.test', environment: 'prod' }, tokenless);
+    expect(await Promise.all([a.updateSecret(write), b.createSecret(write), b.getSecret(read)])).toEqual([
+      { ok: false, reason: 'not_sent' },
+      { ok: false, reason: 'not_sent' },
+      { ok: false, reason: 'unavailable' },
+    ]);
+  });
+});
