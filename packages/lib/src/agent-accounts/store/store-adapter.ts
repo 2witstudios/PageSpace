@@ -272,8 +272,8 @@ export type PutInput = {
   /** The write-only credential-ingress identity (ADR 0005 §2.1); any other channel is `identity_refused` at runtime (G1c review). */
   readonly identity: StoreIdentity & { readonly channel: 'ingress' };
   /**
-   * Asked under the writer lock immediately before a FIRST write reaches the vault; `false` (or a throw) refuses it as
-   * `fenced` with nothing written. A model key's cleanup fence (ADR 0009): the sweep's delete takes the same lock.
+   * Asked under the writer lock immediately before a FIRST write reaches the vault; `false` refuses it as `fenced` with
+   * nothing written, a throw (the check could not run) as `store_unavailable`, also with nothing written. A model key's cleanup fence (ADR 0009): the sweep's delete takes the same lock.
    */
   readonly admitFirstWrite?: () => Promise<boolean>;
 };

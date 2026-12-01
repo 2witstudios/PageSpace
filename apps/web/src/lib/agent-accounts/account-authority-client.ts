@@ -24,6 +24,7 @@ import { db, getAdvisoryLockPool } from '@pagespace/db/db';
 import { createAccountChangeLock } from '@pagespace/lib/agent-accounts/account-change-lock';
 import { createModelKeyCleanupRepository } from '@pagespace/lib/agent-accounts/model-key-cleanup-repository';
 import { endLiveSignIns } from './live-browser-sign-out';
+import { loggers } from '@pagespace/lib/logging/logger-config';
 
 let cached: AccountAuthority | null | undefined;
 
@@ -46,6 +47,12 @@ export function getAccountAuthority(): AccountAuthority | null {
       consentKey: loadAccountConsentSigningKey(process.env),
       lockAccount: createAccountChangeLock(getAdvisoryLockPool()),
       modelKeyCleanup: createModelKeyCleanupRepository({ db }),
+      // Which step of a model-key save or removal failed, with the plane's reason code; never the key.
+      // The plane or its store failing is an outage (error); a person's own mistake or a busy lock is not (warn).
+      reportModelKeyFailure: (report) =>
+        report.reason === 'plane_unavailable' || report.reason === 'store_refused'
+          ? loggers.api.error('Model key change failed', { ...report })
+          : loggers.api.warn('Model key change refused', { ...report }),
       // A sign-out, revoke or edit ends the browsers this process runs that are still signed in with the login.
       endLiveSignIns,
       hash: (bytes) => createHash('sha3-256').update(bytes).digest('hex'),

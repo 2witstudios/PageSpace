@@ -111,6 +111,12 @@ export function modelKeyLockKey(userId: string): string {
   return `model-key:user:${userId}`;
 }
 
+/**
+ * How long a save waits for OpenRouter's answer to its key check. Past it the key is kept, unverified (the person is
+ * told it could not be checked), rather than holding the save — and the person's lock — open.
+ */
+export const MODEL_KEY_CHECK_TIMEOUT_MS = 20_000;
+
 /** The person a model key's plane tenant belongs to (`user:<id>`); null for a tenant no model key has. */
 export function modelKeyTenantUserId(tenantId: string): string | null {
   return tenantId.startsWith('user:') && tenantId.length > 'user:'.length ? tenantId.slice('user:'.length) : null;

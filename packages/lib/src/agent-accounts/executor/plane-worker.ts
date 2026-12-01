@@ -16,7 +16,8 @@ import { createServer, type Server } from 'node:http';
 import { lookup } from 'node:dns/promises';
 import { createHash, createHmac, createPublicKey, verify as nodeVerify } from 'node:crypto';
 import { Pool } from 'pg';
-import { db, getAdvisoryLockPool } from '@pagespace/db/db';
+import { db, getAdvisoryLockPool, pool as mainDbPool } from '@pagespace/db/db';
+import { findMissingPlaneMainDbPrivileges } from './plane-main-db-privileges';
 import type { Ed25519Verify, HashBytes } from '../grant';
 import type { PlaneConfig } from './parse-plane-env';
 import { isPublicIp } from '../../security/web-fetch-ssrf';
@@ -68,7 +69,33 @@ const DNS_TIMEOUT_MS = 5_000;
 const ORPHAN_SWEEP_INTERVAL_MS = 30 * 60_000;
 
 
+/** The plane's main-DB role lacks a privilege its code needs; the missing GRANTs were written to stderr. */
+class PlaneGrantDriftError extends Error {
+  constructor() {
+    super('credential_plane is missing main-DB privileges');
+    this.name = 'PlaneGrantDriftError';
+  }
+}
+
+/**
+ * Refuse to start when the main-DB role lacks a privilege the plane queries with (ADR 0005 §10b): otherwise the first
+ * request that needs it fails with "permission denied" deep inside a route, as every model-key save did when
+ * `model_key_cleanup_refs` was never granted. A probe that cannot run at all (the database unreachable) is logged and
+ * does not block the start: the plane's own requests then fail and say so.
+ */
+async function checkMainDbPrivileges(): Promise<void> {
+  const checked = await findMissingPlaneMainDbPrivileges((sql, params) => mainDbPool.query(sql, [...params]));
+  if (!checked.ok) {
+    process.stderr.write(`credential-plane: could not check main-DB privileges (${checked.error}); starting anyway\n`);
+    return;
+  }
+  if (checked.missing.length === 0) return;
+  for (const grant of checked.missing) process.stderr.write(`credential-plane: missing main-DB privilege: ${grant}; apply PageSpace-Deploy fly/plane-main-db-role.sql\n`);
+  throw new PlaneGrantDriftError();
+}
+
 export async function startCredentialPlane({ config }: { readonly config: PlaneConfig }): Promise<Server> {
+  await checkMainDbPrivileges();
   const metadataPool = new Pool({ connectionString: config.metadataDatabaseUrl });
   const metadata = createPlaneMetadataRepository({ pool: metadataPool as never });
   const provisioner = createInfisicalTenantProvisioner({ baseUrl: config.infisicalUrl, organizationId: config.infisicalOrgId, auth: config.provisioner, pool: metadataPool, advisoryLockPool: metadata.advisoryLockPool });
@@ -239,6 +266,10 @@ export async function startCredentialPlane({ config }: { readonly config: PlaneC
   const sweep = setInterval(() => {
     void sweepOrphanedRefs({ metadata, accounts, provisioner, store, now: () => Date.now() })
       .then(() => sweepAbandonedModelKeys({ cleanupRefs, accounts, provisioner, store, lockModelKey, now: () => Date.now() }))
+      .then((swept) => {
+        // Counts only. A ref that keeps failing stays for the next run; this line is what says one is stuck.
+        if (swept.failed > 0) process.stderr.write(`credential-plane: ${JSON.stringify({ event: 'model_key_sweep_incomplete', ...swept })}\n`);
+      })
       .catch(() => undefined);
   }, ORPHAN_SWEEP_INTERVAL_MS);
   sweep.unref();

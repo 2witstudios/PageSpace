@@ -96,6 +96,37 @@ describe('PUT /api/user/model-key, a save that partly completed or raced', () =>
   });
 });
 
+describe('/api/user/model-key, failures are logged', () => {
+  it('given a save the plane could not store, should log the reason, never the key', async () => {
+    const { loggers } = await import('@pagespace/lib/logging/logger-config');
+    mockAuthority.setModelKey.mockResolvedValue({ ok: false, reason: 'plane_unavailable' });
+    const response = await PUT(req('PUT', { apiKey: CANARY }));
+    const body = await response.text();
+    const logged = JSON.stringify(vi.mocked(loggers.api.warn).mock.calls);
+    expect({ status: response.status, body: JSON.parse(body), loggedReason: logged.includes('plane_unavailable') && logged.includes('user_1'), loggedKey: logged.includes(CANARY) }).toEqual({
+      status: 503,
+      body: { error: 'plane_unavailable' },
+      loggedReason: true,
+      loggedKey: false,
+    });
+  });
+
+  it('given a removal the plane refused, should log its reason', async () => {
+    const { loggers } = await import('@pagespace/lib/logging/logger-config');
+    mockAuthority.removeModelKey.mockResolvedValue({ ok: false, reason: 'plane_unavailable' });
+    const response = await DELETE(req('DELETE'));
+    const logged = JSON.stringify(vi.mocked(loggers.api.warn).mock.calls);
+    expect({ status: response.status, logged: logged.includes('plane_unavailable') }).toEqual({ status: 503, logged: true });
+  });
+
+  it('given the authority throwing, should log the error and answer 500', async () => {
+    const { loggers } = await import('@pagespace/lib/logging/logger-config');
+    mockAuthority.setModelKey.mockRejectedValue(new Error('boom'));
+    const response = await PUT(req('PUT', { apiKey: CANARY }));
+    expect({ status: response.status, logged: vi.mocked(loggers.api.error).mock.calls.length }).toEqual({ status: 500, logged: 1 });
+  });
+});
+
 describe('GET /api/user/model-key', () => {
   it('given an enabled person with a key, should show its metadata only', async () => {
     mockAuthority.getModelKey.mockResolvedValue(account);

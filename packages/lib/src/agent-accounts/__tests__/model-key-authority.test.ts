@@ -65,6 +65,7 @@ function harness() {
   let putFailure: 'definite' | 'uncertain' | 'fenced' | null = null;
   const revoked: string[] = [];
   const deleted: string[] = [];
+  const reports: unknown[] = [];
   /** The order of cleanup-ref writes and vault writes. */
   const events: string[] = [];
   /** model_key_cleanup_refs, by account id. */
@@ -77,6 +78,10 @@ function harness() {
   let stallWhilePreparingMs = 0;
   let cleanupDown = false;
   let loseLockOnRecord = false;
+  /** The key check never answers on its own (OpenRouter or the plane hangs): only the caller's signal ends it. */
+  let hangKeyCheck = false;
+  /** The lock's own connection cannot be had (pool exhausted, DB down): nobody holds the lock. */
+  let lockUnavailable = false;
   const modelKeyCleanup = {
     record: async ({ accountId }: { accountId: string }) => {
       if (cleanupDown) throw new Error('db down');
@@ -178,14 +183,23 @@ function harness() {
     },
     usage: async () => ({ ok: false, reason: 'plane_unavailable' }),
     // The key check: unreachable unless a test sets OpenRouter's answer. It may lose the lock, as a long call can.
-    inferStream: async () => {
+    inferStream: async (_body: unknown, options?: { readonly signal?: AbortSignal }) => {
       if (loseLockOnCheck) heldLock?.abort(new Error('lock connection died'));
+      if (hangKeyCheck) {
+        const signal = options?.signal;
+        if (signal === undefined) return new Promise<never>(() => undefined);
+        return new Promise((done) => {
+          if (signal.aborted) done({ ok: false, reason: 'outcome_unknown' });
+          signal.addEventListener('abort', () => done({ ok: false, reason: 'outcome_unknown' }), { once: true });
+        });
+      }
       return keyCheckStatus === null ? { ok: false, reason: 'plane_unavailable' } : { ok: true, response: new Response(null, { status: keyCheckStatus }) };
     },
   } satisfies Partial<PlaneClient>;
 
   const lockAccount: AccountAuthorityDeps['lockAccount'] = async (key, fn) => {
-    if (held.has(key)) return { acquired: false };
+    if (lockUnavailable) return { acquired: false, reason: 'unavailable' };
+    if (held.has(key)) return { acquired: false, reason: 'busy' };
     held.add(key);
     heldLock = new AbortController();
     try {
@@ -205,6 +219,8 @@ function harness() {
     consentKey: null,
     lockAccount,
     modelKeyCleanup,
+    modelKeyCheckTimeoutMs: 20,
+    reportModelKeyFailure: (report) => void reports.push(report),
     // Preparing the write (the bindings digest) is where a slow process can stall between its insert and its put.
     hash: (bytes) => {
       clock += stallWhilePreparingMs;
@@ -262,6 +278,14 @@ function harness() {
         rows.set(`other_${i}`, { id: `other_${i}`, kind: 'api_key', ownerKind: 'user', ownerUserId: HUMAN, providerSlug: null, credentialVersion: 1, status: 'active', createdAt: new Date(clock) } as unknown as AgentAccountRecord);
       }
     },
+    hangKeyCheck: () => {
+      hangKeyCheck = true;
+    },
+    setLockUnavailable: (down: boolean) => {
+      lockUnavailable = down;
+    },
+    held,
+    reports,
     putFences,
     failPuts: (how: 'definite' | 'uncertain' | 'fenced' | null) => {
       putFailure = how;
@@ -477,6 +501,45 @@ describe('setModelKey / removeModelKey', () => {
       activeAfter: ['acct_1', 'acct_2'],
       removed: { ok: true, account: null },
       activeAtEnd: [],
+    });
+  });
+
+  it('given a key check that never answers, should still finish the save (stored, unverified) within the check timeout and free the lock, so the next save is not refused as a conflict', async () => {
+    const h = harness();
+    h.setKeyCheckStatus(200);
+    h.hangKeyCheck();
+    const first = await Promise.race([h.authority.setModelKey({ actor, apiKey: keyA }), new Promise<'hung'>((done) => setTimeout(() => done('hung'), 2_000))]);
+    const second = await Promise.race([h.authority.setModelKey({ actor, apiKey: keyB }), new Promise<'hung'>((done) => setTimeout(() => done('hung'), 2_000))]);
+    expect({
+      first: first === 'hung' ? 'hung' : { ok: first.ok, verified: first.ok ? first.verified : null },
+      second: second === 'hung' ? 'hung' : { ok: second.ok, verified: second.ok ? second.verified : null },
+      lockHeld: h.held.size,
+      active: h.active(),
+    }).toEqual({ first: { ok: true, verified: false }, second: { ok: true, verified: false }, lockHeld: 0, active: ['acct_2'] });
+  });
+
+  it('given the lock\'s own connection failing (nobody holds the lock), should say the save could not run right now, never that another change is in progress', async () => {
+    const h = harness();
+    h.setLockUnavailable(true);
+    const saved = await h.authority.setModelKey({ actor, apiKey: keyA });
+    const removed = await h.authority.removeModelKey({ actor });
+    expect({ saved, removed }).toEqual({ saved: { ok: false, reason: 'plane_unavailable' }, removed: { ok: false, reason: 'plane_unavailable' } });
+  });
+
+  it('given a save the plane could not store and a removal it could not carry out, should report each step and the plane\'s reason code (for logs), never the key', async () => {
+    const h = harness();
+    h.failPuts('uncertain');
+    await h.authority.setModelKey({ actor, apiKey: keyA });
+    h.failPuts(null);
+    await h.authority.setModelKey({ actor, apiKey: keyA });
+    h.setRevokeDown(true);
+    await h.authority.removeModelKey({ actor });
+    expect({ reports: h.reports, leaked: JSON.stringify(h.reports).includes(keyA) }).toEqual({
+      reports: [
+        { operation: 'set', userId: HUMAN, reason: 'plane_unavailable', cause: 'put:plane_unavailable' },
+        { operation: 'remove', userId: HUMAN, reason: 'plane_unavailable', cause: 'retire_failed' },
+      ],
+      leaked: false,
     });
   });
 

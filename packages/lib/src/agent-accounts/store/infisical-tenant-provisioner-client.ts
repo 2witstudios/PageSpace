@@ -23,7 +23,7 @@ import { createHash } from 'node:crypto';
 import type { Pool } from 'pg';
 import type { TenantId } from '@pagespace/db/schema/agent-accounts';
 import { withAdvisoryLock, type AdvisoryLockPool } from '@pagespace/db/advisory-lock';
-import type { FetchImpl, InfisicalCredentials } from './infisical-client';
+import { INFISICAL_REQUEST_TIMEOUT_MS, type FetchImpl, type InfisicalCredentials } from './infisical-client';
 
 export type TenantProvisioner = {
   /** The tenant's project and identity, creating both on first use. null when Infisical or the metadata store cannot answer. */
@@ -75,6 +75,7 @@ export function createInfisicalTenantProvisioner({
   advisoryLockPool,
   fetchImpl = fetch,
   now = () => Date.now(),
+  timeoutMs = INFISICAL_REQUEST_TIMEOUT_MS,
 }: {
   readonly baseUrl: string;
   readonly organizationId: string;
@@ -83,12 +84,15 @@ export function createInfisicalTenantProvisioner({
   readonly advisoryLockPool: AdvisoryLockPool;
   readonly fetchImpl?: FetchImpl;
   readonly now?: () => number;
+  /** Per Infisical request: a tenant's first put waits on these, under web's model-key lock. */
+  readonly timeoutMs?: number;
 }): TenantProvisioner {
   const minted = new Map<string, { readonly credentials: InfisicalCredentials; readonly freshUntil: number }>();
 
   async function provisionerToken(): Promise<string> {
     if (auth.kind === 'token') return auth.token;
     const response = await fetchImpl(`${baseUrl}/api/v1/auth/universal-auth/login`, {
+      signal: AbortSignal.timeout(timeoutMs),
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ clientId: auth.clientId, clientSecret: auth.clientSecret }),
@@ -100,6 +104,7 @@ export function createInfisicalTenantProvisioner({
   async function api<T>(path: string, init: { readonly method?: string; readonly body?: unknown } = {}): Promise<T> {
     const token = await provisionerToken();
     const response = await fetchImpl(`${baseUrl}${path}`, {
+      signal: AbortSignal.timeout(timeoutMs),
       method: init.method ?? 'GET',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
       body: init.body === undefined ? undefined : JSON.stringify(init.body),

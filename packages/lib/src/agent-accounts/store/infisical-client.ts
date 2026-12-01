@@ -20,7 +20,16 @@
 export type InfisicalConfig = {
   readonly baseUrl: string;
   readonly environment: string;
+  /** Per request; defaults to `INFISICAL_REQUEST_TIMEOUT_MS`. */
+  readonly timeoutMs?: number;
 };
+
+/**
+ * Every request to Infisical ends within this. The plane calls Infisical while web holds a person's model-key lock
+ * (a save's put) and while it holds that lock itself (the abandoned-key sweep): a request that never answered kept
+ * that lock held and refused every later save as "another change is in progress".
+ */
+export const INFISICAL_REQUEST_TIMEOUT_MS = 15_000;
 
 export type InfisicalCredentials = {
   readonly clientId: string;
@@ -70,9 +79,12 @@ export type InfisicalClient = {
   readonly deleteSecret: (input: { readonly projectId: string; readonly credentials: InfisicalCredentials; readonly secretKey: string }) => Promise<InfisicalDeleteResult>;
 };
 
+const timeoutOf = (config: InfisicalConfig) => AbortSignal.timeout(config.timeoutMs ?? INFISICAL_REQUEST_TIMEOUT_MS);
+
 async function login(config: InfisicalConfig, credentials: InfisicalCredentials, fetchImpl: FetchImpl): Promise<{ ok: true; accessToken: string } | { ok: false }> {
   try {
     const response = await fetchImpl(`${config.baseUrl}/api/v1/auth/universal-auth/login`, {
+      signal: timeoutOf(config),
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ clientId: credentials.clientId, clientSecret: credentials.clientSecret }),
@@ -103,7 +115,7 @@ export function createInfisicalClient(config: InfisicalConfig, fetchImpl: FetchI
         url.searchParams.set('workspaceId', projectId);
         url.searchParams.set('environment', config.environment);
         url.searchParams.set('secretPath', '/');
-        const response = await fetchImpl(url.toString(), { headers: { authorization: `Bearer ${auth.accessToken}` } });
+        const response = await fetchImpl(url.toString(), { signal: timeoutOf(config), headers: { authorization: `Bearer ${auth.accessToken}` } });
         if (response.status === 404) return { ok: false, reason: 'not_found' };
         if (!response.ok) return { ok: false, reason: 'unavailable' };
         const body = (await response.json()) as { secret: { secretValue: string; secretComment: string | null; version: number } };
@@ -124,6 +136,7 @@ export function createInfisicalClient(config: InfisicalConfig, fetchImpl: FetchI
       }
       try {
         const response = await fetchImpl(url, {
+          signal: timeoutOf(config),
           method: 'POST',
           headers: { authorization: `Bearer ${auth.accessToken}`, 'content-type': 'application/json' },
           body: JSON.stringify({ workspaceId: projectId, environment: config.environment, secretPath: '/', secretValue, secretComment }),
@@ -147,6 +160,7 @@ export function createInfisicalClient(config: InfisicalConfig, fetchImpl: FetchI
       }
       try {
         const response = await fetchImpl(url, {
+          signal: timeoutOf(config),
           method: 'PATCH',
           headers: { authorization: `Bearer ${auth.accessToken}`, 'content-type': 'application/json' },
           body: JSON.stringify({ workspaceId: projectId, environment: config.environment, secretPath: '/', secretValue, secretComment }),
@@ -165,6 +179,7 @@ export function createInfisicalClient(config: InfisicalConfig, fetchImpl: FetchI
       if (!auth.ok) return { ok: false, reason: 'unavailable' };
       try {
         const response = await fetchImpl(secretUrl(config, secretKey), {
+          signal: timeoutOf(config),
           method: 'DELETE',
           headers: { authorization: `Bearer ${auth.accessToken}`, 'content-type': 'application/json' },
           body: JSON.stringify({ workspaceId: projectId, environment: config.environment, secretPath: '/' }),
