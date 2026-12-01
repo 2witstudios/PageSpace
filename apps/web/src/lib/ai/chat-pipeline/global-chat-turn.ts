@@ -147,6 +147,12 @@ export interface GlobalChatTurnContext {
    * is refused (its answer goes back to that run).
    */
   callerKeySource?: 'managed' | 'user_key';
+  /**
+   * The trusted authoring source of this turn's user message (`messages.source`). Set ONLY by a server-side caller
+   * that authenticated by other means — the signed agent-dispatch hop for a scheduled wakeup — and never read from a
+   * request body, so a browser cannot make its own message look scheduled.
+   */
+  messageSource?: 'wakeup';
 }
 
 
@@ -587,6 +593,8 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
           toolCalls: undefined,
           toolResults: undefined,
           uiMessage: userMessage, // Pass UIMessage to preserve part ordering
+          // A scheduled wakeup's turn is labelled as such; a typed turn carries none.
+          ...(ctx.messageSource ? { source: ctx.messageSource } : {}),
           triggeredBy: { userId, browserSessionId },
           // Same atomic isActive re-check as before the repository
           // extraction, now inside the repository's own transaction.

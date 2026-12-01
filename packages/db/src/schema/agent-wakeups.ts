@@ -66,7 +66,10 @@ export const agentWakeups = pgTable('agent_wakeups', {
   /** The agent (AI_CHAT page). Null only for a global-assistant conversation. */
   agentPageId: text('agentPageId').references(() => pages.id, { onDelete: 'cascade' }),
   conversationId: text('conversationId').notNull().references(() => conversations.id, { onDelete: 'cascade' }),
-  /** The agent page's drive; the watch matcher's lookup key. */
+  /**
+   * For a timed wakeup, the agent page's drive. For a watch, the drive its
+   * targets live in (one drive per watch) — the watch matcher's lookup key.
+   */
   driveId: text('driveId').references(() => drives.id, { onDelete: 'cascade' }),
   kind: text('kind', { enum: AGENT_WAKEUP_KINDS }).notNull(),
   prompt: text('prompt').notNull(),
