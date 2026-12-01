@@ -96,6 +96,7 @@ beforeEach(() => {
   mockPrepare.mockImplementation(async ({ messages }) => ({
     messages,
     scheduleCompaction: vi.fn(),
+    scheduleOverflowCompaction: vi.fn(),
     pendingCompaction: null,
   }));
 });
@@ -106,6 +107,7 @@ describe('prepareHistoryForModel — summary detection', () => {
     mockPrepare.mockResolvedValueOnce({
       messages: [summaryMsg(), ...tail] as never,
       scheduleCompaction: vi.fn(),
+      scheduleOverflowCompaction: vi.fn(),
       pendingCompaction: null,
     });
 
@@ -121,6 +123,7 @@ describe('prepareHistoryForModel — summary detection', () => {
     mockPrepare.mockResolvedValueOnce({
       messages: [clientMsg, ...pairs(1)] as never,
       scheduleCompaction: vi.fn(),
+      scheduleOverflowCompaction: vi.fn(),
       pendingCompaction: null,
     });
 
@@ -159,6 +162,7 @@ describe('prepareHistoryForModel — skill loads lost to compaction', () => {
     mockPrepare.mockResolvedValue({
       messages: [summaryMsg(), ...pairs(4)] as never,
       scheduleCompaction: vi.fn(),
+      scheduleOverflowCompaction: vi.fn(),
       pendingCompaction: null,
     });
 
@@ -173,6 +177,7 @@ describe('prepareHistoryForModel — skill loads lost to compaction', () => {
     mockPrepare.mockResolvedValue({
       messages: [summaryMsg(), ...tail] as never,
       scheduleCompaction: vi.fn(),
+      scheduleOverflowCompaction: vi.fn(),
       pendingCompaction: null,
     });
 
@@ -200,6 +205,7 @@ describe('prepareHistoryForModel — elision/compaction coincidence', () => {
     mockPrepare.mockResolvedValueOnce({
       messages: [summaryMsg(), ...tail] as never,
       scheduleCompaction: vi.fn(),
+      scheduleOverflowCompaction: vi.fn(),
       pendingCompaction: null,
     });
 

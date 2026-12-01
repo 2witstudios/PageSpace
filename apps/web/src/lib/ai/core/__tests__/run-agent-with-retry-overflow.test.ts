@@ -5,6 +5,7 @@ import {
   streamText,
   tool,
   type ModelMessage,
+  type ToolSet,
   type UIMessageChunk,
   type UIMessageStreamWriter,
 } from 'ai';
@@ -233,6 +234,9 @@ describe('runAgentWithRetry — context overflow between steps', () => {
 
 // ── The real path: streamText, a provider that refuses long prompts, the route's prepareStep ──
 
+/** The parts a mock model streams (not re-exported by `ai`). */
+type StreamPart = Awaited<ReturnType<MockLanguageModelV3['doStream']>>['stream'] extends ReadableStream<infer P> ? P : never;
+
 /**
  * A model with a hard context limit, measured on the prompt it is actually sent. Over the limit
  * it fails the call the way Anthropic does. Under it, it reads a page until it has three results
@@ -247,7 +251,7 @@ const limitedModel = (limitChars: number, onCall: (promptChars: number) => void)
       const results = prompt.flatMap((m) => (m.role === 'tool' ? m.content : [])).filter((p) => p.type === 'tool-result').length;
       const usage = { inputTokens: { total: 10, noCache: 10, cacheRead: 0, cacheWrite: 0 }, outputTokens: { total: 5, text: 5, reasoning: 0 } };
       return {
-        stream: convertArrayToReadableStream(
+        stream: convertArrayToReadableStream<StreamPart>(
           results >= 3
             ? [
                 { type: 'stream-start' as const, warnings: [] },
@@ -270,7 +274,7 @@ const runReal = (params: { limitChars: number; baseMessages: ModelMessage[]; con
   const { writer, chunks } = makeWriter();
   const promptSizes: number[] = [];
   const model = limitedModel(params.limitChars, (chars) => promptSizes.push(chars));
-  const tools = { read: tool({ inputSchema: z.object({ n: z.number() }), execute: async () => 'r'.repeat(params.resultChars) }) };
+  const tools: ToolSet = { read: tool({ inputSchema: z.object({ n: z.number() }), execute: async () => 'r'.repeat(params.resultChars) }) };
   const onOverflow = vi.fn();
   return runAgentWithRetry({
     writer,
