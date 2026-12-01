@@ -24,3 +24,24 @@ describe('lookupIdentity', () => {
     expect([found, absent, unavailable]).toEqual([{ projectId: 'proj_1', identityId: 'identity_1' }, 'absent', 'unavailable']);
   });
 });
+
+describe('ensureTenant timeouts', () => {
+  it('given Infisical never answering while a first-time tenant is created, should give up (null) instead of hanging the put that waits on it', async () => {
+    const silent: typeof fetch = (_input, init) =>
+      new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(init.signal?.reason), { once: true });
+      });
+    const lockClient = { query: async () => ({ rows: [{ acquired: true }] }), release: () => undefined };
+    const provisioner = createInfisicalTenantProvisioner({
+      baseUrl: 'https://infisical.invalid',
+      organizationId: 'org_1',
+      auth: { kind: 'token', token: 't' },
+      pool: { query: async () => ({ rows: [] }) } as never,
+      advisoryLockPool: { connect: async () => lockClient },
+      fetchImpl: silent,
+      timeoutMs: 20,
+    });
+    const result = await Promise.race([provisioner.ensureTenant('user:u_new' as TenantId), new Promise<'hung'>((done) => setTimeout(() => done('hung'), 1_000))]);
+    expect(result).toBeNull();
+  });
+});

@@ -67,6 +67,7 @@ import { decideResolve } from './decide-resolve';
 import { decideStoreCaller } from './decide-store-caller';
 import { decideWriteRecord } from './decide-write-record';
 import { digestWrite } from './digest-write';
+import { admitFirstWrite } from './admit-first-write';
 import { withAdvisoryLock, type AdvisoryLockPool, type WithAdvisoryLockResult } from '@pagespace/db/advisory-lock';
 
 export type ResolveProject = (tenantId: TenantId) => Promise<{ readonly projectId: string } | null>;
@@ -343,7 +344,9 @@ export function createInfisicalStoreAdapter(deps: StoreAdapterInfisicalDeps): St
       } else {
         // A fenced first write (a model key's cleanup ref, ADR 0009) is admitted here, under the writer lock its
         // sweep's delete also takes: once the sweep has fenced the ref, a write still in flight is refused unwritten.
-        if (input.admitFirstWrite !== undefined && !(await input.admitFirstWrite().catch(() => false))) return { ok: false, reason: 'fenced' };
+        // A check that fails (permission denied, the database down) is an outage, never a fence.
+        const admission = await admitFirstWrite(input.admitFirstWrite);
+        if (!admission.admitted) return { ok: false, reason: admission.reason };
         const created = await deps.infisical.createSecret({ projectId, credentials, secretKey, secretValue, secretComment });
         if (!created.ok) {
           // G1c E1: a first put finding its key already in Infisical has met an orphan from an earlier

@@ -30,6 +30,6 @@ describe('createAccountChangeLock', () => {
     const busy = await createAccountChangeLock(pool)('acct_1', change);
     mockWithAdvisoryLock.mockResolvedValueOnce({ outcome: 'connection_error', error: new Error('reset') });
     const broken = await createAccountChangeLock(pool)('acct_1', change);
-    expect([busy, broken, change.mock.calls.length]).toEqual([{ acquired: false }, { acquired: false }, 0]);
+    expect([busy, broken, change.mock.calls.length]).toEqual([{ acquired: false, reason: 'busy' }, { acquired: false, reason: 'unavailable' }, 0]);
   });
 });

@@ -64,7 +64,12 @@ export async function PUT(request: Request) {
 
   try {
     const result = await authority.setModelKey({ actor: actorFromAuth(auth), apiKey: parsed.data.apiKey });
-    if (!result.ok && result.reason !== 'previous_key_active') return NextResponse.json({ error: result.reason }, { status: setRefusalStatus(result.reason) });
+    if (!result.ok && result.reason !== 'previous_key_active') {
+      // Reason codes and ids only, never the key. The step that failed is logged by the authority's failure report.
+      loggers.api.warn('Model key save refused', { userId: auth.userId, reason: result.reason });
+      return NextResponse.json({ error: result.reason }, { status: setRefusalStatus(result.reason) });
+    }
+    if (!result.ok) loggers.api.warn('Model key saved; a previous key could not be revoked yet', { userId: auth.userId, reason: result.reason });
     // Stored and in use. `previousKeyActive`: an older key could not be revoked yet; the next save or removal retries it.
     auditRequest(request, { eventType: 'auth.token.created', userId: auth.userId, resourceType: 'agent_account', resourceId: result.account?.id ?? 'model_key' });
     return NextResponse.json({ key: shownKey(result.account), verified: result.verified ?? false, previousKeyActive: !result.ok }, { status: 201 });
@@ -85,7 +90,10 @@ export async function DELETE(request: Request) {
   if (authority === null) return NextResponse.json({ error: 'not_configured' }, { status: 503 });
   try {
     const result = await authority.removeModelKey({ actor: actorFromAuth(auth) });
-    if (!result.ok) return NextResponse.json({ error: result.reason }, { status: result.reason === 'conflict' ? 409 : 503 });
+    if (!result.ok) {
+      loggers.api.warn('Model key removal refused', { userId: auth.userId, reason: result.reason });
+      return NextResponse.json({ error: result.reason }, { status: result.reason === 'conflict' ? 409 : 503 });
+    }
     auditRequest(request, { eventType: 'auth.token.revoked', userId: auth.userId, resourceType: 'agent_account', resourceId: 'model_key' });
     return NextResponse.json({ key: null });
   } catch (error) {

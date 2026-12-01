@@ -385,6 +385,24 @@ describe.skipIf(!infisicalReachable)('createInfisicalStoreAdapter — integratio
     });
   });
 
+  it('given a fence check that cannot run (permission denied on model_key_cleanup_refs, as in production), should refuse as store_unavailable, not fenced, and write nothing', async () => {
+    const adapter = makeAdapter();
+    const accountId = `acct-fence-denied-${NOW}` as AccountId;
+    const ref = { tenantId: TENANT_A, accountId, kind: 'api_key' as const };
+    const identity = { tenantId: TENANT_A, identityId: identityA.identityId, blastRadius: 'tenant' as const };
+    const denied = Object.assign(new Error('permission denied for table model_key_cleanup_refs'), { code: '42501' });
+    const result = await adapter.put({
+      ref,
+      material: { kind: 'api_key', material: { value: 'sk-synthetic', placement: { in: 'header', name: 'Authorization' } } },
+      expectedVersion: null,
+      bindings: { tenantId: TENANT_A, ownerRef: { kind: 'user', userId: OWNER_A }, allowedOrigins: ['https://example.com' as CanonicalOrigin], policyVersion: 1 as PolicyVersion, policyDigest: EXAMPLE_DIGEST, kind: 'api_key' },
+      identity,
+      admitFirstWrite: async () => Promise.reject(denied),
+    });
+    const described = await adapter.describe({ ref, identity });
+    expect({ result, described: described.ok ? 'found' : described.reason }).toEqual({ result: { ok: false, reason: 'store_unavailable' }, described: 'not_found' });
+  });
+
   it('given resolve with a wrong-tenant identity, should return not_found', async () => {
     const adapter = makeAdapter();
     const accountId = `acct-wrong-tenant-${NOW}` as AccountId;

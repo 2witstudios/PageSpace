@@ -54,6 +54,7 @@ import { planeSshEnrollBody, planeSshExecBody, planeSshHostKeyBody, type PlaneSs
 import { planeBrowserFillBody, planeCaptureKeyBody, planeSessionPutBody } from './plane-wire';
 import type { BrowserFillExecutor } from './browser-fill-executor';
 import type { BrowserSessionExecutor } from './browser-session-executor';
+import { redactKnownValues } from '../redact-known-values';
 
 const MAX_BODY_BYTES = 1_500_000;
 /** A model call's body (≤ 8 MiB of text) JSON-escaped inside the signed envelope. */
@@ -135,6 +136,24 @@ async function pipeInference(req: IncomingMessage, res: ServerResponse, started:
   await started.finished;
 }
 
+/**
+ * One line on stderr per refused or failed change (fly logs). Fields are codes and ids only: never material, never a
+ * request body. A database error adds its class, SQLSTATE and server message ("permission denied for table …"), which
+ * names the failed object, with any value the caller passes in `knownValues` redacted.
+ */
+function logPlane(event: string, fields: Readonly<Record<string, string | number | null>>): void {
+  process.stderr.write(`credential-plane: ${JSON.stringify({ event, ...fields })}\n`);
+}
+
+/** A Postgres server error (it carries a five-character SQLSTATE) is described in full; anything else by class only. */
+function describeFailure(error: unknown, knownValues: readonly string[]): Record<string, string> {
+  const name = error instanceof Error ? error.name : 'unknown';
+  const code = typeof error === 'object' && error !== null ? (error as { code?: unknown }).code : undefined;
+  if (typeof code !== 'string') return { error: name };
+  if (!/^[0-9A-Z]{5}$/.test(code) || !(error instanceof Error)) return { error: name, code };
+  return { error: name, code, message: redactKnownValues({ text: error.message.slice(0, 200), knownValues }).text };
+}
+
 function parseJson(bytes: Uint8Array): unknown {
   try {
     return JSON.parse(new TextDecoder().decode(bytes));
@@ -161,11 +180,25 @@ export function createPlaneRequestHandler(deps: PlaneRequestHandlerDeps): (req: 
       if (!parsed.success) return send(res, 400, { error: 'malformed' });
       const { ref, material, bindings, scope, consenters, fence } = parsed.data;
       const tenant = await deps.provisioner.ensureTenant(ref.tenantId as TenantId);
-      if (tenant === null) return send(res, 503, { ok: false, reason: 'store_unavailable' });
+      if (tenant === null) {
+        logPlane('put_refused', { accountId: ref.accountId, kind: ref.kind, reason: 'tenant_unavailable' });
+        return send(res, 503, { ok: false, reason: 'store_unavailable' });
+      }
       // A fenced write (a model key's, ADR 0009) is admitted only while its cleanup ref is open; with no ref store wired,
-      // it is refused rather than written unfenced.
+      // it is refused rather than written unfenced. A check that fails is logged with its database error (a missing
+      // grant reads "permission denied for table model_key_cleanup_refs") and refuses the write as store_unavailable.
       const modelKeyCleanup = deps.modelKeyCleanup;
-      const admitFirstWrite = fence === undefined ? undefined : modelKeyCleanup === undefined ? async () => false : () => modelKeyCleanup.admitsWrite(ref.accountId);
+      const secretValues = Object.values(material.material).filter((value): value is string => typeof value === 'string' && value.length > 0);
+      const admitFirstWrite =
+        fence === undefined
+          ? undefined
+          : modelKeyCleanup === undefined
+            ? async () => false
+            : () =>
+                modelKeyCleanup.admitsWrite(ref.accountId).catch((error: unknown) => {
+                  logPlane('fence_check_failed', { accountId: ref.accountId, ...describeFailure(error, secretValues) });
+                  throw error;
+                });
       const result = await deps.store.put({
         ref: ref as SecretRef,
         material,
@@ -176,6 +209,7 @@ export function createPlaneRequestHandler(deps: PlaneRequestHandlerDeps): (req: 
         identity: { tenantId: ref.tenantId as TenantId, identityId: tenant.identityId, channel: 'ingress', blastRadius: 'tenant' },
         ...(admitFirstWrite === undefined ? {} : { admitFirstWrite }),
       });
+      if (!result.ok) logPlane('put_refused', { accountId: ref.accountId, kind: ref.kind, reason: result.reason });
       return send(res, 200, result);
     }
 
@@ -186,6 +220,7 @@ export function createPlaneRequestHandler(deps: PlaneRequestHandlerDeps): (req: 
       const tenant = await deps.provisioner.identityOf(ref.tenantId as TenantId);
       if (tenant === null) return send(res, 200, { ok: false, reason: 'not_found' });
       const result = await deps.store.revoke({ ref: ref as SecretRef, reason: 'owner_revoked', identity: { tenantId: ref.tenantId as TenantId, identityId: tenant.identityId, channel: 'manage', blastRadius: 'tenant' } });
+      if (!result.ok) logPlane('revoke_refused', { accountId: ref.accountId, kind: ref.kind, reason: result.reason });
       return send(res, 200, result);
     }
 
@@ -195,10 +230,14 @@ export function createPlaneRequestHandler(deps: PlaneRequestHandlerDeps): (req: 
       const { ref } = parsed.data;
       const tenant = await deps.provisioner.lookupIdentity(ref.tenantId as TenantId);
       // A lookup that failed is not "no tenant": the caller keeps whatever references the material and retries.
-      if (tenant === 'unavailable') return send(res, 200, { ok: false, reason: 'store_unavailable' });
+      if (tenant === 'unavailable') {
+        logPlane('delete_refused', { accountId: ref.accountId, kind: ref.kind, reason: 'tenant_unavailable' });
+        return send(res, 200, { ok: false, reason: 'store_unavailable' });
+      }
       // No tenant project was ever created: nothing of this account can be in the vault.
       if (tenant === 'absent') return send(res, 200, { ok: true, removed: true, upstream: 'not_attempted' });
       const result = await deps.store.delete({ ref: ref as SecretRef, upstream: 'not_attempted', identity: { tenantId: ref.tenantId as TenantId, identityId: tenant.identityId, channel: 'manage', blastRadius: 'tenant' } });
+      if (!result.ok && result.reason !== 'not_found') logPlane('delete_refused', { accountId: ref.accountId, kind: ref.kind, reason: result.reason });
       return send(res, 200, result.ok || result.reason === 'not_found' ? { ok: true, removed: true, upstream: 'not_attempted' } : result);
     }
 
