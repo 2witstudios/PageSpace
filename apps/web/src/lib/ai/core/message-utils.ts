@@ -16,6 +16,8 @@ import {
 } from '@/lib/upload/chat-attachment-storage';
 import { findBlockedUploads } from '@pagespace/lib/content-safety/upload-gate';
 import { findBlockedHashes } from '@pagespace/lib/content-safety/blocklist';
+import { capToolOutput } from '@pagespace/lib/ai/tool-output-cap';
+import { PERSISTED_TOOL_OUTPUT_MAX_CHARS } from '@/lib/ai/core/persisted-tool-output';
 
 /** Parse a `data:<mediaType>;base64,<data>` URL into its raw bytes and media type. */
 function decodeDataUrl(dataUrl: string): { buffer: Buffer; mediaType: string } | null {
@@ -256,7 +258,8 @@ export function extractToolCalls(message: UIMessage): ToolCall[] {
 }
 
 /**
- * Extract tool results from UIMessage parts
+ * Extract tool results from UIMessage parts. Each output is capped to
+ * PERSISTED_TOOL_OUTPUT_MAX_CHARS: the only callers persist what this returns.
  */
 export function extractToolResults(message: UIMessage): ToolResult[] {
   if (!message.parts) return [];
@@ -269,7 +272,9 @@ export function extractToolResults(message: UIMessage): ToolResult[] {
       const result: ToolResult = {
         toolCallId: toolPart.toolCallId,
         toolName: toolPart.toolName || toolPart.type.replace('tool-', ''),
-        output: 'output' in toolPart ? toolPart.output : undefined,
+        output: 'output' in toolPart
+          ? capToolOutput(toolPart.output, PERSISTED_TOOL_OUTPUT_MAX_CHARS)
+          : undefined,
         state,
       };
       if (state === 'output-error') {

@@ -26,30 +26,10 @@ function isAskUserPart(part: { type: string }): part is AskUserToolPart {
   return isPausingToolPartType(part.type);
 }
 
-export interface ClientAskUserResult {
-  toolCallId: string;
-  output: unknown;
-}
-
-/**
- * Pull `tool-ask_user` output-available parts off a trailing ASSISTANT request
- * message (produced client-side by `addToolResult`). Everything except
- * toolCallId/output is untrusted and discarded — the merge re-derives the
- * rest from the persisted assistant row.
- */
-export function extractClientAskUserResults(
-  message: UIMessage | undefined
-): ClientAskUserResult[] {
-  if (!message || message.role !== 'assistant' || !message.parts) return [];
-  const results: ClientAskUserResult[] = [];
-  for (const part of message.parts) {
-    if (!isAskUserPart(part)) continue;
-    if (part.state === 'output-available' && part.output !== undefined) {
-      results.push({ toolCallId: part.toolCallId, output: part.output });
-    }
-  }
-  return results;
-}
+// The answer extraction is client-safe and shared with the client's turn builder
+// (`chat-turn-request.ts`), so it lives in `ask-user-client.ts`; re-exported for server callers.
+export { extractClientAskUserResults, type ClientAskUserResult } from '@/lib/ai/shared/ask-user-client';
+import type { ClientAskUserResult } from '@/lib/ai/shared/ask-user-client';
 
 /**
  * Merge validated results into a reconstructed message's ask_user parts.

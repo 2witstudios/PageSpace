@@ -48,7 +48,7 @@ CHANNEL and TASK_LIST pages return structured data (transcripts, tasks) rather t
 1. **Always read before writing.** Never edit from memory of an earlier read.
 2. Make your edit with \`replace_lines\` or \`insert_content\`.
 3. **Line numbers shift after every edit.** An insert or a replacement with a different line count renumbers everything below it. Re-read the page (a \`lineStart\`/\`lineEnd\` range around the edit area is enough) before any further line-based edit. \`replace_lines\` reports \`newLineCount\` measured on the content it actually stored, so it is exactly what your next read will return — but it tells you the count, not the new layout; when in doubt, re-read.
-4. Verify the result: edit tools return \`oldContent\`/\`newContent\` so you can confirm the change landed where intended.
+4. Verify the result: edit tools report counts (\`linesReplaced\`, \`newLineCount\`, \`anchorLine\`), not the edited text. To confirm the change landed where intended, read the edited range back.
 
 ### replace_lines — precise range edits
 

@@ -484,6 +484,20 @@ window. What changed is that both now call ONE entry,
 auth (with the surface's own options), the size guard and the parse once — and then picks
 the page-agent or global-assistant strategy **from the conversation, not from the URL**.
 
+**The turn a request names (CHAT slice, additive).** A body may carry `turn` —
+`{kind:'user_message', message}`, `{kind:'tool_answer', assistantMessageId, results}` or
+`{kind:'regenerate', userMessageId}` — and the entry resolves it, or a legacy `messages[]`
+body by the same last-message rule the strategies always applied, into ONE `TurnIntent`
+(`chat-pipeline/turn-request.ts`) before choosing the strategy. Neither strategy reads the
+request's message array any more: history was always the database's, and re-sending it is what
+pushed long conversations past the 10MB middleware body cut. `messages[]` stays accepted
+indefinitely — that is the frozen contract. A `regenerate` is a server write: the replies to
+the named user message are superseded through `messageRepository.supersedeRepliesForRegenerate`
+(conversation lock, one rev bump per tombstoned row, `conversation:message_deleted` per row
+after commit), not deleted by the client. Bodies share one limit, `CHAT_MAX_BODY_BYTES`
+(`chat-body-limit.ts`), which also sets Next's `middlewareClientMaxBodySize`; a body cut short
+answers a typed 413 `chat_body_too_large`.
+
 The consequence worth naming: `dispatchThroughChatPipeline` no longer branches on
 `agentPageId === null` to choose a URL. Server-side dispatch names one internal path for
 every worker; a page worker carries `chatId`, a global worker carries none and the entry
@@ -545,7 +559,7 @@ that drifts into double generation and double billing.
 **What "one pipeline" does NOT mean, and this section used to imply.** It names the ENTRY.
 It says nothing about the two strategy functions, and they are neither small nor DRY:
 `runPageChatTurn` is ~2,080 lines in one function and `runGlobalChatTurn` ~1,460, with
-**158 substantive lines of 40+ characters byte-identical between them** — measured, and
+**155 substantive lines of 40+ characters byte-identical between them** — measured, and
 clustered rather than scattered, in the epilogue (stream construction, `onFinish`,
 terminal persist, hold settle, telemetry), which is also where the billing settle,
 `releaseHold` and the exactly-once mention latch live. Two copies of the money path. That

@@ -1792,6 +1792,34 @@ describe('page-read-tools', () => {
         actual: Array.isArray((result as { channelMessages: unknown[] }).channelMessages),
         expected: true,
       });
+
+      assert({
+        given: 'channel output (CHAT-5)',
+        should: 'carry the transcript once, as numbered content, with no rawContent copy',
+        actual: 'rawContent' in (result as Record<string, unknown>),
+        expected: false,
+      });
+    });
+
+    it('returns no rawContent for a CHANNEL page with no messages', async () => {
+      mockDb.query.pages.findFirst = vi.fn().mockResolvedValue(createMockPage('', 'CHANNEL'));
+      mockDb.query.taskItems = { findFirst: vi.fn().mockResolvedValue(null) } as unknown as typeof mockDb.query.taskItems;
+      mockDb.query.channelMessages = {
+        findMany: vi.fn().mockResolvedValue([]),
+      } as unknown as typeof mockDb.query.channelMessages;
+      mockGetUserAccessLevel.mockResolvedValue(createMockAccessLevel('editor'));
+
+      const result = await pageReadTools.read_page.execute!(
+        { title: 'General', pageId: 'page-1' },
+        createAuthContext()
+      ) as Record<string, unknown>;
+
+      assert({
+        given: 'an empty CHANNEL page',
+        should: 'not carry a rawContent field',
+        actual: { success: result.success, hasRawContent: 'rawContent' in result },
+        expected: { success: true, hasRawContent: false },
+      });
     });
 
     describe('visual FILE pages', () => {
@@ -2189,6 +2217,38 @@ describe('page-read-tools', () => {
           should: 'return all 10 lines',
           actual: (result as { lineCount: number }).lineCount,
           expected: 10,
+        });
+      });
+
+      // CHAT-5: the document went out twice — numbered `content` AND a raw
+      // `rawContent` copy — and both were stored in the message row and
+      // replayed. The numbered copy is the only one now; the renderer strips
+      // its numbers itself.
+      it('returns the document once, as numbered content, with no rawContent copy', async () => {
+        const result = await pageReadTools.read_page.execute!(
+          { title: 'Test Page', pageId: 'page-1' },
+          createAuthContext()
+        ) as Record<string, unknown>;
+
+        assert({
+          given: 'a document read',
+          should: 'carry the text only in numbered content',
+          actual: { hasRawContent: 'rawContent' in result, firstLine: String(result.content).split('\n')[0] },
+          expected: { hasRawContent: false, firstLine: '1→line1' },
+        });
+      });
+
+      it('returns no rawContent for a range past the end of the document', async () => {
+        const result = await pageReadTools.read_page.execute!(
+          { title: 'Test Page', pageId: 'page-1', lineStart: 50 },
+          createAuthContext()
+        ) as Record<string, unknown>;
+
+        assert({
+          given: 'a range starting past the last line',
+          should: 'not carry a rawContent field',
+          actual: 'rawContent' in result,
+          expected: false,
         });
       });
 

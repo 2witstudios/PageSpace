@@ -185,7 +185,7 @@ export function SessionChatView({
   const setInput = imagoComposer ? setSharedDraft : setOwnDraft;
   const sharedAttachments = useChatAttachments();
   const ownAttachments = useImageAttachments();
-  const { attachments, addFiles, removeFile, getFilesForSend } = imagoComposer ? sharedAttachments : ownAttachments;
+  const { attachments, addFiles, removeFile, restoreFiles, getFilesForSend } = imagoComposer ? sharedAttachments : ownAttachments;
   const [showError, setShowError] = useState(true);
   const [undoMessageId, setUndoMessageId] = useState<string | null>(null);
   const sideQuestion = useSideQuestion(conversationId);
@@ -213,16 +213,22 @@ export function SessionChatView({
     const files = getFilesForSend();
     if (!text.trim() && files.length === 0) return;
     if (sendPausedBySpend) return; // the strip shows loading/retry; no reservation, no charge
-    const sentIds = attachments.filter(attachment => !attachment.processing && attachment.dataUrl).map(attachment => attachment.id);
+    const sentAttachments = attachments.filter(attachment => !attachment.processing && attachment.dataUrl);
+    const sentIds = sentAttachments.map(attachment => attachment.id);
+    // CHAT-4: refused by the server as too large → the draft comes back so it can be trimmed.
+    const restoreDraft = () => {
+      setInput((current) => (current === '' ? text : current));
+      restoreFiles(sentAttachments);
+    };
     // Clear immediately — typing during the handoff wait must not merge into
     // the old draft; restore only if the composer is still empty on refusal.
     setInput('');
-    const dispatched = await (files.length ? chat.handleSend(text, files) : chat.handleSend(text));
+    const dispatched = await chat.handleSend(text, files.length ? files : undefined, restoreDraft);
     if (dispatched) sentIds.forEach(id => removeFile(id));
     if (!dispatched) {
       setInput((current) => (current === '' ? text : current));
     }
-  }, [input, chat, attachments, getFilesForSend, removeFile, setInput, sendPausedBySpend]);
+  }, [input, chat, attachments, getFilesForSend, removeFile, restoreFiles, setInput, sendPausedBySpend]);
 
   const handleSideQuestion = useCallback(() => {
     const question = parseSideQuestionInput(input) ?? '';

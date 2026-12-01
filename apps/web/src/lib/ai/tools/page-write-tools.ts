@@ -36,6 +36,7 @@ import { ensureTaskListForPage, syncTaskItemOnMove } from '@/services/api/task-s
 import { LineRangeError, projectLines, replaceLines, type LineEditResult } from '@/lib/editor/line-edit';
 import { describeContentModeMismatch, isRawTextPage } from '../core/page-serializer';
 import { insertAtAnchor } from '@/lib/editor/text-edit';
+import { computeCompactLineDiff } from '@/lib/editor/compact-line-diff';
 import { resolveOrThrowPageId } from './page-context-defaults';
 import { resolveOrThrowDriveId } from './drive-context-defaults';
 import { toModelOutputForPageWrite } from './page-write-model-output';
@@ -839,8 +840,10 @@ export const pageWriteTools = {
           title: page.title,
           type: page.type,
           contentMode: page.contentMode || 'html',
-          oldContent,
-          newContent,
+          // A compact capped diff for the chat card, not the whole document
+          // twice (CHAT-5): this result is stored in the message row and
+          // reloaded by every client; full text is in the page's versions.
+          diff: computeCompactLineDiff(oldContent, newContent),
           linesReplaced,
           newLineCount,
           previousLineCount,
@@ -1534,8 +1537,8 @@ export const pageWriteTools = {
           title: page.title,
           inserted: true,
           anchorLine,
-          oldContent,
-          newContent,
+          // Compact capped diff for the chat card (CHAT-5) — see replace_lines.
+          diff: computeCompactLineDiff(oldContent, newContent),
           newLineCount,
           ...(contentModeWarning && { contentModeWarning }),
           message: `Inserted content ${position} line ${anchorLine} in "${page.title}"`,

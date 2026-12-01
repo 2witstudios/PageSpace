@@ -12,6 +12,8 @@ export interface AIErrorCause {
     | 'daily_cap_exceeded'
     | 'spend_source_refused'
     | 'rate_limit'
+    /** CHAT-4: the request body is over the chat routes' 32MB limit (413). */
+    | 'body_too_large'
     | 'unknown';
   /** The HTTP status, when known from a real response. null for the legacy string path. */
   httpStatus: number | null;
@@ -52,6 +54,7 @@ const AI_ERROR_CODES: ReadonlySet<AIErrorCause['code']> = new Set([
   'daily_cap_exceeded',
   'spend_source_refused',
   'rate_limit',
+  'body_too_large',
   'unknown',
 ]);
 

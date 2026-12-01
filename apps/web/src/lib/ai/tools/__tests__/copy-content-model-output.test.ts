@@ -18,6 +18,17 @@ describe('toModelOutputForCopyContent', () => {
     expect(out.value.pageId).toBe('p1');
   });
 
+  it('should drop the cap marker the diff alone triggered', () => {
+    const out = toModelOutputForCopyContent({
+      success: true,
+      bytesCopied: 42,
+      diff: { before: [], removed: [], added: ['y'], after: [] },
+      truncated: true,
+      originalChars: 30_000,
+    }) as { value: Record<string, unknown> };
+    expect(out.value).toEqual({ success: true, bytesCopied: 42 });
+  });
+
   it('should pass a refusal through unchanged', () => {
     const refusal = { success: false, error: 'Source is empty', message: 'nothing to copy' };
     const out = toModelOutputForCopyContent(refusal) as { value: Record<string, unknown> };
@@ -62,11 +73,12 @@ describe('copy_content — toModelOutput is actually WIRED to the tool', () => {
       { experimental_context: { userId: 'u1' } },
     );
     expect(result.success).toBe(true);
-    expect(typeof result.oldContent).toBe('string');
+    expect(typeof result.diff).toBe('object');
 
     const modelFacing = JSON.stringify(tool.toModelOutput!({ output: result }));
     expect(modelFacing).not.toContain('oldContent');
     expect(modelFacing).not.toContain('newContent');
+    expect(modelFacing).not.toContain('"diff"');
     expect(modelFacing).toContain('bytesCopied');
   });
 });

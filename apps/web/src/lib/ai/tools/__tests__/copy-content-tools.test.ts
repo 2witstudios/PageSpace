@@ -337,20 +337,21 @@ describe('copy_content — the token win', () => {
       to: { kind: 'page', pageId: 'dst', mode: 'replace' },
     });
 
-    expect(result.oldContent).toBeTypeOf('string');
+    expect(result.diff).toBeTypeOf('object');
     const modelFacing = JSON.stringify(toModelOutputForCopyContent(result));
     expect(modelFacing).not.toContain('SECRET-PAYLOAD');
     expect(modelFacing).toContain('bytesCopied');
   });
 
-  it('should still carry the diff fields on the persisted result for the renderer', async () => {
+  it('should carry a compact diff, not the whole before/after documents, on the persisted result (CHAT-5)', async () => {
     const h = harness({ pages: [page({ id: 'src', content: 'NEW' }), page({ id: 'dst', content: 'OLD' })] });
     const result = await run(h.deps, {
       from: { kind: 'page', pageId: 'src' },
       to: { kind: 'page', pageId: 'dst', mode: 'replace' },
     });
-    expect(typeof result.oldContent).toBe('string');
-    expect(typeof result.newContent).toBe('string');
+    expect(result).not.toHaveProperty('oldContent');
+    expect(result).not.toHaveProperty('newContent');
+    expect(result.diff).toMatchObject({ removed: ['OLD'], added: ['NEW'], removedCount: 1, addedCount: 1 });
   });
 });
 

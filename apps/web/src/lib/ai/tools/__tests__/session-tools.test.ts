@@ -36,6 +36,7 @@ const PANES = { paneCount: 2, nodeId: 'pane-shell' };
 function makeDeps(over: Partial<SessionToolsDeps> = {}): SessionToolsDeps {
   return {
     findOwnWorkspace: vi.fn(async () => ({ workspaceId: WORKSPACE_ID, driveId: null, name: 'Workspace' })),
+    gateLocalShell: vi.fn(async () => ({ allowed: true })),
     // The layout family's session-access gate (security review HIGH 2).
     checkWorkspaceAccess: vi.fn(async () => ({ allowed: true })),
     checkWorkspaceEndAccess: vi.fn(async () => ({ allowed: true })),

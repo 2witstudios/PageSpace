@@ -293,14 +293,13 @@ export function useAgentSessionChat({
     // conversation-less one. The id is bound HERE, where it is unambiguous, rather than being
     // inferred inside a shared `Chat` from whatever the surface last touched — which is how a
     // Retry used to be able to re-send another conversation's trail.
-    regenerate: (opts?: { body?: Record<string, unknown> }) => {
+    regenerate: (opts: { body: Record<string, unknown>; userMessageId: string }) => {
       void regenerate(conversationId, opts);
     },
+    // A Retry is a regenerate TURN with the send's own body (CHAT-3): same model and toggles.
+    buildBody,
     // Retry inherits send's optimistic path — see useCacheMessageActions.
     wrapSend,
-    // …and its release: a retry stopped mid-DELETE dispatches nothing, and nothing else
-    // would clear the pendingSend it registered.
-    releasePendingSend,
   });
 
   const lastAssistantMessageId = useMemo(

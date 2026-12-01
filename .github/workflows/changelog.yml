@@ -1,0 +1,35 @@
+name: Changelog
+
+# Every PR used to prepend its entry to `## [Unreleased]` in CHANGELOG.md, so
+# any two open PRs conflicted there. PRs now add `changelog.d/<branch>.md`
+# instead (see changelog.d/README.md); this fails a PR that edits [Unreleased]
+# by hand. Assembly PRs (`bun run changelog:assemble`) and release cuts pass.
+# To reword an entry already in CHANGELOG.md, label the PR `changelog-direct-edit`.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  fragments:
+    name: Changelog fragments
+    runs-on: ubuntu-latest
+    if: ${{ !contains(github.event.pull_request.labels.*.name, 'changelog-direct-edit') }}
+    steps:
+      # The pull_request checkout is the merge commit; depth 2 brings its first
+      # parent (the base branch tip), so HEAD^1..HEAD is exactly this PR's change.
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+
+      - name: Check changelog fragments
+        run: bun scripts/check-changelog-fragments.ts --base HEAD^1

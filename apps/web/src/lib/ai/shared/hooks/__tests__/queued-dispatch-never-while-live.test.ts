@@ -11,9 +11,7 @@ import { join, relative } from 'node:path';
  * and kill the reply someone is watching. That is the exact disaster the
  * queue exists to avoid, and it is attractive to reintroduce "sensibly": a
  * drain timer "just to be safe", a dispatch that skips the liveness check
- * "because the end event just fired", a drain that respects the stopRequests
- * epoch "for consistency" (a Stop's epoch would then permanently wedge the
- * queue — a queued message is the OPPOSITE of a racing read; it is deliberate).
+ * "because the end event just fired".
  *
  * ── WHY SOURCE-LEVEL ───────────────────────────────────────────────────────
  *
@@ -78,18 +76,6 @@ describe('queued dispatch never while live', () => {
     expect(claimFreshness).toBeLessThan(liveness);
     expect(liveness).toBeLessThan(submitted);
     expect(submitted).toBeLessThan(dispatch);
-  });
-
-  it('the drain does not consult the stopRequests epoch — a Stop must not wedge the queue', () => {
-    const source = executableSource(DRAIN_HOOK);
-
-    expect(
-      /readStopEpoch|recordStopRequest/.test(source),
-      'useQueuedSends now touches stopRequests. The drain must NOT respect the stop epoch: a '
-        + 'queued send is a deliberate, ordered message — the exact opposite of the racing '
-        + 'second read the epoch guard exists to prevent. Wiring the epoch in here means one '
-        + 'ESC press permanently silences every queued message in the conversation.',
-    ).toBe(false);
   });
 
   it('shiftQueuedSend has no callers outside the store, the facade, and the end-event drain', () => {

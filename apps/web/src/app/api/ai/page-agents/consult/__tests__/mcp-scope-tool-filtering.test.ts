@@ -21,6 +21,7 @@ vi.mock('@/lib/auth', () => ({
     const { canUserViewPage } = await import('@pagespace/lib/permissions/permissions');
     return canUserViewPage(credentialActor(auth.userId, null), pageId);
   }),
+  canPrincipalEditPage: vi.fn().mockResolvedValue(false),
 }));
 
 vi.mock('@pagespace/lib/permissions/permissions', () => ({

@@ -1,6 +1,6 @@
 import { useMemo, useCallback, useRef } from 'react';
 import { UIMessage } from 'ai';
-import { useChatSession, type ChatSessionStatus } from '@/lib/ai/shared/hooks/useChatSession';
+import { useChatSession, type ChatSessionRegenerateOptions, type ChatSessionStatus } from '@/lib/ai/shared/hooks/useChatSession';
 import type { AgentInfo } from '@/types/agent';
 
 /**
@@ -19,8 +19,8 @@ export interface UseDualModeChatReturn {
   error: Error | undefined;
   /** Clear current error state */
   clearError: () => void;
-  /** Regenerate the last response in `conversationId`. */
-  regenerate: (conversationId: string, options?: { body?: Record<string, unknown> }) => Promise<void>;
+  /** Re-answer a user message in `conversationId`. A server-side regenerate turn. */
+  regenerate: (conversationId: string, options: ChatSessionRegenerateOptions) => Promise<void>;
   /** Global mode status (for syncing to context) */
   globalStatus: ChatSessionStatus;
   /** Agent mode status. */
@@ -146,7 +146,7 @@ export function useDualModeChat({
   );
 
   const regenerate = useCallback(
-    (conversationId: string, options?: { body?: Record<string, unknown> }) =>
+    (conversationId: string, options: ChatSessionRegenerateOptions) =>
       active().regenerate(conversationId, options),
     [],
   );

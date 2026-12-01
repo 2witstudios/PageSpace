@@ -96,12 +96,12 @@ describe('agentViewFrom', () => {
 });
 
 describe('agentSettingsItems', () => {
-  test('lists the six categories in board order', () => {
+  test('lists the seven categories in board order', () => {
     assert({
       given: 'the Settings tab rows',
-      should: 'list Behavior, Access, Tools, Integrations, Accounts and Scheduled with the board copy',
+      should: 'list Behavior, Access, Tools, Integrations, Accounts, Scheduled and Dreams with the board copy',
       actual: agentSettingsItems().map((item) => item.title),
-      expected: ['Behavior', 'Access', 'Tools', 'Integrations', 'Accounts', 'Scheduled'],
+      expected: ['Behavior', 'Access', 'Tools', 'Integrations', 'Accounts', 'Scheduled', 'Dreams'],
     });
   });
 
@@ -199,16 +199,16 @@ describe('AgentPage', () => {
     });
   });
 
-  test('renders the six category rows on the Settings tab', () => {
+  test('renders the seven category rows on the Settings tab', () => {
     window.history.replaceState(null, '', '/?tab=settings');
     const container = mount(createElement(AgentPage, props));
     const text = container.textContent ?? '';
     assert({
       given: 'the Settings tab',
-      should: 'render the Agent settings heading and the six category rows',
+      should: 'render the Agent settings heading and the seven category rows',
       actual: {
         heading: text.includes('Agent settings'),
-        rows: ['Behavior', 'Access', 'Tools', 'Integrations', 'Accounts', 'Scheduled'].every((title) => text.includes(title)),
+        rows: ['Behavior', 'Access', 'Tools', 'Integrations', 'Accounts', 'Scheduled', 'Dreams'].every((title) => text.includes(title)),
       },
       expected: { heading: true, rows: true },
     });
@@ -299,7 +299,7 @@ describe('AgentPage settings sub-nav', () => {
         current: navRows(container).map((row) => row.getAttribute('aria-current')),
         form: container.querySelector('[data-testid="agent-settings"]')?.getAttribute('data-category'),
       },
-      expected: { nav: true, current: ['page', null, null, null, null, null], form: 'behavior' },
+      expected: { nav: true, current: ['page', null, null, null, null, null, null], form: 'behavior' },
     });
   });
 
@@ -314,7 +314,7 @@ describe('AgentPage settings sub-nav', () => {
         form: container.querySelector('[data-testid="agent-settings"]')?.getAttribute('data-category'),
         title: container.querySelector('[data-testid="agent-settings"]')?.getAttribute('data-title'),
       },
-      expected: { current: [null, null, 'page', null, null, null], form: 'tools', title: 'Tools' },
+      expected: { current: [null, null, 'page', null, null, null, null], form: 'tools', title: 'Tools' },
     });
   });
 

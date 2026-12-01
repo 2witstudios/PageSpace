@@ -37,6 +37,8 @@
     "build:desktop:coder": "bun run --filter 'desktop' build:coder",
     "package:desktop:coder": "bun run --filter 'desktop' package:coder",
     "check:fetch": "node scripts/check-fetch-auth.js",
+    "changelog:assemble": "bun scripts/changelog-assemble.ts",
+    "changelog:check": "bun scripts/check-changelog-fragments.ts",
     "collab:seed-audit": "bun scripts/collab-seed-audit.ts",
     "knip": "knip",
     "knip:fix": "knip --fix",

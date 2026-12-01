@@ -83,7 +83,7 @@ interface PendingWriteFile {
  * recomputes it from the request IT froze and compares, so a wrong challenge
  * here can only fail a click, never cause one.
  */
-interface WebauthnOptions {
+export interface WebauthnOptions {
   available: boolean;
   rpId: string | null;
   /** One challenge per scope: the challenge binds the scope, and the owner picks it here. */
@@ -101,7 +101,7 @@ interface PendingApprovalView {
   webauthn?: WebauthnOptions;
 }
 
-interface OwnerAssertion {
+export interface OwnerAssertion {
   credentialId: string;
   authenticatorData: string;
   clientDataJSON: string;
@@ -114,7 +114,7 @@ interface OwnerAssertion {
  * caller surfaces it rather than sending an unproven click — the machine
  * would refuse it anyway, and saying so here is the honest answer.
  */
-async function proveOwnerClick(options: WebauthnOptions, scope: EnvApprovalScope): Promise<OwnerAssertion> {
+export async function proveOwnerClick(options: WebauthnOptions, scope: EnvApprovalScope): Promise<OwnerAssertion> {
   const challenge = options.challenges[scope];
   if (challenge === undefined) throw new Error(`This machine did not offer a challenge for "${SCOPE_LABELS[scope]}"; reload the conversation and try again.`);
   const assertion = await startAuthentication({

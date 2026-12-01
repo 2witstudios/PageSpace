@@ -79,6 +79,7 @@ export * from './schema/organizations';
 export * from './schema/org-guest-holds';
 export * from './schema/agent-accounts';
 export * from './schema/user-builtin-agents';
+export * from './schema/agent-dreams';
 export * from './schema/imago-drive-access';
 export * from './schema/feature-flags';
 export * from './schema/model-key-history';
@@ -163,6 +164,7 @@ import * as orgs from './schema/organizations';
 import * as orgGuestHolds from './schema/org-guest-holds';
 import * as agentAccounts from './schema/agent-accounts';
 import * as userBuiltinAgents from './schema/user-builtin-agents';
+import * as agentDreams from './schema/agent-dreams';
 import * as imagoDriveAccess from './schema/imago-drive-access';
 import * as featureFlags from './schema/feature-flags';
 import * as modelKeyHistory from './schema/model-key-history';
@@ -248,6 +250,7 @@ export const schema = {
   ...orgGuestHolds,
   ...agentAccounts,
   ...userBuiltinAgents,
+  ...agentDreams,
   ...imagoDriveAccess,
   ...featureFlags,
   ...modelKeyHistory,

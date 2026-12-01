@@ -42,6 +42,7 @@ import {
 import { buildContextRef, type ContextRef } from '@/retained/lib/ai/shared/buildContextRef';
 import { buildUserMessage } from '@/retained/lib/ai/streams/buildUserMessage';
 import { rollbackOptimisticSendOnFailure } from '@/retained/lib/ai/streams/rollbackOptimisticSendOnFailure';
+import { restoreDraftOnBodyTooLarge } from '@/retained/lib/ai/shared/restoreDraftOnBodyTooLarge';
 import { conversationMessagesActions } from '@/retained/hooks/conversationMessagesActions';
 import { getOutboundMessages } from '@/retained/hooks/outboundMessages';
 import {
@@ -270,7 +271,7 @@ export function useAssistantSessionChat({
   });
 
   const handleSend = useCallback(
-    async (text: string, files?: FileUIPart[]) => {
+    async (text: string, files?: FileUIPart[], onTooLarge?: () => void) => {
       const trimmed = text.trim();
       if ((!trimmed && !files?.length) || !conversationId) return false;
 
@@ -278,7 +279,13 @@ export function useAssistantSessionChat({
       // generation already running in another conversation is simply not this send's concern.
       // The `stop()` + settle-wait + possible refusal that stood here is the thing this
       // workstream exists to delete.
-      dispatchUserMessage(buildUserMessage({ id: createId(), text: trimmed || undefined, files }) as UIMessage);
+      const sent = dispatchUserMessage(buildUserMessage({ id: createId(), text: trimmed || undefined, files }) as UIMessage);
+      // CHAT-4: the send resolves at dispatch, before the server answers, so a refusal for size
+      // reaches the composer through `onTooLarge` — which puts the draft back to be trimmed.
+      if (onTooLarge) {
+        const guarded = restoreDraftOnBodyTooLarge(sent, onTooLarge);
+        if (guarded instanceof Promise) guarded.catch(() => {});
+      }
       return true;
     },
     [conversationId, dispatchUserMessage],
@@ -299,14 +306,13 @@ export function useAssistantSessionChat({
     // Adapts the shell's explicit-conversation `regenerate` to the action hook's
     // conversation-less one. The id is bound HERE, where it is unambiguous, rather than being
     // inferred inside a shared `Chat` from whatever the surface last touched.
-    regenerate: (opts?: { body?: Record<string, unknown> }) => {
+    regenerate: (opts: { body: Record<string, unknown>; userMessageId: string }) => {
       void regenerate(conversationId, opts);
     },
+    // A Retry is a regenerate TURN with the send's own body (CHAT-3): same model and toggles.
+    buildBody,
     // Retry inherits send's optimistic path — see useCacheMessageActions.
     wrapSend,
-    // …and its release: a retry stopped mid-DELETE dispatches nothing, and nothing else
-    // would clear the pendingSend it registered.
-    releasePendingSend,
   });
 
   const lastAssistantMessageId = useMemo(

@@ -79,14 +79,7 @@ const CLAIM_FANOUT_WINDOW_MS = 5;
  *
  * 4. `status === 'submitted'` — the TTFB window of a MANUAL send or retry.
  *    Manual actions take precedence and the queue waits behind them: their
- *    turn's end event is the next drain trigger. This is also the
- *    stopRequests interplay, by construction: `recordStopRequest` bumps the
- *    epoch when the user stops a stream, and `useMessageActions`' retry path
- *    treats a moved epoch as a cancel. A queued message is the OPPOSITE of
- *    what that guard prevents — a deliberate, not-yet-sent request — and the
- *    drain dispatches through `sendMessage` directly, which never consults
- *    the stop epoch. Nothing in this file reads `readStopEpoch`, and the
- *    tripwire test pins that.
+ *    turn's end event is the next drain trigger.
  *
  * The drained message flows through the surface's OWN send path —
  * `addOptimisticSend` → `rollback(wrapSend(sendMessage(...)))` — so rollback,

@@ -4,7 +4,7 @@ import { createId } from '@paralleldrive/cuid2';
 // Bounded length + a safe character set: no path separators, whitespace, or
 // quoting characters that could misbehave once the id round-trips through a
 // URL path segment (edit/delete hit `/conversations/:id/messages/:messageId`).
-const SAFE_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
+export const SAFE_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 
 /**
  * Resolves the id to persist a client-originated message under.

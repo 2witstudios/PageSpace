@@ -5,6 +5,7 @@ import { builtinModules } from "module";
 import CopyPlugin from "copy-webpack-plugin";
 import { withSentryConfig } from "@sentry/nextjs";
 import { WELL_KNOWN_REWRITES } from "./src/lib/well-known/rewrites";
+import { CHAT_MAX_BODY_BYTES } from "./src/lib/ai/chat-pipeline/chat-body-limit";
 
 // Guard: only externalize workspace packages when running in production AND
 // their dist directories exist. The production check prevents stale dist/
@@ -121,6 +122,15 @@ export const nextConfig: NextConfig = {
   // Preserve RFC 8252 loopback redirect_uri query values; NextRequest URL
   // normalization rewrites percent-encoded 127.0.0.1 to localhost otherwise.
   skipMiddlewareUrlNormalize: true,
+  experimental: {
+    // Next clones every request body middleware COULD read (ours never does) and cuts the
+    // clone at this size — 10MB when unset — and the route then reads the CUT stream. A chat
+    // body between 10MB and the route's own limit arrived as "Unterminated string in JSON",
+    // and the conversation could never accept another message (CHAT-4). The clone limit is the
+    // chat routes' limit, from the one constant they also read, so "too big" means the same
+    // thing at every layer and anything bigger is refused before it is read.
+    middlewareClientMaxBodySize: CHAT_MAX_BODY_BYTES,
+  },
   // pg resolves via bun's cache path (~/.bun/install/cache/pg@.../), which
   // contains no "node_modules" segment, so Next.js's path-based heuristic
   // fails to auto-externalize it. List it explicitly here as a backstop; the

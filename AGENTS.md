@@ -4,6 +4,8 @@
 
 **Code changes are made by an agent that `pu spawn` started in its own `pu` worktree. No other way.**
 
+> **Exception — Claude Code cloud sessions (`CLAUDE_CODE_REMOTE=true`).** A cloud session (claude.ai/code) runs in its own VM on its own clone and branch, and `pu` isn't available there. If `CLAUDE_CODE_REMOTE=true`, the session itself is the isolated worktree: edit, test and commit directly on the session's branch. Ignore the `pu spawn` / `pu send` / `pu status` instructions and the "main checkout never edits" rule in §0. Still never use `git worktree add` or Claude Code worktrees (`EnterWorktree`, `isolation: "worktree"`, `.claude/worktrees/`). Every other rule in this file still applies (bun only, migrations, permissions, etc.). Without `CLAUDE_CODE_REMOTE`, §0 applies exactly as written.
+
 ### 0.1. Only `pu` worktrees, and only from inside them
 
 > "never spawn claude worktrees always spawn pu worktrees, i never fucking want to see an agent spawned in main working in a worktree directly again"
@@ -256,7 +258,7 @@ PageSpace has 17 specialized domain expert agents with deep knowledge of specifi
 - **Commits**: short, imperative subject (≤72 chars), optional scope like `[web]`, `[processor]`
 - **PRs**: clear description, linked issues, screenshots for UI, note DB migrations and any `.env` or config changes. Include reproduction/verification steps.
 - **Before opening**: run `bun run build`, `bun run typecheck`, and relevant `db:*` tasks
-- **Documentation**: When changes land, update the changelog and any user-visible notes
+- **Documentation**: When changes land, update any user-visible notes. Changelog entries go in a new `changelog.d/<branch-name>.md` fragment, never directly in `CHANGELOG.md`'s `## [Unreleased]` (CI fails that; see `changelog.d/README.md`)
 
 ## 7. SECURITY & CONFIGURATION
 

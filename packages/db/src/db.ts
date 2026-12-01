@@ -93,6 +93,24 @@ export function getAdvisoryLockPool(): Pool {
 }
 
 /**
+ * Dedicated pool for agent-dream locks (SLP-3, review of PR #3072). A dream holds a session-level advisory lock on its
+ * agent for its whole run, model call included (up to minutes), and the dreams cron runs several at once — so dream
+ * locks get their own small pool rather than sharing `getAdvisoryLockPool()`, whose connections serialize chat sends,
+ * storage and billing: a night tick must never make those wait for a connection. Sized for the cron's concurrency
+ * (6) plus a few "Dream now" holders and try-lock probes. Lazily constructed, like the advisory-lock pool.
+ */
+let dreamLockPool: Pool | null = null;
+
+export function getDreamLockPool(): Pool {
+  if (!dreamLockPool) {
+    dreamLockPool = new Pool({ ...basePoolConfig(), max: 12 });
+    dreamLockPool.on('error', (_err, _client) => {});
+    registerPool(dreamLockPool, 'dream-lock');
+  }
+  return dreamLockPool;
+}
+
+/**
  * Dedicated pool for the main-DB migration entrypoint (migrate.ts) and other
  * one-shot maintenance/backfill scripts (e.g. migrate-pending-invites.ts) —
  * deliberately built from basePoolConfig() with NO `options`, so it never

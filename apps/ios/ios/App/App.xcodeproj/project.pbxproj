@@ -16,6 +16,7 @@
 		504EC3121FED79650016851F /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 504EC3101FED79650016851F /* LaunchScreen.storyboard */; };
 		50B271D11FEDC1A000F3C39B /* public in Resources */ = {isa = PBXBuildFile; fileRef = 50B271D01FEDC1A000F3C39B /* public */; };
 		A1B2C3D42025010100ABC123 /* MyViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D32025010100ABC123 /* MyViewController.swift */; };
+		5CE9E0022026113000ABC123 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5CE9E0012026113000ABC123 /* SceneDelegate.swift */; };
 		A1B2C3D62025010200ABC123 /* PageSpaceKeychainPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D52025010200ABC123 /* PageSpaceKeychainPlugin.swift */; };
 		A1B2C3DA2025010400ABC123 /* PageSpaceStorePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D92025010400ABC123 /* PageSpaceStorePlugin.swift */; };
 		FBE80FFA2F2AA6E90025005E /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = FBE80FF92F2AA6E90025005E /* PrivacyInfo.xcprivacy */; };
@@ -35,6 +36,7 @@
 		958DCC732DB07C7200EA8C60 /* release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = release.xcconfig; path = ../release.xcconfig; sourceTree = SOURCE_ROOT; };
 		A1B2C3D12025010000ABC123 /* App.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = App.entitlements; sourceTree = "<group>"; };
 		A1B2C3D32025010100ABC123 /* MyViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MyViewController.swift; sourceTree = "<group>"; };
+		5CE9E0012026113000ABC123 /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneDelegate.swift; sourceTree = "<group>"; };
 		A1B2C3D52025010200ABC123 /* PageSpaceKeychainPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PageSpaceKeychainPlugin.swift; sourceTree = "<group>"; };
 		A1B2C3D92025010400ABC123 /* PageSpaceStorePlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PageSpaceStorePlugin.swift; sourceTree = "<group>"; };
 		A1B2C3DB2025010500ABC123 /* PageSpace.storekit */ = {isa = PBXFileReference; lastKnownFileType = text; path = PageSpace.storekit; sourceTree = "<group>"; };
@@ -79,6 +81,7 @@
 				A1B2C3D12025010000ABC123 /* App.entitlements */,
 				50379B222058CBB4000EE86E /* capacitor.config.json */,
 				504EC3071FED79650016851F /* AppDelegate.swift */,
+				5CE9E0012026113000ABC123 /* SceneDelegate.swift */,
 				A1B2C3D32025010100ABC123 /* MyViewController.swift */,
 				A1B2C3D72025010300ABC123 /* Plugins */,
 				504EC30B1FED79650016851F /* Main.storyboard */,
@@ -187,6 +190,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				504EC3081FED79650016851F /* AppDelegate.swift in Sources */,
+				5CE9E0022026113000ABC123 /* SceneDelegate.swift in Sources */,
 				A1B2C3D42025010100ABC123 /* MyViewController.swift in Sources */,
 				A1B2C3D62025010200ABC123 /* PageSpaceKeychainPlugin.swift in Sources */,
 				A1B2C3DA2025010400ABC123 /* PageSpaceStorePlugin.swift in Sources */,

@@ -196,10 +196,22 @@ describe('DIFF_TOOL_NAMES <-> RichDiffRenderer cross-check', () => {
     return lines.slice(startIdx, endIdx).join('\n');
   }
 
+  // The page-edit cards (replace_lines, insert_content, copy_content) draw
+  // their diff through one shared helper, which picks the compact `diff` or
+  // the legacy oldContent/newContent pair (CHAT-5).
+  const DIFF_HELPER = 'renderPageEditDiff';
+
+  it('the shared page-edit diff helper renders RichDiffRenderer', () => {
+    const start = registrySource.indexOf(`function ${DIFF_HELPER}(`);
+    expect(start, `${DIFF_HELPER} must be defined in registry.tsx`).toBeGreaterThan(-1);
+    const body = registrySource.slice(start, registrySource.indexOf('\n}\n', start));
+    expect(body).toContain('<RichDiffRenderer');
+  });
+
   it('every DIFF_TOOL_NAMES entry has a registry.tsx renderer that uses RichDiffRenderer', () => {
     const missing = [...DIFF_TOOL_NAMES].filter((name) => {
       const body = extractRendererBody(name);
-      return !body || !body.includes('RichDiffRenderer');
+      return !body || !(body.includes('RichDiffRenderer') || body.includes(`${DIFF_HELPER}(`));
     });
     expect(
       missing,
