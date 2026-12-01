@@ -121,6 +121,11 @@ export async function writeAgentMemory(
   if (!markdown.trim()) return { written: false, pageId: read.pageId, reason: 'empty' };
 
   const existing = await findChild(input.agentId, MEMORY_PAGE_TITLE, PageType.DOCUMENT);
+  // The dream read a memory page that is no longer where it was (renamed, moved or trashed meanwhile): the owner
+  // changed it, so the dream neither writes to it nor creates a second one from a stale reading.
+  if (read.pageId && (!existing || existing.id !== read.pageId)) {
+    return { written: false, pageId: read.pageId, reason: 'edited_during_dream' };
+  }
   if (!existing) {
     const pageId = await createChild(input, { parentId: input.agentId, title: MEMORY_PAGE_TITLE, type: PageType.DOCUMENT, content: '' });
     await input.recordPage('memory', pageId);

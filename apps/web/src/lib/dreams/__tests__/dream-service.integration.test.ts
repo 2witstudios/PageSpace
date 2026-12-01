@@ -503,6 +503,30 @@ describe('second review round of #3072', () => {
     expect(afterDay.content).toContain('You moved the launch review to Friday');
   });
 
+  it.each([
+    ['renamed', { title: 'Agent Memory (old)' }],
+    ['moved', { parentId: null }],
+  ] as const)('an Agent Memory page %s during the dream is left alone, and no second memory page is created', async (_label, change) => {
+    const user = await owner();
+    const drive = await factories.createDrive(user.id);
+    const agent = await agentIn(drive.id);
+    const memoryPage = await factories.createPage(drive.id, {
+      parentId: agent.id, title: MEMORY_PAGE_TITLE, type: 'DOCUMENT', content: '- Releases ship on Thursdays', contentMode: 'markdown', revision: 0,
+    });
+    await talk(agent.id, user.id);
+    const moveDuringDream: ResolveDreamProvider = async (...args) => {
+      await db.update(pages).set({ ...change, content: '- Owner edited this', revision: sql`${pages.revision} + 1` }).where(eq(pages.id, memoryPage.id));
+      return fakeProvider(OUTPUT)(...args);
+    };
+
+    const outcome = await runDream({ agentPageId: agent.id, ownerId: user.id, trigger: 'manual' }, deps(moveDuringDream));
+    expect(outcome.status).toBe('succeeded');
+    // No new Agent Memory was created under the agent.
+    expect(await child(agent.id, MEMORY_PAGE_TITLE)).toBeNull();
+    const [after] = await db.select().from(pages).where(eq(pages.id, memoryPage.id));
+    expect(after.content).toBe('- Owner edited this');
+  });
+
   it('a metadata-only change to Agent Memory during the dream does not discard its consolidation', async () => {
     const user = await owner();
     const drive = await factories.createDrive(user.id);
@@ -548,6 +572,8 @@ describe('Agent Memory a dream wrote from org content, at turn time', () => {
       .toBe('');
     expect(await getAgentMemoryContext(agent.id, actor, { modelKeySource: 'user_key', model: { provider: 'openrouter', modelId: 'allowed/model' } }))
       .toBe('');
+    // A caller that does not name its model (voice) gets none of it.
+    expect(await getAgentMemoryContext(agent.id, actor)).toBe('');
   });
 });
 

@@ -42,8 +42,9 @@ const TRUNCATION_MARKER = '\n\n[Agent Memory truncated at ~2k-token cap]';
  *   content into the page: as for personalization (ADR 0009 I6), a personal
  *   OpenRouter account never carries an org's content
  * - A dream wrote content into the page from an org whose model allowlist does
- *   not allow the turn's model (POL-8): that org's content never reaches a
- *   model it refuses, whatever drive the agent itself lives in
+ *   not allow the turn's model (POL-8), or the caller does not name its model
+ *   (voice): that org's content never reaches a model it refuses, whatever
+ *   drive the agent itself lives in
  * - Content is empty or whitespace-only
  * - Any DB or permission error occurs (fail-open: never throws)
  */
@@ -74,15 +75,13 @@ export async function getAgentMemoryContext(
     const canView = await canUserViewPage(actor, memoryPage.id);
     if (!canView) return '';
 
-    if (options.modelKeySource === 'user_key' || options.model) {
-      const derivedOrgIds = (await getDerivedPageOrgIds([memoryPage.id])).get(memoryPage.id) ?? [];
-      if (derivedOrgIds.length > 0) {
-        if (options.modelKeySource === 'user_key') return '';
-        if (options.model) {
-          const allowed = new Set(await orgsReadableByModel(options.model, derivedOrgIds));
-          if (derivedOrgIds.some((orgId) => !allowed.has(orgId))) return '';
-        }
-      }
+    // Fails closed: a caller that does not name its model (voice) gets no org-derived memory, since no one can say
+    // whether the contributing orgs allow the model it will reach.
+    const derivedOrgIds = (await getDerivedPageOrgIds([memoryPage.id])).get(memoryPage.id) ?? [];
+    if (derivedOrgIds.length > 0) {
+      if (options.modelKeySource === 'user_key' || !options.model) return '';
+      const allowed = new Set(await orgsReadableByModel(options.model, derivedOrgIds));
+      if (derivedOrgIds.some((orgId) => !allowed.has(orgId))) return '';
     }
 
     const content = memoryPage.content ?? '';
