@@ -34,6 +34,7 @@ import type { NormalizedRequest } from './lib-core.js';
 import { isHardDeniedEnvVar } from './lib-core.js';
 import { enhancedPath, resolveCommand, type CommandResolverDeps } from './command-resolver.js';
 import { platformPaths } from './platform-paths.js';
+import { terminalProcessIds } from './exec-runner.js';
 
 /** The slice of node-pty's `IPty` the runner uses; a test fake implements it. */
 export interface NativePty {
@@ -65,7 +66,20 @@ export interface PtyRunnerDeps {
   readonly resolver: CommandResolverDeps;
   /** Signal a POSIX process group; defaults to `process.kill(-pid, signal)`. */
   readonly killGroup?: (pid: number, signal: NodeJS.Signals) => void;
+  /**
+   * POSIX: every process on the shell's terminal (`terminalProcessIds`). An
+   * interactive shell with job control runs each job in its OWN process group,
+   * so ending a terminal by signalling the shell's group alone would leave
+   * `sleep 60 &` running on the owner's computer after PageSpace said the
+   * terminal ended. Absent: the shell's group only.
+   */
+  readonly terminalPids?: (shellPid: number) => number[];
+  /** Signal one process; defaults to `process.kill(pid, signal)`. */
+  readonly killPid?: (pid: number, signal: NodeJS.Signals) => void;
 }
+
+/** The signals that END a terminal (close, Stop, revoke, disconnect) — these reach its whole tree, not just the shell's group. */
+const ENDING_SIGNALS: ReadonlySet<NodeJS.Signals> = new Set(['SIGHUP', 'SIGTERM', 'SIGKILL']);
 
 /** A running terminal, as the session layer sees it. */
 export interface PtyProcess {
@@ -144,9 +158,20 @@ export function createPtyRunner(deps: PtyRunnerDeps): PtyRunner {
   const live = new Map<number, NativePty>();
   const windows = deps.resolver.platform === 'win32';
   const killGroup = deps.killGroup ?? ((pid: number, signal: NodeJS.Signals) => process.kill(-pid, signal));
+  const killPid = deps.killPid ?? ((pid: number, signal: NodeJS.Signals) => process.kill(pid, signal));
 
   const end = (pty: NativePty, signal: NodeJS.Signals) => {
     if (!windows) {
+      // Read the tree BEFORE the shell goes: its terminal is how its jobs are found.
+      const tree = ENDING_SIGNALS.has(signal) ? (deps.terminalPids?.(pty.pid) ?? []) : [];
+      for (const pid of tree) {
+        if (pid === pty.pid) continue;
+        try {
+          killPid(pid, signal);
+        } catch {
+          // Already gone.
+        }
+      }
       try {
         killGroup(pty.pid, signal);
         return;
@@ -252,7 +277,7 @@ export async function loadNodePtyRunner(resolver: CommandResolverDeps): Promise<
     const mod = (await import('@lydell/node-pty')) as unknown as { spawn?: SpawnPty; default?: { spawn?: SpawnPty } };
     const spawn = mod.spawn ?? mod.default?.spawn;
     if (typeof spawn !== 'function') return null;
-    return createPtyRunner({ spawnPty: (file, args, options) => spawn(file, [...args], options), resolver });
+    return createPtyRunner({ spawnPty: (file, args, options) => spawn(file, [...args], options), resolver, terminalPids: terminalProcessIds });
   } catch {
     return null;
   }

@@ -104,6 +104,21 @@ describe('createPtyRunner', () => {
     expect(killGroup).toHaveBeenCalledWith(4321, 'SIGKILL');
   });
 
+  it('given an ENDING signal, should signal every process on the terminal (jobs in their own groups) as well as the shell\'s group; a plain signal reaches the group only', () => {
+    const { spawn } = fakeSpawn();
+    const killGroup = vi.fn();
+    const killPid = vi.fn();
+    const terminalPids = vi.fn(() => [4321, 5000, 5001]);
+    const runner = createPtyRunner({ spawnPty: spawn, resolver: resolver(), killGroup, killPid, terminalPids });
+    const proc = runner.start(pty(), { cols: 80, rows: 24 });
+    proc.kill('SIGINT');
+    expect({ group: killGroup.mock.calls, pids: killPid.mock.calls }).toEqual({ group: [[4321, 'SIGINT']], pids: [] });
+    runner.killAll();
+    // The jobs (not the shell itself, which its group covers), then the shell's group.
+    expect(killPid.mock.calls).toEqual([[5000, 'SIGKILL'], [5001, 'SIGKILL']]);
+    expect(killGroup).toHaveBeenLastCalledWith(4321, 'SIGKILL');
+  });
+
   it('given a command that does not exist, should print "command not found" and exit 127 without spawning', async () => {
     const { spawn } = fakeSpawn();
     const runner = createPtyRunner({ spawnPty: spawn, resolver: resolver() });
@@ -128,5 +143,31 @@ describe('the real native library', async () => {
     proc.write(Buffer.from('hello\r'));
     expect(await exit).toBe(0);
     expect(Buffer.concat(out).toString()).toMatch(/got:hello/);
+  });
+
+  const bashRunner = process.platform === 'win32' ? null : await loadNodePtyRunner(resolver({ env: { ...process.env, SHELL: '/bin/bash' } as Record<string, string>, isExecutableFile: (path) => path === '/bin/bash' }));
+  it.skipIf(bashRunner === null)('ending a terminal also ends a background job that job control put in its own process group', { timeout: 15_000 }, async () => {
+    // `set -m`: job control, so `sleep` gets a process group of its own — the case a group kill misses.
+    const proc = bashRunner!.start(pty({ cmd: '/bin/bash', args: ['-c', 'set -m; sleep 300 & echo "JOB:$!"; wait'], cwd: process.cwd() }), { cols: 80, rows: 24 });
+    const out: Buffer[] = [];
+    proc.onData((chunk) => out.push(chunk));
+    let job = 0;
+    for (let i = 0; i < 200 && job === 0; i += 1) {
+      job = Number(/JOB:(\d+)/.exec(Buffer.concat(out).toString())?.[1] ?? 0);
+      if (job === 0) await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    expect(job).toBeGreaterThan(0);
+    const alive = (pid: number) => {
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    expect(alive(job)).toBe(true);
+    bashRunner!.killAll();
+    for (let i = 0; i < 200 && alive(job); i += 1) await new Promise((resolve) => setTimeout(resolve, 25));
+    expect(alive(job)).toBe(false);
   });
 });
