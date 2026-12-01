@@ -401,6 +401,10 @@ export type WorkflowTriggerEvent = {
   isAiGenerated?: boolean;
   aiConversationId?: string | null;
   metadata?: Record<string, unknown>;
+  /** Who made the change, as recorded on the activity row (for change summaries). */
+  actorDisplayName?: string | null;
+  /** The resource's title at the time of the change. */
+  resourceTitle?: string | null;
 };
 
 let workflowTriggerHook: ((event: WorkflowTriggerEvent) => Promise<void>) | null = null;
@@ -415,7 +419,21 @@ export function setWorkflowTriggerHook(hook: typeof workflowTriggerHook): void {
 
 function fireWorkflowTrigger(values: ReturnType<typeof prepareActivityInsert>): void {
   if (!workflowTriggerHook) return;
-  workflowTriggerHook({
+  const hook = workflowTriggerHook;
+  // Failure-isolated twice over: a hook that throws synchronously must not reach the write that logged this
+  // activity (a deferred trigger runs in the caller's post-commit path), and a rejected promise is swallowed below.
+  try {
+    fireHook(hook, values);
+  } catch {
+    // Workflow trigger failure shouldn't break anything
+  }
+}
+
+function fireHook(
+  hook: (event: WorkflowTriggerEvent) => Promise<void>,
+  values: ReturnType<typeof prepareActivityInsert>,
+): void {
+  hook({
     operation: values.operation,
     resourceType: values.resourceType,
     resourceId: values.resourceId,
@@ -425,6 +443,8 @@ function fireWorkflowTrigger(values: ReturnType<typeof prepareActivityInsert>): 
     isAiGenerated: values.isAiGenerated,
     aiConversationId: values.aiConversationId,
     metadata: values.metadata,
+    actorDisplayName: values.actorDisplayName ?? null,
+    resourceTitle: values.resourceTitle ?? null,
   }).catch(() => {
     // Workflow trigger failure shouldn't break anything
   });
