@@ -29,6 +29,7 @@ import { pulseSummaries } from '@pagespace/db/schema/dashboard';
 import { agentDreams } from '@pagespace/db/schema/agent-dreams';
 import { userHotkeyPreferences } from '@pagespace/db/schema/hotkeys';
 import { userAutomationPreferences } from '@pagespace/db/schema/automation-preferences';
+import { agentMessageDeliveries, userAgentMessagePreferences } from '@pagespace/db/schema/agent-messages';
 import { imagoDriveAccess } from '@pagespace/db/schema/imago-drive-access';
 import { userToastNotificationPreferences } from '@pagespace/db/schema/toast-notification-preferences';
 import { emailNotificationPreferences } from '@pagespace/db/schema/email-notifications';
@@ -301,6 +302,30 @@ export interface UserSettingsExport {
   imagoDriveAccess: { driveId: string; enabled: boolean; updatedAt: Date }[];
   /** Preview features an admin turned on or off for the subject in particular (feature_flag_user_overrides). */
   featureFlags: { flagKey: string; enabled: boolean; updatedAt: Date }[];
+  /** Agent-message notification settings (SLP-2); null = never set (the defaults apply). */
+  agentMessages: {
+    agentMessagesEnabled: boolean;
+    quietHoursEnabled: boolean;
+    quietHoursStart: string;
+    quietHoursEnd: string;
+    dailyCap: number;
+    updatedAt: Date;
+  } | null;
+  /** Every notify_user call an agent made to the subject, and whether it notified them (delivered, held or dropped, and why). */
+  agentMessageDeliveries: {
+    agentPageId: string | null;
+    conversationId: string;
+    messageId: string;
+    agentName: string;
+    title: string;
+    message: string;
+    outcome: string;
+    reason: string;
+    localDate: string;
+    releaseAt: Date | null;
+    releasedAt: Date | null;
+    createdAt: Date;
+  }[];
 }
 
 export interface UserPersonalizationExport {
@@ -1375,7 +1400,7 @@ export async function collectUserDisplayPreferences(database: DB, userId: string
 
 /** Every settings row the subject owns, in one Art 15 category. */
 export async function collectUserSettings(database: DB, userId: string): Promise<UserSettingsExport> {
-  const [hotkeys, automation, toast, email, imagoAccess, flags] = await Promise.all([
+  const [hotkeys, automation, toast, email, imagoAccess, flags, agentMessages, agentDeliveries] = await Promise.all([
     database
       .select({ hotkeyId: userHotkeyPreferences.hotkeyId, binding: userHotkeyPreferences.binding, updatedAt: userHotkeyPreferences.updatedAt })
       .from(userHotkeyPreferences)
@@ -1401,6 +1426,34 @@ export async function collectUserSettings(database: DB, userId: string): Promise
       .select({ flagKey: featureFlagUserOverrides.flagKey, enabled: featureFlagUserOverrides.enabled, updatedAt: featureFlagUserOverrides.updatedAt })
       .from(featureFlagUserOverrides)
       .where(eq(featureFlagUserOverrides.userId, userId)),
+    database
+      .select({
+        agentMessagesEnabled: userAgentMessagePreferences.agentMessagesEnabled,
+        quietHoursEnabled: userAgentMessagePreferences.quietHoursEnabled,
+        quietHoursStart: userAgentMessagePreferences.quietHoursStart,
+        quietHoursEnd: userAgentMessagePreferences.quietHoursEnd,
+        dailyCap: userAgentMessagePreferences.dailyCap,
+        updatedAt: userAgentMessagePreferences.updatedAt,
+      })
+      .from(userAgentMessagePreferences)
+      .where(eq(userAgentMessagePreferences.userId, userId)),
+    database
+      .select({
+        agentPageId: agentMessageDeliveries.agentPageId,
+        conversationId: agentMessageDeliveries.conversationId,
+        messageId: agentMessageDeliveries.messageId,
+        agentName: agentMessageDeliveries.agentName,
+        title: agentMessageDeliveries.title,
+        message: agentMessageDeliveries.message,
+        outcome: agentMessageDeliveries.outcome,
+        reason: agentMessageDeliveries.reason,
+        localDate: agentMessageDeliveries.localDate,
+        releaseAt: agentMessageDeliveries.releaseAt,
+        releasedAt: agentMessageDeliveries.releasedAt,
+        createdAt: agentMessageDeliveries.createdAt,
+      })
+      .from(agentMessageDeliveries)
+      .where(eq(agentMessageDeliveries.userId, userId)),
   ]);
   return {
     hotkeys,
@@ -1411,6 +1464,8 @@ export async function collectUserSettings(database: DB, userId: string): Promise
     emailNotifications: email,
     imagoDriveAccess: imagoAccess,
     featureFlags: flags,
+    agentMessages: agentMessages[0] ?? null,
+    agentMessageDeliveries: agentDeliveries,
   };
 }
 

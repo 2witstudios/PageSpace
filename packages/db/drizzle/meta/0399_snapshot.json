@@ -1,5 +1,5 @@
 {
-  "id": "a89bee51-c735-4f8e-907b-5e003d110d98",
+  "id": "7ebb0a14-dd41-42d0-9dd1-b11a0a251a94",
   "prevId": "37f3a5f5-4f83-4a0f-9341-684d1c0594dd",
   "version": "7",
   "dialect": "postgresql",
@@ -1039,6 +1039,12 @@
         },
         "timezone": {
           "name": "timezone",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "timezoneSource": {
+          "name": "timezoneSource",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -2217,13 +2223,6 @@
         },
         "userScopedAccess": {
           "name": "userScopedAccess",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "dreamEnabled": {
-          "name": "dreamEnabled",
           "type": "boolean",
           "primaryKey": false,
           "notNull": true,
@@ -14948,6 +14947,315 @@
         "user_automation_preferences_userId_users_id_fk": {
           "name": "user_automation_preferences_userId_users_id_fk",
           "tableFrom": "user_automation_preferences",
+          "tableTo": "users",
+          "columnsFrom": [
+            "userId"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.agent_message_deliveries": {
+      "name": "agent_message_deliveries",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "userId": {
+          "name": "userId",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "agentPageId": {
+          "name": "agentPageId",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "driveId": {
+          "name": "driveId",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "conversationId": {
+          "name": "conversationId",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "messageId": {
+          "name": "messageId",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "agentName": {
+          "name": "agentName",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "title": {
+          "name": "title",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "message": {
+          "name": "message",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "outcome": {
+          "name": "outcome",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "localDate": {
+          "name": "localDate",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "releaseAt": {
+          "name": "releaseAt",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "releasedAt": {
+          "name": "releasedAt",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "notificationId": {
+          "name": "notificationId",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "createdAt": {
+          "name": "createdAt",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "agent_message_deliveries_user_created_idx": {
+          "name": "agent_message_deliveries_user_created_idx",
+          "columns": [
+            {
+              "expression": "userId",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "createdAt",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "agent_message_deliveries_release_idx": {
+          "name": "agent_message_deliveries_release_idx",
+          "columns": [
+            {
+              "expression": "outcome",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "releasedAt",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "releaseAt",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "agent_message_deliveries_userId_users_id_fk": {
+          "name": "agent_message_deliveries_userId_users_id_fk",
+          "tableFrom": "agent_message_deliveries",
+          "tableTo": "users",
+          "columnsFrom": [
+            "userId"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "agent_message_deliveries_agentPageId_pages_id_fk": {
+          "name": "agent_message_deliveries_agentPageId_pages_id_fk",
+          "tableFrom": "agent_message_deliveries",
+          "tableTo": "pages",
+          "columnsFrom": [
+            "agentPageId"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "agent_message_deliveries_driveId_drives_id_fk": {
+          "name": "agent_message_deliveries_driveId_drives_id_fk",
+          "tableFrom": "agent_message_deliveries",
+          "tableTo": "drives",
+          "columnsFrom": [
+            "driveId"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "agent_message_deliveries_notificationId_notifications_id_fk": {
+          "name": "agent_message_deliveries_notificationId_notifications_id_fk",
+          "tableFrom": "agent_message_deliveries",
+          "tableTo": "notifications",
+          "columnsFrom": [
+            "notificationId"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.user_agent_message_preferences": {
+      "name": "user_agent_message_preferences",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "userId": {
+          "name": "userId",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "agentMessagesEnabled": {
+          "name": "agentMessagesEnabled",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "quietHoursEnabled": {
+          "name": "quietHoursEnabled",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "quietHoursStart": {
+          "name": "quietHoursStart",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'22:00'"
+        },
+        "quietHoursEnd": {
+          "name": "quietHoursEnd",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'08:00'"
+        },
+        "dailyCap": {
+          "name": "dailyCap",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 5
+        },
+        "updatedAt": {
+          "name": "updatedAt",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "user_agent_message_preferences_user_idx": {
+          "name": "user_agent_message_preferences_user_idx",
+          "columns": [
+            {
+              "expression": "userId",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "user_agent_message_preferences_userId_users_id_fk": {
+          "name": "user_agent_message_preferences_userId_users_id_fk",
+          "tableFrom": "user_agent_message_preferences",
           "tableTo": "users",
           "columnsFrom": [
             "userId"
@@ -30144,284 +30452,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.agent_dreams": {
-      "name": "agent_dreams",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "agentPageId": {
-          "name": "agentPageId",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "userId": {
-          "name": "userId",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "trigger": {
-          "name": "trigger",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'running'"
-        },
-        "windowStart": {
-          "name": "windowStart",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "startedAt": {
-          "name": "startedAt",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "finishedAt": {
-          "name": "finishedAt",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "journalPageId": {
-          "name": "journalPageId",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "memoryPageId": {
-          "name": "memoryPageId",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "orgIds": {
-          "name": "orgIds",
-          "type": "text[]",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "ARRAY[]::text[]"
-        },
-        "usage": {
-          "name": "usage",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "followUps": {
-          "name": "followUps",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-        "checkInConversationId": {
-          "name": "checkInConversationId",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "error": {
-          "name": "error",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "createdAt": {
-          "name": "createdAt",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "agent_dreams_agent_started_idx": {
-          "name": "agent_dreams_agent_started_idx",
-          "columns": [
-            {
-              "expression": "agentPageId",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "startedAt",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "agent_dreams_user_started_idx": {
-          "name": "agent_dreams_user_started_idx",
-          "columns": [
-            {
-              "expression": "userId",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "startedAt",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "agent_dreams_journal_page_idx": {
-          "name": "agent_dreams_journal_page_idx",
-          "columns": [
-            {
-              "expression": "journalPageId",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "agent_dreams_memory_page_idx": {
-          "name": "agent_dreams_memory_page_idx",
-          "columns": [
-            {
-              "expression": "memoryPageId",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "agent_dreams_one_running_per_agent_idx": {
-          "name": "agent_dreams_one_running_per_agent_idx",
-          "columns": [
-            {
-              "expression": "agentPageId",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"agent_dreams\".\"status\" = 'running'",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "agent_dreams_agentPageId_pages_id_fk": {
-          "name": "agent_dreams_agentPageId_pages_id_fk",
-          "tableFrom": "agent_dreams",
-          "tableTo": "pages",
-          "columnsFrom": [
-            "agentPageId"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "agent_dreams_userId_users_id_fk": {
-          "name": "agent_dreams_userId_users_id_fk",
-          "tableFrom": "agent_dreams",
-          "tableTo": "users",
-          "columnsFrom": [
-            "userId"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "agent_dreams_journalPageId_pages_id_fk": {
-          "name": "agent_dreams_journalPageId_pages_id_fk",
-          "tableFrom": "agent_dreams",
-          "tableTo": "pages",
-          "columnsFrom": [
-            "journalPageId"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "agent_dreams_memoryPageId_pages_id_fk": {
-          "name": "agent_dreams_memoryPageId_pages_id_fk",
-          "tableFrom": "agent_dreams",
-          "tableTo": "pages",
-          "columnsFrom": [
-            "memoryPageId"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "agent_dreams_checkInConversationId_conversations_id_fk": {
-          "name": "agent_dreams_checkInConversationId_conversations_id_fk",
-          "tableFrom": "agent_dreams",
-          "tableTo": "conversations",
-          "columnsFrom": [
-            "checkInConversationId"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "agent_dreams_trigger_chk": {
-          "name": "agent_dreams_trigger_chk",
-          "value": "\"agent_dreams\".\"trigger\" IN ('scheduled', 'manual')"
-        },
-        "agent_dreams_status_chk": {
-          "name": "agent_dreams_status_chk",
-          "value": "\"agent_dreams\".\"status\" IN ('running', 'succeeded', 'failed', 'skipped')"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.imago_drive_access": {
       "name": "imago_drive_access",
       "schema": "",
@@ -30858,7 +30888,8 @@
         "AUTOMATION_SKIPPED",
         "WALLET_DEBT",
         "WALLET_CAP_ALERT",
-        "PRODUCT_UPDATE"
+        "PRODUCT_UPDATE",
+        "AGENT_MESSAGE"
       ]
     },
     "public.toast_notification_level": {

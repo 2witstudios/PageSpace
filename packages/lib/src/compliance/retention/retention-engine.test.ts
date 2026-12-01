@@ -13,6 +13,11 @@ vi.mock('drizzle-orm', () => ({
   lt: (col: unknown, val: unknown) => ({ _op: 'lt', col, val }),
   eq: (col: unknown, val: unknown) => ({ _op: 'eq', col, val }),
   isNotNull: (col: unknown) => ({ _op: 'isNotNull', col }),
+  ne: (col: unknown, val: unknown) => ({ _op: 'ne', col, val }),
+  or: (...args: unknown[]) => ({ _op: 'or', conditions: args }),
+}));
+vi.mock('@pagespace/db/schema/agent-messages', () => ({
+  agentMessageDeliveries: { id: 'amd.id', createdAt: 'amd.createdAt', outcome: 'amd.outcome', notificationId: 'amd.notificationId' },
 }));
 
 vi.mock('@pagespace/db/schema/auth', () => ({
@@ -297,12 +302,12 @@ describe('cleanupAbandonedStreamFrames', () => {
 });
 
 describe('runRetentionCleanup', () => {
-  it('given_allCleanupsSucceed_returnsResultsForAll14Tables', async () => {
+  it('given_allCleanupsSucceed_returnsResultsForAll15Tables', async () => {
     const { db } = createMockDb([]);
 
     const results = await runRetentionCleanup(db);
 
-    expect(results).toHaveLength(14);
+    expect(results).toHaveLength(15);
   });
 
   it('given_allCleanupsSucceed_includesBothExpiryAndMonitoringTables', async () => {
@@ -312,6 +317,7 @@ describe('runRetentionCleanup', () => {
     const tableNames = results.map(r => r.table).sort();
 
     expect(tableNames).toEqual([
+      'agent_message_deliveries',
       'ai_stream_frames',
       'ai_usage_logs',
       'api_metrics',

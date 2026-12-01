@@ -109,8 +109,13 @@ const SPEC = path.join(repoRoot(), 'docs/2.0-architecture/agent-sessions.md');
  * `hasToolCall(finish)` so a silent finish gets a text-only reply step. The rule and the
  * forced step are EXTRACTED to `final-reply.ts` and the shared `agentLoopPrepareStep`; the
  * one new identical line is that module's import.
+ *
+ * 156 → 158 (SLP-2, notify_user): both turns offer `notify_user`, defined once in
+ * `notify-user-tools.ts`, and hand it the id their reply is persisted under. The two new
+ * identical lines are that shared module's import and the one `assistantMessageId` field on
+ * each turn's tool context; the tool and its delivery policy have one home.
  */
-const RECORDED_IDENTICAL_LINES = 156;
+const RECORDED_IDENTICAL_LINES = 158;
 
 /** Substantive lines: no blanks, no comments, trimmed. */
 const substantiveLines = (file: string): string[] =>

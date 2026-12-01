@@ -103,6 +103,9 @@ export const EXPORTED_TABLES: Readonly<Record<string, ExportCategory>> = {
   imago_drive_access: 'settings',
   // A preview feature an admin turned on or off for the subject in particular (ADR 0009's byok_model_key).
   feature_flag_user_overrides: 'settings',
+  // SLP-2: the subject's agent-message settings, and every notify_user call addressed to them with its outcome.
+  user_agent_message_preferences: 'settings',
+  agent_message_deliveries: 'settings',
   // Added with this guard — the omission that motivated it.
   agent_workspaces: 'agentWorkspaces',
   // L2·G2 agent accounts: the subject's own accounts (metadata only) and the decisions they gave.

@@ -265,3 +265,11 @@
 # Estimate the cost first (no vendor calls, no cursor change):
 #   cron-curl GET "__WEB_URL__/api/cron/content-safety-backfill?dryRun=1"
 */10 * * * * flock -n /run/content-safety-backfill.lock cron-curl GET __WEB_URL__/api/cron/content-safety-backfill >> /var/log/cron/content-safety-backfill.log 2>&1 || echo "$(date -u) tick skipped (lock held) or request failed" >> /var/log/cron/content-safety-backfill.log
+
+# Agent-message quiet-hours release - Every 5 minutes (SLP-2.3)
+# An agent's message to its owner always lands in chat at once, but during the owner's quiet hours
+# (default 22:00-08:00 in their timezone) its AGENT_MESSAGE notification is held. This raises each
+# held notification once its quiet window has closed (bell, toast, push, email), exactly once even
+# if ticks overlap, and drops it if the owner has since turned agent messages off. A tick with
+# nothing due reads one query and changes nothing.
+*/5 * * * * flock -n /run/agent-messages-release.lock cron-curl GET __WEB_URL__/api/cron/agent-messages-release >> /var/log/cron/agent-messages-release.log 2>&1 || echo "$(date -u) tick skipped (lock held) or request failed" >> /var/log/cron/agent-messages-release.log
