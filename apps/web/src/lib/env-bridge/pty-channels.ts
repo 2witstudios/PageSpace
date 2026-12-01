@@ -25,9 +25,21 @@
  * byte of terminal output is not something to skip past. Outbound input is
  * chunked to the frame cap, sealed and sent.
  *
+ * EARLY FRAMES. The machine may send a terminal's first output (or its exit)
+ * in the same socket read as `pty_opened`, and the route can hand that frame
+ * over before the open's continuation has attached the channel. While an open
+ * is in flight on that socket (or waits there for its owner's click), such
+ * frames are HELD, briefly and within a byte budget, and delivered in order
+ * the moment the channel attaches — dropping one would fail the next frame's
+ * exact `seq` check and end a healthy terminal. With nothing opening, a frame
+ * for an unknown session is dropped (and the route audits it) as before.
+ *
  * LIFETIME. A terminal ends when the shell exits, when the stream that asked
- * for it goes away (`close`), when the machine's socket is lost or the env is
- * stopped (`endEnv`) — never by a deadline.
+ * for it goes away (`abandon`), when the machine's socket is lost or the env
+ * is stopped (`endEnv`) — never by a deadline. A stream that goes away while
+ * its open is still in flight, or still waiting for approval, is remembered:
+ * whatever the machine answers later is attached only to be hung up, so no
+ * shell is left running on the owner's computer with nobody to end it.
  */
 import type { WebSocket } from 'ws';
 import { encodeFrame, MAX_PTY_CHUNK_BYTES, type PtyKillSignal } from '@pagespace/lib/env-bridge/frame-codec';
@@ -76,6 +88,24 @@ interface Channel {
   readonly listener: PtyChannelListener;
 }
 
+/** Frames that arrived before their channel attached (see EARLY FRAMES). */
+interface EarlyFrames {
+  readonly ws: WebSocket;
+  readonly frames: Array<Extract<PtyStreamFrame, { type: 'pty_data' | 'pty_exit' }>>;
+  bytes: number;
+  readonly timer: ReturnType<typeof setTimeout>;
+}
+
+/** How long an early frame waits for its channel; the attach is microtasks away, so this only bounds a frame for a session that never attaches. */
+export const EARLY_FRAME_TTL_MS = 10_000;
+/** The most early-frame bytes held for one session, and the most sessions held at once. */
+export const MAX_EARLY_FRAME_BYTES = 1024 * 1024;
+export const MAX_EARLY_SESSIONS = 8;
+
+function unrefTimer(timer: ReturnType<typeof setTimeout>): void {
+  if (typeof timer === 'object' && timer !== null && 'unref' in timer) timer.unref();
+}
+
 interface PendingOpen {
   readonly envId: string;
   readonly frame: Extract<UnsignedGrantFrame, { type: 'grant_pty_open' }>;
@@ -121,6 +151,11 @@ function endReasonForDenial(reason: string): LocalPtyEndReason {
 export class PtyChannelRegistry {
   private readonly channels = new Map<string, Channel>();
   private readonly pending = new Map<string, PendingOpen>();
+  private readonly early = new Map<string, EarlyFrames>();
+  /** Listeners whose stream has gone away: anything that opens for them now is hung up at once. */
+  private readonly abandoned = new WeakSet<PtyChannelListener>();
+  /** Opens in flight per socket — the only time a frame for an unknown session may be a terminal about to attach. */
+  private readonly opening = new Map<WebSocket, number>();
 
   constructor(private readonly deps: PtyChannelRegistryDeps) {}
 
@@ -139,15 +174,38 @@ export class PtyChannelRegistry {
       ...(input.args !== undefined && input.args.length > 0 && { args: [...input.args] }),
       ephPub: ephemeral.publicKeyB64,
     };
-    let reply: MachineResultFrame;
+    // Counted until the answer has been settled (and any early frames delivered), not just until it arrives.
+    const ws = this.deps.getAuthorizedConnection(input.envId);
+    this.countOpening(ws, 1);
     try {
-      reply = await this.deps.client.sendGrant({ envId: input.envId, frame, principal: input.principal });
-    } catch (error) {
-      const reason = endReasonForError(error);
-      input.listener.onExit(null, reason);
-      return { kind: 'ended', reason };
+      let reply: MachineResultFrame;
+      try {
+        reply = await this.deps.client.sendGrant({ envId: input.envId, frame, principal: input.principal });
+      } catch (error) {
+        const reason = endReasonForError(error);
+        input.listener.onExit(null, reason);
+        return { kind: 'ended', reason };
+      }
+      return this.settle(input.envId, frame, ephemeral, input.listener, reply);
+    } finally {
+      this.countOpening(ws, -1);
     }
-    return this.settle(input.envId, frame, ephemeral, input.listener, reply);
+  }
+
+  private countOpening(ws: WebSocket | undefined, delta: 1 | -1): void {
+    if (ws === undefined) return;
+    const next = (this.opening.get(ws) ?? 0) + delta;
+    if (next > 0) this.opening.set(ws, next);
+    else this.opening.delete(ws);
+  }
+
+  /** Could a terminal still attach on `ws`? An open is in flight on it, or one waits there for its owner's click (whose re-issue answers on this socket). */
+  private expectsOpen(ws: WebSocket): boolean {
+    if (this.opening.has(ws)) return true;
+    for (const waiting of this.pending.values()) {
+      if (this.deps.getAuthorizedConnection(waiting.envId) === ws) return true;
+    }
+    return false;
   }
 
   /**
@@ -186,7 +244,7 @@ export class PtyChannelRegistry {
         this.pending.delete(challengeId);
         listener.onExit(null, 'approval_expired');
       }, delay);
-      if (typeof timer === 'object' && timer !== null && 'unref' in timer) timer.unref();
+      unrefTimer(timer);
       this.pending.set(challengeId, { envId, frame, ephemeral, listener, timer });
       listener.onPending({ challengeId, expiresAt: reply.pending.expiresAt });
       return { kind: 'pending', challengeId };
@@ -208,18 +266,65 @@ export class PtyChannelRegistry {
       return { kind: 'ended', reason };
     }
     this.channels.set(opened.sessionId, { envId, ws, state: openPtyChannel({ sessionId: opened.sessionId, keys, sends: 'server_to_machine' }), listener });
+    if (this.abandoned.has(listener)) {
+      // The stream gave up while this open (or its approval) was in flight: hang the new shell up rather than leave it running.
+      log().info('Local terminal opened after its stream went away — hung up', { envId, sessionId: opened.sessionId, grantId: opened.grantId, action: 'pty_opened_abandoned' });
+      this.dropEarly(opened.sessionId);
+      this.close(opened.sessionId);
+      return { kind: 'ended', reason: 'closed' };
+    }
     log().info('Local terminal opened', { envId, sessionId: opened.sessionId, grantId: opened.grantId, action: 'pty_opened' });
     listener.onOpened(opened.sessionId);
+    this.deliverEarly(opened.sessionId, ws);
     return { kind: 'opened', sessionId: opened.sessionId };
+  }
+
+  /** Hold a frame whose channel has not attached yet. @returns false when it is over budget (and dropped). */
+  private holdEarly(ws: WebSocket, frame: EarlyFrames['frames'][number]): boolean {
+    const size = frame.type === 'pty_data' ? frame.dataB64.length : 0;
+    let held = this.early.get(frame.sessionId);
+    if (held === undefined) {
+      if (this.early.size >= MAX_EARLY_SESSIONS) return false;
+      const sessionId = frame.sessionId;
+      const timer = setTimeout(() => {
+        if (this.early.delete(sessionId)) log().warn('Early local terminal frames expired without a channel', { sessionId, action: 'pty_early_frames_expired' });
+      }, EARLY_FRAME_TTL_MS);
+      unrefTimer(timer);
+      held = { ws, frames: [], bytes: 0, timer };
+      this.early.set(sessionId, held);
+    }
+    if (held.ws !== ws || held.bytes + size > MAX_EARLY_FRAME_BYTES) return false;
+    held.frames.push(frame);
+    held.bytes += size;
+    return true;
+  }
+
+  private dropEarly(sessionId: string): EarlyFrames | undefined {
+    const held = this.early.get(sessionId);
+    if (held === undefined) return undefined;
+    clearTimeout(held.timer);
+    this.early.delete(sessionId);
+    return held;
+  }
+
+  /** Replay the frames that beat the attach, in arrival order, through the same checks as any other frame. */
+  private deliverEarly(sessionId: string, ws: WebSocket): void {
+    const held = this.dropEarly(sessionId);
+    if (held === undefined || held.ws !== ws) return;
+    for (const frame of held.frames) {
+      if (!this.channels.has(sessionId)) return;
+      this.handleMachineFrame(ws, frame);
+    }
   }
 
   /**
    * A `pty_data` / `pty_exit` arrived on `ws`.
    * @returns what happened to it (for the route's audit).
    */
-  handleMachineFrame(ws: WebSocket, frame: Extract<PtyStreamFrame, { type: 'pty_data' | 'pty_exit' }>): 'delivered' | 'ended' | 'dropped_unknown_session' | 'dropped_wrong_socket' | `refused_${string}` {
+  handleMachineFrame(ws: WebSocket, frame: Extract<PtyStreamFrame, { type: 'pty_data' | 'pty_exit' }>): 'delivered' | 'ended' | 'held' | 'dropped_unknown_session' | 'dropped_wrong_socket' | `refused_${string}` {
     const channel = this.channels.get(frame.sessionId);
-    if (channel === undefined) return 'dropped_unknown_session';
+    // Possibly a frame that beat its `pty_opened` attach (EARLY FRAMES): held, and judged once the channel exists.
+    if (channel === undefined) return this.expectsOpen(ws) && this.holdEarly(ws, frame) ? 'held' : 'dropped_unknown_session';
     if (channel.ws !== ws) return 'dropped_wrong_socket';
     const accepted = acceptPtyFrame(channel.state, frame, this.deps.hmac);
     if (!accepted.verdict.ok) {
@@ -280,12 +385,17 @@ export class PtyChannelRegistry {
     this.end(sessionId, null, 'closed');
   }
 
-  /** The stream went away while its terminal was still waiting for approval. */
-  abandonPending(listener: PtyChannelListener): void {
-    for (const [challengeId, waiting] of this.pending) {
-      if (waiting.listener !== listener) continue;
-      clearTimeout(waiting.timer);
-      this.pending.delete(challengeId);
+  /**
+   * The stream that asked for a terminal went away: hang up its live terminal,
+   * and remember the listener so an open still in flight — or still waiting
+   * for the owner's approval — is hung up the moment the machine answers. A
+   * waiting approval is KEPT until it expires for exactly that reason: it
+   * holds the key exchange a late click needs to end the shell it opens.
+   */
+  abandon(listener: PtyChannelListener): void {
+    this.abandoned.add(listener);
+    for (const [sessionId, channel] of [...this.channels]) {
+      if (channel.listener === listener) this.close(sessionId);
     }
   }
 
@@ -346,6 +456,3 @@ export function peekPtyChannelRegistry(): PtyChannelRegistry | null {
   return singleton;
 }
 
-export function resetPtyChannelRegistryForTesting(): void {
-  singleton = null;
-}

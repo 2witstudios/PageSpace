@@ -56,6 +56,28 @@ export type LocalPtyClientDeps = {
 /** How long a keystroke/resize/kill POST may take before it is abandoned. */
 const CONTROL_TIMEOUT_MS = 15_000;
 
+/**
+ * The most raw input bytes one input POST carries. The web route caps a body
+ * at 512 KiB; base64 makes these 256 KiB about 342 KiB, leaving the JSON
+ * envelope ample room. A paste typed while a POST was in flight coalesces
+ * behind it and can be far larger than that — it goes in several requests.
+ */
+export const MAX_INPUT_BYTES_PER_REQUEST = 256 * 1024;
+
+/**
+ * Split `text` into the first request's bytes and the rest, at most `max`
+ * bytes, never cutting a UTF-8 character in half (a cut inside one would turn
+ * both halves into replacement characters).
+ */
+export function takeInputChunk(text: string, max: number): { chunk: Buffer; rest: string } {
+  const bytes = Buffer.from(text, 'utf8');
+  if (bytes.length <= max) return { chunk: bytes, rest: '' };
+  let cut = max;
+  // Back off continuation bytes (10xxxxxx) to the start of the character the cut fell in.
+  while (cut > 0 && (bytes[cut]! & 0xc0) === 0x80) cut -= 1;
+  return { chunk: bytes.subarray(0, cut), rest: bytes.subarray(cut).toString('utf8') };
+}
+
 /** The sentence a person at the pane reads for each way a local terminal ends without exiting. */
 export function localPtyEndMessage(reason: LocalPtyEndReason | string): string | undefined {
   switch (reason) {
@@ -82,6 +104,8 @@ export function localPtyEndMessage(reason: LocalPtyEndReason | string): string |
       return 'Terminals are not allowed on this environment — allow "Terminal" in its settings (and only its owner can open one).';
     case 'channel_error':
       return 'The terminal stream failed an integrity check and was closed.';
+    case 'stalled':
+      return 'The terminal produced output faster than it could be delivered, and was closed.';
     default:
       return 'The terminal could not be opened.';
   }
@@ -129,10 +153,11 @@ export function createLocalPtyShellOpener(deps: LocalPtyClientDeps): OpenLocalSh
 
     const flushInput = () => {
       if (inputInFlight || sessionId === null || pendingInput.length === 0 || exited) return;
-      const data = pendingInput;
-      pendingInput = '';
+      const { chunk, rest } = takeInputChunk(pendingInput, MAX_INPUT_BYTES_PER_REQUEST);
+      // Whatever does not fit stays queued, ahead of anything typed meanwhile, and goes next.
+      pendingInput = rest;
       inputInFlight = true;
-      void post(LOCAL_PTY_ROUTES.input, { envId: args.envId, sessionId, dataB64: Buffer.from(data, 'utf8').toString('base64') }, AbortSignal.timeout(CONTROL_TIMEOUT_MS))
+      void post(LOCAL_PTY_ROUTES.input, { envId: args.envId, sessionId, dataB64: chunk.toString('base64') }, AbortSignal.timeout(CONTROL_TIMEOUT_MS))
         .then((response) => {
           if (!response.ok) log('Local terminal refused input', { envId: args.envId, status: response.status });
         })
@@ -180,6 +205,10 @@ export function createLocalPtyShellOpener(deps: LocalPtyClientDeps): OpenLocalSh
 
     const run = async () => {
       if (!deps.webUrl) {
+        // The one exit that could otherwise happen before this opener returns. The caller installs the
+        // session synchronously after that, and an exit inside the span would find nothing to end —
+        // leaving a dead session installed under the shell's key. Every other exit follows an await.
+        await Promise.resolve();
         finish(1, 'not_configured');
         return;
       }

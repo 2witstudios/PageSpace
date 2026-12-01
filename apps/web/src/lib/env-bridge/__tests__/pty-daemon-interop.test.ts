@@ -16,7 +16,7 @@
  * Skipped where node-pty cannot load (Windows CI, missing prebuild).
  */
 import { execFileSync } from 'node:child_process';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { WebSocket } from 'ws';
 import { decodeFrame, encodeFrame, type Frame } from '@pagespace/lib/env-bridge/frame-codec';
 import type { MachineResultFrame } from '@pagespace/lib/env-bridge/machine-signatures';
@@ -59,6 +59,16 @@ function overTheWire(frame: Frame): Frame {
 }
 
 const runner = process.platform === 'win32' ? null : await loadNodePtyRunner(resolver);
+
+/** Every daemon a test started, so its shells are killed even when an assertion fails before the test ends them. */
+const daemons: PtySessions[] = [];
+
+afterEach(async () => {
+  for (const daemon of daemons.splice(0)) {
+    daemon.killAll();
+    await vi.waitFor(() => expect(daemon.liveCount()).toBe(0));
+  }
+});
 
 function connect(options: { tamperMachineFrame?: (frame: Frame) => Frame } = {}) {
   const events: string[] = [];
@@ -111,6 +121,7 @@ function connect(options: { tamperMachineFrame?: (frame: Frame) => Frame } = {})
     audit: { record: async () => undefined },
     log: () => undefined,
   });
+  daemons.push(daemon);
 
   const exited = new Promise<{ code: number | null; reason: string }>((resolve) => {
     void registry

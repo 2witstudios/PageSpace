@@ -13,8 +13,12 @@
  * The response is `text/event-stream`, one JSON `data:` line per event
  * (`localPtyEventSchema`): `pending` while the owner must approve, then
  * `opened`, `data`…, and a final `exit`. Closing the request hangs the
- * terminal up. An instance that does not hold the machine's socket replays
- * the request to the one that does (`admitProxyRequest`).
+ * terminal up — including one whose open, or whose owner approval, is still in
+ * flight (`registry.abandon`). A reader that falls more than
+ * `MAX_QUEUED_BYTES` behind ends its terminal as `stalled`: the alternative is
+ * holding a runaway shell's output in this process without bound. An
+ * instance that does not hold the machine's socket replays the request to the
+ * one that does (`admitProxyRequest`).
  */
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
 import { localPtyOpenRequestSchema, type LocalPtyEndReason, type LocalPtyEvent } from '@pagespace/lib/agent-workspaces/local-pty-contract';
@@ -27,6 +31,9 @@ export const dynamic = 'force-dynamic';
 
 const MAX_BODY_BYTES = 16 * 1024;
 const KEEPALIVE_MS = 15_000;
+/** Where the stream starts reporting backpressure, and how far past it a reader may fall before its terminal is ended. */
+const QUEUE_HIGH_WATER_BYTES = 256 * 1024;
+const MAX_QUEUED_BYTES = 8 * 1024 * 1024;
 
 /** A gate refusal, in the pane's vocabulary. */
 function endReasonForRefusal(refusal: string): LocalPtyEndReason {
@@ -49,81 +56,101 @@ export async function POST(request: Request) {
 
   const registry = await getPtyChannelRegistry();
   const encoder = new TextEncoder();
-  let sessionId: string | null = null;
-  let finished = false;
+  /** No more events may be written (the stream is closed, or the reader is gone). */
+  let closed = false;
+  /** The terminal has been let go of: timers cleared, registry told. Runs once, whatever closed the stream first. */
+  let released = false;
   let keepalive: ReturnType<typeof setInterval> | null = null;
   let controllerRef: ReadableStreamDefaultController<Uint8Array> | null = null;
 
-  const emit = (event: LocalPtyEvent) => {
-    if (finished || controllerRef === null) return;
+  const listener: PtyChannelListener = {
+    onPending: ({ challengeId, expiresAt }) => emit({ type: 'pending', challengeId, expiresAt }),
+    onOpened: (sessionId) => emit({ type: 'opened', sessionId }),
+    onData: (bytes) => {
+      // Output the reader is not taking is held here, in this process: past the budget the terminal is ended rather than held without bound.
+      const backlog = controllerRef?.desiredSize;
+      if (backlog !== null && backlog !== undefined && backlog < -MAX_QUEUED_BYTES) {
+        loggers.api.warn('Local terminal reader stalled — terminal ended', { envId: body.envId, queuedBytes: -backlog });
+        emit({ type: 'exit', code: null, reason: 'stalled' });
+        release();
+        return;
+      }
+      emit({ type: 'data', dataB64: bytes.toString('base64') });
+    },
+    onExit: (code, reason) => {
+      emit({ type: 'exit', code, reason });
+      release();
+    },
+  };
+
+  function emit(event: LocalPtyEvent): void {
+    if (closed || controllerRef === null) return;
     try {
       controllerRef.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
     } catch {
-      finished = true;
+      closed = true;
     }
-  };
-  const finish = () => {
-    if (finished) return;
-    finished = true;
+  }
+
+  /** Stop the keepalive, end the stream, and let go of the terminal (hang it up if it is live, or forget its open if it is not yet). */
+  function release(): void {
+    if (released) return;
+    released = true;
     if (keepalive !== null) clearInterval(keepalive);
+    request.signal.removeEventListener('abort', release);
+    // Whatever ended the terminal has already said so on the stream; the hang-up below writes nothing more.
+    const wasClosed = closed;
+    closed = true;
+    registry.abandon(listener);
+    if (wasClosed) return;
     try {
       controllerRef?.close();
     } catch {
-      // already closed
+      // already closed by the reader
     }
-  };
+  }
 
-  const listener: PtyChannelListener = {
-    onPending: ({ challengeId, expiresAt }) => emit({ type: 'pending', challengeId, expiresAt }),
-    onOpened: (id) => {
-      sessionId = id;
-      emit({ type: 'opened', sessionId: id });
-    },
-    onData: (bytes) => emit({ type: 'data', dataB64: bytes.toString('base64') }),
-    onExit: (code, reason) => {
-      emit({ type: 'exit', code, reason });
-      finish();
-    },
-  };
-
-  // The caller went away (pane closed, realtime restarted): hang the terminal up, or stop waiting for its approval.
-  const onAbort = () => {
-    if (sessionId !== null) registry.close(sessionId);
-    else registry.abandonPending(listener);
-    finish();
-  };
-
-  const stream = new ReadableStream<Uint8Array>({
-    start(controller) {
-      controllerRef = controller;
-      keepalive = setInterval(() => {
-        if (finished) return;
-        try {
-          controller.enqueue(encoder.encode(': ping\n\n'));
-        } catch {
-          finished = true;
+  const stream = new ReadableStream<Uint8Array>(
+    {
+      start(controller) {
+        controllerRef = controller;
+        keepalive = setInterval(() => {
+          if (closed) return;
+          try {
+            controller.enqueue(encoder.encode(': ping\n\n'));
+          } catch {
+            closed = true;
+          }
+        }, KEEPALIVE_MS);
+        // The caller went away (pane closed, realtime restarted): hang the terminal up, or stop waiting for its approval.
+        request.signal.addEventListener('abort', release, { once: true });
+        // An abort while the gate or the registry was awaited fired before the listener existed: nothing to open for.
+        if (request.signal.aborted) {
+          release();
+          return;
         }
-      }, KEEPALIVE_MS);
-      request.signal.addEventListener('abort', onAbort, { once: true });
-      void registry
-        .open({
-          envId: body.envId,
-          principal: { userId: body.actor.userId, sessionId: body.workspaceId, conversationId: `shell:${body.shellId}` },
-          cols: body.cols,
-          rows: body.rows,
-          ...(body.command !== undefined && { command: body.command }),
-          ...(body.args !== undefined && { args: body.args }),
-          listener,
-        })
-        .catch((error: unknown) => {
-          loggers.api.error('Local terminal open failed', error instanceof Error ? error : new Error(String(error)));
-          listener.onExit(null, 'error');
-        });
+        void registry
+          .open({
+            envId: body.envId,
+            principal: { userId: body.actor.userId, sessionId: body.workspaceId, conversationId: `shell:${body.shellId}` },
+            cols: body.cols,
+            rows: body.rows,
+            ...(body.command !== undefined && { command: body.command }),
+            ...(body.args !== undefined && { args: body.args }),
+            listener,
+          })
+          .catch((error: unknown) => {
+            loggers.api.error('Local terminal open failed', error instanceof Error ? error : new Error(String(error)));
+            listener.onExit(null, 'error');
+          });
+      },
+      cancel() {
+        closed = true;
+        release();
+      },
     },
-    cancel() {
-      onAbort();
-    },
-  });
+    new ByteLengthQueuingStrategy({ highWaterMark: QUEUE_HIGH_WATER_BYTES }),
+  );
 
   return new Response(stream, {
     headers: {

@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * POST /api/internal/env-bridge/pty/open (M2): the signature is checked before
  * the body is read as anything; the request is replayed to the instance that
@@ -14,18 +15,18 @@ const resolveHolderRoute = vi.fn();
 vi.mock('@/lib/env-bridge/instance-routing', async (importOriginal) => ({ ...(await importOriginal<object>()), resolveHolderRoute: (...args: unknown[]) => resolveHolderRoute(...args) }));
 const gateLocalEnvBind = vi.fn();
 vi.mock('@/lib/drive-envs/drive-envs-runtime', () => ({ gateLocalEnvBind: (...args: unknown[]) => gateLocalEnvBind(...args) }));
-const registry = { open: vi.fn(), close: vi.fn(), abandonPending: vi.fn() };
+const registry = { open: vi.fn(), abandon: vi.fn() };
 vi.mock('@/lib/env-bridge/pty-channels', () => ({ getPtyChannelRegistry: async () => registry }));
 
 process.env.REALTIME_BROADCAST_SECRET = 'x'.repeat(48);
 
 const BODY = { envId: 'env_1', workspaceId: 'ws_1', shellId: 'sh_1', actor: { userId: 'owner', authentication: { authenticatedAtMs: 1, assurance: 'single_factor' } }, cols: 80, rows: 24 };
 
-async function post(body: unknown = BODY, sign = true) {
+async function post(body: unknown = BODY, sign = true, signal?: AbortSignal) {
   const raw = JSON.stringify(body);
   const headers = sign ? createSignedBroadcastHeaders(raw) : { 'content-type': 'application/json' };
   const { POST } = await import('../open/route');
-  return POST(new Request('https://web.test/api/internal/env-bridge/pty/open', { method: 'POST', body: raw, headers }));
+  return POST(new Request('https://web.test/api/internal/env-bridge/pty/open', { method: 'POST', body: raw, headers, ...(signal !== undefined && { signal }) }));
 }
 
 async function readEvents(response: Response): Promise<unknown[]> {
@@ -84,6 +85,47 @@ describe('POST /api/internal/env-bridge/pty/open', () => {
       { type: 'exit', code: 0, reason: 'exited' },
     ]);
     expect(registry.open).toHaveBeenCalledWith(expect.objectContaining({ envId: 'env_1', cols: 80, rows: 24, principal: { userId: 'owner', sessionId: 'ws_1', conversationId: 'shell:sh_1' } }));
+  });
+
+  it('given the caller already went away before the stream started, should open nothing and let the terminal go', async () => {
+    const aborted = new AbortController();
+    aborted.abort();
+    const response = await post(BODY, true, aborted.signal);
+    expect(await readEvents(response)).toEqual([]);
+    expect(registry.open).not.toHaveBeenCalled();
+    expect(registry.abandon).toHaveBeenCalledTimes(1);
+  });
+
+  it('given the reader cancels while the open is still in flight, should abandon that open (so a late answer is hung up) and stop the keepalive', async () => {
+    let heard: PtyChannelListener | null = null;
+    registry.open.mockImplementation(({ listener }: { listener: PtyChannelListener }) => {
+      heard = listener;
+      return new Promise(() => undefined);
+    });
+    const clearSpy = vi.spyOn(globalThis, 'clearInterval');
+    const response = await post();
+    await response.body?.cancel();
+    expect(registry.abandon).toHaveBeenCalledWith(heard);
+    expect(clearSpy).toHaveBeenCalled();
+    clearSpy.mockRestore();
+  });
+
+  it('given a terminal whose reader falls far behind its output, should end it as stalled rather than hold the output without bound', async () => {
+    let heard: PtyChannelListener | null = null;
+    registry.open.mockImplementation(async ({ listener }: { listener: PtyChannelListener }) => {
+      heard = listener;
+      listener.onOpened('pty_1');
+      const chunk = Buffer.alloc(1024 * 1024, 0x79);
+      for (let i = 0; i < 12; i += 1) listener.onData(chunk);
+      return { kind: 'opened', sessionId: 'pty_1' };
+    });
+    const response = await post();
+    const events = (await readEvents(response)) as Array<{ type: string; reason?: string }>;
+    const tail = events.at(-1);
+    expect(tail).toEqual({ type: 'exit', code: null, reason: 'stalled' });
+    expect(events.filter((event) => event.type === 'exit')).toHaveLength(1);
+    expect(events.filter((event) => event.type === 'data').length).toBeLessThan(12);
+    expect(registry.abandon).toHaveBeenCalledWith(heard);
   });
 
   it('given a body that is not the contract, should 400', async () => {

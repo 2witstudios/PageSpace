@@ -58,7 +58,6 @@ export const localPtyOpenRequestSchema = z.object({
   command: z.string().min(1).optional(),
   args: z.array(z.string()).max(64).optional(),
 });
-export type LocalPtyOpenRequest = z.infer<typeof localPtyOpenRequestSchema>;
 
 export const localPtyInputRequestSchema = z.object({
   envId: z.string().min(1),
@@ -66,17 +65,14 @@ export const localPtyInputRequestSchema = z.object({
   /** Raw keystrokes, base64. Chunked to the bridge's frame cap by the web side. */
   dataB64: z.string(),
 });
-export type LocalPtyInputRequest = z.infer<typeof localPtyInputRequestSchema>;
 
 export const localPtyResizeRequestSchema = z.object({ envId: z.string().min(1), sessionId: z.string().min(1), cols, rows });
-export type LocalPtyResizeRequest = z.infer<typeof localPtyResizeRequestSchema>;
 
 export const localPtyKillRequestSchema = z.object({
   envId: z.string().min(1),
   sessionId: z.string().min(1),
   signal: z.enum(['SIGHUP', 'SIGINT', 'SIGTERM', 'SIGKILL']).optional(),
 });
-export type LocalPtyKillRequest = z.infer<typeof localPtyKillRequestSchema>;
 
 /** One server-sent event on the `open` stream (the SSE `data:` line is this, as JSON). */
 export const localPtyEventSchema = z.discriminatedUnion('type', [
@@ -106,6 +102,8 @@ export const LOCAL_PTY_END_REASONS = [
   'unsupported',
   'channel_error',
   'closed',
+  /** The stream reading the terminal fell too far behind its output, and the web instance stopped holding it. */
+  'stalled',
   'error',
 ] as const;
 export type LocalPtyEndReason = (typeof LOCAL_PTY_END_REASONS)[number];

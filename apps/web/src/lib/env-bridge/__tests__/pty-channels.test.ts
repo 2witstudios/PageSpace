@@ -15,7 +15,7 @@ import { acceptPtyFrame, derivePtyChannelKeys, openPtyChannel, sealNextPtyFrame,
 import type { UnsignedGrantFrame } from '@pagespace/lib/env-bridge/grant-args';
 import { createEphemeralX25519, envBridgeHkdf as hkdf, envBridgeHmac as hmac } from '../crypto';
 import { EnvBridgeError } from '../bridge-client';
-import { PtyChannelRegistry, type PtyChannelListener } from '../pty-channels';
+import { EARLY_FRAME_TTL_MS, MAX_EARLY_SESSIONS, PtyChannelRegistry, type PtyChannelListener } from '../pty-channels';
 
 vi.mock('@pagespace/lib/logging/logger-config', () => ({ logger: { child: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }) } }));
 
@@ -115,7 +115,7 @@ describe('PtyChannelRegistry', () => {
     expect(t.registry.handleMachineFrame(t.socket.ws, frame)).toBe('refused_out_of_order');
   });
 
-  it('given output on ANOTHER socket, or for an unknown session, should drop it untouched', async () => {
+  it('given output on ANOTHER socket, or for an unknown session while nothing is opening, should drop it untouched', async () => {
     const t = setup();
     const r = recorder();
     await t.registry.open({ envId: ENV, principal: PRINCIPAL, cols: 80, rows: 24, listener: r.listener });
@@ -148,6 +148,76 @@ describe('PtyChannelRegistry', () => {
     expect(t.registry.hasSession('pty_1')).toBe(false);
   });
 
+  describe('early frames (output in the same socket read as pty_opened)', () => {
+    const b64 = (text: string) => Buffer.from(text).toString('base64');
+
+    it('given output that reaches the registry before the open has attached, should hold it and deliver it in order once the channel exists', async () => {
+      const held: string[] = [];
+      const t = setup((frame) => {
+        const opened = t.m.respond(frame);
+        held.push(t.registry.handleMachineFrame(t.socket.ws, t.m.emit({ type: 'pty_data', dataB64: b64('a') })));
+        held.push(t.registry.handleMachineFrame(t.socket.ws, t.m.emit({ type: 'pty_data', dataB64: b64('b') })));
+        return opened;
+      });
+      const r = recorder();
+      await t.registry.open({ envId: ENV, principal: PRINCIPAL, cols: 80, rows: 24, listener: r.listener });
+      expect(held).toEqual(['held', 'held']);
+      expect(r.events).toEqual(['opened:pty_1']);
+      expect(Buffer.concat(r.data).toString()).toBe('ab');
+      // The sequence carries on from the held frames: nothing was lost.
+      expect(t.registry.handleMachineFrame(t.socket.ws, t.m.emit({ type: 'pty_data', dataB64: b64('c') }))).toBe('delivered');
+      expect(Buffer.concat(r.data).toString()).toBe('abc');
+    });
+
+    it('given a shell that exits before the open has attached, should end the terminal as exited once it attaches', async () => {
+      const t = setup((frame) => {
+        const opened = t.m.respond(frame);
+        t.registry.handleMachineFrame(t.socket.ws, t.m.emit({ type: 'pty_exit', code: 2 }));
+        return opened;
+      });
+      const r = recorder();
+      await t.registry.open({ envId: ENV, principal: PRINCIPAL, cols: 80, rows: 24, listener: r.listener });
+      expect(r.events).toEqual(['opened:pty_1', 'exit:2:exited']);
+      expect(t.registry.liveCount()).toBe(0);
+    });
+
+    it('while an open waits for approval on the socket, should hold early frames for at most MAX_EARLY_SESSIONS sessions, and forget them after EARLY_FRAME_TTL_MS', async () => {
+      const t = setup(() => ({ type: 'grant_denied', grantId: 'grant_1', reason: 'ask_pending:ch_1', pending: { challengeId: 'ch_1', expiresAt: Date.now() + 600_000, request: { op: 'pty_open', args: [], cwd: '/proj', paths: [], env: {}, timeoutMs: 1, maxBytes: 1, clamped: false } }, sig: 'AAAA' }));
+      await t.registry.open({ envId: ENV, principal: PRINCIPAL, cols: 80, rows: 24, listener: recorder().listener });
+      const frame = { type: 'pty_data' as const, sessionId: 'x', seq: 0, dataB64: '', mac: 'AAAA' };
+      for (let i = 0; i < MAX_EARLY_SESSIONS; i += 1) expect(t.registry.handleMachineFrame(t.socket.ws, { ...frame, sessionId: `pty_${i}` })).toBe('held');
+      expect(t.registry.handleMachineFrame(t.socket.ws, { ...frame, sessionId: 'pty_over' })).toBe('dropped_unknown_session');
+      vi.advanceTimersByTime(EARLY_FRAME_TTL_MS + 1);
+      expect(t.registry.handleMachineFrame(t.socket.ws, { ...frame, sessionId: 'pty_over' })).toBe('held');
+    });
+  });
+
+  describe('abandon (the stream went away)', () => {
+    it('given the stream goes away while the open is in flight, should hang up the terminal the machine opens afterwards', async () => {
+      let answer: (reply: MachineResultFrame) => void = () => undefined;
+      const t = setup(() => new Promise<MachineResultFrame>((resolve) => { answer = resolve; }));
+      const r = recorder();
+      const opening = t.registry.open({ envId: ENV, principal: PRINCIPAL, cols: 80, rows: 24, listener: r.listener });
+      await vi.waitFor(() => expect(t.sendGrant).toHaveBeenCalled());
+      t.registry.abandon(r.listener);
+      answer(t.m.respond(t.lastFrame()!));
+      expect(await opening).toEqual({ kind: 'ended', reason: 'closed' });
+      expect(t.socket.sent.at(-1)).toMatchObject({ type: 'pty_kill', signal: 'SIGHUP' });
+      expect(t.m.receive(t.socket.sent.at(-1)!)).toEqual({ ok: true });
+      expect(r.events).not.toContain('opened:pty_1');
+      expect(t.registry.liveCount()).toBe(0);
+    });
+
+    it('should hang up a live terminal whose stream went away', async () => {
+      const t = setup();
+      const r = recorder();
+      await t.registry.open({ envId: ENV, principal: PRINCIPAL, cols: 80, rows: 24, listener: r.listener });
+      t.registry.abandon(r.listener);
+      expect(t.socket.sent.at(-1)).toMatchObject({ type: 'pty_kill', signal: 'SIGHUP' });
+      expect(t.registry.liveCount()).toBe(0);
+    });
+  });
+
   describe('approval', () => {
     const askPending = (expiresAt: number): MachineResultFrame => ({ type: 'grant_denied', grantId: 'grant_1', reason: 'ask_pending:ch_1', pending: { challengeId: 'ch_1', expiresAt, request: { op: 'pty_open', args: [], cwd: '/proj', paths: [], env: {}, timeoutMs: 1, maxBytes: 1, clamped: false } }, sig: 'AAAA' });
 
@@ -160,6 +230,19 @@ describe('PtyChannelRegistry', () => {
       expect(t.registry.completeApproval('ch_1', t.m.respond(t.lastFrame()!))).toBe(true);
       expect(r.events).toEqual(['pending:ch_1', 'opened:pty_1']);
       expect(t.registry.handleMachineFrame(t.socket.ws, t.m.emit({ type: 'pty_data', dataB64: '' }))).toBe('delivered');
+    });
+
+    it('given the stream went away while the terminal waited for approval, should keep the key exchange so the click\'s late open is hung up', async () => {
+      const t = setup(() => askPending(Date.now() + 60_000));
+      const r = recorder();
+      await t.registry.open({ envId: ENV, principal: PRINCIPAL, cols: 80, rows: 24, listener: r.listener });
+      t.registry.abandon(r.listener);
+      expect(t.registry.completeApproval('ch_1', t.m.respond(t.lastFrame()!))).toBe(true);
+      await Promise.resolve();
+      expect(t.socket.sent.at(-1)).toMatchObject({ type: 'pty_kill', signal: 'SIGHUP' });
+      expect(t.m.receive(t.socket.sent.at(-1)!)).toEqual({ ok: true });
+      expect(r.events).toEqual(['pending:ch_1', 'exit:null:closed']);
+      expect(t.registry.liveCount()).toBe(0);
     });
 
     it('given a click the machine could not verify (approval_unproven), should keep waiting', async () => {
