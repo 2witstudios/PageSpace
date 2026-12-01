@@ -5,6 +5,10 @@ All notable user-facing changes to PageSpace are documented here. Format follows
 
 ## [Unreleased]
 
+- **Long, tool-heavy AI conversations no longer stop accepting follow-up messages.** Once a conversation's history grew past about 10MB, every new message failed with "could not complete" and the conversation stayed stuck. Each message now sends only itself, not the whole conversation, so it works however long the conversation gets. Conversations that are stuck today work again, with nothing to do on your side.
+  - **Retry keeps your model and settings.** Retrying a reply now uses the same model, web search, write mode and other settings as a normal send, and it can no longer fail halfway with the old reply removed and nothing in its place.
+  - **Answering an agent's question no longer repeats its earlier message.** After you answer an agent's question, its next reply no longer starts with a copy of the message that asked.
+  - **A message that is too large says so and keeps your draft.** If a message is still too large to send (for example, several very large images), you see "This message is too large to send. Remove some attachments and try again." and your text and attachments stay in the composer.
 - **Imago: one menu for each page.** The two "…" buttons at the top of a page are now one, and Version history, Publish, Format and Export are in it, on phones too.
 - **AI agents always end a turn with a reply.** Some models, most often Gemini and OpenAI models, could run their tools and then end the turn without writing anything, so the chat showed only tool activity. Now, if a model finishes without a closing message, PageSpace asks it once more for a reply with tools turned off, and that reply appears in the same message. This applies to page agents, the global assistant, agents asked by other agents, and workflows and scheduled agents.
 - **Preview: bring your own OpenRouter key.** An admin can now turn this on for specific people in Admin → Feature Flags. Those people get a "Use your own OpenRouter key" card in Settings → AI.
