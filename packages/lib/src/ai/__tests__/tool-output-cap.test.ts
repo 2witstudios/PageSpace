@@ -132,6 +132,55 @@ describe('capToolOutput', () => {
       expect(capped.pages[0]).toEqual({ id: 'p0', title: 'Page 0', type: 'DOCUMENT' });
     });
 
+    it('records how many items a nested array cut kept, keyed by its path', () => {
+      const output = {
+        success: true,
+        pages: Array.from({ length: 5_000 }, (_, i) => ({ id: `p${i}`, title: `Page ${i}`, type: 'DOCUMENT' })),
+      };
+      const capped = capToolOutput(output, 8_000) as {
+        pages: unknown[];
+        truncatedArrays: Record<string, string>;
+      };
+      expect(capped.truncatedArrays).toEqual({ pages: `showing ${capped.pages.length} of 5000 items` });
+      // Every kept element keeps its type: no marker is mixed into the array.
+      expect(capped.pages.every((page) => typeof page === 'object')).toBe(true);
+    });
+
+    it('names nested array paths with their indices', () => {
+      const output = {
+        results: [
+          { id: 'r0', hits: Array.from({ length: 3_000 }, (_, i) => `hit ${i}`) },
+        ],
+      };
+      const capped = capToolOutput(output, 4_000) as { truncatedArrays: Record<string, string> };
+      expect(Object.keys(capped.truncatedArrays)).toEqual(['results[0].hits']);
+      expect(capped.truncatedArrays['results[0].hits']).toMatch(/^showing \d+ of 3000 items$/);
+    });
+
+    it('marks a top-level array whose tail was cut with a trailing note element', () => {
+      const output = Array.from({ length: 50_000 }, (_, i) => ({ id: `p${i}`, title: `Page ${i}` }));
+      const capped = capToolOutput(output, 8_000) as unknown[];
+      expect(size(capped)).toBeLessThanOrEqual(8_000);
+      const note = capped[capped.length - 1];
+      expect(note).toMatch(/^\[truncated: showing \d+ of 50000 items\]$/);
+      expect(note).toBe(`[truncated: showing ${capped.length - 1} of 50000 items]`);
+      expect(capped[0]).toEqual({ id: 'p0', title: 'Page 0' });
+    });
+
+    it('keeps the first item total when an array cut is capped again tighter', () => {
+      const output = {
+        pages: Array.from({ length: 5_000 }, (_, i) => ({ id: `p${i}`, title: `Page ${i}` })),
+      };
+      const persisted = capToolOutput(output, 40_000);
+      const modelView = capToolOutput(persisted, 4_000) as { pages: unknown[]; truncatedArrays: Record<string, string> };
+      expect(modelView.truncatedArrays.pages).toBe(`showing ${modelView.pages.length} of 5000 items`);
+
+      const topPersisted = capToolOutput(output.pages, 40_000);
+      const topModelView = capToolOutput(topPersisted, 4_000) as unknown[];
+      expect(topModelView[topModelView.length - 1]).toBe(`[truncated: showing ${topModelView.length - 1} of 5000 items]`);
+      expect(topModelView.filter((item) => typeof item === 'string')).toHaveLength(1);
+    });
+
     it('caps a top-level array output without changing its type', () => {
       const output = ['x'.repeat(10_000), 'y'.repeat(10)];
       const capped = capToolOutput(output, 1_000) as string[];

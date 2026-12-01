@@ -14,6 +14,9 @@
  *     `[truncated: showing K of N chars]` note.
  *  2. Arrays, when cutting strings down to a readable floor is not enough
  *     (a long list of small items): every array keeps only its leading items.
+ *     Each cut is recorded — `truncatedArrays: { "<path>": "showing n of N
+ *     items" }` on an object, a trailing `[truncated: showing n of N items]`
+ *     element on a top-level array — so a shortened list never reads as whole.
  *  3. A preview stub `{ success?, truncated, originalChars, preview }`, only
  *     when the structure alone exceeds the budget.
  *
@@ -41,6 +44,15 @@ const STRING_FLOOR_CHARS = 256;
 const LEAF_NOTE_MAX_CHARS = 64;
 
 const NOTE_PATTERN = /\n\[truncated: showing \d+ of (\d+) chars\]$/;
+
+/** The trailing element a top-level array gets when its tail is cut. */
+const ARRAY_NOTE_PATTERN = /^\[truncated: showing \d+ of (\d+) items\]$/;
+
+/** A `truncatedArrays` value: how many items of the original a cut array kept. */
+const ARRAY_CUT_PATTERN = /^showing \d+ of (\d+) items$/;
+
+/** Most array cuts named in `truncatedArrays`; the rest are counted. */
+const MAX_NAMED_ARRAY_CUTS = 10;
 
 type Json = unknown;
 
@@ -112,22 +124,60 @@ function cutString(value: string, keep: number): string {
   return `${head}\n[truncated: showing ${head.length} of ${original} chars]`;
 }
 
+/** One array whose tail a cut dropped, by its path in the output. */
+interface ArrayCut {
+  path: string;
+  shown: number;
+  /** Items the array had before ANY cap — kept across re-caps. */
+  total: number;
+}
+
+interface CutPlan {
+  /** Leaves longer than this (+ note room) are cut to it. */
+  level: number;
+  /** Arrays keep at most this many leading items. */
+  maxItems: number;
+  /** Original item counts a previous cap recorded, by path. */
+  priorTotals: Map<string, number>;
+  /** Filled in by the cut: every array that lost items. */
+  cuts: ArrayCut[];
+}
+
+const isContainer = (value: unknown): boolean => value !== null && typeof value === 'object';
+
+/** Paths only matter for arrays, so leaves skip building one. */
+const childPath = (path: string, key: string, child: unknown) =>
+  !isContainer(child) ? '' : path === '' ? key : `${path}.${key}`;
+const itemPath = (path: string, index: number, item: unknown) => (isContainer(item) ? `${path}[${index}]` : '');
+
 /**
- * `node` with leaves longer than `level` (+ note room) cut and arrays held to
- * `maxItems`. Subtrees nothing was cut from are returned as-is, so a probe
- * allocates only along the paths it changes.
+ * `node` cut to the plan. Subtrees nothing was cut from are returned as-is, so
+ * a probe allocates only along the paths it changes.
  */
-function cutTree(node: Json, holder: unknown, key: string, level: number, maxItems: number): Json {
+function cutTree(node: Json, holder: unknown, key: string, path: string, plan: CutPlan): Json {
   if (typeof node === 'string') {
-    if (node.length <= level + LEAF_NOTE_MAX_CHARS || isMediaLeaf(holder, key, node)) return node;
-    return cutString(node, level);
+    if (node.length <= plan.level + LEAF_NOTE_MAX_CHARS || isMediaLeaf(holder, key, node)) return node;
+    return cutString(node, plan.level);
   }
   if (Array.isArray(node)) {
-    const kept = node.length > maxItems ? node.slice(0, maxItems) : node;
+    let items = node;
+    let priorTotal = plan.priorTotals.get(path);
+    // A top-level array a previous cap cut ends with its note element; it is
+    // re-derived below, never kept as an item.
+    if (path === '' && items.length > plan.maxItems) {
+      const last = items[items.length - 1];
+      const note = typeof last === 'string' ? ARRAY_NOTE_PATTERN.exec(last) : null;
+      if (note) {
+        items = items.slice(0, -1);
+        priorTotal = Number(note[1]);
+      }
+    }
+    const kept = items.length > plan.maxItems ? items.slice(0, plan.maxItems) : items;
+    if (kept !== items) plan.cuts.push({ path, shown: kept.length, total: priorTotal ?? items.length });
     let changed = kept !== node;
     const out = new Array<Json>(kept.length);
     for (let i = 0; i < kept.length; i++) {
-      out[i] = cutTree(kept[i], kept, String(i), level, maxItems);
+      out[i] = cutTree(kept[i], kept, String(i), itemPath(path, i, kept[i]), plan);
       if (out[i] !== kept[i]) changed = true;
     }
     return changed ? out : node;
@@ -136,13 +186,38 @@ function cutTree(node: Json, holder: unknown, key: string, level: number, maxIte
     let out: Record<string, unknown> | null = null;
     for (const childKey in node) {
       const child = node[childKey];
-      const cut = cutTree(child, node, childKey, level, maxItems);
+      const cut = cutTree(child, node, childKey, childPath(path, childKey, child), plan);
       if (cut !== child && out === null) out = { ...node };
       if (out !== null) out[childKey] = cut;
     }
     return out ?? node;
   }
   return node;
+}
+
+/** The item totals a previous cap recorded in an object's `truncatedArrays`. */
+function priorArrayTotals(output: unknown): Map<string, number> {
+  const totals = new Map<string, number>();
+  const recorded = isPlainObject(output) ? output.truncatedArrays : undefined;
+  if (!isPlainObject(recorded)) return totals;
+  for (const [path, value] of Object.entries(recorded)) {
+    const match = typeof value === 'string' ? ARRAY_CUT_PATTERN.exec(value) : null;
+    if (match) totals.set(path, Number(match[1]));
+  }
+  return totals;
+}
+
+/** `truncatedArrays` for an object: earlier records, updated by this cut, the first few named. */
+function describeArrayCuts(prior: unknown, cuts: ArrayCut[]): Record<string, string> {
+  const entries = new Map<string, string>();
+  if (isPlainObject(prior)) {
+    for (const [path, value] of Object.entries(prior)) if (typeof value === 'string') entries.set(path, value);
+  }
+  for (const cut of cuts) entries.set(cut.path, `showing ${cut.shown} of ${cut.total} items`);
+  const all = [...entries];
+  const named = Object.fromEntries(all.slice(0, MAX_NAMED_ARRAY_CUTS));
+  const unnamed = all.length - MAX_NAMED_ARRAY_CUTS;
+  return unnamed > 0 ? { ...named, '…': `${unnamed} more lists shortened` } : named;
 }
 
 interface TreeStats {
@@ -199,9 +274,31 @@ export function capToolOutput(output: unknown, budgetChars: number): unknown {
   const priorOriginal = isObject && typeof output.originalChars === 'number' ? output.originalChars : 0;
   const reportedOriginal = Math.max(originalChars, priorOriginal);
 
-  const mark = (tree: Json): Json =>
-    isPlainObject(tree) ? { ...tree, truncated: true, originalChars: reportedOriginal } : tree;
-  const build = (level: number, maxItems: number): Json => mark(cutTree(output, undefined, '', level, maxItems));
+  const priorTotals = priorArrayTotals(output);
+
+  // An object says it was cut at the top (`truncated`, `originalChars`) and
+  // names each shortened array in `truncatedArrays`, so a cut list never reads
+  // as the whole list and no array gains a foreign element. A top-level array
+  // has nowhere else to say it: it gets one trailing note element.
+  const mark = (tree: Json, cuts: ArrayCut[]): Json => {
+    if (isPlainObject(tree)) {
+      return {
+        ...tree,
+        truncated: true,
+        originalChars: reportedOriginal,
+        ...(cuts.length > 0 ? { truncatedArrays: describeArrayCuts(tree.truncatedArrays, cuts) } : {}),
+      };
+    }
+    if (Array.isArray(tree)) {
+      const top = cuts.find((cut) => cut.path === '');
+      if (top) return [...tree, `[truncated: showing ${top.shown} of ${top.total} items]`];
+    }
+    return tree;
+  };
+  const build = (level: number, maxItems: number): Json => {
+    const plan: CutPlan = { level, maxItems, priorTotals, cuts: [] };
+    return mark(cutTree(output, undefined, '', '', plan), plan.cuts);
+  };
   const fits = (tree: Json) => measure(tree, withMedia) <= budgetChars;
 
   // Nothing longer than the budget survives a fitting cut, so the searches
