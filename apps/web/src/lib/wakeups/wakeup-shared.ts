@@ -65,3 +65,30 @@ export function isWakeupTurnData(value: unknown): value is WakeupTurnData {
     typeof v.prompt === 'string'
   );
 }
+
+const PAST_TENSE: Record<string, string> = {
+  create: 'created',
+  update: 'updated',
+  delete: 'deleted',
+  trash: 'trashed',
+  restore: 'restored',
+  move: 'moved',
+  reorder: 'reordered',
+  rollback: 'rolled back',
+};
+
+/** "Ada updated \"Roadmap\" (2 times)", grouped by actor, operation and page in first-seen order. */
+export function summarizeChanges(changes: WakeupChangeView[]): string[] {
+  const groups = new Map<string, { change: WakeupChangeView; count: number }>();
+  for (const change of changes) {
+    const key = `${change.actor}\u0000${change.operation}\u0000${change.pageId ?? ''}`;
+    const group = groups.get(key);
+    if (group) group.count += 1;
+    else groups.set(key, { change, count: 1 });
+  }
+  return [...groups.values()].map(({ change, count }) => {
+    const verb = PAST_TENSE[change.operation] ?? change.operation;
+    const target = change.title ? `"${change.title}"` : 'a page';
+    return `${change.actor} ${verb} ${target}${count > 1 ? ` (${count} times)` : ''}`;
+  });
+}
