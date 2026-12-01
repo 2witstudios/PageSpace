@@ -349,6 +349,7 @@ class PageCreator {
         enabledTools,
         includePageTree: agent.includePageTree,
         userScopedAccess: agent.userScopedAccess,
+        dreamEnabled: agent.dreamEnabled,
       }),
     });
 

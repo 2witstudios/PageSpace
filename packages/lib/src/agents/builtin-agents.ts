@@ -53,6 +53,13 @@ export interface BuiltinAgentDefinition {
    * memberships — see `actor-permissions.ts`.
    */
   readonly userScopedAccess: boolean;
+  /**
+   * Stored as `pages.dreamEnabled` when the page is created (SLP-3.1): the
+   * agent dreams nightly for its owner. On for Imago; the owner can turn it
+   * off in the agent's settings, and provisioning never turns it back on for
+   * a page that already exists.
+   */
+  readonly dreamEnabled: boolean;
 }
 
 function defineAgent(definition: BuiltinAgentDefinition): BuiltinAgentDefinition {
@@ -89,6 +96,7 @@ Search before you answer questions about the workspace, and cite the pages you u
     ],
     includePageTree: true,
     userScopedAccess: true,
+    dreamEnabled: true,
   }),
 ]);
 
