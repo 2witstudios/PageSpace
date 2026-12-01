@@ -1747,6 +1747,7 @@ export function connectFailureMessage(failure: Extract<EnsureShellSessionResult,
       // correctly: its reader is an agent.
       if (failure.message === 'session_limit_reached') return 'Your plan\'s limit for running sandboxes is already in use — stop one before starting another.';
       // A LOCAL environment the person cannot reach right now (M2): say what to do, not the internal verdict.
+      if (failure.message === 'local_owner_only') return 'This terminal runs on its owner\'s own computer: only they can open or use it.';
       if (failure.message === 'local_refused') return 'This terminal runs on your own computer, which PageSpace cannot reach right now. Run "pagespace env connect" on it and try again.';
       return `Shell access denied: ${failure.message ?? 'unknown'}`;
     case 'insolvent':

@@ -3870,6 +3870,10 @@ describe('ensureShellSession — a LOCAL environment terminal (M2)', () => {
       },
     });
 
+    // Output from the machine is kept for reattach and fanned out like any shell's.
+    captured?.onOutput('hello from the laptop');
+    expect(session?.scrollback.join('')).toContain('hello from the laptop');
+
     captured?.onApproval?.({ challengeId: 'ch_1', envId: 'env-local-1', expiresAt: 9 });
     expect(emitApproval).toHaveBeenCalledWith({ challengeId: 'ch_1', envId: 'env-local-1', expiresAt: 9 });
     expect(session?.pendingApproval).toEqual({ challengeId: 'ch_1', envId: 'env-local-1', expiresAt: 9 });
@@ -3892,5 +3896,9 @@ describe('ensureShellSession — a LOCAL environment terminal (M2)', () => {
 
   it('connectFailureMessage should turn a local refusal into what to do', () => {
     expect(connectFailureMessage({ kind: 'failed', reason: 'denied', message: 'local_refused' })).toMatch(/pagespace env connect/);
+  });
+
+  it('connectFailureMessage should tell a non-owner a local terminal is its owner\'s alone', () => {
+    expect(connectFailureMessage({ kind: 'failed', reason: 'denied', message: 'local_owner_only' })).toMatch(/only they can open or use it/);
   });
 });

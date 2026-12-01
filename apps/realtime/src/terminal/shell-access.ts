@@ -44,7 +44,8 @@ import type { ShellCheckAuthFn } from './shell-handler';
  * re-reads the row the decision was made over.
  */
 export type ShellSessionAccessResult =
-  | { allowed: true; session: AgentSessionAccessSubject }
+  /** `envId`: the environment the session is bound to, or null for a session that is its own machine. */
+  | { allowed: true; session: AgentSessionAccessSubject; envId: string | null }
   | { allowed: false; reason: string };
 
 export interface ShellCheckAuthDeps {
@@ -61,6 +62,17 @@ export interface ShellCheckAuthDeps {
   >;
   /** The ONE session access decision — `checkAgentSessionAccess` wired with real IO. DB-only, never wakes a Sprite. */
   checkSessionAccess: (input: { requester: AccessActor; workspaceId: string }) => Promise<ShellSessionAccessResult>;
+  /**
+   * [D-6] for a session bound to an environment: when that environment is a
+   * LOCAL one (the owner's own computer), only its owner may hold a terminal
+   * there — the same `gateLocalEnvForRequester` the web tier runs at bind and
+   * at every terminal open. Run in the ACCESS half, so a warm reattach and the
+   * 60s re-auth tick enforce it too: without it a drive member allowed to run
+   * code could attach to the owner's already-open terminal and type into their
+   * computer, because only a fresh open reaches the web gate. A cloud
+   * environment answers `ok` (its access is the session decision above).
+   */
+  gateLocalEnv: (input: { requester: AccessActor; envId: string }) => Promise<{ ok: true } | { ok: false; reason: string }>;
   /**
    * Who pays for this session's runtime, and which drive an audit row lands
    * under. Payer = the session's own DRIVE's payer (`resolveSessionPayer`),
@@ -130,6 +142,13 @@ export function buildShellCheckAuth(deps: ShellCheckAuthDeps): ShellCheckAuthFn 
     if (!access.allowed) {
       deps.logDenied(access.reason, { userId, shellId, workspaceId: shell.workspaceId });
       return { ok: false, reason: access.reason };
+    }
+    if (access.envId !== null) {
+      const local = await deps.gateLocalEnv({ requester: actor, envId: access.envId });
+      if (!local.ok) {
+        deps.logDenied(local.reason, { userId, shellId, workspaceId: shell.workspaceId, envId: access.envId });
+        return { ok: false, reason: local.reason };
+      }
     }
 
     // WAL-9: an org drive's session charges the org pool. Whether the pool can pay is the

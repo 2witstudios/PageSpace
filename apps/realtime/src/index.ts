@@ -94,7 +94,7 @@ import { resolveSessionShellById } from '@pagespace/lib/services/agent-workspace
 import { createDbSessionShellStore } from '@pagespace/lib/services/agent-workspaces/workspace-shells-store';
 import { createDbAgentSessionStore } from '@pagespace/lib/services/agent-workspaces/agent-workspaces-store';
 import { createDbDriveEnvStore } from '@pagespace/lib/services/drive-envs/drive-envs-store';
-import { ensureDriveEnvSandbox } from '@pagespace/lib/services/drive-envs/env-provision-deps';
+import { ensureDriveEnvSandbox, gateLocalEnvForRequester } from '@pagespace/lib/services/drive-envs/env-provision-deps';
 import { createLocalPtyShellOpener } from './terminal/local-pty-shell';
 import { localEnvSandboxId, parseLocalEnvSandboxId } from '@pagespace/lib/services/sandbox/sandbox-host';
 import { environmentsDecision } from '@pagespace/lib/organizations/org-action-decisions';
@@ -460,7 +460,24 @@ const shellCheckAuth = buildShellCheckAuth({
       ownerId: subject.ownerId,
     });
     if (!allowedToRunCode) return { allowed: false, reason: 'code_execution_denied' };
-    return { allowed: true, session: subject };
+    return { allowed: true, session: subject, envId: row.envId };
+  },
+  gateLocalEnv: async ({ requester, envId }) => {
+    const store = await dbDriveEnvStorePromise;
+    const envRow = await store.findById(envId);
+    // A cloud environment's access is the session decision already made; a vanished one has no terminal to reach.
+    if (!envRow) return { ok: false, reason: 'local_refused' };
+    if (envRow.substrate !== 'local') return { ok: true };
+    // This process holds no bridge sockets, so it cannot read whether the machine is connected:
+    // that leg is the web tier's, checked at every open, and a lost machine ends its own terminals.
+    // Everything else — the flag, the code-execution tier, [D-6] owner-only, revoked, server ops — is decided here.
+    const gate = await gateLocalEnvForRequester({
+      row: envRow,
+      requester,
+      deps: { store, resolvePayer: resolveDriveEnvPayer, liveConnection: () => 'connected' },
+    });
+    if (gate.ok) return { ok: true };
+    return { ok: false, reason: gate.refusal === 'bind_policy' ? 'local_owner_only' : 'local_refused' };
   },
   // WAL-2: the session's drive's payer, recorded under and capped against the ACTOR connecting.
   resolvePayer: makeResolveShellPayer(),
