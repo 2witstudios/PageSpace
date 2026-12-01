@@ -17,13 +17,14 @@ import { canUserViewPage } from '@pagespace/lib/permissions/permissions';
 import { estimateTokens } from '@pagespace/lib/monitoring/ai-context-calculator';
 import { getDerivedPageOrgIds } from '@pagespace/lib/organizations/policy-reader';
 import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
+import { AGENT_MEMORY_TOKEN_CAP } from '@/lib/dreams/dream-memory-policy';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
 export const MEMORY_PAGE_TITLE = 'Agent Memory';
 
-/** The Agent Memory budget, in estimated tokens: what a turn injects, and what a dream must fit (SLP-3.3). */
-export const MEMORY_TOKEN_CAP = 2000;
+// One budget with the dream that rewrites the page (SLP-3.3), so a dream never writes more than a turn injects.
+const MEMORY_TOKEN_CAP = AGENT_MEMORY_TOKEN_CAP;
 const TRUNCATION_MARKER = '\n\n[Agent Memory truncated at ~2k-token cap]';
 
 // ─── Content fetch ────────────────────────────────────────────────────────────

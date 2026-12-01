@@ -101,6 +101,7 @@ describe('SEC-2 (partial) SEC-3 (partial) the org sign-in seam is structural (D-
     const OVER_HELD_DRIVES: Record<string, string> = {
       'apps/web/src/app/api/drives/locked/route.ts': 'names only of the person\'s own drives, to show which are locked',
       'apps/web/src/app/api/pulse/cron/route.ts': 'Pulse: the summary records its orgs and is omitted for a reader any of them refuses',
+      'apps/web/src/lib/dreams/dream-actor.ts': 'dreams: read as the owner, narrowed to the agent\'s reach; the journal and Agent Memory a dream writes record its orgs (agent_dreams.orgIds) and are withheld from a reader any of them refuses; writes are confined to the agent\'s drive',
       'apps/web/src/lib/memory/discovery-service.ts': 'memory: distilled items record their orgs and are omitted for a reader any of them refuses',
     };
     expect(callers(/\bautomationActor\(/)).toEqual(Object.keys({ ...CONFINED_TO_THEIR_DRIVE, ...OVER_HELD_DRIVES }).sort());
