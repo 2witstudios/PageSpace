@@ -4,8 +4,8 @@ import type { UIMessage } from 'ai';
 import { del } from '@/lib/auth/auth-fetch';
 import { useMessageActions, type RetryOutcome } from '../useMessageActions';
 
-// Partial: `ApiRequestError` is a real class the hook does an `instanceof` against, so a stub
-// would make every rejection look like a plain Error and collapse the 404 distinction under test.
+// Partial, keeping the real module's exports. `del` stays a spy because the retry suite asserts
+// that a Retry issues NO client-side DELETE (CHAT-3); edit/delete still use `patch` / `del`.
 vi.mock('@/lib/auth/auth-fetch', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/auth/auth-fetch')>()),
   fetchWithAuth: vi.fn(),
