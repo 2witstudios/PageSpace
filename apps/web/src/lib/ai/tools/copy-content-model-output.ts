@@ -9,10 +9,11 @@ type ToolModelOutputFn = NonNullable<Tool['toModelOutput']>;
 type ToolResultOutput = Awaited<ReturnType<ToolModelOutputFn>>;
 
 /**
- * Keys carrying copied BYTES. Present in the persisted result (the diff
- * renderer needs them) and stripped before the result reaches the model.
+ * Keys carrying copied BYTES: the compact `diff` the renderer draws (CHAT-5),
+ * and the full `oldContent`/`newContent` that rows written before it stored.
+ * Stripped before the result reaches the model.
  */
-const BYTE_CARRYING_KEYS = ['oldContent', 'newContent'] as const;
+const BYTE_CARRYING_KEYS = ['diff', 'oldContent', 'newContent'] as const;
 
 /**
  * Strip the copied bytes out of a `copy_content` result before the model sees it.
@@ -23,8 +24,8 @@ const BYTE_CARRYING_KEYS = ['oldContent', 'newContent'] as const;
  * bytes to the input side of the ledger, and a large copy would be clipped by
  * the per-step result cap on its way through anyway.
  *
- * The bytes still ride on the PERSISTED result, because RichDiffRenderer needs
- * `oldContent`/`newContent` to draw the diff a human reviews. Only the
+ * A compact diff still rides on the PERSISTED result, because RichDiffRenderer
+ * draws the diff a human reviews from it. Only the
  * model-facing projection is reduced — to counts and identity, which is all an
  * agent needs to decide what to do next.
  *

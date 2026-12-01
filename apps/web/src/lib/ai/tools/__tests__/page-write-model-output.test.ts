@@ -21,6 +21,17 @@ describe('toModelOutputForPageWrite', () => {
     expect(out.value.pageId).toBe('p1');
   });
 
+  it('should strip the compact diff too: the model needs the counts, not the text', () => {
+    const out = toModelOutputForPageWrite({
+      success: true,
+      pageId: 'p1',
+      newLineCount: 40,
+      diff: { before: [], removed: ['OLD-BYTES'], added: ['NEW-BYTES'], after: [] },
+    }) as { value: Record<string, unknown> };
+    expect(out.value.diff).toBeUndefined();
+    expect(out.value.newLineCount).toBe(40);
+  });
+
   it('should pass a refusal through unchanged (no content keys to strip)', () => {
     const refusal = { success: false, error: 'Line number out of range', totalLines: 12 };
     const out = toModelOutputForPageWrite(refusal) as { value: Record<string, unknown> };

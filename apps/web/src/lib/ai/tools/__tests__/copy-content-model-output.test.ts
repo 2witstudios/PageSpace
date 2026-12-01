@@ -62,11 +62,12 @@ describe('copy_content — toModelOutput is actually WIRED to the tool', () => {
       { experimental_context: { userId: 'u1' } },
     );
     expect(result.success).toBe(true);
-    expect(typeof result.oldContent).toBe('string');
+    expect(typeof result.diff).toBe('object');
 
     const modelFacing = JSON.stringify(tool.toModelOutput!({ output: result }));
     expect(modelFacing).not.toContain('oldContent');
     expect(modelFacing).not.toContain('newContent');
+    expect(modelFacing).not.toContain('"diff"');
     expect(modelFacing).toContain('bytesCopied');
   });
 });

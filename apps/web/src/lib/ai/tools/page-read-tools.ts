@@ -1001,7 +1001,6 @@ export const pageReadTools = {
               contentMode: page.contentMode || 'html',
               isTaskLinked,
               content: '',
-              rawContent: '',
               lineCount: 0,
               totalLines: 0,
               messageCount: 0,
@@ -1034,7 +1033,6 @@ export const pageReadTools = {
               type: page.type,
               isTaskLinked,
               content: '',
-              rawContent: '',
               lineCount: 0,
               totalLines: totalMessages,
               messageCount: 0,
@@ -1049,23 +1047,21 @@ export const pageReadTools = {
 
           const selectedMessages = messages.slice(effectiveStart - 1, effectiveEnd);
 
-          const transcriptLines = selectedMessages.map((message, index) => {
-            const lineNumber = effectiveStart + index;
-            const sender = getSenderInfo(message);
-            const timestamp = message.createdAt.toISOString();
-            const messageText = extractMessageText(message.content);
-            return `${lineNumber}→${sender.prefix} ${sender.senderName} (${timestamp}): ${messageText}`;
-          });
-
-          const rawTranscriptLines = selectedMessages.map(message => {
+          const transcriptEntries = selectedMessages.map(message => {
             const sender = getSenderInfo(message);
             const timestamp = message.createdAt.toISOString();
             const messageText = extractMessageText(message.content);
             return `${sender.prefix} ${sender.senderName} (${timestamp}): ${messageText}`;
           });
 
-          const rawContent = rawTranscriptLines.join('\n');
-          const content = transcriptLines.join('\n');
+          // The transcript goes out ONCE, numbered (CHAT-5). A second,
+          // un-numbered copy used to ride along as `rawContent` — stored in the
+          // message row and replayed on every turn. The chat card strips the
+          // numbers itself; stats are measured on the un-numbered text.
+          const content = transcriptEntries
+            .map((entry, index) => `${effectiveStart + index}→${entry}`)
+            .join('\n');
+          const transcriptText = transcriptEntries.join('\n');
 
           return {
             success: true,
@@ -1079,7 +1075,6 @@ export const pageReadTools = {
             lineCount: selectedMessages.length,
             messageCount: selectedMessages.length,
             content,
-            rawContent,
             channelMessages: selectedMessages.map((message, index) => {
               const sender = getSenderInfo(message);
               const messageText = extractMessageText(message.content);
@@ -1102,8 +1097,8 @@ export const pageReadTools = {
               lineCount: selectedMessages.length,
               messageCount: selectedMessages.length,
               totalMessages,
-              wordCount: rawContent.split(/\s+/).filter(Boolean).length,
-              characterCount: rawContent.length,
+              wordCount: transcriptText.split(/\s+/).filter(Boolean).length,
+              characterCount: transcriptText.length,
             },
             nextSteps: [
               'Use send_channel_message to post a response in this channel',
@@ -1333,12 +1328,9 @@ export const pageReadTools = {
             // lineStart/lineEnd address on this page type.
             totalLines: rowCount,
             lineCount: rows.length,
-            // No `rawContent` here: on this path it was byte-identical to
-            // `content`, and the whole result — table AND structured rows — is
-            // passed to the model as JSON. Sending the same window twice in a
-            // tool whose purpose is cutting sheet-read context is the one waste
-            // this branch cannot justify. The renderer reads
-            // `rawContent ?? content`, so it is unaffected.
+            // No `rawContent` (read_page never returns one now — CHAT-5): the
+            // whole result — table AND structured rows — is passed to the model
+            // as JSON, and the renderer reads `content`.
             content: table,
             ...(rendered.truncatedCells > 0 && { tableTruncatedCells: rendered.truncatedCells }),
             dimensions: { rowCount, columnCount: sheet.columnCount },
@@ -1455,8 +1447,11 @@ export const pageReadTools = {
 
         const isRangeRequest = lineStart !== undefined || lineEnd !== undefined;
 
-        // Raw content for rich rendering (without line numbers)
-        const rawContent = selectedLines.join('\n');
+        // The document goes out ONCE, as numbered `content` (CHAT-5). A raw
+        // copy without numbers used to ride along as `rawContent`; it doubled
+        // every stored read_page result and its replay. The chat card strips
+        // the numbers itself (RichContentRenderer).
+        const selectedText = selectedLines.join('\n');
 
         return {
           success: true,
@@ -1470,7 +1465,6 @@ export const pageReadTools = {
           ...(isRangeRequest && { rangeStart: effectiveStart, rangeEnd: effectiveEnd }),
           ...(contentModeWarning && { contentModeWarning }),
           content: numberedContent,
-          rawContent,
           ...(fileNote && { fileNote }),
           summary: isRangeRequest
             ? `Read lines ${effectiveStart}-${effectiveEnd} of "${page.title}" (${selectedLines.length} of ${totalLines} lines)`
@@ -1478,8 +1472,8 @@ export const pageReadTools = {
           stats: {
             documentType: page.type,
             lineCount: selectedLines.length,
-            wordCount: selectedLines.join('\n').split(/\s+/).length,
-            characterCount: selectedLines.join('\n').length
+            wordCount: selectedText.split(/\s+/).length,
+            characterCount: selectedText.length
           },
           ...(metadata && { fileMetadata: metadata }),
           nextSteps: isTaskLinked ? [
