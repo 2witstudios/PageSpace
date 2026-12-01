@@ -67,6 +67,21 @@ function buildUser(overrides?: Partial<typeof users.$inferInsert>) {
   }
 }
 
+/**
+ * A drive's id, name and slug, with the slug unique BY CONSTRUCTION.
+ *
+ * `faker.company.name()` draws from a small pool of surnames ("Kulas and
+ * Sons"), so two drives in one run regularly got the same slug. Org drives
+ * carry `drives_org_slug_unique (orgId, slug)`, so a repeat inside one org was
+ * a 23505 on an unrelated test's insert, gone on rerun. Folding the row's own
+ * cuid in, as `buildUser` does for email, removes the collision entirely.
+ */
+export function buildDriveIdentity() {
+  const id = createId()
+  const name = faker.company.name()
+  return { id, name, slug: `${faker.helpers.slugify(name).toLowerCase()}-${id}` }
+}
+
 function buildDriveMember(
   driveId: string,
   userId: string,
@@ -104,11 +119,8 @@ export const factories = {
   },
 
   async createDrive(ownerId: string, overrides?: Partial<typeof drives.$inferInsert>) {
-    const name = faker.company.name()
     const drive = {
-      id: createId(),
-      name,
-      slug: faker.helpers.slugify(name).toLowerCase(),
+      ...buildDriveIdentity(),
       ownerId,
       isTrashed: false,
       createdAt: new Date(),
