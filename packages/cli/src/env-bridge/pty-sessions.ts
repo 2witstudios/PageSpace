@@ -49,9 +49,13 @@ export interface PtySessionsDeps {
   /**
    * Bytes queued on the live socket and not yet sent. Output is read from a
    * terminal only while this is under `PTY_BACKLOG_HIGH_BYTES`: a shell that
-   * prints faster than the uplink carries is paused (losslessly — dropping a
-   * frame would break the channel's strict sequence) instead of growing the
-   * daemon's send queue without bound.
+   * prints faster than the uplink carries is paused (no frame is dropped —
+   * that would break the channel's strict sequence) instead of growing the
+   * daemon's send queue without bound. One known edge, node-pty's, not ours: a
+   * process that EXITS while paused can lose output still unread in the PTY,
+   * because node-pty closes its socket shortly after the child exits. An
+   * interactive shell is unaffected (it outlives the commands it runs); a
+   * one-shot `command` that floods a slow uplink and exits can lose its tail.
    */
   readonly backlog: () => number;
   readonly audit: AuditLog;
