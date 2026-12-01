@@ -105,13 +105,15 @@ interface WireMessage {
 }
 interface WireRequest {
   messages: WireMessage[];
+  tools?: unknown[];
   cache_control?: unknown;
 }
 
 /**
  * One entry per `cache_control` block in a request: `'0:system'` is a block on
  * wire message 0, a system message. A request-level `cache_control` (Anthropic's
- * automatic breakpoint) spends one of the four as well, so it is listed too.
+ * automatic breakpoint) and one on a tool definition spend one of the four as
+ * well, so they are listed too — the limit counts system, tools and messages.
  */
 function breakpoints(request: WireRequest): string[] {
   const hasBlock = (target: unknown): boolean =>
@@ -119,6 +121,9 @@ function breakpoints(request: WireRequest): string[] {
 
   return [
     ...(hasBlock(request) ? ['request'] : []),
+    ...(request.tools ?? []).flatMap((tool, index) =>
+      hasBlock(tool) || hasBlock((tool as { function?: unknown }).function) ? [`tool-def:${index}`] : [],
+    ),
     ...request.messages.flatMap((message, index) => {
       const parts: unknown[] = Array.isArray(message.content) ? message.content : [];
       const blocks = (hasBlock(message) ? 1 : 0) + parts.filter(hasBlock).length;
@@ -228,6 +233,41 @@ describe('prompt-cache breakpoints on the wire', () => {
       role: 'system',
       content: [{ type: 'text', text: SYSTEM, cache_control: { type: 'ephemeral' } }],
     });
+  });
+
+  it('never sends more than four blocks, however wide or long the steps run', async () => {
+    // The worst case the pipelines can build: a summary boundary (third
+    // breakpoint), a last user message with several parts, and step after step
+    // of four or more parallel calls.
+    const sent = await runTurn({
+      history: [
+        user('Summary of the conversation so far.'),
+        user('An earlier question.'),
+        assistant('An earlier answer.'),
+        {
+          role: 'user',
+          content: [
+            { type: 'text', text: 'Create the pages from these.' },
+            { type: 'file', data: 'aGVsbG8=', mediaType: 'image/png' },
+            { type: 'file', data: 'aGVsbG8=', mediaType: 'image/png' },
+            { type: 'text', text: '<turn-context>now</turn-context>' },
+          ],
+        },
+      ],
+      stableBoundaryIndex: 1,
+      stepWidths: [4, 6, 4, 12, 5],
+    });
+
+    expect(sent).toHaveLength(6);
+    for (const request of sent) {
+      const blocks = breakpoints(request);
+      expect(blocks.length, JSON.stringify(blocks)).toBeLessThanOrEqual(4);
+      // Exactly one block on a tool result at most: the moving breakpoint.
+      expect(blocks.filter((block) => block.endsWith(':tool')).length).toBeLessThanOrEqual(1);
+      expect(blocks.filter((block) => block.startsWith('tool-def') || block === 'request')).toEqual([]);
+    }
+    // Nothing accumulates: every request after the first carries the same three.
+    expect(sent.slice(1).map((request) => breakpoints(request).length)).toEqual([3, 3, 3, 3, 3]);
   });
 
   // Not our code: the provider behaviour the "last result only" rule exists for.
