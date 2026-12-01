@@ -89,31 +89,47 @@ function isBinaryMediaType(value: unknown): boolean {
  */
 const BASE64_VALUE = /^[A-Za-z0-9+/_\-\r\n]*(?:=[\r\n]*){0,2}$/;
 
+const DATA_URL_PREFIX = 'data:';
+const BASE64_MARKER = ';base64,';
+const MEDIA_TYPE = /^[a-z0-9.+-]{1,127}\/[a-z0-9.+-]{1,127}$/i;
+const DATA_URL_PARAM = /^[a-z0-9.+-]{1,127}=[^;,\s]{0,256}$/i;
+const MAX_DATA_URL_PARAMS = 16;
+/** Longest header the bounds above allow: type + 16 parameters + separators. */
+const MAX_DATA_URL_HEADER_CHARS = 255 + MAX_DATA_URL_PARAMS * (1 + 127 + 1 + 256);
+
 /**
- * A base64 data URL, header and whole body, in the same single pass. The
- * header is BOUNDED — a short type, at most 16 short parameters with no
- * whitespace — so neither can a run of parameters grow the regex engine's
- * backtrack stack (a RangeError out of the cap), nor can prose ride along in a
- * parameter value and pass as media.
+ * A base64 data URL. The header is parsed, not backtracked: it ends at the
+ * first `;base64,` (a parameter value holds no `;`), must lie within the bounds,
+ * and splits on `;` into a short type and at most 16 short, whitespace-free
+ * parameters. So no run of parameters can grow the regex engine's stack (a
+ * RangeError out of the cap), no near-miss costs more than one look at each
+ * piece, and prose cannot ride in a parameter. The body is BASE64_VALUE.
  */
-const BASE64_DATA_URL =
-  /^data:[a-z0-9.+-]{1,127}\/[a-z0-9.+-]{1,127}(?:;[a-z0-9.+-]{1,127}=[^;,\s]{0,256}){0,16};base64,[A-Za-z0-9+/_\-\r\n]*(?:=[\r\n]*){0,2}$/i;
+function isBase64DataUrl(value: string): boolean {
+  // Case-insensitive like the scheme itself, over the header window only.
+  const window = value.slice(0, DATA_URL_PREFIX.length + MAX_DATA_URL_HEADER_CHARS + BASE64_MARKER.length);
+  const marker = window.toLowerCase().indexOf(BASE64_MARKER, DATA_URL_PREFIX.length);
+  if (marker < 0 || marker - DATA_URL_PREFIX.length > MAX_DATA_URL_HEADER_CHARS) return false;
+  const [type, ...params] = value.slice(DATA_URL_PREFIX.length, marker).split(';');
+  if (!MEDIA_TYPE.test(type) || params.length > MAX_DATA_URL_PARAMS) return false;
+  if (!params.every((param) => DATA_URL_PARAM.test(param))) return false;
+  return BASE64_VALUE.test(value.slice(marker + BASE64_MARKER.length));
+}
 
 /**
  * Decides which string leaves are media for ONE cap. The binary search
  * re-measures the same leaves on every probe; the same string object comes back
  * each time and V8 keeps its hash, so a verdict is looked up instead of
- * re-scanning megabytes. The map lives as long as the call — nothing outlives
- * it, so no image or PDF is held in memory after the cap returns.
+ * re-scanning. The map lives as long as the call — nothing outlives it, so no
+ * image or PDF is held in memory after the cap returns.
  */
 class MediaClassifier {
   private readonly verdicts = new Map<string, boolean>();
 
-  private scan(value: string, pattern: RegExp): boolean {
-    if (value.length < 4_096) return pattern.test(value);
+  private decide(value: string, test: (value: string) => boolean): boolean {
     const cached = this.verdicts.get(value);
     if (cached !== undefined) return cached;
-    const verdict = pattern.test(value);
+    const verdict = test(value);
     this.verdicts.set(value, verdict);
     return verdict;
   }
@@ -127,10 +143,10 @@ class MediaClassifier {
     // A string carrying a cut note is one the cap built: text, by definition.
     // Checked first so the probes' fresh strings are neither scanned nor cached.
     if (noteOf(value) !== null) return false;
-    if (value.startsWith('data:')) return this.scan(value, BASE64_DATA_URL);
+    if (value.startsWith(DATA_URL_PREFIX)) return this.decide(value, isBase64DataUrl);
     if (!MEDIA_DATA_KEYS.has(key) || !isPlainObject(holder)) return false;
     if (!isBinaryMediaType(holder.mediaType) && !isBinaryMediaType(holder.mimeType)) return false;
-    return this.scan(value, BASE64_VALUE);
+    return this.decide(value, (v) => BASE64_VALUE.test(v));
   }
 }
 

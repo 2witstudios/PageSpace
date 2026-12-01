@@ -399,6 +399,16 @@ describe('capToolOutput', () => {
       expect(capped.content).toContain('[truncated:');
     });
 
+    it('reads the base64 marker case-insensitively, as the scheme is', () => {
+      const output = { url: `data:image/png;BASE64,${'QUJD'.repeat(50_000)}` };
+      expect(capToolOutput(output, 200)).toBe(output);
+    });
+
+    it('treats a data URL with more than 16 header params as text', () => {
+      const output = { url: `data:image/png${';a=b'.repeat(17)};base64,${'QUJD'.repeat(50_000)}` };
+      expect((capToolOutput(output, 2_000) as typeof output).url).toContain('[truncated:');
+    });
+
     it('still treats a real data URL with header params as media', () => {
       const output = { url: `data:image/png;charset=binary;name=scan.png;base64,${'QUJD'.repeat(50_000)}==` };
       expect(capToolOutput(output, 200)).toBe(output);
