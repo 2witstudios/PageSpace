@@ -82,6 +82,12 @@ export function useGroupedParts(parts: UIMessage['parts'] | undefined): GroupedP
         flushToolRun();
         const dataPart = part as { type: 'data-spend-fallback'; id?: string; data?: unknown };
         groups.push({ type: 'data-spend-fallback', id: dataPart.id, data: dataPart.data });
+      } else if (part.type === 'data-turn-error') {
+        // CHAT-7: why the turn ended — shown standalone, after the work it did.
+        flushTextGroup();
+        flushFileGroup();
+        flushToolRun();
+        groups.push({ type: 'data-turn-error', data: (part as { data?: unknown }).data });
       } else if (part.type === 'file') {
         flushTextGroup();
         flushToolRun();

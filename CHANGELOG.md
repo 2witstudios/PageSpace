@@ -5,6 +5,11 @@ All notable user-facing changes to PageSpace are documented here. Format follows
 
 ## [Unreleased]
 
+- **Long agent runs no longer just stop when the conversation outgrows the model.** When a conversation, or one agent turn with many tool calls, got longer than the model can read, the turn ended with "The assistant could not complete its response", or with no message at all, and every later message failed the same way.
+  - **Now PageSpace shortens what it sends and tries once more.** It first shortens the oldest tool results in the conversation, then drops the oldest steps if needed. It always keeps your latest message and the agent's most recent work. If this happens partway through a run, the agent carries on from where it was and doesn't repeat what it already did.
+  - **The conversation is summarised straight away**, so your next message starts from a shorter version instead of hitting the limit again.
+  - **If it still doesn't fit**, the reply says so: "This conversation is too long for the model — start a new conversation, or try again after it compacts."
+  - This applies to page agents and the global assistant.
 - **Imago: one menu for each page.** The two "…" buttons at the top of a page are now one, and Version history, Publish, Format and Export are in it, on phones too.
 - **AI agents always end a turn with a reply.** Some models, most often Gemini and OpenAI models, could run their tools and then end the turn without writing anything, so the chat showed only tool activity. Now, if a model finishes without a closing message, PageSpace asks it once more for a reply with tools turned off, and that reply appears in the same message. This applies to page agents, the global assistant, agents asked by other agents, and workflows and scheduled agents.
 - **Preview: bring your own OpenRouter key.** An admin can now turn this on for specific people in Admin → Feature Flags. Those people get a "Use your own OpenRouter key" card in Settings → AI.

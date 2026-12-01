@@ -1,0 +1,32 @@
+import { describe, it, expect, vi } from 'vitest';
+import { render, screen } from '@testing-library/react';
+import type { UIMessage } from 'ai';
+import { MessageRenderer } from '../MessageRenderer';
+import type { ConversationMessage } from '../message-types';
+import { TURN_ERROR_MESSAGES } from '@/lib/ai/shared/turn-error';
+
+vi.mock('@/hooks/useAuth', () => ({
+  useAuth: () => ({ user: { id: 'user-1', name: 'Test User' } }),
+}));
+
+vi.mock('@/hooks/useSocket', () => ({
+  useSocket: () => null,
+}));
+
+const message = {
+  id: 'msg-1',
+  role: 'assistant',
+  parts: [
+    { type: 'text', text: 'Reading the pages' },
+    { type: 'data-turn-error', data: { code: 'context-overflow' } },
+  ],
+} as unknown as ConversationMessage & UIMessage;
+
+describe('MessageRenderer — a turn that ended because the conversation outgrew the model', () => {
+  it('CHAT-7 shows the specific outcome after the work it did', () => {
+    render(<MessageRenderer message={message} />);
+
+    expect(screen.getByText('Reading the pages')).toBeInTheDocument();
+    expect(screen.getByTestId('turn-error-notice').textContent).toBe(TURN_ERROR_MESSAGES['context-overflow']);
+  });
+});
