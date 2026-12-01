@@ -53,6 +53,12 @@ export interface RunCompactionParams {
   contentDriveIds?: readonly string[];
   /** Whose key the turn this compaction belongs to ran on: a turn on PageSpace's key keeps its compaction there. */
   turnKeySource?: 'managed' | 'user_key';
+  /**
+   * A compaction forced by a provider refusing the turn's context as too long (CHAT-7). The 60s
+   * gap guard, which keeps ordinary compactions from piling up, does not apply: the conversation
+   * no longer fits. The credit gate, key source and versioned upsert still do.
+   */
+  bypassCooldown?: boolean;
 }
 
 async function summarize(
@@ -116,7 +122,7 @@ export async function runCompaction(params: RunCompactionParams): Promise<void> 
 
     // Re-check the 60s gap using the live state (scoped to this source/page)
     const currentState = await getState(conversationId, { source, pageId });
-    if (currentState?.lastCompactedAt) {
+    if (currentState?.lastCompactedAt && !params.bypassCooldown) {
       const gapMs = Date.now() - currentState.lastCompactedAt.getTime();
       if (gapMs < MIN_GAP_SECONDS * 1000) {
         return; // Too soon — another request already compacted recently

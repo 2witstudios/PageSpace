@@ -80,8 +80,11 @@ export const KEEP_RECENT_RESULT_STEPS = 3;
 /** Marker key for a capped payload. Kept greppable in provider logs. */
 const ELIDED_KEY = '__payload_elided';
 
+/** The phrase every stub carries; isElided recognises a stub by it. */
+const ELIDED_MARKER = 'elided to keep this turn inside the context window';
+
 const elided = (what: string, originalChars: number, stillAvailable: string) =>
-  `${what} (${originalChars} characters) elided to keep this turn inside the context window. ` +
+  `${what} (${originalChars} characters) ${ELIDED_MARKER}. ` +
   `This call already ran; ${stillAvailable}`;
 
 const argumentsStub = (chars: number) =>
@@ -167,9 +170,27 @@ function sizeOf(value: unknown): number | null {
  * as a JSON object, and handing one a bare string on replay is a shape change the
  * call/result pairing does not survive everywhere.
  */
-const cappedInput = (chars: number): Record<string, string> => ({
-  [ELIDED_KEY]: argumentsStub(chars),
-});
+const cappedInput = (chars: number, toolName: string, input: unknown): Record<string, string> => {
+  // Keep the `execute_tool` dispatcher's target: `effectiveToolName` reads it off this input to
+  // pick the write-aware result stub, and a later cut of the same messages must still find it.
+  const nested = toolName === DISPATCHER_TOOL_NAME && input !== null && typeof input === 'object'
+    ? (input as { tool_name?: unknown }).tool_name
+    : undefined;
+  return {
+    ...(typeof nested === 'string' ? { tool_name: nested } : {}),
+    [ELIDED_KEY]: argumentsStub(chars),
+  };
+};
+
+/**
+ * Whether a payload is already a stub. The overflow cut re-cuts the messages it already cut on
+ * every later step, and stubbing a stub would replace its wording — for a write, possibly with
+ * read-tool advice to run it again.
+ */
+const isElided = (value: unknown): boolean =>
+  typeof value === 'string'
+    ? value.includes(ELIDED_MARKER)
+    : value !== null && typeof value === 'object' && ELIDED_KEY in value;
 
 /**
  * Replace a result payload with a stub, preserving the output's own `type`.
@@ -208,13 +229,13 @@ function cappedOutput(
     case 'text':
     case 'error-text': {
       const chars = sizeOf(output.value);
-      if (chars === null || chars <= maxChars) return null;
+      if (chars === null || chars <= maxChars || isElided(output.value)) return null;
       return { ...output, value: resultStub(chars, toolName, output.type === 'error-text') };
     }
     case 'json':
     case 'error-json': {
       const chars = sizeOf(output.value);
-      if (chars === null || chars <= maxChars) return null;
+      if (chars === null || chars <= maxChars || isElided(output.value)) return null;
       return { ...output, value: { [ELIDED_KEY]: resultStub(chars, toolName, output.type === 'error-json') } };
     }
     default:
@@ -316,12 +337,12 @@ function capPayloads(messages: ModelMessage[], maxChars: number, exempt: Set<str
       if (exempt.has(`${messageIdx}:${partIdx}`)) return part;
 
       if (isToolCallPart(part)) {
-        if (part.input === undefined) return part;
+        if (part.input === undefined || isElided(part.input)) return part;
         const chars = sizeOf(part.input);
         if (chars === null || chars <= maxChars) return part;
         messageChanged = true;
         didCap = true;
-        return { ...part, input: cappedInput(chars) };
+        return { ...part, input: cappedInput(chars, part.toolName, part.input) };
       }
 
       if (isToolResultPart(part)) {

@@ -51,6 +51,8 @@ interface FakeAttempt {
   contentBeforeError?: boolean;
   responseMessages?: ModelMessage[];
   finishReason?: 'stop' | 'other';
+  /** The text of the attempt's step; '' makes a clean loop that still owes the user a reply. */
+  stepText?: string;
 }
 
 const fakeResult = (a: FakeAttempt): AgentStreamResult =>
@@ -69,7 +71,7 @@ const fakeResult = (a: FakeAttempt): AgentStreamResult =>
     // A refused first step rejects finishReason (NoOutputGeneratedError); a refused later step resolves 'other'.
     finishReason: a.streamError && !a.contentBeforeError ? Promise.reject(new Error('No output generated')) : Promise.resolve(a.finishReason ?? 'stop'),
     response: Promise.resolve({ messages: a.responseMessages ?? [] }),
-    steps: Promise.resolve(a.streamError && !a.contentBeforeError ? [] : [{ text: 'working', toolCalls: [] }]),
+    steps: Promise.resolve(a.streamError && !a.contentBeforeError ? [] : [{ text: a.stepText ?? 'working', toolCalls: [] }]),
     totalUsage: Promise.resolve({ inputTokens: 10, outputTokens: 5, totalTokens: 15 }),
   }) as unknown as AgentStreamResult;
 
@@ -188,6 +190,49 @@ describe('runAgentWithRetry — context overflow before any content', () => {
       should: 'not re-send the same oversized prompt, and end as a context overflow',
       actual: { calls: calls.length, terminalReason: result.terminalReason },
       expected: { calls: 1, terminalReason: 'context-overflow' },
+    });
+  });
+});
+
+describe('runAgentWithRetry — context overflow on the final-reply call', () => {
+  it('spends the unused recovery on a final reply refused as too long', async () => {
+    const loopWork: ModelMessage[] = [
+      { role: 'assistant', content: [{ type: 'tool-call', toolCallId: 'f1', toolName: 'read_page', input: { pageId: 'a' } }] },
+      { role: 'tool', content: [{ type: 'tool-result', toolCallId: 'f1', toolName: 'read_page', output: { type: 'text', value: BIG } }] },
+    ];
+    const { result, chunks, calls } = await runScripted([
+      // The loop ends cleanly with no reply text, so the shell asks for a text-only reply…
+      { finishReason: 'stop', stepText: '', responseMessages: loopWork },
+      // …which the provider refuses as too long, before writing anything…
+      { streamError: anthropicOverflow() },
+      // …and the recovered reply call answers.
+      { finishReason: 'stop', stepText: 'Here is the summary.' },
+    ]);
+    assert({
+      given: 'a final-reply call refused as too long with the recovery still unused',
+      should: 'retry the reply once on a cut context, text only, and end clean with no error',
+      actual: {
+        calls: calls.length,
+        retryOptions: { toolChoice: calls[2]?.callOptions?.toolChoice, budgeted: typeof calls[2]?.callOptions?.contextBudgetTokens === 'number' },
+        finalOutcome: result.finalOutcome,
+        replied: result.finalReplyCall?.replied,
+        errors: chunks.filter((c) => c.type === 'error').length,
+      },
+      expected: { calls: 3, retryOptions: { toolChoice: 'none', budgeted: true }, finalOutcome: 'clean', replied: true, errors: 0 },
+    });
+  });
+
+  it('reports the overflow when the recovery was already spent', async () => {
+    const { result, calls } = await runScripted([
+      { streamError: anthropicOverflow() },
+      { finishReason: 'stop', stepText: '' },
+      { streamError: anthropicOverflow() },
+    ]);
+    assert({
+      given: 'an overflow before content, a silent clean loop, then a refused final reply',
+      should: 'not retry the reply a second time, and end as a context overflow',
+      actual: { calls: calls.length, terminalReason: result.terminalReason },
+      expected: { calls: 3, terminalReason: 'context-overflow' },
     });
   });
 });

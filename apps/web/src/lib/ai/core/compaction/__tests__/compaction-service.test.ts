@@ -284,6 +284,27 @@ describe('runCompaction', () => {
     expect(mockUpsertState).not.toHaveBeenCalled();
   });
 
+  it('CHAT-7 a compaction forced by a context overflow runs within the 60s gap, gated and versioned as usual', async () => {
+    const recent = new Date(Date.now() - 10_000); // 10s ago
+    mockGetState.mockResolvedValue({
+      conversationId: 'conv-1',
+      source: 'page',
+      pageId: 'page-1',
+      summary: 'old',
+      summaryTokens: 10,
+      compactedUpToMessageId: null,
+      compactedUpToCreatedAt: null,
+      summaryVersion: 3,
+      summarizerModel: null,
+      lastCompactedAt: recent,
+      createdAt: recent,
+      updatedAt: recent,
+    });
+    await runCompaction({ ...BASE_PARAMS, plan: makePlan({ currentSummaryVersion: 3 }), bypassCooldown: true });
+    expect(mockGenerateText).toHaveBeenCalledOnce();
+    expect(mockUpsertState.mock.calls[0][0].expectedVersion).toBe(3);
+  });
+
   it('proceeds when lastCompactedAt gap >= 60s', async () => {
     const old = new Date(Date.now() - 120_000); // 2min ago
     mockGetState.mockResolvedValue({

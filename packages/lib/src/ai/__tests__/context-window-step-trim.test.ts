@@ -64,6 +64,17 @@ describe('planOldestFirstTrim', () => {
     });
   });
 
+  it('restores the user message ahead of an undroppable step, so a user message still comes first', () => {
+    // u0 a1(active skill, undroppable) a2 u3(latest) a4(newest)
+    const units = [unit('user', 100), unit('assistant', 50, 50, false), unit('assistant', 500, 400), unit('user', 10), unit('assistant', 10)];
+    assert({
+      given: 'an excess that would drop the first user message ahead of an undroppable step',
+      should: 'keep that user message so the context never starts with an assistant step',
+      actual: planOldestFirstTrim(units, 10_000),
+      expected: ['keep', 'keep', 'drop', 'keep', 'keep'],
+    });
+  });
+
   it('stubs but never drops a unit marked not droppable', () => {
     const units = [unit('user', 10, 10, false), unit('assistant', 100, 50, false), unit('assistant', 100, 50), unit('user', 10, 10, false), unit('assistant', 100, 50)];
     assert({
@@ -322,6 +333,34 @@ describe('trimTailSteps — history reloaded from the database (no step-start pa
       should: 'drop the parallel pair together and keep every remaining result paired with its call',
       actual: { calls, results },
       expected: { calls: ['q1'], results: ['q1'] },
+    });
+  });
+});
+
+describe('trimTailSteps — active skill instructions', () => {
+  const loadSkill = (n: number, name: string): CompactionMessagePart[] => [
+    { type: 'step-start' },
+    { type: 'tool-load_skill', toolCallId: `s${n}`, toolName: 'load_skill', input: { name }, output: { body: `${name} rules `.repeat(400) } } as CompactionMessagePart,
+  ];
+
+  it('never stubs or drops the newest load of a skill, and points a superseded load at load_skill', () => {
+    const turn: CompactionMessage = {
+      id: 'a1',
+      role: 'assistant',
+      parts: [...loadSkill(0, 'writing'), ...toolStep(1), ...loadSkill(2, 'writing'), ...toolStep(3), ...toolStep(4), { type: 'step-start' }, { type: 'text', text: 'done' }],
+    };
+    const trimmed = trimTailSteps([user('u1', 'go'), turn], 300, { dropWholeMessages: true });
+    const loads = (trimmed[1].parts ?? []).filter((p) => p.type === 'tool-load_skill') as Array<{ toolCallId: string; output: unknown }>;
+    const newest = loads.find((p) => p.toolCallId === 's2');
+    const older = loads.find((p) => p.toolCallId === 's0');
+    assert({
+      given: 'two loads of the same skill among large tool steps, and a budget nothing can meet',
+      should: 'keep the newest load whole and leave any older one gone or stubbed with a load_skill pointer',
+      actual: {
+        newestWhole: JSON.stringify(newest?.output ?? '').includes('writing rules'),
+        olderPointsToLoadSkill: older === undefined || String(older.output).includes('load_skill'),
+      },
+      expected: { newestWhole: true, olderPointsToLoadSkill: true },
     });
   });
 });

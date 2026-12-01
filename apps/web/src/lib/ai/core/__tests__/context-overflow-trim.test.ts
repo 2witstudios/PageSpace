@@ -100,6 +100,41 @@ describe('trimModelMessagesToBudget', () => {
       expected: { last: messages.at(-1), fits: true, firstRole: 'user' },
     });
   });
+  it('keeps the completed-write warning when a cut context is cut again (execute_tool dispatcher)', () => {
+    // An edit dispatched through execute_tool: the write is named only in the call's input.
+    const dispatched: ModelMessage[] = [
+      { role: 'assistant', content: [{ type: 'tool-call', toolCallId: 'w1', toolName: 'execute_tool', input: { tool_name: 'replace_lines', args: { body: BIG } } }] },
+      { role: 'tool', content: [{ type: 'tool-result', toolCallId: 'w1', toolName: 'execute_tool', output: { type: 'text', value: BIG } }] },
+    ];
+    const messages = [user('edit it'), ...dispatched, ...step(2), ...step(3)];
+    // prepareStep re-cuts the already-cut messages on every later step of the recovered call.
+    const once = trimModelMessagesToBudget(messages, 6_000);
+    const twice = trimModelMessagesToBudget([...once, ...step(4)], 6_000);
+    const resultOf = (ms: ModelMessage[]) =>
+      String((ms.find((m) => m.role === 'tool' && (m.content as Array<{ toolCallId: string }>)[0].toolCallId === 'w1')?.content as Array<{ output: { value: unknown } }> | undefined)?.[0].output.value);
+    assert({
+      given: 'a stubbed execute_tool write cut a second time',
+      should: 'still tell the model the write must not be re-run',
+      actual: [resultOf(once).includes('must NOT be re-run'), resultOf(twice).includes('must NOT be re-run')],
+      expected: [true, true],
+    });
+  });
+
+  it('never cuts the newest load of a skill: its instructions are the agent\'s active rules', () => {
+    const skill: ModelMessage[] = [
+      { role: 'assistant', content: [{ type: 'tool-call', toolCallId: 'k1', toolName: 'load_skill', input: { name: 'writing' } }] },
+      { role: 'tool', content: [{ type: 'tool-result', toolCallId: 'k1', toolName: 'load_skill', output: { type: 'text', value: 'writing rules '.repeat(600) } }] },
+    ];
+    const messages = [user('write it'), ...skill, ...step(2), ...step(3), ...step(4)];
+    const trimmed = trimModelMessagesToBudget(messages, 500);
+    const body = (trimmed.find((m) => m.role === 'tool' && (m.content as Array<{ toolCallId: string }>)[0].toolCallId === 'k1')?.content as Array<{ output: { value: unknown } }> | undefined)?.[0].output.value;
+    assert({
+      given: 'a skill load among large steps and a budget nothing can meet',
+      should: 'keep the skill body whole',
+      actual: String(body).startsWith('writing rules'),
+      expected: true,
+    });
+  });
 });
 
 describe('overflowRecoveryBudget', () => {

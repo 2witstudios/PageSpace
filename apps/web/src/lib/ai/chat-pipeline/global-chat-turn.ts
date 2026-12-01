@@ -1256,6 +1256,39 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
         // Server-side, in-request retry: transparently re-drive the loop under one
         // message envelope when an attempt drops mid-loop or ends without finishing.
         // The loop lives inside execute(), so onFinish still fires exactly once below.
+        // Built once per turn, not per streamText call: a recovered run (CHAT-7) is a second
+        // call, and tools that move the agent's focus (create_page) mutate currentWorkingPage
+        // in place — a fresh object per call would reset it to the turn-start page.
+        const toolExecutionContext = {
+          userId,
+          accessActor: driver, // tools ask org sign-in policy of the global turn's driver
+          timezone: userTimezone,
+          // POL-8: the tools are judged by the model this turn resolved.
+          ...toolModelContext(providerResult),
+          conversationId,
+          locationContext,
+          // Turn-start snapshot of the agent's working page — tools that
+          // shift focus (e.g. create_page) mutate this in place so later
+          // tool calls in the same turn track the agent's own actions
+          // rather than staying pinned to the turn-start snapshot.
+          currentWorkingPage: locationContext?.currentPage ? {
+            id: locationContext.currentPage.id,
+            title: locationContext.currentPage.title,
+            type: locationContext.currentPage.type,
+          } : undefined,
+          modelCapabilities: modelCapabilitiesForTools,
+          isAdmin: auth.role === 'admin',
+          subscriptionTier: userSubscriptionTier,
+          imageGenerationModel: userImageGenerationModel ?? DEFAULT_IMAGE_MODEL,
+          creditSpend: credit,
+          chatSource: { type: 'global' as const },
+          authSessionId: authSessionIdOf(auth),
+          // Worker-dispatch chain depth (spawn_session/send_session) — the
+          // X-Agent-Dispatch-Depth header is how depth survives the HTTP
+          // hop; forging it low is the default, forging it high only
+          // restricts the forger. 0 for a direct user request.
+          agentCallDepth: agentDispatchDepth,
+        };
         const runResult = await runAgentWithRetry({
           writer,
           // The COMPOSED signal: this loop checks `abortSignal.aborted` before
@@ -1297,36 +1330,7 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
             onStepFinish: onStepFinishForCredits
               ? async ({ usage }) => { onStepFinishForCredits(usage); }
               : undefined,
-            experimental_context: {
-              userId,
-              accessActor: driver, // tools ask org sign-in policy of the global turn's driver
-              timezone: userTimezone,
-              // POL-8: the tools are judged by the model this turn resolved.
-              ...toolModelContext(providerResult),
-              conversationId,
-              locationContext,
-              // Turn-start snapshot of the agent's working page — tools that
-              // shift focus (e.g. create_page) mutate this in place so later
-              // tool calls in the same turn track the agent's own actions
-              // rather than staying pinned to the turn-start snapshot.
-              currentWorkingPage: locationContext?.currentPage ? {
-                id: locationContext.currentPage.id,
-                title: locationContext.currentPage.title,
-                type: locationContext.currentPage.type,
-              } : undefined,
-              modelCapabilities: modelCapabilitiesForTools,
-              isAdmin: auth.role === 'admin',
-              subscriptionTier: userSubscriptionTier,
-              imageGenerationModel: userImageGenerationModel ?? DEFAULT_IMAGE_MODEL,
-              creditSpend: credit,
-              chatSource: { type: 'global' as const },
-              authSessionId: authSessionIdOf(auth),
-              // Worker-dispatch chain depth (spawn_session/send_session) — the
-              // X-Agent-Dispatch-Depth header is how depth survives the HTTP
-              // hop; forging it low is the default, forging it high only
-              // restricts the forger. 0 for a direct user request.
-              agentCallDepth: agentDispatchDepth,
-            },
+            experimental_context: toolExecutionContext,
             maxRetries: 20,
             onAbort: () => {
               loggers.api.info('Global Assistant Chat API: Stream aborted by user', {

@@ -412,6 +412,48 @@ export async function runAgentWithRetry(
     return { finishReason, caughtError, responseMessages, stepResults, emittedContent };
   };
 
+  /**
+   * The one context-overflow recovery a turn gets (CHAT-7): cut `resumeFrom` to the recovery
+   * budget, schedule compaction, and hand back what the next call runs on — or null when the
+   * recovery is already spent, not configured, or out of time, and the overflow stands.
+   */
+  const startOverflowRecovery = (
+    error: unknown,
+    resumeFrom: ModelMessage[],
+    context: Record<string, unknown>,
+  ): { messages: ModelMessage[]; budget: number } | null => {
+    const elapsed = Date.now() - startTimeMs;
+    if (overflowRecoveryUsed || !contextOverflow || elapsed >= maxDurationMs) {
+      logger.warn('runAgentWithRetry: context overflow, not recoverable', {
+        ...context,
+        recoveryUsed: overflowRecoveryUsed,
+        recoveryConfigured: contextOverflow !== undefined,
+        elapsedMs: elapsed,
+      });
+      return null;
+    }
+    overflowRecoveryUsed = true;
+    const reportedLimitTokens = contextOverflowLimitTokens(error);
+    const budget = overflowRecoveryBudget({ ...contextOverflow, reportedLimitTokens });
+    const messages = trimModelMessagesToBudget(resumeFrom, budget);
+    logger.info('runAgentWithRetry: context overflow, retrying once on a cut context', {
+      ...context,
+      budgetTokens: budget,
+      reportedLimitTokens,
+      messagesBefore: resumeFrom.length,
+      messagesAfter: messages.length,
+    });
+    // Compaction now, not after the response: the person's next turn should not hit this again.
+    try {
+      contextOverflow.onOverflow?.({ reportedLimitTokens });
+    } catch (scheduleError) {
+      logger.warn('runAgentWithRetry: scheduling compaction after an overflow failed', {
+        error: scheduleError instanceof Error ? scheduleError.message : String(scheduleError),
+      });
+    }
+    return { messages, budget };
+  };
+
   // `retry` counts the ordinary transparent retries only: the one context-overflow recovery
   // call does not spend them, so a transient error on the cut context is still retried.
   let retry = 0;
@@ -449,45 +491,22 @@ export async function runAgentWithRetry(
       // again, so cut it — once — and carry on: from the original context when nothing had
       // streamed, or from the steps that finished when a later step was refused, so the work
       // already done (and already on the wire) is neither lost nor run twice.
-      const elapsed = Date.now() - startTimeMs;
-      if (overflowRecoveryUsed || !contextOverflow || elapsed >= maxDurationMs) {
+      const recovery = startOverflowRecovery(
+        caughtError,
+        emittedContent ? [...callMessages, ...withoutEmptyAssistantMessages(responseMessages)] : callMessages,
+        { afterContent: emittedContent, finishedSteps: stepResults.length },
+      );
+      if (!recovery) {
         finalOutcome = 'terminal';
         terminalReason = 'context-overflow';
-        logger.warn('runAgentWithRetry: context overflow, not recoverable', {
-          recoveryUsed: overflowRecoveryUsed,
-          recoveryConfigured: contextOverflow !== undefined,
-          elapsedMs: elapsed,
-        });
         break;
       }
-      overflowRecoveryUsed = true;
-      const reportedLimitTokens = contextOverflowLimitTokens(caughtError);
-      const budget = overflowRecoveryBudget({ ...contextOverflow, reportedLimitTokens });
-      const resumeFrom = emittedContent
-        ? [...callMessages, ...withoutEmptyAssistantMessages(responseMessages)]
-        : callMessages;
-      callMessages = trimModelMessagesToBudget(resumeFrom, budget);
+      callMessages = recovery.messages;
       // A continuation runs only the steps the turn has left (the refused step never ran).
       callOptions = {
-        contextBudgetTokens: budget,
+        contextBudgetTokens: recovery.budget,
         ...(emittedContent ? { maxSteps: Math.max(1, maxSteps - stepResults.length) } : {}),
       };
-      logger.info('runAgentWithRetry: context overflow, retrying once on a cut context', {
-        afterContent: emittedContent,
-        finishedSteps: stepResults.length,
-        budgetTokens: budget,
-        reportedLimitTokens,
-        messagesBefore: resumeFrom.length,
-        messagesAfter: callMessages.length,
-      });
-      // Compaction now, not after the response: the person's next turn should not hit this again.
-      try {
-        contextOverflow.onOverflow?.({ reportedLimitTokens });
-      } catch (error) {
-        logger.warn('runAgentWithRetry: scheduling compaction after an overflow failed', {
-          error: error instanceof Error ? error.message : String(error),
-        });
-      }
       continue;
     }
 
@@ -552,10 +571,17 @@ export async function runAgentWithRetry(
     logger.info('runAgentWithRetry: loop ended without a reply, requesting a text-only final reply', {
       steps: cleanSteps.length,
     });
-    const replyCall = await runCall(
-      [...callMessages, ...withoutEmptyAssistantMessages(cleanResponseMessages)],
-      { ...callOptions, toolChoice: 'none' },
-    );
+    const replyMessages = [...callMessages, ...withoutEmptyAssistantMessages(cleanResponseMessages)];
+    const replyOptions: AgentCallOptions = { ...callOptions, toolChoice: 'none' };
+    let replyCall = await runCall(replyMessages, replyOptions);
+    // The reply call re-sends the loop's tool results and can itself outgrow the window. If it
+    // was refused before writing anything, it gets the turn's one recovery like any other call.
+    if (!abortSignal.aborted && !replyCall.emittedContent && isContextOverflowError(replyCall.caughtError)) {
+      const recovery = startOverflowRecovery(replyCall.caughtError, replyMessages, { finalReply: true });
+      if (recovery) {
+        replyCall = await runCall(recovery.messages, { ...replyOptions, contextBudgetTokens: recovery.budget });
+      }
+    }
     const replied = replyCall.stepResults.some(stepHasReplyText);
     finalReplyCall = { replied };
     if (abortSignal.aborted) {

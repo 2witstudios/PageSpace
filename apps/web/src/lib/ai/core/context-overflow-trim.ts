@@ -97,6 +97,26 @@ function toUnits(messages: ModelMessage[]): { system: ModelMessage[]; units: Mod
   return { system, units };
 }
 
+const SKILL_TOOL_NAME = 'load_skill';
+
+/** The skill a step loads: a direct load_skill call, or one dispatched through execute_tool. */
+function skillLoaded(unit: ModelMessage[]): string[] {
+  const names: string[] = [];
+  for (const message of unit) {
+    if (message.role !== 'assistant' || typeof message.content === 'string') continue;
+    for (const part of message.content) {
+      if (part.type !== 'tool-call') continue;
+      const input = part.input as { name?: unknown; tool_name?: unknown; args?: { name?: unknown } } | null;
+      const name =
+        part.toolName === SKILL_TOOL_NAME ? input?.name
+        : input?.tool_name === SKILL_TOOL_NAME ? input?.args?.name
+        : undefined;
+      if (typeof name === 'string') names.push(name);
+    }
+  }
+  return names;
+}
+
 /**
  * Bring model messages within `budgetTokens`, oldest steps first. Returns the same array when
  * nothing had to change, and untouched messages as the same objects.
@@ -107,12 +127,21 @@ export function trimModelMessagesToBudget(messages: ModelMessage[], budgetTokens
 
   const { system, units } = toUnits(messages);
   const stubbed = units.map((unit) => stubToolPayloads(unit, STUB_MIN_CHARS));
-  const trimUnits: TrimUnit[] = units.map((unit, i) => ({
-    role: unit[0].role === 'user' ? 'user' : 'assistant',
-    tokens: estimateModelMessagesTokens(unit),
-    stubbedTokens: estimateModelMessagesTokens(stubbed[i]),
-    droppable: true,
-  }));
+  // The newest load of each skill is the agent's active instructions: never cut. Superseded
+  // loads decay like any read, with the stub's advice to call the tool again.
+  const newestSkillLoad = new Map<string, number>();
+  units.forEach((unit, i) => skillLoaded(unit).forEach((name) => newestSkillLoad.set(name, i)));
+  const activeSkillUnits = new Set(newestSkillLoad.values());
+  const trimUnits: TrimUnit[] = units.map((unit, i) => {
+    const tokens = estimateModelMessagesTokens(unit);
+    const active = activeSkillUnits.has(i);
+    return {
+      role: unit[0].role === 'user' ? 'user' : 'assistant',
+      tokens,
+      stubbedTokens: active ? tokens : estimateModelMessagesTokens(stubbed[i]),
+      droppable: !active,
+    };
+  });
 
   const actions = planOldestFirstTrim(trimUnits, excess);
   if (actions.every((action) => action === 'keep')) return messages;

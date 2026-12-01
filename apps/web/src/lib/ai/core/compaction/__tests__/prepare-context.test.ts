@@ -197,6 +197,7 @@ describe('prepareConversationContext — compaction after a context overflow (CH
       contentDriveIds: params.contentDriveIds,
       spend: params.spend,
       userId: params.userId,
+      bypassCooldown: params.bypassCooldown,
     }).toEqual({
       ids: ['m1', 'm2', 'm3', 'm4'],
       upTo: 'm4',
@@ -204,6 +205,7 @@ describe('prepareConversationContext — compaction after a context overflow (CH
       contentDriveIds: ['drive-2'],
       spend: baseParams.spend,
       userId: 'u1',
+      bypassCooldown: true,
     });
   });
 

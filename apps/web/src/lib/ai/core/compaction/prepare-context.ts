@@ -150,8 +150,9 @@ export async function prepareConversationContext(
     const params = compactionParams(forced.compactionPlan);
     if (!params) return;
     compactionStarted = true;
-    // runCompaction never throws: every failure is caught and logged inside it.
-    void runCompaction(params);
+    // runCompaction never throws: every failure is caught and logged inside it. The conversation
+    // no longer fits, so the ordinary 60s gap between compactions does not hold this one back.
+    void runCompaction({ ...params, bypassCooldown: true });
   };
 
   return { messages: contextMessages, scheduleCompaction, pendingCompaction, scheduleOverflowCompaction };

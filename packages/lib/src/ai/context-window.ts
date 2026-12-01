@@ -342,14 +342,41 @@ export function planOldestFirstTrim(units: TrimUnit[], excessTokens: number): Tr
     if (units[i].role === 'user' || isProtected(i) || !units[i].droppable) break;
     drop(i);
   }
+  // An undroppable step (an active skill load) can still end up first: give it back the
+  // nearest user message dropped ahead of it, a little over budget rather than malformed.
+  const firstKept = actions.findIndex((action) => action !== 'drop');
+  if (firstKept > 0 && units[firstKept].role !== 'user') {
+    for (let i = firstKept - 1; i >= 0; i--) {
+      if (units[i].role === 'user') {
+        actions[i] = 'keep';
+        break;
+      }
+    }
+  }
   return actions;
 }
 
 const TRIM_STUB_MIN_CHARS = 200;
 
+const SKILL_TOOL_NAME = 'load_skill';
+
 const trimStub = (what: 'input' | 'output', toolName: string) =>
-  `[${toolName} ${what} removed to fit the model's context window. This call already ran: ` +
-  `do not repeat a change it made; read the current state again if you need it.]`;
+  toolName === SKILL_TOOL_NAME
+    ? `[Skill instructions removed to fit the model's context window. Call ${SKILL_TOOL_NAME} again ` +
+      `for this skill before continuing work in that area.]`
+    : `[${toolName} ${what} removed to fit the model's context window. This call already ran: ` +
+      `do not repeat a change it made; read the current state again if you need it.]`;
+
+/** The skill a load_skill part loads (SDK `tool-load_skill` input, or a canonical call's args). */
+function skillLoaded(part: CompactionMessagePart): string | undefined {
+  const sdkInput = (part as CompactionMessagePart & { input?: unknown }).input;
+  const source =
+    part.type === `tool-${SKILL_TOOL_NAME}` ? sdkInput
+    : part.type === 'tool-call' && part.toolName === SKILL_TOOL_NAME ? part.args
+    : undefined;
+  const name = source !== null && typeof source === 'object' ? (source as { name?: unknown }).name : undefined;
+  return typeof name === 'string' ? name : undefined;
+}
 
 const payloadChars = (value: unknown): number =>
   value === undefined ? 0 : typeof value === 'string' ? value.length : (JSON.stringify(value) ?? '').length;
@@ -450,10 +477,17 @@ export function trimTailSteps(
 
   const ranges = tail.map(stepRanges);
   const units: TrimUnit[] = [];
+  // The newest load of each skill is the agent's active instructions: the cut leaves those
+  // units whole (as elision does), and superseded loads decay with a pointer to load_skill.
+  const newestSkillLoad = new Map<string, number>();
   tail.forEach((message, m) => {
     const parts = message.parts ?? [];
     ranges[m].forEach((range, r) => {
       const slice = parts.slice(range[0], range[1]);
+      for (const part of slice) {
+        const skill = skillLoaded(part);
+        if (skill) newestSkillLoad.set(skill, units.length);
+      }
       units.push({
         role: message.role,
         tokens: partsTokens(message.role, slice),
@@ -462,6 +496,9 @@ export function trimTailSteps(
       });
     });
   });
+  for (const u of newestSkillLoad.values()) {
+    units[u] = { ...units[u], stubbedTokens: units[u].tokens, droppable: false };
+  }
 
   const actions = planOldestFirstTrim(units, excess);
   if (actions.every((a) => a === 'keep')) return tail;

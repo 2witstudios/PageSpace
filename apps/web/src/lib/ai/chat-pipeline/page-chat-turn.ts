@@ -2075,6 +2075,65 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
           // disconnect) or ends mid-tool without the finish tool, transparently
           // re-drive the loop under one message envelope. The loop lives inside
           // execute(), so onFinish still fires exactly once below.
+          // Built once per turn, not per streamText call: a recovered run (CHAT-7) is a second
+          // call, and tools that move the agent's focus (create_page) mutate currentWorkingPage
+          // in place — a fresh object per call would reset it to the turn-start page.
+          const toolExecutionContext = {
+            userId,
+            accessActor: turnActor,
+            timezone: userTimezone,
+            // POL-8: the tools are judged by the model this turn resolved, not the raw selection.
+            ...toolModelContext(providerResult),
+            conversationId,
+            // Same normalized location the model prompt was built from, so
+            // the two can never disagree about which workspace is in view.
+            locationContext: turnLocation ? {
+              currentPage: turnLocation.currentPage ?? undefined,
+              currentDrive: turnLocation.currentDrive ?? undefined,
+              breadcrumbs: turnLocation.breadcrumbs,
+            } : undefined,
+            // Turn-start snapshot of the agent's working page — tools that
+            // shift focus (e.g. create_page) mutate this in place so later
+            // tool calls in the same turn track the agent's own actions
+            // rather than staying pinned to the turn-start snapshot. Derived
+            // from the same turnLocation as everything else above, so there
+            // is exactly one answer to "where is the user" in this route.
+            currentWorkingPage: turnLocation?.currentPage ? {
+              id: turnLocation.currentPage.id,
+              title: turnLocation.currentPage.title,
+              type: turnLocation.currentPage.type,
+            } : undefined,
+            modelCapabilities: modelCapabilitiesForTools,
+            isAdmin: isAdminUser,
+            subscriptionTier: personalTurnTiers(user?.subscriptionTier).capability,
+            imageGenerationModel: user?.imageGenerationModel ?? DEFAULT_IMAGE_MODEL,
+            chatSource: {
+              type: 'page' as const,
+              agentPageId: chatId,
+              agentTitle: page.title,
+            },
+            enabledTools: agentEnabledTools ?? null,
+            authSessionId: authSessionIdOf(authResult),
+            // Bind tool execution to the MCP token's drive scope and RBAC role
+            // so a scoped token cannot reach drives outside its scope — or
+            // exceed its own membership role — via the agent's broader ACL.
+            mcpAllowedDriveIds: getAllowedDriveIds(authResult),
+            // Also carried across an agent-dispatch hop: a worker turn
+            // arrives under service auth, whose `originatingMcpTokenId` is
+            // the token that started the chain. Dropping it there would drop
+            // the app-member RBAC ceiling `actor-permissions` applies on top
+            // of the drive scope — the scope alone does not imply the role.
+            mcpTokenId: isMCPAuthResult(authResult)
+              ? authResult.tokenId
+              : isServiceAuthResult(authResult)
+                ? authResult.originatingMcpTokenId
+                : undefined,
+            // How deep in an agent-dispatch chain this turn already runs —
+            // 0 for a direct user request, N for a worker turn dispatched
+            // by spawn_session/send_session (the X-Agent-Dispatch-Depth
+            // header parsed above). The session tools' depth cap reads it.
+            agentCallDepth: agentDispatchDepth,
+          };
           const runResult = await runAgentWithRetry({
             writer,
             // Combined with the credit gate's controller (not just the plain abort registry
@@ -2126,62 +2185,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
               onStepFinish: onStepFinishForCredits
                 ? async ({ usage }) => { onStepFinishForCredits(usage); }
                 : undefined,
-              experimental_context: {
-                userId,
-                accessActor: turnActor,
-                timezone: userTimezone,
-                // POL-8: the tools are judged by the model this turn resolved, not the raw selection.
-                ...toolModelContext(providerResult),
-                conversationId,
-                // Same normalized location the model prompt was built from, so
-                // the two can never disagree about which workspace is in view.
-                locationContext: turnLocation ? {
-                  currentPage: turnLocation.currentPage ?? undefined,
-                  currentDrive: turnLocation.currentDrive ?? undefined,
-                  breadcrumbs: turnLocation.breadcrumbs,
-                } : undefined,
-                // Turn-start snapshot of the agent's working page — tools that
-                // shift focus (e.g. create_page) mutate this in place so later
-                // tool calls in the same turn track the agent's own actions
-                // rather than staying pinned to the turn-start snapshot. Derived
-                // from the same turnLocation as everything else above, so there
-                // is exactly one answer to "where is the user" in this route.
-                currentWorkingPage: turnLocation?.currentPage ? {
-                  id: turnLocation.currentPage.id,
-                  title: turnLocation.currentPage.title,
-                  type: turnLocation.currentPage.type,
-                } : undefined,
-                modelCapabilities: modelCapabilitiesForTools,
-                isAdmin: isAdminUser,
-                subscriptionTier: personalTurnTiers(user?.subscriptionTier).capability,
-                imageGenerationModel: user?.imageGenerationModel ?? DEFAULT_IMAGE_MODEL,
-                chatSource: {
-                  type: 'page' as const,
-                  agentPageId: chatId,
-                  agentTitle: page.title,
-                },
-                enabledTools: agentEnabledTools ?? null,
-                authSessionId: authSessionIdOf(authResult),
-                // Bind tool execution to the MCP token's drive scope and RBAC role
-                // so a scoped token cannot reach drives outside its scope — or
-                // exceed its own membership role — via the agent's broader ACL.
-                mcpAllowedDriveIds: getAllowedDriveIds(authResult),
-                // Also carried across an agent-dispatch hop: a worker turn
-                // arrives under service auth, whose `originatingMcpTokenId` is
-                // the token that started the chain. Dropping it there would drop
-                // the app-member RBAC ceiling `actor-permissions` applies on top
-                // of the drive scope — the scope alone does not imply the role.
-                mcpTokenId: isMCPAuthResult(authResult)
-                  ? authResult.tokenId
-                  : isServiceAuthResult(authResult)
-                    ? authResult.originatingMcpTokenId
-                    : undefined,
-                // How deep in an agent-dispatch chain this turn already runs —
-                // 0 for a direct user request, N for a worker turn dispatched
-                // by spawn_session/send_session (the X-Agent-Dispatch-Depth
-                // header parsed above). The session tools' depth cap reads it.
-                agentCallDepth: agentDispatchDepth,
-              }, // Pass userId, timezone, AI context, location context, model capabilities, and chat source to tools
+              experimental_context: toolExecutionContext,
               maxRetries: 20, // Increase from default 2 to 20 for better handling of rate limits
               onAbort: () => {
                 loggers.ai.info('AI Chat API: Stream aborted by user', {
