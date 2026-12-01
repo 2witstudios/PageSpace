@@ -3,7 +3,7 @@ import React from 'react';
 import { TASK_TOOL_NAMES } from '../useAggregatedTasks';
 import { ASK_USER_TOOL_NAME } from '@/retained/lib/ai/tools/ask-user-tools';
 import { RichContentRenderer } from './RichContentRenderer';
-import { RichDiffRenderer } from './RichDiffRenderer';
+import { RichDiffRenderer, isCompactLineDiff } from './RichDiffRenderer';
 import { PageTreeRenderer, type TreeItem } from './PageTreeRenderer';
 import { DriveListRenderer } from './DriveListRenderer';
 import { ActionResultRenderer } from './ActionResultRenderer';
@@ -235,6 +235,27 @@ export const SPECIAL_HANDLED_TOOLS: Set<string> = new Set<string>([
 export const CLI_TOOL_NAMES = ['read', 'write', 'edit', 'bash', 'find', 'grep', 'ls'] as const;
 export const CLI_TOOL_SET = new Set<string>(CLI_TOOL_NAMES);
 
+/**
+ * The diff card for a page edit (replace_lines, insert_content, copy_content),
+ * or null when the result carries nothing to diff. New results carry a compact
+ * capped `diff` computed when the tool ran (CHAT-5); rows stored before that
+ * carry the full `oldContent`/`newContent`, and still render.
+ */
+function renderPageEditDiff(parsedOutput: Record<string, unknown>, changeSummary: unknown): React.ReactElement | null {
+  const shared = {
+    title: (parsedOutput.title as string | undefined) || 'Document',
+    pageId: parsedOutput.pageId as string | undefined,
+    changeSummary: typeof changeSummary === 'string' ? changeSummary : undefined,
+  };
+  if (isCompactLineDiff(parsedOutput.diff)) {
+    return <RichDiffRenderer {...shared} diff={parsedOutput.diff} />;
+  }
+  if (typeof parsedOutput.oldContent === 'string' && typeof parsedOutput.newContent === 'string') {
+    return <RichDiffRenderer {...shared} oldContent={parsedOutput.oldContent} newContent={parsedOutput.newContent} />;
+  }
+  return null;
+}
+
 export const toolRenderers: Record<string, ToolRenderer> = {
   // === DRIVE TOOLS ===
   list_drives: ({ parsedOutput }) => {
@@ -420,17 +441,8 @@ export const toolRenderers: Record<string, ToolRenderer> = {
     // anchor is a no-op the agent can act on, not a fault). Nothing was written
     // in that case, so it must not render as a completed update.
     const copied = parsedOutput.success !== false && parsedOutput.inserted !== false;
-    if (copied && typeof parsedOutput.oldContent === 'string' && typeof parsedOutput.newContent === 'string') {
-      return (
-        <RichDiffRenderer
-          title={(parsedOutput.title as string | undefined) || 'Document'}
-          oldContent={parsedOutput.oldContent}
-          newContent={parsedOutput.newContent}
-          pageId={parsedOutput.pageId as string | undefined}
-          changeSummary={parsedOutput.message as string | undefined}
-        />
-      );
-    }
+    const diffCard = copied ? renderPageEditDiff(parsedOutput, parsedOutput.message) : null;
+    if (diffCard) return diffCard;
     return (
       <ActionResultRenderer
         actionType="update"
@@ -444,17 +456,8 @@ export const toolRenderers: Record<string, ToolRenderer> = {
   },
 
   insert_content: ({ parsedOutput }) => {
-    if (parsedOutput.success && typeof parsedOutput.oldContent === 'string' && typeof parsedOutput.newContent === 'string') {
-      return (
-        <RichDiffRenderer
-          title={(parsedOutput.title as string | undefined) || 'Document'}
-          oldContent={parsedOutput.oldContent}
-          newContent={parsedOutput.newContent}
-          pageId={parsedOutput.pageId as string | undefined}
-          changeSummary={parsedOutput.message as string | undefined}
-        />
-      );
-    }
+    const diffCard = parsedOutput.success ? renderPageEditDiff(parsedOutput, parsedOutput.message) : null;
+    if (diffCard) return diffCard;
     return (
       <ActionResultRenderer
         actionType="update"
@@ -468,17 +471,11 @@ export const toolRenderers: Record<string, ToolRenderer> = {
   },
 
   replace_lines: ({ parsedOutput }) => {
-    if (parsedOutput.success && parsedOutput.oldContent && parsedOutput.newContent) {
-      return (
-        <RichDiffRenderer
-          title={(parsedOutput.title as string | undefined) || 'Document'}
-          oldContent={parsedOutput.oldContent as string}
-          newContent={parsedOutput.newContent as string}
-          pageId={parsedOutput.pageId as string | undefined}
-          changeSummary={parsedOutput.summary as string | undefined}
-        />
-      );
-    }
+    // A stored row with an empty oldContent or newContent never drew a diff
+    // here; it falls through to the cards below, as it always did.
+    const diffable = parsedOutput.diff || (parsedOutput.oldContent && parsedOutput.newContent);
+    const diffCard = parsedOutput.success && diffable ? renderPageEditDiff(parsedOutput, parsedOutput.summary) : null;
+    if (diffCard) return diffCard;
     if (parsedOutput.success && parsedOutput.newContent) {
       return (
         <RichContentRenderer

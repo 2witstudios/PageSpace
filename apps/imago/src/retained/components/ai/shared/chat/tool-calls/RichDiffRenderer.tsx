@@ -6,6 +6,57 @@ import { FileEdit, ExternalLink, Plus, Minus, MoreHorizontal } from 'lucide-reac
 import { cn } from '@/retained/lib/utils';
 import { stripLineNumbers, markdownToHtml, sanitizeHtmlAllowlist, DIFF_STYLES } from './content-utils';
 
+/**
+ * The compact capped diff a page-edit tool result stores (replace_lines,
+ * insert_content, copy_content — CHAT-5), as the server builds it in
+ * apps/web/src/lib/editor/compact-line-diff.ts. Mirrored here because the
+ * retained tree does not import from apps/web; the server's shape is the
+ * contract, and `isCompactLineDiff` checks it before anything is drawn.
+ */
+export interface CompactLineDiff {
+  oldStart: number;
+  newStart: number;
+  /** Unchanged lines above the hunk that are not shown. */
+  unchangedBefore: number;
+  before: string[];
+  /** Removed lines shown (the leading ones, capped). */
+  removed: string[];
+  /** Added lines shown (the leading ones, capped). */
+  added: string[];
+  after: string[];
+  /** Unchanged lines below the hunk that are not shown. */
+  unchangedAfter: number;
+  removedCount: number;
+  addedCount: number;
+  oldLineCount: number;
+  newLineCount: number;
+}
+
+const isStringArray = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every((item) => typeof item === 'string');
+
+const isCount = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0;
+
+/** Whether a stored tool-result field is a CompactLineDiff (renderers read untyped JSON). */
+export function isCompactLineDiff(value: unknown): value is CompactLineDiff {
+  if (value === null || typeof value !== 'object') return false;
+  const diff = value as Record<string, unknown>;
+  return (
+    isStringArray(diff.before) &&
+    isStringArray(diff.removed) &&
+    isStringArray(diff.added) &&
+    isStringArray(diff.after) &&
+    isCount(diff.oldStart) &&
+    isCount(diff.newStart) &&
+    isCount(diff.unchangedBefore) &&
+    isCount(diff.unchangedAfter) &&
+    isCount(diff.removedCount) &&
+    isCount(diff.addedCount) &&
+    isCount(diff.oldLineCount) &&
+    isCount(diff.newLineCount)
+  );
+}
+
 interface LineDiff {
   type: 'add' | 'remove' | 'unchanged';
   oldLineNum?: number;
@@ -14,18 +65,25 @@ interface LineDiff {
 }
 
 interface ContextualRegion {
-  type: 'hunk' | 'collapsed';
+  type: 'hunk' | 'collapsed' | 'omitted';
   lines?: LineDiff[];
   skippedCount?: number;
+  /** For 'omitted': which side's lines were capped away at tool time. */
+  side?: 'removed' | 'added';
 }
 
-interface RichDiffRendererProps {
+/**
+ * What to diff: a compact capped diff computed when the tool ran (what
+ * page-write results store now — CHAT-5), or the full before/after documents
+ * that rows written before it carry.
+ */
+type DiffSource =
+  | { diff: CompactLineDiff; oldContent?: never; newContent?: never }
+  | { diff?: never; oldContent: string; newContent: string };
+
+type RichDiffRendererProps = DiffSource & {
   /** Page title for display */
   title: string;
-  /** Original content before changes */
-  oldContent: string;
-  /** New content after changes */
-  newContent: string;
   /** Page ID for navigation (optional) */
   pageId?: string;
   /** Summary of changes (e.g., "3 lines replaced") */
@@ -36,7 +94,7 @@ interface RichDiffRendererProps {
   className?: string;
   /** Number of context lines to show around changes (default: 3) */
   contextLines?: number;
-}
+};
 
 // Maximum lines for LCS matrix to prevent UI freezing
 const MAX_DIFF_LINES = 2000;
@@ -46,9 +104,10 @@ const MAX_DIFF_LINES = 2000;
  * Returns array of LineDiff with line numbers and change types
  */
 function computeLineDiff(oldText: string, newText: string): LineDiff[] {
-  const oldLines = oldText.split('\n');
-  const newLines = newText.split('\n');
+  return computeLinesDiff(oldText.split('\n'), newText.split('\n'));
+}
 
+function computeLinesDiff(oldLines: string[], newLines: string[]): LineDiff[] {
   const m = oldLines.length;
   const n = newLines.length;
 
@@ -182,6 +241,32 @@ function extractContextualRegions(
 }
 
 /**
+ * Regions for a compact diff. Its single hunk is the context above, an LCS of
+ * the shown removed/added lines (so lines they share still read as unchanged),
+ * and the context below; unchanged lines outside the hunk collapse, and lines
+ * capped away at tool time are counted, not drawn.
+ */
+function regionsFromCompactDiff(diff: CompactLineDiff): ContextualRegion[] {
+  const regions: ContextualRegion[] = [];
+  if (diff.unchangedBefore > 0) regions.push({ type: 'collapsed', skippedCount: diff.unchangedBefore });
+
+  const unchanged = (content: string): LineDiff => ({ type: 'unchanged', content });
+  regions.push({
+    type: 'hunk',
+    lines: [...diff.before.map(unchanged), ...computeLinesDiff(diff.removed, diff.added)],
+  });
+
+  const omittedRemoved = diff.removedCount - diff.removed.length;
+  const omittedAdded = diff.addedCount - diff.added.length;
+  if (omittedRemoved > 0) regions.push({ type: 'omitted', side: 'removed', skippedCount: omittedRemoved });
+  if (omittedAdded > 0) regions.push({ type: 'omitted', side: 'added', skippedCount: omittedAdded });
+
+  if (diff.after.length > 0) regions.push({ type: 'hunk', lines: diff.after.map(unchanged) });
+  if (diff.unchangedAfter > 0) regions.push({ type: 'collapsed', skippedCount: diff.unchangedAfter });
+  return regions;
+}
+
+/**
  * RichDiffRenderer - Shows beautiful visual diffs of content changes
  *
  * Features:
@@ -193,6 +278,7 @@ function extractContextualRegions(
  */
 export const RichDiffRenderer: React.FC<RichDiffRendererProps> = memo(function RichDiffRenderer({
   title,
+  diff,
   oldContent,
   newContent,
   pageId,
@@ -205,6 +291,13 @@ export const RichDiffRenderer: React.FC<RichDiffRendererProps> = memo(function R
 
   // Process and compute contextual diff
   const { regions, stats } = useMemo(() => {
+    if (diff) {
+      return {
+        regions: regionsFromCompactDiff(diff),
+        stats: { additions: diff.addedCount, deletions: diff.removedCount },
+      };
+    }
+
     // Strip line numbers if present
     const cleanOld = stripLineNumbers(oldContent || '');
     const cleanNew = stripLineNumbers(newContent || '');
@@ -227,7 +320,7 @@ export const RichDiffRenderer: React.FC<RichDiffRendererProps> = memo(function R
       regions: contextualRegions,
       stats: { additions, deletions }
     };
-  }, [oldContent, newContent, contextLines]);
+  }, [diff, oldContent, newContent, contextLines]);
 
   const handleNavigate = () => {
     if (pageId) {
@@ -243,6 +336,20 @@ export const RichDiffRenderer: React.FC<RichDiffRendererProps> = memo(function R
     >
       <MoreHorizontal className="h-3 w-3" />
       <span>{skippedCount} unchanged {skippedCount === 1 ? 'line' : 'lines'}</span>
+    </div>
+  );
+
+  // Render a count of changed lines capped away when the tool ran.
+  const renderOmitted = (skippedCount: number, side: 'removed' | 'added', key: string) => (
+    <div
+      key={key}
+      className={cn(
+        'flex items-center gap-2 py-1.5 px-3 text-xs border-y border-dashed border-muted',
+        side === 'added' ? 'text-green-700 dark:text-green-400' : 'text-red-700 dark:text-red-400'
+      )}
+    >
+      <MoreHorizontal className="h-3 w-3" />
+      <span>{skippedCount} more {side} {skippedCount === 1 ? 'line' : 'lines'} not shown</span>
     </div>
   );
 
@@ -352,6 +459,9 @@ export const RichDiffRenderer: React.FC<RichDiffRendererProps> = memo(function R
           {regions.map((region, idx) => {
             if (region.type === 'collapsed' && region.skippedCount) {
               return renderCollapsed(region.skippedCount, `collapsed-${idx}`);
+            }
+            if (region.type === 'omitted' && region.skippedCount && region.side) {
+              return renderOmitted(region.skippedCount, region.side, `omitted-${idx}`);
             }
             if (region.type === 'hunk' && region.lines) {
               return (
