@@ -27,6 +27,7 @@ export * from './schema/push-notifications';
 export * from './schema/integrations';
 export * from './schema/personalization';
 export * from './schema/automation-preferences';
+export * from './schema/agent-messages';
 export * from './schema/calendar';
 export * from './schema/calendar-triggers';
 export * from './schema/workflows';
@@ -109,6 +110,7 @@ import * as pushNotifications from './schema/push-notifications';
 import * as integrations from './schema/integrations';
 import * as personalization from './schema/personalization';
 import * as automationPreferences from './schema/automation-preferences';
+import * as agentMessages from './schema/agent-messages';
 import * as calendar from './schema/calendar';
 import * as calendarTriggers from './schema/calendar-triggers';
 import * as workflows from './schema/workflows';
@@ -192,6 +194,7 @@ export const schema = {
   ...integrations,
   ...personalization,
   ...automationPreferences,
+  ...agentMessages,
   ...calendar,
   ...calendarTriggers,
   ...workflows,
