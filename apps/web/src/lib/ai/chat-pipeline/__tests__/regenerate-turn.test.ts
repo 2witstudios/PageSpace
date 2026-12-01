@@ -14,7 +14,7 @@ const checkRegenerateTarget = vi.fn(async (): Promise<'ok' | 'user_message_not_f
   calls.push('check');
   return 'ok';
 });
-const stillStreaming = vi.fn(async (_ids: string[]): Promise<string[]> => {
+const streamingRepliesAfter = vi.fn(async (): Promise<string[]> => {
   calls.push('poll');
   return [];
 });
@@ -33,7 +33,7 @@ vi.mock('@/lib/repositories/message-repository', () => ({
   messageRepository: {
     supersedeRepliesForRegenerate: () => supersedeRepliesForRegenerate(),
     checkRegenerateTarget: () => checkRegenerateTarget(),
-    stillStreaming: (ids: string[]) => stillStreaming(ids),
+    streamingRepliesAfter: () => streamingRepliesAfter(),
     getMessageInConversation: vi.fn(),
   },
 }));
@@ -68,7 +68,7 @@ describe('supersedeForRegenerate (CHAT-3)', () => {
     const refusal = await supersedeForRegenerate(args);
 
     expect(refusal).toBeNull();
-    expect(calls).toEqual(['check', 'lock', 'takeover', 'supersede']);
+    expect(calls).toEqual(['check', 'lock', 'takeover', 'poll', 'supersede']);
   });
 
   // Review (ag-4jgzzk20, minor): a regenerate the transaction would refuse must not first abort
@@ -87,33 +87,30 @@ describe('supersedeForRegenerate (CHAT-3)', () => {
     expect(supersedeRepliesForRegenerate).not.toHaveBeenCalled();
   });
 
-  // Review (ag-4jgzzk20, minor): the takeover only SIGNALS a same-instance abort; the generation's
-  // own onFinish settles its row a moment later. Superseding before that skipped the still-
-  // 'streaming' row, which then settled 'interrupted' and active beside the new answer.
-  it('given a generation the takeover aborted, should wait for its row to settle before superseding', async () => {
-    takeOverConversationStreams.mockImplementationOnce(async () => {
-      calls.push('takeover');
-      return { aborted: ['m-live'], reconciled: [] };
-    });
-    stillStreaming
-      .mockImplementationOnce(async () => { calls.push('poll'); return ['m-live']; })
+  // Review (ag-4jgzzk20, minors): what blocks the supersede is a reply after the target still
+  // marked 'streaming' — however it stopped. The takeover only SIGNALS a same-instance abort, and
+  // a reply the user Stopped just before Retry is not even in the takeover's aborted list (the Stop
+  // already removed it from the registry). Either way its onFinish settles the row a moment later;
+  // superseding before that skipped it, and it settled 'interrupted' and active beside the new
+  // answer. So the wait polls the replies themselves, not the takeover's report.
+  it('given a reply still settling after a Stop the takeover never saw, should wait for it before superseding', async () => {
+    streamingRepliesAfter
+      .mockImplementationOnce(async () => { calls.push('poll'); return ['m-stopped']; })
       .mockImplementationOnce(async () => { calls.push('poll'); return []; });
 
     await supersedeForRegenerate(args, { settleTimeoutMs: 1_000, pollMs: 1 });
 
-    expect(stillStreaming).toHaveBeenCalledWith(['m-live']);
     expect(calls).toEqual(['check', 'lock', 'takeover', 'poll', 'poll', 'supersede']);
   });
 
-  it('given an aborted row that never settles, should stop waiting at the bound and supersede what it can', async () => {
-    takeOverConversationStreams.mockResolvedValueOnce({ aborted: ['m-stuck'], reconciled: [] });
-    stillStreaming.mockResolvedValue(['m-stuck']);
+  it('given a reply that never settles, should stop waiting at the bound and supersede what it can', async () => {
+    streamingRepliesAfter.mockImplementation(async () => { calls.push('poll'); return ['m-stuck']; });
 
     const refusal = await supersedeForRegenerate(args, { settleTimeoutMs: 20, pollMs: 5 });
 
     expect(refusal).toBeNull();
     expect(calls.at(-1)).toBe('supersede');
-    stillStreaming.mockResolvedValue([]);
+    streamingRepliesAfter.mockImplementation(async () => { calls.push('poll'); return []; });
   });
 });
 

@@ -307,12 +307,19 @@ describe('messageRepository.supersedeRepliesForRegenerate (CHAT-3)', () => {
     expect(await activeIds(thread.conversationId)).toEqual(thread.ids);
   });
 
-  it('stillStreaming names only the ids still in flight', async () => {
+  it('streamingRepliesAfter names the replies after the target still in flight, and nothing else', async () => {
     if (!dbAvailable) throw new Error('DATABASE_URL must point at a migrated Postgres');
-    const thread = await seedThread([{ role: 'user' }, { role: 'assistant', status: 'streaming' }, { role: 'assistant' }]);
-    const [, streaming, done] = thread.ids;
+    const thread = await seedThread([
+      { role: 'assistant', status: 'streaming' },
+      { role: 'user' },
+      { role: 'assistant', status: 'streaming' },
+      { role: 'assistant' },
+    ]);
+    const [before, u1, after] = thread.ids;
+    void before;
 
-    expect(await messageRepository.stillStreaming([streaming, done])).toEqual([streaming]);
-    expect(await messageRepository.stillStreaming([])).toEqual([]);
+    expect(
+      await messageRepository.streamingRepliesAfter({ conversationId: thread.conversationId, userMessageId: u1 }),
+    ).toEqual([after]);
   });
 });

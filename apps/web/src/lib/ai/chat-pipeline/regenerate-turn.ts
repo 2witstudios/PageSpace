@@ -60,11 +60,13 @@ const targetRefusal = (outcome: 'user_message_not_found' | 'not_latest_user_mess
  *  2. Take the conversation over — the lock and takeover a generation start uses. It drives a row
  *     orphaned by a crash terminal itself, but for a generation THIS instance aborts it only
  *     signals the abort; that generation's own onFinish settles its row a moment later.
- *  3. Wait, bounded, for the aborted rows to leave 'streaming'. The supersede skips 'streaming'
- *     rows (a live writer owns them), so superseding before the settle left the stopped reply to
- *     settle 'interrupted' and active beside the new answer. A row still streaming at the bound
- *     belongs to a generation that would not stop; the turn's own generation start takes the
- *     conversation over again.
+ *  3. Wait, bounded, for the replies after the target to leave 'streaming'. The supersede skips
+ *     'streaming' rows (a live writer owns them), so superseding before the settle left a stopped
+ *     reply to settle 'interrupted' and active beside the new answer. The wait polls the replies
+ *     themselves, not the takeover's report: a reply the user Stopped just before Retry is already
+ *     out of the abort registry, so the takeover never lists it, yet it is still settling. A row
+ *     still streaming at the bound belongs to a generation that would not stop; the turn's own
+ *     generation start takes the conversation over again.
  *  4. The transaction — authoritative: it re-reads the target under the conversation lock.
  */
 export async function supersedeForRegenerate(
@@ -81,16 +83,15 @@ export async function supersedeForRegenerate(
     const target = await messageRepository.checkRegenerateTarget(args);
     if (target !== 'ok') return targetRefusal(target);
 
-    const { result: takeover } = await startGenerationExclusive({
+    await startGenerationExclusive({
       conversationId: args.conversationId,
       run: () => takeOverConversationStreams({ conversationId: args.conversationId, channelId }),
     });
     const deadline = Date.now() + settleTimeoutMs;
-    let settling = takeover.aborted;
-    while (settling.length > 0) {
-      settling = await messageRepository.stillStreaming(settling);
-      if (settling.length === 0 || Date.now() >= deadline) break;
+    let settling = await messageRepository.streamingRepliesAfter(args);
+    while (settling.length > 0 && Date.now() < deadline) {
       await new Promise((resolve) => setTimeout(resolve, pollMs));
+      settling = await messageRepository.streamingRepliesAfter(args);
     }
 
     const superseded = await messageRepository.supersedeRepliesForRegenerate(args);

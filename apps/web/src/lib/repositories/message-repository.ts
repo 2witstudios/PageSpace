@@ -47,7 +47,7 @@
 import { ContentBlockedError } from '@pagespace/lib/content-safety/policy';
 import type { UIMessage } from 'ai';
 import { db } from '@pagespace/db/db';
-import { eq, and, ne, lt, gte, asc, desc, sql, inArray } from '@pagespace/db/operators';
+import { eq, and, ne, lt, gte, asc, desc, sql } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
 import { userProfiles } from '@pagespace/db/schema/members';
 import { authorDisplayName, messageAuthorsById } from './message-authors';
@@ -668,7 +668,7 @@ const rowsAfterMessage = (messageId: string) => sql`(${messages.createdAt}, ${me
  * message there, and the active rows after it. One read shared by the read-only pre-check and the
  * locked transaction, so the two cannot disagree.
  */
-async function readRegenerateTarget(
+async function resolveRegenerateTarget(
   executor: DbExecutor,
   args: { conversationId: string; userMessageId: string },
 ): Promise<
@@ -1366,7 +1366,7 @@ export const messageRepository = {
       // explicitly deactivated one is history-deleted.
       if (conversation && !conversation.isActive) throw new ConversationHistoryDeletedError();
 
-      const target = await readRegenerateTarget(tx, args);
+      const target = await resolveRegenerateTarget(tx, args);
       if (target.outcome !== 'ok') return target;
       const { later } = target;
 
@@ -1416,17 +1416,18 @@ export const messageRepository = {
     conversationId: string;
     userMessageId: string;
   }): Promise<'ok' | 'user_message_not_found' | 'not_latest_user_message'> {
-    return (await readRegenerateTarget(db, args)).outcome;
+    return (await resolveRegenerateTarget(db, args)).outcome;
   },
 
-  /** The given message ids whose rows are still `'streaming'` — a settle in progress. */
-  async stillStreaming(messageIds: string[]): Promise<string[]> {
-    if (messageIds.length === 0) return [];
-    const rows = await db
-      .select({ id: messages.id })
-      .from(messages)
-      .where(and(inArray(messages.id, messageIds), eq(messages.status, 'streaming')));
-    return rows.map((row) => row.id);
+  /**
+   * The replies after the regenerate target that are still `'streaming'` — exactly the rows the
+   * supersede must skip (a live writer owns them), whatever is stopping them: the regenerate's own
+   * takeover, a Stop the user pressed just before Retry, or a takeover on another instance.
+   */
+  async streamingRepliesAfter(args: { conversationId: string; userMessageId: string }): Promise<string[]> {
+    const target = await resolveRegenerateTarget(db, args);
+    if (target.outcome !== 'ok') return [];
+    return target.later.filter((row) => row.role === 'assistant' && row.status === 'streaming').map((row) => row.id);
   },
 
   /**
