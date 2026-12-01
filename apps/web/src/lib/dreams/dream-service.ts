@@ -39,7 +39,7 @@ import {
 import { isOnPrem } from '@pagespace/lib/deployment-mode';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { errorLogFields } from '@pagespace/lib/logging/error-cause';
-import { getAdvisoryLockPool } from '@pagespace/db/db';
+import { getDreamLockPool } from '@pagespace/db/db';
 import { throwIfLockLost, withAdvisoryLock } from '@pagespace/db/advisory-lock';
 import { AIMonitoring, discardUsageOutcome } from '@pagespace/lib/monitoring/ai-monitoring';
 import { canUserEditPage } from '@pagespace/lib/permissions/permissions';
@@ -273,9 +273,9 @@ export async function runDream(
   }
 
   // One dream per agent, and only while its run is alive: the run holds the agent's session advisory lock for its
-  // whole life, on a dedicated connection. A busy lock is a live dream; a free one means any `running` row left
+  // whole life, on a connection from the dream-lock pool (never the shared advisory-lock pool chat sends use). A busy lock is a live dream; a free one means any `running` row left
   // behind died with its connection, so it is failed at once instead of after a guessed timeout.
-  const locked = await withAdvisoryLock(getAdvisoryLockPool(), `agent-dream:${agent.id}`, (lock) => dreamUnderLock(agent, input, deps, lock));
+  const locked = await withAdvisoryLock(getDreamLockPool(), `agent-dream:${agent.id}`, (lock) => dreamUnderLock(agent, input, deps, lock));
   if (locked.outcome === 'lock_busy') return { status: 'skipped', dreamId: null, code: 'already_dreaming', message: SKIP_MESSAGES.already_dreaming };
   if (locked.outcome === 'connection_error') {
     loggers.api.warn('Dream not started: the dream lock could not be taken', { agentPageId: agent.id, ...errorLogFields(locked.error) });

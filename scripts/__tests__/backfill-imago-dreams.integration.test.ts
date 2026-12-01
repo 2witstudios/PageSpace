@@ -175,6 +175,14 @@ describe('backfill-imago-dreams', () => {
       expect(await toolsOf(pageId)).not.toContain('watch');
     });
 
+    it('leaves a trashed Imago out: it is not counted and does not keep the run from finishing clean', async () => {
+      const trashed = await seedPreToolsImago('u_tools_trashed');
+      await db.execute(sql`UPDATE pages SET "isTrashed" = true WHERE id = ${trashed}`);
+
+      const summary = await runBackfill();
+      expect(summary).toMatchObject({ toolsUsersScanned: 0, toolsPagesUpdated: 0, toolsRemaining: 0 });
+    });
+
     it('stamps, without touching, a page that already has the tools or is unrestricted', async () => {
       const complete = await seedPreToolsImago('u_tools_complete', registry);
       const unrestricted = await seedPreToolsImago('u_tools_null', null);

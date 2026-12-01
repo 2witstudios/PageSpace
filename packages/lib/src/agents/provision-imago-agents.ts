@@ -468,11 +468,6 @@ class PageCreator {
   }
 
   /**
-   * Set `userScopedAccess` on a live agent page, the way the page service's
-   * mutation path does (revision + 1, state hash, an `update` activity entry).
-   * Returns whether the page changed.
-   */
-  /**
    * Append `tools` the page's stored `enabledTools` lacks, the way the page service's mutation path does. Returns
    * whether the page changed: not for an unrestricted page (null) or one that already has them all.
    */
@@ -486,6 +481,11 @@ class PageCreator {
     return true;
   }
 
+  /**
+   * Set `userScopedAccess` on a live agent page, the way the page service's
+   * mutation path does (revision + 1, state hash, an `update` activity entry).
+   * Returns whether the page changed.
+   */
   async setUserScopedAccess(pageId: string, userScopedAccess: boolean): Promise<boolean> {
     const [page] = await this.tx.select().from(pages).where(eq(pages.id, pageId)).limit(1);
     if (!page || page.userScopedAccess === userScopedAccess) return false;

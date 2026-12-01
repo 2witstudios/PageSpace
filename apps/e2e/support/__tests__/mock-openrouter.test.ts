@@ -350,5 +350,5 @@ it('answers a non-streaming request with the scripted tool call, and records the
   expect(json.choices[0].message.tool_calls?.[0].function.name).toBe('notify_user');
 
   const calls = (await (await fetch(`${base}/__calls`)).json()) as { requests: { tools: string[] }[] };
-  expect(calls.requests.at(-1)?.tools).toEqual(['notify_user', 'read_page']);
+  expect(calls.requests[calls.requests.length - 1]?.tools).toEqual(['notify_user', 'read_page']);
 });

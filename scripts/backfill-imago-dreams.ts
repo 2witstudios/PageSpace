@@ -211,9 +211,11 @@ async function backfillTools(
   for (;;) {
     const remaining = limit === undefined ? batchSize : Math.min(batchSize, limit - summary.toolsUsersScanned);
     if (remaining <= 0) break;
+    // Live pages only, as the reconcile itself: a trashed Imago is recreated (and stamped) by the next sign-in.
     const batch = await db
       .selectDistinct({ userId: userBuiltinAgents.userId })
       .from(userBuiltinAgents)
+      .innerJoin(pages, and(eq(pages.id, userBuiltinAgents.pageId), eq(pages.isTrashed, false)))
       .where(and(gt(userBuiltinAgents.userId, cursor), usersBelowToolsVersion()))
       .orderBy(asc(userBuiltinAgents.userId))
       .limit(remaining);
@@ -240,6 +242,7 @@ async function backfillTools(
     const [counts] = await db
       .select({ remaining: sql<number>`count(DISTINCT ${userBuiltinAgents.userId})::int` })
       .from(userBuiltinAgents)
+      .innerJoin(pages, and(eq(pages.id, userBuiltinAgents.pageId), eq(pages.isTrashed, false)))
       .where(usersBelowToolsVersion());
     summary.toolsRemaining = Number(counts?.remaining ?? 0);
   }

@@ -40,7 +40,7 @@ type Call = { stream: boolean; tools: string[] };
 async function lastOfferedTools(request: import('@playwright/test').APIRequestContext): Promise<string[]> {
   const calls = (await (await request.get(`${mockOrigin}/__calls`)).json()) as { requests: Call[] };
   const withTools = calls.requests.filter((call) => call.tools.length > 0);
-  return withTools.at(-1)?.tools ?? [];
+  return withTools[withTools.length - 1]?.tools ?? [];
 }
 
 test('agents ask (the consult route) on an Imago with the pre-SLP allowlist: no wakeup or notify tools before the sign-in reconcile, all five after', async ({ request }) => {
