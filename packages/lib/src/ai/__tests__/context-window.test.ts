@@ -571,7 +571,7 @@ describe('capToolResultSize', () => {
     expect((toolPart?.result as string)).toContain('[truncated:');
   });
 
-  it('skips non-string result fields', () => {
+  it('passes through object results within the limit untouched', () => {
     const msg: CompactionMessage = {
       id: 'a1',
       role: 'assistant',
@@ -579,9 +579,68 @@ describe('capToolResultSize', () => {
         { type: 'tool-result', toolCallId: 'tc1', result: { nested: 'object' } },
       ],
     };
-    const result = capToolResultSize([msg], 10);
-    const part = result[0].parts?.find((p) => p.type === 'tool-result');
-    expect(part?.result).toEqual({ nested: 'object' }); // object untouched
+    const result = capToolResultSize([msg], 100);
+    expect(result[0]).toBe(msg);
+  });
+
+  it('caps object results over the limit, keeping their shape and marking them truncated', () => {
+    const msg: CompactionMessage = {
+      id: 'a1',
+      role: 'assistant',
+      parts: [
+        {
+          type: 'tool-result',
+          toolCallId: 'tc1',
+          result: { success: true, title: 'Doc', content: 'line\n'.repeat(5_000) },
+        },
+      ],
+    };
+    const result = capToolResultSize([msg], 1_000);
+    const capped = result[0].parts?.[0].result as Record<string, unknown>;
+    expect(JSON.stringify(capped).length).toBeLessThanOrEqual(1_000);
+    expect(capped.success).toBe(true);
+    expect(capped.title).toBe('Doc');
+    expect(capped.truncated).toBe(true);
+    expect(capped.content).toContain('[truncated:');
+  });
+
+  it('caps SDK UIMessage-format object outputs (read_page result in history)', () => {
+    const output = {
+      success: true,
+      pageId: 'p1',
+      title: 'Big doc',
+      type: 'DOCUMENT',
+      content: Array.from({ length: 4_000 }, (_, i) => `${i + 1}→paragraph ${i}`).join('\n'),
+    };
+    const msg: CompactionMessage = {
+      id: 'a1',
+      role: 'assistant',
+      parts: [{ type: 'tool-read_page', toolCallId: 'tc1', toolName: 'read_page', output }],
+    };
+    const result = capToolResultSize([msg]);
+    const capped = result[0].parts?.[0].output as Record<string, unknown>;
+    expect(JSON.stringify(capped).length).toBeLessThanOrEqual(8_000);
+    expect(capped.pageId).toBe('p1');
+    expect((capped.content as string).startsWith('1→paragraph 0')).toBe(true);
+    expect(capped.truncated).toBe(true);
+  });
+
+  it('leaves the media bytes of a visual read_page output intact', () => {
+    const output = {
+      success: true,
+      type: 'visual_content_delivered',
+      pageId: 'p1',
+      title: 'scan.png',
+      mimeType: 'image/jpeg',
+      imageBase64: 'A'.repeat(100_000),
+      message: 'Image delivered',
+    };
+    const msg: CompactionMessage = {
+      id: 'a1',
+      role: 'assistant',
+      parts: [{ type: 'tool-read_page', toolCallId: 'tc1', toolName: 'read_page', output }],
+    };
+    expect(capToolResultSize([msg])[0]).toBe(msg);
   });
 
   it('truncates SDK UIMessage-format tool outputs (type: tool-{name}, output field)', () => {

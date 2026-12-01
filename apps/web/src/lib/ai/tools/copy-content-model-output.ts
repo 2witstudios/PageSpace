@@ -4,15 +4,17 @@
  * package transitively — same reasoning as `read-page-vision-output.ts`.
  */
 import type { Tool } from 'ai';
+import { capMarkerForProjection, isCapMarkerKey } from './model-output-cap-marker';
 
 type ToolModelOutputFn = NonNullable<Tool['toModelOutput']>;
 type ToolResultOutput = Awaited<ReturnType<ToolModelOutputFn>>;
 
 /**
- * Keys carrying copied BYTES. Present in the persisted result (the diff
- * renderer needs them) and stripped before the result reaches the model.
+ * Keys carrying copied BYTES: the compact `diff` the renderer draws (CHAT-5),
+ * and the full `oldContent`/`newContent` that rows written before it stored.
+ * Stripped before the result reaches the model.
  */
-const BYTE_CARRYING_KEYS = ['oldContent', 'newContent'] as const;
+const BYTE_CARRYING_KEYS = ['diff', 'oldContent', 'newContent'] as const;
 
 /**
  * Strip the copied bytes out of a `copy_content` result before the model sees it.
@@ -23,8 +25,8 @@ const BYTE_CARRYING_KEYS = ['oldContent', 'newContent'] as const;
  * bytes to the input side of the ledger, and a large copy would be clipped by
  * the per-step result cap on its way through anyway.
  *
- * The bytes still ride on the PERSISTED result, because RichDiffRenderer needs
- * `oldContent`/`newContent` to draw the diff a human reviews. Only the
+ * A compact diff still rides on the PERSISTED result, because RichDiffRenderer
+ * draws the diff a human reviews from it. Only the
  * model-facing projection is reduced — to counts and identity, which is all an
  * agent needs to decide what to do next.
  *
@@ -40,8 +42,11 @@ export function toModelOutputForCopyContent(output: unknown): ToolResultOutput {
   const lean: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(output as Record<string, unknown>)) {
     if ((BYTE_CARRYING_KEYS as readonly string[]).includes(key)) continue;
+    if (isCapMarkerKey(key)) continue;
     lean[key] = value;
   }
+
+  Object.assign(lean, capMarkerForProjection(output as Record<string, unknown>, BYTE_CARRYING_KEYS));
 
   return { type: 'json', value: lean } as unknown as ToolResultOutput;
 }
