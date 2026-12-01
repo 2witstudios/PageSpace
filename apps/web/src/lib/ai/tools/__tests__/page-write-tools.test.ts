@@ -424,6 +424,21 @@ describe('page-write-tools', () => {
       expect(success.success).toBe(true);
       expect(success.linesReplaced).toBe(1);
 
+      // CHAT-5: the stored result carries a compact diff, not the whole
+      // document twice — the full text is re-fetchable from page versions.
+      expect(result).not.toHaveProperty('oldContent');
+      expect(result).not.toHaveProperty('newContent');
+      expect(result.diff).toMatchObject({
+        removed: ['Line 2'],
+        added: ['New Line 2'],
+        before: ['Line 1'],
+        after: ['Line 3'],
+        removedCount: 1,
+        addedCount: 1,
+        oldLineCount: 3,
+        newLineCount: 3,
+      });
+
       // Verify repository interactions with correct payloads
       expect(mockCanUserEditPage).toHaveBeenCalledWith(expect.objectContaining({ userId: 'user-123' }), 'page-1');
       expect(mockApplyPageMutation).toHaveBeenCalledWith(
@@ -2309,11 +2324,22 @@ describe('page-write-tools', () => {
       const result = await pageWriteTools.insert_content.execute!(
         { title: 'Doc', pageId: 'page-1', anchor: 'line two', content: 'inserted', position: 'after' },
         context
-      ) as { success: boolean; inserted: boolean; anchorLine: number };
+      ) as { success: boolean; inserted: boolean; anchorLine: number; diff?: unknown };
 
       expect(result.success).toBe(true);
       expect(result.inserted).toBe(true);
       expect(result.anchorLine).toBe(2);
+      // CHAT-5: a compact diff instead of the full before/after documents.
+      expect(result).not.toHaveProperty('oldContent');
+      expect(result).not.toHaveProperty('newContent');
+      expect(result.diff).toMatchObject({
+        before: ['line one', 'line two'],
+        removed: [],
+        added: ['inserted'],
+        after: ['line three'],
+        addedCount: 1,
+        removedCount: 0,
+      });
       expect(mockApplyPageMutation).toHaveBeenCalledWith(
         expect.objectContaining({
           pageId: 'page-1',
