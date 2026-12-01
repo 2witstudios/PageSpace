@@ -96,10 +96,9 @@ async function openSandbox(context: ToolExecutionContext) {
  *
  * No agent page at all means the Global Assistant or a workflow step, neither of
  * which applies the assembly-time filter either, so the answer is yes and the
- * `gate` remains the real authority. (The page-agent CONSULT route is the one
- * surface that applies the filter without setting `chatSource`; its file arms
- * are unreachable regardless, because its synthetic conversation id has no
- * session, so they fail `no_session` before touching a sandbox.)
+ * `gate` remains the real authority. (The page-agent CONSULT route sets
+ * `chatSource` to the consulted agent and binds its real conversation id
+ * (SLP-1.5), so it is judged by that agent's switch like a page chat.)
  */
 async function isSandboxEnabledForContext(context: ToolExecutionContext): Promise<boolean> {
   const actingAgentId =

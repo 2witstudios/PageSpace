@@ -2,6 +2,7 @@ import { describe, it } from 'vitest';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
 import { assert } from './riteway';
 import {
+  handleShellCloseRequest,
   handleShellReadRequest,
   handleShellSendRequest,
   MAX_SHELL_INPUT_BYTES,
@@ -1131,5 +1132,120 @@ describe('reauthorizeViewer failure handling', () => {
 
     expect(result.status).toBe(200);
     expect(session.lastViewerActor.userId).toBe('user-1');
+  });
+});
+
+describe('handleShellCloseRequest', () => {
+  const closeDeps = (sessions: Record<string, TerminalSession>, closed: TerminalSession[]) => ({
+    sessionMap: { getByKey: (key: string) => sessions[key] },
+    sessionKeyFor: (shellId: string) => `k:${shellId}`,
+    closeSession: (session: TerminalSession) => {
+      closed.push(session);
+    },
+  });
+
+  it('given a live terminal on a local environment, should end it', async () => {
+    const session = makeSession({ sandboxId: 'local-env:env-1' });
+    const closed: TerminalSession[] = [];
+    const result = await handleShellCloseRequest(closeDeps({ 'k:sh': session }, closed), JSON.stringify({ shellId: 'sh' }));
+    assert({
+      given: 'the shell of a live local terminal',
+      should: 'end that session and say so',
+      actual: { status: result.status, body: result.body, closed: closed.length === 1 && closed[0] === session },
+      expected: { status: 200, body: { success: true, closed: true }, closed: true },
+    });
+  });
+
+  it('given a live Sprite shell, should leave it to the web tier\'s exec kill', async () => {
+    const closed: TerminalSession[] = [];
+    const result = await handleShellCloseRequest(
+      closeDeps({ 'k:sh': makeSession({ sandboxId: 'sbx-1' }) }, closed),
+      JSON.stringify({ shellId: 'sh' }),
+    );
+    assert({
+      given: 'the shell of a live Sprite session',
+      should: 'close nothing',
+      actual: { body: result.body, closed: closed.length },
+      expected: { body: { success: true, closed: false }, closed: 0 },
+    });
+  });
+
+  it('given a shell with no live session, should answer closed: false', async () => {
+    const result = await handleShellCloseRequest(closeDeps({}, []), JSON.stringify({ shellId: 'sh' }));
+    assert({
+      given: 'a shell nobody has open',
+      should: 'answer that nothing was closed',
+      actual: result.body,
+      expected: { success: true, closed: false },
+    });
+  });
+
+  it('given a body without a shellId, should refuse with 400', async () => {
+    const result = await handleShellCloseRequest(closeDeps({}, []), JSON.stringify({}));
+    assert({
+      given: 'a body naming no shell',
+      should: 'refuse with 400',
+      actual: result.status,
+      expected: 400,
+    });
+  });
+});
+
+describe('a LOCAL-environment session on this bridge is its machine owner\'s alone ([D-6], Codex P1 on #3061)', () => {
+  function localSession(): { session: TerminalSession; written: string[] } {
+    const written: string[] = [];
+    const session = makeSession({
+      sandboxId: 'local-env:env-laptop',
+      command: { write: (data: string) => written.push(data) } as unknown as TerminalSession['command'],
+    });
+    appendScrollback(session, 'export AWS_SECRET_ACCESS_KEY=hunter2\r\n');
+    return { session, written };
+  }
+  const authorizing = (allowed: (userId: string) => boolean) => async ({ actor }: { actor: { userId: string } }) => allowed(actor.userId);
+
+  it('given a sender who is not the machine owner, should type nothing into the terminal', async () => {
+    const { session, written } = localSession();
+    const result = await handleShellSendRequest({ ...deps({ 'k:sh': session }), reauthorizeViewer: authorizing((id) => id === 'owner') }, sendBody({ userId: 'drive-mate' }));
+    assert({
+      given: 'a send on behalf of a drive member who is not the machine owner',
+      should: 'refuse it as local_owner_only and write nothing',
+      actual: { body: result.body, written },
+      expected: { body: { success: true, live: true, delivered: false, reason: 'local_owner_only' }, written: [] },
+    });
+  });
+
+  it('given a send naming no user at all, should type nothing (fails closed)', async () => {
+    const { session, written } = localSession();
+    const result = await handleShellSendRequest({ ...deps({ 'k:sh': session }), reauthorizeViewer: async () => true }, sendBody());
+    assert({
+      given: 'a send to a local session with no userId',
+      should: 'refuse it',
+      actual: { delivered: result.body.success && 'delivered' in result.body ? result.body.delivered : null, written },
+      expected: { delivered: false, written: [] },
+    });
+  });
+
+  it('given a read for someone who is not the machine owner, should report liveness but withhold the output', async () => {
+    const { session } = localSession();
+    const result = await handleShellReadRequest({ ...deps({ 'k:sh': session }), reauthorizeViewer: authorizing((id) => id === 'owner') }, readBody({ userId: 'drive-mate' }));
+    assert({
+      given: 'a read of a local terminal for a drive member',
+      should: 'say it is live and has output, but return none of it',
+      actual: result.body.success ? result.body.shells[0] : result.body,
+      expected: { shellId: 'sh', live: true, hasOutput: true, viewers: 0, output: '', reason: 'local_owner_only' },
+    });
+  });
+
+  it('given the machine owner, should read and write as for any other session', async () => {
+    const { session, written } = localSession();
+    const io = { ...deps({ 'k:sh': session }), reauthorizeViewer: authorizing((id) => id === 'owner') };
+    const sent = await handleShellSendRequest(io, sendBody({ userId: 'owner' }));
+    const read = await handleShellReadRequest(io, readBody({ userId: 'owner' }));
+    assert({
+      given: 'the machine owner',
+      should: 'deliver the input and return the output',
+      actual: { delivered: sent.body.success && 'delivered' in sent.body ? sent.body.delivered : null, written, output: read.body.success ? read.body.shells[0]?.output : null },
+      expected: { delivered: true, written: ['ls\n'], output: 'export AWS_SECRET_ACCESS_KEY=hunter2' },
+    });
   });
 });

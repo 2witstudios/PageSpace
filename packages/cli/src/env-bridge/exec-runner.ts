@@ -42,7 +42,7 @@
  *    `"`, `%` (expanded even inside quotes), `!` (delayed expansion), a line
  *    break — is REFUSED rather than escaped.
  */
-import { spawn as nodeSpawn } from 'node:child_process';
+import { execFileSync, spawn as nodeSpawn } from 'node:child_process';
 import { constants as osConstants } from 'node:os';
 import type { Readable } from 'node:stream';
 import type { NormalizedRequest } from './lib-core.js';
@@ -353,4 +353,29 @@ export function createNodeExecRunner(resolver: CommandResolverDeps): ExecRunner 
     killGroup: resolver.platform === 'win32' ? (pid) => killTree(pid) : (pid, signal) => process.kill(-pid, signal),
     resolver,
   });
+}
+
+/**
+ * Every process whose controlling terminal is `shellPid`'s (POSIX) — a local
+ * terminal's whole tree, including background jobs an interactive shell put in
+ * process groups of their own, which signalling the shell's group misses.
+ * Read with `ps` (no session-id listing is portable to macOS). Lives here
+ * because this is the daemon's one file allowed to start a process. A process
+ * that detached from the terminal on purpose (`setsid`, a daemonizing server)
+ * is not on it and is left alone. `[]` when the shell has no terminal or `ps`
+ * fails: the caller still signals the shell's group.
+ */
+export function terminalProcessIds(shellPid: number): number[] {
+  try {
+    const tty = execFileSync('ps', ['-o', 'tty=', '-p', String(shellPid)], { encoding: 'utf8', timeout: 2_000 }).trim();
+    if (tty === '' || tty === '?' || tty === '??') return [];
+    return execFileSync('ps', ['-A', '-o', 'pid=,tty='], { encoding: 'utf8', timeout: 2_000 })
+      .split('\n')
+      .map((line) => line.trim().split(/\s+/))
+      .filter(([pid, onTty]) => onTty === tty && pid !== undefined && /^\d+$/.test(pid))
+      .map(([pid]) => Number(pid))
+      .filter((pid) => pid !== process.pid);
+  } catch {
+    return [];
+  }
 }

@@ -84,9 +84,9 @@ describe('RequestCorrelator', () => {
     expect(grantCorrelatorTimeoutMs(frame)).toBe(DEFAULT_TIMEOUT_DEFAULTS.execTimeoutMs + DEFAULT_TIMEOUT_DEFAULTS.correlatorMarginMs);
   });
 
-  it('given a grant_pty_open, should report the channel as unbounded — no deadline is ever armed', async () => {
-    const frame: GrantFrame = { type: 'grant_pty_open', grant: {}, sig: '', cols: 80, rows: 24 };
-    expect(grantCorrelatorTimeoutMs(frame)).toBe('unbounded');
+  it('given a grant_pty_open, should bound only the OPEN handshake (the terminal channel is not correlated); an unbounded entry still arms no deadline', async () => {
+    const frame: GrantFrame = { type: 'grant_pty_open', grant: {}, sig: '', cols: 80, rows: 24, ephPub: 'RVBI' };
+    expect(grantCorrelatorTimeoutMs(frame)).toBe(DEFAULT_TIMEOUT_DEFAULTS.ptyOpenHandshakeMs + DEFAULT_TIMEOUT_DEFAULTS.correlatorMarginMs);
     const p = settled(correlator.open({ id: 'p1', group: 'env-1', timeoutMs: 'unbounded', send: () => {} }));
     await vi.advanceTimersByTimeAsync(365 * 24 * 60 * 60 * 1000);
     expect(p.state()).toBe('pending');

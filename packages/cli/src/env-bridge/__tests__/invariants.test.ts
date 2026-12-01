@@ -52,6 +52,17 @@ describe('daemon structural invariants', () => {
     expect(importers).toEqual(['env-bridge/exec-runner.ts']);
   });
 
+  it('the native PTY library (M2) is loaded in exactly ONE file: env-bridge/pty-runner.ts — the only other place a process starts', () => {
+    const importers = daemonFiles.filter((file) => /node-pty/.test(read(file).replace(/^\s*(\/\/|\*).*$/gm, ''))).map(name);
+    expect(importers).toEqual(['env-bridge/pty-runner.ts']);
+  });
+
+  it('the pty runner types its input as NormalizedRequest and nothing else', () => {
+    const source = read(join(HERE, 'pty-runner.ts'));
+    expect(source).toMatch(/start\(request: NormalizedRequest,/);
+    expect(source).not.toMatch(/GrantFrame|ExecutionRequest\b/);
+  });
+
   it('every decision is IMPORTED through env-bridge/lib-core.ts (the bundled seam over @pagespace/lib/env-bridge) — none is re-declared locally', () => {
     const core = read(LIB_CORE);
     for (const fn of DECISIONS) {
@@ -73,7 +84,7 @@ describe('daemon structural invariants', () => {
 
   it('the dispatcher never imports anything that performs I/O directly (no node:fs, node:child_process, ws, node:net)', () => {
     const source = read(join(HERE, 'dispatcher.ts'));
-    expect(source).not.toMatch(/from 'node:fs|from 'node:child_process|from 'ws'|from 'node:net|from 'node:http/);
+    expect(source).not.toMatch(/from 'node:fs|from 'node:child_process|from 'ws'|from 'node:net|from 'node:http|node-pty/);
   });
 
   it('the exec runner types its input as NormalizedRequest and nothing else', () => {

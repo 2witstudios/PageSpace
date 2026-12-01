@@ -14,9 +14,11 @@
  * when a hidden (0×0) container regains real size, which is exactly the
  * transition a tab switch produces.
  */
+import { useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { useSocket } from '@/hooks/useSocket';
 import XtermTerminal from './XtermTerminal';
+import LocalTerminalApproval, { type LocalTerminalApprovalState } from './LocalTerminalApproval';
 
 export interface ShellProps {
   /** The shell's display label, used to name the terminal region so multiple shells are distinguishable to a screen reader. */
@@ -31,6 +33,8 @@ export interface ShellProps {
 
 export default function Shell({ shellId, name, initialInput, onInitialInputSent, onReady, onError }: ShellProps) {
   const socket = useSocket();
+  // A terminal on the owner's own computer waiting for their approval (M2); null otherwise.
+  const [approval, setApproval] = useState<LocalTerminalApprovalState | null>(null);
 
   if (!socket) {
     return (
@@ -45,14 +49,21 @@ export default function Shell({ shellId, name, initialInput, onInitialInputSent,
   }
 
   return (
-    <XtermTerminal
-      socket={socket}
-      shellId={shellId}
-      initialInput={initialInput}
-      onInitialInputSent={onInitialInputSent}
-      onReady={onReady}
-      onError={onError}
-      ariaLabel={name ? `Shell ${name}` : undefined}
-    />
+    <div className="flex h-full min-h-0 flex-col">
+      {/* Keyed by the challenge: a new question must never inherit the passkey options fetched for the last one. */}
+      {approval && <LocalTerminalApproval key={`${approval.envId}:${approval.challengeId}`} approval={approval} />}
+      <div className="min-h-0 flex-1">
+        <XtermTerminal
+          socket={socket}
+          shellId={shellId}
+          initialInput={initialInput}
+          onInitialInputSent={onInitialInputSent}
+          onReady={onReady}
+          onError={onError}
+          onApproval={setApproval}
+          ariaLabel={name ? `Shell ${name}` : undefined}
+        />
+      </div>
+    </div>
   );
 }

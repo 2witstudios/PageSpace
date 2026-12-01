@@ -35,6 +35,15 @@ const AUTH_OPTIONS_WRITE = { allow: ['session'] as const, requireCSRF: true };
 
 const ROUTE = 'agent-workspaces/[workspaceId]/shells';
 
+/** What a person reads when a local environment refuses a shell — each names the fix. */
+const LOCAL_SHELL_REFUSAL_MESSAGES: Readonly<Record<string, string>> = {
+  flag_disabled: 'Local environments are not enabled on this PageSpace.',
+  code_exec_denied: 'Running code on your computer is not available on this plan or in this drive.',
+  bind_policy: 'Only the computer\'s owner can open terminals on it.',
+  revoked: 'This computer\'s enrollment was revoked — enroll it again to use it.',
+  substrate_unsupported: 'Terminals on your computer are not available here.',
+};
+
 type RouteContext = { params: Promise<{ workspaceId: string }> };
 
 export async function GET(request: Request, context: RouteContext) {
@@ -126,7 +135,18 @@ export async function POST(request: Request, context: RouteContext) {
   // A shell needs a sandbox to run in: cold sessions lazily acquire theirs
   // HERE, through the same one provisioning path every surface shares.
   const provisioned = await provisionSessionSandbox(row, actorFromAuth(auth));
-  if (!provisioned.ok) {
+  // A LOCAL environment (M2). Creating the shell ROW needs nothing from the machine — the terminal is opened
+  // later, through the web instance that holds its socket, which re-gates the person and reports the
+  // machine's state in the pane. So "not connected (to this instance)" does not refuse the row; every other
+  // local refusal is the person's to fix, and says so.
+  const localNotConnected = !provisioned.ok && provisioned.reason === 'local_refused' && provisioned.refusal === 'not_connected';
+  if (!provisioned.ok && provisioned.reason === 'local_refused' && !localNotConnected) {
+    return NextResponse.json(
+      { error: LOCAL_SHELL_REFUSAL_MESSAGES[provisioned.refusal ?? ''] ?? 'Terminals are not available on this environment right now', reason: 'local_refused', refusal: provisioned.refusal },
+      { status: 403 },
+    );
+  }
+  if (!provisioned.ok && !localNotConnected) {
     if (provisioned.reason === 'denied') {
       // A plan-limit refusal is not an access denial — separate response and
       // separate audit event (see quotaExceeded).

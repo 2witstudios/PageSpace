@@ -28,6 +28,7 @@
  */
 
 import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
+import { parseLocalEnvSandboxId } from '@pagespace/lib/services/sandbox/sandbox-host';
 import { resolveShellLaunchSpec } from '@pagespace/lib/services/agent-workspaces/shell-types';
 import type { AgentSessionAccessSubject } from '@pagespace/lib/agent-workspaces/decide-workspace-access';
 import type { ShellDTO } from '@pagespace/lib/agent-workspaces/shells-contract';
@@ -43,7 +44,8 @@ import type { ShellCheckAuthFn } from './shell-handler';
  * re-reads the row the decision was made over.
  */
 export type ShellSessionAccessResult =
-  | { allowed: true; session: AgentSessionAccessSubject }
+  /** `envId`: the environment the session is bound to, or null for a session that is its own machine. */
+  | { allowed: true; session: AgentSessionAccessSubject; envId: string | null }
   | { allowed: false; reason: string };
 
 export interface ShellCheckAuthDeps {
@@ -60,6 +62,17 @@ export interface ShellCheckAuthDeps {
   >;
   /** The ONE session access decision — `checkAgentSessionAccess` wired with real IO. DB-only, never wakes a Sprite. */
   checkSessionAccess: (input: { requester: AccessActor; workspaceId: string }) => Promise<ShellSessionAccessResult>;
+  /**
+   * [D-6] for a session bound to an environment: when that environment is a
+   * LOCAL one (the owner's own computer), only its owner may hold a terminal
+   * there — the same `gateLocalEnvForRequester` the web tier runs at bind and
+   * at every terminal open. Run in the ACCESS half, so a warm reattach and the
+   * 60s re-auth tick enforce it too: without it a drive member allowed to run
+   * code could attach to the owner's already-open terminal and type into their
+   * computer, because only a fresh open reaches the web gate. A cloud
+   * environment answers `ok` (its access is the session decision above).
+   */
+  gateLocalEnv: (input: { requester: AccessActor; envId: string }) => Promise<{ ok: true } | { ok: false; reason: string }>;
   /**
    * Who pays for this session's runtime, and which drive an audit row lands
    * under. Payer = the session's own DRIVE's payer (`resolveSessionPayer`),
@@ -129,6 +142,13 @@ export function buildShellCheckAuth(deps: ShellCheckAuthDeps): ShellCheckAuthFn 
     if (!access.allowed) {
       deps.logDenied(access.reason, { userId, shellId, workspaceId: shell.workspaceId });
       return { ok: false, reason: access.reason };
+    }
+    if (access.envId !== null) {
+      const local = await deps.gateLocalEnv({ requester: actor, envId: access.envId });
+      if (!local.ok) {
+        deps.logDenied(local.reason, { userId, shellId, workspaceId: shell.workspaceId, envId: access.envId });
+        return { ok: false, reason: local.reason };
+      }
     }
 
     // WAL-9: an org drive's session charges the org pool. Whether the pool can pay is the
@@ -206,6 +226,30 @@ export function buildShellCheckAuth(deps: ShellCheckAuthDeps): ShellCheckAuthFn 
           return { ok: false, reason: ensured.reason };
         }
 
+        const spec = resolveShellLaunchSpec(shell.agentType);
+
+        // A LOCAL environment (M2): the shell runs on the owner's own machine,
+        // reached through the web instance that holds its bridge socket — there
+        // is no Sprite to look up. Everything else here (the slot, the audit)
+        // is the same as for a cloud shell.
+        const localEnvId = parseLocalEnvSandboxId(ensured.sandboxId);
+        if (localEnvId !== null) {
+          deps.writeAudit({ userId, actorEmail, driveId, command: shell.command ?? spec.command });
+          return {
+            ok: true,
+            backend: 'local',
+            envId: localEnvId,
+            shellId: shell.shellId,
+            workspaceId: shell.workspaceId,
+            sandboxId: ensured.sandboxId,
+            cwd,
+            command: spec.command,
+            args: spec.args,
+            commandOverride: shell.command,
+            releaseSlot,
+          };
+        }
+
         let sprite: SpriteInstanceLike;
         try {
           sprite = await deps.getSprite(ensured.sandboxId);
@@ -214,8 +258,6 @@ export function buildShellCheckAuth(deps: ShellCheckAuthDeps): ShellCheckAuthFn 
           deps.logSandboxLookupFailed({ userId, sandboxId: ensured.sandboxId });
           return { ok: false, reason: 'provision_failed', sandboxId: ensured.sandboxId };
         }
-
-        const spec = resolveShellLaunchSpec(shell.agentType);
 
         deps.writeAudit({
           userId,
@@ -240,4 +282,21 @@ export function buildShellCheckAuth(deps: ShellCheckAuthDeps): ShellCheckAuthFn 
       },
     };
   };
+}
+
+/** A local-env gate refusal, in the vocabulary `connectFailureMessage` turns into a sentence the person can act on. */
+export function localShellRefusal(refusal: string): string {
+  switch (refusal) {
+    case 'bind_policy':
+      return 'local_owner_only';
+    case 'revoked':
+      return 'local_revoked';
+    case 'code_exec_denied':
+      return 'code_execution_denied';
+    case 'flag_disabled':
+    case 'no_server_ops':
+      return 'local_not_allowed';
+    default:
+      return 'local_refused';
+  }
 }

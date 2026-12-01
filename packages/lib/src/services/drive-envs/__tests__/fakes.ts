@@ -61,6 +61,7 @@ export function makeLocalRecord(over: Partial<DriveEnvLocalRecord> = {}): DriveE
     serverKeyId: null,
     capabilities: null,
     daemonEpoch: null,
+    holderInstanceId: null,
     // A MINTED row always carries the dialog's explicit policy (GA wave 1);
     // the column's deny-all default is the backstop for a row some path
     // forgot. Tests that want the backstop set `{ ops: [] }` explicitly.
@@ -228,10 +229,17 @@ export function makeDriveEnvStore(seed: DriveEnvRecord[] = [], now: () => Date =
       return true;
     },
 
-    async recordHello({ envId, capabilities, daemonEpoch, now: at }) {
+    async recordHello({ envId, capabilities, daemonEpoch, now: at, holderInstanceId = null }) {
       const sibling = local.get(envId);
       if (!sibling || sibling.enrolledAt === null || sibling.revokedAt !== null) return false;
-      local.set(envId, { ...sibling, capabilities, daemonEpoch, lastSeenAt: at, updatedAt: at });
+      local.set(envId, { ...sibling, capabilities, daemonEpoch, holderInstanceId, lastSeenAt: at, updatedAt: at });
+      return true;
+    },
+
+    async releaseHolder({ envId, holderInstanceId, now: at }) {
+      const sibling = local.get(envId);
+      if (!sibling || sibling.holderInstanceId !== holderInstanceId) return false;
+      local.set(envId, { ...sibling, holderInstanceId: null, updatedAt: at });
       return true;
     },
 
