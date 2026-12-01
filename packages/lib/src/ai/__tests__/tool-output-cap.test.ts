@@ -381,6 +381,29 @@ describe('capToolOutput', () => {
       expect((capToolOutput(output, 1_000) as typeof output).data).toContain('[truncated:');
     });
 
+    it('does not overflow the stack on a data URL with millions of header params', () => {
+      const output = { title: 't', content: `data:image/png${';a='.repeat(3_000_000)}base64,QQ==` };
+      let capped: unknown;
+      expect(() => {
+        capped = capToolOutput(output, 256 * 1024);
+      }).not.toThrow();
+      expect(size(capped)).toBeLessThanOrEqual(256 * 1024);
+    });
+
+    it('caps prose hidden in a data URL header parameter', () => {
+      const output = {
+        content: `data:text/plain;note=${'The quick brown fox jumps over the lazy dog. '.repeat(20_000)};base64,QQ==`,
+      };
+      const capped = capToolOutput(output, 256 * 1024) as typeof output;
+      expect(size(capped)).toBeLessThanOrEqual(256 * 1024);
+      expect(capped.content).toContain('[truncated:');
+    });
+
+    it('still treats a real data URL with header params as media', () => {
+      const output = { url: `data:image/png;charset=binary;name=scan.png;base64,${'QUJD'.repeat(50_000)}==` };
+      expect(capToolOutput(output, 200)).toBe(output);
+    });
+
     it('keeps media bytes out of the preview stub', () => {
       const output: Record<string, unknown> = { mimeType: 'image/png', imageBase64: base64 };
       for (let i = 0; i < 2_000; i++) output[`key_${i}`] = i;

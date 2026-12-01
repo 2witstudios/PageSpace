@@ -89,9 +89,15 @@ function isBinaryMediaType(value: unknown): boolean {
  */
 const BASE64_VALUE = /^[A-Za-z0-9+/_\-\r\n]*(?:=[\r\n]*){0,2}$/;
 
-/** A base64 data URL, header and whole body, in the same single pass. */
+/**
+ * A base64 data URL, header and whole body, in the same single pass. The
+ * header is BOUNDED — a short type, at most 16 short parameters with no
+ * whitespace — so neither can a run of parameters grow the regex engine's
+ * backtrack stack (a RangeError out of the cap), nor can prose ride along in a
+ * parameter value and pass as media.
+ */
 const BASE64_DATA_URL =
-  /^data:[a-z0-9.+-]+\/[a-z0-9.+-]+(?:;[a-z0-9.+-]+=[^;,]*)*;base64,[A-Za-z0-9+/_\-\r\n]*(?:=[\r\n]*){0,2}$/i;
+  /^data:[a-z0-9.+-]{1,127}\/[a-z0-9.+-]{1,127}(?:;[a-z0-9.+-]{1,127}=[^;,\s]{0,256}){0,16};base64,[A-Za-z0-9+/_\-\r\n]*(?:=[\r\n]*){0,2}$/i;
 
 /**
  * Decides which string leaves are media for ONE cap. The binary search
@@ -118,6 +124,9 @@ class MediaClassifier {
    */
   isMediaLeaf(holder: unknown, key: string, value: unknown): boolean {
     if (typeof value !== 'string') return false;
+    // A string carrying a cut note is one the cap built: text, by definition.
+    // Checked first so the probes' fresh strings are neither scanned nor cached.
+    if (noteOf(value) !== null) return false;
     if (value.startsWith('data:')) return this.scan(value, BASE64_DATA_URL);
     if (!MEDIA_DATA_KEYS.has(key) || !isPlainObject(holder)) return false;
     if (!isBinaryMediaType(holder.mediaType) && !isBinaryMediaType(holder.mimeType)) return false;
