@@ -13,6 +13,9 @@ import { estimateMessageTokens } from '../../monitoring/ai-context-calculator';
 const assert = <T>({ given, should, actual, expected }: { given: string; should: string; actual: T; expected: T }) =>
   expect(actual, `Given ${given}: should ${should}`).toEqual(expected);
 
+/** Last element (the lib's TS target predates Array.prototype.at). */
+const last = <T>(items: readonly T[] | undefined): T | undefined => (items ? items[items.length - 1] : undefined);
+
 const unit = (role: TrimUnit['role'], tokens: number, stubbedTokens = tokens, droppable = true): TrimUnit => ({
   role,
   tokens,
@@ -106,7 +109,7 @@ describe('trimTailSteps', () => {
       actual: {
         ids: trimmed.map((m) => m.id),
         oldestStubbed: typeof firstTool.output === 'string' && String(firstTool.output).includes('context window'),
-        finalText: a1.parts?.at(-1),
+        finalText: last(a1.parts),
         fits: tokensOf(trimmed) <= 6000,
         lastUserUntouched: trimmed[2] === tail[2],
       },
@@ -128,7 +131,7 @@ describe('trimTailSteps', () => {
       should: 'drop the oldest steps, keep the user message and the newest step, and pair every result with its call',
       actual: {
         ids: trimmed.map((m) => m.id),
-        newestKept: trimmed[1].parts?.at(-1),
+        newestKept: last(trimmed[1].parts),
         stepsLeft: (trimmed[1].parts ?? []).filter((p) => p.type === 'step-start').length < 11,
       },
       expected: { ids: ['u1', 'a1'], newestKept: { type: 'text', text: 'done' }, stepsLeft: true },
@@ -191,7 +194,7 @@ describe('buildModelContext — step-level hard cut (CHAT-7)', () => {
         ids: result.tailMessages.map((m) => m.id),
         emergencyTruncated: result.emergencyTruncated,
         underTarget: result.usageRatio <= 0.4,
-        lastUser: result.tailMessages.at(-1) === messages[2],
+        lastUser: last(result.tailMessages) === messages[2],
       },
       expected: { ids: ['u1', 'a1', 'u2'], emergencyTruncated: true, underTarget: true, lastUser: true },
     });
@@ -235,7 +238,7 @@ describe('buildModelContext — step-level hard cut (CHAT-7)', () => {
         unforcedTouched: unforced.emergencyTruncated,
         forcedTruncated: forced.emergencyTruncated,
         fits: tokensOf(forced.tailMessages) <= 8000 * 0.4,
-        last: forced.tailMessages.at(-1)?.id,
+        last: last(forced.tailMessages)?.id,
         firstRole: forced.tailMessages[0]?.role,
         planReason: forced.compactionPlan?.reason,
         planCoversFirstTurn: forced.compactionPlan?.messagesToSummarize.map((m) => m.id).slice(0, 2),
