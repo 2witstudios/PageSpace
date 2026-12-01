@@ -36,6 +36,14 @@ export async function readRegenerateTarget(
   return { ok: true, message: await toUIMessage(row) };
 }
 
+/** How long a regenerate waits for the generations its takeover aborted to settle their rows. */
+const SETTLE_WAIT = { settleTimeoutMs: 5_000, pollMs: 100 };
+
+const targetRefusal = (outcome: 'user_message_not_found' | 'not_latest_user_message'): NextResponse =>
+  outcome === 'user_message_not_found'
+    ? NextResponse.json({ error: 'Message not found' }, { status: 404 })
+    : NextResponse.json({ error: 'Only the latest message can be regenerated' }, { status: 409 });
+
 /**
  * Supersede the replies to the regenerated message — one repository write, tombstones and rev
  * bumps in its transaction, emits after commit — and answer the refusal the turn must return,
@@ -45,35 +53,52 @@ export async function readRegenerateTarget(
  * immediately before it loads history. Superseding earlier let a refused Retry delete the answer
  * and put nothing in its place.
  *
- * TAKEOVER FIRST: the supersede skips a reply still marked 'streaming' — a live writer still owns
- * it. Taking the conversation over first (the same lock and takeover a generation start uses)
- * aborts a run the user just stopped and settles a row a crash orphaned, so the supersede then
- * retires it with the rest instead of leaving it beside the new answer. A row still streaming
- * after that is a generation live on another instance; the takeover waited for it and the turn's
- * own generation start will take it over again.
+ * IN ORDER:
+ *  1. A read-only check of the target, so a Retry the transaction would refuse (a stale pane
+ *     retrying an earlier message of a shared conversation) answers its 404/409 before it touches
+ *     anyone's live generation.
+ *  2. Take the conversation over — the lock and takeover a generation start uses. It drives a row
+ *     orphaned by a crash terminal itself, but for a generation THIS instance aborts it only
+ *     signals the abort; that generation's own onFinish settles its row a moment later.
+ *  3. Wait, bounded, for the aborted rows to leave 'streaming'. The supersede skips 'streaming'
+ *     rows (a live writer owns them), so superseding before the settle left the stopped reply to
+ *     settle 'interrupted' and active beside the new answer. A row still streaming at the bound
+ *     belongs to a generation that would not stop; the turn's own generation start takes the
+ *     conversation over again.
+ *  4. The transaction — authoritative: it re-reads the target under the conversation lock.
  */
-export async function supersedeForRegenerate({
-  channelId,
-  ...args
-}: Parameters<typeof messageRepository.supersedeRepliesForRegenerate>[0] & {
-  /** The realtime channel the takeover names (the page id, or the user's global channel). */
-  channelId: string;
-}): Promise<NextResponse | null> {
+export async function supersedeForRegenerate(
+  {
+    channelId,
+    ...args
+  }: Parameters<typeof messageRepository.supersedeRepliesForRegenerate>[0] & {
+    /** The realtime channel the takeover names (the page id, or the user's global channel). */
+    channelId: string;
+  },
+  { settleTimeoutMs, pollMs } = SETTLE_WAIT,
+): Promise<NextResponse | null> {
   try {
-    await startGenerationExclusive({
+    const target = await messageRepository.checkRegenerateTarget(args);
+    if (target !== 'ok') return targetRefusal(target);
+
+    const { result: takeover } = await startGenerationExclusive({
       conversationId: args.conversationId,
       run: () => takeOverConversationStreams({ conversationId: args.conversationId, channelId }),
     });
+    const deadline = Date.now() + settleTimeoutMs;
+    let settling = takeover.aborted;
+    while (settling.length > 0) {
+      settling = await messageRepository.stillStreaming(settling);
+      if (settling.length === 0 || Date.now() >= deadline) break;
+      await new Promise((resolve) => setTimeout(resolve, pollMs));
+    }
+
     const superseded = await messageRepository.supersedeRepliesForRegenerate(args);
-    if (superseded.outcome === 'user_message_not_found') {
-      return NextResponse.json({ error: 'Message not found' }, { status: 404 });
-    }
-    if (superseded.outcome === 'not_latest_user_message') {
-      return NextResponse.json({ error: 'Only the latest message can be regenerated' }, { status: 409 });
-    }
+    if (superseded.outcome !== 'superseded') return targetRefusal(superseded.outcome);
     loggers.ai.debug('Chat turn: regenerate superseded replies', {
       conversationId: args.conversationId,
       supersededCount: superseded.supersededIds.length,
+      stillSettling: settling.length,
     });
     return null;
   } catch (error) {

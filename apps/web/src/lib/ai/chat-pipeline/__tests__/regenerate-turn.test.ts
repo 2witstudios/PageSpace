@@ -6,9 +6,17 @@ const startGenerationExclusive = vi.fn(async ({ run }: { conversationId: string;
   calls.push('lock');
   return { result: await run() };
 });
-const takeOverConversationStreams = vi.fn(async () => {
+const takeOverConversationStreams = vi.fn(async (): Promise<{ aborted: string[]; reconciled: string[] }> => {
   calls.push('takeover');
   return { aborted: [], reconciled: [] };
+});
+const checkRegenerateTarget = vi.fn(async (): Promise<'ok' | 'user_message_not_found' | 'not_latest_user_message'> => {
+  calls.push('check');
+  return 'ok';
+});
+const stillStreaming = vi.fn(async (_ids: string[]): Promise<string[]> => {
+  calls.push('poll');
+  return [];
 });
 const supersedeRepliesForRegenerate = vi.fn(async () => {
   calls.push('supersede');
@@ -24,6 +32,8 @@ vi.mock('@/lib/ai/core/stream-takeover', () => ({
 vi.mock('@/lib/repositories/message-repository', () => ({
   messageRepository: {
     supersedeRepliesForRegenerate: () => supersedeRepliesForRegenerate(),
+    checkRegenerateTarget: () => checkRegenerateTarget(),
+    stillStreaming: (ids: string[]) => stillStreaming(ids),
     getMessageInConversation: vi.fn(),
   },
 }));
@@ -58,7 +68,52 @@ describe('supersedeForRegenerate (CHAT-3)', () => {
     const refusal = await supersedeForRegenerate(args);
 
     expect(refusal).toBeNull();
-    expect(calls).toEqual(['lock', 'takeover', 'supersede']);
+    expect(calls).toEqual(['check', 'lock', 'takeover', 'supersede']);
+  });
+
+  // Review (ag-4jgzzk20, minor): a regenerate the transaction would refuse must not first abort
+  // somebody's live generation — e.g. a stale pane retrying an earlier message of a SHARED
+  // conversation while a collaborator's answer streams.
+  it.each([
+    ['user_message_not_found', 404],
+    ['not_latest_user_message', 409],
+  ] as const)('given a target the read-only check refuses (%s), should answer %i without taking anything over', async (outcome, status) => {
+    checkRegenerateTarget.mockResolvedValueOnce(outcome);
+
+    const refusal = await supersedeForRegenerate(args);
+
+    expect(refusal?.status).toBe(status);
+    expect(takeOverConversationStreams).not.toHaveBeenCalled();
+    expect(supersedeRepliesForRegenerate).not.toHaveBeenCalled();
+  });
+
+  // Review (ag-4jgzzk20, minor): the takeover only SIGNALS a same-instance abort; the generation's
+  // own onFinish settles its row a moment later. Superseding before that skipped the still-
+  // 'streaming' row, which then settled 'interrupted' and active beside the new answer.
+  it('given a generation the takeover aborted, should wait for its row to settle before superseding', async () => {
+    takeOverConversationStreams.mockImplementationOnce(async () => {
+      calls.push('takeover');
+      return { aborted: ['m-live'], reconciled: [] };
+    });
+    stillStreaming
+      .mockImplementationOnce(async () => { calls.push('poll'); return ['m-live']; })
+      .mockImplementationOnce(async () => { calls.push('poll'); return []; });
+
+    await supersedeForRegenerate(args, { settleTimeoutMs: 1_000, pollMs: 1 });
+
+    expect(stillStreaming).toHaveBeenCalledWith(['m-live']);
+    expect(calls).toEqual(['check', 'lock', 'takeover', 'poll', 'poll', 'supersede']);
+  });
+
+  it('given an aborted row that never settles, should stop waiting at the bound and supersede what it can', async () => {
+    takeOverConversationStreams.mockResolvedValueOnce({ aborted: ['m-stuck'], reconciled: [] });
+    stillStreaming.mockResolvedValue(['m-stuck']);
+
+    const refusal = await supersedeForRegenerate(args, { settleTimeoutMs: 20, pollMs: 5 });
+
+    expect(refusal).toBeNull();
+    expect(calls.at(-1)).toBe('supersede');
+    stillStreaming.mockResolvedValue([]);
   });
 });
 

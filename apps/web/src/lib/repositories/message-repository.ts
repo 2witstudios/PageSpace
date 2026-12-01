@@ -47,7 +47,7 @@
 import { ContentBlockedError } from '@pagespace/lib/content-safety/policy';
 import type { UIMessage } from 'ai';
 import { db } from '@pagespace/db/db';
-import { eq, and, ne, lt, gte, asc, desc, sql } from '@pagespace/db/operators';
+import { eq, and, ne, lt, gte, asc, desc, sql, inArray } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
 import { userProfiles } from '@pagespace/db/schema/members';
 import { authorDisplayName, messageAuthorsById } from './message-authors';
@@ -651,6 +651,49 @@ function emitMaterialized(
       { skipDirectory: row === null },
     )
     .catch(() => {});
+}
+
+/**
+ * Rows after a message in the order every history read uses — (createdAt, id) — compared against
+ * the STORED value in SQL. Read back into a JS Date, `createdAt` loses its microseconds (a row
+ * written by the database clock or a backfill keeps them), and the message would then sort after
+ * itself.
+ */
+const rowsAfterMessage = (messageId: string) => sql`(${messages.createdAt}, ${messages.id}) > (
+  SELECT anchor."createdAt", anchor.id FROM ${messages} AS anchor WHERE anchor.id = ${messageId}
+)`;
+
+/**
+ * What a regenerate of `userMessageId` finds in its conversation: whether it is an active user
+ * message there, and the active rows after it. One read shared by the read-only pre-check and the
+ * locked transaction, so the two cannot disagree.
+ */
+async function readRegenerateTarget(
+  executor: DbExecutor,
+  args: { conversationId: string; userMessageId: string },
+): Promise<
+  | { outcome: 'user_message_not_found' | 'not_latest_user_message' }
+  | { outcome: 'ok'; later: { id: string; role: string; status: string }[] }
+> {
+  const [userMessage] = await executor
+    .select({ id: messages.id })
+    .from(messages)
+    .where(and(
+      eq(messages.id, args.userMessageId),
+      eq(messages.conversationId, args.conversationId),
+      eq(messages.isActive, true),
+      eq(messages.role, 'user'),
+    ))
+    .limit(1);
+  if (!userMessage) return { outcome: 'user_message_not_found' };
+
+  const later = await executor
+    .select({ id: messages.id, role: messages.role, status: messages.status })
+    .from(messages)
+    .where(and(eq(messages.conversationId, args.conversationId), eq(messages.isActive, true), rowsAfterMessage(userMessage.id)))
+    .orderBy(asc(messages.createdAt), asc(messages.id));
+  if (later.some((row) => row.role === 'user')) return { outcome: 'not_latest_user_message' };
+  return { outcome: 'ok', later };
 }
 
 /**
@@ -1323,31 +1366,9 @@ export const messageRepository = {
       // explicitly deactivated one is history-deleted.
       if (conversation && !conversation.isActive) throw new ConversationHistoryDeletedError();
 
-      const [userMessage] = await tx
-        .select({ id: messages.id })
-        .from(messages)
-        .where(and(
-          eq(messages.id, args.userMessageId),
-          eq(messages.conversationId, args.conversationId),
-          eq(messages.isActive, true),
-          eq(messages.role, 'user'),
-        ))
-        .limit(1);
-      if (!userMessage) return { outcome: 'user_message_not_found' as const };
-
-      // "After" in the order every history read uses: (createdAt, id) — compared against the
-      // STORED value in SQL. Read back into a JS Date, `createdAt` loses its microseconds (a row
-      // written by the database clock or a backfill keeps them), and the user message would then
-      // sort after itself — tripping the not-latest refusal on every Retry of it.
-      const after = sql`(${messages.createdAt}, ${messages.id}) > (
-        SELECT anchor."createdAt", anchor.id FROM ${messages} AS anchor WHERE anchor.id = ${userMessage.id}
-      )`;
-      const later = await tx
-        .select({ id: messages.id, role: messages.role, status: messages.status })
-        .from(messages)
-        .where(and(eq(messages.conversationId, args.conversationId), eq(messages.isActive, true), after))
-        .orderBy(asc(messages.createdAt), asc(messages.id));
-      if (later.some((row) => row.role === 'user')) return { outcome: 'not_latest_user_message' as const };
+      const target = await readRegenerateTarget(tx, args);
+      if (target.outcome !== 'ok') return target;
+      const { later } = target;
 
       const superseded: { id: string; row: BumpedConversationRow | null }[] = [];
       for (const reply of later) {
@@ -1383,6 +1404,29 @@ export const messageRepository = {
     }
 
     return { outcome: 'superseded', supersededIds: written.superseded.map(({ id }) => id) };
+  },
+
+  /**
+   * Read-only: what `supersedeRepliesForRegenerate` would refuse, answered before a regenerate
+   * takes the conversation over — so a Retry that will be refused (a stale pane retrying an
+   * earlier message) never aborts a collaborator's live generation first. The transaction repeats
+   * the same read under the lock and stays authoritative.
+   */
+  async checkRegenerateTarget(args: {
+    conversationId: string;
+    userMessageId: string;
+  }): Promise<'ok' | 'user_message_not_found' | 'not_latest_user_message'> {
+    return (await readRegenerateTarget(db, args)).outcome;
+  },
+
+  /** The given message ids whose rows are still `'streaming'` — a settle in progress. */
+  async stillStreaming(messageIds: string[]): Promise<string[]> {
+    if (messageIds.length === 0) return [];
+    const rows = await db
+      .select({ id: messages.id })
+      .from(messages)
+      .where(and(inArray(messages.id, messageIds), eq(messages.status, 'streaming')));
+    return rows.map((row) => row.id);
   },
 
   /**

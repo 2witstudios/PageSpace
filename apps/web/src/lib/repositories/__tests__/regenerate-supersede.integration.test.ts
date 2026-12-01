@@ -288,4 +288,31 @@ describe('messageRepository.supersedeRepliesForRegenerate (CHAT-3)', () => {
 
     expect(result).toEqual({ outcome: 'superseded', supersededIds: [a1] });
   });
+
+  // The read-only pre-check the turn runs BEFORE taking the conversation over: same predicate as
+  // the transaction (which stays authoritative), so a refused Retry interrupts nobody's stream.
+  it('checkRegenerateTarget answers what the transaction would, without writing', async () => {
+    if (!dbAvailable) throw new Error('DATABASE_URL must point at a migrated Postgres');
+    const thread = await seedThread();
+    const [u0, a1, u2] = thread.ids;
+    const revBefore = await revOf(thread.conversationId);
+    const check = (userMessageId: string) =>
+      messageRepository.checkRegenerateTarget({ conversationId: thread.conversationId, userMessageId });
+
+    expect(await check(u2)).toBe('ok');
+    expect(await check(u0)).toBe('not_latest_user_message');
+    expect(await check(a1)).toBe('user_message_not_found');
+    expect(await check(createId())).toBe('user_message_not_found');
+    expect(await revOf(thread.conversationId)).toBe(revBefore);
+    expect(await activeIds(thread.conversationId)).toEqual(thread.ids);
+  });
+
+  it('stillStreaming names only the ids still in flight', async () => {
+    if (!dbAvailable) throw new Error('DATABASE_URL must point at a migrated Postgres');
+    const thread = await seedThread([{ role: 'user' }, { role: 'assistant', status: 'streaming' }, { role: 'assistant' }]);
+    const [, streaming, done] = thread.ids;
+
+    expect(await messageRepository.stillStreaming([streaming, done])).toEqual([streaming]);
+    expect(await messageRepository.stillStreaming([])).toEqual([]);
+  });
 });
