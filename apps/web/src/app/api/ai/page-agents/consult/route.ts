@@ -6,7 +6,7 @@ import { finishWithReply, forceReplyStep } from '@/lib/ai/core/final-reply';
 import { mergeToolSets } from '@/lib/ai/core/tool-utils';
 import { filterToolsForMcpScope, filterToolsForImageGen, filterToolsForSandboxEnablement, filterToolsForAgentAccounts, filterToolsForLoginAccounts } from '@/lib/ai/core/tool-filtering';
 import { hasUsableLoginAccount } from '@/lib/agent-accounts/login-account-availability';
-import { authenticateRequestWithOptions, isAuthError, isMCPAuthResult, checkMCPPageScope, getAllowedDriveIds, isScopedMCPAuth, canPrincipalViewPage, isPrincipalDriveMember } from '@/lib/auth';
+import { authenticateRequestWithOptions, isAuthError, isMCPAuthResult, checkMCPPageScope, getAllowedDriveIds, isScopedMCPAuth, canPrincipalViewPage, canPrincipalEditPage, isPrincipalDriveMember } from '@/lib/auth';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
 import { AIMonitoring, discardUsageOutcome } from '@pagespace/lib/monitoring/ai-monitoring';
 
@@ -624,6 +624,13 @@ export async function POST(request: Request) {
     // Fetch user timezone for timezone-aware tool execution
     const userTimezone = await getUserTimezone(userId);
 
+    // Edit access is the gate page chat applies before it runs this agent as itself (see chatSource below).
+    const callerMayRunAsAgent = await canPrincipalEditPage(auth, agentId);
+
+    // The id the answer is persisted under below, minted now so the tools can name it: notify_user
+    // links the reply it is announcing, in the conversation it lives in (SLP-1.5).
+    const assistantMessageId = createId();
+
     // Build execution context for tool execution
     const executionContext: ToolExecutionContext = {
       userId,
@@ -632,7 +639,21 @@ export async function POST(request: Request) {
       // POL-8: the tools are judged by the model this run resolved (an agent with no model runs the default).
       // BYOK: and whose key it runs on, so a run on the person's own key reads no org drive (ADR 0009 I6).
       ...toolModelContext({ provider: resolvedProvider, modelName: resolvedModelName, keySource: ownKey ? 'user_key' : 'managed' }),
-      conversationId: `agent-consult-${agentId}-${Date.now()}`,
+      // SLP-1.5: the conversation this turn is persisted in, never a stand-in. The conversation-bound
+      // tools (schedule_wakeup, watch, notify_user, the session and sandbox tools) resolve it as a real
+      // row; a synthetic id here made schedule_wakeup refuse "this conversation no longer exists".
+      conversationId: activeConversationId,
+      // Who the turn runs as. A caller who may EDIT the agent page is the one page chat lets run this
+      // agent (page-chat-turn.ts refuses everyone else), so for them the turn carries the agent exactly
+      // as a page chat does: the wakeup tools bind to this agent's conversation, notify_user names it,
+      // and the actor gates judge this agent. A caller with view access only keeps running the tools as
+      // themself, as consult always has: carrying the agent for them would hand a viewer the agent's
+      // drive reach (review of #3074). Their conversation-bound tools refuse, as before.
+      // The reply notify_user may announce goes with it: without the agent there is no agent message to
+      // announce, and notify_user would send it as the Global Assistant. Without the id it refuses.
+      ...(callerMayRunAsAgent
+        ? { chatSource: { type: 'page' as const, agentPageId: agent.id, agentTitle: agent.title }, assistantMessageId }
+        : {}),
       creditSpend: { spend, walletId },
       locationContext: {
         currentPage: {
@@ -896,6 +917,22 @@ export async function POST(request: Request) {
       holdHandedOff = true;
     } catch (aiError) {
       loggers.api.error('Agent consultation AI generation error:', aiError as Error);
+      // A tool may already have handed out `assistantMessageId` (notify_user links it) before the run
+      // failed. Record the reply as interrupted under that id, as page chat terminalizes its placeholder,
+      // so a notification never opens a message that does not exist. Best-effort: the 500 stands.
+      try {
+        await messageRepository.savePageMessage({
+          messageId: assistantMessageId,
+          pageId: agentId,
+          conversationId: activeConversationId,
+          userId: null,
+          role: 'assistant',
+          content: '',
+          status: 'interrupted',
+        });
+      } catch (persistError) {
+        loggers.api.error('Agent consultation: failed to record the interrupted reply', persistError as Error);
+      }
       return NextResponse.json(
         { error: `Failed to generate response from agent: ${aiError instanceof Error ? aiError.message : String(aiError)}` },
         { status: 500 }
@@ -903,7 +940,6 @@ export async function POST(request: Request) {
     }
 
     // Persist the answer so the conversation can be continued via conversationId.
-    const assistantMessageId = createId();
     await messageRepository.savePageMessage({
       messageId: assistantMessageId,
       pageId: agentId,

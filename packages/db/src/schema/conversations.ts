@@ -206,6 +206,14 @@ export const conversations = pgTable('conversations', {
  */
 export const MESSAGE_SOURCE_VOICE = 'voice';
 
+/**
+ * The value `messages.source` carries for a turn an agent scheduled for itself
+ * (an `agent_wakeups` fire — a timed wakeup or a watch). Written only by the
+ * server-side wakeup delivery, never taken from a request body, so a transcript
+ * can label the turn as scheduled rather than typed by the human.
+ */
+export const MESSAGE_SOURCE_WAKEUP = 'wakeup';
+
 export const messages = pgTable('messages', {
   id: text('id').primaryKey().$defaultFn(() => createId()),
   conversationId: text('conversationId').notNull().references(() => conversations.id, { onDelete: 'cascade' }),

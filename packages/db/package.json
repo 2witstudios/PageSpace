@@ -207,6 +207,10 @@
       "types": "./dist/schema/user-builtin-agents.d.ts",
       "default": "./dist/schema/user-builtin-agents.js"
     },
+    "./schema/agent-dreams": {
+      "types": "./dist/schema/agent-dreams.d.ts",
+      "default": "./dist/schema/agent-dreams.js"
+    },
     "./schema/imago-drive-access": {
       "types": "./dist/schema/imago-drive-access.d.ts",
       "default": "./dist/schema/imago-drive-access.js"
@@ -214,6 +218,10 @@
     "./schema/automation-preferences": {
       "types": "./dist/schema/automation-preferences.d.ts",
       "default": "./dist/schema/automation-preferences.js"
+    },
+    "./schema/agent-messages": {
+      "types": "./dist/schema/agent-messages.d.ts",
+      "default": "./dist/schema/agent-messages.js"
     },
     "./schema/push-notifications": {
       "types": "./dist/schema/push-notifications.d.ts",
@@ -270,6 +278,10 @@
     "./schema/tasks": {
       "types": "./dist/schema/tasks.d.ts",
       "default": "./dist/schema/tasks.js"
+    },
+    "./schema/agent-wakeups": {
+      "types": "./dist/schema/agent-wakeups.d.ts",
+      "default": "./dist/schema/agent-wakeups.js"
     },
     "./schema/task-triggers": {
       "types": "./dist/schema/task-triggers.d.ts",

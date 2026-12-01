@@ -90,6 +90,8 @@ export const EXPORTED_TABLES: Readonly<Record<string, ExportCategory>> = {
   // Digests the AI wrote FOR the subject from their workspace activity: content addressed to them, carried in full
   // (only when the requesting credential may read the org content it drew on, SEC-2/3 — see export-sign-in-gate).
   pulse_summaries: 'pulseSummaries',
+  // The subject's agents' dreams (SLP-3): run on their conversations and credits, so theirs.
+  agent_dreams: 'agentDreams',
   // Art 15(3) is a right to a COPY, not to visibility. These were excluded on
   // the reasoning that the subject can read them in Settings — see the
   // `settings` collector for why that was not a basis (review finding).
@@ -101,6 +103,9 @@ export const EXPORTED_TABLES: Readonly<Record<string, ExportCategory>> = {
   imago_drive_access: 'settings',
   // A preview feature an admin turned on or off for the subject in particular (ADR 0009's byok_model_key).
   feature_flag_user_overrides: 'settings',
+  // SLP-2: the subject's agent-message settings, and every notify_user call addressed to them with its outcome.
+  user_agent_message_preferences: 'settings',
+  agent_message_deliveries: 'settings',
   // Added with this guard — the omission that motivated it.
   agent_workspaces: 'agentWorkspaces',
   // L2·G2 agent accounts: the subject's own accounts (metadata only) and the decisions they gave.
@@ -122,6 +127,8 @@ export const EXPORTED_TABLES: Readonly<Record<string, ExportCategory>> = {
   // key, fingerprint, connection times), selected by ownerId. The env it backs stays
   // excluded below as the drive's infrastructure; the device is the subject's.
   drive_env_local: 'localEnvironments',
+  // The subject's own scheduled wakeups and watches (SLP-1).
+  agent_wakeups: 'agentWakeups',
   // What the subject's agent ran — or was refused — on local machines (GA wave
   // 3): the request as rendered for a person, the verdict, the exit code, when.
   // Selected by the REQUESTER (`userId`); the same rows serve the machine

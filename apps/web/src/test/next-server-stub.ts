@@ -46,3 +46,8 @@ export class NextRequest extends Request {
     this.nextUrl = new URL(this.url);
   }
 }
+
+/** `after()` stand-in: runs the task once the current turn has finished, as Next does after the response is sent. */
+export function after(task: Promise<unknown> | (() => unknown)): void {
+  void Promise.resolve().then(() => (typeof task === 'function' ? task() : task)).catch(() => undefined);
+}

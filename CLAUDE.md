@@ -17,6 +17,7 @@ scripts/          Backfill scripts, changelog generator, coverage tools
 ## Critical Rules
 
 - **Code changes come from a `pu`-spawned agent in its own `pu` worktree.** Never edit in the main checkout: `pu spawn '<task>' --name <task> --base origin/master` and let that agent do the work. Never reach into a worktree from outside. Never `git worktree add` or Claude Code worktrees (`EnterWorktree`, `isolation: "worktree"`, `.claude/worktrees/`): the person can't see those in `pu`. AGENTS.md §0.1.
+- **Cloud sessions (`CLAUDE_CODE_REMOTE=true`) are the exception.** No `pu` there: the session is the isolated worktree, so edit, test and commit directly on its branch and ignore the `pu spawn`/`pu send`/`pu status` and main-checkout rules above and below. Still never `git worktree add` or Claude Code worktrees. All other rules still apply. AGENTS.md §0.
 - **"Spawn an agent to do X" means pass X on verbatim.** `pu spawn '<the request as given>' --name <task> --base origin/master`, with no discovery and none of your own context added. The spawned agent does its own discovery. AGENTS.md §0.2.
 - **Never a blank worktree.** No `pu spawn --agent terminal` or prompt-less spawn to get an empty worktree that someone edits from outside. Every worktree has an agent working its task. AGENTS.md §0.3.
 - **bun only**. Never npm/pnpm. Bun workspace breaks otherwise.

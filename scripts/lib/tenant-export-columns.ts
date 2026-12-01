@@ -93,7 +93,7 @@ export const TENANT_EXPORT_COLUMNS: Readonly<Record<ExportTableName, TableColumn
       'lastStorageCalculated',
       'stripeCustomerId', 'subscriptionTier', 'tosAcceptedAt',
       'failedLoginAttempts', 'lockedUntil', 'suspendedAt', 'suspendedReason',
-      'timezone', 'createdAt', 'updatedAt', 'starterSkillsInstalledAt',
+      'timezone', 'timezoneSource', 'createdAt', 'updatedAt', 'starterSkillsInstalledAt',
       'onboardingCompletedAt', 'accountType',
     ],
     // `accountType` MUST travel: a tenant arriving with it defaulted would turn
@@ -163,7 +163,7 @@ export const TENANT_EXPORT_COLUMNS: Readonly<Record<ExportTableName, TableColumn
       'position', 'isTrashed', 'aiProvider', 'aiModel', 'systemPrompt',
       'enabledTools', 'includeDrivePrompt', 'agentDefinition',
       'visibleToGlobalAssistant', 'includePageTree', 'pageTreeScope',
-      'toolExposureMode', 'sandboxEnabled', 'userScopedAccess', 'siteMode', 'description',
+      'toolExposureMode', 'sandboxEnabled', 'userScopedAccess', 'dreamEnabled', 'siteMode', 'description',
       'fileSize', 'mimeType', 'originalFileName', 'filePath', 'fileMetadata',
       'processingStatus', 'processingError', 'processedAt', 'extractionMethod',
       'extractionMetadata', 'contentHash', 'excludeFromSearch', 'isPrivate',
@@ -501,6 +501,21 @@ export const TENANT_EXPORT_EXCLUDED_TABLES: Readonly<Record<string, string>> = {
   agent_identities: 'agent credentials do not cross deployments; export refuses agent users — D-32',
   agent_claims: 'agent credentials do not cross deployments; export refuses agent users — D-32',
   agent_signup_challenges: 'agent credentials do not cross deployments; export refuses agent users — D-32',
+
+  /**
+   * Agent wakeups and watches (epic Agent Sleep, SLP-1). The Art 15 export DOES carry them
+   * (`agent-wakeups.json`) — the same "about you" vs "reconstitute an instance" asymmetry as
+   * `ai_stream_sessions` below.
+   */
+  agent_wakeups:
+    'Short-lived SCHEDULING STATE of the source instance (at most 90 days ahead): `firing` claims, `claimedAt`, the per-fire `deliveryMessageId` idempotency key and the watch buffers (`pendingChanges` / `inflightChanges`) all describe the source cron, not durable content. Carried, a row would fire in the target at a time the source may already have delivered — a duplicate turn — or resume a half-delivered claim no worker there owns. The turns it already delivered travel with `messages`; the owner sees and can re-create anything pending in agent settings → Scheduled.',
+
+  /**
+   * Agent dreams (epic Agent Sleep, SLP-3). The Art 15 export DOES carry them (`agent-dreams.json`), the same
+   * asymmetry as `agent_wakeups` above.
+   */
+  agent_dreams:
+    'Run history of the SOURCE instance\'s nightly dreams: status, timings, usage and the follow-ups whose check-ins are `agent_wakeups` rows (themselves excluded above). What a dream produced travels as content: its `Dreams/<date>` journal and its Agent Memory rewrite are `pages`, and the check-in conversation is `conversations`/`messages`. Carried, a `running` row would hold the agent\'s dream claim in the target with no run behind it. Its `orgIds` provenance does not travel either, exactly as `user_personalization.memoryOrgIds` (the personalization memory\'s provenance) is not in the bundle today; the target re-establishes provenance on the next dream.',
 
   /**
    * The Art 15 export DOES carry this table (`stream-state.json`), and that is

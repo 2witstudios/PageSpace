@@ -93,6 +93,8 @@ describe('SEC-2 (partial) SEC-3 (partial) the org sign-in seam is structural (D-
       'apps/web/src/lib/auth/google-avatar.ts': 'avatar import during sign-in: the user\'s own avatar, reaches no drive',
       'apps/web/src/lib/canvas/publish-page.ts': 'published-site regeneration, confined to the published drive',
       'apps/web/src/lib/integrations/zoom/process-webhook.ts': 'a Zoom recording filed into the connection\'s target drive',
+      'apps/web/src/lib/wakeups/wakeup-engine.ts': 'a scheduled agent wakeup\'s fire-time re-check that its owner can still open the agent, confined to the agent\'s drive',
+      'apps/web/src/lib/wakeups/watch-matcher.ts': 'an agent watch\'s check that its owner can view a changed page, confined to that page\'s drive',
       'apps/web/src/lib/integrations/zoom/webhook-trigger-executor.ts': 'a Zoom trigger, confined to the workflow\'s drive',
       'apps/web/src/lib/webhooks/page-webhook-trigger-executor.ts': 'a page webhook trigger, confined to the workflow\'s drive',
       'apps/web/src/lib/workflows/calendar-trigger-executor.ts': 'a calendar trigger, confined to the trigger\'s drive',
@@ -101,6 +103,7 @@ describe('SEC-2 (partial) SEC-3 (partial) the org sign-in seam is structural (D-
     const OVER_HELD_DRIVES: Record<string, string> = {
       'apps/web/src/app/api/drives/locked/route.ts': 'names only of the person\'s own drives, to show which are locked',
       'apps/web/src/app/api/pulse/cron/route.ts': 'Pulse: the summary records its orgs and is omitted for a reader any of them refuses',
+      'apps/web/src/lib/dreams/dream-actor.ts': 'dreams: read as the owner, narrowed to the agent\'s reach; the journal and Agent Memory a dream writes record its orgs (agent_dreams.orgIds) and are withheld from a reader any of them refuses; writes are confined to the agent\'s drive',
       'apps/web/src/lib/memory/discovery-service.ts': 'memory: distilled items record their orgs and are omitted for a reader any of them refuses',
     };
     expect(callers(/\bautomationActor\(/)).toEqual(Object.keys({ ...CONFINED_TO_THEIR_DRIVE, ...OVER_HELD_DRIVES }).sort());

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { decodeFrame, encodeFrame, FRAME_TYPES, isMachineToServerFrame, FS_READ_ENVELOPE_OVERHEAD_BYTES, fsReadContentCeiling, execOutputCeiling, MAX_FS_WRITE_FILES, type Frame } from '../frame-codec';
+import { decodeFrame, encodeFrame, FRAME_TYPES, isMachineToServerFrame, FS_READ_ENVELOPE_OVERHEAD_BYTES, fsReadContentCeiling, execOutputCeiling, MAX_FS_WRITE_FILES, MAX_PTY_CHUNK_BYTES, type Frame } from '../frame-codec';
 
 const LIMITS = { maxFrameBytes: 64 * 1024 };
 const B64 = Buffer.from('hello').toString('base64');
@@ -15,18 +15,19 @@ const SAMPLES: Record<Frame['type'], Frame> = {
   grant_denied: { type: 'grant_denied', grantId: 'g1', reason: 'principal_not_allowed', sig: B64 },
   approval_revoke_result: { type: 'approval_revoke_result', approvalId: 'ch_1', removed: 2, sig: B64 },
   pause_result: { type: 'pause_result', envId: 'e1', pausedAt: 5, killed: 1, sig: B64 },
-  pty_opened: { type: 'pty_opened', grantId: 'g1', sessionId: 'p1' },
-  pty_data: { type: 'pty_data', sessionId: 'p1', seq: 0, dataB64: B64 },
-  pty_exit: { type: 'pty_exit', sessionId: 'p1', code: 0 },
+  pty_opened: { type: 'pty_opened', grantId: 'g1', sessionId: 'p1', ephPub: B64, sig: B64 },
+  pty_data: { type: 'pty_data', sessionId: 'p1', seq: 0, dataB64: B64, mac: B64 },
+  pty_exit: { type: 'pty_exit', sessionId: 'p1', seq: 1, code: 0, mac: B64 },
+  session_renew: { type: 'session_renew', token: 'ps_mcp_abc' },
   pong: { type: 'pong', ts: 1 },
   // server → machine
   grant_exec: { type: 'grant_exec', grant: GRANT, sig: B64, cmd: 'ls', args: ['-la'], cwd: '/home/u/proj', env: { LANG: 'C' }, timeoutMs: 1000, maxBytes: 1024 },
   grant_fs_read: { type: 'grant_fs_read', grant: GRANT, sig: B64, paths: ['/home/u/proj/a'] },
   grant_fs_write: { type: 'grant_fs_write', grant: GRANT, sig: B64, files: [{ path: '/home/u/proj/a', contentB64: B64, mode: 420 }] },
-  grant_pty_open: { type: 'grant_pty_open', grant: GRANT, sig: B64, cols: 80, rows: 24, cwd: '/home/u/proj' },
-  pty_input: { type: 'pty_input', sessionId: 'p1', seq: 1, dataB64: B64 },
-  pty_resize: { type: 'pty_resize', sessionId: 'p1', cols: 100, rows: 30 },
-  pty_kill: { type: 'pty_kill', sessionId: 'p1' },
+  grant_pty_open: { type: 'grant_pty_open', grant: GRANT, sig: B64, cols: 80, rows: 24, cwd: '/home/u/proj', ephPub: B64 },
+  pty_input: { type: 'pty_input', sessionId: 'p1', seq: 1, dataB64: B64, mac: B64 },
+  pty_resize: { type: 'pty_resize', sessionId: 'p1', seq: 2, cols: 100, rows: 30, mac: B64 },
+  pty_kill: { type: 'pty_kill', sessionId: 'p1', seq: 3, signal: 'SIGTERM', mac: B64 },
   revoke: { type: 'revoke', sig: B64, issuedAt: 1, reason: 'owner_disconnect' },
   pause: { type: 'pause', sig: B64, issuedAt: 1, pausedAt: 5 },
   ping: { type: 'ping', ts: 1 },
@@ -62,17 +63,18 @@ function generate(type: Frame['type'], r: () => number): Frame {
     case 'grant_denied': return { type, grantId: randomStr(r), reason: randomStr(r), sig: B64 };
     case 'approval_revoke_result': return { type, approvalId: randomStr(r), removed: randomInt(r, 8), sig: B64 };
     case 'pause_result': return { type, envId: randomStr(r), pausedAt: randomInt(r), killed: randomInt(r, 8), sig: B64 };
-    case 'pty_opened': return { type, grantId: randomStr(r), sessionId: randomStr(r) };
-    case 'pty_data': return { type, sessionId: randomStr(r), seq: randomInt(r), dataB64: randomB64(r) };
-    case 'pty_exit': return { type, sessionId: randomStr(r), code: randomInt(r, 256) };
+    case 'pty_opened': return { type, grantId: randomStr(r), sessionId: randomStr(r), ephPub: randomB64(r), sig: randomB64(r) || B64 };
+    case 'pty_data': return { type, sessionId: randomStr(r), seq: randomInt(r), dataB64: randomB64(r), mac: randomB64(r) || B64 };
+    case 'pty_exit': return { type, sessionId: randomStr(r), seq: randomInt(r), code: randomInt(r, 256), mac: randomB64(r) || B64 };
+    case 'session_renew': return { type, token: randomStr(r) || 't' };
     case 'pong': return { type, ts: randomInt(r) };
     case 'grant_exec': return { type, grant: g, sig: B64, cmd: randomStr(r), args: Array.from({ length: randomInt(r, 4) }, () => randomStr(r)), cwd: `/${randomStr(r)}`, env: { [randomStr(r).toUpperCase()]: randomStr(r) }, timeoutMs: randomInt(r), maxBytes: randomInt(r) };
     case 'grant_fs_read': return { type, grant: g, sig: B64, paths: [`/${randomStr(r)}`] };
     case 'grant_fs_write': return { type, grant: g, sig: B64, files: [{ path: `/${randomStr(r)}`, contentB64: randomB64(r), mode: 420 }] };
-    case 'grant_pty_open': return { type, grant: g, sig: B64, cols: 1 + randomInt(r, 300), rows: 1 + randomInt(r, 100), cwd: `/${randomStr(r)}` };
-    case 'pty_input': return { type, sessionId: randomStr(r), seq: randomInt(r), dataB64: randomB64(r) };
-    case 'pty_resize': return { type, sessionId: randomStr(r), cols: 1 + randomInt(r, 300), rows: 1 + randomInt(r, 100) };
-    case 'pty_kill': return { type, sessionId: randomStr(r) };
+    case 'grant_pty_open': return { type, grant: g, sig: B64, cols: 1 + randomInt(r, 300), rows: 1 + randomInt(r, 100), cwd: `/${randomStr(r)}`, ephPub: randomB64(r) || B64 };
+    case 'pty_input': return { type, sessionId: randomStr(r), seq: randomInt(r), dataB64: randomB64(r), mac: randomB64(r) || B64 };
+    case 'pty_resize': return { type, sessionId: randomStr(r), seq: randomInt(r), cols: 1 + randomInt(r, 300), rows: 1 + randomInt(r, 100), mac: randomB64(r) || B64 };
+    case 'pty_kill': return { type, sessionId: randomStr(r), seq: randomInt(r), mac: randomB64(r) || B64 };
     case 'revoke': return { type, sig: B64, issuedAt: randomInt(r), reason: randomStr(r) };
     case 'pause': return { type, sig: B64, issuedAt: randomInt(r), pausedAt: randomInt(r) };
     case 'ping': return { type, ts: randomInt(r) };
@@ -125,9 +127,24 @@ describe('frame-codec — the wire protocol as pure data (invariant 6: unknown o
     ['a pty_data with a non-integer seq', JSON.stringify({ ...SAMPLES.pty_data, seq: 1.5 })],
     ['a grant_fs_write with a non-array files', JSON.stringify({ ...SAMPLES.grant_fs_write, files: 'x' })],
     ['a pty_resize with zero cols', JSON.stringify({ ...SAMPLES.pty_resize, cols: 0 })],
+    ['a pty_data without its mac ([D-2])', JSON.stringify({ ...SAMPLES.pty_data, mac: undefined })],
+    ['a pty_input without a seq ([D-2])', JSON.stringify({ ...SAMPLES.pty_input, seq: undefined })],
+    ['a pty_exit without a seq ([D-2])', JSON.stringify({ ...SAMPLES.pty_exit, seq: undefined })],
+    ['a pty_opened without its signature (invariant 7)', JSON.stringify({ ...SAMPLES.pty_opened, sig: undefined })],
+    ['a grant_pty_open without the server ephemeral key', JSON.stringify({ ...SAMPLES.grant_pty_open, ephPub: undefined })],
+    ['a pty_kill naming a signal outside the closed set', JSON.stringify({ ...SAMPLES.pty_kill, signal: 'SIGSTOP' })],
   ])('given %s, should reject malformed (never throw)', (_label, raw) => {
     expect(() => decodeFrame(raw, LIMITS)).not.toThrow();
     expect(decodeFrame(raw, LIMITS)).toEqual({ ok: false, reason: 'malformed' });
+  });
+
+  it('given a pty_data / pty_input chunk at MAX_PTY_CHUNK_BYTES, should decode; one byte over, should reject malformed even under a roomy frame limit', () => {
+    const roomy = { maxFrameBytes: 1024 * 1024 };
+    const atCap = { ...SAMPLES.pty_data, dataB64: Buffer.alloc(MAX_PTY_CHUNK_BYTES).toString('base64') };
+    expect(decodeFrame(JSON.stringify(atCap), roomy)).toEqual({ ok: true, frame: atCap });
+    const overCap = Buffer.alloc(MAX_PTY_CHUNK_BYTES + 3).toString('base64');
+    expect(decodeFrame(JSON.stringify({ ...SAMPLES.pty_data, dataB64: overCap }), roomy)).toEqual({ ok: false, reason: 'malformed' });
+    expect(decodeFrame(JSON.stringify({ ...SAMPLES.pty_input, dataB64: overCap }), roomy)).toEqual({ ok: false, reason: 'malformed' });
   });
 
   it('given a frame larger than maxFrameBytes, should reject oversized BEFORE parsing (a 1-byte limit rejects even a valid ping)', () => {

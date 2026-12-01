@@ -13,6 +13,8 @@ import { getActorInfo } from '@pagespace/lib/monitoring/activity-logger';
 import { applyPageMutation, orgModelPolicyErrorResponse, PageRevisionMismatchError } from '@/services/api/page-mutation-service';
 import { broadcastPageEvent, createPageEventPayload } from '@/lib/websocket';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
+import { isDriveLead } from '@pagespace/lib/permissions/drive-relationship';
+import { getDreamOwnerId } from '@/lib/dreams/dream-owner';
 
 const AUTH_OPTIONS_READ = { allow: ['session', 'mcp'] as const, requireCSRF: false };
 const AUTH_OPTIONS_WRITE = { allow: ['session', 'mcp'] as const, requireCSRF: true };
@@ -97,6 +99,7 @@ export async function GET(
       toolExposureMode: page.toolExposureMode ?? 'upfront',
       sandboxEnabled: page.sandboxEnabled ?? false,
       defaultEnvId: page.defaultEnvId ?? null,
+      dreamEnabled: page.dreamEnabled ?? false,
     });
   } catch (error) {
     loggers.api.error('Error fetching page agent configuration:', error as Error);
@@ -137,6 +140,7 @@ export async function PATCH(
       toolExposureMode,
       sandboxEnabled,
       defaultEnvId,
+      dreamEnabled,
       expectedRevision,
     } = body;
 
@@ -292,6 +296,31 @@ export async function PATCH(
       }
     }
 
+    if (dreamEnabled !== undefined) {
+      // Rejected, not coerced, like sandboxEnabled: `Boolean("false")` is `true`, and
+      // this switch starts nightly model calls on the owner's credits (SLP-3.1).
+      if (typeof dreamEnabled !== 'boolean') {
+        return NextResponse.json(
+          { error: 'dreamEnabled must be a boolean' },
+          { status: 400 }
+        );
+      }
+      if (page.type !== 'AI_CHAT') {
+        return NextResponse.json(
+          { error: 'Only AI agents can dream' },
+          { status: 400 }
+        );
+      }
+      // D10: dreams run on the drive owner's conversations and credits, so only the owner turns them on or off.
+      if (!isDriveLead(userId, { ownerId: await getDreamOwnerId(pageId) })) {
+        return deniedResponse(actor, pageId, NextResponse.json(
+          { error: 'Only the owner of this agent\'s drive can turn dreaming on or off: dreams read their conversations and use their credits.', code: 'not_owner' },
+          { status: 403 }
+        ));
+      }
+      updateData.dreamEnabled = dreamEnabled;
+    }
+
     // Only update if there are changes
     let responsePage = page;
     if (Object.keys(updateData).length > 0) {
@@ -368,6 +397,7 @@ export async function PATCH(
       toolExposureMode: responsePage.toolExposureMode ?? 'upfront',
       sandboxEnabled: responsePage.sandboxEnabled ?? false,
       defaultEnvId: responsePage.defaultEnvId ?? null,
+      dreamEnabled: responsePage.dreamEnabled ?? false,
     });
   } catch (error) {
     loggers.api.error('Error updating page agent configuration:', error as Error);

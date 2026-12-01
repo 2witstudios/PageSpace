@@ -29,8 +29,8 @@ describe('summarizeGrantRequest', () => {
   });
 
   it('pty_open: the command when there is one, the bare op otherwise', () => {
-    expect(summarizeGrantRequest({ op: 'pty_open', args: { cols: 80, rows: 24, cwd: null, command: 'bash', args: ['-l'] } })).toBe('pty_open: bash -l');
-    expect(summarizeGrantRequest({ op: 'pty_open', args: { cols: 80, rows: 24, cwd: null, command: null, args: [] } })).toBe('pty_open');
+    expect(summarizeGrantRequest({ op: 'pty_open', args: { cols: 80, rows: 24, cwd: null, command: 'bash', args: ['-l'], ephPub: 'RVBI' } })).toBe('pty_open: bash -l');
+    expect(summarizeGrantRequest({ op: 'pty_open', args: { cols: 80, rows: 24, cwd: null, command: null, args: [], ephPub: 'RVBI' } })).toBe('pty_open');
   });
 
   it('is bounded: a 10k-character command line is clipped with an ellipsis', () => {

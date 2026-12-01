@@ -83,6 +83,8 @@ export interface PtyOpenGrantArgs {
   readonly cwd: string | null;
   readonly command: string | null;
   readonly args: readonly string[];
+  /** The server's ephemeral X25519 key for this session's channel ([D-2]) — hashed with the rest, so the grant names the exact key exchange it authorizes. */
+  readonly ephPub: string;
 }
 
 export type GrantArgs = ExecGrantArgs | FsReadGrantArgs | FsWriteGrantArgs | PtyOpenGrantArgs;
@@ -159,6 +161,7 @@ export function grantRequestForFrame(frame: GrantFrame): GrantRequest {
           cwd: frame.cwd ?? null,
           command: frame.command ?? null,
           args: [...(frame.args ?? [])],
+          ephPub: frame.ephPub,
         },
       };
   }

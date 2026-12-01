@@ -28,8 +28,8 @@ const execFull: GrantFrame = { type: 'grant_exec', grant: GRANT, sig: SIG, cmd: 
 const execMin: GrantFrame = { type: 'grant_exec', grant: GRANT, sig: SIG, cmd: 'ls' };
 const fsRead: GrantFrame = { type: 'grant_fs_read', grant: GRANT, sig: SIG, paths: ['/home/u/proj/a', '/home/u/proj/b'] };
 const fsWrite: GrantFrame = { type: 'grant_fs_write', grant: GRANT, sig: SIG, files: [{ path: '/home/u/proj/a', contentB64: 'aGk=', mode: 0o644 }, { path: '/home/u/proj/b', contentB64: '' }] };
-const ptyFull: GrantFrame = { type: 'grant_pty_open', grant: GRANT, sig: SIG, cols: 80, rows: 24, cwd: '/home/u/proj', command: 'zsh', args: ['-l'] };
-const ptyMin: GrantFrame = { type: 'grant_pty_open', grant: GRANT, sig: SIG, cols: 80, rows: 24 };
+const ptyFull: GrantFrame = { type: 'grant_pty_open', grant: GRANT, sig: SIG, cols: 80, rows: 24, cwd: '/home/u/proj', command: 'zsh', args: ['-l'], ephPub: 'RVBI' };
+const ptyMin: GrantFrame = { type: 'grant_pty_open', grant: GRANT, sig: SIG, cols: 80, rows: 24, ephPub: 'RVBI' };
 
 describe('grantArgsForFrame — one exact args object per op, pinned by object, key order and canonical bytes', () => {
   it('grant_exec: cmd, args, cwd, env, timeoutMs, maxBytes — in that order, always present', () => {
@@ -62,12 +62,12 @@ describe('grantArgsForFrame — one exact args object per op, pinned by object, 
     expect(bytes(args)).toBe('{"files":[{"contentB64":"aGk=","mode":420,"path":"/home/u/proj/a"},{"contentB64":"","mode":null,"path":"/home/u/proj/b"}]}');
   });
 
-  it('grant_pty_open: cols, rows, cwd, command, args — in that order, always present', () => {
-    expect(grantArgsForFrame(ptyFull)).toStrictEqual({ cols: 80, rows: 24, cwd: '/home/u/proj', command: 'zsh', args: ['-l'] });
-    expect(Object.keys(grantArgsForFrame(ptyFull))).toEqual(['cols', 'rows', 'cwd', 'command', 'args']);
-    expect(bytes(grantArgsForFrame(ptyFull))).toBe('{"args":["-l"],"cols":80,"command":"zsh","cwd":"/home/u/proj","rows":24}');
-    expect(grantArgsForFrame(ptyMin)).toStrictEqual({ cols: 80, rows: 24, cwd: null, command: null, args: [] });
-    expect(bytes(grantArgsForFrame(ptyMin))).toBe('{"args":[],"cols":80,"command":null,"cwd":null,"rows":24}');
+  it('grant_pty_open: cols, rows, cwd, command, args, ephPub — in that order, always present (the key exchange is signed)', () => {
+    expect(grantArgsForFrame(ptyFull)).toStrictEqual({ cols: 80, rows: 24, cwd: '/home/u/proj', command: 'zsh', args: ['-l'], ephPub: 'RVBI' });
+    expect(Object.keys(grantArgsForFrame(ptyFull))).toEqual(['cols', 'rows', 'cwd', 'command', 'args', 'ephPub']);
+    expect(bytes(grantArgsForFrame(ptyFull))).toBe('{"args":["-l"],"cols":80,"command":"zsh","cwd":"/home/u/proj","ephPub":"RVBI","rows":24}');
+    expect(grantArgsForFrame(ptyMin)).toStrictEqual({ cols: 80, rows: 24, cwd: null, command: null, args: [], ephPub: 'RVBI' });
+    expect(bytes(grantArgsForFrame(ptyMin))).toBe('{"args":[],"cols":80,"command":null,"cwd":null,"ephPub":"RVBI","rows":24}');
   });
 
   it('should never leak the envelope (type, grant, sig) or any unknown field into the hashed args', () => {

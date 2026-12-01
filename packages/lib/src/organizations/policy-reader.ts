@@ -9,6 +9,7 @@ import { and, asc, eq, inArray, or, sql } from '@pagespace/db/operators';
 import { drives, pages } from '@pagespace/db/schema/core';
 import { organizations } from '@pagespace/db/schema/organizations';
 import { userPersonalization } from '@pagespace/db/schema/personalization';
+import { agentDreams } from '@pagespace/db/schema/agent-dreams';
 import type { SpendPolicy } from '../billing/wallet-core';
 import { orgPolicySpendPolicy, parseOrgPolicies, type OpenRoleFloor, type OrgPolicies } from './policies-core';
 import { strictestAuthenticationPolicy, type OrgAuthenticationPolicy } from './authentication-policy-core';
@@ -164,9 +165,11 @@ export async function getResourceDriveIds(resourceIds: readonly string[], execut
 }
 
 /**
- * The pages of `pageIds` that restate content DERIVED from org drives, with the orgs it came from (D-OW-62): today the
+ * The pages of `pageIds` that restate content DERIVED from org drives, with the orgs it came from (D-OW-62): the
  * memory pages (About You, Communication, Rules) of a user whose distilled memory drew on org content
- * (user_personalization.memoryOrgIds). A page absent from the map restates nothing derived. One read per chunk.
+ * (user_personalization.memoryOrgIds), and the pages an agent's dreams wrote from org content (SLP-3.3): a dream
+ * journal, and an Agent Memory page a dream rewrote, carry the union of every such dream's agent_dreams.orgIds. A
+ * page absent from the map restates nothing derived. Two reads per chunk.
  */
 export async function getDerivedPageOrgIds(pageIds: readonly string[], executor: Executor = db): Promise<Map<string, string[]>> {
   const unique = [...new Set(pageIds)];
@@ -193,6 +196,19 @@ export async function getDerivedPageOrgIds(pageIds: readonly string[], executor:
     for (const row of rows) {
       for (const id of [row.bioPageId, row.writingStylePageId, row.rulesPageId]) {
         if (id && requested.has(id)) out.set(id, [...row.memoryOrgIds].sort());
+      }
+    }
+    const dreamRows = await executor
+      .select({ journalPageId: agentDreams.journalPageId, memoryPageId: agentDreams.memoryPageId, orgIds: agentDreams.orgIds })
+      .from(agentDreams)
+      .where(and(
+        sql`cardinality(${agentDreams.orgIds}) > 0`,
+        or(inArray(agentDreams.journalPageId, chunk), inArray(agentDreams.memoryPageId, chunk)),
+      ));
+    for (const row of dreamRows) {
+      for (const id of [row.journalPageId, row.memoryPageId]) {
+        if (!id || !requested.has(id)) continue;
+        out.set(id, [...new Set([...(out.get(id) ?? []), ...row.orgIds])].sort());
       }
     }
   }

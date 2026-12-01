@@ -20,6 +20,7 @@ import { calendarWriteTools } from '../tools/calendar-write-tools';
 import { channelTools } from '../tools/channel-tools';
 import { workflowTools } from '../tools/workflow-tools';
 import { triggerTools } from '../tools/trigger-tools';
+import { wakeupTools } from '../tools/wakeup-tools';
 import { modelTools } from '../tools/model-tools';
 import { commandTools } from '../tools/command-tools';
 import { skillTools } from '../tools/skill-tools';
@@ -27,6 +28,7 @@ import { formTools } from '../tools/form-tools';
 import { imageGenerationTools } from '../tools/image-generation-tools';
 import { pagePaneTools } from '../tools/page-pane-tools-runtime';
 import { planTools } from '../tools/plan-tools';
+import { notifyUserTools } from '../tools/notify-user-tools';
 import { buildSandboxTools } from '../tools/sandbox-tools-runtime';
 import { buildGitSandboxTools } from '../tools/sandbox-git-tools-runtime';
 import { buildSessionTools } from '../tools/session-tools-runtime';
@@ -72,6 +74,7 @@ const TOOL_MODULES = {
   channels: channelTools,
   workflows: workflowTools,
   triggers: triggerTools,
+  wakeups: wakeupTools,
   models: modelTools,
   commands: commandTools,
   skills: skillTools,
@@ -79,6 +82,8 @@ const TOOL_MODULES = {
   imageGeneration: imageGenerationTools,
   pagePane: pagePaneTools,
   plan: planTools,
+  // SLP-2: an agent notifies the person its run belongs to about its reply (notify_user).
+  notifications: notifyUserTools,
 } as const;
 
 // Flatten the module map into one ToolSet. No key collisions across modules — the

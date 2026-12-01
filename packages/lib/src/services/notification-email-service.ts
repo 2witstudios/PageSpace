@@ -18,6 +18,8 @@ import { PermissionRevokedEmail } from '../email-templates/PermissionRevokedEmai
 import { PermissionUpdatedEmail } from '../email-templates/PermissionUpdatedEmail';
 import { DriveJoinedEmail } from '../email-templates/DriveJoinedEmail';
 import { DriveRoleChangedEmail } from '../email-templates/DriveRoleChangedEmail';
+import { AgentMessageEmail } from '../email-templates/AgentMessageEmail';
+import { agentMessagePath } from '../notifications/agent-message-path';
 import { hashToken, getTokenPrefix } from '../auth/token-utils';
 import { decryptUserRow } from '../auth/user-repository';
 import { decryptField } from '../encryption/field-crypto';
@@ -45,7 +47,9 @@ export type NotificationType =
   // In-app only (WAL-6e): the funder's once-per-period notice that a wallet is in debt.
   | 'WALLET_DEBT'
   | 'WALLET_CAP_ALERT'
-  | 'PRODUCT_UPDATE';
+  | 'PRODUCT_UPDATE'
+  // SLP-2: an agent messaged its owner on its own (notify_user). Per-type email opt-out applies.
+  | 'AGENT_MESSAGE';
 
 interface NotificationEmailData {
   userId: string;
@@ -274,6 +278,22 @@ function getEmailTemplate(data: NotificationEmailData, user: { name: string; ema
           unsubscribeUrl,
         }),
       };
+
+    case 'AGENT_MESSAGE': {
+      const agentName = (data.metadata.agentName as string) || 'Your agent';
+      const messageTitle = (data.metadata.messageTitle as string) || 'A message from your agent';
+      return {
+        subject: stripHeaderControls(`${agentName}: ${messageTitle}`),
+        component: AgentMessageEmail({
+          userName: user.name,
+          agentName,
+          messageTitle,
+          messagePreview: (data.metadata.messagePreview as string) || '',
+          viewUrl: `${appUrl}${agentMessagePath(data.metadata)}`,
+          unsubscribeUrl,
+        }),
+      };
+    }
 
     // No per-event email, each deliberately. Listed by name so the switch is exhaustive:
     // a NEW type reaches the `never` below and fails typecheck until someone decides

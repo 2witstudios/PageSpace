@@ -36,6 +36,7 @@ import { mergeToolSets } from '@/lib/ai/core/tool-utils';
 import { finishTool, FINISH_TOOL_NAME } from '@/lib/ai/tools/finish-tool';
 import { finishWithReply } from '@/lib/ai/core/final-reply';
 import { askUserTools, ASK_USER_TOOL_NAME } from '@/lib/ai/tools/ask-user-tools';
+import { notifyUserTools } from '@/lib/ai/tools/notify-user-tools';
 import { REQUEST_ENV_APPROVAL_TOOL_NAME } from '@/lib/ai/tools/env-approval-tools';
 import { withEnvApprovalTool } from '@/lib/ai/core/local-env-binding';
 import {
@@ -79,7 +80,7 @@ import { actorFromAuth } from '../../auth/request-actor';
  * other.
  */
 import { ConversationHistoryDeletedError } from '@/lib/repositories/resolve-or-create-conversation';
-import { userMessageSaveRefusal } from './user-message-save-refusal';
+import { userMessageSaveRefusal, userMessageSource } from './user-message-save-refusal';
 // Mention-notification RECIPIENTS are an audience (third parties), so they resolve through getUsersWhoCanViewPage.
 import { getUsersWhoCanViewPage } from '@pagespace/lib/permissions/permissions';
 import { getActorInfo } from '@pagespace/lib/monitoring/activity-logger';
@@ -197,6 +198,12 @@ export interface PageChatTurnContext {
    * is refused (its answer goes back to that run).
    */
   callerKeySource?: 'managed' | 'user_key';
+  /**
+   * The trusted authoring source of this turn's user message (`messages.source`). Set ONLY by a server-side caller
+   * that authenticated by other means — the signed agent-dispatch hop for a scheduled wakeup — and never read from a
+   * request body, so a browser cannot make its own message look scheduled.
+   */
+  messageSource?: 'wakeup';
 }
 
 
@@ -998,6 +1005,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
           toolCalls: undefined,
           toolResults: undefined,
           uiMessage: userMessage,
+          ...userMessageSource(ctx),
           triggeredBy: { userId: userId!, browserSessionId },
           // Runs inside the repository's transaction, immediately before the
           // message write — same statements, same lock order as before the
@@ -1683,6 +1691,14 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     // Always inject the finish tool so the model can signal task completion
     filteredTools = { ...filteredTools, ...finishTool } as ToolSet;
 
+    // notify_user is available to every agent (SLP-2.2), whatever its saved
+    // allowlist or exposure mode: it can only ever notify the person this turn
+    // runs for, about this turn's reply. Someone else's Imago gets no tool at all
+    // (above), and that includes this one.
+    if (!foreignImago) {
+      filteredTools = { ...filteredTools, ...notifyUserTools } as ToolSet;
+    }
+
     // Interactive ask_user tool (execute-less, pauses the turn for user input).
     // Injected after allowlist/exposure transforms, like finish, so it is always
     // directly callable and never routed through tool_search/execute_tool.
@@ -1820,7 +1836,10 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     // the page, so it lives in the STABLE system section (not the volatile block).
     let agentMemoryPrompt = '';
     if (page.type === 'AI_CHAT') {
-      const memoryContent = await getAgentMemoryContext(chatId, turnActor);
+      const memoryContent = await getAgentMemoryContext(chatId, turnActor, {
+        modelKeySource: turnKeySource,
+        ...(resolvedProvider && resolvedModelName && { model: { provider: resolvedProvider, modelId: resolvedModelName } }),
+      });
       turnTimer.mark('agent_memory_loaded');
       agentMemoryPrompt = buildAgentMemorySection(memoryContent);
     }
@@ -2126,6 +2145,8 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
                 // POL-8: the tools are judged by the model this turn resolved, not the raw selection.
                 ...toolModelContext(providerResult),
                 conversationId,
+                // notify_user opens the notification at this turn's reply (SLP-2.2).
+                assistantMessageId: serverAssistantMessageId,
                 // Same normalized location the model prompt was built from, so
                 // the two can never disagree about which workspace is in view.
                 locationContext: turnLocation ? {

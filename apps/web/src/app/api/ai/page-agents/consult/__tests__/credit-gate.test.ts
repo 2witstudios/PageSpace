@@ -20,6 +20,7 @@ vi.mock('@/lib/auth', () => ({
     const { canUserViewPage } = await import('@pagespace/lib/permissions/permissions');
     return canUserViewPage(credentialActor(auth.userId, null), pageId);
   }),
+  canPrincipalEditPage: vi.fn().mockResolvedValue(false),
   // SPEND-7: the caller is a member of drive-a (their session) and of no other drive named here.
   isPrincipalDriveMember: vi.fn(async (_auth: unknown, driveId: string) => driveId === 'drive-a'),
 }));

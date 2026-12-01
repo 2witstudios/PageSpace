@@ -37,6 +37,7 @@ import { accessiblePageIds } from '@pagespace/lib/permissions/accessible-page-id
 import { getMemberDriveIds } from '@pagespace/lib/permissions/member-drives';
 import { scopeReadableByModel } from '@/lib/ai/core/org-model-policy';
 import { loggers } from '@pagespace/lib/logging/logger-config';
+import { syncBrowserTimezone } from '@pagespace/lib/services/user-timezone';
 import { AIMonitoring, discardUsageOutcome, extractOpenRouterCostDollars, extractOpenRouterGenerationIds } from '@pagespace/lib/monitoring/ai-monitoring';
 import { canConsumeAI } from '@pagespace/lib/billing/credit-gate';
 import { PERSONAL_SPEND } from '@pagespace/lib/billing/spend-target';
@@ -130,9 +131,10 @@ export async function POST(req: Request) {
     // Determine timezone: use client-provided, then stored preference, then UTC
     const userTimezone = clientTimezone || normalizeTimezone(user?.timezone);
 
-    // If client provided a timezone and it differs from stored, update user profile
+    // Keep the stored timezone in step with the browser — but never over one the person picked
+    // by hand in Settings (SLP-2.4: the same rule app load follows).
     if (clientTimezone && clientTimezone !== user?.timezone) {
-      await db.update(users).set({ timezone: clientTimezone }).where(eq(users.id, userId));
+      await syncBrowserTimezone(userId, clientTimezone);
     }
 
     // Time windows - use user's timezone for "today" calculations

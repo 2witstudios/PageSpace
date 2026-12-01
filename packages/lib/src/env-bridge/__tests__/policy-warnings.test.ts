@@ -85,4 +85,15 @@ describe('A6: root_is_home — enrolling from $HOME scopes an agent to .ssh and 
     expect(warnings.map((w) => w.code)).toEqual(['principals_widen_d6', 'exec_allowlisted', 'root_is_home']);
     for (const warning of warnings) expect(warning.message).not.toContain('\n');
   });
+
+  it('given pty_open in ops (any mode), should warn pty_preapproved naming the consequence (a terminal with no click) and the way back', () => {
+    for (const mode of ['ask', 'allowlist'] as const) {
+      const warnings = policyWarnings({ mode, ops: ['fs_read', 'pty_open'], principals: ['u1'], roots: ['/home/u/proj'] });
+      expect(warnings.map((w) => w.code)).toEqual(['pty_preapproved']);
+      expect(warnings[0]!.message).toMatch(/without a click/);
+      expect(warnings[0]!.message).toMatch(/remove pty_open from ops/);
+      // In allowlist mode removing it alone denies terminals rather than asking: the way back names ask mode too.
+      expect(warnings[0]!.message).toMatch(/set mode to "ask"/);
+    }
+  });
 });

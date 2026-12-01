@@ -28,6 +28,7 @@ import { WorkflowListRenderer } from './workflow/WorkflowListRenderer';
 import { WorkflowCard, type WorkflowData } from './workflow/WorkflowCard';
 import { OpenPagePaneRenderer } from './OpenPagePaneRenderer';
 import { PlanBindingRenderer } from './PlanBindingRenderer';
+import { NotifyUserRenderer } from './NotifyUserRenderer';
 
 /**
  * Tool-call renderer registry.
@@ -691,6 +692,17 @@ export const toolRenderers: Record<string, ToolRenderer> = {
     />
   ),
 
+  // === AGENT MESSAGES (SLP-2) ===
+  notify_user: ({ parsedInput, parsedOutput }) => (
+    <NotifyUserRenderer
+      title={parsedInput?.title as string | undefined}
+      message={parsedInput?.message as string | undefined}
+      status={parsedOutput.status as string | undefined}
+      reason={parsedOutput.reason as string | undefined}
+      releaseAt={parsedOutput.releaseAt as string | undefined}
+    />
+  ),
+
   // === CHANNEL TOOLS ===
   send_channel_message: ({ parsedInput, parsedOutput }) => {
     const messagePreview = getSendChannelMessagePreview(parsedInput, parsedOutput);
@@ -1262,6 +1274,49 @@ export const toolRenderers: Record<string, ToolRenderer> = {
       actionType="delete"
       success={parsedOutput.success !== false}
       title="Workflow"
+      message={parsedOutput.summary as string | undefined}
+      errorMessage={parsedOutput.error as string | undefined}
+    />
+  ),
+
+  // === WAKEUPS AND WATCHES (SLP-1) ===
+  schedule_wakeup: ({ parsedOutput }) => (
+    <ActionResultRenderer
+      actionType="create"
+      success={parsedOutput.success !== false}
+      title="Scheduled wakeup"
+      message={parsedOutput.summary as string | undefined}
+      errorMessage={parsedOutput.error as string | undefined}
+    />
+  ),
+
+  watch: ({ parsedOutput }) => (
+    <ActionResultRenderer
+      actionType="create"
+      success={parsedOutput.success !== false}
+      title="Watch"
+      message={parsedOutput.summary as string | undefined}
+      errorMessage={parsedOutput.error as string | undefined}
+    />
+  ),
+
+  list_wakeups: ({ parsedOutput }) => {
+    if (!Array.isArray(parsedOutput.wakeups)) return null;
+    const items = parsedOutput.wakeups as Array<{ kind?: string; prompt?: string; nextFire?: string | null; watching?: string | null }>;
+    if (items.length === 0) return <RichContentRenderer title="Scheduled" content="Nothing scheduled." />;
+    const lines = items.map((item) =>
+      item.kind === 'watch'
+        ? `- Watch: ${item.watching ?? 'pages'} — ${item.prompt ?? ''}`
+        : `- Wakeup${item.nextFire ? ` at ${item.nextFire}` : ''} — ${item.prompt ?? ''}`,
+    );
+    return <RichContentRenderer title={`Scheduled (${items.length})`} content={lines.join('\n')} />;
+  },
+
+  cancel_wakeup: ({ parsedOutput }) => (
+    <ActionResultRenderer
+      actionType="delete"
+      success={parsedOutput.success !== false}
+      title="Wakeup"
       message={parsedOutput.summary as string | undefined}
       errorMessage={parsedOutput.error as string | undefined}
     />

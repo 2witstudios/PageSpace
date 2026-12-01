@@ -29,11 +29,12 @@
  * change the signed message and a signature over one message type can never
  * verify as another.
  *
- * **Out of scope by design ([D-2] on the epic page):** `pty_data`, `pty_exit`
- * and `pong` are not covered here. Whether PTY frames get a per-session HMAC
- * derived at `pty_open` (recommended), full per-frame signatures, or a stated
- * exception is an open founder decision; the verifier for exec/fs results
- * above does not change under any of those outcomes.
+ * **PTY ([D-2], decided — M2):** `pty_opened` answers a grant, so it is a
+ * signed result like the rest, and its payload carries the machine's
+ * ephemeral X25519 key. Every frame AFTER the open (`pty_data`, `pty_exit`,
+ * `pty_input`, `pty_resize`, `pty_kill`) is authenticated by the per-session
+ * HMAC `pty-channel.ts` derives from that exchange — a session-bound channel,
+ * not per-frame grants. `pong` stays unsigned (it carries nothing).
  *
  * Pure: the Ed25519 `verify` and the `hash` primitives are injected.
  */
@@ -63,11 +64,11 @@ export const OWNER_APPROVAL_SIGNING_DOMAIN = 'pagespace-env-bridge/owner-approva
 export type { HelloFrame };
 export type RevokeFrame = Extract<Frame, { type: 'revoke' }>;
 export type PauseFrame = Extract<Frame, { type: 'pause' }>;
-export type MachineResultFrame = Extract<Frame, { type: 'exec_result' | 'fs_read_result' | 'fs_write_result' | 'grant_denied' | 'approval_revoke_result' | 'pause_result' }>;
+export type MachineResultFrame = Extract<Frame, { type: 'exec_result' | 'fs_read_result' | 'fs_write_result' | 'grant_denied' | 'approval_revoke_result' | 'pause_result' | 'pty_opened' }>;
 export type MachineResultFrameType = MachineResultFrame['type'];
 
 /** The machine frames that answer a grant and therefore MUST be signed (invariant 7). */
-export const MACHINE_RESULT_FRAME_TYPES: ReadonlySet<MachineResultFrameType> = new Set<MachineResultFrameType>(['exec_result', 'fs_read_result', 'fs_write_result', 'grant_denied', 'approval_revoke_result', 'pause_result']);
+export const MACHINE_RESULT_FRAME_TYPES: ReadonlySet<MachineResultFrameType> = new Set<MachineResultFrameType>(['exec_result', 'fs_read_result', 'fs_write_result', 'grant_denied', 'approval_revoke_result', 'pause_result', 'pty_opened']);
 
 /** The correlation id an approval-revoke ack is bound to — namespaced so it can never collide with a grant id. */
 export function approvalRevokeBindingId(approvalId: string): string {
@@ -160,6 +161,9 @@ export function resultPayloadForFrame(frame: MachineResultFrame): Record<string,
     case 'pause_result':
       // The env, the pause it answers, and how many process groups died: the server may only claim what the machine signed.
       return { type: frame.type, envId: frame.envId, pausedAt: frame.pausedAt, killed: frame.killed };
+    case 'pty_opened':
+      // The session id AND the machine's half of the key exchange ([D-2]): a key swapped in flight fails here, before any channel key is derived from it.
+      return { type: frame.type, grantId: frame.grantId, sessionId: frame.sessionId, ephPub: frame.ephPub };
   }
 }
 
