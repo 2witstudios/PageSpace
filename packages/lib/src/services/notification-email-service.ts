@@ -19,6 +19,7 @@ import { PermissionUpdatedEmail } from '../email-templates/PermissionUpdatedEmai
 import { DriveJoinedEmail } from '../email-templates/DriveJoinedEmail';
 import { DriveRoleChangedEmail } from '../email-templates/DriveRoleChangedEmail';
 import { AgentMessageEmail } from '../email-templates/AgentMessageEmail';
+import { agentMessagePath } from '../notifications/agent-message-path';
 import { hashToken, getTokenPrefix } from '../auth/token-utils';
 import { decryptUserRow } from '../auth/user-repository';
 import { decryptField } from '../encryption/field-crypto';
@@ -312,30 +313,6 @@ function getEmailTemplate(data: NotificationEmailData, user: { name: string; ema
       return unhandled;
     }
   }
-}
-
-/**
- * Where an AGENT_MESSAGE email opens (SLP-2.1): the agent's conversation at the message, the same
- * path the bell, the toast and a push tap open (apps/web resolve-destination). A Global Assistant
- * conversation (no agent page) opens the dashboard assistant on that conversation.
- */
-export function agentMessagePath(metadata: Record<string, unknown>): string {
-  const str = (value: unknown): string | null => (typeof value === 'string' && value.length > 0 ? value : null);
-  const conversationId = str(metadata.conversationId);
-  const messageId = str(metadata.messageId);
-  const agentPageId = str(metadata.agentPageId);
-  const driveId = str(metadata.driveId);
-  const query = new URLSearchParams();
-  if (agentPageId && driveId) {
-    if (conversationId) query.set('conversationId', conversationId);
-    if (messageId) query.set('messageId', messageId);
-    const search = query.toString();
-    return `/dashboard/${encodeURIComponent(driveId)}/${encodeURIComponent(agentPageId)}${search ? `?${search}` : ''}`;
-  }
-  if (conversationId) query.set('c', conversationId);
-  if (messageId) query.set('messageId', messageId);
-  const search = query.toString();
-  return `/dashboard${search ? `?${search}` : ''}`;
 }
 
 /**

@@ -2271,6 +2271,11 @@
       "import": "./dist/notifications/derive-badge-count.js",
       "require": "./dist/notifications/derive-badge-count.js"
     },
+    "./notifications/agent-message-path": {
+      "types": "./dist/notifications/agent-message-path.d.ts",
+      "import": "./dist/notifications/agent-message-path.js",
+      "require": "./dist/notifications/agent-message-path.js"
+    },
     "./notifications/agent-message-policy": {
       "types": "./dist/notifications/agent-message-policy.d.ts",
       "import": "./dist/notifications/agent-message-policy.js",
@@ -4205,6 +4210,9 @@
       ],
       "notifications/guards": [
         "./dist/notifications/guards.d.ts"
+      ],
+      "notifications/agent-message-path": [
+        "./dist/notifications/agent-message-path.d.ts"
       ],
       "notifications/agent-message-policy": [
         "./dist/notifications/agent-message-policy.d.ts"

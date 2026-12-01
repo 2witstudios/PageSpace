@@ -116,6 +116,24 @@ export async function fetchMostRecentAgentConversation(
 }
 
 /**
+ * The session a deep-linked conversation was born into (SLP-2.1: a notification names only the
+ * conversation and the message). Looks the thread up among the agent's recent conversations:
+ * `null` = a plain page chat, `undefined` = not among them (the caller opens it as plain chat).
+ */
+export async function fetchAgentConversationSession(
+  agentId: string,
+  conversationId: string,
+): Promise<string | null | undefined> {
+  const response = await fetchWithAuth(`/api/ai/page-agents/${agentId}/conversations?limit=100`);
+  if (!response.ok) {
+    throw new Error(`Failed to load conversations for agent ${agentId}`);
+  }
+  const data = (await response.json()) as AgentConversationsResponse;
+  const match = data.conversations?.find((conversation) => conversation.id === conversationId);
+  return match ? (match.sessionId ?? null) : undefined;
+}
+
+/**
  * Persist a new agent conversation. Pass `conversationId` (client-generated
  * cuid2) so the caller's identity is known synchronously — this call becomes
  * a fire-and-forget, idempotent persist rather than the source of the id.

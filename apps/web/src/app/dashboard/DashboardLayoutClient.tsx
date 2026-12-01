@@ -1,9 +1,11 @@
 "use client";
 
+import { Suspense } from "react";
 import { usePathname } from "next/navigation";
 import Layout from "@/components/layout/Layout";
 import { PushNotificationManager } from "@/components/PushNotificationManager";
 import { PushActionHandler } from "@/components/PushActionHandler";
+import { MessageDeepLinkScroller } from "@/components/notifications/MessageDeepLinkScroller";
 import QuickCreatePalette from "@/components/create/QuickCreatePalette";
 import { OnboardingGate } from "@/components/onboarding/OnboardingGate";
 import { useHotkeyPreferences } from "@/hooks/useHotkeyPreferences";
@@ -40,6 +42,9 @@ export default function DashboardLayoutClient({ children }: { children: React.Re
     <>
       <PushNotificationManager />
       <PushActionHandler />
+      <Suspense fallback={null}>
+        <MessageDeepLinkScroller />
+      </Suspense>
       <QuickCreatePalette />
       <OnboardingGate />
       {isFullPageRoute ? <Layout>{children}</Layout> : <Layout />}
