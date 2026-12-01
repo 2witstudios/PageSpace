@@ -835,6 +835,13 @@ export async function executeAskAgent(
         // 10. Create enhanced execution context for nested calls
         // Preserve locationContext so nested agents know which drive/page they're operating in
         // Include chain tracking for activity logging (Tier 1)
+        //
+        // `conversationId`, `assistantMessageId` and `chatSource` are the CALLER's, by design (SLP-1.5
+        // audit): a nested run acts as the parent turn (see resolveActingAgentId), so its conversation-
+        // bound tools bind to the parent's real, persisted conversation. A wakeup it schedules resumes
+        // the caller in the conversation the person is in; notify_user links the caller's reply.
+        // Binding them to `activeConversationId` would need the consulted agent's identity too, or
+        // decideBinding refuses it as another agent's conversation.
         const nestedContext = {
           ...executionContext,
           // POL-8: the consulted agent's tools run under the model IT resolved, never the caller's.

@@ -39,6 +39,7 @@ const CONVERSATION = 'conv-caller';
 function makeDeps(over: Partial<SessionToolsDeps> = {}): SessionToolsDeps {
   return {
     findOwnWorkspace: vi.fn(async () => ({ workspaceId: OWN_WORKSPACE, driveId: null, name: 'Old name' })),
+    gateLocalShell: vi.fn(async () => ({ allowed: true })),
     checkWorkspaceAccess: vi.fn(async () => ({ allowed: true })),
     checkWorkspaceEndAccess: vi.fn(async () => ({ allowed: true })),
     // The default stands in for the real runtime's owner-and-scope check

@@ -15,7 +15,7 @@ const mockRealtimeLogger = vi.hoisted(() => ({
 }));
 vi.mock('@pagespace/lib/logging/logger-config', () => ({ loggers: { realtime: mockRealtimeLogger } }));
 
-import { buildShellHandlers, regateResumedWindow, resumeBillingClock, settleAccruedWindow, MAX_INPUT_BYTES, SETTLE_HEARTBEAT_MS, resolveShellCommand, planConnect, ensureShellSession, connectFailureMessage, armIdleReap, planColdTailPersist, latestActivityAt } from '../shell-handler';
+import { buildShellHandlers, regateResumedWindow, resumeBillingClock, settleAccruedWindow, MAX_INPUT_BYTES, SETTLE_HEARTBEAT_MS, resolveShellCommand, planConnect, ensureShellSession, connectFailureMessage, armIdleReap, closeShellSession, planColdTailPersist, latestActivityAt } from '../shell-handler';
 import { createTerminalSessionMap, DETACHED_IDLE_MS } from '../terminal-session-map';
 import type { ShellCheckAuthFn, OpenShellFn, SocketLike } from '../shell-handler';
 import type { TerminalSession } from '../terminal-session-map';
@@ -3222,6 +3222,29 @@ describe('ensureShellSession — headless start', () => {
     });
   });
 
+  it('given its shell removed, should end the session at once and never reap it later', async () => {
+    const access = makeAuthSuccess();
+    await ensureShellSession(
+      { sessionMap, openShell, checkAuth, persistSpriteExecId },
+      headlessRequest(access),
+    );
+    const session = sessionMap.getByKey('shell:shl-1')!;
+
+    closeShellSession({}, sessionMap, session);
+    await vi.advanceTimersByTimeAsync(DETACHED_IDLE_MS + 1000);
+
+    assert({
+      given: 'a live session whose shell the web tier removed',
+      should: 'hang the PTY up once, release its slot, drop it from the map, and leave no reap behind',
+      actual: {
+        killed: shell.kill.mock.calls.map(([reason]) => reason),
+        slotReleased: access.releaseSlot.mock.calls.length,
+        stillMapped: sessionMap.getByKey('shell:shl-1') !== undefined,
+      },
+      expected: { killed: ['forced-teardown'], slotReleased: 1, stillMapped: false },
+    });
+  });
+
   it('given a headless start, should NOT detach the shell — an agent reading its bytes is a real consumer', async () => {
     // `setViewerAttached(false)` stops the watchdog reconnecting, which is right
     // when a HUMAN closed the last pane. Doing it here would cost an agent the
@@ -3771,5 +3794,113 @@ describe('settleAccruedWindow — the payer is re-read at each window boundary',
     const billing = { ...makeBilling(), resolveCharge: vi.fn() };
     await settleAccruedWindow(billing as never, live(s), s, 'k1');
     expect(billing.resolveCharge).not.toHaveBeenCalled();
+  });
+});
+
+describe('ensureShellSession — a LOCAL environment terminal (M2)', () => {
+  let sessionMap: ReturnType<typeof createTerminalSessionMap>;
+  let openShell: ReturnType<typeof vi.fn> & OpenShellFn;
+  let persistSpriteExecId: ReturnType<typeof vi.fn>;
+
+  function makeLocalAuth() {
+    const releaseSlot = vi.fn();
+    const sandbox = {
+      ok: true as const,
+      backend: 'local' as const,
+      envId: 'env-local-1',
+      shellId: 'shell-row-1',
+      workspaceId: 'conv-1',
+      sandboxId: 'local-env:env-local-1',
+      cwd: SANDBOX_ROOT,
+      command: 'shell',
+      args: [],
+      commandOverride: null,
+      releaseSlot,
+    };
+    return { ok: true as const, sessionKey: 'shell:shl-local', charge: OWNER_CHARGE, ownerId: 'owner-1', actorId: 'user1', driveId: 'drive-1', resolveSandbox: vi.fn(async () => sandbox), releaseSlot };
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    sessionMap = createTerminalSessionMap();
+    openShell = vi.fn() as unknown as ReturnType<typeof vi.fn> & OpenShellFn;
+    persistSpriteExecId = vi.fn().mockResolvedValue(undefined);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('should open through openLocalShell (never a Sprite), with no billing window, no task hold and no charge — and route approval state to viewers', async () => {
+    const local = makeShell();
+    let captured: Parameters<NonNullable<Parameters<typeof ensureShellSession>[0]['openLocalShell']>>[0] | undefined;
+    const openLocalShell = vi.fn((args) => {
+      captured = args;
+      return local;
+    });
+    const billing = makeBilling();
+    const createTaskHold = vi.fn();
+    const access = makeLocalAuth();
+    const emitApproval = vi.fn();
+    const result = await ensureShellSession(
+      { sessionMap, openShell, openLocalShell, checkAuth: vi.fn() as unknown as ShellCheckAuthFn, persistSpriteExecId, billing, createTaskHold },
+      { access, target: { shellId: 'shl-local' }, actor: credentialActor('user1', null), cols: 100, rows: 30, abandoned: () => false, viewer: { key: 'v1', viewer: { actor: credentialActor('user1', null), emitOutput: vi.fn(), emitClosed: vi.fn(), emitError: vi.fn(), emitApproval } } } as unknown as Parameters<typeof ensureShellSession>[1],
+    );
+    const session = sessionMap.getByKey('shell:shl-local');
+    assert({
+      given: 'a session bound to a local environment',
+      should: 'open a local terminal for the owner\'s login shell, unmetered, with no Sprite touched',
+      actual: {
+        kind: result.kind,
+        sprite: openShell.mock.calls.length,
+        localArgs: { envId: captured?.envId, workspaceId: captured?.workspaceId, shellId: captured?.shellId, cols: captured?.cols, rows: captured?.rows, command: captured?.command, actor: captured?.actor.userId },
+        billed: billing.gate.mock.calls.length,
+        held: createTaskHold.mock.calls.length,
+        charge: session?.charge,
+        resumed: result.kind === 'created' ? result.resumed : null,
+      },
+      expected: {
+        kind: 'created',
+        sprite: 0,
+        localArgs: { envId: 'env-local-1', workspaceId: 'conv-1', shellId: 'shell-row-1', cols: 100, rows: 30, command: undefined, actor: 'user1' },
+        billed: 0,
+        held: 0,
+        charge: undefined,
+        resumed: false,
+      },
+    });
+
+    // Output from the machine is kept for reattach and fanned out like any shell's.
+    captured?.onOutput('hello from the laptop');
+    expect(session?.scrollback.join('')).toContain('hello from the laptop');
+
+    captured?.onApproval?.({ challengeId: 'ch_1', envId: 'env-local-1', expiresAt: 9 });
+    expect(emitApproval).toHaveBeenCalledWith({ challengeId: 'ch_1', envId: 'env-local-1', expiresAt: 9 });
+    expect(session?.pendingApproval).toEqual({ challengeId: 'ch_1', envId: 'env-local-1', expiresAt: 9 });
+
+    captured?.onExit(0);
+    expect(access.releaseSlot).toHaveBeenCalledTimes(1);
+    expect(sessionMap.getByKey('shell:shl-local')).toBeUndefined();
+  });
+
+  it('given no local opener configured, should fail to open rather than fall back to a Sprite', async () => {
+    const access = makeLocalAuth();
+    const result = await ensureShellSession(
+      { sessionMap, openShell, checkAuth: vi.fn() as unknown as ShellCheckAuthFn, persistSpriteExecId },
+      { access, target: { shellId: 'shl-local' }, actor: credentialActor('user1', null), cols: 80, rows: 24, abandoned: () => false } as unknown as Parameters<typeof ensureShellSession>[1],
+    );
+    expect(result).toEqual({ kind: 'failed', reason: 'open_failed' });
+    expect(openShell).not.toHaveBeenCalled();
+    expect(access.releaseSlot).toHaveBeenCalledTimes(1);
+  });
+
+  it('connectFailureMessage should turn a local refusal into what to do', () => {
+    expect(connectFailureMessage({ kind: 'failed', reason: 'denied', message: 'local_refused' })).toMatch(/pagespace env connect/);
+  });
+
+  it('connectFailureMessage should tell a non-owner a local terminal is its owner\'s alone', () => {
+    expect(connectFailureMessage({ kind: 'failed', reason: 'denied', message: 'local_owner_only' })).toMatch(/only they can open or use it/);
+    expect(connectFailureMessage({ kind: 'failed', reason: 'denied', message: 'local_revoked' })).toMatch(/enrollment was revoked/);
+    expect(connectFailureMessage({ kind: 'failed', reason: 'denied', message: 'local_not_allowed' })).toMatch(/allow "Terminal"/);
   });
 });

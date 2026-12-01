@@ -2584,6 +2584,20 @@
       "when": 1796108723112,
       "tag": "0399_agent_messages",
       "breakpoints": true
+    },
+    {
+      "idx": 369,
+      "version": "7",
+      "when": 1796117451486,
+      "tag": "0400_agent_dreams",
+      "breakpoints": true
+    },
+    {
+      "idx": 370,
+      "version": "7",
+      "when": 1796122075187,
+      "tag": "0401_env_holder_instance",
+      "breakpoints": true
     }
   ]
 }

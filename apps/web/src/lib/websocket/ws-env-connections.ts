@@ -234,6 +234,25 @@ export function unregisterEnvConnection(envId: string, ws: WebSocket): boolean {
   return wasLive;
 }
 
+/**
+ * In-band renewal (M2, `session_renew`): move an AUTHORIZED live socket onto a
+ * fresh `env:bridge` session the route has already validated — new session id
+ * (what revalidation checks), new token, new expiry (rescheduled). Only the
+ * env's live socket may be renewed; a superseded one is left to die.
+ * @returns whether the socket was renewed.
+ */
+export function renewEnvConnectionSession(ws: WebSocket, input: { sessionId: string; sessionExpiresAt: Date; wsToken: string }): boolean {
+  const metadata = connectionMetadata.get(ws);
+  if (!metadata || metadata.state !== 'authorized' || connections.get(metadata.envId) !== ws) return false;
+  metadata.sessionId = input.sessionId;
+  metadata.sessionExpiresAt = input.sessionExpiresAt;
+  metadata.wsToken = input.wsToken;
+  metadata.lastRevalidated = new Date();
+  scheduleExpiry(metadata.envId, ws, input.sessionExpiresAt);
+  wsLogger().info('Env connection session renewed', { envId: metadata.envId, sessionId: input.sessionId, sessionExpiresAt: input.sessionExpiresAt.toISOString(), action: 'session_renewed' });
+  return true;
+}
+
 /** The env's registered socket in ANY state — for close/cleanup paths, never for sending frames. */
 export function getEnvConnection(envId: string): WebSocket | undefined {
   return connections.get(envId);
@@ -397,7 +416,7 @@ async function cleanupStaleConnections(): Promise<void> {
 async function revalidateSessions(): Promise<void> {
   const now = Date.now();
 
-  const connectionsToValidate: Array<{ envId: string; ws: WebSocket; metadata: EnvConnectionMetadata }> = [];
+  const connectionsToValidate: Array<{ envId: string; ws: WebSocket; metadata: EnvConnectionMetadata; token: string }> = [];
 
   for (const [envId, ws] of connections.entries()) {
     const metadata = connectionMetadata.get(ws);
@@ -406,14 +425,14 @@ async function revalidateSessions(): Promise<void> {
     const lastRevalidated = metadata.lastRevalidated?.getTime() || 0;
     if (now - lastRevalidated < ENV_SESSION_REVALIDATION_INTERVAL_MS) continue;
 
-    connectionsToValidate.push({ envId, ws, metadata });
+    connectionsToValidate.push({ envId, ws, metadata, token: metadata.wsToken });
   }
 
   if (connectionsToValidate.length === 0) return;
 
   const validationResults = await Promise.allSettled(
-    connectionsToValidate.map(async ({ envId, ws, metadata }) => {
-      const claims = await sessionService.validateSession(metadata.wsToken!, { expectedType: 'mcp' });
+    connectionsToValidate.map(async ({ envId, ws, metadata, token }) => {
+      const claims = await sessionService.validateSession(token, { expectedType: 'mcp' });
       return { envId, ws, metadata, claims };
     }),
   );
@@ -422,7 +441,10 @@ async function revalidateSessions(): Promise<void> {
 
   for (let i = 0; i < validationResults.length; i++) {
     const result = validationResults[i];
-    const { envId, ws, metadata } = connectionsToValidate[i];
+    const { envId, ws, metadata, token } = connectionsToValidate[i];
+    // Renewed in-band (`session_renew`) while this check was in flight: the verdict is about a session
+    // the socket no longer holds, and the renewal has just validated the one it does.
+    if (metadata.wsToken !== token) continue;
 
     if (result.status === 'fulfilled') {
       metadata.lastRevalidated = new Date();

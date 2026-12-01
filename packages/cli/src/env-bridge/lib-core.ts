@@ -35,8 +35,10 @@ export { encodeApprovalRevokeForSigning, encodeHelloForSigning, encodeResultForS
 export { coseToJwk, deriveOwnerApprovalChallenge, ownerApprovalRequestHash, pendingRequestForWire, SUPPORTED_COSE_ALGORITHMS, verifyOwnerApproval } from '@pagespace/lib/env-bridge/owner-approval';
 export type { ApprovalIntentScope, OwnerApprovalDenyReason, OwnerApprovalRequest, OwnerApprovalVerdict, PinnedOwnerApproval, PinnedOwnerCredential, Sha256Bytes, VerifyWebauthnSignature, WebauthnPublicKey } from '@pagespace/lib/env-bridge/owner-approval';
 export type { MachineResultFrame, MachineResultFrameType } from '@pagespace/lib/env-bridge/machine-signatures';
-export { decodeFrame, encodeFrame, execOutputCeiling, fsReadContentCeiling } from '@pagespace/lib/env-bridge/frame-codec';
-export type { Frame, FrameLimits, PendingApproval } from '@pagespace/lib/env-bridge/frame-codec';
+export { decodeFrame, encodeFrame, execOutputCeiling, fsReadContentCeiling, MAX_PTY_CHUNK_BYTES } from '@pagespace/lib/env-bridge/frame-codec';
+export type { Frame, FrameLimits, PendingApproval, PtyKillSignal } from '@pagespace/lib/env-bridge/frame-codec';
 export { initialBridgeSession, isSupersededClose, reduceBridgeSession } from '@pagespace/lib/env-bridge/bridge-session';
 export type { BridgeEffect, BridgeSessionState, BridgeStatus, HelloFrame } from '@pagespace/lib/env-bridge/bridge-session';
 export { isHardDeniedEnvVar } from '@pagespace/lib/env-bridge/scrub-env';
+export { acceptPtyFrame, derivePtyChannelKeys, isPtyStreamFrame, openPtyChannel, sealNextPtyFrame } from '@pagespace/lib/env-bridge/pty-channel';
+export type { HkdfSha256, HmacSha256, PtyChannelState, PtyStreamFrame } from '@pagespace/lib/env-bridge/pty-channel';

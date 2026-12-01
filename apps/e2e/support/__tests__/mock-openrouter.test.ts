@@ -335,3 +335,20 @@ it('emits one configured provider tool call, then restores the normal response',
   expect(second).toContain('pong');
   expect(second).not.toContain('tool_calls');
 });
+
+it('answers a non-streaming request with the scripted tool call, and records the tools each request offered', async () => {
+  await fetch(`${base}/__reset`, { method: 'POST' });
+  await fetch(`${base}/__next-tool`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'notify_user', arguments: { title: 't', message: 'm' } }) });
+  const offered = [{ type: 'function', function: { name: 'notify_user', parameters: {} } }, { type: 'function', function: { name: 'read_page', parameters: {} } }];
+  const res = await fetch(`${base}/api/v1/chat/completions`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ model: APP_MODEL, stream: false, messages: [{ role: 'user', content: 'ping' }], tools: offered }),
+  });
+  const json = (await res.json()) as { choices: { message: { tool_calls?: { function: { name: string } }[] }; finish_reason: string }[] };
+  expect(json.choices[0].finish_reason).toBe('tool_calls');
+  expect(json.choices[0].message.tool_calls?.[0].function.name).toBe('notify_user');
+
+  const calls = (await (await fetch(`${base}/__calls`)).json()) as { requests: { tools: string[] }[] };
+  expect(calls.requests[calls.requests.length - 1]?.tools).toEqual(['notify_user', 'read_page']);
+});
