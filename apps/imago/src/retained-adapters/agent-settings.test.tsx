@@ -25,6 +25,14 @@ vi.mock('@/retained/components/ai/page-agents/PageAgentSettingsTab', async () =>
   return { default: Tab };
 });
 
+vi.mock('@/retained/components/ai/page-agents/AgentScheduledPanel', async () => {
+  const { createElement: h } = await import('react');
+  return {
+    AgentScheduledPanel: (props: { pageId: string; onOpenConversation?: (id: string) => void }) =>
+      h('button', { 'data-testid': 'scheduled-panel', 'data-agent': props.pageId, onClick: () => props.onOpenConversation?.('conv-9') }),
+  };
+});
+
 vi.mock('@/retained/hooks/usePermissions', () => ({
   usePermissions: () => ({ permissions: { canEdit: form.canEdit } }),
 }));
@@ -118,6 +126,27 @@ describe('AgentSettings', () => {
         bar: container.querySelector('[aria-label="Unsaved changes"]'),
       },
       expected: { message: true, form: null, bar: null },
+    });
+  });
+
+});
+
+describe('AgentSettings — Scheduled (SLP-1.4)', () => {
+  test('shows the agent\'s scheduled wakeups without the edit form, even without edit permission', () => {
+    form.canEdit = false;
+    const open = vi.fn();
+    const container = mount(createElement(AgentSettings, { pageId: 'a-1', driveId: 'd-1', category: 'scheduled', categoryTitle: 'Scheduled', onOpenConversation: open }));
+    const panel = container.querySelector('[data-testid="scheduled-panel"]');
+    if (panel) click(panel);
+    assert({
+      given: 'the Scheduled category for a viewer who cannot edit the agent',
+      should: 'render the scheduled panel for this agent, open conversations through the host, and no settings form',
+      actual: {
+        agent: panel?.getAttribute('data-agent'),
+        form: container.querySelector('[data-testid="settings-tab"]'),
+        opened: open.mock.calls,
+      },
+      expected: { agent: 'a-1', form: null, opened: [['conv-9']] },
     });
   });
 });
