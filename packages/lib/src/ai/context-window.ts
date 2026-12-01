@@ -387,10 +387,38 @@ function partsTokens(role: CompactionMessage['role'], parts: CompactionMessagePa
   return estimateMessageTokens({ role, parts } as unknown as Parameters<typeof estimateMessageTokens>[0]) - empty;
 }
 
+/**
+ * Step ranges for an assistant message that carries no `step-start` parts — the shape of every
+ * row reloaded from the database (reconstructFromStructuredContent drops them). Each tool part
+ * closes a unit (with any text before it): an SDK `tool-{name}` part holds its call and result,
+ * so it stands alone; a canonical `tool-result` closes one only once every `tool-call` opened in
+ * that unit has its result, so parallel calls and their results stay together.
+ */
+function inferredStepRanges(parts: CompactionMessagePart[]): Array<[number, number]> {
+  const ranges: Array<[number, number]> = [];
+  const open = new Set<string | undefined>();
+  let start = 0;
+  parts.forEach((part, i) => {
+    if (part.type === 'tool-call') {
+      open.add(part.toolCallId);
+      return;
+    }
+    if (!part.type.startsWith('tool-')) return;
+    if (part.type === 'tool-result') open.delete(part.toolCallId);
+    if (open.size === 0) {
+      ranges.push([start, i + 1]);
+      start = i + 1;
+    }
+  });
+  if (start < parts.length || ranges.length === 0) ranges.push([start, parts.length]);
+  return ranges;
+}
+
 /** [start, end) part ranges of each step in an assistant message; one range for a user message. */
 function stepRanges(message: CompactionMessage): Array<[number, number]> {
   const parts = message.parts ?? [];
   if (message.role === 'user') return [[0, parts.length]];
+  if (!parts.some((part) => part.type === 'step-start')) return inferredStepRanges(parts);
   const ranges: Array<[number, number]> = [];
   let start = 0;
   parts.forEach((part, i) => {

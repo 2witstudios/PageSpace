@@ -378,3 +378,86 @@ describe('runAgentWithRetry — context overflow through streamText (real path)'
     });
   });
 });
+
+describe('runAgentWithRetry — tool errors are not provider failures (real path)', () => {
+  const usage = { inputTokens: { total: 10, noCache: 10, cacheRead: 0, cacheWrite: 0 }, outputTokens: { total: 5, text: 5, reasoning: 0 } };
+  const toolCallStream = (id: string): StreamPart[] => [
+    { type: 'stream-start', warnings: [] },
+    { type: 'tool-call', toolCallId: id, toolName: 'boom', input: '{}' },
+    { type: 'finish', finishReason: { unified: 'tool-calls', raw: 'tool_use' }, usage },
+  ];
+  const textStream = (text: string): StreamPart[] => [
+    { type: 'stream-start', warnings: [] },
+    { type: 'text-start', id: 't' },
+    { type: 'text-delta', id: 't', delta: text },
+    { type: 'text-end', id: 't' },
+    { type: 'finish', finishReason: { unified: 'stop', raw: 'end_turn' }, usage },
+  ];
+
+  /** Scripted model calls: a stream to return, or an error to throw. */
+  const run = (script: Array<StreamPart[] | Error>) => {
+    const { writer, chunks } = makeWriter();
+    let call = 0;
+    const model = new MockLanguageModelV3({
+      doStream: async () => {
+        const next = script[Math.min(call++, script.length - 1)];
+        if (next instanceof Error) throw next;
+        return { stream: convertArrayToReadableStream<StreamPart>(next) };
+      },
+    });
+    // A tool that fails: the SDK turns it into a tool-output-error the model can recover from.
+    const tools: ToolSet = { boom: tool({ inputSchema: z.object({}), execute: async () => { throw new Error('page not found'); } }) };
+    const onOverflow = vi.fn();
+    return runAgentWithRetry({
+      writer,
+      abortSignal: new AbortController().signal,
+      baseMessages: [{ role: 'user', content: 'read it' }],
+      buildStreamText: (messages, opts) =>
+        streamText({ model, messages, tools, stopWhen: stepCountIs(opts?.maxSteps ?? 10), maxRetries: 0, onError: () => {}, prepareStep: agentLoopPrepareStep(0, { finishToolName: 'finish', ...opts }) }),
+      finishToolName: 'finish',
+      maxSteps: 10,
+      startTimeMs: Date.now(),
+      backoffMs: () => 0,
+      logger: noopLogger,
+      contextOverflow: { contextWindowTokens: 50_000, overheadTokens: 0, onOverflow },
+    }).then((result) => ({ result, chunks, onOverflow }));
+  };
+
+  it('finishes cleanly when a tool fails and the model recovers', async () => {
+    const { result, chunks } = await run([toolCallStream('b1'), textStream('That page does not exist.')]);
+    assert({
+      given: 'a tool call that throws, then a reply from the model',
+      should: 'end clean, with the tool error on the tool part and no turn-level error',
+      actual: {
+        finalOutcome: result.finalOutcome,
+        terminalReason: result.terminalReason,
+        toolError: chunks.some((c) => c.type === 'tool-output-error'),
+        errors: chunks.filter((c) => c.type === 'error').length,
+        answer: text(chunks),
+      },
+      expected: { finalOutcome: 'clean', terminalReason: undefined, toolError: true, errors: 0, answer: 'That page does not exist.' },
+    });
+  });
+
+  it('still recognises a context overflow that follows a tool error', async () => {
+    const { result, chunks, onOverflow } = await run([toolCallStream('b1'), anthropicOverflow(), textStream('Done.')]);
+    assert({
+      given: 'a tool error, then the next step refused as too long',
+      should: 'recover from the overflow instead of reporting the earlier tool error',
+      actual: { finalOutcome: result.finalOutcome, attempts: result.attempts, onOverflow: onOverflow.mock.calls.length, answer: text(chunks) },
+      expected: { finalOutcome: 'clean', attempts: 2, onOverflow: 1, answer: 'Done.' },
+    });
+  });
+
+  it('never sends the internal error token to the client', async () => {
+    const { chunks } = await run([toolCallStream('b1'), textStream('ok')]);
+    const toolError = chunks.find((c) => c.type === 'tool-output-error') as { errorText?: string } | undefined;
+    assert({
+      given: 'a tool error routed through the error observer',
+      should: "carry the SDK's redacted text, as before",
+      actual: toolError?.errorText,
+      expected: 'An error occurred.',
+    });
+  });
+});
+

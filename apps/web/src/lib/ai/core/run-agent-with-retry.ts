@@ -324,8 +324,9 @@ export async function runAgentWithRetry(
           emittedContent = true;
         },
         // A provider refusing a step arrives only as the stream's `error` part, never a throw.
+        // The last one is the error that ended the call.
         onStreamError: (error) => {
-          streamError ??= error;
+          streamError = error;
         },
         onChunk: (chunk) => {
           switch (chunk.type) {

@@ -266,3 +266,63 @@ describe('buildModelContext — step-level hard cut (CHAT-7)', () => {
     });
   });
 });
+
+describe('trimTailSteps — history reloaded from the database (no step-start parts)', () => {
+  // reconstructFromStructuredContent drops step-start parts, so a stored autonomous turn
+  // arrives as one flat list of tool parts and text. Steps are inferred from the tool parts.
+  const storedTurn = (id: string, steps: number, finalText: string): CompactionMessage => ({
+    id,
+    role: 'assistant',
+    parts: [
+      ...Array.from({ length: steps }, (_, i) => toolStep(i)[1]),
+      { type: 'text', text: finalText },
+    ],
+  });
+
+  it('still trims inside the turn, dropping its oldest tool steps and keeping the reply', () => {
+    const tail = [user('u1', 'go'), storedTurn('a1', 10, 'done'), user('u2', 'next')];
+    const trimmed = trimTailSteps(tail, 400, { dropWholeMessages: false });
+    const kept = toolParts(trimmed[1]);
+    assert({
+      given: 'a stored 10-tool turn with no step boundaries and a tiny budget',
+      should: 'keep every message, keep the reply text, and drop the oldest tool steps rather than none',
+      actual: {
+        ids: trimmed.map((m) => m.id),
+        reply: last(trimmed[1].parts),
+        fewerTools: kept.length < 10,
+        newestToolKept: kept.length === 0 || (kept[kept.length - 1] as { toolCallId?: string }).toolCallId === 'c9',
+      },
+      expected: { ids: ['u1', 'a1', 'u2'], reply: { type: 'text', text: 'done' }, fewerTools: true, newestToolKept: true },
+    });
+  });
+
+  it('never splits a canonical call from its result, even for parallel calls', () => {
+    const tail: CompactionMessage[] = [
+      user('u1', 'go'),
+      {
+        id: 'a1',
+        role: 'assistant',
+        parts: [
+          { type: 'tool-call', toolCallId: 'p1', toolName: 'read_page', args: { body: BIG } },
+          { type: 'tool-call', toolCallId: 'p2', toolName: 'read_page', args: { body: BIG } },
+          { type: 'tool-result', toolCallId: 'p1', toolName: 'read_page', result: BIG },
+          { type: 'tool-result', toolCallId: 'p2', toolName: 'read_page', result: BIG },
+          { type: 'tool-call', toolCallId: 'q1', toolName: 'read_page', args: {} },
+          { type: 'tool-result', toolCallId: 'q1', toolName: 'read_page', result: 'small' },
+          { type: 'text', text: 'done' },
+        ],
+      },
+    ];
+    const trimmed = trimTailSteps(tail, 100, { dropWholeMessages: false });
+    const ids = (trimmed[1].parts ?? []).filter((p) => p.type === 'tool-call' || p.type === 'tool-result').map((p) => `${p.type}:${p.toolCallId}`);
+    const calls = ids.filter((i) => i.startsWith('tool-call')).map((i) => i.split(':')[1]).sort();
+    const results = ids.filter((i) => i.startsWith('tool-result')).map((i) => i.split(':')[1]).sort();
+    assert({
+      given: 'two parallel canonical calls and their results, then one more call, over budget',
+      should: 'drop the parallel pair together and keep every remaining result paired with its call',
+      actual: { calls, results },
+      expected: { calls: ['q1'], results: ['q1'] },
+    });
+  });
+});
+
