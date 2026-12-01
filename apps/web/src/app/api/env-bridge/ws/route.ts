@@ -11,6 +11,8 @@ import {
   startEnvCleanupInterval,
   checkEnvConnectionHealth,
   verifyEnvConnectionFingerprint,
+  renewEnvConnectionSession,
+  getEnvConnection,
 } from '@/lib/websocket/ws-env-connections';
 import { getConnectionFingerprint, validateMessageSize, isSecureConnection } from '@/lib/websocket/ws-security';
 import { decodeEnvBridgeFrame, encodeEnvBridgeFrame, isEnvBridgeMachineFrame, ENV_BRIDGE_FRAME_LIMITS, type EnvBridgeFrame } from '@/lib/websocket/ws-message-schemas';
@@ -27,6 +29,8 @@ import { getEnvBridgeClient } from '@/lib/env-bridge/bridge-client';
 import { replayUnacknowledgedApprovalRevokes } from '@/lib/env-bridge/revoke';
 import { decodePinnedPublicKey, ed25519Verify } from '@/lib/env-bridge/crypto';
 import { ENV_BRIDGE_HELLO_TIMEOUT_MS, ENV_BRIDGE_PING_INTERVAL_MS } from '@/lib/env-bridge/ws-route-config';
+import { getPtyChannelRegistry, peekPtyChannelRegistry } from '@/lib/env-bridge/pty-channels';
+import { currentWebInstanceId, serializeHolderWrite } from '@/lib/env-bridge/instance-routing';
 
 // Initialize cleanup interval on module load
 // This prevents memory leaks from stale connections
@@ -78,7 +82,12 @@ const DRIVE_ENV_RESOURCE = 'drive_env';
  *  - Results (`exec_result` / `fs_read_result` / `fs_write_result` / `grant_denied`) go to the
  *    bridge client, which delivers them ONLY after their machine signature verifies under the
  *    socket's pinned key (invariant 7); an unverified result is audited at high risk.
- *  - PTY frames are dropped in M1 (M2 adds them; see [D-2] for their signing).
+ *  - `pty_opened` is a result like the rest. `pty_data` / `pty_exit` (M2) go to the terminal
+ *    registry, which accepts them only under the session's channel MAC ([D-2]).
+ *  - `session_renew` (M2) moves the socket onto a freshly earned token, validated exactly as the
+ *    upgrade validated the first one, so a terminal outlives the token's short TTL.
+ *  - The hello stamps this instance as the env's holder (`holderInstanceId`), so a request that
+ *    must reach the machine and lands on another instance can be replayed here.
  *
  * No error frames are echoed to the machine (mcp-ws sends `{type:'error'}` messages): the
  * bridge's closed frame set has no error frame and the server never sends anything outside
@@ -347,7 +356,10 @@ export async function UPGRADE(client: WebSocket, server: WebSocketServer, reques
       return;
     }
     const now = new Date();
-    const recorded = await (await getDriveEnvStore()).recordHello({ envId, capabilities: frame.capabilities, daemonEpoch: frame.daemonEpoch, now });
+    // In order with this instance's holder releases for the env (`serializeHolderWrite`): a late release never clears this stamp.
+    const recorded = await serializeHolderWrite(envId, async () =>
+      (await getDriveEnvStore()).recordHello({ envId, capabilities: frame.capabilities, daemonEpoch: frame.daemonEpoch, now, holderInstanceId: currentWebInstanceId() }),
+    );
     if (!recorded) {
       // Revoked (or un-enrolled) between the upgrade and the hello: the CAS says no.
       refuse('env_bridge_hello_refused', 'enrollment no longer live', 'Environment revoked', 0.5);
@@ -458,7 +470,7 @@ export async function UPGRADE(client: WebSocket, server: WebSocketServer, reques
     const stop = sibling ? (sibling.pauseOwedAt ?? sibling.pausedAt) : null;
     if (sibling && stop !== null) {
       if (sibling.pausedAt !== null) {
-        const ended = getEnvBridgeClient().pauseEnv(envId);
+        const ended = getEnvBridgeClient().pauseEnv(envId) + (peekPtyChannelRegistry()?.endEnv(envId, 'paused') ?? 0);
         if (ended > 0) dropFrame('env_bridge_paused_in_flight', { ended }, 0.1);
       }
       // Keyed on the ACK (Codex P1, review round 1): an unacknowledged delivery is retried on every pong until the machine signs for it.
@@ -475,6 +487,48 @@ export async function UPGRADE(client: WebSocket, server: WebSocketServer, reques
         });
       }
     }
+  };
+
+  /**
+   * In-band renewal (M2). The token must pass EVERY check the upgrade ran on
+   * the first one — validated session, type mcp, exactly `env:bridge`, bound
+   * to THIS env, the SAME owner, the enrollment still live and still this
+   * enrollment — or nothing changes and the socket expires on its own
+   * schedule, exactly as it would have without renewal.
+   */
+  const onSessionRenew = async (token: string) => {
+    const renewed = await sessionService.validateSession(token, { expectedType: 'mcp' });
+    const refusal = !renewed
+      ? 'invalid_token'
+      : renewed.userId !== userId
+        ? 'owner_mismatch'
+        : !renewed.scopes.includes(ENV_BRIDGE_SCOPE)
+          ? 'insufficient_scope'
+          : renewed.resourceType !== DRIVE_ENV_RESOURCE || renewed.resourceId !== envId
+            ? 'env_mismatch'
+            : null;
+    if (!renewed || refusal !== null) {
+      dropFrame('env_bridge_session_renew_refused', { reason: refusal }, 0.6);
+      return;
+    }
+    const current = await (await getDriveEnvStore()).findLocalByEnvId(envId);
+    if (!current || current.revokedAt !== null || current.ownerId !== userId || current.enrollmentId !== enrollment.enrollmentId) {
+      dropFrame('env_bridge_session_renew_refused', { reason: 'enrollment_changed' }, 0.6);
+      return;
+    }
+    if (!renewEnvConnectionSession(client, { sessionId: renewed.sessionId, sessionExpiresAt: renewed.expiresAt, wsToken: token })) {
+      dropFrame('env_bridge_session_renew_refused', { reason: 'not_live' }, 0.2);
+      return;
+    }
+    auditRequest(request, {
+      eventType: 'auth.session.created',
+      userId,
+      sessionId: renewed.sessionId,
+      resourceType: RESOURCE_TYPE,
+      resourceId: envId,
+      riskScore: 0,
+      details: { originalEvent: 'env_bridge_session_renewed', enrollmentId: enrollment.enrollmentId },
+    });
   };
 
   const onAuthorizedFrame = (frame: EnvBridgeFrame) => {
@@ -500,8 +554,28 @@ export async function UPGRADE(client: WebSocket, server: WebSocketServer, reques
       }
       return;
     }
-    // hello again, pty_opened / pty_data / pty_exit (M2): dropped, never crash.
-    dropFrame('env_bridge_frame_dropped', { frameType: frame.type, reason: frame.type === 'hello' ? 'duplicate_hello' : 'unsupported_in_m1' }, 0.2);
+    if (frame.type === 'pty_data' || frame.type === 'pty_exit') {
+      const health = checkEnvConnectionHealth(client);
+      if (!health.isHealthy) {
+        dropFrame('ws_unhealthy_connection_pty', { reason: health.reason, sessionId: frame.sessionId }, 0.5);
+        return;
+      }
+      void getPtyChannelRegistry()
+        .then((registry) => {
+          const disposition = registry.handleMachineFrame(client, frame);
+          // Output is the common case and is not audited; anything refused is, at the risk a forged terminal byte deserves.
+          if (disposition.startsWith('refused_')) dropFrame('env_bridge_pty_frame_refused', { sessionId: frame.sessionId, frameType: frame.type, disposition }, 0.8);
+          else if (disposition.startsWith('dropped_')) dropFrame('env_bridge_pty_frame_dropped', { sessionId: frame.sessionId, frameType: frame.type, disposition }, 0.2);
+        })
+        .catch((error) => dropFrame('env_bridge_pty_frame_error', { error: error instanceof Error ? error.message : String(error) }));
+      return;
+    }
+    if (frame.type === 'session_renew') {
+      void onSessionRenew(frame.token).catch((error) => dropFrame('env_bridge_session_renew_error', { error: error instanceof Error ? error.message : String(error) }));
+      return;
+    }
+    // hello again: dropped, never crash.
+    dropFrame('env_bridge_frame_dropped', { frameType: frame.type, reason: frame.type === 'hello' ? 'duplicate_hello' : 'unsupported' }, 0.2);
   };
 
   // Handle incoming messages
@@ -622,6 +696,17 @@ export async function UPGRADE(client: WebSocket, server: WebSocketServer, reques
     // and cancels nothing; the LIVE socket's loss cancels this env's in-flight
     // requests through the bridge client's lost listener.
     unregisterEnvConnection(envId, client);
+    // Its terminals end with it, live or superseded (a superseded socket fires no "lost" event).
+    peekPtyChannelRegistry()?.endSocket(client, 'disconnected');
+    // This instance no longer holds the machine — unless a newer socket for it landed here meanwhile.
+    const holder = currentWebInstanceId();
+    if (holder !== null && getEnvConnection(envId) === undefined) {
+      void serializeHolderWrite(envId, async () => {
+        // Re-checked at write time: a replacement socket that landed here meanwhile keeps the stamp.
+        if (getEnvConnection(envId) !== undefined) return false;
+        return (await getDriveEnvStore()).releaseHolder({ envId, holderInstanceId: holder, now: new Date() });
+      }).catch(() => undefined);
+    }
   });
 
   // Handle errors

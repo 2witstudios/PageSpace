@@ -129,6 +129,9 @@ export function resultVerdict(result: MachineResultFrame): { verdict: string; ex
       return { verdict: result.ok ? 'completed' : 'completed:write_failed', exitCode: null };
     case 'grant_denied':
       return { verdict: result.reason.startsWith(ASK_PENDING_PREFIX) ? result.reason : `denied:${result.reason}`, exitCode: null };
+    case 'pty_opened':
+      // The terminal is open (M2); how it ends is its own story, not this grant's.
+      return { verdict: 'completed:pty_opened', exitCode: null };
     case 'approval_revoke_result':
     case 'pause_result':
       // Never an answer to a grant; correlated on their own binding ids. Named so the switch stays exhaustive.

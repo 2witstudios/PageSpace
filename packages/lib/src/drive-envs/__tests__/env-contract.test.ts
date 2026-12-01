@@ -100,19 +100,14 @@ describe('drive-env contract — the substrate axis (Local Environments epic)', 
         expect(createDriveEnvRequestSchema.safeParse({ ...local, serverPolicy: { ops: ['fs_read'], checkpoint: true } }).success).toBe(false);
       });
 
-      it('SERVER_POLICY_OPS is the IMPLEMENTED subset of GRANT_OPS (the wire vocabulary) — pty_open is not in it until M2 lands PTY', () => {
-        expect([...SERVER_POLICY_OPS]).toEqual(['exec', 'fs_read', 'fs_write']);
+      it('SERVER_POLICY_OPS is the IMPLEMENTED subset of GRANT_OPS (the wire vocabulary) — pty_open joined it with M2 terminals', () => {
+        expect([...SERVER_POLICY_OPS]).toEqual(['exec', 'fs_read', 'fs_write', 'pty_open']);
         for (const op of SERVER_POLICY_OPS) expect(GRANT_OPS).toContain(op);
-        expect([...SERVER_POLICY_OPS]).not.toContain('pty_open');
       });
 
-      it('given a pty_open-only policy, should reject — a bindable env that can do nothing is refused at the boundary (Codex P2)', () => {
-        expect(createDriveEnvRequestSchema.safeParse({ ...local, serverPolicy: { ops: ['pty_open'], checkpoint: false } }).success).toBe(false);
-      });
-
-      it('given pty_open mixed into an otherwise valid policy, should reject too', () => {
-        expect(createDriveEnvRequestSchema.safeParse({ ...local, serverPolicy: { ops: ['fs_read', 'pty_open'], checkpoint: false } }).success).toBe(false);
-        expect(patchDriveEnvRequestSchema.safeParse({ serverPolicy: { ops: ['exec', 'pty_open'], checkpoint: false } }).success).toBe(false);
+      it('given pty_open in a policy (alone or mixed), should accept — a server may allow terminals (M2)', () => {
+        expect(createDriveEnvRequestSchema.safeParse({ ...local, serverPolicy: { ops: ['pty_open'], checkpoint: false } }).success).toBe(true);
+        expect(patchDriveEnvRequestSchema.safeParse({ serverPolicy: { ops: ['exec', 'pty_open'], checkpoint: false } }).success).toBe(true);
       });
 
       it('given a stray field in serverPolicy, should reject (closed shape)', () => {

@@ -625,6 +625,21 @@ describe('XtermTerminal — PTY binding across socket reconnects', () => {
     });
   });
 
+  test('M2: a local terminal\'s approval state reaches the pane for THIS connection only, and clears on unmount', async () => {
+    const fake = fakeSocket();
+    const onApproval = vi.fn();
+    const view = render(<XtermTerminal socket={fake.socket} shellId="shell-1" onApproval={onApproval} />);
+    await waitFor(() => expect(fake.connectionIds().length).toBe(1));
+    const connectionId = fake.connectionId();
+    const approval = { challengeId: 'ch_1', envId: 'env_1', expiresAt: 9 };
+    fake.server('shell:approval', { approval, connectionId: 'someone-else' });
+    fake.server('shell:approval', { approval, connectionId });
+    fake.server('shell:approval', { approval: null, connectionId });
+    expect(onApproval.mock.calls).toEqual([[approval], [null]]);
+    view.unmount();
+    expect(onApproval.mock.calls.at(-1)).toEqual([null]);
+  });
+
   test('a shell the server REFUSED never auto-rebinds — reconnect cycles must not retry a denied bind', async () => {
     const fake = fakeSocket();
     render(<XtermTerminal socket={fake.socket} shellId="shell-1" />);

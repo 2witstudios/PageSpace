@@ -224,6 +224,27 @@ export async function checkSessionEndAccess(
   });
 }
 
+/**
+ * May `requesterId` CLOSE a shell in this workspace, as far as the machine it
+ * runs on is concerned? For a workspace on a LOCAL environment the terminal is
+ * a process on one person's own computer ([D-6]): only that machine's owner
+ * may end it — session-end access (which lets a drive owner/admin end a
+ * worker) is not control over someone else's computer. Ownership ONLY, no
+ * capability or liveness, so — like every close — it survives a lost
+ * `canRunCode` or a disconnected machine. Any other workspace: allowed.
+ */
+export async function checkLocalShellCloseAccess(input: { workspaceId: string; requesterId: string }): Promise<{ allowed: boolean }> {
+  const session = await findSessionRecord(input.workspaceId);
+  if (!session?.envId) return { allowed: true };
+  const store = await getDriveEnvStore();
+  const env = await store.findById(session.envId);
+  if (!env || env.substrate !== 'local') return { allowed: true };
+  const machine = await store.findLocalByEnvId(session.envId);
+  // No machine identity left (its owner was erased): no terminal can run there, so there is nothing to protect.
+  if (!machine) return { allowed: true };
+  return { allowed: machine.ownerId === input.requesterId };
+}
+
 // ---------------------------------------------------------------------------
 // Lifecycle
 // ---------------------------------------------------------------------------

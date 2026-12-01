@@ -23,7 +23,9 @@ import {
 import { db } from '@pagespace/db/db';
 import { inArray } from '@pagespace/db/operators';
 import { agentWorkspaceShells } from '@pagespace/db/schema/agent-workspaces';
-import type { ShellDTO } from '@pagespace/lib/agent-workspaces/shells-contract';
+import { SHELL_BRIDGE_ROUTES, type ShellDTO, type ShellCloseResult } from '@pagespace/lib/agent-workspaces/shells-contract';
+import { createSignedBroadcastHeaders } from '@pagespace/lib/auth/broadcast-auth';
+import { loggers } from '@pagespace/lib/logging/logger-config';
 import { admit, expel, memberNode } from '@pagespace/lib/agent-workspaces/workspace-membership';
 import type { PaneTarget, WorkspaceNode } from '@pagespace/lib/agent-workspaces/workspace-node';
 import { createId } from '@paralleldrive/cuid2';
@@ -324,6 +326,45 @@ export async function resolveShellById(shellId: string): Promise<ResolveSessionS
  * against an already-dead id is idempotent, so the retry lands. The
  * predecessor's failure mode was the opposite one: invisible.
  */
+/** How long a close may wait on the realtime service before the kill goes on without it. */
+const LIVE_SHELL_CLOSE_TIMEOUT_MS = 5_000;
+
+/**
+ * Ask the realtime service to end this shell's live session NOW, if it is a
+ * terminal on a LOCAL environment (`SHELL_BRIDGE_ROUTES.close`).
+ *
+ * A Sprite shell is ended by {@link killShellProcess} killing its exec. A
+ * terminal on the owner's computer has no exec id this tier can reach — its
+ * PTY is held open by realtime through the machine's bridge — so without this
+ * the pane closed while the shell kept running on the computer until the
+ * 30-minute idle reap.
+ *
+ * Best effort and never a reason to refuse the kill: an unreachable realtime
+ * service leaves the session to that same reap, which is no worse than before.
+ */
+export async function closeLiveShell(shellId: string): Promise<boolean> {
+  const realtimeUrl = process.env.INTERNAL_REALTIME_URL;
+  if (!realtimeUrl) return false;
+  try {
+    const body = JSON.stringify({ shellId });
+    const response = await fetch(`${realtimeUrl}${SHELL_BRIDGE_ROUTES.close}`, {
+      method: 'POST',
+      headers: createSignedBroadcastHeaders(body),
+      body,
+      signal: AbortSignal.timeout(LIVE_SHELL_CLOSE_TIMEOUT_MS),
+    });
+    if (!response.ok) {
+      loggers.api.warn('Closing a live shell: realtime refused', { shellId, status: response.status });
+      return false;
+    }
+    const answer = (await response.json()) as ShellCloseResult;
+    return answer.success && answer.closed;
+  } catch (error) {
+    loggers.api.warn('Closing a live shell: realtime unreachable', { shellId, error: error instanceof Error ? error.message : String(error) });
+    return false;
+  }
+}
+
 export async function killShellById(input: {
   shellId: string;
   /** The acting HUMAN, for the membership write's own funnel. Nothing new is bound by a removal, so the gate has nothing to judge — but the funnel takes one. */
@@ -342,6 +383,10 @@ export async function killShellById(input: {
   // kill, which is `planKillTarget`'s success (see `killSessionShellById`).
   const row = await store.findById(shellId);
   if (!row) return { ok: true, killed: false, panes: null };
+
+  // A terminal on the owner's computer is ended by the realtime service that
+  // holds it open; a Sprite shell answers "not mine" and is killed just below.
+  await closeLiveShell(shellId);
 
   // THE PROCESS, killed before anything takes a lock — see the doc above for
   // why this is not inside the transaction. A failure here means we learned

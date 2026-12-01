@@ -36,7 +36,7 @@ const frames: Record<GrantFrame['type'], UnsignedGrantFrame> = {
   grant_exec: { type: 'grant_exec', cmd: 'bun', args: ['test'], cwd: '/repo', env: { CI: '1' }, timeoutMs: 120_000, maxBytes: 1_000_000 },
   grant_fs_read: { type: 'grant_fs_read', paths: ['/repo/a.ts', '/repo/b.ts'] },
   grant_fs_write: { type: 'grant_fs_write', files: [{ path: '/repo/a.ts', contentB64: 'aGVsbG8=', mode: 420 }] },
-  grant_pty_open: { type: 'grant_pty_open', cols: 80, rows: 24, cwd: '/repo', command: 'zsh', args: ['-l'] },
+  grant_pty_open: { type: 'grant_pty_open', cols: 80, rows: 24, cwd: '/repo', command: 'zsh', args: ['-l'], ephPub: 'RVBI' },
 };
 
 function sign(frame: UnsignedGrantFrame, serverKeyId: string | null = currentId, over: Partial<Parameters<typeof signGrantFrame>[0]> = {}) {
