@@ -8,6 +8,7 @@ import {
   sanitizeMessagesForModel,
   convertGlobalAssistantMessageToUIMessage,
 } from '../message-utils';
+import { capToolPartOutputs, PERSISTED_TOOL_OUTPUT_MAX_CHARS } from '../persisted-tool-output';
 
 /** Helper to build a UIMessage with typed parts */
 function makeMessage(
@@ -102,6 +103,44 @@ describe('extractToolResults', () => {
         errorText: 'drive permission denied',
       },
     ]);
+  });
+});
+
+describe('tool output bounds at persistence (CHAT-6)', () => {
+  const bigToolPart = (toolCallId: string, size: number) =>
+    ({
+      type: 'tool-run_command',
+      toolCallId,
+      toolName: 'run_command',
+      state: 'output-available',
+      input: { command: 'cat big.log' },
+      output: { exitCode: 0, stdout: 's'.repeat(size) },
+    }) as unknown as UIMessage['parts'][number];
+
+  it('extractToolResults caps every output it extracts, so any writer of toolResults is bounded', () => {
+    const msg = makeMessage([bigToolPart('tc1', PERSISTED_TOOL_OUTPUT_MAX_CHARS * 3)]);
+    const [result] = extractToolResults(msg);
+    const output = result.output as Record<string, unknown>;
+    expect(JSON.stringify(output).length).toBeLessThanOrEqual(PERSISTED_TOOL_OUTPUT_MAX_CHARS);
+    expect(output.truncated).toBe(true);
+    expect(output.exitCode).toBe(0);
+  });
+
+  it('capToolPartOutputs caps tool part outputs and keeps every other part', () => {
+    const text = { type: 'text' as const, text: 't'.repeat(PERSISTED_TOOL_OUTPUT_MAX_CHARS * 2) };
+    const msg = makeMessage([text, bigToolPart('tc1', PERSISTED_TOOL_OUTPUT_MAX_CHARS * 3)]);
+    const capped = capToolPartOutputs(msg);
+    expect(capped.parts[0]).toBe(text);
+    const output = (capped.parts[1] as unknown as { output: Record<string, unknown> }).output;
+    expect(output.truncated).toBe(true);
+    expect(JSON.stringify(output).length).toBeLessThanOrEqual(PERSISTED_TOOL_OUTPUT_MAX_CHARS);
+    // The input message is not mutated.
+    expect((msg.parts[1] as unknown as { output: { stdout: string } }).output.stdout.length).toBe(PERSISTED_TOOL_OUTPUT_MAX_CHARS * 3);
+  });
+
+  it('capToolPartOutputs returns the same message when nothing is over budget', () => {
+    const msg = makeMessage([{ type: 'text' as const, text: 'hi' }, bigToolPart('tc1', 100)]);
+    expect(capToolPartOutputs(msg)).toBe(msg);
   });
 });
 

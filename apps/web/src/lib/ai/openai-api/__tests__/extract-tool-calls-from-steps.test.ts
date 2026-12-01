@@ -1,6 +1,7 @@
 import { describe, test } from 'vitest';
 import { assert } from '@/test/riteway';
 import { extractToolCallsFromSteps } from '../extract-tool-calls-from-steps';
+import { PERSISTED_TOOL_OUTPUT_MAX_CHARS } from '@/lib/ai/core/persisted-tool-output';
 
 const makeStep = (
   toolCalls: Array<{ toolCallId: string; toolName: string; input: unknown }> = [],
@@ -124,6 +125,30 @@ describe('extractToolCallsFromSteps', () => {
       should: 'set the toolResult state to output-available',
       actual: result.toolResults[0]?.state,
       expected: 'output-available',
+    });
+  });
+});
+
+describe('extractToolCallsFromSteps — persisted output bound (CHAT-6)', () => {
+  test('caps a step tool output over the per-result budget, since the v1 route stores these', () => {
+    const output = { exitCode: 0, stdout: 'o'.repeat(PERSISTED_TOOL_OUTPUT_MAX_CHARS * 2) };
+    const { toolResults } = extractToolCallsFromSteps([
+      makeStep(
+        [{ toolCallId: 'tc1', toolName: 'run_command', input: {} }],
+        [{ toolCallId: 'tc1', toolName: 'run_command', output }],
+      ),
+    ]);
+    const stored = toolResults[0].output as Record<string, unknown>;
+
+    assert({
+      given: 'a step tool output twice the persisted budget',
+      should: 'store it within the budget, marked truncated, small fields intact',
+      actual: {
+        fits: JSON.stringify(stored).length <= PERSISTED_TOOL_OUTPUT_MAX_CHARS,
+        truncated: stored.truncated,
+        exitCode: stored.exitCode,
+      },
+      expected: { fits: true, truncated: true, exitCode: 0 },
     });
   });
 });
