@@ -69,6 +69,7 @@ const CATEGORY_MAP: Record<string, string> = {
   set_calendar_trigger: 'calendar', delete_calendar_trigger: 'calendar',
   send_channel_message: 'channels',
   create_workflow: 'workflows', list_workflows: 'workflows', update_workflow: 'workflows', delete_workflow: 'workflows',
+  schedule_wakeup: 'wakeups', watch: 'wakeups', list_wakeups: 'wakeups', cancel_wakeup: 'wakeups',
   list_drive_members: 'permissions', list_collaborators: 'permissions', list_drive_roles: 'permissions',
   get_drive_role: 'permissions', create_drive_role: 'permissions', update_drive_role: 'permissions', delete_drive_role: 'permissions',
   set_role_page_permissions: 'permissions', set_role_drive_wide_permissions: 'permissions', remove_role_page_permissions: 'permissions',

@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { Bot, Cable, History, KeyRound, MessageSquare, Plus, Settings, Shield, Wrench, type LucideIcon } from 'lucide-react';
+import { AlarmClock, Bot, Cable, History, KeyRound, MessageSquare, Plus, Settings, Shield, Wrench, type LucideIcon } from 'lucide-react';
 import { toast } from 'sonner';
 import Link from '@/retained-adapters/link';
 import { RetainedChat } from '@/retained-adapters/retained-chat';
@@ -16,6 +16,7 @@ import { SettingsSubnav } from '@/ui/files/settings-subnav/settings-subnav';
 import { getUiState } from '@/ui/store/store';
 import { dispatch, transactions } from '@/ui/store/transactions';
 import type { PageTypeProps } from './shared';
+import { ChipsRow } from '@/ui/chat/chips-row/chips-row';
 
 /** The three faces of an agent page's middle (C-Files-AiChat): the Agent views tabs. */
 export type AgentView = 'chat' | 'history' | 'settings';
@@ -31,7 +32,7 @@ const DEFAULT_CATEGORY: AgentSettingsCategory = 'behavior';
 const CATEGORY_PARAM = 'category';
 
 /**
- * The five category rows of the Settings tab, with the board's copy. The settings sub-nav lists
+ * The six category rows of the Settings tab, with the board's copy. The settings sub-nav lists
  * them and the selected one's form draws beside it (IMC-3.12).
  */
 const AGENT_SETTINGS_ITEMS: readonly AgentSettingsMenuItem[] = [
@@ -40,6 +41,7 @@ const AGENT_SETTINGS_ITEMS: readonly AgentSettingsMenuItem[] = [
   { key: 'tools', title: 'Tools', description: 'Sandbox, default tools, exposure', icon: Wrench },
   { key: 'integrations', title: 'Integrations', description: 'Integration tools and webhooks', icon: Cable },
   { key: 'accounts', title: 'Accounts', description: 'API keys it can use unseen', icon: KeyRound },
+  { key: 'scheduled', title: 'Scheduled', description: 'Wakeups and watches it set for you', icon: AlarmClock },
 ];
 
 export const agentSettingsItems = (): readonly AgentSettingsMenuItem[] => AGENT_SETTINGS_ITEMS;
@@ -239,7 +241,7 @@ export function AgentPage({ page, driveId, pageId }: PageTypeProps) {
       />
       {view === 'chat' && (
         <div className="flex min-h-0 flex-1 flex-col">
-          <RetainedChat key={chatKey} agentId={pageId} name={page.title} conversationId={conversationId} resolving={false} isolated />
+          <RetainedChat key={chatKey} agentId={pageId} name={page.title} conversationId={conversationId} resolving={false} isolated aboveComposer={<ChipsRow conversationId={conversationId} agentId={pageId} driveId={driveId} agentName={page.title} />} />
         </div>
       )}
       {view === 'history' && (
@@ -258,6 +260,7 @@ export function AgentPage({ page, driveId, pageId }: PageTypeProps) {
             driveId={driveId}
             category={category}
             categoryTitle={AGENT_SETTINGS_ITEMS.find((item) => item.key === category)?.title ?? ''}
+            onOpenConversation={openConversation}
           />
         </SettingsSubnav>
       )}

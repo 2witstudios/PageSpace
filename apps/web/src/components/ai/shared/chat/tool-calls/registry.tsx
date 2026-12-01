@@ -1267,6 +1267,49 @@ export const toolRenderers: Record<string, ToolRenderer> = {
     />
   ),
 
+  // === WAKEUPS AND WATCHES (SLP-1) ===
+  schedule_wakeup: ({ parsedOutput }) => (
+    <ActionResultRenderer
+      actionType="create"
+      success={parsedOutput.success !== false}
+      title="Scheduled wakeup"
+      message={parsedOutput.summary as string | undefined}
+      errorMessage={parsedOutput.error as string | undefined}
+    />
+  ),
+
+  watch: ({ parsedOutput }) => (
+    <ActionResultRenderer
+      actionType="create"
+      success={parsedOutput.success !== false}
+      title="Watch"
+      message={parsedOutput.summary as string | undefined}
+      errorMessage={parsedOutput.error as string | undefined}
+    />
+  ),
+
+  list_wakeups: ({ parsedOutput }) => {
+    if (!Array.isArray(parsedOutput.wakeups)) return null;
+    const items = parsedOutput.wakeups as Array<{ kind?: string; prompt?: string; nextFire?: string | null; watching?: string | null }>;
+    if (items.length === 0) return <RichContentRenderer title="Scheduled" content="Nothing scheduled." />;
+    const lines = items.map((item) =>
+      item.kind === 'watch'
+        ? `- Watch: ${item.watching ?? 'pages'} — ${item.prompt ?? ''}`
+        : `- Wakeup${item.nextFire ? ` at ${item.nextFire}` : ''} — ${item.prompt ?? ''}`,
+    );
+    return <RichContentRenderer title={`Scheduled (${items.length})`} content={lines.join('\n')} />;
+  },
+
+  cancel_wakeup: ({ parsedOutput }) => (
+    <ActionResultRenderer
+      actionType="delete"
+      success={parsedOutput.success !== false}
+      title="Wakeup"
+      message={parsedOutput.summary as string | undefined}
+      errorMessage={parsedOutput.error as string | undefined}
+    />
+  ),
+
   // === TRIGGER TOOLS ===
   set_calendar_trigger: ({ parsedOutput }) => (
     <ActionResultRenderer

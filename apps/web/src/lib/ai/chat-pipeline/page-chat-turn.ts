@@ -78,7 +78,7 @@ import { actorFromAuth } from '../../auth/request-actor';
  * other.
  */
 import { ConversationHistoryDeletedError } from '@/lib/repositories/resolve-or-create-conversation';
-import { userMessageSaveRefusal } from './user-message-save-refusal';
+import { userMessageSaveRefusal, userMessageSource } from './user-message-save-refusal';
 // Mention-notification RECIPIENTS are an audience (third parties), so they resolve through getUsersWhoCanViewPage.
 import { getUsersWhoCanViewPage } from '@pagespace/lib/permissions/permissions';
 import { getActorInfo } from '@pagespace/lib/monitoring/activity-logger';
@@ -203,6 +203,12 @@ export interface PageChatTurnContext {
    * is refused (its answer goes back to that run).
    */
   callerKeySource?: 'managed' | 'user_key';
+  /**
+   * The trusted authoring source of this turn's user message (`messages.source`). Set ONLY by a server-side caller
+   * that authenticated by other means — the signed agent-dispatch hop for a scheduled wakeup — and never read from a
+   * request body, so a browser cannot make its own message look scheduled.
+   */
+  messageSource?: 'wakeup';
 }
 
 
@@ -1000,6 +1006,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
           toolCalls: undefined,
           toolResults: undefined,
           uiMessage: userMessage,
+          ...userMessageSource(ctx),
           triggeredBy: { userId: userId!, browserSessionId },
           // Runs inside the repository's transaction, immediately before the
           // message write — same statements, same lock order as before the

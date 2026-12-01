@@ -7,7 +7,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/ret
 import { ScrollArea } from '@/retained/components/ui/scroll-area';
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectSeparator, SelectTrigger, SelectValue } from '@/retained/components/ui/select';
 import { Switch } from '@/retained/components/ui/switch';
-import { Loader2, Bot, FolderTree, Shield, Copy, Check, Code2, Wrench, TerminalSquare, Cable, ChevronLeft, KeyRound } from 'lucide-react';
+import { Loader2, Bot, FolderTree, Shield, Copy, Check, Code2, Wrench, TerminalSquare, Cable, ChevronLeft, KeyRound, AlarmClock } from 'lucide-react';
 import { toast } from 'sonner';
 import { useSWRConfig } from 'swr';
 import { useForm, useFormState, Controller } from 'react-hook-form';
@@ -22,6 +22,7 @@ import { useAgentMembership } from '@/retained/lib/ai/shared/hooks/useAgentMembe
 import { useDriveEnvs } from '@/retained/hooks/drive-envs/useDriveEnvs';
 import { AgentIntegrationsPanel } from './AgentIntegrationsPanel';
 import { AgentAccountsPanel } from '@/retained/components/agent-accounts/AgentAccountsPanel';
+import { AgentScheduledPanel } from './AgentScheduledPanel';
 import {
   AgentSettingsMenu,
   type AgentSettingsCategory,
@@ -74,6 +75,8 @@ interface PageAgentSettingsTabProps {
    * agent page's settings sub-nav). When set, the in-form category menu
    * and its back link are not drawn; omit it for the drill-in menu. */
   category?: AgentSettingsCategory;
+  /** Scheduled → a wakeup's conversation link opens it here. */
+  onOpenConversation?: (conversationId: string) => void;
 }
 
 function ApiModelIdCard({ pageId }: { pageId: string }) {
@@ -181,6 +184,12 @@ const SETTINGS_ITEMS: AgentSettingsMenuItem[] = [
     description: 'API keys this agent can use without ever seeing them',
     icon: KeyRound,
   },
+  {
+    key: 'scheduled',
+    title: 'Scheduled',
+    description: 'Wakeups and watches this agent has set for you, with Cancel',
+    icon: AlarmClock,
+  },
 ];
 
 const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettingsTabProps>(({
@@ -198,6 +207,7 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
   onDirtyChange,
   onSaved,
   category,
+  onOpenConversation,
 }, ref) => {
   // Stable per-MOUNT identifier — distinguishes this instance from another
   // Settings surface for the SAME agent mounted elsewhere (see the
@@ -1226,6 +1236,10 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
             )}
 
             {activeCategory === 'accounts' && <AgentAccountsPanel scope={{ kind: 'agent_page', pageId }} />}
+
+            {activeCategory === 'scheduled' && (
+              <AgentScheduledPanel pageId={pageId} onOpenConversation={onOpenConversation} />
+            )}
           </>
         )}
       </form>

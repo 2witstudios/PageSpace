@@ -15,6 +15,7 @@ import { SpendFallbackNotice } from '@/retained/components/messages/SpendFallbac
 import { CommandExecutionIndicator } from '@/retained/components/messages/CommandExecutionIndicator';
 import { ImageMessageContent } from './ImageMessageContent';
 import { isSpokenTurn } from './SpokenTurnGlyph';
+import { WakeupTurnCard, isWakeupTurn } from './WakeupTurnCard';
 
 interface CompactMessageRendererProps {
   message: ConversationMessage;
@@ -140,6 +141,13 @@ export const CompactMessageRenderer: React.FC<CompactMessageRendererProps> = Rea
         />
       </ErrorBoundary>
     );
+  }
+
+  // ============================================
+  // Render a scheduled wakeup the agent set for itself — labelled, never a human bubble
+  // ============================================
+  if (isWakeupTurn(message)) {
+    return <WakeupTurnCard message={message} compact />;
   }
 
   // ============================================

@@ -50,6 +50,7 @@ import { SpendSurfaceProvider } from '@/retained/components/wallets/SpendSurface
 import { ComposerSpendStrip } from '@/retained/components/wallets/ComposerSpendStrip';
 import { SpendStrip } from '@/ui/chat/spend-strip/spend-strip';
 import { useAgentSessionChat, type UseAgentSessionChatReturn } from './useAgentSessionChat';
+import { PendingWakeupsChip } from '@/retained/components/ai/shared/wakeups/PendingWakeupsChip';
 
 export interface SessionChatProps {
   /** This conversation's pane-hosting session — null (the default) for a plain, session-less conversation. See `SessionChatViewProps.sessionId`. */
@@ -267,6 +268,10 @@ export function SessionChatView({
         }}
       />
       {imagoComposer?.aboveComposer}
+      {/* A host with its own composer row (Imago's chips row) shows the wakeups there; otherwise they sit here. */}
+      {!imagoComposer && !isReadOnly && (
+        <PendingWakeupsChip conversationId={conversationId} agentName={name} revalidateOn={chat.messages.length} />
+      )}
       {spendScope && !isReadOnly && (imagoComposer
         ? <SpendStrip conversationId={conversationId} {...spendScope} hasMessages={chat.messages.length > 0 || chat.messagesLoadStatus !== 'loaded'} />
         : <ComposerSpendStrip conversationId={conversationId} {...spendScope} hasMessages={chat.messages.length > 0} persistentBelowLg />)}
