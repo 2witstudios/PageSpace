@@ -198,6 +198,30 @@ describe('ws-client — lifted reconnect/backoff/heartbeat; state driven by redu
     expect(h.socket().sent.at(-1)).toBe(encodeFrame({ type: 'session_renew', token: 'tok_2' }));
   });
 
+  it('M2: should count a token\'s lifetime from when its mint was REQUESTED, so a slow mint response cannot carry the socket past expiry', async () => {
+    let n = 0;
+    // Each mint takes 70 s to come back; the server started the token's clock somewhere inside that.
+    const h = harness({ mintToken: vi.fn(() => new Promise<{ token: string; expiresInMs: number }>((resolve) => setTimeout(() => resolve({ token: `tok_${++n}`, expiresInMs: 600_000 }), 70_000))) });
+    h.connection.start();
+    await vi.advanceTimersByTimeAsync(70_000);
+    h.socket().open();
+    h.socket().receive(PING);
+    await flush();
+    // Renewal is requested 60 s before the expiry counted from the request (600 s after it): 470 s after the ack.
+    await vi.advanceTimersByTimeAsync(600_000 - 60_000 - 70_000 - 1);
+    expect(h.deps.mintToken).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(h.deps.mintToken).toHaveBeenCalledTimes(2);
+    // That renewal's own 70 s is taken off ITS lifetime too: the next request comes 600 − 60 s after the first renewal was
+    // REQUESTED, i.e. 470 s after its response arrived (not 540 s, which would be counting from the response).
+    await vi.advanceTimersByTimeAsync(70_000);
+    expect(h.socket().sent.at(-1)).toBe(encodeFrame({ type: 'session_renew', token: 'tok_2' }));
+    await vi.advanceTimersByTimeAsync(600_000 - 60_000 - 70_000 - 1);
+    expect(h.deps.mintToken).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(h.deps.mintToken).toHaveBeenCalledTimes(3);
+  });
+
   it('R2: a frame that fails decodeFrame is dropped + audited; the process does not throw and the dispatcher is not called', async () => {
     const h = harness();
     h.connection.start();

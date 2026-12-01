@@ -115,7 +115,8 @@ export async function POST(request: Request) {
       start(controller) {
         controllerRef = controller;
         keepalive = setInterval(() => {
-          if (closed) return;
+          // A reader that has not taken what is queued needs no ping (it is not idle, it is behind): skipping it keeps the queue bounded by output alone.
+          if (closed || (controller.desiredSize !== null && controller.desiredSize <= 0)) return;
           try {
             controller.enqueue(encoder.encode(': ping\n\n'));
           } catch {

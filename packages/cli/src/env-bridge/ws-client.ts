@@ -127,8 +127,9 @@ export function createBridgeConnection(deps: BridgeConnectionDeps): BridgeConnec
   const now = deps.now ?? Date.now;
   /**
    * When the current socket's token expires, when the mint reported a
-   * lifetime. Counted from the MINT, as the server counts it — not from the
-   * hello's acknowledgement, which would add the handshake's own time to the
+   * lifetime. Counted from when the mint was REQUESTED — never later than the
+   * server's own start — not from the response or the hello's
+   * acknowledgement, which would add network and handshake time to the
    * renewal delay and let a slow connect expire before it renewed.
    */
   let tokenExpiresAt: number | null = null;
@@ -150,6 +151,7 @@ export function createBridgeConnection(deps: BridgeConnectionDeps): BridgeConnec
   const renew = async (target: BridgeSocket) => {
     if (stopped || socket !== target || session.status !== 'authorized') return;
     let minted: string | MintedToken;
+    const mintStartedAt = now();
     try {
       minted = await deps.mintToken();
     } catch (error) {
@@ -159,7 +161,8 @@ export function createBridgeConnection(deps: BridgeConnectionDeps): BridgeConnec
     }
     if (stopped || socket !== target || session.status !== 'authorized' || typeof minted === 'string') return;
     send(target, { type: 'session_renew', token: minted.token });
-    armRenew(target, minted.expiresInMs);
+    // Counted from when the mint was ASKED for: the server's clock may have started at any point since.
+    armRenew(target, minted.expiresInMs - (now() - mintStartedAt));
   };
 
   const clearReconnect = () => {
@@ -291,9 +294,11 @@ export function createBridgeConnection(deps: BridgeConnectionDeps): BridgeConnec
 
     let token: string;
     try {
+      // Counted from before the request: the server starts the token's lifetime somewhere inside it, never earlier.
+      const mintStartedAt = now();
       const minted = await deps.mintToken();
       token = typeof minted === 'string' ? minted : minted.token;
-      tokenExpiresAt = typeof minted === 'string' ? null : now() + minted.expiresInMs;
+      tokenExpiresAt = typeof minted === 'string' ? null : mintStartedAt + minted.expiresInMs;
     } catch (error) {
       deps.log(`token refused: ${error instanceof Error ? error.message : String(error)}`);
       session = reduceBridgeSession(session, { type: 'disconnect' }).state;

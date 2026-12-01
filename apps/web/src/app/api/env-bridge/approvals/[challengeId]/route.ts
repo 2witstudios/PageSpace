@@ -277,6 +277,9 @@ export async function POST(request: Request, context: Params) {
     const restorePending = () => {
       if (pending.expiresAt > Date.now()) store.remember(pending, Date.now());
     };
+    // A terminal waiting on this question keeps its key exchange until this click settles, even past expiry (M2).
+    const terminals = peekPtyChannelRegistry();
+    terminals?.beginAnswer(challengeId);
     let reply: MachineResultFrame;
     try {
       reply = await getEnvBridgeClient().sendGrant({
@@ -288,6 +291,7 @@ export async function POST(request: Request, context: Params) {
         approvalIntent: { challengeId, scope, expiresAt: pending.expiresAt, ...(parsed.data.assertion !== undefined && { assertion: parsed.data.assertion }) },
       });
     } catch (error) {
+      terminals?.endAnswer(challengeId);
       // The machine never answered, so the owner never decided: the question stands.
       restorePending();
       const kind = error instanceof EnvBridgeError ? error.kind : 'error';
@@ -297,7 +301,8 @@ export async function POST(request: Request, context: Params) {
     }
     const output = outcomeOf(challengeId, scope, reply);
     // A terminal waiting on this answer (M2) takes the machine's verified reply and opens on its own stream.
-    peekPtyChannelRegistry()?.completeApproval(challengeId, reply);
+    terminals?.completeApproval(challengeId, reply);
+    terminals?.endAnswer(challengeId);
     // `approval_unproven` means the machine could not USE the proof — no
     // passkey pinned, a cancelled or malformed assertion, a scope it was not
     // made for. The owner has not answered anything, and the daemon has not

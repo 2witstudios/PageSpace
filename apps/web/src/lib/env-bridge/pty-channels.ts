@@ -114,6 +114,10 @@ interface PendingOpen {
   readonly ephemeral: EphemeralX25519;
   readonly listener: PtyChannelListener;
   readonly timer: ReturnType<typeof setTimeout>;
+  /** Clicks whose re-issued grant is on its way to the machine right now (`beginAnswer` … `endAnswer`). */
+  answering: number;
+  /** The question expired while a click was in flight: kept only so that click's late open can be hung up. */
+  expired: boolean;
 }
 
 let registryLogger: ReturnType<typeof logger.child> | null = null;
@@ -229,6 +233,27 @@ export class PtyChannelRegistry {
     return true;
   }
 
+  /**
+   * A click is re-issuing this terminal's grant: until `endAnswer`, the question's key exchange is
+   * kept even past its expiry, so a machine that accepted the click in time but answers late still
+   * reaches `completeApproval` — which, the question having expired, hangs the shell up.
+   * @returns whether a terminal waits on this challenge here.
+   */
+  beginAnswer(challengeId: string): boolean {
+    const waiting = this.pending.get(challengeId);
+    if (waiting === undefined) return false;
+    waiting.answering += 1;
+    return true;
+  }
+
+  /** The click's re-issue settled (answered, refused or failed). An expired question with no click left in flight is forgotten. */
+  endAnswer(challengeId: string): void {
+    const waiting = this.pending.get(challengeId);
+    if (waiting === undefined) return;
+    waiting.answering = Math.max(0, waiting.answering - 1);
+    if (waiting.expired && waiting.answering === 0) this.pending.delete(challengeId);
+  }
+
   /** The owner denied a terminal's approval. */
   denyApproval(challengeId: string): boolean {
     const waiting = this.pending.get(challengeId);
@@ -245,12 +270,19 @@ export class PtyChannelRegistry {
       const challengeId = reply.pending.challengeId;
       const delay = Math.max(0, reply.pending.expiresAt - this.deps.now());
       const timer = setTimeout(() => {
-        if (this.pending.get(challengeId)?.listener !== listener) return;
-        this.pending.delete(challengeId);
+        const waiting = this.pending.get(challengeId);
+        if (waiting?.listener !== listener) return;
+        if (waiting.answering > 0) {
+          // A click is still on its way: its answer may yet open a shell, which must then be hung up.
+          waiting.expired = true;
+          this.abandoned.add(listener);
+        } else {
+          this.pending.delete(challengeId);
+        }
         listener.onExit(null, 'approval_expired');
       }, delay);
       unrefTimer(timer);
-      this.pending.set(challengeId, { envId, frame, ephemeral, listener, timer });
+      this.pending.set(challengeId, { envId, frame, ephemeral, listener, timer, answering: 0, expired: false });
       listener.onPending({ challengeId, expiresAt: reply.pending.expiresAt });
       return { kind: 'pending', challengeId };
     }

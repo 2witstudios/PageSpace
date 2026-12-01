@@ -281,6 +281,33 @@ describe('PtyChannelRegistry', () => {
       expect(t.registry.liveCount()).toBe(0);
     });
 
+    it('given a click in flight when the question expires, should keep the key exchange so the machine\'s late open is hung up (SIGHUP)', async () => {
+      const t = setup(() => askPending(Date.now() + 1_000));
+      const r = recorder();
+      await t.registry.open({ envId: ENV, principal: PRINCIPAL, cols: 80, rows: 24, listener: r.listener });
+      expect(t.registry.beginAnswer('ch_1')).toBe(true);
+      vi.advanceTimersByTime(1_001);
+      expect(r.events).toEqual(['pending:ch_1', 'exit:null:approval_expired']);
+      // The machine accepted the click before expiry; its answer arrives after.
+      expect(t.registry.completeApproval('ch_1', t.m.respond(t.lastFrame()!))).toBe(true);
+      t.registry.endAnswer('ch_1');
+      await Promise.resolve();
+      expect(t.socket.sent.at(-1)).toMatchObject({ type: 'pty_kill', signal: 'SIGHUP' });
+      expect(t.m.receive(t.socket.sent.at(-1)!)).toEqual({ ok: true });
+      expect(t.registry.liveCount()).toBe(0);
+    });
+
+    it('given a click that fails after the question expired, should forget the question once that click settles', async () => {
+      const t = setup(() => askPending(Date.now() + 1_000));
+      const r = recorder();
+      await t.registry.open({ envId: ENV, principal: PRINCIPAL, cols: 80, rows: 24, listener: r.listener });
+      t.registry.beginAnswer('ch_1');
+      vi.advanceTimersByTime(1_001);
+      t.registry.endAnswer('ch_1');
+      expect(t.registry.completeApproval('ch_1', t.m.respond(t.lastFrame()!))).toBe(false);
+      expect(t.registry.beginAnswer('ch_1')).toBe(false);
+    });
+
     it('given a click the machine could not verify (approval_unproven), should keep waiting', async () => {
       const t = setup(() => askPending(Date.now() + 60_000));
       const r = recorder();

@@ -128,6 +128,31 @@ describe('POST /api/internal/env-bridge/pty/open', () => {
     expect(registry.abandon).toHaveBeenCalledWith(heard);
   });
 
+  it('should not queue keepalive pings behind output the reader has not taken (only an idle reader is pinged)', async () => {
+    vi.useFakeTimers();
+    try {
+      let heard: PtyChannelListener | null = null;
+      registry.open.mockImplementation(async ({ listener }: { listener: PtyChannelListener }) => {
+        heard = listener;
+        listener.onOpened('pty_1');
+        // More than the high-water mark, well under the stall budget: the reader is behind, not idle.
+        listener.onData(Buffer.alloc(512 * 1024, 0x61));
+        return { kind: 'opened', sessionId: 'pty_1' };
+      });
+      const response = await post();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(heard).not.toBeNull();
+      await vi.advanceTimersByTimeAsync(15_000 * 4);
+      (heard as unknown as PtyChannelListener).onExit(0, 'exited');
+      vi.useRealTimers();
+      const text = await response.text();
+      expect(text).not.toContain(': ping');
+      expect(text.trimEnd().endsWith('"reason":"exited"}')).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('given a body that is not the contract, should 400', async () => {
     const response = await post({ ...BODY, cols: 0 });
     expect(response.status).toBe(400);
