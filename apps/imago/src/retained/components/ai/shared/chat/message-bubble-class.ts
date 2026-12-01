@@ -18,7 +18,7 @@ export const userBubbleClass = ({ own, editing }: { readonly own: boolean; reado
 
 /** The bubble's words: the chat size, snug line-height and block margins (see `.chat-bubble-prose`). */
 export const userBubbleProseClass =
-  'chat-bubble-prose prose prose-chat dark:prose-invert min-w-0 max-w-full break-words text-gray-900 dark:text-gray-100';
+  'chat-bubble-prose prose-chat min-w-0 max-w-full break-words text-gray-900 dark:text-gray-100';
 
 /** Someone else's name over their bubble: small, muted, right-aligned. */
 export const senderNameClass = 'mb-0.5 flex max-w-[85%] items-center justify-end gap-1.5 self-end text-2xs text-muted-foreground';

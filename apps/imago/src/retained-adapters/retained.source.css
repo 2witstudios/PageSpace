@@ -1230,14 +1230,12 @@ body.keyboard-open {
   }
 }
 
-@plugin "../../node_modules/@tailwindcss/typography";
-
-@source "/Users/jono/production/PageSpace/.pu/worktrees/wt-vfybo8l4/apps/imago/src/retained";
-@source "/Users/jono/production/PageSpace/.pu/worktrees/wt-vfybo8l4/apps/imago/src/retained-adapters";
-@source not "/Users/jono/production/PageSpace/.pu/worktrees/wt-vfybo8l4/apps/imago/src/retained/**/__tests__/**";
-@source not "/Users/jono/production/PageSpace/.pu/worktrees/wt-vfybo8l4/apps/imago/src/retained/**/*.test.*";
-@source not "/Users/jono/production/PageSpace/.pu/worktrees/wt-vfybo8l4/apps/imago/src/retained-adapters/**/__tests__/**";
-@source not "/Users/jono/production/PageSpace/.pu/worktrees/wt-vfybo8l4/apps/imago/src/retained-adapters/**/*.test.*";
+@source "../retained";
+@source ".";
+@source not "../retained/**/__tests__/**";
+@source not "../retained/**/*.test.*";
+@source not "./**/__tests__/**";
+@source not "./**/*.test.*";
 
 /* Inside Imago's phone frame (data-tier="phone"), as imago's own `phone:` variant: a retained
    surface restyles itself for the phone (the floating composer, Send, the viewer's bubbles), with
@@ -1267,14 +1265,14 @@ body.keyboard-open {
 .find-highlight-current { background-color: #fbbf24; }
 .prose-xs { font-size: .75rem; }
 /* The chat's reading size, from imago's own scale (text-chat, text-2xs), so the chat reads larger
-   than the sidebar and scales with the text-size setting. The prose override is unlayered so it
-   wins over .prose's own 1rem; prose children are em-relative and follow it. */
+   than the sidebar and scales with the text-size setting. Unlayered, so it wins over any
+   utility font size; em-relative children follow it. */
 @theme { --text-2xs: 0.6875rem; --text-chat: 0.9375rem; }
 .prose-chat { font-size: var(--text-chat); }
 /* A chat bubble's words, snug: a one-line message is one line of text-chat inside the bubble's
-   padding. Streamdown puts its blocks in a wrapper of its own (div.space-y-4), out of reach of
-   .prose's own first/last-child rules, so a bubble's first block kept prose's top margin and its
-   last block the bottom one. Unlayered, so this wins over .prose, space-y-4 and each block's my-*. */
+   padding. Streamdown puts its blocks in a wrapper of its own (div.space-y-4), so a bubble's first
+   block kept its top margin and its last block the bottom one. Unlayered, so this wins over
+   space-y-4 and each block's my-*. */
 .chat-bubble-prose { line-height: 1.5; }
 .chat-bubble-prose :is(p, ul, ol, blockquote, pre, table, h1, h2, h3, h4, h5, h6, hr, figure) { margin-block: 0.5em; }
 .chat-bubble-prose :is(p, ul, ol, blockquote, pre, table, h1, h2, h3, h4, h5, h6, hr, figure):first-child { margin-top: 0; }

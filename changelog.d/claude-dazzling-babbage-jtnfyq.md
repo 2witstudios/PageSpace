@@ -1,0 +1,1 @@
+- **Markdown in Imago reads like the classic app.** Code blocks in channel messages, chat replies and other retained views no longer show as a fixed dark box in light mode, and inline code no longer shows literal backticks.
