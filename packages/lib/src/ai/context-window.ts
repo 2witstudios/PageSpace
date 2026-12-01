@@ -2,6 +2,7 @@ import {
   estimateMessageTokens,
   getContextWindowSize,
 } from '../monitoring/ai-context-calculator';
+import { capToolOutput } from './tool-output-cap';
 
 export interface CompactionMessagePart {
   type: string;
@@ -214,11 +215,13 @@ function estimateTailTokens(tail: CompactionMessage[]): number {
 const TOOL_RESULT_MAX_CHARS = 8000;
 
 /**
- * Truncate oversized tool-result parts within each message in place.
+ * Truncate oversized tool-result parts within each message (pure: returns
+ * copies of the messages it changes).
  *
  * Hard truncation can only drop whole messages; this handles the case where the
  * minTailMessages floor prevents any cut (e.g. 6 messages with 40k-token tool
  * results each). Applied after hard truncation so it's a last-resort safety net.
+ * Any JSON output is capped — string or object — by `capToolOutput`.
  */
 function isToolOutputPartForCap(part: CompactionMessagePart): boolean {
   if (part.type === 'tool-result') return true;
@@ -246,10 +249,11 @@ export function capToolResultSize(
       if (!isToolOutputPartForCap(part)) return part;
       // Canonical format: `result` field; SDK UIMessage format: `output` field
       const value = 'result' in part ? part.result : part.output;
-      if (typeof value !== 'string' || value.length <= maxChars) return part;
+      // Strings AND objects: an object output (read_page, sandbox runs) used
+      // to pass through whole. Media bytes are left to budgetToolResultMedia.
+      const capped = capToolOutput(value, maxChars);
+      if (capped === value) return part;
       didCap = true;
-      const truncated = value.slice(0, maxChars);
-      const capped = `${truncated}\n[truncated: output exceeded ${maxChars} chars]`;
       return 'result' in part ? { ...part, result: capped } : { ...part, output: capped };
     });
     return didCap ? { ...msg, parts } : msg;

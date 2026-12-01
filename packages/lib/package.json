@@ -96,6 +96,11 @@
       "import": "./dist/ai/tool-result-eliding.js",
       "require": "./dist/ai/tool-result-eliding.js"
     },
+    "./ai/tool-output-cap": {
+      "types": "./dist/ai/tool-output-cap.d.ts",
+      "import": "./dist/ai/tool-output-cap.js",
+      "require": "./dist/ai/tool-output-cap.js"
+    },
     "./ai/global-channel-id": {
       "types": "./dist/ai/global-channel-id.d.ts",
       "import": "./dist/ai/global-channel-id.js",
@@ -3641,6 +3646,9 @@
       ],
       "ai/tool-result-eliding": [
         "./dist/ai/tool-result-eliding.d.ts"
+      ],
+      "ai/tool-output-cap": [
+        "./dist/ai/tool-output-cap.d.ts"
       ],
       "ai/global-channel-id": [
         "./dist/ai/global-channel-id.d.ts"

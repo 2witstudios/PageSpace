@@ -1,0 +1,281 @@
+import { describe, it, expect } from 'vitest';
+import { capToolOutput, measureToolOutputChars } from '../tool-output-cap';
+
+const size = (value: unknown) => measureToolOutputChars(value);
+
+describe('capToolOutput', () => {
+  describe('outputs within budget', () => {
+    it('returns the same reference for an object under budget', () => {
+      const output = { success: true, content: 'short' };
+      expect(capToolOutput(output, 1000)).toBe(output);
+    });
+
+    it('returns an output exactly at budget untouched', () => {
+      const output = { success: true, content: 'x'.repeat(100) };
+      const budget = size(output);
+      expect(capToolOutput(output, budget)).toBe(output);
+    });
+
+    it('returns a string exactly at budget untouched', () => {
+      const output = 'y'.repeat(50);
+      const budget = size(output);
+      expect(capToolOutput(output, budget)).toBe(output);
+    });
+
+    it('passes scalars, null and undefined through', () => {
+      expect(capToolOutput(undefined, 1)).toBeUndefined();
+      expect(capToolOutput(null, 1)).toBeNull();
+      expect(capToolOutput(12345678, 1)).toBe(12345678);
+      expect(capToolOutput(true, 1)).toBe(true);
+    });
+  });
+
+  describe('string outputs', () => {
+    it('truncates an over-budget string to fit, keeping its head and saying so', () => {
+      const output = 'a'.repeat(10_000);
+      const capped = capToolOutput(output, 500);
+      expect(typeof capped).toBe('string');
+      expect(size(capped)).toBeLessThanOrEqual(500);
+      expect((capped as string).startsWith('aaaa')).toBe(true);
+      expect(capped).toContain('[truncated:');
+      expect(capped).toContain('of 10000 chars');
+    });
+
+    it('does not split a surrogate pair at the cut', () => {
+      const output = '😀'.repeat(5_000);
+      const capped = capToolOutput(output, 301) as string;
+      const head = capped.slice(0, capped.indexOf('\n[truncated:'));
+      // Every code unit of the head belongs to a whole emoji.
+      expect(head.length % 2).toBe(0);
+      expect(/[\uD800-\uDBFF]$/.test(head)).toBe(false);
+    });
+  });
+
+  describe('object outputs', () => {
+    it('truncates the largest string leaf first and leaves small fields intact', () => {
+      const output = {
+        success: true,
+        pageId: 'page-1',
+        title: 'Doc',
+        summary: 'Read "Doc" (2000 lines)',
+        content: 'line\n'.repeat(20_000),
+      };
+      const capped = capToolOutput(output, 4_000) as Record<string, unknown>;
+
+      expect(size(capped)).toBeLessThanOrEqual(4_000);
+      expect(capped.success).toBe(true);
+      expect(capped.pageId).toBe('page-1');
+      expect(capped.title).toBe('Doc');
+      expect(capped.summary).toBe(output.summary);
+      expect(typeof capped.content).toBe('string');
+      expect((capped.content as string).startsWith('line\nline\n')).toBe(true);
+      expect(capped.content).toContain('[truncated:');
+    });
+
+    it('marks the result truncated with the original serialized size', () => {
+      const output = { content: 'z'.repeat(9_000) };
+      const capped = capToolOutput(output, 1_000) as Record<string, unknown>;
+      expect(capped.truncated).toBe(true);
+      expect(capped.originalChars).toBe(size(output));
+    });
+
+    it('cuts several large leaves down to a shared level rather than emptying one', () => {
+      const output = { a: 'a'.repeat(6_000), b: 'b'.repeat(6_000), small: 's'.repeat(100) };
+      const capped = capToolOutput(output, 4_000) as Record<string, string>;
+      expect(size(capped)).toBeLessThanOrEqual(4_000);
+      expect(capped.small).toBe(output.small);
+      // Equal inputs are cut to equal lengths.
+      expect(capped.a.length).toBe(capped.b.length);
+      expect(capped.a.length).toBeGreaterThan(1_000);
+    });
+
+    it('caps string leaves nested inside objects and arrays', () => {
+      const output = {
+        success: true,
+        results: [
+          { id: 'r1', body: 'x'.repeat(20_000), meta: { note: 'keep me' } },
+          { id: 'r2', body: 'short body', meta: { note: 'and me', deep: { text: 'q'.repeat(20_000) } } },
+        ],
+      };
+      const capped = capToolOutput(output, 6_000) as {
+        success: boolean;
+        truncated: boolean;
+        results: Array<{ id: string; body: string; meta: { note: string; deep?: { text: string } } }>;
+      };
+      expect(size(capped)).toBeLessThanOrEqual(6_000);
+      expect(capped.truncated).toBe(true);
+      expect(capped.results).toHaveLength(2);
+      expect(capped.results[0].id).toBe('r1');
+      expect(capped.results[0].meta.note).toBe('keep me');
+      expect(capped.results[0].body).toContain('[truncated:');
+      expect(capped.results[1].body).toBe('short body');
+      expect(capped.results[1].meta.deep?.text).toContain('[truncated:');
+    });
+
+    it('trims long arrays of small items when cutting strings cannot fit the budget', () => {
+      const output = {
+        success: true,
+        pages: Array.from({ length: 5_000 }, (_, i) => ({ id: `p${i}`, title: `Page ${i}`, type: 'DOCUMENT' })),
+      };
+      const capped = capToolOutput(output, 8_000) as {
+        success: boolean;
+        truncated: boolean;
+        pages: Array<{ id: string; title: string; type: string }>;
+      };
+      expect(size(capped)).toBeLessThanOrEqual(8_000);
+      expect(capped.success).toBe(true);
+      expect(capped.truncated).toBe(true);
+      expect(Array.isArray(capped.pages)).toBe(true);
+      expect(capped.pages.length).toBeGreaterThan(10);
+      expect(capped.pages.length).toBeLessThan(5_000);
+      // The kept items are the leading ones, intact.
+      expect(capped.pages[0]).toEqual({ id: 'p0', title: 'Page 0', type: 'DOCUMENT' });
+    });
+
+    it('caps a top-level array output without changing its type', () => {
+      const output = ['x'.repeat(10_000), 'y'.repeat(10)];
+      const capped = capToolOutput(output, 1_000) as string[];
+      expect(Array.isArray(capped)).toBe(true);
+      expect(size(capped)).toBeLessThanOrEqual(1_000);
+      expect(capped[0]).toContain('[truncated:');
+      expect(capped[1]).toBe('y'.repeat(10));
+    });
+
+    it('falls back to a preview stub only when structure alone exceeds the budget', () => {
+      const output: Record<string, number> = {};
+      for (let i = 0; i < 2_000; i++) output[`key_${i}`] = i;
+      const capped = capToolOutput(output, 500) as Record<string, unknown>;
+      expect(size(capped)).toBeLessThanOrEqual(500);
+      expect(capped.truncated).toBe(true);
+      expect(capped.originalChars).toBe(size(output));
+      expect(typeof capped.preview).toBe('string');
+    });
+
+    it('keeps a boolean success flag on the preview stub', () => {
+      const output: Record<string, unknown> = { success: false };
+      for (let i = 0; i < 2_000; i++) output[`key_${i}`] = i;
+      const capped = capToolOutput(output, 500) as Record<string, unknown>;
+      expect(capped.success).toBe(false);
+    });
+
+    it('does not mutate its input', () => {
+      const output = { content: 'x'.repeat(5_000), nested: { text: 'y'.repeat(5_000) } };
+      const snapshot = JSON.parse(JSON.stringify(output));
+      capToolOutput(output, 500);
+      expect(output).toEqual(snapshot);
+    });
+  });
+
+  describe('already-truncated input', () => {
+    it('is stable: capping a capped object again at the same budget changes nothing', () => {
+      const output = { content: 'x'.repeat(50_000), title: 'T' };
+      const once = capToolOutput(output, 2_000);
+      expect(capToolOutput(once, 2_000)).toBe(once);
+    });
+
+    it('is stable for strings', () => {
+      const once = capToolOutput('x'.repeat(50_000), 2_000);
+      expect(capToolOutput(once, 2_000)).toBe(once);
+    });
+
+    it('keeps the first originalChars when a capped object is capped again tighter', () => {
+      const output = { content: 'x'.repeat(50_000), title: 'T' };
+      const persisted = capToolOutput(output, 20_000);
+      const modelView = capToolOutput(persisted, 2_000) as Record<string, unknown>;
+      expect(size(modelView)).toBeLessThanOrEqual(2_000);
+      expect(modelView.originalChars).toBe(size(output));
+    });
+
+    it('keeps the first original length when a capped string is capped again tighter', () => {
+      const persisted = capToolOutput('x'.repeat(50_000), 20_000);
+      const modelView = capToolOutput(persisted, 2_000) as string;
+      expect(size(modelView)).toBeLessThanOrEqual(2_000);
+      expect(modelView).toContain('of 50000 chars');
+      // One marker, not a marker inside a marker.
+      expect(modelView.match(/\[truncated:/g)).toHaveLength(1);
+    });
+
+    it('keeps the first original length on a nested leaf capped twice', () => {
+      const persisted = capToolOutput({ content: 'x'.repeat(50_000) }, 20_000);
+      const modelView = capToolOutput(persisted, 2_000) as { content: string };
+      expect(modelView.content).toContain('of 50000 chars');
+      expect(modelView.content.match(/\[truncated:/g)).toHaveLength(1);
+    });
+  });
+
+  describe('media outputs', () => {
+    const base64 = 'A'.repeat(200_000);
+
+    it('neither counts nor truncates base64 image bytes (read_page visual result)', () => {
+      const output = {
+        success: true,
+        type: 'visual_content_delivered',
+        pageId: 'p1',
+        title: 'scan.png',
+        mimeType: 'image/jpeg',
+        originalMimeType: 'image/png',
+        imageBase64: base64,
+        message: 'Image delivered',
+      };
+      expect(capToolOutput(output, 1_000)).toBe(output);
+    });
+
+    it('leaves media parts intact while capping text siblings', () => {
+      const output = {
+        success: true,
+        type: 'visual_parts_delivered',
+        parts: [
+          { kind: 'file', mediaType: 'application/pdf', data: base64, filename: 'a.pdf' },
+          { kind: 'image', mediaType: 'image/jpeg', data: base64, pdfPage: 1 },
+        ],
+        message: 'm'.repeat(5_000),
+      };
+      const capped = capToolOutput(output, 1_000) as typeof output;
+      expect(capped.parts[0].data).toBe(base64);
+      expect(capped.parts[1].data).toBe(base64);
+      expect(capped.parts).toHaveLength(2);
+      expect(capped.message).toContain('[truncated:');
+      expect(size(capped)).toBeLessThanOrEqual(1_000);
+    });
+
+    it('leaves AI SDK content-type media items intact', () => {
+      const output = {
+        type: 'content',
+        value: [
+          { type: 'text', text: 'Page 1:' },
+          { type: 'image-data', data: base64, mediaType: 'image/png' },
+        ],
+      };
+      expect(capToolOutput(output, 200)).toBe(output);
+    });
+
+    it('leaves base64 data URLs intact', () => {
+      const output = { url: `data:image/png;base64,${base64}`, note: 'ok' };
+      expect(capToolOutput(output, 200)).toBe(output);
+    });
+
+    it('still caps text-typed data fields', () => {
+      const output = { mimeType: 'text/plain', data: 't'.repeat(10_000) };
+      const capped = capToolOutput(output, 1_000) as typeof output;
+      expect(capped.data).toContain('[truncated:');
+    });
+  });
+});
+
+describe('measureToolOutputChars', () => {
+  it('is the JSON length of the output', () => {
+    expect(measureToolOutputChars({ a: 'b' })).toBe(JSON.stringify({ a: 'b' }).length);
+    expect(measureToolOutputChars('abc')).toBe(5);
+  });
+
+  it('is 0 for undefined', () => {
+    expect(measureToolOutputChars(undefined)).toBe(0);
+  });
+
+  it('excludes media bytes', () => {
+    const withMedia = { mimeType: 'image/png', imageBase64: 'A'.repeat(1_000) };
+    expect(measureToolOutputChars(withMedia)).toBe(
+      JSON.stringify({ mimeType: 'image/png', imageBase64: '' }).length,
+    );
+  });
+});
