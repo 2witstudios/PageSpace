@@ -20,6 +20,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
     replayed or reordered frame ends the terminal.
   - **A terminal ends** when you close it, the shell exits, you press Stop, the machine is revoked,
     or the daemon disconnects. Stop's count of what it ended includes terminals.
+  - **A terminal that prints faster than your connection uploads is paused, not dropped.** Output
+    waits for the connection to catch up, as on a real terminal, so a runaway command cannot fill
+    the daemon's memory.
   - Terminals need the native PTY library bundled with the CLI (`@lydell/node-pty`, prebuilt for
     macOS, Linux and Windows). Where it cannot load, `env connect` says so and the machine reports
     terminals as unsupported.
