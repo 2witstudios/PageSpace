@@ -17,7 +17,7 @@ import { assert } from '@/test/riteway';
 // only the per-step function is exercised here.
 vi.mock('@/lib/ai/core/compaction/prepare-context', () => ({ prepareConversationContext: vi.fn() }));
 
-import { runAgentWithRetry, type AgentCallOptions, type AgentStreamResult } from '../run-agent-with-retry';
+import { agentRunSucceeded, runAgentWithRetry, type AgentCallOptions, type AgentStreamResult } from '../run-agent-with-retry';
 import { agentLoopPrepareStep } from '../context-assembly';
 import { TURN_ERROR_PART_TYPE, turnErrorMessage } from '@/lib/ai/shared/turn-error';
 
@@ -517,6 +517,23 @@ describe('runAgentWithRetry — tool errors are not provider failures (real path
       should: "carry the SDK's redacted text, as before",
       actual: toolError?.errorText,
       expected: 'An error occurred.',
+    });
+  });
+});
+
+describe('agentRunSucceeded', () => {
+  it('counts a turn the conversation outgrew as a failure, like an exhausted one', () => {
+    assert({
+      given: 'clean, terminal context-overflow, exhausted, other terminal and no run',
+      should: 'report success only for real completions',
+      actual: [
+        agentRunSucceeded({ finalOutcome: 'clean' }),
+        agentRunSucceeded({ finalOutcome: 'terminal', terminalReason: 'context-overflow' }),
+        agentRunSucceeded({ finalOutcome: 'exhausted', terminalReason: 'provider-error' }),
+        agentRunSucceeded({ finalOutcome: 'terminal', terminalReason: 'step-budget' }),
+        agentRunSucceeded(undefined),
+      ],
+      expected: [true, false, false, true, true],
     });
   });
 });

@@ -18,7 +18,8 @@ const OVERFLOW_PATTERNS: readonly RegExp[] = [
   // Anthropic
   /prompt is too long/,
   /input length and `?max_tokens`? exceed context limit/,
-  /"type"\s*:\s*"request_too_large"/,
+  // Not Anthropic's 413 `request_too_large`: that is a byte limit, usually hit by attachments,
+  // which cutting text would not fix — it stays an ordinary provider error.
   // OpenAI (Chat Completions and Responses) and every OpenAI-compatible server
   /context_length_exceeded/,
   /maximum context length/,

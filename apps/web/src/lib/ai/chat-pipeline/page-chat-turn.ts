@@ -165,7 +165,7 @@ import {
   createStreamAbortController,
   removeStream,
 } from '@/lib/ai/core/stream-abort-registry';
-import { runAgentWithRetry, AGENT_MAX_STEPS, isRunAborted, type RunAgentWithRetryResult } from '@/lib/ai/core/run-agent-with-retry';
+import { runAgentWithRetry, AGENT_MAX_STEPS, agentRunSucceeded, isRunAborted, type RunAgentWithRetryResult } from '@/lib/ai/core/run-agent-with-retry';
 import { agentRunBillingFields } from '@/lib/ai/core/agent-run-billing';
 import { estimateSystemPromptTokens, estimateToolDefinitionTokens, getContextWindowSize } from '@pagespace/lib/monitoring/ai-context-calculator';
 import { resolveRequestContext } from '@/lib/ai/core/resolve-request-context';
@@ -2403,7 +2403,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
               driveId: pageContext?.driveId || undefined,
               // 'exhausted' = retry shell gave up (failure); clean/terminal = a real
               // completion. Cost still settles regardless (the provider charged us).
-              success: agentRun?.finalOutcome !== 'exhausted',
+              success: agentRunSucceeded(agentRun),
               holdId,
               walletId: credit.walletId,
               metadata: {

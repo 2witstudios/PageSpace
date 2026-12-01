@@ -17,6 +17,7 @@ import type { ModelMessage } from 'ai';
 import { CONTEXT_TARGET_RATIO, planOldestFirstTrim, type TrimUnit } from '@pagespace/lib/ai/context-window';
 import { estimateTokens } from '@pagespace/lib/monitoring/ai-context-calculator';
 import { stubToolPayloads } from './cap-step-tool-payloads';
+import { WRITE_TOOLS } from './tool-filtering';
 
 /** Payloads shorter than this are left alone: their stub would be about as long. */
 const STUB_MIN_CHARS = 200;
@@ -82,19 +83,30 @@ export function overflowRecoveryBudget(params: {
 }
 
 /**
- * Group messages into the units the plan works on: a user message, or an assistant message with
- * the tool messages after it (one step). A system message, should one appear, is never cut: it is
- * kept in front of everything.
+ * Group messages into the units the plan works on: a user message, a system message, or an
+ * assistant message with the tool messages after it (one step).
  */
-function toUnits(messages: ModelMessage[]): { system: ModelMessage[]; units: ModelMessage[][] } {
-  const system: ModelMessage[] = [];
+function toUnits(messages: ModelMessage[]): ModelMessage[][] {
   const units: ModelMessage[][] = [];
   for (const message of messages) {
-    if (message.role === 'system') system.push(message);
-    else if (message.role === 'tool' && units.length > 0) units[units.length - 1].push(message);
+    if (message.role === 'tool' && units.length > 0) units[units.length - 1].push(message);
     else units.push([message]);
   }
-  return { system, units };
+  return units;
+}
+
+/** Whether a step made a write (directly, or dispatched through execute_tool). */
+function madeWrite(unit: ModelMessage[]): boolean {
+  return unit.some(
+    (message) =>
+      message.role === 'assistant' &&
+      typeof message.content !== 'string' &&
+      message.content.some((part) => {
+        if (part.type !== 'tool-call') return false;
+        const nested = (part.input as { tool_name?: unknown } | null)?.tool_name;
+        return WRITE_TOOLS.has(part.toolName) || (typeof nested === 'string' && WRITE_TOOLS.has(nested));
+      }),
+  );
 }
 
 const SKILL_TOOL_NAME = 'load_skill';
@@ -125,8 +137,15 @@ export function trimModelMessagesToBudget(messages: ModelMessage[], budgetTokens
   const excess = estimateModelMessagesTokens(messages) - Math.max(0, budgetTokens);
   if (excess <= 0) return messages;
 
-  const { system, units } = toUnits(messages);
+  const units = toUnits(messages);
   const stubbed = units.map((unit) => stubToolPayloads(unit, STUB_MIN_CHARS));
+  // The running turn's writes are stubbed but never dropped: their stub says the change already
+  // happened, and without it the model would make the change again (a second page, a repeated
+  // append). Earlier turns are finished, so their steps may go like any other.
+  let latestUser = -1;
+  units.forEach((unit, i) => {
+    if (unit[0].role === 'user') latestUser = i;
+  });
   // The newest load of each skill is the agent's active instructions: never cut. Superseded
   // loads decay like any read, with the stub's advice to call the tool again.
   const newestSkillLoad = new Map<string, number>();
@@ -134,20 +153,19 @@ export function trimModelMessagesToBudget(messages: ModelMessage[], budgetTokens
   const activeSkillUnits = new Set(newestSkillLoad.values());
   const trimUnits: TrimUnit[] = units.map((unit, i) => {
     const tokens = estimateModelMessagesTokens(unit);
-    const active = activeSkillUnits.has(i);
+    // A system message stays where it is; an active skill load stays whole.
+    const fixed = unit[0].role === 'system' || activeSkillUnits.has(i);
     return {
+      // Only a person's message counts as the latest user message the plan protects.
       role: unit[0].role === 'user' ? 'user' : 'assistant',
       tokens,
-      stubbedTokens: active ? tokens : estimateModelMessagesTokens(stubbed[i]),
-      droppable: !active,
+      stubbedTokens: fixed ? tokens : estimateModelMessagesTokens(stubbed[i]),
+      droppable: !fixed && !(i > latestUser && madeWrite(unit)),
     };
   });
 
   const actions = planOldestFirstTrim(trimUnits, excess);
   if (actions.every((action) => action === 'keep')) return messages;
 
-  return [
-    ...system,
-    ...units.flatMap((unit, i) => (actions[i] === 'drop' ? [] : actions[i] === 'stub' ? stubbed[i] : unit)),
-  ];
+  return units.flatMap((unit, i) => (actions[i] === 'drop' ? [] : actions[i] === 'stub' ? stubbed[i] : unit));
 }

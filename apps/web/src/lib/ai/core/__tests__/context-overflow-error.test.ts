@@ -120,7 +120,6 @@ describe('isContextOverflowError', () => {
   const positives: Array<[string, unknown]> = [
     ['Anthropic "prompt is too long"', anthropicTooLong],
     ['Anthropic input + max_tokens over the context limit', anthropicInputPlusMaxTokens],
-    ['Anthropic 413 request_too_large', anthropicRequestTooLarge],
     ['OpenAI chat context_length_exceeded', openAiChat],
     ['OpenAI Responses context window', openAiResponses],
     ['Gemini input token count over the maximum', gemini],
@@ -160,6 +159,9 @@ describe('isContextOverflowError', () => {
     ['an OpenAI tokens-per-minute 429 that says "Request too large"', openAiTpmRateLimit],
     ['an Anthropic max_tokens over the OUTPUT cap', anthropicOutputCap],
     ['an Anthropic overload', anthropicOverloaded],
+    // A byte limit, usually from attachments: cutting text would not help, and "start a new
+    // conversation" would be the wrong advice.
+    ['an Anthropic 413 request_too_large (byte size, not tokens)', anthropicRequestTooLarge],
     ['an auth failure', unauthorized],
     ['our own route body limit message', new Error('Request body exceeded 10MB for /api/ai/chat')],
     ['an abort', new DOMException('The operation was aborted.', 'AbortError')],

@@ -135,6 +135,30 @@ describe('trimModelMessagesToBudget', () => {
       expected: true,
     });
   });
+
+  it('never drops a write the running turn already made, so the model does not repeat it', () => {
+    // The running turn: its user message, then a page edit, then large reads.
+    const messages = [user('edit then read'), ...step(1, 'replace_lines'), ...step(2), ...step(3), ...step(4)];
+    const trimmed = trimModelMessagesToBudget(messages, 300);
+    const ids = callIds(trimmed);
+    assert({
+      given: 'a budget nothing but the newest step can meet, mid-turn',
+      should: 'keep the write call and its (stubbed) result while dropping older reads',
+      actual: { writeCall: ids.includes('tool-call:c1'), writeResult: ids.includes('tool-result:c1'), olderReadDropped: !ids.includes('tool-call:c2') },
+      expected: { writeCall: true, writeResult: true, olderReadDropped: true },
+    });
+  });
+
+  it('keeps a system message where it was', () => {
+    const messages: ModelMessage[] = [user('old'), reply(BIG), user('latest'), { role: 'system', content: 'mid-turn note' }, ...step(1)];
+    const trimmed = trimModelMessagesToBudget(messages, 2_100);
+    assert({
+      given: 'a system message inside the running turn and a cut that drops the oldest turn',
+      should: 'keep it after the latest user message, not move it to the front',
+      actual: trimmed.map((m) => m.role),
+      expected: ['user', 'system', 'assistant', 'tool'],
+    });
+  });
 });
 
 describe('overflowRecoveryBudget', () => {

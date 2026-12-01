@@ -178,6 +178,18 @@ export function isRunAborted(params: {
   return params.agentRun?.terminalReason === 'aborted' || params.abortSignal.aborted;
 }
 
+/**
+ * Whether a run counts as a success in usage monitoring: anything but giving up — retries
+ * exhausted, or a conversation that no longer fits the model (CHAT-7). Cost settles either way;
+ * this only keeps failures visible in the success-rate metrics. A missing run (pre-aborted)
+ * stays a success, as before.
+ */
+export function agentRunSucceeded(
+  agentRun: Pick<RunAgentWithRetryResult, 'finalOutcome' | 'terminalReason'> | undefined,
+): boolean {
+  return agentRun?.finalOutcome !== 'exhausted' && agentRun?.terminalReason !== 'context-overflow';
+}
+
 const num = (a: number | undefined, b: number | undefined): number | undefined => {
   if (a === undefined && b === undefined) return undefined;
   return (a ?? 0) + (b ?? 0);

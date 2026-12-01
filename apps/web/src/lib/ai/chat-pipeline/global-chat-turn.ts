@@ -89,7 +89,7 @@ import {
   createStreamAbortController,
   removeStream,
 } from '@/lib/ai/core/stream-abort-registry';
-import { runAgentWithRetry, AGENT_MAX_STEPS, isRunAborted, type RunAgentWithRetryResult } from '@/lib/ai/core/run-agent-with-retry';
+import { runAgentWithRetry, AGENT_MAX_STEPS, agentRunSucceeded, isRunAborted, type RunAgentWithRetryResult } from '@/lib/ai/core/run-agent-with-retry';
 import { agentRunBillingFields } from '@/lib/ai/core/agent-run-billing';
 import { resolveGenerationAdmission } from '@/lib/ai/core/generation-admission';
 import { makeOnStepFinishHandler } from '@/lib/ai/core/step-finish-handler';
@@ -1484,7 +1484,7 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
             messageId,
             // 'exhausted' = retry shell gave up (failure); clean/terminal = a real
             // completion. Cost still settles regardless (the provider charged us).
-            success: agentRun?.finalOutcome !== 'exhausted',
+            success: agentRunSucceeded(agentRun),
             holdId,
             walletId: credit.walletId,
             contextMessages: contextCalculation.messageIds,
