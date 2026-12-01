@@ -370,9 +370,16 @@ const trimStub = (what: 'input' | 'output', toolName: string) =>
 /** The skill a load_skill part loads (SDK `tool-load_skill` input, or a canonical call's args). */
 function skillLoaded(part: CompactionMessagePart): string | undefined {
   const sdkInput = (part as CompactionMessagePart & { input?: unknown }).input;
+  // A load dispatched through execute_tool carries { tool_name, parameters }.
+  const dispatched = (input: unknown) =>
+    input !== null && typeof input === 'object' && (input as { tool_name?: unknown }).tool_name === SKILL_TOOL_NAME
+      ? (input as { parameters?: unknown }).parameters
+      : undefined;
   const source =
     part.type === `tool-${SKILL_TOOL_NAME}` ? sdkInput
+    : part.type === 'tool-execute_tool' ? dispatched(sdkInput)
     : part.type === 'tool-call' && part.toolName === SKILL_TOOL_NAME ? part.args
+    : part.type === 'tool-call' && part.toolName === 'execute_tool' ? dispatched(part.args)
     : undefined;
   const name = source !== null && typeof source === 'object' ? (source as { name?: unknown }).name : undefined;
   return typeof name === 'string' ? name : undefined;

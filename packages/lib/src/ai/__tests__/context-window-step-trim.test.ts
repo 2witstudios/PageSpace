@@ -365,3 +365,25 @@ describe('trimTailSteps — active skill instructions', () => {
   });
 });
 
+describe('trimTailSteps — a skill loaded through execute_tool', () => {
+  it('protects the newest dispatched load like a direct one', () => {
+    const dispatchedLoad: CompactionMessagePart[] = [
+      { type: 'step-start' },
+      { type: 'tool-execute_tool', toolCallId: 'd1', toolName: 'execute_tool', input: { tool_name: 'load_skill', parameters: { name: 'writing' } }, output: { body: 'writing rules '.repeat(400) } } as CompactionMessagePart,
+    ];
+    const turn: CompactionMessage = {
+      id: 'a1',
+      role: 'assistant',
+      parts: [...dispatchedLoad, ...toolStep(1), ...toolStep(2), { type: 'step-start' }, { type: 'text', text: 'done' }],
+    };
+    const trimmed = trimTailSteps([user('u1', 'go'), turn], 300, { dropWholeMessages: true });
+    const load = (trimmed[1].parts ?? []).find((p) => (p as { toolCallId?: string }).toolCallId === 'd1') as { output?: unknown } | undefined;
+    assert({
+      given: 'a load_skill dispatched through execute_tool among large steps',
+      should: 'keep its body whole',
+      actual: JSON.stringify(load?.output ?? '').includes('writing rules'),
+      expected: true,
+    });
+  });
+});
+
