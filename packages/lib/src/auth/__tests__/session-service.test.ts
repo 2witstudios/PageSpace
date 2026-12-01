@@ -14,7 +14,7 @@ describe('Session Service', () => {
     const [user] = await db.insert(users).values({
       id: createId(),
       name: 'Test Session User',
-      email: `test-session-${Date.now()}@example.com`,
+      email: `test-session-${createId()}@example.com`,
       provider: 'email',
       role: 'user',
       tokenVersion: 1,

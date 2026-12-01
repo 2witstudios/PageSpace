@@ -319,9 +319,25 @@ jobs:
         run: |
           # Fetch the unchanged fixture tags through Google's public Docker Hub cache.
           # Tag them locally for the existing Compose file; production is untouched.
+          # The mirror intermittently answers `toomanyrequests: Quota exceeded` (a shared GCP
+          # project quota, not ours), which failed this step outright on first attempts. Retry
+          # each pull a bounded number of times with backoff, and if the mirror is still refusing,
+          # fall back to Docker Hub itself (a separate quota) before giving up.
+          pull_with_retry() {
+            local image="$1" attempt
+            for attempt in 1 2 3 4; do
+              if docker pull "mirror.gcr.io/$image"; then
+                docker tag "mirror.gcr.io/$image" "${image#library/}"
+                return 0
+              fi
+              echo "::warning::mirror.gcr.io pull of $image failed (attempt $attempt/4)"
+              sleep $((attempt * 10))
+            done
+            echo "::warning::falling back to docker.io for $image"
+            docker pull "docker.io/$image" && docker tag "docker.io/$image" "${image#library/}"
+          }
           for image in infisical/infisical:v0.165.10 library/redis:7.4.11-alpine library/postgres:14-alpine; do
-            docker pull "mirror.gcr.io/$image"
-            docker tag "mirror.gcr.io/$image" "${image#library/}"
+            pull_with_retry "$image"
           done
           docker compose up -d --pull never
           for i in $(seq 1 30); do

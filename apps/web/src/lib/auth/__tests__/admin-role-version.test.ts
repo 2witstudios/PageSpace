@@ -34,7 +34,7 @@ describe('Admin Role Versioning', () => {
     const [adminUser] = await db.insert(users).values({
       id: createId(),
       name: 'Test Admin User',
-      email: `test-admin-${Date.now()}@example.com`,
+      email: `test-admin-${createId()}@example.com`,
       provider: 'email',
       role: 'admin',
       tokenVersion: 1,
@@ -46,7 +46,7 @@ describe('Admin Role Versioning', () => {
     const [regularUser] = await db.insert(users).values({
       id: createId(),
       name: 'Test Regular User',
-      email: `test-regular-${Date.now()}@example.com`,
+      email: `test-regular-${createId()}@example.com`,
       provider: 'email',
       role: 'user',
       tokenVersion: 1,

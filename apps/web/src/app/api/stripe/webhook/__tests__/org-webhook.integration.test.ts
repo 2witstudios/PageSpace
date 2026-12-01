@@ -707,7 +707,7 @@ describe('Stripe webhook — org routing, idempotency, lapse (real Postgres, in-
   it("SEAT-7 (partial) a person's invoice never funds an org pool, and an org-tagged invoice on a person's customer funds nobody", async () => {
     if (!dbAvailable) return;
     const org = await northwind(7);
-    const person = await factories.createUser({ email: `marcus+d3${Date.now()}@northwind.test`, name: 'Marcus Oyelaran', stripeCustomerId: `cus_owd3_person_${Math.random().toString(36).slice(2, 10)}` });
+    const person = await factories.createUser({ email: `marcus+d3${Date.now()}${Math.random().toString(36).slice(2, 8)}@northwind.test`, name: 'Marcus Oyelaran', stripeCustomerId: `cus_owd3_person_${Math.random().toString(36).slice(2, 10)}` });
     userIds.push(person.id);
 
     // Tagged as Northwind's, but on Marcus's customer: applied nowhere.
