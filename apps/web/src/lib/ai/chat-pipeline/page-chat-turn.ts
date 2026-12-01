@@ -955,7 +955,8 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
       ({ mentionSystemPrompt, commandPlans, commandSystemPrompt } = await planAnsweredMessagePrompts({
         messageContent, sender: turnActor, driveId: page.driveId, isSoloHelpRequest, log: loggers.ai, label: 'AI Chat API',
       }));
-      turnTimer.mark('commands_planned');
+      // A solo /help plans no commands, so it records no planning phase.
+      if (!isSoloHelpRequest) turnTimer.mark('commands_planned');
     };
 
     // Save user's message immediately to database (database-first approach)
