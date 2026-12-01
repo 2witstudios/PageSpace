@@ -81,11 +81,31 @@ function isBinaryMediaType(value: unknown): boolean {
   );
 }
 
-const BASE64_SAMPLE = /^[A-Za-z0-9+/_-]*={0,2}$/;
+/** Base64 (standard or URL-safe), wrapped by line breaks at most — never spaces. */
+const BASE64_BODY = /^[A-Za-z0-9+/_\-\r\n]*={0,2}[\r\n]*$/;
 
-/** Base64 by its head and tail; reading the whole value would cost a pass over megabytes. */
+/**
+ * Base64 verdicts for long values, by the value itself. The binary search
+ * re-measures the same media leaves once per probe; V8 caches a string's hash,
+ * so a hit costs nothing next to re-scanning megabytes. Bounded, and only for
+ * values long enough for a scan to matter.
+ */
+const base64Verdicts = new Map<string, boolean>();
+const CACHED_VERDICT_MIN_CHARS = 4_096;
+const MAX_CACHED_VERDICTS = 256;
+
+/**
+ * The WHOLE value is base64 (one linear pass): a value with base64 at its ends
+ * and anything else in the middle is text, and is capped like text.
+ */
 function looksBase64(value: string): boolean {
-  return BASE64_SAMPLE.test(value.slice(0, 256).replace(/\s/g, '')) && BASE64_SAMPLE.test(value.slice(-64).replace(/\s/g, ''));
+  if (value.length < CACHED_VERDICT_MIN_CHARS) return BASE64_BODY.test(value);
+  const cached = base64Verdicts.get(value);
+  if (cached !== undefined) return cached;
+  const verdict = BASE64_BODY.test(value);
+  if (base64Verdicts.size >= MAX_CACHED_VERDICTS) base64Verdicts.clear();
+  base64Verdicts.set(value, verdict);
+  return verdict;
 }
 
 const DATA_URL_HEADER = /^data:[a-z0-9.+-]+\/[a-z0-9.+-]+(?:;[a-z0-9.+-]+=[^;,]*)*;base64,/i;
@@ -190,6 +210,7 @@ function cutTree(node: Json, holder: unknown, key: string, path: string, plan: C
   if (Array.isArray(node)) {
     let items = node;
     let priorTotal = plan.priorTotals.get(path);
+    let noteStripped = false;
     // A top-level array a previous cap cut ends with its note element; it is
     // re-derived below, never kept as an item.
     if (path === '' && items.length > plan.maxItems) {
@@ -198,10 +219,13 @@ function cutTree(node: Json, holder: unknown, key: string, path: string, plan: C
       if (note) {
         items = items.slice(0, -1);
         priorTotal = Number(note[1]);
+        noteStripped = true;
       }
     }
     const kept = items.length > plan.maxItems ? items.slice(0, plan.maxItems) : items;
-    if (kept !== items) plan.cuts.push({ path, shown: kept.length, total: priorTotal ?? items.length });
+    // Stripping an earlier note is itself a cut to record: the items left are
+    // still a shortened list, even when this pass drops no more of them.
+    if (kept !== items || noteStripped) plan.cuts.push({ path, shown: kept.length, total: priorTotal ?? items.length });
     let changed = kept !== node;
     const out = new Array<Json>(kept.length);
     for (let i = 0; i < kept.length; i++) {
@@ -236,16 +260,32 @@ function priorArrayTotals(output: unknown): Map<string, number> {
 }
 
 /** `truncatedArrays` for an object: earlier records, updated by this cut, the first few named. */
+const OVERFLOW_KEY = '…';
+const OVERFLOW_PATTERN = /^(\d+) more lists shortened$/;
+
 function describeArrayCuts(prior: unknown, cuts: ArrayCut[]): Record<string, string> {
   const entries = new Map<string, string>();
+  // An earlier cap's overflow count stands for lists it did not name: read it
+  // as a count, never as a list of its own.
+  let priorUnnamed = 0;
   if (isPlainObject(prior)) {
-    for (const [path, value] of Object.entries(prior)) if (typeof value === 'string') entries.set(path, value);
+    for (const [path, value] of Object.entries(prior)) {
+      if (typeof value !== 'string') continue;
+      if (path === OVERFLOW_KEY) {
+        const match = OVERFLOW_PATTERN.exec(value);
+        if (match) priorUnnamed = Number(match[1]);
+        continue;
+      }
+      entries.set(path, value);
+    }
   }
   for (const cut of cuts) entries.set(cut.path, `showing ${cut.shown} of ${cut.total} items`);
   const all = [...entries];
   const named = Object.fromEntries(all.slice(0, MAX_NAMED_ARRAY_CUTS));
-  const unnamed = all.length - MAX_NAMED_ARRAY_CUTS;
-  return unnamed > 0 ? { ...named, '…': `${unnamed} more lists shortened` } : named;
+  // The lists past the named few are the earlier unnamed ones, re-cut, plus
+  // any new: never fewer than either count.
+  const unnamed = Math.max(all.length - MAX_NAMED_ARRAY_CUTS, priorUnnamed);
+  return unnamed > 0 ? { ...named, [OVERFLOW_KEY]: `${unnamed} more lists shortened` } : named;
 }
 
 interface TreeStats {

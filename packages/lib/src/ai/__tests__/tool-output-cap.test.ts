@@ -181,6 +181,25 @@ describe('capToolOutput', () => {
       expect(topModelView.filter((item) => typeof item === 'string')).toHaveLength(1);
     });
 
+    it('keeps the note when a cut top-level array is re-capped just below its size', () => {
+      const output = Array.from({ length: 1_000 }, (_, i) => ({ id: `p${i}`, title: `Page ${i}` }));
+      const once = capToolOutput(output, 20_000) as unknown[];
+      const onceSize = size(once);
+      for (let budget = onceSize - 1; budget > onceSize - 60; budget--) {
+        const again = capToolOutput(once, budget) as unknown[];
+        expect(again[again.length - 1]).toMatch(/^\[truncated: showing \d+ of 1000 items\]$/);
+      }
+    });
+
+    it('does not count an earlier overflow entry as a list on re-cap', () => {
+      const output: Record<string, unknown> = {};
+      for (let i = 0; i < 15; i++) output[`k${i}`] = Array.from({ length: 200 }, (_, j) => j);
+      const once = capToolOutput(output, 6_000) as { truncatedArrays: Record<string, string> };
+      expect(once.truncatedArrays['…']).toBe('5 more lists shortened');
+      const again = capToolOutput(once, 3_000) as { truncatedArrays: Record<string, string> };
+      expect(again.truncatedArrays['…']).toBe('5 more lists shortened');
+    });
+
     it('caps a top-level array output without changing its type', () => {
       const output = ['x'.repeat(10_000), 'y'.repeat(10)];
       const capped = capToolOutput(output, 1_000) as string[];
@@ -325,6 +344,16 @@ describe('capToolOutput', () => {
       const output = { url: `data:image/png;base64,${'this is prose, not base64 '.repeat(500)}` };
       const capped = capToolOutput(output, 1_000) as typeof output;
       expect(capped.url).toContain('[truncated:');
+    });
+
+    it('caps a value with base64 at both ends and text in the middle', () => {
+      const output = { out: `data:image/png;base64,${'A'.repeat(300)}${'plain text secret middle '.repeat(20_000)}${'B'.repeat(100)}` };
+      const capped = capToolOutput(output, 1_000) as typeof output;
+      expect(size(capped)).toBeLessThanOrEqual(1_000);
+      expect(capped.out).toContain('[truncated:');
+
+      const field = { mimeType: 'image/png', data: `${'A'.repeat(300)}${'text in the middle '.repeat(20_000)}${'B'.repeat(100)}` };
+      expect((capToolOutput(field, 1_000) as typeof field).data).toContain('[truncated:');
     });
 
     it('keeps media bytes out of the preview stub', () => {
