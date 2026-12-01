@@ -624,6 +624,10 @@ export async function POST(request: Request) {
     // Fetch user timezone for timezone-aware tool execution
     const userTimezone = await getUserTimezone(userId);
 
+    // The id the answer is persisted under below, minted now so the tools can name it: notify_user
+    // links the reply it is announcing, in the conversation it lives in (SLP-1.5).
+    const assistantMessageId = createId();
+
     // Build execution context for tool execution
     const executionContext: ToolExecutionContext = {
       userId,
@@ -632,7 +636,14 @@ export async function POST(request: Request) {
       // POL-8: the tools are judged by the model this run resolved (an agent with no model runs the default).
       // BYOK: and whose key it runs on, so a run on the person's own key reads no org drive (ADR 0009 I6).
       ...toolModelContext({ provider: resolvedProvider, modelName: resolvedModelName, keySource: ownKey ? 'user_key' : 'managed' }),
-      conversationId: `agent-consult-${agentId}-${Date.now()}`,
+      // SLP-1.5: the conversation this turn is persisted in, never a stand-in. The conversation-bound
+      // tools (schedule_wakeup, watch, notify_user, the session and sandbox tools) resolve it as a real
+      // row; a synthetic id here made schedule_wakeup refuse "this conversation no longer exists".
+      conversationId: activeConversationId,
+      assistantMessageId,
+      // Who the turn runs as, exactly as a page chat with this agent passes it: the wakeup tools bind
+      // to this agent's conversation, notify_user names it, and the actor gates judge this agent.
+      chatSource: { type: 'page', agentPageId: agent.id, agentTitle: agent.title },
       creditSpend: { spend, walletId },
       locationContext: {
         currentPage: {
@@ -903,7 +914,6 @@ export async function POST(request: Request) {
     }
 
     // Persist the answer so the conversation can be continued via conversationId.
-    const assistantMessageId = createId();
     await messageRepository.savePageMessage({
       messageId: assistantMessageId,
       pageId: agentId,
