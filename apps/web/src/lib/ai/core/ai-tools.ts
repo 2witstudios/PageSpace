@@ -20,6 +20,7 @@ import { calendarWriteTools } from '../tools/calendar-write-tools';
 import { channelTools } from '../tools/channel-tools';
 import { workflowTools } from '../tools/workflow-tools';
 import { triggerTools } from '../tools/trigger-tools';
+import { wakeupTools } from '../tools/wakeup-tools';
 import { modelTools } from '../tools/model-tools';
 import { commandTools } from '../tools/command-tools';
 import { skillTools } from '../tools/skill-tools';
@@ -73,6 +74,7 @@ const TOOL_MODULES = {
   channels: channelTools,
   workflows: workflowTools,
   triggers: triggerTools,
+  wakeups: wakeupTools,
   models: modelTools,
   commands: commandTools,
   skills: skillTools,

@@ -15,6 +15,7 @@ const calls = vi.hoisted(() => ({
   tasks: [] as unknown[],
   usage: [] as unknown[],
   streams: [] as unknown[],
+  wakeups: [] as unknown[],
 }));
 
 vi.mock('@/retained/components/ai/shared/PlanChip', () => ({
@@ -35,6 +36,12 @@ vi.mock('@/retained/components/ai/shared/AiUsageMonitor', () => ({
     return null;
   },
 }));
+vi.mock('@/retained/components/ai/shared/wakeups/PendingWakeupsChip', () => ({
+  PendingWakeupsChip: (props: unknown) => {
+    calls.wakeups.push(props);
+    return null;
+  },
+}));
 vi.mock('@/retained/hooks/useRenderedMessages', () => ({
   useRenderedMessages: (pageId: string, conversationId: string | null) => {
     calls.streams.push([pageId, conversationId]);
@@ -52,6 +59,7 @@ afterEach(() => {
   calls.tasks.length = 0;
   calls.usage.length = 0;
   calls.streams.length = 0;
+  calls.wakeups.length = 0;
 });
 
 describe('ChipsRow', () => {
@@ -92,5 +100,21 @@ describe('ChipsRow', () => {
       actual: container.firstElementChild?.className,
       expected: chipsRowClass,
     });
+  });
+
+  test('shows the conversation\'s pending wakeups, naming the agent that will check back (SLP-1.4)', () => {
+    rendered.messages = [{ id: 'm-1', role: 'assistant', parts: [] } as UIMessage];
+    mount(<ChipsRow conversationId="c-1" agentId="a-1" agentName="Launch Agent" />);
+    assert({
+      given: 'a conversation with an agent',
+      should: 'render the wakeups chip for that conversation, revalidating as messages arrive',
+      actual: calls.wakeups,
+      expected: [{ conversationId: 'c-1', agentName: 'Launch Agent', revalidateOn: 1 }],
+    });
+  });
+
+  test('shows no wakeups chip before the conversation exists', () => {
+    mount(<ChipsRow conversationId={null} agentId="a-1" />);
+    assert({ given: 'no conversation yet', should: 'not render the wakeups chip', actual: calls.wakeups, expected: [] });
   });
 });

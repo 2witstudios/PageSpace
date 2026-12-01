@@ -134,6 +134,15 @@ vi.mock('../../tools/trigger-tools', () => ({
   },
 }));
 
+vi.mock('../../tools/wakeup-tools', () => ({
+  wakeupTools: {
+    schedule_wakeup: { name: 'schedule_wakeup', description: 'Schedule wakeup' },
+    watch: { name: 'watch', description: 'Watch' },
+    list_wakeups: { name: 'list_wakeups', description: 'List wakeups' },
+    cancel_wakeup: { name: 'cancel_wakeup', description: 'Cancel wakeup' },
+  },
+}));
+
 vi.mock('../../tools/role-management-tools', () => ({
   roleManagementTools: {
     list_drive_roles: { name: 'list_drive_roles', description: 'List drive roles' },
@@ -201,6 +210,7 @@ import { calendarWriteTools } from '../../tools/calendar-write-tools';
 import { channelTools } from '../../tools/channel-tools';
 import { workflowTools } from '../../tools/workflow-tools';
 import { triggerTools } from '../../tools/trigger-tools';
+import { wakeupTools } from '../../tools/wakeup-tools';
 import { modelTools } from '../../tools/model-tools';
 import { commandTools } from '../../tools/command-tools';
 import { skillTools } from '../../tools/skill-tools';
@@ -262,6 +272,7 @@ describe('ai-tools', () => {
         ...channelTools,
         ...workflowTools,
         ...triggerTools,
+        ...wakeupTools,
         ...modelTools,
         ...commandTools,
         ...skillTools,

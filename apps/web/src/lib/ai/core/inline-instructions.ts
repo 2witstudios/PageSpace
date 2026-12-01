@@ -279,6 +279,23 @@ function buildAutomation(availableTools?: string[]): string {
 • After setting a trigger, tell the user what will run, when, and what the agent will receive as context`;
 }
 
+/**
+ * FOLLOW-UPS (epic Agent Sleep, SLP-1). Wakeups resume THIS conversation, where
+ * workflows and triggers start a new one — so the model has to know which to
+ * reach for, and that a "[Scheduled wakeup]" turn is its own note, not the user.
+ */
+function buildFollowUps(availableTools?: string[]): string {
+  const lines: string[] = [];
+  if (hasAny(availableTools, ['schedule_wakeup'])) {
+    lines.push('• To check back later in THIS conversation (the user says "remind me", "check again in an hour", or you are waiting on something), call schedule_wakeup — workflows and triggers start a new conversation instead');
+  }
+  if (hasAny(availableTools, ['watch'])) {
+    lines.push('• To react when pages, folders or a task list change, call watch — changes are batched into one wakeup and your own edits never wake you');
+  }
+  lines.push('• A message starting "[Scheduled wakeup]" or "[Watch triggered]" is your own earlier note delivered on schedule, not the user typing: act on it, then reply with what you did');
+  return `FOLLOW-UPS:\n${lines.join('\n')}`;
+}
+
 const SEARCH = `SEARCH:
 • list_pages returns one level at a time (ls-style) — navigate with parentId to drill into folders; use recursive: true for a full subtree dump
 • Escalate: list_pages (structure) → glob_search (name pattern) → regex_search (content) → multi_drive_search (location unknown)
@@ -346,6 +363,7 @@ export function buildInlineInstructions(availableTools?: string[]): string {
   const includeAutomation = hasAny(availableTools, ['set_task_trigger', 'set_calendar_trigger', 'create_workflow']);
   const includeSearch = hasAny(availableTools, ['glob_search', 'regex_search', 'multi_drive_search', 'web_search', 'web_fetch']);
   const includeAskUser = hasAny(availableTools, ['ask_user']);
+  const includeFollowUps = hasAny(availableTools, ['schedule_wakeup', 'watch']);
 
   const sections = [
     WORKSPACE_RULES,
@@ -353,6 +371,7 @@ export function buildInlineInstructions(availableTools?: string[]): string {
     includeTaskManagement ? buildTaskManagement(availableTools) : null,
     includeAgents ? buildAgents(availableTools) : null,
     includeAutomation ? buildAutomation(availableTools) : null,
+    includeFollowUps ? buildFollowUps(availableTools) : null,
     includeSearch ? SEARCH : null,
     includeAskUser ? ASK_USER_SECTION : null,
     AFTER_TOOLS,

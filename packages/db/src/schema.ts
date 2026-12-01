@@ -34,6 +34,7 @@ export * from './schema/workflows';
 export * from './schema/workflow-runs';
 export * from './schema/workflow-run-steps';
 export * from './schema/task-triggers';
+export * from './schema/agent-wakeups';
 export * from './schema/rate-limit-buckets';
 export * from './schema/revoked-service-tokens';
 export * from './schema/auth-handoff-tokens';
@@ -117,6 +118,7 @@ import * as workflows from './schema/workflows';
 import * as workflowRuns from './schema/workflow-runs';
 import * as workflowRunSteps from './schema/workflow-run-steps';
 import * as taskTriggers from './schema/task-triggers';
+import * as agentWakeups from './schema/agent-wakeups';
 import * as rateLimitBuckets from './schema/rate-limit-buckets';
 import * as revokedServiceTokens from './schema/revoked-service-tokens';
 import * as authHandoffTokens from './schema/auth-handoff-tokens';
@@ -201,6 +203,7 @@ export const schema = {
   ...workflowRuns,
   ...workflowRunSteps,
   ...taskTriggers,
+  ...agentWakeups,
   ...rateLimitBuckets,
   ...revokedServiceTokens,
   ...authHandoffTokens,

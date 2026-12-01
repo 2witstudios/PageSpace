@@ -15,6 +15,7 @@ vi.mock('@pagespace/lib/monitoring/activity-logger', () => ({
   setActivityBroadcastHook: vi.fn(),
 }));
 vi.mock('@/lib/websocket/socket-utils', () => ({ broadcastActivityEvent: vi.fn() }));
+vi.mock('@/lib/wakeups/watch-matcher', () => ({ installWatchMatcher: vi.fn() }));
 vi.mock('@pagespace/lib/observability/clickhouse-client', () => ({
   probeClickHouseStartup: vi.fn(() => ({ mode: 'disabled', reason: 'flag off' })),
 }));
@@ -28,6 +29,7 @@ vi.mock('@pagespace/lib/logging/logger', () => ({
 
 import { register } from '../instrumentation';
 import { probeClickHouseStartup } from '@pagespace/lib/observability/clickhouse-client';
+import { installWatchMatcher } from '@/lib/wakeups/watch-matcher';
 
 describe('web instrumentation — ClickHouse composition-root wiring (#890 Phase 3 FIX)', () => {
   let onSpy: MockInstance;
@@ -51,6 +53,11 @@ describe('web instrumentation — ClickHouse composition-root wiring (#890 Phase
     await register();
 
     expect(probeClickHouseStartup).toHaveBeenCalled();
+  });
+
+  it('given nodejs startup, register() should install the agent watch matcher on the activity stream (SLP-1.3)', async () => {
+    await register();
+    expect(installWatchMatcher).toHaveBeenCalledTimes(1);
   });
 
   it('given a misconfigured deploy, register() should REJECT so the server crashes at boot instead of silently dropping telemetry', async () => {
