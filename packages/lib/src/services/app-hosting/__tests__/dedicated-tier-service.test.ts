@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { assert } from '../../sandbox/__tests__/riteway';
 
 /**
@@ -144,6 +144,24 @@ function deps(overrides: Partial<DedicatedTierDeps> = {}): DedicatedTierDeps {
     ...overrides,
   };
 }
+
+/**
+ * Network tripwire. Every Fly call must go through an injected `deps()` double:
+ * the DEFAULT `updateMachineConfig` binding is a real `fetch` to api.machines.dev,
+ * and on a 5xx/429/socket error the flaps client retries with REAL 1s + 2s backoff
+ * sleeps under a 10s per-request abort. A test that falls back to the default
+ * deps therefore passes locally in ~60ms and times out at 5s on a loaded CI
+ * runner. This stub answers instantly with a NON-retryable status (so a slip costs
+ * no backoff) and the afterEach turns any call into a named failure.
+ */
+const networkTripwire = vi.fn(async () => new Response('unexpected network call in a unit test', { status: 400 }));
+beforeEach(() => {
+  vi.stubGlobal('fetch', networkTripwire);
+});
+afterEach(() => {
+  expect(networkTripwire, 'a test reached the real Fly API — inject deps() instead').not.toHaveBeenCalled();
+  vi.unstubAllGlobals();
+});
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -406,7 +424,7 @@ describe('syncAppTierToSubscription', () => {
     // Stripe redelivers forever against a row that is never going to appear (a
     // subscription created against another environment's database, the common
     // test-mode case), so this must be an ack rather than a throw.
-    const outcome = await syncAppTierToSubscription(null);
+    const outcome = await syncAppTierToSubscription(null, deps());
     assert({
       given: 'no mirror row for the event',
       should: 'report it rather than throw',
@@ -421,7 +439,7 @@ describe('syncAppTierToSubscription', () => {
     mockDb.__state.rows = [{ ...APP, tier: 'dedicated', status: 'running' }];
     mockDb.__state.returning = [[{ ...APP, tier: 'metered' }]];
 
-    const outcome = await syncAppTierToSubscription({ publishedAppId: 'app_1', status: 'canceled' });
+    const outcome = await syncAppTierToSubscription({ publishedAppId: 'app_1', status: 'canceled' }, deps());
 
     assert({
       given: 'a mirror row that says canceled',
