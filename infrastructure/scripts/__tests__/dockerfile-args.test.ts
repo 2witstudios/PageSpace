@@ -70,7 +70,7 @@ describe('Dockerfile build args', () => {
   });
 
   // The production image (docker-images.yml) builds apps/web with this Dockerfile. CI raised its
-  // heap to 6144 after Next's build OOMed at Node's ~4GB default (#2740); a Dockerfile left at 4096
+  // heap to 6144 after Next's build OOMed at Node's ~4GB default (#2740), then to 8192 when it outgrew that (#3072); a Dockerfile left behind
   // can fail the image build at deploy time, so the default must match CI's ceiling and stay
   // overridable for a self-hosted builder with less memory.
   it('given the Dockerfile, the web build heap defaults to the CI ceiling and is a build ARG', () => {

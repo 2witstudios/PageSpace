@@ -97,7 +97,7 @@ RUN bun run --filter '@pagespace/db' build && bun run --filter '@pagespace/lib' 
 # OOMs on builder luck; the default matches CI's ceiling (ci.yml, #2740) and fits the
 # 16GB ubuntu-latest runner docker-images.yml builds on. A self-hosted builder with
 # less memory can lower it: --build-arg WEB_BUILD_MAX_OLD_SPACE_MB=<mb>.
-ARG WEB_BUILD_MAX_OLD_SPACE_MB=6144
+ARG WEB_BUILD_MAX_OLD_SPACE_MB=8192
 RUN cd apps/web && NODE_OPTIONS="--max-old-space-size=${WEB_BUILD_MAX_OLD_SPACE_MB}" bun run build
 
 # Reset NODE_ENV for production runtime
