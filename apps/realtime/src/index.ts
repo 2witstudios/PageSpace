@@ -56,12 +56,13 @@ import {
   connectFailureMessage,
   ensureShellSession,
   armIdleReap as armShellIdleReap,
+  closeShellSession,
   type ShellSessionDeps,
   type SocketLike as ShellSocketLike,
 } from './terminal/shell-handler';
 import { buildShellCheckAuth } from './terminal/shell-access';
 import { deriveShellSessionKey } from './terminal/shell-session-key';
-import { handleShellReadRequest, handleShellSendRequest } from './terminal/shell-io';
+import { handleShellCloseRequest, handleShellReadRequest, handleShellSendRequest } from './terminal/shell-io';
 import { buildAppLogHandlers, type AppLogSocketLike } from './app-logs/app-log-handler';
 import { handleShellActivityRequest } from './terminal/shell-activity';
 import { buildPreviewUpgradeHandler, previewHolderForUpgrade } from './dev-preview/preview-upgrade';
@@ -829,6 +830,34 @@ const requestListener = (req: IncomingMessage, res: ServerResponse) => {
                 res.end(JSON.stringify(result.body));
             }).catch((error: unknown) => {
                 loggers.realtime.error('Shell input request failed', error instanceof Error ? error : new Error(String(error)));
+                res.writeHead(500, { 'Content-Type': 'application/json' });
+                res.end(JSON.stringify({ success: false, error: 'Internal error' }));
+            });
+        });
+    } else if (req.method === 'POST' && req.url === SHELL_BRIDGE_ROUTES.close) {
+        // The web tier removed a shell: end its live session now if it is a
+        // terminal on a LOCAL environment (a Sprite shell ends when the web
+        // tier kills its exec). See `handleShellCloseRequest`.
+        readCappedBody(body => {
+            const signatureHeader = req.headers['x-broadcast-signature'] as string;
+            if (!verifySignature(signatureHeader, body)) {
+                res.writeHead(401, { 'Content-Type': 'application/json' });
+                res.end(JSON.stringify({ error: 'Authentication failed' }));
+                return;
+            }
+
+            handleShellCloseRequest(
+                {
+                    sessionMap: agentTerminalSessionMap,
+                    sessionKeyFor: (shellId: string) => deriveShellSessionKey({ shellId }),
+                    closeSession: (session: TerminalSession) => closeShellSession(shellSessionDeps, agentTerminalSessionMap, session),
+                },
+                body,
+            ).then((result) => {
+                res.writeHead(result.status, { 'Content-Type': 'application/json' });
+                res.end(JSON.stringify(result.body));
+            }).catch((error: unknown) => {
+                loggers.realtime.error('Shell close request failed', error instanceof Error ? error : new Error(String(error)));
                 res.writeHead(500, { 'Content-Type': 'application/json' });
                 res.end(JSON.stringify({ success: false, error: 'Internal error' }));
             });

@@ -48,6 +48,7 @@ export type LocalPtyClientDeps = {
   /** The web app's base URL (`WEB_APP_URL`). Unset ⇒ every local terminal fails to open, said plainly. */
   webUrl: string | undefined;
   fetchFn?: typeof fetch;
+  /** The signed headers for a body (the production signer also sets `Content-Type`). */
   signHeaders?: (body: string) => Record<string, string>;
   log?: (message: string, meta?: Record<string, unknown>) => void;
 };
@@ -111,7 +112,7 @@ export function createLocalPtyShellOpener(deps: LocalPtyClientDeps): OpenLocalSh
 
     const post = async (path: string, payload: unknown, signal?: AbortSignal): Promise<Response> => {
       const body = JSON.stringify(payload);
-      return fetchFn(`${deps.webUrl}${path}`, { method: 'POST', headers: { ...signHeaders(body), 'content-type': 'application/json' }, body, ...(signal !== undefined && { signal }) });
+      return fetchFn(`${deps.webUrl}${path}`, { method: 'POST', headers: signHeaders(body), body, ...(signal !== undefined && { signal }) });
     };
 
     const finish = (code: number, reason: LocalPtyEndReason | string) => {

@@ -46,7 +46,10 @@ import {
   type ShellReadResult,
   type ShellSendPayload,
   type ShellSendResult,
+  shellClosePayloadSchema,
+  type ShellCloseResult,
 } from '@pagespace/lib/agent-workspaces/shells-contract';
+import { parseLocalEnvSandboxId } from '@pagespace/lib/services/sandbox/sandbox-host';
 import { resumeBillingClock } from './shell-handler';
 import { credentialActor, type AccessActor } from '@pagespace/lib/permissions/access-actor';
 import {
@@ -504,6 +507,35 @@ export async function handleShellReadRequest(
   }));
 
   return { status: 200, body: { success: true, shells } };
+}
+
+export interface ShellCloseDeps {
+  sessionMap: Pick<TerminalSessionMap, 'getByKey'>;
+  sessionKeyFor: (shellId: string) => string;
+  /** End the session: hang up its PTY, tell its viewers, drop it from the map (shell-handler `closeShellSession`). */
+  closeSession: (session: TerminalSession) => void;
+}
+
+/**
+ * `SHELL_BRIDGE_ROUTES.close`: the web tier removed a shell, so end its live
+ * session — but only a terminal on a LOCAL environment. A Sprite shell's
+ * process is killed by the web tier itself (by exec id), and its stream ending
+ * is what ends the session here; closing it from this side too would race that
+ * kill for no gain. Access was decided by the web tier before it removed the
+ * row, as for every verb on this bridge.
+ */
+export async function handleShellCloseRequest(
+  deps: ShellCloseDeps,
+  body: string,
+): Promise<{ status: number; body: ShellCloseResult }> {
+  const parsed = shellClosePayloadSchema.safeParse(parseBody<unknown>(body));
+  if (!parsed.success) return { status: 400, body: { success: false, error: 'Invalid request' } };
+  const session = deps.sessionMap.getByKey(deps.sessionKeyFor(parsed.data.shellId));
+  if (!session || parseLocalEnvSandboxId(session.sandboxId) === null) {
+    return { status: 200, body: { success: true, closed: false } };
+  }
+  deps.closeSession(session);
+  return { status: 200, body: { success: true, closed: true } };
 }
 
 // Re-exported: these are the shared wire shapes (see the contract module), kept

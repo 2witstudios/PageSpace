@@ -15,7 +15,7 @@ const mockRealtimeLogger = vi.hoisted(() => ({
 }));
 vi.mock('@pagespace/lib/logging/logger-config', () => ({ loggers: { realtime: mockRealtimeLogger } }));
 
-import { buildShellHandlers, regateResumedWindow, resumeBillingClock, settleAccruedWindow, MAX_INPUT_BYTES, SETTLE_HEARTBEAT_MS, resolveShellCommand, planConnect, ensureShellSession, connectFailureMessage, armIdleReap, planColdTailPersist, latestActivityAt } from '../shell-handler';
+import { buildShellHandlers, regateResumedWindow, resumeBillingClock, settleAccruedWindow, MAX_INPUT_BYTES, SETTLE_HEARTBEAT_MS, resolveShellCommand, planConnect, ensureShellSession, connectFailureMessage, armIdleReap, closeShellSession, planColdTailPersist, latestActivityAt } from '../shell-handler';
 import { createTerminalSessionMap, DETACHED_IDLE_MS } from '../terminal-session-map';
 import type { ShellCheckAuthFn, OpenShellFn, SocketLike } from '../shell-handler';
 import type { TerminalSession } from '../terminal-session-map';
@@ -3219,6 +3219,29 @@ describe('ensureShellSession — headless start', () => {
       should: 'reap it exactly once',
       actual: shell.kill.mock.calls.map(([reason]) => reason),
       expected: ['idle-reap'],
+    });
+  });
+
+  it('given its shell removed, should end the session at once and never reap it later', async () => {
+    const access = makeAuthSuccess();
+    await ensureShellSession(
+      { sessionMap, openShell, checkAuth, persistSpriteExecId },
+      headlessRequest(access),
+    );
+    const session = sessionMap.getByKey('shell:shl-1')!;
+
+    closeShellSession({}, sessionMap, session);
+    await vi.advanceTimersByTimeAsync(DETACHED_IDLE_MS + 1000);
+
+    assert({
+      given: 'a live session whose shell the web tier removed',
+      should: 'hang the PTY up once, release its slot, drop it from the map, and leave no reap behind',
+      actual: {
+        killed: shell.kill.mock.calls.map(([reason]) => reason),
+        slotReleased: access.releaseSlot.mock.calls.length,
+        stillMapped: sessionMap.getByKey('shell:shl-1') !== undefined,
+      },
+      expected: { killed: ['forced-teardown'], slotReleased: 1, stillMapped: false },
     });
   });
 

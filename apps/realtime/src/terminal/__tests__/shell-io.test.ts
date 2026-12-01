@@ -2,6 +2,7 @@ import { describe, it } from 'vitest';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
 import { assert } from './riteway';
 import {
+  handleShellCloseRequest,
   handleShellReadRequest,
   handleShellSendRequest,
   MAX_SHELL_INPUT_BYTES,
@@ -1131,5 +1132,61 @@ describe('reauthorizeViewer failure handling', () => {
 
     expect(result.status).toBe(200);
     expect(session.lastViewerActor.userId).toBe('user-1');
+  });
+});
+
+describe('handleShellCloseRequest', () => {
+  const closeDeps = (sessions: Record<string, TerminalSession>, closed: TerminalSession[]) => ({
+    sessionMap: { getByKey: (key: string) => sessions[key] },
+    sessionKeyFor: (shellId: string) => `k:${shellId}`,
+    closeSession: (session: TerminalSession) => {
+      closed.push(session);
+    },
+  });
+
+  it('given a live terminal on a local environment, should end it', async () => {
+    const session = makeSession({ sandboxId: 'local-env:env-1' });
+    const closed: TerminalSession[] = [];
+    const result = await handleShellCloseRequest(closeDeps({ 'k:sh': session }, closed), JSON.stringify({ shellId: 'sh' }));
+    assert({
+      given: 'the shell of a live local terminal',
+      should: 'end that session and say so',
+      actual: { status: result.status, body: result.body, closed: closed.length === 1 && closed[0] === session },
+      expected: { status: 200, body: { success: true, closed: true }, closed: true },
+    });
+  });
+
+  it('given a live Sprite shell, should leave it to the web tier\'s exec kill', async () => {
+    const closed: TerminalSession[] = [];
+    const result = await handleShellCloseRequest(
+      closeDeps({ 'k:sh': makeSession({ sandboxId: 'sbx-1' }) }, closed),
+      JSON.stringify({ shellId: 'sh' }),
+    );
+    assert({
+      given: 'the shell of a live Sprite session',
+      should: 'close nothing',
+      actual: { body: result.body, closed: closed.length },
+      expected: { body: { success: true, closed: false }, closed: 0 },
+    });
+  });
+
+  it('given a shell with no live session, should answer closed: false', async () => {
+    const result = await handleShellCloseRequest(closeDeps({}, []), JSON.stringify({ shellId: 'sh' }));
+    assert({
+      given: 'a shell nobody has open',
+      should: 'answer that nothing was closed',
+      actual: result.body,
+      expected: { success: true, closed: false },
+    });
+  });
+
+  it('given a body without a shellId, should refuse with 400', async () => {
+    const result = await handleShellCloseRequest(closeDeps({}, []), JSON.stringify({}));
+    assert({
+      given: 'a body naming no shell',
+      should: 'refuse with 400',
+      actual: result.status,
+      expected: 400,
+    });
   });
 });

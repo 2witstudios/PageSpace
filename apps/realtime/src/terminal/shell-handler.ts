@@ -574,6 +574,26 @@ export function armIdleReap(
 }
 
 /**
+ * End a live session because its SHELL was closed (the web tier dropped the
+ * row) — `SHELL_BRIDGE_ROUTES.close`. The same teardown the idle reap runs,
+ * minus the wait: hang the PTY up, tell anyone still watching that it ended,
+ * and take it out of the map so nothing reattaches to it.
+ */
+export function closeShellSession(
+  deps: SessionEndDeps,
+  sessionMap: TerminalSessionMap,
+  session: TerminalSession,
+): void {
+  const { sessionKey } = session;
+  session.releaseSlot();
+  session.command.kill('forced-teardown');
+  broadcastApproval(session, null);
+  broadcastClosed(session, 0);
+  endShellSession(deps, sessionMap, session, sessionKey);
+  loggers.realtime.info('Shell session closed (shell removed)', { sessionKey, sandboxId: session.sandboxId });
+}
+
+/**
  * Kick ONE viewer off a live session — the re-auth tick's move when that
  * viewer's access was revoked while the PTY keeps running for everyone else.
  * Notify-then-remove, as one operation, so no future eviction site can remove
