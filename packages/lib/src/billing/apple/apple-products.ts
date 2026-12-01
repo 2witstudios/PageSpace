@@ -14,6 +14,8 @@
  * Apple price, so the ratio a Pro subscriber's included credits are sized by (MON-2) is
  * the same on both stores. `appleUsdPriceCents` documents the US price set in App Store
  * Connect; the device shows Apple's localized price, and nothing here charges by it.
+ * The credit packs sit on the lowest $x.99 step that covers the commission; Pro is set
+ * higher than that ($21.99) in App Store Connect.
  */
 
 import type { SubscriptionTier } from '../subscription-tiers';
@@ -51,7 +53,7 @@ export const APPLE_PRO_MONTHLY: AppleSubscriptionProduct = {
   productId: 'ai.pagespace.ios.pro.monthly',
   tier: 'pro',
   webEquivalentCents: tierListPriceCents('pro'),
-  appleUsdPriceCents: 1799,
+  appleUsdPriceCents: 2199,
 };
 
 function creditPackProduct(credits: number, packId: string, appleUsdPriceCents: number): AppleConsumableProduct {

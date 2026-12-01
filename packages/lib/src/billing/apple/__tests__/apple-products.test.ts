@@ -45,9 +45,16 @@ describe('the App Store catalog', () => {
     }
   });
 
-  it('keeps the upcharge to the lowest Apple price point that covers the commission ($x.99 steps)', () => {
+  it('keeps every price on an Apple $x.99 price point', () => {
     for (const product of APPLE_PRODUCTS) {
       expect(product.appleUsdPriceCents % 100).toBe(99);
+    }
+  });
+
+  // Pro is set above the minimum on purpose ($21.99 in App Store Connect, where $17.99
+  // would cover the commission); the credit packs keep the lowest covering step.
+  it('keeps each credit pack upcharge to the lowest Apple price point that covers the commission', () => {
+    for (const product of APPLE_PRODUCTS.filter((p) => p.kind === 'consumable')) {
       const oneStepLower = product.appleUsdPriceCents - 100;
       expect(appleProceedsCents(oneStepLower, APPLE_SMALL_BUSINESS_COMMISSION_BPS)).toBeLessThan(product.webEquivalentCents);
     }
@@ -55,7 +62,7 @@ describe('the App Store catalog', () => {
 
   it('publishes the iOS prices the catalog was designed around', () => {
     expect(APPLE_PRODUCTS.map((p) => [p.productId, p.appleUsdPriceCents])).toEqual([
-      ['ai.pagespace.ios.pro.monthly', 1799],
+      ['ai.pagespace.ios.pro.monthly', 2199],
       ['ai.pagespace.ios.credits.100', 1199],
       ['ai.pagespace.ios.credits.250', 2999],
       ['ai.pagespace.ios.credits.500', 5899],
