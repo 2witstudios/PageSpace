@@ -522,18 +522,19 @@ describe('runAgentWithRetry — tool errors are not provider failures (real path
 });
 
 describe('agentRunSucceeded', () => {
-  it('counts a turn the conversation outgrew as a failure, like an exhausted one', () => {
+  it('counts every give-up the person sees as an error as a failure', () => {
     assert({
-      given: 'clean, terminal context-overflow, exhausted, other terminal and no run',
+      given: 'clean, terminal context-overflow, exhausted, a content-bearing terminal, a provider error after content, and no run',
       should: 'report success only for real completions',
       actual: [
         agentRunSucceeded({ finalOutcome: 'clean' }),
         agentRunSucceeded({ finalOutcome: 'terminal', terminalReason: 'context-overflow' }),
         agentRunSucceeded({ finalOutcome: 'exhausted', terminalReason: 'provider-error' }),
         agentRunSucceeded({ finalOutcome: 'terminal', terminalReason: 'step-budget' }),
+        agentRunSucceeded({ finalOutcome: 'terminal', terminalReason: 'provider-error' }),
         agentRunSucceeded(undefined),
       ],
-      expected: [true, false, false, true, true],
+      expected: [true, false, false, true, false, true],
     });
   });
 });

@@ -305,6 +305,30 @@ describe('runCompaction', () => {
     expect(mockUpsertState.mock.calls[0][0].expectedVersion).toBe(3);
   });
 
+  it('CHAT-7 a forced compaction planned before any summary existed never overwrites one stored since', async () => {
+    const recent = new Date(Date.now() - 5_000);
+    // Another compaction stored version 5 after this plan was built (the plan saw no summary).
+    mockGetState.mockResolvedValue({
+      conversationId: 'conv-1',
+      source: 'page',
+      pageId: 'page-1',
+      summary: 'newer summary',
+      summaryTokens: 10,
+      compactedUpToMessageId: 'm9',
+      compactedUpToCreatedAt: null,
+      summaryVersion: 5,
+      summarizerModel: null,
+      lastCompactedAt: recent,
+      createdAt: recent,
+      updatedAt: recent,
+    });
+    await runCompaction({ ...BASE_PARAMS, plan: makePlan({ currentSummaryVersion: null }), bypassCooldown: true });
+    expect(
+      mockUpsertState.mock.calls[0][0].expectedVersion,
+      'a null-version plan inserts only (and loses to the existing row), never updates version 5',
+    ).toBeNull();
+  });
+
   it('proceeds when lastCompactedAt gap >= 60s', async () => {
     const old = new Date(Date.now() - 120_000); // 2min ago
     mockGetState.mockResolvedValue({

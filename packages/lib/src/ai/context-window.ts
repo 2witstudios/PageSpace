@@ -343,13 +343,22 @@ export function planOldestFirstTrim(units: TrimUnit[], excessTokens: number): Tr
     drop(i);
   }
   // An undroppable step (an active skill load) can still end up first: give it back the
-  // nearest user message dropped ahead of it, a little over budget rather than malformed.
+  // nearest user message dropped ahead of it, then keep cutting after it so the reduction is
+  // still met where it can be — a little over budget only when nothing else may go.
   const firstKept = actions.findIndex((action) => action !== 'drop');
   if (firstKept > 0 && units[firstKept].role !== 'user') {
+    let restored = -1;
     for (let i = firstKept - 1; i >= 0; i--) {
       if (units[i].role === 'user') {
-        actions[i] = 'keep';
+        restored = i;
         break;
+      }
+    }
+    if (restored >= 0) {
+      actions[restored] = 'keep';
+      removed -= units[restored].tokens;
+      for (let i = restored + 1; i < units.length && removed < excessTokens; i++) {
+        if (actions[i] !== 'drop' && !isProtected(i) && units[i].droppable) drop(i);
       }
     }
   }

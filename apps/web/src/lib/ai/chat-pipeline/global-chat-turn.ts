@@ -1320,7 +1320,12 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
             turnTimer.modelRequest();
             const messagesWithContext = toSentMessages(messages);
             // Apply cache breakpoints: A) last message, B) summary/elision boundary.
-            const cachedMessages = withCacheBreakpoints(messagesWithContext, stableBoundaryIndex);
+            // A recovered call (CHAT-7) is cut to a budget, so whatever sits at the boundary index is
+            // arbitrary: mark only breakpoint A, as agentLoopPrepareStep does for its later steps.
+            const cachedMessages = withCacheBreakpoints(
+              messagesWithContext,
+              opts?.contextBudgetTokens === undefined ? stableBoundaryIndex : 0,
+            );
             return streamText({
             model,
             // Stable system prompt — volatile sections removed; stays byte-identical

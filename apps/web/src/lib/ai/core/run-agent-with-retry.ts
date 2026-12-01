@@ -179,15 +179,19 @@ export function isRunAborted(params: {
 }
 
 /**
- * Whether a run counts as a success in usage monitoring: anything but giving up — retries
- * exhausted, or a conversation that no longer fits the model (CHAT-7). Cost settles either way;
- * this only keeps failures visible in the success-rate metrics. A missing run (pre-aborted)
- * stays a success, as before.
+ * Whether a run counts as a success in usage monitoring: anything but a give-up the person sees
+ * as an error — retries exhausted, a provider failure after content, or a conversation that no
+ * longer fits the model (CHAT-7). Cost settles either way; this only keeps failures visible in
+ * the success-rate metrics. A missing run (pre-aborted) stays a success, as before.
  */
 export function agentRunSucceeded(
   agentRun: Pick<RunAgentWithRetryResult, 'finalOutcome' | 'terminalReason'> | undefined,
 ): boolean {
-  return agentRun?.finalOutcome !== 'exhausted' && agentRun?.terminalReason !== 'context-overflow';
+  return (
+    agentRun?.finalOutcome !== 'exhausted' &&
+    agentRun?.terminalReason !== 'provider-error' &&
+    agentRun?.terminalReason !== 'context-overflow'
+  );
 }
 
 const num = (a: number | undefined, b: number | undefined): number | undefined => {

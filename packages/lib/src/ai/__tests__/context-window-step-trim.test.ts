@@ -75,6 +75,17 @@ describe('planOldestFirstTrim', () => {
     });
   });
 
+  it('after restoring that user message, keeps cutting so the reduction is still met', () => {
+    // u0 a1(active skill, undroppable) a2(text-only, nothing to stub) u3(latest) a4(newest)
+    const units = [unit('user', 1000), unit('assistant', 50, 50, false), unit('assistant', 500), unit('user', 10), unit('assistant', 10)];
+    assert({
+      given: 'an excess of 500 that dropping the first user message would meet, were it not needed ahead of the skill',
+      should: 'restore the user message and drop the text-only step instead',
+      actual: planOldestFirstTrim(units, 500),
+      expected: ['keep', 'keep', 'drop', 'keep', 'keep'],
+    });
+  });
+
   it('stubs but never drops a unit marked not droppable', () => {
     const units = [unit('user', 10, 10, false), unit('assistant', 100, 50, false), unit('assistant', 100, 50), unit('user', 10, 10, false), unit('assistant', 100, 50)];
     assert({

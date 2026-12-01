@@ -267,8 +267,11 @@ export async function runCompaction(params: RunCompactionParams): Promise<void> 
       summaryTokens = MAX_SUMMARY_TOKENS;
     }
 
-    const expectedVersion =
-      plan.currentSummaryVersion ?? currentState?.summaryVersion ?? null;
+    // The version the plan was built against — never the live one. A plan built before any summary
+    // existed inserts only (and loses to a row stored since); falling back to the live version
+    // would let a stale plan overwrite a newer summary, which the overflow path's skipped
+    // cooldown makes reachable.
+    const expectedVersion = plan.currentSummaryVersion ?? null;
 
     const compactedUpToMessageId =
       plan.reason === 'summary-over-cap'
