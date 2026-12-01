@@ -138,7 +138,7 @@ export function AgentDreamsPanel({ pageId }: AgentDreamsPanelProps) {
     : !data.entitled
       ? 'Dreams need a plan that includes Memory.'
       : data.dreamNow.remaining === 0
-        ? `You have used all ${data.dreamNow.limit} dreams for today. Try again tomorrow.`
+        ? `You have started ${data.dreamNow.limit} dreams in the past 24 hours, the most allowed. One frees up 24 hours after the earliest.`
         : null;
 
   return (
@@ -211,7 +211,7 @@ export function AgentDreamsPanel({ pageId }: AgentDreamsPanelProps) {
 
         <div className="flex flex-col gap-2 border-t pt-4 sm:flex-row sm:items-center sm:justify-between">
           <p className="text-xs text-muted-foreground">
-            {blockedReason ?? `Runs a dream right away. ${data.dreamNow.remaining} of ${data.dreamNow.limit} left today.`}
+            {blockedReason ?? `Runs a dream right away. ${data.dreamNow.remaining} of ${data.dreamNow.limit} left in any 24 hours.`}
           </p>
           <Button type="button" variant="outline" onClick={dreamNow} disabled={running || blockedReason !== null}>
             {running ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Moon className="mr-2 h-4 w-4" />}

@@ -16,6 +16,7 @@ import { pages } from '@pagespace/db/schema/core';
 import { canUserViewPage } from '@pagespace/lib/permissions/permissions';
 import { estimateTokens } from '@pagespace/lib/monitoring/ai-context-calculator';
 import { getDerivedPageOrgIds } from '@pagespace/lib/organizations/policy-reader';
+import { orgsReadableByModel } from '@/lib/ai/core/org-model-policy';
 import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
 import { AGENT_MEMORY_TOKEN_CAP } from '@/lib/dreams/dream-memory-policy';
 
@@ -40,13 +41,20 @@ const TRUNCATION_MARKER = '\n\n[Agent Memory truncated at ~2k-token cap]';
  * - The turn runs on the person's own OpenRouter key and a dream wrote org
  *   content into the page: as for personalization (ADR 0009 I6), a personal
  *   OpenRouter account never carries an org's content
+ * - A dream wrote content into the page from an org whose model allowlist does
+ *   not allow the turn's model (POL-8): that org's content never reaches a
+ *   model it refuses, whatever drive the agent itself lives in
  * - Content is empty or whitespace-only
  * - Any DB or permission error occurs (fail-open: never throws)
  */
 export async function getAgentMemoryContext(
   agentPageId: string,
   actor: AccessActor,
-  options: { readonly modelKeySource?: 'managed' | 'user_key' } = {},
+  options: {
+    readonly modelKeySource?: 'managed' | 'user_key';
+    /** The model the turn runs on (the resolved pair), judged against the orgs a dream drew the page from. */
+    readonly model?: { readonly provider: string; readonly modelId: string };
+  } = {},
 ): Promise<string> {
   try {
     const [memoryPage] = await db
@@ -66,9 +74,15 @@ export async function getAgentMemoryContext(
     const canView = await canUserViewPage(actor, memoryPage.id);
     if (!canView) return '';
 
-    if (options.modelKeySource === 'user_key') {
-      const derived = await getDerivedPageOrgIds([memoryPage.id]);
-      if ((derived.get(memoryPage.id) ?? []).length > 0) return '';
+    if (options.modelKeySource === 'user_key' || options.model) {
+      const derivedOrgIds = (await getDerivedPageOrgIds([memoryPage.id])).get(memoryPage.id) ?? [];
+      if (derivedOrgIds.length > 0) {
+        if (options.modelKeySource === 'user_key') return '';
+        if (options.model) {
+          const allowed = new Set(await orgsReadableByModel(options.model, derivedOrgIds));
+          if (derivedOrgIds.some((orgId) => !allowed.has(orgId))) return '';
+        }
+      }
     }
 
     const content = memoryPage.content ?? '';

@@ -58,9 +58,15 @@ import { DREAM_CHECK_IN_TITLE, scheduleDreamCheckIns } from './dream-check-ins';
 
 /** A `running` dream older than this was interrupted (a crash or deploy) and is failed so the agent can dream again. */
 export const STALE_DREAM_MS = 30 * 60 * 1000;
+/**
+ * The model call's deadline: well inside STALE_DREAM_MS, so a live dream is never reaped as stale. A dream that does
+ * lose its claim anyway writes nothing more (`assertStillHolds`).
+ */
+export const DREAM_MODEL_DEADLINE_MS = 10 * 60 * 1000;
 
 export type DreamSkipCode =
   | 'already_dreaming'
+  | 'not_enabled'
   | 'not_found'
   | 'not_owner'
   | 'no_local_model'
@@ -91,6 +97,7 @@ const defaultDeps: DreamDeps = {
 
 const SKIP_MESSAGES: Record<DreamSkipCode, string> = {
   already_dreaming: 'A dream is already running for this agent.',
+  not_enabled: 'Dreaming is turned off for this agent.',
   not_found: 'This agent could not be found.',
   not_owner: 'Only the owner of this agent\'s drive can dream it.',
   no_local_model: 'No local AI model is configured for dreams on this server.',
@@ -108,6 +115,7 @@ function creditMessage(reason: MemoryGateRefusal): string {
 
 interface LoadedAgent extends DreamAgent {
   ownerId: string;
+  dreamEnabled: boolean;
   aiProvider: string | null;
   aiModel: string | null;
   ownerTimezone: string | null;
@@ -124,6 +132,7 @@ export async function loadDreamAgent(agentPageId: string): Promise<LoadedAgent |
       type: pages.type,
       isTrashed: pages.isTrashed,
       driveId: pages.driveId,
+      dreamEnabled: pages.dreamEnabled,
       userScopedAccess: pages.userScopedAccess,
       aiProvider: pages.aiProvider,
       aiModel: pages.aiModel,
@@ -148,6 +157,7 @@ export async function loadDreamAgent(agentPageId: string): Promise<LoadedAgent |
     userScopedAccess: row.userScopedAccess,
     builtinOwnerId: row.builtinOwnerId ?? null,
     ownerId: row.ownerId,
+    dreamEnabled: row.dreamEnabled,
     aiProvider: row.aiProvider,
     aiModel: row.aiModel,
     ownerTimezone: row.ownerTimezone,
@@ -196,12 +206,24 @@ async function claimDream(agent: LoadedAgent, trigger: AgentDreamTrigger, now: D
   }
 }
 
+/** Settle this dream's row, only while it still holds the agent (a reaped run never overwrites its successor's). */
 async function finish(
   dreamId: string,
   update: Partial<Pick<typeof agentDreams.$inferInsert, 'status' | 'error' | 'journalPageId' | 'memoryPageId' | 'usage' | 'followUps'>>,
   now: () => Date,
 ): Promise<void> {
-  await db.update(agentDreams).set({ ...update, finishedAt: now() }).where(eq(agentDreams.id, dreamId));
+  await db
+    .update(agentDreams)
+    .set({ ...update, finishedAt: now() })
+    .where(and(eq(agentDreams.id, dreamId), eq(agentDreams.status, 'running')));
+}
+
+/** Thrown when this dream no longer holds the agent (it ran past STALE_DREAM_MS and was reaped): it writes nothing more. */
+class DreamClaimLostError extends Error {}
+
+async function assertStillHolds(dreamId: string): Promise<void> {
+  const [row] = await db.select({ status: agentDreams.status }).from(agentDreams).where(eq(agentDreams.id, dreamId)).limit(1);
+  if (row?.status !== 'running') throw new DreamClaimLostError('the dream no longer holds the agent');
 }
 
 async function skip(dreamId: string, code: DreamSkipCode, deps: DreamDeps, message = SKIP_MESSAGES[code], creditRefusal?: MemoryGateRefusal): Promise<DreamOutcome> {
@@ -239,6 +261,11 @@ export async function runDream(
   if (!agent) return { status: 'skipped', dreamId: null, code: 'not_found', message: SKIP_MESSAGES.not_found };
   if (!isDriveLead(input.ownerId, agent) || !(await canUserEditPage(dreamWriteActor(agent.ownerId, agent.driveId), agent.id))) {
     return { status: 'skipped', dreamId: null, code: 'not_owner', message: SKIP_MESSAGES.not_owner };
+  }
+
+  // Read when this dream starts, not when the cron listed it: an owner who turned dreaming off since is not dreamt.
+  if (input.trigger === 'scheduled' && !agent.dreamEnabled) {
+    return { status: 'skipped', dreamId: null, code: 'not_enabled', message: SKIP_MESSAGES.not_enabled };
   }
 
   const startedAt = deps.now();
@@ -317,6 +344,7 @@ export async function runDream(
         messages: [{ role: 'user', content: userMessage }],
         temperature: 0.3,
         maxRetries: 2,
+        abortSignal: AbortSignal.timeout(DREAM_MODEL_DEADLINE_MS),
       });
       output = result.object;
       usage = {
@@ -345,6 +373,7 @@ export async function runDream(
       throw error;
     }
 
+    await assertStillHolds(dreamId);
     // D-OW-62: provenance first, then the pages that restate it.
     await db.update(agentDreams).set({ orgIds, usage }).where(eq(agentDreams.id, dreamId));
 
@@ -368,11 +397,13 @@ export async function runDream(
           .where(eq(agentDreams.id, dreamId));
       },
     };
+    await assertStillHolds(dreamId);
     // A memory with nothing durable left is not written over one that has content.
     const memoryResult = memory.entryCount === 0 && memoryRead.content.trim()
       ? { written: false as const, pageId: memoryRead.pageId, reason: 'empty' as const }
       : await writeAgentMemory(write, memory.markdown, memoryRead);
 
+    await assertStillHolds(dreamId);
     // SLP-3.5: each follow-up becomes a 09:00 check-in in the agent's "Dream check-ins" conversation.
     const checkIns = await scheduleDreamCheckIns({
       dreamId,
@@ -384,6 +415,7 @@ export async function runDream(
       now: startedAt,
     });
 
+    await assertStillHolds(dreamId);
     const groundedJournal = (lines: readonly string[]) => groundLines(lines.map((line) => line.trim()).filter(Boolean), corpus).kept;
     const journalPageId = await writeJournalEntry(write, localDate, renderJournalEntry({
       localDate,

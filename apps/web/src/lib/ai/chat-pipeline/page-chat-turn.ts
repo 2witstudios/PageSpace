@@ -1836,7 +1836,10 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     // the page, so it lives in the STABLE system section (not the volatile block).
     let agentMemoryPrompt = '';
     if (page.type === 'AI_CHAT') {
-      const memoryContent = await getAgentMemoryContext(chatId, turnActor, { modelKeySource: turnKeySource });
+      const memoryContent = await getAgentMemoryContext(chatId, turnActor, {
+        modelKeySource: turnKeySource,
+        ...(resolvedProvider && resolvedModelName && { model: { provider: resolvedProvider, modelId: resolvedModelName } }),
+      });
       turnTimer.mark('agent_memory_loaded');
       agentMemoryPrompt = buildAgentMemorySection(memoryContent);
     }

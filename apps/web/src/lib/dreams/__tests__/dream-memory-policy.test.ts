@@ -30,6 +30,20 @@ describe('isGrounded', () => {
     expect(isGrounded('Launch review moved to Friday at 1530', CORPUS)).toBe(false);
   });
 
+  it('refuses a changed short number, version or quantity, and accepts the exact one (review of #3072)', () => {
+    const inputs = 'We shipped Pricing v2 with 12 seats on 3 Dec.';
+    expect(isGrounded('Pricing v2 shipped with 12 seats', inputs)).toBe(true);
+    expect(isGrounded('Pricing v3 shipped with 12 seats', inputs)).toBe(false);
+    expect(isGrounded('Pricing v2 shipped with 99 seats', inputs)).toBe(false);
+    expect(isGrounded('Pricing v2 shipped on 4 Dec', inputs)).toBe(false);
+  });
+
+  it('refuses a changed weekday or month even when the other words match (review of #3072)', () => {
+    expect(isGrounded('Launch review moved to Monday', CORPUS)).toBe(false);
+    expect(isGrounded('Launch review moved to Friday', CORPUS)).toBe(true);
+    expect(isGrounded('Launch review moved to March', CORPUS)).toBe(false);
+  });
+
   it('refuses a line with no content words at all', () => {
     expect(isGrounded('- - -', CORPUS)).toBe(false);
   });
@@ -74,6 +88,13 @@ describe('buildConsolidatedMemory', () => {
     expect(result.markdown).toContain('decision0 ');
     expect(result.markdown).not.toContain('decision399 ');
     expect(result.prunedForCap).toBeGreaterThan(0);
+  });
+
+  it('never writes an ungrounded heading, keeping its grounded entries under a neutral one (review of #3072)', () => {
+    const result = buildConsolidatedMemory([
+      { heading: 'Launch review moved to Monday', entries: ['Launch review moved to Friday'] },
+    ], CORPUS);
+    expect(result.markdown).toBe('## Notes\n\n- Launch review moved to Friday');
   });
 
   it('returns empty markdown when nothing survives', () => {

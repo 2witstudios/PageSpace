@@ -539,6 +539,10 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
       // one exact key: the listing's URL carries query params
       // (`groupByDrive`, `includeSystemPrompt`) this component has no reason
       // to know the exact combination of.
+      // The Dreams section reads the switch from its own endpoint, so a saved change refreshes it too.
+      if (dirtyFields.dreamEnabled) {
+        void globalMutate(`/api/pages/${pageId}/dreams`);
+      }
       if (dirtyFields.defaultEnvId) {
         void globalMutate(
           (key) => typeof key === 'string' && key.startsWith('/api/ai/page-agents/multi-drive'),

@@ -77,7 +77,7 @@ describe('AgentDreamsPanel', () => {
     expect(screen.getByRole('link', { name: /Read the journal for 2026-12-01/ })).toHaveAttribute('href', '/dashboard/drive-1/journal-1');
     expect(screen.getByText('Check whether the agenda was written')).toBeInTheDocument();
     expect(screen.getByText(/in Dream check-ins/)).toBeInTheDocument();
-    expect(screen.getByText(/2 of 3 left today/)).toBeInTheDocument();
+    expect(screen.getByText(/2 of 3 left in any 24 hours/)).toBeInTheDocument();
     expect(fetchWithAuth).toHaveBeenCalledWith('/api/pages/agent-1/dreams');
   });
 
@@ -107,7 +107,7 @@ describe('AgentDreamsPanel', () => {
   it.each([
     [{ isOwner: false }, /Only Ada can start a dream/],
     [{ entitled: false }, /Dreams need a plan that includes Memory/],
-    [{ dreamNow: { limit: 3, used: 3, remaining: 0 } }, /used all 3 dreams for today/],
+    [{ dreamNow: { limit: 3, used: 3, remaining: 0 } }, /started 3 dreams in the past 24 hours/],
   ])('disables Dream now and explains why (%o)', async (overrides, reason) => {
     serve(response(overrides));
     renderPanel();
@@ -161,5 +161,8 @@ describe('PageAgentSettingsTab Dreams section', () => {
     ref.current?.submitForm();
 
     await waitFor(() => expect(patch).toHaveBeenCalledWith('/api/pages/agent-1/agent-config', { dreamEnabled: true }));
+    // The Dreams section's own status is refreshed after the save (review of #3072).
+    const dreamsFetches = () => fetchWithAuth.mock.calls.filter(([url]) => url === '/api/pages/agent-1/dreams').length;
+    await waitFor(() => expect(dreamsFetches()).toBeGreaterThanOrEqual(2));
   });
 });

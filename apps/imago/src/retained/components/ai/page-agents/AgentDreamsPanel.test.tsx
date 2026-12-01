@@ -62,7 +62,7 @@ describe('AgentDreamsPanel (Imago)', () => {
       actual: {
         status: screen.getByText('Dreamt') !== null,
         href: link.getAttribute('href'),
-        allowance: screen.getByText(/3 of 3 left today/) !== null,
+        allowance: screen.getByText(/3 of 3 left in any 24 hours/) !== null,
       },
       expected: { status: true, href: '/imago/dashboard/home-1/journal-1', allowance: true },
     });

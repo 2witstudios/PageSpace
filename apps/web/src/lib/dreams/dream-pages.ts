@@ -54,7 +54,7 @@ function mutationContext(input: DreamWriteContext): Omit<PageMutationContext, 'u
 
 async function findChild(parentId: string, title: string, type: PageType) {
   const [row] = await db
-    .select({ id: pages.id, content: pages.content, contentMode: pages.contentMode, revision: pages.revision })
+    .select({ id: pages.id, content: pages.content, contentMode: pages.contentMode, revision: pages.revision, contentRevision: pages.contentRevision, isPrivate: pages.isPrivate })
     .from(pages)
     .where(and(eq(pages.parentId, parentId), eq(pages.title, title), eq(pages.type, type), eq(pages.isTrashed, false)))
     .orderBy(asc(pages.createdAt))
@@ -102,19 +102,21 @@ export type MemoryWriteResult =
   | { written: false; pageId: string | null; reason: 'unchanged' | 'edited_during_dream' | 'empty' };
 
 /** The current Agent Memory page body, or '' when there is none. */
-export async function readAgentMemory(agentId: string): Promise<{ pageId: string | null; content: string; revision: number | null }> {
+export async function readAgentMemory(agentId: string): Promise<{ pageId: string | null; content: string; contentRevision: number | null }> {
   const page = await findChild(agentId, MEMORY_PAGE_TITLE, PageType.DOCUMENT);
-  return page ? { pageId: page.id, content: page.content ?? '', revision: page.revision } : { pageId: null, content: '', revision: null };
+  return page ? { pageId: page.id, content: page.content ?? '', contentRevision: page.contentRevision } : { pageId: null, content: '', contentRevision: null };
 }
 
 /**
- * Write the consolidated memory. `readRevision` is the revision the dream read
- * its input at: a page that moved on since is the owner's newer edit, and wins.
+ * Write the consolidated memory. `read.contentRevision` is the content revision
+ * the dream read its input at: content that moved on since is the owner's newer
+ * edit, and wins. A rename or move alone does not count (content revision, not
+ * page revision), so it does not discard the dream's consolidation.
  */
 export async function writeAgentMemory(
   input: DreamWriteContext,
   markdown: string,
-  read: { pageId: string | null; revision: number | null },
+  read: { pageId: string | null; contentRevision: number | null },
 ): Promise<MemoryWriteResult> {
   if (!markdown.trim()) return { written: false, pageId: read.pageId, reason: 'empty' };
 
@@ -125,7 +127,7 @@ export async function writeAgentMemory(
     await fillCreated(input, pageId, markdown);
     return { written: true, pageId, created: true };
   }
-  if (read.pageId !== existing.id || read.revision !== existing.revision) {
+  if (read.pageId !== existing.id || read.contentRevision !== existing.contentRevision) {
     return { written: false, pageId: existing.id, reason: 'edited_during_dream' };
   }
   const body = bodyFor(markdown, existing.contentMode);
@@ -136,7 +138,7 @@ export async function writeAgentMemory(
     existing.id,
     dreamWriteActor(input.ownerId, input.agentDriveId),
     { content: body },
-    { expectedRevision: existing.revision, context: mutationContext(input) },
+    { expectedContentRevision: existing.contentRevision, context: mutationContext(input) },
   );
   if (!result.success) {
     if (result.status === 409 || result.status === 428) return { written: false, pageId: existing.id, reason: 'edited_during_dream' };
@@ -159,6 +161,7 @@ async function makePrivate(input: DreamWriteContext, pageId: string): Promise<vo
 export async function writeJournalEntry(input: DreamWriteContext, localDate: string, entryMarkdown: string): Promise<string> {
   const folder = await findChild(input.agentId, DREAMS_FOLDER_TITLE, PageType.FOLDER);
   let folderId = folder?.id ?? null;
+  if (folder && !folder.isPrivate) await makePrivate(input, folder.id);
   if (!folderId) {
     folderId = await createChild(input, { parentId: input.agentId, title: DREAMS_FOLDER_TITLE, type: PageType.FOLDER });
     await makePrivate(input, folderId);
@@ -172,6 +175,8 @@ export async function writeJournalEntry(input: DreamWriteContext, localDate: str
     await fillCreated(input, pageId, entryMarkdown);
     return pageId;
   }
+  // A day page someone else created (or made shared) is made private before the owner's dream is written into it.
+  if (!day.isPrivate) await makePrivate(input, day.id);
   await input.recordPage('journal', day.id);
 
   const existingMarkdown = day.contentMode === 'html' ? '' : day.content ?? '';
@@ -182,7 +187,7 @@ export async function writeJournalEntry(input: DreamWriteContext, localDate: str
     day.id,
     dreamWriteActor(input.ownerId, input.agentDriveId),
     { content: body },
-    { expectedRevision: day.revision, context: mutationContext(input) },
+    { expectedContentRevision: day.contentRevision, context: mutationContext(input) },
   );
   if (!result.success) throw new DreamWriteError(`append journal refused (${result.status})`);
   return day.id;

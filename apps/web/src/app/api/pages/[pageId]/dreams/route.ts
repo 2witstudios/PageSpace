@@ -110,7 +110,7 @@ export async function POST(request: Request, context: { params: Promise<{ pageId
     const used = await manualDreamsInLastDay(pageId, new Date());
     if (used >= DREAM_NOW_DAILY_LIMIT) {
       return NextResponse.json(
-        { error: `You can start up to ${DREAM_NOW_DAILY_LIMIT} dreams a day for each agent. Try again tomorrow.`, code: 'limit' },
+        { error: `You can start up to ${DREAM_NOW_DAILY_LIMIT} dreams in any 24 hours for each agent. One frees up 24 hours after the earliest.`, code: 'limit' },
         { status: 429 },
       );
     }

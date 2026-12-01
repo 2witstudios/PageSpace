@@ -41,9 +41,20 @@ function words(text: string): string[] {
   return text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 }
 
-/** A token carrying a digit names something exact (an id, a date, an amount): it must appear verbatim. */
+/** Day and month names: a different one is a different fact, however much else matches. */
+const CALENDAR_WORDS = new Set([
+  'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday',
+  'mon', 'tue', 'tues', 'wed', 'thu', 'thur', 'thurs', 'fri', 'sat', 'sun',
+  'january', 'february', 'march', 'april', 'june', 'july', 'august', 'september', 'october', 'november', 'december',
+  'jan', 'feb', 'apr', 'jun', 'jul', 'aug', 'sep', 'sept', 'oct', 'nov', 'dec',
+]);
+
+/**
+ * A token that names something exact must appear verbatim: anything carrying a digit (an id, a version like `v2`, an
+ * amount, a date) at any length, and a day or month name.
+ */
 function isExactToken(word: string): boolean {
-  return word.length >= 3 && /\d/.test(word);
+  return /\d/.test(word) || CALENDAR_WORDS.has(word);
 }
 
 function stem(word: string): string {
@@ -82,6 +93,20 @@ export function groundLines(lines: readonly string[], inputs: string): { kept: s
   const dropped: string[] = [];
   for (const line of lines) (groundedIn(line, corpus) ? kept : dropped).push(line);
   return { kept, dropped };
+}
+
+/** The labels a section may carry without being checked as a claim: what the prompt suggests, and nothing factual. */
+const NEUTRAL_HEADINGS = new Set([
+  'notes', 'conventions', 'decisions', 'context', 'key pages', 'preferences', 'people', 'projects', 'open questions',
+  'workflow', 'how to work', 'working style', 'glossary', 'tools', 'links', 'pages', 'processes', 'reminders',
+]);
+
+/** A heading is kept when it is a neutral label or itself grounded; otherwise its entries go under "Notes". */
+function safeHeading(heading: string, corpus: Corpus): string {
+  const cleaned = cleanEntry(heading);
+  if (!cleaned) return 'Notes';
+  if (NEUTRAL_HEADINGS.has(cleaned.toLowerCase())) return cleaned;
+  return groundedIn(cleaned, corpus) ? cleaned : 'Notes';
 }
 
 export interface MemorySection {
@@ -129,7 +154,7 @@ export function buildConsolidatedMemory(
   const ungrounded: string[] = [];
   let duplicatesRemoved = 0;
 
-  const grounded = sections.map((section) => {
+  const perSection = sections.map((section) => {
     const entries: string[] = [];
     for (const raw of section.entries) {
       const entry = cleanEntry(raw);
@@ -146,8 +171,15 @@ export function buildConsolidatedMemory(
       seen.add(key);
       entries.push(entry);
     }
-    return { heading: cleanEntry(section.heading) || 'Notes', entries };
+    return { heading: safeHeading(section.heading, corpus), entries };
   });
+  // Sections that end up under the same heading (two refused headings both become "Notes") are written as one.
+  const grounded: { heading: string; entries: string[] }[] = [];
+  for (const section of perSection) {
+    const same = grounded.find((existing) => existing.heading.toLowerCase() === section.heading.toLowerCase());
+    if (same) same.entries.push(...section.entries);
+    else grounded.push(section);
+  }
 
   // Fill in priority order (sections, then entries, as the model ordered them) until the next entry would not fit.
   const kept = grounded.map((section) => ({ heading: section.heading, entries: [] as string[] }));

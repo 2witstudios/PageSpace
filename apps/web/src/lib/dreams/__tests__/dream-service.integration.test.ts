@@ -27,7 +27,7 @@ import { storeImagoDriveChoice } from '@pagespace/lib/agents/imago-reach';
 import { getDerivedPageOrgIds } from '@pagespace/lib/organizations/policy-reader';
 import { canUserViewPage } from '@pagespace/lib/permissions/permissions';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
-import { MEMORY_PAGE_TITLE } from '@/lib/ai/core/agent-memory';
+import { MEMORY_PAGE_TITLE, getAgentMemoryContext } from '@/lib/ai/core/agent-memory';
 import type { ProviderResult } from '@/lib/ai/core/provider-factory';
 import { runDream, type DreamDeps, type ResolveDreamProvider } from '../dream-service';
 import { gatherDreamInputs } from '../dream-gather';
@@ -445,6 +445,109 @@ describe('provenance of what a dream writes (D-OW-62, review of PR #3072)', () =
     expect((await recentDreams(agent.id, passkey))[0]).toMatchObject({ followUps: [expect.objectContaining({ topic: OUTPUT.followUps[0].topic })], followUpsWithheld: false });
     expect((await recentDreams(agent.id, password))[0]).toMatchObject({ followUps: [], followUpsWithheld: true });
     expect((await recentDreams(agent.id, someoneElse))[0]).toMatchObject({ followUps: [], followUpsWithheld: true });
+  });
+});
+
+describe('second review round of #3072', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('a scheduled dream for an agent whose owner turned dreaming off is skipped before anything is claimed', async () => {
+    const user = await owner();
+    const drive = await factories.createDrive(user.id);
+    const agent = await agentIn(drive.id, { dreamEnabled: false });
+    await talk(agent.id, user.id);
+    const calls: Parameters<ResolveDreamProvider>[] = [];
+
+    const outcome = await runDream({ agentPageId: agent.id, ownerId: user.id, trigger: 'scheduled' }, deps(fakeProvider(OUTPUT, calls)));
+    expect(outcome).toMatchObject({ status: 'skipped', code: 'not_enabled', dreamId: null });
+    expect(calls).toHaveLength(0);
+    expect(await db.select().from(agentDreams).where(eq(agentDreams.agentPageId, agent.id))).toHaveLength(0);
+  });
+
+  it('a dream that lost its claim while the model ran (reaped as stale) writes nothing and leaves its row as the reaper set it', async () => {
+    const user = await owner();
+    const drive = await factories.createDrive(user.id);
+    const agent = await agentIn(drive.id);
+    await talk(agent.id, user.id);
+    const reaped: ResolveDreamProvider = async (...args) => {
+      const real = await fakeProvider(OUTPUT)(...args);
+      if ('error' in real) return real;
+      // While the model "runs", the reaper fails this dream's row.
+      await db.update(agentDreams).set({ status: 'failed', error: 'reaped' }).where(and(eq(agentDreams.agentPageId, agent.id), eq(agentDreams.status, 'running')));
+      return real;
+    };
+
+    const outcome = await runDream({ agentPageId: agent.id, ownerId: user.id, trigger: 'manual' }, deps(reaped));
+    expect(outcome.status).toBe('failed');
+    expect(await child(agent.id, MEMORY_PAGE_TITLE)).toBeNull();
+    expect(await child(agent.id, 'Dreams')).toBeNull();
+    const [row] = await db.select().from(agentDreams).where(eq(agentDreams.agentPageId, agent.id));
+    expect(row).toMatchObject({ status: 'failed', error: 'reaped', memoryPageId: null, journalPageId: null });
+  });
+
+  it('makes an existing shared Dreams/<date> page private before appending the dream to it', async () => {
+    const user = await owner();
+    const drive = await factories.createDrive(user.id);
+    const agent = await agentIn(drive.id);
+    const folder = await factories.createPage(drive.id, { parentId: agent.id, title: 'Dreams', type: 'FOLDER', content: '', isPrivate: false });
+    const day = await factories.createPage(drive.id, { parentId: folder.id, title: '2026-12-01', type: 'DOCUMENT', content: 'Earlier note', contentMode: 'markdown', isPrivate: false });
+    await talk(agent.id, user.id, new Date('2026-11-30T22:00:00Z'));
+
+    const outcome = await runDream({ agentPageId: agent.id, ownerId: user.id, trigger: 'manual' }, deps(fakeProvider(OUTPUT), new Date('2026-12-01T08:10:00Z')));
+    expect(outcome).toMatchObject({ status: 'succeeded', journalPageId: day.id });
+    const [afterDay] = await db.select().from(pages).where(eq(pages.id, day.id));
+    const [afterFolder] = await db.select().from(pages).where(eq(pages.id, folder.id));
+    expect(afterDay.isPrivate).toBe(true);
+    expect(afterFolder.isPrivate).toBe(true);
+    expect(afterDay.content).toContain('Earlier note');
+    expect(afterDay.content).toContain('You moved the launch review to Friday');
+  });
+
+  it('a metadata-only change to Agent Memory during the dream does not discard its consolidation', async () => {
+    const user = await owner();
+    const drive = await factories.createDrive(user.id);
+    const agent = await agentIn(drive.id);
+    const memoryPage = await factories.createPage(drive.id, {
+      parentId: agent.id, title: MEMORY_PAGE_TITLE, type: 'DOCUMENT', content: '- Releases ship on Thursdays', contentMode: 'markdown', revision: 0,
+    });
+    await talk(agent.id, user.id);
+    const metadataEdit: ResolveDreamProvider = async (...args) => {
+      // While the dream runs, someone changes only the page's metadata (its revision moves; its content does not).
+      await db.update(pages).set({ revision: sql`${pages.revision} + 1`, position: 42 }).where(eq(pages.id, memoryPage.id));
+      return fakeProvider(OUTPUT)(...args);
+    };
+
+    const outcome = await runDream({ agentPageId: agent.id, ownerId: user.id, trigger: 'manual' }, deps(metadataEdit));
+    expect(outcome.status).toBe('succeeded');
+    const [after] = await db.select().from(pages).where(eq(pages.id, memoryPage.id));
+    expect(after.content).toContain('Launch review moved to Friday');
+  });
+});
+
+describe('Agent Memory a dream wrote from org content, at turn time', () => {
+  it('reaches a turn only on a model the contributing org allows, and never on the person\'s own key', async () => {
+    const user = await owner();
+    const [org] = await db.insert(organizations).values({
+      name: 'Contoso', slug: `ct-${createId()}`, ownerId: user.id, policies: { modelAllowlist: ['allowed/model'] },
+    }).returning();
+    created.orgs.push(org.id);
+    await db.insert(orgMembers).values({ orgId: org.id, userId: user.id, role: 'OWNER' });
+    const personal = await factories.createDrive(user.id);
+    const agent = await agentIn(personal.id);
+    const memoryPage = await factories.createPage(personal.id, {
+      parentId: agent.id, title: MEMORY_PAGE_TITLE, type: 'DOCUMENT', content: '- Contoso board meets Tuesdays', contentMode: 'markdown',
+    });
+    await db.insert(agentDreams).values({
+      agentPageId: agent.id, userId: user.id, trigger: 'scheduled', status: 'succeeded', memoryPageId: memoryPage.id, orgIds: [org.id],
+    });
+    const actor = credentialActor(user.id, { authenticatedAtMs: Date.now(), assurance: 'user_verified_passkey' });
+
+    expect(await getAgentMemoryContext(agent.id, actor, { modelKeySource: 'managed', model: { provider: 'openrouter', modelId: 'allowed/model' } }))
+      .toContain('Contoso board meets Tuesdays');
+    expect(await getAgentMemoryContext(agent.id, actor, { modelKeySource: 'managed', model: { provider: 'openrouter', modelId: 'refused/model' } }))
+      .toBe('');
+    expect(await getAgentMemoryContext(agent.id, actor, { modelKeySource: 'user_key', model: { provider: 'openrouter', modelId: 'allowed/model' } }))
+      .toBe('');
   });
 });
 
