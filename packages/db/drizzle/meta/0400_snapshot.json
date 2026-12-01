@@ -1,5 +1,5 @@
 {
-  "id": "3ff211e6-c0e9-4089-b5e8-d9d2979a0d19",
+  "id": "cf09c0d7-16b6-4605-854b-5cf9b01ad544",
   "prevId": "7ebb0a14-dd41-42d0-9dd1-b11a0a251a94",
   "version": "7",
   "dialect": "postgresql",
@@ -30371,6 +30371,13 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "toolsVersion": {
+          "name": "toolsVersion",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
         },
         "createdAt": {
           "name": "createdAt",

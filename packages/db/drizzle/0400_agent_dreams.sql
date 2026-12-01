@@ -20,6 +20,7 @@ CREATE TABLE "agent_dreams" (
 );
 --> statement-breakpoint
 ALTER TABLE "pages" ADD COLUMN "dreamEnabled" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+ALTER TABLE "user_builtin_agents" ADD COLUMN "toolsVersion" integer DEFAULT 0 NOT NULL;--> statement-breakpoint
 ALTER TABLE "agent_dreams" ADD CONSTRAINT "agent_dreams_agentPageId_pages_id_fk" FOREIGN KEY ("agentPageId") REFERENCES "public"."pages"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "agent_dreams" ADD CONSTRAINT "agent_dreams_userId_users_id_fk" FOREIGN KEY ("userId") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "agent_dreams" ADD CONSTRAINT "agent_dreams_journalPageId_pages_id_fk" FOREIGN KEY ("journalPageId") REFERENCES "public"."pages"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint

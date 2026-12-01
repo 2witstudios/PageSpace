@@ -60,6 +60,27 @@ export interface BuiltinAgentDefinition {
    * a page that already exists.
    */
   readonly dreamEnabled: boolean;
+  /**
+   * Tools added to `enabledTools` after the agent first shipped, by registry tool version (SLP-3.6). A page
+   * provisioned before a version gains that version's tools once — at sign-in (`reconcileBuiltinAgentTools`) or by
+   * the backfill — appended to its stored allowlist. The pointer's `toolsVersion` records it, so a tool the owner
+   * removes afterwards stays removed. A new page is created with the full `enabledTools` at the latest version.
+   */
+  readonly toolAdditions: readonly { readonly version: number; readonly tools: readonly string[] }[];
+}
+
+/** The registry tool version a definition is at: its newest `toolAdditions` entry, or 0. */
+export function builtinAgentToolsVersion(definition: Pick<BuiltinAgentDefinition, 'toolAdditions'>): number {
+  return definition.toolAdditions.reduce((latest, addition) => Math.max(latest, addition.version), 0);
+}
+
+/** The tools added after `version`, in registry order, without duplicates. */
+export function builtinAgentToolsAddedSince(definition: Pick<BuiltinAgentDefinition, 'toolAdditions'>, version: number): string[] {
+  const added = definition.toolAdditions
+    .filter((addition) => addition.version > version)
+    .sort((a, b) => a.version - b.version)
+    .flatMap((addition) => addition.tools);
+  return [...new Set(added)];
 }
 
 function defineAgent(definition: BuiltinAgentDefinition): BuiltinAgentDefinition {
@@ -104,6 +125,10 @@ Search before you answer questions about the workspace, and cite the pages you u
     includePageTree: true,
     userScopedAccess: true,
     dreamEnabled: true,
+    toolAdditions: [
+      // SLP-1 wakeups and watches, SLP-2 agent messages: Imago pages provisioned before them lack these.
+      { version: 1, tools: ['schedule_wakeup', 'watch', 'list_wakeups', 'cancel_wakeup', 'notify_user'] },
+    ],
   }),
 ]);
 

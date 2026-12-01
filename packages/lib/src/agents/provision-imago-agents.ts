@@ -59,6 +59,8 @@ import { PageType } from '../utils/enums';
 import {
   BUILTIN_AGENTS,
   RETIRED_BUILTIN_AGENT_KEYS,
+  builtinAgentToolsAddedSince,
+  builtinAgentToolsVersion,
   type BuiltinAgentDefinition,
   type BuiltinAgentKey,
 } from './builtin-agents';
@@ -86,6 +88,8 @@ export interface ProvisionImagoAgentsResult {
   reconciledPageIds: string[];
   /** Drive grants of the user's Imago pages this call removed. */
   removedGrants: number;
+  /** Live agent pages whose stored tool allowlist this call brought to the registry's tool version (SLP-3.6). */
+  toolsReconciledPageIds: string[];
 }
 
 export interface ProvisionImagoAgentsInTransactionResult extends ProvisionImagoAgentsResult {
@@ -134,7 +138,7 @@ export async function provisionImagoAgentsInTransaction(
   await lockImagoUser(tx, userId);
 
   const allPointers = await tx
-    .select({ key: userBuiltinAgents.key, pageId: userBuiltinAgents.pageId })
+    .select({ key: userBuiltinAgents.key, pageId: userBuiltinAgents.pageId, toolsVersion: userBuiltinAgents.toolsVersion })
     .from(userBuiltinAgents)
     .where(eq(userBuiltinAgents.userId, userId));
   const retiredKeys: readonly string[] = RETIRED_BUILTIN_AGENT_KEYS;
@@ -176,6 +180,17 @@ export async function provisionImagoAgentsInTransaction(
     }
   }
 
+  // Bring each live agent's stored tool allowlist to the registry's tool version (SLP-3.6), once per version.
+  const toolsReconciledPageIds: string[] = [];
+  for (const definition of BUILTIN_AGENTS) {
+    const pageId = agents[definition.key];
+    const pointer = pointers.find((candidate) => candidate.key === definition.key);
+    if (!pageId || !pointer) continue;
+    if (await reconcileAgentTools(tx, userId, creator, definition, pageId, pointer.toolsVersion)) {
+      toolsReconciledPageIds.push(pageId);
+    }
+  }
+
   // The retired agents: trash what is still live (with everything under it)
   // and drop the pointers, so nothing reads them as built-in agents again.
   const retiredPageIds: string[] = [];
@@ -205,10 +220,11 @@ export async function provisionImagoAgentsInTransaction(
     const now = new Date();
     await tx
       .insert(userBuiltinAgents)
-      .values({ userId, key: definition.key, pageId, createdAt: now, updatedAt: now })
+      // A new page carries the registry's full allowlist, so it is already at the latest tool version.
+      .values({ userId, key: definition.key, pageId, toolsVersion: builtinAgentToolsVersion(definition), createdAt: now, updatedAt: now })
       .onConflictDoUpdate({
         target: [userBuiltinAgents.userId, userBuiltinAgents.key],
-        set: { pageId, updatedAt: now },
+        set: { pageId, toolsVersion: builtinAgentToolsVersion(definition), updatedAt: now },
       });
     agents[definition.key] = pageId;
   }
@@ -228,8 +244,73 @@ export async function provisionImagoAgentsInTransaction(
     retiredPageIds,
     reconciledPageIds,
     removedGrants,
+    toolsReconciledPageIds,
     pendingActivity: creator.pendingActivity,
   };
+}
+
+/**
+ * Append the tools `definition` added after `fromVersion` to the page's stored `enabledTools`, and record the
+ * registry's tool version on the pointer (SLP-3.6). Additive only: the owner's tools and their order are kept, a tool
+ * already there is not repeated, and an unrestricted page (`enabledTools` null) needs nothing. Because the version is
+ * recorded, the tools are added once: one the owner removes later is not added back. Returns whether the allowlist
+ * changed.
+ */
+async function reconcileAgentTools(
+  tx: TransactionType,
+  userId: string,
+  creator: PageCreator,
+  definition: BuiltinAgentDefinition,
+  pageId: string,
+  fromVersion: number,
+): Promise<boolean> {
+  const latest = builtinAgentToolsVersion(definition);
+  if (fromVersion >= latest) return false;
+  const changed = await creator.addTools(pageId, builtinAgentToolsAddedSince(definition, fromVersion));
+  await tx
+    .update(userBuiltinAgents)
+    .set({ toolsVersion: latest, updatedAt: new Date() })
+    .where(and(eq(userBuiltinAgents.userId, userId), eq(userBuiltinAgents.key, definition.key)));
+  return changed;
+}
+
+export interface ReconcileImagoAgentToolsResult {
+  /** Pages whose allowlist gained tools. */
+  pageIds: string[];
+  /** Pointers stamped with the registry's tool version (including pages that needed no new tool). */
+  stamped: number;
+}
+
+/**
+ * Only the tool reconcile, in its own transaction under the user-row lock, for the backfill
+ * (`scripts/backfill-imago-dreams.ts`): sign-in runs the same step inside `provisionImagoAgentsInTransaction`.
+ * Never creates, trashes or regrants anything.
+ */
+export async function reconcileImagoAgentTools(
+  userId: string,
+  client: DatabaseType = db,
+): Promise<ReconcileImagoAgentToolsResult> {
+  const { deferredTriggers, ...result } = await client.transaction(async (tx: TransactionType) => {
+    await lockImagoUser(tx, userId);
+    const pointers = await tx
+      .select({ key: userBuiltinAgents.key, pageId: userBuiltinAgents.pageId, toolsVersion: userBuiltinAgents.toolsVersion, driveId: pages.driveId })
+      .from(userBuiltinAgents)
+      .innerJoin(pages, and(eq(pages.id, userBuiltinAgents.pageId), eq(pages.isTrashed, false)))
+      .where(eq(userBuiltinAgents.userId, userId));
+    const pageIds: string[] = [];
+    let stamped = 0;
+    let creator: PageCreator | null = null;
+    for (const pointer of pointers) {
+      const definition = BUILTIN_AGENTS.find((candidate) => candidate.key === pointer.key);
+      if (!definition || pointer.toolsVersion >= builtinAgentToolsVersion(definition)) continue;
+      creator ??= new PageCreator(tx, userId, pointer.driveId);
+      if (await reconcileAgentTools(tx, userId, creator, definition, pointer.pageId, pointer.toolsVersion)) pageIds.push(pointer.pageId);
+      stamped++;
+    }
+    return { pageIds, stamped, deferredTriggers: creator ? await writeImagoAgentActivity(tx, creator.pendingActivity) : [] };
+  });
+  for (const trigger of deferredTriggers) trigger();
+  return result;
 }
 
 /**
@@ -391,6 +472,20 @@ class PageCreator {
    * mutation path does (revision + 1, state hash, an `update` activity entry).
    * Returns whether the page changed.
    */
+  /**
+   * Append `tools` the page's stored `enabledTools` lacks, the way the page service's mutation path does. Returns
+   * whether the page changed: not for an unrestricted page (null) or one that already has them all.
+   */
+  async addTools(pageId: string, tools: readonly string[]): Promise<boolean> {
+    const [page] = await this.tx.select().from(pages).where(eq(pages.id, pageId)).limit(1);
+    if (!page || !Array.isArray(page.enabledTools)) return false;
+    const current = page.enabledTools.filter((tool): tool is string => typeof tool === 'string');
+    const missing = tools.filter((tool) => !current.includes(tool));
+    if (missing.length === 0) return false;
+    await this.mutate(page, 'update', { enabledTools: [...current, ...missing] });
+    return true;
+  }
+
   async setUserScopedAccess(pageId: string, userScopedAccess: boolean): Promise<boolean> {
     const [page] = await this.tx.select().from(pages).where(eq(pages.id, pageId)).limit(1);
     if (!page || page.userScopedAccess === userScopedAccess) return false;
@@ -427,7 +522,7 @@ class PageCreator {
   private async mutate(
     page: typeof pages.$inferSelect,
     operation: 'update' | 'trash',
-    updates: Partial<Pick<typeof pages.$inferSelect, 'userScopedAccess' | 'isTrashed' | 'trashedAt'>>,
+    updates: Partial<Pick<typeof pages.$inferSelect, 'userScopedAccess' | 'isTrashed' | 'trashedAt' | 'enabledTools'>>,
   ): Promise<void> {
     const content = page.content ?? '';
     const contentFormat = detectPageContentFormat(content);

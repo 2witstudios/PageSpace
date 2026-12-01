@@ -17,6 +17,7 @@ import { sql } from 'drizzle-orm';
 import { provisionImagoAgentsInTransaction } from '@pagespace/lib/agents/provision-imago-agents';
 import { createTestDb, runMigrations, truncateAll, closePool, type TestDb } from './setup';
 import { exitCodeFor, parseArgs, runBackfill } from '../backfill-imago-dreams';
+import { BUILTIN_AGENTS } from '@pagespace/lib/agents/builtin-agents';
 
 let db: TestDb;
 
@@ -123,5 +124,65 @@ describe('backfill-imago-dreams', () => {
   it('parses the shared backfill flags', () => {
     expect(parseArgs(['--dry-run', '--batch-size', '10'])).toEqual({ dryRun: true, batchSize: 10, limit: undefined });
     expect(() => parseArgs(['--nope'])).toThrow();
+  });
+
+  describe('SLP-3.6: the wakeup and agent-message tools for existing Imago pages', () => {
+    const ADDED = ['schedule_wakeup', 'watch', 'list_wakeups', 'cancel_wakeup', 'notify_user'];
+    const registry = BUILTIN_AGENTS.find((agent) => agent.key === 'imago')!.enabledTools;
+
+    /** An Imago provisioned before SLP-1/SLP-2: the old stored allowlist, pointer at tool version 0. */
+    async function seedPreToolsImago(userId: string, allowlist: readonly string[] | null = registry.filter((tool) => !ADDED.includes(tool))): Promise<string> {
+      const pageId = await seedPreDreamImago(userId);
+      await db.execute(sql`UPDATE pages SET "enabledTools" = ${allowlist === null ? null : JSON.stringify(allowlist)}::jsonb WHERE id = ${pageId}`);
+      await db.execute(sql`UPDATE user_builtin_agents SET "toolsVersion" = 0 WHERE "userId" = ${userId}`);
+      return pageId;
+    }
+
+    async function toolsOf(pageId: string): Promise<string[] | null> {
+      const { rows } = await db.execute(sql`SELECT "enabledTools" FROM pages WHERE id = ${pageId}`);
+      return rows[0]?.enabledTools as string[] | null;
+    }
+
+    async function toolsVersionOf(userId: string): Promise<number> {
+      const { rows } = await db.execute(sql`SELECT "toolsVersion" FROM user_builtin_agents WHERE "userId" = ${userId}`);
+      return Number(rows[0]?.toolsVersion);
+    }
+
+    it('a dry run reports the users below the tool version and writes nothing', async () => {
+      const pageId = await seedPreToolsImago('u_tools_dry');
+      const before = await toolsOf(pageId);
+
+      const summary = await runBackfill({ dryRun: true });
+
+      expect(summary).toMatchObject({ toolsUsersScanned: 1, toolsPagesUpdated: 0, toolsRemaining: null });
+      expect(await toolsOf(pageId)).toEqual(before);
+      expect(await toolsVersionOf('u_tools_dry')).toBe(0);
+    });
+
+    it('appends the missing tools without removing or reordering the owner\'s, stamps the version, and a re-run is a no-op', async () => {
+      const owned = ['read_page', 'list_drives', 'create_page'];
+      const pageId = await seedPreToolsImago('u_tools', owned);
+
+      const summary = await runBackfill({ batchSize: 1 });
+      expect(summary).toMatchObject({ toolsUsersScanned: 1, toolsPagesUpdated: 1, toolsFailed: 0, toolsRemaining: 0 });
+      expect(await toolsOf(pageId)).toEqual([...owned, ...ADDED]);
+      expect(await toolsVersionOf('u_tools')).toBe(1);
+
+      // The owner removes one afterwards: neither a re-run nor anything else adds it back.
+      await db.execute(sql`UPDATE pages SET "enabledTools" = ${JSON.stringify([...owned, 'schedule_wakeup', 'list_wakeups', 'cancel_wakeup', 'notify_user'])}::jsonb WHERE id = ${pageId}`);
+      const again = await runBackfill();
+      expect(again).toMatchObject({ toolsUsersScanned: 0, toolsPagesUpdated: 0, toolsRemaining: 0 });
+      expect(await toolsOf(pageId)).not.toContain('watch');
+    });
+
+    it('stamps, without touching, a page that already has the tools or is unrestricted', async () => {
+      const complete = await seedPreToolsImago('u_tools_complete', registry);
+      const unrestricted = await seedPreToolsImago('u_tools_null', null);
+
+      const summary = await runBackfill();
+      expect(summary).toMatchObject({ toolsUsersScanned: 2, toolsPagesUpdated: 0, toolsRemaining: 0 });
+      expect(await toolsOf(complete)).toEqual([...registry]);
+      expect(await toolsOf(unrestricted)).toBeNull();
+    });
   });
 });
