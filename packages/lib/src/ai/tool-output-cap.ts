@@ -36,7 +36,7 @@
  * tighter re-cap keeps the first `originalChars` / original length.
  */
 
-const MEDIA_DATA_KEYS = new Set(['data', 'imageBase64', 'base64']);
+const MEDIA_DATA_KEYS: ReadonlySet<string> = new Set(['data', 'imageBase64', 'base64']);
 
 /** Below this a cut string stops being worth reading; arrays give first. */
 const STRING_FLOOR_CHARS = 256;
