@@ -7,7 +7,7 @@ All notable user-facing changes to PageSpace are documented here. Format follows
 
 - **Long agent runs no longer just stop when the conversation outgrows the model.** When a conversation, or one agent turn with many tool calls, got longer than the model can read, the turn ended with "The assistant could not complete its response", or with no message at all, and every later message failed the same way.
   - **Now PageSpace shortens what it sends and tries once more.** It first shortens the oldest tool results in the conversation, then drops the oldest steps if needed. It always keeps your latest message and the agent's most recent work. If this happens partway through a run, the agent carries on from where it was and doesn't repeat what it already did.
-  - **PageSpace also starts summarising the conversation straight away.** When that summary is ready, your next messages start from a shorter version instead of hitting the limit again. If you reply before it finishes, the same shortening still applies.
+  - **If there are earlier messages, PageSpace also tries to summarise them straight away.** If the summary is made (it can't always be, for example when there aren't enough credits), your next messages start from a shorter version instead of hitting the limit again. Until then, or if no summary is made, the same shortening still applies.
   - **If it still doesn't fit**, the reply says so: "This conversation is too long for the model — start a new conversation, or try again after it compacts."
   - This applies to page agents and the global assistant.
 - **Imago: one menu for each page.** The two "…" buttons at the top of a page are now one, and Version history, Publish, Format and Export are in it, on phones too.

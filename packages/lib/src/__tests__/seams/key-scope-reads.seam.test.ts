@@ -181,7 +181,7 @@ const KEY_SCOPE_READ_LEDGER: Readonly<Record<string, Verdict>> = {
   // ── AI chat pipeline and tools: the scope as a ceiling ──────────────────────────────────────────────────
   'apps/web/src/lib/ai/chat-pipeline/global-chat-turn.ts#runGlobalChatTurn': ceiling("narrows the OWNER's home-drive hint to the scope"),
   'apps/web/src/lib/ai/chat-pipeline/page-chat-turn.ts#runPageChatTurn': ceiling("narrows the agent's context drives and the owner's home-drive hint to the scope"),
-  'apps/web/src/lib/ai/chat-pipeline/page-chat-turn.ts#runResult.buildStreamText': AI_CONTEXT,
+  'apps/web/src/lib/ai/chat-pipeline/page-chat-turn.ts#sdkStream.execute': AI_CONTEXT,
   'apps/web/src/lib/ai/tools/actor-permissions.ts#isMcpScoped': PREDICATE,
   'apps/web/src/lib/ai/tools/actor-permissions.ts#driveOutsideMcpScope': ceiling('refuses a drive outside the scope'),
   'apps/web/src/lib/ai/tools/actor-permissions.ts#filterDriveIdsByMcpScope': ceiling('narrows a drive list the owner already reaches'),
