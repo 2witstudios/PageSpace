@@ -90,6 +90,9 @@ vi.mock('@/lib/ai/core/ai-tools', () => ({
   },
 }));
 
+const mockGetDreamOwnerId = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/dreams/dream-owner', () => ({ getDreamOwnerId: mockGetDreamOwnerId }));
+
 vi.mock('@pagespace/db/db', () => ({
   db: {
     select: (...args: unknown[]) => mockDbSelect(...args),
@@ -905,6 +908,17 @@ describe('PATCH /api/pages/[pageId]/agent-config', () => {
       expect(mockApplyPageMutation).not.toHaveBeenCalled();
     });
 
+    it('refuses an editor who does not own the agent\'s drive (D10: dreams run and bill as the owner)', async () => {
+      mockGetDreamOwnerId.mockResolvedValue('someone-else');
+      setupPatchSelectChain([mockPage], [mockPage]);
+
+      const response = await PATCH(createPatchRequest({ dreamEnabled: true }), mockParams);
+
+      expect(response.status).toBe(403);
+      expect((await response.json()).code).toBe('not_owner');
+      expect(mockApplyPageMutation).not.toHaveBeenCalled();
+    });
+
     it('refuses a caller who cannot edit the agent, through the centralized permission check', async () => {
       mockCanUserEditPage.mockResolvedValueOnce(false);
 
@@ -916,6 +930,7 @@ describe('PATCH /api/pages/[pageId]/agent-config', () => {
     });
 
     it('stores the switch through the page mutation path and returns it', async () => {
+      mockGetDreamOwnerId.mockResolvedValue(mockUserId);
       setupPatchSelectChain([mockPage], [{ ...mockPage, dreamEnabled: true }]);
 
       const response = await PATCH(createPatchRequest({ dreamEnabled: true }), mockParams);

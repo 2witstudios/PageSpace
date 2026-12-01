@@ -13,6 +13,8 @@ import { getActorInfo } from '@pagespace/lib/monitoring/activity-logger';
 import { applyPageMutation, orgModelPolicyErrorResponse, PageRevisionMismatchError } from '@/services/api/page-mutation-service';
 import { broadcastPageEvent, createPageEventPayload } from '@/lib/websocket';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
+import { isDriveLead } from '@pagespace/lib/permissions/drive-relationship';
+import { getDreamOwnerId } from '@/lib/dreams/dream-owner';
 
 const AUTH_OPTIONS_READ = { allow: ['session', 'mcp'] as const, requireCSRF: false };
 const AUTH_OPTIONS_WRITE = { allow: ['session', 'mcp'] as const, requireCSRF: true };
@@ -308,6 +310,13 @@ export async function PATCH(
           { error: 'Only AI agents can dream' },
           { status: 400 }
         );
+      }
+      // D10: dreams run on the drive owner's conversations and credits, so only the owner turns them on or off.
+      if (!isDriveLead(userId, { ownerId: await getDreamOwnerId(pageId) })) {
+        return deniedResponse(actor, pageId, NextResponse.json(
+          { error: 'Only the owner of this agent\'s drive can turn dreaming on or off: dreams read their conversations and use their credits.', code: 'not_owner' },
+          { status: 403 }
+        ));
       }
       updateData.dreamEnabled = dreamEnabled;
     }

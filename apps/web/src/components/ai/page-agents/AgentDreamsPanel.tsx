@@ -37,7 +37,8 @@ export interface AgentDreamsResponse {
   recent: DreamSummary[];
 }
 
-const fetcher = async (url: string): Promise<AgentDreamsResponse> => {
+/** The Dreams status fetcher, shared with the settings tab's Dreaming switch (one SWR key, one request). */
+export const fetchAgentDreams = async (url: string): Promise<AgentDreamsResponse> => {
   const res = await fetchWithAuth(url);
   if (!res.ok) throw new Error(`Failed to load dreams (${res.status})`);
   return res.json();
@@ -86,7 +87,7 @@ interface AgentDreamsPanelProps {
  */
 export function AgentDreamsPanel({ pageId }: AgentDreamsPanelProps) {
   const url = `/api/pages/${pageId}/dreams`;
-  const { data, error, isLoading, mutate } = useSWR<AgentDreamsResponse>(url, fetcher, {
+  const { data, error, isLoading, mutate } = useSWR<AgentDreamsResponse>(url, fetchAgentDreams, {
     revalidateOnFocus: false,
     // While a dream runs (Dream now answers as soon as it starts), check back until it settles.
     refreshInterval: (latest) => (latest?.lastDream?.status === 'running' ? 4000 : 0),

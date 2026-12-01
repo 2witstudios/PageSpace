@@ -9,7 +9,7 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectSepa
 import { Switch } from '@/retained/components/ui/switch';
 import { Loader2, Bot, FolderTree, Shield, Copy, Check, Code2, Wrench, TerminalSquare, Cable, ChevronLeft, KeyRound, AlarmClock, Moon } from 'lucide-react';
 import { toast } from 'sonner';
-import { useSWRConfig } from 'swr';
+import useSWR, { useSWRConfig } from 'swr';
 import { useForm, useFormState, Controller } from 'react-hook-form';
 import { patch, fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
 import Link from '@/retained-adapters/link';
@@ -21,7 +21,7 @@ import { useEditingStore } from '@/retained/stores/useEditingStore';
 import { useAgentMembership } from '@/retained/lib/ai/shared/hooks/useAgentMembership';
 import { useDriveEnvs } from '@/retained/hooks/drive-envs/useDriveEnvs';
 import { AgentIntegrationsPanel } from './AgentIntegrationsPanel';
-import { AgentDreamsPanel } from './AgentDreamsPanel';
+import { AgentDreamsPanel, fetchAgentDreams } from './AgentDreamsPanel';
 import { AgentAccountsPanel } from '@/retained/components/agent-accounts/AgentAccountsPanel';
 import { AgentScheduledPanel } from './AgentScheduledPanel';
 import {
@@ -256,6 +256,9 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
     useAgentMembership(driveId, pageId);
 
   const { mutate: globalMutate } = useSWRConfig();
+  // D10: only the owner of the agent's drive may switch dreaming; the Dreams status says who that is.
+  const { data: dreamsStatus } = useSWR(activeCategory === 'dreams' ? `/api/pages/${pageId}/dreams` : null, fetchAgentDreams, { revalidateOnFocus: false });
+  const canSwitchDreaming = dreamsStatus?.isOwner === true;
 
   const handleMembershipRoleChange = useCallback(async (value: string) => {
     try {
@@ -1269,6 +1272,11 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
                           <CardDescription>
                             Each night while you&apos;re away, this agent looks back over its day with you, tidies its Agent Memory and writes a dream journal you can read. Dreams use your AI credits.
                           </CardDescription>
+                          {dreamsStatus && !canSwitchDreaming && (
+                            <p className="mt-1 text-xs text-muted-foreground">
+                              Only {dreamsStatus.ownerName ?? 'the owner of this drive'} can turn dreaming on or off: dreams read their conversations with this agent and use their credits.
+                            </p>
+                          )}
                         </div>
                       </div>
                       <Controller
@@ -1279,6 +1287,7 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
                             aria-label="Dreaming"
                             checked={field.value}
                             onCheckedChange={field.onChange}
+                            disabled={!canSwitchDreaming}
                           />
                         )}
                       />

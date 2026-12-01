@@ -165,4 +165,18 @@ describe('PageAgentSettingsTab Dreams section', () => {
     const dreamsFetches = () => fetchWithAuth.mock.calls.filter(([url]) => url === '/api/pages/agent-1/dreams').length;
     await waitFor(() => expect(dreamsFetches()).toBeGreaterThanOrEqual(2));
   });
+
+  it('shows the switch read-only, saying who can change it, to an editor who does not own the drive (D10)', async () => {
+    serve(response({ isOwner: false, ownerName: 'Ada', lastDream: null, recent: [] }));
+    const user = userEvent.setup();
+    render(
+      <SWRConfig value={{ provider: () => new Map() }}>
+        <Harness />
+      </SWRConfig>,
+    );
+
+    await user.click(screen.getByRole('button', { name: /Dreams/ }));
+    expect(await screen.findByText(/Only Ada can turn dreaming on or off/)).toBeInTheDocument();
+    expect(screen.getByRole('switch', { name: 'Dreaming' })).toBeDisabled();
+  });
 });
