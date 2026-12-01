@@ -914,6 +914,22 @@ export async function POST(request: Request) {
       holdHandedOff = true;
     } catch (aiError) {
       loggers.api.error('Agent consultation AI generation error:', aiError as Error);
+      // A tool may already have handed out `assistantMessageId` (notify_user links it) before the run
+      // failed. Record the reply as interrupted under that id, as page chat terminalizes its placeholder,
+      // so a notification never opens a message that does not exist. Best-effort: the 500 stands.
+      try {
+        await messageRepository.savePageMessage({
+          messageId: assistantMessageId,
+          pageId: agentId,
+          conversationId: activeConversationId,
+          userId: null,
+          role: 'assistant',
+          content: '',
+          status: 'interrupted',
+        });
+      } catch (persistError) {
+        loggers.api.error('Agent consultation: failed to record the interrupted reply', persistError as Error);
+      }
       return NextResponse.json(
         { error: `Failed to generate response from agent: ${aiError instanceof Error ? aiError.message : String(aiError)}` },
         { status: 500 }

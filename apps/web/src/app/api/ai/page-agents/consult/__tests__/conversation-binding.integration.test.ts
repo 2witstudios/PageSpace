@@ -45,6 +45,8 @@ const script = vi.hoisted(() => ({
   calls: [] as { toolName: string; input: Record<string, unknown> }[],
   /** What the tools handed back, as the model saw it on its next step (the tool messages, serialised). */
   toolResults: '',
+  /** When set, the model's step after the tool calls throws, as a provider failure mid-turn would. */
+  failAfterTools: false,
 }));
 
 vi.mock('@/lib/ai/core/provider-factory', async (importOriginal) => {
@@ -59,6 +61,7 @@ vi.mock('@/lib/ai/core/provider-factory', async (importOriginal) => {
         doGenerate: async (options) => {
           step += 1;
           if (step > 1) script.toolResults += JSON.stringify(options.prompt.filter((message) => message.role === 'tool'));
+          if (step > 1 && script.failAfterTools) throw new Error('provider failed mid-turn');
           if (step === 1 && script.calls.length > 0) {
             return {
               content: script.calls.map((call, i) => ({ type: 'tool-call' as const, toolCallId: `call-${i}`, toolName: call.toolName, input: JSON.stringify(call.input) })),
@@ -185,6 +188,7 @@ beforeEach(() => {
   dispatches.length = 0;
   script.calls = [];
   script.toolResults = '';
+  script.failAfterTools = false;
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     if (String(url).endsWith('/api/internal/agent-dispatch')) {
       const headers = (init?.headers ?? {}) as Record<string, string>;
@@ -244,6 +248,22 @@ describe('POST /api/ai/page-agents/consult — conversation-bound tools (SLP-1.5
     expect(dispatches).toHaveLength(1);
     expect(dispatches[0].conversationId).toBe(conversationId);
     expect(dispatches[0].text).toContain('See if the deploy finished.');
+  });
+
+  it('given generation fails after notify_user ran, the reply the notification links should still exist in the conversation, as interrupted', async () => {
+    const conversationId = createId();
+    script.calls = [{ toolName: 'notify_user', input: { title: 'Heads up', message: 'Something to look at.' } }];
+    script.failAfterTools = true;
+
+    const response = await ask({ question: 'Tell me when it is done.', newConversationId: conversationId });
+    expect(response.status).toBe(500);
+
+    const notes = await db.select().from(notifications).where(and(eq(notifications.userId, ownerId), eq(notifications.type, 'AGENT_MESSAGE')));
+    const note = notes.find((n) => (n.metadata as { conversationId?: string } | null)?.conversationId === conversationId);
+    const linked = (note?.metadata as { messageId?: string } | undefined)?.messageId;
+    expect(linked).toEqual(expect.any(String));
+    const [reply] = await db.select().from(messages).where(eq(messages.id, linked!));
+    expect(reply).toMatchObject({ conversationId, role: 'assistant', status: 'interrupted' });
   });
 
   it('given a continued conversation, schedule_wakeup should bind to that same conversation', async () => {
