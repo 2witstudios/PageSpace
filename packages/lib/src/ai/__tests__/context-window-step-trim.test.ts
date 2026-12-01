@@ -446,7 +446,7 @@ describe('trimTailSteps and the forced cut — edge shapes', () => {
     assert({
       given: 'a tail under budget, and the same tail with a parts-less message over budget',
       should: 'return the same array, and cut without failing on the parts-less message',
-      actual: { same: fits === tail, lastId: cut.at(-1)?.id },
+      actual: { same: fits === tail, lastId: last(cut)?.id },
       expected: { same: true, lastId: 'a2' },
     });
   });
