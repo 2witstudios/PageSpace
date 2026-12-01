@@ -46,6 +46,8 @@ vi.mock('@/stores/useEditingStore', () => ({
     subscribe: (_listener: (state: unknown) => void) => () => {},
   },
 }));
+// The notification deep-link child reads search params and the global chat context; neither is under test here.
+vi.mock('@/components/notifications/GlobalConversationDeepLink', () => ({ GlobalConversationDeepLink: () => null }));
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: () => {}, replace: () => {}, prefetch: () => {} }),
   usePathname: () => '/dashboard/drive-1/page-1',

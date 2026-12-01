@@ -49,10 +49,26 @@ describe('read', () => {
     const cold = { tail: 'final output', at: new Date('2026-07-28T00:00:00Z'), hasOutput: true };
     const result = await io.read({ shellId: SHELL_ID, lines: 100, actor: ACTOR, cold });
     if (!result.ok) throw new Error('expected ok');
-    expect(transport.read).toHaveBeenCalledWith({ shellIds: [SHELL_ID], limit: 100 });
+    // No start — but who reads still travels: realtime decides a local terminal's output on it.
+    expect(transport.read).toHaveBeenCalledWith({ shellIds: [SHELL_ID], limit: 100, userId: USER_ID, authentication: EVIDENCE });
     expect(result.live).toBe(false);
     expect(result.output).toContain('final output');
     expect(result.note).toContain('ENDED');
+  });
+
+  it('given a LIVE shell with a cold record (it ran before and was restarted), should still name the reader, so the owner gets its output', async () => {
+    const transport = makeTransport();
+    const io = createShellIo(transport);
+    const result = await io.read({ shellId: SHELL_ID, lines: 100, actor: ACTOR, cold: { tail: 'old', at: new Date(), hasOutput: true } });
+    if (!result.ok) throw new Error('expected ok');
+    expect(result.output).toContain('out');
+    expect(transport.read).toHaveBeenCalledWith(expect.objectContaining({ userId: USER_ID, authentication: EVIDENCE }));
+  });
+
+  it('given a live local terminal whose output is withheld from this reader, should refuse with the reason — never report an empty scrollback', async () => {
+    const io = createShellIo(makeTransport({ read: vi.fn(async () => ({ success: true, shells: [{ shellId: SHELL_ID, live: true, hasOutput: true, viewers: 0, output: '', reason: 'local_owner_only' }] })) }));
+    const result = await io.read({ shellId: SHELL_ID, lines: 100, actor: ACTOR });
+    expect(result).toEqual({ ok: false, error: expect.stringContaining('only they can read it') });
   });
 
   it('given a transport non-answer, should refuse rather than degrade into "cold"', async () => {

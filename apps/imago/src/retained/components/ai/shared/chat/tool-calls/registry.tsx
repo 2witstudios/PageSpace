@@ -27,6 +27,7 @@ import { WorkflowListRenderer } from './workflow/WorkflowListRenderer';
 import { WorkflowCard, type WorkflowData } from './workflow/WorkflowCard';
 import { OpenPagePaneRenderer } from './OpenPagePaneRenderer';
 import { PlanBindingRenderer } from './PlanBindingRenderer';
+import { NotifyUserRenderer } from './NotifyUserRenderer';
 
 /**
  * Tool-call renderer registry.
@@ -702,6 +703,17 @@ export const toolRenderers: Record<string, ToolRenderer> = {
       pageId={parsedOutput.pageId as string | undefined}
       message={parsedOutput.status ? `Status: ${parsedOutput.status as string}` : undefined}
       errorMessage={parsedOutput.error as string | undefined}
+    />
+  ),
+
+  // === AGENT MESSAGES (SLP-2) ===
+  notify_user: ({ parsedInput, parsedOutput }) => (
+    <NotifyUserRenderer
+      title={parsedInput?.title as string | undefined}
+      message={parsedInput?.message as string | undefined}
+      status={parsedOutput.status as string | undefined}
+      reason={parsedOutput.reason as string | undefined}
+      releaseAt={parsedOutput.releaseAt as string | undefined}
     />
   ),
 

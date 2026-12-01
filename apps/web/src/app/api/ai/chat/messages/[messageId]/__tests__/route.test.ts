@@ -125,6 +125,7 @@ type PageLookupResult = {
   pageTreeScope: PageTreeScope | null;
   toolExposureMode: 'upfront' | 'search';
   userScopedAccess: boolean;
+  dreamEnabled: boolean;
   sandboxEnabled: boolean;
   defaultEnvId: string | null;
   siteMode: boolean;
@@ -174,6 +175,7 @@ const mockPageLookup = (overrides: Partial<PageLookupResult> = {}): PageLookupRe
   pageTreeScope: 'children',
   toolExposureMode: 'upfront',
   userScopedAccess: false,
+  dreamEnabled: false,
   sandboxEnabled: false,
   defaultEnvId: null,
   siteMode: false,

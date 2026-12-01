@@ -1,6 +1,7 @@
 import type { LucideIcon } from 'lucide-react';
 import {
   AtSign,
+  BotMessageSquare,
   BotOff,
   Gauge,
   WalletMinimal,
@@ -36,6 +37,7 @@ export const NOTIFICATION_ICONS: Record<NotificationType, LucideIcon> = {
   WALLET_CAP_ALERT: Gauge,
   WALLET_DEBT: WalletMinimal,
   AUTOMATION_SKIPPED: BotOff,
+  AGENT_MESSAGE: BotMessageSquare,
 };
 
 export function getNotificationIcon(type: string): LucideIcon {

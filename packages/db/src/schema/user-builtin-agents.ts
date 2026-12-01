@@ -1,4 +1,4 @@
-import { pgTable, text, timestamp, uniqueIndex, index } from 'drizzle-orm/pg-core';
+import { pgTable, text, timestamp, uniqueIndex, index, integer } from 'drizzle-orm/pg-core';
 import { relations } from 'drizzle-orm';
 import { users } from './auth';
 import { pages } from './core';
@@ -23,6 +23,12 @@ export const userBuiltinAgents = pgTable('user_builtin_agents', {
   userId: text('userId').notNull().references(() => users.id, { onDelete: 'cascade' }),
   key: text('key').notNull(),
   pageId: text('pageId').notNull().references(() => pages.id, { onDelete: 'cascade' }),
+  /**
+   * The registry tool version this page's `enabledTools` has been reconciled to (SLP-3.6): the tools a newer
+   * version adds are appended once, then never again, so a tool the owner removes stays removed. 0 = provisioned
+   * before tool versions existed.
+   */
+  toolsVersion: integer('toolsVersion').notNull().default(0),
   createdAt: timestamp('createdAt', { mode: 'date' }).defaultNow().notNull(),
   updatedAt: timestamp('updatedAt', { mode: 'date' }).defaultNow().notNull(),
 }, (table) => ({

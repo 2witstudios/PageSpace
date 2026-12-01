@@ -297,14 +297,14 @@ export type DriveEnvDTO = z.infer<typeof driveEnvDtoSchema>;
  * a request may quietly fall to.
  */
 /**
- * The ops a server policy may NAME today — the IMPLEMENTED subset of
- * `GRANT_OPS`. `GRANT_OPS` is the wire vocabulary (what a grant can carry;
- * `pty_open` is reserved for M2); this is what a policy may allow. Kept apart
- * so that a `pty_open`-only policy is refused at the boundary rather than
- * minting a bindable env the daemon then refuses everything on (Codex P2 on
- * #2582). When M2 lands PTY, this constant grows.
+ * The ops a server policy may NAME — the IMPLEMENTED subset of `GRANT_OPS`
+ * (the wire vocabulary). Kept apart so an op the protocol reserves but no
+ * daemon serves is refused at the boundary rather than minting a bindable env
+ * the daemon then refuses everything on (Codex P2 on #2582). M2 added
+ * `pty_open` (interactive terminals); a daemon that predates it advertises
+ * `pty: false`, and the three-way intersection refuses the op there.
  */
-export const SERVER_POLICY_OPS = ['exec', 'fs_read', 'fs_write'] as const satisfies readonly (typeof GRANT_OPS)[number][];
+export const SERVER_POLICY_OPS = ['exec', 'fs_read', 'fs_write', 'pty_open'] as const satisfies readonly (typeof GRANT_OPS)[number][];
 
 export const driveEnvServerPolicySchema = z
   .object({

@@ -7,6 +7,15 @@
 # Discovers patterns from user conversations and updates personalization
 0 6 * * * cron-curl POST __WEB_URL__/api/memory/cron >> /var/log/cron/memory.log 2>&1
 
+# Agent dreams - Hourly at :30 (SLP-3.2)
+# Dreams each dream-enabled agent once per local night for its owner (local hour 02-05,
+# owner idle 4h+, new conversations since the last dream, entitled to Memory). Each dream
+# reserves the owner's credits before its model call, rewrites the agent's Agent Memory page
+# and writes a Dreams/<date> journal. A run stops starting dreams after 45 minutes; the rest
+# are picked up next hour, still inside their night. flock -n keeps this container's ticks
+# from overlapping; the agent_dreams running-row index keeps any two runs off one agent.
+30 * * * * flock -n /run/agent-dreams.lock cron-curl POST __WEB_URL__/api/cron/dreams >> /var/log/cron/dreams.log 2>&1 || echo "$(date -u) tick skipped (lock held) or request failed" >> /var/log/cron/dreams.log
+
 # Pulse summaries - Every 6 hours
 # Generates workspace activity summaries for active users
 0 */6 * * * cron-curl POST __WEB_URL__/api/pulse/cron >> /var/log/cron/pulse.log 2>&1
@@ -256,3 +265,11 @@
 # Estimate the cost first (no vendor calls, no cursor change):
 #   cron-curl GET "__WEB_URL__/api/cron/content-safety-backfill?dryRun=1"
 */10 * * * * flock -n /run/content-safety-backfill.lock cron-curl GET __WEB_URL__/api/cron/content-safety-backfill >> /var/log/cron/content-safety-backfill.log 2>&1 || echo "$(date -u) tick skipped (lock held) or request failed" >> /var/log/cron/content-safety-backfill.log
+
+# Agent-message quiet-hours release - Every 5 minutes (SLP-2.3)
+# An agent's message to its owner always lands in chat at once, but during the owner's quiet hours
+# (default 22:00-08:00 in their timezone) its AGENT_MESSAGE notification is held. This raises each
+# held notification once its quiet window has closed (bell, toast, push, email), exactly once even
+# if ticks overlap, and drops it if the owner has since turned agent messages off. A tick with
+# nothing due reads one query and changes nothing.
+*/5 * * * * flock -n /run/agent-messages-release.lock cron-curl GET __WEB_URL__/api/cron/agent-messages-release >> /var/log/cron/agent-messages-release.log 2>&1 || echo "$(date -u) tick skipped (lock held) or request failed" >> /var/log/cron/agent-messages-release.log

@@ -125,6 +125,7 @@ describe('provisionHomeDriveIfNeeded', () => {
       retiredPageIds: [],
       reconciledPageIds: [],
       removedGrants: 0,
+      toolsReconciledPageIds: [],
     });
   });
 

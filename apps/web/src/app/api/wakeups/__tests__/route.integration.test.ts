@@ -105,6 +105,11 @@ describe('GET /api/wakeups', () => {
     expect((await getAs(stranger, `conversationId=${conversationId}`)).status).toBe(404);
   });
 
+  it('given both scopes or neither, should answer 400', async () => {
+    expect((await getAs(owner, `agentPageId=${agentPageId}&conversationId=${conversationId}`)).status).toBe(400);
+    expect((await getAs(owner, '')).status).toBe(400);
+  });
+
   it('given no session, should refuse', async () => {
     expect((await GET(new Request(`${APP_ORIGIN}/api/wakeups?agentPageId=${agentPageId}`))).status).toBe(401);
   });

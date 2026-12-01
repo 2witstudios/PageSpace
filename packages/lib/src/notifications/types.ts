@@ -253,6 +253,24 @@ export type AutomationSkippedNotification = NotificationBase & {
   metadata: { walletId: string | null; reason: string };
 };
 
+// SLP-2: an agent messaged its owner on its own (notify_user). The message is in the agent's
+// conversation; the notification opens that conversation at `messageId`. `agentPageId` is null for
+// a Global Assistant conversation. `messageTitle`/`messagePreview` carry the copy to the email.
+export type AgentMessageNotification = NotificationBase & {
+  type: 'AGENT_MESSAGE';
+  title: string;
+  message: string;
+  metadata: {
+    agentPageId: string | null;
+    conversationId: string;
+    messageId: string;
+    agentName: string;
+    driveId?: string | null;
+    messageTitle?: string;
+    messagePreview?: string;
+  };
+};
+
 // Union of all notification types
 export type Notification =
   | ConnectionRequestNotification
@@ -272,7 +290,8 @@ export type Notification =
   | TaskAssignedNotification
   | WalletCapAlertNotification
   | WalletDebtNotification
-  | AutomationSkippedNotification;
+  | AutomationSkippedNotification
+  | AgentMessageNotification;
 
 // Type for notification types
 export type NotificationType = Notification['type'];

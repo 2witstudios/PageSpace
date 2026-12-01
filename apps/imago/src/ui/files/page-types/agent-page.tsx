@@ -1,7 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { AlarmClock, Bot, Cable, History, KeyRound, MessageSquare, Plus, Settings, Shield, Wrench, type LucideIcon } from 'lucide-react';
+import { useSearchParams } from 'next/navigation';
+import { AlarmClock, Bot, Cable, History, KeyRound, MessageSquare, Moon, Plus, Settings, Shield, Wrench, type LucideIcon } from 'lucide-react';
 import { toast } from 'sonner';
 import Link from '@/retained-adapters/link';
 import { RetainedChat } from '@/retained-adapters/retained-chat';
@@ -14,6 +15,7 @@ import { useAgentConversations } from '@/ui/chat/use-chat-data/use-chat-data';
 import { ToolbarStrip } from '@/ui/frame/toolbar-strip/toolbar-strip';
 import { SettingsSubnav } from '@/ui/files/settings-subnav/settings-subnav';
 import { getUiState } from '@/ui/store/store';
+import { useScrollToMessage } from '@/retained/hooks/useScrollToMessage';
 import { dispatch, transactions } from '@/ui/store/transactions';
 import type { PageTypeProps } from './shared';
 import { ChipsRow } from '@/ui/chat/chips-row/chips-row';
@@ -23,6 +25,9 @@ export type AgentView = 'chat' | 'history' | 'settings';
 
 const AGENT_VIEWS: readonly AgentView[] = ['chat', 'history', 'settings'];
 const TAB_PARAM = 'tab';
+/** A notification's deep link into one conversation, and the message in it (SLP-2.1). */
+const CONVERSATION_PARAM = 'conversationId';
+const MESSAGE_PARAM = 'messageId';
 
 /** The view a `?tab=` value names; anything else (or none) is the Chat tab. */
 export const agentViewFrom = (value: string | null): AgentView => AGENT_VIEWS.find((view) => view === value) ?? 'chat';
@@ -32,7 +37,7 @@ const DEFAULT_CATEGORY: AgentSettingsCategory = 'behavior';
 const CATEGORY_PARAM = 'category';
 
 /**
- * The six category rows of the Settings tab, with the board's copy. The settings sub-nav lists
+ * The seven category rows of the Settings tab, with the board's copy (Scheduled: SLP-1.4; Dreams: SLP-3.4). The settings sub-nav lists
  * them and the selected one's form draws beside it (IMC-3.12).
  */
 const AGENT_SETTINGS_ITEMS: readonly AgentSettingsMenuItem[] = [
@@ -42,6 +47,7 @@ const AGENT_SETTINGS_ITEMS: readonly AgentSettingsMenuItem[] = [
   { key: 'integrations', title: 'Integrations', description: 'Integration tools and webhooks', icon: Cable },
   { key: 'accounts', title: 'Accounts', description: 'API keys it can use unseen', icon: KeyRound },
   { key: 'scheduled', title: 'Scheduled', description: 'Wakeups and watches it set for you', icon: AlarmClock },
+  { key: 'dreams', title: 'Dreams', description: 'Nightly memory tidy-up and dream journal', icon: Moon },
 ];
 
 export const agentSettingsItems = (): readonly AgentSettingsMenuItem[] => AGENT_SETTINGS_ITEMS;
@@ -178,11 +184,34 @@ export function AgentPage({ page, driveId, pageId }: PageTypeProps) {
   const [category, setCategoryState] = useState<AgentSettingsCategory>(DEFAULT_CATEGORY);
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [chatKey, setChatKey] = useState(0);
+  const [linkedMessageId, setLinkedMessageId] = useState<string | null>(null);
+
+  // A notification deep link (SLP-2.1: `?conversationId=&messageId=`, from the bell for an
+  // agent's own message) opens that conversation on the Chat tab and scrolls to the message. Read
+  // reactively, so a link to this same agent works while the page is already open; the params are
+  // dropped once taken so a reload or a later History pick is not pulled back to them.
+  const searchParams = useSearchParams();
+  const linkedConversationId = searchParams?.get(CONVERSATION_PARAM) ?? null;
+  const linkedMessageParam = searchParams?.get(MESSAGE_PARAM) ?? null;
+  useEffect(() => {
+    if (!linkedConversationId) return;
+    setConversationId(linkedConversationId);
+    setChatKey((key) => key + 1);
+    setViewState('chat');
+    setLinkedMessageId(linkedMessageParam);
+    const url = new URL(window.location.href);
+    url.searchParams.delete(CONVERSATION_PARAM);
+    url.searchParams.delete(MESSAGE_PARAM);
+    url.searchParams.set(TAB_PARAM, 'chat');
+    window.history.replaceState(window.history.state, '', url);
+  }, [linkedConversationId, linkedMessageParam]);
+  const clearLinkedMessage = useCallback(() => setLinkedMessageId(null), []);
+  useScrollToMessage(linkedMessageId, clearLinkedMessage);
 
   // Read the tab once the page is on the client: the server has no address bar to read from.
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    setViewState(agentViewFrom(params.get(TAB_PARAM)));
+    if (!params.get(CONVERSATION_PARAM)) setViewState(agentViewFrom(params.get(TAB_PARAM)));
     setCategoryState(agentCategoryFrom(params.get(CATEGORY_PARAM)));
   }, []);
 

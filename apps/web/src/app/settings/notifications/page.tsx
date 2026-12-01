@@ -16,6 +16,7 @@ import { Bell, Mail, MessageSquare, Loader2, ArrowLeft, Info } from 'lucide-reac
 import { patch, fetchWithAuth } from '@/lib/auth/auth-fetch';
 import { useToastPreferences } from '@/hooks/useToastPreferences';
 import type { ToastNotificationLevel } from '@/lib/notifications/toast-eligible-types';
+import { AgentMessagesSettings } from '@/components/settings/AgentMessagesSettings';
 
 const fetcher = async (url: string) => {
   const response = await fetchWithAuth(url);
@@ -37,7 +38,8 @@ type NotificationType =
   | 'CONNECTION_ACCEPTED'
   | 'CONNECTION_REJECTED'
   | 'NEW_DIRECT_MESSAGE'
-  | 'PRODUCT_UPDATE';
+  | 'PRODUCT_UPDATE'
+  | 'AGENT_MESSAGE';
 
 interface NotificationPreference {
   notificationType: NotificationType;
@@ -101,6 +103,17 @@ const PREFERENCE_GROUPS: PreferenceGroup[] = [
         type: 'NEW_DIRECT_MESSAGE',
         label: 'New Direct Message',
         description: 'When someone sends you a direct message',
+      },
+    ],
+  },
+  {
+    title: 'Agent Messages',
+    description: 'When one of your agents messages you on its own',
+    types: [
+      {
+        type: 'AGENT_MESSAGE',
+        label: 'Agent Message',
+        description: 'Also email me when an agent messages me (quiet hours and the daily limit apply)',
       },
     ],
   },
@@ -305,6 +318,8 @@ export default function NotificationsSettingsPage() {
           </RadioGroup>
         </CardContent>
       </Card>
+
+      <AgentMessagesSettings />
 
       <Card>
         <CardHeader>

@@ -27,6 +27,7 @@ export * from './schema/push-notifications';
 export * from './schema/integrations';
 export * from './schema/personalization';
 export * from './schema/automation-preferences';
+export * from './schema/agent-messages';
 export * from './schema/calendar';
 export * from './schema/calendar-triggers';
 export * from './schema/workflows';
@@ -78,6 +79,7 @@ export * from './schema/organizations';
 export * from './schema/org-guest-holds';
 export * from './schema/agent-accounts';
 export * from './schema/user-builtin-agents';
+export * from './schema/agent-dreams';
 export * from './schema/imago-drive-access';
 export * from './schema/feature-flags';
 export * from './schema/model-key-history';
@@ -110,6 +112,7 @@ import * as pushNotifications from './schema/push-notifications';
 import * as integrations from './schema/integrations';
 import * as personalization from './schema/personalization';
 import * as automationPreferences from './schema/automation-preferences';
+import * as agentMessages from './schema/agent-messages';
 import * as calendar from './schema/calendar';
 import * as calendarTriggers from './schema/calendar-triggers';
 import * as workflows from './schema/workflows';
@@ -161,6 +164,7 @@ import * as orgs from './schema/organizations';
 import * as orgGuestHolds from './schema/org-guest-holds';
 import * as agentAccounts from './schema/agent-accounts';
 import * as userBuiltinAgents from './schema/user-builtin-agents';
+import * as agentDreams from './schema/agent-dreams';
 import * as imagoDriveAccess from './schema/imago-drive-access';
 import * as featureFlags from './schema/feature-flags';
 import * as modelKeyHistory from './schema/model-key-history';
@@ -194,6 +198,7 @@ export const schema = {
   ...integrations,
   ...personalization,
   ...automationPreferences,
+  ...agentMessages,
   ...calendar,
   ...calendarTriggers,
   ...workflows,
@@ -245,6 +250,7 @@ export const schema = {
   ...orgGuestHolds,
   ...agentAccounts,
   ...userBuiltinAgents,
+  ...agentDreams,
   ...imagoDriveAccess,
   ...featureFlags,
   ...modelKeyHistory,
