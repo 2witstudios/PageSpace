@@ -22,7 +22,17 @@ export interface PipeOptions {
    * interrupted step can be billed (see AbortedStepEstimate in run-agent-with-retry).
    */
   onChunk?: (chunk: UIMessageChunk) => void;
+  /**
+   * Receives the raw error behind each `error` chunk. streamText reports a provider refusing a
+   * step (a context-length 400, say) ONLY as an `error` part — nothing throws, and the chunk's
+   * text is redacted to a generic phrase — so this is the one place the retry shell can see
+   * what went wrong (see isContextOverflowError).
+   */
+  onStreamError?: (error: unknown) => void;
 }
+
+/** What an `error` chunk says when an `onStreamError` observer is set: the SDK's own redacted default. */
+const REDACTED_ERROR_TEXT = 'An error occurred.';
 
 // Envelope/framing chunk types that carry no assistant content. Everything else
 // (text-*, tool-*, reasoning-*, file, source-*, data-*) is "content" — once any of it
@@ -57,12 +67,23 @@ const FRAMING_CHUNK_TYPES = new Set<string>([
  * the stream subsequently throws.
  */
 export async function pipeUIMessageStreamStrippingStart(
-  aiResult: { toUIMessageStream(): AsyncIterable<UIMessageChunk> },
+  aiResult: {
+    toUIMessageStream(options?: { onError?: (error: unknown) => string }): AsyncIterable<UIMessageChunk>;
+  },
   writer: UIMessageStreamWriter,
   options: PipeOptions = {},
 ): Promise<void> {
   let contentReported = false;
-  for await (const chunk of aiResult.toUIMessageStream()) {
+  const { onStreamError } = options;
+  const stream = onStreamError
+    ? aiResult.toUIMessageStream({
+        onError: (error) => {
+          onStreamError(error);
+          return REDACTED_ERROR_TEXT;
+        },
+      })
+    : aiResult.toUIMessageStream();
+  for await (const chunk of stream) {
     options.onChunk?.(chunk);
     if (!contentReported && !FRAMING_CHUNK_TYPES.has(chunk.type)) {
       contentReported = true;
