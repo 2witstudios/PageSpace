@@ -149,6 +149,21 @@ describe('trimModelMessagesToBudget', () => {
     });
   });
 
+  it('protects a skill loaded through the execute_tool dispatcher too', () => {
+    const skill: ModelMessage[] = [
+      { role: 'assistant', content: [{ type: 'tool-call', toolCallId: 'k1', toolName: 'execute_tool', input: { tool_name: 'load_skill', parameters: { name: 'writing' } } }] },
+      { role: 'tool', content: [{ type: 'tool-result', toolCallId: 'k1', toolName: 'execute_tool', output: { type: 'text', value: 'writing rules '.repeat(600) } }] },
+    ];
+    const trimmed = trimModelMessagesToBudget([user('write it'), ...skill, ...step(2), ...step(3), ...step(4)], 500);
+    const body = (trimmed.find((m) => m.role === 'tool' && (m.content as Array<{ toolCallId: string }>)[0].toolCallId === 'k1')?.content as Array<{ output: { value: unknown } }> | undefined)?.[0].output.value;
+    assert({
+      given: 'a dispatched skill load (execute_tool { tool_name, parameters }) and a budget nothing can meet',
+      should: 'keep the skill body whole',
+      actual: String(body).startsWith('writing rules'),
+      expected: true,
+    });
+  });
+
   it('keeps a system message where it was', () => {
     const messages: ModelMessage[] = [user('old'), reply(BIG), user('latest'), { role: 'system', content: 'mid-turn note' }, ...step(1)];
     const trimmed = trimModelMessagesToBudget(messages, 2_100);

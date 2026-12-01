@@ -118,10 +118,10 @@ function skillLoaded(unit: ModelMessage[]): string[] {
     if (message.role !== 'assistant' || typeof message.content === 'string') continue;
     for (const part of message.content) {
       if (part.type !== 'tool-call') continue;
-      const input = part.input as { name?: unknown; tool_name?: unknown; args?: { name?: unknown } } | null;
+      const input = part.input as { name?: unknown; tool_name?: unknown; parameters?: { name?: unknown } } | null;
       const name =
         part.toolName === SKILL_TOOL_NAME ? input?.name
-        : input?.tool_name === SKILL_TOOL_NAME ? input?.args?.name
+        : input?.tool_name === SKILL_TOOL_NAME ? input?.parameters?.name
         : undefined;
       if (typeof name === 'string') names.push(name);
     }
