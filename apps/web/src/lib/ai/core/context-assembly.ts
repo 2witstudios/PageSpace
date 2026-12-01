@@ -34,6 +34,7 @@ import {
 import { WRITE_TOOLS } from '@/lib/ai/core/tool-filtering';
 import { capStepToolPayloads } from '@/lib/ai/core/cap-step-tool-payloads';
 import { withCacheBreakpoints } from '@/lib/ai/core/prompt-assembly';
+import { forceReplyStep, type ReplyStep } from '@/lib/ai/core/final-reply';
 
 // ─── Elision config ────────────────────────────────────────────────────────────
 
@@ -268,6 +269,8 @@ export async function finishModelRequest(params: FinishRequestParams): Promise<F
  *   1. capStepToolPayloads — bound the turn's own oversized tool payloads
  *   2. withCacheBreakpoints — re-mark A) the last message and B) the stable
  *      boundary, so mid-loop tool results stay cacheable
+ *   3. forceReplyStep (when given the finish tool's name) — force a text-only
+ *      step after a silent finish call
  *
  * Capping runs FIRST so the breakpoint lands on the bytes actually sent.
  *
@@ -278,8 +281,25 @@ export async function finishModelRequest(params: FinishRequestParams): Promise<F
  */
 export function agentLoopPrepareStep(
   stableBoundaryIndex: number,
-): (options: { messages: ModelMessage[] }) => { messages: ModelMessage[] } {
-  return ({ messages }) => ({
+  replyOptions: {
+    /** The finish tool's name: enables the forced reply step after a silent finish. */
+    finishToolName?: string;
+    /**
+     * Set by the retry shell on its text-only final-reply call (AgentCallOptions):
+     * every step of that call runs with tools disabled.
+     */
+    toolChoice?: 'none';
+  } = {},
+): (options: { messages: ModelMessage[]; steps?: ReadonlyArray<ReplyStep> }) => {
+  messages: ModelMessage[];
+  toolChoice?: 'none';
+} {
+  const { finishToolName, toolChoice } = replyOptions;
+  return ({ messages, steps }) => ({
     messages: withCacheBreakpoints(capStepToolPayloads(messages), stableBoundaryIndex),
+    // 3. forceReplyStep — after a finish call with no text, the next step may only
+    //    answer in text, so the turn never ends without a reply (see final-reply.ts)
+    ...(finishToolName && steps ? forceReplyStep(steps, finishToolName) : {}),
+    ...(toolChoice ? { toolChoice } : {}),
   });
 }

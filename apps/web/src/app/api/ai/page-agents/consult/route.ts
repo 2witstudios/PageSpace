@@ -1,7 +1,8 @@
 import { toPersonalSubscriptionTier } from '@pagespace/lib/billing/subscription-tiers';
 import { NextResponse } from 'next/server';
-import { convertToModelMessages, generateText, stepCountIs, hasToolCall } from 'ai';
+import { convertToModelMessages, generateText, stepCountIs } from 'ai';
 import { finishTool, FINISH_TOOL_NAME } from '@/lib/ai/tools/finish-tool';
+import { finishWithReply, forceReplyStep } from '@/lib/ai/core/final-reply';
 import { mergeToolSets } from '@/lib/ai/core/tool-utils';
 import { filterToolsForMcpScope, filterToolsForImageGen, filterToolsForSandboxEnablement, filterToolsForAgentAccounts, filterToolsForLoginAccounts } from '@/lib/ai/core/tool-filtering';
 import { hasUsableLoginAccount } from '@/lib/agent-accounts/login-account-availability';
@@ -753,11 +754,15 @@ export async function POST(request: Request) {
             // budget (agent-communication-tools.ts) since this route enables the
             // same ask_agent tool and must not allow a far larger budget for an
             // externally/MCP-triggered call than an internally-triggered one.
-            stopWhen: [hasToolCall(FINISH_TOOL_NAME), stepCountIs(20)],
+            stopWhen: [finishWithReply(FINISH_TOOL_NAME), stepCountIs(20)],
             // Per-step cap: history is prepared once, but this loop runs many model
             // calls, so one run's oversized tool payloads would otherwise accumulate
             // for its whole duration (#2461 — see cap-step-tool-payloads.ts).
-            prepareStep: ({ messages: stepMessages }) => ({ messages: capStepToolPayloads(stepMessages) }),
+            prepareStep: ({ messages: stepMessages, steps }) => ({
+              messages: capStepToolPayloads(stepMessages),
+              // After a silent finish call, force one text-only reply step (see final-reply.ts).
+              ...forceReplyStep(steps, FINISH_TOOL_NAME),
+            }),
             onStepFinish: ({ toolCalls, toolResults, text }) => {
               loggers.api.debug('Agent tool execution step completed', {
                 agentId,

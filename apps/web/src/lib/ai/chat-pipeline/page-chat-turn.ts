@@ -34,6 +34,7 @@ import { authorizePageConversation } from '@/lib/ai/core/authorize-page-conversa
 import { resolveGenerationAdmission } from '@/lib/ai/core/generation-admission';
 import { mergeToolSets } from '@/lib/ai/core/tool-utils';
 import { finishTool, FINISH_TOOL_NAME } from '@/lib/ai/tools/finish-tool';
+import { finishWithReply } from '@/lib/ai/core/final-reply';
 import { askUserTools, ASK_USER_TOOL_NAME } from '@/lib/ai/tools/ask-user-tools';
 import { REQUEST_ENV_APPROVAL_TOOL_NAME } from '@/lib/ai/tools/env-approval-tools';
 import { withEnvApprovalTool } from '@/lib/ai/core/local-env-binding';
@@ -2091,7 +2092,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
             startTimeMs: startTime,
             logger: loggers.ai,
             toSentMessages,
-            buildStreamText: (messages) => {
+            buildStreamText: (messages, opts) => {
               turnTimer.modelRequest();
               const messagesWithContext = toSentMessages(messages);
               // Apply cache breakpoints:
@@ -2109,7 +2110,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
               tools: filteredTools,
               // hasToolCall(ASK_USER_TOOL_NAME) is documentation: ask_user has no
               // execute, so v6 halts the loop on it anyway (finishReason 'tool-calls').
-              stopWhen: [hasToolCall(FINISH_TOOL_NAME), ...pauseToolNames.map((name) => hasToolCall(name)), stepCountIs(AGENT_MAX_STEPS)],
+              stopWhen: [finishWithReply(FINISH_TOOL_NAME), ...pauseToolNames.map((name) => hasToolCall(name)), stepCountIs(AGENT_MAX_STEPS)],
               // abortSignal from the abort registry — only fires on explicit user stop, never on client disconnect
               // creditAbortController fires when mid-stream credit check determines balance is exhausted
               abortSignal: creditAbortController
@@ -2190,7 +2191,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
               // (the summary is always at position 0; its first tail neighbour at
               // position 1 remains stable as new messages are appended to the END of
               // the accumulating array). See agentLoopPrepareStep.
-              prepareStep: agentLoopPrepareStep(stableBoundaryIndex),
+              prepareStep: agentLoopPrepareStep(stableBoundaryIndex, { finishToolName: FINISH_TOOL_NAME, ...opts }),
             })
           },
           });

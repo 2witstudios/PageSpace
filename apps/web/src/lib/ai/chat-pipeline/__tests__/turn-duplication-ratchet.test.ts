@@ -104,8 +104,13 @@ const SPEC = path.join(repoRoot(), 'docs/2.0-architecture/agent-sessions.md');
  * SESSION ENVIRONMENT block (where an env-bound session runs) to the volatile context.
  * The lookup is EXTRACTED — it rides the shared `withEnvApprovalTool` both turns already
  * call — so the one new identical line is that block's field on the builder call.
+ *
+ * 155 → 156 (final reply guarantee): both turns stop on `finishWithReply` instead of a bare
+ * `hasToolCall(finish)` so a silent finish gets a text-only reply step. The rule and the
+ * forced step are EXTRACTED to `final-reply.ts` and the shared `agentLoopPrepareStep`; the
+ * one new identical line is that module's import.
  */
-const RECORDED_IDENTICAL_LINES = 155;
+const RECORDED_IDENTICAL_LINES = 156;
 
 /** Substantive lines: no blanks, no comments, trimmed. */
 const substantiveLines = (file: string): string[] =>

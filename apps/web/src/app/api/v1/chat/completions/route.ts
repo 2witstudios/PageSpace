@@ -1,6 +1,6 @@
 import { toPersonalSubscriptionTier } from '@pagespace/lib/billing/subscription-tiers';
 import { NextResponse } from 'next/server';
-import { streamText, convertToModelMessages, hasToolCall, stepCountIs, tool, jsonSchema } from 'ai';
+import { streamText, convertToModelMessages, stepCountIs, tool, jsonSchema } from 'ai';
 import type { ToolSet, ModelMessage } from 'ai';
 import { createId } from '@paralleldrive/cuid2';
 import { db } from '@pagespace/db/db';
@@ -34,6 +34,7 @@ import { hasFileParts, validateUserMessageFileParts } from '@/lib/ai/core/valida
 import { contentBlockedResponse, contentBlockedResponseFor } from '@/lib/upload/content-blocked-response';
 import { applyToolExposureMode } from '@/lib/ai/tools/tool-exposure';
 import { finishTool, FINISH_TOOL_NAME } from '@/lib/ai/tools/finish-tool';
+import { finishWithReply, forceReplyStep } from '@/lib/ai/core/final-reply';
 import { visualToolResultScreenParts } from '@/lib/ai/tools/read-page-vision-output';
 import { guardToolResultMedia } from '@/lib/ai/tools/tool-media-guard';
 import { validateInferenceRequest } from '@/lib/ai/openai-api/validate-inference-request';
@@ -381,7 +382,7 @@ export async function POST(request: Request): Promise<Response> {
     let finalTools: ToolSet;
     let toolDiscoveryPrompt = '';
     const stopConditions = inServerOnlyMode
-      ? [hasToolCall(FINISH_TOOL_NAME), stepCountIs(100)]
+      ? [finishWithReply(FINISH_TOOL_NAME), stepCountIs(100)]
       : [stepCountIs(100)];
 
     // Hide account-level-only tools (e.g. create_drive) from a drive-scoped MCP token's tool list.
@@ -724,7 +725,11 @@ export async function POST(request: Request): Promise<Response> {
       // Per-step cap: history is prepared once, but this loop runs many model
       // calls, so one run's oversized tool payloads would otherwise accumulate
       // for its whole duration (#2461 — see cap-step-tool-payloads.ts).
-      prepareStep: ({ messages: stepMessages }) => ({ messages: capStepToolPayloads(stepMessages) }),
+      prepareStep: ({ messages: stepMessages, steps }) => ({
+        messages: capStepToolPayloads(stepMessages),
+        // After a silent finish call, force one text-only reply step (see final-reply.ts).
+        ...forceReplyStep(steps, FINISH_TOOL_NAME),
+      }),
       // Aborts when the consumer closes the connection (see abortController above).
       abortSignal: abortController.signal,
       experimental_context: {
