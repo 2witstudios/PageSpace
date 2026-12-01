@@ -43,6 +43,23 @@ export const DRIVE_ACCESS_GATE_ALLOWLIST: AccessGateAllowlist = {
   // Local Environments: `ownerId` on a local env is the MACHINE owner (`drive_env_local.ownerId`, the
   // person who enrolled their own computer), never a drive's lead. [D-6] makes those decisions
   // owner-only by design; no drive access is decided at any of these sites.
+  // SLP-3: an agent's dream owner is the lead of its drive. Who that is decides nothing about access by itself:
+  // the owner checks go through isDriveLead, and every read or write is gated by canPrincipalEditPage /
+  // canUserEditPage and the dream's automation actor. These sites only look the lead up (to pay, to schedule, to
+  // name) or compare user ids that are not a drive's.
+  'apps/web/src/app/api/pages/[pageId]/dreams/route.ts': {
+    loadAgent: { ownerCompares: 1, reason: 'payer lookup: the dream owner\u2019s name and tier for display and the Memory entitlement; access is canPrincipalEditPage plus isDriveLead' },
+  },
+  'apps/web/src/lib/dreams/dream-candidates.ts': {
+    loadDreamCandidates: { ownerCompares: 1, reason: 'payer lookup: the cron reads each dream-enabled agent\u2019s lead (timezone, tier, activity) to schedule its dream; runDream re-checks edit access' },
+  },
+  'apps/web/src/lib/dreams/dream-service.ts': {
+    loadDreamAgent: { ownerCompares: 1, reason: 'payer lookup: the lead\u2019s timezone and model, for the dream that runs on their credits; access is isDriveLead plus canUserEditPage' },
+  },
+  'apps/web/src/lib/dreams/dream-gather.ts': {
+    dreamReachableDriveIds: { ownerCompares: 3, reason: NOT_A_DRIVE('builtinOwnerId is the user whose Imago this is (user_builtin_agents); someone else\u2019s Imago reaches nothing') },
+    gatherActivity: { ownerCompares: 1, reason: NOT_A_DRIVE('display: an activity line by the dream owner reads "you"') },
+  },
   'apps/web/src/app/api/drives/[driveId]/envs/[envId]/activity/route.ts': {
     GET: { ownerCompares: 1, reason: LOCAL_MACHINE_OWNER('the activity read is owner-only; drive membership was already checked through isPrincipalDriveMember') },
   },

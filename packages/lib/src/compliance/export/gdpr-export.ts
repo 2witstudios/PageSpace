@@ -25,6 +25,7 @@ import { displayPreferences } from '@pagespace/db/schema/display-preferences';
 import { featureFlagUserOverrides } from '@pagespace/db/schema/feature-flags';
 import { userPersonalization, personalizationCandidates } from '@pagespace/db/schema/personalization';
 import { pulseSummaries } from '@pagespace/db/schema/dashboard';
+import { agentDreams } from '@pagespace/db/schema/agent-dreams';
 import { userHotkeyPreferences } from '@pagespace/db/schema/hotkeys';
 import { userAutomationPreferences } from '@pagespace/db/schema/automation-preferences';
 import { imagoDriveAccess } from '@pagespace/db/schema/imago-drive-access';
@@ -345,6 +346,24 @@ export interface UserPulseSummaryExport {
 }
 
 /**
+ * One nightly dream of one of the subject's agents (SLP-3): when it ran, how it ended, the follow-ups it proposed and
+ * which pages it wrote. The journal and Agent Memory themselves are pages, exported with the subject's pages.
+ */
+export interface UserAgentDreamExport {
+  agentPageId: string;
+  trigger: string;
+  status: string;
+  windowStart: Date | null;
+  startedAt: Date;
+  finishedAt: Date | null;
+  journalPageId: string | null;
+  memoryPageId: string | null;
+  followUps: { topic: string; reason: string }[];
+  usage: { provider: string; model: string; calls: number; inputTokens: number; outputTokens: number } | null;
+  error: string | null;
+}
+
+/**
  * Content the export left out because an org's sign-in policy refuses the credential that requested it (SEC-2/3,
  * D-OW-62). Recorded in the manifest so the subject knows to sign in again (or with a passkey) and export again.
  *
@@ -353,7 +372,7 @@ export interface UserPulseSummaryExport {
  *     or did in such a drive (`count` = messages, files, task lists, activity entries). Global AI conversations and
  *     direct messages belong to no drive and are always carried.
  *   - `memoryPages`: memory pages restating content distilled from org drives (`count` = pages).
- *   - `pulseSummaries`, `personalizationCandidates`: rows derived from org drives (`count` = rows).
+ *   - `pulseSummaries`, `personalizationCandidates`, `agentDreams`: rows derived from org drives (`count` = rows).
  *   - `personalization`: the distilled memory (About You, Communication, Rules) in personalization.json (`count` = 1).
  */
 export type ExportWithheldCategory =
@@ -365,7 +384,8 @@ export type ExportWithheldCategory =
   | 'memoryPages'
   | 'pulseSummaries'
   | 'personalization'
-  | 'personalizationCandidates';
+  | 'personalizationCandidates'
+  | 'agentDreams';
 
 export interface ExportWithheld {
   category: ExportWithheldCategory;
@@ -566,6 +586,8 @@ export interface AllUserData {
   personalization: UserPersonalizationExport | null;
   personalizationCandidates: UserPersonalizationCandidateExport[];
   pulseSummaries: UserPulseSummaryExport[];
+  /** The subject's agents' dreams (SLP-3). */
+  agentDreams: UserAgentDreamExport[];
   /** What this bundle left out under an org sign-in policy (SEC-2/3); written to the manifest, never a file. */
   withheld: ExportWithheld[];
   agentWorkspaces: UserAgentWorkspaceExport[];
@@ -1519,6 +1541,31 @@ export async function collectUserPulseSummaries(database: DB, userId: string): P
   return [...rows].sort((a, b) => new Date(a.generatedAt).getTime() - new Date(b.generatedAt).getTime());
 }
 
+/** A dream as collected, with the orgs whose drives fed it (D-OW-62); the gate strips the provenance. */
+export type CollectedAgentDream = UserAgentDreamExport & { orgIds: string[] };
+
+/** Every dream run for the subject (they are its owner: their conversations, their credits), oldest first. */
+export async function collectUserAgentDreams(database: DB, userId: string): Promise<CollectedAgentDream[]> {
+  const rows = await database
+    .select({
+      agentPageId: agentDreams.agentPageId,
+      trigger: agentDreams.trigger,
+      status: agentDreams.status,
+      windowStart: agentDreams.windowStart,
+      startedAt: agentDreams.startedAt,
+      finishedAt: agentDreams.finishedAt,
+      journalPageId: agentDreams.journalPageId,
+      memoryPageId: agentDreams.memoryPageId,
+      followUps: agentDreams.followUps,
+      usage: agentDreams.usage,
+      error: agentDreams.error,
+      orgIds: agentDreams.orgIds,
+    })
+    .from(agentDreams)
+    .where(eq(agentDreams.userId, userId));
+  return [...rows].sort((a, b) => new Date(a.startedAt).getTime() - new Date(b.startedAt).getTime());
+}
+
 /**
  * The subject's WORKING CONTEXTS and the shells inside them.
  *
@@ -2423,7 +2470,7 @@ export async function collectAllUserData(database: DB, userId: string, gate: Exp
   // Positional: this destructuring order must exactly match the Promise.all array
   // order below (each collector returns a differently-shaped array, so TypeScript
   // cannot catch a reorder/insert mismatch here).
-  const [collectedPages, userSheets, collectedMessages, collectedFiles, collectedActivity, userSystemLogs, userApiMetrics, userErrorLogs, aiUsage, collectedTasks, userSessions, userNotifications, userDisplayPreferences, userSettings, collectedPersonalization, collectedCandidates, collectedPulse, userAgentWorkspaces, userAgentAccounts, userStreamState, userContentTags, userLocalEnvironments, userLocalEnvActivity, userLocalEnvApprovals, userOrganizations, userOrgMembership, userWallet, userAgentIdentity] = await Promise.all([
+  const [collectedPages, userSheets, collectedMessages, collectedFiles, collectedActivity, userSystemLogs, userApiMetrics, userErrorLogs, aiUsage, collectedTasks, userSessions, userNotifications, userDisplayPreferences, userSettings, collectedPersonalization, collectedCandidates, collectedPulse, collectedDreams, userAgentWorkspaces, userAgentAccounts, userStreamState, userContentTags, userLocalEnvironments, userLocalEnvActivity, userLocalEnvApprovals, userOrganizations, userOrgMembership, userWallet, userAgentIdentity] = await Promise.all([
     collectUserPages(database, userId, driveIds),
     collectUserSheets(database, userId, driveIds),
     collectUserMessages(database, userId),
@@ -2441,6 +2488,7 @@ export async function collectAllUserData(database: DB, userId: string, gate: Exp
     collectUserPersonalization(database, userId),
     collectUserPersonalizationCandidates(database, userId),
     collectUserPulseSummaries(database, userId),
+    collectUserAgentDreams(database, userId),
     collectUserAgentWorkspaces(database, userId),
     collectUserAgentAccounts(database, userId),
     collectUserStreamState(database, userId),
@@ -2519,6 +2567,7 @@ export async function collectAllUserData(database: DB, userId: string, gate: Exp
 
   const userPersonalizationCandidates = await keepAdmitted(collectedCandidates, gate, 'personalizationCandidates', withheld);
   const userPulseSummaries = await keepAdmitted(collectedPulse, gate, 'pulseSummaries', withheld);
+  const userAgentDreams = await keepAdmitted(collectedDreams, gate, 'agentDreams', withheld);
 
   return {
     profile,
@@ -2540,6 +2589,7 @@ export async function collectAllUserData(database: DB, userId: string, gate: Exp
     personalization: userPersonalizationData,
     personalizationCandidates: userPersonalizationCandidates,
     pulseSummaries: userPulseSummaries,
+    agentDreams: userAgentDreams,
     withheld: withheld.entries(),
     agentWorkspaces: userAgentWorkspaces,
     agentAccounts: userAgentAccounts,

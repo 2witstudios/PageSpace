@@ -4,7 +4,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import useSWR from 'swr';
 import { formatDistanceToNow } from 'date-fns';
-import { BookOpen, Loader2, Moon, Sparkles } from 'lucide-react';
+import { BookOpen, Loader2, Moon } from 'lucide-react';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -139,7 +139,7 @@ export function AgentDreamsPanel({ pageId }: AgentDreamsPanelProps) {
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-lg">
-          <Sparkles className="h-5 w-5" />
+          <Moon className="h-5 w-5" />
           Dreams
         </CardTitle>
         <CardDescription>

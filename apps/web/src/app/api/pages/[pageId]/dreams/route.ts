@@ -16,6 +16,7 @@ import { eq } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
 import { drives, pages } from '@pagespace/db/schema/core';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
+import { isDriveLead } from '@pagespace/lib/permissions/drive-relationship';
 import { isMemoryAvailable } from '@pagespace/lib/billing/automation-preferences';
 import { resolvePersonalCapabilityTier } from '@pagespace/lib/billing/deployment-capability';
 import { loggers } from '@pagespace/lib/logging/logger-config';
@@ -68,7 +69,7 @@ export async function GET(request: Request, context: { params: Promise<{ pageId:
 
     return NextResponse.json({
       dreamEnabled: agent.dreamEnabled,
-      isOwner: agent.ownerId === auth.userId,
+      isOwner: isDriveLead(auth.userId, agent),
       ownerName: agent.ownerName,
       entitled: isMemoryAvailable(resolvePersonalCapabilityTier(agent.ownerTier)),
       driveId: agent.driveId,
@@ -94,7 +95,7 @@ export async function POST(request: Request, context: { params: Promise<{ pageId
     }
     const agent = await loadAgent(pageId);
     if (!agent) return NextResponse.json({ error: 'Agent not found' }, { status: 404 });
-    if (agent.ownerId !== auth.userId) {
+    if (!isDriveLead(auth.userId, agent)) {
       return NextResponse.json(
         { error: 'Only the owner of this agent\'s drive can start a dream: it reads their conversations and uses their credits.', code: 'not_owner' },
         { status: 403 },

@@ -41,6 +41,7 @@ import { loggers } from '@pagespace/lib/logging/logger-config';
 import { errorLogFields } from '@pagespace/lib/logging/error-cause';
 import { AIMonitoring, discardUsageOutcome } from '@pagespace/lib/monitoring/ai-monitoring';
 import { canUserEditPage } from '@pagespace/lib/permissions/permissions';
+import { isDriveLead } from '@pagespace/lib/permissions/drive-relationship';
 import { createAIProvider, isProviderError } from '@/lib/ai/core/provider-factory';
 import { reserveMemoryCall, type MemoryGateRefusal } from '@/lib/memory/memory-credit';
 import { chooseDreamModel } from './dream-model';
@@ -225,7 +226,7 @@ export async function runDream(
 ): Promise<DreamOutcome> {
   const agent = await loadDreamAgent(input.agentPageId);
   if (!agent) return { status: 'skipped', dreamId: null, code: 'not_found', message: SKIP_MESSAGES.not_found };
-  if (agent.ownerId !== input.ownerId || !(await canUserEditPage(dreamWriteActor(agent.ownerId, agent.driveId), agent.id))) {
+  if (!isDriveLead(input.ownerId, agent) || !(await canUserEditPage(dreamWriteActor(agent.ownerId, agent.driveId), agent.id))) {
     return { status: 'skipped', dreamId: null, code: 'not_owner', message: SKIP_MESSAGES.not_owner };
   }
 

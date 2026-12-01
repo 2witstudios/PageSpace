@@ -105,6 +105,7 @@ const mockUserData = {
   personalization: null,
   personalizationCandidates: [],
   pulseSummaries: [],
+  agentDreams: [],
   withheld: [],
   // The categories the "Agent-Session Single Source of Truth" epic added. They
   // were missing from the export for the whole epic, and THIS FILE is why

@@ -79,6 +79,7 @@ const WITHHELD_WHAT: Record<ExportWithheldCategory, (count: number) => string> =
   pulseSummaries: (n) => `${n} Pulse summar${n === 1 ? 'y' : 'ies'} drawn from organization content`,
   personalization: () => 'The AI memory in personalization.json (About You, Communication, Rules), drawn from organization content',
   personalizationCandidates: (n) => `${n} AI inference${n === 1 ? '' : 's'} drawn from organization content`,
+  agentDreams: (n) => `${n} agent dream${n === 1 ? '' : 's'} drawn from organization content`,
 };
 
 /** The note for one withheld entry: what was left out, why, and the sign-in that brings it back. */
@@ -141,6 +142,7 @@ export function buildNativeExportFiles(data: AllUserData): ExportFile[] {
     // the difference between that and the category not being carried.
     // Digests the AI wrote for the subject from their workspace activity (Pulse).
     { name: 'pulse-summaries.json', description: 'Pulse summaries the AI wrote for you from your workspace activity', recordCount: data.pulseSummaries.length, data: data.pulseSummaries },
+    { name: 'agent-dreams.json', description: 'Your agents\' nightly dreams: when each ran, how it ended, the follow-ups it proposed and the journal and memory pages it wrote', recordCount: data.agentDreams.length, data: data.agentDreams },
     { name: 'personalization-candidates.json', description: 'Inferences the AI drew about you from your conversations, including ones that were rejected or are still pending, with the quotes they were drawn from', recordCount: data.personalizationCandidates.length, data: data.personalizationCandidates },
     // The subject's own acts of classification. For an anchored tag the row
     // carries the quoted text they selected, which nothing else in the bundle
@@ -270,6 +272,7 @@ export function toPortableExport(data: AllUserData): Record<string, unknown> {
       { '@type': 'PropertyValue', name: 'personalization', value: data.personalization },
       { '@type': 'PropertyValue', name: 'personalizationCandidates', value: data.personalizationCandidates },
       { '@type': 'PropertyValue', name: 'pulseSummaries', value: data.pulseSummaries },
+      { '@type': 'PropertyValue', name: 'agentDreams', value: data.agentDreams },
       { '@type': 'PropertyValue', name: 'sheets', value: data.sheets },
       { '@type': 'PropertyValue', name: 'agentWorkspaces', value: data.agentWorkspaces },
       { '@type': 'PropertyValue', name: 'agentAccounts', value: data.agentAccounts },

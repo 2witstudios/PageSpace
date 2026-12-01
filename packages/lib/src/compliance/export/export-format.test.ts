@@ -64,6 +64,7 @@ function makeData(overrides: Partial<AllUserData> = {}): AllUserData {
     personalization: null,
     personalizationCandidates: [],
     pulseSummaries: [],
+    agentDreams: [],
     withheld: [],
     agentWorkspaces: [],
     agentAccounts: { accounts: [], approvalsGiven: [], bindingsMade: [], delegationsGiven: [] },

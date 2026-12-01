@@ -87,6 +87,7 @@ const EMPTY: AllUserData = {
   personalization: null,
   personalizationCandidates: [],
   pulseSummaries: [],
+  agentDreams: [],
   withheld: [],
   agentWorkspaces: [],
   agentAccounts: { accounts: [], approvalsGiven: [], bindingsMade: [], delegationsGiven: [] },
@@ -182,6 +183,7 @@ describe('GDPR export table coverage', () => {
       personalization: null,
       personalizationCandidates: 'personalization-candidates.json',
       pulseSummaries: 'pulse-summaries.json',
+      agentDreams: 'agent-dreams.json',
       // Never a file: written into manifest.json.
       withheld: null,
       agentWorkspaces: 'agent-workspaces.json',
