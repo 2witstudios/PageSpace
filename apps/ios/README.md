@@ -254,7 +254,9 @@ bundle exec fastlane release   # deliver: push metadata + submit the App Store v
       `apps/marketing/public/screenshots/ios/README.md`
 - [ ] Support URL is `https://pagespace.ai/contact` — `/support` is not publicly reachable
 - [ ] Age rating, pricing, export compliance completed (`ITSAppUsesNonExemptEncryption = false`
-      ships in the plist, so no per-upload prompt)
+      ships in the plist, so no per-upload prompt). The age rating questionnaire now includes
+      **Dating and Relationships** (`datingAndRelationships`) and **Shared Location**
+      (`sharedLocation`) questions; a version cannot be submitted until both are answered
 - [ ] APNs Auth Key (`MWV7BG9H8Q`) registered in Apple Developer and linked to the app, and
       production `pagespace-web` runs `NODE_ENV=production` (otherwise every push is rejected)
 - [ ] In-app purchase rules hold on iOS (Guideline 3.1.1) — walk `/settings/billing`,
@@ -271,14 +273,19 @@ bundle exec fastlane release   # deliver: push metadata + submit the App Store v
   - The auto-renew disclosure is shown next to the subscribe button (price + period, charged to
     Apple ID, renews monthly unless cancelled 24 hours before the period ends, manage in App Store
     account settings).
-  - Terms of Use (EULA) and Privacy Policy links are on the purchase screen, and the EULA + Privacy
-    Policy URLs are filled in on the App Store Connect app page.
+  - Terms of Use (EULA) and Privacy Policy links are on the purchase screen.
+  - Terms of Use (EULA) link in the App Store metadata (Guideline 3.1.2(c) — **rejected once for
+    this**). App Store Connect has **no EULA URL field**, so with Apple's standard EULA the **App
+    Description of every localization** must contain a link to
+    `https://www.apple.com/legal/internet-services/itunes/dev/stdeula/` (we append a SUBSCRIPTION
+    block with the standard EULA and privacy links), **and** the **Privacy Policy URL** field
+    (App Privacy) must be set.
   - The In-App Purchases are attached to the version being submitted (see "In-App Purchases").
 - [ ] App availability (Pricing and Availability) = **United States only**. The US storefront
       permits the existing marketing `/terms` and `/privacy` links.
 - [ ] Reviewer notes emphasize native features — push, Sign in with Apple, native Google sign-in,
       keychain session persistence, app-icon badge, universal links — plus a working demo account
-      with seeded content
+      with seeded content. App Review notes are capped at **4000 characters**
 - [ ] Sign in with Apple revocation live (Guideline 5.1.1(v)): key + notification endpoint set up as
       in "Sign in with Apple token revocation" above; sign in with Apple on a test Apple Account in
       the app, delete the account from Settings → Account, and confirm PageSpace is gone from
@@ -302,7 +309,7 @@ app has no `PageSpaceStore` plugin and keeps hiding every purchase surface.
 
 | Product ID | Type | Grants | US price |
 |---|---|---|---|
-| `ai.pagespace.ios.pro.monthly` | Auto-renewable, 1 month, group "PageSpace Plans" | Pro tier | $17.99 |
+| `ai.pagespace.ios.pro.monthly` | Auto-renewable, 1 month, group "PageSpace Plans" | Pro tier | $21.99 |
 | `ai.pagespace.ios.credits.100` | Consumable | 100 credits | $11.99 |
 | `ai.pagespace.ios.credits.250` | Consumable | 250 credits | $29.99 |
 | `ai.pagespace.ios.credits.500` | Consumable | 500 credits | $58.99 |
@@ -343,13 +350,13 @@ credited — App Review also buys in Sandbox, against the production server.
 - [ ] Enrolled in the **App Store Small Business Program** (15% commission — the prices above
       assume it).
 - [ ] App → Monetization → **Subscriptions**: create group **PageSpace Plans**, add
-      `ai.pagespace.ios.pro.monthly` (1 month, $17.99 US base price, display name "PageSpace Pro"),
+      `ai.pagespace.ios.pro.monthly` (1 month, $21.99 US base price, display name "PageSpace Pro"),
       with group and subscription localizations.
 - [ ] App → Monetization → **In-App Purchases**: create the three consumables
       (`ai.pagespace.ios.credits.100` $11.99, `.250` $29.99, `.500` $58.99; display names
       "100 Credits", "250 Credits", "500 Credits").
 - [ ] Every product has a **review screenshot** (the purchase screen in the app) and review notes,
-      and is in "Ready to Submit".
+      and is in "Ready to Submit". Review notes (app and product) are capped at 4000 characters.
 - [ ] On the app version page, add the products under **In-App Purchases and Subscriptions** so
       they ship with the version (first-time IAPs must be submitted with a binary).
 - [ ] App Information → **App Store Server Notifications**: Version 2, Production URL **and**
@@ -366,8 +373,13 @@ credited — App Review also buys in Sandbox, against the production server.
     Sandbox, and Sandbox subscription renewals (every 5 minutes) count toward the default cap of 3,
     so a capped pack purchase would fund nothing (a Guideline 2.1 rejection). Lower it after
     approval: Sandbox purchases are free, and TestFlight testers buy in Sandbox too.
-- [ ] EULA (Terms of Use) and Privacy Policy URLs set on the App Store page (required for
-      auto-renewable subscriptions, Guideline 3.1.2).
+- [ ] Terms of Use (EULA) and Privacy Policy linked in the App Store metadata (required for
+      auto-renewable subscriptions, Guideline 3.1.2(c) — **rejected once for this**). App Store
+      Connect has **no EULA URL field**: with Apple's standard EULA, the **App Description of every
+      localization** must contain a link to
+      `https://www.apple.com/legal/internet-services/itunes/dev/stdeula/`, and the **Privacy Policy
+      URL** field must be set. (A custom EULA would instead go in App Information → License
+      Agreement.)
 
 ### App Review reply
 
