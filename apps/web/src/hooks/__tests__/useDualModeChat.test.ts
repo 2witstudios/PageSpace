@@ -104,7 +104,7 @@ describe('useDualModeChat — dispatch follows the selected mode', () => {
     const { result } = renderHook(() => useDualModeChat(options(mockAgent)));
 
     await act(async () => {
-      await result.current.regenerate('conv-a');
+      await result.current.regenerate('conv-a', { userMessageId: 'u-1' });
       await result.current.addToolResult({
         tool: 'ask_user',
         toolCallId: 'call-1',

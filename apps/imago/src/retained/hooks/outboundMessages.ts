@@ -2,8 +2,14 @@ import type { UIMessage } from 'ai';
 import { conversationMessagesActions } from '@/retained/hooks/conversationMessagesActions';
 
 /**
- * THE messages a request carries for a conversation — one implementation, shared by every
- * surface, resolved from the store at call time.
+ * THE settled messages a send REASONS OVER for a conversation — one implementation, shared by
+ * every surface, resolved from the store at call time.
+ *
+ * NOT what a request carries. It used to be: every POST re-sent this whole array, which is what
+ * crossed Next's 10MB middleware body cut and left long, tool-heavy conversations unable to accept
+ * another message. A request now names one turn (`chat-turn-request.ts`, CHAT-1); this array is
+ * read only to decide WHAT that turn is — the user message a regenerate re-answers, and whether
+ * the paused assistant message's ask_user questions are all answered.
  *
  * ── WHY THIS IS A SHARED FUNCTION AND NOT A PER-SURFACE REF ───────────────────────────────
  *
@@ -37,13 +43,12 @@ import { conversationMessagesActions } from '@/retained/hooks/conversationMessag
  * answering, and the server persists it before generating. Dropping it would send a request
  * whose last message is the previous turn.
  *
- * ── WHAT THE SERVER ACTUALLY DOES WITH THIS ───────────────────────────────────────────────
+ * ── WHAT THE SERVER DOES INSTEAD ──────────────────────────────────────────────────────────
  *
- * Both chat routes are database-first: they read conversation history from the DB and use the
- * request's array only for the newest message (and, on a resume, for the client-side tool
- * results riding the last assistant message). So this array is not the model's context — it is
- * how the client names what it is sending. That is why correctness here shows up as a
- * *missing user message* or a *dead ask_user resume* rather than as an amnesiac model.
+ * Both chat routes are database-first: they read conversation history from the DB, and resolve
+ * the request's `turn` (or, from an old client, the last element of `messages[]`) into the one
+ * thing they need from it. So correctness here shows up as a *wrong regenerate target* or a *dead
+ * ask_user resume*, never as an amnesiac model.
  */
 export const getOutboundMessages = (conversationId: string | null): UIMessage[] => {
   if (!conversationId) return [];

@@ -107,6 +107,22 @@ export function useImageAttachments() {
   }, []);
 
   /**
+   * Put back attachments a send removed — CHAT-4: a send refused as too large keeps the draft, so
+   * the user can trim it rather than re-attach everything. Their blob preview URLs were revoked
+   * at send, so they preview from the data URL they still carry. One already present (re-attached
+   * meanwhile) is not duplicated.
+   */
+  const restoreFiles = useCallback((restored: ImageAttachment[]) => {
+    setAttachments((current) => {
+      const present = new Set(current.map((a) => a.id));
+      const back = restored
+        .filter((a) => !present.has(a.id) && a.dataUrl)
+        .map((a) => ({ ...a, previewUrl: a.dataUrl as string }));
+      return back.length > 0 ? [...current, ...back] : current;
+    });
+  }, []);
+
+  /**
    * Convert attachments to FileUIPart[] for sending via AI SDK.
    * Only includes attachments that have finished processing.
    * Returns array of { type: 'file', url: dataUrl, mediaType, filename }.
@@ -134,6 +150,7 @@ export function useImageAttachments() {
     addFiles,
     removeFile,
     clearFiles,
+    restoreFiles,
     getFilesForSend,
     hasProcessingFiles,
     hasAttachments: attachments.length > 0,

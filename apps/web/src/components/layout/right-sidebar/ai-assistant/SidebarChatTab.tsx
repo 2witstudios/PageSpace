@@ -43,6 +43,7 @@ import {
 } from '@/hooks/conversationMessagesLoaders';
 import { buildUserMessage } from '@/lib/ai/streams/buildUserMessage';
 import { rollbackOptimisticSendOnFailure } from '@/lib/ai/streams/rollbackOptimisticSendOnFailure';
+import { restoreDraftOnBodyTooLarge } from '@/lib/ai/shared/restoreDraftOnBodyTooLarge';
 import { createId } from '@paralleldrive/cuid2';
 import { useStopStream } from '@/hooks/useStopStream';
 import { useSendHandoff, useCacheMessageActions, useResumeBootstrap, useAnswerAskUser, useChatErrorCause, useQueuedSends, buildGlobalChatRequestBody } from '@/lib/ai/shared';
@@ -440,23 +441,6 @@ const SidebarChatTab: React.FC = () => {
   displayIsStreamingRef.current = displayIsStreaming;
 
 
-  const { handleEdit, handleDelete, handleRetry } = useCacheMessageActions({
-    agentId: selectedAgent?.id || null,
-    conversationId: currentConversationId,
-    renderedMessages,
-    // Adapts the shell's explicit-conversation `regenerate` to the action hook's
-    // conversation-less one. Binding the id HERE is what makes a Retry unambiguous.
-    regenerate: (opts?: { body?: Record<string, unknown> }) => {
-      if (!currentConversationId) return;
-      void regenerate(currentConversationId, opts);
-    },
-    // Retry inherits send's optimistic path — the SAME wrapSend a send uses, so the composer
-    // locks and offers Stop from the click instead of after the deletes.
-    wrapSend,
-    // …and its release: a retry stopped mid-DELETE dispatches nothing, and nothing else
-    // would clear the pendingSend it registered.
-    releasePendingSend,
-  });
 
   // Display ids come from the RENDERED list (affordance placement + streaming
   // animation are display concerns; the actions above use the settled set).
@@ -492,7 +476,7 @@ const SidebarChatTab: React.FC = () => {
   const { preferences: displayPreferences } = useDisplayPreferences();
 
   // Image attachments for vision support
-  const { attachments, addFiles, removeFile, getFilesForSend } = useImageAttachments();
+  const { attachments, addFiles, removeFile, restoreFiles, getFilesForSend } = useImageAttachments();
 
   // Get web search and write mode from store
   const webSearchEnabled = useAssistantSettingsStore((state) => state.webSearchEnabled);
@@ -680,6 +664,30 @@ const SidebarChatTab: React.FC = () => {
     currentModel,
   ]);
 
+  // The body a send from the composer carries right now — shared by the ask_user answer and Retry,
+  // so neither can drift from a real send.
+  const buildSendBody = useCallback(
+    () => buildSidebarChatRequestBody(buildFreshContextRef(), !writeMode),
+    [buildSidebarChatRequestBody, buildFreshContextRef, writeMode],
+  );
+
+  const { handleEdit, handleDelete, handleRetry } = useCacheMessageActions({
+    agentId: selectedAgent?.id || null,
+    conversationId: currentConversationId,
+    renderedMessages,
+    // Adapts the shell's explicit-conversation `regenerate` to the action hook's
+    // conversation-less one. Binding the id HERE is what makes a Retry unambiguous.
+    regenerate: (opts: { body: Record<string, unknown>; userMessageId: string }) => {
+      if (!currentConversationId) return;
+      void regenerate(currentConversationId, opts);
+    },
+    // A Retry is a regenerate TURN with the send's own body (CHAT-3): same model and toggles.
+    buildBody: buildSendBody,
+    // Retry inherits send's optimistic path — the SAME wrapSend a send uses, so the composer
+    // locks and offers Stop from the click.
+    wrapSend,
+  });
+
   /**
    * The one send path for the mode on screen, shared by the composer and the
    * DRAIN (issue #2676): optimistic write first, then the wrapped dispatch
@@ -728,7 +736,8 @@ const SidebarChatTab: React.FC = () => {
     // The ids behind `files` — same processed filter getFilesForSend applies. Attachments are
     // cleared per-id AFTER the handoff confirms, so a refusal loses nothing and anything
     // attached DURING the wait (a different id) survives the clear.
-    const sentAttachmentIds = attachments.filter((a) => !a.processing && a.dataUrl).map((a) => a.id);
+    const sentAttachments = attachments.filter((a) => !a.processing && a.dataUrl);
+    const sentAttachmentIds = sentAttachments.map((a) => a.id);
 
     // Text clears immediately (typing during the wait must not merge into the old draft) and is
     // restored on refusal ONLY if the composer is still empty — newer keystrokes win.
@@ -752,12 +761,22 @@ const SidebarChatTab: React.FC = () => {
     }) as UIMessage;
     conversationMessagesActions.addOptimisticSend(currentConversationId, userMessage);
 
-    // wrapSend handles pendingSend registration and cleanup when streaming starts
-    rollbackOptimisticSendOnFailure(
-      () => wrapSend(() => sendMessage(userMessage, currentConversationId, { body: buildSidebarChatRequestBody(contextRef, isReadOnly) })),
-      currentConversationId,
-      userMessage.id,
+    // wrapSend handles pendingSend registration and cleanup when streaming starts. Refused as
+    // too large (CHAT-4) → the draft comes back so the user can trim it.
+    const sent = restoreDraftOnBodyTooLarge(
+      rollbackOptimisticSendOnFailure(
+        () => wrapSend(() => sendMessage(userMessage, currentConversationId, { body: buildSidebarChatRequestBody(contextRef, isReadOnly) })),
+        currentConversationId,
+        userMessage.id,
+      ),
+      () => {
+        setInput((current) => (current === '' ? text : current));
+        restoreFiles(sentAttachments);
+      },
     );
+    // The failure is reported through the send's own error state; this re-throw is only the
+    // wrapper's, so nothing is left unhandled.
+    if (sent instanceof Promise) sent.catch(() => {});
     // Note: scrollToBottom is now handled by use-stick-to-bottom when pinned
   }, [
     input,
@@ -769,6 +788,7 @@ const SidebarChatTab: React.FC = () => {
     getFilesForSend,
     attachments,
     removeFile,
+    restoreFiles,
     wrapSend,
   ]);
 
@@ -784,10 +804,7 @@ const SidebarChatTab: React.FC = () => {
     addToolResult,
     wrapSend,
     releasePendingSend,
-    buildBody: useCallback(
-      () => buildSidebarChatRequestBody(buildFreshContextRef(), !writeMode),
-      [buildSidebarChatRequestBody, buildFreshContextRef, writeMode],
-    ),
+    buildBody: buildSendBody,
   });
 
   // NO heldStreamMsgIdRef (PR 5A): the stream's assistant messageId was latched here on the

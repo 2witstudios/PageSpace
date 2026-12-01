@@ -288,16 +288,36 @@ describe('useChatSession — the send', () => {
     await waitFor(() => expect(result.current.status).toBe('error'));
   });
 
-  it('sends the base messages plus the new one', async () => {
+  it('sends the new message as a user_message turn, never the history before it', async () => {
     const base = [userMessage('earlier')];
     const { result } = mount({ getBaseMessages: () => base });
 
     await act(async () => {
-      await result.current.sendMessage(userMessage('now'), 'conv-1');
+      await result.current.sendMessage(userMessage('now'), 'conv-1', { body: { chatId: 'page-1' } });
     });
 
-    const sent = requestBody().messages as UIMessage[];
-    expect(sent.map((m) => m.id)).toEqual(['u-earlier', 'u-now']);
+    expect(requestBody()).toEqual({
+      chatId: 'page-1',
+      turn: { kind: 'user_message' },
+      // The message travels ONCE: in the one-element array an old server pod also reads.
+      messages: [userMessage('now')],
+    });
+  });
+
+  it('serializes a message with attachments once, so the body limit is not halved', async () => {
+    const dataUrl = `data:image/png;base64,${'A'.repeat(50_000)}`;
+    const withImage = {
+      id: 'u-img',
+      role: 'user',
+      parts: [{ type: 'file', url: dataUrl, mediaType: 'image/png' }],
+    } as unknown as UIMessage;
+    const { result } = mount();
+
+    await act(async () => {
+      await result.current.sendMessage(withImage, 'conv-1');
+    });
+
+    expect(String(requestInit().body).split(dataUrl).length - 1).toBe(1);
   });
 });
 
@@ -345,8 +365,8 @@ describe('useChatSession — two conversations at once', () => {
     );
     // ...while A is STILL GENERATING, untouched. Asserted on what A's request actually
     // carried, not merely that it had a body.
-    expect((requestBody(0).messages as UIMessage[]).map((m) => m.id)).toEqual(['u-a']);
-    expect((requestBody(1).messages as UIMessage[]).map((m) => m.id)).toEqual(['u-b']);
+    expect(requestBody(0).messages).toEqual([userMessage('a')]);
+    expect(requestBody(1).messages).toEqual([userMessage('b')]);
 
     // Switching back shows A's send state, not B's — each conversation's status is its own.
     rerender({ conversationId: 'conv-A' });
@@ -403,10 +423,42 @@ describe('useChatSession — ask_user after a reload', () => {
     });
 
     expect(fetchWithAuth).toHaveBeenCalledTimes(1);
-    const sent = requestBody().messages as UIMessage[];
-    const part = sent[0].parts[0] as unknown as { state: string; output: unknown };
+    expect(requestBody().turn).toEqual({
+      kind: 'tool_answer',
+      assistantMessageId: 'msg-persisted',
+      results: [{ toolCallId: 'call-1', output: { answers: ['yes'] } }],
+    });
+    // Deploy window: the old server extracts the answers from the trailing assistant message.
+    const [compat] = requestBody().messages as UIMessage[];
+    const part = compat.parts[0] as unknown as { state: string; output: unknown };
+    expect(compat.id).toBe('msg-persisted');
     expect(part.state).toBe('output-available');
     expect(part.output).toEqual({ answers: ['yes'] });
+  });
+
+  it('sends the answered message to the old-server compat array stripped to its pausing parts', async () => {
+    // One autonomous turn is ONE assistant row and can carry megabytes of tool output; the compat
+    // copy is read only for its answered ask_user parts, so nothing else rides along.
+    const base = [
+      {
+        id: 'msg-persisted',
+        role: 'assistant',
+        parts: [
+          { type: 'text', text: 'x'.repeat(100_000) },
+          { type: 'tool-read_page', toolCallId: 'r1', state: 'output-available', output: 'y'.repeat(100_000) },
+          { type: 'tool-ask_user', toolCallId: 'call-1', state: 'input-available' },
+        ],
+      } as unknown as UIMessage,
+    ];
+    const { result } = mount({ getBaseMessages: () => base });
+
+    await act(async () => {
+      await result.current.addToolResult({ tool: 'ask_user', toolCallId: 'call-1', output: { answers: ['B'] }, conversationId: 'conv-1' });
+    });
+
+    const [compat] = requestBody().messages as UIMessage[];
+    expect(compat.parts.map((p) => p.type)).toEqual(['tool-ask_user']);
+    expect(String(requestInit().body).length).toBeLessThan(2_000);
   });
 
   it('does NOT resume while a question on the turn is still unanswered', async () => {
@@ -439,18 +491,82 @@ describe('useChatSession — ask_user after a reload', () => {
 });
 
 describe('useChatSession — regenerate', () => {
-  it('re-sends the settled store view for the named conversation', async () => {
-    // `regenerate` used to index into useChat's own array, crashing when empty and throwing
-    // "not found" on an unknown id — so a Retry on a conversation opened from history acted on
-    // an empty or stale transport copy.
-    const base = [userMessage('the question')];
+  it('names the user message to re-answer as a regenerate turn, with the send\'s own settings', async () => {
+    const base = [userMessage('earlier'), userMessage('the question')];
     const { result } = mount({ getBaseMessages: () => base });
 
     await act(async () => {
-      await result.current.regenerate('conv-1', { body: { chatId: 'page-1' } });
+      await result.current.regenerate('conv-1', {
+        userMessageId: 'u-the question',
+        body: { chatId: 'page-1', selectedModel: 'm-1', webSearchEnabled: true },
+      });
     });
 
-    expect(requestBody()).toMatchObject({ chatId: 'page-1' });
-    expect((requestBody().messages as UIMessage[]).map((m) => m.id)).toEqual(['u-the question']);
+    expect(requestBody()).toEqual({
+      chatId: 'page-1',
+      selectedModel: 'm-1',
+      webSearchEnabled: true,
+      turn: { kind: 'regenerate', userMessageId: 'u-the question' },
+      // NO deploy-window copy, deliberately: an old server would read it as a NEW message and
+      // regenerate with its previous reply still in context (it never superseded anything), then
+      // leave both replies on screen. With nothing to read it answers 400 and the user can retry —
+      // failing closed instead of silently producing the wrong answer.
+      messages: [],
+    });
   });
+});
+
+// CHAT-1 — THE OUTAGE, AS A PROPERTY. A request used to carry every settled message in the
+// store, so a long tool-heavy conversation crossed the 10MB middleware cut and died for good.
+// Whatever the history, the body is now the same size.
+describe('useChatSession — the request does not grow with the conversation (CHAT-1)', () => {
+  const big = 'z'.repeat(20_000);
+  const historyOf = (n: number): UIMessage[] =>
+    Array.from({ length: n }, (_, i) =>
+      ({
+        id: `h${i}`,
+        role: i % 2 === 0 ? 'user' : 'assistant',
+        parts: [
+          { type: 'text', text: big },
+          ...(i % 2 === 1 ? [{ type: 'tool-read_page', toolCallId: `t${i}`, state: 'output-available', output: big }] : []),
+        ],
+      }) as unknown as UIMessage,
+    );
+  const pausedAssistant = {
+    id: 'paused',
+    role: 'assistant',
+    parts: [{ type: 'text', text: big }, { type: 'tool-ask_user', toolCallId: 'ask-1', state: 'input-available' }],
+  } as unknown as UIMessage;
+
+  const bodySizeFor = async (kind: 'user_message' | 'regenerate' | 'tool_answer', historyLength: number) => {
+    fetchWithAuth.mockClear();
+    // A fresh envelope per call: a Response body reads once.
+    fetchWithAuth.mockImplementation(() => Promise.resolve(envelope()));
+    const history = historyOf(historyLength);
+    const base =
+      kind === 'user_message' ? history
+        : kind === 'regenerate' ? [...history, userMessage('again')]
+          : [...history, userMessage('ask me'), pausedAssistant];
+    const { result, unmount } = mount({ getBaseMessages: () => base });
+    await act(async () => {
+      if (kind === 'user_message') await result.current.sendMessage(userMessage('next'), 'conv-1');
+      else if (kind === 'regenerate') await result.current.regenerate('conv-1', { userMessageId: 'u-again' });
+      else await result.current.addToolResult({ tool: 'ask_user', toolCallId: 'ask-1', output: { answers: ['ok'] }, conversationId: 'conv-1' });
+    });
+    unmount();
+    expect(fetchWithAuth).toHaveBeenCalledTimes(1);
+    return String(requestInit().body).length;
+  };
+
+  it.each(['user_message', 'regenerate', 'tool_answer'] as const)(
+    'given %s, should send the same body at 1 and at 500 large messages of history',
+    async (kind) => {
+      const small = await bodySizeFor(kind, 1);
+      const huge = await bodySizeFor(kind, 500);
+
+      expect(huge).toBe(small);
+      // 500 × ~20–40KB of history would be ~15MB; the turn is a few KB at most.
+      expect(huge).toBeLessThan(64 * 1024);
+    },
+  );
 });
