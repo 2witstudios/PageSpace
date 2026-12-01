@@ -6,9 +6,12 @@
  *
  *   - **Grounded only.** An entry is kept only when its content words come
  *     from the dream's inputs (the current memory, the conversations, the
- *     activity) and every identifier or number in it appears there verbatim.
- *     The prompt tells the model never to add a fact absent from the inputs;
- *     this is the check that does not depend on it listening.
+ *     activity), and every identifier, number, day or month name and negation
+ *     in it appears there verbatim. The prompt tells the model never to add a
+ *     fact absent from the inputs; this is a deterministic second line behind
+ *     it. It is a lexical heuristic: it refuses invented ids, numbers, dates and
+ *     negations, and claims whose words are not in the inputs, but it cannot
+ *     prove that a sentence follows from them.
  *   - **Merged and deduped.** Entries repeated within or across sections are
  *     written once.
  *   - **Within the cap.** The model orders entries most important first; the
@@ -32,7 +35,7 @@ const STOPWORDS = new Set([
   'about', 'also', 'been', 'being', 'both', 'could', 'does', 'each', 'from', 'have', 'into', 'just', 'like', 'more',
   'most', 'must', 'only', 'other', 'over', 'same', 'should', 'some', 'such', 'than', 'that', 'their', 'them', 'then',
   'there', 'these', 'they', 'this', 'those', 'very', 'were', 'what', 'when', 'where', 'which', 'while', 'will', 'with',
-  'would', 'your', 'yours', 'always', 'never', 'user', 'agent',
+  'would', 'your', 'yours', 'always', 'user', 'agent',
   // The verbs a follow-up is phrased with ("Check whether…"): instructions, not facts.
   'check', 'whether', 'follow', 'confirm', 'remind', 'still', 'done', 'review', 'update', 'tomorrow', 'morning',
 ]);
@@ -49,12 +52,15 @@ const CALENDAR_WORDS = new Set([
   'jan', 'feb', 'apr', 'jun', 'jul', 'aug', 'sep', 'sept', 'oct', 'nov', 'dec',
 ]);
 
+/** Words that flip a statement: one the inputs do not contain makes a different claim. */
+const NEGATIONS = new Set(['not', 'no', 'never', 'cannot', 'without', 'none', 'nothing', 'nobody', 'neither', 'nor', 'isn', 'wasn', 'don', 'doesn', 'didn', 'won', 'shouldn']);
+
 /**
  * A token that names something exact must appear verbatim: anything carrying a digit (an id, a version like `v2`, an
- * amount, a date) at any length, and a day or month name.
+ * amount, a date) at any length, a day or month name, and a negation.
  */
 function isExactToken(word: string): boolean {
-  return /\d/.test(word) || CALENDAR_WORDS.has(word);
+  return /\d/.test(word) || CALENDAR_WORDS.has(word) || NEGATIONS.has(word);
 }
 
 function stem(word: string): string {
@@ -81,7 +87,7 @@ function groundedIn(line: string, corpus: Corpus): boolean {
   return present / content.length >= MIN_GROUNDED_SHARE;
 }
 
-/** Whether `line` states only what `inputs` contains (see the module comment). */
+/** Whether `line` passes the grounding heuristic against `inputs` (see the module comment: lexical, not proof). */
 export function isGrounded(line: string, inputs: string): boolean {
   return groundedIn(line, corpusOf(inputs));
 }

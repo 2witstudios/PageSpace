@@ -8,6 +8,7 @@
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createServer } from 'node:http';
+import { Client } from 'pg';
 import type { AddressInfo } from 'node:net';
 import { MockLanguageModelV3 } from 'ai/test';
 import { createId } from '@paralleldrive/cuid2';
@@ -483,6 +484,59 @@ describe('second review round of #3072', () => {
     expect(await child(agent.id, 'Dreams')).toBeNull();
     const [row] = await db.select().from(agentDreams).where(eq(agentDreams.agentPageId, agent.id));
     expect(row).toMatchObject({ status: 'failed', error: 'reaped', memoryPageId: null, journalPageId: null });
+  });
+
+  it('a live dream holds its agent for its whole run: another run is refused and cannot reap it, however old its row', async () => {
+    const user = await owner();
+    const drive = await factories.createDrive(user.id);
+    const agent = await agentIn(drive.id);
+    await talk(agent.id, user.id);
+    // An in-flight dream, paused in a write stage for hours: its row is running and its run still holds the lock.
+    const [inFlight] = await db.insert(agentDreams).values({
+      agentPageId: agent.id, userId: user.id, trigger: 'scheduled', status: 'running', startedAt: new Date(Date.now() - 3 * HOUR),
+    }).returning();
+    const live = new Client({ connectionString: process.env.DATABASE_URL });
+    await live.connect();
+    await live.query('SELECT pg_advisory_lock(hashtext($1))', [`agent-dream:${agent.id}`]);
+    try {
+      const calls: Parameters<ResolveDreamProvider>[] = [];
+      const second = await runDream({ agentPageId: agent.id, ownerId: user.id, trigger: 'manual' }, deps(fakeProvider(OUTPUT, calls)));
+      expect(second).toMatchObject({ status: 'skipped', code: 'already_dreaming', dreamId: null });
+      expect(calls).toHaveLength(0);
+      const [row] = await db.select().from(agentDreams).where(eq(agentDreams.id, inFlight.id));
+      expect(row.status).toBe('running');
+    } finally {
+      // The run's process dies: its connection, and with it the lock, go away.
+      await live.end();
+    }
+
+    const next = await runDream({ agentPageId: agent.id, ownerId: user.id, trigger: 'manual' }, deps(fakeProvider(OUTPUT)));
+    expect(next.status).toBe('succeeded');
+    const [reaped] = await db.select().from(agentDreams).where(eq(agentDreams.id, inFlight.id));
+    expect(reaped.status).toBe('failed');
+  });
+
+  it('a rename between finding Agent Memory and writing it refuses the write', async () => {
+    const user = await owner();
+    const drive = await factories.createDrive(user.id);
+    const agent = await agentIn(drive.id);
+    const memoryPage = await factories.createPage(drive.id, {
+      parentId: agent.id, title: MEMORY_PAGE_TITLE, type: 'DOCUMENT', content: '- Releases ship on Thursdays', contentMode: 'markdown', revision: 0,
+    });
+    await talk(agent.id, user.id);
+    const realUpdate = pageService.updatePage.bind(pageService);
+    vi.spyOn(pageService, 'updatePage').mockImplementation(async (pageId, actor, updates, options) => {
+      if (pageId === memoryPage.id && 'content' in updates) {
+        // The owner renames the page in the instant between the dream finding it and writing it.
+        await db.update(pages).set({ title: 'Old notes', revision: sql`${pages.revision} + 1` }).where(eq(pages.id, memoryPage.id));
+      }
+      return realUpdate(pageId, actor, updates, options);
+    });
+
+    const outcome = await runDream({ agentPageId: agent.id, ownerId: user.id, trigger: 'manual' }, deps(fakeProvider(OUTPUT)));
+    expect(outcome.status).toBe('succeeded');
+    const [after] = await db.select().from(pages).where(eq(pages.id, memoryPage.id));
+    expect(after).toMatchObject({ title: 'Old notes', content: '- Releases ship on Thursdays' });
   });
 
   it('makes an existing shared Dreams/<date> page private before appending the dream to it', async () => {

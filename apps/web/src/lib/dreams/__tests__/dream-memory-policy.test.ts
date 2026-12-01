@@ -44,6 +44,12 @@ describe('isGrounded', () => {
     expect(isGrounded('Launch review moved to March', CORPUS)).toBe(false);
   });
 
+  it('refuses a negation the inputs do not contain (review of #3072)', () => {
+    expect(isGrounded('Launch review was not moved to Friday', CORPUS)).toBe(false);
+    expect(isGrounded('Never keep the pricing doc in Drafts', CORPUS)).toBe(false);
+    expect(isGrounded('The release is not ready', 'The release is not ready yet.')).toBe(true);
+  });
+
   it('refuses a line with no content words at all', () => {
     expect(isGrounded('- - -', CORPUS)).toBe(false);
   });

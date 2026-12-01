@@ -143,7 +143,9 @@ export async function writeAgentMemory(
     existing.id,
     dreamWriteActor(input.ownerId, input.agentDriveId),
     { content: body },
-    { expectedContentRevision: existing.contentRevision, context: mutationContext(input) },
+    // Content revision: the owner's edit since the dream read wins. Page revision, from the read just above: a rename
+    // or move between finding the page and writing it refuses the write too.
+    { expectedContentRevision: existing.contentRevision, expectedRevision: existing.revision, context: mutationContext(input) },
   );
   if (!result.success) {
     if (result.status === 409 || result.status === 428) return { written: false, pageId: existing.id, reason: 'edited_during_dream' };

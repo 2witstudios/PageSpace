@@ -26,7 +26,7 @@
 
 import { generateObject } from 'ai';
 import { db } from '@pagespace/db/db';
-import { and, desc, eq, lt } from '@pagespace/db/operators';
+import { and, desc, eq } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
 import { drives, pages } from '@pagespace/db/schema/core';
 import { userBuiltinAgents } from '@pagespace/db/schema/user-builtin-agents';
@@ -39,6 +39,8 @@ import {
 import { isOnPrem } from '@pagespace/lib/deployment-mode';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { errorLogFields } from '@pagespace/lib/logging/error-cause';
+import { getAdvisoryLockPool } from '@pagespace/db/db';
+import { throwIfLockLost, withAdvisoryLock } from '@pagespace/db/advisory-lock';
 import { AIMonitoring, discardUsageOutcome } from '@pagespace/lib/monitoring/ai-monitoring';
 import { canUserEditPage } from '@pagespace/lib/permissions/permissions';
 import { isDriveLead } from '@pagespace/lib/permissions/drive-relationship';
@@ -56,16 +58,12 @@ import { readAgentMemory, writeAgentMemory, writeJournalEntry, type DreamWriteCo
 import { dreamWriteActor } from './dream-actor';
 import { DREAM_CHECK_IN_TITLE, scheduleDreamCheckIns } from './dream-check-ins';
 
-/** A `running` dream older than this was interrupted (a crash or deploy) and is failed so the agent can dream again. */
-export const STALE_DREAM_MS = 30 * 60 * 1000;
-/**
- * The model call's deadline: well inside STALE_DREAM_MS, so a live dream is never reaped as stale. A dream that does
- * lose its claim anyway writes nothing more (`assertStillHolds`).
- */
+/** The model call's deadline, so one stuck provider call cannot hold an agent's dream lock indefinitely. */
 export const DREAM_MODEL_DEADLINE_MS = 10 * 60 * 1000;
 
 export type DreamSkipCode =
   | 'already_dreaming'
+  | 'unavailable'
   | 'not_enabled'
   | 'not_found'
   | 'not_owner'
@@ -97,6 +95,7 @@ const defaultDeps: DreamDeps = {
 
 const SKIP_MESSAGES: Record<DreamSkipCode, string> = {
   already_dreaming: 'A dream is already running for this agent.',
+  unavailable: 'Dreams are unavailable for a moment. Try again shortly.',
   not_enabled: 'Dreaming is turned off for this agent.',
   not_found: 'This agent could not be found.',
   not_owner: 'Only the owner of this agent\'s drive can dream it.',
@@ -166,14 +165,18 @@ export async function loadDreamAgent(agentPageId: string): Promise<LoadedAgent |
   };
 }
 
-async function failStaleDreams(agentPageId: string, now: Date): Promise<void> {
+/**
+ * Fail the agent's `running` rows. Called only while holding the agent's dream lock, which a live dream holds for its
+ * whole run: a `running` row seen then belongs to a run that died with its connection (a crash or deploy), never to
+ * one still in flight.
+ */
+async function failInterruptedDreams(agentPageId: string, now: Date): Promise<void> {
   await db
     .update(agentDreams)
     .set({ status: 'failed', finishedAt: now, error: 'The dream was interrupted before it finished.' })
     .where(and(
       eq(agentDreams.agentPageId, agentPageId),
       eq(agentDreams.status, 'running'),
-      lt(agentDreams.startedAt, new Date(now.getTime() - STALE_DREAM_MS)),
     ));
 }
 
@@ -186,7 +189,7 @@ function isUniqueViolation(error: unknown): boolean {
 
 /** Claim the agent for one dream, or null when another dream holds it. */
 async function claimDream(agent: LoadedAgent, trigger: AgentDreamTrigger, now: Date): Promise<{ id: string; windowStart: Date | null } | null> {
-  await failStaleDreams(agent.id, now);
+  await failInterruptedDreams(agent.id, now);
   const [lastSucceeded] = await db
     .select({ startedAt: agentDreams.startedAt })
     .from(agentDreams)
@@ -218,10 +221,11 @@ async function finish(
     .where(and(eq(agentDreams.id, dreamId), eq(agentDreams.status, 'running')));
 }
 
-/** Thrown when this dream no longer holds the agent (it ran past STALE_DREAM_MS and was reaped): it writes nothing more. */
+/** Thrown when this dream no longer holds the agent (its lock connection died, or its row was settled): it writes nothing more. */
 class DreamClaimLostError extends Error {}
 
-async function assertStillHolds(dreamId: string): Promise<void> {
+async function assertStillHolds(dreamId: string, signal: AbortSignal): Promise<void> {
+  throwIfLockLost(signal, 'the next dream write');
   const [row] = await db.select({ status: agentDreams.status }).from(agentDreams).where(eq(agentDreams.id, dreamId)).limit(1);
   if (row?.status !== 'running') throw new DreamClaimLostError('the dream no longer holds the agent');
 }
@@ -268,6 +272,24 @@ export async function runDream(
     return { status: 'skipped', dreamId: null, code: 'not_enabled', message: SKIP_MESSAGES.not_enabled };
   }
 
+  // One dream per agent, and only while its run is alive: the run holds the agent's session advisory lock for its
+  // whole life, on a dedicated connection. A busy lock is a live dream; a free one means any `running` row left
+  // behind died with its connection, so it is failed at once instead of after a guessed timeout.
+  const locked = await withAdvisoryLock(getAdvisoryLockPool(), `agent-dream:${agent.id}`, (lock) => dreamUnderLock(agent, input, deps, lock));
+  if (locked.outcome === 'lock_busy') return { status: 'skipped', dreamId: null, code: 'already_dreaming', message: SKIP_MESSAGES.already_dreaming };
+  if (locked.outcome === 'connection_error') {
+    loggers.api.warn('Dream not started: the dream lock could not be taken', { agentPageId: agent.id, ...errorLogFields(locked.error) });
+    return { status: 'skipped', dreamId: null, code: 'unavailable', message: SKIP_MESSAGES.unavailable };
+  }
+  return locked.result;
+}
+
+async function dreamUnderLock(
+  agent: LoadedAgent,
+  input: { agentPageId: string; ownerId: string; trigger: AgentDreamTrigger; onClaimed?: (dreamId: string) => void },
+  deps: DreamDeps,
+  lock: AbortSignal,
+): Promise<DreamOutcome> {
   const startedAt = deps.now();
   const claim = await claimDream(agent, input.trigger, startedAt);
   if (!claim) return { status: 'skipped', dreamId: null, code: 'already_dreaming', message: SKIP_MESSAGES.already_dreaming };
@@ -373,7 +395,7 @@ export async function runDream(
       throw error;
     }
 
-    await assertStillHolds(dreamId);
+    await assertStillHolds(dreamId, lock);
     // D-OW-62: provenance first, then the pages that restate it.
     await db.update(agentDreams).set({ orgIds, usage }).where(eq(agentDreams.id, dreamId));
 
@@ -397,13 +419,13 @@ export async function runDream(
           .where(eq(agentDreams.id, dreamId));
       },
     };
-    await assertStillHolds(dreamId);
+    await assertStillHolds(dreamId, lock);
     // A memory with nothing durable left is not written over one that has content.
     const memoryResult = memory.entryCount === 0 && memoryRead.content.trim()
       ? { written: false as const, pageId: memoryRead.pageId, reason: 'empty' as const }
       : await writeAgentMemory(write, memory.markdown, memoryRead);
 
-    await assertStillHolds(dreamId);
+    await assertStillHolds(dreamId, lock);
     // SLP-3.5: each follow-up becomes a 09:00 check-in in the agent's "Dream check-ins" conversation.
     const checkIns = await scheduleDreamCheckIns({
       dreamId,
@@ -415,7 +437,7 @@ export async function runDream(
       now: startedAt,
     });
 
-    await assertStillHolds(dreamId);
+    await assertStillHolds(dreamId, lock);
     const groundedJournal = (lines: readonly string[]) => groundLines(lines.map((line) => line.trim()).filter(Boolean), corpus).kept;
     const journalPageId = await writeJournalEntry(write, localDate, renderJournalEntry({
       localDate,
