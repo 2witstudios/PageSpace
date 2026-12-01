@@ -67,6 +67,10 @@ describe('built-in agent registry', () => {
     );
   });
 
+  it('SLP-2.2 given stored tools for runs outside its own chat, the imago agent should be able to notify its owner', () => {
+    expect(getBuiltinAgent('imago').enabledTools).toContain('notify_user');
+  });
+
   it('given a key, getBuiltinAgent should return that key\'s definition', () => {
     for (const agent of BUILTIN_AGENTS) expect(getBuiltinAgent(agent.key)).toBe(agent);
   });

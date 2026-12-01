@@ -17,6 +17,7 @@ import RightPanel from "@/components/layout/right-sidebar";
 import { NavigationProvider } from "@/components/layout/NavigationProvider";
 import { TabBar } from "@/components/layout/tabs";
 import { GlobalChatProvider } from "@/contexts/GlobalChatContext";
+import { GlobalConversationDeepLink } from "@/components/notifications/GlobalConversationDeepLink";
 import { VoiceSessionProvider } from "@/contexts/VoiceSessionContext";
 import { useBreakpoint } from "@/hooks/useBreakpoint";
 import { motion, AnimatePresence } from "motion/react";
@@ -32,7 +33,7 @@ import { useTabSync } from "@/hooks/useTabSync";
 import { ResizablePanelGroup, ResizablePanel, ResizableHandle } from "@/components/ui/resizable";
 import { useEditingStore } from "@/stores/useEditingStore";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef } from "react";
 import {
   Sheet,
   SheetContent,
@@ -446,6 +447,10 @@ function Layout({ children }: LayoutProps) {
           global conversation from it.
         */}
         <VoiceSessionBridge />
+        {/* A Global Assistant agent message's deep link (SLP-2.1): load that conversation, reveal the assistant. */}
+        <Suspense fallback={null}>
+          <GlobalConversationDeepLink onReveal={() => handleRevealAssistant('sidebar')} />
+        </Suspense>
         <div
           className={`${showedBootScreenRef.current ? "app-shell-enter " : ""}flex flex-col overflow-hidden bg-gradient-to-br from-background via-background to-muted/10`}
           style={{ height: 'var(--app-height, 100dvh)' }}
