@@ -93,6 +93,8 @@ describe('SEC-2 (partial) SEC-3 (partial) the org sign-in seam is structural (D-
       'apps/web/src/lib/auth/google-avatar.ts': 'avatar import during sign-in: the user\'s own avatar, reaches no drive',
       'apps/web/src/lib/canvas/publish-page.ts': 'published-site regeneration, confined to the published drive',
       'apps/web/src/lib/integrations/zoom/process-webhook.ts': 'a Zoom recording filed into the connection\'s target drive',
+      'apps/web/src/lib/wakeups/wakeup-engine.ts': 'a scheduled agent wakeup\'s fire-time re-check that its owner can still open the agent, confined to the agent\'s drive',
+      'apps/web/src/lib/wakeups/watch-matcher.ts': 'an agent watch\'s check that its owner can view a changed page, confined to that page\'s drive',
       'apps/web/src/lib/integrations/zoom/webhook-trigger-executor.ts': 'a Zoom trigger, confined to the workflow\'s drive',
       'apps/web/src/lib/webhooks/page-webhook-trigger-executor.ts': 'a page webhook trigger, confined to the workflow\'s drive',
       'apps/web/src/lib/workflows/calendar-trigger-executor.ts': 'a calendar trigger, confined to the trigger\'s drive',

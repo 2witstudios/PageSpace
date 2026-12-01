@@ -95,7 +95,7 @@ import { resolveGenerationAdmission } from '@/lib/ai/core/generation-admission';
 import { makeOnStepFinishHandler } from '@/lib/ai/core/step-finish-handler';
 import { resolveRequestContext } from '@/lib/ai/core/resolve-request-context';
 import { validateUserMessageFileParts, hasFileParts } from '@/lib/ai/core/validate-image-parts';
-import { userMessageSaveRefusal } from './user-message-save-refusal';
+import { userMessageSaveRefusal, userMessageSource } from './user-message-save-refusal';
 import { hasVisionCapability, getToolMediaCapabilities } from '@/lib/ai/core/model-capabilities';
 import { guardToolResultMedia } from '@/lib/ai/tools/tool-media-guard';
 import { buildBuiltinSkillCatalog } from '@/lib/ai/core/skill-catalog';
@@ -147,6 +147,12 @@ export interface GlobalChatTurnContext {
    * is refused (its answer goes back to that run).
    */
   callerKeySource?: 'managed' | 'user_key';
+  /**
+   * The trusted authoring source of this turn's user message (`messages.source`). Set ONLY by a server-side caller
+   * that authenticated by other means — the signed agent-dispatch hop for a scheduled wakeup — and never read from a
+   * request body, so a browser cannot make its own message look scheduled.
+   */
+  messageSource?: 'wakeup';
 }
 
 
@@ -587,6 +593,7 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
           toolCalls: undefined,
           toolResults: undefined,
           uiMessage: userMessage, // Pass UIMessage to preserve part ordering
+          ...userMessageSource(ctx),
           triggeredBy: { userId, browserSessionId },
           // Same atomic isActive re-check as before the repository
           // extraction, now inside the repository's own transaction.

@@ -275,6 +275,10 @@
       "types": "./dist/schema/tasks.d.ts",
       "default": "./dist/schema/tasks.js"
     },
+    "./schema/agent-wakeups": {
+      "types": "./dist/schema/agent-wakeups.d.ts",
+      "default": "./dist/schema/agent-wakeups.js"
+    },
     "./schema/task-triggers": {
       "types": "./dist/schema/task-triggers.d.ts",
       "default": "./dist/schema/task-triggers.js"

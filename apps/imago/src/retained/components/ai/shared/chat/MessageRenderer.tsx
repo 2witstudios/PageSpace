@@ -15,6 +15,7 @@ import type { ConversationMessage } from './message-types';
 import { isTextGroupPart, isProcessedToolPart, isFileGroupPart, isCommandExecutionPart, isSpendFallbackPart, isToolRunGroupPart } from './message-types';
 import { ImageMessageContent } from './ImageMessageContent';
 import { isSpokenTurn } from './SpokenTurnGlyph';
+import { WakeupTurnCard, isWakeupTurn } from './WakeupTurnCard';
 import { SpendFallbackNotice } from '@/retained/components/messages/SpendFallbackNotice';
 import { CommandExecutionIndicator } from '@/retained/components/messages/CommandExecutionIndicator';
 
@@ -149,6 +150,13 @@ export const MessageRenderer: React.FC<MessageRendererProps> = React.memo(({
         />
       </ErrorBoundary>
     );
+  }
+
+  // ============================================
+  // Render a scheduled wakeup the agent set for itself — labelled, never a human bubble
+  // ============================================
+  if (isWakeupTurn(message)) {
+    return <WakeupTurnCard message={message} />;
   }
 
   // ============================================

@@ -7,7 +7,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectSeparator, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
-import { Loader2, Bot, FolderTree, Shield, Copy, Check, Code2, Wrench, TerminalSquare, Cable, ChevronLeft, KeyRound, Moon } from 'lucide-react';
+import { Loader2, Bot, FolderTree, Shield, Copy, Check, Code2, Wrench, TerminalSquare, Cable, ChevronLeft, KeyRound, AlarmClock, Moon } from 'lucide-react';
 import { toast } from 'sonner';
 import { useSWRConfig } from 'swr';
 import { useForm, useFormState, Controller } from 'react-hook-form';
@@ -23,6 +23,7 @@ import { useDriveEnvs } from '@/hooks/drive-envs/useDriveEnvs';
 import { AgentIntegrationsPanel } from './AgentIntegrationsPanel';
 import { AgentDreamsPanel } from './AgentDreamsPanel';
 import { AgentAccountsPanel } from '@/components/agent-accounts/AgentAccountsPanel';
+import { AgentScheduledPanel } from './AgentScheduledPanel';
 import {
   AgentSettingsMenu,
   type AgentSettingsCategory,
@@ -72,6 +73,8 @@ interface PageAgentSettingsTabProps {
    * the very tabs/buttons the user needs to leave Settings with, so the
    * host's Save button shows the confirmation inline instead. */
   onSaved?: () => void;
+  /** Scheduled → a wakeup's conversation link opens it here. */
+  onOpenConversation?: (conversationId: string) => void;
 }
 
 function ApiModelIdCard({ pageId }: { pageId: string }) {
@@ -163,6 +166,12 @@ const SETTINGS_ITEMS: AgentSettingsMenuItem[] = [
     icon: KeyRound,
   },
   {
+    key: 'scheduled',
+    title: 'Scheduled',
+    description: 'Wakeups and watches this agent has set for you, with Cancel',
+    icon: AlarmClock,
+  },
+  {
     key: 'dreams',
     title: 'Dreams',
     description: 'Nightly reflection that tidies Agent Memory and writes a dream journal',
@@ -183,7 +192,8 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
   isProviderConfigured,
   onSavingChange,
   onDirtyChange,
-  onSaved
+  onSaved,
+  onOpenConversation,
 }, ref) => {
   // Stable per-MOUNT identifier — distinguishes this instance from another
   // Settings surface for the SAME agent mounted elsewhere (see the
@@ -1207,6 +1217,10 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
             )}
 
             {category === 'accounts' && <AgentAccountsPanel scope={{ kind: 'agent_page', pageId }} />}
+
+            {category === 'scheduled' && (
+              <AgentScheduledPanel pageId={pageId} driveId={driveId} onOpenConversation={onOpenConversation} />
+            )}
 
             {category === 'dreams' && (
               <>
