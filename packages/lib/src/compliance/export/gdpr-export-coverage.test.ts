@@ -83,7 +83,7 @@ const EMPTY: AllUserData = {
   sessions: [],
   notifications: [],
   displayPreferences: [],
-  settings: { hotkeys: [], automation: null, toastNotifications: null, emailNotifications: [], imagoDriveAccess: [], featureFlags: [] },
+  settings: { hotkeys: [], automation: null, toastNotifications: null, emailNotifications: [], imagoDriveAccess: [], featureFlags: [], agentMessages: null, agentMessageDeliveries: [] },
   personalization: null,
   personalizationCandidates: [],
   pulseSummaries: [],
