@@ -30,6 +30,8 @@ import type { Dispatcher } from './dispatcher.js';
 /** The slice of `ws.WebSocket` this module uses; tests supply an EventEmitter. */
 export interface BridgeSocket {
   readonly readyState: number;
+  /** Bytes handed to `send` and not yet written to the network (`ws.WebSocket#bufferedAmount`). */
+  readonly bufferedAmount: number;
   send(data: string): void;
   close(code?: number, reason?: string): void;
   terminate(): void;
@@ -117,6 +119,8 @@ export interface BridgeConnection {
    * terminal's channel does not survive its socket.
    */
   push(frame: Frame): void;
+  /** Bytes queued on the live socket and not yet sent (0 with no socket): what terminal flow control watches. */
+  backlog(): number;
 }
 
 const EXPIRED_REASON_RE = /expired/i;
@@ -400,5 +404,6 @@ export function createBridgeConnection(deps: BridgeConnectionDeps): BridgeConnec
       if (socket === null || session.status !== 'authorized') return;
       send(socket, frame);
     },
+    backlog: () => socket?.bufferedAmount ?? 0,
   };
 }

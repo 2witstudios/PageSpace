@@ -29,6 +29,11 @@ import type { AuditLog } from './audit-log.js';
 import type { EphemeralX25519 } from './crypto.js';
 import type { PtyProcess, PtyRunner } from './pty-runner.js';
 
+/** Flow control on the bridge socket's send queue: pause terminals above HIGH, resume them below LOW, checking every POLL. */
+export const PTY_BACKLOG_HIGH_BYTES = 1024 * 1024;
+export const PTY_BACKLOG_LOW_BYTES = 256 * 1024;
+export const PTY_BACKLOG_POLL_MS = 50;
+
 /** Terminal sizes beyond these are refused as nonsense rather than handed to the PTY. */
 export const MAX_PTY_COLS = 1_000;
 export const MAX_PTY_ROWS = 500;
@@ -41,6 +46,14 @@ export interface PtySessionsDeps {
   readonly newSessionId: () => string;
   /** Push a frame on the live socket (dropped if there is none). */
   readonly push: (frame: Frame) => void;
+  /**
+   * Bytes queued on the live socket and not yet sent. Output is read from a
+   * terminal only while this is under `PTY_BACKLOG_HIGH_BYTES`: a shell that
+   * prints faster than the uplink carries is paused (losslessly — dropping a
+   * frame would break the channel's strict sequence) instead of growing the
+   * daemon's send queue without bound.
+   */
+  readonly backlog: () => number;
   readonly audit: AuditLog;
   readonly log: (line: string) => void;
 }
@@ -67,6 +80,8 @@ interface Session {
   ended: boolean;
   /** A frame failed the channel check: the shell is being killed and takes no more input. */
   refused: boolean;
+  /** Set while output reading is paused for the socket to drain: the timer that resumes it. */
+  drain: ReturnType<typeof setInterval> | null;
 }
 
 const sizeOk = (cols: number, rows: number) => Number.isInteger(cols) && Number.isInteger(rows) && cols > 0 && rows > 0 && cols <= MAX_PTY_COLS && rows <= MAX_PTY_ROWS;
@@ -80,9 +95,31 @@ export function createPtySessions(deps: PtySessionsDeps): PtySessions {
     deps.push(sealed.frame);
   };
 
+  const stopDrain = (session: Session) => {
+    if (session.drain !== null) clearInterval(session.drain);
+    session.drain = null;
+  };
+
+  /** Pause this terminal's output until the socket's send queue is back under the low-water mark. */
+  const throttle = (session: Session, proc: PtyProcess) => {
+    if (session.drain !== null || deps.backlog() <= PTY_BACKLOG_HIGH_BYTES) return;
+    proc.pause();
+    session.drain = setInterval(() => {
+      if (session.ended) {
+        stopDrain(session);
+        return;
+      }
+      if (deps.backlog() >= PTY_BACKLOG_LOW_BYTES) return;
+      stopDrain(session);
+      proc.resume();
+    }, PTY_BACKLOG_POLL_MS);
+    if (typeof session.drain === 'object' && session.drain !== null && 'unref' in session.drain) session.drain.unref();
+  };
+
   const finish = (sessionId: string, session: Session, code: number) => {
     if (session.ended) return;
     session.ended = true;
+    stopDrain(session);
     sessions.delete(sessionId);
     emit(session, { type: 'pty_exit', code });
     void deps.audit.record({ grantId: session.grant.grantId, principal: session.grant.principal, op: 'pty_open', verdict: `pty_exit:${sessionId}:${code}`, argsHash: session.grant.argsHash, exitCode: code });
@@ -98,7 +135,7 @@ export function createPtySessions(deps: PtySessionsDeps): PtySessions {
       const shared = ephemeral.agree(serverEphPub);
       const keys = shared === null ? null : derivePtyChannelKeys({ grantId: grant.grantId, sessionId, serverEphPub, machineEphPub: ephemeral.publicKeyB64, sharedSecret: shared, hkdf: deps.hkdf });
       if (keys === null) return { ok: false, reason: 'bad_key_exchange' };
-      const session: Session = { grant, channel: openPtyChannel({ sessionId, keys, sends: 'machine_to_server' }), process: null, ended: false, refused: false };
+      const session: Session = { grant, channel: openPtyChannel({ sessionId, keys, sends: 'machine_to_server' }), process: null, ended: false, refused: false, drain: null };
       sessions.set(sessionId, session);
       return {
         ok: true,
@@ -106,6 +143,7 @@ export function createPtySessions(deps: PtySessionsDeps): PtySessions {
         ephPub: ephemeral.publicKeyB64,
         abort: () => {
           session.ended = true;
+          stopDrain(session);
           sessions.delete(sessionId);
         },
         start: () => {
@@ -124,6 +162,7 @@ export function createPtySessions(deps: PtySessionsDeps): PtySessions {
             for (let offset = 0; offset < chunk.length; offset += MAX_PTY_CHUNK_BYTES) {
               emit(session, { type: 'pty_data', dataB64: chunk.subarray(offset, offset + MAX_PTY_CHUNK_BYTES).toString('base64') });
             }
+            throttle(session, proc);
           });
           proc.onExit((code) => finish(sessionId, session, code));
         },

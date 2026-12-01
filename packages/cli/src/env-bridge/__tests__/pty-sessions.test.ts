@@ -12,7 +12,7 @@ import { derivePtyChannelKeys, acceptPtyFrame, openPtyChannel, sealNextPtyFrame,
 import { MAX_PTY_CHUNK_BYTES, type Frame } from '@pagespace/lib/env-bridge/frame-codec';
 import type { Grant, NormalizedRequest } from '../lib-core.js';
 import { createEphemeralX25519, envBridgeHkdf as hkdf, envBridgeHmac as hmac } from '../crypto.js';
-import { createPtySessions, MAX_PTY_ROWS } from '../pty-sessions.js';
+import { createPtySessions, MAX_PTY_ROWS, PTY_BACKLOG_HIGH_BYTES, PTY_BACKLOG_LOW_BYTES, PTY_BACKLOG_POLL_MS } from '../pty-sessions.js';
 import type { PtyProcess, PtyRunner } from '../pty-runner.js';
 import type { AuditEntry } from '../audit-log.js';
 
@@ -27,6 +27,8 @@ function fakeProcess() {
     onExit: (listener) => void (onExit = listener),
     write: vi.fn(),
     resize: vi.fn(),
+    pause: vi.fn(),
+    resume: vi.fn(),
     kill: vi.fn((signal: NodeJS.Signals) => {
       void signal;
       onExit(137);
@@ -37,12 +39,12 @@ function fakeProcess() {
   return proc;
 }
 
-function setup() {
+function setup(backlog: () => number = () => 0) {
   const proc = fakeProcess();
   const runner: PtyRunner = { start: vi.fn(() => proc), killAll: vi.fn(() => 0), liveCount: () => 0 };
   const pushed: Frame[] = [];
   const audits: AuditEntry[] = [];
-  const sessions = createPtySessions({ runner, hkdf, hmac, newEphemeral: createEphemeralX25519, newSessionId: () => 'pty_1', push: (frame) => void pushed.push(frame), audit: { record: async (entry) => void audits.push(entry) }, log: () => undefined });
+  const sessions = createPtySessions({ runner, hkdf, hmac, newEphemeral: createEphemeralX25519, newSessionId: () => 'pty_1', push: (frame) => void pushed.push(frame), backlog, audit: { record: async (entry) => void audits.push(entry) }, log: () => undefined });
   const server = createEphemeralX25519();
   const opened = sessions.open({ grant: GRANT, request: REQUEST, cols: 80, rows: 24, serverEphPub: server.publicKeyB64 });
   if (!opened.ok) throw new Error('open failed');
@@ -83,6 +85,46 @@ describe('pty sessions', () => {
     expect(sizes).toEqual([MAX_PTY_CHUNK_BYTES, 10]);
   });
 
+  it('given output faster than the socket sends it, should pause the terminal (losing nothing) and resume once the queue drains', () => {
+    vi.useFakeTimers();
+    try {
+      let queued = 0;
+      const t = setup(() => queued);
+      t.opened.ok && t.opened.start();
+      t.proc.emit(Buffer.from('a'));
+      expect(t.proc.pause).not.toHaveBeenCalled();
+      queued = PTY_BACKLOG_HIGH_BYTES + 1;
+      t.proc.emit(Buffer.from('b'));
+      t.proc.emit(Buffer.from('c'));
+      expect(t.proc.pause).toHaveBeenCalledTimes(1);
+      // Every byte read so far was still sent, sealed and in order.
+      expect(t.pushed.map((f) => Buffer.from((f as Extract<Frame, { type: 'pty_data' }>).dataB64, 'base64').toString()).join('')).toBe('abc');
+      for (const frame of t.pushed) expect(t.receive(frame)).toEqual({ ok: true });
+      queued = PTY_BACKLOG_LOW_BYTES;
+      vi.advanceTimersByTime(PTY_BACKLOG_POLL_MS * 3);
+      expect(t.proc.resume).not.toHaveBeenCalled();
+      queued = PTY_BACKLOG_LOW_BYTES - 1;
+      vi.advanceTimersByTime(PTY_BACKLOG_POLL_MS);
+      expect(t.proc.resume).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a terminal that exits while paused stops waiting for the socket to drain', () => {
+    vi.useFakeTimers();
+    try {
+      const t = setup(() => PTY_BACKLOG_HIGH_BYTES + 1);
+      t.opened.ok && t.opened.start();
+      t.proc.emit(Buffer.from('x'));
+      expect(t.proc.pause).toHaveBeenCalledTimes(1);
+      t.proc.exit(0);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('given the process exits, should push a sealed pty_exit with the code, forget the session, and audit it', async () => {
     const t = setup();
     t.opened.ok && t.opened.start();
@@ -111,7 +153,7 @@ describe('pty sessions', () => {
     vi.mocked(t.proc.kill).mockImplementation(() => undefined);
     let releaseAudit: () => void = () => undefined;
     const slowAudit = new Promise<void>((resolve) => { releaseAudit = resolve; });
-    const sessions = createPtySessions({ runner: t.runner, hkdf, hmac, newEphemeral: createEphemeralX25519, newSessionId: () => 'pty_2', push: () => undefined, audit: { record: () => slowAudit }, log: () => undefined });
+    const sessions = createPtySessions({ runner: t.runner, hkdf, hmac, newEphemeral: createEphemeralX25519, newSessionId: () => 'pty_2', push: () => undefined, backlog: () => 0, audit: { record: () => slowAudit }, log: () => undefined });
     const server = createEphemeralX25519();
     const opened = sessions.open({ grant: GRANT, request: REQUEST, cols: 80, rows: 24, serverEphPub: server.publicKeyB64 });
     if (!opened.ok) throw new Error('open failed');

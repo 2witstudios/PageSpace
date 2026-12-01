@@ -118,6 +118,8 @@ function connect(options: { tamperMachineFrame?: (frame: Frame) => Frame } = {})
       const arrived = overTheWire(options.tamperMachineFrame ? options.tamperMachineFrame(frame) : frame);
       registry.handleMachineFrame(machineSocket, arrived as Extract<PtyStreamFrame, { type: 'pty_data' | 'pty_exit' }>);
     },
+    // The in-memory "socket" here never queues, so flow control never engages.
+    backlog: () => 0,
     audit: { record: async () => undefined },
     log: () => undefined,
   });

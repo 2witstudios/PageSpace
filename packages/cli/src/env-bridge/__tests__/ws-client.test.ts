@@ -12,6 +12,7 @@ const GRANT: Frame = { type: 'grant_exec', grant: { grantId: 'g1' }, sig: 'AAAA'
 const PING: Frame = { type: 'ping', ts: 1 };
 
 class FakeSocket extends EventEmitter implements BridgeSocket {
+  bufferedAmount = 0;
   readonly sent: string[] = [];
   readyState = 0;
   closed: { code?: number; reason?: string } | null = null;
@@ -242,6 +243,17 @@ describe('ws-client — lifted reconnect/backoff/heartbeat; state driven by redu
     expect(renewal).toBe(encodeFrame({ type: 'session_renew', token: 'tok_3' }));
     // …well before the original token's 600 s expiry.
     expect(540_000 + SESSION_RENEW_MINT_TIMEOUT_MS + SESSION_RENEW_RETRY_MS).toBeLessThan(600_000);
+  });
+
+  it('M2: backlog reports the live socket\'s unsent bytes (what terminal flow control watches), and 0 with no socket', async () => {
+    const h = harness();
+    expect(h.connection.backlog()).toBe(0);
+    h.connection.start();
+    await flush();
+    h.socket().bufferedAmount = 4096;
+    expect(h.connection.backlog()).toBe(4096);
+    h.socket().drop(1006);
+    expect(h.connection.backlog()).toBe(0);
   });
 
   it('R2: a frame that fails decodeFrame is dropped + audited; the process does not throw and the dispatcher is not called', async () => {

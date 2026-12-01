@@ -28,6 +28,8 @@ function fakeSpawn() {
     write: vi.fn(),
     resize: vi.fn(),
     kill: vi.fn(),
+    pause: vi.fn(),
+    resume: vi.fn(),
   };
   const spawn = vi.fn<SpawnPty>(() => native);
   return { spawn, native, handlers };

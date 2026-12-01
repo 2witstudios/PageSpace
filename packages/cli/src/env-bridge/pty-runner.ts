@@ -43,6 +43,9 @@ export interface NativePty {
   write(data: string | Buffer): void;
   resize(cols: number, rows: number): void;
   kill(signal?: string): void;
+  /** Stop reading the terminal's output (the shell blocks on a full PTY, as on a real terminal under XOFF). */
+  pause(): void;
+  resume(): void;
 }
 
 export interface NativePtyOptions {
@@ -72,6 +75,9 @@ export interface PtyProcess {
   write(bytes: Buffer): void;
   resize(cols: number, rows: number): void;
   kill(signal: NodeJS.Signals): void;
+  /** Flow control: stop / restart reading output while the socket it is sent on drains. Lossless. */
+  pause(): void;
+  resume(): void;
 }
 
 export interface PtyRunner {
@@ -192,6 +198,8 @@ export function createPtyRunner(deps: PtyRunnerDeps): PtyRunner {
           write: () => undefined,
           resize: () => undefined,
           kill: () => undefined,
+          pause: () => undefined,
+          resume: () => undefined,
         };
       }
 
@@ -223,6 +231,12 @@ export function createPtyRunner(deps: PtyRunnerDeps): PtyRunner {
         },
         kill: (signal) => {
           if (exited === null && live.get(pty.pid) === pty) end(pty, signal);
+        },
+        pause: () => {
+          if (exited === null) pty.pause();
+        },
+        resume: () => {
+          if (exited === null) pty.resume();
         },
       };
     },

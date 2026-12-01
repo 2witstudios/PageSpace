@@ -74,6 +74,7 @@ const CREDENTIAL: MachineHostCredential = { kind: 'machine', privateKey: machine
 const POLICY = JSON.stringify({ mode: 'allowlist', principals: ['u1'], ops: ['exec'], roots: ['/home/me/proj'], envAllowlist: [] });
 
 class FakeSocket extends EventEmitter implements BridgeSocket {
+  bufferedAmount = 0;
   readonly sent: string[] = [];
   readyState = 0;
   closed: { code?: number; reason?: string } | null = null;

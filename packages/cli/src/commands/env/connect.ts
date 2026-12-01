@@ -264,9 +264,10 @@ export function createEnvConnectHandler(deps: EnvConnectHandlerDeps): CommandHan
     const ptyRunner = await deps.createPtyRunner(resolver);
     // Terminal output is pushed on whatever socket is live; bound once the connection exists below.
     let pushFrame: (frame: Frame) => void = () => undefined;
+    let socketBacklog: () => number = () => 0;
     const pty = ptyRunner === null
       ? undefined
-      : createPtySessions({ runner: ptyRunner, hkdf: envBridgeHkdf, hmac: envBridgeHmac, newEphemeral: createEphemeralX25519, newSessionId: () => `pty_${randomUUID()}`, push: (frame) => pushFrame(frame), audit, log });
+      : createPtySessions({ runner: ptyRunner, hkdf: envBridgeHkdf, hmac: envBridgeHmac, newEphemeral: createEphemeralX25519, newSessionId: () => `pty_${randomUUID()}`, push: (frame) => pushFrame(frame), backlog: () => socketBacklog(), audit, log });
     if (ptyRunner === null) log('terminals unavailable: the native PTY library did not load on this machine (pty: false)');
     const ask = loaded.policy?.mode === 'ask' && ctx.isTTY ? createAskPrompter({ confirm: deps.confirm, chooseScope: deps.chooseScope, write: (chunk) => ctx.stderr.write(chunk) }) : null;
     // Tier B: a request the terminal cannot (or should not) be asked about is
@@ -378,6 +379,7 @@ export function createEnvConnectHandler(deps: EnvConnectHandlerDeps): CommandHan
       },
     });
     pushFrame = (frame) => connection.push(frame);
+    socketBacklog = () => connection.backlog();
 
     deps.onSignal((signal) => {
       ctx.stderr.write(`\n${signal}: disconnecting.\n`);
