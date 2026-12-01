@@ -7,6 +7,7 @@ export const DEFAULT_ERROR_MESSAGES: Record<AIErrorCause['code'], string> = {
   daily_cap_exceeded: "You've reached your daily AI usage limit. Try again tomorrow.",
   spend_source_refused: 'The credit source for this request cannot cover it. Choose another source to continue.',
   rate_limit: 'The AI service is busy right now. Please try again in a few seconds.',
+  body_too_large: 'This message is too large to send. Remove some attachments and try again.',
   unknown: 'Something went wrong. Please try again.',
 };
 
@@ -17,6 +18,7 @@ export const RETRYABLE_BY_CODE: Record<AIErrorCause['code'], boolean> = {
   daily_cap_exceeded: false,
   spend_source_refused: false,
   rate_limit: true,
+  body_too_large: false,
   unknown: false,
 };
 
@@ -74,6 +76,10 @@ export const toErrorCause = (httpStatus: number, body: unknown): AIErrorCause =>
   }
 
   if (httpStatus === 401) return buildErrorCause('auth', httpStatus, undefined, false);
+  // CHAT-4: the chat routes' typed 413 (`chat_body_too_large`) — or any 413 from a proxy in
+  // front of them. Local copy, never the body: the fix is the user's (fewer attachments), and the
+  // composer keeps their draft so they can make it.
+  if (httpStatus === 413) return buildErrorCause('body_too_large', httpStatus, undefined, false);
   if (httpStatus === 429) return buildErrorCause('rate_limit', httpStatus, undefined, true);
   // 5xx with no recognizable code is a transient server failure — retryable.
   if (httpStatus >= 500) return buildErrorCause('unknown', httpStatus, undefined, true);

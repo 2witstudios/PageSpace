@@ -56,7 +56,13 @@
  *    in its own closure. There is no rising edge to detect and no latch to release, so the
  *    whole class of "the latch named the wrong conversation" bugs has nowhere to live.
  *
- * 4. THERE IS NO `stop()`. Deliberately, and this is leaf 5's whole point. Aborting a local
+ * 4. A REQUEST NAMES A TURN, NOT A TRANSCRIPT (CHAT-1). The base is read to decide WHAT to
+ *    send — which message to regenerate, whether an ask_user turn is answerable — and never
+ *    sent itself. Every POST carries one `turn` (`chat-turn-request.ts`), so its size does not
+ *    grow with the conversation; the old full-history body is what crossed Next's 10MB
+ *    middleware cut and left long tool-heavy conversations unable to accept another message.
+ *
+ * 5. THERE IS NO `stop()`. Deliberately, and this is leaf 5's whole point. Aborting a local
  *    read stops NOTHING — streams are server-owned by design and survive client disconnect —
  *    so a `stop()` on this shell could only ever end the run's VISIBLE life while it kept
  *    generating and kept billing. The one real Stop goes through `useStopStream` to
@@ -82,6 +88,12 @@ import {
 } from '@/retained/lib/ai/core/detached-stream-mode';
 import { openStreamSession } from '@/retained/lib/ai/streams/streamSessionRegistry';
 import { ASK_USER_TOOL_NAME } from '@/retained/lib/ai/tools/ask-user-tools';
+import {
+  regenerateTurnRequest,
+  toolAnswerTurnRequest,
+  userMessageTurnRequest,
+  type ChatTurnRequest,
+} from '@/retained/lib/ai/shared/chat-turn-request';
 
 /** The status vocabulary the surfaces already speak, kept so their branches do not churn. */
 export type ChatSessionStatus = 'ready' | 'submitted' | 'streaming' | 'error';
@@ -89,6 +101,11 @@ export type ChatSessionStatus = 'ready' | 'submitted' | 'streaming' | 'error';
 export interface ChatSessionSendOptions {
   /** The per-request body (chatId / conversationId / provider / toggles). */
   body?: Record<string, unknown>;
+}
+
+export interface ChatSessionRegenerateOptions extends ChatSessionSendOptions {
+  /** The user message to re-answer. Defaults to the conversation's last user message. */
+  userMessageId?: string;
 }
 
 export interface UseChatSessionOptions {
@@ -110,7 +127,9 @@ export interface UseChatSessionOptions {
   /** Identity for the optimistic store entry. `userId` is what `isOwnStream` compares. */
   triggeredBy: { userId: string; displayName: string };
   /**
-   * The settled messages a send composes over, resolved BY CONVERSATION at call time.
+   * The settled messages a send reasons over, resolved BY CONVERSATION at call time. Read to
+   * decide what a request names (the message to regenerate, whether an ask_user turn is
+   * answerable) — never sent as history (CHAT-1).
    *
    * Takes the target conversation rather than closing over one, and that signature is
    * load-bearing. It began as `() => UIMessage[]` fed from a per-surface ref, and two of the
@@ -140,8 +159,12 @@ export interface UseChatSessionResult {
     conversationId: string,
     options?: ChatSessionSendOptions,
   ) => Promise<void>;
-  /** Re-run the last turn. Same admission semantics as `sendMessage`. */
-  regenerate: (conversationId: string, options?: ChatSessionSendOptions) => Promise<void>;
+  /**
+   * Re-answer a user message — the server supersedes its replies and generates afresh. Same
+   * admission semantics as `sendMessage`. Rejects without sending when there is nothing to
+   * regenerate.
+   */
+  regenerate: (conversationId: string, options?: ChatSessionRegenerateOptions) => Promise<void>;
   /**
    * Record a client-side tool result and, when the turn is answerable, resume automatically.
    *
@@ -248,7 +271,7 @@ export const useChatSession = ({
    * removes.
    */
   const dispatch = useCallback(
-    async (targetConversationId: string, body: Record<string, unknown>, messagesForRequest: UIMessage[]): Promise<void> => {
+    async (targetConversationId: string, body: Record<string, unknown>, request: ChatTurnRequest): Promise<void> => {
       setSendState(targetConversationId, { status: 'submitted' });
 
       const identity = triggeredByRef.current;
@@ -266,7 +289,8 @@ export const useChatSession = ({
         const response = await fetchWithAuth(apiRef.current, {
           method: 'POST',
           headers,
-          body: JSON.stringify({ ...body, messages: messagesForRequest }),
+          // The turn, plus its one-message deploy-window copy — never the history.
+          body: JSON.stringify({ ...body, turn: request.turn, messages: request.messages }),
         });
 
         if (!response.ok) {
@@ -381,22 +405,22 @@ export const useChatSession = ({
       // answers into the persisted row by now, and carrying them forward would re-apply them
       // over whatever the reload returns.
       patchesRef.current = [];
-      const outbound = [...getBaseMessagesRef.current(targetConversationId), message];
-      await dispatch(targetConversationId, { ...(options?.body ?? {}) }, outbound);
+      await dispatch(targetConversationId, { ...(options?.body ?? {}) }, userMessageTurnRequest(message));
     },
     [dispatch],
   );
 
   const regenerate = useCallback(
-    async (targetConversationId: string, options?: ChatSessionSendOptions): Promise<void> => {
-      // The base IS the settled store view, so a regenerate after a reload re-sends real
-      // history rather than an empty transport array — the failure
-      // `hydrateTransportBeforeReinvoke` was invented to patch around, absent by construction.
-      await dispatch(
-        targetConversationId,
-        { ...(options?.body ?? {}) },
+    async (targetConversationId: string, options?: ChatSessionRegenerateOptions): Promise<void> => {
+      // The server supersedes the old replies and regenerates from the database (CHAT-3); the
+      // request names only WHICH message to re-answer. The base IS the settled store view, so
+      // that message resolves after a reload too.
+      const request = regenerateTurnRequest(
         getBaseMessagesRef.current(targetConversationId),
+        options?.userMessageId,
       );
+      if (!request) throw new Error('Nothing to regenerate: this conversation has no user message.');
+      await dispatch(targetConversationId, { ...(options?.body ?? {}) }, request);
     },
     [dispatch],
   );
@@ -427,7 +451,10 @@ export const useChatSession = ({
       // with the executed `finish` tool and that helper would loop forever.
       if (!askUserAnswersComplete({ messages: patched })) return { dispatched: false };
 
-      await dispatch(targetConversationId, { ...(options?.body ?? {}) }, patched);
+      // The predicate just established that the LAST message is the paused assistant turn and
+      // every question on it is answered; the request names that message and its answers.
+      const answered = patched[patched.length - 1];
+      await dispatch(targetConversationId, { ...(options?.body ?? {}) }, toolAnswerTurnRequest(answered));
       return { dispatched: true };
     },
     [composeMessages, dispatch],
