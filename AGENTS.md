@@ -258,7 +258,7 @@ PageSpace has 17 specialized domain expert agents with deep knowledge of specifi
 - **Commits**: short, imperative subject (≤72 chars), optional scope like `[web]`, `[processor]`
 - **PRs**: clear description, linked issues, screenshots for UI, note DB migrations and any `.env` or config changes. Include reproduction/verification steps.
 - **Before opening**: run `bun run build`, `bun run typecheck`, and relevant `db:*` tasks
-- **Documentation**: When changes land, update the changelog and any user-visible notes
+- **Documentation**: When changes land, update any user-visible notes. Changelog entries go in a new `changelog.d/<branch-name>.md` fragment, never directly in `CHANGELOG.md`'s `## [Unreleased]` (CI fails that; see `changelog.d/README.md`)
 
 ## 7. SECURITY & CONFIGURATION
 
