@@ -19,7 +19,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
     that carries a code only the two ends of that terminal can produce, in strict order. A forged,
     replayed or reordered frame ends the terminal.
   - **A terminal ends** when you close it, the shell exits, you press Stop, the machine is revoked,
-    or the daemon disconnects. Stop's count of what it ended includes terminals.
+    or the daemon disconnects — and so does everything still running on it, including commands you
+    put in the background (`cmd &`). Stop's count of what it ended includes terminals.
   - **A terminal that prints faster than your connection uploads is paused until it catches up**,
     as on a real terminal, so a runaway command cannot fill the daemon's memory.
   - Terminals need the native PTY library bundled with the CLI (`@lydell/node-pty`, prebuilt for
