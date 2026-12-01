@@ -83,7 +83,7 @@ import type { MCPTool } from '@/types/mcp';
 import type { LocationContext } from '@/lib/ai/shared/chat-types';
 import type { ContextRef } from '@/lib/ai/shared/buildContextRef';
 import { AIMonitoring } from '@pagespace/lib/monitoring/ai-monitoring';
-import { calculateTotalContextSize } from '@pagespace/lib/monitoring/ai-context-calculator';
+import { calculateTotalContextSize, getContextWindowSize } from '@pagespace/lib/monitoring/ai-context-calculator';
 import {
   attachStreamFinisher,
   createStreamAbortController,
@@ -1068,7 +1068,7 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
     // Sanitize, compact, and elide via the unified seam.
     // finalSystemPrompt + finalTools are now known — pass for accurate token budgeting.
     // IIFE keeps the outputs const (each is assigned exactly once).
-    const { modelMessages, stableBoundaryIndex, scheduleCompaction, contextMessagesForTracking } =
+    const { modelMessages, stableBoundaryIndex, scheduleCompaction, scheduleOverflowCompaction, contextMessagesForTracking } =
       await (async () => {
         const prepared = await prepareHistoryForModel({
           history: conversationHistory,
@@ -1117,6 +1117,7 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
           modelMessages,
           stableBoundaryIndex,
           scheduleCompaction: prepared.scheduleCompaction,
+          scheduleOverflowCompaction: prepared.scheduleOverflowCompaction,
           contextMessagesForTracking,
         };
       })();
@@ -1268,6 +1269,13 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
           startTimeMs: startTime,
           logger: loggers.api,
           toSentMessages,
+          // A transcript that outgrows the model's window is cut and retried once, and
+          // compacted at once (CHAT-7). Same model and provider the history seam budgeted on.
+          contextOverflow: {
+            contextWindowTokens: getContextWindowSize(currentModel, currentProvider),
+            overheadTokens: contextCalculation.systemPromptTokens + contextCalculation.toolDefinitionTokens,
+            onOverflow: scheduleOverflowCompaction,
+          },
           buildStreamText: (messages, opts) => {
             turnTimer.modelRequest();
             const messagesWithContext = toSentMessages(messages);

@@ -167,7 +167,7 @@ import {
 } from '@/lib/ai/core/stream-abort-registry';
 import { runAgentWithRetry, AGENT_MAX_STEPS, isRunAborted, type RunAgentWithRetryResult } from '@/lib/ai/core/run-agent-with-retry';
 import { agentRunBillingFields } from '@/lib/ai/core/agent-run-billing';
-import { estimateSystemPromptTokens, estimateToolDefinitionTokens } from '@pagespace/lib/monitoring/ai-context-calculator';
+import { estimateSystemPromptTokens, estimateToolDefinitionTokens, getContextWindowSize } from '@pagespace/lib/monitoring/ai-context-calculator';
 import { resolveRequestContext } from '@/lib/ai/core/resolve-request-context';
 import { locationContextToPageContext, pageContextToLocationContext } from '@/lib/ai/shared/buildPageContext';
 import type { LocationContext } from '@/lib/ai/shared/chat-types';
@@ -2092,6 +2092,13 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
             startTimeMs: startTime,
             logger: loggers.ai,
             toSentMessages,
+            // A transcript that outgrows the model's window is cut and retried once, and
+            // compacted at once (CHAT-7). Same model and provider the history seam budgeted on.
+            contextOverflow: {
+              contextWindowTokens: getContextWindowSize(resolvedModelName ?? currentModel, resolvedProvider ?? currentProvider),
+              overheadTokens: promptOverheadTokens(),
+              onOverflow: prepared.scheduleOverflowCompaction,
+            },
             buildStreamText: (messages, opts) => {
               turnTimer.modelRequest();
               const messagesWithContext = toSentMessages(messages);

@@ -327,6 +327,7 @@ vi.mock('@pagespace/lib/monitoring/ai-monitoring', () => ({
   extractOpenRouterGenerationIds: vi.fn(() => []),
 }));
 vi.mock('@pagespace/lib/monitoring/ai-context-calculator', () => ({
+  getContextWindowSize: vi.fn().mockReturnValue(200_000),
   calculateTotalContextSize: vi.fn().mockReturnValue({
     totalTokens: 0, messageCount: 0, systemPromptTokens: 0, toolDefinitionTokens: 0,
     conversationTokens: 0, wasTruncated: false, truncationStrategy: undefined, messageIds: [],

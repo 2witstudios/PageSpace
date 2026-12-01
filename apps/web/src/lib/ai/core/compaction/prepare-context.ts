@@ -2,6 +2,7 @@ import { after } from 'next/server';
 import {
   buildModelContext,
   type CompactionMessage,
+  type CompactionPlan,
   type CompactionState,
 } from '@pagespace/lib/ai/context-window';
 import { estimateTokens } from '@pagespace/lib/monitoring/ai-context-calculator';
@@ -47,6 +48,16 @@ export interface PreparedContext {
    * where after() from next/server is unavailable.
    */
   pendingCompaction: RunCompactionParams | null;
+  /**
+   * The provider refused this turn's context as longer than the model's window (CHAT-7):
+   * plan a compaction of everything before the active turn — whatever the thresholds say,
+   * since our estimate evidently fell short — and run it NOW rather than after the response,
+   * so the person's next turn starts from a summary. Same spend target and key source as the
+   * turn (ADR 0009). Runs at most once per turn, and makes a later scheduleCompaction() a
+   * no-op, so one turn never pays for two compactions. Safe to call from inside the stream:
+   * it needs no request scope.
+   */
+  scheduleOverflowCompaction: (info?: { reportedLimitTokens?: number }) => void;
 }
 
 export async function prepareConversationContext(
@@ -71,7 +82,7 @@ export async function prepareConversationContext(
 
   // Gate: non-admin users get exact legacy behavior
   if (!canUseCompaction(user)) {
-    return { messages, scheduleCompaction: noop, pendingCompaction: null };
+    return { messages, scheduleCompaction: noop, pendingCompaction: null, scheduleOverflowCompaction: noop };
   }
 
   // Scoped read: a reused/colliding conversationId must never attach another
@@ -95,21 +106,15 @@ export async function prepareConversationContext(
   // only the schema/description payload — which is exactly what the model receives.
   const toolTokens = tools ? estimateTokens(JSON.stringify(tools)) : 0;
 
-  const result = buildModelContext({
-    messages,
-    compaction,
-    model,
-    provider,
-    systemPromptTokens,
-    toolTokens,
-  });
+  const contextParams = { messages, compaction, model, provider, systemPromptTokens, toolTokens };
+  const result = buildModelContext(contextParams);
 
   const contextMessages: CompactionMessage[] = result.summaryMessage
     ? [result.summaryMessage, ...result.tailMessages]
     : result.tailMessages;
 
-  const pendingCompaction: PreparedContext['pendingCompaction'] =
-    result.compactionPlan && user?.id
+  const compactionParams = (plan: CompactionPlan | null): RunCompactionParams | null =>
+    plan && user?.id
       ? {
           conversationId,
           source,
@@ -117,18 +122,37 @@ export async function prepareConversationContext(
           userId: user.id,
           provider,
           model,
-          plan: result.compactionPlan,
+          plan,
           spend,
           ...(keySource ? { turnKeySource: keySource } : {}),
           ...(contentDriveIds && contentDriveIds.length > 0 ? { contentDriveIds } : {}),
         }
       : null;
 
+  const pendingCompaction = compactionParams(result.compactionPlan);
+  // One compaction per turn, whichever path starts it first.
+  let compactionStarted = false;
+
   const scheduleCompaction = (): void => {
-    if (!pendingCompaction) return;
+    if (!pendingCompaction || compactionStarted) return;
+    compactionStarted = true;
     const params = pendingCompaction;
     after(() => runCompaction(params));
   };
 
-  return { messages: contextMessages, scheduleCompaction, pendingCompaction };
+  const scheduleOverflowCompaction: PreparedContext['scheduleOverflowCompaction'] = (info) => {
+    if (compactionStarted) return;
+    const forced = buildModelContext({
+      ...contextParams,
+      forceHardCut: true,
+      contextWindowOverride: info?.reportedLimitTokens,
+    });
+    const params = compactionParams(forced.compactionPlan);
+    if (!params) return;
+    compactionStarted = true;
+    // runCompaction never throws: every failure is caught and logged inside it.
+    void runCompaction(params);
+  };
+
+  return { messages: contextMessages, scheduleCompaction, pendingCompaction, scheduleOverflowCompaction };
 }

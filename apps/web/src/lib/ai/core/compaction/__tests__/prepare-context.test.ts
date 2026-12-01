@@ -170,3 +170,69 @@ describe('prepareConversationContext — admin path', () => {
     expect(result.pendingCompaction?.spend).toEqual(baseParams.spend);
   });
 });
+
+describe('prepareConversationContext — compaction after a context overflow (CHAT-7)', () => {
+  const mockRun = vi.mocked(runCompaction);
+
+  it('runs a compaction of the earlier turns at once, on the turn\'s own spend and key, even under every threshold', async () => {
+    const messages = [...smallHistory(), msg('m5', 'user', 'the active turn', '2024-01-01T00:00:05Z')];
+    const result = await prepareConversationContext({
+      ...baseParams,
+      messages,
+      user: { id: 'u1', role: 'user' },
+      keySource: 'managed',
+      contentDriveIds: ['drive-2'],
+    });
+    expect(result.pendingCompaction, 'nothing is planned at turn start').toBeNull();
+
+    result.scheduleOverflowCompaction({ reportedLimitTokens: 1_000 });
+
+    expect(mockAfter, 'not deferred until the response ends').not.toHaveBeenCalled();
+    expect(mockRun).toHaveBeenCalledTimes(1);
+    const params = mockRun.mock.calls[0][0];
+    expect({
+      ids: params.plan.messagesToSummarize.map((m) => m.id),
+      upTo: params.plan.compactedUpToMessageId,
+      turnKeySource: params.turnKeySource,
+      contentDriveIds: params.contentDriveIds,
+      spend: params.spend,
+      userId: params.userId,
+    }).toEqual({
+      ids: ['m1', 'm2', 'm3', 'm4'],
+      upTo: 'm4',
+      turnKeySource: 'managed',
+      contentDriveIds: ['drive-2'],
+      spend: baseParams.spend,
+      userId: 'u1',
+    });
+  });
+
+  it('runs it once, and the end-of-turn schedule does not run a second', async () => {
+    const result = await prepareConversationContext({
+      ...baseParams,
+      messages: hugeHistory(),
+      user: { id: 'u1', role: 'user' },
+    });
+    expect(result.pendingCompaction, 'the huge history already planned one at turn start').not.toBeNull();
+
+    result.scheduleOverflowCompaction();
+    result.scheduleOverflowCompaction();
+    result.scheduleCompaction();
+
+    expect({ runs: mockRun.mock.calls.length, deferred: mockAfter.mock.calls.length }).toEqual({ runs: 1, deferred: 0 });
+  });
+
+  it('does nothing when the only turn is the active one, or for an unauthenticated caller', async () => {
+    const single = await prepareConversationContext({
+      ...baseParams,
+      messages: [msg('m1', 'user', 'only turn', '2024-01-01T00:00:01Z')],
+      user: { id: 'u1', role: 'user' },
+    });
+    const anonymous = await prepareConversationContext({ ...baseParams, messages: smallHistory(), user: null });
+
+    single.scheduleOverflowCompaction();
+    anonymous.scheduleOverflowCompaction();
+
+    expect(mockRun).not.toHaveBeenCalled();
+  });
+});
