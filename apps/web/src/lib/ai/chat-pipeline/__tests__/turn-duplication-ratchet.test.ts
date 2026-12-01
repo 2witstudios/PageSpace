@@ -127,8 +127,16 @@ const SPEC = path.join(repoRoot(), 'docs/2.0-architecture/agent-sessions.md');
  * 151 → 153 (same slice, /code-review fixes): a regenerate supersedes its replies only after
  * every refusal (and after taking the conversation over), and its stored images face the vision
  * gate. Both live in the shared `regenerate-turn.ts`; the two new identical lines are their calls.
+ *
+ * 156 → 158 (SLP-2, notify_user): both turns offer `notify_user`, defined once in
+ * `notify-user-tools.ts`, and hand it the id their reply is persisted under. The two new
+ * identical lines are that shared module's import and the one `assistantMessageId` field on
+ * each turn's tool context; the tool and its delivery policy have one home.
+ *
+ * 153 + 2 → 155 (merge of the two above): the chat turn contract measured 153 on its own and
+ * SLP-2 added its two shared-module lines, so the merged turns measure 155.
  */
-const RECORDED_IDENTICAL_LINES = 153;
+const RECORDED_IDENTICAL_LINES = 155;
 
 /** Substantive lines: no blanks, no comments, trimmed. */
 const substantiveLines = (file: string): string[] =>

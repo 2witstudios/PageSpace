@@ -14,6 +14,7 @@ export const NOTIFICATION_TYPE_LABELS: Readonly<Record<string, string>> = {
   CONNECTION_REJECTED: 'Connection Rejected',
   NEW_DIRECT_MESSAGE: 'Direct Messages',
   PRODUCT_UPDATE: 'Product Updates',
+  AGENT_MESSAGE: 'Agent Messages',
 };
 
 /** Where "manage preferences" links point: the v3 account page when Imago is enabled. */

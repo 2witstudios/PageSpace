@@ -90,6 +90,9 @@ Search before you answer questions about the workspace, and cite the pages you u
       'watch',
       'list_wakeups',
       'cancel_wakeup',
+      // SLP-2: tell the owner about a reply (check-ins, wake-ups). Every chat turn also injects
+      // it; listing it here keeps it for the runs that read this stored allowlist instead.
+      'notify_user',
     ],
     includePageTree: true,
     userScopedAccess: true,

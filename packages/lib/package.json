@@ -2271,6 +2271,26 @@
       "import": "./dist/notifications/derive-badge-count.js",
       "require": "./dist/notifications/derive-badge-count.js"
     },
+    "./notifications/agent-message-path": {
+      "types": "./dist/notifications/agent-message-path.d.ts",
+      "import": "./dist/notifications/agent-message-path.js",
+      "require": "./dist/notifications/agent-message-path.js"
+    },
+    "./notifications/agent-message-policy": {
+      "types": "./dist/notifications/agent-message-policy.d.ts",
+      "import": "./dist/notifications/agent-message-policy.js",
+      "require": "./dist/notifications/agent-message-policy.js"
+    },
+    "./notifications/agent-messages": {
+      "types": "./dist/notifications/agent-messages.d.ts",
+      "import": "./dist/notifications/agent-messages.js",
+      "require": "./dist/notifications/agent-messages.js"
+    },
+    "./services/user-timezone": {
+      "types": "./dist/services/user-timezone.d.ts",
+      "import": "./dist/services/user-timezone.js",
+      "require": "./dist/services/user-timezone.js"
+    },
     "./notifications/guards": {
       "types": "./dist/notifications/guards.d.ts",
       "import": "./dist/notifications/guards.js",
@@ -4190,6 +4210,18 @@
       ],
       "notifications/guards": [
         "./dist/notifications/guards.d.ts"
+      ],
+      "notifications/agent-message-path": [
+        "./dist/notifications/agent-message-path.d.ts"
+      ],
+      "notifications/agent-message-policy": [
+        "./dist/notifications/agent-message-policy.d.ts"
+      ],
+      "notifications/agent-messages": [
+        "./dist/notifications/agent-messages.d.ts"
+      ],
+      "services/user-timezone": [
+        "./dist/services/user-timezone.d.ts"
       ],
       "notifications/notifications": [
         "./dist/notifications/notifications.d.ts"
