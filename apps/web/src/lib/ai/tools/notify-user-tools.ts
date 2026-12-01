@@ -7,8 +7,6 @@ import { notifyOwnerOfAgentMessage, type AgentMessageResult } from '@pagespace/l
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import type { ToolExecutionContext } from '../core/types';
 
-export const NOTIFY_USER_TOOL_NAME = 'notify_user';
-
 const TITLE_MAX = 80;
 const MESSAGE_MAX = 500;
 
