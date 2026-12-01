@@ -63,7 +63,7 @@ export const agentMessageDeliveries = pgTable('agent_message_deliveries', {
 
   /** 'delivered' | 'held' | 'dropped' (see above). */
   outcome: text('outcome').notNull(),
-  /** Why: 'sent', 'quiet_hours', 'opted_out', 'daily_cap', 'released', 'opted_out_before_release'. */
+  /** Why: 'sent', 'quiet_hours' (a released hold keeps it, with releasedAt + notificationId), 'opted_out', 'daily_cap', 'opted_out_before_release', 'failed' (the notification could not be created; its cap slot is refunded). */
   reason: text('reason').notNull(),
   /** The person's local day the call counted against ("YYYY-MM-DD"). */
   localDate: text('localDate').notNull(),

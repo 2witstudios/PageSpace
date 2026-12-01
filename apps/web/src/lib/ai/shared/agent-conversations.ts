@@ -115,22 +115,37 @@ export async function fetchMostRecentAgentConversation(
   return data.conversations?.[0] ?? null;
 }
 
+/** Conversations per page when looking up a deep link (the route allows up to 200). */
+const LOOKUP_PAGE_SIZE = 200;
+/** Pages to walk before giving up (10 × 200 = the 2,000 most recent conversations). */
+const LOOKUP_MAX_PAGES = 10;
+
+interface AgentConversationsPage extends AgentConversationsResponse {
+  pagination?: { hasMore?: boolean };
+}
+
 /**
  * The session a deep-linked conversation was born into (SLP-2.1: a notification names only the
- * conversation and the message). Looks the thread up among the agent's recent conversations:
- * `null` = a plain page chat, `undefined` = not among them (the caller opens it as plain chat).
+ * conversation and the message). Walks the agent's conversations newest first, page by page:
+ * `null` = a plain page chat, `undefined` = not found (the caller opens it as plain chat).
  */
 export async function fetchAgentConversationSession(
   agentId: string,
   conversationId: string,
 ): Promise<string | null | undefined> {
-  const response = await fetchWithAuth(`/api/ai/page-agents/${agentId}/conversations?limit=100`);
-  if (!response.ok) {
-    throw new Error(`Failed to load conversations for agent ${agentId}`);
+  for (let page = 0; page < LOOKUP_MAX_PAGES; page += 1) {
+    const response = await fetchWithAuth(
+      `/api/ai/page-agents/${agentId}/conversations?page=${page}&pageSize=${LOOKUP_PAGE_SIZE}`,
+    );
+    if (!response.ok) {
+      throw new Error(`Failed to load conversations for agent ${agentId}`);
+    }
+    const data = (await response.json()) as AgentConversationsPage;
+    const match = data.conversations?.find((conversation) => conversation.id === conversationId);
+    if (match) return match.sessionId ?? null;
+    if (!data.pagination?.hasMore) return undefined;
   }
-  const data = (await response.json()) as AgentConversationsResponse;
-  const match = data.conversations?.find((conversation) => conversation.id === conversationId);
-  return match ? (match.sessionId ?? null) : undefined;
+  return undefined;
 }
 
 /**

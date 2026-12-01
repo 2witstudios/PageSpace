@@ -5,6 +5,7 @@ import { eq } from '@pagespace/db/operators';
 import { pages } from '@pagespace/db/schema/core';
 import { notifyOwnerOfAgentMessage, type AgentMessageResult } from '@pagespace/lib/notifications/agent-messages';
 import { loggers } from '@pagespace/lib/logging/logger-config';
+import { redactDbError } from '@pagespace/lib/logging/db-error-redaction';
 import type { ToolExecutionContext } from '../core/types';
 
 const TITLE_MAX = 80;
@@ -104,7 +105,8 @@ export const notifyUserTools = {
           ...(result.releaseAt ? { releaseAt: result.releaseAt.toISOString() } : {}),
         };
       } catch (error) {
-        loggers.ai.error('notify_user failed', error as Error);
+        // Redacted: a Drizzle error message carries the bound parameters (the agent's title and message).
+        loggers.ai.error('notify_user failed', redactDbError(error));
         throw new Error('Could not notify the user right now. Your reply is still in this conversation.');
       }
     },

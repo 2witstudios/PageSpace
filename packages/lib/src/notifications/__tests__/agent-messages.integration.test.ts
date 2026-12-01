@@ -39,6 +39,21 @@ vi.mock('../../services/email-service', async (importOriginal) => {
   };
 });
 
+const raise = vi.hoisted(() => ({ failNext: false }));
+vi.mock('../notifications', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../notifications')>();
+  return {
+    ...real,
+    createNotification: vi.fn(async (...args: Parameters<typeof real.createNotification>) => {
+      if (raise.failNext) {
+        raise.failNext = false;
+        throw new Error('notification insert failed');
+      }
+      return real.createNotification(...args);
+    }),
+  };
+});
+
 import { notifyOwnerOfAgentMessage, releaseHeldAgentMessages, agentMessageCapKey, updateAgentMessagePreferences } from '../agent-messages';
 
 const createdUserIds: string[] = [];
@@ -200,7 +215,39 @@ describe('notifyOwnerOfAgentMessage', () => {
   });
 });
 
+describe('notifyOwnerOfAgentMessage when the notification cannot be created', () => {
+  it('should record the call as dropped/failed, give the cap slot back, and surface the error', async () => {
+    const ctx = await owner();
+    await updateAgentMessagePreferences(ctx.user.id, { dailyCap: 1 });
+    raise.failNext = true;
+
+    await expect(notifyOwnerOfAgentMessage(request(ctx), LONDON_DAY)).rejects.toThrow('notification insert failed');
+
+    const [row] = await db.select().from(agentMessageDeliveries).where(eq(agentMessageDeliveries.userId, ctx.user.id));
+    expect(row).toMatchObject({ outcome: 'dropped', reason: 'failed', notificationId: null });
+    // The refunded slot lets the next call through, despite a cap of 1.
+    const next = await notifyOwnerOfAgentMessage(request(ctx), LONDON_DAY);
+    expect(next.status).toBe('delivered');
+  });
+});
+
 describe('releaseHeldAgentMessages', () => {
+  it('given a claim left behind by a process that died mid-tick, should take it over after the stale window', async () => {
+    const ctx = await owner();
+    const held = await notifyOwnerOfAgentMessage(request(ctx), LONDON_NIGHT);
+    // Claimed at 08:01 and never raised (the worker was killed).
+    await db.update(agentMessageDeliveries).set({ releasedAt: new Date('2026-01-16T08:01:00Z') }).where(eq(agentMessageDeliveries.id, held.deliveryId));
+
+    await releaseHeldAgentMessages(new Date('2026-01-16T08:05:00Z'));
+    expect(await db.select().from(notifications).where(eq(notifications.userId, ctx.user.id))).toHaveLength(0);
+
+    await releaseHeldAgentMessages(new Date('2026-01-16T08:20:00Z'));
+    const raised = await db.select().from(notifications).where(eq(notifications.userId, ctx.user.id));
+    expect(raised).toHaveLength(1);
+    const [row] = await db.select().from(agentMessageDeliveries).where(eq(agentMessageDeliveries.id, held.deliveryId));
+    expect(row.notificationId).toBe(raised[0].id);
+  });
+
   it('given held messages whose quiet window closed, should raise each exactly once even when two ticks race', async () => {
     const ctx = await owner();
     const held = await Promise.all([1, 2, 3].map(() => notifyOwnerOfAgentMessage(request(ctx), LONDON_NIGHT)));

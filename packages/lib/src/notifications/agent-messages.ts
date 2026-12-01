@@ -15,14 +15,15 @@
  * here accepts a second recipient.
  */
 import { db } from '@pagespace/db/db';
-import { and, eq, inArray, isNull, lte } from '@pagespace/db/operators';
+import { and, eq, inArray, isNull, lt, lte, or } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
 import {
   agentMessageDeliveries,
   userAgentMessagePreferences,
   type AgentMessageDelivery,
 } from '@pagespace/db/schema/agent-messages';
-import { checkDistributedRateLimit } from '../security/distributed-rate-limit';
+import { checkDistributedRateLimit, refundDistributedRateLimitAttempt } from '../security/distributed-rate-limit';
+import { redactDbError } from '../logging/db-error-redaction';
 import { loggers } from '../logging/logger-config';
 import { createNotification } from './notifications';
 import {
@@ -49,6 +50,11 @@ export const agentMessageCapKey = (userId: string, localDate: string): string =>
 
 /** The most held notifications one release tick raises. */
 const RELEASE_BATCH = 200;
+/**
+ * A claim older than this whose notification was never recorded is taken over by a later tick:
+ * the process that claimed it died (or timed out) between the claim and the raise.
+ */
+const STALE_CLAIM_MS = 10 * 60 * 1000;
 
 export interface AgentMessageSettings {
   preferences: AgentMessagePreferences;
@@ -210,7 +216,20 @@ export async function notifyOwnerOfAgentMessage(
     };
   }
 
-  const notification = await raiseNotification({ ...request });
+  let notification: Awaited<ReturnType<typeof raiseNotification>>;
+  try {
+    notification = await raiseNotification({ ...request });
+  } catch (error) {
+    // Nothing went out: record it as such and give the cap slot back, so the ledger never says
+    // delivered for a notification that does not exist.
+    await db
+      .update(agentMessageDeliveries)
+      .set({ outcome: 'dropped', reason: 'failed' })
+      .where(eq(agentMessageDeliveries.id, delivery.id))
+      .catch(() => undefined);
+    await refundDistributedRateLimitAttempt(agentMessageCapKey(request.userId, decision.localDate), DAILY_CAP_WINDOW_MS);
+    throw error;
+  }
   await db
     .update(agentMessageDeliveries)
     .set({ notificationId: notification.id })
@@ -230,7 +249,8 @@ export interface ReleaseResult {
  * claimed (releasedAt stamped) under FOR UPDATE SKIP LOCKED, so overlapping ticks never raise one
  * twice. A person who turned agent messages off since the hold gets nothing: the row is recorded
  * as dropped with reason `opted_out_before_release`. A row whose notification could not be
- * created is un-claimed so the next tick retries it.
+ * created is un-claimed so the next tick retries it, and a claim left behind by a process that
+ * died mid-tick (claimed over STALE_CLAIM_MS ago, no notification recorded) is taken over.
  */
 export async function releaseHeldAgentMessages(now: Date = new Date()): Promise<ReleaseResult> {
   const claimed = await db.transaction(async (tx) => {
@@ -239,8 +259,12 @@ export async function releaseHeldAgentMessages(now: Date = new Date()): Promise<
       .from(agentMessageDeliveries)
       .where(and(
         eq(agentMessageDeliveries.outcome, 'held'),
-        isNull(agentMessageDeliveries.releasedAt),
+        isNull(agentMessageDeliveries.notificationId),
         lte(agentMessageDeliveries.releaseAt, now),
+        or(
+          isNull(agentMessageDeliveries.releasedAt),
+          lt(agentMessageDeliveries.releasedAt, new Date(now.getTime() - STALE_CLAIM_MS)),
+        ),
       ))
       .orderBy(agentMessageDeliveries.releaseAt)
       .limit(RELEASE_BATCH)
@@ -272,7 +296,8 @@ export async function releaseHeldAgentMessages(now: Date = new Date()): Promise<
         .where(eq(agentMessageDeliveries.id, row.id));
       result.released += 1;
     } catch (error) {
-      loggers.api.error('Failed to release held agent message', error as Error, { deliveryId: row.id });
+      // Redacted: a Drizzle error message carries the bound parameters (the agent's text about the person).
+      loggers.api.error('Failed to release held agent message', { deliveryId: row.id, ...redactDbError(error) });
       await db
         .update(agentMessageDeliveries)
         .set({ releasedAt: null })

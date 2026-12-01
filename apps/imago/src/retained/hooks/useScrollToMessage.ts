@@ -7,6 +7,11 @@ const HIGHLIGHT_MS = 2500;
 /** How long to wait for the message to render (history load, conversation switch). */
 const WAIT_MS = 15000;
 const HIGHLIGHT_CLASS = 'find-highlight-current';
+/** How often to ask a virtualized chat to bring the message into the DOM while waiting. */
+const REVEAL_INTERVAL_MS = 500;
+
+/** Window event a chat answers by scrolling a virtualized list to `detail.messageId` (ChatMessagesArea). */
+export const REVEAL_MESSAGE_EVENT = 'pagespace:reveal-message';
 
 /** An attribute-selector-safe id: CSS.escape where the runtime has it, else quote/backslash escaping. */
 const escapeForSelector = (value: string): string =>
@@ -27,9 +32,12 @@ export function useScrollToMessage(messageId: string | null, onDone?: () => void
     let observer: MutationObserver | null = null;
     const timers: ReturnType<typeof setTimeout>[] = [];
 
+    let revealPoll: ReturnType<typeof setInterval> | null = null;
     const finish = () => {
       observer?.disconnect();
       observer = null;
+      if (revealPoll) clearInterval(revealPoll);
+      revealPoll = null;
       onDone?.();
     };
 
@@ -52,11 +60,16 @@ export function useScrollToMessage(messageId: string | null, onDone?: () => void
         if (reveal()) finish();
       });
       observer.observe(document.body, { childList: true, subtree: true });
+      // An older message in a virtualized list has no DOM row until the list scrolls to it.
+      const askChat = () => window.dispatchEvent(new CustomEvent(REVEAL_MESSAGE_EVENT, { detail: { messageId } }));
+      askChat();
+      revealPoll = setInterval(askChat, REVEAL_INTERVAL_MS);
       timers.push(setTimeout(finish, WAIT_MS));
     }
 
     return () => {
       observer?.disconnect();
+      if (revealPoll) clearInterval(revealPoll);
       // Keep the highlight-removal timers: the outline must not stick if the link is consumed.
     };
   }, [messageId, onDone]);

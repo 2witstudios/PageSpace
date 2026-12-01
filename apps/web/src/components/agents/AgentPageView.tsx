@@ -181,7 +181,13 @@ export default function AgentPageView({ page }: AgentPageViewProps) {
   useEffect(() => {
     const target = linkedConversationId ?? pendingInitialLinkRef.current;
     pendingInitialLinkRef.current = null;
-    if (!target || handledLinkRef.current === target) return;
+    // The param is dropped once taken, so its absence ends that link: a LATER notification for the
+    // same conversation (after the user moved elsewhere in History) must open it again.
+    if (!target) {
+      handledLinkRef.current = null;
+      return;
+    }
+    if (handledLinkRef.current === target) return;
     handledLinkRef.current = target;
     // The Agents surface's own deep link already carries the session: nothing to look up.
     if (target === initialConversationIdRef.current && initialSessionIdRef.current) return;

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook } from '@testing-library/react';
-import { useScrollToMessage } from '../useScrollToMessage';
+import { useScrollToMessage, REVEAL_MESSAGE_EVENT } from '../useScrollToMessage';
 
 describe('useScrollToMessage (SLP-2.1 deep link to the message)', () => {
   let scrolled: string[];
@@ -42,6 +42,16 @@ describe('useScrollToMessage (SLP-2.1 deep link to the message)', () => {
     document.body.append(row('m-late'));
     await vi.waitFor(() => expect(scrolled).toEqual(['m-late']));
     expect(onDone).toHaveBeenCalledTimes(1);
+  });
+
+  it('given the message is not in the DOM (virtualized list), should ask the chat to bring it into view', () => {
+    const asked: string[] = [];
+    const listener = (event: Event) => asked.push((event as CustomEvent<{ messageId: string }>).detail.messageId);
+    window.addEventListener(REVEAL_MESSAGE_EVENT, listener);
+    const { unmount } = renderHook(() => useScrollToMessage('m-old'));
+    window.removeEventListener(REVEAL_MESSAGE_EVENT, listener);
+    unmount();
+    expect(asked).toEqual(['m-old']);
   });
 
   it('given no message id, should do nothing', () => {
