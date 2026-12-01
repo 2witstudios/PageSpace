@@ -116,6 +116,13 @@
 # audit chain, retrying a refused append with a capped backoff. Nothing is ever dropped.
 * * * * * flock -n /run/drain-org-audit-outbox.lock cron-curl GET __WEB_URL__/api/cron/drain-org-audit-outbox >> /var/log/cron/drain-org-audit-outbox.log 2>&1 || echo "$(date -u) tick skipped (lock held) or request failed" >> /var/log/cron/drain-org-audit-outbox.log
 
+# Agent wakeups and watches - Every minute (epic Agent Sleep, SLP-1)
+# Expires past-due rows, resets deliveries stuck for over 10 minutes, holds watches at their
+# 24-fires-a-day cap, then claims every due wakeup (pending -> firing, at most once) and delivers
+# it into its own conversation through the chat pipeline, as the owner. flock -n keeps this
+# container from overlapping itself; the claim keeps concurrent web replicas from double-firing.
+* * * * * flock -n /run/agent-wakeups.lock cron-curl POST __WEB_URL__/api/cron/agent-wakeups >> /var/log/cron/agent-wakeups.log 2>&1 || echo "$(date -u) tick skipped (lock held) or request failed" >> /var/log/cron/agent-wakeups.log
+
 # Machine storage reconcile - Hourly
 # Bills each Terminal Machine's persistent storage from its last persisted
 # measurement (see machine-storage-reconcile.ts in @pagespace/lib); watermarks

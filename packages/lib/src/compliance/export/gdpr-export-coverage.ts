@@ -122,6 +122,8 @@ export const EXPORTED_TABLES: Readonly<Record<string, ExportCategory>> = {
   // key, fingerprint, connection times), selected by ownerId. The env it backs stays
   // excluded below as the drive's infrastructure; the device is the subject's.
   drive_env_local: 'localEnvironments',
+  // The subject's own scheduled wakeups and watches (SLP-1).
+  agent_wakeups: 'agentWakeups',
   // What the subject's agent ran — or was refused — on local machines (GA wave
   // 3): the request as rendered for a person, the verdict, the exit code, when.
   // Selected by the REQUESTER (`userId`); the same rows serve the machine

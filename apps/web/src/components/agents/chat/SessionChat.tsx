@@ -38,6 +38,7 @@ import type { AgentInfo } from '@/types/agent';
 import { useAgentSessionChat, type UseAgentSessionChatReturn } from './useAgentSessionChat';
 import { ComposerSpendStrip } from '@/components/wallets/ComposerSpendStrip';
 import { SpendSurfaceProvider } from '@/components/wallets/SpendSurface';
+import { PendingWakeupsChip } from '@/components/ai/shared/wakeups/PendingWakeupsChip';
 
 export interface SessionChatProps {
   /** This conversation's pane-hosting session — null (the default) for a plain, session-less conversation. See `SessionChatViewProps.sessionId`. */
@@ -252,6 +253,9 @@ export function SessionChatView({
 
       <div className="shrink-0 space-y-1.5 border-t border-border p-2">
         {sideQuestion.state && <SideQuestionCard state={sideQuestion.state} onDismiss={sideQuestion.dismiss} />}
+        {!isReadOnly && (
+          <PendingWakeupsChip conversationId={conversationId} agentName={name} revalidateOn={chat.messages.length} />
+        )}
         {spendScope && !isReadOnly && (
           <ComposerSpendStrip
             conversationId={conversationId}

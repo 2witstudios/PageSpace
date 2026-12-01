@@ -20,3 +20,13 @@ export function userMessageSaveRefusal(error: unknown): NextResponse | null {
   }
   return contentBlockedResponseFor(error);
 }
+
+/**
+ * The trusted `source` a turn's user message is saved with — `'wakeup'` for an
+ * agent's scheduled wakeup (only the signed agent-dispatch hop sets it), none
+ * for a typed turn. One definition for both strategies, so the page and global
+ * turns cannot drift on how a scheduled turn is labelled.
+ */
+export function userMessageSource(ctx: { messageSource?: 'wakeup' }): { source?: 'wakeup' } {
+  return ctx.messageSource ? { source: ctx.messageSource } : {};
+}

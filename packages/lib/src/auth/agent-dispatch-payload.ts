@@ -88,6 +88,17 @@ export const agentDispatchPayloadSchema = z.object({
    * refused (its answer would carry content back). Absent from an older signer: the turn decides on its own.
    */
   callerKeySource: z.enum(['managed', 'user_key']).optional(),
+  /**
+   * Set when the turn is an agent's own SCHEDULED WAKEUP (SLP-1), not a person or a worker verb. The receiver saves
+   * the user message with `source: 'wakeup'` and appends these `data-*` parts (the transcript's "Scheduled wakeup"
+   * label data; the model never sees data parts). Signed like the rest, so only this app can label a turn scheduled.
+   */
+  wakeup: z.object({
+    dataParts: z.array(z.object({
+      type: z.string().regex(/^data-[a-z-]+$/),
+      data: z.record(z.string(), z.unknown()),
+    })).max(4),
+  }).optional(),
 });
 
 export type AgentDispatchPayload = z.infer<typeof agentDispatchPayloadSchema>;

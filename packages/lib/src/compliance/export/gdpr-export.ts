@@ -1,6 +1,7 @@
 import { eq, inArray, or, and, ne, isNull, gte, gt, asc, sql } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { users } from '@pagespace/db/schema/auth';
+import { agentWakeups, type AgentWatchSpec } from '@pagespace/db/schema/agent-wakeups';
 import { agentWorkspaces, agentWorkspaceShells } from '@pagespace/db/schema/agent-workspaces';
 import { driveEnvs } from '@pagespace/db/schema/drive-envs';
 import { driveEnvLocal, type DriveEnvLocalCapabilities, type DriveEnvLocalOwnerCredentials } from '@pagespace/db/schema/drive-env-local';
@@ -578,6 +579,8 @@ export interface AllUserData {
   localEnvironmentActivity: UserLocalEnvActivityExport[];
   /** Approvals the subject gave in the chat, or that stand on a machine the subject owns — `drive_env_approvals`. */
   localEnvironmentApprovals: UserLocalEnvApprovalExport[];
+  /** Wakeups and watches the subject's agents scheduled for them — `agent_wakeups` rows the subject owns. */
+  agentWakeups: UserAgentWakeupExport[];
   /** The subject's own agent-account row (ADR 0008), secrets withheld; empty for a human. */
   agentIdentity: UserAgentIdentityExport[];
   /** Orgs the subject OWNS (X-2). */
@@ -1843,6 +1846,59 @@ export interface UserLocalEnvironmentExport {
   updatedAt: Date;
 }
 
+/**
+ * The subject's scheduled wakeups and watches (epic Agent Sleep, SLP-1): every
+ * `agent_wakeups` row they own, whatever its status, with the prompt, the
+ * schedule, what a watch observes and how each fire ended.
+ *
+ * Left out on purpose: `pendingChanges` / `inflightChanges`. Those are
+ * transient snapshots of OTHER people's activity (their names and the titles of
+ * pages they edited) waiting for the next fire; once delivered they are part of
+ * the subject's conversation, which `messages.json` already carries.
+ */
+export interface UserAgentWakeupExport {
+  id: string;
+  kind: string;
+  status: string;
+  createdBy: string;
+  prompt: string;
+  agentPageId: string | null;
+  conversationId: string;
+  fireAt: Date | null;
+  expiresAt: Date | null;
+  firedAt: Date | null;
+  error: string | null;
+  watch: AgentWatchSpec | null;
+  fireCount: number;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export async function collectUserAgentWakeups(database: DB, userId: string): Promise<UserAgentWakeupExport[]> {
+  const rows = await database
+    .select({
+      id: agentWakeups.id,
+      kind: agentWakeups.kind,
+      status: agentWakeups.status,
+      createdBy: agentWakeups.createdBy,
+      prompt: agentWakeups.prompt,
+      agentPageId: agentWakeups.agentPageId,
+      conversationId: agentWakeups.conversationId,
+      fireAt: agentWakeups.fireAt,
+      expiresAt: agentWakeups.expiresAt,
+      firedAt: agentWakeups.firedAt,
+      error: agentWakeups.error,
+      watch: agentWakeups.watch,
+      fireCount: agentWakeups.fireCount,
+      createdAt: agentWakeups.createdAt,
+      updatedAt: agentWakeups.updatedAt,
+    })
+    .from(agentWakeups)
+    .where(eq(agentWakeups.userId, userId));
+  // Ordered in JS for the same reason as `collectUserLocalEnvironments`.
+  return [...rows].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+}
+
 export async function collectUserLocalEnvironments(database: DB, userId: string): Promise<UserLocalEnvironmentExport[]> {
   const rows = await database
     .select({
@@ -2423,7 +2479,7 @@ export async function collectAllUserData(database: DB, userId: string, gate: Exp
   // Positional: this destructuring order must exactly match the Promise.all array
   // order below (each collector returns a differently-shaped array, so TypeScript
   // cannot catch a reorder/insert mismatch here).
-  const [collectedPages, userSheets, collectedMessages, collectedFiles, collectedActivity, userSystemLogs, userApiMetrics, userErrorLogs, aiUsage, collectedTasks, userSessions, userNotifications, userDisplayPreferences, userSettings, collectedPersonalization, collectedCandidates, collectedPulse, userAgentWorkspaces, userAgentAccounts, userStreamState, userContentTags, userLocalEnvironments, userLocalEnvActivity, userLocalEnvApprovals, userOrganizations, userOrgMembership, userWallet, userAgentIdentity] = await Promise.all([
+  const [collectedPages, userSheets, collectedMessages, collectedFiles, collectedActivity, userSystemLogs, userApiMetrics, userErrorLogs, aiUsage, collectedTasks, userSessions, userNotifications, userDisplayPreferences, userSettings, collectedPersonalization, collectedCandidates, collectedPulse, userAgentWorkspaces, userAgentAccounts, userStreamState, userContentTags, userLocalEnvironments, userLocalEnvActivity, userLocalEnvApprovals, userOrganizations, userOrgMembership, userWallet, userAgentIdentity, userAgentWakeups] = await Promise.all([
     collectUserPages(database, userId, driveIds),
     collectUserSheets(database, userId, driveIds),
     collectUserMessages(database, userId),
@@ -2452,6 +2508,7 @@ export async function collectAllUserData(database: DB, userId: string, gate: Exp
     collectUserOrgMembership(database, userId),
     collectUserWallet(database, userId),
     collectUserAgentIdentity(database, userId),
+    collectUserAgentWakeups(database, userId),
   ]);
 
   const withheld = new WithheldLedger();
@@ -2552,6 +2609,7 @@ export async function collectAllUserData(database: DB, userId: string, gate: Exp
     orgMembership: userOrgMembership,
     wallet: userWallet,
     agentIdentity: userAgentIdentity,
+    agentWakeups: userAgentWakeups,
   };
 }
 

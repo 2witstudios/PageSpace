@@ -193,9 +193,15 @@ export async function POST(request: Request) {
       ...(payload.chatId !== null ? { chatId: payload.chatId } : {}),
       conversationId: payload.conversationId,
       messages: [
-        { id: payload.messageId, role: 'user', parts: [{ type: 'text', text: payload.text }] },
+        {
+          id: payload.messageId,
+          role: 'user',
+          parts: [{ type: 'text', text: payload.text }, ...(payload.wakeup?.dataParts ?? [])],
+        },
       ],
     },
+    // A scheduled wakeup's turn is labelled from the SIGNED payload — the only way a message gets this source.
+    ...(payload.wakeup ? { messageSource: 'wakeup' as const } : {}),
     // The page surface's strategy selection is the one that resolves a global
     // conversation from its id — the same path dispatch has always targeted.
     surface: 'page-chat',

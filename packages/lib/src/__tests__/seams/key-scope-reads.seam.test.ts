@@ -189,6 +189,7 @@ const KEY_SCOPE_READ_LEDGER: Readonly<Record<string, Verdict>> = {
   'apps/web/src/lib/ai/tools/http-request-tools.ts#list_accounts.execute': AGENT_ACCOUNTS,
   'apps/web/src/lib/ai/tools/http-request-tools.ts#callerOf': AGENT_ACCOUNTS,
   'apps/web/src/lib/ai/tools/session-tools.ts#withinCredentialScope': AGENT_RUNTIME,
+  'apps/web/src/lib/ai/tools/wakeup-tools.ts#bindToTurn': ceiling('refuses to schedule a wakeup or watch from a drive-scoped credential (it would run later beyond the scope); never grants'),
   'apps/web/src/lib/ai/tools/session-tools.ts#readDispatchScope': AGENT_RUNTIME,
   'apps/web/src/lib/ai/tools/session-tools.ts#spawn_session.execute': AGENT_RUNTIME,
   'apps/web/src/lib/ai/tools/session-tools.ts#rename_workspace.execute': AGENT_RUNTIME,

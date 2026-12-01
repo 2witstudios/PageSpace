@@ -1977,6 +1977,7 @@ function ChatPane({
               onSavingChange={setIsSettingsSaving}
               onDirtyChange={setIsSettingsDirty}
               onSaved={handleSettingsSaved}
+              onOpenConversation={handleSelectHistoryConversation}
             />
           </div>
         ) : (
