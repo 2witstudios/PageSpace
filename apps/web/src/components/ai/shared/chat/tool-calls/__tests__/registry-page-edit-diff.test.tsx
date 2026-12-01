@@ -75,6 +75,31 @@ describe.each([
   });
 });
 
+describe('edit card — header counts', () => {
+  it('counts what the body draws: a line both sides share is unchanged, not added and removed', () => {
+    const shared = computeCompactLineDiff('top\nsame\nold\nbottom', 'top\nNEW FIRST\nsame\nnew\nbottom');
+    const element = toolRenderers.replace_lines({
+      toolName: 'replace_lines', parsedInput: null, output: null,
+      parsedOutput: { success: true, title: 'Doc', diff: shared },
+    } as ToolRenderContext);
+    const root = render(<>{element}</>).container;
+    // Body: +NEW FIRST, =same, -old, +new.
+    expect(root.querySelector('.text-green-600')?.textContent).toBe('2');
+    expect(root.querySelector('.text-red-600')?.textContent).toBe('1');
+  });
+
+  it('adds the lines capped away at tool time to the counts', () => {
+    const capped = { ...diff, removedCount: 900, addedCount: 1200 };
+    const element = toolRenderers.replace_lines({
+      toolName: 'replace_lines', parsedInput: null, output: null,
+      parsedOutput: { success: true, title: 'Doc', diff: capped },
+    } as ToolRenderContext);
+    const root = render(<>{element}</>).container;
+    expect(root.querySelector('.text-green-600')?.textContent).toBe('1200');
+    expect(root.querySelector('.text-red-600')?.textContent).toBe('900');
+  });
+});
+
 describe('edit card — failures', () => {
   it('does not draw a diff for a failed edit even if a diff field is present', () => {
     const text = renderTool('replace_lines', { success: false, error: 'Line number out of range', diff }).textContent ?? '';

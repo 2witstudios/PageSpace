@@ -236,6 +236,21 @@ export const CLI_TOOL_NAMES = ['read', 'write', 'edit', 'bash', 'find', 'grep', 
 export const CLI_TOOL_SET = new Set<string>(CLI_TOOL_NAMES);
 
 /**
+ * read_page's numbered `content` without its `N→` prefixes: one per line,
+ * stripped once. `[\s\S]`, so a CRLF line (trailing \r) or a line holding
+ * U+2028 loses its number too.
+ */
+function stripReadPageLineNumbers(content: string): string {
+  return content
+    .split('\n')
+    .map((line) => {
+      const match = /^\d+→([\s\S]*)$/.exec(line);
+      return match ? match[1] : line;
+    })
+    .join('\n');
+}
+
+/**
  * The diff card for a page edit (replace_lines, insert_content, copy_content),
  * or null when the result carries nothing to diff. New results carry a compact
  * capped `diff` computed when the tool ran (CHAT-5); rows stored before that
@@ -358,8 +373,15 @@ export const toolRenderers: Record<string, ToolRenderer> = {
   },
 
   read_page: ({ parsedOutput }) => {
-    const directContentValue = parsedOutput.rawContent ?? parsedOutput.content;
-    const directContent = typeof directContentValue === 'string' && directContentValue.length > 0
+    const isSheet = parsedOutput.type === 'SHEET';
+    // read_page returns its text once, as numbered `content` (CHAT-5); rows
+    // stored before that also carry an un-numbered `rawContent`. The numbers
+    // are stripped here, once and CRLF-safe, and the renderer is told not to
+    // strip again. A SHEET keeps them: they are its A1 rows.
+    const raw = typeof parsedOutput.rawContent === 'string' ? parsedOutput.rawContent : undefined;
+    const numbered = typeof parsedOutput.content === 'string' ? parsedOutput.content : undefined;
+    const directContentValue = raw ?? (numbered !== undefined && !isSheet ? stripReadPageLineNumbers(numbered) : numbered);
+    const directContent = directContentValue !== undefined && directContentValue.length > 0
       ? directContentValue
       : undefined;
     const channelTranscript = buildChannelTranscript(parsedOutput.channelMessages);
@@ -373,9 +395,7 @@ export const toolRenderers: Record<string, ToolRenderer> = {
         content={content}
         pageId={parsedOutput.pageId as string | undefined}
         pageType={parsedOutput.type as string | undefined}
-        // read_page on a SHEET returns the same row table, whose leading
-        // numbers are A1 rows rather than display chrome.
-        preserveLineNumbers={parsedOutput.type === 'SHEET'}
+        preserveLineNumbers={directContent !== undefined || isSheet}
       />
     );
   },

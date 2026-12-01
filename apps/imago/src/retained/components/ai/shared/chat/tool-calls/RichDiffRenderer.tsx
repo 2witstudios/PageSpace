@@ -295,10 +295,16 @@ export const RichDiffRenderer: React.FC<RichDiffRendererProps> = memo(function R
   // Process and compute contextual diff
   const { regions, stats } = useMemo(() => {
     if (diff) {
-      return {
-        regions: regionsFromCompactDiff(diff),
-        stats: { additions: diff.addedCount, deletions: diff.removedCount },
-      };
+      const compactRegions = regionsFromCompactDiff(diff);
+      // Count what the body draws (a line both sides share is unchanged), plus
+      // the lines capped away at tool time, so the header and body agree.
+      let additions = diff.addedCount - diff.added.length;
+      let deletions = diff.removedCount - diff.removed.length;
+      for (const line of compactRegions.flatMap((region) => region.lines ?? [])) {
+        if (line.type === 'add') additions++;
+        if (line.type === 'remove') deletions++;
+      }
+      return { regions: compactRegions, stats: { additions, deletions } };
     }
 
     // Strip line numbers if present

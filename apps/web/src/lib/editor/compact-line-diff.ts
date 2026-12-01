@@ -54,17 +54,43 @@ export interface CompactLineDiff {
   newLineCount: number;
 }
 
-function capLine(line: string): string {
+/** Characters kept before the first difference when a long changed line is windowed. */
+const WINDOW_LEAD_CHARS = 200;
+
+/**
+ * `line` cut to COMPACT_DIFF_MAX_LINE_CHARS. The window starts a little before
+ * `focus` — where the line differs from its counterpart — so an edit deep in a
+ * long line shows, rather than two identical heads.
+ */
+function capLine(line: string, focus = 0): string {
   if (line.length <= COMPACT_DIFF_MAX_LINE_CHARS) return line;
-  return `${line.slice(0, COMPACT_DIFF_MAX_LINE_CHARS)}… (${line.length - COMPACT_DIFF_MAX_LINE_CHARS} more chars)`;
+  const start = Math.max(0, Math.min(focus - WINDOW_LEAD_CHARS, line.length - COMPACT_DIFF_MAX_LINE_CHARS));
+  const end = start + COMPACT_DIFF_MAX_LINE_CHARS;
+  const lead = start > 0 ? '…' : '';
+  const rest = line.length - end;
+  return `${lead}${line.slice(start, end)}${rest > 0 ? `… (${rest} more chars)` : ''}`;
 }
 
-/** The leading lines of `side` that fit the per-side character budget. */
-function capSide(side: string[]): string[] {
+/** Index of the first character where `a` and `b` differ. */
+function firstDifference(a: string, b: string): number {
+  const shorter = Math.min(a.length, b.length);
+  let i = 0;
+  while (i < shorter && a.charCodeAt(i) === b.charCodeAt(i)) i++;
+  return i;
+}
+
+/**
+ * The leading lines of `side` that fit the per-side character budget. A line
+ * is windowed around where it first differs from the line in the same position
+ * on the other side.
+ */
+function capSide(side: string[], other: string[]): string[] {
   const kept: string[] = [];
   let used = 0;
-  for (const raw of side) {
-    const line = capLine(raw);
+  for (let i = 0; i < side.length; i++) {
+    const raw = side[i];
+    const counterpart = other[i];
+    const line = capLine(raw, counterpart === undefined ? 0 : firstDifference(raw, counterpart));
     const cost = line.length + (kept.length > 0 ? 1 : 0);
     if (used + cost > COMPACT_DIFF_MAX_SIDE_CHARS) break;
     kept.push(line);
@@ -89,14 +115,16 @@ export function computeCompactLineDiff(oldText: string, newText: string): Compac
   const afterEnd = Math.min(m, m - suffix + COMPACT_DIFF_CONTEXT_LINES);
   const before = oldLines.slice(beforeStart, prefix);
   const after = oldLines.slice(m - suffix, afterEnd);
+  const removed = oldLines.slice(prefix, m - suffix);
+  const added = newLines.slice(prefix, n - suffix);
 
   return {
     startLine: beforeStart + 1,
     unchangedBefore: beforeStart,
-    before: before.map(capLine),
-    removed: capSide(oldLines.slice(prefix, m - suffix)),
-    added: capSide(newLines.slice(prefix, n - suffix)),
-    after: after.map(capLine),
+    before: before.map((line) => capLine(line)),
+    removed: capSide(removed, added),
+    added: capSide(added, removed),
+    after: after.map((line) => capLine(line)),
     unchangedAfter: suffix - after.length,
     removedCount: m - suffix - prefix,
     addedCount: n - suffix - prefix,

@@ -96,6 +96,16 @@ describe('computeCompactLineDiff', () => {
     expect(diff.added[0]).toContain('…');
   });
 
+  it('shows where a long line changed, not only its head', () => {
+    const head = 'h'.repeat(COMPACT_DIFF_MAX_LINE_CHARS * 2);
+    const diff = computeCompactLineDiff(`a\n${head}OLD-TAIL\nb`, `a\n${head}NEW-TAIL\nb`);
+    expect(diff.removed[0]).toContain('OLD-TAIL');
+    expect(diff.added[0]).toContain('NEW-TAIL');
+    expect(diff.removed[0]).not.toBe(diff.added[0]);
+    expect(diff.removed[0].startsWith('…')).toBe(true);
+    expect(diff.added[0].length).toBeLessThanOrEqual(COMPACT_DIFF_MAX_LINE_CHARS + 60);
+  });
+
   it('cuts overlong context lines too', () => {
     const long = 'c'.repeat(COMPACT_DIFF_MAX_LINE_CHARS * 5);
     const diff = computeCompactLineDiff(`${long}\nold`, `${long}\nnew`);

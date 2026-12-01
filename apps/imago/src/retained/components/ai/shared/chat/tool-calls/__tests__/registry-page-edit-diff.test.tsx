@@ -93,3 +93,33 @@ describe('isCompactLineDiff (Imago)', () => {
     expect(isCompactLineDiff(null)).toBe(false);
   });
 });
+
+describe('Imago read_page card (CHAT-5: numbered content only, no rawContent)', () => {
+  const renderRead = (parsedOutput: Record<string, unknown>) => {
+    const element = toolRenderers.read_page({ toolName: 'read_page', parsedInput: null, parsedOutput, output: parsedOutput } as ToolRenderContext);
+    return render(<>{element}</>).container.textContent ?? '';
+  };
+
+  it('strips the line numbers from every line, CRLF and U+2028 lines included', () => {
+    const text = renderRead({ success: true, title: 'Notes', type: 'DOCUMENT', content: '1→alpha\r\n2→beta\u2028gamma\n3→delta' });
+    expect(text).toContain('alpha');
+    expect(text).toContain('delta');
+    expect(text).not.toMatch(/\d→/);
+  });
+
+  it('strips each number once: a line whose own text starts with "N→" keeps it', () => {
+    const text = renderRead({ success: true, title: 'Notes', type: 'DOCUMENT', content: '1→7→ seven arrows' });
+    expect(text).toContain('7→ seven arrows');
+  });
+
+  it('still renders a stored row that carries rawContent', () => {
+    const text = renderRead({ success: true, title: 'Notes', type: 'DOCUMENT', content: '1→First', rawContent: 'First' });
+    expect(text).toContain('First');
+    expect(text).not.toContain('1→');
+  });
+
+  it('keeps a sheet row table numbered', () => {
+    const text = renderRead({ success: true, title: 'Sheet', type: 'SHEET', content: 'columns→A\n5→five' });
+    expect(text).toContain('5→five');
+  });
+});
