@@ -186,6 +186,15 @@ describe('createWakeup — the cap under a real race', () => {
   });
 });
 
+describe('scoped credentials (PR review P1)', () => {
+  it.each(['schedule_wakeup', 'watch'] as const)('given a drive-scoped MCP credential, %s should refuse and write nothing', async (toolName) => {
+    const input = toolName === 'watch' ? { pageIds: [docPageId], prompt: 'x' } : { delaySeconds: 120, prompt: 'x' };
+    const output = await callAsModel(toolName, input, contextFor(ownerId, { mcpAllowedDriveIds: [driveId], mcpTokenId: 'tok-1' }));
+    expect(output).toEqual({ success: false, error: expect.stringContaining('drive-scoped') });
+    expect(await db.select().from(agentWakeups).where(eq(agentWakeups.conversationId, conversationId))).toHaveLength(0);
+  });
+});
+
 describe('watch — a real tool call', () => {
   it('should write an active watch on the target with the default 7-day expiry', async () => {
     const output = await callAsModel('watch', { pageIds: [docPageId], prompt: 'Summarise edits', operations: ['update'] }, contextFor(ownerId));

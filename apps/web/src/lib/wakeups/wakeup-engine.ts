@@ -105,7 +105,7 @@ export function resetStuckWakeupsStep(): WakeupCronStep {
         .returning({ id: agentWakeups.id });
       const dropped = await db
         .update(agentWakeups)
-        .set({ status: 'pending', claimedAt: null, attempts: 0, deliveryMessageId: null, error: gaveUp, updatedAt: now })
+        .set({ status: 'pending', claimedAt: null, attempts: 0, deliveryMessageId: null, inflightChanges: [], inflightOverflow: 0, error: gaveUp, updatedAt: now })
         .where(and(stuck, eq(agentWakeups.kind, 'watch'), exhausted))
         .returning({ id: agentWakeups.id });
       const reset = await db
@@ -113,7 +113,7 @@ export function resetStuckWakeupsStep(): WakeupCronStep {
         .set({
           status: 'pending',
           claimedAt: null,
-          // A timed wakeup keeps its past fireAt and is re-claimed next tick; a watch re-fires its burst now.
+          // A timed wakeup keeps its past fireAt and is re-claimed next tick; a watch re-fires its in-flight burst now.
           fireAt: sql`COALESCE(${agentWakeups.fireAt}, ${utcTimestamp(now)})`,
           updatedAt: now,
         })
@@ -199,8 +199,9 @@ function asDate(value: Date | string): Date {
 
 /**
  * Atomically claim up to `limit` due rows, pending → firing. A watch's buffered
- * changes move into the claim (and the buffer empties) in the same statement,
- * so changes that arrive during delivery start the next burst.
+ * changes move into `inflightChanges` (joining any burst a dead delivery left
+ * there) in the same statement, so changes that arrive during delivery start the
+ * next burst, and the claimed burst survives until the fire settles.
  */
 export async function claimDueWakeups(input: {
   now: Date;
@@ -214,9 +215,10 @@ export async function claimDueWakeups(input: {
       ? sql`AND "conversationId" IN (${sql.join(input.scopeIds.map((id) => sql`${id}`), sql`, `)})`
       : sql``;
 
+  const cap = WAKEUP_LIMITS.watchBufferCap;
   const result = await db.execute<ClaimRow>(sql`
     WITH due AS (
-      SELECT id, "pendingChanges" AS claimed_changes, "pendingOverflow" AS claimed_overflow
+      SELECT id
       FROM agent_wakeups
       WHERE status = 'pending' AND "fireAt" IS NOT NULL AND "fireAt" <= ${utcTimestamp(now)} ${scope}
       ORDER BY "fireAt" ASC
@@ -227,6 +229,15 @@ export async function claimDueWakeups(input: {
       status = 'firing',
       "claimedAt" = ${utcTimestamp(now)},
       attempts = w.attempts + 1,
+      "inflightChanges" = CASE WHEN w.kind = 'watch' THEN (
+        SELECT COALESCE(jsonb_agg(t.e ORDER BY t.i), '[]'::jsonb)
+        FROM jsonb_array_elements(w."inflightChanges" || w."pendingChanges") WITH ORDINALITY AS t(e, i)
+        WHERE t.i <= ${cap}
+      ) ELSE w."inflightChanges" END,
+      "inflightOverflow" = CASE WHEN w.kind = 'watch' THEN
+        w."inflightOverflow" + w."pendingOverflow"
+          + GREATEST(0, jsonb_array_length(w."inflightChanges") + jsonb_array_length(w."pendingChanges") - ${cap})
+      ELSE w."inflightOverflow" END,
       "pendingChanges" = CASE WHEN w.kind = 'watch' THEN '[]'::jsonb ELSE w."pendingChanges" END,
       "pendingOverflow" = CASE WHEN w.kind = 'watch' THEN 0 ELSE w."pendingOverflow" END,
       "fireAt" = CASE WHEN w.kind = 'watch' THEN NULL ELSE w."fireAt" END,
@@ -235,7 +246,7 @@ export async function claimDueWakeups(input: {
     WHERE w.id = due.id
     RETURNING w.id, w."userId", w."agentPageId", w."conversationId", w."driveId", w.kind, w.prompt, w.watch,
       w."createdBy", w."createdAt", w.attempts, w."deliveryMessageId", w."windowStartedAt", w."windowFireCount",
-      due.claimed_changes AS "claimedChanges", due.claimed_overflow AS "claimedOverflow"
+      w."inflightChanges" AS "claimedChanges", w."inflightOverflow" AS "claimedOverflow"
   `);
 
   const claimed: ClaimedWakeup[] = [];
@@ -433,6 +444,8 @@ async function settle(
           claimedAt: null,
           attempts: 0,
           deliveryMessageId: null,
+          inflightChanges: [],
+          inflightOverflow: 0,
           fireCount: sql`${agentWakeups.fireCount} + 1`,
           windowStartedAt: next.windowStartedAt,
           windowFireCount: next.windowFireCount,
@@ -446,7 +459,7 @@ async function settle(
   if (outcome.kind === 'skipped') {
     await db
       .update(agentWakeups)
-      .set({ status: 'pending', claimedAt: null, attempts: 0, deliveryMessageId: null, updatedAt: now })
+      .set({ status: 'pending', claimedAt: null, attempts: 0, deliveryMessageId: null, inflightChanges: [], inflightOverflow: 0, updatedAt: now })
       .where(stillFiring);
     return 'skipped';
   }
@@ -460,13 +473,13 @@ async function settle(
   if (terminal) {
     await db
       .update(agentWakeups)
-      .set({ status: 'failed', error: outcome.error, claimedAt: null, fireAt: null, updatedAt: now })
+      .set({ status: 'failed', error: outcome.error, claimedAt: null, fireAt: null, inflightChanges: [], inflightOverflow: 0, updatedAt: now })
       .where(stillFiring);
     return 'failed';
   }
 
   if (outcome.kind === 'transient' && wakeup.attempts < WAKEUP_LIMITS.maxDeliveryAttempts) {
-    // Retry the SAME fire (same message id) a minute out. A watch puts its burst back first.
+    // Retry the SAME fire (same message id, same in-flight burst) a minute out.
     await db
       .update(agentWakeups)
       .set({
@@ -474,12 +487,6 @@ async function settle(
         claimedAt: null,
         error: outcome.error,
         fireAt: new Date(now.getTime() + RETRY_DELAY_MS),
-        ...(isWatch
-          ? {
-              pendingChanges: sql`${JSON.stringify(wakeup.claimedChanges)}::jsonb || ${agentWakeups.pendingChanges}`,
-              pendingOverflow: sql`${agentWakeups.pendingOverflow} + ${wakeup.claimedOverflow}`,
-            }
-          : {}),
         updatedAt: now,
       })
       .where(stillFiring);
@@ -489,7 +496,7 @@ async function settle(
   // A watch whose burst was refused, or ran out of attempts: drop that burst, stay active.
   await db
     .update(agentWakeups)
-    .set({ status: 'pending', error: outcome.error, claimedAt: null, attempts: 0, deliveryMessageId: null, updatedAt: now })
+    .set({ status: 'pending', error: outcome.error, claimedAt: null, attempts: 0, deliveryMessageId: null, inflightChanges: [], inflightOverflow: 0, updatedAt: now })
     .where(stillFiring);
   return 'failed';
 }

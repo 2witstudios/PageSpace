@@ -33,8 +33,17 @@ function agentOf(ctx: ToolExecutionContext): string | null {
   return ctx.chatSource?.type === 'page' ? (ctx.chatSource.agentPageId ?? null) : null;
 }
 
+/**
+ * A drive-scoped credential cannot schedule. A wakeup is delivered later as the owner with NO credential ceiling
+ * (an unattended run under the signed dispatch), so a prompt scheduled through a token confined to drive A would
+ * run with the owner's full reach. Refusing keeps the ceiling a ceiling; a session or an unscoped token schedules.
+ */
+const SCOPED_REFUSAL =
+  'Wakeups and watches cannot be scheduled from a drive-scoped token: they run later with your full account, beyond this token\'s drives. Schedule them from the app or an unscoped token.';
+
 /** Bind to the turn's own conversation, as its owner (see `decideBinding`). */
 async function bindToTurn(ctx: ToolExecutionContext): Promise<Decision<Binding>> {
+  if (ctx.mcpAllowedDriveIds && ctx.mcpAllowedDriveIds.length > 0) return { ok: false, refusal: SCOPED_REFUSAL };
   const conversation = ctx.conversationId ? await loadBoundConversation(ctx.conversationId) : null;
   return decideBinding({
     userId: ctx.userId,

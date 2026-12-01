@@ -97,6 +97,13 @@ export const agentWakeups = pgTable('agent_wakeups', {
   pendingChanges: jsonb('pendingChanges').$type<AgentWatchChange[]>().notNull().default([]),
   /** Matching changes beyond the buffer cap, counted not stored. */
   pendingOverflow: integer('pendingOverflow').notNull().default(0),
+  /**
+   * The burst the current fire is delivering, moved here from `pendingChanges` at claim and cleared only when the
+   * fire settles. A delivery that dies mid-flight keeps it, so the stuck sweep re-delivers the SAME changes, while
+   * changes that arrive meanwhile wait in `pendingChanges` for the next burst.
+   */
+  inflightChanges: jsonb('inflightChanges').$type<AgentWatchChange[]>().notNull().default([]),
+  inflightOverflow: integer('inflightOverflow').notNull().default(0),
   /** Total fires of this row. */
   fireCount: integer('fireCount').notNull().default(0),
   /** Fires inside the current 24h window (cap 24). */

@@ -18,6 +18,8 @@ CREATE TABLE "agent_wakeups" (
 	"attempts" integer DEFAULT 0 NOT NULL,
 	"pendingChanges" jsonb DEFAULT '[]'::jsonb NOT NULL,
 	"pendingOverflow" integer DEFAULT 0 NOT NULL,
+	"inflightChanges" jsonb DEFAULT '[]'::jsonb NOT NULL,
+	"inflightOverflow" integer DEFAULT 0 NOT NULL,
 	"fireCount" integer DEFAULT 0 NOT NULL,
 	"windowFireCount" integer DEFAULT 0 NOT NULL,
 	"windowStartedAt" timestamp,

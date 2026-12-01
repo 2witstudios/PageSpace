@@ -225,7 +225,7 @@ function toListItem(row: AgentWakeup, conversationTitle: string | null, agentTit
     agentPageId: row.agentPageId,
     agentTitle,
     watchTarget: row.kind === 'watch' ? describeWatchTarget(row.watch ?? null) : null,
-    pendingChangeCount: (row.pendingChanges?.length ?? 0) + row.pendingOverflow,
+    pendingChangeCount: (row.pendingChanges?.length ?? 0) + row.pendingOverflow + (row.inflightChanges?.length ?? 0) + row.inflightOverflow,
   };
 }
 

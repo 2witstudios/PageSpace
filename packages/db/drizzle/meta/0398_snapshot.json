@@ -1,5 +1,5 @@
 {
-  "id": "7cc3fc9b-1ffb-4fb5-8252-58ad60eb52b7",
+  "id": "37f3a5f5-4f83-4a0f-9341-684d1c0594dd",
   "prevId": "cb8461f4-1e39-460c-8343-f3847b973a0f",
   "version": "7",
   "dialect": "postgresql",
@@ -16913,6 +16913,20 @@
         },
         "pendingOverflow": {
           "name": "pendingOverflow",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "inflightChanges": {
+          "name": "inflightChanges",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "inflightOverflow": {
+          "name": "inflightOverflow",
           "type": "integer",
           "primaryKey": false,
           "notNull": true,

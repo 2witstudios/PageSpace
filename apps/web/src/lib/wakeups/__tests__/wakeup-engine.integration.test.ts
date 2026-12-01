@@ -198,6 +198,48 @@ describe('deliverDueWakeupsStep', () => {
   });
 });
 
+describe('a watch whose delivery dies mid-flight (PR review P2)', () => {
+  it('should keep the claimed burst, and the stuck sweep should re-deliver the SAME changes plus any that arrived meanwhile', async () => {
+    const change = (actor: string) => ({ at: new Date().toISOString(), actor, operation: 'update', pageId: 'p1', title: 'Roadmap' });
+    const watch = await seedWakeup({ kind: 'watch', watch: { pageIds: ['p1'] }, pendingChanges: [change('Ada')] });
+
+    // Claimed, then the process dies before dispatching.
+    const [claimed] = await claimDueWakeups({ now: new Date(), limit: 10, scopeIds: [conversationId] });
+    expect(claimed.claimedChanges).toHaveLength(1);
+    expect(await reload(watch.id)).toMatchObject({ status: 'firing', inflightChanges: [expect.objectContaining({ actor: 'Ada' })], pendingChanges: [] });
+
+    // A change lands during the dead delivery, then the sweep finds it stuck.
+    await db.update(agentWakeups).set({ pendingChanges: [change('Grace')], claimedAt: new Date(Date.now() - 11 * 60_000) }).where(eq(agentWakeups.id, watch.id));
+    await resetStuckWakeupsStep().run(new Date());
+
+    const { calls, deps } = recordingDeps();
+    await deliverDueWakeupsStep(deps).run(new Date());
+    expect(calls).toHaveLength(1);
+    expect(calls[0].messageId).toBe(claimed.deliveryMessageId);
+    expect(calls[0].turn.text).toContain('Ada updated "Roadmap"');
+    expect(calls[0].turn.text).toContain('Grace updated "Roadmap"');
+    expect(await reload(watch.id)).toMatchObject({ status: 'pending', inflightChanges: [], pendingChanges: [], fireCount: 1 });
+  });
+
+  it('given a transient failure, should retry the same burst rather than drop it', async () => {
+    const watch = await seedWakeup({
+      kind: 'watch', watch: { pageIds: ['p1'] },
+      pendingChanges: [{ at: new Date().toISOString(), actor: 'Ada', operation: 'update', pageId: 'p1', title: 'Roadmap' }],
+    });
+    let fail = true;
+    const { calls, deps } = recordingDeps(() => (fail ? { ok: false, status: 503, detail: 'down' } : { ok: true }));
+    await deliverDueWakeupsStep(deps).run(new Date());
+    expect(await reload(watch.id)).toMatchObject({ status: 'pending', inflightChanges: [expect.objectContaining({ actor: 'Ada' })] });
+    fail = false;
+    await db.update(agentWakeups).set({ fireAt: new Date(Date.now() - 1000) }).where(eq(agentWakeups.id, watch.id));
+    await deliverDueWakeupsStep(deps).run(new Date());
+    expect(calls).toHaveLength(2);
+    expect(calls[1].turn.text).toContain('Ada updated "Roadmap"');
+    expect(calls[1].messageId).toBe(calls[0].messageId);
+    expect(await reload(watch.id)).toMatchObject({ status: 'pending', inflightChanges: [], fireCount: 1 });
+  });
+});
+
 describe('claimDueWakeups — concurrency', () => {
   it('given concurrent claimers on a real database, should claim each due wakeup exactly once', async () => {
     const seeded = await Promise.all(Array.from({ length: 12 }, () => seedWakeup()));

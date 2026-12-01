@@ -205,7 +205,8 @@ describe('watch matcher on the activity-log stream', () => {
     }
     expect(await reload(watch.id)).toMatchObject({ pendingOverflow: 3 });
     expect((await reload(watch.id)).pendingChanges).toHaveLength(50);
-  });
+    // 53 full match passes against a real database: well past vitest's 5s default on a loaded machine.
+  }, 30_000);
 });
 
 describe('failure isolation', () => {
