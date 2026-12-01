@@ -86,10 +86,11 @@ export async function pipeUIMessageStreamStrippingStart(
   let contentReported = false;
   const { onStreamError } = options;
   const errorsByToken = new Map<string, unknown>();
+  let nextToken = 0;
   const stream = onStreamError
     ? aiResult.toUIMessageStream({
         onError: (error) => {
-          const token = `${ERROR_TOKEN_PREFIX}${errorsByToken.size}`;
+          const token = `${ERROR_TOKEN_PREFIX}${nextToken++}`;
           errorsByToken.set(token, error);
           return token;
         },
@@ -100,6 +101,7 @@ export async function pipeUIMessageStreamStrippingStart(
     const errorText = 'errorText' in raw ? raw.errorText : undefined;
     if (typeof errorText === 'string' && errorsByToken.has(errorText)) {
       if (raw.type === 'error') onStreamError?.(errorsByToken.get(errorText));
+      errorsByToken.delete(errorText);
       chunk = { ...raw, errorText: REDACTED_ERROR_TEXT } as UIMessageChunk;
     }
     options.onChunk?.(chunk);
