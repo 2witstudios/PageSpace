@@ -95,6 +95,12 @@ export const DEFAULT_TRANSCRIPT_TAIL = 20;
 /** Hard ceiling on one transcript message's characters — a tail is a summary, not an export. */
 export const MAX_TRANSCRIPT_MESSAGE_CHARS = 4000;
 
+/** Refused at the tool boundary: a shell on a LOCAL environment belongs to the machine's owner ([D-6]). Not retryable. */
+const LOCAL_SHELL_OWNER_ONLY = (shellId: string) => ({
+  success: false as const,
+  error: `Shell "${shellId}" runs on its owner's own computer: only they can use it. Do not retry.`,
+});
+
 /** How many scrollback lines `read_shell` returns without a `tail`. */
 export const DEFAULT_SHELL_TAIL_LINES = 100;
 
@@ -507,6 +513,13 @@ export interface SessionToolsDeps {
    * surface stayed open after the HTTP surface closed.
    */
   checkWorkspaceAccess: (actor: AccessActor, workspaceId: string) => Promise<{ allowed: boolean }>;
+  /**
+   * [D-6] for a workspace bound to a LOCAL environment: its shells run on one
+   * person's own computer, so only that machine's owner may type into one,
+   * read its output (live or persisted) or close it — workspace access is not
+   * enough when the drive is shared. Allowed for every other workspace.
+   */
+  gateLocalShell: (actor: AccessActor, workspaceId: string) => Promise<{ allowed: boolean }>;
   /**
    * The END-SESSION decision (`decideAgentSessionEndAccess`): the worker's owner
    * always, otherwise drive owner/admin AND the code-execution capability.
@@ -1368,6 +1381,8 @@ export function createSessionTools(deps: SessionToolsDeps): {
     // longer use this workspace learns nothing about which shells are in it.
     const access = await deps.checkWorkspaceAccess(actor, workspace.workspaceId);
     if (!access.allowed) return { ok: false, error: notYourShell(shellId) };
+    // A shell on someone's own computer is theirs alone, whatever the drive lets members do.
+    if (!(await deps.gateLocalShell(actor, workspace.workspaceId)).allowed) return { ok: false, error: LOCAL_SHELL_OWNER_ONLY(shellId) };
     const shell = await deps.findShell(shellId);
     // Shells target ONLY the caller's own workspace's sandbox — a shell of
     // any other workspace is unaddressable from here, and reads the same as
@@ -2039,7 +2054,7 @@ export function createSessionTools(deps: SessionToolsDeps): {
         const workspace = await deps.findOwnWorkspace(conversationId);
         const stillAllowed =
           workspace && (await withinCredentialScope(context, workspace.driveId))
-            ? (await deps.checkWorkspaceAccess(actor, workspace.workspaceId)).allowed
+            ? (await deps.checkWorkspaceAccess(actor, workspace.workspaceId)).allowed && (await deps.gateLocalShell(actor, workspace.workspaceId)).allowed
             : false;
         const shell = await deps.findShell(shellId);
         // Already gone is SUCCESS (planKillTarget's rule): teardown callers

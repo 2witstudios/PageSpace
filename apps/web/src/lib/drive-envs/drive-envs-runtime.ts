@@ -614,6 +614,23 @@ export async function gateLocalEnvBind(input: { envId: string; requester: Access
 }
 
 /**
+ * May `requester` use a shell that already exists on this env — type into it,
+ * read it, close it? For a LOCAL env, the same `gateLocalEnvForRequester` a
+ * bind runs ([D-6] owner-only, revoked, the flag, the code-execution tier,
+ * server ops) MINUS liveness: whether the machine is connected decides whether
+ * a terminal can open, not who may read the history of one. Any other
+ * substrate is decided by session access alone, so it answers allowed.
+ */
+export async function localEnvShellAccess(input: { envId: string; requester: AccessActor }): Promise<{ allowed: true } | { allowed: false; refusal: string }> {
+  const store = await getDriveEnvStore();
+  const row = await store.findById(input.envId);
+  if (!row) return { allowed: false, refusal: 'revoked' };
+  if (row.substrate !== 'local') return { allowed: true };
+  const gate = await gateLocalEnvForRequester({ row, requester: input.requester, deps: { store, resolvePayer: resolveDriveEnvPayer, liveConnection: () => 'connected' } });
+  return gate.ok ? { allowed: true } : { allowed: false, refusal: gate.refusal };
+}
+
+/**
  * Rebuild an env's machine — teardown, then the ONE provisioning core, bound to
  * the ENV's flavor of each seam.
  *

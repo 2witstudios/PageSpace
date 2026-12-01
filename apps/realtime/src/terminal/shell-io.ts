@@ -241,6 +241,25 @@ async function reauthorizeSafely(
   }
 }
 
+/**
+ * [D-6] on this bridge: a session running on a LOCAL environment is its machine
+ * owner's alone. The web tier checks workspace access before calling here, and
+ * for a shared drive that is not ownership — so for such a session the person
+ * on whose behalf the call is made must pass `reauthorizeViewer` (the full
+ * shell check, which carries the local-owner gate) before a keystroke is
+ * written or a byte of output returned. A session this request just started was
+ * authorized by that same check. Any other session answers true.
+ */
+async function mayUseLocalSession(
+  deps: Pick<ShellIoDeps, 'reauthorizeViewer'>,
+  session: TerminalSession,
+  input: { shellId: string; userId: string | undefined; authentication: unknown; started: boolean },
+): Promise<boolean> {
+  if (parseLocalEnvSandboxId(session.sandboxId) === null || input.started) return true;
+  if (input.userId === undefined) return false;
+  return reauthorizeSafely(deps, input.shellId, input.userId, input.authentication);
+}
+
 export async function handleShellSendRequest(
   deps: ShellIoDeps,
   body: string,
@@ -275,6 +294,9 @@ export async function handleShellSendRequest(
   // written on their behalf.
   if (!session) {
     return { status: 200, body: { success: true, live: false, delivered: false, ...(reason ? { reason } : {}) } };
+  }
+  if (!(await mayUseLocalSession(deps, session, { shellId: payload.shellId, userId: payload.userId, authentication: payload.authentication, started }))) {
+    return { status: 200, body: { success: true, live: true, delivered: false, reason: 'local_owner_only' } };
   }
 
   // WAL-2: the person on whose behalf this input is typed runs the compute it starts. When that is
@@ -462,6 +484,10 @@ export async function handleShellReadRequest(
     const { session, started, reason } = await resolveOrStartSession(deps, shellId, startPlan, abandoned, payload.authentication);
     if (!session) {
       return { shellId, live: false, hasOutput: false, viewers: 0, output: '', ...(reason ? { reason } : {}) };
+    }
+    // Liveness is the workspace's to know; a local terminal's OUTPUT is its machine owner's alone.
+    if (!(await mayUseLocalSession(deps, session, { shellId, userId: payload.userId, authentication: payload.authentication, started }))) {
+      return { shellId, live: true, hasOutput: session.hasOutput === true, viewers: session.viewers.size, output: '', reason: 'local_owner_only' };
     }
     // A deliberate single-shell read is USE, exactly like a delivered send
     // (see `armIdleReap`) — an agent polling `read_shell` on a long build is

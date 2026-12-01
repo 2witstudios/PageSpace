@@ -1190,3 +1190,62 @@ describe('handleShellCloseRequest', () => {
     });
   });
 });
+
+describe('a LOCAL-environment session on this bridge is its machine owner\'s alone ([D-6], Codex P1 on #3061)', () => {
+  function localSession(): { session: TerminalSession; written: string[] } {
+    const written: string[] = [];
+    const session = makeSession({
+      sandboxId: 'local-env:env-laptop',
+      command: { write: (data: string) => written.push(data) } as unknown as TerminalSession['command'],
+    });
+    appendScrollback(session, 'export AWS_SECRET_ACCESS_KEY=hunter2\r\n');
+    return { session, written };
+  }
+  const authorizing = (allowed: (userId: string) => boolean) => async ({ actor }: { actor: { userId: string } }) => allowed(actor.userId);
+
+  it('given a sender who is not the machine owner, should type nothing into the terminal', async () => {
+    const { session, written } = localSession();
+    const result = await handleShellSendRequest({ ...deps({ 'k:sh': session }), reauthorizeViewer: authorizing((id) => id === 'owner') }, sendBody({ userId: 'drive-mate' }));
+    assert({
+      given: 'a send on behalf of a drive member who is not the machine owner',
+      should: 'refuse it as local_owner_only and write nothing',
+      actual: { body: result.body, written },
+      expected: { body: { success: true, live: true, delivered: false, reason: 'local_owner_only' }, written: [] },
+    });
+  });
+
+  it('given a send naming no user at all, should type nothing (fails closed)', async () => {
+    const { session, written } = localSession();
+    const result = await handleShellSendRequest({ ...deps({ 'k:sh': session }), reauthorizeViewer: async () => true }, sendBody());
+    assert({
+      given: 'a send to a local session with no userId',
+      should: 'refuse it',
+      actual: { delivered: result.body.success && 'delivered' in result.body ? result.body.delivered : null, written },
+      expected: { delivered: false, written: [] },
+    });
+  });
+
+  it('given a read for someone who is not the machine owner, should report liveness but withhold the output', async () => {
+    const { session } = localSession();
+    const result = await handleShellReadRequest({ ...deps({ 'k:sh': session }), reauthorizeViewer: authorizing((id) => id === 'owner') }, readBody({ userId: 'drive-mate' }));
+    assert({
+      given: 'a read of a local terminal for a drive member',
+      should: 'say it is live and has output, but return none of it',
+      actual: result.body.success ? result.body.shells[0] : result.body,
+      expected: { shellId: 'sh', live: true, hasOutput: true, viewers: 0, output: '', reason: 'local_owner_only' },
+    });
+  });
+
+  it('given the machine owner, should read and write as for any other session', async () => {
+    const { session, written } = localSession();
+    const io = { ...deps({ 'k:sh': session }), reauthorizeViewer: authorizing((id) => id === 'owner') };
+    const sent = await handleShellSendRequest(io, sendBody({ userId: 'owner' }));
+    const read = await handleShellReadRequest(io, readBody({ userId: 'owner' }));
+    assert({
+      given: 'the machine owner',
+      should: 'deliver the input and return the output',
+      actual: { delivered: sent.body.success && 'delivered' in sent.body ? sent.body.delivered : null, written, output: read.body.success ? read.body.shells[0]?.output : null },
+      expected: { delivered: true, written: ['ls\n'], output: 'export AWS_SECRET_ACCESS_KEY=hunter2' },
+    });
+  });
+});
