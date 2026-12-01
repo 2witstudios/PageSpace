@@ -176,7 +176,7 @@ export function AgentMessagesSection() {
             disabled={off || !preferences.quietHoursEnabled}
             onBlur={(event) => commitClock('quietHoursStart', event.currentTarget.value)}
           />
-          <span className="text-xs text-ink-muted">to</span>
+          <span className="text-xs text-muted-foreground">to</span>
           <Input
             type="time"
             aria-label="Quiet hours until"
@@ -221,7 +221,7 @@ export function AgentMessagesSection() {
           )}
           <select
             aria-label="Timezone"
-            className="h-9 w-56 rounded-md border border-hairline bg-background px-2 text-sm text-ink"
+            className="h-9 w-56 rounded-md border border-input bg-background px-2 text-sm text-foreground"
             value={settings.timezone ?? ''}
             disabled={saving === 'timezone'}
             onChange={(event) => {
