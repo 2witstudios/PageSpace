@@ -47,7 +47,7 @@
 import { ContentBlockedError } from '@pagespace/lib/content-safety/policy';
 import type { UIMessage } from 'ai';
 import { db } from '@pagespace/db/db';
-import { eq, and, ne, lt, gte, asc, desc } from '@pagespace/db/operators';
+import { eq, and, or, ne, gt, lt, gte, asc, desc } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
 import { userProfiles } from '@pagespace/db/schema/members';
 import { authorDisplayName, messageAuthorsById } from './message-authors';
@@ -82,6 +82,7 @@ import {
   derivedPageId,
   unifiedPageScope,
 } from '@/lib/repositories/unified-message-scope';
+import { ConversationHistoryDeletedError } from '@/lib/repositories/resolve-or-create-conversation';
 import {
   bumpConversationRev,
   emitContextFromRow,
@@ -1250,6 +1251,122 @@ export const messageRepository = {
       return 'written';
     });
     return row;
+  },
+
+  /**
+   * REGENERATE'S WRITE (CHAT-3) — supersede every reply to the conversation's latest user
+   * message, so the turn that follows answers that message afresh from the database.
+   *
+   * This used to be the CLIENT: one `DELETE` per trailing assistant row, awaited before the
+   * regenerate POST because the server rebuilds history from the database and would otherwise
+   * hand the model its own previous answer as the newest turn. Any failed DELETE blocked the
+   * retry. The server now does it as ONE write, in ONE transaction:
+   *
+   *   1. lock the conversation row (`FOR UPDATE`) — the same lock, taken first, that the
+   *      user-message save and `tombstoneAndRebump` take, so no new deadlock order; and the
+   *      lock that makes two concurrent regenerates supersede each reply exactly once;
+   *   2. refuse a history-deleted conversation (`ConversationHistoryDeletedError`, which the
+   *      turn maps to the same 404 a send to it gets);
+   *   3. resolve the user message INSIDE this conversation — id-scoped to it, active, `user`
+   *      role — and refuse one that is not the conversation's LATEST user message, because
+   *      superseding the replies after an earlier one would tombstone a later turn too;
+   *   4. tombstone each active, settled reply after it, bumping the rev ONCE PER ROW.
+   *
+   * ONE BUMP PER ROW, not one per batch: each `conversation:message_deleted` carries the
+   * post-write rev and a subscriber applies only `watermark + 1`, so N events sharing one rev
+   * would apply the first and drop the rest as stale. Consecutive revs make every event apply
+   * in order — which is how the retrying pane's own cache drops the superseded replies, now
+   * that the client no longer deletes them locally.
+   *
+   * A `'streaming'` row is excluded, as `softDeleteUndoRange` excludes it: a live generation
+   * belongs to the takeover the turn runs next, which aborts it and settles its row.
+   *
+   * After commit: the legacy page-room `chat:message_deleted` and the authoritative
+   * `conversation:message_deleted`, per row, in rev order, best-effort like every emission here.
+   */
+  async supersedeRepliesForRegenerate(args: {
+    conversationId: string;
+    userMessageId: string;
+    scope: ConversationEmitContext['scope'];
+    /** The legacy broadcast channel: the pageId for page chat, `user:<id>:global` otherwise. */
+    legacyChannelId: string;
+    triggeredBy: TriggeredBy;
+  }): Promise<
+    | { outcome: 'superseded'; supersededIds: string[]; userMessage: UnifiedMessageRow }
+    | { outcome: 'user_message_not_found' }
+    | { outcome: 'not_latest_user_message' }
+  > {
+    const written = await db.transaction(async (tx) => {
+      const [conversation] = await tx
+        .select({ isActive: conversations.isActive })
+        .from(conversations)
+        .where(eq(conversations.id, args.conversationId))
+        .for('update');
+      // A missing row is a legacy page conversation (its eager create is best-effort); only an
+      // explicitly deactivated one is history-deleted.
+      if (conversation && !conversation.isActive) throw new ConversationHistoryDeletedError();
+
+      const [userMessage] = await tx
+        .select(unifiedColumns)
+        .from(messages)
+        .where(and(
+          eq(messages.id, args.userMessageId),
+          eq(messages.conversationId, args.conversationId),
+          eq(messages.isActive, true),
+          eq(messages.role, 'user'),
+        ))
+        .limit(1);
+      if (!userMessage) return { outcome: 'user_message_not_found' as const };
+
+      // "After" in the order every history read uses: (createdAt, id).
+      const after = or(
+        gt(messages.createdAt, userMessage.createdAt),
+        and(eq(messages.createdAt, userMessage.createdAt), gt(messages.id, userMessage.id)),
+      );
+      const later = await tx
+        .select({ id: messages.id, role: messages.role, status: messages.status })
+        .from(messages)
+        .where(and(eq(messages.conversationId, args.conversationId), eq(messages.isActive, true), after))
+        .orderBy(asc(messages.createdAt), asc(messages.id));
+      if (later.some((row) => row.role === 'user')) return { outcome: 'not_latest_user_message' as const };
+
+      const superseded: { id: string; row: BumpedConversationRow | null }[] = [];
+      for (const reply of later) {
+        if (reply.role !== 'assistant' || reply.status === 'streaming') continue;
+        const { outcome, row } = await tombstoneAndRebump(tx, args.conversationId, (t) =>
+          mutateUnifiedMessageById(t, reply.id, { isActive: false }),
+        );
+        if (outcome === 'written') superseded.push({ id: reply.id, row });
+      }
+      return { outcome: 'superseded' as const, superseded, userMessage };
+    });
+
+    if (written.outcome !== 'superseded') return written;
+
+    if (written.superseded.length > 0) {
+      void (async () => {
+        for (const { id, row } of written.superseded) {
+          await broadcastAiMessageDeleted({
+            messageId: id,
+            pageId: args.legacyChannelId,
+            conversationId: args.conversationId,
+            triggeredBy: args.triggeredBy,
+          });
+          const ctx = contextForMutation(row, args.conversationId, args.scope, args.triggeredBy);
+          await conversationEvents.messageDeleted(ctx, id, row?.lastMessageAt ?? null, { skipDirectory: row === null });
+        }
+      })().catch((error) => {
+        loggers.api.error('messageRepository: regenerate supersede broadcast failed', error as Error, {
+          conversationId: args.conversationId,
+        });
+      });
+    }
+
+    return {
+      outcome: 'superseded',
+      supersededIds: written.superseded.map(({ id }) => id),
+      userMessage: written.userMessage,
+    };
   },
 
   /**

@@ -28,9 +28,12 @@
  *
  *   1. `X-Browser-Session-Id` validation (byte-identical in both routes)
  *   2. authentication — the SURFACE's own options, unchanged (see below)
- *   3. the 25MB `content-length` guard (byte-identical)
+ *   3. the `content-length` guard, against the ONE limit middleware also uses
+ *      (`chat-body-limit.ts`), and the typed 413 for a body that arrived cut short
  *   4. the JSON body parse
- *   5. the strategy decision itself
+ *   5. the turn intent (`turn-request.ts`): `turn` or legacy `messages[]`, resolved
+ *      once — neither strategy reads the request's message array
+ *   6. the strategy decision itself
  *
  * Everything after that genuinely differs, and differs in ways that are load
  * bearing — so it stays behind an explicit strategy rather than behind two
@@ -86,7 +89,7 @@
  *   - `runPageChatTurn` is ~2,500 lines in ONE function; `runGlobalChatTurn`
  *     ~1,550. Both interleave decision and effect throughout, so neither has an
  *     extractable core that can be unit-tested without a DB and a provider.
- *   - 156 substantive lines of 40+ characters are byte-identical between them
+ *   - 154 substantive lines of 40+ characters are byte-identical between them
  *     (of 1,528 and 960 respectively). Measured, not estimated — strip comments
  *     and blanks, compare the sets.
  *   - The longest identical runs are NOT scattered. They cluster at
@@ -128,6 +131,8 @@ import { AIMonitoring } from '@pagespace/lib/monitoring/ai-monitoring';
 import { runPageChatTurn } from './page-chat-turn';
 import { runGlobalChatTurn } from './global-chat-turn';
 import { createTurnTimer, endTurnAfter, type TurnTimer } from '@/lib/ai/core/turn-timing';
+import { CHAT_BODY_TOO_LARGE_CODE, CHAT_MAX_BODY_BYTES } from './chat-body-limit';
+import { resolveTurnIntent, type TurnIntent } from './turn-request';
 
 /**
  * Which public URL the turn arrived on. It decides the AUTH OPTIONS and the
@@ -142,7 +147,34 @@ const PAGE_CHAT_AUTH = { allow: ['session', 'mcp'] as const, requireCSRF: true }
 /** `POST /api/ai/global/[id]/messages` has always been session-only; unchanged. */
 const GLOBAL_AUTH = { allow: ['session'] as const, requireCSRF: true };
 
-const MAX_BODY_BYTES = 25 * 1024 * 1024;
+/**
+ * How far short of the limit a body may arrive and still be read as the middleware clone's cut.
+ *
+ * Next's clone stops at the last whole chunk UNDER the limit (`getCloneableBody` ends both
+ * branches on the chunk that would cross it), so a truncated body reaches the route a little
+ * short of `CHAT_MAX_BODY_BYTES` — never at or over it. Socket chunks are 16–64KB; 1MB is
+ * ample margin without letting an ordinary malformed body (which is small) read as truncation.
+ */
+const TRUNCATION_MARGIN_BYTES = 1024 * 1024;
+
+const bodyTooLarge = (): NextResponse =>
+  NextResponse.json(
+    {
+      error: `Request body too large (max ${CHAT_MAX_BODY_BYTES / (1024 * 1024)}MB)`,
+      code: CHAT_BODY_TOO_LARGE_CODE,
+    },
+    { status: 413 },
+  );
+
+/**
+ * Whether an unparseable body is one that arrived CUT SHORT rather than one that was malformed
+ * as sent. Either it is shorter than the length its sender declared, or it declared none and
+ * stopped within a chunk of the limit — the signature of the middleware clone's truncation.
+ */
+const looksTruncated = (receivedBytes: number, declaredLength: number | null): boolean =>
+  declaredLength !== null
+    ? receivedBytes < declaredLength
+    : receivedBytes >= CHAT_MAX_BODY_BYTES - TRUNCATION_MARGIN_BYTES;
 
 interface HandleChatTurnOptions {
   surface: ChatTurnSurface;
@@ -217,24 +249,45 @@ async function authenticateAndDispatch(
   }
   timer.mark('authenticated');
 
-  // 3. Body size guard — before parsing, as on both routes.
-  const contentLength = parseInt(request.headers.get('content-length') || '0', 10);
-  if (contentLength > MAX_BODY_BYTES) {
+  // 3. Body size guard — before parsing, as on both routes, against the SAME limit the
+  //    middleware body clone uses (next.config.ts), so a body this accepts is one that
+  //    reached it whole.
+  const declaredHeader = request.headers.get('content-length');
+  const declaredLength = declaredHeader !== null && /^\d+$/.test(declaredHeader.trim())
+    ? Number.parseInt(declaredHeader, 10)
+    : null;
+  if (declaredLength !== null && declaredLength > CHAT_MAX_BODY_BYTES) {
     log.warn(
       isPageSurface ? 'AI Chat API: Request body too large' : 'Global Assistant Chat API: Request body too large',
-      { contentLength },
+      { contentLength: declaredLength },
     );
-    return NextResponse.json({ error: 'Request body too large (max 25MB)' }, { status: 413 });
+    return bodyTooLarge();
   }
 
-  // 4. Parse. An unparseable body used to fall into each route's own outer
-  //    catch, which answered 500 with this exact message — preserved, including
-  //    the page route's `success:false` usage row (below), so nothing that
-  //    watches these signals sees a change.
+  // 4. Parse. Read as bytes first so a failure can say whether the body arrived WHOLE.
+  //
+  //    A body cut short — by the middleware clone, or a sender that stopped early — is the
+  //    production outage's shape: "Unterminated string in JSON", which used to surface as a
+  //    generic 500 and, on the client, as "could not complete" on every follow-up. It is a
+  //    typed 413 now, which the composer can explain.
+  //
+  //    Any OTHER unparseable body keeps the response it always had: each route's outer catch
+  //    answered 500 with this exact message, and the page route also wrote a `success:false`
+  //    usage row (below) — preserved, so nothing that watches those signals sees a change.
   let body: Record<string, unknown>;
+  let receivedBytes = 0;
   try {
-    body = (await request.json()) as Record<string, unknown>;
+    const raw = new Uint8Array(await request.arrayBuffer());
+    receivedBytes = raw.byteLength;
+    body = JSON.parse(new TextDecoder().decode(raw)) as Record<string, unknown>;
   } catch (error) {
+    if (looksTruncated(receivedBytes, declaredLength)) {
+      log.warn(
+        isPageSurface ? 'AI Chat API: Request body truncated' : 'Global Assistant Chat API: Request body truncated',
+        { receivedBytes, declaredLength },
+      );
+      return bodyTooLarge();
+    }
     return unparseableBody(error, auth, isPageSurface, Date.now() - startTime);
   }
 
@@ -322,6 +375,18 @@ async function selectAndRunTurn({
 }): Promise<Response> {
   const isPageSurface = surface === 'page-chat';
 
+  // The turn, resolved ONCE and before the strategy is chosen: both strategies read this
+  // intent and never the request's message array (CHAT-2). An unusable body is refused
+  // here — the old "messages are required" 400, now covering every malformed turn and
+  // answered before the strategy lookup spends a read on it.
+  const resolved = resolveTurnIntent(body);
+  if (!resolved.ok) {
+    (isPageSurface ? loggers.ai : loggers.api).warn('Chat turn refused: invalid turn', { reason: resolved.error });
+    return NextResponse.json({ error: 'invalid turn', details: resolved.error }, { status: 400 });
+  }
+  const intent: TurnIntent = resolved.intent;
+  timer.annotate({ turnKind: intent.kind, turnSource: resolved.source });
+
   if (!isPageSurface) {
     timer.annotate({ strategy: 'global' });
     return runGlobalChatTurn({
@@ -329,6 +394,7 @@ async function selectAndRunTurn({
       auth,
       browserSessionId,
       body,
+      intent,
       urlConversationId,
       timer,
       callerKeySource,
@@ -405,6 +471,7 @@ async function selectAndRunTurn({
           auth,
           browserSessionId,
           body,
+          intent,
           // No URL segment on this surface — the body id is the only source,
           // and it is the one that just resolved.
           urlConversationId: undefined,
@@ -416,7 +483,7 @@ async function selectAndRunTurn({
   }
 
   timer.annotate({ strategy: 'page' });
-  return runPageChatTurn({ request, auth, browserSessionId, body, timer, callerKeySource });
+  return runPageChatTurn({ request, auth, browserSessionId, body, intent, timer, callerKeySource });
 }
 
 /**

@@ -54,6 +54,7 @@ import { loggers } from '@pagespace/lib/logging/logger-config';
 import { loadServicePrincipal } from '@/lib/auth';
 import { messageRepository } from '@/lib/repositories/message-repository';
 import { dispatchChatTurn } from '@/lib/ai/chat-pipeline/handle-chat-turn';
+import { CHAT_BODY_TOO_LARGE_CODE, CHAT_MAX_BODY_BYTES } from '@/lib/ai/chat-pipeline/chat-body-limit';
 import { AGENT_DISPATCH_DEPTH_HEADER } from '@/lib/ai/core/agent-dispatch-depth';
 import { parseVerifiedAuthentication } from '@pagespace/lib/auth/authentication-evidence';
 
@@ -61,11 +62,18 @@ export const maxDuration = 300;
 
 /**
  * A turn's text, capped so a caller that can sign cannot make us buffer an
- * arbitrary body. Matches the chat pipeline's own 25MB ceiling rather than the
- * voice bridge's 256KB: this body carries a user message, which may legitimately
- * be large.
+ * arbitrary body. The chat pipeline's own limit (`chat-body-limit.ts`, also the
+ * middleware body-clone limit) rather than the voice bridge's 256KB: this body
+ * carries a user message, which may legitimately be large, and a message the
+ * public entry accepts must not be one this hop refuses.
  */
-const MAX_BODY_BYTES = 25 * 1024 * 1024;
+const MAX_BODY_BYTES = CHAT_MAX_BODY_BYTES;
+
+const bodyTooLarge = (): NextResponse =>
+  NextResponse.json(
+    { error: `Request body too large (max ${CHAT_MAX_BODY_BYTES / (1024 * 1024)}MB)`, code: CHAT_BODY_TOO_LARGE_CODE },
+    { status: 413 },
+  );
 
 /** One refusal for every authentication failure — see `parseSignedAgentDispatch`. */
 function refused(): NextResponse {
@@ -79,7 +87,7 @@ export async function POST(request: Request) {
   // (PR review). The public entry does the same, in the same order.
   const declaredLength = Number.parseInt(request.headers.get('content-length') || '0', 10);
   if (declaredLength > MAX_BODY_BYTES) {
-    return NextResponse.json({ error: 'Request body too large (max 25MB)' }, { status: 413 });
+    return bodyTooLarge();
   }
 
   const rawBody = await request.text();
@@ -89,7 +97,7 @@ export async function POST(request: Request) {
   // Kept as a second check because `content-length` is absent on a chunked
   // request and is in any case the caller's claim about itself.
   if (Buffer.byteLength(rawBody, 'utf8') > MAX_BODY_BYTES) {
-    return NextResponse.json({ error: 'Request body too large (max 25MB)' }, { status: 413 });
+    return bodyTooLarge();
   }
 
   const parsed = parseSignedAgentDispatch(

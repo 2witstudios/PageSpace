@@ -39,7 +39,6 @@ import { askUserTools, ASK_USER_TOOL_NAME } from '@/lib/ai/tools/ask-user-tools'
 import { REQUEST_ENV_APPROVAL_TOOL_NAME } from '@/lib/ai/tools/env-approval-tools';
 import { withEnvApprovalTool } from '@/lib/ai/core/local-env-binding';
 import {
-  extractClientAskUserResults,
   applyAskUserResultsToPageMessage,
   dismissPendingAskUserForPageConversation,
 } from '@/lib/ai/core/ask-user-resume';
@@ -89,13 +88,11 @@ import { extractMessageContent, extractToolCalls, extractToolResults, sanitizeMe
 import { messageRepository } from '@/lib/repositories/message-repository';
 import { turnActorDisplayName } from '@/lib/repositories/message-authors';
 import { buildAssistantPersistencePayload } from '@/lib/ai/core/persistAssistantParts';
-import { processMentionsInMessage, buildMentionSystemPrompt } from '@/lib/ai/core/mention-processor';
+import { planAnsweredMessagePrompts } from './answered-message-prompts';
 import {
-  buildCommandPromptSection,
   isSoloBuiltinCommand,
   type CommandExecutionPlan,
 } from '@/lib/ai/core/command-processor';
-import { planCommandExecutions } from '@/lib/ai/core/command-resolver';
 import { toolModelContext } from '@/lib/ai/core/tool-model-context';
 import { commandsForModel } from '@/lib/ai/core/command-model-policy';
 import { respondWithHelpAnswer } from '@/lib/ai/core/help-responder';
@@ -176,6 +173,9 @@ import { validateUserMessageFileParts, hasFileParts } from '@/lib/ai/core/valida
 import { hasVisionCapability, getToolMediaCapabilities } from '@/lib/ai/core/model-capabilities';
 import { conversationRepository } from '@/lib/repositories/conversation-repository';
 import { deriveConversationTitle } from '@/lib/repositories/derive-conversation-title';
+import type { TurnIntent } from './turn-request';
+import { uiStreamOriginalMessages } from './stream-original-messages';
+import { newUserMessageOf, readRegenerateTarget, supersedeForRegenerate } from './regenerate-turn';
 
 
 /**
@@ -189,6 +189,12 @@ export interface PageChatTurnContext {
   browserSessionId: string;
   /** The parsed JSON body, narrowed by this strategy to `PageChatRequestBody`. */
   body: unknown;
+  /**
+   * The turn this request asks for, resolved by the entry from `turn` or legacy `messages[]`
+   * (`turn-request.ts`). The ONLY source of the new message, the ask_user answers, or the
+   * message to regenerate — this strategy never reads the request's message array (CHAT-2).
+   */
+  intent: TurnIntent;
   /** Time-to-first-token instrumentation, started when the request arrived. */
   timer: TurnTimer;
   /**
@@ -206,7 +212,7 @@ export interface PageChatTurnContext {
  * JSON and this strategy narrows what it was handed.
  */
 interface PageChatRequestBody {
-  messages: UIMessage[];
+  // `turn` / legacy `messages[]` are read by the entry, once, into `ctx.intent`.
   chatId?: string;
   /** Optional - will be auto-generated if not provided. */
   conversationId?: string;
@@ -406,15 +412,15 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     // destructure immediately below is, as before, the single declaration of
     // what `POST /api/ai/chat` accepts.
     const requestBody = ctx.body as PageChatRequestBody;
+    const { intent } = ctx;
     loggers.ai.debug('AI Chat API: Request body received', {
-      messageCount: requestBody.messages?.length || 0,
+      turnKind: intent.kind,
       chatId: requestBody.chatId,
       selectedProvider: requestBody.selectedProvider,
       selectedModel: requestBody.selectedModel,
     });
     
     const {
-      messages, // Used ONLY to extract new user message, NOT for conversation history
       chatId: requestChatId, // chat ID (page ID) - standard AI SDK pattern
       conversationId: requestConversationId, // Conversation session ID (auto-generated if not provided)
       selectedProvider: requestSelectedProvider,
@@ -436,12 +442,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     // Global assistant will continue to use the role system
     loggers.ai.debug('AI Page Chat API: Page AI using custom agent configuration');
 
-    // Validate required parameters
-    if (!messages || messages.length === 0) {
-      loggers.ai.warn('AI Chat API: No messages provided');
-      return NextResponse.json({ error: 'messages are required' }, { status: 400 });
-    }
-
+    // Validate required parameters. The turn itself was validated by the entry.
     if (!chatId) {
       loggers.ai.warn('AI Chat API: No chatId provided');
       return NextResponse.json({ error: 'chatId is required' }, { status: 400 });
@@ -452,7 +453,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     // undefined here rather than trusting whatever the client claimed. Falls back to
     // the legacy client-computed pageContext only for old clients that never sent a
     // contextRef at all. Deferred until after the required-field checks above so an
-    // invalid request (no messages/chatId) fails fast without an extra DB round-trip.
+    // invalid request (no chatId) fails fast without an extra DB round-trip.
     const resolvedLocation = contextRef
       ? await resolveRequestContext(authResult, contextRef, (denied) => {
           auditRequest(request, {
@@ -492,29 +493,19 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
       return NextResponse.json({ error: 'Authentication failed' }, { status: 401 });
     }
 
+    // The NEW user message this turn carries, if any — only a `user_message` turn has one. A
+    // regenerate re-answers a message that is already saved; a tool_answer carries none.
+    const userMessage = newUserMessageOf(intent);
+
     // Image security validation — validate file parts in the user message
-    const userMessageForValidation = messages[messages.length - 1];
-    const messageHasImages = userMessageForValidation?.role === 'user' && hasFileParts(userMessageForValidation);
-    if (messageHasImages) {
-      const imageValidation = validateUserMessageFileParts(userMessageForValidation);
+    const messageHasImages = !!userMessage && hasFileParts(userMessage);
+    if (userMessage && messageHasImages) {
+      const imageValidation = validateUserMessageFileParts(userMessage);
       if (!imageValidation.valid) {
         loggers.ai.warn('AI Chat API: Image validation failed', { error: imageValidation.error });
         return NextResponse.json({ error: imageValidation.error }, { status: 400 });
       }
     }
-
-    // Extracted once and reused below (isSoloHelpRequest here, and the
-    // user-message-save block further down) — extractMessageContent must run
-    // at most once per request. userMessageForValidation and the userMessage
-    // declared below are the same array element (messages[messages.length - 1]).
-    const userMessageContent =
-      userMessageForValidation?.role === 'user' ? extractMessageContent(userMessageForValidation) : '';
-
-    // A message that is nothing but the /help chip answers directly from code
-    // (see help-responder.ts) — no model call, so no credit hold is taken for
-    // it. Computed this early so it can gate the credit gate below. /help
-    // combined with other text is a real question and stays on the LLM path.
-    const isSoloHelpRequest = isSoloBuiltinCommand(userMessageContent, 'help');
 
     // Check if user has permission to view and edit this AI chat page
     const maskedUserId = maskIdentifier(userId);
@@ -561,9 +552,9 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
       chatId: maskedChatId,
     });
     
-    loggers.ai.info('AI Chat API: Validation passed', { 
-      messageCount: messages.length, 
-      chatId 
+    loggers.ai.info('AI Chat API: Validation passed', {
+      turnKind: intent.kind,
+      chatId
     });
 
     turnTimer.mark('permissions');
@@ -767,6 +758,45 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
       isNewConversation: !requestConversationId
     });
 
+    // REGENERATE (CHAT-3) re-answers a message that is already saved in THIS conversation,
+    // which was just authorized above. Read here — before the credit gate, which a solo
+    // /help skips — so the turn knows what it is answering. The read is a pre-check only;
+    // the supersede write below re-resolves the message under the conversation lock.
+    let regenerated: UIMessage | undefined;
+    if (intent.kind === 'regenerate') {
+      // A new conversation (no id supplied) has nothing to regenerate.
+      if (!requestConversationId) return NextResponse.json({ error: 'Message not found' }, { status: 404 });
+      const target = await readRegenerateTarget(conversationId, intent.userMessageId, (row) => convertDbMessageToUIMessage({
+        id: row.id,
+        pageId: chatId,
+        userId: row.userId,
+        role: row.role,
+        content: row.content,
+        toolCalls: row.toolCalls,
+        toolResults: row.toolResults,
+        createdAt: row.createdAt,
+        isActive: row.isActive,
+        editedAt: row.editedAt,
+        messageType: row.messageType === 'todo_list' ? 'todo_list' : 'standard',
+        status: row.status,
+      }));
+      if (!target.ok) return target.response;
+      regenerated = target.message;
+    }
+    // The user message this turn ANSWERS: the new one, or the one being regenerated.
+    const answeredMessage = userMessage ?? regenerated;
+
+    // Extracted once and reused below (isSoloHelpRequest here, and the
+    // user-message-save block further down) — extractMessageContent must run
+    // at most once per request.
+    const userMessageContent = answeredMessage ? extractMessageContent(answeredMessage) : '';
+
+    // A message that is nothing but the /help chip answers directly from code
+    // (see help-responder.ts) — no model call, so no credit hold is taken for
+    // it. Computed before the credit gate so it can gate it. /help combined
+    // with other text is a real question and stays on the LLM path.
+    const isSoloHelpRequest = isSoloBuiltinCommand(userMessageContent, 'help');
+
     // Agent-dispatch depth (spawn_session/send_session): a worker's turn rides
     // this same route, and the header is how the chain depth survives the HTTP
     // hop so the depth cap (MAX_AGENT_DEPTH) still terminates A→B→C. Untrusted
@@ -913,13 +943,21 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     // it before its message is saved. A conversation whose messages are someone else's is never marked.
     if (createOutcome !== 'message_owner_conflict') await markManagedTurn(keyDecision, conversationId);
 
+    // The model-facing prompt sections the ANSWERED message contributes (@mentions, command
+    // injections) — for a new message and a regenerate alike (answered-message-prompts.ts).
+    const planAnsweredPrompts = async (messageContent: string): Promise<void> => {
+      ({ mentionSystemPrompt, commandPlans, commandSystemPrompt } = await planAnsweredMessagePrompts({
+        messageContent, sender: turnActor, driveId: page.driveId, isSoloHelpRequest, log: loggers.ai, label: 'AI Chat API',
+      }));
+      turnTimer.mark('commands_planned');
+    };
+
     // Save user's message immediately to database (database-first approach)
-    const userMessage = messages[messages.length - 1]; // Last message is the new user message
     // Set below (fire-early/await-late — see the ask_user branches ~30 lines down)
     // and joined right before the history load, so its DB round trip overlaps
     // with the independent setup in between instead of blocking it.
     let askUserSyncPromise: Promise<unknown> | undefined;
-    if (userMessage && userMessage.role === 'user') {
+    if (userMessage) {
       try {
         const messageId = resolveMessageId(userMessage.id);
         // Reassign so every downstream use of `userMessage` (the broadcast below,
@@ -931,43 +969,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
         userMessage.id = messageId;
         const messageContent = userMessageContent;
 
-        // Process @mentions in the user message
-        const processedMessage = processMentionsInMessage(messageContent);
-
-        if (processedMessage.mentions.length > 0) {
-          mentionSystemPrompt = buildMentionSystemPrompt(processedMessage.mentions);
-          loggers.ai.info('AI Chat API: Found @mentions in user message', {
-            mentionCount: processedMessage.mentions.length,
-            pageIds: processedMessage.pageIds
-          });
-        }
-
-        // Resolve every command token in the message (if any) with the
-        // SENDER's permissions. The tokens stay in the saved content —
-        // transcripts render each as a chip; only the system prompt gains
-        // the injections.
-        //
-        // Skipped for a solo /help: it would resolve /help's dynamic
-        // section (a DB read building the model-facing command list, via
-        // resolveBuiltinInjection -> loadAvailableCommands) only for
-        // commandSystemPrompt, which the solo-help short-circuit below
-        // never sends to a model — respondWithHelpAnswer builds its own
-        // "used" pill directly and does its own (single) command-list read.
-        if (!isSoloHelpRequest) {
-          commandPlans = await planCommandExecutions(messageContent, turnActor, {
-            driveId: page.driveId,
-          });
-          turnTimer.mark('commands_planned');
-          if (commandPlans.length > 0) {
-            commandSystemPrompt = buildCommandPromptSection(commandPlans);
-            for (const plan of commandPlans) {
-              loggers.ai.info('AI Chat API: Command resolution', {
-                kind: plan.kind,
-                ...(plan.kind === 'skip' ? { reason: plan.reason } : {}),
-              });
-            }
-          }
-        }
+        await planAnsweredPrompts(messageContent);
 
         loggers.ai.debug('AI Chat API: Saving user message immediately', { id: messageId, contentLength: messageContent.length });
 
@@ -1129,22 +1131,36 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
       }).catch((error) => {
         loggers.ai.error('AI Chat API: Failed to dismiss pending ask_user question', error as Error);
       });
-    } else if (userMessage?.role === 'assistant') {
+    } else if (intent.kind === 'tool_answer') {
       // Resume request: the client answered a pending ask_user question via
       // addToolResult (no new user message). Merge the answer into the
       // persisted assistant row so history load below picks it up. Same
       // fire-early/await-late pattern as the dismissal branch above.
-      const clientResults = extractClientAskUserResults(userMessage);
-      if (clientResults.length > 0) {
+      if (intent.results.length > 0) {
         askUserSyncPromise = applyAskUserResultsToPageMessage({
-          messageId: userMessage.id,
+          messageId: intent.assistantMessageId,
           pageId: chatId as string,
           conversationId,
-          results: clientResults,
+          results: intent.results,
         }).catch((error) => {
           loggers.ai.error('AI Chat API: Failed to merge ask_user answer', error as Error);
         });
       }
+    } else if (intent.kind === 'regenerate') {
+      // REGENERATE (CHAT-3): supersede the replies to the answered message server-side, as
+      // ONE repository write — tombstones + rev bumps in its transaction, emits after commit —
+      // so the history loaded below ends at that message and the model answers it afresh.
+      // The message itself is not re-saved and its @mentions are not re-notified: it was
+      // sent once. Its prompt sections ARE rebuilt, so the model sees what the first answer saw.
+      const refusal = await supersedeForRegenerate({
+        conversationId: conversationId!,
+        userMessageId: intent.userMessageId,
+        scope: { kind: 'page', pageId: chatId! },
+        legacyChannelId: chatId!,
+        triggeredBy: { userId: userId!, displayName: user?.name ?? 'Someone', browserSessionId },
+      });
+      if (refusal) return refusal;
+      await planAnsweredPrompts(userMessageContent);
     }
 
     // The user's /help message is already durably saved above (same generic
@@ -1171,7 +1187,8 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
       // already-complete synthetic reply risks destabilizing it for every
       // OTHER conversation; collaborators see the reply on next refetch,
       // same as the already-documented new-conversation-sidebar gap.
-      if (existingConversation?.isShared === true) {
+      // A regenerated /help was broadcast when it was first sent.
+      if (userMessage && existingConversation?.isShared === true) {
         broadcastChatUserMessage({
           message: userMessage,
           pageId: chatId!,
@@ -1183,7 +1200,9 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
       return await respondWithHelpAnswer({
         sender: turnActor,
         driveId: page.driveId,
-        originalMessages: messages,
+        // The one message this reply answers. The full history was never needed here: the
+        // reply is synthesized from code and persisted under its own id.
+        originalMessages: answeredMessage ? [answeredMessage] : [],
         persist: (payload, messageId) =>
           saveTerminalAssistantMessage({
             messageId,
@@ -1971,7 +1990,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     // fail-closed answer. Saves a second (and third) read of the same row per message.
     isConversationShared = existingConversation?.isShared === true;
 
-    if (userMessage && userMessage.role === 'user') {
+    if (userMessage) {
       // LEGACY page-room broadcast, transitional (Agent-Session SSoT epic
       // Phase 2): the AUTHORITATIVE `conversation:message_created` already
       // went out unconditionally to the `conv:<id>` room from
@@ -2034,7 +2053,9 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
 
     try {
       const sdkStream = createUIMessageStream({
-        originalMessages: sanitizedMessages,
+        // Trailing assistant rows trimmed so an ask_user resume starts a NEW reply rather
+        // than continuing the paused one (CHAT-8, stream-original-messages.ts).
+        originalMessages: uiStreamOriginalMessages(sanitizedMessages),
         generateId: () => serverAssistantMessageId!,
         execute: async ({ writer }) => {
           // Pre-aborted (#2028 item 1, see StreamLifecycleHandle.preAborted) — nothing past this

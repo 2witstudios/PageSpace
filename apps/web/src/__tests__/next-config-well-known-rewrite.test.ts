@@ -52,3 +52,16 @@ describe('next.config rewrites — agent-sessions → agent-workspaces compat al
     });
   });
 });
+
+// CHAT-4 — Next clones every request body middleware could see and cuts the clone at
+// `middlewareClientMaxBodySize` (10MB unset); the route then reads the CUT stream. Production
+// chat bodies of 10–25MB arrived as "Unterminated string in JSON". The clone limit is the chat
+// routes' own limit, from the one constant both read.
+describe('next.config — middleware body clone limit (CHAT-4)', () => {
+  it('raises the middleware body clone limit to the chat routes\' limit', async () => {
+    const { nextConfig } = await import('../../next.config');
+    const { CHAT_MAX_BODY_BYTES } = await import('../lib/ai/chat-pipeline/chat-body-limit');
+
+    expect(nextConfig.experimental?.middlewareClientMaxBodySize).toBe(CHAT_MAX_BODY_BYTES);
+  });
+});

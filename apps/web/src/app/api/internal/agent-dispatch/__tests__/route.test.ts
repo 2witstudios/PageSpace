@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { CHAT_MAX_BODY_BYTES } from '@/lib/ai/chat-pipeline/chat-body-limit';
 import {
   formatSignatureHeader,
   generateBroadcastSignature,
@@ -222,7 +223,7 @@ describe('POST /api/internal/agent-dispatch', () => {
       method: 'POST',
       headers: {
         'x-broadcast-signature': signatureHeader,
-        'content-length': String(26 * 1024 * 1024),
+        'content-length': String(CHAT_MAX_BODY_BYTES + 1),
       },
       body,
     });
@@ -230,6 +231,22 @@ describe('POST /api/internal/agent-dispatch', () => {
     const response = await POST(oversized);
 
     expect(response.status).toBe(413);
+    expect(await response.json()).toMatchObject({ code: 'chat_body_too_large' });
     expect(dispatchChatTurnMock).not.toHaveBeenCalled();
+  });
+
+  // CHAT-4: the hop carries a user message, so it shares the public chat entry's ONE limit —
+  // a body the browser may send must not be one the worker hop refuses.
+  it('accepts a body above the old 25MB cap that is within the shared chat limit', async () => {
+    const { body, signatureHeader } = signAgentDispatch(PAYLOAD);
+    const request = new Request('http://localhost:3000/api/internal/agent-dispatch', {
+      method: 'POST',
+      headers: { 'x-broadcast-signature': signatureHeader, 'content-length': String(26 * 1024 * 1024) },
+      body,
+    });
+
+    const response = await POST(request);
+
+    expect(response.status).not.toBe(413);
   });
 });
