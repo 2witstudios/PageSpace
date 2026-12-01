@@ -11,7 +11,8 @@ apps/            web (Next.js 15), realtime (Socket.IO), processor (file process
                  ios/android (Capacitor), e2e (Playwright)
 packages/        db (Drizzle/Postgres), lib (auth, permissions, services, integrations)
 infrastructure/  Tenant deployment scripts, Docker Compose configs, Traefik
-scripts/          Backfill scripts, changelog generator, coverage tools
+scripts/          Backfill scripts, changelog assembler, coverage tools
+changelog.d/     Per-PR changelog fragments (see changelog.d/README.md)
 ```
 
 ## Critical Rules
@@ -27,7 +28,7 @@ scripts/          Backfill scripts, changelog generator, coverage tools
 - **Message content**: Use `parts` array structure. See `packages/lib/src/types.ts`.
 - **Permissions**: Use centralized functions from `packages/lib/src/permissions/`. Never roll your own.
 - **UI refresh protection**: Components editing/streaming content must register with `useEditingStore` (`apps/web/src/stores/useEditingStore.ts`) to prevent SWR clobbering and auth refresh interruption.
-- **Changelog**: Update any user-visible notes when changes land.
+- **Changelog**: User-visible changes get a fragment, never a direct edit to `CHANGELOG.md`. Add `changelog.d/<branch-name>.md` (slashes → dashes) holding your bullet(s) exactly as they would sit under `## [Unreleased]`. CI fails a PR that edits `[Unreleased]` by hand. Unreleased notes = `CHANGELOG.md` `[Unreleased]` + `changelog.d/*.md`; `bun run changelog:assemble` folds them in. See `changelog.d/README.md`.
 
 ## Deployment Modes
 
