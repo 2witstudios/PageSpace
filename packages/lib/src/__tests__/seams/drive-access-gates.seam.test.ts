@@ -176,6 +176,8 @@ export const DRIVE_ACCESS_GATE_ALLOWLIST: AccessGateAllowlist = {
   },
   'apps/web/src/app/api/env-bridge/ws/route.ts': {
     UPGRADE: { ownerCompares: 1, reason: NOT_A_DRIVE('row.ownerId is the local environment enrollment owner') },
+    // M2: an in-band `session_renew` re-checks exactly what the upgrade checked, against the same enrollment row.
+    onSessionRenew: { ownerCompares: 1, reason: NOT_A_DRIVE('current.ownerId is the local environment enrollment owner, re-checked when the bridge session renews') },
   },
   'apps/web/src/app/api/pulse/cron/route.ts': {
     buildAndPersistPulse: { reads: 1, reason: TEAM_ROSTER },
