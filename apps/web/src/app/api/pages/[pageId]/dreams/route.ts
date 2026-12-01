@@ -3,14 +3,16 @@
  *
  * GET  — the dreaming switch, the last dreams (time, status, journal link)
  *        and today's "Dream now" allowance. Anyone who can edit the agent.
- * POST — Dream now: runs one dream immediately and answers with its outcome.
+ * POST — Dream now: starts one dream immediately. It answers 202 with the dream id as soon as the dream holds the
+ *        agent (before the model call), and the dream finishes after the response (`after`); the settings panel
+ *        polls GET while it runs. A refusal before that point (not the owner, already dreaming) answers at once.
  *        Only the dream's owner (the owner of the agent's drive) may start
  *        one, since it reads their conversations and spends their credits;
  *        credit-gated (the dream reserves before its model call) and limited
  *        to three in any 24 hours.
  */
 
-import { NextResponse } from 'next/server';
+import { NextResponse, after } from 'next/server';
 import { db } from '@pagespace/db/db';
 import { eq } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
@@ -113,7 +115,29 @@ export async function POST(request: Request, context: { params: Promise<{ pageId
       );
     }
 
-    const outcome = await runDream({ agentPageId: pageId, ownerId: auth.userId, trigger: 'manual' });
+    let markClaimed: (dreamId: string) => void = () => undefined;
+    const claimed = new Promise<string>((resolve) => { markClaimed = resolve; });
+    const run = runDream({ agentPageId: pageId, ownerId: auth.userId, trigger: 'manual', onClaimed: markClaimed });
+    const first = await Promise.race([
+      run.then((outcome) => ({ kind: 'finished' as const, outcome })),
+      claimed.then((dreamId) => ({ kind: 'started' as const, dreamId })),
+    ]);
+
+    if (first.kind === 'started') {
+      after(async () => {
+        const outcome = await run;
+        auditRequest(request, {
+          eventType: 'data.write',
+          userId: auth.userId,
+          resourceType: 'agent_dreams',
+          resourceId: pageId,
+          details: { action: 'dream_now', status: outcome.status, dreamId: outcome.dreamId },
+        });
+      });
+      return NextResponse.json({ dreamId: first.dreamId, status: 'running' }, { status: 202 });
+    }
+
+    const { outcome } = first;
     auditRequest(request, {
       eventType: 'data.write',
       userId: auth.userId,
@@ -121,7 +145,6 @@ export async function POST(request: Request, context: { params: Promise<{ pageId
       resourceId: pageId,
       details: { action: 'dream_now', status: outcome.status, dreamId: outcome.dreamId },
     });
-
     if (outcome.status === 'succeeded') return NextResponse.json({ outcome });
     if (outcome.status === 'failed') return NextResponse.json({ outcome, error: outcome.message }, { status: 500 });
     const status = outcome.code === 'credits' ? 402 : outcome.code === 'already_dreaming' ? 409 : outcome.code === 'not_owner' ? 403 : 200;

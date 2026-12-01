@@ -22,6 +22,7 @@ interface DreamSummary {
   finishedAt: string | null;
   error: string | null;
   followUps: { topic: string; reason: string; wakeupId?: string; fireAt?: string }[];
+  followUpsWithheld?: boolean;
   journal: { pageId: string; title: string } | null;
 }
 
@@ -85,15 +86,20 @@ interface AgentDreamsPanelProps {
  */
 export function AgentDreamsPanel({ pageId }: AgentDreamsPanelProps) {
   const url = `/api/pages/${pageId}/dreams`;
-  const { data, error, isLoading, mutate } = useSWR<AgentDreamsResponse>(url, fetcher, { revalidateOnFocus: false });
+  const { data, error, isLoading, mutate } = useSWR<AgentDreamsResponse>(url, fetcher, {
+    revalidateOnFocus: false,
+    // While a dream runs (Dream now answers as soon as it starts), check back until it settles.
+    refreshInterval: (latest) => (latest?.lastDream?.status === 'running' ? 4000 : 0),
+  });
   const [dreaming, setDreaming] = useState(false);
 
   const dreamNow = async () => {
     setDreaming(true);
     try {
-      const result = await post<{ outcome: { status: DreamStatus; message?: string } }>(url);
-      if (result.outcome.status === 'succeeded') toast.success('Dream complete. The journal is ready to read.');
-      else toast.info(result.outcome.message ?? 'The dream was skipped.');
+      const result = await post<{ status?: 'running'; outcome?: { status: DreamStatus; message?: string } }>(url);
+      if (result.status === 'running') toast.info('Dreaming… the journal will appear here when it is done.');
+      else if (result.outcome?.status === 'succeeded') toast.success('Dream complete. The journal is ready to read.');
+      else toast.info(result.outcome?.message ?? 'The dream was skipped.');
     } catch (err) {
       const message = err instanceof ApiRequestError && typeof err.body === 'object' && err.body !== null && 'error' in err.body
         ? String((err.body as { error: unknown }).error)
@@ -159,6 +165,9 @@ export function AgentDreamsPanel({ pageId }: AgentDreamsPanelProps) {
             </div>
             {last.error && last.status !== 'succeeded' && <p className="text-sm text-muted-foreground">{last.error}</p>}
             <JournalLink driveId={data.driveId} dream={last} />
+            {last.followUpsWithheld && (
+              <p className="text-xs text-muted-foreground">This dream&apos;s check-ins are visible only to {data.ownerName ?? 'the owner of this drive'} when signed in as their organizations require.</p>
+            )}
             {last.followUps.length > 0 && (
               <div className="space-y-1">
                 <p className="text-sm font-medium">Morning check-ins</p>

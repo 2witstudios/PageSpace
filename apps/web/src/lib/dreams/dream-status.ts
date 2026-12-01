@@ -11,6 +11,7 @@ import { pages } from '@pagespace/db/schema/core';
 import { agentDreams, type AgentDreamFollowUp, type AgentDreamStatus, type AgentDreamTrigger } from '@pagespace/db/schema/agent-dreams';
 import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
 import { canUserViewPage } from '@pagespace/lib/permissions/permissions';
+import { checkDerivedContentAccess } from '@pagespace/lib/permissions/org-derived-content';
 
 export const DREAM_NOW_DAILY_LIMIT = 3;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -23,7 +24,13 @@ export interface DreamSummary {
   startedAt: string;
   finishedAt: string | null;
   error: string | null;
+  /**
+   * The follow-ups, only for the dream's owner and only when every org the dream drew on admits the viewer's sign-in
+   * (D-OW-62): they retell the owner's conversations and may restate org content, like the journal.
+   */
   followUps: AgentDreamFollowUp[];
+  /** True when the dream had follow-ups this viewer may not see. */
+  followUpsWithheld: boolean;
   /** The journal page, when the viewer can open it. */
   journal: { pageId: string; title: string } | null;
 }
@@ -53,6 +60,8 @@ export async function recentDreams(agentPageId: string, viewer: AccessActor): Pr
       finishedAt: agentDreams.finishedAt,
       error: agentDreams.error,
       followUps: agentDreams.followUps,
+      userId: agentDreams.userId,
+      orgIds: agentDreams.orgIds,
       journalPageId: agentDreams.journalPageId,
       journalTitle: pages.title,
       journalTrashed: pages.isTrashed,
@@ -70,6 +79,15 @@ export async function recentDreams(agentPageId: string, viewer: AccessActor): Pr
     }
   }
 
+  const contentAllowed = new Map<string, boolean>();
+  for (const row of rows) {
+    if (row.followUps.length === 0 || contentAllowed.has(row.id)) continue;
+    contentAllowed.set(
+      row.id,
+      row.userId === viewer.userId && (await checkDerivedContentAccess(viewer, row.orgIds)).allowed,
+    );
+  }
+
   return rows.map((row) => ({
     id: row.id,
     status: row.status,
@@ -77,7 +95,8 @@ export async function recentDreams(agentPageId: string, viewer: AccessActor): Pr
     startedAt: row.startedAt.toISOString(),
     finishedAt: row.finishedAt?.toISOString() ?? null,
     error: row.error,
-    followUps: row.followUps,
+    followUps: contentAllowed.get(row.id) ? row.followUps : [],
+    followUpsWithheld: row.followUps.length > 0 && !contentAllowed.get(row.id),
     journal: row.journalPageId && viewable.get(row.journalPageId) && row.journalTitle
       ? { pageId: row.journalPageId, title: row.journalTitle }
       : null,

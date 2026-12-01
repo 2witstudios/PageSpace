@@ -43,6 +43,8 @@ import { AIMonitoring, discardUsageOutcome } from '@pagespace/lib/monitoring/ai-
 import { canUserEditPage } from '@pagespace/lib/permissions/permissions';
 import { isDriveLead } from '@pagespace/lib/permissions/drive-relationship';
 import { createAIProvider, isProviderError } from '@/lib/ai/core/provider-factory';
+import { orgsReadableByModel } from '@/lib/ai/core/org-model-policy';
+import { getDerivedPageOrgIds } from '@pagespace/lib/organizations/policy-reader';
 import { reserveMemoryCall, type MemoryGateRefusal } from '@/lib/memory/memory-credit';
 import { chooseDreamModel } from './dream-model';
 import { FIRST_DREAM_LOOKBACK_MS, gatherDreamInputs, type DreamAgent } from './dream-gather';
@@ -63,6 +65,7 @@ export type DreamSkipCode =
   | 'not_owner'
   | 'no_local_model'
   | 'model_unavailable'
+  | 'model_not_allowed'
   | 'nothing_new'
   | 'credits';
 
@@ -92,6 +95,7 @@ const SKIP_MESSAGES: Record<DreamSkipCode, string> = {
   not_owner: 'Only the owner of this agent\'s drive can dream it.',
   no_local_model: 'No local AI model is configured for dreams on this server.',
   model_unavailable: 'The AI model for dreams is not available right now.',
+  model_not_allowed: 'An organization whose content is in this agent\'s memory does not allow the AI model dreams use.',
   nothing_new: 'Nothing new to dream about since the last dream.',
   credits: 'There were not enough AI credits to dream.',
 };
@@ -222,7 +226,13 @@ function memoryNote(result: Awaited<ReturnType<typeof writeAgentMemory>>, entryC
  * agent's drive (the cron selects them; "Dream now" checks before calling).
  */
 export async function runDream(
-  input: { agentPageId: string; ownerId: string; trigger: AgentDreamTrigger },
+  input: {
+    agentPageId: string;
+    ownerId: string;
+    trigger: AgentDreamTrigger;
+    /** Called once this dream holds the agent (its row is `running`), before any model call: Dream now answers then. */
+    onClaimed?: (dreamId: string) => void;
+  },
   deps: DreamDeps = defaultDeps,
 ): Promise<DreamOutcome> {
   const agent = await loadDreamAgent(input.agentPageId);
@@ -235,6 +245,7 @@ export async function runDream(
   const claim = await claimDream(agent, input.trigger, startedAt);
   if (!claim) return { status: 'skipped', dreamId: null, code: 'already_dreaming', message: SKIP_MESSAGES.already_dreaming };
   const dreamId = claim.id;
+  input.onClaimed?.(dreamId);
 
   try {
     const choice = chooseDreamModel({
@@ -251,17 +262,29 @@ export async function runDream(
     const inputs = await gatherDreamInputs({ agent, ownerId: agent.ownerId, since, model: { provider: choice.provider, modelId: choice.model } });
     if (inputs.conversationCount === 0) return await skip(dreamId, 'nothing_new', deps);
 
+    // The current Agent Memory is an input too, and an earlier dream may have written org content into it
+    // (D-OW-62): its orgs join this dream's provenance, its key decision, and its model-policy check.
+    const memoryRead = await readAgentMemory(agent.id);
+    const memoryOrgIds = memoryRead.pageId ? (await getDerivedPageOrgIds([memoryRead.pageId])).get(memoryRead.pageId) ?? [] : [];
+    if (memoryOrgIds.length > 0) {
+      const allowed = new Set(await orgsReadableByModel({ provider: choice.provider, modelId: choice.model }, memoryOrgIds));
+      if (memoryOrgIds.some((orgId) => !allowed.has(orgId))) {
+        loggers.api.info('Dream skipped: an org in Agent Memory does not allow the dream model', { agentPageId: agent.id, dreamId });
+        return await skip(dreamId, 'model_not_allowed', deps);
+      }
+    }
+    const orgIds = [...new Set([...inputs.orgIds, ...memoryOrgIds])].sort();
+
     const providerResult = await deps.resolveProvider(
       agent.ownerId,
       { selectedProvider: choice.provider, selectedModel: choice.model },
-      { driveId: null, keyOnlyContent: { orgIds: inputs.orgIds } },
+      { driveId: null, keyOnlyContent: { orgIds } },
     );
     if (isProviderError(providerResult)) {
       loggers.api.warn('Dream skipped: provider unavailable', { agentPageId: agent.id, dreamId, error: providerResult.error });
       return await skip(dreamId, 'model_unavailable', deps);
     }
 
-    const memoryRead = await readAgentMemory(agent.id);
     const timeZone = resolveDreamTimeZone(agent.ownerTimezone);
     const localDate = localDateKey(startedAt, timeZone);
     const userMessage = buildDreamUserMessage({
@@ -323,7 +346,7 @@ export async function runDream(
     }
 
     // D-OW-62: provenance first, then the pages that restate it.
-    await db.update(agentDreams).set({ orgIds: inputs.orgIds, usage }).where(eq(agentDreams.id, dreamId));
+    await db.update(agentDreams).set({ orgIds, usage }).where(eq(agentDreams.id, dreamId));
 
     const corpus = `${memoryRead.content}\n${userMessage}`;
     const memory = buildConsolidatedMemory(output.memory.sections, corpus);
@@ -339,6 +362,11 @@ export async function runDream(
       dreamId,
       provider: providerResult.provider,
       model: providerResult.modelName,
+      recordPage: async (kind, pageId) => {
+        await db.update(agentDreams)
+          .set(kind === 'memory' ? { memoryPageId: pageId } : { journalPageId: pageId })
+          .where(eq(agentDreams.id, dreamId));
+      },
     };
     // A memory with nothing durable left is not written over one that has content.
     const memoryResult = memory.entryCount === 0 && memoryRead.content.trim()

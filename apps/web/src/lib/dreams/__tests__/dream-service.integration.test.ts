@@ -6,7 +6,7 @@
  * model is a stand-in (an AI SDK mock language model behind the provider
  * seam), since no test may call a real one.
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { MockLanguageModelV3 } from 'ai/test';
@@ -32,7 +32,8 @@ import type { ProviderResult } from '@/lib/ai/core/provider-factory';
 import { runDream, type DreamDeps, type ResolveDreamProvider } from '../dream-service';
 import { gatherDreamInputs } from '../dream-gather';
 import { loadDreamCandidates } from '../dream-candidates';
-import { manualDreamsInLastDay } from '../dream-status';
+import { manualDreamsInLastDay, recentDreams } from '../dream-status';
+import { pageService } from '@/services/api/page-service';
 import type { DreamOutput } from '../dream-prompt';
 import { DREAM_CHECK_IN_TITLE } from '../dream-check-ins';
 
@@ -344,6 +345,106 @@ describe('runDream', () => {
     );
     expect(outcome).toMatchObject({ status: 'skipped', code: 'no_local_model' });
     expect(calls).toHaveLength(0);
+  });
+});
+
+describe('provenance of what a dream writes (D-OW-62, review of PR #3072)', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  async function orgOwner(policies: Record<string, unknown>) {
+    const user = await owner();
+    const [org] = await db.insert(organizations).values({ name: 'Northwind', slug: `nw-${createId()}`, ownerId: user.id, policies }).returning();
+    created.orgs.push(org.id);
+    await db.insert(orgMembers).values({ orgId: org.id, userId: user.id, role: 'OWNER' });
+    return { user, org };
+  }
+
+  it('a dream that fails after rewriting Agent Memory has already attributed the page to its orgs', async () => {
+    const { user, org } = await orgOwner({ requireStrongSignIn: true });
+    const orgDrive = await factories.createDrive(user.id, { orgId: org.id, orgVisibility: 'OPEN' });
+    const agent = await agentIn(orgDrive.id);
+    await talk(agent.id, user.id);
+
+    // The journal's day page cannot be created (as when the page service refuses it).
+    const realCreate = pageService.createPage.bind(pageService);
+    vi.spyOn(pageService, 'createPage').mockImplementation(async (actor, params, options) => {
+      if (/^\d{4}-\d{2}-\d{2}$/.test(params.title)) return { success: false, error: 'refused', status: 500 };
+      return realCreate(actor, params, options);
+    });
+
+    const outcome = await runDream({ agentPageId: agent.id, ownerId: user.id, trigger: 'manual' }, deps(fakeProvider(OUTPUT)));
+    expect(outcome.status).toBe('failed');
+
+    const memory = await child(agent.id, MEMORY_PAGE_TITLE);
+    expect(memory?.content).toContain('Launch review moved to Friday');
+    const [row] = await db.select().from(agentDreams).where(eq(agentDreams.agentPageId, agent.id));
+    expect(row).toMatchObject({ status: 'failed', memoryPageId: memory!.id, orgIds: [org.id] });
+    expect((await getDerivedPageOrgIds([memory!.id])).get(memory!.id)).toEqual([org.id]);
+    const password = credentialActor(user.id, { authenticatedAtMs: Date.now(), assurance: 'single_factor' });
+    expect(await canUserViewPage(password, memory!.id)).toBe(false);
+  });
+
+  it('carries the orgs already in Agent Memory into the next dream\'s key decision and provenance', async () => {
+    const { user, org } = await orgOwner({});
+    const personal = await factories.createDrive(user.id);
+    const agent = await agentIn(personal.id);
+    const memoryPage = await factories.createPage(personal.id, {
+      parentId: agent.id, title: MEMORY_PAGE_TITLE, type: 'DOCUMENT', content: '- Releases ship on Thursdays', contentMode: 'markdown', revision: 0,
+    });
+    // An earlier dream wrote Northwind content into this memory.
+    await db.insert(agentDreams).values({
+      agentPageId: agent.id, userId: user.id, trigger: 'scheduled', status: 'succeeded', memoryPageId: memoryPage.id, orgIds: [org.id],
+      startedAt: new Date(Date.now() - 30 * HOUR), finishedAt: new Date(Date.now() - 30 * HOUR),
+    });
+    await talk(agent.id, user.id);
+
+    const calls: Parameters<ResolveDreamProvider>[] = [];
+    const outcome = await runDream({ agentPageId: agent.id, ownerId: user.id, trigger: 'manual' }, deps(fakeProvider(OUTPUT, calls)));
+    expect(outcome.status).toBe('succeeded');
+    if (outcome.status !== 'succeeded') return;
+    expect(calls[0][2]).toMatchObject({ keyOnlyContent: { orgIds: [org.id] } });
+    const [row] = await db.select().from(agentDreams).where(eq(agentDreams.id, outcome.dreamId));
+    expect(row.orgIds).toEqual([org.id]);
+    expect((await getDerivedPageOrgIds([outcome.journalPageId])).get(outcome.journalPageId)).toEqual([org.id]);
+  });
+
+  it('skips, leaving Agent Memory alone, when an org already in it no longer allows the dream model', async () => {
+    const { user, org } = await orgOwner({ modelAllowlist: ['some/other-model'] });
+    const personal = await factories.createDrive(user.id);
+    const agent = await agentIn(personal.id);
+    const memoryPage = await factories.createPage(personal.id, {
+      parentId: agent.id, title: MEMORY_PAGE_TITLE, type: 'DOCUMENT', content: '- Releases ship on Thursdays', contentMode: 'markdown', revision: 0,
+    });
+    await db.insert(agentDreams).values({
+      agentPageId: agent.id, userId: user.id, trigger: 'scheduled', status: 'succeeded', memoryPageId: memoryPage.id, orgIds: [org.id],
+      startedAt: new Date(Date.now() - 30 * HOUR), finishedAt: new Date(Date.now() - 30 * HOUR),
+    });
+    await talk(agent.id, user.id);
+    const calls: Parameters<ResolveDreamProvider>[] = [];
+
+    const outcome = await runDream({ agentPageId: agent.id, ownerId: user.id, trigger: 'manual' }, deps(fakeProvider(OUTPUT, calls)));
+    expect(outcome).toMatchObject({ status: 'skipped', code: 'model_not_allowed' });
+    expect(calls).toHaveLength(0);
+    const [after] = await db.select().from(pages).where(eq(pages.id, memoryPage.id));
+    expect(after.content).toBe('- Releases ship on Thursdays');
+  });
+
+  it('shows a dream\'s follow-ups only to its owner, signed in as its orgs require', async () => {
+    const { user, org } = await orgOwner({ requireStrongSignIn: true });
+    const editor = await owner();
+    const orgDrive = await factories.createDrive(user.id, { orgId: org.id, orgVisibility: 'OPEN' });
+    const agent = await agentIn(orgDrive.id);
+    await talk(agent.id, user.id);
+    const outcome = await runDream({ agentPageId: agent.id, ownerId: user.id, trigger: 'manual' }, deps(fakeProvider(OUTPUT)));
+    expect(outcome.status).toBe('succeeded');
+
+    const passkey = credentialActor(user.id, { authenticatedAtMs: Date.now(), assurance: 'user_verified_passkey' });
+    const password = credentialActor(user.id, { authenticatedAtMs: Date.now(), assurance: 'single_factor' });
+    const someoneElse = credentialActor(editor.id, { authenticatedAtMs: Date.now(), assurance: 'user_verified_passkey' });
+
+    expect((await recentDreams(agent.id, passkey))[0]).toMatchObject({ followUps: [expect.objectContaining({ topic: OUTPUT.followUps[0].topic })], followUpsWithheld: false });
+    expect((await recentDreams(agent.id, password))[0]).toMatchObject({ followUps: [], followUpsWithheld: true });
+    expect((await recentDreams(agent.id, someoneElse))[0]).toMatchObject({ followUps: [], followUpsWithheld: true });
   });
 });
 

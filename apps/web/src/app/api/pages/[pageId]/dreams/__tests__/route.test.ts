@@ -54,14 +54,25 @@ beforeEach(() => {
 });
 
 describe('POST /api/pages/[pageId]/dreams (Dream now)', () => {
-  it('runs a dream for the owner and returns its outcome', async () => {
-    mocks.runDream.mockResolvedValue({ status: 'succeeded', dreamId: 'd1', journalPageId: 'j1', memoryPageId: 'm1', followUps: [] });
+  it('starts a dream for the owner and answers 202 as soon as it holds the agent, finishing after the response', async () => {
+    let finish: (value: unknown) => void = () => undefined;
+    mocks.runDream.mockImplementation((input: { onClaimed?: (id: string) => void }) => {
+      input.onClaimed?.('d1');
+      return new Promise((resolve) => { finish = resolve; });
+    });
 
     const response = await POST(request('POST'), params);
 
-    expect(response.status).toBe(200);
-    expect(mocks.runDream).toHaveBeenCalledWith({ agentPageId: 'agent-1', ownerId: 'owner-1', trigger: 'manual' });
-    expect((await response.json()).outcome.status).toBe('succeeded');
+    expect(response.status).toBe(202);
+    expect(await response.json()).toEqual({ dreamId: 'd1', status: 'running' });
+    expect(mocks.runDream).toHaveBeenCalledWith(expect.objectContaining({ agentPageId: 'agent-1', ownerId: 'owner-1', trigger: 'manual' }));
+    finish({ status: 'succeeded', dreamId: 'd1', journalPageId: 'j1', memoryPageId: 'm1', followUps: [] });
+  });
+
+  it('answers with the outcome when the dream ends before it holds the agent (already dreaming)', async () => {
+    mocks.runDream.mockResolvedValue({ status: 'skipped', dreamId: null, code: 'already_dreaming', message: 'A dream is already running for this agent.' });
+    const response = await POST(request('POST'), params);
+    expect(response.status).toBe(409);
   });
 
   it('requires a CSRF-protected session', async () => {

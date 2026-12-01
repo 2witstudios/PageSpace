@@ -4,6 +4,9 @@
  * owner, versioned, and logged in the activity chain as AI-generated
  * automation, exactly as an agent's own `create_page` / `replace_lines` are.
  *
+ * Every page is associated with the dream (`recordPage`) before any content of the dream lands in it: a new page is
+ * created empty, associated, then written.
+ *
  *   - **Agent Memory**, the agent's "Agent Memory" child page: created when
  *     missing, otherwise rewritten against the revision the dream read, so an
  *     edit the owner makes mid-dream wins and the dream's rewrite is dropped.
@@ -31,6 +34,12 @@ export interface DreamWriteContext {
   dreamId: string;
   provider: string;
   model: string;
+  /**
+   * Associates a page with this dream (its `agent_dreams` row) BEFORE the dream's content is written to it, so the
+   * dream's org provenance governs the page from the first moment it restates anything (D-OW-62). A write that then
+   * fails leaves the association, which only over-attributes (withholds), never leaks.
+   */
+  recordPage: (kind: 'memory' | 'journal', pageId: string) => Promise<void>;
 }
 
 function mutationContext(input: DreamWriteContext): Omit<PageMutationContext, 'userId'> {
@@ -69,6 +78,17 @@ async function createChild(input: DreamWriteContext, params: { parentId: string;
   return result.page.id;
 }
 
+/** Write `content` to a page the dream created empty (and has already associated with itself). */
+async function fillCreated(input: DreamWriteContext, pageId: string, content: string): Promise<void> {
+  const result = await pageService.updatePage(
+    pageId,
+    dreamWriteActor(input.ownerId, input.agentDriveId),
+    { content },
+    { context: mutationContext(input) },
+  );
+  if (!result.success) throw new DreamWriteError(`write new page refused (${result.status})`);
+}
+
 /** A page write the page service refused: the dream fails with this, and nothing after it is written. */
 export class DreamWriteError extends Error {}
 
@@ -100,7 +120,9 @@ export async function writeAgentMemory(
 
   const existing = await findChild(input.agentId, MEMORY_PAGE_TITLE, PageType.DOCUMENT);
   if (!existing) {
-    const pageId = await createChild(input, { parentId: input.agentId, title: MEMORY_PAGE_TITLE, type: PageType.DOCUMENT, content: markdown });
+    const pageId = await createChild(input, { parentId: input.agentId, title: MEMORY_PAGE_TITLE, type: PageType.DOCUMENT, content: '' });
+    await input.recordPage('memory', pageId);
+    await fillCreated(input, pageId, markdown);
     return { written: true, pageId, created: true };
   }
   if (read.pageId !== existing.id || read.revision !== existing.revision) {
@@ -108,6 +130,7 @@ export async function writeAgentMemory(
   }
   const body = bodyFor(markdown, existing.contentMode);
   if (body === existing.content) return { written: false, pageId: existing.id, reason: 'unchanged' };
+  await input.recordPage('memory', existing.id);
 
   const result = await pageService.updatePage(
     existing.id,
@@ -143,10 +166,13 @@ export async function writeJournalEntry(input: DreamWriteContext, localDate: str
 
   const day = await findChild(folderId, localDate, PageType.DOCUMENT);
   if (!day) {
-    const pageId = await createChild(input, { parentId: folderId, title: localDate, type: PageType.DOCUMENT, content: entryMarkdown });
+    const pageId = await createChild(input, { parentId: folderId, title: localDate, type: PageType.DOCUMENT, content: '' });
     await makePrivate(input, pageId);
+    await input.recordPage('journal', pageId);
+    await fillCreated(input, pageId, entryMarkdown);
     return pageId;
   }
+  await input.recordPage('journal', day.id);
 
   const existingMarkdown = day.contentMode === 'html' ? '' : day.content ?? '';
   const body = day.contentMode === 'html'

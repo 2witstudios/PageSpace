@@ -6,11 +6,13 @@ const mocks = vi.hoisted(() => ({
   validate: vi.fn(),
   load: vi.fn(),
   runDream: vi.fn(),
+  captureMessage: vi.fn(),
 }));
 
 vi.mock('@/lib/auth/cron-auth', () => ({ validateSignedCronRequest: mocks.validate }));
 vi.mock('@/lib/dreams/dream-candidates', () => ({ loadDreamCandidates: mocks.load }));
 vi.mock('@/lib/dreams/dream-service', () => ({ runDream: mocks.runDream }));
+vi.mock('@sentry/nextjs', () => ({ captureMessage: mocks.captureMessage }));
 
 import { POST } from '../route';
 
@@ -74,5 +76,37 @@ describe('POST /api/cron/dreams', () => {
 
     const body = await (await POST(new Request('http://web/api/cron/dreams', { method: 'POST' }))).json();
     expect(body).toMatchObject({ succeeded: 1, failed: 1 });
+  });
+
+  it('runs several dreams at once, never more than the pool size', async () => {
+    mocks.load.mockResolvedValue(Array.from({ length: 10 }, (_, i) => candidate(`a${i}`)));
+    let inFlight = 0;
+    let peak = 0;
+    mocks.runDream.mockImplementation(async () => {
+      inFlight++;
+      peak = Math.max(peak, inFlight);
+      await Promise.resolve();
+      await Promise.resolve();
+      inFlight--;
+      return { status: 'succeeded' };
+    });
+
+    const body = await (await POST(new Request('http://web/api/cron/dreams', { method: 'POST' }))).json();
+    expect(body.succeeded).toBe(10);
+    expect(peak).toBeGreaterThan(1);
+    expect(peak).toBeLessThanOrEqual(6);
+  });
+
+  it('stops starting dreams past its time budget, reports them deferred and alerts', async () => {
+    mocks.load.mockResolvedValue(Array.from({ length: 12 }, (_, i) => candidate(`b${i}`)));
+    mocks.runDream.mockImplementation(async () => {
+      vi.setSystemTime(new Date(Date.now() + 46 * 60 * 1000));
+      return { status: 'succeeded' };
+    });
+
+    const body = await (await POST(new Request('http://web/api/cron/dreams', { method: 'POST' }))).json();
+    expect(body.deferred).toBeGreaterThan(0);
+    expect(body.succeeded + body.deferred).toBe(12);
+    expect(mocks.captureMessage).toHaveBeenCalledWith(expect.stringContaining('deferred'), expect.objectContaining({ fingerprint: ['dreams-cron', 'deferred'] }));
   });
 });
