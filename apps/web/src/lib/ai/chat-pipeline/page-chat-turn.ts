@@ -79,7 +79,7 @@ import { actorFromAuth } from '../../auth/request-actor';
  * other.
  */
 import { ConversationHistoryDeletedError } from '@/lib/repositories/resolve-or-create-conversation';
-import { userMessageSaveRefusal } from './user-message-save-refusal';
+import { userMessageSaveRefusal, userMessageSource } from './user-message-save-refusal';
 // Mention-notification RECIPIENTS are an audience (third parties), so they resolve through getUsersWhoCanViewPage.
 import { getUsersWhoCanViewPage } from '@pagespace/lib/permissions/permissions';
 import { getActorInfo } from '@pagespace/lib/monitoring/activity-logger';
@@ -1004,8 +1004,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
           toolCalls: undefined,
           toolResults: undefined,
           uiMessage: userMessage,
-          // A scheduled wakeup's turn is labelled as such; a typed turn carries none.
-          ...(ctx.messageSource ? { source: ctx.messageSource } : {}),
+          ...userMessageSource(ctx),
           triggeredBy: { userId: userId!, browserSessionId },
           // Runs inside the repository's transaction, immediately before the
           // message write — same statements, same lock order as before the

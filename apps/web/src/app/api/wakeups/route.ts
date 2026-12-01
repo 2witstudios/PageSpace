@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { authenticateRequestWithOptions, isAuthError, canPrincipalViewPage } from '@/lib/auth';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
+import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
 import { listWakeups, loadBoundConversation } from '@/lib/wakeups/wakeup-service';
 
 /**
@@ -13,7 +14,9 @@ import { listWakeups, loadBoundConversation } from '@/lib/wakeups/wakeup-service
  *
  * Authorization: an agent listing requires view access to the agent page
  * (centralized `canPrincipalViewPage`); a conversation listing requires owning
- * the conversation. Either refusal is a 404, the same as a missing id.
+ * the conversation. Either refusal is a 404, the same as a missing id — except
+ * an org sign-in policy refusal, which is named (`deniedResponse`) so the
+ * person is asked to sign in again.
  */
 const AUTH_OPTIONS = { allow: ['session'] as const, requireCSRF: false };
 
@@ -29,7 +32,8 @@ export async function GET(request: Request) {
   }
 
   if (agentPageId && !(await canPrincipalViewPage(auth, agentPageId))) {
-    return NextResponse.json({ error: 'Not found' }, { status: 404 });
+    // An org sign-in policy refusal is named so the person is asked to sign in again; anything else is a 404.
+    return deniedResponse(actorFromAuth(auth), agentPageId, NextResponse.json({ error: 'Not found' }, { status: 404 }));
   }
   if (conversationId) {
     const conversation = await loadBoundConversation(conversationId);

@@ -95,7 +95,7 @@ import { resolveGenerationAdmission } from '@/lib/ai/core/generation-admission';
 import { makeOnStepFinishHandler } from '@/lib/ai/core/step-finish-handler';
 import { resolveRequestContext } from '@/lib/ai/core/resolve-request-context';
 import { validateUserMessageFileParts, hasFileParts } from '@/lib/ai/core/validate-image-parts';
-import { userMessageSaveRefusal } from './user-message-save-refusal';
+import { userMessageSaveRefusal, userMessageSource } from './user-message-save-refusal';
 import { hasVisionCapability, getToolMediaCapabilities } from '@/lib/ai/core/model-capabilities';
 import { guardToolResultMedia } from '@/lib/ai/tools/tool-media-guard';
 import { buildBuiltinSkillCatalog } from '@/lib/ai/core/skill-catalog';
@@ -593,8 +593,7 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
           toolCalls: undefined,
           toolResults: undefined,
           uiMessage: userMessage, // Pass UIMessage to preserve part ordering
-          // A scheduled wakeup's turn is labelled as such; a typed turn carries none.
-          ...(ctx.messageSource ? { source: ctx.messageSource } : {}),
+          ...userMessageSource(ctx),
           triggeredBy: { userId, browserSessionId },
           // Same atomic isActive re-check as before the repository
           // extraction, now inside the repository's own transaction.
