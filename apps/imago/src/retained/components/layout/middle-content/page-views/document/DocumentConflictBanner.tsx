@@ -112,7 +112,7 @@ const DocumentConflictBanner = ({
                 </pre>
               ) : (
                 <div
-                  className="prose prose-sm dark:prose-invert max-w-none"
+                  className="max-w-none"
                   // Sanitized through the shared allowlist immediately above;
                   // this is another user's saved page content, rendered
                   // read-only for comparison.

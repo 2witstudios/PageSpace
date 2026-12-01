@@ -264,7 +264,7 @@ export const RichDiffRenderer: React.FC<RichDiffRendererProps> = memo(function R
     return (
       <div
         key={key}
-        className="prose prose-sm max-w-none text-sm leading-relaxed dark:prose-invert"
+        className="max-w-none text-sm leading-relaxed"
       >
         {groups.map((group, groupIdx) => {
           const groupKey = `${key}-group-${groupIdx}`;

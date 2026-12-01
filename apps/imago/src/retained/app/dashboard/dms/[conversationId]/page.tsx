@@ -583,7 +583,7 @@ export default function InboxDMPage() {
             </span>
           </div>
           {m.content && (
-            <div className="prose prose-sm dark:prose-invert max-w-none break-words [overflow-wrap:anywhere]">
+            <div className="max-w-none break-words [overflow-wrap:anywhere]">
               {/* DMs have no AI participant, so command chips are always inert (UX spec §6). */}
               {<RichText content={addHardLineBreaks(m.content)} commandChipInert />}
             </div>
@@ -771,7 +771,7 @@ export default function InboxDMPage() {
                           <MessageQuoteBlock quoted={message.quotedMessage ?? null} />
                         )}
                         {message.content && (
-                          <div className="prose prose-sm dark:prose-invert max-w-none break-words [overflow-wrap:anywhere] min-w-0">
+                          <div className="max-w-none break-words [overflow-wrap:anywhere] min-w-0">
                             {/* DMs have no AI participant, so command chips are always inert (UX spec §6). */}
                             {<RichText content={addHardLineBreaks(message.content)} commandChipInert />}
                           </div>

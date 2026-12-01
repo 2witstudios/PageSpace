@@ -1230,12 +1230,12 @@ body.keyboard-open {
   }
 }
 
-@source "/home/user/PageSpace/apps/imago/src/retained";
-@source "/home/user/PageSpace/apps/imago/src/retained-adapters";
-@source not "/home/user/PageSpace/apps/imago/src/retained/**/__tests__/**";
-@source not "/home/user/PageSpace/apps/imago/src/retained/**/*.test.*";
-@source not "/home/user/PageSpace/apps/imago/src/retained-adapters/**/__tests__/**";
-@source not "/home/user/PageSpace/apps/imago/src/retained-adapters/**/*.test.*";
+@source "../retained";
+@source ".";
+@source not "../retained/**/__tests__/**";
+@source not "../retained/**/*.test.*";
+@source not "./**/__tests__/**";
+@source not "./**/*.test.*";
 
 /* Inside Imago's phone frame (data-tier="phone"), as imago's own `phone:` variant: a retained
    surface restyles itself for the phone (the floating composer, Send, the viewer's bubbles), with

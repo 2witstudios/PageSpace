@@ -20,11 +20,14 @@ css = css.replace('../styles/tiptap.css', '../retained/styles/tiptap.css');
 css = css.replace('@import "tailwindcss";', '@import "tailwindcss" source(none);');
 // No @tailwindcss/typography: classic never loads it, so its `prose` classes are inert there and
 // retained markdown (a channel's <pre>, inline code, bullets) must look as it does in classic.
-css += `\n@source "${path.join(appRoot, 'src/retained')}";\n@source "${path.join(appRoot, 'src/retained-adapters')}";\n`;
+// @source paths relative to the stylesheet itself, so the committed source CSS names no machine's
+// checkout: Tailwind and the lint's better-tailwindcss both resolve them against this file.
+const fromSource = (dir) => path.relative(path.dirname(source), path.join(appRoot, dir)).split(path.sep).join('/') || '.';
+css += `\n@source "${fromSource('src/retained')}";\n@source "${fromSource('src/retained-adapters')}";\n`;
 // Tests are not the product: a class named only in a test (`m-500` from a fixture id) must not
 // ship in the stylesheet.
 for (const dir of ['src/retained', 'src/retained-adapters']) {
-  css += `@source not "${path.join(appRoot, dir)}/**/__tests__/**";\n@source not "${path.join(appRoot, dir)}/**/*.test.*";\n`;
+  css += `@source not "${fromSource(dir)}/**/__tests__/**";\n@source not "${fromSource(dir)}/**/*.test.*";\n`;
 }
 css += `
 /* Inside Imago's phone frame (data-tier="phone"), as imago's own \`phone:\` variant: a retained
