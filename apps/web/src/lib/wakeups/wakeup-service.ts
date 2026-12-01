@@ -75,11 +75,6 @@ async function countLive(tx: Executor, userId: string, agentPageId: string | nul
   return row?.n ?? 0;
 }
 
-/** Pending + firing wakeups and watches the owner holds on this agent. */
-export async function countPendingForAgent(userId: string, agentPageId: string | null): Promise<number> {
-  return countLive(db, userId, agentPageId);
-}
-
 export interface CreateWakeupInput {
   userId: string;
   agentPageId: string | null;
