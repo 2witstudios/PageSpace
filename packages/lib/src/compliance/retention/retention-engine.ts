@@ -1,4 +1,4 @@
-import { and, lt, eq, isNotNull, ne, or } from 'drizzle-orm';
+import { and, lt, eq, isNotNull, ne } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { verificationTokens, socketTokens, emailUnsubscribeTokens } from '@pagespace/db/schema/auth';
 import { pulseSummaries } from '@pagespace/db/schema/dashboard';
@@ -224,8 +224,9 @@ export async function cleanupAbandonedStreamFrames(database: DB): Promise<Cleanu
 export const AGENT_MESSAGE_DELIVERY_RETENTION_DAYS = 90;
 
 /**
- * SLP-2: agent-message delivery records older than the retention window. A hold still waiting
- * for its quiet hours to end (held, never raised) is kept: deleting it would lose the notification.
+ * SLP-2: agent-message delivery records older than the retention window. Only final rows go: a
+ * hold still waiting for its quiet hours to end is kept (deleting it would lose the notification).
+ * A released hold is final (`delivered` / `released`), whatever happened to its notification since.
  */
 export async function cleanupExpiredAgentMessageDeliveries(database: DB): Promise<CleanupResult> {
   const cutoff = new Date(Date.now() - AGENT_MESSAGE_DELIVERY_RETENTION_DAYS * 24 * 60 * 60 * 1000);
@@ -233,7 +234,7 @@ export async function cleanupExpiredAgentMessageDeliveries(database: DB): Promis
     .delete(agentMessageDeliveries)
     .where(and(
       lt(agentMessageDeliveries.createdAt, cutoff),
-      or(ne(agentMessageDeliveries.outcome, 'held'), isNotNull(agentMessageDeliveries.notificationId)),
+      ne(agentMessageDeliveries.outcome, 'held'),
     ))
     .returning({ id: agentMessageDeliveries.id });
   return { table: 'agent_message_deliveries', deleted: result.length };

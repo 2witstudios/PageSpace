@@ -41,8 +41,9 @@ export const userAgentMessagePreferences = pgTable('user_agent_message_preferenc
  *
  *  - `delivered`: the notification was created at once (`notificationId`).
  *  - `held`: raised during quiet hours. `releaseAt` is when the quiet window closes; the release
- *    cron (`releaseHeldAgentMessages`) claims it then, creates the notification and stamps
- *    `releasedAt` + `notificationId`, or drops it if the person has since opted out.
+ *    cron (`releaseHeldAgentMessages`) claims it then (`releasedAt`), creates the notification and
+ *    makes the row final (`delivered` / `released`, `notificationId`), or drops it if the person
+ *    has since opted out.
  *  - `dropped`: never notified — opted out, or over the daily cap. `reason` says which.
  *
  * The row carries the notification's own copy (title, message, agent name) so a held one can be
@@ -63,7 +64,7 @@ export const agentMessageDeliveries = pgTable('agent_message_deliveries', {
 
   /** 'delivered' | 'held' | 'dropped' (see above). */
   outcome: text('outcome').notNull(),
-  /** Why: 'sent', 'quiet_hours' (a released hold keeps it, with releasedAt + notificationId), 'opted_out', 'daily_cap', 'opted_out_before_release', 'failed' (the notification could not be created; its cap slot is refunded). */
+  /** Why: 'sent', 'quiet_hours' (still held), 'released' (a hold raised when quiet hours ended; outcome 'delivered'), 'opted_out', 'daily_cap', 'opted_out_before_release', 'failed' (the notification could not be created; its cap slot is refunded). */
   reason: text('reason').notNull(),
   /** The person's local day the call counted against ("YYYY-MM-DD"). */
   localDate: text('localDate').notNull(),

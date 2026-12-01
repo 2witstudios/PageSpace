@@ -98,6 +98,7 @@ describe('/api/cron/agent-messages-release', () => {
     const [dueRow] = await db.select().from(agentMessageDeliveries).where(eq(agentMessageDeliveries.id, due.row.id));
     expect(dueRow.releasedAt).not.toBeNull();
     expect(dueRow.notificationId).toBe(raised[0].id);
+    expect(dueRow).toMatchObject({ outcome: 'delivered', reason: 'released' });
 
     expect(await db.select().from(notifications).where(eq(notifications.userId, later.user.id))).toHaveLength(0);
     const [laterRow] = await db.select().from(agentMessageDeliveries).where(eq(agentMessageDeliveries.id, later.row.id));

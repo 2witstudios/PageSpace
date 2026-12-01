@@ -48,8 +48,11 @@ const DAILY_CAP_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
 export const agentMessageCapKey = (userId: string, localDate: string): string =>
   `agent-message:${userId}:${localDate}`;
 
-/** The most held notifications one release tick raises. */
-const RELEASE_BATCH = 200;
+/**
+ * The most held notifications one release tick raises. Kept small so a tick finishes well inside
+ * STALE_CLAIM_MS; each row's claim is also re-stamped just before its notification is raised.
+ */
+const RELEASE_BATCH = 50;
 /**
  * A claim older than this whose notification was never recorded is taken over by a later tick:
  * the process that claimed it died (or timed out) between the claim and the raise.
@@ -245,12 +248,20 @@ export interface ReleaseResult {
 }
 
 /**
- * Raise every held agent-message notification whose quiet window has closed. Each row is
- * claimed (releasedAt stamped) under FOR UPDATE SKIP LOCKED, so overlapping ticks never raise one
- * twice. A person who turned agent messages off since the hold gets nothing: the row is recorded
- * as dropped with reason `opted_out_before_release`. A row whose notification could not be
- * created is un-claimed so the next tick retries it, and a claim left behind by a process that
- * died mid-tick (claimed over STALE_CLAIM_MS ago, no notification recorded) is taken over.
+ * Raise every held agent-message notification whose quiet window has closed.
+ *
+ * - Rows are claimed (releasedAt stamped) under FOR UPDATE SKIP LOCKED, so overlapping ticks never
+ *   take the same row, and each claim is re-stamped just before its notification is raised.
+ * - A raised row is made FINAL in the same write that records its notification:
+ *   `outcome='delivered', reason='released'`. Only `outcome='held'` rows are ever selected, so a
+ *   released notification the person later deletes (notificationId goes back to NULL) is never
+ *   raised again, and the row falls under the retention sweep like any other final row.
+ * - A person who turned agent messages off since the hold gets nothing: the row becomes
+ *   `dropped` / `opted_out_before_release`.
+ * - A row whose notification could not be created is un-claimed so the next tick retries it, and
+ *   a claim left by a process that died mid-tick (held, claimed over STALE_CLAIM_MS ago) is taken
+ *   over. Delivery is therefore at-least-once: a crash between raising a notification and
+ *   recording it can raise that one notification a second time, never more.
  */
 export async function releaseHeldAgentMessages(now: Date = new Date()): Promise<ReleaseResult> {
   const claimed = await db.transaction(async (tx) => {
@@ -259,7 +270,6 @@ export async function releaseHeldAgentMessages(now: Date = new Date()): Promise<
       .from(agentMessageDeliveries)
       .where(and(
         eq(agentMessageDeliveries.outcome, 'held'),
-        isNull(agentMessageDeliveries.notificationId),
         lte(agentMessageDeliveries.releaseAt, now),
         or(
           isNull(agentMessageDeliveries.releasedAt),
@@ -289,10 +299,18 @@ export async function releaseHeldAgentMessages(now: Date = new Date()): Promise<
         result.dropped += 1;
         continue;
       }
+      // Re-stamp this row's claim right before raising it, so a long batch never lets another
+      // tick's stale-claim takeover reach it; a row no longer held was finished elsewhere.
+      const [stillHeld] = await db
+        .update(agentMessageDeliveries)
+        .set({ releasedAt: new Date(Math.max(now.getTime(), Date.now())) })
+        .where(and(eq(agentMessageDeliveries.id, row.id), eq(agentMessageDeliveries.outcome, 'held')))
+        .returning({ id: agentMessageDeliveries.id });
+      if (!stillHeld) continue;
       const notification = await raiseNotification(row);
       await db
         .update(agentMessageDeliveries)
-        .set({ notificationId: notification.id })
+        .set({ outcome: 'delivered', reason: 'released', notificationId: notification.id })
         .where(eq(agentMessageDeliveries.id, row.id));
       result.released += 1;
     } catch (error) {

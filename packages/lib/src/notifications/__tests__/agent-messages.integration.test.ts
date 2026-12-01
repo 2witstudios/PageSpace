@@ -266,11 +266,29 @@ describe('releaseHeldAgentMessages', () => {
     const raised = await db.select().from(notifications).where(eq(notifications.userId, ctx.user.id));
     expect(raised).toHaveLength(3);
     const rows = await db.select().from(agentMessageDeliveries).where(inArray(agentMessageDeliveries.id, held.map((r) => r.deliveryId)));
-    expect(rows.every((row) => row.outcome === 'held' && row.releasedAt !== null && row.notificationId !== null)).toBe(true);
+    expect(rows.every((row) => row.outcome === 'delivered' && row.reason === 'released' && row.releasedAt !== null && row.notificationId !== null)).toBe(true);
 
     // A later tick finds nothing left.
     await releaseHeldAgentMessages(new Date('2026-01-16T09:00:00Z'));
     expect(await db.select().from(notifications).where(eq(notifications.userId, ctx.user.id))).toHaveLength(3);
+  });
+
+  it('given a released notification the person then deletes, should never raise it again on later ticks', async () => {
+    const ctx = await owner();
+    const held = await notifyOwnerOfAgentMessage(request(ctx), LONDON_NIGHT);
+    await releaseHeldAgentMessages(new Date('2026-01-16T08:01:00Z'));
+    const [raised] = await db.select().from(notifications).where(eq(notifications.userId, ctx.user.id));
+    expect(raised).toBeTruthy();
+
+    // The person deletes it from the bell: the FK nulls the row's notificationId.
+    await db.delete(notifications).where(eq(notifications.id, raised.id));
+
+    await releaseHeldAgentMessages(new Date('2026-01-16T08:30:00Z'));
+    await releaseHeldAgentMessages(new Date('2026-01-16T12:00:00Z'));
+
+    expect(await db.select().from(notifications).where(eq(notifications.userId, ctx.user.id))).toHaveLength(0);
+    const [row] = await db.select().from(agentMessageDeliveries).where(eq(agentMessageDeliveries.id, held.deliveryId));
+    expect(row).toMatchObject({ outcome: 'delivered', reason: 'released', notificationId: null });
   });
 
   it('given the owner opted out while it was held, should drop it at release with reason opted_out_before_release', async () => {
