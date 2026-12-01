@@ -3,7 +3,7 @@ import { credentialActor } from '@pagespace/lib/permissions/access-actor';
 import { assert } from './riteway';
 import type { SpriteInstanceLike } from '@pagespace/lib/services/sandbox/sandbox-client/sprites';
 import type { ShellDTO } from '@pagespace/lib/agent-workspaces/shells-contract';
-import { buildShellCheckAuth, type ShellCheckAuthDeps } from '../shell-access';
+import { buildShellCheckAuth, localShellRefusal, type ShellCheckAuthDeps } from '../shell-access';
 
 // A minimal, identity-carrying stand-in for a real Sprite instance — the access
 // layer only ever passes it through, never calls it.
@@ -726,6 +726,17 @@ describe('buildShellCheckAuth — resolveSandbox thunk', () => {
       should: 'record the override in the audit line under the session drive',
       actual: audits,
       expected: [{ command: 'claude --print', driveId: 'drive-1' }],
+    });
+  });
+});
+
+describe('localShellRefusal', () => {
+  it('names each local-env refusal by what the person can do about it, never "cannot reach" for a computer that is reachable', () => {
+    assert({
+      given: 'every refusal the local-env gate can return',
+      should: 'map owner-only, revoked, code-exec and not-allowed to their own reasons, and anything else to local_refused',
+      actual: ['bind_policy', 'revoked', 'code_exec_denied', 'flag_disabled', 'no_server_ops', 'not_connected', 'substrate_unsupported'].map(localShellRefusal),
+      expected: ['local_owner_only', 'local_revoked', 'code_execution_denied', 'local_not_allowed', 'local_not_allowed', 'local_refused', 'local_refused'],
     });
   });
 });

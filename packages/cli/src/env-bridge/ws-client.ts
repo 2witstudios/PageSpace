@@ -140,7 +140,8 @@ export function createBridgeConnection(deps: BridgeConnectionDeps): BridgeConnec
   /** Schedule the next in-band renewal for `target`, `expiresInMs` from now. */
   const armRenew = (target: BridgeSocket, expiresInMs: number) => {
     clearRenew();
-    const delay = Math.max(5_000, expiresInMs - SESSION_RENEW_LEAD_MS);
+    // Floored only to keep a nonsense lifetime from spinning; a token close to expiry renews almost at once.
+    const delay = Math.max(1_000, expiresInMs - SESSION_RENEW_LEAD_MS);
     renewTimer = setTimeout(() => {
       renewTimer = null;
       void renew(target);

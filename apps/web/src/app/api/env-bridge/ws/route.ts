@@ -696,6 +696,8 @@ export async function UPGRADE(client: WebSocket, server: WebSocketServer, reques
     // and cancels nothing; the LIVE socket's loss cancels this env's in-flight
     // requests through the bridge client's lost listener.
     unregisterEnvConnection(envId, client);
+    // Its terminals end with it, live or superseded (a superseded socket fires no "lost" event).
+    peekPtyChannelRegistry()?.endSocket(client, 'disconnected');
     // This instance no longer holds the machine — unless a newer socket for it landed here meanwhile.
     const holder = currentWebInstanceId();
     if (holder !== null && getEnvConnection(envId) === undefined) {

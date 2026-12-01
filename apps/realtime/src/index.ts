@@ -60,7 +60,7 @@ import {
   type ShellSessionDeps,
   type SocketLike as ShellSocketLike,
 } from './terminal/shell-handler';
-import { buildShellCheckAuth } from './terminal/shell-access';
+import { buildShellCheckAuth, localShellRefusal } from './terminal/shell-access';
 import { deriveShellSessionKey } from './terminal/shell-session-key';
 import { handleShellCloseRequest, handleShellReadRequest, handleShellSendRequest } from './terminal/shell-io';
 import { buildAppLogHandlers, type AppLogSocketLike } from './app-logs/app-log-handler';
@@ -477,7 +477,7 @@ const shellCheckAuth = buildShellCheckAuth({
       deps: { store, resolvePayer: resolveDriveEnvPayer, liveConnection: () => 'connected' },
     });
     if (gate.ok) return { ok: true };
-    return { ok: false, reason: gate.refusal === 'bind_policy' ? 'local_owner_only' : 'local_refused' };
+    return { ok: false, reason: localShellRefusal(gate.refusal) };
   },
   // WAL-2: the session's drive's payer, recorded under and capped against the ACTOR connecting.
   resolvePayer: makeResolveShellPayer(),

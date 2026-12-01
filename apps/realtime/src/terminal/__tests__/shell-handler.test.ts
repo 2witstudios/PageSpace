@@ -3900,5 +3900,7 @@ describe('ensureShellSession — a LOCAL environment terminal (M2)', () => {
 
   it('connectFailureMessage should tell a non-owner a local terminal is its owner\'s alone', () => {
     expect(connectFailureMessage({ kind: 'failed', reason: 'denied', message: 'local_owner_only' })).toMatch(/only they can open or use it/);
+    expect(connectFailureMessage({ kind: 'failed', reason: 'denied', message: 'local_revoked' })).toMatch(/enrollment was revoked/);
+    expect(connectFailureMessage({ kind: 'failed', reason: 'denied', message: 'local_not_allowed' })).toMatch(/allow "Terminal"/);
   });
 });

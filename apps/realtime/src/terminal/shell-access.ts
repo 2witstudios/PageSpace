@@ -283,3 +283,20 @@ export function buildShellCheckAuth(deps: ShellCheckAuthDeps): ShellCheckAuthFn 
     };
   };
 }
+
+/** A local-env gate refusal, in the vocabulary `connectFailureMessage` turns into a sentence the person can act on. */
+export function localShellRefusal(refusal: string): string {
+  switch (refusal) {
+    case 'bind_policy':
+      return 'local_owner_only';
+    case 'revoked':
+      return 'local_revoked';
+    case 'code_exec_denied':
+      return 'code_execution_denied';
+    case 'flag_disabled':
+    case 'no_server_ops':
+      return 'local_not_allowed';
+    default:
+      return 'local_refused';
+  }
+}

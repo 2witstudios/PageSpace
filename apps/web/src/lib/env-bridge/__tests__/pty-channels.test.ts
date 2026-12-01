@@ -192,6 +192,42 @@ describe('PtyChannelRegistry', () => {
     });
   });
 
+  describe('stale output and socket loss', () => {
+    it('given output from a session this registry just hung up, while an approval waits on the socket, should drop it rather than hold it as early', async () => {
+      const ask: MachineResultFrame = { type: 'grant_denied', grantId: 'grant_2', reason: 'ask_pending:ch_9', pending: { challengeId: 'ch_9', expiresAt: Date.now() + 600_000, request: { op: 'pty_open', args: [], cwd: '/proj', paths: [], env: {}, timeoutMs: 1, maxBytes: 1, clamped: false } }, sig: 'AAAA' };
+      let first = true;
+      const t = setup((frame) => {
+        if (!first) return ask;
+        first = false;
+        return t.m.respond(frame);
+      });
+      const live = recorder();
+      await t.registry.open({ envId: ENV, principal: PRINCIPAL, cols: 80, rows: 24, listener: live.listener });
+      await t.registry.open({ envId: ENV, principal: PRINCIPAL, cols: 80, rows: 24, listener: recorder().listener });
+      t.registry.close('pty_1');
+      // The shell had not yet handled its SIGHUP.
+      expect(t.registry.handleMachineFrame(t.socket.ws, t.m.emit({ type: 'pty_data', dataB64: Buffer.from('late').toString('base64') }))).toBe('dropped_unknown_session');
+    });
+
+    it('given an approval kept only for a stream that went away, should not treat the socket as opening', async () => {
+      const t = setup(() => ({ type: 'grant_denied', grantId: 'grant_1', reason: 'ask_pending:ch_1', pending: { challengeId: 'ch_1', expiresAt: Date.now() + 600_000, request: { op: 'pty_open', args: [], cwd: '/proj', paths: [], env: {}, timeoutMs: 1, maxBytes: 1, clamped: false } }, sig: 'AAAA' }));
+      const r = recorder();
+      await t.registry.open({ envId: ENV, principal: PRINCIPAL, cols: 80, rows: 24, listener: r.listener });
+      t.registry.abandon(r.listener);
+      expect(t.registry.handleMachineFrame(t.socket.ws, { type: 'pty_data', sessionId: 'pty_z', seq: 0, dataB64: '', mac: 'AAAA' })).toBe('dropped_unknown_session');
+    });
+
+    it('endSocket should end every terminal on that socket — including one a reconnect superseded — and none on another', async () => {
+      const t = setup();
+      const r = recorder();
+      await t.registry.open({ envId: ENV, principal: PRINCIPAL, cols: 80, rows: 24, listener: r.listener });
+      expect(t.registry.endSocket(fakeSocket().ws, 'disconnected')).toBe(0);
+      expect(t.registry.endSocket(t.socket.ws, 'disconnected')).toBe(1);
+      expect(r.events.at(-1)).toBe('exit:null:disconnected');
+      expect(t.registry.liveCount()).toBe(0);
+    });
+  });
+
   describe('abandon (the stream went away)', () => {
     it('given the stream goes away while the open is in flight, should hang up the terminal the machine opens afterwards', async () => {
       let answer: (reply: MachineResultFrame) => void = () => undefined;

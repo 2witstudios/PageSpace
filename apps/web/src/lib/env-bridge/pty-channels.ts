@@ -101,6 +101,8 @@ export const EARLY_FRAME_TTL_MS = 10_000;
 /** The most early-frame bytes held for one session, and the most sessions held at once. */
 export const MAX_EARLY_FRAME_BYTES = 1024 * 1024;
 export const MAX_EARLY_SESSIONS = 8;
+/** How many just-ended session ids are remembered, so their trailing output is dropped rather than held as "early". */
+const RECENTLY_ENDED_LIMIT = 256;
 
 function unrefTimer(timer: ReturnType<typeof setTimeout>): void {
   if (typeof timer === 'object' && timer !== null && 'unref' in timer) timer.unref();
@@ -156,6 +158,8 @@ export class PtyChannelRegistry {
   private readonly abandoned = new WeakSet<PtyChannelListener>();
   /** Opens in flight per socket — the only time a frame for an unknown session may be a terminal about to attach. */
   private readonly opening = new Map<WebSocket, number>();
+  /** Sessions this registry ended (insertion-ordered, bounded): a shell still printing after its hang-up is not a terminal about to attach. */
+  private readonly recentlyEnded = new Set<string>();
 
   constructor(private readonly deps: PtyChannelRegistryDeps) {}
 
@@ -203,7 +207,8 @@ export class PtyChannelRegistry {
   private expectsOpen(ws: WebSocket): boolean {
     if (this.opening.has(ws)) return true;
     for (const waiting of this.pending.values()) {
-      if (this.deps.getAuthorizedConnection(waiting.envId) === ws) return true;
+      // An approval kept only so a late click can be hung up opens nothing anyone will read.
+      if (!this.abandoned.has(waiting.listener) && this.deps.getAuthorizedConnection(waiting.envId) === ws) return true;
     }
     return false;
   }
@@ -324,7 +329,7 @@ export class PtyChannelRegistry {
   handleMachineFrame(ws: WebSocket, frame: Extract<PtyStreamFrame, { type: 'pty_data' | 'pty_exit' }>): 'delivered' | 'ended' | 'held' | 'dropped_unknown_session' | 'dropped_wrong_socket' | `refused_${string}` {
     const channel = this.channels.get(frame.sessionId);
     // Possibly a frame that beat its `pty_opened` attach (EARLY FRAMES): held, and judged once the channel exists.
-    if (channel === undefined) return this.expectsOpen(ws) && this.holdEarly(ws, frame) ? 'held' : 'dropped_unknown_session';
+    if (channel === undefined) return !this.recentlyEnded.has(frame.sessionId) && this.expectsOpen(ws) && this.holdEarly(ws, frame) ? 'held' : 'dropped_unknown_session';
     if (channel.ws !== ws) return 'dropped_wrong_socket';
     const accepted = acceptPtyFrame(channel.state, frame, this.deps.hmac);
     if (!accepted.verdict.ok) {
@@ -403,7 +408,24 @@ export class PtyChannelRegistry {
     const channel = this.channels.get(sessionId);
     if (channel === undefined) return;
     this.channels.delete(sessionId);
+    this.recentlyEnded.add(sessionId);
+    if (this.recentlyEnded.size > RECENTLY_ENDED_LIMIT) this.recentlyEnded.delete(this.recentlyEnded.values().next().value!);
     channel.listener.onExit(code, reason);
+  }
+
+  /**
+   * A bridge socket closed — ANY socket, live or superseded: every terminal on it ends. `endEnv` covers
+   * the env's live socket; this also covers one a reconnect superseded, whose close fires no "lost"
+   * event, and whose terminals the machine has already killed. @returns how many.
+   */
+  endSocket(ws: WebSocket, reason: LocalPtyEndReason): number {
+    let ended = 0;
+    for (const [sessionId, channel] of [...this.channels]) {
+      if (channel.ws !== ws) continue;
+      this.end(sessionId, null, reason);
+      ended += 1;
+    }
+    return ended;
   }
 
   /** The env's socket is gone, or the env was stopped: every terminal on it ends, and every open waiting for approval. @returns how many. */
