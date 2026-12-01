@@ -377,14 +377,31 @@ type ActivityBroadcastHook = (payload: {
   timestamp: string;
 }) => Promise<void>;
 
-let activityBroadcastHook: ActivityBroadcastHook | null = null;
+/**
+ * The hook slots live on a PROCESS-WIDE registry, not in module scope. The web app installs them once in
+ * `instrumentation.ts`, but a bundler may give that entry and the route handlers that log activity separate
+ * copies of this module (Turbopack dev compiles workspace packages from source per entry), and a module-scoped
+ * slot set in one copy is invisible to the other. One `globalThis` key makes every copy in the process share it.
+ */
+type ActivityTriggerHook = (event: WorkflowTriggerEvent) => Promise<void>;
+type ActivityHookSlots = {
+  broadcast: ActivityBroadcastHook | null;
+  /** Post-commit listeners by name — several features can listen without displacing each other. */
+  triggers: Map<string, ActivityTriggerHook>;
+};
+const HOOK_SLOTS_KEY = Symbol.for('pagespace.activityLogger.hooks');
+const hookSlots: ActivityHookSlots = (() => {
+  const registry = globalThis as typeof globalThis & { [HOOK_SLOTS_KEY]?: ActivityHookSlots };
+  registry[HOOK_SLOTS_KEY] ??= { broadcast: null, triggers: new Map() };
+  return registry[HOOK_SLOTS_KEY];
+})();
 
 /**
  * Set the activity broadcast hook.
  * Called by the web app at startup to enable real-time activity updates.
  */
 export function setActivityBroadcastHook(hook: ActivityBroadcastHook | null): void {
-  activityBroadcastHook = hook;
+  hookSlots.broadcast = hook;
 }
 
 /**
@@ -401,21 +418,47 @@ export type WorkflowTriggerEvent = {
   isAiGenerated?: boolean;
   aiConversationId?: string | null;
   metadata?: Record<string, unknown>;
+  /** Who made the change, as recorded on the activity row (for change summaries). */
+  actorDisplayName?: string | null;
+  /** The resource's title at the time of the change. */
+  resourceTitle?: string | null;
 };
 
-let workflowTriggerHook: ((event: WorkflowTriggerEvent) => Promise<void>) | null = null;
 
 /**
  * Set the workflow trigger hook.
  * Called by the web app at startup to enable event-triggered workflows.
  */
-export function setWorkflowTriggerHook(hook: typeof workflowTriggerHook): void {
-  workflowTriggerHook = hook;
+export function setWorkflowTriggerHook(hook: ActivityTriggerHook | null): void {
+  setActivityTriggerHook('workflow', hook);
+}
+
+/**
+ * Register (or, with null, remove) a named post-commit listener for activity events. Each name has one slot; a
+ * second feature registers under its own name rather than replacing the first (agent watches use 'agent-watch').
+ */
+export function setActivityTriggerHook(name: string, hook: ActivityTriggerHook | null): void {
+  if (hook) hookSlots.triggers.set(name, hook);
+  else hookSlots.triggers.delete(name);
 }
 
 function fireWorkflowTrigger(values: ReturnType<typeof prepareActivityInsert>): void {
-  if (!workflowTriggerHook) return;
-  workflowTriggerHook({
+  // Failure-isolated twice over: a hook that throws synchronously must not reach the write that logged this
+  // activity (a deferred trigger runs in the caller's post-commit path), and a rejected promise is swallowed below.
+  for (const hook of hookSlots.triggers.values()) {
+    try {
+      fireHook(hook, values);
+    } catch {
+      // Workflow trigger failure shouldn't break anything
+    }
+  }
+}
+
+function fireHook(
+  hook: ActivityTriggerHook,
+  values: ReturnType<typeof prepareActivityInsert>,
+): void {
+  hook({
     operation: values.operation,
     resourceType: values.resourceType,
     resourceId: values.resourceId,
@@ -425,6 +468,8 @@ function fireWorkflowTrigger(values: ReturnType<typeof prepareActivityInsert>): 
     isAiGenerated: values.isAiGenerated,
     aiConversationId: values.aiConversationId,
     metadata: values.metadata,
+    actorDisplayName: values.actorDisplayName ?? null,
+    resourceTitle: values.resourceTitle ?? null,
   }).catch(() => {
     // Workflow trigger failure shouldn't break anything
   });
@@ -547,8 +592,9 @@ export async function logActivity(input: ActivityLogInput): Promise<void> {
 
     // Broadcast and workflow triggers fire OUTSIDE the transaction
     // so they don't hold the advisory lock or risk emitting events for rolled-back writes
-    if (activityBroadcastHook) {
-      activityBroadcastHook({
+    const broadcast = hookSlots.broadcast;
+    if (broadcast) {
+      broadcast({
         activityId: values.id,
         operation: values.operation,
         resourceType: values.resourceType,
@@ -637,8 +683,9 @@ export async function logActivityWithTx(
   });
 
   // Broadcast for real-time updates (fire and forget, debounced)
-  if (activityBroadcastHook) {
-    activityBroadcastHook({
+  const broadcast = hookSlots.broadcast;
+  if (broadcast) {
+    broadcast({
       activityId: values.id,
       operation: values.operation,
       resourceType: values.resourceType,
@@ -654,7 +701,7 @@ export async function logActivityWithTx(
 
   // Return a deferred trigger so the caller can fire it after the transaction commits.
   // Firing inside the transaction risks emitting events for rolled-back writes.
-  return workflowTriggerHook
+  return hookSlots.triggers.size > 0
     ? () => fireWorkflowTrigger(values)
     : undefined;
 }

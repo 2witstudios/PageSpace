@@ -491,3 +491,17 @@ describe('PAGE TYPES bullets — copy_content is only named to agents that hold 
     expect(buildInlineInstructions(undefined)).toContain('copy_content');
   });
 });
+
+describe('buildInlineInstructions — FOLLOW-UPS (SLP-1)', () => {
+  it('given the wakeup tools, should point the model at schedule_wakeup and watch and explain wakeup turns', () => {
+    const text = buildInlineInstructions(['schedule_wakeup', 'watch', 'list_wakeups', 'cancel_wakeup']);
+    expect(text).toContain('FOLLOW-UPS:');
+    expect(text).toContain('call schedule_wakeup');
+    expect(text).toContain('call watch');
+    expect(text).toContain('"[Scheduled wakeup]"');
+  });
+
+  it('given no wakeup tools, should leave the section out', () => {
+    expect(buildInlineInstructions(['read_page'])).not.toContain('FOLLOW-UPS:');
+  });
+});

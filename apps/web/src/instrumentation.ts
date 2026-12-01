@@ -34,6 +34,12 @@ export async function register() {
     setActivityBroadcastHook(broadcastActivityEvent);
     console.log('[Instrumentation] Activity broadcast hook initialized');
 
+    // Agent watches (epic Agent Sleep, SLP-1.3): every committed activity event is matched, off the write's
+    // path, against the active watches in its drive and buffered for the agent-wakeups cron to deliver.
+    const { installWatchMatcher } = await import('@/lib/wakeups/watch-matcher');
+    installWatchMatcher();
+    console.log('[Instrumentation] Agent watch matcher initialized');
+
     // Route security-audit trust-plane alerts to Sentry. Until this existed,
     // setChainAlertHandler had no caller anywhere, so every notify* helper in
     // security-audit-alerting.ts early-returned and the audit-chain cron's only

@@ -503,6 +503,14 @@ export const TENANT_EXPORT_EXCLUDED_TABLES: Readonly<Record<string, string>> = {
   agent_signup_challenges: 'agent credentials do not cross deployments; export refuses agent users — D-32',
 
   /**
+   * Agent wakeups and watches (epic Agent Sleep, SLP-1). The Art 15 export DOES carry them
+   * (`agent-wakeups.json`) — the same "about you" vs "reconstitute an instance" asymmetry as
+   * `ai_stream_sessions` below.
+   */
+  agent_wakeups:
+    'Short-lived SCHEDULING STATE of the source instance (at most 90 days ahead): `firing` claims, `claimedAt`, the per-fire `deliveryMessageId` idempotency key and the watch buffers (`pendingChanges` / `inflightChanges`) all describe the source cron, not durable content. Carried, a row would fire in the target at a time the source may already have delivered — a duplicate turn — or resume a half-delivered claim no worker there owns. The turns it already delivered travel with `messages`; the owner sees and can re-create anything pending in agent settings → Scheduled.',
+
+  /**
    * The Art 15 export DOES carry this table (`stream-state.json`), and that is
    * not an inconsistency: "every byte about you that exists" and "the state a
    * working instance should be reconstituted from" are different questions.
