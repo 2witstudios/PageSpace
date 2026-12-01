@@ -387,3 +387,129 @@ describe('trimTailSteps — a skill loaded through execute_tool', () => {
   });
 });
 
+describe('trimTailSteps and the forced cut — edge shapes', () => {
+  const canonicalSkill = (id: string, toolName: string, args: unknown): CompactionMessage => ({
+    id,
+    role: 'assistant',
+    parts: [
+      { type: 'step-start' },
+      { type: 'tool-call', toolCallId: `${id}c`, toolName, args },
+      { type: 'tool-result', toolCallId: `${id}c`, toolName, result: 'skill body '.repeat(400) },
+      ...toolStep(1),
+      ...toolStep(2),
+      { type: 'step-start' },
+      { type: 'text', text: 'done' },
+    ],
+  });
+  const resultOf = (messages: CompactionMessage[], callId: string) =>
+    (messages[1].parts ?? []).find((p) => p.type === 'tool-result' && p.toolCallId === callId)?.result;
+
+  it('protects a canonical load_skill call and a canonical execute_tool dispatch of one', () => {
+    const direct = trimTailSteps([user('u1', 'go'), canonicalSkill('a1', 'load_skill', { name: 'writing' })], 300, { dropWholeMessages: true });
+    const dispatched = trimTailSteps(
+      [user('u1', 'go'), canonicalSkill('a1', 'execute_tool', { tool_name: 'load_skill', parameters: { name: 'writing' } })],
+      300,
+      { dropWholeMessages: true },
+    );
+    const otherTool = trimTailSteps(
+      [user('u1', 'go'), canonicalSkill('a1', 'execute_tool', { tool_name: 'read_page', parameters: { pageId: 'p' } })],
+      300,
+      { dropWholeMessages: true },
+    );
+    assert({
+      given: 'canonical-dialect skill loads, direct and dispatched, and a dispatched non-skill read',
+      should: 'keep both skill bodies whole and let the read be cut',
+      actual: [
+        String(resultOf(direct, 'a1c')).startsWith('skill body'),
+        String(resultOf(dispatched, 'a1c')).startsWith('skill body'),
+        String(resultOf(otherTool, 'a1c') ?? 'cut').startsWith('skill body'),
+      ],
+      expected: [true, true, false],
+    });
+  });
+
+  it('returns the tail itself when it already fits, and tolerates messages with no parts', () => {
+    const tail: CompactionMessage[] = [user('u1', 'hi'), { id: 'a1', role: 'assistant' }, user('u2', 'again')];
+    const fits = trimTailSteps(tail, 100_000, { dropWholeMessages: true });
+    const cut = trimTailSteps([...tail, autonomousTurn('a2', 4, 'done')], 500, { dropWholeMessages: true });
+    assert({
+      given: 'a tail under budget, and the same tail with a parts-less message over budget',
+      should: 'return the same array, and cut without failing on the parts-less message',
+      actual: { same: fits === tail, lastId: cut.at(-1)?.id },
+      expected: { same: true, lastId: 'a2' },
+    });
+  });
+
+  it('leaves a part with no payload as it is when stubbing its step', () => {
+    const turn: CompactionMessage = {
+      id: 'a1',
+      role: 'assistant',
+      parts: [
+        { type: 'step-start' },
+        { type: 'tool-call', toolCallId: 'n1', toolName: 'list_pages' },
+        { type: 'tool-result', toolCallId: 'n1', toolName: 'list_pages', result: BIG },
+        { type: 'step-start' },
+        { type: 'text', text: 'done' },
+      ],
+    };
+    const trimmed = trimTailSteps([user('u1', 'go'), turn], 100, { dropWholeMessages: false });
+    const call = (trimmed[1].parts ?? []).find((p) => p.type === 'tool-call');
+    assert({
+      given: 'a call with no args beside a large result',
+      should: 'stub the result and leave the argument-less call untouched',
+      actual: { args: call?.args, resultShort: String((trimmed[1].parts ?? []).find((p) => p.type === 'tool-result')?.result).length < 300 },
+      expected: { args: undefined, resultShort: true },
+    });
+  });
+
+  it('forces a cut of a tail with no user message without planning a compaction', () => {
+    const forced = buildModelContext({
+      messages: [autonomousTurn('a1', 6, 'done')],
+      compaction: null,
+      model: 'gpt-3.5',
+      provider: 'openai',
+      systemPromptTokens: 0,
+      toolTokens: 0,
+      forceHardCut: true,
+    });
+    assert({
+      given: 'a forced cut of a tail holding only an assistant turn',
+      should: 'plan nothing and still return the turn',
+      actual: { plan: forced.compactionPlan, ids: forced.tailMessages.map((m) => m.id) },
+      expected: { plan: null, ids: ['a1'] },
+    });
+  });
+
+  it('carries the existing summary into a forced plan, and keeps a summary-over-cap plan', () => {
+    const messages = [user('u1', BIG), { id: 'a1', role: 'assistant', parts: [{ type: 'text', text: BIG }] } as CompactionMessage, user('u2', 'latest')];
+    const state = {
+      summaryVersion: 4,
+      compactedUpToMessageId: null,
+      compactedUpToCreatedAt: null,
+      summary: 'earlier summary',
+      summaryTokens: 10,
+      lastCompactedAt: null,
+      summarizerModel: null,
+    };
+    const forced = buildModelContext({ messages, compaction: state, model: 'gpt-3.5', provider: 'openai', systemPromptTokens: 0, toolTokens: 0, forceHardCut: true });
+    const overCap = buildModelContext({
+      messages,
+      compaction: { ...state, summaryTokens: 99_999 },
+      model: 'gpt-3.5',
+      provider: 'openai',
+      systemPromptTokens: 0,
+      toolTokens: 0,
+      forceHardCut: true,
+    });
+    assert({
+      given: 'a forced cut with a stored summary, and one whose summary is over its cap',
+      should: 'plan an over-threshold compaction building on the summary, and leave the over-cap plan in charge',
+      actual: [
+        { reason: forced.compactionPlan?.reason, version: forced.compactionPlan?.currentSummaryVersion, previous: forced.compactionPlan?.previousSummary },
+        overCap.compactionPlan?.reason,
+      ],
+      expected: [{ reason: 'over-soft-threshold', version: 4, previous: 'earlier summary' }, 'summary-over-cap'],
+    });
+  });
+});
+
