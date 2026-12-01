@@ -41,6 +41,7 @@ import {
   type LineEditResult,
 } from '@/lib/editor/line-edit';
 import { insertAtAnchor } from '@/lib/editor/text-edit';
+import { computeCompactLineDiff } from '@/lib/editor/compact-line-diff';
 import { isRawTextPage, describeContentModeMismatch } from '../core/page-serializer';
 import { looksLikeHtmlDocument } from '@/lib/editor/line-breaks';
 import { isSheetType } from '@pagespace/lib/sheets/sheet';
@@ -766,10 +767,10 @@ export function createCopyContentTools(deps: CopyContentDeps) {
       newLineCount: edit.newLineCount,
       previousLineCount: edit.previousLineCount,
       ...(contentModeWarning ? { contentModeWarning } : {}),
-      // Stripped before the model sees them (copy-content-model-output.ts);
-      // kept here because RichDiffRenderer draws from them.
-      oldContent: edit.oldContent,
-      newContent: edit.newContent,
+      // The chat card's diff: compact and capped, not the whole before/after
+      // documents (CHAT-5) — this result is stored in the message row. Stripped
+      // before the model sees it (copy-content-model-output.ts).
+      diff: computeCompactLineDiff(edit.oldContent, edit.newContent),
       message: `Copied ${source.label} into "${page.title}" without re-transcribing it.`,
     };
   }

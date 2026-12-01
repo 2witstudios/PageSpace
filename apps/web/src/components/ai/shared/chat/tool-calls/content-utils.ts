@@ -12,8 +12,10 @@ export function stripLineNumbers(content: string): string {
   return content
     .split('\n')
     .map(line => {
-      // Match pattern: number followed by → then content
-      const match = line.match(/^\d+→(.*)$/);
+      // Match pattern: number followed by → then content. [\s\S], not `.`:
+      // a CRLF line keeps its trailing \r and a line may hold U+2028, and
+      // `.` matches neither, which left those lines' numbers showing.
+      const match = line.match(/^\d+→([\s\S]*)$/);
       return match ? match[1] : line;
     })
     .join('\n');
