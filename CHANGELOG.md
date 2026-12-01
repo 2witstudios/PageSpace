@@ -5,6 +5,13 @@ All notable user-facing changes to PageSpace are documented here. Format follows
 
 ## [Unreleased]
 
+- **Agents can come back to you on their own.** Until now an agent only acted when you messaged it. Now:
+  - **Wake-ups.** Ask an agent to "check back in 2 hours" or "remind me Monday morning", and it schedules a turn for itself in the same conversation, picking up where it left off.
+  - **Watches.** An agent can watch pages, folders and task lists, and gets one turn per burst of changes to them, not one per keystroke.
+  - **Agent messages.** When an agent has something for you, it can notify you about its reply: it shows in the bell, as a pop-up, as a desktop notification, as a push on your phone and by email, and opening it takes you to the conversation, scrolled to that message. An agent can only ever notify the person the conversation belongs to. The chat shows a card saying whether the notification was sent, is waiting for your quiet hours to end, or was not sent and why.
+  - **You stay in control** in Settings → Notifications → **Agent messages**: turn them off, set quiet hours (22:00–08:00 by default; a message that arrives then notifies you when they end, with no pop-up or push at night) and a daily limit (5 by default, 1–20). Whatever you choose, the agent's message is always there in its chat. Agent message emails have their own switch under Email.
+  - **Your timezone is now saved when you open PageSpace**, so quiet hours follow your local clock. Settings shows it and lets you pick another; a timezone you pick yourself is kept even when your browser reports a different one, until you choose "Use my browser's timezone". If none is saved yet, UTC is used.
+
 - **Imago: one menu for each page.** The two "…" buttons at the top of a page are now one, and Version history, Publish, Format and Export are in it, on phones too.
 - **AI agents always end a turn with a reply.** Some models, most often Gemini and OpenAI models, could run their tools and then end the turn without writing anything, so the chat showed only tool activity. Now, if a model finishes without a closing message, PageSpace asks it once more for a reply with tools turned off, and that reply appears in the same message. This applies to page agents, the global assistant, agents asked by other agents, and workflows and scheduled agents.
 - **Preview: bring your own OpenRouter key.** An admin can now turn this on for specific people in Admin → Feature Flags. Those people get a "Use your own OpenRouter key" card in Settings → AI.
