@@ -242,24 +242,29 @@ export type CancelOutcome = { cancelled: true; wakeup: AgentWakeup } | { cancell
  * (`firing`) is cancelled too: its current fire completes, and nothing fires
  * after it.
  */
-export async function cancelWakeup(input: { userId: string; wakeupId: string }): Promise<CancelOutcome> {
+export async function cancelWakeup(input: {
+  userId: string;
+  wakeupId: string;
+  /** When set (a tool call), only this agent's rows; null = the global assistant's. */
+  agentPageId?: string | null;
+}): Promise<CancelOutcome> {
+  const owned = [eq(agentWakeups.id, input.wakeupId), eq(agentWakeups.userId, input.userId)];
+  if (input.agentPageId !== undefined) {
+    owned.push(
+      input.agentPageId === null ? sql`${agentWakeups.agentPageId} IS NULL` : eq(agentWakeups.agentPageId, input.agentPageId),
+    );
+  }
   const [row] = await db
     .update(agentWakeups)
     .set({ status: 'cancelled', fireAt: null, updatedAt: new Date() })
-    .where(
-      and(
-        eq(agentWakeups.id, input.wakeupId),
-        eq(agentWakeups.userId, input.userId),
-        inArray(agentWakeups.status, [...LIVE_STATUSES]),
-      ),
-    )
+    .where(and(...owned, inArray(agentWakeups.status, [...LIVE_STATUSES])))
     .returning();
   if (row) return { cancelled: true, wakeup: row };
 
   const [existing] = await db
     .select({ status: agentWakeups.status })
     .from(agentWakeups)
-    .where(and(eq(agentWakeups.id, input.wakeupId), eq(agentWakeups.userId, input.userId)))
+    .where(and(...owned))
     .limit(1);
   return { cancelled: false, reason: existing ? 'not_pending' : 'not_found' };
 }
