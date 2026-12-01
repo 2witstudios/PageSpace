@@ -94,7 +94,7 @@ import { resolveRequestContext } from '@/lib/ai/core/resolve-request-context';
 import { validateUserMessageFileParts, hasFileParts } from '@/lib/ai/core/validate-image-parts';
 import { userMessageSaveRefusal, userMessageSource } from './user-message-save-refusal';
 import { newUserMessageOf, type TurnIntent } from './turn-request';
-import { readRegenerateTarget, supersedeForRegenerate } from './regenerate-turn';
+import { readRegenerateTarget, supersedeForRegenerate, visionRefusalFor } from './regenerate-turn';
 import { hasVisionCapability, getToolMediaCapabilities } from '@/lib/ai/core/model-capabilities';
 import { guardToolResultMedia } from '@/lib/ai/tools/tool-media-guard';
 import { buildBuiltinSkillCatalog } from '@/lib/ai/core/skill-catalog';
@@ -379,6 +379,11 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
     }
     // The user message this turn ANSWERS: the new one, or the one being regenerated.
     const answeredMessage = userMessage ?? regenerated;
+    // A regenerate re-answers stored images on the model the Retry names — gate it as the send was.
+    if (regenerated) {
+      const visionRefusal = visionRefusalFor(regenerated, selectedModel);
+      if (visionRefusal) return visionRefusal;
+    }
 
     // Extracted once and reused below (isSoloHelpRequest here, and the
     // user-message-save block further down) — extractMessageContent must run
@@ -656,22 +661,21 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
         });
       }
     } else if (intent.kind === 'regenerate') {
-      // REGENERATE (CHAT-3) — see the page twin: one repository write supersedes the replies
-      // to the answered message; it is not re-saved, its prompt sections are rebuilt.
-      const [refusal] = await Promise.all([
-        turnActorDisplayName(userId).then((displayName) =>
-          supersedeForRegenerate({
-            conversationId,
-            userMessageId: intent.userMessageId,
-            scope: { kind: 'global', ownerId: userId },
-            legacyChannelId: globalChannelId(userId),
-            triggeredBy: { userId, displayName, browserSessionId },
-          }),
-        ),
-        applyAnsweredPrompts(userMessageContent),
-      ]);
-      if (refusal) return refusal;
+      // REGENERATE (CHAT-3) — see the page twin: not re-saved, its prompt sections rebuilt, its
+      // old replies superseded only once nothing can refuse the turn.
+      await applyAnsweredPrompts(userMessageContent);
     }
+
+    // REGENERATE's write — see the page twin and `supersedeForRegenerate`.
+    const supersedeRegenerated = async (userMessageId: string) =>
+      supersedeForRegenerate({
+        conversationId,
+        channelId: globalChannelId(userId),
+        userMessageId,
+        scope: { kind: 'global', ownerId: userId },
+        legacyChannelId: globalChannelId(userId),
+        triggeredBy: { userId, displayName: await turnActorDisplayName(userId), browserSessionId },
+      });
 
     // The user's /help message is already durably saved above (same generic
     // update as any other message) — answer it directly from code and return
@@ -683,6 +687,10 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
     // generation on this conversation, and other open tabs would see
     // neither side of the turn until a refetch.
     if (isSoloHelpRequest) {
+      if (intent.kind === 'regenerate') {
+        const refusal = await supersedeRegenerated(intent.userMessageId);
+        if (refusal) return refusal;
+      }
       const helpChannelId = globalChannelId(userId);
       const helpDisplayName = await turnActorDisplayName(userId);
 
@@ -815,6 +823,10 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
     // always the global leg, so no rows move — what changes is that the one
     // reader for durable messages is now the same seam the page chat uses, and
     // the query stops being spelled out a second time here.
+    if (intent.kind === 'regenerate') {
+      const refusal = await supersedeRegenerated(intent.userMessageId);
+      if (refusal) return refusal;
+    }
     const dbMessages = await messageRepository.getMessagesByConversationId(conversationId);
     turnTimer.mark('history_loaded');
 

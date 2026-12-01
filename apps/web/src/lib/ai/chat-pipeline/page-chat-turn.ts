@@ -174,7 +174,7 @@ import { hasVisionCapability, getToolMediaCapabilities } from '@/lib/ai/core/mod
 import { conversationRepository } from '@/lib/repositories/conversation-repository';
 import { deriveConversationTitle } from '@/lib/repositories/derive-conversation-title';
 import { newUserMessageOf, type TurnIntent } from './turn-request';
-import { readRegenerateTarget, supersedeForRegenerate } from './regenerate-turn';
+import { readRegenerateTarget, supersedeForRegenerate, visionRefusalFor } from './regenerate-turn';
 
 
 /**
@@ -779,6 +779,11 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     }
     // The user message this turn ANSWERS: the new one, or the one being regenerated.
     const answeredMessage = userMessage ?? regenerated;
+    // A regenerate re-answers stored images on the model the Retry names — gate it as the send was.
+    if (regenerated) {
+      const visionRefusal = visionRefusalFor(regenerated, selectedModel || page.aiModel);
+      if (visionRefusal) return visionRefusal;
+    }
 
     // Extracted once and reused below (isSoloHelpRequest here, and the
     // user-message-save block further down) — extractMessageContent must run
@@ -1143,24 +1148,25 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
         });
       }
     } else if (intent.kind === 'regenerate') {
-      // REGENERATE (CHAT-3): supersede the replies to the answered message server-side, as
-      // ONE repository write — tombstones + rev bumps in its transaction, emits after commit —
-      // so the history loaded below ends at that message and the model answers it afresh.
-      // The message itself is not re-saved and its @mentions are not re-notified: it was
-      // sent once. Its prompt sections ARE rebuilt, so the model sees what the first answer saw.
-      // The two are independent: planning reads only the message's text.
-      const [refusal] = await Promise.all([
-        supersedeForRegenerate({
-          conversationId: conversationId!,
-          userMessageId: intent.userMessageId,
-          scope: { kind: 'page', pageId: chatId! },
-          legacyChannelId: chatId!,
-          triggeredBy: { userId: userId!, displayName: user?.name ?? 'Someone', browserSessionId },
-        }),
-        planAnsweredPrompts(userMessageContent),
-      ]);
-      if (refusal) return refusal;
+      // REGENERATE (CHAT-3): the answered message is not re-saved and its @mentions are not
+      // re-notified — it was sent once. Its prompt sections ARE rebuilt, so the model sees what the
+      // first answer saw. Its old replies are superseded later, once nothing can refuse the turn.
+      await planAnsweredPrompts(userMessageContent);
     }
+
+    // REGENERATE's write: supersede the replies to the answered message server-side — one
+    // repository write, tombstones + rev bumps in its transaction, emits after commit — so the
+    // history then loaded ends at that message and the model answers it afresh. Called only once
+    // every refusal is behind the turn (see `supersedeForRegenerate`).
+    const supersedeRegenerated = (userMessageId: string) =>
+      supersedeForRegenerate({
+        conversationId: conversationId!,
+        channelId: chatId!,
+        userMessageId,
+        scope: { kind: 'page', pageId: chatId! },
+        legacyChannelId: chatId!,
+        triggeredBy: { userId: userId!, displayName: user?.name ?? 'Someone', browserSessionId },
+      });
 
     // The user's /help message is already durably saved above (same generic
     // transaction as any other message) — answer it directly from code and
@@ -1172,6 +1178,10 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     // land alongside that turn instead of taking it over, unlike every
     // other message.
     if (isSoloHelpRequest) {
+      if (intent.kind === 'regenerate') {
+        const refusal = await supersedeRegenerated(intent.userMessageId);
+        if (refusal) return refusal;
+      }
       await startGenerationExclusive({
         conversationId: conversationId!,
         run: () => takeOverConversationStreams({ conversationId: conversationId!, channelId: chatId! }),
@@ -1898,6 +1908,11 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     // overlap with the independent setup between there and here.
     if (askUserSyncPromise) await askUserSyncPromise;
     turnTimer.mark('ask_user_synced');
+
+    if (intent.kind === 'regenerate') {
+      const refusal = await supersedeRegenerated(intent.userMessageId);
+      if (refusal) return refusal;
+    }
 
     const pageId = chatId as string;
     // Reads the UNIFIED `messages` table (epic "Agent-Session Single Source of

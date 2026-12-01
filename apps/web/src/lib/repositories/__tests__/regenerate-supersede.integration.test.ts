@@ -40,7 +40,7 @@ vi.mock('@/lib/websocket/socket-utils', () => ({
 }));
 
 import { db } from '@pagespace/db/db';
-import { eq, and } from '@pagespace/db/operators';
+import { eq, and, sql } from '@pagespace/db/operators';
 import { pages } from '@pagespace/db/schema/core';
 import { conversations, messages } from '@pagespace/db/schema/conversations';
 import { factories } from '@pagespace/db/test/factories';
@@ -271,5 +271,21 @@ describe('messageRepository.supersedeRepliesForRegenerate (CHAT-3)', () => {
     // The conversation row lock serializes them: the second sees nothing left to supersede.
     expect(all.sort()).toEqual([thread.ids[3], thread.ids[4]].sort());
     expect(await revOf(thread.conversationId)).toBe(revBefore + 2);
+  });
+
+  // Review (/code-review on #3070): a row written with the database's own clock (`now()`, the
+  // 0253 backfill) carries MICROseconds, while a JS Date holds milliseconds. Comparing the column
+  // against the JS-truncated value made the user message sort "after" itself — so the
+  // "a later user message exists" guard refused every Retry of it with a 409.
+  it('given a user message stored with microsecond precision, should still supersede its replies', async () => {
+    if (!dbAvailable) throw new Error('DATABASE_URL must point at a migrated Postgres');
+    const thread = await seedThread([{ role: 'user' }, { role: 'assistant' }]);
+    const [u0, a1] = thread.ids;
+    await db.execute(sql`UPDATE messages SET "createdAt" = '2026-01-01 12:00:00.123456' WHERE id = ${u0}`);
+    await db.execute(sql`UPDATE messages SET "createdAt" = '2026-01-01 12:00:01.000000' WHERE id = ${a1}`);
+
+    const result = await supersede(thread, u0);
+
+    expect(result).toEqual({ outcome: 'superseded', supersededIds: [a1] });
   });
 });

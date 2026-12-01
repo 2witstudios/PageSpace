@@ -123,8 +123,12 @@ const SPEC = path.join(repoRoot(), 'docs/2.0-architecture/agent-sessions.md');
  * `originalMessages: []`, so the second full-history sanitize and its import are gone), the
  * regenerate read takes each turn's own row converter directly, and the intent helper moved
  * next to the intent.
+ *
+ * 151 → 153 (same slice, /code-review fixes): a regenerate supersedes its replies only after
+ * every refusal (and after taking the conversation over), and its stored images face the vision
+ * gate. Both live in the shared `regenerate-turn.ts`; the two new identical lines are their calls.
  */
-const RECORDED_IDENTICAL_LINES = 151;
+const RECORDED_IDENTICAL_LINES = 153;
 
 /** Substantive lines: no blanks, no comments, trimmed. */
 const substantiveLines = (file: string): string[] =>

@@ -302,6 +302,26 @@ describe('handleChatTurn — body limits (CHAT-4)', () => {
     expect(await res.json()).toMatchObject({ code: 'chat_body_too_large' });
   });
 
+  // Review nit (/code-review on #3070): a read that FAILS (the client aborted, the socket reset)
+  // is not a body that arrived cut short, and "remove some attachments" is the wrong advice.
+  it('given a body read that errors, should keep the 500 rather than call it too large', async () => {
+    const failing = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.error(new Error('socket reset'));
+      },
+    });
+    const req = new Request('http://localhost/api/ai/chat', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-browser-session-id': 'browser-abc123', 'content-length': '50000' },
+      body: failing,
+      duplex: 'half',
+    } as RequestInit & { duplex: 'half' });
+
+    const res = await handle(req, { surface: 'page-chat' });
+
+    expect(res.status).toBe(500);
+  });
+
   it('given a small malformed body with a truthful length, should keep the 500 (it was not truncated)', async () => {
     const body = '{"messages": [oops]}';
     const req = new Request('http://localhost/api/ai/chat', {

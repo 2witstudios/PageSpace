@@ -47,7 +47,7 @@
 import { ContentBlockedError } from '@pagespace/lib/content-safety/policy';
 import type { UIMessage } from 'ai';
 import { db } from '@pagespace/db/db';
-import { eq, and, or, ne, gt, lt, gte, asc, desc } from '@pagespace/db/operators';
+import { eq, and, ne, lt, gte, asc, desc, sql } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
 import { userProfiles } from '@pagespace/db/schema/members';
 import { authorDisplayName, messageAuthorsById } from './message-authors';
@@ -1324,7 +1324,7 @@ export const messageRepository = {
       if (conversation && !conversation.isActive) throw new ConversationHistoryDeletedError();
 
       const [userMessage] = await tx
-        .select({ id: messages.id, createdAt: messages.createdAt })
+        .select({ id: messages.id })
         .from(messages)
         .where(and(
           eq(messages.id, args.userMessageId),
@@ -1335,11 +1335,13 @@ export const messageRepository = {
         .limit(1);
       if (!userMessage) return { outcome: 'user_message_not_found' as const };
 
-      // "After" in the order every history read uses: (createdAt, id).
-      const after = or(
-        gt(messages.createdAt, userMessage.createdAt),
-        and(eq(messages.createdAt, userMessage.createdAt), gt(messages.id, userMessage.id)),
-      );
+      // "After" in the order every history read uses: (createdAt, id) — compared against the
+      // STORED value in SQL. Read back into a JS Date, `createdAt` loses its microseconds (a row
+      // written by the database clock or a backfill keeps them), and the user message would then
+      // sort after itself — tripping the not-latest refusal on every Retry of it.
+      const after = sql`(${messages.createdAt}, ${messages.id}) > (
+        SELECT anchor."createdAt", anchor.id FROM ${messages} AS anchor WHERE anchor.id = ${userMessage.id}
+      )`;
       const later = await tx
         .select({ id: messages.id, role: messages.role, status: messages.status })
         .from(messages)

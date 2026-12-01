@@ -27,6 +27,8 @@ import type { MockLanguageModelV3 } from 'ai/test';
 type CallOptions = Parameters<MockLanguageModelV3['doStream']>[0];
 
 const capturedPrompts: string[] = [];
+/** Set to make the next provider resolution refuse, as a missing key or a policy would. */
+const providerRefusal = vi.hoisted(() => ({ next: false }));
 
 // `after()` is Next's post-response hook; it exists only inside a real request scope. A history
 // this long schedules compaction through it, and outside Next the call throws inside `onFinish`.
@@ -43,7 +45,9 @@ vi.mock('@/lib/ai/core/provider-factory', async (importOriginal) => {
   const { MockLanguageModelV3: Mock } = await import('ai/test');
   return {
     ...actual,
-    createAIProvider: vi.fn(async () => ({
+    createAIProvider: vi.fn(async () => providerRefusal.next
+      ? ((providerRefusal.next = false), { error: 'Provider unavailable', status: 503 })
+      : ({
       model: new Mock({
         doStream: async (options: CallOptions) => {
           capturedPrompts.push(JSON.stringify(options.prompt));
@@ -247,5 +251,23 @@ describe('CHAT-9 — a conversation dead in production accepts a follow-up', () 
       expect(after.at(-1)).toMatchObject({ role: 'assistant', status: 'complete' });
       expect(after.at(-1)!.id).not.toBe(previousReply.id);
     }, { timeout: 30_000 });
+  });
+
+  // Review (/code-review on #3070): the supersede must come after EVERY refusal. A Retry that the
+  // provider (or admission) then refuses would otherwise have deleted the answer and put nothing
+  // in its place — the exact failure the CHANGELOG says is gone.
+  it('given a regenerate the provider refuses, should leave the previous reply in place', async () => {
+    const before = await activeRows();
+    const reply = before.at(-1)!;
+    const answered = before.at(-2)!;
+    expect(reply.role).toBe('assistant');
+    providerRefusal.next = true;
+
+    const response = await post({ ...settings(), ...regenerateTurnRequest(answered.id) });
+
+    expect(response.status).toBeGreaterThanOrEqual(400);
+    const [row] = await db.select({ isActive: messages.isActive }).from(messages).where(eq(messages.id, reply.id));
+    expect(row.isActive).toBe(true);
+    expect((await activeRows()).map((r) => r.id)).toEqual(before.map((r) => r.id));
   });
 });

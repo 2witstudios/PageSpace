@@ -89,7 +89,7 @@
  *   - `runPageChatTurn` is ~2,500 lines in ONE function; `runGlobalChatTurn`
  *     ~1,550. Both interleave decision and effect throughout, so neither has an
  *     extractable core that can be unit-tested without a DB and a provider.
- *   - 151 substantive lines of 40+ characters are byte-identical between them
+ *   - 153 substantive lines of 40+ characters are byte-identical between them
  *     (of 1,528 and 960 respectively). Measured, not estimated — strip comments
  *     and blanks, compare the sets.
  *   - The longest identical runs are NOT scattered. They cluster at
@@ -271,15 +271,18 @@ async function authenticateAndDispatch(
   //
   //    Read against the limit, so a sender with no (or a lying) `content-length` cannot make
   //    the route buffer past it: going over is refused the moment it happens.
+  //
+  //    Only a read that COMPLETED can have arrived short: a read that threw (the client aborted,
+  //    the socket reset) is not a body too large, and "remove some attachments" would be wrong.
   let body: Record<string, unknown>;
-  let receivedBytes = 0;
+  let receivedBytes: number | null = null;
   try {
     const raw = await readBytesWithCap(request, CHAT_MAX_BODY_BYTES);
     if (raw === null) return bodyTooLarge();
     receivedBytes = raw.byteLength;
     body = JSON.parse(new TextDecoder().decode(raw)) as Record<string, unknown>;
   } catch (error) {
-    if (looksTruncated(receivedBytes, declaredLength)) {
+    if (receivedBytes !== null && looksTruncated(receivedBytes, declaredLength)) {
       log.warn(
         isPageSurface ? 'AI Chat API: Request body truncated' : 'Global Assistant Chat API: Request body truncated',
         { receivedBytes, declaredLength },
