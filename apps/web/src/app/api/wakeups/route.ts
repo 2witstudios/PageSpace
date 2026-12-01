@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server';
 import { authenticateRequestWithOptions, isAuthError, canPrincipalViewPage } from '@/lib/auth';
-import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
 import { listWakeups, loadBoundConversation } from '@/lib/wakeups/wakeup-service';
 
@@ -11,6 +10,9 @@ import { listWakeups, loadBoundConversation } from '@/lib/wakeups/wakeup-service
  * (agent settings → Scheduled) or one conversation (the chip above the
  * composer). Wakeups are personal: every row returned is one this person
  * scheduled, so another member of a shared agent never sees them.
+ *
+ * Not audited per read (see AUDIT_EXEMPT_ROUTES): it returns only the caller's
+ * own rows and is polled by the conversation chip; the cancel route audits.
  *
  * Authorization: an agent listing requires view access to the agent page
  * (centralized `canPrincipalViewPage`); a conversation listing requires owning
@@ -46,13 +48,6 @@ export async function GET(request: Request) {
     userId: auth.userId,
     ...(agentPageId ? { agentPageId } : {}),
     ...(conversationId ? { conversationId } : {}),
-  });
-  auditRequest(request, {
-    eventType: 'data.read',
-    userId: auth.userId,
-    resourceType: 'agent_wakeup',
-    resourceId: agentPageId ?? conversationId ?? 'list',
-    details: { scope: agentPageId ? 'agent' : 'conversation', count: wakeups.length },
   });
   return NextResponse.json({ wakeups });
 }
