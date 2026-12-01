@@ -58,6 +58,7 @@ import { extractMessageContent, extractToolCalls, extractToolResults, convertGlo
 import { messageRepository } from '@/lib/repositories/message-repository';
 import { turnActorDisplayName } from '@/lib/repositories/message-authors';
 import { buildAssistantPersistencePayload } from '@/lib/ai/core/persistAssistantParts';
+import { capToolPartOutputs } from '@/lib/ai/core/persisted-tool-output';
 import { planAnsweredMessagePrompts } from './answered-message-prompts';
 import {
   isSoloBuiltinCommand,
@@ -1462,7 +1463,8 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
               content: messageContent,
               toolCalls: extractedToolCalls.length > 0 ? extractedToolCalls : undefined,
               toolResults: extractedToolResults.length > 0 ? extractedToolResults : undefined,
-              uiMessage: responseMessage,
+              // Same per-result cap as toolResults (CHAT-6), so the emit matches the stored row.
+              uiMessage: capToolPartOutputs(responseMessage),
               status: aborted ? 'interrupted' : 'complete',
             });
             assistantMessagePersisted = true;
