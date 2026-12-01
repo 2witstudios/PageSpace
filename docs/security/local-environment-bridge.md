@@ -289,9 +289,10 @@ flag is on, any later change to the hello bytes needs a version field and a migr
   a frame cannot be injected, dropped, reordered, replayed, moved to another session, or
   turned from output into an exit. A low-order (all-zero) agreement yields no keys. The
   ephemeral private keys never leave the process that minted them and the channel keys never
-  travel. Opening a terminal is always an **ask** — `approvalSubjects` is null for
+  travel. Opening a terminal is an **ask** in `ask` mode — `approvalSubjects` is null for
   `pty_open`, so no durable approval covers one — unless the owner writes `pty_open` into
-  machine `ops`, which `env connect` / `env policy` warn about (`pty_preapproved`).
+  machine `ops`, which `env connect` / `env policy` warn about (`pty_preapproved`). In
+  `allowlist` mode there is no prompt: a terminal opens only when `pty_open` is in `ops`.
   Confidentiality of the stream is TLS's, as for every frame.
 - **[D-3] A local machine is a substrate of an environment**, created in the ordinary
   environment-creation flow; the dialog is the only place the enrollment code is shown.

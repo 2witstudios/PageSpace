@@ -629,8 +629,9 @@ run commands as you.
   as you on this machine, subject to `mode` and `ops`.
 - `ops` — any of `exec`, `fs_read`, `fs_write`, `pty_open`. These are operation kinds, not
   programs: `exec` covers every command, and there is no per-executable allowlist. `pty_open` in
-  `ops` opens terminals **without asking** — `env connect` and `env policy` warn when it is there;
-  leave it out to approve each terminal.
+  `ops` opens terminals **without asking** — `env connect` and `env policy` warn when it is there.
+  To approve each terminal, use `"mode": "ask"` and leave `pty_open` out of `ops` (in `allowlist`
+  mode, leaving it out refuses every terminal instead).
 - `roots` — absolute directories every working directory and every file path must resolve inside
   (symlinks are resolved; `..` is refused). Roots confine the paths an agent can *name*. They do
   not confine a command once it is running: an approved `exec` with its cwd inside a root still

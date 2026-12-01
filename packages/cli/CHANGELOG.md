@@ -10,8 +10,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   environment now opens a real terminal here: your login shell (`$SHELL -l`; `%ComSpec%` on Windows)
   in your policy's first root, running as you.
   - **You approve every terminal** — in PageSpace (with your passkey) or at the `env connect`
-    prompt — unless you add `pty_open` to `"ops"` in `~/.pagespace/env-policy.json`. `env connect`
-    and `env policy` warn when it is there. A terminal can never be remembered as "always allow".
+    prompt — when your policy's `"mode"` is `"ask"`, unless you add `pty_open` to `"ops"` in
+    `~/.pagespace/env-policy.json`. `env connect` and `env policy` warn when it is there. In
+    `"allowlist"` mode a terminal opens only when `pty_open` is in `"ops"`, without asking. A
+    terminal can never be remembered as "always allow".
   - **Keystrokes and output are authenticated per terminal.** Opening one exchanges fresh keys
     with PageSpace, signed by this machine's key; every keystroke, resize and byte of output after
     that carries a code only the two ends of that terminal can produce, in strict order. A forged,

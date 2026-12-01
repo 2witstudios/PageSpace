@@ -55,7 +55,7 @@ export const SERVER_POLICY_TOGGLES: ReadonlyArray<{ op: (typeof SERVER_POLICY_OP
   { op: 'fs_read', label: 'Read files', hint: 'PageSpace may ask the machine to read files inside its allowed roots.' },
   { op: 'fs_write', label: 'Write files', hint: 'PageSpace may ask the machine to write files inside its allowed roots.' },
   { op: 'exec', label: 'Run commands', hint: 'PageSpace may ask the machine to run commands. Every command still needs your click in the chat; it runs as you.' },
-  { op: 'pty_open', label: 'Terminal', hint: 'PageSpace may ask to open an interactive terminal on the machine. Every terminal needs your click; it runs as you.' },
+  { op: 'pty_open', label: 'Terminal', hint: 'PageSpace may ask to open an interactive terminal on the machine. Each terminal needs your click unless your machine policy pre-approves pty_open; it runs as you.' },
 ];
 
 const OP_LABEL: Record<GrantOp, string> = { exec: 'Run commands', fs_read: 'Read files', fs_write: 'Write files', pty_open: 'Terminal' };

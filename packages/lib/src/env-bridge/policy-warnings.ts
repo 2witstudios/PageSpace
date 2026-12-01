@@ -40,7 +40,8 @@ export interface PolicyWarning {
 }
 
 export const EXEC_ALLOWLISTED_WARNING = 'exec is allowlisted: commands run on this machine without a click — remove exec from ops to restore the approval prompt';
-export const PTY_PREAPPROVED_WARNING = 'pty_open is in ops: PageSpace can open an interactive terminal on this machine without a click — remove pty_open from ops to restore the approval prompt';
+/** Both steps, because in `allowlist` mode removing pty_open alone does not bring the prompt back: it denies every terminal. */
+export const PTY_PREAPPROVED_WARNING = 'pty_open is in ops: PageSpace can open an interactive terminal on this machine without a click — to approve each terminal instead, set mode to "ask" and remove pty_open from ops';
 
 /** The policy fields these warnings are decided from. */
 export type PolicyWarningInput = Pick<MachinePolicy, 'mode' | 'ops' | 'principals' | 'roots'>;

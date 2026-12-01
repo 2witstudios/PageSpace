@@ -92,6 +92,8 @@ describe('A6: root_is_home — enrolling from $HOME scopes an agent to .ssh and 
       expect(warnings.map((w) => w.code)).toEqual(['pty_preapproved']);
       expect(warnings[0]!.message).toMatch(/without a click/);
       expect(warnings[0]!.message).toMatch(/remove pty_open from ops/);
+      // In allowlist mode removing it alone denies terminals rather than asking: the way back names ask mode too.
+      expect(warnings[0]!.message).toMatch(/set mode to "ask"/);
     }
   });
 });
