@@ -622,3 +622,75 @@ describe('IMG-10.10: provisioning brings an existing user to one full-reach Imag
     expect(trashLogs).toHaveLength(RETIRED_BUILTIN_AGENT_KEYS.length);
   });
 });
+
+describe('SLP-3.6: an existing Imago gains the wakeup and agent-message tools once (real Postgres)', () => {
+  const ADDED = ['schedule_wakeup', 'watch', 'list_wakeups', 'cancel_wakeup', 'notify_user'];
+  const imago = () => BUILTIN_AGENTS.find((agent) => agent.key === 'imago')!;
+
+  /** An Imago page as provisioned before SLP-1/SLP-2: its stored allowlist predates the tools, and its pointer is at version 0. */
+  async function preToolsImago() {
+    const { user, home } = await userWithHome();
+    const first = await provisionImagoAgents(user.id);
+    const pageId = first.agents.imago;
+    const oldAllowlist = imago().enabledTools.filter((tool) => !ADDED.includes(tool));
+    await db.update(pages).set({ enabledTools: oldAllowlist }).where(eq(pages.id, pageId));
+    await db.update(userBuiltinAgents).set({ toolsVersion: 0 }).where(eq(userBuiltinAgents.userId, user.id));
+    return { user, home, pageId, oldAllowlist };
+  }
+
+  async function toolsOf(pageId: string): Promise<string[]> {
+    const [page] = await db.select({ enabledTools: pages.enabledTools }).from(pages).where(eq(pages.id, pageId));
+    return page.enabledTools as string[];
+  }
+
+  it('a new Imago page is created with every tool at the latest tool version', async () => {
+    if (!dbAvailable) return;
+    const { user } = await userWithHome();
+    const result = await provisionImagoAgents(user.id);
+    expect(await toolsOf(result.agents.imago)).toEqual(expect.arrayContaining(ADDED));
+    const [pointer] = await pointersFor(user.id);
+    expect(pointer.toolsVersion).toBe(1);
+    expect(result.toolsReconciledPageIds).toEqual([]);
+  });
+
+  it('sign-in appends the missing tools to the owner\'s allowlist, keeping their tools and order, and logs the change', async () => {
+    if (!dbAvailable) return;
+    const { user, pageId, oldAllowlist } = await preToolsImago();
+    // The owner's own customisation: a tool removed and one re-ordered to the front.
+    const owned = ['read_page', ...oldAllowlist.filter((tool) => tool !== 'read_page' && tool !== 'create_task')];
+    await db.update(pages).set({ enabledTools: owned }).where(eq(pages.id, pageId));
+
+    const result = await provisionHomeDriveIfNeeded(user.id).then(() => provisionImagoAgents(user.id));
+    // provisionHomeDriveIfNeeded already reconciled; the second call finds nothing to do.
+    expect(result.toolsReconciledPageIds).toEqual([]);
+    expect(await toolsOf(pageId)).toEqual([...owned, ...ADDED]);
+    expect(await toolsOf(pageId)).not.toContain('create_task');
+    const [pointer] = await pointersFor(user.id);
+    expect(pointer.toolsVersion).toBe(1);
+    const updates = await db.select().from(activityLogs).where(and(eq(activityLogs.pageId, pageId), eq(activityLogs.operation, 'update')));
+    expect(updates.some((entry) => (entry.updatedFields as string[] | null)?.includes('enabledTools'))).toBe(true);
+  });
+
+  it('a tool the owner removes after the reconcile stays removed on every later sign-in', async () => {
+    if (!dbAvailable) return;
+    const { user, pageId } = await preToolsImago();
+    await provisionImagoAgents(user.id);
+    const withoutWatch = (await toolsOf(pageId)).filter((tool) => tool !== 'watch');
+    await db.update(pages).set({ enabledTools: withoutWatch }).where(eq(pages.id, pageId));
+
+    const again = await provisionImagoAgents(user.id);
+    expect(again.toolsReconciledPageIds).toEqual([]);
+    expect(await toolsOf(pageId)).toEqual(withoutWatch);
+  });
+
+  it('an unrestricted Imago (no stored allowlist) is stamped and left unrestricted', async () => {
+    if (!dbAvailable) return;
+    const { user, pageId } = await preToolsImago();
+    await db.update(pages).set({ enabledTools: null }).where(eq(pages.id, pageId));
+    const result = await provisionImagoAgents(user.id);
+    expect(result.toolsReconciledPageIds).toEqual([]);
+    const [page] = await db.select({ enabledTools: pages.enabledTools }).from(pages).where(eq(pages.id, pageId));
+    expect(page.enabledTools).toBeNull();
+    expect((await pointersFor(user.id))[0].toolsVersion).toBe(1);
+  });
+});
