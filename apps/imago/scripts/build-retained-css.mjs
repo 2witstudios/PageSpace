@@ -18,13 +18,23 @@ let css = await readFile(classicSource, 'utf8');
 css = css.replace('../styles/tiptap.css', '../retained/styles/tiptap.css');
 // Explicit scan of retained features, not the classic application shell.
 css = css.replace('@import "tailwindcss";', '@import "tailwindcss" source(none);');
-css += '\n@plugin "../../node_modules/@tailwindcss/typography";\n';
-css += `\n@source "${path.join(appRoot, 'src/retained')}";\n@source "${path.join(appRoot, 'src/retained-adapters')}";\n`;
+// No @tailwindcss/typography: classic never loads it, so its `prose` classes are inert there and
+// retained markdown (a channel's <pre>, inline code, bullets) must look as it does in classic.
+// @source paths relative to the stylesheet itself, so the committed source CSS names no machine's
+// checkout: Tailwind and the lint's better-tailwindcss both resolve them against this file.
+const fromSource = (dir) => path.relative(path.dirname(source), path.join(appRoot, dir)).split(path.sep).join('/') || '.';
+css += `\n@source "${fromSource('src/retained')}";\n@source "${fromSource('src/retained-adapters')}";\n`;
 // Tests are not the product: a class named only in a test (`m-500` from a fixture id) must not
 // ship in the stylesheet.
 for (const dir of ['src/retained', 'src/retained-adapters']) {
-  css += `@source not "${path.join(appRoot, dir)}/**/__tests__/**";\n@source not "${path.join(appRoot, dir)}/**/*.test.*";\n`;
+  css += `@source not "${fromSource(dir)}/**/__tests__/**";\n@source not "${fromSource(dir)}/**/*.test.*";\n`;
 }
+css += `
+/* Inside Imago's phone frame (data-tier="phone"), as imago's own \`phone:\` variant: a retained
+   surface restyles itself for the phone (the floating composer, Send, the viewer's bubbles), with
+   the phone palette's shadows as variables (src/app/theme/phone.css). */
+@custom-variant phone (&:where([data-tier="phone"] *));
+`;
 css += `
 @theme inline { --color-destructive-foreground: #fff; }
 /* Imago C v3 palette (IMC-1.2): the same names imago's own utilities use, so a
@@ -49,14 +59,14 @@ css += `
 .find-highlight-current { background-color: #fbbf24; }
 .prose-xs { font-size: .75rem; }
 /* The chat's reading size, from imago's own scale (text-chat, text-2xs), so the chat reads larger
-   than the sidebar and scales with the text-size setting. The prose override is unlayered so it
-   wins over .prose's own 1rem; prose children are em-relative and follow it. */
+   than the sidebar and scales with the text-size setting. Unlayered, so it wins over any
+   utility font size; em-relative children follow it. */
 @theme { --text-2xs: ${imagoToken('text-2xs')}; --text-chat: ${imagoToken('text-chat')}; }
 .prose-chat { font-size: var(--text-chat); }
 /* A chat bubble's words, snug: a one-line message is one line of text-chat inside the bubble's
-   padding. Streamdown puts its blocks in a wrapper of its own (div.space-y-4), out of reach of
-   .prose's own first/last-child rules, so a bubble's first block kept prose's top margin and its
-   last block the bottom one. Unlayered, so this wins over .prose, space-y-4 and each block's my-*. */
+   padding. Streamdown puts its blocks in a wrapper of its own (div.space-y-4), so a bubble's first
+   block kept its top margin and its last block the bottom one. Unlayered, so this wins over
+   space-y-4 and each block's my-*. */
 .chat-bubble-prose { line-height: 1.5; }
 .chat-bubble-prose :is(p, ul, ol, blockquote, pre, table, h1, h2, h3, h4, h5, h6, hr, figure) { margin-block: 0.5em; }
 .chat-bubble-prose :is(p, ul, ol, blockquote, pre, table, h1, h2, h3, h4, h5, h6, hr, figure):first-child { margin-top: 0; }

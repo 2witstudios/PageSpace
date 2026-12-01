@@ -27,10 +27,12 @@
  * out of. For the Global Assistant it is empty and the output is what that
  * turn assembled before this module existed.
  */
+import { hasUsableLoginAccount } from '@/lib/agent-accounts/login-account-availability';
 import type { ToolSet } from 'ai';
 import { pageSpaceTools } from '@/lib/ai/core/ai-tools';
 import {
   filterToolsForAgentAccounts,
+  filterToolsForLoginAccounts,
   filterToolsForImageGen,
   filterToolsForMcpScope,
   filterToolsForReadOnly,
@@ -53,6 +55,7 @@ import type { LocationContext } from '@/lib/ai/shared/chat-types';
 import type { TurnTimer } from '@/lib/ai/core/turn-timing';
 import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
 import { getUserDriveAccess } from '@pagespace/lib/permissions/permissions';
+import { drivePolicyOrgId } from '@pagespace/lib/permissions/actor-authentication';
 import { db } from '@pagespace/db/db';
 import { eq } from '@pagespace/db/operators';
 import { drives } from '@pagespace/db/schema/core';
@@ -103,7 +106,7 @@ export async function selectAssistantTools(input: AssistantToolSelectionInput): 
   // chat-session family) are stripped for a tier-ineligible payer BEFORE
   // anything reads this set — including integration resolution, whose
   // sandbox-git-overlap suppression keys on these tool NAMES.
-  const allTools = filterToolsForImageGen(
+  const filtered = filterToolsForImageGen(
     filterToolsForWebSearch(
       filterToolsForReadOnly(
         filterToolsForAgentAccounts(
@@ -118,6 +121,8 @@ export async function selectAssistantTools(input: AssistantToolSelectionInput): 
     ),
     shouldExposeImageGen({ imageGenEnabled: input.imageGen, isAdmin: input.isAdmin, hasToolDef: true }),
   ) as ToolSet;
+  // browser_login only when this person has a website login of their own (slice 4); asked only when it survived.
+  const allTools = 'browser_login' in filtered ? (filterToolsForLoginAccounts(filtered, await hasUsableLoginAccount({ actor: input.actor, owner: { kind: 'user' } })) as ToolSet) : filtered;
 
   // Core tools (plus the always-upfront runtime toggles) go to the model with
   // full schemas; everything else is reachable only via execute_tool.
@@ -152,6 +157,11 @@ export interface AssistantContextInput {
   allowedDriveIds: readonly string[];
   /** Imago only: the drives its user keeps it out of. */
   excludedDriveIds?: ReadonlySet<string>;
+  /**
+   * BYOK (ADR 0009 I6): whose key the turn runs on. On the person's own OpenRouter key no org's content enters the
+   * context: no org drive in view, summary or agent list, and no memory distilled from an org's conversations.
+   */
+  modelKeySource?: 'managed' | 'user_key';
   timer?: TurnTimer;
 }
 
@@ -178,9 +188,10 @@ export async function buildAssistantContext(input: AssistantContextInput): Promi
     ? null
     : input.location;
   const excludedDriveIds = input.excludedDriveIds ?? NO_EXCLUSIONS;
+  const ownKey = input.modelKeySource === 'user_key';
 
   const [personalization, userTimezone] = await Promise.all([
-    getUserPersonalization(actor),
+    getUserPersonalization(actor, { modelKeySource: input.modelKeySource }),
     getUserTimezone(actor.userId),
   ]);
   timer?.mark('personalization');
@@ -194,9 +205,13 @@ export async function buildAssistantContext(input: AssistantContextInput): Promi
 
   const viewedDriveId = location?.currentDrive?.id ?? null;
   const excludedInView = viewedDriveId !== null && excludedDriveIds.has(viewedDriveId);
+  // BYOK (ADR 0009 I6): on the person's own key an org's drive in view is out of reach like an excluded one.
+  const orgInViewOnOwnKey = !excludedInView && viewedDriveId !== null && ownKey && (await drivePolicyOrgId(viewedDriveId)) !== null;
   // The drive in view as the assistant may use it: none when it is kept out.
-  const driveInView = excludedInView ? null : viewedDriveId;
-  const agentAccess: LocationAgentAccess | undefined = excludedInView ? { kind: 'excluded' } : undefined;
+  const driveInView = excludedInView || orgInViewOnOwnKey ? null : viewedDriveId;
+  const agentAccess: LocationAgentAccess | undefined = excludedInView
+    ? { kind: 'excluded' }
+    : orgInViewOnOwnKey ? { kind: 'org_on_own_key' } : undefined;
 
   const locationPrompt = buildLocationTurnPrompt(location ? {
     currentPage: location.currentPage,
@@ -232,6 +247,7 @@ export async function buildAssistantContext(input: AssistantContextInput): Promi
     canDelegate: !readOnly,
     allowedDriveIds,
     ...(excludedDriveIds.size > 0 && { excludedDriveIds }),
+    ...(ownKey && { withoutOrgDrives: true }),
   });
   timer?.mark('agent_awareness_built');
 
@@ -244,7 +260,7 @@ export async function buildAssistantContext(input: AssistantContextInput): Promi
         pageTreePrompt = `\n\n## WORKSPACE STRUCTURE\n\nHere is the complete workspace structure:\n\n${treeContext}`;
       }
     } else {
-      const driveSummary = await getDriveListSummary(actor, { allowedDriveIds, ...(excludedDriveIds.size > 0 && { excludedDriveIds }) });
+      const driveSummary = await getDriveListSummary(actor, { allowedDriveIds, ...(excludedDriveIds.size > 0 && { excludedDriveIds }), ...(ownKey && { withoutOrgDrives: true }) });
       timer?.mark('drive_summary_loaded');
       if (driveSummary) {
         pageTreePrompt = `\n\n## ACCESSIBLE WORKSPACES\n\n${driveSummary}`;

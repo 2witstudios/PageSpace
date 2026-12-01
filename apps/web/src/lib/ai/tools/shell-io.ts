@@ -88,6 +88,9 @@ export interface RealtimeShellIoTransport {
 const UNREACHABLE_READ =
   'Could not reach the terminal service to read this shell, so its output is unknown — this does NOT mean it produced nothing or has stopped. Try again.';
 
+const LOCAL_OWNER_ONLY_READ = (shellId: string) =>
+  `Shell "${shellId}" runs on its owner's own computer: only they can read it. Do not retry.`;
+
 const UNREACHABLE_SEND =
   'Could not reach the terminal service, so this input was NOT delivered. Nothing was typed into the shell.';
 
@@ -170,13 +173,15 @@ export function createShellIo(transport: RealtimeShellIoTransport): {
       const response = await transport.read({
         shellIds: [shellId],
         limit: lines,
+        // WHO reads always travels: realtime withholds a local machine's terminal output from anyone but
+        // its owner ([D-6]), and decides that on this identity, cold record or not.
+        userId: actor.userId,
+        authentication: derivedCredentialEvidence(actor),
         // Reading a shell that has never run STARTS it (issue #2206) — but only
         // when there is no cold tail to serve instead (issue #2205): a cold
         // record means this shell already ran and ended, and a fresh empty PTY
         // would bury the final scrollback this read exists to return.
-        ...(cold === undefined
-          ? { start: true as const, userId: actor.userId, authentication: derivedCredentialEvidence(actor) }
-          : {}),
+        ...(cold === undefined ? { start: true as const } : {}),
       });
 
       if (!response?.success) return { ok: false, error: UNREACHABLE_READ };
@@ -188,6 +193,8 @@ export function createShellIo(transport: RealtimeShellIoTransport): {
 
       // A cold tail is history, never consulted while the PTY is live.
       if (!answer.live) return planColdShellReadAnswer({ lines, cold, reason: answer.reason });
+      // Live, but its output is not this reader's to see: say so, never as an empty scrollback.
+      if (answer.reason === 'local_owner_only') return { ok: false, error: LOCAL_OWNER_ONLY_READ(shellId) };
 
       return {
         ok: true,

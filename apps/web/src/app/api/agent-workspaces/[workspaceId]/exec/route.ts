@@ -58,6 +58,8 @@ const DENIAL_STATUS: Record<SandboxToolDenialReason, number> = {
   local_server_denied: 403,
   // The machine froze the request for its owner's click in chat.
   local_approval_required: 409,
+  // The machine refused under its own policy file; only that file changes it.
+  local_machine_denied: 403,
   credit_exhausted: 402,
   concurrency_limit: 429,
   session_runtime_exceeded: 429,

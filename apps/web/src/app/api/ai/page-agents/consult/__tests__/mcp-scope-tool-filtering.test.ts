@@ -21,6 +21,7 @@ vi.mock('@/lib/auth', () => ({
     const { canUserViewPage } = await import('@pagespace/lib/permissions/permissions');
     return canUserViewPage(credentialActor(auth.userId, null), pageId);
   }),
+  canPrincipalEditPage: vi.fn().mockResolvedValue(false),
 }));
 
 vi.mock('@pagespace/lib/permissions/permissions', () => ({
@@ -111,6 +112,12 @@ vi.mock('@pagespace/lib/monitoring/ai-monitoring', () => ({
       () => undefined,
     );
   },
+}));
+
+// BYOK (ADR 0009): whose key the call runs on — managed here.
+vi.mock('@/lib/ai/core/model-key-source', () => ({
+  resolveModelKeySource: vi.fn().mockResolvedValue({ source: 'managed' }),
+  markManagedConversation: vi.fn(async () => undefined),
 }));
 
 vi.mock('@/lib/ai/core/provider-factory', () => ({

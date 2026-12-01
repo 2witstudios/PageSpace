@@ -101,6 +101,8 @@ vi.mock('@/stores/useEditingStore', () => ({
 // `usePathname`/`useParams` are here for the real `VoiceSessionBridge` that
 // Layout mounts — it is not what this file is about, but mocking it away would
 // let a refactor delete it from Layout with nothing going red.
+// The notification deep-link child reads search params and the global chat context; neither is under test here.
+vi.mock('@/components/notifications/GlobalConversationDeepLink', () => ({ GlobalConversationDeepLink: () => null }));
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: () => {}, replace: () => {}, prefetch: () => {} }),
   usePathname: () => '/dashboard/drive-1/page-1',

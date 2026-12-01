@@ -19,6 +19,7 @@ vi.mock('@/lib/auth', () => ({
   checkMCPPageScope: vi.fn().mockResolvedValue(null),
   getAllowedDriveIds: vi.fn(() => []),
   canPrincipalViewPage: vi.fn().mockResolvedValue(true),
+  canPrincipalEditPage: vi.fn().mockResolvedValue(false),
 }));
 
 vi.mock('@pagespace/lib/logging/logger-config', () => ({
@@ -130,6 +131,12 @@ vi.mock('@pagespace/lib/monitoring/ai-monitoring', () => ({
       () => undefined,
     );
   },
+}));
+
+// BYOK (ADR 0009): whose key the call runs on — managed here.
+vi.mock('@/lib/ai/core/model-key-source', () => ({
+  resolveModelKeySource: vi.fn().mockResolvedValue({ source: 'managed' }),
+  markManagedConversation: vi.fn(async () => undefined),
 }));
 
 vi.mock('@/lib/ai/core/provider-factory', () => ({

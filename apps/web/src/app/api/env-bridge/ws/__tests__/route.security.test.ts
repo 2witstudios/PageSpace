@@ -40,7 +40,7 @@ import { LOCAL_ENV_HEARTBEAT_WINDOW_MS } from '@pagespace/lib/services/drive-env
 import { decodeFrame, encodeFrame, type Frame } from '@pagespace/lib/env-bridge/frame-codec';
 import { encodeHelloForSigning, encodeResultForSigning, machineResultBindingId, resultHashForFrame, type MachineResultFrame } from '@pagespace/lib/env-bridge/machine-signatures';
 import { parseServerSigningKeyring, type SigningKeyPrimitives } from '@pagespace/lib/env-bridge/server-signing-key';
-import { clearAllEnvConnectionsForTesting, getEnvConnection, readEnvLiveConnection, ENV_SUPERSEDED_CLOSE_CODE, ENV_SUPERSEDED_CLOSE_REASON } from '@/lib/websocket/ws-env-connections';
+import { clearAllEnvConnectionsForTesting, getEnvConnection, getEnvConnectionMetadata, readEnvLiveConnection, ENV_SUPERSEDED_CLOSE_CODE, ENV_SUPERSEDED_CLOSE_REASON } from '@/lib/websocket/ws-env-connections';
 import { getEnvBridgeClient } from '@/lib/env-bridge/bridge-client';
 import { envBridgeHash } from '@/lib/env-bridge/crypto';
 import { ENV_BRIDGE_HELLO_TIMEOUT_MS, ENV_BRIDGE_PING_INTERVAL_MS } from '@/lib/env-bridge/ws-route-config';
@@ -412,7 +412,8 @@ describe('env-bridge ws route', () => {
   describe('the signed hello', () => {
     it('given a hello signed by the pinned machine key for THIS env, should authorize: recordHello(capabilities), state connected, and the first server frame is a ping (the ack)', async () => {
       const ws = await connectAuthorized();
-      expect(store.recordHello).toHaveBeenCalledWith({ envId: ENV, capabilities: CAPS, daemonEpoch: 'ep_1', now: NOW });
+      // No platform instance id in the test process ⇒ no holder stamp (single, unnamed instance).
+      expect(store.recordHello).toHaveBeenCalledWith({ envId: ENV, capabilities: CAPS, daemonEpoch: 'ep_1', now: NOW, holderInstanceId: null });
       expect(readEnvLiveConnection(ENV)).toBe('connected');
       expect(events()).toContain('env_bridge_connection_established');
       expect(ws.sent).toHaveLength(1);
@@ -735,6 +736,33 @@ describe('env-bridge ws route', () => {
     });
   });
 
+  describe('M2 — in-band session renewal (session_renew)', () => {
+    const renew = (ws: FakeSocket, token = 'mcp_renewed') => ws.emit('message', Buffer.from(encodeFrame({ type: 'session_renew', token })));
+
+    it('given a freshly earned token for THIS env, owner and enrollment, should move the socket onto it (new session id, new expiry) and audit it', async () => {
+      const ws = await connectAuthorized();
+      const later = new Date(NOW.getTime() + 7200_000);
+      vi.mocked(sessionService.validateSession).mockResolvedValueOnce(claimsFor({ sessionId: 'sess-2', expiresAt: later }) as never);
+      renew(ws);
+      await vi.waitFor(() => expect(events()).toContain('env_bridge_session_renewed'));
+      expect(getEnvConnectionMetadata(ws)).toMatchObject({ sessionId: 'sess-2', sessionExpiresAt: later, wsToken: 'mcp_renewed' });
+      expect(ws.readyState).toBe(1);
+    });
+
+    it.each([
+      ['an invalid token', null, 'invalid_token'],
+      ['another user\'s token', claimsFor({ userId: 'someone-else' }), 'owner_mismatch'],
+      ['a token without env:bridge', claimsFor({ scopes: ['mcp:*'] }), 'insufficient_scope'],
+      ['a token bound to another env', claimsFor({ resourceId: ENV_B }), 'env_mismatch'],
+    ])('given %s, should change nothing and audit the refusal', async (_label, claims, reason) => {
+      const ws = await connectAuthorized();
+      vi.mocked(sessionService.validateSession).mockResolvedValueOnce(claims as never);
+      renew(ws);
+      await vi.waitFor(() => expect(vi.mocked(auditRequest).mock.calls.some((c) => (c[1] as { details?: { originalEvent?: string; reason?: string } }).details?.originalEvent === 'env_bridge_session_renew_refused' && (c[1] as { details?: { reason?: string } }).details?.reason === reason)).toBe(true));
+      expect(getEnvConnectionMetadata(ws)).toMatchObject({ sessionId: 'sess-1', wsToken: 'mcp_opaque_token' });
+    });
+  });
+
   describe('invariant 6 — direction and unknown frames', () => {
     it('given a server→machine frame type arriving FROM the machine (grant_exec), should drop + audit and keep the socket', async () => {
       const ws = await connectAuthorized();
@@ -743,10 +771,10 @@ describe('env-bridge ws route', () => {
       expect(ws.readyState).toBe(1);
     });
 
-    it('given a PTY frame in M1, should drop it as unsupported without crashing', async () => {
+    it('given PTY output for a terminal this instance never opened (M2), should drop + audit it and keep the socket', async () => {
       const ws = await connectAuthorized();
-      ws.emit('message', Buffer.from(encodeFrame({ type: 'pty_data', sessionId: 's', seq: 0, dataB64: '' })));
-      expect(vi.mocked(auditRequest).mock.calls.some((c) => (c[1] as { details?: { reason?: string } }).details?.reason === 'unsupported_in_m1')).toBe(true);
+      ws.emit('message', Buffer.from(encodeFrame({ type: 'pty_data', sessionId: 's', seq: 0, dataB64: '', mac: 'AAAA' })));
+      await vi.waitFor(() => expect(events()).toContain('env_bridge_pty_frame_dropped'));
       expect(ws.readyState).toBe(1);
     });
   });

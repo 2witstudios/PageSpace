@@ -3,6 +3,7 @@
 @import './theme/components.css';
 @import './theme/frame.css';
 @import './theme/v3.css';
+@import './theme/phone.css';
 @source not '../retained';
 
 /* Tests hold deliberately bad class strings (lint probes, negative

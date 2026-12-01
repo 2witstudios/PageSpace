@@ -82,6 +82,23 @@ export const agentDispatchPayloadSchema = z.object({
     authenticatedAtMs: z.number().int().nonnegative(),
     assurance: z.enum(['single_factor', 'user_verified_passkey']),
   }).nullable(),
+  /**
+   * BYOK (ADR 0009): whose key the DISPATCHING model run is on. The worker's turn keeps it: on PageSpace's key it
+   * stays there (the message may carry an org's content); on the person's own key it must run there too, or it is
+   * refused (its answer would carry content back). Absent from an older signer: the turn decides on its own.
+   */
+  callerKeySource: z.enum(['managed', 'user_key']).optional(),
+  /**
+   * Set when the turn is an agent's own SCHEDULED WAKEUP (SLP-1), not a person or a worker verb. The receiver saves
+   * the user message with `source: 'wakeup'` and appends these `data-*` parts (the transcript's "Scheduled wakeup"
+   * label data; the model never sees data parts). Signed like the rest, so only this app can label a turn scheduled.
+   */
+  wakeup: z.object({
+    dataParts: z.array(z.object({
+      type: z.string().regex(/^data-[a-z-]+$/),
+      data: z.record(z.string(), z.unknown()),
+    })).max(4),
+  }).optional(),
 });
 
 export type AgentDispatchPayload = z.infer<typeof agentDispatchPayloadSchema>;

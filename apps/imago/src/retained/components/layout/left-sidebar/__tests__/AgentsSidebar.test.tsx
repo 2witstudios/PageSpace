@@ -57,7 +57,7 @@ interface PageAgentsResult {
     driveId: string;
     driveName: string;
     agentCount: number;
-    agents: { id: string; title: string | null; driveId: string }[];
+    agents: { id: string; title: string | null; driveId: string; sandboxEnabled?: boolean }[];
     /** The deployment's `LOCAL_ENVS_ENABLED`, ridden per drive the way `sandboxEligible` is. Absent = off. */
     localEnvsEnabled?: boolean;
   }[];
@@ -77,7 +77,7 @@ const defaultPageAgents = (driveId?: string, options?: { enabled?: boolean }): P
           driveId: 'drive-1',
           driveName: 'Alpha',
           agentCount: 1,
-          agents: [{ id: 'agent-1', title: 'Researcher', driveId: 'drive-1' }],
+          agents: [{ id: 'agent-1', title: 'Researcher', driveId: 'drive-1', sandboxEnabled: true }],
         },
       ]
     : [],
@@ -976,7 +976,6 @@ describe('AgentsSidebar', () => {
       await waitFor(() => expect(mockPost).toHaveBeenCalledTimes(1));
       expect(mockPost).toHaveBeenCalledWith('/api/agent-workspaces', {
         driveId: 'drive-1',
-        envId: null,
         agentPageId: 'agent-1',
         name: '',
       });
@@ -1005,7 +1004,6 @@ describe('AgentsSidebar', () => {
       // Drive-scoped, not the global assistant group: driveId stays 'drive-1'.
       expect(mockPost).toHaveBeenCalledWith('/api/agent-workspaces', {
         driveId: 'drive-1',
-        envId: null,
         agentPageId: null,
         name: '',
       });
@@ -1502,7 +1500,6 @@ describe('AgentsSidebar', () => {
       await waitFor(() =>
         expect(mockPost).toHaveBeenCalledWith('/api/agent-workspaces', {
           driveId: null,
-          envId: null,
           agentPageId: null,
           name: 'my assistant session',
         }),
@@ -1624,7 +1621,6 @@ describe('AgentsSidebar', () => {
       await waitFor(() =>
         expect(mockPost).toHaveBeenCalledWith('/api/agent-workspaces', {
           driveId: 'drive-1',
-          envId: null,
           agentPageId: 'agent-1',
           name: 'my session',
         }),
@@ -1654,7 +1650,6 @@ describe('AgentsSidebar', () => {
       await waitFor(() =>
         expect(mockPost).toHaveBeenCalledWith('/api/agent-workspaces', {
           driveId: null,
-          envId: null,
           agentPageId: null,
           name: '',
         }),
@@ -2683,7 +2678,7 @@ describe('AgentsSidebar', () => {
     });
     const CODE = 'ABCDEFGHJKMNPQRSTVWX';
     const expiresAt = () => new Date(Date.now() + 10 * 60 * 1000).toISOString();
-    const localEnv = { id: 'env-mac', name: 'mac', driveId: 'drive-1', substrate: 'local' as const, status: 'disconnected' as const, label: 'jono-macstudio', enrolled: false };
+    const localEnv = { id: 'env-mac', name: 'mac', driveId: 'drive-1', substrate: 'local' as const, status: 'disconnected' as const, label: 'jono-macstudio', enrolled: false, serverPolicy: { ops: ['fs_read', 'fs_write'], checkpoint: false } };
     const enableLocalEnvs = () =>
       mockUsePageAgents.mockImplementation((driveId?: string, options?: { enabled?: boolean }) => {
         const base = defaultPageAgents(driveId, options);
@@ -2705,6 +2700,48 @@ describe('AgentsSidebar', () => {
       expect(screen.queryByLabelText('Machine label')).toBeNull();
     });
 
+    test('until the agents listing answers, "New environment" is not offered — so the create form can never open as a bare name and then grow the substrate choice', async () => {
+      const user = userEvent.setup();
+      // The listing has not answered yet: no drive entry carries the flag.
+      mockUsePageAgents.mockImplementation((driveId?: string, options?: { enabled?: boolean }) => ({
+        ...defaultPageAgents(driveId, options),
+        agentsByDrive: [],
+        isLoading: true,
+      }));
+      respondWithSessions([], []);
+      const { rerender } = renderSidebar();
+
+      await user.click(await screen.findByLabelText('New session'));
+      expect(await screen.findByText('Global Assistant')).toBeDefined();
+      expect(screen.queryByText('New environment')).toBeNull();
+
+      // It answers, with local envs on: the entry appears, and the form it opens
+      // has its final shape on the very first render.
+      enableLocalEnvs();
+      rerender(
+        <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+          <AgentsSidebar />
+        </SWRConfig>,
+      );
+      await user.click(await screen.findByText('New environment'));
+      expect(screen.getByLabelText('Environment name')).toBeDefined();
+      expect((screen.getByLabelText('Cloud sandbox') as HTMLInputElement).checked).toBe(true);
+      expect(screen.getByLabelText('This computer')).toBeDefined();
+    });
+
+    test('the flag is deployment-wide: a drive the cached listing predates still offers "This computer"', async () => {
+      const user = userEvent.setup();
+      // The listing knows another drive only; drive-1 is newer than it.
+      mockUsePageAgents.mockImplementation((driveId?: string, options?: { enabled?: boolean }) => ({
+        ...defaultPageAgents(driveId, options),
+        agentsByDrive: [{ driveId: 'drive-other', driveName: 'Other', agentCount: 0, agents: [], localEnvsEnabled: true }],
+      }));
+      respondWithSessions([], []);
+      renderSidebar();
+      await openCreateStep(user);
+      expect(screen.getByLabelText('This computer')).toBeDefined();
+    });
+
     test('with the flag on, leaving the default (cloud) selected posts the byte-identical body the cloud path always sent', async () => {
       const user = userEvent.setup();
       enableLocalEnvs();
@@ -2722,7 +2759,7 @@ describe('AgentsSidebar', () => {
       expect(screen.queryByText(/enrol/i)).toBeNull();
     });
 
-    test('choosing "This computer" asks for a machine label and posts substrate local with it', async () => {
+    test('choosing "This computer" asks for ONE name and posts substrate local with that name as the machine label too', async () => {
       const user = userEvent.setup();
       enableLocalEnvs();
       respondWithSessions([], []);
@@ -2731,10 +2768,94 @@ describe('AgentsSidebar', () => {
       await openCreateStep(user);
       await user.click(screen.getByLabelText('This computer'));
       await user.type(screen.getByLabelText('Environment name'), 'mac');
-      await user.type(await screen.findByLabelText('Machine label'), 'jono-macstudio');
       await user.click(screen.getByRole('button', { name: 'Create environment' }));
       await waitFor(() =>
-        expect(mockPost).toHaveBeenCalledWith('/api/drives/drive-1/envs', { name: 'mac', substrate: 'local', label: 'jono-macstudio' }),
+        expect(mockPost).toHaveBeenCalledWith('/api/drives/drive-1/envs', {
+          name: 'mac',
+          substrate: 'local',
+          label: 'mac',
+          // The dialog's default: files in, commands OUT. The server writes exactly this.
+          serverPolicy: { ops: ['fs_read', 'fs_write'], checkpoint: false },
+        }),
+      );
+    });
+
+    test('"This computer" preselects reading and writing files, keeps "Run commands" OFF behind its own toggle with the boundary copy, and never offers a terminal or a checkpoint', async () => {
+      const user = userEvent.setup();
+      enableLocalEnvs();
+      respondWithSessions([], []);
+      renderSidebar();
+      await openCreateStep(user);
+      // Nothing policy-shaped is on screen for a cloud sandbox.
+      expect(screen.queryByLabelText('Run commands')).toBeNull();
+      await user.click(screen.getByLabelText('This computer'));
+      expect((await screen.findByLabelText('Read files')) as HTMLInputElement).toBeChecked();
+      expect(screen.getByLabelText('Write files') as HTMLInputElement).toBeChecked();
+      const exec = screen.getByLabelText('Run commands') as HTMLInputElement;
+      expect(exec).not.toBeChecked();
+      // The README's words for what exec means, beside the toggle that turns it on.
+      expect(screen.getByText(/runs as you/i)).toBeDefined();
+      expect(screen.getByText(/no sandbox/i)).toBeDefined();
+      // Not offered at all: a terminal, a checkpoint.
+      expect(screen.queryByLabelText(/terminal/i)).toBeNull();
+      expect(screen.queryByLabelText(/checkpoint/i)).toBeNull();
+    });
+
+    test('every policy toggle resets to the safe default when a create step OPENS: enable Run commands, cancel, reopen ⇒ off (Codex P1)', async () => {
+      const user = userEvent.setup();
+      enableLocalEnvs();
+      respondWithSessions([], []);
+      renderSidebar();
+      await openCreateStep(user);
+      await user.click(screen.getByLabelText('This computer'));
+      await user.click(await screen.findByLabelText('Run commands'));
+      await user.click(screen.getByLabelText('Write files'));
+      expect(screen.getByLabelText('Run commands') as HTMLInputElement).toBeChecked();
+      await user.click(screen.getByRole('button', { name: 'Cancel' }));
+      await user.click(await screen.findByText('New environment'));
+      await user.click(await screen.findByLabelText('This computer'));
+      expect((await screen.findByLabelText('Run commands')) as HTMLInputElement).not.toBeChecked();
+      expect(screen.getByLabelText('Write files') as HTMLInputElement).toBeChecked();
+      expect(screen.getByLabelText('Read files') as HTMLInputElement).toBeChecked();
+    });
+
+    test('enable Run commands, create, then open another create step ⇒ commands are off again', async () => {
+      const user = userEvent.setup();
+      enableLocalEnvs();
+      respondWithSessions([], []);
+      mockPost.mockResolvedValue({ env: localEnv, enrollment: { enrollmentId: 'enr_1', code: CODE, expiresAt: expiresAt() } });
+      renderSidebar();
+      await openCreateStep(user);
+      await user.click(screen.getByLabelText('This computer'));
+      await user.type(screen.getByLabelText('Environment name'), 'mac');
+      await user.click(screen.getByLabelText('Run commands'));
+      await user.click(screen.getByRole('button', { name: 'Create environment' }));
+      await waitFor(() => expect(mockPost).toHaveBeenCalledWith('/api/drives/drive-1/envs', expect.objectContaining({ serverPolicy: { ops: ['fs_read', 'fs_write', 'exec'], checkpoint: false } })));
+      await user.click(await screen.findByRole('button', { name: 'Done' }));
+      await user.click(await screen.findByText('New environment'));
+      await user.click(await screen.findByLabelText('This computer'));
+      expect((await screen.findByLabelText('Run commands')) as HTMLInputElement).not.toBeChecked();
+    });
+
+    test('turning "Run commands" on posts exec in the serverPolicy; turning "Write files" off leaves it out', async () => {
+      const user = userEvent.setup();
+      enableLocalEnvs();
+      respondWithSessions([], []);
+      mockPost.mockResolvedValue({ env: localEnv, enrollment: { enrollmentId: 'enr_1', code: CODE, expiresAt: expiresAt() } });
+      renderSidebar();
+      await openCreateStep(user);
+      await user.click(screen.getByLabelText('This computer'));
+      await user.type(screen.getByLabelText('Environment name'), 'mac');
+      await user.click(screen.getByLabelText('Run commands'));
+      await user.click(screen.getByLabelText('Write files'));
+      await user.click(screen.getByRole('button', { name: 'Create environment' }));
+      await waitFor(() =>
+        expect(mockPost).toHaveBeenCalledWith('/api/drives/drive-1/envs', {
+          name: 'mac',
+          substrate: 'local',
+          label: 'mac',
+          serverPolicy: { ops: ['fs_read', 'exec'], checkpoint: false },
+        }),
       );
     });
 
@@ -2747,7 +2868,6 @@ describe('AgentsSidebar', () => {
       await openCreateStep(user);
       await user.click(screen.getByLabelText('This computer'));
       await user.type(screen.getByLabelText('Environment name'), 'mac');
-      await user.type(await screen.findByLabelText('Machine label'), 'jono-macstudio');
       await user.click(screen.getByRole('button', { name: 'Create environment' }));
 
       // The code, exactly once on screen, in its own element.
@@ -2781,7 +2901,6 @@ describe('AgentsSidebar', () => {
       await openCreateStep(user);
       await user.click(screen.getByLabelText('This computer'));
       await user.type(screen.getByLabelText('Environment name'), 'mac');
-      await user.type(await screen.findByLabelText('Machine label'), 'jono-macstudio');
       await user.click(screen.getByRole('button', { name: 'Create environment' }));
       await user.click(await screen.findByRole('button', { name: 'Copy code' }));
       expect(await navigator.clipboard.readText()).toBe(CODE);
@@ -2808,7 +2927,6 @@ describe('AgentsSidebar', () => {
       await user.click(await screen.findByText('New environment…'));
       await user.click(await screen.findByLabelText('This computer'));
       await user.type(screen.getByLabelText('Environment name'), 'mac');
-      await user.type(await screen.findByLabelText('Machine label'), 'jono-macstudio');
       await user.click(screen.getByRole('button', { name: 'Create environment' }));
       await user.click(await screen.findByRole('button', { name: 'Done' }));
       // The env step again — NOT the name step with the new env preselected.
@@ -2828,7 +2946,6 @@ describe('AgentsSidebar', () => {
       await openCreateStep(user);
       await user.click(screen.getByLabelText('This computer'));
       await user.type(screen.getByLabelText('Environment name'), 'mac');
-      await user.type(await screen.findByLabelText('Machine label'), 'jono-macstudio');
       await user.click(screen.getByRole('button', { name: 'Create environment' }));
       await user.keyboard('{Escape}');
       expect(screen.queryByLabelText('Environment name')).toBeNull();
@@ -2839,6 +2956,81 @@ describe('AgentsSidebar', () => {
       expect((await screen.findByTestId('enrollment-code')).textContent).toBe(CODE);
       await user.click(screen.getByRole('button', { name: 'Done' }));
       expect(screen.queryByTestId('enrollment-code')).toBeNull();
+    });
+
+    test('a late code shown over a NEWER create form hands that form back exactly as it was when dismissed (Codex on #3058)', async () => {
+      const user = userEvent.setup();
+      enableLocalEnvs();
+      respondWithSessions([], []);
+      let resolveFirst: ((value: unknown) => void) | undefined;
+      mockPost
+        .mockImplementationOnce(() => new Promise((resolve) => { resolveFirst = resolve; }))
+        // The newer form's own create: still in flight when the old code lands.
+        .mockImplementationOnce(() => new Promise(() => {}));
+      renderSidebar();
+
+      // First create: submitted, then abandoned.
+      await openCreateStep(user);
+      await user.click(screen.getByLabelText('This computer'));
+      await user.type(screen.getByLabelText('Environment name'), 'mac');
+      await user.click(screen.getByRole('button', { name: 'Create environment' }));
+      await user.keyboard('{Escape}');
+
+      // A newer create, half-filled and submitted.
+      await openCreateStep(user);
+      await user.click(screen.getByLabelText('This computer'));
+      await user.click(screen.getByLabelText('Run commands'));
+      await user.type(screen.getByLabelText('Environment name'), 'studio');
+      await user.click(screen.getByRole('button', { name: 'Create environment' }));
+      expect(screen.getByRole('button', { name: 'Creating…' })).toBeDisabled();
+
+      // The FIRST create lands now: its code pre-empts the newer form.
+      await act(async () => {
+        resolveFirst?.({ env: localEnv, enrollment: { enrollmentId: 'enr_1', code: CODE, expiresAt: expiresAt() } });
+      });
+      expect((await screen.findByTestId('enrollment-code')).textContent).toBe(CODE);
+      await user.click(screen.getByRole('button', { name: 'Done' }));
+
+      // The newer form is back as it was: its text, its choices, and its
+      // request still in flight — not a blank form with Create re-enabled.
+      expect((screen.getByLabelText('Environment name') as HTMLInputElement).value).toBe('studio');
+      expect((screen.getByLabelText('This computer') as HTMLInputElement).checked).toBe(true);
+      expect((screen.getByLabelText('Run commands') as HTMLInputElement).checked).toBe(true);
+      expect(screen.getByRole('button', { name: 'Creating…' })).toBeDisabled();
+      expect(mockPost).toHaveBeenCalledTimes(2);
+    });
+
+    test('a late code shown over the session-name step hands back the name being typed when dismissed (Codex on #3058)', async () => {
+      const user = userEvent.setup();
+      enableLocalEnvs();
+      respondWithSessions([], [{ id: 'env-1', name: 'staging', status: 'running' }]);
+      let resolveCreate: ((value: unknown) => void) | undefined;
+      mockPost.mockImplementationOnce(() => new Promise((resolve) => { resolveCreate = resolve; }));
+      renderSidebar();
+      await screen.findByTestId('sidebar-env-env-1');
+
+      // A local create, submitted and then abandoned.
+      await openCreateStep(user);
+      await user.click(screen.getByLabelText('This computer'));
+      await user.type(screen.getByLabelText('Environment name'), 'mac');
+      await user.click(screen.getByRole('button', { name: 'Create environment' }));
+      await user.keyboard('{Escape}');
+
+      // A new session flow, part-way through naming.
+      await user.click(screen.getByLabelText('New session'));
+      await user.click(await screen.findByText('Researcher'));
+      await user.click(await screen.findByText('New sandbox'));
+      await user.type(await screen.findByLabelText('Session name'), 'api refactor');
+
+      // The abandoned create lands: its code covers the naming step.
+      await act(async () => {
+        resolveCreate?.({ env: localEnv, enrollment: { enrollmentId: 'enr_1', code: CODE, expiresAt: expiresAt() } });
+      });
+      expect((await screen.findByTestId('enrollment-code')).textContent).toBe(CODE);
+      await user.click(screen.getByRole('button', { name: 'Done' }));
+
+      // Back on the naming step with what was typed, not a blank field.
+      expect((screen.getByLabelText('Session name') as HTMLInputElement).value).toBe('api refactor');
     });
 
     test('a local env row says it is a computer, names the machine, and reads as awaiting enrollment until a machine enrols', async () => {
@@ -2932,7 +3124,7 @@ describe('AgentsSidebar', () => {
       expect(within(screen.getByTestId('sidebar-env-env-mac')).queryByLabelText('Awaiting enrollment')).toBeNull();
     });
 
-    test('the code step says, BEFORE the commands, that the daemon runs on macOS and Linux only — enrolling from Windows would pin a machine that can never connect', async () => {
+    test('the code step says, BEFORE the commands, which platforms run them (Windows included) and that the folder becomes the root', async () => {
       const user = userEvent.setup();
       enableLocalEnvs();
       respondWithSessions([], []);
@@ -2941,13 +3133,14 @@ describe('AgentsSidebar', () => {
       await openCreateStep(user);
       await user.click(screen.getByLabelText('This computer'));
       await user.type(screen.getByLabelText('Environment name'), 'mac');
-      await user.type(await screen.findByLabelText('Machine label'), 'jono-macstudio');
       await user.click(screen.getByRole('button', { name: 'Create environment' }));
       const panel = (await screen.findByTestId('enrollment-commands')).closest('[data-testid="enrollment-panel"]') as HTMLElement;
       const text = panel.textContent ?? '';
-      expect(text).toMatch(/macOS and Linux only/);
-      expect(text).toMatch(/Windows/);
-      expect(text.indexOf('macOS and Linux only')).toBeLessThan(text.indexOf('pagespace env enroll'));
+      expect(text).toMatch(/macOS, Linux and Windows/);
+      expect(text).toMatch(/PowerShell/);
+      expect(text).toMatch(/install Git for Windows first/);
+      expect(text).not.toMatch(/Do not enrol from a Windows machine/);
+      expect(text.indexOf('macOS, Linux and Windows')).toBeLessThan(text.indexOf('pagespace env enroll'));
     });
 
     test('a refused re-issue (the machine enrolled meanwhile) is reported, not shown as a code', async () => {

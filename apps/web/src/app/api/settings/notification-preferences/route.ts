@@ -26,6 +26,9 @@ const NOTIFICATION_TYPES = [
   // it exists here so a broadcast opt-out is visible and reversible from settings
   // rather than being a one-way switch the user can never find again.
   'PRODUCT_UPDATE',
+  // SLP-2: an agent messaging its owner on its own. The in-app notification has its own switch
+  // (Settings → Notifications → Agent messages); this is just its email.
+  'AGENT_MESSAGE',
 ] as const;
 
 // GET /api/settings/notification-preferences - Get user's email notification preferences

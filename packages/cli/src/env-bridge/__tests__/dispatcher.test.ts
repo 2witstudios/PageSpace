@@ -7,7 +7,9 @@ import { encodePauseForSigning, encodeApprovalRevokeForSigning, encodeRevokeForS
 import { execOutputCeiling, fsReadContentCeiling, type Frame } from '@pagespace/lib/env-bridge/frame-codec';
 import type { MachinePolicy } from '@pagespace/lib/env-bridge/policy-types';
 import type { PathProbe } from '@pagespace/lib/env-bridge/confine-path';
-import { createDispatcher, DAEMON_CAPABILITIES, type DispatcherDeps } from '../dispatcher.js';
+import { createDispatcher, daemonCapabilities, type DispatcherDeps } from '../dispatcher.js';
+import type { PtySessions } from '../pty-sessions.js';
+import { platformPaths } from '../platform-paths.js';
 import { createDaemonNonceStore } from '../nonce-store.js';
 import { createApprovalsStore, type ApprovalsStore } from '../approvals-store.js';
 import { createChallengeStore, type ChallengeStore } from '../challenge-store.js';
@@ -241,12 +243,68 @@ describe('dispatcher — every grant: verifyGrant → decideExecution → runner
     expect(h.spawnRun).not.toHaveBeenCalled();
   });
 
-  it('given a grant_pty_open (M2), should deny `unsupported` without verifying or burning anything; capabilities advertise pty:false', async () => {
-    const h = harness();
-    const frame = signedGrant({ type: 'grant_pty_open', cols: 80, rows: 24 });
-    expect(await h.dispatcher.handle(frame)).toMatchObject({ kind: 'reply', frame: { type: 'grant_denied', reason: 'unsupported' } });
-    expect(h.deps.nonces.has('nonce_1')).toBe(false);
-    expect(DAEMON_CAPABILITIES).toEqual({ shell: true, pty: false, fs: true, checkpoint: false });
+  describe('grant_pty_open (M2)', () => {
+    const EPH = Buffer.alloc(32, 7).toString('base64');
+    const ptyFrame = () => signedGrant({ type: 'grant_pty_open', cols: 80, rows: 24, ephPub: EPH });
+    function fakePty(outcome: ReturnType<PtySessions['open']> = { ok: true, sessionId: 'pty_1', ephPub: Buffer.alloc(32, 9).toString('base64'), start: vi.fn(), abort: vi.fn() }) {
+      const open = vi.fn<PtySessions['open']>(() => outcome);
+      const pty: PtySessions = { open, handle: vi.fn(async () => null), killAll: vi.fn(() => 2), liveCount: () => 0 };
+      return { pty, open, outcome };
+    }
+
+    it('given a daemon with NO pty runner, should advertise pty:false and deny op_not_advertised (the core decides, not a short-circuit)', async () => {
+      const h = harness({ policy: () => ({ ...POLICY, ops: [...POLICY.ops, 'pty_open'] }) });
+      expect(daemonCapabilities(false)).toEqual({ shell: true, pty: false, fs: true, checkpoint: false });
+      expect(await h.dispatcher.handle(ptyFrame())).toMatchObject({ kind: 'reply', frame: { type: 'grant_denied', reason: 'op_not_advertised' } });
+    });
+
+    it('given an allowed pty_open, should open a session with the SIGNED server key and answer a machine-signed pty_opened whose `after` starts the terminal', async () => {
+      const { pty, open, outcome } = fakePty();
+      const h = harness({ pty, policy: () => ({ ...POLICY, ops: [...POLICY.ops, 'pty_open'] }) });
+      const result = await h.dispatcher.handle(ptyFrame());
+      expect(result).toMatchObject({ kind: 'reply', frame: { type: 'pty_opened', grantId: 'grant_1', sessionId: 'pty_1' } });
+      expect(verified((result as { frame: Frame }).frame)).toMatchObject({ ok: true });
+      expect(open).toHaveBeenCalledWith(expect.objectContaining({ cols: 80, rows: 24, serverEphPub: EPH, request: expect.objectContaining({ op: 'pty_open', cwd: ROOT }) }));
+      // Nothing streams before the reply is sent: the caller runs `after` once it is on the wire.
+      expect(outcome.ok && outcome.start).not.toHaveBeenCalled();
+      (result as { after?: () => void }).after?.();
+      expect(outcome.ok && outcome.start).toHaveBeenCalledTimes(1);
+      expect(h.audits[0]?.verdict).toBe('allow:pty:pty_1');
+      // A reply that never reaches the server (its socket closed meanwhile) undoes the open instead.
+      expect((result as { abandon?: () => void }).abandon).toBe(outcome.ok ? outcome.abort : undefined);
+    });
+
+    it('given pty_open NOT pre-approved (ask mode, no terminal), should freeze it under a chat challenge — a terminal always needs the owner', async () => {
+      const { pty, open } = fakePty();
+      const h = harness({ pty, policy: () => ASK_POLICY, challenges: createChallengeStore({ newId: () => 'ch_pty' }) });
+      const result = await h.dispatcher.handle(ptyFrame());
+      expect(result).toMatchObject({ kind: 'reply', frame: { type: 'grant_denied', reason: 'ask_pending:ch_pty', pending: { request: { op: 'pty_open' } } } });
+      expect(open).not.toHaveBeenCalled();
+    });
+
+    it('given the session layer refuses the key exchange, should deny with its reason and open nothing', async () => {
+      const { pty } = fakePty({ ok: false, reason: 'bad_key_exchange' });
+      const h = harness({ pty, policy: () => ({ ...POLICY, ops: [...POLICY.ops, 'pty_open'] }) });
+      expect(await h.dispatcher.handle(ptyFrame())).toMatchObject({ kind: 'reply', frame: { type: 'grant_denied', reason: 'bad_key_exchange' } });
+    });
+
+    it('a verified STOP counts the terminals it killed in the signed pause_result', async () => {
+      const { pty } = fakePty();
+      const h = harness({ pty });
+      const issuedAt = NOW;
+      const frame = { type: 'pause' as const, issuedAt, pausedAt: NOW, sig: serverSign(encodePauseForSigning({ envId: ENV_ID, enrollmentId: ENROLLMENT_ID, keyId: serverKeyId, issuedAt, pausedAt: NOW })) };
+      expect(await h.dispatcher.handle(frame)).toMatchObject({ kind: 'paused', killed: 2 });
+      expect(pty.killAll).toHaveBeenCalledTimes(1);
+    });
+
+    it('pty stream frames go to the session layer (which authenticates them); its refusal is reported as dropped', async () => {
+      const { pty } = fakePty();
+      (pty.handle as ReturnType<typeof vi.fn>).mockResolvedValueOnce(null).mockResolvedValueOnce('pty_bad_mac');
+      const h = harness({ pty });
+      const input = { type: 'pty_input' as const, sessionId: 'pty_1', seq: 0, dataB64: '', mac: 'AAAA' };
+      expect(await h.dispatcher.handle(input)).toEqual({ kind: 'handled' });
+      expect(await h.dispatcher.handle({ ...input, seq: 1 })).toEqual({ kind: 'dropped', reason: 'pty_bad_mac' });
+    });
   });
 
   it('given a cwd outside every root, should deny cwd_denied — nothing runs', async () => {
@@ -361,9 +419,9 @@ describe('dispatcher — every grant: verifyGrant → decideExecution → runner
     expect(await h.dispatcher.handle({ type: 'ping', ts: 1 })).toEqual({ kind: 'reply', frame: { type: 'pong', ts: NOW } });
   });
 
-  it('pty_input / pty_resize / pty_kill (M2) are dropped and audited, never executed', async () => {
+  it('pty_input / pty_resize / pty_kill on a daemon WITHOUT terminals are dropped and audited, never executed', async () => {
     const h = harness();
-    expect(await h.dispatcher.handle({ type: 'pty_input', sessionId: 's', seq: 0, dataB64: '' })).toEqual({ kind: 'dropped', reason: 'unsupported_frame' });
+    expect(await h.dispatcher.handle({ type: 'pty_input', sessionId: 's', seq: 0, dataB64: '', mac: 'AAAA' })).toEqual({ kind: 'dropped', reason: 'unsupported_frame' });
     expect(h.audits[0]?.verdict).toBe('dropped:unsupported_frame');
   });
 
@@ -1177,4 +1235,62 @@ describe('dispatcher — every grant: verifyGrant → decideExecution → runner
     });
   });
 
+});
+
+describe('dispatcher on Windows (F): wire paths into bridge form BEFORE the core, after the signature', () => {
+  const WIN_ROOT = '/c/Users/me/proj';
+  const WIN_POLICY: MachinePolicy = { ...POLICY, roots: [WIN_ROOT] };
+  const winProbe = () => fakeProbe({ [WIN_ROOT]: WIN_ROOT, [`${WIN_ROOT}/src`]: `${WIN_ROOT}/src`, [`${WIN_ROOT}/src/a.ts`]: `${WIN_ROOT}/src/a.ts` });
+  const winHarness = () => harness({ policy: () => WIN_POLICY, probe: winProbe(), toBridgePath: platformPaths('win32').toBridge });
+
+  it('a NATIVE cwd and a relative backslash path confine against the bridge-form root and reach the runner in bridge form', async () => {
+    const h = winHarness();
+    await h.dispatcher.handle(execFrame({ cwd: 'C:\\Users\\me\\proj\\src' }));
+    expect(h.spawnRun.mock.calls[0]![0].cwd).toBe(`${WIN_ROOT}/src`);
+    const read = await h.dispatcher.handle(signedGrant({ type: 'grant_fs_read', paths: ['src\\a.ts'] }));
+    expect(read).toMatchObject({ frame: { type: 'fs_read_result', found: true } });
+    expect(vi.mocked(h.fsRunner.read).mock.calls[0]![0].paths).toEqual([`${WIN_ROOT}/src/a.ts`]);
+  });
+
+  it('Windows names are case-insensitive: a path spelled in another case than the declared root still confines (no false refusal) — CodeRabbit on #3057', async () => {
+    const h = winHarness();
+    await h.dispatcher.handle(execFrame({ cwd: 'c:\\users\\ME\\PROJ\\src' }));
+    expect(h.spawnRun.mock.calls[0]![0].cwd).toBe(`${WIN_ROOT}/src`);
+    const read = await h.dispatcher.handle(signedGrant({ type: 'grant_fs_read', paths: ['C:/USERS/me/proj/src/a.ts'] }));
+    expect(read).toMatchObject({ frame: { type: 'fs_read_result', found: true } });
+  });
+
+  it('case folding respects the root BOUNDARY: a sibling directory sharing the root as a prefix is still outside', async () => {
+    const h = winHarness();
+    const result = await h.dispatcher.handle(signedGrant({ type: 'grant_fs_read', paths: ['C:\\Users\\me\\PROJ2\\a.ts'] }));
+    expect(result).toMatchObject({ frame: { type: 'grant_denied', reason: 'path_denied' } });
+    expect(h.fsRunner.read).not.toHaveBeenCalled();
+  });
+
+  it('a backslash `..` is SEEN by the core and refused (path_denied) — the runner is never reached', async () => {
+    const h = winHarness();
+    const result = await h.dispatcher.handle(signedGrant({ type: 'grant_fs_read', paths: ['src\\..\\..\\secret'] }));
+    expect(result).toMatchObject({ frame: { type: 'grant_denied', reason: 'path_denied' } });
+    expect(h.fsRunner.read).not.toHaveBeenCalled();
+  });
+
+  it.each([['an alternate data stream', 'src\\a.ts:hidden'], ['a UNC path', '\\\\server\\share\\a.ts'], ['a trailing dot', 'src\\a.ts.'], ['a device', 'C:\\Users\\me\\proj\\NUL']])('%s is refused path_denied, never run', async (_why, path) => {
+    const h = winHarness();
+    const result = await h.dispatcher.handle(signedGrant({ type: 'grant_fs_read', paths: [path] }));
+    expect(result).toMatchObject({ frame: { type: 'grant_denied', reason: 'path_denied' } });
+    expect(h.fsRunner.read).not.toHaveBeenCalled();
+  });
+
+  it('an untranslatable path is denied at its FIXED place in the deny order: a policy refusal still wins (no_policy, not path_denied)', async () => {
+    const h = harness({ policy: () => null, probe: winProbe(), toBridgePath: platformPaths('win32').toBridge });
+    const result = await h.dispatcher.handle(signedGrant({ type: 'grant_fs_read', paths: ['\\\\server\\share\\a.ts'] }));
+    expect(result).toMatchObject({ frame: { type: 'grant_denied', reason: 'no_policy' } });
+  });
+
+  it('an untranslatable cwd is cwd_denied', async () => {
+    const h = winHarness();
+    const result = await h.dispatcher.handle(execFrame({ cwd: 'C:proj' }));
+    expect(result).toMatchObject({ frame: { type: 'grant_denied', reason: 'cwd_denied' } });
+    expect(h.spawnRun).not.toHaveBeenCalled();
+  });
 });

@@ -47,7 +47,13 @@ const CHARS_PER_TOKEN = 4;
 
 export async function reserveMemoryCall(
   userId: string,
-  call: { provider: string; model: string; inputChars: number },
+  call: {
+    provider: string;
+    model: string;
+    inputChars: number;
+    /** BYOK (ADR 0009): the call runs on the person's own OpenRouter key, so it reserves nothing. */
+    keySource?: 'managed' | 'user_key';
+  },
 ): Promise<MemoryCallReservation> {
   let holdId: string | undefined;
   let walletId: string | undefined;
@@ -61,7 +67,7 @@ export async function reserveMemoryCall(
     }
 
     const admission = callAdmission({
-      meteringExempt: isMeteringExempt(call.provider),
+      meteringExempt: isMeteringExempt(call.provider) || call.keySource === 'user_key',
       spend: PERSONAL_SPEND,
       estCostCents: estimateChatHoldCentsForModel(call.model, { inputTokens: Math.ceil(call.inputChars / CHARS_PER_TOKEN) }),
     });

@@ -151,12 +151,17 @@ interface FakeEntry {
 }
 
 function fakeFs(table: Record<string, FakeEntry>, options: { platform?: string; procFdTarget?: string; onOpen?: (path: string, flags: number) => void } = {}) {
-  const calls = { opens: [] as Array<{ path: string; flags: number }>, reads: 0, writes: 0, truncates: 0, chmods: [] as number[] };
+  const calls = { opens: [] as Array<{ path: string; flags: number }>, reads: 0, writes: 0, truncates: 0, chmods: [] as number[], unlinks: [] as string[] };
   const statsOf = (entry: FakeEntry): PathStats => ({ dev: 1, ino: entry.ino, size: entry.size ?? entry.content?.length ?? 0, isFile: () => entry.kind === 'file', isDirectory: () => entry.kind === 'dir', isSymbolicLink: () => entry.kind === 'symlink' });
   const missing = () => Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
   let nextFd = 10;
   const primitives: FsPrimitives = {
     platform: options.platform ?? 'darwin',
+    unlink: async (path) => {
+      calls.unlinks.push(path);
+      if (!table[path]) throw missing();
+      delete table[path];
+    },
     realpath: async (path) => {
       if (path.startsWith('/proc/self/fd/')) return options.procFdTarget ?? path;
       if (!table[path]) throw missing();
@@ -300,5 +305,125 @@ describe('fs-runner ancestry verification with a fake filesystem (the race a rea
     const stat = statSync('/');
     expect(typeof stat.ino).toBe('number');
     expect(vi.isMockFunction(statSync)).toBe(false);
+  });
+});
+
+describe('fs-runner on Windows (F): no O_NOFOLLOW, so a write NEVER opens with plain O_CREAT', () => {
+  /** The fake, plus Win32 create semantics: O_CREAT makes a missing file, O_EXCL fails on ANY existing entry (a link included). */
+  function winFs(table: Record<string, FakeEntry>, onExclOpen?: () => void) {
+    const fake = fakeFs(table, { platform: 'win32' });
+    const open = fake.primitives.open;
+    let nextIno = 500;
+    const primitives: FsPrimitives = {
+      ...fake.primitives,
+      open: async (path, flags, mode) => {
+        if ((flags & fsConstants.O_EXCL) !== 0) {
+          onExclOpen?.();
+          if (table[path]) {
+            fake.calls.opens.push({ path, flags });
+            throw Object.assign(new Error('EEXIST'), { code: 'EEXIST' });
+          }
+        }
+        if ((flags & fsConstants.O_CREAT) !== 0 && !table[path]) table[path] = { kind: 'file', ino: nextIno++ };
+        return open(path, flags, mode);
+      },
+    };
+    return { ...fake, primitives };
+  }
+  const targetOpens = (fake: ReturnType<typeof winFs>) => fake.calls.opens.filter((o) => o.path === '/root/proj/new' || o.path === '/root/proj/f');
+
+  it('a MISSING file is created with O_CREAT|O_EXCL (CREATE_NEW), and written', async () => {
+    const fake = winFs({ ...BASE });
+    expect(await createFsRunner(fake.primitives).write(request('fs_write', ['/root/proj/new']), [{ contentB64: 'aGk=', mode: null }], { roots: [ROOT] })).toEqual({ kind: 'write', ok: true });
+    const [open] = targetOpens(fake);
+    expect(open!.flags & fsConstants.O_CREAT).not.toBe(0);
+    expect(open!.flags & fsConstants.O_EXCL).not.toBe(0);
+    expect(fake.calls.writes).toBe(1);
+  });
+
+  it('an EXISTING file is opened WITHOUT O_CREAT — nothing can be created through a link swapped in now', async () => {
+    const fake = winFs({ ...BASE });
+    expect(await createFsRunner(fake.primitives).write(request('fs_write', ['/root/proj/f']), [{ contentB64: 'aGk=', mode: null }], { roots: [ROOT] })).toEqual({ kind: 'write', ok: true });
+    const [open] = targetOpens(fake);
+    expect(open!.flags & fsConstants.O_CREAT).toBe(0);
+  });
+
+  it('a (dangling) symlink at the name is refused BEFORE any open of the target — a following O_CREAT would have made a file wherever it points', async () => {
+    const fake = winFs({ ...BASE, '/root/proj/new': { kind: 'symlink', ino: 7 } });
+    const outcome = await createFsRunner(fake.primitives).write(request('fs_write', ['/root/proj/new']), [{ contentB64: 'aGk=', mode: null }], { roots: [ROOT] });
+    expect(outcome).toMatchObject({ ok: false, error: expect.stringMatching(/symlink/) });
+    expect(targetOpens(fake)).toEqual([]);
+    expect(fake.calls.writes).toBe(0);
+  });
+
+  it('a link that appears between the check and the create makes CREATE_NEW fail (EEXIST): a refused write, never a misplaced one', async () => {
+    const table = { ...BASE };
+    const fake = winFs(table, () => {
+      table['/root/proj/new'] = { kind: 'symlink', ino: 8 };
+    });
+    const outcome = await createFsRunner(fake.primitives).write(request('fs_write', ['/root/proj/new']), [{ contentB64: 'aGk=', mode: null }], { roots: [ROOT] });
+    expect(outcome).toMatchObject({ ok: false, error: expect.stringMatching(/EEXIST/) });
+    expect(fake.calls.writes).toBe(0);
+  });
+
+  it('POSIX too: an existing file opens without O_CREAT, a new one with O_CREAT|O_EXCL — and O_NOFOLLOW on both where the host has it', async () => {
+    const fake = winFs({ ...BASE });
+    const posix = { ...fake.primitives, platform: 'darwin' };
+    await createFsRunner(posix).write(request('fs_write', ['/root/proj/f']), [{ contentB64: 'aGk=', mode: null }], { roots: [ROOT] });
+    await createFsRunner(posix).write(request('fs_write', ['/root/proj/new']), [{ contentB64: 'aGk=', mode: null }], { roots: [ROOT] });
+    const existing = fake.calls.opens.find((o) => o.path === '/root/proj/f')!;
+    const created = fake.calls.opens.find((o) => o.path === '/root/proj/new')!;
+    expect(existing.flags & fsConstants.O_CREAT).toBe(0);
+    expect(created.flags & fsConstants.O_CREAT).not.toBe(0);
+    expect(created.flags & fsConstants.O_EXCL).not.toBe(0);
+    // node:fs has no O_NOFOLLOW on a Windows HOST, whatever platform the fake claims (CodeRabbit on #3057).
+    if (process.platform !== 'win32') {
+      expect(existing.flags & fsConstants.O_NOFOLLOW).not.toBe(0);
+      expect(created.flags & fsConstants.O_NOFOLLOW).not.toBe(0);
+    }
+  });
+
+  it('a file THIS write created is REMOVED when verification then fails (an ancestor swapped for a junction steered the create outside the root) — CodeRabbit on #3057', async () => {
+    const table = { ...BASE };
+    const fake = winFs(table, () => {
+      table['/root/proj'] = { kind: 'dir', ino: 99 };
+    });
+    const outcome = await createFsRunner(fake.primitives).write(request('fs_write', ['/root/proj/new']), [{ contentB64: 'aGk=', mode: null }], { roots: [ROOT] });
+    expect(outcome).toMatchObject({ ok: false, error: expect.stringMatching(/ancestor_replaced/) });
+    expect(fake.calls.unlinks).toEqual(['/root/proj/new']);
+    expect(table['/root/proj/new']).toBeUndefined();
+    expect(fake.calls.writes).toBe(0);
+  });
+
+  it('an EXISTING file whose verification fails is never removed, and neither is an entry that is no longer the file this write created', async () => {
+    const table = { ...BASE };
+    const fake = winFs(table);
+    const swapping: FsPrimitives = {
+      ...fake.primitives,
+      open: async (path, flags, mode) => {
+        const handle = await fake.primitives.open(path, flags, mode);
+        if (path === '/root/proj/f' || path === '/root/proj/new') table['/root/proj'] = { kind: 'dir', ino: 99 };
+        return handle;
+      },
+    };
+    expect(await createFsRunner(swapping).write(request('fs_write', ['/root/proj/f']), [{ contentB64: 'aGk=', mode: null }], { roots: [ROOT] })).toMatchObject({ ok: false });
+    expect(fake.calls.unlinks).toEqual([]);
+    table['/root/proj'] = { kind: 'dir', ino: 2 };
+    const replacing: FsPrimitives = {
+      ...swapping,
+      lstat: async (path) => {
+        const stats = await fake.primitives.lstat(path);
+        // After the failed verification the name leads somewhere else (a different file id).
+        return path === '/root/proj/new' && table['/root/proj']!.ino === 99 ? { ...stats, ino: 12345 } : stats;
+      },
+    };
+    expect(await createFsRunner(replacing).write(request('fs_write', ['/root/proj/new']), [{ contentB64: 'aGk=', mode: null }], { roots: [ROOT] })).toMatchObject({ ok: false });
+    expect(fake.calls.unlinks).toEqual([]);
+  });
+
+  it('nodePrimitives(win32) speaks bridge form: a bridge path is opened native, a native realpath comes back bridge, an untranslatable one is refused', async () => {
+    const primitives = createFsRunner.nodePrimitives('win32');
+    await expect(primitives.lstat('/etc/passwd')).rejects.toThrow(/no meaning/);
+    await expect(primitives.open('/etc/passwd', fsConstants.O_RDONLY)).rejects.toThrow(/no meaning/);
   });
 });

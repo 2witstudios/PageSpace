@@ -15,6 +15,10 @@
  *   ask). The policy's origins are ALWAYS the pinned sites, so narrowing the
  *   sites narrows the policy with them.
  *
+ * A website login (`password`) has the sites only: logging in is
+ * `privilege/browser.login`, which always asks, so "allow without asking" is
+ * refused (`auto_approve_unavailable`).
+ *
  * The approver: a policy keeps its recorded approver when the edit cannot
  * widen it (the caller passes that judgement as `keepApprover`), so an admin
  * lowering a cap does not need the original approver's consent; any other
@@ -50,7 +54,7 @@ export type AccountEdit = {
 };
 
 export type AccountEditRefusal =
-  | { readonly ok: false; readonly reason: 'origins_empty' | 'origins_too_many' | 'limit_invalid' | 'until_invalid' | 'classes_invalid' | 'origin_not_provider' }
+  | { readonly ok: false; readonly reason: 'origins_empty' | 'origins_too_many' | 'limit_invalid' | 'until_invalid' | 'classes_invalid' | 'origin_not_provider' | 'auto_approve_unavailable' }
   | { readonly ok: false; readonly reason: 'origin_invalid'; readonly index: number; readonly rule: Extract<NormalizeOriginVerdict, { readonly ok: false }>['reason'] };
 
 export type AccountEditVerdict =
@@ -77,8 +81,11 @@ export function decideAccountEdit({
   providerSlug,
   providerOrigins = null,
   sshTarget = null,
+  loginAccount = false,
   now,
 }: {
+  /** A website login: its only operation is `privilege/browser.login`, which no standing policy may cover. */
+  readonly loginAccount?: boolean;
   /** A provider account's possible origins (Google's APIs): its sites can only be narrowed within them. */
   readonly providerOrigins?: readonly string[] | null;
   readonly edit: AccountEdit;
@@ -107,6 +114,8 @@ export function decideAccountEdit({
 
   const { autoApprove } = edit;
   if (autoApprove.enabled !== true) return { ok: true, allowedOrigins, approvalPolicy: null };
+  // Every login asks: a policy row for one could only ever be refused (`class_never_always`).
+  if (loginAccount) return { ok: false, reason: 'auto_approve_unavailable' };
   const limit = autoApprove.maxUsesPerHour;
   if (!Number.isInteger(limit) || limit < 1 || limit > MAX_USES_PER_HOUR) return { ok: false, reason: 'limit_invalid' };
   const until = autoApprove.until;

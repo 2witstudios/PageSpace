@@ -61,6 +61,12 @@ vi.mock('@pagespace/db/db', () => ({
 vi.mock('@pagespace/lib/permissions/conversation-access', () => ({ canAccessConversation: mocks.access }));
 vi.mock('@/lib/repositories/message-repository', () => ({ messageRepository: { getMessagesByConversationId: mocks.messages } }));
 vi.mock('@/lib/ai/core/plan-binding', () => ({ getActivePlan: mocks.plan }));
+// BYOK (ADR 0009): whose key the call runs on — managed here.
+vi.mock('@/lib/ai/core/model-key-source', () => ({
+  resolveModelKeySource: vi.fn().mockResolvedValue({ source: 'managed' }),
+  markManagedConversation: vi.fn(async () => undefined),
+}));
+
 vi.mock('@/lib/ai/core/provider-factory', () => ({ createAIProvider: mocks.provider }));
 vi.mock('@/lib/ai/core/ai-providers-config', () => ({
   ADMIN_ONLY_PROVIDERS: new Set(['glm']),
@@ -130,6 +136,18 @@ describe('POST /api/ai/btw credit gate', () => {
     const spend = { kind: 'drive', driveId: 'd1', chosen: null, conversationId: 'c1' };
     expect(mocks.gate).toHaveBeenCalledWith('u1', 'free', expect.objectContaining({ spend }));
     expect(mocks.entitlement).toHaveBeenCalledWith('u1', 'free', spend);
+  });
+
+  it('BYOK (ADR 0009 I10) decides its key on the conversation it reads, and hands the provider that decision: a conversation marked managed keeps the side question on PageSpace\'s key', async () => {
+    const { resolveModelKeySource } = await import('@/lib/ai/core/model-key-source');
+    // What `resolveModelKeySource` answers for a conversation a managed turn marked (pinned against Postgres in
+    // model-key-source.integration.test.ts), even before that turn's usage row exists.
+    vi.mocked(resolveModelKeySource).mockResolvedValueOnce({ source: 'managed' });
+    await post();
+    expect({
+      decidedOn: vi.mocked(resolveModelKeySource).mock.calls[0]?.[0]?.conversationId,
+      providerKey: (mocks.provider.mock.calls[0] as unknown[] | undefined)?.[2],
+    }).toEqual({ decidedOn: 'c1', providerKey: expect.objectContaining({ keySource: { source: 'managed' } }) });
   });
 
   it('SPEND-4 (partial) a drive rule that moved the side question to another source is reported on its stream, from and to', async () => {

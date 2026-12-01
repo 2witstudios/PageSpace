@@ -96,6 +96,11 @@
       "import": "./dist/ai/tool-result-eliding.js",
       "require": "./dist/ai/tool-result-eliding.js"
     },
+    "./ai/tool-output-cap": {
+      "types": "./dist/ai/tool-output-cap.d.ts",
+      "import": "./dist/ai/tool-output-cap.js",
+      "require": "./dist/ai/tool-output-cap.js"
+    },
     "./ai/global-channel-id": {
       "types": "./dist/ai/global-channel-id.d.ts",
       "import": "./dist/ai/global-channel-id.js",
@@ -130,6 +135,11 @@
       "types": "./dist/agent-workspaces/session-contract.d.ts",
       "import": "./dist/agent-workspaces/session-contract.js",
       "require": "./dist/agent-workspaces/session-contract.js"
+    },
+    "./agent-workspaces/local-pty-contract": {
+      "types": "./dist/agent-workspaces/local-pty-contract.d.ts",
+      "import": "./dist/agent-workspaces/local-pty-contract.js",
+      "require": "./dist/agent-workspaces/local-pty-contract.js"
     },
     "./agent-workspaces/shells-contract": {
       "types": "./dist/agent-workspaces/shells-contract.d.ts",
@@ -595,6 +605,11 @@
       "types": "./dist/env-bridge/owner-approval.d.ts",
       "import": "./dist/env-bridge/owner-approval.js",
       "require": "./dist/env-bridge/owner-approval.js"
+    },
+    "./env-bridge/pty-channel": {
+      "types": "./dist/env-bridge/pty-channel.d.ts",
+      "import": "./dist/env-bridge/pty-channel.js",
+      "require": "./dist/env-bridge/pty-channel.js"
     },
     "./env-bridge/machine-signatures": {
       "types": "./dist/env-bridge/machine-signatures.d.ts",
@@ -2271,6 +2286,26 @@
       "import": "./dist/notifications/derive-badge-count.js",
       "require": "./dist/notifications/derive-badge-count.js"
     },
+    "./notifications/agent-message-path": {
+      "types": "./dist/notifications/agent-message-path.d.ts",
+      "import": "./dist/notifications/agent-message-path.js",
+      "require": "./dist/notifications/agent-message-path.js"
+    },
+    "./notifications/agent-message-policy": {
+      "types": "./dist/notifications/agent-message-policy.d.ts",
+      "import": "./dist/notifications/agent-message-policy.js",
+      "require": "./dist/notifications/agent-message-policy.js"
+    },
+    "./notifications/agent-messages": {
+      "types": "./dist/notifications/agent-messages.d.ts",
+      "import": "./dist/notifications/agent-messages.js",
+      "require": "./dist/notifications/agent-messages.js"
+    },
+    "./services/user-timezone": {
+      "types": "./dist/services/user-timezone.d.ts",
+      "import": "./dist/services/user-timezone.js",
+      "require": "./dist/services/user-timezone.js"
+    },
     "./notifications/guards": {
       "types": "./dist/notifications/guards.d.ts",
       "import": "./dist/notifications/guards.js",
@@ -3351,6 +3386,76 @@
       "import": "./dist/agent-accounts/ssh/decide-ssh-account.js",
       "require": "./dist/agent-accounts/ssh/decide-ssh-account.js"
     },
+    "./agent-accounts/password/fill-seal": {
+      "types": "./dist/agent-accounts/password/fill-seal.d.ts",
+      "import": "./dist/agent-accounts/password/fill-seal.js",
+      "require": "./dist/agent-accounts/password/fill-seal.js"
+    },
+    "./agent-accounts/normalize-origin": {
+      "types": "./dist/agent-accounts/normalize-origin.d.ts",
+      "import": "./dist/agent-accounts/normalize-origin.js",
+      "require": "./dist/agent-accounts/normalize-origin.js"
+    },
+    "./agent-accounts/password/session-agent": {
+      "types": "./dist/agent-accounts/password/session-agent.d.ts",
+      "import": "./dist/agent-accounts/password/session-agent.js",
+      "require": "./dist/agent-accounts/password/session-agent.js"
+    },
+    "./agent-accounts/password/session-state": {
+      "types": "./dist/agent-accounts/password/session-state.d.ts",
+      "import": "./dist/agent-accounts/password/session-state.js",
+      "require": "./dist/agent-accounts/password/session-state.js"
+    },
+    "./agent-accounts/password/session-seal": {
+      "types": "./dist/agent-accounts/password/session-seal.d.ts",
+      "import": "./dist/agent-accounts/password/session-seal.js",
+      "require": "./dist/agent-accounts/password/session-seal.js"
+    },
+    "./agent-accounts/password/session-policy": {
+      "types": "./dist/agent-accounts/password/session-policy.d.ts",
+      "import": "./dist/agent-accounts/password/session-policy.js",
+      "require": "./dist/agent-accounts/password/session-policy.js"
+    },
+    "./agent-accounts/saved-session-authority": {
+      "types": "./dist/agent-accounts/saved-session-authority.d.ts",
+      "import": "./dist/agent-accounts/saved-session-authority.js",
+      "require": "./dist/agent-accounts/saved-session-authority.js"
+    },
+    "./agent-accounts/executor/browser-session-executor": {
+      "types": "./dist/agent-accounts/executor/browser-session-executor.d.ts",
+      "import": "./dist/agent-accounts/executor/browser-session-executor.js",
+      "require": "./dist/agent-accounts/executor/browser-session-executor.js"
+    },
+    "./agent-accounts/password/decide-fill-origin": {
+      "types": "./dist/agent-accounts/password/decide-fill-origin.d.ts",
+      "import": "./dist/agent-accounts/password/decide-fill-origin.js",
+      "require": "./dist/agent-accounts/password/decide-fill-origin.js"
+    },
+    "./agent-accounts/password/redact-fill-secrets": {
+      "types": "./dist/agent-accounts/password/redact-fill-secrets.d.ts",
+      "import": "./dist/agent-accounts/password/redact-fill-secrets.js",
+      "require": "./dist/agent-accounts/password/redact-fill-secrets.js"
+    },
+    "./agent-accounts/password/totp": {
+      "types": "./dist/agent-accounts/password/totp.d.ts",
+      "import": "./dist/agent-accounts/password/totp.js",
+      "require": "./dist/agent-accounts/password/totp.js"
+    },
+    "./agent-accounts/password/to-browser-login-tool-result": {
+      "types": "./dist/agent-accounts/password/to-browser-login-tool-result.d.ts",
+      "import": "./dist/agent-accounts/password/to-browser-login-tool-result.js",
+      "require": "./dist/agent-accounts/password/to-browser-login-tool-result.js"
+    },
+    "./agent-accounts/password/decide-password-account": {
+      "types": "./dist/agent-accounts/password/decide-password-account.d.ts",
+      "import": "./dist/agent-accounts/password/decide-password-account.js",
+      "require": "./dist/agent-accounts/password/decide-password-account.js"
+    },
+    "./agent-accounts/password/browser-login": {
+      "types": "./dist/agent-accounts/password/browser-login.d.ts",
+      "import": "./dist/agent-accounts/password/browser-login.js",
+      "require": "./dist/agent-accounts/password/browser-login.js"
+    },
     "./agent-accounts/account-authority-executor": {
       "types": "./dist/agent-accounts/account-authority-executor.d.ts",
       "import": "./dist/agent-accounts/account-authority-executor.js",
@@ -3365,6 +3470,11 @@
       "types": "./dist/agent-accounts/agent-account-repository.d.ts",
       "import": "./dist/agent-accounts/agent-account-repository.js",
       "require": "./dist/agent-accounts/agent-account-repository.js"
+    },
+    "./agent-accounts/model-key-cleanup-repository": {
+      "types": "./dist/agent-accounts/model-key-cleanup-repository.d.ts",
+      "import": "./dist/agent-accounts/model-key-cleanup-repository.js",
+      "require": "./dist/agent-accounts/model-key-cleanup-repository.js"
     },
     "./agent-accounts/plane-client": {
       "types": "./dist/agent-accounts/plane-client.d.ts",
@@ -3505,6 +3615,31 @@
       "types": "./dist/organizations/open-role-floor.d.ts",
       "import": "./dist/organizations/open-role-floor.js",
       "require": "./dist/organizations/open-role-floor.js"
+    },
+    "./feature-flags/flags": {
+      "types": "./dist/feature-flags/flags.d.ts",
+      "import": "./dist/feature-flags/flags.js",
+      "require": "./dist/feature-flags/flags.js"
+    },
+    "./feature-flags/decide-feature-flag": {
+      "types": "./dist/feature-flags/decide-feature-flag.d.ts",
+      "import": "./dist/feature-flags/decide-feature-flag.js",
+      "require": "./dist/feature-flags/decide-feature-flag.js"
+    },
+    "./feature-flags/feature-flag-repository": {
+      "types": "./dist/feature-flags/feature-flag-repository.d.ts",
+      "import": "./dist/feature-flags/feature-flag-repository.js",
+      "require": "./dist/feature-flags/feature-flag-repository.js"
+    },
+    "./agent-accounts/inference/model-key": {
+      "types": "./dist/agent-accounts/inference/model-key.d.ts",
+      "import": "./dist/agent-accounts/inference/model-key.js",
+      "require": "./dist/agent-accounts/inference/model-key.js"
+    },
+    "./agent-accounts/inference/stream-scrubber": {
+      "types": "./dist/agent-accounts/inference/stream-scrubber.d.ts",
+      "import": "./dist/agent-accounts/inference/stream-scrubber.js",
+      "require": "./dist/agent-accounts/inference/stream-scrubber.js"
     }
   },
   "typesVersions": {
@@ -3541,6 +3676,9 @@
       ],
       "ai/tool-result-eliding": [
         "./dist/ai/tool-result-eliding.d.ts"
+      ],
+      "ai/tool-output-cap": [
+        "./dist/ai/tool-output-cap.d.ts"
       ],
       "ai/global-channel-id": [
         "./dist/ai/global-channel-id.d.ts"
@@ -4091,6 +4229,18 @@
       "notifications/guards": [
         "./dist/notifications/guards.d.ts"
       ],
+      "notifications/agent-message-path": [
+        "./dist/notifications/agent-message-path.d.ts"
+      ],
+      "notifications/agent-message-policy": [
+        "./dist/notifications/agent-message-policy.d.ts"
+      ],
+      "notifications/agent-messages": [
+        "./dist/notifications/agent-messages.d.ts"
+      ],
+      "services/user-timezone": [
+        "./dist/services/user-timezone.d.ts"
+      ],
       "notifications/notifications": [
         "./dist/notifications/notifications.d.ts"
       ],
@@ -4453,6 +4603,21 @@
       ],
       "organizations/open-role-floor": [
         "./dist/organizations/open-role-floor.d.ts"
+      ],
+      "feature-flags/flags": [
+        "./dist/feature-flags/flags.d.ts"
+      ],
+      "feature-flags/decide-feature-flag": [
+        "./dist/feature-flags/decide-feature-flag.d.ts"
+      ],
+      "feature-flags/feature-flag-repository": [
+        "./dist/feature-flags/feature-flag-repository.d.ts"
+      ],
+      "agent-accounts/inference/model-key": [
+        "./dist/agent-accounts/inference/model-key.d.ts"
+      ],
+      "agent-accounts/inference/stream-scrubber": [
+        "./dist/agent-accounts/inference/stream-scrubber.d.ts"
       ]
     }
   },
@@ -4480,6 +4645,7 @@
     "sanitize-html": "^2.17.6",
     "server-only": "^0.0.1",
     "ssh2": "^1.16.0",
+    "tldts": "^7.0.19",
     "xlsx": "^0.18.5",
     "yaml": "^2.8.2",
     "zod": "^4.1.8"

@@ -30,9 +30,13 @@ export type SafeAccount = {
   readonly ready: boolean;
   /** An SSH account's PUBLIC key, to install on the server (null for every other kind). */
   readonly publicKey: string | null;
+  /** A website login's username, shown as `username@site` (null for every other kind). Never the password. */
+  readonly loginName: string | null;
+  /** A website login: when the VIEWER's saved sign-in stops being offered (slice 4c); null = not signed in. */
+  readonly signedInUntil: number | null;
 };
 
-export function toSafeAccount({ row }: { readonly row: AgentAccountRecord }): SafeAccount {
+export function toSafeAccount({ row, signedInUntil = null }: { readonly row: AgentAccountRecord; readonly signedInUntil?: number | null }): SafeAccount {
   return {
     id: row.id,
     kind: row.kind,
@@ -48,5 +52,7 @@ export function toSafeAccount({ row }: { readonly row: AgentAccountRecord }): Sa
     revokedAt: row.revokedAt?.getTime() ?? null,
     ready: row.credentialVersion > 0,
     publicKey: row.kind === 'ssh_key' ? (row.publicKey ?? null) : null,
+    loginName: row.kind === 'password' ? (row.loginName ?? null) : null,
+    signedInUntil: row.kind === 'password' ? signedInUntil : null,
   };
 }

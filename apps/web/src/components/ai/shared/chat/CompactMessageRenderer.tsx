@@ -10,11 +10,13 @@ import { CompactTodoListMessage } from './CompactTodoListMessage';
 import { ErrorBoundary } from '@/components/ai/shared/ErrorBoundary';
 import { useMessageRendererState } from './useMessageRendererState';
 import type { ConversationMessage, TextPart } from './message-types';
-import { isTextGroupPart, isProcessedToolPart, isFileGroupPart, isCommandExecutionPart, isSpendFallbackPart, isToolRunGroupPart } from './message-types';
+import { isTextGroupPart, isProcessedToolPart, isFileGroupPart, isCommandExecutionPart, isSpendFallbackPart, isTurnErrorPart, isToolRunGroupPart } from './message-types';
 import { CommandExecutionIndicator } from '@/components/messages/CommandExecutionIndicator';
 import { SpendFallbackNotice } from '@/components/messages/SpendFallbackNotice';
+import { TurnErrorNotice } from '@/components/messages/TurnErrorNotice';
 import { ImageMessageContent } from './ImageMessageContent';
 import { SpokenTurnGlyph, isSpokenTurn } from './SpokenTurnGlyph';
+import { WakeupTurnCard, isWakeupTurn } from './WakeupTurnCard';
 import { AgentBadge } from '@/components/shared/AgentBadge';
 import styles from './CompactMessageRenderer.module.css';
 
@@ -258,6 +260,13 @@ export const CompactMessageRenderer: React.FC<CompactMessageRendererProps> = Rea
   }
 
   // ============================================
+  // Render a scheduled wakeup the agent set for itself — labelled, never a human bubble
+  // ============================================
+  if (isWakeupTurn(message)) {
+    return <WakeupTurnCard message={message} compact />;
+  }
+
+  // ============================================
   // Render standard messages
   // ============================================
   return (
@@ -334,6 +343,12 @@ export const CompactMessageRenderer: React.FC<CompactMessageRendererProps> = Rea
             return (
               <div key={`${message.id}-spend-fallback-${index}`} className="mt-1">
                 <SpendFallbackNotice data={group.data} />
+              </div>
+            );
+          } else if (isTurnErrorPart(group)) {
+            return (
+              <div key={`${message.id}-turn-error-${index}`} className="mt-1">
+                <TurnErrorNotice data={group.data} />
               </div>
             );
           }

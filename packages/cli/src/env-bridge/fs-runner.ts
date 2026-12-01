@@ -46,13 +46,37 @@
  * `fs_read` serves exactly ONE path (the `fs_read_result` frame carries one
  * content) and refuses, from `fstat` size BEFORE reading, a file that could
  * not fit the frame limit once base64-encoded (`too_large`). Content crosses
- * this boundary as base64; nothing here interprets it. On Windows
- * `O_NOFOLLOW` / `O_DIRECTORY` do not exist and the walk degrades to the
- * identity checks alone.
+ * this boundary as base64; nothing here interprets it.
+ *
+ * WINDOWS. Paths arrive in bridge form (`platform-paths.ts`: `/c/Users/…`)
+ * and this module reasons about them in that form; only the primitives
+ * translate to native at the syscall. `O_NOFOLLOW` / `O_DIRECTORY` do not
+ * exist there, so:
+ *  - a directory is opened plainly (libuv opens directories with backup
+ *    semantics) and the walk rests on the identity checks of steps 1 and 3;
+ *  - the TARGET's identity check (step 2) still catches a link followed at
+ *    open: the handle's file id must equal the `lstat` of the name, and a
+ *    name that is a link is refused;
+ *  - what a following open could still do is CREATE: `O_CREAT` through a
+ *    dangling link makes a file wherever the link points before any check
+ *    runs. So a write never opens with plain `O_CREAT` (on any platform —
+ *    it also tells the runner whether IT made the file): an existing name is
+ *    opened WITHOUT it (nothing can be created), and a missing name is
+ *    created with `O_CREAT | O_EXCL` (CREATE_NEW), which fails on any
+ *    existing entry — a link, dangling or not, included. A name that appears
+ *    between the two is a refused write, never a misplaced one. A file this
+ *    open created whose verification then fails (an ANCESTOR swapped for a
+ *    junction can still steer the create outside the root) is removed again
+ *    if the name still leads to it (`removeCreated`).
+ *  - there is no `/proc/self/fd`, so the macOS residual (an ancestor swapped
+ *    out and back between the walk and the re-walk) stands on Windows too.
+ * File identity is compared as `bigint`: NTFS file ids exceed 2^53, and a
+ * rounded id could make two different files look like one.
  */
 import { promises as fsp, constants as fsConstants } from 'node:fs';
-import { dirname, posix } from 'node:path';
+import { posix } from 'node:path';
 import type { NormalizedRequest } from './lib-core.js';
+import { platformPaths, UntranslatablePathError, type PlatformPaths } from './platform-paths.js';
 
 export interface HandleStats {
   readonly dev: number | bigint;
@@ -82,6 +106,8 @@ export interface FsPrimitives {
   open(path: string, flags: number, mode?: number): Promise<OpenHandle>;
   lstat(path: string): Promise<PathStats>;
   realpath(path: string): Promise<string>;
+  /** Only ever called on a file this runner just created and failed to verify (`removeCreated`). */
+  unlink(path: string): Promise<void>;
 }
 
 export type ReadOutcome =
@@ -154,16 +180,59 @@ async function verifyDirectory(dir: string, primitives: FsPrimitives): Promise<D
 /** The directories to verify: the resolved root down to the target's parent. */
 function ancestorsBelow(rootReal: string, path: string): string[] {
   const dirs: string[] = [];
-  let cursor = dirname(path);
+  let cursor = posix.dirname(path);
   while (isWithin(cursor, rootReal)) {
     dirs.unshift(cursor);
     if (cursor === rootReal) break;
-    const parent = dirname(cursor);
+    const parent = posix.dirname(cursor);
     if (parent === cursor) break;
     cursor = parent;
   }
   if (dirs[0] !== rootReal) dirs.unshift(rootReal);
   return dirs;
+}
+
+/**
+ * The step-2 open. A create is split on EVERY platform (see the module
+ * comment): an existing name is opened without `O_CREAT`, a missing one with
+ * `O_CREAT | O_EXCL` — which fails on any existing entry, a link included,
+ * and is what tells the caller that THIS open made the file. `O_NOFOLLOW`
+ * is added where it exists (it does not on Windows).
+ * @returns the handle and whether this open created the file.
+ */
+async function openTarget(path: string, flags: number, mode: number | undefined, primitives: FsPrimitives): Promise<{ readonly handle: OpenHandle; readonly created: boolean }> {
+  if ((flags & fsConstants.O_CREAT) === 0) return { handle: await primitives.open(path, flags | NOFOLLOW, mode), created: false };
+  let exists: boolean;
+  try {
+    const named = await primitives.lstat(path);
+    if (named.isSymbolicLink()) throw new VerificationError('symlink', path);
+    exists = true;
+  } catch (error) {
+    if (codeOf(error) !== 'ENOENT') throw error;
+    exists = false;
+  }
+  return exists
+    ? { handle: await primitives.open(path, (flags & ~fsConstants.O_CREAT) | NOFOLLOW), created: false }
+    : { handle: await primitives.open(path, flags | fsConstants.O_EXCL | NOFOLLOW, mode), created: true };
+}
+
+/**
+ * A file THIS open created, and whose verification then failed, is removed —
+ * an ancestor swapped for a link between the walk and the create can make
+ * the create land outside the root (CodeRabbit on #3057). Only when the name
+ * still leads to that very file (same identity): an entry somebody else put
+ * there is never touched. Best effort: an ancestor swapped back in the
+ * meantime leaves the (empty) file where it landed, and nothing is written
+ * to it either way.
+ */
+async function removeCreated(path: string, held: HandleStats | null, primitives: FsPrimitives): Promise<void> {
+  if (held === null) return;
+  try {
+    const named = await primitives.lstat(path);
+    if (!named.isSymbolicLink() && named.isFile() && named.dev === held.dev && named.ino === held.ino) await primitives.unlink(path);
+  } catch {
+    // gone, or unreadable: nothing of ours to remove
+  }
 }
 
 /**
@@ -195,9 +264,10 @@ export async function openVerified(path: string, flags: number, mode: number | u
   for (const dir of ancestorsBelow(rootReal, path)) recorded.push(await verifyDirectory(dir, primitives));
 
   // 2. open the target itself, never following a link, never truncating.
-  const handle = await primitives.open(path, flags | NOFOLLOW, mode);
+  const { handle, created } = await openTarget(path, flags, mode, primitives);
+  let held: HandleStats | null = null;
   try {
-    const held = await handle.stat();
+    held = await handle.stat();
     if (!held.isFile()) throw new VerificationError('not_regular_file', path);
     const named = await primitives.lstat(path);
     if (named.isSymbolicLink()) throw new VerificationError('symlink', path);
@@ -219,6 +289,7 @@ export async function openVerified(path: string, flags: number, mode: number | u
     return handle;
   } catch (error) {
     await handle.close().catch(() => undefined);
+    if (created) await removeCreated(path, held, primitives);
     throw error;
   }
 }
@@ -278,15 +349,19 @@ export function createFsRunner(primitives: FsPrimitives = createFsRunner.nodePri
   };
 }
 
-/** The real primitives, exposed so a test can wrap them with a hook. */
-createFsRunner.nodePrimitives = function nodePrimitives(): FsPrimitives {
+/**
+ * The real primitives, exposed so a test can wrap them with a hook. Paths
+ * are bridge form in and out; `paths` translates at the syscall (identity on
+ * POSIX).
+ */
+createFsRunner.nodePrimitives = function nodePrimitives(platform: NodeJS.Platform | string = process.platform, paths: PlatformPaths = platformPaths(platform)): FsPrimitives {
   return {
-    platform: process.platform,
+    platform,
     open: async (path, flags, mode) => {
-      const handle = await fsp.open(path, flags, mode);
+      const handle = await fsp.open(paths.toNative(path), flags, mode);
       return {
         fd: handle.fd,
-        stat: () => handle.stat(),
+        stat: () => handle.stat({ bigint: true }),
         readFile: () => handle.readFile(),
         writeFile: (data) => handle.writeFile(data),
         truncate: (length) => handle.truncate(length),
@@ -294,7 +369,13 @@ createFsRunner.nodePrimitives = function nodePrimitives(): FsPrimitives {
         close: () => handle.close(),
       };
     },
-    lstat: (path) => fsp.lstat(path),
-    realpath: (path) => fsp.realpath(path),
+    lstat: async (path) => fsp.lstat(paths.toNative(path), { bigint: true }),
+    unlink: async (path) => fsp.unlink(paths.toNative(path)),
+    realpath: async (path) => {
+      const real = await fsp.realpath(paths.toNative(path));
+      const bridge = paths.toBridge(real);
+      if (bridge === null) throw new UntranslatablePathError(real);
+      return bridge;
+    },
   };
 };

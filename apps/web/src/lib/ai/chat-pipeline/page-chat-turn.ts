@@ -15,6 +15,7 @@
  * strategy, is enumerated in `handle-chat-turn.ts`'s divergence table.
  */
 
+import { hasUsableLoginAccount } from '@/lib/agent-accounts/login-account-availability';
 import { isAgentAccount } from '@pagespace/lib/auth/agent/display-name';
 import { NextResponse } from 'next/server';
 import {
@@ -33,17 +34,20 @@ import { authorizePageConversation } from '@/lib/ai/core/authorize-page-conversa
 import { resolveGenerationAdmission } from '@/lib/ai/core/generation-admission';
 import { mergeToolSets } from '@/lib/ai/core/tool-utils';
 import { finishTool, FINISH_TOOL_NAME } from '@/lib/ai/tools/finish-tool';
+import { finishWithReply } from '@/lib/ai/core/final-reply';
 import { askUserTools, ASK_USER_TOOL_NAME } from '@/lib/ai/tools/ask-user-tools';
+import { notifyUserTools } from '@/lib/ai/tools/notify-user-tools';
 import { REQUEST_ENV_APPROVAL_TOOL_NAME } from '@/lib/ai/tools/env-approval-tools';
 import { withEnvApprovalTool } from '@/lib/ai/core/local-env-binding';
 import {
-  extractClientAskUserResults,
   applyAskUserResultsToPageMessage,
   dismissPendingAskUserForPageConversation,
 } from '@/lib/ai/core/ask-user-resume';
 import { MAX_CHAT_INFLIGHT } from '@pagespace/lib/billing/credit-pricing';
 import { canConsumeAI } from '@pagespace/lib/billing/credit-gate';
 import { isMeteringExempt } from '@pagespace/lib/ai/model-defaults';
+import { resolveModelKeySource, type ModelKeySource } from '@/lib/ai/core/model-key-source';
+import { decideTurnKey, markManagedTurn } from './turn-key';
 import { estimateChatHoldCentsForModel } from '@pagespace/lib/monitoring/chat-pricing';
 import { makeOnStepFinishHandler } from '@/lib/ai/core/step-finish-handler';
 import { releaseHold } from '@pagespace/lib/billing/credit-consume';
@@ -75,23 +79,21 @@ import { actorFromAuth } from '../../auth/request-actor';
  * other.
  */
 import { ConversationHistoryDeletedError } from '@/lib/repositories/resolve-or-create-conversation';
-import { userMessageSaveRefusal } from './user-message-save-refusal';
+import { userMessageSaveRefusal, userMessageSource } from './user-message-save-refusal';
 // Mention-notification RECIPIENTS are an audience (third parties), so they resolve through getUsersWhoCanViewPage.
 import { getUsersWhoCanViewPage } from '@pagespace/lib/permissions/permissions';
 import { getActorInfo } from '@pagespace/lib/monitoring/activity-logger';
 import { createAIProvider, updateUserProviderSettings, createProviderErrorResponse, isProviderError, type ProviderRequest } from '@/lib/ai/core/provider-factory';
 import { pageSpaceTools } from '@/lib/ai/core/ai-tools';
-import { extractMessageContent, extractToolCalls, extractToolResults, sanitizeMessagesForModel, convertDbMessageToUIMessage } from '@/lib/ai/core/message-utils';
+import { extractMessageContent, extractToolCalls, extractToolResults, convertDbMessageToUIMessage } from '@/lib/ai/core/message-utils';
 import { messageRepository } from '@/lib/repositories/message-repository';
 import { turnActorDisplayName } from '@/lib/repositories/message-authors';
 import { buildAssistantPersistencePayload } from '@/lib/ai/core/persistAssistantParts';
-import { processMentionsInMessage, buildMentionSystemPrompt } from '@/lib/ai/core/mention-processor';
+import { planAnsweredMessagePrompts } from './answered-message-prompts';
 import {
-  buildCommandPromptSection,
   isSoloBuiltinCommand,
   type CommandExecutionPlan,
 } from '@/lib/ai/core/command-processor';
-import { planCommandExecutions } from '@/lib/ai/core/command-resolver';
 import { toolModelContext } from '@/lib/ai/core/tool-model-context';
 import { commandsForModel } from '@/lib/ai/core/command-model-policy';
 import { respondWithHelpAnswer } from '@/lib/ai/core/help-responder';
@@ -116,6 +118,7 @@ import {
   filterToolsForSandboxEnablement,
   filterToolsForSandboxTier,
   filterToolsForAgentAccounts,
+  filterToolsForLoginAccounts,
 } from '@/lib/ai/core/tool-filtering';
 import { resolveSandboxToolEligibilityForConversation } from '@/lib/ai/core/sandbox-tool-eligibility';
 import { shouldExposeImageGen } from '@/lib/ai/core/image-gen-access';
@@ -137,7 +140,7 @@ import {
   withCacheBreakpoints,
   withSystemCacheBreakpoint,
 } from '@/lib/ai/core/prompt-assembly';
-import { prepareHistoryForModel, finishModelRequest, agentLoopPrepareStep } from '@/lib/ai/core/context-assembly';
+import { prepareHistoryForModel, finishModelRequest, agentLoopPrepareStep, cacheBoundaryFor } from '@/lib/ai/core/context-assembly';
 import { getAgentMemoryContext, buildAgentMemorySection } from '@/lib/ai/core/agent-memory';
 
 import { db } from '@pagespace/db/db'
@@ -161,9 +164,9 @@ import {
   createStreamAbortController,
   removeStream,
 } from '@/lib/ai/core/stream-abort-registry';
-import { runAgentWithRetry, AGENT_MAX_STEPS, isRunAborted, type RunAgentWithRetryResult } from '@/lib/ai/core/run-agent-with-retry';
+import { runAgentWithRetry, AGENT_MAX_STEPS, agentRunSucceeded, isRunAborted, type RunAgentWithRetryResult } from '@/lib/ai/core/run-agent-with-retry';
 import { agentRunBillingFields } from '@/lib/ai/core/agent-run-billing';
-import { estimateSystemPromptTokens, estimateToolDefinitionTokens } from '@pagespace/lib/monitoring/ai-context-calculator';
+import { estimateSystemPromptTokens, estimateToolDefinitionTokens, getContextWindowSize } from '@pagespace/lib/monitoring/ai-context-calculator';
 import { resolveRequestContext } from '@/lib/ai/core/resolve-request-context';
 import { locationContextToPageContext, pageContextToLocationContext } from '@/lib/ai/shared/buildPageContext';
 import type { LocationContext } from '@/lib/ai/shared/chat-types';
@@ -172,6 +175,8 @@ import { validateUserMessageFileParts, hasFileParts } from '@/lib/ai/core/valida
 import { hasVisionCapability, getToolMediaCapabilities } from '@/lib/ai/core/model-capabilities';
 import { conversationRepository } from '@/lib/repositories/conversation-repository';
 import { deriveConversationTitle } from '@/lib/repositories/derive-conversation-title';
+import { newUserMessageOf, type TurnIntent } from './turn-request';
+import { readRegenerateTarget, supersedeForRegenerate, visionRefusalFor } from './regenerate-turn';
 
 
 /**
@@ -185,8 +190,26 @@ export interface PageChatTurnContext {
   browserSessionId: string;
   /** The parsed JSON body, narrowed by this strategy to `PageChatRequestBody`. */
   body: unknown;
+  /**
+   * The turn this request asks for, resolved by the entry from `turn` or legacy `messages[]`
+   * (`turn-request.ts`). The ONLY source of the new message, the ask_user answers, or the
+   * message to regenerate — this strategy never reads the request's message array (CHAT-2).
+   */
+  intent: TurnIntent;
   /** Time-to-first-token instrumentation, started when the request arrived. */
   timer: TurnTimer;
+  /**
+   * BYOK (ADR 0009): set on a dispatched worker's turn — the key its dispatching model run was on. On PageSpace's key
+   * the turn stays there (the message may carry an org's content); on the person's key it must run there too, or it
+   * is refused (its answer goes back to that run).
+   */
+  callerKeySource?: 'managed' | 'user_key';
+  /**
+   * The trusted authoring source of this turn's user message (`messages.source`). Set ONLY by a server-side caller
+   * that authenticated by other means — the signed agent-dispatch hop for a scheduled wakeup — and never read from a
+   * request body, so a browser cannot make its own message look scheduled.
+   */
+  messageSource?: 'wakeup';
 }
 
 
@@ -196,7 +219,7 @@ export interface PageChatTurnContext {
  * JSON and this strategy narrows what it was handed.
  */
 interface PageChatRequestBody {
-  messages: UIMessage[];
+  // `turn` / legacy `messages[]` are read by the entry, once, into `ctx.intent`.
   chatId?: string;
   /** Optional - will be auto-generated if not provided. */
   conversationId?: string;
@@ -367,6 +390,8 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
   let bufferedPartsAtStreamError: Awaited<ReturnType<StreamLifecycleHandle['getParts']>> | undefined;
   // The credit-gate reservation for this request, released when usage is billed.
   let holdId: string | undefined;
+  // BYOK (ADR 0009): whose key the turn runs on; read by the error path's billing too.
+  let turnKeySource: ModelKeySource = 'managed';
   // What the gate named: the wallet, the source and the funding tier (see turn-credit).
   let credit: TurnCredit = UNGATED_TURN_CREDIT;
   // True once the stream/error handler owns the hold's release. Any earlier
@@ -394,15 +419,15 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     // destructure immediately below is, as before, the single declaration of
     // what `POST /api/ai/chat` accepts.
     const requestBody = ctx.body as PageChatRequestBody;
+    const { intent } = ctx;
     loggers.ai.debug('AI Chat API: Request body received', {
-      messageCount: requestBody.messages?.length || 0,
+      turnKind: intent.kind,
       chatId: requestBody.chatId,
       selectedProvider: requestBody.selectedProvider,
       selectedModel: requestBody.selectedModel,
     });
     
     const {
-      messages, // Used ONLY to extract new user message, NOT for conversation history
       chatId: requestChatId, // chat ID (page ID) - standard AI SDK pattern
       conversationId: requestConversationId, // Conversation session ID (auto-generated if not provided)
       selectedProvider: requestSelectedProvider,
@@ -424,12 +449,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     // Global assistant will continue to use the role system
     loggers.ai.debug('AI Page Chat API: Page AI using custom agent configuration');
 
-    // Validate required parameters
-    if (!messages || messages.length === 0) {
-      loggers.ai.warn('AI Chat API: No messages provided');
-      return NextResponse.json({ error: 'messages are required' }, { status: 400 });
-    }
-
+    // Validate required parameters. The turn itself was validated by the entry.
     if (!chatId) {
       loggers.ai.warn('AI Chat API: No chatId provided');
       return NextResponse.json({ error: 'chatId is required' }, { status: 400 });
@@ -440,7 +460,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     // undefined here rather than trusting whatever the client claimed. Falls back to
     // the legacy client-computed pageContext only for old clients that never sent a
     // contextRef at all. Deferred until after the required-field checks above so an
-    // invalid request (no messages/chatId) fails fast without an extra DB round-trip.
+    // invalid request (no chatId) fails fast without an extra DB round-trip.
     const resolvedLocation = contextRef
       ? await resolveRequestContext(authResult, contextRef, (denied) => {
           auditRequest(request, {
@@ -480,29 +500,19 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
       return NextResponse.json({ error: 'Authentication failed' }, { status: 401 });
     }
 
+    // The NEW user message this turn carries, if any — only a `user_message` turn has one. A
+    // regenerate re-answers a message that is already saved; a tool_answer carries none.
+    const userMessage = newUserMessageOf(intent);
+
     // Image security validation — validate file parts in the user message
-    const userMessageForValidation = messages[messages.length - 1];
-    const messageHasImages = userMessageForValidation?.role === 'user' && hasFileParts(userMessageForValidation);
-    if (messageHasImages) {
-      const imageValidation = validateUserMessageFileParts(userMessageForValidation);
+    const messageHasImages = !!userMessage && hasFileParts(userMessage);
+    if (userMessage && messageHasImages) {
+      const imageValidation = validateUserMessageFileParts(userMessage);
       if (!imageValidation.valid) {
         loggers.ai.warn('AI Chat API: Image validation failed', { error: imageValidation.error });
         return NextResponse.json({ error: imageValidation.error }, { status: 400 });
       }
     }
-
-    // Extracted once and reused below (isSoloHelpRequest here, and the
-    // user-message-save block further down) — extractMessageContent must run
-    // at most once per request. userMessageForValidation and the userMessage
-    // declared below are the same array element (messages[messages.length - 1]).
-    const userMessageContent =
-      userMessageForValidation?.role === 'user' ? extractMessageContent(userMessageForValidation) : '';
-
-    // A message that is nothing but the /help chip answers directly from code
-    // (see help-responder.ts) — no model call, so no credit hold is taken for
-    // it. Computed this early so it can gate the credit gate below. /help
-    // combined with other text is a real question and stays on the LLM path.
-    const isSoloHelpRequest = isSoloBuiltinCommand(userMessageContent, 'help');
 
     // Check if user has permission to view and edit this AI chat page
     const maskedUserId = maskIdentifier(userId);
@@ -549,9 +559,9 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
       chatId: maskedChatId,
     });
     
-    loggers.ai.info('AI Chat API: Validation passed', { 
-      messageCount: messages.length, 
-      chatId 
+    loggers.ai.info('AI Chat API: Validation passed', {
+      turnKind: intent.kind,
+      chatId
     });
 
     turnTimer.mark('permissions');
@@ -617,12 +627,15 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     // this path (the tool layer enforces the same ceiling for actor-driven
     // reads; this is the equivalent for a value the route reads directly).
     let memberDriveContextPrefix = '';
+    // BYOK (ADR 0009 I6): the drives whose prompts reach the model, so an org's drive keeps the turn on PageSpace's key.
+    let memberContextDriveIds: string[] = [];
     try {
       const allowedDriveIds = getAllowedDriveIds(authResult);
       const allContextDrives = await getAgentContextDrives(chatId);
       const contextDrives = allowedDriveIds.length > 0
         ? allContextDrives.filter((d) => allowedDriveIds.includes(d.driveId))
         : allContextDrives;
+      memberContextDriveIds = contextDrives.map((d) => d.driveId);
       if (contextDrives.length > 0) {
         memberDriveContextPrefix = contextDrives
           .map((d) => `## DRIVE CONTEXT: ${d.driveName}\n\n${d.drivePrompt}\n\n---\n\n`)
@@ -752,6 +765,39 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
       isNewConversation: !requestConversationId
     });
 
+    // REGENERATE (CHAT-3) re-answers a message that is already saved in THIS conversation,
+    // which was just authorized above. Read here — before the credit gate, which a solo
+    // /help skips — so the turn knows what it is answering. The read is a pre-check only;
+    // the supersede write below re-resolves the message under the conversation lock.
+    let regenerated: UIMessage | undefined;
+    if (intent.kind === 'regenerate') {
+      // A new conversation (no id supplied) has nothing to regenerate.
+      if (!requestConversationId) return NextResponse.json({ error: 'Message not found' }, { status: 404 });
+      const target = await readRegenerateTarget(conversationId, intent.userMessageId, (row) =>
+        convertDbMessageToUIMessage({ ...row, pageId: chatId }),
+      );
+      if (!target.ok) return target.response;
+      regenerated = target.message;
+    }
+    // The user message this turn ANSWERS: the new one, or the one being regenerated.
+    const answeredMessage = userMessage ?? regenerated;
+    // A regenerate re-answers stored images on the model the Retry names — gate it as the send was.
+    if (regenerated) {
+      const visionRefusal = visionRefusalFor(regenerated, selectedModel || page.aiModel);
+      if (visionRefusal) return visionRefusal;
+    }
+
+    // Extracted once and reused below (isSoloHelpRequest here, and the
+    // user-message-save block further down) — extractMessageContent must run
+    // at most once per request.
+    const userMessageContent = answeredMessage ? extractMessageContent(answeredMessage) : '';
+
+    // A message that is nothing but the /help chip answers directly from code
+    // (see help-responder.ts) — no model call, so no credit hold is taken for
+    // it. Computed before the credit gate so it can gate it. /help combined
+    // with other text is a real question and stays on the LLM path.
+    const isSoloHelpRequest = isSoloBuiltinCommand(userMessageContent, 'help');
+
     // Agent-dispatch depth (spawn_session/send_session): a worker's turn rides
     // this same route, and the header is how the chain depth survives the HTTP
     // hop so the depth cap (MAX_AGENT_DEPTH) still terminates A→B→C. Untrusted
@@ -802,7 +848,17 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     // SPEND-3: the source the gate preselected for a conversation with none stored. A first turn
     // gates before its row exists, so it is pinned right after the row is created (below).
     let conversationSourceWalletId: string | undefined;
-    if (!isMeteringExempt(gateProvider) && !isSoloHelpRequest) {
+    // BYOK (ADR 0009): whose key this turn runs on, decided ONCE for the gate, the provider and billing, on every
+    // drive whose content the turn carries and the conversation it replays. A turn on the person's own OpenRouter
+    // key takes no credit hold and is never charged (turn-key.ts).
+    const keyDecision = await decideTurnKey({
+      soloHelp: isSoloHelpRequest,
+      callerKeySource: ctx.callerKeySource,
+      resolve: () => resolveModelKeySource({ userId: userId!, provider: gateProvider, driveId: page.driveId, contentDriveIds: memberContextDriveIds, conversationId }),
+    });
+    if ('refusal' in keyDecision) return keyDecision.refusal;
+    turnKeySource = keyDecision.source;
+    if (!isMeteringExempt(gateProvider) && turnKeySource !== 'user_key' && !isSoloHelpRequest) {
       const creditGate = await canConsumeAI(userId, personalTurnTiers(user?.subscriptionTier).gate, {
         spend: pageSpend,
         estCostCents: estimateChatHoldCentsForModel(selectedModel),
@@ -847,8 +903,10 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     // owned by someone else, and the pre-existing behavior (proceed; the
     // message write's own in-transaction create/lock decides) is deliberately
     // preserved here rather than changed under cover of a fail-closed fix.
+    let createOutcome: Awaited<ReturnType<typeof conversationRepository.createConversation>> | null = null;
     try {
       const created = await conversationRepository.createConversation(conversationId, userId!, chatId);
+      createOutcome = created;
       if (created === 'message_owner_conflict') {
         loggers.ai.warn('AI Chat API: conversation id already owned by another user\'s messages', {
           conversationId,
@@ -872,14 +930,36 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
       );
     }
     turnTimer.mark('conversation_ensured');
+    // A conversation not vetted above whose row another request created in between (this turn's create answered
+    // `exists`) is authorized now as the vetting would have: the caller never appends to, or marks, a conversation
+    // they may not write.
+    if (existingConversation === null && createOutcome === 'exists') {
+      const raced = await conversationRepository.getConversation(conversationId);
+      if (raced === null || !authorizePageConversation(raced, { userId: userId!, pageId: chatId! }).allowed) {
+        loggers.ai.warn('AI Chat API: rejected a conversation another request created first', { userId, conversationId });
+        return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+      }
+    }
+    // BYOK (ADR 0009 I10): the gate admitted the turn and the caller may write the conversation: a managed turn marks
+    // it before its message is saved. A conversation whose messages are someone else's is never marked.
+    if (createOutcome !== 'message_owner_conflict') await markManagedTurn(keyDecision, conversationId);
+
+    // The model-facing prompt sections the ANSWERED message contributes (@mentions, command
+    // injections) — for a new message and a regenerate alike (answered-message-prompts.ts).
+    const planAnsweredPrompts = async (messageContent: string): Promise<void> => {
+      ({ mentionSystemPrompt, commandPlans, commandSystemPrompt } = await planAnsweredMessagePrompts({
+        messageContent, sender: turnActor, driveId: page.driveId, isSoloHelpRequest, log: loggers.ai, label: 'AI Chat API',
+      }));
+      // A solo /help plans no commands, so it records no planning phase.
+      if (!isSoloHelpRequest) turnTimer.mark('commands_planned');
+    };
 
     // Save user's message immediately to database (database-first approach)
-    const userMessage = messages[messages.length - 1]; // Last message is the new user message
     // Set below (fire-early/await-late — see the ask_user branches ~30 lines down)
     // and joined right before the history load, so its DB round trip overlaps
     // with the independent setup in between instead of blocking it.
     let askUserSyncPromise: Promise<unknown> | undefined;
-    if (userMessage && userMessage.role === 'user') {
+    if (userMessage) {
       try {
         const messageId = resolveMessageId(userMessage.id);
         // Reassign so every downstream use of `userMessage` (the broadcast below,
@@ -891,43 +971,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
         userMessage.id = messageId;
         const messageContent = userMessageContent;
 
-        // Process @mentions in the user message
-        const processedMessage = processMentionsInMessage(messageContent);
-
-        if (processedMessage.mentions.length > 0) {
-          mentionSystemPrompt = buildMentionSystemPrompt(processedMessage.mentions);
-          loggers.ai.info('AI Chat API: Found @mentions in user message', {
-            mentionCount: processedMessage.mentions.length,
-            pageIds: processedMessage.pageIds
-          });
-        }
-
-        // Resolve every command token in the message (if any) with the
-        // SENDER's permissions. The tokens stay in the saved content —
-        // transcripts render each as a chip; only the system prompt gains
-        // the injections.
-        //
-        // Skipped for a solo /help: it would resolve /help's dynamic
-        // section (a DB read building the model-facing command list, via
-        // resolveBuiltinInjection -> loadAvailableCommands) only for
-        // commandSystemPrompt, which the solo-help short-circuit below
-        // never sends to a model — respondWithHelpAnswer builds its own
-        // "used" pill directly and does its own (single) command-list read.
-        if (!isSoloHelpRequest) {
-          commandPlans = await planCommandExecutions(messageContent, turnActor, {
-            driveId: page.driveId,
-          });
-          turnTimer.mark('commands_planned');
-          if (commandPlans.length > 0) {
-            commandSystemPrompt = buildCommandPromptSection(commandPlans);
-            for (const plan of commandPlans) {
-              loggers.ai.info('AI Chat API: Command resolution', {
-                kind: plan.kind,
-                ...(plan.kind === 'skip' ? { reason: plan.reason } : {}),
-              });
-            }
-          }
-        }
+        await planAnsweredPrompts(messageContent);
 
         loggers.ai.debug('AI Chat API: Saving user message immediately', { id: messageId, contentLength: messageContent.length });
 
@@ -958,6 +1002,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
           toolCalls: undefined,
           toolResults: undefined,
           uiMessage: userMessage,
+          ...userMessageSource(ctx),
           triggeredBy: { userId: userId!, browserSessionId },
           // Runs inside the repository's transaction, immediately before the
           // message write — same statements, same lock order as before the
@@ -1089,23 +1134,41 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
       }).catch((error) => {
         loggers.ai.error('AI Chat API: Failed to dismiss pending ask_user question', error as Error);
       });
-    } else if (userMessage?.role === 'assistant') {
+    } else if (intent.kind === 'tool_answer') {
       // Resume request: the client answered a pending ask_user question via
       // addToolResult (no new user message). Merge the answer into the
       // persisted assistant row so history load below picks it up. Same
       // fire-early/await-late pattern as the dismissal branch above.
-      const clientResults = extractClientAskUserResults(userMessage);
-      if (clientResults.length > 0) {
+      if (intent.results.length > 0) {
         askUserSyncPromise = applyAskUserResultsToPageMessage({
-          messageId: userMessage.id,
+          messageId: intent.assistantMessageId,
           pageId: chatId as string,
           conversationId,
-          results: clientResults,
+          results: intent.results,
         }).catch((error) => {
           loggers.ai.error('AI Chat API: Failed to merge ask_user answer', error as Error);
         });
       }
+    } else if (intent.kind === 'regenerate') {
+      // REGENERATE (CHAT-3): the answered message is not re-saved and its @mentions are not
+      // re-notified — it was sent once. Its prompt sections ARE rebuilt, so the model sees what the
+      // first answer saw. Its old replies are superseded later, once nothing can refuse the turn.
+      await planAnsweredPrompts(userMessageContent);
     }
+
+    // REGENERATE's write: supersede the replies to the answered message server-side — one
+    // repository write, tombstones + rev bumps in its transaction, emits after commit — so the
+    // history then loaded ends at that message and the model answers it afresh. Called only once
+    // every refusal is behind the turn (see `supersedeForRegenerate`).
+    const supersedeRegenerated = (userMessageId: string) =>
+      supersedeForRegenerate({
+        conversationId: conversationId!,
+        channelId: chatId!,
+        userMessageId,
+        scope: { kind: 'page', pageId: chatId! },
+        legacyChannelId: chatId!,
+        triggeredBy: { userId: userId!, displayName: user?.name ?? 'Someone', browserSessionId },
+      });
 
     // The user's /help message is already durably saved above (same generic
     // transaction as any other message) — answer it directly from code and
@@ -1117,6 +1180,10 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     // land alongside that turn instead of taking it over, unlike every
     // other message.
     if (isSoloHelpRequest) {
+      if (intent.kind === 'regenerate') {
+        const refusal = await supersedeRegenerated(intent.userMessageId);
+        if (refusal) return refusal;
+      }
       await startGenerationExclusive({
         conversationId: conversationId!,
         run: () => takeOverConversationStreams({ conversationId: conversationId!, channelId: chatId! }),
@@ -1131,7 +1198,8 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
       // already-complete synthetic reply risks destabilizing it for every
       // OTHER conversation; collaborators see the reply on next refetch,
       // same as the already-documented new-conversation-sidebar gap.
-      if (existingConversation?.isShared === true) {
+      // A regenerated /help was broadcast when it was first sent.
+      if (userMessage && existingConversation?.isShared === true) {
         broadcastChatUserMessage({
           message: userMessage,
           pageId: chatId!,
@@ -1143,7 +1211,9 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
       return await respondWithHelpAnswer({
         sender: turnActor,
         driveId: page.driveId,
-        originalMessages: messages,
+        // The one message this reply answers. The full history was never needed here: the
+        // reply is synthesized from code and persisted under its own id.
+        originalMessages: answeredMessage ? [answeredMessage] : [],
         persist: (payload, messageId) =>
           saveTerminalAssistantMessage({
             messageId,
@@ -1185,6 +1255,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
       subscriptionTier: credit.entitlementTier ?? personalTurnTiers(user?.subscriptionTier).capability,
       isAdmin: isAdminUser,
       requiresProSubscription,
+      ownKey: turnKeySource === 'user_key',
     });
     if (!admission.allowed) {
       if (admission.reason === 'provider_admin_only') return createAdminRestrictedResponse();
@@ -1266,7 +1337,12 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     };
 
     // Thread the already-loaded user row through the factory so it skips redundant DB selects.
-    const providerResult = await createAIProvider(userId, providerRequest, { user: user ?? null, driveId: page.driveId });
+    const providerResult = await createAIProvider(userId, providerRequest, {
+      user: user ?? null,
+      driveId: page.driveId,
+      keySource: keyDecision,
+      modelCall: { sessionId: authSessionIdOf(authResult) ?? null, conversationId },
+    });
 
 
     // POL-8: a command's pages reach this turn's model only when their org allows the model it resolved.
@@ -1400,6 +1476,11 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
       // The tier gate strips only the COMPUTE tools — a free payer keeps the
       // chat-only session family (sessions/chat are free on every plan).
       filteredTools = filterToolsForSandboxTier(filteredTools, sandboxTierEligible) as ToolSet;
+      // browser_login only for an agent that has a website login this person can use (slice 4).
+      if ('browser_login' in filteredTools) {
+        const loginAvailable = await hasUsableLoginAccount({ actor: turnActor, owner: { kind: 'agent_page', agentPageId: page.id } });
+        filteredTools = filterToolsForLoginAccounts(filteredTools, loginAvailable) as ToolSet;
+      }
       // spawn_session/send_session used to be stripped for MCP-authenticated
       // requests, because dispatch worked by forwarding the caller's browser
       // session cookie and an MCP request has none — so advertising them could
@@ -1632,6 +1713,14 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     // Always inject the finish tool so the model can signal task completion
     filteredTools = { ...filteredTools, ...finishTool } as ToolSet;
 
+    // notify_user is available to every agent (SLP-2.2), whatever its saved
+    // allowlist or exposure mode: it can only ever notify the person this turn
+    // runs for, about this turn's reply. Someone else's Imago gets no tool at all
+    // (above), and that includes this one.
+    if (!foreignImago) {
+      filteredTools = { ...filteredTools, ...notifyUserTools } as ToolSet;
+    }
+
     // Interactive ask_user tool (execute-less, pauses the turn for user input).
     // Injected after allowlist/exposure transforms, like finish, so it is always
     // directly callable and never routed through tool_search/execute_tool.
@@ -1677,6 +1766,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
         showPageTree: page.includePageTree === true,
         allowedDriveIds: getAllowedDriveIds(authResult),
         excludedDriveIds: imagoContext.excludedDriveIds,
+        modelKeySource: turnKeySource,
         timer: turnTimer,
       });
       personalization = assistantContext.personalization;
@@ -1684,7 +1774,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
       timestampSystemPrompt = assistantContext.timestampPrompt;
     } else {
       // Fetch user personalization for AI system prompt injection
-      personalization = await getUserPersonalization(turnActor);
+      personalization = await getUserPersonalization(turnActor, { modelKeySource: turnKeySource });
       turnTimer.mark('personalization');
       if (personalization) {
         loggers.ai.debug('AI Chat API: User personalization loaded', {
@@ -1768,7 +1858,10 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     // the page, so it lives in the STABLE system section (not the volatile block).
     let agentMemoryPrompt = '';
     if (page.type === 'AI_CHAT') {
-      const memoryContent = await getAgentMemoryContext(chatId, turnActor);
+      const memoryContent = await getAgentMemoryContext(chatId, turnActor, {
+        modelKeySource: turnKeySource,
+        ...(resolvedProvider && resolvedModelName && { model: { provider: resolvedProvider, modelId: resolvedModelName } }),
+      });
       turnTimer.mark('agent_memory_loaded');
       agentMemoryPrompt = buildAgentMemorySection(memoryContent);
     }
@@ -1829,6 +1922,11 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     if (askUserSyncPromise) await askUserSyncPromise;
     turnTimer.mark('ask_user_synced');
 
+    if (intent.kind === 'regenerate') {
+      const refusal = await supersedeRegenerated(intent.userMessageId);
+      if (refusal) return refusal;
+    }
+
     const pageId = chatId as string;
     // Reads the UNIFIED `messages` table (epic "Agent-Session Single Source of
     // Truth", Phase 4 / D6 — reader cutover). Same rows, same order, same page
@@ -1882,6 +1980,9 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
       tools: filteredTools as Record<string, unknown>,
       user: user ? { id: user.id, role: user.role } : null,
       spend: credit.spend,
+      // BYOK: the compaction this turn schedules decides as the turn did (ADR 0009).
+      keySource: turnKeySource,
+      contentDriveIds: memberContextDriveIds,
     });
     turnTimer.mark('history_compacted');
     const { scheduleCompaction } = prepared;
@@ -1890,12 +1991,6 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
       tools: filteredTools,
     });
     turnTimer.mark('history_prepared');
-
-    // Intentional second sanitize (prepareHistoryForModel already sanitized once):
-    // createUIMessageStream must receive the FULL conversation history for the UI
-    // (originalMessages), not the compacted/elided model tail in preparedMessages —
-    // so conversationHistory is sanitized directly instead of reusing the seam output.
-    const sanitizedMessages = sanitizeMessagesForModel(conversationHistory);
 
     loggers.ai.debug('AI Chat API: Tools configured for Page AI', { toolCount: Object.keys(filteredTools).length });
     loggers.ai.info('AI Chat API: Starting streamText for Page AI', { model: currentModel, pageName: page.title });
@@ -1916,7 +2011,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     // fail-closed answer. Saves a second (and third) read of the same row per message.
     isConversationShared = existingConversation?.isShared === true;
 
-    if (userMessage && userMessage.role === 'user') {
+    if (userMessage) {
       // LEGACY page-room broadcast, transitional (Agent-Session SSoT epic
       // Phase 2): the AUTHORITATIVE `conversation:message_created` already
       // went out unconditionally to the `conv:<id>` room from
@@ -1978,8 +2073,14 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     }
 
     try {
-      const sdkStream = createUIMessageStream({
-        originalMessages: sanitizedMessages,
+      const sdkStream = createUIMessageStream<UIMessage>({
+        // EMPTY, deliberately (CHAT-8). The SDK uses `originalMessages` for one thing that
+        // matters here: when it ends with an assistant message, the stream CONTINUES that message
+        // — its parts are copied into `responseMessage`, which `onFinish` saves under the new
+        // server id. On an ask_user resume the DB history ends with the paused row, so the reply
+        // duplicated it. `onFinish` reads only `responseMessage`, so nothing needs the history;
+        // empty, the SDK always starts a new message under `generateId`'s server id.
+        originalMessages: [],
         generateId: () => serverAssistantMessageId!,
         execute: async ({ writer }) => {
           // Pre-aborted (#2028 item 1, see StreamLifecycleHandle.preAborted) — nothing past this
@@ -2010,6 +2111,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
               buildVolatileTurnContext({
                 timestampPrompt: timestampSystemPrompt,
                 locationPrompt,
+                environmentPrompt: envApproval.environmentPrompt,
                 mentionPrompt: mentionSystemPrompt,
                 commandCatalogPrompt: userCommandCatalog.catalogPrompt,
                 commandPrompt: commandSystemPrompt,
@@ -2019,6 +2121,67 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
           // disconnect) or ends mid-tool without the finish tool, transparently
           // re-drive the loop under one message envelope. The loop lives inside
           // execute(), so onFinish still fires exactly once below.
+          // Built once per turn, not per streamText call: a recovered run (CHAT-7) is a second
+          // call, and tools that move the agent's focus (create_page) mutate currentWorkingPage
+          // in place — a fresh object per call would reset it to the turn-start page.
+          const toolExecutionContext = {
+            userId,
+            accessActor: turnActor,
+            timezone: userTimezone,
+            // POL-8: the tools are judged by the model this turn resolved, not the raw selection.
+            ...toolModelContext(providerResult),
+            conversationId,
+            // notify_user opens the notification at this turn's reply (SLP-2.2).
+            assistantMessageId: serverAssistantMessageId,
+            // Same normalized location the model prompt was built from, so
+            // the two can never disagree about which workspace is in view.
+            locationContext: turnLocation ? {
+              currentPage: turnLocation.currentPage ?? undefined,
+              currentDrive: turnLocation.currentDrive ?? undefined,
+              breadcrumbs: turnLocation.breadcrumbs,
+            } : undefined,
+            // Turn-start snapshot of the agent's working page — tools that
+            // shift focus (e.g. create_page) mutate this in place so later
+            // tool calls in the same turn track the agent's own actions
+            // rather than staying pinned to the turn-start snapshot. Derived
+            // from the same turnLocation as everything else above, so there
+            // is exactly one answer to "where is the user" in this route.
+            currentWorkingPage: turnLocation?.currentPage ? {
+              id: turnLocation.currentPage.id,
+              title: turnLocation.currentPage.title,
+              type: turnLocation.currentPage.type,
+            } : undefined,
+            modelCapabilities: modelCapabilitiesForTools,
+            isAdmin: isAdminUser,
+            subscriptionTier: personalTurnTiers(user?.subscriptionTier).capability,
+            imageGenerationModel: user?.imageGenerationModel ?? DEFAULT_IMAGE_MODEL,
+            chatSource: {
+              type: 'page' as const,
+              agentPageId: chatId,
+              agentTitle: page.title,
+            },
+            enabledTools: agentEnabledTools ?? null,
+            authSessionId: authSessionIdOf(authResult),
+            // Bind tool execution to the MCP token's drive scope and RBAC role
+            // so a scoped token cannot reach drives outside its scope — or
+            // exceed its own membership role — via the agent's broader ACL.
+            mcpAllowedDriveIds: getAllowedDriveIds(authResult),
+            // Also carried across an agent-dispatch hop: a worker turn
+            // arrives under service auth, whose `originatingMcpTokenId` is
+            // the token that started the chain. Dropping it there would drop
+            // the app-member RBAC ceiling `actor-permissions` applies on top
+            // of the drive scope — the scope alone does not imply the role.
+            mcpTokenId: isMCPAuthResult(authResult)
+              ? authResult.tokenId
+              : isServiceAuthResult(authResult)
+                ? authResult.originatingMcpTokenId
+                : undefined,
+            // How deep in an agent-dispatch chain this turn already runs —
+            // 0 for a direct user request, N for a worker turn dispatched
+            // by spawn_session/send_session (the X-Agent-Dispatch-Depth
+            // header parsed above). The session tools' depth cap reads it.
+            agentCallDepth: agentDispatchDepth,
+          };
           const runResult = await runAgentWithRetry({
             writer,
             // Combined with the credit gate's controller (not just the plain abort registry
@@ -2036,7 +2199,14 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
             startTimeMs: startTime,
             logger: loggers.ai,
             toSentMessages,
-            buildStreamText: (messages) => {
+            // A transcript that outgrows the model's window is cut and retried once, and
+            // compacted at once (CHAT-7). Same model and provider the history seam budgeted on.
+            contextOverflow: {
+              contextWindowTokens: getContextWindowSize(resolvedModelName ?? currentModel, resolvedProvider ?? currentProvider),
+              overheadTokens: promptOverheadTokens(),
+              onOverflow: prepared.scheduleOverflowCompaction,
+            },
+            buildStreamText: (messages, opts) => {
               turnTimer.modelRequest();
               const messagesWithContext = toSentMessages(messages);
               // Apply cache breakpoints:
@@ -2044,7 +2214,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
               //   B) stableBoundaryIndex — the first tail message after the compaction
               //      summary (index 1 when a summary exists, 0 = disabled otherwise).
               //      This cross-request breakpoint survives until the next recompaction.
-              const cachedMessages = withCacheBreakpoints(messagesWithContext, stableBoundaryIndex);
+              const cachedMessages = withCacheBreakpoints(messagesWithContext, cacheBoundaryFor(stableBoundaryIndex, opts));
               return streamText({
               model,
               // Stable system prompt — no volatile sections; stays byte-identical
@@ -2056,7 +2226,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
               tools: filteredTools,
               // hasToolCall(ASK_USER_TOOL_NAME) is documentation: ask_user has no
               // execute, so v6 halts the loop on it anyway (finishReason 'tool-calls').
-              stopWhen: [hasToolCall(FINISH_TOOL_NAME), ...pauseToolNames.map((name) => hasToolCall(name)), stepCountIs(AGENT_MAX_STEPS)],
+              stopWhen: [finishWithReply(FINISH_TOOL_NAME), ...pauseToolNames.map((name) => hasToolCall(name)), stepCountIs(opts?.maxSteps ?? AGENT_MAX_STEPS)],
               // abortSignal from the abort registry — only fires on explicit user stop, never on client disconnect
               // creditAbortController fires when mid-stream credit check determines balance is exhausted
               abortSignal: creditAbortController
@@ -2065,62 +2235,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
               onStepFinish: onStepFinishForCredits
                 ? async ({ usage }) => { onStepFinishForCredits(usage); }
                 : undefined,
-              experimental_context: {
-                userId,
-                accessActor: turnActor,
-                timezone: userTimezone,
-                // POL-8: the tools are judged by the model this turn resolved, not the raw selection.
-                ...toolModelContext(providerResult),
-                conversationId,
-                // Same normalized location the model prompt was built from, so
-                // the two can never disagree about which workspace is in view.
-                locationContext: turnLocation ? {
-                  currentPage: turnLocation.currentPage ?? undefined,
-                  currentDrive: turnLocation.currentDrive ?? undefined,
-                  breadcrumbs: turnLocation.breadcrumbs,
-                } : undefined,
-                // Turn-start snapshot of the agent's working page — tools that
-                // shift focus (e.g. create_page) mutate this in place so later
-                // tool calls in the same turn track the agent's own actions
-                // rather than staying pinned to the turn-start snapshot. Derived
-                // from the same turnLocation as everything else above, so there
-                // is exactly one answer to "where is the user" in this route.
-                currentWorkingPage: turnLocation?.currentPage ? {
-                  id: turnLocation.currentPage.id,
-                  title: turnLocation.currentPage.title,
-                  type: turnLocation.currentPage.type,
-                } : undefined,
-                modelCapabilities: modelCapabilitiesForTools,
-                isAdmin: isAdminUser,
-                subscriptionTier: personalTurnTiers(user?.subscriptionTier).capability,
-                imageGenerationModel: user?.imageGenerationModel ?? DEFAULT_IMAGE_MODEL,
-                chatSource: {
-                  type: 'page' as const,
-                  agentPageId: chatId,
-                  agentTitle: page.title,
-                },
-                enabledTools: agentEnabledTools ?? null,
-                authSessionId: authSessionIdOf(authResult),
-                // Bind tool execution to the MCP token's drive scope and RBAC role
-                // so a scoped token cannot reach drives outside its scope — or
-                // exceed its own membership role — via the agent's broader ACL.
-                mcpAllowedDriveIds: getAllowedDriveIds(authResult),
-                // Also carried across an agent-dispatch hop: a worker turn
-                // arrives under service auth, whose `originatingMcpTokenId` is
-                // the token that started the chain. Dropping it there would drop
-                // the app-member RBAC ceiling `actor-permissions` applies on top
-                // of the drive scope — the scope alone does not imply the role.
-                mcpTokenId: isMCPAuthResult(authResult)
-                  ? authResult.tokenId
-                  : isServiceAuthResult(authResult)
-                    ? authResult.originatingMcpTokenId
-                    : undefined,
-                // How deep in an agent-dispatch chain this turn already runs —
-                // 0 for a direct user request, N for a worker turn dispatched
-                // by spawn_session/send_session (the X-Agent-Dispatch-Depth
-                // header parsed above). The session tools' depth cap reads it.
-                agentCallDepth: agentDispatchDepth,
-              }, // Pass userId, timezone, AI context, location context, model capabilities, and chat source to tools
+              experimental_context: toolExecutionContext,
               maxRetries: 20, // Increase from default 2 to 20 for better handling of rate limits
               onAbort: () => {
                 loggers.ai.info('AI Chat API: Stream aborted by user', {
@@ -2137,7 +2252,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
               // (the summary is always at position 0; its first tail neighbour at
               // position 1 remains stable as new messages are appended to the END of
               // the accumulating array). See agentLoopPrepareStep.
-              prepareStep: agentLoopPrepareStep(stableBoundaryIndex),
+              prepareStep: agentLoopPrepareStep(stableBoundaryIndex, { finishToolName: FINISH_TOOL_NAME, ...opts }),
             })
           },
           });
@@ -2312,6 +2427,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
 
             // Use enhanced AI monitoring with token usage from SDK
             await AIMonitoring.trackUsage({
+              keySource: turnKeySource,
               userId: userId!,
               provider: resolvedProvider ?? currentProvider,
               model: resolvedModelName!,
@@ -2330,7 +2446,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
               driveId: pageContext?.driveId || undefined,
               // 'exhausted' = retry shell gave up (failure); clean/terminal = a real
               // completion. Cost still settles regardless (the provider charged us).
-              success: agentRun?.finalOutcome !== 'exhausted',
+              success: agentRunSucceeded(agentRun),
               holdId,
               walletId: credit.walletId,
               metadata: {
@@ -2483,6 +2599,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     // Track AI usage even for errors using enhanced monitoring
     // Note: conversationId might not be available in error path, use chatId as fallback
     await AIMonitoring.trackUsage({
+      keySource: turnKeySource,
       userId: userId || 'unknown',
       provider: (resolvedProvider ?? selectedProvider) || 'unknown',
       model: billingModel,

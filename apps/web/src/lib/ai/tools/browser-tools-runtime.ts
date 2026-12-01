@@ -36,9 +36,16 @@ import { createSpritesBrowserSubstrate, type SpriteWorkerBundle } from '@pagespa
 import { createSpriteShell, createSpritesHost } from './browser-sprites-host';
 import { createBrowserSessionClient, type BrowserSessionClient } from '@pagespace/browser-worker/browser-session-client';
 import type { BrowserSubstrate } from '@pagespace/browser-worker/browser-substrate';
-import { createBrowserTools, type OperateBrowser } from './browser-tools';
+import { createBrowserTools, type LoginBrowser, type OperateBrowser } from './browser-tools';
+import { toBrowserLoginToolResult } from '@pagespace/lib/agent-accounts/password/to-browser-login-tool-result';
+import { runBrowserLogin } from './browser-login-flow';
+import { getAccountAuthority } from '@/lib/agent-accounts/account-authority-client';
+import { toolActor } from './actor-permissions';
+import { callerOf } from './http-request-tools';
+import type { ConversationId } from '@pagespace/lib/agent-accounts/grant';
 import { createBrowserMeter, type BrowserBilling } from './browser-metering-adapter';
 import { browserSessionFor } from './browser-session-for';
+import { registerLiveBrowserSignOut } from '@/lib/agent-accounts/live-browser-sign-out';
 import { productionSandboxGate, resolveSandboxActorContext } from './sandbox-tools-runtime';
 
 const IDLE_SWEEP_INTERVAL_MS = 60_000;
@@ -110,7 +117,11 @@ function browserSessionClient(): BrowserSessionClient<BrowserBilling> | null {
     cached = null;
     return null;
   }
-  const client = createBrowserSessionClient<BrowserBilling>({ substrate, controlPublicKey: key.publicKey, sign: key.sign, meter: createBrowserMeter() });
+  // A browser is one person's (its billing actor): a person's sign-out reaches only their browsers.
+  const client = createBrowserSessionClient<BrowserBilling>({ substrate, controlPublicKey: key.publicKey, sign: key.sign, meter: createBrowserMeter(), personOf: (billing) => billing.actorId });
+  registerLiveBrowserSignOut(async (input) => {
+    await client.signOut(input);
+  });
   setInterval(() => void client.sweepIdle().catch(() => undefined), IDLE_SWEEP_INTERVAL_MS).unref();
   // Machines outlive this process: empty the ones whose sessions no web process will end (a
   // restart or deploy forgets its sessions, and a paused Sprite's worker cannot time itself out).
@@ -132,11 +143,36 @@ const operate: OperateBrowser = async ({ ctx, operation }) => {
 };
 
 /**
+ * A website login (slice 4): the authority decides and gets the approval; the browser hands out a one-time
+ * key; the plane seals the login to it; this process relays the sealed blob in a `login` operation it cannot
+ * read, and hands the model only what the browser reports (the page, which fields it filled).
+ */
+const login: LoginBrowser = async ({ ctx, context, accountId, origin, usePassword }) => {
+  const client = browserSessionClient();
+  const authority = getAccountAuthority();
+  if (client === null || authority === null) return toBrowserLoginToolResult({ accountId, authority: { ok: false, reason: 'browser_unavailable' }, browser: null });
+  const { sessionId, machineId, agentId, billing } = browserSessionFor(ctx);
+  return runBrowserLogin({
+    client,
+    authority,
+    session: { sessionId, machineId, allowedOrigins: null, billing },
+    agentId,
+    actor: toolActor(context),
+    // The login is bound to the browser session's own conversation (never callerOf's per-turn fallback), so the
+    // approval a person gives is redeemed by the retry in that same conversation and browser.
+    caller: { ...callerOf(context), conversationId: ctx.conversationId as ConversationId },
+    accountId,
+    origin,
+    usePassword,
+  });
+};
+
+/**
  * Production browser tools, or none. Registered next to the sandbox tools
  * behind the CODE_EXECUTION kill switch, and only when a substrate and key
  * are configured — an unconfigured server shows the model no browser at all.
  */
 export function buildBrowserTools(): Record<string, Tool> {
   if (!isBrowserSubstrateConfigured()) return {};
-  return createBrowserTools({ resolveContext: resolveSandboxActorContext, gate: productionSandboxGate, operate });
+  return createBrowserTools({ resolveContext: resolveSandboxActorContext, gate: productionSandboxGate, operate, login });
 }

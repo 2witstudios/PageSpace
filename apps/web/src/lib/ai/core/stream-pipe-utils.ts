@@ -22,7 +22,27 @@ export interface PipeOptions {
    * interrupted step can be billed (see AbortedStepEstimate in run-agent-with-retry).
    */
   onChunk?: (chunk: UIMessageChunk) => void;
+  /**
+   * Receives the raw error behind each stream-level `error` chunk. streamText reports a provider
+   * refusing a step (a context-length 400, say) ONLY as an `error` part — nothing throws, and the
+   * chunk's text is redacted to a generic phrase — so this is the one place the retry shell can
+   * see what went wrong (see isContextOverflowError). Tool input and output errors, which the
+   * model can recover from within the run, are NOT reported here.
+   */
+  onStreamError?: (error: unknown) => void;
 }
+
+/** The SDK's own redacted default for every `errorText`; what the client always receives. */
+const REDACTED_ERROR_TEXT = 'An error occurred.';
+
+/**
+ * Prefix of the per-error token `toUIMessageStream`'s `onError` returns when an observer is set.
+ * The SDK calls `onError` for stream-level `error` parts AND for tool input/output errors, and
+ * gives no other way to tell which chunk an error belongs to; the token travels in the chunk's
+ * `errorText`, so the error is matched to its chunk, then the token is replaced by the redacted
+ * text before anything is written.
+ */
+const ERROR_TOKEN_PREFIX = '__pagespace_stream_error_';
 
 // Envelope/framing chunk types that carry no assistant content. Everything else
 // (text-*, tool-*, reasoning-*, file, source-*, data-*) is "content" — once any of it
@@ -57,12 +77,33 @@ const FRAMING_CHUNK_TYPES = new Set<string>([
  * the stream subsequently throws.
  */
 export async function pipeUIMessageStreamStrippingStart(
-  aiResult: { toUIMessageStream(): AsyncIterable<UIMessageChunk> },
+  aiResult: {
+    toUIMessageStream(options?: { onError?: (error: unknown) => string }): AsyncIterable<UIMessageChunk>;
+  },
   writer: UIMessageStreamWriter,
   options: PipeOptions = {},
 ): Promise<void> {
   let contentReported = false;
-  for await (const chunk of aiResult.toUIMessageStream()) {
+  const { onStreamError } = options;
+  const errorsByToken = new Map<string, unknown>();
+  let nextToken = 0;
+  const stream = onStreamError
+    ? aiResult.toUIMessageStream({
+        onError: (error) => {
+          const token = `${ERROR_TOKEN_PREFIX}${nextToken++}`;
+          errorsByToken.set(token, error);
+          return token;
+        },
+      })
+    : aiResult.toUIMessageStream();
+  for await (const raw of stream) {
+    let chunk = raw;
+    const errorText = 'errorText' in raw ? raw.errorText : undefined;
+    if (typeof errorText === 'string' && errorsByToken.has(errorText)) {
+      if (raw.type === 'error') onStreamError?.(errorsByToken.get(errorText));
+      errorsByToken.delete(errorText);
+      chunk = { ...raw, errorText: REDACTED_ERROR_TEXT } as UIMessageChunk;
+    }
     options.onChunk?.(chunk);
     if (!contentReported && !FRAMING_CHUNK_TYPES.has(chunk.type)) {
       contentReported = true;

@@ -58,6 +58,11 @@ const captured = vi.hoisted(() => ({
   steps: [] as unknown,
 }));
 
+// BYOK (ADR 0009): the managed-conversation mark is a write of its own; the key decision itself stays real.
+vi.mock('@/lib/ai/core/model-key-source', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/ai/core/model-key-source')>()),
+  markManagedConversation: vi.fn(async () => undefined),
+}));
 vi.mock('@/lib/ai/core/stream-lifecycle', () => ({
   createStreamLifecycle: mockCreateStreamLifecycle,
 }));
@@ -261,6 +266,7 @@ vi.mock('@pagespace/lib/monitoring/ai-monitoring', () => ({
   extractOpenRouterGenerationIds: vi.fn(() => []),
 }));
 vi.mock('@pagespace/lib/monitoring/ai-context-calculator', () => ({
+  getContextWindowSize: vi.fn().mockReturnValue(200_000),
   calculateTotalContextSize: vi.fn().mockReturnValue({
     totalTokens: 0, messageCount: 0, systemPromptTokens: 0, toolDefinitionTokens: 0,
     conversationTokens: 0, wasTruncated: false, truncationStrategy: undefined, messageIds: [],

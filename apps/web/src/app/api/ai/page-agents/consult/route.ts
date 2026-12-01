@@ -1,10 +1,12 @@
 import { toPersonalSubscriptionTier } from '@pagespace/lib/billing/subscription-tiers';
 import { NextResponse } from 'next/server';
-import { convertToModelMessages, generateText, stepCountIs, hasToolCall } from 'ai';
+import { convertToModelMessages, generateText, stepCountIs } from 'ai';
 import { finishTool, FINISH_TOOL_NAME } from '@/lib/ai/tools/finish-tool';
+import { finishWithReply, forceReplyStep } from '@/lib/ai/core/final-reply';
 import { mergeToolSets } from '@/lib/ai/core/tool-utils';
-import { filterToolsForMcpScope, filterToolsForImageGen, filterToolsForSandboxEnablement } from '@/lib/ai/core/tool-filtering';
-import { authenticateRequestWithOptions, isAuthError, isMCPAuthResult, checkMCPPageScope, getAllowedDriveIds, isScopedMCPAuth, canPrincipalViewPage, isPrincipalDriveMember } from '@/lib/auth';
+import { filterToolsForMcpScope, filterToolsForImageGen, filterToolsForSandboxEnablement, filterToolsForAgentAccounts, filterToolsForLoginAccounts } from '@/lib/ai/core/tool-filtering';
+import { hasUsableLoginAccount } from '@/lib/agent-accounts/login-account-availability';
+import { authenticateRequestWithOptions, isAuthError, isMCPAuthResult, checkMCPPageScope, getAllowedDriveIds, isScopedMCPAuth, canPrincipalViewPage, canPrincipalEditPage, isPrincipalDriveMember } from '@/lib/auth';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
 import { AIMonitoring, discardUsageOutcome } from '@pagespace/lib/monitoring/ai-monitoring';
 
@@ -13,6 +15,8 @@ const AUTH_OPTIONS = { allow: ['session', 'mcp'] as const, requireCSRF: true };
 /** The repository-wide id contract: what `createId()` (cuid2) produces. */
 const CUID2_PATTERN = /^[a-z][a-z0-9]{1,31}$/;
 import { createAIProvider, isProviderError, type ProviderRequest } from '@/lib/ai/core/provider-factory';
+import { markManagedConversation, resolveModelKeySource, type ModelKeyDecision } from '@/lib/ai/core/model-key-source';
+import { createByokUnavailableResponse } from '@/lib/ai/core/byok-responses';
 import { toolModelContext } from '@/lib/ai/core/tool-model-context';
 import { pageSpaceTools } from '@/lib/ai/core/ai-tools';
 import { buildTimestampSystemPrompt } from '@/lib/ai/core/timestamp-utils';
@@ -143,7 +147,12 @@ function formatToolExecutionResults(steps: unknown[]): string {
  * Get configured AI model for agent using the centralized provider factory
  * Handles provider-specific setup and fallbacks
  */
-async function getConfiguredModel(userId: string, agentConfig: { aiProvider?: string | null; aiModel?: string | null }, drives: { driveId: string; agentDriveId: string }) {
+async function getConfiguredModel(
+  userId: string,
+  agentConfig: { aiProvider?: string | null; aiModel?: string | null },
+  drives: { driveId: string; agentDriveId: string },
+  byok: { keySource: ModelKeyDecision; modelCall: { sessionId: string | null; conversationId: string } },
+) {
   const { aiProvider, aiModel } = agentConfig;
 
   // Use default provider/model if agent doesn't have specific configuration
@@ -157,7 +166,13 @@ async function getConfiguredModel(userId: string, agentConfig: { aiProvider?: st
 
   // POL-8: the org of the drive the consultation runs in (its session's, where its spend is attributed, SPEND-7)
   // AND the org of the drive the agent lives in — the intersection of both allowlists (D-OW-64).
-  const providerResult = await createAIProvider(userId, providerRequest, { driveId: drives.driveId, contentDriveIds: [drives.agentDriveId] });
+  // BYOK (ADR 0009): the SAME key decision the route's credit gate acted on.
+  const providerResult = await createAIProvider(userId, providerRequest, {
+    driveId: drives.driveId,
+    contentDriveIds: [drives.agentDriveId],
+    keySource: byok.keySource,
+    modelCall: byok.modelCall,
+  });
 
   if (isProviderError(providerResult)) {
     // An org-policy refusal keeps its status and policy so the route can answer 403 (POL-8), not a 500.
@@ -346,6 +361,13 @@ export async function POST(request: Request) {
     const sessionDrive = spendDriveId(spend) ?? agent.driveId;
     let conversationSourceWalletId: string | undefined;
 
+    // BYOK (ADR 0009): whose key this consultation runs on, decided ONCE (same provider and drives the
+    // gate and the factory use) for the gate, the provider and billing. On the person's own OpenRouter
+    // key there is no hold and no charge.
+    const keyDecision = await resolveModelKeySource({ userId, provider: effectiveProvider, driveId: sessionDrive, contentDriveIds: [agent.driveId], conversationId: activeConversationId });
+    if (keyDecision.source === 'refused') return createByokUnavailableResponse();
+    const ownKey = keyDecision.source === 'user_key';
+
     // The SHARED entitlement decision a chat turn applies (generation-admission.ts): an
     // admin-only provider is a role block (a viewer of a glm-configured shared agent must
     // never consume the admin subscription), a paid-tier model a tier block — for the tier
@@ -356,6 +378,7 @@ export async function POST(request: Request) {
       subscriptionTier: await resolveEntitlementTier(userId, consumerTier, spend),
       isAdmin: gateUser?.role === 'admin',
       requiresProSubscription,
+      ownKey,
     });
     if (!admission.allowed) {
       auditRequest(request, { eventType: 'authz.access.denied', userId, resourceType: 'page_agent', resourceId: agentId, details: { reason: admission.reason, provider: effectiveProvider, action: 'consult', method: 'POST' }, riskScore: 0.5 });
@@ -368,7 +391,7 @@ export async function POST(request: Request) {
     // SPEND-4: a drive rule that moved the call to another source is reported in the answer
     // (`spendFallback` and the X-Spend-Fallback-* headers), never applied silently.
     let spendFallback: SpendFallbackNotice | null = null;
-    if (!isMeteringExempt(effectiveProvider)) {
+    if (!isMeteringExempt(effectiveProvider) && !ownKey) {
       const creditGate = await canConsumeAI(userId, consumerTier, {
         spend,
         estCostCents: estimateChatHoldCentsForModel(agent.aiModel ?? undefined),
@@ -556,6 +579,10 @@ export async function POST(request: Request) {
       content: consultationMessage
     });
 
+    // BYOK (ADR 0009 I10): the conversation is the caller's (checked above) and the gate admitted the call: a managed
+    // consult marks it now, before its question (which may carry an org's context) is saved.
+    if (keyDecision.source === 'managed') await markManagedConversation(activeConversationId);
+
     // Persist the question immediately so it survives even if generation fails below.
     const userMessageId = createId();
     await messageRepository.savePageMessage({
@@ -575,7 +602,10 @@ export async function POST(request: Request) {
       const providerResult = await getConfiguredModel(userId, {
         aiProvider: agent.aiProvider,
         aiModel: agent.aiModel
-      }, { driveId: sessionDrive, agentDriveId: agent.driveId });
+      }, { driveId: sessionDrive, agentDriveId: agent.driveId }, {
+        keySource: keyDecision,
+        modelCall: { sessionId: auth.tokenType === 'session' ? auth.sessionId : null, conversationId: activeConversationId },
+      });
       model = providerResult.model;
       resolvedProvider = providerResult.provider;
       resolvedModelName = providerResult.modelName;
@@ -594,14 +624,36 @@ export async function POST(request: Request) {
     // Fetch user timezone for timezone-aware tool execution
     const userTimezone = await getUserTimezone(userId);
 
+    // Edit access is the gate page chat applies before it runs this agent as itself (see chatSource below).
+    const callerMayRunAsAgent = await canPrincipalEditPage(auth, agentId);
+
+    // The id the answer is persisted under below, minted now so the tools can name it: notify_user
+    // links the reply it is announcing, in the conversation it lives in (SLP-1.5).
+    const assistantMessageId = createId();
+
     // Build execution context for tool execution
     const executionContext: ToolExecutionContext = {
       userId,
       accessActor: actorFromAuth(auth),
       timezone: userTimezone,
       // POL-8: the tools are judged by the model this run resolved (an agent with no model runs the default).
-      ...toolModelContext({ provider: resolvedProvider, modelName: resolvedModelName }),
-      conversationId: `agent-consult-${agentId}-${Date.now()}`,
+      // BYOK: and whose key it runs on, so a run on the person's own key reads no org drive (ADR 0009 I6).
+      ...toolModelContext({ provider: resolvedProvider, modelName: resolvedModelName, keySource: ownKey ? 'user_key' : 'managed' }),
+      // SLP-1.5: the conversation this turn is persisted in, never a stand-in. The conversation-bound
+      // tools (schedule_wakeup, watch, notify_user, the session and sandbox tools) resolve it as a real
+      // row; a synthetic id here made schedule_wakeup refuse "this conversation no longer exists".
+      conversationId: activeConversationId,
+      // Who the turn runs as. A caller who may EDIT the agent page is the one page chat lets run this
+      // agent (page-chat-turn.ts refuses everyone else), so for them the turn carries the agent exactly
+      // as a page chat does: the wakeup tools bind to this agent's conversation, notify_user names it,
+      // and the actor gates judge this agent. A caller with view access only keeps running the tools as
+      // themself, as consult always has: carrying the agent for them would hand a viewer the agent's
+      // drive reach (review of #3074). Their conversation-bound tools refuse, as before.
+      // The reply notify_user may announce goes with it: without the agent there is no agent message to
+      // announce, and notify_user would send it as the Global Assistant. Without the id it refuses.
+      ...(callerMayRunAsAgent
+        ? { chatSource: { type: 'page' as const, agentPageId: agent.id, agentTitle: agent.title }, assistantMessageId }
+        : {}),
       creditSpend: { spend, walletId },
       locationContext: {
         currentPage: {
@@ -645,10 +697,17 @@ export async function POST(request: Request) {
           )
         )
       : {};
-    const availableTools = filterToolsForSandboxEnablement(
+    const sandboxed = filterToolsForSandboxEnablement(
       allowedTools,
       Boolean(agent.sandboxEnabled),
     );
+    // The agent-account tools need the credential plane, and browser_login a website login this caller can use
+    // within their credential ceiling — as on every other surface.
+    const accountTools = filterToolsForAgentAccounts(sandboxed);
+    const availableTools =
+      'browser_login' in accountTools
+        ? filterToolsForLoginAccounts(accountTools, await hasUsableLoginAccount({ actor: actorFromAuth(auth), owner: { kind: 'agent_page', agentPageId: agentId }, allowedDriveIds: getAllowedDriveIds(auth) }))
+        : accountTools;
 
     // INTEGRATION TOOLS: resolve and merge integration tools for this agent
     let toolsForRun: Record<string, unknown> = availableTools;
@@ -716,11 +775,15 @@ export async function POST(request: Request) {
             // budget (agent-communication-tools.ts) since this route enables the
             // same ask_agent tool and must not allow a far larger budget for an
             // externally/MCP-triggered call than an internally-triggered one.
-            stopWhen: [hasToolCall(FINISH_TOOL_NAME), stepCountIs(20)],
+            stopWhen: [finishWithReply(FINISH_TOOL_NAME), stepCountIs(20)],
             // Per-step cap: history is prepared once, but this loop runs many model
             // calls, so one run's oversized tool payloads would otherwise accumulate
             // for its whole duration (#2461 — see cap-step-tool-payloads.ts).
-            prepareStep: ({ messages: stepMessages }) => ({ messages: capStepToolPayloads(stepMessages) }),
+            prepareStep: ({ messages: stepMessages, steps }) => ({
+              messages: capStepToolPayloads(stepMessages),
+              // After a silent finish call, force one text-only reply step (see final-reply.ts).
+              ...forceReplyStep(steps, FINISH_TOOL_NAME),
+            }),
             onStepFinish: ({ toolCalls, toolResults, text }) => {
               loggers.api.debug('Agent tool execution step completed', {
                 agentId,
@@ -834,6 +897,7 @@ export async function POST(request: Request) {
       // final step.
       const usage = result.totalUsage;
       discardUsageOutcome(AIMonitoring.trackUsage({
+        keySource: keyDecision.source,
         userId,
         provider: resolvedProvider,
         model: resolvedModelName,
@@ -843,6 +907,8 @@ export async function POST(request: Request) {
         totalTokens: usage?.totalTokens ?? (usage ? ((usage.inputTokens ?? 0) + (usage.outputTokens ?? 0)) : undefined),
         pageId: agentId,
         driveId: sessionDrive,
+        // The conversation the call answers: what keeps it on PageSpace's key once it ran there (ADR 0009 I10).
+        conversationId: activeConversationId,
         success: true,
         holdId,
         walletId,
@@ -851,6 +917,22 @@ export async function POST(request: Request) {
       holdHandedOff = true;
     } catch (aiError) {
       loggers.api.error('Agent consultation AI generation error:', aiError as Error);
+      // A tool may already have handed out `assistantMessageId` (notify_user links it) before the run
+      // failed. Record the reply as interrupted under that id, as page chat terminalizes its placeholder,
+      // so a notification never opens a message that does not exist. Best-effort: the 500 stands.
+      try {
+        await messageRepository.savePageMessage({
+          messageId: assistantMessageId,
+          pageId: agentId,
+          conversationId: activeConversationId,
+          userId: null,
+          role: 'assistant',
+          content: '',
+          status: 'interrupted',
+        });
+      } catch (persistError) {
+        loggers.api.error('Agent consultation: failed to record the interrupted reply', persistError as Error);
+      }
       return NextResponse.json(
         { error: `Failed to generate response from agent: ${aiError instanceof Error ? aiError.message : String(aiError)}` },
         { status: 500 }
@@ -858,7 +940,6 @@ export async function POST(request: Request) {
     }
 
     // Persist the answer so the conversation can be continued via conversationId.
-    const assistantMessageId = createId();
     await messageRepository.savePageMessage({
       messageId: assistantMessageId,
       pageId: agentId,

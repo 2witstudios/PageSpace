@@ -31,6 +31,7 @@
  * across the hop on a value no caller can forge.
  */
 
+import { conversationRanOnManagedKey } from '@/lib/ai/core/model-key-source';
 import { createId } from '@paralleldrive/cuid2';
 import { db } from '@pagespace/db/db';
 import { and, eq, inArray, isNotNull, ne, desc } from '@pagespace/db/operators';
@@ -58,7 +59,7 @@ import {
   signAgentDispatch,
 } from '@pagespace/lib/auth/agent-dispatch-payload';
 import { deriveSandboxStatus } from '@pagespace/lib/services/agent-workspaces/workspace-status';
-import { getDriveEnvStore } from '@/lib/drive-envs/drive-envs-runtime';
+import { getDriveEnvStore, localEnvShellAccess } from '@/lib/drive-envs/drive-envs-runtime';
 import {
   checkAccessForSubject,
   checkSessionAccess,
@@ -215,6 +216,8 @@ export async function dispatchThroughChatPipeline(input: {
   depth: number;
   wait: boolean;
   scope: { allowedDriveIds: string[]; mcpTokenId?: string };
+  /** BYOK (ADR 0009): the key the dispatching run is on, signed into the hop so the worker's turn keeps it. */
+  callerKeySource?: 'managed' | 'user_key';
 }): Promise<DispatchOutcome> {
   const base = resolveSelfBaseUrl();
   if (!base) {
@@ -250,6 +253,7 @@ export async function dispatchThroughChatPipeline(input: {
     text: input.input,
     // The worker opens org drives exactly as far as the dispatching credential could.
     authentication: derivedCredentialEvidence(input.actor),
+    ...(input.callerKeySource ? { callerKeySource: input.callerKeySource } : {}),
   });
 
   const requestHeaders: Record<string, string> = {
@@ -1045,6 +1049,11 @@ export function buildSessionToolsDeps(): SessionToolsDeps {
     // binding says the workspace is addressable, never that it is still usable
     // — drive membership can be revoked out from under a permanent binding.
     checkWorkspaceAccess: (actor, workspaceId) => checkSessionAccess(actor, workspaceId),
+    gateLocalShell: async (actor, workspaceId) => {
+      const workspace = await findSessionRecord(workspaceId);
+      if (!workspace?.envId) return { allowed: true };
+      return { allowed: (await localEnvShellAccess({ envId: workspace.envId, requester: actor })).allowed };
+    },
     // The END variant, through the SAME wrapper the verbs route uses — which is
     // where `canRunCode` is already gathered, so routing through it rather than
     // re-deciding here is what keeps the capability gate live without a second
@@ -1314,6 +1323,8 @@ export function buildSessionToolsDeps(): SessionToolsDeps {
     dispatch: dispatchThroughChatPipeline,
 
     readTranscript: readSessionTranscript,
+
+    conversationRanOnManagedKey,
 
     killWorker: async ({ conversationId, streamOwnerId, actingUserId }) => {
       // Abort as the STREAM'S OWNER, not the caller.

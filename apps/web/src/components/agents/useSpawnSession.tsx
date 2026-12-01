@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useId, useMemo, useRef, useState } from 'react';
 import { Bot, Boxes, Laptop, Plus, SquareTerminal, Zap } from 'lucide-react';
 import { toast } from 'sonner';
 import { useSWRConfig } from 'swr';
@@ -293,10 +293,15 @@ export function useSpawnSession(agentsByDrive: DriveWithAgents[], onSpawned?: ()
     mutate: retryPaletteEnvs,
   } = useDriveEnvs(envsDriveId);
 
-  const paletteAgents = useMemo(
-    () => (spawnTarget ? (agentsByDrive.find((entry) => entry.driveId === spawnTarget.driveId)?.agents ?? []) : []),
-    [agentsByDrive, spawnTarget],
-  );
+  const paletteAgents = useMemo(() => {
+    if (!spawnTarget) return [];
+    const agents = agentsByDrive.find((entry) => entry.driveId === spawnTarget.driveId)?.agents ?? [];
+    // Opened from an ENVIRONMENT's row: the session will run there, and an
+    // agent with its sandbox switched off has no tool to run anything with —
+    // a session that cannot touch the place it was started in. Only agents
+    // that can are offered (the Global Assistant and Shell always can).
+    return spawnTarget.envId != null ? agents.filter((agent) => agent.sandboxEnabled === true) : agents;
+  }, [agentsByDrive, spawnTarget]);
 
   // Server-resolved per-drive: the drive OWNER's tier, not the requester's —
   // same rule the in-session PanePicker's `canRunSandbox` follows. Defaults
@@ -321,7 +326,7 @@ export function useSpawnSession(agentsByDrive: DriveWithAgents[], onSpawned?: ()
    * the right answer for both.
    */
   const drives = useDriveStore((state) => state.drives);
-  const canCreateEnv = useMemo(() => {
+  const mayManageEnvs = useMemo(() => {
     if (!spawnTarget?.driveId) return false;
     const drive = drives.find((entry) => entry.id === spawnTarget.driveId);
     if (!drive || drive.isTrashed) return false;
@@ -329,16 +334,36 @@ export function useSpawnSession(agentsByDrive: DriveWithAgents[], onSpawned?: ()
   }, [drives, spawnTarget]);
 
   /**
-   * Whether the create step may offer "This computer" ([D-3]). The deployment
-   * flag (`LOCAL_ENVS_ENABLED`) is server-side and rides the drive entry the
-   * way `sandboxEligible` does; unlike that one it defaults FALSE while the
-   * entry has not resolved, because the option's absence is the safe state.
-   * Same permission bar as any create — a local env is still an env.
+   * The deployment's `LOCAL_ENVS_ENABLED` (server-side; it rides each drive
+   * entry the way `sandboxEligible` does), or `null` while the agents listing
+   * has not answered.
+   *
+   * `null` is NOT read as "off". It used to be, and that is what made the
+   * create form change shape in front of the user: opened before the listing
+   * landed, it rendered as a bare name field, then grew the Cloud / This
+   * computer choice a moment later. The form's shape depends on this answer,
+   * so the form is not offered until the answer exists — see `canCreateEnv`.
+   *
+   * The flag is deployment-wide, so any drive's entry carries it: a drive the
+   * cached listing predates (created a moment ago) still resolves. An entry
+   * that omits it (an older server) is off.
    */
-  const canCreateLocalEnv = useMemo(
-    () => canCreateEnv && (agentsByDrive.find((entry) => entry.driveId === spawnTarget?.driveId)?.localEnvsEnabled ?? false),
-    [canCreateEnv, agentsByDrive, spawnTarget],
-  );
+  const localEnvsEnabled = useMemo((): boolean | null => {
+    if (agentsByDrive.length === 0) return null;
+    const entry = agentsByDrive.find((drive) => drive.driveId === spawnTarget?.driveId) ?? agentsByDrive[0];
+    return entry.localEnvsEnabled ?? false;
+  }, [agentsByDrive, spawnTarget]);
+
+  /**
+   * Whether to offer creating an environment: the permission, AND the create
+   * form's shape is already known. Until `localEnvsEnabled` resolves, the entry
+   * is simply not in the list yet (the same way agents are not, before that
+   * same listing lands) — never a form that rearranges itself once open.
+   */
+  const canCreateEnv = mayManageEnvs && localEnvsEnabled !== null;
+
+  /** Whether the create step offers "This computer" ([D-3]). Same permission bar as any create — a local env is still an env. */
+  const canCreateLocalEnv = canCreateEnv && localEnvsEnabled === true;
 
   const { mutate: globalMutate } = useSWRConfig();
 
@@ -514,7 +539,7 @@ function SpawnSessionPalette({
   open,
   driveName,
   agents,
-  envs,
+  envs: allEnvs,
   envsLoading,
   envsError,
   envsErrorSkipsStep,
@@ -577,7 +602,7 @@ function SpawnSessionPalette({
    * naming step.
    */
   canRunSandbox: boolean;
-  /** Whether to offer creating one at all — drive OWNER/ADMIN, on a live drive. */
+  /** Whether to offer creating one at all — drive OWNER/ADMIN, on a live drive, once `canCreateLocalEnv` is a settled answer. */
   canCreateEnv: boolean;
   /** Whether the create step may offer "This computer" — `canCreateEnv` AND the deployment flag. Off ⇒ no choice is rendered at all. */
   canCreateLocalEnv: boolean;
@@ -600,85 +625,14 @@ function SpawnSessionPalette({
   onPickEnv: (envId: string | null) => void;
   onSubmitName: (name: string) => void;
 }) {
-  const [name, setName] = useState('');
-  // The environment's name, kept apart from the session's: the create step can
-  // be refused (a name already taken) and hold its text while the session name
-  // below is still blank, and neither must ever prefill the other.
-  const [envName, setEnvName] = useState('');
-  // The substrate choice and the machine label, reset with the step like the
-  // name. Cloud is the default every time; nothing remembers "local".
-  const [envSubstrate, setEnvSubstrate] = useState<'sprite' | 'local'>('sprite');
-  const [envLabel, setEnvLabel] = useState('');
-  // The SERVER policy for a local env (GA wave 1: PageSpace's say in what may
-  // run on the machine, written at mint). Files in by default; commands OFF
-  // behind their own toggle, because `exec` runs as the owner with no sandbox
-  // and the CLI README's boundary statement is the copy beside it. No terminal
-  // and no checkpoint are offered at all.
-  const [allowFsRead, setAllowFsRead] = useState(true);
-  const [allowFsWrite, setAllowFsWrite] = useState(true);
-  const [allowExec, setAllowExec] = useState(false);
-  const [creatingEnv, setCreatingEnv] = useState(false);
-  const createEnvInputId = useId();
-  const substrateGroupId = useId();
-  /**
-   * WHICH ATTEMPT AT CREATING ONE the pending request belongs to.
-   *
-   * `creatingEnv` is what disables this form while its POST is out, and a
-   * settling request clears it — but the request that settles is not
-   * necessarily the one on screen. Abandon a create (Escape), open another, and
-   * start its request: the FIRST one landing would clear the second's loading
-   * state and hand back an enabled button over a POST still in flight, which is
-   * a second, non-idempotent create one keystroke away.
-   *
-   * Bumped whenever the create step changes, so a late `finally` can tell
-   * whether the attempt it belongs to is still the one being shown.
-   */
-  const createAttempt = useRef(0);
+  const paletteId = useId();
 
-  // The repo rule for a surface holding text the user typed, and here it is a
-  // REGRESSION GUARD as much as a convention: this form used to be
-  // `DriveEnvNameDialog`, which registered, and moving it into the palette
-  // would otherwise have quietly dropped the protection on the way. A
-  // background revalidation or an auth refresh landing mid-type must not tear
-  // down what someone is halfway through naming.
-  useEditingSession(`spawn-new-env-${createEnvInputId}`, newEnvFrom !== null, 'form', {
+  // The code step: it is not typed text, but it IS the one rendering of a
+  // credential, and a refresh tearing it down would be the same loss as one
+  // landing mid-type. (The create form registers its own, while mounted.)
+  useEditingSession(`spawn-enrollment-${paletteId}`, enrollment !== null, 'form', {
     componentName: 'SpawnSessionPalette',
   });
-  // The code step too: it is not typed text, but it IS the one rendering of a
-  // credential, and a refresh tearing it down would be the same loss.
-  useEditingSession(`spawn-enrollment-${createEnvInputId}`, enrollment !== null, 'form', {
-    componentName: 'SpawnSessionPalette',
-  });
-
-  // Blank by default every time a new naming step starts — a stale typed
-  // value from resolving one spawn must never prefill the next.
-  useEffect(() => {
-    if (open) setName('');
-  }, [open, pick]);
-
-  // Cleared when the create step OPENS, not when it closes: a 409 keeps the
-  // step open with what the user typed, so only a fresh opening may blank it.
-  useEffect(() => {
-    // Every change of step — opened, cancelled, closed with the palette —
-    // retires whatever attempt was outstanding.
-    createAttempt.current += 1;
-    if (newEnvFrom === null) return;
-    setEnvName('');
-    setEnvSubstrate('sprite');
-    setEnvLabel('');
-    // EVERY policy toggle too (Codex P1 on #2582): a create step that opened
-    // with "Run commands" still on from the last one would hand the next
-    // machine command execution silently — the one default that must never
-    // drift. Files on, commands off, every time the step opens.
-    setAllowFsRead(true);
-    setAllowFsWrite(true);
-    setAllowExec(false);
-    // `creatingEnv` too, and for a reason worth naming: a create still in
-    // flight when the palette was closed never runs its `finally` against a
-    // visible form, so without this the next create step would open with its
-    // button already reading "Creating…" and disabled forever.
-    setCreatingEnv(false);
-  }, [newEnvFrom]);
 
   // WHICH OF THE FOUR STEPS IS ON SCREEN, decided in one place rather than by
   // ternaries that could disagree. The environment step exists only when there
@@ -692,7 +646,7 @@ function SpawnSessionPalette({
   // on the name step and spawns with `envId: null`, quietly ephemeral in a
   // drive that HAS environments; or the listing arrives while the user is
   // already typing a name, the step recomputes to `'env'`, and the name form is
-  // replaced mid-keystroke (with `setName('')` wiping what they wrote). Both
+  // replaced mid-keystroke (unmounting what they wrote). Both
   // are likeliest from a cold cache — opening the palette from a header that
   // never rendered the sidebar's environment rows and so never warmed the key.
   //
@@ -713,10 +667,22 @@ function SpawnSessionPalette({
   // `'enrollment'` pre-empts even that: it is the one-time code of a local env
   // that was just created, and it is shown wherever the flow is — or is not,
   // since a create can land after the palette closed.
-  const step: 'target' | 'pending' | 'error' | 'env' | 'name' | 'new-env' | 'enrollment' =
-    enrollment !== null
-      ? 'enrollment'
-      : newEnvFrom !== null
+  //
+  // So there are two answers. `flowStep` is where the FLOW is; `step` is what
+  // is on screen, which is the flow's step unless a code covers it. The two
+  // forms that hold typed input (naming a session, creating an environment)
+  // are mounted by `flowStep` and only HIDDEN by `step`, so a code shown over
+  // them hands them back exactly as they were when it is dismissed.
+  //
+  // A LOCAL environment is somebody's computer, reachable only through the
+  // sandbox tools: an agent with its sandbox off is never offered one (the
+  // spawn route refuses the bind too). Cloud environments stay listed — they
+  // are where a session nobody chose a place for already goes.
+  const pickedAgentLacksSandbox =
+    pick?.kind === 'agent' && agents.find((agent) => agent.id === pick.agentPageId)?.sandboxEnabled !== true;
+  const envs = pickedAgentLacksSandbox ? allEnvs.filter((env) => env.substrate !== 'local') : allEnvs;
+  const flowStep: 'target' | 'pending' | 'error' | 'env' | 'name' | 'new-env' =
+    newEnvFrom !== null
       ? 'new-env'
       : pick === null
         ? 'target'
@@ -731,6 +697,7 @@ function SpawnSessionPalette({
               : envs.length > 0
                 ? 'env'
                 : 'name';
+  const step: typeof flowStep | 'enrollment' = enrollment !== null ? 'enrollment' : flowStep;
   const chosenEnv = pick?.envId ? (envs.find((env) => env.id === pick.envId) ?? null) : null;
 
   // The picked agent's own default env (a PREFERENCE from its Settings
@@ -800,147 +767,7 @@ function SpawnSessionPalette({
             </button>
           </div>
         </div>
-      ) : step === 'new-env' ? (
-        /* The create form lives IN the palette rather than in a dialog over it:
-           this is one continuous keyboard flow, and a second Radix layer would
-           put two focus traps on screen at once. Cancel returns to whichever
-           step asked. */
-        <form
-          className="space-y-3 p-3"
-          onSubmit={(event) => {
-            event.preventDefault();
-            const trimmed = envName.trim();
-            const trimmedLabel = envLabel.trim();
-            if (!trimmed || creatingEnv) return;
-            // Local only when it was OFFERED: a stale 'local' can never reach
-            // the request if the option is not on screen.
-            const local = canCreateLocalEnv && envSubstrate === 'local';
-            if (local && !trimmedLabel) return;
-            const attempt = createAttempt.current;
-            setCreatingEnv(true);
-            // Order is the op order the contract shows; only what is ticked is sent.
-            const ops: DriveEnvServerPolicy['ops'] = [
-              ...(allowFsRead ? (['fs_read'] as const) : []),
-              ...(allowFsWrite ? (['fs_write'] as const) : []),
-              ...(allowExec ? (['exec'] as const) : []),
-            ];
-            void onCreateEnv(
-              local ? { name: trimmed, substrate: 'local', label: trimmedLabel, serverPolicy: { ops, checkpoint: false } } : { name: trimmed, substrate: 'sprite' },
-            ).finally(() => {
-              // Only the attempt still on screen may re-enable the form. An
-              // older one landing must leave the current request's POST looking
-              // exactly as in-flight as it is.
-              if (createAttempt.current === attempt) setCreatingEnv(false);
-            });
-          }}
-        >
-          <input
-            autoFocus
-            aria-label="Environment name"
-            value={envName}
-            onChange={(event) => setEnvName(event.target.value)}
-            maxLength={MAX_DRIVE_ENV_NAME_LENGTH}
-            placeholder="dev"
-            disabled={creatingEnv}
-            className="flex h-10 w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm outline-hidden placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50"
-          />
-          {/* The substrate ([D-3]): a machine is a KIND of environment, chosen
-              here, not a second concept with its own flow. Rendered only when
-              the deployment offers it — with the flag off the form is exactly
-              the form it was. Native radios, so the choice is keyboard-native
-              inside the palette's focus trap. */}
-          {canCreateLocalEnv && (
-            <fieldset className="space-y-1.5" disabled={creatingEnv}>
-              <legend className="text-xs font-medium text-muted-foreground">Runs on</legend>
-              <label className="flex items-start gap-2 text-sm">
-                <input
-                  type="radio"
-                  name={substrateGroupId}
-                  aria-label="Cloud sandbox"
-                  className="mt-1"
-                  checked={envSubstrate === 'sprite'}
-                  onChange={() => setEnvSubstrate('sprite')}
-                />
-                <span>
-                  <span className="font-medium">Cloud sandbox</span>
-                  <span className="block text-xs text-muted-foreground">A machine PageSpace runs for this drive.</span>
-                </span>
-              </label>
-              <label className="flex items-start gap-2 text-sm">
-                <input
-                  type="radio"
-                  name={substrateGroupId}
-                  aria-label="This computer"
-                  className="mt-1"
-                  checked={envSubstrate === 'local'}
-                  onChange={() => setEnvSubstrate('local')}
-                />
-                <span>
-                  <span className="font-medium">This computer</span>
-                  <span className="block text-xs text-muted-foreground">
-                    Your own machine, enrolled with the PageSpace CLI. You will be shown a one-time code next.
-                  </span>
-                </span>
-              </label>
-              {envSubstrate === 'local' && (
-                <>
-                  <input
-                    aria-label="Machine label"
-                    value={envLabel}
-                    onChange={(event) => setEnvLabel(event.target.value)}
-                    maxLength={MAX_DRIVE_ENV_LABEL_LENGTH}
-                    placeholder="Machine label, e.g. my-laptop"
-                    className="flex h-10 w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm outline-hidden placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50"
-                  />
-                  {/* What PageSpace may ask this machine to do — the server
-                      policy, chosen here and enforced when a grant is signed.
-                      Files are the safe default (blast radius = the roots in
-                      the machine's own policy file); commands are a separate
-                      decision with the README's words beside it. */}
-                  <div className="space-y-1.5 pt-1">
-                    <div className="text-xs font-medium text-muted-foreground">PageSpace may ask this computer to</div>
-                    <label className="flex items-start gap-2 text-sm">
-                      <input type="checkbox" aria-label="Read files" className="mt-1" checked={allowFsRead} onChange={(event) => setAllowFsRead(event.target.checked)} />
-                      <span>Read files <span className="block text-xs text-muted-foreground">Inside the folders your policy file allows.</span></span>
-                    </label>
-                    <label className="flex items-start gap-2 text-sm">
-                      <input type="checkbox" aria-label="Write files" className="mt-1" checked={allowFsWrite} onChange={(event) => setAllowFsWrite(event.target.checked)} />
-                      <span>Write files <span className="block text-xs text-muted-foreground">Inside the same folders.</span></span>
-                    </label>
-                    <label className="flex items-start gap-2 text-sm">
-                      <input type="checkbox" aria-label="Run commands" className="mt-1" checked={allowExec} onChange={(event) => setAllowExec(event.target.checked)} />
-                      <span>
-                        Run commands
-                        <span className="block text-xs text-muted-foreground">
-                          A command runs as you, on this computer, with no sandbox around it: it can read any file you can read, change any file you
-                          can change, reach anything on your network, and use any credential in your home directory. Off unless you turn it on.
-                        </span>
-                      </span>
-                    </label>
-                  </div>
-                </>
-              )}
-            </fieldset>
-          )}
-          <div className="flex items-center gap-2">
-            <button
-              type="submit"
-              className="rounded-md border border-input px-3 py-1.5 text-sm hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50"
-              disabled={creatingEnv || envName.trim().length === 0 || (canCreateLocalEnv && envSubstrate === 'local' && envLabel.trim().length === 0)}
-            >
-              {creatingEnv ? 'Creating…' : 'Create environment'}
-            </button>
-            <button
-              type="button"
-              className="rounded-md px-3 py-1.5 text-sm text-muted-foreground hover:text-foreground"
-              onClick={onCancelNewEnv}
-              disabled={creatingEnv}
-            >
-              Cancel
-            </button>
-          </div>
-        </form>
-      ) : step === 'pending' ? (
+      ) : step === 'new-env' ? null /* rendered below, outside this chain — see there */ : step === 'pending' ? (
         /* Deliberately inert — no input to focus and nothing selectable. The
            question ("where should it run?") is already on screen; only its
            options are missing, so this holds the user's place rather than
@@ -1028,7 +855,7 @@ function SpawnSessionPalette({
                     <Boxes className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
                   )}
                   <span className="truncate">in {env.name}</span>
-                  {env.substrate === 'local' && (
+                  {env.substrate === 'local' && env.label !== env.name && (
                     <span className="ml-auto shrink-0 truncate text-xs text-muted-foreground">on {env.label}</span>
                   )}
                 </CommandItem>
@@ -1055,30 +882,7 @@ function SpawnSessionPalette({
             )}
           </CommandList>
         </>
-      ) : step === 'name' ? (
-        <form
-          className="p-3"
-          onSubmit={(event) => {
-            event.preventDefault();
-            onSubmitName(name);
-          }}
-        >
-          <input
-            autoFocus
-            aria-label="Session name"
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key !== 'Enter') return;
-              event.preventDefault();
-              onSubmitName(name);
-            }}
-            placeholder={pick?.label ?? 'Session'}
-            disabled={spawning}
-            className="flex h-10 w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm outline-hidden placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50"
-          />
-        </form>
-      ) : (
+      ) : step === 'name' ? null /* rendered below, outside this chain — see there */ : (
         <>
           <CommandInput placeholder="Search agents…" autoFocus />
           <CommandList>
@@ -1153,6 +957,248 @@ function SpawnSessionPalette({
           </CommandList>
         </>
       )}
+      {/* The create form lives IN the palette rather than in a dialog over it:
+          this is one continuous keyboard flow, and a second Radix layer would
+          put two focus traps on screen at once. Cancel returns to whichever
+          step asked.
+
+          Both forms below are mounted for as long as the FLOW is on their
+          step (`flowStep`), not only while it is the step on screen: a late
+          local create's code (`'enrollment'`) can cover either, and when that
+          code is dismissed the form must come back exactly as it was — what
+          was typed, the substrate and policy choices, a still-in-flight
+          request's disabled button. Hidden meanwhile, never unmounted; a
+          genuinely new arrival at the step is what mounts a fresh one. */}
+      {flowStep === 'new-env' && (
+        <div hidden={step !== 'new-env'}>
+          <NewEnvironmentForm canCreateLocalEnv={canCreateLocalEnv} onCreate={onCreateEnv} onCancel={onCancelNewEnv} />
+        </div>
+      )}
+      {flowStep === 'name' && (
+        <div hidden={step !== 'name'}>
+          <SessionNameForm placeholder={pick?.label ?? 'Session'} spawning={spawning} onSubmit={onSubmitName} />
+        </div>
+      )}
     </CommandDialog>
+  );
+}
+
+/**
+ * The palette's "New environment" step: a name, and — when the deployment
+ * offers it — where it runs.
+ *
+ * Its own component so that EVERY OPENING STARTS FROM A FRESH MOUNT. Its state
+ * used to live in the palette and was reset by an effect when the step opened;
+ * an effect runs after paint, so each opening first showed whatever the last
+ * one had left (a typed name, "This computer" still chosen with its policy
+ * toggles) and then snapped to the defaults. Mounted fresh, the first frame is
+ * already the right one: blank name, Cloud chosen, files on, commands off.
+ *
+ * Mounting fresh also retires what that reset effect existed for: a create
+ * still in flight when this step was abandoned settles against an instance
+ * that is gone, so it can never re-enable (or wedge) the form of the next one.
+ *
+ * It stays mounted across a refused create (`onCreate` resolving while the step
+ * is still on screen — a name already taken), which keeps what was typed, and
+ * across a late enrollment code shown over it (the palette hides it then
+ * rather than unmounting it).
+ */
+function NewEnvironmentForm({
+  canCreateLocalEnv,
+  onCreate,
+  onCancel,
+}: {
+  /** Whether "This computer" is offered. Known before this step can open (see `canCreateEnv`), so the form never changes shape once shown. */
+  canCreateLocalEnv: boolean;
+  onCreate: (input: NewEnvironmentInput) => Promise<void>;
+  onCancel: () => void;
+}) {
+  const [envName, setEnvName] = useState('');
+  // Cloud is the default every time; nothing remembers "local". A local env
+  // has ONE name: it is sent as the machine's label too, because to the person
+  // they are the same thing and asking twice read as two different questions.
+  const [envSubstrate, setEnvSubstrate] = useState<'sprite' | 'local'>('sprite');
+  // The SERVER policy for a local env (PageSpace's say in what may run on the
+  // machine, written at mint). Files on by default; commands OFF behind their
+  // own toggle, because `exec` runs as the owner with no sandbox. No terminal
+  // and no checkpoint are offered at all.
+  const [allowFsRead, setAllowFsRead] = useState(true);
+  const [allowFsWrite, setAllowFsWrite] = useState(true);
+  const [allowExec, setAllowExec] = useState(false);
+  const [creatingEnv, setCreatingEnv] = useState(false);
+  const formId = useId();
+
+  // The repo rule for a surface holding text the user typed: a background
+  // revalidation or an auth refresh landing mid-type must not tear down what
+  // someone is halfway through naming. Active for exactly as long as the form
+  // is on screen.
+  useEditingSession(`spawn-new-env-${formId}`, true, 'form', { componentName: 'NewEnvironmentForm' });
+
+  const local = canCreateLocalEnv && envSubstrate === 'local';
+
+  return (
+    /* The create form lives IN the palette rather than in a dialog over it:
+       this is one continuous keyboard flow, and a second Radix layer would put
+       two focus traps on screen at once. Cancel returns to whichever step
+       asked. */
+    <form
+      className="space-y-3 p-3"
+      onSubmit={(event) => {
+        event.preventDefault();
+        const trimmed = envName.trim();
+        if (!trimmed || creatingEnv) return;
+        setCreatingEnv(true);
+        // Order is the op order the contract shows; only what is ticked is sent.
+        const ops: DriveEnvServerPolicy['ops'] = [
+          ...(allowFsRead ? (['fs_read'] as const) : []),
+          ...(allowFsWrite ? (['fs_write'] as const) : []),
+          ...(allowExec ? (['exec'] as const) : []),
+        ];
+        void onCreate(
+          local ? { name: trimmed, substrate: 'local', label: trimmed, serverPolicy: { ops, checkpoint: false } } : { name: trimmed, substrate: 'sprite' },
+        ).finally(() => setCreatingEnv(false));
+      }}
+    >
+      <input
+        autoFocus
+        aria-label="Environment name"
+        value={envName}
+        onChange={(event) => setEnvName(event.target.value)}
+        // The name doubles as a local env's machine label, so it must fit both.
+        maxLength={Math.min(MAX_DRIVE_ENV_NAME_LENGTH, MAX_DRIVE_ENV_LABEL_LENGTH)}
+        placeholder={local ? 'my-laptop' : 'dev'}
+        disabled={creatingEnv}
+        className="flex h-10 w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm outline-hidden placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50"
+      />
+      {/* The substrate ([D-3]): a machine is a KIND of environment, chosen
+          here, not a second concept with its own flow. Rendered only when the
+          deployment offers it. Native radios, so the choice is keyboard-native
+          inside the palette's focus trap. */}
+      {canCreateLocalEnv && (
+        <fieldset className="space-y-1.5" disabled={creatingEnv}>
+          <legend className="text-xs font-medium text-muted-foreground">Runs on</legend>
+          <label className="flex items-start gap-2 text-sm">
+            <input
+              type="radio"
+              name={`${formId}-substrate`}
+              aria-label="Cloud sandbox"
+              className="mt-1"
+              checked={envSubstrate === 'sprite'}
+              onChange={() => setEnvSubstrate('sprite')}
+            />
+            <span>
+              <span className="font-medium">Cloud sandbox</span>
+              <span className="block text-xs text-muted-foreground">A machine PageSpace runs for this drive.</span>
+            </span>
+          </label>
+          <label className="flex items-start gap-2 text-sm">
+            <input
+              type="radio"
+              name={`${formId}-substrate`}
+              aria-label="This computer"
+              className="mt-1"
+              checked={envSubstrate === 'local'}
+              onChange={() => setEnvSubstrate('local')}
+            />
+            <span>
+              <span className="font-medium">This computer</span>
+              <span className="block text-xs text-muted-foreground">
+                Your own machine, enrolled with the PageSpace CLI. You will be shown a one-time code next.
+              </span>
+            </span>
+          </label>
+          {envSubstrate === 'local' && (
+            /* What PageSpace may ask this machine to do — the server policy,
+               chosen here and enforced when a grant is signed. Files are the
+               safe default (blast radius = the roots in the machine's own
+               policy file); commands are a separate decision with the
+               README's words beside it. */
+            <div className="space-y-1.5 pt-1">
+              <div className="text-xs font-medium text-muted-foreground">PageSpace may ask this computer to</div>
+              <label className="flex items-start gap-2 text-sm">
+                <input type="checkbox" aria-label="Read files" className="mt-1" checked={allowFsRead} onChange={(event) => setAllowFsRead(event.target.checked)} />
+                <span>Read files <span className="block text-xs text-muted-foreground">Inside the folders your policy file allows.</span></span>
+              </label>
+              <label className="flex items-start gap-2 text-sm">
+                <input type="checkbox" aria-label="Write files" className="mt-1" checked={allowFsWrite} onChange={(event) => setAllowFsWrite(event.target.checked)} />
+                <span>Write files <span className="block text-xs text-muted-foreground">Inside the same folders.</span></span>
+              </label>
+              <label className="flex items-start gap-2 text-sm">
+                <input type="checkbox" aria-label="Run commands" className="mt-1" checked={allowExec} onChange={(event) => setAllowExec(event.target.checked)} />
+                <span>
+                  Run commands
+                  <span className="block text-xs text-muted-foreground">
+                    A command runs as you, on this computer, with no sandbox around it: it can read any file you can read, change any file you
+                    can change, reach anything on your network, and use any credential in your home directory. Off unless you turn it on.
+                  </span>
+                </span>
+              </label>
+            </div>
+          )}
+        </fieldset>
+      )}
+      <div className="flex items-center gap-2">
+        <button
+          type="submit"
+          className="rounded-md border border-input px-3 py-1.5 text-sm hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50"
+          disabled={creatingEnv || envName.trim().length === 0}
+        >
+          {creatingEnv ? 'Creating…' : 'Create environment'}
+        </button>
+        <button
+          type="button"
+          className="rounded-md px-3 py-1.5 text-sm text-muted-foreground hover:text-foreground"
+          onClick={onCancel}
+          disabled={creatingEnv}
+        >
+          Cancel
+        </button>
+      </div>
+    </form>
+  );
+}
+
+/**
+ * The palette's last step: name the session. Its own component for the same
+ * reason as `NewEnvironmentForm` — every naming step is a fresh mount, so it is
+ * blank on its first frame. Reset by an effect, it showed the previous spawn's
+ * name for a frame first (most visibly from the Assistant "+", which opens
+ * straight onto this step). Like that form, it is hidden rather than unmounted
+ * while a late enrollment code covers it.
+ */
+function SessionNameForm({
+  placeholder,
+  spawning,
+  onSubmit,
+}: {
+  /** The default a blank submit uses: the agent's title, "Shell", or "Global Assistant". */
+  placeholder: string;
+  spawning: boolean;
+  onSubmit: (name: string) => void;
+}) {
+  const [name, setName] = useState('');
+  return (
+    <form
+      className="p-3"
+      onSubmit={(event) => {
+        event.preventDefault();
+        onSubmit(name);
+      }}
+    >
+      <input
+        autoFocus
+        aria-label="Session name"
+        value={name}
+        onChange={(event) => setName(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key !== 'Enter') return;
+          event.preventDefault();
+          onSubmit(name);
+        }}
+        placeholder={placeholder}
+        disabled={spawning}
+        className="flex h-10 w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm outline-hidden placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50"
+      />
+    </form>
   );
 }

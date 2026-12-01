@@ -69,12 +69,14 @@ export default defineConfig({
       'src/organizations/__tests__/departure-suppression.integration.test.ts',
       'src/agent-accounts/executor/__tests__/pinned-https-client.integration.test.ts',
       'src/agent-accounts/__tests__/agent-account-repository.integration.test.ts',
+      'src/agent-accounts/__tests__/model-key-cleanup-repository.integration.test.ts',
       'src/agent-accounts/__tests__/plane-client.integration.test.ts',
       'src/agent-accounts/__tests__/adversarial/http-executor-end-to-end.integration.test.ts',
       'src/organizations/__tests__/org-lapse-loosening.integration.test.ts',
       // Runs only armed (vitest.integration.config.ts sets the wallet-leg invariant GUC).
       'src/test/__tests__/wallet-leg-invariant-armed.integration.test.ts',
       'src/agent-accounts/refresh/__tests__/refresh-worker.integration.test.ts',
+      'src/notifications/__tests__/agent-messages.integration.test.ts',
     ],
     // integration-db-teardown ends each file's `@pagespace/db` pool. This run is
     // ONE long-lived fork (singleFork below) that re-evaluates the module per
@@ -157,6 +159,7 @@ export default defineConfig({
       'src/organizations/__tests__/seat-service.integration.test.ts',
       'src/agent-accounts/executor/__tests__/pinned-https-client.integration.test.ts',
       'src/agent-accounts/__tests__/agent-account-repository.integration.test.ts',
+      'src/agent-accounts/__tests__/model-key-cleanup-repository.integration.test.ts',
       'src/agent-accounts/__tests__/plane-client.integration.test.ts',
       'src/agent-accounts/__tests__/adversarial/http-executor-end-to-end.integration.test.ts',
       'src/organizations/__tests__/org-lapse-loosening.integration.test.ts',

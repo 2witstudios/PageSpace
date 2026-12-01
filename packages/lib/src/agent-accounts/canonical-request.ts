@@ -19,6 +19,8 @@ export type RelayMethod = 'git-receive-pack' | 'git-upload-pack' | 'lfs-batch' |
 export type BrowserMethod = 'navigate' | 'click' | 'type' | 'read' | 'wait' | 'fill';
 /** One SSH command on the account's pinned host (slice 5). */
 export type SshMethod = 'EXEC';
+/** One model call to the person's pinned inference endpoint (ADR 0009). */
+export type InferenceMethod = 'POST' | 'GET';
 
 /** The closed method set per channel; anything else is `malformed`. */
 export type MethodFor = {
@@ -26,6 +28,7 @@ export type MethodFor = {
   readonly 'relay-runner': RelayMethod;
   readonly 'browser-worker': BrowserMethod;
   readonly 'ssh-executor': SshMethod;
+  readonly 'inference-executor': InferenceMethod;
 };
 
 /**
@@ -255,6 +258,8 @@ export type ApprovalSubject = {
   readonly command?: string;
   /** Its standard input, verbatim — the digest covers it, so the person must see it too ('' = none). */
   readonly stdin?: string;
+  /** A website login (slice 4): the site and the account's username — never the password. */
+  readonly login?: { readonly site: string; readonly username: string | null; /** Reusing a saved sign-in (slice 4c): nothing is typed. */ readonly saved?: boolean };
 };
 
 /**

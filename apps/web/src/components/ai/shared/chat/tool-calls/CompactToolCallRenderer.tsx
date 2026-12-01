@@ -101,6 +101,7 @@ export const TOOL_NAME_MAP: Record<string, string> = {
   'create_page': 'Create',
   'rename_page': 'Rename',
   'send_channel_message': 'Send Message',
+  'notify_user': 'Notify You',
   'trash_page': 'Trash',
   'trash_drive': 'Trash Drive',
   'restore_page': 'Restore',

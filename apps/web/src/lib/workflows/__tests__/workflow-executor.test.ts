@@ -142,8 +142,12 @@ vi.mock('@/lib/ai/core/ai-tools', () => ({
     search_pages: { name: 'search_pages' },
     bash: { name: 'bash' },
     spawn_session: { name: 'spawn_session' },
+    browser_login: { name: 'browser_login' },
   },
 }));
+// Saved sign-ins (slice 4c): whether the run's person let scheduled runs on this agent reuse one.
+const mockSchedulableSavedSession = vi.hoisted(() => vi.fn(async () => false));
+vi.mock('@/lib/agent-accounts/account-authority-client', () => ({ getAccountAuthority: () => ({ hasSchedulableSavedSession: mockSchedulableSavedSession }) }));
 vi.mock('@/lib/ai/core/timestamp-utils', () => ({
   buildTimestampSystemPrompt: vi.fn(() => 'Timestamp: now'),
 }));
@@ -368,7 +372,7 @@ describe('executeWorkflow', () => {
 
     const result = await executeWorkflow(input);
 
-    expect(modelEntitlement).toHaveBeenCalledWith({ userId: input.createdBy, provider: 'openai', model: 'openai/gpt-6-sol', spend: { kind: 'automation', driveId: input.driveId } });
+    expect(modelEntitlement).toHaveBeenCalledWith({ userId: input.createdBy, provider: 'openai', model: 'openai/gpt-6-sol', spend: { kind: 'automation', driveId: input.driveId }, ownKey: false });
     expect(result).toMatchObject({ success: false, error: expect.stringContaining('paid plans') });
   });
 
@@ -523,6 +527,30 @@ describe('executeWorkflow', () => {
     expect(toolKeys).toContain('list_pages');
     expect(toolKeys).toContain('create_page');
     expect(toolKeys).not.toContain('search_pages');
+  });
+
+  describe('website logins in an unattended run (slices 4 / 4c)', () => {
+    test('given no saved sign-in the person let scheduled runs reuse, should never offer browser_login (the password always needs them there)', async () => {
+      mockSchedulableSavedSession.mockResolvedValueOnce(false);
+      // Everything else would offer the browser: the sandbox is on, the payer eligible, the run's session up.
+      mockResolveSandboxToolEligibility.mockResolvedValue(true);
+      mockSpawnSession.mockResolvedValue({ ok: true, session: { id: 'wf-ses-nologin' } });
+      setupSelectChain([{ ...mockAgent, sandboxEnabled: true, enabledTools: ['list_pages', 'browser_login'] }], [mockDrive]);
+      await executeWorkflow(createInputFixture());
+      const genCall = vi.mocked(generateText).mock.calls[0][0] as Record<string, unknown>;
+      expect({ browser: Object.keys(genCall.tools as object).includes('list_pages'), login: Object.keys(genCall.tools as object).includes('browser_login') }).toEqual({ browser: true, login: false });
+    });
+
+    test('given such a saved sign-in on this agent, should offer browser_login, asking for exactly this agent', async () => {
+      mockSchedulableSavedSession.mockResolvedValueOnce(true);
+      // The browser follows the agent's sandbox switch and payer tier, as in chat, and runs in the run's session.
+      mockResolveSandboxToolEligibility.mockResolvedValue(true);
+      mockSpawnSession.mockResolvedValue({ ok: true, session: { id: 'wf-ses-login' } });
+      setupSelectChain([{ ...mockAgent, sandboxEnabled: true, enabledTools: ['list_pages', 'browser_login'] }], [mockDrive]);
+      await executeWorkflow(createInputFixture());
+      const genCall = vi.mocked(generateText).mock.calls[0][0] as Record<string, unknown>;
+      expect({ offered: Object.keys(genCall.tools as object).includes('browser_login'), agentPageId: (mockSchedulableSavedSession.mock.calls.at(-1) as unknown as [{ agentPageId: string }])[0].agentPageId }).toEqual({ offered: true, agentPageId: mockAgent.id });
+    });
   });
 
   describe('sandbox tool gating (agent.sandboxEnabled + payer tier)', () => {

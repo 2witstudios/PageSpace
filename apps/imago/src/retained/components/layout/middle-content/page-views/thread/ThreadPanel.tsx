@@ -879,7 +879,7 @@ export function ThreadPanel({
                         <CommandExecutionIndicator key={index} data={execution} />
                       ))}
                       {reply.content && (
-                        <div className="prose prose-sm dark:prose-invert max-w-none break-words [overflow-wrap:anywhere]">
+                        <div className="max-w-none break-words [overflow-wrap:anywhere]">
                           <RichText
                             content={reply.aiSenderName ? reply.content : addHardLineBreaks(reply.content)}
                             isStreaming={false}

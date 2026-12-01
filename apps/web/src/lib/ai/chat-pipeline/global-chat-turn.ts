@@ -16,13 +16,14 @@ import { NextResponse } from 'next/server';
 import { streamText, stepCountIs, hasToolCall, UIMessage, createUIMessageStream, type ModelMessage, type ToolSet } from 'ai';
 import type { convertToModelMessages } from 'ai';
 import { finishTool, FINISH_TOOL_NAME } from '@/lib/ai/tools/finish-tool';
+import { finishWithReply } from '@/lib/ai/core/final-reply';
 import { askUserTools } from '@/lib/ai/tools/ask-user-tools';
+import { notifyUserTools } from '@/lib/ai/tools/notify-user-tools';
 import { withEnvApprovalTool } from '@/lib/ai/core/local-env-binding';
 import { resolveMessageId } from '@/lib/ai/streams/resolveMessageId';
 import { readAgentDispatchDepth } from '@/lib/ai/core/agent-dispatch-depth';
 import { buildActivePlanPrompt, getActivePlan } from '@/lib/ai/core/plan-binding';
 import {
-  extractClientAskUserResults,
   applyAskUserResultsToGlobalMessage,
   dismissPendingAskUserForGlobalConversation,
 } from '@/lib/ai/core/ask-user-resume';
@@ -35,6 +36,8 @@ import { conversationSpend } from '@pagespace/lib/billing/spend-target';
 import { UNGATED_TURN_CREDIT, personalTurnTiers, turnCreditAfterGate, type TurnCredit } from './turn-credit';
 import { writeTurnPreamble } from './turn-preamble';
 import { isMeteringExempt } from '@pagespace/lib/ai/model-defaults';
+import { resolveModelKeySource, type ModelKeyDecision, type ModelKeySource } from '@/lib/ai/core/model-key-source';
+import { decideTurnKey, markManagedTurn } from './turn-key';
 import { estimateChatHoldCentsForModel } from '@pagespace/lib/monitoring/chat-pricing';
 import { releaseHold } from '@pagespace/lib/billing/credit-consume';
 import { creditGateErrorResponse } from '@/lib/subscription/credit-gate-response';
@@ -51,17 +54,16 @@ import { buildAssistantContext, selectAssistantTools } from '@/lib/ai/chat-pipel
 import { createAIProvider, updateUserProviderSettings, createProviderErrorResponse, isProviderError, type ProviderRequest } from '@/lib/ai/core/provider-factory';
 import { toolModelContext } from '@/lib/ai/core/tool-model-context';
 import { commandsForModel } from '@/lib/ai/core/command-model-policy';
-import { extractMessageContent, extractToolCalls, extractToolResults, sanitizeMessagesForModel, convertGlobalAssistantMessageToUIMessage } from '@/lib/ai/core/message-utils';
+import { extractMessageContent, extractToolCalls, extractToolResults, convertGlobalAssistantMessageToUIMessage } from '@/lib/ai/core/message-utils';
 import { messageRepository } from '@/lib/repositories/message-repository';
 import { turnActorDisplayName } from '@/lib/repositories/message-authors';
 import { buildAssistantPersistencePayload } from '@/lib/ai/core/persistAssistantParts';
-import { processMentionsInMessage, buildMentionSystemPrompt } from '@/lib/ai/core/mention-processor';
+import { capToolPartOutputs } from '@/lib/ai/core/persisted-tool-output';
+import { planAnsweredMessagePrompts } from './answered-message-prompts';
 import {
-  buildCommandPromptSection,
   isSoloBuiltinCommand,
   type CommandExecutionPlan,
 } from '@/lib/ai/core/command-processor';
-import { planCommandExecutions } from '@/lib/ai/core/command-resolver';
 import { respondWithHelpAnswer } from '@/lib/ai/core/help-responder';
 import { buildNonCoreToolNamesPrompt } from '@/lib/ai/core/system-prompt';
 import { resolveSandboxToolEligibilityForConversation } from '@/lib/ai/core/sandbox-tool-eligibility';
@@ -80,19 +82,21 @@ import type { MCPTool } from '@/types/mcp';
 import type { LocationContext } from '@/lib/ai/shared/chat-types';
 import type { ContextRef } from '@/lib/ai/shared/buildContextRef';
 import { AIMonitoring } from '@pagespace/lib/monitoring/ai-monitoring';
-import { calculateTotalContextSize } from '@pagespace/lib/monitoring/ai-context-calculator';
+import { calculateTotalContextSize, getContextWindowSize } from '@pagespace/lib/monitoring/ai-context-calculator';
 import {
   attachStreamFinisher,
   createStreamAbortController,
   removeStream,
 } from '@/lib/ai/core/stream-abort-registry';
-import { runAgentWithRetry, AGENT_MAX_STEPS, isRunAborted, type RunAgentWithRetryResult } from '@/lib/ai/core/run-agent-with-retry';
+import { runAgentWithRetry, AGENT_MAX_STEPS, agentRunSucceeded, isRunAborted, type RunAgentWithRetryResult } from '@/lib/ai/core/run-agent-with-retry';
 import { agentRunBillingFields } from '@/lib/ai/core/agent-run-billing';
 import { resolveGenerationAdmission } from '@/lib/ai/core/generation-admission';
 import { makeOnStepFinishHandler } from '@/lib/ai/core/step-finish-handler';
 import { resolveRequestContext } from '@/lib/ai/core/resolve-request-context';
 import { validateUserMessageFileParts, hasFileParts } from '@/lib/ai/core/validate-image-parts';
-import { userMessageSaveRefusal } from './user-message-save-refusal';
+import { userMessageSaveRefusal, userMessageSource } from './user-message-save-refusal';
+import { newUserMessageOf, type TurnIntent } from './turn-request';
+import { readRegenerateTarget, supersedeForRegenerate, visionRefusalFor } from './regenerate-turn';
 import { hasVisionCapability, getToolMediaCapabilities } from '@/lib/ai/core/model-capabilities';
 import { guardToolResultMedia } from '@/lib/ai/tools/tool-media-guard';
 import { buildBuiltinSkillCatalog } from '@/lib/ai/core/skill-catalog';
@@ -103,7 +107,7 @@ import {
   withCacheBreakpoints,
   withSystemCacheBreakpoint,
 } from '@/lib/ai/core/prompt-assembly';
-import { prepareHistoryForModel, finishModelRequest, agentLoopPrepareStep } from '@/lib/ai/core/context-assembly';
+import { prepareHistoryForModel, finishModelRequest, agentLoopPrepareStep, cacheBoundaryFor } from '@/lib/ai/core/context-assembly';
 import {
   resolveOrCreateConversation,
   ConversationOwnershipError,
@@ -132,6 +136,12 @@ export interface GlobalChatTurnContext {
   /** The parsed JSON body, narrowed by this strategy to `GlobalChatRequestBody`. */
   body: unknown;
   /**
+   * The turn this request asks for, resolved by the entry from `turn` or legacy `messages[]`
+   * (`turn-request.ts`). The ONLY source of the new message, the ask_user answers, or the
+   * message to regenerate — this strategy never reads the request's message array (CHAT-2).
+   */
+  intent: TurnIntent;
+  /**
    * The `[id]` URL segment when the caller came in through the global URL —
    * the fallback for callers that send no `conversationId` in the body. Absent
    * on the `/api/ai/chat` surface, where the body is the only source.
@@ -139,6 +149,18 @@ export interface GlobalChatTurnContext {
   urlConversationId?: string;
   /** Time-to-first-token instrumentation, started when the request arrived. */
   timer: TurnTimer;
+  /**
+   * BYOK (ADR 0009): set on a dispatched worker's turn — the key its dispatching model run was on. On PageSpace's key
+   * the turn stays there (the message may carry an org's content); on the person's key it must run there too, or it
+   * is refused (its answer goes back to that run).
+   */
+  callerKeySource?: 'managed' | 'user_key';
+  /**
+   * The trusted authoring source of this turn's user message (`messages.source`). Set ONLY by a server-side caller
+   * that authenticated by other means — the signed agent-dispatch hop for a scheduled wakeup — and never read from a
+   * request body, so a browser cannot make its own message look scheduled.
+   */
+  messageSource?: 'wakeup';
 }
 
 
@@ -149,7 +171,7 @@ export interface GlobalChatTurnContext {
  * narrows what it was handed.
  */
 interface GlobalChatRequestBody {
-  messages: UIMessage[];
+  // `turn` / legacy `messages[]` are read by the entry, once, into `ctx.intent`.
   /**
    * The client's current identity state. It — not the URL segment — determines
    * where the message lands; the segment is only a fallback for callers that
@@ -194,6 +216,8 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
   let holdId: string | undefined;
   // What the gate named: the wallet, the source and the funding tier (see turn-credit).
   let credit: TurnCredit = UNGATED_TURN_CREDIT;
+  // BYOK (ADR 0009): whose key the turn runs on, decided once for the gate, the provider and billing.
+  let assistantKeySource: ModelKeySource = 'managed';
   // Becomes true once the stream owns the hold (its onFinish will release it via
   // trackUsage). Until then, any early return/throw below must release the hold so a
   // pre-generation exit (auth/permission/provider/save failure) doesn't strand the
@@ -267,6 +291,7 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
     // hands it over as raw JSON; `GlobalChatRequestBody` is the same field set
     // the destructure below always declared.
     const requestBody = ctx.body as GlobalChatRequestBody;
+    const { intent } = ctx;
 
     // The URL segment is baked into useChat's transport at construction and
     // never updates thereafter (its Chat instance is deliberately kept alive
@@ -288,7 +313,7 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
         : urlConversationId ?? '';
 
     loggers.api.debug('Global Assistant Chat API: Request body received', {
-      messageCount: requestBody.messages?.length || 0,
+      turnKind: intent.kind,
       conversationId,
       selectedProvider: requestBody.selectedProvider,
       selectedModel: requestBody.selectedModel,
@@ -296,7 +321,6 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
     });
 
     const {
-      messages: requestMessages, // Used ONLY to extract new user message, NOT for conversation history
       selectedProvider,
       selectedModel,
       contextRef,
@@ -307,12 +331,6 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
       mcpTools
     } = requestBody;
 
-    // Validate required parameters
-    if (!requestMessages || requestMessages.length === 0) {
-      loggers.api.debug('Global Assistant Chat API: No messages provided', {});
-      return NextResponse.json({ error: 'messages are required' }, { status: 400 });
-    }
-
     // The client-computed `locationContext` body is gone (full cutover): a turn inside a drive
     // names it by `contextRef`, which the server resolves. A body still carrying the old field
     // claims a drive the server cannot verify, so it is refused rather than run as a no-drive
@@ -321,13 +339,12 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
       return NextResponse.json({ error: 'locationContext is no longer accepted; send contextRef' }, { status: 400 });
     }
 
-    loggers.api.debug('Global Assistant Chat API: Validation passed', { messageCount: requestMessages.length, conversationId });
+    loggers.api.debug('Global Assistant Chat API: Validation passed', { turnKind: intent.kind, conversationId });
 
     // Server-resolved (and permission-checked) from contextRef — a contextRef pointing at a
     // page/drive the caller cannot view resolves to null here rather than trusting whatever the
-    // client claimed. No contextRef: no location, no drive. Deferred until after the
-    // required-field check above so an invalid request (no messages) fails fast without an
-    // extra DB round-trip.
+    // client claimed. No contextRef: no location, no drive. The turn itself was validated by
+    // the entry, so an invalid request never reaches this DB round-trip.
     const locationContext: LocationContext | null = contextRef
       ? await resolveRequestContext(auth, contextRef, (denied) => {
           auditRequest(request, {
@@ -341,14 +358,40 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
         })
       : null;
 
-    const userMessageForValidation = requestMessages[requestMessages.length - 1];
+    // The NEW user message this turn carries, if any — only a `user_message` turn has one. A
+    // regenerate re-answers a message that is already saved; a tool_answer carries none.
+    const userMessage = newUserMessageOf(intent);
+
+    // REGENERATE (CHAT-3) re-answers a message already saved in this conversation. Read here,
+    // before the credit gate a solo /help skips, so the turn knows what it is answering —
+    // and read only through an OWNER-scoped lookup, because the conversation itself is not
+    // resolved until after the gate: a foreign or unknown conversation answers the same 404
+    // `resolveOrCreateConversation` would, before anything about its messages is consulted.
+    // A pre-check only; the supersede write below re-resolves the message under the lock.
+    let regenerated: UIMessage | undefined;
+    if (intent.kind === 'regenerate') {
+      const owned = conversationId
+        ? await globalConversationRepository.getConversationById(userId, conversationId)
+        : null;
+      if (!owned || owned.type !== 'global') {
+        return NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
+      }
+      const target = await readRegenerateTarget(conversationId, intent.userMessageId, convertGlobalAssistantMessageToUIMessage);
+      if (!target.ok) return target.response;
+      regenerated = target.message;
+    }
+    // The user message this turn ANSWERS: the new one, or the one being regenerated.
+    const answeredMessage = userMessage ?? regenerated;
+    // A regenerate re-answers stored images on the model the Retry names — gate it as the send was.
+    if (regenerated) {
+      const visionRefusal = visionRefusalFor(regenerated, selectedModel);
+      if (visionRefusal) return visionRefusal;
+    }
 
     // Extracted once and reused below (isSoloHelpRequest here, and the
     // user-message-save block further down) — extractMessageContent must run
-    // at most once per request. userMessageForValidation and the userMessage
-    // declared below are the same array element (requestMessages[requestMessages.length - 1]).
-    const userMessageContent =
-      userMessageForValidation?.role === 'user' ? extractMessageContent(userMessageForValidation) : '';
+    // at most once per request.
+    const userMessageContent = answeredMessage ? extractMessageContent(answeredMessage) : '';
 
     // A message that is nothing but the /help chip answers directly from code
     // (see help-responder.ts) — no model call, so no credit hold is taken for
@@ -357,8 +400,8 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
     const isSoloHelpRequest = isSoloBuiltinCommand(userMessageContent, 'help');
 
     // Image security validation — validate file parts in the user message
-    if (userMessageForValidation?.role === 'user' && hasFileParts(userMessageForValidation)) {
-      const imageValidation = validateUserMessageFileParts(userMessageForValidation);
+    if (userMessage && hasFileParts(userMessage)) {
+      const imageValidation = validateUserMessageFileParts(userMessage);
       if (!imageValidation.valid) {
         loggers.api.warn('Global Assistant Chat API: Image validation failed', { error: imageValidation.error });
         return NextResponse.json({ error: imageValidation.error }, { status: 400 });
@@ -401,6 +444,9 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
     let userImageGenerationModel: string | null = null;
     /** What the gate reserved against, for the mid-stream ceiling below. */
     let availableBalanceCents: number | null = null;
+    let assistantKey: ModelKeyDecision = { source: 'managed' };
+    let turnKey: Awaited<ReturnType<typeof decideTurnKey>> = { source: 'managed', runsModel: false };
+    let gatePair: { provider: string; model: string } | null = null;
     {
       const [gateUser] = await db
         .select({
@@ -418,8 +464,11 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
       // and never debit at settle (see isMeteringExempt in trackAIUsage). Key the skip
       // on the RESOLVED provider (what actually runs): `glm` + an invalid model resolves
       // to the metered default, which must still be gated.
-      const { provider: gateProvider } = resolveProviderModel(
+      const { provider: gateProvider, model: gateModel } = resolveProviderModel(
         selectedProvider, selectedModel, gateUser?.currentAiProvider, gateUser?.currentAiModel);
+      // The pair the gate judged is the pair the turn runs: the factory must not re-read a saved selection that
+      // changed in between (a key decided for OpenRouter must never be applied to another backend).
+      gatePair = { provider: gateProvider, model: gateModel };
       // A solo /help never reaches streamText (see isSoloHelpRequest below), so
       // it costs nothing — skip the gate entirely rather than take a hold that
       // would need special-cased release on the short-circuit path.
@@ -430,7 +479,17 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
       // before the conversation is resolved.
       const locationSpend = conversationSpend(locationContext?.currentDrive?.id, conversationId);
       credit = { spend: locationSpend };
-      if (!isMeteringExempt(gateProvider) && !isSoloHelpRequest) {
+      // BYOK (ADR 0009): decided ONCE, on the same resolved provider and drive the gate uses, and the conversation
+      // the turn replays (turn-key.ts). A turn on the person's own OpenRouter key takes no credit hold and is never charged.
+      turnKey = await decideTurnKey({
+        soloHelp: isSoloHelpRequest,
+        callerKeySource: ctx.callerKeySource,
+        resolve: () => resolveModelKeySource({ userId, provider: gateProvider, driveId: locationContext?.currentDrive?.id ?? null, conversationId }),
+      });
+      if ('refusal' in turnKey) return turnKey.refusal;
+      assistantKey = { source: turnKey.source };
+      assistantKeySource = assistantKey.source;
+      if (!isMeteringExempt(gateProvider) && assistantKeySource !== 'user_key' && !isSoloHelpRequest) {
         const creditGate = await canConsumeAI(userId, personalTurnTiers(gateUser?.subscriptionTier).gate, {
           spend: locationSpend,
           estCostCents: estimateChatHoldCentsForModel(selectedModel),
@@ -474,6 +533,9 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
       }
       throw e;
     }
+    // BYOK (ADR 0009 I10): the conversation is the caller's and the gate admitted the turn: a managed turn marks it now,
+    // before its message is saved.
+    if (!('refusal' in turnKey)) await markManagedTurn(turnKey, conversation.id);
 
     // Process @mentions in the user's message
     let mentionSystemPrompt = '';
@@ -487,13 +549,28 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
     // shows the real title rather than an empty string.
     let resolvedConversationTitle = conversation.title ?? '';
 
+    // The model-facing prompt sections the ANSWERED message contributes (@mentions, command
+    // injections) — for a new message and a regenerate alike (answered-message-prompts.ts).
+    // The global assistant's drive context is wherever the user is browsing (the same
+    // locationContext.currentDrive the suggest picker uses, so the picker and /help can't
+    // drift); the resolver membership-verifies it. No drive → personal + built-ins only.
+    const applyAnsweredPrompts = async (messageContent: string): Promise<void> => {
+      ({ mentionSystemPrompt, commandPlans, commandSystemPrompt } = await planAnsweredMessagePrompts({
+        messageContent,
+        sender: driver,
+        driveId: locationContext?.currentDrive?.id ?? null,
+        isSoloHelpRequest,
+        log: loggers.api,
+        label: 'Global Assistant Chat API',
+      }));
+    };
+
     // Save user's message immediately to database
-    const userMessage = requestMessages[requestMessages.length - 1];
     // Set below (fire-early/await-late — see the ask_user branches ~90 lines
     // down) and joined right before the history load, so its DB round trip
     // overlaps with the independent setup in between instead of blocking it.
     let askUserSyncPromise: Promise<unknown> | undefined;
-    if (userMessage && userMessage.role === 'user') {
+    if (userMessage) {
       try {
         const messageId = resolveMessageId(userMessage.id);
         // Reassign so every downstream use of `userMessage` (the broadcast below,
@@ -501,43 +578,8 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
         // equivalent comment in apps/web/src/app/api/ai/chat/route.ts.
         userMessage.id = messageId;
         const messageContent = userMessageContent;
-        
-        // Process @mentions in the user message
-        const processedMessage = processMentionsInMessage(messageContent);
-        
-        if (processedMessage.mentions.length > 0) {
-          mentionSystemPrompt = buildMentionSystemPrompt(processedMessage.mentions);
-          loggers.api.info('Global Assistant Chat API: Found @mentions in user message', {
-            mentionCount: processedMessage.mentions.length,
-            pageIds: processedMessage.pageIds
-          });
-        }
 
-        // Resolve every command token in the message (if any) with the
-        // SENDER's permissions. The tokens stay in the saved content; only
-        // the system prompt gains the injections.
-        // The global assistant's drive context is wherever the user is
-        // browsing (the same locationContext.currentDrive the suggest picker
-        // uses, so the picker and /help can't drift). The id is
-        // client-supplied; the resolver membership-verifies it before any
-        // drive commands are included. No drive → personal + built-ins only.
-        //
-        // Skipped for a solo /help — see the equivalent comment in
-        // apps/web/src/app/api/ai/chat/route.ts.
-        if (!isSoloHelpRequest) {
-          commandPlans = await planCommandExecutions(messageContent, driver, {
-            driveId: locationContext?.currentDrive?.id ?? null,
-          });
-          if (commandPlans.length > 0) {
-            commandSystemPrompt = buildCommandPromptSection(commandPlans);
-            for (const plan of commandPlans) {
-              loggers.api.info('Global Assistant Chat API: Command resolution', {
-                kind: plan.kind,
-                ...(plan.kind === 'skip' ? { reason: plan.reason } : {}),
-              });
-            }
-          }
-        }
+        await applyAnsweredPrompts(messageContent);
 
         loggers.api.debug('Global Assistant Chat API: Saving user message immediately', { id: messageId, contentLength: messageContent.length });
         
@@ -558,6 +600,7 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
           toolCalls: undefined,
           toolResults: undefined,
           uiMessage: userMessage, // Pass UIMessage to preserve part ordering
+          ...userMessageSource(ctx),
           triggeredBy: { userId, browserSessionId },
           // Same atomic isActive re-check as before the repository
           // extraction, now inside the repository's own transaction.
@@ -606,22 +649,36 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
       askUserSyncPromise = dismissPendingAskUserForGlobalConversation({ conversationId }).catch((error) => {
         loggers.api.error('Global Assistant Chat API: Failed to dismiss pending ask_user question', error as Error);
       });
-    } else if (userMessage?.role === 'assistant') {
+    } else if (intent.kind === 'tool_answer') {
       // Resume request: the client answered a pending ask_user question via
       // addToolResult (no new user message). Merge the answer into the
       // persisted assistant row so history load below picks it up. Same
       // fire-early/await-late pattern as the dismissal branch above.
-      const clientResults = extractClientAskUserResults(userMessage);
-      if (clientResults.length > 0) {
+      if (intent.results.length > 0) {
         askUserSyncPromise = applyAskUserResultsToGlobalMessage({
-          messageId: userMessage.id,
+          messageId: intent.assistantMessageId,
           conversationId,
-          results: clientResults,
+          results: intent.results,
         }).catch((error) => {
           loggers.api.error('Global Assistant Chat API: Failed to merge ask_user answer', error as Error);
         });
       }
+    } else if (intent.kind === 'regenerate') {
+      // REGENERATE (CHAT-3) — see the page twin: not re-saved, its prompt sections rebuilt, its
+      // old replies superseded only once nothing can refuse the turn.
+      await applyAnsweredPrompts(userMessageContent);
     }
+
+    // REGENERATE's write — see the page twin and `supersedeForRegenerate`.
+    const supersedeRegenerated = async (userMessageId: string) =>
+      supersedeForRegenerate({
+        conversationId,
+        channelId: globalChannelId(userId),
+        userMessageId,
+        scope: { kind: 'global', ownerId: userId },
+        legacyChannelId: globalChannelId(userId),
+        triggeredBy: { userId, displayName: await turnActorDisplayName(userId), browserSessionId },
+      });
 
     // The user's /help message is already durably saved above (same generic
     // update as any other message) — answer it directly from code and return
@@ -633,6 +690,10 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
     // generation on this conversation, and other open tabs would see
     // neither side of the turn until a refetch.
     if (isSoloHelpRequest) {
+      if (intent.kind === 'regenerate') {
+        const refusal = await supersedeRegenerated(intent.userMessageId);
+        if (refusal) return refusal;
+      }
       const helpChannelId = globalChannelId(userId);
       const helpDisplayName = await turnActorDisplayName(userId);
 
@@ -647,12 +708,15 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
           triggeredBy: { userId, displayName: helpDisplayName, browserSessionId },
         }).catch(() => {});
       }
-      broadcastChatUserMessage({
-        message: userMessage,
-        pageId: helpChannelId,
-        conversationId,
-        triggeredBy: { userId, displayName: helpDisplayName, browserSessionId },
-      }).catch(() => {});
+      // A regenerated /help was broadcast when it was first sent.
+      if (userMessage) {
+        broadcastChatUserMessage({
+          message: userMessage,
+          pageId: helpChannelId,
+          conversationId,
+          triggeredBy: { userId, displayName: helpDisplayName, browserSessionId },
+        }).catch(() => {});
+      }
 
       await startGenerationExclusive({
         conversationId,
@@ -662,7 +726,8 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
       return await respondWithHelpAnswer({
         sender: driver, // the /help list is the driver's own, asked through their credential
         driveId: locationContext?.currentDrive?.id ?? null,
-        originalMessages: requestMessages,
+        // The one message this reply answers — see the page twin.
+        originalMessages: answeredMessage ? [answeredMessage] : [],
         persist: (payload, messageId) =>
           saveTerminalGlobalAssistantMessage({
             messageId,
@@ -676,13 +741,16 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
     }
 
     // Create AI provider using factory service
+    // An explicit selection is passed as asked (POL-8 judges it as asked); one left to the saved settings is pinned
+    // to the pair the gate resolved from them.
     const providerRequest: ProviderRequest = {
-      selectedProvider,
-      selectedModel,
+      selectedProvider: selectedProvider || gatePair?.provider,
+      selectedModel: selectedModel || gatePair?.model,
     };
 
     // POL-8: the org of the drive the turn runs in (the same server-resolved drive the spend uses).
-    const providerResult = await createAIProvider(userId, providerRequest, { driveId: locationContext?.currentDrive?.id ?? null });
+    // BYOK: the SAME decision the gate acted on, so the provider runs on the key the gate assumed.
+    const providerResult = await createAIProvider(userId, providerRequest, { driveId: locationContext?.currentDrive?.id ?? null, keySource: assistantKey, modelCall: { sessionId: authSessionIdOf(auth) ?? null, conversationId } });
 
     if (isProviderError(providerResult)) {
       return createProviderErrorResponse(providerResult);
@@ -716,6 +784,7 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
       subscriptionTier: credit.entitlementTier ?? userSubscriptionTier,
       isAdmin: auth.role === 'admin',
       requiresProSubscription,
+      ownKey: assistantKeySource === 'user_key',
     });
     if (!admission.allowed) {
       if (admission.reason === 'provider_admin_only') return createAdminRestrictedResponse();
@@ -757,6 +826,10 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
     // always the global leg, so no rows move — what changes is that the one
     // reader for durable messages is now the same seam the page chat uses, and
     // the query stops being spelled out a second time here.
+    if (intent.kind === 'regenerate') {
+      const refusal = await supersedeRegenerated(intent.userMessageId);
+      if (refusal) return refusal;
+    }
     const dbMessages = await messageRepository.getMessagesByConversationId(conversationId);
     turnTimer.mark('history_loaded');
 
@@ -783,9 +856,6 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
       conversationId
     });
 
-    // Sanitize messages (removes tool parts without results, strips system role).
-    // NOTE: We use database-loaded messages, NOT requestMessages from client.
-    const sanitizedMessages = sanitizeMessagesForModel(conversationHistory);
 
     // modelMessages and stableBoundaryIndex are computed AFTER finalSystemPrompt
     // and finalTools are assembled (later in this handler), so that the compaction
@@ -851,6 +921,7 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
       readOnly: readOnlyMode,
       showPageTree: showPageTree === true,
       allowedDriveIds: getAllowedDriveIds(auth),
+      modelKeySource: assistantKeySource,
       timer: turnTimer,
     });
     const { personalization, locationPrompt, drivePromptSection, agentAwarenessPrompt, pageTreePrompt } = assistantContext;
@@ -1020,6 +1091,11 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
     // Always inject the finish tool so the model can signal task completion
     finalTools = { ...finalTools, ...finishTool } as ToolSet;
 
+    // notify_user is available to every agent (SLP-2.2) and always notifies the
+    // person this turn runs for, so — like finish — no allowlist or exposure mode
+    // keeps it from the model.
+    finalTools = { ...finalTools, ...notifyUserTools } as ToolSet;
+
     // Interactive ask_user tool (execute-less, pauses the turn for user input).
     // Injected here like finish — deliberately NOT in filteredAllTools/nonCoreTools,
     // so it never enters the tool_search catalog or the execute_tool dispatch map
@@ -1034,7 +1110,7 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
     // Sanitize, compact, and elide via the unified seam.
     // finalSystemPrompt + finalTools are now known — pass for accurate token budgeting.
     // IIFE keeps the outputs const (each is assigned exactly once).
-    const { modelMessages, stableBoundaryIndex, scheduleCompaction, contextMessagesForTracking } =
+    const { modelMessages, stableBoundaryIndex, scheduleCompaction, scheduleOverflowCompaction, contextMessagesForTracking } =
       await (async () => {
         const prepared = await prepareHistoryForModel({
           history: conversationHistory,
@@ -1046,6 +1122,8 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
           tools: finalTools as Record<string, unknown>,
           user: { id: userId, role: auth.role ?? null },
           spend: credit.spend,
+          // BYOK: the compaction this turn schedules decides as the turn did (ADR 0009).
+          keySource: assistantKeySource,
         });
         turnTimer.mark('history_compacted');
 
@@ -1081,6 +1159,7 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
           modelMessages,
           stableBoundaryIndex,
           scheduleCompaction: prepared.scheduleCompaction,
+          scheduleOverflowCompaction: prepared.scheduleOverflowCompaction,
           contextMessagesForTracking,
         };
       })();
@@ -1139,7 +1218,7 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
       }).catch(() => {});
     }
 
-    if (userMessage && userMessage.role === 'user') {
+    if (userMessage) {
       broadcastChatUserMessage({
         message: userMessage,
         pageId: channelId,
@@ -1186,8 +1265,10 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
     // observability — so no separate usage/steps promises are needed.
     let agentRun: RunAgentWithRetryResult | undefined;
 
-    const sdkStream = createUIMessageStream({
-      originalMessages: sanitizedMessages, // full history — UI always sees all messages
+    const sdkStream = createUIMessageStream<UIMessage>({
+      // EMPTY, deliberately (CHAT-8) — see the page twin: a trailing assistant row in the
+      // history made the SDK continue it and copy its parts into the new reply.
+      originalMessages: [],
       generateId: () => serverAssistantMessageId,
       execute: async ({ writer }) => {
         // Pre-aborted (#2028 item 1, see StreamLifecycleHandle.preAborted) — nothing past this
@@ -1210,6 +1291,7 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
             buildVolatileTurnContext({
               timestampPrompt: timestampSystemPrompt,
               locationPrompt,
+              environmentPrompt: envApproval.environmentPrompt,
               mentionPrompt: mentionSystemPrompt,
               commandCatalogPrompt: userCommandCatalog.catalogPrompt,
               commandPrompt: commandSystemPrompt,
@@ -1218,6 +1300,41 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
         // Server-side, in-request retry: transparently re-drive the loop under one
         // message envelope when an attempt drops mid-loop or ends without finishing.
         // The loop lives inside execute(), so onFinish still fires exactly once below.
+        // Built once per turn, not per streamText call: a recovered run (CHAT-7) is a second
+        // call, and tools that move the agent's focus (create_page) mutate currentWorkingPage
+        // in place — a fresh object per call would reset it to the turn-start page.
+        const toolExecutionContext = {
+          userId,
+          accessActor: driver, // tools ask org sign-in policy of the global turn's driver
+          timezone: userTimezone,
+          // POL-8: the tools are judged by the model this turn resolved.
+          ...toolModelContext(providerResult),
+          conversationId,
+          // notify_user opens the notification at this turn's reply (SLP-2.2).
+          assistantMessageId: serverAssistantMessageId,
+          locationContext,
+          // Turn-start snapshot of the agent's working page — tools that
+          // shift focus (e.g. create_page) mutate this in place so later
+          // tool calls in the same turn track the agent's own actions
+          // rather than staying pinned to the turn-start snapshot.
+          currentWorkingPage: locationContext?.currentPage ? {
+            id: locationContext.currentPage.id,
+            title: locationContext.currentPage.title,
+            type: locationContext.currentPage.type,
+          } : undefined,
+          modelCapabilities: modelCapabilitiesForTools,
+          isAdmin: auth.role === 'admin',
+          subscriptionTier: userSubscriptionTier,
+          imageGenerationModel: userImageGenerationModel ?? DEFAULT_IMAGE_MODEL,
+          creditSpend: credit,
+          chatSource: { type: 'global' as const },
+          authSessionId: authSessionIdOf(auth),
+          // Worker-dispatch chain depth (spawn_session/send_session) — the
+          // X-Agent-Dispatch-Depth header is how depth survives the HTTP
+          // hop; forging it low is the default, forging it high only
+          // restricts the forger. 0 for a direct user request.
+          agentCallDepth: agentDispatchDepth,
+        };
         const runResult = await runAgentWithRetry({
           writer,
           // The COMPOSED signal: this loop checks `abortSignal.aborted` before
@@ -1231,11 +1348,18 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
           startTimeMs: startTime,
           logger: loggers.api,
           toSentMessages,
-          buildStreamText: (messages) => {
+          // A transcript that outgrows the model's window is cut and retried once, and
+          // compacted at once (CHAT-7). Same model and provider the history seam budgeted on.
+          contextOverflow: {
+            contextWindowTokens: getContextWindowSize(currentModel, currentProvider),
+            overheadTokens: contextCalculation.systemPromptTokens + contextCalculation.toolDefinitionTokens,
+            onOverflow: scheduleOverflowCompaction,
+          },
+          buildStreamText: (messages, opts) => {
             turnTimer.modelRequest();
             const messagesWithContext = toSentMessages(messages);
             // Apply cache breakpoints: A) last message, B) summary/elision boundary.
-            const cachedMessages = withCacheBreakpoints(messagesWithContext, stableBoundaryIndex);
+            const cachedMessages = withCacheBreakpoints(messagesWithContext, cacheBoundaryFor(stableBoundaryIndex, opts));
             return streamText({
             model,
             // Stable system prompt — volatile sections removed; stays byte-identical
@@ -1247,43 +1371,14 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
             tools: finalTools,
             // hasToolCall on the pause tools is documentation: ask_user has no
             // execute, so v6 halts the loop on it anyway (finishReason 'tool-calls').
-            stopWhen: [hasToolCall(FINISH_TOOL_NAME), ...pauseToolNames.map((name) => hasToolCall(name)), stepCountIs(AGENT_MAX_STEPS)],
+            stopWhen: [finishWithReply(FINISH_TOOL_NAME), ...pauseToolNames.map((name) => hasToolCall(name)), stepCountIs(opts?.maxSteps ?? AGENT_MAX_STEPS)],
             // The user's Stop composed with the mid-stream credit ceiling —
             // the registry signal alone only fires on an explicit user stop.
             abortSignal: generationAbortSignal,
             onStepFinish: onStepFinishForCredits
               ? async ({ usage }) => { onStepFinishForCredits(usage); }
               : undefined,
-            experimental_context: {
-              userId,
-              accessActor: driver, // tools ask org sign-in policy of the global turn's driver
-              timezone: userTimezone,
-              // POL-8: the tools are judged by the model this turn resolved.
-              ...toolModelContext(providerResult),
-              conversationId,
-              locationContext,
-              // Turn-start snapshot of the agent's working page — tools that
-              // shift focus (e.g. create_page) mutate this in place so later
-              // tool calls in the same turn track the agent's own actions
-              // rather than staying pinned to the turn-start snapshot.
-              currentWorkingPage: locationContext?.currentPage ? {
-                id: locationContext.currentPage.id,
-                title: locationContext.currentPage.title,
-                type: locationContext.currentPage.type,
-              } : undefined,
-              modelCapabilities: modelCapabilitiesForTools,
-              isAdmin: auth.role === 'admin',
-              subscriptionTier: userSubscriptionTier,
-              imageGenerationModel: userImageGenerationModel ?? DEFAULT_IMAGE_MODEL,
-              creditSpend: credit,
-              chatSource: { type: 'global' as const },
-              authSessionId: authSessionIdOf(auth),
-              // Worker-dispatch chain depth (spawn_session/send_session) — the
-              // X-Agent-Dispatch-Depth header is how depth survives the HTTP
-              // hop; forging it low is the default, forging it high only
-              // restricts the forger. 0 for a direct user request.
-              agentCallDepth: agentDispatchDepth,
-            },
+            experimental_context: toolExecutionContext,
             maxRetries: 20,
             onAbort: () => {
               loggers.api.info('Global Assistant Chat API: Stream aborted by user', {
@@ -1297,7 +1392,7 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
             },
             // Cap this turn's own oversized tool payloads, then re-mark breakpoints.
             // stableBoundaryIndex is fixed for this request. See agentLoopPrepareStep.
-            prepareStep: agentLoopPrepareStep(stableBoundaryIndex),
+            prepareStep: agentLoopPrepareStep(stableBoundaryIndex, { finishToolName: FINISH_TOOL_NAME, ...opts }),
             })
           },
         });
@@ -1383,7 +1478,8 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
               content: messageContent,
               toolCalls: extractedToolCalls.length > 0 ? extractedToolCalls : undefined,
               toolResults: extractedToolResults.length > 0 ? extractedToolResults : undefined,
-              uiMessage: responseMessage,
+              // Same per-result cap as toolResults (CHAT-6), so the emit matches the stored row.
+              uiMessage: capToolPartOutputs(responseMessage),
               status: aborted ? 'interrupted' : 'complete',
             });
             assistantMessagePersisted = true;
@@ -1419,6 +1515,7 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
           });
 
           await AIMonitoring.trackUsage({
+            keySource: assistantKeySource,
             userId: userId!,
             provider: currentProvider,
             model: currentModel,
@@ -1429,7 +1526,7 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
             messageId,
             // 'exhausted' = retry shell gave up (failure); clean/terminal = a real
             // completion. Cost still settles regardless (the provider charged us).
-            success: agentRun?.finalOutcome !== 'exhausted',
+            success: agentRunSucceeded(agentRun),
             holdId,
             walletId: credit.walletId,
             contextMessages: contextCalculation.messageIds,

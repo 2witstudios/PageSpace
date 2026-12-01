@@ -23,6 +23,39 @@ This is a **remote-loading** app. The WebView loads the live site directly:
 > StoreKit in-app purchases, app-icon badge sync, and universal links — is what clears this bar. Always submit with
 > reviewer notes calling these out plus a working demo account (see "Submitting", below).
 
+## App lifecycle (UIScene)
+
+The app uses the **UIScene lifecycle**. It has to: iOS 27 stops at launch any app that has not
+adopted scenes. App 1.5 (build 10) crashed on every launch on iOS 27.2.1 with `EXC_BREAKPOINT` in
+`_UIApplicationEvaluateRuntimeIssueForNoSceneLifecycleAdoption`. The work is split across three files:
+
+- **`Info.plist` → `UIApplicationSceneManifest`.** One window scene ("Default Configuration"),
+  `UIApplicationSupportsMultipleScenes = false`, delegate `$(PRODUCT_MODULE_NAME).SceneDelegate`, and
+  `UISceneStoryboardFile = Main`. There is no top-level `UIMainStoryboardFile`. The storyboard builds
+  the window and its root `MyViewController` (which registers the keychain and StoreKit plugins).
+- **`SceneDelegate.swift`.** It does not create a window or a bridge view controller in code. Doing
+  that as well as loading the storyboard creates a second, orphaned `CAPBridgeViewController`. Under
+  scenes, UIKit no longer calls the app delegate's `application(_:open:options:)` or
+  `application(_:continue:restorationHandler:)`. URL opens and universal links come to the scene
+  delegate instead, and it forwards each one to Capacitor's `ApplicationDelegateProxy`:
+  - `scene(_:willConnectTo:options:)` handles a **cold start**. The URL or universal link is in
+    `connectionOptions`. Nothing is listening yet, so the proxy stores it as `lastURL`, which is what
+    `App.getLaunchUrl()` returns.
+  - `scene(_:openURLContexts:)` handles a **warm** custom-scheme open (`pagespace://`, the Google
+    reversed client id) and fires `appUrlOpen`.
+  - `scene(_:continue:)` handles a **warm** universal link.
+- **`AppDelegate.swift`** keeps only app-level callbacks: `configurationForConnecting` and the APNs
+  token callbacks for `@capacitor/push-notifications`. Its `window` mirrors the scene's window,
+  because `@capacitor/splash-screen` still reads `UIApplication.shared.delegate?.window`.
+
+Capacitor did not support scenes before **8.5**, and no 7.x release adds it. Moving to 8.5 means
+updating every plugin and the Android app to 8.x. The proxy forwarding above is the same thing the
+8.5 template does. When Capacitor is upgraded, switch to its `SceneDelegateProxy`.
+
+To check deep links in the Simulator, run `xcrun simctl openurl booted "pagespace://test"` with the
+app killed (cold start) and again with it running (warm). Tap **Open** on the confirmation. In the
+Xcode console, a cold start should show `App getLaunchUrl` followed by `TO JS {"url":"pagespace://test"}`.
+
 ## Native capabilities (entitlements)
 
 `ios/App/App/App.entitlements`:

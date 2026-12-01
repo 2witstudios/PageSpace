@@ -61,8 +61,9 @@ const NONCE = /^[A-Za-z0-9_-]{16,128}$/;
 const MAX_ID_LENGTH = 128;
 
 const PERMITTED_COMMANDS: Readonly<Record<ControlActor['kind'], readonly ControlCommandType[]>> = {
-  agent: ['operation'],
+  agent: ['operation', 'fill-key', 'capture'],
   human: ['take-over', 'release', 'view-frame', 'human-input', 'audit'],
+  web: ['sign-out'],
 };
 
 const deny = (reason: ControlInstructionDenyReason): ControlInstructionVerdict => ({ ok: false, reason });
@@ -74,6 +75,8 @@ const parseActor = (value: unknown): ControlActor | null => {
   const actor = value as Readonly<Record<string, unknown>>;
   if (actor.kind === 'agent' && isId(actor.agentId)) return { kind: 'agent', agentId: actor.agentId };
   if (actor.kind === 'human' && isId(actor.userId)) return { kind: 'human', userId: actor.userId };
+  // Web's own actor names no one: anything riding along makes it malformed.
+  if (actor.kind === 'web' && Object.keys(actor).length === 1) return { kind: 'web' };
   return null;
 };
 

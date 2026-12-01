@@ -16,7 +16,7 @@
  * Timestamps are UTC ms in the frozen row types and `timestamptz` in the
  * tables (never session-time-zone dependent). The repository maps between them.
  */
-import { pgTable, pgEnum, text, timestamp, jsonb, boolean, integer, index, primaryKey, check } from 'drizzle-orm/pg-core';
+import { pgTable, pgEnum, text, timestamp, jsonb, boolean, integer, index, primaryKey, check, type AnyPgColumn } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
 import { createId } from '@paralleldrive/cuid2';
 import { users } from './auth';
@@ -229,6 +229,22 @@ export const agentAccounts = pgTable(
     lastUsedAt: timestamp('lastUsedAt', { mode: 'date', withTimezone: true }),
     /** An `ssh_key` account's PUBLIC key (OpenSSH line), for the person to install; never secret. Null for every other kind. */
     publicKey: text('publicKey'),
+    /** A `password` account's login name, shown as `username@site`; the password itself is only ever in the plane. Null for every other kind. */
+    loginName: text('loginName'),
+    /** A saved sign-in (`session`, slice 4c): the website login it was captured from; revoked with it, deleted with it. */
+    loginAccountId: text('loginAccountId').references((): AnyPgColumn => agentAccounts.id, { onDelete: 'cascade' }),
+    /** A saved sign-in belongs to the one person who approved the login; it is restored only for their turns. */
+    sessionUserId: text('sessionUserId').references(() => users.id, { onDelete: 'cascade' }),
+    /**
+     * …and to ONE agent: the agent page it was signed in through (deleted with it), or — `sessionGlobalAssistant` true —
+     * the person's global assistant. Explicit either way on a saved sign-in; null on every other row.
+     */
+    sessionAgentPageId: text('sessionAgentPageId').references(() => pages.id, { onDelete: 'cascade' }),
+    sessionGlobalAssistant: boolean('sessionGlobalAssistant'),
+    /** When a saved sign-in stops being offered (the plane holds its own, stricter bound in the material). */
+    sessionExpiresAt: timestamp('sessionExpiresAt', { mode: 'date', withTimezone: true }),
+    /** A website login's saved-sign-in settings (`SessionPolicy`: max age, reuse without asking, scheduled runs); null = defaults. */
+    sessionPolicy: jsonb('sessionPolicy').$type<unknown>(),
     createdAt: timestamp('createdAt', { mode: 'date', withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updatedAt', { mode: 'date', withTimezone: true }).notNull().defaultNow(),
     revokedAt: timestamp('revokedAt', { mode: 'date', withTimezone: true }),
@@ -254,6 +270,15 @@ export const agentAccounts = pgTable(
     sessionFormatIffSession: check('agent_accounts_session_format_chk', sql`(${table.kind} = 'session') = (${table.sessionFormat} IS NOT NULL)`),
     // ADR 0005 §4.1: session_http is meaningful only for a session kind.
     sessionHttpOnlySession: check('agent_accounts_session_http_chk', sql`${table.sessionHttpEnabled} = false OR ${table.kind} = 'session'`),
+    // A saved sign-in's link, person and end exist only on a session row (its settings are written only on a website login).
+    savedSessionOnlySession: check('agent_accounts_saved_session_chk', sql`(${table.loginAccountId} IS NULL AND ${table.sessionUserId} IS NULL AND ${table.sessionExpiresAt} IS NULL) OR ${table.kind} = 'session'`),
+    // A saved sign-in names its agent explicitly: an agent page, or the global assistant — never neither, never both.
+    savedSessionAgent: check(
+      'agent_accounts_saved_session_agent_chk',
+      sql`(${table.loginAccountId} IS NULL AND ${table.sessionAgentPageId} IS NULL AND ${table.sessionGlobalAssistant} IS NULL)
+        OR (${table.loginAccountId} IS NOT NULL AND ((${table.sessionGlobalAssistant} = true AND ${table.sessionAgentPageId} IS NULL) OR (${table.sessionGlobalAssistant} = false AND ${table.sessionAgentPageId} IS NOT NULL)))`,
+    ),
+    loginAccountIdx: index('agent_accounts_login_account_id_idx').on(table.loginAccountId),
     versionsNonNegative: check('agent_accounts_versions_chk', sql`${table.credentialVersion} >= 0 AND ${table.policyVersion} >= 1`),
   }),
 );

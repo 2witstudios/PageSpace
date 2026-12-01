@@ -1,4 +1,5 @@
 import type { FinishReason, ModelMessage } from 'ai';
+import { isContextOverflowError } from './context-overflow-error';
 
 /**
  * Pure decision core for the server-side agent retry loop.
@@ -20,17 +21,28 @@ export type TerminalReason =
   | 'awaiting-user-input'
   | 'aborted'
   | 'provider-error'
-  | 'ambiguous';
+  | 'ambiguous'
+  /** The transcript did not fit the model's context window, and cutting it did not help. */
+  | 'context-overflow';
 
 export type AttemptOutcome =
   | { kind: 'clean' }
   | { kind: 'retry'; reason: RetryReason }
-  | { kind: 'terminal'; reason: TerminalReason };
+  | { kind: 'terminal'; reason: TerminalReason }
+  /**
+   * The provider refused the prompt as longer than the model's context window (CHAT-7).
+   * Neither a plain retry (the same prompt is refused the same way) nor a dead end: the
+   * shell cuts the context and tries once more, before content or between steps alike.
+   */
+  | { kind: 'context-overflow' };
 
 export interface ClassifyAttemptArgs {
   /** Resolved `streamText` finish reason; `undefined` if the attempt threw or the promise rejected. */
   finishReason: FinishReason | undefined;
-  /** Any error thrown while consuming the stream (provider disconnect, etc.). */
+  /**
+   * Any error thrown while consuming the stream (provider disconnect, etc.), or the error the
+   * stream reported in its `error` part — the only place a provider's refusal of a step shows up.
+   */
   caughtError: unknown;
   /** `aiResult.response.messages` from this attempt (assistant + tool messages). */
   responseMessages: ModelMessage[];
@@ -89,6 +101,13 @@ export function classifyAttempt(args: ClassifyAttemptArgs): AttemptOutcome {
   // Abort is sacred — a user stop is never retried, regardless of finishReason.
   if (args.aborted) {
     return { kind: 'terminal', reason: 'aborted' };
+  }
+
+  // The prompt outgrew the window. Checked before the generic hard-failure branch: retrying
+  // the same prompt is refused identically, and after content it is still recoverable — the
+  // shell continues from the finished steps on a cut context instead of giving up.
+  if (isContextOverflowError(args.caughtError)) {
+    return { kind: 'context-overflow' };
   }
 
   // Hard failure: the stream threw, or the provider reported an error finish. A

@@ -1,5 +1,38 @@
 # PageSpace Codebase Guidelines
 
+## 0. AGENTS AND WORKTREES: ALWAYS `pu spawn`
+
+**Code changes are made by an agent that `pu spawn` started in its own `pu` worktree. No other way.**
+
+> **Exception — Claude Code cloud sessions (`CLAUDE_CODE_REMOTE=true`).** A cloud session (claude.ai/code) runs in its own VM on its own clone and branch, and `pu` isn't available there. If `CLAUDE_CODE_REMOTE=true`, the session itself is the isolated worktree: edit, test and commit directly on the session's branch. Ignore the `pu spawn` / `pu send` / `pu status` instructions and the "main checkout never edits" rule in §0. Still never use `git worktree add` or Claude Code worktrees (`EnterWorktree`, `isolation: "worktree"`, `.claude/worktrees/`). Every other rule in this file still applies (bun only, migrations, permissions, etc.). Without `CLAUDE_CODE_REMOTE`, §0 applies exactly as written.
+
+### 0.1. Only `pu` worktrees, and only from inside them
+
+> "never spawn claude worktrees always spawn pu worktrees, i never fucking want to see an agent spawned in main working in a worktree directly again"
+
+- **An agent in the main checkout** (`/Users/jono/production/PageSpace`) reads, answers and spawns. It never edits files: not in the main checkout, and not in a worktree by reaching into it from outside. The main checkout stays on `master`, clean.
+- **For any code change, spawn the agent that will make it:** `pu spawn '<task>' --name <task> --base origin/master`. It works in its own `.pu/worktrees/<wt-id>`.
+- **An agent `pu` started in a worktree** works in that worktree only.
+- **No other kind of worktree.** No `git worktree add`, no Claude Code worktrees (`EnterWorktree`, `isolation: "worktree"`, `.claude/worktrees/`), no `.worktrees/`. `pu` doesn't track them, so the person can't see them in `pu status`, `pu watch` or `pu diff`.
+
+### 0.2. "Spawn an agent to do X": pass X on verbatim
+
+> "if i just say spawn an agent to do something, I literally did that so you WOULDNT have the context polluting your window and only have the intent"
+
+- **Spawn with their words as the prompt, and nothing more.** No discovery first, no reading code, no findings, scope or plan of your own added. The spawned agent does its own discovery.
+- **Pass the request as one literal argument** so the shell can't expand it: `pu spawn '<request>' --name <task> --base origin/master`. If the request contains a single quote, write it to a file in your scratchpad and use `pu spawn --file <path>`.
+
+### 0.3. A worktree gets a working agent, never a blank terminal
+
+> "why are there blank terminals in those worktrees with no working agents ... why didnt you just spawn agents"
+
+- **A worktree exists because an agent was spawned to do a task in it.** Never `pu spawn --agent terminal`, or `pu spawn` with no prompt, to get an empty worktree to edit from elsewhere.
+- **Each worktree belongs to the agent working in it.** Don't edit, build or commit in another agent's worktree. To give it more work, `pu send` to that agent.
+
+### 0.4. Edited the main checkout by mistake?
+
+Stop. Set every change aside, staged, unstaged and untracked: `git stash push -u -m "<unique-tag>"`, note its SHA from `git stash list --format='%H %gs'`, and check `git status` is clean. Then `pu spawn` an agent with the original task, telling it to start with `git stash apply <sha>` and to drop that stash entry once it has checked the changes arrived. Tell the person what happened.
+
 ## 1. TECH STACK & ARCHITECTURE
 
 ### 1.1. Core Technology Stack
@@ -225,7 +258,7 @@ PageSpace has 17 specialized domain expert agents with deep knowledge of specifi
 - **Commits**: short, imperative subject (≤72 chars), optional scope like `[web]`, `[processor]`
 - **PRs**: clear description, linked issues, screenshots for UI, note DB migrations and any `.env` or config changes. Include reproduction/verification steps.
 - **Before opening**: run `bun run build`, `bun run typecheck`, and relevant `db:*` tasks
-- **Documentation**: When changes land, update the changelog and any user-visible notes
+- **Documentation**: When changes land, update any user-visible notes. Changelog entries go in a new `changelog.d/<branch-name>.md` fragment, never directly in `CHANGELOG.md`'s `## [Unreleased]` (CI fails that; see `changelog.d/README.md`)
 
 ## 7. SECURITY & CONFIGURATION
 

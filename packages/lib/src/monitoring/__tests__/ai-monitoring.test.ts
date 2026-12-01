@@ -422,6 +422,30 @@ describe('trackAIUsage', () => {
     expect(mockConsumeCredits).not.toHaveBeenCalled(); // not billed
   });
 
+  it('BYOK (ADR 0009) given a call on the person\'s own key, should log it as user_key, never mark it for reconcile and never debit; a stray hold is released', async () => {
+    mockWriteAiUsage.mockResolvedValueOnce('aul_own');
+    await trackAIUsage({
+      keySource: 'user_key',
+      userId: 'user-1',
+      provider: 'openrouter',
+      model: 'anthropic/claude-3.5-sonnet',
+      inputTokens: 1000,
+      outputTokens: 500,
+      providerCostDollars: 0.01,
+      openrouterGenerationIds: ['gen-own'],
+      holdId: 'hold_own',
+      automationRef: 'workflow:wf_1',
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const arg = mockWriteAiUsage.mock.calls[0][0] as { reconcileStatus?: string; keySource?: string };
+    expect({ reconcile: arg.reconcileStatus, keySource: arg.keySource, debited: mockConsumeCredits.mock.calls.length, released: mockReleaseHold.mock.calls.map((call) => call[0]) }).toEqual({
+      reconcile: undefined,
+      keySource: 'user_key',
+      debited: 0,
+      released: ['hold_own'],
+    });
+  });
+
   it('releases a stray hold for an exempt provider without debiting', async () => {
     // The gate is normally skipped for exempt providers (no hold), but if a hold was
     // placed anyway it must be released at settle rather than left for the cron.

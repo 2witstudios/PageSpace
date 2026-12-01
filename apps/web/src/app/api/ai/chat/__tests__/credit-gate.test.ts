@@ -10,6 +10,11 @@ import type { SessionAuthResult } from '@/lib/auth';
 // blocked by the gate. Heavy dependencies are mocked to isolate gate behavior.
 // ============================================================================
 
+// BYOK (ADR 0009): the managed-conversation mark is a write of its own; the key decision itself stays real.
+vi.mock('@/lib/ai/core/model-key-source', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/ai/core/model-key-source')>()),
+  markManagedConversation: vi.fn(async () => undefined),
+}));
 vi.mock('@/lib/auth', () => ({
   authenticateRequestWithOptions: vi.fn(),
   isAuthError: vi.fn((result: any) => 'error' in result),

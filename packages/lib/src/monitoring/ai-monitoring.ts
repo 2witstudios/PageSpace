@@ -843,6 +843,11 @@ export interface AIUsageData {
   // route → here → consumeCredits. Absent for un-gated calls (e.g. cron paths).
   holdId?: string;
 
+  // BYOK (ADR 0009): whose provider key ran this call. 'user_key' = the person's own OpenRouter key through
+  // the credential plane: recorded, never billed in credits, never reconciled against PageSpace's account.
+  // Absent = 'managed'.
+  keySource?: 'managed' | 'user_key';
+
   // The wallet that hold was placed on (CreditGateResult.walletId, WAL-5), threaded with
   // it so the charge settles against the wallet the call named, never re-derived from the
   // user. Absent for un-gated calls, which charge the personal root wallet.
@@ -1023,8 +1028,10 @@ export async function trackAIUsage(data: AIUsageData): Promise<UsageTrackingOutc
     // reads providerMetadata.openrouter.id). Direct providers, missing metadata, and
     // id-less rows stay NULL so the reconcile cron never picks them up.
     const generationIds = data.openrouterGenerationIds ?? [];
-    const reconcileStatus =
-      hasRealCost && generationIds.length > 0 ? ('pending' as const) : undefined;
+    const ownKey = data.keySource === 'user_key';
+    // A generation on the person's own key is on THEIR OpenRouter account: PageSpace's key cannot read it back.
+    const reconcileStatus = ownKey ? undefined : hasRealCost && generationIds.length > 0 ? ('pending' as const) : undefined;
+    const unbilled = ownKey || isMeteringExempt(data.provider);
 
     // Persist the usage log, then debit the user's prepaid credit balance
     // (cost × markup) whenever real provider tokens were consumed — even if the
@@ -1116,6 +1123,7 @@ export async function trackAIUsage(data: AIUsageData): Promise<UsageTrackingOutc
         // orphan recovery re-settles on it — never re-derived onto the person's own wallet.
         ...(settleWalletId !== undefined ? { walletId: settleWalletId } : {}),
         ...(data.automationRef ? { automationRef: data.automationRef } : {}),
+        keySource: ownKey ? 'user_key' : 'managed',
         reconcileStatus,
       });
       // `writeAiUsage` CATCHES its own failure and returns null rather than
@@ -1127,7 +1135,7 @@ export async function trackAIUsage(data: AIUsageData): Promise<UsageTrackingOutc
         // A metering-exempt provider never owed anything, so the lost row costs
         // observability rather than revenue — say which, so an operator reading the
         // log is not sent hunting for money that was never going to be charged.
-        const exempt = isMeteringExempt(data.provider);
+        const exempt = unbilled;
         loggers.ai.error(
           exempt
             ? 'AI usage row was NOT persisted (metering-exempt provider) — observability only, nothing was owed'
@@ -1145,8 +1153,8 @@ export async function trackAIUsage(data: AIUsageData): Promise<UsageTrackingOutc
       // failure (pre-generation error) carries 0 tokens and is skipped; a
       // zero-charge call still reaches consumeCredits, which settles it as
       // 'skipped' without churning a $0 ledger transaction.
-      if (isMeteringExempt(data.provider)) {
-        // Admin Z.ai Coder Plan (flat-rate external subscription): the usage row
+      if (unbilled) {
+        // The person's own key (BYOK) or the admin Z.ai Coder Plan (flat-rate external subscription): the usage row
         // above is kept for observability, but the call never bills against the
         // shared credit pool. The gate is normally skipped for this provider so no
         // hold exists; release one defensively if a caller placed it anyway.

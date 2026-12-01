@@ -79,6 +79,7 @@ const WITHHELD_WHAT: Record<ExportWithheldCategory, (count: number) => string> =
   pulseSummaries: (n) => `${n} Pulse summar${n === 1 ? 'y' : 'ies'} drawn from organization content`,
   personalization: () => 'The AI memory in personalization.json (About You, Communication, Rules), drawn from organization content',
   personalizationCandidates: (n) => `${n} AI inference${n === 1 ? '' : 's'} drawn from organization content`,
+  agentDreams: (n) => `${n} agent dream${n === 1 ? '' : 's'} drawn from organization content`,
 };
 
 /** The note for one withheld entry: what was left out, why, and the sign-in that brings it back. */
@@ -133,6 +134,7 @@ export function buildNativeExportFiles(data: AllUserData): ExportFile[] {
     { name: 'local-environments.json', description: 'Machines you enrolled as local environments: their labels, public keys and fingerprints, and when they connected', recordCount: data.localEnvironments.length, data: data.localEnvironments },
     { name: 'local-environment-activity.json', description: 'What your agent asked local machines to run: each request, whether PageSpace signed it and how the machine answered, and when', recordCount: data.localEnvironmentActivity.length, data: data.localEnvironmentActivity },
     { name: 'local-environment-approvals.json', description: 'Approvals you gave in the chat for local machines to run without asking, and approvals standing on machines you own — including revoked and expired ones', recordCount: data.localEnvironmentApprovals.length, data: data.localEnvironmentApprovals },
+    { name: 'agent-wakeups.json', description: 'Wakeups and watches your agents scheduled for you: each prompt, when it fired or will fire, what a watch observes, and how each ended', recordCount: data.agentWakeups.length, data: data.agentWakeups },
     { name: 'stream-state.json', description: 'Checkpointed AI generation state, including content from generations that were interrupted', recordCount: data.streamState.length, data: data.streamState },
     // Inferences the memory cron drew about the subject, with the quotes of
     // their own messages it kept as justification. Shipped unconditionally
@@ -141,6 +143,7 @@ export function buildNativeExportFiles(data: AllUserData): ExportFile[] {
     // the difference between that and the category not being carried.
     // Digests the AI wrote for the subject from their workspace activity (Pulse).
     { name: 'pulse-summaries.json', description: 'Pulse summaries the AI wrote for you from your workspace activity', recordCount: data.pulseSummaries.length, data: data.pulseSummaries },
+    { name: 'agent-dreams.json', description: 'Your agents\' nightly dreams: when each ran, how it ended, the follow-ups it proposed and the journal and memory pages it wrote', recordCount: data.agentDreams.length, data: data.agentDreams },
     { name: 'personalization-candidates.json', description: 'Inferences the AI drew about you from your conversations, including ones that were rejected or are still pending, with the quotes they were drawn from', recordCount: data.personalizationCandidates.length, data: data.personalizationCandidates },
     // The subject's own acts of classification. For an anchored tag the row
     // carries the quoted text they selected, which nothing else in the bundle
@@ -270,6 +273,7 @@ export function toPortableExport(data: AllUserData): Record<string, unknown> {
       { '@type': 'PropertyValue', name: 'personalization', value: data.personalization },
       { '@type': 'PropertyValue', name: 'personalizationCandidates', value: data.personalizationCandidates },
       { '@type': 'PropertyValue', name: 'pulseSummaries', value: data.pulseSummaries },
+      { '@type': 'PropertyValue', name: 'agentDreams', value: data.agentDreams },
       { '@type': 'PropertyValue', name: 'sheets', value: data.sheets },
       { '@type': 'PropertyValue', name: 'agentWorkspaces', value: data.agentWorkspaces },
       { '@type': 'PropertyValue', name: 'agentAccounts', value: data.agentAccounts },
@@ -282,6 +286,7 @@ export function toPortableExport(data: AllUserData): Record<string, unknown> {
       { '@type': 'PropertyValue', name: 'orgMembership', value: data.orgMembership },
       { '@type': 'PropertyValue', name: 'wallet', value: data.wallet },
       { '@type': 'PropertyValue', name: 'agentIdentity', value: data.agentIdentity },
+      { '@type': 'PropertyValue', name: 'agentWakeups', value: data.agentWakeups },
     ],
   };
 }

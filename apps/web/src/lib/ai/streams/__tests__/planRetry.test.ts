@@ -18,22 +18,14 @@ const streaming = (id: string): RenderedMessage => ({
 });
 
 describe('planRetry', () => {
-  it('given a completed reply after the last user message, plans to delete it and names the last user message', () => {
-    const rendered = [confirmed('u1', 'user'), confirmed('a1', 'assistant')];
-    expect(planRetry(rendered)).toEqual({
-      assistantIdsToDelete: ['a1'],
-      lastUserMessage: msg('u1', 'user'),
-    });
-  });
-
-  it('given multiple trailing assistant replies, plans to delete all of them', () => {
+  it('given a completed reply after the last user message, names the last user message', () => {
     const rendered = [confirmed('u1', 'user'), confirmed('a1', 'assistant'), confirmed('a2', 'assistant')];
-    expect(planRetry(rendered).assistantIdsToDelete).toEqual(['a1', 'a2']);
+    expect(planRetry(rendered)).toEqual({ lastUserMessage: msg('u1', 'user') });
   });
 
-  it('given no reply yet after the last user message, plans to delete nothing', () => {
+  it('given no reply yet after the last user message, still names it', () => {
     const rendered = [confirmed('a1', 'assistant'), confirmed('u1', 'user')];
-    expect(planRetry(rendered)).toEqual({ assistantIdsToDelete: [], lastUserMessage: msg('u1', 'user') });
+    expect(planRetry(rendered)).toEqual({ lastUserMessage: msg('u1', 'user') });
   });
 
   it('given an optimistic send as the last user turn, names it as the last user message', () => {
@@ -41,12 +33,12 @@ describe('planRetry', () => {
     expect(planRetry(rendered).lastUserMessage).toEqual(msg('u2', 'user'));
   });
 
-  it('given a live stream anywhere in the rendered list, plans to delete nothing and names no user message', () => {
+  it('given a live stream anywhere in the rendered list, names no user message', () => {
     const rendered = [confirmed('u1', 'user'), confirmed('a1', 'assistant'), streaming('a2')];
-    expect(planRetry(rendered)).toEqual({ assistantIdsToDelete: [], lastUserMessage: undefined });
+    expect(planRetry(rendered)).toEqual({ lastUserMessage: undefined });
   });
 
-  it('given an empty rendered list, plans to delete nothing', () => {
-    expect(planRetry([])).toEqual({ assistantIdsToDelete: [], lastUserMessage: undefined });
+  it('given an empty rendered list, names no user message', () => {
+    expect(planRetry([])).toEqual({ lastUserMessage: undefined });
   });
 });

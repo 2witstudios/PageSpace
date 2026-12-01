@@ -12,7 +12,7 @@ import { createInitialState } from '@/ui/store/state';
  * states, and read-only gating.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import type { FileUIPart } from 'ai';
 import type { ImageAttachment } from '@/retained/lib/ai/shared/hooks/useImageAttachments';
 import type { AgentInfo } from '@/retained/types/agent';
@@ -34,7 +34,7 @@ vi.mock('@/retained/components/ai/shared/chat/ChatMessagesArea', () => ({
 }));
 
 const imageState = vi.hoisted(() => ({ attachments: [] as ImageAttachment[], files: [] as FileUIPart[], remove: vi.fn() }));
-vi.mock('@/retained-adapters/chat-attachments', () => ({ useChatAttachments: () => ({ attachments: imageState.attachments, addFiles: vi.fn(), removeFile: imageState.remove, getFilesForSend: () => imageState.files }) }));
+vi.mock('@/retained-adapters/chat-attachments', () => ({ useChatAttachments: () => ({ attachments: imageState.attachments, addFiles: vi.fn(), removeFile: imageState.remove, restoreFiles: vi.fn(), getFilesForSend: () => imageState.files }) }));
 // A pane's draft is classic's useDraft: localStorage here, with the server sync stubbed.
 vi.mock('@/retained/lib/draft/draft.io', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/retained/lib/draft/draft.io')>()),
@@ -43,7 +43,7 @@ vi.mock('@/retained/lib/draft/draft.io', async (importOriginal) => ({
   deleteDraft: vi.fn(async () => {}),
 }));
 // A pane's own attachments (classic's useImageAttachments) read the same fixture, so the composer wiring holds either way.
-vi.mock('@/retained/lib/ai/shared/hooks/useImageAttachments', () => ({ useImageAttachments: () => ({ attachments: imageState.attachments, addFiles: vi.fn(), removeFile: imageState.remove, getFilesForSend: () => imageState.files }) }));
+vi.mock('@/retained/lib/ai/shared/hooks/useImageAttachments', () => ({ useImageAttachments: () => ({ attachments: imageState.attachments, addFiles: vi.fn(), removeFile: imageState.remove, restoreFiles: vi.fn(), getFilesForSend: () => imageState.files }) }));
 const sidebarContent = vi.hoisted(() => ({ props: null as Record<string, unknown> | null }));
 vi.mock('@/retained/components/layout/right-sidebar/ai-assistant/SidebarChatTab', () => ({
   SidebarMessagesContent: (props: Record<string, unknown>) => {
@@ -290,8 +290,29 @@ describe('SessionChat', () => {
         <SessionChat agent={agentFixture()} conversationId="conv-1" context="page" imagoComposer={{ placeholder: 'Ask anything…' }} />
       </ChatColumnProvider>,
     );
-    expect(screen.getByTestId('chat-input').closest('.border-t')?.className).toContain(column);
+    expect(screen.getByTestId('chat-input').closest('.space-y-1\\.5')?.className).toContain(column);
     expect(screen.getByRole('log').closest('.max-w-imago-ground')).toBeNull();
+  });
+
+  // Imago's composer floats over the thread, as classic's main chat does: no strip or rule above
+  // it, the thread scrolls under it, and the thread's end clears it.
+  it('floats Imago’s composer over the thread instead of docking it in a ruled strip', () => {
+    render(<SessionChat agent={agentFixture()} conversationId="conv-1" context="page" imagoComposer={{ placeholder: 'Ask anything…' }} />);
+    const composer = screen.getByTestId('session-chat-composer');
+    expect({
+      inComposer: composer.contains(screen.getByTestId('chat-input')),
+      overlays: composer.className.includes('absolute'),
+      overThread: composer.parentElement?.contains(screen.getByRole('log')),
+      ruled: screen.getByTestId('chat-input').closest('.border-t') !== null,
+      cleared: sidebarContent.props?.contentClassName === 'pb-[calc(var(--composer-clear)+0.75rem)]',
+    }).toEqual({ inComposer: true, overlays: true, overThread: true, ruled: false, cleared: true });
+  });
+
+  it('keeps a console chat’s composer docked under the thread', () => {
+    render(<SessionChat agent={agentFixture()} conversationId="conv-1" context="console" />);
+    expect(screen.queryByTestId('session-chat-composer')).toBeNull();
+    expect(screen.getByTestId('chat-input').closest('.border-t')).not.toBeNull();
+    expect(sidebarContent.props?.contentClassName).toBeUndefined();
   });
 
   it.each([
@@ -349,7 +370,7 @@ describe('SessionChat', () => {
 
   it('leaves a docked chat’s composer full width', () => {
     render(<SessionChat agent={agentFixture()} conversationId="conv-1" context="page" imagoComposer={{ placeholder: 'Ask anything…' }} />);
-    expect(screen.getByTestId('chat-input').closest('.border-t')?.className).not.toContain('max-w-imago-ground');
+    expect(screen.getByTestId('chat-input').closest('.space-y-1\\.5')?.className).not.toContain('max-w-imago-ground');
   });
 
   it('shows the load-error banner with a retry action that calls reloadConversation', () => {
@@ -370,7 +391,7 @@ describe('SessionChat', () => {
     fireEvent.click(screen.getByTestId('chat-send'));
 
     expect(input.value).toBe('');
-    await waitFor(() => expect(handleSend).toHaveBeenCalledWith('hello'));
+    await waitFor(() => expect(handleSend).toHaveBeenCalledWith('hello', undefined, expect.any(Function)));
   });
 
   it('JOURNEYS-2 an unresolved spend preview pauses the send — no dispatch, no charge — until the source resolves, with the strip’s retry offered on failure', async () => {
@@ -392,7 +413,7 @@ describe('SessionChat', () => {
     spendResolved();
     view.rerender(<SessionChat agent={agentFixture()} conversationId="conv-1" context="page" />);
     fireEvent.click(screen.getByTestId('chat-send'));
-    await waitFor(() => expect(handleSend).toHaveBeenCalledWith('hello'));
+    await waitFor(() => expect(handleSend).toHaveBeenCalledWith('hello', undefined, expect.any(Function)));
   });
 
   it('restores the draft when handleSend refuses (returns false) and the composer is still empty', async () => {
@@ -405,6 +426,28 @@ describe('SessionChat', () => {
     fireEvent.click(screen.getByTestId('chat-send'));
 
     await waitFor(() => expect(input.value).toBe('hello'));
+  });
+
+  // CHAT-4: the send resolves at dispatch; a 413 arrives afterwards and is handed back through
+  // the third argument, which must put the draft back so the user can trim it.
+  it('restores the draft when the server later refuses the message as too large', async () => {
+    let onTooLarge: (() => void) | undefined;
+    const handleSend = vi.fn(async (_text: string, _files?: unknown, tooLarge?: () => void) => {
+      onTooLarge = tooLarge;
+      return true;
+    });
+    chatState.current = baseChatState({ handleSend });
+    render(<SessionChat agent={agentFixture()} conversationId="conv-1" context="page" />);
+
+    const input = screen.getByTestId('chat-input') as HTMLInputElement;
+    fireEvent.change(input, { target: { value: 'a huge message' } });
+    fireEvent.click(screen.getByTestId('chat-send'));
+    await waitFor(() => expect(handleSend).toHaveBeenCalled());
+    expect(input.value).toBe('');
+
+    act(() => { onTooLarge?.(); });
+
+    await waitFor(() => expect(input.value).toBe('a huge message'));
   });
 
   it('disables the composer and shows "View only" in read-only mode', () => {
@@ -483,7 +526,7 @@ describe('AssistantSessionChat — command picker scope', () => {
   chatState.current = baseChatState({ handleSend });
   render(<SessionChat agent={agentFixture()} conversationId="conv-1" context="page" />);
   fireEvent.click(screen.getByTestId('chat-send'));
-  await waitFor(() => expect(handleSend).toHaveBeenCalledWith('', [file]));
+  await waitFor(() => expect(handleSend).toHaveBeenCalledWith('', [file], expect.any(Function)));
   expect(imageState.remove).not.toHaveBeenCalled();
   handleSend.mockResolvedValue(true);
   fireEvent.click(screen.getByTestId('chat-send'));

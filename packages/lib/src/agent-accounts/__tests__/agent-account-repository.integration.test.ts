@@ -112,6 +112,19 @@ describe('createAgentAccountRepository — against the real database', () => {
     expect(actual).toEqual(expected);
   });
 
+  it('given a model key older than 100 of the person\'s other accounts, should list it by provider though the capped listing misses it (ADR 0009)', async () => {
+    const owner = `${RUN}_many`;
+    await db.insert(users).values({ id: owner, name: 'many', email: `${owner}@example.test` });
+    const tenantId = `user:${owner}` as TenantId;
+    const modelKey = await repo.insert({ draft: { ...draft, providerSlug: 'openrouter-model-key' }, owner: { kind: 'user', userId: owner }, tenantId, approvalPolicy: null });
+    await db.update(agentAccounts).set({ createdAt: new Date(Date.now() - 60_000) }).where(eq(agentAccounts.id, modelKey.id));
+    for (let i = 0; i < 100; i += 1) await repo.insert({ draft, owner: { kind: 'user', userId: owner }, tenantId, approvalPolicy: null });
+    const capped = (await repo.listForUser(owner)).map((row) => row.id);
+    const byProvider = (await repo.listForUserWithProvider({ userId: owner, providerSlug: 'openrouter-model-key' })).map((row) => row.id);
+    await db.delete(users).where(eq(users.id, owner));
+    expect({ cappedHasIt: capped.includes(modelKey.id), byProvider }).toEqual({ cappedHasIt: false, byProvider: [modelKey.id] });
+  });
+
   it('given the owning user deleted, should cascade the accounts away', async () => {
     const other = `${RUN}_gone`;
     await db.insert(users).values({ id: other, name: 'gone', email: `${other}@example.test` });

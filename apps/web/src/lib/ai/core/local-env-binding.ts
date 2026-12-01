@@ -1,3 +1,6 @@
+import type { DriveEnvDTO } from '@pagespace/lib/drive-envs/env-contract';
+import { buildSessionEnvironmentPrompt } from './session-environment-prompt';
+
 /**
  * Is this conversation's bound session on a LOCAL environment? (GA wave 2)
  *
@@ -55,12 +58,75 @@ export async function resolveLocalEnvBindingForConversation(conversationId: stri
 export async function withEnvApprovalTool<T extends Record<string, unknown>>(
   tools: T,
   conversationId: string | undefined,
-): Promise<{ tools: T; pauseToolNames: string[]; injected: boolean }> {
+): Promise<{ tools: T; pauseToolNames: string[]; injected: boolean; environmentPrompt: string }> {
   const { ASK_USER_TOOL_NAME } = await import('@/lib/ai/tools/ask-user-tools');
   const pauseToolNames = [ASK_USER_TOOL_NAME];
-  const binding = await resolveLocalEnvBindingForConversation(conversationId);
-  if (binding === null) return { tools, pauseToolNames, injected: false };
+  // The SESSION ENVIRONMENT block rides the same call (and the same gating:
+  // no conversation id, no sandbox tools, no block), so both turns pick it up
+  // without a second copy-pasted lookup.
+  const [binding, environmentPrompt] = await Promise.all([
+    resolveLocalEnvBindingForConversation(conversationId),
+    resolveSessionEnvironmentPromptForConversation(conversationId),
+  ]);
+  if (binding === null) return { tools, pauseToolNames, injected: false, environmentPrompt };
   const { envApprovalTools, REQUEST_ENV_APPROVAL_TOOL_NAME } = await import('@/lib/ai/tools/env-approval-tools');
   pauseToolNames.push(REQUEST_ENV_APPROVAL_TOOL_NAME);
-  return { tools: { ...tools, ...envApprovalTools } as T, pauseToolNames, injected: true };
+  return { tools: { ...tools, ...envApprovalTools } as T, pauseToolNames, injected: true, environmentPrompt };
+}
+
+/**
+ * The per-turn SESSION ENVIRONMENT block for a conversation whose session was
+ * started in an environment, cloud or local, or `''` when it was not.
+ *
+ * The same lookup as `resolveLocalEnvBinding` (the conversation's bound
+ * session, then its env), shared by both chat turns because the
+ * turn-duplication ratchet forbids copying it. Every failure is "no block",
+ * never a guess: the model is told where it runs only when the server knows.
+ */
+export interface SessionEnvironmentPromptDeps {
+  readonly findSessionForConversation: (conversationId: string) => Promise<{ envId: string | null } | null>;
+  readonly readEnv: (envId: string) => Promise<DriveEnvDTO | null>;
+}
+
+export async function resolveSessionEnvironmentPrompt(
+  conversationId: string | undefined,
+  deps: SessionEnvironmentPromptDeps,
+): Promise<string> {
+  if (!conversationId) return '';
+  try {
+    const session = await deps.findSessionForConversation(conversationId);
+    if (!session || session.envId === null) return '';
+    const env = await deps.readEnv(session.envId);
+    if (!env) return '';
+    return buildSessionEnvironmentPrompt(
+      env.substrate === 'local'
+        ? {
+            conversationId,
+            name: env.name,
+            substrate: 'local',
+            machineLabel: env.label,
+            connection: env.status,
+            paused: env.paused,
+            allowedOps: env.serverPolicy.ops,
+          }
+        : { conversationId, name: env.name, substrate: 'sprite', machineLabel: null, connection: null, paused: false, allowedOps: null },
+    );
+  } catch {
+    return '';
+  }
+}
+
+/** The production lookup: the agent-session store, then the env as a DTO (a local env's live facts joined). */
+export async function resolveSessionEnvironmentPromptForConversation(conversationId: string | undefined): Promise<string> {
+  return resolveSessionEnvironmentPrompt(conversationId, {
+    findSessionForConversation: async (id) => {
+      const { findSessionForConversation } = await import('@/lib/agent-workspaces/agent-workspaces-runtime');
+      return findSessionForConversation(id);
+    },
+    readEnv: async (envId) => {
+      const { getDriveEnvStore, readEnvDTO } = await import('@/lib/drive-envs/drive-envs-runtime');
+      const row = await (await getDriveEnvStore()).findById(envId);
+      return row ? readEnvDTO(row) : null;
+    },
+  });
 }

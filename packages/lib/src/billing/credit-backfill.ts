@@ -166,6 +166,8 @@ export async function backfillCredits(): Promise<BackfillResult> {
           gt(aiUsageLogs.cost, 0),
           lt(aiUsageLogs.timestamp, cutoff),
           notInArray(aiUsageLogs.provider, METERING_EXEMPT_PROVIDERS),
+          // BYOK (ADR 0009): a call on the person's own OpenRouter key was never owed in credits.
+          eq(aiUsageLogs.keySource, 'managed'),
           // WAL-6b: a row already found to name no wallet is terminal — never rescanned.
           isNull(aiUsageLogs.unattributedAt),
         ),

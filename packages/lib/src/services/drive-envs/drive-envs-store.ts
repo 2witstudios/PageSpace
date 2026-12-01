@@ -110,6 +110,8 @@ export interface DriveEnvLocalRecord {
   capabilities: { shell: boolean; pty: boolean; fs: boolean; checkpoint: boolean } | null;
   /** The daemon process the last hello came from (attested in the signed hello); NULL before the first. */
   daemonEpoch: string | null;
+  /** The web instance holding the live bridge socket (M2 routing hint); NULL = none known. */
+  holderInstanceId: string | null;
   serverPolicy: { ops: string[]; checkpoint: boolean };
   /**
    * The owner's passkeys as pinned at enrolment (hardening B). NULL for a row
@@ -317,7 +319,9 @@ export interface DriveEnvStore {
    * the machine's advertised capabilities and a heartbeat, IFF enrolled and
    * not revoked — a revoked machine's hello changes nothing.
    */
-  recordHello(input: { envId: string; capabilities: NonNullable<DriveEnvLocalRecord['capabilities']>; daemonEpoch: string; now: Date }): Promise<boolean>;
+  recordHello(input: { envId: string; capabilities: NonNullable<DriveEnvLocalRecord['capabilities']>; daemonEpoch: string; now: Date; holderInstanceId?: string | null }): Promise<boolean>;
+  /** The socket held by `holderInstanceId` closed: clear the hint IFF it still names that instance (a newer holder is never cleared). */
+  releaseHolder(input: { envId: string; holderInstanceId: string; now: Date }): Promise<boolean>;
   /** Heartbeat from the live socket (throttled by the route to once per heartbeat window). Same CAS as `recordHello`. */
   recordHeartbeat(input: { envId: string; now: Date }): Promise<boolean>;
   /**
@@ -745,6 +749,7 @@ export async function createDbDriveEnvStore(now: () => Date = () => new Date()):
     serverKeyId: driveEnvLocal.serverKeyId,
     capabilities: driveEnvLocal.capabilities,
     daemonEpoch: driveEnvLocal.daemonEpoch,
+    holderInstanceId: driveEnvLocal.holderInstanceId,
     serverPolicy: driveEnvLocal.serverPolicy,
     ownerCredentials: driveEnvLocal.ownerCredentials,
     bindPolicy: driveEnvLocal.bindPolicy,
@@ -914,11 +919,20 @@ export async function createDbDriveEnvStore(now: () => Date = () => new Date()):
       return updated.length === 1;
     },
 
-    async recordHello({ envId, capabilities, daemonEpoch, now: at }) {
+    async recordHello({ envId, capabilities, daemonEpoch, now: at, holderInstanceId = null }) {
       const updated = await db
         .update(driveEnvLocal)
-        .set({ capabilities, daemonEpoch, lastSeenAt: at, updatedAt: at })
+        .set({ capabilities, daemonEpoch, holderInstanceId, lastSeenAt: at, updatedAt: at })
         .where(and(eq(driveEnvLocal.envId, envId), sql`${driveEnvLocal.enrolledAt} IS NOT NULL`, isNull(driveEnvLocal.revokedAt)))
+        .returning({ envId: driveEnvLocal.envId });
+      return updated.length === 1;
+    },
+
+    async releaseHolder({ envId, holderInstanceId, now: at }) {
+      const updated = await db
+        .update(driveEnvLocal)
+        .set({ holderInstanceId: null, updatedAt: at })
+        .where(and(eq(driveEnvLocal.envId, envId), eq(driveEnvLocal.holderInstanceId, holderInstanceId)))
         .returning({ envId: driveEnvLocal.envId });
       return updated.length === 1;
     },

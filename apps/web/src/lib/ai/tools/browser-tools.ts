@@ -1,6 +1,8 @@
 /**
  * Agent browser tools: `browser_navigate`, `browser_click`, `browser_type`,
- * `browser_read`, `browser_screenshot`, `browser_tabs` (G6a, L5a).
+ * `browser_read`, `browser_screenshot`, `browser_tabs` (G6a, L5a), and
+ * `browser_login` (slice 4): sign the browser in to a site with one of the
+ * agent's website logins, which the model names by account id and never sees.
  *
  * The browser runs OUTSIDE the agent's sandbox, in a worker of its own on a
  * separate substrate (`@pagespace/browser-worker`), and these tools are its
@@ -34,16 +36,25 @@ import type { SandboxActorContext } from '@pagespace/lib/services/sandbox/tool-r
 import type { ToolExecutionContext } from '../core/types';
 import type { ResolveSandboxContext, SandboxGate } from './sandbox-tools';
 import { toolActor } from './actor-permissions';
+import type { BrowserLoginToolResult } from '@pagespace/lib/agent-accounts/password/to-browser-login-tool-result';
 
 type ToolModelOutputFn = NonNullable<Tool['toModelOutput']>;
 type ToolResultOutput = Awaited<ReturnType<ToolModelOutputFn>>;
 
 export type OperateBrowser = (input: { readonly ctx: SandboxActorContext; readonly operation: BrowserOperation }) => Promise<BrowserControlResponse>;
 
+/**
+ * A website login through the account authority and the browser (slice 4): authorized and approved like any
+ * account use, the login sealed by the credential plane to the browser's one-time key, then typed by the
+ * browser on the account's site. Resolves to the model-facing result — never the login.
+ */
+export type LoginBrowser = (input: { readonly ctx: SandboxActorContext; readonly context: ToolExecutionContext; readonly accountId: string; readonly origin: string; readonly usePassword?: boolean }) => Promise<BrowserLoginToolResult>;
+
 export type BrowserToolsDeps = {
   readonly resolveContext: ResolveSandboxContext;
   readonly gate: SandboxGate;
   readonly operate: OperateBrowser;
+  readonly login: LoginBrowser;
 };
 
 type ToolFailure = { readonly success: false; readonly error: string; readonly reason?: string };
@@ -68,6 +79,13 @@ const browserTypeInputSchema = z
   })
   .strict();
 const browserEmptyInputSchema = z.object({}).strict();
+const browserLoginInputSchema = z
+  .object({
+    accountId: z.string().min(1).max(64).describe('The id of the website login to use (list_accounts shows them, kind "login").'),
+    origin: z.string().min(1).max(BROWSER_OPERATION_LIMITS.maxUrlLength).describe('The site to log in to, as https://host — one of the account’s sites.'),
+    usePassword: z.boolean().optional().describe('Sign in with the password even when a saved sign-in exists (for when the site signed you out). Default false.'),
+  })
+  .strict();
 const browserTabsInputSchema = z
   .object({
     action: z.enum(['list', 'open', 'select', 'close']),
@@ -94,12 +112,13 @@ const failure = (response: Extract<BrowserControlResponse, { ok: false }>): Tool
 
 /** Screenshot bytes go to the model as an image part, never as a JSON string. */
 export function toModelOutputForBrowserScreenshot(output: unknown): ToolResultOutput {
-  const shot = output as { success?: unknown; imageBase64?: unknown; mediaType?: unknown; page?: { url?: string; title?: string } };
+  const shot = output as { success?: unknown; imageBase64?: unknown; mediaType?: unknown; page?: { url?: string; title?: string }; note?: unknown };
   if (shot?.success === true && typeof shot.imageBase64 === 'string' && typeof shot.mediaType === 'string') {
+    const note = typeof shot.note === 'string' ? ` ${shot.note}` : '';
     return {
       type: 'content',
       value: [
-        { type: 'text', text: `Screenshot of ${shot.page?.title ?? 'the page'} (${shot.page?.url ?? ''}). ${UNTRUSTED_NOTE}` },
+        { type: 'text', text: `Screenshot of ${shot.page?.title ?? 'the page'} (${shot.page?.url ?? ''}).${note} ${UNTRUSTED_NOTE}` },
         { type: 'image-data', data: shot.imageBase64, mediaType: shot.mediaType },
       ],
     } as unknown as ToolResultOutput;
@@ -122,16 +141,19 @@ export function degradeBrowserScreenshot(output: unknown): unknown {
   };
 }
 
-export function createBrowserTools({ resolveContext, gate, operate }: BrowserToolsDeps): Record<BrowserToolName, Tool> {
-  const run = async (name: BrowserToolName, operation: BrowserOperation, options: unknown): Promise<BrowserControlResponse | ToolFailure> => {
+export function createBrowserTools({ resolveContext, gate, operate, login }: BrowserToolsDeps): Record<BrowserToolName, Tool> {
+  /** The exposure re-check, actor and call-time gate every browser tool passes before it touches the browser. */
+  const admit = async (name: BrowserToolName, options: unknown): Promise<{ readonly ctx: SandboxActorContext; readonly context: ToolExecutionContext } | ToolFailure> => {
     const context = readContext(options);
     const exposed = decideToolExposure({
       // The registry only builds these tools when a substrate is configured and
       // code execution is on; the gate below re-checks the kill switch and tier.
+      // Whether a website login exists is the account authority's to say at use.
       substrateConfigured: true,
       codeExecutionEnabled: true,
       agent: { sandboxEnabled: true, enabledTools: context?.enabledTools ?? null, readOnly: false },
       tierEligible: true,
+      loginAccountAvailable: true,
     });
     if (!exposed.includes(name)) return { success: false, error: `${name} is not enabled for this agent.` };
     const ctx = await resolveContext(context);
@@ -139,7 +161,13 @@ export function createBrowserTools({ resolveContext, gate, operate }: BrowserToo
     if (!context) return { success: false, error: 'User authentication required' };
     const decision = await gate(ctx, toolActor(context));
     if (!decision.ok) return { success: false, error: decision.error, reason: decision.reason };
-    return operate({ ctx, operation });
+    return { ctx, context };
+  };
+
+  const run = async (name: BrowserToolName, operation: BrowserOperation, options: unknown): Promise<BrowserControlResponse | ToolFailure> => {
+    const admitted = await admit(name, options);
+    if ('success' in admitted) return admitted;
+    return operate({ ctx: admitted.ctx, operation });
   };
 
   const isFailure = (value: BrowserControlResponse | ToolFailure): value is ToolFailure => 'success' in value;
@@ -170,7 +198,7 @@ export function createBrowserTools({ resolveContext, gate, operate }: BrowserToo
 
     browser_type: tool({
       description:
-        'Replace the text of a field in the browser, addressed by its ref from browser_read. Set submit to press Enter afterwards. Never type passwords or other secrets: the browser has no access to credentials in this version.',
+        'Replace the text of a field in the browser, addressed by its ref from browser_read. Set submit to press Enter afterwards. Never type passwords or other secrets: to sign in, use browser_login with one of your website logins, which fills the password without you seeing it.',
       inputSchema: browserTypeInputSchema,
       execute: async ({ ref, text, submit }, options) => {
         const response = await run('browser_type', { kind: 'type', ref, text, submit: submit ?? false }, options);
@@ -211,9 +239,27 @@ export function createBrowserTools({ resolveContext, gate, operate }: BrowserToo
         if (isFailure(response)) return response;
         if (!response.ok) return failure(response);
         if (response.result.kind !== 'screenshot') return { success: true };
-        return { success: true, page: response.result.page, mediaType: response.result.image.mediaType, imageBase64: response.result.image.base64 };
+        return {
+          success: true,
+          page: response.result.page,
+          mediaType: response.result.image.mediaType,
+          imageBase64: response.result.image.base64,
+          // After a sign-in in this browser, form fields and embedded frames are painted over.
+          ...(response.result.masked ? { note: 'Form fields and embedded frames are hidden in this screenshot because this browser has signed in to a site. Use browser_read to see their text.' } : {}),
+        };
       },
       toModelOutput: ({ output }) => toModelOutputForBrowserScreenshot(output),
+    }),
+
+    browser_login: tool({
+      description:
+        "Sign the browser in to a website with one of your website logins (list_accounts shows them, kind \"login\"). First browser_navigate to the site's sign-in page; then call this with the account id and the site (https://host). The browser fills the username, password and any authenticator code itself — you never see them — but only on that site: a page on another site, or one that redirects elsewhere, is refused. Every login needs the person's approval first; if the result says approval_required, ask them to approve it, then call browser_login again. When the person has a saved sign-in for the login, it is reused instead of typing the password (still with their approval, unless they chose to reuse it without asking); if the site then asks you to sign in again, call browser_login with usePassword: true. Afterwards use browser_read to check whether the site signed you in.",
+      inputSchema: browserLoginInputSchema,
+      execute: async ({ accountId, origin, usePassword }, options) => {
+        const admitted = await admit('browser_login', options);
+        if ('success' in admitted) return admitted;
+        return login({ ctx: admitted.ctx, context: admitted.context, accountId, origin, usePassword });
+      },
     }),
 
     browser_tabs: tool({

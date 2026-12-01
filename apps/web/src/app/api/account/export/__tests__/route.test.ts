@@ -105,6 +105,7 @@ const mockUserData = {
   personalization: null,
   personalizationCandidates: [],
   pulseSummaries: [],
+  agentDreams: [],
   withheld: [],
   // The categories the "Agent-Session Single Source of Truth" epic added. They
   // were missing from the export for the whole epic, and THIS FILE is why
@@ -118,6 +119,7 @@ const mockUserData = {
   localEnvironments: [{ envId: 'env-1', driveId: 'd-1', envName: 'my-mac', label: 'jono-macstudio', machinePublicKey: 'pk', machineKeyFingerprint: 'sha256:abc', serverKeyId: 'k1', bindPolicy: 'owner', capabilities: null, enrolledAt: null, lastSeenAt: null, revokedAt: null, createdAt: new Date('2026-09-04T00:00:00.000Z'), updatedAt: new Date('2026-09-04T00:00:00.000Z') }],
   localEnvironmentActivity: [{ id: 'ga-1', envId: 'env-1', grantId: 'g-1', sessionId: 's-1', conversationId: 'c-1', op: 'exec', argsHash: 'sha256:args', summary: "exec: sh -c 'git status' in /home/o/proj", verdict: 'completed', exitCode: 0, challengeId: null, approvalScope: null, ts: new Date('2026-09-09T12:00:00.000Z'), resultAt: new Date('2026-09-09T12:00:01.000Z') }],
   localEnvironmentApprovals: [{ id: 'ch_1', envId: 'env-1', driveId: 'd-1', envName: 'my-mac', subject: 'both', op: 'exec', summary: "exec: sh -c 'git status' in /home/o/proj", scope: '30d', createdAt: new Date('2026-09-09T12:00:00.000Z'), expiresAt: new Date('2026-10-09T12:00:00.000Z'), revokedAt: null, revokeAcknowledgedAt: null, revokeRemoved: null }],
+  agentWakeups: [{ id: 'wk_1', kind: 'at', status: 'pending', createdBy: 'agent', prompt: 'Check the deploy', agentPageId: 'p-1', conversationId: 'c-1', fireAt: new Date('2026-12-01T09:00:00.000Z'), expiresAt: new Date('2026-12-02T09:00:00.000Z'), firedAt: null, error: null, watch: null, fireCount: 0, createdAt: new Date('2026-11-30T09:00:00.000Z'), updatedAt: new Date('2026-11-30T09:00:00.000Z') }],
   // Spec X-2 (Organizations & Wallets): the subject's org life and their own money.
   organizations: [{ id: 'org-1', name: 'Northwind', slug: 'northwind', createdAt: new Date('2026-09-04T00:00:00.000Z') }],
   orgMembership: {
@@ -270,6 +272,7 @@ describe('GET /api/account/export', () => {
       expect(names).toContain('local-environments.json');
       // An agent account's own identity facts (ADR 0008), secrets withheld.
       expect(names).toContain('agent-identity.json');
+      expect(names).toContain('agent-wakeups.json');
     });
 
     it('manifest.json documents the schema version and file inventory', async () => {

@@ -96,7 +96,7 @@ const LOCAL_BIND_REFUSAL_STATUS = {
  */
 const NO_SERVER_OPS_MESSAGE =
   'This environment\'s owner has not allowed it to run anything yet, so a session in it could do nothing. '
-  + 'Only the owner can change that, under Drive settings → Environments (/dashboard/{driveId}/settings/environments): turn on Read files, Write files or Run commands for the machine.';
+  + 'Only the owner can change that, under Drive settings → Environments (/dashboard/{driveId}/settings/environments): turn on Read files, Write files, Run commands or Terminal for the machine.';
 
 /**
  * The `canPrincipalViewPage` gate every agent-permission check in this route
@@ -312,6 +312,31 @@ function applyAgentDefaultEnv(
   if (!envIdWasProvided && envId === null) return agentDefaultEnvId(agent);
   return envId;
 }
+/**
+ * A LOCAL environment is somebody's computer, and the only way an agent can do
+ * anything there is through its sandbox tools. An agent with its sandbox
+ * switched off would get a session bound to a machine it has no means of
+ * touching, so that bind is refused here. The palette never offers it either,
+ * but the route is the guarantee. Cloud environments are unaffected: they are
+ * where a session nobody chose a place for already goes.
+ */
+async function refuseLocalEnvForSandboxlessAgent(
+  envId: string | null,
+  agent: Pick<AiAgent, 'sandboxEnabled'>,
+): Promise<NextResponse | null> {
+  if (envId === null || agent.sandboxEnabled) return null;
+  const { getDriveEnvStore } = await import('@/lib/drive-envs/drive-envs-runtime');
+  const env = await (await getDriveEnvStore()).findById(envId);
+  if (env?.substrate !== 'local') return null;
+  return NextResponse.json(
+    {
+      error: "This agent has its sandbox switched off, so it can't run anything on a local environment. Turn on Sandbox in the agent's settings, or start the session somewhere else.",
+      reason: 'agent_sandbox_disabled',
+    },
+    { status: 409 },
+  );
+}
+
 export async function POST(request: Request) {
   const auth = await authenticateRequestWithOptions(request, AUTH_OPTIONS_WRITE);
   if (isAuthError(auth)) return auth.error;
@@ -463,6 +488,8 @@ export async function POST(request: Request) {
       // connector, PR #2513: this branch resolves the same kind of agent but
       // previously never applied the fallback at all).
       envId = applyAgentDefaultEnv(envId, envIdWasProvided, agent);
+      const sandboxless = await refuseLocalEnvForSandboxlessAgent(envId, agent);
+      if (sandboxless) return sandboxless;
     } else if (row.type === 'global') {
       claimIsGlobal = true;
       // driveId stays whatever the caller (the surface's own drive context)
@@ -496,6 +523,8 @@ export async function POST(request: Request) {
     if (denied) return denied;
     agentTitle = agent.title;
     envId = applyAgentDefaultEnv(envId, envIdWasProvided, agent);
+    const sandboxless = await refuseLocalEnvForSandboxlessAgent(envId, agent);
+    if (sandboxless) return sandboxless;
   }
 
   // Advisory fast-path only (review #2261/2): count-then-branch here is

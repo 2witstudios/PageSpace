@@ -77,6 +77,10 @@ export function AgentAccountPermissionsDialog({
   const [allowWrites, setAllowWrites] = useState(false);
   const [busy, setBusy] = useState(false);
   const [dirty, setDirty] = useState(false);
+  const [sessionDays, setSessionDays] = useState('7');
+  const [reuseWithoutAsking, setReuseWithoutAsking] = useState(false);
+  const [allowScheduled, setAllowScheduled] = useState(false);
+  const [sessionDirty, setSessionDirty] = useState(false);
 
   // Load the stored permissions into the form whenever a fresh copy arrives and nothing is being edited.
   useEffect(() => {
@@ -90,14 +94,24 @@ export function AgentAccountPermissionsDialog({
   }, [settings, dirty]);
 
   useEffect(() => {
+    if (settings?.sessionPolicy == null || sessionDirty) return;
+    setSessionDays(String(settings.sessionPolicy.maxAgeDays));
+    setReuseWithoutAsking(settings.sessionPolicy.reuseWithoutAsking);
+    setAllowScheduled(settings.sessionPolicy.allowScheduled);
+  }, [settings, sessionDirty]);
+
+  useEffect(() => {
     const componentId = `agent-account-permissions-${mountId}`;
-    if (open && dirty) useEditingStore.getState().startEditing(componentId, 'form');
+    if (open && (dirty || sessionDirty)) useEditingStore.getState().startEditing(componentId, 'form');
     else useEditingStore.getState().endEditing(componentId);
     return () => useEditingStore.getState().endEditing(componentId);
-  }, [open, dirty, mountId]);
+  }, [open, dirty, sessionDirty, mountId]);
 
   const close = (next: boolean) => {
-    if (!next) setDirty(false);
+    if (!next) {
+      setDirty(false);
+      setSessionDirty(false);
+    }
     onOpenChange(next);
   };
 
@@ -147,6 +161,8 @@ export function AgentAccountPermissionsDialog({
   const isAgentAccount = settings?.account.ownerKind === 'agent_page';
   const isProviderAccount = (settings?.account.providerSlug ?? null) !== null;
   const isSshAccount = settings?.account.kind === 'ssh_key';
+  /** A website login: logging in is a privileged operation, so it always asks — there is no standing policy to edit. */
+  const isLoginAccount = settings?.account.kind === 'password';
   const { allAgents } = usePageAgents(undefined, { enabled: open && settings?.canBind === true, refreshInterval: 0 });
   const boundIds = useMemo(() => new Set(settings?.bindings.map((binding) => binding.agentPageId) ?? []), [settings]);
   const attachable = allAgents.filter((agent) => !boundIds.has(agent.id));
@@ -199,13 +215,28 @@ export function AgentAccountPermissionsDialog({
     setDirty(true);
     setter(value);
   };
+  const editSession = <T,>(setter: (value: T) => void) => (value: T) => {
+    setSessionDirty(true);
+    setter(value);
+  };
+
+  /** A website login's saved sign-ins (slice 4c). Longer, or reuse without asking, asks you to confirm it is you. */
+  const saveSessionPolicy = () =>
+    run(async () => {
+      if (accountId === null) return;
+      const url = `/api/agent-accounts/${accountId}/session-policy`;
+      const body = { maxAgeDays: Number(sessionDays), reuseWithoutAsking, allowScheduled: reuseWithoutAsking && allowScheduled };
+      const result = await sendAccountChange({ accountId, method: 'POST', url, body }, (payload) => post<{ settings: AgentAccountSettings }>(url, payload));
+      if (result !== 'awaiting_email') setSessionDirty(false);
+      await applied(result, 'Saved sign-in settings saved. Anyone signed in with this login was signed out.');
+    }, 'The saved sign-in settings could not be saved.');
 
   return (
     <Dialog open={open} onOpenChange={close}>
       <DialogContent className="max-w-xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Permissions{settings ? ` — ${settings.account.name}` : ''}</DialogTitle>
-          <DialogDescription>Decide what this account can be used for. Restricting applies at once; allowing more asks you to confirm it is you. The agent never sees the key.</DialogDescription>
+          <DialogDescription>Decide what this account can be used for. Restricting applies at once; allowing more asks you to confirm it is you. The agent never sees the key or password.</DialogDescription>
         </DialogHeader>
 
         {isLoading && <Skeleton className="h-40 w-full" />}
@@ -222,7 +253,11 @@ export function AgentAccountPermissionsDialog({
             ) : (
             <section className="space-y-2">
               <h3 className="text-sm font-medium">Sites</h3>
-              <p className="text-xs text-muted-foreground">The account is sent only to these addresses — never other sites, other ports or redirects.</p>
+              <p className="text-xs text-muted-foreground">
+                {isLoginAccount
+                  ? 'The browser fills this login only on these sites — never a sign-in page on another site, including one a redirect leads to.'
+                  : 'The account is sent only to these addresses — never other sites, other ports or redirects.'}
+              </p>
               {origins.map((origin, index) => (
                 <div key={index} className="flex items-center gap-2">
                   <Input value={origin} onChange={(event) => edit(setOrigins)(origins.map((value, at) => (at === index ? event.target.value : value)))} placeholder="https://api.example.com" aria-label={`Site ${index + 1}`} />
@@ -239,6 +274,9 @@ export function AgentAccountPermissionsDialog({
 
             <section className="space-y-2">
               <h3 className="text-sm font-medium">Approval</h3>
+              {isLoginAccount ? (
+                <p className="text-sm text-muted-foreground">Signing in with the password always asks you first, with a passkey: it lets the agent act on the site as this account, so it is never allowed without asking.</p>
+              ) : (
               <RadioGroup value={autoApprove ? 'auto' : 'ask'} onValueChange={(value) => edit(setAutoApprove)(value === 'auto')} className="space-y-2">
                 <div className="flex items-start gap-2">
                   <RadioGroupItem value="ask" id={`${mountId}-ask`} className="mt-0.5" />
@@ -253,7 +291,8 @@ export function AgentAccountPermissionsDialog({
                   </Label>
                 </div>
               </RadioGroup>
-              {autoApprove && (
+              )}
+              {autoApprove && !isLoginAccount && (
                 <div className="grid grid-cols-2 gap-3 pl-6">
                   {isProviderAccount && (
                     <div className="col-span-2 flex items-start gap-2">
@@ -317,6 +356,49 @@ export function AgentAccountPermissionsDialog({
               </section>
             )}
 
+            {isLoginAccount ? (
+              <section className="space-y-2" aria-label="Saved sign-in">
+                <h3 className="text-sm font-medium">Saved sign-in</h3>
+                <p className="text-xs text-muted-foreground">
+                  After you approve a sign-in, the browser can keep you signed in to these sites: their cookies and saved site data (localStorage), nothing of any other site, stored like the password and never shown to the agent. It is yours: only your conversations reuse it, and the agent never types the password while it lasts.
+                </p>
+                <div className="flex items-center gap-2">
+                  <Label htmlFor={`${mountId}-session-days`} className="font-normal text-sm">
+                    Keep me signed in
+                  </Label>
+                  <Select value={sessionDays} onValueChange={editSession(setSessionDays)} disabled={busy}>
+                    <SelectTrigger id={`${mountId}-session-days`} className="w-40">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="0">Don&apos;t save it</SelectItem>
+                      <SelectItem value="1">For 1 day</SelectItem>
+                      <SelectItem value="7">For 7 days</SelectItem>
+                      <SelectItem value="30">For 30 days</SelectItem>
+                      <SelectItem value="90">For 90 days</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="flex items-start gap-2">
+                  <Checkbox id={`${mountId}-reuse`} checked={reuseWithoutAsking} disabled={busy || sessionDays === '0'} onCheckedChange={(value) => editSession(setReuseWithoutAsking)(value === true)} className="mt-0.5" />
+                  <Label htmlFor={`${mountId}-reuse`} className="font-normal leading-snug text-sm">
+                    Reuse it without asking. Otherwise each reuse asks you in the chat (no passkey needed).
+                  </Label>
+                </div>
+                <div className="flex items-start gap-2">
+                  <Checkbox id={`${mountId}-scheduled`} checked={reuseWithoutAsking && allowScheduled} disabled={busy || sessionDays === '0' || !reuseWithoutAsking} onCheckedChange={(value) => editSession(setAllowScheduled)(value === true)} className="mt-0.5" />
+                  <Label htmlFor={`${mountId}-scheduled`} className="font-normal leading-snug text-sm">
+                    Scheduled runs and workflows you start may reuse it. They can never type the password.
+                  </Label>
+                </div>
+                <p className="text-xs text-muted-foreground">Changing these signs everyone out of this login. Keeping it longer or reusing it without asking asks you to confirm it is you.</p>
+                <div className="flex justify-end">
+                  <Button type="button" size="sm" onClick={saveSessionPolicy} disabled={busy || !sessionDirty}>
+                    Save sign-in settings
+                  </Button>
+                </div>
+              </section>
+            ) : (
             <section className="space-y-2">
               <h3 className="text-sm font-medium">Scheduled runs and workflows</h3>
               <p className="text-xs text-muted-foreground">These run without you there to approve anything, so they can use the account only within &quot;Allow without asking&quot;, only when you started them, and only until the date you pick.</p>
@@ -367,6 +449,7 @@ export function AgentAccountPermissionsDialog({
                 </div>
               )}
             </section>
+            )}
           </div>
         )}
 

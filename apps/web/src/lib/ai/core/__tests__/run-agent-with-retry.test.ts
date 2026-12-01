@@ -1,12 +1,13 @@
 import { describe, it } from 'vitest';
 import type { FinishReason, ModelMessage, UIMessageChunk, UIMessageStreamWriter } from 'ai';
 import { assert } from '@/test/riteway';
-import { runAgentWithRetry, isRunAborted, type AgentStreamResult } from '../run-agent-with-retry';
+import { runAgentWithRetry, isRunAborted, type AgentCallOptions, type AgentStreamResult } from '../run-agent-with-retry';
 
 interface FakeAttempt {
   finishReason: FinishReason;
   responseMessages?: ModelMessage[];
-  steps?: unknown[];
+  /** Steps default to a step that wrote reply text and called no tools. */
+  steps?: Array<{ text?: string; toolCalls?: Array<{ toolName: string }> }>;
   usage?: { inputTokens?: number; outputTokens?: number; totalTokens?: number };
   /** Throw immediately, before any content chunk (pre-content provider failure). */
   throwOnPipe?: boolean;
@@ -30,7 +31,7 @@ const fakeResult = (a: FakeAttempt): AgentStreamResult =>
       })(),
     finishReason: Promise.resolve(a.finishReason),
     response: Promise.resolve({ messages: a.responseMessages ?? [] }),
-    steps: Promise.resolve(a.steps ?? [{}]),
+    steps: Promise.resolve((a.steps ?? [{}]).map((step) => ({ text: 'hello', toolCalls: [], ...step }))),
     totalUsage: Promise.resolve(a.usage ?? { inputTokens: 10, outputTokens: 5, totalTokens: 15 }),
   }) as unknown as AgentStreamResult;
 
@@ -42,14 +43,21 @@ const makeWriter = () => {
 
 const noopLogger = { info: () => {}, warn: () => {} };
 
-const run = (attempts: FakeAttempt[], maxRetries = 2) => {
+const run = (
+  attempts: FakeAttempt[],
+  maxRetries = 2,
+  options: { abortSignal?: AbortSignal; logger?: { info: (msg: string) => void; warn: (msg: string) => void } } = {},
+) => {
   const { writer, chunks } = makeWriter();
+  const calls: Array<{ messages: ModelMessage[]; callOptions?: AgentCallOptions }> = [];
   let i = 0;
   return runAgentWithRetry({
     writer,
-    abortSignal: new AbortController().signal,
+    abortSignal: options.abortSignal ?? new AbortController().signal,
     baseMessages: [{ role: 'user', content: 'hi' }],
-    buildStreamText: () => {
+    pauseToolNames: ['ask_user'],
+    buildStreamText: (messages, callOptions) => {
+      calls.push({ messages, callOptions });
       const a = attempts[Math.min(i++, attempts.length - 1)];
       if (a.throwSync) throw new Error('synchronous factory failure');
       return fakeResult(a);
@@ -60,8 +68,8 @@ const run = (attempts: FakeAttempt[], maxRetries = 2) => {
     startTimeMs: 0,
     maxDurationMs: Number.MAX_SAFE_INTEGER,
     backoffMs: () => 0,
-    logger: noopLogger,
-  }).then((result) => ({ result, chunks }));
+    logger: options.logger ?? noopLogger,
+  }).then((result) => ({ result, chunks, calls }));
 };
 
 describe('runAgentWithRetry', () => {
@@ -168,6 +176,136 @@ describe('runAgentWithRetry', () => {
         finishes: chunks.filter((c) => c.type === 'finish').length,
       },
       expected: { starts: 1, finishes: 1 },
+    });
+  });
+});
+
+describe('runAgentWithRetry final reply', () => {
+  const toolTurn: ModelMessage[] = [
+    {
+      role: 'assistant',
+      content: [{ type: 'tool-call', toolCallId: 'c1', toolName: 'create_page', input: {} }],
+    },
+    {
+      role: 'tool',
+      content: [
+        { type: 'tool-result', toolCallId: 'c1', toolName: 'create_page', output: { type: 'json', value: {} } },
+      ],
+    },
+    { role: 'assistant', content: [] },
+  ];
+  const silentEnd: FakeAttempt = {
+    finishReason: 'stop',
+    responseMessages: toolTurn,
+    steps: [{ text: '', toolCalls: [{ toolName: 'create_page' }] }, { text: '' }],
+  };
+
+  it('given a clean loop whose last step wrote no text, should request one text-only reply continuing from the loop', async () => {
+    const { result, calls, chunks } = await run([silentEnd, { finishReason: 'stop' }]);
+    assert({
+      given: 'an empty stop after tool results',
+      should: 'make exactly one more call, with tools disabled',
+      actual: calls.map((c) => c.callOptions?.toolChoice),
+      expected: [undefined, 'none'],
+    });
+    assert({
+      given: 'the continuation call',
+      should: 'send the history plus the loop output, without the empty assistant message',
+      actual: calls[1].messages.map((m) => m.role),
+      expected: ['user', 'assistant', 'tool'],
+    });
+    assert({
+      given: 'a continuation that wrote text',
+      should: 'report the reply and stay clean under one envelope',
+      actual: {
+        finalReplyCall: result.finalReplyCall,
+        finalOutcome: result.finalOutcome,
+        starts: chunks.filter((c) => c.type === 'start').length,
+        finishes: chunks.filter((c) => c.type === 'finish').length,
+        steps: result.accumulatedSteps.length,
+      },
+      expected: { finalReplyCall: { replied: true }, finalOutcome: 'clean', starts: 1, finishes: 1, steps: 3 },
+    });
+  });
+
+  it('given a clean loop that ended with reply text, should not make another call', async () => {
+    const { result, calls } = await run([{ finishReason: 'stop', steps: [{ text: 'Created the page.' }] }]);
+    assert({
+      given: 'a last step with text',
+      should: 'make a single call and report no final-reply call',
+      actual: { calls: calls.length, finalReplyCall: result.finalReplyCall },
+      expected: { calls: 1, finalReplyCall: undefined },
+    });
+  });
+
+  it('given a turn paused on a pause tool, should not force a reply', async () => {
+    const { calls } = await run([
+      {
+        finishReason: 'tool-calls',
+        responseMessages: [
+          { role: 'assistant', content: [{ type: 'tool-call', toolCallId: 'q', toolName: 'ask_user', input: {} }] },
+        ],
+        steps: [{ text: '', toolCalls: [{ toolName: 'ask_user' }] }],
+      },
+    ]);
+    assert({
+      given: 'an ask_user pause with no text',
+      should: 'leave the turn waiting on the user',
+      actual: calls.length,
+      expected: 1,
+    });
+  });
+
+  it('given an aborted run, should not force a reply', async () => {
+    const stop = new AbortController();
+    stop.abort();
+    const { calls } = await run([silentEnd], 2, { abortSignal: stop.signal });
+    assert({
+      given: 'a user stop',
+      should: 'make no further call',
+      actual: calls.length,
+      expected: 1,
+    });
+  });
+
+  it('given a final-reply call that fails at the provider, should surface an error instead of a silent finish', async () => {
+    const { result, chunks } = await run([silentEnd, { finishReason: 'error', throwOnPipe: true, steps: [] }]);
+    assert({
+      given: 'an empty stop followed by a provider failure on the reply call',
+      should: 'end terminal with a provider error, write one error chunk, and keep one envelope',
+      actual: {
+        finalOutcome: result.finalOutcome,
+        terminalReason: result.terminalReason,
+        errors: chunks.filter((c) => c.type === 'error').length,
+        lastChunk: chunks.at(-1)?.type,
+      },
+      expected: { finalOutcome: 'terminal', terminalReason: 'provider-error', errors: 1, lastChunk: 'finish' },
+    });
+  });
+
+  it('given a final-reply call that drops mid-reply, should surface an error', async () => {
+    const { result } = await run([silentEnd, { finishReason: 'stop', throwAfterContent: true, steps: [] }]);
+    assert({
+      given: 'a reply that streamed some text and then dropped',
+      should: 'end terminal with a provider error',
+      actual: { finalOutcome: result.finalOutcome, terminalReason: result.terminalReason },
+      expected: { finalOutcome: 'terminal', terminalReason: 'provider-error' },
+    });
+  });
+
+  it('given a continuation that still wrote nothing, should report it and warn', async () => {
+    const warnings: string[] = [];
+    const logger = { info: () => {}, warn: (msg: string) => { warnings.push(msg); } };
+    const { result, calls } = await run([silentEnd, { finishReason: 'stop', steps: [{ text: '' }], noContent: true }], 2, { logger });
+    assert({
+      given: 'a provider that returns no text even with tools disabled',
+      should: 'stop after one extra call, report no reply, and log a warning',
+      actual: {
+        calls: calls.length,
+        finalReplyCall: result.finalReplyCall,
+        warned: warnings.some((w) => w.includes('without a reply')),
+      },
+      expected: { calls: 2, finalReplyCall: { replied: false }, warned: true },
     });
   });
 });

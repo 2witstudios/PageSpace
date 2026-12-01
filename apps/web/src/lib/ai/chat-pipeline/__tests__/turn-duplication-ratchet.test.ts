@@ -99,8 +99,44 @@ const SPEC = path.join(repoRoot(), 'docs/2.0-architecture/agent-sessions.md');
  * together with the deleted-conversation 404 both turns already copied, so one identical
  * line (the `instanceof` branch) left and two arrived: the shared module's import and its
  * one call.
+ *
+ * 154 → 155 (local environments, session awareness): both turns hand the per-turn
+ * SESSION ENVIRONMENT block (where an env-bound session runs) to the volatile context.
+ * The lookup is EXTRACTED — it rides the shared `withEnvApprovalTool` both turns already
+ * call — so the one new identical line is that block's field on the builder call.
+ *
+ * 155 → 156 (final reply guarantee): both turns stop on `finishWithReply` instead of a bare
+ * `hasToolCall(finish)` so a silent finish gets a text-only reply step. The rule and the
+ * forced step are EXTRACTED to `final-reply.ts` and the shared `agentLoopPrepareStep`; the
+ * one new identical line is that module's import.
+ *
+ * 156 → 155 (chat turn contract, CHAT-2/3): both turns now read a resolved `TurnIntent`
+ * instead of the request's message array, and a regenerate is server-side. The @mention and
+ * command-plan block both turns copied inline was EXTRACTED to `answered-message-prompts.ts`
+ * (a regenerate needs it without the user-message save), and the regenerate read/supersede
+ * and its refusals live once in `regenerate-turn.ts`. The new identical lines are those
+ * modules' imports and calls, the intent destructure, the trimmed stream history, and the
+ * `else if (intent.kind === 'regenerate')` branch each turn must take on the intent; the
+ * extraction removed more than they added.
+ *
+ * 155 → 151 (same slice, /simplify pass): the UI stream's history went (both turns now pass
+ * `originalMessages: []`, so the second full-history sanitize and its import are gone), the
+ * regenerate read takes each turn's own row converter directly, and the intent helper moved
+ * next to the intent.
+ *
+ * 151 → 153 (same slice, /code-review fixes): a regenerate supersedes its replies only after
+ * every refusal (and after taking the conversation over), and its stored images face the vision
+ * gate. Both live in the shared `regenerate-turn.ts`; the two new identical lines are their calls.
+ *
+ * 156 → 158 (SLP-2, notify_user): both turns offer `notify_user`, defined once in
+ * `notify-user-tools.ts`, and hand it the id their reply is persisted under. The two new
+ * identical lines are that shared module's import and the one `assistantMessageId` field on
+ * each turn's tool context; the tool and its delivery policy have one home.
+ *
+ * 153 + 2 → 155 (merge of the two above): the chat turn contract measured 153 on its own and
+ * SLP-2 added its two shared-module lines, so the merged turns measure 155.
  */
-const RECORDED_IDENTICAL_LINES = 154;
+const RECORDED_IDENTICAL_LINES = 155;
 
 /** Substantive lines: no blanks, no comments, trimmed. */
 const substantiveLines = (file: string): string[] =>

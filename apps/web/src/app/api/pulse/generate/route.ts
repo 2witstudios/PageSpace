@@ -3,7 +3,8 @@ import { generateText } from 'ai';
 import { authenticateRequestWithOptions, isAuthError } from '@/lib/auth';
 import { createAIProvider, isProviderError } from '@/lib/ai/core/provider-factory';
 import { buildTimestampSystemPrompt, getUserTimeOfDay, getStartOfTodayInTimezone, isValidTimezone, normalizeTimezone, formatDateInTimezone } from '@/lib/ai/core/timestamp-utils';
-import { BACKGROUND_LIGHT_PROVIDER, BACKGROUND_LIGHT_MODEL } from '@/lib/ai/core/ai-providers-config';
+import { BACKGROUND_LIGHT_PROVIDER, BACKGROUND_LIGHT_MODEL, resolveProviderModel } from '@/lib/ai/core/ai-providers-config';
+import { resolveModelKeySource } from '@/lib/ai/core/model-key-source';
 import { db } from '@pagespace/db/db'
 import { eq, and, or, lt, gte, ne, desc, inArray, isNotNull, isNull, sql } from '@pagespace/db/operators'
 import { users } from '@pagespace/db/schema/auth'
@@ -36,6 +37,7 @@ import { accessiblePageIds } from '@pagespace/lib/permissions/accessible-page-id
 import { getMemberDriveIds } from '@pagespace/lib/permissions/member-drives';
 import { scopeReadableByModel } from '@/lib/ai/core/org-model-policy';
 import { loggers } from '@pagespace/lib/logging/logger-config';
+import { syncBrowserTimezone } from '@pagespace/lib/services/user-timezone';
 import { AIMonitoring, discardUsageOutcome, extractOpenRouterCostDollars, extractOpenRouterGenerationIds } from '@pagespace/lib/monitoring/ai-monitoring';
 import { canConsumeAI } from '@pagespace/lib/billing/credit-gate';
 import { PERSONAL_SPEND } from '@pagespace/lib/billing/spend-target';
@@ -96,32 +98,43 @@ export async function POST(req: Request) {
       return NextResponse.json({ skipped: true, reason: 'pulse_disabled' });
     }
 
-    // Prepaid credit gate: block out-of-credits users before any model invocation.
+    // Prepaid credit gate: block out-of-credits users before any context gathering or model invocation.
     // Safe in billing-disabled deployments (returns unlimited) and lazy-inits balances.
     // This is the on-demand (user-triggered) Pulse path; the cron path is intentionally
     // NOT gated so a failed bill can't 500 the batch.
-    // Model isn't resolved until the generation step below, so we let the hold use the
-    // default flat estimate (estCostCents omitted) and just apply the chat concurrency cap.
-    const creditGate = await canConsumeAI(userId, toPersonalSubscriptionTier(user.subscriptionTier), {
-      // Pulse summarizes the person's own workspace and is not a drive session, so it
-      // spends their personal credits (SPEND-8).
-      spend: PERSONAL_SPEND,
-      maxInFlight: MAX_CHAT_INFLIGHT,
-    });
-    if (!creditGate.allowed) {
-      loggers.api.warn('Pulse generate: AI credit gate denied', { userId, reason: creditGate.reason });
-      return creditGateErrorResponse(creditGate.reason, creditGate.refusal);
+    // The model isn't resolved yet, so the hold uses the default flat estimate and the chat concurrency cap.
+    const gatePulse = async (): Promise<Response | null> => {
+      const creditGate = await canConsumeAI(userId, toPersonalSubscriptionTier(user.subscriptionTier), {
+        // Pulse summarizes the person's own workspace and is not a drive session, so it
+        // spends their personal credits (SPEND-8).
+        spend: PERSONAL_SPEND,
+        maxInFlight: MAX_CHAT_INFLIGHT,
+      });
+      if (!creditGate.allowed) {
+        loggers.api.warn('Pulse generate: AI credit gate denied', { userId, reason: creditGate.reason });
+        return creditGateErrorResponse(creditGate.reason, creditGate.refusal);
+      }
+      // The gate's reservation for this call, released when usage is billed below.
+      holdId = creditGate.holdId;
+      walletId = creditGate.walletId;
+      return null;
+    };
+    // BYOK (ADR 0009): whose key runs is only known once the drives and orgs the pulse reads are (the factory decides
+    // it below), and on the person's own key a pulse needs no PageSpace credits. So someone who may run on their own
+    // key is gated after that decision, and only if it is PageSpace's key; everyone else is gated here, as before.
+    const mayRunOnOwnKey = (await resolveModelKeySource({ userId, provider: resolveProviderModel(BACKGROUND_LIGHT_PROVIDER, BACKGROUND_LIGHT_MODEL).provider, driveId: null })).source !== 'managed';
+    if (!mayRunOnOwnKey) {
+      const refused = await gatePulse();
+      if (refused) return refused;
     }
-    // The gate's reservation for this call, released when usage is billed below.
-    holdId = creditGate.holdId;
-    walletId = creditGate.walletId;
 
     // Determine timezone: use client-provided, then stored preference, then UTC
     const userTimezone = clientTimezone || normalizeTimezone(user?.timezone);
 
-    // If client provided a timezone and it differs from stored, update user profile
+    // Keep the stored timezone in step with the browser — but never over one the person picked
+    // by hand in Settings (SLP-2.4: the same rule app load follows).
     if (clientTimezone && clientTimezone !== user?.timezone) {
-      await db.update(users).set({ timezone: clientTimezone }).where(eq(users.id, userId));
+      await syncBrowserTimezone(userId, clientTimezone);
     }
 
     // Time windows - use user's timezone for "today" calculations
@@ -753,6 +766,12 @@ What would be genuinely useful or interesting to say right now? Maybe it's an ob
       return NextResponse.json({ error: providerResult.error }, { status: providerResult.status });
     }
 
+    // BYOK: the deferred gate, for someone who may have run on their own key but whose pulse runs on PageSpace's.
+    if (mayRunOnOwnKey && providerResult.keySource !== 'user_key') {
+      const refused = await gatePulse();
+      if (refused) return refused;
+    }
+
     // Generate summary
     const result = await generateText({
       model: providerResult.model,
@@ -767,6 +786,9 @@ What would be genuinely useful or interesting to say right now? Maybe it's an ob
     // Track AI usage
     const usage = result.usage;
     discardUsageOutcome(AIMonitoring.trackUsage({
+      // BYOK (ADR 0009): the factory decided whose key ran, judged on every drive and org whose content this
+      // pulse carries. On the person's own key the row is recorded and never charged (no hold was taken).
+      keySource: providerResult.keySource,
       userId,
       provider: providerResult.provider,
       model: providerResult.modelName,

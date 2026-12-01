@@ -37,7 +37,7 @@ describe('paneHeaderClass', () => {
       given: 'any pane header',
       should: 'be the 48px row with a hairline under it',
       actual: paneHeaderClass,
-      expected: 'flex h-pane-header flex-none items-center gap-1 border-b border-hairline pr-2 pl-4 text-sm phone:h-phone-head phone:pr-1 phone:pl-4 phone:text-base',
+      expected: 'flex h-pane-header flex-none items-center gap-1 border-b border-hairline pr-2 pl-4 text-sm phone:h-phone-head phone:border-b-0 phone:pr-1 phone:pl-4 phone:text-base',
     });
   });
 });

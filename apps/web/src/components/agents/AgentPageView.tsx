@@ -45,6 +45,7 @@ import {
 import { useProviderSettings } from '@/lib/ai/shared/hooks/useProviderSettings';
 import { useAgentSettingsSaveState } from '@/lib/ai/shared/hooks/useAgentSettingsSaveState';
 import { useConversations } from '@/lib/ai/shared/hooks/useConversations';
+import { fetchAgentConversationSession } from '@/lib/ai/shared/agent-conversations';
 import { useAgentConfig } from '@/lib/ai/shared/hooks/useAgentConfig';
 import { buildAgentSelectionUrl } from '@/lib/agents/agent-selection';
 import { fetchWithAuth } from '@/lib/auth/auth-fetch';
@@ -165,6 +166,48 @@ export default function AgentPageView({ page }: AgentPageViewProps) {
   // SWR-backed and keyed by `page.id` — shared with every pane showing this
   // agent's Settings tab (see `useAgentConfig`'s own doc), not a private
   // per-instance fetch.
+  // A notification deep link (SLP-2.1: an agent's own message — bell, toast, desktop, push or
+  // email) names the conversation but not its session, and can arrive while this page is ALREADY
+  // mounted (the toast for this very agent), where the mount-time capture above never re-reads
+  // the URL. Either way: look the thread's session up, select it the way History does, and drop
+  // the param. `?messageId=` is left for MessageDeepLinkScroller, which scrolls to the message.
+  const linkedConversationId = searchParams.get('conversationId');
+  const pendingInitialLinkRef = useRef(
+    initialConversationIdRef.current && !initialSessionIdRef.current ? initialConversationIdRef.current : null,
+  );
+  const handledLinkRef = useRef<string | null>(null);
+  const linkPageIdRef = useRef(page.id);
+  linkPageIdRef.current = page.id;
+  useEffect(() => {
+    const target = linkedConversationId ?? pendingInitialLinkRef.current;
+    pendingInitialLinkRef.current = null;
+    // The param is dropped once taken, so its absence ends that link: a LATER notification for the
+    // same conversation (after the user moved elsewhere in History) must open it again.
+    if (!target) {
+      handledLinkRef.current = null;
+      return;
+    }
+    if (handledLinkRef.current === target) return;
+    handledLinkRef.current = target;
+    // The Agents surface's own deep link already carries the session: nothing to look up.
+    if (target === initialConversationIdRef.current && initialSessionIdRef.current) return;
+    if (linkedConversationId && initialConversationIdRef.current !== linkedConversationId) {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('conversationId');
+      url.searchParams.delete('sessionId');
+      window.history.replaceState({}, '', url.toString());
+    }
+    const agentId = page.id;
+    const open = (sessionId: string | null) => {
+      if (linkPageIdRef.current !== agentId) return;
+      setOverride({ conversationId: target, sessionId });
+      setActiveTab('chat');
+    };
+    fetchAgentConversationSession(agentId, target)
+      .then((sessionId) => open(sessionId ?? null))
+      .catch(() => open(null));
+  }, [linkedConversationId, page.id]);
+
   const { config: agentConfig, setConfig: setAgentConfig, revalidate: revalidateAgentConfig } = useAgentConfig(page.id);
   // `isConfigLoaded` matters because the Settings tab registers `submitForm`
   // before its own config-loaded check returns, and its form defaults contain
@@ -709,6 +752,7 @@ export default function AgentPageView({ page }: AgentPageViewProps) {
                   onSavingChange={setIsSettingsSaving}
                   onDirtyChange={setIsSettingsDirty}
                   onSaved={handleSettingsSaved}
+                  onOpenConversation={handleSelectConversation}
                 />
               </div>
             )}

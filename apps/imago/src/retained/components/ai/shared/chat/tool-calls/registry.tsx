@@ -3,7 +3,7 @@ import React from 'react';
 import { TASK_TOOL_NAMES } from '../useAggregatedTasks';
 import { ASK_USER_TOOL_NAME } from '@/retained/lib/ai/tools/ask-user-tools';
 import { RichContentRenderer } from './RichContentRenderer';
-import { RichDiffRenderer } from './RichDiffRenderer';
+import { RichDiffRenderer, isCompactLineDiff } from './RichDiffRenderer';
 import { PageTreeRenderer, type TreeItem } from './PageTreeRenderer';
 import { DriveListRenderer } from './DriveListRenderer';
 import { ActionResultRenderer } from './ActionResultRenderer';
@@ -27,6 +27,7 @@ import { WorkflowListRenderer } from './workflow/WorkflowListRenderer';
 import { WorkflowCard, type WorkflowData } from './workflow/WorkflowCard';
 import { OpenPagePaneRenderer } from './OpenPagePaneRenderer';
 import { PlanBindingRenderer } from './PlanBindingRenderer';
+import { NotifyUserRenderer } from './NotifyUserRenderer';
 
 /**
  * Tool-call renderer registry.
@@ -235,6 +236,42 @@ export const SPECIAL_HANDLED_TOOLS: Set<string> = new Set<string>([
 export const CLI_TOOL_NAMES = ['read', 'write', 'edit', 'bash', 'find', 'grep', 'ls'] as const;
 export const CLI_TOOL_SET = new Set<string>(CLI_TOOL_NAMES);
 
+/**
+ * read_page's numbered `content` without its `N→` prefixes: one per line,
+ * stripped once. `[\s\S]`, so a CRLF line (trailing \r) or a line holding
+ * U+2028 loses its number too.
+ */
+function stripReadPageLineNumbers(content: string): string {
+  return content
+    .split('\n')
+    .map((line) => {
+      const match = /^\d+→([\s\S]*)$/.exec(line);
+      return match ? match[1] : line;
+    })
+    .join('\n');
+}
+
+/**
+ * The diff card for a page edit (replace_lines, insert_content, copy_content),
+ * or null when the result carries nothing to diff. New results carry a compact
+ * capped `diff` computed when the tool ran (CHAT-5); rows stored before that
+ * carry the full `oldContent`/`newContent`, and still render.
+ */
+function renderPageEditDiff(parsedOutput: Record<string, unknown>, changeSummary: unknown): React.ReactElement | null {
+  const shared = {
+    title: (parsedOutput.title as string | undefined) || 'Document',
+    pageId: parsedOutput.pageId as string | undefined,
+    changeSummary: typeof changeSummary === 'string' ? changeSummary : undefined,
+  };
+  if (isCompactLineDiff(parsedOutput.diff)) {
+    return <RichDiffRenderer {...shared} diff={parsedOutput.diff} />;
+  }
+  if (typeof parsedOutput.oldContent === 'string' && typeof parsedOutput.newContent === 'string') {
+    return <RichDiffRenderer {...shared} oldContent={parsedOutput.oldContent} newContent={parsedOutput.newContent} />;
+  }
+  return null;
+}
+
 export const toolRenderers: Record<string, ToolRenderer> = {
   // === DRIVE TOOLS ===
   list_drives: ({ parsedOutput }) => {
@@ -337,8 +374,15 @@ export const toolRenderers: Record<string, ToolRenderer> = {
   },
 
   read_page: ({ parsedOutput }) => {
-    const directContentValue = parsedOutput.rawContent ?? parsedOutput.content;
-    const directContent = typeof directContentValue === 'string' && directContentValue.length > 0
+    const isSheet = parsedOutput.type === 'SHEET';
+    // read_page returns its text once, as numbered `content` (CHAT-5); rows
+    // stored before that also carry an un-numbered `rawContent`. The numbers
+    // are stripped here, once and CRLF-safe, and the renderer is told not to
+    // strip again. A SHEET keeps them: they are its A1 rows.
+    const raw = typeof parsedOutput.rawContent === 'string' ? parsedOutput.rawContent : undefined;
+    const numbered = typeof parsedOutput.content === 'string' ? parsedOutput.content : undefined;
+    const directContentValue = raw ?? (numbered !== undefined && !isSheet ? stripReadPageLineNumbers(numbered) : numbered);
+    const directContent = directContentValue !== undefined && directContentValue.length > 0
       ? directContentValue
       : undefined;
     const channelTranscript = buildChannelTranscript(parsedOutput.channelMessages);
@@ -352,9 +396,7 @@ export const toolRenderers: Record<string, ToolRenderer> = {
         content={content}
         pageId={parsedOutput.pageId as string | undefined}
         pageType={parsedOutput.type as string | undefined}
-        // read_page on a SHEET returns the same row table, whose leading
-        // numbers are A1 rows rather than display chrome.
-        preserveLineNumbers={parsedOutput.type === 'SHEET'}
+        preserveLineNumbers={directContent !== undefined || isSheet}
       />
     );
   },
@@ -420,17 +462,8 @@ export const toolRenderers: Record<string, ToolRenderer> = {
     // anchor is a no-op the agent can act on, not a fault). Nothing was written
     // in that case, so it must not render as a completed update.
     const copied = parsedOutput.success !== false && parsedOutput.inserted !== false;
-    if (copied && typeof parsedOutput.oldContent === 'string' && typeof parsedOutput.newContent === 'string') {
-      return (
-        <RichDiffRenderer
-          title={(parsedOutput.title as string | undefined) || 'Document'}
-          oldContent={parsedOutput.oldContent}
-          newContent={parsedOutput.newContent}
-          pageId={parsedOutput.pageId as string | undefined}
-          changeSummary={parsedOutput.message as string | undefined}
-        />
-      );
-    }
+    const diffCard = copied ? renderPageEditDiff(parsedOutput, parsedOutput.message) : null;
+    if (diffCard) return diffCard;
     return (
       <ActionResultRenderer
         actionType="update"
@@ -444,17 +477,8 @@ export const toolRenderers: Record<string, ToolRenderer> = {
   },
 
   insert_content: ({ parsedOutput }) => {
-    if (parsedOutput.success && typeof parsedOutput.oldContent === 'string' && typeof parsedOutput.newContent === 'string') {
-      return (
-        <RichDiffRenderer
-          title={(parsedOutput.title as string | undefined) || 'Document'}
-          oldContent={parsedOutput.oldContent}
-          newContent={parsedOutput.newContent}
-          pageId={parsedOutput.pageId as string | undefined}
-          changeSummary={parsedOutput.message as string | undefined}
-        />
-      );
-    }
+    const diffCard = parsedOutput.success ? renderPageEditDiff(parsedOutput, parsedOutput.message) : null;
+    if (diffCard) return diffCard;
     return (
       <ActionResultRenderer
         actionType="update"
@@ -468,17 +492,11 @@ export const toolRenderers: Record<string, ToolRenderer> = {
   },
 
   replace_lines: ({ parsedOutput }) => {
-    if (parsedOutput.success && parsedOutput.oldContent && parsedOutput.newContent) {
-      return (
-        <RichDiffRenderer
-          title={(parsedOutput.title as string | undefined) || 'Document'}
-          oldContent={parsedOutput.oldContent as string}
-          newContent={parsedOutput.newContent as string}
-          pageId={parsedOutput.pageId as string | undefined}
-          changeSummary={parsedOutput.summary as string | undefined}
-        />
-      );
-    }
+    // A stored row with an empty oldContent or newContent never drew a diff
+    // here; it falls through to the cards below, as it always did.
+    const diffable = parsedOutput.diff || (parsedOutput.oldContent && parsedOutput.newContent);
+    const diffCard = parsedOutput.success && diffable ? renderPageEditDiff(parsedOutput, parsedOutput.summary) : null;
+    if (diffCard) return diffCard;
     if (parsedOutput.success && parsedOutput.newContent) {
       return (
         <RichContentRenderer
@@ -685,6 +703,17 @@ export const toolRenderers: Record<string, ToolRenderer> = {
       pageId={parsedOutput.pageId as string | undefined}
       message={parsedOutput.status ? `Status: ${parsedOutput.status as string}` : undefined}
       errorMessage={parsedOutput.error as string | undefined}
+    />
+  ),
+
+  // === AGENT MESSAGES (SLP-2) ===
+  notify_user: ({ parsedInput, parsedOutput }) => (
+    <NotifyUserRenderer
+      title={parsedInput?.title as string | undefined}
+      message={parsedInput?.message as string | undefined}
+      status={parsedOutput.status as string | undefined}
+      reason={parsedOutput.reason as string | undefined}
+      releaseAt={parsedOutput.releaseAt as string | undefined}
     />
   ),
 
@@ -1257,6 +1286,49 @@ export const toolRenderers: Record<string, ToolRenderer> = {
       actionType="delete"
       success={parsedOutput.success !== false}
       title="Workflow"
+      message={parsedOutput.summary as string | undefined}
+      errorMessage={parsedOutput.error as string | undefined}
+    />
+  ),
+
+  // === WAKEUPS AND WATCHES (SLP-1) ===
+  schedule_wakeup: ({ parsedOutput }) => (
+    <ActionResultRenderer
+      actionType="create"
+      success={parsedOutput.success !== false}
+      title="Scheduled wakeup"
+      message={parsedOutput.summary as string | undefined}
+      errorMessage={parsedOutput.error as string | undefined}
+    />
+  ),
+
+  watch: ({ parsedOutput }) => (
+    <ActionResultRenderer
+      actionType="create"
+      success={parsedOutput.success !== false}
+      title="Watch"
+      message={parsedOutput.summary as string | undefined}
+      errorMessage={parsedOutput.error as string | undefined}
+    />
+  ),
+
+  list_wakeups: ({ parsedOutput }) => {
+    if (!Array.isArray(parsedOutput.wakeups)) return null;
+    const items = parsedOutput.wakeups as Array<{ kind?: string; prompt?: string; nextFire?: string | null; watching?: string | null }>;
+    if (items.length === 0) return <RichContentRenderer title="Scheduled" content="Nothing scheduled." />;
+    const lines = items.map((item) =>
+      item.kind === 'watch'
+        ? `- Watch: ${item.watching ?? 'pages'} — ${item.prompt ?? ''}`
+        : `- Wakeup${item.nextFire ? ` at ${item.nextFire}` : ''} — ${item.prompt ?? ''}`,
+    );
+    return <RichContentRenderer title={`Scheduled (${items.length})`} content={lines.join('\n')} />;
+  },
+
+  cancel_wakeup: ({ parsedOutput }) => (
+    <ActionResultRenderer
+      actionType="delete"
+      success={parsedOutput.success !== false}
+      title="Wakeup"
       message={parsedOutput.summary as string | undefined}
       errorMessage={parsedOutput.error as string | undefined}
     />

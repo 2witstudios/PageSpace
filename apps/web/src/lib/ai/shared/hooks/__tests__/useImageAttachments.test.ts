@@ -218,4 +218,36 @@ describe('useImageAttachments', () => {
     // All created blob URLs should be revoked
     expect(revokedUrls.length).toBeGreaterThan(0);
   });
+
+  // CHAT-4: a send refused as too large puts its attachments back so the user can trim them.
+  describe('restoreFiles', () => {
+    it('given attachments removed for a send, should put them back, previewing from their data URL', () => {
+      const { result } = renderHook(() => useImageAttachments());
+      const sent = {
+        id: 'a-1',
+        filename: 'shot.png',
+        mediaType: 'image/png',
+        previewUrl: 'blob:revoked-at-send',
+        dataUrl: 'data:image/png;base64,AAAA',
+        processing: false,
+      };
+
+      act(() => { result.current.restoreFiles([sent]); });
+
+      expect(result.current.attachments).toEqual([{ ...sent, previewUrl: 'data:image/png;base64,AAAA' }]);
+      expect(result.current.getFilesForSend()).toEqual([
+        { type: 'file', url: 'data:image/png;base64,AAAA', mediaType: 'image/png', filename: 'shot.png' },
+      ]);
+    });
+
+    it('given one already present (re-attached meanwhile), should not duplicate it', () => {
+      const { result } = renderHook(() => useImageAttachments());
+      const sent = { id: 'a-1', filename: 'x.png', mediaType: 'image/png', previewUrl: 'blob:x', dataUrl: 'data:x', processing: false };
+
+      act(() => { result.current.restoreFiles([sent]); });
+      act(() => { result.current.restoreFiles([sent]); });
+
+      expect(result.current.attachments).toHaveLength(1);
+    });
+  });
 });

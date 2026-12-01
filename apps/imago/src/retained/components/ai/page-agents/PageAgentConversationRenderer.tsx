@@ -212,7 +212,7 @@ export const PageAgentConversationRenderer: React.FC<PageAgentConversationRender
                 <div className="text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">
                   Response
                 </div>
-                <div className="text-gray-900 dark:text-gray-100 prose prose-sm dark:prose-invert max-w-none prose-pre:bg-gray-100 dark:prose-pre:bg-gray-800">
+                <div className="text-gray-900 dark:text-gray-100 max-w-none">
                   <StreamingMarkdown
                     content={response}
                     isStreaming={false}

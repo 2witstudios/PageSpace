@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { loggers } from '@pagespace/lib/logging/logger-config';
+import { CHAT_MAX_BODY_BYTES } from '../chat-body-limit';
 
 // ============================================================================
 // The shared chat-pipeline entry — epic "Agent-Session Single Source of Truth",
@@ -49,6 +50,7 @@ vi.mock('@pagespace/lib/logging/logger-config', () => {
   return { loggers: { ai: silent, api: silent } };
 });
 
+const USER = { id: 'u1', role: 'user', parts: [{ type: 'text', text: 'hi' }] };
 const SESSION_AUTH = { userId: 'user-1', role: 'user', tokenType: 'session' };
 const MCP_AUTH = { userId: 'user-1', role: 'user', tokenType: 'mcp', tokenId: 't1', allowedDriveIds: [] };
 
@@ -73,7 +75,7 @@ beforeEach(() => {
 
 describe('handleChatTurn — one entry, conversation-keyed strategy', () => {
   it('runs the global strategy for every turn on the global URL, and passes the [id] segment through', async () => {
-    const res = await handle(post({ messages: [] }), {
+    const res = await handle(post({ messages: [USER] }), {
       surface: 'global-messages',
       urlConversationId: 'conv-from-url',
     });
@@ -89,7 +91,7 @@ describe('handleChatTurn — one entry, conversation-keyed strategy', () => {
   });
 
   it('runs the page strategy for a chatId turn, without a conversation lookup', async () => {
-    const res = await handle(post({ messages: [], chatId: 'page-1', conversationId: 'conv-1' }), {
+    const res = await handle(post({ messages: [USER], chatId: 'page-1', conversationId: 'conv-1' }), {
       surface: 'page-chat',
     });
 
@@ -102,7 +104,7 @@ describe('handleChatTurn — one entry, conversation-keyed strategy', () => {
   it('runs the GLOBAL strategy on /api/ai/chat when the conversation is a global thread', async () => {
     getConversation.mockResolvedValue({ id: 'conv-1', type: 'global', userId: 'user-1' });
 
-    const res = await handle(post({ messages: [], conversationId: 'conv-1' }), { surface: 'page-chat' });
+    const res = await handle(post({ messages: [USER], conversationId: 'conv-1' }), { surface: 'page-chat' });
 
     expect(await res.text()).toBe('global');
     expect(getConversation).toHaveBeenCalledWith('conv-1');
@@ -116,7 +118,7 @@ describe('handleChatTurn — one entry, conversation-keyed strategy', () => {
       .mockResolvedValueOnce(MCP_AUTH) // the page surface admits MCP...
       .mockResolvedValueOnce({ error: new Response('nope', { status: 401 }) }); // ...the global strategy does not
 
-    const res = await handle(post({ messages: [], conversationId: 'conv-1' }), { surface: 'page-chat' });
+    const res = await handle(post({ messages: [USER], conversationId: 'conv-1' }), { surface: 'page-chat' });
 
     expect(res.status).toBe(401);
     expect(runGlobalChatTurn).not.toHaveBeenCalled();
@@ -135,7 +137,7 @@ describe('handleChatTurn — one entry, conversation-keyed strategy', () => {
   ])('leaves a chatId-less turn on the page strategy for %s', async (_label, row) => {
     getConversation.mockResolvedValue(row);
 
-    const res = await handle(post({ messages: [], conversationId: 'conv-1' }), { surface: 'page-chat' });
+    const res = await handle(post({ messages: [USER], conversationId: 'conv-1' }), { surface: 'page-chat' });
 
     expect(await res.text()).toBe('page');
     expect(runGlobalChatTurn).not.toHaveBeenCalled();
@@ -160,7 +162,7 @@ describe('handleChatTurn — one entry, conversation-keyed strategy', () => {
   it('leaves ANOTHER user\'s global conversation on the page strategy, so it cannot be distinguished from an unknown id', async () => {
     getConversation.mockResolvedValue({ id: 'conv-1', type: 'global', userId: 'someone-else' });
 
-    const res = await handle(post({ messages: [], conversationId: 'conv-1' }), { surface: 'page-chat' });
+    const res = await handle(post({ messages: [USER], conversationId: 'conv-1' }), { surface: 'page-chat' });
 
     // The same answer an id that names nothing gets — see the `null` case above.
     expect(await res.text()).toBe('page');
@@ -170,7 +172,7 @@ describe('handleChatTurn — one entry, conversation-keyed strategy', () => {
   it('falls through to the page strategy when the strategy lookup itself fails — never fails open', async () => {
     getConversation.mockRejectedValue(new Error('connection reset'));
 
-    const res = await handle(post({ messages: [], conversationId: 'conv-1' }), { surface: 'page-chat' });
+    const res = await handle(post({ messages: [USER], conversationId: 'conv-1' }), { surface: 'page-chat' });
 
     expect(await res.text()).toBe('page');
     expect(runGlobalChatTurn).not.toHaveBeenCalled();
@@ -190,7 +192,7 @@ describe('handleChatTurn — one entry, conversation-keyed strategy', () => {
   });
 
   it('authenticates each surface with the options that surface has always used', async () => {
-    await handle(post({ messages: [], chatId: 'page-1' }), { surface: 'page-chat' });
+    await handle(post({ messages: [USER], chatId: 'page-1' }), { surface: 'page-chat' });
     expect(authenticateRequestWithOptions.mock.calls[0][1]).toEqual({
       allow: ['session', 'mcp'],
       requireCSRF: true,
@@ -198,26 +200,27 @@ describe('handleChatTurn — one entry, conversation-keyed strategy', () => {
 
     vi.clearAllMocks();
     authenticateRequestWithOptions.mockResolvedValue(SESSION_AUTH);
-    await handle(post({ messages: [] }), { surface: 'global-messages', urlConversationId: 'c' });
+    await handle(post({ messages: [USER] }), { surface: 'global-messages', urlConversationId: 'c' });
     expect(authenticateRequestWithOptions.mock.calls[0][1]).toEqual({
       allow: ['session'],
       requireCSRF: true,
     });
   });
 
-  it('rejects an oversized body before parsing, on both surfaces', async () => {
+  it('rejects an oversized body before parsing, on both surfaces, with the typed 413', async () => {
     for (const surface of ['page-chat', 'global-messages'] as const) {
       const req = new Request('http://localhost/api/ai/chat', {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
           'x-browser-session-id': 'browser-abc123',
-          'content-length': String(26 * 1024 * 1024),
+          'content-length': String(CHAT_MAX_BODY_BYTES + 1),
         },
         body: '{}',
       });
       const res = await handle(req, { surface });
       expect(res.status).toBe(413);
+      expect(await res.json()).toMatchObject({ code: 'chat_body_too_large' });
       expect(runPageChatTurn).not.toHaveBeenCalled();
       expect(runGlobalChatTurn).not.toHaveBeenCalled();
     }
@@ -237,6 +240,167 @@ describe('handleChatTurn — one entry, conversation-keyed strategy', () => {
   });
 });
 
+// CHAT-4 — the body limits agree and a truncated body fails LOUDLY.
+//
+// The production outage: Next cloned the body for middleware, cut it at its 10MB default, and
+// handed the route the first ~10MB. `request.json()` threw "Unterminated string in JSON", the
+// route answered a generic 500, and the client showed "could not complete" on every follow-up.
+// The limits now come from one constant, and a body that arrived cut short is a typed 413.
+describe('handleChatTurn — body limits (CHAT-4)', () => {
+  it('uses one 32MB limit, the same one next.config hands middleware', () => {
+    expect(CHAT_MAX_BODY_BYTES).toBe(32 * 1024 * 1024);
+  });
+
+  it('given a body that arrived shorter than its declared content-length, should answer the typed 413, not a 500', async () => {
+    const truncated = '{"messages":[{"role":"user","parts":[{"type":"text","text":"aaaa';
+    const req = new Request('http://localhost/api/ai/chat', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-browser-session-id': 'browser-abc123',
+        // What the client said it sent — more than arrived.
+        'content-length': String(truncated.length + 4096),
+      },
+      body: truncated,
+    });
+
+    const res = await handle(req, { surface: 'page-chat' });
+
+    expect(res.status).toBe(413);
+    expect(await res.json()).toEqual({ error: expect.any(String), code: 'chat_body_too_large' });
+    expect(runPageChatTurn).not.toHaveBeenCalled();
+  });
+
+  it('given an unlengthed body cut off at the limit (the middleware clone truncation), should answer the typed 413', async () => {
+    // Next stops at the last whole chunk under the limit, so what reaches the route is a little
+    // SHORT of the limit, never over it.
+    const prefix = '{"messages":[{"role":"user","parts":[{"type":"text","text":"';
+    const body = prefix + 'a'.repeat(CHAT_MAX_BODY_BYTES - 16 * 1024 - prefix.length);
+    const req = new Request('http://localhost/api/ai/chat', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-browser-session-id': 'browser-abc123' },
+      body,
+    });
+
+    const res = await handle(req, { surface: 'global-messages', urlConversationId: 'c' });
+
+    expect(res.status).toBe(413);
+    expect(await res.json()).toMatchObject({ code: 'chat_body_too_large' });
+    expect(runGlobalChatTurn).not.toHaveBeenCalled();
+  });
+
+  it('given an unlengthed body that runs past the limit, should stop reading at the limit and answer the typed 413', async () => {
+    const req = new Request('http://localhost/api/ai/chat', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-browser-session-id': 'browser-abc123' },
+      body: 'x'.repeat(CHAT_MAX_BODY_BYTES + 1),
+    });
+
+    const res = await handle(req, { surface: 'page-chat' });
+
+    expect(res.status).toBe(413);
+    expect(await res.json()).toMatchObject({ code: 'chat_body_too_large' });
+  });
+
+  // Review nit (/code-review on #3070): a read that FAILS (the client aborted, the socket reset)
+  // is not a body that arrived cut short, and "remove some attachments" is the wrong advice.
+  it('given a body read that errors, should keep the 500 rather than call it too large', async () => {
+    const failing = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.error(new Error('socket reset'));
+      },
+    });
+    const req = new Request('http://localhost/api/ai/chat', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-browser-session-id': 'browser-abc123', 'content-length': '50000' },
+      body: failing,
+      duplex: 'half',
+    } as RequestInit & { duplex: 'half' });
+
+    const res = await handle(req, { surface: 'page-chat' });
+
+    expect(res.status).toBe(500);
+  });
+
+  it('given a small malformed body with a truthful length, should keep the 500 (it was not truncated)', async () => {
+    const body = '{"messages": [oops]}';
+    const req = new Request('http://localhost/api/ai/chat', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-browser-session-id': 'browser-abc123',
+        'content-length': String(body.length),
+      },
+      body,
+    });
+
+    const res = await handle(req, { surface: 'page-chat' });
+
+    expect(res.status).toBe(500);
+  });
+});
+
+// CHAT-2 — the turn is resolved ONCE, here, before either strategy runs.
+describe('handleChatTurn — the turn intent (CHAT-2)', () => {
+  it('given a legacy messages[] body, should hand the strategy the intent for its last message', async () => {
+    await handle(post({ chatId: 'page-1', messages: [{ id: 'old', role: 'user', parts: [] }, USER] }), {
+      surface: 'page-chat',
+    });
+
+    expect(runPageChatTurn.mock.calls[0][0]).toMatchObject({
+      intent: { kind: 'user_message', message: { id: 'u1' } },
+    });
+  });
+
+  it('given a turn body, should hand the strategy that intent', async () => {
+    await handle(post({ conversationId: 'c', turn: { kind: 'regenerate', userMessageId: 'u7' } }), {
+      surface: 'global-messages',
+      urlConversationId: 'c',
+    });
+
+    expect(runGlobalChatTurn.mock.calls[0][0]).toMatchObject({
+      intent: { kind: 'regenerate', userMessageId: 'u7' },
+    });
+  });
+
+  it.each(['page-chat', 'global-messages'] as const)(
+    'given no usable turn on %s, should answer 400 "invalid turn" before any strategy runs',
+    async (surface) => {
+      const res = await handle(post({ chatId: 'page-1', messages: [] }), { surface, urlConversationId: 'c' });
+
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ error: 'invalid turn' });
+      expect(runPageChatTurn).not.toHaveBeenCalled();
+      expect(runGlobalChatTurn).not.toHaveBeenCalled();
+      expect(getConversation).not.toHaveBeenCalled();
+    },
+  );
+
+  it('given a malformed turn, should answer 400 even when compat messages[] would have been valid', async () => {
+    const res = await handle(post({ chatId: 'page-1', turn: { kind: 'regenerate' }, messages: [USER] }), {
+      surface: 'page-chat',
+    });
+
+    expect(res.status).toBe(400);
+    expect(runPageChatTurn).not.toHaveBeenCalled();
+  });
+
+  it('resolves the intent for dispatchChatTurn callers too (the internal agent-dispatch hop)', async () => {
+    const { dispatchChatTurn } = await import('../handle-chat-turn');
+
+    const res = await dispatchChatTurn({
+      request: new Request('http://localhost/api/internal/agent-dispatch', { method: 'POST' }),
+      auth: SESSION_AUTH as never,
+      browserSessionId: 'agent-dispatch-1',
+      body: { chatId: 'page-1', conversationId: 'c', messages: [USER] },
+      surface: 'page-chat',
+    });
+
+    expect(res.status).toBe(200);
+    expect(runPageChatTurn.mock.calls[0][0]).toMatchObject({ intent: { kind: 'user_message', message: { id: 'u1' } } });
+  });
+});
+
 // Time-to-first-token instrumentation: the turn timer is owned by this entry, so
 // what it can see (a stall in auth) and how a turn that never reached the model
 // is classified (a failure vs an ordinary refusal) is decided here.
@@ -252,7 +416,7 @@ describe('handleChatTurn — turn timing', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
     authenticateRequestWithOptions.mockReturnValue(new Promise(() => {}));
 
-    void handle(post({ messages: [] }), { surface: 'page-chat' });
+    void handle(post({ messages: [USER] }), { surface: 'page-chat' });
     await vi.advanceTimersByTimeAsync(10_000);
 
     expect(loggers.ai.warn).toHaveBeenCalledWith(
@@ -264,7 +428,7 @@ describe('handleChatTurn — turn timing', () => {
   it('given authentication fails, should still end the turn with a timing record', async () => {
     authenticateRequestWithOptions.mockResolvedValue({ error: new Response(null, { status: 401 }) });
 
-    const res = await handle(post({ messages: [] }), { surface: 'page-chat' });
+    const res = await handle(post({ messages: [USER] }), { surface: 'page-chat' });
 
     expect(res.status).toBe(401);
     expect(endedLine('debug')?.[1]).toMatchObject({ outcome: 'no_generation', lastPhase: 'received' });
@@ -273,7 +437,7 @@ describe('handleChatTurn — turn timing', () => {
   it('given the strategy answers a 500, should end the turn as an error', async () => {
     runPageChatTurn.mockResolvedValueOnce(new Response('boom', { status: 500 }));
 
-    const res = await handle(post({ chatId: 'page-1', messages: [] }), { surface: 'page-chat' });
+    const res = await handle(post({ chatId: 'page-1', messages: [USER] }), { surface: 'page-chat' });
 
     expect(res.status).toBe(500);
     expect(endedLine('warn')?.[1]).toMatchObject({ outcome: 'error', lastPhase: 'authenticated' });
@@ -283,14 +447,14 @@ describe('handleChatTurn — turn timing', () => {
     const failure = new Error('strategy blew up');
     runGlobalChatTurn.mockRejectedValueOnce(failure);
 
-    await expect(handle(post({ messages: [] }), { surface: 'global-messages' })).rejects.toBe(failure);
+    await expect(handle(post({ messages: [USER] }), { surface: 'global-messages' })).rejects.toBe(failure);
     expect(endedLine('warn')?.[1]).toMatchObject({ outcome: 'error' });
   });
 
   it('given the strategy refuses the turn quickly, should end it quietly as no generation', async () => {
     runPageChatTurn.mockResolvedValueOnce(new Response('nope', { status: 403 }));
 
-    await handle(post({ chatId: 'page-1', messages: [] }), { surface: 'page-chat' });
+    await handle(post({ chatId: 'page-1', messages: [USER] }), { surface: 'page-chat' });
 
     expect(endedLine('debug')?.[1]).toMatchObject({ outcome: 'no_generation' });
     expect(endedLine('warn')).toBeUndefined();

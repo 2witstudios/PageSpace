@@ -93,6 +93,8 @@ const METHODS_BY_CHANNEL: { readonly [C in ExecutorChannel]: readonly MethodFor[
   'browser-worker': ['navigate', 'click', 'type', 'read', 'wait', 'fill'],
   // SSH commands are never canonicalized as HTTP: `canonicalizeSshCommand` builds them, so this path refuses them.
   'ssh-executor': [],
+  // Model calls are never canonicalized as generic HTTP: `canonicalizeInferenceRequest` builds them (ADR 0009).
+  'inference-executor': [],
 };
 
 /** What every request without exactly one registry match is: never self-declared, never `read`. */

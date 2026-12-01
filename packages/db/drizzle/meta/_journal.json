@@ -2542,6 +2542,62 @@
       "when": 1795956260354,
       "tag": "0393_local_env_ga",
       "breakpoints": true
+    },
+    {
+      "idx": 363,
+      "version": "7",
+      "when": 1796002924641,
+      "tag": "0394_agent_account_login_name",
+      "breakpoints": true
+    },
+    {
+      "idx": 364,
+      "version": "7",
+      "when": 1796028929616,
+      "tag": "0395_agent_account_saved_sessions",
+      "breakpoints": true
+    },
+    {
+      "idx": 365,
+      "version": "7",
+      "when": 1796049474585,
+      "tag": "0396_agent_account_saved_session_agent",
+      "breakpoints": true
+    },
+    {
+      "idx": 366,
+      "version": "7",
+      "when": 1796062213998,
+      "tag": "0397_byok_model_keys",
+      "breakpoints": true
+    },
+    {
+      "idx": 367,
+      "version": "7",
+      "when": 1796098211333,
+      "tag": "0398_agent_wakeups",
+      "breakpoints": true
+    },
+    {
+      "idx": 368,
+      "version": "7",
+      "when": 1796108723112,
+      "tag": "0399_agent_messages",
+      "breakpoints": true
+    },
+    {
+      "idx": 369,
+      "version": "7",
+      "when": 1796117451486,
+      "tag": "0400_agent_dreams",
+      "breakpoints": true
+    },
+    {
+      "idx": 370,
+      "version": "7",
+      "when": 1796122075187,
+      "tag": "0401_env_holder_instance",
+      "breakpoints": true
     }
   ]
 }

@@ -91,6 +91,17 @@ export function AgentAccountsPanel({ scope }: { readonly scope: AgentAccountScop
     }
   };
 
+  /** Your saved sign-in for a website login (slice 4c): the agent types the password again next time. */
+  const signOut = async (accountId: string) => {
+    try {
+      await post(`/api/agent-accounts/${accountId}/sign-out`, {});
+      toast.success('Signed out. The next sign-in types the password again, with your approval.');
+      await mutate();
+    } catch {
+      toast.error('Could not sign out.');
+    }
+  };
+
   return (
     <Card>
       <CardHeader className="flex flex-row items-start justify-between gap-2">
@@ -99,7 +110,7 @@ export function AgentAccountsPanel({ scope }: { readonly scope: AgentAccountScop
             <KeyRound className="h-4 w-4" /> Accounts
           </CardTitle>
           <CardDescription>
-            {scope.kind === 'user' ? 'API keys your global assistant — and any agent you attach them to — can use.' : 'API keys this agent can use.'} The agent refers to an account by name and never sees its key. Open Permissions to choose sites, approvals and scheduled use.
+            {scope.kind === 'user' ? 'API keys, Google and SSH accounts, and website logins your global assistant — and any agent you attach them to — can use.' : 'API keys, Google and SSH accounts, and website logins this agent can use.'} The agent refers to an account by name and never sees its key, token or password. Open Permissions to choose sites, approvals and scheduled use.
           </CardDescription>
         </div>
         {configured && (
@@ -122,14 +133,23 @@ export function AgentAccountsPanel({ scope }: { readonly scope: AgentAccountScop
                 {!account.ready && account.status === 'active' && <Badge variant="outline">Not ready — add it again</Badge>}
                 {account.providerSlug === 'google' && <Badge variant="outline">Google</Badge>}
                 {account.kind === 'ssh_key' && <Badge variant="outline">SSH</Badge>}
+                {account.kind === 'password' && <Badge variant="outline">Website login</Badge>}
                 {account.status === 'needs_reauth' && <Badge variant="destructive">Google sign-in expired — connect it again</Badge>}
                 <Badge variant="outline">{account.acknowledgment === 'personal_login_acknowledged' ? 'Personal login (acknowledged)' : 'Dedicated account'}</Badge>
                 {scope.kind === 'agent_page' && account.ownerKind === 'user' && <Badge variant="outline">Yours, attached</Badge>}
               </div>
               <div className="text-xs text-muted-foreground truncate">
-                {account.allowedOrigins.map(hostOf).join(', ')} · id {account.id}
+                {account.kind === 'password' && account.loginName ? account.allowedOrigins.map((origin) => `${account.loginName}@${hostOf(origin)}`).join(', ') : account.allowedOrigins.map(hostOf).join(', ')} · id {account.id}
                 {account.lastUsedAt ? ` · last used ${new Date(account.lastUsedAt).toLocaleString()}` : ''}
               </div>
+              {account.kind === 'password' && account.status === 'active' && account.signedInUntil !== null && (
+                <div className="text-xs text-muted-foreground" data-testid={`signed-in-${account.id}`}>
+                  Signed in: until {new Date(account.signedInUntil).toLocaleDateString(undefined, { dateStyle: 'medium' })} ·{' '}
+                  <button type="button" className="underline underline-offset-2 hover:text-foreground" onClick={() => void signOut(account.id)}>
+                    Sign out
+                  </button>
+                </div>
+              )}
             </div>
             {account.status === 'active' && (
               <div className="flex shrink-0 gap-2">

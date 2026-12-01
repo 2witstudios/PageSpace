@@ -60,10 +60,11 @@ function makeData(overrides: Partial<AllUserData> = {}): AllUserData {
     sessions: [],
     notifications: [],
     displayPreferences: [],
-    settings: { hotkeys: [], automation: null, toastNotifications: null, emailNotifications: [], imagoDriveAccess: [] },
+    settings: { hotkeys: [], automation: null, toastNotifications: null, emailNotifications: [], imagoDriveAccess: [], featureFlags: [], agentMessages: null, agentMessageDeliveries: [] },
     personalization: null,
     personalizationCandidates: [],
     pulseSummaries: [],
+    agentDreams: [],
     withheld: [],
     agentWorkspaces: [],
     agentAccounts: { accounts: [], approvalsGiven: [], bindingsMade: [], delegationsGiven: [] },
@@ -72,6 +73,7 @@ function makeData(overrides: Partial<AllUserData> = {}): AllUserData {
     localEnvironments: [],
     localEnvironmentActivity: [],
     localEnvironmentApprovals: [],
+    agentWakeups: [],
     organizations: [],
     orgMembership: { memberships: [], departures: [], joinRequests: [], guestHolds: [] },
     wallet: { wallet: null, fundingLegs: [], spendOverrides: [] },
@@ -289,6 +291,7 @@ describe('toPortableExport', () => {
       localEnvironments: [],
       localEnvironmentActivity: [],
       localEnvironmentApprovals: [],
+      agentWakeups: [],
       agentIdentity: [],
     });
     const portable = toPortableExport(full);

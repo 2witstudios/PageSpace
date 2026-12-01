@@ -1,0 +1,92 @@
+/* Imago on a phone (the phone frame, data-tier="phone"): a warm stone ground, and layers that
+   separate by tone and soft shadow rather than by 1px rules. The desktop frame keeps PageSpace's
+   cool neutrals; only the phone takes these, by redefining the shared tokens inside its frame,
+   so every phone screen (Imago's own and the retained classic surfaces in it) changes with no
+   per-component colours. Blue stays the accent: focus, selection, links and counts. */
+:root {
+  --phone-ground: light-dark(oklch(0.968 0.006 85), oklch(0.185 0.004 75));
+  --phone-raised: light-dark(oklch(1 0 0), oklch(0.235 0.005 75));
+  --phone-sunken: light-dark(oklch(0.938 0.008 85), oklch(0.155 0.003 75));
+  --phone-overlay: light-dark(oklch(0.925 0.009 85), oklch(0.285 0.005 75));
+  --phone-border: light-dark(oklch(0.885 0.009 80), oklch(0.33 0.005 75));
+  --phone-border-strong: light-dark(oklch(0.8 0.01 80), oklch(0.43 0.005 75));
+  --phone-hairline: light-dark(oklch(0.25 0.01 70 / 0.08), oklch(0.95 0.01 85 / 0.08));
+  --phone-fill: light-dark(oklch(0.25 0.01 70 / 0.05), oklch(0.95 0.01 85 / 0.07));
+  --phone-ink: light-dark(oklch(0.2 0.006 80), oklch(0.96 0.004 85));
+  --phone-ink-muted: light-dark(oklch(0.47 0.012 80), oklch(0.74 0.008 80));
+  --phone-ink-faint: light-dark(oklch(0.57 0.01 80), oklch(0.6 0.008 80));
+  /* The scrim behind the drawer and sheets: warm, never a cold grey. */
+  --phone-scrim: light-dark(oklch(0.25 0.01 70 / 0.22), oklch(0 0 0 / 0.45));
+  /* The one shadow colour: a warm umber in light, plain black in dark. */
+  --phone-shade: light-dark(oklch(0.3 0.02 70 / 0.07), oklch(0 0 0 / 0.35));
+  --phone-shade-deep: light-dark(oklch(0.3 0.02 70 / 0.14), oklch(0 0 0 / 0.5));
+  /* The two lifts, as variables the retained surfaces reach too (they have no imago theme). */
+  --phone-lift: 0 1px 2px var(--phone-shade), 0 4px 14px var(--phone-shade);
+  --phone-float: 0 1px 2px var(--phone-shade), 0 12px 32px var(--phone-shade-deep);
+}
+
+@theme inline {
+  --color-scrim: var(--phone-scrim);
+}
+
+@theme {
+  /* A raised layer on the ground: a tight contact shadow and a soft spread. */
+  --shadow-lift: var(--phone-lift);
+  /* The floating composer and the drawer: lifted further. */
+  --shadow-float: var(--phone-float);
+  /* The drawer casts to its right, over the screen it covers. */
+  --shadow-drawer: 12px 0 40px var(--phone-shade-deep);
+  /* The formatting dock casts upward, over the page. */
+  --shadow-dock: 0 -1px 0 var(--phone-hairline), 0 -8px 24px var(--phone-shade);
+  /* The drawer's open edge and the floating composer: rounder than the ladder. */
+  --radius-drawer: 24px;
+  --radius-float: 26px;
+  /* Ask in a phone head: a 36px pill, a step taller than the desktop head's 30px. */
+  --spacing-phone-ask: 36px;
+}
+
+/* Inside the phone frame Imago's shared tokens take the phone palette. */
+[data-tier='phone'] {
+  --background: var(--phone-ground);
+  --surface: var(--phone-ground);
+  --surface-raised: var(--phone-raised);
+  --surface-overlay: var(--phone-overlay);
+  --surface-sunken: var(--phone-sunken);
+  --border: var(--phone-border);
+  --border-strong: var(--phone-border-strong);
+  --hairline: var(--phone-hairline);
+  --fill: var(--phone-fill);
+  --tint: var(--phone-ground);
+  --text: var(--phone-ink);
+  --text-muted: var(--phone-ink-muted);
+  --text-faint: var(--phone-ink-faint);
+  --elevation-ambient: var(--phone-lift);
+}
+
+/* The retained classic surfaces carry classic's own copies of these names on .retained-ui (light,
+   and .dark for dark), so the phone restates them there too. Specificity beats both: the scope's
+   :scope and :scope.dark. light-dark() resolves through the color-scheme each already sets. */
+[data-tier='phone'] .retained-ui,
+[data-tier='phone'] .retained-ui.dark {
+  --background: var(--phone-ground);
+  --foreground: var(--phone-ink);
+  --card: var(--phone-raised);
+  --card-foreground: var(--phone-ink);
+  --popover: var(--phone-raised);
+  --popover-foreground: var(--phone-ink);
+  --muted: var(--phone-sunken);
+  --muted-foreground: var(--phone-ink-muted);
+  --accent: var(--phone-overlay);
+  --accent-foreground: var(--phone-ink);
+  --secondary: var(--phone-overlay);
+  --secondary-foreground: var(--phone-ink);
+  --border: var(--phone-border);
+  --input: var(--phone-border);
+  --sidebar: var(--phone-ground);
+  --sidebar-foreground: var(--phone-ink);
+  --sidebar-accent: var(--phone-overlay);
+  --sidebar-border: var(--phone-border);
+  --hairline: var(--phone-hairline);
+  --surface-sunken: var(--phone-sunken);
+  --shadow-ambient: var(--phone-lift);
+}

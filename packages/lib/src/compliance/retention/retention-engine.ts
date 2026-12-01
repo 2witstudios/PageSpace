@@ -1,4 +1,4 @@
-import { and, lt, eq, isNotNull } from 'drizzle-orm';
+import { and, lt, eq, isNotNull, ne } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { verificationTokens, socketTokens, emailUnsubscribeTokens } from '@pagespace/db/schema/auth';
 import { pulseSummaries } from '@pagespace/db/schema/dashboard';
@@ -8,6 +8,7 @@ import { sessions } from '@pagespace/db/schema/sessions';
 import { pageVersions, driveBackups } from '@pagespace/db/schema/versioning';
 import { messages, conversations } from '@pagespace/db/schema/conversations';
 import { aiStreamFrames } from '@pagespace/db/schema/ai-streams';
+import { agentMessageDeliveries } from '@pagespace/db/schema/agent-messages';
 import { runMonitoringRetentionCleanup } from './monitoring-retention';
 import {
   resolveChatRetentionDays,
@@ -219,6 +220,26 @@ export async function cleanupAbandonedStreamFrames(database: DB): Promise<Cleanu
   return { table: 'ai_stream_frames', deleted: result.length };
 }
 
+/** How long the notify_user delivery record (with its copy of the agent's title and message) is kept. */
+export const AGENT_MESSAGE_DELIVERY_RETENTION_DAYS = 90;
+
+/**
+ * SLP-2: agent-message delivery records older than the retention window. Only final rows go: a
+ * hold still waiting for its quiet hours to end is kept (deleting it would lose the notification).
+ * A released hold is final (`delivered` / `released`), whatever happened to its notification since.
+ */
+export async function cleanupExpiredAgentMessageDeliveries(database: DB): Promise<CleanupResult> {
+  const cutoff = new Date(Date.now() - AGENT_MESSAGE_DELIVERY_RETENTION_DAYS * 24 * 60 * 60 * 1000);
+  const result = await database
+    .delete(agentMessageDeliveries)
+    .where(and(
+      lt(agentMessageDeliveries.createdAt, cutoff),
+      ne(agentMessageDeliveries.outcome, 'held'),
+    ))
+    .returning({ id: agentMessageDeliveries.id });
+  return { table: 'agent_message_deliveries', deleted: result.length };
+}
+
 export async function runRetentionCleanup(database: DB): Promise<CleanupResult[]> {
   const [expiryResults, chatResults, monitoringResults] = await Promise.all([
     Promise.all([
@@ -231,6 +252,7 @@ export async function runRetentionCleanup(database: DB): Promise<CleanupResult[]
       cleanupExpiredDriveBackups(database),
       cleanupExpiredPagePermissions(database),
       cleanupExpiredAiUsageLogs(database),
+      cleanupExpiredAgentMessageDeliveries(database),
     ]),
     cleanupSoftDeletedChatRecords(database),
     runMonitoringRetentionCleanup(),

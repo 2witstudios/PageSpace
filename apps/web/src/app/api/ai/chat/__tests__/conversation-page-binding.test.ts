@@ -42,6 +42,11 @@ import type { SessionAuthResult } from '@/lib/auth';
 // conversation-create-fail-closed.test.ts — same route, same heavy graph.
 // ============================================================================
 
+// BYOK (ADR 0009): the managed-conversation mark is a write of its own; the key decision itself stays real.
+vi.mock('@/lib/ai/core/model-key-source', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/ai/core/model-key-source')>()),
+  markManagedConversation: vi.fn(async () => undefined),
+}));
 vi.mock('@/lib/auth', () => ({
   authenticateRequestWithOptions: vi.fn(),
   isAuthError: vi.fn((result: any) => 'error' in result),
@@ -224,6 +229,7 @@ vi.mock('ai', () => ({
 vi.mock('@paralleldrive/cuid2', () => ({
   createId: vi.fn().mockReturnValue('generated_id'),
   init: vi.fn(() => vi.fn(() => 'test-cuid')),
+  isCuid: (id: string) => /^[a-z][a-z0-9]{23}$/.test(id),
 }));
 
 vi.mock('@/lib/logging/mask', () => ({ maskIdentifier: vi.fn((id: string) => `***${id.slice(-3)}`) }));
@@ -422,6 +428,40 @@ describe('POST /api/ai/chat - a conversation must belong to the page it is sent 
       await POST(post(CONVERSATION));
 
       expect(conversationRepository.createConversation).toHaveBeenCalled();
+    });
+  });
+
+  describe('BYOK (ADR 0009 I10): a managed turn marks only a conversation the caller may write', () => {
+    // An unused id passes the first check; another request creates its row before this turn's create, which then
+    // answers `exists`. The row is authorized again before the mark: someone else's private row is never marked.
+    const FRESH = 'tz4a98xxat96iws9zmbrgj3a';
+    const raced = (row: Record<string, unknown>) => {
+      vi.mocked(conversationRepository.getConversation)
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(conversationRow({ id: FRESH, ...row }) as never);
+    };
+
+    it('given an id another person\'s request created in between, should refuse before saving, marking or running a model', async () => {
+      const { markManagedConversation } = await import('@/lib/ai/core/model-key-source');
+      const { createAIProvider } = await import('@/lib/ai/core/provider-factory');
+      const { messageRepository } = await import('@/lib/repositories/message-repository');
+      const save = vi.spyOn(messageRepository, 'savePageMessage');
+      raced({ userId: VICTIM, type: 'page', contextId: THIS_PAGE, isShared: false });
+      const response = await POST(post(FRESH));
+      expect({
+        status: response.status,
+        marked: vi.mocked(markManagedConversation).mock.calls.length,
+        saved: save.mock.calls.length,
+        provider: vi.mocked(createAIProvider).mock.calls.length,
+        model: vi.mocked(streamText).mock.calls.length,
+      }).toEqual({ status: 403, marked: 0, saved: 0, provider: 0, model: 0 });
+    });
+
+    it('given the caller\'s own conversation created in between (another of their tabs), should mark it and go on', async () => {
+      const { markManagedConversation } = await import('@/lib/ai/core/model-key-source');
+      raced({ userId: ATTACKER, type: 'page', contextId: THIS_PAGE });
+      await POST(post(FRESH));
+      expect(vi.mocked(markManagedConversation).mock.calls).toEqual([[FRESH]]);
     });
   });
 

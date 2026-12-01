@@ -19,6 +19,8 @@ import { AIMonitoring, estimateTokens, extractOpenRouterCostDollars, extractOpen
 import { messageRepository } from '@/lib/repositories/message-repository';
 import { getActivePlan } from '@/lib/ai/core/plan-binding';
 import { createAIProvider } from '@/lib/ai/core/provider-factory';
+import { resolveModelKeySource } from '@/lib/ai/core/model-key-source';
+import { createByokUnavailableResponse } from '@/lib/ai/core/byok-responses';
 import { resolveProviderModel } from '@/lib/ai/core/ai-providers-config';
 import { resolveGenerationAdmission } from '@/lib/ai/core/generation-admission';
 import { conversationSessionDriveId } from '@/lib/ai/core/session-spend';
@@ -80,8 +82,15 @@ export async function POST(request: Request) {
     // Prepaid credit gate BEFORE the provider is built: out_of_credits -> 402, the
     // in-flight cap -> 429. Metering-exempt providers bill on a flat external plan,
     // so they skip the gate (no hold) exactly as the chat pipeline does.
+    // BYOK (ADR 0009): whose key the call runs on, decided ONCE for the gate, the provider and billing — and on
+    // the conversation whose snapshot the side question carries: one that ever ran on PageSpace's key may hold an
+    // org's content in its tool results, so it stays there (I10). On the person's own OpenRouter key there is no hold
+    // and no charge.
+    const keyDecision = await resolveModelKeySource({ userId, provider: effectiveProvider, driveId: sessionDriveId, conversationId });
+    if (keyDecision.source === 'refused') return createByokUnavailableResponse();
+    const ownKey = keyDecision.source === 'user_key';
     let entitlementTier: SubscriptionTier | undefined;
-    if (!isMeteringExempt(effectiveProvider)) {
+    if (!isMeteringExempt(effectiveProvider) && !ownKey) {
       const gate = await canConsumeAI(userId, consumerTier, {
         spend,
         estCostCents: holdCents,
@@ -108,13 +117,19 @@ export async function POST(request: Request) {
       subscriptionTier: entitlementTier ?? await resolveEntitlementTier(userId, consumerTier, spend),
       isAdmin: user?.role === 'admin',
       requiresProSubscription,
+      ownKey,
     });
     if (!admission.allowed) {
       auditRequest(request, { eventType: 'authz.access.denied', userId, resourceType: 'ai_btw', resourceId: conversationId, details: { reason: admission.reason, provider: effectiveProvider, method: 'POST' }, riskScore: 0.5 });
       return admission.reason === 'provider_admin_only' ? createAdminRestrictedResponse() : createSubscriptionRequiredResponse();
     }
 
-    const provider = await createAIProvider(userId, {}, { user: user ?? null, driveId: sessionDriveId });
+    const provider = await createAIProvider(userId, {}, {
+      user: user ?? null,
+      driveId: sessionDriveId,
+      keySource: keyDecision,
+      modelCall: { sessionId: auth.tokenType === 'session' ? auth.sessionId : null, conversationId },
+    });
     if ('error' in provider) return NextResponse.json({ error: provider.error }, { status: provider.status });
 
     const startTime = Date.now();
@@ -138,6 +153,7 @@ export async function POST(request: Request) {
             return { inputTokens, outputTokens, ...priceInterruptedStep({ model: provider.modelName, inputTokens, outputTokens, holdCents }) };
           })();
           await AIMonitoring.trackUsage({
+            keySource: keyDecision.source,
             userId,
             provider: provider.provider,
             model: provider.modelName,

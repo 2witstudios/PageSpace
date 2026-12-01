@@ -40,8 +40,8 @@ export interface MessageTextBlockProps {
 /** An assistant reply's reading style, per renderer; the user bubble is the same in both. */
 const replyBlockClass = { full: 'mr-2 sm:mr-8 rounded-md', compact: 'min-w-0 max-w-full rounded-md' } as const;
 const replyProseClass = {
-  full: 'text-chat text-gray-900 dark:text-gray-100 prose prose-chat dark:prose-invert max-w-full prose-pre:bg-gray-100 dark:prose-pre:bg-gray-800 [overflow-wrap:break-word] [hyphens:auto] [text-wrap:pretty]',
-  compact: `text-chat text-gray-900 dark:text-gray-100 prose prose-chat dark:prose-invert min-w-0 max-w-full break-words ${styles.compactProseContent}`,
+  full: 'text-chat text-gray-900 dark:text-gray-100 prose-chat max-w-full [overflow-wrap:break-word] [hyphens:auto] [text-wrap:pretty]',
+  compact: `text-chat text-gray-900 dark:text-gray-100 prose-chat min-w-0 max-w-full break-words ${styles.compactProseContent}`,
 } as const;
 
 /**

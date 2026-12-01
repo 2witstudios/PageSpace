@@ -51,6 +51,11 @@ const { mockTakeOverConversationStreams } = vi.hoisted(() => ({
 // The bound-session lookup for payer-derived sandbox eligibility (review
 // #2326) hits the real DB through the agent-sessions runtime; this suite's
 // conversations are unbound, so the eligibility path takes the userId branch.
+// BYOK (ADR 0009): the managed-conversation mark is a write of its own; the key decision itself stays real.
+vi.mock('@/lib/ai/core/model-key-source', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/ai/core/model-key-source')>()),
+  markManagedConversation: vi.fn(async () => undefined),
+}));
 vi.mock('@/lib/agent-workspaces/agent-workspaces-runtime', () => ({
   findSessionForConversation: vi.fn().mockResolvedValue(null),
 }));
@@ -433,6 +438,7 @@ vi.mock('@pagespace/lib/monitoring/chat-pricing', () => ({
 }));
 
 vi.mock('@pagespace/lib/monitoring/ai-context-calculator', () => ({
+  getContextWindowSize: vi.fn().mockReturnValue(200_000),
   calculateTotalContextSize: vi.fn().mockReturnValue({
     totalTokens: 0,
     messageCount: 0,
@@ -517,6 +523,7 @@ import { db } from '@pagespace/db/db';
 import { conversations } from '@pagespace/db/schema/conversations';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { extractMessageContent } from '@/lib/ai/core/message-utils';
+import { PERSISTED_TOOL_OUTPUT_MAX_CHARS } from '@/lib/ai/core/persisted-tool-output';
 import { streamText, type UIMessageChunk } from 'ai';
 import { AIMonitoring } from '@pagespace/lib/monitoring/ai-monitoring';
 import { pipeUIMessageStreamStrippingStart } from '@/lib/ai/core/stream-pipe-utils';
@@ -1015,6 +1022,30 @@ describe('POST /api/ai/global/[id]/messages — lifecycle handoff', () => {
       const saveCalls = mockSaveGlobalAssistantMessageToDatabase.mock.calls;
       const assistantSave = saveCalls.find((c: { role?: string }[]) => c[0]?.role === 'assistant');
       expect(assistantSave?.[0]).toMatchObject({ status: 'complete' });
+    });
+
+    // CHAT-6: onFinish is a terminal write, so the uiMessage it persists (and emits to live
+    // clients) carries the same per-result-capped tool outputs as toolResults — not the raw
+    // responseMessage with a multi-megabyte output inside it.
+    it('given a tool output over the persisted budget, onFinish should persist a capped uiMessage', async () => {
+      const hugeOutput = { success: true, content: 'x'.repeat(PERSISTED_TOOL_OUTPUT_MAX_CHARS * 2) };
+      const responseMessage = {
+        id: 'test-message-id',
+        role: 'assistant' as const,
+        parts: [
+          { type: 'tool-read_page', toolCallId: 'tc1', state: 'output-available', input: {}, output: hugeOutput },
+        ],
+      };
+
+      await POST(makeRequest(), makeContext());
+      await captured.createUIMessageStreamOptions.onFinish?.({ responseMessage });
+
+      const saveCalls = mockSaveGlobalAssistantMessageToDatabase.mock.calls;
+      const assistantSave = saveCalls.find((c: { role?: string }[]) => c[0]?.role === 'assistant');
+      const savedPart = (assistantSave?.[0] as { uiMessage: { parts: Array<{ output: Record<string, unknown> }> } })
+        .uiMessage.parts[0];
+      expect(savedPart.output.truncated).toBe(true);
+      expect(JSON.stringify(savedPart.output).length).toBeLessThanOrEqual(PERSISTED_TOOL_OUTPUT_MAX_CHARS);
     });
 
     // CodeRabbit review: execute-end (not onFinish) is now the durable, unconditional terminal

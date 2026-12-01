@@ -81,7 +81,8 @@ const machinePolicySchema = z
         .string()
         .min(1)
         .refine((root) => root.startsWith('/'), 'root must be absolute')
-        .refine((root) => root.replace(/\/+$/, '') !== '', 'root must not be the filesystem root')
+        // "Not only slashes" — a linear test; `replace(/\/+$/, '')` was quadratic on a long run of slashes (CodeQL class, found on #3057).
+        .refine((root) => /[^/]/.test(root), 'root must not be the filesystem root')
         .refine((root) => !root.split('/').includes('..'), 'root must not contain .. segments'),
     ),
     envAllowlist: z.array(z.string().regex(ENV_NAME_RE)),

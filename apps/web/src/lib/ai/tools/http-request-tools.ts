@@ -31,8 +31,8 @@ const PROJECTED_HEADERS = new Set(['accept', 'content-type', 'content-length']);
 /** An origin as a person reads it: the default port is implied. */
 const siteOf = (origin: string) => origin.replace(/:443$/, '');
 
-/** The run's caller, built the same way for every account tool. */
-function callerOf(context: ToolExecutionContext) {
+/** The run's caller, built the same way for every account tool (`browser_login` too). */
+export function callerOf(context: ToolExecutionContext) {
   context.turnId ??= crypto.randomUUID();
   const agentPageId = context.chatSource?.type === 'page' ? (context.chatSource.agentPageId ?? null) : null;
   return {
@@ -49,7 +49,7 @@ function callerOf(context: ToolExecutionContext) {
 
 export const httpRequestTools = {
   list_accounts: tool({
-    description: `List the accounts you can use with http_request (API keys, tokens, Google) and ssh_exec (SSH servers, sites shown as ssh://host:port): each account's id, name and the sites it works with. Never returns a key. Use it to find the accountId for a site the person mentioned.`,
+    description: `List the accounts you can use with http_request (API keys, tokens, Google), ssh_exec (SSH servers, sites shown as ssh://host:port) and browser_login (website logins, kind "login"): each account's id, name, kind and the sites it works with. Never returns a key or password. Use it to find the accountId for a site the person mentioned.`,
     inputSchema: z.object({}),
     execute: async (_input, { experimental_context }) => {
       const context = experimental_context as ToolExecutionContext | undefined;
@@ -64,7 +64,20 @@ export const httpRequestTools = {
         allowedDriveIds: context.mcpAllowedDriveIds ?? [],
       });
       return {
-        accounts: (listed ?? []).filter((account) => account.status === 'active').map((account) => ({ accountId: account.id, name: account.name, provider: account.providerSlug ?? undefined, sites: account.allowedOrigins.map(siteOf), ready: account.ready })),
+        accounts: (listed ?? [])
+          .filter((account) => account.status === 'active')
+          .map((account) => ({
+            accountId: account.id,
+            name: account.name,
+            provider: account.providerSlug ?? undefined,
+            // A website login is used only through browser_login; the agent learns its username, never its password.
+            kind: account.kind === 'password' ? 'login' : undefined,
+            username: account.kind === 'password' ? (account.loginName ?? undefined) : undefined,
+            // Whether the person has a saved sign-in browser_login will reuse (never the sign-in itself).
+            signedInUntil: account.kind === 'password' && account.signedInUntil !== null ? new Date(account.signedInUntil).toISOString() : undefined,
+            sites: account.allowedOrigins.map(siteOf),
+            ready: account.ready,
+          })),
       };
     },
   }),

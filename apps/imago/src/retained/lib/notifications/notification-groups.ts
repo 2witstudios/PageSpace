@@ -1,4 +1,5 @@
 import type { LegacyNotification } from '@pagespace/lib/notifications/types';
+import { agentMessageImagoPath } from '@pagespace/lib/notifications/agent-message-path';
 
 /** A notification as the store keeps it: the API's row plus its rendered copy. */
 export type StoredNotification = LegacyNotification & { title: string; message: string };
@@ -86,6 +87,10 @@ export const notificationHref = (notification: StoredNotification): string | nul
   const { metadata, pageId, driveId, drive } = notification;
   if (notification.type === 'NEW_DIRECT_MESSAGE' && typeof metadata?.conversationId === 'string') {
     return `/dm/${encodeURIComponent(metadata.conversationId)}`;
+  }
+  // SLP-2.1: an agent's own message opens its page on that conversation, at the message.
+  if (notification.type === 'AGENT_MESSAGE' && metadata) {
+    return agentMessageImagoPath(metadata);
   }
   if ((notification.type === 'MENTION' || notification.type === 'TASK_ASSIGNED') && pageId) {
     return `/p/${encodeURIComponent(pageId)}`;

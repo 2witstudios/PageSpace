@@ -21,12 +21,21 @@ export const DETACHED_IDLE_MS = 30 * 60 * 1000;
  * exited would be false, and its user's next move (reopen, file a crash
  * report) would be built on it.
  */
+/**
+ * A LOCAL terminal (M2) waiting for its owner's approval: what a pane needs to
+ * offer the Approve action (the owner's click goes to the existing approvals
+ * route under this challenge id). `null` once it is answered.
+ */
+export type ShellApproval = { challengeId: string; envId: string; expiresAt: number };
+
 export type TerminalViewer = {
   /** The viewer's credential: the re-auth tick asks every access question (org sign-in policy included) of it. */
   actor: AccessActor;
   emitOutput(data: string): void;
   emitClosed(exitCode: number): void;
   emitError(message: string): void;
+  /** A local terminal's approval state changed (M2). Optional: a headless viewer has no pane to show it in. */
+  emitApproval?(approval: ShellApproval | null): void;
 };
 
 export type TerminalSession = {
@@ -61,6 +70,8 @@ export type TerminalSession = {
    * driver/write-lock).
    */
   viewers: Map<string, TerminalViewer>;
+  /** A LOCAL terminal waiting for its owner's approval (M2); absent/null otherwise. */
+  pendingApproval?: ShellApproval | null;
   /** When the PTY last produced output — half of the hold's activity signal. */
   lastOutputAt?: number;
   /**
@@ -181,6 +192,12 @@ export function broadcastOutput(session: Pick<TerminalSession, 'viewers'>, data:
 /** Fan a PTY exit out to every attached viewer. Zero viewers -> zero emits. */
 export function broadcastClosed(session: Pick<TerminalSession, 'viewers'>, exitCode: number): void {
   for (const viewer of session.viewers.values()) viewer.emitClosed(exitCode);
+}
+
+/** Record a local terminal's approval state on the session (so a pane that attaches later sees it) and fan it out. */
+export function broadcastApproval(session: Pick<TerminalSession, 'viewers' | 'pendingApproval'>, approval: ShellApproval | null): void {
+  session.pendingApproval = approval;
+  for (const viewer of session.viewers.values()) viewer.emitApproval?.(approval);
 }
 
 export type TerminalSessionMap = {

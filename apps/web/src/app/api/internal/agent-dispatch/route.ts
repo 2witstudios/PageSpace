@@ -54,18 +54,21 @@ import { loggers } from '@pagespace/lib/logging/logger-config';
 import { loadServicePrincipal } from '@/lib/auth';
 import { messageRepository } from '@/lib/repositories/message-repository';
 import { dispatchChatTurn } from '@/lib/ai/chat-pipeline/handle-chat-turn';
+import { CHAT_BODY_TOO_LARGE_BODY, CHAT_MAX_BODY_BYTES } from '@/lib/ai/chat-pipeline/chat-body-limit';
+import { readBodyWithCap } from '@/lib/http/read-body-with-cap';
 import { AGENT_DISPATCH_DEPTH_HEADER } from '@/lib/ai/core/agent-dispatch-depth';
 import { parseVerifiedAuthentication } from '@pagespace/lib/auth/authentication-evidence';
 
 export const maxDuration = 300;
 
 /**
- * A turn's text, capped so a caller that can sign cannot make us buffer an
- * arbitrary body. Matches the chat pipeline's own 25MB ceiling rather than the
- * voice bridge's 256KB: this body carries a user message, which may legitimately
- * be large.
+ * A turn's text is capped at the chat pipeline's own limit (`chat-body-limit.ts`, also the
+ * middleware body-clone limit) rather than the voice bridge's 256KB: this body carries a user
+ * message, which may legitimately be large, and a message the public entry accepts must not be
+ * one this hop refuses. The cap is what stops a caller that can sign from making us buffer an
+ * arbitrary body.
  */
-const MAX_BODY_BYTES = 25 * 1024 * 1024;
+const bodyTooLarge = (): NextResponse => NextResponse.json(CHAT_BODY_TOO_LARGE_BODY, { status: 413 });
 
 /** One refusal for every authentication failure — see `parseSignedAgentDispatch`. */
 function refused(): NextResponse {
@@ -78,18 +81,15 @@ export async function POST(request: Request) {
   // check that runs after `text()` has already resolved does not achieve that
   // (PR review). The public entry does the same, in the same order.
   const declaredLength = Number.parseInt(request.headers.get('content-length') || '0', 10);
-  if (declaredLength > MAX_BODY_BYTES) {
-    return NextResponse.json({ error: 'Request body too large (max 25MB)' }, { status: 413 });
+  if (declaredLength > CHAT_MAX_BODY_BYTES) {
+    return bodyTooLarge();
   }
 
-  const rawBody = await request.text();
-
-  // BYTES, not UTF-16 code units: `String.length` counts units, so ~12.5MB of
-  // multibyte text passes a 25MB `.length` test while being 25MB on the wire.
-  // Kept as a second check because `content-length` is absent on a chunked
-  // request and is in any case the caller's claim about itself.
-  if (Buffer.byteLength(rawBody, 'utf8') > MAX_BODY_BYTES) {
-    return NextResponse.json({ error: 'Request body too large (max 25MB)' }, { status: 413 });
+  // Counted in BYTES as they arrive, and stopped at the cap: `content-length` is absent on a
+  // chunked request and is in any case the caller's claim about itself.
+  const rawBody = await readBodyWithCap(request, CHAT_MAX_BODY_BYTES);
+  if (rawBody === null) {
+    return bodyTooLarge();
   }
 
   const parsed = parseSignedAgentDispatch(
@@ -193,11 +193,19 @@ export async function POST(request: Request) {
       ...(payload.chatId !== null ? { chatId: payload.chatId } : {}),
       conversationId: payload.conversationId,
       messages: [
-        { id: payload.messageId, role: 'user', parts: [{ type: 'text', text: payload.text }] },
+        {
+          id: payload.messageId,
+          role: 'user',
+          parts: [{ type: 'text', text: payload.text }, ...(payload.wakeup?.dataParts ?? [])],
+        },
       ],
     },
+    // A scheduled wakeup's turn is labelled from the SIGNED payload — the only way a message gets this source.
+    ...(payload.wakeup ? { messageSource: 'wakeup' as const } : {}),
     // The page surface's strategy selection is the one that resolves a global
     // conversation from its id — the same path dispatch has always targeted.
     surface: 'page-chat',
+    // BYOK (ADR 0009): signed, so a worker keeps the key the dispatching run was on.
+    ...(payload.callerKeySource ? { callerKeySource: payload.callerKeySource } : {}),
   });
 }

@@ -351,7 +351,11 @@ export const ChatInput = forwardRef<ChatInputRef, ChatInputProps>(
         className={cn(
           'flex flex-col relative min-w-0',
           compact &&
-            'rounded-2xl border border-border/60 bg-background shadow-sm transition-shadow focus-within:border-ring/50 focus-within:shadow-md'
+            'rounded-2xl border border-border/60 bg-background shadow-sm transition-shadow focus-within:border-ring/50 focus-within:shadow-md',
+          // Imago on a phone: the card floats over the thread, raised off the warm ground by
+          // shadow alone, rounder than the ladder.
+          compact &&
+            'phone:rounded-[26px] phone:border-transparent phone:bg-card phone:shadow-[var(--phone-float)] phone:focus-within:border-ring/30 phone:focus-within:shadow-[var(--phone-float)]'
         )}
         onDragOver={handleDragOver}
         onDrop={handleDrop}

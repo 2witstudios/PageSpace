@@ -17,6 +17,9 @@ export interface ToolExecutionContext {
    */
   accessActor: AccessActor;
   conversationId?: string;
+  // The id the assistant message of THIS turn is persisted under (SLP-2.2): notify_user deep-links
+  // the notification to it. Absent outside a chat turn (no reply to open).
+  assistantMessageId?: string;
   // User's IANA timezone (e.g., "America/New_York") for timezone-aware tool operations
   timezone?: string;
   // AI attribution for activity logging
@@ -25,6 +28,12 @@ export interface ToolExecutionContext {
   // POL-8: this context belongs to a model run, whose tools are judged by the org allowlists against aiProvider/aiModel
   // — set together with them by toolModelContext() (provider-factory.ts). A model run missing either is refused.
   runsModel?: true;
+  // BYOK (ADR 0009 I6): the run is on the person's own OpenRouter key, so its tools may not read any org's drive
+  // (actor-permissions.ts). Set with the pair by toolModelContext(); absent = PageSpace's key.
+  modelKeySource?: 'managed' | 'user_key';
+  // BYOK: for a run a PERSON triggered whose gate already decided the key (a channel mention's credit hold) — no model
+  // run is the caller, so `modelKeySource` is absent. A consult it starts keeps that decision (agent-communication-tools).
+  gatedKeySource?: 'managed' | 'user_key';
   locationContext?: {
     currentPage?: {
       id: string;

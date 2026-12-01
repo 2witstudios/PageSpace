@@ -1,7 +1,9 @@
-import { convertToModelMessages, generateText, stepCountIs, hasToolCall, type ToolSet } from 'ai';
+import { convertToModelMessages, generateText, stepCountIs, type ToolSet } from 'ai';
 import { finishTool, FINISH_TOOL_NAME } from '@/lib/ai/tools/finish-tool';
+import { finishWithReply, forceReplyStep } from '@/lib/ai/core/final-reply';
 import { mergeToolSets } from '@/lib/ai/core/tool-utils';
 import { createId } from '@paralleldrive/cuid2';
+import { markManagedConversation } from '@/lib/ai/core/model-key-source';
 import { createAIProvider, isProviderError, type ProviderRequest } from '@/lib/ai/core/provider-factory';
 import { toolModelContext } from '@/lib/ai/core/tool-model-context';
 import { MODEL_ENTITLEMENT_MESSAGES, modelEntitlement } from '@/lib/ai/core/model-entitlement';
@@ -9,7 +11,8 @@ import { pageSpaceTools } from '@/lib/ai/core/ai-tools';
 import { automationRunUnreserved, automationSpend } from '@pagespace/lib/billing/spend-target';
 import { automationRefFor } from '@pagespace/lib/billing/automation-attribution';
 import { isBillingEnabled } from '@pagespace/lib/deployment-mode';
-import { filterToolsForEphemeralWorkspace, filterToolsForImageGen, filterToolsForSandboxEnablement, filterToolsForSandboxTier, SANDBOX_COMPUTE_TOOL_NAMES } from '@/lib/ai/core/tool-filtering';
+import { getAccountAuthority } from '@/lib/agent-accounts/account-authority-client';
+import { filterToolsForEphemeralWorkspace, filterToolsForImageGen, filterToolsForSandboxEnablement, filterToolsForSandboxTier, filterToolsForLoginAccounts, SANDBOX_COMPUTE_TOOL_NAMES } from '@/lib/ai/core/tool-filtering';
 import { resolveSandboxToolEligibility } from '@/lib/ai/core/sandbox-tool-eligibility';
 import { spawnSession, createConversationInSession, endSession } from '@/lib/agent-workspaces/agent-workspaces-runtime';
 import { buildTimestampSystemPrompt } from '@/lib/ai/core/timestamp-utils';
@@ -763,7 +766,14 @@ async function runExecution(
       selectedModel,
     };
 
-    const providerResult = await createAIProvider(input.createdBy, providerRequest, { driveId: input.driveId });
+    // BYOK (ADR 0009): a key may only ever be the FUNDER's. The factory decides on the creator's key only when the
+    // creator is also who the run is billed to (an org drive's run is managed regardless); a manual Run pressed by
+    // someone else stays managed.
+    const billedUserId = input.creditSpend.userId ?? input.createdBy;
+    const providerResult = await createAIProvider(input.createdBy, providerRequest, {
+      driveId: input.driveId,
+      ...(billedUserId === input.createdBy ? {} : { keySource: { source: 'managed' } as const }),
+    });
 
     if (isProviderError(providerResult)) {
       return { success: false, durationMs: Date.now() - startTime, error: `AI provider error: ${providerResult.error}` };
@@ -776,6 +786,7 @@ async function runExecution(
       provider: providerResult.provider,
       model: providerResult.modelName,
       spend: input.creditSpend.spend,
+      ownKey: providerResult.keySource === 'user_key',
     });
     if (!entitlement.allowed) {
       return { success: false, durationMs: Date.now() - startTime, error: MODEL_ENTITLEMENT_MESSAGES[entitlement.reason] };
@@ -810,6 +821,12 @@ async function runExecution(
     // Tier strips only COMPUTE tools — the chat-only session family stays
     // (sessions/chat are free on every plan).
     availableTools = filterToolsForSandboxTier(availableTools, workflowSandboxTierEligible) as ToolSet;
+    // A workflow runs unattended, and typing a website login's password needs a person's stepped-up approval
+    // (slice 4), so that is never possible here. What IS possible (slice 4c): reusing the saved sign-in of the
+    // person who started the run, when they allowed scheduled runs on this agent to reuse it. browser_login is
+    // offered only then; the authority and the plane decide again at the restore.
+    const schedulableSignIn = await (getAccountAuthority()?.hasSchedulableSavedSession({ actor: workflowActor(input, agent.driveId), agentPageId: agent.id }) ?? Promise.resolve(false)).catch(() => false);
+    availableTools = filterToolsForLoginAccounts(availableTools, schedulableSignIn) as ToolSet;
 
     // Workflows execute the same page agent used in chat, so they should also
     // inherit integration grants such as GitHub/Notion tools.
@@ -941,6 +958,9 @@ async function runExecution(
       }
       conversationId = plainConversationId;
     }
+    // BYOK (ADR 0009 I10): a run on PageSpace's key marks its conversation before the model runs (the factory ran
+    // before the conversation existed), so continuing it in chat never moves it to the person's own key.
+    if (providerResult.keySource !== 'user_key') await markManagedConversation(conversationId);
 
     // 7. Build execution context
     const agentActor = workflowActor(input, agent.driveId);
@@ -1008,11 +1028,15 @@ async function runExecution(
           toolChoice: 'auto',
           maxRetries: 3,
           experimental_context: executionContext,
-          stopWhen: [hasToolCall(FINISH_TOOL_NAME), stepCountIs(100)],
+          stopWhen: [finishWithReply(FINISH_TOOL_NAME), stepCountIs(100)],
           // Per-step cap: history is prepared once, but this loop runs many model
           // calls, so one run's oversized tool payloads would otherwise accumulate
           // for its whole duration (#2461 — see cap-step-tool-payloads.ts).
-          prepareStep: ({ messages: stepMessages }) => ({ messages: capStepToolPayloads(stepMessages) }),
+          prepareStep: ({ messages: stepMessages, steps }) => ({
+            messages: capStepToolPayloads(stepMessages),
+            // After a silent finish call, force one text-only reply step (see final-reply.ts).
+            ...forceReplyStep(steps, FINISH_TOOL_NAME),
+          }),
         })
       : await generateText({
           model: providerResult.model,
@@ -1061,6 +1085,8 @@ async function runExecution(
     // (HIST-03, #2736) — the same contract the consult route settles on.
     const usage = result.totalUsage;
     await AIMonitoring.trackUsage({
+      keySource: providerResult.keySource,
+      conversationId,
       // Counted as the consumer the run's gate bound: a manual Run's presser, else the creator (review #2817 P2-3).
       userId: input.creditSpend.userId ?? input.createdBy,
       provider: providerResult.provider,

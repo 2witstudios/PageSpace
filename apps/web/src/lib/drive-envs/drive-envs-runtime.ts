@@ -42,6 +42,7 @@ import { createDbGrantAuditStore, toDriveEnvActivityDTO, GRANT_AUDIT_LIST_LIMIT,
 import { createDbApprovalMirrorStore, toDriveEnvApprovalDTO, APPROVAL_MIRROR_LIST_LIMIT, type ApprovalMirrorStore, type DriveEnvApprovalRecord, type RememberApprovalInput } from '@pagespace/lib/services/drive-envs/approval-mirror-store';
 import type { DriveEnvApprovalDTO } from '@pagespace/lib/drive-envs/env-contract';
 import type { DriveEnvActivityDTO } from '@pagespace/lib/drive-envs/env-contract';
+import type { SessionEnvironment } from '@pagespace/lib/services/sandbox/environment-directory';
 import {
   createDriveEnv,
   ensureHomeDriveEnv,
@@ -476,6 +477,21 @@ export async function readEnvDTO(env: DriveEnvRecord): Promise<DriveEnvDTO> {
   return toDriveEnvDTO(env, localFactsFor(env, sibling ?? undefined, liveConnection(env.id), Date.now()));
 }
 
+/**
+ * What a SESSION bound to `envId` runs on, as the sandbox tools describe it —
+ * name, substrate and (local only) the machine's label. `null` when the env row
+ * is gone. A pure description: no access is decided here, because the session
+ * row's binding already was (`decideBind` at spawn).
+ */
+export async function findSessionEnvironmentFacts(envId: string): Promise<SessionEnvironment | null> {
+  const store = await getDriveEnvStore();
+  const env = await store.findById(envId);
+  if (!env) return null;
+  if (env.substrate !== 'local') return { envId: env.id, name: env.name, substrate: 'sprite', machineLabel: null };
+  const sibling = await store.findLocalByEnvId(env.id);
+  return { envId: env.id, name: env.name, substrate: 'local', machineLabel: sibling?.label ?? null };
+}
+
 export async function renameEnv(input: { envId: string; name: string }): Promise<RenameDriveEnvResult> {
   const store = await getDriveEnvStore();
   return renameDriveEnv({ envId: input.envId, name: input.name, deps: { store, now: () => new Date() } });
@@ -595,6 +611,23 @@ export async function gateLocalEnvBind(input: { envId: string; requester: Access
   const row = await store.findById(input.envId);
   if (!row) return { ok: false, refusal: 'revoked' };
   return gateLocalEnvForRequester({ row, requester: input.requester, deps: { store, resolvePayer: resolveDriveEnvPayer, liveConnection } });
+}
+
+/**
+ * May `requester` use a shell that already exists on this env — type into it,
+ * read it, close it? For a LOCAL env, the same `gateLocalEnvForRequester` a
+ * bind runs ([D-6] owner-only, revoked, the flag, the code-execution tier,
+ * server ops) MINUS liveness: whether the machine is connected decides whether
+ * a terminal can open, not who may read the history of one. Any other
+ * substrate is decided by session access alone, so it answers allowed.
+ */
+export async function localEnvShellAccess(input: { envId: string; requester: AccessActor }): Promise<{ allowed: true } | { allowed: false; refusal: string }> {
+  const store = await getDriveEnvStore();
+  const row = await store.findById(input.envId);
+  if (!row) return { allowed: false, refusal: 'revoked' };
+  if (row.substrate !== 'local') return { allowed: true };
+  const gate = await gateLocalEnvForRequester({ row, requester: input.requester, deps: { store, resolvePayer: resolveDriveEnvPayer, liveConnection: () => 'connected' } });
+  return gate.ok ? { allowed: true } : { allowed: false, refusal: gate.refusal };
 }
 
 /**

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { buildAssistantPersistencePayload } from '../persistAssistantParts';
+import { PERSISTED_TOOL_OUTPUT_MAX_CHARS } from '../persisted-tool-output';
 import type { UIMessagePart } from '../stream-channel-registry';
 
 const textPart = (text: string): UIMessagePart => ({ type: 'text', text });
@@ -67,5 +68,75 @@ describe('buildAssistantPersistencePayload', () => {
     buildAssistantPersistencePayload('msg-4', parts);
 
     expect(parts).toHaveLength(1);
+  });
+});
+
+describe('buildAssistantPersistencePayload — tool output bounds (CHAT-6)', () => {
+  const readPagePart = (output: unknown, toolCallId = 'tc-big'): UIMessagePart =>
+    ({
+      type: 'tool-read_page',
+      toolCallId,
+      toolName: 'read_page',
+      input: { pageId: 'p1' },
+      output,
+      state: 'output-available',
+    }) as UIMessagePart;
+
+  const outputOf = (part: unknown) => (part as { output: unknown }).output;
+
+  it('caps a tool output over the per-result budget in the persisted toolResults', () => {
+    const output = { success: true, pageId: 'p1', title: 'Huge', content: 'x'.repeat(PERSISTED_TOOL_OUTPUT_MAX_CHARS * 2) };
+    const payload = buildAssistantPersistencePayload('msg-cap', [readPagePart(output)]);
+
+    const persisted = payload.toolResults![0].output as Record<string, unknown>;
+    expect(JSON.stringify(persisted).length).toBeLessThanOrEqual(PERSISTED_TOOL_OUTPUT_MAX_CHARS);
+    expect(persisted.truncated).toBe(true);
+    expect(persisted.originalChars).toBe(JSON.stringify(output).length);
+    expect(persisted.pageId).toBe('p1');
+    expect(persisted.title).toBe('Huge');
+  });
+
+  it('caps the uiMessage part too, so the live emit matches what a history read returns', () => {
+    const output = { success: true, content: 'y'.repeat(PERSISTED_TOOL_OUTPUT_MAX_CHARS * 2) };
+    const payload = buildAssistantPersistencePayload('msg-emit', [readPagePart(output)]);
+
+    expect(outputOf(payload.uiMessage.parts[0])).toEqual(payload.toolResults![0].output);
+    expect(JSON.stringify(outputOf(payload.uiMessage.parts[0])).length).toBeLessThanOrEqual(PERSISTED_TOOL_OUTPUT_MAX_CHARS);
+  });
+
+  it('caps a string output', () => {
+    const payload = buildAssistantPersistencePayload('msg-str', [readPagePart('z'.repeat(PERSISTED_TOOL_OUTPUT_MAX_CHARS * 2))]);
+    const persisted = payload.toolResults![0].output as string;
+    expect(JSON.stringify(persisted).length).toBeLessThanOrEqual(PERSISTED_TOOL_OUTPUT_MAX_CHARS);
+    expect(persisted).toContain('[truncated:');
+  });
+
+  it('caps each result on its own budget', () => {
+    const big = { content: 'a'.repeat(PERSISTED_TOOL_OUTPUT_MAX_CHARS * 2) };
+    const small = { content: 'small' };
+    const payload = buildAssistantPersistencePayload('msg-each', [readPagePart(big, 'tc-1'), readPagePart(small, 'tc-2')]);
+    expect((payload.toolResults![0].output as Record<string, unknown>).truncated).toBe(true);
+    expect(payload.toolResults![1].output).toEqual(small);
+  });
+
+  it('leaves an output within budget untouched', () => {
+    const output = { success: true, content: 'fits' };
+    const payload = buildAssistantPersistencePayload('msg-fit', [readPagePart(output)]);
+    expect(payload.toolResults![0].output).toBe(output);
+  });
+
+  it('leaves media bytes intact (a visual read_page result is replayed to the model)', () => {
+    const output = {
+      success: true,
+      type: 'visual_content_delivered',
+      mimeType: 'image/jpeg',
+      imageBase64: 'A'.repeat(PERSISTED_TOOL_OUTPUT_MAX_CHARS * 2),
+    };
+    const payload = buildAssistantPersistencePayload('msg-media', [readPagePart(output)]);
+    expect(payload.toolResults![0].output).toBe(output);
+  });
+
+  it('the budget is 256KB', () => {
+    expect(PERSISTED_TOOL_OUTPUT_MAX_CHARS).toBe(256 * 1024);
   });
 });

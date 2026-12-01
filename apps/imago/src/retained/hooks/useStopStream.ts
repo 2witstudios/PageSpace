@@ -6,7 +6,6 @@ import {
 } from '@/retained/lib/ai/core/client';
 import { ABORT_SETTLE_TIMEOUT_MS } from '@/retained/lib/ai/core/stream-horizons';
 import { decideStopAction } from '@/retained/lib/ai/streams/decideStopAction';
-import { recordStopRequest } from '@/retained/lib/ai/streams/stopRequests';
 import type { ActiveStream } from '@/retained/lib/ai/streams/selectActiveStream';
 
 /**
@@ -198,12 +197,6 @@ export const useStopStream = ({
     const stoppedConversationId = stopTargetConversationId;
     if (stoppedConversationId !== null) {
       raiseStopping(stoppedConversationId);
-      // Recorded for the abort the SERVER cannot perform. `markAbortRequested` only marks rows
-      // that already exist as 'streaming', so a Stop pressed before the POST is out matches
-      // nothing and answers `not_found` — while a retry, which spends a whole DELETE round trip
-      // in that window with Stop on screen, would then go on and start the generation anyway.
-      // This is what it checks before dispatching. See stopRequests.
-      recordStopRequest(stoppedConversationId);
     }
 
     const action = decideStopAction({ activeStream, pendingSendConversationId });

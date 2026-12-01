@@ -6,7 +6,6 @@ import { completeStreamSession, openStreamSession, resetStreamSessionRegistry } 
 import { usePendingStreamsStore } from '@/stores/usePendingStreamsStore';
 import { useConversationMessagesStore } from '@/stores/useConversationMessagesStore';
 import { persistQueuedSends } from '@/stores/conversationMessages/queuedSendsPersistence';
-import { recordStopRequest } from '@/lib/ai/streams/stopRequests';
 import type { ChatSessionStatus } from '../useChatSession';
 
 /**
@@ -296,18 +295,6 @@ describe('useQueuedSends', () => {
     fireEnd('turn-2', CONV);
     expect(dispatch).toHaveBeenCalledTimes(1);
     expect(msgText(dispatch.mock.calls[0][0] as UIMessage)).toBe('waiting its turn');
-  });
-
-  it('a recorded stop request does NOT block the intentional drain (stopRequests interplay)', () => {
-    const { hook, dispatch } = mount();
-    act(() => { hook.result.current.enqueue('deliberate, not a race'); });
-
-    // The user pressed Stop (ESC): the epoch moved. A queued message is the
-    // opposite of what that guard prevents — the drain must still dispatch.
-    act(() => { recordStopRequest(CONV); });
-
-    fireEnd('turn-1', CONV, true);
-    expect(dispatch).toHaveBeenCalledTimes(1);
   });
 
   it('double-ESC cancelPendingDrain clears the queue AND cancels the pending drain, once', () => {

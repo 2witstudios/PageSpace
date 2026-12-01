@@ -114,7 +114,11 @@ suites at a database you want to keep.
   Notifications and Drive settings at the foot. Tapping another section swaps the list in place;
   tapping the selected one goes to its landing route. Every screen but a chat ends its head with Ask.
   A document's Formatting toolbar stays hidden until the editor has focus, then docks over the
-  on-screen keyboard (`visualViewport`).
+  on-screen keyboard (`visualViewport`). The phone frame has its own warm palette
+  (`src/app/theme/phone.css`): inside `[data-tier="phone"]` the shared tokens, and the retained
+  surfaces' copies of them on `.retained-ui`, take a stone ground with layers lifted by shadow
+  instead of ruled. Retained components reach the frame through the same `phone:` variant
+  (`scripts/build-retained-css.mjs`).
 - `src/ui/{files,messages,tasks}` are the sections, on `apps/web`'s routes through `src/api`'s
   client and SWR.
 - Class strings live in `*-class.ts` modules with exact-string tests, against the token-locked

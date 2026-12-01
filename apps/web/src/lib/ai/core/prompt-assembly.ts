@@ -286,6 +286,12 @@ export interface VolatileTurnContextInput {
    * wherever the user actually was when they sent this turn's message.
    */
   locationPrompt?: string;
+  /**
+   * Where this conversation's SESSION runs, when it was started in an
+   * environment (see session-environment-prompt.ts). Volatile because a local
+   * machine's connection, pause state and policy change between turns.
+   */
+  environmentPrompt?: string;
 }
 
 // ─── Volatile context assembly ────────────────────────────────────────────────
@@ -302,6 +308,7 @@ export function buildVolatileTurnContext(input: VolatileTurnContextInput): strin
 
   if (input.timestampPrompt.trim()) parts.push(input.timestampPrompt.trim());
   if (input.locationPrompt?.trim()) parts.push(input.locationPrompt.trim());
+  if (input.environmentPrompt?.trim()) parts.push(input.environmentPrompt.trim());
   if (input.mentionPrompt.trim()) parts.push(input.mentionPrompt.trim());
   if (input.commandCatalogPrompt?.trim()) parts.push(input.commandCatalogPrompt.trim());
   if (input.commandPrompt.trim()) parts.push(input.commandPrompt.trim());

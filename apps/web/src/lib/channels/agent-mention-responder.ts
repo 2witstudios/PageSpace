@@ -59,6 +59,8 @@ export interface MentionedAgent {
   hasVision: boolean;
   /** POL-8: the provider and model this agent's reply will run (its configured pair, else the default). */
   runModel: AgentRunModel;
+  /** The drive the agent page lives in (its content reaches the model): part of the BYOK key decision. */
+  driveId?: string | null;
 }
 
 export interface RecentChannelMessage {
@@ -229,6 +231,7 @@ export async function resolveMentionedAgents(content: string): Promise<Mentioned
       enabledTools: true,
       aiProvider: true,
       aiModel: true,
+      driveId: true,
     },
   });
 
@@ -250,6 +253,7 @@ export async function resolveMentionedAgents(content: string): Promise<Mentioned
       enabledTools: Array.isArray(page.enabledTools) ? page.enabledTools : null,
       hasVision: hasVisionCapability(page.aiModel || DEFAULT_MODEL),
       runModel: agentRunModel(page),
+      driveId: page.driveId ?? null,
     });
   }
 
@@ -444,6 +448,7 @@ function buildMentionerContext(
   conversationId: string,
   locationContext: ToolExecutionContext['locationContext'],
   creditSpend?: ToolExecutionContext['creditSpend'],
+  gatedKeySource?: ToolExecutionContext['gatedKeySource'],
 ): ToolExecutionContext {
   return {
     userId: params.sender.userId,
@@ -453,6 +458,8 @@ function buildMentionerContext(
     requestOrigin: 'user',
     agentCallDepth: 0,
     ...(creditSpend ? { creditSpend } : {}),
+    // BYOK (ADR 0009): the key the reply's gate decided (and judged its command pages for); ask_agent keeps it.
+    ...(gatedKeySource ? { gatedKeySource } : {}),
   } as ToolExecutionContext;
 }
 
@@ -749,14 +756,9 @@ export async function triggerMentionedAgentResponses(
     for (const agent of eligibleAgents) {
       try {
         const mentionConversationId = mentionConversationIdFor(params.channelId, agent.id);
-        // POL-8: a command's pages reach this agent's model only when their org allows the model its reply runs.
-        const agentCommands = await commandsForModel(commandPlans, toolModelContext(agent.runModel));
-        const commandContext = agentCommands.prompt;
-        const commandExecution = isSoloHelpMention
+        let commandExecution: CommandExecutionData[] | undefined = isSoloHelpMention
           ? [{ label: 'help', status: 'used' as const }]
-          : agentCommands.plans.length > 0
-            ? agentCommands.plans.map(commandExecutionDataFromPlan)
-            : undefined;
+          : undefined;
 
         let replyContent: string;
         if (isSoloHelpMention) {
@@ -764,7 +766,13 @@ export async function triggerMentionedAgentResponses(
         } else {
           // SPEND-6: the reply spends the channel's drive wallet or is skipped — never the
           // sender's credits — gated before the model call and settled on that wallet.
-          const hold = await acquireMentionCreditHold({ userId: params.sender.userId, driveId: params.driveId });
+          // BYOK (ADR 0009): on the sender's own OpenRouter key (a drive the sender owns, no org) the reply
+          // reserves nothing.
+          const hold = await acquireMentionCreditHold({
+            userId: params.sender.userId,
+            driveId: params.driveId,
+            keyScope: { provider: agent.runModel.provider, agentId: agent.id, agentDriveId: agent.driveId ?? null, conversationId: mentionConversationId },
+          });
           if (!hold.allowed) {
             channelMentionLogger.warn('Mentioned agent skipped (credit gate denied)', {
               channelId: params.channelId,
@@ -775,6 +783,11 @@ export async function triggerMentionedAgentResponses(
           }
           let rawAskResult: unknown;
           try {
+            // POL-8: a command's pages reach this agent's model only when their org allows the model its reply runs —
+            // and, on the sender's own key, never from an org's drive (ADR 0009 I6). Judged once the gate decided the key.
+            const agentCommands = await commandsForModel(commandPlans, toolModelContext({ ...agent.runModel, keySource: hold.keySource }));
+            const commandContext = agentCommands.prompt;
+            if (agentCommands.plans.length > 0) commandExecution = agentCommands.plans.map(commandExecutionDataFromPlan);
             rawAskResult = await askAgentExecute(
               {
                 agentPath: `/${agent.title}`,
@@ -794,7 +807,7 @@ export async function triggerMentionedAgentResponses(
               {
                 toolCallId: `channel-mention-ask-${params.sourceMessageId}-${agent.id}`,
                 messages: [],
-                experimental_context: buildMentionerContext(params, mentionConversationId, locationContext, hold.creditSpend),
+                experimental_context: buildMentionerContext(params, mentionConversationId, locationContext, hold.creditSpend, hold.keySource),
               }
             );
           } finally {

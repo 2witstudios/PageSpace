@@ -722,7 +722,7 @@ function ChannelView({ page, floatingWebhooks = true }: ChannelViewProps) {
             <CommandExecutionIndicator key={index} data={execution} />
           ))}
           {m.content && (
-            <div className="prose prose-sm dark:prose-invert max-w-none">
+            <div className="max-w-none">
               <RichText
                 content={isAi ? m.content : addHardLineBreaks(m.content)}
                 isStreaming={false}
@@ -949,7 +949,7 @@ function ChannelView({ page, floatingWebhooks = true }: ChannelViewProps) {
                                       <CommandExecutionIndicator key={index} data={execution} />
                                     ))}
                                     {m.content && (
-                                      <div className="prose prose-sm dark:prose-invert max-w-none break-words [overflow-wrap:anywhere] min-w-0">
+                                      <div className="max-w-none break-words [overflow-wrap:anywhere] min-w-0">
                                         <RichText
                                           content={isAi ? m.content : addHardLineBreaks(m.content)}
                                           isStreaming={false}

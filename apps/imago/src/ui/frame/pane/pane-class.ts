@@ -15,7 +15,7 @@ export const paneClass = (width: string): string =>
  * phone it is the 52px phone head, like the Files and page heads.
  */
 export const paneHeaderClass =
-  'flex h-pane-header flex-none items-center gap-1 border-b border-hairline pr-2 pl-4 text-sm phone:h-phone-head phone:pr-1 phone:pl-4 phone:text-base';
+  'flex h-pane-header flex-none items-center gap-1 border-b border-hairline pr-2 pl-4 text-sm phone:h-phone-head phone:border-b-0 phone:pr-1 phone:pl-4 phone:text-base';
 
 /** The small head over a section's list in the phone drawer: the list's name and its primary action. */
 export const paneHeaderDrawerClass = 'flex h-pane-header flex-none items-center gap-1 pr-2 pl-4 text-sm';

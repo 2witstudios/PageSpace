@@ -273,3 +273,54 @@ describe('killShellById', () => {
     expect(result).toMatchObject({ panes: { paneCount: 2, nodeId: 'n-shell' } });
   });
 });
+
+describe('killShellById — a live terminal on the owner\'s computer', () => {
+  const realtimeAnswer = (body: unknown) =>
+    vi.fn(async () => {
+      order.push('close');
+      return new Response(JSON.stringify(body), { status: 200 });
+    });
+
+  beforeEach(() => {
+    vi.stubEnv('INTERNAL_REALTIME_URL', 'http://realtime.test');
+    vi.stubEnv('REALTIME_BROADCAST_SECRET', 'test-secret-that-is-long-enough-for-hmac-signing');
+  });
+
+  it('given a shell, should ask realtime to end its live local session before anything else', async () => {
+    const fetchFn = realtimeAnswer({ success: true, closed: true });
+    vi.stubGlobal('fetch', fetchFn);
+
+    const result = await killShellById({ shellId: SHELL, actor: credentialActor(ACTOR, null) });
+    const [url, init] = fetchFn.mock.calls[0] as unknown as [string, RequestInit];
+
+    expect({
+      ok: result.ok,
+      url,
+      body: init.body,
+      signed: typeof (init.headers as Record<string, string>)['X-Broadcast-Signature'],
+      first: order[0],
+    }).toEqual({
+      ok: true,
+      url: 'http://realtime.test/api/shell-close',
+      body: JSON.stringify({ shellId: SHELL }),
+      signed: 'string',
+      first: 'close',
+    });
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  it('given realtime unreachable, should still kill the shell', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('ECONNREFUSED'); }));
+
+    const result = await killShellById({ shellId: SHELL, actor: credentialActor(ACTOR, null) });
+
+    expect({ ok: result.ok, removed: order.includes('remove'), killed: order.includes('killSession') }).toEqual({
+      ok: true,
+      removed: true,
+      killed: true,
+    });
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+});

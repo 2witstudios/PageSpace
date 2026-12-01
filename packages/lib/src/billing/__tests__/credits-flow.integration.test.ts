@@ -68,7 +68,7 @@ const H = vi.hoisted(() => {
   const subscriptions = cols('subscriptions', ['id', 'userId', 'status', 'gifted', 'stripePriceId']);
   const aiUsageLogs = cols('aiUsageLogs', [
     'id', 'userId', 'cost', 'timestamp', 'success', 'provider', 'source', 'walletId', 'automationRef',
-    'metadata', 'reconcileStatus', 'reconcileAttempts', 'reconciledAt', 'unattributedAt',
+    'metadata', 'reconcileStatus', 'reconcileAttempts', 'reconciledAt', 'unattributedAt', 'keySource',
   ]);
 
   // ── operators ───────────────────────────────────────────────────────────────
@@ -1205,10 +1205,13 @@ describe('credits flow — crash recovery (backfill reconcile)', () => {
     });
 
     // (b) orphan usage row: consume never ran at all (no ledger entry).
-    store.aiUsageLogs.push({ id: 'log_orphan', userId: 'u1', walletId: rootWalletId('u1'), cost: 1, timestamp: PAST(), success: true }); // 150¢
+    store.aiUsageLogs.push({ keySource: 'managed', id: 'log_orphan', userId: 'u1', walletId: rootWalletId('u1'), cost: 1, timestamp: PAST(), success: true }); // 150¢
 
     // (c) errored-but-billable row: success:false but tokens were spent (cost > 0).
-    store.aiUsageLogs.push({ id: 'log_failed', userId: 'u1', walletId: rootWalletId('u1'), cost: 0.5, timestamp: PAST(), success: false }); // 75¢
+    store.aiUsageLogs.push({ keySource: 'managed', id: 'log_failed', userId: 'u1', walletId: rootWalletId('u1'), cost: 0.5, timestamp: PAST(), success: false }); // 75¢
+
+    // (d) BYOK (ADR 0009): a call on the person's own OpenRouter key was never owed: never swept.
+    store.aiUsageLogs.push({ keySource: 'user_key', id: 'log_own_key', userId: 'u1', walletId: rootWalletId('u1'), cost: 2, timestamp: PAST(), success: true });
 
     const result = await backfillCredits();
 
@@ -1241,7 +1244,7 @@ describe('credits flow — crash recovery (backfill reconcile)', () => {
     // 205 orphans > BATCH(200): the cron must loop a second pass to clear the tail.
     const N = 205;
     for (let i = 0; i < N; i++) {
-      store.aiUsageLogs.push({ id: `orphan_${i}`, userId: 'u1', walletId: rootWalletId('u1'), cost: 0.01, timestamp: PAST(), success: true });
+      store.aiUsageLogs.push({ keySource: 'managed', id: `orphan_${i}`, userId: 'u1', walletId: rootWalletId('u1'), cost: 0.01, timestamp: PAST(), success: true });
     }
 
     const result = await backfillCredits();
@@ -1265,7 +1268,7 @@ describe('credits flow — crash recovery (backfill reconcile)', () => {
       monthlyPeriodStart: new Date(PERIOD_START * 1000), monthlyPeriodEnd: new Date(PERIOD_END * 1000),
       updatedAt: new Date(),
     });
-    store.aiUsageLogs.push({
+    store.aiUsageLogs.push({ keySource: 'managed',
       id: 'log_terminal_orphan', userId: 'u1', walletId: rootWalletId('u1'), cost: 1, timestamp: PAST(), success: true, source: 'terminal',
     });
 
@@ -1543,7 +1546,7 @@ describe('credits flow — async cost reconcile (/generation drift correction)',
   }
 
   function seedPendingUsage(id: string, userId: string, costDollars: number, generationIds: string[] | null, attempts = 0) {
-    store.aiUsageLogs.push({
+    store.aiUsageLogs.push({ keySource: 'managed',
       id,
       userId,
       cost: costDollars,

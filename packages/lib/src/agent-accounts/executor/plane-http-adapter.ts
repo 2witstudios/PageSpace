@@ -32,6 +32,7 @@ import type { TenantId } from '@pagespace/db/schema/agent-accounts';
 import type { OwnerConsent, PlaneBindings, PlaneConsenters, PlaneScope, SecretRef, StoreAdapter } from '../store/store-adapter';
 import type { UsageLedger } from '../store/usage-ledger-repository';
 import type { PolicyVersion } from '@pagespace/db/schema/agent-accounts';
+import type { ModelKeyCleanupRepository } from '../model-key-cleanup-repository';
 import type { TenantProvisioner } from '../store/infisical-tenant-provisioner-client';
 import type { AgentPageId, ConversationId, RunId, SessionId, UserId } from '../grant';
 import type { HttpRequestExecutor } from './http-request-executor';
@@ -47,9 +48,17 @@ import type { SshClient } from './ssh-client';
 import { generateSshKeyPair } from './ssh-client';
 import type { SshCommandExecutor } from './ssh-command-executor';
 import { sshTargetOf } from '../ssh/ssh-command';
+import type { InferenceExecutor, InferenceStarted } from './inference-executor';
+import { INFERENCE_UPSTREAM_HEADER, INFERENCE_UPSTREAM_STATUS_HEADER, planeInferenceStreamBody } from './plane-wire';
 import { planeSshEnrollBody, planeSshExecBody, planeSshHostKeyBody, type PlaneSshEnrollResult, type PlaneSshHostKeyResult } from './plane-wire';
+import { planeBrowserFillBody, planeCaptureKeyBody, planeSessionPutBody } from './plane-wire';
+import type { BrowserFillExecutor } from './browser-fill-executor';
+import type { BrowserSessionExecutor } from './browser-session-executor';
+import { redactKnownValues } from '../redact-known-values';
 
 const MAX_BODY_BYTES = 1_500_000;
+/** A model call's body (≤ 8 MiB of text) JSON-escaped inside the signed envelope. */
+const MAX_INFERENCE_BODY_BYTES = 20 * 1024 * 1024;
 /** The liveness probe the image HEALTHCHECK and Fly's `[checks.health]` call. */
 export const PLANE_HEALTH_PATH = '/health';
 
@@ -59,22 +68,28 @@ export type PlaneRequestHandlerDeps = {
   readonly usage: Pick<UsageLedger, 'window'>;
   /** Code exchange at enrollment: the pinned endpoints, the plane's OAuth clients and its pinned HTTPS client. */
   readonly oauth: { readonly endpoints: OAuthEndpointRegistry; readonly clientFor: (providerSlug: string) => OAuthClientCredentials | null; readonly network: PinnedHttpsClient } | null;
-  readonly provisioner: Pick<TenantProvisioner, 'ensureTenant' | 'identityOf'>;
+  readonly provisioner: Pick<TenantProvisioner, 'ensureTenant' | 'identityOf' | 'lookupIdentity'>;
+  /** Model-key cleanup refs (ADR 0009), for fenced first writes; a fenced write with none wired is refused. */
+  readonly modelKeyCleanup?: Pick<ModelKeyCleanupRepository, 'admitsWrite'>;
   readonly executor: HttpRequestExecutor;
   /** SSH accounts (slice 5): the transport for host-key probes and the command executor; null = SSH is off. */
   readonly ssh: { readonly client: Pick<SshClient, 'hostKey'>; readonly executor: SshCommandExecutor } | null;
+  /** A person's own model key (ADR 0009): the streamed model-call executor; null = inference is off. */
+  readonly inference: InferenceExecutor | null;
+  /** Website logins (slice 4): seals a `password` account to one browser worker; null = logins are off. */
+  readonly browser: { readonly executor: BrowserFillExecutor; readonly sessions?: BrowserSessionExecutor } | null;
   readonly hmac: (key: string, text: string) => string;
   readonly sha256: (bytes: Uint8Array) => string;
   readonly now: () => number;
 };
 
-function readBody(req: IncomingMessage): Promise<Uint8Array | null> {
+function readBody(req: IncomingMessage, maxBytes: number): Promise<Uint8Array | null> {
   return new Promise((resolve) => {
     const chunks: Buffer[] = [];
     let size = 0;
     req.on('data', (chunk: Buffer) => {
       size += chunk.byteLength;
-      if (size > MAX_BODY_BYTES) {
+      if (size > maxBytes) {
         resolve(null);
         req.destroy();
         return;
@@ -92,6 +107,53 @@ function send(res: ServerResponse, status: number, body: unknown): void {
   res.end(text);
 }
 
+/**
+ * Stream an upstream answer back to the web process: the scrubbed bytes, OpenRouter's status beside them,
+ * and only a content type the executor released. When the web process goes away the upstream call stops.
+ */
+async function pipeInference(req: IncomingMessage, res: ServerResponse, started: InferenceStarted): Promise<void> {
+  res.writeHead(200, {
+    'content-type': started.contentType,
+    'cache-control': 'no-store',
+    [INFERENCE_UPSTREAM_HEADER]: 'upstream',
+    [INFERENCE_UPSTREAM_STATUS_HEADER]: String(started.status),
+  });
+  let open = true;
+  res.on('close', () => {
+    open = false;
+    started.cancel();
+  });
+  req.on('aborted', () => started.cancel());
+  try {
+    for await (const chunk of started.body) {
+      if (!open) break;
+      if (!res.write(chunk)) await new Promise<void>((resume) => res.once('drain', resume));
+    }
+  } catch {
+    started.cancel();
+  }
+  if (open) res.end();
+  await started.finished;
+}
+
+/**
+ * One line on stderr per refused or failed change (fly logs). Fields are codes and ids only: never material, never a
+ * request body. A database error adds its class, SQLSTATE and server message ("permission denied for table …"), which
+ * names the failed object, with any value the caller passes in `knownValues` redacted.
+ */
+function logPlane(event: string, fields: Readonly<Record<string, string | number | null>>): void {
+  process.stderr.write(`credential-plane: ${JSON.stringify({ event, ...fields })}\n`);
+}
+
+/** A Postgres server error (it carries a five-character SQLSTATE) is described in full; anything else by class only. */
+function describeFailure(error: unknown, knownValues: readonly string[]): Record<string, string> {
+  const name = error instanceof Error ? error.name : 'unknown';
+  const code = typeof error === 'object' && error !== null ? (error as { code?: unknown }).code : undefined;
+  if (typeof code !== 'string') return { error: name };
+  if (!/^[0-9A-Z]{5}$/.test(code) || !(error instanceof Error)) return { error: name, code };
+  return { error: name, code, message: redactKnownValues({ text: error.message.slice(0, 200), knownValues }).text };
+}
+
 function parseJson(bytes: Uint8Array): unknown {
   try {
     return JSON.parse(new TextDecoder().decode(bytes));
@@ -106,7 +168,7 @@ export function createPlaneRequestHandler(deps: PlaneRequestHandlerDeps): (req: 
     // Liveness for the platform's probe: unauthenticated, GET-only, and it says nothing beyond "up".
     if (req.method === 'GET' && path === PLANE_HEALTH_PATH) return send(res, 200, { ok: true });
     if (req.method !== 'POST'|| !Object.values(PLANE_ROUTES).includes(path as never)) return send(res, 404, { error: 'not_found' });
-    const body = await readBody(req);
+    const body = await readBody(req, path === PLANE_ROUTES.inferenceStream ? MAX_INFERENCE_BODY_BYTES : MAX_BODY_BYTES);
     if (body === null) return send(res, 413, { error: 'too_large' });
     const header = req.headers[PLANE_SIGNATURE_HEADER];
     const signature = decidePlaneRequestSignature({ header: typeof header === 'string' ? header : null, method: 'POST', path, body, secret: deps.secret, now: deps.now(), hmac: deps.hmac, sha256: deps.sha256 });
@@ -116,9 +178,27 @@ export function createPlaneRequestHandler(deps: PlaneRequestHandlerDeps): (req: 
     if (path === PLANE_ROUTES.put) {
       const parsed = planePutBody.safeParse(json);
       if (!parsed.success) return send(res, 400, { error: 'malformed' });
-      const { ref, material, bindings, scope, consenters } = parsed.data;
+      const { ref, material, bindings, scope, consenters, fence } = parsed.data;
       const tenant = await deps.provisioner.ensureTenant(ref.tenantId as TenantId);
-      if (tenant === null) return send(res, 503, { ok: false, reason: 'store_unavailable' });
+      if (tenant === null) {
+        logPlane('put_refused', { accountId: ref.accountId, kind: ref.kind, reason: 'tenant_unavailable' });
+        return send(res, 503, { ok: false, reason: 'store_unavailable' });
+      }
+      // A fenced write (a model key's, ADR 0009) is admitted only while its cleanup ref is open; with no ref store wired,
+      // it is refused rather than written unfenced. A check that fails is logged with its database error (a missing
+      // grant reads "permission denied for table model_key_cleanup_refs") and refuses the write as store_unavailable.
+      const modelKeyCleanup = deps.modelKeyCleanup;
+      const secretValues = Object.values(material.material).filter((value): value is string => typeof value === 'string' && value.length > 0);
+      const admitFirstWrite =
+        fence === undefined
+          ? undefined
+          : modelKeyCleanup === undefined
+            ? async () => false
+            : () =>
+                modelKeyCleanup.admitsWrite(ref.accountId).catch((error: unknown) => {
+                  logPlane('fence_check_failed', { accountId: ref.accountId, ...describeFailure(error, secretValues) });
+                  throw error;
+                });
       const result = await deps.store.put({
         ref: ref as SecretRef,
         material,
@@ -127,7 +207,9 @@ export function createPlaneRequestHandler(deps: PlaneRequestHandlerDeps): (req: 
         scope: scope as unknown as PlaneScope,
         consenters: consenters as PlaneConsenters,
         identity: { tenantId: ref.tenantId as TenantId, identityId: tenant.identityId, channel: 'ingress', blastRadius: 'tenant' },
+        ...(admitFirstWrite === undefined ? {} : { admitFirstWrite }),
       });
+      if (!result.ok) logPlane('put_refused', { accountId: ref.accountId, kind: ref.kind, reason: result.reason });
       return send(res, 200, result);
     }
 
@@ -138,6 +220,7 @@ export function createPlaneRequestHandler(deps: PlaneRequestHandlerDeps): (req: 
       const tenant = await deps.provisioner.identityOf(ref.tenantId as TenantId);
       if (tenant === null) return send(res, 200, { ok: false, reason: 'not_found' });
       const result = await deps.store.revoke({ ref: ref as SecretRef, reason: 'owner_revoked', identity: { tenantId: ref.tenantId as TenantId, identityId: tenant.identityId, channel: 'manage', blastRadius: 'tenant' } });
+      if (!result.ok) logPlane('revoke_refused', { accountId: ref.accountId, kind: ref.kind, reason: result.reason });
       return send(res, 200, result);
     }
 
@@ -145,10 +228,16 @@ export function createPlaneRequestHandler(deps: PlaneRequestHandlerDeps): (req: 
       const parsed = planeDeleteBody.safeParse(json);
       if (!parsed.success) return send(res, 400, { error: 'malformed' });
       const { ref } = parsed.data;
-      const tenant = await deps.provisioner.identityOf(ref.tenantId as TenantId);
+      const tenant = await deps.provisioner.lookupIdentity(ref.tenantId as TenantId);
+      // A lookup that failed is not "no tenant": the caller keeps whatever references the material and retries.
+      if (tenant === 'unavailable') {
+        logPlane('delete_refused', { accountId: ref.accountId, kind: ref.kind, reason: 'tenant_unavailable' });
+        return send(res, 200, { ok: false, reason: 'store_unavailable' });
+      }
       // No tenant project was ever created: nothing of this account can be in the vault.
-      if (tenant === null) return send(res, 200, { ok: true, removed: true, upstream: 'not_attempted' });
+      if (tenant === 'absent') return send(res, 200, { ok: true, removed: true, upstream: 'not_attempted' });
       const result = await deps.store.delete({ ref: ref as SecretRef, upstream: 'not_attempted', identity: { tenantId: ref.tenantId as TenantId, identityId: tenant.identityId, channel: 'manage', blastRadius: 'tenant' } });
+      if (!result.ok && result.reason !== 'not_found') logPlane('delete_refused', { accountId: ref.accountId, kind: ref.kind, reason: result.reason });
       return send(res, 200, result.ok || result.reason === 'not_found' ? { ok: true, removed: true, upstream: 'not_attempted' } : result);
     }
 
@@ -213,7 +302,8 @@ export function createPlaneRequestHandler(deps: PlaneRequestHandlerDeps): (req: 
         consenters: consenters as PlaneConsenters,
         identity: { tenantId: ref.tenantId as TenantId, identityId: tenant.identityId, channel: 'ingress', blastRadius: 'tenant' },
       });
-      return send(res, 200, (put.ok ? { ok: true, version: put.version, email: planned.email, scopes: planned.material.scopes } : { ok: false, reason: put.reason }) satisfies PlaneOAuthExchangeResult);
+      // No admit hook is passed, so this write is never `fenced` (only a model key's first write is).
+      return send(res, 200, (put.ok ? { ok: true, version: put.version, email: planned.email, scopes: planned.material.scopes } : { ok: false, reason: put.reason as Exclude<typeof put.reason, 'fenced'> }) satisfies PlaneOAuthExchangeResult);
     }
 
     if (path === PLANE_ROUTES.sshHostKey) {
@@ -244,7 +334,8 @@ export function createPlaneRequestHandler(deps: PlaneRequestHandlerDeps): (req: 
         consenters: consenters as PlaneConsenters,
         identity: { tenantId: ref.tenantId as TenantId, identityId: tenant.identityId, channel: 'ingress', blastRadius: 'tenant' },
       });
-      return send(res, 200, (put.ok ? { ok: true, version: put.version, publicKey: pair.publicKey } : { ok: false, reason: put.reason }) satisfies PlaneSshEnrollResult);
+      // No admit hook is passed, so this write is never `fenced` (only a model key's first write is).
+      return send(res, 200, (put.ok ? { ok: true, version: put.version, publicKey: pair.publicKey } : { ok: false, reason: put.reason as Exclude<typeof put.reason, 'fenced'> }) satisfies PlaneSshEnrollResult);
     }
 
     if (path === PLANE_ROUTES.sshExec) {
@@ -257,6 +348,93 @@ export function createPlaneRequestHandler(deps: PlaneRequestHandlerDeps): (req: 
         signature: grantSignature,
         command,
         stdin,
+        run: {
+          human: { userId: run.human.userId as UserId, sessionId: run.human.sessionId as SessionId | null },
+          agentPageId: run.agentPageId as AgentPageId | null,
+          conversationId: run.conversationId as ConversationId,
+          runId: run.runId as RunId,
+        },
+      });
+      return send(res, 200, result);
+    }
+
+    if (path === PLANE_ROUTES.inferenceStream) {
+      const parsed = planeInferenceStreamBody.safeParse(json);
+      if (!parsed.success) return send(res, 400, { error: 'malformed' });
+      if (deps.inference === null) return send(res, 404, { error: 'not_found' });
+      const { grant, signature: grantSignature, body: modelBody, run } = parsed.data;
+      // Installed BEFORE waiting for the upstream's headers: a web process that goes away meanwhile stops the
+      // call (nothing is sent, or the exchange is cut) instead of leaving it to run to its ten-minute limit.
+      const gone = new AbortController();
+      const stop = () => gone.abort();
+      res.on('close', stop);
+      req.on('aborted', stop);
+      const result = await deps.inference.execute({
+        signal: gone.signal,
+        call: parsed.data.call,
+        grant,
+        signature: grantSignature,
+        body: modelBody,
+        run: {
+          human: { userId: run.human.userId as UserId, sessionId: run.human.sessionId as SessionId | null },
+          agentPageId: null,
+          conversationId: run.conversationId as ConversationId,
+          runId: run.runId as RunId,
+        },
+      });
+      if (!result.ok) return send(res, 200, result);
+      if (gone.signal.aborted || res.destroyed) {
+        // The caller left while the upstream was answering: nobody will read it.
+        result.cancel();
+        await result.finished;
+        return;
+      }
+      return pipeInference(req, res, result);
+    }
+
+    if (path === PLANE_ROUTES.browserFill) {
+      const parsed = planeBrowserFillBody.safeParse(json);
+      if (!parsed.success) return send(res, 400, { error: 'malformed' });
+      if (deps.browser === null) return send(res, 404, { error: 'not_found' });
+      const { grant, signature: grantSignature, origin, sealTo, run } = parsed.data;
+      const result = await deps.browser.executor.execute({
+        grant,
+        signature: grantSignature,
+        origin,
+        sealTo,
+        run: {
+          human: { userId: run.human.userId as UserId, sessionId: run.human.sessionId as SessionId | null },
+          agentPageId: run.agentPageId as AgentPageId | null,
+          conversationId: run.conversationId as ConversationId,
+          runId: run.runId as RunId,
+        },
+      });
+      return send(res, 200, result);
+    }
+
+    if (path === PLANE_ROUTES.captureKey || path === PLANE_ROUTES.sessionPut || path === PLANE_ROUTES.browserRestore) {
+      const sessions = deps.browser?.sessions;
+      if (sessions === undefined) return send(res, 404, { error: 'not_found' });
+      if (path === PLANE_ROUTES.captureKey) {
+        if (!planeCaptureKeyBody.safeParse(json).success) return send(res, 400, { error: 'malformed' });
+        return send(res, 200, { ok: true, key: sessions.captureKey() });
+      }
+      if (path === PLANE_ROUTES.sessionPut) {
+        const parsed = planeSessionPutBody.safeParse(json);
+        if (!parsed.success) return send(res, 400, { error: 'malformed' });
+        const { ref, sealed, notAfter, bindings, scope, consenters } = parsed.data;
+        const result = await sessions.ingest({ ref: ref as SecretRef & { kind: 'session' }, sealed, notAfter, bindings: bindings as unknown as PlaneBindings, scope: scope as unknown as PlaneScope, consenters: consenters as PlaneConsenters });
+        return send(res, 200, result);
+      }
+      // A restore's body is a fill's: a signed browser-worker grant, the site, the worker's one-time key and the run.
+      const parsed = planeBrowserFillBody.safeParse(json);
+      if (!parsed.success) return send(res, 400, { error: 'malformed' });
+      const { grant, signature: grantSignature, origin, sealTo, run } = parsed.data;
+      const result = await sessions.restore({
+        grant,
+        signature: grantSignature,
+        origin,
+        sealTo,
         run: {
           human: { userId: run.human.userId as UserId, sessionId: run.human.sessionId as SessionId | null },
           agentPageId: run.agentPageId as AgentPageId | null,

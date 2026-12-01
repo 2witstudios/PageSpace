@@ -156,6 +156,7 @@ const createPageFixture = (overrides: Partial<{
   pageTreeScope: 'children' as const,
   toolExposureMode: 'upfront' as const,
   userScopedAccess: false,
+  dreamEnabled: false,
   sandboxEnabled: false,
   defaultEnvId: null,
   siteMode: false,

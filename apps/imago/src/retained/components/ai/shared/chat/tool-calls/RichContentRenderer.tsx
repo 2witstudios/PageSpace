@@ -34,7 +34,7 @@ interface RichContentRendererProps {
 
 /** Shared prose styles for rendered content */
 const PROSE_STYLES = cn(
-  "p-4 text-gray-900 dark:text-gray-100 prose prose-sm max-w-none",
+  "p-4 text-gray-900 dark:text-gray-100 max-w-none",
   // Typography styles for rendered content
   "[&_h1]:text-xl [&_h1]:font-bold [&_h1]:mb-3 [&_h1]:mt-0",
   "[&_h2]:text-lg [&_h2]:font-semibold [&_h2]:mb-2 [&_h2]:mt-4",

@@ -15,7 +15,7 @@ import http from 'http';
  * exposed over HTTP (not in-process state) so the Playwright worker — a different
  * process from this server — can read it:
  *   GET  /__health  → { ok: true }
- *   GET  /__calls   → { count, requests: [{ model, stream, messages }] }
+ *   GET  /__calls   → { count, requests: [{ model, stream, messageCount, tools }] }
  *   POST /__reset   → zeroes the recorder, releases open streams, restores stream config
  *
  * Streaming pacing is controllable, so a spec can assert against a live window instead of a
@@ -70,6 +70,8 @@ interface RecordedRequest {
   model: string | undefined;
   stream: boolean;
   messageCount: number;
+  /** The names of the tools the request offered the model: what a route allowed this run to call. */
+  tools: string[];
 }
 
 /** A chat-completions stream the mock is still writing to (slow-paced or held). */
@@ -323,7 +325,7 @@ export function createMockOpenRouter() {
 
     if (method === 'POST' && url.includes('/chat/completions')) {
       const raw = await readBody(req);
-      let body: { model?: string; stream?: boolean; messages?: unknown[] } = {};
+      let body: { model?: string; stream?: boolean; messages?: unknown[]; tools?: { function?: { name?: string } }[] } = {};
       try {
         body = JSON.parse(raw) as typeof body;
       } catch {
@@ -334,6 +336,9 @@ export function createMockOpenRouter() {
         model: body.model,
         stream,
         messageCount: Array.isArray(body.messages) ? body.messages.length : 0,
+        tools: Array.isArray(body.tools)
+          ? body.tools.flatMap((tool) => (typeof tool?.function?.name === 'string' ? [tool.function.name] : []))
+          : [],
       });
 
       const id = 'gen-e2e-stub';
@@ -360,6 +365,28 @@ export function createMockOpenRouter() {
         res.write(`data: ${JSON.stringify(finalChunkOf(id, model))}\n\n`);
         res.write('data: [DONE]\n\n');
         return res.end();
+      }
+
+      // A scripted tool call answers a non-streaming request too (generateText callers: the consult route).
+      if (nextTool) {
+        const selected = nextTool; nextTool = null;
+        return writeJson(res, 200, {
+          id,
+          provider: 'e2e',
+          model,
+          object: 'chat.completion',
+          created: 0,
+          choices: [{
+            index: 0,
+            message: {
+              role: 'assistant',
+              content: null,
+              tool_calls: [{ id: 'e2e-tool-call', type: 'function', function: { name: selected.name, arguments: JSON.stringify(selected.arguments) } }],
+            },
+            finish_reason: 'tool_calls',
+          }],
+          usage: completionUsage,
+        });
       }
 
       return writeJson(res, 200, {

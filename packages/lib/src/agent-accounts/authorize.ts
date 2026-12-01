@@ -59,10 +59,13 @@ import { canonicalizeRequest } from './canonicalize-request';
 import { digestRequest } from './digest-request';
 import { renderApprovalSubject } from './render-approval-subject';
 import { decideApproval } from './decide-approval';
+import { canonicalizeInferenceRequest, isModelKeyAccount, type InferenceCall } from './inference/model-key';
 import { decideDestination, type DestinationVerdict } from './decide-destination';
 import { planeBindingsFor } from './plane-bindings-for';
 import { digestBindings } from './store/digest-bindings';
 import { canonicalizeSshCommand } from './ssh/ssh-command';
+import { canonicalizeBrowserLogin } from './password/browser-login';
+import { canonicalizeSessionRestore } from './password/session-policy';
 
 const GRANT_MAX_TTL_MS: GrantLimits['maxTtlMs'] = 900_000;
 
@@ -162,6 +165,12 @@ export function pagePermissionSuffices(account: Pick<AgentAccountRecord, 'ownerK
 /** The kinds each request shape may use: HTTP presents keys and tokens; an SSH command presents an SSH key. */
 const HTTP_KINDS: readonly AgentAccountRecord['kind'][] = ['api_key', 'bearer', 'oauth2'];
 const SSH_KINDS: readonly AgentAccountRecord['kind'][] = ['ssh_key'];
+const INFERENCE_KINDS: readonly AgentAccountRecord['kind'][] = ['api_key'];
+/** A website login is typed by the browser worker; nothing else presents a `password` account. */
+const LOGIN_KINDS: readonly AgentAccountRecord['kind'][] = ['password'];
+/** A saved sign-in is restored by the browser worker; nothing else presents a `session` account through this path. */
+const SESSION_KINDS: readonly AgentAccountRecord['kind'][] = ['session'];
+
 
 /** Steps 1–2: entitlement (one `account_unavailable` for every failure of it), then kind and provisioning. */
 function entitle(input: Pick<AuthorizeInput, 'caller' | 'account' | 'facts'>, kinds: readonly AgentAccountRecord['kind'][]): AuthorizeRefusal | null {
@@ -198,6 +207,8 @@ export function authorize(input: AuthorizeInput): AuthorizeVerdict {
   const refused = entitle(input, HTTP_KINDS);
   if (refused !== null) return refused;
   const account = input.account!;
+  // A person's model key is never an agent's tool: only `authorizeInference` issues grants for it (ADR 0009).
+  if (isModelKeyAccount(account)) return { ok: false, reason: 'kind_not_supported' };
   const canonicalized = canonicalizeRequest({ request: input.request, providerSlug: account.providerSlug, registry: input.registry });
   if (!canonicalized.ok) return { ok: false, reason: 'request_refused', rule: canonicalized.reason };
   const canonical = canonicalized.canonical;
@@ -220,6 +231,78 @@ export function authorizeSsh(input: Omit<AuthorizeInput, 'request' | 'registry'>
   const canonicalized = canonicalizeSshCommand({ target, command: input.command, stdin: input.stdin, sha256: input.sha256 });
   // A bad command or input is the caller's to fix; a bad target is a broken row. Both are malformed requests.
   if (!canonicalized.ok) return { ok: false, reason: 'request_refused', rule: 'malformed' };
+  return issue(input, account, canonicalized.canonical);
+}
+
+/**
+ * `authorizeInference` — one model call on the person's own model key (ADR 0009). The same intersection,
+ * narrowed: the account must be a user-owned model key of the acting human, the call is never an agent
+ * page's (`agentPageId` is forced to null, so a page agent's binding can neither widen nor be needed), and
+ * the body is canonicalized against the pinned OpenRouter endpoint. A live session or the person's standing
+ * inference delegation stands for the human. Pure.
+ */
+export function authorizeInference(input: Omit<AuthorizeInput, 'request' | 'registry' | 'caller'> & { readonly caller: Omit<AuthorizeCaller, 'agentPageId'>; readonly body: string; readonly sha256: HashBytes; readonly call?: InferenceCall }): AuthorizeVerdict {
+  const caller: AuthorizeCaller = { ...input.caller, agentPageId: null };
+  const facts: AuthorizeFacts = { ...input.facts, agentPagePermission: 'none', agentBoundToAccount: false };
+  const scoped = { ...input, caller, facts };
+  const account = input.account;
+  if (account === null || !isModelKeyAccount(account) || account.ownerKind !== 'user' || account.ownerUserId !== caller.actingHumanUserId) return UNAVAILABLE;
+  const refused = entitle(scoped, INFERENCE_KINDS);
+  if (refused !== null) return refused;
+  const canonicalized = canonicalizeInferenceRequest({ body: input.body, sha256: input.sha256, call: input.call ?? 'chat' });
+  if (!canonicalized.ok) return { ok: false, reason: 'request_refused', rule: 'malformed' };
+  const destination = decideDestination({ url: `${canonicalized.canonical.origin}${canonicalized.canonical.path}`, allowedOrigins: account.allowedOrigins as CanonicalRequest['origin'][], hop: 'initial' });
+  if (!destination.allow) return { ok: false, reason: 'destination_denied', rule: destination.reason };
+  return issue(scoped, account, canonicalized.canonical);
+}
+
+/**
+ * `authorizeBrowserLogin` — the same intersection for ONE website login (slice 4): the browser signing in to
+ * one of a `password` account's pinned sites. The login is canonicalized against the account's origins
+ * (`origin_not_allowed` → `destination_denied`), digested over the site AND the run (person, agent page,
+ * conversation — an approval signs in only the conversation it was given in), and — being `privilege/browser.login` — always
+ * needs a concrete approval with step-up; the grant's audience is `browser-worker`, the only channel that may
+ * resolve a password. Pure.
+ */
+export function authorizeBrowserLogin(input: Omit<AuthorizeInput, 'request' | 'registry'> & { readonly origin: string; readonly sha256: HashBytes }): AuthorizeVerdict {
+  const refused = entitle(input, LOGIN_KINDS);
+  if (refused !== null) return refused;
+  const account = input.account!;
+  const { caller } = input;
+  const canonicalized = canonicalizeBrowserLogin({
+    origin: input.origin,
+    allowedOrigins: account.allowedOrigins,
+    run: { human: caller.actingHumanUserId, agentPageId: caller.agentPageId, conversationId: caller.conversationId },
+    sha256: input.sha256,
+  });
+  if (!canonicalized.ok) return canonicalized.reason === 'origin_not_allowed' ? { ok: false, reason: 'destination_denied', rule: 'origin_not_allowed' } : { ok: false, reason: 'request_refused', rule: 'malformed' };
+  return issue(input, account, canonicalized.canonical);
+}
+
+/**
+ * `authorizeSessionRestore` — reusing a saved sign-in (slice 4c): restoring a `session` account into the agent's
+ * browser on one of its sites. The same intersection, plus the saved sign-in's own terms: it is the acting human's
+ * (`sessionUserId` — someone else's turn cannot restore it, and it is `account_unavailable` exactly as a missing one),
+ * it is the calling agent's (`sessionAgentPageId`, or `sessionGlobalAssistant` for the global assistant — another
+ * agent's turn of the same person cannot restore it either), and it has not expired. The operation is `write/browser.session.restore`, which a bounded standing approval may
+ * cover; the grant is for `browser-worker`. Pure.
+ */
+export function authorizeSessionRestore(input: Omit<AuthorizeInput, 'request' | 'registry'> & { readonly origin: string; readonly sha256: HashBytes }): AuthorizeVerdict {
+  const refused = entitle(input, SESSION_KINDS);
+  if (refused !== null) return refused;
+  const account = input.account!;
+  const { caller } = input;
+  if (account.sessionUserId !== caller.actingHumanUserId) return UNAVAILABLE;
+  // …and this agent's: signed in through another agent (or the global assistant), it is not this agent's to restore.
+  if (!(caller.agentPageId === null ? account.sessionGlobalAssistant === true && account.sessionAgentPageId === null : account.sessionGlobalAssistant === false && account.sessionAgentPageId === caller.agentPageId)) return UNAVAILABLE;
+  if (account.sessionExpiresAt === null || account.sessionExpiresAt.getTime() <= input.now) return UNAVAILABLE;
+  const canonicalized = canonicalizeSessionRestore({
+    origin: input.origin,
+    allowedOrigins: account.allowedOrigins,
+    run: { human: caller.actingHumanUserId, agentPageId: caller.agentPageId, conversationId: caller.conversationId },
+    sha256: input.sha256,
+  });
+  if (!canonicalized.ok) return canonicalized.reason === 'origin_not_allowed' ? { ok: false, reason: 'destination_denied', rule: 'origin_not_allowed' } : { ok: false, reason: 'request_refused', rule: 'malformed' };
   return issue(input, account, canonicalized.canonical);
 }
 
@@ -263,7 +346,8 @@ function issue(input: Omit<AuthorizeInput, 'request' | 'registry'>, account: Age
   const grant: AgentAccountGrant = {
     grantId: input.grantId,
     iss: 'pagespace-account-authority',
-    aud: canonical.channel === 'ssh-executor' ? 'ssh-executor' : 'http-executor',
+    // The SSH, browser and inference channels have their own executors; every other request is the HTTP executor's.
+    aud: canonical.channel === 'ssh-executor' || canonical.channel === 'browser-worker' || canonical.channel === 'inference-executor' ? canonical.channel : 'http-executor',
     tenantId: account.tenantId as TenantId,
     human: { userId: caller.actingHumanUserId, sessionId: caller.sessionId },
     delegationId: caller.sessionId === null && facts.delegation.kind === 'delegation' ? facts.delegation.delegationId : null,

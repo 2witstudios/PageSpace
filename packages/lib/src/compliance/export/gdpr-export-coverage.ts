@@ -90,6 +90,8 @@ export const EXPORTED_TABLES: Readonly<Record<string, ExportCategory>> = {
   // Digests the AI wrote FOR the subject from their workspace activity: content addressed to them, carried in full
   // (only when the requesting credential may read the org content it drew on, SEC-2/3 — see export-sign-in-gate).
   pulse_summaries: 'pulseSummaries',
+  // The subject's agents' dreams (SLP-3): run on their conversations and credits, so theirs.
+  agent_dreams: 'agentDreams',
   // Art 15(3) is a right to a COPY, not to visibility. These were excluded on
   // the reasoning that the subject can read them in Settings — see the
   // `settings` collector for why that was not a basis (review finding).
@@ -99,6 +101,11 @@ export const EXPORTED_TABLES: Readonly<Record<string, ExportCategory>> = {
   email_notification_preferences: 'settings',
   // The subject's own per-drive Imago access choices (IMG-4.6a).
   imago_drive_access: 'settings',
+  // A preview feature an admin turned on or off for the subject in particular (ADR 0009's byok_model_key).
+  feature_flag_user_overrides: 'settings',
+  // SLP-2: the subject's agent-message settings, and every notify_user call addressed to them with its outcome.
+  user_agent_message_preferences: 'settings',
+  agent_message_deliveries: 'settings',
   // Added with this guard — the omission that motivated it.
   agent_workspaces: 'agentWorkspaces',
   // L2·G2 agent accounts: the subject's own accounts (metadata only) and the decisions they gave.
@@ -120,6 +127,8 @@ export const EXPORTED_TABLES: Readonly<Record<string, ExportCategory>> = {
   // key, fingerprint, connection times), selected by ownerId. The env it backs stays
   // excluded below as the drive's infrastructure; the device is the subject's.
   drive_env_local: 'localEnvironments',
+  // The subject's own scheduled wakeups and watches (SLP-1).
+  agent_wakeups: 'agentWakeups',
   // What the subject's agent ran — or was refused — on local machines (GA wave
   // 3): the request as rendered for a person, the verdict, the exit code, when.
   // Selected by the REQUESTER (`userId`); the same rows serve the machine
@@ -354,6 +363,8 @@ export const EXCLUDED_TABLES: Readonly<Record<string, string>> = {
 
   ...withReason(
     ORGANISATION_OWNED,
+    // A feature flag's default for everyone: the platform's rollout switch, about no one in particular.
+    'feature_flags',
     'drive_agent_members',
     'drive_backup_files',
     'drive_backup_members',
@@ -508,6 +519,13 @@ export const EXCLUDED_TABLES: Readonly<Record<string, string>> = {
     'agent_workspace_node_revs',
     'ai_pending_abort_intents',
     'conversation_compactions',
+    // BYOK (ADR 0009): a conversation ran on PageSpace's key — a routing mark keyed by conversation id alone, naming no
+    // person, derived from AI usage that is exported under `aiUsage`.
+    'model_key_managed_conversations',
+    // BYOK (ADR 0009): a cleanup reference to a model key's vault material while a save's first write is unconfirmed —
+    // ids only (the account's and its plane tenant's), never key material, and gone once the write is known or the
+    // material erased. The model-key account's own row is exported under `agentAccounts`.
+    'model_key_cleanup_refs',
     'user_page_views',
     'message_drafts',
   ),

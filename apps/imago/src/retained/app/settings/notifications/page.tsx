@@ -12,6 +12,7 @@ import { Loader2 } from 'lucide-react';
 import { patch, fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
 import { useToastPreferences } from '@/retained/hooks/useToastPreferences';
 import type { ToastNotificationLevel } from '@/retained/lib/notifications/toast-eligible-types';
+import { AgentMessagesSection } from '@/retained/components/settings/AgentMessagesSection';
 import {
   SettingsGroup,
   SettingsRow,
@@ -39,7 +40,8 @@ type NotificationType =
   | 'CONNECTION_ACCEPTED'
   | 'CONNECTION_REJECTED'
   | 'NEW_DIRECT_MESSAGE'
-  | 'PRODUCT_UPDATE';
+  | 'PRODUCT_UPDATE'
+  | 'AGENT_MESSAGE';
 
 interface NotificationPreference {
   notificationType: NotificationType;
@@ -63,6 +65,16 @@ const PREFERENCE_GROUPS: PreferenceGroup[] = [
         type: 'NEW_DIRECT_MESSAGE',
         label: 'New direct message',
         description: 'When someone sends you a direct message',
+      },
+    ],
+  },
+  {
+    title: 'Agent messages',
+    types: [
+      {
+        type: 'AGENT_MESSAGE',
+        label: 'Agent message',
+        description: 'When one of your agents messages you (quiet hours and the daily limit apply)',
       },
     ],
   },
@@ -270,6 +282,8 @@ export default function NotificationsSettingsPage() {
           </SettingsGroup>
         </RadioGroup>
       </SettingsSection>
+
+      <AgentMessagesSection />
 
       <SettingsSection
         title="Email"

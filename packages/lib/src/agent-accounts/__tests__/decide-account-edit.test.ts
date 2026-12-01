@@ -78,6 +78,16 @@ describe('decideAccountEdit — a provider account\'s sites', () => {
   });
 });
 
+describe('decideAccountEdit — a website login', () => {
+  it('given a website login, should let its sites change but refuse "allow without asking" (every login asks)', () => {
+    const actual = [
+      decide({ loginAccount: true, edit: edit({ allowedOrigins: ['https://shop.example.com', 'https://login.example.com'] }) }),
+      decide({ loginAccount: true, edit: edit({ autoApprove: { enabled: true, maxUsesPerHour: 5, until: null } }) }),
+    ];
+    expect(actual).toEqual([{ ok: true, allowedOrigins: ['https://login.example.com:443', 'https://shop.example.com:443'], approvalPolicy: null }, { ok: false, reason: 'auto_approve_unavailable' }]);
+  });
+});
+
 describe('autoApproveOf', () => {
   it('given a stored policy, should read its cap and end; given none or a malformed one, should report every request asks', () => {
     const actual = [

@@ -5,6 +5,7 @@ import { ASK_USER_TOOL_NAME } from '@/lib/ai/tools/ask-user-tools';
 import { REQUEST_ENV_APPROVAL_TOOL_NAME } from '@/lib/ai/tools/env-approval-tools';
 import { RichContentRenderer } from './RichContentRenderer';
 import { RichDiffRenderer } from './RichDiffRenderer';
+import { isCompactLineDiff } from '@/lib/editor/compact-line-diff';
 import { PageTreeRenderer, type TreeItem } from './PageTreeRenderer';
 import { DriveListRenderer } from './DriveListRenderer';
 import { ActionResultRenderer } from './ActionResultRenderer';
@@ -19,7 +20,7 @@ import type { FormatOpInput, RegionInput, RuleInput } from '@/lib/ai/tools/sheet
 import { AgentConfigRenderer, type AgentConfigData } from './AgentConfigRenderer';
 import { ModelListRenderer, type ModelListProvider } from './ModelListRenderer';
 import { WebFetchRenderer } from './WebFetchRenderer';
-import { HttpRequestRenderer, SshCommandRenderer, type HttpRequestToolOutput, type SshCommandToolOutput } from './HttpRequestRenderer';
+import { BrowserLoginRenderer, HttpRequestRenderer, SshCommandRenderer, type BrowserLoginToolOutput, type HttpRequestToolOutput, type SshCommandToolOutput } from './HttpRequestRenderer';
 import { TaskStatusRenderer } from './TaskStatusRenderer';
 import { CalendarEventRenderer, type CalendarEventData } from './calendar/CalendarEventRenderer';
 import { CalendarEventListRenderer } from './calendar/CalendarEventListRenderer';
@@ -28,6 +29,7 @@ import { WorkflowListRenderer } from './workflow/WorkflowListRenderer';
 import { WorkflowCard, type WorkflowData } from './workflow/WorkflowCard';
 import { OpenPagePaneRenderer } from './OpenPagePaneRenderer';
 import { PlanBindingRenderer } from './PlanBindingRenderer';
+import { NotifyUserRenderer } from './NotifyUserRenderer';
 
 /**
  * Tool-call renderer registry.
@@ -237,6 +239,27 @@ export const SPECIAL_HANDLED_TOOLS: Set<string> = new Set<string>([
 export const CLI_TOOL_NAMES = ['read', 'write', 'edit', 'bash', 'find', 'grep', 'ls'] as const;
 export const CLI_TOOL_SET = new Set<string>(CLI_TOOL_NAMES);
 
+/**
+ * The diff card for a page edit (replace_lines, insert_content, copy_content),
+ * or null when the result carries nothing to diff. New results carry a compact
+ * capped `diff` computed when the tool ran (CHAT-5); rows stored before that
+ * carry the full `oldContent`/`newContent`, and still render.
+ */
+function renderPageEditDiff(parsedOutput: Record<string, unknown>, changeSummary: unknown): React.ReactElement | null {
+  const shared = {
+    title: (parsedOutput.title as string | undefined) || 'Document',
+    pageId: parsedOutput.pageId as string | undefined,
+    changeSummary: typeof changeSummary === 'string' ? changeSummary : undefined,
+  };
+  if (isCompactLineDiff(parsedOutput.diff)) {
+    return <RichDiffRenderer {...shared} diff={parsedOutput.diff} />;
+  }
+  if (typeof parsedOutput.oldContent === 'string' && typeof parsedOutput.newContent === 'string') {
+    return <RichDiffRenderer {...shared} oldContent={parsedOutput.oldContent} newContent={parsedOutput.newContent} />;
+  }
+  return null;
+}
+
 export const toolRenderers: Record<string, ToolRenderer> = {
   // === DRIVE TOOLS ===
   list_drives: ({ parsedOutput }) => {
@@ -422,17 +445,8 @@ export const toolRenderers: Record<string, ToolRenderer> = {
     // anchor is a no-op the agent can act on, not a fault). Nothing was written
     // in that case, so it must not render as a completed update.
     const copied = parsedOutput.success !== false && parsedOutput.inserted !== false;
-    if (copied && typeof parsedOutput.oldContent === 'string' && typeof parsedOutput.newContent === 'string') {
-      return (
-        <RichDiffRenderer
-          title={(parsedOutput.title as string | undefined) || 'Document'}
-          oldContent={parsedOutput.oldContent}
-          newContent={parsedOutput.newContent}
-          pageId={parsedOutput.pageId as string | undefined}
-          changeSummary={parsedOutput.message as string | undefined}
-        />
-      );
-    }
+    const diffCard = copied ? renderPageEditDiff(parsedOutput, parsedOutput.message) : null;
+    if (diffCard) return diffCard;
     // A sandbox file filed into the drive (to.kind "new_file_page") CREATED a page, and says so.
     return (
       <ActionResultRenderer
@@ -447,17 +461,8 @@ export const toolRenderers: Record<string, ToolRenderer> = {
   },
 
   insert_content: ({ parsedOutput }) => {
-    if (parsedOutput.success && typeof parsedOutput.oldContent === 'string' && typeof parsedOutput.newContent === 'string') {
-      return (
-        <RichDiffRenderer
-          title={(parsedOutput.title as string | undefined) || 'Document'}
-          oldContent={parsedOutput.oldContent}
-          newContent={parsedOutput.newContent}
-          pageId={parsedOutput.pageId as string | undefined}
-          changeSummary={parsedOutput.message as string | undefined}
-        />
-      );
-    }
+    const diffCard = parsedOutput.success ? renderPageEditDiff(parsedOutput, parsedOutput.message) : null;
+    if (diffCard) return diffCard;
     return (
       <ActionResultRenderer
         actionType="update"
@@ -471,17 +476,11 @@ export const toolRenderers: Record<string, ToolRenderer> = {
   },
 
   replace_lines: ({ parsedOutput }) => {
-    if (parsedOutput.success && parsedOutput.oldContent && parsedOutput.newContent) {
-      return (
-        <RichDiffRenderer
-          title={(parsedOutput.title as string | undefined) || 'Document'}
-          oldContent={parsedOutput.oldContent as string}
-          newContent={parsedOutput.newContent as string}
-          pageId={parsedOutput.pageId as string | undefined}
-          changeSummary={parsedOutput.summary as string | undefined}
-        />
-      );
-    }
+    // A stored row with an empty oldContent or newContent never drew a diff
+    // here; it falls through to the cards below, as it always did.
+    const diffable = parsedOutput.diff || (parsedOutput.oldContent && parsedOutput.newContent);
+    const diffCard = parsedOutput.success && diffable ? renderPageEditDiff(parsedOutput, parsedOutput.summary) : null;
+    if (diffCard) return diffCard;
     if (parsedOutput.success && parsedOutput.newContent) {
       return (
         <RichContentRenderer
@@ -688,6 +687,17 @@ export const toolRenderers: Record<string, ToolRenderer> = {
       pageId={parsedOutput.pageId as string | undefined}
       message={parsedOutput.status ? `Status: ${parsedOutput.status as string}` : undefined}
       errorMessage={parsedOutput.error as string | undefined}
+    />
+  ),
+
+  // === AGENT MESSAGES (SLP-2) ===
+  notify_user: ({ parsedInput, parsedOutput }) => (
+    <NotifyUserRenderer
+      title={parsedInput?.title as string | undefined}
+      message={parsedInput?.message as string | undefined}
+      status={parsedOutput.status as string | undefined}
+      reason={parsedOutput.reason as string | undefined}
+      releaseAt={parsedOutput.releaseAt as string | undefined}
     />
   ),
 
@@ -920,6 +930,7 @@ export const toolRenderers: Record<string, ToolRenderer> = {
     <HttpRequestRenderer method={parsedInput?.method as string | undefined} url={parsedInput?.url as string | undefined} output={parsedOutput as HttpRequestToolOutput} />
   ),
   ssh_exec: ({ parsedInput, parsedOutput }) => <SshCommandRenderer command={parsedInput?.command as string | undefined} output={parsedOutput as SshCommandToolOutput} />,
+  browser_login: ({ parsedInput, parsedOutput }) => <BrowserLoginRenderer origin={parsedInput?.origin as string | undefined} output={parsedOutput as BrowserLoginToolOutput} />,
   web_fetch: ({ parsedInput, parsedOutput }) => {
     if (parsedOutput.success === false) return null;
     const url = (parsedOutput.url as string | undefined) ?? (parsedInput?.url as string | undefined);
@@ -1261,6 +1272,49 @@ export const toolRenderers: Record<string, ToolRenderer> = {
       actionType="delete"
       success={parsedOutput.success !== false}
       title="Workflow"
+      message={parsedOutput.summary as string | undefined}
+      errorMessage={parsedOutput.error as string | undefined}
+    />
+  ),
+
+  // === WAKEUPS AND WATCHES (SLP-1) ===
+  schedule_wakeup: ({ parsedOutput }) => (
+    <ActionResultRenderer
+      actionType="create"
+      success={parsedOutput.success !== false}
+      title="Scheduled wakeup"
+      message={parsedOutput.summary as string | undefined}
+      errorMessage={parsedOutput.error as string | undefined}
+    />
+  ),
+
+  watch: ({ parsedOutput }) => (
+    <ActionResultRenderer
+      actionType="create"
+      success={parsedOutput.success !== false}
+      title="Watch"
+      message={parsedOutput.summary as string | undefined}
+      errorMessage={parsedOutput.error as string | undefined}
+    />
+  ),
+
+  list_wakeups: ({ parsedOutput }) => {
+    if (!Array.isArray(parsedOutput.wakeups)) return null;
+    const items = parsedOutput.wakeups as Array<{ kind?: string; prompt?: string; nextFire?: string | null; watching?: string | null }>;
+    if (items.length === 0) return <RichContentRenderer title="Scheduled" content="Nothing scheduled." />;
+    const lines = items.map((item) =>
+      item.kind === 'watch'
+        ? `- Watch: ${item.watching ?? 'pages'} — ${item.prompt ?? ''}`
+        : `- Wakeup${item.nextFire ? ` at ${item.nextFire}` : ''} — ${item.prompt ?? ''}`,
+    );
+    return <RichContentRenderer title={`Scheduled (${items.length})`} content={lines.join('\n')} />;
+  },
+
+  cancel_wakeup: ({ parsedOutput }) => (
+    <ActionResultRenderer
+      actionType="delete"
+      success={parsedOutput.success !== false}
+      title="Wakeup"
       message={parsedOutput.summary as string | undefined}
       errorMessage={parsedOutput.error as string | undefined}
     />

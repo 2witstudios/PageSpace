@@ -21,7 +21,6 @@ import { toast } from 'sonner';
 import useSWR, { useSWRConfig, type ScopedMutator } from 'swr';
 
 import EndSessionDialog, { EndPreviousSessionsDialog } from '@/components/agents/EndSessionDialog';
-import { EnvActivityPanel } from '@/components/agents/EnvActivityPanel';
 import { RenameDialog } from '@/components/dialogs/RenameDialog';
 import { useSpawnSession } from '@/components/agents/useSpawnSession';
 import DrivePickerDialog from '@/components/agents/DrivePickerDialog';
@@ -949,7 +948,7 @@ function DriveEnvRow({
   group: EnvGroup<SessionListEntry>;
   canManage: boolean;
   isOwner: boolean;
-  /** The signed-in user — compared to a LOCAL env's `ownerId` to decide who sees the activity panel. */
+  /** The signed-in user — compared to a LOCAL env's `ownerId` to decide who may start a session in it. */
   viewerId: string | null;
   agentNamesById: Map<string, string>;
   onEnvsChanged: () => void;
@@ -966,11 +965,9 @@ function DriveEnvRow({
   const [showingCode, setShowingCode] = useState(false);
 
   const isOrphan = group.envName === null;
-  // A LOCAL env is the user's own machine reached through the bridge. Until
-  // the bridge transport lands, every path that provisions a Sprite (a new
-  // session in the env, rebuild) would try to put a VM under a row the
-  // database forbids one on — so those actions are withheld, not offered and
-  // failed. Rename and delete are row operations and stay.
+  // A LOCAL env is the user's own machine reached through the bridge. There is
+  // no VM to wipe, so Rebuild is withheld; a new session in it is offered to
+  // the machine's OWNER only (see `isMachineOwner` and the "+" below).
   const isLocal = group.substrate === 'local';
   // An orphan has no name to show and its id is not one: a raw CUID is not a
   // thing a user has ever seen or could recognise, and printing it would read
@@ -1065,10 +1062,11 @@ function DriveEnvRow({
   // Only an AWAITING-ENROLLMENT local env offers a new code: once a machine
   // has enrolled the server would refuse, and offering a refusal is noise.
   const awaitingEnrollment = isLocal && group.enrolled === false;
-  // THE MACHINE'S OWNER, not the drive's ([D-6]): the live activity panel —
-  // what the agent is running on this computer right now — is shown to the
-  // user who enrolled it and to nobody else. Not `canManage`: a drive admin
-  // who did not enrol the machine can delete it but must not watch it.
+  // THE MACHINE'S OWNER, not the drive's ([D-6]): only the user who enrolled
+  // this computer may start a session on it (the "+" below). Not `canManage`:
+  // a drive admin who did not enrol the machine can delete it but must not run
+  // on it. The machine's activity (Running now / Recent) is not shown here —
+  // it lives on the environment's settings page, where there is room for it.
   const isMachineOwner = isLocal && group.enrolled === true && viewerId !== null && group.ownerId === viewerId;
   const selectedSessionId = useAgentSurfaceStore((state) => state.selectedSessionId);
   // WHERE this environment's preview pane would open: the session the user is
@@ -1103,8 +1101,8 @@ function DriveEnvRow({
       </button>
       <span className="flex min-w-0 flex-1 items-center gap-1.5">
         {/* A LOCAL env is somebody's computer, not a cloud sandbox, and the row
-            says so twice: the laptop instead of the boxes, and the machine's
-            own label after the environment's name. */}
+            says so: the laptop instead of the boxes, and the machine's own
+            label after the environment's name when the two differ. */}
         {isLocal ? (
           <Laptop role="img" aria-label="Local environment" className="size-3.5 shrink-0 text-muted-foreground" />
         ) : (
@@ -1112,7 +1110,7 @@ function DriveEnvRow({
         )}
         <EnvStatusDot status={group.status} enrolled={group.enrolled} />
         <span className="truncate font-medium text-foreground">{displayName}</span>
-        {group.machineLabel !== null && (
+        {group.machineLabel !== null && group.machineLabel !== group.envName && (
           <span className="truncate text-muted-foreground" title={`On ${group.machineLabel}`}>
             {group.machineLabel}
           </span>
@@ -1123,9 +1121,13 @@ function DriveEnvRow({
           binding a session to an environment is member-level server-side, and
           management (rename/rebuild/delete) is the OWNER/ADMIN act — this is
           not. Withheld from an ORPHAN, which names an environment this drive's
-          listing did not return: there is nothing here to spawn into — and
-          from a LOCAL env until the bridge transport exists (see `isLocal`). */}
-      {!isOrphan && !isLocal && (
+          listing did not return: there is nothing here to spawn into. On a
+          LOCAL env it is the machine's OWNER's alone, once it has enrolled:
+          the server binds a session to someone's computer for them and nobody
+          else ([D-6], `decideBind`), so offering it to anyone else, or before
+          a machine exists, would only offer a refusal. Whether the machine is
+          CONNECTED right now is the server's to say (a 409 the palette shows). */}
+      {!isOrphan && (!isLocal || isMachineOwner) && (
         <button
           type="button"
           aria-label={`New session in ${displayName}`}
@@ -1161,8 +1163,6 @@ function DriveEnvRow({
       ) : (
         <div className={cn('group flex w-full items-center', rowClassName)}>{rowInner}</div>
       )}
-
-      {isMachineOwner && expanded && <EnvActivityPanel driveId={driveId} envId={group.envId} enabled compact />}
 
       <DriveEnvNameDialog
         open={renaming}

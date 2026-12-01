@@ -512,13 +512,54 @@ PageSpace. Ctrl-C, `env disconnect` (which signals the running daemon's pid from
 `~/.pagespace/env-connect.<enrollmentId>.pid`), or a server-signed revoke stops it; a revoke also
 deletes the machine key. After a server restart it reconnects with exponential backoff.
 
-In this release the daemon serves `exec`, `fs_read` and `fs_write`; PTY sessions are advertised as
-unsupported.
+The daemon serves `exec`, `fs_read`, `fs_write` and interactive terminals (`pty_open`). A
+terminal opens your login shell (`$SHELL -l`; `%ComSpec%` on Windows) in a policy root, needs your
+approval every time unless you put `pty_open` in `ops`, and ends when you close it, press Stop,
+revoke the machine, or the daemon disconnects. Its keystrokes and output are authenticated per
+session (the server cannot inject input into, or forge output from, a terminal it did not open
+with this machine). Terminals need the bundled native PTY library; where it cannot load, the
+daemon says so at connect and advertises terminals as unsupported.
 
-**Platform:** `env connect` runs on macOS and Linux only. It relies on POSIX process groups to
-kill a timed-out command and on `O_NOFOLLOW` to open files safely, neither of which Windows
-provides, so on Windows it refuses to start with a clear message. `env enroll`, `env token`,
-`env disconnect` and `env policy` work everywhere.
+**Platform:** every `env` command runs on macOS, Linux and Windows.
+
+**Windows prerequisite: [Git for Windows](https://git-scm.com/download/win).** Agents run their
+shell commands as `sh -c …`, and Windows has no `sh` of its own. The daemon finds Git's `sh.exe` and
+`bash.exe` in `Git\bin` under `%ProgramFiles%`, `%ProgramFiles(x86)%` or
+`%LOCALAPPDATA%\Programs`, or next to the `git.exe` on your PATH, even when Git's installer put
+only `Git\cmd` on PATH. `sh`/`bash` always mean Git's, never System32's WSL launcher. Without Git,
+`env connect` warns when it starts, and each shell command fails with "No POSIX shell found:
+install Git for Windows". Git's `bin` and `usr\bin` are added to the end of the commands' PATH, so
+Windows' own `find` and `sort` still come first.
+
+On Windows the daemon:
+
+- accepts native roots in the policy file (`"C:\\Users\\me\\proj"`, with JSON's escaped
+  backslashes, or `"C:/Users/me/proj"`) and native or relative paths in requests, and shows them in
+  a POSIX-shaped form in prompts and the audit log (`/c/Users/me/proj`). Paths Windows would
+  reinterpret are refused: alternate data streams (`file:stream`), device names (`NUL`, `COM1`),
+  names ending in a dot or space, and UNC shares (`\\server\share`). A bare drive (`C:\`) is
+  refused as a policy root. Names are
+  matched with the case the filesystem reports, so a request spelled in a different case is
+  refused rather than guessed at;
+- ends a timed-out or stopped command with `taskkill /T /F` (the command and everything it
+  started), since Windows has no process groups. A grandchild whose parent already exited is
+  outside that tree and is not reached, but the request is still answered within a couple of
+  seconds rather than waiting for it to let go of the command's output;
+- runs `.cmd` / `.bat` programs (`npx`, `npm`, `pnpm`, `yarn` install as these) through
+  `cmd.exe` with every argument quoted, and refuses an argument containing `"`, `%`, `!` or a
+  line break for them, because cmd.exe would interpret it. `.exe` programs get their arguments
+  unchanged. Commands are found through `PATHEXT`, never as an extensionless file;
+- asks before writing a Windows program (`.exe`, `.com`, `.bat`, `.cmd`, `.ps1`, `.vbs`, `.msi`, …),
+  whatever mode the request names, because Windows runs a file by its extension, not an execute
+  bit. This applies on every platform, so a `.bat` written on a Mac asks too;
+- never remembers an approval for a shell or script host (`cmd.exe`, `powershell.exe`, `pwsh.exe`,
+  `bash.exe`, `wscript.exe`, …): approving one would approve every script it is ever given, so each
+  such request is asked about;
+- gives commands the scrubbed environment plus `SystemRoot`, `SystemDrive`, `windir`, `ComSpec`,
+  `PATHEXT`, `TEMP` and `TMP` from its own environment, which Windows programs need to start;
+- has no `O_NOFOLLOW`, so it checks each opened file's identity against its name instead, and never
+  creates a file through a link: an existing file is opened without create, and a new one with
+  create-exclusive, which fails on any existing name.
 
 **Transport:** the host must be `https://` (the daemon sends this machine's proof of possession
 and a short-lived bearer token, and the socket is `wss://`). Plain `http://` is accepted only for
@@ -538,15 +579,22 @@ If the daemon was away when Stop was pressed, the pause is delivered on its next
 **Stopping it:** `env connect` writes its process identity (pid, start time, `argv0`) to
 `~/.pagespace/env-connect.<enrollmentId>.pid` and refreshes it periodically. `env disconnect`
 validates that record — it must be ours, recent, and the process must still be alive — before
-sending `SIGTERM`, and removes a stale file rather than risk signalling a reused pid.
+sending `SIGTERM`, and removes a stale file rather than risk signalling a reused pid. On Windows,
+where a signal would end the daemon without letting it stop its commands, `env disconnect` instead
+leaves `~/.pagespace/env-connect.<enrollmentId>.stop` naming that daemon's start time; the daemon
+checks for it every second and shuts down normally.
 
 ### The policy file
 
 The daemon reads `~/.pagespace/env-policy.json` (or the path in `PAGESPACE_ENV_POLICY`). **You**
 own this file; PageSpace never sees or edits it. It must be owned by the user running `env connect`
-and must not be writable by group or world (`chmod 600`) — otherwise it is ignored. **No policy file,
-or one that is unreadable, invalid, wrongly owned or writable by others, means every request is
-denied** (`no_policy`); the daemon still connects so you can see the Environment and fix the file.
+and must not be writable by group or world (`chmod 600`) — otherwise it is ignored. On Windows,
+which reports no file owner and no POSIX permissions, it must instead be inside your user profile
+(`%USERPROFILE%`), which only you, SYSTEM and Administrators can write by default. Junctions and
+links are resolved first: a path under your profile that leads elsewhere doesn't count. The approvals
+file follows the same rule. **No policy file, or one that is unreadable, invalid, wrongly owned,
+writable by others or (on Windows) outside your profile, means every request is denied**
+(`no_policy`); the daemon still connects so you can see the Environment and fix the file.
 `pagespace env policy` prints what is in force, or why the file is being ignored.
 
 **`env enroll` writes a starter policy for you** if none exists: `mode: ask`, the **file**
@@ -579,9 +627,11 @@ run commands as you.
 - `principals` — PageSpace user ids allowed to drive this machine. A request from anyone else is
   denied `principal_not_allowed`, whatever the server thinks. Each of these users can run commands
   as you on this machine, subject to `mode` and `ops`.
-- `ops` — any of `exec`, `fs_read`, `fs_write` (`pty_open` is reserved for a later release). These
-  are operation kinds, not programs: `exec` covers every command, and there is no per-executable
-  allowlist.
+- `ops` — any of `exec`, `fs_read`, `fs_write`, `pty_open`. These are operation kinds, not
+  programs: `exec` covers every command, and there is no per-executable allowlist. `pty_open` in
+  `ops` opens terminals **without asking** — `env connect` and `env policy` warn when it is there.
+  To approve each terminal, use `"mode": "ask"` and leave `pty_open` out of `ops` (in `allowlist`
+  mode, leaving it out refuses every terminal instead).
 - `roots` — absolute directories every working directory and every file path must resolve inside
   (symlinks are resolved; `..` is refused). Roots confine the paths an agent can *name*. They do
   not confine a command once it is running: an approved `exec` with its cwd inside a root still

@@ -45,6 +45,7 @@ vi.mock('../../email-templates/PermissionRevokedEmail', () => ({ PermissionRevok
 vi.mock('../../email-templates/PermissionUpdatedEmail', () => ({ PermissionUpdatedEmail: vi.fn(() => 'PermissionUpdatedEmail') }));
 vi.mock('../../email-templates/DriveJoinedEmail', () => ({ DriveJoinedEmail: vi.fn(() => 'DriveJoinedEmail') }));
 vi.mock('../../email-templates/DriveRoleChangedEmail', () => ({ DriveRoleChangedEmail: vi.fn(() => 'DriveRoleChangedEmail') }));
+vi.mock('../../email-templates/AgentMessageEmail', () => ({ AgentMessageEmail: vi.fn(() => 'AgentMessageEmail') }));
 
 vi.mock('../../auth/token-utils', () => ({
   hashToken: vi.fn((t: string) => `hashed_${t}`),
@@ -55,6 +56,8 @@ import { db } from '@pagespace/db/db';
 import { sendEmail } from '../email-service';
 import { DirectMessageEmail } from '../../email-templates/DirectMessageEmail';
 import { sendNotificationEmail, sendOrgInvitationEmail, sendPendingDriveInvitationEmail } from '../notification-email-service';
+import { agentMessagePath } from '../../notifications/agent-message-path';
+import { AgentMessageEmail } from '../../email-templates/AgentMessageEmail';
 
 import { DriveInvitationEmail } from '../../email-templates/DriveInvitationEmail';
 import { ConnectionRequestEmail } from '../../email-templates/ConnectionRequestEmail';
@@ -209,6 +212,38 @@ describe('notification-email-service', () => {
     expect(DirectMessageEmail).toHaveBeenCalledWith(expect.objectContaining({
       viewUrl: expect.stringContaining('/dashboard/dms/c1'),
     }));
+  });
+
+  it('SLP-2.1 given an AGENT_MESSAGE, should send the agent-message email that opens the conversation at the message', async () => {
+    await sendNotificationEmail({
+      userId: 'user-1',
+      type: 'AGENT_MESSAGE',
+      metadata: { agentPageId: 'agent-1', driveId: 'drive-1', conversationId: 'conv-1', messageId: 'msg-1', agentName: 'Imago', messageTitle: 'Draft ready', messagePreview: 'Your brief is done.' },
+    });
+
+    expect(sendEmail).toHaveBeenCalledWith(expect.objectContaining({ to: 'test@example.com', subject: 'Imago: Draft ready' }));
+    expect(AgentMessageEmail).toHaveBeenCalledWith(expect.objectContaining({
+      agentName: 'Imago',
+      messageTitle: 'Draft ready',
+      messagePreview: 'Your brief is done.',
+      viewUrl: 'https://pagespace.ai/dashboard/drive-1/agent-1?conversationId=conv-1&messageId=msg-1',
+      unsubscribeUrl: expect.stringMatching(/\/api\/notifications\/unsubscribe\/ps_unsub_/),
+    }));
+  });
+
+  it('SLP-2.1 given the person turned off AGENT_MESSAGE emails, should send nothing', async () => {
+    mockDb.query.emailNotificationPreferences.findFirst.mockResolvedValue({ emailEnabled: false });
+    await sendNotificationEmail({ userId: 'user-1', type: 'AGENT_MESSAGE', metadata: { agentName: 'Imago' } });
+    expect(sendEmail).not.toHaveBeenCalled();
+  });
+
+  it('SLP-2.1 given a CR/LF in the agent copy, should strip it from the subject', async () => {
+    await sendNotificationEmail({ userId: 'user-1', type: 'AGENT_MESSAGE', metadata: { agentName: 'Imago', messageTitle: 'Hi\r\nBcc: x@evil.test' } });
+    expect(sendEmail).toHaveBeenCalledWith(expect.objectContaining({ subject: 'Imago: HiBcc: x@evil.test' }));
+  });
+
+  it('SLP-2.1 agentMessagePath: a Global Assistant conversation (no agent page) opens the dashboard assistant on it', () => {
+    expect(agentMessagePath({ conversationId: 'conv-1', messageId: 'msg-1', agentPageId: null })).toBe('/dashboard?c=conv-1&messageId=msg-1');
   });
 
   it('should send CONNECTION_REQUEST email', async () => {

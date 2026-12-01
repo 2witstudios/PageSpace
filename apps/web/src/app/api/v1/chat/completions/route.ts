@@ -1,6 +1,6 @@
 import { toPersonalSubscriptionTier } from '@pagespace/lib/billing/subscription-tiers';
 import { NextResponse } from 'next/server';
-import { streamText, convertToModelMessages, hasToolCall, stepCountIs, tool, jsonSchema } from 'ai';
+import { streamText, convertToModelMessages, stepCountIs, tool, jsonSchema } from 'ai';
 import type { ToolSet, ModelMessage } from 'ai';
 import { createId } from '@paralleldrive/cuid2';
 import { db } from '@pagespace/db/db';
@@ -26,13 +26,15 @@ import { buildSystemPrompt } from '@/lib/ai/core/system-prompt';
 import { sanitizeMessagesForModel, extractMessageContent, convertDbMessageToUIMessage, extractToolResults, screenFilePartsAgainstBlocklist } from '@/lib/ai/core/message-utils';
 import { messageRepository } from '@/lib/repositories/message-repository';
 import { pageSpaceTools } from '@/lib/ai/core/ai-tools';
-import { filterToolsForReadOnly, filterToolsForMcpScope, filterToolsForImageGen, filterToolsForSandboxEnablement, filterToolsForSandboxTier } from '@/lib/ai/core/tool-filtering';
+import { filterToolsForReadOnly, filterToolsForMcpScope, filterToolsForImageGen, filterToolsForSandboxEnablement, filterToolsForSandboxTier, filterToolsForLoginAccounts } from '@/lib/ai/core/tool-filtering';
+import { hasUsableLoginAccount } from '@/lib/agent-accounts/login-account-availability';
 import { resolveSandboxToolEligibilityForConversation } from '@/lib/ai/core/sandbox-tool-eligibility';
 import { getModelCapabilities, hasVisionCapability, getToolMediaCapabilities } from '@/lib/ai/core/model-capabilities';
 import { hasFileParts, validateUserMessageFileParts } from '@/lib/ai/core/validate-image-parts';
 import { contentBlockedResponse, contentBlockedResponseFor } from '@/lib/upload/content-blocked-response';
 import { applyToolExposureMode } from '@/lib/ai/tools/tool-exposure';
 import { finishTool, FINISH_TOOL_NAME } from '@/lib/ai/tools/finish-tool';
+import { finishWithReply, forceReplyStep } from '@/lib/ai/core/final-reply';
 import { visualToolResultScreenParts } from '@/lib/ai/tools/read-page-vision-output';
 import { guardToolResultMedia } from '@/lib/ai/tools/tool-media-guard';
 import { validateInferenceRequest } from '@/lib/ai/openai-api/validate-inference-request';
@@ -256,7 +258,11 @@ export async function POST(request: Request): Promise<Response> {
   const providerResult = await createAIProvider(authResult.userId, {
     selectedProvider: page.aiProvider ?? undefined,
     selectedModel: page.aiModel ?? undefined,
-  }, { driveId: sessionDriveId, contentDriveIds: [page.driveId] });
+  }, {
+    driveId: sessionDriveId,
+    contentDriveIds: [page.driveId],
+    modelCall: { sessionId: authResult.tokenType === 'session' ? authResult.sessionId : null, conversationId: incomingConversationId ?? null },
+  });
   if (isProviderError(providerResult)) {
     return NextResponse.json({ error: providerResult.error, ...(providerResult.code ? { code: providerResult.code, policy: providerResult.policy } : {}) }, { status: providerResult.status });
   }
@@ -265,6 +271,9 @@ export async function POST(request: Request): Promise<Response> {
   // agent configured with `glm` + an invalid model resolves to the metered default,
   // so both the admin gate and the credit gate below key off this, not the raw config.
   const effectiveProvider = providerResult.provider;
+  // BYOK (ADR 0009): the factory decided whose key runs (on the resolved provider and the same drives); the
+  // gate and billing act on that one decision. On the person's own OpenRouter key: no hold, no charge.
+  const ownKey = providerResult.keySource === 'user_key';
 
   // 6a. Vision-capability gate — judged against the RESOLVED model (post
   // catalog-substitution), not the raw page config: a null or invalid configured model
@@ -297,6 +306,7 @@ export async function POST(request: Request): Promise<Response> {
     subscriptionTier: await resolveEntitlementTier(authResult.userId, consumerTier, spend),
     isAdmin: gateUser?.role === 'admin',
     requiresProSubscription,
+    ownKey,
   });
   if (!admission.allowed) {
     auditRequest(request, { eventType: 'authz.access.denied', userId: authResult.userId, resourceType: 'openai_inference', resourceId: pageId, details: { reason: admission.reason, provider: effectiveProvider, method: 'POST' }, riskScore: 0.5 });
@@ -313,7 +323,7 @@ export async function POST(request: Request): Promise<Response> {
   // SPEND-4: a drive rule that moved the call to another source is reported on the response
   // (the X-Spend-Fallback-* headers), never applied silently.
   let spendFallback: SpendFallbackNotice | null = null;
-  if (!isMeteringExempt(effectiveProvider)) {
+  if (!isMeteringExempt(effectiveProvider) && !ownKey) {
     const creditGate = await canConsumeAI(authResult.userId, consumerTier, {
       spend,
       estCostCents: estimateChatHoldCentsForModel(page.aiModel ?? undefined),
@@ -372,7 +382,7 @@ export async function POST(request: Request): Promise<Response> {
     let finalTools: ToolSet;
     let toolDiscoveryPrompt = '';
     const stopConditions = inServerOnlyMode
-      ? [hasToolCall(FINISH_TOOL_NAME), stepCountIs(100)]
+      ? [finishWithReply(FINISH_TOOL_NAME), stepCountIs(100)]
       : [stepCountIs(100)];
 
     // Hide account-level-only tools (e.g. create_drive) from a drive-scoped MCP token's tool list.
@@ -407,6 +417,10 @@ export async function POST(request: Request): Promise<Response> {
       // Tier strips only COMPUTE tools; the chat-only session family stays
       // available to free payers (sessions/chat are free on every plan).
       filteredTools = filterToolsForSandboxTier(filteredTools, sandboxTierEligible) as ToolSet;
+      // browser_login only for an agent with a website login this caller can use (slice 4).
+      if ('browser_login' in filteredTools) {
+        filteredTools = filterToolsForLoginAccounts(filteredTools, await hasUsableLoginAccount({ actor: actorFromAuth(authResult), owner: { kind: 'agent_page', agentPageId: page.id }, allowedDriveIds: getAllowedDriveIds(authResult) })) as ToolSet;
+      }
       // spawn_session/send_session used to be stripped here: this route
       // authenticates via MCP/API credentials, never a browser session cookie,
       // and dispatch worked by forwarding that cookie — so the pair could only
@@ -449,6 +463,10 @@ export async function POST(request: Request): Promise<Response> {
       // Tier strips only COMPUTE tools; the chat-only session family stays
       // available to free payers (sessions/chat are free on every plan).
       filteredTools = filterToolsForSandboxTier(filteredTools, sandboxTierEligible) as ToolSet;
+      // browser_login only for an agent with a website login this caller can use (slice 4).
+      if ('browser_login' in filteredTools) {
+        filteredTools = filterToolsForLoginAccounts(filteredTools, await hasUsableLoginAccount({ actor: actorFromAuth(authResult), owner: { kind: 'agent_page', agentPageId: page.id }, allowedDriveIds: getAllowedDriveIds(authResult) })) as ToolSet;
+      }
       // spawn_session/send_session used to be stripped here: this route
       // authenticates via MCP/API credentials, never a browser session cookie,
       // and dispatch worked by forwarding that cookie — so the pair could only
@@ -602,6 +620,9 @@ export async function POST(request: Request): Promise<Response> {
         tools: finalTools as Record<string, unknown>,
         user: { id: authResult.userId, role: gateUser?.role ?? null },
         spend,
+        // BYOK: the compaction this call schedules decides as the call did, on the agent page's drive too (ADR 0009).
+        keySource: providerResult.keySource,
+        contentDriveIds: [page.driveId],
       });
       v1ScheduleCompaction = prepared.scheduleCompaction;
       ({ modelMessages: compactedModelMessages } = await finishModelRequest({ prepared, tools: finalTools }));
@@ -669,6 +690,7 @@ export async function POST(request: Request): Promise<Response> {
       // transaction (idempotent if the hold is already gone). success:false on abort/error
       // still bills burned tokens while marking the run unsuccessful.
       await AIMonitoring.trackUsage({
+        keySource: providerResult.keySource,
         userId: authResult.userId,
         provider: providerResult.provider,
         model: providerResult.modelName,
@@ -703,7 +725,11 @@ export async function POST(request: Request): Promise<Response> {
       // Per-step cap: history is prepared once, but this loop runs many model
       // calls, so one run's oversized tool payloads would otherwise accumulate
       // for its whole duration (#2461 — see cap-step-tool-payloads.ts).
-      prepareStep: ({ messages: stepMessages }) => ({ messages: capStepToolPayloads(stepMessages) }),
+      prepareStep: ({ messages: stepMessages, steps }) => ({
+        messages: capStepToolPayloads(stepMessages),
+        // After a silent finish call, force one text-only reply step (see final-reply.ts).
+        ...forceReplyStep(steps, FINISH_TOOL_NAME),
+      }),
       // Aborts when the consumer closes the connection (see abortController above).
       abortSignal: abortController.signal,
       experimental_context: {

@@ -31,6 +31,7 @@ import {
 } from './control-instruction.ts';
 import { encodeControlInstruction } from './encode-control-instruction.ts';
 import type { ComputeCharge } from '@pagespace/lib/billing/compute-charge';
+import { isFillSealKey, type FillSealKey, type SealedFill } from '@pagespace/lib/agent-accounts/password/fill-seal';
 
 /**
  * What `open` placed. `charge` is the payer this INTERVAL was held on, and it settles there: the
@@ -64,12 +65,44 @@ export type BrowserSessionClientOptions<B> = {
   readonly idleTimeoutMs?: number;
   readonly instructionTtlMs?: number;
   readonly settleIntervalMs?: number;
+  /** The person a session's browser is for (its billing actor): a sign-out reaches only that person's browsers. */
+  readonly personOf?: (billing: B) => string;
 };
 
 export type BrowserSessionClient<B> = {
   readonly operate: (input: { readonly session: BrowserSessionRef<B>; readonly agentId: string; readonly operation: BrowserOperation }) => Promise<BrowserControlResponse>;
+  /**
+   * A one-time fill key from the session's worker, for ONE website login the credential plane will seal to it
+   * (slice 4). Starts the session like `operate` (it is the agent's browser either way); `null` when the worker
+   * cannot take a login now (not running, not the agent's turn). The key is public; the login sealed to it
+   * then travels in a `login` operation this process cannot read.
+   */
+  readonly prepareFill: (input: { readonly session: BrowserSessionRef<B>; readonly agentId: string }) => Promise<FillSealKey | null>;
+  /**
+   * Ask the browser to seal its signed-in state for the site's login to the plane's capture key (slice 4c). The answer
+   * is a blob only the plane opens; null when this browser is not signed in there or could not read it. Never starts a
+   * browser: there is nothing to capture in a fresh one.
+   */
+  readonly captureSession: (input: {
+    readonly session: BrowserSessionKey;
+    readonly agentId: string;
+    readonly accountId: string;
+    readonly origin: string;
+    /** The login (or restore) result's `signInId`: only that sign-in is saved. */
+    readonly signInId: string;
+    readonly captureKey: { readonly keyId: string; readonly publicKey: string };
+    /** When the saved sign-in ends: the browser starts fresh rather than stay signed in past it. */
+    readonly until?: number;
+  }) => Promise<SealedFill | null>;
+  /**
+   * End the sign-in with one login in every live browser this process runs for one person (or, null, for anyone): the
+   * person signed out, or the login was revoked, edited or detached (review #3054). Each browser starts fresh only if it
+   * held a sign-in from that login. A browser that cannot confirm it is ended outright. Browsers another web process
+   * runs are not reached (ADR 0005 §10h residual).
+   */
+  readonly signOut: (input: { readonly loginAccountId: string; readonly userId: string | null }) => Promise<{ readonly reached: readonly string[]; readonly ended: readonly string[] }>;
   /** A human's command through the live pane. Never provisions: there is nothing to watch until the agent starts a session. */
-  readonly human: (input: { readonly session: BrowserSessionKey; readonly userId: string; readonly command: Exclude<ControlCommand, { type: 'operation' }> }) => Promise<WorkerResponse>;
+  readonly human: (input: { readonly session: BrowserSessionKey; readonly userId: string; readonly command: Exclude<ControlCommand, { type: 'operation' | 'fill-key' | 'capture' | 'sign-out' }> }) => Promise<WorkerResponse>;
   readonly end: (session: BrowserSessionKey) => Promise<void>;
   readonly sweepIdle: () => Promise<readonly string[]>;
 };
@@ -100,6 +133,7 @@ export const createBrowserSessionClient = <B>({
   idleTimeoutMs = DEFAULT_IDLE_TIMEOUT_MS,
   instructionTtlMs = DEFAULT_INSTRUCTION_TTL_MS,
   settleIntervalMs = DEFAULT_SETTLE_INTERVAL_MS,
+  personOf,
 }: BrowserSessionClientOptions<B>): BrowserSessionClient<B> => {
   const live = new Map<string, Promise<LiveSession<B> | { readonly refused: string }>>();
 
@@ -150,7 +184,8 @@ export const createBrowserSessionClient = <B>({
     return opening;
   };
 
-  const operate: BrowserSessionClient<B>['operate'] = async ({ session: ref, agentId, operation }) => {
+  /** The live, paid-for session for an agent call, or the refusal to hand back. */
+  const ready = async (ref: BrowserSessionRef<B>): Promise<LiveSession<B> | BrowserControlResponse> => {
     let opened: LiveSession<B> | { readonly refused: string };
     try {
       opened = await open(ref);
@@ -161,6 +196,48 @@ export const createBrowserSessionClient = <B>({
     const renewed = await renewIfDue(ref.sessionId, opened);
     if (renewed !== null) return { ok: false, refusal: { reason: 'billing-denied', detail: renewed } };
     opened.lastUsedAt = clock();
+    return opened;
+  };
+
+  const prepareFill: BrowserSessionClient<B>['prepareFill'] = async ({ session: ref, agentId }) => {
+    const opened = await ready(ref);
+    if ('ok' in opened) return null;
+    const response = await send(opened.session, { kind: 'agent', agentId }, { type: 'fill-key' }).catch(() => null);
+    // A worker that is gone (no answer, or not one that obeys our key) is ended as `operate` ends it; a live worker's
+    // refusal (409: a person has the browser) leaves the session alone.
+    if (response === null || (response.status !== 200 && response.status !== 409)) {
+      await end(ref).catch(() => undefined);
+      return null;
+    }
+    try {
+      const key: unknown = JSON.parse(response.body);
+      return isFillSealKey(key) ? { fillId: key.fillId, publicKey: key.publicKey } : null;
+    } catch {
+      return null;
+    }
+  };
+
+  const captureSession: BrowserSessionClient<B>['captureSession'] = async ({ session: key, agentId, accountId, origin, signInId, captureKey, until }) => {
+    const entry = live.get(key.sessionId);
+    const opened = entry === undefined ? null : await entry.catch(() => null);
+    if (opened === null || 'refused' in opened) return null;
+    opened.lastUsedAt = clock();
+    const response = await send(opened.session, { kind: 'agent', agentId }, { type: 'capture', accountId, origin, signInId, captureKey, ...(until === undefined ? {} : { until }) }).catch(() => null);
+    if (response === null || response.status !== 200) return null;
+    try {
+      const body = JSON.parse(response.body) as { readonly sealed?: unknown };
+      const sealed = body.sealed as Partial<SealedFill> | undefined;
+      return sealed !== undefined && sealed !== null && sealed.v === 1 && typeof sealed.epk === 'string' && typeof sealed.iv === 'string' && typeof sealed.ct === 'string' && typeof sealed.tag === 'string'
+        ? { v: 1, epk: sealed.epk, iv: sealed.iv, ct: sealed.ct, tag: sealed.tag }
+        : null;
+    } catch {
+      return null;
+    }
+  };
+
+  const operate: BrowserSessionClient<B>['operate'] = async ({ session: ref, agentId, operation }) => {
+    const opened = await ready(ref);
+    if ('ok' in opened) return opened;
     const response = await send(opened.session, { kind: 'agent', agentId }, { type: 'operation', operation }).catch(() => null);
     if (response === null || response.status !== 200) {
       // A worker that cannot answer (exited, expired, unreachable, or no longer
@@ -234,5 +311,25 @@ export const createBrowserSessionClient = <B>({
     return idle.map((key) => key.sessionId);
   };
 
-  return { operate, human, end, sweepIdle };
+  const signOut: BrowserSessionClient<B>['signOut'] = async ({ loginAccountId, userId }) => {
+    const reached: string[] = [];
+    const ended: string[] = [];
+    for (const entry of [...live.values()]) {
+      const opened = await entry.catch(() => null);
+      if (opened === null || 'refused' in opened) continue;
+      if (userId !== null && personOf?.(opened.billing) !== userId) continue;
+      // Web's own actor: the one kind of instruction no person's command can produce (delta N3).
+      const response = await send(opened.session, { kind: 'web' }, { type: 'sign-out', loginAccountId }).catch(() => null);
+      if (response !== null && response.status === 200) {
+        reached.push(opened.key.sessionId);
+        continue;
+      }
+      // Not confirmed: the browser itself goes (it may still hold the sign-in).
+      await end(opened.key).catch(() => undefined);
+      ended.push(opened.key.sessionId);
+    }
+    return { reached, ended };
+  };
+
+  return { operate, prepareFill, captureSession, signOut, human, end, sweepIdle };
 };

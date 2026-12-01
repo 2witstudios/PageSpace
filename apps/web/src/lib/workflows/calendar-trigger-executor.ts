@@ -13,6 +13,7 @@ import type { CalendarTrigger } from '@pagespace/db/schema/calendar-triggers';
 import { executeWorkflow, type WorkflowExecutionResult, type WorkflowExecutionInput } from './workflow-executor';
 import { isUserDriveMember } from '@pagespace/lib/permissions/permissions';
 import { canConsumeAI } from '@pagespace/lib/billing/credit-gate';
+import { runsOnOwnKey } from '@/lib/ai/core/model-key-source';
 import { automationSpend } from '@pagespace/lib/billing/spend-target';
 import { creditDeniedError } from '@/lib/workflows/workflow-credit-gate';
 import { releaseHold } from '@pagespace/lib/billing/credit-consume';
@@ -118,7 +119,10 @@ export async function executeCalendarTrigger(
     const spend = automationSpend(workflow.driveId);
     let gate: Awaited<ReturnType<typeof canConsumeAI>>;
     try {
-      gate = await canConsumeAI(
+      // BYOK (ADR 0009): a run on the owner's own OpenRouter key needs no PageSpace credits: no hold.
+      gate = (await runsOnOwnKey({ userId: scheduledById, driveId: workflow.driveId }))
+        ? { allowed: true, reason: 'ok' }
+        : await canConsumeAI(
         scheduledById,
         toPersonalSubscriptionTier(schedulingUser?.subscriptionTier),
         { spend, skipDailyCap: true },

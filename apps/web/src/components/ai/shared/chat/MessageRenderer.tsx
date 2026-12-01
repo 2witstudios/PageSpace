@@ -12,12 +12,14 @@ import { TodoListMessage } from './TodoListMessage';
 import { ErrorBoundary } from '@/components/ai/shared/ErrorBoundary';
 import { useMessageRendererState } from './useMessageRendererState';
 import type { ConversationMessage, TextPart } from './message-types';
-import { isTextGroupPart, isProcessedToolPart, isFileGroupPart, isCommandExecutionPart, isSpendFallbackPart, isToolRunGroupPart } from './message-types';
+import { isTextGroupPart, isProcessedToolPart, isFileGroupPart, isCommandExecutionPart, isSpendFallbackPart, isTurnErrorPart, isToolRunGroupPart } from './message-types';
 import { ImageMessageContent } from './ImageMessageContent';
 import { SpokenTurnGlyph, isSpokenTurn } from './SpokenTurnGlyph';
+import { WakeupTurnCard, isWakeupTurn } from './WakeupTurnCard';
 import { AgentBadge } from '@/components/shared/AgentBadge';
 import { CommandExecutionIndicator } from '@/components/messages/CommandExecutionIndicator';
 import { SpendFallbackNotice } from '@/components/messages/SpendFallbackNotice';
+import { TurnErrorNotice } from '@/components/messages/TurnErrorNotice';
 
 interface TextBlockProps {
   parts: TextPart[];
@@ -263,6 +265,13 @@ export const MessageRenderer: React.FC<MessageRendererProps> = React.memo(({
   }
 
   // ============================================
+  // Render a scheduled wakeup the agent set for itself — labelled, never a human bubble
+  // ============================================
+  if (isWakeupTurn(message)) {
+    return <WakeupTurnCard message={message} />;
+  }
+
+  // ============================================
   // Render standard messages
   // ============================================
   return (
@@ -338,6 +347,12 @@ export const MessageRenderer: React.FC<MessageRendererProps> = React.memo(({
             return (
               <div key={`${message.id}-spend-fallback-${index}`} className="mr-2 sm:mr-8">
                 <SpendFallbackNotice data={group.data} />
+              </div>
+            );
+          } else if (isTurnErrorPart(group)) {
+            return (
+              <div key={`${message.id}-turn-error-${index}`} className="mr-2 sm:mr-8">
+                <TurnErrorNotice data={group.data} />
               </div>
             );
           }

@@ -27,6 +27,7 @@ import {
   checkEnvConnectionHealth,
   verifyEnvConnectionFingerprint,
   triggerEnvCleanup,
+  renewEnvConnectionSession,
   clearAllEnvConnectionsForTesting,
   ENV_SUPERSEDED_CLOSE_CODE,
   ENV_SUPERSEDED_CLOSE_REASON,
@@ -335,6 +336,22 @@ describe('ws-env-connections — the per-env registry', () => {
       vi.setSystemTime(new Date(NOW.getTime() + ENV_SESSION_REVALIDATION_INTERVAL_MS + 1));
       await triggerEnvCleanup();
       expect(sessionService.validateSession).toHaveBeenCalledTimes(2);
+      expect(getEnvConnection('env-a')).toBe(ws);
+    });
+
+    it('given the socket renewed its session while the old token was being checked, should not close it on the old token\'s verdict', async () => {
+      const ws = socket();
+      registerEnvConnection('env-a', ws, meta('env-a', { wsToken: 'tok-old' }));
+      markEnvAuthorized(ws);
+      let answer: (claims: null) => void = () => undefined;
+      vi.mocked(sessionService.validateSession).mockImplementation(() => new Promise((resolve) => { answer = resolve as (claims: null) => void; }));
+      const sweep = triggerEnvCleanup();
+      await vi.waitFor(() => expect(sessionService.validateSession).toHaveBeenCalledWith('tok-old', { expectedType: 'mcp' }));
+      expect(renewEnvConnectionSession(ws, { sessionId: 'ses-new', sessionExpiresAt: new Date(NOW.getTime() + 600_000), wsToken: 'tok-new' })).toBe(true);
+      // The renewal retired the old session, so the in-flight check of it comes back revoked.
+      answer(null);
+      await sweep;
+      expect(ws.close).not.toHaveBeenCalled();
       expect(getEnvConnection('env-a')).toBe(ws);
     });
 
