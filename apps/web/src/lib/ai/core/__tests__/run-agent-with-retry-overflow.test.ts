@@ -406,7 +406,7 @@ describe('runAgentWithRetry — tool errors are not provider failures (real path
       },
     });
     // A tool that fails: the SDK turns it into a tool-output-error the model can recover from.
-    const tools: ToolSet = { boom: tool({ inputSchema: z.object({}), execute: async () => { throw new Error('page not found'); } }) };
+    const tools: ToolSet = { boom: tool({ inputSchema: z.object({}), execute: async (): Promise<string> => { throw new Error('page not found'); } }) };
     const onOverflow = vi.fn();
     return runAgentWithRetry({
       writer,
