@@ -178,6 +178,18 @@ export const driveEnvLocal = pgTable('drive_env_local', {
   daemonEpoch: text('daemonEpoch'),
 
   /**
+   * Which web INSTANCE holds this machine's live bridge socket (M2 terminals),
+   * stamped at hello from the deployment's instance id (`FLY_MACHINE_ID`) and
+   * cleared — compare-and-set on the same id — when that socket closes. A
+   * request that has to reach the machine (a terminal's stream, an approval
+   * re-issue) and lands on another replica is replayed to this one. NULL when
+   * no instance holds it, or on a deployment with a single, unnamed instance.
+   * A routing hint only: every request is re-authorized on the instance that
+   * serves it, and a stale value costs one failed replay, never access.
+   */
+  holderInstanceId: text('holderInstanceId'),
+
+  /**
    * The owner's passkeys, PINNED at enrolment — trust on first use, at the one
    * moment the owner is provably at the keyboard, exactly as the server
    * signing key is pinned in the other direction (hardening B, leaf B1).

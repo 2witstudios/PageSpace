@@ -18,6 +18,7 @@ import type { convertToModelMessages } from 'ai';
 import { finishTool, FINISH_TOOL_NAME } from '@/lib/ai/tools/finish-tool';
 import { finishWithReply } from '@/lib/ai/core/final-reply';
 import { askUserTools } from '@/lib/ai/tools/ask-user-tools';
+import { notifyUserTools } from '@/lib/ai/tools/notify-user-tools';
 import { withEnvApprovalTool } from '@/lib/ai/core/local-env-binding';
 import { resolveMessageId } from '@/lib/ai/streams/resolveMessageId';
 import { readAgentDispatchDepth } from '@/lib/ai/core/agent-dispatch-depth';
@@ -95,7 +96,7 @@ import { resolveGenerationAdmission } from '@/lib/ai/core/generation-admission';
 import { makeOnStepFinishHandler } from '@/lib/ai/core/step-finish-handler';
 import { resolveRequestContext } from '@/lib/ai/core/resolve-request-context';
 import { validateUserMessageFileParts, hasFileParts } from '@/lib/ai/core/validate-image-parts';
-import { userMessageSaveRefusal } from './user-message-save-refusal';
+import { userMessageSaveRefusal, userMessageSource } from './user-message-save-refusal';
 import { hasVisionCapability, getToolMediaCapabilities } from '@/lib/ai/core/model-capabilities';
 import { guardToolResultMedia } from '@/lib/ai/tools/tool-media-guard';
 import { buildBuiltinSkillCatalog } from '@/lib/ai/core/skill-catalog';
@@ -147,6 +148,12 @@ export interface GlobalChatTurnContext {
    * is refused (its answer goes back to that run).
    */
   callerKeySource?: 'managed' | 'user_key';
+  /**
+   * The trusted authoring source of this turn's user message (`messages.source`). Set ONLY by a server-side caller
+   * that authenticated by other means — the signed agent-dispatch hop for a scheduled wakeup — and never read from a
+   * request body, so a browser cannot make its own message look scheduled.
+   */
+  messageSource?: 'wakeup';
 }
 
 
@@ -587,6 +594,7 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
           toolCalls: undefined,
           toolResults: undefined,
           uiMessage: userMessage, // Pass UIMessage to preserve part ordering
+          ...userMessageSource(ctx),
           triggeredBy: { userId, browserSessionId },
           // Same atomic isActive re-check as before the repository
           // extraction, now inside the repository's own transaction.
@@ -1054,6 +1062,11 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
     // Always inject the finish tool so the model can signal task completion
     finalTools = { ...finalTools, ...finishTool } as ToolSet;
 
+    // notify_user is available to every agent (SLP-2.2) and always notifies the
+    // person this turn runs for, so — like finish — no allowlist or exposure mode
+    // keeps it from the model.
+    finalTools = { ...finalTools, ...notifyUserTools } as ToolSet;
+
     // Interactive ask_user tool (execute-less, pauses the turn for user input).
     // Injected here like finish — deliberately NOT in filteredAllTools/nonCoreTools,
     // so it never enters the tool_search catalog or the execute_tool dispatch map
@@ -1296,6 +1309,8 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
               // POL-8: the tools are judged by the model this turn resolved.
               ...toolModelContext(providerResult),
               conversationId,
+              // notify_user opens the notification at this turn's reply (SLP-2.2).
+              assistantMessageId: serverAssistantMessageId,
               locationContext,
               // Turn-start snapshot of the agent's working page — tools that
               // shift focus (e.g. create_page) mutate this in place so later

@@ -59,7 +59,7 @@ import {
   signAgentDispatch,
 } from '@pagespace/lib/auth/agent-dispatch-payload';
 import { deriveSandboxStatus } from '@pagespace/lib/services/agent-workspaces/workspace-status';
-import { getDriveEnvStore } from '@/lib/drive-envs/drive-envs-runtime';
+import { getDriveEnvStore, localEnvShellAccess } from '@/lib/drive-envs/drive-envs-runtime';
 import {
   checkAccessForSubject,
   checkSessionAccess,
@@ -1049,6 +1049,11 @@ export function buildSessionToolsDeps(): SessionToolsDeps {
     // binding says the workspace is addressable, never that it is still usable
     // — drive membership can be revoked out from under a permanent binding.
     checkWorkspaceAccess: (actor, workspaceId) => checkSessionAccess(actor, workspaceId),
+    gateLocalShell: async (actor, workspaceId) => {
+      const workspace = await findSessionRecord(workspaceId);
+      if (!workspace?.envId) return { allowed: true };
+      return { allowed: (await localEnvShellAccess({ envId: workspace.envId, requester: actor })).allowed };
+    },
     // The END variant, through the SAME wrapper the verbs route uses — which is
     // where `canRunCode` is already gathered, so routing through it rather than
     // re-deciding here is what keeps the capability gate live without a second

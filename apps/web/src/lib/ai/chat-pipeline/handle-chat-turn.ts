@@ -86,7 +86,7 @@
  *   - `runPageChatTurn` is ~2,500 lines in ONE function; `runGlobalChatTurn`
  *     ~1,550. Both interleave decision and effect throughout, so neither has an
  *     extractable core that can be unit-tested without a DB and a provider.
- *   - 156 substantive lines of 40+ characters are byte-identical between them
+ *   - 158 substantive lines of 40+ characters are byte-identical between them
  *     (of 1,528 and 960 respectively). Measured, not estimated — strip comments
  *     and blanks, compare the sets.
  *   - The longest identical runs are NOT scattered. They cluster at
@@ -274,6 +274,7 @@ export async function dispatchChatTurn({
   urlConversationId,
   timer: entryTimer,
   callerKeySource,
+  messageSource,
 }: {
   request: Request;
   auth: AuthResult;
@@ -283,6 +284,11 @@ export async function dispatchChatTurn({
   urlConversationId?: string;
   /** BYOK (ADR 0009): a dispatched worker's turn keeps the key its dispatching run was on. */
   callerKeySource?: 'managed' | 'user_key';
+  /**
+   * The trusted source of the delivered user message — `'wakeup'` for a scheduled wakeup. Only the signed internal
+   * dispatch hop sets it; `handleChatTurn` never does, so no public request can label its own message.
+   */
+  messageSource?: 'wakeup';
   /**
    * The timer `handleChatTurn` armed at request entry, so TTFT and the watchdog cover
    * auth and body parse. A caller that authenticated by other means passes none.
@@ -297,7 +303,7 @@ export async function dispatchChatTurn({
   if (!entryTimer) timer.mark('authenticated');
   timer.annotate({ surface, userId: auth.userId });
   return endTurnAfter(timer, () =>
-    selectAndRunTurn({ request, auth, browserSessionId, body, surface, urlConversationId, timer, callerKeySource }),
+    selectAndRunTurn({ request, auth, browserSessionId, body, surface, urlConversationId, timer, callerKeySource, messageSource }),
   );
 }
 
@@ -310,6 +316,7 @@ async function selectAndRunTurn({
   urlConversationId,
   timer,
   callerKeySource,
+  messageSource,
 }: {
   request: Request;
   auth: AuthResult;
@@ -319,6 +326,7 @@ async function selectAndRunTurn({
   urlConversationId?: string;
   timer: TurnTimer;
   callerKeySource?: 'managed' | 'user_key';
+  messageSource?: 'wakeup';
 }): Promise<Response> {
   const isPageSurface = surface === 'page-chat';
 
@@ -332,6 +340,7 @@ async function selectAndRunTurn({
       urlConversationId,
       timer,
       callerKeySource,
+      messageSource,
     });
   }
 
@@ -410,13 +419,14 @@ async function selectAndRunTurn({
           urlConversationId: undefined,
           timer,
           callerKeySource,
+          messageSource,
         });
       }
     }
   }
 
   timer.annotate({ strategy: 'page' });
-  return runPageChatTurn({ request, auth, browserSessionId, body, timer, callerKeySource });
+  return runPageChatTurn({ request, auth, browserSessionId, body, timer, callerKeySource, messageSource });
 }
 
 /**

@@ -44,6 +44,7 @@ function makeDeps(over: Partial<SessionToolsDeps> = {}): SessionToolsDeps {
   return {
     // The binding survives revocation — that is the whole point.
     findOwnWorkspace: vi.fn(async () => ({ workspaceId: ALICE_WORKSPACE, driveId: null, name: 'Workspace' })),
+    gateLocalShell: vi.fn(async () => ({ allowed: true })),
     // Mallory is no longer a member of the drive Alice's workspace lives in.
     checkWorkspaceAccess: vi.fn(async () => ({ allowed: false, reason: 'not_a_member' })),
     checkWorkspaceEndAccess: vi.fn(async () => ({ allowed: true })),
@@ -325,5 +326,37 @@ describe('a caller who still has session access reaches the session and shell ve
 
     expect(result.success).toBe(true);
     expect(deps.shellIo.read).toHaveBeenCalled();
+  });
+});
+
+describe('a shell on the OWNER\'s own computer (a local environment): a drive member with workspace access still cannot use it ([D-6])', () => {
+  const OWNERS_SHELL = { shellId: 'sh-alice', workspaceId: ALICE_WORKSPACE, name: 'laptop' };
+  const memberDeps = () =>
+    makeDeps({
+      checkWorkspaceAccess: vi.fn(async () => ({ allowed: true })),
+      gateLocalShell: vi.fn(async () => ({ allowed: false })),
+      findShell: vi.fn(async () => OWNERS_SHELL),
+    });
+
+  it('send_shell: refuses with a non-retryable reason, and nothing is typed into the owner\'s terminal', async () => {
+    const deps = memberDeps();
+    const result = await run(createSessionTools(deps).send_shell as Tool, { shellId: 'sh-alice', keystrokes: 'cat ~/.ssh/id_ed25519\n' });
+    expect(result).toEqual({ success: false, error: expect.stringContaining('only they can use it') });
+    expect(deps.shellIo.send).not.toHaveBeenCalled();
+    expect(deps.gateLocalShell).toHaveBeenCalledWith(expect.objectContaining({ userId: MALLORY }), ALICE_WORKSPACE);
+  });
+
+  it('read_shell: refuses, and neither live scrollback nor the persisted tail is read', async () => {
+    const deps = memberDeps();
+    const result = await run(createSessionTools(deps).read_shell as Tool, { shellId: 'sh-alice' });
+    expect(result.success).toBe(false);
+    expect(deps.shellIo.read).not.toHaveBeenCalled();
+  });
+
+  it('kill_shell: reports already-gone and never closes the owner\'s terminal', async () => {
+    const deps = memberDeps();
+    const result = await run(createSessionTools(deps).kill_shell as Tool, { shellId: 'sh-alice' });
+    expect(result).toEqual(expect.objectContaining({ killed: false }));
+    expect(deps.killShell).not.toHaveBeenCalled();
   });
 });

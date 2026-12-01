@@ -103,6 +103,7 @@ const results: UnsignedResult = {
   grant_denied: { type: 'grant_denied', grantId: 'g4', reason: 'policy_denied' },
   approval_revoke_result: { type: 'approval_revoke_result', approvalId: 'ch_9', removed: 1 },
   pause_result: { type: 'pause_result', envId: 'e1', pausedAt: 1_800_000_000_000, killed: 1 },
+  pty_opened: { type: 'pty_opened', grantId: 'g6', sessionId: 'pty_1', ephPub: Buffer.alloc(32, 5).toString('base64') },
 };
 
 function signResult(body: Omit<MachineResultFrame, 'sig'>, key = machine): MachineResultFrame {
@@ -209,6 +210,15 @@ describe('results — machine-signed over {grantId, resultHash} (invariant 7)', 
     expect(absent).not.toBe(empty);
   });
 
+  it('given a signed pty_opened, should verify; with the ephemeral key or session id swapped in flight, should deny bad_signature ([D-2])', () => {
+    const opened: MachineResultFrame = { type: 'pty_opened', grantId: 'g-pty', sessionId: 'pty_1', ephPub: Buffer.alloc(32, 7).toString('base64'), sig: '' };
+    const signed = signResult(opened);
+    expect(verifyMachineResult({ frame: signed, machinePublicKey: spki(machine), verify, hash }).ok).toBe(true);
+    expect(machineResultBindingId(signed)).toBe('g-pty');
+    expect(verifyMachineResult({ frame: { ...signed, ephPub: Buffer.alloc(32, 9).toString('base64') } as MachineResultFrame, machinePublicKey: spki(machine), verify, hash })).toEqual({ ok: false, reason: 'bad_signature' });
+    expect(verifyMachineResult({ frame: { ...signed, sessionId: 'pty_other' } as MachineResultFrame, machinePublicKey: spki(machine), verify, hash })).toEqual({ ok: false, reason: 'bad_signature' });
+  });
+
   it('given a malformed sig, should deny malformed without throwing', () => {
     const frame = { ...results.exec_result, sig: '!!' } as MachineResultFrame;
     expect(verifyMachineResult({ frame, machinePublicKey: spki(machine), verify, hash })).toEqual({ ok: false, reason: 'malformed' });
@@ -221,10 +231,11 @@ describe('results — machine-signed over {grantId, resultHash} (invariant 7)', 
     expect(verifyMachineResult({ frame: signResult(results.exec_result), machinePublicKey: spki(machine), verify: throwing, hash })).toEqual({ ok: false, reason: 'bad_signature' });
   });
 
-  it('should name exactly the exec/fs/denied result frames — PTY frames and pong are outside this verifier by design ([D-2])', () => {
-    expect([...MACHINE_RESULT_FRAME_TYPES].sort()).toEqual(['approval_revoke_result', 'exec_result', 'fs_read_result', 'fs_write_result', 'grant_denied', 'pause_result']);
-    expect(isMachineResultFrame({ type: 'pty_data', sessionId: 's', seq: 0, dataB64: '' })).toBe(false);
-    expect(isMachineResultFrame({ type: 'pty_exit', sessionId: 's', code: 0 })).toBe(false);
+  it('should name exactly the frames that answer a grant — pty_opened included; PTY stream frames (session HMAC, [D-2]) and pong are not', () => {
+    expect([...MACHINE_RESULT_FRAME_TYPES].sort()).toEqual(['approval_revoke_result', 'exec_result', 'fs_read_result', 'fs_write_result', 'grant_denied', 'pause_result', 'pty_opened']);
+    expect(isMachineResultFrame({ type: 'pty_data', sessionId: 's', seq: 0, dataB64: '', mac: '' })).toBe(false);
+    expect(isMachineResultFrame({ type: 'pty_exit', sessionId: 's', seq: 0, code: 0, mac: '' })).toBe(false);
+    expect(isMachineResultFrame({ type: 'pty_opened', grantId: 'g', sessionId: 's', ephPub: '', sig: '' })).toBe(true);
     expect(isMachineResultFrame({ type: 'pong', ts: 1 })).toBe(false);
     expect(isMachineResultFrame({ type: 'exec_result', grantId: 'g', exitCode: 0, stdoutB64: '', stderrB64: '', truncated: false, sig: '' })).toBe(true);
   });

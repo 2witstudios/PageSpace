@@ -7,9 +7,9 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/ret
 import { ScrollArea } from '@/retained/components/ui/scroll-area';
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectSeparator, SelectTrigger, SelectValue } from '@/retained/components/ui/select';
 import { Switch } from '@/retained/components/ui/switch';
-import { Loader2, Bot, FolderTree, Shield, Copy, Check, Code2, Wrench, TerminalSquare, Cable, ChevronLeft, KeyRound } from 'lucide-react';
+import { Loader2, Bot, FolderTree, Shield, Copy, Check, Code2, Wrench, TerminalSquare, Cable, ChevronLeft, KeyRound, AlarmClock, Moon } from 'lucide-react';
 import { toast } from 'sonner';
-import { useSWRConfig } from 'swr';
+import useSWR, { useSWRConfig } from 'swr';
 import { useForm, useFormState, Controller } from 'react-hook-form';
 import { patch, fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
 import Link from '@/retained-adapters/link';
@@ -21,7 +21,9 @@ import { useEditingStore } from '@/retained/stores/useEditingStore';
 import { useAgentMembership } from '@/retained/lib/ai/shared/hooks/useAgentMembership';
 import { useDriveEnvs } from '@/retained/hooks/drive-envs/useDriveEnvs';
 import { AgentIntegrationsPanel } from './AgentIntegrationsPanel';
+import { AgentDreamsPanel, fetchAgentDreams } from './AgentDreamsPanel';
 import { AgentAccountsPanel } from '@/retained/components/agent-accounts/AgentAccountsPanel';
+import { AgentScheduledPanel } from './AgentScheduledPanel';
 import {
   AgentSettingsMenu,
   type AgentSettingsCategory,
@@ -43,6 +45,7 @@ interface AgentConfig {
   toolExposureMode?: 'upfront' | 'search';
   sandboxEnabled?: boolean;
   defaultEnvId?: string | null;
+  dreamEnabled?: boolean;
 }
 
 interface PageAgentSettingsTabProps {
@@ -74,6 +77,8 @@ interface PageAgentSettingsTabProps {
    * agent page's settings sub-nav). When set, the in-form category menu
    * and its back link are not drawn; omit it for the drill-in menu. */
   category?: AgentSettingsCategory;
+  /** Scheduled → a wakeup's conversation link opens it here. */
+  onOpenConversation?: (conversationId: string) => void;
 }
 
 function ApiModelIdCard({ pageId }: { pageId: string }) {
@@ -132,6 +137,7 @@ interface FormData {
   toolExposureMode: 'upfront' | 'search';
   sandboxEnabled: boolean;
   defaultEnvId: string | null;
+  dreamEnabled: boolean;
 }
 
 /** The form values a saved config shows; provider and model fall back to the parent's selection. */
@@ -148,6 +154,7 @@ const formValuesFor = (config: AgentConfig, selectedProvider: string, selectedMo
   toolExposureMode: config.toolExposureMode ?? 'upfront',
   sandboxEnabled: config.sandboxEnabled ?? false,
   defaultEnvId: config.defaultEnvId ?? null,
+  dreamEnabled: config.dreamEnabled ?? false,
 });
 
 const SETTINGS_ITEMS: AgentSettingsMenuItem[] = [
@@ -181,6 +188,18 @@ const SETTINGS_ITEMS: AgentSettingsMenuItem[] = [
     description: 'API keys this agent can use without ever seeing them',
     icon: KeyRound,
   },
+  {
+    key: 'scheduled',
+    title: 'Scheduled',
+    description: 'Wakeups and watches this agent has set for you, with Cancel',
+    icon: AlarmClock,
+  },
+  {
+    key: 'dreams',
+    title: 'Dreams',
+    description: 'Nightly reflection that tidies Agent Memory and writes a dream journal',
+    icon: Moon,
+  },
 ];
 
 const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettingsTabProps>(({
@@ -198,6 +217,7 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
   onDirtyChange,
   onSaved,
   category,
+  onOpenConversation,
 }, ref) => {
   // Stable per-MOUNT identifier — distinguishes this instance from another
   // Settings surface for the SAME agent mounted elsewhere (see the
@@ -236,6 +256,9 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
     useAgentMembership(driveId, pageId);
 
   const { mutate: globalMutate } = useSWRConfig();
+  // D10: only the owner of the agent's drive may switch dreaming; the Dreams status says who that is.
+  const { data: dreamsStatus } = useSWR(activeCategory === 'dreams' ? `/api/pages/${pageId}/dreams` : null, fetchAgentDreams, { revalidateOnFocus: false });
+  const canSwitchDreaming = dreamsStatus?.isOwner === true;
 
   const handleMembershipRoleChange = useCallback(async (value: string) => {
     try {
@@ -266,6 +289,7 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
       toolExposureMode: config?.toolExposureMode ?? 'upfront',
       sandboxEnabled: config?.sandboxEnabled ?? false,
       defaultEnvId: config?.defaultEnvId ?? null,
+      dreamEnabled: config?.dreamEnabled ?? false,
     }
   });
 
@@ -456,6 +480,7 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
       if (dirtyFields.toolExposureMode) dirtyPatch.toolExposureMode = data.toolExposureMode;
       if (dirtyFields.sandboxEnabled) dirtyPatch.sandboxEnabled = data.sandboxEnabled;
       if (dirtyFields.defaultEnvId) dirtyPatch.defaultEnvId = data.defaultEnvId;
+      if (dirtyFields.dreamEnabled) dirtyPatch.dreamEnabled = data.dreamEnabled;
       const requestData = {
         ...dirtyPatch,
         ...(providerOrModelTouched && { aiProvider: resolvedProvider, aiModel: resolvedModel }),
@@ -517,6 +542,10 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
       // one exact key: the listing's URL carries query params
       // (`groupByDrive`, `includeSystemPrompt`) this component has no reason
       // to know the exact combination of.
+      // The Dreams section reads the switch from its own endpoint, so a saved change refreshes it too.
+      if (dirtyFields.dreamEnabled) {
+        void globalMutate(`/api/pages/${pageId}/dreams`);
+      }
       if (dirtyFields.defaultEnvId) {
         void globalMutate(
           (key) => typeof key === 'string' && key.startsWith('/api/ai/page-agents/multi-drive'),
@@ -1226,6 +1255,48 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
             )}
 
             {activeCategory === 'accounts' && <AgentAccountsPanel scope={{ kind: 'agent_page', pageId }} />}
+
+            {activeCategory === 'scheduled' && (
+              <AgentScheduledPanel pageId={pageId} onOpenConversation={onOpenConversation} />
+            )}
+
+            {activeCategory === 'dreams' && (
+              <>
+                <Card>
+                  <CardHeader>
+                    <div className="flex items-center justify-between gap-4">
+                      <div className="flex items-center gap-2">
+                        <Moon className="h-5 w-5" />
+                        <div>
+                          <CardTitle className="text-lg">Dreaming</CardTitle>
+                          <CardDescription>
+                            Each night while you&apos;re away, this agent looks back over its day with you, tidies its Agent Memory and writes a dream journal you can read. Dreams use your AI credits.
+                          </CardDescription>
+                          {dreamsStatus && !canSwitchDreaming && (
+                            <p className="mt-1 text-xs text-muted-foreground">
+                              Only {dreamsStatus.ownerName ?? 'the owner of this drive'} can turn dreaming on or off: dreams read their conversations with this agent and use their credits.
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                      <Controller
+                        name="dreamEnabled"
+                        control={control}
+                        render={({ field }) => (
+                          <Switch
+                            aria-label="Dreaming"
+                            checked={field.value}
+                            onCheckedChange={field.onChange}
+                            disabled={!canSwitchDreaming}
+                          />
+                        )}
+                      />
+                    </div>
+                  </CardHeader>
+                </Card>
+                <AgentDreamsPanel pageId={pageId} />
+              </>
+            )}
           </>
         )}
       </form>

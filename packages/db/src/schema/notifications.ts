@@ -33,7 +33,10 @@ export const notificationType = pgEnum('NotificationType', [
   // Product announcements (SDK/CLI launch and the like). Broadcast-only: never
   // raised as an in-app notification, but it needs an enum value so recipients
   // can opt out through the same email_notification_preferences mechanism.
-  'PRODUCT_UPDATE'
+  'PRODUCT_UPDATE',
+  // An agent messaged its owner on its own (SLP-2, notify_user). Bell, toast, desktop, push and
+  // email; held during quiet hours and capped per day (agent_message_deliveries).
+  'AGENT_MESSAGE'
 ]);
 
 /**

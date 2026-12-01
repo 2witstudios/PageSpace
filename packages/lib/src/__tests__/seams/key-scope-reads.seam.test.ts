@@ -189,6 +189,7 @@ const KEY_SCOPE_READ_LEDGER: Readonly<Record<string, Verdict>> = {
   'apps/web/src/lib/ai/tools/http-request-tools.ts#list_accounts.execute': AGENT_ACCOUNTS,
   'apps/web/src/lib/ai/tools/http-request-tools.ts#callerOf': AGENT_ACCOUNTS,
   'apps/web/src/lib/ai/tools/session-tools.ts#withinCredentialScope': AGENT_RUNTIME,
+  'apps/web/src/lib/ai/tools/wakeup-tools.ts#bindToTurn': ceiling('refuses to schedule a wakeup or watch from a drive-scoped credential (it would run later beyond the scope); never grants'),
   'apps/web/src/lib/ai/tools/session-tools.ts#readDispatchScope': AGENT_RUNTIME,
   'apps/web/src/lib/ai/tools/session-tools.ts#spawn_session.execute': AGENT_RUNTIME,
   'apps/web/src/lib/ai/tools/session-tools.ts#rename_workspace.execute': AGENT_RUNTIME,
@@ -258,6 +259,8 @@ const KEY_SCOPE_READ_LEDGER: Readonly<Record<string, Verdict>> = {
   'packages/lib/src/auth/oauth/code-lifecycle.ts#decideDeviceApproval': ISSUANCE,
   'apps/web/src/app/api/mcp-ws/route.ts#UPGRADE': CAPABILITY_SCOPES,
   'apps/web/src/app/api/env-bridge/ws/route.ts#UPGRADE': CAPABILITY_SCOPES,
+  // M2: the in-band `session_renew` checks the renewed token's env:bridge capability scope, as the upgrade does.
+  'apps/web/src/app/api/env-bridge/ws/route.ts#onSessionRenew': CAPABILITY_SCOPES,
   'packages/lib/src/auth/session-service.ts#SessionService.createSession': CAPABILITY_SCOPES,
   'packages/lib/src/auth/session-service.ts#SessionService.validateSessionWithReason': CAPABILITY_SCOPES,
   'packages/lib/src/permissions/enforced-context.ts#EnforcedAuthContext.fromSession': CAPABILITY_SCOPES,

@@ -27,12 +27,14 @@ export * from './schema/push-notifications';
 export * from './schema/integrations';
 export * from './schema/personalization';
 export * from './schema/automation-preferences';
+export * from './schema/agent-messages';
 export * from './schema/calendar';
 export * from './schema/calendar-triggers';
 export * from './schema/workflows';
 export * from './schema/workflow-runs';
 export * from './schema/workflow-run-steps';
 export * from './schema/task-triggers';
+export * from './schema/agent-wakeups';
 export * from './schema/rate-limit-buckets';
 export * from './schema/revoked-service-tokens';
 export * from './schema/auth-handoff-tokens';
@@ -77,6 +79,7 @@ export * from './schema/organizations';
 export * from './schema/org-guest-holds';
 export * from './schema/agent-accounts';
 export * from './schema/user-builtin-agents';
+export * from './schema/agent-dreams';
 export * from './schema/imago-drive-access';
 export * from './schema/feature-flags';
 export * from './schema/model-key-history';
@@ -109,12 +112,14 @@ import * as pushNotifications from './schema/push-notifications';
 import * as integrations from './schema/integrations';
 import * as personalization from './schema/personalization';
 import * as automationPreferences from './schema/automation-preferences';
+import * as agentMessages from './schema/agent-messages';
 import * as calendar from './schema/calendar';
 import * as calendarTriggers from './schema/calendar-triggers';
 import * as workflows from './schema/workflows';
 import * as workflowRuns from './schema/workflow-runs';
 import * as workflowRunSteps from './schema/workflow-run-steps';
 import * as taskTriggers from './schema/task-triggers';
+import * as agentWakeups from './schema/agent-wakeups';
 import * as rateLimitBuckets from './schema/rate-limit-buckets';
 import * as revokedServiceTokens from './schema/revoked-service-tokens';
 import * as authHandoffTokens from './schema/auth-handoff-tokens';
@@ -159,6 +164,7 @@ import * as orgs from './schema/organizations';
 import * as orgGuestHolds from './schema/org-guest-holds';
 import * as agentAccounts from './schema/agent-accounts';
 import * as userBuiltinAgents from './schema/user-builtin-agents';
+import * as agentDreams from './schema/agent-dreams';
 import * as imagoDriveAccess from './schema/imago-drive-access';
 import * as featureFlags from './schema/feature-flags';
 import * as modelKeyHistory from './schema/model-key-history';
@@ -192,12 +198,14 @@ export const schema = {
   ...integrations,
   ...personalization,
   ...automationPreferences,
+  ...agentMessages,
   ...calendar,
   ...calendarTriggers,
   ...workflows,
   ...workflowRuns,
   ...workflowRunSteps,
   ...taskTriggers,
+  ...agentWakeups,
   ...rateLimitBuckets,
   ...revokedServiceTokens,
   ...authHandoffTokens,
@@ -242,6 +250,7 @@ export const schema = {
   ...orgGuestHolds,
   ...agentAccounts,
   ...userBuiltinAgents,
+  ...agentDreams,
   ...imagoDriveAccess,
   ...featureFlags,
   ...modelKeyHistory,

@@ -74,6 +74,10 @@ export const WRITE_TOOLS = new Set([
   'delete_calendar_trigger',
   'set_task_trigger',
   'delete_task_trigger',
+  // Wakeup / watch operations (agent schedules its own future turns)
+  'schedule_wakeup',
+  'watch',
+  'cancel_wakeup',
   // Role management operations
   'create_drive_role',
   'update_drive_role',

@@ -56,12 +56,13 @@ import {
   connectFailureMessage,
   ensureShellSession,
   armIdleReap as armShellIdleReap,
+  closeShellSession,
   type ShellSessionDeps,
   type SocketLike as ShellSocketLike,
 } from './terminal/shell-handler';
-import { buildShellCheckAuth } from './terminal/shell-access';
+import { buildShellCheckAuth, localShellRefusal } from './terminal/shell-access';
 import { deriveShellSessionKey } from './terminal/shell-session-key';
-import { handleShellReadRequest, handleShellSendRequest } from './terminal/shell-io';
+import { handleShellCloseRequest, handleShellReadRequest, handleShellSendRequest } from './terminal/shell-io';
 import { buildAppLogHandlers, type AppLogSocketLike } from './app-logs/app-log-handler';
 import { handleShellActivityRequest } from './terminal/shell-activity';
 import { buildPreviewUpgradeHandler, previewHolderForUpgrade } from './dev-preview/preview-upgrade';
@@ -93,7 +94,10 @@ import { resolveSessionShellById } from '@pagespace/lib/services/agent-workspace
 import { createDbSessionShellStore } from '@pagespace/lib/services/agent-workspaces/workspace-shells-store';
 import { createDbAgentSessionStore } from '@pagespace/lib/services/agent-workspaces/agent-workspaces-store';
 import { createDbDriveEnvStore } from '@pagespace/lib/services/drive-envs/drive-envs-store';
-import { ensureDriveEnvSandbox } from '@pagespace/lib/services/drive-envs/env-provision-deps';
+import { ensureDriveEnvSandbox, gateLocalEnvForRequester } from '@pagespace/lib/services/drive-envs/env-provision-deps';
+import { createLocalPtyShellOpener } from './terminal/local-pty-shell';
+import { localEnvSandboxId, parseLocalEnvSandboxId } from '@pagespace/lib/services/sandbox/sandbox-host';
+import { environmentsDecision } from '@pagespace/lib/organizations/org-action-decisions';
 import { ensureAgentSessionSandbox } from '@pagespace/lib/services/agent-workspaces/agent-workspace-sprite';
 import { resolveSandboxNetworkOptions } from '@pagespace/lib/services/sandbox/network-options';
 import { getConfiguredEgressIpTag } from '@pagespace/lib/services/sandbox/egress-ip';
@@ -304,8 +308,20 @@ async function ensureShellSessionSandbox({ workspaceId, actor }: { workspaceId: 
       // `ensureDriveEnvSandbox` the web tier binds, so both processes fold one
       // keyspace under one tenant. Routing lives inside
       // `ensureAgentSessionSandbox`; this is only the binding it calls.
-      ensureEnvSandbox: async ({ envId, intent }) =>
-        ensureDriveEnvSandbox({
+      ensureEnvSandbox: async ({ envId, intent }) => {
+        // A LOCAL env (M2): the machine's socket lives in a WEB process, so this
+        // process can neither gate it (no live-connection reading here) nor
+        // reach it. It answers with the env's derived address and nothing else;
+        // the terminal is opened through the web instance holding the socket,
+        // which runs the full local-env gate for the person before signing a
+        // thing. The org's environments switch is still honoured here, exactly
+        // where `ensureDriveEnvSandbox` honours it.
+        const envRow = await (await dbDriveEnvStorePromise).findById(envId);
+        if (envRow?.substrate === 'local') {
+          if (!environmentsDecision((await getDrivePolicies(envRow.driveId))?.policies ?? null).ok) return { ok: false, reason: 'provision_failed', detail: 'org_policy' };
+          return { ok: true, sandboxId: localEnvSandboxId(envId), resumed: true };
+        }
+        return ensureDriveEnvSandbox({
           envId,
           intent,
           requester: actor,
@@ -316,7 +332,8 @@ async function ensureShellSessionSandbox({ workspaceId, actor }: { workspaceId: 
             // POL-10: the org's persistent-environments switch, read live at every start (same reader the web tier binds).
             getDriveOrgPolicies: async (id) => (await getDrivePolicies(id))?.policies ?? null,
           },
-        }),
+        });
+      },
       checkConcurrency: async ({ ownerId, alreadyProvisioned }) => {
         // Tier of the PAYER — the session's tenant (drive owner, else session
         // owner), resolved above — not the session creator's own tier (review
@@ -349,6 +366,9 @@ async function ensureShellSessionSandbox({ workspaceId, actor }: { workspaceId: 
   // capped at 20s, and neither is awaited — but it is two execs where one would
   // do. Suppressing it needs the provisioner to report whether it measured,
   // which is a change to the shared holder core.
+  // A local machine (M2) has no Sprite to measure or watch: nothing PageSpace runs there is billed or previewed.
+  if (parseLocalEnvSandboxId(result.sandboxId) !== null) return { ok: true, sandboxId: result.sandboxId };
+
   void measureWarmSessionStorageOnResume(row.id, result.sandboxId);
 
   // The sprite is awake (it was just ensured for a shell): attach the
@@ -440,7 +460,24 @@ const shellCheckAuth = buildShellCheckAuth({
       ownerId: subject.ownerId,
     });
     if (!allowedToRunCode) return { allowed: false, reason: 'code_execution_denied' };
-    return { allowed: true, session: subject };
+    return { allowed: true, session: subject, envId: row.envId };
+  },
+  gateLocalEnv: async ({ requester, envId }) => {
+    const store = await dbDriveEnvStorePromise;
+    const envRow = await store.findById(envId);
+    // A cloud environment's access is the session decision already made; a vanished one has no terminal to reach.
+    if (!envRow) return { ok: false, reason: 'local_refused' };
+    if (envRow.substrate !== 'local') return { ok: true };
+    // This process holds no bridge sockets, so it cannot read whether the machine is connected:
+    // that leg is the web tier's, checked at every open, and a lost machine ends its own terminals.
+    // Everything else — the flag, the code-execution tier, [D-6] owner-only, revoked, server ops — is decided here.
+    const gate = await gateLocalEnvForRequester({
+      row: envRow,
+      requester,
+      deps: { store, resolvePayer: resolveDriveEnvPayer, liveConnection: () => 'connected' },
+    });
+    if (gate.ok) return { ok: true };
+    return { ok: false, reason: localShellRefusal(gate.refusal) };
   },
   // WAL-2: the session's drive's payer, recorded under and capped against the ACTOR connecting.
   resolvePayer: makeResolveShellPayer(),
@@ -492,6 +529,11 @@ const shellCheckAuth = buildShellCheckAuth({
 const shellSessionDeps: ShellSessionDeps = {
   sessionMap: agentTerminalSessionMap,
   openShell: openPtyShell,
+  // Terminals on a LOCAL environment (M2) open through the web instance holding the machine's socket.
+  openLocalShell: createLocalPtyShellOpener({
+    webUrl: process.env.WEB_APP_URL,
+    log: (message, meta) => loggers.realtime.info(message, meta),
+  }),
   checkAuth: shellCheckAuth,
   persistSpriteExecId: async ({ shellId, spriteExecId }) => {
     const store = await dbSessionShellStorePromise;
@@ -805,6 +847,34 @@ const requestListener = (req: IncomingMessage, res: ServerResponse) => {
                 res.end(JSON.stringify(result.body));
             }).catch((error: unknown) => {
                 loggers.realtime.error('Shell input request failed', error instanceof Error ? error : new Error(String(error)));
+                res.writeHead(500, { 'Content-Type': 'application/json' });
+                res.end(JSON.stringify({ success: false, error: 'Internal error' }));
+            });
+        });
+    } else if (req.method === 'POST' && req.url === SHELL_BRIDGE_ROUTES.close) {
+        // The web tier removed a shell: end its live session now if it is a
+        // terminal on a LOCAL environment (a Sprite shell ends when the web
+        // tier kills its exec). See `handleShellCloseRequest`.
+        readCappedBody(body => {
+            const signatureHeader = req.headers['x-broadcast-signature'] as string;
+            if (!verifySignature(signatureHeader, body)) {
+                res.writeHead(401, { 'Content-Type': 'application/json' });
+                res.end(JSON.stringify({ error: 'Authentication failed' }));
+                return;
+            }
+
+            handleShellCloseRequest(
+                {
+                    sessionMap: agentTerminalSessionMap,
+                    sessionKeyFor: (shellId: string) => deriveShellSessionKey({ shellId }),
+                    closeSession: (session: TerminalSession) => closeShellSession(shellSessionDeps, agentTerminalSessionMap, session),
+                },
+                body,
+            ).then((result) => {
+                res.writeHead(result.status, { 'Content-Type': 'application/json' });
+                res.end(JSON.stringify(result.body));
+            }).catch((error: unknown) => {
+                loggers.realtime.error('Shell close request failed', error instanceof Error ? error : new Error(String(error)));
                 res.writeHead(500, { 'Content-Type': 'application/json' });
                 res.end(JSON.stringify({ success: false, error: 'Internal error' }));
             });

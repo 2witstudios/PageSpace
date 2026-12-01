@@ -3,7 +3,7 @@ import { credentialActor } from '@pagespace/lib/permissions/access-actor';
 import { assert } from './riteway';
 import type { SpriteInstanceLike } from '@pagespace/lib/services/sandbox/sandbox-client/sprites';
 import type { ShellDTO } from '@pagespace/lib/agent-workspaces/shells-contract';
-import { buildShellCheckAuth, type ShellCheckAuthDeps } from '../shell-access';
+import { buildShellCheckAuth, localShellRefusal, type ShellCheckAuthDeps } from '../shell-access';
 
 // A minimal, identity-carrying stand-in for a real Sprite instance — the access
 // layer only ever passes it through, never calls it.
@@ -42,8 +42,9 @@ function buildDeps(overrides: Partial<ShellCheckAuthDeps> = {}): {
     resolveShell: async () => ({ ok: true, shell: shellRow, cwd: '/home/user', spriteExecId: null }),
     checkSessionAccess: async () => {
       calls.checkSessionAccess += 1;
-      return { allowed: true, session: sessionSubject };
+      return { allowed: true, session: sessionSubject, envId: null };
     },
+    gateLocalEnv: async () => ({ ok: true }),
     resolvePayer: async () => {
       calls.resolvePayer += 1;
       return { charge: { kind: 'user' as const, userId: 'payer-1' }, driveId: 'drive-1' };
@@ -123,7 +124,7 @@ describe('buildShellCheckAuth — access half', () => {
     const { deps } = buildDeps({
       checkSessionAccess: async ({ workspaceId }) => {
         decidedAgainst.push(workspaceId);
-        return { allowed: true, session: sessionSubject };
+        return { allowed: true, session: sessionSubject, envId: null };
       },
     });
     const checkAuth = buildShellCheckAuth(deps);
@@ -258,11 +259,67 @@ describe('buildShellCheckAuth — access half', () => {
     });
   });
 
+  it('refuses a non-owner on a LOCAL environment in the access half, so a warm reattach and the re-auth tick enforce [D-6] too', async () => {
+    const denials: string[] = [];
+    const gated: Array<{ userId: string; envId: string }> = [];
+    const { deps, calls } = buildDeps({
+      checkSessionAccess: async () => ({ allowed: true, session: sessionSubject, envId: 'env-laptop' }),
+      gateLocalEnv: async ({ requester, envId }) => {
+        gated.push({ userId: requester.userId, envId });
+        return requester.userId === 'owner-1' ? { ok: true } : { ok: false, reason: 'local_owner_only' };
+      },
+      logDenied: (reason) => {
+        denials.push(reason);
+      },
+    });
+    const checkAuth = buildShellCheckAuth(deps);
+
+    const memberResult = await checkAuth({ actor: credentialActor('drive-mate', null), shellId: 'shl-1' });
+    const ownerResult = await checkAuth({ actor: credentialActor('owner-1', null), shellId: 'shl-1' });
+
+    assert({
+      given: 'a session bound to a local environment, a drive member allowed to run code, and the machine owner',
+      should: 'deny the member before any payer lookup and allow the owner',
+      actual: { member: memberResult, ownerOk: ownerResult.ok, gated, denials, payerCalls: calls.resolvePayer },
+      expected: {
+        member: { ok: false, reason: 'local_owner_only' },
+        ownerOk: true,
+        gated: [
+          { userId: 'drive-mate', envId: 'env-laptop' },
+          { userId: 'owner-1', envId: 'env-laptop' },
+        ],
+        denials: ['local_owner_only'],
+        payerCalls: 1,
+      },
+    });
+  });
+
+  it('never consults the local-environment gate for a session that is not bound to an environment', async () => {
+    let gateCalls = 0;
+    const { deps } = buildDeps({
+      gateLocalEnv: async () => {
+        gateCalls += 1;
+        return { ok: false, reason: 'local_refused' };
+      },
+    });
+    const checkAuth = buildShellCheckAuth(deps);
+
+    const result = await checkAuth({ actor: credentialActor('u-1', null), shellId: 'shl-1' });
+
+    assert({
+      given: 'a session with no environment',
+      should: 'authorize on the session decision alone',
+      actual: { ok: result.ok, gateCalls },
+      expected: { ok: true, gateCalls: 0 },
+    });
+  });
+
   it('surfaces a null driveId (a global-assistant session) so billing attributes to the owner', async () => {
     const { deps } = buildDeps({
       checkSessionAccess: async () => ({
         allowed: true,
         session: { workspaceId: 'ses-1', ownerId: 'owner-1', driveId: null },
+        envId: null,
       }),
       resolvePayer: async () => ({ charge: { kind: 'user' as const, userId: 'owner-1' }, driveId: null }),
     });
@@ -392,6 +449,25 @@ describe('buildShellCheckAuth — access half', () => {
 });
 
 describe('buildShellCheckAuth — resolveSandbox thunk', () => {
+  it('given a session bound to a LOCAL environment (M2), should resolve a local backend — no Sprite looked up — keeping the slot and the audit', async () => {
+    const audits: unknown[] = [];
+    const { deps, calls } = buildDeps({
+      ensureSessionSandbox: async () => {
+        calls.ensureSessionSandbox += 1;
+        return { ok: true, sandboxId: 'local-env:env-9' };
+      },
+      writeAudit: (row) => void audits.push(row),
+    });
+    const auth = await buildShellCheckAuth(deps)({ actor: credentialActor('u-1', null), shellId: 'shl-1' });
+    const sandbox = auth.ok ? await auth.resolveSandbox() : auth;
+    assert({
+      given: 'the shared ensure answering with a local environment\'s address',
+      should: 'hand back a local backend for that env, never read a Sprite, and still audit the launch',
+      actual: { backend: sandbox.ok ? (sandbox as { backend?: string }).backend : null, envId: sandbox.ok ? (sandbox as { envId?: string }).envId : null, spriteCalls: calls.getSprite, audits: audits.length },
+      expected: { backend: 'local', envId: 'env-9', spriteCalls: 0, audits: 1 },
+    });
+  });
+
   it('AUTHORIZES a connect whose concurrency slots are all consumed, so long as the caller does not create a PTY', async () => {
     // The regression this guards (inherited from the predecessor): the slot
     // used to be reserved by the access check itself. A free-tier user
@@ -650,6 +726,17 @@ describe('buildShellCheckAuth — resolveSandbox thunk', () => {
       should: 'record the override in the audit line under the session drive',
       actual: audits,
       expected: [{ command: 'claude --print', driveId: 'drive-1' }],
+    });
+  });
+});
+
+describe('localShellRefusal', () => {
+  it('names each local-env refusal by what the person can do about it, never "cannot reach" for a computer that is reachable', () => {
+    assert({
+      given: 'every refusal the local-env gate can return',
+      should: 'map owner-only, revoked, code-exec and not-allowed to their own reasons, and anything else to local_refused',
+      actual: ['bind_policy', 'revoked', 'code_exec_denied', 'flag_disabled', 'no_server_ops', 'not_connected', 'substrate_unsupported'].map(localShellRefusal),
+      expected: ['local_owner_only', 'local_revoked', 'code_execution_denied', 'local_not_allowed', 'local_not_allowed', 'local_refused', 'local_refused'],
     });
   });
 });

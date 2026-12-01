@@ -978,6 +978,19 @@ describe('the local-env connection slice (t07) — recordHello / recordHeartbeat
     expect(row?.lastSeenAt).toBeNull();
   });
 
+  it('recordHello / releaseHolder (M2): stamps the holding web instance; release clears it ONLY while it still names that instance', async () => {
+    const envId = await createLocal(true);
+    expect((await store.findLocalByEnvId(envId))?.holderInstanceId).toBeNull();
+    await store.recordHello({ envId, capabilities: CAPS, daemonEpoch: 'ep_1', now: NOW, holderInstanceId: 'web_a' });
+    expect((await store.findLocalByEnvId(envId))?.holderInstanceId).toBe('web_a');
+    // The machine reconnected to another instance before the first one noticed its socket closed.
+    await store.recordHello({ envId, capabilities: CAPS, daemonEpoch: 'ep_1', now: NOW, holderInstanceId: 'web_b' });
+    expect(await store.releaseHolder({ envId, holderInstanceId: 'web_a', now: NOW })).toBe(false);
+    expect((await store.findLocalByEnvId(envId))?.holderInstanceId).toBe('web_b');
+    expect(await store.releaseHolder({ envId, holderInstanceId: 'web_b', now: NOW })).toBe(true);
+    expect((await store.findLocalByEnvId(envId))?.holderInstanceId).toBeNull();
+  });
+
   it('recordHeartbeat: should move lastSeenAt forward and nothing else', async () => {
     const envId = await createLocal(true);
     await store.recordHello({ envId, capabilities: CAPS, daemonEpoch: 'ep_1', now: NOW });

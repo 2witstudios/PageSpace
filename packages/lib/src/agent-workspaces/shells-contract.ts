@@ -153,6 +153,13 @@ export const SHELL_BRIDGE_ROUTES = {
   input: '/api/shell-input',
   /** Activity/keepalive pings for a live PTY. */
   activity: '/api/shell-activity',
+  /**
+   * The shell was closed: end its live session NOW. Only a terminal on a LOCAL
+   * environment needs this — a Sprite shell ends when its exec is killed, but a
+   * terminal on the owner's computer has no exec id for the web tier to kill, so
+   * without it the PTY ran on until the 30-minute idle reap.
+   */
+  close: '/api/shell-close',
 } as const;
 
 export type ShellBridgeRoute = (typeof SHELL_BRIDGE_ROUTES)[keyof typeof SHELL_BRIDGE_ROUTES];
@@ -281,3 +288,16 @@ export interface ShellSendResult {
   reason?: string;
   error?: string;
 }
+
+/**
+ * `close` — end one shell's live session on the realtime process, if it is a
+ * terminal on a LOCAL environment (see `SHELL_BRIDGE_ROUTES.close`). A shell
+ * with no live session, or one on a Sprite, answers `closed: false`: there is
+ * nothing for this route to do, and the caller's own kill covers the Sprite.
+ */
+export const shellClosePayloadSchema = z.object({ shellId: z.string().min(1) });
+export type ShellClosePayload = z.infer<typeof shellClosePayloadSchema>;
+
+export type ShellCloseResult =
+  | { success: true; closed: boolean }
+  | { success: false; error: string };

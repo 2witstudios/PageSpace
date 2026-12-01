@@ -13,6 +13,7 @@ import {
   notificationHref,
   type StoredNotification,
 } from '@/retained/lib/notifications/notification-groups';
+import { isClassicPath } from '@pagespace/lib/notifications/agent-message-path';
 import { cn } from '@/retained/lib/utils';
 import { NotificationItem } from './notification-item';
 import { useNotificationFeed } from './use-notification-feed';
@@ -54,7 +55,10 @@ export default function NotificationsPage() {
   const open = (notification: StoredNotification) => {
     if (!notification.isRead) void feed.markRead(notification.id);
     const href = notificationHref(notification);
-    if (href !== null) router.push(href);
+    if (href === null) return;
+    // A Global Assistant agent message opens in classic, outside the /imago basePath.
+    if (isClassicPath(href)) window.location.assign(href);
+    else router.push(href);
   };
 
   return (

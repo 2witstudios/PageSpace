@@ -1,6 +1,7 @@
 import { eq, inArray, or, and, ne, isNull, gte, gt, asc, sql } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { users } from '@pagespace/db/schema/auth';
+import { agentWakeups, type AgentWatchSpec } from '@pagespace/db/schema/agent-wakeups';
 import { agentWorkspaces, agentWorkspaceShells } from '@pagespace/db/schema/agent-workspaces';
 import { driveEnvs } from '@pagespace/db/schema/drive-envs';
 import { driveEnvLocal, type DriveEnvLocalCapabilities, type DriveEnvLocalOwnerCredentials } from '@pagespace/db/schema/drive-env-local';
@@ -25,8 +26,10 @@ import { displayPreferences } from '@pagespace/db/schema/display-preferences';
 import { featureFlagUserOverrides } from '@pagespace/db/schema/feature-flags';
 import { userPersonalization, personalizationCandidates } from '@pagespace/db/schema/personalization';
 import { pulseSummaries } from '@pagespace/db/schema/dashboard';
+import { agentDreams } from '@pagespace/db/schema/agent-dreams';
 import { userHotkeyPreferences } from '@pagespace/db/schema/hotkeys';
 import { userAutomationPreferences } from '@pagespace/db/schema/automation-preferences';
+import { agentMessageDeliveries, userAgentMessagePreferences } from '@pagespace/db/schema/agent-messages';
 import { imagoDriveAccess } from '@pagespace/db/schema/imago-drive-access';
 import { userToastNotificationPreferences } from '@pagespace/db/schema/toast-notification-preferences';
 import { emailNotificationPreferences } from '@pagespace/db/schema/email-notifications';
@@ -299,6 +302,30 @@ export interface UserSettingsExport {
   imagoDriveAccess: { driveId: string; enabled: boolean; updatedAt: Date }[];
   /** Preview features an admin turned on or off for the subject in particular (feature_flag_user_overrides). */
   featureFlags: { flagKey: string; enabled: boolean; updatedAt: Date }[];
+  /** Agent-message notification settings (SLP-2); null = never set (the defaults apply). */
+  agentMessages: {
+    agentMessagesEnabled: boolean;
+    quietHoursEnabled: boolean;
+    quietHoursStart: string;
+    quietHoursEnd: string;
+    dailyCap: number;
+    updatedAt: Date;
+  } | null;
+  /** Every notify_user call an agent made to the subject, and whether it notified them (delivered, held or dropped, and why). */
+  agentMessageDeliveries: {
+    agentPageId: string | null;
+    conversationId: string;
+    messageId: string;
+    agentName: string;
+    title: string;
+    message: string;
+    outcome: string;
+    reason: string;
+    localDate: string;
+    releaseAt: Date | null;
+    releasedAt: Date | null;
+    createdAt: Date;
+  }[];
 }
 
 export interface UserPersonalizationExport {
@@ -345,6 +372,24 @@ export interface UserPulseSummaryExport {
 }
 
 /**
+ * One nightly dream of one of the subject's agents (SLP-3): when it ran, how it ended, the follow-ups it proposed and
+ * which pages it wrote. The journal and Agent Memory themselves are pages, exported with the subject's pages.
+ */
+export interface UserAgentDreamExport {
+  agentPageId: string;
+  trigger: string;
+  status: string;
+  windowStart: Date | null;
+  startedAt: Date;
+  finishedAt: Date | null;
+  journalPageId: string | null;
+  memoryPageId: string | null;
+  followUps: { topic: string; reason: string }[];
+  usage: { provider: string; model: string; calls: number; inputTokens: number; outputTokens: number } | null;
+  error: string | null;
+}
+
+/**
  * Content the export left out because an org's sign-in policy refuses the credential that requested it (SEC-2/3,
  * D-OW-62). Recorded in the manifest so the subject knows to sign in again (or with a passkey) and export again.
  *
@@ -353,7 +398,7 @@ export interface UserPulseSummaryExport {
  *     or did in such a drive (`count` = messages, files, task lists, activity entries). Global AI conversations and
  *     direct messages belong to no drive and are always carried.
  *   - `memoryPages`: memory pages restating content distilled from org drives (`count` = pages).
- *   - `pulseSummaries`, `personalizationCandidates`: rows derived from org drives (`count` = rows).
+ *   - `pulseSummaries`, `personalizationCandidates`, `agentDreams`: rows derived from org drives (`count` = rows).
  *   - `personalization`: the distilled memory (About You, Communication, Rules) in personalization.json (`count` = 1).
  */
 export type ExportWithheldCategory =
@@ -365,7 +410,8 @@ export type ExportWithheldCategory =
   | 'memoryPages'
   | 'pulseSummaries'
   | 'personalization'
-  | 'personalizationCandidates';
+  | 'personalizationCandidates'
+  | 'agentDreams';
 
 export interface ExportWithheld {
   category: ExportWithheldCategory;
@@ -566,6 +612,8 @@ export interface AllUserData {
   personalization: UserPersonalizationExport | null;
   personalizationCandidates: UserPersonalizationCandidateExport[];
   pulseSummaries: UserPulseSummaryExport[];
+  /** The subject's agents' dreams (SLP-3). */
+  agentDreams: UserAgentDreamExport[];
   /** What this bundle left out under an org sign-in policy (SEC-2/3); written to the manifest, never a file. */
   withheld: ExportWithheld[];
   agentWorkspaces: UserAgentWorkspaceExport[];
@@ -578,6 +626,8 @@ export interface AllUserData {
   localEnvironmentActivity: UserLocalEnvActivityExport[];
   /** Approvals the subject gave in the chat, or that stand on a machine the subject owns — `drive_env_approvals`. */
   localEnvironmentApprovals: UserLocalEnvApprovalExport[];
+  /** Wakeups and watches the subject's agents scheduled for them — `agent_wakeups` rows the subject owns. */
+  agentWakeups: UserAgentWakeupExport[];
   /** The subject's own agent-account row (ADR 0008), secrets withheld; empty for a human. */
   agentIdentity: UserAgentIdentityExport[];
   /** Orgs the subject OWNS (X-2). */
@@ -1350,7 +1400,7 @@ export async function collectUserDisplayPreferences(database: DB, userId: string
 
 /** Every settings row the subject owns, in one Art 15 category. */
 export async function collectUserSettings(database: DB, userId: string): Promise<UserSettingsExport> {
-  const [hotkeys, automation, toast, email, imagoAccess, flags] = await Promise.all([
+  const [hotkeys, automation, toast, email, imagoAccess, flags, agentMessages, agentDeliveries] = await Promise.all([
     database
       .select({ hotkeyId: userHotkeyPreferences.hotkeyId, binding: userHotkeyPreferences.binding, updatedAt: userHotkeyPreferences.updatedAt })
       .from(userHotkeyPreferences)
@@ -1376,6 +1426,34 @@ export async function collectUserSettings(database: DB, userId: string): Promise
       .select({ flagKey: featureFlagUserOverrides.flagKey, enabled: featureFlagUserOverrides.enabled, updatedAt: featureFlagUserOverrides.updatedAt })
       .from(featureFlagUserOverrides)
       .where(eq(featureFlagUserOverrides.userId, userId)),
+    database
+      .select({
+        agentMessagesEnabled: userAgentMessagePreferences.agentMessagesEnabled,
+        quietHoursEnabled: userAgentMessagePreferences.quietHoursEnabled,
+        quietHoursStart: userAgentMessagePreferences.quietHoursStart,
+        quietHoursEnd: userAgentMessagePreferences.quietHoursEnd,
+        dailyCap: userAgentMessagePreferences.dailyCap,
+        updatedAt: userAgentMessagePreferences.updatedAt,
+      })
+      .from(userAgentMessagePreferences)
+      .where(eq(userAgentMessagePreferences.userId, userId)),
+    database
+      .select({
+        agentPageId: agentMessageDeliveries.agentPageId,
+        conversationId: agentMessageDeliveries.conversationId,
+        messageId: agentMessageDeliveries.messageId,
+        agentName: agentMessageDeliveries.agentName,
+        title: agentMessageDeliveries.title,
+        message: agentMessageDeliveries.message,
+        outcome: agentMessageDeliveries.outcome,
+        reason: agentMessageDeliveries.reason,
+        localDate: agentMessageDeliveries.localDate,
+        releaseAt: agentMessageDeliveries.releaseAt,
+        releasedAt: agentMessageDeliveries.releasedAt,
+        createdAt: agentMessageDeliveries.createdAt,
+      })
+      .from(agentMessageDeliveries)
+      .where(eq(agentMessageDeliveries.userId, userId)),
   ]);
   return {
     hotkeys,
@@ -1386,6 +1464,8 @@ export async function collectUserSettings(database: DB, userId: string): Promise
     emailNotifications: email,
     imagoDriveAccess: imagoAccess,
     featureFlags: flags,
+    agentMessages: agentMessages[0] ?? null,
+    agentMessageDeliveries: agentDeliveries,
   };
 }
 
@@ -1517,6 +1597,31 @@ export async function collectUserPulseSummaries(database: DB, userId: string): P
     .from(pulseSummaries)
     .where(eq(pulseSummaries.userId, userId));
   return [...rows].sort((a, b) => new Date(a.generatedAt).getTime() - new Date(b.generatedAt).getTime());
+}
+
+/** A dream as collected, with the orgs whose drives fed it (D-OW-62); the gate strips the provenance. */
+export type CollectedAgentDream = UserAgentDreamExport & { orgIds: string[] };
+
+/** Every dream run for the subject (they are its owner: their conversations, their credits), oldest first. */
+export async function collectUserAgentDreams(database: DB, userId: string): Promise<CollectedAgentDream[]> {
+  const rows = await database
+    .select({
+      agentPageId: agentDreams.agentPageId,
+      trigger: agentDreams.trigger,
+      status: agentDreams.status,
+      windowStart: agentDreams.windowStart,
+      startedAt: agentDreams.startedAt,
+      finishedAt: agentDreams.finishedAt,
+      journalPageId: agentDreams.journalPageId,
+      memoryPageId: agentDreams.memoryPageId,
+      followUps: agentDreams.followUps,
+      usage: agentDreams.usage,
+      error: agentDreams.error,
+      orgIds: agentDreams.orgIds,
+    })
+    .from(agentDreams)
+    .where(eq(agentDreams.userId, userId));
+  return [...rows].sort((a, b) => new Date(a.startedAt).getTime() - new Date(b.startedAt).getTime());
 }
 
 /**
@@ -1841,6 +1946,59 @@ export interface UserLocalEnvironmentExport {
   revokedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
+}
+
+/**
+ * The subject's scheduled wakeups and watches (epic Agent Sleep, SLP-1): every
+ * `agent_wakeups` row they own, whatever its status, with the prompt, the
+ * schedule, what a watch observes and how each fire ended.
+ *
+ * Left out on purpose: `pendingChanges` / `inflightChanges`. Those are
+ * transient snapshots of OTHER people's activity (their names and the titles of
+ * pages they edited) waiting for the next fire; once delivered they are part of
+ * the subject's conversation, which `messages.json` already carries.
+ */
+export interface UserAgentWakeupExport {
+  id: string;
+  kind: string;
+  status: string;
+  createdBy: string;
+  prompt: string;
+  agentPageId: string | null;
+  conversationId: string;
+  fireAt: Date | null;
+  expiresAt: Date | null;
+  firedAt: Date | null;
+  error: string | null;
+  watch: AgentWatchSpec | null;
+  fireCount: number;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export async function collectUserAgentWakeups(database: DB, userId: string): Promise<UserAgentWakeupExport[]> {
+  const rows = await database
+    .select({
+      id: agentWakeups.id,
+      kind: agentWakeups.kind,
+      status: agentWakeups.status,
+      createdBy: agentWakeups.createdBy,
+      prompt: agentWakeups.prompt,
+      agentPageId: agentWakeups.agentPageId,
+      conversationId: agentWakeups.conversationId,
+      fireAt: agentWakeups.fireAt,
+      expiresAt: agentWakeups.expiresAt,
+      firedAt: agentWakeups.firedAt,
+      error: agentWakeups.error,
+      watch: agentWakeups.watch,
+      fireCount: agentWakeups.fireCount,
+      createdAt: agentWakeups.createdAt,
+      updatedAt: agentWakeups.updatedAt,
+    })
+    .from(agentWakeups)
+    .where(eq(agentWakeups.userId, userId));
+  // Ordered in JS for the same reason as `collectUserLocalEnvironments`.
+  return [...rows].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
 }
 
 export async function collectUserLocalEnvironments(database: DB, userId: string): Promise<UserLocalEnvironmentExport[]> {
@@ -2423,7 +2581,7 @@ export async function collectAllUserData(database: DB, userId: string, gate: Exp
   // Positional: this destructuring order must exactly match the Promise.all array
   // order below (each collector returns a differently-shaped array, so TypeScript
   // cannot catch a reorder/insert mismatch here).
-  const [collectedPages, userSheets, collectedMessages, collectedFiles, collectedActivity, userSystemLogs, userApiMetrics, userErrorLogs, aiUsage, collectedTasks, userSessions, userNotifications, userDisplayPreferences, userSettings, collectedPersonalization, collectedCandidates, collectedPulse, userAgentWorkspaces, userAgentAccounts, userStreamState, userContentTags, userLocalEnvironments, userLocalEnvActivity, userLocalEnvApprovals, userOrganizations, userOrgMembership, userWallet, userAgentIdentity] = await Promise.all([
+  const [collectedPages, userSheets, collectedMessages, collectedFiles, collectedActivity, userSystemLogs, userApiMetrics, userErrorLogs, aiUsage, collectedTasks, userSessions, userNotifications, userDisplayPreferences, userSettings, collectedPersonalization, collectedCandidates, collectedPulse, collectedDreams, userAgentWorkspaces, userAgentAccounts, userStreamState, userContentTags, userLocalEnvironments, userLocalEnvActivity, userLocalEnvApprovals, userOrganizations, userOrgMembership, userWallet, userAgentIdentity, userAgentWakeups] = await Promise.all([
     collectUserPages(database, userId, driveIds),
     collectUserSheets(database, userId, driveIds),
     collectUserMessages(database, userId),
@@ -2441,6 +2599,7 @@ export async function collectAllUserData(database: DB, userId: string, gate: Exp
     collectUserPersonalization(database, userId),
     collectUserPersonalizationCandidates(database, userId),
     collectUserPulseSummaries(database, userId),
+    collectUserAgentDreams(database, userId),
     collectUserAgentWorkspaces(database, userId),
     collectUserAgentAccounts(database, userId),
     collectUserStreamState(database, userId),
@@ -2452,6 +2611,7 @@ export async function collectAllUserData(database: DB, userId: string, gate: Exp
     collectUserOrgMembership(database, userId),
     collectUserWallet(database, userId),
     collectUserAgentIdentity(database, userId),
+    collectUserAgentWakeups(database, userId),
   ]);
 
   const withheld = new WithheldLedger();
@@ -2519,6 +2679,7 @@ export async function collectAllUserData(database: DB, userId: string, gate: Exp
 
   const userPersonalizationCandidates = await keepAdmitted(collectedCandidates, gate, 'personalizationCandidates', withheld);
   const userPulseSummaries = await keepAdmitted(collectedPulse, gate, 'pulseSummaries', withheld);
+  const userAgentDreams = await keepAdmitted(collectedDreams, gate, 'agentDreams', withheld);
 
   return {
     profile,
@@ -2540,6 +2701,7 @@ export async function collectAllUserData(database: DB, userId: string, gate: Exp
     personalization: userPersonalizationData,
     personalizationCandidates: userPersonalizationCandidates,
     pulseSummaries: userPulseSummaries,
+    agentDreams: userAgentDreams,
     withheld: withheld.entries(),
     agentWorkspaces: userAgentWorkspaces,
     agentAccounts: userAgentAccounts,
@@ -2552,6 +2714,7 @@ export async function collectAllUserData(database: DB, userId: string, gate: Exp
     orgMembership: userOrgMembership,
     wallet: userWallet,
     agentIdentity: userAgentIdentity,
+    agentWakeups: userAgentWakeups,
   };
 }
 

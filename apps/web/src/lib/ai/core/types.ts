@@ -17,6 +17,9 @@ export interface ToolExecutionContext {
    */
   accessActor: AccessActor;
   conversationId?: string;
+  // The id the assistant message of THIS turn is persisted under (SLP-2.2): notify_user deep-links
+  // the notification to it. Absent outside a chat turn (no reply to open).
+  assistantMessageId?: string;
   // User's IANA timezone (e.g., "America/New_York") for timezone-aware tool operations
   timezone?: string;
   // AI attribution for activity logging
