@@ -82,13 +82,13 @@ import type { MCPTool } from '@/types/mcp';
 import type { LocationContext } from '@/lib/ai/shared/chat-types';
 import type { ContextRef } from '@/lib/ai/shared/buildContextRef';
 import { AIMonitoring } from '@pagespace/lib/monitoring/ai-monitoring';
-import { calculateTotalContextSize } from '@pagespace/lib/monitoring/ai-context-calculator';
+import { calculateTotalContextSize, getContextWindowSize } from '@pagespace/lib/monitoring/ai-context-calculator';
 import {
   attachStreamFinisher,
   createStreamAbortController,
   removeStream,
 } from '@/lib/ai/core/stream-abort-registry';
-import { runAgentWithRetry, AGENT_MAX_STEPS, isRunAborted, type RunAgentWithRetryResult } from '@/lib/ai/core/run-agent-with-retry';
+import { runAgentWithRetry, AGENT_MAX_STEPS, agentRunSucceeded, isRunAborted, type RunAgentWithRetryResult } from '@/lib/ai/core/run-agent-with-retry';
 import { agentRunBillingFields } from '@/lib/ai/core/agent-run-billing';
 import { resolveGenerationAdmission } from '@/lib/ai/core/generation-admission';
 import { makeOnStepFinishHandler } from '@/lib/ai/core/step-finish-handler';
@@ -106,7 +106,7 @@ import {
   appendTurnContextToLastUserMessage,
   withCacheBreakpoints,
 } from '@/lib/ai/core/prompt-assembly';
-import { prepareHistoryForModel, finishModelRequest, agentLoopPrepareStep } from '@/lib/ai/core/context-assembly';
+import { prepareHistoryForModel, finishModelRequest, agentLoopPrepareStep, cacheBoundaryFor } from '@/lib/ai/core/context-assembly';
 import {
   resolveOrCreateConversation,
   ConversationOwnershipError,
@@ -1109,7 +1109,7 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
     // Sanitize, compact, and elide via the unified seam.
     // finalSystemPrompt + finalTools are now known — pass for accurate token budgeting.
     // IIFE keeps the outputs const (each is assigned exactly once).
-    const { modelMessages, stableBoundaryIndex, scheduleCompaction, contextMessagesForTracking } =
+    const { modelMessages, stableBoundaryIndex, scheduleCompaction, scheduleOverflowCompaction, contextMessagesForTracking } =
       await (async () => {
         const prepared = await prepareHistoryForModel({
           history: conversationHistory,
@@ -1158,6 +1158,7 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
           modelMessages,
           stableBoundaryIndex,
           scheduleCompaction: prepared.scheduleCompaction,
+          scheduleOverflowCompaction: prepared.scheduleOverflowCompaction,
           contextMessagesForTracking,
         };
       })();
@@ -1298,6 +1299,41 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
         // Server-side, in-request retry: transparently re-drive the loop under one
         // message envelope when an attempt drops mid-loop or ends without finishing.
         // The loop lives inside execute(), so onFinish still fires exactly once below.
+        // Built once per turn, not per streamText call: a recovered run (CHAT-7) is a second
+        // call, and tools that move the agent's focus (create_page) mutate currentWorkingPage
+        // in place — a fresh object per call would reset it to the turn-start page.
+        const toolExecutionContext = {
+          userId,
+          accessActor: driver, // tools ask org sign-in policy of the global turn's driver
+          timezone: userTimezone,
+          // POL-8: the tools are judged by the model this turn resolved.
+          ...toolModelContext(providerResult),
+          conversationId,
+          // notify_user opens the notification at this turn's reply (SLP-2.2).
+          assistantMessageId: serverAssistantMessageId,
+          locationContext,
+          // Turn-start snapshot of the agent's working page — tools that
+          // shift focus (e.g. create_page) mutate this in place so later
+          // tool calls in the same turn track the agent's own actions
+          // rather than staying pinned to the turn-start snapshot.
+          currentWorkingPage: locationContext?.currentPage ? {
+            id: locationContext.currentPage.id,
+            title: locationContext.currentPage.title,
+            type: locationContext.currentPage.type,
+          } : undefined,
+          modelCapabilities: modelCapabilitiesForTools,
+          isAdmin: auth.role === 'admin',
+          subscriptionTier: userSubscriptionTier,
+          imageGenerationModel: userImageGenerationModel ?? DEFAULT_IMAGE_MODEL,
+          creditSpend: credit,
+          chatSource: { type: 'global' as const },
+          authSessionId: authSessionIdOf(auth),
+          // Worker-dispatch chain depth (spawn_session/send_session) — the
+          // X-Agent-Dispatch-Depth header is how depth survives the HTTP
+          // hop; forging it low is the default, forging it high only
+          // restricts the forger. 0 for a direct user request.
+          agentCallDepth: agentDispatchDepth,
+        };
         const runResult = await runAgentWithRetry({
           writer,
           // The COMPOSED signal: this loop checks `abortSignal.aborted` before
@@ -1311,11 +1347,18 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
           startTimeMs: startTime,
           logger: loggers.api,
           toSentMessages,
+          // A transcript that outgrows the model's window is cut and retried once, and
+          // compacted at once (CHAT-7). Same model and provider the history seam budgeted on.
+          contextOverflow: {
+            contextWindowTokens: getContextWindowSize(currentModel, currentProvider),
+            overheadTokens: contextCalculation.systemPromptTokens + contextCalculation.toolDefinitionTokens,
+            onOverflow: scheduleOverflowCompaction,
+          },
           buildStreamText: (messages, opts) => {
             turnTimer.modelRequest();
             const messagesWithContext = toSentMessages(messages);
             // Apply cache breakpoints: A) last message, B) summary/elision boundary.
-            const cachedMessages = withCacheBreakpoints(messagesWithContext, stableBoundaryIndex);
+            const cachedMessages = withCacheBreakpoints(messagesWithContext, cacheBoundaryFor(stableBoundaryIndex, opts));
             return streamText({
             model,
             // Stable system prompt — volatile sections removed; stays byte-identical
@@ -1325,45 +1368,14 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
             tools: finalTools,
             // hasToolCall on the pause tools is documentation: ask_user has no
             // execute, so v6 halts the loop on it anyway (finishReason 'tool-calls').
-            stopWhen: [finishWithReply(FINISH_TOOL_NAME), ...pauseToolNames.map((name) => hasToolCall(name)), stepCountIs(AGENT_MAX_STEPS)],
+            stopWhen: [finishWithReply(FINISH_TOOL_NAME), ...pauseToolNames.map((name) => hasToolCall(name)), stepCountIs(opts?.maxSteps ?? AGENT_MAX_STEPS)],
             // The user's Stop composed with the mid-stream credit ceiling —
             // the registry signal alone only fires on an explicit user stop.
             abortSignal: generationAbortSignal,
             onStepFinish: onStepFinishForCredits
               ? async ({ usage }) => { onStepFinishForCredits(usage); }
               : undefined,
-            experimental_context: {
-              userId,
-              accessActor: driver, // tools ask org sign-in policy of the global turn's driver
-              timezone: userTimezone,
-              // POL-8: the tools are judged by the model this turn resolved.
-              ...toolModelContext(providerResult),
-              conversationId,
-              // notify_user opens the notification at this turn's reply (SLP-2.2).
-              assistantMessageId: serverAssistantMessageId,
-              locationContext,
-              // Turn-start snapshot of the agent's working page — tools that
-              // shift focus (e.g. create_page) mutate this in place so later
-              // tool calls in the same turn track the agent's own actions
-              // rather than staying pinned to the turn-start snapshot.
-              currentWorkingPage: locationContext?.currentPage ? {
-                id: locationContext.currentPage.id,
-                title: locationContext.currentPage.title,
-                type: locationContext.currentPage.type,
-              } : undefined,
-              modelCapabilities: modelCapabilitiesForTools,
-              isAdmin: auth.role === 'admin',
-              subscriptionTier: userSubscriptionTier,
-              imageGenerationModel: userImageGenerationModel ?? DEFAULT_IMAGE_MODEL,
-              creditSpend: credit,
-              chatSource: { type: 'global' as const },
-              authSessionId: authSessionIdOf(auth),
-              // Worker-dispatch chain depth (spawn_session/send_session) — the
-              // X-Agent-Dispatch-Depth header is how depth survives the HTTP
-              // hop; forging it low is the default, forging it high only
-              // restricts the forger. 0 for a direct user request.
-              agentCallDepth: agentDispatchDepth,
-            },
+            experimental_context: toolExecutionContext,
             maxRetries: 20,
             onAbort: () => {
               loggers.api.info('Global Assistant Chat API: Stream aborted by user', {
@@ -1511,7 +1523,7 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
             messageId,
             // 'exhausted' = retry shell gave up (failure); clean/terminal = a real
             // completion. Cost still settles regardless (the provider charged us).
-            success: agentRun?.finalOutcome !== 'exhausted',
+            success: agentRunSucceeded(agentRun),
             holdId,
             walletId: credit.walletId,
             contextMessages: contextCalculation.messageIds,

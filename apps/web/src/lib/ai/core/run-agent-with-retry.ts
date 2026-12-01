@@ -9,8 +9,12 @@ import type {
 } from 'ai';
 import type { ProviderMetadataCarrier } from '@pagespace/lib/monitoring/ai-monitoring';
 import { classifyAttempt } from './agent-finish-classifier';
+import { contextOverflowLimitTokens, isContextOverflowError } from './context-overflow-error';
+import { overflowRecoveryBudget, trimModelMessagesToBudget } from './context-overflow-trim';
+import { withoutEmptyAssistantMessages } from './empty-assistant-messages';
 import { needsFinalReply, stepHasReplyText, type ReplyStep } from './final-reply';
 import { pipeUIMessageStreamStrippingStart } from './stream-pipe-utils';
+import { TURN_ERROR_PART_TYPE, turnErrorMessage, type TurnErrorData } from '@/lib/ai/shared/turn-error';
 
 /**
  * Hard cap on agent tool-loop steps per attempt. This single value carries a
@@ -18,17 +22,49 @@ import { pipeUIMessageStreamStrippingStart } from './stream-pipe-utils';
  * route's `stopWhen` AND the `maxSteps` passed to `runAgentWithRetry`, because the
  * classifier distinguishes a step-budget terminal from other tool-calls finishes by
  * comparing the step count to it. Keep it here, imported by every consumer, so the
- * three never drift.
+ * three never drift. (A call that continues a run after a context overflow passes its
+ * remaining share as `AgentCallOptions.maxSteps`; routes use that in its place.)
  */
 export const AGENT_MAX_STEPS = 100;
 
 /**
- * Per-call overrides the shell asks `buildStreamText` to apply. Only the forced
- * final-reply call sets one: `toolChoice: 'none'` so the model can only answer in
- * text (see final-reply.ts).
+ * Per-call overrides the shell asks `buildStreamText` to apply. Routes spread them into
+ * `agentLoopPrepareStep`, which is what makes each one hold for every step of the call.
  */
 export interface AgentCallOptions {
+  /** The forced final-reply call: the model can only answer in text (see final-reply.ts). */
   toolChoice?: 'none';
+  /**
+   * The call after a context overflow (CHAT-7): every step's messages are cut to this many
+   * tokens, so a recovered run that keeps working cannot grow back over the window.
+   */
+  contextBudgetTokens?: number;
+  /**
+   * The step cap for a call that continues a run which already took steps (a recovery after a
+   * mid-run overflow), so the turn as a whole stays within AGENT_MAX_STEPS. Routes use it in
+   * `stepCountIs(...)` in place of AGENT_MAX_STEPS when set.
+   */
+  maxSteps?: number;
+}
+
+/**
+ * What the shell needs to recover from a context overflow (CHAT-7). Without it an overflow is
+ * still recognised, and reported as such, but never retried — the same prompt would only be
+ * refused again.
+ */
+export interface ContextOverflowRecovery {
+  /** The model's context window, in tokens (getContextWindowSize). */
+  contextWindowTokens: number;
+  /** System prompt and tool definitions, in tokens: sent with every call and never cut. */
+  overheadTokens: number;
+  /**
+   * Called once, on the first overflow, before the retry — the route schedules a compaction of
+   * the conversation here, so the next turn starts from a summary instead of hitting it again.
+   * `reportedLimitTokens` is the limit the provider stated, when it stated one. Returns whether a
+   * compaction actually started (a single long turn has nothing earlier to summarise), which
+   * decides whether the failure notice may tell the person to try again after it compacts.
+   */
+  onOverflow?: (info: { reportedLimitTokens?: number }) => boolean | void;
 }
 
 /** Minimal shape of a `streamText` result the retry shell consumes. */
@@ -79,6 +115,8 @@ export interface RunAgentWithRetryParams {
   /** Backoff before retry attempt N (0-indexed). Default 0.5s then 1.5s. Injectable for tests. */
   backoffMs?: (attempt: number) => number;
   logger: Logger;
+  /** Context-overflow recovery (CHAT-7); see ContextOverflowRecovery. */
+  contextOverflow?: ContextOverflowRecovery;
 }
 
 /**
@@ -140,6 +178,22 @@ export function isRunAborted(params: {
   return params.agentRun?.terminalReason === 'aborted' || params.abortSignal.aborted;
 }
 
+/**
+ * Whether a run counts as a success in usage monitoring: anything but a give-up the person sees
+ * as an error — retries exhausted, a provider failure after content, or a conversation that no
+ * longer fits the model (CHAT-7). Cost settles either way; this only keeps failures visible in
+ * the success-rate metrics. A missing run (pre-aborted) stays a success, as before.
+ */
+export function agentRunSucceeded(
+  agentRun: Pick<RunAgentWithRetryResult, 'finalOutcome' | 'terminalReason'> | undefined,
+): boolean {
+  return (
+    agentRun?.finalOutcome !== 'exhausted' &&
+    agentRun?.terminalReason !== 'provider-error' &&
+    agentRun?.terminalReason !== 'context-overflow'
+  );
+}
+
 const num = (a: number | undefined, b: number | undefined): number | undefined => {
   if (a === undefined && b === undefined) return undefined;
   return (a ?? 0) + (b ?? 0);
@@ -195,20 +249,6 @@ const messagesText = (messages: ModelMessage[]): string => {
 };
 
 /**
- * Drops assistant messages with nothing in them. A step that produced no output still
- * leaves one in `response.messages`, and providers reject an empty assistant turn when
- * it is sent back as history.
- */
-const withoutEmptyAssistantMessages = (messages: ModelMessage[]): ModelMessage[] =>
-  messages.filter(
-    (message) =>
-      message.role !== 'assistant' ||
-      (typeof message.content === 'string'
-        ? message.content.trim().length > 0
-        : message.content.some((part) => part.type !== 'text' || part.text.trim().length > 0)),
-  );
-
-/**
  * Run the agent loop with conservative, server-side, in-request retries.
  *
  * The loop lives INSIDE createUIMessageStream's `execute`, so `onFinish` still fires
@@ -238,6 +278,7 @@ export async function runAgentWithRetry(
     maxDurationMs = 285_000,
     backoffMs = (attempt) => (attempt === 0 ? 500 : 1500),
     logger,
+    contextOverflow,
   } = params;
 
   const safeWrite = (chunk: UIMessageChunk): void => {
@@ -258,6 +299,12 @@ export async function runAgentWithRetry(
   // What the clean attempt produced, for the final-reply check after the loop.
   let cleanSteps: ReadonlyArray<ReplyStep> = [];
   let cleanResponseMessages: ModelMessage[] = [];
+  // What each call runs on. Both change only after a context overflow: the messages become the
+  // cut context (continuing from any finished steps), and the options carry its budget.
+  let callMessages = baseMessages;
+  let callOptions: AgentCallOptions | undefined;
+  let overflowRecoveryUsed = false;
+  let overflowCompactionStarted = false;
 
   // One envelope around all attempts; inner start/finish are suppressed below.
   safeWrite({ type: 'start' });
@@ -268,6 +315,7 @@ export async function runAgentWithRetry(
    */
   const runCall = async (messages: ModelMessage[], callOptions?: AgentCallOptions) => {
     let caughtError: unknown;
+    let streamError: unknown;
     let emittedContent = false;
     // Which step is streaming, and what it has produced so far — read only if an abort
     // lands mid-step (see AbortedStepEstimate).
@@ -277,7 +325,9 @@ export async function runAgentWithRetry(
     const streamedToolInputs = new Set<string>();
     // We only ever retry attempts that streamed NO content (see classifyAttempt:
     // emittedContent), which means no tool ran and nothing was committed — so each
-    // attempt safely re-runs from the original baseMessages with no re-feed needed.
+    // attempt safely re-runs from the same messages with no re-feed needed. (The one
+    // exception, a context overflow after content, continues from the finished steps
+    // rather than re-running them — see the loop below.)
     // buildStreamText is invoked INSIDE the try so a synchronous factory throw (bad
     // config) is caught and classified, not allowed to escape the single envelope.
     let aiResult: AgentStreamResult | undefined;
@@ -291,6 +341,11 @@ export async function runAgentWithRetry(
         // correctly classified as unrecoverable (no from-scratch retry → no duplication).
         onContent: () => {
           emittedContent = true;
+        },
+        // A provider refusing a step arrives only as the stream's `error` part, never a throw.
+        // The last one is the error that ended the call.
+        onStreamError: (error) => {
+          streamError = error;
         },
         onChunk: (chunk) => {
           switch (chunk.type) {
@@ -323,6 +378,7 @@ export async function runAgentWithRetry(
     } catch (error) {
       caughtError = error;
     }
+    caughtError ??= streamError;
 
     // The stream may have errored mid-flight (or buildStreamText threw, leaving aiResult
     // undefined); default each field defensively so a failed attempt is classified.
@@ -375,18 +431,62 @@ export async function runAgentWithRetry(
     return { finishReason, caughtError, responseMessages, stepResults, emittedContent };
   };
 
-  for (let attempt = 0; attempt <= maxRetries; attempt++) {
-    attempts = attempt + 1;
+  /**
+   * The one context-overflow recovery a turn gets (CHAT-7): cut `resumeFrom` to the recovery
+   * budget, schedule compaction, and hand back what the next call runs on — or null when the
+   * recovery is already spent, not configured, or out of time, and the overflow stands.
+   */
+  const startOverflowRecovery = (
+    error: unknown,
+    resumeFrom: ModelMessage[],
+    context: Record<string, unknown>,
+  ): { messages: ModelMessage[]; budget: number } | null => {
+    const elapsed = Date.now() - startTimeMs;
+    if (overflowRecoveryUsed || !contextOverflow || elapsed >= maxDurationMs) {
+      logger.warn('runAgentWithRetry: context overflow, not recoverable', {
+        ...context,
+        recoveryUsed: overflowRecoveryUsed,
+        recoveryConfigured: contextOverflow !== undefined,
+        elapsedMs: elapsed,
+      });
+      return null;
+    }
+    overflowRecoveryUsed = true;
+    const reportedLimitTokens = contextOverflowLimitTokens(error);
+    const budget = overflowRecoveryBudget({ ...contextOverflow, reportedLimitTokens });
+    const messages = trimModelMessagesToBudget(resumeFrom, budget);
+    logger.info('runAgentWithRetry: context overflow, retrying once on a cut context', {
+      ...context,
+      budgetTokens: budget,
+      reportedLimitTokens,
+      messagesBefore: resumeFrom.length,
+      messagesAfter: messages.length,
+    });
+    // Compaction now, not after the response: the person's next turn should not hit this again.
+    try {
+      overflowCompactionStarted = contextOverflow.onOverflow?.({ reportedLimitTokens }) === true;
+    } catch (scheduleError) {
+      logger.warn('runAgentWithRetry: scheduling compaction after an overflow failed', {
+        error: scheduleError instanceof Error ? scheduleError.message : String(scheduleError),
+      });
+    }
+    return { messages, budget };
+  };
 
+  // `retry` counts the ordinary transparent retries only: the one context-overflow recovery
+  // call does not spend them, so a transient error on the cut context is still retried.
+  let retry = 0;
+  for (;;) {
+    attempts++;
     const { finishReason, caughtError, responseMessages, stepResults, emittedContent } =
-      await runCall(baseMessages);
+      await runCall(callMessages, callOptions);
 
     const outcome = classifyAttempt({
       finishReason,
       caughtError,
       responseMessages,
       stepCount: stepResults.length,
-      maxSteps,
+      maxSteps: callOptions?.maxSteps ?? maxSteps,
       finishToolName,
       pauseToolNames,
       aborted: abortSignal.aborted,
@@ -405,13 +505,37 @@ export async function runAgentWithRetry(
       break;
     }
 
+    if (outcome.kind === 'context-overflow') {
+      // The transcript outgrew the model's window (CHAT-7). The same prompt would be refused
+      // again, so cut it — once — and carry on: from the original context when nothing had
+      // streamed, or from the steps that finished when a later step was refused, so the work
+      // already done (and already on the wire) is neither lost nor run twice.
+      const recovery = startOverflowRecovery(
+        caughtError,
+        emittedContent ? [...callMessages, ...withoutEmptyAssistantMessages(responseMessages)] : callMessages,
+        { afterContent: emittedContent, finishedSteps: stepResults.length },
+      );
+      if (!recovery) {
+        finalOutcome = 'terminal';
+        terminalReason = 'context-overflow';
+        break;
+      }
+      callMessages = recovery.messages;
+      // A continuation runs only the steps the turn has left (the refused step never ran).
+      callOptions = {
+        contextBudgetTokens: recovery.budget,
+        ...(emittedContent ? { maxSteps: Math.max(1, maxSteps - stepResults.length) } : {}),
+      };
+      continue;
+    }
+
     // outcome.kind === 'retry'
     if (abortSignal.aborted) {
       finalOutcome = 'terminal';
       terminalReason = 'aborted';
       break;
     }
-    if (attempt >= maxRetries) {
+    if (retry >= maxRetries) {
       finalOutcome = 'exhausted';
       terminalReason = outcome.reason;
       break;
@@ -425,18 +549,20 @@ export async function runAgentWithRetry(
     }
 
     logger.info('runAgentWithRetry: retrying agent loop', {
-      attempt: attempt + 1,
+      attempt: retry + 1,
       reason: outcome.reason,
       elapsedMs: elapsed,
     });
 
     // Abort-aware backoff: resolve immediately if the user stops mid-wait, so we don't
     // keep the request alive for the full delay after a cancellation.
+    const delayMs = backoffMs(retry);
+    retry++;
     await new Promise<void>((resolve) => {
       const timer = setTimeout(() => {
         abortSignal.removeEventListener('abort', onAbort);
         resolve();
-      }, backoffMs(attempt));
+      }, delayMs);
       const onAbort = () => {
         clearTimeout(timer);
         resolve();
@@ -453,7 +579,8 @@ export async function runAgentWithRetry(
   // The loop ended cleanly but its last step wrote nothing the user can read — an
   // empty `stop` after tool results, or a provider that ignored the forced reply step
   // after a silent finish (see final-reply.ts). Ask once more, text only, continuing
-  // from where the loop stopped so the reply lands in the same message.
+  // from where the loop stopped so the reply lands in the same message — on the cut
+  // context, with its budget, when the run recovered from an overflow.
   if (
     finalOutcome === 'clean' &&
     !abortSignal.aborted &&
@@ -463,10 +590,17 @@ export async function runAgentWithRetry(
     logger.info('runAgentWithRetry: loop ended without a reply, requesting a text-only final reply', {
       steps: cleanSteps.length,
     });
-    const replyCall = await runCall(
-      [...baseMessages, ...withoutEmptyAssistantMessages(cleanResponseMessages)],
-      { toolChoice: 'none' },
-    );
+    const replyMessages = [...callMessages, ...withoutEmptyAssistantMessages(cleanResponseMessages)];
+    const replyOptions: AgentCallOptions = { ...callOptions, toolChoice: 'none' };
+    let replyCall = await runCall(replyMessages, replyOptions);
+    // The reply call re-sends the loop's tool results and can itself outgrow the window. If it
+    // was refused before writing anything, it gets the turn's one recovery like any other call.
+    if (!abortSignal.aborted && !replyCall.emittedContent && isContextOverflowError(replyCall.caughtError)) {
+      const recovery = startOverflowRecovery(replyCall.caughtError, replyMessages, { finalReply: true });
+      if (recovery) {
+        replyCall = await runCall(recovery.messages, { ...replyOptions, contextBudgetTokens: recovery.budget });
+      }
+    }
     const replied = replyCall.stepResults.some(stepHasReplyText);
     finalReplyCall = { replied };
     if (abortSignal.aborted) {
@@ -476,9 +610,10 @@ export async function runAgentWithRetry(
       // The loop's own work is already on the wire, so this is the after-content case:
       // no retry, and the error surfaces below instead of a finish with no reply.
       finalOutcome = 'terminal';
-      terminalReason = 'provider-error';
+      terminalReason = isContextOverflowError(replyCall.caughtError) ? 'context-overflow' : 'provider-error';
       logger.warn('runAgentWithRetry: final-reply call failed', {
         replied,
+        terminalReason,
         error: replyCall.caughtError instanceof Error ? replyCall.caughtError.message : undefined,
       });
     } else if (!replied) {
@@ -488,14 +623,20 @@ export async function runAgentWithRetry(
     }
   }
 
-  // Surface a non-network error whenever we give up without a usable result: any retry
-  // exhaustion (provider-error / ambiguous / time-budget — these attempts produced no
-  // content) or an after-content provider-error terminal. NOT for content-bearing
-  // terminals (length / content-filter / step-budget / tool-calls-no-finish), which
-  // already streamed a real (if truncated/incomplete) response, nor for user aborts.
-  // Phrasing avoids implying a network failure — auto-retry on the client is a manual
-  // action now (useStreamRecovery deleted, epic leaf 6.1), so nothing reclassifies this.
-  if (finalOutcome === 'exhausted' || terminalReason === 'provider-error') {
+  if (terminalReason === 'context-overflow') {
+    // Specific and actionable, and in the reply itself: the part is persisted with the
+    // message and rendered from its code (see turn-error.ts), unlike the error frame.
+    const data: TurnErrorData = { code: 'context-overflow', compacting: overflowCompactionStarted };
+    safeWrite({ type: TURN_ERROR_PART_TYPE, data });
+    safeWrite({ type: 'error', errorText: turnErrorMessage(data) });
+  } else if (finalOutcome === 'exhausted' || terminalReason === 'provider-error') {
+    // Surface a non-network error whenever we give up without a usable result: any retry
+    // exhaustion (provider-error / ambiguous / time-budget — these attempts produced no
+    // content) or an after-content provider-error terminal. NOT for content-bearing
+    // terminals (length / content-filter / step-budget / tool-calls-no-finish), which
+    // already streamed a real (if truncated/incomplete) response, nor for user aborts.
+    // Phrasing avoids implying a network failure — auto-retry on the client is a manual
+    // action now (useStreamRecovery deleted, epic leaf 6.1), so nothing reclassifies this.
     safeWrite({
       type: 'error',
       errorText: 'The assistant could not complete its response. Please try again.',

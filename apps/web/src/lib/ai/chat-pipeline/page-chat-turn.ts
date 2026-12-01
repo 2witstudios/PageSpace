@@ -139,7 +139,7 @@ import {
   appendTurnContextToLastUserMessage,
   withCacheBreakpoints,
 } from '@/lib/ai/core/prompt-assembly';
-import { prepareHistoryForModel, finishModelRequest, agentLoopPrepareStep } from '@/lib/ai/core/context-assembly';
+import { prepareHistoryForModel, finishModelRequest, agentLoopPrepareStep, cacheBoundaryFor } from '@/lib/ai/core/context-assembly';
 import { getAgentMemoryContext, buildAgentMemorySection } from '@/lib/ai/core/agent-memory';
 
 import { db } from '@pagespace/db/db'
@@ -163,9 +163,9 @@ import {
   createStreamAbortController,
   removeStream,
 } from '@/lib/ai/core/stream-abort-registry';
-import { runAgentWithRetry, AGENT_MAX_STEPS, isRunAborted, type RunAgentWithRetryResult } from '@/lib/ai/core/run-agent-with-retry';
+import { runAgentWithRetry, AGENT_MAX_STEPS, agentRunSucceeded, isRunAborted, type RunAgentWithRetryResult } from '@/lib/ai/core/run-agent-with-retry';
 import { agentRunBillingFields } from '@/lib/ai/core/agent-run-billing';
-import { estimateSystemPromptTokens, estimateToolDefinitionTokens } from '@pagespace/lib/monitoring/ai-context-calculator';
+import { estimateSystemPromptTokens, estimateToolDefinitionTokens, getContextWindowSize } from '@pagespace/lib/monitoring/ai-context-calculator';
 import { resolveRequestContext } from '@/lib/ai/core/resolve-request-context';
 import { locationContextToPageContext, pageContextToLocationContext } from '@/lib/ai/shared/buildPageContext';
 import type { LocationContext } from '@/lib/ai/shared/chat-types';
@@ -2120,6 +2120,67 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
           // disconnect) or ends mid-tool without the finish tool, transparently
           // re-drive the loop under one message envelope. The loop lives inside
           // execute(), so onFinish still fires exactly once below.
+          // Built once per turn, not per streamText call: a recovered run (CHAT-7) is a second
+          // call, and tools that move the agent's focus (create_page) mutate currentWorkingPage
+          // in place — a fresh object per call would reset it to the turn-start page.
+          const toolExecutionContext = {
+            userId,
+            accessActor: turnActor,
+            timezone: userTimezone,
+            // POL-8: the tools are judged by the model this turn resolved, not the raw selection.
+            ...toolModelContext(providerResult),
+            conversationId,
+            // notify_user opens the notification at this turn's reply (SLP-2.2).
+            assistantMessageId: serverAssistantMessageId,
+            // Same normalized location the model prompt was built from, so
+            // the two can never disagree about which workspace is in view.
+            locationContext: turnLocation ? {
+              currentPage: turnLocation.currentPage ?? undefined,
+              currentDrive: turnLocation.currentDrive ?? undefined,
+              breadcrumbs: turnLocation.breadcrumbs,
+            } : undefined,
+            // Turn-start snapshot of the agent's working page — tools that
+            // shift focus (e.g. create_page) mutate this in place so later
+            // tool calls in the same turn track the agent's own actions
+            // rather than staying pinned to the turn-start snapshot. Derived
+            // from the same turnLocation as everything else above, so there
+            // is exactly one answer to "where is the user" in this route.
+            currentWorkingPage: turnLocation?.currentPage ? {
+              id: turnLocation.currentPage.id,
+              title: turnLocation.currentPage.title,
+              type: turnLocation.currentPage.type,
+            } : undefined,
+            modelCapabilities: modelCapabilitiesForTools,
+            isAdmin: isAdminUser,
+            subscriptionTier: personalTurnTiers(user?.subscriptionTier).capability,
+            imageGenerationModel: user?.imageGenerationModel ?? DEFAULT_IMAGE_MODEL,
+            chatSource: {
+              type: 'page' as const,
+              agentPageId: chatId,
+              agentTitle: page.title,
+            },
+            enabledTools: agentEnabledTools ?? null,
+            authSessionId: authSessionIdOf(authResult),
+            // Bind tool execution to the MCP token's drive scope and RBAC role
+            // so a scoped token cannot reach drives outside its scope — or
+            // exceed its own membership role — via the agent's broader ACL.
+            mcpAllowedDriveIds: getAllowedDriveIds(authResult),
+            // Also carried across an agent-dispatch hop: a worker turn
+            // arrives under service auth, whose `originatingMcpTokenId` is
+            // the token that started the chain. Dropping it there would drop
+            // the app-member RBAC ceiling `actor-permissions` applies on top
+            // of the drive scope — the scope alone does not imply the role.
+            mcpTokenId: isMCPAuthResult(authResult)
+              ? authResult.tokenId
+              : isServiceAuthResult(authResult)
+                ? authResult.originatingMcpTokenId
+                : undefined,
+            // How deep in an agent-dispatch chain this turn already runs —
+            // 0 for a direct user request, N for a worker turn dispatched
+            // by spawn_session/send_session (the X-Agent-Dispatch-Depth
+            // header parsed above). The session tools' depth cap reads it.
+            agentCallDepth: agentDispatchDepth,
+          };
           const runResult = await runAgentWithRetry({
             writer,
             // Combined with the credit gate's controller (not just the plain abort registry
@@ -2137,6 +2198,13 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
             startTimeMs: startTime,
             logger: loggers.ai,
             toSentMessages,
+            // A transcript that outgrows the model's window is cut and retried once, and
+            // compacted at once (CHAT-7). Same model and provider the history seam budgeted on.
+            contextOverflow: {
+              contextWindowTokens: getContextWindowSize(resolvedModelName ?? currentModel, resolvedProvider ?? currentProvider),
+              overheadTokens: promptOverheadTokens(),
+              onOverflow: prepared.scheduleOverflowCompaction,
+            },
             buildStreamText: (messages, opts) => {
               turnTimer.modelRequest();
               const messagesWithContext = toSentMessages(messages);
@@ -2145,7 +2213,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
               //   B) stableBoundaryIndex — the first tail message after the compaction
               //      summary (index 1 when a summary exists, 0 = disabled otherwise).
               //      This cross-request breakpoint survives until the next recompaction.
-              const cachedMessages = withCacheBreakpoints(messagesWithContext, stableBoundaryIndex);
+              const cachedMessages = withCacheBreakpoints(messagesWithContext, cacheBoundaryFor(stableBoundaryIndex, opts));
               return streamText({
               model,
               // Stable system prompt — no volatile sections; stays byte-identical
@@ -2155,7 +2223,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
               tools: filteredTools,
               // hasToolCall(ASK_USER_TOOL_NAME) is documentation: ask_user has no
               // execute, so v6 halts the loop on it anyway (finishReason 'tool-calls').
-              stopWhen: [finishWithReply(FINISH_TOOL_NAME), ...pauseToolNames.map((name) => hasToolCall(name)), stepCountIs(AGENT_MAX_STEPS)],
+              stopWhen: [finishWithReply(FINISH_TOOL_NAME), ...pauseToolNames.map((name) => hasToolCall(name)), stepCountIs(opts?.maxSteps ?? AGENT_MAX_STEPS)],
               // abortSignal from the abort registry — only fires on explicit user stop, never on client disconnect
               // creditAbortController fires when mid-stream credit check determines balance is exhausted
               abortSignal: creditAbortController
@@ -2164,64 +2232,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
               onStepFinish: onStepFinishForCredits
                 ? async ({ usage }) => { onStepFinishForCredits(usage); }
                 : undefined,
-              experimental_context: {
-                userId,
-                accessActor: turnActor,
-                timezone: userTimezone,
-                // POL-8: the tools are judged by the model this turn resolved, not the raw selection.
-                ...toolModelContext(providerResult),
-                conversationId,
-                // notify_user opens the notification at this turn's reply (SLP-2.2).
-                assistantMessageId: serverAssistantMessageId,
-                // Same normalized location the model prompt was built from, so
-                // the two can never disagree about which workspace is in view.
-                locationContext: turnLocation ? {
-                  currentPage: turnLocation.currentPage ?? undefined,
-                  currentDrive: turnLocation.currentDrive ?? undefined,
-                  breadcrumbs: turnLocation.breadcrumbs,
-                } : undefined,
-                // Turn-start snapshot of the agent's working page — tools that
-                // shift focus (e.g. create_page) mutate this in place so later
-                // tool calls in the same turn track the agent's own actions
-                // rather than staying pinned to the turn-start snapshot. Derived
-                // from the same turnLocation as everything else above, so there
-                // is exactly one answer to "where is the user" in this route.
-                currentWorkingPage: turnLocation?.currentPage ? {
-                  id: turnLocation.currentPage.id,
-                  title: turnLocation.currentPage.title,
-                  type: turnLocation.currentPage.type,
-                } : undefined,
-                modelCapabilities: modelCapabilitiesForTools,
-                isAdmin: isAdminUser,
-                subscriptionTier: personalTurnTiers(user?.subscriptionTier).capability,
-                imageGenerationModel: user?.imageGenerationModel ?? DEFAULT_IMAGE_MODEL,
-                chatSource: {
-                  type: 'page' as const,
-                  agentPageId: chatId,
-                  agentTitle: page.title,
-                },
-                enabledTools: agentEnabledTools ?? null,
-                authSessionId: authSessionIdOf(authResult),
-                // Bind tool execution to the MCP token's drive scope and RBAC role
-                // so a scoped token cannot reach drives outside its scope — or
-                // exceed its own membership role — via the agent's broader ACL.
-                mcpAllowedDriveIds: getAllowedDriveIds(authResult),
-                // Also carried across an agent-dispatch hop: a worker turn
-                // arrives under service auth, whose `originatingMcpTokenId` is
-                // the token that started the chain. Dropping it there would drop
-                // the app-member RBAC ceiling `actor-permissions` applies on top
-                // of the drive scope — the scope alone does not imply the role.
-                mcpTokenId: isMCPAuthResult(authResult)
-                  ? authResult.tokenId
-                  : isServiceAuthResult(authResult)
-                    ? authResult.originatingMcpTokenId
-                    : undefined,
-                // How deep in an agent-dispatch chain this turn already runs —
-                // 0 for a direct user request, N for a worker turn dispatched
-                // by spawn_session/send_session (the X-Agent-Dispatch-Depth
-                // header parsed above). The session tools' depth cap reads it.
-                agentCallDepth: agentDispatchDepth,
-              }, // Pass userId, timezone, AI context, location context, model capabilities, and chat source to tools
+              experimental_context: toolExecutionContext,
               maxRetries: 20, // Increase from default 2 to 20 for better handling of rate limits
               onAbort: () => {
                 loggers.ai.info('AI Chat API: Stream aborted by user', {
@@ -2432,7 +2443,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
               driveId: pageContext?.driveId || undefined,
               // 'exhausted' = retry shell gave up (failure); clean/terminal = a real
               // completion. Cost still settles regardless (the provider charged us).
-              success: agentRun?.finalOutcome !== 'exhausted',
+              success: agentRunSucceeded(agentRun),
               holdId,
               walletId: credit.walletId,
               metadata: {

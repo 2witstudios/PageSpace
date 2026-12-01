@@ -438,6 +438,7 @@ vi.mock('@pagespace/lib/monitoring/chat-pricing', () => ({
 }));
 
 vi.mock('@pagespace/lib/monitoring/ai-context-calculator', () => ({
+  getContextWindowSize: vi.fn().mockReturnValue(200_000),
   calculateTotalContextSize: vi.fn().mockReturnValue({
     totalTokens: 0,
     messageCount: 0,

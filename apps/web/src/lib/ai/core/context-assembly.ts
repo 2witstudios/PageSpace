@@ -35,6 +35,8 @@ import { WRITE_TOOLS } from '@/lib/ai/core/tool-filtering';
 import { capStepToolPayloads } from '@/lib/ai/core/cap-step-tool-payloads';
 import { withCacheBreakpoints } from '@/lib/ai/core/prompt-assembly';
 import { forceReplyStep, type ReplyStep } from '@/lib/ai/core/final-reply';
+import { trimModelMessagesToBudget } from '@/lib/ai/core/context-overflow-trim';
+import { withoutEmptyAssistantMessages } from '@/lib/ai/core/empty-assistant-messages';
 
 // ─── Elision config ────────────────────────────────────────────────────────────
 
@@ -73,6 +75,8 @@ export interface PrepareHistoryResult {
   scheduleCompaction: () => void;
   /** Ready-to-use compaction params for tool-execution contexts where after() is unavailable. */
   pendingCompaction: PreparedContext['pendingCompaction'];
+  /** Compact now, after the provider refused this turn's context as too long (CHAT-7). */
+  scheduleOverflowCompaction: PreparedContext['scheduleOverflowCompaction'];
 }
 
 export interface FinishRequestParams {
@@ -154,7 +158,7 @@ export async function prepareHistoryForModel(
   // UIMessage and CompactionMessage are structurally compatible today; the explicit
   // cast (instead of `as never`) makes future shape drift a TypeScript error here
   // rather than a silent runtime mismatch.
-  const { messages: compacted, scheduleCompaction, pendingCompaction } =
+  const { messages: compacted, scheduleCompaction, pendingCompaction, scheduleOverflowCompaction } =
     await prepareConversationContext({
       messages: sanitized as CompactionMessage[],
       ...compactionParams,
@@ -227,6 +231,7 @@ export async function prepareHistoryForModel(
     stableBoundaryIndex,
     scheduleCompaction,
     pendingCompaction,
+    scheduleOverflowCompaction,
   };
 }
 
@@ -248,8 +253,10 @@ export async function prepareHistoryForModel(
 export async function finishModelRequest(params: FinishRequestParams): Promise<FinishRequestResult> {
   const { prepared, tools, tail } = params;
   const toConvert = tail ?? (prepared.messages as Parameters<typeof convertToModelMessages>[0]);
-  // v6: convertToModelMessages is async.
-  const tailModelMessages = await convertToModelMessages(toConvert, { tools });
+  // v6: convertToModelMessages is async. A stored assistant row whose parts are all UI-only
+  // (a turn that failed before writing anything keeps just its data-turn-error part) converts
+  // to an empty assistant message, which providers refuse — drop it rather than fail the turn.
+  const tailModelMessages = withoutEmptyAssistantMessages(await convertToModelMessages(toConvert, { tools }));
   const modelMessages: ModelMessage[] = prepared.summaryText
     ? [{ role: 'user' as const, content: prepared.summaryText }, ...tailModelMessages]
     : tailModelMessages;
@@ -257,6 +264,19 @@ export async function finishModelRequest(params: FinishRequestParams): Promise<F
 }
 
 // ─── Per-step seam ─────────────────────────────────────────────────────────────
+
+/**
+ * The stable cache boundary (breakpoint B) for a call, or 0 for none. A call recovered from a
+ * context overflow (CHAT-7) is cut to a budget, so whatever sits at the boundary index is
+ * arbitrary there: such a call marks only breakpoint A. Both the route factories (first step)
+ * and agentLoopPrepareStep (later steps) decide through this one function.
+ */
+export function cacheBoundaryFor(
+  stableBoundaryIndex: number,
+  callOptions?: { contextBudgetTokens?: number },
+): number {
+  return callOptions?.contextBudgetTokens === undefined ? stableBoundaryIndex : 0;
+}
 
 /**
  * The per-step counterpart to prepareHistoryForModel.
@@ -267,12 +287,15 @@ export async function finishModelRequest(params: FinishRequestParams): Promise<F
  * every agent loop must do to the messages it is about to send:
  *
  *   1. capStepToolPayloads — bound the turn's own oversized tool payloads
- *   2. withCacheBreakpoints — re-mark A) the last message and B) the stable
+ *   2. trimModelMessagesToBudget (only when given a budget) — after a provider
+ *      refused the context as too long, cut every step of the recovered call to
+ *      the budget the retry shell computed, oldest steps first (CHAT-7)
+ *   3. withCacheBreakpoints — re-mark A) the last message and B) the stable
  *      boundary, so mid-loop tool results stay cacheable
- *   3. forceReplyStep (when given the finish tool's name) — force a text-only
+ *   4. forceReplyStep (when given the finish tool's name) — force a text-only
  *      step after a silent finish call
  *
- * Capping runs FIRST so the breakpoint lands on the bytes actually sent.
+ * Capping and cutting run FIRST so the breakpoint lands on the bytes actually sent.
  *
  * Shared rather than written out at each call site: page-chat-turn and
  * global-chat-turn had byte-identical copies of this, which is exactly what
@@ -289,14 +312,22 @@ export function agentLoopPrepareStep(
      * every step of that call runs with tools disabled.
      */
     toolChoice?: 'none';
+    /**
+     * Set by the retry shell on the call it runs after a context overflow
+     * (AgentCallOptions): every step's messages are cut to this many tokens.
+     */
+    contextBudgetTokens?: number;
   } = {},
 ): (options: { messages: ModelMessage[]; steps?: ReadonlyArray<ReplyStep> }) => {
   messages: ModelMessage[];
   toolChoice?: 'none';
 } {
-  const { finishToolName, toolChoice } = replyOptions;
+  const { finishToolName, toolChoice, contextBudgetTokens } = replyOptions;
+  const cut = (messages: ModelMessage[]) =>
+    contextBudgetTokens === undefined ? messages : trimModelMessagesToBudget(messages, contextBudgetTokens);
+  const boundary = cacheBoundaryFor(stableBoundaryIndex, { contextBudgetTokens });
   return ({ messages, steps }) => ({
-    messages: withCacheBreakpoints(capStepToolPayloads(messages), stableBoundaryIndex),
+    messages: withCacheBreakpoints(cut(capStepToolPayloads(messages)), boundary),
     // 3. forceReplyStep — after a finish call with no text, the next step may only
     //    answer in text, so the turn never ends without a reply (see final-reply.ts)
     ...(finishToolName && steps ? forceReplyStep(steps, finishToolName) : {}),

@@ -128,6 +128,7 @@ vi.mock('../../core/context-assembly', () => ({
       summaryText: '',
       stableBoundaryIndex: 0,
       scheduleCompaction: vi.fn(),
+      scheduleOverflowCompaction: vi.fn(),
       pendingCompaction: null,
     })
   ),
@@ -1099,6 +1100,7 @@ describe('agent-communication-tools', () => {
           stableBoundaryIndex: 1,
           pendingCompaction: null,
           scheduleCompaction: vi.fn(),
+          scheduleOverflowCompaction: vi.fn(),
         });
 
         const context = {
@@ -1151,6 +1153,7 @@ describe('agent-communication-tools', () => {
           stableBoundaryIndex: 0,
           pendingCompaction,
           scheduleCompaction: vi.fn(),
+          scheduleOverflowCompaction: vi.fn(),
         });
 
         const context = {
@@ -1192,6 +1195,7 @@ describe('agent-communication-tools', () => {
           stableBoundaryIndex: 0,
           pendingCompaction,
           scheduleCompaction: vi.fn(),
+          scheduleOverflowCompaction: vi.fn(),
         });
 
         await executeAskAgent(
@@ -1238,6 +1242,7 @@ describe('agent-communication-tools', () => {
           stableBoundaryIndex: 0,
           pendingCompaction,
           scheduleCompaction: vi.fn(),
+          scheduleOverflowCompaction: vi.fn(),
         });
 
         await executeAskAgent(

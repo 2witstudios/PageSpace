@@ -1,5 +1,5 @@
 import { describe, it } from 'vitest';
-import type { ModelMessage } from 'ai';
+import { APICallError, type ModelMessage } from 'ai';
 import { assert } from '@/test/riteway';
 import {
   classifyAttempt,
@@ -241,6 +241,59 @@ describe('classifyAttempt', () => {
         }),
       ),
       expected: { kind: 'terminal', reason: 'tool-calls-no-finish' },
+    });
+  });
+});
+
+describe('classifyAttempt — context overflow (CHAT-7)', () => {
+  const overflow = new APICallError({
+    message: 'prompt is too long: 208310 tokens > 200000 maximum',
+    url: 'https://api.anthropic.com/v1/messages',
+    requestBodyValues: {},
+    statusCode: 400,
+    responseBody: '{"type":"error","error":{"type":"invalid_request_error","message":"prompt is too long: 208310 tokens > 200000 maximum"}}',
+    isRetryable: false,
+  });
+
+  it('gives a context-length error before any content its own outcome', () => {
+    assert({
+      given: 'the first step was refused as too long and nothing streamed',
+      should: 'classify it as a context overflow, not a provider error to retry as is',
+      actual: classifyAttempt(base({ finishReason: undefined, caughtError: overflow })),
+      expected: { kind: 'context-overflow' },
+    });
+  });
+
+  it('gives a context-length error between steps the same outcome', () => {
+    assert({
+      given: 'a later step was refused as too long after earlier steps streamed (finishReason other)',
+      should: 'classify it as a context overflow rather than a terminal provider error',
+      actual: classifyAttempt(base({ finishReason: 'other', caughtError: overflow, emittedContent: true, stepCount: 7 })),
+      expected: { kind: 'context-overflow' },
+    });
+  });
+
+  it('never treats a stopped run as an overflow', () => {
+    assert({
+      given: 'a context-length error on a run the user stopped',
+      should: 'stay an abort',
+      actual: classifyAttempt(base({ caughtError: overflow, aborted: true })),
+      expected: { kind: 'terminal', reason: 'aborted' },
+    });
+  });
+
+  it('leaves other provider errors as they were', () => {
+    assert({
+      given: 'a provider error that is not about the context length',
+      should: 'still retry it before content and end it after content',
+      actual: [
+        classifyAttempt(base({ finishReason: 'error', caughtError: new Error('overloaded') })),
+        classifyAttempt(base({ finishReason: 'error', caughtError: new Error('overloaded'), emittedContent: true })),
+      ],
+      expected: [
+        { kind: 'retry', reason: 'provider-error' },
+        { kind: 'terminal', reason: 'provider-error' },
+      ],
     });
   });
 });

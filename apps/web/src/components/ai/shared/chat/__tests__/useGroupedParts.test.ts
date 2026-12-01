@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { renderHook } from '@testing-library/react';
 import type { UIMessage } from 'ai';
 import { useGroupedParts } from '../useGroupedParts';
-import { isTextGroupPart, isFileGroupPart, isProcessedToolPart, isToolRunGroupPart, isSpendFallbackPart } from '../message-types';
+import { isTextGroupPart, isFileGroupPart, isProcessedToolPart, isToolRunGroupPart, isSpendFallbackPart, isTurnErrorPart } from '../message-types';
 
 type Parts = UIMessage['parts'];
 
@@ -430,5 +430,18 @@ describe('useGroupedParts', () => {
     expect(isSpendFallbackPart(fallback)).toBe(true);
     expect(fallback).toEqual({ type: 'data-spend-fallback', id: 'm1-spend-fallback', data: { from: 'drive_wallet', to: 'own_credits', walletId: 'w-marcus' } });
     expect(isTextGroupPart(text)).toBe(true);
+  });
+
+  it('CHAT-7 given a data-turn-error part after the work, should keep it as its own group at the end', () => {
+    const parts = asMessageParts([
+      { type: 'text', text: 'Reading the pages' },
+      { type: 'data-turn-error', data: { code: 'context-overflow' } },
+    ]);
+    const { result } = renderHook(() => useGroupedParts(parts));
+    expect(result.current).toHaveLength(2);
+    const [text, turnError] = result.current;
+    expect(isTextGroupPart(text)).toBe(true);
+    expect(isTurnErrorPart(turnError)).toBe(true);
+    expect(turnError).toEqual({ type: 'data-turn-error', data: { code: 'context-overflow' } });
   });
 });
