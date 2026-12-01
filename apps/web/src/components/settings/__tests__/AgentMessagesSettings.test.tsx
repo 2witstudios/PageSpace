@@ -96,6 +96,13 @@ describe('AgentMessagesSettings (SLP-2.4 Settings → Notifications → Agent me
     await waitFor(() => expect(mocks.put).toHaveBeenCalledWith('/api/settings/timezone', { timezone: 'Asia/Tokyo', mode: 'browser' }));
   });
 
+  it('given a timezone picked from the list, should save it as set by hand', async () => {
+    mocks.put.mockResolvedValue({ timezone: 'Asia/Tokyo', timezoneSource: 'manual', updated: true });
+    renderCard();
+    fireEvent.change(await screen.findByLabelText('Timezone'), { target: { value: 'Asia/Tokyo' } });
+    await waitFor(() => expect(mocks.put).toHaveBeenCalledWith('/api/settings/timezone', { timezone: 'Asia/Tokyo', mode: 'manual' }));
+  });
+
   it('given no saved timezone, should say UTC is used until one is saved', async () => {
     serve({ ...defaults, timezone: null, timezoneSource: null });
     renderCard();

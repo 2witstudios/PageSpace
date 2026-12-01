@@ -10,7 +10,6 @@ import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { fetchWithAuth, patch, put } from '@/lib/auth/auth-fetch';
 import { browserTimezone } from '@/lib/timezone/browser-timezone-sync';
 
@@ -285,20 +284,21 @@ export function AgentMessagesSettings() {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-3">
-            <Select
-              value={settings.timezone ?? undefined}
-              onValueChange={(zone) => void saveTimezone(zone, 'manual')}
+            <select
+              id="agent-timezone"
+              aria-label="Timezone"
+              className="h-9 w-72 rounded-md border border-input bg-background px-3 text-sm shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+              value={settings.timezone ?? ''}
               disabled={saving === 'timezone'}
+              onChange={(event) => {
+                if (event.currentTarget.value) void saveTimezone(event.currentTarget.value, 'manual');
+              }}
             >
-              <SelectTrigger id="agent-timezone" className="w-72" aria-label="Timezone">
-                <SelectValue placeholder="UTC (not set)" />
-              </SelectTrigger>
-              <SelectContent className="max-h-80">
-                {zones.map((zone) => (
-                  <SelectItem key={zone} value={zone}>{formatZone(zone)}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+              {!settings.timezone && <option value="">UTC (not set)</option>}
+              {zones.map((zone) => (
+                <option key={zone} value={zone}>{formatZone(zone)}</option>
+              ))}
+            </select>
             {detected && (settings.timezoneSource === 'manual' || settings.timezone !== detected) && (
               <Button
                 variant="outline"
