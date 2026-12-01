@@ -17,8 +17,7 @@ describe('computeCompactLineDiff', () => {
     const diff = computeCompactLineDiff(before.join('\n'), after.join('\n'));
 
     expect(diff).toEqual({
-      oldStart: 10 - COMPACT_DIFF_CONTEXT_LINES,
-      newStart: 10 - COMPACT_DIFF_CONTEXT_LINES,
+      startLine: 10 - COMPACT_DIFF_CONTEXT_LINES,
       unchangedBefore: 10 - COMPACT_DIFF_CONTEXT_LINES - 1,
       before: ['line 7', 'line 8', 'line 9'],
       removed: ['line 10'],

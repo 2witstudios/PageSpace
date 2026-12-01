@@ -28,10 +28,12 @@ export const COMPACT_DIFF_MAX_SIDE_CHARS = 12_000;
 export const COMPACT_DIFF_MAX_LINE_CHARS = 2_000;
 
 export interface CompactLineDiff {
-  /** 1-indexed line of the OLD document the first shown line (`before[0]`, else the change) sits on. */
-  oldStart: number;
-  /** The same position in the NEW document. */
-  newStart: number;
+  /**
+   * 1-indexed line the first shown line (`before[0]`, else the change) sits
+   * on — the same in the old and new document, since everything above it is
+   * the unchanged prefix.
+   */
+  startLine: number;
   /** Unchanged lines above the hunk that are not shown. */
   unchangedBefore: number;
   /** Unchanged context lines just above the change. */
@@ -89,8 +91,7 @@ export function computeCompactLineDiff(oldText: string, newText: string): Compac
   const after = oldLines.slice(m - suffix, afterEnd);
 
   return {
-    oldStart: beforeStart + 1,
-    newStart: beforeStart + 1,
+    startLine: beforeStart + 1,
     unchangedBefore: beforeStart,
     before: before.map(capLine),
     removed: capSide(oldLines.slice(prefix, m - suffix)),
@@ -118,8 +119,7 @@ export function isCompactLineDiff(value: unknown): value is CompactLineDiff {
     isStringArray(diff.removed) &&
     isStringArray(diff.added) &&
     isStringArray(diff.after) &&
-    isCount(diff.oldStart) &&
-    isCount(diff.newStart) &&
+    isCount(diff.startLine) &&
     isCount(diff.unchangedBefore) &&
     isCount(diff.unchangedAfter) &&
     isCount(diff.removedCount) &&

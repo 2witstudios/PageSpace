@@ -14,8 +14,8 @@ import { stripLineNumbers, markdownToHtml, sanitizeHtmlAllowlist, DIFF_STYLES } 
  * contract, and `isCompactLineDiff` checks it before anything is drawn.
  */
 export interface CompactLineDiff {
-  oldStart: number;
-  newStart: number;
+  /** 1-indexed line the first shown line sits on (same in old and new). */
+  startLine: number;
   /** Unchanged lines above the hunk that are not shown. */
   unchangedBefore: number;
   before: string[];
@@ -46,8 +46,7 @@ export function isCompactLineDiff(value: unknown): value is CompactLineDiff {
     isStringArray(diff.removed) &&
     isStringArray(diff.added) &&
     isStringArray(diff.after) &&
-    isCount(diff.oldStart) &&
-    isCount(diff.newStart) &&
+    isCount(diff.startLine) &&
     isCount(diff.unchangedBefore) &&
     isCount(diff.unchangedAfter) &&
     isCount(diff.removedCount) &&

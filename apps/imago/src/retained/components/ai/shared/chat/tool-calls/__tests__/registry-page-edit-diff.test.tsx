@@ -19,8 +19,7 @@ vi.mock('@/retained/hooks/usePageNavigation', () => ({
 // The shape apps/web's computeCompactLineDiff builds for a 40-line document
 // whose line 20 was rewritten.
 const diff: CompactLineDiff = {
-  oldStart: 17,
-  newStart: 17,
+  startLine: 17,
   unchangedBefore: 16,
   before: ['Paragraph 17', 'Paragraph 18', 'Paragraph 19'],
   removed: ['Paragraph 20'],
