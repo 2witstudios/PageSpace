@@ -2,6 +2,7 @@ import { pgTable, text, timestamp, jsonb, index, uniqueIndex, check } from 'driz
 import { relations, sql } from 'drizzle-orm';
 import { users } from './auth';
 import { pages } from './core';
+import { conversations } from './conversations';
 import { createId } from '@paralleldrive/cuid2';
 
 /** What one dream spent, summed over its model calls. */
@@ -19,6 +20,10 @@ export interface AgentDreamFollowUp {
   topic: string;
   /** Why it is worth checking, grounded in the dream's inputs. */
   reason: string;
+  /** The morning check-in scheduled for it (an agent_wakeups row, createdBy dream), when one was. */
+  wakeupId?: string;
+  /** When that check-in fires (ISO), the owner's next 09:00. */
+  fireAt?: string;
 }
 
 export const AGENT_DREAM_TRIGGERS = ['scheduled', 'manual'] as const;
@@ -60,6 +65,11 @@ export const agentDreams = pgTable('agent_dreams', {
   orgIds: text('orgIds').array().notNull().default(sql`ARRAY[]::text[]`),
   usage: jsonb('usage').$type<AgentDreamUsage>(),
   followUps: jsonb('followUps').$type<AgentDreamFollowUp[]>().notNull().default(sql`'[]'::jsonb`),
+  /**
+   * The agent's "Dream check-ins" conversation the follow-ups' wakeups resume (SLP-3.5): created by the agent's first
+   * dream with follow-ups and reused by every later one (the newest dream naming a live one is where it is found).
+   */
+  checkInConversationId: text('checkInConversationId').references(() => conversations.id, { onDelete: 'set null' }),
   /** Why the dream failed or was skipped, in words safe to show the owner. */
   error: text('error'),
   createdAt: timestamp('createdAt', { mode: 'date' }).defaultNow().notNull(),

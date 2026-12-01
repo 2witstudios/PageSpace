@@ -16,6 +16,8 @@ import { and, eq, inArray, sql } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
 import { drives, pages } from '@pagespace/db/schema/core';
 import { agentDreams } from '@pagespace/db/schema/agent-dreams';
+import { agentWakeups } from '@pagespace/db/schema/agent-wakeups';
+import { conversations } from '@pagespace/db/schema/conversations';
 import { activityLogs, aiUsageLogs } from '@pagespace/db/schema/monitoring';
 import { pageVersions } from '@pagespace/db/schema/versioning';
 import { organizations, orgMembers } from '@pagespace/db/schema/organizations';
@@ -32,6 +34,7 @@ import { gatherDreamInputs } from '../dream-gather';
 import { loadDreamCandidates } from '../dream-candidates';
 import { manualDreamsInLastDay } from '../dream-status';
 import type { DreamOutput } from '../dream-prompt';
+import { DREAM_CHECK_IN_TITLE } from '../dream-check-ins';
 
 // Page content is stored in an S3 bucket. This suite has none, so a small in-memory S3 serves
 // path-style PUT/HEAD/GET on loopback: page writes, page versions and activity all take the real path.
@@ -211,7 +214,7 @@ describe('runDream', () => {
       usage: { provider: 'ollama', model: 'mock-dream', calls: 1, inputTokens: 1200, outputTokens: 300 },
     });
     expect(row.finishedAt).not.toBeNull();
-    expect(row.followUps).toEqual(OUTPUT.followUps);
+    expect(row.followUps).toEqual([{ ...OUTPUT.followUps[0], wakeupId: expect.any(String), fireAt: expect.any(String) }]);
 
     // The pages went through the page service: activity entries, AI-generated, for the owner.
     const writes = await db.select().from(activityLogs).where(inArray(activityLogs.pageId, [outcome.journalPageId, outcome.memoryPageId!]));
@@ -341,6 +344,71 @@ describe('runDream', () => {
     );
     expect(outcome).toMatchObject({ status: 'skipped', code: 'no_local_model' });
     expect(calls).toHaveLength(0);
+  });
+});
+
+describe('dream follow-ups become morning check-ins (SLP-3.5)', () => {
+  it('a forced dream schedules one dream wakeup per follow-up at the owner\'s next 09:00, in a "Dream check-ins" conversation reused by the next dream', async () => {
+    const user = await owner(); // America/New_York
+    const drive = await factories.createDrive(user.id);
+    const agent = await agentIn(drive.id);
+    await talk(agent.id, user.id, new Date('2026-11-30T22:00:00Z'));
+
+    const twoFollowUps: DreamOutput = {
+      ...OUTPUT,
+      followUps: [
+        OUTPUT.followUps[0],
+        { topic: 'Check whether the pricing doc is still in Drafts', reason: 'You keep the pricing doc in Drafts' },
+      ],
+    };
+    // 03:10 in New York on 1 Dec: the next 09:00 there is 14:00Z the same day.
+    const night = new Date('2026-12-01T08:10:00Z');
+    const outcome = await runDream({ agentPageId: agent.id, ownerId: user.id, trigger: 'scheduled' }, deps(fakeProvider(twoFollowUps), night));
+    expect(outcome.status).toBe('succeeded');
+    if (outcome.status !== 'succeeded') return;
+
+    const wakeups = await db.select().from(agentWakeups).where(eq(agentWakeups.agentPageId, agent.id));
+    expect(wakeups).toHaveLength(2);
+    for (const wakeup of wakeups) {
+      expect(wakeup).toMatchObject({ userId: user.id, kind: 'at', status: 'pending', createdBy: 'dream', driveId: drive.id });
+      expect(wakeup.fireAt?.toISOString()).toBe('2026-12-01T14:00:00.000Z');
+      expect(wakeup.prompt).toContain('notify_user');
+    }
+    expect(wakeups.map((wakeup) => wakeup.prompt).join('\n')).toContain('Check whether the pricing doc is still in Drafts');
+
+    const [row] = await db.select().from(agentDreams).where(eq(agentDreams.id, outcome.dreamId));
+    const [checkIns] = await db.select().from(conversations).where(eq(conversations.id, row.checkInConversationId!));
+    expect(checkIns).toMatchObject({ title: DREAM_CHECK_IN_TITLE, type: 'page', contextId: agent.id, userId: user.id, isActive: true });
+    expect(new Set(wakeups.map((wakeup) => wakeup.conversationId))).toEqual(new Set([checkIns.id]));
+    expect(row.followUps.map((followUp) => followUp.wakeupId).sort()).toEqual(wakeups.map((wakeup) => wakeup.id).sort());
+
+    const journal = await db.select({ content: pages.content }).from(pages).where(eq(pages.id, outcome.journalPageId));
+    expect(journal[0].content).toContain('Check-ins at 09:00 on 2026-12-01 in the "Dream check-ins" conversation');
+
+    // The next night: new talk, a new dream, the same check-ins conversation, the next morning's 09:00.
+    await talk(agent.id, user.id, new Date('2026-12-01T22:00:00Z'));
+    const nextNight = new Date('2026-12-02T08:20:00Z');
+    const second = await runDream({ agentPageId: agent.id, ownerId: user.id, trigger: 'scheduled' }, deps(fakeProvider(OUTPUT), nextNight));
+    expect(second.status).toBe('succeeded');
+    const all = await db.select().from(agentWakeups).where(eq(agentWakeups.agentPageId, agent.id));
+    expect(all).toHaveLength(3);
+    expect(new Set(all.map((wakeup) => wakeup.conversationId))).toEqual(new Set([checkIns.id]));
+    expect(all.filter((wakeup) => wakeup.fireAt?.toISOString() === '2026-12-02T14:00:00.000Z')).toHaveLength(1);
+    const titled = await db.select().from(conversations).where(and(eq(conversations.contextId, agent.id), eq(conversations.title, DREAM_CHECK_IN_TITLE)));
+    expect(titled).toHaveLength(1);
+  });
+
+  it('schedules no check-in and creates no conversation when the dream proposes no follow-ups', async () => {
+    const user = await owner();
+    const drive = await factories.createDrive(user.id);
+    const agent = await agentIn(drive.id);
+    await talk(agent.id, user.id);
+
+    const outcome = await runDream({ agentPageId: agent.id, ownerId: user.id, trigger: 'manual' }, deps(fakeProvider({ ...OUTPUT, followUps: [] })));
+    expect(outcome.status).toBe('succeeded');
+    expect(await db.select().from(agentWakeups).where(eq(agentWakeups.agentPageId, agent.id))).toHaveLength(0);
+    const titled = await db.select().from(conversations).where(and(eq(conversations.contextId, agent.id), eq(conversations.title, DREAM_CHECK_IN_TITLE)));
+    expect(titled).toHaveLength(0);
   });
 });
 

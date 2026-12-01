@@ -52,6 +52,7 @@ import { renderJournalEntry } from './dream-journal-format';
 import { localDateKey, localTimeLabel, resolveDreamTimeZone } from './dream-schedule';
 import { readAgentMemory, writeAgentMemory, writeJournalEntry, type DreamWriteContext } from './dream-pages';
 import { dreamWriteActor } from './dream-actor';
+import { DREAM_CHECK_IN_TITLE, scheduleDreamCheckIns } from './dream-check-ins';
 
 /** A `running` dream older than this was interrupted (a crash or deploy) and is failed so the agent can dream again. */
 export const STALE_DREAM_MS = 30 * 60 * 1000;
@@ -344,6 +345,17 @@ export async function runDream(
       ? { written: false as const, pageId: memoryRead.pageId, reason: 'empty' as const }
       : await writeAgentMemory(write, memory.markdown, memoryRead);
 
+    // SLP-3.5: each follow-up becomes a 09:00 check-in in the agent's "Dream check-ins" conversation.
+    const checkIns = await scheduleDreamCheckIns({
+      dreamId,
+      agentPageId: agent.id,
+      agentDriveId: agent.driveId,
+      ownerId: agent.ownerId,
+      timeZone,
+      followUps,
+      now: startedAt,
+    });
+
     const groundedJournal = (lines: readonly string[]) => groundLines(lines.map((line) => line.trim()).filter(Boolean), corpus).kept;
     const journalPageId = await writeJournalEntry(write, localDate, renderJournalEntry({
       localDate,
@@ -354,8 +366,11 @@ export async function runDream(
       whatHappened: groundedJournal(output.journal.whatHappened),
       patterns: groundedJournal(output.journal.patterns),
       openThreads: groundedJournal(output.journal.openThreads),
-      followUps,
+      followUps: checkIns.followUps,
       memoryNote: memoryNote(memoryResult, memory.entryCount, memory.ungrounded.length, memory.prunedForCap),
+      followUpNote: checkIns.fireAt
+        ? `Check-ins at ${localTimeLabel(checkIns.fireAt, timeZone)} on ${localDateKey(checkIns.fireAt, timeZone)} in the "${DREAM_CHECK_IN_TITLE}" conversation. The agent will message you only if one still matters.`
+        : undefined,
     }));
 
     await finish(dreamId, {
@@ -363,7 +378,7 @@ export async function runDream(
       error: null,
       journalPageId,
       memoryPageId: memoryResult.pageId,
-      followUps,
+      followUps: checkIns.followUps,
     }, deps.now);
     loggers.api.info('Dream complete', {
       agentPageId: agent.id,
@@ -374,8 +389,9 @@ export async function runDream(
       memoryEntries: memory.entryCount,
       ungrounded: memory.ungrounded.length,
       followUps: followUps.length,
+      checkIns: checkIns.followUps.filter((followUp) => followUp.wakeupId).length,
     });
-    return { status: 'succeeded', dreamId, journalPageId, memoryPageId: memoryResult.pageId, followUps };
+    return { status: 'succeeded', dreamId, journalPageId, memoryPageId: memoryResult.pageId, followUps: checkIns.followUps };
   } catch (error) {
     loggers.api.error('Dream failed', { agentPageId: agent.id, dreamId, ...errorLogFields(error) });
     await finish(dreamId, { status: 'failed', error: 'The dream could not be completed.' }, deps.now).catch(() => undefined);

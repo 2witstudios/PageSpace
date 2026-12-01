@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import useSWR from 'swr';
-import { formatDistanceToNow } from 'date-fns';
+import { format, formatDistanceToNow } from 'date-fns';
 import { BookOpen, Loader2, Moon } from 'lucide-react';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
@@ -21,7 +21,7 @@ interface DreamSummary {
   startedAt: string;
   finishedAt: string | null;
   error: string | null;
-  followUps: { topic: string; reason: string }[];
+  followUps: { topic: string; reason: string; wakeupId?: string; fireAt?: string }[];
   journal: { pageId: string; title: string } | null;
 }
 
@@ -161,10 +161,15 @@ export function AgentDreamsPanel({ pageId }: AgentDreamsPanelProps) {
             <JournalLink driveId={data.driveId} dream={last} />
             {last.followUps.length > 0 && (
               <div className="space-y-1">
-                <p className="text-sm font-medium">Follow-ups</p>
+                <p className="text-sm font-medium">Morning check-ins</p>
                 <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
                   {last.followUps.map((followUp) => (
-                    <li key={followUp.topic}>{followUp.topic}</li>
+                    <li key={followUp.topic}>
+                      {followUp.topic}
+                      {followUp.fireAt && (
+                        <span className="text-xs"> · {format(new Date(followUp.fireAt), 'EEE HH:mm')} in Dream check-ins</span>
+                      )}
+                    </li>
                   ))}
                 </ul>
               </div>

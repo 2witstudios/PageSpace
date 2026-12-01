@@ -35,7 +35,7 @@ const dream = {
   startedAt: new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString(),
   finishedAt: new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString(),
   error: null,
-  followUps: [{ topic: 'Check whether the agenda was written', reason: 'Review moved to Friday' }],
+  followUps: [{ topic: 'Check whether the agenda was written', reason: 'Review moved to Friday', wakeupId: 'w1', fireAt: '2026-12-02T14:00:00.000Z' }],
   journal: { pageId: 'journal-1', title: '2026-12-01' },
 };
 
@@ -76,6 +76,7 @@ describe('AgentDreamsPanel', () => {
     expect(screen.getByText(/3 hours ago · Nightly/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Read the journal for 2026-12-01/ })).toHaveAttribute('href', '/dashboard/drive-1/journal-1');
     expect(screen.getByText('Check whether the agenda was written')).toBeInTheDocument();
+    expect(screen.getByText(/in Dream check-ins/)).toBeInTheDocument();
     expect(screen.getByText(/2 of 3 left today/)).toBeInTheDocument();
     expect(fetchWithAuth).toHaveBeenCalledWith('/api/pages/agent-1/dreams');
   });

@@ -1,5 +1,5 @@
 {
-  "id": "dde15656-cb7e-44e3-a157-e99a55e6634c",
+  "id": "a89bee51-c735-4f8e-907b-5e003d110d98",
   "prevId": "37f3a5f5-4f83-4a0f-9341-684d1c0594dd",
   "version": "7",
   "dialect": "postgresql",
@@ -30230,6 +30230,12 @@
           "notNull": true,
           "default": "'[]'::jsonb"
         },
+        "checkInConversationId": {
+          "name": "checkInConversationId",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "error": {
           "name": "error",
           "type": "text",
@@ -30380,6 +30386,19 @@
           "tableTo": "pages",
           "columnsFrom": [
             "memoryPageId"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "agent_dreams_checkInConversationId_conversations_id_fk": {
+          "name": "agent_dreams_checkInConversationId_conversations_id_fk",
+          "tableFrom": "agent_dreams",
+          "tableTo": "conversations",
+          "columnsFrom": [
+            "checkInConversationId"
           ],
           "columnsTo": [
             "id"

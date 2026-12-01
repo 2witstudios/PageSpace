@@ -12,6 +12,7 @@ CREATE TABLE "agent_dreams" (
 	"orgIds" text[] DEFAULT ARRAY[]::text[] NOT NULL,
 	"usage" jsonb,
 	"followUps" jsonb DEFAULT '[]'::jsonb NOT NULL,
+	"checkInConversationId" text,
 	"error" text,
 	"createdAt" timestamp DEFAULT now() NOT NULL,
 	CONSTRAINT "agent_dreams_trigger_chk" CHECK ("agent_dreams"."trigger" IN ('scheduled', 'manual')),
@@ -23,6 +24,7 @@ ALTER TABLE "agent_dreams" ADD CONSTRAINT "agent_dreams_agentPageId_pages_id_fk"
 ALTER TABLE "agent_dreams" ADD CONSTRAINT "agent_dreams_userId_users_id_fk" FOREIGN KEY ("userId") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "agent_dreams" ADD CONSTRAINT "agent_dreams_journalPageId_pages_id_fk" FOREIGN KEY ("journalPageId") REFERENCES "public"."pages"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "agent_dreams" ADD CONSTRAINT "agent_dreams_memoryPageId_pages_id_fk" FOREIGN KEY ("memoryPageId") REFERENCES "public"."pages"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "agent_dreams" ADD CONSTRAINT "agent_dreams_checkInConversationId_conversations_id_fk" FOREIGN KEY ("checkInConversationId") REFERENCES "public"."conversations"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "agent_dreams_agent_started_idx" ON "agent_dreams" USING btree ("agentPageId","startedAt");--> statement-breakpoint
 CREATE INDEX "agent_dreams_user_started_idx" ON "agent_dreams" USING btree ("userId","startedAt");--> statement-breakpoint
 CREATE INDEX "agent_dreams_journal_page_idx" ON "agent_dreams" USING btree ("journalPageId");--> statement-breakpoint
