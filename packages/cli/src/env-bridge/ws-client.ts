@@ -90,6 +90,8 @@ export interface BridgeConnectionDeps {
    * end here: the server's half of each PTY channel lived with that socket.
    */
   readonly onSocketClosed?: () => void;
+  /** The clock a token's lifetime is counted on; `Date.now` when absent. */
+  readonly now?: () => number;
 }
 
 export interface BridgeConnectionStatus {
@@ -122,8 +124,14 @@ export function createBridgeConnection(deps: BridgeConnectionDeps): BridgeConnec
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   let idleTimer: ReturnType<typeof setTimeout> | null = null;
   let renewTimer: ReturnType<typeof setTimeout> | null = null;
-  /** The current socket's token lifetime, when the mint reported one. */
-  let tokenExpiresInMs: number | null = null;
+  const now = deps.now ?? Date.now;
+  /**
+   * When the current socket's token expires, when the mint reported a
+   * lifetime. Counted from the MINT, as the server counts it — not from the
+   * hello's acknowledgement, which would add the handshake's own time to the
+   * renewal delay and let a slow connect expire before it renewed.
+   */
+  let tokenExpiresAt: number | null = null;
 
   const clearRenew = () => {
     if (renewTimer !== null) clearTimeout(renewTimer);
@@ -169,12 +177,15 @@ export function createBridgeConnection(deps: BridgeConnectionDeps): BridgeConnec
     }, deps.idleTimeoutMs);
   };
 
-  const send = (target: BridgeSocket, frame: Frame) => {
-    if (target.readyState !== OPEN) return;
+  /** @returns whether the frame was handed to an open socket. */
+  const send = (target: BridgeSocket, frame: Frame): boolean => {
+    if (target.readyState !== OPEN) return false;
     try {
       target.send(encodeFrame(frame));
+      return true;
     } catch (error) {
       deps.log(`send failed: ${error instanceof Error ? error.message : String(error)}`);
+      return false;
     }
   };
 
@@ -201,8 +212,13 @@ export function createBridgeConnection(deps: BridgeConnectionDeps): BridgeConnec
         case 'dispatch': {
           const result = await deps.dispatcher.handle(effect.frame);
           if (result.kind === 'reply') {
-            send(target, result.frame);
-            result.after?.();
+            // The dispatcher may have awaited the owner's approval for a long time: the socket the grant
+            // came in on can be gone by now, and its terminals already ended by the close. Start what the
+            // reply opened only if it reached the server on the socket still current and authorized;
+            // otherwise undo it, so no shell runs on a channel nobody holds the other end of.
+            const sent = send(target, result.frame);
+            if (sent && socket === target && session.status === 'authorized') result.after?.();
+            else result.abandon?.();
           }
           else if (result.kind === 'revoke_verified') await revoke(target);
           else if (result.kind === 'approval_revoked') {
@@ -258,7 +274,7 @@ export function createBridgeConnection(deps: BridgeConnectionDeps): BridgeConnec
       session = ack.state;
       attempts = 0;
       deps.log('authorized');
-      if (tokenExpiresInMs !== null) armRenew(target, tokenExpiresInMs);
+      if (tokenExpiresAt !== null) armRenew(target, tokenExpiresAt - now());
       await perform(target, ack.effects, frame);
     }
     const reduction = reduceBridgeSession(session, { type: 'frame', frame });
@@ -276,7 +292,7 @@ export function createBridgeConnection(deps: BridgeConnectionDeps): BridgeConnec
     try {
       const minted = await deps.mintToken();
       token = typeof minted === 'string' ? minted : minted.token;
-      tokenExpiresInMs = typeof minted === 'string' ? null : minted.expiresInMs;
+      tokenExpiresAt = typeof minted === 'string' ? null : now() + minted.expiresInMs;
     } catch (error) {
       deps.log(`token refused: ${error instanceof Error ? error.message : String(error)}`);
       session = reduceBridgeSession(session, { type: 'disconnect' }).state;

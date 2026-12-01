@@ -104,6 +104,29 @@ describe('pty sessions', () => {
     expect(t.audits.some((a) => a.verdict.startsWith('dropped:pty_bad_mac'))).toBe(true);
   });
 
+  it('given a genuine input that arrives while a forged one\'s audit is still being written, should not let it reach the shell', async () => {
+    const t = setup();
+    t.opened.ok && t.opened.start();
+    // A shell that takes its time to die, and an audit that takes its time to write: the window a concurrent frame could use.
+    vi.mocked(t.proc.kill).mockImplementation(() => undefined);
+    let releaseAudit: () => void = () => undefined;
+    const slowAudit = new Promise<void>((resolve) => { releaseAudit = resolve; });
+    const sessions = createPtySessions({ runner: t.runner, hkdf, hmac, newEphemeral: createEphemeralX25519, newSessionId: () => 'pty_2', push: () => undefined, audit: { record: () => slowAudit }, log: () => undefined });
+    const server = createEphemeralX25519();
+    const opened = sessions.open({ grant: GRANT, request: REQUEST, cols: 80, rows: 24, serverEphPub: server.publicKeyB64 });
+    if (!opened.ok) throw new Error('open failed');
+    opened.start();
+    const keys = derivePtyChannelKeys({ grantId: GRANT.grantId, sessionId: opened.sessionId, serverEphPub: server.publicKeyB64, machineEphPub: opened.ephPub, sharedSecret: server.agree(opened.ephPub)!, hkdf })!;
+    const genuine = sealNextPtyFrame(openPtyChannel({ sessionId: opened.sessionId, keys, sends: 'server_to_machine' }), { type: 'pty_input', dataB64: Buffer.from('id\r').toString('base64') }, hmac).frame as Extract<PtyStreamFrame, { type: 'pty_input' }>;
+    const forged = { ...genuine, dataB64: Buffer.from('rm -rf ~\r').toString('base64') };
+
+    const refusing = sessions.handle(forged);
+    const racing = await sessions.handle(genuine);
+    releaseAudit();
+
+    expect({ refused: await refusing, racing, writes: vi.mocked(t.proc.write).mock.calls.length, killed: vi.mocked(t.proc.kill).mock.calls[0] }).toEqual({ refused: 'pty_bad_mac', racing: 'pty_session_refused', writes: 0, killed: ['SIGKILL'] });
+  });
+
   it('given a REPLAY of an accepted input, should refuse it out_of_order and end the session', async () => {
     const t = setup();
     t.opened.ok && t.opened.start();

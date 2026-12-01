@@ -65,6 +65,8 @@ interface Session {
   channel: PtyChannelState;
   process: PtyProcess | null;
   ended: boolean;
+  /** A frame failed the channel check: the shell is being killed and takes no more input. */
+  refused: boolean;
 }
 
 const sizeOk = (cols: number, rows: number) => Number.isInteger(cols) && Number.isInteger(rows) && cols > 0 && rows > 0 && cols <= MAX_PTY_COLS && rows <= MAX_PTY_ROWS;
@@ -96,7 +98,7 @@ export function createPtySessions(deps: PtySessionsDeps): PtySessions {
       const shared = ephemeral.agree(serverEphPub);
       const keys = shared === null ? null : derivePtyChannelKeys({ grantId: grant.grantId, sessionId, serverEphPub, machineEphPub: ephemeral.publicKeyB64, sharedSecret: shared, hkdf: deps.hkdf });
       if (keys === null) return { ok: false, reason: 'bad_key_exchange' };
-      const session: Session = { grant, channel: openPtyChannel({ sessionId, keys, sends: 'machine_to_server' }), process: null, ended: false };
+      const session: Session = { grant, channel: openPtyChannel({ sessionId, keys, sends: 'machine_to_server' }), process: null, ended: false, refused: false };
       sessions.set(sessionId, session);
       return {
         ok: true,
@@ -134,13 +136,18 @@ export function createPtySessions(deps: PtySessionsDeps): PtySessions {
         await deps.audit.record({ grantId: null, principal: null, op: frame.type, verdict: 'dropped:pty_unknown_session', argsHash: null, exitCode: null });
         return 'pty_unknown_session';
       }
+      if (session.refused) return 'pty_session_refused';
       const accepted = acceptPtyFrame(session.channel, frame, deps.hmac);
       if (!accepted.verdict.ok) {
-        // Not skippable: a forged or out-of-place frame ends the terminal.
+        // Not skippable: a forged or out-of-place frame ends the terminal. The session is closed to input
+        // and the shell killed BEFORE the audit is awaited — the socket runs frame handlers concurrently,
+        // so a frame arriving during that await must find the terminal already shut. The shell's exit is
+        // still reported, sealed, by `finish`.
         const reason = `pty_${accepted.verdict.reason}`;
-        await deps.audit.record({ grantId: session.grant.grantId, principal: session.grant.principal, op: frame.type, verdict: `dropped:${reason}:${frame.sessionId}`, argsHash: session.grant.argsHash, exitCode: null });
+        session.refused = true;
         session.process?.kill('SIGKILL');
         if (session.process === null) finish(frame.sessionId, session, 255);
+        await deps.audit.record({ grantId: session.grant.grantId, principal: session.grant.principal, op: frame.type, verdict: `dropped:${reason}:${frame.sessionId}`, argsHash: session.grant.argsHash, exitCode: null });
         return reason;
       }
       session.channel = accepted.state;

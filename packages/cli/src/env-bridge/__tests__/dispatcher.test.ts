@@ -270,6 +270,8 @@ describe('dispatcher — every grant: verifyGrant → decideExecution → runner
       (result as { after?: () => void }).after?.();
       expect(outcome.ok && outcome.start).toHaveBeenCalledTimes(1);
       expect(h.audits[0]?.verdict).toBe('allow:pty:pty_1');
+      // A reply that never reaches the server (its socket closed meanwhile) undoes the open instead.
+      expect((result as { abandon?: () => void }).abandon).toBe(outcome.ok ? outcome.abort : undefined);
     });
 
     it('given pty_open NOT pre-approved (ask mode, no terminal), should freeze it under a chat challenge — a terminal always needs the owner', async () => {

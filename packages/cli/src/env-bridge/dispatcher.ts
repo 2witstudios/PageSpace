@@ -162,8 +162,11 @@ export interface DispatcherDeps {
 }
 
 export type DispatchResult =
-  /** `after` runs once `frame` is on the wire — a terminal starts streaming only after its `pty_opened` was sent. */
-  | { readonly kind: 'reply'; readonly frame: Frame; readonly after?: () => void }
+  /**
+   * `after` runs once `frame` is on the wire — a terminal starts streaming only after its `pty_opened` was sent.
+   * `abandon` runs INSTEAD when it could not be: the socket closed (or was replaced) while the grant waited.
+   */
+  | { readonly kind: 'reply'; readonly frame: Frame; readonly after?: () => void; readonly abandon?: () => void }
   /** A PTY stream frame applied to its session; nothing to send back. */
   | { readonly kind: 'handled' }
   | { readonly kind: 'revoke_verified' }
@@ -503,7 +506,7 @@ export function createDispatcher(deps: DispatcherDeps): Dispatcher {
             opened.abort();
             return refuse(grant.grantId, 'paused', { grant, op: grant.op });
           }
-          return { kind: 'reply', frame: signResultFrame({ type: 'pty_opened', grantId: grant.grantId, sessionId: opened.sessionId, ephPub: opened.ephPub }, signer), after: opened.start };
+          return { kind: 'reply', frame: signResultFrame({ type: 'pty_opened', grantId: grant.grantId, sessionId: opened.sessionId, ephPub: opened.ephPub }, signer), after: opened.start, abandon: opened.abort };
         }
       }
     } catch (error) {

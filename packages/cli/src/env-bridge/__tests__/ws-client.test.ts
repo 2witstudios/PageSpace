@@ -156,6 +156,48 @@ describe('ws-client — lifted reconnect/backoff/heartbeat; state driven by redu
     expect(plain.socket().sent.some((raw) => raw.includes('session_renew'))).toBe(false);
   });
 
+  it('M2: given a grant still waiting for its owner when the socket closes, should never start what its late reply opened, and undo it', async () => {
+    let approve: (result: DispatchResult) => void = () => undefined;
+    const started = vi.fn();
+    const abandoned = vi.fn();
+    const h = harness({
+      dispatcher: {
+        handle: vi.fn(async (frame: Frame): Promise<DispatchResult> =>
+          frame.type === 'ping' ? { kind: 'reply', frame: { type: 'pong', ts: 9 } } : new Promise<DispatchResult>((resolve) => { approve = resolve; }),
+        ),
+      },
+    });
+    h.connection.start();
+    await flush();
+    h.socket().open();
+    h.socket().receive(PING);
+    await flush();
+    h.socket().receive(GRANT);
+    await flush();
+    const closedSocket = h.socket();
+    closedSocket.drop(1006);
+    const sentBefore = closedSocket.sent.length;
+    approve({ kind: 'reply', frame: { type: 'pty_opened', grantId: 'g1', sessionId: 'pty_1', ephPub: 'AAAA', sig: 'AAAA' }, after: started, abandon: abandoned });
+    await flush();
+    expect({ started: started.mock.calls.length, abandoned: abandoned.mock.calls.length, sent: closedSocket.sent.length - sentBefore }).toEqual({ started: 0, abandoned: 1, sent: 0 });
+  });
+
+  it('M2: should count a token\'s lifetime from its MINT, so a slow handshake cannot carry the socket past expiry before it renews', async () => {
+    let n = 0;
+    const h = harness({ mintToken: vi.fn(async () => ({ token: `tok_${++n}`, expiresInMs: 600_000 })) });
+    h.connection.start();
+    await flush();
+    // The handshake takes 70 s — longer than the renewal lead.
+    await vi.advanceTimersByTimeAsync(70_000);
+    h.socket().open();
+    h.socket().receive(PING);
+    await flush();
+    await vi.advanceTimersByTimeAsync(600_000 - 60_000 - 70_000 - 1);
+    expect(h.socket().sent.some((raw) => raw.includes('session_renew'))).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(h.socket().sent.at(-1)).toBe(encodeFrame({ type: 'session_renew', token: 'tok_2' }));
+  });
+
   it('R2: a frame that fails decodeFrame is dropped + audited; the process does not throw and the dispatcher is not called', async () => {
     const h = harness();
     h.connection.start();
