@@ -5,12 +5,14 @@ const {
   mockAuthenticateRequest,
   mockAuditRequest,
   mockCheckSessionEndAccess,
+  mockCheckLocalShellCloseAccess,
   mockKillShellById,
   mockResolveShellById,
 } = vi.hoisted(() => ({
   mockAuthenticateRequest: vi.fn(),
   mockAuditRequest: vi.fn(),
   mockCheckSessionEndAccess: vi.fn(),
+  mockCheckLocalShellCloseAccess: vi.fn(),
   mockKillShellById: vi.fn(),
   mockResolveShellById: vi.fn(),
 }));
@@ -27,6 +29,7 @@ vi.mock('@pagespace/lib/logging/logger-config', () => ({
 }));
 vi.mock('@/lib/agent-workspaces/agent-workspaces-runtime', () => ({
   checkSessionEndAccess: (...args: unknown[]) => mockCheckSessionEndAccess(...args),
+  checkLocalShellCloseAccess: (...args: unknown[]) => mockCheckLocalShellCloseAccess(...args),
 }));
 vi.mock('@/lib/agent-workspaces/workspace-shells-runtime', () => ({
   killShellById: (...args: unknown[]) => mockKillShellById(...args),
@@ -50,6 +53,7 @@ beforeEach(() => {
   mockAuthenticateRequest.mockResolvedValue(AUTH_USER);
   mockResolveShellById.mockResolvedValue({ ok: true, shell: SHELL, cwd: '/workspace', spriteExecId: null });
   mockCheckSessionEndAccess.mockResolvedValue({ allowed: true });
+  mockCheckLocalShellCloseAccess.mockResolvedValue({ allowed: true });
   mockKillShellById.mockResolvedValue({ ok: true, killed: true });
 });
 
@@ -121,5 +125,13 @@ describe('DELETE /api/agent-workspaces/[workspaceId]/shells/[shellId]', () => {
     expect(await response.json()).toEqual(
       expect.objectContaining({ reason: 'unsupported', error: expect.stringContaining('does not support terminal sessions') }),
     );
+  });
+
+  it('given a shell on someone else\'s own computer (a local environment), should refuse a drive admin with session-end access — the same 404 — and kill nothing', async () => {
+    mockCheckLocalShellCloseAccess.mockResolvedValue({ allowed: false });
+    const response = await del();
+    expect(response.status).toBe(404);
+    expect(mockCheckLocalShellCloseAccess).toHaveBeenCalledWith({ workspaceId: SESSION_ID, requesterId: 'user-1' });
+    expect(mockKillShellById).not.toHaveBeenCalled();
   });
 });

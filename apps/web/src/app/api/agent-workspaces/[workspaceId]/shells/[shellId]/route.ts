@@ -14,14 +14,16 @@
  * answer an unauthorized prober gets for a shell they cannot see.
  *
  * Gated by the END access check (identity + page, no capability): closing a
- * tab must survive a lost `canRunCode`, same rule as ending the session.
+ * tab must survive a lost `canRunCode`, same rule as ending the session. A
+ * shell on a LOCAL environment is also owner-only ([D-6],
+ * `checkLocalShellCloseAccess`): it runs on someone's own computer.
  */
 
 import { NextResponse } from 'next/server';
 import { authenticateRequestWithOptions, isAuthError } from '@/lib/auth';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { loggers } from '@pagespace/lib/logging/logger-config';
-import { checkSessionEndAccess } from '@/lib/agent-workspaces/agent-workspaces-runtime';
+import { checkLocalShellCloseAccess, checkSessionEndAccess } from '@/lib/agent-workspaces/agent-workspaces-runtime';
 import { killShellById, resolveShellById } from '@/lib/agent-workspaces/workspace-shells-runtime';
 import { workspaceNotFoundOrDenied } from '@/lib/agent-workspaces/workspace-unavailable-response';
 import { actorFromAuth } from '@/lib/auth/request-actor';
@@ -51,6 +53,10 @@ export async function DELETE(request: Request, context: RouteContext) {
   const access = await checkSessionEndAccess(actorFromAuth(auth), resolved.shell.workspaceId);
   if (!access.allowed) {
     return workspaceNotFoundOrDenied(request, auth.userId, workspaceId, access.reason, ROUTE, 'Shell not found');
+  }
+  // A shell on someone's own computer is ended only by its owner ([D-6]) — drive administration is not control over it.
+  if (!(await checkLocalShellCloseAccess({ workspaceId, requesterId: auth.userId })).allowed) {
+    return workspaceNotFoundOrDenied(request, auth.userId, workspaceId, 'local_owner_only', ROUTE, 'Shell not found');
   }
 
   // The acting human, carried into the membership write the kill now performs:
