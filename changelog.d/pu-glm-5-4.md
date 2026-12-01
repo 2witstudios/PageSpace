@@ -1,0 +1,1 @@
+- **GLM-5.4 is available through the Z.ai Coding Plan provider.** It takes images, has a 1M-token context window, and sits alongside GLM-5.3 and GLM-5.3 Flash. It isn't on OpenRouter yet, because Z.ai hasn't opened GLM-5.4 to its public API.

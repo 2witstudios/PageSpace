@@ -170,8 +170,10 @@ const VISION_CAPABLE_MODELS: Record<string, boolean> = {
   'MiniMax-M2.5': false,
   'minimax-m2.5': false,
 
-  // Z.ai GLM: only the flash and "v" models take images. The bare ids double as
-  // the admin-only Z.ai provider's model names.
+  // Z.ai GLM: only GLM-5.4 and the flash and "v" models take images. The bare ids
+  // double as the admin-only Z.ai provider's model names. GLM-5.4's input modality
+  // is "Video / Image / Text / File" per docs.z.ai/guides/llm/glm-5.4.
+  'glm-5.4': true,
   'glm-5.3-flash': true,
   'glm-5.3-flashx': true,
   'glm-5.3-flashx-legal': true,

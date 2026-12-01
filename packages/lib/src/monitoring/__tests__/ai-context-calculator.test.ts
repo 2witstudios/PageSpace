@@ -411,6 +411,10 @@ describe('getContextWindowSize', () => {
       expect(getContextWindowSize('glm-5.3-flash', 'glm')).toBe(1_310_720);
     });
 
+    it('returns the catalog window for glm-5.4 (1M)', () => {
+      expect(getContextWindowSize('glm-5.4', 'glm')).toBe(1_000_000);
+    });
+
     it('returns the catalog window for glm-5.3 (1M)', () => {
       expect(getContextWindowSize('glm-5.3', 'glm')).toBe(1_000_000);
     });

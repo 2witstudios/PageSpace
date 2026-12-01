@@ -142,6 +142,9 @@ export const AI_PRICING = {
 
   // Z.ai GLM direct — GLM Coder Plan supported models only (source: z.ai/guides/overview/pricing)
   // GLM-5.3 rates unpublished at launch (2026-08-14); GLM-5.2 rates as placeholder.
+  // GLM-5.4 is Coding-Plan-only with no published API rates (2026-12-01); GLM-5.3
+  // rates as placeholder. The plan is metering-exempt, so these only feed usage logs.
+  'glm-5.4':     { input: 1.40, output: 4.40 },
   'glm-5.3':     { input: 1.40, output: 4.40 },
   'glm-5.3-flash': { input: 0.075, output: 0.25 },
   'glm-5.2':     { input: 1.40, output: 4.40 },

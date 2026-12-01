@@ -39,6 +39,7 @@ describe('ai-providers-config', () => {
       // Admin-only direct Z.ai Coder Plan connection: bare glm-* native ids.
       expect(AI_PROVIDERS).toHaveProperty('glm');
       expect(AI_PROVIDERS.glm.name).toBe('Z.ai (Admin)');
+      expect(AI_PROVIDERS.glm.models).toHaveProperty('glm-5.4');
       expect(AI_PROVIDERS.glm.models).toHaveProperty('glm-5.3');
       expect(AI_PROVIDERS.glm.models).toHaveProperty('glm-5.3-flash');
       expect(AI_PROVIDERS.glm.models).not.toHaveProperty('glm-5.1');
