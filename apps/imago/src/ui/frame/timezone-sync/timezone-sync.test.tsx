@@ -17,19 +17,21 @@ describe('TimezoneSync (SLP-2.4, Imago shell)', () => {
   });
   afterEach(() => cleanup());
 
-  test('reports the browser timezone once per viewer in a tab', async () => {
-    render(<TimezoneSync userId="u1" />);
+  test('reports the browser timezone once per tab', async () => {
+    render(<TimezoneSync />);
     await waitFor(() => expect(put).toHaveBeenCalledWith('/api/settings/timezone', { timezone: ZONE, mode: 'sync' }));
     cleanup();
-    render(<TimezoneSync userId="u1" />);
+    render(<TimezoneSync />);
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(put).toHaveBeenCalledTimes(1);
   });
 
-  test('reports again for another viewer', async () => {
-    render(<TimezoneSync userId="u1" />);
+  test('given the report failed, should try again on the next load', async () => {
+    vi.mocked(put).mockRejectedValueOnce(new Error('offline'));
+    render(<TimezoneSync />);
     await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
-    render(<TimezoneSync userId="u2" />);
+    cleanup();
+    render(<TimezoneSync />);
     await waitFor(() => expect(put).toHaveBeenCalledTimes(2));
   });
 });
