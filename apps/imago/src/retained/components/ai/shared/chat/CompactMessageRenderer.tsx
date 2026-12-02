@@ -10,8 +10,9 @@ import { CompactTodoListMessage } from './CompactTodoListMessage';
 import { ErrorBoundary } from '@/retained/components/ai/shared/ErrorBoundary';
 import { useMessageRendererState } from './useMessageRendererState';
 import type { ConversationMessage } from './message-types';
-import { isTextGroupPart, isProcessedToolPart, isFileGroupPart, isCommandExecutionPart, isSpendFallbackPart, isToolRunGroupPart } from './message-types';
+import { isTextGroupPart, isProcessedToolPart, isFileGroupPart, isCommandExecutionPart, isSpendFallbackPart, isTurnErrorPart, isToolRunGroupPart } from './message-types';
 import { SpendFallbackNotice } from '@/retained/components/messages/SpendFallbackNotice';
+import { TurnErrorNotice } from '@/retained/components/messages/TurnErrorNotice';
 import { CommandExecutionIndicator } from '@/retained/components/messages/CommandExecutionIndicator';
 import { ImageMessageContent } from './ImageMessageContent';
 import { isSpokenTurn } from './SpokenTurnGlyph';
@@ -229,6 +230,12 @@ export const CompactMessageRenderer: React.FC<CompactMessageRendererProps> = Rea
             return (
               <div key={`${message.id}-spend-fallback-${index}`}>
                 <SpendFallbackNotice data={group.data} />
+              </div>
+            );
+          } else if (isTurnErrorPart(group)) {
+            return (
+              <div key={`${message.id}-turn-error-${index}`}>
+                <TurnErrorNotice data={group.data} />
               </div>
             );
           }
