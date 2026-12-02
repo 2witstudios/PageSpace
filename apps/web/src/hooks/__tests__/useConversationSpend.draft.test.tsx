@@ -26,12 +26,51 @@ describe('a fresh global draft source before sending', () => {
   it('Given a missing global row, should preview its drive read-only and explicitly materialize only when choosing', async () => {
     const { result } = renderHook(() => useConversationSpend('draft', { driveId: 'product', isGlobal: true }), { wrapper });
     await waitFor(() => expect(result.current.spend?.options).toHaveLength(3));
-    expect(result.current.isPending).toBe(true);
+    expect(result.current.isPending).toBe(false);
     expect(put).not.toHaveBeenCalled();
     await act(async () => result.current.choose('own-wallet'));
     expect(put).toHaveBeenCalledWith('/api/wallets/conversations/draft?driveId=product', { walletId: 'own-wallet', createGlobalDraft: true });
     expect(result.current.spend?.chosenWalletId).toBe('own-wallet');
     expect(result.current.isPending).toBe(false);
+  });
+
+  it('Given an own-credits-only Global draft in the sidebar, should hide the resolved preview without creating a conversation', async () => {
+    const ownCreditsPreview = { ...preview, options: choices.slice(-1), resolved: chosen.resolved };
+    let resolveDrivePreview!: (response: Response) => void;
+    const driveResponse = new Promise<Response>((resolve) => { resolveDrivePreview = resolve; });
+    fetchWithAuth.mockImplementation(async (url: string) =>
+      url === '/api/wallets/drives/product' ? driveResponse : new Response('{}', { status: 404 }),
+    );
+
+    render(<ComposerSpendStrip conversationId="draft" driveId="product" isGlobal hasMessages={false} persistentBelowLg />, { wrapper });
+    expect(screen.getByTestId('composer-spend-strip-pending')).toBeInTheDocument();
+    await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledWith('/api/wallets/drives/product'));
+    await act(async () => resolveDrivePreview(new Response(JSON.stringify(ownCreditsPreview))));
+
+    expect(screen.queryByTestId('composer-spend-strip-pending')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('composer-spend-strip')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('composer-spend-strip-error')).not.toBeInTheDocument();
+    expect(fetchWithAuth.mock.calls).toEqual([
+      ['/api/wallets/conversations/draft?driveId=product'],
+      ['/api/wallets/drives/product'],
+    ]);
+    expect(put).not.toHaveBeenCalled();
+  });
+
+  it.each([404, 500])('Given a drive preview failure (%s), should show Retry and recheck the drive', async (status) => {
+    fetchWithAuth.mockImplementation(async (url: string) =>
+      new Response('{}', { status: url.includes('/drives/') ? status : 404 }),
+    );
+    render(<ComposerSpendStrip conversationId="draft" driveId="product" isGlobal hasMessages={false} persistentBelowLg />, { wrapper });
+
+    expect(await screen.findByTestId('composer-spend-strip-error')).toHaveTextContent('Who pays could not be checked.');
+    expect(screen.queryByTestId('composer-spend-strip-pending')).not.toBeInTheDocument();
+    fetchWithAuth.mockImplementation(async (url: string) =>
+      url.includes('/drives/') ? new Response(JSON.stringify(preview)) : new Response('{}', { status: 404 }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Retry check' }));
+    expect(await screen.findByTestId('composer-spend-strip')).toHaveTextContent('Product wallet');
+    expect(put).not.toHaveBeenCalled();
   });
 
   it('Given a fresh drive draft, should show the composer source and permit a deliberate alternate before its first message', async () => {

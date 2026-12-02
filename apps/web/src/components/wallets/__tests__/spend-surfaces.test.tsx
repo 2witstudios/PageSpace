@@ -58,7 +58,7 @@ describe('JOURNEYS-2: an unresolved source preview is state the sender sees', ()
 
   it('a failed preview names the pause and offers the retry; the retry re-reads', () => {
     spendState.error = new Error('503');
-    render(<ComposerSpendStrip {...context} hasMessages={false} />);
+    render(<ComposerSpendStrip {...context} hasMessages={false} sendPausedBySpend />);
     expect(screen.getByTestId('composer-spend-strip-error').textContent).toContain('sending is paused');
     fireEvent.click(screen.getByTestId('composer-spend-retry'));
     expect(spendState.refresh).toHaveBeenCalled();

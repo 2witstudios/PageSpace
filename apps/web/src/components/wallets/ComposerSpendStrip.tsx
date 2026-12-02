@@ -16,8 +16,9 @@ import { SpendSourceOptionsPanel } from './SpendSourcePopover';
  * Renders nothing with one source, or once the conversation has messages.
  * It reads and writes exactly the conversation it is given (its surface's), never the header's.
  */
-export function ComposerSpendStrip({ conversationId, driveId, isGlobal, hasMessages, persistentBelowLg = false, className }: SpendContext & {
+export function ComposerSpendStrip({ conversationId, driveId, isGlobal, hasMessages, sendPausedBySpend = false, persistentBelowLg = false, className }: SpendContext & {
   hasMessages: boolean;
+  sendPausedBySpend?: boolean;
   /**
    * Keep the strip after the first message below lg. For a surface that covers the header chip
    * there (the right sidebar is a modal sheet below lg), so the source stays switchable from
@@ -31,9 +32,8 @@ export function ComposerSpendStrip({ conversationId, driveId, isGlobal, hasMessa
   const stayBelowLg = persistentBelowLg && hasMessages;
   const strip = spend ? composerStripModel({ options: spend.options, resolved: spend.resolved, hasMessages: hasMessages && !stayBelowLg }) : null;
   // JOURNEYS-2: in a drive (multi-source) context an UNRESOLVED source is state the sender
-  // must see, not silence — a hidden strip used to leave Send enabled on an undisclosed
-  // wallet. Pending names what is being resolved; a failed preview offers the retry.
-  if (!spend || !strip) {
+  // must see. Pending names what is being resolved; a failed preview offers the retry.
+  if (!spend) {
     if (!driveId) return null; // single-source context: nothing to disclose
     if (error) {
       return (
@@ -41,7 +41,11 @@ export function ComposerSpendStrip({ conversationId, driveId, isGlobal, hasMessa
           data-testid="composer-spend-strip-error"
           className={cn('flex items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs text-amber-800 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200', stayBelowLg && 'lg:hidden', className)}
         >
-          <span className="min-w-0 flex-1 truncate">Who pays could not be checked — sending is paused until the source is shown.</span>
+          <span className="min-w-0 flex-1 truncate">
+            {sendPausedBySpend
+              ? 'Who pays could not be checked — sending is paused until the source is shown.'
+              : 'Who pays could not be checked.'}
+          </span>
           <button type="button" data-testid="composer-spend-retry" onClick={() => void refresh()} className="shrink-0 font-medium text-primary hover:underline">
             Retry check
           </button>
@@ -60,6 +64,8 @@ export function ComposerSpendStrip({ conversationId, driveId, isGlobal, hasMessa
     }
     return null;
   }
+  // A resolved source may be hidden by passive disclosure or after the first message.
+  if (!strip) return null;
 
   const resolvedWalletId = spend.resolved.kind === 'spend' ? spend.resolved.walletId : null;
   const selected = resolvedWalletId ? spend.options.find((o) => o.walletId === resolvedWalletId) ?? null : null;
