@@ -7,7 +7,8 @@
 import { useState, type ReactNode } from 'react';
 import { homeDriveActionError } from '@pagespace/lib/services/drive-guards';
 import { renderErrorState, renderLoadingState } from '../../frame/edge-state/edge-state.render';
-import { switchClass, switchKnobClass, settingsNoticeClass } from '../drive-settings/drive-settings-class';
+import { settingsNoticeClass } from '../settings-screen/settings-screen-class';
+import { switchClass, switchKnobClass } from './imago-access-class';
 import { SettingsGroup, SettingsRow, SettingsSection } from '../settings-screen/settings-screen';
 import { useDriveSettings } from '../use-drive-settings/use-drive-settings';
 

@@ -16,7 +16,7 @@ export const membersEndpoint = (driveId: string): string => `${drivePath(driveId
 /** apps/web's Imago access route (IMG-4.6): GET the state, PUT `{ enabled }`. */
 export const imagoAccessEndpoint = (driveId: string): string => `${drivePath(driveId)}/imago-access`;
 
-export type DriveRole = 'OWNER' | 'ADMIN' | 'MEMBER';
+type DriveRole = 'OWNER' | 'ADMIN' | 'MEMBER';
 
 export type DriveSettings = {
   readonly id: string;
@@ -35,7 +35,7 @@ export type DriveSettings = {
 /** apps/web's drive avatar route: POST an image (multipart), DELETE to clear it. */
 export const driveAvatarEndpoint = (driveId: string): string => `${drivePath(driveId)}/avatar`;
 
-export type Member = {
+type Member = {
   readonly userId: string;
   readonly name: string;
   readonly email: string | null;
@@ -72,22 +72,19 @@ export const driveOf = (body: unknown): DriveSettings | null => {
 };
 
 export type DriveActions = {
-  readonly rename: boolean;
   readonly imagoAccess: boolean;
   /** Changing the drive's image and color, as every other drive setting: owners and admins. */
   readonly appearance: boolean;
 };
 
 /**
- * What the viewer may do here: renaming is for owners and admins; the Imago
- * switch is every viewer's own choice — whether their Imago may work in this
- * drive (IMG-10.10) — so anyone who can open the drive may set it. The Home
- * drive guards refuse both. The server still has the last word on each request.
+ * Owners and admins can change appearance. Each viewer can choose whether
+ * Imago may work in the drive (IMG-10.10), and the Home drive guard protects
+ * that setting. The server authorizes each write.
  */
 export const driveActions = (drive: DriveSettings): DriveActions => {
   const admin = drive.role === 'OWNER' || drive.role === 'ADMIN';
   return {
-    rename: admin && homeDriveActionError(drive, 'rename') === null,
     imagoAccess: homeDriveActionError(drive, 'imago-access') === null,
     appearance: admin,
   };

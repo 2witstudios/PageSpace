@@ -5,7 +5,7 @@ import { buttonClass } from '../../components/button/button-class';
 import { renderDriveMark } from '../../components/drive-mark/drive-mark.render';
 import { markFillClass } from '../../components/drive-mark/drive-mark-class';
 import { renderIcon } from '../../components/icon/icon.render';
-import { settingsNoticeClass } from '../drive-settings/drive-settings-class';
+import { settingsNoticeClass } from '../settings-screen/settings-screen-class';
 import type { DriveSettings } from '../settings-model/settings-model';
 import { SettingsGroup, SettingsSection } from '../settings-screen/settings-screen';
 import {
@@ -14,6 +14,7 @@ import {
   appearancePreviewFillClass,
   appearancePreviewShapeClass,
   appearanceRowClass,
+  appearanceUploadFocusClass,
   swatchClass,
   swatchesClass,
 } from './drive-appearance-class';
@@ -59,7 +60,7 @@ export function renderDriveAppearance({
               fill: appearancePreviewFillClass,
             })}
             <div className={appearanceControlsClass}>
-              <label className={buttonClass('secondary')} data-disabled={pending ? '' : undefined}>
+              <label className={`${buttonClass('secondary')} ${appearanceUploadFocusClass}`} data-disabled={pending ? '' : undefined}>
                 {drive.avatarUrl ? 'Change image' : 'Upload image'}
                 <input
                   type="file"

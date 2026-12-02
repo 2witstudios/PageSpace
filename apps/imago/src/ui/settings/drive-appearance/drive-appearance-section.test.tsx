@@ -71,7 +71,6 @@ async function open({
   const web = fakeWeb({
     ['GET ' + drivePath]: () => Response.json(drive()),
     ['GET ' + DRIVES]: driveList,
-    ['GET ' + drivePath + '/members']: () => Response.json({ members: [] }),
     ['GET ' + drivePath + '/imago-access']: () => Response.json({ enabled: true }),
     ['POST ' + avatarPath]: () => {
       appearance = { ...appearance, avatarUrl: avatarPath + '?v=1' };

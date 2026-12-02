@@ -84,11 +84,11 @@ describe('driveActions', () => {
   test('owner and admin of a standard drive', () => {
     assert({
       given: 'a standard drive the viewer owns or administers',
-      should: 'offer rename, the Imago access toggle and the drive\'s appearance',
+      should: 'offer the Imago access toggle and the drive\'s appearance',
       actual: [driveActions(standard), driveActions({ ...standard, role: 'ADMIN' })],
       expected: [
-        { rename: true, imagoAccess: true, appearance: true },
-        { rename: true, imagoAccess: true, appearance: true },
+        { imagoAccess: true, appearance: true },
+        { imagoAccess: true, appearance: true },
       ],
     });
   });
@@ -96,18 +96,18 @@ describe('driveActions', () => {
   test('a member', () => {
     assert({
       given: 'a standard drive the viewer is only a member of',
-      should: 'offer only their own Imago switch: renaming and appearance are for admins',
+      should: 'offer only their own Imago switch: appearance is for admins',
       actual: driveActions({ ...standard, role: 'MEMBER' }),
-      expected: { rename: false, imagoAccess: true, appearance: false },
+      expected: { imagoAccess: true, appearance: false },
     });
   });
 
   test('the Home drive', () => {
     assert({
       given: "the viewer's own Home drive",
-      should: 'offer neither rename nor the toggle, as the Home drive guards refuse both, but let its owner style it',
+      should: 'hide the access toggle on Home and let its owner style it',
       actual: driveActions({ ...standard, kind: 'HOME' }),
-      expected: { rename: false, imagoAccess: false, appearance: true },
+      expected: { imagoAccess: false, appearance: true },
     });
   });
 });

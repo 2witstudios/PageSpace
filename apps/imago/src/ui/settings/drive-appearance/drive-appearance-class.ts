@@ -5,6 +5,8 @@ export const appearanceGroupClass = 'flex flex-col gap-3 px-4 py-3';
 
 export const appearanceControlsClass = 'flex flex-wrap items-center gap-2';
 
+export const appearanceUploadFocusClass = 'focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-accent';
+
 /* The preview tile: the spine's 44px drive tile shape; the mark picks its fill. */
 export const appearancePreviewShapeClass =
   'flex size-avatar-lg flex-none items-center justify-center rounded-spine-brand text-lg font-bold';
