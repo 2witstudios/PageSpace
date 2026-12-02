@@ -265,6 +265,24 @@ describe('runBashInSandbox', () => {
     expect(errors[0][1]).toMatchObject({ reason: 'provision_failed', cause: 'spawn_failed' });
   });
 
+  it.each(['throws', 'returns no handle'] as const)('keeps the acquired identifiers when connection %s before execution', async (failure) => {
+    const error = vi.fn();
+    const { deps, slots } = makeDeps({
+      reconnect: async () => {
+        if (failure === 'throws') throw new Error('provider details /private/path');
+        return null;
+      },
+      logger: { error },
+    });
+    const result = await runBashInSandbox({ command: 'pwd', ctx: makeCtx(), deps });
+    expect(result).toMatchObject({ success: false, reason: 'connection_before_start' });
+    expect(error).toHaveBeenCalledWith('Sandbox connection failed before execution', expect.objectContaining({
+      reason: 'connection_before_start', sandboxId: 'sbx-1', workspaceId: 'ws-1', conversationId: 'c1',
+    }));
+    expect(JSON.stringify(error.mock.calls)).not.toContain('/private/path');
+    expect(slots.released).toBe(1);
+  });
+
   it('reports a possible execution after a transport failure and logs only safe correlation fields', async () => {
     const logs: unknown[] = [];
     let calls = 0;
@@ -642,7 +660,7 @@ describe('runBashInSandbox', () => {
     expect(slots.released).toBe(1);
   });
 
-  it('given sandbox open throws and logging also throws, should release the slot and report a pre-start failure', async () => {
+  it('given sandbox acquisition throws and logging also throws, should release the slot and report a provisioning failure', async () => {
     const { deps, slots } = makeDeps({
       acquireSandbox: async () => {
         throw new Error('open failed');
@@ -656,7 +674,7 @@ describe('runBashInSandbox', () => {
 
     const result = await runBashInSandbox({ command: 'echo hi', ctx: makeCtx(), deps });
 
-    expect(result).toMatchObject({ success: false, reason: 'connection_before_start' });
+    expect(result).toMatchObject({ success: false, reason: 'provision_failed' });
     expect(slots.released).toBe(1);
   });
 
@@ -1085,10 +1103,7 @@ describe('runBashInSandbox — pre-batch checkpoint (Sprites Platform Alignment 
     const second = runBashInSandbox({ command: 'echo two', ctx: makeCtx({ turnId: 'turn-1' }), deps });
 
     // Give both calls a chance to reach (and coalesce on) the checkpoint attempt.
-    await Promise.resolve();
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(createCalls).toBe(1); // coalesced — not 2, even though both calls raced past the throttle check
+    await vi.waitFor(() => expect(createCalls).toBe(1));
 
     releaseCheckpoint?.();
     const [firstResult, secondResult] = await Promise.all([first, second]);

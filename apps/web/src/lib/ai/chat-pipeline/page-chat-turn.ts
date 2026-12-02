@@ -38,6 +38,7 @@ import { finishWithReply } from '@/lib/ai/core/final-reply';
 import { askUserTools, ASK_USER_TOOL_NAME } from '@/lib/ai/tools/ask-user-tools';
 import { notifyUserTools } from '@/lib/ai/tools/notify-user-tools';
 import { REQUEST_ENV_APPROVAL_TOOL_NAME } from '@/lib/ai/tools/env-approval-tools';
+import { ADDRESSED_SANDBOX_TOOL_NAMES } from '@/lib/ai/tools/sandbox-tools';
 import { withEnvApprovalTool } from '@/lib/ai/core/local-env-binding';
 import {
   applyAskUserResultsToPageMessage,
@@ -596,6 +597,10 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     }
     const foreignImago = imagoContext === null && (await findBuiltinAgentOwner(chatId)) !== null;
     turnTimer.mark('imago_context_loaded');
+    const turnDriveId = turnLocation?.currentDrive?.id;
+    const toolLocation = imagoContext && turnDriveId && imagoContext.excludedDriveIds.has(turnDriveId)
+      ? null
+      : turnLocation;
 
     // Vision capability gate — reject images sent to non-vision models
     if (messageHasImages) {
@@ -1741,7 +1746,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     // The Tier B approval click (GA wave 2), injected by the shared helper ONLY
     // when the session is bound to a LOCAL environment (never for a page agent
     // with the sandbox off). Imago is offered it exactly as the Global Assistant is.
-    const envApproval = await withEnvApprovalTool(filteredTools, imagoContext || sandboxEnabled ? conversationId : undefined, imagoContext ? { actor: turnActor, addressedTools: Boolean(preExposureTools.bash || preExposureTools.writeFile || preExposureTools.editFile) } : undefined);
+    const envApproval = await withEnvApprovalTool(filteredTools, imagoContext || sandboxEnabled ? conversationId : undefined, imagoContext ? { actor: turnActor, addressedTools: ADDRESSED_SANDBOX_TOOL_NAMES.some((name) => Boolean(preExposureTools[name])) } : undefined);
     filteredTools = envApproval.tools as ToolSet;
     if (envApproval.injected) allowedToolNames.push(REQUEST_ENV_APPROVAL_TOOL_NAME);
     const { pauseToolNames } = envApproval;
@@ -1834,7 +1839,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     // user-level check would leak an out-of-scope plan's title and id to a token
     // that may not reach that drive.
     // For Imago, also not a page in a drive its owner keeps it out of.
-    const imagoActor = { userId, accessActor: turnActor, chatSource: { type: 'page' as const, agentPageId: chatId } };
+    const imagoActor = { userId, accessActor: turnActor, conversationId, chatSource: { type: 'page' as const, agentPageId: chatId } };
     const planPointer = await getActivePlan(conversationId, turnActor, async (pageId) =>
       (await canPrincipalViewPage(authResult, pageId)) &&
       !(imagoContext && await pageDeniedForActor(imagoActor, pageId)),
@@ -2144,21 +2149,21 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
             assistantMessageId: serverAssistantMessageId,
             // Same normalized location the model prompt was built from, so
             // the two can never disagree about which workspace is in view.
-            locationContext: turnLocation ? {
-              currentPage: turnLocation.currentPage ?? undefined,
-              currentDrive: turnLocation.currentDrive ?? undefined,
-              breadcrumbs: turnLocation.breadcrumbs,
+            locationContext: toolLocation ? {
+              currentPage: toolLocation.currentPage ?? undefined,
+              currentDrive: toolLocation.currentDrive ?? undefined,
+              breadcrumbs: toolLocation.breadcrumbs,
             } : undefined,
             // Turn-start snapshot of the agent's working page — tools that
             // shift focus (e.g. create_page) mutate this in place so later
             // tool calls in the same turn track the agent's own actions
             // rather than staying pinned to the turn-start snapshot. Derived
-            // from the same turnLocation as everything else above, so there
+            // from the same toolLocation as everything else above, so there
             // is exactly one answer to "where is the user" in this route.
-            currentWorkingPage: turnLocation?.currentPage ? {
-              id: turnLocation.currentPage.id,
-              title: turnLocation.currentPage.title,
-              type: turnLocation.currentPage.type,
+            currentWorkingPage: toolLocation?.currentPage ? {
+              id: toolLocation.currentPage.id,
+              title: toolLocation.currentPage.title,
+              type: toolLocation.currentPage.type,
             } : undefined,
             modelCapabilities: modelCapabilitiesForTools,
             isAdmin: isAdminUser,

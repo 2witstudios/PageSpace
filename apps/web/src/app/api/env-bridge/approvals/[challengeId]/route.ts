@@ -264,18 +264,18 @@ export async function POST(request: Request, context: Params) {
       return NextResponse.json(output);
     }
 
-    if (pending.assistant) {
-      const actor = actorFromAuth(auth);
+    const actor = actorFromAuth(auth);
+    const authorizeAssistantApproval = pending.assistant ? async () => {
+      if (pending.principal.userId !== actor.userId ||
+        !(await resolveUserAssistantIdentity(actor, pending.principal.conversationId))) return false;
       const { resolveAssistantEnvironment } = await import('@/lib/drive-envs/assistant-environment-policy');
-      const identity = pending.principal.userId === actor.userId
-        ? await resolveUserAssistantIdentity(actor, pending.principal.conversationId)
-        : null;
-      const target = identity ? await resolveAssistantEnvironment(actor, pending.envId) : null;
-      if (target?.substrate !== 'local') {
-        const output: RequestEnvApprovalOutput = { challengeId, outcome: 'denied', error: 'This assistant no longer has access to the local environment. Check drive access and machine visibility.' };
-        return NextResponse.json(output, { status: 403 });
-      }
-    }
+      return (await resolveAssistantEnvironment(actor, pending.envId))?.substrate === 'local';
+    } : undefined;
+    const assistantAccessDenied = () => {
+      const output: RequestEnvApprovalOutput = { challengeId, outcome: 'denied', error: 'This assistant no longer has access to the local environment. Check drive access and machine visibility.' };
+      return NextResponse.json(output, { status: 403 });
+    };
+    if (authorizeAssistantApproval && !(await authorizeAssistantApproval())) return assistantAccessDenied();
 
     const scope = parsed.data.scope ?? '30d';
     /**
@@ -304,7 +304,7 @@ export async function POST(request: Request, context: Params) {
         envId: pending.envId,
         frame: pending.frame,
         principal: pending.principal,
-        ...(pending.assistant && { assistant: true }),
+        ...(authorizeAssistantApproval && { assistant: true, authorizeAssistantApproval }),
         // The assertion rides INSIDE the intent, so the grant signature covers
         // it — relayed intact, never verified-and-discarded here.
         approvalIntent: { challengeId, scope, expiresAt: pending.expiresAt, ...(parsed.data.assertion !== undefined && { assertion: parsed.data.assertion }) },
@@ -315,6 +315,7 @@ export async function POST(request: Request, context: Params) {
       restorePending();
       const kind = error instanceof EnvBridgeError ? error.kind : 'error';
       auditRequest(request, { eventType: 'data.write', userId: auth.userId, resourceType: 'drive_env', resourceId: pending.envId, details: { route: 'env-bridge/approvals', operation: 'allow', challengeId, scope, outcome: 'failed', error: kind } });
+      if (kind === 'assistant_access_denied') return assistantAccessDenied();
       const output: RequestEnvApprovalOutput = { challengeId, outcome: 'failed', scope, error: kind };
       return NextResponse.json(output, { status: 502 });
     }

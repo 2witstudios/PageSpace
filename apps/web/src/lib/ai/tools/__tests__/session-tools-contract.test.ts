@@ -612,7 +612,7 @@ describe('the layout family description: "Only meaningful inside an agent sessio
     // resolved from the caller's own conversation, which is what makes the
     // route's access check already satisfied by construction.
     await run(tools.move_pane, { nodeId: 'pane-1', toParentId: 'col-1' }, layoutOptions());
-    expect(deps.findOwnWorkspace).toHaveBeenCalledWith(CALLER_CONVERSATION);
+    expect(deps.findOwnWorkspace).toHaveBeenCalledWith(CALLER_CONVERSATION, expect.objectContaining({ userId: expect.any(String) }));
     expect(deps.applyLayoutCommand).toHaveBeenCalledWith(expect.objectContaining({ workspaceId: WORKSPACE_ID }));
   });
 

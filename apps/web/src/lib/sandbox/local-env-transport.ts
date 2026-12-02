@@ -18,7 +18,7 @@
  */
 import type { GrantPrincipal } from '@pagespace/lib/env-bridge/grant';
 import { LocalEnvServerDeniedError, type BridgeTransport } from '@pagespace/lib/services/sandbox/sandbox-client/local-env-sandbox-host';
-import { asPreOpenDrop, SandboxCommandTimeoutError } from '@pagespace/lib/services/sandbox/sandbox-client/sprites';
+import { asPreOpenDrop, SandboxCommandTimeoutError } from '@pagespace/lib/services/sandbox/sandbox-client/operation-errors';
 import { EnvBridgeError, getEnvBridgeClient } from '@/lib/env-bridge/bridge-client';
 import { getAuthorizedEnvConnection, getEnvConnectionMetadata } from '@/lib/websocket/ws-env-connections';
 

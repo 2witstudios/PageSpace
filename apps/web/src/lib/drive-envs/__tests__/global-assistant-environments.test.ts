@@ -77,6 +77,15 @@ describe('LOCAL_ENVS_ENABLED gates local machines only', () => {
     expect(mockCanRunCode).toHaveBeenCalledWith(expect.objectContaining({ actor: expect.objectContaining({ userId: 'free-tier-user' }), driveId: PAID_DRIVE }));
   });
 
+  it('checks cloud permission once for multiple discovery rows in the same drive', async () => {
+    delete process.env.LOCAL_ENVS_ENABLED;
+    const second = { ...CLOUD_ENV, id: 'dmy4yjbhu8ga9am5wv82cx1w', name: 'release' };
+    mockListSpriteEnvs.mockResolvedValue([CLOUD_ENV, second]);
+    const listed = await listGlobalAssistantEnvironments(credentialActor('free-tier-user', null));
+    expect(listed.map(({ id }) => id)).toEqual([CLOUD_ENV.id, second.id]);
+    expect(mockCanRunCode).toHaveBeenCalledOnce();
+  });
+
   it('given the flag OFF, a visible LOCAL machine should be neither listed nor even read', async () => {
     delete process.env.LOCAL_ENVS_ENABLED;
     const listed = await listGlobalAssistantEnvironments(credentialActor('free-tier-user', null));

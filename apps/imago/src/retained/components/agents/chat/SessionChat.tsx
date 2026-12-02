@@ -34,6 +34,7 @@ import { VoiceCallBarForConversation } from '@/retained/components/ai/voice/real
 import { ImagoVoiceCallToggle } from './ImagoVoiceCallToggle';
 import { Conversation, ConversationScrollButton } from '@/retained/components/ai/ui/conversation';
 import { SidebarMessagesContent } from '@/retained/components/layout/right-sidebar/ai-assistant/SidebarChatTab';
+import { useEffectiveAgentChatModel } from '@/retained-adapters/useEffectiveAgentChatModel';
 import { hasVisionCapability } from '@/retained/lib/ai/core/vision-models';
 import { useOpenPagePane } from '@/retained/lib/ai/shared/hooks/useOpenPagePane';
 import { useChatAttachments } from '@/retained-adapters/chat-attachments';
@@ -80,6 +81,7 @@ export default function SessionChat({
   imagoComposer,
 }: SessionChatProps) {
   const chat = useAgentSessionChat({ agent, conversationId });
+  const visionModel = useEffectiveAgentChatModel(agent.id, agent.aiModel);
   const firstSend = useRef<string | null>(null);
   useEffect(() => {
     if (!initialSend || firstSend.current === initialSend.id || isReadOnly) return;
@@ -102,7 +104,7 @@ export default function SessionChat({
       spendScope={{ driveId: agent.driveId, isGlobal: false }}
       commandDriveId={agent.driveId}
       name={agent.title}
-      visionModel={agent.aiModel || ''}
+      visionModel={visionModel}
       context={context}
       isReadOnly={isReadOnly}
       imagoComposer={imagoComposer}

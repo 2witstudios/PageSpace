@@ -43,7 +43,8 @@ import {
   releaseAutoProvisionedConversations,
   spawnSession,
 } from '../agent-workspaces-runtime';
-import { resolveCallerSessionForWorker } from '@/lib/ai/tools/session-tools-runtime';
+import { buildSessionToolsDeps, resolveCallerSessionForWorker } from '@/lib/ai/tools/session-tools-runtime';
+import { createSessionTools } from '@/lib/ai/tools/session-tools';
 
 /** When set, automatic Home placement receives an organization policy refusal. */
 const homeRefusal = vi.hoisted(() => ({ refuse: false }));
@@ -153,6 +154,63 @@ describe('auto-created sessions bind to an env (single-sandbox model)', { timeou
     expect((await findSessionForConversation(conversationId))?.envId).toBe(home.envId);
   });
 
+
+  it.each(['classic', 'imago'] as const)('prevents %s from discovering or dispatching to an excluded bound shell', async (surface) => {
+    if (!dbAvailable) return;
+    vi.stubEnv('CODE_EXECUTION_ENABLED', 'true');
+    const owner = await factories.createUser({ subscriptionTier: 'pro' });
+    const actor = credentialActor(owner.id, null);
+    const home = await ensureHomeEnvForOwner(owner.id);
+    if (!home.ok) throw new Error('expected Home');
+    const [pointer] = await db.select().from(userBuiltinAgents).where(and(eq(userBuiltinAgents.userId, owner.id), eq(userBuiltinAgents.key, 'imago')));
+    const drive = await factories.createDrive(owner.id);
+    vi.stubEnv('LOCAL_ENVS_ENABLED', 'true');
+    const [env] = await db.insert(driveEnvs).values({
+      driveId: drive.id, createdBy: owner.id, costOwnerId: owner.id, name: 'Bound local machine',
+      substrate: 'local', visibleToGlobalAssistant: true,
+    }).returning();
+    await db.insert(driveEnvLocal).values({
+      envId: env.id, ownerId: owner.id, label: 'Bound local machine', enrollmentId: `enr_${env.id}`,
+      machinePublicKey: 'pk', machineKeyFingerprint: 'fp', serverKeyId: 'k1',
+    });
+    const bound = await spawnSession({ actor, driveId: home.homeDriveId, name: 'Bound' });
+    if (!bound.ok) throw new Error('expected bound workspace');
+    // Seed a persisted local binding without needing a connected daemon.
+    await db.update(agentWorkspaces).set({ envId: env.id }).where(eq(agentWorkspaces.id, bound.session.id));
+
+    const conversationId = surface === 'classic' ? await globalConversation(owner.id) : await pageConversation(owner.id, pointer.pageId);
+    expect(await claimConversationInSession({ conversationId, actor, workspaceId: bound.session.id })).toBe('claimed');
+    const deps = buildSessionToolsDeps();
+    expect(await deps.findOwnWorkspace(conversationId, actor)).toMatchObject({ workspaceId: bound.session.id });
+    expect(await deps.listOwnWorkspaces({ actor, callerConversationId: conversationId })).toEqual(
+      expect.arrayContaining([expect.objectContaining({ workspaceId: bound.session.id })]),
+    );
+    await storeImagoDriveChoice(db, owner.id, drive.id, false);
+    const assistantSurface = surface === 'classic' ? 'global' : { imagoHomeDriveId: home.homeDriveId };
+    expect(await resolveSandboxToolEligibilityForConversation(conversationId, assistantSurface, actor)).toBe(true);
+    expect(await deps.listOwnWorkspaces({ actor, callerConversationId: conversationId })).not.toEqual(
+      expect.arrayContaining([expect.objectContaining({ workspaceId: bound.session.id })]),
+    );
+    expect(await deps.createWorkerSession({
+      conversationId: createId(), callerConversationId: conversationId, actor, agentPageId: null,
+      name: 'Denied worker', workspace: bound.session.id, allowedDriveIds: [],
+    })).toMatchObject({ ok: false, reason: 'workspace_not_found' });
+    expect(await deps.findOwnWorkspace(conversationId, actor)).toBeNull();
+    expect(await deps.ensureOwnSessionSandbox({ conversationId, actor, agentPageId: null })).toMatchObject({ ok: false });
+    expect(await deps.spawnShell({ conversationId, actor, name: 'Denied' })).toMatchObject({ ok: false });
+
+    const findShell = vi.fn(async () => ({
+      shellId: 'stored-pty', workspaceId: bound.session.id, name: 'Private terminal',
+      cold: { tail: 'private scrollback', at: new Date(), hasOutput: true },
+    }));
+    const tools = createSessionTools({ ...deps, findShell });
+    const context = { userId: owner.id, accessActor: actor, conversationId };
+    const options = { toolCallId: 'shell-call', messages: [], experimental_context: context };
+    expect(await tools.read_shell.execute?.({ shellId: 'stored-pty' }, options)).toMatchObject({ success: false });
+    expect(await tools.send_shell.execute?.({ shellId: 'stored-pty', keystrokes: 'pwd' }, options)).toMatchObject({ success: false });
+    expect(findShell).not.toHaveBeenCalled();
+    expect((await findSessionForConversation(conversationId))?.id).toBe(bound.session.id);
+  });
 
   it('given a Global Assistant conversation, should bind its session to the owner\'s Home env in the Home drive, keeping its label', async () => {
     if (!dbAvailable) return;

@@ -31,7 +31,7 @@
  * across the hop on a value no caller can forge.
  */
 
-import { imagoExcludedDriveIds } from '@pagespace/lib/agents/imago-reach';
+import { resolveAssistantWorkspaceAccess } from '@/lib/drive-envs/assistant-environment-policy';
 import { findOwnImagoHomeDriveId } from '@/lib/ai/core/imago-agent-context';
 import { resolveUserAssistantIdentity } from '@/lib/ai/core/user-assistant-identity';
 import { conversationRanOnManagedKey } from '@/lib/ai/core/model-key-source';
@@ -442,8 +442,10 @@ async function listWorkspaceWorkers({
 async function listOwnWorkspaces({
   actor,
   excludeWorkspaceId,
+  callerConversationId,
 }: {
   actor: AccessActor;
+  callerConversationId?: string;
   excludeWorkspaceId?: string;
 }): Promise<OwnWorkspaceSummary[]> {
   const { userId } = actor;
@@ -487,7 +489,7 @@ async function listOwnWorkspaces({
       ),
     ),
   );
-  const sessions = owned.filter(
+  const ordinarilyVisible = owned.filter(
     (session) =>
       decideAgentSessionAccess({
         requesterId: userId,
@@ -497,6 +499,7 @@ async function listOwnWorkspaces({
         driveMembership: session.driveId ? membershipByDrive.get(session.driveId) ?? null : null,
       }).allowed,
   );
+  const sessions = await filterAssistantWorkspaces(actor, callerConversationId, ordinarilyVisible);
   if (sessions.length === 0) return [];
 
   const workersBySession = await listSessionConversationsBulk(sessions.map((s) => s.workspaceId));
@@ -579,8 +582,10 @@ const MAX_MEMBER_VISIBLE_WORKSPACES = 100;
 async function listSharedWorkspaces({
   actor,
   excludeWorkspaceId,
+  callerConversationId,
 }: {
   actor: AccessActor;
+  callerConversationId?: string;
   excludeWorkspaceId?: string;
 }): Promise<SharedWorkspaceSummary[]> {
   const { userId } = actor;
@@ -619,8 +624,8 @@ async function listSharedWorkspaces({
       }),
   );
 
-  const shared = sessionsPerDrive
-    .flat()
+  const visible = await filterAssistantWorkspaces(actor, callerConversationId, sessionsPerDrive.flat());
+  const shared = visible
     .sort((a, b) => {
       // Newest activity first, nulls last, then newest created — the store's
       // own listing order, re-established across the merged drives.
@@ -747,12 +752,8 @@ export async function resolveCallerSessionForWorker(
     // #2335 requires. Only revocation refuses.
     const access = await checkSessionAccess(owner, existing.id);
     if (!access.allowed) return { ok: false, reason: 'not_permitted' };
-    if (await resolveUserAssistantIdentity(owner, callerConversationId)) {
-      const { resolveAssistantEnvironment } = await import('@/lib/drive-envs/assistant-environment-policy');
-      const targetAvailable = existing.envId
-        ? await resolveAssistantEnvironment(owner, existing.envId)
-        : !existing.driveId || !(await imagoExcludedDriveIds(ownerId, [existing.driveId])).has(existing.driveId);
-      if (!targetAvailable) return { ok: false, reason: 'not_permitted' };
+    if (await resolveUserAssistantIdentity(owner, callerConversationId) && !(await resolveAssistantWorkspaceAccess(owner, existing)).ok) {
+      return { ok: false, reason: 'not_permitted' };
     }
     return { ok: true, session: existing };
   }
@@ -767,7 +768,7 @@ export async function resolveCallerSessionForWorker(
     return mapEnsured(await ensureGlobalSandboxSession(callerConversationId, owner));
   }
   if (assistant?.kind === 'imago') {
-    return mapEnsured(await ensureDriveSessionForConversation(callerConversationId, owner, assistant.homeDriveId, 'Imago', 'home'));
+    return mapEnsured(await ensureDriveSessionForConversation(callerConversationId, owner, assistant.homeDriveId, 'Imago', 'home', { requireHome: true }));
   }
 
   if (conversation.type === 'page' && conversation.contextId !== null) {
@@ -879,7 +880,7 @@ async function resolveWorkerPlacement(input: {
     // it shares that filesystem. A page agent with no environment still gets an
     // ephemeral one (an env must belong to its session's drive). `sandbox:
     // "new"` (`freshSandbox`) is the explicit isolated-machine choice. Same rule
-    // and fail-open as the caller-thread path (`spawnAutoSession`).
+    // as the caller-thread path (`spawnAutoSession`).
     let driveId: string | null = null;
     let env: AutoSessionEnv = 'home';
     // The agent's own title is the workspace's default label, read here where
@@ -897,6 +898,11 @@ async function resolveWorkerPlacement(input: {
     // The explicit isolated-machine choice (`sandbox: "new"`): ephemeral, its
     // own Sprite — what "New sandbox" is in the palette.
     if (freshSandbox) env = null;
+    const assistant = await resolveUserAssistantIdentity(actor, callerConversationId);
+    if (assistant && (!(await resolveAssistantWorkspaceAccess(actor, { driveId, envId: null })).ok ||
+      (env !== 'home' && env !== null && !(await resolveAssistantWorkspaceAccess(actor, { driveId, envId: env })).ok))) {
+      return { ok: false, reason: 'not_permitted', detail: 'You are not permitted to start a workspace there.' };
+    }
     const access = await checkAccessForSubject(actor, { ownerId, driveId });
     if (!access.allowed) {
       return { ok: false, reason: 'not_permitted', detail: 'You are not permitted to start a workspace there.' };
@@ -930,7 +936,7 @@ async function resolveWorkerPlacement(input: {
         });
       name = nextUniqueSessionName(baseLabel, existingNames);
     }
-    const spawned = await spawnAutoSession({ actor, driveId, env, name });
+    const spawned = await spawnAutoSession({ actor, driveId, env, name, ...(assistant && env === 'home' && { requireHome: true }) });
     if (!spawned.ok) {
       return spawned.reason === 'session_limit_reached'
         ? { ok: false, reason: 'session_limit_reached', detail: 'You are at your active-session limit — end an existing session first.' }
@@ -964,7 +970,7 @@ async function resolveWorkerPlacement(input: {
     allowedDriveIds.length === 0 ||
     isDriveWithinCredentialScope(allowedDriveIds, (await describeWorkspace(workspace)).workspaceDriveId);
   const access = withinScope ? await checkSessionAccess(actor, workspace) : { allowed: false as const };
-  if (!access.allowed) {
+  if (!access.allowed || !(await authorizeAssistantWorkspace(actor, callerConversationId, workspace))) {
     // Missing, foreign, and not-a-member all read identically — an
     // id-guessing caller learns nothing.
     return { ok: false, reason: 'workspace_not_found', detail: `There is no workspace "${workspace}" you can use. Call list_sessions to see yours.` };
@@ -1043,10 +1049,30 @@ async function describeWorkspace(
   return { workspaceOwnerId: row?.ownerId ?? null, workspaceDriveId: row?.driveId ?? null };
 }
 
+async function authorizeAssistantWorkspace(actor: AccessActor, callerConversationId: string, workspaceId: string) {
+  if (!(await resolveUserAssistantIdentity(actor, callerConversationId))) return true;
+  const workspace = await findSessionRecord(workspaceId);
+  return workspace !== null && (await resolveAssistantWorkspaceAccess(actor, workspace)).ok;
+}
+
+async function filterAssistantWorkspaces<T extends { driveId: string | null; envId: string | null }>(
+  actor: AccessActor,
+  callerConversationId: string | undefined,
+  workspaces: T[],
+): Promise<T[]> {
+  if (!callerConversationId || !workspaces.length || !(await resolveUserAssistantIdentity(actor, callerConversationId))) {
+    return workspaces;
+  }
+  const allowed = await Promise.all(workspaces.map((workspace) => resolveAssistantWorkspaceAccess(actor, workspace)));
+  return workspaces.filter((_, index) => allowed[index].ok);
+}
+
 export function buildSessionToolsDeps(): SessionToolsDeps {
   return {
-    findOwnWorkspace: async (conversationId) => {
+    findOwnWorkspace: async (conversationId, actor) => {
       const row = await findSessionForConversation(conversationId);
+      if (row && await resolveUserAssistantIdentity(actor, conversationId) &&
+        !(await resolveAssistantWorkspaceAccess(actor, row)).ok) return null;
       // `driveId` rides along so `list_sessions` can hold the BOUND workspace to
       // the calling credential's ceiling: a conversation's binding can point at
       // a workspace in a different drive than its agent page (spawn_session
@@ -1063,6 +1089,7 @@ export function buildSessionToolsDeps(): SessionToolsDeps {
     // verbs route wires it (security review HIGH 2). Resolving a conversation's
     // binding says the workspace is addressable, never that it is still usable
     // — drive membership can be revoked out from under a permanent binding.
+    authorizeAssistantWorkspace,
     checkWorkspaceAccess: (actor, workspaceId) => checkSessionAccess(actor, workspaceId),
     gateLocalShell: async (actor, workspaceId) => {
       const workspace = await findSessionRecord(workspaceId);
@@ -1403,6 +1430,9 @@ export function buildSessionToolsDeps(): SessionToolsDeps {
       if (!row) {
         return { ok: false, error: "This conversation has no session — open it inside a session to use shells." };
       }
+      if (await resolveUserAssistantIdentity(actor, conversationId) && !(await resolveAssistantWorkspaceAccess(actor, row)).ok) {
+        return { ok: false, error: 'This assistant can no longer use the bound environment. Check its drive access and machine visibility.' };
+      }
       const provisioned = await provisionSessionSandbox(row, actor);
       if (!provisioned.ok) {
         return {
@@ -1420,7 +1450,10 @@ export function buildSessionToolsDeps(): SessionToolsDeps {
       // The pure layer hands the CALLER's conversation id; shells hang off the
       // WORKSPACE, so resolve the working context first.
       const session = await findSessionForConversation(conversationId);
-      if (!session) return { ok: false, reason: 'no_session' };
+      if (!session || (await resolveUserAssistantIdentity(actor, conversationId) &&
+        !(await resolveAssistantWorkspaceAccess(actor, session)).ok)) {
+        return { ok: false, reason: 'no_session' };
+      }
       const spawned = await spawnShell({ workspaceId: session.id, owner: actor, name });
       if (!spawned.ok) return { ok: false, reason: spawned.reason };
       return { ok: true, shell: spawned.shell, panes: spawned.panes };

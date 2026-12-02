@@ -106,7 +106,7 @@ import {
 } from '../sandbox-tools-runtime';
 import { ENV_UNREACHABLE_MESSAGE } from '@pagespace/lib/env-bridge/decide-env-reach';
 import type { ToolExecutionContext } from '../../core/types';
-import type { AcquireSandboxRequest } from '@pagespace/lib/services/sandbox/tool-runners';
+import { runBashInSandbox, type AcquireSandboxRequest } from '@pagespace/lib/services/sandbox/tool-runners';
 import type { AgentSessionRecord } from '@pagespace/lib/services/agent-workspaces/agent-workspaces-store';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
 
@@ -1257,7 +1257,7 @@ describe('acquireSandbox — routing to a NAMED environment (leaf D)', () => {
   it('given the owner is at their session cap, should deny with that reason as the cause', async () => {
     mockEnsureEnvironmentSession.mockResolvedValue({ ok: false, reason: 'session_limit_reached' });
     const deps = buildRealSandboxRunDeps({ actor: U1 });
-    expect(await deps.acquireSandbox(input())).toEqual({ ok: false, reason: 'provision_failed', cause: 'session_limit_reached' });
+    expect(await deps.acquireSandbox(input())).toEqual({ ok: false, reason: 'session_limit_reached', cause: 'session_limit_reached' });
   });
 
   it('given the runtime guardrail denies, should short-circuit BEFORE provisioning, keyed by the ENVIRONMENT session', async () => {
@@ -1305,6 +1305,24 @@ describe('resolveBillingSession — a named environment bills the ENVIRONMENT\'s
     // The conversation's own session is never resolved on this path — billing
     // and the run cannot see different sessions.
     expect(mockFindSessionForConversation).not.toHaveBeenCalled();
+  });
+
+  it('reports the first offline local bind through an addressed, metered bash call', async () => {
+    mockEnsureEnvironmentSession.mockResolvedValue({
+      ok: false, reason: 'spawn_failed', refusal: { ok: false, reason: 'env_bind_refused', refusal: 'not_connected' },
+    });
+    const deps = buildRealSandboxRunDeps({ actor: U1 });
+    const acquireSandbox = vi.spyOn(deps, 'acquireSandbox');
+    const logger = { error: vi.fn(), warn: vi.fn() };
+    expect(deps.billing).toBeDefined();
+    expect(await runBashInSandbox({
+      command: 'pwd', ctx: { ...ctx, turnId: 'turn-local' }, deps: { ...deps, isEnabled: () => true, logger },
+    })).toMatchObject({ success: false, reason: 'local_not_connected' });
+    expect(mockEnsureEnvironmentSession).toHaveBeenCalledOnce();
+    expect(acquireSandbox).not.toHaveBeenCalled();
+    expect(logger.error).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({
+      reason: 'local_not_connected', turnId: 'turn-local', environmentId: ENV_ID,
+    }));
   });
 
   it('fails CLOSED when the environment session cannot be resolved — never unmetered', async () => {

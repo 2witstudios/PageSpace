@@ -167,10 +167,12 @@ describe('list_sessions', () => {
     // shared workspace has a current workspace they do not own).
     expect(deps.listOwnWorkspaces).toHaveBeenCalledWith({
       actor: expect.objectContaining({ userId: USER_ID }),
+      callerConversationId: CALLER_CONVERSATION,
       excludeWorkspaceId: WORKSPACE_ID,
     });
     expect(deps.listSharedWorkspaces).toHaveBeenCalledWith({
       actor: expect.objectContaining({ userId: USER_ID }),
+      callerConversationId: CALLER_CONVERSATION,
       excludeWorkspaceId: WORKSPACE_ID,
     });
   });
@@ -965,7 +967,7 @@ describe('shell addressing across the two id namespaces (review H2)', () => {
     const tools = createSessionTools(deps);
     const result = await run(tools.send_shell, { shellId: SHELL.shellId, keystrokes: 'ls\n' }, contextOptions());
     expect(result).toMatchObject({ success: true });
-    expect(deps.findOwnWorkspace).toHaveBeenCalledWith(CALLER_CONVERSATION);
+    expect(deps.findOwnWorkspace).toHaveBeenCalledWith(CALLER_CONVERSATION, expect.objectContaining({ userId: expect.any(String) }));
   });
 
   it('a caller whose conversation has NO workspace cannot address any shell', async () => {

@@ -19,7 +19,7 @@ import { loggers } from '@pagespace/lib/logging/logger-config';
 import { eq } from '@pagespace/db/operators';
 import { drives } from '@pagespace/db/schema/core';
 import { users } from '@pagespace/db/schema/auth';
-import { resolveAssistantEnvironment, type AssistantEnvironmentOrigin } from './assistant-environment-policy';
+export { listGlobalAssistantEnvironments } from './assistant-environment-policy';
 import { isLocalEnvsEnabled } from '@pagespace/lib/services/drive-envs/local-envs-enabled';
 import { computeTierForDrive } from '@pagespace/lib/billing/sandbox-eligibility';
 import { toPersonalSubscriptionTier } from '@pagespace/lib/billing/subscription-tiers';
@@ -179,27 +179,6 @@ export async function listOwnerMachines(ownerId: string): Promise<Array<{ env: D
   const rows = await store.listLocalByOwner(ownerId);
   const now = Date.now();
   return rows.map(({ env, local }) => ({ env: toDriveEnvDTO(env, localFactsFor(env, local, liveConnection(env.id), now)), driveId: env.driveId }));
-}
-
-/** Discover candidates through the store, then apply the same current policy as execution. */
-export async function listGlobalAssistantEnvironments(
-  actor: AccessActor,
-  origin: AssistantEnvironmentOrigin = {},
-): Promise<Array<{ id: string; label: string; substrate: 'sprite' | 'local'; driveId: string }>> {
-  const store = await getDriveEnvStore();
-  const [localRows, spriteCandidates] = await Promise.all([
-    isLocalEnvsEnabled() ? store.listVisibleToGlobalAssistantByOwner(actor.userId) : Promise.resolve([]),
-    store.listSpriteEnvsInUserDrives(actor.userId),
-  ]);
-  const environments = [];
-  for (const id of new Set([...spriteCandidates.map((env) => env.id), ...localRows.map(({ env }) => env.id)])) {
-    const resolved = await resolveAssistantEnvironment(actor, id, origin);
-    if (resolved) {
-      const { id, label, substrate, driveId } = resolved;
-      environments.push({ id, label, substrate, driveId });
-    }
-  }
-  return environments;
 }
 
 /** Activity across every machine a user OWNS, newest first — the account page's read. */

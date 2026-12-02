@@ -26,6 +26,7 @@ import { db } from '@pagespace/db/db';
 import { drives, pages } from '@pagespace/db/schema/core';
 import { users } from '@pagespace/db/schema/auth';
 import { defaultBuildEnv, localRefusalToToolDenial, type SandboxRunDeps } from '@pagespace/lib/services/sandbox/tool-runners';
+import { resolveAssistantWorkspaceAccess } from '@/lib/drive-envs/assistant-environment-policy';
 import { isCodeExecutionEnabled } from '@pagespace/lib/services/sandbox/can-run-code';
 import {
   screenToolOutput,
@@ -121,6 +122,18 @@ function getSandboxClient(): Promise<ExecSandboxClient> {
   return sandboxClientPromise;
 }
 
+function environmentSessionDenial(failure: Extract<Awaited<ReturnType<typeof ensureEnvironmentSession>>, { ok: false }>) {
+  const refusal = failure.refusal;
+  if (refusal && !refusal.ok && refusal.reason === 'env_bind_refused') {
+    const deny = localRefusalToToolDenial(refusal.refusal);
+    return { deny: deny ?? 'provision_failed', cause: deny ? undefined : refusal.refusal } as const;
+  }
+  return {
+    deny: failure.reason === 'session_limit_reached' ? 'session_limit_reached' : 'provision_failed',
+    cause: failure.reason,
+  } as const;
+}
+
 type ResolveOrProvisionResult =
   | { ok: true; session: AgentSessionRecord }
   /**
@@ -170,7 +183,7 @@ async function resolveOrProvisionSession(
   if (assistant) {
     const ensured = assistant.kind === 'classic'
       ? await ensureGlobalSandboxSession(conversationId, actor)
-      : await ensureDriveSessionForConversation(conversationId, actor, assistant.homeDriveId, 'Imago', 'home');
+      : await ensureDriveSessionForConversation(conversationId, actor, assistant.homeDriveId, 'Imago', 'home', { requireHome: true });
     return ensured.ok
       ? { ok: true, session: ensured.session }
       : { ok: false, attempted: true, reason: ensured.reason };
@@ -207,21 +220,6 @@ export function buildRealSandboxRunDeps({
     return resolving;
   };
 
-  const authorizeAssistantSession = async (
-    row: AgentSessionRecord,
-    origin: { requestOrigin?: 'user' | 'agent'; agentPageId?: string },
-  ) => {
-    if (row.envId) {
-      const { resolveAssistantEnvironment } = await import('@/lib/drive-envs/assistant-environment-policy');
-      const env = await resolveAssistantEnvironment(actor, row.envId, origin);
-      return env ? { ok: true as const, driveId: env.driveId } : { ok: false as const };
-    }
-    if (row.driveId && (await imagoExcludedDriveIds(actor.userId, [row.driveId])).has(row.driveId)) {
-      return { ok: false as const };
-    }
-    return { ok: true as const, driveId: row.driveId };
-  };
-
   return {
     isEnabled: isCodeExecutionEnabled,
     // The session-anchored acquisition: resolve the conversation's SESSION row,
@@ -241,20 +239,11 @@ export function buildRealSandboxRunDeps({
         if (input.userId !== actor.userId) return { ok: false, reason: 'no_drive_access' };
         const ensured = await ensureEnvironmentSession({ actor, envId: target.id, driveId: target.substrate === 'local' ? null : target.driveId });
         if (!ensured.ok) {
-          // A refused BIND keeps its own typed word all the way to the agent —
-          // "your computer is not connected" and "the machine owner's bind
-          // policy denies you" are different problems with different owners.
-          // This path adds no refusal vocabulary of its own.
-          const refusal = ensured.refusal;
-          if (refusal && !refusal.ok && refusal.reason === 'env_bind_refused') {
-            const denial = localRefusalToToolDenial(refusal.refusal);
-            if (denial) return { ok: false, reason: denial };
-            return { ok: false, reason: 'provision_failed', cause: refusal.refusal };
-          }
-          return { ok: false, reason: 'provision_failed', cause: ensured.reason };
+          const { deny, cause } = environmentSessionDenial(ensured);
+          return { ok: false, reason: deny, cause };
         }
         const row = ensured.session;
-        if (input.conversationKind === 'global' && !(await authorizeAssistantSession(row, input)).ok) {
+        if (input.conversationKind === 'global' && !(await resolveAssistantWorkspaceAccess(actor, row, input)).ok) {
           return { ok: false, reason: 'no_drive_access' };
         }
         const nowMs = Date.now();
@@ -318,7 +307,7 @@ export function buildRealSandboxRunDeps({
         return { ok: false, reason: 'provision_failed', cause: resolved.reason };
       }
       const row = resolved.session;
-      if (input.conversationKind === 'global' && !(await authorizeAssistantSession(row, input)).ok) {
+      if (input.conversationKind === 'global' && !(await resolveAssistantWorkspaceAccess(actor, row, input)).ok) {
         return { ok: false, reason: 'no_drive_access' };
       }
 
@@ -495,13 +484,8 @@ export function buildRealSandboxRunDeps({
       if (target?.kind === 'environment') {
         if (ctx.userId !== actor.userId) return null;
         const ensured = await ensureEnvironmentSession({ actor, envId: target.id, driveId: target.substrate === 'local' ? null : target.driveId });
-        if (!ensured.ok) {
-          return {
-            deny: ensured.reason === 'session_limit_reached' ? 'session_limit_reached' : 'provision_failed',
-            cause: ensured.reason,
-          };
-        }
-        if (ctx.conversationKind === 'global' && !(await authorizeAssistantSession(ensured.session, ctx)).ok) {
+        if (!ensured.ok) return environmentSessionDenial(ensured);
+        if (ctx.conversationKind === 'global' && !(await resolveAssistantWorkspaceAccess(actor, ensured.session, ctx)).ok) {
           return { deny: 'no_drive_access' };
         }
         return { workspaceId: ensured.session.id, driveId: target.driveId, ownerId: ensured.session.ownerId };
@@ -511,7 +495,7 @@ export function buildRealSandboxRunDeps({
       if (resolved.ok) {
         const row = resolved.session;
         if (ctx.conversationKind === 'global') {
-          const access = await authorizeAssistantSession(row, ctx);
+          const access = await resolveAssistantWorkspaceAccess(actor, row, ctx);
           if (!access.ok) return { deny: 'no_drive_access' };
           return { workspaceId: row.id, driveId: access.driveId, ownerId: row.ownerId };
         }

@@ -244,10 +244,12 @@ describe('a revoked member reaching the session and shell verbs', () => {
     // not on `workspace`, which the denial nulls.
     expect(deps.listOwnWorkspaces).toHaveBeenCalledWith({
       actor: expect.objectContaining({ userId: MALLORY }),
+      callerConversationId: MALLORY_WORKER_CONVERSATION,
       excludeWorkspaceId: ALICE_WORKSPACE,
     });
     expect(deps.listSharedWorkspaces).toHaveBeenCalledWith({
       actor: expect.objectContaining({ userId: MALLORY }),
+      callerConversationId: MALLORY_WORKER_CONVERSATION,
       excludeWorkspaceId: ALICE_WORKSPACE,
     });
     // And the payload is clean of everything that listing carries.

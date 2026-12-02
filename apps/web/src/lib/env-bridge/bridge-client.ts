@@ -43,7 +43,7 @@ export const ASK_PENDING_PREFIX = 'ask_pending:';
  * with no server record would be exactly the silent degradation invariant 12
  * forbids, so the row comes first and its failure is the request's failure.
  */
-export type EnvBridgeFailureKind = CorrelationFailureKind | 'not_connected' | 'signing_key_unavailable' | 'ttl_too_long' | 'server_denied' | 'audit_unavailable' | 'paused' | 'revoke_pending';
+export type EnvBridgeFailureKind = CorrelationFailureKind | 'not_connected' | 'signing_key_unavailable' | 'ttl_too_long' | 'server_denied' | 'audit_unavailable' | 'paused' | 'revoke_pending' | 'assistant_access_denied';
 
 /** Every reason the server refuses to mint: `decideSign`'s, plus the replay debt (Codex P1, review round 1). */
 export type RefusalReason = SignDenyReason | 'revoke_pending';
@@ -202,7 +202,7 @@ export class EnvBridgeClient {
    * chokepoint because the grant IS the capability — refusing to mint beats
    * asking a daemon we do not control to refuse what we minted.
    */
-  async sendGrant(input: { envId: string; frame: UnsignedGrantFrame; principal: GrantPrincipal; approvalIntent?: ApprovalIntent; assistant?: true }): Promise<MachineResultFrame> {
+  async sendGrant(input: { envId: string; frame: UnsignedGrantFrame; principal: GrantPrincipal; approvalIntent?: ApprovalIntent; assistant?: true; authorizeAssistantApproval?: () => Promise<boolean> }): Promise<MachineResultFrame> {
     // The op is the same projection the signer and the daemon's gate use on
     // the frame as sent (grant/sig are envelope, so placeholders change nothing).
     // The request projection both sides hash (`grantArgsForFrame`): the op the
@@ -256,6 +256,10 @@ export class EnvBridgeClient {
       this.deps.onSignRefused?.({ envId: input.envId, op, reason: 'revoke_pending', principal: input.principal });
       await this.recordRefusal({ envId: input.envId, principal: input.principal, op, argsHash, summary, reason: 'revoke_pending', ownerId: sibling?.ownerId ?? null });
       throw new EnvBridgeError('revoke_pending', `PageSpace refused to sign a ${op} grant for ${input.envId}: an approval revoke is still unacknowledged by the machine`, { envId: input.envId, op, reason: 'revoke_pending' });
+    }
+
+    if (input.assistant && input.approvalIntent && !(await input.authorizeAssistantApproval?.())) {
+      throw new EnvBridgeError('assistant_access_denied', 'Assistant access to the approved environment was revoked', { envId: input.envId });
     }
 
     const ws = this.deps.getAuthorizedConnection(input.envId);

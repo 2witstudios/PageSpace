@@ -2,37 +2,92 @@ import { imagoExcludedDriveIds } from '@pagespace/lib/agents/imago-reach';
 import { decideEnvReach } from '@pagespace/lib/env-bridge/decide-env-reach';
 import { canRunCode } from '@pagespace/lib/services/sandbox/can-run-code';
 import { isLocalEnvsEnabled } from '@pagespace/lib/services/drive-envs/local-envs-enabled';
+import type { DriveEnvLocalRecord, DriveEnvRecord } from '@pagespace/lib/services/drive-envs/drive-envs-store';
 import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
 
-export type AssistantEnvironmentOrigin = { requestOrigin?: 'user' | 'agent'; agentPageId?: string };
+type AssistantEnvironmentOrigin = { requestOrigin?: 'user' | 'agent'; agentPageId?: string };
 
-export async function resolveAssistantEnvironment(
-  actor: AccessActor,
-  environmentId: string,
-  origin: AssistantEnvironmentOrigin = {},
-) {
-  const { getDriveEnvStore, resolveDriveEnvPayer } = await import('./drive-envs-runtime');
+function oncePerKey<T>(read: (key: string) => Promise<T>) {
+  const reads = new Map<string, Promise<T>>();
+  return (key: string) => {
+    const existing = reads.get(key);
+    if (existing) return existing;
+    const next = read(key);
+    reads.set(key, next);
+    return next;
+  };
+}
+
+/** Share facts within a discovery read. Each execution or Allow creates a fresh policy. */
+async function createEnvironmentPolicy(actor: AccessActor, origin: AssistantEnvironmentOrigin, driveIds: readonly string[]) {
+  const { resolveDriveEnvPayer } = await import('./drive-envs-runtime');
+  const excluded = await imagoExcludedDriveIds(actor.userId, driveIds);
+  const authz = { actor, requestOrigin: origin.requestOrigin ?? 'user', agentPageId: origin.agentPageId };
+  const resolvePayer = oncePerKey(resolveDriveEnvPayer);
+  const cloudPermission = oncePerKey(async (driveId) => (await canRunCode({ ...authz, driveId })).ok);
+  const localPermission = oncePerKey(async (ownerId) => (await canRunCode({ ...authz, ownerId })).ok);
+
+  return async (env: DriveEnvRecord, local: DriveEnvLocalRecord | null) => {
+    if (excluded.has(env.driveId) || local?.revokedAt) return null;
+    const verdict = decideEnvReach({
+      actorId: actor.userId,
+      conversationKind: 'global',
+      mayRunCodeInEnvDrive: env.substrate === 'sprite' && await cloudPermission(env.driveId),
+      env: { substrate: env.substrate, visibleToGlobalAssistant: env.visibleToGlobalAssistant, ownerId: local?.ownerId ?? null },
+    });
+    if (!verdict.ok) return null;
+    const payer = await resolvePayer(env.driveId);
+    if (!payer || (env.substrate === 'local' && !await localPermission(payer.payerId))) return null;
+    return { id: env.id, label: local?.label ?? env.name, substrate: env.substrate, driveId: env.driveId, payer };
+  };
+}
+
+export async function resolveAssistantEnvironment(actor: AccessActor, environmentId: string, origin: AssistantEnvironmentOrigin = {}) {
+  const { getDriveEnvStore } = await import('./drive-envs-runtime');
   const store = await getDriveEnvStore();
   const env = await store.findById(environmentId);
-  if (!env || (await imagoExcludedDriveIds(actor.userId, [env.driveId])).has(env.driveId)) return null;
+  if (!env || (env.substrate === 'local' && !isLocalEnvsEnabled())) return null;
 
-  if (env.substrate === 'local' && !isLocalEnvsEnabled()) return null;
-  const local = env.substrate === 'local' ? await store.findLocalByEnvId(env.id) : null;
-  if (local?.revokedAt) return null;
-  const mayRunCodeInEnvDrive = env.substrate === 'sprite' && (await canRunCode({
-    actor, driveId: env.driveId, requestOrigin: origin.requestOrigin ?? 'user', agentPageId: origin.agentPageId,
-  })).ok;
-  const verdict = decideEnvReach({
-    actorId: actor.userId,
-    conversationKind: 'global',
-    mayRunCodeInEnvDrive,
-    env: { substrate: env.substrate, visibleToGlobalAssistant: env.visibleToGlobalAssistant, ownerId: local?.ownerId ?? null },
-  });
-  if (!verdict.ok) return null;
-  const payer = await resolveDriveEnvPayer(env.driveId);
-  if (!payer) return null;
-  if (env.substrate === 'local' && !(await canRunCode({
-    actor, ownerId: payer.payerId, requestOrigin: origin.requestOrigin ?? 'user', agentPageId: origin.agentPageId,
-  })).ok) return null;
-  return { id: env.id, label: local?.label ?? env.name, substrate: env.substrate, driveId: env.driveId, payer };
+  const [local, authorize] = await Promise.all([
+    env.substrate === 'local' ? store.findLocalByEnvId(env.id) : null,
+    createEnvironmentPolicy(actor, origin, [env.driveId]),
+  ]);
+  return authorize(env, local);
+}
+
+export async function listGlobalAssistantEnvironments(actor: AccessActor, origin: AssistantEnvironmentOrigin = {}) {
+  const { getDriveEnvStore } = await import('./drive-envs-runtime');
+  const store = await getDriveEnvStore();
+  const [local, cloud] = await Promise.all([
+    isLocalEnvsEnabled() ? store.listVisibleToGlobalAssistantByOwner(actor.userId) : [],
+    store.listSpriteEnvsInUserDrives(actor.userId),
+  ]);
+  const candidates = [...cloud.map((env) => ({ env, local: null })), ...local];
+  if (candidates.length === 0) return [];
+  const authorize = await createEnvironmentPolicy(actor, origin, [...new Set(candidates.map(({ env }) => env.driveId))]);
+  const environments = [];
+  for (const { env, local: machine } of candidates) {
+    const resolved = await authorize(env, machine);
+    if (resolved) {
+      const { id, label, substrate, driveId } = resolved;
+      environments.push({ id, label, substrate, driveId });
+    }
+  }
+  return environments;
+}
+
+/** Check the target a persisted workspace will use, including driveless local bindings. */
+export async function resolveAssistantWorkspaceAccess(
+  actor: AccessActor,
+  workspace: { driveId: string | null; envId: string | null },
+  origin: AssistantEnvironmentOrigin = {},
+) {
+  if (workspace.envId) {
+    const env = await resolveAssistantEnvironment(actor, workspace.envId, origin);
+    return env ? { ok: true as const, driveId: env.driveId } : { ok: false as const };
+  }
+  if (workspace.driveId && (await imagoExcludedDriveIds(actor.userId, [workspace.driveId])).has(workspace.driveId)) {
+    return { ok: false as const };
+  }
+  return { ok: true as const, driveId: workspace.driveId };
 }

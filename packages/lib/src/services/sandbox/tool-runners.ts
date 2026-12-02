@@ -50,7 +50,7 @@ import type { ExecutableSandbox, SandboxRunResult } from './sandbox-client/types
 import { LocalEnvUnsupportedError } from './sandbox-host';
 import { LocalEnvGrantDeniedError, LocalEnvServerDeniedError } from './sandbox-client/local-env-sandbox-host';
 import type { ExecDenyReason } from '../../env-bridge/decide-execution';
-import { isPreOpenWakeError, SandboxCommandTimeoutError, SandboxOutputLimitError } from './sandbox-client/sprites';
+import { wasDisconnectedBeforeStart, SandboxCommandTimeoutError, SandboxOutputLimitError } from './sandbox-client/operation-errors';
 import { findSentinel } from './sandbox-client/stdout-sentinel';
 import type { CodeExecutionAuditInput, CodeExecutionAnomaly } from './audit';
 import type { UsageTrackingOutcome } from '../../monitoring/ai-monitoring';
@@ -435,7 +435,7 @@ function safeLogError(
 const safeAcquisitionCauses = new Set([
   'missing_environment', 'missing_conversation_id', 'spawn_failed', 'session_limit_reached',
   'no_session', 'sandbox_vanished', 'persist_failed', 'local_refused', 'denied', 'provider_retryable',
-  'not_connected', 'revoked', 'conflict', 'rate_limited', 'unavailable', 'claim_failed',
+  'not_connected', 'revoked', 'conflict', 'rate_limited', 'unavailable', 'claim_failed', 'acquire_threw',
 ]);
 
 function describeCause(cause: unknown): string {
@@ -851,7 +851,7 @@ function localFailureFor(error: unknown): SandboxToolFailure {
   }
   if (error instanceof SandboxCommandTimeoutError) return fail('execution_timeout');
   if (error instanceof SandboxOutputLimitError) return fail('output_limit');
-  if (isPreOpenWakeError(error)) return fail('connection_before_start');
+  if (wasDisconnectedBeforeStart(error)) return fail('connection_before_start');
   return fail('execution_uncertain');
 }
 
@@ -1005,6 +1005,8 @@ export async function withMachineBilling<S>(
       userId: ctx.userId,
       driveId: ctx.driveId,
       conversationId: ctx.conversationId,
+      turnId: ctx.turnId,
+      environmentId: ctx.environment?.id,
     });
     return fail(billingSession.deny);
   }
@@ -1084,84 +1086,79 @@ export async function openSession(
     return { ok: false, reason: 'concurrency_limit' };
   }
 
-  // Slot is held from here: every failure path must release it before returning.
-  try {
-    const acquired = await deps.acquireSandbox(acquireRequest(ctx));
-    if (!acquired.ok) {
-      deps.quota.releaseSlot({ userId: ctx.userId });
-      // `cause` is what turns a bare `provision_failed` into something an
-      // operator can act on (spawn fault vs. vanished sandbox vs. a ceiling).
-      const context = {
-        reason: acquired.reason,
-        ...(acquired.cause !== undefined ? { cause: describeCause(acquired.cause) } : {}),
-        userId: ctx.userId,
-        driveId: ctx.driveId,
-        conversationId: ctx.conversationId,
-        turnId: ctx.turnId,
-        environmentId: ctx.environment?.id,
-        requestOrigin: ctx.requestOrigin,
-      };
-      if (AUTHZ_DENY_REASONS.has(acquired.reason)) {
-        safeLogWarn(deps.logger, 'Sandbox access denied', context);
-      } else {
-        safeLogError(deps.logger, 'Sandbox acquisition failed', context);
-      }
-      return { ok: false, reason: reasonFromAcquire(acquired) };
+  const correlation = {
+    conversationId: ctx.conversationId,
+    turnId: ctx.turnId,
+    environmentId: ctx.environment?.id,
+  };
+  const acquired = await deps.acquireSandbox(acquireRequest(ctx)).catch(() => ({
+    ok: false as const,
+    reason: 'provision_failed' as const,
+    cause: 'acquire_threw',
+  }));
+  if (!acquired.ok) {
+    deps.quota.releaseSlot({ userId: ctx.userId });
+    const context = {
+      ...correlation,
+      reason: acquired.reason,
+      ...(acquired.cause !== undefined ? { cause: describeCause(acquired.cause) } : {}),
+      driveId: ctx.driveId,
+      requestOrigin: ctx.requestOrigin,
+    };
+    if (AUTHZ_DENY_REASONS.has(acquired.reason)) {
+      safeLogWarn(deps.logger, 'Sandbox access denied', context);
+    } else {
+      safeLogError(deps.logger, 'Sandbox acquisition failed', context);
     }
-    const sandbox = await deps.reconnect(acquired.sandboxId, {
+    return { ok: false, reason: reasonFromAcquire(acquired) };
+  }
+
+  let sandbox: ExecutableSandbox | null;
+  try {
+    sandbox = await deps.reconnect(acquired.sandboxId, {
       ...(ctx.conversationKind === 'global' && { assistant: true }),
       userId: ctx.userId,
       workspaceId: acquired.workspaceId,
       conversationId: ctx.conversationId,
     });
-    if (!sandbox) {
-      deps.quota.releaseSlot({ userId: ctx.userId });
-      safeLogError(deps.logger, 'Sandbox reconnect returned no handle', {
-        sandboxId: acquired.sandboxId,
-        userId: ctx.userId,
-        driveId: ctx.driveId,
-        conversationId: ctx.conversationId,
-      });
-      return { ok: false, reason: 'connection_before_start' };
-    }
-    return {
-      ok: true,
-      sandbox,
-      workspaceId: acquired.workspaceId,
-      release: () => {
-        deps.quota.releaseSlot({ userId: ctx.userId });
-        // Opportunistic, throttled, best-effort storage measurement. Fired from
-        // `release` — which the runners call in `finally` AFTER the op — so it
-        // observes any bytes the op just wrote (measuring in openSession, before
-        // the op, would persist the pre-write footprint and let the throttle
-        // suppress the post-write one) and runs sequentially after the op rather
-        // than contending with it. Never blocks or fails the op.
-        // Keyed by the SESSION id the acquire resolved — the sandbox whose
-        // bytes these are belongs to the session (not the agent page, and not
-        // the conversation: both are different namespaces, and each has
-        // silently excluded a class of sessions from measurement before).
-        if (deps.measureStorage) {
-          const workspaceId = acquired.workspaceId;
-          void deps.measureStorage({ sandbox, workspaceId }).catch((error) => {
-            safeLogWarn(deps.logger, 'Opportunistic storage measurement failed', {
-              workspaceId,
-              error: error instanceof Error ? error.message : String(error),
-            });
-          });
-        }
-      },
-      pageId: acquired.pageId,
-    };
   } catch {
-    safeLogError(deps.logger, 'Sandbox session open failed', {
-      reason: 'connection_before_start',
-      conversationId: ctx.conversationId,
-      turnId: ctx.turnId,
-      environmentId: ctx.environment?.id,
-    });
+    sandbox = null;
+  }
+  if (!sandbox) {
     deps.quota.releaseSlot({ userId: ctx.userId });
+    safeLogError(deps.logger, 'Sandbox connection failed before execution', {
+      ...correlation, reason: 'connection_before_start', sandboxId: acquired.sandboxId, workspaceId: acquired.workspaceId,
+    });
     return { ok: false, reason: 'connection_before_start' };
   }
+  return {
+    ok: true,
+    sandbox,
+    workspaceId: acquired.workspaceId,
+    release: () => {
+      deps.quota.releaseSlot({ userId: ctx.userId });
+      // Opportunistic, throttled, best-effort storage measurement. Fired from
+      // `release` — which the runners call in `finally` AFTER the op — so it
+      // observes any bytes the op just wrote (measuring in openSession, before
+      // the op, would persist the pre-write footprint and let the throttle
+      // suppress the post-write one) and runs sequentially after the op rather
+      // than contending with it. Never blocks or fails the op.
+      // Keyed by the SESSION id the acquire resolved — the sandbox whose
+      // bytes these are belongs to the session (not the agent page, and not
+      // the conversation: both are different namespaces, and each has
+      // silently excluded a class of sessions from measurement before).
+      if (deps.measureStorage) {
+        const workspaceId = acquired.workspaceId;
+        void deps.measureStorage({ sandbox, workspaceId }).catch((error) => {
+          safeLogWarn(deps.logger, 'Opportunistic storage measurement failed', {
+            workspaceId,
+            error: error instanceof Error ? error.message : String(error),
+          });
+        });
+      }
+    },
+    pageId: acquired.pageId,
+  };
 }
 
 /**

@@ -62,6 +62,7 @@ vi.mock('@/retained/components/ai/chat/input', () => ({
     commandDriveId,
     driveId,
     crossDrive,
+    hasVision,
   }: {
     value: string;
     onChange: (v: string) => void;
@@ -71,6 +72,7 @@ vi.mock('@/retained/components/ai/chat/input', () => ({
     commandDriveId?: string;
     driveId?: string;
     crossDrive?: boolean;
+    hasVision?: boolean;
   }) => (
     <div>
       <input
@@ -81,6 +83,7 @@ vi.mock('@/retained/components/ai/chat/input', () => ({
         data-command-drive-id={commandDriveId ?? 'none'}
         data-mention-drive-id={driveId ?? 'none'}
         data-cross-drive={crossDrive}
+        data-vision={hasVision}
         onChange={(e) => onChange(e.target.value)}
       />
       <button data-testid="chat-send" onClick={onSend}>
@@ -108,9 +111,10 @@ vi.mock('../useAssistantSessionChat', () => ({
   })),
 }));
 
+const assistantModel = vi.hoisted(() => ({ pageId: null as string | null, currentModel: 'claude-sonnet-5', loadSettings: vi.fn(async () => {}) }));
+vi.mock('@/ui/chat/use-chat-data/use-chat-data', () => ({ useImagoPageId: () => assistantModel.pageId }));
 vi.mock('@/retained/stores/useAssistantSettingsStore', () => ({
-  useAssistantSettingsStore: (selector: (s: unknown) => unknown) =>
-    selector({ currentModel: 'claude-sonnet-5' }),
+  useAssistantSettingsStore: (selector: (state: unknown) => unknown) => selector(assistantModel),
 }));
 
 vi.mock('@/retained/components/ai/shared/chat/ChatErrorBanner', () => ({
@@ -161,6 +165,8 @@ function baseChatState(overrides: Record<string, unknown> = {}) {
 
 beforeEach(() => {
   localStorage.clear();
+  assistantModel.pageId = null;
+  assistantModel.currentModel = 'claude-sonnet-5';
   // Each test reads only the props its own render handed the messages content.
   sidebarContent.props = null;
   imageState.attachments = []; imageState.files = []; imageState.remove.mockClear();
@@ -208,6 +214,24 @@ vi.mock('@/ui/chat/spend-strip/spend-strip', () => ({
 }));
 
 describe('SessionChat', () => {
+  it.each([
+    ['openai/gpt-5.4-nano', 'unknown-text-model', true],
+    ['unknown-text-model', 'openai/gpt-5.4-nano', false],
+  ] as const)('uses account model %s for built-in Imago instead of its page model %s', (account, page, hasVision) => {
+    const agent = { ...agentFixture(), aiModel: page };
+    assistantModel.pageId = agent.id;
+    assistantModel.currentModel = account;
+    render(<SessionChat agent={agent} conversationId="conv-1" context="page" />);
+    expect(screen.getByTestId('chat-input')).toHaveAttribute('data-vision', String(hasVision));
+  });
+
+  it('keeps an ordinary chat on the page model', () => {
+    assistantModel.pageId = 'different-agent';
+    assistantModel.currentModel = 'openai/gpt-5.4-nano';
+    render(<SessionChat agent={{ ...agentFixture(), aiModel: 'unknown-text-model' }} conversationId="conv-1" context="page" />);
+    expect(screen.getByTestId('chat-input')).toHaveAttribute('data-vision', 'false');
+  });
+
   // Regression: the composer rendered with no command drive at all, so `/`
   // listed only built-ins + personal commands — `loadAvailableCommands` skips
   // the drive query entirely when driveId is null, and a command the picker

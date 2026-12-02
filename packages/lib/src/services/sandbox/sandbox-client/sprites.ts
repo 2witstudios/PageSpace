@@ -80,21 +80,8 @@ import { loggers } from '../../../logging/logger-config';
 import { findSentinel } from './stdout-sentinel';
 import { MAX_LABEL_LENGTH } from '../../../validators/custom-domain';
 
-/** Thrown when a command exceeds the policy's per-run wall-clock cap. */
-export class SandboxCommandTimeoutError extends Error {
-  constructor(public readonly timeoutMs: number) {
-    super(`Sandbox command timed out after ${timeoutMs}ms`);
-    this.name = 'SandboxCommandTimeoutError';
-  }
-}
-
-/** Thrown when a command's stdout/stderr exceeds the policy's output cap. */
-export class SandboxOutputLimitError extends Error {
-  constructor(public readonly maxBytes: number) {
-    super(`Sandbox command output exceeded ${maxBytes} bytes`);
-    this.name = 'SandboxOutputLimitError';
-  }
-}
+import { asPreOpenDrop, SandboxCommandTimeoutError, SandboxOutputLimitError, wasDisconnectedBeforeStart } from './operation-errors';
+export { asPreOpenDrop, SandboxCommandTimeoutError, SandboxOutputLimitError } from './operation-errors';
 
 // Hard ceiling on buffered command output when the policy supplies no cap. The
 // SDK's own execFile default is 10MB; we mirror it so an unbounded stream can
@@ -726,7 +713,7 @@ export function runSpawned(
       // A failure BEFORE the socket opened never started the command, so it is
       // safe to re-run. One that arrives after may already have run it, and must
       // not be.
-      fail(opened ? error : markPreOpenDrop(error));
+      fail(opened ? error : asPreOpenDrop(error));
     });
 
     if (timeoutMs && timeoutMs > 0) {
@@ -777,15 +764,6 @@ const FS_OP_TIMEOUT_MS = 30_000;
  * Non-enumerable and symbol-keyed so marking never alters an error's identity,
  * message, or JSON shape — callers still see exactly the error the SDK threw.
  */
-const PRE_OPEN_DROP = Symbol.for('pagespace.sandbox.preOpenDrop');
-
-function markPreOpenDrop(error: unknown): unknown {
-  if (typeof error === 'object' && error !== null) {
-    Object.defineProperty(error, PRE_OPEN_DROP, { value: true, enumerable: false, configurable: true });
-  }
-  return error;
-}
-
 /**
  * Pure: is this failure a drop that happened BEFORE the connection opened (and so
  * provably never ran the command, making a re-run safe)?
@@ -809,16 +787,11 @@ export function isPreOpenWakeError(error: unknown): boolean {
   if (error instanceof SandboxCommandTimeoutError || error instanceof SandboxOutputLimitError) {
     return false;
   }
-  if (typeof error === 'object' && error !== null && (error as Record<symbol, unknown>)[PRE_OPEN_DROP] === true) {
+  if (wasDisconnectedBeforeStart(error)) {
     return true;
   }
   const msg = error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
   return msg.includes('closed before open');
-}
-
-/** Record that `error` reached the caller before the connection ever opened. */
-export function asPreOpenDrop(error: unknown): unknown {
-  return markPreOpenDrop(error);
 }
 
 /** Pure: the linear backoff between wake attempts (attempt is 1-based). */

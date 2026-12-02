@@ -12,6 +12,8 @@
  * divergence table in `handle-chat-turn.ts`.
  */
 
+import { pageDeniedForActor } from '@/lib/ai/tools/actor-permissions';
+import { canUserViewPage } from '@pagespace/lib/permissions/permissions';
 import { imagoExcludedDriveIds } from '@pagespace/lib/agents/imago-reach';
 import { NextResponse } from 'next/server';
 import { streamText, stepCountIs, hasToolCall, UIMessage, createUIMessageStream, type ModelMessage, type ToolSet } from 'ai';
@@ -20,6 +22,7 @@ import { finishTool, FINISH_TOOL_NAME } from '@/lib/ai/tools/finish-tool';
 import { finishWithReply } from '@/lib/ai/core/final-reply';
 import { askUserTools } from '@/lib/ai/tools/ask-user-tools';
 import { notifyUserTools } from '@/lib/ai/tools/notify-user-tools';
+import { ADDRESSED_SANDBOX_TOOL_NAMES } from '@/lib/ai/tools/sandbox-tools';
 import { withEnvApprovalTool } from '@/lib/ai/core/local-env-binding';
 import { resolveMessageId } from '@/lib/ai/streams/resolveMessageId';
 import { readAgentDispatchDepth } from '@/lib/ai/core/agent-dispatch-depth';
@@ -967,7 +970,10 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
     // navigation, so it is cache-stable per conversation. It has to be here
     // rather than in the volatile block — the compaction summary is lossy, and
     // this pointer is precisely what the agent needs after a summary.
-    const activePlan = await getActivePlan(conversationId, driver);
+    const planActor = { userId, accessActor: driver, conversationId: conversation.id, chatSource: { type: 'global' as const } };
+    const activePlan = await getActivePlan(conversation.id, driver, async (pageId) =>
+      (await canUserViewPage(driver, pageId)) && !(await pageDeniedForActor(planActor, pageId)),
+    );
     turnTimer.mark('active_plan_loaded');
     const activePlanPrompt = buildActivePlanPrompt(activePlan);
 
@@ -1110,7 +1116,7 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
     finalTools = { ...finalTools, ...askUserTools } as ToolSet;
     // The Tier B approval click (GA wave 2), injected by the shared helper ONLY
     // when the bound session is on a LOCAL environment.
-    const envApproval = await withEnvApprovalTool(finalTools, conversation.id, { actor: driver, addressedTools: Boolean(filteredAllTools.bash || filteredAllTools.writeFile || filteredAllTools.editFile) });
+    const envApproval = await withEnvApprovalTool(finalTools, conversation.id, { actor: driver, addressedTools: ADDRESSED_SANDBOX_TOOL_NAMES.some((name) => Boolean(filteredAllTools[name])) });
     finalTools = envApproval.tools as ToolSet;
     const { pauseToolNames } = envApproval;
 

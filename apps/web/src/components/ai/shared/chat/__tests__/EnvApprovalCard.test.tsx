@@ -116,7 +116,7 @@ describe('EnvApprovalCard', () => {
   it('fetches the frozen request from the approvals route and renders it verbatim; Allow posts the chosen scope and submits the route\'s answer under request_env_approval', async () => {
     fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
       if (!init || init.method !== 'POST') return jsonResponse(PENDING);
-      expect(url).toBe('/api/env-bridge/approvals/ch_1');
+      expect(url).toBe('/api/env-bridge/approvals/ch_1?envId=env_1');
       // The Allow body now carries the owner's assertion (hardening B, leaf B3).
       expect(JSON.parse(String(init.body))).toEqual({ decision: 'allow', scope: 'until_revoked', assertion: EXPECTED_ASSERTION });
       return jsonResponse({ challengeId: 'ch_1', outcome: 'allowed', scope: 'until_revoked', exitCode: 0, stdout: 'On branch main', stderr: '', truncated: false });

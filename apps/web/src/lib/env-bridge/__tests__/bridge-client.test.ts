@@ -427,6 +427,27 @@ describe('EnvBridgeClient', () => {
       expect(ws.sent).toHaveLength(0);
     });
 
+    it('reauthorizes the exact assistant approval after a replay hold and refuses before signing', async () => {
+      const ws = connect('env-1');
+      let releaseHold!: (ok: boolean) => void;
+      const held = client.withHold('env-1', () => new Promise<boolean>((resolve) => { releaseHold = resolve; }));
+      let eligible = true;
+      const authorizeAssistantApproval = vi.fn(async () => eligible);
+      const sent = client.sendGrant({
+        envId: 'env-1', frame: exec, principal, assistant: true, authorizeAssistantApproval,
+        approvalIntent: { challengeId: 'ch_1', scope: 'once', expiresAt: 1_760_000_030_000 },
+      });
+      await flushPromises();
+      expect(authorizeAssistantApproval).not.toHaveBeenCalled();
+      eligible = false;
+      releaseHold(true);
+      await held;
+      await expect(sent).rejects.toMatchObject({ kind: 'assistant_access_denied' });
+      expect(authorizeAssistantApproval).toHaveBeenCalledOnce();
+      expect(keyGet).not.toHaveBeenCalled();
+      expect(ws.sent).toHaveLength(0);
+    });
+
     it("GA wave 3 (Stop) — pauseEnv fails the env's IN-FLIGHT requests with typed paused (never left to time out), records failed:paused, and leaves other envs alone", async () => {
       const ws1 = connect('env-1');
       const ws2 = connect('env-2');

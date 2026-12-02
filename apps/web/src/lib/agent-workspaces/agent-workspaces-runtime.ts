@@ -1163,7 +1163,7 @@ export async function ensureGlobalSandboxSession(
   /** Label to derive the workspace's name from; defaults to "Global Assistant". */
   baseLabel?: string,
 ): Promise<EnsureGlobalSandboxSessionResult> {
-  return ensureConversationSession(conversationId, actor, null, baseLabel, 'home');
+  return ensureConversationSession(conversationId, actor, null, baseLabel, 'home', true);
 }
 
 /**
@@ -1181,8 +1181,9 @@ export async function ensureDriveSessionForConversation(
   baseLabel: string | undefined,
   /** Which env the session runs in; see {@link AutoSessionEnv}. */
   env: AutoSessionEnv,
+  options: { requireHome?: boolean } = {},
 ): Promise<EnsureGlobalSandboxSessionResult> {
-  return ensureConversationSession(conversationId, actor, driveId, baseLabel, env);
+  return ensureConversationSession(conversationId, actor, driveId, baseLabel, env, options.requireHome);
 }
 
 /**
@@ -1220,8 +1221,8 @@ async function resolveAutoSessionPlacement(
  * Spawn a session in the env an AUTOMATIC path chose ({@link AutoSessionEnv}),
  * failing OPEN: if the env cannot be used (Home refused or errored, a page
  * agent's default env deleted, a local machine refusing the bind), it spawns
- * the ephemeral session these paths minted before envs. A sandbox must never
- * be LESS available because of the binding.
+ * the ephemeral session these paths minted before envs. An assistant's required Home
+ * placement fails closed to preserve the requested environment.
  *
  * Shared by `ensureConversationSession` and the `spawn_session` tool's
  * `workspace: 'new'` path, so both automatic minting paths place sessions by
@@ -1232,16 +1233,17 @@ export async function spawnAutoSession(input: {
   driveId: string | null;
   env: AutoSessionEnv;
   name: string;
+  requireHome?: boolean;
 }): Promise<SpawnAgentSessionResult> {
-  const { actor, driveId, env, name } = input;
+  const { actor, driveId, env, name, requireHome = false } = input;
   // ONE MACHINE, NOT ONE PER CONVERSATION. An env-bound session reads its
   // sandbox from the env row and holds no Sprite of its own (CHECK
   // `agent_workspaces_env_no_sprite_check`), so binding here is what stops
   // every conversation minting — and leaving behind — a Sprite of its own.
   const placement = await resolveAutoSessionPlacement(actor.userId, driveId, env);
-  if (env === 'home' && placement.envId === null) return { ok: false, reason: 'spawn_failed' };
+  if (requireHome && placement.envId === null) return { ok: false, reason: 'spawn_failed' };
   const spawned = await spawnSession({ actor, driveId: placement.driveId, envId: placement.envId, name });
-  if (spawned.ok || env === 'home' || placement.envId === null) return spawned;
+  if (spawned.ok || requireHome || placement.envId === null) return spawned;
   if (spawned.reason !== 'env_not_found' && spawned.reason !== 'env_bind_refused') return spawned;
   loggers.api.warn('spawnAutoSession: env-bound spawn refused, falling back to an ephemeral session', {
     envId: placement.envId,
@@ -1256,6 +1258,7 @@ async function ensureConversationSession(
   driveId: string | null,
   baseLabel: string | undefined,
   env: AutoSessionEnv,
+  requireHome = false,
 ): Promise<EnsureGlobalSandboxSessionResult> {
   const userId = actor.userId;
   // NAME IT. This is the THIRD minting path and by far the most travelled one:
@@ -1286,7 +1289,7 @@ async function ensureConversationSession(
     });
   const name = nextUniqueSessionName(fallbackLabel, existingNames);
   // In the env `env` names, failing open to ephemeral — see `spawnAutoSession`.
-  const spawned = await spawnAutoSession({ actor, driveId, env, name });
+  const spawned = await spawnAutoSession({ actor, driveId, env, name, requireHome });
   if (!spawned.ok) {
     // `session_limit_reached` is a distinct, actionable denial ("end an
     // existing session first") the caller already knows how to surface —

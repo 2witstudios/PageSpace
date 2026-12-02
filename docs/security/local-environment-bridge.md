@@ -646,13 +646,12 @@ the repository root on the commit being deployed.
     naming the machine's real id must be refused. Switch visibility on for that machine, and the
     same two calls must list it and run on it. Finally switch it off mid-conversation: the next
     call must be refused rather than honouring the earlier reach.
-12. Omission and invention both fail, on the deployed commit — all three print a match:
-    `grep -c "environmentId: environmentIdField" apps/web/src/lib/ai/tools/sandbox-tools.ts`
-    (expect `4`);
-    `grep -c "MIN_ENVIRONMENT_ID_LENGTH" packages/lib/src/services/sandbox/environment-directory.ts`;
-    `grep -c "missing_environment" apps/web/src/lib/ai/tools/sandbox-tools-runtime.ts`.
-    And the behaviour: a `bash` call with no `environmentId` uses the conversation's current machine.
-    An explicit `environmentId: "main"` fails validation. A revoked bound target is refused with the binding intact.
+12. Omitted ids use the current machine and explicit ids fail closed. Verify that a `bash` call
+    without `environmentId` uses the conversation’s persisted machine, or Home on first use.
+    An explicit `environmentId: "main"` fails validation. Excluding the target’s drive or
+    turning off machine visibility refuses the next assistant operation and any pending Allow.
+    Verify the binding remains intact and a permitted Allow still requires the machine to
+    verify the owner’s passkey against the frozen operation and selected scope.
 
 ## Out of scope
 
