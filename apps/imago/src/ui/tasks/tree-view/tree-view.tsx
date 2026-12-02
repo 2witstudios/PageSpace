@@ -30,6 +30,7 @@ export type TreeViewProps = {
   readonly actions: TaskActions;
   readonly expandedIds: readonly string[];
   readonly toggleExpanded: (taskId: string) => void;
+  readonly expand: (taskId: string) => void;
   /** The viewer's own day, YYYY-MM-DD. */
   readonly today: string;
   readonly editable: boolean;
@@ -61,7 +62,7 @@ export const dropIndex = (root: TaskList, activeId: string, overId: string | nul
   return to.list.tasks.filter((task) => task.homeList === undefined).findIndex((task) => task.id === overId);
 };
 
-export function TreeView({ list, actions, expandedIds, toggleExpanded, today, editable, reorderable, taskHref, renderFields }: TreeViewProps) {
+export function TreeView({ list, actions, expandedIds, toggleExpanded, expand, today, editable, reorderable, taskHref, renderFields }: TreeViewProps) {
   const [notice, setNotice] = useState<TaskNotice | null>(null);
   const report = (at: string) => (result: ActionResult) =>
     setNotice(result.ok ? null : { at, message: result.refusal });
@@ -112,7 +113,7 @@ export function TreeView({ list, actions, expandedIds, toggleExpanded, today, ed
     addTask: (listPageId, at, title) => {
       void actions.create(listPageId, { title }).then((result) => {
         report(at)(result);
-        if (result.ok && at !== list.pageId && !expandedIds.includes(at)) toggleExpanded(at);
+        if (result.ok && at !== list.pageId) expand(at);
       });
     },
     taskHref,

@@ -3,6 +3,8 @@ import { and, eq, sql } from '@pagespace/db/operators';
 import { pages } from '@pagespace/db/schema/core';
 import { taskDependencies, taskItems, taskPlacements } from '@pagespace/db/schema/tasks';
 import { z } from 'zod';
+import { NextResponse } from 'next/server';
+import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import {
   authenticateRequestWithOptions,
   canPrincipalEditPage,
@@ -10,6 +12,7 @@ import {
   checkMCPPageScope,
   isAuthError,
 } from '@/lib/auth';
+import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
 import { broadcastTaskEvent } from '@/lib/websocket';
 
 const authOptions = { allow: ['session', 'mcp'] as const, requireCSRF: true };
@@ -20,8 +23,8 @@ const relationshipSchema = z.discriminatedUnion('kind', [
 
 type Context = { params: Promise<{ taskId: string }> };
 
-const notFound = () => Response.json({ error: 'Task or list not found' }, { status: 404 });
-const cannotEdit = () => Response.json({ error: 'You need edit permission to change this task relationship' }, { status: 403 });
+const notFound = () => NextResponse.json({ error: 'Task or list not found' }, { status: 404 });
+const cannotEdit = () => NextResponse.json({ error: 'You need edit permission to change this task relationship' }, { status: 403 });
 
 const findTaskPage = (taskId: string) => db.query.taskItems.findFirst({
   where: eq(taskItems.id, taskId),
@@ -53,6 +56,7 @@ async function changeRelationship(request: Request, { params }: Context, remove:
   const auth = await authenticateRequestWithOptions(request, authOptions);
   if (isAuthError(auth)) return auth.error;
   const { taskId } = await params;
+  const actor = actorFromAuth(auth);
   const input = relationshipSchema.safeParse(await request.json().catch(() => undefined));
   if (!input.success) return Response.json({ error: 'Invalid task relationship' }, { status: 400 });
 
@@ -61,14 +65,17 @@ async function changeRelationship(request: Request, { params }: Context, remove:
   if (task === undefined || !home || task.page.isTrashed) return notFound();
   const scopeError = await checkMCPPageScope(auth, task.page.id);
   if (scopeError) return scopeError;
-  if (!await canPrincipalViewPage(auth, task.page.id)) return notFound();
+  if (!await canPrincipalViewPage(auth, task.page.id)) return deniedResponse(actor, task.page.id, notFound());
+  const requireEdit = async (pageId: string) => await canPrincipalEditPage(auth, pageId)
+    ? null : deniedResponse(actor, pageId, cannotEdit());
 
   const relationship = input.data;
   if (relationship.kind === 'placement') {
     const { listPageId } = relationship;
     const scopeError = await checkMCPPageScope(auth, listPageId);
     if (scopeError) return scopeError;
-    if (!await canPrincipalEditPage(auth, listPageId)) return cannotEdit();
+    const listDenial = await requireEdit(listPageId);
+    if (listDenial) return listDenial;
     const list = await db.query.pages.findFirst({
       where: and(eq(pages.id, listPageId), eq(pages.type, 'TASK_LIST'), eq(pages.isTrashed, false)),
       columns: { id: true },
@@ -77,7 +84,8 @@ async function changeRelationship(request: Request, { params }: Context, remove:
     if (remove) {
       await db.delete(taskPlacements).where(and(eq(taskPlacements.listPageId, listPageId), eq(taskPlacements.taskId, taskId)));
     } else {
-      if (!await canPrincipalEditPage(auth, home) || !await canPrincipalEditPage(auth, task.page.id)) return cannotEdit();
+      const editDenial = await requireEdit(home) ?? await requireEdit(task.page.id);
+      if (editDenial) return editDenial;
       const taskOwnedList = await db.query.taskItems.findFirst({ where: eq(taskItems.pageId, listPageId), columns: { id: true } });
       if (listPageId === home || taskOwnedList) {
         return Response.json({ error: 'Choose another task list' }, { status: 400 });
@@ -86,7 +94,8 @@ async function changeRelationship(request: Request, { params }: Context, remove:
     }
     await broadcastTaskEvent({ type: 'task_updated', userId: auth.userId, pageId: listPageId, data: {} });
   } else {
-    if (!await canPrincipalEditPage(auth, home) || !await canPrincipalEditPage(auth, task.page.id)) return cannotEdit();
+    const editDenial = await requireEdit(home) ?? await requireEdit(task.page.id);
+    if (editDenial) return editDenial;
     const { prerequisiteId } = relationship;
     if (remove) {
       await db.delete(taskDependencies).where(and(eq(taskDependencies.taskId, taskId), eq(taskDependencies.prerequisiteId, prerequisiteId)));
@@ -95,13 +104,21 @@ async function changeRelationship(request: Request, { params }: Context, remove:
       if (!prerequisite?.page.parentId || prerequisite.page.isTrashed) return notFound();
       const scopeError = await checkMCPPageScope(auth, prerequisite.page.id);
       if (scopeError) return scopeError;
-      if (!await canPrincipalViewPage(auth, prerequisite.page.id) || !await canPrincipalViewPage(auth, prerequisite.page.parentId)) return notFound();
+      if (!await canPrincipalViewPage(auth, prerequisite.page.id)) return deniedResponse(actor, prerequisite.page.id, notFound());
+      if (!await canPrincipalViewPage(auth, prerequisite.page.parentId)) return deniedResponse(actor, prerequisite.page.parentId, notFound());
       if (!await addDependency(taskId, prerequisiteId)) {
         return Response.json({ error: 'This prerequisite would create a circular dependency' }, { status: 409 });
       }
     }
     await broadcastTaskEvent({ type: 'task_updated', userId: auth.userId, pageId: home, data: {} });
   }
+  auditRequest(request, {
+    eventType: 'data.write',
+    userId: auth.userId,
+    resourceType: 'task_relationship',
+    resourceId: taskId,
+    details: { ...relationship, operation: remove ? 'remove' : 'add' },
+  });
   return Response.json({ ok: true });
 }
 

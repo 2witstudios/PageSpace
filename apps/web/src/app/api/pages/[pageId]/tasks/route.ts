@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createId } from '@paralleldrive/cuid2';
 import { db } from '@pagespace/db/db'
-import { eq, and, desc, asc, inArray, notInArray, count, ilike, gt, lte, sql } from '@pagespace/db/operators'
+import { eq, and, or, desc, asc, inArray, notInArray, count, ilike, gt, lte, sql } from '@pagespace/db/operators'
 import { pages } from '@pagespace/db/schema/core'
 import { taskLists, taskItems, taskStatusConfigs, taskAssignees } from '@pagespace/db/schema/tasks';
 import { taskTriggers } from '@pagespace/db/schema/task-triggers';
@@ -129,7 +129,9 @@ export async function GET(req: Request, { params }: { params: Promise<{ pageId: 
     ));
   const childPageIds = childPages.map(p => p.id);
   const includeRelationships = req.headers.get('x-pagespace-task-relationships') === '1';
-  const placements = includeRelationships ? await readTaskPlacements(auth, pageId) : [];
+  const placements = includeRelationships
+    ? await readTaskPlacements(auth, pageId, { status, statusGroup, perStatus, assigneeId, search, sortOrder, limit, offset })
+    : [];
 
   const emptyTasksResponse = () => NextResponse.json({
     taskList: {
@@ -144,8 +146,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ pageId: 
     hasMore: false,
   });
 
-  const taskPageIds = [...childPageIds, ...placements.map(({ taskPageId }) => taskPageId)];
-  if (taskPageIds.length === 0) {
+  if (childPageIds.length === 0 && placements.length === 0) {
     return emptyTasksResponse();
   }
 
@@ -172,9 +173,13 @@ export async function GET(req: Request, { params }: { params: Promise<{ pageId: 
   }
 
   const filterConditions = and(
-    inArray(taskItems.pageId, taskPageIds),
+    placements.length === 0
+      ? and(inArray(taskItems.pageId, childPageIds), statusGroupCondition)
+      : or(
+        and(inArray(taskItems.pageId, childPageIds), statusGroupCondition),
+        inArray(taskItems.id, placements.map(({ taskId }) => taskId)),
+      ),
     status ? eq(taskItems.status, status) : undefined,
-    statusGroupCondition,
     assigneeId ? eq(taskItems.assigneeId, assigneeId) : undefined,
     search ? ilike(pages.title, `%${escapeLikePattern(search)}%`) : undefined,
   );

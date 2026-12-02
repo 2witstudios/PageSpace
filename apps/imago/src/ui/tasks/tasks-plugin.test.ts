@@ -3,7 +3,7 @@ import { assert } from 'riteway/vitest';
 import { createInitialState } from '../store/state';
 import { tasksPlugin } from './tasks-plugin';
 
-const { setTaskView, toggleTaskExpanded } = tasksPlugin.transactions;
+const { expandTask, setTaskView, toggleTaskExpanded } = tasksPlugin.transactions;
 
 describe('tasksPlugin', () => {
   test('the default view', () => {
@@ -37,6 +37,16 @@ describe('tasksPlugin', () => {
       expected: [['t-1', 't-2'], ['t-2'], []],
     });
   });
+
+  test('expandTask', () => {
+    const opened = expandTask(createInitialState(), 'parent');
+    assert({
+      given: 'a parent opened before a pending subtask completes',
+      should: 'leave the parent open when the create callback expands it again',
+      actual: [opened.resources.expandedTasks, expandTask(opened, 'parent') === opened],
+      expected: [['parent'], true],
+    });
+  });
 });
 
 describe('tasksPlugin slice', () => {
@@ -45,7 +55,7 @@ describe('tasksPlugin slice', () => {
       given: 'the tasks slice',
       should: 'start on Tree with nothing expanded and own the view and expansion transactions',
       actual: [tasksPlugin.resources(), Object.keys(tasksPlugin.transactions).sort()],
-      expected: [{ taskView: 'tree', expandedTasks: [] }, ['setTaskView', 'toggleTaskExpanded']],
+      expected: [{ taskView: 'tree', expandedTasks: [] }, ['expandTask', 'setTaskView', 'toggleTaskExpanded']],
     });
   });
 });

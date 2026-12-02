@@ -38,6 +38,7 @@ function Board({ editable = true, reorderable = true }: BoardProps) {
       today="2026-10-05"
       expandedIds={expandedIds}
       toggleExpanded={(taskId) => dispatch(transactions.toggleTaskExpanded, taskId)}
+      expand={(taskId) => dispatch(transactions.expandTask, taskId)}
       taskHref={(task) => taskHref('d1', task.pageId)}
     />
   );

@@ -53,6 +53,7 @@ export type TreeViewRenderProps = {
   readonly toggleExpanded: (taskId: string) => void;
   /** Void action: ticks a task, or unticks it; absent for a viewer who may not, whose boxes are read-only. */
   readonly toggleComplete?: (taskId: string) => void;
+  readonly completionWhileLoading?: boolean;
   /** Void action: adds a task to the list on `listPageId`; a refusal is shown at `at`. */
   readonly addTask: (listPageId: string, at: string, title: string) => void;
   /** Where a task's detail opens; without it, titles are plain text. */
@@ -134,6 +135,7 @@ const row = (props: TreeViewRenderProps, list: TaskList, task: Task, level: numb
   const done = isDone(list, task);
   const editable = props.editable !== false;
   const canEditTask = task.homeList?.canEdit ?? editable;
+  const canComplete = canEditTask || (task.homeList === undefined && props.completionWhileLoading === true);
   const fields = editable || canEditTask ? props.renderFields?.(task, list) : undefined;
   const { toggleComplete } = props;
   const draw = (drag: RowDrag | null): ReactNode => (
@@ -155,7 +157,7 @@ const row = (props: TreeViewRenderProps, list: TaskList, task: Task, level: numb
         <Checkbox
           checked={done}
           label={`Complete ${task.title}`}
-          toggle={task.homeList?.canEdit === false || toggleComplete === undefined ? undefined : () => toggleComplete(task.id)}
+          toggle={!canComplete || toggleComplete === undefined ? undefined : () => toggleComplete(task.id)}
         />
         {props.taskHref === undefined ? (
           <span className={taskTitleClass(done)} data-title="">
@@ -184,7 +186,7 @@ const row = (props: TreeViewRenderProps, list: TaskList, task: Task, level: numb
       {noticeAt(props, task.id)}
       {open ? (
         <ul className={taskChildrenClass} aria-label={task.title}>
-          {levelRows(canEditTask === editable ? props : { ...props, editable: canEditTask }, below, level + 1)}
+          {levelRows(task.homeList === undefined ? props : { ...props, editable: canEditTask, completionWhileLoading: false }, below, level + 1)}
           {canEditTask && canNestUnder(level) ? (
             <li>
               <InlineAdd

@@ -1,15 +1,44 @@
 import { db } from '@pagespace/db/db';
-import { and, eq, inArray, ne } from '@pagespace/db/operators';
+import { and, asc, desc, eq, exists, ilike, inArray, ne, not, type SQL } from '@pagespace/db/operators';
 import { pages } from '@pagespace/db/schema/core';
 import { taskDependencies, taskItems, taskLists, taskPlacements, taskStatusConfigs } from '@pagespace/db/schema/tasks';
 import { canPrincipalEditPage, canPrincipalViewPage, checkMCPDriveScope, type AuthResult } from '@/lib/auth';
 import { alias } from 'drizzle-orm/pg-core';
+import { escapeLikePattern } from '@pagespace/lib/db/like-pattern';
 
 const homePage = alias(pages, 'task_home_page');
 const dependentItem = alias(taskItems, 'dependent_task_item');
 
-export async function readTaskPlacements(auth: AuthResult, listPageId: string) {
-  const candidates = await db.select({
+type PlacementQuery = {
+  readonly limit: number;
+  readonly offset: number;
+  readonly sortOrder: 'asc' | 'desc';
+  readonly perStatus: boolean;
+  readonly status?: string;
+  readonly statusGroup?: 'active' | 'completed';
+  readonly assigneeId?: string;
+  readonly search?: string;
+};
+
+const placementBatchSize = 50;
+
+export async function readTaskPlacements(auth: AuthResult, listPageId: string, query: PlacementQuery) {
+  const homeDoneStatus = exists(db.select({ id: taskStatusConfigs.id })
+    .from(taskLists)
+    .innerJoin(taskStatusConfigs, eq(taskStatusConfigs.taskListId, taskLists.id))
+    .where(and(eq(taskLists.pageId, homePage.id), eq(taskStatusConfigs.slug, taskItems.status), eq(taskStatusConfigs.group, 'done'))));
+  const conditions = and(
+    eq(taskPlacements.listPageId, listPageId),
+    ne(homePage.id, listPageId),
+    eq(pages.type, 'TASK_LIST'),
+    eq(homePage.type, 'TASK_LIST'),
+    eq(pages.isTrashed, false),
+    eq(homePage.isTrashed, false),
+    query.statusGroup === 'completed' ? homeDoneStatus : query.statusGroup === 'active' ? not(homeDoneStatus) : undefined,
+    query.assigneeId ? eq(taskItems.assigneeId, query.assigneeId) : undefined,
+    query.search ? ilike(pages.title, `%${escapeLikePattern(query.search)}%`) : undefined,
+  );
+  const readBatch = (skip: number, statusFilter?: SQL) => db.select({
     taskId: taskItems.id,
     taskPageId: pages.id,
     pageId: homePage.id,
@@ -20,14 +49,10 @@ export async function readTaskPlacements(auth: AuthResult, listPageId: string) {
     .innerJoin(taskItems, eq(taskItems.id, taskPlacements.taskId))
     .innerJoin(pages, eq(pages.id, taskItems.pageId))
     .innerJoin(homePage, eq(homePage.id, pages.parentId))
-    .where(and(
-      eq(taskPlacements.listPageId, listPageId),
-      ne(homePage.id, listPageId),
-      eq(pages.type, 'TASK_LIST'),
-      eq(homePage.type, 'TASK_LIST'),
-      eq(pages.isTrashed, false),
-      eq(homePage.isTrashed, false),
-    ));
+    .where(and(conditions, statusFilter))
+    .orderBy(query.sortOrder === 'desc' ? desc(pages.position) : asc(pages.position), asc(taskItems.id))
+    .limit(placementBatchSize)
+    .offset(skip);
 
   const homeAccess = new Map<string, Promise<boolean>>();
   const canViewHome = (id: string) => {
@@ -36,12 +61,33 @@ export async function readTaskPlacements(auth: AuthResult, listPageId: string) {
     return access;
   };
 
-  const visible = await Promise.all(candidates.map(async (candidate) => {
-    if (checkMCPDriveScope(auth, candidate.driveId)) return null;
-    if (!await canViewHome(candidate.pageId) || !await canPrincipalViewPage(auth, candidate.taskPageId)) return null;
-    return candidate;
-  }));
-  return visible.filter((candidate) => candidate !== null);
+  // A local task might sort ahead of any placement, so retain enough placements
+  // to cover the full prefix through this page and its hasMore sentinel.
+  const needed = query.offset + query.limit + 1;
+  const readWindow = async (status?: string) => {
+    const visible: Awaited<ReturnType<typeof readBatch>> = [];
+    for (let skip = 0; visible.length < needed; skip += placementBatchSize) {
+      const batch = await readBatch(skip, status ? eq(taskItems.status, status) : undefined);
+      const permitted = await Promise.all(batch.map(async (candidate) =>
+        !checkMCPDriveScope(auth, candidate.driveId)
+        && await canViewHome(candidate.pageId)
+        && await canPrincipalViewPage(auth, candidate.taskPageId)));
+      visible.push(...batch.filter((_, index) => permitted[index]));
+      if (batch.length < placementBatchSize) break;
+    }
+    return visible.slice(0, needed);
+  };
+
+  if (!query.perStatus || query.status) return readWindow(query.status);
+
+  const groups = await db.selectDistinct({ status: taskItems.status }).from(taskPlacements)
+    .innerJoin(taskItems, eq(taskItems.id, taskPlacements.taskId))
+    .innerJoin(pages, eq(pages.id, taskItems.pageId))
+    .innerJoin(homePage, eq(homePage.id, pages.parentId))
+    .where(conditions);
+  const visible: Awaited<ReturnType<typeof readBatch>> = [];
+  for (const { status } of groups) visible.push(...await readWindow(status));
+  return visible;
 }
 
 type PlacementHome = Awaited<ReturnType<typeof readTaskPlacements>>[number];

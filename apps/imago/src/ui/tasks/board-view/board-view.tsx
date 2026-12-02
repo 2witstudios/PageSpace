@@ -97,6 +97,7 @@ export type BoardViewProps = {
   readonly expandedIds: readonly string[];
   /** Void action: shows or hides a task's subtasks. */
   readonly toggleExpanded: (taskId: string) => void;
+  readonly expand: (taskId: string) => void;
   /** Where a card's task opens; titles are plain text without it. */
   readonly taskHref?: (task: Task) => string;
   readonly renderFields?: RenderTaskFields;
@@ -301,6 +302,7 @@ export function BoardView({
   today,
   expandedIds,
   toggleExpanded,
+  expand,
   taskHref,
   renderFields,
 }: BoardViewProps) {
@@ -464,7 +466,7 @@ export function BoardView({
   const addSubtask = (task: Task) => {
     openMenu(null);
     const loaded = task.subtasks !== null && task.subtasks.tasks.length > 0;
-    if (loaded && !expandedIds.includes(task.id)) toggleExpanded(task.id);
+    if (loaded) expand(task.id);
     if (!loaded) setAddingTo(task.id);
     setOpenAdd(`task|${task.id}`);
   };
@@ -507,7 +509,7 @@ export function BoardView({
         addTask: (listPageId, at, title) => {
           void actions.create(listPageId, { title }).then((result) => {
             report(at)(result);
-            if (result.ok && at !== task.id && !expandedIds.includes(at)) toggleExpanded(at);
+            if (result.ok && at !== task.id) expand(at);
           });
         },
         taskHref,
@@ -530,7 +532,7 @@ export function BoardView({
         label="Add subtask"
         placeholder="Subtask title"
         add={(title) => {
-          if (!expandedIds.includes(task.id)) toggleExpanded(task.id);
+          expand(task.id);
           void actions.create(task.pageId, { title }).then(report(task.id));
           // The card now has subtasks: carry on in their own Add subtask.
           setAddingTo(null);

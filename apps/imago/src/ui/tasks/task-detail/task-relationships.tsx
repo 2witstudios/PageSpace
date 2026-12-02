@@ -94,7 +94,7 @@ function RelationshipEditor({ task, driveId, currentListId, canEditTask, canEdit
           if (mode === 'placement') void save({ kind: 'placement', listPageId: chosen.pageId });
           else if (prerequisites.some((candidate) => candidate.id === prerequisiteId)) void save({ kind: 'dependency', prerequisiteId });
         }}>
-          <select aria-label="Relationship" className={select} value={mode} onChange={(event) => {
+          <select aria-label="Relationship" className={select} value={mode} disabled={busy} onChange={(event) => {
             setMode(event.currentTarget.value === 'dependency' ? 'dependency' : 'placement');
             setPrerequisiteId('');
             setMessage('');
@@ -103,23 +103,28 @@ function RelationshipEditor({ task, driveId, currentListId, canEditTask, canEdit
             <option value="dependency">Blocked by</option>
           </select>
           {drives && drives.size > 1 ? (
-            <select aria-label="Drive" className={select} value={selectedDrive} onChange={(event) => {
+            <select aria-label="Drive" className={select} value={selectedDrive} disabled={busy} onChange={(event) => {
               setSelectedDrive(event.currentTarget.value);
               setListPageId('');
               setPrerequisiteId('');
+              setMessage('');
             }}>
               {[...drives].map(([id, title]) => <option key={id} value={id}>{title}</option>)}
             </select>
           ) : null}
-          <select aria-label="Task list" className={select} value={chosen?.pageId ?? ''} onChange={(event) => {
+          <select aria-label="Task list" className={select} value={chosen?.pageId ?? ''} disabled={busy} onChange={(event) => {
             setListPageId(event.currentTarget.value);
             setPrerequisiteId('');
+            setMessage('');
           }}>
             <option value="">{listError ? 'Could not load lists' : candidates === undefined ? 'Loading lists…' : 'Choose a task list'}</option>
             {candidates?.map((entry) => <option key={entry.pageId} value={entry.pageId}>{entry.title}</option>)}
           </select>
           {mode === 'dependency' && chosen !== undefined ? (
-            <select aria-label="Prerequisite" className={select} value={prerequisiteId} onChange={(event) => setPrerequisiteId(event.currentTarget.value)}>
+            <select aria-label="Prerequisite" className={select} value={prerequisiteId} disabled={busy} onChange={(event) => {
+              setPrerequisiteId(event.currentTarget.value);
+              setMessage('');
+            }}>
               <option value="">{taskError ? 'Could not load tasks' : list === undefined ? 'Loading tasks…' : 'Choose a task'}</option>
               {prerequisites.map((entry) => <option key={entry.id} value={entry.id}>{entry.title}</option>)}
             </select>

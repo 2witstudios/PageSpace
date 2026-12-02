@@ -403,17 +403,15 @@ export async function DELETE(
   }
 
   // Verify migration target exists
-  if (migrateToSlug) {
-    const targetConfig = await db.query.taskStatusConfigs.findFirst({
+  const targetConfig = migrateToSlug
+    ? await db.query.taskStatusConfigs.findFirst({
       where: and(
         eq(taskStatusConfigs.taskListId, taskList.id),
         eq(taskStatusConfigs.slug, migrateToSlug),
       ),
-    });
-
-    if (!targetConfig) {
-      return NextResponse.json({ error: `Migration target status "${migrateToSlug}" not found` }, { status: 400 });
-    }
+    }) : undefined;
+  if (migrateToSlug && !targetConfig) {
+    return NextResponse.json({ error: `Migration target status "${migrateToSlug}" not found` }, { status: 400 });
   }
 
   // Ensure at least one status remains in each group
@@ -435,10 +433,15 @@ export async function DELETE(
   // Delete status and migrate tasks in a transaction
   await db.transaction(async (tx) => {
     // Migrate tasks to new status
-    if (tasksWithStatus.length > 0 && migrateToSlug) {
+    if (tasksWithStatus.length > 0 && targetConfig) {
       const taskIds = tasksWithStatus.map(t => t.id);
+      const wasDone = statusToDelete.group === 'done';
+      const isDone = targetConfig.group === 'done';
       await tx.update(taskItems)
-        .set({ status: migrateToSlug })
+        .set({
+          status: targetConfig.slug,
+          ...(wasDone === isDone ? {} : { completedAt: isDone ? new Date() : null }),
+        })
         .where(inArray(taskItems.id, taskIds));
     }
 

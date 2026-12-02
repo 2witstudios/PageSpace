@@ -76,9 +76,10 @@ type Body = {
 const bodyFor = ({ driveId, fullList, list, view, filtering, expandedIds, actions, editable, clock }: Body): ReactNode => {
   const href = (task: Task) => taskHref(task.homeList?.driveId ?? task.sourceDriveId ?? driveId, task.pageId);
   const toggleExpanded = (taskId: string) => dispatch(transactions.toggleTaskExpanded, taskId);
+  const expand = (taskId: string) => dispatch(transactions.expandTask, taskId);
   const today = localToday(clock());
   const renderFields = (task: Task, holder: TaskList) => (
-    <TaskRowFields task={task} list={holder} driveId={driveId} currentListId={list.pageId} canEditPlacement={editable} today={today} actions={actions} />
+    <TaskRowFields task={task} list={holder} driveId={driveId} currentListId={holder.pageId} canEditPlacement={editable} today={today} actions={actions} />
   );
   if (filtering && list.tasks.length === 0) {
     return <p className={taskListEmptyClass}>No tasks match this filter.</p>;
@@ -95,6 +96,7 @@ const bodyFor = ({ driveId, fullList, list, view, filtering, expandedIds, action
           reorderable={!filtering}
           expandedIds={expandedIds}
           toggleExpanded={toggleExpanded}
+          expand={expand}
           taskHref={href}
           renderFields={renderFields}
         />
@@ -110,6 +112,7 @@ const bodyFor = ({ driveId, fullList, list, view, filtering, expandedIds, action
           actions={actions}
           expandedIds={expandedIds}
           toggleExpanded={toggleExpanded}
+          expand={expand}
           today={today}
           editable={editable}
           reorderable={!filtering}

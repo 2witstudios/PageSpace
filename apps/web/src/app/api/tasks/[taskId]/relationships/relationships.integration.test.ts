@@ -1,10 +1,13 @@
 import { beforeAll, expect, test, vi } from 'vitest';
 import { db } from '@pagespace/db/db';
-import { taskItems } from '@pagespace/db/schema/tasks';
+import { eq } from '@pagespace/db/operators';
+import { pages } from '@pagespace/db/schema/core';
+import { taskItems, taskLists, taskPlacements, taskStatusConfigs } from '@pagespace/db/schema/tasks';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDbUrl } from '@pagespace/db/test/require-db';
 import { GET as listTasks, POST as createTask } from '@/app/api/pages/[pageId]/tasks/route';
 import { PATCH as updateTask } from '@/app/api/pages/[pageId]/tasks/[taskId]/route';
+import { DELETE as deleteStatus } from '@/app/api/pages/[pageId]/tasks/statuses/route';
 import { DELETE, POST } from './route';
 
 let userId: string;
@@ -35,17 +38,19 @@ beforeAll(async () => {
   driveId = drive.id;
 });
 
-const request = (method: string, body?: object, includeRelationships = false) => new Request('http://localhost/api/tasks', {
+const request = (method: string, body?: object, includeRelationships = false, query = '') => new Request(`http://localhost/api/tasks${query}`, {
   method,
   ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   ...(includeRelationships ? { headers: { 'x-pagespace-task-relationships': '1' } } : {}),
 });
 
-const read = async (pageId: string, includeRelationships = true) => {
-  const result = await listTasks(request('GET', undefined, includeRelationships), { params: Promise.resolve({ pageId }) });
+const readResponse = async (pageId: string, includeRelationships = true, query = '') => {
+  const result = await listTasks(request('GET', undefined, includeRelationships, query), { params: Promise.resolve({ pageId }) });
   expect(result.status).toBe(200);
-  return (await result.json()).tasks;
+  return result.json();
 };
+
+const read = async (pageId: string, includeRelationships = true) => (await readResponse(pageId, includeRelationships)).tasks;
 
 const add = async (pageId: string, title: string): Promise<{ id: string; pageId: string }> => {
   const page = await factories.createPage(driveId, { type: 'TASK_LIST', parentId: pageId, title });
@@ -107,4 +112,53 @@ test.skipIf(!process.env.DATABASE_URL)('cross-list prerequisite is advisory, res
   expect(await read(engineering.id)).toMatchObject([{ blockers: [{ taskId: prerequisite.id, complete: true }] }]);
   expect((await DELETE(request('DELETE', edge), dependentContext)).status).toBe(200);
   expect((await read(engineering.id))[0].blockers).toBeUndefined();
+});
+
+test.skipIf(!process.env.DATABASE_URL)('pagination skips hidden placements and classifies linked statuses by their home list', async () => {
+  const home = await factories.createPage(driveId, { type: 'TASK_LIST' });
+  const board = await factories.createPage(driveId, { type: 'TASK_LIST' });
+  const local = await add(board.id, 'Local open task');
+  await read(home.id);
+  const [homeList] = await db.select({ id: taskLists.id }).from(taskLists).where(eq(taskLists.pageId, home.id));
+  await db.insert(taskStatusConfigs).values({ taskListId: homeList.id, slug: 'shipped', group: 'done', name: 'Shipped', color: 'green' });
+  const candidates = await db.insert(pages).values(Array.from({ length: 52 }, (_, position) => ({
+    driveId, parentId: home.id, position, type: 'TASK_LIST', title: `Placement ${position}`,
+  }))).returning({ id: pages.id, position: pages.position });
+  const hidden = candidates.filter(({ position }) => position < 50);
+  const items = await db.insert(taskItems).values(candidates.map(({ id }) => ({ pageId: id, userId, status: 'shipped' }))).returning();
+  await db.insert(taskPlacements).values(items.map(({ id }) => ({ taskId: id, listPageId: board.id })));
+  hidden.forEach(({ id }) => denied.add(id));
+  try {
+    for (const mode of ['', '&perStatus=true']) {
+      const first = await readResponse(board.id, true, `?statusGroup=completed&limit=1${mode}`);
+      expect(first).toMatchObject({ hasMore: true, tasks: [{ title: 'Placement 50', status: 'shipped' }] });
+      const second = await readResponse(board.id, true, `?statusGroup=completed&limit=1&offset=1${mode}`);
+      expect(second).toMatchObject({ hasMore: false, tasks: [{ title: 'Placement 51', status: 'shipped' }] });
+    }
+    expect((await readResponse(board.id, true, '?statusGroup=active')).tasks).toMatchObject([{ id: local.id }]);
+    expect((await readResponse(board.id, true, '?statusGroup=active')).tasks).toHaveLength(1);
+  } finally {
+    hidden.forEach(({ id }) => denied.delete(id));
+  }
+});
+
+test.skipIf(!process.env.DATABASE_URL)('migrating a prerequisite to a done status resolves the blocker', async () => {
+  const home = await factories.createPage(driveId, { type: 'TASK_LIST' });
+  const board = await factories.createPage(driveId, { type: 'TASK_LIST' });
+  const dependent = await add(board.id, 'Publish');
+  const prerequisite = await add(home.id, 'Review');
+  await read(home.id);
+  const [homeList] = await db.select({ id: taskLists.id }).from(taskLists).where(eq(taskLists.pageId, home.id));
+  const [review] = await db.insert(taskStatusConfigs).values({
+    taskListId: homeList.id, slug: 'review', group: 'in_progress', name: 'Review', color: 'gray',
+  }).returning();
+  await db.update(taskItems).set({ status: 'review' }).where(eq(taskItems.id, prerequisite.id));
+  const edge = { kind: 'dependency', prerequisiteId: prerequisite.id };
+  expect((await POST(request('POST', edge), { params: Promise.resolve({ taskId: dependent.id }) })).status).toBe(200);
+  expect(await read(board.id)).toMatchObject([{ blockers: [{ complete: false }] }]);
+  const result = await deleteStatus(request('DELETE', undefined, false, `?statusId=${review.id}&migrateToSlug=completed`), {
+    params: Promise.resolve({ pageId: home.id }),
+  });
+  expect(result.status).toBe(200);
+  expect(await read(board.id)).toMatchObject([{ blockers: [{ complete: true }] }]);
 });
