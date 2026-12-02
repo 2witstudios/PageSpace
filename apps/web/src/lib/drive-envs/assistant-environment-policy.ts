@@ -76,12 +76,31 @@ export async function listGlobalAssistantEnvironments(actor: AccessActor, origin
   return environments;
 }
 
+export async function canAssistantUseLocalEnvironment(actor: AccessActor, conversationId: string, environmentId: string): Promise<boolean> {
+  const { resolveUserAssistantIdentity } = await import('@/lib/ai/core/user-assistant-identity');
+  if (!(await resolveUserAssistantIdentity(actor, conversationId))) return false;
+  return (await resolveAssistantEnvironment(actor, environmentId))?.substrate === 'local';
+}
+
 /** Check the target a persisted workspace will use, including driveless local bindings. */
 export async function resolveAssistantWorkspaceAccess(
   actor: AccessActor,
   workspace: { driveId: string | null; envId: string | null },
-  origin: AssistantEnvironmentOrigin = {},
+  origin: AssistantEnvironmentOrigin & { requireCompute?: boolean } = {},
 ) {
+  if (workspace.envId && origin.requireCompute === false) {
+    // Chat-only workspace tools retain workspace ACLs and respect the env's actual exclusions.
+    const { getDriveEnvStore } = await import('./drive-envs-runtime');
+    const store = await getDriveEnvStore();
+    const env = await store.findById(workspace.envId);
+    if (!env || (await imagoExcludedDriveIds(actor.userId, [env.driveId])).has(env.driveId)) return { ok: false as const };
+    if (env.substrate === 'local') {
+      if (!isLocalEnvsEnabled() || !env.visibleToGlobalAssistant) return { ok: false as const };
+      const local = await store.findLocalByEnvId(env.id);
+      if (!local || local.ownerId !== actor.userId || local.revokedAt) return { ok: false as const };
+    }
+    return { ok: true as const, driveId: env.driveId };
+  }
   if (workspace.envId) {
     const env = await resolveAssistantEnvironment(actor, workspace.envId, origin);
     return env ? { ok: true as const, driveId: env.driveId } : { ok: false as const };

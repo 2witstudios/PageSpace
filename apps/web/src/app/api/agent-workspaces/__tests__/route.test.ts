@@ -56,6 +56,8 @@ const {
 
 const { mockFindOwnImagoHomeDriveId } = vi.hoisted(() => ({ mockFindOwnImagoHomeDriveId: vi.fn() }));
 vi.mock('@/lib/ai/core/imago-agent-context', () => ({ findOwnImagoHomeDriveId: mockFindOwnImagoHomeDriveId }));
+const { mockResolveAssistantEnvironment } = vi.hoisted(() => ({ mockResolveAssistantEnvironment: vi.fn() }));
+vi.mock('@/lib/drive-envs/assistant-environment-policy', () => ({ resolveAssistantEnvironment: mockResolveAssistantEnvironment }));
 vi.mock('@/lib/auth', () => ({
   authenticateRequestWithOptions: (...args: unknown[]) => mockAuthenticateRequest(...args),
   isAuthError: (result: unknown) => result != null && typeof result === 'object' && 'error' in result,
@@ -149,6 +151,7 @@ beforeEach(() => {
   mockSpawnAutoSession.mockResolvedValue({ ok: true, session: { id: 'ses-new' } });
   mockIsOwnHomeDrive.mockResolvedValue(false);
   mockFindOwnImagoHomeDriveId.mockResolvedValue(null);
+  mockResolveAssistantEnvironment.mockResolvedValue(null);
   mockListSessions.mockResolvedValue([SESSION_DTO]);
   mockListShellsBulk.mockResolvedValue(new Map([['ses-1', [SHELL_DTO]]]));
   mockListSessionConversationsBulk.mockResolvedValue(new Map([['ses-1', [CONVERSATION_ENTRY]]]));
@@ -416,6 +419,23 @@ describe('POST /api/agent-workspaces — spawn', () => {
     mockSpawnAutoSession.mockResolvedValue({ ok: false, reason: 'spawn_failed' });
     expect(await spawn(input).then((response) => response.json())).toEqual({ error: 'Could not start a session in Home', reason: 'spawn_failed' });
     expect(mockCreateConversationInSession).not.toHaveBeenCalled();
+    expect(mockSpawnSession).not.toHaveBeenCalled();
+  });
+
+  it('opens a selected eligible local environment for Imago even with its legacy Sandbox switch off', async () => {
+    mockFindOwnImagoHomeDriveId.mockResolvedValue('home-drive');
+    mockGetAiAgent.mockResolvedValue({
+      id: 'agent-1', title: 'Imago', type: 'AI_CHAT', driveId: 'home-drive', sandboxEnabled: false,
+    });
+    mockResolveAssistantEnvironment.mockResolvedValueOnce({ substrate: 'local', id: 'local-machine' });
+    const input = { driveId: 'home-drive', agentPageId: 'agent-1', envId: 'local-machine' };
+    expect((await spawn(input)).status).toBe(201);
+    expect(mockSpawnSession).toHaveBeenCalledWith(expect.objectContaining({ driveId: 'home-drive', envId: 'local-machine' }));
+    expect(mockResolveAssistantEnvironment).toHaveBeenCalledWith(expect.objectContaining({ userId: 'user-1' }), 'local-machine');
+    expect(mockSpawnAutoSession).not.toHaveBeenCalled();
+
+    mockSpawnSession.mockClear();
+    expect((await spawn(input)).status).toBe(403);
     expect(mockSpawnSession).not.toHaveBeenCalled();
   });
 
@@ -709,12 +729,36 @@ describe("POST /api/agent-workspaces — firstThing: 'claim'", () => {
     expect(mockSpawnSession).not.toHaveBeenCalled();
   });
 
-  it('accepts a body driveId for a type:\'global\' claimed conversation, spawning a drive-scoped session', async () => {
+  it('uses Home for an automatic Classic history claim launched while viewing another drive', async () => {
     mockGetConversation.mockResolvedValue(UNBOUND_GLOBAL_CONVERSATION);
-    const response = await spawn({ firstThing: 'claim', conversationId: 'conv-1', driveId: 'drive-1' });
-    expect(response.status).toBe(201);
-    expect(mockSpawnSession).toHaveBeenCalledWith(expect.objectContaining({ driveId: 'drive-1' }));
+    const input = { firstThing: 'claim', conversationId: 'conv-1', driveId: 'viewed-drive' };
+    expect((await spawn(input)).status).toBe(201);
+    expect(mockSpawnAutoSession).toHaveBeenCalledWith(expect.objectContaining({ driveId: null, env: 'home', requireHome: true }));
+    expect(mockSpawnSession).not.toHaveBeenCalled();
     expect(mockGetAiAgent).not.toHaveBeenCalled();
+
+    mockSpawnAutoSession.mockClear();
+    expect((await spawn({ ...input, envId: 'explicit-env' })).status).toBe(201);
+    expect(mockSpawnSession).toHaveBeenCalledWith(expect.objectContaining({ driveId: 'viewed-drive', envId: 'explicit-env' }));
+    expect(mockSpawnAutoSession).not.toHaveBeenCalled();
+  });
+
+  it('claims owned Imago in the selected local machine with its legacy Sandbox switch off', async () => {
+    mockGetConversation.mockResolvedValue(UNBOUND_PAGE_CONVERSATION);
+    mockFindOwnImagoHomeDriveId.mockResolvedValue('home-drive');
+    mockGetAiAgent.mockResolvedValue({
+      id: 'agent-1', title: 'Imago', type: 'AI_CHAT', driveId: 'home-drive', sandboxEnabled: false,
+    });
+    mockResolveAssistantEnvironment.mockResolvedValueOnce({ substrate: 'local', id: 'local-machine' });
+    const input = { firstThing: 'claim', conversationId: 'conv-1', envId: 'local-machine' };
+    expect((await spawn(input)).status).toBe(201);
+    expect(mockSpawnSession).toHaveBeenCalledWith(expect.objectContaining({ driveId: 'home-drive', envId: 'local-machine' }));
+    expect(mockClaimConversationInSession).toHaveBeenCalledWith(expect.objectContaining({ conversationId: 'conv-1', workspaceId: 'ses-new' }));
+    expect(mockSpawnAutoSession).not.toHaveBeenCalled();
+
+    mockClaimConversationInSession.mockClear();
+    expect((await spawn(input)).status).toBe(403);
+    expect(mockClaimConversationInSession).not.toHaveBeenCalled();
   });
 
   it('omitted driveId for a type:\'global\' claimed conversation spawns a GLOBAL session', async () => {

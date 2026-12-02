@@ -38,7 +38,6 @@ import { finishWithReply } from '@/lib/ai/core/final-reply';
 import { askUserTools, ASK_USER_TOOL_NAME } from '@/lib/ai/tools/ask-user-tools';
 import { notifyUserTools } from '@/lib/ai/tools/notify-user-tools';
 import { REQUEST_ENV_APPROVAL_TOOL_NAME } from '@/lib/ai/tools/env-approval-tools';
-import { ADDRESSED_SANDBOX_TOOL_NAMES } from '@/lib/ai/tools/sandbox-tools';
 import { withEnvApprovalTool } from '@/lib/ai/core/local-env-binding';
 import {
   applyAskUserResultsToPageMessage,
@@ -101,7 +100,7 @@ import { respondWithHelpAnswer } from '@/lib/ai/core/help-responder';
 import { buildTimestampSystemPrompt } from '@/lib/ai/core/timestamp-utils';
 import { getAgentContextDrives } from '@pagespace/lib/services/drive-agent-service';
 import { buildLocationTurnPrompt } from '@/lib/ai/core/location-prompt';
-import { buildActivePlanPrompt, getActivePlan } from '@/lib/ai/core/plan-binding';
+import { buildActivePlanPrompt, canViewAssistantPlanPage, getActivePlan } from '@/lib/ai/core/plan-binding';
 import { resolveHomeDriveHint } from '@/lib/ai/core/home-drive-hint';
 import {
   findBuiltinAgentOwner,
@@ -110,7 +109,6 @@ import {
   type ImagoAgentContext,
 } from '@/lib/ai/core/imago-agent-context';
 import { buildAssistantContext, selectAssistantTools, type AssistantContext } from '@/lib/ai/chat-pipeline/assistant-surface';
-import { pageDeniedForActor } from '@/lib/ai/tools/actor-permissions';
 import { isOnPrem } from '@pagespace/lib/deployment-mode';
 import {
   filterToolsForReadOnly,
@@ -1160,9 +1158,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
           conversationId,
           results: intent.results,
         }).catch((error) => {
-          loggers.ai.error('AI Chat API: Failed to merge ask_user answer', {
-            conversationId, errorType: error instanceof Error ? error.name : 'unknown',
-          });
+          loggers.ai.error('AI Chat API: Failed to merge ask_user answer', { conversationId, surface: 'page', errorType: error instanceof Error ? error.name : 'unknown' });
         });
       }
     } else if (intent.kind === 'regenerate') {
@@ -1748,7 +1744,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     // The Tier B approval click (GA wave 2), injected by the shared helper ONLY
     // when the session is bound to a LOCAL environment (never for a page agent
     // with the sandbox off). Imago is offered it exactly as the Global Assistant is.
-    const envApproval = await withEnvApprovalTool(filteredTools, imagoContext || sandboxEnabled ? conversationId : undefined, imagoContext ? { actor: turnActor, addressedTools: ADDRESSED_SANDBOX_TOOL_NAMES.some((name) => Boolean(preExposureTools[name])) } : undefined);
+    const envApproval = await withEnvApprovalTool(filteredTools, imagoContext || sandboxEnabled ? conversationId : undefined, imagoContext ? { actor: turnActor, toolCatalog: preExposureTools } : undefined);
     filteredTools = envApproval.tools as ToolSet;
     if (envApproval.injected) allowedToolNames.push(REQUEST_ENV_APPROVAL_TOOL_NAME);
     const { pauseToolNames } = envApproval;
@@ -1842,9 +1838,9 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     // that may not reach that drive.
     // For Imago, also not a page in a drive its owner keeps it out of.
     const imagoActor = { userId, accessActor: turnActor, conversationId, chatSource: { type: 'page' as const, agentPageId: chatId } };
-    const planPointer = await getActivePlan(conversationId, turnActor, async (pageId) =>
-      (await canPrincipalViewPage(authResult, pageId)) &&
-      !(imagoContext && await pageDeniedForActor(imagoActor, pageId)),
+    const canViewPlan = (pageId: string) => canPrincipalViewPage(authResult, pageId);
+    const planPointer = await getActivePlan(conversationId, turnActor, (pageId) =>
+      imagoContext ? canViewAssistantPlanPage(imagoActor, pageId, canViewPlan) : canViewPlan(pageId),
     );
     turnTimer.mark('active_plan_loaded');
     const activePlanPrompt = buildActivePlanPrompt(planPointer);

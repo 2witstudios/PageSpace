@@ -489,16 +489,17 @@ export async function POST(request: Request) {
       // configured default as a freshly minted one (review — chatgpt-codex-
       // connector, PR #2513: this branch resolves the same kind of agent but
       // previously never applied the fallback at all).
-      if (!envIdWasProvided) imagoHomeDriveId = await findOwnImagoHomeDriveId(actor.userId, row.contextId);
-      if (imagoHomeDriveId === null) envId = applyAgentDefaultEnv(envId, envIdWasProvided, agent);
-      const sandboxless = await refuseLocalEnvForSandboxlessAgent(envId, agent);
-      if (sandboxless) return sandboxless;
+      imagoHomeDriveId = await findOwnImagoHomeDriveId(actor.userId, row.contextId);
+      if (imagoHomeDriveId === null) {
+        envId = applyAgentDefaultEnv(envId, envIdWasProvided, agent);
+        const sandboxless = await refuseLocalEnvForSandboxlessAgent(envId, agent);
+        if (sandboxless) return sandboxless;
+      }
     } else if (row.type === 'global') {
       claimIsGlobal = true;
-      // driveId stays whatever the caller (the surface's own drive context)
-      // sent — the same three-shape ambiguity the ordinary mint path already
-      // documents: a global thread may legitimately open in a drive-scoped
-      // or a global session, and only the caller knows which.
+      // History supplies the viewed drive even for an unbound Classic thread.
+      // Only an explicit environment selection makes it a placement choice.
+      if (!envIdWasProvided) driveId = null;
     } else {
       // 'client' (API-managed) rows have no in-app viewer and can't be
       // claimed — same policy `resolveNavigationTarget` already applies.
@@ -525,10 +526,12 @@ export async function POST(request: Request) {
     const denied = await denyIfCannotViewAgent(request, auth, agentPageId);
     if (denied) return denied;
     agentTitle = agent.title;
-    if (!envIdWasProvided) imagoHomeDriveId = await findOwnImagoHomeDriveId(actor.userId, agentPageId);
-    if (imagoHomeDriveId === null) envId = applyAgentDefaultEnv(envId, envIdWasProvided, agent);
-    const sandboxless = await refuseLocalEnvForSandboxlessAgent(envId, agent);
-    if (sandboxless) return sandboxless;
+    imagoHomeDriveId = await findOwnImagoHomeDriveId(actor.userId, agentPageId);
+    if (imagoHomeDriveId === null) {
+      envId = applyAgentDefaultEnv(envId, envIdWasProvided, agent);
+      const sandboxless = await refuseLocalEnvForSandboxlessAgent(envId, agent);
+      if (sandboxless) return sandboxless;
+    }
   }
 
   // Advisory fast-path only (review #2261/2): count-then-branch here is
@@ -562,6 +565,13 @@ export async function POST(request: Request) {
       { error: driveId ? 'You cannot start a session in this drive' : 'You cannot start an assistant session' },
       { status: 403 },
     );
+  }
+
+  if (imagoHomeDriveId !== null && envId !== null) {
+    const { resolveAssistantEnvironment } = await import('@/lib/drive-envs/assistant-environment-policy');
+    if (!(await resolveAssistantEnvironment(actor, envId))) {
+      return NextResponse.json({ error: 'That environment is unavailable to this assistant' }, { status: 403 });
+    }
   }
 
   // A label, never an address — but still bounded: it is stored, listed and

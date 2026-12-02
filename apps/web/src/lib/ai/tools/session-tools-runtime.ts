@@ -752,7 +752,7 @@ export async function resolveCallerSessionForWorker(
     // #2335 requires. Only revocation refuses.
     const access = await checkSessionAccess(owner, existing.id);
     if (!access.allowed) return { ok: false, reason: 'not_permitted' };
-    if (await resolveUserAssistantIdentity(owner, callerConversationId) && !(await resolveAssistantWorkspaceAccess(owner, existing)).ok) {
+    if (await resolveUserAssistantIdentity(owner, callerConversationId) && !(await resolveAssistantWorkspaceAccess(owner, existing, { requireCompute: false })).ok) {
       return { ok: false, reason: 'not_permitted' };
     }
     return { ok: true, session: existing };
@@ -900,7 +900,7 @@ async function resolveWorkerPlacement(input: {
     if (freshSandbox) env = null;
     const assistant = await resolveUserAssistantIdentity(actor, callerConversationId);
     if (assistant && (!(await resolveAssistantWorkspaceAccess(actor, { driveId, envId: null })).ok ||
-      (env !== 'home' && env !== null && !(await resolveAssistantWorkspaceAccess(actor, { driveId, envId: env })).ok))) {
+      (env !== 'home' && env !== null && !(await resolveAssistantWorkspaceAccess(actor, { driveId, envId: env }, { requireCompute: false })).ok))) {
       return { ok: false, reason: 'not_permitted', detail: 'You are not permitted to start a workspace there.' };
     }
     const access = await checkAccessForSubject(actor, { ownerId, driveId });
@@ -1049,10 +1049,10 @@ async function describeWorkspace(
   return { workspaceOwnerId: row?.ownerId ?? null, workspaceDriveId: row?.driveId ?? null };
 }
 
-async function authorizeAssistantWorkspace(actor: AccessActor, callerConversationId: string, workspaceId: string) {
+async function authorizeAssistantWorkspace(actor: AccessActor, callerConversationId: string, workspaceId: string, requireCompute = false) {
   if (!(await resolveUserAssistantIdentity(actor, callerConversationId))) return true;
   const workspace = await findSessionRecord(workspaceId);
-  return workspace !== null && (await resolveAssistantWorkspaceAccess(actor, workspace)).ok;
+  return workspace !== null && (await resolveAssistantWorkspaceAccess(actor, workspace, { requireCompute })).ok;
 }
 
 async function filterAssistantWorkspaces<T extends { driveId: string | null; envId: string | null }>(
@@ -1063,7 +1063,7 @@ async function filterAssistantWorkspaces<T extends { driveId: string | null; env
   if (!callerConversationId || !workspaces.length || !(await resolveUserAssistantIdentity(actor, callerConversationId))) {
     return workspaces;
   }
-  const allowed = await Promise.all(workspaces.map((workspace) => resolveAssistantWorkspaceAccess(actor, workspace)));
+  const allowed = await Promise.all(workspaces.map((workspace) => resolveAssistantWorkspaceAccess(actor, workspace, { requireCompute: false })));
   return workspaces.filter((_, index) => allowed[index].ok);
 }
 
@@ -1072,7 +1072,7 @@ export function buildSessionToolsDeps(): SessionToolsDeps {
     findOwnWorkspace: async (conversationId, actor) => {
       const row = await findSessionForConversation(conversationId);
       const assistant = row && await resolveUserAssistantIdentity(actor, conversationId);
-      if (row && assistant && !(await resolveAssistantWorkspaceAccess(actor, row)).ok) return null;
+      if (row && assistant && !(await resolveAssistantWorkspaceAccess(actor, row, { requireCompute: false })).ok) return null;
       // `driveId` rides along so `list_sessions` can hold the BOUND workspace to
       // the calling credential's ceiling: a conversation's binding can point at
       // a workspace in a different drive than its agent page (spawn_session

@@ -3,7 +3,7 @@
 import { useCallback, useId, useMemo, useRef, useState } from 'react';
 import { Bot, Boxes, Laptop, Plus, SquareTerminal, Zap } from 'lucide-react';
 import { toast } from 'sonner';
-import { useSWRConfig } from 'swr';
+import useSWR, { useSWRConfig } from 'swr';
 
 import {
   CommandDialog,
@@ -13,7 +13,9 @@ import {
   CommandList,
   CommandSeparator,
 } from '@/components/ui/command';
-import { post } from '@/lib/auth/auth-fetch';
+import { fetchJSON, post } from '@/lib/auth/auth-fetch';
+import { useAuthStore } from '@/stores/useAuthStore';
+import type { BuiltinAgentPointer } from '@/app/api/user/builtin-agents/route';
 import { useAgentSurfaceStore } from '@/stores/agents/useAgentSurfaceStore';
 import { useAgentWorkspaceStore } from '@/stores/agent-workspace/useAgentWorkspaceStore';
 import { useDriveEnvs, driveEnvsKey } from '@/hooks/drive-envs/useDriveEnvs';
@@ -674,13 +676,20 @@ function SpawnSessionPalette({
   // are mounted by `flowStep` and only HIDDEN by `step`, so a code shown over
   // them hands them back exactly as they were when it is dismissed.
   //
-  // A LOCAL environment is somebody's computer, reachable only through the
-  // sandbox tools: an agent with its sandbox off is never offered one (the
-  // spawn route refuses the bind too). Cloud environments stay listed — they
-  // are where a session nobody chose a place for already goes.
-  const pickedAgentLacksSandbox =
-    pick?.kind === 'agent' && agents.find((agent) => agent.id === pick.agentPageId)?.sandboxEnabled !== true;
-  const envs = pickedAgentLacksSandbox ? allEnvs.filter((env) => env.substrate !== 'local') : allEnvs;
+  const userId = useAuthStore((state) => state.user?.id);
+  const { data: builtinRoster, isLoading: builtinLoading } = useSWR<{ agents: BuiltinAgentPointer[] }>(
+    open && userId ? ['/api/user/builtin-agents', userId] as const : null,
+    ([url]) => fetchJSON<{ agents: BuiltinAgentPointer[] }>(url),
+  );
+  const imagoPageId = builtinRoster?.agents.find(({ key }) => key === 'imago')?.pageId ?? null;
+  const pickedAgent = pick?.kind === 'agent' ? agents.find(({ id }) => id === pick.agentPageId) : undefined;
+  const pickedImago = pickedAgent !== undefined && pickedAgent.id === imagoPageId;
+  const envs = allEnvs.filter((env) => {
+    if (env.substrate !== 'local' || pick?.kind !== 'agent') return true;
+    return pickedImago
+      ? env.visibleToGlobalAssistant && env.ownerId === userId
+      : pickedAgent?.sandboxEnabled === true;
+  });
   const flowStep: 'target' | 'pending' | 'error' | 'env' | 'name' | 'new-env' =
     newEnvFrom !== null
       ? 'new-env'
@@ -688,7 +697,7 @@ function SpawnSessionPalette({
         ? 'target'
         : pick.envId !== undefined
           ? 'name'
-          : envsLoading
+          : envsLoading || (pick.kind === 'agent' && builtinLoading)
             ? 'pending'
             : envsError != null
               ? envsErrorSkipsStep
@@ -711,9 +720,7 @@ function SpawnSessionPalette({
   // Failing that, the drive's HOME env (single-sandbox model): it is where the
   // server puts a session nobody chose a place for, so it is what the picker
   // offers first — with "New sandbox" still right below it.
-  const agentDefaultEnv = pick?.agentPageId
-    ? (envs.find((env) => env.id === agents.find((agent) => agent.id === pick.agentPageId)?.defaultEnvId) ?? null)
-    : null;
+  const agentDefaultEnv = pickedImago ? null : envs.find((env) => env.id === pickedAgent?.defaultEnvId) ?? null;
   const defaultEnv = agentDefaultEnv ?? envs.find((env) => env.isHome) ?? null;
   const otherEnvs = defaultEnv ? envs.filter((env) => env.id !== defaultEnv.id) : envs;
 

@@ -18,12 +18,11 @@ vi.mock('@/lib/drive-envs/drive-envs-runtime', () => ({ gateLocalEnvBind: (...ar
 const registry = { open: vi.fn(), abandon: vi.fn() };
 vi.mock('@/lib/env-bridge/pty-channels', () => ({ getPtyChannelRegistry: async () => registry }));
 
-const { resolveUserAssistantIdentity, findSessionForConversation, resolveAssistantEnvironment } = vi.hoisted(() => ({
-  resolveUserAssistantIdentity: vi.fn(), findSessionForConversation: vi.fn(), resolveAssistantEnvironment: vi.fn(),
+const { findSessionForConversation, canAssistantUseLocalEnvironment } = vi.hoisted(() => ({
+  findSessionForConversation: vi.fn(), canAssistantUseLocalEnvironment: vi.fn(),
 }));
-vi.mock('@/lib/ai/core/user-assistant-identity', () => ({ resolveUserAssistantIdentity }));
 vi.mock('@/lib/agent-workspaces/agent-workspaces-runtime', () => ({ findSessionForConversation }));
-vi.mock('@/lib/drive-envs/assistant-environment-policy', () => ({ resolveAssistantEnvironment }));
+vi.mock('@/lib/drive-envs/assistant-environment-policy', () => ({ canAssistantUseLocalEnvironment }));
 
 process.env.REALTIME_BROADCAST_SECRET = 'x'.repeat(48);
 
@@ -78,9 +77,8 @@ describe('POST /api/internal/env-bridge/pty/open', () => {
   });
 
   it('carries a headless assistant conversation into the frozen terminal grant and rechecks its actual binding', async () => {
-    resolveUserAssistantIdentity.mockResolvedValue({ kind: 'imago' });
     findSessionForConversation.mockResolvedValue({ id: BODY.workspaceId, envId: BODY.envId });
-    resolveAssistantEnvironment.mockResolvedValueOnce({ substrate: 'local' }).mockResolvedValueOnce(null);
+    canAssistantUseLocalEnvironment.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
     registry.open.mockImplementationOnce(async ({ listener, authorizeAssistantRequest }: {
       listener: PtyChannelListener; authorizeAssistantRequest: () => Promise<boolean>;
     }) => {
@@ -96,7 +94,7 @@ describe('POST /api/internal/env-bridge/pty/open', () => {
       envId: BODY.envId, principal: { userId: BODY.actor.userId, sessionId: BODY.workspaceId, conversationId: 'assistant-thread' },
       authorizeAssistantRequest: expect.any(Function),
     }));
-    expect(resolveUserAssistantIdentity).toHaveBeenCalledWith(expect.objectContaining({ userId: BODY.actor.userId }), 'assistant-thread');
+    expect(canAssistantUseLocalEnvironment).toHaveBeenCalledWith(expect.objectContaining({ userId: BODY.actor.userId }), 'assistant-thread', BODY.envId);
   });
 
   it('given an allowed open, should stream opened → data → exit under the grant principal (session, shell) and close', async () => {

@@ -56,15 +56,13 @@ export async function POST(request: Request) {
 
   const assistantConversationId = body.assistantConversationId;
   const authorizeAssistantRequest = assistantConversationId ? async () => {
-    const [{ resolveUserAssistantIdentity }, { findSessionForConversation }, { resolveAssistantEnvironment }] = await Promise.all([
-      import('@/lib/ai/core/user-assistant-identity'),
+    const [{ findSessionForConversation }, { canAssistantUseLocalEnvironment }] = await Promise.all([
       import('@/lib/agent-workspaces/agent-workspaces-runtime'),
       import('@/lib/drive-envs/assistant-environment-policy'),
     ]);
-    if (!(await resolveUserAssistantIdentity(actor, assistantConversationId))) return false;
     const workspace = await findSessionForConversation(assistantConversationId);
     return workspace?.id === body.workspaceId && workspace.envId === body.envId &&
-      (await resolveAssistantEnvironment(actor, body.envId))?.substrate === 'local';
+      await canAssistantUseLocalEnvironment(actor, assistantConversationId, body.envId);
   } : undefined;
 
   const registry = await getPtyChannelRegistry();

@@ -37,6 +37,8 @@
  * never fail the turn.
  */
 
+import { pageDeniedForActor } from '@/lib/ai/tools/actor-permissions';
+import type { ToolExecutionContext } from './types';
 import { db } from '@pagespace/db/db';
 import { eq } from '@pagespace/db/operators';
 import { conversations } from '@pagespace/db/schema/conversations';
@@ -60,6 +62,13 @@ export interface ActivePlan {
   driveId: string;
 }
 
+export async function canViewAssistantPlanPage(
+  context: ToolExecutionContext,
+  pageId: string,
+  canViewPage: (pageId: string) => Promise<boolean>,
+): Promise<boolean> {
+  return (await canViewPage(pageId)) && !(await pageDeniedForActor(context, pageId));
+}
 /**
  * Resolve the plan bound to `conversationId`, or null when unbound, trashed,
  * not visible to the caller, or on any error.

@@ -1,5 +1,6 @@
 import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
 import type { DriveEnvDTO } from '@pagespace/lib/drive-envs/env-contract';
+import { ADDRESSED_SANDBOX_TOOL_NAMES } from '@/lib/ai/tools/sandbox-tools';
 import { buildSessionEnvironmentPrompt } from './session-environment-prompt';
 
 /**
@@ -55,7 +56,7 @@ export async function resolveLocalEnvBindingForConversation(conversationId: stri
 export async function withEnvApprovalTool<T extends Record<string, unknown>>(
   tools: T,
   conversationId: string | undefined,
-  assistant?: { actor: AccessActor; addressedTools: boolean },
+  assistant?: { actor: AccessActor; toolCatalog: Record<string, unknown> },
 ): Promise<{ tools: T; pauseToolNames: string[]; injected: boolean; environmentPrompt: string }> {
   const { ASK_USER_TOOL_NAME } = await import('@/lib/ai/tools/ask-user-tools');
   const pauseToolNames = [ASK_USER_TOOL_NAME];
@@ -70,7 +71,8 @@ export async function withEnvApprovalTool<T extends Record<string, unknown>>(
     const { listGlobalAssistantEnvironments } = await import('@/lib/drive-envs/drive-envs-runtime');
     const { resolveAssistantEnvironment } = await import('@/lib/drive-envs/assistant-environment-policy');
     const session = conversationId ? await findSessionForConversation(conversationId) : null;
-    const { actor, addressedTools } = assistant;
+    const { actor, toolCatalog } = assistant;
+    const addressedTools = ADDRESSED_SANDBOX_TOOL_NAMES.some((name) => Boolean(toolCatalog[name]));
     const [bound, alternate] = await Promise.all([
       session?.envId ? resolveAssistantEnvironment(actor, session.envId) : null,
       addressedTools ? listGlobalAssistantEnvironments(actor) : [],

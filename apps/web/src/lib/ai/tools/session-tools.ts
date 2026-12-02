@@ -513,7 +513,7 @@ export interface SessionToolsDeps {
    * forever, while every HTTP route 404s her. Without this check the tool
    * surface stayed open after the HTTP surface closed.
    */
-  authorizeAssistantWorkspace?: (actor: AccessActor, callerConversationId: string, workspaceId: string) => Promise<boolean>;
+  authorizeAssistantWorkspace?: (actor: AccessActor, callerConversationId: string, workspaceId: string, requireCompute?: boolean) => Promise<boolean>;
   checkWorkspaceAccess: (actor: AccessActor, workspaceId: string) => Promise<{ allowed: boolean }>;
   /**
    * [D-6] for a workspace bound to a LOCAL environment: its shells run on one
@@ -1392,6 +1392,9 @@ export function createSessionTools(deps: SessionToolsDeps): {
     if (!access.allowed) return { ok: false, error: notYourShell(shellId) };
     // A shell on someone's own computer is theirs alone, whatever the drive lets members do.
     if (!(await deps.gateLocalShell(actor, workspace.workspaceId)).allowed) return { ok: false, error: LOCAL_SHELL_OWNER_ONLY(shellId) };
+    if (!(await deps.authorizeAssistantWorkspace?.(actor, conversationId, workspace.workspaceId, true) ?? true)) {
+      return { ok: false, error: notYourShell(shellId) };
+    }
     const shell = await deps.findShell(shellId);
     // Shells target ONLY the caller's own workspace's sandbox — a shell of
     // any other workspace is unaddressable from here, and reads the same as

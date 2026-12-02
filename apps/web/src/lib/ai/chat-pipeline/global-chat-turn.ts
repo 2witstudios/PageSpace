@@ -12,7 +12,6 @@
  * divergence table in `handle-chat-turn.ts`.
  */
 
-import { pageDeniedForActor } from '@/lib/ai/tools/actor-permissions';
 import { canUserViewPage } from '@pagespace/lib/permissions/permissions';
 import { imagoExcludedDriveIds } from '@pagespace/lib/agents/imago-reach';
 import { NextResponse } from 'next/server';
@@ -22,11 +21,10 @@ import { finishTool, FINISH_TOOL_NAME } from '@/lib/ai/tools/finish-tool';
 import { finishWithReply } from '@/lib/ai/core/final-reply';
 import { askUserTools } from '@/lib/ai/tools/ask-user-tools';
 import { notifyUserTools } from '@/lib/ai/tools/notify-user-tools';
-import { ADDRESSED_SANDBOX_TOOL_NAMES } from '@/lib/ai/tools/sandbox-tools';
 import { withEnvApprovalTool } from '@/lib/ai/core/local-env-binding';
 import { resolveMessageId } from '@/lib/ai/streams/resolveMessageId';
 import { readAgentDispatchDepth } from '@/lib/ai/core/agent-dispatch-depth';
-import { buildActivePlanPrompt, getActivePlan } from '@/lib/ai/core/plan-binding';
+import { buildActivePlanPrompt, canViewAssistantPlanPage, getActivePlan } from '@/lib/ai/core/plan-binding';
 import {
   applyAskUserResultsToGlobalMessage,
   dismissPendingAskUserForGlobalConversation,
@@ -669,9 +667,7 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
           conversationId,
           results: intent.results,
         }).catch((error) => {
-          loggers.api.error('Global Assistant Chat API: Failed to merge ask_user answer', {
-            conversationId, errorType: error instanceof Error ? error.name : 'unknown',
-          });
+          loggers.api.error('Global Assistant Chat API: Failed to merge ask_user answer', { conversationId, surface: 'global', errorType: error instanceof Error ? error.name : 'unknown' });
         });
       }
     } else if (intent.kind === 'regenerate') {
@@ -974,7 +970,7 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
     // this pointer is precisely what the agent needs after a summary.
     const planActor = { userId, accessActor: driver, conversationId: conversation.id, chatSource: { type: 'global' as const } };
     const activePlan = await getActivePlan(conversation.id, driver, async (pageId) =>
-      (await canUserViewPage(driver, pageId)) && !(await pageDeniedForActor(planActor, pageId)),
+      canViewAssistantPlanPage(planActor, pageId, (id) => canUserViewPage(driver, id)),
     );
     turnTimer.mark('active_plan_loaded');
     const activePlanPrompt = buildActivePlanPrompt(activePlan);
@@ -1118,7 +1114,7 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
     finalTools = { ...finalTools, ...askUserTools } as ToolSet;
     // The Tier B approval click (GA wave 2), injected by the shared helper ONLY
     // when the bound session is on a LOCAL environment.
-    const envApproval = await withEnvApprovalTool(finalTools, conversation.id, { actor: driver, addressedTools: ADDRESSED_SANDBOX_TOOL_NAMES.some((name) => Boolean(filteredAllTools[name])) });
+    const envApproval = await withEnvApprovalTool(finalTools, conversation.id, { actor: driver, toolCatalog: filteredAllTools });
     finalTools = envApproval.tools as ToolSet;
     const { pauseToolNames } = envApproval;
 

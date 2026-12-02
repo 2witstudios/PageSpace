@@ -35,7 +35,6 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { authenticateRequestWithOptions, isAuthError } from '@/lib/auth';
 import { actorFromAuth } from '@/lib/auth/request-actor';
-import { resolveUserAssistantIdentity } from '@/lib/ai/core/user-assistant-identity';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { isLocalEnvsEnabled } from '@pagespace/lib/services/drive-envs/local-envs-enabled';
@@ -270,10 +269,9 @@ export async function POST(request: Request, context: Params) {
 
     const actor = actorFromAuth(auth);
     const authorizeAssistantRequest = pending.assistant ? async () => {
-      if (pending.principal.userId !== actor.userId ||
-        !(await resolveUserAssistantIdentity(actor, pending.principal.conversationId))) return false;
-      const { resolveAssistantEnvironment } = await import('@/lib/drive-envs/assistant-environment-policy');
-      return (await resolveAssistantEnvironment(actor, pending.envId))?.substrate === 'local';
+      if (pending.principal.userId !== actor.userId) return false;
+      const { canAssistantUseLocalEnvironment } = await import('@/lib/drive-envs/assistant-environment-policy');
+      return canAssistantUseLocalEnvironment(actor, pending.principal.conversationId, pending.envId);
     } : undefined;
     const assistantAccessDenied = () => {
       const output: RequestEnvApprovalOutput = { challengeId, outcome: 'denied', error: 'This assistant no longer has access to the local environment. Check drive access and machine visibility.' };

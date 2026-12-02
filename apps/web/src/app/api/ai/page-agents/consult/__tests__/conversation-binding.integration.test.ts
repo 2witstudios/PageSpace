@@ -363,7 +363,7 @@ describe('POST /api/ai/page-agents/consult — the tool actor (SLP-1.5 review)',
 
   it("given the owner's own Imago, the tools should act as Imago: a drive the owner keeps Imago out of is denied, their other drives are not", async () => {
     const imagoId = (await factories.createPage(driveId, { type: 'AI_CHAT', title: 'Imago', enabledTools: ['read_page'] })).id;
-    await db.insert(userBuiltinAgents).values({ userId: ownerId, key: 'imago-actor-test', pageId: imagoId });
+    await db.insert(userBuiltinAgents).values({ userId: ownerId, key: 'imago', pageId: imagoId });
     const excludedDrive = await factories.createDrive(ownerId);
     await db.insert(imagoDriveAccess).values({ userId: ownerId, driveId: excludedDrive.id, enabled: false });
     const excludedDocId = (await factories.createPage(excludedDrive.id, { type: 'DOCUMENT', title: 'Private', content: '<p>EXCLUDED-FROM-IMAGO</p>' })).id;

@@ -13,7 +13,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const sendGrant = vi.fn(async () => ({ type: 'exec_result' as const, grantId: 'g1', exitCode: 0, stdoutB64: '', stderrB64: '', truncated: false, sig: 's' }));
+type GrantInput = Parameters<import('@/lib/env-bridge/bridge-client').EnvBridgeClient['sendGrant']>[0];
+const sendGrant = vi.fn(async (_input: GrantInput) => ({ type: 'exec_result' as const, grantId: 'g1', exitCode: 0, stdoutB64: '', stderrB64: '', truncated: false, sig: 's' }));
 vi.mock('@/lib/env-bridge/bridge-client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/env-bridge/bridge-client')>()),
   getEnvBridgeClient: () => ({ sendGrant }),
@@ -22,6 +23,9 @@ vi.mock('@pagespace/lib/logging/logger-config', () => ({ logger: { child: () => 
 vi.mock('@pagespace/lib/auth/env-bridge-signing-key', () => ({ loadServerSigningKeyring: vi.fn() }));
 vi.mock('@pagespace/lib/audit/audit-log', () => ({ audit: vi.fn(), auditRequest: vi.fn() }));
 
+const { canAssistantUseLocalEnvironment } = vi.hoisted(() => ({ canAssistantUseLocalEnvironment: vi.fn() }));
+vi.mock('@/lib/drive-envs/assistant-environment-policy', () => ({ canAssistantUseLocalEnvironment }));
+
 const getAuthorizedEnvConnection = vi.fn<(envId: string) => object | undefined>(() => undefined);
 const getEnvConnectionMetadata = vi.fn<(ws: object) => { sessionId: string; connectedAt: Date } | undefined>(() => undefined);
 vi.mock('@/lib/websocket/ws-env-connections', () => ({
@@ -29,6 +33,7 @@ vi.mock('@/lib/websocket/ws-env-connections', () => ({
   getEnvConnectionMetadata: (ws: object) => getEnvConnectionMetadata(ws),
 }));
 
+import { credentialActor } from '@pagespace/lib/permissions/access-actor';
 import { EnvBridgeError } from '@/lib/env-bridge/bridge-client';
 import { LocalEnvServerDeniedError } from '@pagespace/lib/services/sandbox/sandbox-client/local-env-sandbox-host';
 import { createLocalEnvTransport, LocalEnvNoPrincipalError } from '../local-env-transport';
@@ -49,6 +54,18 @@ describe('createLocalEnvTransport', () => {
     await transport.sendGrant({ envId: ENV_ID, frame: FRAME });
 
     expect(sendGrant).toHaveBeenCalledWith({ envId: ENV_ID, frame: FRAME, principal: PRINCIPAL });
+  });
+
+  it('uses the current assistant and requested local target for direct grant authorization', async () => {
+    const actor = credentialActor(PRINCIPAL.userId, null);
+    const transport = createLocalEnvTransport({ principal: PRINCIPAL, assistant: actor });
+    canAssistantUseLocalEnvironment.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    await transport.sendGrant({ envId: ENV_ID, frame: FRAME });
+    const grant = sendGrant.mock.calls[0]?.[0];
+    expect(grant).toMatchObject({ envId: ENV_ID, frame: FRAME, principal: PRINCIPAL, assistant: true });
+    expect(await grant?.authorizeAssistantRequest?.()).toBe(true);
+    expect(await grant?.authorizeAssistantRequest?.()).toBe(false);
+    expect(canAssistantUseLocalEnvironment).toHaveBeenCalledWith(actor, PRINCIPAL.conversationId, ENV_ID);
   });
 
   it("given the bridge client refuses to SIGN (server_denied), should reject with the lib's typed LocalEnvServerDeniedError carrying the reason — so the tool layer can name it, distinct from not-connected", async () => {

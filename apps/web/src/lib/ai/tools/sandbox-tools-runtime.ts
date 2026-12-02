@@ -383,7 +383,7 @@ export function buildRealSandboxRunDeps({
         userId: principal.userId,
         sessionId: principal.workspaceId,
         conversationId: principal.conversationId,
-      }, principal.assistant);
+      }, principal.assistant ? actor : undefined);
       const handle = await host.attach({ sandboxId });
       return handle === null ? null : adaptSandboxHandleToExecutableSandbox(handle);
     },

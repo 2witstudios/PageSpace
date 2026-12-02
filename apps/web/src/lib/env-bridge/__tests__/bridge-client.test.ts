@@ -451,7 +451,7 @@ describe('EnvBridgeClient', () => {
       expect(ws.sent).toHaveLength(0);
     });
 
-    it('refuses a signed assistant approval revoked while the audit write was pending', async () => {
+    it.each(['direct', 'approval'] as const)('refuses a %s assistant grant revoked during the audit write', async (kind) => {
       const ws = connect('env-1');
       let releaseAudit!: () => void;
       auditWait = new Promise<void>((resolve) => { releaseAudit = resolve; });
@@ -459,7 +459,7 @@ describe('EnvBridgeClient', () => {
       const authorizeAssistantRequest = vi.fn(async () => eligible);
       const sent = client.sendGrant({
         envId: 'env-1', frame: exec, principal, assistant: true, authorizeAssistantRequest,
-        approvalIntent: { challengeId: 'ch_1', scope: 'once', expiresAt: 1_760_000_030_000 },
+        ...(kind === 'approval' && { approvalIntent: { challengeId: 'ch_1', scope: 'once', expiresAt: 1_760_000_030_000 } }),
       });
       await flushPromises();
       expect(auditWrites.map(({ kind }) => kind)).toEqual(['sign']);

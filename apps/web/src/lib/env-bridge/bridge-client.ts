@@ -259,10 +259,10 @@ export class EnvBridgeClient {
     }
 
     const authorizeAssistant = input.authorizeAssistantRequest ??
-      (input.assistant && input.approvalIntent ? async () => false : undefined);
+      (input.assistant ? async () => false : undefined);
     const assistantAccessDenied = () =>
       new EnvBridgeError('assistant_access_denied', 'Assistant access to the environment was revoked', { envId: input.envId });
-    if (authorizeAssistant && !(await authorizeAssistant())) throw assistantAccessDenied();
+    if (authorizeAssistant && !(await authorizeAssistant().catch(() => false))) throw assistantAccessDenied();
 
     const ws = this.deps.getAuthorizedConnection(input.envId);
     const facts = ws ? this.deps.getSocketFacts(ws) : undefined;

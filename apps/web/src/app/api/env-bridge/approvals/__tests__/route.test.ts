@@ -6,10 +6,11 @@
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
-vi.mock('@/lib/ai/core/user-assistant-identity', () => ({ resolveUserAssistantIdentity: vi.fn() }));
-vi.mock('@/lib/drive-envs/assistant-environment-policy', () => ({ resolveAssistantEnvironment: vi.fn() }));
-import { resolveUserAssistantIdentity } from '@/lib/ai/core/user-assistant-identity';
-import { resolveAssistantEnvironment } from '@/lib/drive-envs/assistant-environment-policy';
+vi.mock('@/lib/drive-envs/assistant-environment-policy', async (real) => ({
+  ...(await real<typeof import('@/lib/drive-envs/assistant-environment-policy')>()),
+  canAssistantUseLocalEnvironment: vi.fn(),
+}));
+import { canAssistantUseLocalEnvironment } from '@/lib/drive-envs/assistant-environment-policy';
 
 vi.mock('@pagespace/lib/audit/audit-log', () => ({ audit: vi.fn(), auditRequest: vi.fn() }));
 vi.mock('@pagespace/lib/logging/logger-config', () => ({ loggers: { api: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() } }, logger: { child: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }) } }));
@@ -157,22 +158,17 @@ describe('GET — the owner sees the frozen request verbatim', () => {
 });
 
 describe('POST allow — the click re-issues a grant over IDENTICAL args carrying a server-signed approvalIntent', () => {
-  it.each(['classic', 'imago'] as const)('rechecks a %s assistant against the frozen environment before Allow', async (kind) => {
+  it('reauthorizes the recorded assistant conversation against the frozen environment before Allow', async () => {
     resetPendingApprovalStoreForTesting();
     getPendingApprovalStore().remember(pendingEntry({ assistant: true }), NOW);
-    vi.mocked(resolveUserAssistantIdentity).mockResolvedValue(kind === 'classic'
-      ? { kind }
-      : { kind, homeDriveId: 'home', agentPageId: 'imago' });
-    vi.mocked(resolveAssistantEnvironment).mockResolvedValueOnce(null);
+    vi.mocked(canAssistantUseLocalEnvironment).mockResolvedValueOnce(false);
 
     const denied = await post({ decision: 'allow', scope: 'once' });
     expect(denied.status).toBe(403);
-    expect(resolveAssistantEnvironment).toHaveBeenCalledWith(expect.objectContaining({ userId: OWNER }), ENV);
+    expect(canAssistantUseLocalEnvironment).toHaveBeenCalledWith(expect.objectContaining({ userId: OWNER }), PRINCIPAL.conversationId, ENV);
     expect(sendGrant).not.toHaveBeenCalled();
 
-    vi.mocked(resolveAssistantEnvironment).mockResolvedValueOnce({
-      id: ENV, substrate: 'local', label: 'Machine', driveId: 'other-drive', payer: { payerId: OWNER, tier: 'pro' },
-    });
+    vi.mocked(canAssistantUseLocalEnvironment).mockResolvedValueOnce(true);
     expect((await post({ decision: 'allow', scope: 'once' })).status).toBe(200);
     expect(sendGrant).toHaveBeenCalledWith(expect.objectContaining({ envId: ENV, frame: FRAME, principal: PRINCIPAL, assistant: true }));
   });
