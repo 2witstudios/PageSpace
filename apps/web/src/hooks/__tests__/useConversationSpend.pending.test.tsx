@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { SWRConfig } from 'swr';
 import type { ReactNode } from 'react';
 
@@ -50,11 +50,22 @@ describe('a new conversation whose row is not saved yet', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
       fetchWithAuth.mockImplementation(async () => notFound());
-      renderHook(() => useConversationSpend('c-never', { driveId: 'd-product', isGlobal: false }), { wrapper });
-      for (let i = 0; i < 20; i++) await vi.advanceTimersByTimeAsync(PENDING_CONVERSATION_RETRY_MS);
+      const { result } = renderHook(() => useConversationSpend('c-never', { driveId: 'd-product', isGlobal: false }), { wrapper });
+      await act(async () => {
+        for (let i = 0; i < 20; i++) await vi.advanceTimersByTimeAsync(PENDING_CONVERSATION_RETRY_MS);
+      });
       expect(fetchWithAuth).toHaveBeenCalledTimes(1 + PENDING_CONVERSATION_RETRY_LIMIT);
+      expect(fetchWithAuth).toHaveBeenLastCalledWith('/api/wallets/conversations/c-never');
+      expect(result.current.isPending).toBe(false);
+      expect(result.current.error).toBeDefined();
+      expect(result.current.spend).toBeNull();
       await vi.advanceTimersByTimeAsync(PENDING_CONVERSATION_RETRY_MS * 10);
       expect(fetchWithAuth).toHaveBeenCalledTimes(1 + PENDING_CONVERSATION_RETRY_LIMIT);
+
+      fetchWithAuth.mockImplementation(async () => found());
+      await act(async () => { await result.current.refresh(); });
+      expect(result.current.spend).toMatchObject({ resolved: { source: 'drive_wallet' } });
+      expect(result.current.error).toBeUndefined();
     } finally {
       vi.useRealTimers();
     }

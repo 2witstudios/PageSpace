@@ -37,10 +37,11 @@ const fetcher = async (url: string): Promise<ConversationSpend | null> => {
 /** How often, and how many times after the first read, a conversation not stored yet is asked again (SPEND-2). */
 export const PENDING_CONVERSATION_RETRY_MS = 1_000;
 export const PENDING_CONVERSATION_RETRY_LIMIT = 10;
+const MISSING_AFTER_RETRIES = 'missing-after-retries';
+const SPEND_NOT_FOUND = new Error('Could not find the spend source');
 
 /**
- * SPEND-2: a new conversation in the right sidebar or the dashboard assistant gets its id before its
- * row is saved (the create runs in the background), so the first read can 404. That answer is not
+ * SPEND-2: a new conversation can get its id before its row is saved, so the first read can 404. That answer is not
  * final: ask again shortly, a bounded number of times, so the strip shows the source as soon as the
  * row exists. 0 stops: after a real read, or once the limit is spent (the conversation was never
  * saved; a wallet or credits event still refetches it).
@@ -52,7 +53,8 @@ export function pendingConversationRetryMs(misses: number): number {
 
 /**
  * The spend source of one conversation, kept current: refetched when its drive's wallet changes
- * (`wallet:changed`) or the person's own balance does (`credits:updated`), never polled. `choose` is the only writer of the choice (PUT);
+ * (`wallet:changed`) or the person's own balance does (`credits:updated`), with bounded polling for missing rows.
+ * `choose` is the only writer of the choice (PUT);
  * it persists for the conversation (SPEND-3) and throws the route's ApiRequestError on refusal.
  * A missing global draft previews its drive without writing; only its explicit choice
  * materializes it, with the source stored before any first-message gate can read the row.
@@ -64,23 +66,28 @@ export function useConversationSpend(conversationId: string | null, options: { d
   const countingFetcher = useCallback(async (url: string) => {
     const read = await fetcher(url);
     misses.current = { key: url, count: read === null ? (misses.current.key === url ? misses.current.count : 0) + 1 : 0 };
-    return read;
+    // Keep exhaustion in the SWR result so the strip and any other readers of this key see it.
+    return misses.current.count > PENDING_CONVERSATION_RETRY_LIMIT ? MISSING_AFTER_RETRIES : read;
   }, []);
-  const { data, error, isLoading, isValidating, mutate } = useSWR<ConversationSpend | null>(key, countingFetcher, {
+  const { data, error, isLoading, isValidating, mutate } = useSWR<ConversationSpend | null | typeof MISSING_AFTER_RETRIES>(key, countingFetcher, {
     refreshInterval: (latest) => (latest === null && misses.current.key === key ? pendingConversationRetryMs(misses.current.count) : 0),
     dedupingInterval: PENDING_CONVERSATION_RETRY_MS / 2,
     revalidateOnFocus: false,
   });
-  const isMissingDraft = data === null && !error;
-  const isPending = !error && (isMissingDraft || isLoading || isValidating);
-  const { spend: preview, error: previewError } = useDriveSpend(isMissingDraft && options.isGlobal ? options.driveId : null);
+  const conversation = data === MISSING_AFTER_RETRIES ? null : data;
+  const isMissingDraft = conversation === null && !error;
+  const previewDriveId = isMissingDraft && options.isGlobal ? options.driveId : null;
+  const { spend: preview, isPending: isPreviewPending, error: previewError, refresh: refreshPreview } = useDriveSpend(previewDriveId);
+  const missingSource = previewDriveId ? !preview && !isPreviewPending : data === MISSING_AFTER_RETRIES;
+  const lookupError = error ?? previewError ?? (missingSource ? SPEND_NOT_FOUND : undefined);
   // SWR retains cached data after a failed refresh. A changed payer must be resolved again
   // before that data can authorize a send or disclose the source in another window.
-  const spend = error || isValidating ? null : data ?? (isMissingDraft && options.isGlobal && preview && conversationId
+  const spend = lookupError || isValidating ? null : conversation ?? (preview && conversationId
     ? { ...preview, conversationId, chosenWalletId: null }
     : null);
+  const isPending = !lookupError && !spend && (isLoading || isValidating || data === null || Boolean(previewDriveId && isPreviewPending));
   const socket = useSocketStore((state) => state.socket);
-  const spendDriveId = data?.driveId ?? preview?.driveId ?? null;
+  const spendDriveId = conversation?.driveId ?? preview?.driveId ?? null;
 
   useEffect(() => {
     if (!socket || !key) return;
@@ -110,7 +117,12 @@ export function useConversationSpend(conversationId: string | null, options: { d
     [key, mutate, isMissingDraft, options.isGlobal],
   );
 
-  return { spend, isPending, isMissingDraft, error: error ?? previewError, isLoading, choose, refresh: mutate };
+  const refresh = useCallback(async () => {
+    misses.current = { key, count: 0 };
+    await Promise.all([mutate(), previewDriveId ? refreshPreview() : undefined]);
+  }, [key, mutate, previewDriveId, refreshPreview]);
+
+  return { spend, isPending, isMissingDraft, error: lookupError, isLoading, choose, refresh };
 }
 
 /** `GET /api/wallets/drives/[driveId]` (Spec SPEND-2): a drive's options and what a new conversation there would spend. */
