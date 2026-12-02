@@ -596,7 +596,7 @@ const HEADLESS_ROWS = 24;
  * bills the session's payer, and writes a code-execution audit row.
  */
 const startHeadlessShell = async (
-  { shellId, actor }: { shellId: string; actor: AccessActor },
+  { shellId, actor, assistantConversationId }: { shellId: string; actor: AccessActor; assistantConversationId?: string },
   abandoned: () => boolean,
 ) => {
   const access = await shellCheckAuth({ actor, shellId });
@@ -606,6 +606,7 @@ const startHeadlessShell = async (
     access,
     target: { shellId },
     actor,
+    assistantConversationId,
     cols: HEADLESS_COLS,
     rows: HEADLESS_ROWS,
     abandoned,

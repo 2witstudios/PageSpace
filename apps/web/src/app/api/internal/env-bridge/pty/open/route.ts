@@ -54,6 +54,19 @@ export async function POST(request: Request) {
     return proxyJson(403, { ok: false, reason: endReasonForRefusal(gate.refusal), refusal: gate.refusal });
   }
 
+  const assistantConversationId = body.assistantConversationId;
+  const authorizeAssistantRequest = assistantConversationId ? async () => {
+    const [{ resolveUserAssistantIdentity }, { findSessionForConversation }, { resolveAssistantEnvironment }] = await Promise.all([
+      import('@/lib/ai/core/user-assistant-identity'),
+      import('@/lib/agent-workspaces/agent-workspaces-runtime'),
+      import('@/lib/drive-envs/assistant-environment-policy'),
+    ]);
+    if (!(await resolveUserAssistantIdentity(actor, assistantConversationId))) return false;
+    const workspace = await findSessionForConversation(assistantConversationId);
+    return workspace?.id === body.workspaceId && workspace.envId === body.envId &&
+      (await resolveAssistantEnvironment(actor, body.envId))?.substrate === 'local';
+  } : undefined;
+
   const registry = await getPtyChannelRegistry();
   const encoder = new TextEncoder();
   /** No more events may be written (the stream is closed, or the reader is gone). */
@@ -133,7 +146,8 @@ export async function POST(request: Request) {
         void registry
           .open({
             envId: body.envId,
-            principal: { userId: body.actor.userId, sessionId: body.workspaceId, conversationId: `shell:${body.shellId}` },
+            principal: { userId: body.actor.userId, sessionId: body.workspaceId, conversationId: assistantConversationId ?? `shell:${body.shellId}` },
+            ...(authorizeAssistantRequest && { authorizeAssistantRequest }),
             cols: body.cols,
             rows: body.rows,
             ...(body.command !== undefined && { command: body.command }),

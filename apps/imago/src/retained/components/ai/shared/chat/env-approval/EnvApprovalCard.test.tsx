@@ -29,10 +29,10 @@ const history: UIMessage[] = [{
   id: 'paused-home-message',
   role: 'assistant',
   parts: [{
-    type: 'tool-bash',
+    type: 'tool-readFile',
     toolCallId: 'bash-call',
     state: 'output-available',
-    input: { environmentId: 'alternate-local', command: 'git status' },
+    input: { environmentId: 'alternate-local', path: '/frozen/project/read.txt' },
     output: { success: false, reason: 'local_approval_required', challengeId: 'challenge-1' },
   }, approval],
 }];
@@ -62,7 +62,11 @@ function HomeConversation() {
   );
 }
 
-it.each(['allowed', 'denied'] as const)('resumes the Home conversation after an alternate local approval is %s', async (outcome) => {
+it.each([
+  { outcome: 'allowed', read: { found: true, contentB64: 'cHJpdmF0ZSBmaWxl', truncated: false } },
+  { outcome: 'allowed', read: { found: false } },
+  { outcome: 'denied', read: undefined },
+] as const)('resumes Home after an alternate local read approval is $outcome with result $read', async ({ outcome, read }) => {
   vi.clearAllMocks();
   startAuthentication.mockResolvedValue({ id: 'pinned-passkey', response: assertion });
   let visible = true;
@@ -75,7 +79,7 @@ it.each(['allowed', 'denied'] as const)('resumes the Home conversation after an 
         envId: 'alternate-local',
         principal: { userId: 'owner', sessionId: 'session', conversationId: 'home-conversation' },
         expiresAt: Date.now() + 30_000,
-        request: { op: 'exec', cmd: 'git', args: ['status'], cwd: '/frozen/project', paths: [], env: {}, timeoutMs: 1000, maxBytes: 1024, clamped: false },
+        request: { op: 'fs_read', args: [], cwd: '/frozen/project', paths: ['/frozen/project/read.txt'], env: {}, timeoutMs: 1000, maxBytes: 1024, clamped: false },
         webauthn: {
           available: true, rpId: 'pagespace.test',
           challenges: { once: 'b25jZQ', session: 'c2Vzc2lvbg', '30d': 'MzBk', until_revoked: 'cmV2b2tl' },
@@ -84,7 +88,7 @@ it.each(['allowed', 'denied'] as const)('resumes the Home conversation after an 
       });
     }
     if (url === approvalPath) {
-      return visible ? Response.json({ ...answer, scope: 'once', exitCode: 0 }) : Response.json(answer, { status: 403 });
+      return visible ? Response.json({ ...answer, scope: 'once', read }) : Response.json(answer, { status: 403 });
     }
     if (url === '/api/ai/chat') {
       return Response.json({
@@ -97,8 +101,7 @@ it.each(['allowed', 'denied'] as const)('resumes the Home conversation after an 
 
   render(<HomeConversation />);
   const frozen = await screen.findByTestId('env-approval-request');
-  expect(frozen.textContent).toContain('git status');
-  expect(frozen.textContent).toContain('/frozen/project');
+  expect(frozen.textContent).toContain('/frozen/project/read.txt');
   expect(frozen.textContent).not.toContain('model paraphrase');
   visible = outcome === 'allowed';
   fireEvent.change(screen.getByLabelText('Remember for'), { target: { value: 'once' } });
@@ -115,7 +118,7 @@ it.each(['allowed', 'denied'] as const)('resumes the Home conversation after an 
   expect(resume.conversationId).toBe('home-conversation');
   expect(resume.turn).toEqual({
     kind: 'tool_answer', assistantMessageId: 'paused-home-message',
-    results: [{ toolCallId: 'approval-call', output: expect.objectContaining(answer) }],
+    results: [{ toolCallId: 'approval-call', output: outcome === 'allowed' ? { ...answer, scope: 'once', read } : answer }],
   });
   expect(resume).not.toHaveProperty('environmentId');
   expect(resume).not.toHaveProperty('workspaceId');

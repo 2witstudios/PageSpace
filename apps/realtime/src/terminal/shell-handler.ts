@@ -1141,6 +1141,7 @@ export interface ShellTarget {
 }
 
 export interface EnsureShellSessionRequest {
+  assistantConversationId?: string;
   /** The ALREADY-GRANTED access verdict for this target — `sessionKey`, `charge`, `driveId`, and the uncalled `resolveSandbox` thunk. */
   access: ShellAccessGranted;
   target: ShellTarget;
@@ -1442,6 +1443,7 @@ export async function ensureShellSession(
         envId: target.envId,
         workspaceId: target.workspaceId,
         shellId: target.shellId,
+        assistantConversationId: request.assistantConversationId,
         actor: { userId: actor.userId, authentication: actor.via === 'credential' ? actor.authentication : null },
         cols,
         rows,

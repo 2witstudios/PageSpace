@@ -29,6 +29,7 @@ export type OpenLocalPtyShellArgs = {
   envId: string;
   workspaceId: string;
   shellId: string;
+  assistantConversationId?: string;
   /** Who this terminal is for — re-gated by the web instance before anything is signed. */
   actor: { userId: string; authentication: VerifiedAuthentication | null };
   cols: number;
@@ -214,7 +215,12 @@ export function createLocalPtyShellOpener(deps: LocalPtyClientDeps): OpenLocalSh
       }
       const response = await post(
         LOCAL_PTY_ROUTES.open,
-        { envId: args.envId, workspaceId: args.workspaceId, shellId: args.shellId, actor: args.actor, cols: args.cols, rows: args.rows, ...(args.command !== undefined && { command: args.command }), ...(args.args !== undefined && args.args.length > 0 && { args: args.args }) },
+        {
+          envId: args.envId, workspaceId: args.workspaceId, shellId: args.shellId, actor: args.actor, cols: args.cols, rows: args.rows,
+          ...(args.assistantConversationId && { assistantConversationId: args.assistantConversationId }),
+          ...(args.command !== undefined && { command: args.command }),
+          ...(args.args !== undefined && args.args.length > 0 && { args: args.args }),
+        },
         abort.signal,
       );
       if (!response.ok || response.body === null) {

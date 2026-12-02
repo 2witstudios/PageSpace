@@ -77,6 +77,7 @@ describe('EnvBridgeClient', () => {
   let auditWrites: Array<{ kind: 'sign'; input: GrantAuditSignInput } | { kind: 'refusal'; input: GrantAuditRefusalInput } | { kind: 'result'; input: GrantAuditResultInput }>;
   let auditRows: Map<string, DriveEnvGrantAuditRecord>;
   let auditSignFails: boolean;
+  let auditWait: Promise<void> | undefined;
   let activity: Array<{ ownerId: string; grantId: string | null; verdict: string; resultAt: Date | null }>;
   const auditRow = (over: Partial<DriveEnvGrantAuditRecord>): DriveEnvGrantAuditRecord => ({ id: 'row', envId: 'env-1', grantId: null, userId: 'user-1', sessionId: 'sess-1', conversationId: 'conv-1', op: 'exec', argsHash: '', summary: '', verdict: 'signed', exitCode: null, challengeId: null, approvalScope: null, ts: new Date(0), resultAt: null, ...over });
 
@@ -99,6 +100,7 @@ describe('EnvBridgeClient', () => {
     auditWrites = [];
     auditRows = new Map();
     auditSignFails = false;
+    auditWait = undefined;
     activity = [];
     keyGet = vi.fn((keyId: string) => ring.get(keyId));
     correlator = new RequestCorrelator<MachineResultFrame>();
@@ -118,6 +120,7 @@ describe('EnvBridgeClient', () => {
         async recordSign(input) {
           if (auditSignFails) throw new Error('audit db down');
           auditWrites.push({ kind: 'sign', input });
+          if (auditWait) await auditWait;
           const row = auditRow({ envId: input.envId, grantId: input.grantId, op: input.op, argsHash: input.argsHash, summary: input.summary, verdict: 'signed', challengeId: input.approval?.challengeId ?? null, approvalScope: input.approval?.scope ?? null, ts: input.now });
           auditRows.set(input.grantId, row);
           return row;
@@ -432,20 +435,41 @@ describe('EnvBridgeClient', () => {
       let releaseHold!: (ok: boolean) => void;
       const held = client.withHold('env-1', () => new Promise<boolean>((resolve) => { releaseHold = resolve; }));
       let eligible = true;
-      const authorizeAssistantApproval = vi.fn(async () => eligible);
+      const authorizeAssistantRequest = vi.fn(async () => eligible);
       const sent = client.sendGrant({
-        envId: 'env-1', frame: exec, principal, assistant: true, authorizeAssistantApproval,
+        envId: 'env-1', frame: exec, principal, assistant: true, authorizeAssistantRequest,
         approvalIntent: { challengeId: 'ch_1', scope: 'once', expiresAt: 1_760_000_030_000 },
       });
       await flushPromises();
-      expect(authorizeAssistantApproval).not.toHaveBeenCalled();
+      expect(authorizeAssistantRequest).not.toHaveBeenCalled();
       eligible = false;
       releaseHold(true);
       await held;
       await expect(sent).rejects.toMatchObject({ kind: 'assistant_access_denied' });
-      expect(authorizeAssistantApproval).toHaveBeenCalledOnce();
+      expect(authorizeAssistantRequest).toHaveBeenCalledOnce();
       expect(keyGet).not.toHaveBeenCalled();
       expect(ws.sent).toHaveLength(0);
+    });
+
+    it('refuses a signed assistant approval revoked while the audit write was pending', async () => {
+      const ws = connect('env-1');
+      let releaseAudit!: () => void;
+      auditWait = new Promise<void>((resolve) => { releaseAudit = resolve; });
+      let eligible = true;
+      const authorizeAssistantRequest = vi.fn(async () => eligible);
+      const sent = client.sendGrant({
+        envId: 'env-1', frame: exec, principal, assistant: true, authorizeAssistantRequest,
+        approvalIntent: { challengeId: 'ch_1', scope: 'once', expiresAt: 1_760_000_030_000 },
+      });
+      await flushPromises();
+      expect(auditWrites.map(({ kind }) => kind)).toEqual(['sign']);
+      expect(authorizeAssistantRequest).toHaveBeenCalledOnce();
+      eligible = false;
+      releaseAudit();
+      await expect(sent).rejects.toMatchObject({ kind: 'assistant_access_denied' });
+      expect(authorizeAssistantRequest).toHaveBeenCalledTimes(2);
+      expect(ws.sent).toHaveLength(0);
+      expect(auditRows.get('g-1')?.verdict).toBe('refused:assistant_access_denied');
     });
 
     it("GA wave 3 (Stop) — pauseEnv fails the env's IN-FLIGHT requests with typed paused (never left to time out), records failed:paused, and leaves other envs alone", async () => {

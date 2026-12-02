@@ -202,7 +202,7 @@ export class EnvBridgeClient {
    * chokepoint because the grant IS the capability — refusing to mint beats
    * asking a daemon we do not control to refuse what we minted.
    */
-  async sendGrant(input: { envId: string; frame: UnsignedGrantFrame; principal: GrantPrincipal; approvalIntent?: ApprovalIntent; assistant?: true; authorizeAssistantApproval?: () => Promise<boolean> }): Promise<MachineResultFrame> {
+  async sendGrant(input: { envId: string; frame: UnsignedGrantFrame; principal: GrantPrincipal; approvalIntent?: ApprovalIntent; assistant?: true; authorizeAssistantRequest?: () => Promise<boolean> }): Promise<MachineResultFrame> {
     // The op is the same projection the signer and the daemon's gate use on
     // the frame as sent (grant/sig are envelope, so placeholders change nothing).
     // The request projection both sides hash (`grantArgsForFrame`): the op the
@@ -258,9 +258,11 @@ export class EnvBridgeClient {
       throw new EnvBridgeError('revoke_pending', `PageSpace refused to sign a ${op} grant for ${input.envId}: an approval revoke is still unacknowledged by the machine`, { envId: input.envId, op, reason: 'revoke_pending' });
     }
 
-    if (input.assistant && input.approvalIntent && !(await input.authorizeAssistantApproval?.())) {
-      throw new EnvBridgeError('assistant_access_denied', 'Assistant access to the approved environment was revoked', { envId: input.envId });
-    }
+    const authorizeAssistant = input.authorizeAssistantRequest ??
+      (input.assistant && input.approvalIntent ? async () => false : undefined);
+    const assistantAccessDenied = () =>
+      new EnvBridgeError('assistant_access_denied', 'Assistant access to the environment was revoked', { envId: input.envId });
+    if (authorizeAssistant && !(await authorizeAssistant())) throw assistantAccessDenied();
 
     const ws = this.deps.getAuthorizedConnection(input.envId);
     const facts = ws ? this.deps.getSocketFacts(ws) : undefined;
@@ -297,6 +299,14 @@ export class EnvBridgeClient {
     } catch (error) {
       log().error('Grant audit row could not be written; grant NOT sent', { envId: input.envId, grantId: signed.grant.grantId, op: signed.grant.op, error: error instanceof Error ? error.message : String(error), action: 'audit_unavailable' });
       throw new EnvBridgeError('audit_unavailable', `PageSpace could not record a ${op} grant for ${input.envId}, so it was not sent`, { envId: input.envId, op, grantId: signed.grant.grantId });
+    }
+
+    if (authorizeAssistant) {
+      const allowed = await authorizeAssistant().catch(() => false);
+      if (!allowed) {
+        this.recordResult(signed.grant.grantId, { verdict: 'refused:assistant_access_denied', exitCode: null }, sibling!.ownerId);
+        throw assistantAccessDenied();
+      }
     }
 
     const timeoutMs = grantCorrelatorTimeoutMs(signed.frame);

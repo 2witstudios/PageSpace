@@ -40,7 +40,7 @@ import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { isLocalEnvsEnabled } from '@pagespace/lib/services/drive-envs/local-envs-enabled';
 import type { MachineResultFrame } from '@pagespace/lib/env-bridge/machine-signatures';
-import { ENV_APPROVAL_SCOPES, ENV_APPROVAL_STDERR_MAX_CHARS, ENV_APPROVAL_STDOUT_MAX_CHARS, type RequestEnvApprovalOutput } from '@/lib/ai/tools/env-approval-tools';
+import { ENV_APPROVAL_SCOPES, ENV_APPROVAL_READ_MAX_BASE64_CHARS, ENV_APPROVAL_STDERR_MAX_CHARS, ENV_APPROVAL_STDOUT_MAX_CHARS, type RequestEnvApprovalOutput } from '@/lib/ai/tools/env-approval-tools';
 import { EnvBridgeError, getEnvBridgeClient } from '@/lib/env-bridge/bridge-client';
 import { getPendingApprovalStore, type PendingEnvApproval } from '@/lib/env-bridge/pending-approvals';
 import { getApprovalMirrorStore, getDriveEnvStore, markEnvApprovalAcknowledged, markEnvApprovalRevoked, rememberEnvApproval } from '@/lib/drive-envs/drive-envs-runtime';
@@ -216,8 +216,12 @@ function outcomeOf(challengeId: string, scope: RequestEnvApprovalOutput['scope']
     }
     case 'fs_write_result':
       return reply.ok ? { challengeId, outcome: 'allowed', scope } : { challengeId, outcome: 'failed', scope, error: reply.error ?? 'write failed' };
-    case 'fs_read_result':
-      return { challengeId, outcome: 'allowed', scope };
+    case 'fs_read_result': {
+      if (!reply.found) return { challengeId, outcome: 'allowed', scope, read: { found: false } };
+      if (reply.contentB64 === undefined) return { challengeId, outcome: 'failed', scope, error: 'missing_read_content' };
+      const { text, cut } = bounded(reply.contentB64, ENV_APPROVAL_READ_MAX_BASE64_CHARS);
+      return { challengeId, outcome: 'allowed', scope, read: { found: true, contentB64: text, truncated: cut } };
+    }
     case 'pty_opened':
       // A terminal (M2): it is open now, on the stream that asked for it.
       return { challengeId, outcome: 'allowed', scope };
@@ -265,7 +269,7 @@ export async function POST(request: Request, context: Params) {
     }
 
     const actor = actorFromAuth(auth);
-    const authorizeAssistantApproval = pending.assistant ? async () => {
+    const authorizeAssistantRequest = pending.assistant ? async () => {
       if (pending.principal.userId !== actor.userId ||
         !(await resolveUserAssistantIdentity(actor, pending.principal.conversationId))) return false;
       const { resolveAssistantEnvironment } = await import('@/lib/drive-envs/assistant-environment-policy');
@@ -275,7 +279,7 @@ export async function POST(request: Request, context: Params) {
       const output: RequestEnvApprovalOutput = { challengeId, outcome: 'denied', error: 'This assistant no longer has access to the local environment. Check drive access and machine visibility.' };
       return NextResponse.json(output, { status: 403 });
     };
-    if (authorizeAssistantApproval && !(await authorizeAssistantApproval())) return assistantAccessDenied();
+    if (authorizeAssistantRequest && !(await authorizeAssistantRequest())) return assistantAccessDenied();
 
     const scope = parsed.data.scope ?? '30d';
     /**
@@ -304,7 +308,7 @@ export async function POST(request: Request, context: Params) {
         envId: pending.envId,
         frame: pending.frame,
         principal: pending.principal,
-        ...(authorizeAssistantApproval && { assistant: true, authorizeAssistantApproval }),
+        ...(authorizeAssistantRequest && { assistant: true, authorizeAssistantRequest }),
         // The assertion rides INSIDE the intent, so the grant signature covers
         // it — relayed intact, never verified-and-discarded here.
         approvalIntent: { challengeId, scope, expiresAt: pending.expiresAt, ...(parsed.data.assertion !== undefined && { assertion: parsed.data.assertion }) },
@@ -354,7 +358,7 @@ export async function POST(request: Request, context: Params) {
     });
     return NextResponse.json(output, { status: output.outcome === 'allowed' ? 200 : output.outcome === 'expired' ? 410 : 409 });
   } catch (error) {
-    loggers.api.error('Failed to answer a pending environment approval', error instanceof Error ? error : new Error(String(error)));
+    loggers.api.error('Failed to answer a pending environment approval', { errorType: error instanceof Error ? error.name : 'unknown' });
     return NextResponse.json({ error: 'Failed to answer the pending approval' }, { status: 500 });
   }
 }

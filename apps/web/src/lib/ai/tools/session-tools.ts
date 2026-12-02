@@ -500,7 +500,7 @@ export interface SessionToolsDeps {
   findOwnWorkspace: (
     conversationId: string,
     actor: AccessActor,
-  ) => Promise<{ workspaceId: string; driveId: string | null; name: string } | null>;
+  ) => Promise<{ workspaceId: string; driveId: string | null; name: string; assistantConversationId?: string } | null>;
   /**
    * THE session-access decision (`checkSessionAccess` — owner or drive
    * member), applied to a workspace the caller reached by resolving their own
@@ -1365,6 +1365,7 @@ export function createSessionTools(deps: SessionToolsDeps): {
     | {
         ok: true;
         actor: AccessActor;
+        assistantConversationId?: string;
         shell: NonNullable<Awaited<ReturnType<SessionToolsDeps['findShell']>>>;
       }
     | { ok: false; error: { success: false; error: string } }
@@ -1398,7 +1399,7 @@ export function createSessionTools(deps: SessionToolsDeps): {
     if (!shell || shell.workspaceId !== workspace.workspaceId) {
       return { ok: false, error: notYourShell(shellId) };
     }
-    return { ok: true, actor, shell };
+    return { ok: true, actor, shell, assistantConversationId: workspace.assistantConversationId };
   };
 
   return {
@@ -2002,7 +2003,10 @@ export function createSessionTools(deps: SessionToolsDeps): {
         const opened = await openOwnShell(readContext(options), shellId);
         if (!opened.ok) return opened.error;
 
-        const sent = await deps.shellIo.send({ shellId, keystrokes, actor: opened.actor });
+        const sent = await deps.shellIo.send({
+          shellId, keystrokes, actor: opened.actor,
+          ...(opened.assistantConversationId && { assistantConversationId: opened.assistantConversationId }),
+        });
         if (!sent.ok) return { success: false, error: sent.error };
         return {
           success: true,
@@ -2029,6 +2033,7 @@ export function createSessionTools(deps: SessionToolsDeps): {
           lines: tail ?? DEFAULT_SHELL_TAIL_LINES,
           actor: opened.actor,
           cold: opened.shell.cold,
+          ...(opened.assistantConversationId && { assistantConversationId: opened.assistantConversationId }),
         });
         if (!read.ok) return { success: false, error: read.error };
         return {

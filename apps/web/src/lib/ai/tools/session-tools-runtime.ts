@@ -1071,8 +1071,8 @@ export function buildSessionToolsDeps(): SessionToolsDeps {
   return {
     findOwnWorkspace: async (conversationId, actor) => {
       const row = await findSessionForConversation(conversationId);
-      if (row && await resolveUserAssistantIdentity(actor, conversationId) &&
-        !(await resolveAssistantWorkspaceAccess(actor, row)).ok) return null;
+      const assistant = row && await resolveUserAssistantIdentity(actor, conversationId);
+      if (row && assistant && !(await resolveAssistantWorkspaceAccess(actor, row)).ok) return null;
       // `driveId` rides along so `list_sessions` can hold the BOUND workspace to
       // the calling credential's ceiling: a conversation's binding can point at
       // a workspace in a different drive than its agent page (spawn_session
@@ -1082,7 +1082,7 @@ export function buildSessionToolsDeps(): SessionToolsDeps {
       // workspace label. Coalesced the same way `toAgentSessionDTO` does — a
       // legacy row minted before the agent path named its workspaces still has
       // a null here.
-      return row ? { workspaceId: row.id, driveId: row.driveId ?? null, name: row.name ?? '' } : null;
+      return row ? { workspaceId: row.id, driveId: row.driveId ?? null, name: row.name ?? '', ...(assistant && { assistantConversationId: conversationId }) } : null;
     },
 
     // THE session-access decision, wired for the tool surface exactly as the

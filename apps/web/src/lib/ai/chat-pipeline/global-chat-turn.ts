@@ -669,7 +669,9 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
           conversationId,
           results: intent.results,
         }).catch((error) => {
-          loggers.api.error('Global Assistant Chat API: Failed to merge ask_user answer', error as Error);
+          loggers.api.error('Global Assistant Chat API: Failed to merge ask_user answer', {
+            conversationId, errorType: error instanceof Error ? error.name : 'unknown',
+          });
         });
       }
     } else if (intent.kind === 'regenerate') {

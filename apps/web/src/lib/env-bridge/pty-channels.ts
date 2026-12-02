@@ -63,6 +63,7 @@ export interface PtyChannelListener {
 export interface OpenPtyInput {
   readonly envId: string;
   readonly principal: GrantPrincipal;
+  readonly authorizeAssistantRequest?: () => Promise<boolean>;
   readonly cols: number;
   readonly rows: number;
   readonly command?: string;
@@ -139,6 +140,8 @@ export function endReasonForError(error: unknown): LocalPtyEndReason {
       return 'disconnected';
     case 'paused':
       return 'paused';
+    case 'assistant_access_denied':
+      return 'denied';
     case 'server_denied':
       return error.detail?.reason === 'revoked' ? 'revoked' : error.detail?.reason === 'paused' ? 'paused' : 'denied';
     default:
@@ -191,7 +194,10 @@ export class PtyChannelRegistry {
     try {
       let reply: MachineResultFrame;
       try {
-        reply = await this.deps.client.sendGrant({ envId: input.envId, frame, principal: input.principal });
+        reply = await this.deps.client.sendGrant({
+          envId: input.envId, frame, principal: input.principal,
+          ...(input.authorizeAssistantRequest && { assistant: true, authorizeAssistantRequest: input.authorizeAssistantRequest }),
+        });
       } catch (error) {
         const reason = endReasonForError(error);
         input.listener.onExit(null, reason);

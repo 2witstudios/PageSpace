@@ -1160,7 +1160,9 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
           conversationId,
           results: intent.results,
         }).catch((error) => {
-          loggers.ai.error('AI Chat API: Failed to merge ask_user answer', error as Error);
+          loggers.ai.error('AI Chat API: Failed to merge ask_user answer', {
+            conversationId, errorType: error instanceof Error ? error.name : 'unknown',
+          });
         });
       }
     } else if (intent.kind === 'regenerate') {
