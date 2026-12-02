@@ -290,24 +290,34 @@ svg.lucide {
     width: 10px;
     height: 10px;
   }
-  ::-webkit-scrollbar-track {
+  ::-webkit-scrollbar-track,
+  ::-webkit-scrollbar-corner {
     background: transparent;
   }
-  ::-webkit-scrollbar-thumb {
-    background: hsl(var(--muted-foreground) / 0.3);
+  ::-webkit-scrollbar-button {
+    display: none;
+  }
+  :where(:not(.middle-section-scroll, .scrollbar-thin))::-webkit-scrollbar-thumb {
+    min-width: 40px;
+    min-height: 40px;
+    background-color: color-mix(in oklch, var(--muted-foreground) 30%, transparent);
     border-radius: 10px;
     border: 2px solid transparent;
     background-clip: content-box;
   }
-  ::-webkit-scrollbar-thumb:hover {
-    background: hsl(var(--muted-foreground) / 0.5);
-    background-clip: content-box;
+  :where(:not(.middle-section-scroll, .scrollbar-thin))::-webkit-scrollbar-thumb:hover {
+    background-color: color-mix(in oklch, var(--muted-foreground) 50%, transparent);
+  }
+  :where(:not(.middle-section-scroll, .scrollbar-thin))::-webkit-scrollbar-thumb:active {
+    background-color: color-mix(in oklch, var(--muted-foreground) 70%, transparent);
   }
 
-  /* Firefox */
-  * {
-    scrollbar-width: thin;
-    scrollbar-color: hsl(var(--muted-foreground) / 0.3) transparent;
+  /* Standard scrollbar properties override pseudo-element styling in Chromium. */
+  @supports not selector(::-webkit-scrollbar) {
+    * {
+      scrollbar-width: thin;
+      scrollbar-color: color-mix(in oklch, var(--muted-foreground) 30%, transparent) transparent;
+    }
   }
 }
 
@@ -707,11 +717,32 @@ svg.lucide {
   background-color: hsl(var(--accent));
 }
 
+/* Override Tailwind's scrollbar-thin in browsers that render the custom thumb. */
+@supports selector(::-webkit-scrollbar) {
+  .scrollbar-thin {
+    scrollbar-width: auto;
+  }
+}
+
 @layer utilities {
   .middle-section-scroll {
-    /* For Firefox */
-    scrollbar-width: thin;
-    scrollbar-color: hsl(var(--accent)) transparent; /* Use accent color */
+    --middle-section-scroll-thumb: transparent;
+  }
+
+  .middle-section-scroll:hover {
+    --middle-section-scroll-thumb: var(--accent);
+  }
+
+  @supports not selector(::-webkit-scrollbar) {
+    .middle-section-scroll {
+      scrollbar-width: thin;
+      scrollbar-color: var(--middle-section-scroll-thumb) transparent;
+    }
+
+    .scrollbar-thin {
+      scrollbar-width: thin;
+      scrollbar-color: var(--border) transparent;
+    }
   }
 
   /* For Webkit browsers (Chrome, Safari) */
@@ -725,29 +756,19 @@ svg.lucide {
   }
 
   .middle-section-scroll::-webkit-scrollbar-thumb {
-    background-color: transparent;
+    background-color: var(--middle-section-scroll-thumb);
     border-radius: 10px;
     border: 1px solid transparent;
     background-clip: content-box;
     transition: background-color 0.2s ease-in-out; /* Smooth transition */
   }
 
-  /* Show scrollbar thumb on hover */
-  .middle-section-scroll:hover::-webkit-scrollbar-thumb {
-    background-color: hsl(var(--accent)); /* Use accent color for a blended look */
-  }
-
   /* Make it a bit more solid when actively scrolling */
   .middle-section-scroll::-webkit-scrollbar-thumb:active {
-    background-color: hsl(var(--accent-foreground) / 0.2); /* A slightly more visible variant */
+    background-color: color-mix(in oklch, var(--accent-foreground) 20%, transparent);
   }
 
   /* Thin scrollbar utility */
-  .scrollbar-thin {
-    scrollbar-width: thin;
-    scrollbar-color: hsl(var(--border)) transparent;
-  }
-
   .scrollbar-thin::-webkit-scrollbar {
     height: 4px;
     width: 4px;
@@ -758,17 +779,17 @@ svg.lucide {
   }
 
   .scrollbar-thin::-webkit-scrollbar-thumb {
-    background-color: hsl(var(--border));
+    background-color: var(--border);
     border-radius: 2px;
   }
 
   .scrollbar-thin::-webkit-scrollbar-thumb:hover {
-    background-color: hsl(var(--accent));
+    background-color: var(--accent);
   }
 
   /* Fully hidden scrollbar — scrolling still works, the bar never renders */
   .scrollbar-none {
-    scrollbar-width: none; /* Firefox */
+    scrollbar-width: none;
     -ms-overflow-style: none; /* legacy Edge */
   }
 
