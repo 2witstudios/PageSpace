@@ -1,0 +1,1 @@
+- **Fixed iOS sign-in getting stuck on Loading.** The app restores navigation from a saved, valid session and opens the original link. If recovery fails, you can sign in again.

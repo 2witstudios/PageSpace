@@ -81,6 +81,7 @@ const AUDIT_EXEMPT_ROUTES = new Map<string, string>([
   // --- Stateless token endpoints (no user data accessed) ---
   ['auth/csrf', 'Stateless CSRF token generation, no user data'],
   ['auth/login-csrf', 'Stateless login CSRF token, no user data'],
+  ['auth/mobile/navigation-session', 'Reissues a browser cookie for the same validated user session without token issuance, sign-in, or account or device mutation'],
 
   // --- External webhooks (no user session, verified by external party) ---
   ['stripe/webhook', 'Stripe-initiated webhook, verified by Stripe signature'],
