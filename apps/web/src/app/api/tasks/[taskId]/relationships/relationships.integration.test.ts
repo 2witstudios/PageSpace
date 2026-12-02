@@ -121,7 +121,7 @@ test.skipIf(!process.env.DATABASE_URL)('pagination skips hidden placements and c
   await read(home.id);
   const [homeList] = await db.select({ id: taskLists.id }).from(taskLists).where(eq(taskLists.pageId, home.id));
   await db.insert(taskStatusConfigs).values({ taskListId: homeList.id, slug: 'shipped', group: 'done', name: 'Shipped', color: 'green' });
-  const candidates = await db.insert(pages).values(Array.from({ length: 52 }, (_, position) => ({
+  const candidates = await db.insert(pages).values(Array.from({ length: 52 }, (_, position): typeof pages.$inferInsert => ({
     driveId, parentId: home.id, position, type: 'TASK_LIST', title: `Placement ${position}`,
   }))).returning({ id: pages.id, position: pages.position });
   const hidden = candidates.filter(({ position }) => position < 50);
