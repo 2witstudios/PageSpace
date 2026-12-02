@@ -1,0 +1,1 @@
+- Fixed the Classic chat sidebar getting stuck on “Resolving who pays…” for blank chats. Failed payer checks now offer a retry.

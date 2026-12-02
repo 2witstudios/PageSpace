@@ -262,6 +262,7 @@ export function SessionChatView({
             driveId={spendScope.driveId}
             isGlobal={spendScope.isGlobal}
             hasMessages={chat.messages.length > 0}
+            sendPausedBySpend={sendPausedBySpend}
           />
         )}
         <ChatErrorBanner
