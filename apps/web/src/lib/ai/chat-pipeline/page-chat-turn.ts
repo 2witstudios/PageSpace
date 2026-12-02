@@ -2242,8 +2242,8 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
                 pageId: chatId,
                 conversationId,
                 streamId,
-                model: currentModel,
-                provider: currentProvider,
+                model: resolvedModelName ?? currentModel,
+                provider: resolvedProvider ?? currentProvider,
               }),
               onAbort: () => {
                 loggers.ai.info('AI Chat API: Stream aborted by user', {

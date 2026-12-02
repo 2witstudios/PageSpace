@@ -12,8 +12,6 @@
 
 export const TURN_ERROR_PART_TYPE = 'data-turn-error' as const;
 
-export type TurnErrorCode = 'context-overflow' | 'provider-error' | 'empty-response';
-
 export type TurnErrorData =
   | {
       code: 'context-overflow';
