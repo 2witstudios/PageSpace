@@ -2801,6 +2801,11 @@
       "import": "./dist/permissions/app-unpark-authority.js",
       "require": "./dist/permissions/app-unpark-authority.js"
     },
+    "./permissions/local-environment-access": {
+      "types": "./dist/permissions/local-environment-access.d.ts",
+      "import": "./dist/permissions/local-environment-access.js",
+      "require": "./dist/permissions/local-environment-access.js"
+    },
     "./permissions/drive-relationship": {
       "types": "./dist/permissions/drive-relationship.d.ts",
       "import": "./dist/permissions/drive-relationship.js",

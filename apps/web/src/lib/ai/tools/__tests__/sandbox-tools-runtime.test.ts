@@ -1573,6 +1573,14 @@ describe('LOCAL_ENVS_ENABLED gates local machines only, at RESOLUTION too', () =
     mockResolveDriveEnvPayer.mockResolvedValue({ payerId: 'drive-owner', tier: 'pro' });
   });
 
+  it('refuses an omitted cloud target when the persisted workspace drive differs from the environment drive', async () => {
+    mockFindEnvById.mockResolvedValue({ id: CLOUD_ID, name: 'cloud', driveId: 'drive-1', substrate: 'sprite' });
+    const bound = { ...ctx, driveId: 'different-drive', boundEnvironmentId: CLOUD_ID };
+    expect(await productionResolveEnvironmentTarget({ actor: U1, ctx: bound, environmentId: bound.conversationId })).toEqual({
+      ok: false, error: ENV_UNREACHABLE_MESSAGE,
+    });
+  });
+
   it('given the flag OFF, a CLOUD env id should still RESOLVE — the flag is about personal hardware', async () => {
     mockIsLocalEnvsEnabled.mockReturnValue(false);
     mockFindEnvById.mockResolvedValue({ id: CLOUD_ID, name: 'staging', driveId: 'drive-1', substrate: 'sprite', visibleToGlobalAssistant: false });

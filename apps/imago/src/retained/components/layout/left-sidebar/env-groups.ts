@@ -31,11 +31,7 @@ export interface EnvGroup<T> {
   envName: string | null;
   /** Null for an orphan, for the same reason: there is no row here to derive one from. */
   status: DriveEnvStatus | null;
-  /**
-   * What runs the env. Carried so the row can withhold Sprite-only actions
-   * (new session, rebuild) from a LOCAL env until the bridge transport exists;
-   * null for an orphan.
-   */
+  /** What runs the environment, or null for an orphan. */
   substrate: DriveEnvDTO['substrate'] | null;
   /** A LOCAL env's machine label ("jono-macstudio"); null for a Sprite env or an orphan. */
   machineLabel: string | null;
@@ -45,6 +41,8 @@ export interface EnvGroup<T> {
    * orphan (the question does not apply).
    */
   enrolled: boolean | null;
+  /** The local machine's owner. Null for a Sprite environment or an orphan. */
+  ownerId: string | null;
   /** The owner's Home env — never deletable (Rebuild wipes it). False for an orphan. */
   isHome: boolean;
   sessions: T[];
@@ -92,6 +90,7 @@ export function partitionSessionsByEnv<T extends { envId: string | null }>(
       substrate: env.substrate,
       machineLabel: env.substrate === 'local' ? env.label : null,
       enrolled: env.substrate === 'local' ? env.enrolled : null,
+      ownerId: env.substrate === 'local' ? env.ownerId : null,
       isHome: env.isHome,
       sessions: sessionsByEnv.get(env.id) ?? [],
     }))
@@ -106,6 +105,7 @@ export function partitionSessionsByEnv<T extends { envId: string | null }>(
       substrate: null,
       machineLabel: null,
       enrolled: null,
+      ownerId: null,
       isHome: false,
       sessions: sessionsByEnv.get(envId) ?? [],
     }))

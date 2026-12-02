@@ -26,13 +26,19 @@ import { driveEnvs } from '@pagespace/db/schema/drive-envs';
 import { driveEnvLocal } from '@pagespace/db/schema/drive-env-local';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
+import { generateCSRFToken } from '@pagespace/lib/auth/csrf-utils';
+import { sessionService } from '@pagespace/lib/auth/session-service';
+import { defaultSandboxBillingDeps } from '@pagespace/lib/services/sandbox/sandbox-billing';
+import { COOKIE_CONFIG } from '@/lib/auth/cookie-config';
+import { POST as openWorkspace } from '@/app/api/agent-workspaces/route';
+import { createSandboxTools } from '@/lib/ai/tools/sandbox-tools';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
 import { resolveOrCreateConversation } from '@/lib/repositories/resolve-or-create-conversation';
 import { users } from '@pagespace/db/schema/auth';
 import { userBuiltinAgents } from '@pagespace/db/schema/user-builtin-agents';
 import { storeImagoDriveChoice } from '@pagespace/lib/agents/imago-reach';
 import { resolveSandboxToolEligibilityForConversation } from '@/lib/ai/core/sandbox-tool-eligibility';
-import { productionListReachableEnvironments, productionResolveEnvironmentTarget, resolveSandboxActorContext } from '@/lib/ai/tools/sandbox-tools-runtime';
+import { buildRealSandboxRunDeps, productionListReachableEnvironments, productionResolveEnvironmentTarget, productionSandboxDiscoveryGate, productionSandboxGate, resolveSandboxActorContext } from '@/lib/ai/tools/sandbox-tools-runtime';
 import { conversations } from '@pagespace/db/schema/conversations';
 import {
   claimConversationInSession,
@@ -59,6 +65,17 @@ vi.mock('@/lib/drive-envs/drive-envs-runtime', async (importOriginal) => {
         : actual.ensureHomeEnvInDrive(input),
   };
 });
+
+const localBridge = vi.hoisted(() => ({ environmentId: null as string | null, sendGrant: vi.fn() }));
+vi.mock('@/lib/websocket/ws-env-connections', async (real) => ({
+  ...(await real<typeof import('@/lib/websocket/ws-env-connections')>()),
+  readEnvLiveConnection: (envId: string) => envId === localBridge.environmentId ? 'connected' : null,
+  getAuthorizedEnvConnection: (envId: string) => envId === localBridge.environmentId ? {} : undefined,
+}));
+vi.mock('@/lib/env-bridge/bridge-client', async (real) => ({
+  ...(await real<typeof import('@/lib/env-bridge/bridge-client')>()),
+  getEnvBridgeClient: () => ({ sendGrant: localBridge.sendGrant }),
+}));
 
 let dbAvailable = false;
 
@@ -104,7 +121,11 @@ describe('auto-created sessions bind to an env (single-sandbox model)', { timeou
   beforeEach(() => {
     homeRefusal.refuse = false;
   });
-  afterEach(() => vi.unstubAllEnvs());
+  afterEach(() => {
+    localBridge.environmentId = null;
+    localBridge.sendGrant.mockReset();
+    vi.unstubAllEnvs();
+  });
 
   it.each(['classic', 'imago'] as const)('checks the live target and preserves Home for %s', async (surface) => {
     if (!dbAvailable) return;
@@ -154,6 +175,93 @@ describe('auto-created sessions bind to an env (single-sandbox model)', { timeou
     expect((await findSessionForConversation(conversationId))?.envId).toBe(home.envId);
   });
 
+
+  it.each(['new', 'claim'] as const)('runs omitted bash on an other-drive local machine selected by Imago %s', async (entry) => {
+    if (!dbAvailable) return;
+    vi.stubEnv('CODE_EXECUTION_ENABLED', 'true');
+    vi.stubEnv('LOCAL_ENVS_ENABLED', 'true');
+    vi.stubEnv('SPRITES_API_TOKEN', 'fixture-unused-sprites-token');
+    vi.stubEnv('SANDBOX_CHECKPOINT_BEFORE_AGENT_BATCH', 'false');
+    vi.stubEnv('WEB_APP_URL', 'http://localhost:3000');
+    vi.stubEnv('CSRF_SECRET', 'test-csrf-secret-at-least-32-characters');
+    const owner = await factories.createUser({ subscriptionTier: 'free' });
+    const payer = await factories.createUser({ subscriptionTier: 'pro' });
+    const home = await ensureHomeEnvForOwner(owner.id);
+    if (!home.ok) throw new Error('expected Home');
+    const [imago] = await db.select().from(userBuiltinAgents).where(and(eq(userBuiltinAgents.userId, owner.id), eq(userBuiltinAgents.key, 'imago')));
+    await db.update(pages).set({ sandboxEnabled: false }).where(eq(pages.id, imago.pageId));
+    const targetDrive = await factories.createDrive(payer.id);
+    const [machine] = await db.insert(driveEnvs).values({
+      driveId: targetDrive.id, createdBy: payer.id, costOwnerId: payer.id,
+      name: 'Alternate machine', substrate: 'local', visibleToGlobalAssistant: true,
+    }).returning();
+    await db.insert(driveEnvLocal).values({
+      envId: machine.id, ownerId: owner.id, label: 'Alternate machine', enrollmentId: `enr_${machine.id}`,
+      machinePublicKey: 'pk', machineKeyFingerprint: 'fp', serverKeyId: 'key1', enrolledAt: new Date(),
+      serverPolicy: { ops: ['exec'], checkpoint: false },
+    });
+    localBridge.environmentId = machine.id;
+    localBridge.sendGrant.mockImplementation(async ({ authorizeAssistantRequest }) => {
+      expect(await authorizeAssistantRequest()).toBe(true);
+      return { type: 'exec_result', grantId: 'fixture', exitCode: 0, stdoutB64: 'b2s=', stderrB64: '', truncated: false, sig: 'c2ln' };
+    });
+    const token = await sessionService.createSession({
+      userId: owner.id, type: 'user', scopes: ['*'], expiresInMs: 60_000, authentication: null,
+    });
+    const claims = await sessionService.validateSession(token);
+    if (!claims) throw new Error('expected a browser session');
+    const input = entry === 'new'
+      ? { agentPageId: imago.pageId, driveId: home.homeDriveId, envId: machine.id }
+      : { firstThing: 'claim', conversationId: await pageConversation(owner.id, imago.pageId), envId: machine.id };
+    const response = await openWorkspace(new Request('http://localhost:3000/api/agent-workspaces', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json', origin: 'http://localhost:3000',
+        cookie: `${COOKIE_CONFIG.session.name}=${token}`, 'x-csrf-token': generateCSRFToken(claims.sessionId),
+      },
+      body: JSON.stringify(input),
+    }));
+    const placed = await response.json();
+    expect(response.status, JSON.stringify(placed)).toBe(201);
+    const conversationId: string = placed.conversationId;
+    const bound = await findSessionForConversation(conversationId);
+    expect(bound).toMatchObject({ driveId: home.homeDriveId, envId: machine.id });
+    if (!bound) throw new Error('expected a persisted local binding');
+
+    const actor = credentialActor(owner.id, null);
+    const resolveCharge = vi.fn(defaultSandboxBillingDeps.resolveCharge);
+    const gate = vi.fn(async () => ({ allowed: true }));
+    const tools = createSandboxTools({
+      resolveContext: resolveSandboxActorContext, gate: productionSandboxGate, gateDiscovery: productionSandboxDiscoveryGate,
+      listEnvironments: productionListReachableEnvironments, resolveEnvironment: productionResolveEnvironmentTarget,
+      runDeps: (actor) => ({
+        ...buildRealSandboxRunDeps({ actor }),
+        buildEnv: () => ({}), measureStorage: undefined,
+        billing: {
+          resolveCharge, gate, trackUsage: async () => ({ persisted: true, creditsSettled: true }), releaseHold: async () => {},
+        },
+      }),
+    });
+    const options = { toolCallId: 'omitted-target', messages: [], experimental_context: {
+      userId: owner.id, accessActor: actor, conversationId, chatSource: { type: 'page' as const, agentPageId: imago.pageId },
+    } };
+    const result = await tools.bash.execute?.({ command: 'pwd' }, options);
+    expect(result, JSON.stringify(result)).toMatchObject({ success: true, stdout: 'ok' });
+    expect(resolveCharge).toHaveBeenCalledWith({ driveId: targetDrive.id, ownerId: owner.id, actorId: owner.id });
+    expect(gate).toHaveBeenCalledWith({ charge: { kind: 'user', userId: payer.id } });
+    expect(localBridge.sendGrant).toHaveBeenCalledWith(expect.objectContaining({
+      envId: machine.id, principal: { userId: owner.id, sessionId: bound.id, conversationId }, assistant: true,
+    }));
+
+    await db.update(driveEnvs).set({ visibleToGlobalAssistant: false }).where(eq(driveEnvs.id, machine.id));
+    expect(await tools.bash.execute?.({ command: 'pwd' }, options)).toMatchObject({ success: false });
+    await db.update(driveEnvs).set({ visibleToGlobalAssistant: true }).where(eq(driveEnvs.id, machine.id));
+    await storeImagoDriveChoice(db, owner.id, targetDrive.id, false);
+    expect(await tools.bash.execute?.({ command: 'pwd' }, options)).toMatchObject({ success: false });
+    expect(localBridge.sendGrant).toHaveBeenCalledOnce();
+    expect(resolveCharge).toHaveBeenCalledOnce();
+    expect(await findSessionForConversation(conversationId)).toMatchObject({ id: bound.id, envId: machine.id });
+  });
 
   it.each(['classic', 'imago'] as const)('prevents %s from discovering or dispatching to an excluded bound shell', async (surface) => {
     if (!dbAvailable) return;

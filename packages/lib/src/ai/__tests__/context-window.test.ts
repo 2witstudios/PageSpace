@@ -469,12 +469,15 @@ describe('buildModelContext', () => {
     const bytes = Buffer.alloc(12_000, 117);
     const contentB64 = bytes.toString('base64');
     const output = { challengeId: 'ch_1', outcome: 'allowed', scope: 'once', read: { found: true, contentB64, truncated: false } };
+    const approvedReadPart = {
+      type: 'tool-request_env_approval', toolCallId: 'read-1', state: 'output-available', input: { challengeId: 'ch_1' }, output,
+    };
     const result = buildModelContext({
       messages: [
         makeUser('u1', 'Read the file.'),
         {
           id: 'a1', role: 'assistant', createdAt: new Date('2024-01-01T00:00:02Z'),
-          parts: [{ type: 'tool-request_env_approval', toolCallId: 'read-1', state: 'output-available', input: { challengeId: 'ch_1' }, output }],
+          parts: [approvedReadPart],
         },
       ],
       compaction: null, model: 'gpt-3.5', provider: 'openai', systemPromptTokens: 0, toolTokens: 0,

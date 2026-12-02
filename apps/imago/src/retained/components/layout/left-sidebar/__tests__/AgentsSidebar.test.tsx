@@ -29,6 +29,11 @@ import userEvent from '@testing-library/user-event';
 import { SWRConfig, useSWRConfig } from 'swr';
 
 const mockPush = vi.fn();
+const { mockUseImagoAgents } = vi.hoisted(() => ({ mockUseImagoAgents: vi.fn() }));
+vi.mock('@/ui/chat/use-chat-data/use-chat-data', async (real) => ({
+  ...(await real<typeof import('@/ui/chat/use-chat-data/use-chat-data')>()),
+  useImagoAgents: mockUseImagoAgents,
+}));
 const mockUseAuth = vi.fn();
 const mockUseParams = vi.fn<() => { driveId?: string }>(() => ({ driveId: 'drive-1' }));
 const mockUsePathname = vi.fn(() => '/dashboard/drive-1/agents');
@@ -208,6 +213,8 @@ interface EnvFixture {
   substrate?: 'sprite' | 'local';
   label?: string;
   enrolled?: boolean;
+  ownerId?: string;
+  visibleToGlobalAssistant?: boolean;
 }
 
 /**
@@ -329,6 +336,7 @@ beforeEach(() => {
   // Deliberately a PLAIN, non-admin user: sessions/chat/panes are open to
   // every authenticated user now, so every test in this file that relies on
   // this default doubles as proof a non-admin gets full access too.
+  mockUseImagoAgents.mockReturnValue({ agents: [], isLoading: false });
   mockUseAuth.mockReturnValue({ user: { role: 'user' }, isLoading: false });
   mockUseParams.mockReturnValue({ driveId: 'drive-1' });
   mockUsePathname.mockReturnValue('/dashboard/drive-1/agents');
@@ -2689,6 +2697,53 @@ describe('AgentsSidebar', () => {
       await user.click(await screen.findByText('New environment'));
       await screen.findByLabelText('Environment name');
     };
+
+    test.each([true, false])('the owner opening a local row can only select Imago when opted in (%s)', async (visibleToGlobalAssistant) => {
+      const user = userEvent.setup();
+      mockUseAuth.mockReturnValue({ user: { id: 'user-owner', role: 'user' }, isLoading: false });
+      mockUsePageAgents.mockImplementation((driveId?: string, options?: { enabled?: boolean }) => {
+        const base = defaultPageAgents(driveId, options);
+        return { ...base, agentsByDrive: base.agentsByDrive.map((group) => ({
+          ...group, localEnvsEnabled: true, agents: [
+            { id: 'agent-1', title: 'Researcher', driveId: group.driveId, sandboxEnabled: true },
+            { id: 'ordinary-off', title: 'Notetaker', driveId: group.driveId, sandboxEnabled: false },
+            { id: 'imago-page', title: 'Imago', driveId: group.driveId, sandboxEnabled: false },
+          ],
+        })) };
+      });
+      respondWithSessions([], [{
+        ...localEnv, status: 'connected', enrolled: true, ownerId: 'user-owner', visibleToGlobalAssistant,
+      }]);
+      mockUseImagoAgents.mockReturnValue({ agents: [{ key: 'imago', pageId: 'imago-page', title: 'Imago' }], isLoading: false });
+      mockPost.mockResolvedValue({ session: { workspaceId: 'ses-new' }, conversationId: 'conv-new' });
+      renderSidebar();
+      const row = await screen.findByTestId('sidebar-env-env-mac');
+      await user.click(within(row).getByLabelText('New session in mac'));
+      expect(await screen.findByText('Researcher')).toBeDefined();
+      expect(screen.queryByText('Notetaker')).toBeNull();
+      if (visibleToGlobalAssistant) {
+        await user.click(await screen.findByText('Imago', { exact: true }));
+        const name = await screen.findByPlaceholderText('Imago');
+        fireEvent.submit(name.closest('form')!);
+        await waitFor(() => expect(mockPost).toHaveBeenCalledWith('/api/agent-workspaces', {
+          driveId: 'drive-1', envId: localEnv.id, agentPageId: 'imago-page', name: '',
+        }));
+      } else {
+        expect(screen.queryByText('Imago', { exact: true })).toBeNull();
+        expect(mockPost).not.toHaveBeenCalled();
+      }
+    });
+
+    test.each([
+      { ownerId: 'another-user', enrolled: true },
+      { ownerId: 'user-owner', enrolled: false },
+    ])('a local row with owner $ownerId and enrollment $enrolled offers no new session', async (machine) => {
+      mockUseAuth.mockReturnValue({ user: { id: 'user-owner', role: 'user' }, isLoading: false });
+      respondWithSessions([], [{ ...localEnv, ...machine, visibleToGlobalAssistant: true }]);
+      renderSidebar();
+      const row = await screen.findByTestId('sidebar-env-env-mac');
+      expect(within(row).queryByLabelText('New session in mac')).toBeNull();
+    });
 
     test('with the deployment flag off (the default), the create step offers no substrate choice at all — absent, not present-and-refusing', async () => {
       const user = userEvent.setup();

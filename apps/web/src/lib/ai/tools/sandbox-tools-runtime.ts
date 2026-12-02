@@ -26,7 +26,7 @@ import { db } from '@pagespace/db/db';
 import { drives, pages } from '@pagespace/db/schema/core';
 import { users } from '@pagespace/db/schema/auth';
 import { defaultBuildEnv, localRefusalToToolDenial, type SandboxRunDeps } from '@pagespace/lib/services/sandbox/tool-runners';
-import { resolveAssistantWorkspaceAccess } from '@/lib/drive-envs/assistant-environment-policy';
+import { environmentMatchesWorkspaceDrive, resolveAssistantWorkspaceAccess } from '@/lib/drive-envs/assistant-environment-policy';
 import { isCodeExecutionEnabled } from '@pagespace/lib/services/sandbox/can-run-code';
 import {
   screenToolOutput,
@@ -785,7 +785,7 @@ export const productionResolveEnvironmentTarget: ResolveEnvironmentTarget = asyn
 
   const { resolveAssistantEnvironment } = await import('@/lib/drive-envs/assistant-environment-policy');
   const env = await resolveAssistantEnvironment(actor, own ? ctx.boundEnvironmentId! : environmentId, ctx);
-  if (!env || (own && ctx.driveId !== undefined && env.driveId !== ctx.driveId)) return { ok: false, error: ENV_UNREACHABLE_MESSAGE };
+  if (!env || (own && !environmentMatchesWorkspaceDrive(env, ctx.driveId))) return { ok: false, error: ENV_UNREACHABLE_MESSAGE };
   return {
     ok: true,
     target: { id: environmentId, kind: own ? 'conversation' : 'environment', label: env.label, driveId: env.driveId, substrate: env.substrate },

@@ -4,6 +4,7 @@ import { canRunCode } from '@pagespace/lib/services/sandbox/can-run-code';
 import { isLocalEnvsEnabled } from '@pagespace/lib/services/drive-envs/local-envs-enabled';
 import type { DriveEnvLocalRecord, DriveEnvRecord } from '@pagespace/lib/services/drive-envs/drive-envs-store';
 import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
+import { isLocalMachineOwner } from '@pagespace/lib/permissions/local-environment-access';
 
 type AssistantEnvironmentOrigin = { requestOrigin?: 'user' | 'agent'; agentPageId?: string };
 
@@ -82,6 +83,13 @@ export async function canAssistantUseLocalEnvironment(actor: AccessActor, conver
   return (await resolveAssistantEnvironment(actor, environmentId))?.substrate === 'local';
 }
 
+export function environmentMatchesWorkspaceDrive(
+  env: Pick<DriveEnvRecord, 'substrate' | 'driveId'>,
+  workspaceDriveId: string | null | undefined,
+): boolean {
+  return env.substrate === 'local' || env.driveId === workspaceDriveId;
+}
+
 /** Check the target a persisted workspace will use, including driveless local bindings. */
 export async function resolveAssistantWorkspaceAccess(
   actor: AccessActor,
@@ -93,17 +101,20 @@ export async function resolveAssistantWorkspaceAccess(
     const { getDriveEnvStore } = await import('./drive-envs-runtime');
     const store = await getDriveEnvStore();
     const env = await store.findById(workspace.envId);
-    if (!env || (await imagoExcludedDriveIds(actor.userId, [env.driveId])).has(env.driveId)) return { ok: false as const };
+    if (!env || !environmentMatchesWorkspaceDrive(env, workspace.driveId) ||
+      (await imagoExcludedDriveIds(actor.userId, [env.driveId])).has(env.driveId)) return { ok: false as const };
     if (env.substrate === 'local') {
       if (!isLocalEnvsEnabled() || !env.visibleToGlobalAssistant) return { ok: false as const };
       const local = await store.findLocalByEnvId(env.id);
-      if (!local || local.ownerId !== actor.userId || local.revokedAt) return { ok: false as const };
+      if (!local || !isLocalMachineOwner(actor.userId, local) || local.revokedAt) return { ok: false as const };
     }
     return { ok: true as const, driveId: env.driveId };
   }
   if (workspace.envId) {
     const env = await resolveAssistantEnvironment(actor, workspace.envId, origin);
-    return env ? { ok: true as const, driveId: env.driveId } : { ok: false as const };
+    return env && environmentMatchesWorkspaceDrive(env, workspace.driveId)
+      ? { ok: true as const, driveId: env.driveId }
+      : { ok: false as const };
   }
   if (workspace.driveId && (await imagoExcludedDriveIds(actor.userId, [workspace.driveId])).has(workspace.driveId)) {
     return { ok: false as const };
