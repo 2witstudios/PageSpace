@@ -6,6 +6,7 @@ import { Icon } from '../../components/icon/icon';
 import { InlineAdd } from '../../components/inline-add/inline-add';
 import { ProgressMeter } from '../../components/progress-meter/progress-meter';
 import { dueDay } from '../task-detail/due-date';
+import { TaskBlockerIndicator } from '../task-detail/task-blocker-indicator';
 import { dueLabel, dueToneOf, priorityFlag } from '../task-meta/task-meta';
 import type { Task, TaskList } from '../task-model/task';
 import {
@@ -67,6 +68,7 @@ export type TreeViewRenderProps = {
   readonly today?: string;
   /** A row's ⋯ menu, for a viewer who may edit. */
   readonly rowMenu?: (task: Task, list: TaskList) => ReactNode;
+  readonly renderFields?: (task: Task, list: TaskList) => ReactNode;
   readonly sorting?: TreeSorting;
 };
 
@@ -131,6 +133,8 @@ const row = (props: TreeViewRenderProps, list: TaskList, task: Task, level: numb
   const open = branch && props.expandedIds.includes(task.id);
   const done = isDone(list, task);
   const editable = props.editable !== false;
+  const canEditTask = task.homeList?.canEdit ?? editable;
+  const fields = editable || canEditTask ? props.renderFields?.(task, list) : undefined;
   const { toggleComplete } = props;
   const draw = (drag: RowDrag | null): ReactNode => (
     <li
@@ -151,7 +155,7 @@ const row = (props: TreeViewRenderProps, list: TaskList, task: Task, level: numb
         <Checkbox
           checked={done}
           label={`Complete ${task.title}`}
-          toggle={toggleComplete === undefined ? undefined : () => toggleComplete(task.id)}
+          toggle={task.homeList?.canEdit === false || toggleComplete === undefined ? undefined : () => toggleComplete(task.id)}
         />
         {props.taskHref === undefined ? (
           <span className={taskTitleClass(done)} data-title="">
@@ -162,14 +166,26 @@ const row = (props: TreeViewRenderProps, list: TaskList, task: Task, level: numb
             {task.title}
           </Link>
         )}
-        {meta(props, task, done)}
-        {editable && props.rowMenu !== undefined ? props.rowMenu(task, list) : null}
+        <TaskBlockerIndicator task={task} />
+        {task.homeList ? <span className="text-xs text-ink-muted" title={`Home list: ${task.homeList.title}`}>Linked</span> : null}
+        {fields === undefined ? meta(props, task, done) : (
+          <>
+            {canEditTask
+              ? task.subTaskCount > 0 && <ProgressMeter done={task.subTaskCompletedCount} total={task.subTaskCount} />
+              : meta(props, task, done)}
+            <div className="ml-auto">{fields}</div>
+          </>
+        )}
+        {fields !== undefined && canEditTask && !open && canNestUnder(level) ? (
+          <InlineAdd label="Add subtask" placeholder="Subtask title" add={(title) => props.addTask(task.pageId, task.id, title)} />
+        ) : null}
+        {canEditTask && task.homeList === undefined && props.rowMenu !== undefined ? props.rowMenu(task, list) : null}
       </div>
       {noticeAt(props, task.id)}
       {open ? (
         <ul className={taskChildrenClass} aria-label={task.title}>
-          {levelRows(props, below, level + 1)}
-          {editable && canNestUnder(level) ? (
+          {levelRows(canEditTask === editable ? props : { ...props, editable: canEditTask }, below, level + 1)}
+          {canEditTask && canNestUnder(level) ? (
             <li>
               <InlineAdd
                 label="Add subtask"
@@ -182,7 +198,7 @@ const row = (props: TreeViewRenderProps, list: TaskList, task: Task, level: numb
       ) : null}
     </li>
   );
-  return props.sorting === undefined || !editable ? draw(null) : props.sorting.row(task, draw);
+  return props.sorting === undefined || !canEditTask || task.homeList !== undefined ? draw(null) : props.sorting.row(task, draw);
 };
 
 /** A level's rows, each `level` deep, inside the level's sorting context when there is one. */

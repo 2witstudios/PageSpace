@@ -26,7 +26,7 @@ export const priorityFlag = ({ priority }: Task): PriorityFlag | null =>
   priority === 'medium' ? null : { level: priority, label: priority === 'high' ? 'High priority' : 'Low priority' };
 
 /** In PageSpace's Blocked status. */
-export const isBlocked = (task: Task): boolean => task.status === 'blocked';
+export const isBlocked = (task: Task): boolean => task.status === 'blocked' || (task.blockers?.some((blocker) => !blocker.complete) ?? false);
 
 /** The viewer's own calendar day, YYYY-MM-DD, for reading due dates against. */
 export const localToday = (now: Date): string => dueDay(now.toISOString());

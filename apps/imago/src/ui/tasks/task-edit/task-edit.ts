@@ -16,6 +16,7 @@ import {
   mapTaskByPage,
   openStatus,
   seedStatus,
+  statusesForTask,
 } from '../task-tree/task-tree';
 import { dueNotBeforeStart } from '../task-detail/due-date';
 
@@ -92,9 +93,10 @@ export const setStatus = (root: TaskList, id: string, slug: string, now: string)
   const found = locate(root, id);
   if (found === undefined) return refuse(root, NOT_FOUND);
   const { task, list } = found;
-  const refusal = invalidStatus(list.statuses, slug) ?? completionRefusal(list.statuses, task, slug);
+  const statuses = statusesForTask(list, task);
+  const refusal = invalidStatus(statuses, slug) ?? completionRefusal(statuses, task, slug);
   if (refusal !== null) return refuse(root, refusal);
-  const completedAt = isDoneStatus(list.statuses, slug) ? now : null;
+  const completedAt = isDoneStatus(statuses, slug) ? now : null;
   const next = mapTask(root, id, (current) => ({ ...current, status: slug, completedAt }));
   return { list: recount(next, found.path.at(-2), 0, stamped({ completedAt }) - stamped(task)) };
 };
@@ -103,7 +105,8 @@ export const setStatus = (root: TaskList, id: string, slug: string, now: string)
 export const toggledStatus = (root: TaskList, id: string): string | undefined => {
   const found = locate(root, id);
   if (found === undefined) return undefined;
-  return isDone(found.list, found.task) ? openStatus(found.list.statuses) : doneStatus(found.list.statuses);
+  const statuses = statusesForTask(found.list, found.task);
+  return isDone(found.list, found.task) ? openStatus(statuses) : doneStatus(statuses);
 };
 
 /** Ticks a task to its list's done status, or back to its open one. */
@@ -202,6 +205,7 @@ export const addTask = (root: TaskList, draft: NewTask): Outcome => {
   if (title === '') return refuse(root, 'Title is required');
 
   const owner = draft.listPageId === root.pageId ? undefined : locateByPage(root, draft.listPageId);
+  if (owner?.homeList?.canEdit === false) return refuse(root, 'You need edit permission in the home list.');
   const found = owner === undefined ? undefined : locate(root, owner.id);
   if (draft.listPageId !== root.pageId && found === undefined) return refuse(root, 'Task list not found');
   if (found !== undefined && !canNestUnder(found.path.length)) {
@@ -209,7 +213,7 @@ export const addTask = (root: TaskList, draft: NewTask): Outcome => {
   }
 
   const holder = found?.list ?? root;
-  const statuses = owner?.subtasks?.statuses ?? holder.statuses;
+  const statuses = owner?.subtasks?.statuses ?? (owner === undefined ? holder.statuses : statusesForTask(holder, owner));
   const siblings = owner === undefined ? root.tasks : (owner.subtasks?.tasks ?? []);
   const status = draft.status ?? seedStatus(statuses);
   const refusal = invalidStatus(statuses, status);
@@ -292,13 +296,14 @@ export const moveTask = (
   toIndex: number,
 ): { readonly list: TaskList; readonly order: ReorderPlan | null } => {
   const found = locate(root, id);
-  if (found === undefined) return { list: root, order: null };
+  if (found === undefined || found.task.homeList !== undefined) return { list: root, order: null };
   const { task, list: holder } = found;
-  const rest = holder.tasks.filter((entry) => entry.id !== id);
+  const rest = holder.tasks.filter((entry) => entry.id !== id && entry.homeList === undefined);
+  const placements = holder.tasks.filter((entry) => entry.homeList !== undefined);
   const at = Math.min(Math.max(0, toIndex), rest.length);
   const tasks = [...rest.slice(0, at), task, ...rest.slice(at)].map((entry, position) => ({ ...entry, position }));
   return {
-    list: mapList(root, holder.pageId, (list) => ({ ...list, tasks })),
+    list: mapList(root, holder.pageId, (list) => ({ ...list, tasks: [...tasks, ...placements] })),
     order: { listPageId: holder.pageId, tasks: tasks.map((entry) => ({ id: entry.id, position: entry.position })) },
   };
 };

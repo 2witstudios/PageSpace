@@ -6,7 +6,8 @@ import { InlineAdd } from '../../components/inline-add/inline-add';
 import { renderProgressMeter } from '../../components/progress-meter/progress-meter.render';
 import { renderSegmentedControl } from '../../components/segmented-control/segmented-control.render';
 import { dueDay } from '../task-detail/due-date';
-import { dueLabel, dueToneOf, isBlocked, priorityFlag } from '../task-meta/task-meta';
+import { TaskBlockerIndicator } from '../task-detail/task-blocker-indicator';
+import { dueLabel, dueToneOf, priorityFlag } from '../task-meta/task-meta';
 import type { Task, TaskStatus } from '../task-model/task';
 import { taskCaretClass, taskNoticeClass, taskTitleClass, taskToggleClass } from '../task-row/task-row-class';
 import { laneModes, wipTone, type DropPlace, type LaneMode } from './board';
@@ -585,25 +586,17 @@ export type BoardCardRenderProps = {
   readonly adding: ReactNode;
   /** Why the card's last move was refused. */
   readonly notice: string | null;
+  readonly fields?: ReactNode;
+  readonly addSubtask?: () => void;
 };
 
-/** Blocked and a raised or lowered priority: what needs attention before the date. */
-const flags = (task: Task): ReactNode => {
+const priorityBadge = (task: Task): ReactNode => {
   const priority = priorityFlag(task);
-  return (
-    <>
-      {isBlocked(task) ? (
-        <span data-blocked="" className={boardBlockedClass}>
-          Blocked
-        </span>
-      ) : null}
-      {priority === null ? null : (
-        <span data-priority="" className={boardPriorityClass(priority.level)} title={priority.label}>
-          {renderIcon({ name: 'flag', size: 12 })}
-          <span className="sr-only">{priority.label}</span>
-        </span>
-      )}
-    </>
+  return priority === null ? null : (
+    <span data-priority="" className={boardPriorityClass(priority.level)} title={priority.label}>
+      {renderIcon({ name: 'flag', size: 12 })}
+      <span className="sr-only">{priority.label}</span>
+    </span>
   );
 };
 
@@ -648,11 +641,13 @@ export function renderBoardCard({
   insert,
   adding,
   notice,
+  fields,
+  addSubtask,
 }: BoardCardRenderProps): ReactNode {
   return (
-    <li ref={drag?.ref} style={drag?.style} data-task={task.id}>
+    <li ref={drag?.ref} style={drag?.style} data-task={task.id} className={task.homeList ? 'w-board-column flex-none' : undefined}>
       {insert === 'before' ? insertLine : null}
-      <article aria-label={task.title} className={boardCardClass({ dragging: drag?.dragging === true, done })}>
+      <article aria-label={task.title} className={`group/row ${boardCardClass({ dragging: drag?.dragging === true, done })}`}>
         <div className={boardCardRowClass}>
           {drag === null ? null : (
             <button type="button" data-drag={task.id} className={boardHandleClass} {...drag.handle} aria-label={`Drag ${task.title}`}>
@@ -673,19 +668,35 @@ export function renderBoardCard({
           {cardMenu === null ? null : renderCardMenu(cardMenu)}
         </div>
         <div className={boardCardMetaClass}>
-          {flags(task)}
+          {task.homeList ? (
+            <span className="text-xs text-ink-muted" title={`Home list: ${task.homeList.title}`}>
+              {task.homeList.title}{fields === undefined ? ` · ${task.homeList.statuses.find((entry) => entry.slug === task.status)?.name ?? task.status}` : ''}
+            </span>
+          ) : null}
+          <TaskBlockerIndicator task={task} className={boardBlockedClass} />
+          {fields === undefined || task.homeList?.canEdit === false ? priorityBadge(task) : null}
           {task.subTaskCount > 0
             ? renderProgressMeter({ done: task.subTaskCompletedCount, total: task.subTaskCount })
             : null}
-          {due(task, today, done)}
-          <span className={boardAssigneesClass}>
-            {renderAvatarGroup({
-              names: task.assignees.map(assigneeLabel),
-              agents: task.assignees.filter((entry) => entry.type === 'agent').map((entry) => entry.name),
-              label: 'Assigned to',
-            })}
-          </span>
+          {fields === undefined || task.homeList?.canEdit === false ? (
+            <>
+              {due(task, today, done)}
+              <span className={boardAssigneesClass}>
+                {renderAvatarGroup({
+                  names: task.assignees.map(assigneeLabel),
+                  agents: task.assignees.filter((entry) => entry.type === 'agent').map((entry) => entry.name),
+                  label: 'Assigned to',
+                })}
+              </span>
+            </>
+          ) : null}
         </div>
+        {fields}
+        {addSubtask ? (
+          <button type="button" className="self-start rounded-md px-2 py-1 text-xs text-ink-muted hover:bg-surface-overlay" onClick={addSubtask}>
+            + Subtask
+          </button>
+        ) : null}
         {subtasks?.open === true ? <div className={boardSubtasksClass}>{subtasks.list}</div> : null}
         {adding === null ? null : <div className={boardSubtasksClass}>{adding}</div>}
       </article>

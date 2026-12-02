@@ -10,6 +10,7 @@
 import { EditorContent, useEditor } from '@tiptap/react';
 import { collabExtensions } from '@pagespace/editor/collab-schema';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useSWRConfig } from 'swr';
 import { useApiClient } from '@/api/swr-provider';
 import { savePageContent } from '../task-api/task-api';
 import { usePageContent, usePageEditable } from '../use-tasks/use-tasks';
@@ -21,16 +22,20 @@ type DescriptionEditorProps = { readonly pageId: string; readonly initial: strin
 /** The editor, made once per task with the content it opened with. */
 function DescriptionEditor({ pageId, initial }: DescriptionEditorProps): ReactNode {
   const client = useApiClient();
+  const { mutate } = useSWRConfig();
   // It saves as it is typed: editable only on a definite yes.
   const editable = usePageEditable(pageId) === true;
   const [refusal, setRefusal] = useState<string | null>(null);
   const saver = useMemo(
     () =>
       createContentSaver({
-        send: (html) => savePageContent(client, pageId, html),
+        send: async (html) => {
+          await savePageContent(client, pageId, html);
+          await mutate(['imago:page-content', pageId], html, { revalidate: false });
+        },
         onResult: (result) => setRefusal(result.ok ? null : result.refusal),
       }),
-    [client, pageId],
+    [client, mutate, pageId],
   );
   // Leaving the task saves what was typed since the last pause.
   useEffect(

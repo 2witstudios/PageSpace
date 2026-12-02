@@ -240,9 +240,9 @@ const createActions = (
     (taskId: string, plan: (tree: TaskList, at: TaskAddress, found: TaskLocation) => Plan) =>
     (tree: TaskList): Plan => {
       const found = locate(tree, taskId);
-      return found === undefined
-        ? { refusal: NOT_FOUND }
-        : plan(tree, { listPageId: found.list.pageId, taskId }, found);
+      if (found === undefined) return { refusal: NOT_FOUND };
+      if (found.task.homeList?.canEdit === false) return { refusal: 'You need edit permission in the home list.' };
+      return plan(tree, { listPageId: found.task.homeList?.pageId ?? found.list.pageId, taskId }, found);
     };
 
   const outcome = (
@@ -293,7 +293,9 @@ const createActions = (
     toggleAssignee: (taskId, assignee) =>
       run(assignees(taskId, (current) => toggledAssignees(current, assignee))),
     remove: (taskId) =>
-      run(onTask(taskId, (tree, at) => ({ list: removeTask(tree, taskId), send: () => deleteTask(client, at) }))),
+      run(onTask(taskId, (tree, at, { task }) => task.homeList === undefined
+        ? { list: removeTask(tree, taskId), send: () => deleteTask(client, at) }
+        : { refusal: 'Remove the placement from Task links.' })),
     move: (taskId, toIndex) => run(reorder(taskId, toIndex)),
     moveTo: (taskId, move) => {
       const tree = current();

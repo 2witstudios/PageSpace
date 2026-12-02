@@ -1,0 +1,2 @@
+- **Edit tasks directly in Imago.** Change status, assignees, titles, descriptions, due dates, and priorities from the Tree and Board views. Add a first subtask or edit existing subtasks in place.
+- **Use the same task in multiple lists.** Linked tasks share their details and subtasks, and use the status options from their home list. Cross-list prerequisites show a blocker that clears when the prerequisite is complete.
