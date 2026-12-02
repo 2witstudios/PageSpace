@@ -32,6 +32,10 @@
   /* A docked column's resize seam sits over the panes it straddles but
      under the scrims and sheets. */
   --z-index-resize: 5;
+  /* The center floats above the well but under resize handles. The lip
+     paints over the entire isolated stage, including its overlay sheets. */
+  --z-index-center-sheet: 2;
+  --z-index-guardrail-lip: 40;
 
   /* v3 frame (IMC-1.2; SPEC v3 "Column widths", v3.3 tab bar): the spine is
      72px, the open-pages tab bar 40px over 48px column heads, a page's tool
@@ -48,6 +52,10 @@
   --spacing-tab-min: 76px;
   --spacing-tab-max: 180px;
   --radius-stage: 22px;
+  /* Use a uniform 10px gutter so the sheet's 12px radius nests in the
+     stage's 22px corner when the left pane is closed. */
+  --spacing-sheet-gutter: 10px;
+  --radius-floating-sheet: 12px;
 
   /* Panes — the stages' column widths: 260 beside an open page, 300 on a
      stage-2 index, Imago 360 (SPEC v3). */
@@ -147,6 +155,31 @@
 /* Transparency is decoration: when the viewer asks for less of it, the glass
    falls back to a solid surface. */
 @custom-variant reduced-transparency (@media (prefers-reduced-transparency: reduce));
+
+@utility stage-guardrail-lip {
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-top-left-radius: inherit;
+    pointer-events: none;
+    z-index: var(--z-index-guardrail-lip);
+    box-shadow:
+      inset 7px 6px 14px -7px var(--guardrail-shadow-far),
+      inset 2px 2px 5px -2px var(--guardrail-shadow-near);
+  }
+}
+
+@utility floating-sheet {
+  box-shadow:
+    0 0 0 1px var(--sheet-edge),
+    inset 0 1px 0 var(--sheet-rim),
+    0 2px 6px -1px var(--sheet-shadow-near),
+    0 10px 26px -6px var(--sheet-shadow-mid),
+    0 22px 48px -12px var(--sheet-shadow-far),
+    -10px 0 22px -10px var(--sheet-shadow-mid),
+    10px 0 22px -10px var(--sheet-shadow-mid);
+}
 
 /* Tailwind's backdrop utilities do not emit the -webkit- pair that older
    WebKit (a Capacitor target) still needs, so each glass owns both. The

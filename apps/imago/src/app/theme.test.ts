@@ -279,6 +279,48 @@ describe('imago Tailwind theme (token lock)', () => {
 });
 
 describe('imago design tokens', () => {
+  test('shell elevation utilities', async () => {
+    const css = await compile([
+      'stage-guardrail-lip', 'floating-sheet', 'bg-shell-well', 'bg-center-sheet',
+      'rounded-floating-sheet', 'p-sheet-gutter', 'z-center-sheet', 'shadow-sheet',
+    ]);
+    const lip = declsOf(css, '&::after');
+    assert({
+      given: 'the guardrail, center sheet, and overlay utilities compiled by Tailwind',
+      should: 'cast the two elevation shadows, leave the stage lip transparent to input, and preserve overlay elevation',
+      actual: {
+        surfaces: ['shell-well', 'center-sheet'].map((name) => declsOf(css, `.bg-${name}`)['background-color']),
+        radius: declsOf(css, '.rounded-floating-sheet')['border-radius'],
+        padding: declsOf(css, '.p-sheet-gutter').padding,
+        sheetLayer: declsOf(css, '.z-center-sheet')['z-index'],
+        lipLayer: lip['z-index'],
+        lipInput: lip['pointer-events'],
+        lipShadow: lip['box-shadow']?.replace(/\s+/g, ' '),
+        floatingShadow: declsOf(css, '.floating-sheet')['box-shadow']?.replace(/\s+/g, ' '),
+        overlayShadow: imagoTokens.get('--shadow-sheet'),
+      },
+      expected: {
+        surfaces: ['var(--shell-well)', 'var(--center-sheet)'],
+        radius: 'var(--radius-floating-sheet)',
+        padding: 'var(--spacing-sheet-gutter)',
+        sheetLayer: 'var(--z-index-center-sheet)',
+        lipLayer: 'var(--z-index-guardrail-lip)',
+        lipInput: 'none',
+        lipShadow: 'inset 7px 6px 14px -7px var(--guardrail-shadow-far), inset 2px 2px 5px -2px var(--guardrail-shadow-near)',
+        floatingShadow: [
+          '0 0 0 1px var(--sheet-edge)',
+          'inset 0 1px 0 var(--sheet-rim)',
+          '0 2px 6px -1px var(--sheet-shadow-near)',
+          '0 10px 26px -6px var(--sheet-shadow-mid)',
+          '0 22px 48px -12px var(--sheet-shadow-far)',
+          '-10px 0 22px -10px var(--sheet-shadow-mid)',
+          '10px 0 22px -10px var(--sheet-shadow-mid)',
+        ].join(', '),
+        overlayShadow: '-8px 0 32px rgb(0 0 0 / 0.18)',
+      },
+    });
+  });
+
   const root = (() => {
     const decls: Record<string, string> = {};
     postcss
