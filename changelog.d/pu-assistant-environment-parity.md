@@ -1,0 +1,2 @@
+- **Shared assistant environments.** Imago and the Classic Global Assistant share Home, assistant preferences and drive access choices. Commands default to the current session machine. Both assistants can use eligible alternate environments and ask the owner to approve operations on local machines.
+- **Sandbox failure guidance.** Sandbox errors distinguish operations that could not start from operations that might have run, so you can check the selected machine before repeating a command.

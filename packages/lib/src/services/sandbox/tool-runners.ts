@@ -25,7 +25,6 @@
  */
 
 import { envInt, type EnvSource } from '../../billing/env-parse';
-import { loggableMessage, redactQueryParams } from '../../logging/error-cause';
 import type { SubscriptionTier } from '../subscription-utils';
 import type { SessionEnvironment } from './environment-directory';
 import {
@@ -51,6 +50,7 @@ import type { ExecutableSandbox, SandboxRunResult } from './sandbox-client/types
 import { LocalEnvUnsupportedError } from './sandbox-host';
 import { LocalEnvGrantDeniedError, LocalEnvServerDeniedError } from './sandbox-client/local-env-sandbox-host';
 import type { ExecDenyReason } from '../../env-bridge/decide-execution';
+import { isPreOpenWakeError, SandboxCommandTimeoutError, SandboxOutputLimitError } from './sandbox-client/sprites';
 import { findSentinel } from './sandbox-client/stdout-sentinel';
 import type { CodeExecutionAuditInput, CodeExecutionAnomaly } from './audit';
 import type { UsageTrackingOutcome } from '../../monitoring/ai-monitoring';
@@ -133,22 +133,16 @@ export interface SandboxActorContext {
    */
   turnId?: string;
   /**
-   * WHERE this call runs, resolved by the server from the mandatory
-   * `environmentId` (leaf C). Optional on the TYPE only because the chat-context
-   * resolver builds the actor half before any target is known; the tool factory
-   * always sets it before a runner sees the context, and `acquireSandbox` fails
-   * CLOSED when it is absent rather than falling back to the conversation's own
-   * sandbox — omission must never be a silent default, at any layer.
+   * The resolved target. The tool factory sets it before calling a runner.
    */
   environment?: SandboxEnvironmentTarget;
   /**
-   * WHICH KIND of conversation this call came from — `'global'` only for the
-   * dashboard assistant. Fails CLOSED: absent reads as `'page'`, because the
-   * only thing it gates is reaching a PERSISTENT environment, and a surface
-   * that did not say what it is has not established that it is the one agent
-   * the owner switched their machine on for.
+   * Persistent-environment reach. Web sets `'global'` only for an authenticated
+   * owner of a persisted Classic or built-in Imago conversation.
    */
   conversationKind?: 'global' | 'page';
+  /** The persisted binding, even if a descriptive environment lookup fails. */
+  boundEnvironmentId?: string;
   /**
    * The persistent environment this conversation's SESSION is bound to, if
    * any — what the conversation's own address actually runs on. Read once by
@@ -291,6 +285,7 @@ export interface SandboxCheckpointDeps {
 /** `acquireSandbox`'s request: everything the session-anchored acquire implementation needs to ensure the caller's agent-session sandbox. */
 export interface AcquireSandboxRequest {
   tenantId: string;
+  conversationKind?: SandboxActorContext['conversationKind'];
   /** Absent for global (non-drive) contexts. */
   driveId?: string;
   userId: string;
@@ -437,34 +432,14 @@ function safeLogError(
   try { logger?.error(...args); } catch { /* Logging must not alter tool control flow. */ }
 }
 
-const UNPRINTABLE_CAUSE = '[unprintable cause]';
+const safeAcquisitionCauses = new Set([
+  'missing_environment', 'missing_conversation_id', 'spawn_failed', 'session_limit_reached',
+  'no_session', 'sandbox_vanished', 'persist_failed', 'local_refused', 'denied', 'provider_retryable',
+  'not_connected', 'revoked', 'conflict', 'rate_limited', 'unavailable', 'claim_failed',
+]);
 
-/**
- * An acquisition `cause` as a log-safe string: never the raw object, which may
- * not serialize. A cause can be a raw DB error message (`persist_failed`), so
- * a failed query's bound params are redacted the way the logger redacts them
- * on an Error. Never throws: a cause that defeats both `JSON.stringify` and
- * `String()` (a cyclic null-prototype object) logs a placeholder, so logging
- * cannot turn a denial into a rejection.
- */
 function describeCause(cause: unknown): string {
-  try {
-    if (typeof cause === 'string') return redactQueryParams(cause);
-    if (cause instanceof Error) return loggableMessage(cause);
-    return redactQueryParams(JSON.stringify(cause) ?? String(cause));
-  } catch {
-    try {
-      return redactQueryParams(String(cause));
-    } catch {
-      return UNPRINTABLE_CAUSE;
-    }
-  }
-}
-
-function asError(value: unknown): Error | undefined {
-  if (value instanceof Error) return value;
-  if (value === undefined || value === null) return undefined;
-  return new Error(String(value));
+  return typeof cause === 'string' && safeAcquisitionCauses.has(cause) ? cause : 'unclassified';
 }
 
 export function safeLogWarn(
@@ -496,6 +471,7 @@ const AUTHZ_DENY_REASONS = new Set([
  * facts the runner already holds; see `SandboxRunDeps.reconnect`.
  */
 export interface SandboxReconnectPrincipal {
+  assistant?: true;
   userId: string;
   workspaceId: string;
   conversationId: string;
@@ -543,6 +519,10 @@ export type SandboxToolDenialReason =
   | 'edit_not_unique'
   | 'no_session'
   | 'provision_failed'
+  | 'connection_before_start'
+  | 'execution_uncertain'
+  | 'execution_timeout'
+  | 'output_limit'
   | 'execution_failed'
   | 'not_found'
   /**
@@ -630,7 +610,7 @@ export function nameEnvironmentOnResult<T extends object>(
 }
 
 /** A failure that carries the daemon's challenge id (only `local_approval_required` does). */
-export type SandboxToolFailure = { success: false; error: string; reason: SandboxToolDenialReason; challengeId?: string };
+export type SandboxToolFailure = { success: false; error: string; reason: SandboxToolDenialReason; challengeId?: string; envId?: string };
 
 export type BashToolResult =
   | { success: true; stdout: string; stderr: string; exitCode: number; truncated: boolean }
@@ -727,7 +707,11 @@ export const DENIAL_MESSAGES: Record<SandboxToolDenialReason, string> = {
     + 'so read the rest before assuming replaceAll is safe: it would rewrite every occurrence, including ones you have not seen.',
   no_session:
     'This conversation has no session (workspace), so there is no sandbox to run in — it predates sessions. Start a new conversation to get one.',
-  provision_failed: 'Could not provision a sandbox for this run.',
+  provision_failed: 'The selected environment could not start. Check its status and retry on the same machine when it is available.',
+  connection_before_start: 'The connection failed before the operation started. Check whether the selected environment is online before retrying.',
+  execution_uncertain: 'The operation did not return a result and may have run. Check the selected environment before deciding whether to repeat it.',
+  execution_timeout: 'The operation exceeded its time limit and may have made changes. Check the selected environment before retrying.',
+  output_limit: 'The operation exceeded the output limit and may have made changes. Check the selected environment before running another command.',
   execution_failed: 'Command execution failed or timed out.',
   not_found: 'File not found.',
   checkpoint_unsupported:
@@ -744,7 +728,7 @@ export const DENIAL_MESSAGES: Record<SandboxToolDenialReason, string> = {
     + '(or the environment is revoked or paused). Retrying will not help — the machine\'s owner enables it on the environment\'s settings page.',
   local_approval_required:
     'This request needs the machine owner\'s approval in the chat before it runs. The machine has frozen the exact request under a challenge. '
-    + 'Call request_env_approval with this challengeId and STOP; when the owner answers, the outcome (and the command\'s output, if it ran) is returned as that tool\'s result. '
+    + 'Call request_env_approval with this challengeId and envId and STOP; when the owner answers, the outcome (and the command\'s output, if it ran) is returned as that tool\'s result. '
     + 'Do not retry the command and do not rephrase it — the owner approves exactly what was frozen.',
   local_machine_denied:
     "The person's own computer refused this request under its policy file (~/.pagespace/env-policy.json on that machine). "
@@ -857,7 +841,7 @@ function localFailureFor(error: unknown): SandboxToolFailure {
   if (error instanceof LocalEnvGrantDeniedError) {
     const challengeId = pendingChallengeIdOf(error.reason);
     if (challengeId !== null) {
-      return { success: false, reason: 'local_approval_required', error: `${DENIAL_MESSAGES.local_approval_required} challengeId: ${challengeId}`, challengeId };
+      return { success: false, reason: 'local_approval_required', error: `${DENIAL_MESSAGES.local_approval_required} challengeId: ${challengeId}`, challengeId, envId: error.envId };
     }
     // The daemon re-checks the server's allow-set too; that refusal is fixed on the settings page, same as the server's own.
     if (error.reason === 'server_denied') return fail('local_server_denied');
@@ -865,12 +849,36 @@ function localFailureFor(error: unknown): SandboxToolFailure {
     if (message !== null) return { success: false, reason: 'local_machine_denied', error: message };
     return { success: false, reason: 'execution_failed', error: `${DENIAL_MESSAGES.execution_failed} The computer reported: ${error.reason}` };
   }
-  return fail('execution_failed');
+  if (error instanceof SandboxCommandTimeoutError) return fail('execution_timeout');
+  if (error instanceof SandboxOutputLimitError) return fail('output_limit');
+  if (isPreOpenWakeError(error)) return fail('connection_before_start');
+  return fail('execution_uncertain');
+}
+
+function reportOperationFailure(
+  error: unknown,
+  ctx: SandboxActorContext,
+  deps: SandboxRunDeps,
+  session: { sandbox: ExecutableSandbox; workspaceId: string },
+): SandboxToolFailure {
+  const failure = localFailureFor(error);
+  if (failure.reason !== 'local_approval_required') {
+    safeLogWarn(deps.logger, 'Sandbox operation failed', {
+      reason: failure.reason,
+      conversationId: ctx.conversationId,
+      turnId: ctx.turnId,
+      environmentId: ctx.environment?.id,
+      workspaceId: session.workspaceId,
+      sandboxId: session.sandbox.sandboxId,
+    });
+  }
+  return failure;
 }
 
 function acquireRequest(ctx: SandboxActorContext): AcquireSandboxRequest {
   return {
     tenantId: ctx.tenantId,
+    ...(ctx.conversationKind === 'global' && { conversationKind: ctx.conversationKind }),
     driveId: ctx.driveId,
     userId: ctx.userId,
     requestOrigin: ctx.requestOrigin,
@@ -1072,6 +1080,7 @@ export async function openSession(
   | { ok: false; reason: SandboxToolDenialReason }
 > {
   if (!deps.quota.acquireSlot({ userId: ctx.userId, tier: ctx.tier })) {
+    safeLogWarn(deps.logger, 'Sandbox access denied', { reason: 'concurrency_limit', conversationId: ctx.conversationId, turnId: ctx.turnId });
     return { ok: false, reason: 'concurrency_limit' };
   }
 
@@ -1088,6 +1097,8 @@ export async function openSession(
         userId: ctx.userId,
         driveId: ctx.driveId,
         conversationId: ctx.conversationId,
+        turnId: ctx.turnId,
+        environmentId: ctx.environment?.id,
         requestOrigin: ctx.requestOrigin,
       };
       if (AUTHZ_DENY_REASONS.has(acquired.reason)) {
@@ -1098,6 +1109,7 @@ export async function openSession(
       return { ok: false, reason: reasonFromAcquire(acquired) };
     }
     const sandbox = await deps.reconnect(acquired.sandboxId, {
+      ...(ctx.conversationKind === 'global' && { assistant: true }),
       userId: ctx.userId,
       workspaceId: acquired.workspaceId,
       conversationId: ctx.conversationId,
@@ -1110,7 +1122,7 @@ export async function openSession(
         driveId: ctx.driveId,
         conversationId: ctx.conversationId,
       });
-      return { ok: false, reason: 'provision_failed' };
+      return { ok: false, reason: 'connection_before_start' };
     }
     return {
       ok: true,
@@ -1140,20 +1152,15 @@ export async function openSession(
       },
       pageId: acquired.pageId,
     };
-  } catch (error) {
-    safeLogError(
-      deps.logger,
-      'Sandbox session open failed',
-      error instanceof Error ? error : new Error(String(error)),
-      {
-        userId: ctx.userId,
-        driveId: ctx.driveId,
-        conversationId: ctx.conversationId,
-        requestOrigin: ctx.requestOrigin,
-      },
-    );
+  } catch {
+    safeLogError(deps.logger, 'Sandbox session open failed', {
+      reason: 'connection_before_start',
+      conversationId: ctx.conversationId,
+      turnId: ctx.turnId,
+      environmentId: ctx.environment?.id,
+    });
     deps.quota.releaseSlot({ userId: ctx.userId });
-    return { ok: false, reason: 'error' };
+    return { ok: false, reason: 'connection_before_start' };
   }
 }
 
@@ -1357,17 +1364,6 @@ export async function runBashInSandbox({
       });
     } catch (error) {
       const durationMs = deps.now().getTime() - startedAt.getTime();
-      safeLogError(
-        deps.logger,
-        'Sandbox command execution threw',
-        error instanceof Error ? error : new Error(String(error)),
-        {
-          userId: ctx.userId,
-          driveId: ctx.driveId,
-          conversationId: ctx.conversationId,
-          durationMs,
-        },
-      );
       await safeAudit(deps, ctx, {
         code: command,
         exitCode: null,
@@ -1377,7 +1373,7 @@ export async function runBashInSandbox({
       // The server refused to SIGN (GA wave 1): typed all the way to the
       // agent, because "PageSpace's policy for this machine excludes this"
       // and "the command died" have different owners and different fixes.
-      return localFailureFor(error);
+      return reportOperationFailure(error, ctx, deps, session);
     }
 
     const durationMs = deps.now().getTime() - startedAt.getTime();
@@ -1472,7 +1468,7 @@ export async function writeSandboxFile({
         durationMs,
         anomaly: 'nonzero_exit',
       });
-      return localFailureFor(error);
+      return reportOperationFailure(error, ctx, deps, session);
     }
     const durationMs = deps.now().getTime() - startedAt.getTime();
     await safeAudit(deps, ctx, {
@@ -1640,7 +1636,7 @@ export async function readSandboxFile({
         durationMs,
         anomaly: 'nonzero_exit',
       });
-      return localFailureFor(error);
+      return reportOperationFailure(error, ctx, deps, session);
     }
     const durationMs = deps.now().getTime() - startedAt.getTime();
     if (buffer === null) {
@@ -1765,7 +1761,7 @@ export async function readSandboxFileForCopy({
           durationMs,
           anomaly: 'nonzero_exit',
         });
-        return localFailureFor(error);
+        return reportOperationFailure(error, ctx, deps, session);
       }
       const durationMs = deps.now().getTime() - startedAt.getTime();
       if (buffer === null) {
@@ -2376,7 +2372,7 @@ export async function editSandboxFile({
     } catch (error) {
       const durationMs = deps.now().getTime() - startedAt.getTime();
       await safeAudit(deps, ctx, { code: `editFile ${path}`, exitCode: null, durationMs, anomaly: 'nonzero_exit' });
-      return localFailureFor(error);
+      return reportOperationFailure(error, ctx, deps, session);
     }
     if (buffer === null) {
       const durationMs = deps.now().getTime() - startedAt.getTime();
@@ -2399,7 +2395,7 @@ export async function editSandboxFile({
     } catch (error) {
       const durationMs = deps.now().getTime() - startedAt.getTime();
       await safeAudit(deps, ctx, { code: `editFile ${path}`, exitCode: null, durationMs, anomaly: 'nonzero_exit' });
-      return localFailureFor(error);
+      return reportOperationFailure(error, ctx, deps, session);
     }
     const durationMs = deps.now().getTime() - startedAt.getTime();
     await safeAudit(deps, ctx, {

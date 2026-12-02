@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
+import { AssistantPreferences } from '@/ui/settings/assistant-preferences/assistant-preferences';
+import { useAssistantSettingsStore } from '@/retained/stores/useAssistantSettingsStore';
 import { ImagoOrb } from '@/ui/metal/imago-orb/imago-orb';
 import { fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
 import { AI_PROVIDERS } from '@/retained/lib/ai/core/ai-providers-config';
@@ -76,6 +78,8 @@ export default function AiSettingsPage() {
         )}
       </div>
 
+      <AssistantPreferences />
+
       {data && (
         <SettingsSection title="Defaults" description="Used when a chat or agent doesn’t pick its own model.">
           <SettingsGroup label="Defaults">
@@ -85,9 +89,10 @@ export default function AiSettingsPage() {
               currentModel={data.currentModel}
               tier={data.userSubscriptionTier}
               isAdmin={data.isAdmin === true}
-              onSaved={(provider, model) =>
-                setData((previous) => (previous ? { ...previous, currentProvider: provider, currentModel: model } : previous))
-              }
+              onSaved={(provider, model) => {
+                useAssistantSettingsStore.getState().setProviderSettings(provider, model);
+                setData((previous) => (previous ? { ...previous, currentProvider: provider, currentModel: model } : previous));
+              }}
             />
             <ImageGenerationSetting />
           </SettingsGroup>

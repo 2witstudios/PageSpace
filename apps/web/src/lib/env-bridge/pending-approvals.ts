@@ -30,6 +30,8 @@ export interface PendingEnvApproval {
   readonly frame: UnsignedGrantFrame;
   /** The principal the request was made for; the click re-issues under the same one. */
   readonly principal: GrantPrincipal;
+  /** The runner verified a persisted assistant identity for this request. */
+  readonly assistant?: true;
   /** The grant's exp — the machine's own TTL for the frozen request. */
   readonly expiresAt: number;
   /** The frozen request as the MACHINE signed it — what the card renders. */

@@ -16,7 +16,7 @@
  * (scripts/test-with-db.sh, port 5433). FAILS LOUDLY when no DB is reachable;
  * local runs without Docker opt out explicitly with ALLOW_SKIP_DB_TESTS=1.
  */
-import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest';
 import { createId } from '@paralleldrive/cuid2';
 import { db } from '@pagespace/db/db';
 import { and, eq, isNotNull } from '@pagespace/db/operators';
@@ -28,6 +28,11 @@ import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
 import { resolveOrCreateConversation } from '@/lib/repositories/resolve-or-create-conversation';
+import { users } from '@pagespace/db/schema/auth';
+import { userBuiltinAgents } from '@pagespace/db/schema/user-builtin-agents';
+import { storeImagoDriveChoice } from '@pagespace/lib/agents/imago-reach';
+import { resolveSandboxToolEligibilityForConversation } from '@/lib/ai/core/sandbox-tool-eligibility';
+import { productionListReachableEnvironments, productionResolveEnvironmentTarget, resolveSandboxActorContext } from '@/lib/ai/tools/sandbox-tools-runtime';
 import { conversations } from '@pagespace/db/schema/conversations';
 import {
   claimConversationInSession,
@@ -40,7 +45,7 @@ import {
 } from '../agent-workspaces-runtime';
 import { resolveCallerSessionForWorker } from '@/lib/ai/tools/session-tools-runtime';
 
-/** When set, the Home env is refused as an org policy would refuse it — the fail-open path. */
+/** When set, automatic Home placement receives an organization policy refusal. */
 const homeRefusal = vi.hoisted(() => ({ refuse: false }));
 
 vi.mock('@/lib/drive-envs/drive-envs-runtime', async (importOriginal) => {
@@ -98,6 +103,56 @@ describe('auto-created sessions bind to an env (single-sandbox model)', { timeou
   beforeEach(() => {
     homeRefusal.refuse = false;
   });
+  afterEach(() => vi.unstubAllEnvs());
+
+  it.each(['classic', 'imago'] as const)('checks the live target and preserves Home for %s', async (surface) => {
+    if (!dbAvailable) return;
+    vi.stubEnv('CODE_EXECUTION_ENABLED', 'true');
+    vi.stubEnv('LOCAL_ENVS_ENABLED', 'true');
+    const owner = await factories.createUser({ subscriptionTier: 'pro' });
+    const payer = await factories.createUser({ subscriptionTier: 'pro' });
+    const actor = credentialActor(owner.id, null);
+    const home = await ensureHomeEnvForOwner(owner.id);
+    if (!home.ok) throw new Error('expected Home');
+    const [pointer] = await db.select().from(userBuiltinAgents).where(and(eq(userBuiltinAgents.userId, owner.id), eq(userBuiltinAgents.key, 'imago')));
+    const conversationId = surface === 'classic' ? await globalConversation(owner.id) : await pageConversation(owner.id, pointer.pageId);
+    const chatSource = surface === 'classic' ? { type: 'global' as const } : { type: 'page' as const, agentPageId: pointer.pageId };
+    const call = { userId: owner.id, accessActor: actor, conversationId, chatSource };
+    const assistantSurface = surface === 'classic' ? 'global' : { imagoHomeDriveId: home.homeDriveId };
+    expect(await resolveSandboxToolEligibilityForConversation(conversationId, assistantSurface, actor)).toBe(true);
+    const worker = await resolveCallerSessionForWorker(conversationId, actor);
+    expect(worker).toMatchObject({ ok: true, session: { envId: home.envId } });
+
+    const drive = await factories.createDrive(payer.id);
+    const [local] = await db.insert(driveEnvs).values({
+      driveId: drive.id, createdBy: payer.id, costOwnerId: payer.id, name: 'Local', substrate: 'local', visibleToGlobalAssistant: true,
+    }).returning();
+    await db.insert(driveEnvLocal).values({
+      envId: local.id, ownerId: owner.id, label: 'Local machine', enrollmentId: `enr_${local.id}`,
+      machinePublicKey: 'test-public-key', machineKeyFingerprint: 'test-key-print', serverKeyId: 'test-key',
+    });
+    const ctx = await resolveSandboxActorContext(call);
+    if ('error' in ctx) throw new Error(ctx.error);
+    expect(ctx.conversationKind).toBe('global');
+    const resolve = (environmentId: string) => productionResolveEnvironmentTarget({ ctx, actor, environmentId });
+    expect(await productionListReachableEnvironments(ctx, actor)).toEqual(expect.arrayContaining([expect.objectContaining({ id: local.id })]));
+    expect(await resolve(local.id)).toMatchObject({ ok: true, target: { id: local.id, substrate: 'local' }, payer: { ownerId: payer.id, tier: 'pro' } });
+    expect(await resolve(conversationId)).toMatchObject({ ok: true, target: { kind: 'conversation', label: 'Home' } });
+    expect((await findSessionForConversation(conversationId))?.envId).toBe(home.envId);
+
+    await storeImagoDriveChoice(db, owner.id, drive.id, false);
+    expect(await resolve(local.id)).toMatchObject({ ok: false });
+    expect(await productionListReachableEnvironments(ctx, actor)).not.toEqual(expect.arrayContaining([expect.objectContaining({ id: local.id })]));
+    await storeImagoDriveChoice(db, owner.id, drive.id, true);
+    await db.update(driveEnvs).set({ visibleToGlobalAssistant: false }).where(eq(driveEnvs.id, local.id));
+    expect(await resolve(local.id)).toMatchObject({ ok: false });
+    expect(await resolve(conversationId)).toMatchObject({ ok: true });
+
+    await db.update(users).set({ subscriptionTier: 'free' }).where(eq(users.id, owner.id));
+    expect(await resolve(conversationId)).toMatchObject({ ok: false });
+    expect((await findSessionForConversation(conversationId))?.envId).toBe(home.envId);
+  });
+
 
   it('given a Global Assistant conversation, should bind its session to the owner\'s Home env in the Home drive, keeping its label', async () => {
     if (!dbAvailable) return;
@@ -280,15 +335,14 @@ describe('auto-created sessions bind to an env (single-sandbox model)', { timeou
     expect(ensured.session).toMatchObject({ driveId: drive.id, envId: null });
   });
 
-  it('given Home is refused (org policy), should fall back to the ephemeral global session it minted before', async () => {
+  it('keeps a conversation unbound when its automatic Home placement is refused', async () => {
     if (!dbAvailable) return;
     homeRefusal.refuse = true;
     const owner = await factories.createUser();
 
-    const ensured = await ensureGlobalSandboxSession(await globalConversation(owner.id), credentialActor(owner.id, null));
-
-    if (!ensured.ok) throw new Error(`ensure failed: ${ensured.reason}`);
-    expect(ensured.session).toMatchObject({ driveId: await homeDriveIdOf(owner.id), envId: null, name: 'Global Assistant' });
+    const conversationId = await globalConversation(owner.id);
+    expect(await ensureGlobalSandboxSession(conversationId, credentialActor(owner.id, null))).toEqual({ ok: false, reason: 'spawn_failed' });
+    expect(await findSessionForConversation(conversationId)).toBeNull();
   });
 
   it('given "End all" on a pre-Home ephemeral session, should release its global threads so their next tool call lands in Home — while a team agent\'s thread stays bound', async () => {

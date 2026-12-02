@@ -39,7 +39,7 @@ const settle = async (check: () => void): Promise<void> => {
   check();
 };
 
-const switchOf = (root: ParentNode) => root.querySelector<HTMLButtonElement>('[role="switch"][aria-label="Imago access"]');
+const switchOf = (root: ParentNode) => root.querySelector<HTMLButtonElement>('[role="switch"][aria-label="Assistant access"]');
 
 describe('ImagoAccessSection', () => {
   test('a standard drive: the switch shows the route answer and a click writes the other value', async () => {
@@ -54,9 +54,9 @@ describe('ImagoAccessSection', () => {
     });
     assert({
       given: 'a viewer whose Imago may work in a standard drive',
-      should: 'show the Imago access section with its switch on',
+      should: 'show the Assistant access section with its switch on',
       actual: { heading: root.querySelector('h2')?.textContent, checked: switchOf(root)?.getAttribute('aria-checked') },
-      expected: { heading: 'Imago access', checked: 'true' },
+      expected: { heading: 'Assistant access', checked: 'true' },
     });
     click(switchOf(root) as HTMLButtonElement);
     await settle(() => {

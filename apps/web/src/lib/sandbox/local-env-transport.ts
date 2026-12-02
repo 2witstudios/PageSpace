@@ -18,6 +18,7 @@
  */
 import type { GrantPrincipal } from '@pagespace/lib/env-bridge/grant';
 import { LocalEnvServerDeniedError, type BridgeTransport } from '@pagespace/lib/services/sandbox/sandbox-client/local-env-sandbox-host';
+import { asPreOpenDrop, SandboxCommandTimeoutError } from '@pagespace/lib/services/sandbox/sandbox-client/sprites';
 import { EnvBridgeError, getEnvBridgeClient } from '@/lib/env-bridge/bridge-client';
 import { getAuthorizedEnvConnection, getEnvConnectionMetadata } from '@/lib/websocket/ws-env-connections';
 
@@ -72,14 +73,14 @@ export class LocalEnvNoPrincipalError extends Error {
  * the machine's owner sees. Omit it only for a connectivity bind (see
  * {@link LocalEnvNoPrincipalError}).
  */
-export function createLocalEnvTransport(options: { principal?: GrantPrincipal } = {}): BridgeTransport {
+export function createLocalEnvTransport(options: { principal?: GrantPrincipal; assistant?: true } = {}): BridgeTransport {
   const { principal } = options;
   return {
     sendGrant: ({ envId, frame }) =>
       principal === undefined
         ? Promise.reject(new LocalEnvNoPrincipalError(envId))
         : getEnvBridgeClient()
-            .sendGrant({ envId, frame, principal })
+            .sendGrant({ envId, frame, principal, ...(options.assistant && { assistant: true }) })
             .catch((error: unknown) => {
               // The server's own refusal to SIGN (GA wave 1) crosses into
               // `@pagespace/lib` as the typed error that package can name, so
@@ -97,6 +98,12 @@ export function createLocalEnvTransport(options: { principal?: GrantPrincipal } 
               if (error instanceof EnvBridgeError && error.kind === 'paused') throw new LocalEnvServerDeniedError(envId, 'paused');
               // An approval revoke the machine has not acknowledged (Codex P1, review round 1): the server's refusal, typed.
               if (error instanceof EnvBridgeError && error.kind === 'revoke_pending') throw new LocalEnvServerDeniedError(envId, 'revoke_pending');
+              if (error instanceof EnvBridgeError && error.kind === 'timeout') {
+                throw new SandboxCommandTimeoutError(typeof error.detail?.timeoutMs === 'number' ? error.detail.timeoutMs : 0);
+              }
+              if (error instanceof EnvBridgeError && (error.kind === 'not_connected' || error.kind === 'send_failed')) {
+                throw asPreOpenDrop(error);
+              }
               throw error;
             }),
     // The AUTHORIZED socket only (invariant 6): a socket whose signed hello has

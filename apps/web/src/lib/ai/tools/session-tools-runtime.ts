@@ -31,6 +31,9 @@
  * across the hop on a value no caller can forge.
  */
 
+import { imagoExcludedDriveIds } from '@pagespace/lib/agents/imago-reach';
+import { findOwnImagoHomeDriveId } from '@/lib/ai/core/imago-agent-context';
+import { resolveUserAssistantIdentity } from '@/lib/ai/core/user-assistant-identity';
 import { conversationRanOnManagedKey } from '@/lib/ai/core/model-key-source';
 import { createId } from '@paralleldrive/cuid2';
 import { db } from '@pagespace/db/db';
@@ -744,6 +747,13 @@ export async function resolveCallerSessionForWorker(
     // #2335 requires. Only revocation refuses.
     const access = await checkSessionAccess(owner, existing.id);
     if (!access.allowed) return { ok: false, reason: 'not_permitted' };
+    if (await resolveUserAssistantIdentity(owner, callerConversationId)) {
+      const { resolveAssistantEnvironment } = await import('@/lib/drive-envs/assistant-environment-policy');
+      const targetAvailable = existing.envId
+        ? await resolveAssistantEnvironment(owner, existing.envId)
+        : !existing.driveId || !(await imagoExcludedDriveIds(ownerId, [existing.driveId])).has(existing.driveId);
+      if (!targetAvailable) return { ok: false, reason: 'not_permitted' };
+    }
     return { ok: true, session: existing };
   }
 
@@ -752,8 +762,12 @@ export async function resolveCallerSessionForWorker(
     return { ok: false, reason: 'no_session' };
   }
 
-  if (conversation.type === 'global') {
+  const assistant = await resolveUserAssistantIdentity(owner, callerConversationId);
+  if (assistant?.kind === 'classic') {
     return mapEnsured(await ensureGlobalSandboxSession(callerConversationId, owner));
+  }
+  if (assistant?.kind === 'imago') {
+    return mapEnsured(await ensureDriveSessionForConversation(callerConversationId, owner, assistant.homeDriveId, 'Imago', 'home'));
   }
 
   if (conversation.type === 'page' && conversation.contextId !== null) {
@@ -790,8 +804,9 @@ export async function resolveCallerSessionForWorker(
  */
 async function autoSessionEnvForAgent(
   ownerId: string,
-  agent: { driveId: string; defaultEnvId: string | null; sandboxEnabled: boolean },
+  agent: { id: string; driveId: string; defaultEnvId: string | null; sandboxEnabled: boolean },
 ): Promise<AutoSessionEnv> {
+  if (await findOwnImagoHomeDriveId(ownerId, agent.id)) return 'home';
   const own = agentDefaultEnvId(agent);
   if (own) return own;
   return (await isOwnHomeDrive(ownerId, agent.driveId)) ? 'home' : null;

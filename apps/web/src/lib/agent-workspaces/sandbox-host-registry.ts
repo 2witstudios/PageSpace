@@ -36,10 +36,11 @@ import { getSandboxHost } from './sandbox-host-runtime';
 export async function resolveSandboxHost(
   substrate: SandboxSubstrateSpec,
   principal?: GrantPrincipal,
+  assistant?: true,
 ): Promise<SandboxHost> {
   if (substrate.kind === 'local') {
     return createLocalEnvSandboxHost({
-      transport: createLocalEnvTransport(principal === undefined ? {} : { principal }),
+      transport: createLocalEnvTransport(principal === undefined ? {} : { principal, assistant }),
       envId: substrate.envId,
     });
   }
@@ -60,9 +61,10 @@ export async function resolveSandboxHost(
 export async function resolveSandboxHostForSandboxId(
   sandboxId: string,
   principal: GrantPrincipal,
+  assistant?: true,
 ): Promise<SandboxHost> {
   // Required here, unlike above: every caller of this overload holds a live
   // request and is about to RUN something.
   const envId = parseLocalEnvSandboxId(sandboxId);
-  return resolveSandboxHost(envId === null ? { kind: 'sprite' } : { kind: 'local', envId }, principal);
+  return resolveSandboxHost(envId === null ? { kind: 'sprite' } : { kind: 'local', envId }, principal, assistant);
 }

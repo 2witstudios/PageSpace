@@ -2348,6 +2348,9 @@
     .grid-cols-\[0_1fr\] {
       grid-template-columns: 0 1fr;
     }
+    .grid-cols-\[auto_1fr\] {
+      grid-template-columns: auto 1fr;
+    }
     .grid-cols-\[auto_1fr_auto\] {
       grid-template-columns: auto 1fr auto;
     }
@@ -2838,6 +2841,12 @@
         border-color: color-mix(in oklab, var(--color-amber-300) 60%, transparent);
       }
     }
+    .border-amber-500\/40 {
+      border-color: color-mix(in srgb, oklch(76.9% 0.188 70.08) 40%, transparent);
+      @supports (color: color-mix(in lab, red, red)) {
+        border-color: color-mix(in oklab, var(--color-amber-500) 40%, transparent);
+      }
+    }
     .border-background {
       border-color: var(--background);
     }
@@ -2899,6 +2908,12 @@
       border-color: var(--destructive);
       @supports (color: color-mix(in lab, red, red)) {
         border-color: color-mix(in oklab, var(--destructive) 50%, transparent);
+      }
+    }
+    .border-emerald-500\/40 {
+      border-color: color-mix(in srgb, oklch(69.6% 0.17 162.48) 40%, transparent);
+      @supports (color: color-mix(in lab, red, red)) {
+        border-color: color-mix(in oklab, var(--color-emerald-500) 40%, transparent);
       }
     }
     .border-foreground {
@@ -3084,6 +3099,12 @@
     .bg-amber-500 {
       background-color: var(--color-amber-500);
     }
+    .bg-amber-500\/5 {
+      background-color: color-mix(in srgb, oklch(76.9% 0.188 70.08) 5%, transparent);
+      @supports (color: color-mix(in lab, red, red)) {
+        background-color: color-mix(in oklab, var(--color-amber-500) 5%, transparent);
+      }
+    }
     .bg-amber-500\/10 {
       background-color: color-mix(in srgb, oklch(76.9% 0.188 70.08) 10%, transparent);
       @supports (color: color-mix(in lab, red, red)) {
@@ -3212,6 +3233,12 @@
     }
     .bg-emerald-500 {
       background-color: var(--color-emerald-500);
+    }
+    .bg-emerald-500\/5 {
+      background-color: color-mix(in srgb, oklch(69.6% 0.17 162.48) 5%, transparent);
+      @supports (color: color-mix(in lab, red, red)) {
+        background-color: color-mix(in oklab, var(--color-emerald-500) 5%, transparent);
+      }
     }
     .bg-emerald-500\/10 {
       background-color: color-mix(in srgb, oklch(69.6% 0.17 162.48) 10%, transparent);

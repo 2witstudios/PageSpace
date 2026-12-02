@@ -1205,7 +1205,7 @@ async function resolveAutoSessionPlacement(
   if (!home.ok) {
     // A team-drive session asking for Home is not a fault — it just has none.
     if (home.reason !== 'drive_mismatch') {
-      loggers.api.warn('ensureConversationSession: Home env unavailable, falling back to an ephemeral session', {
+      loggers.api.warn('ensureConversationSession: Home env unavailable, and the assistant session could not be started', {
         ownerId,
         reason: home.reason,
         detail: home.detail,
@@ -1239,8 +1239,9 @@ export async function spawnAutoSession(input: {
   // `agent_workspaces_env_no_sprite_check`), so binding here is what stops
   // every conversation minting — and leaving behind — a Sprite of its own.
   const placement = await resolveAutoSessionPlacement(actor.userId, driveId, env);
+  if (env === 'home' && placement.envId === null) return { ok: false, reason: 'spawn_failed' };
   const spawned = await spawnSession({ actor, driveId: placement.driveId, envId: placement.envId, name });
-  if (spawned.ok || placement.envId === null) return spawned;
+  if (spawned.ok || env === 'home' || placement.envId === null) return spawned;
   if (spawned.reason !== 'env_not_found' && spawned.reason !== 'env_bind_refused') return spawned;
   loggers.api.warn('spawnAutoSession: env-bound spawn refused, falling back to an ephemeral session', {
     envId: placement.envId,

@@ -27,6 +27,7 @@ import { db } from '@pagespace/db/db';
 import { eq } from '@pagespace/db/operators';
 import { pages } from '@pagespace/db/schema/core';
 import { userBuiltinAgents } from '@pagespace/db/schema/user-builtin-agents';
+import { resolveUserAssistantIdentity } from '../core/user-assistant-identity';
 import { imagoExcludedDriveIds } from '@pagespace/lib/agents/imago-reach';
 import { getDrivePolicies } from '@pagespace/lib/organizations/policy-reader';
 import { toolModelDecision } from '@pagespace/lib/organizations/org-action-decisions';
@@ -161,19 +162,31 @@ async function fetchActingPageRow(agentPageId: string) {
 type Actor =
   | { kind: 'user' }
   | { kind: 'agent'; agentPageId: string }
-  | { kind: 'imago'; agentPageId: string; excludedDriveIds: ReadonlySet<string> }
+  | { kind: 'imago'; excludedDriveIds: ReadonlySet<string> }
   | { kind: 'nobody'; agentPageId: string };
 
 const USER_ACTOR: Actor = { kind: 'user' };
 
 async function resolveActor(context: ToolExecutionContext): Promise<Actor> {
   const agentPageId = getAgentPageId(context);
-  if (!agentPageId) return USER_ACTOR;
+  if (!agentPageId) {
+    if (context.chatSource?.type === 'global' && context.conversationId) {
+      const actor = toolActor(context);
+      const assistant = await resolveUserAssistantIdentity(actor, context.conversationId);
+      if (assistant?.kind === 'classic') {
+        return { kind: 'imago', excludedDriveIds: await imagoExcludedDriveIds(actor.userId) };
+      }
+    }
+    return USER_ACTOR;
+  }
   const row = await fetchActingPageRow(agentPageId);
   if (row?.type !== PageType.AI_CHAT) return USER_ACTOR;
   if (row.builtinOwnerId != null) {
-    if (row.builtinOwnerId !== context.userId) return { kind: 'nobody', agentPageId };
-    return { kind: 'imago', agentPageId, excludedDriveIds: await imagoExcludedDriveIds(context.userId) };
+    const assistant = row.builtinOwnerId === context.userId
+      ? await resolveUserAssistantIdentity(toolActor(context), context.conversationId)
+      : null;
+    if (assistant?.kind !== 'imago' || assistant.agentPageId !== agentPageId) return { kind: 'nobody', agentPageId };
+    return { kind: 'imago', excludedDriveIds: await imagoExcludedDriveIds(context.userId) };
   }
   return row.userScopedAccess ? USER_ACTOR : { kind: 'agent', agentPageId };
 }

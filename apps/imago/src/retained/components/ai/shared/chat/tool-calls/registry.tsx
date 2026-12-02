@@ -1,6 +1,7 @@
 import React from 'react';
 
 import { TASK_TOOL_NAMES } from '../useAggregatedTasks';
+import { REQUEST_ENV_APPROVAL_TOOL_NAME } from '@/retained/lib/ai/tools/env-approval-tools';
 import { ASK_USER_TOOL_NAME } from '@/retained/lib/ai/tools/ask-user-tools';
 import { RichContentRenderer } from './RichContentRenderer';
 import { RichDiffRenderer, isCompactLineDiff } from './RichDiffRenderer';
@@ -229,6 +230,7 @@ export const SPECIAL_HANDLED_TOOLS: Set<string> = new Set<string>([
   ...TASK_TOOL_NAMES,
   'ask_agent',
   ASK_USER_TOOL_NAME,
+  REQUEST_ENV_APPROVAL_TOOL_NAME,
   'generate_image',
 ]);
 

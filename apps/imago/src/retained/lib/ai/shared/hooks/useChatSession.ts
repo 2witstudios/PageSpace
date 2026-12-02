@@ -87,7 +87,7 @@ import {
   readAdmissionEnvelope,
 } from '@/retained/lib/ai/core/detached-stream-mode';
 import { openStreamSession } from '@/retained/lib/ai/streams/streamSessionRegistry';
-import { ASK_USER_TOOL_NAME } from '@/retained/lib/ai/tools/ask-user-tools';
+import { isPausingToolPartType } from '@/retained/lib/ai/tools/pausing-tools';
 import {
   regenerateTurnRequest,
   toolAnswerTurnRequest,
@@ -237,7 +237,7 @@ export const useChatSession = ({
       if (message.role !== 'assistant') return message;
       let changed = false;
       const parts = message.parts.map((part) => {
-        if (part.type !== `tool-${ASK_USER_TOOL_NAME}`) return part;
+        if (!isPausingToolPartType(part.type)) return part;
         const toolCallId = (part as { toolCallId?: unknown }).toolCallId;
         const patch = patches.find((candidate) => candidate.toolCallId === toolCallId);
         if (!patch) return part;

@@ -12,7 +12,7 @@ import { AgentSettings } from '@/retained-adapters/agent-settings';
 import PageAgentHistoryTab from '@/retained/components/ai/page-agents/PageAgentHistoryTab';
 import { fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
 import { buildAgentSelectionUrl } from '@/retained/lib/agents/agent-selection';
-import { useAgentConversations } from '@/ui/chat/use-chat-data/use-chat-data';
+import { useAgentConversations, useImagoPageId } from '@/ui/chat/use-chat-data/use-chat-data';
 import { ToolbarStrip } from '@/ui/frame/toolbar-strip/toolbar-strip';
 import { SettingsSubnav } from '@/ui/files/settings-subnav/settings-subnav';
 import { getUiState } from '@/ui/store/store';
@@ -51,7 +51,13 @@ const AGENT_SETTINGS_ITEMS: readonly AgentSettingsMenuItem[] = [
   { key: 'dreams', title: 'Dreams', description: 'Nightly memory tidy-up and dream journal', icon: Moon },
 ];
 
-export const agentSettingsItems = (): readonly AgentSettingsMenuItem[] => AGENT_SETTINGS_ITEMS;
+export const agentSettingsItems = (isAssistant = false): readonly AgentSettingsMenuItem[] => isAssistant
+  ? AGENT_SETTINGS_ITEMS.map((item) => item.key === 'behavior'
+    ? { ...item, title: 'Preferences', description: 'Shared assistant preferences and model' }
+    : item.key === 'tools'
+      ? { ...item, title: 'Environments', description: 'Home sandbox and local machines' }
+      : item)
+  : AGENT_SETTINGS_ITEMS;
 
 /** The settings category a `?category=` value names; anything else (or none) is Behavior. */
 export const agentCategoryFrom = (value: string | null): AgentSettingsCategory =>
@@ -181,6 +187,8 @@ function AgentHistory({
  * (IMC-3.12) with its category in `?category=`.
  */
 export function AgentPage({ page, driveId, pageId }: PageTypeProps) {
+  const imagoPageId = useImagoPageId();
+  const isAssistant = imagoPageId === pageId;
   const [view, setViewState] = useState<AgentView>('chat');
   const [category, setCategoryState] = useState<AgentSettingsCategory>(DEFAULT_CATEGORY);
   const [conversationId, setConversationId] = useState<string | null>(null);
@@ -283,7 +291,7 @@ export function AgentPage({ page, driveId, pageId }: PageTypeProps) {
         <SettingsSubnav
           navLabel="Agent settings"
           heading="Settings"
-          items={agentSettingsItems()}
+          items={agentSettingsItems(isAssistant)}
           selected={category}
           onSelect={selectCategory}
         >
@@ -291,6 +299,7 @@ export function AgentPage({ page, driveId, pageId }: PageTypeProps) {
             pageId={pageId}
             driveId={driveId}
             category={category}
+            isAssistant={isAssistant}
             categoryTitle={AGENT_SETTINGS_ITEMS.find((item) => item.key === category)?.title ?? ''}
             onOpenConversation={openConversation}
           />

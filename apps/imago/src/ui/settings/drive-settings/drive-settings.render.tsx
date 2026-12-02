@@ -187,7 +187,7 @@ const imagoSwitch = (access: ImagoAccess, pending: boolean, toggle: (enabled: bo
   <button
     type="button"
     role="switch"
-    aria-label="Imago access"
+    aria-label="Assistant access"
     aria-checked={access.enabled}
     disabled={pending}
     className={switchClass(access.enabled)}
@@ -205,14 +205,13 @@ const imagoControl = (props: DriveSettingsRenderProps): ReactNode => {
   if (homeReason !== null) return <p className={settingsDetailClass}>{homeReason}</p>;
   if (access === undefined) {
     return accessFailed
-      ? renderErrorState({ title: 'Could not load Imago access', retry: retryAccess })
-      : renderLoadingState('Loading Imago access…');
+      ? renderErrorState({ title: 'Could not load Assistant access', retry: retryAccess })
+      : renderLoadingState('Loading Assistant access…');
   }
   return (
     <div className={settingsRowClass}>
       <p className={settingsDetailClass}>
-        Let Imago work in this drive with your access. Turn it off to keep Imago out of it — its pages, search results
-        and integrations — for you only.
+        Allow Imago and the Classic Global Assistant to use this drive’s pages, search results, integrations, and environments with your access.
       </p>
       {imagoSwitch(access, accessPending, toggleImagoAccess)}
     </div>
@@ -222,7 +221,7 @@ const imagoControl = (props: DriveSettingsRenderProps): ReactNode => {
 const imagoSection = (props: DriveSettingsRenderProps): ReactNode => (
   <section aria-labelledby="imago-heading" className={settingsSectionClass}>
     <h2 id="imago-heading" className={settingsHeadingClass}>
-      Imago access
+      Assistant access
     </h2>
     {imagoControl(props)}
     {noticeAt(props.notice, 'imago')}
@@ -270,7 +269,7 @@ const membersSection = ({ drive, members, membersFailed, retryMembers }: DriveSe
   </section>
 );
 
-/** A drive's settings as the object beside the chat: name, Imago access and members. */
+/** A drive's settings as the object beside the chat: name, Assistant access and members. */
 export function renderDriveSettings(props: DriveSettingsRenderProps): ReactNode {
   return (
     <div className={settingsClass} data-drive-settings="">

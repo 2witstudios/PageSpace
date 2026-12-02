@@ -6,6 +6,11 @@
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
+vi.mock('@/lib/ai/core/user-assistant-identity', () => ({ resolveUserAssistantIdentity: vi.fn() }));
+vi.mock('@/lib/drive-envs/assistant-environment-policy', () => ({ resolveAssistantEnvironment: vi.fn() }));
+import { resolveUserAssistantIdentity } from '@/lib/ai/core/user-assistant-identity';
+import { resolveAssistantEnvironment } from '@/lib/drive-envs/assistant-environment-policy';
+
 vi.mock('@pagespace/lib/audit/audit-log', () => ({ audit: vi.fn(), auditRequest: vi.fn() }));
 vi.mock('@pagespace/lib/logging/logger-config', () => ({ loggers: { api: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() } }, logger: { child: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }) } }));
 vi.mock('@pagespace/lib/services/drive-envs/local-envs-enabled', () => ({ isLocalEnvsEnabled: vi.fn(() => true) }));
@@ -150,6 +155,26 @@ describe('GET — the owner sees the frozen request verbatim', () => {
 });
 
 describe('POST allow — the click re-issues a grant over IDENTICAL args carrying a server-signed approvalIntent', () => {
+  it.each(['classic', 'imago'] as const)('rechecks a %s assistant against the frozen environment before Allow', async (kind) => {
+    resetPendingApprovalStoreForTesting();
+    getPendingApprovalStore().remember(pendingEntry({ assistant: true }), NOW);
+    vi.mocked(resolveUserAssistantIdentity).mockResolvedValue(kind === 'classic'
+      ? { kind }
+      : { kind, homeDriveId: 'home', agentPageId: 'imago' });
+    vi.mocked(resolveAssistantEnvironment).mockResolvedValueOnce(null);
+
+    const denied = await post({ decision: 'allow', scope: 'once' });
+    expect(denied.status).toBe(403);
+    expect(resolveAssistantEnvironment).toHaveBeenCalledWith(expect.objectContaining({ userId: OWNER }), ENV);
+    expect(sendGrant).not.toHaveBeenCalled();
+
+    vi.mocked(resolveAssistantEnvironment).mockResolvedValueOnce({
+      id: ENV, substrate: 'local', label: 'Machine', driveId: 'other-drive', payer: { payerId: OWNER, tier: 'pro' },
+    });
+    expect((await post({ decision: 'allow', scope: 'once' })).status).toBe(200);
+    expect(sendGrant).toHaveBeenCalledWith(expect.objectContaining({ envId: ENV, frame: FRAME, principal: PRINCIPAL, assistant: true }));
+  });
+
   it('given the owner clicks Allow with a scope, should send the SAME frame under the SAME principal with approvalIntent { challengeId, scope, expiresAt } and answer the command\'s outcome', async () => {
     const r = await post({ decision: 'allow', scope: 'until_revoked' });
     expect(r.status).toBe(200);

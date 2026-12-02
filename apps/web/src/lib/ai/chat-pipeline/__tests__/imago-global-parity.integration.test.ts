@@ -218,6 +218,7 @@ async function pageTurn(chatId: string, toggles: Toggles = {}, contextRef?: Cont
       conversationId: createId(),
       selectedProvider: 'openai',
       selectedModel: 'openai/gpt-5.4-nano',
+      showPageTree: true,
       ...toggles,
       ...(contextRef ? { contextRef } : {}),
     }),
@@ -318,10 +319,10 @@ describe('IMG-10.10 — Imago is given the global assistant\'s context, plus its
     const imago = await pageTurn(world.imagoPageId);
     const global = await globalTurn();
 
-    // The one difference: the all-drives summary leaves out the drive Imago is kept out of.
+    // Both assistants apply the same saved exclusions to the all-drives summary.
     const journalLine = `\n- ${MARK} Journal (id: ${world.journal.driveId})`;
-    expect(global.system).toContain(journalLine);
-    expect(imago.system).toBe(asImago(global.system).replace(journalLine, ''));
+    expect(global.system).not.toContain(journalLine);
+    expect(imago.system).toBe(asImago(global.system));
     expect(locationBlock(imago.lastUser)).toBe(locationBlock(global.lastUser));
   });
 
@@ -336,23 +337,23 @@ describe('IMG-10.10 — Imago is given the global assistant\'s context, plus its
     expect(locationBlock(imago.lastUser)).toBe(locationBlock(global.lastUser));
   });
 
-  it('given a drive the user keeps Imago out of in view, should drop its prompt, tree and name — where the global assistant keeps them', async () => {
+  it('both assistants omit the prompt, tree and name of the drive excluded in the user\'s preferences', async () => {
     const ref: ContextRef = { routeType: 'page', pageId: world.journal.pageId, driveId: world.journal.driveId };
     const imago = await pageTurn(world.imagoPageId, {}, ref);
     const global = await globalTurn({}, ref);
 
-    // Control: the global assistant, which nothing excludes, sees the drive.
-    expect(global.system).toContain(`${MARK}-journal-prompt`);
-    expect(global.system).toContain(`${MARK} journal entry`);
-    for (const hidden of [`${MARK}-journal-prompt`, `${MARK} journal entry`, `${MARK} Journal`]) {
-      expect(imago.system, hidden).not.toContain(hidden);
-      expect(imago.lastUser, hidden).not.toContain(hidden);
+    for (const response of [imago, global]) {
+      for (const hidden of [`${MARK}-journal-prompt`, `${MARK} journal entry`, `${MARK} Journal`]) {
+        expect(response.system, hidden).not.toContain(hidden);
+        expect(response.lastUser, hidden).not.toContain(hidden);
+      }
     }
     // The excluded drive's LOCATION block is exactly the honest note the
     // `{ kind: 'excluded' }` access flag renders — nothing of the drive in it.
     expect(locationBlock(imago.lastUser)).toBe(
       buildLocationTurnPrompt({ currentDrive: { name: 'Drive' }, agentAccess: { kind: 'excluded' } }),
     );
+    expect(locationBlock(global.lastUser)).toBe(locationBlock(imago.lastUser));
     // The all-drives summary it falls back to still names the drives it may use.
     expect(imago.system).toContain(`${MARK} Acme`);
   });

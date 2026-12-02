@@ -1014,7 +1014,7 @@ describe('cold-start exec wake retry', () => {
 });
 
 describe('filesystem cold-start wake retry', () => {
-  it('wakes the VM and retries a writeFile that fails on a cold VM', async () => {
+  it('does not replay a write if the transport may have already delivered it', async () => {
     let writes = 0;
     let spawned = 0;
     const fs = fakeFs({
@@ -1033,9 +1033,9 @@ describe('filesystem cold-start wake retry', () => {
     const { sdk } = makeSdk({ getSprite: async () => sprite });
     const client = createSpritesSandboxClient({ sdk });
     const handle = await client.get({ sandboxId: 'k' });
-    await handle!.writeFiles([{ path: '/x', content: 'hi' }]);
-    expect(writes).toBe(2); // failed once, retried after wake
-    expect(spawned).toBe(1); // woke the VM via the exec path between attempts
+    await expect(handle!.writeFiles([{ path: '/x', content: 'hi' }])).rejects.toThrow('fetch failed');
+    expect(writes).toBe(1);
+    expect(spawned).toBe(0);
   });
 
   it('recreates the parent directory when a write fails because SANDBOX_ROOT was deleted', async () => {
@@ -1047,7 +1047,7 @@ describe('filesystem cold-start wake retry', () => {
     const spawned: string[][] = [];
     const fs = fakeFs({
       writeFile: async (path) => {
-        if (!dirs.has(parentDir(path))) throw new Error('ENOENT: no such file or directory');
+        if (!dirs.has(parentDir(path))) throw Object.assign(new Error('no such file or directory'), { code: 'ENOENT' });
       },
     });
     const sprite = fakeSprite({
@@ -1089,7 +1089,7 @@ describe('filesystem cold-start wake retry', () => {
     expect(reads).toBe(2);
   });
 
-  it('readFile resolves to null when the op still fails after a wake retry', async () => {
+  it('readFile reports a repeated transport failure instead of a missing file', async () => {
     const fs = fakeFs({
       readFile: async () => {
         throw new Error('fetch failed');
@@ -1099,7 +1099,7 @@ describe('filesystem cold-start wake retry', () => {
     const { sdk } = makeSdk({ getSprite: async () => sprite });
     const client = createSpritesSandboxClient({ sdk });
     const handle = await client.get({ sandboxId: 'k' });
-    expect(await handle!.readFileToBuffer({ path: '/missing' })).toBeNull();
+    await expect(handle!.readFileToBuffer({ path: '/missing' })).rejects.toThrow('fetch failed');
   });
 });
 
@@ -1428,7 +1428,7 @@ describe('ExecutableSandbox file ops', () => {
     const ok = await createSpritesSandboxClient({ sdk: sdkOk }).get({ sandboxId: 'k' });
     expect((await ok!.readFileToBuffer({ path: '/workspace/a.txt' }))?.toString()).toBe('data');
 
-    const missing = fakeFs({ readFile: async () => { throw new Error('ENOENT'); } });
+    const missing = fakeFs({ readFile: async () => { throw Object.assign(new Error('missing file'), { code: 'ENOENT' }); } });
     const { sdk: sdkMissing } = makeSdk({ getSprite: async () => fakeSprite({ fs: missing }) });
     const miss = await createSpritesSandboxClient({ sdk: sdkMissing }).get({ sandboxId: 'k' });
     expect(await miss!.readFileToBuffer({ path: '/workspace/missing.txt' })).toBeNull();

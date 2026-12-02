@@ -34,6 +34,8 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { authenticateRequestWithOptions, isAuthError } from '@/lib/auth';
+import { actorFromAuth } from '@/lib/auth/request-actor';
+import { resolveUserAssistantIdentity } from '@/lib/ai/core/user-assistant-identity';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { isLocalEnvsEnabled } from '@pagespace/lib/services/drive-envs/local-envs-enabled';
@@ -262,6 +264,19 @@ export async function POST(request: Request, context: Params) {
       return NextResponse.json(output);
     }
 
+    if (pending.assistant) {
+      const actor = actorFromAuth(auth);
+      const { resolveAssistantEnvironment } = await import('@/lib/drive-envs/assistant-environment-policy');
+      const identity = pending.principal.userId === actor.userId
+        ? await resolveUserAssistantIdentity(actor, pending.principal.conversationId)
+        : null;
+      const target = identity ? await resolveAssistantEnvironment(actor, pending.envId) : null;
+      if (target?.substrate !== 'local') {
+        const output: RequestEnvApprovalOutput = { challengeId, outcome: 'denied', error: 'This assistant no longer has access to the local environment. Check drive access and machine visibility.' };
+        return NextResponse.json(output, { status: 403 });
+      }
+    }
+
     const scope = parsed.data.scope ?? '30d';
     /**
      * Spent before the re-issue, so two concurrent clicks cannot both run —
@@ -272,7 +287,10 @@ export async function POST(request: Request, context: Params) {
      * holds its own challenge (it only spends one on a verified allow), so the
      * two would disagree until the TTL.
      */
-    store.take(challengeId, now);
+    if (!store.take(challengeId, Date.now())) {
+      const output: RequestEnvApprovalOutput = { challengeId, outcome: 'expired' };
+      return NextResponse.json(output, { status: 410 });
+    }
     /** Put the question back exactly as it was, for anything that is not the owner's decision. */
     const restorePending = () => {
       if (pending.expiresAt > Date.now()) store.remember(pending, Date.now());
@@ -286,6 +304,7 @@ export async function POST(request: Request, context: Params) {
         envId: pending.envId,
         frame: pending.frame,
         principal: pending.principal,
+        ...(pending.assistant && { assistant: true }),
         // The assertion rides INSIDE the intent, so the grant signature covers
         // it — relayed intact, never verified-and-discarded here.
         approvalIntent: { challengeId, scope, expiresAt: pending.expiresAt, ...(parsed.data.assertion !== undefined && { assertion: parsed.data.assertion }) },

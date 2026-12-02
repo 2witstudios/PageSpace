@@ -109,7 +109,7 @@ const open = async (routes: Record<string, FakeRoute>) => {
 };
 
 const nameInput = (root: ParentNode) => root.querySelector<HTMLInputElement>('input[aria-label="Drive name"]');
-const imagoSwitch = (root: ParentNode) => root.querySelector<HTMLButtonElement>('[role="switch"][aria-label="Imago access"]');
+const imagoSwitch = (root: ParentNode) => root.querySelector<HTMLButtonElement>('[role="switch"][aria-label="Assistant access"]');
 const noticeText = (root: ParentNode) => [...root.querySelectorAll('[role="alert"]')].map((node) => node.textContent);
 
 describe('DriveSettingsObject: an owner', () => {
@@ -120,7 +120,7 @@ describe('DriveSettingsObject: an owner', () => {
     });
     assert({
       given: "the owner of a standard drive at /imago/d1/settings",
-      should: 'show the editable drive name, the members read-only and the Imago access switch from the route',
+      should: 'show the editable drive name, the members read-only and the Assistant access switch from the route',
       actual: {
         name: nameInput(root)?.value,
         members: [...root.querySelectorAll('[aria-label="Members"] li')].map((row) =>
@@ -253,7 +253,7 @@ describe('DriveSettingsObject: an owner', () => {
     });
     const during = { state: imagoSwitch(root)?.getAttribute('aria-checked'), disabled: imagoSwitch(root)?.disabled };
     await act(async () => {
-      answer(Response.json({ error: 'Failed to set Imago access' }, { status: 500 }));
+      answer(Response.json({ error: 'Failed to set Assistant access' }, { status: 500 }));
     });
     await settle(() => {
       if (noticeText(root).length === 0) throw new Error('no notice');
@@ -271,7 +271,7 @@ describe('DriveSettingsObject: an owner', () => {
         during: { state: 'false', disabled: true },
         after: 'true',
         disabled: false,
-        notices: ['Failed to set Imago access'],
+        notices: ['Failed to set Assistant access'],
       },
     });
   });
@@ -282,7 +282,7 @@ describe('DriveSettingsObject: a viewer who lost access', () => {
     const { root } = await open(
       server({ kind: 'STANDARD', isOwned: false, role: 'MEMBER' }, {
         'PUT /api/drives/d1/imago-access': () =>
-          Response.json({ error: 'You can only set Imago access for a drive you can access' }, { status: 403 }),
+          Response.json({ error: 'You can only set Assistant access for a drive you can access' }, { status: 403 }),
       }),
     );
     await settle(() => {
@@ -296,7 +296,7 @@ describe('DriveSettingsObject: a viewer who lost access', () => {
       given: 'a viewer removed from the drive since the page loaded',
       should: 'roll the switch back and say the server refused',
       actual: { state: imagoSwitch(root)?.getAttribute('aria-checked'), notices: noticeText(root) },
-      expected: { state: 'true', notices: ['You can only set Imago access for a drive you can access'] },
+      expected: { state: 'true', notices: ['You can only set Assistant access for a drive you can access'] },
     });
   });
 });

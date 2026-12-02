@@ -12,6 +12,7 @@
  * divergence table in `handle-chat-turn.ts`.
  */
 
+import { imagoExcludedDriveIds } from '@pagespace/lib/agents/imago-reach';
 import { NextResponse } from 'next/server';
 import { streamText, stepCountIs, hasToolCall, UIMessage, createUIMessageStream, type ModelMessage, type ToolSet } from 'ai';
 import type { convertToModelMessages } from 'ai';
@@ -345,7 +346,8 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
     // page/drive the caller cannot view resolves to null here rather than trusting whatever the
     // client claimed. No contextRef: no location, no drive. The turn itself was validated by
     // the entry, so an invalid request never reaches this DB round-trip.
-    const locationContext: LocationContext | null = contextRef
+    const excludedDriveIds = await imagoExcludedDriveIds(userId);
+    const requestedLocation: LocationContext | null = contextRef
       ? await resolveRequestContext(auth, contextRef, (denied) => {
           auditRequest(request, {
             eventType: 'authz.access.denied',
@@ -357,6 +359,10 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
           });
         })
       : null;
+
+    const locationContext = requestedLocation?.currentDrive && excludedDriveIds.has(requestedLocation.currentDrive.id)
+      ? null
+      : requestedLocation;
 
     // The NEW user message this turn carries, if any — only a `user_message` turn has one. A
     // regenerate re-answers a message that is already saved; a tool_answer carries none.
@@ -917,7 +923,8 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
     // explicitly anyway so this stays correct if the auth methods ever widen.
     const assistantContext = await buildAssistantContext({
       actor: driver,
-      location: locationContext ?? null,
+      location: requestedLocation,
+      excludedDriveIds,
       readOnly: readOnlyMode,
       showPageTree: showPageTree === true,
       allowedDriveIds: getAllowedDriveIds(auth),
@@ -1103,7 +1110,7 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
     finalTools = { ...finalTools, ...askUserTools } as ToolSet;
     // The Tier B approval click (GA wave 2), injected by the shared helper ONLY
     // when the bound session is on a LOCAL environment.
-    const envApproval = await withEnvApprovalTool(finalTools, conversation.id);
+    const envApproval = await withEnvApprovalTool(finalTools, conversation.id, { actor: driver, addressedTools: Boolean(filteredAllTools.bash || filteredAllTools.writeFile || filteredAllTools.editFile) });
     finalTools = envApproval.tools as ToolSet;
     const { pauseToolNames } = envApproval;
 

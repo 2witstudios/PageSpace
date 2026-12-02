@@ -897,7 +897,7 @@ function runSpawnedWithWakeRetry(
 /** Reject if `p` has not settled within `ms` — the Sprite filesystem API uses a
  *  bare fetch with no AbortSignal and hangs on a cold/hibernated VM, so every fs
  *  op must be wall-clock bounded by the caller. */
-function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
+function withTimeout<T>(p: Promise<T>, ms: number, _label: string): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(
       () => reject(new SandboxCommandTimeoutError(ms)),
@@ -907,11 +907,6 @@ function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
       (value) => { clearTimeout(timer); resolve(value); },
       (error) => { clearTimeout(timer); reject(error); },
     );
-  }).catch((error) => {
-    if (error instanceof SandboxCommandTimeoutError) {
-      throw new Error(`Sandbox filesystem ${label} timed out after ${ms}ms`);
-    }
-    throw error;
   });
 }
 
@@ -982,20 +977,24 @@ async function recoverFsViaExec(sprite: SpriteInstanceLike, ensureDirs: readonly
  * hang/race, or a missing parent directory) recover via the exec path and retry
  * once — see `recoverFsViaExec` for why the fs API can do neither itself.
  */
+function isMissingFile(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT';
+}
+
 async function fsWithWakeRetry<T>(
   sprite: SpriteInstanceLike,
-  label: string,
+  label: 'read' | 'write',
   op: () => Promise<T>,
   ensureDirs: readonly string[] = [],
   timeoutMs: number = FS_OP_TIMEOUT_MS,
 ): Promise<T> {
-  // `timeoutMs` bounds each ATTEMPT, not the pair: a caller moving a large file
-  // names the budget one transfer needs, and the wake retry still gets a full
-  // one. The recovery exec between them keeps its own (default) bound — it is
-  // a wake, not a transfer.
   try {
     return await withTimeout(op(), timeoutMs, label);
-  } catch {
+  } catch (error) {
+    // A read can be retried. A write interrupted after dispatch can already
+    // have succeeded, so replay only a confirmed missing path or pre-start failure.
+    if (label === 'write' && !isMissingFile(error)) throw error;
+    if (label === 'read' && isMissingFile(error)) throw error;
     await recoverFsViaExec(sprite, ensureDirs);
     return await withTimeout(op(), timeoutMs, label);
   }
@@ -1308,10 +1307,9 @@ function wrap(sprite: SpriteInstanceLike, egressPolicyToken?: string): Executabl
           [],
           fsOpTimeoutMs({ timeoutMs }),
         );
-      } catch {
-        // A missing file (or any read failure after a wake retry) resolves to
-        // null; the runner maps null to a handled not-found rather than throwing.
-        return null;
+      } catch (error) {
+        if (isMissingFile(error)) return null;
+        throw error;
       }
     },
 

@@ -23,6 +23,7 @@ const {
   mockCanRunCode,
   mockListGlobalAssistantEnvironments,
   mockFindOwnImagoHomeDriveId,
+  mockExcludedDrives,
 } = vi.hoisted(() => ({
   mockIsLocalEnvsEnabled: vi.fn(() => true),
   mockResolveDriveEnvPayer: vi.fn(),
@@ -41,8 +42,10 @@ const {
   mockEnsureDriveSessionForConversation: vi.fn(),
   mockGetConversation: vi.fn(),
   mockFindOwnImagoHomeDriveId: vi.fn(),
+  mockExcludedDrives: vi.fn(async () => new Set<string>()),
 }));
 
+vi.mock('@pagespace/lib/agents/imago-reach', () => ({ imagoExcludedDriveIds: mockExcludedDrives }));
 vi.mock('@pagespace/db/db', () => ({ db: {} }));
 // SEAT-9: the org's billing status is read for an org drive's tier; paid here (review #2761).
 vi.mock('@pagespace/lib/organizations/status', () => ({ isOrgLapsedForDrive: vi.fn(async () => false) }));
@@ -114,7 +117,7 @@ function makeDeps(overrides: Partial<ResolveSandboxActorContextDeps> = {}): Reso
   return {
     findDrive: async () => ({ ownerId: 'tenant-1', orgId: null }),
     findPageDriveId: async () => undefined,
-    findOwnImagoHomeDriveId: async () => null,
+    resolveAssistant: async () => null,
     findUser: async () => ({ subscriptionTier: 'pro' }),
     getActorInfo: async () => ({ actorEmail: 'u1@example.com', actorDisplayName: 'User One' }),
     findSessionForConversation: async () => null,
@@ -290,7 +293,7 @@ describe('resolveSandboxActorContext', () => {
       const seenDriveIds: string[] = [];
       const resolve = createResolveSandboxActorContext(
         makeDeps({
-          findOwnImagoHomeDriveId: async (userId, pageId) => (userId === 'u1' && pageId === 'page-agent-1' ? 'home-u1' : null),
+          resolveAssistant: async () => ({ kind: 'imago', homeDriveId: 'home-u1', agentPageId: 'page-agent-1' }),
           findDrive: async (driveId) => {
             seenDriveIds.push(driveId);
             return { ownerId: 'u1', orgId: null };
@@ -650,7 +653,7 @@ describe('buildRealSandboxRunDeps.acquireSandbox (session-anchored)', () => {
 
   it("given the owner's own Imago conversation with NO session, should auto-provision one in its Home drive, as the global assistant's is (IMG-10.10)", async () => {
     mockFindSessionForConversation.mockResolvedValue(null);
-    mockGetConversation.mockResolvedValue({ type: 'page', contextId: 'imago-page', userId: 'u1' });
+    mockGetConversation.mockResolvedValue({ type: 'page', contextId: 'imago-page', isActive: true, userId: 'u1' });
     mockFindOwnImagoHomeDriveId.mockResolvedValue('home-u1');
     mockEnsureDriveSessionForConversation.mockResolvedValue({ ok: true, session: sessionRecord });
     const deps = buildRealSandboxRunDeps({ actor: credentialActor('u1', null) });
@@ -664,12 +667,12 @@ describe('buildRealSandboxRunDeps.acquireSandbox (session-anchored)', () => {
   it("given a page conversation on someone else's Imago, or another user's conversation, should DENY like any page agent", async () => {
     mockFindSessionForConversation.mockResolvedValue(null);
     mockFindOwnImagoHomeDriveId.mockResolvedValue(null);
-    mockGetConversation.mockResolvedValue({ type: 'page', contextId: 'imago-page', userId: 'u1' });
+    mockGetConversation.mockResolvedValue({ type: 'page', contextId: 'imago-page', isActive: true, userId: 'u1' });
     const deps = buildRealSandboxRunDeps({ actor: credentialActor('u1', null) });
     expect(await deps.acquireSandbox(baseInput())).toEqual({ ok: false, reason: 'no_session' });
 
     mockFindOwnImagoHomeDriveId.mockResolvedValue('home-u2');
-    mockGetConversation.mockResolvedValue({ type: 'page', contextId: 'imago-page', userId: 'u2' });
+    mockGetConversation.mockResolvedValue({ type: 'page', contextId: 'imago-page', isActive: true, userId: 'u2' });
     expect(await deps.acquireSandbox(baseInput())).toEqual({ ok: false, reason: 'no_session' });
     expect(mockEnsureDriveSessionForConversation).not.toHaveBeenCalled();
   });
@@ -681,7 +684,7 @@ describe('buildRealSandboxRunDeps.acquireSandbox (session-anchored)', () => {
     // through the exact same spawn+claim primitive a manual "New session"
     // spawn uses.
     mockFindSessionForConversation.mockResolvedValue(null);
-    mockGetConversation.mockResolvedValue({ type: 'global' });
+    mockGetConversation.mockResolvedValue({ type: 'global', userId: 'u1', isActive: true });
     mockEnsureGlobalSandboxSession.mockResolvedValue({ ok: true, session: sessionRecord });
     const deps = buildRealSandboxRunDeps({ actor: credentialActor('u1', null) });
     const result = await deps.acquireSandbox(baseInput({ agentPageId: undefined }));
@@ -695,7 +698,7 @@ describe('buildRealSandboxRunDeps.acquireSandbox (session-anchored)', () => {
     // Once an attempt was made, "no_session" alone would be misleading (it
     // reads as "nothing was ever tried"); provision_failed/cause names WHY.
     mockFindSessionForConversation.mockResolvedValue(null);
-    mockGetConversation.mockResolvedValue({ type: 'global' });
+    mockGetConversation.mockResolvedValue({ type: 'global', userId: 'u1', isActive: true });
     mockEnsureGlobalSandboxSession.mockResolvedValue({ ok: false, reason: 'spawn_failed' });
     const deps = buildRealSandboxRunDeps({ actor: credentialActor('u1', null) });
     const result = await deps.acquireSandbox(baseInput({ agentPageId: undefined }));
@@ -709,7 +712,7 @@ describe('buildRealSandboxRunDeps.acquireSandbox (session-anchored)', () => {
     // collapsing it into the generic no_session message would tell an agent
     // at its owner's session cap to do something that can't help.
     mockFindSessionForConversation.mockResolvedValue(null);
-    mockGetConversation.mockResolvedValue({ type: 'global' });
+    mockGetConversation.mockResolvedValue({ type: 'global', userId: 'u1', isActive: true });
     mockEnsureGlobalSandboxSession.mockResolvedValue({ ok: false, reason: 'session_limit_reached' });
     const deps = buildRealSandboxRunDeps({ actor: credentialActor('u1', null) });
     const result = await deps.acquireSandbox(baseInput({ agentPageId: undefined }));
@@ -895,7 +898,7 @@ describe('buildRealSandboxRunDeps.resolveBillingSession', () => {
     // unmetered. resolveBillingSession must see the SAME auto-provisioned
     // session acquireSandbox is about to act on, not a stale "no session".
     mockFindSessionForConversation.mockResolvedValue(null);
-    mockGetConversation.mockResolvedValue({ type: 'global' });
+    mockGetConversation.mockResolvedValue({ type: 'global', userId: 'u1', isActive: true });
     const provisioned = makeSessionRecord({ id: 'auto-ses-1', driveId: null, ownerId: 'u1' });
     mockEnsureGlobalSandboxSession.mockResolvedValue({ ok: true, session: provisioned });
     const deps = buildRealSandboxRunDeps({ actor: credentialActor('u1', null) });
@@ -914,7 +917,7 @@ describe('buildRealSandboxRunDeps.resolveBillingSession', () => {
 
   it('given a GLOBAL conversation whose auto-provisioning hits the session cap, fails CLOSED with { deny } rather than resolving null — a concurrent sibling\'s claim could still let acquireSandbox succeed moments later, executing unmetered (review finding — P1, PR #2314, second pass)', async () => {
     mockFindSessionForConversation.mockResolvedValue(null);
-    mockGetConversation.mockResolvedValue({ type: 'global' });
+    mockGetConversation.mockResolvedValue({ type: 'global', userId: 'u1', isActive: true });
     mockEnsureGlobalSandboxSession.mockResolvedValue({ ok: false, reason: 'session_limit_reached' });
     const deps = buildRealSandboxRunDeps({ actor: credentialActor('u1', null) });
 
@@ -931,7 +934,7 @@ describe('buildRealSandboxRunDeps.resolveBillingSession', () => {
 
   it('given a GLOBAL conversation whose auto-provisioning fails with a transient spawn fault, ALSO fails CLOSED with { deny } — same reasoning as session_limit_reached: a retry (this call\'s own acquireSandbox, or a concurrent sibling) could still succeed after the transient fault clears (review finding — P1, PR #2314, third round)', async () => {
     mockFindSessionForConversation.mockResolvedValue(null);
-    mockGetConversation.mockResolvedValue({ type: 'global' });
+    mockGetConversation.mockResolvedValue({ type: 'global', userId: 'u1', isActive: true });
     mockEnsureGlobalSandboxSession.mockResolvedValue({ ok: false, reason: 'spawn_failed' });
     const deps = buildRealSandboxRunDeps({ actor: credentialActor('u1', null) });
 
@@ -949,7 +952,7 @@ describe('buildRealSandboxRunDeps.resolveBillingSession', () => {
 
   it('given a GLOBAL conversation whose auto-provisioning attempt lost a claim with no winner found (attempted, reason no_session), STILL fails CLOSED — attempted-and-failed is never treated as safely null, regardless of which of the three reasons it is', async () => {
     mockFindSessionForConversation.mockResolvedValue(null);
-    mockGetConversation.mockResolvedValue({ type: 'global' });
+    mockGetConversation.mockResolvedValue({ type: 'global', userId: 'u1', isActive: true });
     mockEnsureGlobalSandboxSession.mockResolvedValue({ ok: false, reason: 'no_session' });
     const deps = buildRealSandboxRunDeps({ actor: credentialActor('u1', null) });
 
@@ -1047,10 +1050,22 @@ describe('productionResolveEnvironmentTarget — resolving the mandatory id (lea
 
   beforeEach(() => {
     vi.clearAllMocks();
+    mockCanRunCode.mockResolvedValue({ ok: true });
     mockIsLocalEnvsEnabled.mockReturnValue(true);
     mockFindEnvById.mockResolvedValue({ id: ENV_ID, name: 'mac', driveId: 'drive-1', substrate: 'local', visibleToGlobalAssistant: true });
     mockFindLocalByEnvId.mockResolvedValue({ envId: ENV_ID, ownerId: 'u1', label: 'jono-macstudio' });
     mockResolveDriveEnvPayer.mockResolvedValue({ payerId: 'drive-owner', tier: 'pro' });
+  });
+
+  it('revokes a bound environment on drive exclusion and on loss of local opt-in', async () => {
+    const bound = { ...ctx, driveId: 'drive-1', boundEnvironmentId: ENV_ID };
+    const resolve = () => productionResolveEnvironmentTarget({ ctx: bound, actor: U1, environmentId: bound.conversationId });
+    expect(await resolve()).toMatchObject({ ok: true });
+    mockExcludedDrives.mockResolvedValueOnce(new Set(['drive-1']));
+    expect(await resolve()).toEqual({ ok: false, error: ENV_UNREACHABLE_MESSAGE });
+    mockFindEnvById.mockResolvedValueOnce({ id: ENV_ID, driveId: 'drive-1', substrate: 'local', visibleToGlobalAssistant: false });
+    expect(await resolve()).toEqual({ ok: false, error: ENV_UNREACHABLE_MESSAGE });
+    expect(await resolve()).toMatchObject({ ok: true });
   });
 
   it("given the CONVERSATION's own id, should resolve its own sandbox without reading a single env row", async () => {
@@ -1346,6 +1361,7 @@ describe('only the GLOBAL assistant reaches a persistent environment (Codex P1, 
 
   beforeEach(() => {
     vi.clearAllMocks();
+    mockCanRunCode.mockResolvedValue({ ok: true });
     mockIsLocalEnvsEnabled.mockReturnValue(true);
     mockFindEnvById.mockResolvedValue({ id: ENV_ID, name: 'mac', driveId: 'drive-1', substrate: 'local', visibleToGlobalAssistant: true });
     mockFindLocalByEnvId.mockResolvedValue({ envId: ENV_ID, ownerId: 'u1', label: 'jono-macstudio' });
@@ -1386,10 +1402,10 @@ describe('only the GLOBAL assistant reaches a persistent environment (Codex P1, 
 });
 
 describe('createResolveSandboxActorContext — the conversation kind rides the actor context', () => {
-  it('marks a global chat source global, and every other surface page', async () => {
+  it("keeps a request's global chat source distinct from persisted assistant authority", async () => {
     const resolve = createResolveSandboxActorContext(makeDeps());
     const global = await resolve({ userId: 'u1', accessActor: U1, conversationId: 'conv-1', chatSource: { type: 'global' } });
-    expect('error' in global ? null : global.conversationKind).toBe('global');
+    expect('error' in global ? null : global.conversationKind).toBe('page');
 
     const page = await resolve({
       userId: 'u1',
@@ -1424,6 +1440,7 @@ describe('a CLOUD (Sprite) env reaches by canRunCode parity (founder ruling 2026
 
   beforeEach(() => {
     vi.clearAllMocks();
+    mockCanRunCode.mockResolvedValue({ ok: true });
     mockIsLocalEnvsEnabled.mockReturnValue(true);
     mockCanRunCode.mockResolvedValue({ ok: true });
     mockResolveDriveEnvPayer.mockResolvedValue({ payerId: 'drive-owner', tier: 'pro' });

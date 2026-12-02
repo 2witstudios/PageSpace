@@ -39,6 +39,7 @@ vi.mock('@/retained-adapters/agent-settings', async () => {
 });
 
 vi.mock('@/ui/chat/use-chat-data/use-chat-data', () => ({
+  useImagoPageId: () => null,
   useAgentConversations: () => ({
     conversations: [
       {

@@ -231,6 +231,7 @@ interface PageChatRequestBody {
   isReadOnly?: boolean;
   /** Optional web search toggle (defaults to false). */
   webSearchEnabled?: boolean;
+  showPageTree?: boolean;
   /** Optional image-generation toggle (defaults to false). */
   imageGenEnabled?: boolean;
   contextRef?: ContextRef;
@@ -436,6 +437,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
       contextRef,
       mcpTools, // MCP tool schemas from desktop client (optional)
       isReadOnly, // Optional read-only mode toggle
+      showPageTree,
       webSearchEnabled, // Optional web search toggle (defaults to false)
       imageGenEnabled, // Optional image-generation toggle (defaults to false)
     }: PageChatRequestBody = requestBody;
@@ -577,9 +579,27 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     // !mentionPage guard covers only the outer-catch running before this line executes.
     mentionPage = { driveId: page.driveId, title: page.title };
 
+    // A built-in Imago agent replaces the Global Assistant one for one
+    // (IMG-10.10): run by its owner, this turn hands it the Global Assistant's
+    // tools and context (`assistant-surface.ts`) minus the drives the owner
+    // keeps it out of; run by anyone else it gets no tools at all. Null for
+    // every other agent, whose turn this leaves unchanged. Fails closed: a
+    // failed load fails the turn rather than running Imago as an ordinary
+    // agent with per-agent integration grants (IMG-4.9).
+    const imagoContext: ImagoAgentContext | null = await loadImagoAgentContext({ userId, agentPageId: chatId });
+    const [user] = await db.select().from(users).where(eq(users.id, userId));
+    if (imagoContext) {
+      // Imago uses the same persisted account default as Classic. Older page
+      // chat clients still send the generic page agent's model fields.
+      selectedProvider = user?.currentAiProvider ?? undefined;
+      selectedModel = user?.currentAiModel ?? undefined;
+    }
+    const foreignImago = imagoContext === null && (await findBuiltinAgentOwner(chatId)) !== null;
+    turnTimer.mark('imago_context_loaded');
+
     // Vision capability gate — reject images sent to non-vision models
     if (messageHasImages) {
-      const effectiveModel = selectedModel || page.aiModel;
+      const effectiveModel = selectedModel || (imagoContext ? DEFAULT_MODEL : page.aiModel);
       if (effectiveModel && !hasVisionCapability(effectiveModel)) {
         loggers.ai.warn('AI Chat API: Images sent to non-vision model', { model: effectiveModel });
         return NextResponse.json(
@@ -650,16 +670,6 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     }
     turnTimer.mark('member_drive_context_loaded');
 
-    // A built-in Imago agent replaces the Global Assistant one for one
-    // (IMG-10.10): run by its owner, this turn hands it the Global Assistant's
-    // tools and context (`assistant-surface.ts`) minus the drives the owner
-    // keeps it out of; run by anyone else it gets no tools at all. Null for
-    // every other agent, whose turn this leaves unchanged. Fails closed: a
-    // failed load fails the turn rather than running Imago as an ordinary
-    // agent with per-agent integration grants (IMG-4.9).
-    const imagoContext: ImagoAgentContext | null = await loadImagoAgentContext({ userId, agentPageId: chatId });
-    const foreignImago = imagoContext === null && (await findBuiltinAgentOwner(chatId)) !== null;
-    turnTimer.mark('imago_context_loaded');
 
     loggers.ai.debug('AI Page Chat API: Using custom agent configuration', {
       hasCustomSystemPrompt: !!customSystemPrompt,
@@ -783,7 +793,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     const answeredMessage = userMessage ?? regenerated;
     // A regenerate re-answers stored images on the model the Retry names — gate it as the send was.
     if (regenerated) {
-      const visionRefusal = visionRefusalFor(regenerated, selectedModel || page.aiModel);
+      const visionRefusal = visionRefusalFor(regenerated, selectedModel || (imagoContext ? DEFAULT_MODEL : page.aiModel));
       if (visionRefusal) return visionRefusal;
     }
 
@@ -818,7 +828,6 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     // the user's message OR create the conversation row. Otherwise an out-of-credits
     // request leaves an orphaned conversation/message that the client never receives
     // back and that reappears (duplicated) once the user tops up and retries.
-    const [user] = await db.select().from(users).where(eq(users.id, userId));
     turnTimer.mark('user_loaded');
 
     // Prepaid credit gate: block out-of-credits users before persisting their
@@ -1290,7 +1299,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     // mutation and keeps its optimistic-concurrency semantics. Losing the echo
     // costs a stale picker default until the next successful write; failing the
     // turn costs the conversation.
-    if (selectedProvider && selectedModel && chatId) {
+    if (!imagoContext && selectedProvider && selectedModel && chatId) {
       if (selectedProvider !== page.aiProvider || selectedModel !== page.aiModel) {
         const configPageId = chatId;
         const expectedRevision = typeof page.revision === 'number' ? page.revision : undefined;
@@ -1732,7 +1741,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     // The Tier B approval click (GA wave 2), injected by the shared helper ONLY
     // when the session is bound to a LOCAL environment (never for a page agent
     // with the sandbox off). Imago is offered it exactly as the Global Assistant is.
-    const envApproval = await withEnvApprovalTool(filteredTools, imagoContext || sandboxEnabled ? conversationId : undefined);
+    const envApproval = await withEnvApprovalTool(filteredTools, imagoContext || sandboxEnabled ? conversationId : undefined, imagoContext ? { actor: turnActor, addressedTools: Boolean(preExposureTools.bash || preExposureTools.writeFile || preExposureTools.editFile) } : undefined);
     filteredTools = envApproval.tools as ToolSet;
     if (envApproval.injected) allowedToolNames.push(REQUEST_ENV_APPROVAL_TOOL_NAME);
     const { pauseToolNames } = envApproval;
@@ -1763,7 +1772,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
         actor: turnActor,
         location: turnLocation,
         readOnly: readOnlyMode,
-        showPageTree: page.includePageTree === true,
+        showPageTree: showPageTree === true,
         allowedDriveIds: getAllowedDriveIds(authResult),
         excludedDriveIds: imagoContext.excludedDriveIds,
         modelKeySource: turnKeySource,
