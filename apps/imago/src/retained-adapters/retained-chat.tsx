@@ -1,13 +1,13 @@
 'use client';
 
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import useSWR from 'swr';
 import type { FileUIPart } from 'ai';
 import { ChatMessagesArea } from '@/retained/components/ai/shared/chat/ChatMessagesArea';
 import { ChatInput } from '@/retained/components/ai/chat/input';
 import { hasVisionCapability } from '@/retained/lib/ai/core/vision-models';
 import { useChatAttachments } from './chat-attachments';
-import { useUiState, getUiState } from '@/ui/store/store';
+import { useRetainedChatDraft } from './chat-draft';
 import AssistantSessionChat from '@/retained/components/agents/chat/AssistantSessionChat';
 import { useRetainedChatSelection } from './session-selection';
 import { usePermissions } from '@/retained/hooks/usePermissions';
@@ -32,13 +32,13 @@ import { ChatColumnProvider, useChatColumnClass } from '@/retained/components/ai
 import { cn } from '@/retained/lib/utils';
 
 /** Classic's Home line and suggestions for a new, empty conversation; picking one fills the composer. */
-function HomeWelcome({ imago }: { imago: boolean }) {
+function HomeWelcome({ imago, onSelect }: { imago: boolean; onSelect: (text: string) => void }) {
   const { line } = useHomeSignals();
   const column = useChatColumnClass();
   const welcome = <>
     {imago && <ImagoOrb size="hero" live label="Imago" />}
     <HomeLine line={line} />
-    <HomeSuggestions suggestions={line.suggestions} onSelect={text => dispatch(transactions.setChatDraft, text)} />
+    <HomeSuggestions suggestions={line.suggestions} onSelect={onSelect} />
   </>;
   return <div className="flex min-h-0 flex-1 flex-col items-center justify-center overflow-auto px-4">
     {column === '' ? welcome : <div className={cn('flex flex-col items-center', column)}>{welcome}</div>}
@@ -56,18 +56,16 @@ type RetainedChatProps = {
   /** The host renders its own out-of-credits alert in aboveComposer, so the built-in banner steps aside for that cause (IMC-10.10). */
   ownsCreditsAlert?: boolean;
   /**
-   * Stay on `agentId` and this conversation, ignoring the global selection (the agent page's Chat
-   * tab, IMC-3.11): selecting an agent elsewhere must not move this chat, and this chat must not
-   * move the Imago column.
-   */
-  isolated?: boolean;
-  /**
    * The reading column the chat's content is centred in, when the chat fills a wider pane
    * (Imago's full-screen chat). The scroller itself spans the pane, so its scrollbar is at the
    * pane's edge and the gutters scroll the thread. Omitted wherever the chat already fits.
    */
   column?: string;
-};
+} & (
+  | { isolated?: false; onConversationCreated?: never }
+  // The agent page has its own selection and adopts new conversations without remounting this host.
+  | { isolated: true; onConversationCreated: (id: string) => void }
+);
 
 /**
  * One chat host for Imago and any agent page. In Imago's own chat its orb stands in for the
@@ -88,7 +86,7 @@ export function RetainedChat(props: RetainedChatProps) {
   </ImagoThread>;
 }
 
-function RetainedChatHost({ agentId, name, conversationId, resolving, placeholder, aboveComposer, ownsCreditsAlert, home, isolated, imago, column = '' }: RetainedChatProps & { imago: boolean }) {
+function RetainedChatHost({ agentId, name, conversationId, resolving, placeholder, aboveComposer, ownsCreditsAlert, home, isolated, onConversationCreated, imago, column = '' }: RetainedChatProps & { imago: boolean }) {
   const sharedSelection = useRetainedChatSelection(state => state.selection);
   const selection = isolated ? null : sharedSelection;
   const selectedAgentId = selection ? selection.agentId : agentId;
@@ -101,7 +99,7 @@ function RetainedChatHost({ agentId, name, conversationId, resolving, placeholde
   const [firstSend, setFirstSend] = useState<{
     id: string; conversationId: string; text: string; files: FileUIPart[]; attachmentIds: string[];
   } | null>(null);
-  const input = useUiState(state => state.resources.chatDraft);
+  const [input, setInput] = useRetainedChatDraft();
   const { attachments, addFiles, removeFile, getFilesForSend } = useChatAttachments();
   // JOURNEYS-2: the first send in a drive waits for the drive's spend preview to RESOLVE.
   // undefined = no drive context (never gated); false = still pending or failed (gated).
@@ -109,11 +107,18 @@ function RetainedChatHost({ agentId, name, conversationId, resolving, placeholde
   const firstSendPreviewResolved: boolean | undefined = page?.driveId
     ? firstSendDrivePreview.spend !== null
     : undefined;
-  const restoreDraft = (text: string) => {
-    if (getUiState().resources.chatDraft === '') dispatch(transactions.setChatDraft, text);
-  };
+  const restoreDraft = (text: string) => setInput(current => current === '' ? text : current);
+  const adoptConversation = onConversationCreated ?? (id => dispatch(transactions.openConversation, id));
   const latest = useRef(agentId);
   latest.current = agentId;
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  const selectionChanged = () => latest.current !== agentId || (isolated
+    ? !mounted.current
+    : useRetainedChatSelection.getState().selection !== null);
   const chooseDraftSource = async (walletId: string): Promise<void> => {
     if (creating.current || !agentId || !page || permissions?.canEdit !== true) throw new Error('This conversation cannot be started right now.');
     creating.current = true;
@@ -122,8 +127,8 @@ function RetainedChatHost({ agentId, name, conversationId, resolving, placeholde
     try {
       // The server validates the selected source before writing it on the new row. No message is sent here.
       const id = await createConversation(client, agentId, walletId);
-      if (latest.current !== agentId || (!isolated && useRetainedChatSelection.getState().selection !== null)) throw new Error('The selected chat changed. Choose the source again.');
-      dispatch(transactions.openConversation, id);
+      if (selectionChanged()) throw new Error('The selected chat changed. Choose the source again.');
+      adoptConversation(id);
     } catch (error) {
       setCreationError(true);
       throw error;
@@ -133,7 +138,7 @@ function RetainedChatHost({ agentId, name, conversationId, resolving, placeholde
     }
   };
   const prepareFirstSend = async () => {
-    const text = getUiState().resources.chatDraft;
+    const text = input;
     const files = getFilesForSend();
     if (creating.current || !agentId || !page || permissions?.canEdit !== true || (!text.trim() && !files.length)) return;
     // JOURNEYS-2: unresolved source preview → no conversation, no charge. The strip above
@@ -143,15 +148,15 @@ function RetainedChatHost({ agentId, name, conversationId, resolving, placeholde
     setPreparing(true);
     setCreationError(false);
     const attachmentIds = attachments.filter(item => !item.processing && item.dataUrl).map(item => item.id);
-    dispatch(transactions.setChatDraft, '');
+    setInput('');
     try {
       const id = await createConversation(client, agentId);
-      if (latest.current !== agentId || (!isolated && useRetainedChatSelection.getState().selection !== null)) {
+      if (selectionChanged()) {
         restoreDraft(text);
         return;
       }
       setFirstSend({ id, conversationId: id, text, files, attachmentIds });
-      dispatch(transactions.openConversation, id);
+      adoptConversation(id);
     } catch {
       restoreDraft(text);
       setCreationError(true);
@@ -167,12 +172,12 @@ function RetainedChatHost({ agentId, name, conversationId, resolving, placeholde
   if (!page || (resolving && !selection && !shownId)) return renderLoadingState('Opening chat…');
   if (!shownId) return <RetainedSurface><div className="@container flex h-full min-w-0 min-h-0 flex-col">
     <div className="min-h-0 min-w-0 flex-1 overflow-hidden flex flex-col">{home
-      ? <HomeWelcome imago={imago} />
+      ? <HomeWelcome imago={imago} onSelect={setInput} />
       : <ChatMessagesArea messages={[]} isLoading={false} isStreaming={false} />}</div>
     {home && <OnboardingGate />}
     {creationError && <p role="alert" className={cn('px-2 text-sm text-destructive', column)}>Could not open this chat. Try sending again.</p>}
     <div className={cn('space-y-1.5 px-3 pt-2 pb-3', column)}>{aboveComposer}<SpendStrip conversationId={null} driveId={page.driveId} hasMessages={false} onChooseDraftSource={permissions?.canEdit === true && !preparing ? chooseDraftSource : undefined} /><ChatInput value={input}
-      onChange={value => dispatch(transactions.setChatDraft, value)} onSend={() => void prepareFirstSend()}
+      onChange={setInput} onSend={() => void prepareFirstSend()}
       disabled={preparing || permissions?.canEdit !== true}
       sendDisabled={firstSendPreviewResolved === false} isStreaming={false} onStop={() => undefined} hideModelSelector variant="sidebar" showMention
       placeholder={placeholder ?? `Message ${name}...`} inputLabel={`Message ${name}`} hasVision={hasVisionCapability(page.aiModel || '')}

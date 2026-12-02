@@ -19,8 +19,6 @@
  * pipeline via `useAssistantSessionChat`) renders the identical surface — one
  * view, two state hooks, per the "one chat surface" rule.
  */
-import { useUiState, getUiState } from '@/ui/store/store';
-import { dispatch, transactions } from '@/ui/store/transactions';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { FileUIPart } from 'ai';
 import { Loader2 } from 'lucide-react';
@@ -39,6 +37,7 @@ import { SidebarMessagesContent } from '@/retained/components/layout/right-sideb
 import { hasVisionCapability } from '@/retained/lib/ai/core/vision-models';
 import { useOpenPagePane } from '@/retained/lib/ai/shared/hooks/useOpenPagePane';
 import { useChatAttachments } from '@/retained-adapters/chat-attachments';
+import { useRetainedChatDraft } from '@/retained-adapters/chat-draft';
 import { useImageAttachments } from '@/retained/lib/ai/shared/hooks/useImageAttachments';
 import { useDraft } from '@/retained/hooks/useDraft';
 import { buildDraftKey } from '@/retained/lib/draft/draft';
@@ -173,19 +172,15 @@ export function SessionChatView({
   isReadOnly = false,
   imagoComposer,
 }: SessionChatViewProps) {
-  // Imago's column keeps one draft and one attachment set across navigation; every other
-  // surface (a Console pane, several side by side) owns its own, as classic's composer does.
-  const sharedDraft = useUiState(state => state.resources.chatDraft);
-  const setSharedDraft = useCallback((next: string | ((current: string) => string)) => {
-    dispatch(transactions.setChatDraft, typeof next === 'function' ? next(getUiState().resources.chatDraft) : next);
-  }, []);
+  // Retained hosts provide the same draft and attachments before and after conversation creation.
+  const [retainedDraft, setRetainedDraft] = useRetainedChatDraft(Boolean(imagoComposer));
   // Keyed by conversation, so it outlives the pane's History and Settings tabs and a session switch.
   const { draft: ownDraft, setDraft: setOwnDraft } = useDraft(imagoComposer ? '' : buildDraftKey('ai', conversationId));
-  const input = imagoComposer ? sharedDraft : ownDraft;
-  const setInput = imagoComposer ? setSharedDraft : setOwnDraft;
-  const sharedAttachments = useChatAttachments();
+  const input = imagoComposer ? retainedDraft : ownDraft;
+  const setInput = imagoComposer ? setRetainedDraft : setOwnDraft;
+  const retainedAttachments = useChatAttachments();
   const ownAttachments = useImageAttachments();
-  const { attachments, addFiles, removeFile, restoreFiles, getFilesForSend } = imagoComposer ? sharedAttachments : ownAttachments;
+  const { attachments, addFiles, removeFile, restoreFiles, getFilesForSend } = imagoComposer ? retainedAttachments : ownAttachments;
   const [showError, setShowError] = useState(true);
   const [undoMessageId, setUndoMessageId] = useState<string | null>(null);
   const sideQuestion = useSideQuestion(conversationId);

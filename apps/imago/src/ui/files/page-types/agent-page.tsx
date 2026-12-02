@@ -6,6 +6,7 @@ import { AlarmClock, Bot, Cable, History, KeyRound, MessageSquare, Moon, Plus, S
 import { toast } from 'sonner';
 import Link from '@/retained-adapters/link';
 import { RetainedChat } from '@/retained-adapters/retained-chat';
+import { IsolatedChatComposer } from '@/retained-adapters/chat-draft';
 import type { AgentSettingsCategory, AgentSettingsMenuItem } from '@/retained/components/ai/page-agents/AgentSettingsMenu';
 import { AgentSettings } from '@/retained-adapters/agent-settings';
 import PageAgentHistoryTab from '@/retained/components/ai/page-agents/PageAgentHistoryTab';
@@ -268,11 +269,13 @@ export function AgentPage({ page, driveId, pageId }: PageTypeProps) {
         onSelect={select}
         onNewConversation={startNewConversation}
       />
-      {view === 'chat' && (
-        <div className="flex min-h-0 flex-1 flex-col">
-          <RetainedChat key={chatKey} agentId={pageId} name={page.title} conversationId={conversationId} resolving={false} isolated aboveComposer={<ChipsRow conversationId={conversationId} agentId={pageId} driveId={driveId} agentName={page.title} />} />
-        </div>
-      )}
+      <IsolatedChatComposer key={chatKey}>
+        {view === 'chat' && (
+          <div className="flex min-h-0 flex-1 flex-col">
+            <RetainedChat agentId={pageId} name={page.title} conversationId={conversationId} resolving={false} isolated onConversationCreated={setConversationId} aboveComposer={<ChipsRow conversationId={conversationId} agentId={pageId} driveId={driveId} agentName={page.title} />} />
+          </div>
+        )}
+      </IsolatedChatComposer>
       {view === 'history' && (
         <AgentHistory pageId={pageId} currentConversationId={conversationId} onOpen={openConversation} onDeleted={deleted} />
       )}
