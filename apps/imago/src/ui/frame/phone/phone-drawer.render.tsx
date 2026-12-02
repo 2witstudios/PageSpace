@@ -36,6 +36,7 @@ const DRAWER_LABEL = 'Sidebar';
 const DRAWER_NAV_LABEL = 'Sidebar navigation';
 
 export type PhoneDrawerRenderProps = {
+  readonly open?: boolean;
   readonly rows: readonly DrawerRow[];
   /** Void action: a row that is not the selected one was tapped; its list swaps in. */
   readonly onSelect: (section: DrawerSection) => void;
@@ -164,13 +165,14 @@ const renderFooter = (props: PhoneDrawerRenderProps): ReactNode => {
  * section's list, and the account, Notifications and Drive settings at the foot.
  */
 export function renderPhoneDrawer(props: PhoneDrawerRenderProps): ReactNode {
+  const open = props.open ?? true;
   return (
-    <div className={phoneDrawerLayerClass} data-slot="phone-drawer">
+    <div className={phoneDrawerLayerClass} data-slot="phone-drawer" data-drawer-open={open ? '' : undefined} inert={!open} aria-hidden={open ? undefined : true}>
       <button type="button" className={phoneSheetScrimClass} aria-label="Dismiss sidebar" tabIndex={-1} onClick={props.onDismiss} />
       <div
         ref={props.panelRef}
-        role="dialog"
-        aria-modal="true"
+        role={open ? 'dialog' : undefined}
+        aria-modal={open ? true : undefined}
         aria-label={DRAWER_LABEL}
         tabIndex={-1}
         className={phoneDrawerClass}

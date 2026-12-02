@@ -2,7 +2,7 @@ import { cn } from '../../cn';
 import { phoneHitControlClass } from './phone-head-class';
 
 /** The layer over the whole phone frame while the drawer is open: the scrim, the panel on its left. */
-export const phoneDrawerLayerClass = 'absolute inset-0 z-popover';
+export const phoneDrawerLayerClass = 'absolute inset-0 z-popover not-data-drawer-open:pointer-events-none';
 
 /**
  * The drawer: min(328px, 85vw) wide, full height, sliding in from the left edge, one material from

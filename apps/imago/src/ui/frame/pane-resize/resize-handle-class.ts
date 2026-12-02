@@ -3,7 +3,7 @@
  * its hit area straddles the seam, under the scrims and sheets. `touch-none` keeps a touch drag
  * from being taken as a pan (which would cancel the pointer).
  */
-export const resizeSeamClass = 'relative z-resize w-0 flex-none';
+export const resizeSeamClass = 'workspace-motion absolute inset-y-0 z-resize w-0';
 
 export const resizeHitClass =
   'group absolute inset-y-0 -left-resize-half flex w-resize-hit cursor-col-resize touch-none justify-center outline-none';

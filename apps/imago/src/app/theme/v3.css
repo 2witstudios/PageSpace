@@ -213,17 +213,16 @@
   overflow-y: auto;
   padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px));
 }
-/* The drawer slides in from the left edge; the global reduced-motion rule cuts it to nothing. */
-@keyframes phone-drawer-in {
-  from {
-    transform: translateX(-100%);
-  }
-  to {
-    transform: translateX(0);
-  }
-}
+/* The phone drawer retargets its transform even when reopened before it exits. */
 @utility phone-drawer-motion {
-  animation: phone-drawer-in 240ms var(--ease-pane);
+  transform: translateX(-100%);
+  transition: transform 240ms var(--ease-pane);
+  [data-drawer-open] > & {
+    transform: translateX(0);
+    @starting-style {
+      transform: translateX(-100%);
+    }
+  }
 }
 
 /* Share in the page head (SPEC v3: outlined, 30px, radius 8, identical everywhere). The trigger

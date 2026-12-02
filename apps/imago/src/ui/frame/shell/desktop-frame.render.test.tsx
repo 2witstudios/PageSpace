@@ -2,20 +2,24 @@ import { describe, test } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { createElement as h } from 'react';
 import { renderToString } from 'react-dom/server';
-import { columnsFor } from '../stage/columns';
-import { isHideableSection, paneLayout, stageFor } from '../stage/stage';
+import { NO_SIZES } from '../pane-resize/pane-sizes';
+import { layoutFor } from './workspace-layout';
+import { stageFor } from '../stage/stage';
 import { renderTabBar } from '../tabs/tab-bar.render';
 import { renderShell } from './shell.render';
 
 const shell = (desktopFrame: boolean | undefined): string => {
   const stage = stageFor('/drive-1');
-  const columns = columnsFor(stage, { paneCollapsed: isHideableSection(stage.section), imagoCollapsed: false, imagoClosed: false });
+  const workspace = layoutFor(stage, {
+    collapsedSections: [], imagoCollapsed: false, imagoClosed: false,
+    paneSheetOpen: false, phoneDrawerOpen: false, phoneAsking: false, sizes: NO_SIZES,
+  }, { tier: 'desktop', rowWidth: null });
   return renderToString(
     renderShell({
       stage,
       hydrated: true,
-      layout: paneLayout(stage, { collapsedSections: [] }),
-      columns,
+      workspace,
+      tier: 'desktop',
       desktopFrame,
       rail: h('p', null, 'rail'),
       banner: h('p', null, 'banner'),

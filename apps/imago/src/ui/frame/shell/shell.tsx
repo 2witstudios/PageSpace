@@ -1,7 +1,7 @@
 'use client';
 
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { useEffect, useState, type ReactNode } from 'react';
+import { Fragment, useLayoutEffect, useState, useTransition, type ReactNode } from 'react';
 import useSWR from 'swr';
 import { useUiState } from '../../store/store';
 import type { UiState } from '../../store/state';
@@ -32,7 +32,7 @@ import { ConversationHead } from '../../messages/dm-head/conversation-head';
 import { AppBanner } from '../banners/app-banner';
 import { TabBar } from '../tabs/tab-bar';
 import { sectionPath } from '../tabs/tabs-model';
-import { columnsFor, type Columns } from '../stage/columns';
+import type { Columns } from '../stage/columns';
 import { AccountNavPane, DriveSettingsNavPane } from '../../settings/settings-nav/settings-nav-pane';
 import { Rail } from '../rail/rail';
 import { PhoneAsk, PhonePageAsk } from '../phone/phone-ask';
@@ -42,28 +42,25 @@ import { OpenSidebar, PhoneCountsProvider, PhoneDrawer } from '../phone/phone-dr
 import { drawerStageFor } from '../phone/phone-drawer-model';
 import { phoneDocBodyClass } from '../phone/phone-doc-class';
 import type { PaneVariant } from '../list-pane/list-pane-class';
-import { renderPhoneShell } from '../phone/phone-shell.render';
 import { useViewportTier } from '../viewport/use-viewport-tier';
 import { ResizeHandle } from '../pane-resize/resize-handle';
 import { usePaneSizes } from '../pane-resize/use-pane-sizes';
-import { TOKEN_WIDTHS, dockedColumns } from '../pane-resize/pane-sizes';
 import { useRowWidth } from '../pane-resize/use-row-width';
 import { driveHomeHref, railDrive } from '../rail/rail-items';
 import {
   consoleStage,
   isConsole,
   isHideableSection,
-  type HideableSection,
   isListSection,
   type ListPane as ListPaneSlot,
-  paneLayout,
   stageFor,
   stageTitle,
   toolOf,
-  type PaneLayout,
   type Stage,
 } from '../stage/stage';
 import { columnClass } from './shell-class';
+import { layoutFor } from './workspace-layout';
+import { useWorkspaceFocus } from './use-workspace-focus';
 import { dispatch, transactions } from '../../store/transactions';
 import { renderShell } from './shell.render';
 import { useHydrated } from './use-hydrated';
@@ -89,24 +86,7 @@ const selectPaneSheetOpen = (state: UiState) => state.resources.paneSheetOpen;
 const selectImagoCollapsed = (state: UiState) => state.resources.imagoCollapsed;
 const selectImagoClosed = (state: UiState) => state.resources.imagoClosed;
 
-/**
- * A drive the API does not list for the viewer (it lists every drive they
- * can reach): only the object column opens, holding the not-found object,
- * whatever section the address named.
- */
-const notFoundLayout: PaneLayout = { list: 'closed', listHidden: false, object: true };
-
-const notFoundColumns: Columns = {
-  pane: false,
-  page: true,
-  imago: 'docked',
-  paneSheet: false,
-  showSidebarIn: null,
-  askPill: false,
-  collapseImago: true,
-  closeImago: false,
-  closePage: false,
-};
+const selectPhoneDrawerOpen = (state: UiState) => state.resources.phoneDrawerOpen;
 
 const homeHref = (homeDriveId: string | null): string | null =>
   homeDriveId === null ? null : `/${encodeURIComponent(homeDriveId)}`;
@@ -236,41 +216,51 @@ export function Shell({ children, homeDriveId, initialDrives }: ShellProps) {
   const tier = useViewportTier();
   const phone = tier === 'phone';
   const paneSheetOpen = useUiState(selectPaneSheetOpen);
-  // Navigating from the narrow pane sheet closes it, so the page it opened is not left covered.
-  // (A Console pick changes only the query; the Console pane closes the sheet itself.)
-  useEffect(() => {
+  const phoneDrawerOpen = useUiState(selectPhoneDrawerOpen);
+  const address = search === '' ? pathname : `${pathname}?${search}`;
+  const [previousAddress, setPreviousAddress] = useState(address);
+  const [askedAt, setAskedAt] = useState<string | null>(null);
+  // A stale route-local choice should stay closed if Back returns to this address.
+  if (previousAddress !== address) {
+    setPreviousAddress(address);
+    setAskedAt(null);
+  }
+  useLayoutEffect(() => {
     dispatch(transactions.closePaneSheet, undefined);
-  }, [pathname]);
-  // Below 1024px (not phone) the pane is a sheet: hidden until Show sidebar, whatever desktop remembers.
-  const sheetSections = (): readonly HideableSection[] =>
-    !isHideableSection(stage.section)
-      ? collapsedSections
-      : paneSheetOpen
-        ? collapsedSections.filter((entry) => entry !== stage.section)
-        : [...collapsedSections, stage.section];
-  const effectiveCollapsed = tier === 'narrow' ? sheetSections() : collapsedSections;
+  }, [address, tier]);
+
+  const [closeTarget, setCloseTarget] = useState<string | null>(null);
+  const [navigating, startNavigation] = useTransition();
+  const pageClosed = closeTarget !== null && closeTarget === address;
+  useLayoutEffect(() => {
+    if (pageClosed) dispatch(transactions.openImago, undefined);
+    if (pageClosed || !navigating) setCloseTarget(null);
+  }, [pageClosed, navigating]);
+  const closePage = (href: string) => {
+    startNavigation(() => {
+      setCloseTarget(href);
+      router.push(href, { scroll: false });
+    });
+  };
+
   const missing = driveStatus(drives, stage.driveId) === 'missing';
-  // A phone has no left pane to collapse: its list is a screen of its own.
-  const layout = missing ? notFoundLayout : paneLayout(stage, { collapsedSections: phone ? [] : effectiveCollapsed });
-  const columns = missing
-    ? notFoundColumns
-    : columnsFor(
-        stage,
-        {
-          paneCollapsed: !phone && isHideableSection(stage.section) && effectiveCollapsed.includes(stage.section),
-          imagoCollapsed,
-          imagoClosed,
-        },
-        tier,
-      );
+  const { sizes, setSize } = usePaneSizes();
+  const row = useRowWidth();
+  const workspace = layoutFor(stage, {
+    collapsedSections,
+    imagoCollapsed: !pageClosed && imagoCollapsed,
+    imagoClosed: !pageClosed && imagoClosed,
+    paneSheetOpen,
+    phoneDrawerOpen,
+    phoneAsking: askedAt === address,
+    sizes,
+  }, { tier, rowWidth: row.width }, missing);
+  const { list: layout, columns, docked } = workspace;
+  const focus = useWorkspaceFocus(workspace);
   const drive = drives?.find((entry) => entry.id === stage.driveId);
   const title = missing ? 'Not found' : stageTitle(stage);
   const hydrated = useHydrated();
-  // Ask on a phone page opens Imago full-screen; it is the page it was asked on, so leaving the page ends it.
-  const [askedAt, setAskedAt] = useState<string | null>(null);
   const desktopFrame = useDesktopFrame();
-  const { sizes, setSize } = usePaneSizes();
-  const row = useRowWidth();
   // A phone has no columns: every screen's head opens the drawer, and Ask (Imago) ends the head
   // on every screen that is not a chat. On a list or a tool, Ask opens the drive's chat.
   const phoneDrive = railDrive(stage, homeDriveId);
@@ -280,15 +270,25 @@ export function Shell({ children, homeDriveId, initialDrives }: ShellProps) {
   const objectLeading = phone ? phoneLeading : opener(stage, columns, 'page');
   const pageTrailing = (
     <span className="flex flex-none items-center gap-1">
-      {columns.askPill ? <AskPill label={askLabelFor(stage)} /> : null}
+      {!phone && columns.askPill ? <AskPill label={askLabelFor(stage)} /> : null}
       {phone && stage.object?.kind !== 'conversation' ? phoneAsk : null}
-      {columns.closePage ? <ClosePage href={sectionPath(stage)} /> : null}
+      {columns.closePage ? <ClosePage href={sectionPath(stage)} navigate={closePage} /> : null}
     </span>
   );
+  const pageObject = !missing && stage.object?.kind === 'page' ? stage.object : null;
+  const phoneDocument = phone && pageObject !== null;
   const objectColumn = (
     <section className={columnClass} aria-label={title}>
-      {!missing && stage.object?.kind === 'page' ? (
-        <PageHead pageId={stage.object.pageId} leading={objectLeading} trailing={pageTrailing} />
+      {phoneDocument ? (
+        <PhoneDocHead
+          stage={stage}
+          pageId={pageObject.pageId}
+          driveKey={phoneDrive ?? 'home'}
+          leading={phoneLeading}
+          ask={<PhonePageAsk pageId={pageObject.pageId} onPress={() => setAskedAt(address)} />}
+        />
+      ) : pageObject !== null ? (
+        <PageHead pageId={pageObject.pageId} leading={objectLeading} trailing={pageTrailing} />
       ) : !missing && stage.object?.kind === 'conversation' ? (
         <ConversationHead conversationId={stage.object.conversationId} leading={objectLeading} trailing={pageTrailing} />
       ) : !missing && isConsole(stage) ? (
@@ -301,7 +301,10 @@ export function Shell({ children, homeDriveId, initialDrives }: ShellProps) {
       ) : (
         renderPaneHeader({ title, leading: objectLeading, actions: missing ? null : pageTrailing })
       )}
-      <div className="min-h-0 flex-1 overflow-y-auto phone:phone-safe-bottom">
+      <div
+        className={phoneDocument ? `${phoneDocBodyClass} overflow-y-auto` : 'min-h-0 flex-1 overflow-y-auto phone:phone-safe-bottom'}
+        data-phone-doc-body={phoneDocument ? '' : undefined}
+      >
         {missing ? renderNotFound({ ...DRIVE_NOT_FOUND, homeHref: homeHref(homeDriveId) }) : (
           children
         )}
@@ -313,90 +316,40 @@ export function Shell({ children, homeDriveId, initialDrives }: ShellProps) {
       stage={stage}
       driveName={drive?.name}
       homeDriveId={homeDriveId}
-      leading={phone ? phoneLeading : opener(stage, columns, 'imago')}
-      trailing={columns.collapseImago ? <CollapseImago /> : columns.closeImago ? <CloseImago /> : null}
+      leading={phone ? (
+        <>{phoneLeading}{workspace.phoneAsking && pageObject !== null
+          ? <PhoneChatBack pageId={pageObject.pageId} onBack={() => setAskedAt(null)} />
+          : null}</>
+      ) : opener(stage, columns, 'imago')}
+      trailing={phone ? null : columns.collapseImago ? <CollapseImago /> : columns.closeImago ? <CloseImago /> : null}
     />
   );
-  if (phone) {
-    const pageObject = !missing && stage.object?.kind === 'page' ? stage.object : null;
-    const asking = pageObject !== null && askedAt === pathname;
-    // A page on a phone: its 52px head over the body; the toolbar docks over the keyboard while editing (C-Resp-Phone-Doc).
-    const phoneObject =
-      pageObject === null ? (
-        objectColumn
-      ) : (
-        <section className={columnClass} aria-label={title}>
-          <PhoneDocHead
-            stage={stage}
-            pageId={pageObject.pageId}
-            driveKey={phoneDrive ?? 'home'}
-            leading={phoneLeading}
-            ask={<PhonePageAsk pageId={pageObject.pageId} onPress={() => setAskedAt(pathname)} />}
-          />
-          <div className={`${phoneDocBodyClass} overflow-y-auto`} data-phone-doc-body="">{children}</div>
-        </section>
-      );
-    // Full-screen Imago over the page, Back in its head (C-Resp-Phone-Chat).
-    const phoneChat = (
-      <ChatPane
-        stage={stage}
-        driveName={drive?.name}
-        homeDriveId={homeDriveId}
-        leading={pageObject === null ? phoneLeading : <>{phoneLeading}<PhoneChatBack pageId={pageObject.pageId} onBack={() => setAskedAt(null)} /></>}
-        trailing={null}
-      />
-    );
-    // One column (C-Resp-Phone-Tree): the page the URL names; else the section's own screen.
-    const listScreen = missing ? null : listFor(stage, layout.list, { leading: phoneLeading, trailing: phoneAsk });
-    const screen =
-      asking
-        ? phoneChat
-        : stage.object !== null || missing
-        ? phoneObject
-        : stage.section === 'chat'
-          ? chatColumn
-          : (listScreen ?? objectColumn);
-    // Home's list in the drawer switches the chat in shell state: the drawer then shows the Home chat.
-    const onHomeChat = stage.section === 'chat' && stage.object === null && stage.driveId === phoneDrive;
-    const onChatPick = () => {
-      dispatch(transactions.closePhoneDrawer, undefined);
-      if (!onHomeChat && phoneChatHref !== null) router.push(phoneChatHref);
-    };
-    return <HomeDriveProvider value={homeDriveId}><PhoneCountsProvider>{renderPhoneShell({
-      stage,
-      hydrated,
-      screen: <><RetainedSurface fill={false}><OrgSurfaceBanner /></RetainedSurface>{screen}</>,
-      drawer: (
-        <PhoneDrawer
-          stage={stage}
-          driveId={phoneDrive}
-          drive={drives?.find((entry) => entry.id === phoneDrive)}
-          list={(section) => listFor(drawerStageFor(stage, section, phoneDrive), 'drawer', { onChatPick })}
-        />
-      ),
-      palette: <><CommandPalette stage={routeStage} homeDriveId={homeDriveId} drives={drives} /><RetainedSurface fill={false}><OrgReauthenticationPrompt /></RetainedSurface></>,
-    })}</PhoneCountsProvider></HomeDriveProvider>;
-  }
-  // Only a docked column drags: the narrow pane sheet and the Imago overlay keep their token widths.
-  const docked = dockedColumns(sizes, row.width, {
-    left: !columns.pane || columns.paneSheet || layout.list === 'closed'
-      ? null
-      : tier === 'overlay' ? TOKEN_WIDTHS.paneOverlay : layout.list === 'list' ? TOKEN_WIDTHS.listPane : TOKEN_WIDTHS.treePane,
-    imago: columns.imago === 'docked' ? TOKEN_WIDTHS.chatPane : null,
-  });
-  return <HomeDriveProvider value={homeDriveId}>{renderShell({
+  const onHomeChat = stage.section === 'chat' && stage.object === null && stage.driveId === phoneDrive;
+  const onChatPick = () => {
+    dispatch(transactions.closePhoneDrawer, undefined);
+    if (!onHomeChat && phoneChatHref !== null) router.push(phoneChatHref);
+  };
+  const drawer = phone ? (
+    <PhoneDrawer
+      stage={stage}
+      driveId={phoneDrive}
+      drive={drives?.find((entry) => entry.id === phoneDrive)}
+      list={(section) => listFor(drawerStageFor(stage, section, phoneDrive), 'drawer', { onChatPick })}
+    />
+  ) : null;
+  const frame = renderShell({
     stage,
-    layout,
-    columns,
+    workspace,
+    missing,
     tier,
-    leftSize: docked.left?.size,
-    imagoSize: docked.imago?.size,
+    ...focus,
     columnsRowRef: row.ref,
+    drawer,
     leftHandle: docked.left === null ? null : (
-      <ResizeHandle column="left" {...docked.left} onResize={(width) => setSize('left', width)} />
+      <ResizeHandle column="left" {...docked.left} edge={workspace.slots.list.right} onResize={(width) => setSize('left', width)} />
     ),
     imagoHandle: docked.imago === null ? null : (
-      <ResizeHandle column="imago" {...docked.imago} onResize={(width) => setSize('imago', width)} />
+      <ResizeHandle column="imago" {...docked.imago} edge={workspace.slots.chat.left} onResize={(width) => setSize('imago', width)} />
     ),
     onDismissImago: () => dispatch(transactions.collapseImago, undefined),
     onDismissPane: () => {
@@ -415,12 +368,20 @@ export function Shell({ children, homeDriveId, initialDrives }: ShellProps) {
         footer={<AvatarMenu active={stage.section === 'account'} />}
       />
     ),
-    banner: <><AppBanner /><RetainedSurface fill={false}><OrgSurfaceBanner /></RetainedSurface></>,
+    banner: <>{phone ? null : <AppBanner />}<RetainedSurface fill={false}><OrgSurfaceBanner /></RetainedSurface></>,
     tabBar: <TabBar stage={stage} driveKey={railDrive(stage, homeDriveId) ?? 'home'} homeHref={driveHomeHref(railDrive(stage, homeDriveId))} />,
-    list: missing ? null : listFor(stage, layout.list),
+    list: missing || stage.list === 'closed' ? null : (
+      <Fragment key={`${stage.driveId ?? ''}:${stage.section}`}>
+        {listFor(stage, stage.list, phone ? { leading: phoneLeading, trailing: phoneAsk } : undefined)}
+      </Fragment>
+    ),
     object: objectColumn,
     chat: chatColumn,
     empty: <EmptyMiddle driveId={railDrive(stage, homeDriveId)} leading={opener(stage, columns, 'empty')} />,
     palette: <><CommandPalette stage={routeStage} homeDriveId={homeDriveId} drives={drives} /><RetainedSurface fill={false}><OrgReauthenticationPrompt /></RetainedSurface></>,
-  })}<TimezoneSync /></HomeDriveProvider>;
+  });
+  return <HomeDriveProvider value={homeDriveId}>
+    <PhoneCountsProvider>{frame}</PhoneCountsProvider>
+    {phone ? null : <TimezoneSync />}
+  </HomeDriveProvider>;
 }

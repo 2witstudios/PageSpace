@@ -2,7 +2,7 @@
 export function focusComposerAtEnd(host: ParentNode | null): void {
   const field = host?.querySelector<HTMLTextAreaElement>('textarea');
   if (!field) return;
-  field.focus();
+  field.focus({ preventScroll: true });
   const end = field.value.length;
   field.setSelectionRange(end, end);
 }

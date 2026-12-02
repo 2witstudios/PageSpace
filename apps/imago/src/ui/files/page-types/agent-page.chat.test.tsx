@@ -208,9 +208,11 @@ test('shell draft and attachments survive closing and reopening its composer', a
   typeInto(input(sidebar), 'Keep across History');
   attach(sidebar, 'sidebar.png');
   const history = sidebar.querySelector<HTMLButtonElement>('button[aria-label="Chat history"]')!;
+  const historyComposer = sidebar.querySelector('textarea[data-testid="chat-textarea"]')!;
   click(history);
   await settle();
-  expect(sidebar.querySelector('textarea[data-testid="chat-textarea"]')).toBeNull();
+  expect(sidebar.querySelector('textarea[data-testid="chat-textarea"]')).toBe(historyComposer);
+  expect(historyComposer.closest('[hidden]')).not.toBeNull();
   click(history);
   await settle();
   expect([input(sidebar).value, previews(sidebar)]).toEqual(['Keep across History', ['sidebar.png']]);

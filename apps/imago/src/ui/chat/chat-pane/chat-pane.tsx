@@ -123,7 +123,7 @@ export function ChatPane({ stage, driveName, homeDriveId, leading = null, traili
   const ground = groundFor(stage);
   // A side chat with an agent beside a page, before its first message: the invitation and chips (IMC-3.11).
   const sideChatEmpty = chosenAgent !== null && stage.object?.kind === 'page' && conversationId === null && !resolving;
-  const thread = view === 'history' ? <ImagoHistory agentId={agentId} activeId={conversationId} /> : <div ref={chatHost} className={chatHostClass}><RetainedChat home={stage.section === 'chat'} column={chatColumnClass(context.density)} agentId={agentId} name={agentName} conversationId={conversationId} resolving={resolving} placeholder={context.placeholder} ownsCreditsAlert aboveComposer={<>{sideChatEmpty ? <SideChatEmpty agentName={agentName} /> : null}<OutOfCreditsAlert conversationId={conversationId} /><ChipsRow conversationId={conversationId} agentId={agentId} driveId={stage.driveId ?? undefined} agentName={headerAgent?.title ?? agentName} /></>} /></div>;
+  const thread = <div ref={chatHost} hidden={view === 'history'} className={chatHostClass}><RetainedChat home={stage.section === 'chat'} column={chatColumnClass(context.density)} agentId={agentId} name={agentName} conversationId={conversationId} resolving={resolving} placeholder={context.placeholder} ownsCreditsAlert aboveComposer={<>{sideChatEmpty ? <SideChatEmpty agentName={agentName} /> : null}<OutOfCreditsAlert conversationId={conversationId} /><ChipsRow conversationId={conversationId} agentId={agentId} driveId={stage.driveId ?? undefined} agentName={headerAgent?.title ?? agentName} /></>} /></div>;
   return renderChatPane({
     density: context.density,
     agentName: headerAgent?.title ?? agentName,
@@ -156,12 +156,13 @@ export function ChatPane({ stage, driveName, homeDriveId, leading = null, traili
     streamingMessageId: null,
     notice: agentsError !== undefined || conversationsError !== undefined ? NOTICES.load : lost ? NOTICES.lost(lost) : null,
     citationDriveId: stage.driveId ?? homeDriveId,
-    content: ground === 'dm' ? (
-      <div className="flex h-full min-h-0 flex-col">
-        <DmGround />
-        <div className="min-h-0 flex-1">{thread}</div>
+    content: (
+      <div className="flex min-h-0 flex-1 flex-col">
+        {ground === 'dm' ? <DmGround /> : null}
+        {view === 'history' ? <ImagoHistory agentId={agentId} activeId={conversationId} /> : null}
+        {thread}
       </div>
-    ) : thread,
+    ),
     composer: null,
   });
 }

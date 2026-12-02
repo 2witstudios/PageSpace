@@ -1,3 +1,4 @@
+import { factories } from '@pagespace/db/test/factories';
 import { DEFAULT_AI_PROVIDER, DEFAULT_AI_MODEL } from '@pagespace/lib/ai/model-defaults';
 import { test, expect, type BrowserContext, type Page } from '@playwright/test';
 import {
@@ -10,7 +11,7 @@ import {
   signIn,
   type ImagoUser,
 } from '../fixtures/imago.fixture';
-import { mockStreams, releaseStreams, resetMock, setStreamConfig } from '../support/http';
+import { mockCallCount, mockStreams, releaseStreams, resetMock, setStreamConfig } from '../support/http';
 
 /**
  * # Chat in imago, end to end (IMG-6.6)
@@ -331,4 +332,128 @@ test('the history switches between two conversations', async ({ browser, baseURL
   await expect(said(page, 'user')).toHaveText([/Beta question/]);
 
   expect(await probeOf(page), 'the page reloaded').toBe('same document');
+});
+
+test('a live reply and draft stay in the same chat through Files, Tasks, Messages and phone', async ({
+  browser, baseURL, request,
+}, testInfo) => {
+  await setStreamConfig(request, { mode: 'held' });
+  const { homeDriveId } = user;
+  const home = imagoPath(homeDriveId);
+  const file = await factories.createPage(homeDriveId, { type: 'DOCUMENT', title: 'Transition notes' });
+  const filePath = imagoPath(homeDriveId, `files/${file.id}`);
+  const channel = await factories.createPage(homeDriveId, { type: 'CHANNEL', title: 'Transition channel', isPrivate: false });
+  const page = await signedIn(browser, baseURL, home);
+  await page.setViewportSize({ width: 1440, height: 820 });
+  await ready(page);
+  await ask(page, Array.from({ length: 65 }, (_, index) => `Line ${index + 1} of the workspace continuity prompt.`).join('\n'));
+  await expect(said(page, 'assistant')).toContainText('chunk-0');
+
+  const fileName = 'draft-diagram.png';
+  await chat(page).locator('input[type="file"]').setInputFiles({
+    name: fileName,
+    mimeType: 'image/png',
+    buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j3ioAAAAASUVORK5CYII=', 'base64'),
+  });
+  await composer(page).fill('A draft for after the reply');
+  const scroller = chat(page).getByTestId('chat-messages-area').locator('..');
+  await expect(chat(page).getByRole('button', { name: `Remove ${fileName}` })).toBeVisible();
+  await scroller.hover({ position: { x: 20, y: 30 } });
+  await page.mouse.wheel(0, -180);
+  await expect.poll(() => scroller.evaluate(node => node.scrollHeight - node.clientHeight - node.scrollTop)).toBeGreaterThan(80);
+  await scroller.evaluate(node => { node.scrollTop = 90; });
+  await expect.poll(() => scroller.evaluate(node => node.scrollTop)).toBe(90);
+
+  const originalComposer = await composer(page).elementHandle();
+  const originalChat = await chat(page).elementHandle();
+  const originalScroller = await scroller.elementHandle();
+  const stillLive = async () => {
+    await expect(composer(page)).toHaveValue('A draft for after the reply');
+    await expect(chat(page).getByRole('button', { name: `Remove ${fileName}` })).toBeVisible();
+    await expect(said(page, 'assistant')).toHaveCount(1);
+    await expect(said(page, 'assistant')).toContainText('chunk-0');
+    await expect(stopButton(page)).toBeVisible();
+    expect(await composer(page).evaluate((node, original) => node === original, originalComposer)).toBe(true);
+    expect(await chat(page).evaluate((node, original) => node === original, originalChat)).toBe(true);
+    expect(await scroller.evaluate((node, original) => node === original, originalScroller)).toBe(true);
+  };
+  const proof = async (name: string) => {
+    await testInfo.attach(name, { body: await page.screenshot(), contentType: 'image/png' });
+  };
+  const navigate = async (label: string, path: string) => {
+    await railLink(page, label).click();
+    await page.waitForURL(pathnameIs(path));
+  };
+
+  const list = page.locator('[data-slot="list"]');
+  const object = page.locator('[data-slot="object"]');
+  const shell = page.locator('[data-section][data-hydrated]');
+  await navigate('Tasks', imagoPath(homeDriveId, 'tasks'));
+  await list.getByRole('link', { name: 'Due today' }).first().click();
+  await expect(shell).toHaveAttribute('data-imago', 'docked');
+  await stillLive();
+  await proof('docked alongside Tasks');
+  await object.getByRole('link', { name: 'Close page' }).click();
+  await expect(shell).toHaveAttribute('data-imago', 'ground');
+  await stillLive();
+
+  await navigate('Messages', imagoPath(homeDriveId, 'messages'));
+  await list.getByText('Transition channel', { exact: true }).click();
+  await page.waitForURL(pathnameIs(imagoPath(homeDriveId, `messages/${channel.id}`)));
+  await stillLive();
+  await object.getByRole('link', { name: 'Close page' }).click();
+  await expect(shell).toHaveAttribute('data-imago', 'ground');
+  await stillLive();
+
+  await list.getByRole('link', { name: 'New message' }).click();
+  await page.waitForURL(pathnameIs('/imago/dm/new'));
+  await object.getByRole('link', { name: 'Close page' }).click();
+  await page.waitForURL(pathnameIs('/imago/dm'));
+  await stillLive();
+
+  await navigate('Pages', imagoPath(homeDriveId, 'files'));
+  await list.getByText('Transition notes', { exact: true }).click();
+  await page.waitForURL(pathnameIs(filePath));
+  await stillLive();
+  await page.setViewportSize({ width: 1100, height: 820 });
+  await expect(shell).toHaveAttribute('data-imago', 'overlay');
+  await stillLive();
+  await proof('tablet Imago overlay');
+  await chat(page).getByRole('button', { name: 'Collapse Imago' }).click();
+  await expect(chat(page)).toHaveCount(0);
+  await object.getByRole('button', { name: 'Ask' }).click();
+  await stillLive();
+
+  await page.setViewportSize({ width: 800, height: 820 });
+  await expect(shell).toHaveAttribute('data-tier', 'narrow');
+  await chat(page).getByRole('button', { name: 'Collapse Imago' }).click();
+  await object.getByRole('button', { name: 'Show sidebar' }).click();
+  await expect(list).toHaveAttribute('data-placement', 'overlay');
+  await page.getByRole('button', { name: 'Dismiss sidebar' }).click();
+  await expect(list).toHaveAttribute('inert', '');
+  await object.getByRole('button', { name: 'Ask' }).click();
+  await stillLive();
+
+  await page.setViewportSize({ width: 390, height: 820 });
+  await expect(shell).toHaveAttribute('data-tier', 'phone');
+  await expect(chat(page)).toHaveCount(0);
+  await object.getByRole('button', { name: 'Ask' }).click();
+  await stillLive();
+  await proof('phone Imago over the same document');
+  await chat(page).getByRole('button', { name: 'Back to Transition notes' }).click();
+  await expect(object.getByRole('button', { name: 'Ask' })).toBeFocused();
+  await expect(chat(page)).toHaveCount(0);
+
+  await page.setViewportSize({ width: 1440, height: 820 });
+  await expect(shell).toHaveAttribute('data-imago', 'docked');
+  await stillLive();
+  await navigate('Home', home);
+  await stillLive();
+  await expect.poll(async () => Math.abs(await scroller.evaluate(node => node.scrollTop) - 90)).toBeLessThan(3);
+  await proof('full-width reply at the original reading position');
+  expect(await mockCallCount(request)).toBe(1);
+  expect(await releaseStreams(request)).toBe(1);
+  await expect(said(page, 'assistant')).toContainText('chunk-1');
+  await turnEnded(page);
+  await expect(composer(page)).toHaveValue('A draft for after the reply');
 });

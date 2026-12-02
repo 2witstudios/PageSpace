@@ -2,8 +2,9 @@ import { describe, test } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { createElement as h } from 'react';
 import { renderToString } from 'react-dom/server';
-import { columnsFor } from '../stage/columns';
-import { isHideableSection, paneLayout, stageFor, type HideableSection } from '../stage/stage';
+import { NO_SIZES } from '../pane-resize/pane-sizes';
+import { layoutFor } from './workspace-layout';
+import { stageFor, type HideableSection } from '../stage/stage';
 import { renderShell } from './shell.render';
 
 type Imago = { readonly imagoCollapsed?: boolean; readonly imagoClosed?: boolean };
@@ -15,17 +16,21 @@ const markup = (
   imago: Imago = {},
 ): string => {
   const stage = stageFor(pathname);
-  const columns = columnsFor(stage, {
-    paneCollapsed: isHideableSection(stage.section) && collapsedSections.includes(stage.section),
+  const workspace = layoutFor(stage, {
+    collapsedSections,
     imagoCollapsed: imago.imagoCollapsed ?? false,
     imagoClosed: imago.imagoClosed ?? false,
-  });
+    paneSheetOpen: false,
+    phoneDrawerOpen: false,
+    phoneAsking: false,
+    sizes: NO_SIZES,
+  }, { tier: 'desktop', rowWidth: null });
   return renderToString(
     renderShell({
       stage,
       hydrated,
-      layout: paneLayout(stage, { collapsedSections }),
-      columns,
+      workspace,
+      tier: 'desktop',
       rail: h('p', null, 'rail'),
       banner: h('p', null, 'banner'),
       tabBar: h('p', { 'data-tab-bar': '' }, 'tabs'),
@@ -43,7 +48,7 @@ describe('renderShell()', () => {
     const html = markup('/drive-1');
     assert({
       given: 'the drive chat, where neither the page nor the empty middle is open',
-      should: 'still mount the spine, the stage sheet and all four panes, animating only the fixed-width ones',
+      should: 'still mount the spine, the stage sheet and all four panes, animating their shared edges',
       actual: [
         html.includes('aria-label="Sections"'),
         html.includes('data-slot="rail"'),
@@ -52,9 +57,9 @@ describe('renderShell()', () => {
         html.includes('data-slot="object"'),
         html.includes('data-slot="chat"'),
         html.includes('data-slot="empty"'),
-        (html.match(/pane-motion/g) ?? []).length,
+        (html.match(/workspace-motion/g) ?? []).length,
       ],
-      expected: [true, true, true, true, true, true, true, 3],
+      expected: [true, true, true, true, true, true, true, 4],
     });
   });
 

@@ -38,7 +38,7 @@ const mount = (column: ResizableColumn, onResize: (width: number | null) => void
   const render = (docked: boolean) =>
     act(() => {
       const pane = h('div', { key: 'pane', 'data-pane': '' });
-      const handle = docked ? h(ResizeHandle, { key: 'seam', column, width: 300, size: undefined, max, onResize }) : null;
+      const handle = docked ? h(ResizeHandle, { key: 'seam', column, width: 300, edge: '300px', max, onResize }) : null;
       root?.render(h('div', null, ...(column === 'left' ? [pane, handle] : [handle, pane])));
     });
   render(true);
@@ -49,22 +49,22 @@ const mount = (column: ResizableColumn, onResize: (width: number | null) => void
     act(() => {
       seam.dispatchEvent(new MouseEvent(type, { bubbles: true, clientX, button: 0 }));
     });
-  return { seam, pane: paneElement, pointer, undock: () => render(false) };
+  return { seam, pane: paneElement, row: paneElement.parentElement!, pointer, undock: () => render(false) };
 };
 
 describe('ResizeHandle', () => {
   test('a drag moves the pane, then hands React the width', () => {
     const onResize = vi.fn();
-    const { pane, pointer } = mount('left', onResize);
+    const { row, pointer } = mount('left', onResize);
     pointer('pointerdown', 100);
-    const resizing = pane.hasAttribute('data-resizing');
+    const resizing = row.hasAttribute('data-workspace-resizing');
     pointer('pointermove', 160);
-    const during = pane.style.width;
+    const during = row.style.getPropertyValue('--workspace-drag-left');
     pointer('pointerup', 160);
     assert({
       given: 'the sidebar seam dragged 60px right',
       should: 'hold off the width transition, track the pointer, then report 360 and give the width back to React',
-      actual: [resizing, during, onResize.mock.calls, pane.style.width, pane.hasAttribute('data-resizing')],
+      actual: [resizing, during, onResize.mock.calls, row.style.getPropertyValue('--workspace-drag-left'), row.hasAttribute('data-workspace-resizing')],
       expected: [true, '360px', [[360]], '', false],
     });
   });
@@ -117,14 +117,14 @@ describe('ResizeHandle', () => {
 
   test('the seam going mid-drag leaves nothing behind', () => {
     const onResize = vi.fn();
-    const { pane, pointer, undock } = mount('left', onResize);
+    const { row, pointer, undock } = mount('left', onResize);
     pointer('pointerdown', 100);
     pointer('pointermove', 160);
     undock();
     assert({
       given: 'the sidebar undocked while its seam was being dragged',
       should: 'drop the inline width, the held transition and the page-wide select-none, and save nothing',
-      actual: [pane.style.width, pane.hasAttribute('data-resizing'), document.body.classList.contains('select-none'), onResize.mock.calls],
+      actual: [row.style.getPropertyValue('--workspace-drag-left'), row.hasAttribute('data-workspace-resizing'), document.body.classList.contains('select-none'), onResize.mock.calls],
       expected: ['', false, false, []],
     });
   });

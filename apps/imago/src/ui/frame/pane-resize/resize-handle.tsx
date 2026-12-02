@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { BOUNDS, clampWidth, widthFromDrag, widthFromKey, type ResizableColumn } from './pane-sizes';
 import { resizeHitClass, resizeLineClass, resizeSeamClass } from './resize-handle-class';
 
@@ -8,8 +8,8 @@ export type ResizeHandleProps = {
   readonly column: ResizableColumn;
   /** The column's width as React draws it: the stored width, else the token's. */
   readonly width: number;
-  /** The px width React puts over the pane's token class, if any (the Pane's `size`). */
-  readonly size: number | undefined;
+  /** The pane edge this handle follows. */
+  readonly edge: string;
   /** The widest the column may be now, so the middle keeps its minimum (dockedColumns). */
   readonly max: number;
   /** Void action: the drag or key settled on a width; null puts the token width back. */
@@ -21,33 +21,25 @@ const labels: Readonly<Record<ResizableColumn, string>> = { left: 'Resize sideba
 type Drag = {
   readonly pointerId: number;
   readonly startX: number;
-  /** Held for the drag: by an unmount's cleanup the seam's ref is already gone. */
-  readonly pane: HTMLElement;
+  readonly startWidth: number;
+  readonly row: HTMLElement;
   readonly hit: HTMLElement;
+  readonly property: string;
   width: number;
 };
 
-/** The column the seam resizes: the pane before it for the left pane, after it for Imago. */
-const paneOf = (seam: HTMLElement | null, column: ResizableColumn): HTMLElement | null => {
-  const pane = seam === null ? null : column === 'left' ? seam.previousElementSibling : seam.nextElementSibling;
-  return pane instanceof HTMLElement ? pane : null;
+const cleanDrag = (active: Drag) => {
+  active.row.style.removeProperty(active.property);
+  delete active.row.dataset.workspaceResizing;
 };
 
-/**
- * The drag handle on a docked column's inner edge (classic's ResizableHandle). A drag sets the
- * pane's width straight on its element, with its width transition held off, so the frame does
- * not re-render on every move; the width reaches React once, when the pointer lifts. Arrow keys
- * step it and double-click puts the token width back.
- */
-export function ResizeHandle({ column, width, size, max, onResize }: ResizeHandleProps): ReactNode {
+/** Move both adjacent panes during a drag and persist the width when the drag settles. */
+export function ResizeHandle({ column, width, edge, max, onResize }: ResizeHandleProps): ReactNode {
   const seamRef = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | null>(null);
   const frame = useRef<number | null>(null);
-  /**
-   * Undo everything the drag did to the page, putting back the width React draws (`restore`).
-   * The width eases again once React has drawn the result.
-   */
-  const release = (restore: number | undefined): Drag | null => {
+  const property = `--workspace-drag-${column}`;
+  const release = () => {
     const active = drag.current;
     if (active === null) return null;
     drag.current = null;
@@ -55,42 +47,44 @@ export function ResizeHandle({ column, width, size, max, onResize }: ResizeHandl
     frame.current = null;
     document.body.classList.remove('select-none');
     delete active.hit.dataset.active;
-    active.pane.style.width = restore === undefined ? '' : `${restore}px`;
-    requestAnimationFrame(() => delete active.pane.dataset.resizing);
     return active;
   };
 
-  // The seam goes when its column stops docking (collapsed, or a tier crossed), maybe mid-drag;
-  // the Pane has then dropped its own width, so none is put back. `release` reads only refs, so
-  // the first render's closure serves the unmount.
-  useEffect(() => () => void release(undefined), []);
+  useLayoutEffect(() => () => {
+    const active = release();
+    if (active !== null) cleanDrag(active);
+  }, []);
 
   const end = () => {
-    // This render's handlers hold this render's size: what React draws over the pane now.
-    const active = release(size);
-    // A press that never moved (a click, or half of a double-click) keeps the token width.
-    if (active !== null && active.width !== width) onResize(active.width);
+    const active = release();
+    if (active === null) return;
+    if (active.width !== active.startWidth) onResize(active.width);
+    cleanDrag(active);
   };
 
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
-    const pane = paneOf(seamRef.current, column);
-    if (event.button !== 0 || drag.current !== null || pane === null) return;
+    const seam = seamRef.current;
+    const row = seam?.parentElement;
+    if (event.button !== 0 || !row || row.dataset.workspaceResizing !== undefined) return;
+    const pane = column === 'left' ? seam?.previousElementSibling : seam?.nextElementSibling;
+    const startWidth = Math.round(pane?.getBoundingClientRect().width ?? 0) || width;
     event.preventDefault();
     event.currentTarget.setPointerCapture(event.pointerId);
     event.currentTarget.dataset.active = '';
-    pane.dataset.resizing = '';
+    row.dataset.workspaceResizing = '';
+    row.style.setProperty(property, `${startWidth}px`);
     document.body.classList.add('select-none');
-    drag.current = { pointerId: event.pointerId, startX: event.clientX, pane, hit: event.currentTarget, width };
+    drag.current = { pointerId: event.pointerId, startX: event.clientX, startWidth, row, hit: event.currentTarget, property, width: startWidth };
   };
 
   const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
     const active = drag.current;
     if (active === null || event.pointerId !== active.pointerId) return;
-    active.width = clampWidth(column, widthFromDrag(column, width, event.clientX - active.startX), max);
+    active.width = clampWidth(column, widthFromDrag(column, active.startWidth, event.clientX - active.startX), max);
     if (frame.current !== null) return;
     frame.current = requestAnimationFrame(() => {
       frame.current = null;
-      if (drag.current !== null) drag.current.pane.style.width = `${drag.current.width}px`;
+      active.row.style.setProperty(property, `${active.width}px`);
     });
   };
 
@@ -107,7 +101,7 @@ export function ResizeHandle({ column, width, size, max, onResize }: ResizeHandl
   };
 
   return (
-    <div ref={seamRef} className={resizeSeamClass} data-resize={column}>
+    <div ref={seamRef} className={resizeSeamClass} data-resize={column} style={column === 'left' ? { right: edge } : { left: edge }}>
       <div
         role="separator"
         aria-orientation="vertical"

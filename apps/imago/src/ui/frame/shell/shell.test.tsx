@@ -454,7 +454,7 @@ describe('Shell', () => {
     assert({
       given: 'the drive chat and then an open page',
       should: 'move the panes from history + Imago on the ground to tree + page + Imago docked',
-      actual: [chat, tree, slot('object').classList.contains('flex-1'), slot('chat').classList.contains('w-chat-pane')],
+      actual: [chat, tree, slot('object').dataset.placement === 'inline', slot('chat').style.left.includes('360px')],
       expected: [
         ['chat', 'list', 'ground', false],
         ['files', 'tree', 'docked', false],
@@ -532,7 +532,7 @@ describe('Shell', () => {
         getUiState().resources.collapsedSections,
         frame().dataset.listHidden,
         slot('list').hasAttribute('inert'),
-        slot('list').classList.contains('w-0'),
+        slot('list').dataset.placement === 'hidden',
         opener !== null,
         slot('chat').querySelector('[data-leading]'),
       ],

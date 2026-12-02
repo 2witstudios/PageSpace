@@ -67,7 +67,7 @@ export function renderEmptyMiddle({ leading, recents, onAskImago }: EmptyMiddleR
               ))}
             </div>
           )}
-          <button type="button" className={askImagoClass} onClick={onAskImago}>
+          <button type="button" className={askImagoClass} data-pane-focus="ask" onClick={onAskImago}>
             <ImagoOrb size="glyph" live />
             Ask Imago
           </button>

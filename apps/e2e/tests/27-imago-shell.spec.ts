@@ -218,6 +218,122 @@ test.describe('signed in', () => {
     await expect(showSidebar(imagoColumn(page))).toHaveCount(0);
   });
 
+  test('opening the close destination in another tab leaves the current pane choices alone', async ({ page }) => {
+    const file = await factories.createPage(homeDriveId, { title: 'Keep the current object' });
+    const filePath = imagoPath(homeDriveId, `files/${file.id}`);
+    const files = imagoPath(homeDriveId, 'files');
+    await page.goto(filePath);
+    await hydrated(page);
+    await imagoColumn(page).getByRole('button', { name: 'Collapse Imago' }).click();
+    await expect(shell(page)).toHaveAttribute('data-imago', 'collapsed');
+    const close = pageColumn(page).getByRole('link', { name: 'Close page' });
+    await Promise.all([
+      page.context().waitForEvent('page').then(async (tab) => {
+        await tab.waitForURL(pathnameIs(files));
+        await tab.close();
+      }),
+      close.click({ modifiers: ['ControlOrMeta'] }),
+    ]);
+    await expect(page).toHaveURL(pathnameIs(filePath));
+    await expect(shell(page)).toHaveAttribute('data-imago', 'collapsed');
+
+    await close.click();
+    await page.waitForURL(pathnameIs(files));
+    await expect(shell(page)).toHaveAttribute('data-imago', 'ground');
+    await page.goBack();
+    await page.waitForURL(pathnameIs(filePath));
+    await expect(shell(page)).toHaveAttribute('data-imago', 'docked');
+  });
+
+  test('the object and Imago share a moving edge and rapid reversal restores the seam', async ({ page }, testInfo) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const file = await factories.createPage(homeDriveId, { title: 'Pane motion proof' });
+    const files = imagoPath(homeDriveId, 'files');
+    const filePath = imagoPath(homeDriveId, `files/${file.id}`);
+    await page.goto(files);
+    await hydrated(page);
+    await expect(listPane(page).getByText(file.title, { exact: true })).toBeVisible();
+    const frames = await page.evaluate(async (title) => {
+      const list = document.querySelector<HTMLElement>('[data-slot="list"]')!;
+      const object = document.querySelector<HTMLElement>('[data-slot="object"]')!;
+      const chat = document.querySelector<HTMLElement>('[data-slot="chat"]')!;
+      const open = Array.from(list.querySelectorAll<HTMLElement>('a')).find(link => link.textContent?.includes(title));
+      if (!open) throw new Error('No page row');
+      const sample = () => ({
+        leftEdge: list.getBoundingClientRect().right,
+        objectStart: object.getBoundingClientRect().left,
+        rightEdge: object.getBoundingClientRect().right,
+        chatStart: chat.getBoundingClientRect().left,
+        objectWidth: object.getBoundingClientRect().width,
+      });
+      const initial = sample();
+      open.click();
+      const samples = [];
+      for (let frame = 0; frame < 65; frame++) {
+        await new Promise(requestAnimationFrame);
+        samples.push(sample());
+      }
+      return [initial, ...samples];
+    }, file.title);
+    await page.waitForURL(pathnameIs(filePath));
+    const finalWidth = frames[frames.length - 1]?.objectWidth ?? 0;
+    expect(finalWidth).toBeGreaterThan(400);
+    const moving = frames.filter(frame => frame.objectWidth > 0 && frame.objectWidth < finalWidth - 1);
+    expect(moving.length).toBeGreaterThan(2);
+    expect(moving.every(frame => Math.abs(frame.leftEdge - frame.objectStart) < 1)).toBe(true);
+    expect(moving.every(frame => Math.abs(frame.rightEdge - frame.chatStart) < 1)).toBe(true);
+    await testInfo.attach('coordinated pane edges per frame', {
+      body: Buffer.from(JSON.stringify(frames, null, 2)), contentType: 'application/json',
+    });
+
+    const sidebar = listPane(page);
+    const close = sidebar.getByRole('button', { name: 'Close sidebar' });
+    await close.focus();
+    const reversal = await page.evaluate(async () => {
+      const list = document.querySelector<HTMLElement>('[data-slot="list"]')!;
+      const close = list.querySelector<HTMLButtonElement>('[aria-label="Close sidebar"]')!;
+      const before = list.getBoundingClientRect().width;
+      close.click();
+      for (let frame = 0; frame < 5; frame++) await new Promise(requestAnimationFrame);
+      const mid = list.getBoundingClientRect().width;
+      const show = document.querySelector<HTMLButtonElement>('[data-slot="object"] [aria-label="Show sidebar"]')!;
+      const handedOff = document.activeElement === show;
+      show.click();
+      await new Promise(requestAnimationFrame);
+      const resumed = list.getBoundingClientRect().width;
+      return { before, mid, resumed, handedOff };
+    });
+    expect(reversal.handedOff).toBe(true);
+    expect(reversal.mid).toBeGreaterThan(0);
+    expect(reversal.mid).toBeLessThan(reversal.before);
+    expect(reversal.resumed).toBeGreaterThanOrEqual(reversal.mid - 1);
+    expect(reversal.resumed).toBeLessThan(reversal.before);
+    await expect.poll(() => widthOf(sidebar)).toBe(reversal.before);
+
+    const seam = page.getByRole('separator', { name: 'Resize Imago' });
+    await seam.focus();
+    await page.keyboard.press('Home');
+    await expect(seam).toHaveAttribute('aria-valuenow', '300');
+    await expect.poll(() => widthOf(imagoColumn(page))).toBe(300);
+    const hit = await seam.boundingBox();
+    if (hit === null) throw new Error('No resize seam');
+    const x = hit.x + hit.width / 2;
+    const y = hit.y + hit.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x - 35, y, { steps: 4 });
+    await expect.poll(() => widthOf(imagoColumn(page))).toBe(335);
+    await page.mouse.up();
+    await expect(seam).toHaveAttribute('aria-valuenow', '335');
+
+    await page.goBack();
+    await page.waitForURL(pathnameIs(files));
+    await expect(shell(page)).toHaveAttribute('data-imago', 'ground');
+    await page.goForward();
+    await page.waitForURL(pathnameIs(filePath));
+    await expect.poll(() => widthOf(imagoColumn(page))).toBe(335);
+  });
+
   /**
    * Every list-pane width painted from the click until the pane settles, one sample per
    * animation frame. Under a transition the pane passes through widths between closed and

@@ -3,30 +3,15 @@ import { assert } from 'riteway/vitest';
 import { paneClass, paneControlClass, paneHeaderClass } from './pane-class';
 
 describe('paneClass()', () => {
-  test('a width token', () => {
+  test('the same moving edges apply to normal and raised panes', () => {
     assert({
-      given: 'a stage width token',
-      should: 'never shrink, clip what it holds and move by width on the pane curve',
-      actual: paneClass('w-list-pane'),
-      expected: 'flex h-full flex-none overflow-clip pane-motion data-resizing:transition-none w-list-pane',
-    });
-  });
-
-  test('closed', () => {
-    assert({
-      given: 'the closed width',
-      should: 'keep the same base so the pane animates down to zero',
-      actual: paneClass('w-0'),
-      expected: 'flex h-full flex-none overflow-clip pane-motion data-resizing:transition-none w-0',
-    });
-  });
-
-  test('the rest of the row', () => {
-    assert({
-      given: 'a middle area that takes the rest (grow)',
-      should: 'flex to fill, shrink to nothing and clip, with no width motion of its own',
-      actual: paneClass('grow'),
-      expected: 'flex h-full min-w-0 flex-1 overflow-clip',
+      given: 'an inline pane and an overlay',
+      should: 'position and animate both while raising the overlay above the scrim',
+      actual: [paneClass(false), paneClass(true)],
+      expected: [
+        'workspace-motion absolute inset-y-0 flex min-w-0 overflow-clip',
+        'workspace-motion absolute inset-y-0 flex min-w-0 overflow-clip z-popover bg-background shadow-sheet',
+      ],
     });
   });
 });
