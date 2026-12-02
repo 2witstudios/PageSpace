@@ -28,12 +28,21 @@ describe('shell frame classes', () => {
   test('the stage sheet', () => {
     assert({
       given: 'the stage sheet and the columns row inside it',
-      should: 'round the sheet’s top-left, lift it off the spine, and stack the tab bar over a row that fills the rest',
+      should: 'round the recessed stage, place the guardrail lip over it, and stack the tab bar over the columns',
       actual: [stageSheetClass, columnsRowClass],
       expected: [
-        'isolate mt-2 flex min-w-0 flex-1 flex-col overflow-hidden rounded-tl-stage bg-background shadow-sheet',
+        'stage-guardrail-lip relative isolate mt-2 flex min-w-0 flex-1 flex-col overflow-hidden rounded-tl-stage bg-shell-well',
         'relative flex min-h-0 flex-1',
       ],
+    });
+  });
+
+  test('responsive overlay shadows', () => {
+    assert({
+      given: 'the raised pane shared by tablet Imago and the narrow left sheet',
+      should: 'keep their own elevation above the stage',
+      actual: paneClass(true).split(' ').filter((name) => name === 'shadow-sheet' || name === 'z-popover'),
+      expected: ['z-popover', 'shadow-sheet'],
     });
   });
 
@@ -75,9 +84,9 @@ const declarations = (css: Root, classList: string): Map<string, string> => {
   const names = new Set(classList.split(' ').map((cls) => `.${cls}`));
   css.walkRules((rule) => {
     if (!names.has(rule.selector)) return;
-    rule.walkDecls((decl) => {
-      found.set(decl.prop, decl.value);
-    });
+    for (const child of rule.nodes) {
+      if (child.type === 'decl') found.set(child.prop, child.value);
+    }
   });
   return found;
 };

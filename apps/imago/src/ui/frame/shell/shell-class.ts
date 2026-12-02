@@ -10,7 +10,7 @@ export const shellClass = 'flex h-dvh w-full overflow-hidden bg-spine';
  * chat composer, its scroll button) inside the sheet, so none can paint over the rail's menus.
  */
 export const stageSheetClass =
-  'isolate mt-2 flex min-w-0 flex-1 flex-col overflow-hidden rounded-tl-stage bg-background shadow-sheet';
+  'stage-guardrail-lip relative isolate mt-2 flex min-w-0 flex-1 flex-col overflow-hidden rounded-tl-stage bg-shell-well';
 
 /** The row of columns under the tab bar. */
 export const columnsRowClass = 'relative flex min-h-0 flex-1';
