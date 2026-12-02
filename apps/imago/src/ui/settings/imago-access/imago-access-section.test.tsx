@@ -54,9 +54,13 @@ describe('ImagoAccessSection', () => {
     });
     assert({
       given: 'a viewer whose Imago may work in a standard drive',
-      should: 'show the Assistant access section with its switch on',
-      actual: { heading: root.querySelector('h2')?.textContent, checked: switchOf(root)?.getAttribute('aria-checked') },
-      expected: { heading: 'Assistant access', checked: 'true' },
+      should: 'show the shared Assistant access section with its switch on',
+      actual: {
+        heading: root.querySelector('h2')?.textContent,
+        checked: switchOf(root)?.getAttribute('aria-checked'),
+        describesBothAssistants: root.textContent?.includes('Imago and the Classic Global Assistant'),
+      },
+      expected: { heading: 'Assistant access', checked: 'true', describesBothAssistants: true },
     });
     click(switchOf(root) as HTMLButtonElement);
     await settle(() => {

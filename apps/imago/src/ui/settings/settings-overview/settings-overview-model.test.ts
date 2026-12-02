@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, test } from 'vitest';
 import {
   backupsHintOf,
   commandsHintOf,
@@ -173,4 +173,10 @@ describe('overviewGroups', () => {
       [null, 'none'],
     ]);
   });
+});
+
+test('General tells drive managers where to change appearance', () => {
+  const groups = overviewGroups({ driveId: 'd1', canManage: true, isOwner: false, hints: {} });
+  const general = groups.flatMap(({ rows }) => rows).find(({ id }) => id === 'general');
+  expect(general?.description).toBe('Drive name, appearance, home page and members');
 });

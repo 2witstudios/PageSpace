@@ -21,6 +21,7 @@ import { fetchWithAuth, patch } from '@/retained/lib/auth/auth-fetch';
 import { homeDriveActionError } from '@pagespace/lib/services/drive-guards';
 import useSWR from 'swr';
 import { SettingsGroup, SettingsRow, SettingsScreen, SettingsSection } from '@/ui/settings/settings-screen/settings-screen';
+import { DriveAppearanceSection } from '@/ui/settings/drive-appearance/drive-appearance-section';
 import { ImagoAccessSection } from '@/ui/settings/imago-access/imago-access-section';
 
 interface DriveMember {
@@ -146,7 +147,7 @@ export default function GeneralSettingsPage() {
     }
   };
 
-  if (isLoading) {
+  if (isLoading && !drive) {
     return (
       <div className="mx-auto w-full max-w-2xl space-y-6 px-6 py-10">
         <Skeleton className="h-8 w-48" />
@@ -215,6 +216,8 @@ export default function GeneralSettingsPage() {
           </div>
         </SettingsGroup>
       </SettingsSection>
+
+      <DriveAppearanceSection key={driveId} driveId={driveId} />
 
       <OrgDriveCard drive={drive} leadName={membersData?.members?.find(member => member.source === 'lead')?.user?.name ?? null} onChanged={() => void fetchDrives(false, true)} />
 

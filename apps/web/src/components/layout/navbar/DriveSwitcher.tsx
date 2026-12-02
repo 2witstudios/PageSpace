@@ -3,9 +3,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { ChevronsUpDown } from "lucide-react";
 
+import { DriveMark, hasOwnDriveMark } from "@/components/drives/DriveMark";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useDriveStore } from "@/hooks/useDrive";
+import { useMyOrganizations } from "@/hooks/useMyOrganizations";
 import { focusPresentation } from "@/components/shared/FocusTrigger";
 import { focusDriveId, useFocus } from "@/lib/dashboard/focus";
 
@@ -48,6 +50,8 @@ export default function DriveSwitcher() {
     () => (urlDriveId ? drives.find((d) => d.id === urlDriveId) : undefined),
     [drives, urlDriveId]
   );
+  const { orgById } = useMyOrganizations();
+  const org = orgById(currentDrive?.orgId ?? null);
   const { label, Icon } = focusPresentation(focus, currentDrive?.name);
 
   if (isLoading) {
@@ -64,7 +68,11 @@ export default function DriveSwitcher() {
         className="flex items-center gap-2 px-2 h-9 min-w-0 max-w-full"
       >
         {/* No drive open IS the All drives focus, and it is named as such. */}
-        <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+        {currentDrive && (org || hasOwnDriveMark(currentDrive)) ? (
+          <DriveMark drive={currentDrive} org={org} size="sm" decorative />
+        ) : (
+          <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+        )}
         <span className="truncate font-medium">{label}</span>
         <ChevronsUpDown className="h-4 w-4 shrink-0 text-muted-foreground" />
       </Button>

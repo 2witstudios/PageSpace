@@ -30,7 +30,7 @@ export const fakeWeb = (routes: Record<string, FakeRoute>) => {
         method,
         url: input,
         csrf: sent.get(CSRF_HEADER),
-        body: typeof init?.body === 'string' ? (JSON.parse(init.body) as unknown) : undefined,
+        body: typeof init?.body === 'string' ? (JSON.parse(init.body) as unknown) : init?.body,
       };
       requests.push(request);
       headers.push(sent);

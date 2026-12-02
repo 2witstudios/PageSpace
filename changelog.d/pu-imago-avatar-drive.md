@@ -1,0 +1,1 @@
+- **Drive appearance.** Drive owners and admins can upload or remove an image and choose a drive color in Imago’s General settings. Classic’s sidebar now shows the drive’s image or color, with the organization’s mark as a fallback for org drives.
