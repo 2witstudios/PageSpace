@@ -16,8 +16,10 @@
  * principal is signed into every grant, so a shared instance would let one
  * user's request run under another user's name.
  */
+import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
 import type { GrantPrincipal } from '@pagespace/lib/env-bridge/grant';
 import { LocalEnvServerDeniedError, type BridgeTransport } from '@pagespace/lib/services/sandbox/sandbox-client/local-env-sandbox-host';
+import { asPreOpenDrop, SandboxCommandTimeoutError } from '@pagespace/lib/services/sandbox/sandbox-client/operation-errors';
 import { EnvBridgeError, getEnvBridgeClient } from '@/lib/env-bridge/bridge-client';
 import { getAuthorizedEnvConnection, getEnvConnectionMetadata } from '@/lib/websocket/ws-env-connections';
 
@@ -72,14 +74,22 @@ export class LocalEnvNoPrincipalError extends Error {
  * the machine's owner sees. Omit it only for a connectivity bind (see
  * {@link LocalEnvNoPrincipalError}).
  */
-export function createLocalEnvTransport(options: { principal?: GrantPrincipal } = {}): BridgeTransport {
-  const { principal } = options;
+export function createLocalEnvTransport(options: { principal?: GrantPrincipal; assistant?: AccessActor } = {}): BridgeTransport {
+  const { principal, assistant } = options;
+  const authorizeAssistantRequest = principal && assistant ? async (envId: string) => {
+    if (assistant.userId !== principal.userId) return false;
+    const { canAssistantUseLocalEnvironment } = await import('@/lib/drive-envs/assistant-environment-policy');
+    return canAssistantUseLocalEnvironment(assistant, principal.conversationId, envId);
+  } : undefined;
   return {
     sendGrant: ({ envId, frame }) =>
       principal === undefined
         ? Promise.reject(new LocalEnvNoPrincipalError(envId))
         : getEnvBridgeClient()
-            .sendGrant({ envId, frame, principal })
+            .sendGrant({
+              envId, frame, principal,
+              ...(authorizeAssistantRequest && { assistant: true, authorizeAssistantRequest: () => authorizeAssistantRequest(envId) }),
+            })
             .catch((error: unknown) => {
               // The server's own refusal to SIGN (GA wave 1) crosses into
               // `@pagespace/lib` as the typed error that package can name, so
@@ -94,9 +104,16 @@ export function createLocalEnvTransport(options: { principal?: GrantPrincipal } 
               // server's refusal too, in the same typed word `decideSign` uses
               // for a new one — the tool names "the owner stopped it", never a
               // transport failure.
+              if (error instanceof EnvBridgeError && error.kind === 'assistant_access_denied') throw new LocalEnvServerDeniedError(envId, 'assistant_access_denied');
               if (error instanceof EnvBridgeError && error.kind === 'paused') throw new LocalEnvServerDeniedError(envId, 'paused');
               // An approval revoke the machine has not acknowledged (Codex P1, review round 1): the server's refusal, typed.
               if (error instanceof EnvBridgeError && error.kind === 'revoke_pending') throw new LocalEnvServerDeniedError(envId, 'revoke_pending');
+              if (error instanceof EnvBridgeError && error.kind === 'timeout') {
+                throw new SandboxCommandTimeoutError(typeof error.detail?.timeoutMs === 'number' ? error.detail.timeoutMs : 0);
+              }
+              if (error instanceof EnvBridgeError && (error.kind === 'not_connected' || error.kind === 'send_failed')) {
+                throw asPreOpenDrop(error);
+              }
               throw error;
             }),
     // The AUTHORIZED socket only (invariant 6): a socket whose signed hello has

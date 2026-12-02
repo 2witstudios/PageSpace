@@ -465,6 +465,36 @@ describe('buildModelContext', () => {
     expect((resultPart?.result as string)).toContain('[truncated:');
   });
 
+  it('keeps an oversized approved read decodable with an honest truncation marker in resumed model history', () => {
+    const bytes = Buffer.alloc(12_000, 117);
+    const contentB64 = bytes.toString('base64');
+    const output = { challengeId: 'ch_1', outcome: 'allowed', scope: 'once', read: { found: true, contentB64, truncated: false } };
+    const approvedReadPart = {
+      type: 'tool-request_env_approval', toolCallId: 'read-1', state: 'output-available', input: { challengeId: 'ch_1' }, output,
+    };
+    const result = buildModelContext({
+      messages: [
+        makeUser('u1', 'Read the file.'),
+        {
+          id: 'a1', role: 'assistant', createdAt: new Date('2024-01-01T00:00:02Z'),
+          parts: [approvedReadPart],
+        },
+      ],
+      compaction: null, model: 'gpt-3.5', provider: 'openai', systemPromptTokens: 0, toolTokens: 0,
+    });
+    const part = result.tailMessages.flatMap((message) => message.parts ?? []).find(({ type }) => type === 'tool-request_env_approval');
+    const resumed = part?.output as typeof output;
+    expect(resumed).toMatchObject({ challengeId: 'ch_1', outcome: 'allowed', scope: 'once', read: { found: true, truncated: true } });
+    expect(JSON.stringify(resumed).length).toBeLessThanOrEqual(8_000);
+    expect(resumed.read.contentB64.length % 4).toBe(0);
+    expect(resumed.read.contentB64.length).toBeGreaterThan(0);
+    expect(resumed.read.contentB64).not.toContain('[truncated:');
+    const decoded = Buffer.from(resumed.read.contentB64, 'base64');
+    expect(decoded.equals(bytes.subarray(0, decoded.length))).toBe(true);
+    expect(output.read.contentB64).toBe(contentB64);
+    expect(output.read.truncated).toBe(false);
+  });
+
   it('keeps the tail unchanged when only an intra-message orphan tool-result fails validation', () => {
     // Orphan tool-results inside a message are repaired upstream by
     // sanitizeMessagesForModel — moving the cut cannot fix them, so the gate

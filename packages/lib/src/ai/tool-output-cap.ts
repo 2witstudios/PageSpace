@@ -362,12 +362,31 @@ function capString(output: string, budgetChars: number): string {
   return cutString(output, keep ?? 0);
 }
 
+/** An approved read carries a base64 prefix whose only truncation marker is structural. */
+function capApprovedRead(output: unknown, originalChars: number, budgetChars: number): unknown {
+  if (!isPlainObject(output) || output.outcome !== 'allowed' || typeof output.challengeId !== 'string') return undefined;
+  const read = output.read;
+  if (!isPlainObject(read) || read.found !== true || typeof read.truncated !== 'boolean' ||
+    typeof read.contentB64 !== 'string' || read.contentB64.length % 4 !== 0 || !BASE64_VALUE.test(read.contentB64)) {
+    return undefined;
+  }
+  const overhead = originalChars - read.contentB64.length;
+  if (overhead > budgetChars) {
+    if (!read.contentB64.length) return undefined;
+    return capToolOutput({ ...output, read: { ...read, contentB64: '', truncated: true } }, budgetChars);
+  }
+  const length = Math.floor((budgetChars - overhead) / 4) * 4;
+  return { ...output, read: { ...read, contentB64: read.contentB64.slice(0, length), truncated: true } };
+}
+
 export function capToolOutput(output: unknown, budgetChars: number): unknown {
   const media = new MediaClassifier();
   const stats = statsOf(output, media);
   const withMedia = stats.hasMedia ? media : null;
   const originalChars = measure(output, withMedia);
   if (originalChars <= budgetChars) return output;
+  const approvedRead = capApprovedRead(output, originalChars, budgetChars);
+  if (approvedRead !== undefined) return approvedRead;
 
   if (typeof output === 'string') return capString(output, budgetChars);
   if (!Array.isArray(output) && !isPlainObject(output)) return output;

@@ -6,6 +6,12 @@
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
+vi.mock('@/lib/drive-envs/assistant-environment-policy', async (real) => ({
+  ...(await real<typeof import('@/lib/drive-envs/assistant-environment-policy')>()),
+  canAssistantUseLocalEnvironment: vi.fn(),
+}));
+import { canAssistantUseLocalEnvironment } from '@/lib/drive-envs/assistant-environment-policy';
+
 vi.mock('@pagespace/lib/audit/audit-log', () => ({ audit: vi.fn(), auditRequest: vi.fn() }));
 vi.mock('@pagespace/lib/logging/logger-config', () => ({ loggers: { api: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() } }, logger: { child: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }) } }));
 vi.mock('@pagespace/lib/services/drive-envs/local-envs-enabled', () => ({ isLocalEnvsEnabled: vi.fn(() => true) }));
@@ -26,7 +32,8 @@ import { envBridgeSha256 } from '@/lib/env-bridge/crypto';
 const PINNED = { rpId: 'pagespace.test', origin: 'https://pagespace.test', credentials: [{ credentialId: 'cred-a', publicKeyCose: 'cose-a' }] };
 import { revokeLocalEnvApproval } from '@/lib/env-bridge/revoke';
 import { getApprovalMirrorStore, markEnvApprovalAcknowledged, markEnvApprovalRevoked, rememberEnvApproval } from '@/lib/drive-envs/drive-envs-runtime';
-import { ENV_APPROVAL_STDERR_MAX_CHARS, ENV_APPROVAL_STDOUT_MAX_CHARS, requestEnvApprovalOutputSchema } from '@/lib/ai/tools/env-approval-tools';
+import { loggers } from '@pagespace/lib/logging/logger-config';
+import { ENV_APPROVAL_READ_MAX_BASE64_CHARS, ENV_APPROVAL_STDERR_MAX_CHARS, ENV_APPROVAL_STDOUT_MAX_CHARS, requestEnvApprovalOutputSchema } from '@/lib/ai/tools/env-approval-tools';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { isLocalEnvsEnabled } from '@pagespace/lib/services/drive-envs/local-envs-enabled';
 import { authenticateRequestWithOptions } from '@/lib/auth';
@@ -34,6 +41,7 @@ import { getDriveEnvStore } from '@/lib/drive-envs/drive-envs-runtime';
 import { EnvBridgeError, getEnvBridgeClient } from '@/lib/env-bridge/bridge-client';
 import { getPendingApprovalStore, resetPendingApprovalStoreForTesting, type PendingEnvApproval } from '@/lib/env-bridge/pending-approvals';
 
+const ASSERTION = { credentialId: 'cred-a', authenticatorData: 'YXV0aA', clientDataJSON: 'Y2xpZW50', signature: 'c2ln' };
 const OWNER = 'user_owner';
 const ADMIN = 'user_admin';
 const ENV = 'env_1';
@@ -150,6 +158,58 @@ describe('GET — the owner sees the frozen request verbatim', () => {
 });
 
 describe('POST allow — the click re-issues a grant over IDENTICAL args carrying a server-signed approvalIntent', () => {
+  it('reauthorizes the recorded assistant conversation against the frozen environment before Allow', async () => {
+    resetPendingApprovalStoreForTesting();
+    getPendingApprovalStore().remember(pendingEntry({ assistant: true }), NOW);
+    vi.mocked(canAssistantUseLocalEnvironment).mockResolvedValueOnce(false);
+
+    const denied = await post({ decision: 'allow', scope: 'once' });
+    expect(denied.status).toBe(403);
+    expect(canAssistantUseLocalEnvironment).toHaveBeenCalledWith(expect.objectContaining({ userId: OWNER }), PRINCIPAL.conversationId, ENV);
+    expect(sendGrant).not.toHaveBeenCalled();
+
+    vi.mocked(canAssistantUseLocalEnvironment).mockResolvedValueOnce(true);
+    expect((await post({ decision: 'allow', scope: 'once' })).status).toBe(200);
+    expect(sendGrant).toHaveBeenCalledWith(expect.objectContaining({ envId: ENV, frame: FRAME, principal: PRINCIPAL, assistant: true }));
+  });
+
+  it.each([
+    { found: true, contentB64: 'cHJpdmF0ZSBmaWxl', truncated: false },
+    { found: true, contentB64: '', truncated: false },
+    { found: false },
+  ] as const)('returns the frozen Allow-once read result $found with matching bytes', async (read) => {
+    const paths = ['/frozen/file.txt'];
+    const frame = { type: 'grant_fs_read' as const, paths };
+    const request = { ...REQUEST, op: 'fs_read' as const, cmd: undefined, args: [], paths, env: {} };
+    resetPendingApprovalStoreForTesting();
+    getPendingApprovalStore().remember(pendingEntry({ frame, pending: { challengeId: 'ch_1', expiresAt: NOW + 30_000, request } }), NOW);
+    const contentB64 = 'contentB64' in read ? read.contentB64 : undefined;
+    sendGrant.mockResolvedValue({ type: 'fs_read_result', grantId: 'g-1', found: read.found, contentB64, sig: 'c2ln' });
+    const response = await post({ decision: 'allow', scope: 'once', assertion: ASSERTION });
+    expect(response.status).toBe(200);
+    expect(requestEnvApprovalOutputSchema.parse(await json(response))).toEqual({
+      challengeId: 'ch_1', outcome: 'allowed', scope: 'once', read,
+    });
+    expect(sendGrant).toHaveBeenCalledWith({
+      envId: ENV, frame, principal: PRINCIPAL, approvalIntent: { challengeId: 'ch_1', scope: 'once', expiresAt: NOW + 30_000, assertion: ASSERTION },
+    });
+    expect((await post({ decision: 'allow', scope: 'once', assertion: ASSERTION })).status).toBe(410);
+    expect(sendGrant).toHaveBeenCalledOnce();
+    if (contentB64) {
+      const logs = Object.values(loggers.api).filter(vi.isMockFunction).flatMap((logger) => logger.mock.calls);
+      expect(JSON.stringify([logs, vi.mocked(auditRequest).mock.calls])).not.toContain(contentB64);
+    }
+  });
+
+  it('bounds an approved read to complete base64 groups and reports truncation', async () => {
+    const contentB64 = 'YWFh'.repeat(ENV_APPROVAL_READ_MAX_BASE64_CHARS / 4 + 1);
+    sendGrant.mockResolvedValue({ type: 'fs_read_result', grantId: 'g-1', found: true, contentB64, sig: 'c2ln' });
+    const result = requestEnvApprovalOutputSchema.parse(await json(await post({ decision: 'allow', scope: 'once' })));
+    expect(result.read).toEqual({
+      found: true, contentB64: contentB64.slice(0, ENV_APPROVAL_READ_MAX_BASE64_CHARS), truncated: true,
+    });
+  });
+
   it('given the owner clicks Allow with a scope, should send the SAME frame under the SAME principal with approvalIntent { challengeId, scope, expiresAt } and answer the command\'s outcome', async () => {
     const r = await post({ decision: 'allow', scope: 'until_revoked' });
     expect(r.status).toBe(200);
@@ -329,7 +389,6 @@ describe('Codex P1 #5 (review round 1) — DELETE /api/env-bridge/approvals/[app
  * has to be convinced a human clicked is the machine.
  */
 describe('POST allow — the assertion rides to the machine, unexamined', () => {
-  const ASSERTION = { credentialId: 'cred-a', authenticatorData: 'YXV0aA', clientDataJSON: 'Y2xpZW50', signature: 'c2ln' };
 
   it('should pass the assertion through INTACT, inside approvalIntent, where the grant signature covers it', async () => {
     await post({ decision: 'allow', scope: 'once', assertion: ASSERTION });

@@ -53,6 +53,7 @@ export const localPtyOpenRequestSchema = z.object({
   /** The pane's shell row; the grant's principal conversation, so the machine's audit says which terminal. */
   shellId: z.string().min(1),
   actor: localPtyActorSchema,
+  assistantConversationId: z.string().min(1).optional(),
   cols,
   rows,
   command: z.string().min(1).optional(),

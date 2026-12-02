@@ -43,7 +43,7 @@ export const ASK_PENDING_PREFIX = 'ask_pending:';
  * with no server record would be exactly the silent degradation invariant 12
  * forbids, so the row comes first and its failure is the request's failure.
  */
-export type EnvBridgeFailureKind = CorrelationFailureKind | 'not_connected' | 'signing_key_unavailable' | 'ttl_too_long' | 'server_denied' | 'audit_unavailable' | 'paused' | 'revoke_pending';
+export type EnvBridgeFailureKind = CorrelationFailureKind | 'not_connected' | 'signing_key_unavailable' | 'ttl_too_long' | 'server_denied' | 'audit_unavailable' | 'paused' | 'revoke_pending' | 'assistant_access_denied';
 
 /** Every reason the server refuses to mint: `decideSign`'s, plus the replay debt (Codex P1, review round 1). */
 export type RefusalReason = SignDenyReason | 'revoke_pending';
@@ -202,7 +202,7 @@ export class EnvBridgeClient {
    * chokepoint because the grant IS the capability — refusing to mint beats
    * asking a daemon we do not control to refuse what we minted.
    */
-  async sendGrant(input: { envId: string; frame: UnsignedGrantFrame; principal: GrantPrincipal; approvalIntent?: ApprovalIntent }): Promise<MachineResultFrame> {
+  async sendGrant(input: { envId: string; frame: UnsignedGrantFrame; principal: GrantPrincipal; approvalIntent?: ApprovalIntent; assistant?: true; authorizeAssistantRequest?: () => Promise<boolean> }): Promise<MachineResultFrame> {
     // The op is the same projection the signer and the daemon's gate use on
     // the frame as sent (grant/sig are envelope, so placeholders change nothing).
     // The request projection both sides hash (`grantArgsForFrame`): the op the
@@ -258,6 +258,12 @@ export class EnvBridgeClient {
       throw new EnvBridgeError('revoke_pending', `PageSpace refused to sign a ${op} grant for ${input.envId}: an approval revoke is still unacknowledged by the machine`, { envId: input.envId, op, reason: 'revoke_pending' });
     }
 
+    const authorizeAssistant = input.authorizeAssistantRequest ??
+      (input.assistant ? async () => false : undefined);
+    const assistantAccessDenied = () =>
+      new EnvBridgeError('assistant_access_denied', 'Assistant access to the environment was revoked', { envId: input.envId });
+    if (authorizeAssistant && !(await authorizeAssistant().catch(() => false))) throw assistantAccessDenied();
+
     const ws = this.deps.getAuthorizedConnection(input.envId);
     const facts = ws ? this.deps.getSocketFacts(ws) : undefined;
     if (!ws || !facts) throw new EnvBridgeError('not_connected', `Environment ${input.envId} has no authorized bridge connection on this replica`, { envId: input.envId });
@@ -295,6 +301,14 @@ export class EnvBridgeClient {
       throw new EnvBridgeError('audit_unavailable', `PageSpace could not record a ${op} grant for ${input.envId}, so it was not sent`, { envId: input.envId, op, grantId: signed.grant.grantId });
     }
 
+    if (authorizeAssistant) {
+      const allowed = await authorizeAssistant().catch(() => false);
+      if (!allowed) {
+        this.recordResult(signed.grant.grantId, { verdict: 'refused:assistant_access_denied', exitCode: null }, sibling!.ownerId);
+        throw assistantAccessDenied();
+      }
+    }
+
     const timeoutMs = grantCorrelatorTimeoutMs(signed.frame);
     log().info('Sending grant to local environment', { envId: input.envId, grantId: signed.grant.grantId, op: signed.grant.op, keyId: signed.keyId, timeoutMs, action: 'send_grant' });
     const ownerId = sibling!.ownerId;
@@ -314,7 +328,7 @@ export class EnvBridgeClient {
         const challengeId = result.reason.slice(ASK_PENDING_PREFIX.length);
         if (challengeId.length > 0 && challengeId === result.pending.challengeId) {
           const store = this.deps.pendingApprovals ?? getPendingApprovalStore();
-          const remembered = store.remember({ challengeId, envId: input.envId, frame: input.frame, principal: signed.grant.principal, expiresAt: signed.grant.exp, pending: result.pending, createdAt: this.deps.now() }, this.deps.now());
+          const remembered = store.remember({ challengeId, envId: input.envId, frame: input.frame, principal: signed.grant.principal, ...(input.assistant && { assistant: true }), expiresAt: signed.grant.exp, pending: result.pending, createdAt: this.deps.now() }, this.deps.now());
           log().info('Local environment is waiting for its owner\'s approval', { envId: input.envId, grantId: signed.grant.grantId, challengeId, remembered, action: 'approval_pending' });
         }
       }

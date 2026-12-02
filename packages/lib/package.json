@@ -1636,6 +1636,11 @@
       "import": "./dist/services/sandbox/sandbox-client/types.js",
       "require": "./dist/services/sandbox/sandbox-client/types.js"
     },
+    "./services/sandbox/sandbox-client/operation-errors": {
+      "types": "./dist/services/sandbox/sandbox-client/operation-errors.d.ts",
+      "import": "./dist/services/sandbox/sandbox-client/operation-errors.js",
+      "require": "./dist/services/sandbox/sandbox-client/operation-errors.js"
+    },
     "./services/sandbox/sandbox-client/sprites": {
       "types": "./dist/services/sandbox/sandbox-client/sprites.d.ts",
       "import": "./dist/services/sandbox/sandbox-client/sprites.js",
@@ -2795,6 +2800,11 @@
       "types": "./dist/permissions/app-unpark-authority.d.ts",
       "import": "./dist/permissions/app-unpark-authority.js",
       "require": "./dist/permissions/app-unpark-authority.js"
+    },
+    "./permissions/local-environment-access": {
+      "types": "./dist/permissions/local-environment-access.d.ts",
+      "import": "./dist/permissions/local-environment-access.js",
+      "require": "./dist/permissions/local-environment-access.js"
     },
     "./permissions/drive-relationship": {
       "types": "./dist/permissions/drive-relationship.d.ts",
@@ -3976,6 +3986,9 @@
       ],
       "services/sandbox/sandbox-client/types": [
         "./dist/services/sandbox/sandbox-client/types.d.ts"
+      ],
+      "services/sandbox/sandbox-client/operation-errors": [
+        "./dist/services/sandbox/sandbox-client/operation-errors.d.ts"
       ],
       "services/sandbox/sandbox-client/sprites": [
         "./dist/services/sandbox/sandbox-client/sprites.d.ts"

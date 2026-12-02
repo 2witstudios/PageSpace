@@ -1,7 +1,5 @@
 import type { UIMessage } from 'ai';
-import { ASK_USER_TOOL_NAME } from '@/retained/lib/ai/tools/ask-user-tools';
-
-const ASK_USER_PART_TYPE = `tool-${ASK_USER_TOOL_NAME}`;
+import { isPausingToolPartType } from '@/retained/lib/ai/tools/pausing-tools';
 
 /**
  * sendAutomaticallyWhen predicate: auto-resubmit ONLY once every ask_user
@@ -17,7 +15,8 @@ export function askUserAnswersComplete({ messages }: { messages: UIMessage[] }):
   const last = messages[messages.length - 1];
   if (!last || last.role !== 'assistant' || !last.parts) return false;
 
-  const askParts = last.parts.filter((part) => part.type === ASK_USER_PART_TYPE);
+  // Every PAUSING tool part (ask_user, request_env_approval) must be answered before the turn resumes.
+  const askParts = last.parts.filter((part) => isPausingToolPartType(part.type));
   if (askParts.length === 0) return false;
 
   return askParts.every((part) => {
@@ -32,7 +31,7 @@ export interface ClientAskUserResult {
 }
 
 /**
- * The answers on an assistant message's ask_user parts that the client
+ * The answers on an assistant message's PAUSING parts (ask_user, env approval) that the client
  * answered locally: each `output-available` part with an output. One rule for both sides — the
  * client's `tool_answer` turn builder and the server's legacy last-message resume — so "what
  * counts as an answer" cannot drift. Everything but toolCallId/output is discarded; the server
@@ -42,7 +41,7 @@ export function extractClientAskUserResults(message: UIMessage | undefined): Cli
   if (!message || message.role !== 'assistant' || !message.parts) return [];
   const results: ClientAskUserResult[] = [];
   for (const part of message.parts) {
-    if (part.type !== ASK_USER_PART_TYPE) continue;
+    if (!isPausingToolPartType(part.type)) continue;
     const { toolCallId, state, output } = part as { toolCallId?: unknown; state?: unknown; output?: unknown };
     if (typeof toolCallId === 'string' && state === 'output-available' && output !== undefined) {
       results.push({ toolCallId, output });

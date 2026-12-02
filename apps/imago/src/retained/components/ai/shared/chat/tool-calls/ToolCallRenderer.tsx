@@ -6,6 +6,7 @@ import {
   ToolHeader,
 } from '@/retained/components/ai/ui/tool';
 import { PageAgentConversationRenderer } from '@/retained/components/ai/page-agents';
+import { EnvApprovalCard } from '../env-approval/EnvApprovalCard';
 import { AskUserQuestionCard } from '../ask-user/AskUserQuestionCard';
 import { TaskRenderer } from './TaskRenderer';
 import { GeneratedImageRenderer } from './GeneratedImageRenderer';
@@ -164,6 +165,8 @@ export const ToolCallRenderer: React.FC<ToolCallRendererProps> = memo(function T
       return <TaskRenderer part={dispatch.part} />;
     case 'agent':
       return <PageAgentConversationRenderer part={dispatch.part} />;
+    case 'env_approval':
+      return <EnvApprovalCard part={dispatch.part} />;
     case 'question':
       return <AskUserQuestionCard part={dispatch.part} />;
     case 'image':

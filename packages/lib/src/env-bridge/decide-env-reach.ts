@@ -125,7 +125,7 @@ export const ENV_REACH_DENY_ORDER: readonly EnvReachDenyReason[] = ['not_global'
  * part of the fix, not documentation around it.
  */
 export const ENV_UNREACHABLE_MESSAGE =
-  'No environment with that id is available to you. Call list_environments and copy an id from its output exactly — never construct or guess one.';
+  'The selected environment is unavailable to this assistant. Check its environment settings. To choose an alternate, call list_environments and copy an id from its output exactly — never construct or guess one.';
 
 /** @returns `ok`, or the first reason in `ENV_REACH_DENY_ORDER` that applies. */
 export function decideEnvReach(input: {

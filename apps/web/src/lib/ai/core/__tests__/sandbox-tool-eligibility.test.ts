@@ -20,6 +20,11 @@ vi.mock('@/lib/agent-workspaces/agent-workspaces-runtime', () => ({
   findSessionForConversation: mockFindSessionForConversation,
 }));
 
+vi.mock('../user-assistant-identity', () => ({
+  resolveUserAssistantIdentity: async (_actor: unknown, conversationId?: string) => conversationId === 'conv-3' ? { kind: 'classic' } : null,
+}));
+vi.mock('@/lib/drive-envs/drive-envs-runtime', () => ({ listGlobalAssistantEnvironments: async () => [] }));
+
 import {
   resolveSandboxToolEligibility,
   resolveSandboxToolEligibilityForConversation,
@@ -75,11 +80,11 @@ describe('resolveSandboxToolEligibilityForConversation', () => {
     expect(mockCanRunCodeForSession).toHaveBeenCalledWith({ actor: expect.objectContaining({ userId: 'actor-1' }), driveId: null, ownerId: 'actor-1' });
   });
 
-  it('no conversation id skips the session lookup entirely (global surface)', async () => {
+  it('no conversation id skips the session lookup and cannot prove assistant eligibility', async () => {
     mockCanRunCodeForSession.mockResolvedValue(false);
-    await resolveSandboxToolEligibilityForConversation(undefined, 'global', ACTOR);
+    await expect(resolveSandboxToolEligibilityForConversation(undefined, 'global', ACTOR)).resolves.toBe(false);
     expect(mockFindSessionForConversation).not.toHaveBeenCalled();
-    expect(mockCanRunCodeForSession).toHaveBeenCalledWith({ actor: expect.objectContaining({ userId: 'actor-1' }), driveId: null, ownerId: 'actor-1' });
+    expect(mockCanRunCodeForSession).not.toHaveBeenCalled();
   });
 
   it('no conversation id on a PAGE surface is not eligible without any lookups', async () => {

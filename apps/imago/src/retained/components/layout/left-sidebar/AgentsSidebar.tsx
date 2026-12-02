@@ -31,6 +31,7 @@ import { SidebarLoading, SidebarNotice } from './sidebar-states';
 import { matchesKeyEvent, getEffectiveBinding } from '@/retained/stores/useHotkeyStore';
 import { isEditingActive } from '@/retained/stores/useEditingStore';
 import { useAuth } from '@/retained/hooks/useAuth';
+import { isLocalMachineOwner } from '@pagespace/lib/permissions/local-environment-access';
 import { useTouchDevice } from '@/retained/hooks/useTouchDevice';
 import { useDriveStore, type Drive } from '@/retained/hooks/useDrive';
 import { canManageDrive } from '@/retained/hooks/usePermissions';
@@ -187,6 +188,7 @@ export default function AgentsSidebar({ className, focus }: { className?: string
             <SessionList
               authLoading={authLoading}
               isAuthenticated={isAuthenticated}
+              viewerId={user?.id}
               driveId={driveId}
               drives={drives}
               sessions={data?.sessions ?? []}
@@ -314,6 +316,7 @@ export function resolveListNotice({
 function SessionList({
   authLoading,
   isAuthenticated,
+  viewerId,
   driveId,
   drives,
   sessions,
@@ -325,6 +328,7 @@ function SessionList({
 }: {
   authLoading: boolean;
   isAuthenticated: boolean;
+  viewerId: string | undefined;
   driveId: string | undefined;
   drives: Drive[];
   sessions: SessionListEntry[];
@@ -559,6 +563,7 @@ function SessionList({
           )}
           <DriveGroupRows
             driveId={group.driveId}
+            viewerId={viewerId}
             sessions={group.sessions}
             agentNamesById={agentNamesById}
             canManage={manageableDriveIds.has(group.driveId)}
@@ -683,6 +688,7 @@ function SessionGroupHeader({
  */
 function DriveGroupRows({
   driveId,
+  viewerId,
   sessions,
   agentNamesById,
   canManage,
@@ -690,6 +696,7 @@ function DriveGroupRows({
   onNewSessionInEnv,
 }: {
   driveId: string;
+  viewerId: string | undefined;
   sessions: SessionListEntry[];
   agentNamesById: Map<string, string>;
   canManage: boolean;
@@ -737,6 +744,7 @@ function DriveGroupRows({
           key={group.envId}
           driveId={driveId}
           group={group}
+          isMachineOwner={group.enrolled === true && isLocalMachineOwner(viewerId, group)}
           canManage={canManage}
           agentNamesById={agentNamesById}
           onEnvsChanged={refreshEnvs}
@@ -805,6 +813,7 @@ function EnvStatusDot({ status, enrolled }: { status: DriveEnvStatus | null; enr
 function DriveEnvRow({
   driveId,
   group,
+  isMachineOwner,
   canManage,
   agentNamesById,
   onEnvsChanged,
@@ -812,6 +821,7 @@ function DriveEnvRow({
 }: {
   driveId: string;
   group: EnvGroup<SessionListEntry>;
+  isMachineOwner: boolean;
   canManage: boolean;
   agentNamesById: Map<string, string>;
   onEnvsChanged: () => void;
@@ -828,11 +838,6 @@ function DriveEnvRow({
   const [showingCode, setShowingCode] = useState(false);
 
   const isOrphan = group.envName === null;
-  // A LOCAL env is the user's own machine reached through the bridge. Until
-  // the bridge transport lands, every path that provisions a Sprite (a new
-  // session in the env, rebuild) would try to put a VM under a row the
-  // database forbids one on — so those actions are withheld, not offered and
-  // failed. Rename and delete are row operations and stay.
   const isLocal = group.substrate === 'local';
   // An orphan has no name to show and its id is not one: a raw CUID is not a
   // thing a user has ever seen or could recognise, and printing it would read
@@ -981,9 +986,9 @@ function DriveEnvRow({
           binding a session to an environment is member-level server-side, and
           management (rename/rebuild/delete) is the OWNER/ADMIN act — this is
           not. Withheld from an ORPHAN, which names an environment this drive's
-          listing did not return: there is nothing here to spawn into — and
-          from a LOCAL env until the bridge transport exists (see `isLocal`). */}
-      {!isOrphan && !isLocal && (
+          listing did not return. On a local environment, only the enrolled
+          machine's owner may start a session. */}
+      {!isOrphan && (!isLocal || isMachineOwner) && (
         <button
           type="button"
           aria-label={`New session in ${displayName}`}

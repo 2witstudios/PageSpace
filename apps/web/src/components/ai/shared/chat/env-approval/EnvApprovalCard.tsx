@@ -198,9 +198,14 @@ export function frozenRequestRows(pending: PendingApprovalView): Array<[string, 
   return rows;
 }
 
-async function fetchPending(challengeId: string): Promise<LoadState> {
+function approvalPath(challengeId: string, envId: string | null) {
+  const path = `/api/env-bridge/approvals/${encodeURIComponent(challengeId)}`;
+  return envId ? `${path}?envId=${encodeURIComponent(envId)}` : path;
+}
+
+async function fetchPending(challengeId: string, envId: string | null): Promise<LoadState> {
   // Through the auth fetch helper (Codex P1 on #2583): it carries the session and the CSRF token the POST route requires; a raw fetch answered 403 CSRF_TOKEN_MISSING.
-  const response = await fetchWithAuth(`/api/env-bridge/approvals/${encodeURIComponent(challengeId)}`, { method: 'GET' });
+  const response = await fetchWithAuth(approvalPath(challengeId, envId), { method: 'GET' });
   if (response.ok) {
     const pending = (await response.json()) as PendingApprovalView;
     return { kind: 'loaded', pending };
@@ -213,6 +218,9 @@ async function fetchPending(challengeId: string): Promise<LoadState> {
 export function EnvApprovalCard({ part }: EnvApprovalCardProps) {
   const answerContext = useAskUserAnswerContext();
   const challengeId = useMemo(() => challengeIdOf(part.input), [part.input]);
+  const envId = part.input && typeof part.input === 'object' && 'envId' in part.input && typeof part.input.envId === 'string'
+    ? part.input.envId
+    : null;
   const answered = useMemo(() => outputOf(part.output), [part.output]);
   const answerable = Boolean(answerContext && part.toolCallId && answerContext.answerableToolCallIds.has(part.toolCallId)) && part.state === 'input-available';
 
@@ -224,7 +232,7 @@ export function EnvApprovalCard({ part }: EnvApprovalCardProps) {
   useEffect(() => {
     if (answered !== null || challengeId === null) return;
     let cancelled = false;
-    fetchPending(challengeId)
+    fetchPending(challengeId, envId)
       .then((state) => {
         if (!cancelled) setLoad(state);
       })
@@ -234,7 +242,7 @@ export function EnvApprovalCard({ part }: EnvApprovalCardProps) {
     return () => {
       cancelled = true;
     };
-  }, [challengeId, answered]);
+  }, [challengeId, envId, answered]);
 
   const submit = (output: RequestEnvApprovalOutput) => {
     if (!answerContext || !part.toolCallId) return;
@@ -262,7 +270,7 @@ export function EnvApprovalCard({ part }: EnvApprovalCardProps) {
         }
         assertion = await proveOwnerClick(options, scope);
       }
-      const response = await fetchWithAuth(`/api/env-bridge/approvals/${encodeURIComponent(challengeId)}`, {
+      const response = await fetchWithAuth(approvalPath(challengeId, load.kind === 'loaded' ? load.pending.envId : envId), {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(decision === 'allow' ? { decision, scope, ...(assertion !== undefined && { assertion }) } : { decision }),

@@ -1,5 +1,5 @@
 import type { UIMessage } from 'ai';
-import { ASK_USER_TOOL_NAME } from '@/retained/lib/ai/tools/ask-user-tools';
+import { isPausingToolPartType } from '@/retained/lib/ai/tools/pausing-tools';
 import { extractClientAskUserResults, type ClientAskUserResult } from '@/retained/lib/ai/shared/ask-user-client';
 
 /**
@@ -57,12 +57,12 @@ export const regenerateTurnRequest = (userMessageId: string): ChatTurnRequest =>
 });
 
 /**
- * Resume a paused assistant message with its answered ask_user parts.
+ * Resume a paused assistant message with its answered pausing parts (ask_user, env approval).
  * Takes the message AFTER the local answers were applied to it.
  */
 export const toolAnswerTurnRequest = (answered: UIMessage): ChatTurnRequest => ({
   turn: { kind: 'tool_answer', assistantMessageId: answered.id, results: extractClientAskUserResults(answered) },
   messages: [
-    { id: answered.id, role: 'assistant', parts: answered.parts.filter((part) => part.type === `tool-${ASK_USER_TOOL_NAME}`) } as UIMessage,
+    { id: answered.id, role: 'assistant', parts: answered.parts.filter((part) => isPausingToolPartType(part.type)) } as UIMessage,
   ],
 });

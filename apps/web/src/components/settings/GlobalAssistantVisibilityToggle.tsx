@@ -42,12 +42,12 @@ export function GlobalAssistantVisibilityToggle({ driveId, envId, label, visible
         await patch(`/api/drives/${encodeURIComponent(driveId)}/envs/${encodeURIComponent(envId)}`, { visibleToGlobalAssistant: next });
         toast.success(
           next
-            ? `Your global assistant can now see ${label} and run there when you name it`
-            : `Your global assistant can no longer reach ${label}`,
+            ? `Imago and the Classic Global Assistant can now see ${label} and run there when you name it`
+            : `Imago and the Classic Global Assistant can no longer reach ${label}`,
         );
         onChanged();
       } catch (error) {
-        toast.error('Could not change what your global assistant may reach', { description: error instanceof Error ? error.message : 'Please try again.' });
+        toast.error('Could not change what your assistants may reach', { description: error instanceof Error ? error.message : 'Please try again.' });
       } finally {
         setSaving(false);
       }
@@ -59,13 +59,10 @@ export function GlobalAssistantVisibilityToggle({ driveId, envId, label, visible
     <div className="flex items-start justify-between gap-4 rounded-md border p-3">
       <div className="space-y-1">
         <Label htmlFor={controlId} className="text-sm font-medium">
-          Let your global assistant use this machine
+          Let your assistants use this machine
         </Label>
         <p className="text-xs text-muted-foreground">
-          {/* The guarantee, then its exact limit. */}
-          Off by default. Turning it on lets the assistant you talk to from your dashboard see this machine and name it when it runs
-          something — nothing more. It does not widen who may drive the machine: that is still only you, and a command or a sensitive
-          write still waits for your click on this computer.
+          Off by default. Turning this on lets Imago and the Classic Global Assistant use this machine with your access. Turning it off also applies to existing assistant sessions bound here. Commands and sensitive writes still follow the machine’s approval policy.
         </p>
       </div>
       {isOwner ? (
@@ -74,7 +71,7 @@ export function GlobalAssistantVisibilityToggle({ driveId, envId, label, visible
           checked={visible}
           disabled={saving}
           onCheckedChange={(next) => void change(next)}
-          aria-label={`Let your global assistant use ${label}`}
+          aria-label={`Let your assistants use ${label}`}
         />
       ) : (
         <span className="shrink-0 text-xs text-muted-foreground" data-testid={`ga-visibility-readonly-${envId}`}>

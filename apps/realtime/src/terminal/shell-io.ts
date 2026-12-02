@@ -110,7 +110,7 @@ export interface ShellIoDeps {
    * shell stays reserved until a human opens it" rather than failing.
    */
   startSession?: (
-    address: { shellId: string; actor: AccessActor },
+    address: { shellId: string; actor: AccessActor; assistantConversationId?: string },
     abandoned: () => boolean,
   ) => Promise<TerminalSession | ShellStartRefusal | undefined>;
   /**
@@ -185,6 +185,7 @@ async function resolveOrStartSession(
   startPlan: Extract<ReturnType<typeof planSessionStart>, { ok: true }>,
   abandoned: () => boolean,
   authentication: unknown,
+  assistantConversationId?: string,
 ): Promise<{ session: TerminalSession | undefined; started: boolean; reason?: string }> {
   const live = deps.sessionMap.getByKey(deps.sessionKeyFor(shellId));
   if (live !== undefined) return { session: live, started: false };
@@ -194,7 +195,7 @@ async function resolveOrStartSession(
   // begins at the first agent IO, not at the first human to open the pane.
   if (!startPlan.start) return { session: undefined, started: false };
 
-  const outcome = await deps.startSession?.({ shellId, actor: signedCallerActor(startPlan.userId, authentication) }, abandoned);
+  const outcome = await deps.startSession?.({ shellId, actor: signedCallerActor(startPlan.userId, authentication), ...(assistantConversationId && { assistantConversationId }) }, abandoned);
   if (outcome === undefined) return { session: undefined, started: false };
   if ('reason' in outcome) return { session: undefined, started: false, reason: outcome.reason };
   return { session: outcome, started: true };
@@ -285,7 +286,7 @@ export async function handleShellSendRequest(
   const startPlan = planSessionStart(payload, { addressable: true, hasStarter: deps.startSession !== undefined });
   if (!startPlan.ok) return { status: 400, body: { success: false, error: startPlan.error } };
 
-  const { session, started, reason } = await resolveOrStartSession(deps, payload.shellId, startPlan, abandoned, payload.authentication);
+  const { session, started, reason } = await resolveOrStartSession(deps, payload.shellId, startPlan, abandoned, payload.authentication, payload.assistantConversationId);
   // Nothing running, and nothing we could start: say so. Swallowing the
   // keystrokes with a 200 would let the caller believe a command it never ran
   // is running. This also covers the caller having ABANDONED the request
@@ -481,7 +482,7 @@ export async function handleShellReadRequest(
     // no other way to get one going, and answering "never started" to a caller
     // that just asked to read it is the dead end this removes. Only ever
     // reached for a single-id read.
-    const { session, started, reason } = await resolveOrStartSession(deps, shellId, startPlan, abandoned, payload.authentication);
+    const { session, started, reason } = await resolveOrStartSession(deps, shellId, startPlan, abandoned, payload.authentication, payload.assistantConversationId);
     if (!session) {
       return { shellId, live: false, hasOutput: false, viewers: 0, output: '', ...(reason ? { reason } : {}) };
     }

@@ -23,6 +23,11 @@ const {
   mockGetAppAccessiblePagesInDrive: vi.fn(),
   mockImagoExcludedDriveIds: vi.fn(async () => new Set<string>()),
 }));
+vi.mock('@/lib/ai/core/user-assistant-identity', () => ({
+  resolveUserAssistantIdentity: async (_actor: unknown, conversationId?: string) => conversationId === 'imago-conv'
+    ? { kind: 'imago', homeDriveId: 'home-drive', agentPageId: 'agent-1' }
+    : conversationId === 'classic-conv' ? { kind: 'classic' } : null,
+}));
 vi.mock('@pagespace/lib/agents/imago-reach', () => ({
   imagoExcludedDriveIds: mockImagoExcludedDriveIds,
 }));
@@ -90,6 +95,7 @@ const DRIVE = 'drive-1';
 const userCtx = { userId: 'user-1' , accessActor: credentialActor('user-1', null)} as ToolExecutionContext;
 const agentCtx = {
   userId: 'user-1', accessActor: credentialActor('user-1', null),
+  conversationId: 'imago-conv',
   chatSource: { type: 'page', agentPageId: 'agent-1' },
 } as ToolExecutionContext;
 

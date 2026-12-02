@@ -165,11 +165,12 @@ export function createShellIo(transport: RealtimeShellIoTransport): {
     /** Who reads: a cold start runs as them, and realtime asks the drive's sign-in policy of their evidence. */
     actor: AccessActor;
     cold?: { tail: string; at: Date; hasOutput: boolean };
+    assistantConversationId?: string;
   }) => Promise<ShellReadOutcome>;
-  send: (input: { shellId: string; keystrokes: string; actor: AccessActor }) => Promise<ShellSendOutcome>;
+  send: (input: { shellId: string; keystrokes: string; actor: AccessActor; assistantConversationId?: string }) => Promise<ShellSendOutcome>;
 } {
   return {
-    read: async ({ shellId, lines, actor, cold }) => {
+    read: async ({ shellId, lines, actor, cold, assistantConversationId }) => {
       const response = await transport.read({
         shellIds: [shellId],
         limit: lines,
@@ -177,6 +178,7 @@ export function createShellIo(transport: RealtimeShellIoTransport): {
         // its owner ([D-6]), and decides that on this identity, cold record or not.
         userId: actor.userId,
         authentication: derivedCredentialEvidence(actor),
+        ...(assistantConversationId && { assistantConversationId }),
         // Reading a shell that has never run STARTS it (issue #2206) — but only
         // when there is no cold tail to serve instead (issue #2205): a cold
         // record means this shell already ran and ended, and a fresh empty PTY
@@ -217,7 +219,7 @@ export function createShellIo(transport: RealtimeShellIoTransport): {
       };
     },
 
-    send: async ({ shellId, keystrokes, actor }) => {
+    send: async ({ shellId, keystrokes, actor, assistantConversationId }) => {
       const answer = await transport.send({
         shellId,
         // Control characters are NOT stripped: to a PTY they are keys, and
@@ -229,6 +231,7 @@ export function createShellIo(transport: RealtimeShellIoTransport): {
         userId: actor.userId,
         // The sender's ceremony evidence: realtime asks the drive's org sign-in policy of it (SEC-2/3).
         authentication: derivedCredentialEvidence(actor),
+        ...(assistantConversationId && { assistantConversationId }),
       });
 
       if (!answer?.success) return { ok: false, error: UNREACHABLE_SEND };

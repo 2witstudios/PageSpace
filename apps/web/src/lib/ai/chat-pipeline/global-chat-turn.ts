@@ -12,6 +12,8 @@
  * divergence table in `handle-chat-turn.ts`.
  */
 
+import { canUserViewPage } from '@pagespace/lib/permissions/permissions';
+import { imagoExcludedDriveIds } from '@pagespace/lib/agents/imago-reach';
 import { NextResponse } from 'next/server';
 import { streamText, stepCountIs, hasToolCall, UIMessage, createUIMessageStream, type ModelMessage, type ToolSet } from 'ai';
 import type { convertToModelMessages } from 'ai';
@@ -22,7 +24,7 @@ import { notifyUserTools } from '@/lib/ai/tools/notify-user-tools';
 import { withEnvApprovalTool } from '@/lib/ai/core/local-env-binding';
 import { resolveMessageId } from '@/lib/ai/streams/resolveMessageId';
 import { readAgentDispatchDepth } from '@/lib/ai/core/agent-dispatch-depth';
-import { buildActivePlanPrompt, getActivePlan } from '@/lib/ai/core/plan-binding';
+import { buildActivePlanPrompt, canViewAssistantPlanPage, getActivePlan } from '@/lib/ai/core/plan-binding';
 import {
   applyAskUserResultsToGlobalMessage,
   dismissPendingAskUserForGlobalConversation,
@@ -345,7 +347,8 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
     // page/drive the caller cannot view resolves to null here rather than trusting whatever the
     // client claimed. No contextRef: no location, no drive. The turn itself was validated by
     // the entry, so an invalid request never reaches this DB round-trip.
-    const locationContext: LocationContext | null = contextRef
+    const excludedDriveIds = await imagoExcludedDriveIds(userId);
+    const requestedLocation: LocationContext | null = contextRef
       ? await resolveRequestContext(auth, contextRef, (denied) => {
           auditRequest(request, {
             eventType: 'authz.access.denied',
@@ -357,6 +360,10 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
           });
         })
       : null;
+
+    const locationContext = requestedLocation?.currentDrive && excludedDriveIds.has(requestedLocation.currentDrive.id)
+      ? null
+      : requestedLocation;
 
     // The NEW user message this turn carries, if any — only a `user_message` turn has one. A
     // regenerate re-answers a message that is already saved; a tool_answer carries none.
@@ -660,7 +667,7 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
           conversationId,
           results: intent.results,
         }).catch((error) => {
-          loggers.api.error('Global Assistant Chat API: Failed to merge ask_user answer', error as Error);
+          loggers.api.error('Global Assistant Chat API: Failed to merge ask_user answer', { conversationId, surface: 'global', errorType: error instanceof Error ? error.name : 'unknown' });
         });
       }
     } else if (intent.kind === 'regenerate') {
@@ -917,7 +924,8 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
     // explicitly anyway so this stays correct if the auth methods ever widen.
     const assistantContext = await buildAssistantContext({
       actor: driver,
-      location: locationContext ?? null,
+      location: requestedLocation,
+      excludedDriveIds,
       readOnly: readOnlyMode,
       showPageTree: showPageTree === true,
       allowedDriveIds: getAllowedDriveIds(auth),
@@ -960,7 +968,10 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
     // navigation, so it is cache-stable per conversation. It has to be here
     // rather than in the volatile block — the compaction summary is lossy, and
     // this pointer is precisely what the agent needs after a summary.
-    const activePlan = await getActivePlan(conversationId, driver);
+    const planActor = { userId, accessActor: driver, conversationId: conversation.id, chatSource: { type: 'global' as const } };
+    const activePlan = await getActivePlan(conversation.id, driver, async (pageId) =>
+      canViewAssistantPlanPage(planActor, pageId, (id) => canUserViewPage(driver, id)),
+    );
     turnTimer.mark('active_plan_loaded');
     const activePlanPrompt = buildActivePlanPrompt(activePlan);
 
@@ -1103,7 +1114,7 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
     finalTools = { ...finalTools, ...askUserTools } as ToolSet;
     // The Tier B approval click (GA wave 2), injected by the shared helper ONLY
     // when the bound session is on a LOCAL environment.
-    const envApproval = await withEnvApprovalTool(finalTools, conversation.id);
+    const envApproval = await withEnvApprovalTool(finalTools, conversation.id, { actor: driver, toolCatalog: filteredAllTools });
     finalTools = envApproval.tools as ToolSet;
     const { pauseToolNames } = envApproval;
 

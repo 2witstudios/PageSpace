@@ -3,6 +3,8 @@ import { act, type ReactNode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ImagoSWRProvider } from '@/api/swr-provider';
 import { mount, unmountAll } from '@/ui/test-support/dom';
+import { pointers } from '@/ui/chat/chat-model/fixtures';
+import { useAssistantSettingsStore } from '@/retained/stores/useAssistantSettingsStore';
 import { fakeWeb, type FakeRoute } from '@/ui/test-support/fake-web';
 import { createInitialState } from '@/ui/store/state';
 import { getUiState, setUiState, useUiState } from '@/ui/store/store';
@@ -23,7 +25,7 @@ vi.mock('@/retained/hooks/useConversationSpend', () => ({
 vi.mock('@/retained/hooks/usePermissions', () => ({ usePermissions: () => ({ permissions: { canEdit: boundary.canEdit } }) }));
 vi.mock('@/retained/components/ai/shared/chat/ChatMessagesArea', () => ({ ChatMessagesArea: () => <div data-empty-messages="" /> }));
 vi.mock('./retained-provider', () => ({ RetainedSurface: ({ children }: { children: ReactNode }) => <>{children}</> }));
-vi.mock('@/retained/components/ai/chat/input', () => ({ ChatInput: (props: ChatInputProps) => <><textarea aria-label={props.inputLabel} value={props.value} disabled={props.disabled} onChange={event => props.onChange(event.target.value)} /><button disabled={props.disabled} onClick={props.onSend}>Send</button></> }));
+vi.mock('@/retained/components/ai/chat/input', () => ({ ChatInput: (props: ChatInputProps) => <><textarea aria-label={props.inputLabel} data-vision={props.hasVision} value={props.value} disabled={props.disabled} onChange={event => props.onChange(event.target.value)} /><button disabled={props.disabled} onClick={props.onSend}>Send</button></> }));
 vi.mock('@/retained/components/agents/chat/SessionChat', () => ({ default: (props: SessionChatProps) => { boundary.session = props; return <div data-conversation={props.conversationId} />; } }));
 vi.mock('@/retained/components/agents/chat/AssistantSessionChat', () => ({ default: () => <div data-global-assistant="" /> }));
 vi.mock('@/ui/chat/spend-strip/spend-strip', () => ({ SpendStrip: (props: { conversationId: string | null; driveId: string | null; onChooseDraftSource?: (walletId: string) => Promise<void> }) => <div data-spend-conversation={props.conversationId ?? 'new'} data-spend-drive={props.driveId ?? 'personal'}><button type="button" data-start-wallet="" disabled={!props.onChooseDraftSource} onClick={() => void props.onChooseDraftSource?.('own')}>Change source</button></div> }));
@@ -36,9 +38,13 @@ function Host() {
   const conversationId = useUiState(state => state.resources.chatConversationId);
   return <RetainedChat agentId="a1" name="Support" conversationId={conversationId} resolving={false} />;
 }
-function show(create: FakeRoute = () => Response.json({ conversationId: 'created' })) {
+function show(
+  create: FakeRoute = () => Response.json({ conversationId: 'created' }),
+  options: { imago?: boolean; pageModel?: string } = {},
+) {
   const web = fakeWeb({
-    'GET /api/pages/a1': () => Response.json({ id: 'a1', title: 'Support', driveId: 'd1', aiModel: '' }),
+    'GET /api/pages/a1': () => Response.json({ id: 'a1', title: 'Support', driveId: 'd1', aiModel: options.pageModel ?? '' }),
+    'GET /api/user/builtin-agents': () => Response.json(pointers({ imago: options.imago ? 'a1' : null })),
     'POST /api/ai/page-agents/a1/conversations': create,
     'PUT /api/wallets/conversations/created': () => Response.json({ conversationId: 'created', driveId: 'd1', chosenWalletId: 'own', options: [], resolved: { kind: 'spend', source: 'own_credits', walletId: 'own', fallbackApplied: false, fallbackFrom: null } }),
   });
@@ -49,6 +55,16 @@ function send(container: HTMLElement, text: string) {
   act(() => { dispatch(transactions.setChatDraft, text); });
   act(() => { [...container.querySelectorAll('button')].find(button => button.textContent === 'Send')!.click(); });
 }
+
+it.each([
+  ['openai/gpt-5.4-nano', 'unknown-text-model', true],
+  ['unknown-text-model', 'openai/gpt-5.4-nano', false],
+] as const)('uses account model %s for the first built-in message when the page model is %s', async (account, pageModel, vision) => {
+  useAssistantSettingsStore.setState({ currentModel: account, isInitialized: true });
+  const { container } = show(undefined, { imago: true, pageModel });
+  await settle();
+  expect(container.querySelector('textarea')?.getAttribute('data-vision')).toBe(String(vision));
+});
 
 it('names the first-message composer after the agent, as the session composer is', async () => {
   const { container } = show(); await settle();

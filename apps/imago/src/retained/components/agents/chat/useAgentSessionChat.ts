@@ -184,6 +184,7 @@ export function useAgentSessionChat({
 
   const webSearchEnabled = useAssistantSettingsStore((state) => state.webSearchEnabled);
   const imageGenEnabled = useAssistantSettingsStore((state) => state.imageGenEnabled);
+  const showPageTree = useAssistantSettingsStore((state) => state.showPageTree);
   const writeMode = useAssistantSettingsStore((state) => state.writeMode);
 
   // Shared by handleSend and the ask_user answer path (submitting an answer
@@ -196,6 +197,7 @@ export function useAgentSessionChat({
         isReadOnly: !writeMode,
         webSearchEnabled,
         imageGenEnabled,
+        ...(showPageTree && { showPageTree }),
         provider: agent.aiProvider,
         model: agent.aiModel,
         systemPrompt: agent.systemPrompt,
@@ -212,6 +214,7 @@ export function useAgentSessionChat({
       writeMode,
       webSearchEnabled,
       imageGenEnabled,
+      showPageTree,
       pathname,
       homeDriveId,
       sectionScopes,

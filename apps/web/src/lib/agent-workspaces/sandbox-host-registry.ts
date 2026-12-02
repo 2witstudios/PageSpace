@@ -18,6 +18,7 @@
  * one env AND one grant principal, so a cached instance would sign a second
  * user's requests with the first user's identity.
  */
+import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
 import type { GrantPrincipal } from '@pagespace/lib/env-bridge/grant';
 import { createLocalEnvSandboxHost } from '@pagespace/lib/services/sandbox/sandbox-client/local-env-sandbox-host';
 import { parseLocalEnvSandboxId, type SandboxHost, type SandboxSubstrateSpec } from '@pagespace/lib/services/sandbox/sandbox-host';
@@ -36,10 +37,11 @@ import { getSandboxHost } from './sandbox-host-runtime';
 export async function resolveSandboxHost(
   substrate: SandboxSubstrateSpec,
   principal?: GrantPrincipal,
+  assistant?: AccessActor,
 ): Promise<SandboxHost> {
   if (substrate.kind === 'local') {
     return createLocalEnvSandboxHost({
-      transport: createLocalEnvTransport(principal === undefined ? {} : { principal }),
+      transport: createLocalEnvTransport(principal === undefined ? {} : { principal, ...(assistant && { assistant }) }),
       envId: substrate.envId,
     });
   }
@@ -60,9 +62,10 @@ export async function resolveSandboxHost(
 export async function resolveSandboxHostForSandboxId(
   sandboxId: string,
   principal: GrantPrincipal,
+  assistant?: AccessActor,
 ): Promise<SandboxHost> {
   // Required here, unlike above: every caller of this overload holds a live
   // request and is about to RUN something.
   const envId = parseLocalEnvSandboxId(sandboxId);
-  return resolveSandboxHost(envId === null ? { kind: 'sprite' } : { kind: 'local', envId }, principal);
+  return resolveSandboxHost(envId === null ? { kind: 'sprite' } : { kind: 'local', envId }, principal, assistant);
 }

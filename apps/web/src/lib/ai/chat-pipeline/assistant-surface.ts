@@ -23,9 +23,7 @@
  * (`resolveAssistantIntegrationTools`); desktop MCP tools, `finish` and
  * `ask_user` are merged by each turn on the same rules.
  *
- * The one input Imago adds is `excludedDriveIds` — the drives its user keeps it
- * out of. For the Global Assistant it is empty and the output is what that
- * turn assembled before this module existed.
+ * Both hosts pass the same saved drive exclusions for their account.
  */
 import { hasUsableLoginAccount } from '@/lib/agent-accounts/login-account-availability';
 import type { ToolSet } from 'ai';
@@ -155,7 +153,7 @@ export interface AssistantContextInput {
   showPageTree: boolean;
   /** The caller's token drive ceiling (empty = unscoped), for every derived context read. */
   allowedDriveIds: readonly string[];
-  /** Imago only: the drives its user keeps it out of. */
+  /** The drives the user excludes from both assistants. */
   excludedDriveIds?: ReadonlySet<string>;
   /**
    * BYOK (ADR 0009 I6): whose key the turn runs on. On the person's own OpenRouter key no org's content enters the

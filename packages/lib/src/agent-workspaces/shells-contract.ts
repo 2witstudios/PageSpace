@@ -204,6 +204,7 @@ export const MAX_SCROLLBACK_TAIL_LINES = 10_000;
  */
 export const shellStartRequestSchema = z.object({
   start: z.boolean().optional(),
+  assistantConversationId: z.string().min(1).optional(),
   userId: z.string().min(1).optional(),
   /**
    * The calling credential's ceremony evidence (SEC-2/3, D-OW-45), carried unchanged like every derived

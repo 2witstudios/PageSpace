@@ -158,6 +158,21 @@ describe('GA wave 2 — the request_env_approval click resumes through the same 
     expect(saved.toolResults).toEqual([expect.objectContaining({ toolCallId: 'a1', output, state: 'output-available' })]);
   });
 
+  it.each([
+    { found: true, contentB64: 'cHJpdmF0ZSBmaWxl', truncated: false },
+    { found: false },
+  ])('persists the Allow-once read result with found=$found for the resumed assistant', async (read) => {
+    selectRows = [dbRow([pendingApprovalPart('a1')])];
+    const output = { challengeId: 'ch_1', outcome: 'allowed', scope: 'once', read };
+    const merged = await applyAskUserResultsToPageMessage({
+      messageId: 'msg-1', pageId: 'page-1', conversationId: 'conv-1', results: [{ toolCallId: 'a1', output }],
+    });
+    expect(merged).toEqual({ merged: true });
+    expect(saveMessageToDatabase).toHaveBeenCalledWith(expect.objectContaining({
+      toolResults: [expect.objectContaining({ toolCallId: 'a1', output, state: 'output-available' })],
+    }));
+  });
+
   it('rejects an output that is an ask_user answer shape, or an unknown outcome, and persists nothing', async () => {
     for (const output of [{ answers: [{ header: 'A', question: 'Q', selectedLabel: 'x' }] }, { challengeId: 'ch_1', outcome: 'sure' }, { dismissed: true, reason: 'x' }]) {
       selectRows = [dbRow([pendingApprovalPart('a1')])];

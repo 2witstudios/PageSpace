@@ -18,6 +18,15 @@ import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { createId } from '@paralleldrive/cuid2';
 import type { MockLanguageModelV3 } from 'ai/test';
 
+const restoreCodeExecutionFlag = vi.hoisted(() => {
+  const previous = process.env.CODE_EXECUTION_ENABLED;
+  process.env.CODE_EXECUTION_ENABLED = 'true';
+  return () => {
+    if (previous === undefined) delete process.env.CODE_EXECUTION_ENABLED;
+    else process.env.CODE_EXECUTION_ENABLED = previous;
+  };
+});
+
 type CallOptions = Parameters<MockLanguageModelV3['doStream']>[0];
 
 interface Sent {
@@ -73,7 +82,13 @@ vi.mock('@/lib/ai/core/provider-factory', async (importOriginal) => {
   };
 });
 
+import { conversations } from '@pagespace/db/schema/conversations';
+import { resolveOrCreateConversation } from '@/lib/repositories/resolve-or-create-conversation';
 import { db } from '@pagespace/db/db';
+import { driveEnvs } from '@pagespace/db/schema/drive-envs';
+import { driveEnvLocal } from '@pagespace/db/schema/drive-env-local';
+import { findSessionForConversation } from '@/lib/agent-workspaces/agent-workspaces-runtime';
+import { resolveCallerSessionForWorker } from '@/lib/ai/tools/session-tools-runtime';
 import { eq, inArray } from '@pagespace/db/operators';
 import { wallets } from '@pagespace/db/schema/wallets';
 import { creditHolds, creditLedger } from '@pagespace/db/schema/credits';
@@ -207,7 +222,7 @@ async function sentBy(response: Response): Promise<Sent> {
 }
 
 /** One real page-chat turn on `chatId` (Imago, or an ordinary agent for the control). */
-async function pageTurn(chatId: string, toggles: Toggles = {}, contextRef?: ContextRef): Promise<Sent> {
+async function pageTurn(chatId: string, toggles: Toggles = {}, contextRef?: ContextRef, conversationId = createId()): Promise<Sent> {
   captured.length = 0;
   return sentBy(await postPageChat(new Request('http://localhost/api/ai/chat', {
     method: 'POST',
@@ -215,9 +230,10 @@ async function pageTurn(chatId: string, toggles: Toggles = {}, contextRef?: Cont
     body: JSON.stringify({
       messages: message(),
       chatId,
-      conversationId: createId(),
+      conversationId,
       selectedProvider: 'openai',
       selectedModel: 'openai/gpt-5.4-nano',
+      showPageTree: true,
       ...toggles,
       ...(contextRef ? { contextRef } : {}),
     }),
@@ -225,9 +241,8 @@ async function pageTurn(chatId: string, toggles: Toggles = {}, contextRef?: Cont
 }
 
 /** One real global-assistant turn, with the page tree on as Imago's page has it. */
-async function globalTurn(toggles: Toggles = {}, contextRef?: ContextRef): Promise<Sent> {
+async function globalTurn(toggles: Toggles = {}, contextRef?: ContextRef, conversationId = createId()): Promise<Sent> {
   captured.length = 0;
-  const conversationId = createId();
   return sentBy(await postGlobalMessage(
     new Request(`http://localhost/api/ai/global/${conversationId}/messages`, {
       method: 'POST',
@@ -271,6 +286,7 @@ beforeAll(async () => {
 
 
 afterAll(async () => {
+  restoreCodeExecutionFlag();
   if (seededUserIds.length > 0) {
     await db.delete(drives).where(inArray(drives.ownerId, seededUserIds));
     await db.delete(users).where(inArray(users.id, seededUserIds));
@@ -305,6 +321,40 @@ describe('IMG-10.10 — Imago is handed exactly the global assistant\'s tools', 
     expect(imago.toolNames.some((name) => name.includes(`${MARK.toLowerCase()}-acme`))).toBe(true);
   });
 
+  it.each(['classic', 'imago'] as const)('exposes local approval for a read-only %s turn bound to Home', async (surface) => {
+    vi.stubEnv('LOCAL_ENVS_ENABLED', 'true');
+    try {
+      const conversationId = createId();
+      if (surface === 'classic') {
+        await resolveOrCreateConversation(world.userId, conversationId);
+      } else {
+        await db.insert(conversations).values({
+          id: conversationId, type: 'page', contextId: world.imagoPageId, userId: world.userId, isActive: true,
+        });
+      }
+      const actor = credentialActor(world.userId, null);
+      const bound = await resolveCallerSessionForWorker(conversationId, actor);
+      if (!bound.ok || !bound.session.envId) throw new Error('Expected a Home-bound conversation');
+      const [local] = await db.insert(driveEnvs).values({
+        driveId: world.acme.driveId, name: `Read machine ${conversationId}`, substrate: 'local',
+        visibleToGlobalAssistant: true, createdBy: world.userId, costOwnerId: world.userId,
+      }).returning();
+      await db.insert(driveEnvLocal).values({
+        envId: local.id, ownerId: world.userId, label: 'Read machine', enrollmentId: `read_${local.id}`,
+        machinePublicKey: 'pk', machineKeyFingerprint: 'fp', serverKeyId: 'k1',
+      });
+      const turn = () => surface === 'classic'
+        ? globalTurn({ isReadOnly: true }, undefined, conversationId)
+        : pageTurn(world.imagoPageId, { isReadOnly: true }, undefined, conversationId);
+      expect((await turn()).toolNames).toContain('request_env_approval');
+      await db.update(driveEnvs).set({ visibleToGlobalAssistant: false }).where(eq(driveEnvs.id, local.id));
+      expect((await turn()).toolNames).not.toContain('request_env_approval');
+      expect((await findSessionForConversation(conversationId))?.envId).toBe(bound.session.envId);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('negative control: given an ordinary agent with a narrow allowlist, should NOT match the global assistant — the comparison can fail', async () => {
     const ordinary = await pageTurn(world.ordinaryAgentPageId);
     const global = await globalTurn();
@@ -318,10 +368,10 @@ describe('IMG-10.10 — Imago is given the global assistant\'s context, plus its
     const imago = await pageTurn(world.imagoPageId);
     const global = await globalTurn();
 
-    // The one difference: the all-drives summary leaves out the drive Imago is kept out of.
+    // Both assistants apply the same saved exclusions to the all-drives summary.
     const journalLine = `\n- ${MARK} Journal (id: ${world.journal.driveId})`;
-    expect(global.system).toContain(journalLine);
-    expect(imago.system).toBe(asImago(global.system).replace(journalLine, ''));
+    expect(global.system).not.toContain(journalLine);
+    expect(imago.system).toBe(asImago(global.system));
     expect(locationBlock(imago.lastUser)).toBe(locationBlock(global.lastUser));
   });
 
@@ -336,25 +386,50 @@ describe('IMG-10.10 — Imago is given the global assistant\'s context, plus its
     expect(locationBlock(imago.lastUser)).toBe(locationBlock(global.lastUser));
   });
 
-  it('given a drive the user keeps Imago out of in view, should drop its prompt, tree and name — where the global assistant keeps them', async () => {
+  it('both assistants omit the prompt, tree and name of the drive excluded in the user\'s preferences', async () => {
     const ref: ContextRef = { routeType: 'page', pageId: world.journal.pageId, driveId: world.journal.driveId };
     const imago = await pageTurn(world.imagoPageId, {}, ref);
     const global = await globalTurn({}, ref);
 
-    // Control: the global assistant, which nothing excludes, sees the drive.
-    expect(global.system).toContain(`${MARK}-journal-prompt`);
-    expect(global.system).toContain(`${MARK} journal entry`);
-    for (const hidden of [`${MARK}-journal-prompt`, `${MARK} journal entry`, `${MARK} Journal`]) {
-      expect(imago.system, hidden).not.toContain(hidden);
-      expect(imago.lastUser, hidden).not.toContain(hidden);
+    for (const response of [imago, global]) {
+      for (const hidden of [`${MARK}-journal-prompt`, `${MARK} journal entry`, `${MARK} Journal`]) {
+        expect(response.system, hidden).not.toContain(hidden);
+        expect(response.lastUser, hidden).not.toContain(hidden);
+      }
     }
     // The excluded drive's LOCATION block is exactly the honest note the
     // `{ kind: 'excluded' }` access flag renders — nothing of the drive in it.
     expect(locationBlock(imago.lastUser)).toBe(
       buildLocationTurnPrompt({ currentDrive: { name: 'Drive' }, agentAccess: { kind: 'excluded' } }),
     );
+    expect(locationBlock(global.lastUser)).toBe(locationBlock(imago.lastUser));
     // The all-drives summary it falls back to still names the drives it may use.
     expect(imago.system).toContain(`${MARK} Acme`);
+  });
+
+  it.each(['classic', 'imago'] as const)('rechecks a saved plan after its drive is excluded for %s', async (surface) => {
+    const conversationId = createId();
+    if (surface === 'classic') {
+      await resolveOrCreateConversation(world.userId, conversationId);
+    } else {
+      await db.insert(conversations).values({
+        id: conversationId, type: 'page', contextId: world.imagoPageId, userId: world.userId, isActive: true,
+      });
+    }
+    await db.update(conversations).set({ planPageId: world.acme.pageId }).where(eq(conversations.id, conversationId));
+    const turn = () => surface === 'classic'
+      ? globalTurn({}, undefined, conversationId)
+      : pageTurn(world.imagoPageId, {}, undefined, conversationId);
+    const actor = credentialActor(world.userId, null);
+    expect((await turn()).system).toContain(`(pageId: ${world.acme.pageId})`);
+    try {
+      expect((await setImagoDriveAccess(actor, world.acme.driveId, false)).ok).toBe(true);
+      const denied = await turn();
+      expect(denied.system).not.toContain('ACTIVE PLAN:');
+      expect(denied.system).not.toContain(world.acme.pageId);
+    } finally {
+      await setImagoDriveAccess(actor, world.acme.driveId, true);
+    }
   });
 
   it("given Imago's own memory page, should carry it", async () => {

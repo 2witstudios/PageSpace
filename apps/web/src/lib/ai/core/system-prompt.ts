@@ -412,7 +412,7 @@ function buildSandboxInstructions(availableTools?: string[]): string {
   // read back the environment the result names.
   const addressedToolNames = namesPresent(ADDRESSED_SANDBOX_TOOL_NAMES);
   const addressingBullet = addressedToolNames.length
-    ? `• ${addressedToolNames.join('/')} each take a REQUIRED environmentId saying where to run. Call ${LIST_ENVIRONMENTS_TOOL_NAME} first and copy an id from its output exactly — never construct, guess or shorten one, and never reuse an id from an earlier conversation; an id that did not come from that list does not exist and the call is refused. This conversation's own sandbox is in that list like any other environment; there is no default. Every result names the environment it actually ran in — read it back, and if it is not the one you meant, say so rather than continuing.`
+    ? `• ${addressedToolNames.join('/')} use this conversation's machine when environmentId is omitted. To use another machine, call ${LIST_ENVIRONMENTS_TOOL_NAME} and copy its opaque id exactly. Never invent an id or reuse one from another conversation. An unavailable target is refused without switching machines. Check the environment on each result. If an operation may already have run, inspect that environment before repeating it.`
     : null;
 
   const bullets: (string | null)[] = [

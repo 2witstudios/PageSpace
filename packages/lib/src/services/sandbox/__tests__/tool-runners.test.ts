@@ -213,14 +213,14 @@ describe('runBashInSandbox', () => {
     expect(slots.released).toBe(1);
   });
 
-  it('given a vanished sandbox on reconnect, should deny provision_failed and release the slot', async () => {
+  it('given a vanished sandbox on reconnect, should deny connection_before_start and release the slot', async () => {
     const { deps, slots } = makeDeps({ reconnect: async () => null });
     const result = await runBashInSandbox({ command: 'echo hi', ctx: makeCtx(), deps });
-    expect(result).toMatchObject({ success: false, reason: 'provision_failed' });
+    expect(result).toMatchObject({ success: false, reason: 'connection_before_start' });
     expect(slots.released).toBe(1);
   });
 
-  it('given a vanished sandbox on reconnect and a throwing logger, should still deny provision_failed and release the slot', async () => {
+  it('given a vanished sandbox on reconnect and a throwing logger, should still deny connection_before_start and release the slot', async () => {
     const { deps, slots } = makeDeps({
       reconnect: async () => null,
       logger: {
@@ -232,7 +232,7 @@ describe('runBashInSandbox', () => {
 
     const result = await runBashInSandbox({ command: 'echo hi', ctx: makeCtx(), deps });
 
-    expect(result).toMatchObject({ success: false, reason: 'provision_failed' });
+    expect(result).toMatchObject({ success: false, reason: 'connection_before_start' });
     expect(slots.released).toBe(1);
   });
 
@@ -265,7 +265,46 @@ describe('runBashInSandbox', () => {
     expect(errors[0][1]).toMatchObject({ reason: 'provision_failed', cause: 'spawn_failed' });
   });
 
-  it('given a provisioning failure whose cause is an Error, should log its message rather than the raw object', async () => {
+  it.each(['throws', 'returns no handle'] as const)('keeps the acquired identifiers when connection %s before execution', async (failure) => {
+    const error = vi.fn();
+    const { deps, slots } = makeDeps({
+      reconnect: async () => {
+        if (failure === 'throws') throw new Error('provider details /private/path');
+        return null;
+      },
+      logger: { error },
+    });
+    const result = await runBashInSandbox({ command: 'pwd', ctx: makeCtx(), deps });
+    expect(result).toMatchObject({ success: false, reason: 'connection_before_start' });
+    expect(error).toHaveBeenCalledWith('Sandbox connection failed before execution', expect.objectContaining({
+      reason: 'connection_before_start', sandboxId: 'sbx-1', workspaceId: 'ws-1', conversationId: 'c1',
+    }));
+    expect(JSON.stringify(error.mock.calls)).not.toContain('/private/path');
+    expect(slots.released).toBe(1);
+  });
+
+  it('reports a possible execution after a transport failure and logs only safe correlation fields', async () => {
+    const logs: unknown[] = [];
+    let calls = 0;
+    const { deps } = makeDeps({
+      reconnect: async () => makeSandbox({
+        runCommand: async () => {
+          calls++;
+          throw new Error('transport lost /private/path with secret command output');
+        },
+      }),
+      logger: { warn: (...entry) => { logs.push(entry); }, error: () => {} },
+    });
+
+    const result = await runBashInSandbox({ command: 'pwd', ctx: makeCtx(), deps });
+    expect(result).toMatchObject({ success: false, reason: 'execution_uncertain', error: expect.stringContaining('Check') });
+    expect(calls).toBe(1);
+    expect(JSON.stringify(logs)).toContain('sandboxId');
+    expect(JSON.stringify(logs)).not.toContain('/private/path');
+    expect(JSON.stringify(logs)).not.toContain('secret command output');
+  });
+
+  it('given a provisioning failure whose cause is an Error, should suppress arbitrary provider error messages', async () => {
     const errors: Array<[string, unknown]> = [];
     const { deps } = makeDeps({
       acquireSandbox: async () => ({ ok: false as const, reason: 'provision_failed' as const, cause: new Error('sprite create timed out') }),
@@ -274,10 +313,10 @@ describe('runBashInSandbox', () => {
 
     await runBashInSandbox({ command: 'echo hi', ctx: makeCtx(), deps });
 
-    expect(errors[0][1]).toMatchObject({ cause: 'sprite create timed out' });
+    expect(errors[0][1]).toMatchObject({ cause: 'unclassified' });
   });
 
-  it('given a cause carrying a failed query\'s bound params, should log the SQL shape with the params redacted', async () => {
+  it('given a cause carrying a failed query\'s bound params, should omit both the SQL and bound parameters', async () => {
     // `persist_failed` carries a raw DB error message as its cause, and a
     // Drizzle "Failed query" message ends in the bound values, which may be secret.
     const errors: Array<[string, unknown]> = [];
@@ -290,8 +329,7 @@ describe('runBashInSandbox', () => {
     await runBashInSandbox({ command: 'echo hi', ctx: makeCtx(), deps });
 
     const cause = (errors[0][1] as { cause: string }).cause;
-    expect(cause).toContain('Failed query: insert into "agent_workspaces"');
-    expect(cause).toContain('params: [redacted]');
+    expect(cause).toBe('unclassified');
     expect(cause).not.toContain('s3cr3t-value');
   });
 
@@ -325,7 +363,7 @@ describe('runBashInSandbox', () => {
 
     expect(result).toMatchObject({ success: false, reason: 'provision_failed' });
     expect(errors).toHaveLength(1);
-    expect(errors[0][1]).toMatchObject({ cause: '[unprintable cause]' });
+    expect(errors[0][1]).toMatchObject({ cause: 'unclassified' });
     expect(slots.released).toBe(1);
   });
 
@@ -585,7 +623,7 @@ describe('runBashInSandbox', () => {
     expect(audits[0]?.anomaly).toBe('nonzero_exit');
   });
 
-  it('given runCommand throwing, should deny execution_failed, audit timeout, and release the slot', async () => {
+  it('given runCommand throwing, should deny execution_uncertain, audit timeout, and release the slot', async () => {
     const { deps, audits, slots } = makeDeps({
       reconnect: async () =>
         makeSandbox({
@@ -595,12 +633,12 @@ describe('runBashInSandbox', () => {
         }),
     });
     const result = await runBashInSandbox({ command: 'sleep 999', ctx: makeCtx(), deps });
-    expect(result).toMatchObject({ success: false, reason: 'execution_failed' });
+    expect(result).toMatchObject({ success: false, reason: 'execution_uncertain' });
     expect(audits[0]?.anomaly).toBe('timeout');
     expect(slots.released).toBe(1);
   });
 
-  it('given runCommand and logging both throw, should deny execution_failed, audit timeout, and release the slot', async () => {
+  it('given runCommand and logging both throw, should deny execution_uncertain, audit timeout, and release the slot', async () => {
     const { deps, audits, slots } = makeDeps({
       reconnect: async () =>
         makeSandbox({
@@ -617,12 +655,12 @@ describe('runBashInSandbox', () => {
 
     const result = await runBashInSandbox({ command: 'sleep 999', ctx: makeCtx(), deps });
 
-    expect(result).toMatchObject({ success: false, reason: 'execution_failed' });
+    expect(result).toMatchObject({ success: false, reason: 'execution_uncertain' });
     expect(audits[0]?.anomaly).toBe('timeout');
     expect(slots.released).toBe(1);
   });
 
-  it('given sandbox open throws and logging also throws, should release the slot and return error', async () => {
+  it('given sandbox acquisition throws and logging also throws, should release the slot and report a provisioning failure', async () => {
     const { deps, slots } = makeDeps({
       acquireSandbox: async () => {
         throw new Error('open failed');
@@ -636,7 +674,7 @@ describe('runBashInSandbox', () => {
 
     const result = await runBashInSandbox({ command: 'echo hi', ctx: makeCtx(), deps });
 
-    expect(result).toMatchObject({ success: false, reason: 'error' });
+    expect(result).toMatchObject({ success: false, reason: 'provision_failed' });
     expect(slots.released).toBe(1);
   });
 
@@ -1065,10 +1103,7 @@ describe('runBashInSandbox — pre-batch checkpoint (Sprites Platform Alignment 
     const second = runBashInSandbox({ command: 'echo two', ctx: makeCtx({ turnId: 'turn-1' }), deps });
 
     // Give both calls a chance to reach (and coalesce on) the checkpoint attempt.
-    await Promise.resolve();
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(createCalls).toBe(1); // coalesced — not 2, even though both calls raced past the throttle check
+    await vi.waitFor(() => expect(createCalls).toBe(1));
 
     releaseCheckpoint?.();
     const [firstResult, secondResult] = await Promise.all([first, second]);
@@ -1644,7 +1679,7 @@ describe('runBashInSandbox — machine billing (Terminal Epic 3)', () => {
     const result = await runBashInSandbox({ command: 'echo hi', ctx: makeCtx(), deps });
 
     expect(result).toMatchObject({ success: false, reason: 'provision_failed' });
-    expect(errors[0][1]).toMatchObject({ cause: '[unprintable cause]' });
+    expect(errors[0][1]).toMatchObject({ cause: 'unclassified' });
   });
 
   it('places a hold BEFORE the machine is acquired, keyed to the payer resolved from the SESSION', async () => {
@@ -1770,7 +1805,7 @@ describe('runBashInSandbox — machine billing (Terminal Epic 3)', () => {
 
     const result = await runBashInSandbox({ command: 'echo hi', ctx: makeCtx(), deps });
 
-    expect(result).toMatchObject({ success: false, reason: 'execution_failed' });
+    expect(result).toMatchObject({ success: false, reason: 'execution_uncertain' });
     expect(trackUsageCalls).toEqual([]);
     expect(releaseHoldCalls).toEqual(['hold-1']);
   });
@@ -2921,7 +2956,7 @@ describe('a LOCAL environment\'s two refusals stay distinguishable all the way t
     expect(result).toEqual({ success: false, reason: 'local_server_denied', error: DENIAL_MESSAGES.local_server_denied });
   });
 
-  it('given exec throws an ORDINARY error, the agent should still receive execution_failed (the typed mapping is narrow)', async () => {
+  it('given exec throws an ORDINARY error, the agent should still receive execution_uncertain (the typed mapping is narrow)', async () => {
     const { deps } = makeDeps({
       reconnect: async () =>
         makeSandbox({
@@ -2931,7 +2966,7 @@ describe('a LOCAL environment\'s two refusals stay distinguishable all the way t
         }),
     });
     const result = await runBashInSandbox({ command: 'echo hi', ctx: makeCtx(), deps });
-    expect(result).toMatchObject({ success: false, reason: 'execution_failed' });
+    expect(result).toMatchObject({ success: false, reason: 'execution_uncertain' });
   });
 
   it('local_server_denied copy should name the settings page and say retrying will not help; never the same sentence as its siblings', () => {

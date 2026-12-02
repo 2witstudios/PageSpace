@@ -23,13 +23,18 @@ const { mockListVisibleByOwner, mockListSpriteEnvs, mockCanRunCode } = vi.hoiste
 vi.mock('@pagespace/lib/logging/logger-config', () => ({
   loggers: { api: { info: vi.fn(), error: vi.fn(), warn: vi.fn(), debug: vi.fn() } },
 }));
-vi.mock('@pagespace/db/db', () => ({ db: {} }));
+vi.mock('@pagespace/lib/agents/imago-reach', () => ({ imagoExcludedDriveIds: async () => new Set() }));
+vi.mock('@pagespace/db/db', () => ({
+  db: { query: { drives: { findFirst: async () => ({ ownerId: 'drive-owner', orgId: null }) }, users: { findFirst: async () => ({ subscriptionTier: 'pro' }) } } },
+}));
 vi.mock('@pagespace/lib/services/sandbox/can-run-code', async (orig) => ({
   ...(await orig<typeof import('@pagespace/lib/services/sandbox/can-run-code')>()),
   canRunCode: mockCanRunCode,
 }));
 vi.mock('@pagespace/lib/services/drive-envs/drive-envs-store', () => ({
   createDbDriveEnvStore: async () => ({
+    findById: async (id: string) => [CLOUD_ENV, LOCAL_ROW.env].find((env) => env.id === id) ?? null,
+    findLocalByEnvId: async () => LOCAL_ROW.local,
     listVisibleToGlobalAssistantByOwner: mockListVisibleByOwner,
     listSpriteEnvsInUserDrives: mockListSpriteEnvs,
   }),
@@ -41,8 +46,8 @@ import { credentialActor } from '@pagespace/lib/permissions/access-actor';
 const PAID_DRIVE = 'drive-paid';
 const CLOUD_ENV = { id: 'j945few5ssv75k5ad0bowbb4', name: 'staging', substrate: 'sprite' as const, driveId: PAID_DRIVE };
 const LOCAL_ROW = {
-  env: { id: 'dw9jthqyaza6ga3b6m5nmpqw', name: 'mac', substrate: 'local' as const, driveId: 'drive-mine' },
-  local: { label: 'jono-macstudio' },
+  env: { id: 'dw9jthqyaza6ga3b6m5nmpqw', visibleToGlobalAssistant: true, name: 'mac', substrate: 'local' as const, driveId: 'drive-mine' },
+  local: { label: 'jono-macstudio', ownerId: 'free-tier-user', revokedAt: null },
 };
 
 let originalFlag: string | undefined;
@@ -70,6 +75,15 @@ describe('LOCAL_ENVS_ENABLED gates local machines only', () => {
     expect(listed[0]).toMatchObject({ substrate: 'sprite', driveId: PAID_DRIVE, label: 'staging' });
     // The authority is the DRIVE's, asked for that drive.
     expect(mockCanRunCode).toHaveBeenCalledWith(expect.objectContaining({ actor: expect.objectContaining({ userId: 'free-tier-user' }), driveId: PAID_DRIVE }));
+  });
+
+  it('checks cloud permission once for multiple discovery rows in the same drive', async () => {
+    delete process.env.LOCAL_ENVS_ENABLED;
+    const second = { ...CLOUD_ENV, id: 'dmy4yjbhu8ga9am5wv82cx1w', name: 'release' };
+    mockListSpriteEnvs.mockResolvedValue([CLOUD_ENV, second]);
+    const listed = await listGlobalAssistantEnvironments(credentialActor('free-tier-user', null));
+    expect(listed.map(({ id }) => id)).toEqual([CLOUD_ENV.id, second.id]);
+    expect(mockCanRunCode).toHaveBeenCalledOnce();
   });
 
   it('given the flag OFF, a visible LOCAL machine should be neither listed nor even read', async () => {

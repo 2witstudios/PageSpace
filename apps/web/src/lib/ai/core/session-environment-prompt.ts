@@ -45,7 +45,7 @@ function describeOps(ops: readonly GrantOp[]): string {
 }
 
 export function buildSessionEnvironmentPrompt(input: SessionEnvironmentPromptInput): string {
-  const address = `Address it with environmentId "${input.conversationId}" (this conversation's own id, also listed first by list_environments).`;
+  const address = `Omit environmentId to use it, or address it explicitly with environmentId "${input.conversationId}" (this conversation's own id, also listed first by list_environments).`;
 
   if (input.substrate === 'sprite') {
     return [

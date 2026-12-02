@@ -60,7 +60,7 @@ describe('not ask_user — pinned by reading the source', () => {
 describe('route-level injection — the same discipline as ask_user, gated on a LOCAL env binding', () => {
   it('the ONE injection lives in withEnvApprovalTool: the spread sits after the local-env guard, and the pause list gains the tool only then', () => {
     const source = read('lib/ai/core/local-env-binding.ts');
-    const guard = source.indexOf('if (binding === null) return { tools, pauseToolNames, injected: false, environmentPrompt };');
+    const guard = source.indexOf('if (!bindingAllowed && !alternateLocal) return { tools, pauseToolNames, injected: false, environmentPrompt };');
     const spread = source.indexOf('...envApprovalTools');
     expect(guard).toBeGreaterThan(-1);
     expect(spread).toBeGreaterThan(guard);
@@ -80,7 +80,7 @@ describe('route-level injection — the same discipline as ask_user, gated on a 
   });
 
   it('the page turn only offers the tool with the sandbox on, or to Imago as to the Global Assistant (the helper gets no conversation otherwise); a helper given no binding injects nothing', () => {
-    expect(read('lib/ai/chat-pipeline/page-chat-turn.ts')).toMatch(/withEnvApprovalTool\(filteredTools, imagoContext \|\| sandboxEnabled \? conversationId : undefined\)/);
+    expect(read('lib/ai/chat-pipeline/page-chat-turn.ts')).toMatch(/withEnvApprovalTool\(filteredTools, imagoContext \|\| sandboxEnabled \? conversationId : undefined, imagoContext \? \{ actor: turnActor/);
   });
 
   it('the base registry builder never mentions it (no accidental catalog entry)', () => {
