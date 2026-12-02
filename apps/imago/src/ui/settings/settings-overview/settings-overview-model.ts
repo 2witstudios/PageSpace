@@ -192,7 +192,7 @@ export const overviewGroups = ({
       label: 'Drive',
       rows: [
         // The visibility hint waits for the org API (PR #2871); General keeps no state until then.
-        row('general', 'General', 'Drive name, home page and members', null),
+        row('general', 'General', 'Drive name, appearance, home page and members', null),
         row('roles', 'Members & roles', 'Custom roles and permissions', roles === null ? null : { state: roles, tone: 'none' }),
       ],
     });
