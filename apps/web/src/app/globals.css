@@ -5,9 +5,6 @@
 /* Streamdown CSS classes for AI streaming markdown */
 @source "../../../node_modules/streamdown/dist/*.js";
 
-/* These classes have custom scrollbar rules below. */
-@source not inline("scrollbar-thin scrollbar-none");
-
 @custom-variant dark (&:is(.dark *));
 
 /* Touch devices are stamped with data-pointer="coarse" on <html> pre-paint by
@@ -718,6 +715,13 @@ svg.lucide {
 .suggestion-item.is-selected,
 .suggestion-item:hover {
   background-color: hsl(var(--accent));
+}
+
+/* Override Tailwind's scrollbar-thin in browsers that render the custom thumb. */
+@supports selector(::-webkit-scrollbar) {
+  .scrollbar-thin {
+    scrollbar-width: auto;
+  }
 }
 
 @layer utilities {
