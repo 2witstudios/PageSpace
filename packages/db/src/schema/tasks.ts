@@ -1,4 +1,4 @@
-import { pgTable, text, timestamp, jsonb, integer, index, unique, check } from 'drizzle-orm/pg-core';
+import { pgTable, text, timestamp, jsonb, integer, index, primaryKey, unique, check } from 'drizzle-orm/pg-core';
 import { relations, sql } from 'drizzle-orm';
 import { users } from './auth';
 import { pages } from './core';
@@ -106,6 +106,26 @@ export const taskItems = pgTable('task_items', {
     dueDateIdx: index('task_items_due_date_idx').on(table.dueDate),
   };
 });
+
+/** An extra list placement for a task whose page stays in its home list. */
+export const taskPlacements = pgTable('task_placements', {
+  taskId: text('taskId').notNull().references(() => taskItems.id, { onDelete: 'cascade' }),
+  listPageId: text('listPageId').notNull().references(() => pages.id, { onDelete: 'cascade' }),
+  createdAt: timestamp('createdAt', { mode: 'date' }).defaultNow().notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.listPageId, table.taskId] }),
+  index('task_placements_task_id_idx').on(table.taskId),
+]);
+
+/** An edge from a dependent task to a prerequisite, regardless of placement. */
+export const taskDependencies = pgTable('task_dependencies', {
+  taskId: text('taskId').notNull().references(() => taskItems.id, { onDelete: 'cascade' }),
+  prerequisiteId: text('prerequisiteId').notNull().references(() => taskItems.id, { onDelete: 'cascade' }),
+}, (table) => [
+  primaryKey({ columns: [table.taskId, table.prerequisiteId] }),
+  index('task_dependencies_prerequisite_id_idx').on(table.prerequisiteId),
+  check('task_dependencies_distinct_tasks', sql`${table.taskId} <> ${table.prerequisiteId}`),
+]);
 
 /**
  * Task Assignees - Junction table for multiple assignees per task

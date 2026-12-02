@@ -53,6 +53,25 @@ const checkbox = (container: HTMLElement, title: string) => {
 };
 
 describe('renderTreeView()', () => {
+  test('disables completion for the descendants of a read-only linked task', () => {
+    const source = tree();
+    const [parent, ...siblings] = source.tasks;
+    const { container, calls } = setup({
+      list: { ...source, tasks: [{ ...parent, homeList: {
+        pageId: 'home', driveId: 'drive', title: 'Home', canEdit: false, statuses: source.statuses,
+      } }, ...siblings] },
+      expandedIds: [parent.id],
+    });
+    const subtask = checkbox(container, 'Draft copy');
+    click(subtask);
+    assert({
+      given: 'an editable destination board containing a read-only linked parent',
+      should: 'disable completion on both the parent and its visible subtask',
+      actual: [checkbox(container, 'Plan launch').disabled, subtask.disabled, calls.completed],
+      expected: [true, true, []],
+    });
+  });
+
   test('collapsed', () => {
     const { container } = setup();
     const list = container.querySelector('ul');

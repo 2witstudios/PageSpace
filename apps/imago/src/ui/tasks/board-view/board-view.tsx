@@ -8,7 +8,7 @@
 // nothing, then shown at once, saved through the imago client and rolled
 // back if the server refuses it after all.
 
-import { useEffect, useMemo, useRef, useState, type FocusEvent, type ReactNode } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type FocusEvent, type ReactNode } from 'react';
 import {
   DndContext,
   DragOverlay,
@@ -36,8 +36,9 @@ import {
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { InlineAdd } from '../../components/inline-add/inline-add';
+import type { RenderTaskFields } from '../task-detail/task-row-fields';
 import type { Task, TaskList, TaskStatus } from '../task-model/task';
-import { isDoneStatus } from '../task-tree/task-tree';
+import { isDone, isDoneStatus } from '../task-tree/task-tree';
 import { browserStorage } from '../task-view/task-view';
 import { renderTreeView, type TaskNotice } from '../tree-view/tree-view.render';
 import type { ActionResult, TaskActions } from '../use-tasks/use-tasks';
@@ -96,8 +97,10 @@ export type BoardViewProps = {
   readonly expandedIds: readonly string[];
   /** Void action: shows or hides a task's subtasks. */
   readonly toggleExpanded: (taskId: string) => void;
+  readonly expand: (taskId: string) => void;
   /** Where a card's task opens; titles are plain text without it. */
   readonly taskHref?: (task: Task) => string;
+  readonly renderFields?: RenderTaskFields;
   /**
    * The list before the strip's filter: a column's count, the number its
    * work-in-progress limit is held to, is the column's whole, not what a
@@ -242,6 +245,8 @@ type CardProps = {
   readonly insert: DropPlace | null;
   readonly adding: ReactNode;
   readonly notice: string | null;
+  readonly fields?: ReactNode;
+  readonly addSubtask?: () => void;
 };
 
 function Card({ task, cell, editable, ...card }: CardProps) {
@@ -297,8 +302,11 @@ export function BoardView({
   today,
   expandedIds,
   toggleExpanded,
+  expand,
   taskHref,
+  renderFields,
 }: BoardViewProps) {
+  const local = useMemo(() => ({ ...list, tasks: list.tasks.filter((task) => task.homeList === undefined) }), [list]);
   const columns = useMemo(() => boardColumns(list), [list]);
   const wholeColumns = useMemo(() => (fullList === undefined ? null : boardColumns(fullList)), [fullList]);
   const wholeCount = (slug: string, shown: number): number =>
@@ -308,7 +316,7 @@ export function BoardView({
   const prefs = stored.pageId === list.pageId ? stored : loadPrefs(list.pageId);
   if (prefs !== stored) setPrefs(prefs);
   const { lanes: mode, collapsed } = prefs;
-  const rows = useMemo(() => boardRows(columns, boardLanes(list, mode), mode), [columns, list, mode]);
+  const rows = useMemo(() => boardRows(columns, boardLanes(local, mode), mode), [columns, local, mode]);
 
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -455,6 +463,14 @@ export function BoardView({
     },
   });
 
+  const addSubtask = (task: Task) => {
+    openMenu(null);
+    const loaded = task.subtasks !== null && task.subtasks.tasks.length > 0;
+    if (loaded) expand(task.id);
+    if (!loaded) setAddingTo(task.id);
+    setOpenAdd(`task|${task.id}`);
+  };
+
   const cardMenuOf = (task: Task): CardMenuRenderProps => ({
     title: task.title,
     taskId: task.id,
@@ -463,13 +479,7 @@ export function BoardView({
     setOpen: (open) => openMenu(open ? `card:${task.id}` : null),
     confirming,
     setConfirming,
-    addSubtask: () => {
-      openMenu(null);
-      const loaded = task.subtasks !== null && task.subtasks.tasks.length > 0;
-      if (loaded && !expandedIds.includes(task.id)) toggleExpanded(task.id);
-      if (!loaded) setAddingTo(task.id);
-      setOpenAdd(`task|${task.id}`);
-    },
+    addSubtask: () => addSubtask(task),
     remove: () => {
       openMenu(null);
       void actions.remove(task.id).then((result) => {
@@ -483,6 +493,7 @@ export function BoardView({
   const subtasksOf = (task: Task): CardSubtasks | null => {
     const below = task.subtasks;
     if (below === null || below.tasks.length === 0) return null;
+    const canEditTask = task.homeList?.canEdit ?? editable;
     return {
       open: expandedIds.includes(task.id),
       toggle: () => toggleExpanded(task.id),
@@ -492,16 +503,20 @@ export function BoardView({
         expandedIds,
         notice,
         toggleExpanded,
-        toggleComplete: (taskId) => {
+        toggleComplete: !canEditTask ? undefined : (taskId) => {
           void actions.toggleComplete(taskId).then(report(taskId));
         },
         addTask: (listPageId, at, title) => {
-          void actions.create(listPageId, { title }).then(report(at));
+          void actions.create(listPageId, { title }).then((result) => {
+            report(at)(result);
+            if (result.ok && at !== task.id) expand(at);
+          });
         },
         taskHref,
         addLabel: 'Add subtask',
         addPlaceholder: 'Subtask title',
-        editable,
+        editable: canEditTask,
+        renderFields,
       }),
     };
   };
@@ -517,7 +532,7 @@ export function BoardView({
         label="Add subtask"
         placeholder="Subtask title"
         add={(title) => {
-          if (!expandedIds.includes(task.id)) toggleExpanded(task.id);
+          expand(task.id);
           void actions.create(task.pageId, { title }).then(report(task.id));
           // The card now has subtasks: carry on in their own Add subtask.
           setAddingTo(null);
@@ -629,6 +644,8 @@ export function BoardView({
             insert={at?.kind === 'card' && at.overId === task.id ? at.place : null}
             adding={addingTo === task.id && subtasksOf(task) === null ? firstSubtask(task) : null}
             notice={notice?.at === task.id ? notice.message : null}
+            fields={editable ? renderFields?.(task, list) : undefined}
+            addSubtask={editable && renderFields !== undefined ? () => addSubtask(task) : undefined}
           />
         ))}
       </Cell>
@@ -669,8 +686,40 @@ export function BoardView({
     setHover(null);
   };
 
+  const linked = list.tasks.filter((task) => task.homeList !== undefined);
+
   return (
     <div ref={root} className="contents">
+      {linked.length === 0 ? null : (
+        <section aria-label="Linked tasks" className="flex max-h-1/2 shrink-0 flex-col gap-2 overflow-y-auto">
+          <h2 className="px-1 text-xs font-semibold text-ink-muted">Linked tasks</h2>
+          <ul className="flex items-start gap-2 overflow-x-auto pb-2">
+            {linked.map((task) => {
+              const subtasks = subtasksOf(task);
+              const canEditTask = task.homeList?.canEdit === true;
+              return (
+                <Fragment key={task.id}>
+                  {renderBoardCard({
+                    task,
+                    done: isDone(list, task),
+                    today,
+                    href: taskHref?.(task),
+                    drag: null,
+                    move: null,
+                    menu: null,
+                    subtasks,
+                    insert: null,
+                    adding: canEditTask && addingTo === task.id && subtasks === null ? firstSubtask(task) : null,
+                    notice: notice?.at === task.id ? notice.message : null,
+                    fields: editable || canEditTask ? renderFields?.(task, list) : undefined,
+                    addSubtask: canEditTask ? () => addSubtask(task) : undefined,
+                  })}
+                </Fragment>
+              );
+            })}
+          </ul>
+        </section>
+      )}
       <DndContext
         sensors={sensors}
         collisionDetection={collisionDetection}
@@ -696,7 +745,7 @@ export function BoardView({
           const task = tasks.get(id);
           const at = hoverOf(dragged, over);
           if (task === undefined || at === null) return;
-          const plan = planDrop(list, columns, id, at.cell, at.target, mode, reorderable);
+          const plan = planDrop(local, columns, id, at.cell, at.target, mode, reorderable);
           if (plan !== null) announce(task, plan.status, 'drag', () => applyDrop(task, plan));
         }}
       >

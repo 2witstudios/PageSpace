@@ -37,7 +37,9 @@ export const isDoneStatus = (statuses: readonly TaskStatus[], slug: string): boo
     : statuses.find((status) => status.slug === slug)?.group === 'done';
 
 /** Done by the status group of the list holding it. */
-export const isDone = (list: TaskList, task: Task): boolean => isDoneStatus(list.statuses, task.status);
+export const statusesForTask = (list: TaskList, task: Task): readonly TaskStatus[] => task.homeList?.statuses ?? list.statuses;
+
+export const isDone = (list: TaskList, task: Task): boolean => isDoneStatus(statusesForTask(list, task), task.status);
 
 /** A list's status for a slug; nothing for one it does not define. */
 export const statusOf = (list: TaskList, slug: string): TaskStatus | undefined =>

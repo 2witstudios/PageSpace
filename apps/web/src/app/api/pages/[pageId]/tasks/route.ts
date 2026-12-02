@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createId } from '@paralleldrive/cuid2';
 import { db } from '@pagespace/db/db'
-import { eq, and, desc, asc, inArray, notInArray, count, ilike, gt, lte, sql } from '@pagespace/db/operators'
+import { eq, and, or, desc, asc, inArray, notInArray, count, ilike, gt, lte, sql } from '@pagespace/db/operators'
 import { pages } from '@pagespace/db/schema/core'
 import { taskLists, taskItems, taskStatusConfigs, taskAssignees } from '@pagespace/db/schema/tasks';
 import { taskTriggers } from '@pagespace/db/schema/task-triggers';
@@ -25,6 +25,7 @@ import { decryptTaskUserRelations, decryptTaskUserRelationsOne } from '@/lib/tas
 import { escapeLikePattern } from '@pagespace/lib/db/like-pattern';
 import { parseTaskQuerySpec } from './query-spec';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
+import { readPlacementHomes, readTaskBlockers, readTaskPlacements } from '@/lib/tasks/task-relationships';
 
 const AUTH_OPTIONS_READ = { allow: ['session', 'mcp'] as const, requireCSRF: false };
 const AUTH_OPTIONS_WRITE = { allow: ['session', 'mcp'] as const, requireCSRF: true };
@@ -127,6 +128,10 @@ export async function GET(req: Request, { params }: { params: Promise<{ pageId: 
       eq(pages.isTrashed, false),
     ));
   const childPageIds = childPages.map(p => p.id);
+  const includeRelationships = req.headers.get('x-pagespace-task-relationships') === '1';
+  const placements = includeRelationships
+    ? await readTaskPlacements(auth, pageId, { status, statusGroup, perStatus, assigneeId, search, sortOrder, limit, offset })
+    : [];
 
   const emptyTasksResponse = () => NextResponse.json({
     taskList: {
@@ -141,13 +146,13 @@ export async function GET(req: Request, { params }: { params: Promise<{ pageId: 
     hasMore: false,
   });
 
-  if (childPageIds.length === 0) {
+  if (childPageIds.length === 0 && placements.length === 0) {
     return emptyTasksResponse();
   }
 
   // Self-heal: any TASK_LIST child missing its task_items row (created or moved via a
   // path that skipped the sync) gets backfilled here so it always shows up as a task.
-  await backfillMissingTaskItems(db, { parentId: pageId, childPageIds, userId });
+  if (childPageIds.length > 0) await backfillMissingTaskItems(db, { parentId: pageId, childPageIds, userId });
 
   // Phase 1: a lightweight join resolves the ordered (by pages.position, the single
   // ordering rail — #2143), filtered, bounded set of task ids — this is what keeps
@@ -168,9 +173,13 @@ export async function GET(req: Request, { params }: { params: Promise<{ pageId: 
   }
 
   const filterConditions = and(
-    inArray(taskItems.pageId, childPageIds),
+    placements.length === 0
+      ? and(inArray(taskItems.pageId, childPageIds), statusGroupCondition)
+      : or(
+        and(inArray(taskItems.pageId, childPageIds), statusGroupCondition),
+        inArray(taskItems.id, placements.map(({ taskId }) => taskId)),
+      ),
     status ? eq(taskItems.status, status) : undefined,
-    statusGroupCondition,
     assigneeId ? eq(taskItems.assigneeId, assigneeId) : undefined,
     search ? ilike(pages.title, `%${escapeLikePattern(search)}%`) : undefined,
   );
@@ -330,6 +339,10 @@ export async function GET(req: Request, { params }: { params: Promise<{ pageId: 
   const subTaskCountsByPageId = await getSubTaskCountsByPageId(
     tasks.map(t => t.pageId).filter((id): id is string => !!id),
   );
+  const [placementHomes, blockers] = includeRelationships ? await Promise.all([
+    readPlacementHomes(auth, placements.filter(({ taskId }) => boundedTaskIds.includes(taskId))),
+    readTaskBlockers(auth, boundedTaskIds),
+  ]) : [undefined, undefined];
 
   const enrichedTasks = tasks.map(({ page, ...t }) => ({
     ...t,
@@ -340,6 +353,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ pageId: 
     hasContent: computeHasContent(page?.content),
     subTaskCount: subTaskCountsByPageId.get(t.pageId ?? '')?.total ?? 0,
     subTaskCompletedCount: subTaskCountsByPageId.get(t.pageId ?? '')?.completed ?? 0,
+    ...(placementHomes?.has(t.id) ? { homeList: placementHomes.get(t.id) } : {}),
+    ...(blockers?.has(t.id) ? { blockers: blockers.get(t.id) } : {}),
     page: page ? { id: page.id, type: page.type, isTrashed: page.isTrashed, position: page.position } : null,
   }));
 

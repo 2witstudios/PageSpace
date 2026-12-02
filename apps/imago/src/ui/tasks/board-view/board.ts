@@ -52,7 +52,7 @@ export const boardColumns = (list: TaskList): readonly BoardColumn[] => {
   const shownIn = (task: Task) => (known.has(task.status) ? task.status : first);
   return statuses.map((status) => ({
     status,
-    tasks: list.tasks.filter((task) => shownIn(task) === status.slug),
+    tasks: list.tasks.filter((task) => task.homeList === undefined && shownIn(task) === status.slug),
   }));
 };
 

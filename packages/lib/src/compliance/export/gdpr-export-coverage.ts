@@ -504,6 +504,9 @@ export const EXCLUDED_TABLES: Readonly<Record<string, string>> = {
     'user_activities',
     'security_audit_log',
     'task_assignees',
+    // Workspace planning links between tasks and lists carry no subject fields.
+    'task_dependencies',
+    'task_placements',
   ),
 
   ...withReason(

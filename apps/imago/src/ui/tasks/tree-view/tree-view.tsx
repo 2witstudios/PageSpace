@@ -18,6 +18,7 @@ import {
 } from '@dnd-kit/core';
 import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
+import type { RenderTaskFields } from '../task-detail/task-row-fields';
 import type { Task, TaskList } from '../task-model/task';
 import { locate } from '../task-tree/task-tree';
 import type { ActionResult, TaskActions } from '../use-tasks/use-tasks';
@@ -29,12 +30,14 @@ export type TreeViewProps = {
   readonly actions: TaskActions;
   readonly expandedIds: readonly string[];
   readonly toggleExpanded: (taskId: string) => void;
+  readonly expand: (taskId: string) => void;
   /** The viewer's own day, YYYY-MM-DD. */
   readonly today: string;
   readonly editable: boolean;
   /** Whether rows may be dragged: off while a filter hides some of a level's rows. */
   readonly reorderable: boolean;
   readonly taskHref?: (task: Task) => string;
+  readonly renderFields?: RenderTaskFields;
 };
 
 function SortableRow({ id, render }: { readonly id: string; readonly render: (drag: RowDrag | null) => ReactNode }) {
@@ -55,11 +58,11 @@ export const dropIndex = (root: TaskList, activeId: string, overId: string | nul
   if (overId === null || overId === activeId) return null;
   const from = locate(root, activeId);
   const to = locate(root, overId);
-  if (from === undefined || to === undefined || from.list.pageId !== to.list.pageId) return null;
-  return to.list.tasks.findIndex((task) => task.id === overId);
+  if (from === undefined || to === undefined || from.list.pageId !== to.list.pageId || from.task.homeList || to.task.homeList) return null;
+  return to.list.tasks.filter((task) => task.homeList === undefined).findIndex((task) => task.id === overId);
 };
 
-export function TreeView({ list, actions, expandedIds, toggleExpanded, today, editable, reorderable, taskHref }: TreeViewProps) {
+export function TreeView({ list, actions, expandedIds, toggleExpanded, expand, today, editable, reorderable, taskHref, renderFields }: TreeViewProps) {
   const [notice, setNotice] = useState<TaskNotice | null>(null);
   const report = (at: string) => (result: ActionResult) =>
     setNotice(result.ok ? null : { at, message: result.refusal });
@@ -73,13 +76,14 @@ export function TreeView({ list, actions, expandedIds, toggleExpanded, today, ed
   };
 
   const rowMenu = (task: Task, holder: TaskList): ReactNode => {
-    const at = holder.tasks.findIndex((entry) => entry.id === task.id);
+    const siblings = holder.tasks.filter((entry) => entry.homeList === undefined);
+    const at = siblings.findIndex((entry) => entry.id === task.id);
     return (
       <TaskRowMenu
         title={task.title}
         href={taskHref?.(task)}
         moveUp={reorderable && at > 0 ? () => move(task.id, at - 1) : null}
-        moveDown={reorderable && at < holder.tasks.length - 1 ? () => move(task.id, at + 1) : null}
+        moveDown={reorderable && at < siblings.length - 1 ? () => move(task.id, at + 1) : null}
         remove={() => {
           void actions.remove(task.id).then(report(task.id));
         }}
@@ -89,7 +93,7 @@ export function TreeView({ list, actions, expandedIds, toggleExpanded, today, ed
 
   const sorting: TreeSorting = {
     level: (level, rows) => (
-      <SortableContext items={level.tasks.map((task) => task.id)} strategy={verticalListSortingStrategy}>
+      <SortableContext items={level.tasks.filter((task) => task.homeList === undefined).map((task) => task.id)} strategy={verticalListSortingStrategy}>
         {rows}
       </SortableContext>
     ),
@@ -107,10 +111,14 @@ export function TreeView({ list, actions, expandedIds, toggleExpanded, today, ed
       void actions.toggleComplete(taskId).then(report(taskId));
     },
     addTask: (listPageId, at, title) => {
-      void actions.create(listPageId, { title }).then(report(at));
+      void actions.create(listPageId, { title }).then((result) => {
+        report(at)(result);
+        if (result.ok && at !== list.pageId) expand(at);
+      });
     },
     taskHref,
     rowMenu,
+    renderFields,
     sorting: reorderable ? sorting : undefined,
   });
 

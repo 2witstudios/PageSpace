@@ -425,6 +425,7 @@ const subtasks = (task: Task, props: TaskDetailRenderProps): ReactNode => {
         notice: props.notice,
         toggleExpanded: props.actions.toggleExpanded,
         toggleComplete: props.canEdit === false ? undefined : props.actions.toggleComplete,
+        completionWhileLoading: props.canEdit === undefined,
         addTask: props.actions.addTask,
         editable: props.canEdit === true,
         taskHref: (entry) => props.hrefFor(entry.pageId),

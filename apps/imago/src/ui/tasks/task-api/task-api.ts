@@ -59,6 +59,7 @@ export const taskPaths = {
   },
   /** A task's agent triggers, keyed by the task's id (not its page's). */
   triggers: (taskId: string) => `/api/tasks/${segment(taskId)}/triggers`,
+  relationships: (taskId: string) => `/api/tasks/${segment(taskId)}/relationships`,
   /** A page's most recent activity, newest first. */
   activities: (pageId: string) => `/api/activities?context=page&pageId=${segment(pageId)}&limit=${ACTIVITY_LIMIT}`,
 };
@@ -143,6 +144,13 @@ const MAX_TASKS = 5000;
 /** Where a task's writes go: the page of the list holding it, then the task. */
 export type TaskAddress = { readonly listPageId: string; readonly taskId: string };
 
+export type TaskRelationship =
+  | { readonly kind: 'placement'; readonly listPageId: string }
+  | { readonly kind: 'dependency'; readonly prerequisiteId: string };
+
+export const changeTaskRelationship = (client: ApiClient, taskId: string, relationship: TaskRelationship, remove = false) =>
+  client.apiFetch(taskPaths.relationships(taskId), { method: remove ? 'DELETE' : 'POST', json: relationship });
+
 export const fetchDriveTaskLists = async (
   client: ApiClient,
   driveId: string,
@@ -154,13 +162,15 @@ export const fetchDriveTaskLists = async (
  * at the 5000 tasks reorder accepts, leaving `hasMore` set.
  */
 export const fetchTaskList = async (client: ApiClient, pageId: string): Promise<TaskListResponse> => {
-  const first = await client.apiFetch<TaskListResponse>(`${taskPaths.tasks(pageId)}?limit=${PAGE_SIZE}&offset=0`);
+  const getPage = (offset: number) => client.apiFetch<TaskListResponse>(
+    `${taskPaths.tasks(pageId)}?limit=${PAGE_SIZE}&offset=${offset}`,
+    { headers: { 'x-pagespace-task-relationships': '1' } },
+  );
+  const first = await getPage(0);
   let tasks = first.tasks;
   let hasMore = first.hasMore;
   while (hasMore && tasks.length < MAX_TASKS) {
-    const next = await client.apiFetch<TaskListResponse>(
-      `${taskPaths.tasks(pageId)}?limit=${PAGE_SIZE}&offset=${tasks.length}`,
-    );
+    const next = await getPage(tasks.length);
     tasks = [...tasks, ...next.tasks];
     hasMore = next.hasMore;
   }
@@ -180,11 +190,15 @@ export const fetchTaskStatuses = async (client: ApiClient, pageId: string): Prom
  * write a list per leaf (the gate classic's useTaskSubTasks applies too).
  */
 export const loadTaskTree = async (client: ApiClient, pageId: string, title: string): Promise<TaskList> => {
-  const load = async (listPageId: string, listTitle: string, level: number): Promise<TaskList> => {
-    const list = taskListFrom(listPageId, listTitle, await fetchTaskList(client, listPageId));
+  const load = async (listPageId: string, listTitle: string, level: number, sourceDriveId?: string): Promise<TaskList> => {
+    const canonical = taskListFrom(listPageId, listTitle, await fetchTaskList(client, listPageId));
+    const list = sourceDriveId === undefined ? canonical : {
+      ...canonical,
+      tasks: canonical.tasks.map((task) => ({ ...task, sourceDriveId })),
+    };
     if (level >= MAX_LEVELS) return list;
     const parents = list.tasks.filter((task) => task.subTaskCount > 0);
-    const loaded = await Promise.all(parents.map((task) => load(task.pageId, task.title, level + 1)));
+    const loaded = await Promise.all(parents.map((task) => load(task.pageId, task.title, level + 1, task.homeList?.driveId ?? sourceDriveId)));
     return loaded.reduce((tree, subtasks) => withSubtasks(tree, subtasks.pageId, subtasks), list);
   };
   return load(pageId, title, 1);

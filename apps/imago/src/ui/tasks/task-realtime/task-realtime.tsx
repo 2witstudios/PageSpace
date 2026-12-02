@@ -21,7 +21,11 @@ export const TASK_EVENTS = ['task:task_added', 'task:task_updated', 'task:task_d
  */
 export const treeRooms = (list: TaskList): readonly string[] => [
   list.pageId,
-  ...list.tasks.flatMap((task) => (task.subtasks === null ? [task.pageId] : treeRooms(task.subtasks))),
+  ...list.tasks.flatMap((task) => [
+    ...(task.homeList ? [task.homeList.pageId] : []),
+    ...(task.blockers?.map((blocker) => blocker.listPageId) ?? []),
+    ...(task.subtasks === null ? [task.pageId] : treeRooms(task.subtasks)),
+  ]),
 ];
 
 type TaskEventPayload = { readonly pageId?: unknown };
@@ -80,7 +84,7 @@ function TaskEvent({ event, onEvent }: { readonly event: string; readonly onEven
  */
 export function TaskTreeRealtime({ rootPageId, tree }: { readonly rootPageId: string; readonly tree: TaskList | undefined }): ReactNode {
   const { mutate } = useSWRConfig();
-  const rooms = tree === undefined ? [rootPageId] : treeRooms(tree);
+  const rooms = tree === undefined ? [rootPageId] : [...new Set(treeRooms(tree))];
   useRooms(CHANNEL_ROOM, rooms);
   const coalescer = useRef<Coalescer | null>(null);
   useEffect(() => {

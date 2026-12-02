@@ -21,6 +21,10 @@ export const tasksPlugin = {
   transactions: {
     setTaskView: (state: UiState, taskView: TaskViewName): UiState =>
       state.resources.taskView === taskView ? state : withResources(state, { taskView }),
+    expandTask: (state: UiState, taskId: string): UiState =>
+      state.resources.expandedTasks.includes(taskId)
+        ? state
+        : withResources(state, { expandedTasks: [...state.resources.expandedTasks, taskId] }),
     toggleTaskExpanded: (state: UiState, taskId: string): UiState => {
       const { expandedTasks } = state.resources;
       return withResources(state, {

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act } from 'react';
+import type { Editor } from '@tiptap/react';
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { ImagoSWRProvider } from '@/api/swr-provider';
@@ -7,7 +8,8 @@ import { click, mount, press, typeInto, unmountAll } from '../../test-support/do
 import { createInitialState } from '../../store/state';
 import { setUiState } from '../../store/store';
 import { fakeWeb, type FakeRoute } from '@/ui/test-support/fake-web';
-import { taskItem, taskListResponse } from '../task-model/fixtures';
+import { statusConfig, taskItem, taskListResponse } from '../task-model/fixtures';
+import type { TaskItemResponse } from '../task-model/task';
 import { TaskListView } from './task-list-view';
 
 // Statuses and Workflows are classic's dialogs, covered where they live; the list does not need them here.
@@ -177,7 +179,7 @@ describe('TaskListView', () => {
     });
     click(container.querySelector('[aria-label="Toggle Plan launch"]') as HTMLButtonElement);
     const shown = container.querySelector('li[data-task="a"]') !== null;
-    const add = [...container.querySelectorAll<HTMLButtonElement>('button')].find(
+    const add = [...container.querySelectorAll<HTMLButtonElement>('li[data-task="p"] > ul > li:last-child button')].find(
       (button) => button.textContent === 'Add subtask',
     );
     if (add) click(add);
@@ -196,6 +198,238 @@ describe('TaskListView', () => {
       expected: {
         shown: true,
         writes: [{ method: 'POST', url: '/api/pages/page-p/tasks', csrf: 'tok-1', body: { title: 'Proofread' } }],
+      },
+    });
+  });
+
+  test('adding a first subtask from a leaf row', async () => {
+    let created = false;
+    const { web, container } = await open('u-1', routes({
+      [L1]: () => Response.json(taskListResponse([
+        taskItem('z', { title: 'Book venue', subTaskCount: created ? 1 : 0 }),
+      ])),
+      'GET /api/pages/page-z/tasks?limit=200&offset=0': () =>
+        Response.json(taskListResponse([taskItem('b', { title: 'Check capacity' })])),
+      'POST /api/pages/page-z/tasks': () => {
+        created = true;
+        return Response.json(taskItem('b', { title: 'Check capacity' }), { status: 201 });
+      },
+    }));
+    const row = container.querySelector('li[data-task="z"]');
+    const add = [...(row?.querySelectorAll('button') ?? [])].find((button) => button.textContent === 'Add subtask');
+    if (add === undefined) throw new Error('missing first-subtask control');
+    click(add);
+    const field = row?.querySelector<HTMLInputElement>('input[aria-label="Add subtask"]');
+    if (field == null) throw new Error('missing inline field');
+    typeInto(field, 'Check capacity');
+    press(field, 'Enter');
+
+    await settle(() => {
+      if (!container.querySelector('li[data-task="z"] li[data-task="b"]')) throw new Error('subtask is not visible');
+    });
+    assert({
+      given: 'a task with no subtasks and no separate task page open',
+      should: 'create its first subtask and reveal it on the board',
+      actual: web.writes(),
+      expected: [{ method: 'POST', url: '/api/pages/page-z/tasks', csrf: 'tok-1', body: { title: 'Check capacity' } }],
+    });
+  });
+
+  test('editing a top-level assignee and a nested task description without opening either task', async () => {
+    const { web, container } = await open('u-1', routes({
+      'GET /api/drives/d1/assignees': () => Response.json({ assignees: [{ type: 'user', id: 'u-ada', name: 'Ada' }] }),
+      'PATCH /api/pages/l1/tasks/p': () => Response.json(taskItem('p')),
+      'GET /api/pages/page-a': () => Response.json({ id: 'page-a', content: '' }),
+      'GET /api/pages/page-a/permissions/check': () => Response.json({ canEdit: true }),
+      'PATCH /api/pages/page-a': () => Response.json({ id: 'page-a' }),
+    }));
+    const parentRow = container.querySelector('li[data-task="p"]');
+    const assignee = [...(parentRow?.querySelectorAll('button') ?? [])].find((button) => button.textContent === 'Unassigned');
+    if (!assignee) throw new Error('no inline assignee control');
+    click(assignee);
+    const assign = () => document.querySelector<HTMLButtonElement>('button[aria-label="Assign Ada"]');
+    await settle(() => { if (!assign()) throw new Error('assignee is not available'); });
+    click(assign() as HTMLButtonElement);
+    await settle(() => { if (web.writes().length !== 1) throw new Error('assignment was not saved'); });
+    press(document.querySelector('[role="dialog"][aria-label="Assignees"]') as HTMLElement, 'Escape');
+    await settle(() => { if (document.activeElement !== assignee) throw new Error('focus has not returned to the task row'); });
+
+    click(container.querySelector('[aria-label="Toggle Plan launch"]') as HTMLButtonElement);
+    const nestedRow = container.querySelector('li[data-task="a"]');
+    const details = nestedRow?.querySelector<HTMLButtonElement>('[aria-label="Edit title and description"]');
+    if (!details) throw new Error('no nested task editor');
+    click(details);
+    const editor = () => document.querySelector<HTMLElement & { editor?: Editor }>('[aria-label="Description"][contenteditable="true"]');
+    await settle(() => { if (!editor()?.editor) throw new Error('description is not editable'); });
+    act(() => {
+      editor()?.editor?.commands.setContent('<p>Use the final brief.</p>', { emitUpdate: true });
+      editor()?.dispatchEvent(new FocusEvent('blur'));
+    });
+    await settle(() => { if (web.writes().length !== 2) throw new Error('description was not saved'); });
+
+    assert({
+      given: 'an open task board with a top-level task and an expanded subtask',
+      should: 'save board edits to the parent task and the nested description through their own routes',
+      actual: web.writes().map(({ url, body }) => ({ url, body })),
+      expected: [
+        { url: '/api/pages/l1/tasks/p', body: { assigneeIds: [{ type: 'user', id: 'u-ada' }] } },
+        { url: '/api/pages/page-a', body: { content: '<p>Use the final brief.</p>' } },
+      ],
+    });
+  });
+
+  test('a board card can edit priority, due date, and title in place', async () => {
+    let fields: Partial<TaskItemResponse> = { title: 'Book venue' };
+    const item = () => taskItem('z', fields);
+    const { web, container } = await open('u-1', routes({
+      [L1]: () => Response.json(taskListResponse([item()])),
+      'GET /api/pages/page-z': () => Response.json({ id: 'page-z', content: '' }),
+      'GET /api/pages/page-z/permissions/check': () => Response.json({ canEdit: true }),
+      'PATCH /api/pages/l1/tasks/z': ({ body }) => {
+        fields = { ...fields, ...(body as Partial<TaskItemResponse>) };
+        return Response.json(item());
+      },
+    }));
+    click(radio(container, 'Board') as HTMLButtonElement);
+    const card = container.querySelector('article[aria-label="Book venue"]');
+    press(card?.querySelector('button[aria-label="Priority: Medium"]') as HTMLButtonElement, 'Enter');
+    const high = [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find((option) => option.textContent === 'High');
+    if (!high) throw new Error('priority choices did not open');
+    click(high);
+    await settle(() => { if (web.writes().length < 1) throw new Error('priority was not saved'); });
+
+    click(card?.querySelector('button[aria-label="Set due date"]') as HTMLButtonElement);
+    const day = document.querySelector<HTMLButtonElement>('[role="dialog"][aria-label="Due date"] button[data-day="2025-03-14"]');
+    if (!day) throw new Error('due date calendar did not open');
+    click(day);
+    await settle(() => { if (web.writes().length < 2) throw new Error('due date was not saved'); });
+
+    click(card?.querySelector('button[aria-label="Edit title and description"]') as HTMLButtonElement);
+    const dialog = document.querySelector('[role="dialog"][aria-label="Details for Book venue"]');
+    const title = dialog?.querySelector<HTMLInputElement>('form input');
+    if (!title) throw new Error('title editor did not open');
+    typeInto(title, 'Book auditorium');
+    click(dialog?.querySelector('button[type="submit"]') as HTMLButtonElement);
+    await settle(() => { if (!container.querySelector('article[aria-label="Book auditorium"]')) throw new Error('title was not saved'); });
+
+    assert({
+      given: 'a top-level card in the Board view',
+      should: 'save priority, due date, and title edits to the task without navigation',
+      actual: web.writes().map(({ body }) => body),
+      expected: [{ priority: 'high' }, { dueDate: new Date(2025, 2, 14).toISOString() }, { title: 'Book auditorium' }],
+    });
+  });
+
+  test('editing and removing a linked card uses the correct list', async () => {
+    let placed = true;
+    let status = 'ready_for_review';
+    const sourceStatuses = [
+      statusConfig('ready_for_review', 'todo', 0, { name: 'Ready for review' }),
+      statusConfig('approved', 'done', 1, { name: 'Approved' }),
+    ];
+    const linkedTask = () => taskItem('linked', {
+      title: 'Approve release copy',
+      status,
+      homeList: { pageId: 'home', title: 'Marketing', driveId: 'd2', canEdit: true, statuses: sourceStatuses },
+    });
+    const { web, container } = await open('u-1', routes({
+      [L1]: () => Response.json(taskListResponse(placed ? [linkedTask()] : [])),
+      'PATCH /api/pages/home/tasks/linked': ({ body }) => {
+        status = (body as { status: string }).status;
+        return Response.json(linkedTask());
+      },
+      'DELETE /api/tasks/linked/relationships': () => {
+        placed = false;
+        return Response.json({ ok: true });
+      },
+    }));
+    click(radio(container, 'Board') as HTMLButtonElement);
+    const section = container.querySelector('[aria-label="Linked tasks"]');
+    const card = section?.querySelector('article');
+    const statusControl = card?.querySelector<HTMLButtonElement>('button[aria-label="Status: Ready for review"]');
+    if (!statusControl) throw new Error('missing home-list status control');
+    press(statusControl, 'Enter');
+    const approved = [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find((item) => item.textContent === 'Approved');
+    if (!approved) throw new Error('missing home-list status choice');
+    click(approved);
+    await settle(() => {
+      if (!card?.querySelector('[aria-label="Status: Approved"]')) throw new Error('status did not update');
+    });
+
+    const links = [...(card?.querySelectorAll('button') ?? [])].find((item) => item.textContent === 'Task links');
+    if (!links) throw new Error('missing task links control');
+    click(links);
+    const dialog = document.querySelector('[role="dialog"][aria-label="Task links for Approve release copy"]');
+    const remove = [...(dialog?.querySelectorAll('button') ?? [])].find((item) => item.textContent === 'Remove from this list');
+    if (!remove) throw new Error('missing remove placement control');
+    click(remove);
+    await settle(() => {
+      if (container.querySelector('[aria-label="Linked tasks"]')) throw new Error('placement is still visible');
+    });
+    assert({
+      given: 'a linked card on another board with a different status vocabulary',
+      should: 'write status to its home list and remove only the destination placement',
+      actual: web.writes(),
+      expected: [
+        { method: 'PATCH', url: '/api/pages/home/tasks/linked', csrf: 'tok-1', body: { status: 'approved' } },
+        { method: 'DELETE', url: '/api/tasks/linked/relationships', csrf: 'tok-1', body: { kind: 'placement', listPageId: 'l1' } },
+      ],
+    });
+  });
+
+  test('adding a placement and then choosing an advisory prerequisite from another list', async () => {
+    let blocked = false;
+    const { web, container } = await open('u-1', routes({
+      [DRIVE]: () => Response.json({ mode: 'ls', pages: [
+        { id: 'l1', title: 'Launch', type: 'TASK_LIST', isTaskLinked: false },
+        { id: 'marketing', title: 'Marketing', type: 'TASK_LIST', isTaskLinked: false },
+      ] }),
+      [L1]: () => Response.json(taskListResponse([taskItem('z', {
+        title: 'Publish release',
+        blockers: blocked ? [{ taskId: 'approval', pageId: 'page-approval', driveId: 'd1', listPageId: 'marketing', title: 'Approve copy', complete: false }] : [],
+      })])),
+      'GET /api/pages/marketing/tasks?limit=200&offset=0': () => Response.json(taskListResponse([taskItem('approval', { title: 'Approve copy' })])),
+      'POST /api/tasks/z/relationships': ({ body }) => {
+        if ((body as { kind: string }).kind === 'dependency') blocked = true;
+        return Response.json({ ok: true });
+      },
+    }));
+    const row = container.querySelector('li[data-task="z"]');
+    const links = [...(row?.querySelectorAll('button') ?? [])].find((item) => item.textContent === 'Task links');
+    if (!links) throw new Error('missing task links control');
+    click(links);
+    const dialog = document.querySelector('[role="dialog"][aria-label="Task links for Publish release"]');
+    const choose = (label: string, value: string) => {
+      const field = dialog?.querySelector<HTMLSelectElement>(`select[aria-label="${label}"]`);
+      if (!field || ![...field.options].some((option) => option.value === value)) throw new Error(`missing ${label} choice`);
+      act(() => {
+        field.value = value;
+        field.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+    };
+    choose('Task list', 'marketing');
+    click(dialog?.querySelector('button[type="submit"]') as HTMLButtonElement);
+    await settle(() => {
+      if (dialog?.querySelector('[role="status"]')?.textContent !== 'Added.') throw new Error('placement was not saved');
+    });
+    choose('Relationship', 'dependency');
+    await settle(() => {
+      if (!dialog?.querySelector('option[value="approval"]')) throw new Error('prerequisite did not load');
+    });
+    choose('Prerequisite', 'approval');
+    click(dialog?.querySelector('button[type="submit"]') as HTMLButtonElement);
+    await settle(() => { if (!row?.querySelector('[data-blocked]')) throw new Error('blocker is not visible'); });
+    const completion = row?.querySelector<HTMLButtonElement>('[aria-label="Complete Publish release"]');
+    assert({
+      given: 'another list chosen for the task, then an incomplete prerequisite chosen from that list',
+      should: 'save the placement and dependency and keep completion available',
+      actual: { completionDisabled: completion?.disabled, writes: web.writes() },
+      expected: {
+        completionDisabled: false,
+        writes: [
+          { method: 'POST', url: '/api/tasks/z/relationships', csrf: 'tok-1', body: { kind: 'placement', listPageId: 'marketing' } },
+          { method: 'POST', url: '/api/tasks/z/relationships', csrf: 'tok-1', body: { kind: 'dependency', prerequisiteId: 'approval' } },
+        ],
       },
     });
   });

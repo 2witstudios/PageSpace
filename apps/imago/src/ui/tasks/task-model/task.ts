@@ -72,6 +72,8 @@ export type TaskItemResponse = {
   /** Direct, untrashed subtasks; completed means completedAt is set. */
   readonly subTaskCount?: number;
   readonly subTaskCompletedCount?: number;
+  readonly homeList?: Omit<TaskPlacementHome, 'statuses'> & { readonly statuses: readonly TaskStatusConfigResponse[] };
+  readonly blockers?: readonly TaskBlocker[];
 };
 
 /** GET /api/pages/[pageId]/tasks. */
@@ -155,6 +157,24 @@ export type TaskStatus = {
   readonly wipLimit: number | null;
 };
 
+/** Home-list metadata attached to a task displayed through an extra placement. */
+export type TaskPlacementHome = {
+  readonly pageId: string;
+  readonly driveId: string;
+  readonly title: string;
+  readonly canEdit: boolean;
+  readonly statuses: readonly TaskStatus[];
+};
+
+export type TaskBlocker = {
+  readonly taskId: string;
+  readonly pageId: string;
+  readonly listPageId: string;
+  readonly driveId: string;
+  readonly title: string;
+  readonly complete: boolean;
+};
+
 /** A person or an agent on a task. */
 export type Assignee = {
   readonly type: 'user' | 'agent';
@@ -191,6 +211,10 @@ export type Task = {
   readonly updatedAt: string;
   /** The task's own list; null until loaded, and for a task with no subtasks. */
   readonly subtasks: TaskList | null;
+  readonly homeList?: TaskPlacementHome;
+  readonly blockers?: readonly TaskBlocker[];
+  /** The source drive of a linked task's descendants. */
+  readonly sourceDriveId?: string;
 };
 
 /**

@@ -9,6 +9,7 @@ import { dispatch, transactions } from '../../store/transactions';
 import { BoardView } from '../board-view/board-view';
 import { FocusView } from '../focus-view/focus-view';
 import { RoadmapView } from '../roadmap-view/roadmap-view';
+import { TaskRowFields } from '../task-detail/task-row-fields';
 import { TaskDescription } from '../task-description/task-description';
 import { chipCounts, filterTree, isFiltering, openedForMatches, type TaskChip } from '../task-filter/task-filter';
 import type { Task, TaskList } from '../task-model/task';
@@ -73,9 +74,13 @@ type Body = {
 };
 
 const bodyFor = ({ driveId, fullList, list, view, filtering, expandedIds, actions, editable, clock }: Body): ReactNode => {
-  const href = (task: Task) => taskHref(driveId, task.pageId);
+  const href = (task: Task) => taskHref(task.homeList?.driveId ?? task.sourceDriveId ?? driveId, task.pageId);
   const toggleExpanded = (taskId: string) => dispatch(transactions.toggleTaskExpanded, taskId);
+  const expand = (taskId: string) => dispatch(transactions.expandTask, taskId);
   const today = localToday(clock());
+  const renderFields = (task: Task, holder: TaskList) => (
+    <TaskRowFields task={task} list={holder} driveId={driveId} currentListId={holder.pageId} canEditPlacement={editable} today={today} actions={actions} />
+  );
   if (filtering && list.tasks.length === 0) {
     return <p className={taskListEmptyClass}>No tasks match this filter.</p>;
   }
@@ -91,7 +96,9 @@ const bodyFor = ({ driveId, fullList, list, view, filtering, expandedIds, action
           reorderable={!filtering}
           expandedIds={expandedIds}
           toggleExpanded={toggleExpanded}
+          expand={expand}
           taskHref={href}
+          renderFields={renderFields}
         />
       );
     case 'roadmap':
@@ -105,10 +112,12 @@ const bodyFor = ({ driveId, fullList, list, view, filtering, expandedIds, action
           actions={actions}
           expandedIds={expandedIds}
           toggleExpanded={toggleExpanded}
+          expand={expand}
           today={today}
           editable={editable}
           reorderable={!filtering}
           taskHref={href}
+          renderFields={renderFields}
         />
       );
   }

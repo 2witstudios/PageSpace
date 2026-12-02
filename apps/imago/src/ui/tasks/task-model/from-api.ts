@@ -88,6 +88,8 @@ export const taskFromItem = (item: TaskItemResponse): Task => ({
   subTaskCompletedCount: item.subTaskCompletedCount ?? 0,
   updatedAt: item.updatedAt,
   subtasks: null,
+  ...(item.homeList ? { homeList: { ...item.homeList, statuses: statusesFrom(item.homeList.statuses) } } : {}),
+  ...(item.blockers ? { blockers: item.blockers } : {}),
 });
 
 /**
@@ -98,7 +100,7 @@ export const taskListFrom = (pageId: string, title: string, body: TaskListRespon
   pageId,
   title,
   statuses: statusesFrom(body.statusConfigs),
-  tasks: body.tasks.map(taskFromItem),
+  tasks: [...body.tasks.filter((item) => item.homeList === undefined), ...body.tasks.filter((item) => item.homeList !== undefined)].map(taskFromItem),
   hasMore: body.hasMore,
 });
 

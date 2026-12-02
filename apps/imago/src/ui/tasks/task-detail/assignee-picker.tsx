@@ -32,6 +32,7 @@ export type AssigneePickerProps = {
   readonly offered: readonly Assignee[];
   /** Void action: puts someone on the task, or takes them off. */
   readonly toggle: (assignee: Assignee) => void;
+  readonly triggerClass?: string;
 };
 
 function AssigneeOptions({ assigned, offered, toggle }: AssigneePickerProps): ReactNode {
@@ -92,7 +93,7 @@ export function AssigneePicker(props: AssigneePickerProps): ReactNode {
     <Popover
       label="Assignees"
       trigger={
-        <button type="button" className={taskChipClass}>
+        <button type="button" className={props.triggerClass ?? taskChipClass}>
           {assigned.length === 0 ? (
             <span className={taskUnassignedClass}>Unassigned</span>
           ) : (
