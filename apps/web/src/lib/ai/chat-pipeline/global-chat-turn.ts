@@ -88,7 +88,7 @@ import {
   createStreamAbortController,
   removeStream,
 } from '@/lib/ai/core/stream-abort-registry';
-import { runAgentWithRetry, AGENT_MAX_STEPS, agentRunSucceeded, isRunAborted, type RunAgentWithRetryResult } from '@/lib/ai/core/run-agent-with-retry';
+import { runAgentWithRetry, AGENT_MAX_STEPS, agentRunSucceeded, createStreamErrorHandler, isRunAborted, type RunAgentWithRetryResult } from '@/lib/ai/core/run-agent-with-retry';
 import { agentRunBillingFields } from '@/lib/ai/core/agent-run-billing';
 import { resolveGenerationAdmission } from '@/lib/ai/core/generation-admission';
 import { makeOnStepFinishHandler } from '@/lib/ai/core/step-finish-handler';
@@ -1380,6 +1380,13 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
               : undefined,
             experimental_context: toolExecutionContext,
             maxRetries: 20,
+            onError: createStreamErrorHandler(loggers.api, 'Global Assistant Chat API: Stream step error', {
+              userId: maskIdentifier(userId),
+              conversationId,
+              streamId,
+              model: currentModel,
+              provider: currentProvider,
+            }),
             onAbort: () => {
               loggers.api.info('Global Assistant Chat API: Stream aborted by user', {
                 userId: maskIdentifier(userId),

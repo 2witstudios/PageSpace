@@ -12,28 +12,41 @@
 
 export const TURN_ERROR_PART_TYPE = 'data-turn-error' as const;
 
-export type TurnErrorCode = 'context-overflow';
-
-export interface TurnErrorData {
-  code: TurnErrorCode;
-  /**
-   * Whether a compaction of the conversation started (CHAT-7). Only then is "try again after it
-   * compacts" true: a single long turn has nothing earlier to summarise.
-   */
-  compacting: boolean;
-}
+export type TurnErrorData =
+  | {
+      code: 'context-overflow';
+      /**
+       * Whether a compaction of the conversation started (CHAT-7). Only then is "try again after it
+       * compacts" true: a single long turn has nothing earlier to summarise.
+       */
+      compacting: boolean;
+    }
+  | { code: 'provider-error' }
+  | { code: 'empty-response' };
 
 /** The copy for a turn error, chosen from its facts. */
 export function turnErrorMessage(data: TurnErrorData): string {
-  return data.compacting
-    ? 'This conversation is too long for the model — start a new conversation, or try again after it compacts.'
-    : 'This conversation is too long for the model — start a new conversation, or try again with a shorter request.';
+  switch (data.code) {
+    case 'context-overflow':
+      return data.compacting
+        ? 'This conversation is too long for the model — start a new conversation, or try again after it compacts.'
+        : 'This conversation is too long for the model — start a new conversation, or try again with a shorter request.';
+    case 'provider-error':
+      return 'The assistant could not complete its response. Please try again.';
+    case 'empty-response':
+      return 'The model stopped without writing a reply. Please try again.';
+  }
 }
 
 /** A `data-turn-error` part's data, or null when it is missing, malformed or of an unknown code. */
 export function parseTurnError(data: unknown): TurnErrorData | null {
   if (typeof data !== 'object' || data === null) return null;
   const { code, compacting } = data as { code?: unknown; compacting?: unknown };
-  if (code !== 'context-overflow') return null;
-  return { code, compacting: compacting === true };
+  if (code === 'context-overflow') {
+    return { code, compacting: compacting === true };
+  }
+  if (code === 'provider-error' || code === 'empty-response') {
+    return { code };
+  }
+  return null;
 }

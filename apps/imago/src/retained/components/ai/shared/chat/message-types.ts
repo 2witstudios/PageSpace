@@ -125,6 +125,15 @@ export interface SpendFallbackPart {
 }
 
 /**
+ * CHAT-7: the turn ended for a reason the person can act on (`data-turn-error`, written by the
+ * retry shell when it gives up). `data` is validated by the notice, not trusted here.
+ */
+export interface TurnErrorPart {
+  type: 'data-turn-error';
+  data: unknown;
+}
+
+/**
  * A run of 1+ consecutive non-diff tool calls, rendered through one
  * persistent component (ToolRunGroup/CompactToolRunGroup) regardless of
  * length. Diff-producing tool calls (see tool-calls/tool-significance.ts)
@@ -147,7 +156,7 @@ export interface ToolRunGroupPart {
 /**
  * Union type for processed message parts
  */
-export type GroupedPart = TextGroupPart | FileGroupPart | ProcessedToolPart | CommandExecutionPart | SpendFallbackPart | ToolRunGroupPart;
+export type GroupedPart = TextGroupPart | FileGroupPart | ProcessedToolPart | CommandExecutionPart | SpendFallbackPart | TurnErrorPart | ToolRunGroupPart;
 
 /**
  * Valid tool states for type checking
@@ -186,6 +195,11 @@ export function isProcessedToolPart(part: GroupedPart): part is ProcessedToolPar
 /** Type guard for SpendFallbackPart (SPEND-4). */
 export function isSpendFallbackPart(part: GroupedPart): part is SpendFallbackPart {
   return part.type === 'data-spend-fallback';
+}
+
+/** Type guard for TurnErrorPart (CHAT-7). */
+export function isTurnErrorPart(part: GroupedPart): part is TurnErrorPart {
+  return part.type === 'data-turn-error';
 }
 
 /**

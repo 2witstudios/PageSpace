@@ -164,7 +164,7 @@ import {
   createStreamAbortController,
   removeStream,
 } from '@/lib/ai/core/stream-abort-registry';
-import { runAgentWithRetry, AGENT_MAX_STEPS, agentRunSucceeded, isRunAborted, type RunAgentWithRetryResult } from '@/lib/ai/core/run-agent-with-retry';
+import { runAgentWithRetry, AGENT_MAX_STEPS, agentRunSucceeded, createStreamErrorHandler, isRunAborted, type RunAgentWithRetryResult } from '@/lib/ai/core/run-agent-with-retry';
 import { agentRunBillingFields } from '@/lib/ai/core/agent-run-billing';
 import { estimateSystemPromptTokens, estimateToolDefinitionTokens, getContextWindowSize } from '@pagespace/lib/monitoring/ai-context-calculator';
 import { resolveRequestContext } from '@/lib/ai/core/resolve-request-context';
@@ -2237,6 +2237,14 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
                 : undefined,
               experimental_context: toolExecutionContext,
               maxRetries: 20, // Increase from default 2 to 20 for better handling of rate limits
+              onError: createStreamErrorHandler(loggers.ai, 'AI Chat API: Stream step error', {
+                userId: maskIdentifier(userId!),
+                pageId: chatId,
+                conversationId,
+                streamId,
+                model: resolvedModelName ?? currentModel,
+                provider: resolvedProvider ?? currentProvider,
+              }),
               onAbort: () => {
                 loggers.ai.info('AI Chat API: Stream aborted by user', {
                   userId: maskIdentifier(userId!),

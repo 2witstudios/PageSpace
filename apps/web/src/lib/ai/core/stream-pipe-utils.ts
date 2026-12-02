@@ -1,4 +1,5 @@
 import type { UIMessageChunk, UIMessageStreamWriter } from 'ai';
+import { isContentChunk } from './agent-finish-classifier';
 
 export interface PipeOptions {
   /** Drop the inner `start` envelope chunk (the caller owns the outer envelope). */
@@ -43,19 +44,6 @@ const REDACTED_ERROR_TEXT = 'An error occurred.';
  * text before anything is written.
  */
 const ERROR_TOKEN_PREFIX = '__pagespace_stream_error_';
-
-// Envelope/framing chunk types that carry no assistant content. Everything else
-// (text-*, tool-*, reasoning-*, file, source-*, data-*) is "content" — once any of it
-// reaches the client it cannot be retracted, so the retry shell must not re-stream it.
-const FRAMING_CHUNK_TYPES = new Set<string>([
-  'start',
-  'finish',
-  'start-step',
-  'finish-step',
-  'error',
-  'message-metadata',
-  'abort',
-]);
 
 /**
  * Pipes an AI result's UI message stream to a writer. The inner `start` chunk is
@@ -105,7 +93,7 @@ export async function pipeUIMessageStreamStrippingStart(
       chunk = { ...raw, errorText: REDACTED_ERROR_TEXT } as UIMessageChunk;
     }
     options.onChunk?.(chunk);
-    if (!contentReported && !FRAMING_CHUNK_TYPES.has(chunk.type)) {
+    if (!contentReported && isContentChunk(chunk)) {
       contentReported = true;
       options.onContent?.();
     }

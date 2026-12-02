@@ -1,5 +1,24 @@
-import type { FinishReason, ModelMessage } from 'ai';
+import type { FinishReason, ModelMessage, UIMessageChunk } from 'ai';
 import { isContextOverflowError } from './context-overflow-error';
+import { withoutEmptyAssistantMessages } from './empty-assistant-messages';
+
+// Envelope/framing chunk types that carry no assistant content. Everything else
+// (text-*, tool-*, reasoning-*, file, source-*, data-*) is "content" — once any of it
+// reaches the client it cannot be retracted, so the retry shell must not re-stream it.
+const FRAMING_CHUNK_TYPES = new Set<string>([
+  'start',
+  'finish',
+  'start-step',
+  'finish-step',
+  'error',
+  'message-metadata',
+  'abort',
+]);
+
+/** Whether a UIMessageChunk carries assistant content rather than envelope/step framing. */
+export function isContentChunk(chunk: Pick<UIMessageChunk, 'type'>): boolean {
+  return !FRAMING_CHUNK_TYPES.has(chunk.type);
+}
 
 /**
  * Pure decision core for the server-side agent retry loop.
@@ -28,6 +47,13 @@ export type TerminalReason =
 export type AttemptOutcome =
   | { kind: 'clean' }
   | { kind: 'retry'; reason: RetryReason }
+  /**
+   * Earlier steps completed and streamed (e.g. tool calls + results), and the next step
+   * failed transiently BEFORE emitting any content to the client. Safe to append the
+   * finished steps' messages and continue with the remaining step budget — zero duplicated
+   * tool calls or text.
+   */
+  | { kind: 'continue'; reason: RetryReason }
   | { kind: 'terminal'; reason: TerminalReason }
   /**
    * The provider refused the prompt as longer than the model's context window (CHAT-7).
@@ -63,10 +89,17 @@ export interface ClassifyAttemptArgs {
   /**
    * Whether this attempt already streamed visible content (text/tool/reasoning parts) to
    * the client. The UI message stream is append-only: a from-scratch retry would duplicate
-   * whatever is already on the wire (and re-run any tool whose side effect already ran). So
-   * a hard error AFTER content is terminal — we cannot transparently recover it.
+   * whatever is already on the wire (and re-run any tool whose side effect already ran).
    */
   emittedContent: boolean;
+  /**
+   * Whether the step that failed/ended the attempt had already streamed visible content to
+   * the client. Distinct from `emittedContent`: after earlier steps completed cleanly, a
+   * transient failure at the start of the NEXT step has `emittedContent: true` but
+   * `inFlightStepEmittedContent: false`, so the shell can continue from the completed steps
+   * without duplicating work. Defaults to `emittedContent` when omitted.
+   */
+  inFlightStepEmittedContent?: boolean;
 }
 
 /**
@@ -91,6 +124,22 @@ export function calledFinishTool(messages: ModelMessage[], finishToolName: strin
 }
 
 /**
+ * Whether a transient failure after earlier content is safe to continue from the
+ * completed steps rather than giving up: the failing step itself emitted nothing,
+ * completed step messages exist to resume from, and step budget remains.
+ */
+function canContinueFromCompletedSteps(args: ClassifyAttemptArgs): boolean {
+  const stepEmitted = args.inFlightStepEmittedContent ?? args.emittedContent;
+  return (
+    args.emittedContent &&
+    !stepEmitted &&
+    args.stepCount > 0 &&
+    args.stepCount < args.maxSteps &&
+    withoutEmptyAssistantMessages(args.responseMessages).length > 0
+  );
+}
+
+/**
  * Classify a single agent attempt. See the table in the plan/README for the full
  * decision matrix. Key invariant from the AI SDK: a multi-step loop can only end
  * on a `tool-calls` step when `stopWhen` matched (finish tool or step cap) or the
@@ -110,14 +159,17 @@ export function classifyAttempt(args: ClassifyAttemptArgs): AttemptOutcome {
     return { kind: 'context-overflow' };
   }
 
-  // Hard failure: the stream threw, or the provider reported an error finish. A
-  // from-scratch retry is only safe if NOTHING was streamed yet — otherwise the
-  // partial/garbled output is already committed to the (append-only) message and
-  // any executed tool side effect already happened, so we must give up and surface it.
+  // Hard failure: the stream threw, or the provider reported an error finish.
+  // Before any content, retry from scratch. After earlier steps finished, if the
+  // failing step itself emitted nothing, continue from the completed steps. Otherwise
+  // partial output is already on the wire — give up without duplicating it.
   if (args.caughtError !== undefined || args.finishReason === 'error') {
-    return args.emittedContent
-      ? { kind: 'terminal', reason: 'provider-error' }
-      : { kind: 'retry', reason: 'provider-error' };
+    if (!args.emittedContent) {
+      return { kind: 'retry', reason: 'provider-error' };
+    }
+    return canContinueFromCompletedSteps(args)
+      ? { kind: 'continue', reason: 'provider-error' }
+      : { kind: 'terminal', reason: 'provider-error' };
   }
 
   switch (args.finishReason) {
@@ -157,12 +209,13 @@ export function classifyAttempt(args: ClassifyAttemptArgs): AttemptOutcome {
     case 'other':
     case undefined:
     default:
-      // Ambiguous provider state. Only retry-from-scratch when nothing was streamed;
-      // (v6 removed the 'unknown' FinishReason; 'error' is handled above, anything
-      // else falls through here.)
-      // once content is on the wire, restarting would duplicate it, so stop here.
-      return args.emittedContent
-        ? { kind: 'terminal', reason: 'ambiguous' }
-        : { kind: 'retry', reason: 'ambiguous' };
+      // Ambiguous provider state. Retry from scratch before content, continue from
+      // completed steps when the failing step itself emitted nothing, otherwise stop.
+      if (!args.emittedContent) {
+        return { kind: 'retry', reason: 'ambiguous' };
+      }
+      return canContinueFromCompletedSteps(args)
+        ? { kind: 'continue', reason: 'ambiguous' }
+        : { kind: 'terminal', reason: 'ambiguous' };
   }
 }

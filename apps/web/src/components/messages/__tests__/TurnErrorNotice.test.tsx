@@ -17,6 +17,20 @@ describe('TurnErrorNotice', () => {
     );
   });
 
+  it('given a provider-error turn error, should render the provider-error copy', () => {
+    render(<TurnErrorNotice data={{ code: 'provider-error' }} />);
+    expect(screen.getByTestId('turn-error-notice').textContent).toBe(
+      'The assistant could not complete its response. Please try again.',
+    );
+  });
+
+  it('given an empty-response turn error, should render the empty-response copy', () => {
+    render(<TurnErrorNotice data={{ code: 'empty-response' }} />);
+    expect(screen.getByTestId('turn-error-notice').textContent).toBe(
+      'The model stopped without writing a reply. Please try again.',
+    );
+  });
+
   it('given an unknown code or a malformed payload, should render nothing and never echo server text', () => {
     const { container: unknown } = render(<TurnErrorNotice data={{ code: 'something-else', message: '<b>raw</b>' }} />);
     const { container: malformed } = render(<TurnErrorNotice data="context-overflow" />);

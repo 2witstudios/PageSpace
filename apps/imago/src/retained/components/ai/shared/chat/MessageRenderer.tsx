@@ -12,11 +12,12 @@ import { TodoListMessage } from './TodoListMessage';
 import { ErrorBoundary } from '@/retained/components/ai/shared/ErrorBoundary';
 import { useMessageRendererState } from './useMessageRendererState';
 import type { ConversationMessage } from './message-types';
-import { isTextGroupPart, isProcessedToolPart, isFileGroupPart, isCommandExecutionPart, isSpendFallbackPart, isToolRunGroupPart } from './message-types';
+import { isTextGroupPart, isProcessedToolPart, isFileGroupPart, isCommandExecutionPart, isSpendFallbackPart, isTurnErrorPart, isToolRunGroupPart } from './message-types';
 import { ImageMessageContent } from './ImageMessageContent';
 import { isSpokenTurn } from './SpokenTurnGlyph';
 import { WakeupTurnCard, isWakeupTurn } from './WakeupTurnCard';
 import { SpendFallbackNotice } from '@/retained/components/messages/SpendFallbackNotice';
+import { TurnErrorNotice } from '@/retained/components/messages/TurnErrorNotice';
 import { CommandExecutionIndicator } from '@/retained/components/messages/CommandExecutionIndicator';
 
 interface MessageRendererProps {
@@ -237,6 +238,12 @@ export const MessageRenderer: React.FC<MessageRendererProps> = React.memo(({
             return (
               <div key={`${message.id}-spend-fallback-${index}`} className="mr-2 sm:mr-8">
                 <SpendFallbackNotice data={group.data} />
+              </div>
+            );
+          } else if (isTurnErrorPart(group)) {
+            return (
+              <div key={`${message.id}-turn-error-${index}`} className="mr-2 sm:mr-8">
+                <TurnErrorNotice data={group.data} />
               </div>
             );
           }
