@@ -74,7 +74,7 @@ function SignInForm() {
   // Read post-mount: window is browser-only.
   const [browserPath, setBrowserPath] = useState<string | null>(null);
   useEffect(() => {
-    setBrowserPath(`${window.location.pathname}${window.location.search}`);
+    setBrowserPath(`${window.location.pathname}${window.location.search}${window.location.hash}`);
   }, []);
 
   const nextPath = resolveSigninNext({ paramNext: searchParams.get('next'), browserPath });

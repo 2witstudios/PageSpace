@@ -4,10 +4,12 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { fetchWithAuth, refreshAuthSession } from '@/lib/auth/auth-fetch';
 import { getPlatformStorage } from '@/lib/auth/platform-storage';
+import type { PlatformStorage } from '@/lib/auth/platform-storage/types';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { decideSigninRecovery, type SigninRecoveryInput } from './signin-recovery';
 
 const DEFAULT_NEXT = '/dashboard';
+const IOS_NAVIGATION_ATTEMPT_KEY = 'pagespace:ios-signin-navigation';
 
 // Matches AuthFetch's TOKEN_RETRIEVAL_TIMEOUT_MS (auth-fetch.ts) — same underlying Keychain
 // round-trip, same "can hang during app launch on iOS" hazard. Exported so the regression test
@@ -33,7 +35,7 @@ export const CHECK_ME_TIMEOUT_MS = 8000;
 export const RECOVERY_FAILSAFE_TIMEOUT_MS = 25000;
 
 /**
- * Whether a device token exists to recover an expired session from — read from PLATFORM storage
+ * Check for a device refresh token in PLATFORM storage
  * (D1): desktop reads safeStorage over IPC (window.electron.auth) via DesktopStorage, web reads
  * localStorage via WebStorage. The old localStorage-only check saw nothing on desktop, which is
  * why native shells could never self-recover. Async because the desktop read is an IPC round-trip.
@@ -43,7 +45,7 @@ export const RECOVERY_FAILSAFE_TIMEOUT_MS = 25000;
  * against in auth-fetch.ts. Without this, a hung call leaves `recovering` stuck `true`
  * forever, stranding the user on the loading screen.
  */
-async function hasDeviceToken(): Promise<boolean> {
+async function hasDeviceToken(storage: PlatformStorage): Promise<boolean> {
   let timeoutId: ReturnType<typeof setTimeout>;
   const timeoutPromise = new Promise<null>((resolve) => {
     timeoutId = setTimeout(() => resolve(null), DEVICE_TOKEN_TIMEOUT_MS);
@@ -51,7 +53,7 @@ async function hasDeviceToken(): Promise<boolean> {
 
   try {
     const session = await Promise.race([
-      getPlatformStorage().getStoredSession(),
+      storage.getStoredSession(),
       timeoutPromise,
     ]);
     return !!session?.deviceToken;
@@ -67,22 +69,25 @@ async function hasDeviceToken(): Promise<boolean> {
  * Observe the current session via GET /api/auth/me through `fetchWithAuth` (D1): it attaches the
  * Bearer token on native shells and, crucially, its own refresh-on-401 IS the recovery — a 401
  * here transparently mints a fresh session from the device token before we ever decide to show
- * the form. A raw `fetch` would have skipped both.
+ * the form. Track which credential the successful request used so iOS can distinguish a live
+ * navigation cookie from a bearer it only found after the initial device-token check.
  */
-async function checkMeAuthenticated(): Promise<boolean> {
+async function checkMeAuthenticated(): Promise<'cookie' | 'bearer' | null> {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), CHECK_ME_TIMEOUT_MS);
+  let method: 'cookie' | 'bearer' = 'cookie';
 
   try {
     const response = await fetchWithAuth('/api/auth/me', {
       credentials: 'include',
       signal: controller.signal,
+      onAuthMethod: (usedMethod) => { method = usedMethod; },
     });
-    return response.ok;
+    return response.ok ? method : null;
   } catch {
     // Network error (including an abort on timeout) — treat as unauthenticated and fall
     // through to the device-token path.
-    return false;
+    return null;
   } finally {
     clearTimeout(timeoutId);
   }
@@ -127,33 +132,49 @@ export function useSigninRecovery(
     if (!ready) return;
 
     let cancelled = false;
+    const navigationCookieRequest = new AbortController();
 
-    // Unconditional backstop: whatever hangs anywhere in the chain below, the loading screen
-    // cannot outlive this timer. Cleared on every terminal path (show-form, redirect, the
-    // fail-open catch, and unmount) so it never fires after a normal completion.
-    //
-    // Also marks the run cancelled, same as unmount: an unbounded step still pending when the
-    // failsafe fires (e.g. the web/desktop device-token refresh paths, which have no timeout
-    // of their own yet) must not be allowed to act on the page later — without this, a refresh
-    // that eventually resolves `redirect` after the form is already showing would yank the
-    // user away from it with no warning.
-    const failsafeTimer = setTimeout(() => {
-      if (!cancelled) {
-        cancelled = true;
-        setRecovering(false);
-      }
-    }, RECOVERY_FAILSAFE_TIMEOUT_MS);
+    // Keep the deadline armed until sign-in unmounts. A navigation request can finish
+    // without leaving this screen, including when middleware rewrites the same URL again.
+    const showForm = () => {
+      clearTimeout(failsafeTimer);
+      if (cancelled) return;
+      cancelled = true;
+      navigationCookieRequest.abort();
+      setRecovering(false);
+    };
+    const failsafeTimer = setTimeout(showForm, RECOVERY_FAILSAFE_TIMEOUT_MS);
 
     const run = async () => {
+      const storage = getPlatformStorage();
+      const destination = nextPath ?? DEFAULT_NEXT;
+      let navigationAttempt: string | null = null;
+      if (storage.platform === 'ios') {
+        const [attemptTime, attemptedUrl] =
+          (sessionStorage.getItem(IOS_NAVIGATION_ATTEMPT_KEY) ?? '').split(' ', 2);
+        navigationAttempt = new URL(destination, window.location.origin).href;
+        if (
+          attemptedUrl === navigationAttempt
+          && Date.now() - Number(attemptTime) < RECOVERY_FAILSAFE_TIMEOUT_MS
+        ) {
+          showForm();
+          return;
+        }
+      }
+
       const observed: SigninRecoveryInput = {
         // Read fresh from the store rather than subscribing: this effect runs once and must
         // see the flag's value when recovery starts, not restart when it later changes.
         authFailedPermanently: useAuthStore.getState().authFailedPermanently,
         meAuthenticated: undefined,
-        hasDeviceToken: await hasDeviceToken(),
+        hasDeviceToken: false,
         refreshSucceeded: undefined,
       };
+      if (!observed.authFailedPermanently) {
+        observed.hasDeviceToken = await hasDeviceToken(storage);
+      }
       if (cancelled) return;
+      let meUsedBearer = false;
 
       // Drive the pure machine: perform each action, feed the result back, repeat until
       // a terminal action. The machine never loops back to an earlier step, and every
@@ -164,19 +185,46 @@ export function useSigninRecovery(
 
         switch (action.type) {
           case 'show-form':
-            clearTimeout(failsafeTimer);
-            if (!cancelled) setRecovering(false);
+            showForm();
             return;
 
           case 'redirect':
-            // Keep `recovering` true through the navigation so the form never flashes.
-            clearTimeout(failsafeTimer);
-            router.replace(nextPath ?? DEFAULT_NEXT);
+            if (navigationAttempt && (meUsedBearer || observed.refreshSucceeded)) {
+              // An explicit iOS device refresh already writes the cookie. A 200 from
+              // check-me using a bearer does not prove the navigation cookie exists.
+              if (!observed.refreshSucceeded) {
+                const response = await fetchWithAuth('/api/auth/mobile/navigation-session', {
+                  method: 'POST',
+                  maxRetries: 0,
+                  redirect: 'error',
+                  signal: navigationCookieRequest.signal,
+                });
+                if (cancelled) return;
+                if (response.status !== 204) {
+                  showForm();
+                  return;
+                }
+              }
+
+              // A fresh document bypasses Next's cached rewrite. If the WebView
+              // discarded the cookie and shows sign-in again, stop after this attempt.
+              sessionStorage.setItem(IOS_NAVIGATION_ATTEMPT_KEY, `${Date.now()} ${navigationAttempt}`);
+              if (navigationAttempt === window.location.href) {
+                location.reload();
+              } else {
+                location.replace(destination);
+              }
+              return;
+            }
+            router.replace(destination);
             return;
 
-          case 'check-me':
-            observed.meAuthenticated = await checkMeAuthenticated();
+          case 'check-me': {
+            const method = await checkMeAuthenticated();
+            observed.meAuthenticated = method !== null;
+            meUsedBearer = method === 'bearer';
             break;
+          }
 
           case 'refresh': {
             const result = await refreshAuthSession();
@@ -192,14 +240,12 @@ export function useSigninRecovery(
     // is the app's primary auth entry point). `refreshAuthSession`/`fetchWithAuth` resolve a
     // result today, but their types make no never-throw guarantee, and neither does a dynamic
     // import inside them.
-    void run().catch(() => {
-      clearTimeout(failsafeTimer);
-      if (!cancelled) setRecovering(false);
-    });
+    void run().catch(showForm);
 
     return () => {
       cancelled = true;
       clearTimeout(failsafeTimer);
+      navigationCookieRequest.abort();
     };
     // Starts once, when `ready` flips true; `nextPath` is fully resolved by then and stable
     // thereafter (browserPath is set a single time), so it is intentionally not a dependency.

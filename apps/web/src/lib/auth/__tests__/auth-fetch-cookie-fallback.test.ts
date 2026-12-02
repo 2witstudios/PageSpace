@@ -134,6 +134,46 @@ describe('fetchWithAuth: credentials follow what the request can actually presen
     expect(sent.some((r) => r.url === '/api/auth/csrf')).toBe(false);
   });
 
+  it.each([
+    ['ps_sess_native', 'bearer'],
+    [null, 'cookie'],
+  ])('reports the credentials actually sent on iOS with stored token %s', async (token, method) => {
+    storageMock.platform = 'ios';
+    storageMock.getSessionToken.mockResolvedValue(token);
+    const { fetchWithAuth } = await import('../auth-fetch');
+    const onAuthMethod = vi.fn();
+
+    const response = await fetchWithAuth('/api/auth/me', { onAuthMethod });
+
+    expect(response.status).toBe(200);
+    expect(onAuthMethod).toHaveBeenCalledWith(method);
+    expect(sent[0]?.headers.Authorization).toBe(token ? `Bearer ${token}` : undefined);
+    expect(mockFetch.mock.calls[0]?.[1]).not.toHaveProperty('onAuthMethod');
+  });
+
+  it('reports the successful iOS bearer retry after a cookie request gets a 401', async () => {
+    storageMock.platform = 'ios';
+    storageMock.getSessionToken.mockResolvedValueOnce(null).mockResolvedValue('ps_sess_refreshed');
+    storageMock.getDeviceInfo.mockResolvedValue({ deviceId: 'device-1', userAgent: 'ua' });
+    mockFetch.mockImplementation(async (url: string, init?: RequestInit) => {
+      const headers = headersOf(init);
+      sent.push({ url, headers });
+      if (url === '/api/auth/mobile/refresh') {
+        return Response.json({ sessionToken: 'ps_sess_refreshed' });
+      }
+      return new Response(null, { status: headers.Authorization ? 200 : 401 });
+    });
+    const { fetchWithAuth } = await import('../auth-fetch');
+    const onAuthMethod = vi.fn();
+
+    const response = await fetchWithAuth('/api/auth/me', { onAuthMethod });
+
+    expect(response.status).toBe(200);
+    expect(sent.filter(({ url }) => url === '/api/auth/me').map(({ headers }) => headers.Authorization))
+      .toEqual([undefined, 'Bearer ps_sess_refreshed']);
+    expect(onAuthMethod.mock.calls).toEqual([['bearer']]);
+  });
+
   it('given the secure store faults while reading the device token, should still send the request with CSRF', async () => {
     // `AndroidStorage.getStoredSession` rejects on a broken keystore. That must
     // degrade the device *marker*, not turn an authenticable request into a throw.

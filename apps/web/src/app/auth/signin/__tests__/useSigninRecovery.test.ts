@@ -17,6 +17,8 @@ import {
 // StrictMode's dev mount probe.
 
 const replace = vi.fn();
+const replaceDocument = vi.fn();
+const reloadDocument = vi.fn();
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ replace }),
 }));
@@ -46,8 +48,17 @@ function mockMe(ok: boolean) {
   fetchWithAuth.mockResolvedValue({ ok } as Response);
 }
 
+function mockBearerMe() {
+  fetchWithAuth.mockImplementationOnce((_url, options) => {
+    options?.onAuthMethod?.('bearer');
+    return Promise.resolve(new Response(null, { status: 200 }));
+  });
+}
+
 beforeEach(() => {
-  replace.mockClear();
+  replace.mockReset();
+  replaceDocument.mockReset();
+  reloadDocument.mockReset();
   fetchWithAuth.mockReset();
   refreshAuthSession.mockReset();
   getStoredSession.mockReset();
@@ -55,13 +66,178 @@ beforeEach(() => {
   storagePlatform = 'web';
   authFailedPermanently = false;
   localStorage.clear();
+  sessionStorage.clear();
+  window.history.replaceState(null, '', '/');
+  const documentLocation = window.location;
+  vi.stubGlobal('location', {
+    origin: documentLocation.origin,
+    get href() { return documentLocation.href; },
+    replace: replaceDocument,
+    reload: reloadDocument,
+  });
 });
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe('useSigninRecovery', () => {
+  it('repairs iOS navigation when check-me finds a bearer after the first Keychain read times out', async () => {
+    vi.useFakeTimers();
+    try {
+      storagePlatform = 'ios';
+      getStoredSession.mockReturnValue(new Promise(() => {}));
+      mockBearerMe();
+      fetchWithAuth.mockResolvedValueOnce(new Response(null, { status: 204 }));
+
+      renderHook(() => useSigninRecovery('/dashboard/deep', true));
+      await act(() => vi.advanceTimersByTimeAsync(DEVICE_TOKEN_TIMEOUT_MS));
+
+      expect(fetchWithAuth).toHaveBeenCalledWith(
+        '/api/auth/mobile/navigation-session',
+        expect.objectContaining({ method: 'POST', maxRetries: 0 }),
+      );
+      expect(replaceDocument).toHaveBeenCalledWith('/dashboard/deep');
+      expect(replace).not.toHaveBeenCalled();
+      expect(refreshAuthSession).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps legacy iOS cookie-only sessions on client navigation even if the earlier read found a bearer', async () => {
+    storagePlatform = 'ios';
+    getStoredSession.mockResolvedValue({ sessionToken: 'ps_sess_unavailable_to_fetch' });
+    fetchWithAuth.mockImplementationOnce((_url, options) => {
+      options?.onAuthMethod?.('cookie');
+      return Promise.resolve(new Response(null, { status: 200 }));
+    });
+
+    renderHook(() => useSigninRecovery('/dashboard/deep', true));
+
+    await waitFor(() => expect(replace).toHaveBeenCalledWith('/dashboard/deep'));
+    expect(fetchWithAuth).toHaveBeenCalledTimes(1);
+    expect(replaceDocument).not.toHaveBeenCalled();
+    expect(refreshAuthSession).not.toHaveBeenCalled();
+  });
+
+  it.each([null, 'dt_valid'])(
+    'restores the iOS navigation cookie before requesting the rewritten deep link (device token: %s)',
+    async (deviceToken) => {
+      const deepLink = '/dashboard/drv_abc/pg_xyz?tab=chat#message';
+      window.history.replaceState(null, '', deepLink);
+      storagePlatform = 'ios';
+      getStoredSession.mockResolvedValue({ sessionToken: 'ps_sess_valid', deviceToken });
+      let hasNavigationCookie = false;
+      mockBearerMe();
+      fetchWithAuth.mockImplementation(async (path) => {
+        if (path === '/api/auth/mobile/navigation-session') {
+          hasNavigationCookie = true;
+          return new Response(null, { status: 204 });
+        }
+        throw new Error(`Unexpected request: ${path}`);
+      });
+      const page = vi.fn(() => hasNavigationCookie ? deepLink : '/auth/signin');
+      reloadDocument.mockImplementation(page);
+      replace.mockImplementation(page);
+
+      renderHook(() => useSigninRecovery(deepLink, true));
+
+      await waitFor(() => expect(page).toHaveReturnedWith(deepLink));
+      expect(reloadDocument).toHaveBeenCalledTimes(1);
+      expect(replaceDocument).not.toHaveBeenCalled();
+      expect(replace).not.toHaveBeenCalled();
+      expect(refreshAuthSession).not.toHaveBeenCalled();
+      expect(fetchWithAuth).toHaveBeenCalledWith(
+        '/api/auth/mobile/navigation-session',
+        expect.objectContaining({ method: 'POST', maxRetries: 0 }),
+      );
+    },
+  );
+
+  it('shows the form if iOS cookie repair is refused even though check-me succeeds', async () => {
+    storagePlatform = 'ios';
+    getStoredSession.mockResolvedValue({ sessionToken: 'ps_sess_valid', deviceToken: 'dt_valid' });
+    mockBearerMe();
+    fetchWithAuth.mockResolvedValueOnce(new Response(null, { status: 503 }));
+
+    const { result } = renderHook(() => useSigninRecovery('/dashboard', true));
+
+    await waitFor(() => expect(result.current.recovering).toBe(false));
+    expect(replaceDocument).not.toHaveBeenCalled();
+    expect(replace).not.toHaveBeenCalled();
+    expect(refreshAuthSession).not.toHaveBeenCalled();
+  });
+
+  it('does not reload again when the WebView returns to sign-in after iOS cookie repair', async () => {
+    storagePlatform = 'ios';
+    getStoredSession.mockResolvedValue({ sessionToken: 'ps_sess_valid' });
+    mockBearerMe();
+    fetchWithAuth.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    const nextPath = '/dashboard/drv_abc?tab=chat';
+    const first = renderHook(() => useSigninRecovery(nextPath, true));
+    await waitFor(() => expect(replaceDocument).toHaveBeenCalledWith(nextPath));
+    first.unmount();
+
+    const { result } = renderHook(() => useSigninRecovery(nextPath, true), { wrapper: StrictMode });
+
+    await waitFor(() => expect(result.current.recovering).toBe(false));
+    expect(fetchWithAuth).toHaveBeenCalledTimes(2);
+    expect(replaceDocument).toHaveBeenCalledTimes(1);
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it('bounds an iOS cookie repair that stalls and ignores a late success', async () => {
+    vi.useFakeTimers();
+    try {
+      storagePlatform = 'ios';
+      getStoredSession.mockResolvedValue({ sessionToken: 'ps_sess_valid' });
+      mockBearerMe();
+      let completeRepair: (response: Response) => void = () => {};
+      fetchWithAuth.mockReturnValueOnce(new Promise<Response>((resolve) => {
+        completeRepair = resolve;
+      }));
+
+      const { result } = renderHook(() => useSigninRecovery('/dashboard', true));
+      await act(() => vi.advanceTimersByTimeAsync(RECOVERY_FAILSAFE_TIMEOUT_MS));
+
+      expect(result.current.recovering).toBe(false);
+      expect(fetchWithAuth.mock.calls[1]?.[1].signal.aborted).toBe(true);
+
+      await act(async () => completeRepair(new Response(null, { status: 204 })));
+      expect(replaceDocument).not.toHaveBeenCalled();
+      expect(replace).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('uses the iOS device refresh when the bearer is expired', async () => {
+    storagePlatform = 'ios';
+    getStoredSession.mockResolvedValue({ sessionToken: 'ps_sess_expired', deviceToken: 'dt_valid' });
+    mockMe(false);
+    refreshAuthSession.mockResolvedValue({ success: true, shouldLogout: false });
+
+    renderHook(() => useSigninRecovery('/dashboard', true));
+
+    await waitFor(() => expect(replaceDocument).toHaveBeenCalledWith('/dashboard'));
+    expect(refreshAuthSession).toHaveBeenCalledTimes(1);
+    expect(fetchWithAuth).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps cookie recovery and client navigation on Android', async () => {
+    storagePlatform = 'android';
+    getStoredSession.mockResolvedValue({ sessionToken: 'ps_sess_valid', deviceToken: 'dt_valid' });
+    mockMe(true);
+
+    renderHook(() => useSigninRecovery('/dashboard', true));
+
+    await waitFor(() => expect(replace).toHaveBeenCalledWith('/dashboard'));
+    expect(fetchWithAuth).toHaveBeenCalledTimes(1);
+    expect(replaceDocument).not.toHaveBeenCalled();
+  });
+
   it('redirects to the next path when the session is already live', async () => {
     mockMe(true);
 
@@ -424,12 +600,13 @@ describe('useSigninRecovery', () => {
       expect(replace).toHaveBeenCalledWith('/dashboard');
       expect(result.current.recovering).toBe(true); // stays true through the nav
 
-      // Advancing the rest of the way to the failsafe deadline must not disturb that outcome.
+      // The navigation returned but the sign-in screen stayed mounted, as it does when
+      // middleware serves the same rewrite again. The loading state still has a deadline.
       await act(async () => {
         await vi.advanceTimersByTimeAsync(RECOVERY_FAILSAFE_TIMEOUT_MS);
       });
       expect(replace).toHaveBeenCalledTimes(1);
-      expect(result.current.recovering).toBe(true);
+      expect(result.current.recovering).toBe(false);
     } finally {
       vi.useRealTimers();
     }
