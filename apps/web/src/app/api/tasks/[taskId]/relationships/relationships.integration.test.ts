@@ -7,7 +7,7 @@ import { factories } from '@pagespace/db/test/factories';
 import { requireDbUrl } from '@pagespace/db/test/require-db';
 import { GET as listTasks, POST as createTask } from '@/app/api/pages/[pageId]/tasks/route';
 import { PATCH as updateTask } from '@/app/api/pages/[pageId]/tasks/[taskId]/route';
-import { DELETE as deleteStatus } from '@/app/api/pages/[pageId]/tasks/statuses/route';
+import { DELETE as deleteStatus, PUT as updateStatuses } from '@/app/api/pages/[pageId]/tasks/statuses/route';
 import { DELETE, POST } from './route';
 
 let userId: string;
@@ -161,4 +161,24 @@ test.skipIf(!process.env.DATABASE_URL)('migrating a prerequisite to a done statu
   });
   expect(result.status).toBe(200);
   expect(await read(board.id)).toMatchObject([{ blockers: [{ complete: true }] }]);
+});
+
+test.skipIf(!process.env.DATABASE_URL)('a blocker follows status-group edits independently of a completion timestamp', async () => {
+  const home = await factories.createPage(driveId, { type: 'TASK_LIST' });
+  const board = await factories.createPage(driveId, { type: 'TASK_LIST' });
+  const dependent = await add(board.id, 'Publish');
+  const prerequisite = await add(home.id, 'Review');
+  const { statusConfigs } = await readResponse(home.id);
+  const pending = statusConfigs.find((status: { slug: string }) => status.slug === 'pending');
+  const edge = { kind: 'dependency', prerequisiteId: prerequisite.id };
+  expect((await POST(request('POST', edge), { params: Promise.resolve({ taskId: dependent.id }) })).status).toBe(200);
+  const setGroup = (group: 'done' | 'todo') => updateStatuses(request('PUT', { statuses: [{ ...pending, group }] }), {
+    params: Promise.resolve({ pageId: home.id }),
+  });
+  expect((await setGroup('done')).status).toBe(200);
+  expect(await read(board.id)).toMatchObject([{ blockers: [{ complete: true }] }]);
+
+  await db.update(taskItems).set({ completedAt: new Date() }).where(eq(taskItems.id, prerequisite.id));
+  expect((await setGroup('todo')).status).toBe(200);
+  expect(await read(board.id)).toMatchObject([{ blockers: [{ complete: false }] }]);
 });

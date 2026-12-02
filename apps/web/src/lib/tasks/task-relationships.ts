@@ -1,5 +1,5 @@
 import { db } from '@pagespace/db/db';
-import { and, asc, desc, eq, exists, ilike, inArray, ne, not, type SQL } from '@pagespace/db/operators';
+import { and, asc, desc, eq, exists, ilike, inArray, ne, not, sql, type SQL } from '@pagespace/db/operators';
 import { pages } from '@pagespace/db/schema/core';
 import { taskDependencies, taskItems, taskLists, taskPlacements, taskStatusConfigs } from '@pagespace/db/schema/tasks';
 import { canPrincipalEditPage, canPrincipalViewPage, checkMCPDriveScope, type AuthResult } from '@/lib/auth';
@@ -8,6 +8,18 @@ import { escapeLikePattern } from '@pagespace/lib/db/like-pattern';
 
 const homePage = alias(pages, 'task_home_page');
 const dependentItem = alias(taskItems, 'dependent_task_item');
+
+// Read completion from the same vocabulary the board uses. The fallback
+// handles older tasks whose home list has yet to initialize status configs.
+const doneInHome = () => {
+  const homeStatuses = () => db.select({ id: taskStatusConfigs.id }).from(taskLists)
+    .innerJoin(taskStatusConfigs, eq(taskStatusConfigs.taskListId, taskLists.id));
+  const configuredDone = exists(homeStatuses().where(and(
+    eq(taskLists.pageId, homePage.id), eq(taskStatusConfigs.slug, taskItems.status), eq(taskStatusConfigs.group, 'done'),
+  )));
+  const unconfigured = not(exists(homeStatuses().where(eq(taskLists.pageId, homePage.id))));
+  return sql<boolean>`(${configuredDone} or (${eq(taskItems.status, 'completed')} and ${unconfigured}))`;
+};
 
 type PlacementQuery = {
   readonly limit: number;
@@ -23,10 +35,7 @@ type PlacementQuery = {
 const placementBatchSize = 50;
 
 export async function readTaskPlacements(auth: AuthResult, listPageId: string, query: PlacementQuery) {
-  const homeDoneStatus = exists(db.select({ id: taskStatusConfigs.id })
-    .from(taskLists)
-    .innerJoin(taskStatusConfigs, eq(taskStatusConfigs.taskListId, taskLists.id))
-    .where(and(eq(taskLists.pageId, homePage.id), eq(taskStatusConfigs.slug, taskItems.status), eq(taskStatusConfigs.group, 'done'))));
+  const homeDoneStatus = doneInHome();
   const conditions = and(
     eq(taskPlacements.listPageId, listPageId),
     ne(homePage.id, listPageId),
@@ -128,7 +137,7 @@ export async function readTaskBlockers(auth: AuthResult, taskIds: readonly strin
     listPageId: homePage.id,
     driveId: pages.driveId,
     title: pages.title,
-    completedAt: taskItems.completedAt,
+    complete: doneInHome().mapWith(Boolean),
   }).from(taskDependencies)
     .innerJoin(dependentItem, eq(dependentItem.id, taskDependencies.taskId))
     .innerJoin(taskItems, eq(taskItems.id, taskDependencies.prerequisiteId))
@@ -159,7 +168,7 @@ export async function readTaskBlockers(auth: AuthResult, taskIds: readonly strin
       listPageId: entry.listPageId,
       driveId: entry.driveId,
       title: entry.title,
-      complete: entry.completedAt !== null,
+      complete: entry.complete,
     });
     blockers.set(entry.dependentId, children);
   }
