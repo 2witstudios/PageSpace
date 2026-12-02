@@ -104,6 +104,7 @@ export const MODEL_CONTEXT_WINDOWS = {
   'mistralai/devstral-small': 128000,
 
   // Z.ai GLM direct — GLM Coder Plan supported models only
+  'glm-5.4':     1000000, // 1M context, 128K max output (docs.z.ai/guides/llm/glm-5.4)
   'glm-5.3':     1000000,
   'glm-5.3-flash': 1310720,
   'glm-5.2':     1000000,

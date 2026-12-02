@@ -537,11 +537,14 @@ export const AI_PROVIDERS = {
     // Admin-only direct connection to the Z.ai Coder Plan endpoint
     // (api.z.ai/api/coding/paas/v4). Flat-rate subscription, so usage is logged but
     // NOT billed against the shared credit pool (see METERING_EXEMPT_PROVIDERS).
-    // Models the Coding Plan offers; bare `glm-*` ids (no vendor prefix). Z.ai routes
-    // requests for GLM-5.2/5.1 to GLM-5.3 and GLM-4.7 to GLM-5.3 Flash, so only the
-    // two current models are listed. Older ids stay in AI_PRICING/MODEL_CONTEXT_WINDOWS
-    // so historical usage rows still price.
+    // Models the Coding Plan offers; bare `glm-*` ids (no vendor prefix). The plan
+    // accepts only GLM-5.4, GLM-5.3 and GLM-5.3 Flash (docs.z.ai/devpack/faq); Z.ai
+    // routes GLM-5.2/5.1 to GLM-5.3 and GLM-4.7 to GLM-5.3 Flash. GLM-5.4 is
+    // Coding-Plan-only for now: there is no public Model API or OpenRouter listing yet,
+    // so it is deliberately absent from the `zai` (OpenRouter) provider above. Older
+    // ids stay in AI_PRICING/MODEL_CONTEXT_WINDOWS so historical usage rows still price.
     models: {
+      'glm-5.4':     'GLM-5.4',
       'glm-5.3':     'GLM-5.3',
       'glm-5.3-flash': 'GLM-5.3 Flash',
     },

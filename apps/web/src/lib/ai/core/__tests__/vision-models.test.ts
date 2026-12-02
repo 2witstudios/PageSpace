@@ -16,6 +16,7 @@ describe('hasVisionCapability', () => {
       'z-ai/glm-4.5v',        // text,image
       'z-ai/glm-5v-turbo',    // image,text,video
       'glm-5.3-flash',        // bare id used by the admin-only Z.ai provider
+      'glm-5.4',              // Coding Plan only; Z.ai lists Video/Image/Text/File input
     ];
     for (const model of visionGlm) {
       it(`labels ${model} as vision-capable`, () => {
