@@ -262,7 +262,7 @@ describe('resolveCallerSessionForWorker', () => {
 
     await resolveCallerSessionForWorker('conv-p', USER_1);
 
-    expect(mockEnsureDriveSessionForConversation).toHaveBeenCalledWith('conv-p', expect.anything(), 'home-drive', 'Imago', 'home');
+    expect(mockEnsureDriveSessionForConversation).toHaveBeenCalledWith('conv-p', expect.anything(), 'home-drive', 'Imago', 'home', { requireHome: true });
   });
 
   test('a PAGE conversation whose agent the caller cannot view refuses with not_permitted — RBAC is the gate, not binding state', async () => {
@@ -528,6 +528,7 @@ describe('createWorkerSession — placement', () => {
     });
 
     test("honors the target agent's own defaultEnvId when Sandbox is enabled (review — general-purpose self-review, PR #2513: this path fetched defaultEnvId/sandboxEnabled but never applied them)", async () => {
+      mockGetConversation.mockResolvedValue({ type: 'page', contextId: 'agent-1', userId: 'user-1', isActive: true });
       mockGetAiAgent.mockResolvedValue({ id: 'agent-1', driveId: 'drive-1', defaultEnvId: 'env-default', sandboxEnabled: true });
       mockCheckAccessForSubject.mockResolvedValue({ allowed: true });
       mockSpawnAutoSession.mockResolvedValue({ ok: true, session: { id: 'ses-fresh' } });
