@@ -1,0 +1,1 @@
+- **Subtler desktop scrollbars.** Scrollbars in the Windows desktop app now use rounded, theme-matched thumbs that become easier to see on hover and while dragging.
