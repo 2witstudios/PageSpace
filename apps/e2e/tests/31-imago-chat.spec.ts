@@ -11,7 +11,7 @@ import {
   signIn,
   type ImagoUser,
 } from '../fixtures/imago.fixture';
-import { mockCallCount, mockStreams, releaseStreams, resetMock, setStreamConfig } from '../support/http';
+import { mockStreams, releaseStreams, resetMock, setStreamConfig } from '../support/http';
 
 /**
  * # Chat in imago, end to end (IMG-6.6)
@@ -346,6 +346,10 @@ test('a live reply and draft stay in the same chat through Files, Tasks, Message
   const page = await signedIn(browser, baseURL, home);
   await page.setViewportSize({ width: 1440, height: 820 });
   await ready(page);
+  let turns = 0;
+  page.on('request', request => {
+    if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/ai/chat') turns++;
+  });
   await ask(page, Array.from({ length: 65 }, (_, index) => `Line ${index + 1} of the workspace continuity prompt.`).join('\n'));
   await expect(said(page, 'assistant')).toContainText('chunk-0');
 
@@ -451,9 +455,10 @@ test('a live reply and draft stay in the same chat through Files, Tasks, Message
   await stillLive();
   await expect.poll(async () => Math.abs(await scroller.evaluate(node => node.scrollTop) - 90)).toBeLessThan(3);
   await proof('full-width reply at the original reading position');
-  expect(await mockCallCount(request)).toBe(1);
+  expect(turns).toBe(1);
   expect(await releaseStreams(request)).toBe(1);
   await expect(said(page, 'assistant')).toContainText('chunk-1');
   await turnEnded(page);
   await expect(composer(page)).toHaveValue('A draft for after the reply');
+  await expect.poll(async () => Math.abs(await scroller.evaluate(node => node.scrollTop) - 90)).toBeLessThan(3);
 });
