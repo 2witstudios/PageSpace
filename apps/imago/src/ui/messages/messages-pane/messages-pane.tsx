@@ -3,7 +3,7 @@
 import type { ChannelThread, DirectThread } from '../message-model/message';
 import { withAccountType } from '../message-model/account-type';
 import { useAllChannels, useDirectThreads, useDriveChannels } from '../use-messages/use-messages';
-import { useAllDrives } from '../../frame/drives/use-section-scope';
+import { withAllDrives, withDmScope } from '../../frame/drives/section-scope';
 import { useDriveNames } from '../../frame/drives/use-drive-names';
 import { channelsByDrive, DIRECT_GROUP, driveGroup } from './message-groups';
 import {
@@ -27,22 +27,22 @@ export type MessagesPaneProps = {
 
 const segment = encodeURIComponent;
 
-const channelRow = (thread: ChannelThread, selectedPageId: string | null): MessageRowView => ({
+const channelRow = (thread: ChannelThread, selectedPageId: string | null, driveId: string | null): MessageRowView => ({
   id: thread.id,
   kind: 'channel',
   name: thread.name,
-  href: `/${segment(thread.driveId)}/messages/${segment(thread.id)}`,
+  href: withAllDrives(`/${segment(thread.driveId)}/messages/${segment(thread.id)}`, driveId === null),
   avatarUrl: null,
   unreadCount: thread.unreadCount,
   selected: thread.id === selectedPageId,
 });
 
-const directRow = (thread: DirectThread, selectedConversationId: string | null): MessageRowView => ({
+const directRow = (thread: DirectThread, selectedConversationId: string | null, driveId: string | null): MessageRowView => ({
   id: thread.id,
   kind: 'dm',
   // The other person's user row can be gone; the row still needs a name.
   name: thread.name || 'Unknown user',
-  href: `/dm/${segment(thread.id)}`,
+  href: withDmScope(`/dm/${segment(thread.id)}`, driveId),
   avatarUrl: thread.avatarUrl,
   ...withAccountType('accountType', thread.accountType),
   unreadCount: thread.unreadCount,
@@ -72,7 +72,7 @@ const groupOf = (
 /** One drive's channels, under a Channels label. */
 function useDriveGroups(driveId: string, selectedPageId: string | null, fold: Fold): readonly MessagesGroupView[] {
   const { channels, error, retry } = useDriveChannels(driveId);
-  const section = sectionOf(channels, error, retry, (thread) => channelRow(thread, selectedPageId));
+  const section = sectionOf(channels, error, retry, (thread) => channelRow(thread, selectedPageId, driveId));
   return [groupOf(driveGroup(driveId), 'Channels', section, channelNotes, fold)];
 }
 
@@ -92,7 +92,7 @@ function useAllDriveGroups(selectedPageId: string | null, fold: Fold): readonly 
     groupOf(
       driveGroup(drive.driveId),
       drive.name,
-      { status: 'ready', rows: drive.channels.map((thread) => channelRow(thread, selectedPageId)) },
+      { status: 'ready', rows: drive.channels.map((thread) => channelRow(thread, selectedPageId, null)) },
       channelNotes,
       fold,
     ),
@@ -101,14 +101,12 @@ function useAllDriveGroups(selectedPageId: string | null, fold: Fold): readonly 
 
 /**
  * The Messages section's list pane, the same on every Messages route: a
- * drive's channels (every drive's when the head's switch says All drives, as
- * it does by default on Home, and on the user-level /dm routes), then the
+ * drive's channels (every drive's when the head says All drives), then the
  * viewer's DMs. Opening a thread only marks its row; folding a group
  * holds across routes.
  */
 export function MessagesPane({ driveId, selectedPageId, selectedConversationId }: MessagesPaneProps) {
-  const allDrives = useAllDrives('messages', driveId) || driveId === null;
-  return allDrives ? (
+  return driveId === null ? (
     <AllDrivesPane selectedPageId={selectedPageId} selectedConversationId={selectedConversationId} />
   ) : (
     <DrivePane driveId={driveId} selectedPageId={selectedPageId} selectedConversationId={selectedConversationId} />
@@ -117,9 +115,9 @@ export function MessagesPane({ driveId, selectedPageId, selectedConversationId }
 
 type SelectionProps = Pick<MessagesPaneProps, 'selectedPageId' | 'selectedConversationId'>;
 
-function useDirectGroup(selectedConversationId: string | null, fold: Fold): MessagesGroupView {
+function useDirectGroup(selectedConversationId: string | null, fold: Fold, driveId: string | null): MessagesGroupView {
   const { threads, error, retry } = useDirectThreads();
-  const section = sectionOf(threads, error, retry, (thread) => directRow(thread, selectedConversationId));
+  const section = sectionOf(threads, error, retry, (thread) => directRow(thread, selectedConversationId, driveId));
   return groupOf(DIRECT_GROUP, 'Direct messages', section, directNotes, fold);
 }
 
@@ -127,7 +125,7 @@ function DrivePane({ driveId, selectedPageId, selectedConversationId }: Selectio
   const [collapsed, toggle] = useCollapsedGroups();
   const fold = { collapsed, toggle };
   const channels = useDriveGroups(driveId, selectedPageId, fold);
-  const direct = useDirectGroup(selectedConversationId, fold);
+  const direct = useDirectGroup(selectedConversationId, fold, driveId);
   return renderMessagesPane({ groups: [...channels, direct] });
 }
 
@@ -135,6 +133,6 @@ function AllDrivesPane({ selectedPageId, selectedConversationId }: SelectionProp
   const [collapsed, toggle] = useCollapsedGroups();
   const fold = { collapsed, toggle };
   const channels = useAllDriveGroups(selectedPageId, fold);
-  const direct = useDirectGroup(selectedConversationId, fold);
+  const direct = useDirectGroup(selectedConversationId, fold, null);
   return renderMessagesPane({ groups: [...channels, direct] });
 }

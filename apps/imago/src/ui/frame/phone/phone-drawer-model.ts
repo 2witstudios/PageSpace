@@ -1,5 +1,5 @@
 import type { IconName } from '../../components/icon/icon-names';
-import { activeRailItem, moreItems, railItems, secondaryItems, sectionCounts, settingsItem, unreadName } from '../rail/rail-items';
+import { activeRailItem, moreItems, railHref, railItems, secondaryItems, sectionCounts, settingsItem, unreadName } from '../rail/rail-items';
 import { stageFor, type Section, type Stage } from '../stage/stage';
 
 /** The drawer's section rows: the spine's sections, then Calendar and Console. */
@@ -41,7 +41,7 @@ export const drawerSectionFor = (stage: Stage): DrawerSection => {
  * The spine laid sideways: `railItems` then `secondaryItems`, as data, each with its count and
  * whether its list is the one shown.
  */
-export const drawerRows = (driveId: string | null, selected: DrawerSection, counts: DrawerCounts): readonly DrawerRow[] =>
+export const drawerRows = (driveId: string | null, selected: DrawerSection, counts: DrawerCounts, stage?: Stage): readonly DrawerRow[] =>
   [...railItems(driveId), ...secondaryItems(driveId)].flatMap((entry): DrawerRow[] => {
     if (!isDrawerSection(entry.id)) return [];
     const count = counts[entry.id] ?? 0;
@@ -50,7 +50,7 @@ export const drawerRows = (driveId: string | null, selected: DrawerSection, coun
         id: entry.id,
         icon: entry.icon,
         label: entry.label,
-        href: entry.href,
+        href: stage === undefined ? entry.href : railHref(entry.href, stage, entry.id),
         count,
         name: unreadName(entry.label, count),
         selected: entry.id === selected,
@@ -76,16 +76,16 @@ export const drawerTap = (row: DrawerRow): DrawerTap =>
  * landing route does, in the drawer's drive.
  */
 export const drawerStageFor = (stage: Stage, section: DrawerSection, driveId: string | null): Stage => {
-  // A driveless address (/p/<id>, /dm/<id>) lists the drawer's drive, keeping what it has open marked.
-  if (stage.section === section) return stage.driveId === null ? { ...stage, driveId } : stage;
+  if (stage.section === section) return stage;
   const landing = [...railItems(driveId), ...secondaryItems(driveId)].find((entry) => entry.id === section)?.href ?? null;
-  return landing === null ? { driveId, section, list: 'list', object: null } : stageFor(landing);
+  return landing === null ? { driveId, section, list: 'list', object: null } : stageFor(railHref(landing, stage, section) ?? landing);
 };
 
 /** Behind the footer's Drive settings: the settings, then the housekeeping tools the bar used to hide in More. */
 export type DrawerLink = { readonly id: string; readonly icon: IconName; readonly label: string; readonly href: string | null };
 
-export const drawerHousekeeping = (driveId: string | null): readonly DrawerLink[] => [settingsItem(driveId), ...moreItems(driveId)];
+export const drawerHousekeeping = (driveId: string | null, stage?: Stage): readonly DrawerLink[] =>
+  [settingsItem(driveId), ...moreItems(driveId)].map((item) => ({ ...item, href: stage === undefined ? item.href : railHref(item.href, stage, item.id) }));
 
 /**
  * Everything the drawer counts, for the dot on Open sidebar: its sections' counts and the

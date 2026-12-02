@@ -18,6 +18,7 @@ import { useUiState } from '@/ui/store/store';
 import type { UiState } from '@/ui/store/state';
 import { dispatch, transactions } from '@/ui/store/transactions';
 import { usePageTrail } from '@/ui/tasks/use-tasks/use-tasks';
+import { railDrive, railHref } from '../../frame/rail/rail-items';
 import { chatContextFor, type Stage } from '../../frame/stage/stage';
 import { AgentPicker } from '../agent-picker/agent-picker';
 import { OutOfCreditsAlert } from './out-of-credits';
@@ -121,6 +122,7 @@ export function ChatPane({ stage, driveName, homeDriveId, leading = null, traili
   } : chosenAgent;
   // The Messages ground: on /dm, the people you can message (IMC-4.5).
   const ground = groundFor(stage);
+  const consoleDriveId = railDrive(stage, homeDriveId);
   // A side chat with an agent beside a page, before its first message: the invitation and chips (IMC-3.11).
   const sideChatEmpty = chosenAgent !== null && stage.object?.kind === 'page' && conversationId === null && !resolving;
   const thread = view === 'history' ? <ImagoHistory agentId={agentId} activeId={conversationId} /> : <div ref={chatHost} className={chatHostClass}><RetainedChat home={stage.section === 'chat'} column={chatColumnClass(context.density)} agentId={agentId} name={agentName} conversationId={conversationId} resolving={resolving} placeholder={context.placeholder} ownsCreditsAlert aboveComposer={<>{sideChatEmpty ? <SideChatEmpty agentName={agentName} /> : null}<OutOfCreditsAlert conversationId={conversationId} /><ChipsRow conversationId={conversationId} agentId={agentId} driveId={stage.driveId ?? undefined} agentName={headerAgent?.title ?? agentName} /></>} /></div>;
@@ -141,7 +143,7 @@ export function ChatPane({ stage, driveName, homeDriveId, leading = null, traili
           if (next !== undefined) dispatch(transactions.selectAgent, next);
         }}
         model={<ImagoModel />}
-        allAgentsHref={stage.driveId === null ? null : `/${encodeURIComponent(stage.driveId)}/agents`}
+        allAgentsHref={railHref(consoleDriveId === null ? null : `/${encodeURIComponent(consoleDriveId)}/agents`, stage, 'agents')}
         onNewAgent={stage.driveId === null ? null : () => useUIStore.getState().openQuickCreate(null)}
       />
     ),

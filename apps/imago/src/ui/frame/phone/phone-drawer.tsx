@@ -111,10 +111,10 @@ function DrawerPanel({ stage, driveId, drive, list }: PhoneDrawerProps) {
   }, []);
 
   return renderPhoneDrawer({
-    rows: drawerRows(driveId, selected, counts.sections),
+    rows: drawerRows(driveId, selected, counts.sections, stage),
     onSelect: setPicked,
     onLand: close,
-    drive: drive === undefined ? null : {
+    drive: drive === undefined ? { name: 'All drives' } : {
       name: drive.name,
       avatarUrl: drive.avatarUrl,
       color: drive.color,
@@ -130,7 +130,7 @@ function DrawerPanel({ stage, driveId, drive, list }: PhoneDrawerProps) {
     list: list(selected),
     account: <AvatarMenu active={stage.section === 'account'} drawer />,
     notifications: { href: '/notifications', unread: counts.notifications, current: stage.section === 'notifications' },
-    housekeeping: drawerHousekeeping(driveId),
+    housekeeping: drawerHousekeeping(driveId, stage),
     settingsMenu: { open: settingsMenu.open, onToggle: settingsMenu.setOpen, ref: settingsMenu.ref },
     onDismiss: close,
     // Any link followed in the drawer closes it, the open page or screen included: tapping the

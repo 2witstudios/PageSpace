@@ -4,16 +4,17 @@ import { useEffect } from 'react';
 import { IMAGO_BASE_PATH } from '@/lib/auth/sign-in-url';
 import { useUIStore } from '@/retained/stores/useUIStore';
 import { dispatch, transactions } from '../../store/transactions';
+import { scopeDriveOf } from '../drives/section-scope';
 import { stageFor, type Stage } from '../stage/stage';
 import { createTabId, imagoPathOf, isNewTabClick, opensTab } from './tabs-model';
 
 /**
- * ⌘/Ctrl-click and middle-click on a link to a page in this drive open it as a tab beside the
+ * ⌘/Ctrl-click and middle-click on a link to an object in this browsing scope open it as a tab beside the
  * active one without leaving it, as classic's tab bar does, instead of a browser tab. Plain
  * clicks load into the active tab (useOpenTabs).
  */
 export function useNewTabClicks(stage: Stage): void {
-  const driveId = stage.driveId;
+  const scopeDriveId = scopeDriveOf(stage);
   useEffect(() => {
     const onClick = (event: MouseEvent) => {
       if (event.defaultPrevented || !isNewTabClick(event)) return;
@@ -21,7 +22,7 @@ export function useNewTabClicks(stage: Stage): void {
       if (!(anchor instanceof HTMLAnchorElement) || (anchor.target !== '' && anchor.target !== '_self') || anchor.hasAttribute('download')) return;
       const path = imagoPathOf(anchor.href, window.location.origin, IMAGO_BASE_PATH);
       if (path === null) return;
-      if (!opensTab(path) || stageFor(path).driveId !== driveId) return;
+      if (!opensTab(path) || scopeDriveOf(stageFor(path)) !== scopeDriveId) return;
       event.preventDefault();
       dispatch(transactions.openBackgroundTab, { path, id: createTabId() });
     };
@@ -31,7 +32,7 @@ export function useNewTabClicks(stage: Stage): void {
       document.removeEventListener('click', onClick, true);
       document.removeEventListener('auxclick', onClick, true);
     };
-  }, [driveId]);
+  }, [scopeDriveId]);
 }
 
 /**

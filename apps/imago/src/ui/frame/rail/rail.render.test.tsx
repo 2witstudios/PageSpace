@@ -50,7 +50,7 @@ describe('renderRail()', () => {
       given: 'the spine for a drive',
       should: 'list Search, Chat, Files, Messages (with its count), Tasks, Calendar and Agents, More, the bell and Drive settings',
       actual: names(markup()),
-      expected: ['Search', 'Home', 'Pages', 'Messages, 4 unread', 'Tasks', ...tools, 'More', 'Notifications', 'Drive settings'],
+      expected: ['Search', 'Chat', 'Pages', 'Messages, 4 unread', 'Tasks', ...tools, 'More', 'Notifications', 'Drive settings'],
     });
   });
 
@@ -62,7 +62,7 @@ describe('renderRail()', () => {
       given: 'nothing active',
       should: 'draw the four sections as 48px tiles and Search, the tools and Drive settings as small ones',
       actual: [
-        ['Home', 'Pages', 'Tasks'].map(classOf),
+        ['Chat', 'Pages', 'Tasks'].map(classOf),
         ['Calendar', 'Console', 'Drive settings'].map(classOf),
         classOf('Search'),
       ],

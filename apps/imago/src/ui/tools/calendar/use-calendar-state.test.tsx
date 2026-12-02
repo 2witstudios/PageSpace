@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, describe, test, vi } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { click, mount, unmountAll } from '../../test-support/dom';
 import { useCalendarState } from './use-calendar-state';
@@ -52,6 +52,20 @@ describe('useCalendarState() update', () => {
       actual: [nav.replace.mock.calls[0]?.[0], nav.push.mock.calls.length],
       expected: ['/d1/calendar/view?view=week&date=2026-10-21', 0],
     });
+  });
+
+  test('a date selection keeps All drives through opening and updating the calendar', () => {
+    nav.search = 'scope=all';
+    const pane = mount(<PickDate driveId="d1" />);
+    click(pane.querySelector('button')!);
+    expect(nav.push).toHaveBeenCalledWith('/d1/calendar/view?scope=all&date=2026-10-21', { scroll: false });
+    unmountAll();
+
+    nav.pathname = '/d1/calendar/view';
+    nav.search = 'scope=all&view=week';
+    const screen = mount(<PickDate />);
+    click(screen.querySelector('button')!);
+    expect(nav.replace).toHaveBeenCalledWith('/d1/calendar/view?scope=all&view=week&date=2026-10-21', { scroll: false });
   });
 
   test('from the pane over another section (the phone drawer)', () => {

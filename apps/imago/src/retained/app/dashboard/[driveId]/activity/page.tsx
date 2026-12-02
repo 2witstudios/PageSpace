@@ -1,16 +1,15 @@
 'use client';
 
+import { useParams } from 'next/navigation';
 import { Suspense } from 'react';
-import { useParams } from '@/retained-adapters/navigation';
 import { Skeleton } from '@/retained/components/ui/skeleton';
 import { DriveActivityTimeline } from '@/retained/components/activity/DriveActivityTimeline';
 import { useAllDrives } from '@/ui/frame/drives/use-section-scope';
 
 /** A drive's activity; with Activity switched to All drives, the viewer's own across every drive. */
 function DriveActivityContent() {
-  const params = useParams();
-  const driveId = params.driveId as string;
-  const allDrives = useAllDrives('activity', driveId);
+  const { driveId } = useParams<{ driveId: string }>();
+  const allDrives = useAllDrives(driveId);
   return <DriveActivityTimeline driveId={allDrives ? null : driveId} />;
 }
 

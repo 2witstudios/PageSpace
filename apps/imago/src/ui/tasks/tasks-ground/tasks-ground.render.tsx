@@ -1,3 +1,4 @@
+import { taskHref } from '../task-object/task-route';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { Checkbox } from '../../components/checkbox/checkbox';
@@ -42,6 +43,7 @@ export const emptyLabelFor = (status: StatusGroupFilter): string =>
   status === 'completed' ? 'No completed tasks in this view.' : status === 'active' ? 'No open tasks in this view.' : 'No tasks in this view.';
 
 export type TasksGroundRenderProps = {
+  readonly taskLink?: (row: GroundRow) => string;
   readonly heading: string;
   /** undefined while the count of lists is unknown. */
   readonly subtitle: string | undefined;
@@ -65,12 +67,11 @@ const initials = (name: string): string => {
   return letters === '' ? '?' : letters;
 };
 
-type RowContext = Pick<TasksGroundRenderProps, 'toggleComplete' | 'notice'>;
+type RowContext = Pick<TasksGroundRenderProps, 'toggleComplete' | 'notice' | 'taskLink'>;
 
 /** One row: its checkbox, the title and list, its status, priority, people and due date; a refusal under it. */
-function renderRow(row: GroundRow, { toggleComplete, notice }: RowContext): ReactNode {
-  // The task's own drive: on Home the ground holds every drive's tasks.
-  const href = `/${encodeURIComponent(row.driveId)}/tasks/${encodeURIComponent(row.pageId)}`;
+function renderRow(row: GroundRow, { toggleComplete, notice, taskLink }: RowContext): ReactNode {
+  const href = taskLink?.(row) ?? taskHref(row.driveId, row.pageId);
   const priorityLevel = row.priority === 'high' ? 3 : row.priority === 'medium' ? 2 : 1;
   return (
     <div key={row.id} className={rowWrapClass}>
@@ -119,6 +120,7 @@ function renderRow(row: GroundRow, { toggleComplete, notice }: RowContext): Reac
  */
 export function renderTasksGround({
   heading,
+  taskLink,
   subtitle,
   status,
   onStatus,
@@ -166,7 +168,7 @@ export function renderTasksGround({
                   {section.name}
                   <span className={sectionCountClass}>{section.rows.length}</span>
                 </h3>
-                {section.rows.map((row) => renderRow(row, { toggleComplete, notice }))}
+                {section.rows.map((row) => renderRow(row, { toggleComplete, notice, taskLink }))}
               </section>
             ))
         )}

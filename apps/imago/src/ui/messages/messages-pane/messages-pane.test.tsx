@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { afterEach, beforeEach, describe, test, vi } from 'vitest';
+import { afterEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { ImagoSWRProvider } from '@/api/swr-provider';
 import { RealtimeProvider } from '@/realtime/realtime-provider';
@@ -16,13 +16,11 @@ import { setUiState } from '../../store/store';
 import { createInitialState } from '../../store/state';
 import { COLLAPSED_GROUPS_KEY } from './message-groups';
 import { MessagesPane, type MessagesPaneProps } from './messages-pane';
-import { setSectionScope } from '@/ui/frame/drives/use-section-scope';
 
 afterEach(() => {
   unmountAll();
   setUiState(createInitialState());
   window.localStorage.clear();
-  setSectionScope('messages', 'drive');
 });
 
 const CHANNELS = `GET ${messagePaths.driveChannels('d1')}`;
@@ -111,7 +109,7 @@ describe('MessagesPane in a drive', () => {
             ],
             null,
           ],
-          ['Direct messages', [['Grace', '/dm/m1', null, null]], null],
+          ['Direct messages', [['Grace', '/dm/m1?scope=drive%3Ad1', null, null]], null],
         ],
         0,
       ],
@@ -169,8 +167,6 @@ describe('MessagesPane in a drive', () => {
 });
 
 describe('MessagesPane across every drive', () => {
-  // Home's default, set here because the stored choice outlives each test.
-  beforeEach(() => setSectionScope('messages', 'all'));
 
   const everyDrive = () =>
     inbox(() => [
@@ -180,10 +176,10 @@ describe('MessagesPane across every drive', () => {
       inboxChannel('c2', { name: 'general', driveId: 'd1' }),
     ]);
 
-  test('Home: one group per drive, named for it, then the DMs', async () => {
+  test('All drives: one group per drive, named for it, then the DMs', async () => {
     const { container, web } = show(
       { [ALL_CHANNELS]: everyDrive(), [CONVERSATIONS]: dms(() => [conversation('m1')]) },
-      { driveId: 'home', selectedPageId: 'c1' },
+      { driveId: null, selectedPageId: 'c1' },
     );
     await settle(() => {
       if (!container.querySelector('section[aria-label="Alpha"]')) throw new Error('drive names not loaded');
@@ -191,7 +187,7 @@ describe('MessagesPane across every drive', () => {
     await rowsLoaded(container, 4);
 
     assert({
-      given: 'the Home drive with a channel open',
+      given: 'All drives with a channel open',
       should: 'group every drive’s channels under the drive’s name in the drives’ order, then the DMs, with the open row current',
       actual: [sections(container), web.count(CHANNELS)],
       expected: [
@@ -199,12 +195,12 @@ describe('MessagesPane across every drive', () => {
           [
             'Alpha',
             [
-              ['launch', '/d1/messages/c1', null, 'page'],
-              ['general', '/d1/messages/c2', null, null],
+              ['launch', '/d1/messages/c1?scope=all', null, 'page'],
+              ['general', '/d1/messages/c2?scope=all', null, null],
             ],
             null,
           ],
-          ['Beta', [['other', '/d2/messages/c3', '1', null]], null],
+          ['Beta', [['other', '/d2/messages/c3?scope=all', '1', null]], null],
           ['Direct messages', [['Grace', '/dm/m1', null, null]], null],
         ],
         0,
@@ -212,7 +208,7 @@ describe('MessagesPane across every drive', () => {
     });
   });
 
-  test('a user-level DM route reads the same as Home', async () => {
+  test('a user-level DM route reads across drives', async () => {
     const { container } = show(
       { [ALL_CHANNELS]: everyDrive(), [CONVERSATIONS]: dms(() => [conversation('m1')]) },
       { driveId: null, selectedConversationId: 'm1' },
@@ -250,7 +246,7 @@ describe('MessagesPane across every drive', () => {
   test('a drive switched to All drives', async () => {
     const { container, web } = show(
       { [ALL_CHANNELS]: everyDrive(), [CONVERSATIONS]: dms(() => [conversation('m1')]) },
-      { selectedPageId: 'c1' },
+      { driveId: null, selectedPageId: 'c1' },
     );
     await settle(() => {
       if (!container.querySelector('section[aria-label="Alpha"]')) throw new Error('drive names not loaded');
@@ -259,14 +255,13 @@ describe('MessagesPane across every drive', () => {
 
     assert({
       given: 'a drive whose Messages switch says All drives, with a channel open',
-      should: 'group every drive’s channels as Home does, without loading the drive’s own channel list',
+      should: 'group every drive’s channels by ownership, without loading the drive’s own channel list',
       actual: [sections(container).map(([label]) => label), web.count(CHANNELS)],
       expected: [['Alpha', 'Beta', 'Direct messages'], 0],
     });
   });
 
   test('Home switched to its own drive', async () => {
-    setSectionScope('messages', 'drive');
     const { container, web } = show(
       {
         [`GET ${messagePaths.driveChannels('home')}`]: channels(() => [inboxChannel('h1', { name: 'notes', driveId: 'home' })]),
@@ -283,7 +278,7 @@ describe('MessagesPane across every drive', () => {
       expected: [
         [
           ['Channels', [['notes', '/home/messages/h1', null, null]], null],
-          ['Direct messages', [['Grace', '/dm/m1', null, null]], null],
+          ['Direct messages', [['Grace', '/dm/m1?scope=drive%3Ahome', null, null]], null],
         ],
         0,
       ],
@@ -312,7 +307,7 @@ describe('MessagesPane folds', () => {
         toggle?.getAttribute('aria-label'),
         window.localStorage.getItem(COLLAPSED_GROUPS_KEY),
       ],
-      expected: [['/dm/m1'], 'false', 'Channels, 2 unread', '["drive:d1"]'],
+      expected: [['/dm/m1?scope=drive%3Ad1'], 'false', 'Channels, 2 unread', '["drive:d1"]'],
     });
   });
 
@@ -360,7 +355,7 @@ describe('MessagesPane with an object open', () => {
             ],
             null,
           ],
-          ['Direct messages', [['Grace', '/dm/m1', '1', null]], null],
+          ['Direct messages', [['Grace', '/dm/m1?scope=drive%3Ad1', '1', null]], null],
         ],
         0,
       ],

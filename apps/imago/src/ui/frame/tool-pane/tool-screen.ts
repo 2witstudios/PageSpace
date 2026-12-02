@@ -2,6 +2,7 @@
 
 import { useCallback } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
+import { withAllDrives } from '../drives/section-scope';
 import { stageFor, toolViewSegment, type DriveTool } from '../stage/stage';
 
 /** The tools whose screen is an address of its own; the Console opens a session by its query instead (consoleStage). */
@@ -24,7 +25,7 @@ export type ToolScreen = {
   readonly open: (search: string) => void;
 };
 
-export function useToolScreen(driveId: string, tool: ScreenTool): ToolScreen {
+export function useToolScreen(driveId: string, tool: ScreenTool, allDrives = false): ToolScreen {
   const pathname = usePathname() ?? '/';
   const router = useRouter();
   // Only this tool's own screen in this drive: the pane can sit in the phone drawer over any page.
@@ -32,10 +33,10 @@ export function useToolScreen(driveId: string, tool: ScreenTool): ToolScreen {
   const onScreen = here.section === tool && here.driveId === driveId && here.object !== null;
   const open = useCallback(
     (search: string) => {
-      if (onScreen) router.replace(`${pathname}${search}`, { scroll: false });
-      else router.push(toolScreenHref(driveId, tool, search), { scroll: false });
+      if (onScreen) router.replace(withAllDrives(`${pathname}${search}`, allDrives), { scroll: false });
+      else router.push(withAllDrives(toolScreenHref(driveId, tool, search), allDrives), { scroll: false });
     },
-    [driveId, onScreen, pathname, router, tool],
+    [allDrives, driveId, onScreen, pathname, router, tool],
   );
   return { onScreen, open };
 }

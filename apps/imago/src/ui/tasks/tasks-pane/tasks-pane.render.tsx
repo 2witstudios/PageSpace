@@ -1,3 +1,4 @@
+import { taskHref } from '../task-object/task-route';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { Icon } from '../../components/icon/icon';
@@ -93,6 +94,7 @@ export type TaskGlanceRenderProps = {
   readonly more: number;
   /** Where See all goes: the view that holds every one of them. */
   readonly moreHref: string;
+  readonly taskLink?: (row: GroundRow) => string;
 };
 
 /**
@@ -100,7 +102,7 @@ export type TaskGlanceRenderProps = {
  * useful beside the chat before anything opens. Each row opens its task; nothing shows when
  * nothing is due.
  */
-export function renderTaskGlance({ rows, more, moreHref }: TaskGlanceRenderProps): ReactNode {
+export function renderTaskGlance({ rows, more, moreHref, taskLink }: TaskGlanceRenderProps): ReactNode {
   if (rows === undefined || rows.length === 0) return null;
   return (
     <section aria-label="Needs attention" className="flex flex-col gap-px pt-3">
@@ -109,7 +111,7 @@ export function renderTaskGlance({ rows, more, moreHref }: TaskGlanceRenderProps
         {rows.map((row) => (
           <li key={row.id}>
             <Link
-              href={`/${encodeURIComponent(row.driveId)}/tasks/${encodeURIComponent(row.pageId)}`}
+              href={taskLink?.(row) ?? taskHref(row.driveId, row.pageId)}
               prefetch
               className={taskGlanceRowClass}
             >

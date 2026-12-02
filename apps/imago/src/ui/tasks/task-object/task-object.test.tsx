@@ -16,7 +16,7 @@ import { TaskObject } from './task-object';
 const push = vi.hoisted(() => vi.fn());
 // The list's Statuses and Workflows are classic's dialogs, covered where they live.
 vi.mock('../task-list-view/task-list-tools', () => ({ TaskListTools: () => null }));
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push }) }));
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push }), useSearchParams: () => new URLSearchParams() }));
 
 // TaskObject's list branch is a dispatch boundary; the reused list's writes are covered by the live port suite.
 vi.mock('@/ui/files/page-view/page-view', () => ({ PageView: () => <><h2>Launch</h2><ul aria-label="Launch tasks" /></> }));

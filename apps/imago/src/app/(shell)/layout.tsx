@@ -22,7 +22,7 @@ export default async function ShellLayout({ children }: Readonly<{ children: Rea
   ]);
   const initialDrives: DriveSummary[] = drives.map(({ id, name, kind, avatarUrl, color, orgId }) => ({ id, name, kind, avatarUrl, color, orgId }));
   return (
-    <RetainedProvider><Shell homeDriveId={home?.id ?? null} initialDrives={initialDrives}>
+    <RetainedProvider homeDriveId={home?.id ?? null}><Shell homeDriveId={home?.id ?? null} initialDrives={initialDrives}>
       {children}
     </Shell></RetainedProvider>
   );

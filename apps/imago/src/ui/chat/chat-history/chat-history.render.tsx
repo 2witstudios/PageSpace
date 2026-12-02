@@ -21,6 +21,7 @@ export type ChatHistoryList =
     };
 
 export type ChatHistoryRenderProps = {
+  readonly scope?: ReactNode;
   readonly list: ChatHistoryList;
   /** The chat the pane shows; null while a new chat is open. */
   readonly activeId: string | null;
@@ -101,7 +102,7 @@ const renderRows = (props: ChatHistoryRenderProps): ReactNode => {
  * they were last active. A row switches the one chat beside every stage
  * rather than navigating, so it is a button and the open chat marks itself
  * current. Like every left pane it collapses with Close sidebar (SPEC v3.2); in the phone drawer,
- * where Home has no other list, it is "Recent chats" and the drawer closes instead.
+ * on the Chat row, it is "Recent chats" and the drawer closes instead.
  */
 export function renderChatHistory(props: ChatHistoryRenderProps): ReactNode {
   const drawer = props.drawer === true;
@@ -110,6 +111,7 @@ export function renderChatHistory(props: ChatHistoryRenderProps): ReactNode {
       {renderPaneHeader({
         title: drawer ? 'Recent chats' : 'Chats',
         drawer,
+        scope: props.scope,
         actions: (
           <>
             <button type="button" aria-label="New chat" className={paneControlClass} onClick={props.startNewChat}>

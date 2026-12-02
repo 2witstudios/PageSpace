@@ -136,7 +136,7 @@ describe('NewConversationPage (C-DM-New)', () => {
     const container = await show();
     click(optionFor(container, 'Priya Shah'));
     click(sendButton(container));
-    await settle(() => expect(push).toHaveBeenCalledWith('/dashboard/dms/conv-new'));
+    await settle(() => expect(push).toHaveBeenCalledWith('/dm/conv-new'));
 
     assert({
       given: 'Priya selected and sent',

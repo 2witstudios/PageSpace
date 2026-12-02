@@ -12,7 +12,7 @@ import { setUiState } from '../../store/store';
 import { treeRow } from '../file-model/fixtures';
 import { PageObject } from '../page-object/page-object';
 
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push: () => {} }) }));
+vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams(), useRouter: () => ({ push: () => {} }) }));
 
 const { FileObject } = await import('./file-object');
 

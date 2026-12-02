@@ -58,7 +58,7 @@ const show = (routes: Record<string, FakeRoute>, selectedPageId: string | null =
   const web = fakeWeb(routes);
   const container = mount(
     <ImagoSWRProvider client={web.client}>
-      <TasksPane driveId="d1" selectedPageId={selectedPageId} selectedViewId={selectedViewId} />
+      <TasksPane driveId="d1" sidebarDriveId="d1" selectedPageId={selectedPageId} selectedViewId={selectedViewId} />
     </ImagoSWRProvider>,
   );
   return { web, container };
@@ -72,7 +72,7 @@ describe('TasksPane', () => {
     });
     const container = mount(
       <ImagoSWRProvider client={web.client}>
-        <NewTaskListAction driveId="d1" />
+        <NewTaskListAction driveId="d1" sidebarDriveId="d1" />
       </ImagoSWRProvider>,
     );
     const button = container.querySelector<HTMLButtonElement>('button[aria-label="New list"]');

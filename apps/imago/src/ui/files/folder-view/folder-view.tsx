@@ -10,6 +10,8 @@ import { todayOf } from '../../time/time';
 import { fileHref, isCreatingIn, useCreateFile } from '../create-file/create-file';
 import { onlyListed, pathTo, withPendingCreates } from '../tree-view/tree-view';
 import { useFileTree } from '../use-file-tree/use-file-tree';
+import { withAllDrives } from '../../frame/drives/section-scope';
+import { useAllDrives } from '../../frame/drives/use-section-scope';
 import { browseHref } from '../files-browser/files-browser-model';
 import { renderFolderView } from './folder-view.render';
 
@@ -35,6 +37,7 @@ const systemNow = (): Date => new Date();
  */
 export function FolderView({ driveId, folderId, now = systemNow }: FolderViewProps): ReactNode {
   const router = useRouter();
+  const allDrives = useAllDrives(driveId);
   const tree = useFileTree(driveId);
   const pending = useUiState(selectPending);
   const createError = useUiState(selectCreateError);
@@ -45,7 +48,7 @@ export function FolderView({ driveId, folderId, now = systemNow }: FolderViewPro
     [nodes, listedIds, pending, driveId],
   );
 
-  const open = useCallback((href: string) => router.push(href), [router]);
+  const open = useCallback((href: string) => router.push(withAllDrives(href, allDrives)), [allDrives, router]);
   const create = useCreateFile({
     driveId,
     nodes: drawn?.nodes ?? [],
@@ -53,8 +56,8 @@ export function FolderView({ driveId, folderId, now = systemNow }: FolderViewPro
     revalidate: tree.retry,
     open,
   });
-  const hrefFor = useCallback((pageId: string) => fileHref(driveId, pageId), [driveId]);
-  const filesHref = `/${encodeURIComponent(driveId)}/files`;
+  const hrefFor = useCallback((pageId: string) => withAllDrives(fileHref(driveId, pageId), allDrives), [allDrives, driveId]);
+  const filesHref = withAllDrives(`/${encodeURIComponent(driveId)}/files`, allDrives);
 
   if (drawn === undefined) {
     return tree.error === undefined
@@ -70,7 +73,7 @@ export function FolderView({ driveId, folderId, now = systemNow }: FolderViewPro
   return renderFolderView({
     path,
     // The Browse files link opens this folder in the browser: its path of ids from the top of the drive.
-    filesHref: browseHref(driveId, path),
+    filesHref: withAllDrives(browseHref(driveId, path), allDrives),
     hrefFor,
     pendingIds: drawn.pendingIds,
     today: todayOf(now()),

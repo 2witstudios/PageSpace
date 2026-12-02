@@ -1,3 +1,5 @@
+import { ALL_DRIVES_SCOPE, hasScope, SCOPE_PARAM } from '../drives/section-scope';
+
 /**
  * The slot between the rail and the object. `list` is the wide stage-2 pane;
  * `tree` is the same pane narrowed beside an open object (myimago ADR 0029).
@@ -43,6 +45,8 @@ export const driveToolTitles: Readonly<Record<DriveTool, string>> = {
 export type Stage = {
   /** The drive the URL names; null on the user-level routes (/dm, /account). */
   readonly driveId: string | null;
+  /** Sidebar override. Null means All drives, independent of the object owner in driveId. */
+  readonly scopeDriveId?: string | null;
   readonly section: Section;
   readonly list: ListPane;
   readonly object: StageObject | null;
@@ -91,7 +95,7 @@ export const isConsole = (stage: Stage): boolean => stage.driveId !== null && st
  * beside Imago; with one open, its pane grid is the object and Imago docks beside it.
  */
 export const consoleStage = (stage: Stage, sessionOpen: boolean): Stage =>
-  isConsole(stage) && sessionOpen ? sectionStage(stage.driveId, stage.section, { kind: 'tool' }) : stage;
+  isConsole(stage) && sessionOpen ? { ...stage, list: 'tree', object: { kind: 'tool' } } : stage;
 
 /** First segments that name a route, never a drive. */
 const reserved: readonly string[] = ['dm', 'account', 'orgs', 'chat', 'settings', 'notifications', ...listSections];
@@ -169,6 +173,9 @@ const driveStage = (driveId: string, rest: readonly string[]): Stage => {
       ? sectionStage(driveId, 'tasks', { kind: 'taskView', viewId })
       : driveChat(driveId);
   }
+  if (section === 'files' && id === 'browse' && extra.every(isId)) {
+    return sectionStage(driveId, section, { kind: 'tool' });
+  }
   if (extra.length > 0) return driveChat(driveId);
   if (id === undefined) return sectionStage(driveId, section, null);
   return isId(id) ? sectionStage(driveId, section, { kind: 'page', pageId: id }) : driveChat(driveId);
@@ -180,9 +187,9 @@ const driveStage = (driveId: string, rest: readonly string[]): Stage => {
  *
  * `pathname` is basePath-relative, as Next's usePathname() returns it. A shape
  * no route claims falls back to its drive's chat, or to the root (which the
- * server sends on to the viewer's Home drive) when no drive is named.
+ * server redirects to All drives Chat) when no drive is named.
  */
-export const stageFor = (pathname: string): Stage => {
+const stageForPath = (pathname: string): Stage => {
   if (!pathname.startsWith('/')) return root;
   const [first, ...rest] = pathname.split('/').filter(Boolean);
   if (first === undefined) return root;
@@ -195,6 +202,19 @@ export const stageFor = (pathname: string): Stage => {
   }
   if (reserved.includes(first) || !isId(first)) return root;
   return driveStage(first, rest);
+};
+
+export const stageFor = (address: string): Stage => {
+  const [pathname, search] = address.split('#', 1)[0].split(/\?(.*)/s, 2);
+  const stage = stageForPath(pathname);
+  if (!hasScope(stage.section)) return stage;
+  const scope = new URLSearchParams(search).get(SCOPE_PARAM);
+  if (scope === ALL_DRIVES_SCOPE && stage.driveId !== null) return { ...stage, scopeDriveId: null };
+  if (stage.section === 'messages' && stage.driveId === null && scope?.startsWith('drive:')) {
+    const driveId = scope.slice('drive:'.length);
+    if (isId(driveId)) return { ...stage, scopeDriveId: driveId };
+  }
+  return stage;
 };
 
 /**
@@ -278,7 +298,7 @@ export const chatContextFor = (
   const { object } = stage;
   const tool = toolOf(stage);
   if (tool !== null) {
-    return { density, contextLabel: `${drive ?? 'Drive'} ${driveToolTitles[tool].toLowerCase()} in context`, placeholder: 'Ask anything…' };
+    return { density, contextLabel: `${stage.scopeDriveId === null ? 'All drives' : drive ?? 'Drive'} ${driveToolTitles[tool].toLowerCase()} in context`, placeholder: 'Ask anything…' };
   }
   if (stage.section === 'settings') {
     return { density, contextLabel: `${drive ?? 'Drive'} settings in context`, placeholder: 'Ask anything…' };
@@ -307,7 +327,7 @@ export const chatContextFor = (
   }
   return {
     density,
-    contextLabel: `${drive ?? 'This drive'} in context`,
+    contextLabel: `${stage.scopeDriveId === null || stage.driveId === null ? 'All drives' : drive ?? 'This drive'} in context`,
     placeholder: 'Ask anything…',
   };
 };

@@ -15,7 +15,7 @@ import { REVALIDATE_DELAY_MS } from '../use-file-tree/use-file-tree';
 
 // The router is Next's seam: opening a page is a push to its address.
 const router = vi.hoisted(() => ({ pushed: [] as string[] }));
-vi.mock('next/navigation', () => ({
+vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams(),
   useRouter: () => ({ push: (href: string) => router.pushed.push(href) }),
 }));
 

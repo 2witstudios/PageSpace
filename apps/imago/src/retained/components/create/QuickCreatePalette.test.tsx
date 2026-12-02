@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { afterEach, beforeEach, describe, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { mount, typeInto, unmountAll } from '@/ui/test-support/dom';
 import { useUIStore } from '@/retained/stores/useUIStore';
@@ -12,6 +12,11 @@ const spies = vi.hoisted(() => ({
   navigateToPage: vi.fn(),
 }));
 
+const navigation = vi.hoisted(() => ({ search: '' }));
+vi.mock('next/navigation', () => ({
+  usePathname: () => '/d1/files/open-file',
+  useSearchParams: () => new URLSearchParams(navigation.search),
+}));
 vi.mock('@/retained-adapters/navigation', () => ({
   useParams: () => ({ driveId: 'd1' }),
   usePathname: () => '/dashboard/d1/files',
@@ -41,6 +46,7 @@ beforeEach(() => {
   } as unknown as typeof ResizeObserver;
   // cmdk scrolls the selected row into view; jsdom does not implement it.
   Element.prototype.scrollIntoView ??= () => {};
+  navigation.search = '';
   spies.post.mockReset();
   spies.uploadFileToS3.mockReset();
   spies.navigateToPage.mockReset();
@@ -140,6 +146,17 @@ describe('QuickCreatePalette name step (IMC-9.9)', () => {
         false,
       ],
     });
+  });
+
+  test('creating from All drives uses the Home root even with a file open in another drive', async () => {
+    navigation.search = 'scope=all';
+    spies.post.mockResolvedValue({ id: 'new-page' });
+    mount(<QuickCreatePalette homeDriveId="home" />);
+    act(() => useUIStore.getState().openQuickCreate(null));
+    act(() => optionByName('Document')?.click());
+    await clickAsync(buttonByText('Create'));
+    expect(spies.post).toHaveBeenCalledWith('/api/pages', expect.objectContaining({ driveId: 'home', parentId: null }));
+    expect(spies.navigateToPage).toHaveBeenCalledWith('new-page', 'home');
   });
 
   test('Back returns from the name step to the type list', () => {

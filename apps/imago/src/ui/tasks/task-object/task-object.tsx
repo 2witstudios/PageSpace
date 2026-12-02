@@ -1,5 +1,8 @@
 'use client';
 
+import { withAllDrives } from '@/ui/frame/drives/section-scope';
+import { useAllDrives } from '@/ui/frame/drives/use-section-scope';
+
 import type { ReactNode } from 'react';
 import { edgeOf, renderErrorState } from '../../frame/edge-state/edge-state.render';
 import { TaskDetail, renderTaskNotFound } from '../task-detail/task-detail';
@@ -33,6 +36,7 @@ function LiveTree({ holder }: { readonly holder: TaskListSummary }): ReactNode {
  * page sits is only asked when it is not one of the drive's lists.
  */
 export function TaskObject({ driveId, pageId, live = true }: TaskObjectProps): ReactNode {
+  const allDrives = useAllDrives(driveId);
   const { lists, error: listsError, retry: retryLists } = useDriveTaskLists(driveId);
   const isList = lists?.some((entry) => entry.pageId === pageId) === true;
   const { trail, error: trailError, retry: retryTrail } = usePageTrail(lists === undefined || isList ? null : pageId);
@@ -60,7 +64,7 @@ export function TaskObject({ driveId, pageId, live = true }: TaskObjectProps): R
             driveId={driveId}
             holder={route.list}
             pageId={pageId}
-            hrefFor={(target) => taskHref(driveId, target)}
+            hrefFor={(target) => withAllDrives(taskHref(driveId, target), allDrives)}
           />
         </>
       );
