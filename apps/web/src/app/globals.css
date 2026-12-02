@@ -721,14 +721,18 @@ svg.lucide {
 }
 
 @layer utilities {
+  .middle-section-scroll {
+    --middle-section-scroll-thumb: transparent;
+  }
+
+  .middle-section-scroll:hover {
+    --middle-section-scroll-thumb: var(--accent);
+  }
+
   @supports not selector(::-webkit-scrollbar) {
     .middle-section-scroll {
       scrollbar-width: thin;
-      scrollbar-color: transparent transparent;
-    }
-
-    .middle-section-scroll:hover {
-      scrollbar-color: var(--accent) transparent;
+      scrollbar-color: var(--middle-section-scroll-thumb) transparent;
     }
 
     .scrollbar-thin {
@@ -748,16 +752,11 @@ svg.lucide {
   }
 
   .middle-section-scroll::-webkit-scrollbar-thumb {
-    background-color: transparent;
+    background-color: var(--middle-section-scroll-thumb);
     border-radius: 10px;
     border: 1px solid transparent;
     background-clip: content-box;
     transition: background-color 0.2s ease-in-out; /* Smooth transition */
-  }
-
-  /* Show scrollbar thumb on hover */
-  .middle-section-scroll:hover::-webkit-scrollbar-thumb {
-    background-color: var(--accent);
   }
 
   /* Make it a bit more solid when actively scrolling */
