@@ -65,34 +65,11 @@ import { toolActor } from './tool-actor';
 
 export const MAX_PATH_LENGTH = 1024;
 
-/**
- * The MANDATORY address on every code-execution tool (leaf C).
- *
- * Three properties, and each of them is the fix for a different way July's
- * removed `target` went wrong:
- *
- *  - **Mandatory.** `environmentId` is required, so omitting it is a schema
- *    error the model sees and can correct — never a silent fallback to the
- *    conversation's own sandbox. A tool that quietly picks a default when the
- *    address is missing is a tool that runs in the wrong place without saying
- *    so.
- *  - **Opaque.** It is an id copied from `list_environments`, not a name, a
- *    path or a branch. A model cannot invent a cuid2 that happens to exist, so
- *    a guess fails closed.
- *  - **Described.** The `.describe()` below is read by the model and says to
- *    copy rather than construct — July's post-mortem records that the prompt
- *    and the descriptions actively encouraged the bad value, so the wording is
- *    part of the mechanism.
- */
-/** Prefixed to every execution tool's description — the instruction the model must read BEFORE it fills the field. */
-const COPY_AN_ID =
-  'Requires environmentId: an id copied EXACTLY from the output of list_environments, never constructed, guessed or described. Call list_environments first if you do not have one. ';
+const ENVIRONMENT_ADDRESS =
+  "Omit environmentId to use this conversation's current machine. An explicit id must be copied EXACTLY from the output of list_environments, never constructed, guessed or described. ";
 
-const environmentIdField = environmentIdSchema.describe(
-  'REQUIRED. The id of the environment to run in, copied EXACTLY from the output of list_environments. ' +
-    'Never construct, guess, shorten or infer this value, and never pass a name, a path, a branch or a description — ' +
-    'an id that did not come from list_environments does not exist and the call will be refused. ' +
-    "This conversation's own sandbox has an id in that list like every other environment; there is no default.",
+const environmentIdField = environmentIdSchema.optional().describe(
+  "Omit to use this conversation's current machine. For an explicit target, copy the opaque id from list_environments.",
 );
 
 export const bashInputSchema = z
@@ -172,7 +149,7 @@ export type ListReachableEnvironments = (
 ) => Promise<readonly { id: string; label: string; substrate: 'sprite' | 'local'; driveId: string }[]>;
 
 /**
- * Resolve the mandatory `environmentId` into the server's own record of WHERE
+ * Resolve the effective `environmentId` into the server's own record of WHERE
  * this call goes, or refuse (leaf C).
  *
  * The refusal is ONE sentence for every reason — no such environment, not the
@@ -282,7 +259,7 @@ function gateDenial(
 export const LIST_ENVIRONMENTS_TOOL_NAME = 'list_environments';
 
 /**
- * The four ADDRESSED execution tools — the ones that take a mandatory
+ * The four addressed execution tools accept an optional
  * `environmentId`. Distinct from the core set below, which also holds the
  * discovery tool they get that id from: the system prompt's addressing bullet
  * must name these and only these, because the git/gh toolkit and the shell
@@ -338,13 +315,8 @@ export function createSandboxTools({ runDeps, resolveContext, gate, gateDiscover
     return { ok: true, ctx: actor.ctx, actor: actor.actor };
   };
 
-  // The addressed form: everything `open` does, and then the mandatory
-  // `environmentId` resolved into the server's own target. The context handed
-  // to a runner ALWAYS carries `ctx.environment`, so no runner can be reached
-  // without one — omission is a schema error above this line and a refusal
-  // below it, never a default.
   const openAt = async (
-    environmentId: string,
+    environmentId: string | undefined,
     options: unknown,
   ): Promise<
     | { ok: true; ctx: SandboxActorContext; actor: AccessActor }
@@ -352,7 +324,11 @@ export function createSandboxTools({ runDeps, resolveContext, gate, gateDiscover
   > => {
     const actor = await resolveActor(options);
     if (!actor.ok) return actor;
-    const resolved = await resolveEnvironment({ ctx: actor.ctx, actor: actor.actor, environmentId });
+    const resolved = await resolveEnvironment({
+      ctx: actor.ctx,
+      actor: actor.actor,
+      environmentId: environmentId ?? actor.ctx.conversationId,
+    });
     if (!resolved.ok) return { ok: false, error: { success: false, error: resolved.error } };
     // The gate runs on the TARGET's payer coordinates, not the conversation's.
     // A free-tier person's dashboard conversation acting in a Pro drive's
@@ -391,22 +367,26 @@ export function createSandboxTools({ runDeps, resolveContext, gate, gateDiscover
     list_environments: tool({
       description:
         'List the environments you can run in, and the id of each. ' +
-        'Call this BEFORE the first bash / writeFile / readFile / editFile call in a conversation, and again if an environment id is refused. ' +
-        'Every code-execution tool requires an environmentId, and the ONLY valid source for one is this list: copy an id from the output exactly. ' +
+        'Call this to choose an alternate machine, or again if an explicit environment id is refused. ' +
+        'Omit the id to use the conversation’s machine. For an alternate machine, copy an id from the output exactly. ' +
         'Never construct, guess, shorten or infer an environment id, and never reuse one from an earlier conversation — an id that did not come from this list does not exist and the call will be refused. ' +
         'Use the label, not the id, when you talk to the person about where something ran.',
       inputSchema: z.object({}).strict(),
       execute: async (_input, options): Promise<EnvironmentDirectory | { success: false; error: string; retryAfter?: number }> => {
         const opened = await openForDiscovery(options);
         if (!opened.ok) return opened.error;
-        const environments = await listEnvironments(opened.ctx, opened.actor);
+        const [own, environments] = await Promise.all([
+          resolveEnvironment({ ctx: opened.ctx, actor: opened.actor, environmentId: opened.ctx.conversationId }),
+          listEnvironments(opened.ctx, opened.actor),
+        ]);
         // The conversation's own sandbox is addressed by the conversation's own
         // id — the address the runtime already resolves a session through.
         return buildEnvironmentDirectory({
           conversation: { id: opened.ctx.conversationId, driveId: opened.ctx.driveId ?? null },
           // The session's own environment, so the own row says it runs THERE
           // (a local env: the person's computer) rather than in a cloud sandbox.
-          sessionEnvironment: opened.ctx.sessionEnvironment ?? null,
+          sessionEnvironment: own.ok ? opened.ctx.sessionEnvironment ?? null : null,
+          ownAvailable: own.ok,
           environments,
         });
       },
@@ -414,7 +394,7 @@ export function createSandboxTools({ runDeps, resolveContext, gate, gateDiscover
 
     bash: tool({
       description:
-        COPY_AN_ID +
+        ENVIRONMENT_ADDRESS +
         'Run a shell command in the named environment. Returns stdout, stderr, the exit code, and the environment it actually ran in. ' +
         "The filesystem is that environment's own and persists across turns.",
       inputSchema: bashInputSchema,
@@ -427,7 +407,7 @@ export function createSandboxTools({ runDeps, resolveContext, gate, gateDiscover
 
     writeFile: tool({
       description:
-        COPY_AN_ID +
+        ENVIRONMENT_ADDRESS +
         'Write a file inside the named environment. A relative path resolves from that environment\'s root and cannot escape it.',
       inputSchema: writeFileInputSchema,
       execute: async ({ environmentId, path, content }, options) => {
@@ -439,7 +419,7 @@ export function createSandboxTools({ runDeps, resolveContext, gate, gateDiscover
 
     readFile: tool({
       description:
-        COPY_AN_ID +
+        ENVIRONMENT_ADDRESS +
         `Read a file from the named environment. A relative path resolves from that environment's root and cannot escape it. ` +
         `Returns at most ${DEFAULT_READ_LINES} lines per call (override with limit); when a file is longer the result reports totalLines and a notice naming the offset that returns the next page, so page through rather than assuming the file ended. ` +
         `Very long individual lines are shown clipped and marked, so do not build an editFile anchor from a clipped line. ` +
@@ -454,7 +434,7 @@ export function createSandboxTools({ runDeps, resolveContext, gate, gateDiscover
 
     editFile: tool({
       description:
-        COPY_AN_ID +
+        ENVIRONMENT_ADDRESS +
         'Edit a file in the named environment by replacing oldString with newString. oldString must be unique in the file unless replaceAll is set. Prefer this over writeFile for targeted changes — it does not rewrite the whole file. A relative path resolves from that environment\'s root and cannot escape it.',
       inputSchema: editFileInputSchema,
       execute: async ({ environmentId, path, oldString, newString, replaceAll }, options) => {

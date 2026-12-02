@@ -40,6 +40,7 @@ export async function findOwnImagoHomeDriveId(userId: string, agentPageId: strin
     .innerJoin(pages, eq(pages.id, userBuiltinAgents.pageId))
     .where(and(
       eq(userBuiltinAgents.userId, userId),
+      eq(userBuiltinAgents.key, 'imago'),
       eq(userBuiltinAgents.pageId, agentPageId),
       eq(pages.isTrashed, false),
     ))

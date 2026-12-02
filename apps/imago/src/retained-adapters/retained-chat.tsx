@@ -5,6 +5,7 @@ import useSWR from 'swr';
 import type { FileUIPart } from 'ai';
 import { ChatMessagesArea } from '@/retained/components/ai/shared/chat/ChatMessagesArea';
 import { ChatInput } from '@/retained/components/ai/chat/input';
+import { useEffectiveAgentChatModel } from './useEffectiveAgentChatModel';
 import { hasVisionCapability } from '@/retained/lib/ai/core/vision-models';
 import { useChatAttachments } from './chat-attachments';
 import { useRetainedChatDraft } from './chat-draft';
@@ -93,6 +94,7 @@ function RetainedChatHost({ agentId, name, conversationId, resolving, placeholde
   const { permissions } = usePermissions(selectedAgentId);
   const client = useApiClient();
   const { data: page, error, mutate } = useSWR<AgentInfo>(selectedAgentId ? `/api/pages/${encodeURIComponent(selectedAgentId)}` : null);
+  const visionModel = useEffectiveAgentChatModel(selectedAgentId, page?.aiModel);
   const creating = useRef(false);
   const [creationError, setCreationError] = useState(false);
   const [preparing, setPreparing] = useState(false);
@@ -180,7 +182,7 @@ function RetainedChatHost({ agentId, name, conversationId, resolving, placeholde
       onChange={setInput} onSend={() => void prepareFirstSend()}
       disabled={preparing || permissions?.canEdit !== true}
       sendDisabled={firstSendPreviewResolved === false} isStreaming={false} onStop={() => undefined} hideModelSelector variant="sidebar" showMention
-      placeholder={placeholder ?? `Message ${name}...`} inputLabel={`Message ${name}`} hasVision={hasVisionCapability(page.aiModel || '')}
+      placeholder={placeholder ?? `Message ${name}...`} inputLabel={`Message ${name}`} hasVision={hasVisionCapability(visionModel)}
       attachments={attachments} onAddFiles={addFiles} onRemoveFile={removeFile} driveId={page.driveId} crossDrive commandDriveId={page.driveId} /></div>
   </div></RetainedSurface>;
   return <RetainedSurface><SessionChat agent={{ ...page, id: selectedAgentId ?? page.id, title: selection ? page.title : name, driveName: '' }} conversationId={shownId} sessionId={selection?.sessionId}

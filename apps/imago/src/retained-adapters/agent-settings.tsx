@@ -1,5 +1,7 @@
 'use client';
 
+import { AssistantPreferences } from '@/ui/settings/assistant-preferences/assistant-preferences';
+import Link from 'next/link';
 import { useRef, useState } from 'react';
 import PageAgentSettingsTab, { type PageAgentSettingsTabRef } from '@/retained/components/ai/page-agents/PageAgentSettingsTab';
 import type { AgentSettingsCategory } from '@/retained/components/ai/page-agents/AgentSettingsMenu';
@@ -19,12 +21,14 @@ export function AgentSettings({
   driveId,
   category,
   categoryTitle,
+  isAssistant = false,
   onOpenConversation,
 }: {
   readonly pageId: string;
   readonly driveId: string;
   readonly category: AgentSettingsCategory;
   readonly categoryTitle: string;
+  readonly isAssistant?: boolean;
   /** Scheduled → a wakeup's conversation opens in the agent's Chat tab. */
   readonly onOpenConversation?: (conversationId: string) => void;
 }) {
@@ -42,6 +46,33 @@ export function AgentSettings({
       <div className="h-full min-h-0 overflow-y-auto p-4">
         <AgentScheduledPanel pageId={pageId} onOpenConversation={onOpenConversation} />
       </div>
+    );
+  }
+
+  if (canEdit && isAssistant && category === 'behavior') {
+    return (
+      <div className="min-h-0 flex-1 overflow-y-auto p-4">
+        <AssistantPreferences />
+        <div className="mt-4 flex flex-wrap gap-4 text-sm">
+          <Link className="underline" href="/account/ai">Change the account chat model</Link>
+          <Link className="underline" href="/account/personalization">Manage personalization and memory</Link>
+        </div>
+      </div>
+    );
+  }
+
+  if (canEdit && isAssistant && category === 'tools') {
+    return (
+      <section className="space-y-3 p-4">
+        <h2 className="font-medium">Home sandbox</h2>
+        <p className="text-sm text-muted-foreground">New Imago and Classic Global Assistant sessions share your Home sandbox. Existing sessions keep their assigned machine. Both assistants can use other eligible environments when you ask.</p>
+        <div className="flex flex-wrap gap-4 text-sm">
+          <a className="underline" href={`/dashboard/${encodeURIComponent(driveId)}/settings/environments`}>Manage Home environments</a>
+          {/* Classic owns this URL, outside Imago's Next.js base path. */}
+          {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
+          <a className="underline" href="/settings/local-envs">Manage local machines and approvals</a>
+        </div>
+      </section>
     );
   }
 

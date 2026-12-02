@@ -26,6 +26,7 @@ import { TaskRenderer } from './TaskRenderer';
 import { GeneratedImageRenderer } from './GeneratedImageRenderer';
 import { TASK_TOOL_NAMES } from '../useAggregatedTasks';
 import { PageAgentConversationRenderer } from '@/retained/components/ai/page-agents';
+import { EnvApprovalCard } from '../env-approval/EnvApprovalCard';
 import { AskUserQuestionCard } from '../ask-user/AskUserQuestionCard';
 import { renderToolContent } from './registry';
 import { dispatchToolCall, resolveIntegrationToolLabel } from './tool-call-dispatch';
@@ -384,6 +385,8 @@ export const CompactToolCallRenderer: React.FC<CompactToolCallRendererProps> = m
       return <TaskRenderer part={dispatch.part} />;
     case 'agent':
       return <PageAgentConversationRenderer part={dispatch.part} />;
+    case 'env_approval':
+      return <EnvApprovalCard part={dispatch.part} />;
     case 'question':
       return <AskUserQuestionCard part={dispatch.part} />;
     case 'image':

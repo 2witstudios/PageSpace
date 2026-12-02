@@ -34,13 +34,13 @@ describe('the posture document', () => {
     expect(posture).toMatch(/context spans every\s+drive/);
   });
 
-  it('records the decision behind the mandatory opaque id, including the July evidence', () => {
-    expect(posture).toMatch(/### Why addressing is mandatory and opaque/);
+  it('records the decision behind the strict explicit id, including the July evidence', () => {
+    expect(posture).toMatch(/### Explicit addressing uses opaque ids/);
     // The evidence: an optional free-text target, invented by the model, removed two days later.
     expect(posture).toContain('cf576fbc1');
     expect(posture).toMatch(/removed\s+two\s*\n?\s*days later/);
     expect(posture).toMatch(/branch: "main"/);
-    expect(posture).toMatch(/\*\*omission is a validation error\*\*/);
+    expect(posture).toMatch(/omission uses the current persisted session machine, or Home/);
   });
 
   it('names session-level taint as the REMAINING GAP rather than leaving it implied', () => {
@@ -96,11 +96,13 @@ describe('the posture document', () => {
   it('adds to the layers table, the residual register and the flag-on checklist', () => {
     expect(posture).toMatch(/\| Visibility to the global assistant — a LOCAL-machine opt-in \|/);
     expect(posture).toMatch(/\| A CLOUD env reaches by `canRunCode` PARITY \|/);
-    expect(posture).toMatch(/\| Mandatory, opaque environment id on every code-execution tool \|/);
+    expect(posture).toMatch(/\| Optional, opaque explicit environment id \|/);
     expect(posture).toMatch(/\| The result says where it ran \|/);
     expect(posture).toMatch(/\| R-17 \| \*\*A REAL id for the WRONG environment/);
     expect(posture).toMatch(/11\. The global assistant's reach is off by default and unguessable/);
-    expect(posture).toMatch(/12\. Omission and invention both fail/);
+    expect(posture).toMatch(/12\. Omitted ids use the current machine and explicit ids fail closed/);
+    expect(posture).toMatch(/turning off machine visibility refuses the next assistant operation and any pending Allow/);
+    expect(posture).toMatch(/verify the owner’s passkey against the frozen operation and selected scope/);
   });
 });
 
@@ -131,12 +133,11 @@ describe('the customer page does not read better than the internal document', ()
 });
 
 describe('the settings copy', () => {
-  it('says what turning it on actually permits, then its exact limit — the register the CLI README uses', () => {
+  it('states which assistants can use the machine, how to revoke access and which policy applies', () => {
     expect(settingsCopy).toMatch(/Off by default/);
-    expect(settingsCopy).toMatch(/see this machine and name it when it runs/);
-    // The limit, in the same breath.
-    expect(settingsCopy).toMatch(/It does not widen who may drive the machine/);
-    expect(settingsCopy).toMatch(/still waits for your click/);
+    expect(settingsCopy).toMatch(/lets Imago and the Classic Global Assistant use this machine with your access/);
+    expect(settingsCopy).toMatch(/Turning it off also applies to existing assistant sessions bound here/);
+    expect(settingsCopy).toMatch(/Commands and sensitive writes still follow the machine’s approval policy/);
   });
 });
 

@@ -83,6 +83,10 @@ const DENIAL_STATUS: Record<SandboxToolDenialReason, number> = {
   provision_failed: 503,
   local_not_connected: 503,
   checkpoint_unsupported: 503,
+  connection_before_start: 503,
+  execution_uncertain: 502,
+  execution_timeout: 504,
+  output_limit: 422,
   execution_failed: 500,
   error: 500,
 };

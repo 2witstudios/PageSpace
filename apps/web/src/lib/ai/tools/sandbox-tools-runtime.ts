@@ -26,7 +26,8 @@ import { db } from '@pagespace/db/db';
 import { drives, pages } from '@pagespace/db/schema/core';
 import { users } from '@pagespace/db/schema/auth';
 import { defaultBuildEnv, localRefusalToToolDenial, type SandboxRunDeps } from '@pagespace/lib/services/sandbox/tool-runners';
-import { canRunCode, isCodeExecutionEnabled } from '@pagespace/lib/services/sandbox/can-run-code';
+import { environmentMatchesWorkspaceDrive, resolveAssistantWorkspaceAccess } from '@/lib/drive-envs/assistant-environment-policy';
+import { isCodeExecutionEnabled } from '@pagespace/lib/services/sandbox/can-run-code';
 import {
   screenToolOutput,
   heuristicInjectionClassifier,
@@ -54,8 +55,7 @@ import { loggers } from '@pagespace/lib/logging/logger-config';
 import { toPersonalSubscriptionTier } from '@pagespace/lib/billing/subscription-tiers';
 import { computeTierForDrive } from '@pagespace/lib/billing/sandbox-eligibility';
 import { createSandboxTools, type ListReachableEnvironments, type ResolveEnvironmentTarget, type ResolveSandboxContext, type SandboxGate } from './sandbox-tools';
-import { conversationMayReachPersistentEnvironments, decideEnvReach, ENV_UNREACHABLE_MESSAGE } from '@pagespace/lib/env-bridge/decide-env-reach';
-import { anyReachableEnvironmentPayerAllows } from '@/lib/ai/core/reachable-environment-payers';
+import { conversationMayReachPersistentEnvironments, ENV_UNREACHABLE_MESSAGE } from '@pagespace/lib/env-bridge/decide-env-reach';
 import { OWN_SANDBOX_LABEL, sessionEnvironmentLabel, type SessionEnvironment } from '@pagespace/lib/services/sandbox/environment-directory';
 import type { SandboxEnvironmentTarget } from '@pagespace/lib/services/sandbox/tool-runners';
 import {
@@ -68,8 +68,9 @@ import {
   type AgentSessionRecord,
   type EnsureGlobalSandboxSessionFailureReason,
 } from '@/lib/agent-workspaces/agent-workspaces-runtime';
-import { conversationRepository } from '@/lib/repositories/conversation-repository';
-import { findOwnImagoHomeDriveId } from '@/lib/ai/core/imago-agent-context';
+import { toolActor } from './tool-actor';
+import { resolveUserAssistantIdentity } from '@/lib/ai/core/user-assistant-identity';
+import { imagoExcludedDriveIds } from '@pagespace/lib/agents/imago-reach';
 import type { ToolExecutionContext } from '../core/types';
 import { notifyShellAgentActivity } from '@/lib/websocket/socket-utils';
 import { isOrgLapsedForDrive } from '@pagespace/lib/organizations/status';
@@ -121,6 +122,18 @@ function getSandboxClient(): Promise<ExecSandboxClient> {
   return sandboxClientPromise;
 }
 
+function environmentSessionDenial(failure: Extract<Awaited<ReturnType<typeof ensureEnvironmentSession>>, { ok: false }>) {
+  const refusal = failure.refusal;
+  if (refusal && !refusal.ok && refusal.reason === 'env_bind_refused') {
+    const deny = localRefusalToToolDenial(refusal.refusal);
+    return { deny: deny ?? 'provision_failed', cause: deny ? undefined : refusal.refusal } as const;
+  }
+  return {
+    deny: failure.reason === 'session_limit_reached' ? 'session_limit_reached' : 'provision_failed',
+    cause: failure.reason,
+  } as const;
+}
+
 type ResolveOrProvisionResult =
   | { ok: true; session: AgentSessionRecord }
   /**
@@ -166,34 +179,14 @@ async function resolveOrProvisionSession(
   const existing = await findSessionForConversation(conversationId);
   if (existing) return { ok: true, session: existing };
 
-  // The default Global Assistant conversation is always minted session-less
-  // (`resolveOrCreateConversation`) and nothing else ever claims it into
-  // one — unlike page agents, which still require an explicit "New session"
-  // spawn. Give it the same workspace that spawn would, automatically, the
-  // first time it actually needs a sandbox — a REAL session (visible,
-  // shareable with sibling panes exactly like any other), not a second
-  // sandbox-only mechanism.
-  const conversation = await conversationRepository.getConversation(conversationId);
-  if (conversation?.type === 'global') {
-    const ensured = await ensureGlobalSandboxSession(conversationId, actor);
-    if (ensured.ok) return { ok: true, session: ensured.session };
-    return { ok: false, attempted: true, reason: ensured.reason };
-  }
-
-  // The owner's own Imago conversation replaces the Global Assistant's
-  // (IMG-10.10), so it gets the same automatic workspace — in the Home drive
-  // the agent lives in, which the owner pays for. Anyone else's Imago
-  // conversation, and every other page conversation, keeps the explicit
-  // "New session" spawn.
-  if (conversation?.type === 'page' && conversation.contextId && conversation.userId === actor.userId) {
-    const homeDriveId = await findOwnImagoHomeDriveId(actor.userId, conversation.contextId);
-    if (homeDriveId) {
-      // In the owner's Home env, like the Global Assistant it replaces: one
-      // machine for every Imago conversation, not a Sprite each.
-      const ensured = await ensureDriveSessionForConversation(conversationId, actor, homeDriveId, 'Imago', 'home');
-      if (ensured.ok) return { ok: true, session: ensured.session };
-      return { ok: false, attempted: true, reason: ensured.reason };
-    }
+  const assistant = await resolveUserAssistantIdentity(actor, conversationId);
+  if (assistant) {
+    const ensured = assistant.kind === 'classic'
+      ? await ensureGlobalSandboxSession(conversationId, actor)
+      : await ensureDriveSessionForConversation(conversationId, actor, assistant.homeDriveId, 'Imago', 'home', { requireHome: true });
+    return ensured.ok
+      ? { ok: true, session: ensured.session }
+      : { ok: false, attempted: true, reason: ensured.reason };
   }
   return { ok: false, attempted: false };
 }
@@ -218,17 +211,21 @@ export function buildRealSandboxRunDeps({
   actor,
   resolveSession = resolveOrProvisionSession,
 }: BuildRealSandboxRunDepsOptions): SandboxRunDeps {
+  const sessions = new Map<string, Promise<ResolveOrProvisionResult>>();
+  const ownSession = (conversationId: string) => {
+    const existing = sessions.get(conversationId);
+    if (existing) return existing;
+    const resolving = resolveSession(conversationId, actor);
+    sessions.set(conversationId, resolving);
+    return resolving;
+  };
+
   return {
     isEnabled: isCodeExecutionEnabled,
     // The session-anchored acquisition: resolve the conversation's SESSION row,
     // then ensure its Sprite — both through the shared agent-sessions runtime,
     // never a local copy (the CAS only serializes provisioners that all run it).
     acquireSandbox: async (input) => {
-      // Omission is never a default, at any layer. The schema makes a missing
-      // `environmentId` a validation error the model sees, and this makes a
-      // missing TARGET a refusal rather than a quiet fall-back to the
-      // conversation's own sandbox — the exact shape July's `target` got wrong
-      // in the other direction.
       const target = input.environment;
       if (!target) return { ok: false, reason: 'provision_failed', cause: 'missing_environment' };
       if (target.kind === 'environment') {
@@ -242,19 +239,13 @@ export function buildRealSandboxRunDeps({
         if (input.userId !== actor.userId) return { ok: false, reason: 'no_drive_access' };
         const ensured = await ensureEnvironmentSession({ actor, envId: target.id, driveId: target.substrate === 'local' ? null : target.driveId });
         if (!ensured.ok) {
-          // A refused BIND keeps its own typed word all the way to the agent —
-          // "your computer is not connected" and "the machine owner's bind
-          // policy denies you" are different problems with different owners.
-          // This path adds no refusal vocabulary of its own.
-          const refusal = ensured.refusal;
-          if (refusal && !refusal.ok && refusal.reason === 'env_bind_refused') {
-            const denial = localRefusalToToolDenial(refusal.refusal);
-            if (denial) return { ok: false, reason: denial };
-            return { ok: false, reason: 'provision_failed', cause: refusal.refusal };
-          }
-          return { ok: false, reason: 'provision_failed', cause: ensured.reason };
+          const { deny, cause } = environmentSessionDenial(ensured);
+          return { ok: false, reason: deny, cause };
         }
         const row = ensured.session;
+        if (input.conversationKind === 'global' && !(await resolveAssistantWorkspaceAccess(actor, row, input)).ok) {
+          return { ok: false, reason: 'no_drive_access' };
+        }
         const nowMs = Date.now();
         const guardrail = checkSessionRuntimeGuardrail({ workspaceId: row.id, now: nowMs });
         if (!guardrail.allowed) return { ok: false, reason: guardrail.reason };
@@ -310,12 +301,15 @@ export function buildRealSandboxRunDeps({
       // behavior "fixed" back out by a future reader trusting the comment).
       // The run's user must be the actor its gate authorized; anything else refuses.
       if (input.userId !== actor.userId) return { ok: false, reason: 'no_drive_access' };
-      const resolved = await resolveSession(conversationId, actor);
+      const resolved = await ownSession(conversationId);
       if (!resolved.ok) {
         if (!resolved.attempted) return { ok: false, reason: 'no_session' };
         return { ok: false, reason: 'provision_failed', cause: resolved.reason };
       }
       const row = resolved.session;
+      if (input.conversationKind === 'global' && !(await resolveAssistantWorkspaceAccess(actor, row, input)).ok) {
+        return { ok: false, reason: 'no_drive_access' };
+      }
 
       // The per-sandbox continuous-runtime backstop, keyed by the SESSION id —
       // one budget per workspace, however many threads work in it.
@@ -389,7 +383,7 @@ export function buildRealSandboxRunDeps({
         userId: principal.userId,
         sessionId: principal.workspaceId,
         conversationId: principal.conversationId,
-      });
+      }, principal.assistant ? actor : undefined);
       const handle = await host.attach({ sandboxId });
       return handle === null ? null : adaptSandboxHandleToExecutableSandbox(handle);
     },
@@ -490,18 +484,21 @@ export function buildRealSandboxRunDeps({
       if (target?.kind === 'environment') {
         if (ctx.userId !== actor.userId) return null;
         const ensured = await ensureEnvironmentSession({ actor, envId: target.id, driveId: target.substrate === 'local' ? null : target.driveId });
-        if (!ensured.ok) {
-          return {
-            deny: ensured.reason === 'session_limit_reached' ? 'session_limit_reached' : 'provision_failed',
-            cause: ensured.reason,
-          };
+        if (!ensured.ok) return environmentSessionDenial(ensured);
+        if (ctx.conversationKind === 'global' && !(await resolveAssistantWorkspaceAccess(actor, ensured.session, ctx)).ok) {
+          return { deny: 'no_drive_access' };
         }
         return { workspaceId: ensured.session.id, driveId: target.driveId, ownerId: ensured.session.ownerId };
       }
       if (!ctx.conversationId || ctx.userId !== actor.userId) return null;
-      const resolved = await resolveSession(ctx.conversationId, actor);
+      const resolved = await ownSession(ctx.conversationId);
       if (resolved.ok) {
         const row = resolved.session;
+        if (ctx.conversationKind === 'global') {
+          const access = await resolveAssistantWorkspaceAccess(actor, row, ctx);
+          if (!access.ok) return { deny: 'no_drive_access' };
+          return { workspaceId: row.id, driveId: access.driveId, ownerId: row.ownerId };
+        }
         return { workspaceId: row.id, driveId: row.driveId, ownerId: row.ownerId };
       }
       if (!resolved.attempted) return null;
@@ -545,8 +542,7 @@ function stampTurnId(context: ToolExecutionContext | undefined): string | undefi
 export interface ResolveSandboxActorContextDeps {
   findDrive: (driveId: string) => Promise<{ ownerId: string; orgId: string | null } | undefined>;
   findPageDriveId: (pageId: string) => Promise<string | undefined>;
-  /** The Home drive of `userId`'s own Imago agent `pageId`, else null (IMG-10.10). */
-  findOwnImagoHomeDriveId: (userId: string, pageId: string) => Promise<string | null>;
+  resolveAssistant: typeof resolveUserAssistantIdentity;
   findUser: (userId: string) => Promise<{ subscriptionTier: string | null } | undefined>;
   getActorInfo: (userId: string) => Promise<{ actorEmail: string; actorDisplayName?: string }>;
   /** The conversation's bound session (null = unbound) — the payer source for GLOBAL conversations. */
@@ -572,7 +568,7 @@ const defaultResolveDeps: ResolveSandboxActorContextDeps = {
     });
     return row?.driveId ?? undefined;
   },
-  findOwnImagoHomeDriveId,
+  resolveAssistant: resolveUserAssistantIdentity,
   findUser: (userId) =>
     db.query.users.findFirst({ where: eq(users.id, userId), columns: { subscriptionTier: true } }),
   getActorInfo,
@@ -605,7 +601,8 @@ export function createResolveSandboxActorContext(
     if (!conversationId) return { error: 'Code execution requires a conversation.' };
 
     const turnId = stampTurnId(context);
-    const chatSourceType = context?.chatSource?.type;
+    const assistant = await deps.resolveAssistant(toolActor(context), conversationId);
+    const chatSourceType = context.chatSource?.type;
 
     // Which drive/owner the sandbox will ACTUALLY charge and authorize
     // against: the conversation's BOUND SESSION first, for EVERY chat source
@@ -645,7 +642,7 @@ export function createResolveSandboxActorContext(
       // the agent's Home drive (`resolveOrProvisionSession`), whatever drive
       // the user is looking at — so that is the payer, never the location.
       const agentPageId = context?.chatSource?.agentPageId;
-      const imagoHomeDriveId = agentPageId ? await deps.findOwnImagoHomeDriveId(userId, agentPageId) : null;
+      const imagoHomeDriveId = assistant?.kind === 'imago' ? assistant.homeDriveId : null;
       if (imagoHomeDriveId) {
         driveId = imagoHomeDriveId;
         sessionOwnerId = userId;
@@ -682,10 +679,8 @@ export function createResolveSandboxActorContext(
     const base = {
       userId,
       conversationId,
-      // Fail CLOSED: only an explicit `'global'` chat source is the dashboard
-      // assistant. A page agent, and any surface that did not say what it is,
-      // reads as `'page'` and cannot reach a persistent environment.
-      conversationKind: chatSourceType === 'global' ? ('global' as const) : ('page' as const),
+      conversationKind: assistant ? ('global' as const) : ('page' as const),
+      ...(session?.envId ? { boundEnvironmentId: session.envId } : {}),
       requestOrigin: context?.requestOrigin,
       agentPageId: context?.chatSource?.agentPageId ?? context?.parentAgentId,
       actorEmail: actorInfo.actorEmail,
@@ -744,6 +739,7 @@ export const productionListReachableEnvironments: ListReachableEnvironments = as
   // The promise is about the GLOBAL assistant specifically — the column, the
   // settings toggle and the changelog all say so. A page agent gets its own
   // sandbox and nothing else, and never learns that an environment exists.
+  if (ctx.userId !== actor.userId) return [];
   if (!conversationMayReachPersistentEnvironments(ctx.conversationKind ?? 'page')) return [];
   // `LOCAL_ENVS_ENABLED` is applied PER SUBSTRATE inside the listing, not as a
   // short-circuit here: it gates personal hardware, never a drive's own cloud
@@ -752,29 +748,6 @@ export const productionListReachableEnvironments: ListReachableEnvironments = as
   return listGlobalAssistantEnvironments(actor, { requestOrigin: ctx.requestOrigin, agentPageId: ctx.agentPageId });
 };
 
-/**
- * Resolve the mandatory `environmentId` into the server's own target (leaf C).
- *
- * Two addresses, one namespace, and neither is guessable:
- *
- *  - the CONVERSATION's own id addresses its own sandbox — the address this
- *    runtime already resolves a session through (contract.ts invariant 1) —
- *    which is why the conversation's default sandbox is named exactly like any
- *    other environment and has no implicit path of its own;
- *  - any other id must be a `drive_envs.id` the caller may reach, decided by
- *    the pure `decideEnvReach`: it exists, they OWN it, and its owner has made
- *    it visible to the global assistant. All three refusals surface the SAME
- *    sentence, so an id that does not exist and one the caller may not see are
- *    indistinguishable from outside.
- *
- * Visibility is re-read HERE, on every call, rather than remembered from a
- * bind: switching it off refuses the next call instead of honouring an earlier
- * reach.
- *
- * The `label` on the returned target comes from the ROW, never from the model's
- * input, so leaf E's "every result names where it ran" cannot be steered by
- * what the model said.
- */
 /**
  * The conversation's OWN sandbox as a resolved target (leaf C).
  *
@@ -794,141 +767,55 @@ function ownSandboxLabel(ctx: { sessionEnvironment?: SessionEnvironment }): stri
 }
 
 export const productionResolveEnvironmentTarget: ResolveEnvironmentTarget = async ({ ctx, actor, environmentId }) => {
-  if (environmentId === ctx.conversationId) {
-    // The conversation's own sandbox keeps the conversation's own payer — the
-    // coordinates `resolveSandboxActorContext` already resolved. Identity, not
-    // a second resolution that could disagree with the first.
+  if (actor.userId !== ctx.userId) return { ok: false, error: ENV_UNREACHABLE_MESSAGE };
+  const assistant = conversationMayReachPersistentEnvironments(ctx.conversationKind ?? 'page');
+  const own = environmentId === ctx.conversationId;
+  if (!own && !assistant) return { ok: false, error: ENV_UNREACHABLE_MESSAGE };
+
+  if (own && (!assistant || !ctx.boundEnvironmentId)) {
+    if (assistant && ctx.driveId && (await imagoExcludedDriveIds(actor.userId, [ctx.driveId])).has(ctx.driveId)) {
+      return { ok: false, error: ENV_UNREACHABLE_MESSAGE };
+    }
     return {
       ok: true,
-      target: { id: environmentId, kind: 'conversation', label: ownSandboxLabel(ctx), driveId: ctx.driveId ?? null },
-      // Its own coordinates, unchanged — including the drive it authorizes
-      // against, which for the conversation's own sandbox is the drive it is in.
+      target: ownSandboxTarget(ctx),
       payer: { driveId: ctx.driveId, ownerId: ctx.ownerId ?? ctx.userId, tenantId: ctx.tenantId, tier: ctx.tier, gateDriveId: ctx.driveId },
     };
   }
-  // A page conversation is refused BEFORE the lookup — `decideEnvReach` owns the
-  // rule, and this is it applied early so a page turn cannot probe for an id's
-  // existence through timing or through a read it was never entitled to make.
-  const kind = ctx.conversationKind ?? 'page';
-  if (!conversationMayReachPersistentEnvironments(kind)) return { ok: false, error: ENV_UNREACHABLE_MESSAGE };
 
-  const { getDriveEnvStore } = await import('@/lib/drive-envs/drive-envs-runtime');
-  const store = await getDriveEnvStore();
-  const env = await store.findById(environmentId);
-
-  // `LOCAL_ENVS_ENABLED` gates LOCAL MACHINES ONLY — the cloud opt-in for
-  // exposing personal hardware (invariant 11), which has nothing to say about a
-  // drive's own cloud sandbox. This used to short-circuit BEFORE the lookup and
-  // refuse everything, which made every cloud env unreachable on every
-  // deployment, since the flag is off on all of them.
-  //
-  // The refusal is still the one message, so a caller learns nothing from it
-  // about whether the id exists or which substrate it is.
-  if (env !== null && env.substrate === 'local') {
-    const { isLocalEnvsEnabled } = await import('@pagespace/lib/services/drive-envs/local-envs-enabled');
-    if (!isLocalEnvsEnabled()) return { ok: false, error: ENV_UNREACHABLE_MESSAGE };
-  }
-  // A local env's owner lives on the sibling; a Sprite env has none, and does
-  // not need one — its authority is the drive permission below.
-  const sibling = env === null || env.substrate !== 'local' ? null : await store.findLocalByEnvId(environmentId);
-
-  // The CLOUD authority, computed here because this is where the database is,
-  // and handed to the pure decision as a fact. `canRunCode` verbatim — same
-  // kill switch, same payer tier (the ENV's drive owner), same drive access and
-  // `canEdit`. Asked only for a Sprite env, and asked on EVERY call: losing
-  // edit access, or the kill switch going off, refuses the next call even with
-  // a session already held.
-  const mayRunCodeInEnvDrive =
-    env !== null && env.substrate === 'sprite'
-      ? (await canRunCode({ actor, driveId: env.driveId, requestOrigin: ctx.requestOrigin, agentPageId: ctx.agentPageId })).ok
-      : false;
-
-  const verdict = decideEnvReach({
-    actorId: ctx.userId,
-    conversationKind: kind,
-    mayRunCodeInEnvDrive,
-    env: env === null ? null : { substrate: env.substrate, visibleToGlobalAssistant: env.visibleToGlobalAssistant, ownerId: sibling?.ownerId ?? null },
-  });
-  if (!verdict.ok) return { ok: false, error: ENV_UNREACHABLE_MESSAGE };
-
-  // The PAYER is the ENVIRONMENT's drive owner, with no fallback — the same
-  // rule `resolveDriveEnvPayer` applies to provisioning, so the gate, the
-  // credit check and the provision cannot disagree about who is paying. A
-  // vanished drive fails the call closed rather than charging the caller for a
-  // machine the drive was going to pay for.
-  const { resolveDriveEnvPayer } = await import('@/lib/drive-envs/drive-envs-runtime');
-  const payer = await resolveDriveEnvPayer(env!.driveId);
-  if (!payer) return { ok: false, error: ENV_UNREACHABLE_MESSAGE };
+  const { resolveAssistantEnvironment } = await import('@/lib/drive-envs/assistant-environment-policy');
+  const env = await resolveAssistantEnvironment(actor, own ? ctx.boundEnvironmentId! : environmentId, ctx);
+  if (!env || (own && !environmentMatchesWorkspaceDrive(env, ctx.driveId))) return { ok: false, error: ENV_UNREACHABLE_MESSAGE };
   return {
     ok: true,
-    target: { id: env!.id, kind: 'environment', label: sibling?.label ?? env!.name, driveId: env!.driveId, substrate: env!.substrate },
+    target: { id: environmentId, kind: own ? 'conversation' : 'environment', label: env.label, driveId: env.driveId, substrate: env.substrate },
     payer: {
-      driveId: env!.driveId,
-      ownerId: payer.payerId,
-      tenantId: payer.payerId,
-      tier: payer.tier,
-      // A LOCAL env authorizes on machine OWNERSHIP (already decided above,
-      // and re-decided by `decideBind` at bind), so the drive-role leg does
-      // not apply — otherwise the owner who left the drive is refused on every
-      // call, on their own computer. A CLOUD env is the opposite: the drive IS
-      // its authority, and `canRunCode` has just been asked about that exact
-      // drive, so the gate asks the same question again at the call boundary.
-      gateDriveId: env!.substrate === 'local' ? undefined : env!.driveId,
+      driveId: env.driveId,
+      ownerId: env.payer.payerId,
+      tenantId: env.payer.payerId,
+      tier: env.payer.tier,
+      gateDriveId: env.substrate === 'local' ? undefined : env.driveId,
     },
   };
 };
 
-/**
- * The DISCOVERY gate: may this actor run ANYWHERE they can reach?
- *
- * The conversation's own coordinates first — the common case, and the cheapest.
- * If those refuse for any reason OTHER than the kill switch, the honest second
- * question is whether one of the environments they can reach would authorize
- * them, because that is the environment `openAt` will gate against when they
- * actually run. A free-tier person who owns a visible machine in a Pro-owned
- * drive is eligible there — `canRunCode`'s tier leg keys on the PAYER, and its
- * own docblock says so — and refusing them the ID of the only place they can
- * run made discovery the one surface that contradicted the rule (Codex P1,
- * #2616).
- *
- * The KILL SWITCH is never second-guessed: a disabled deployment refuses
- * discovery outright, and no environment can make it eligible.
- */
+/** Discovery uses the same eligibility rules as an operation. */
 export const productionSandboxDiscoveryGate: SandboxGate = async (ctx, actor) => {
-  const direct = await productionSandboxGate(ctx, actor);
+  const own = await productionResolveEnvironmentTarget({ ctx, actor, environmentId: ctx.conversationId });
+  const direct = own.ok
+    ? await productionSandboxGate({ ...ctx, ...own.payer, driveId: own.payer.gateDriveId }, actor)
+    : { ok: false as const, reason: 'no_drive_access' as const, error: ENV_UNREACHABLE_MESSAGE };
   if (direct.ok || direct.reason === 'kill_switch_off') return direct;
-
-  // The ITERATION — which payers get asked, once per DISTINCT drive, failing
-  // closed — is shared with the pipeline eligibility strip
-  // (`sandbox-tool-eligibility.ts`) so the two cannot drift: fixing one without
-  // the other changes nothing, because that strip removes the tool before this
-  // gate can allow it. Only the AUTHORIZER below is local to this call site.
-  const allowed = await anyReachableEnvironmentPayerAllows({
-    actor,
-    // The SAME shape `openAt` will gate the run with: the environment's payer,
-    // and NO drive — a local env authorizes on machine ownership, which the
-    // discovery listing has already established for every row it returned.
-    authorize: async (payer) =>
-      (
-        await gateSandboxToolCall({
-          actor,
-          ownerId: payer.payerId,
-          tenantId: payer.payerId,
-          requestOrigin: ctx.requestOrigin,
-          agentPageId: ctx.agentPageId,
-          tier: payer.tier,
-        })
-      ).ok,
-  });
-  return allowed ? { ok: true } : direct;
+  const environments = await productionListReachableEnvironments(ctx, actor);
+  return environments.length > 0 ? { ok: true } : direct;
 };
 
 /** The shared call-time gate binding — kill-switch, canRunCode, quota preflight. */
-export const productionSandboxGate: SandboxGate = (ctx, actor) =>
-  // The resolved sandbox context and the driving actor must name the same person; anything else refuses.
-  actor.userId !== ctx.userId
-    ? Promise.resolve({ ok: false, reason: 'error', error: 'Code execution could not be authorized.' })
-    : gateSandboxToolCall({
+export const productionSandboxGate: SandboxGate = async (ctx, actor) => {
+  if (actor.userId !== ctx.userId) {
+    return { ok: false, reason: 'error', error: 'Code execution could not be authorized.' };
+  }
+  const decision = await gateSandboxToolCall({
     actor,
     driveId: ctx.driveId,
     ownerId: ctx.ownerId,
@@ -937,6 +824,13 @@ export const productionSandboxGate: SandboxGate = (ctx, actor) =>
     agentPageId: ctx.agentPageId,
     tier: ctx.tier,
   });
+  if (!decision.ok) {
+    loggers.ai.warn('Sandbox access denied', {
+      reason: decision.reason, conversationId: ctx.conversationId, turnId: ctx.turnId, environmentId: ctx.environment?.id,
+    });
+  }
+  return decision;
+};
 
 /**
  * Production sandbox tools, fully wired. Registered behind the default-OFF

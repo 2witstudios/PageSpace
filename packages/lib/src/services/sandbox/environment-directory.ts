@@ -95,7 +95,7 @@ export interface EnvironmentDirectory {
 
 /** The sentence every directory ends with. The anti-invention instruction, in one place. */
 export const COPY_THE_ID_NOTICE =
-  'Pass one of these ids verbatim as environmentId on bash, writeFile, readFile and editFile. Copy it exactly from this list — never construct, shorten or guess an id, and never reuse an id from an earlier conversation.';
+  'Omit environmentId for the conversation’s machine, or pass an explicit id on bash, writeFile, readFile and editFile. Copy it exactly from this list — never construct, shorten or guess an id, and never reuse an id from an earlier conversation.';
 
 /**
  * What the caller is told when nothing but their own sandbox is reachable.
@@ -148,6 +148,7 @@ export const SESSION_ON_LOCAL_MACHINE_NOTICE =
 
 export interface EnvironmentDirectoryInput {
   /** This conversation's own sandbox — always present, always first. */
+  readonly ownAvailable?: boolean;
   readonly conversation: { readonly id: string; readonly driveId: string | null };
   /** The environment the conversation's session is bound to, if any — it is what the own row runs on. */
   readonly sessionEnvironment?: SessionEnvironment | null;
@@ -186,5 +187,11 @@ export function buildEnvironmentDirectory(input: EnvironmentDirectoryInput): Env
     }));
   const emptyNotice = bound?.substrate === 'local' ? SESSION_ON_LOCAL_MACHINE_NOTICE : NO_VISIBLE_ENVIRONMENTS_NOTICE;
   const notice = named.length === 0 ? `${emptyNotice} ${COPY_THE_ID_NOTICE}` : COPY_THE_ID_NOTICE;
+  if (input.ownAvailable === false) {
+    return {
+      environments: named,
+      notice: 'The machine bound to this conversation is unavailable. Its binding remains in place. Use an explicit listed id for an alternate environment.',
+    };
+  }
   return { environments: [own, ...named], notice };
 }

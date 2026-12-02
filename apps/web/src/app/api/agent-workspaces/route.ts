@@ -30,6 +30,7 @@
  * `CODE_EXECUTION` further down the call chain, not at this listing level.
  */
 
+import { findOwnImagoHomeDriveId } from '@/lib/ai/core/imago-agent-context';
 import { NextResponse } from 'next/server';
 import {
   authenticateRequestWithOptions,
@@ -416,6 +417,7 @@ export async function POST(request: Request) {
   // only ever set on the `wantsClaim` path.
   let claimTitle: string | null = null;
   let claimIsGlobal = false;
+  let imagoHomeDriveId: string | null = null;
 
   if (wantsClaim) {
     // conversationId is non-null here (validated above); TS can't see that
@@ -487,15 +489,17 @@ export async function POST(request: Request) {
       // configured default as a freshly minted one (review — chatgpt-codex-
       // connector, PR #2513: this branch resolves the same kind of agent but
       // previously never applied the fallback at all).
-      envId = applyAgentDefaultEnv(envId, envIdWasProvided, agent);
-      const sandboxless = await refuseLocalEnvForSandboxlessAgent(envId, agent);
-      if (sandboxless) return sandboxless;
+      imagoHomeDriveId = await findOwnImagoHomeDriveId(actor.userId, row.contextId);
+      if (imagoHomeDriveId === null) {
+        envId = applyAgentDefaultEnv(envId, envIdWasProvided, agent);
+        const sandboxless = await refuseLocalEnvForSandboxlessAgent(envId, agent);
+        if (sandboxless) return sandboxless;
+      }
     } else if (row.type === 'global') {
       claimIsGlobal = true;
-      // driveId stays whatever the caller (the surface's own drive context)
-      // sent — the same three-shape ambiguity the ordinary mint path already
-      // documents: a global thread may legitimately open in a drive-scoped
-      // or a global session, and only the caller knows which.
+      // History supplies the viewed drive even for an unbound Classic thread.
+      // Only an explicit environment selection makes it a placement choice.
+      if (!envIdWasProvided) driveId = null;
     } else {
       // 'client' (API-managed) rows have no in-app viewer and can't be
       // claimed — same policy `resolveNavigationTarget` already applies.
@@ -522,9 +526,12 @@ export async function POST(request: Request) {
     const denied = await denyIfCannotViewAgent(request, auth, agentPageId);
     if (denied) return denied;
     agentTitle = agent.title;
-    envId = applyAgentDefaultEnv(envId, envIdWasProvided, agent);
-    const sandboxless = await refuseLocalEnvForSandboxlessAgent(envId, agent);
-    if (sandboxless) return sandboxless;
+    imagoHomeDriveId = await findOwnImagoHomeDriveId(actor.userId, agentPageId);
+    if (imagoHomeDriveId === null) {
+      envId = applyAgentDefaultEnv(envId, envIdWasProvided, agent);
+      const sandboxless = await refuseLocalEnvForSandboxlessAgent(envId, agent);
+      if (sandboxless) return sandboxless;
+    }
   }
 
   // Advisory fast-path only (review #2261/2): count-then-branch here is
@@ -560,6 +567,13 @@ export async function POST(request: Request) {
     );
   }
 
+  if (imagoHomeDriveId !== null && envId !== null) {
+    const { resolveAssistantEnvironment } = await import('@/lib/drive-envs/assistant-environment-policy');
+    if (!(await resolveAssistantEnvironment(actor, envId))) {
+      return NextResponse.json({ error: 'That environment is unavailable to this assistant' }, { status: 403 });
+    }
+  }
+
   // A label, never an address — but still bounded: it is stored, listed and
   // rendered everywhere the session appears. Blank/omitted does not stay
   // null: it is derived from the spawn target and made unique among the
@@ -588,12 +602,13 @@ export async function POST(request: Request) {
     name = nextUniqueSessionName(baseLabel, existingNames);
   }
 
-  // Home is the default for a caller that named no env (and got no agent
-  // default above) in a driveless or own-Home-drive spawn — see `spawnAutoSession`.
-  const defaultsToHome =
-    !envIdWasProvided && envId === null && (driveId === null || (await isOwnHomeDrive(auth.userId, driveId)));
+  const defaultsToHome = !envIdWasProvided && envId === null &&
+    (imagoHomeDriveId !== null || driveId === null || (await isOwnHomeDrive(auth.userId, driveId)));
+  // Explicit environment selections and shell-first workspaces keep their placement.
+  const requireHome = defaultsToHome && !wantsShellFirst &&
+    (imagoHomeDriveId !== null || claimIsGlobal || (agentPageId === null && !wantsClaim));
   const spawned = defaultsToHome
-    ? await spawnAutoSession({ actor, driveId, env: 'home', name })
+    ? await spawnAutoSession({ actor, driveId: imagoHomeDriveId ?? driveId, env: 'home', name, ...(requireHome && { requireHome }) })
     : await spawnSession({ actor, driveId, envId, name });
   if (!spawned.ok) {
     if (spawned.reason === 'session_limit_reached') {
@@ -630,7 +645,7 @@ export async function POST(request: Request) {
       );
     }
     loggers.api.error('Agent session spawn failed', undefined, { driveId, detail: spawned.detail });
-    return NextResponse.json({ error: 'Could not start a session', reason: spawned.reason }, { status: 502 });
+    return NextResponse.json({ error: requireHome ? 'Could not start a session in Home' : 'Could not start a session', reason: spawned.reason }, { status: 502 });
   }
 
   if (wantsShellFirst) {

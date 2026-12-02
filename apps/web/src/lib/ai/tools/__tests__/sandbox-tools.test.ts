@@ -469,7 +469,7 @@ describe('list_environments — the ONLY place an environment id comes from (lea
   });
 });
 
-describe('the MANDATORY, OPAQUE environmentId (leaf C)', () => {
+describe('optional opaque environment addressing', () => {
   const tools = () =>
     createSandboxTools({ gateDiscovery: okGate, resolveEnvironment: ownSandbox, listEnvironments: noEnvironments, runDeps: () => fakeRunDeps(), resolveContext: okResolve, gate: okGate });
   const schemas = () => {
@@ -482,11 +482,12 @@ describe('the MANDATORY, OPAQUE environmentId (leaf C)', () => {
     ] as const;
   };
 
-  it('given a call with NO environment id, should fail schema validation on every one of the four tools — never fall back to the conversation\'s own sandbox', () => {
+  it('accepts omission for all four operations and resolves it to the conversation address', async () => {
     for (const [name, toolDef, args] of schemas()) {
       const schema = toolDef.inputSchema as { safeParse: (v: unknown) => { success: boolean } };
-      expect(schema.safeParse(args).success, `${name} accepted a call with no environmentId`).toBe(false);
+      expect(schema.safeParse(args).success, name).toBe(true);
       expect(schema.safeParse({ ...args, environmentId: CONVERSATION_ID }).success, name).toBe(true);
+      expect(await exec(toolDef, args, {}), name).toMatchObject({ environment: { id: CONVERSATION_ID } });
     }
   });
 

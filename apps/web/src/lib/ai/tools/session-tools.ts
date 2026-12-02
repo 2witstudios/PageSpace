@@ -499,7 +499,8 @@ export interface SessionToolsDeps {
    */
   findOwnWorkspace: (
     conversationId: string,
-  ) => Promise<{ workspaceId: string; driveId: string | null; name: string } | null>;
+    actor: AccessActor,
+  ) => Promise<{ workspaceId: string; driveId: string | null; name: string; assistantConversationId?: string } | null>;
   /**
    * THE session-access decision (`checkSessionAccess` — owner or drive
    * member), applied to a workspace the caller reached by resolving their own
@@ -512,6 +513,7 @@ export interface SessionToolsDeps {
    * forever, while every HTTP route 404s her. Without this check the tool
    * surface stayed open after the HTTP surface closed.
    */
+  authorizeAssistantWorkspace?: (actor: AccessActor, callerConversationId: string, workspaceId: string, requireCompute?: boolean) => Promise<boolean>;
   checkWorkspaceAccess: (actor: AccessActor, workspaceId: string) => Promise<{ allowed: boolean }>;
   /**
    * [D-6] for a workspace bound to a LOCAL environment: its shells run on one
@@ -582,6 +584,7 @@ export interface SessionToolsDeps {
    */
   listOwnWorkspaces: (input: {
     actor: AccessActor;
+    callerConversationId?: string;
     excludeWorkspaceId?: string;
   }) => Promise<OwnWorkspaceSummary[]>;
   /**
@@ -595,6 +598,7 @@ export interface SessionToolsDeps {
    */
   listSharedWorkspaces: (input: {
     actor: AccessActor;
+    callerConversationId?: string;
     excludeWorkspaceId?: string;
   }) => Promise<SharedWorkspaceSummary[]>;
   /** One worker conversation's identity slice, or null. */
@@ -1204,6 +1208,10 @@ export function createSessionTools(deps: SessionToolsDeps): {
     if (!(await withinCredentialScope(context, row.workspaceDriveId))) {
       return { ok: false, error: notYourSession(conversationId) };
     }
+    if (context?.conversationId && row.workspaceId &&
+      !(await deps.authorizeAssistantWorkspace?.(actor, context.conversationId, row.workspaceId) ?? true)) {
+      return { ok: false, error: notYourSession(conversationId) };
+    }
     if (row.ownerId !== actor.userId) {
       // A worker with no workspace has nothing to derive drive reach FROM, so a
       // non-owner cannot reach it however the drive is configured.
@@ -1269,7 +1277,7 @@ export function createSessionTools(deps: SessionToolsDeps): {
     if (!actor) return { ok: false, error: NEEDS_AUTH };
     const conversationId = context?.conversationId;
     if (!conversationId) return { ok: false, error: NEEDS_CONVERSATION };
-    const workspace = await deps.findOwnWorkspace(conversationId);
+    const workspace = await deps.findOwnWorkspace(conversationId, actor);
     if (!workspace) return { ok: false, error: NO_GRID };
     // The CREDENTIAL's ceiling, alongside the user's membership below — a
     // binding can point at a workspace in a drive the calling token may not
@@ -1357,6 +1365,7 @@ export function createSessionTools(deps: SessionToolsDeps): {
     | {
         ok: true;
         actor: AccessActor;
+        assistantConversationId?: string;
         shell: NonNullable<Awaited<ReturnType<SessionToolsDeps['findShell']>>>;
       }
     | { ok: false; error: { success: false; error: string } }
@@ -1369,7 +1378,7 @@ export function createSessionTools(deps: SessionToolsDeps): {
     // conversation id — two namespaces, so resolve the caller's workspace and
     // compare inside one of them (review H2: comparing across them refused
     // every real shell, ever).
-    const workspace = await deps.findOwnWorkspace(conversationId);
+    const workspace = await deps.findOwnWorkspace(conversationId, actor);
     if (!workspace) return { ok: false, error: notYourShell(shellId) };
     // The CREDENTIAL's ceiling first: a shell is live PTY access to a sandbox,
     // and a binding can point at a workspace in a drive this token may not
@@ -1383,6 +1392,9 @@ export function createSessionTools(deps: SessionToolsDeps): {
     if (!access.allowed) return { ok: false, error: notYourShell(shellId) };
     // A shell on someone's own computer is theirs alone, whatever the drive lets members do.
     if (!(await deps.gateLocalShell(actor, workspace.workspaceId)).allowed) return { ok: false, error: LOCAL_SHELL_OWNER_ONLY(shellId) };
+    if (!(await deps.authorizeAssistantWorkspace?.(actor, conversationId, workspace.workspaceId, true) ?? true)) {
+      return { ok: false, error: notYourShell(shellId) };
+    }
     const shell = await deps.findShell(shellId);
     // Shells target ONLY the caller's own workspace's sandbox — a shell of
     // any other workspace is unaddressable from here, and reads the same as
@@ -1390,7 +1402,7 @@ export function createSessionTools(deps: SessionToolsDeps): {
     if (!shell || shell.workspaceId !== workspace.workspaceId) {
       return { ok: false, error: notYourShell(shellId) };
     }
-    return { ok: true, actor, shell };
+    return { ok: true, actor, shell, assistantConversationId: workspace.assistantConversationId };
   };
 
   return {
@@ -1404,7 +1416,7 @@ export function createSessionTools(deps: SessionToolsDeps): {
         if (!actor) return NEEDS_AUTH;
         const conversationId = context?.conversationId;
 
-        const boundWorkspace = conversationId ? await deps.findOwnWorkspace(conversationId) : null;
+        const boundWorkspace = conversationId ? await deps.findOwnWorkspace(conversationId, actor) : null;
         // Same revocation re-check `openOwnGrid` runs, for the same reason: the
         // conversation→workspace binding is permanent, drive membership is not.
         // A member who spawned a worker into a shared workspace and then lost
@@ -1448,8 +1460,8 @@ export function createSessionTools(deps: SessionToolsDeps): {
         // reason for the refusal, and for any `deps` implementation.
         const excludeWorkspaceId = boundWorkspace?.workspaceId;
         const [ownWorkspaces, memberWorkspaces] = await Promise.all([
-          deps.listOwnWorkspaces({ actor, excludeWorkspaceId }),
-          deps.listSharedWorkspaces({ actor, excludeWorkspaceId }),
+          deps.listOwnWorkspaces({ actor, excludeWorkspaceId, ...(conversationId && { callerConversationId: conversationId }) }),
+          deps.listSharedWorkspaces({ actor, excludeWorkspaceId, ...(conversationId && { callerConversationId: conversationId }) }),
         ]);
         // Both listings resolve from the USER's drive relationships
         // (`getDriveIdsForUser`), which is the right question for a session and
@@ -1531,7 +1543,7 @@ export function createSessionTools(deps: SessionToolsDeps): {
         // exists for). A worker spawn never creates a sandbox (codex round
         // 11), so no compute quota applies here either way.
         const workspace =
-          targetWorkspace === undefined ? await deps.findOwnWorkspace(callerConversationId) : null;
+          targetWorkspace === undefined ? await deps.findOwnWorkspace(callerConversationId, actor) : null;
         const sessionConversationCount = workspace
           ? await deps.countOpenConversations(workspace.workspaceId)
           : 0;
@@ -1889,11 +1901,15 @@ export function createSessionTools(deps: SessionToolsDeps): {
         if (targetId === undefined) {
           const conversationId = context?.conversationId;
           if (!conversationId) return noWorkspaceToRename(undefined);
-          const own = await deps.findOwnWorkspace(conversationId);
+          const own = await deps.findOwnWorkspace(conversationId, actor);
           if (!own) return noWorkspaceToRename(undefined);
           targetId = own.workspaceId;
         }
 
+        if (context?.conversationId &&
+          !(await deps.authorizeAssistantWorkspace?.(actor, context.conversationId, targetId) ?? true)) {
+          return noWorkspaceToRename(targetId);
+        }
         const renamed = await deps.renameWorkspace({
           actor,
           workspaceId: targetId,
@@ -1933,7 +1949,7 @@ export function createSessionTools(deps: SessionToolsDeps): {
         // binding can point out of scope: when there is none, `ensure` mints the
         // workspace in the agent's own drive, which the page-scope check
         // upstream has already admitted.
-        const existing = await deps.findOwnWorkspace(conversationId);
+        const existing = await deps.findOwnWorkspace(conversationId, actor);
         if (existing && !(await withinCredentialScope(context, existing.driveId))) {
           return { success: false, error: NO_SANDBOX_IN_SCOPE };
         }
@@ -1990,7 +2006,10 @@ export function createSessionTools(deps: SessionToolsDeps): {
         const opened = await openOwnShell(readContext(options), shellId);
         if (!opened.ok) return opened.error;
 
-        const sent = await deps.shellIo.send({ shellId, keystrokes, actor: opened.actor });
+        const sent = await deps.shellIo.send({
+          shellId, keystrokes, actor: opened.actor,
+          ...(opened.assistantConversationId && { assistantConversationId: opened.assistantConversationId }),
+        });
         if (!sent.ok) return { success: false, error: sent.error };
         return {
           success: true,
@@ -2017,6 +2036,7 @@ export function createSessionTools(deps: SessionToolsDeps): {
           lines: tail ?? DEFAULT_SHELL_TAIL_LINES,
           actor: opened.actor,
           cold: opened.shell.cold,
+          ...(opened.assistantConversationId && { assistantConversationId: opened.assistantConversationId }),
         });
         if (!read.ok) return { success: false, error: read.error };
         return {
@@ -2051,7 +2071,7 @@ export function createSessionTools(deps: SessionToolsDeps): {
         // still resolves to the workspace and could otherwise kill live shells
         // in it. A revoked caller reads the workspace as gone, which collapses
         // into the already-gone answer below without telling them which it was.
-        const workspace = await deps.findOwnWorkspace(conversationId);
+        const workspace = await deps.findOwnWorkspace(conversationId, actor);
         const stillAllowed =
           workspace && (await withinCredentialScope(context, workspace.driveId))
             ? (await deps.checkWorkspaceAccess(actor, workspace.workspaceId)).allowed && (await deps.gateLocalShell(actor, workspace.workspaceId)).allowed

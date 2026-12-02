@@ -17,6 +17,7 @@ export interface BuildSessionChatRequestBodyParams {
   isReadOnly: boolean;
   webSearchEnabled: boolean;
   imageGenEnabled: boolean;
+  showPageTree?: boolean;
   /** The agent's own configuration — omitted (not written as null) when absent. */
   provider?: string;
   model?: string;
@@ -34,6 +35,7 @@ export function buildSessionChatRequestBody(
     isReadOnly: params.isReadOnly,
     webSearchEnabled: params.webSearchEnabled,
     imageGenEnabled: params.imageGenEnabled,
+    ...(params.showPageTree !== undefined && { showPageTree: params.showPageTree }),
     ...(params.provider !== undefined ? { provider: params.provider } : {}),
     ...(params.model !== undefined ? { model: params.model } : {}),
     ...(params.systemPrompt !== undefined ? { systemPrompt: params.systemPrompt } : {}),

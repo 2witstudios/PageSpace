@@ -1,5 +1,6 @@
 import { tool } from 'ai';
 import { z } from 'zod';
+import { environmentIdSchema } from '@pagespace/lib/services/sandbox/environment-directory';
 
 /**
  * `request_env_approval` — the Tier B click, as a tool (GA wave 2, leaf 5).
@@ -35,6 +36,7 @@ export const requestEnvApprovalInputSchema = z.object({
     .min(1)
     .max(128)
     .describe('The challengeId from the local_approval_required tool result, verbatim.'),
+  envId: environmentIdSchema.optional().describe('The envId from that same tool result, verbatim.'),
 });
 
 /** The scopes the owner may choose on the card; mirrors `APPROVAL_SCOPES` in the pure core. */
@@ -57,6 +59,8 @@ export type EnvApprovalScope = (typeof ENV_APPROVAL_SCOPES)[number];
  */
 export const ENV_APPROVAL_STDOUT_MAX_CHARS = 200_000;
 export const ENV_APPROVAL_STDERR_MAX_CHARS = 50_000;
+// Keep the file preview in whole base64 groups so a truncated prefix remains decodable.
+export const ENV_APPROVAL_READ_MAX_BASE64_CHARS = 200_000;
 
 export const requestEnvApprovalOutputSchema = z
   .object({
@@ -67,6 +71,14 @@ export const requestEnvApprovalOutputSchema = z
     stdout: z.string().max(ENV_APPROVAL_STDOUT_MAX_CHARS).optional(),
     stderr: z.string().max(ENV_APPROVAL_STDERR_MAX_CHARS).optional(),
     truncated: z.boolean().optional(),
+    read: z.discriminatedUnion('found', [
+      z.object({ found: z.literal(false) }).strict(),
+      z.object({
+        found: z.literal(true),
+        contentB64: z.string().base64().max(ENV_APPROVAL_READ_MAX_BASE64_CHARS),
+        truncated: z.boolean(),
+      }).strict(),
+    ]).optional(),
     error: z.string().max(2_000).optional(),
   })
   .strict();
@@ -77,11 +89,12 @@ export const envApprovalTools = {
   [REQUEST_ENV_APPROVAL_TOOL_NAME]: tool({
     description:
       'Ask the local environment\'s owner to approve a request the machine has frozen. Use it ONLY when a sandbox tool ' +
-      'answered reason local_approval_required with a challengeId; pass that challengeId verbatim. The owner sees the exact ' +
+      'answered reason local_approval_required with a challengeId; pass that challengeId and envId verbatim. The owner sees the exact ' +
       'command the machine froze and clicks Allow or Deny in the chat; the machine then runs exactly that request, or nothing. ' +
       'After calling this tool, STOP — do not call finish or any other tool; your turn ends and resumes when the owner answers. ' +
       'The result reports the outcome (allowed | denied | expired | mismatch | unknown | not_owner | failed) and, when it ran, ' +
-      'the command\'s exit code and output. Do not retry or rephrase the original command while an approval is pending.',
+      'the command\'s exit code and output or the file read result. A completed read includes whether the file was found and any returned base64 bytes. ' +
+      'Do not retry or rephrase the original command while an approval is pending.',
     inputSchema: requestEnvApprovalInputSchema,
   }),
 };

@@ -3,6 +3,9 @@
 import { useCallback, useId, useMemo, useRef, useState } from 'react';
 import { Bot, Boxes, Laptop, Plus, SquareTerminal, Zap } from 'lucide-react';
 import { toast } from 'sonner';
+import { useImagoAgents } from '@/ui/chat/use-chat-data/use-chat-data';
+import { imagoPageIdOf } from '@/ui/chat/chat-agents/chat-agents';
+import { useAuth } from '@/retained/hooks/useAuth';
 import { useSWRConfig } from 'swr';
 
 import {
@@ -24,6 +27,7 @@ import { isHomeDrive } from '@pagespace/lib/services/drive-guards';
 import { useEditingSession } from '@/retained/stores/useEditingSession';
 import type { DriveWithAgents } from '@/retained/hooks/page-agents/usePageAgents';
 import { type DriveEnvServerPolicy, MAX_DRIVE_ENV_LABEL_LENGTH, MAX_DRIVE_ENV_NAME_LENGTH, type DriveEnvDTO } from '@pagespace/lib/drive-envs/env-contract';
+import { canSelectAssistantEnvironment } from '@pagespace/lib/permissions/local-environment-access';
 import { LocalEnvEnrollmentPanel, type LocalEnvEnrollmentIssue } from './LocalEnvEnrollment';
 
 export type SpawnKind = 'agent' | 'shell' | 'assistant';
@@ -293,15 +297,20 @@ export function useSpawnSession(agentsByDrive: DriveWithAgents[], onSpawned?: ()
     mutate: retryPaletteEnvs,
   } = useDriveEnvs(envsDriveId);
 
+  const { user } = useAuth();
+  const userId = user?.id;
+  const { agents: builtinAgents, isLoading: builtinLoading } = useImagoAgents();
+  const imagoPageId = imagoPageIdOf(builtinAgents);
+
   const paletteAgents = useMemo(() => {
     if (!spawnTarget) return [];
     const agents = agentsByDrive.find((entry) => entry.driveId === spawnTarget.driveId)?.agents ?? [];
-    // Opened from an ENVIRONMENT's row: the session will run there, and an
-    // agent with its sandbox switched off has no tool to run anything with —
-    // a session that cannot touch the place it was started in. Only agents
-    // that can are offered (the Global Assistant and Shell always can).
-    return spawnTarget.envId != null ? agents.filter((agent) => agent.sandboxEnabled === true) : agents;
-  }, [agentsByDrive, spawnTarget]);
+    if (spawnTarget.envId === null) return agents;
+    const presetEnvironment = paletteEnvs.find((env) => env.id === spawnTarget.envId);
+    return agents.filter((agent) => agent.id === imagoPageId
+      ? canSelectAssistantEnvironment(presetEnvironment, userId)
+      : agent.sandboxEnabled === true);
+  }, [agentsByDrive, imagoPageId, paletteEnvs, spawnTarget, userId]);
 
   // Server-resolved per-drive: the drive OWNER's tier, not the requester's —
   // same rule the in-session PanePicker's `canRunSandbox` follows. Defaults
@@ -479,8 +488,10 @@ export function useSpawnSession(agentsByDrive: DriveWithAgents[], onSpawned?: ()
       open={spawnTarget !== null || enrollment !== null}
       driveName={spawnTarget?.driveName ?? null}
       agents={paletteAgents}
+      imagoPageId={imagoPageId}
+      userId={userId}
       envs={paletteEnvs}
-      envsLoading={paletteEnvsLoading}
+      envsLoading={paletteEnvsLoading || (spawnPick?.kind === 'agent' && builtinLoading)}
       envsError={paletteEnvsError}
       envsErrorSkipsStep={isAssistantInHome}
       onRetryEnvs={retryPaletteEnvs}
@@ -539,6 +550,8 @@ function SpawnSessionPalette({
   open,
   driveName,
   agents,
+  imagoPageId,
+  userId,
   envs: allEnvs,
   envsLoading,
   envsError,
@@ -563,6 +576,8 @@ function SpawnSessionPalette({
   open: boolean;
   driveName: string | null;
   agents: DriveWithAgents['agents'];
+  imagoPageId: string | null;
+  userId: string | undefined;
   /**
    * The drive's environments. EMPTY IS THE COMMON CASE and it removes the step
    * entirely — a drive that has never made one never sees a question about it.
@@ -674,13 +689,14 @@ function SpawnSessionPalette({
   // are mounted by `flowStep` and only HIDDEN by `step`, so a code shown over
   // them hands them back exactly as they were when it is dismissed.
   //
-  // A LOCAL environment is somebody's computer, reachable only through the
-  // sandbox tools: an agent with its sandbox off is never offered one (the
-  // spawn route refuses the bind too). Cloud environments stay listed — they
-  // are where a session nobody chose a place for already goes.
-  const pickedAgentLacksSandbox =
-    pick?.kind === 'agent' && agents.find((agent) => agent.id === pick.agentPageId)?.sandboxEnabled !== true;
-  const envs = pickedAgentLacksSandbox ? allEnvs.filter((env) => env.substrate !== 'local') : allEnvs;
+  const pickedAgent = pick?.kind === 'agent' ? agents.find(({ id }) => id === pick.agentPageId) : undefined;
+  const pickedImago = pickedAgent !== undefined && pickedAgent.id === imagoPageId;
+  const envs = allEnvs.filter((env) => {
+    if (env.substrate !== 'local' || pick?.kind !== 'agent') return true;
+    return pickedImago
+      ? canSelectAssistantEnvironment(env, userId)
+      : pickedAgent?.sandboxEnabled === true;
+  });
   const flowStep: 'target' | 'pending' | 'error' | 'env' | 'name' | 'new-env' =
     newEnvFrom !== null
       ? 'new-env'
@@ -711,9 +727,7 @@ function SpawnSessionPalette({
   // Failing that, the drive's HOME env (single-sandbox model): it is where the
   // server puts a session nobody chose a place for, so it is what the picker
   // offers first — with "New sandbox" still right below it.
-  const agentDefaultEnv = pick?.agentPageId
-    ? (envs.find((env) => env.id === agents.find((agent) => agent.id === pick.agentPageId)?.defaultEnvId) ?? null)
-    : null;
+  const agentDefaultEnv = pickedImago ? null : envs.find((env) => env.id === pickedAgent?.defaultEnvId) ?? null;
   const defaultEnv = agentDefaultEnv ?? envs.find((env) => env.isHome) ?? null;
   const otherEnvs = defaultEnv ? envs.filter((env) => env.id !== defaultEnv.id) : envs;
 

@@ -154,7 +154,7 @@ export function createDetectionRegistry(deps: DetectionRegistryDeps): DetectionR
     // pending: nothing could stop a channel opened now, so open none.
     if (watchers.get(sandboxId) !== reservation) return;
     if (handle === null) {
-      deps.log.warn('dev-preview: sprite not attachable, not watching', { holderKind: holder.kind, holderId: holder.id });
+      deps.log.warn('dev-preview: sprite not attachable, not watching', { holderKind: holder.kind, holderId: holder.id, sandboxId });
       watchers.delete(sandboxId);
       return;
     }
@@ -225,7 +225,7 @@ export function createDetectionRegistry(deps: DetectionRegistryDeps): DetectionR
           if (info.opened) attempts = 0;
           if (survived) totalAttempts = 0;
           if (info.reason === 'no-token' || attempts >= maxReconnects || totalAttempts >= maxTotalReconnects) {
-            deps.log.warn('dev-preview: watch channel gone, detection stopped for this sprite', { holderKind: holder.kind, holderId: holder.id, reason: info.reason, attempts, totalAttempts });
+            deps.log.warn('dev-preview: watch channel gone, detection stopped for this sprite', { holderKind: holder.kind, holderId: holder.id, sandboxId, reason: info.reason, opened: info.opened, attempts, totalAttempts });
             stopped = true;
             watchers.delete(sandboxId);
             return;
@@ -240,7 +240,7 @@ export function createDetectionRegistry(deps: DetectionRegistryDeps): DetectionR
 
     watchers.set(sandboxId, entry);
     open();
-    deps.log.info('dev-preview: watching sprite', { holderKind: holder.kind, holderId: holder.id });
+    deps.log.info('dev-preview: watching sprite', { holderKind: holder.kind, holderId: holder.id, sandboxId });
   }
 
   /**
@@ -311,13 +311,13 @@ export function createDetectionRegistry(deps: DetectionRegistryDeps): DetectionR
     watchers.set(sandboxId, reservation);
     try {
       await start(holder, sandboxId);
-    } catch (error) {
+    } catch {
       // Whatever `start` had registered goes with the failure — but only if it
       // is still OURS. A `stopAll` and a fresh arm can both have happened while
       // this one was failing, and deleting blindly would drop a live entry
       // without closing it, leaking its reconnecting socket.
       if (watchers.get(sandboxId) === reservation) watchers.delete(sandboxId);
-      deps.log.error('dev-preview: watcher failed to start', error instanceof Error ? error : new Error(String(error)), { holderKind: holder.kind, holderId: holder.id });
+      deps.log.error('dev-preview: watcher failed to start', undefined, { holderKind: holder.kind, holderId: holder.id, sandboxId, reason: 'watcher_start_failed' });
     }
   }
 

@@ -18,6 +18,12 @@ vi.mock('@/lib/drive-envs/drive-envs-runtime', () => ({ gateLocalEnvBind: (...ar
 const registry = { open: vi.fn(), abandon: vi.fn() };
 vi.mock('@/lib/env-bridge/pty-channels', () => ({ getPtyChannelRegistry: async () => registry }));
 
+const { findSessionForConversation, canAssistantUseLocalEnvironment } = vi.hoisted(() => ({
+  findSessionForConversation: vi.fn(), canAssistantUseLocalEnvironment: vi.fn(),
+}));
+vi.mock('@/lib/agent-workspaces/agent-workspaces-runtime', () => ({ findSessionForConversation }));
+vi.mock('@/lib/drive-envs/assistant-environment-policy', () => ({ canAssistantUseLocalEnvironment }));
+
 process.env.REALTIME_BROADCAST_SECRET = 'x'.repeat(48);
 
 const BODY = { envId: 'env_1', workspaceId: 'ws_1', shellId: 'sh_1', actor: { userId: 'owner', authentication: { authenticatedAtMs: 1, assurance: 'single_factor' } }, cols: 80, rows: 24 };
@@ -68,6 +74,27 @@ describe('POST /api/internal/env-bridge/pty/open', () => {
     expect(response.status).toBe(403);
     expect(gateLocalEnvBind).toHaveBeenCalledWith({ envId: 'env_1', requester: expect.objectContaining({ via: 'credential', userId: 'owner' }) });
     expect(registry.open).not.toHaveBeenCalled();
+  });
+
+  it('carries a headless assistant conversation into the frozen terminal grant and rechecks its actual binding', async () => {
+    findSessionForConversation.mockResolvedValue({ id: BODY.workspaceId, envId: BODY.envId });
+    canAssistantUseLocalEnvironment.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    registry.open.mockImplementationOnce(async ({ listener, authorizeAssistantRequest }: {
+      listener: PtyChannelListener; authorizeAssistantRequest: () => Promise<boolean>;
+    }) => {
+      expect(await authorizeAssistantRequest()).toBe(true);
+      expect(await authorizeAssistantRequest()).toBe(false);
+      listener.onExit(null, 'denied');
+      return { kind: 'ended', reason: 'denied' };
+    });
+    expect(await readEvents(await post({ ...BODY, assistantConversationId: 'assistant-thread' }))).toEqual([
+      { type: 'exit', code: null, reason: 'denied' },
+    ]);
+    expect(registry.open).toHaveBeenCalledWith(expect.objectContaining({
+      envId: BODY.envId, principal: { userId: BODY.actor.userId, sessionId: BODY.workspaceId, conversationId: 'assistant-thread' },
+      authorizeAssistantRequest: expect.any(Function),
+    }));
+    expect(canAssistantUseLocalEnvironment).toHaveBeenCalledWith(expect.objectContaining({ userId: BODY.actor.userId }), 'assistant-thread', BODY.envId);
   });
 
   it('given an allowed open, should stream opened → data → exit under the grant principal (session, shell) and close', async () => {
