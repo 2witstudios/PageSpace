@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import type { HTMLAttributes, ReactNode } from 'react';
+import { cn } from '../../cn';
 import { AvatarGroup } from '../../components/avatar-group/avatar-group';
 import { Checkbox } from '../../components/checkbox/checkbox';
 import { Icon } from '../../components/icon/icon';
@@ -137,6 +138,7 @@ const row = (props: TreeViewRenderProps, list: TaskList, task: Task, level: numb
   const canEditTask = task.homeList?.canEdit ?? editable;
   const canComplete = canEditTask || (task.homeList === undefined && props.completionWhileLoading === true);
   const fields = editable || canEditTask ? props.renderFields?.(task, list) : undefined;
+  const titleClass = cn(taskTitleClass(done), fields !== undefined && 'min-w-1/4');
   const { toggleComplete } = props;
   const draw = (drag: RowDrag | null): ReactNode => (
     <li
@@ -147,7 +149,7 @@ const row = (props: TreeViewRenderProps, list: TaskList, task: Task, level: numb
       data-dragging={drag?.dragging === true ? '' : undefined}
       className={treeRowShellClass}
     >
-      <div className={taskRowClass}>
+      <div className={cn(taskRowClass, fields !== undefined && 'flex-wrap')}>
         {drag === null ? null : (
           <button type="button" className={treeGripClass} {...drag.handle} aria-label={`Drag ${task.title}`}>
             <Icon name="grip" size={12} />
@@ -160,11 +162,11 @@ const row = (props: TreeViewRenderProps, list: TaskList, task: Task, level: numb
           toggle={!canComplete || toggleComplete === undefined ? undefined : () => toggleComplete(task.id)}
         />
         {props.taskHref === undefined ? (
-          <span className={taskTitleClass(done)} data-title="">
+          <span className={titleClass} data-title="">
             {task.title}
           </span>
         ) : (
-          <Link href={props.taskHref(task)} prefetch className={taskTitleClass(done)} data-title="">
+          <Link href={props.taskHref(task)} prefetch className={titleClass} data-title="">
             {task.title}
           </Link>
         )}
@@ -175,11 +177,13 @@ const row = (props: TreeViewRenderProps, list: TaskList, task: Task, level: numb
             {canEditTask
               ? task.subTaskCount > 0 && <ProgressMeter done={task.subTaskCompletedCount} total={task.subTaskCount} />
               : meta(props, task, done)}
-            <div className="ml-auto">{fields}</div>
+            <div className="ml-auto min-w-0">{fields}</div>
           </>
         )}
         {fields !== undefined && canEditTask && !open && canNestUnder(level) ? (
-          <InlineAdd label="Add subtask" placeholder="Subtask title" add={(title) => props.addTask(task.pageId, task.id, title)} />
+          <div className="max-w-full flex-none">
+            <InlineAdd label="Add subtask" placeholder="Subtask title" add={(title) => props.addTask(task.pageId, task.id, title)} />
+          </div>
         ) : null}
         {canEditTask && task.homeList === undefined && props.rowMenu !== undefined ? props.rowMenu(task, list) : null}
       </div>
