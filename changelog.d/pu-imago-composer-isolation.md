@@ -1,0 +1,1 @@
+- Imago keeps the agent page and sidebar drafts and attachments independent. A first message sent from the agent page opens the new conversation there.

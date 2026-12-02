@@ -8,6 +8,8 @@ import { createInitialState } from '@/ui/store/state';
 import { getUiState, setUiState, useUiState } from '@/ui/store/store';
 import { dispatch, transactions } from '@/ui/store/transactions';
 import { useRetainedChatSelection } from './session-selection';
+import { IsolatedChatComposer } from './chat-draft';
+import { ChatAttachmentsProvider } from './chat-attachments';
 import type { SessionChatProps } from '@/retained/components/agents/chat/SessionChat';
 import type { ChatInputProps } from '@/retained/components/ai/chat/input/ChatInput';
 
@@ -21,7 +23,6 @@ vi.mock('@/retained/hooks/useConversationSpend', () => ({
 vi.mock('@/retained/hooks/usePermissions', () => ({ usePermissions: () => ({ permissions: { canEdit: boundary.canEdit } }) }));
 vi.mock('@/retained/components/ai/shared/chat/ChatMessagesArea', () => ({ ChatMessagesArea: () => <div data-empty-messages="" /> }));
 vi.mock('./retained-provider', () => ({ RetainedSurface: ({ children }: { children: ReactNode }) => <>{children}</> }));
-vi.mock('./chat-attachments', () => ({ useChatAttachments: () => ({ attachments: [], getFilesForSend: () => [], addFiles: vi.fn(), removeFile: vi.fn() }) }));
 vi.mock('@/retained/components/ai/chat/input', () => ({ ChatInput: (props: ChatInputProps) => <><textarea aria-label={props.inputLabel} value={props.value} disabled={props.disabled} onChange={event => props.onChange(event.target.value)} /><button disabled={props.disabled} onClick={props.onSend}>Send</button></> }));
 vi.mock('@/retained/components/agents/chat/SessionChat', () => ({ default: (props: SessionChatProps) => { boundary.session = props; return <div data-conversation={props.conversationId} />; } }));
 vi.mock('@/retained/components/agents/chat/AssistantSessionChat', () => ({ default: () => <div data-global-assistant="" /> }));
@@ -41,7 +42,7 @@ function show(create: FakeRoute = () => Response.json({ conversationId: 'created
     'POST /api/ai/page-agents/a1/conversations': create,
     'PUT /api/wallets/conversations/created': () => Response.json({ conversationId: 'created', driveId: 'd1', chosenWalletId: 'own', options: [], resolved: { kind: 'spend', source: 'own_credits', walletId: 'own', fallbackApplied: false, fallbackFrom: null } }),
   });
-  const container = mount(<ImagoSWRProvider client={web.client}><Host /></ImagoSWRProvider>);
+  const container = mount(<ImagoSWRProvider client={web.client}><ChatAttachmentsProvider><Host /></ChatAttachmentsProvider></ImagoSWRProvider>);
   return { container, web };
 }
 function send(container: HTMLElement, text: string) {
@@ -109,11 +110,13 @@ it('deduplicates a pending first send and recovers its draft if the selection ch
 
 const agentPage = (id: string, title: string) => () => Response.json({ id, title, driveId: 'd1', aiModel: '' });
 
-function showWith(props: Partial<Parameters<typeof RetainedChat>[0]>, routes: Record<string, FakeRoute> = {}) {
+function showWith({ isolated, ...props }: { isolated?: boolean } & Partial<Omit<Parameters<typeof RetainedChat>[0], 'isolated' | 'onConversationCreated'>>, routes: Record<string, FakeRoute> = {}) {
   const web = fakeWeb({ 'GET /api/pages/a1': agentPage('a1', 'Support'), ...routes });
+  const chat = <RetainedChat agentId="a1" name="Support" conversationId={null} resolving={false} {...props}
+    {...(isolated ? { isolated: true, onConversationCreated: () => {} } : { isolated: false })} />;
   const container = mount(
     <ImagoSWRProvider client={web.client}>
-      <RetainedChat agentId="a1" name="Support" conversationId={null} resolving={false} {...props} />
+      {isolated ? <IsolatedChatComposer>{chat}</IsolatedChatComposer> : <ChatAttachmentsProvider>{chat}</ChatAttachmentsProvider>}
     </ImagoSWRProvider>,
   );
   return { container, web };

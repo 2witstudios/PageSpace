@@ -44,13 +44,13 @@ export function useMessageTokens(
 ): UseMessageTokensResult {
   const displayTextRef = useRef('');
   const tokensRef = useRef<TrackedToken[]>(EMPTY_TOKENS);
-  const lastReportedMarkdownRef = useRef('');
+  const trackedMarkdownRef = useRef('');
   const pendingTokensRef = useRef<TrackedToken[]>([]);
 
   // Parse markdown -> display text when value changes externally
   const { displayText, tokens } = useMemo(() => {
-    // Skip re-parse if this value came from our own onChange
-    if (markdownValue === lastReportedMarkdownRef.current) {
+    // Skip re-parsing when the refs already represent the controlled value.
+    if (markdownValue === trackedMarkdownRef.current) {
       return {
         displayText: displayTextRef.current,
         tokens: tokensRef.current,
@@ -58,6 +58,7 @@ export function useMessageTokens(
     }
 
     const parsed = parseMessageTokens(markdownValue);
+    trackedMarkdownRef.current = markdownValue;
     displayTextRef.current = parsed.displayText;
     tokensRef.current = parsed.tokens.length === 0 ? EMPTY_TOKENS : parsed.tokens;
     return { displayText: parsed.displayText, tokens: tokensRef.current };
@@ -101,7 +102,7 @@ export function useMessageTokens(
 
       // Convert to markdown and notify parent
       const markdown = serializeMessageTokens(newDisplayText, validTokens);
-      lastReportedMarkdownRef.current = markdown;
+      trackedMarkdownRef.current = markdown;
       onMarkdownChange(markdown);
     },
     [onMarkdownChange]
