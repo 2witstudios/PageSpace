@@ -1,13 +1,9 @@
 'use client';
 
-// What the drive settings object reads and writes: the drive, its members and
-// the viewer's Imago access, each one apps/web route in the shared SWR cache.
+// Reads the drive and the viewer's Imago access from apps/web into the shared SWR cache.
 //
-// A write shows at once, is sent through the imago client (session and CSRF),
-// rolls back if the server refuses (a 403 for a role lost since the page
-// loaded, a Home-drive guard, a 409 from the toggle), and says why. The
-// server's answer is the state afterwards; the client holds no policy of its
-// own beyond hiding what the server would refuse anyway.
+// Writes use the session and CSRF-aware Imago client and return the server's refusal.
+// Appearance reads back the saved mark; the Imago access toggle rolls back on refusal.
 
 import { useCallback } from 'react';
 import useSWR, { useSWRConfig } from 'swr';
@@ -22,12 +18,9 @@ import {
   driveOf,
   imagoAccessEndpoint,
   imagoAccessOf,
-  membersEndpoint,
-  membersFrom,
   type DriveActions,
   type DriveSettings,
   type ImagoAccess,
-  type Member,
 } from '../settings-model/settings-model';
 
 export type WriteResult = { readonly ok: true } | { readonly ok: false; readonly refusal: string };
@@ -36,22 +29,13 @@ const OFFLINE = 'Could not reach PageSpace';
 
 const refusalOf = (error: unknown): string => (error instanceof ApiError ? error.message : OFFLINE);
 
-const withName = (body: unknown, name: string): unknown =>
-  typeof body === 'object' && body !== null ? { ...body, name } : body;
-
-export type DriveSettingsData = {
+type DriveSettingsData = {
   readonly drive: DriveSettings | undefined;
-  readonly driveError: unknown;
-  readonly retryDrive: () => void;
   readonly actions: DriveActions | null;
-  readonly members: readonly Member[] | undefined;
-  readonly membersError: unknown;
-  readonly retryMembers: () => void;
   /** Undefined while loading, and when the viewer may not manage it (no request is made). */
   readonly access: ImagoAccess | undefined;
   readonly accessError: unknown;
   readonly retryAccess: () => void;
-  readonly rename: (name: string) => Promise<WriteResult>;
   readonly setImagoAccess: (enabled: boolean) => Promise<WriteResult>;
   readonly uploadAvatar: (file: File) => Promise<WriteResult>;
   readonly removeAvatar: () => Promise<WriteResult>;
@@ -65,7 +49,6 @@ export function useDriveSettings(driveId: string): DriveSettingsData {
   const accessKey = imagoAccessEndpoint(driveId);
 
   const driveQuery = useSWR<unknown>(driveKey);
-  const membersQuery = useSWR<unknown>(membersEndpoint(driveId));
   const drive = driveQuery.data === undefined ? undefined : driveOf(driveQuery.data) ?? undefined;
   const actions = drive === undefined ? null : driveActions(drive);
   // The route answers 403 to anyone who may not manage it: only they ask.
@@ -73,32 +56,6 @@ export function useDriveSettings(driveId: string): DriveSettingsData {
 
   const { mutate: mutateDrive } = driveQuery;
   const { mutate: mutateAccess } = accessQuery;
-
-  const rename = useCallback(
-    async (name: string): Promise<WriteResult> => {
-      let result: WriteResult = { ok: true };
-      try {
-        await mutateDrive(
-          async (current: unknown) => {
-            await client.apiFetch(driveKey, { method: 'PATCH', json: { name } });
-            return current;
-          },
-          {
-            optimisticData: (current: unknown) => withName(current, name),
-            rollbackOnError: true,
-            populateCache: false,
-            revalidate: false,
-          },
-        );
-      } catch (error) {
-        result = { ok: false, refusal: refusalOf(error) };
-      }
-      // Saved or refused, the server has the last word, here and in the drive list.
-      await Promise.all([mutateDrive(), mutateKey(DRIVES)]);
-      return result;
-    },
-    [client, driveKey, mutateDrive, mutateKey],
-  );
 
   const setImagoAccess = useCallback(
     async (enabled: boolean): Promise<WriteResult> => {
@@ -154,25 +111,14 @@ export function useDriveSettings(driveId: string): DriveSettingsData {
     [appearanceWrite, client, driveKey],
   );
 
-  const retryDrive = useCallback(() => void mutateDrive(), [mutateDrive]);
-  const retryMembers = useCallback(() => void membersQuery.mutate(), [membersQuery]);
   const retryAccess = useCallback(() => void mutateAccess(), [mutateAccess]);
 
   return {
     drive,
-    // A body that is not a drive is as unusable as a failed request.
-    driveError:
-      (driveQuery.error as unknown) ??
-      (driveQuery.data !== undefined && drive === undefined ? new Error('Not a drive') : undefined),
-    retryDrive,
     actions,
-    members: membersQuery.data === undefined ? undefined : membersFrom(membersQuery.data) ?? undefined,
-    membersError: membersQuery.error as unknown,
-    retryMembers,
     access: accessQuery.data === undefined ? undefined : imagoAccessOf(accessQuery.data) ?? undefined,
     accessError: accessQuery.error as unknown,
     retryAccess,
-    rename,
     setImagoAccess,
     uploadAvatar,
     removeAvatar,

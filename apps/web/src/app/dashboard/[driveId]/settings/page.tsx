@@ -76,7 +76,7 @@ export default function DriveSettingsPage() {
           items: [
             {
               title: 'General',
-              description: 'Drive name and member overview',
+              description: 'Drive name, appearance and member overview',
               icon: Shield,
               href: `/dashboard/${driveId}/settings/general`,
               available: true,

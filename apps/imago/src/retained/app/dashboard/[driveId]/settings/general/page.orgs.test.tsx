@@ -9,11 +9,21 @@ vi.mock('@/retained/hooks/useDriveWallet', () => ({ useDriveWallet: () => ({ rea
 vi.mock('@/ui/settings/imago-access/imago-access-section', () => ({ ImagoAccessSection: () => null }));
 vi.mock('@/retained/hooks/useMyOrganizations', () => ({ useMyOrganizations: () => ({ organizations: [{ id: 'o1', name: 'Team', slug: 'team', avatarUrl: null, role: 'ADMIN' }], orgById: (id: string) => id === 'o1' ? { id, name: 'Team', role: 'ADMIN' } : null }) }));
 vi.mock('@/retained/components/common/PagePickerPopover', () => ({ PagePickerPopover: () => null }));
-vi.mock('swr', () => ({ default: () => ({ data: { members: [{ userId: 'u1', source: 'lead', user: { id: 'u1', email: 'lead@example.com', name: 'Ada' } }] } }) }));
-test('General composes the existing Organization ownership and billing card alongside native settings', () => {
+vi.mock('swr', () => ({
+  useSWRConfig: () => ({ mutate: vi.fn() }),
+  default: (key: string) => ({
+    data: key === '/api/drives/d1'
+      ? state.drives[0]
+      : { members: [{ id: 'm1', userId: 'u1', source: 'lead', user: { id: 'u1', email: 'lead@example.com', name: 'Ada' } }] },
+    mutate: vi.fn(),
+  }),
+}));
+test('General shows Appearance below Drive name and retains the Organization ownership and billing card', () => {
   const markup = renderToStaticMarkup(<GeneralSettingsPage />);
   expect(markup).toContain('Organization');
   expect(markup).toContain('Team');
   expect(markup).toContain('Ada');
   expect(markup).toContain('Basic drive settings');
+  expect(markup).toMatch(/<section aria-label="Drive name"[\s\S]*?<\/section><section aria-label="Appearance"/);
+  expect(markup).toContain('Upload image');
 });

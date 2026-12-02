@@ -4,14 +4,14 @@ import type { AccountLink } from '../settings-model/settings-model';
 import {
   accountLinkClass,
   accountListClass,
-  memberEmailClass,
-  memberNameClass,
-  memberTextClass,
+  accountLinkDetailClass,
+  accountLinkLabelClass,
+  accountLinkTextClass,
   settingsClass,
   settingsDetailClass,
   settingsSectionClass,
   settingsTitleClass,
-} from '../drive-settings/drive-settings-class';
+} from './account-class';
 
 /*
  * Plain anchors, not next/link: classic's settings live outside imago's
@@ -20,9 +20,9 @@ import {
 const accountLink = (link: AccountLink): ReactNode => (
   <li key={link.id}>
     <a href={link.href} className={accountLinkClass} data-account-link={link.id}>
-      <span className={memberTextClass}>
-        <span className={memberNameClass}>{link.label}</span>
-        <span className={memberEmailClass}>{link.detail}</span>
+      <span className={accountLinkTextClass}>
+        <span className={accountLinkLabelClass}>{link.label}</span>
+        <span className={accountLinkDetailClass}>{link.detail}</span>
       </span>
       {renderIcon({ name: 'arrowUpRight', size: 16 })}
     </a>

@@ -5,7 +5,12 @@ import tailwind from '@tailwindcss/postcss';
 import postcss from 'postcss';
 import { describe, test } from 'vitest';
 import { assert } from 'riteway/vitest';
-import * as classes from './drive-settings-class';
+import * as accountClasses from '../account/account-class';
+import * as appearanceClasses from '../drive-appearance/drive-appearance-class';
+import * as imagoAccessClasses from '../imago-access/imago-access-class';
+import * as settingsScreenClasses from './settings-screen-class';
+
+const classes = { ...accountClasses, ...appearanceClasses, ...imagoAccessClasses, ...settingsScreenClasses };
 
 const appDir = join(dirname(fileURLToPath(import.meta.url)), '../../../app');
 const appRoot = join(appDir, '..', '..');
