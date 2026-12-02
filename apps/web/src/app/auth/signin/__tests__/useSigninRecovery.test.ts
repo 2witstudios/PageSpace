@@ -48,6 +48,13 @@ function mockMe(ok: boolean) {
   fetchWithAuth.mockResolvedValue({ ok } as Response);
 }
 
+function mockBearerMe() {
+  fetchWithAuth.mockImplementationOnce((_url, options) => {
+    options?.onAuthMethod?.('bearer');
+    return Promise.resolve(new Response(null, { status: 200 }));
+  });
+}
+
 beforeEach(() => {
   replace.mockReset();
   replaceDocument.mockReset();
@@ -76,6 +83,45 @@ afterEach(() => {
 });
 
 describe('useSigninRecovery', () => {
+  it('repairs iOS navigation when check-me finds a bearer after the first Keychain read times out', async () => {
+    vi.useFakeTimers();
+    try {
+      storagePlatform = 'ios';
+      getStoredSession.mockReturnValue(new Promise(() => {}));
+      mockBearerMe();
+      fetchWithAuth.mockResolvedValueOnce(new Response(null, { status: 204 }));
+
+      renderHook(() => useSigninRecovery('/dashboard/deep', true));
+      await act(() => vi.advanceTimersByTimeAsync(DEVICE_TOKEN_TIMEOUT_MS));
+
+      expect(fetchWithAuth).toHaveBeenCalledWith(
+        '/api/auth/mobile/navigation-session',
+        expect.objectContaining({ method: 'POST', maxRetries: 0 }),
+      );
+      expect(replaceDocument).toHaveBeenCalledWith('/dashboard/deep');
+      expect(replace).not.toHaveBeenCalled();
+      expect(refreshAuthSession).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps legacy iOS cookie-only sessions on client navigation even if the earlier read found a bearer', async () => {
+    storagePlatform = 'ios';
+    getStoredSession.mockResolvedValue({ sessionToken: 'ps_sess_unavailable_to_fetch' });
+    fetchWithAuth.mockImplementationOnce((_url, options) => {
+      options?.onAuthMethod?.('cookie');
+      return Promise.resolve(new Response(null, { status: 200 }));
+    });
+
+    renderHook(() => useSigninRecovery('/dashboard/deep', true));
+
+    await waitFor(() => expect(replace).toHaveBeenCalledWith('/dashboard/deep'));
+    expect(fetchWithAuth).toHaveBeenCalledTimes(1);
+    expect(replaceDocument).not.toHaveBeenCalled();
+    expect(refreshAuthSession).not.toHaveBeenCalled();
+  });
+
   it.each([null, 'dt_valid'])(
     'restores the iOS navigation cookie before requesting the rewritten deep link (device token: %s)',
     async (deviceToken) => {
@@ -84,8 +130,8 @@ describe('useSigninRecovery', () => {
       storagePlatform = 'ios';
       getStoredSession.mockResolvedValue({ sessionToken: 'ps_sess_valid', deviceToken });
       let hasNavigationCookie = false;
+      mockBearerMe();
       fetchWithAuth.mockImplementation(async (path) => {
-        if (path === '/api/auth/me') return new Response(null, { status: 200 });
         if (path === '/api/auth/mobile/navigation-session') {
           hasNavigationCookie = true;
           return new Response(null, { status: 204 });
@@ -113,7 +159,7 @@ describe('useSigninRecovery', () => {
   it('shows the form if iOS cookie repair is refused even though check-me succeeds', async () => {
     storagePlatform = 'ios';
     getStoredSession.mockResolvedValue({ sessionToken: 'ps_sess_valid', deviceToken: 'dt_valid' });
-    fetchWithAuth.mockResolvedValueOnce(new Response(null, { status: 200 }));
+    mockBearerMe();
     fetchWithAuth.mockResolvedValueOnce(new Response(null, { status: 503 }));
 
     const { result } = renderHook(() => useSigninRecovery('/dashboard', true));
@@ -127,7 +173,7 @@ describe('useSigninRecovery', () => {
   it('does not reload again when the WebView returns to sign-in after iOS cookie repair', async () => {
     storagePlatform = 'ios';
     getStoredSession.mockResolvedValue({ sessionToken: 'ps_sess_valid' });
-    fetchWithAuth.mockResolvedValueOnce(new Response(null, { status: 200 }));
+    mockBearerMe();
     fetchWithAuth.mockResolvedValueOnce(new Response(null, { status: 204 }));
     const nextPath = '/dashboard/drv_abc?tab=chat';
     const first = renderHook(() => useSigninRecovery(nextPath, true));
@@ -147,7 +193,7 @@ describe('useSigninRecovery', () => {
     try {
       storagePlatform = 'ios';
       getStoredSession.mockResolvedValue({ sessionToken: 'ps_sess_valid' });
-      fetchWithAuth.mockResolvedValueOnce(new Response(null, { status: 200 }));
+      mockBearerMe();
       let completeRepair: (response: Response) => void = () => {};
       fetchWithAuth.mockReturnValueOnce(new Promise<Response>((resolve) => {
         completeRepair = resolve;

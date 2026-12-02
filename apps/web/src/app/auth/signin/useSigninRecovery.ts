@@ -35,7 +35,7 @@ export const CHECK_ME_TIMEOUT_MS = 8000;
 export const RECOVERY_FAILSAFE_TIMEOUT_MS = 25000;
 
 /**
- * Read any bearer and device credentials from PLATFORM storage
+ * Check for a device refresh token in PLATFORM storage
  * (D1): desktop reads safeStorage over IPC (window.electron.auth) via DesktopStorage, web reads
  * localStorage via WebStorage. The old localStorage-only check saw nothing on desktop, which is
  * why native shells could never self-recover. Async because the desktop read is an IPC round-trip.
@@ -45,20 +45,21 @@ export const RECOVERY_FAILSAFE_TIMEOUT_MS = 25000;
  * against in auth-fetch.ts. Without this, a hung call leaves `recovering` stuck `true`
  * forever, stranding the user on the loading screen.
  */
-async function readStoredSession(storage: PlatformStorage) {
+async function hasDeviceToken(storage: PlatformStorage): Promise<boolean> {
   let timeoutId: ReturnType<typeof setTimeout>;
   const timeoutPromise = new Promise<null>((resolve) => {
     timeoutId = setTimeout(() => resolve(null), DEVICE_TOKEN_TIMEOUT_MS);
   });
 
   try {
-    return await Promise.race([
+    const session = await Promise.race([
       storage.getStoredSession(),
       timeoutPromise,
     ]);
+    return !!session?.deviceToken;
   } catch {
     // Storage unavailable (IPC failure / SSR) — treat as no token and fall through to the form.
-    return null;
+    return false;
   } finally {
     clearTimeout(timeoutId!);
   }
@@ -68,22 +69,25 @@ async function readStoredSession(storage: PlatformStorage) {
  * Observe the current session via GET /api/auth/me through `fetchWithAuth` (D1): it attaches the
  * Bearer token on native shells and, crucially, its own refresh-on-401 IS the recovery — a 401
  * here transparently mints a fresh session from the device token before we ever decide to show
- * the form. A raw `fetch` would have skipped both.
+ * the form. Track which credential the successful request used so iOS can distinguish a live
+ * navigation cookie from a bearer it only found after the initial device-token check.
  */
-async function checkMeAuthenticated(): Promise<boolean> {
+async function checkMeAuthenticated(): Promise<'cookie' | 'bearer' | null> {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), CHECK_ME_TIMEOUT_MS);
+  let method: 'cookie' | 'bearer' = 'cookie';
 
   try {
     const response = await fetchWithAuth('/api/auth/me', {
       credentials: 'include',
       signal: controller.signal,
+      onAuthMethod: (usedMethod) => { method = usedMethod; },
     });
-    return response.ok;
+    return response.ok ? method : null;
   } catch {
     // Network error (including an abort on timeout) — treat as unauthenticated and fall
     // through to the device-token path.
-    return false;
+    return null;
   } finally {
     clearTimeout(timeoutId);
   }
@@ -166,9 +170,11 @@ export function useSigninRecovery(
         hasDeviceToken: false,
         refreshSucceeded: undefined,
       };
-      const session = observed.authFailedPermanently ? null : await readStoredSession(storage);
-      observed.hasDeviceToken = !!session?.deviceToken;
+      if (!observed.authFailedPermanently) {
+        observed.hasDeviceToken = await hasDeviceToken(storage);
+      }
       if (cancelled) return;
+      let meUsedBearer = false;
 
       // Drive the pure machine: perform each action, feed the result back, repeat until
       // a terminal action. The machine never loops back to an earlier step, and every
@@ -183,9 +189,9 @@ export function useSigninRecovery(
             return;
 
           case 'redirect':
-            if (navigationAttempt && (session?.sessionToken || observed.refreshSucceeded)) {
+            if (navigationAttempt && (meUsedBearer || observed.refreshSucceeded)) {
               // An explicit iOS device refresh already writes the cookie. A 200 from
-              // check-me only proves the bearer worked, so repair the cookie first.
+              // check-me using a bearer does not prove the navigation cookie exists.
               if (!observed.refreshSucceeded) {
                 const response = await fetchWithAuth('/api/auth/mobile/navigation-session', {
                   method: 'POST',
@@ -213,9 +219,12 @@ export function useSigninRecovery(
             router.replace(destination);
             return;
 
-          case 'check-me':
-            observed.meAuthenticated = await checkMeAuthenticated();
+          case 'check-me': {
+            const method = await checkMeAuthenticated();
+            observed.meAuthenticated = method !== null;
+            meUsedBearer = method === 'bearer';
             break;
+          }
 
           case 'refresh': {
             const result = await refreshAuthSession();

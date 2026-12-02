@@ -9,6 +9,8 @@ import { useOrgReauthStore } from '@/stores/useOrgReauthStore';
 interface FetchOptions extends RequestInit {
   skipAuth?: boolean;
   maxRetries?: number;
+  /** Reports the credentials chosen for the returned attempt, including any retry. */
+  onAuthMethod?: (method: 'bearer' | 'cookie') => void;
 }
 
 interface QueuedRequest {
@@ -305,7 +307,7 @@ class AuthFetch {
   }
 
   async fetch(url: string, options?: FetchOptions): Promise<Response> {
-    const { skipAuth = false, maxRetries = 1, ...fetchOptions } = options || {};
+    const { skipAuth = false, maxRetries = 1, onAuthMethod, ...fetchOptions } = options || {};
 
     // For non-auth requests, just pass through
     if (skipAuth) {
@@ -399,6 +401,7 @@ class AuthFetch {
     }
 
     await this.reportOrgSignInDenial(response);
+    onAuthMethod?.(credentials.viaCookie ? 'cookie' : 'bearer');
     return response;
   }
 

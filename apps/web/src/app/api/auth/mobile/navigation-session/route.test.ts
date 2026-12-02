@@ -28,6 +28,7 @@ const origin = 'https://pagespace.ai';
 const endpoint = `${origin}/api/auth/mobile/navigation-session`;
 const token = 'ps_sess_saved';
 const authorization = { Authorization: `Bearer ${token}` };
+const sameOrigin = { Origin: origin };
 
 describe('iOS navigation session', () => {
   beforeEach(() => {
@@ -48,7 +49,10 @@ describe('iOS navigation session', () => {
     const before = await middleware(new NextRequest(deepLink));
     expect(before.headers.get('x-middleware-rewrite')).toBe(`${origin}/auth/signin`);
 
-    const request = new NextRequest(endpoint, { method: 'POST', headers: authorization });
+    const request = new NextRequest(endpoint, {
+      method: 'POST',
+      headers: { ...authorization, ...sameOrigin },
+    });
     expect((await middleware(request)).headers.get('x-middleware-next')).toBe('1');
     const response = await POST(request);
 
@@ -69,8 +73,23 @@ describe('iOS navigation session', () => {
     'Bearer ps_at_oauth',
     'Bearer device-token',
   ])('refuses %s even when a session cookie is present', async (bearer) => {
-    const headers = new Headers({ Cookie: `session=${token}` });
+    const headers = new Headers({ ...sameOrigin, Cookie: `session=${token}` });
     if (bearer) headers.set('Authorization', bearer);
+    const response = await POST(new Request(endpoint, { method: 'POST', headers }));
+
+    expect(response.status).toBe(401);
+    expect(response.headers.get('set-cookie')).toBeNull();
+    expect(validateSessionWithReason).not.toHaveBeenCalled();
+  });
+
+  it('refuses internal service credentials even when a session cookie is present', async () => {
+    const headers = {
+      ...sameOrigin,
+      Cookie: `session=${token}`,
+      'x-service-secret': 'internal-service-secret',
+      'x-service-user-id': 'user-1',
+      'x-broadcast-signature': 'internal-broadcast-signature',
+    };
     const response = await POST(new Request(endpoint, { method: 'POST', headers }));
 
     expect(response.status).toBe(401);
@@ -82,7 +101,7 @@ describe('iOS navigation session', () => {
     'does not install the cookie when session validation reports %s',
     async (failureReason) => {
       validateSessionWithReason.mockResolvedValue({ failureReason });
-      const headers = { ...authorization, Cookie: 'session=ps_sess_other' };
+      const headers = { ...authorization, ...sameOrigin, Cookie: 'session=ps_sess_other' };
       const response = await POST(new Request(endpoint, { method: 'POST', headers }));
 
       expect(response.status).toBe(401);
@@ -90,17 +109,35 @@ describe('iOS navigation session', () => {
     },
   );
 
-  it('refuses a cross-origin request with an otherwise valid bearer', async () => {
-    vi.stubEnv('WEB_APP_URL', origin);
-    vi.stubEnv('ADDITIONAL_ALLOWED_ORIGINS', '');
-    try {
-      const headers = { ...authorization, Origin: 'https://other.example' };
-      const response = await POST(new Request(endpoint, { method: 'POST', headers }));
+  it.each([undefined, 'null', 'https://other.example', 'http://pagespace.ai'])(
+    'refuses a request with Origin %s even when it has a valid bearer',
+    async (requestOrigin) => {
+      vi.stubEnv('WEB_APP_URL', origin);
+      vi.stubEnv('ADDITIONAL_ALLOWED_ORIGINS', 'https://other.example,http://pagespace.ai');
+      try {
+        const headers = new Headers(authorization);
+        if (requestOrigin !== undefined) headers.set('Origin', requestOrigin);
+        const response = await POST(new Request(endpoint, { method: 'POST', headers }));
 
-      expect(response.status).toBe(403);
-      expect(response.headers.get('set-cookie')).toBeNull();
-    } finally {
-      vi.unstubAllEnvs();
-    }
+        expect(response.status).toBe(403);
+        expect(response.headers.get('set-cookie')).toBeNull();
+        expect(validateSessionWithReason).not.toHaveBeenCalled();
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
+
+  it('accepts the same browser origin when Next uses the container bind address in the request URL', async () => {
+    const response = await POST(new Request('http://0.0.0.0:3000/api/auth/mobile/navigation-session', {
+      method: 'POST',
+      headers: {
+        ...authorization,
+        ...sameOrigin,
+        Host: 'pagespace.ai',
+        'X-Forwarded-Proto': 'https',
+      },
+    }));
+    expect(response.status).toBe(204);
   });
 });
