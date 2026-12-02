@@ -8,7 +8,7 @@ import type {
   UIMessageStreamWriter,
 } from 'ai';
 import type { ProviderMetadataCarrier } from '@pagespace/lib/monitoring/ai-monitoring';
-import { classifyAttempt } from './agent-finish-classifier';
+import { classifyAttempt, isContentChunk } from './agent-finish-classifier';
 import { contextOverflowLimitTokens, isContextOverflowError } from './context-overflow-error';
 import { overflowRecoveryBudget, trimModelMessagesToBudget } from './context-overflow-trim';
 import { withoutEmptyAssistantMessages } from './empty-assistant-messages';
@@ -178,6 +178,19 @@ export function isRunAborted(params: {
   return params.agentRun?.terminalReason === 'aborted' || params.abortSignal.aborted;
 }
 
+export function createStreamErrorHandler(
+  logger: Pick<Logger, 'warn'>,
+  message: string,
+  meta: Record<string, unknown>,
+): (event: { error: unknown }) => void {
+  return ({ error }) => {
+    logger.warn(message, {
+      ...meta,
+      error: error instanceof Error ? error.message : error,
+    });
+  };
+}
+
 /**
  * Whether a run counts as a success in usage monitoring: anything but a give-up the person sees
  * as an error — retries exhausted, a provider failure after content, or a conversation that no
@@ -190,6 +203,7 @@ export function agentRunSucceeded(
   return (
     agentRun?.finalOutcome !== 'exhausted' &&
     agentRun?.terminalReason !== 'provider-error' &&
+    agentRun?.terminalReason !== 'ambiguous' &&
     agentRun?.terminalReason !== 'context-overflow'
   );
 }
@@ -317,17 +331,17 @@ export async function runAgentWithRetry(
     let caughtError: unknown;
     let streamError: unknown;
     let emittedContent = false;
+    // Per-step content tracking: reset on every `start-step` so a transient failure
+    // after earlier steps finished (e.g. an upstream 502 on the next step before it
+    // streams anything) is distinguished from a drop mid-text/mid-tool.
+    let lastStepEmittedContent = false;
+    let errorAfterStepClosed = false;
     // Which step is streaming, and what it has produced so far — read only if an abort
     // lands mid-step (see AbortedStepEstimate).
     let stepOpen = false;
     let finishedStepChunks = 0;
     let inFlightOutput = '';
     const streamedToolInputs = new Set<string>();
-    // We only ever retry attempts that streamed NO content (see classifyAttempt:
-    // emittedContent), which means no tool ran and nothing was committed — so each
-    // attempt safely re-runs from the same messages with no re-feed needed. (The one
-    // exception, a context overflow after content, continues from the finished steps
-    // rather than re-running them — see the loop below.)
     // buildStreamText is invoked INSIDE the try so a synchronous factory throw (bad
     // config) is caught and classified, not allowed to escape the single envelope.
     let aiResult: AgentStreamResult | undefined;
@@ -338,7 +352,7 @@ export async function runAgentWithRetry(
         suppressFinish: true,
         suppressError: true,
         // Fires even if the stream then throws, so a mid-stream drop AFTER content is
-        // correctly classified as unrecoverable (no from-scratch retry → no duplication).
+        // correctly classified (no from-scratch retry → no duplication).
         onContent: () => {
           emittedContent = true;
         },
@@ -348,15 +362,25 @@ export async function runAgentWithRetry(
           streamError = error;
         },
         onChunk: (chunk) => {
+          if (isContentChunk(chunk)) {
+            lastStepEmittedContent = true;
+          }
           switch (chunk.type) {
             case 'start-step':
               stepOpen = true;
+              lastStepEmittedContent = false;
+              errorAfterStepClosed = false;
               inFlightOutput = '';
               streamedToolInputs.clear();
               break;
             case 'finish-step':
               stepOpen = false;
               finishedStepChunks++;
+              break;
+            case 'error':
+              if (!stepOpen && finishedStepChunks > 0) {
+                errorAfterStepClosed = true;
+              }
               break;
             case 'text-delta':
             case 'reasoning-delta':
@@ -377,8 +401,13 @@ export async function runAgentWithRetry(
       });
     } catch (error) {
       caughtError = error;
+      if (!stepOpen && finishedStepChunks > 0) {
+        errorAfterStepClosed = true;
+      }
     }
     caughtError ??= streamError;
+    const inFlightStepEmittedContent =
+      !stepOpen && errorAfterStepClosed ? false : lastStepEmittedContent;
 
     // The stream may have errored mid-flight (or buildStreamText threw, leaving aiResult
     // undefined); default each field defensively so a failed attempt is classified.
@@ -428,7 +457,7 @@ export async function runAgentWithRetry(
       };
     }
 
-    return { finishReason, caughtError, responseMessages, stepResults, emittedContent };
+    return { finishReason, caughtError, responseMessages, stepResults, emittedContent, inFlightStepEmittedContent };
   };
 
   /**
@@ -478,19 +507,27 @@ export async function runAgentWithRetry(
   let retry = 0;
   for (;;) {
     attempts++;
-    const { finishReason, caughtError, responseMessages, stepResults, emittedContent } =
-      await runCall(callMessages, callOptions);
+    const currentMaxSteps = callOptions?.maxSteps ?? maxSteps;
+    const {
+      finishReason,
+      caughtError,
+      responseMessages,
+      stepResults,
+      emittedContent,
+      inFlightStepEmittedContent,
+    } = await runCall(callMessages, callOptions);
 
     const outcome = classifyAttempt({
       finishReason,
       caughtError,
       responseMessages,
       stepCount: stepResults.length,
-      maxSteps: callOptions?.maxSteps ?? maxSteps,
+      maxSteps: currentMaxSteps,
       finishToolName,
       pauseToolNames,
       aborted: abortSignal.aborted,
       emittedContent,
+      inFlightStepEmittedContent,
     });
 
     if (outcome.kind === 'clean') {
@@ -523,13 +560,14 @@ export async function runAgentWithRetry(
       callMessages = recovery.messages;
       // A continuation runs only the steps the turn has left (the refused step never ran).
       callOptions = {
+        ...callOptions,
         contextBudgetTokens: recovery.budget,
-        ...(emittedContent ? { maxSteps: Math.max(1, maxSteps - stepResults.length) } : {}),
+        ...(emittedContent ? { maxSteps: Math.max(1, currentMaxSteps - stepResults.length) } : {}),
       };
       continue;
     }
 
-    // outcome.kind === 'retry'
+    // outcome.kind === 'retry' | 'continue'
     if (abortSignal.aborted) {
       finalOutcome = 'terminal';
       terminalReason = 'aborted';
@@ -548,11 +586,27 @@ export async function runAgentWithRetry(
       break;
     }
 
-    logger.info('runAgentWithRetry: retrying agent loop', {
-      attempt: retry + 1,
-      reason: outcome.reason,
-      elapsedMs: elapsed,
-    });
+    if (outcome.kind === 'continue') {
+      // Earlier steps completed and streamed; advance the transcript past them and
+      // spend only the remaining step budget so completed tool calls are never re-run.
+      callMessages = [...callMessages, ...withoutEmptyAssistantMessages(responseMessages)];
+      callOptions = {
+        ...callOptions,
+        maxSteps: Math.max(1, currentMaxSteps - stepResults.length),
+      };
+    }
+
+    logger.info(
+      outcome.kind === 'continue'
+        ? 'runAgentWithRetry: continuing agent loop from completed steps'
+        : 'runAgentWithRetry: retrying agent loop',
+      {
+        attempt: retry + 1,
+        reason: outcome.reason,
+        ...(outcome.kind === 'continue' ? { finishedSteps: stepResults.length } : {}),
+        elapsedMs: elapsed,
+      },
+    );
 
     // Abort-aware backoff: resolve immediately if the user stops mid-wait, so we don't
     // keep the request alive for the full delay after a cancellation.
@@ -629,18 +683,23 @@ export async function runAgentWithRetry(
     const data: TurnErrorData = { code: 'context-overflow', compacting: overflowCompactionStarted };
     safeWrite({ type: TURN_ERROR_PART_TYPE, data });
     safeWrite({ type: 'error', errorText: turnErrorMessage(data) });
-  } else if (finalOutcome === 'exhausted' || terminalReason === 'provider-error') {
-    // Surface a non-network error whenever we give up without a usable result: any retry
-    // exhaustion (provider-error / ambiguous / time-budget — these attempts produced no
-    // content) or an after-content provider-error terminal. NOT for content-bearing
-    // terminals (length / content-filter / step-budget / tool-calls-no-finish), which
-    // already streamed a real (if truncated/incomplete) response, nor for user aborts.
-    // Phrasing avoids implying a network failure — auto-retry on the client is a manual
-    // action now (useStreamRecovery deleted, epic leaf 6.1), so nothing reclassifies this.
-    safeWrite({
-      type: 'error',
-      errorText: 'The assistant could not complete its response. Please try again.',
-    });
+  } else if (
+    finalOutcome === 'exhausted' ||
+    terminalReason === 'provider-error' ||
+    terminalReason === 'ambiguous'
+  ) {
+    // Persist the turn error in the message itself (so reloads and other tabs see why the
+    // turn stopped instead of a silent string of tool calls) AND emit the stream error
+    // frame for live toast feedback. NOT for deliberate content-bearing stops (length /
+    // content-filter / step-budget / awaiting-user-input) nor user aborts.
+    const data: TurnErrorData = { code: 'provider-error' };
+    safeWrite({ type: TURN_ERROR_PART_TYPE, data });
+    safeWrite({ type: 'error', errorText: turnErrorMessage(data) });
+  } else if (finalOutcome === 'clean' && finalReplyCall?.replied === false) {
+    // Even the forced text-only reply call wrote nothing — persist a visible notice so
+    // the user is never left staring at an unexplained silent end after tool calls.
+    const data: TurnErrorData = { code: 'empty-response' };
+    safeWrite({ type: TURN_ERROR_PART_TYPE, data });
   }
 
   safeWrite({ type: 'finish' });

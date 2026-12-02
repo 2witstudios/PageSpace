@@ -1,15 +1,23 @@
 import type { ModelMessage } from 'ai';
 
 /**
- * Whether an assistant message carries nothing a model can read: no content at all, or only
- * blank text. Such a message comes from a step that produced no output, or from a stored row
+ * Whether an assistant message carries nothing a model can act on: no content at all,
+ * only blank text, or only reasoning with no visible text or tool calls. Such a message
+ * comes from a step that produced no output, a reasoning-only stop, or a stored row
  * whose only parts are UI-only (`data-*`, `step-start`), which conversion leaves empty.
  */
 const isEmptyAssistantMessage = (message: ModelMessage): boolean => {
   if (message.role !== 'assistant') return false;
   const { content } = message;
   if (typeof content === 'string') return content.trim().length === 0;
-  return Array.isArray(content) && content.every((part) => part.type === 'text' && part.text.trim().length === 0);
+  return (
+    Array.isArray(content) &&
+    content.every(
+      (part) =>
+        part.type === 'reasoning' ||
+        (part.type === 'text' && part.text.trim().length === 0),
+    )
+  );
 };
 
 /**

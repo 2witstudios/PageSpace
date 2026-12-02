@@ -297,3 +297,107 @@ describe('classifyAttempt — context overflow (CHAT-7)', () => {
     });
   });
 });
+
+describe('classifyAttempt — mid-loop continuation at clean step boundaries', () => {
+  const completedStep: ModelMessage[] = [
+    assistantToolCall('read_page', 'c1'),
+    {
+      role: 'tool',
+      content: [{ type: 'tool-result', toolCallId: 'c1', toolName: 'read_page', output: { type: 'text', value: 'ok' } }],
+    },
+  ];
+
+  it('continues from finished steps when a provider error happens before the next step emits content', () => {
+    assert({
+      given: 'earlier steps streamed tool results, and the next step failed with a provider error before emitting anything',
+      should: 'classify as continue:provider-error rather than giving up',
+      actual: classifyAttempt(
+        base({
+          finishReason: 'error',
+          caughtError: { code: 502, message: 'Network connection lost.', metadata: { error_type: 'provider_unavailable' } },
+          responseMessages: completedStep,
+          stepCount: 2,
+          maxSteps: 100,
+          emittedContent: true,
+          inFlightStepEmittedContent: false,
+        }),
+      ),
+      expected: { kind: 'continue', reason: 'provider-error' },
+    });
+  });
+
+  it('continues from finished steps when an ambiguous finish happens before the next step emits content', () => {
+    assert({
+      given: 'earlier steps streamed tool results, and the next step ended with finishReason other without emitting content',
+      should: 'classify as continue:ambiguous',
+      actual: classifyAttempt(
+        base({
+          finishReason: 'other',
+          responseMessages: completedStep,
+          stepCount: 2,
+          maxSteps: 100,
+          emittedContent: true,
+          inFlightStepEmittedContent: false,
+        }),
+      ),
+      expected: { kind: 'continue', reason: 'ambiguous' },
+    });
+  });
+
+  it('stays terminal when the failing step itself already streamed content', () => {
+    assert({
+      given: 'the failing step emitted partial text before dropping',
+      should: 'stay terminal:provider-error so partial output is never duplicated',
+      actual: classifyAttempt(
+        base({
+          finishReason: 'error',
+          caughtError: new Error('502'),
+          responseMessages: [...completedStep, assistantText('Partial ')],
+          stepCount: 2,
+          maxSteps: 100,
+          emittedContent: true,
+          inFlightStepEmittedContent: true,
+        }),
+      ),
+      expected: { kind: 'terminal', reason: 'provider-error' },
+    });
+  });
+
+  it('stays terminal when the step budget is already exhausted', () => {
+    assert({
+      given: 'a provider error at a clean step boundary when stepCount has reached maxSteps',
+      should: 'stay terminal:provider-error rather than exceeding maxSteps',
+      actual: classifyAttempt(
+        base({
+          finishReason: 'error',
+          caughtError: new Error('502'),
+          responseMessages: completedStep,
+          stepCount: 100,
+          maxSteps: 100,
+          emittedContent: true,
+          inFlightStepEmittedContent: false,
+        }),
+      ),
+      expected: { kind: 'terminal', reason: 'provider-error' },
+    });
+  });
+
+  it('stays terminal when emittedContent is true but responseMessages has no completed step to continue from', () => {
+    assert({
+      given: 'content was emitted but responseMessages is empty',
+      should: 'stay terminal:provider-error (retrying without completed messages would duplicate work)',
+      actual: classifyAttempt(
+        base({
+          finishReason: 'error',
+          caughtError: new Error('502'),
+          responseMessages: [],
+          stepCount: 1,
+          maxSteps: 100,
+          emittedContent: true,
+          inFlightStepEmittedContent: false,
+        }),
+      ),
+      expected: { kind: 'terminal', reason: 'provider-error' },
+    });
+  });
+});
