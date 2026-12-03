@@ -239,7 +239,7 @@ test.describe('signed in', () => {
     await expect(showSidebar(imagoColumn(page))).toHaveCount(0);
   });
 
-  test('opening the close destination in another tab leaves the current pane choices alone', async ({ page }) => {
+  test('Close Page reveals the ground while preserving the docked fold in this tab', async ({ page }) => {
     const file = await factories.createPage(homeDriveId, { title: 'Keep the current object' });
     const filePath = imagoPath(homeDriveId, `files/${file.id}`);
     const files = imagoPath(homeDriveId, 'files');
@@ -263,7 +263,7 @@ test.describe('signed in', () => {
     await expect(shell(page)).toHaveAttribute('data-imago', 'ground');
     await page.goBack();
     await page.waitForURL(pathnameIs(filePath));
-    await expect(shell(page)).toHaveAttribute('data-imago', 'docked');
+    await expect(shell(page)).toHaveAttribute('data-imago', 'collapsed');
   });
 
   test('a pending Close Page cannot reopen Imago when another navigation wins', async ({ page }) => {

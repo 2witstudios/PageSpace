@@ -16,9 +16,7 @@ import { useAgentConversations, useImagoAgents } from '@/ui/chat/use-chat-data/u
 import { imagoPageIdOf } from '@/ui/chat/chat-agents/chat-agents';
 import { ToolbarStrip } from '@/ui/frame/toolbar-strip/toolbar-strip';
 import { SettingsSubnav } from '@/ui/files/settings-subnav/settings-subnav';
-import { getUiState } from '@/ui/store/store';
 import { useScrollToMessage } from '@/retained/hooks/useScrollToMessage';
-import { dispatch, transactions } from '@/ui/store/transactions';
 import type { PageTypeProps } from './shared';
 import { ChipsRow } from '@/ui/chat/chips-row/chips-row';
 
@@ -231,16 +229,6 @@ export function AgentPage({ page, driveId, pageId }: PageTypeProps) {
     if (!params.get(CONVERSATION_PARAM)) setViewState(agentViewFrom(params.get(TAB_PARAM)));
     setCategoryState(agentCategoryFrom(params.get(CATEGORY_PARAM)));
   }, []);
-
-  // Ask opens the side chat with this agent, so entering the page selects it there; leaving hands
-  // the column back to the agent it had, so opening an object never changes the agent for good.
-  useEffect(() => {
-    const before = getUiState().resources.chatAgent;
-    dispatch(transactions.selectAgent, { id: pageId, title: page.title });
-    return () => {
-      if (getUiState().resources.chatAgent?.id === pageId) dispatch(transactions.selectAgent, before);
-    };
-  }, [pageId, page.title]);
 
   const select = useCallback((next: AgentView) => {
     setViewState(next);

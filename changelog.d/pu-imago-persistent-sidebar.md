@@ -1,0 +1,1 @@
+- Opening AI pages in Imago keeps the sidebar’s selected agent, conversation, draft, and open or collapsed state. The center chat follows the page and has its own composer.

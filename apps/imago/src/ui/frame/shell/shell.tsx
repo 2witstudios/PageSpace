@@ -259,7 +259,7 @@ function ShellFrame({ children, homeDriveId }: Omit<ShellProps, 'initialDrives'>
   const row = useRowWidth();
   const workspace = layoutFor(stage, {
     collapsedSections,
-    imagoCollapsed: !pageClosed && imagoCollapsed,
+    imagoCollapsed,
     imagoClosed: !pageClosed && imagoClosed,
     paneSheetOpen,
     phoneDrawerOpen,

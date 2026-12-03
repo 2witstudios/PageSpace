@@ -64,6 +64,7 @@ export const stagePlugin = {
     collapseImago: (state: UiState): UiState => withImago(state, { imagoCollapsed: true }),
     expandImago: (state: UiState): UiState => withImago(state, { imagoCollapsed: false }),
     closeImago: (state: UiState): UiState => withImago(state, { imagoClosed: true }),
+    openImagoGround: (state: UiState): UiState => withImago(state, { imagoClosed: false }),
     /** Ask Imago: open it, docked or on the ground, whatever hid it. */
     openImago: (state: UiState): UiState => withImago(state, { imagoCollapsed: false, imagoClosed: false }),
   },

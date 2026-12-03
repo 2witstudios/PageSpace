@@ -243,26 +243,14 @@ describe('AgentPage', () => {
 });
 
 describe('AgentPage entry and the Imago column (IMC-3.11)', () => {
-  test('leaves Imago open and selects this agent for the side chat', () => {
+  test('leaves the Imago sidebar open', () => {
     dispatch(transactions.expandImago, undefined);
     mount(createElement(AgentPage, props));
     assert({
       given: 'the viewer entering an agent page with Imago open',
-      should: 'keep Imago docked and point the side chat at this agent',
-      actual: { collapsed: getUiState().resources.imagoCollapsed, agent: getUiState().resources.chatAgent },
-      expected: { collapsed: false, agent: { id: 'a1', title: 'Launch Agent' } },
-    });
-  });
-
-  test('hands the side chat back to its agent on leaving the page', () => {
-    dispatch(transactions.selectAgent, null);
-    mount(createElement(AgentPage, props));
-    unmountAll();
-    assert({
-      given: 'Imago talking as Imago, then an agent page entered and left',
-      should: 'leave the side chat with Imago again',
-      actual: getUiState().resources.chatAgent,
-      expected: null,
+      should: 'keep the sidebar docked',
+      actual: getUiState().resources.imagoCollapsed,
+      expected: false,
     });
   });
 
