@@ -33,14 +33,14 @@ export type ChatHistoryProps = {
 };
 
 export function ChatHistory({ drawer = false, onPick, scope }: ChatHistoryProps = {}) {
-  const { agents, agentId, error: agentsError } = useChatAgent();
+  const { agents, agentId, chosenAgent, error: agentsError } = useChatAgent();
   const { conversations, error, hasMore, isLoadingMore, loadMore, revalidate } = useAgentConversations(agentId);
   const chatConversationId = useUiState(selectConversation);
   const chatNew = useUiState(selectNew);
   const activeId = shownConversationId({ chatConversationId, chatNew }, conversations?.[0]?.id ?? null);
   // "Search chats" filters what has loaded: the conversations route has no search yet
   // (needs-api — conversation title search).
-  const [filter, setFilter] = useSidebarControl(`chat:${agentId ?? 'imago'}:filter`, '');
+  const [filter, setFilter] = useSidebarControl(`chat:${chosenAgent?.id ?? 'imago'}:filter`, '');
   const query = filter.trim().toLowerCase();
   const shown = conversations?.filter((conversation) => query === '' || conversation.title.toLowerCase().includes(query));
 
