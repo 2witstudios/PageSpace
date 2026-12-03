@@ -57,6 +57,8 @@ async function geometry(input: Locator) {
  * actual native caret indices without relying only on a second DOM mirror.
  */
 async function expectGlyph(input: Locator, index: number, tolerance: number) {
+  // The phone assistant sheet can still be sliding when its textarea mounts.
+  await input.click({ trial: true });
   const measured = await input.evaluate((textarea: HTMLTextAreaElement, { index, textLayout }) => {
     const overlay = textarea.parentElement!.querySelector<HTMLElement>('[data-mention-overlay]')!;
     const style = getComputedStyle(textarea);
