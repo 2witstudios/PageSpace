@@ -4,12 +4,13 @@ import { taskItems } from '@pagespace/db/schema/tasks';
 import { pages } from '@pagespace/db/schema/core';
 import { eq } from '@pagespace/db/operators';
 import { driveMembers } from '@pagespace/db/schema/members';
+import { conversations } from '@pagespace/db/schema/conversations';
 import { factories } from '@pagespace/db/test/factories';
 import { DEFAULT_AI_MODEL, DEFAULT_AI_PROVIDER } from '@pagespace/lib/ai/model-defaults';
 import { authedContext, gotoChatPage, sendChatMessage } from '../fixtures/chat.fixture';
 import { deleteUsers, freshBrowser, hydrated, imagoPath, imagoUser, signIn } from '../fixtures/imago.fixture';
 import { browserGet } from '../fixtures/browser-api.fixture';
-import { createAgentPage, seedChatConversation, seedUser } from '../support/db';
+import { createAgentPage, createGlobalConversation, seedChatConversation, seedUser } from '../support/db';
 import { mockStreams, releaseStreams, resetMock, setStreamConfig } from '../support/http';
 
 const mock = process.env.E2E_MOCK_OPENROUTER_URL ?? 'http://127.0.0.1:4998';
@@ -135,26 +136,52 @@ test('Imago keeps an All drives tab across phone, reload and browser history', a
   }
 });
 
-test('the preview API checks a second viewer’s access after a grant and after revocation', async ({ browser, baseURL }) => {
+test('a shared transcript and the preview API reflect a second viewer’s grant and revocation', async ({ browser, baseURL, request }) => {
+  await resetMock(request);
   const owner = await seedUser();
   const viewer = await seedUser();
   const target = await destination(owner.userId);
+  const agentId = await createAgentPage(owner.driveId, owner.userId);
+  await db.update(pages).set({ userScopedAccess: true }).where(eq(pages.id, agentId));
+  const conversationId = await seedChatConversation(agentId, owner.userId);
+  await db.update(conversations).set({ isShared: true }).where(eq(conversations.id, conversationId));
+  await factories.createDriveMember(owner.driveId, viewer.userId, { role: 'MEMBER' });
   const context = await authedContext(browser, viewer.sessionToken, baseURL!);
+  const sender = await authedContext(browser, owner.sessionToken, baseURL!);
   try {
+    const origin = await sender.newPage();
+    await gotoChatPage(origin, owner.driveId, agentId);
+    const prompt = 'Show the notes in our shared transcript';
+    await nextTool(request, 'show_page', target.pageId);
+    await sendChatMessage(origin.getByTestId('session-chat'), prompt);
+    await expect(origin.getByText('A visible page excerpt.')).toBeVisible({ timeout: TURN });
+    await expect(origin.getByTestId('chat-stop')).toHaveCount(0, { timeout: TURN });
+
     const page = await context.newPage();
-    await page.goto(`/dashboard/${viewer.driveId}`);
+    await gotoChatPage(page, owner.driveId, agentId);
+    const transcript = page.getByTestId('session-chat');
+    const excerpt = transcript.getByText('A visible page excerpt.');
+    const unavailable = transcript.getByText('Page preview unavailable.', { exact: true });
     const preview = () => page.evaluate(async (pageId) => {
       const response = await fetch(`/api/pages/${pageId}/preview`);
       return { status: response.status, body: await response.text() };
     }, target.pageId);
 
+    await expect(transcript.getByText(prompt, { exact: true })).toBeVisible();
+    await expect(unavailable).toBeVisible({ timeout: TURN });
     expect(await preview()).toEqual({ status: 404, body: JSON.stringify({ error: 'Page unavailable' }) });
     const grant = await factories.createDriveMember(target.driveId, viewer.userId, { role: 'MEMBER' });
     await expect.poll(preview, { timeout: TURN }).toEqual({ status: 200, body: expect.stringContaining('A visible page excerpt.') });
+    await page.reload();
+    await expect(excerpt).toBeVisible({ timeout: TURN });
     await db.delete(driveMembers).where(eq(driveMembers.id, grant.id));
     await expect.poll(preview, { timeout: TURN }).toEqual({ status: 404, body: JSON.stringify({ error: 'Page unavailable' }) });
+    await page.reload();
+    await expect(unavailable).toBeVisible({ timeout: TURN });
+    await expect(excerpt).toHaveCount(0);
   } finally {
-    await context.close();
+    await Promise.all([context.close(), sender.close()]);
+    await resetMock(request);
     await deleteUsers([owner.userId, viewer.userId]);
   }
 });
@@ -234,6 +261,34 @@ test('Classic’s main assistant, phone sidebar and assistant grid use their own
     await context.close();
     await resetMock(request);
     await deleteUsers([user.userId]);
+  }
+});
+
+test('Imago Console places a page from the retained global assistant chat pane', async ({ browser, baseURL, request }) => {
+  await resetMock(request);
+  const user = await imagoUser('Assistant grid presentation', { currentAiProvider: DEFAULT_AI_PROVIDER, currentAiModel: DEFAULT_AI_MODEL });
+  const target = await destination(user.id);
+  const { context, page } = await freshBrowser(browser, baseURL!);
+  try {
+    await page.setViewportSize({ width: 1450, height: 900 });
+    await signIn(page, user, imagoPath(user.homeDriveId));
+    const conversationId = await createGlobalConversation(user.id);
+    const workspaceId = await bindConversation(page, user.homeDriveId, conversationId, { envId: null });
+    const source = (await nodesFor(page, workspaceId)).find((node) => node.target?.kind === 'chat' && node.target.id === conversationId);
+    expect(source).toBeDefined();
+    await page.goto(`${imagoPath(user.homeDriveId, 'agents')}?workspace=${workspaceId}&c=${conversationId}`);
+    await hydrated(page);
+    const grid = page.getByTestId('session-panes');
+    await scriptTool(request, 'execute_tool', { tool_name: 'open_page_pane', parameters: { pageId: target.pageId } });
+    expect(await sendTurn(page, grid.getByTestId('chat-textarea'), 'Open these notes from the assistant pane')).toMatchObject({
+      conversationId, presentation: { grid: { workspaceId, nodeId: source?.id } },
+    });
+    await expect.poll(async () => (await nodesFor(page, workspaceId)).filter((node) => node.target?.kind === 'page' && node.target.id === target.pageId).length, { timeout: TURN }).toBe(1);
+    await expect(grid.getByTestId('pane-bar').filter({ hasText: 'Presentation notes' })).toHaveAttribute('data-active', 'true', { timeout: TURN });
+  } finally {
+    await context.close();
+    await resetMock(request);
+    await deleteUsers([user.id]);
   }
 });
 
