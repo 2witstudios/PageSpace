@@ -87,7 +87,7 @@ const mockSession = (userId: string, role: 'user' | 'admin' = 'user'): SessionAu
 });
 
 function makeRequest(method: 'GET' | 'POST' | 'PATCH' | 'DELETE', body?: unknown): Request {
-  return new Request('http://localhost:3000/api/ai/settings', {
+  return new Request('http://localhost:3000/api/ai/settings?view=models', {
     method,
     headers: { 'Content-Type': 'application/json' },
     body: body ? JSON.stringify(body) : undefined,
@@ -116,10 +116,34 @@ describe('AI settings route', () => {
   });
 
   describe('GET', () => {
+    it('lets the previous Imago picker index the current response and apply model policy', async () => {
+      process.env.OPENROUTER_DEFAULT_API_KEY = 'or-key';
+      process.env.GLM_CODER_DEFAULT_API_KEY = 'glm-key';
+      process.env.OLLAMA_BASE_URL = 'https://local.example.test';
+      vi.mocked(offeredModels).mockResolvedValueOnce({ openai: ['openai/gpt-5.4-nano'] });
+
+      const response = await GET(new Request('http://localhost:3000/api/ai/settings?driveId=drive-org'));
+      const providerSettings = await response.json();
+      // The previous compact picker directly indexes the map on every catalog family.
+      const previousClientCanChoose = (providerId: string) =>
+        (providerSettings.providers[providerId]?.isAvailable ?? false)
+        && (!providerSettings.allowedModels || providerId in providerSettings.allowedModels);
+
+      expect(['openai', 'anthropic', 'ollama', 'glm'].filter(previousClientCanChoose)).toEqual(['openai']);
+      expect(providerSettings.userSubscriptionTier).toBe('pro');
+      expect(providerSettings.allowedModels.openai).toEqual(['openai/gpt-5.4-nano']);
+      expect(JSON.stringify(providerSettings)).not.toContain('local.example.test');
+    });
+
+    it('returns an indexable empty map to the previous Imago picker when no models are configured', async () => {
+      const providerSettings = await (await GET(new Request('http://localhost:3000/api/ai/settings'))).json();
+      expect(providerSettings.providers.openai?.isAvailable ?? false).toBe(false);
+    });
+
     it('POL-8 (partial) with a driveId the caller can reach, returns the models that drive\'s org allows, as the server computed them', async () => {
       process.env.OPENROUTER_DEFAULT_API_KEY = 'or-key';
       vi.mocked(offeredModels).mockResolvedValueOnce({ openai: ['openai/gpt-5.4-nano'] });
-      const response = await GET(new Request('http://localhost:3000/api/ai/settings?driveId=drive-org'));
+      const response = await GET(new Request('http://localhost:3000/api/ai/settings?view=models&driveId=drive-org'));
       const body = await response.json();
 
       expect(response.status).toBe(200);
@@ -131,7 +155,7 @@ describe('AI settings route', () => {
 
     it('POL-8 (partial) a drive the caller cannot reach is not found, and its policy is never read', async () => {
       vi.mocked(getPrincipalDriveAccess).mockResolvedValueOnce(false);
-      const response = await GET(new Request('http://localhost:3000/api/ai/settings?driveId=drive-other'));
+      const response = await GET(new Request('http://localhost:3000/api/ai/settings?view=models&driveId=drive-other'));
 
       expect(response.status).toBe(404);
       expect(offeredModels).not.toHaveBeenCalled();

@@ -54,7 +54,9 @@ export function useProviderSettings({
   const loadProviderSettings = useCallback(async () => {
     try {
       setIsLoading(true);
-      const endpoint = pageId ? `/api/ai/chat?pageId=${pageId}` : '/api/ai/chat';
+      const searchParams = new URLSearchParams({ view: 'models' });
+      if (pageId) searchParams.set('pageId', pageId);
+      const endpoint = `/api/ai/chat?${searchParams}`;
       const response = await fetchWithAuth(endpoint);
 
       if (response.ok) {

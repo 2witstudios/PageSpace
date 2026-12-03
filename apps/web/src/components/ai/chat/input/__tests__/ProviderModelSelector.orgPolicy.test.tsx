@@ -23,7 +23,7 @@ describe('ProviderModelSelector', () => {
         <ProviderModelSelector driveId="drive-org" onChange={onChange} />
       </SWRConfig>,
     );
-    expect(fetchWithAuth).toHaveBeenCalledWith('/api/ai/settings?driveId=drive-org');
+    expect(fetchWithAuth).toHaveBeenCalledWith('/api/ai/settings?view=models&driveId=drive-org');
     fireEvent.click(screen.getByRole('button', { name: 'Chat model' }));
     fireEvent.click(await screen.findByRole('button', { name: displayName }));
     await waitFor(() => expect(onChange).toHaveBeenCalledWith(routedProvider, id));

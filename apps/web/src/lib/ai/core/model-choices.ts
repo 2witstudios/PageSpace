@@ -69,9 +69,19 @@ export function isValidModelChoice(provider: string, model: unknown): model is s
     && (isDynamicModelProvider(provider) || isValidModel(provider, model));
 }
 
+function isSelectableProvider(provider: string) {
+  return canChooseModelProvider(provider) && isModelProviderAvailable(provider);
+}
+
 export function hasChatModels() {
-  return Object.keys(AI_PROVIDERS).some((provider) =>
-    canChooseModelProvider(provider) && isModelProviderAvailable(provider));
+  return Object.keys(AI_PROVIDERS).some(isSelectableProvider);
+}
+
+/** The previous page-agent form indexes this map when rendering its picker. */
+export function getLegacyChatProviders() {
+  return Object.fromEntries(
+    Object.keys(AI_PROVIDERS).filter(isSelectableProvider).map((provider) => [provider, { isAvailable: true }]),
+  );
 }
 
 interface ModelScope {
@@ -87,8 +97,7 @@ export async function getChatModelChoices(scope: ModelScope) {
   const { userId, isAdmin, tier, driveId, currentProvider, currentModel } = scope;
   const policy = await offeredModels(driveId);
   const providers = Object.entries(AI_PROVIDERS).filter(([provider]) =>
-    canChooseModelProvider(provider) && isModelProviderAvailable(provider)
-    && (!policy || Object.hasOwn(policy, provider)));
+    isSelectableProvider(provider) && (!policy || Object.hasOwn(policy, provider)));
 
   const choices = await Promise.all(providers.map(async ([provider, entry]) => {
     const discoveredModels = await discoverLocalModels(provider, userId);

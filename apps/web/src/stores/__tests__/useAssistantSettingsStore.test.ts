@@ -285,14 +285,14 @@ describe('useAssistantSettingsStore', () => {
   // loadSettings Tests
   // ============================================
   describe('loadSettings', () => {
-    it('should fetch from /api/ai/settings', async () => {
+    it('should fetch the model settings view', async () => {
       const { result } = renderHook(() => useAssistantSettingsStore());
 
       await act(async () => {
         await result.current.loadSettings();
       });
 
-      expect(mockFetchWithAuth).toHaveBeenCalledWith('/api/ai/settings');
+      expect(mockFetchWithAuth).toHaveBeenCalledWith('/api/ai/settings?view=models');
     });
 
     it('should update state from API response', async () => {

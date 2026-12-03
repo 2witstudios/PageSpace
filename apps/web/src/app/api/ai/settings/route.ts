@@ -27,7 +27,8 @@ export async function GET(request: Request) {
     }
     const userId = auth.userId;
 
-    const driveId = new URL(request.url).searchParams.get('driveId');
+    const { searchParams } = new URL(request.url);
+    const driveId = searchParams.get('driveId');
     if (driveId && !(await getPrincipalDriveAccess(auth, driveId))) {
       // A member the org's sign-in policy holds back is told to sign in again, not just refused (D-OW-45).
       return deniedResponse(actorFromAuth(auth), driveId, NextResponse.json({ error: 'Drive not found' }, { status: 404 }));
@@ -54,15 +55,29 @@ export async function GET(request: Request) {
       user?.currentAiModel,
     );
 
-    return NextResponse.json({
+    const chatModels = await getChatModelChoices({ userId, isAdmin, tier, driveId, currentProvider, currentModel });
+    const settings = {
       currentProvider,
       currentModel,
       imageGenerationModel: user?.imageGenerationModel ?? null,
       isAdmin,
+      userSubscriptionTier: tier,
       imageGenerationAvailable: !isOnPrem(),
       isAnyProviderConfigured: hasChatModels(),
-      chatModels: await getChatModelChoices({ userId, isAdmin, tier, driveId, currentProvider, currentModel }),
-    });
+      chatModels,
+    };
+    if (searchParams.get('view') === 'models') return NextResponse.json(settings);
+
+    // Previously deployed clients index providers directly and apply the allowlist locally.
+    const allowedModels: Record<string, string[]> = {};
+    for (const choice of chatModels) {
+      const provider = modelProviderFromFamily(choice.provider);
+      (allowedModels[provider] ??= []).push(choice.id);
+    }
+    const providers = Object.fromEntries(
+      Object.keys(allowedModels).map((provider) => [provider, { isAvailable: true }]),
+    );
+    return NextResponse.json({ ...settings, providers, allowedModels });
   } catch (error) {
     loggers.ai.error('Failed to get AI settings', error as Error);
     return NextResponse.json(

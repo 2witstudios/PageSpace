@@ -9,6 +9,8 @@ async function fetchModelSettings(url: string): Promise<ModelSettings> {
 }
 
 export function useModelSettings(driveId?: string | null) {
-  const url = driveId ? `/api/ai/settings?driveId=${encodeURIComponent(driveId)}` : '/api/ai/settings';
+  const searchParams = new URLSearchParams({ view: 'models' });
+  if (driveId) searchParams.set('driveId', driveId);
+  const url = `/api/ai/settings?${searchParams}`;
   return useSWR(url, fetchModelSettings);
 }

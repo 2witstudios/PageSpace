@@ -70,12 +70,25 @@ describe('saving a model on a page in an org drive', () => {
 });
 
 describe('reading chat settings', () => {
+  it('keeps provider lookup working for previous page-agent settings clients', async () => {
+    selectQueue.rows = [
+      [{ currentAiProvider: 'zai', currentAiModel: 'z-ai/glm-5.3-flash' }],
+      [{ aiProvider: 'zai', aiModel: 'z-ai/glm-5.3-flash' }],
+    ];
+    vi.stubEnv('GLM_CODER_DEFAULT_API_KEY', 'glm-key');
+    const response = await getAiChatSettings(new Request(`https://example.test/api/ai/chat?pageId=${PAGE_ID}`));
+    expect(response.status).toBe(200);
+    const settings = await response.json();
+    expect(settings.providers.zai?.isAvailable ?? false).toBe(true);
+    expect(settings.providers.glm?.isAvailable ?? false).toBe(false);
+  });
+
   it('resolves the current pair without publishing any provider inventory', async () => {
     selectQueue.rows = [
       [{ currentAiProvider: 'zai', currentAiModel: 'z-ai/glm-5.3-flash' }],
       [{ aiProvider: 'anthropic', aiModel: null }],
     ];
-    const response = await getAiChatSettings(new Request(`https://example.test/api/ai/chat?pageId=${PAGE_ID}`));
+    const response = await getAiChatSettings(new Request(`https://example.test/api/ai/chat?pageId=${PAGE_ID}&view=models`));
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
       currentProvider: 'zai', currentModel: 'z-ai/glm-5.3-flash', isAnyProviderConfigured: true,

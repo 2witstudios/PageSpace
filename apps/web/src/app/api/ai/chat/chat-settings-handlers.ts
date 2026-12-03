@@ -2,7 +2,7 @@ import { resolvePersonalCapabilityTier } from '@pagespace/lib/billing/deployment
 import { NextResponse } from 'next/server';
 import { resolveProviderModel } from '@/lib/ai/core/ai-providers-config';
 import { resolveGenerationAdmission } from '@/lib/ai/core/generation-admission';
-import { canChooseModelProvider, hasChatModels, isDiscoverableModel, isModelProviderAvailable, isValidModelChoice } from '@/lib/ai/core/model-choices';
+import { canChooseModelProvider, getLegacyChatProviders, hasChatModels, isDiscoverableModel, isModelProviderAvailable, isValidModelChoice } from '@/lib/ai/core/model-choices';
 import { requiresProSubscription } from '@/lib/subscription/rate-limit-middleware';
 import { authenticateRequestWithOptions, isAuthError, canPrincipalEditPage, canPrincipalViewPage } from '@/lib/auth';
 import { getActorInfo } from '@pagespace/lib/monitoring/activity-logger';
@@ -55,6 +55,7 @@ export async function getAiChatSettings(request: Request) {
       currentProvider,
       currentModel,
       isAnyProviderConfigured: hasChatModels(),
+      ...(url.searchParams.get('view') === 'models' ? {} : { providers: getLegacyChatProviders() }),
     });
 
   } catch (error) {
