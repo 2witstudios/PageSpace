@@ -188,8 +188,7 @@ const PageContent = memo(({ pageId }: { pageId: string | null }) => {
     // CodePageView accepts only pageId (new pattern)
     pageComponent = <CodePageView key={`code-${page.id}`} pageId={page.id} />;
   } else if (componentName === 'CanvasPageView') {
-    // CanvasPageView accepts only pageId (new pattern) — fetches content from API
-    pageComponent = <CanvasPageView key={`canvas-${page.id}`} pageId={page.id} />;
+    pageComponent = <CanvasPageView key={`canvas-${page.id}`} pageId={page.id} driveId={page.driveId} />;
   } else if (componentName === 'SheetView') {
     // SheetView should remount per page to isolate undo/redo history
     pageComponent = <SheetView key={`sheet-${page.id}`} page={page} />;

@@ -10,6 +10,8 @@ type PageSignal = { pageId: string; socketId?: string };
 const listeners = new Map<string, Set<(event?: PageSignal) => void>>();
 const socket = {
   id: 'local',
+  connected: true,
+  emit: vi.fn(),
   on: (name: string, listener: (event?: PageSignal) => void) => {
     if (!listeners.has(name)) listeners.set(name, new Set());
     listeners.get(name)?.add(listener);
@@ -70,6 +72,7 @@ afterEach(() => {
   act(() => root.unmount());
   container.remove();
   listeners.clear();
+  socket.emit.mockClear();
   fetchPage.mockReset();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -78,8 +81,9 @@ afterEach(() => {
 
 describe('CanvasPageView live preview', () => {
   test('reloads inline and fullscreen for committed content but keeps the same URL for duplicate events', async () => {
-    await act(async () => root.render(<CanvasPageView pageId={pageId} />));
+    await act(async () => root.render(<CanvasPageView pageId={pageId} driveId="owning-drive" />));
     expect(revision()).toBe('7');
+    expect(socket.emit).toHaveBeenCalledWith('join_drive', 'owning-drive');
 
     page = { ...page, content: '<h1>External edit</h1>', contentRevision: 8 };
     await pageEvent('page:content-updated', { pageId });

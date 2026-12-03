@@ -7,6 +7,8 @@ const RECONCILE_INTERVAL_MS = 10_000;
 const SNAPSHOT_TIMEOUT_MS = 8_000;
 
 type CanvasSocket = {
+  connected: boolean;
+  emit(event: 'join_drive', driveId: string): unknown;
   on(event: 'page:content-updated', listener: (event: { pageId: string }) => void): unknown;
   on(event: 'connect', listener: () => void): unknown;
   off(event: 'page:content-updated', listener: (event: { pageId: string }) => void): unknown;
@@ -15,6 +17,7 @@ type CanvasSocket = {
 
 type PreviewOptions = {
   pageId: string;
+  driveId: string;
   previewOpen: boolean;
   editorRevision?: number;
   readEditor: (pageId: string) => CanvasEditorBaseline;
@@ -24,10 +27,19 @@ type PreviewOptions = {
 };
 
 export function useCanvasPreviewRevision({
-  pageId, previewOpen, editorRevision, readEditor, adoptContent, fetchSnapshot, socket,
+  pageId, driveId, previewOpen, editorRevision, readEditor, adoptContent, fetchSnapshot, socket,
 }: PreviewOptions): number | undefined {
   const [observed, setObserved] = useState<{ pageId: string; revision: number }>();
   const observedRef = useRef(observed);
+
+  useEffect(() => {
+    if (!socket) return;
+    const join = () => { socket.emit('join_drive', driveId); };
+    if (socket.connected) join();
+    socket.on('connect', join);
+    // The drive room can be shared by the tree and other panes on this socket.
+    return () => { socket.off('connect', join); };
+  }, [driveId, socket]);
 
   useEffect(() => {
     let stopped = false;

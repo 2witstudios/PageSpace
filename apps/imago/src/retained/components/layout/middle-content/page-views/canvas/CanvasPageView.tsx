@@ -29,11 +29,12 @@ function readEditor(pageId: string) {
 
 interface CanvasPageViewProps {
   pageId: string;
+  driveId: string;
 }
 
 const MonacoEditor = dynamic(() => import('@/retained/components/editors/MonacoEditor'), { ssr: false });
 
-const CanvasPageView = ({ pageId }: CanvasPageViewProps) => {
+const CanvasPageView = ({ pageId, driveId }: CanvasPageViewProps) => {
   // The tab itself is chosen in the page strip (ui/files/page-types/canvas-page.tsx); this
   // view only renders the body for it.
   const { activeTab, isReadOnly } = useCanvasTab(pageId);
@@ -75,6 +76,7 @@ const CanvasPageView = ({ pageId }: CanvasPageViewProps) => {
 
   const previewKey = useCanvasPreviewRevision({
     pageId,
+    driveId,
     previewOpen: activeTab === 'view' || isPreviewOpen,
     editorRevision: documentState?.contentRevision,
     readEditor,
@@ -249,4 +251,4 @@ const CanvasPageView = ({ pageId }: CanvasPageViewProps) => {
   );
 };
 
-export default React.memo(CanvasPageView, (prevProps, nextProps) => prevProps.pageId === nextProps.pageId);
+export default React.memo(CanvasPageView);

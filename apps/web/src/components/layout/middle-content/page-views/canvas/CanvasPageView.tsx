@@ -29,6 +29,7 @@ function readEditor(pageId: string) {
 
 interface CanvasPageViewProps {
   pageId: string;
+  driveId: string;
 }
 
 type CanvasTab = 'view' | 'code' | 'settings';
@@ -39,7 +40,7 @@ const CANVAS_TABS: CanvasTab[] = ['view', 'code', 'settings'];
 const isCanvasTab = (value: string | null): value is CanvasTab =>
   value !== null && (CANVAS_TABS as string[]).includes(value);
 
-const CanvasPageView = ({ pageId }: CanvasPageViewProps) => {
+const CanvasPageView = ({ pageId, driveId }: CanvasPageViewProps) => {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -97,6 +98,7 @@ const CanvasPageView = ({ pageId }: CanvasPageViewProps) => {
 
   const previewKey = useCanvasPreviewRevision({
     pageId,
+    driveId,
     previewOpen: activeTab === 'view' || isPreviewOpen,
     editorRevision: documentState?.contentRevision,
     readEditor,
@@ -293,4 +295,4 @@ const CanvasPageView = ({ pageId }: CanvasPageViewProps) => {
   );
 };
 
-export default React.memo(CanvasPageView, (prevProps, nextProps) => prevProps.pageId === nextProps.pageId);
+export default React.memo(CanvasPageView);

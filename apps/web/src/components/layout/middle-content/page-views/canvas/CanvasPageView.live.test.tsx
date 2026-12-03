@@ -10,6 +10,8 @@ type PageSignal = { pageId: string; socketId?: string };
 const listeners = new Map<string, Set<(event?: PageSignal) => void>>();
 const socket = {
   id: 'local',
+  connected: true,
+  emit: vi.fn(),
   on: (name: string, listener: (event?: PageSignal) => void) => {
     if (!listeners.has(name)) listeners.set(name, new Set());
     listeners.get(name)?.add(listener);
@@ -89,6 +91,7 @@ afterEach(() => {
   act(() => root.unmount());
   container.remove();
   listeners.clear();
+  socket.emit.mockClear();
   fetchPage.mockReset();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -97,8 +100,9 @@ afterEach(() => {
 
 describe('CanvasPageView live preview', () => {
   test('reloads inline and fullscreen for committed content but keeps the same URL for duplicate events', async () => {
-    await act(async () => root.render(<CanvasPageView pageId={pageId} />));
+    await act(async () => root.render(<CanvasPageView pageId={pageId} driveId="owning-drive" />));
     expect(revision()).toBe('7');
+    expect(socket.emit).toHaveBeenCalledWith('join_drive', 'owning-drive');
 
     page = { ...page, content: '<h1>External edit</h1>', contentRevision: 8 };
     await pageEvent('page:content-updated', { pageId });
@@ -117,7 +121,7 @@ describe('CanvasPageView live preview', () => {
   });
 
   test('recovers an undo with no event while visible, then reconciles on reconnect', async () => {
-    await act(async () => root.render(<CanvasPageView pageId={pageId} />));
+    await act(async () => root.render(<CanvasPageView pageId={pageId} driveId="owning-drive" />));
     const initialContent = page.content;
     page = { ...page, content: '<h1>External edit</h1>', contentRevision: 8 };
     await pageEvent('page:content-updated', { pageId });
@@ -126,13 +130,15 @@ describe('CanvasPageView live preview', () => {
     expect(revision()).toBe('9');
 
     page = { ...page, content: '<p>After reconnect</p>', contentRevision: 10 };
+    socket.emit.mockClear();
     await pageEvent('connect');
+    expect(socket.emit).toHaveBeenCalledWith('join_drive', 'owning-drive');
     expect(revision()).toBe('10');
   });
 
   test('pauses fallback reads in a hidden document and while Code has no open preview', async () => {
     const visibility = vi.spyOn(document, 'visibilityState', 'get');
-    await act(async () => root.render(<CanvasPageView pageId={pageId} />));
+    await act(async () => root.render(<CanvasPageView pageId={pageId} driveId="owning-drive" />));
     fetchPage.mockClear();
 
     visibility.mockReturnValue('hidden');
@@ -151,7 +157,7 @@ describe('CanvasPageView live preview', () => {
   });
 
   test('does not count a draft as committed, then reloads when Code autosave succeeds', async () => {
-    await act(async () => root.render(<CanvasPageView pageId={pageId} />));
+    await act(async () => root.render(<CanvasPageView pageId={pageId} driveId="owning-drive" />));
     await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Fullscreen preview"]')!.click());
     act(() => selectTab('code'));
     const edit = (content: string) => act(() => {
@@ -173,7 +179,7 @@ describe('CanvasPageView live preview', () => {
   });
 
   test('refreshes a fullscreen preview while preserving an editor draft and its conflict baseline', async () => {
-    await act(async () => root.render(<CanvasPageView pageId={pageId} />));
+    await act(async () => root.render(<CanvasPageView pageId={pageId} driveId="owning-drive" />));
     await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Fullscreen preview"]')!.click());
     act(() => selectTab('code'));
     act(() => {
