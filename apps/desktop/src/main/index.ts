@@ -17,7 +17,8 @@ import { setupProtocolClient, handleDeepLink } from './deep-links';
 import { registerIPCHandlers, setupMCPToolsReadyCallback } from './ipc-handlers';
 import { startMCPStatusBroadcasting, stopMCPStatusBroadcasting } from './mcp-status';
 import { setIsQuitting } from './state';
-import { stopLocalBridges } from './local-bridge';
+import { withLocalBridgesStopped } from './local-bridge';
+import { stopNativeBridgeTools } from './local-bridge-native';
 import { APP_IDENTITY } from '../shared/current-app-identity';
 
 setupProtocolClient();
@@ -89,14 +90,13 @@ app.on('before-quit', async (event) => {
     event.preventDefault();
     if (!quitting) {
       quitting = true;
-      await stopLocalBridges();
+      setIsQuitting(true);
+      await Promise.all([withLocalBridgesStopped(() => undefined), stopNativeBridgeTools()]);
       localBridgesStopped = true;
       app.quit();
     }
     return;
   }
-  setIsQuitting(true);
-
   stopMCPStatusBroadcasting();
 
   try {

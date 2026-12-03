@@ -19,7 +19,7 @@ import {
   isAllowedAppUrl,
   isTrustedSenderUrl,
 } from '../shared/navigation-guard';
-import { stopLocalBridges, supportsLocalBridge } from './local-bridge';
+import { supportsLocalBridge, withLocalBridgesStopped } from './local-bridge';
 import { beginAuthExchangeFlow } from './auth-exchange-state';
 
 const storeAsAny = store as any;
@@ -37,6 +37,7 @@ function isTrustedSender(event: Electron.IpcMainInvokeEvent): boolean {
 }
 
 export function registerIPCHandlers(): void {
+  let appUrlSelection = 0;
   ipcMain.handle('get-app-url', () => getStartUrl());
 
   ipcMain.handle('local-bridge:open-setup', async (event, driveId: unknown) => {
@@ -63,9 +64,13 @@ export function registerIPCHandlers(): void {
       console.warn('[IPC] Blocked set-app-url for non-allowlisted URL:', url);
       return false;
     }
-    if (new URL(url).origin !== getAppOrigin()) await stopLocalBridges();
-    storeAsAny.set('appUrl', url);
-    return true;
+    const selection = ++appUrlSelection;
+    const saveSelection = () => {
+      if (selection !== appUrlSelection) return false;
+      storeAsAny.set('appUrl', url);
+      return true;
+    };
+    return new URL(url).origin === getAppOrigin() ? saveSelection() : withLocalBridgesStopped(saveSelection);
   });
 
   ipcMain.handle('retry-connection', () => {
@@ -144,13 +149,11 @@ export function registerIPCHandlers(): void {
       return;
     }
     try {
-      await stopLocalBridges();
-      await clearAuthSession();
-      // clearAuthSession only unlinks the file — invalidate the in-memory
-      // cache too so a known-bad token can't keep being served from memory.
-      setCachedSession(null);
-      await session.defaultSession.clearStorageData({
-        storages: ['cookies'],
+      await withLocalBridgesStopped(async () => {
+        await clearAuthSession();
+        // Invalidate the in-memory token as well as the persisted session.
+        setCachedSession(null);
+        await session.defaultSession.clearStorageData({ storages: ['cookies'] });
       });
 
       if (mainWindow && !mainWindow.isDestroyed()) {

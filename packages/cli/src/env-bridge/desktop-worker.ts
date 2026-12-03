@@ -3,6 +3,7 @@ import { userInfo } from 'node:os';
 import { createDesktopEnvConnectHandler } from '../commands/env/connect.js';
 import type { MachineHostCredential } from '../credentials/serialize.js';
 import type { ServerPolicy } from './lib-core.js';
+import { createFsRunner } from './fs-runner.js';
 
 type Launch = {
   host: string;
@@ -42,6 +43,16 @@ export function runDesktopWorker() {
       return;
     }
     const { host, credential, operationLimit } = launch;
+    const approvedRoot = { dir: launch.root, dev: BigInt(launch.rootDevice), ino: BigInt(launch.rootInode) };
+    let folderUnavailable = false;
+    const isApprovedRootAvailable = () => {
+      if (folderUnavailable) return false;
+      if (approvedRootAvailable(launch)) return true;
+      folderUnavailable = true;
+      if (process.connected) process.send?.('folder_unavailable');
+      return false;
+    };
+    setInterval(isApprovedRootAvailable, 5_000).unref();
     const policy = {
       mode: 'ask', principals: [launch.ownerId], roots: [launch.root], envAllowlist: [],
       ops: operationLimit.ops.filter((op) => op === 'fs_read' || op === 'fs_write'),
@@ -49,6 +60,7 @@ export function runDesktopWorker() {
     const connect = createDesktopEnvConnectHandler({
       // The policy is the approved Keychain record. Never consult the CLI's policy.
       openPolicy: () => ({ content: JSON.stringify(policy), uid: userInfo().uid, mode: 0o600 }),
+      createFsRunner: () => createFsRunner(createFsRunner.nodePrimitives(), approvedRoot),
       // The worker holds the key in memory, with the main process owning Keychain.
       createCredentialStore: () => ({
         get: async () => credential,
@@ -59,7 +71,7 @@ export function runDesktopWorker() {
       onSignal: (handler) => { shutdown = () => handler('Desktop shutdown'); },
       desktop: {
         operationLimit,
-        isApprovedRootAvailable: () => approvedRootAvailable(launch),
+        isApprovedRootAvailable,
         onStatus: (status) => { if (process.connected) process.send?.(status); },
       },
     });

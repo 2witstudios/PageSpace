@@ -1,8 +1,22 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { imagoHref, imagoBrowserPath, retainedRouterHref, navigateRetained, classicPathname } from './navigation';
 import { stageFor } from '@/ui/frame/stage/stage';
+import { openComputerSetup } from '@/retained/lib/open-computer-setup';
 
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
+
+it('opens computer setup on the configured web app from standalone Imago', async () => {
+  vi.stubEnv('NEXT_PUBLIC_WEB_APP_URL', 'http://localhost:3000');
+  const assign = vi.fn();
+  vi.stubGlobal('window', { location: { origin: 'http://localhost:3006', assign } });
+
+  await openComputerSetup('drive 123');
+
+  expect(assign).toHaveBeenCalledExactlyOnceWith('http://localhost:3000/settings/local-envs/connect?drive=drive%20123');
+});
 
 describe('retained destinations stay inside the persistent shell', () => {
   it.each([

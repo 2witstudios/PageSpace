@@ -26,6 +26,25 @@ describe('fs-runner on the real filesystem (Codex C9: open via the confined path
     expect(await runner.read(request('fs_read', [join(root, 'missing')]), READ)).toEqual({ kind: 'read', found: false });
   });
 
+  it('refuses reads and writes when the approved directory at the same path was replaced', async () => {
+    const folder = join(root, 'approved');
+    mkdirSync(folder);
+    const { dev, ino } = statSync(folder, { bigint: true });
+    const approved = createFsRunner(createFsRunner.nodePrimitives(), { dir: folder, dev, ino });
+    const file = join(folder, 'project.txt');
+    writeFileSync(file, 'original');
+    const options = { roots: [folder], maxContentBytes: 1024 };
+    expect((await approved.read(request('fs_read', [file]), options)).kind).toBe('read');
+
+    renameSync(folder, join(root, 'previously-approved'));
+    mkdirSync(folder);
+    writeFileSync(file, 'replacement');
+
+    expect(await approved.read(request('fs_read', [file]), options)).toMatchObject({ kind: 'error', error: expect.stringContaining('approved_root_replaced') });
+    expect(await approved.write(request('fs_write', [file]), [{ contentB64: 'aGk=', mode: null }], options)).toMatchObject({ ok: false });
+    expect(readFileSync(file, 'utf8')).toBe('replacement');
+  });
+
   it('given more than one path, should refuse as unsupported — the fs_read_result frame carries ONE content', async () => {
     expect(await runner.read(request('fs_read', [join(root, 'a.txt'), join(root, 'b.txt')]), READ)).toEqual({ kind: 'unsupported', reason: 'multi_path_read' });
   });

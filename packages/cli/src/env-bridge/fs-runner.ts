@@ -241,7 +241,7 @@ async function removeCreated(path: string, held: HandleStats | null, primitives:
  * ancestry and identity verified. Throws `VerificationError` otherwise; the
  * handle is closed before the throw. Exported for its own tests.
  */
-export async function openVerified(path: string, flags: number, mode: number | undefined, roots: readonly string[], primitives: FsPrimitives): Promise<OpenHandle> {
+export async function openVerified(path: string, flags: number, mode: number | undefined, roots: readonly string[], primitives: FsPrimitives, approvedRoot?: DirIdentity): Promise<OpenHandle> {
   if ((flags & fsConstants.O_TRUNC) !== 0) throw new VerificationError('o_trunc_forbidden', path);
 
   let rootReal: string | null = null;
@@ -258,10 +258,17 @@ export async function openVerified(path: string, flags: number, mode: number | u
     }
   }
   if (rootReal === null) throw new VerificationError('outside_root', path);
+  if (approvedRoot && rootReal !== approvedRoot.dir) throw new VerificationError('approved_root_replaced', approvedRoot.dir);
 
   // 1. walk the ancestry, recording each verified directory's identity.
   const recorded: DirIdentity[] = [];
-  for (const dir of ancestorsBelow(rootReal, path)) recorded.push(await verifyDirectory(dir, primitives));
+  for (const dir of ancestorsBelow(rootReal, path)) {
+    const identity = await verifyDirectory(dir, primitives);
+    if (approvedRoot?.dir === dir && (identity.dev !== approvedRoot.dev || identity.ino !== approvedRoot.ino)) {
+      throw new VerificationError('approved_root_replaced', dir);
+    }
+    recorded.push(identity);
+  }
 
   // 2. open the target itself, never following a link, never truncating.
   const { handle, created } = await openTarget(path, flags, mode, primitives);
@@ -294,7 +301,7 @@ export async function openVerified(path: string, flags: number, mode: number | u
   }
 }
 
-export function createFsRunner(primitives: FsPrimitives = createFsRunner.nodePrimitives()): FsRunner {
+export function createFsRunner(primitives: FsPrimitives = createFsRunner.nodePrimitives(), approvedRoot?: DirIdentity): FsRunner {
   return {
     async read(request, options) {
       if (request.op !== 'fs_read') return { kind: 'error', error: 'not an fs_read request' };
@@ -303,7 +310,7 @@ export function createFsRunner(primitives: FsPrimitives = createFsRunner.nodePri
       if (rest.length > 0) return { kind: 'unsupported', reason: 'multi_path_read' };
       let handle: OpenHandle;
       try {
-        handle = await openVerified(path, fsConstants.O_RDONLY, undefined, options.roots, primitives);
+        handle = await openVerified(path, fsConstants.O_RDONLY, undefined, options.roots, primitives, approvedRoot);
       } catch (error) {
         if (codeOf(error) === 'ENOENT') return { kind: 'read', found: false };
         return { kind: 'error', error: messageOf(error) };
@@ -328,7 +335,7 @@ export function createFsRunner(primitives: FsPrimitives = createFsRunner.nodePri
         const file = files[index] as FsWriteContent;
         let handle: OpenHandle;
         try {
-          handle = await openVerified(path, fsConstants.O_WRONLY | fsConstants.O_CREAT, file.mode ?? DEFAULT_WRITE_MODE, options.roots, primitives);
+          handle = await openVerified(path, fsConstants.O_WRONLY | fsConstants.O_CREAT, file.mode ?? DEFAULT_WRITE_MODE, options.roots, primitives, approvedRoot);
         } catch (error) {
           return { kind: 'write', ok: false, error: `${path}: ${messageOf(error)}` };
         }

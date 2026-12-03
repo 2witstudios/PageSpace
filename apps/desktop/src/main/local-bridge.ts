@@ -10,7 +10,7 @@ import { APP_IDENTITY } from '../shared/current-app-identity';
 import { getAppOrigin } from './app-url';
 import { bridgeConsent, bridgeKeychain } from './local-bridge-native';
 import { SESSION_COOKIE_NAME } from './session-cookie';
-import { mainWindow } from './state';
+import { isQuitting, mainWindow } from './state';
 
 const ENROLLMENT_DIR = 'local-environments';
 const envIdSchema = z.string().regex(/^[a-z0-9]{24}$/);
@@ -34,6 +34,7 @@ const running = new Map<string, Running>();
 const starting = new Set<string>();
 const stopping = new Map<string, Promise<void>>();
 let generation = 0;
+let suspensions = 0;
 let pairingInProgress = false;
 let updateMenu = () => {};
 
@@ -55,6 +56,7 @@ function message(options: MessageBoxOptions) {
 }
 
 function showError(error: unknown) {
+  if (isQuitting || suspensions > 0) return;
   const detail = error instanceof PairingError ? error.message
     : 'Check your network and macOS Keychain. If you already allowed the connection, choose Reconnect from the PageSpace menu bar.';
   void message({ type: 'warning', message: 'Could not connect this computer', detail });
@@ -151,13 +153,21 @@ async function stopBridge(envId: string) {
   updateMenu();
 }
 
-export async function stopLocalBridges() {
+export async function withLocalBridgesStopped<T>(action: () => T | Promise<T>): Promise<T> {
   generation += 1;
-  await Promise.all([...Array.from(running.keys(), stopBridge), ...stopping.values()]);
+  suspensions += 1;
+  updateMenu();
+  try {
+    await Promise.all([...Array.from(running.keys(), stopBridge), ...stopping.values()]);
+    return await action();
+  } finally {
+    suspensions -= 1;
+    updateMenu();
+  }
 }
 
 async function resumeBridge(envId: string) {
-  if (running.has(envId) || starting.has(envId) || stopping.has(envId)) return;
+  if (isQuitting || suspensions > 0 || running.has(envId) || starting.has(envId) || stopping.has(envId)) return;
   const expectedGeneration = generation;
   starting.add(envId);
   updateMenu();
@@ -196,7 +206,7 @@ async function resumeBridge(envId: string) {
       try {
         await enrollmentStatus(pairing);
       } catch (error) {
-        if (error instanceof PairingError && [401, 403, 404, 410].includes(error.status)) {
+        if (running.get(envId) === active && error instanceof PairingError && [401, 403, 404, 410].includes(error.status)) {
           await stopBridge(envId);
           if (error.status === 410) await removeEnrollment(envId);
         }
@@ -214,6 +224,7 @@ async function resumeBridge(envId: string) {
       }
       if (status === 'revoked') void stopBridge(envId).then(() => removeEnrollment(envId));
       if (status === 'folder_unavailable') {
+        void stopBridge(envId);
         showError(new PairingError('The approved folder moved or was replaced. Connect again to choose a folder.', 409));
       }
     });
@@ -244,25 +255,32 @@ async function resumeBridge(envId: string) {
 
 export async function pairLocalBridge(requestId: unknown) {
   const id = desktopPairingId.safeParse(requestId);
-  if (!supportsLocalBridge() || !id.success || pairingInProgress) return false;
+  if (!id.success || pairingInProgress || isQuitting || suspensions > 0) return false;
   pairingInProgress = true;
   const expectedGeneration = generation;
   try {
     await app.whenReady();
+    if (generation !== expectedGeneration) return false;
+    if (!supportsLocalBridge()) {
+      throw new PairingError('Use PageSpace Desktop on a Mac or choose Advanced setup with the PageSpace CLI.', 400);
+    }
     const origin = getAppOrigin();
     const pairing = desktopPairingDetails.parse(await callPairing(origin, { action: 'inspect', requestId: id.data }));
-    if (pairing.origin !== origin || !envIdSchema.safeParse(pairing.envId).success) return false;
+    if (generation !== expectedGeneration || pairing.origin !== origin || !envIdSchema.safeParse(pairing.envId).success) return false;
     const path = journalPath(pairing.envId);
     const journal = { label: pairing.driveName, envId: pairing.envId };
     const existing = await readFile(path).then(() => true, () => false);
     if (existing) {
-      if (await bridgeKeychain('read', pairing.envId)) {
+      const saved = await bridgeKeychain('read', pairing.envId);
+      if (generation !== expectedGeneration) return false;
+      if (saved) {
         journals.set(pairing.envId, journal);
         await resumeBridge(pairing.envId);
         return true;
       }
       await unlink(path);
     }
+    if (generation !== expectedGeneration) return false;
 
     const options = { title: 'Choose a project folder', properties: ['openDirectory' as const] };
     const selection = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options);
@@ -301,7 +319,7 @@ export async function pairLocalBridge(requestId: unknown) {
     await resumeBridge(pairing.envId);
     return true;
   } catch (error) {
-    showError(error);
+    if (generation === expectedGeneration) showError(error);
     return false;
   } finally {
     pairingInProgress = false;
@@ -337,7 +355,7 @@ export function localBridgeMenuItems(): MenuItemConstructorOptions[] {
       submenu: [
         active
           ? { label: 'Disconnect', click: () => { void stopBridge(envId); } }
-          : { label: 'Reconnect', enabled: !busy, click: () => { void resumeBridge(envId).catch(showError); } },
+          : { label: 'Reconnect', enabled: !busy && !isQuitting && suspensions === 0, click: () => { void resumeBridge(envId).catch(showError); } },
       ],
     };
   }), { type: 'separator' }];

@@ -190,6 +190,18 @@ describe('IPC Handlers', () => {
   });
 
   describe('set-app-url (H5 allowlist + origin gate)', () => {
+    it('keeps the latest selection when an earlier origin switch is still stopping bridges', async () => {
+      vi.mocked(getAppOrigin).mockReturnValue('https://pagespace.ai');
+      const handler = getRegisteredHandler('set-app-url');
+
+      const first = handler(trustedEvent, 'https://www.pagespace.ai/dashboard');
+      const last = handler(trustedEvent, 'https://pagespace.ai/dashboard');
+
+      expect(await last).toBe(true);
+      expect(await first).toBe(false);
+      expect(mockedStoreSet.mock.calls).toEqual([['appUrl', 'https://pagespace.ai/dashboard']]);
+    });
+
     it('stores an allowlisted app URL from a trusted sender', async () => {
       vi.mocked(getAppOrigin).mockReturnValue('https://pagespace.ai');
       const handler = getRegisteredHandler('set-app-url');

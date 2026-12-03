@@ -16,7 +16,7 @@ vi.mock('electron', () => ({
 }));
 vi.mock('./../local-bridge-native', () => ({ bridgeConsent: deps.consent, bridgeKeychain: deps.keychain }));
 vi.mock('./../app-url', () => ({ getAppOrigin: () => 'https://pagespace.test' }));
-vi.mock('./../state', () => ({ mainWindow: null }));
+vi.mock('./../state', () => ({ isQuitting: false, mainWindow: null }));
 vi.mock('node:child_process', () => ({ fork: deps.fork }));
 
 const envId = 'x'.repeat(24);
@@ -46,7 +46,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  await (await loadBridge()).stopLocalBridges();
+  await (await loadBridge()).withLocalBridgesStopped(() => undefined);
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   Object.defineProperty(process, 'platform', { value: originalPlatform, configurable: true });
@@ -54,6 +54,25 @@ afterEach(async () => {
 });
 
 describe('Desktop bridge enrollment', () => {
+  test('blocks pairing until a session or deployment change completes', async () => {
+    const bridge = await loadBridge();
+
+    await bridge.withLocalBridgesStopped(async () => {
+      expect(await bridge.pairLocalBridge(requestId)).toBe(false);
+      expect(deps.fetch).not.toHaveBeenCalled();
+    });
+  });
+
+  test('shows a fallback on a platform without Desktop pairing', async () => {
+    Object.defineProperty(process, 'platform', { value: 'win32', configurable: true });
+
+    expect(await (await loadBridge()).pairLocalBridge(requestId)).toBe(false);
+    expect(deps.message).toHaveBeenCalledWith(expect.objectContaining({
+      detail: expect.stringContaining('Advanced setup with the PageSpace CLI'),
+    }));
+    expect(deps.fetch).not.toHaveBeenCalled();
+  });
+
   test('requires a host-only session cookie from the pairing endpoint', async () => {
     deps.getCookies.mockResolvedValue([{ value: 'domain-session', hostOnly: false, httpOnly: true }]);
 
@@ -111,7 +130,7 @@ describe('Desktop bridge enrollment', () => {
     );
     child.emit('message', 'connected');
     expect(bridge.localBridgeMenuItems()[0].label).toBe('Project · Connected');
-    await bridge.stopLocalBridges();
+    await bridge.withLocalBridgesStopped(() => undefined);
     expect(child.kill).toHaveBeenCalledWith('SIGTERM');
     expect(bridge.localBridgeMenuItems()[0].label).toBe('Project · Disconnected');
   });

@@ -1,14 +1,27 @@
 import { app } from 'electron';
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { join } from 'node:path';
 
+const tools = new Set<ChildProcess>();
+let shuttingDown = false;
+
+export async function stopNativeBridgeTools() {
+  shuttingDown = true;
+  await Promise.all(Array.from(tools, (tool) => new Promise<void>((resolve) => {
+    tool.once('close', () => resolve());
+    tool.kill('SIGKILL');
+  })));
+}
+
 async function nativeBridge(args: string[], data: string | undefined, timeout: number, reason: string): Promise<string | null> {
+  if (shuttingDown) throw new Error(reason);
   const executable = app.isPackaged
     ? join(process.resourcesPath, 'local-bridge', 'native-support')
     : join(app.getAppPath(), 'build', 'local-bridge', 'native-support');
 
   return new Promise((resolve, reject) => {
     const tool = spawn(executable, args, { stdio: ['pipe', 'pipe', 'ignore'] });
+    tools.add(tool);
     const chunks: Buffer[] = [];
     let length = 0;
     const deadline = setTimeout(() => tool.kill('SIGKILL'), timeout);
@@ -20,6 +33,7 @@ async function nativeBridge(args: string[], data: string | undefined, timeout: n
     });
     tool.once('error', () => reject(new Error(reason)));
     tool.once('close', (code) => {
+      tools.delete(tool);
       clearTimeout(deadline);
       if (code === 0) resolve(Buffer.concat(chunks).toString('utf8'));
       else if (code === 2) resolve(null);
@@ -28,7 +42,6 @@ async function nativeBridge(args: string[], data: string | undefined, timeout: n
     tool.stdin.end(data);
   });
 }
-
 
 export function bridgeKeychain(action: 'read' | 'write' | 'delete', envId: string, data?: string) {
   return nativeBridge([action, envId], data, 30_000, 'Unlock macOS Keychain to connect this computer.');
