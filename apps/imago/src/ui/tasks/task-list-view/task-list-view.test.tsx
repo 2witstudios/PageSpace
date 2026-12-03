@@ -516,6 +516,56 @@ describe('TaskListView', () => {
     });
   });
 
+  test('read-only Tree rows and Board cards open visible links without write controls', async () => {
+    const web = fakeWeb(routes({
+      [L1]: () => Response.json(taskListResponse([
+        taskItem('z', {
+          title: 'Publish release',
+          otherPlacements: [{ pageId: 'marketing', driveId: 'd2', title: 'Marketing' }],
+        }),
+        taskItem('other', { title: 'Unlinked task' }),
+      ])),
+      'GET /api/pages/l1/permissions/check': () => Response.json({ canView: true, canEdit: false }),
+    }));
+    const container = mount(
+      <ImagoSWRProvider client={web.client}>
+        <TaskListView driveId="d1" pageId="l1" viewerId="reader" clock={clock} live={false} />
+      </ImagoSWRProvider>,
+    );
+    for (const view of ['Tree', 'Board']) {
+      await settle(() => {
+        if (!radio(container, view)) throw new Error('missing view control');
+      });
+      click(radio(container, view) as HTMLButtonElement);
+      await settle(() => {
+        const row = container.querySelector('[data-task="z"]');
+        const marker = row?.querySelector<HTMLButtonElement>('button[aria-label="Linked task: Publish release"]');
+        if (!marker) throw new Error(`missing read-only link control in ${view}`);
+      });
+      const marker = container.querySelector<HTMLButtonElement>('[data-task="z"] button[aria-label="Linked task: Publish release"]');
+      click(marker as HTMLButtonElement);
+      const dialog = document.querySelector('[role="dialog"]');
+      assert({
+        given: `a read-only task with a visible linked destination in ${view}`,
+        should: 'open navigation for that destination and keep mutation controls absent',
+        actual: {
+          destination: dialog?.querySelector('a')?.getAttribute('href'),
+          name: dialog?.querySelector('a')?.textContent,
+          mutationControls: dialog?.querySelectorAll('button, select, form').length,
+          unlinkedControl: container.querySelector('[data-task="other"] button[aria-haspopup="dialog"]'),
+        },
+        expected: { destination: '/d2/tasks/marketing', name: 'Marketing', mutationControls: 0, unlinkedControl: null },
+      });
+      press(dialog?.querySelector('a') as HTMLElement, 'Escape');
+    }
+    assert({
+      given: 'both read-only navigation popovers',
+      should: 'make no task writes',
+      actual: web.writes(),
+      expected: [],
+    });
+  });
+
   test('the view choice persists per viewer', async () => {
     const first = await open('u-1');
     click(radio(first.container, 'Board') as HTMLButtonElement);

@@ -8,7 +8,8 @@ import { InlineAdd } from '../../components/inline-add/inline-add';
 import { ProgressMeter } from '../../components/progress-meter/progress-meter';
 import { dueDay } from '../task-detail/due-date';
 import { TaskBlockerIndicator } from '../task-detail/task-blocker-indicator';
-import { dueLabel, dueToneOf, hasTaskLinks, priorityFlag } from '../task-meta/task-meta';
+import { ReadOnlyTaskRelationships } from '../task-detail/task-relationships';
+import { dueLabel, dueToneOf, priorityFlag } from '../task-meta/task-meta';
 import type { Task, TaskList } from '../task-model/task';
 import {
   taskCaretClass,
@@ -170,9 +171,7 @@ const row = (props: TreeViewRenderProps, list: TaskList, task: Task, level: numb
           </Link>
         )}
         <TaskBlockerIndicator task={task} />
-        {fields === undefined && hasTaskLinks(task) ? (
-          <Icon name="link" size={15} className="text-accent-deep" label="Linked task" />
-        ) : null}
+        {fields === undefined ? <ReadOnlyTaskRelationships task={task} /> : null}
         {fields === undefined ? meta(props, task, done) : (
           <>
             {canEditTask

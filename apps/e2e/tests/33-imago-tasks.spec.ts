@@ -183,9 +183,9 @@ const fetchInPage = (page: Page, method: string, path: string, json: Record<stri
   );
 
 test('a separate home-list viewer sees the badge appear and clear when a placement is opened and removed', async ({ browser, baseURL }) => {
+  const destination = await factories.createPage(driveId, { type: 'TASK_LIST', title: 'Launch checklist' });
   const editor = await openAt(browser, baseURL, imagoPath(driveId, `tasks/${listPageId}`));
   const task = await addTask(editor, objectOf(editor), { label: 'Add task', listPage: listPageId, title: 'Publish release' });
-  const destination = await factories.createPage(driveId, { type: 'TASK_LIST', title: 'Launch checklist' });
   const reader = await imagoUser('Release observer');
   try {
     await factories.createDriveMember(driveId, reader.id);
@@ -198,7 +198,7 @@ test('a separate home-list viewer sees the badge appear and clear when a placeme
     await socket.asked('join_channel', listPageId);
 
     const row = objectOf(page).locator(`li[data-task="${task.id}"]`);
-    const marker = row.getByRole('img', { name: 'Linked task', exact: true });
+    const marker = row.getByRole('button', { name: 'Linked task: Publish release', exact: true });
     await expect(row.getByRole('link', { name: 'Publish release' })).toBeVisible();
     await expect(marker).toHaveCount(0);
 
@@ -206,6 +206,12 @@ test('a separate home-list viewer sees the badge appear and clear when a placeme
     const placement = { kind: 'placement', listPageId: destination.id };
     expect(await fetchInPage(editor, 'POST', endpoint, placement)).toMatchObject({ status: 200 });
     await expect(marker).toBeVisible();
+    await marker.click();
+    const readerLinks = page.getByRole('dialog', { name: 'Link task: Publish release', exact: true });
+    await expect(readerLinks.getByRole('link', { name: 'Launch checklist', exact: true }))
+      .toHaveAttribute('href', imagoPath(driveId, `tasks/${destination.id}`));
+    await expect(readerLinks.locator('button, select, form')).toHaveCount(0);
+    await page.keyboard.press('Escape');
 
     await objectOf(editor).getByRole('button', { name: 'Linked task: Publish release', exact: true }).click();
     const homeLinks = editor.getByRole('dialog', { name: 'Link task: Publish release', exact: true });
@@ -215,7 +221,8 @@ test('a separate home-list viewer sees the badge appear and clear when a placeme
     await expect(homeLinks.getByRole('combobox', { name: 'Task list' }).locator(`option[value="${destination.id}"]`)).toHaveCount(0);
     await destinationLink.click();
     await editor.waitForURL(pathnameIs(imagoPath(driveId, `tasks/${destination.id}`)));
-    const placed = objectOf(editor).getByRole('button', { name: 'Linked task: Publish release', exact: true });
+    const destinationTree = objectOf(editor).getByRole('list', { name: 'Launch checklist tasks', exact: true });
+    const placed = destinationTree.getByRole('button', { name: 'Linked task: Publish release', exact: true });
     await placed.click();
     const removal = answerTo(editor, 'DELETE', endpoint);
     await editor.getByRole('dialog', { name: 'Link task: Publish release', exact: true })
