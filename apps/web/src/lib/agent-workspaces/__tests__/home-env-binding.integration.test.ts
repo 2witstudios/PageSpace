@@ -141,6 +141,7 @@ describe('auto-created sessions bind to an env (single-sandbox model)', { timeou
 
   beforeEach(() => {
     homeRefusal.refuse = false;
+    vi.stubEnv('WEB_APP_URL', 'http://localhost:3000');
   });
   afterEach(() => {
     localBridge.environmentId = null;
