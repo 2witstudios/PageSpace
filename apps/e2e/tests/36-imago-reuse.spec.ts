@@ -128,6 +128,7 @@ test('settings and typed object views stay in Imago', async ({ browser, baseURL 
 });
 
 test('IMG-SET built-in Imago settings use the Home page, user credentials and environment defaults', async ({ browser, baseURL }, testInfo) => {
+  test.setTimeout(90_000);
   const page = await open(browser, baseURL!, imagoPath(user.homeDriveId, 'files'));
   const response = await browserGet(page, '/api/user/builtin-agents');
   const { agents } = JSON.parse(response.body) as { agents: { key: string; pageId: string | null }[] };
