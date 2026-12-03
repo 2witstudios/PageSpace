@@ -453,6 +453,19 @@ describe('imago design tokens', () => {
   });
 });
 
+describe('Imago desktop frame', () => {
+  test('the rail keeps its disclosure controls clickable', async () => {
+    const css = await compile([]);
+
+    assert({
+      given: 'the desktop app makes the Sections rail draggable',
+      should: 'leave the Account and More menu triggers clickable',
+      actual: declsOf(css, "[data-desktop-frame] [data-slot='rail'] summary")['-webkit-app-region'],
+      expected: 'no-drag',
+    });
+  });
+});
+
 describe('imago theme selection and motion', () => {
   test('color-scheme per theme', async () => {
     const css = await compile([]);

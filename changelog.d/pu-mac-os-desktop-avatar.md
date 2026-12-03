@@ -1,0 +1,1 @@
+- **Imago desktop:** The account avatar and More menu on the sidebar respond to clicks again.
