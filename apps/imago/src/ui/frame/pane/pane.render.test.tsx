@@ -49,4 +49,14 @@ describe('renderPane()', () => {
       expected: true,
     });
   });
+
+  test('a closing overlay keeps the material of the painted pane', () => {
+    const html = renderToString(renderPane({ layout: hidden, slot: 'list', raised: true, content: h('p', null, 'kept') }));
+    assert({
+      given: 'a hidden target while the previous overlay is still painted',
+      should: 'keep the overlay styling separate from placement and input state',
+      actual: [html.includes('data-pane-overlay=""'), html.includes('data-placement="hidden"'), html.includes('inert=""')],
+      expected: [true, true, true],
+    });
+  });
 });

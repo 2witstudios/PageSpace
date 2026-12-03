@@ -14,6 +14,17 @@ describe('paneClass()', () => {
       ],
     });
   });
+
+  test('only the open floating pane lets its shadow spread', () => {
+    assert({
+      given: 'a floating pane before it closes, during its exit, and after it closes',
+      should: 'elevate the visible sheet and clip the paint at the pane’s edge during and after exit',
+      actual: [paneClass(false, 'open'), paneClass(false, 'closing'), paneClass(false)].map(
+        (classes) => classes.split(' ').filter((name) => name.startsWith('overflow-') || name.startsWith('z-')),
+      ),
+      expected: [['z-center-sheet', 'overflow-visible'], ['z-center-sheet', 'overflow-clip'], ['overflow-clip']],
+    });
+  });
 });
 
 describe('paneHeaderClass', () => {

@@ -73,6 +73,27 @@ describe('TabBar (IMC-1.5)', () => {
       .toBe('/d2/files/pricing?scope=all');
   });
 
+  test('tabs sit as pills in the recessed trough', async () => {
+    const root = render();
+    await settle(() => {
+      if (tabs(root).length !== 3) throw new Error('tabs not loaded');
+    });
+    const [active, inactive] = tabs(root);
+    const bar = root.querySelector('[role="tablist"]');
+    assert({
+      given: 'the open pages and the active page’s tab',
+      should: 'center detached pills in the borderless well and raise only the active one',
+      actual: {
+        trough: ['items-center', 'border-b-0', 'bg-shell-well'].every((cls) => bar?.classList.contains(cls)),
+        pills: [active, inactive].map((tab) => tab.classList.contains('rounded-lg')),
+        active: ['bg-center-sheet', 'shadow-1', 'font-semibold', 'text-ink'].every((cls) => active.classList.contains(cls)),
+        attached: active.classList.contains('-mb-px'),
+        inactiveShadow: inactive.classList.contains('shadow-1'),
+      },
+      expected: { trough: true, pills: [true, true], active: true, attached: false, inactiveShadow: false },
+    });
+  });
+
   test('the canon tabs', async () => {
     const root = render();
     await settle(() => {

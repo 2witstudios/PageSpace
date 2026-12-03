@@ -37,6 +37,10 @@ describe('Imago C v3 tokens (IMC-1.2)', () => {
         '--spacing-toolbar-strip',
         '--spacing-thread-sheet',
         '--radius-stage',
+        '--radius-floating-sheet',
+        '--spacing-sheet-gutter',
+        '--z-index-center-sheet',
+        '--z-index-guardrail-lip',
       ]),
       expected: {
         '--spacing-rail-width': '72px',
@@ -48,6 +52,10 @@ describe('Imago C v3 tokens (IMC-1.2)', () => {
         '--spacing-toolbar-strip': '44px',
         '--spacing-thread-sheet': '360px',
         '--radius-stage': '22px',
+        '--radius-floating-sheet': '12px',
+        '--spacing-sheet-gutter': '10px',
+        '--z-index-center-sheet': '2',
+        '--z-index-guardrail-lip': '40',
       },
     });
   });
@@ -91,5 +99,25 @@ describe('Imago C v3 tokens (IMC-1.2)', () => {
       if (!decl.value.startsWith('light-dark(')) missing.push(decl.prop);
     }));
     assert({ given: 'the v3 :root colours', should: 'all use light-dark()', actual: missing, expected: [] });
+  });
+
+  test('shell elevation materials', () => {
+    const materials = {
+      '--shell-well': 'light-dark(oklch(0.942 0.007 235), oklch(0.132 0.006 235))',
+      '--center-sheet': 'light-dark(oklch(1 0 0), oklch(0.205 0.004 235))',
+      '--guardrail-shadow-far': 'light-dark(rgba(10, 22, 40, 0.15), rgba(0, 0, 0, 0.44))',
+      '--guardrail-shadow-near': 'light-dark(rgba(10, 22, 40, 0.11), rgba(0, 0, 0, 0.36))',
+      '--sheet-edge': 'light-dark(rgba(15, 28, 46, 0.08), rgba(0, 0, 0, 0.48))',
+      '--sheet-rim': 'light-dark(rgba(255, 255, 255, 0.85), rgba(255, 255, 255, 0.085))',
+      '--sheet-shadow-near': 'light-dark(rgba(12, 24, 42, 0.09), rgba(0, 0, 0, 0.44))',
+      '--sheet-shadow-mid': 'light-dark(rgba(12, 24, 42, 0.075), rgba(0, 0, 0, 0.34))',
+      '--sheet-shadow-far': 'light-dark(rgba(12, 24, 42, 0.05), rgba(0, 0, 0, 0.22))',
+    };
+    assert({
+      given: 'the Balanced shell elevation in either color scheme',
+      should: 'give the guardrail, recessed well and center sheet their approved materials',
+      actual: pick(Object.keys(materials)),
+      expected: materials,
+    });
   });
 });

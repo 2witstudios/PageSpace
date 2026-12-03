@@ -20,6 +20,7 @@ import { dispatch, transactions } from '@/ui/store/transactions';
 import { usePageTrail } from '@/ui/tasks/use-tasks/use-tasks';
 import { railDrive, railHref } from '../../frame/rail/rail-items';
 import { chatContextFor, type Stage } from '../../frame/stage/stage';
+import type { ImagoPlace } from '../../frame/stage/columns';
 import { AgentPicker } from '../agent-picker/agent-picker';
 import { OutOfCreditsAlert } from './out-of-credits';
 import { ChipsRow } from '../chips-row/chips-row';
@@ -42,6 +43,7 @@ import { chatColumnClass, chatHostClass } from './chat-pane-class';
 
 export type ChatPaneProps = {
   readonly stage: Stage;
+  readonly placement?: ImagoPlace;
   /** The open drive's name, once the drive list has it. */
   readonly driveName?: string;
   /** Where a cited page opens when the stage names no drive. */
@@ -87,7 +89,7 @@ const objectNameOf = (stage: Stage, trail: readonly { readonly id: string; reado
   return stage.object?.kind === 'page' && last?.id === stage.object.pageId ? last.title : undefined;
 };
 
-export function ChatPane({ stage, driveName, homeDriveId, leading = null, trailing = null }: ChatPaneProps) {
+export function ChatPane({ stage, placement, driveName, homeDriveId, leading = null, trailing = null }: ChatPaneProps) {
   const retainedSelection = useRetainedChatSelection(state => state.selection);
   const { agents, chosenAgent, agentId, agentName, error: agentsError } = useChatAgent();
   const { agents: driveAgents } = useDriveAgents(stage.driveId);
@@ -128,6 +130,7 @@ export function ChatPane({ stage, driveName, homeDriveId, leading = null, traili
   const thread = <div ref={chatHost} hidden={view === 'history'} className={chatHostClass}><RetainedChat home={stage.section === 'chat'} column={chatColumnClass(context.density)} agentId={agentId} name={agentName} conversationId={conversationId} resolving={resolving} placeholder={context.placeholder} ownsCreditsAlert aboveComposer={<>{sideChatEmpty ? <SideChatEmpty agentName={agentName} /> : null}<OutOfCreditsAlert conversationId={conversationId} /><ChipsRow conversationId={conversationId} agentId={agentId} driveId={stage.driveId ?? undefined} agentName={headerAgent?.title ?? agentName} /></>} /></div>;
   return renderChatPane({
     density: context.density,
+    placement,
     agentName: headerAgent?.title ?? agentName,
     leading,
     trailing,

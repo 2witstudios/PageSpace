@@ -2,17 +2,17 @@ import { cn } from '../../cn';
 
 /** The 40px open-pages strip across the top of the stage sheet (SPEC v3.3). */
 export const tabBarClass =
-  'flex h-tab-bar flex-none items-stretch border-b border-hairline bg-tab-bar px-2 pt-tab-bar-top';
+  'flex h-tab-bar flex-none items-center gap-1 border-b-0 bg-shell-well px-2';
 
 /** Back, Forward and New tab: 28px ghost controls. */
 export const tabControlClass =
   'flex size-head-control flex-none cursor-pointer items-center justify-center self-center rounded-md border-0 bg-transparent text-ink-muted hover:bg-fill disabled:cursor-default disabled:text-ink-faint disabled:hover:bg-transparent';
 
-/** One tab: up to 180px, never under 76px; the active one takes the sheet's colour and merges down. */
+/** Open pages sit as pills in the trough, with the active one raised. */
 export const tabClass = (selected: boolean): string =>
   cn(
-    'group relative flex min-w-tab-min shrink basis-tab-max items-center gap-1 rounded-t-lg pr-1 pl-3 text-sm',
-    selected ? '-mb-px bg-background font-semibold text-ink' : 'text-ink-muted hover:bg-fill',
+    'group relative flex h-head-control min-w-tab-min shrink basis-tab-max items-center gap-1 rounded-lg pr-1 pl-3 text-sm',
+    selected ? 'bg-center-sheet font-semibold text-ink shadow-1' : 'text-ink-muted hover:bg-fill',
   );
 
 export const tabLinkClass =
