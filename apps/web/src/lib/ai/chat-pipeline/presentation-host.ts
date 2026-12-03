@@ -7,6 +7,7 @@ import { conversations } from '@pagespace/db/schema/conversations';
 import { canUserEditPage } from '@pagespace/lib/permissions/permissions';
 import { canAccessConversation } from '@pagespace/lib/permissions/conversation-access';
 import { pagePresentationRequest } from '@pagespace/lib/client-safe';
+import { authorizeAssistantWorkspace } from '../core/assistant-workspace-access';
 import type { GridTurnSource, PresentationHost } from '../core/presentation-policy';
 
 export async function authorizeGridSource(source: GridTurnSource, actor: AccessActor): Promise<boolean> {
@@ -23,6 +24,7 @@ export async function authorizeGridSource(source: GridTurnSource, actor: AccessA
       eq(agentWorkspaceNodes.nodeType, 'pane'), eq(agentWorkspaceNodes.targetKind, 'chat'),
       eq(conversations.id, conversationId), eq(conversations.isActive, true))).limit(1);
   if (!row || !(await checkSessionAccess(actor, workspaceId)).allowed || !(await canAccessConversation(actor, row))) return false;
+  if (!(await authorizeAssistantWorkspace(actor, conversationId, workspaceId))) return false;
   const agentPageId = row.type === 'client' ? row.agentPageId : row.type === 'page' ? row.contextId : null;
   return agentPageId === null || await canUserEditPage(actor, agentPageId);
 }

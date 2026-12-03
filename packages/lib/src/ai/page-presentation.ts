@@ -28,6 +28,11 @@ export type PagePreview = {
 export const pagePresentationPath = ({ driveId, pageId }: { driveId: string; pageId: string }) =>
   `/dashboard/${encodeURIComponent(driveId)}/${encodeURIComponent(pageId)}`;
 
+export function shouldPollStreamJoinFailure(status: number | undefined, hasPresentationReceiver: boolean): boolean {
+  if (status === 404) return true;
+  return hasPresentationReceiver && (status === undefined || status === 408 || status === 429 || (status >= 500 && status < 600));
+}
+
 const actionTools = { tab: 'open_page_in_tab', pane: 'open_page_pane' } as const;
 
 type Action = Exclude<PagePresentationResult, { presentation: 'preview' }>;

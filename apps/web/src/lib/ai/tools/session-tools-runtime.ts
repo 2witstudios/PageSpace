@@ -36,6 +36,7 @@ import { filterToolsForPresentation, hasGridSource } from '../core/presentation-
 import { resolveAssistantWorkspaceAccess } from '@/lib/drive-envs/assistant-environment-policy';
 import { findOwnImagoHomeDriveId } from '@/lib/ai/core/imago-agent-context';
 import { resolveUserAssistantIdentity } from '@/lib/ai/core/user-assistant-identity';
+import { authorizeAssistantWorkspace } from '@/lib/ai/core/assistant-workspace-access';
 import { conversationRanOnManagedKey } from '@/lib/ai/core/model-key-source';
 import { createId } from '@paralleldrive/cuid2';
 import { db } from '@pagespace/db/db';
@@ -1049,12 +1050,6 @@ async function describeWorkspace(
   const store = await getAgentSessionStore();
   const row = await store.findById(workspaceId);
   return { workspaceOwnerId: row?.ownerId ?? null, workspaceDriveId: row?.driveId ?? null };
-}
-
-async function authorizeAssistantWorkspace(actor: AccessActor, callerConversationId: string, workspaceId: string, requireCompute = false) {
-  if (!(await resolveUserAssistantIdentity(actor, callerConversationId))) return true;
-  const workspace = await findSessionRecord(workspaceId);
-  return workspace !== null && (await resolveAssistantWorkspaceAccess(actor, workspace, { requireCompute })).ok;
 }
 
 async function filterAssistantWorkspaces<T extends { driveId: string | null; envId: string | null }>(

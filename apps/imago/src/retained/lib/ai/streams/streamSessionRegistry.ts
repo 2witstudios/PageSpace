@@ -84,6 +84,7 @@
  */
 
 import type { UIMessage } from 'ai';
+import { shouldPollStreamJoinFailure } from '@pagespace/lib/client-safe';
 import { consumeStreamJoin, StreamJoinError } from '@/retained/lib/ai/core/stream-join-client';
 import { startStreamJoinPollFallback } from '@/retained/lib/ai/core/stream-join-poll-fallback';
 import { usePendingStreamsStore } from '@/retained/stores/usePendingStreamsStore';
@@ -332,10 +333,8 @@ const ensureSweep = (): void => {
  * vanish while the server was still generating. Workstream B may change where those frames
  * come from (Postgres rather than memory) — this handles the field the same way either way.
  *
- * `canPoll` is false where polling cannot help: a 403 or a 500 is not a liveness gap, and
- * polling through one would re-request a denial every second for the length of the
- * generation. Returns whether polling actually started, which is what tells the caller
- * whether there is anything left on screen worth preserving.
+ * `canPoll` keeps authorization denials terminal. An initiating send can also
+ * use the checkpoint when a transient join failure interrupts action delivery.
  */
 const fallBackToDatabase = (
   session: Session,
@@ -503,12 +502,10 @@ export const openStreamSession = (descriptor: StreamSessionDescriptor): void => 
       console.error('[streamSessionRegistry] stream join error', error);
 
       const polling = fallBackToDatabase(session, {
-        canPoll: error instanceof StreamJoinError ? error.status === 404 : session.presentation !== undefined,
+        canPoll: shouldPollStreamJoinFailure(error instanceof StreamJoinError ? error.status : undefined, session.presentation !== undefined),
       });
       if (!polling) {
-        // NOTHING IS COMING. The join failed for a reason polling cannot survive (a 403 is not
-        // a liveness gap; a 500 is not either) and no fallback started, so this session will
-        // never receive another frame or another signal.
+        // Without a fallback, a denied or failed join must release the composer.
         //
         // It MUST end here, unconditionally. It used to end only when nothing had been seeded
         // or delivered — the idea being that a partial snapshot on screen was worth keeping.
@@ -527,7 +524,7 @@ export const openStreamSession = (descriptor: StreamSessionDescriptor): void => 
           conversationId: descriptor.conversationId,
           channelId: descriptor.channelId,
           joinFailed: true,
-        });
+        }, false);
       }
     });
 };
