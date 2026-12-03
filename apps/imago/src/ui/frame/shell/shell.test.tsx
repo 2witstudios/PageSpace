@@ -204,7 +204,25 @@ const initialDrives = [
 
 /** The rail's live badge count listens on the tab's realtime connection. */
 const realtime = fakeRealtime();
-const router = { push, prefetch: async () => undefined } as NextRouter;
+const router: NextRouter = {
+  route: '',
+  pathname: '',
+  query: {},
+  asPath: '',
+  basePath: '',
+  isLocaleDomain: false,
+  isFallback: false,
+  isReady: true,
+  isPreview: false,
+  push,
+  replace: vi.fn(),
+  reload: vi.fn(),
+  back: vi.fn(),
+  forward: vi.fn(),
+  prefetch: vi.fn(async () => undefined),
+  beforePopState: vi.fn(),
+  events: { on: vi.fn(), off: vi.fn(), emit: vi.fn() },
+};
 
 const render = (homeDriveId: string | null = 'home-1') =>
   act(() => {
