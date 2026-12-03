@@ -15,7 +15,7 @@ export type PaneVariant = Exclude<ListPane, 'closed'> | 'drawer';
 export const listPaneClass = (variant: PaneVariant): string =>
   variant === 'drawer'
     ? 'flex min-h-0 w-full min-w-0 flex-1 flex-col bg-background'
-    : 'flex h-full w-full min-w-0 flex-1 flex-col border-r border-hairline bg-tint phone:border-r-0';
+    : 'flex h-full w-full min-w-0 flex-1 flex-col bg-shell-well pane-overlay:bg-tint phone:bg-tint';
 
 /**
  * The pane's body scrolls under its head (SPEC v2: padding 10px 8px). On a phone nothing sits

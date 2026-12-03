@@ -16,6 +16,7 @@ export function renderPane({ layout, slot, raised, middle, floating, content }: 
       className={paneClass(raised, floating)}
       data-slot={slot}
       data-placement={layout.placement}
+      data-pane-overlay={raised ? '' : undefined}
       style={{ left: layout.left, right: layout.right }}
       inert={!layout.interactive}
       aria-hidden={layout.interactive ? undefined : true}

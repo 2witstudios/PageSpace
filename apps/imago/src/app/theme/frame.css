@@ -155,6 +155,7 @@
 /* Transparency is decoration: when the viewer asks for less of it, the glass
    falls back to a solid surface. */
 @custom-variant reduced-transparency (@media (prefers-reduced-transparency: reduce));
+@custom-variant pane-overlay (&:where([data-pane-overlay] *));
 
 @utility stage-guardrail-lip {
   &::after {
@@ -172,9 +173,6 @@
 
 @utility floating-sheet {
   --background: var(--center-sheet);
-  & .retained-ui[class] {
-    --background: var(--center-sheet);
-  }
   box-shadow:
     0 0 0 1px var(--sheet-edge),
     inset 0 1px 0 var(--sheet-rim),
@@ -183,6 +181,16 @@
     0 22px 48px -12px var(--sheet-shadow-far),
     -10px 0 22px -10px var(--sheet-shadow-mid),
     10px 0 22px -10px var(--sheet-shadow-mid);
+}
+
+/* The retained thread and composer fade paint their own background. */
+@utility chat-well {
+  --background: var(--shell-well);
+}
+
+/* Classic restates its background on each retained scope, outside the theme layers. */
+:is(.floating-sheet, .chat-well) .retained-ui[class] {
+  --background: inherit;
 }
 
 /* Tailwind's backdrop utilities do not emit the -webkit- pair that older
