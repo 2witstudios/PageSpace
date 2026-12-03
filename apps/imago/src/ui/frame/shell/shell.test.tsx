@@ -735,6 +735,9 @@ describe('Shell', () => {
     expect(window.location.search).toBe('');
 
     navigation.search = '';
+    render();
+    expect(frame().dataset.imago).toBe('ground');
+
     navigate('/drive-1/files/agent-b');
     expect(frame().dataset.imago).toBe('collapsed');
     expect(slot('object').querySelector('[data-pane-focus="ask"]')).not.toBeNull();
