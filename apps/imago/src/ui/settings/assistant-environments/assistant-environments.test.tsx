@@ -4,13 +4,15 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SWRConfig } from 'swr';
 import type { AssistantEnvironmentSettings, DriveEnvApprovalDTO } from '@pagespace/lib/drive-envs/env-contract';
+import { ApiRequestError } from '@/retained/lib/auth/auth-fetch';
 import { AssistantEnvironments } from './assistant-environments';
 
-const api = vi.hoisted(() => ({ fetchJSON: vi.fn(), put: vi.fn(), del: vi.fn(), post: vi.fn() }));
+const api = vi.hoisted(() => ({ fetchJSON: vi.fn(), put: vi.fn(), del: vi.fn(), post: vi.fn(), patch: vi.fn() }));
 vi.mock('@/retained/lib/auth/auth-fetch', () => ({
   ...api,
-  ApiRequestError: class extends Error {},
-  patch: vi.fn(),
+  ApiRequestError: class extends Error {
+    constructor(message: string, readonly status: number, readonly body?: unknown) { super(message); }
+  },
 }));
 vi.mock('@/retained/stores/useEditingSession', () => ({ useEditingSession: vi.fn() }));
 vi.mock('@/retained/lib/auth/step-up-ceremony', () => ({ runWebauthnStepUp: async () => 'pairing-step-up' }));
@@ -100,5 +102,74 @@ describe('Imago assistant environments', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }));
     expect(await screen.findByText('No approvals in force.')).toBeVisible();
     expect(api.del).toHaveBeenCalledWith('/api/env-bridge/approvals/approval');
+  });
+
+  it('shows machine eligibility and keeps a revoked or offline default visible', async () => {
+    const fixture = settings('local');
+    const row = fixture.environments[1];
+    if (!row || row.env.substrate !== 'local') throw new Error('Expected the local fixture');
+    const machine = row.env;
+    const connected = { ...machine, status: 'connected' as const };
+    api.fetchJSON.mockResolvedValue({ ...fixture, environments: [row,
+      { ...row, revoked: true, env: { ...machine, id: 'revoked', label: 'Revoked laptop' } },
+      { ...row, env: { ...machine, id: 'pending', enrolled: false } },
+      { ...row, env: { ...machine, id: 'paused', paused: true } },
+      { ...row, env: { ...machine, id: 'connecting', status: 'connecting' } },
+      { ...row, env: { ...connected, id: 'hidden', visibleToGlobalAssistant: false } },
+      { ...row, env: { ...connected, id: 'no-ops', serverPolicy: { checkpoint: false, ops: [] } } },
+      { ...row, env: { ...connected, id: 'unavailable' } },
+      { ...row, selectable: true, env: { ...connected, id: 'online', label: 'Online computer' } },
+    ] });
+    renderSettings();
+    expect(await screen.findByText('Default unavailable')).toBeVisible();
+    for (const status of ['Revoked', 'Awaiting enrollment', 'Stopped', 'Connecting', 'Offline', 'Connected · assistant access off',
+      'Connected · no operations allowed', 'Connected · unavailable to the assistant', 'Connected']) {
+      expect(screen.getByText(`Local machine · ${status}`, { exact: true })).toBeVisible();
+    }
+    expect(screen.queryByLabelText('Manage Revoked laptop')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Set Online computer as default' })).toBeVisible();
+  });
+
+  it('keeps Home beside managed environments and uses the normal drive settings actions', async () => {
+    const fixture = settings(null);
+    const cloud = fixture.environments[0];
+    if (!cloud || cloud.env.substrate !== 'sprite') throw new Error('Expected the managed fixture');
+    api.fetchJSON.mockResolvedValue({ ...fixture, environments: [
+      { ...cloud, env: { ...cloud.env, id: 'home', isHome: true, status: 'running' } },
+      { ...cloud, canManageDrive: true, env: { ...cloud.env, status: 'stopped' } },
+      { ...cloud, selectable: false, driveName: null, env: { ...cloud.env, id: 'restricted', name: 'Restricted' } },
+    ] });
+    api.post.mockResolvedValue({});
+    api.patch.mockResolvedValue({});
+    renderSettings();
+
+    expect(await screen.findByText('Personal managed environment · Running')).toBeVisible();
+    expect(screen.getByText('Project · Stopped')).toBeVisible();
+    expect(screen.getByText('Managed environment · Unavailable to the assistant')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Set Restricted as default' })).toBeNull();
+
+    const create = screen.getByRole('button', { name: 'Create environment' });
+    expect(create).toBeDisabled();
+    fireEvent.change(screen.getByRole('textbox', { name: 'New managed environment in Home' }), { target: { value: '  Research  ' } });
+    fireEvent.click(create);
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/drives/home/envs', { name: 'Research' }));
+
+    fireEvent.click(screen.getByLabelText('Manage Project cloud'));
+    const rename = await screen.findByRole('button', { name: 'Rename' });
+    expect(rename).toBeDisabled();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Environment name' }), { target: { value: 'Renamed cloud' } });
+    fireEvent.click(rename);
+    await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/api/drives/home/envs/cloud', { name: 'Renamed cloud' }));
+  });
+
+  it('reports permission denial and can retry into an empty collection', async () => {
+    api.fetchJSON.mockRejectedValueOnce(new ApiRequestError('Forbidden', 403))
+      .mockResolvedValue({ ...settings(null), homeAvailable: false, environments: [] });
+    renderSettings();
+    expect(await screen.findByRole('alert')).toHaveTextContent('You do not have permission to manage these environments.');
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('No other environments are available.')).toBeVisible();
+    expect(screen.getByText('Default unavailable')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Create environment' })).toBeNull();
   });
 });
