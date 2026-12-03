@@ -9223,11 +9223,6 @@
 .suggestion-item:hover {
     background-color: hsl(var(--accent));
   }
-  @supports selector(::-webkit-scrollbar) {
-    .scrollbar-thin {
-      scrollbar-width: auto;
-    }
-  }
   @layer utilities {
     .middle-section-scroll {
       --middle-section-scroll-thumb: transparent;
@@ -9239,10 +9234,6 @@
       .middle-section-scroll {
         scrollbar-width: thin;
         scrollbar-color: var(--middle-section-scroll-thumb) transparent;
-      }
-      .scrollbar-thin {
-        scrollbar-width: thin;
-        scrollbar-color: var(--border) transparent;
       }
     }
     .middle-section-scroll::-webkit-scrollbar {
@@ -9264,20 +9255,6 @@
       @supports (color: color-mix(in lab, red, red)) {
         background-color: color-mix(in oklch, var(--accent-foreground) 20%, transparent);
       }
-    }
-    .scrollbar-thin::-webkit-scrollbar {
-      height: 4px;
-      width: 4px;
-    }
-    .scrollbar-thin::-webkit-scrollbar-track {
-      background: transparent;
-    }
-    .scrollbar-thin::-webkit-scrollbar-thumb {
-      background-color: var(--border);
-      border-radius: 2px;
-    }
-    .scrollbar-thin::-webkit-scrollbar-thumb:hover {
-      background-color: var(--accent);
     }
     .scrollbar-none {
       scrollbar-width: none;

@@ -3,6 +3,8 @@ import { factories } from '@pagespace/db/test/factories';
 import { db } from '@pagespace/db/db';
 import { favorites } from '@pagespace/db/schema/core';
 import { provisionHomeDriveIfNeeded } from '@pagespace/lib/onboarding/home-drive';
+import { buildDesktopCss } from '../../desktop/src/main/desktop-css';
+import { desktopDoubleClickScript } from '../../desktop/src/main/desktop-double-click';
 import { test, expect } from '../fixtures/auth.fixture';
 import {
   addressIs,
@@ -69,6 +71,19 @@ const tag = (locator: Locator, value: string) =>
 const probeOf = (locator: Locator) => locator.evaluate((node) => (node as Probed).__probe ?? null);
 
 const widthOf = (locator: Locator) => locator.evaluate((node) => node.getBoundingClientRect().width);
+
+const sheetGeometry = (slot: Locator) => slot.locator('.floating-sheet').evaluate((sheet) => {
+  const pane = sheet.parentElement!.getBoundingClientRect();
+  const bounds = sheet.getBoundingClientRect();
+  const style = getComputedStyle(sheet);
+  return {
+    paneWidth: pane.width,
+    gaps: [bounds.left - pane.left, bounds.top - pane.top, pane.right - bounds.right, window.innerHeight - bounds.bottom],
+    radii: [style.borderTopLeftRadius, style.borderTopRightRadius, style.borderBottomRightRadius, style.borderBottomLeftRadius],
+    shadow: style.boxShadow,
+    surface: style.backgroundColor,
+  };
+});
 
 let homeDriveId: string;
 
@@ -368,6 +383,125 @@ test.describe('signed in', () => {
     await expect(filter).toHaveValue('Edited from phone');
   });
 
+  test('the middle sheet runs flush at undocked edges and to the bottom', async ({ page }, testInfo) => {
+    const file = await factories.createPage(homeDriveId, { title: 'Flush sheet geometry' });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.goto(imagoPath(homeDriveId, `files/${file.id}`));
+    await hydrated(page);
+    const object = pageColumn(page);
+    await expect(object.getByRole('toolbar', { name: 'Formatting' })).toBeVisible();
+    const layout = (left: boolean, right: boolean) => ({
+      gaps: [left ? 10 : 0, 10, right ? 10 : 0, 0],
+      radii: [left ? '12px' : '0px', right ? '12px' : '0px', '0px', '0px'],
+    });
+    const geometryIs = (left: boolean, right: boolean) =>
+      expect.poll(() => sheetGeometry(object)).toMatchObject(layout(left, right));
+
+    await geometryIs(true, true);
+    const light = await sheetGeometry(object);
+    expect(light.shadow).not.toBe('none');
+    expect(light.surface).toBe('oklch(0.982 0.003 235)');
+    await testInfo.attach('light sheet with docked sidebars', {
+      body: await page.screenshot(), contentType: 'image/png',
+    });
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await expect.poll(async () => (await sheetGeometry(object)).surface).toBe('oklch(0.19 0.004 235)');
+
+    await listPane(page).getByRole('button', { name: 'Close sidebar', exact: true }).click();
+    await geometryIs(false, true);
+    await expect.poll(() => widthOf(listPane(page))).toBe(0);
+    await imagoColumn(page).getByRole('button', { name: 'Collapse Imago', exact: true }).click();
+    await geometryIs(false, false);
+    await expect.poll(() => widthOf(imagoColumn(page))).toBe(0);
+    await testInfo.attach('dark sheet with both sidebars collapsed', {
+      body: await page.screenshot(), contentType: 'image/png',
+    });
+    await showSidebar(object).click();
+    await geometryIs(true, false);
+    await object.getByRole('button', { name: 'Ask', exact: true }).click();
+    await geometryIs(true, true);
+    await expect.poll(async () => (await sheetGeometry(object)).paneWidth).toBe(light.paneWidth);
+
+    await page.setViewportSize({ width: 1100, height: 900 });
+    await expect(imagoColumn(page)).toHaveAttribute('data-placement', 'overlay');
+    await expect(imagoColumn(page).locator('.floating-sheet')).toHaveCount(0);
+    await geometryIs(true, false);
+    await page.setViewportSize({ width: 850, height: 900 });
+    await geometryIs(false, false);
+    await page.getByRole('button', { name: 'Dismiss Imago overlay' }).click();
+    await showSidebar(object).click();
+    await expect(listPane(page)).toHaveAttribute('data-placement', 'overlay');
+    await geometryIs(false, false);
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(object.locator('.floating-sheet')).toHaveCount(0);
+    await object.getByRole('button', { name: /^Open sidebar/ }).click();
+    const drawer = page.getByRole('dialog', { name: 'Sidebar' });
+    await expect(drawer).toBeVisible();
+    await expect(drawer.locator('.scrollbar-thin')).toHaveCSS('overflow-y', 'auto');
+  });
+
+  test('the left sidebar scrolls with the shared scrollbar treatment', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 700 });
+    await page.goto(imagoPath(homeDriveId, 'files'));
+    await hydrated(page);
+    const scroller = listPane(page).locator('.scrollbar-thin');
+    await expect(scroller).toHaveCSS('overflow-y', 'auto');
+    const scrollbar = await scroller.evaluate((element) => {
+      const rows = document.createElement('div');
+      rows.style.flex = '0 0 1200px';
+      rows.setAttribute('aria-hidden', 'true');
+      element.append(rows);
+      element.scrollTop = 100;
+      return {
+        scrollTop: element.scrollTop,
+        width: getComputedStyle(element, '::-webkit-scrollbar').width,
+        radius: getComputedStyle(element, '::-webkit-scrollbar-thumb').borderRadius,
+        track: getComputedStyle(element, '::-webkit-scrollbar-track').backgroundColor,
+      };
+    });
+    expect(scrollbar).toEqual({ scrollTop: 100, width: '4px', radius: '2px', track: 'rgba(0, 0, 0, 0)' });
+  });
+
+  test('Windows desktop chrome excludes the document head from native drag and maximize fallback', async ({ page }) => {
+    const file = await factories.createPage(homeDriveId, { title: 'Document drag regression' });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.addInitScript({
+      content: `
+        window.maximizeCalls = 0;
+        window.electron = { isDesktop: true, window: { toggleMaximize: () => window.maximizeCalls++ } };
+        ${desktopDoubleClickScript}
+      `,
+    });
+    await page.goto(imagoPath(homeDriveId, `files/${file.id}`));
+    await expect(shell(page)).toHaveAttribute('data-desktop-frame', '');
+    await page.addStyleTag({ content: buildDesktopCss(false) });
+
+    const header = pageColumn(page).locator('header').first();
+    const breadcrumb = header.getByText(file.title, { exact: true });
+    await expect(breadcrumb).toBeVisible();
+    const tabBar = page.getByRole('tablist', { name: 'Open pages' });
+    const appRegion = (node: Locator) =>
+      node.evaluate((element) => getComputedStyle(element).getPropertyValue('-webkit-app-region'));
+    expect(await appRegion(header)).toBe('none');
+    expect(await appRegion(tabBar)).toBe('drag');
+    expect(await appRegion(rail(page))).toBe('drag');
+    expect(await appRegion(tabBar.getByRole('tab', { selected: true }))).toBe('no-drag');
+
+    await header.dblclick({ position: { x: 12, y: 12 } });
+    await breadcrumb.dblclick();
+    const maximizeCalls = () => page.evaluate(() => Reflect.get(window, 'maximizeCalls'));
+    expect(await maximizeCalls()).toBe(0);
+    // Positive control for the injected listener, outside the Imago frame.
+    await page.evaluate(() => {
+      const classicHeader = document.createElement('header');
+      document.body.append(classicHeader);
+      classicHeader.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    });
+    expect(await maximizeCalls()).toBe(1);
+  });
+
   test('the object and Imago share a moving edge and rapid reversal restores the seam', async ({ page }, testInfo) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     const file = await factories.createPage(homeDriveId, { title: 'Pane motion proof' });
@@ -392,13 +526,12 @@ test.describe('signed in', () => {
       const initial = sample();
       open.click();
       const samples = [];
-      const deadline = performance.now() + 5_000;
       let committedAt = 0;
       do {
         await new Promise(requestAnimationFrame);
         if (committedAt === 0 && object.dataset.placement === 'inline') committedAt = performance.now();
         samples.push(sample());
-      } while (performance.now() < (committedAt === 0 ? deadline : committedAt + 420));
+      } while (committedAt === 0 || performance.now() < committedAt + 420);
       return [initial, ...samples];
     }, filePath);
     await page.waitForURL(pathnameIs(filePath));
@@ -417,14 +550,18 @@ test.describe('signed in', () => {
       const list = document.querySelector<HTMLElement>('[data-slot="list"]')!;
       const object = document.querySelector<HTMLElement>('[data-slot="object"]')!;
       const chat = document.querySelector<HTMLElement>('[data-slot="chat"]')!;
+      const sheet = object.querySelector<HTMLElement>('.floating-sheet')!;
       const close = list.querySelector<HTMLButtonElement>('[aria-label="Close sidebar"]')!;
       const sample = () => {
         const listRect = list.getBoundingClientRect();
         const objectRect = object.getBoundingClientRect();
+        const sheetRect = sheet.getBoundingClientRect();
         return {
           width: listRect.width,
           leftGap: objectRect.left - listRect.right,
           rightGap: chat.getBoundingClientRect().left - objectRect.right,
+          sheetGap: sheetRect.left - objectRect.left,
+          bottomGap: window.innerHeight - sheetRect.bottom,
         };
       };
       const hold = (transitions: CSSTransition[], fraction: number) => {
@@ -437,7 +574,7 @@ test.describe('signed in', () => {
         const observer = new MutationObserver(() => {
           if (list.dataset.placement !== placement) return;
           observer.disconnect();
-          const transitions = [list, object, chat].flatMap(pane => pane.getAnimations())
+          const transitions = [list, object, chat, sheet].flatMap(pane => pane.getAnimations())
             .filter((animation): animation is CSSTransition => animation instanceof CSSTransition);
           for (const transition of transitions) transition.pause();
           resolve(transitions);
@@ -464,9 +601,15 @@ test.describe('signed in', () => {
     expect(Math.abs(reversal.resumed.width - reversal.mid.width)).toBeLessThan(1);
     expect(reversal.reopening.width).toBeGreaterThan(reversal.resumed.width);
     expect(reversal.reopening.width).toBeLessThan(reversal.before.width);
+    expect(reversal.before.sheetGap).toBe(10);
+    expect(reversal.mid.sheetGap).toBeGreaterThan(0);
+    expect(reversal.mid.sheetGap).toBeLessThan(10);
+    expect(Math.abs(reversal.resumed.sheetGap - reversal.mid.sheetGap)).toBeLessThan(0.1);
+    expect(reversal.reopening.sheetGap).toBeGreaterThan(reversal.resumed.sheetGap);
     for (const frame of [reversal.mid, reversal.resumed, reversal.reopening]) {
       expect(Math.abs(frame.leftGap)).toBeLessThan(1);
       expect(Math.abs(frame.rightGap)).toBeLessThan(1);
+      expect(frame.bottomGap).toBe(0);
     }
     await testInfo.attach('held reversal geometry', {
       body: Buffer.from(JSON.stringify(reversal, null, 2)), contentType: 'application/json',
@@ -513,6 +656,7 @@ test.describe('signed in', () => {
       const close = slot.querySelector<HTMLButtonElement>('[aria-label="Close Imago"]')!;
       const sample = () => ({
         width: slot.getBoundingClientRect().width,
+        bottomGap: window.innerHeight - sheet.getBoundingClientRect().bottom,
         overflow: getComputedStyle(slot).overflowX,
         shadow: getComputedStyle(sheet).boxShadow,
         sheetMounted: slot.querySelector('.floating-sheet') === sheet,
@@ -531,11 +675,12 @@ test.describe('signed in', () => {
     });
 
     expect(trace.open.overflow).toBe('visible');
+    expect(trace.open.bottomGap).toBe(0);
     expect(trace.open.shadow).not.toBe('none');
-    expect(trace.closing).toMatchObject({ overflow: 'clip', shadow: trace.open.shadow, sheetMounted: true, inert: true });
+    expect(trace.closing).toMatchObject({ overflow: 'clip', bottomGap: 0, shadow: trace.open.shadow, sheetMounted: true, inert: true });
     expect(trace.closing.width).toBeGreaterThan(0);
     expect(trace.closing.width).toBeLessThan(trace.open.width);
-    expect(trace.reversing).toMatchObject({ overflow: 'visible', shadow: trace.open.shadow, sheetMounted: true, inert: false });
+    expect(trace.reversing).toMatchObject({ overflow: 'visible', bottomGap: 0, shadow: trace.open.shadow, sheetMounted: true, inert: false });
     await expect.poll(() => widthOf(chat)).toBe(trace.open.width);
     await expect(composer).toHaveValue('Keep this draft');
     expect(await probeOf(composer)).toBe('original composer');
@@ -543,6 +688,8 @@ test.describe('signed in', () => {
     await expect.poll(() => widthOf(chat)).toBe(0);
     await expect(chat.locator('.floating-sheet')).toHaveCount(0);
     await expect(chat).toHaveCSS('overflow-x', 'clip');
+    const empty = page.locator('[data-slot="empty"]');
+    await expect.poll(async () => (await sheetGeometry(empty)).gaps).toEqual([10, 10, 0, 0]);
     await testInfo.attach('floating sheet during close and reversal', {
       body: Buffer.from(JSON.stringify(trace, null, 2)), contentType: 'application/json',
     });

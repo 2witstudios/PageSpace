@@ -52,8 +52,7 @@
   --spacing-tab-min: 76px;
   --spacing-tab-max: 180px;
   --radius-stage: 22px;
-  /* Use a uniform 10px gutter so the sheet's 12px radius nests in the
-     stage's 22px corner when the left pane is closed. */
+  /* The well shows above the sheet and beside each docked column. */
   --spacing-sheet-gutter: 10px;
   --radius-floating-sheet: 12px;
 
@@ -173,6 +172,23 @@
 
 @utility floating-sheet {
   --background: var(--center-sheet);
+  margin-top: var(--spacing-sheet-gutter);
+  transition:
+    margin-left 320ms var(--ease-pane),
+    margin-right 320ms var(--ease-pane),
+    border-top-left-radius 320ms var(--ease-pane),
+    border-top-right-radius 320ms var(--ease-pane);
+
+  :where([data-docked-left]) > [data-slot] > & {
+    margin-left: var(--spacing-sheet-gutter);
+    border-top-left-radius: var(--radius-floating-sheet);
+  }
+
+  :where([data-docked-right]) > [data-slot] > & {
+    margin-right: var(--spacing-sheet-gutter);
+    border-top-right-radius: var(--radius-floating-sheet);
+  }
+
   box-shadow:
     0 0 0 1px var(--sheet-edge),
     inset 0 1px 0 var(--sheet-rim),

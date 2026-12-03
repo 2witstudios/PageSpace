@@ -1,0 +1,2 @@
+- Imago’s middle sheet uses a slightly darker surface and fills the bottom and any edge without a docked sidebar.
+- Imago’s left sidebar uses the shared thin scrollbar, and double-clicking a document header in the Windows app leaves the window size alone.

@@ -27,7 +27,8 @@ describe('buildDesktopCss()', () => {
   it('gives the generic header and nav drag regions on every platform', () => {
     for (const isMacOS of [true, false]) {
       const drag = rulesOf(buildDesktopCss(isMacOS)).find((rule) => rule.selector.startsWith('header:not(aside *)'));
-      expect({ isMacOS, drag: drag?.body }).toStrictEqual({ isMacOS, drag: '-webkit-app-region: drag;' });
+      expect(drag?.body).toBe('-webkit-app-region: drag;');
+      expect(drag?.selector.split(',').every((selector) => selector.endsWith(`:not(${FRAME} *)`))).toBe(true);
     }
   });
 

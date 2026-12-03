@@ -3,35 +3,34 @@
  * selectors can be unit-tested.
  *
  * Imago marks its shell root with `data-desktop-frame` when it runs under Electron. That
- * root opts out of the generic 80px nav/header padding (the open "Desktop app" decision is
- * not resolved here) and instead takes a 44px top inset on the spine plus explicit drag
- * regions, so the hiddenInset traffic lights (16,16) sit above the drive tile.
+ * root uses explicit drag regions and a 44px macOS spine inset, so the
+ * hiddenInset traffic lights (16,16) sit above the drive tile.
  */
 
 export const DESKTOP_FRAME_ATTRIBUTE = 'data-desktop-frame';
 export const DESKTOP_DRAG_ATTRIBUTE = 'data-desktop-drag';
 
-const GENERIC_CHROME = [
+const FRAME = `[${DESKTOP_FRAME_ATTRIBUTE}]`;
+const DRAG = `[${DESKTOP_DRAG_ATTRIBUTE}]`;
+
+export const CLASSIC_CHROME_SELECTOR = [
   'header:not(aside *):not([class*="sidebar"]):not([class*="breadcrumb"])',
   'nav:not(aside *):not([class*="sidebar"]):not([class*="breadcrumb"])',
   '[role="banner"]:not(aside *):not([class*="sidebar"]):not([class*="breadcrumb"])',
   '.navbar:not([class*="sidebar"]):not([class*="breadcrumb"])',
   '.header:not([class*="sidebar"]):not([class*="breadcrumb"])',
-] as const;
+].map((selector) => `${selector}:not(${FRAME} *)`).join(',\n    ');
 
-const FRAME = `[${DESKTOP_FRAME_ATTRIBUTE}]`;
-const DRAG = `[${DESKTOP_DRAG_ATTRIBUTE}]`;
-
-/** The generic chrome rule: drag on every header/nav, with the macOS traffic-light padding outside imago. */
+/** Classic's generic chrome and macOS traffic-light padding. Imago marks its own chrome. */
 function genericChromeCss(isMacOS: boolean): string {
   const dragRule = `
-    ${GENERIC_CHROME.join(',\n    ')} {
+    ${CLASSIC_CHROME_SELECTOR} {
       -webkit-app-region: drag;
     }
   `;
   if (!isMacOS) return dragRule;
   const paddingRule = `
-    ${GENERIC_CHROME.map((selector) => `${selector}:not(${FRAME} *)`).join(',\n    ')} {
+    ${CLASSIC_CHROME_SELECTOR} {
       padding-left: 80px !important;
     }
   `;

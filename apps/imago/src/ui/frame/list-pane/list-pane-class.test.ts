@@ -21,7 +21,7 @@ describe('listPaneClass()', () => {
       given: 'the list body',
       should: 'scroll on its own under the header, padded 8px, its end clear of the home indicator on a phone',
       actual: listBodyClass,
-      expected: 'flex min-h-0 flex-1 flex-col gap-px overflow-y-auto px-2 py-2 phone:phone-safe-bottom',
+      expected: 'flex min-h-0 flex-1 flex-col gap-px overflow-y-auto px-2 py-2 scrollbar-thin phone:phone-safe-bottom',
     });
   });
 
@@ -29,8 +29,12 @@ describe('listPaneClass()', () => {
     assert({
       given: 'a column body and a drawer body',
       should: 'pad the column\u2019s scroll end by the home indicator, and leave that to the drawer\u2019s footer',
-      actual: [listBodyClassFor('tree'), listBodyClassFor('drawer').includes('phone-safe-bottom')],
-      expected: [listBodyClass, false],
+      actual: [
+        listBodyClassFor('tree'),
+        listBodyClassFor('drawer').includes('phone-safe-bottom'),
+        listBodyClassFor('drawer').includes('scrollbar-thin'),
+      ],
+      expected: [listBodyClass, false, true],
     });
   });
 });

@@ -282,7 +282,7 @@ describe('imago design tokens', () => {
   test('shell elevation utilities', async () => {
     const css = await compile([
       'stage-guardrail-lip', 'floating-sheet', 'bg-shell-well', 'bg-center-sheet',
-      'rounded-floating-sheet', 'p-sheet-gutter', 'z-center-sheet', 'shadow-sheet',
+      'z-center-sheet', 'shadow-sheet',
     ]);
     const lip = declsOf(css, '&::after');
     assert({
@@ -290,8 +290,7 @@ describe('imago design tokens', () => {
       should: 'cast the two elevation shadows, leave the stage lip transparent to input, and preserve overlay elevation',
       actual: {
         surfaces: ['shell-well', 'center-sheet'].map((name) => declsOf(css, `.bg-${name}`)['background-color']),
-        radius: declsOf(css, '.rounded-floating-sheet')['border-radius'],
-        padding: declsOf(css, '.p-sheet-gutter').padding,
+        topGutter: declsOf(css, '.floating-sheet')['margin-top'],
         sheetLayer: declsOf(css, '.z-center-sheet')['z-index'],
         lipLayer: lip['z-index'],
         lipInput: lip['pointer-events'],
@@ -301,8 +300,7 @@ describe('imago design tokens', () => {
       },
       expected: {
         surfaces: ['var(--shell-well)', 'var(--center-sheet)'],
-        radius: 'var(--radius-floating-sheet)',
-        padding: 'var(--spacing-sheet-gutter)',
+        topGutter: 'var(--spacing-sheet-gutter)',
         sheetLayer: 'var(--z-index-center-sheet)',
         lipLayer: 'var(--z-index-guardrail-lip)',
         lipInput: 'none',
