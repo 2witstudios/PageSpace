@@ -2,6 +2,7 @@ import type { Locator, Page } from '@playwright/test';
 import { factories } from '@pagespace/db/test/factories';
 import { db } from '@pagespace/db/db';
 import { favorites } from '@pagespace/db/schema/core';
+import { taskItems } from '@pagespace/db/schema/tasks';
 import { provisionHomeDriveIfNeeded } from '@pagespace/lib/onboarding/home-drive';
 import { buildDesktopCss } from '../../desktop/src/main/desktop-css';
 import { desktopDoubleClickScript } from '../../desktop/src/main/desktop-double-click';
@@ -474,6 +475,13 @@ test.describe('signed in', () => {
   test('Tasks, chat and retained scrollers share styling and respect forced colors', async ({ page }) => {
     test.setTimeout(120_000);
     const list = await factories.createPage(homeDriveId, { type: 'TASK_LIST', title: 'Task scrollbar', content: '' });
+    const tasks = await Promise.all(Array.from({ length: 24 }, (_, index) =>
+      factories.createPage(homeDriveId, {
+        type: 'TASK_LIST', parentId: list.id, title: `Scrollbar task ${index + 1}`, position: index,
+      }),
+    ));
+    const { userId } = getSeedState();
+    await db.insert(taskItems).values(tasks.map(({ id }) => ({ pageId: id, userId })));
     const documentPage = await factories.createPage(homeDriveId, { title: 'Editor scrollbar', content: '<p>Document content</p>' });
     await page.setViewportSize({ width: 1440, height: 700 });
     await page.goto(imagoPath(homeDriveId, `tasks/${list.id}`));
@@ -483,6 +491,11 @@ test.describe('signed in', () => {
     const controls = object.getByRole('toolbar', { name: 'List controls' }).locator('.overflow-x-auto');
     await expect(controls).toHaveCSS('overflow-x', 'auto', { timeout: 15_000 });
     await expect(body).toHaveCSS('overflow-y', 'auto');
+    await expect(body.getByText('Scrollbar task 24', { exact: true })).toBeAttached();
+    expect(await body.evaluate((element) => {
+      element.scrollTop = 50;
+      return element.scrollTop;
+    })).toBe(50);
     const scrollbar = (node: Locator) => node.evaluate((element) => {
       const style = getComputedStyle(element);
       const bar = getComputedStyle(element, '::-webkit-scrollbar');
@@ -497,11 +510,13 @@ test.describe('signed in', () => {
     });
     const chatBody = imagoColumn(page).getByTestId('chat-messages-area').locator('..');
     await expect(chatBody).toHaveCSS('overflow-y', 'auto', { timeout: 15_000 });
-    for (const scroller of [body, controls, chatBody]) {
+    const expectDefaultScrollbar = async (scroller: Locator) => {
       const styled = await scrollbar(scroller);
       expect(styled).toMatchObject({ width: '10px', height: '10px', radius: '10px', standard: ['auto', 'auto'] });
       expect(styled.thumb).not.toBe('rgba(0, 0, 0, 0)');
-    }
+    };
+    await expectDefaultScrollbar(body);
+    await expectDefaultScrollbar(chatBody);
 
     const native = { width: 'auto', height: 'auto', radius: '0px', standard: ['auto', 'auto'] };
     await page.emulateMedia({ forcedColors: 'active' });
@@ -525,9 +540,14 @@ test.describe('signed in', () => {
     })).toBe(50);
 
     await object.getByRole('radio', { name: 'Tree', exact: true }).click();
-    await page.setViewportSize({ width: 390, height: 844 });
+    await page.setViewportSize({ width: 320, height: 844 });
     await expect(shell(page)).toHaveAttribute('data-tier', 'phone');
     await expect(body).toHaveCSS('overflow-y', 'auto');
+    expect(await controls.evaluate((element) => {
+      element.scrollLeft = 20;
+      return element.scrollLeft;
+    })).toBe(20);
+    await expectDefaultScrollbar(controls);
     const phoneThumb = await body.evaluate((element) => {
       const probe = document.createElement('span');
       probe.style.backgroundColor = 'color-mix(in oklch, var(--text-muted) 30%, transparent)';
@@ -538,6 +558,9 @@ test.describe('signed in', () => {
     });
     expect(phoneThumb[0]).toBe(phoneThumb[1]);
     expect(phoneThumb[0]).not.toBe('rgba(0, 0, 0, 0)');
+    await page.emulateMedia({ forcedColors: 'active' });
+    await expect.poll(() => scrollbar(controls)).toMatchObject(native);
+    await page.emulateMedia({ forcedColors: 'none' });
 
     await page.setViewportSize({ width: 1440, height: 700 });
     await page.goto(imagoPath(homeDriveId, `files/${documentPage.id}`));
@@ -817,12 +840,16 @@ test.describe('signed in', () => {
     await page.mouse.down();
     const duringResize = await pageColumn(page).locator('.floating-sheet').evaluate(async (sheet) => {
       const style = getComputedStyle(sheet);
-      const sample = () => [style.marginLeft, style.borderTopLeftRadius];
+      const sample = () => ({
+        middleEdge: sheet.parentElement?.getBoundingClientRect().left,
+        gutter: style.marginLeft,
+        radius: style.borderTopLeftRadius,
+      });
       const before = sample();
       for (let frame = 0; frame < 5; frame++) await new Promise(requestAnimationFrame);
       return [before, sample()];
     });
-    expect(parseFloat(duringResize[0][0])).toBeLessThan(10);
+    expect(parseFloat(duringResize[0].gutter)).toBeLessThan(10);
     expect(duringResize[1]).toEqual(duringResize[0]);
     await page.mouse.up();
     await expect.poll(() => widthOf(sidebar)).toBe(reversal.before.width);
