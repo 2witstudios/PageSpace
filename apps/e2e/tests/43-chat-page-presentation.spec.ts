@@ -211,6 +211,14 @@ for (const shell of ['Classic', 'Imago'] as const) {
       expect((await nodesFor(page, workspaceId)).filter((node) => node.target?.kind === 'page')).toHaveLength(0);
 
       const consolePath = classic ? `/dashboard/${driveId}/agents` : imagoPath(driveId, 'agents');
+      if (imago) {
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.goto(consolePath);
+        await hydrated(page);
+        await expect(page.getByRole('region', { name: 'Console: sessions' })).toBeVisible();
+        await expect(page.getByTestId('session-panes')).toHaveCount(0);
+        await page.setViewportSize({ width: 1450, height: 900 });
+      }
       await page.goto(`${consolePath}?workspace=${workspaceId}&c=${conversationId}`);
       if (imago) await hydrated(page);
       const grid = page.getByTestId('session-panes');

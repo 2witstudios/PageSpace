@@ -802,7 +802,7 @@ it('keeps the send receiver through bare EOF and recovers after a partial poll r
   expect(presentation.update).toHaveBeenCalledWith(partial);
   expect(presentation.recover).not.toHaveBeenCalled();
 
-  const [, , , retire] = startStreamJoinPollFallback.mock.calls[0] as [unknown, unknown, unknown, () => void];
+  const retire = startStreamJoinPollFallback.mock.calls[0][4] as () => void;
   retire();
   expect(presentation.recover).toHaveBeenCalledTimes(1);
   completeStreamSession({ messageId: 'msg-1', channelId: 'page-1' });
