@@ -18,11 +18,14 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ChevronLeft, Shield } from 'lucide-react';
 import { useDriveStore } from '@/hooks/useDrive';
+import { openComputerSetup } from '@/lib/open-computer-setup';
+import { useOwnerMachines } from '@/hooks/drive-envs/useEnvApprovals';
 import { EnvironmentsManager } from '@/components/settings/EnvironmentsManager';
 
 export default function EnvironmentsSettingsPage() {
   const params = useParams();
   const router = useRouter();
+  const machines = useOwnerMachines();
   const search = useSearchParams();
   const driveId = params.driveId as string;
   const drives = useDriveStore((state) => state.drives);
@@ -72,6 +75,9 @@ export default function EnvironmentsSettingsPage() {
         <p className="text-muted-foreground">Where this drive&apos;s sessions run, and what PageSpace may ask a local machine to do.</p>
       </div>
 
+      {canAdminister && !machines.isLoading && !machines.isError && (
+        <Button onClick={() => void openComputerSetup(driveId)}>Connect this computer</Button>
+      )}
       <EnvironmentsManager driveId={driveId} canAdminister={canAdminister} initialEnvId={search?.get('env') ?? null} />
     </div>
   );

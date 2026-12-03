@@ -9,6 +9,8 @@ import { APP_IDENTITY } from '../shared/current-app-identity';
 import { logger } from './logger';
 import { handlePasskeyRegistered as handlePasskeyRegisteredPure } from './passkey-deep-link';
 import { createWindow } from './window';
+import { pairLocalBridge } from './local-bridge';
+import { readLocalPairingLink } from '../shared/local-pairing-link';
 import {
   evaluateAuthExchangeBinding,
   peekAuthExchangeState,
@@ -203,6 +205,11 @@ function handleAuthError(url: string): boolean {
 }
 
 export async function handleDeepLink(url: string): Promise<void> {
+  const pairingId = readLocalPairingLink(url, APP_IDENTITY.deepLinkScheme);
+  if (pairingId) {
+    await pairLocalBridge(pairingId);
+    return;
+  }
   if (await handleAuthExchange(url)) return;
   if (handleAuthError(url)) return;
   if (handlePasskeyRegistered(url)) return;

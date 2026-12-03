@@ -19,6 +19,7 @@ import {
   isAllowedAppUrl,
   isTrustedSenderUrl,
 } from '../shared/navigation-guard';
+import { stopLocalBridges, supportsLocalBridge } from './local-bridge';
 import { beginAuthExchangeFlow } from './auth-exchange-state';
 
 const storeAsAny = store as any;
@@ -38,7 +39,17 @@ function isTrustedSender(event: Electron.IpcMainInvokeEvent): boolean {
 export function registerIPCHandlers(): void {
   ipcMain.handle('get-app-url', () => getStartUrl());
 
-  ipcMain.handle('set-app-url', (event, url: string) => {
+  ipcMain.handle('local-bridge:open-setup', async (event, driveId: unknown) => {
+    if (!supportsLocalBridge() || !isTrustedSender(event) || !mainWindow ||
+      event.sender !== mainWindow.webContents || event.senderFrame !== event.sender.mainFrame ||
+      typeof driveId !== 'string' || !/^[a-zA-Z0-9_-]{0,128}$/.test(driveId)) return false;
+    const url = new URL('/settings/local-envs/connect', getAppOrigin());
+    if (driveId) url.searchParams.set('drive', driveId);
+    await shell.openExternal(url.href);
+    return true;
+  });
+
+  ipcMain.handle('set-app-url', async (event, url: string) => {
     if (!isTrustedSender(event)) {
       console.warn('[IPC] Blocked set-app-url from untrusted sender');
       return false;
@@ -52,6 +63,7 @@ export function registerIPCHandlers(): void {
       console.warn('[IPC] Blocked set-app-url for non-allowlisted URL:', url);
       return false;
     }
+    if (new URL(url).origin !== getAppOrigin()) await stopLocalBridges();
     storeAsAny.set('appUrl', url);
     return true;
   });
@@ -132,6 +144,7 @@ export function registerIPCHandlers(): void {
       return;
     }
     try {
+      await stopLocalBridges();
       await clearAuthSession();
       // clearAuthSession only unlinks the file — invalidate the in-memory
       // cache too so a known-bad token can't keep being served from memory.

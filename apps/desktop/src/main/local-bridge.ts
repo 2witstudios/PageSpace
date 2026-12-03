@@ -1,0 +1,340 @@
+import { app, dialog, type MessageBoxOptions, type MenuItemConstructorOptions } from 'electron';
+import { fork, type ChildProcess } from 'node:child_process';
+import { createPrivateKey, generateKeyPairSync, sign } from 'node:crypto';
+import { mkdir, readdir, readFile, realpath, stat, unlink, writeFile } from 'node:fs/promises';
+import { hostname } from 'node:os';
+import { dirname, join } from 'node:path';
+import { z } from 'zod';
+import { desktopPairingDetails, desktopPairingId, desktopPairingProof, desktopPermissions, desktopPolicyOps } from '@pagespace/lib/env-bridge/desktop-pairing';
+import { APP_IDENTITY } from '../shared/current-app-identity';
+import { getAppOrigin } from './app-url';
+import { getOrLoadSession } from './auth-session';
+import { bridgeConsent, bridgeKeychain } from './local-bridge-native';
+import { mainWindow } from './state';
+
+const ENROLLMENT_DIR = 'local-environments';
+const envIdSchema = z.string().regex(/^[a-z0-9]{24}$/);
+const savedPairing = desktopPairingDetails.extend({
+  requestId: desktopPairingId,
+  machineName: z.string().min(1).max(64),
+  machinePublicKey: z.string().min(1),
+  privateKey: z.string().min(1),
+  permissions: desktopPermissions,
+  root: z.string().min(1),
+  rootDevice: z.string(),
+  rootInode: z.string(),
+});
+type SavedPairing = z.infer<typeof savedPairing>;
+type Status = 'Connected' | 'Reconnecting' | 'Disconnected';
+type Journal = { label: string; envId: string };
+type Running = { child: ChildProcess; status: Status; timer: ReturnType<typeof setInterval> };
+
+const journals = new Map<string, Journal>();
+const running = new Map<string, Running>();
+const starting = new Set<string>();
+const stopping = new Map<string, Promise<void>>();
+let generation = 0;
+let pairingInProgress = false;
+let updateMenu = () => {};
+
+class PairingError extends Error {
+  constructor(message: string, readonly status: number) { super(message); }
+}
+
+export function supportsLocalBridge() {
+  return process.platform === 'darwin' && APP_IDENTITY.variant === 'pagespace';
+}
+
+function journalPath(envId: string) {
+  return join(app.getPath('userData'), ENROLLMENT_DIR, envId);
+}
+
+function message(options: MessageBoxOptions) {
+  const window = mainWindow;
+  return window && !window.isDestroyed() ? dialog.showMessageBox(window, options) : dialog.showMessageBox(options);
+}
+
+function showError(error: unknown) {
+  const detail = error instanceof PairingError ? error.message
+    : 'Check your network and macOS Keychain. If you already allowed the connection, choose Reconnect from the PageSpace menu bar.';
+  void message({ type: 'warning', message: 'Could not connect this computer', detail });
+}
+
+async function callPairing(origin: string, body: Record<string, unknown>) {
+  const url = new URL(getAppOrigin());
+  if (url.origin !== origin || (url.protocol !== 'https:' &&
+    !(url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)))) {
+    throw new PairingError('Open Desktop on the PageSpace deployment that issued this request.', 403);
+  }
+  const auth = await getOrLoadSession();
+  if (!auth?.sessionToken) throw new PairingError('Sign in to PageSpace Desktop with the account that started pairing.', 401);
+  const response = await fetch(new URL('/api/env-bridge/desktop-pairing', url), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${auth.sessionToken}`, Origin: origin },
+    body: JSON.stringify(body),
+    redirect: 'error',
+    signal: AbortSignal.timeout(15_000),
+  });
+  const data: unknown = await response.json().catch(() => null);
+  if (!response.ok) {
+    const parsed = z.object({ error: z.string().max(500) }).safeParse(data);
+    throw new PairingError(parsed.success ? parsed.data.error : 'PageSpace refused this request.', response.status);
+  }
+  return data;
+}
+
+const enrollmentStatus = ({ origin, ownerId, driveId, envId }: SavedPairing) =>
+  callPairing(origin, { action: 'status', ownerId, driveId, envId });
+
+async function removeEnrollment(envId: string) {
+  try {
+    await bridgeKeychain('delete', envId);
+    await unlink(journalPath(envId)).catch(() => undefined);
+    journals.delete(envId);
+    updateMenu();
+  } catch {
+    // Keychain can be locked. The revoked server enrollment remains unusable.
+  }
+}
+
+async function confirmEnrollment(pairing: SavedPairing, expectedGeneration: number) {
+  const { envId, origin, requestId, machinePublicKey, machineName, permissions, privateKey } = pairing;
+  // A lost final response is recovered with an authenticated, read-only
+  // status check. The pairing request itself can never create twice.
+  try {
+    await enrollmentStatus(pairing);
+    return;
+  } catch (error) {
+    if (error instanceof PairingError && error.status === 410) {
+      await removeEnrollment(envId);
+      throw error;
+    }
+    if (!(error instanceof PairingError) || error.status !== 404) throw error;
+  }
+  if (generation !== expectedGeneration) return;
+  const key = createPrivateKey({ key: Buffer.from(privateKey, 'base64'), format: 'der', type: 'pkcs8' });
+  const signature = sign(null, desktopPairingProof(pairing), key).toString('base64');
+  await callPairing(origin, { action: 'finalize', requestId, machinePublicKey, machineName, permissions, signature })
+    .catch(async (error: unknown) => {
+      // Check the authoritative row before reporting a failure or discarding
+      // the locally durable key. The original POST may already have committed.
+      try {
+        await enrollmentStatus(pairing);
+      } catch (statusError) {
+        if (error instanceof PairingError && error.status === 410 &&
+          statusError instanceof PairingError && statusError.status === 404) await removeEnrollment(envId);
+        throw error;
+      }
+    });
+}
+
+async function stopBridge(envId: string) {
+  const pending = stopping.get(envId);
+  if (pending) return pending;
+  const active = running.get(envId);
+  if (!active) return;
+  running.delete(envId);
+  clearInterval(active.timer);
+  const exit = new Promise<void>((resolve) => {
+    const deadline = setTimeout(() => active.child.kill('SIGKILL'), 5_000);
+    active.child.once('close', () => { clearTimeout(deadline); resolve(); });
+    active.child.kill('SIGTERM');
+  });
+  stopping.set(envId, exit);
+  updateMenu();
+  await exit;
+  stopping.delete(envId);
+  updateMenu();
+}
+
+export async function stopLocalBridges() {
+  generation += 1;
+  await Promise.all([...Array.from(running.keys(), stopBridge), ...stopping.values()]);
+}
+
+async function resumeBridge(envId: string) {
+  if (running.has(envId) || starting.has(envId) || stopping.has(envId)) return;
+  const expectedGeneration = generation;
+  starting.add(envId);
+  updateMenu();
+  try {
+    const raw = await bridgeKeychain('read', envId);
+    if (!raw) {
+      await removeEnrollment(envId);
+      throw new PairingError('The device key is missing. Start a new connection from PageSpace.', 404);
+    }
+    const pairing = savedPairing.parse(JSON.parse(raw));
+    if (pairing.envId !== envId || generation !== expectedGeneration) return;
+    await confirmEnrollment(pairing, expectedGeneration);
+    if (generation !== expectedGeneration) return;
+
+    const path = journalPath(envId);
+    const ops = desktopPolicyOps(pairing.permissions);
+
+    const child = fork(join(app.getAppPath(), 'build', 'local-bridge', 'bridge.cjs'), [], {
+      cwd: dirname(path),
+      execPath: process.execPath,
+      execArgv: [],
+      stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+      env: {
+        HOME: process.env.HOME, PATH: process.env.PATH, TMPDIR: process.env.TMPDIR,
+        USER: process.env.USER, SHELL: process.env.SHELL, LANG: process.env.LANG,
+        ELECTRON_RUN_AS_NODE: '1',
+        PAGESPACE_ENV_POLICY: `${path}.keychain`,
+        PAGESPACE_ENV_APPROVALS: `${path}.approvals`,
+        PAGESPACE_ENV_AUDIT_LOG: `${path}.audit`,
+      },
+    });
+    let checking = false;
+    const timer = setInterval(async () => {
+      if (checking) return;
+      checking = true;
+      try {
+        await enrollmentStatus(pairing);
+      } catch (error) {
+        if (error instanceof PairingError && [401, 403, 404, 410].includes(error.status)) {
+          await stopBridge(envId);
+          if (error.status === 410) await removeEnrollment(envId);
+        }
+      } finally {
+        checking = false;
+      }
+    }, 30_000);
+    const active: Running = { child, status: 'Reconnecting', timer };
+    running.set(envId, active);
+    child.on('message', (status: unknown) => {
+      if (running.get(envId) !== active) return;
+      if (status === 'connected' || status === 'reconnecting') {
+        active.status = status === 'connected' ? 'Connected' : 'Reconnecting';
+        updateMenu();
+      }
+      if (status === 'revoked') void stopBridge(envId).then(() => removeEnrollment(envId));
+      if (status === 'folder_unavailable') {
+        showError(new PairingError('The approved folder moved or was replaced. Connect again to choose a folder.', 409));
+      }
+    });
+    child.on('error', () => {
+      if (running.get(envId) === active) showError(new PairingError('The local bridge could not start.', 500));
+    });
+    child.once('close', () => {
+      clearInterval(timer);
+      if (running.get(envId) === active) {
+        running.delete(envId);
+        updateMenu();
+      }
+    });
+    child.send({
+      host: pairing.origin, ownerId: pairing.ownerId, root: pairing.root, rootDevice: pairing.rootDevice, rootInode: pairing.rootInode,
+      operationLimit: { ops, checkpoint: false },
+      credential: {
+        kind: 'machine', envId, enrollmentId: pairing.enrollmentId, privateKey: pairing.privateKey,
+        serverKeyId: pairing.serverKeyId, serverPublicKey: pairing.serverPublicKey,
+        ownerApproval: pairing.ownerApproval, scopes: [], createdAt: new Date().toISOString(),
+      },
+    }, (error) => { if (error) void stopBridge(envId); });
+  } finally {
+    starting.delete(envId);
+    updateMenu();
+  }
+}
+
+export async function pairLocalBridge(requestId: unknown) {
+  const id = desktopPairingId.safeParse(requestId);
+  if (!supportsLocalBridge() || !id.success || pairingInProgress) return false;
+  pairingInProgress = true;
+  const expectedGeneration = generation;
+  try {
+    await app.whenReady();
+    const origin = getAppOrigin();
+    const pairing = desktopPairingDetails.parse(await callPairing(origin, { action: 'inspect', requestId: id.data }));
+    if (pairing.origin !== origin || !envIdSchema.safeParse(pairing.envId).success) return false;
+    const path = journalPath(pairing.envId);
+    const journal = { label: pairing.driveName, envId: pairing.envId };
+    const existing = await readFile(path).then(() => true, () => false);
+    if (existing) {
+      if (await bridgeKeychain('read', pairing.envId)) {
+        journals.set(pairing.envId, journal);
+        await resumeBridge(pairing.envId);
+        return true;
+      }
+      await unlink(path);
+    }
+
+    const options = { title: 'Choose a project folder', properties: ['openDirectory' as const] };
+    const selection = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options);
+    if (selection.canceled || !selection.filePaths[0] || generation !== expectedGeneration) return false;
+    const root = await realpath(selection.filePaths[0]);
+    if (root === '/') throw new PairingError('Choose a project folder within this disk.', 400);
+    const rootInfo = await stat(root, { bigint: true });
+    if (!rootInfo.isDirectory()) return false;
+
+    const consent = await bridgeConsent({ account: pairing.account, origin, drive: pairing.driveName, folder: root });
+    if (!consent || generation !== expectedGeneration || getAppOrigin() !== origin) return false;
+    const permissions = desktopPermissions.parse(JSON.parse(consent));
+
+    const keys = generateKeyPairSync('ed25519');
+    const saved: SavedPairing = {
+      ...pairing, requestId: id.data, root, rootDevice: String(rootInfo.dev), rootInode: String(rootInfo.ino), permissions,
+      machineName: (hostname().split('.')[0].trim() || 'This Mac').slice(0, 64),
+      privateKey: keys.privateKey.export({ format: 'der', type: 'pkcs8' }).toString('base64'),
+      machinePublicKey: keys.publicKey.export({ format: 'der', type: 'spki' }).toString('base64'),
+    };
+    await mkdir(dirname(path), { recursive: true, mode: 0o700 });
+    await writeFile(path, JSON.stringify(journal), { mode: 0o600, flag: 'wx' });
+    try {
+      await bridgeKeychain('write', pairing.envId, JSON.stringify(saved));
+      if (await bridgeKeychain('read', pairing.envId) !== JSON.stringify(saved)) {
+        throw new PairingError('PageSpace could not verify its key in macOS Keychain.', 500);
+      }
+    } catch (error) {
+      await removeEnrollment(pairing.envId);
+      await unlink(path).catch(() => undefined);
+      throw error;
+    }
+    journals.set(pairing.envId, journal);
+    updateMenu();
+    if (generation !== expectedGeneration) return false;
+    await resumeBridge(pairing.envId);
+    return true;
+  } catch (error) {
+    showError(error);
+    return false;
+  } finally {
+    pairingInProgress = false;
+  }
+}
+
+export async function initializeLocalBridges(onChange: () => void) {
+  if (!supportsLocalBridge()) return;
+  updateMenu = onChange;
+  const dir = dirname(journalPath('unused'));
+  for (const name of await readdir(dir).catch(() => [] as string[])) {
+    if (!envIdSchema.safeParse(name).success) continue;
+    const raw = await readFile(journalPath(name), 'utf8').catch(() => '');
+    const journal = z.object({ label: z.string().min(1), envId: envIdSchema }).safeParse(parseJournal(raw));
+    if (journal.success && journal.data.envId === name) journals.set(name, journal.data);
+  }
+  updateMenu();
+}
+
+function parseJournal(raw: string): unknown {
+  try { return JSON.parse(raw); } catch { return null; }
+}
+
+export function localBridgeMenuItems(): MenuItemConstructorOptions[] {
+  if (!supportsLocalBridge()) return [];
+  if (!journals.size) return [{ label: 'Local environments · Disconnected', enabled: false }, { type: 'separator' }];
+  return [...Array.from(journals.values(), ({ label, envId }) => {
+    const active = running.get(envId);
+    const busy = starting.has(envId) || stopping.has(envId);
+    const status = active?.status ?? (starting.has(envId) ? 'Reconnecting' : 'Disconnected');
+    return {
+      label: `${label} · ${status}`,
+      submenu: [
+        active
+          ? { label: 'Disconnect', click: () => { void stopBridge(envId); } }
+          : { label: 'Reconnect', enabled: !busy, click: () => { void resumeBridge(envId).catch(showError); } },
+      ],
+    };
+  }), { type: 'separator' }];
+}

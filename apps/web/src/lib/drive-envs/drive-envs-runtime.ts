@@ -34,6 +34,7 @@ import type {
 } from '@pagespace/lib/services/agent-workspaces/agent-workspace-sprite';
 import {
   createDbDriveEnvStore,
+  type DesktopEnrollment,
   type DriveEnvRecord,
   type DriveEnvStore,
 } from '@pagespace/lib/services/drive-envs/drive-envs-store';
@@ -322,7 +323,7 @@ export async function createEnvInDrive(input: {
   name: string;
   createdBy: string;
   /** Present for a LOCAL env: the machine label, its owner (the creating user) and the explicit server policy. */
-  local?: { label: string; ownerId: string; serverPolicy: DriveEnvServerPolicy };
+  local?: { label: string; ownerId: string; serverPolicy: DriveEnvServerPolicy; desktop?: DesktopEnrollment };
 }): Promise<CreateDriveEnvResult> {
   const store = await getDriveEnvStore();
   return createDriveEnv({

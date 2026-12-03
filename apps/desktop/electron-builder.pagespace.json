@@ -21,9 +21,15 @@
     "out/**/*",
     "src/**/*.html",
     "assets/**/*",
-    "package.json"
+    "package.json",
+    "build/local-bridge/bridge.cjs"
   ],
+  "asarUnpack": ["**/node_modules/@lydell/node-pty-*/**"],
   "mac": {
+    "x64ArchFiles": "**/node_modules/@lydell/node-pty-darwin-{arm64,x64}/**",
+    "extraResources": [
+      { "from": "build/local-bridge/native-support", "to": "local-bridge/native-support" }
+    ],
     "icon": "assets/icon.icns",
     "extendInfo": {
       "NSMicrophoneUsageDescription": "PageSpace needs microphone access for voice mode conversations."

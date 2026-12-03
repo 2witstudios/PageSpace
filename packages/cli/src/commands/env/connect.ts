@@ -31,7 +31,7 @@ import { homedir as osHomedir, userInfo } from 'node:os';
 import { dirname } from 'node:path';
 import WebSocket from 'ws';
 import { decodeBase64 } from '../../env-bridge/lib-core.js';
-import type { Frame, PathProbe } from '../../env-bridge/lib-core.js';
+import type { Frame, PathProbe, ServerPolicy } from '../../env-bridge/lib-core.js';
 import { createCredentialStore } from '../../credentials/store.js';
 import type { CredentialStore } from '../../credentials/store.js';
 import { machineProfileName } from '../../credentials/serialize.js';
@@ -56,7 +56,7 @@ import { createPathProbe, createStatMode } from '../../env-bridge/path-probe.js'
 import { platformPaths } from '../../env-bridge/platform-paths.js';
 import { defaultPolicyPath, describePolicyRefusal, loadMachinePolicy, openPolicyFile, type FileIdentity, type OpenedPolicyFile, describePolicyWarnings } from '../../env-bridge/policy.js';
 import { signHello } from '../../env-bridge/result-signer.js';
-import { mintBridgeToken } from '../../env-bridge/token.js';
+import { BridgeTokenError, mintBridgeToken } from '../../env-bridge/token.js';
 import { assertSecureHost, bridgeSocketUrl } from '../../env-bridge/secure-host.js';
 import { createBridgeConnection, DEFAULT_BACKOFF, DEFAULT_FRAME_LIMITS, DEFAULT_IDLE_TIMEOUT_MS, type BridgeConnection, type SocketFactory } from '../../env-bridge/ws-client.js';
 import { isEnrolledMachineCredential, resolveHostFor } from '../env.js';
@@ -145,13 +145,21 @@ export interface EnvConnectHandlerDeps {
   readonly onSignal: (handler: (signal: string) => void) => void;
   readonly exit: (code: number) => void;
   /** Test hook: observe the live connection and runner. */
+  readonly desktop?: {
+    operationLimit: ServerPolicy;
+    isApprovedRootAvailable: () => boolean;
+    onStatus: (status: 'connected' | 'reconnecting' | 'revoked') => void;
+  };
   readonly onStarted?: (controls: { connection: BridgeConnection; execRunner: ExecRunner }) => void;
 }
 
 /** `PAGESPACE_ENV_ASK=chat` sends every ask to the PageSpace chat even when a terminal is attached; without a terminal the chat is the only place to ask. */
 export const ASK_MODE_ENV_VAR = 'PAGESPACE_ENV_ASK';
 
-function askInChat(ctx: Parameters<CommandHandler>[0]): boolean {
+type ConnectContext = Pick<Parameters<CommandHandler>[0], 'env' | 'stderr' | 'isTTY'>;
+type ConnectIntent = Pick<Parameters<CommandHandler>[1], 'args'> & { flags: { host?: string } };
+
+function askInChat(ctx: ConnectContext): boolean {
   return !ctx.isTTY || ctx.env[ASK_MODE_ENV_VAR]?.trim().toLowerCase() === 'chat';
 }
 
@@ -180,8 +188,8 @@ export function stopFilePath(homedir: string, enrollmentId: string): string {
   return `${homedir}/.pagespace/env-connect.${enrollmentId}.stop`;
 }
 
-export function createEnvConnectHandler(deps: EnvConnectHandlerDeps): CommandHandler {
-  return async (ctx, intent) => {
+export function createEnvConnectHandler(deps: EnvConnectHandlerDeps) {
+  return async (ctx: ConnectContext, intent: ConnectIntent) => {
     const [enrollmentId] = intent.args;
     if (!enrollmentId) {
       ctx.stderr.write('Usage: pagespace env connect <enrollmentId> [--host <url>]\n');
@@ -278,7 +286,7 @@ export function createEnvConnectHandler(deps: EnvConnectHandlerDeps): CommandHan
     // one-descriptor adapter and trust rules as the policy. Re-read at every
     // decision; written only after an owner's byte-compared approval.
     const approvalsPath = defaultApprovalsPath(ctx.env, deps.homedir);
-    const approvals = createApprovalsStore({ path: approvalsPath, ...trust, open: deps.openPolicy, write: deps.writeApprovals, now: deps.now, log });
+    const approvals = createApprovalsStore({ path: approvalsPath, ...trust, open: deps.desktop ? openPolicyFile : deps.openPolicy, write: deps.writeApprovals, now: deps.now, log });
     const approvalsLoaded = approvals.reload();
     ctx.stderr.write(
       approvalsLoaded.reason === null || approvalsLoaded.reason === 'missing'
@@ -298,7 +306,8 @@ export function createEnvConnectHandler(deps: EnvConnectHandlerDeps): CommandHan
       now: deps.now,
       startedAt: deps.now(),
       nonces: createDaemonNonceStore(),
-      policy: () => loaded.policy,
+      policy: () => deps.desktop?.isApprovedRootAvailable() === false ? null : loaded.policy,
+      localOperationLimit: deps.desktop?.operationLimit.ops,
       probe: deps.probe,
       ...(deps.platform === 'win32' && { toBridgePath: platformPaths(deps.platform).toBridge }),
       statMode: deps.statMode,
@@ -351,12 +360,27 @@ export function createEnvConnectHandler(deps: EnvConnectHandlerDeps): CommandHan
       url: bridgeSocketUrl(host, credential.envId),
       // The lifetime rides along so the connection renews in-band before expiry (terminals outlive the short TTL).
       mintToken: async () => {
-        const minted = await mintBridgeToken({ host, credential, fetch: deps.fetch, sign: deps.sign });
-        return typeof minted.expiresInMs === 'number' && minted.expiresInMs > 0 ? { token: minted.token, expiresInMs: minted.expiresInMs } : minted.token;
+        try {
+          const minted = await mintBridgeToken({ host, credential, fetch: deps.fetch, sign: deps.sign });
+          return typeof minted.expiresInMs === 'number' && minted.expiresInMs > 0 ? { token: minted.token, expiresInMs: minted.expiresInMs } : minted.token;
+        } catch (error) {
+          // A revoked Desktop enrollment can miss the signed revoke while offline.
+          if (deps.desktop && error instanceof BridgeTokenError && error.status === 410) {
+            deps.desktop.onStatus('revoked');
+            void shutdown(EXIT_RUNTIME_ERROR, 'revoked');
+          }
+          throw error;
+        }
       },
       // `daemonEpoch` (GA wave 3, Codex P2 #7): minted ONCE per process — a reconnect keeps it, a restart changes it — and
       // attested inside the signed hello, so the server may expire this process's session approvals when it changes.
-      hello: () => signHello({ type: 'hello', envId: credential.envId, capabilities: daemonCapabilities(pty !== undefined), policyDigest: loaded.digest, daemonEpoch }, { privateKey: credential.privateKey, sign: deps.sign }),
+      hello: () => signHello({
+        type: 'hello', envId: credential.envId, policyDigest: loaded.digest, daemonEpoch,
+        capabilities: {
+          ...daemonCapabilities(pty !== undefined),
+          shell: deps.desktop?.operationLimit.ops.includes('exec') ?? true,
+        },
+      }, { privateKey: credential.privateKey, sign: deps.sign }),
       dispatcher,
       audit,
       createSocket: deps.createSocket,
@@ -366,6 +390,7 @@ export function createEnvConnectHandler(deps: EnvConnectHandlerDeps): CommandHan
         void shutdown(EXIT_RUNTIME_ERROR, 'superseded');
       },
       onRevoked: () => {
+        deps.desktop?.onStatus('revoked');
         ctx.stderr.write(`This machine's enrollment ${enrollmentId} was REVOKED by the server. The machine key has been deleted from the credential store; re-enroll to connect again.\n`);
         void shutdown(EXIT_RUNTIME_ERROR, 'revoked');
       },
@@ -374,8 +399,13 @@ export function createEnvConnectHandler(deps: EnvConnectHandlerDeps): CommandHan
       backoff: DEFAULT_BACKOFF,
       idleTimeoutMs: DEFAULT_IDLE_TIMEOUT_MS,
       // A terminal's channel lived with the socket it was opened on.
+      onAuthorized: () => deps.desktop?.onStatus('connected'),
       onSocketClosed: () => {
         pty?.killAll();
+        if (deps.desktop && !exiting) {
+          execRunner.killAll();
+          deps.desktop.onStatus('reconnecting');
+        }
       },
     });
     pushFrame = (frame) => connection.push(frame);
@@ -385,6 +415,11 @@ export function createEnvConnectHandler(deps: EnvConnectHandlerDeps): CommandHan
       ctx.stderr.write(`\n${signal}: disconnecting.\n`);
       void shutdown(EXIT_SUCCESS, signal);
     });
+
+    if (deps.desktop) {
+      connection.start();
+      return EXIT_SUCCESS;
+    }
 
     const pidRecord: PidRecord = { pid: deps.pid, startedAt: deps.now(), argv0: deps.argv0 };
     const writePid = (): Promise<void> => {
@@ -517,7 +552,7 @@ async function clackChooseScope(subjects: readonly string[]): Promise<ApprovalSc
   return answer;
 }
 
-export const envConnectHandler: CommandHandler = createEnvConnectHandler({
+const nodeEnvConnectDeps: EnvConnectHandlerDeps = {
   createCredentialStore,
   fetch: (...args) => globalThis.fetch(...args),
   sign: signWithMachineKey,
@@ -552,5 +587,16 @@ export const envConnectHandler: CommandHandler = createEnvConnectHandler({
     }
   },
   exit: (code) => process.exit(code),
-});
+};
 
+export const envConnectHandler: CommandHandler = createEnvConnectHandler(nodeEnvConnectDeps);
+
+export function createDesktopEnvConnectHandler(overrides: Pick<EnvConnectHandlerDeps, 'createCredentialStore' | 'onSignal' | 'openPolicy' | 'desktop'>) {
+  return createEnvConnectHandler({
+    ...nodeEnvConnectDeps,
+    ...overrides,
+    pidFile: { write: async () => {}, remove: async () => {} },
+    createPtyRunner: overrides.desktop?.operationLimit.ops.includes('pty_open') ? loadNodePtyRunner : async () => null,
+    fetch: (input, init) => fetch(input, { ...init, signal: AbortSignal.timeout(20_000) }),
+  });
+}

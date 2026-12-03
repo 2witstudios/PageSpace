@@ -12,6 +12,14 @@ The desktop app is a lightweight Electron wrapper that loads your PageSpace web 
 - **Deep Linking**: Support for `pagespace://` URLs
 - **Window State Persistence**: Remembers window size and position
 
+## Connect this computer on macOS
+
+On a deployment with local environments enabled, choose **Connect this computer** in a drive’s environment picker or in **Settings → Local environments**. Confirm your account with a passkey in your browser, then open PageSpace Desktop. Desktop must be signed in to the same account and deployment.
+
+Choose a project folder. Desktop starts with read access to that folder. File writes, commands, and terminal access are separate choices. Sensitive writes, commands, and new terminals use the bridge’s existing passkey approvals. Use PageSpace in your system browser to answer approvals with a macOS platform passkey. Approved commands and terminals run with your macOS privileges and may reach beyond the folder.
+
+The PageSpace menu bar shows each bridge’s status. Closing the window keeps the bridge available while Desktop runs. Disconnect, sign-out, Quit, and revocation stop it. Choose **Reconnect** after reopening Desktop to use the same enrollment. Revocation requires a new enrollment. CLI enrollment remains available under **Advanced setup** in the environment creation form.
+
 ## Development
 
 ### Prerequisites

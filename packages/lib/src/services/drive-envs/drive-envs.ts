@@ -43,7 +43,7 @@ import {
 } from '../sandbox/quota';
 import type { SubscriptionTier } from '../subscription-utils';
 import type { EnsureSpriteHolderSandboxResult } from '../agent-workspaces/agent-workspace-sprite';
-import type { DriveEnvRecord, DriveEnvStore, DriveEnvLocalRecord } from './drive-envs-store';
+import type { DesktopEnrollment, DriveEnvRecord, DriveEnvStore, DriveEnvLocalRecord } from './drive-envs-store';
 import { issueEnrollmentCode, verifyEnrollmentCode, type RandomBytes, type EnrollmentCodeDenyReason } from '../../env-bridge/enrollment';
 import { issueChallenge, verifyChallengeResponse, type ChallengeDenyReason } from '../../env-bridge/challenge';
 import { decodeBase64, type Ed25519Verify, type HashBytes } from '../../env-bridge/grant';
@@ -249,10 +249,10 @@ export async function createDriveEnv({
    * step, with a one-time enrollment code whose hash is stored and whose value
    * is returned once — the policy lands in that same transaction.
    */
-  local?: { label: string; ownerId: string; serverPolicy: DriveEnvServerPolicy };
+  local?: { label: string; ownerId: string; serverPolicy: DriveEnvServerPolicy; desktop?: DesktopEnrollment };
   deps: CreateDriveEnvDeps;
 }): Promise<CreateDriveEnvResult> {
-  if (local && !deps.identity) throw new Error('createDriveEnv: a local env needs identity deps (random, hash, newEnrollmentId)');
+  if (local && !local.desktop && !deps.identity) throw new Error('createDriveEnv: a local env needs identity deps (random, hash, newEnrollmentId)');
   const payer = await deps.resolvePayer(driveId);
   if (!payer) return { ok: false, reason: 'drive_not_found' };
 
@@ -277,7 +277,7 @@ export async function createDriveEnv({
 
   const now = deps.now();
   const issued =
-    local && deps.identity
+    local && !local.desktop && deps.identity
       ? { ...issueEnrollmentCode({ random: deps.identity.random, hash: deps.identity.hash, now: now.getTime() }), enrollmentId: deps.identity.newEnrollmentId() }
       : null;
 
@@ -288,10 +288,15 @@ export async function createDriveEnv({
     now,
     payerId: payer.payerId,
     maxEnvs: getDriveEnvLimit(payer.tier),
-    local:
-      local && issued
-        ? { ownerId: local.ownerId, label: local.label, enrollmentId: issued.enrollmentId, enrollmentCodeHash: issued.codeHash, enrollmentCodeExpiresAt: new Date(issued.exp), serverPolicy: local.serverPolicy }
-        : undefined,
+    local: local && {
+      ownerId: local.ownerId,
+      label: local.label,
+      enrollmentId: local.desktop?.enrollmentId ?? issued!.enrollmentId,
+      enrollmentCodeHash: issued?.codeHash ?? null,
+      enrollmentCodeExpiresAt: issued ? new Date(issued.exp) : null,
+      serverPolicy: local.serverPolicy,
+      desktop: local.desktop,
+    },
   });
   if (!created.ok) {
     if (created.reason === 'name_taken') return { ok: false, reason: 'name_taken' };

@@ -29,6 +29,7 @@ export class BridgeTokenError extends Error {
   constructor(
     readonly stage: 'challenge' | 'redeem',
     message: string,
+    readonly status?: number,
   ) {
     super(message);
     this.name = 'BridgeTokenError';
@@ -51,11 +52,11 @@ export async function mintBridgeToken({ host, credential, fetch, sign }: MintBri
   assertSecureHost(host);
   const { enrollmentId } = credential;
   const challengeResponse = await fetch(`${host}/api/env-bridge/token?enrollmentId=${encodeURIComponent(enrollmentId)}`, { headers: { accept: 'application/json' }, redirect: 'error' });
-  if (!challengeResponse.ok) throw new BridgeTokenError('challenge', `Challenge refused: ${await refusalOf(challengeResponse)}`);
+  if (!challengeResponse.ok) throw new BridgeTokenError('challenge', `Challenge refused: ${await refusalOf(challengeResponse)}`, challengeResponse.status);
   const challenge = (await challengeResponse.json()) as { nonce: string; expiresAt: string };
 
   const signature = sign(credential.privateKey, encodeChallenge({ nonce: challenge.nonce, enrollmentId, exp: Date.parse(challenge.expiresAt) }));
   const redeemResponse = await postJson(fetch, `${host}/api/env-bridge/token`, { enrollmentId, nonce: challenge.nonce, signature });
-  if (!redeemResponse.ok) throw new BridgeTokenError('redeem', `Token refused: ${await refusalOf(redeemResponse)}`);
+  if (!redeemResponse.ok) throw new BridgeTokenError('redeem', `Token refused: ${await refusalOf(redeemResponse)}`, redeemResponse.status);
   return (await redeemResponse.json()) as MintedBridgeToken;
 }

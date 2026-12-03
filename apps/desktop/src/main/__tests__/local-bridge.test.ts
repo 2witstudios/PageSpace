@@ -1,0 +1,98 @@
+import { EventEmitter } from 'node:events';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+
+const deps = vi.hoisted(() => ({
+  basePath: '', keychain: vi.fn(), consent: vi.fn(), fork: vi.fn(), message: vi.fn(), fetch: vi.fn(),
+}));
+
+vi.mock('electron', () => ({
+  app: { whenReady: async () => {}, getPath: () => deps.basePath, getAppPath: () => '/app' },
+  dialog: { showOpenDialog: async () => ({ canceled: false, filePaths: [deps.basePath] }), showMessageBox: deps.message },
+}));
+vi.mock('./../local-bridge-native', () => ({ bridgeConsent: deps.consent, bridgeKeychain: deps.keychain }));
+vi.mock('./../auth-session', () => ({ getOrLoadSession: async () => ({ sessionToken: 'test-session' }) }));
+vi.mock('./../app-url', () => ({ getAppOrigin: () => 'https://pagespace.test' }));
+vi.mock('./../state', () => ({ mainWindow: null }));
+vi.mock('node:child_process', () => ({ fork: deps.fork }));
+
+const envId = 'x'.repeat(24);
+const pairing = {
+  envId, enrollmentId: `dsk_${envId}`, ownerId: 'owner', account: 'owner@pagespace.test',
+  driveId: 'drive', driveName: 'Project', origin: 'https://pagespace.test',
+  serverKeyId: 'server', serverPublicKey: 'public-key',
+  ownerApproval: { rpId: 'pagespace.test', origin: 'https://pagespace.test', credentials: [{ credentialId: 'id', publicKeyCose: 'public-key' }] },
+};
+const originalPlatform = process.platform;
+const requestId = 'a'.repeat(43);
+
+async function loadBridge() {
+  return import('../local-bridge');
+}
+
+beforeEach(async () => {
+  vi.resetModules();
+  vi.resetAllMocks();
+  vi.stubGlobal('fetch', deps.fetch);
+  // Exercise macOS-only runtime logic in CI without invoking a real Keychain or UI.
+  Object.defineProperty(process, 'platform', { value: 'darwin', configurable: true });
+  deps.basePath = await mkdtemp(join(tmpdir(), 'pagespace-desktop-bridge-'));
+  deps.consent.mockResolvedValue(JSON.stringify({ write: false, execute: false, terminal: false }));
+  deps.message.mockResolvedValue({ response: 0 });
+});
+
+afterEach(async () => {
+  await (await loadBridge()).stopLocalBridges();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  Object.defineProperty(process, 'platform', { value: originalPlatform, configurable: true });
+  await rm(deps.basePath, { recursive: true, force: true });
+});
+
+describe('Desktop bridge enrollment', () => {
+  test('does not finalize or launch if Keychain refuses to store the device key', async () => {
+    deps.fetch.mockResolvedValue(Response.json(pairing));
+    deps.keychain.mockRejectedValue(new Error('keychain locked'));
+
+    expect(await (await loadBridge()).pairLocalBridge(requestId)).toBe(false);
+    expect(deps.fetch).toHaveBeenCalledTimes(1);
+    expect(deps.fork).not.toHaveBeenCalled();
+  });
+
+  test('recovers a committed enrollment after a lost response and stops the same worker on sign-out', async () => {
+    let secret: string | undefined;
+    deps.keychain.mockImplementation(async (action: string, _key: string, value: string) => {
+      if (action === 'write') secret = value;
+      return action === 'read' ? secret : undefined;
+    });
+    let enrolled = false;
+    deps.fetch.mockImplementation(async (_url: URL, init: RequestInit) => {
+      const { action } = JSON.parse(String(init.body));
+      if (action === 'inspect') return Response.json(pairing);
+      if (action === 'status') return Response.json({}, { status: enrolled ? 200 : 404 });
+      expect(secret).toBeTruthy();
+      enrolled = true;
+      throw new Error('response lost');
+    });
+    const child = Object.assign(new EventEmitter(), {
+      send: vi.fn(),
+      kill: vi.fn().mockImplementation(() => { queueMicrotask(() => child.emit('close')); return true; }),
+    });
+    deps.fork.mockReturnValue(child);
+
+    const bridge = await loadBridge();
+    expect(await bridge.pairLocalBridge(requestId)).toBe(true);
+    expect(deps.fork).toHaveBeenCalledTimes(1);
+    expect(child.send).toHaveBeenCalledWith(
+      expect.objectContaining({ operationLimit: { ops: ['fs_read'], checkpoint: false } }),
+      expect.any(Function),
+    );
+    child.emit('message', 'connected');
+    expect(bridge.localBridgeMenuItems()[0].label).toBe('Project · Connected');
+    await bridge.stopLocalBridges();
+    expect(child.kill).toHaveBeenCalledWith('SIGTERM');
+    expect(bridge.localBridgeMenuItems()[0].label).toBe('Project · Disconnected');
+  });
+});

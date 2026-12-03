@@ -159,7 +159,7 @@ const outputOf = (value: unknown): RequestEnvApprovalOutput | null => {
 };
 
 export const SCOPE_LABELS: Record<EnvApprovalScope, string> = {
-  once: 'This once',
+  once: 'Allow once',
   session: 'Until the daemon stops',
   '30d': 'For 30 days',
   until_revoked: 'Until I revoke it',
@@ -225,7 +225,7 @@ export function EnvApprovalCard({ part }: EnvApprovalCardProps) {
   const answerable = Boolean(answerContext && part.toolCallId && answerContext.answerableToolCallIds.has(part.toolCallId)) && part.state === 'input-available';
 
   const [load, setLoad] = useState<LoadState>({ kind: 'loading' });
-  const [scope, setScope] = useState<EnvApprovalScope>('30d');
+  const [scope, setScope] = useState<EnvApprovalScope>('once');
   const [busy, setBusy] = useState<'allow' | 'deny' | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
 

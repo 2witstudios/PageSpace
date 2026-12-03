@@ -101,6 +101,7 @@ export interface DispatcherDeps {
   readonly startedAt: number;
   readonly nonces: DaemonNonceStore;
   readonly policy: () => MachinePolicy | null;
+  readonly localOperationLimit?: ServerPolicy['ops'];
   readonly probe: PathProbe;
   /**
    * Windows only (`platform-paths.ts`): the wire's cwd and paths into the
@@ -316,6 +317,11 @@ export function createDispatcher(deps: DispatcherDeps): Dispatcher {
     if (grantPredatesDaemon(grant.iat, deps.startedAt)) return refuse(grant.grantId, PREDATES_DAEMON_REASON, { grant, op: grant.op });
     // The latch, first: a grant issued at or before a pause runs nothing here.
     if (predatesPause(grant)) return refuse(grant.grantId, 'paused', { grant, op: grant.op });
+    // Desktop's local consent caps what can be asked, even if a later
+    // server policy edit allows more operations.
+    if (deps.localOperationLimit && !deps.localOperationLimit.includes(grant.op)) {
+      return refuse(grant.grantId, 'machine_denied', { grant, op: grant.op });
+    }
 
     /** The audit word for an allow: how it came about. */
     let allowVerdict = 'allow';

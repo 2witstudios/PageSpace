@@ -249,7 +249,7 @@ export interface EnvTokenHandlerDeps {
 }
 
 /** The deployment this machine talks to: `--host`, else PAGESPACE_API_URL, else the default — exactly as `login` resolves it. */
-export function resolveHostFor(ctx: Parameters<CommandHandler>[0], flags: { host?: string }): string {
+export function resolveHostFor(ctx: Pick<Parameters<CommandHandler>[0], 'env'>, flags: { host?: string }): string {
   return resolveConfig({ flags: { host: flags.host }, env: { PAGESPACE_API_URL: ctx.env.PAGESPACE_API_URL }, credential: null }).host;
 }
 
