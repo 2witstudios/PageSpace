@@ -2,14 +2,14 @@ import { app, dialog, session, type MessageBoxOptions, type MenuItemConstructorO
 import { fork, type ChildProcess } from 'node:child_process';
 import { createPrivateKey, generateKeyPairSync, sign } from 'node:crypto';
 import { mkdir, readdir, readFile, realpath, stat, unlink, writeFile } from 'node:fs/promises';
-import { hostname } from 'node:os';
+import { hostname, release } from 'node:os';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
 import { desktopPairingDetails, desktopPairingId, desktopPairingProof, desktopPermissions, desktopPolicyOps } from '@pagespace/lib/env-bridge/desktop-pairing';
 import { APP_IDENTITY } from '../shared/current-app-identity';
 import { getAppOrigin } from './app-url';
 import { getOrLoadSession } from './auth-session';
-import { bridgeConsent, bridgeKeychain, stopNativeBridgeTools } from './local-bridge-native';
+import { bridgeConsent, bridgeKeychain, localBridgeNativeExecutable, stopNativeBridgeTools } from './local-bridge-native';
 import { logger } from './logger';
 import { SESSION_COOKIE_NAME } from './session-cookie';
 import { isQuitting, mainWindow, setIsQuitting } from './state';
@@ -47,7 +47,8 @@ class PairingError extends Error {
 }
 
 export function supportsLocalBridge() {
-  return process.platform === 'darwin' && APP_IDENTITY.variant === 'pagespace';
+  const [major = 0, minor = 0] = release().split('.').map(Number);
+  return process.platform === 'darwin' && APP_IDENTITY.variant === 'pagespace' && (major > 24 || (major === 24 && minor >= 4));
 }
 
 function journalPath(envId: string) {
@@ -259,6 +260,7 @@ async function resumeBridge(envId: string) {
     });
     child.send({
       host: pairing.origin, ownerId: pairing.ownerId, root: pairing.root, rootDevice: pairing.rootDevice, rootInode: pairing.rootInode,
+      nativeHelper: localBridgeNativeExecutable(),
       operationLimit: { ops, checkpoint: false },
       credential: {
         kind: 'machine', envId, enrollmentId: pairing.enrollmentId, privateKey: pairing.privateKey,
@@ -281,7 +283,7 @@ export async function pairLocalBridge(requestId: unknown) {
     await app.whenReady();
     if (generation !== expectedGeneration) return false;
     if (!supportsLocalBridge()) {
-      throw new PairingError('Use PageSpace Desktop on a Mac or choose Advanced setup with the PageSpace CLI.', 400);
+      throw new PairingError('Use PageSpace Desktop on macOS 15.4 or later, or choose Advanced setup with the PageSpace CLI.', 400);
     }
     const origin = getAppOrigin();
     const pairing = desktopPairingDetails.parse(await callPairing(origin, { action: 'inspect', requestId: id.data }));

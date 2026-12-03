@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 import Foundation
 import Security
 
@@ -74,9 +75,89 @@ func confirmConnection() -> Never {
     exit(0)
 }
 
+struct FileOperation: Decodable {
+    let root: String
+    let rootDevice: String
+    let rootInode: String
+    let path: String
+    let maxContentBytes: Int?
+    let contentB64: String?
+    let mode: UInt16?
+}
+
+let fileLimit = 1024 * 1024
+
+func respondToFileRequest(_ result: [String: Any]) -> Never {
+    guard let data = try? JSONSerialization.data(withJSONObject: result, options: .withoutEscapingSlashes) else { exit(1) }
+    FileHandle.standardOutput.write(data)
+    exit(0)
+}
+
+func readFileRequestData(_ file: FileHandle, through limit: Int) throws -> Data {
+    var data = Data()
+    while data.count < limit {
+        guard let chunk = try file.read(upToCount: min(65536, limit - data.count)), !chunk.isEmpty else { break }
+        data.append(chunk)
+    }
+    return data
+}
+
+func performFileOperation(writing: Bool) -> Never {
+    guard #available(macOS 15.4, *) else { exit(1) }
+    guard let input = try? readFileRequestData(FileHandle.standardInput, through: 2 * fileLimit + 1),
+          input.count <= 2 * fileLimit,
+          let request = try? JSONDecoder().decode(FileOperation.self, from: input),
+          request.root.hasPrefix("/"), !request.root.utf8.contains(0),
+          !request.path.utf8.contains(0),
+          request.path.split(separator: "/", omittingEmptySubsequences: false).allSatisfy({
+              !$0.isEmpty && $0 != "." && $0 != ".."
+          }), !request.path.isEmpty else { exit(1) }
+
+    let root = open(request.root, O_RDONLY | O_DIRECTORY | O_NOFOLLOW_ANY | O_CLOEXEC)
+    var rootInfo = stat()
+    guard root >= 0, fstat(root, &rootInfo) == 0,
+          String(rootInfo.st_dev) == request.rootDevice, String(rootInfo.st_ino) == request.rootInode else {
+        respondToFileRequest(["error": "approved_root_replaced"])
+    }
+
+    // A single kernel lookup from the still-open, identity-checked root.
+    let confined = O_RESOLVE_BENEATH | O_NOFOLLOW_ANY | O_NONBLOCK | O_CLOEXEC
+    let flags = confined | (writing ? O_WRONLY | O_CREAT : O_RDONLY)
+    let mode = request.mode ?? 0o644
+    let content = request.contentB64.flatMap { Data(base64Encoded: $0) }
+    if writing && (mode > 0o777 || content == nil) { exit(1) }
+    let fd = openat(root, request.path, flags, mode_t(mode))
+    if fd < 0 {
+        if !writing && errno == ENOENT { respondToFileRequest(["found": false]) }
+        respondToFileRequest(["error": "File could not be opened within the approved folder."])
+    }
+    var info = stat()
+    guard fstat(fd, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG, info.st_nlink == 1 else {
+        respondToFileRequest(["error": "The requested path must be a regular file with one link."])
+    }
+
+    let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+    if writing, let content {
+        if request.mode != nil && fchmod(fd, mode_t(mode)) != 0 { exit(1) }
+        guard ftruncate(fd, 0) == 0 else { exit(1) }
+        do {
+            try file.write(contentsOf: content)
+            respondToFileRequest(["ok": true])
+        } catch { exit(1) }
+    }
+
+    guard let limit = request.maxContentBytes, (0...fileLimit).contains(limit) else { exit(1) }
+    if info.st_size > limit { respondToFileRequest(["size": info.st_size]) }
+    guard let data = try? readFileRequestData(file, through: limit + 1) else { exit(1) }
+    if data.count > limit { respondToFileRequest(["size": data.count]) }
+    respondToFileRequest(["found": true, "contentB64": data.base64EncodedString()])
+}
+
 if CommandLine.arguments == [CommandLine.arguments[0], "confirm"] {
     confirmConnection()
 }
+if CommandLine.arguments == [CommandLine.arguments[0], "fs-read"] { performFileOperation(writing: false) }
+if CommandLine.arguments == [CommandLine.arguments[0], "fs-write"] { performFileOperation(writing: true) }
 
 // The private key travels through pipes only. The app's signed helper owns
 // this service in the current user's Keychain.

@@ -14,11 +14,12 @@ vi.mock('electron', () => ({
   dialog: { showOpenDialog: async () => ({ canceled: false, filePaths: [deps.basePath] }), showMessageBox: deps.message },
   session: { defaultSession: { cookies: { get: deps.getCookies } } },
 }));
-vi.mock('./../local-bridge-native', () => ({ bridgeConsent: deps.consent, bridgeKeychain: deps.keychain, stopNativeBridgeTools: deps.stopNative }));
+vi.mock('./../local-bridge-native', () => ({ bridgeConsent: deps.consent, bridgeKeychain: deps.keychain, localBridgeNativeExecutable: () => '/app/native-support', stopNativeBridgeTools: deps.stopNative }));
 vi.mock('./../auth-session', () => ({ getOrLoadSession: deps.getSession }));
 vi.mock('./../app-url', () => ({ getAppOrigin: () => 'https://pagespace.test' }));
 vi.mock('./../state', () => ({ isQuitting: false, mainWindow: null, setIsQuitting: vi.fn() }));
 vi.mock('node:child_process', () => ({ fork: deps.fork }));
+vi.mock('node:os', async (importOriginal) => ({ ...await importOriginal<typeof import('node:os')>(), release: () => '24.4.0' }));
 
 const envId = 'x'.repeat(24);
 const pairing = {

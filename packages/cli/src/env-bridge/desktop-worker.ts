@@ -3,7 +3,7 @@ import { userInfo } from 'node:os';
 import { createDesktopEnvConnectHandler } from '../commands/env/connect.js';
 import type { MachineHostCredential } from '../credentials/serialize.js';
 import type { ServerPolicy } from './lib-core.js';
-import { createFsRunner } from './fs-runner.js';
+import { createDesktopFsRunner } from './desktop-fs-runner.js';
 
 type Launch = {
   host: string;
@@ -13,6 +13,7 @@ type Launch = {
   root: string;
   rootDevice: string;
   rootInode: string;
+  nativeHelper: string;
 };
 
 function approvedRootAvailable({ root, rootDevice, rootInode }: Launch) {
@@ -29,7 +30,11 @@ export function runDesktopWorker() {
   if (!process.send || process.platform !== 'darwin') process.exit(1);
 
   let shutdown: () => void = () => process.exit(0);
-  const stop = () => shutdown();
+  const fileOperations = new AbortController();
+  const stop = () => {
+    fileOperations.abort();
+    shutdown();
+  };
   process.once('disconnect', stop);
   process.once('SIGTERM', stop);
   process.once('SIGINT', stop);
@@ -43,7 +48,7 @@ export function runDesktopWorker() {
       return;
     }
     const { host, credential, operationLimit } = launch;
-    const approvedRoot = { dir: launch.root, dev: BigInt(launch.rootDevice), ino: BigInt(launch.rootInode) };
+    const { root, rootDevice, rootInode, nativeHelper } = launch;
     let folderUnavailable = false;
     const isApprovedRootAvailable = () => {
       if (folderUnavailable) return false;
@@ -60,7 +65,7 @@ export function runDesktopWorker() {
     const connect = createDesktopEnvConnectHandler({
       // The policy is the approved Keychain record. Never consult the CLI's policy.
       openPolicy: () => ({ content: JSON.stringify(policy), uid: userInfo().uid, mode: 0o600 }),
-      createFsRunner: () => createFsRunner(createFsRunner.nodePrimitives(), approvedRoot),
+      createFsRunner: () => createDesktopFsRunner(nativeHelper, { root, rootDevice, rootInode }, fileOperations.signal),
       // The worker holds the key in memory, with the main process owning Keychain.
       createCredentialStore: () => ({
         get: async () => credential,
@@ -69,6 +74,10 @@ export function runDesktopWorker() {
         list: async () => [],
       }),
       onSignal: (handler) => { shutdown = () => handler('Desktop shutdown'); },
+      exit: (code) => {
+        fileOperations.abort();
+        process.exit(code);
+      },
       desktop: {
         operationLimit,
         isApprovedRootAvailable,

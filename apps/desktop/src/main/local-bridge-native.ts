@@ -13,14 +13,17 @@ export async function stopNativeBridgeTools() {
   })));
 }
 
-async function nativeBridge(args: string[], data: string | undefined, timeout: number, reason: string): Promise<string | null> {
-  if (shuttingDown) throw new Error(reason);
-  const executable = app.isPackaged
+export function localBridgeNativeExecutable() {
+  return app.isPackaged
     ? join(process.resourcesPath, 'local-bridge', 'native-support')
     : join(app.getAppPath(), 'build', 'local-bridge', 'native-support');
+}
+
+async function nativeBridge(args: string[], data: string | undefined, timeout: number, reason: string): Promise<string | null> {
+  if (shuttingDown) throw new Error(reason);
 
   return new Promise((resolve, reject) => {
-    const tool = spawn(executable, args, { stdio: ['pipe', 'pipe', 'ignore'] });
+    const tool = spawn(localBridgeNativeExecutable(), args, { stdio: ['pipe', 'pipe', 'ignore'] });
     tools.add(tool);
     const chunks: Buffer[] = [];
     let length = 0;

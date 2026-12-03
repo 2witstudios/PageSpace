@@ -591,7 +591,7 @@ const nodeEnvConnectDeps: EnvConnectHandlerDeps = {
 
 export const envConnectHandler: CommandHandler = createEnvConnectHandler(nodeEnvConnectDeps);
 
-export function createDesktopEnvConnectHandler(overrides: Pick<EnvConnectHandlerDeps, 'createCredentialStore' | 'createFsRunner' | 'onSignal' | 'openPolicy' | 'desktop'>) {
+export function createDesktopEnvConnectHandler(overrides: Pick<EnvConnectHandlerDeps, 'createCredentialStore' | 'createFsRunner' | 'onSignal' | 'openPolicy' | 'desktop' | 'exit'>) {
   return createEnvConnectHandler({
     ...nodeEnvConnectDeps,
     ...overrides,

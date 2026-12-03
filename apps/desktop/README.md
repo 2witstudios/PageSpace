@@ -14,7 +14,7 @@ The desktop app is a lightweight Electron wrapper that loads your PageSpace web 
 
 ## Connect this computer on macOS
 
-On a deployment with local environments enabled, choose **Connect this computer** in a drive’s environment picker or in **Settings → Local environments**. Confirm your account with a passkey in your browser, then open PageSpace Desktop. Desktop must be signed in to the same account and deployment.
+Desktop pairing requires macOS 15.4 or later. On a deployment with local environments enabled, choose **Connect this computer** in a drive’s environment picker or in **Settings → Local environments**. Confirm your account with a passkey in your browser, then open PageSpace Desktop. Desktop must be signed in to the same account and deployment.
 
 Choose a project folder. Desktop starts with read access to that folder. File writes, commands, and terminal access are separate choices. Sensitive writes, commands, and new terminals use the bridge’s existing passkey approvals. Use PageSpace in your system browser to answer approvals with a macOS platform passkey. Approved commands and terminals run with your macOS privileges and may reach beyond the folder.
 

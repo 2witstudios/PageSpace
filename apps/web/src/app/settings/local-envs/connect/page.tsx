@@ -50,7 +50,7 @@ export default function ConnectComputerPage() {
       <Card>
         <CardHeader>
           <CardTitle>Connect this computer</CardTitle>
-          <CardDescription>Use a passkey to confirm your PageSpace account. Then choose a project folder and review permissions in PageSpace Desktop for macOS.</CardDescription>
+          <CardDescription>Use a passkey to confirm your PageSpace account. Then choose a project folder and review permissions in PageSpace Desktop on macOS 15.4 or later.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="space-y-1">
