@@ -119,14 +119,16 @@ export async function readPlacementHomes(auth: AuthResult, placements: readonly 
   }] as const)));
 }
 
-/** Which tasks have another placement the viewer can see. */
-export async function readTasksWithOtherPlacements(auth: AuthResult, listPageId: string, taskIds: readonly string[]) {
-  if (taskIds.length === 0) return new Set<string>();
+/** Destination lists visible to the viewer, grouped by task and excluding the current list. */
+export async function readOtherTaskPlacements(auth: AuthResult, listPageId: string, taskIds: readonly string[]) {
+  const placements = new Map<string, { pageId: string; driveId: string; title: string }[]>();
+  if (taskIds.length === 0) return placements;
   const candidates = await db.select({
     taskId: taskPlacements.taskId,
     taskPageId: taskItems.pageId,
-    listPageId: pages.id,
+    pageId: pages.id,
     driveId: pages.driveId,
+    title: pages.title,
   }).from(taskPlacements)
     .innerJoin(taskItems, eq(taskItems.id, taskPlacements.taskId))
     .innerJoin(pages, eq(pages.id, taskPlacements.listPageId))
@@ -135,7 +137,8 @@ export async function readTasksWithOtherPlacements(auth: AuthResult, listPageId:
       ne(pages.id, listPageId),
       eq(pages.type, 'TASK_LIST'),
       eq(pages.isTrashed, false),
-    ));
+    ))
+    .orderBy(asc(pages.title), asc(pages.id));
 
   const accessByPage = new Map<string, Promise<boolean>>();
   const canView = (id: string) => {
@@ -145,10 +148,17 @@ export async function readTasksWithOtherPlacements(auth: AuthResult, listPageId:
   };
   const visible = await Promise.all(candidates.map(async (entry) => {
     if (checkMCPDriveScope(auth, entry.driveId)) return null;
-    const access = await Promise.all([entry.taskPageId, entry.listPageId].map(canView));
-    return access.every(Boolean) ? entry.taskId : null;
+    const access = await Promise.all([entry.taskPageId, entry.pageId].map(canView));
+    return access.every(Boolean) ? entry : null;
   }));
-  return new Set(visible.filter((id): id is string => id !== null));
+  for (const entry of visible) {
+    if (entry === null) continue;
+    const { taskId, pageId, driveId, title } = entry;
+    const destinations = placements.get(taskId) ?? [];
+    destinations.push({ pageId, driveId, title });
+    placements.set(taskId, destinations);
+  }
+  return placements;
 }
 
 export async function readTaskBlockers(auth: AuthResult, taskIds: readonly string[]) {

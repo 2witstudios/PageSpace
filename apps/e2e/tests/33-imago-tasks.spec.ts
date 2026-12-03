@@ -182,7 +182,7 @@ const fetchInPage = (page: Page, method: string, path: string, json: Record<stri
     { method, path, json },
   );
 
-test('a separate home-list viewer sees a placement badge appear and clear live', async ({ browser, baseURL }) => {
+test('a separate home-list viewer sees the badge appear and clear when a placement is opened and removed', async ({ browser, baseURL }) => {
   const editor = await openAt(browser, baseURL, imagoPath(driveId, `tasks/${listPageId}`));
   const task = await addTask(editor, objectOf(editor), { label: 'Add task', listPage: listPageId, title: 'Publish release' });
   const destination = await factories.createPage(driveId, { type: 'TASK_LIST', title: 'Launch checklist' });
@@ -206,7 +206,22 @@ test('a separate home-list viewer sees a placement badge appear and clear live',
     const placement = { kind: 'placement', listPageId: destination.id };
     expect(await fetchInPage(editor, 'POST', endpoint, placement)).toMatchObject({ status: 200 });
     await expect(marker).toBeVisible();
-    expect(await fetchInPage(editor, 'DELETE', endpoint, placement)).toMatchObject({ status: 200 });
+
+    await objectOf(editor).getByRole('button', { name: 'Linked task: Publish release', exact: true }).click();
+    const homeLinks = editor.getByRole('dialog', { name: 'Link task: Publish release', exact: true });
+    const destinationLink = homeLinks.getByRole('list', { name: 'Linked lists' }).getByRole('link', { name: 'Launch checklist' });
+    await expect(homeLinks.getByRole('button', { name: 'Remove from this list' })).toHaveCount(0);
+    await homeLinks.getByRole('combobox', { name: 'Relationship' }).selectOption('placement');
+    await expect(homeLinks.getByRole('combobox', { name: 'Task list' }).locator(`option[value="${destination.id}"]`)).toHaveCount(0);
+    await destinationLink.click();
+    await editor.waitForURL(pathnameIs(imagoPath(driveId, `tasks/${destination.id}`)));
+    const placed = objectOf(editor).getByRole('button', { name: 'Linked task: Publish release', exact: true });
+    await placed.click();
+    const removal = answerTo(editor, 'DELETE', endpoint);
+    await editor.getByRole('dialog', { name: 'Link task: Publish release', exact: true })
+      .getByRole('button', { name: 'Remove from this list', exact: true }).click();
+    await expectOk(await removal);
+    await expect(placed).toHaveCount(0);
     await expect(marker).toHaveCount(0);
     await expect(row.getByRole('link', { name: 'Publish release' })).toBeVisible();
   } finally {

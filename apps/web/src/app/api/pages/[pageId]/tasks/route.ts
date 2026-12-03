@@ -25,7 +25,7 @@ import { decryptTaskUserRelations, decryptTaskUserRelationsOne } from '@/lib/tas
 import { escapeLikePattern } from '@pagespace/lib/db/like-pattern';
 import { parseTaskQuerySpec } from './query-spec';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
-import { readPlacementHomes, readTaskBlockers, readTaskPlacements, readTasksWithOtherPlacements } from '@/lib/tasks/task-relationships';
+import { readPlacementHomes, readTaskBlockers, readTaskPlacements, readOtherTaskPlacements } from '@/lib/tasks/task-relationships';
 
 const AUTH_OPTIONS_READ = { allow: ['session', 'mcp'] as const, requireCSRF: false };
 const AUTH_OPTIONS_WRITE = { allow: ['session', 'mcp'] as const, requireCSRF: true };
@@ -342,7 +342,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ pageId: 
   const [placementHomes, blockers, otherPlacements] = includeRelationships ? await Promise.all([
     readPlacementHomes(auth, placements.filter(({ taskId }) => boundedTaskIds.includes(taskId))),
     readTaskBlockers(auth, boundedTaskIds),
-    readTasksWithOtherPlacements(auth, pageId, boundedTaskIds),
+    readOtherTaskPlacements(auth, pageId, boundedTaskIds),
   ]) : [];
 
   const enrichedTasks = tasks.map(({ page, ...t }) => ({
@@ -355,7 +355,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ pageId: 
     subTaskCount: subTaskCountsByPageId.get(t.pageId ?? '')?.total ?? 0,
     subTaskCompletedCount: subTaskCountsByPageId.get(t.pageId ?? '')?.completed ?? 0,
     ...(placementHomes?.has(t.id) ? { homeList: placementHomes.get(t.id) } : {}),
-    ...(otherPlacements?.has(t.id) ? { hasOtherPlacements: true } : {}),
+    ...(otherPlacements?.has(t.id) ? { otherPlacements: otherPlacements.get(t.id) } : {}),
     ...(blockers?.has(t.id) ? { blockers: blockers.get(t.id) } : {}),
     page: page ? { id: page.id, type: page.type, isTrashed: page.isTrashed, position: page.position } : null,
   }));

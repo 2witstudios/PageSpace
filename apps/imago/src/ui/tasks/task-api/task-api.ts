@@ -149,7 +149,10 @@ export type TaskRelationship =
   | { readonly kind: 'dependency'; readonly prerequisiteId: string };
 
 export const changeTaskRelationship = (client: ApiClient, taskId: string, relationship: TaskRelationship, remove = false) =>
-  client.apiFetch(taskPaths.relationships(taskId), { method: remove ? 'DELETE' : 'POST', json: relationship });
+  client.apiFetch<{ readonly ok: true; readonly alreadyLinked?: boolean }>(taskPaths.relationships(taskId), {
+    method: remove ? 'DELETE' : 'POST',
+    json: relationship,
+  });
 
 export const fetchDriveTaskLists = async (
   client: ApiClient,

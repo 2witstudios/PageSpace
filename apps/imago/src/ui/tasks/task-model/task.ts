@@ -74,7 +74,7 @@ export type TaskItemResponse = {
   readonly subTaskCompletedCount?: number;
   readonly homeList?: Omit<TaskPlacementHome, 'statuses'> & { readonly statuses: readonly TaskStatusConfigResponse[] };
   readonly blockers?: readonly TaskBlocker[];
-  readonly hasOtherPlacements?: boolean;
+  readonly otherPlacements?: readonly TaskPlacementDestination[];
 };
 
 /** GET /api/pages/[pageId]/tasks. */
@@ -158,6 +158,9 @@ export type TaskStatus = {
   readonly wipLimit: number | null;
 };
 
+/** Another list in which this task is placed, visible to this viewer. */
+export type TaskPlacementDestination = TaskListSummary & { readonly driveId: string };
+
 /** Home-list metadata attached to a task displayed through an extra placement. */
 export type TaskPlacementHome = {
   readonly pageId: string;
@@ -215,7 +218,7 @@ export type Task = {
   readonly subtasks: TaskList | null;
   readonly homeList?: TaskPlacementHome;
   readonly blockers?: readonly TaskBlocker[];
-  readonly hasOtherPlacements?: boolean;
+  readonly otherPlacements?: readonly TaskPlacementDestination[];
   /** The source drive of a linked task's descendants. */
   readonly sourceDriveId?: string;
 };

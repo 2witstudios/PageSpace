@@ -70,6 +70,7 @@ async function changeRelationship(request: Request, { params }: Context, remove:
     ? null : deniedResponse(actor, pageId, cannotEdit());
 
   const relationship = input.data;
+  let alreadyLinked = false;
   if (relationship.kind === 'placement') {
     const { listPageId } = relationship;
     const scopeError = await checkMCPPageScope(auth, listPageId);
@@ -90,7 +91,9 @@ async function changeRelationship(request: Request, { params }: Context, remove:
       if (listPageId === home || taskOwnedList) {
         return Response.json({ error: 'Choose another task list' }, { status: 400 });
       }
-      await db.insert(taskPlacements).values({ taskId, listPageId }).onConflictDoNothing();
+      const [inserted] = await db.insert(taskPlacements).values({ taskId, listPageId }).onConflictDoNothing()
+        .returning({ taskId: taskPlacements.taskId });
+      alreadyLinked = inserted === undefined;
     }
     const destinationUpdate = broadcastTaskEvent({ type: 'task_updated', userId: auth.userId, pageId: listPageId, data: {} });
     // A placement editor can remove a link without access to the home list.
@@ -125,7 +128,7 @@ async function changeRelationship(request: Request, { params }: Context, remove:
     resourceId: taskId,
     details: { ...relationship, operation: remove ? 'remove' : 'add' },
   });
-  return Response.json({ ok: true });
+  return Response.json({ ok: true, ...(alreadyLinked ? { alreadyLinked } : {}) });
 }
 
 export function POST(request: Request, context: Context) {

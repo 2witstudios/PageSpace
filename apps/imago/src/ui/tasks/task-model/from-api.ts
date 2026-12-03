@@ -96,7 +96,7 @@ export const taskFromItem = (item: TaskItemResponse): Task => ({
   updatedAt: item.updatedAt,
   subtasks: null,
   ...(item.homeList ? { homeList: { ...item.homeList, statuses: statusesFrom(item.homeList.statuses) } } : {}),
-  ...(item.hasOtherPlacements ? { hasOtherPlacements: true } : {}),
+  ...(item.otherPlacements ? { otherPlacements: item.otherPlacements } : {}),
   ...(item.blockers ? { blockers: item.blockers } : {}),
 });
 

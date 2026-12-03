@@ -72,14 +72,17 @@ test.skipIf(!process.env.DATABASE_URL)('linked placement shares canonical task f
   vi.mocked(broadcastTaskEvent).mockClear();
   expect((await POST(request('POST', placement), context)).status).toBe(200);
   expect(vi.mocked(broadcastTaskEvent).mock.calls).toEqual(placementEvents);
-  expect((await POST(request('POST', placement), context)).status).toBe(200);
+  const duplicate = await POST(request('POST', placement), context);
+  expect(duplicate.status).toBe(200);
+  expect(await duplicate.json()).toEqual({ ok: true, alreadyLinked: true });
   expect(await read(destination.id, false)).toEqual([]);
   expect(await read(destination.id)).toMatchObject([{ id: task.id, homeList: { pageId: home.id, title: 'Marketing', canEdit: true } }]);
-  expect(await read(home.id)).toMatchObject([{ id: task.id, hasOtherPlacements: true }]);
-  expect((await read(home.id, false))[0].hasOtherPlacements).toBeUndefined();
+  expect(await read(home.id)).toMatchObject([{ id: task.id, otherPlacements: [{ pageId: destination.id, driveId, title: 'Launch' }] }]);
+  expect((await read(home.id, false))[0].otherPlacements).toBeUndefined();
   denied.add(destination.id);
   try {
-    expect((await read(home.id))[0].hasOtherPlacements).toBeUndefined();
+    expect((await read(home.id))[0].otherPlacements).toBeUndefined();
+    expect((await DELETE(request('DELETE', placement), context)).status).toBe(403);
   } finally {
     denied.delete(destination.id);
   }
@@ -102,7 +105,7 @@ test.skipIf(!process.env.DATABASE_URL)('linked placement shares canonical task f
   expect(vi.mocked(broadcastTaskEvent).mock.calls).toEqual(placementEvents);
   expect(await read(destination.id)).toEqual([]);
   expect(await read(home.id)).toMatchObject([shared]);
-  expect((await read(home.id))[0].hasOtherPlacements).toBeUndefined();
+  expect((await read(home.id))[0].otherPlacements).toBeUndefined();
 });
 
 test.skipIf(!process.env.DATABASE_URL)('cross-list prerequisite is advisory, resolves on completion, and refuses cycles', async () => {

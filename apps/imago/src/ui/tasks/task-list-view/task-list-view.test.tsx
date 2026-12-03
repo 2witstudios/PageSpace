@@ -411,10 +411,11 @@ describe('TaskListView', () => {
       [DRIVE]: () => Response.json({ mode: 'ls', pages: [
         { id: 'l1', title: 'Launch', type: 'TASK_LIST', isTaskLinked: false },
         { id: 'marketing', title: 'Marketing', type: 'TASK_LIST', isTaskLinked: false },
+        { id: 'planning', title: 'Planning', type: 'TASK_LIST', isTaskLinked: false },
       ] }),
       [L1]: () => Response.json(taskListResponse([taskItem('z', {
         title: 'Publish release',
-        hasOtherPlacements: placed,
+        otherPlacements: placed ? [{ pageId: 'marketing', driveId: 'd1', title: 'Marketing' }] : [],
         blockers: blocked ? [{ taskId: 'approval', pageId: 'page-approval', driveId: 'd1', listPageId: 'marketing', title: 'Approve copy', complete: false }] : [],
       }), taskItem('nearby', { title: 'Review release notes' })])),
       'GET /api/pages/marketing/tasks?limit=200&offset=0': () => Response.json(taskListResponse([taskItem('approval', { title: 'Approve copy' })])),
@@ -447,6 +448,17 @@ describe('TaskListView', () => {
       if (dialog?.querySelector('[role="status"]')?.textContent !== 'Added.') throw new Error('placement was not saved');
     });
     if (!row?.querySelector('button[aria-label="Linked task: Publish release"] [data-linked]')) throw new Error('placement is not marked');
+    assert({
+      given: 'a newly linked list in the home task’s popover',
+      should: 'show a link to its destination, exclude it from the add picker, and keep removal in the destination',
+      actual: {
+        destination: dialog?.querySelector('ul[aria-label="Linked lists"] a')?.getAttribute('href'),
+        alreadyLinkedChoice: dialog?.querySelector('select[aria-label="Task list"] option[value="marketing"]') !== null,
+        unlinkedChoice: dialog?.querySelector('select[aria-label="Task list"] option[value="planning"]') !== null,
+        removeControl: Array.from(dialog?.querySelectorAll('button') ?? []).some((item) => item.textContent === 'Remove from this list'),
+      },
+      expected: { destination: '/d1/tasks/marketing', alreadyLinkedChoice: false, unlinkedChoice: true, removeControl: false },
+    });
     choose('Relationship', 'dependency');
     choose('Task list', 'marketing');
     await settle(() => {
@@ -467,6 +479,40 @@ describe('TaskListView', () => {
           { method: 'POST', url: '/api/tasks/z/relationships', csrf: 'tok-1', body: { kind: 'dependency', prerequisiteId: 'approval' } },
         ],
       },
+    });
+  });
+
+  test('a placement added elsewhere before the picker saves', async () => {
+    let linkedElsewhere = false;
+    const { container } = await open('u-1', routes({
+      [DRIVE]: () => Response.json({ mode: 'ls', pages: [
+        { id: 'l1', title: 'Launch', type: 'TASK_LIST', isTaskLinked: false },
+        { id: 'marketing', title: 'Marketing', type: 'TASK_LIST', isTaskLinked: false },
+      ] }),
+      [L1]: () => Response.json(taskListResponse([taskItem('z', {
+        title: 'Publish release',
+        otherPlacements: linkedElsewhere ? [{ pageId: 'marketing', driveId: 'd1', title: 'Marketing' }] : [],
+      })])),
+      'POST /api/tasks/z/relationships': () => {
+        linkedElsewhere = true;
+        return Response.json({ ok: true, alreadyLinked: true });
+      },
+    }));
+    click(container.querySelector<HTMLButtonElement>('button[aria-label="Link task: Publish release"]') as HTMLButtonElement);
+    const dialog = document.querySelector('[role="dialog"][aria-label="Link task: Publish release"]');
+    const select = (label: string, value: string) => {
+      const field = dialog?.querySelector<HTMLSelectElement>(`select[aria-label="${label}"]`);
+      if (!field) throw new Error(`missing ${label}`);
+      act(() => {
+        field.value = value;
+        field.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+    };
+    select('Relationship', 'placement');
+    select('Task list', 'marketing');
+    click(dialog?.querySelector('button[type="submit"]') as HTMLButtonElement);
+    await settle(() => {
+      if (dialog?.querySelector('[role="status"]')?.textContent !== 'Already linked.') throw new Error('the duplicate was reported as a fresh placement');
     });
   });
 

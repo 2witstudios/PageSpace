@@ -27,7 +27,7 @@ export const priorityFlag = ({ priority }: Task): PriorityFlag | null =>
 
 /** Relationships visible from this row, including completed prerequisites. */
 export const hasTaskLinks = (task: Task): boolean =>
-  Boolean(task.homeList || task.hasOtherPlacements || task.blockers?.length);
+  Boolean(task.homeList || task.otherPlacements?.length || task.blockers?.length);
 
 /** In PageSpace's Blocked status. */
 export const isBlocked = (task: Task): boolean => task.status === 'blocked' || (task.blockers?.some((blocker) => !blocker.complete) ?? false);

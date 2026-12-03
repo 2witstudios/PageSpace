@@ -31,7 +31,7 @@ type Props = {
 function RelationshipEditor({ task, driveId, currentListId, currentListTitle, canEditTask, canEditPlacement }: Props) {
   const client = useApiClient();
   const { mutate } = useSWRConfig();
-  const drives = useDriveNames(true);
+  const drives = useDriveNames(canEditTask);
   const homeDriveId = task.homeList?.driveId ?? task.sourceDriveId ?? driveId;
   const homeList = { pageId: task.homeList?.pageId ?? currentListId, title: task.homeList?.title ?? currentListTitle };
   const [selectedDrive, setSelectedDrive] = useState(homeDriveId);
@@ -46,7 +46,8 @@ function RelationshipEditor({ task, driveId, currentListId, currentListTitle, ca
     ? selectedDrive === homeDriveId && !available.some((list) => list.pageId === homeList.pageId)
       ? [homeList, ...available]
       : available
-    : available.filter((list) => list.pageId !== currentListId && list.pageId !== homeList.pageId);
+    : available.filter(({ pageId }) => pageId !== currentListId && pageId !== homeList.pageId
+      && !task.otherPlacements?.some((placement) => placement.pageId === pageId));
   const chosen = candidates.find((list) => list.pageId === listPageId);
   const { list, error: taskError } = useTaskList(canEditTask && mode === 'dependency' ? chosen?.pageId ?? null : null, chosen?.title ?? '');
   const prerequisites = list === undefined ? [] : allTasks(list).filter((candidate) =>
@@ -57,9 +58,10 @@ function RelationshipEditor({ task, driveId, currentListId, currentListTitle, ca
     setBusy(true);
     setMessage('');
     try {
-      await changeTaskRelationship(client, task.id, relationship, remove);
+      const result = await changeTaskRelationship(client, task.id, relationship, remove);
       await mutate((key) => Array.isArray(key) && key[0] === 'imago:task-tree');
-      setMessage(remove ? 'Removed.' : 'Added.');
+      setMessage(remove ? 'Removed.' : result.alreadyLinked ? 'Already linked.' : 'Added.');
+      if (relationship.kind === 'placement' && !remove) setListPageId('');
       setPrerequisiteId('');
     } catch (error) {
       setMessage(error instanceof ApiError ? error.message : 'Could not save the task relationship.');
@@ -80,6 +82,18 @@ function RelationshipEditor({ task, driveId, currentListId, currentListTitle, ca
               Remove from this list
             </button>
           ) : null}
+        </div>
+      ) : null}
+      {task.otherPlacements?.length ? (
+        <div className="flex flex-col gap-1">
+          <p className="text-xs text-ink-muted">Linked lists</p>
+          <ul className="flex flex-col gap-1" aria-label="Linked lists">
+            {task.otherPlacements.map(({ pageId, driveId, title }) => (
+              <li key={pageId}>
+                <Link href={taskHref(driveId, pageId)} className="text-accent-deep hover:underline">{title}</Link>
+              </li>
+            ))}
+          </ul>
         </div>
       ) : null}
       {task.blockers?.length ? (
