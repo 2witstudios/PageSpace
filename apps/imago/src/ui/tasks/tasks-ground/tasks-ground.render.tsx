@@ -1,6 +1,7 @@
 import { taskHref } from '../task-object/task-route';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
+import { AvatarPhoto } from '../../components/avatar/avatar-photo';
 import { Checkbox } from '../../components/checkbox/checkbox';
 import { renderErrorState } from '../../frame/edge-state/edge-state.render';
 import type { StatusGroupFilter } from '../task-model/task';
@@ -99,7 +100,7 @@ function renderRow(row: GroundRow, { toggleComplete, notice, taskLink }: RowCont
               title={assigneeLabel(person)}
               className={`${avatarClass(person.type === 'agent')} ${index > 0 ? avatarOverlapClass : ''}`}
             >
-              {initials(person.name)}
+              <AvatarPhoto key={person.image} src={person.image}>{initials(person.name)}</AvatarPhoto>
             </span>
           ))}
         </span>

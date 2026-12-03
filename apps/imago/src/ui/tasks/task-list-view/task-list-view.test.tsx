@@ -216,8 +216,8 @@ describe('TaskListView', () => {
       },
     }));
     const row = container.querySelector('li[data-task="z"]');
-    const add = [...(row?.querySelectorAll('button') ?? [])].find((button) => button.textContent === 'Add subtask');
-    if (add === undefined) throw new Error('missing first-subtask control');
+    const add = row?.querySelector<HTMLButtonElement>('button[aria-label="Add subtask"]');
+    if (!add || !add.querySelector('svg') || add.textContent !== '') throw new Error('expected an icon-only first-subtask control');
     click(add);
     const field = row?.querySelector<HTMLInputElement>('input[aria-label="Add subtask"]');
     if (field == null) throw new Error('missing inline field');
@@ -232,6 +232,33 @@ describe('TaskListView', () => {
       should: 'create its first subtask and reveal it on the board',
       actual: web.writes(),
       expected: [{ method: 'POST', url: '/api/pages/page-z/tasks', csrf: 'tok-1', body: { title: 'Check capacity' } }],
+    });
+  });
+
+  test('displaying assignee photos and initials in task rows', async () => {
+    const { container } = await open('u-1', routes({
+      [L1]: () => Response.json(taskListResponse([taskItem('z', {
+        assignees: [
+          { id: '1', taskId: 'z', userId: 'ada', agentPageId: null, user: { id: 'ada', name: 'Ada', image: '/api/avatar/ada/photo.png' } },
+          { id: '2', taskId: 'z', userId: 'lin', agentPageId: null, user: { id: 'lin', name: 'Lin', image: null } },
+        ],
+      })])),
+    }));
+    const faces = container.querySelector('[aria-label="Assigned to Ada, Lin"]');
+    const picture = faces?.querySelector('img');
+    assert({
+      given: 'a row with one assignee with a photo and one without',
+      should: 'show the supplied image and the other assignee’s initial',
+      actual: [picture?.getAttribute('src'), faces?.querySelector('[aria-hidden="true"]')?.textContent],
+      expected: ['/api/avatar/ada/photo.png', 'L'],
+    });
+    if (!picture) throw new Error('missing avatar image');
+    act(() => picture.dispatchEvent(new Event('error')));
+    assert({
+      given: 'an assignee photo that fails to load',
+      should: 'fall back to that assignee’s initial',
+      actual: Array.from(faces?.querySelectorAll('[aria-hidden="true"]') ?? [], (face) => face.textContent),
+      expected: ['A', 'L'],
     });
   });
 
@@ -356,10 +383,10 @@ describe('TaskListView', () => {
       if (!card?.querySelector('[aria-label="Status: Approved"]')) throw new Error('status did not update');
     });
 
-    const links = [...(card?.querySelectorAll('button') ?? [])].find((item) => item.textContent === 'Task links');
-    if (!links) throw new Error('missing task links control');
+    const links = card?.querySelector<HTMLButtonElement>('button[aria-label="Linked task: Approve release copy"]');
+    if (!links?.querySelector('svg') || links.textContent !== '') throw new Error('missing linked icon');
     click(links);
-    const dialog = document.querySelector('[role="dialog"][aria-label="Task links for Approve release copy"]');
+    const dialog = document.querySelector('[role="dialog"][aria-label="Link task: Approve release copy"]');
     const remove = [...(dialog?.querySelectorAll('button') ?? [])].find((item) => item.textContent === 'Remove from this list');
     if (!remove) throw new Error('missing remove placement control');
     click(remove);
@@ -377,28 +404,35 @@ describe('TaskListView', () => {
     });
   });
 
-  test('adding a placement and then choosing an advisory prerequisite from another list', async () => {
+  test('opening the task picker directly, then adding a placement and a prerequisite', async () => {
     let blocked = false;
+    let placed = false;
     const { web, container } = await open('u-1', routes({
       [DRIVE]: () => Response.json({ mode: 'ls', pages: [
         { id: 'l1', title: 'Launch', type: 'TASK_LIST', isTaskLinked: false },
         { id: 'marketing', title: 'Marketing', type: 'TASK_LIST', isTaskLinked: false },
+        { id: 'planning', title: 'Planning', type: 'TASK_LIST', isTaskLinked: false },
       ] }),
       [L1]: () => Response.json(taskListResponse([taskItem('z', {
         title: 'Publish release',
+        otherPlacements: placed ? [{ pageId: 'marketing', driveId: 'd1', title: 'Marketing' }] : [],
         blockers: blocked ? [{ taskId: 'approval', pageId: 'page-approval', driveId: 'd1', listPageId: 'marketing', title: 'Approve copy', complete: false }] : [],
-      })])),
+      }), taskItem('nearby', { title: 'Review release notes' })])),
       'GET /api/pages/marketing/tasks?limit=200&offset=0': () => Response.json(taskListResponse([taskItem('approval', { title: 'Approve copy' })])),
       'POST /api/tasks/z/relationships': ({ body }) => {
         if ((body as { kind: string }).kind === 'dependency') blocked = true;
+        else placed = true;
         return Response.json({ ok: true });
       },
     }));
     const row = container.querySelector('li[data-task="z"]');
-    const links = [...(row?.querySelectorAll('button') ?? [])].find((item) => item.textContent === 'Task links');
-    if (!links) throw new Error('missing task links control');
+    const links = row?.querySelector<HTMLButtonElement>('button[aria-label="Link task: Publish release"]');
+    if (!links?.querySelector('svg') || links.textContent !== '') throw new Error('missing link icon');
     click(links);
-    const dialog = document.querySelector('[role="dialog"][aria-label="Task links for Publish release"]');
+    const dialog = document.querySelector('[role="dialog"][aria-label="Link task: Publish release"]');
+    if (!dialog?.querySelector('select[aria-label="Prerequisite"] option[value="nearby"]')) {
+      throw new Error('the task picker did not open with tasks from the current list');
+    }
     const choose = (label: string, value: string) => {
       const field = dialog?.querySelector<HTMLSelectElement>(`select[aria-label="${label}"]`);
       if (!field || ![...field.options].some((option) => option.value === value)) throw new Error(`missing ${label} choice`);
@@ -407,12 +441,26 @@ describe('TaskListView', () => {
         field.dispatchEvent(new Event('change', { bubbles: true }));
       });
     };
+    choose('Relationship', 'placement');
     choose('Task list', 'marketing');
     click(dialog?.querySelector('button[type="submit"]') as HTMLButtonElement);
     await settle(() => {
       if (dialog?.querySelector('[role="status"]')?.textContent !== 'Added.') throw new Error('placement was not saved');
     });
+    if (!row?.querySelector('button[aria-label="Linked task: Publish release"] [data-linked]')) throw new Error('placement is not marked');
+    assert({
+      given: 'a newly linked list in the home task’s popover',
+      should: 'show a link to its destination, exclude it from the add picker, and keep removal in the destination',
+      actual: {
+        destination: dialog?.querySelector('ul[aria-label="Linked lists"] a')?.getAttribute('href'),
+        alreadyLinkedChoice: dialog?.querySelector('select[aria-label="Task list"] option[value="marketing"]') !== null,
+        unlinkedChoice: dialog?.querySelector('select[aria-label="Task list"] option[value="planning"]') !== null,
+        removeControl: Array.from(dialog?.querySelectorAll('button') ?? []).some((item) => item.textContent === 'Remove from this list'),
+      },
+      expected: { destination: '/d1/tasks/marketing', alreadyLinkedChoice: false, unlinkedChoice: true, removeControl: false },
+    });
     choose('Relationship', 'dependency');
+    choose('Task list', 'marketing');
     await settle(() => {
       if (!dialog?.querySelector('option[value="approval"]')) throw new Error('prerequisite did not load');
     });
@@ -431,6 +479,90 @@ describe('TaskListView', () => {
           { method: 'POST', url: '/api/tasks/z/relationships', csrf: 'tok-1', body: { kind: 'dependency', prerequisiteId: 'approval' } },
         ],
       },
+    });
+  });
+
+  test('a placement added elsewhere before the picker saves', async () => {
+    let linkedElsewhere = false;
+    const { container } = await open('u-1', routes({
+      [DRIVE]: () => Response.json({ mode: 'ls', pages: [
+        { id: 'l1', title: 'Launch', type: 'TASK_LIST', isTaskLinked: false },
+        { id: 'marketing', title: 'Marketing', type: 'TASK_LIST', isTaskLinked: false },
+      ] }),
+      [L1]: () => Response.json(taskListResponse([taskItem('z', {
+        title: 'Publish release',
+        otherPlacements: linkedElsewhere ? [{ pageId: 'marketing', driveId: 'd1', title: 'Marketing' }] : [],
+      })])),
+      'POST /api/tasks/z/relationships': () => {
+        linkedElsewhere = true;
+        return Response.json({ ok: true, alreadyLinked: true });
+      },
+    }));
+    click(container.querySelector<HTMLButtonElement>('button[aria-label="Link task: Publish release"]') as HTMLButtonElement);
+    const dialog = document.querySelector('[role="dialog"][aria-label="Link task: Publish release"]');
+    const select = (label: string, value: string) => {
+      const field = dialog?.querySelector<HTMLSelectElement>(`select[aria-label="${label}"]`);
+      if (!field) throw new Error(`missing ${label}`);
+      act(() => {
+        field.value = value;
+        field.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+    };
+    select('Relationship', 'placement');
+    select('Task list', 'marketing');
+    click(dialog?.querySelector('button[type="submit"]') as HTMLButtonElement);
+    await settle(() => {
+      if (dialog?.querySelector('[role="status"]')?.textContent !== 'Already linked.') throw new Error('the duplicate was reported as a fresh placement');
+    });
+  });
+
+  test('read-only Tree rows and Board cards open visible links without write controls', async () => {
+    const web = fakeWeb(routes({
+      [L1]: () => Response.json(taskListResponse([
+        taskItem('z', {
+          title: 'Publish release',
+          otherPlacements: [{ pageId: 'marketing', driveId: 'd2', title: 'Marketing' }],
+        }),
+        taskItem('other', { title: 'Unlinked task' }),
+      ])),
+      'GET /api/pages/l1/permissions/check': () => Response.json({ canView: true, canEdit: false }),
+    }));
+    const container = mount(
+      <ImagoSWRProvider client={web.client}>
+        <TaskListView driveId="d1" pageId="l1" viewerId="reader" clock={clock} live={false} />
+      </ImagoSWRProvider>,
+    );
+    for (const view of ['Tree', 'Board']) {
+      await settle(() => {
+        if (!radio(container, view)) throw new Error('missing view control');
+      });
+      click(radio(container, view) as HTMLButtonElement);
+      await settle(() => {
+        const row = container.querySelector('[data-task="z"]');
+        const marker = row?.querySelector<HTMLButtonElement>('button[aria-label="Linked task: Publish release"]');
+        if (!marker) throw new Error(`missing read-only link control in ${view}`);
+      });
+      const marker = container.querySelector<HTMLButtonElement>('[data-task="z"] button[aria-label="Linked task: Publish release"]');
+      click(marker as HTMLButtonElement);
+      const dialog = document.querySelector('[role="dialog"]');
+      assert({
+        given: `a read-only task with a visible linked destination in ${view}`,
+        should: 'open navigation for that destination and keep mutation controls absent',
+        actual: {
+          destination: dialog?.querySelector('a')?.getAttribute('href'),
+          name: dialog?.querySelector('a')?.textContent,
+          mutationControls: dialog?.querySelectorAll('button, select, form').length,
+          unlinkedControl: container.querySelector('[data-task="other"] button[aria-haspopup="dialog"]'),
+        },
+        expected: { destination: '/d2/tasks/marketing', name: 'Marketing', mutationControls: 0, unlinkedControl: null },
+      });
+      press(dialog?.querySelector('a') as HTMLElement, 'Escape');
+    }
+    assert({
+      given: 'both read-only navigation popovers',
+      should: 'make no task writes',
+      actual: web.writes(),
+      expected: [],
     });
   });
 

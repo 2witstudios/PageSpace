@@ -8,6 +8,7 @@ import { requireDbUrl } from '@pagespace/db/test/require-db';
 import { GET as listTasks, POST as createTask } from '@/app/api/pages/[pageId]/tasks/route';
 import { PATCH as updateTask } from '@/app/api/pages/[pageId]/tasks/[taskId]/route';
 import { DELETE as deleteStatus, PUT as updateStatuses } from '@/app/api/pages/[pageId]/tasks/statuses/route';
+import { broadcastTaskEvent } from '@/lib/websocket';
 import { DELETE, POST } from './route';
 
 let userId: string;
@@ -64,10 +65,27 @@ test.skipIf(!process.env.DATABASE_URL)('linked placement shares canonical task f
   const task = await add(home.id, 'Approve release copy');
   const context = { params: Promise.resolve({ taskId: task.id }) };
   const placement = { kind: 'placement', listPageId: destination.id };
+  const placementEvents = [
+    [{ type: 'task_updated', userId, pageId: destination.id, data: {} }],
+    [{ type: 'task_updated', userId, pageId: home.id, data: {} }, { pageRoomOnly: true }],
+  ];
+  vi.mocked(broadcastTaskEvent).mockClear();
   expect((await POST(request('POST', placement), context)).status).toBe(200);
-  expect((await POST(request('POST', placement), context)).status).toBe(200);
+  expect(vi.mocked(broadcastTaskEvent).mock.calls).toEqual(placementEvents);
+  const duplicate = await POST(request('POST', placement), context);
+  expect(duplicate.status).toBe(200);
+  expect(await duplicate.json()).toEqual({ ok: true, alreadyLinked: true });
   expect(await read(destination.id, false)).toEqual([]);
   expect(await read(destination.id)).toMatchObject([{ id: task.id, homeList: { pageId: home.id, title: 'Marketing', canEdit: true } }]);
+  expect(await read(home.id)).toMatchObject([{ id: task.id, otherPlacements: [{ pageId: destination.id, driveId, title: 'Launch' }] }]);
+  expect((await read(home.id, false))[0].otherPlacements).toBeUndefined();
+  denied.add(destination.id);
+  try {
+    expect((await read(home.id))[0].otherPlacements).toBeUndefined();
+    expect((await DELETE(request('DELETE', placement), context)).status).toBe(403);
+  } finally {
+    denied.delete(destination.id);
+  }
 
   const edited = await updateTask(request('PATCH', { status: 'in_progress', priority: 'high', dueDate: '2027-01-10T00:00:00.000Z' }), {
     params: Promise.resolve({ pageId: home.id, taskId: task.id }),
@@ -82,9 +100,12 @@ test.skipIf(!process.env.DATABASE_URL)('linked placement shares canonical task f
   denied.add(task.pageId);
   expect(await read(destination.id)).toEqual([]);
   denied.delete(task.pageId);
+  vi.mocked(broadcastTaskEvent).mockClear();
   expect((await DELETE(request('DELETE', placement), context)).status).toBe(200);
+  expect(vi.mocked(broadcastTaskEvent).mock.calls).toEqual(placementEvents);
   expect(await read(destination.id)).toEqual([]);
   expect(await read(home.id)).toMatchObject([shared]);
+  expect((await read(home.id))[0].otherPlacements).toBeUndefined();
 });
 
 test.skipIf(!process.env.DATABASE_URL)('cross-list prerequisite is advisory, resolves on completion, and refuses cycles', async () => {

@@ -12,3 +12,10 @@ const isAgentAccountAssignee = (entry: Assignee): boolean =>
  */
 export const assigneeLabel = (entry: Assignee): string =>
   isAgentAccountAssignee(entry) ? withAgentMarker(entry.name, entry.accountType) : entry.name;
+
+/** The face and accessible name shown together in task assignee groups. */
+export const assigneeFace = (person: Assignee) => ({
+  name: assigneeLabel(person),
+  src: person.image,
+  agent: person.type === 'agent',
+});

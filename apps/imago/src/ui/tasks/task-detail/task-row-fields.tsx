@@ -63,7 +63,7 @@ type TaskRowFieldsProps = {
 
 export function TaskRowFields({ task, list, driveId, currentListId, canEditPlacement, today, actions }: TaskRowFieldsProps) {
   const canEditTask = task.homeList?.canEdit !== false;
-  const relationships = <TaskRelationships task={task} driveId={driveId} currentListId={currentListId} canEditTask={canEditTask} canEditPlacement={canEditPlacement} />;
+  const relationships = <TaskRelationships task={task} driveId={driveId} currentListId={currentListId} currentListTitle={list.title} canEditTask={canEditTask} canEditPlacement={canEditPlacement} />;
   if (!canEditTask) {
     const status = statusesForTask(list, task).find((entry) => entry.slug === task.status)?.name ?? task.status;
     return <div className="flex flex-wrap items-center gap-1 text-xs text-ink-muted">{status}{relationships}</div>;

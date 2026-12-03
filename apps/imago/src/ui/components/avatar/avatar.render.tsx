@@ -1,10 +1,10 @@
 import type { ReactNode } from 'react';
+import { AvatarPhoto } from './avatar-photo';
 import type { Presence } from '../../types/presence/presence';
 import { renderIcon } from '../icon/icon.render';
 import { renderPresenceDot } from '../presence-dot/presence-dot.render';
 import {
   avatarClass,
-  avatarImageClass,
   avatarInitialsClass,
   avatarPresenceClass,
   type AvatarSize,
@@ -46,14 +46,11 @@ export function renderAvatar({
     );
   return (
     <span className={avatarClass(size)}>
-      {src ? (
-        // eslint-disable-next-line @next/next/no-img-element -- a remote avatar of any origin, drawn at a fixed token size.
-        <img src={src} alt="" className={avatarImageClass} />
-      ) : (
+      <AvatarPhoto key={src} src={src}>
         <span className={avatarInitialsClass} aria-hidden="true">
           {initials(name, size)}
         </span>
-      )}
+      </AvatarPhoto>
       {presence ? (
         <span className={avatarPresenceClass}>{renderPresenceDot({ presence })}</span>
       ) : null}

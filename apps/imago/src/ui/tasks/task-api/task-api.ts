@@ -149,7 +149,10 @@ export type TaskRelationship =
   | { readonly kind: 'dependency'; readonly prerequisiteId: string };
 
 export const changeTaskRelationship = (client: ApiClient, taskId: string, relationship: TaskRelationship, remove = false) =>
-  client.apiFetch(taskPaths.relationships(taskId), { method: remove ? 'DELETE' : 'POST', json: relationship });
+  client.apiFetch<{ readonly ok: true; readonly alreadyLinked?: boolean }>(taskPaths.relationships(taskId), {
+    method: remove ? 'DELETE' : 'POST',
+    json: relationship,
+  });
 
 export const fetchDriveTaskLists = async (
   client: ApiClient,
@@ -267,8 +270,8 @@ export const reorderTasks = (client: ApiClient, plan: ReorderPlan) =>
 /** Who can be put on a drive's tasks: its members, then the agents the viewer can see. */
 export const fetchAssignable = async (client: ApiClient, driveId: string): Promise<readonly Assignee[]> =>
   (await client.apiFetch<AssignablesResponse>(taskPaths.assignees(driveId))).assignees.map(
-    ({ type, id, name, accountType }): Assignee =>
-      type === 'user' ? personAssignee(id, name, accountType) : { type, id, name },
+    ({ type, id, name, accountType, image }): Assignee =>
+      type === 'user' ? personAssignee(id, name, accountType, image) : { type, id, name },
   );
 
 /** One step of where a page sits. */

@@ -1,12 +1,13 @@
 import type { ReactNode, Ref } from 'react';
 import { Icon } from '../icon/icon';
-import { inlineAddFieldClass, inlineAddRestClass } from './inline-add-class';
+import { inlineAddFieldClass, inlineAddIconClass, inlineAddRestClass } from './inline-add-class';
 
 export type InlineAddRenderProps = {
   readonly open: boolean;
   readonly draft: string;
   /** The resting control's text, such as "Add subtask"; names the field too. */
   readonly label: string;
+  readonly iconOnly?: boolean;
   readonly placeholder: string;
   /** The resting button, so focus can return to it after Escape. */
   readonly restRef?: Ref<HTMLButtonElement>;
@@ -25,6 +26,7 @@ export function renderInlineAdd({
   open,
   draft,
   label,
+  iconOnly = false,
   placeholder,
   restRef,
   startAdding,
@@ -35,9 +37,16 @@ export function renderInlineAdd({
 }: InlineAddRenderProps): ReactNode {
   if (!open)
     return (
-      <button type="button" ref={restRef} className={inlineAddRestClass} onClick={startAdding}>
+      <button
+        type="button"
+        ref={restRef}
+        className={iconOnly ? inlineAddIconClass : inlineAddRestClass}
+        aria-label={iconOnly ? label : undefined}
+        title={iconOnly ? label : undefined}
+        onClick={startAdding}
+      >
         <Icon name="plus" />
-        {label}
+        {iconOnly ? null : label}
       </button>
     );
   return (
