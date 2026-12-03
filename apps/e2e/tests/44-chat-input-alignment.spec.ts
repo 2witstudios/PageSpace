@@ -32,7 +32,8 @@ async function geometry(input: Locator) {
       fontSize: native.fontSize,
       inputBoxWidth: textarea.getBoundingClientRect().width,
       inputWidth: textarea.clientWidth,
-      inputHeight: textarea.clientHeight,
+      inputBoxHeight: textarea.getBoundingClientRect().height,
+      horizontalScrollbar: textarea.offsetHeight - textarea.clientHeight,
       overlayWidth: overlay.getBoundingClientRect().width,
       overlayHeight: overlay.getBoundingClientRect().height,
       scrollbar: textarea.offsetWidth - textarea.clientWidth,
@@ -44,7 +45,7 @@ async function geometry(input: Locator) {
       selectionColor: getComputedStyle(textarea, '::selection').color,
       selectionBackground: getComputedStyle(textarea, '::selection').backgroundColor,
       contentWidthDelta: parseFloat(mirrored.width) - parseFloat(mirrored.paddingLeft) -
-        parseFloat(mirrored.paddingRight) - (textarea.clientWidth - parseFloat(native.paddingLeft) -
+        parseFloat(mirrored.paddingRight) - (textarea.getBoundingClientRect().width - (textarea.offsetWidth - textarea.clientWidth) - parseFloat(native.paddingLeft) -
         parseFloat(native.paddingRight)),
     };
   }, textLayout);
@@ -64,8 +65,8 @@ async function expectGlyph(input: Locator, index: number, tolerance: number) {
     const rect = textarea.getBoundingClientRect();
     Object.assign(reference.style, {
       position: 'fixed', top: `${rect.top + textarea.clientTop}px`,
-      left: `${rect.left + textarea.clientLeft}px`, width: `${textarea.clientWidth}px`,
-      height: `${textarea.clientHeight}px`, overflow: 'hidden',
+      left: `${rect.left + textarea.clientLeft}px`, width: `${rect.width - (textarea.offsetWidth - textarea.clientWidth)}px`,
+      height: `${rect.height - (textarea.offsetHeight - textarea.clientHeight)}px`, overflow: 'hidden',
       visibility: 'hidden', pointerEvents: 'none',
     });
     reference.textContent = textarea.value + (textarea.value.endsWith('\n') ? '\u200B' : '');
@@ -151,12 +152,24 @@ for (const surface of surfaces) {
           // A flex pane can allocate a fractional width that clientWidth rounds.
           await input.evaluate((el) => { el.parentElement!.style.flex = '0 0 188.25px'; });
         }
+        // Exercise a consumer width utility in the same cascade layer as w-full.
+        const overrideWidth = width === 1280 && surface !== 'Classic sidebar';
+        const readWidth = () => input.evaluate((el) => el.getBoundingClientRect().width);
+        if (overrideWidth) {
+          await input.evaluate((el) => {
+            el.parentElement!.style.flex = '0 0 301px';
+            el.dataset.testWidthOverride = '';
+          });
+        }
         if (!imago && width === 390) {
           await page.evaluate(() => document.documentElement.classList.add('capacitor-ios'));
         }
         // Force a layout-consuming track even on macOS. Keep the normal textarea
         // overflow policy and verify the gutter actually appears at the cap.
         await page.addStyleTag({ content: `
+          @layer utilities {
+            textarea[data-test-width-override] { width: 50%; }
+          }
           textarea[data-testid="chat-textarea"] { scrollbar-width: auto !important; scrollbar-color: auto !important; }
           textarea[data-testid="chat-textarea"]::-webkit-scrollbar { width: 17px !important; }
         ` });
@@ -164,6 +177,7 @@ for (const surface of surfaces) {
 
         const overlay = overlayFor(input);
         await expect(overlay).toHaveCount(0);
+        if (overrideWidth) expect(await readWidth()).toBe(150.5);
         await expect(async () => {
           await input.fill('');
           await input.pressSequentially('/plan');
@@ -175,6 +189,7 @@ for (const surface of surfaces) {
         await input.pressSequentially('hello');
         await expect(input).toHaveValue('/plan hello');
         await expect(overlay).toHaveText('/plan hello');
+        if (overrideWidth) expect(await readWidth()).toBe(150.5);
 
         const short = await geometry(input);
         expect(short.differences).toEqual([]);
@@ -203,9 +218,8 @@ for (const surface of surfaces) {
         await expect.poll(async () => (await geometry(input)).overlayTop).toBeGreaterThan(0);
         const overflowing = await geometry(input);
         expect(overflowing.scrollbar).toBe(17);
-        expect(overflowing.inputBoxWidth).toBe(overflowing.inputWidth + overflowing.scrollbar);
-        expect(overflowing.overlayWidth).toBe(overflowing.inputWidth);
-        expect(overflowing.overlayHeight).toBe(overflowing.inputHeight);
+        expect(overflowing.overlayWidth).toBe(overflowing.inputBoxWidth - overflowing.scrollbar);
+        expect(overflowing.overlayHeight).toBe(overflowing.inputBoxHeight - overflowing.horizontalScrollbar);
         expect(overflowing.overlayScrollHeight).toBe(overflowing.inputScrollHeight);
         expect(overflowing.overlayTop).toBe(overflowing.inputTop);
         const lastIndex = '/plan hello'.length + long.length - 1;
@@ -222,6 +236,7 @@ for (const surface of surfaces) {
 
         await input.fill('Plain draft');
         await expect(overlay).toHaveCount(0);
+        if (overrideWidth) expect(await readWidth()).toBe(150.5);
         const unselected = await input.evaluate((el) => getComputedStyle(el, '::selection').color);
         expect(unselected).not.toBe('rgba(0, 0, 0, 0)');
 

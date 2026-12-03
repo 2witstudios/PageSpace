@@ -13,9 +13,13 @@ export function useMentionOverlay(
     const overlay = overlayRef.current;
     if (!textarea || !overlay) return;
 
-    // The textarea owns the scrollbar. Its client box excludes the gutter.
-    overlay.style.width = `${textarea.clientWidth}px`;
-    overlay.style.height = `${textarea.clientHeight}px`;
+    // Preserve the textarea's fractional layout size. The difference between
+    // its integer box measurements gives the space taken by the scrollbars.
+    const { width, height } = textarea.getBoundingClientRect();
+    const scrollbarWidth = textarea.offsetWidth - textarea.clientWidth;
+    const scrollbarHeight = textarea.offsetHeight - textarea.clientHeight;
+    overlay.style.width = `${width - scrollbarWidth}px`;
+    overlay.style.height = `${height - scrollbarHeight}px`;
     overlay.scrollTop = textarea.scrollTop;
     overlay.scrollLeft = textarea.scrollLeft;
   }, [textareaRef]);

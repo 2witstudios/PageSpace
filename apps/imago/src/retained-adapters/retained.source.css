@@ -874,11 +874,6 @@ body.keyboard-open {
   user-select: none;
 }
 
-/* Keep the native wrap width on the same pixel grid as its mirror's integer clientWidth. */
-textarea:has(+ [data-mention-overlay]) {
-  width: round(down, 100%, 1px);
-}
-
 /* Prevent iOS input zoom - font-size < 16px causes auto-zoom on focus */
 .capacitor-ios input,
 .capacitor-ios textarea,

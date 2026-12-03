@@ -12,11 +12,19 @@ describe('useMentionOverlay', () => {
     let hasTokens = false;
     let width = 300;
     let height = 36;
+    let fractionalWidth = 0.25;
+    let fractionalHeight = 0.5;
+    let scrollbarWidth = 0;
     const textarea = document.createElement('textarea');
     const overlay = document.createElement('div');
     Object.defineProperties(textarea, {
       clientWidth: { get: () => width },
       clientHeight: { get: () => height },
+      offsetWidth: { get: () => width + scrollbarWidth },
+      offsetHeight: { get: () => height },
+      getBoundingClientRect: {
+        value: () => new DOMRect(0, 0, width + fractionalWidth + scrollbarWidth, height + fractionalHeight),
+      },
     });
     const textareaRef = { current: textarea };
     let onResize = () => {};
@@ -35,8 +43,8 @@ describe('useMentionOverlay', () => {
       return result;
     });
     const expectViewport = () => {
-      expect(overlay.style.width).toBe(`${width}px`);
-      expect(overlay.style.height).toBe(`${height}px`);
+      expect(overlay.style.width).toBe(`${width + fractionalWidth}px`);
+      expect(overlay.style.height).toBe(`${height + fractionalHeight}px`);
       expect(overlay.scrollTop).toBe(textarea.scrollTop);
       expect(overlay.scrollLeft).toBe(textarea.scrollLeft);
     };
@@ -67,6 +75,9 @@ describe('useMentionOverlay', () => {
 
     width = 280;
     height = 180;
+    fractionalWidth = -0.25;
+    fractionalHeight = 0;
+    scrollbarWidth = 17;
     textarea.scrollTop = 80;
     textarea.scrollLeft = -20;
     act(onResize);

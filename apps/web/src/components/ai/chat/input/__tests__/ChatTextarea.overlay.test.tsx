@@ -8,7 +8,7 @@ describe('ChatTextarea mirror', () => {
   it.each([
     ['main', undefined, 'px-3'],
     ['sidebar', undefined, 'px-2.5'],
-    ['sidebar', 'px-4 tracking-wide', 'px-4'],
+    ['sidebar', 'px-4 tracking-wide w-1/2', 'px-4'],
   ] as const)('shares the %s surface and layout overrides (%s)', (variant, className, padding) => {
     const props = { onChange: () => {}, onSend: () => {}, variant, className };
     const { container, rerender } = render(<ChatTextarea {...props} value="@[Brief](p1:page)" />);
@@ -19,7 +19,8 @@ describe('ChatTextarea mirror', () => {
     expect(textarea).toHaveClass(...surface);
     expect(overlay).toHaveClass(...surface);
     if (className) {
-      expect(textarea).toHaveClass('tracking-wide');
+      expect(textarea).toHaveClass('tracking-wide', 'w-1/2');
+      expect(textarea).not.toHaveClass('w-full');
       expect(overlay).toHaveClass('tracking-wide');
     }
     expect(textarea).toHaveClass('text-transparent', 'caret-foreground', 'selection:text-transparent', 'selection:bg-primary/25');
@@ -28,5 +29,6 @@ describe('ChatTextarea mirror', () => {
     expect(container.querySelector('[data-mention-overlay]')).toBeNull();
     expect(textarea).not.toHaveClass('text-transparent');
     expect(textarea).not.toHaveClass('selection:text-transparent');
+    if (className) expect(textarea).toHaveClass('w-1/2');
   });
 });
