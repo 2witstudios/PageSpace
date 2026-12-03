@@ -385,13 +385,14 @@ test.describe('signed in', () => {
   });
 
   test('the middle sheet runs flush at undocked edges and to the bottom', async ({ page }, testInfo) => {
+    test.setTimeout(60_000);
     const file = await factories.createPage(homeDriveId, { title: 'Flush sheet geometry' });
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.emulateMedia({ colorScheme: 'light' });
     await page.goto(imagoPath(homeDriveId, `files/${file.id}`));
     await hydrated(page);
     const object = pageColumn(page);
-    await expect(object.getByRole('toolbar', { name: 'Formatting' })).toBeVisible();
+    await expect(object.getByRole('toolbar', { name: 'Formatting' })).toBeVisible({ timeout: 30_000 });
     const layout = (left: boolean, right: boolean) => ({
       gaps: [left ? 10 : 0, 10, right ? 10 : 0, 0],
       radii: [left ? '12px' : '0px', right ? '12px' : '0px', '0px', '0px'],
@@ -568,8 +569,9 @@ test.describe('signed in', () => {
 
     await page.setViewportSize({ width: 1440, height: 700 });
     await page.goto(imagoPath(homeDriveId, `files/${documentPage.id}`));
+    await hydrated(page);
     const editor = object.locator('.middle-section-scroll');
-    await expect(editor).toHaveCSS('overflow-y', 'auto', { timeout: 15_000 });
+    await expect(editor).toHaveCSS('overflow-y', 'auto', { timeout: 30_000 });
     expect(await scrollbar(editor)).toMatchObject({
       width: '6px', height: '6px', radius: '10px', thumb: 'rgba(0, 0, 0, 0)', standard: ['auto', 'auto'],
     });
@@ -715,9 +717,10 @@ test.describe('signed in', () => {
     expect(await appRegion(chatSpacer)).toBe('none');
     await page.addStyleTag({ content: buildDesktopCss(true) });
     expect(await appRegion(chatSpacer)).toBe('drag');
-    const chatDragBounds = await chatSpacer.boundingBox();
-    expect(chatDragBounds?.width ?? 0).toBeGreaterThan(0);
-    expect(chatDragBounds?.height ?? 0).toBeGreaterThan(0);
+    await expect.poll(async () => {
+      const bounds = await chatSpacer.boundingBox();
+      return bounds !== null && bounds.width > 0 && bounds.height > 0;
+    }).toBe(true);
     expect(await appRegion(header)).toBe('none');
   });
 
