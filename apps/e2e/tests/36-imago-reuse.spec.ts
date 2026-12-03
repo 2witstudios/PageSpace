@@ -129,7 +129,13 @@ test('settings and typed object views stay in Imago', async ({ browser, baseURL 
 
 test('IMG-SET built-in Imago settings use the Home page, user credentials and environment defaults', async ({ browser, baseURL }, testInfo) => {
   test.setTimeout(90_000);
+  const savedImage = { id: 'google/gemini-3.1-flash-image-preview', displayName: 'Saved image model' };
+  await db.update(users).set({ role: 'admin', imageGenerationModel: savedImage.id }).where(eq(users.id, user.id));
   const page = await open(browser, baseURL!, imagoPath(user.homeDriveId, 'files'));
+  // Use a fixed image catalog so the browser journey can exercise the real settings write offline.
+  await page.route('**/api/ai/image-models', route => route.fulfill({
+    json: { models: [savedImage], defaultModelName: 'Automatic' },
+  }));
   const response = await browserGet(page, '/api/user/builtin-agents');
   const { agents } = JSON.parse(response.body) as { agents: { key: string; pageId: string | null }[] };
   const pageId = agents.find(({ key }) => key === 'imago')?.pageId;
@@ -152,7 +158,25 @@ test('IMG-SET built-in Imago settings use the Home page, user credentials and en
   await page.getByRole('radio', { name: 'Light', exact: true }).click();
   await page.keyboard.press('Escape');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await expect(object.getByRole('combobox', { name: 'Image model' })).toHaveText(savedImage.displayName);
   await testInfo.attach('imago-settings-light', { body: await object.screenshot(), contentType: 'image/png' });
+
+  const chatModel = object.getByRole('button', { name: /^Chat model(?::|$)/ });
+  await chatModel.press('Enter');
+  await page.getByRole('textbox', { name: 'Search models' }).fill('GPT-6 Luna');
+  const chatSaved = page.waitForResponse(answer => answer.request().method() === 'PATCH' && new URL(answer.url()).pathname === '/api/ai/settings');
+  await page.getByRole('button', { name: 'GPT-6 Luna', exact: true }).click();
+  expect((await chatSaved).ok()).toBe(true);
+
+  const imageModel = object.getByRole('combobox', { name: 'Image model' });
+  await imageModel.click();
+  const imageSaved = page.waitForResponse(answer => answer.request().method() === 'PATCH' && new URL(answer.url()).pathname === '/api/ai/settings/image-model');
+  await page.getByRole('option', { name: 'Automatic (default)', exact: true }).click();
+  expect((await imageSaved).ok()).toBe(true);
+
+  await page.reload();
+  await expect(chatModel).toHaveAccessibleName('Chat model: GPT-6 Luna');
+  await expect(imageModel).toHaveText('Automatic (default)');
 
   await nav.getByRole('button', { name: /^environments/i }).click();
   await expect(object.getByText('Home', { exact: true })).toBeVisible();
