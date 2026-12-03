@@ -1,0 +1,1 @@
+- Fixed caret, selection, and mention and command highlighting alignment in Classic and Imago chat inputs, including long drafts and touch layouts.
