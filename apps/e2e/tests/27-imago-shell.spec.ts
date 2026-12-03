@@ -415,29 +415,63 @@ test.describe('signed in', () => {
     const sidebar = listPane(page);
     const reversal = await page.evaluate(async () => {
       const list = document.querySelector<HTMLElement>('[data-slot="list"]')!;
+      const object = document.querySelector<HTMLElement>('[data-slot="object"]')!;
+      const chat = document.querySelector<HTMLElement>('[data-slot="chat"]')!;
       const close = list.querySelector<HTMLButtonElement>('[aria-label="Close sidebar"]')!;
-      const before = list.getBoundingClientRect().width;
+      const sample = () => {
+        const listRect = list.getBoundingClientRect();
+        const objectRect = object.getBoundingClientRect();
+        return {
+          width: listRect.width,
+          leftGap: objectRect.left - listRect.right,
+          rightGap: chat.getBoundingClientRect().left - objectRect.right,
+        };
+      };
+      const hold = (transitions: CSSTransition[], fraction: number) => {
+        for (const transition of transitions) {
+          transition.currentTime = Number(transition.effect!.getComputedTiming().endTime) * fraction;
+        }
+        return sample();
+      };
+      const transitionTo = (button: HTMLButtonElement, placement: string) => new Promise<CSSTransition[]>(resolve => {
+        const observer = new MutationObserver(() => {
+          if (list.dataset.placement !== placement) return;
+          observer.disconnect();
+          const transitions = [list, object, chat].flatMap(pane => pane.getAnimations())
+            .filter((animation): animation is CSSTransition => animation instanceof CSSTransition);
+          for (const transition of transitions) transition.pause();
+          resolve(transitions);
+        });
+        observer.observe(list, { attributes: true, attributeFilter: ['data-placement'] });
+        button.click();
+      });
+      const before = sample();
       close.focus();
-      close.click();
-      let mid = before;
-      for (let frame = 0; frame < 20 && mid === before; frame++) {
-        await new Promise(requestAnimationFrame);
-        mid = list.getBoundingClientRect().width;
-      }
-      const show = document.querySelector<HTMLButtonElement>('[data-slot="object"] [aria-label="Show sidebar"]')!;
+      // Observe the placement commit and hold the actual CSS transitions before a frame can elapse.
+      const closing = await transitionTo(close, 'hidden');
+      const mid = hold(closing, 0.35);
+      const show = object.querySelector<HTMLButtonElement>('[aria-label="Show sidebar"]')!;
       const handedOff = document.activeElement === show;
-      show.click();
-      await new Promise(requestAnimationFrame);
-      const resumed = list.getBoundingClientRect().width;
-      return { before, mid, resumed, handedOff };
+      const opening = await transitionTo(show, 'inline');
+      const resumed = hold(opening, 0);
+      const reopening = hold(opening, 0.5);
+      for (const transition of opening) transition.play();
+      return { before, mid, resumed, reopening, handedOff };
     });
     expect(reversal.handedOff).toBe(true);
-    expect(reversal.mid).toBeGreaterThan(0);
-    expect(reversal.mid).toBeLessThan(reversal.before);
-    expect(reversal.resumed).toBeGreaterThanOrEqual(reversal.mid - 1);
-    // A shortened reversal can finish before the next frame is sampled.
-    expect(reversal.resumed).toBeLessThanOrEqual(reversal.before);
-    await expect.poll(() => widthOf(sidebar)).toBe(reversal.before);
+    expect(reversal.mid.width).toBeGreaterThan(0);
+    expect(reversal.mid.width).toBeLessThan(reversal.before.width);
+    expect(Math.abs(reversal.resumed.width - reversal.mid.width)).toBeLessThan(1);
+    expect(reversal.reopening.width).toBeGreaterThan(reversal.resumed.width);
+    expect(reversal.reopening.width).toBeLessThan(reversal.before.width);
+    for (const frame of [reversal.mid, reversal.resumed, reversal.reopening]) {
+      expect(Math.abs(frame.leftGap)).toBeLessThan(1);
+      expect(Math.abs(frame.rightGap)).toBeLessThan(1);
+    }
+    await testInfo.attach('held reversal geometry', {
+      body: Buffer.from(JSON.stringify(reversal, null, 2)), contentType: 'application/json',
+    });
+    await expect.poll(() => widthOf(sidebar)).toBe(reversal.before.width);
 
     const seam = page.getByRole('separator', { name: 'Resize Imago' });
     await seam.focus();
