@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { findNode } from '../agent-workspaces/workspace-node';
+import type { WorkspaceNodeSnapshotResponse } from '../agent-workspaces/workspace-node-wire';
 
 const gridSourceSchema = z.object({ workspaceId: z.string().min(1).max(200), nodeId: z.string().min(1).max(200) }).strict();
 export type PresentationGrid = z.infer<typeof gridSourceSchema>;
@@ -27,6 +29,18 @@ export type PagePreview = {
 
 export const pagePresentationPath = ({ driveId, pageId }: { driveId: string; pageId: string }) =>
   `/dashboard/${encodeURIComponent(driveId)}/${encodeURIComponent(pageId)}`;
+
+/** The structural event may have seated the pane before its viewer-specific metadata was read. */
+export function shouldRefreshPlacedPaneSnapshot(
+  tree: Pick<WorkspaceNodeSnapshotResponse, 'nodes' | 'targets'> | undefined,
+  nodeId: string,
+): boolean {
+  if (!tree) return true;
+  const node = findNode(tree.nodes, nodeId);
+  if (node?.nodeType !== 'pane' || node.target?.kind !== 'page') return true;
+  const pageId = node.target.id;
+  return !tree.targets.some(target => target.kind === 'page' && target.id === pageId);
+}
 
 export function shouldPollStreamJoinFailure(status: number | undefined, hasPresentationReceiver: boolean): boolean {
   if (status === 404) return true;

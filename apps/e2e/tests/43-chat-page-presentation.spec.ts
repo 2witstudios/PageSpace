@@ -227,7 +227,9 @@ async function expectPlacedDocument(page: Page, grid: Locator, workspaceId: stri
   await expect.poll(async () => (await nodesFor(page, workspaceId)).filter(node => node.target?.kind === 'page' && node.target.id === pageId).length, { timeout: TURN }).toBe(1);
   const documentText = page.locator('[contenteditable="true"]').getByText('A visible page excerpt.', { exact: true });
   const documentPane = grid.getByTestId('pane-bar').locator('..').filter({ has: documentText });
-  await expect(documentPane.getByTestId('pane-bar')).toHaveAttribute('data-active', 'true', { timeout: TURN });
+  const paneBar = documentPane.getByTestId('pane-bar');
+  await expect(paneBar).toHaveAttribute('data-active', 'true', { timeout: TURN });
+  await expect(paneBar.getByText('Presentation notes', { exact: true })).toBeVisible();
   await expect(documentPane.locator('[contenteditable="true"]').getByText('A visible page excerpt.', { exact: true })).toBeVisible();
 }
 

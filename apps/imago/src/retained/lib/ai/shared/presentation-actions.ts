@@ -1,5 +1,5 @@
 import { fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
-import { createPresentationReceiver, pagePresentationPath, type PagePreview, type PresentationGrid } from '@pagespace/lib/client-safe';
+import { createPresentationReceiver, pagePresentationPath, shouldRefreshPlacedPaneSnapshot, type PagePreview, type PresentationGrid } from '@pagespace/lib/client-safe';
 import { recoverCompletedReplyParts } from '@/retained/hooks/conversationMessagesLoaders';
 import { useAgentWorkspaceStore } from '@/retained/stores/agent-workspace/useAgentWorkspaceStore';
 import { dispatch, transactions } from '@/ui/store/transactions';
@@ -34,7 +34,7 @@ export function createPresentationDelivery(input: {
 async function focusPlacedPane(grid: PresentationGrid, conversationId: string, nodeId: string): Promise<void> {
   const { workspaceId } = grid;
   const store = useAgentWorkspaceStore.getState();
-  if (!store.workspaces[workspaceId]?.nodes.some((node) => node.id === nodeId)) {
+  if (shouldRefreshPlacedPaneSnapshot(store.workspaces[workspaceId], nodeId)) {
     await store.refreshWorkspaceSnapshot(workspaceId);
   }
   const current = useAgentWorkspaceStore.getState();
