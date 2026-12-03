@@ -73,8 +73,7 @@ export function AskPill({ label = 'Ask' }: { readonly label?: string }): ReactNo
 
 /**
  * At the end of the page head: the page leaves the middle for its section, keeping its tab,
- * and Imago takes the middle: closing the page reopens Imago whether it was collapsed beside
- * the page or closed on an earlier ground, so the middle is never left empty by this.
+ * and Imago takes the middle. The docked sidebar keeps its fold preference for the next page.
  */
 export function ClosePage({ href, navigate }: { readonly href: string; readonly navigate?: (href: string) => void }): ReactNode {
   return (

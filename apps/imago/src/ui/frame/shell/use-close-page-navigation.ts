@@ -21,7 +21,7 @@ export function useClosePageNavigation(pathname: string, search: string) {
   useLayoutEffect(() => {
     pending.current = null;
     if (committed === null) return;
-    if (opensImago) dispatch(transactions.openImago, undefined);
+    if (opensImago) dispatch(transactions.openImagoGround, undefined);
     const url = new URL(window.location.href);
     url.searchParams.delete(CLOSE_PAGE_INTENT);
     window.history.replaceState(null, '', url);

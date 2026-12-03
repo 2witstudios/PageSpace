@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { act, createElement as h, useState, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import { RouterContext } from 'next/dist/shared/lib/router-context.shared-runtime';
+import type { NextRouter } from 'next/router';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { createInitialState } from '../../store/state';
@@ -23,11 +25,12 @@ vi.mock('@/retained/components/orgs/OrgSurfaceBanner', () => ({ OrgSurfaceBanner
 // The URL is the shell's only input besides the store. Next's router is the
 // seam: a navigation is a new pathname with the same layout still mounted.
 const navigation = vi.hoisted(() => ({ pathname: '/drive-1' as string | null, search: '' }));
+const push = vi.hoisted(() => vi.fn(async (_href: string) => true));
 vi.mock('next/navigation', () => ({
   usePathname: () => navigation.pathname,
   useSearchParams: () => new URLSearchParams(navigation.search),
   // The palette navigates through the router; its own suite proves where.
-  useRouter: () => ({ push: () => {} }),
+  useRouter: () => ({ push }),
 }));
 // The avatar menu's theme and text-size switchers need the root layout's providers;
 // their own suites prove them. Here they only have to be in the menu.
@@ -201,14 +204,19 @@ const initialDrives = [
 
 /** The rail's live badge count listens on the tab's realtime connection. */
 const realtime = fakeRealtime();
+const router = { push, prefetch: async () => undefined } as NextRouter;
 
 const render = (homeDriveId: string | null = 'home-1') =>
   act(() => {
     root?.render(
-      h(RealtimeProvider, {
-        client: realtime.client,
-        children: h(Shell, { homeDriveId, initialDrives, children: h(Route) }),
-      }),
+      h(
+        RouterContext.Provider,
+        { value: router },
+        h(RealtimeProvider, {
+          client: realtime.client,
+          children: h(Shell, { homeDriveId, initialDrives, children: h(Route) }),
+        }),
+      ),
     );
   });
 
@@ -236,12 +244,14 @@ const click = (selector: string) => {
 };
 
 beforeEach(() => {
+  push.mockClear();
   setUiState(createInitialState());
   routeMounts = 0;
   chatMounts.count = 0;
   historyMounts.count = 0;
   navigation.pathname = '/drive-1';
   navigation.search = '';
+  window.history.replaceState(null, '', '/');
   container = document.createElement('div');
   document.body.append(container);
   root = createRoot(container);
@@ -687,6 +697,29 @@ describe('Shell', () => {
         [false, 'docked', false],
       ],
     });
+  });
+
+  test('Close Page reveals Imago on the ground and keeps it folded beside the next page', () => {
+    navigate('/drive-1/files');
+    click('[data-slot="chat"] button[aria-label="Close Imago"]');
+    navigate('/drive-1/files/agent-a');
+    click('[data-slot="chat"] button[aria-label="Collapse Imago"]');
+    expect(frame().dataset.imago).toBe('collapsed');
+
+    click('[data-slot="object"] a[aria-label="Close page"]');
+    const href = push.mock.lastCall?.[0];
+    expect(href).toContain('/drive-1/files?');
+    const destination = new URL(href!, window.location.origin);
+    window.history.replaceState(null, '', destination);
+    navigation.search = destination.search;
+    navigate(destination.pathname);
+    expect(frame().dataset.imago).toBe('ground');
+    expect(window.location.search).toBe('');
+
+    navigation.search = '';
+    navigate('/drive-1/files/agent-b');
+    expect(frame().dataset.imago).toBe('collapsed');
+    expect(slot('object').querySelector('[data-pane-focus="ask"]')).not.toBeNull();
   });
 
   test('the spine never folds Imago', () => {
