@@ -56,10 +56,9 @@ export const httpRequestTools = {
       const authority = getAccountAuthority();
       if (context?.userId === undefined || authority === null) return { accounts: [] };
       const agentPageId = context.chatSource?.type === 'page' ? (context.chatSource.agentPageId ?? null) : null;
-      // The same scoping as the settings list: an agent page's own accounts, or the person's own for the global assistant.
       const listed = await authority.listAccounts({
         actor: toolActor(context),
-        owner: agentPageId === null ? { kind: 'user' } : { kind: 'agent_page', agentPageId },
+        owner: agentPageId === null ? { kind: 'user' } : { kind: context.isOwnerImagoTurn ? 'imago' : 'agent_page', agentPageId },
         // A drive-scoped credential never sees accounts outside its drives (second review MED-2).
         allowedDriveIds: context.mcpAllowedDriveIds ?? [],
       });

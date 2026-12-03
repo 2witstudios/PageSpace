@@ -1430,6 +1430,8 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
         isAdmin: isAdminUser,
         sandboxTierEligible,
         driveScoped: isDriveScopedPrincipal(authResult),
+        imagoPageId: chatId,
+        allowedDriveIds: getAllowedDriveIds(authResult),
         presentationHost,
         commandDriveId: resolveImagoDriveInView(turnLocation, imagoContext),
         timer: turnTimer,
@@ -2183,6 +2185,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
             },
             enabledTools: agentEnabledTools ?? null,
             authSessionId: authSessionIdOf(authResult),
+            isOwnerImagoTurn: imagoContext !== null,
             // Bind tool execution to the MCP token's drive scope and RBAC role
             // so a scoped token cannot reach drives outside its scope — or
             // exceed its own membership role — via the agent's broader ACL.

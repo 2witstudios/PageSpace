@@ -9,6 +9,7 @@
 import { db } from '@pagespace/db/db';
 import { and, eq } from '@pagespace/db/operators';
 import { pages } from '@pagespace/db/schema/core';
+import { userBuiltinAgents } from '@pagespace/db/schema/user-builtin-agents';
 import { getDriveAccess } from '../services/drive-service';
 import { canUserEditPage, canUserViewPage } from '../permissions/permissions';
 import { listDriveAudience } from '../permissions/drive-audience';
@@ -20,6 +21,8 @@ import type { AccessActor } from '../permissions/access-actor';
 const MAX_CONSENTERS = 100;
 
 export type AccountFactsRepository = {
+  /** The stable pointer to a live Imago page, looked up by page or by owner. */
+  readonly findImago: (filter: { readonly pageId: string } | { readonly userId: string }) => Promise<{ pageId: string; userId: string; driveId: string } | null>;
   /** The drive of a live (untrashed) page; null when it does not exist. */
   readonly pageDrive: (pageId: string) => Promise<string | null>;
   /** Whether the page exists, is not trashed, and is an agent (an AI chat page). */
@@ -32,6 +35,21 @@ export type AccountFactsRepository = {
 
 export function createAccountFactsRepository(): AccountFactsRepository {
   return {
+    async findImago(filter) {
+      const [pointer] = await db
+        .select({ pageId: pages.id, userId: userBuiltinAgents.userId, driveId: pages.driveId })
+        .from(userBuiltinAgents)
+        .innerJoin(pages, eq(pages.id, userBuiltinAgents.pageId))
+        .where(and(
+          eq(userBuiltinAgents.key, 'imago'),
+          eq(pages.isTrashed, false),
+          eq(pages.type, 'AI_CHAT'),
+          'pageId' in filter ? eq(pages.id, filter.pageId) : eq(userBuiltinAgents.userId, filter.userId),
+        ))
+        .limit(1);
+      return pointer ?? null;
+    },
+
     async pageDrive(pageId) {
       const rows = await db.select({ driveId: pages.driveId }).from(pages).where(and(eq(pages.id, pageId), eq(pages.isTrashed, false))).limit(1);
       return rows[0]?.driveId ?? null;

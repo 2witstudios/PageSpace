@@ -80,6 +80,9 @@ export interface AssistantToolSelectionInput {
    * listing invariant the non-Imago page branch upholds with the same filter.
    */
   driveScoped: boolean;
+  /** The page host supplies this only for the owner's built-in Imago. */
+  imagoPageId?: string;
+  allowedDriveIds?: readonly string[];
   /** The drive whose commands join the catalog: the drive in view, or null. */
   commandDriveId: string | null;
   presentationHost?: PresentationHost;
@@ -121,8 +124,11 @@ export async function selectAssistantTools(input: AssistantToolSelectionInput): 
     ),
     shouldExposeImageGen({ imageGenEnabled: input.imageGen, isAdmin: input.isAdmin, hasToolDef: true }),
   ) as ToolSet;
-  // browser_login only when this person has a website login of their own (slice 4); asked only when it survived.
-  const allTools = 'browser_login' in filtered ? (filterToolsForLoginAccounts(filtered, await hasUsableLoginAccount({ actor: input.actor, owner: { kind: 'user' } })) as ToolSet) : filtered;
+  const allTools = 'browser_login' in filtered ? (filterToolsForLoginAccounts(filtered, await hasUsableLoginAccount({
+    actor: input.actor,
+    owner: input.imagoPageId ? { kind: 'imago', agentPageId: input.imagoPageId } : { kind: 'user' },
+    ...(input.allowedDriveIds && { allowedDriveIds: input.allowedDriveIds }),
+  })) as ToolSet) : filtered;
 
   // Core tools (plus the always-upfront runtime toggles) go to the model with
   // full schemas; everything else is reachable only via execute_tool.

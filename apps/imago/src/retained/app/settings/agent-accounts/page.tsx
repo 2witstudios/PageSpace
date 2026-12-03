@@ -10,7 +10,12 @@ import { AgentAccountsPanel } from '@/retained/components/agent-accounts/AgentAc
  */
 export default function AgentAccountsSettingsPage() {
   return (
-    <SettingsScreen title="Agent accounts" lede="API keys Imago can use. It refers to an account by name and never sees the key.">
+    <SettingsScreen title="Agent accounts" lede="Manage credentials Imago can use.">
+      {/* Classic owns this URL outside the Imago base path. */}
+      {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
+      <a className="self-start rounded-sm text-sm text-foreground underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4" href="/settings/agent-accounts">
+        Manage connected accounts, approvals, grants, and page-owned credentials
+      </a>
       <AgentAccountsPanel scope={{ kind: 'user' }} layout="page" />
     </SettingsScreen>
   );

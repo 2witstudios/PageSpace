@@ -8,7 +8,7 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const mockAuthority = vi.hoisted(() => ({ createAccount: vi.fn(), listAccounts: vi.fn(), revokeAccount: vi.fn(), requestOperation: vi.fn(), approveRequest: vi.fn() }));
+const mockAuthority = vi.hoisted(() => ({ createAccount: vi.fn(), listAccounts: vi.fn(), listManagedImagoAccounts: vi.fn(), revokeAccount: vi.fn(), requestOperation: vi.fn(), approveRequest: vi.fn() }));
 const mockGetAuthority = vi.hoisted(() => vi.fn());
 
 vi.mock('@/lib/auth', () => ({
@@ -92,5 +92,14 @@ describe('GET /api/user/agent-accounts', () => {
     const actual = await response.json();
     const expected = { configured: false, accounts: [] };
     expect(actual).toEqual(expected);
+  });
+
+  it('includes legacy accounts for user settings while retaining their page ownership', async () => {
+    const legacy = { pageId: 'imago', accounts: [{ ...safeAccount, id: 'legacy', ownerKind: 'agent_page' }] };
+    mockAuthority.listAccounts.mockResolvedValue([safeAccount]);
+    mockAuthority.listManagedImagoAccounts.mockResolvedValue(legacy);
+    const response = await GET(new Request('http://localhost/api/user/agent-accounts?include=imago-legacy'));
+    expect(await response.json()).toEqual({ configured: true, accounts: [safeAccount], legacy });
+    expect(mockAuthority.listManagedImagoAccounts).toHaveBeenCalledWith({ actor: credentialActor('user_1', null) });
   });
 });

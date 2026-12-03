@@ -1,0 +1,154 @@
+import { createHash } from 'node:crypto';
+import { describe, expect, it, vi } from 'vitest';
+import type { AgentAccountRecord } from '@pagespace/db/schema/agent-accounts';
+import { credentialActor } from '../../permissions/access-actor';
+import { createAccountAuthority, type AccountAuthorityDeps } from '../account-authority-executor';
+import type { AuthorizeCaller } from '../authorize';
+import type { AgentPageId, ApprovalId, ConversationId, PresenterKeyId, RunId, SessionId, UserId } from '../grant';
+
+const now = 1_800_000_000_000;
+const imago = { pageId: 'built-in', userId: 'owner', driveId: 'home' };
+const actor = credentialActor(imago.userId, null);
+const caller: AuthorizeCaller = {
+  actorUserId: actor.userId as UserId,
+  actingHumanUserId: actor.userId as UserId,
+  agentPageId: imago.pageId as AgentPageId,
+  sessionId: 'session' as SessionId,
+  conversationId: 'conversation' as ConversationId,
+  runId: 'run' as RunId,
+  callerCeiling: { allowedDriveIds: [], originatingMcpTokenId: null },
+};
+const request = { channel: 'http-executor' as const, method: 'GET', url: 'https://api.example.com/items', headers: {}, body: new Uint8Array() };
+
+function account(id: string, overrides: Partial<AgentAccountRecord> = {}): AgentAccountRecord {
+  return {
+    id, kind: 'api_key', name: id, ownerKind: 'user', ownerUserId: imago.userId,
+    ownerAgentPageId: null, ownerDriveId: null, tenantId: 'user:owner',
+    providerSlug: null, allowedOrigins: ['https://api.example.com:443'], auxiliaryOrigins: [],
+    resourceRestrictions: {}, approvalPolicy: null, credentialVersion: 1, policyVersion: 1,
+    acknowledgment: 'dedicated_agent_account', sessionFormat: null, sessionHttpEnabled: false,
+    status: 'active', upstreamRevocation: null, lastUsedAt: null, createdAt: new Date(now),
+    updatedAt: new Date(now), revokedAt: null, publicKey: null, loginName: null, sessionPolicy: null,
+    loginAccountId: null, sessionAgentPageId: null, sessionUserId: null, sessionExpiresAt: null,
+    sessionGlobalAssistant: null,
+    ...overrides,
+  };
+}
+
+const personal = account('personal');
+const legacy = account('legacy', { ownerKind: 'agent_page', ownerUserId: null, ownerAgentPageId: imago.pageId, ownerDriveId: imago.driveId, tenantId: 'drive:home' });
+
+function setup() {
+  const rows = [personal, legacy, account('revoked', { status: 'revoked' }), account('pending', { credentialVersion: 0 })];
+  const execute = vi.fn<AccountAuthorityDeps['plane']['execute']>().mockResolvedValue({ ok: false, reason: 'plane_unavailable' });
+  const facts = {
+    findImago: vi.fn<AccountAuthorityDeps['facts']['findImago']>(async (filter) =>
+      ('pageId' in filter ? filter.pageId === imago.pageId : filter.userId === imago.userId) ? imago : null,
+    ),
+    pageDrive: vi.fn(async () => imago.driveId),
+    pagePermission: vi.fn<AccountAuthorityDeps['facts']['pagePermission']>().mockResolvedValue('edit'),
+    driveRole: vi.fn<AccountAuthorityDeps['facts']['driveRole']>().mockResolvedValue('OWNER'),
+    isAgentPage: vi.fn(async () => true),
+    driveConsenters: vi.fn(async () => []),
+  };
+  const accounts = {
+    find: vi.fn(async (id: string) => rows.find((row) => row.id === id) ?? null),
+    listForUser: vi.fn(async (id: string) => rows.filter((row) => row.ownerUserId === id)),
+    listForAgentPage: vi.fn(async (id: string) => rows.filter((row) => row.ownerAgentPageId === id)),
+    listBoundForUserOnPage: vi.fn(async () => []),
+    boundAgentPageIds: vi.fn<AccountAuthorityDeps['accounts']['boundAgentPageIds']>().mockResolvedValue([]),
+    openApprovals: vi.fn<AccountAuthorityDeps['accounts']['openApprovals']>().mockResolvedValue([]),
+    activeDelegation: vi.fn<AccountAuthorityDeps['accounts']['activeDelegation']>().mockResolvedValue(null),
+    consumeApproval: vi.fn(async () => true),
+    findLiveSession: vi.fn<AccountAuthorityDeps['accounts']['findLiveSession']>().mockResolvedValue(null),
+  };
+  const authority = createAccountAuthority({
+    accounts: accounts as unknown as AccountAuthorityDeps['accounts'],
+    facts,
+    plane: { execute } as unknown as AccountAuthorityDeps['plane'],
+    authorityKey: { keyId: 'test-key', publicKey: new Uint8Array(), sign: () => new Uint8Array(64) },
+    presenterKeyId: 'presenter' as PresenterKeyId,
+    registry: [],
+    consentKey: null,
+    lockAccount: async (_id, fn) => ({ acquired: true, result: await fn() }),
+    modelKeyCleanup: { clear: async () => {}, record: async () => {} },
+    hash: (bytes) => createHash('sha3-256').update(bytes).digest('hex'),
+    now: () => now,
+  });
+  return { authority, accounts, execute, facts, rows };
+}
+
+describe('Imago credentials', () => {
+  it('lists only ready personal and usable legacy accounts for the owner', async () => {
+    const { authority, facts, accounts } = setup();
+    const owner = { kind: 'imago', agentPageId: imago.pageId } as const;
+    const ids = async () => (await authority.listAccounts({ actor, owner }))?.map(({ id }) => id);
+    expect(await ids()).toEqual(['personal', 'legacy']);
+    facts.pagePermission.mockResolvedValue('view');
+    expect(await ids()).toEqual(['personal']);
+
+    accounts.listForUser.mockClear();
+    expect(await authority.listAccounts({ actor: credentialActor('visitor', null), owner })).toBeNull();
+    expect(await authority.listAccounts({ actor, owner: { ...owner, agentPageId: 'custom' } })).toBeNull();
+    expect(accounts.listForUser).not.toHaveBeenCalled();
+
+    facts.pagePermission.mockResolvedValue('edit');
+    const allowed = await authority.listAccounts({ actor, owner, allowedDriveIds: [imago.driveId] });
+    expect(allowed?.map(({ id }) => id)).toEqual(['legacy']);
+  });
+
+  it('keeps legacy accounts manageable under their original ownership and blocks new page-owned enrollment', async () => {
+    const { authority, facts } = setup();
+    expect(await authority.listManagedImagoAccounts({ actor })).toMatchObject({ pageId: imago.pageId, accounts: [{ id: legacy.id, ownerKind: 'agent_page' }] });
+    facts.driveRole.mockResolvedValue('MEMBER');
+    expect(await authority.listManagedImagoAccounts({ actor })).toEqual({ pageId: imago.pageId, accounts: [] });
+    const blocked = await authority.prepareOAuthEnrollment({
+      actor, owner: { kind: 'agent_page', agentPageId: imago.pageId },
+      input: { name: 'Calendar', services: ['calendar'], ownership: 'dedicated', acknowledged: false, autoApproveReads: false },
+    });
+    expect(blocked).toEqual({ ok: false, reason: 'forbidden' });
+  });
+
+  it('requires approval then issues the same personal grant as Classic and leaves legacy grants page-bound', async () => {
+    const { authority, accounts, execute } = setup();
+    for (const row of [personal, legacy]) {
+      const input = { actor, caller, accountId: row.id, request };
+      const pending = await authority.requestOperation(input);
+      if (pending.ok || pending.reason !== 'approval_required') throw new Error('Expected an approval request');
+      expect(execute).not.toHaveBeenCalled();
+      const approvalId = `approval-${row.id}` as ApprovalId;
+      accounts.openApprovals.mockResolvedValueOnce([{
+        approvalId, accountId: row.id, requestDigest: pending.digest, expiresAt: now + 60_000, consumed: false, steppedUp: true,
+      }]);
+      await authority.requestOperation(input);
+      expect(execute).toHaveBeenCalledWith(expect.objectContaining({
+        grant: expect.objectContaining({ approvalId, accountId: row.id, agentPageId: row.ownerAgentPageId, tenantId: row.tenantId }),
+      }));
+      execute.mockClear();
+    }
+  });
+
+  it('honors revocation, drive scope, and the explicit binding required by custom agents', async () => {
+    const { authority, accounts } = setup();
+    const use = (run: AuthorizeCaller, accountId: string, by = actor) => authority.requestOperation({ actor: by, caller: run, accountId, request });
+    const unavailable = { ok: false, reason: 'account_unavailable' };
+    expect(await use(caller, 'revoked')).toEqual(unavailable);
+    expect(await use({ ...caller, callerCeiling: { allowedDriveIds: ['home'], originatingMcpTokenId: null } }, personal.id)).toEqual(unavailable);
+    expect(await use({ ...caller, sessionId: null }, personal.id)).toEqual(unavailable);
+    expect(await use({ ...caller, agentPageId: null }, legacy.id)).toEqual(unavailable);
+
+    const custom = { ...caller, agentPageId: 'custom' as AgentPageId };
+    expect(await use(custom, personal.id)).toEqual(unavailable);
+    accounts.boundAgentPageIds.mockResolvedValue([custom.agentPageId]);
+    expect(await use(custom, personal.id)).toMatchObject({ ok: false, reason: 'approval_required' });
+    const visitor = 'visitor' as UserId;
+    expect(await use({ ...caller, actorUserId: visitor, actingHumanUserId: visitor }, legacy.id, credentialActor(visitor, null))).toEqual({ ok: false, reason: 'refused' });
+  });
+
+  it('checks the shared browser sign-in and then the original Imago page if necessary', async () => {
+    const { authority, accounts, rows } = setup();
+    rows.push(account('login', { kind: 'password' }));
+    await authority.requestSessionRestore({ actor, caller, loginAccountId: 'login', origin: request.url, prepareSeal: async () => null });
+    expect(accounts.findLiveSession.mock.calls.map(([input]) => input.agentPageId)).toEqual([null, imago.pageId]);
+  });
+});

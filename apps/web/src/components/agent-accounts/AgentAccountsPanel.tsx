@@ -73,7 +73,8 @@ const hostOf = (origin: string) => (origin.startsWith('ssh://') ? `ssh ${origin.
  * acknowledgment was given when each was added, and revokes.
  */
 export function AgentAccountsPanel({ scope }: { readonly scope: AgentAccountScope }) {
-  const { configured, accounts, isLoading, error, mutate } = useAgentAccounts(scope);
+  const { configured, accounts, legacy, isLoading, error, mutate } = useAgentAccounts(scope);
+  const listedAccounts = [...accounts, ...(legacy?.accounts ?? [])];
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const refresh = useCallback(() => void mutate(), [mutate]);
@@ -123,8 +124,8 @@ export function AgentAccountsPanel({ scope }: { readonly scope: AgentAccountScop
         {!configured && <p className="text-sm text-muted-foreground">Agent accounts are not set up on this PageSpace deployment.</p>}
         {isLoading && <Skeleton className="h-12 w-full" />}
         {error && <p className="text-sm text-destructive">Accounts could not be loaded.</p>}
-        {configured && !isLoading && accounts.length === 0 && <p className="text-sm text-muted-foreground">No accounts yet.</p>}
-        {accounts.map((account) => (
+        {configured && !isLoading && listedAccounts.length === 0 && <p className="text-sm text-muted-foreground">No accounts yet.</p>}
+        {listedAccounts.map((account) => (
           <div key={account.id} className="flex items-center justify-between gap-3 rounded-md border p-3">
             <div className="min-w-0 space-y-1">
               <div className="flex flex-wrap items-center gap-2">
@@ -137,6 +138,7 @@ export function AgentAccountsPanel({ scope }: { readonly scope: AgentAccountScop
                 {account.status === 'needs_reauth' && <Badge variant="destructive">Google sign-in expired — connect it again</Badge>}
                 <Badge variant="outline">{account.acknowledgment === 'personal_login_acknowledged' ? 'Personal login (acknowledged)' : 'Dedicated account'}</Badge>
                 {scope.kind === 'agent_page' && account.ownerKind === 'user' && <Badge variant="outline">Yours, attached</Badge>}
+                {scope.kind === 'user' && account.ownerKind === 'agent_page' && <Badge variant="outline">Owned by your Imago page</Badge>}
               </div>
               <div className="text-xs text-muted-foreground truncate">
                 {account.kind === 'password' && account.loginName ? account.allowedOrigins.map((origin) => `${account.loginName}@${hostOf(origin)}`).join(', ') : account.allowedOrigins.map(hostOf).join(', ')} · id {account.id}
@@ -176,7 +178,7 @@ export function AgentAccountsPanel({ scope }: { readonly scope: AgentAccountScop
       <AddAgentAccountDialog scope={scope} open={adding} onOpenChange={setAdding} onCreated={() => void mutate()} />
       <AgentAccountPermissionsDialog
         accountId={editing}
-        ownerAgentPageId={scope.kind === 'agent_page' ? scope.pageId : null}
+        ownerAgentPageId={scope.kind === 'agent_page' ? scope.pageId : legacy?.accounts.some((account) => account.id === editing) ? legacy.pageId : null}
         open={editing !== null}
         onOpenChange={(open) => !open && setEditing(null)}
         onChanged={() => void mutate()}

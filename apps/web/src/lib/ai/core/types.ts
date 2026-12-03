@@ -142,4 +142,6 @@ export interface ToolExecutionContext {
   // The authenticated SESSION id of the person driving this run (session auth only). Agent-account
   // tools treat its presence as a live human session; absent = unattended (ADR 0004 §4.4).
   authSessionId?: string;
+  /** Set by the page-chat turn after resolving the current user's built-in Imago. */
+  isOwnerImagoTurn?: boolean;
 }

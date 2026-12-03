@@ -120,6 +120,18 @@ describe('list_accounts tool (Codex P1: the model needs account ids)', () => {
     expect(actual).toEqual(expected);
   });
 
+  it('uses the built-in Imago inventory when the page turn established its owner', async () => {
+    mockAuthority.listAccounts.mockResolvedValue([]);
+    await listAccounts({
+      userId: 'user_1',
+      chatSource: { type: 'page', agentPageId: 'imago' },
+      isOwnerImagoTurn: true,
+    });
+    expect(mockAuthority.listAccounts).toHaveBeenCalledWith(expect.objectContaining({
+      owner: { kind: 'imago', agentPageId: 'imago' },
+    }));
+  });
+
   it('given a caller who may not see the page’s accounts, or no configuration, should list none', async () => {
     mockAuthority.listAccounts.mockResolvedValue(null);
     const denied = await listAccounts({ userId: 'user_1', chatSource: { type: 'page', agentPageId: 'page_a' } });
