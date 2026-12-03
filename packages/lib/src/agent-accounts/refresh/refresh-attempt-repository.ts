@@ -4,6 +4,8 @@
  * stores the `RefreshAttemptFact` that `nextRefreshAttempt` produced and hands
  * it back to `decideRefresh`; what a fact MEANS is decided there. `null`
  * deletes the row (a successful refresh). No material ever reaches it.
+ * During rollout a longer Retry-After from an old worker still applies to
+ * the exact credential version pinned by the handoff migration.
  */
 import type { Pool } from 'pg';
 import type { CredentialVersion } from '@pagespace/db/schema/agent-accounts';
@@ -26,7 +28,23 @@ export function createRefreshAttemptRepository({ pool }: { readonly pool: Pick<P
   return {
     async read(ref, version) {
       const result = await pool.query(
-        'SELECT attempt_at, consecutive_failures, retry_at, rotation_replayed FROM agent_account_versioned_refresh_attempts WHERE tenant_id = $1 AND account_id = $2 AND credential_version = $3',
+        `SELECT max(attempt_at) AS attempt_at, max(consecutive_failures) AS consecutive_failures,
+                max(retry_at) AS retry_at, bool_or(rotation_replayed) AS rotation_replayed
+         FROM (
+           SELECT attempt_at, consecutive_failures, retry_at, rotation_replayed
+           FROM agent_account_versioned_refresh_attempts
+           WHERE tenant_id = $1 AND account_id = $2 AND credential_version = $3
+           UNION ALL
+           SELECT legacy.attempt_at, legacy.consecutive_failures, legacy.retry_at, legacy.rotation_replayed
+           FROM agent_account_refresh_attempts AS legacy
+           JOIN agent_account_refresh_handoff_versions AS handoff USING (tenant_id, account_id)
+           JOIN agent_account_secret_versions AS stored USING (tenant_id, account_id)
+           WHERE legacy.tenant_id = $1 AND legacy.account_id = $2 AND handoff.credential_version = $3
+             AND stored.kind = 'oauth2' AND stored.current_version = $3
+             AND stored.revoked_at IS NULL AND stored.pending_version IS NULL AND legacy.retry_at IS NOT NULL
+             AND (stored.rotated_at IS NULL OR legacy.attempt_at >= floor(extract(epoch FROM stored.rotated_at) * 1000))
+         ) AS attempts
+         HAVING count(*) > 0`,
         [ref.tenantId, ref.accountId, version],
       );
       const row = result.rows[0] as AttemptRow | undefined;

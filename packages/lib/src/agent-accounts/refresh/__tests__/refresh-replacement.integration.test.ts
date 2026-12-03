@@ -33,6 +33,8 @@ function deferred<T>() {
 describe.skipIf(!url)('refresh against actual credential replacement', () => {
   let admin: Pool;
   let pool: Pool;
+  let handoff: ReturnType<typeof fixture>;
+  let handoffVersion: CredentialVersion;
 
   beforeAll(async () => {
     admin = new Pool({ connectionString: url });
@@ -42,6 +44,8 @@ describe.skipIf(!url)('refresh against actual credential replacement', () => {
     expect(await migratePlaneMetadata({ pool, sources: migrations.slice(0, 2) })).toMatchObject({ ok: true });
     await pool.query("INSERT INTO agent_account_secret_versions (tenant_id, account_id, kind, current_version) VALUES ('user:owner', 'migrating', 'oauth2', 4)");
     await pool.query("INSERT INTO agent_account_refresh_attempts VALUES ('user:owner', 'migrating', 100, 5, NULL, true)");
+    handoff = fixture();
+    handoffVersion = await handoff.put('handoff-old-refresh');
     expect(await migratePlaneMetadata({ pool, sources: migrations })).toMatchObject({ ok: true });
   });
   afterAll(async () => {
@@ -138,6 +142,30 @@ describe.skipIf(!url)('refresh against actual credential replacement', () => {
     const ref: OAuth2Ref = { tenantId: 'user:owner' as TenantId, accountId: 'migrating' as AccountId, kind: 'oauth2' };
     expect(await attempts.read(ref, 4 as CredentialVersion)).toMatchObject({ consecutiveFailures: 5, rotationReplayed: true });
     expect(await attempts.read(ref, 5 as CredentialVersion)).toBeNull();
+  });
+
+  it('honors an old worker Retry-After written after migration only for the unchanged credential', async () => {
+    const { ref, bindings, attempts, send, put, worker } = handoff;
+    const at = Date.now();
+    const retryAt = at + 120_000;
+    await pool.query(
+      'INSERT INTO agent_account_refresh_attempts VALUES ($1, $2, $3, 1, $4, false)',
+      [ref.tenantId, ref.accountId, at, retryAt],
+    );
+    expect(await attempts.read(ref, handoffVersion)).toMatchObject({ retryAt });
+    expect(await worker.ensureFresh({ ref, version: handoffVersion, providerSlug: 'google', bindings })).toEqual({ ok: false, reason: 'backoff' });
+    expect(send).not.toHaveBeenCalled();
+    await attempts.write({ ref, version: handoffVersion, fact: { at: at + 1, consecutiveFailures: 1, retryAt: at + 30_000, rotationReplayed: false } });
+    expect(await attempts.read(ref, handoffVersion)).toMatchObject({ retryAt });
+
+    const replacement = await put('handoff-replacement-refresh', handoffVersion);
+    await pool.query(
+      'UPDATE agent_account_refresh_attempts SET attempt_at = $3, retry_at = $4 WHERE tenant_id = $1 AND account_id = $2',
+      [ref.tenantId, ref.accountId, Date.now(), retryAt + 120_000],
+    );
+    expect(await attempts.read(ref, replacement)).toBeNull();
+    expect(await worker.ensureFresh({ ref, version: replacement, providerSlug: 'google', bindings })).toMatchObject({ ok: true, refreshed: true });
+    expect(new TextDecoder().decode(send.mock.calls[0]?.[0]?.body)).toContain('refresh_token=handoff-replacement-refresh');
   });
 
   it.each([
