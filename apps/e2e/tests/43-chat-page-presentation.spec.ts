@@ -3,12 +3,13 @@ import { db } from '@pagespace/db/db';
 import { taskItems } from '@pagespace/db/schema/tasks';
 import { pages } from '@pagespace/db/schema/core';
 import { eq } from '@pagespace/db/operators';
+import { driveMembers } from '@pagespace/db/schema/members';
 import { factories } from '@pagespace/db/test/factories';
 import { DEFAULT_AI_MODEL, DEFAULT_AI_PROVIDER } from '@pagespace/lib/ai/model-defaults';
 import { authedContext, gotoChatPage, sendChatMessage } from '../fixtures/chat.fixture';
 import { deleteUsers, freshBrowser, hydrated, imagoPath, imagoUser, signIn } from '../fixtures/imago.fixture';
 import { browserGet } from '../fixtures/browser-api.fixture';
-import { createAgentPage, seedChatConversation, seedUser } from '../support/db';
+import { createAgentPage, createGlobalConversation, seedChatConversation, seedUser } from '../support/db';
 import { mockStreams, releaseStreams, resetMock, setStreamConfig } from '../support/http';
 
 const mock = process.env.E2E_MOCK_OPENROUTER_URL ?? 'http://127.0.0.1:4998';
@@ -134,6 +135,30 @@ test('Imago keeps an All drives tab across phone, reload and browser history', a
   }
 });
 
+test('the preview API checks a second viewer’s access after a grant and after revocation', async ({ browser, baseURL }) => {
+  const owner = await seedUser();
+  const viewer = await seedUser();
+  const target = await destination(owner.userId);
+  const context = await authedContext(browser, viewer.sessionToken, baseURL!);
+  try {
+    const page = await context.newPage();
+    await page.goto(`/dashboard/${viewer.driveId}`);
+    const preview = () => page.evaluate(async (pageId) => {
+      const response = await fetch(`/api/pages/${pageId}/preview`);
+      return { status: response.status, body: await response.text() };
+    }, target.pageId);
+
+    expect(await preview()).toEqual({ status: 404, body: JSON.stringify({ error: 'Page unavailable' }) });
+    const grant = await factories.createDriveMember(target.driveId, viewer.userId, { role: 'MEMBER' });
+    await expect.poll(preview, { timeout: TURN }).toEqual({ status: 200, body: expect.stringContaining('A visible page excerpt.') });
+    await db.delete(driveMembers).where(eq(driveMembers.id, grant.id));
+    await expect.poll(preview, { timeout: TURN }).toEqual({ status: 404, body: JSON.stringify({ error: 'Page unavailable' }) });
+  } finally {
+    await context.close();
+    await deleteUsers([owner.userId, viewer.userId]);
+  }
+});
+
 async function sendTurn(page: Page, composer: Locator, text: string): Promise<unknown> {
   const sent = page.waitForResponse((response) => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/ai/chat');
   await composer.fill(text);
@@ -161,6 +186,53 @@ type TestNode = { id: string; target?: { kind: string; id: string } };
 
 const nodesFor = async (page: Page, workspaceId: string): Promise<TestNode[]> =>
   (JSON.parse((await browserGet(page, `/api/agent-workspaces/${workspaceId}/nodes`)).body) as { nodes: TestNode[] }).nodes;
+
+test('Classic’s main assistant, phone sidebar and assistant grid use their own presentation capabilities', async ({ browser, baseURL, request }) => {
+  await resetMock(request);
+  const user = await seedUser();
+  const target = await destination(user.userId);
+  const conversationId = await createGlobalConversation(user.userId);
+  const context = await authedContext(browser, user.sessionToken, baseURL!);
+  try {
+    const page = await context.newPage();
+    await page.setViewportSize({ width: 1450, height: 900 });
+    await page.goto(`/dashboard/${user.driveId}`);
+    const main = page.getByTestId('global-assistant-view');
+    await nextTool(request, 'show_page', target.pageId);
+    expect(await sendTurn(page, main.getByTestId('chat-textarea'), 'Show these notes in main chat')).toMatchObject({ presentation: {} });
+    await expect(main.getByText('A visible page excerpt.')).toBeVisible({ timeout: TURN });
+    await expect(main.getByTestId('chat-stop')).toHaveCount(0, { timeout: TURN });
+
+    const phonePage = await factories.createPage(user.driveId, { type: 'DOCUMENT', title: 'Phone context' });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`/dashboard/${user.driveId}/${phonePage.id}`);
+    await page.getByRole('button', { name: 'Toggle assistant panel' }).click();
+    const sidebar = page.getByTestId('sidebar-chat-tab');
+    await nextTool(request, 'open_page_in_tab', target.pageId);
+    expect(await sendTurn(page, sidebar.getByTestId('chat-textarea'), 'Open these notes from the sidebar')).toMatchObject({ presentation: {} });
+    const link = sidebar.getByRole('link', { name: 'Open Presentation notes', exact: true });
+    await expect(link).toHaveAttribute('href', `/dashboard/${target.driveId}/${target.pageId}`, { timeout: TURN });
+    await link.click();
+    await expect(page).toHaveURL(new RegExp(`/dashboard/${target.driveId}/${target.pageId}$`));
+
+    await page.setViewportSize({ width: 1450, height: 900 });
+    const workspaceId = await bindConversation(page, user.driveId, conversationId);
+    const source = (await nodesFor(page, workspaceId)).find((node) => node.target?.kind === 'chat' && node.target.id === conversationId);
+    expect(source).toBeDefined();
+    await page.goto(`/dashboard/${user.driveId}/agents?workspace=${workspaceId}&c=${conversationId}`);
+    const grid = page.getByTestId('session-panes');
+    await nextTool(request, 'open_page_pane', target.pageId);
+    expect(await sendTurn(page, grid.getByTestId('chat-textarea'), 'Open these notes in the assistant grid')).toMatchObject({
+      conversationId, presentation: { grid: { workspaceId, nodeId: source?.id } },
+    });
+    await expect.poll(async () => (await nodesFor(page, workspaceId)).filter((node) => node.target?.kind === 'page' && node.target.id === target.pageId).length, { timeout: TURN }).toBe(1);
+    await expect(grid.getByTestId('pane-bar').filter({ hasText: 'Presentation notes' })).toHaveAttribute('data-active', 'true', { timeout: TURN });
+  } finally {
+    await context.close();
+    await resetMock(request);
+    await deleteUsers([user.userId]);
+  }
+});
 
 async function discoveredTools(page: Page, agentId: string, conversationId: string, turn: string) {
   const path = `/api/ai/page-agents/${agentId}/conversations/${conversationId}/messages?limit=20`;
