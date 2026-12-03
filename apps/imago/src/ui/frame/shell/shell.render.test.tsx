@@ -47,7 +47,7 @@ const markup = (
 
 describe('renderShell()', () => {
   test('the three middle occupants use the same floating sheet', () => {
-    const sheet = /class="[^"]*m-sheet-gutter[^"]*overflow-hidden[^"]*rounded-floating-sheet[^"]*bg-center-sheet[^"]*floating-sheet"[^>]*><p>(\w+)<\/p>/g;
+    const sheet = /class="[^"]*overflow-hidden[^"]*bg-center-sheet[^"]*floating-sheet"[^>]*><p>(\w+)<\/p>/g;
     const floating = (html: string) => [...html.matchAll(sheet)].map((match) => match[1]);
     assert({
       given: 'ground chat, a section index, an open page, the empty middle, and a phone',

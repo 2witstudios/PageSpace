@@ -56,7 +56,7 @@ const renderHead = (props: ChatPaneRenderProps): ReactNode => (
   <header className={paneHeaderClass}>
     {props.leading ?? null}
     {props.picker}
-    <span className="flex-1" />
+    <span className="flex-1" data-desktop-mac-drag="" />
     {props.source ?? null}
     <button
       type="button"

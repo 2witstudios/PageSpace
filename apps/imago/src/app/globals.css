@@ -1,9 +1,19 @@
 @import 'tailwindcss';
+@import '../../../web/src/styles/scrollbars.css';
 @import './theme/reset.css';
 @import './theme/components.css';
 @import './theme/frame.css';
 @import './theme/v3.css';
 @import './theme/phone.css';
+
+/* Monaco paints its own sliders, including in editor widgets. */
+@media not (forced-colors: active) {
+  .retained-ui :is(.monaco-editor, .monaco-diff-editor, .monaco-component) {
+    --vscode-scrollbarSlider-background: var(--pagespace-scrollbar-thumb);
+    --vscode-scrollbarSlider-hoverBackground: var(--pagespace-scrollbar-thumb-hover);
+    --vscode-scrollbarSlider-activeBackground: var(--pagespace-scrollbar-thumb-active);
+  }
+}
 @source not '../retained';
 
 /* Tests hold deliberately bad class strings (lint probes, negative

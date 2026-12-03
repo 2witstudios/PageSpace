@@ -104,7 +104,7 @@ describe('Imago C v3 tokens (IMC-1.2)', () => {
   test('shell elevation materials', () => {
     const materials = {
       '--shell-well': 'light-dark(oklch(0.942 0.007 235), oklch(0.132 0.006 235))',
-      '--center-sheet': 'light-dark(oklch(1 0 0), oklch(0.205 0.004 235))',
+      '--center-sheet': 'light-dark(oklch(0.982 0.003 235), oklch(0.19 0.004 235))',
       '--guardrail-shadow-far': 'light-dark(rgba(10, 22, 40, 0.15), rgba(0, 0, 0, 0.44))',
       '--guardrail-shadow-near': 'light-dark(rgba(10, 22, 40, 0.11), rgba(0, 0, 0, 0.36))',
       '--sheet-edge': 'light-dark(rgba(15, 28, 46, 0.08), rgba(0, 0, 0, 0.48))',

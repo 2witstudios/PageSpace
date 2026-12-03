@@ -1,4 +1,6 @@
 import { NextResponse } from 'next/server';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { verifyAuth } from '@/lib/auth';
 import { db } from '@pagespace/db/db';
 import { eq, inArray } from '@pagespace/db/operators';
@@ -18,6 +20,17 @@ import { createCanvasFileViewToken } from '@/lib/canvas/file-view-token';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { actorFromVerifiedUser, deniedResponse } from '@/lib/auth/request-actor';
 import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
+
+async function readImagoPreviewStyles(): Promise<string> {
+  const scrollbars = await readFile(join(process.cwd(), 'src', 'styles', 'scrollbars.css'), 'utf8');
+  // The iframe has its own document and palette. The existing theme bridge
+  // toggles .dark, and the layer leaves authored scrollbar styles in control.
+  return `@layer pagespace-preview-scrollbars {
+    :root { --pagespace-scrollbar-ink: oklch(0.48 0.015 220); }
+    :root.dark { --pagespace-scrollbar-ink: oklch(0.7 0 0); }
+    ${scrollbars}
+  }`;
+}
 
 /**
  * Resolve the short-lived view URLs for any dashboard file references the author
@@ -149,6 +162,9 @@ export async function GET(
   const html = renderCanvasDocument({
     html: await resolveFileViewLinks(page.content ?? '', actorFromVerifiedUser(user)),
     title: page.title,
+    previewStyles: new URL(request.url).searchParams.get('surface') === 'imago'
+      ? await readImagoPreviewStyles()
+      : undefined,
     baseTarget: '_blank',
     injectThemeBridge: published?.themeBridgeEnabled ?? true,
     navigationBridge: true,

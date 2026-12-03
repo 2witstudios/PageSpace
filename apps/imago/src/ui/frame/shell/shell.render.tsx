@@ -48,7 +48,7 @@ export function renderShell(props: ShellRenderProps): ReactNode {
       data-imago={workspace.columns.imago}
       data-tier={tier}
       data-hydrated={hydrated ? '' : undefined}
-      data-desktop-frame={!phone && props.desktopFrame ? '' : undefined}
+      data-desktop-frame={props.desktopFrame ? '' : undefined}
     >
       <nav
         aria-label="Sections"
@@ -70,7 +70,12 @@ export function renderShell(props: ShellRenderProps): ReactNode {
       >
         {banner}
         {phone ? null : tabBar}
-        <div ref={props.columnsRowRef} className={columnsRowClass}>
+        <div
+          ref={props.columnsRowRef}
+          className={columnsRowClass}
+          data-docked-left={workspace.docked.left === null ? undefined : ''}
+          data-docked-right={workspace.docked.imago === null ? undefined : ''}
+        >
           {workspace.sidebarSheet ? (
             <button type="button" className={scrimClass} data-pane-focus-owner="list" aria-label="Dismiss sidebar" onClick={props.onDismissPane} />
           ) : null}

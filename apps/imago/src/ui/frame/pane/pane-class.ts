@@ -6,7 +6,7 @@ export const paneClass = (raised: boolean, floating?: 'open' | 'closing'): strin
 };
 
 export const floatingSheetClass =
-  'm-sheet-gutter flex min-w-0 flex-1 overflow-hidden rounded-floating-sheet bg-center-sheet floating-sheet';
+  'flex min-w-0 flex-1 overflow-hidden bg-center-sheet floating-sheet';
 
 /**
  * Every column starts with the same 48px head, so the hairlines form one line (SPEC v2/v3). On a

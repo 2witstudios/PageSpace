@@ -8730,49 +8730,6 @@
       background-color: var(--background);
       color: var(--foreground);
     }
-    ::-webkit-scrollbar {
-      width: 10px;
-      height: 10px;
-    }
-    ::-webkit-scrollbar-track,
-  ::-webkit-scrollbar-corner {
-      background: transparent;
-    }
-    ::-webkit-scrollbar-button {
-      display: none;
-    }
-    :where(:not(.middle-section-scroll, .scrollbar-thin))::-webkit-scrollbar-thumb {
-      min-width: 40px;
-      min-height: 40px;
-      background-color: var(--muted-foreground);
-      @supports (color: color-mix(in lab, red, red)) {
-        background-color: color-mix(in oklch, var(--muted-foreground) 30%, transparent);
-      }
-      border-radius: 10px;
-      border: 2px solid transparent;
-      background-clip: content-box;
-    }
-    :where(:not(.middle-section-scroll, .scrollbar-thin))::-webkit-scrollbar-thumb:hover {
-      background-color: var(--muted-foreground);
-      @supports (color: color-mix(in lab, red, red)) {
-        background-color: color-mix(in oklch, var(--muted-foreground) 50%, transparent);
-      }
-    }
-    :where(:not(.middle-section-scroll, .scrollbar-thin))::-webkit-scrollbar-thumb:active {
-      background-color: var(--muted-foreground);
-      @supports (color: color-mix(in lab, red, red)) {
-        background-color: color-mix(in oklch, var(--muted-foreground) 70%, transparent);
-      }
-    }
-    @supports not selector(::-webkit-scrollbar) {
-      * {
-        scrollbar-width: thin;
-        scrollbar-color: var(--muted-foreground) transparent;
-        @supports (color: color-mix(in lab, red, red)) {
-          scrollbar-color: color-mix(in oklch, var(--muted-foreground) 30%, transparent) transparent;
-        }
-      }
-    }
   }
   * {
     will-change: auto;
@@ -9223,69 +9180,7 @@
 .suggestion-item:hover {
     background-color: hsl(var(--accent));
   }
-  @supports selector(::-webkit-scrollbar) {
-    .scrollbar-thin {
-      scrollbar-width: auto;
-    }
-  }
   @layer utilities {
-    .middle-section-scroll {
-      --middle-section-scroll-thumb: transparent;
-    }
-    .middle-section-scroll:hover {
-      --middle-section-scroll-thumb: var(--accent);
-    }
-    @supports not selector(::-webkit-scrollbar) {
-      .middle-section-scroll {
-        scrollbar-width: thin;
-        scrollbar-color: var(--middle-section-scroll-thumb) transparent;
-      }
-      .scrollbar-thin {
-        scrollbar-width: thin;
-        scrollbar-color: var(--border) transparent;
-      }
-    }
-    .middle-section-scroll::-webkit-scrollbar {
-      width: 6px;
-      height: 6px;
-    }
-    .middle-section-scroll::-webkit-scrollbar-track {
-      background: transparent;
-    }
-    .middle-section-scroll::-webkit-scrollbar-thumb {
-      background-color: var(--middle-section-scroll-thumb);
-      border-radius: 10px;
-      border: 1px solid transparent;
-      background-clip: content-box;
-      transition: background-color 0.2s ease-in-out;
-    }
-    .middle-section-scroll::-webkit-scrollbar-thumb:active {
-      background-color: var(--accent-foreground);
-      @supports (color: color-mix(in lab, red, red)) {
-        background-color: color-mix(in oklch, var(--accent-foreground) 20%, transparent);
-      }
-    }
-    .scrollbar-thin::-webkit-scrollbar {
-      height: 4px;
-      width: 4px;
-    }
-    .scrollbar-thin::-webkit-scrollbar-track {
-      background: transparent;
-    }
-    .scrollbar-thin::-webkit-scrollbar-thumb {
-      background-color: var(--border);
-      border-radius: 2px;
-    }
-    .scrollbar-thin::-webkit-scrollbar-thumb:hover {
-      background-color: var(--accent);
-    }
-    .scrollbar-none {
-      scrollbar-width: none;
-      -ms-overflow-style: none;
-    }
-    .scrollbar-none::-webkit-scrollbar {
-      display: none;
-    }
     .svg-bg {
       fill: var(--background);
     }

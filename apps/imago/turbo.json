@@ -3,7 +3,13 @@
   "extends": ["//"],
   "tasks": {
     "build": {
-      "env": ["IMAGO_API_PROXY_ORIGIN"]
+      "env": ["IMAGO_API_PROXY_ORIGIN"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        ".env*",
+        "$TURBO_ROOT$/apps/web/src/app/globals.css",
+        "$TURBO_ROOT$/apps/web/src/styles/scrollbars.css"
+      ]
     }
   }
 }

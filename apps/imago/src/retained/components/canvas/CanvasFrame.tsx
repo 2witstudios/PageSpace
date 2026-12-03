@@ -102,8 +102,9 @@ export function CanvasFrame({ pageId, previewKey, title, onEscape }: CanvasFrame
   // reflected. The route already sends `Cache-Control: no-store, private`, so
   // this only guards against the browser reusing the current document.
   const src = useMemo(() => {
-    const base = `/api/canvas/${encodeURIComponent(pageId)}/preview`;
-    return previewKey === undefined ? base : `${base}?v=${encodeURIComponent(String(previewKey))}`;
+    const params = new URLSearchParams({ surface: 'imago' });
+    if (previewKey !== undefined) params.set('v', String(previewKey));
+    return `/api/canvas/${encodeURIComponent(pageId)}/preview?${params}`;
   }, [pageId, previewKey]);
 
   // Send the current theme to the canvas iframe whenever it changes or the

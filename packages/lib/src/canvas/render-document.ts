@@ -21,6 +21,8 @@ import { escapeHtml } from '../utils/html';
 export interface RenderCanvasDocumentInput {
   html: string;
   title?: string;
+  /** Trusted app CSS for the in-app preview. Author CSS follows this style. */
+  previewStyles?: string;
   /**
    * Default `target` for the document's links, injected as `<base target>`.
    *
@@ -590,7 +592,7 @@ export function renderCanvasDocument(input: RenderCanvasDocumentInput): string {
     seoTags +
     ogTags +
     `<meta http-equiv="Content-Security-Policy" content="${csp}">` +
-    `<style>${BASELINE_RESET}${css}</style>` +
+    `<style>${BASELINE_RESET}${input.previewStyles ?? ''}${css}</style>` +
     (injectThemeBridge ? (nonce ? stampScriptNonce(THEME_BRIDGE_SCRIPT, nonce) : THEME_BRIDGE_SCRIPT) : '') +
     (navigationBridge ? (nonce ? stampScriptNonce(NAVIGATION_BRIDGE_SCRIPT, nonce) : NAVIGATION_BRIDGE_SCRIPT) : '') +
     (escapeBridge ? (nonce ? stampScriptNonce(ESCAPE_BRIDGE_SCRIPT, nonce) : ESCAPE_BRIDGE_SCRIPT) : '') +
