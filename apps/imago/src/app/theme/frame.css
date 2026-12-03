@@ -305,6 +305,12 @@
   );
 }
 
+/* The installed Electron shell marks the rail as draggable and exempts links
+   and buttons. Native disclosure controls need their own exemption. */
+[data-desktop-frame] [data-slot='rail'] summary {
+  -webkit-app-region: no-drag;
+}
+
 /* A <details> summary used as a control: no disclosure triangle in any
    engine (WebKit draws its own marker). */
 @utility summary-plain {
