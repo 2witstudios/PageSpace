@@ -475,7 +475,7 @@ test.describe('signed in', () => {
   test('Tasks, chat and retained scrollers share styling and respect forced colors', async ({ page }) => {
     test.setTimeout(120_000);
     const list = await factories.createPage(homeDriveId, { type: 'TASK_LIST', title: 'Task scrollbar', content: '' });
-    const tasks = await Promise.all(Array.from({ length: 24 }, (_, index) =>
+    const tasks = await Promise.all(Array.from({ length: 40 }, (_, index) =>
       factories.createPage(homeDriveId, {
         type: 'TASK_LIST', parentId: list.id, title: `Scrollbar task ${index + 1}`, position: index,
       }),
@@ -483,15 +483,18 @@ test.describe('signed in', () => {
     const { userId } = getSeedState();
     await db.insert(taskItems).values(tasks.map(({ id }) => ({ pageId: id, userId })));
     const documentPage = await factories.createPage(homeDriveId, { title: 'Editor scrollbar', content: '<p>Document content</p>' });
-    await page.setViewportSize({ width: 1440, height: 700 });
+    await page.setViewportSize({ width: 1440, height: 520 });
     await page.goto(imagoPath(homeDriveId, `tasks/${list.id}`));
     await hydrated(page);
     const object = pageColumn(page);
-    const body = object.locator('.overflow-y-auto').first();
-    const controls = object.getByRole('toolbar', { name: 'List controls' }).locator('.overflow-x-auto');
+    const toolbar = object.getByRole('toolbar', { name: 'List controls' });
+    const body = object.getByRole('list', { name: 'Task scrollbar tasks' })
+      .locator('xpath=ancestor::*[contains(concat(" ", normalize-space(@class), " "), " overflow-y-auto ")][1]');
+    const controls = toolbar.locator('.overflow-x-auto');
     await expect(controls).toHaveCSS('overflow-x', 'auto', { timeout: 15_000 });
     await expect(body).toHaveCSS('overflow-y', 'auto');
-    await expect(body.getByText('Scrollbar task 24', { exact: true })).toBeAttached();
+    await expect(body.getByText('Scrollbar task 40', { exact: true })).toBeAttached();
+    await expect.poll(() => body.evaluate((element) => element.scrollHeight - element.clientHeight)).toBeGreaterThan(50);
     expect(await body.evaluate((element) => {
       element.scrollTop = 50;
       return element.scrollTop;
@@ -543,6 +546,7 @@ test.describe('signed in', () => {
     await page.setViewportSize({ width: 320, height: 844 });
     await expect(shell(page)).toHaveAttribute('data-tier', 'phone');
     await expect(body).toHaveCSS('overflow-y', 'auto');
+    await expect.poll(() => controls.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeGreaterThan(20);
     expect(await controls.evaluate((element) => {
       element.scrollLeft = 20;
       return element.scrollLeft;
