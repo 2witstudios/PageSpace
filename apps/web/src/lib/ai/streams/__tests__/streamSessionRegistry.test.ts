@@ -777,7 +777,7 @@ it('only the admission receiver gets live parts, even when socket bootstrap join
     output: { presentation: 'tab', pageId: 'cross-drive' },
   }];
   deliver(action, 1);
-  const presentation = { update: vi.fn(), recover: vi.fn().mockResolvedValue(true) };
+  const presentation = { update: vi.fn(), recover: vi.fn().mockResolvedValue('settled') };
   openStreamSession(descriptor({ presentation }));
   expect(presentation.update).toHaveBeenCalledTimes(1);
   expect(presentation.update).toHaveBeenCalledWith(action);
@@ -796,7 +796,7 @@ it('keeps the send receiver through bare EOF and recovers after a partial poll r
     onParts(partial, 1);
     return Promise.resolve({ aborted: false, incomplete: true });
   });
-  const presentation = { update: vi.fn(), recover: vi.fn().mockResolvedValue(true) };
+  const presentation = { update: vi.fn(), recover: vi.fn().mockResolvedValue('settled') };
   openStreamSession(descriptor({ presentation }));
   await settle();
   expect(presentation.update).toHaveBeenCalledWith(partial);
@@ -812,7 +812,7 @@ it('keeps the send receiver through bare EOF and recovers after a partial poll r
 });
 
 it('reconciles a missing admitted reply through polling after reconnect', async () => {
-  const presentation = { update: vi.fn(), recover: vi.fn().mockResolvedValue(true) };
+  const presentation = { update: vi.fn(), recover: vi.fn().mockResolvedValue('settled') };
   openStreamSession(descriptor({ presentation }));
   const deliver = consumeStreamJoin.mock.calls[0][2] as (parts: unknown[], seq: number) => void;
   deliver([{ type: 'text', text: 'Partial reply' }], 1);

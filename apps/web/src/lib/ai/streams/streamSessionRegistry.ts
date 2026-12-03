@@ -94,7 +94,7 @@ type UIMessagePart = UIMessage['parts'][number];
 
 type PresentationDelivery = {
   update: (parts: UIMessagePart[]) => void;
-  recover: (signal?: AbortSignal) => Promise<boolean>;
+  recover: (signal?: AbortSignal) => Promise<'settled' | 'inaccessible' | 'pending'>;
 };
 
 /**
@@ -364,7 +364,10 @@ const fallBackToDatabase = (
     {
       // Active-stream rows and saved replies can settle at different times.
       // The registry expiry sweep bounds this wait if the reply never settles.
-      confirmMissing: async () => !session.presentation || session.presentation.recover(pollController.signal),
+      confirmMissing: async () => {
+        const reply = await session.presentation?.recover(pollController.signal);
+        return reply !== 'pending';
+      },
       onDenied: () => {
         if (!session.presentation) return false;
         endSession(messageId, { conversationId, channelId, joinFailed: true }, false);

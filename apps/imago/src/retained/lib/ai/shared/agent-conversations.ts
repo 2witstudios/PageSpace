@@ -82,7 +82,10 @@ export async function fetchAgentConversationMessages(
 
   const response = await fetchWithAuth(url);
   if (!response.ok) {
-    throw new Error(`Failed to load messages for agent ${agentId}, conversation ${conversationId}`);
+    throw Object.assign(
+      new Error(`Failed to load messages for agent ${agentId}, conversation ${conversationId}`),
+      { status: response.status },
+    );
   }
   const data = (await response.json()) as AgentMessagesResponse | UIMessage[];
 

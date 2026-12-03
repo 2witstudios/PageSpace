@@ -27,16 +27,16 @@ const action = {
   output: { presentation: 'tab', pageId: 'page' },
 };
 
-function startSend() {
+function startSend(agentId: string | null = null) {
   const stream = {
     messageId: 'reply',
     conversationId: 'conversation',
-    channelId: 'global',
+    channelId: agentId ?? 'global',
     isOwn: true,
     startedAt: new Date().toISOString(),
     triggeredBy: { userId: 'viewer', displayName: 'Viewer' },
   };
-  openStreamSession({ ...stream, presentation: createPresentationDelivery({ ...stream, agentId: null }) });
+  openStreamSession({ ...stream, presentation: createPresentationDelivery({ ...stream, agentId }) });
   return stream;
 }
 
@@ -52,6 +52,7 @@ beforeEach(() => {
   fetchWithAuth.mockImplementation(async (path: string) => {
     if (path.startsWith('/api/ai/chat/active-streams?')) return activeStreams();
     if (path.startsWith('/api/ai/global/conversation/messages?')) return readReply();
+    if (path.startsWith('/api/ai/page-agents/agent/conversations/conversation/messages?')) return readReply();
     if (path === '/api/pages/page/preview') return Response.json({ id: 'page', driveId: 'destination' });
     throw new Error(`Unexpected request ${path}`);
   });
@@ -115,3 +116,20 @@ it('does not poll or recover presentation after direct join authorization is den
   expect(readReply).not.toHaveBeenCalled();
   expect(opened).not.toHaveBeenCalled();
 });
+
+it.each([['agent', 403], [null, 404]] as const)(
+  'ends when the saved reply is inaccessible for agent %s, even when the active poll allows the channel',
+  async (agentId, status) => {
+    const ended = vi.fn();
+    onStreamSessionEnd(ended);
+    readReply.mockImplementation(() => new Response(null, { status }));
+    const stream = startSend(agentId);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ended).toHaveBeenCalledOnce();
+    completeStreamSession(stream);
+    await vi.advanceTimersByTimeAsync(3 * STREAM_JOIN_POLL_INTERVAL_MS);
+    expect(activeStreams).toHaveBeenCalledOnce();
+    expect(readReply).toHaveBeenCalledOnce();
+    expect(opened).not.toHaveBeenCalled();
+  },
+);

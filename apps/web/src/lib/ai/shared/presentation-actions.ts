@@ -19,11 +19,12 @@ export function createPresentationDelivery(input: {
   });
   return {
     update,
-    recover: async (signal?: AbortSignal): Promise<boolean> => {
+    recover: async (signal?: AbortSignal): Promise<'settled' | 'inaccessible' | 'pending'> => {
       const parts = await recoverCompletedReplyParts(input.agentId, input.conversationId, input.messageId);
-      if (!parts || signal?.aborted) return false;
+      if (signal?.aborted || parts === null) return 'pending';
+      if (parts === 'inaccessible') return parts;
       update(parts);
-      return true;
+      return 'settled';
     },
   };
 }
