@@ -49,6 +49,22 @@ describe('AccountOverviewView', () => {
     });
   });
 
+  test('shows account preference navigation while the account and balances load', () => {
+    const container = view({ account: null, glance: [] });
+    assert({
+      given: 'no profile or account figures yet',
+      should: 'show the Account heading and Personalization link without a provider inventory',
+      actual: {
+        heading: container.querySelector('h1')?.textContent,
+        lede: container.querySelector('header p'),
+        glance: container.querySelector('section[aria-label="At a glance"]'),
+        personalization: container.querySelector('a[href="/account/personalization"]')?.textContent?.includes('Personalization'),
+        legacyProviders: container.querySelector('a[href="/account/ai"]'),
+      },
+      expected: { heading: 'Account', lede: null, glance: null, personalization: true, legacyProviders: null },
+    });
+  });
+
   test('At a glance shows the figures it was given, as links', () => {
     const container = view();
     assert({

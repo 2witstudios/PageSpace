@@ -3,7 +3,7 @@ import { act, isValidElement, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ImagoSWRProvider } from '@/api/swr-provider';
 import { click, mount, unmountAll } from '@/ui/test-support/dom';
-import { fakeWeb } from '@/ui/test-support/fake-web';
+import { fakeWeb, type FakeRoute } from '@/ui/test-support/fake-web';
 import { createInitialState } from '@/ui/store/state';
 import { setUiState, getUiState } from '@/ui/store/store';
 import { dispatch, transactions } from '@/ui/store/transactions';
@@ -29,12 +29,13 @@ const { ChatPane } = await import('./chat-pane');
 beforeEach(() => { useSpendContextStore.setState({ entries: [], active: null }); setUiState(createInitialState()); host.props = null; useRetainedChatSelection.getState().select(null); });
 afterEach(unmountAll);
 const settle = async () => { await act(async () => { await new Promise(resolve => setTimeout(resolve, 30)); }); };
-function show(path = '/d1', conversations = [agentConversation('c1')]) {
+function show(path = '/d1', conversations = [agentConversation('c1')], overrides: Record<string, FakeRoute> = {}) {
   const web = fakeWeb({
     [`GET ${chatPaths.builtinAgents}`]: () => Response.json(pointers()),
     [`GET ${chatPaths.conversations('p-imago', 0)}`]: () => Response.json(conversationsPage(conversations)),
     [`GET ${chatPaths.driveAgents('d1')}`]: () => Response.json(driveAgentsBody([])),
     'GET /api/pages/p1/breadcrumbs': () => Response.json([{ id: 'p1', title: 'Brief' }]),
+    ...overrides,
   });
   const container = mount(<ImagoSWRProvider client={web.client}><ChatPane stage={stageFor(path)} driveName="Alpha" homeDriveId="d1" /></ImagoSWRProvider>);
   return { container, web };
@@ -172,4 +173,56 @@ it('the header names the active conversation source rather than the open route d
   const chip = container.querySelector('aside > header [data-testid="spend-source-chip"]');
   expect(chip).not.toBeNull();
   expect(sourceRead).toHaveBeenCalledWith('c-other', { driveId: 'd-other', isGlobal: false });
+});
+
+describe('model choice in the agent picker', () => {
+  it.each([403, 404])('restores the Imago model picker when access to a selected agent is refused (%s)', async (status) => {
+    dispatch(transactions.selectAgent, { id: 'private-agent', title: 'Private Agent' });
+    const { container } = show('/d1', [], {
+      [`GET ${chatPaths.conversations('private-agent', 0)}`]: () => Response.json({ error: 'Unavailable' }, { status }),
+    });
+    await settle();
+
+    expect(host.props?.agentId).toBe('p-imago');
+    expect(container.textContent).toContain('You no longer have access to Private Agent, so Imago is answering.');
+    expect(container.querySelector('[data-model-selector]')).not.toBeNull();
+  });
+
+  it('keeps a selected agent on a transient error and hides the account model picker', async () => {
+    dispatch(transactions.selectAgent, { id: 'existing-agent', title: 'Existing Agent' });
+    const { container } = show('/d1', [], {
+      [`GET ${chatPaths.conversations('existing-agent', 0)}`]: () => Response.json({ error: 'Try again' }, { status: 500 }),
+    });
+    await settle();
+
+    expect(host.props?.agentId).toBe('existing-agent');
+    expect(container.textContent).toContain('This chat could not load. Try again in a moment.');
+    expect(container.querySelector('[data-model-selector]')).toBeNull();
+  });
+
+  it('shows the side-chat invitation until the agent picker returns to Imago', async () => {
+    dispatch(transactions.selectAgent, { id: 'new-agent', title: 'New Agent' });
+    const { container } = show('/d1/files/p1', [], {
+      [`GET ${chatPaths.conversations('new-agent', 0)}`]: () => Response.json(conversationsPage([])),
+    });
+    await settle();
+
+    const invitation = mount(<>{host.props?.aboveComposer}</>);
+    expect(invitation.textContent).toContain('Side chat with New Agent');
+    expect(container.querySelector('[data-model-selector]')).toBeNull();
+    await act(async () => { radio(container, 'Imago').click(); });
+    await settle();
+    expect(container.querySelector('[data-model-selector]')).not.toBeNull();
+  });
+
+  it('keeps the Imago model picker hidden while a retained agent name is loading', async () => {
+    useRetainedChatSelection.getState().select({
+      sessionId: 'session', conversationId: 'thread', agentId: 'pending-agent', driveId: 'd1', isReadOnly: false,
+    });
+    const { container } = show();
+    await settle();
+
+    expect(summary(container)).toBe('Choose agent: Opening agent…');
+    expect(container.querySelector('[data-model-selector]')).toBeNull();
+  });
 });
