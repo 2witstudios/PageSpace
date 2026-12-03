@@ -136,8 +136,10 @@ const SPEC = path.join(repoRoot(), 'docs/2.0-architecture/agent-sessions.md');
  * 153 + 2 → 155 (merge of the two above): the chat turn contract measured 153 on its own and
  * SLP-2 added its two shared-module lines, so the merged turns measure 155.
  * 155 → 156 (presentation tools): the one addition imports the shared host resolver.
+ * 156 → 157 (IMG-SET): both turns now import the same model resolver. The page turn reuses its
+ * resolved pair for image capability and spend checks on the built-in assistant.
  */
-const RECORDED_IDENTICAL_LINES = 156;
+const RECORDED_IDENTICAL_LINES = 157;
 
 /** Substantive lines: no blanks, no comments, trimmed. */
 const substantiveLines = (file: string): string[] =>
