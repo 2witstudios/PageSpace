@@ -41,6 +41,7 @@ import { eq } from '@pagespace/db/operators';
 import { pages } from '@pagespace/db/schema/core';
 import {
   getAppAccessLevel,
+  getAppBatchPagePermissions,
   getAppDriveAccessLevel,
   getAppDriveMembership,
   getAppAccessiblePagesInDrive,
@@ -348,7 +349,10 @@ export async function getPrincipalDriveMembership(
  * CURRENT member of it (hasAppDriveMembership / hasScopedDriveMembership), whatever role the row holds, so every
  * reader of this universe (calendar, tasks, search, key introspection) inherits the owner bound.
  */
-export async function getPrincipalDriveIds(auth: AuthResult): Promise<string[]> {
+export async function getPrincipalDriveIds(
+  auth: AuthResult,
+  options?: { includeUnlisted?: boolean },
+): Promise<string[]> {
   auth = resolveDispatchedPrincipal(auth);
   if (isManageKeysOnly(auth)) return [];
   const actor = actorFromAuth(auth);
@@ -360,7 +364,7 @@ export async function getPrincipalDriveIds(auth: AuthResult): Promise<string[]> 
     const { driveScopes } = auth;
     return keepDrives(auth.allowedDriveIds, (driveId) => hasScopedDriveMembership(driveScopes, actor, driveId));
   }
-  return getDriveIdsForUser(actor);
+  return getDriveIdsForUser(actor, options);
 }
 
 async function keepDrives(driveIds: readonly string[], isMember: (driveId: string) => Promise<boolean>): Promise<string[]> {
@@ -414,14 +418,23 @@ export async function getPrincipalBatchPagePermissions(
   }
   if (pageIds.length === 0) return results;
 
-  // Resolve per-drive: enumerate the token's accessible pages in each scoped
-  // drive once, then pick out the requested ids. Pages outside the token's
-  // drives stay denied.
+  const actor = actorFromAuth(auth);
+  if (isScopedMCPAuth(auth)) {
+    const scopedPermissions = await getAppBatchPagePermissions(actor, auth.tokenId, auth.allowedDriveIds, pageIds);
+    for (const [pageId, permissions] of scopedPermissions) {
+      results.set(pageId, permissions);
+    }
+    return results;
+  }
+
+  // OAuth scopes are already resolved on the principal. Pages outside the
+  // listed drives retain the default deny.
   const requested = new Set(pageIds);
-  for (const driveId of auth.allowedDriveIds) {
-    const accessible = isScopedMCPAuth(auth)
-      ? await getAppAccessiblePagesInDrive(actorFromAuth(auth), auth.tokenId, driveId)
-      : await getScopedAccessiblePagesInDrive((auth as OAuthAuthResult).driveScopes, actorFromAuth(auth), driveId);
+  const { allowedDriveIds, driveScopes } = auth;
+  const pagesByDrive = await Promise.all(
+    allowedDriveIds.map((driveId) => getScopedAccessiblePagesInDrive(driveScopes, actor, driveId)),
+  );
+  for (const accessible of pagesByDrive) {
     for (const page of accessible) {
       if (requested.has(page.id)) {
         results.set(page.id, { ...page.permissions });

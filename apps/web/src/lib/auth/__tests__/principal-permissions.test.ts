@@ -20,6 +20,7 @@ vi.mock('@pagespace/lib/permissions/membership-queries', () => ({
 }));
 vi.mock('@pagespace/lib/permissions/app-permissions', () => ({
   getAppAccessLevel: vi.fn(),
+  getAppBatchPagePermissions: vi.fn(),
   getAppDriveMembership: vi.fn(),
   getAppDriveAccessLevel: vi.fn(),
   getAppAccessiblePagesInDrive: vi.fn(),
@@ -81,6 +82,7 @@ import {
 import { getMemberCustomRoleId } from '@pagespace/lib/permissions/membership-queries';
 import {
   getAppAccessLevel,
+  getAppBatchPagePermissions,
   getAppDriveAccessLevel,
   getAppDriveMembership,
   getScopedDriveAccessLevel,
@@ -289,7 +291,11 @@ describe('dispatch matrix — drive-level checks', () => {
     expect(getDriveIdsForUser).not.toHaveBeenCalled();
 
     expect(await getPrincipalDriveIds(unscopedMcpAuth)).toEqual(['other-drive']);
-    expect(getDriveIdsForUser).toHaveBeenCalledWith(expect.objectContaining({ userId: USER_ID }));
+    expect(getDriveIdsForUser).toHaveBeenCalledWith(expect.objectContaining({ userId: USER_ID }), undefined);
+    await getPrincipalDriveIds(sessionAuth, { includeUnlisted: true });
+    expect(getDriveIdsForUser).toHaveBeenLastCalledWith(
+      expect.objectContaining({ userId: USER_ID }), { includeUnlisted: true },
+    );
   });
 
   it('getPrincipalAccessiblePagesInDrive: dispatches per principal', async () => {
@@ -362,12 +368,14 @@ describe('getPrincipalBatchPagePermissions', () => {
     expect(getBatchPagePermissions).toHaveBeenCalledWith(expect.objectContaining({ userId: USER_ID }), [PAGE_ID]);
   });
 
-  it('scoped token → resolves from the token-accessible page sets, denying everything else', async () => {
-    vi.mocked(getAppAccessiblePagesInDrive).mockResolvedValue([
-      { id: PAGE_ID, title: 'A', type: 'DOCUMENT', parentId: null, position: 0, isTrashed: false, permissions: VIEW_ONLY },
-    ]);
+  it('scoped MCP batches against the authenticated scope and denies omitted pages', async () => {
+    const pageIds = [PAGE_ID, 'page_outside'];
+    vi.mocked(getAppBatchPagePermissions).mockResolvedValue(new Map([[PAGE_ID, VIEW_ONLY]]));
 
-    const result = await getPrincipalBatchPagePermissions(scopedMcpAuth, [PAGE_ID, 'page_outside']);
+    const result = await getPrincipalBatchPagePermissions(scopedMcpAuth, pageIds);
+    expect(getAppBatchPagePermissions).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: USER_ID }), TOKEN_ID, [DRIVE_ID], pageIds,
+    );
     expect(result.get(PAGE_ID)).toEqual(VIEW_ONLY);
     expect(result.get('page_outside')).toEqual({ canView: false, canEdit: false, canShare: false, canDelete: false });
     expect(getBatchPagePermissions).not.toHaveBeenCalled();
@@ -376,7 +384,7 @@ describe('getPrincipalBatchPagePermissions', () => {
   it('scoped token with empty input returns an empty map without queries', async () => {
     const result = await getPrincipalBatchPagePermissions(scopedMcpAuth, []);
     expect(result.size).toBe(0);
-    expect(getAppAccessiblePagesInDrive).not.toHaveBeenCalled();
+    expect(getAppBatchPagePermissions).not.toHaveBeenCalled();
   });
 
   it('drive-scoped OAuth token → resolves via getScopedAccessiblePagesInDrive, denying everything else', async () => {
@@ -496,7 +504,7 @@ describe('manage-keys-only credential — deny-first short-circuit', () => {
     const result = await getPrincipalBatchPagePermissions(auth, [PAGE_ID]);
     expect(result.get(PAGE_ID)).toEqual({ canView: false, canEdit: false, canShare: false, canDelete: false });
     expect(getBatchPagePermissions).not.toHaveBeenCalled();
-    expect(getAppAccessiblePagesInDrive).not.toHaveBeenCalled();
+    expect(getAppBatchPagePermissions).not.toHaveBeenCalled();
     expect(getScopedAccessiblePagesInDrive).not.toHaveBeenCalled();
   });
 });
@@ -723,6 +731,7 @@ describe('SEC-2 (partial) SEC-3 (partial) principal policy enforcement', () => {
     // The lib access functions apply the org sign-in policy themselves: a refused credential reads as no access.
     vi.mocked(getUserAccessLevel).mockResolvedValue(null);
     vi.mocked(getAppAccessLevel).mockResolvedValue(null);
+    vi.mocked(getAppBatchPagePermissions).mockResolvedValue(new Map());
     vi.mocked(getScopedAccessLevel).mockResolvedValue(null);
     vi.mocked(getAppDriveAccessLevel).mockResolvedValue(null);
     vi.mocked(getScopedDriveAccessLevel).mockResolvedValue(null);

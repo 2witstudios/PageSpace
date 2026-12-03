@@ -50,9 +50,8 @@ interface PageAgentsResult {
     driveName: string;
     agentCount: number;
     agents: { id: string; title: string | null; driveId: string; sandboxEnabled?: boolean }[];
-    /** The deployment's `LOCAL_ENVS_ENABLED`, ridden per drive the way `sandboxEligible` is. Absent = off. */
-    localEnvsEnabled?: boolean;
   }[];
+  localEnvsEnabled?: boolean;
   isLoading: boolean;
   isError: boolean;
   mutate: () => void;
@@ -237,6 +236,7 @@ const respondWithSessions = (
   envsFail: () => boolean = () => false,
 ) => {
   mockFetchWithAuth.mockImplementation(async (url: string, init?: { method?: string }) => {
+    if (url === '/api/user/builtin-agents') return Response.json({ agents: [] });
     // The owner-only activity read: answered from `activityRows` so a stray request would render, and matched BEFORE the listing so it is never mistaken for one.
     if (typeof url === 'string' && url.endsWith('/activity')) {
       return { ok: true, status: 200, json: async () => ({ activity: activityRows }) };
@@ -2870,7 +2870,7 @@ describe('AgentsSidebar', () => {
     const enableLocalEnvs = () =>
       mockUsePageAgents.mockImplementation((driveId?: string, options?: { enabled?: boolean }) => {
         const base = defaultPageAgents(driveId, options);
-        return { ...base, agentsByDrive: base.agentsByDrive.map((entry) => ({ ...entry, localEnvsEnabled: true })) };
+        return { ...base, localEnvsEnabled: true };
       });
     const openCreateStep = async (user: ReturnType<typeof userEvent.setup>) => {
       await user.click(await screen.findByLabelText('New session'));
@@ -2884,7 +2884,7 @@ describe('AgentsSidebar', () => {
       mockUsePageAgents.mockImplementation((driveId?: string, options?: { enabled?: boolean }) => {
         const base = defaultPageAgents(driveId, options);
         return { ...base, agentsByDrive: base.agentsByDrive.map((group) => ({
-          ...group, localEnvsEnabled: true, agents: [
+          ...group, agents: [
             { id: 'agent-1', title: 'Researcher', driveId: group.driveId, sandboxEnabled: true },
             { id: 'ordinary-off', title: 'Notetaker', driveId: group.driveId, sandboxEnabled: false },
             { id: 'imago-page', title: 'Imago', driveId: group.driveId, sandboxEnabled: false },
@@ -2930,9 +2930,8 @@ describe('AgentsSidebar', () => {
       expect(screen.queryByLabelText('Machine label')).toBeNull();
     });
 
-    test('until the agents listing answers, "New environment" is not offered — so the create form can never open as a bare name and then grow the substrate choice', async () => {
+    test('given a cold agent directory, should reveal the session and environment actions together', async () => {
       const user = userEvent.setup();
-      // The listing has not answered yet: no drive entry carries the flag.
       mockUsePageAgents.mockImplementation((driveId?: string, options?: { enabled?: boolean }) => ({
         ...defaultPageAgents(driveId, options),
         agentsByDrive: [],
@@ -2942,29 +2941,32 @@ describe('AgentsSidebar', () => {
       const { rerender } = renderSidebar();
 
       await user.click(await screen.findByLabelText('New session'));
-      expect(await screen.findByText('Global Assistant')).toBeDefined();
+      expect(await screen.findByRole('status', { name: 'Loading session options' })).toBeDefined();
+      expect(screen.queryByText('Global Assistant')).toBeNull();
+      expect(screen.queryByText('Shell', { exact: true })).toBeNull();
       expect(screen.queryByText('New environment')).toBeNull();
 
-      // It answers, with local envs on: the entry appears, and the form it opens
-      // has its final shape on the very first render.
       enableLocalEnvs();
       rerender(
         <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
           <AgentsSidebar />
         </SWRConfig>,
       );
-      await user.click(await screen.findByText('New environment'));
+      await screen.findByText('Researcher');
+      expect(screen.getByText('Global Assistant')).toBeDefined();
+      expect(screen.getByText('Shell', { exact: true })).toBeDefined();
+      await user.click(screen.getByText('New environment'));
       expect(screen.getByLabelText('Environment name')).toBeDefined();
       expect((screen.getByLabelText('Cloud sandbox') as HTMLInputElement).checked).toBe(true);
       expect(screen.getByLabelText('This computer')).toBeDefined();
     });
 
-    test('the flag is deployment-wide: a drive the cached listing predates still offers "This computer"', async () => {
+    test('given an empty agent directory, should still offer both configured environment substrates', async () => {
       const user = userEvent.setup();
-      // The listing knows another drive only; drive-1 is newer than it.
       mockUsePageAgents.mockImplementation((driveId?: string, options?: { enabled?: boolean }) => ({
         ...defaultPageAgents(driveId, options),
-        agentsByDrive: [{ driveId: 'drive-other', driveName: 'Other', agentCount: 0, agents: [], localEnvsEnabled: true }],
+        agentsByDrive: [],
+        localEnvsEnabled: true,
       }));
       respondWithSessions([], []);
       renderSidebar();

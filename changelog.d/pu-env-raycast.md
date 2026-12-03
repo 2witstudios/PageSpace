@@ -1,0 +1,1 @@
+- **Faster New menu in the Agents console.** Classic and Imago show the available agents, Shell, and New environment together.

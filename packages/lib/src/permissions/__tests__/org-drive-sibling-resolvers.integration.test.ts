@@ -17,11 +17,12 @@ import { db, pool } from '@pagespace/db/db';
 import { and, eq, gt, inArray, isNull, or } from '@pagespace/db/operators';
 import { mcpTokens } from '@pagespace/db/schema/auth';
 import { pages } from '@pagespace/db/schema/core';
-import { driveAgentMembers, driveRoles, mcpTokenDrives, pagePermissions } from '@pagespace/db/schema/members';
+import { driveAgentMembers, driveMembers, driveRoles, mcpTokenDrives, pagePermissions } from '@pagespace/db/schema/members';
 import { orgMembers } from '@pagespace/db/schema/organizations';
 import type { SessionClaims } from '../../auth/session-service';
 import { resetAuditDbBindingForTests } from '../../audit/audit-db-binding';
 import { resetDefaultSecurityAuditForTests } from '../../audit/security-audit';
+import * as policyReader from '../../organizations/policy-reader';
 import {
   getBatchPagePermissions,
   getDriveIdsForUser,
@@ -36,7 +37,7 @@ import {
   type PermissionLevel,
 } from '../permissions';
 import { getAgentAccessLevel, hasAgentDriveMembership } from '../agent-permissions';
-import { getAppAccessLevel, hasAppDriveMembership, hasScopedDriveMembership } from '../app-permissions';
+import { getAppAccessLevel, getAppBatchPagePermissions, hasAppDriveMembership, hasScopedDriveMembership } from '../app-permissions';
 import { getMemberCustomRoleId } from '../membership-queries';
 import { accessiblePageIds } from '../accessible-page-ids';
 import { EnforcedAuthContext } from '../enforced-context';
@@ -145,7 +146,9 @@ async function hasPageShareIn(userId: string, driveId: string) {
  * Every resolver's answer for one person and one drive, next to the canonical answer. Returns the
  * disagreements as readable lines, so a red matrix names the resolver, the person and the drive.
  */
-async function disagreementsFor(m: Matrix, personName: string, userId: string, drive: { id: string; name: string; ownerId: string }) {
+async function disagreementsFor(
+  m: Matrix, personName: string, userId: string, drive: { id: string; name: string; ownerId: string }, openableDriveIds: ReadonlySet<string>,
+) {
   const out: string[] = [];
   const where = `${personName} on ${drive.name}`;
   const check = (resolver: string, actual: unknown, expected: unknown) => {
@@ -162,7 +165,9 @@ async function disagreementsFor(m: Matrix, personName: string, userId: string, d
 
   check('isUserDriveMember', await isUserDriveMember(credentialActor(userId, null), drive.id), member);
   check('isDriveOwnerOrAdmin', await isDriveOwnerOrAdmin(credentialActor(userId, null), drive.id), admin);
-  check('getUserDriveAccess', await getUserDriveAccess(credentialActor(userId, null), drive.id), member || await hasPageShareIn(userId, drive.id));
+  const canOpenDrive = member || await hasPageShareIn(userId, drive.id);
+  check('getUserDriveAccess', await getUserDriveAccess(credentialActor(userId, null), drive.id), canOpenDrive);
+  check('getDriveIdsForUser (openable)', openableDriveIds.has(drive.id), canOpenDrive);
   const drivePerms = await getUserDrivePermissions(credentialActor(userId, null), drive.id);
   check('getUserDrivePermissions', drivePerms && { hasAccess: drivePerms.hasAccess, isOwner: drivePerms.isOwner, isAdmin: drivePerms.isAdmin, isMember: drivePerms.isMember },
     owner ? { hasAccess: true, isOwner: true, isAdmin: false, isMember: false }
@@ -213,11 +218,13 @@ async function disagreementsFor(m: Matrix, personName: string, userId: string, d
 async function matrixDisagreements(m: Matrix) {
   const out: string[] = [];
   for (const [name, person] of Object.entries(m.people)) {
+    const actor = credentialActor(person.id, null);
+    const openableDriveIds = new Set(await getDriveIdsForUser(actor, { includeUnlisted: true }));
     for (const drive of Object.values(m.drives)) {
-      out.push(...await disagreementsFor(m, name, person.id, drive));
+      out.push(...await disagreementsFor(m, name, person.id, drive, openableDriveIds));
     }
-    const listed = (await listAccessibleDrives(credentialActor(person.id, null), { includeTrash: true })).map((d) => d.id).sort();
-    const ids = (await getDriveIdsForUser(credentialActor(person.id, null))).sort();
+    const listed = (await listAccessibleDrives(actor, { includeTrash: true })).map((d) => d.id).sort();
+    const ids = (await getDriveIdsForUser(actor)).sort();
     if (JSON.stringify(ids) !== JSON.stringify(listed)) {
       out.push(`getDriveIdsForUser: ${name} answered ${JSON.stringify(ids)}, listAccessibleDrives ${JSON.stringify(listed)}`);
     }
@@ -293,6 +300,64 @@ describe('B7b: every human drive resolver answers with one org-aware membership 
     }
     expect(await getDriveIdsForUser(credentialActor(lu.id, null))).not.toContain(m.drives.personal.id);
     expect(await getUserDriveAccess(credentialActor(lu.id, null), m.drives.personal.id)).toBe(false);
+  });
+
+  it('the openable drive batch includes unlisted admin and page-grant access', async () => {
+    const m = await matrixFixture();
+    const driveId = m.drives.finance.id;
+    const sharedAgent = await factories.createPage(driveId, { type: 'AI_CHAT' });
+    await factories.createPagePermission(sharedAgent.id, m.people.tomas.id);
+
+    for (const person of [m.people.priya, m.people.tomas]) {
+      const actor = credentialActor(person.id, null);
+      expect(await getDriveIdsForUser(actor)).not.toContain(driveId);
+      expect(await getUserDriveAccess(actor, driveId)).toBe(true);
+      expect(await getDriveIdsForUser(actor, { includeUnlisted: true })).toContain(driveId);
+      expect((await getBatchPagePermissions(actor, [sharedAgent.id])).get(sharedAgent.id)?.canView).toBe(true);
+    }
+  });
+
+  it('an inheriting MCP key honors an explicit owner deny on a non-private agent', async () => {
+    const m = await matrixFixture();
+    const driveId = m.drives.personal.id;
+    const owner = m.people.tomas;
+    await db.update(driveMembers).set({ acceptedAt: new Date() })
+      .where(and(eq(driveMembers.driveId, driveId), eq(driveMembers.userId, owner.id)));
+    const agent = await factories.createPage(driveId, { type: 'AI_CHAT', isPrivate: false });
+    await factories.createPagePermission(agent.id, owner.id, { canView: false });
+    const tokenId = m.tokens.get(owner.id)!;
+    const actor = await tokenOwnerActor(tokenId);
+
+    expect(await hasAppDriveMembership(actor, tokenId, driveId)).toBe(true);
+    expect((await getAppAccessLevel(actor, tokenId, agent.id))?.canView).toBe(false);
+    const permissions = await getAppBatchPagePermissions(actor, tokenId, [driveId], [agent.id]);
+    expect(permissions.get(agent.id)?.canView).toBe(false);
+  });
+
+  it('denies a scoped key when its agent moves between the policy gate and the grant query', async () => {
+    const m = await matrixFixture();
+    const owner = m.people.marcus;
+    const source = m.drives.personal;
+    const destination = await factories.createDrive(owner.id);
+    const agent = await factories.createPage(source.id, { type: 'AI_CHAT' });
+    const tokenId = m.tokens.get(owner.id)!;
+    const actor = await tokenOwnerActor(tokenId);
+
+    const readPolicies = policyReader.getDriveAuthenticationPolicies;
+    const moveAfterGate = vi.spyOn(policyReader, 'getDriveAuthenticationPolicies')
+      .mockImplementationOnce(async (...args) => {
+        const policies = await readPolicies(...args);
+        await db.update(pages).set({ driveId: destination.id }).where(eq(pages.id, agent.id));
+        return policies;
+      });
+    try {
+      const result = await getAppBatchPagePermissions(actor, tokenId, [source.id], [agent.id]);
+      expect(moveAfterGate).toHaveBeenCalledWith([source.id]);
+      expect(result.get(agent.id)?.canView ?? false).toBe(false);
+    } finally {
+      moveAfterGate.mockRestore();
+    }
+    expect((await getUserAccessLevel(actor, agent.id))?.canView).toBe(true);
   });
 
   it('DRV-5 (partial) an implicit Open member holds the drive default role in every custom-role reader, and an org Admin holds none', async () => {

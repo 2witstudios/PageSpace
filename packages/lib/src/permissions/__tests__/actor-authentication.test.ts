@@ -88,6 +88,17 @@ describe('pages that restate org-derived content (memory pages, D-OW-62)', () =>
     expect([...(await filterResourcesForActor(fresh(), [MEMORY_PAGE, 'page-mine']))]).toEqual([MEMORY_PAGE, 'page-mine']);
   });
 
+  it('keeps both sign-in checks when the permission read is bound to expected page drives', async () => {
+    const orgPage = 'page-moved';
+    const homePage = 'page-home';
+    const unboundPage = 'page-unbound';
+    const scope = new Map([[orgPage, ORG_DRIVE], [homePage, PERSONAL_DRIVE], [MEMORY_PAGE, PERSONAL_DRIVE]]);
+    const pageIds = [orgPage, homePage, MEMORY_PAGE, unboundPage];
+
+    expect([...(await filterResourcesForActor(stale(), pageIds, scope))]).toEqual([homePage]);
+    expect([...(await filterResourcesForActor(fresh(), pageIds, scope))]).toEqual([orgPage, homePage, MEMORY_PAGE]);
+  });
+
   it('SEC-2 (partial) an automation is judged by its scope alone, and ordinary pages read no org policy', async () => {
     const held = automationActor('user-1', 'memory-discovery', HELD_DRIVES);
     expect(await checkActorResourceAuthentication(held, MEMORY_PAGE)).toEqual({ allowed: true });

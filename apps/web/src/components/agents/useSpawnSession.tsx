@@ -81,7 +81,7 @@ export interface SpawnPick {
  * palette (pick a target, then name it) and the POST itself, so none of its
  * callers duplicate the naming/landing/error-toast details.
  *
- * Takes the caller's own `agentsByDrive` (from `usePageAgents`) rather than
+ * Takes the caller's agent directory (from `usePageAgents`) rather than
  * fetching it internally — callers that already have one (the sidebar) don't
  * pay for a second, differently-scoped fetch, and callers that don't (the
  * header) fetch their own and pass it in.
@@ -90,7 +90,10 @@ export interface SpawnPick {
  * sidebar's `onChanged`) — it fires right before landing in the new session,
  * same timing the sidebar's inline version used.
  */
-export function useSpawnSession(agentsByDrive: DriveWithAgents[], onSpawned?: () => void) {
+export function useSpawnSession(
+  { agentsByDrive, isLoading: agentsLoading, localEnvsEnabled = false }: { agentsByDrive: DriveWithAgents[]; isLoading: boolean; localEnvsEnabled?: boolean },
+  onSpawned?: () => void,
+) {
   const selectConversation = useAgentSurfaceStore((state) => state.selectConversation);
   const selectSession = useAgentSurfaceStore((state) => state.selectSession);
 
@@ -296,10 +299,12 @@ export function useSpawnSession(agentsByDrive: DriveWithAgents[], onSpawned?: ()
     mutate: retryPaletteEnvs,
   } = useDriveEnvs(envsDriveId);
 
-  const { user } = useAuth();
+  const { user, isLoading: authLoading } = useAuth();
   const userId = user?.id;
+  // Warm the built-in mapping with the directory so an environment row can
+  // open with its filtered roster ready. Both palette callers share this key.
   const { data: builtinRoster, isLoading: builtinLoading } = useSWR<{ agents: BuiltinAgentPointer[] }>(
-    spawnTarget && userId ? ['/api/user/builtin-agents', userId] as const : null,
+    userId && !authLoading ? ['/api/user/builtin-agents', userId] as const : null,
     async ([url]) => {
       const response = await fetchWithAuth(url);
       if (!response.ok) throw new Error('Could not load built-in agents');
@@ -308,77 +313,33 @@ export function useSpawnSession(agentsByDrive: DriveWithAgents[], onSpawned?: ()
   );
   const imagoPageId = builtinRoster?.agents.find(({ key }) => key === 'imago')?.pageId ?? null;
 
+  const targetDriveAgents = agentsByDrive.find((entry) => entry.driveId === spawnTarget?.driveId);
   const paletteAgents = useMemo(() => {
     if (!spawnTarget) return [];
-    const agents = agentsByDrive.find((entry) => entry.driveId === spawnTarget.driveId)?.agents ?? [];
+    const agents = targetDriveAgents?.agents ?? [];
     if (spawnTarget.envId === null) return agents;
     const presetEnvironment = paletteEnvs.find((env) => env.id === spawnTarget.envId);
     return agents.filter((agent) => agent.id === imagoPageId
       ? canSelectAssistantEnvironment(presetEnvironment, userId)
       : agent.sandboxEnabled === true);
-  }, [agentsByDrive, imagoPageId, paletteEnvs, spawnTarget, userId]);
+  }, [targetDriveAgents, imagoPageId, paletteEnvs, spawnTarget, userId]);
 
-  // Server-resolved per-drive: the drive OWNER's tier, not the requester's —
-  // same rule the in-session PanePicker's `canRunSandbox` follows. Defaults
-  // true while the drive group hasn't resolved yet (rides the same
-  // `usePageAgents` fetch as `paletteAgents`), so the picker doesn't flash
-  // disabled before that data loads.
-  const canRunSandbox = useMemo(
-    () => (spawnTarget ? (agentsByDrive.find((entry) => entry.driveId === spawnTarget.driveId)?.sandboxEligible ?? true) : true),
-    [agentsByDrive, spawnTarget],
-  );
+  const canRunSandbox = targetDriveAgents?.sandboxEligible ?? true;
+  const targetDrive = useDriveStore((state) => state.drives.find((entry) => entry.id === spawnTarget?.driveId));
+  // The directory normally supplies the permission alongside the agent rows.
+  // A newly created drive, or a failed directory request, can use the drive
+  // already in the store. The creation API still checks permission itself.
+  const directoryCanCreate = targetDriveAgents?.canCreateEnvironment;
+  const targetDriveLoading = useDriveStore((state) => state.isLoading) &&
+    !targetDrive && directoryCanCreate === undefined;
+  const canCreateEnv = !targetDrive?.isTrashed && (directoryCanCreate ?? canManageDrive(targetDrive));
+  const canCreateLocalEnv = localEnvsEnabled;
 
-  /**
-   * Whether the requester may create an environment in the targeted drive.
-   *
-   * Resolved HERE rather than passed in, from the same two facts the sidebar's
-   * own environment affordances used before this moved: environment CRUD is
-   * drive OWNER/ADMIN, and a drive on its way to deletion is not offered new
-   * infrastructure inside it. Computing it in the hook is what lets every
-   * caller (the sidebar, the Agents header) get the entry point without
-   * threading a permission through. A drive the store does not hold — the
-   * driveless Assistant target, an orphan group — resolves to `false`, which is
-   * the right answer for both.
-   */
-  const drives = useDriveStore((state) => state.drives);
-  const mayManageEnvs = useMemo(() => {
-    if (!spawnTarget?.driveId) return false;
-    const drive = drives.find((entry) => entry.id === spawnTarget.driveId);
-    if (!drive || drive.isTrashed) return false;
-    return canManageDrive(drive);
-  }, [drives, spawnTarget]);
-
-  /**
-   * The deployment's `LOCAL_ENVS_ENABLED` (server-side; it rides each drive
-   * entry the way `sandboxEligible` does), or `null` while the agents listing
-   * has not answered.
-   *
-   * `null` is NOT read as "off". It used to be, and that is what made the
-   * create form change shape in front of the user: opened before the listing
-   * landed, it rendered as a bare name field, then grew the Cloud / This
-   * computer choice a moment later. The form's shape depends on this answer,
-   * so the form is not offered until the answer exists — see `canCreateEnv`.
-   *
-   * The flag is deployment-wide, so any drive's entry carries it: a drive the
-   * cached listing predates (created a moment ago) still resolves. An entry
-   * that omits it (an older server) is off.
-   */
-  const localEnvsEnabled = useMemo((): boolean | null => {
-    if (agentsByDrive.length === 0) return null;
-    const entry = agentsByDrive.find((drive) => drive.driveId === spawnTarget?.driveId) ?? agentsByDrive[0];
-    return entry.localEnvsEnabled ?? false;
-  }, [agentsByDrive, spawnTarget]);
-
-  /**
-   * Whether to offer creating an environment: the permission, AND the create
-   * form's shape is already known. Until `localEnvsEnabled` resolves, the entry
-   * is simply not in the list yet (the same way agents are not, before that
-   * same listing lands) — never a form that rearranges itself once open.
-   */
-  const canCreateEnv = mayManageEnvs && localEnvsEnabled !== null;
-
-  /** Whether the create step offers "This computer" ([D-3]). Same permission bar as any create — a local env is still an env. */
-  const canCreateLocalEnv = canCreateEnv && localEnvsEnabled === true;
+  // An environment row filters the roster by its substrate and Imago's access.
+  // Wait for those inputs before rendering any of the target commands.
+  const hasPresetEnv = Boolean(spawnTarget?.envId);
+  const targetsLoading = agentsLoading || targetDriveLoading ||
+    (hasPresetEnv && (paletteEnvsLoading || builtinLoading));
 
   const { mutate: globalMutate } = useSWRConfig();
 
@@ -494,6 +455,7 @@ export function useSpawnSession(agentsByDrive: DriveWithAgents[], onSpawned?: ()
       open={spawnTarget !== null || enrollment !== null}
       driveName={spawnTarget?.driveName ?? null}
       agents={paletteAgents}
+      targetsLoading={targetsLoading}
       imagoPageId={imagoPageId}
       userId={userId}
       envs={paletteEnvs}
@@ -556,6 +518,7 @@ function SpawnSessionPalette({
   open,
   driveName,
   agents,
+  targetsLoading,
   imagoPageId,
   userId,
   envs: allEnvs,
@@ -582,6 +545,7 @@ function SpawnSessionPalette({
   open: boolean;
   driveName: string | null;
   agents: DriveWithAgents['agents'];
+  targetsLoading: boolean;
   imagoPageId: string | null;
   userId: string | undefined;
   /**
@@ -623,9 +587,9 @@ function SpawnSessionPalette({
    * naming step.
    */
   canRunSandbox: boolean;
-  /** Whether to offer creating one at all — drive OWNER/ADMIN, on a live drive, once `canCreateLocalEnv` is a settled answer. */
+  /** Whether the requester can create an environment in the live drive. */
   canCreateEnv: boolean;
-  /** Whether the create step may offer "This computer" — `canCreateEnv` AND the deployment flag. Off ⇒ no choice is rendered at all. */
+  /** Whether the create step may offer "This computer". */
   canCreateLocalEnv: boolean;
   /** A just-created LOCAL env's one-time code, shown until dismissed; pre-empts every other step. */
   enrollment: PendingEnrollment | null;
@@ -902,7 +866,11 @@ function SpawnSessionPalette({
             )}
           </CommandList>
         </>
-      ) : step === 'name' ? null /* rendered below, outside this chain — see there */ : (
+      ) : step === 'name' ? null /* rendered below, outside this chain — see there */ : targetsLoading ? (
+        <div className="p-4 text-sm text-muted-foreground" role="status" aria-label="Loading session options">
+          Loading session options…
+        </div>
+      ) : (
         <>
           <CommandInput placeholder="Search agents…" autoFocus />
           <CommandList>
@@ -1024,15 +992,16 @@ function SpawnSessionPalette({
  * rather than unmounting it).
  */
 function NewEnvironmentForm({
-  canCreateLocalEnv,
+  canCreateLocalEnv: localEnvsEnabled,
   onCreate,
   onCancel,
 }: {
-  /** Whether "This computer" is offered. Known before this step can open (see `canCreateEnv`), so the form never changes shape once shown. */
+  /** Whether "This computer" is offered by the deployment. */
   canCreateLocalEnv: boolean;
   onCreate: (input: NewEnvironmentInput) => Promise<void>;
   onCancel: () => void;
 }) {
+  const [canCreateLocalEnv] = useState(localEnvsEnabled);
   const [envName, setEnvName] = useState('');
   // Cloud is the default every time; nothing remembers "local". A local env
   // has ONE name: it is sent as the machine's label too, because to the person

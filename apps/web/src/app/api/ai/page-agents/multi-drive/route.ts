@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { authenticateRequestWithOptions, isAuthError, getAllowedDriveIds, getPrincipalDriveAccess, canPrincipalViewPage } from '@/lib/auth';
+import { authenticateRequestWithOptions, isAuthError, getPrincipalDriveIds, getPrincipalBatchPagePermissions } from '@/lib/auth';
 
 const AUTH_OPTIONS = { allow: ['session', 'mcp'] as const };
 import { db } from '@pagespace/db/db'
@@ -12,6 +12,7 @@ import { isLocalEnvsEnabled } from '@pagespace/lib/services/drive-envs/local-env
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { computeSandboxEligibilityByDrive, membershipRowsOf, resolveEditableDriveIds } from './sandbox-eligibility-by-drive';
+import { canAdministerDrive } from '@pagespace/lib/permissions/drive-relationship';
 import { loadDriveRelationships } from '@pagespace/lib/permissions/drive-relationship-loader';
 import { isOrgActive } from '@pagespace/lib/organizations/status';
 import { actorFromAuth } from '@/lib/auth/request-actor';
@@ -58,20 +59,13 @@ export async function GET(request: Request) {
     const includeTools = searchParams.get('includeTools') !== 'false'; // Default true
     const groupByDrive = searchParams.get('groupByDrive') !== 'false'; // Default true
 
-    // Get all drives
-    const allDrives = await db
-      .select({ id: drives.id, name: drives.name, slug: drives.slug, ownerId: drives.ownerId, orgId: drives.orgId, orgVisibility: drives.orgVisibility })
-      .from(drives)
-      .where(eq(drives.isTrashed, false));
-
-    // Filter drives by access
-    const accessibleDrives = [];
-    for (const drive of allDrives) {
-      const hasAccess = await getPrincipalDriveAccess(auth, drive.id);
-      if (hasAccess) {
-        accessibleDrives.push(drive);
-      }
-    }
+    const driveIds = await getPrincipalDriveIds(auth, { includeUnlisted: true });
+    const accessibleDrives = driveIds.length
+      ? await db
+          .select({ id: drives.id, name: drives.name, slug: drives.slug, ownerId: drives.ownerId, orgId: drives.orgId, orgVisibility: drives.orgVisibility })
+          .from(drives)
+          .where(and(inArray(drives.id, driveIds), eq(drives.isTrashed, false)))
+      : [];
 
     // Batch-fetch each accessible drive's OWNER tier, once for the whole
     // request — a drive's sandbox eligibility is the PAYER's tier (the
@@ -93,7 +87,8 @@ export async function GET(request: Request) {
     // otherwise a view-only custom-role member sees an enabled Shell item
     // that provisioning then rejects with insufficient_role.
     // The org-aware memberships, batched (one rows query plus the shared resolver's org queries).
-    const membershipRows = membershipRowsOf(await loadDriveRelationships(actorFromAuth(auth), accessibleDrives));
+    const relationships = await loadDriveRelationships(actorFromAuth(auth), accessibleDrives);
+    const membershipRows = membershipRowsOf(relationships);
     const customRoleIds = Array.from(
       new Set(membershipRows.filter((row) => row.role !== 'ADMIN' && row.customRoleId).map((row) => row.customRoleId as string)),
     );
@@ -122,12 +117,6 @@ export async function GET(request: Request) {
       lapsedOrgIds,
     );
 
-    // Filter by MCP token scope (if scoped)
-    const allowedDriveIds = getAllowedDriveIds(auth);
-    const scopedDrives = allowedDriveIds.length > 0
-      ? accessibleDrives.filter(d => allowedDriveIds.includes(d.id))
-      : accessibleDrives;
-
     let totalAgentCount = 0;
     const agentsByDrive: {
       driveId: string;
@@ -137,86 +126,95 @@ export async function GET(request: Request) {
       agents: AgentSummary[];
       /** Whether THIS REQUESTER can use the sandbox in this drive (payer tier + actor edit access + kill switch). */
       sandboxEligible: boolean;
-      /** The deployment's `LOCAL_ENVS_ENABLED` — how the create step learns whether to offer "This computer". */
+      canCreateEnvironment?: boolean;
+      /** Kept for clients that read this flag from the agent directory. */
       localEnvsEnabled: boolean;
     }[] = [];
     const localEnvsEnabled = isLocalEnvsEnabled();
     const allAccessibleAgents: AgentSummary[] = [];
 
-    // Get agents from each accessible drive (filtered by MCP scope)
-    for (const drive of scopedDrives) {
-      // Get all AI_CHAT pages in this drive
-      const driveAgents = await db
-        .select({
-          id: pages.id,
-          title: pages.title,
-          parentId: pages.parentId,
-          position: pages.position,
-          systemPrompt: pages.systemPrompt,
-          enabledTools: pages.enabledTools,
-          aiProvider: pages.aiProvider,
-          aiModel: pages.aiModel,
-          content: pages.content,
-          createdAt: pages.createdAt,
-          updatedAt: pages.updatedAt,
-          defaultEnvId: pages.defaultEnvId,
-          sandboxEnabled: pages.sandboxEnabled,
-        })
-        .from(pages)
-        .where(and(
-          eq(pages.driveId, drive.id),
-          eq(pages.type, 'AI_CHAT'),
-          eq(pages.isTrashed, false)
-        ))
-        .orderBy(pages.position);
+    // Fetch the directory and resolve view permissions in batches so opening
+    // the picker does not wait for serial queries across drives and agents.
+    const agents = accessibleDrives.length
+      ? await db
+          .select({
+            id: pages.id,
+            driveId: pages.driveId,
+            title: pages.title,
+            parentId: pages.parentId,
+            position: pages.position,
+            systemPrompt: pages.systemPrompt,
+            enabledTools: pages.enabledTools,
+            aiProvider: pages.aiProvider,
+            aiModel: pages.aiModel,
+            content: pages.content,
+            createdAt: pages.createdAt,
+            updatedAt: pages.updatedAt,
+            defaultEnvId: pages.defaultEnvId,
+            sandboxEnabled: pages.sandboxEnabled,
+          })
+          .from(pages)
+          .where(and(
+            inArray(pages.driveId, accessibleDrives.map((drive) => drive.id)),
+            eq(pages.type, 'AI_CHAT'),
+            eq(pages.isTrashed, false),
+          ))
+          .orderBy(pages.position)
+      : [];
+    const permissions = await getPrincipalBatchPagePermissions(auth, agents.map((agent) => agent.id));
+    const agentsByDriveId = new Map<string, typeof agents>();
+    for (const agent of agents) {
+      if (!permissions.get(agent.id)?.canView) continue;
+      const driveAgents = agentsByDriveId.get(agent.driveId);
+      if (driveAgents) driveAgents.push(agent);
+      else agentsByDriveId.set(agent.driveId, [agent]);
+    }
 
-      // Filter by view permissions and build agent info
+    for (const drive of accessibleDrives) {
       const accessibleAgentsInDrive: AgentSummary[] = [];
-      for (const agent of driveAgents) {
-        const canView = await canPrincipalViewPage(auth, agent.id);
-        if (canView) {
-          // Build agent info object
-          const agentInfo: AgentSummary = {
-            id: agent.id,
-            title: agent.title,
-            parentId: agent.parentId || 'root',
-            position: agent.position,
-            aiProvider: agent.aiProvider || 'default',
-            aiModel: agent.aiModel || 'default',
-            hasWelcomeMessage: !!agent.content,
-            createdAt: agent.createdAt,
-            updatedAt: agent.updatedAt,
-            driveId: drive.id,
-            driveName: drive.name,
-            driveSlug: drive.slug,
-            hasSystemPrompt: !!agent.systemPrompt,
-            defaultEnvId: agent.defaultEnvId,
-            sandboxEnabled: agent.sandboxEnabled,
-          };
+      for (const agent of agentsByDriveId.get(drive.id) ?? []) {
+        // Build agent info object
+        const agentInfo: AgentSummary = {
+          id: agent.id,
+          title: agent.title,
+          parentId: agent.parentId || 'root',
+          position: agent.position,
+          aiProvider: agent.aiProvider || 'default',
+          aiModel: agent.aiModel || 'default',
+          hasWelcomeMessage: !!agent.content,
+          createdAt: agent.createdAt,
+          updatedAt: agent.updatedAt,
+          driveId: drive.id,
+          driveName: drive.name,
+          driveSlug: drive.slug,
+          hasSystemPrompt: !!agent.systemPrompt,
+          defaultEnvId: agent.defaultEnvId,
+          sandboxEnabled: agent.sandboxEnabled,
+        };
 
-          // Add system prompt if requested
-          if (includeSystemPrompt && agent.systemPrompt) {
-            agentInfo.systemPrompt = agent.systemPrompt;
-          } else if (agent.systemPrompt) {
-            agentInfo.systemPromptPreview = agent.systemPrompt.substring(0, 100) +
-              (agent.systemPrompt.length > 100 ? '...' : '');
-          }
-
-          // Add tools information if requested
-          if (includeTools) {
-            agentInfo.enabledTools = Array.isArray(agent.enabledTools) ? agent.enabledTools : [];
-            agentInfo.enabledToolsCount = Array.isArray(agent.enabledTools) ? agent.enabledTools.length : 0;
-          }
-
-          accessibleAgentsInDrive.push(agentInfo);
-          allAccessibleAgents.push(agentInfo);
+        // Add system prompt if requested
+        if (includeSystemPrompt && agent.systemPrompt) {
+          agentInfo.systemPrompt = agent.systemPrompt;
+        } else if (agent.systemPrompt) {
+          agentInfo.systemPromptPreview = agent.systemPrompt.substring(0, 100) +
+            (agent.systemPrompt.length > 100 ? '...' : '');
         }
+
+        // Add tools information if requested
+        if (includeTools) {
+          agentInfo.enabledTools = Array.isArray(agent.enabledTools) ? agent.enabledTools : [];
+          agentInfo.enabledToolsCount = Array.isArray(agent.enabledTools) ? agent.enabledTools.length : 0;
+        }
+
+        accessibleAgentsInDrive.push(agentInfo);
+        allAccessibleAgents.push(agentInfo);
       }
 
       totalAgentCount += accessibleAgentsInDrive.length;
 
       // Add drive entry if groupByDrive is enabled
       if (groupByDrive) {
+        const relationship = relationships.get(drive.id);
         agentsByDrive.push({
           driveId: drive.id,
           driveName: drive.name,
@@ -224,40 +222,44 @@ export async function GET(request: Request) {
           agentCount: accessibleAgentsInDrive.length,
           agents: accessibleAgentsInDrive,
           sandboxEligible: sandboxEligibleByDrive.get(drive.id) ?? false,
+          ...(auth.tokenType === 'session' && {
+            canCreateEnvironment: relationship ? canAdministerDrive(relationship) : false,
+          }),
           localEnvsEnabled,
         });
       }
     }
 
     loggers.api.info('Listed agents across all drives', {
-      driveCount: scopedDrives.length,
+      driveCount: accessibleDrives.length,
       totalAgents: totalAgentCount,
       userId
     });
 
     const baseResult = {
       success: true,
+      localEnvsEnabled,
       totalCount: totalAgentCount,
-      driveCount: scopedDrives.length,
-      summary: `Found ${totalAgentCount} accessible AI agent(s) across ${scopedDrives.length} drive(s)`,
+      driveCount: accessibleDrives.length,
+      summary: `Found ${totalAgentCount} accessible AI agent(s) across ${accessibleDrives.length} drive(s)`,
       stats: {
-        accessibleDrives: scopedDrives.length,
+        accessibleDrives: accessibleDrives.length,
         totalAgents: totalAgentCount,
         withSystemPrompt: allAccessibleAgents.filter(a => a.hasSystemPrompt).length,
         withTools: allAccessibleAgents.filter(a => (a.enabledToolsCount || 0) > 0).length,
-        averageAgentsPerDrive: scopedDrives.length > 0 ? Math.round((totalAgentCount / scopedDrives.length) * 10) / 10 : 0
+        averageAgentsPerDrive: accessibleDrives.length > 0 ? Math.round((totalAgentCount / accessibleDrives.length) * 10) / 10 : 0
       },
       nextSteps: [
         totalAgentCount > 0 ? 'Use read_page to view full agent configurations' : 'No agents found - consider creating some',
         'Use spawn_session (with the agent id as `agent`) to delegate to specific agents',
         'Use list_agents for drive-specific agent listings',
-        `Accessible drives: ${scopedDrives.map(d => d.name).join(', ')}`
+        `Accessible drives: ${accessibleDrives.map(d => d.name).join(', ')}`
       ]
     };
 
     auditRequest(request, { eventType: 'data.read', userId, resourceType: 'page_agent', resourceId: 'list', details: {
       action: 'list_agents_multi_drive',
-      driveCount: scopedDrives.length,
+      driveCount: accessibleDrives.length,
       agentCount: totalAgentCount,
     } });
 

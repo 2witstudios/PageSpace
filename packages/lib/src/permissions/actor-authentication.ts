@@ -28,13 +28,20 @@ export async function filterDrivesForActor(actor: AccessActor, driveIds: readonl
   return new Set(driveIds.filter((id) => decideActorAuthentication({ actor, driveId: id, policy: policies.get(id) ?? null, nowMs }).allowed));
 }
 
-/** The resources (pages, or drives as root resources) of `resourceIds` this actor's credential may open. */
-export async function filterResourcesForActor(actor: AccessActor, resourceIds: readonly string[]): Promise<Set<string>> {
+/** The resources this actor may open. A drive-bound batch checks the drives its grant query will require. */
+export async function filterResourcesForActor(
+  actor: AccessActor,
+  resourceIds: readonly string[],
+  expectedDriveByPage?: ReadonlyMap<string, string>,
+): Promise<Set<string>> {
   if (resourceIds.length === 0) return new Set();
-  if (actor.via === 'automation' && actor.scope.kind === 'held-drives') return new Set(resourceIds);
-  const driveOf = await getResourceDriveIds(resourceIds);
+  if (!expectedDriveByPage && actor.via === 'automation' && actor.scope.kind === 'held-drives') return new Set(resourceIds);
+  const driveOf = expectedDriveByPage ?? await getResourceDriveIds(resourceIds);
   const allowedDrives = await filterDrivesForActor(actor, [...new Set(driveOf.values())]);
-  const inAllowedDrives = resourceIds.filter((id) => allowedDrives.has(driveOf.get(id) ?? id));
+  const inAllowedDrives = resourceIds.filter((id) => {
+    const driveId = driveOf.get(id);
+    return driveId !== undefined && allowedDrives.has(driveId);
+  });
   const withheld = await refusedDerivedPages(actor, inAllowedDrives);
   return new Set(inAllowedDrives.filter((id) => !withheld.has(id)));
 }

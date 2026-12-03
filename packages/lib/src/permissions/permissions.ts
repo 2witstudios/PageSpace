@@ -13,7 +13,7 @@ import {
   resolveEffectiveDriveMemberships,
   type ResolveMembershipsOptions,
 } from './org-drive-membership';
-import { decideListedDriveRole } from './org-drive-resolution';
+import { decideListedDriveRole, resolveEffectiveDriveMembership } from './org-drive-resolution';
 import type { OrgDriveMembership } from './org-access';
 import { driveMembershipRow } from './drive-member-role';
 import { isGuestRole } from './guest-role';
@@ -68,12 +68,12 @@ export async function explainSignInRefusal(actor: AccessActor, resourceId: strin
   return held ? code : null;
 }
 
-/**
- * Get all drive IDs the actor can open
- * Includes owned drives, member drives, and drives with page permissions
- */
-export async function getDriveIdsForUser(actor: AccessActor): Promise<string[]> {
-  const driveIds = await resolveDriveIdsForUser(actor.userId);
+/** The actor's listed drives, or the broader direct-open set if requested. Both respect the org sign-in gate. */
+export async function getDriveIdsForUser(
+  actor: AccessActor,
+  options: { includeUnlisted?: boolean } = {},
+): Promise<string[]> {
+  const driveIds = await resolveDriveIdsForUser(actor.userId, options.includeUnlisted === true);
   const allowed = await filterDrivesForActor(actor, driveIds);
   return driveIds.filter((id) => allowed.has(id));
 }
@@ -167,10 +167,16 @@ export async function getUserDrivePermissions(
 /**
  * Batch page permissions for the actor: an entry for every requested id, all-false where the actor has no
  * access (including pages in an org drive whose sign-in policy the actor's credential fails).
+ * A scoped caller can bind each page to the drive it admitted. Both the sign-in gate and the grants query
+ * use those drive IDs, so a move cannot turn a grant in a different drive into access through the old scope.
  */
-export async function getBatchPagePermissions(actor: AccessActor, pageIds: string[]): Promise<Map<string, PermissionLevel>> {
-  const allowed = await filterResourcesForActor(actor, pageIds);
-  const results = await resolveBatchPagePermissions(actor.userId, pageIds.filter((id) => allowed.has(id)));
+export async function getBatchPagePermissions(
+  actor: AccessActor,
+  pageIds: string[],
+  expectedDriveByPage?: ReadonlyMap<string, string>,
+): Promise<Map<string, PermissionLevel>> {
+  const allowed = await filterResourcesForActor(actor, pageIds, expectedDriveByPage);
+  const results = await resolveBatchPagePermissions(actor.userId, pageIds.filter((id) => allowed.has(id)), expectedDriveByPage);
   for (const pageId of pageIds) {
     if (!allowed.has(pageId)) results.set(pageId, { canView: false, canEdit: false, canShare: false, canDelete: false });
   }
@@ -192,14 +198,14 @@ export async function holdsDriveAccess(userId: string, driveId: string): Promise
 }
 
 /**
- * All drive IDs a user has access to: the same drive set listAccessibleDrives lists (trashed
+ * By default, the same drive set listAccessibleDrives lists (trashed
  * drives included), decided by decideListedDriveRole. Owned drives, valid rows, page
  * shares on personal drives, and the OPEN drives of the user's orgs; a RESTRICTED or PRIVATE org
  * drive only once joined, and never through a page share alone (DRV-6, X-6). Every id is one the
  * user can open, so a cross-drive aggregate over it (mentions, calendar, sessions) still filters
- * per page.
+ * per page. The openable mode also includes unlisted drives that resolveDriveAccess admits.
  */
-async function resolveDriveIdsForUser(userId: string): Promise<string[]> {
+async function resolveDriveIdsForUser(userId: string, includeUnlisted: boolean): Promise<string[]> {
   const driveIdSet = new Set<string>();
 
   const ownedDrives = await db.select({ id: drives.id })
@@ -229,15 +235,19 @@ async function resolveDriveIdsForUser(userId: string): Promise<string[]> {
     ));
 
   const orgRoles = await loadOrgRolesForUser(userId);
-  const openOrgDrives = orgRoles.size > 0
+  const adminOrgIds = includeUnlisted
+    ? [...orgRoles].filter(([, role]) => role === 'OWNER' || role === 'ADMIN').map(([orgId]) => orgId)
+    : [];
+  const openOrgMembership = and(inArray(drives.orgId, [...orgRoles.keys()]), eq(drives.orgVisibility, 'OPEN'));
+  const orgDrives = orgRoles.size > 0
     ? await db.select({ id: drives.id })
       .from(drives)
-      .where(and(inArray(drives.orgId, [...orgRoles.keys()]), eq(drives.orgVisibility, 'OPEN')))
+      .where(adminOrgIds.length > 0 ? or(openOrgMembership, inArray(drives.orgId, adminOrgIds)) : openOrgMembership)
     : [];
 
   const rowByDrive = new Map(memberRows.map((r) => [r.driveId, r]));
   const pageDriveIds = new Set(pageDrives.map((d) => d.driveId).filter((id): id is string => id !== null));
-  const candidateIds = [...new Set([...rowByDrive.keys(), ...pageDriveIds, ...openOrgDrives.map((d) => d.id)])]
+  const candidateIds = [...new Set([...rowByDrive.keys(), ...pageDriveIds, ...orgDrives.map((d) => d.id)])]
     .filter((id) => !driveIdSet.has(id));
 
   for (let i = 0; i < candidateIds.length; i += ID_CHUNK) {
@@ -248,14 +258,23 @@ async function resolveDriveIdsForUser(userId: string): Promise<string[]> {
     for (const id of candidateIds.slice(i, i + ID_CHUNK)) {
       const drive = factsById.get(id);
       if (!drive) continue;
-      const row = rowByDrive.get(id);
-      const listed = decideListedDriveRole({
-        drive: { orgId: drive.orgId, orgVisibility: drive.orgVisibility },
+      const membership = {
+        drive,
         orgRole: drive.orgId ? orgRoles.get(drive.orgId) ?? null : null,
-        row: driveMembershipRow(row),
-        viaPagePermission: pageDriveIds.has(id),
-      });
-      if (listed !== null) driveIdSet.add(id);
+        row: driveMembershipRow(rowByDrive.get(id)),
+      };
+      const viaPagePermission = pageDriveIds.has(id);
+      if (includeUnlisted) {
+        // A custom default and the org floor can change the effective role, but
+        // do not decide whether a membership exists for this reachability check.
+        if (viaPagePermission || resolveEffectiveDriveMembership({
+          ...membership,
+          driveDefaultRole: { role: 'MEMBER', customRoleId: null },
+          openDriveRoleFloor: null,
+        })) driveIdSet.add(id);
+      } else if (decideListedDriveRole({ ...membership, viaPagePermission }) !== null) {
+        driveIdSet.add(id);
+      }
     }
   }
 
@@ -1325,7 +1344,8 @@ async function fetchRolePermissionsById(
  */
 async function resolveBatchPagePermissions(
   userId: string,
-  pageIds: string[]
+  pageIds: string[],
+  expectedDriveByPage?: ReadonlyMap<string, string>,
 ): Promise<Map<string, PermissionLevel>> {
   const results = new Map<string, PermissionLevel>();
 
@@ -1389,7 +1409,7 @@ async function resolveBatchPagePermissions(
           eq(driveRoles.driveId, pages.driveId)
         )
       )
-      .where(inArray(pages.id, pageIds));
+      .where(batchPagePermissionFilter(pageIds, expectedDriveByPage));
 
     // The user's own request (search hits, badges, batch checks): org power used here is audited.
     const effectiveRows = await withEffectiveMembership(
@@ -1413,6 +1433,21 @@ async function resolveBatchPagePermissions(
     });
     return results;
   }
+}
+
+function batchPagePermissionFilter(pageIds: string[], expectedDriveByPage?: ReadonlyMap<string, string>) {
+  if (!expectedDriveByPage) return inArray(pages.id, pageIds);
+
+  const pageIdsByDrive = new Map<string, string[]>();
+  for (const pageId of pageIds) {
+    const driveId = expectedDriveByPage.get(pageId);
+    if (driveId === undefined) continue;
+    const ids = pageIdsByDrive.get(driveId);
+    if (ids) ids.push(pageId);
+    else pageIdsByDrive.set(driveId, [pageId]);
+  }
+  return or(...[...pageIdsByDrive].map(([driveId, ids]) => and(eq(pages.driveId, driveId), inArray(pages.id, ids))))
+    ?? inArray(pages.id, []);
 }
 
 /**
