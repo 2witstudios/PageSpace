@@ -23,6 +23,7 @@ import { and, eq, isNotNull } from '@pagespace/db/operators';
 import { drives, pages } from '@pagespace/db/schema/core';
 import { agentWorkspaces } from '@pagespace/db/schema/agent-workspaces';
 import { driveEnvs } from '@pagespace/db/schema/drive-envs';
+import { organizations, orgMembers } from '@pagespace/db/schema/organizations';
 import { driveEnvLocal } from '@pagespace/db/schema/drive-env-local';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
@@ -205,6 +206,33 @@ describe('auto-created sessions bind to an env (single-sandbox model)', { timeou
     expect((await openWorkspace(request(workspacePath, 'POST', { ...claim, useHomeForSession: true }))).status).toBe(201);
     expect(await findSessionForConversation(toClaim)).toMatchObject({ envId: home.envId });
     expect(await (await readEnvironments(request(environmentSettingsPath))).json()).toMatchObject({ defaultEnvironmentId: managed.id });
+  });
+
+  it('names the sign-in refusal for an org environment the caller can otherwise reach', async () => {
+    if (!dbAvailable) return;
+    vi.stubEnv('CODE_EXECUTION_ENABLED', 'true');
+    const owner = await factories.createUser({ subscriptionTier: 'pro' });
+    const outsider = await factories.createUser();
+    const [org] = await db.insert(organizations).values({
+      ownerId: owner.id, name: 'Passkey org', slug: `passkey-${createId()}`, policies: { requireStrongSignIn: true },
+    }).returning();
+    await db.insert(orgMembers).values({ orgId: org.id, userId: owner.id, role: 'OWNER' });
+    const drive = await factories.createDrive(owner.id, { orgId: org.id, orgVisibility: 'OPEN' });
+    const [env] = await db.insert(driveEnvs).values({
+      driveId: drive.id, createdBy: owner.id, costOwnerId: owner.id, name: 'Managed',
+    }).returning();
+    const save = async (userId: string) => {
+      const request = await ownerRequest(userId);
+      return saveEnvironment(request(environmentSettingsPath, 'PUT', { environmentId: env.id }));
+    };
+
+    const refused = await save(owner.id);
+    expect(refused.status).toBe(403);
+    expect(await refused.json()).toMatchObject({ code: 'org_strong_sign_in_required' });
+
+    const inaccessible = await save(outsider.id);
+    expect(inaccessible.status).toBe(409);
+    expect(await inaccessible.json()).not.toHaveProperty('code');
   });
 
   it.each(['classic', 'imago'] as const)('uses the live local default and target payer for the first %s call', async (surface) => {

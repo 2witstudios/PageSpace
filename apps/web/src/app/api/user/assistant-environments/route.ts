@@ -1,3 +1,4 @@
+import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { db } from '@pagespace/db/db';
 import { inArray } from '@pagespace/db/operators';
@@ -11,7 +12,7 @@ import { getHomeDrive } from '@pagespace/lib/services/drive-service';
 import { provisionHomeDriveIfNeeded } from '@pagespace/lib/onboarding/home-drive';
 import { isLocalEnvsEnabled } from '@pagespace/lib/services/drive-envs/local-envs-enabled';
 import { authenticateRequestWithOptions, isAuthError, isPrincipalDriveOwnerOrAdmin } from '@/lib/auth';
-import { actorFromAuth } from '@/lib/auth/request-actor';
+import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
 import {
   allowsPersistentEnvironments,
   readAssistantEnvironmentDefault,
@@ -38,6 +39,8 @@ export async function GET(request: Request) {
       store.listSpriteEnvsInUserDrives(auth.userId),
       localEnabled ? store.listLocalByOwner(auth.userId) : [],
     ]);
+    // Repair the personal Home drive for an already authenticated account. This
+    // does not establish sign-in or verify an email for domain auto-join.
     const homeDriveId = home?.id ?? (await provisionHomeDriveIfNeeded(auth.userId)).driveId;
     const [homeAllowed, homeExcluded] = await Promise.all([
       allowsPersistentEnvironments(homeDriveId),
@@ -84,8 +87,16 @@ export async function PUT(request: Request) {
     if (!parsed.success) return Response.json({ error: 'Choose an environment or Home.' }, { status: 400, headers });
 
     const { environmentId } = parsed.data;
-    if (environmentId !== null && !await resolveEligibleAssistantDefault(actorFromAuth(auth), environmentId)) {
-      return Response.json({ error: 'That environment is unavailable for new assistant sessions.' }, { status: 409, headers });
+    const actor = actorFromAuth(auth);
+    if (environmentId !== null && !await resolveEligibleAssistantDefault(actor, environmentId)) {
+      const env = await (await getDriveEnvStore()).findById(environmentId);
+      const fallback = NextResponse.json({ error: 'That environment is unavailable for new assistant sessions.' }, { status: 409, headers });
+      // Managed environments authorize through the drive. Local machine control
+      // is owner-scoped, including for owners who have left the drive.
+      if (env?.substrate !== 'sprite') return fallback;
+      const response = await deniedResponse(actor, env.driveId, fallback);
+      response.headers.set('Cache-Control', headers['Cache-Control']);
+      return response;
     }
     await writeAssistantEnvironmentDefault(auth.userId, environmentId);
     auditRequest(request, {

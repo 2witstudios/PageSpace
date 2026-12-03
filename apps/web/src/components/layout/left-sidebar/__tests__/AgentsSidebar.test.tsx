@@ -1638,7 +1638,7 @@ describe('AgentsSidebar', () => {
       expect(useAgentSurfaceStore.getState().selectedAgentId).toBeNull();
     });
 
-    describe("the Assistant spawn runs in the owner's Home env by default", () => {
+    describe("the Assistant spawn offers the account default alongside explicit environments", () => {
       const HOME_ENV = { id: 'env-home', name: 'Home', status: 'running' as const, isHome: true };
       const spawned = { session: { workspaceId: 'ses-a', sessionId: 'ses-a' }, conversationId: 'conv-a' };
 
@@ -1646,7 +1646,10 @@ describe('AgentsSidebar', () => {
         useDriveStore.setState({ drives: [driveFixture('drive-1', 'Home', { kind: 'HOME' })] });
       });
 
-      test("offers the Home drive's environments with Home first as Default, and picking it posts the HOME drive with that env", async () => {
+      test.each([
+        { choice: 'Use assistant default', placement: { driveId: null } },
+        { choice: 'in Home', placement: { driveId: 'drive-1', envId: 'env-home' } },
+      ])('offers the assistant default and posts the placement for $choice', async ({ choice, placement }) => {
         mockPost.mockResolvedValue(spawned);
         respondWithSessions([], [{ id: 'env-1', name: 'scratch', status: 'none' }, HOME_ENV]);
         const user = userEvent.setup();
@@ -1658,18 +1661,14 @@ describe('AgentsSidebar', () => {
         await screen.findByText('in Home');
         expect(mockFetchWithAuth).toHaveBeenCalledWith('/api/drives/drive-1/envs');
         const options = screen.getAllByRole('option').map((el) => el.textContent ?? '');
-        expect(options[0]).toContain('in Home');
-        expect(options[0]).toContain('Default');
-        expect(options[1]).toContain('New sandbox');
+        expect(options.slice(0, 2)).toEqual(['Use assistant default', 'in Home']);
 
-        await user.click(screen.getByText('in Home'));
+        await user.click(screen.getByText(choice));
         fireEvent.submit((await screen.findByPlaceholderText('Global Assistant')).closest('form')!);
 
-        // The Home drive, not null: a driveless spawn may not name an env.
         await waitFor(() =>
           expect(mockPost).toHaveBeenCalledWith('/api/agent-workspaces', {
-            driveId: 'drive-1',
-            envId: 'env-home',
+            ...placement,
             agentPageId: null,
             name: '',
           }),
