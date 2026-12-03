@@ -25,7 +25,7 @@ vi.mock('@/retained-adapters/link', async () => {
 });
 vi.mock('@/retained-adapters/agent-settings', () => ({ AgentSettings: () => null }));
 vi.mock('@/ui/chat/use-chat-data/use-chat-data', () => ({
-  useImagoAgents: () => ({ agents: [], loading: false }),
+  useImagoAgents: () => ({ agents: [], error: null, isLoading: false }),
   useAgentConversations: () => ({ conversations: [], revalidate: async () => undefined, isLoading: false }),
 }));
 
