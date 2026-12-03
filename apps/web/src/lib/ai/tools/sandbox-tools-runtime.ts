@@ -840,7 +840,10 @@ export const productionResolveEnvironmentTarget: ResolveEnvironmentTarget = asyn
 };
 
 /** Git and copy use the conversation's machine and the same payer as addressed tools. */
-export async function resolveOwnSandboxContext(ctx: SandboxActorContext, actor: AccessActor) {
+export async function resolveOwnSandboxContext(
+  ctx: SandboxActorContext,
+  actor: AccessActor,
+): Promise<SandboxActorContext | { error: string }> {
   const resolved = await productionResolveEnvironmentTarget({ ctx, actor, environmentId: ctx.conversationId });
   if (!resolved.ok) return { error: resolved.error };
   const { driveId, ownerId, tenantId, tier } = resolved.payer;
