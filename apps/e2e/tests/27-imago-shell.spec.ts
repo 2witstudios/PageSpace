@@ -1,5 +1,7 @@
 import type { Locator, Page } from '@playwright/test';
 import { factories } from '@pagespace/db/test/factories';
+import { db } from '@pagespace/db/db';
+import { favorites } from '@pagespace/db/schema/core';
 import { provisionHomeDriveIfNeeded } from '@pagespace/lib/onboarding/home-drive';
 import { test, expect } from '../fixtures/auth.fixture';
 import {
@@ -219,6 +221,280 @@ test.describe('signed in', () => {
     // A page is open, so Show sidebar leads the page head, not Imago's.
     await expect(showSidebar(pageColumn(page))).toBeVisible();
     await expect(showSidebar(imagoColumn(page))).toHaveCount(0);
+  });
+
+  test('opening the close destination in another tab leaves the current pane choices alone', async ({ page }) => {
+    const file = await factories.createPage(homeDriveId, { title: 'Keep the current object' });
+    const filePath = imagoPath(homeDriveId, `files/${file.id}`);
+    const files = imagoPath(homeDriveId, 'files');
+    await page.goto(filePath);
+    await hydrated(page);
+    await imagoColumn(page).getByRole('button', { name: 'Collapse Imago' }).click();
+    await expect(shell(page)).toHaveAttribute('data-imago', 'collapsed');
+    const close = pageColumn(page).getByRole('link', { name: 'Close page' });
+    await Promise.all([
+      page.context().waitForEvent('page').then(async (tab) => {
+        await tab.waitForURL(pathnameIs(files));
+        await tab.close();
+      }),
+      close.click({ modifiers: ['ControlOrMeta'] }),
+    ]);
+    await expect(page).toHaveURL(pathnameIs(filePath));
+    await expect(shell(page)).toHaveAttribute('data-imago', 'collapsed');
+
+    await close.click();
+    await page.waitForURL(pathnameIs(files));
+    await expect(shell(page)).toHaveAttribute('data-imago', 'ground');
+    await page.goBack();
+    await page.waitForURL(pathnameIs(filePath));
+    await expect(shell(page)).toHaveAttribute('data-imago', 'docked');
+  });
+
+  test('a pending Close Page cannot reopen Imago when another navigation wins', async ({ page }) => {
+    const file = await factories.createPage(homeDriveId, { title: 'Pending close proof' });
+    const files = imagoPath(homeDriveId, 'files');
+    await page.goto(files);
+    await hydrated(page);
+    await imagoColumn(page).getByRole('button', { name: 'Close Imago' }).click();
+    await expect(shell(page)).toHaveAttribute('data-imago', 'none');
+    await listPane(page).getByText(file.title, { exact: true }).click();
+    await page.waitForURL(pathnameIs(imagoPath(homeDriveId, `files/${file.id}`)));
+
+    let release = () => {};
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const taggedClose = (url: URL) => url.pathname === files && url.searchParams.has('_imagoClose');
+    await page.route(taggedClose, async route => {
+      await held;
+      await route.abort();
+    });
+    try {
+      await Promise.all([
+        page.waitForRequest(request => taggedClose(new URL(request.url()))),
+        pageColumn(page).getByRole('link', { name: 'Close page' }).click(),
+      ]);
+      await expect(pageColumn(page).getByRole('link', { name: 'Close page' })).toBeVisible();
+      // This is an ordinary route selection with the same destination as the abandoned close.
+      await railLink(page, 'Pages').click();
+      await page.waitForURL(url => pathnameIs(files)(url) && !url.searchParams.has('_imagoClose'));
+      await expect(shell(page)).toHaveAttribute('data-imago', 'none');
+    } finally {
+      release();
+    }
+  });
+
+  test('All drives survives closing a cross-drive page and going Back', async ({ page }) => {
+    const { userId } = getSeedState();
+    const drive = await factories.createDrive(userId, { name: 'Other workspace' });
+    const document = await factories.createPage(drive.id, {
+      type: 'DOCUMENT',
+      title: 'Cross-drive pane proof',
+      content: '<p>Read in its owning drive.</p>',
+      isPrivate: true,
+    });
+    await db.insert(favorites).values({ userId, pageId: document.id });
+    const files = imagoAllDrivesPath(homeDriveId, 'files');
+    const open = imagoAllDrivesPath(drive.id, `files/${document.id}`);
+    await page.goto(imagoPath(homeDriveId, 'files'));
+    await hydrated(page);
+    const sidebar = listPane(page);
+    await sidebar.getByRole('button', { name: 'Showing Home' }).click();
+    await page.getByRole('menuitemradio', { name: 'All drives', exact: true }).click();
+    await page.waitForURL(addressIs(files));
+    await sidebar.getByRole('link', { name: /Cross-drive pane proof/ }).click();
+    await page.waitForURL(addressIs(open));
+    await expect(pageColumn(page).getByText('Read in its owning drive.')).toBeVisible();
+    await expect(sidebar.getByRole('button', { name: 'Showing all drives' })).toBeVisible();
+    await pageColumn(page).getByRole('link', { name: 'Close page' }).click();
+    await page.waitForURL(addressIs(files));
+    await expect(shell(page)).toHaveAttribute('data-imago', 'ground');
+    await expect(sidebar.getByRole('button', { name: 'Showing all drives' })).toBeVisible();
+    await page.goBack();
+    await page.waitForURL(addressIs(open));
+    await expect(shell(page)).toHaveAttribute('data-imago', 'docked');
+    await expect(sidebar.getByRole('button', { name: 'Showing all drives' })).toBeVisible();
+    await expect(pageColumn(page).getByText('Read in its owning drive.')).toBeVisible();
+  });
+
+  test('the missing-drive recovery link stays clickable on both tablet tiers', async ({ page }) => {
+    for (const width of [800, 1100]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(imagoPath('nonexistent-test-drive', 'files'));
+      await hydrated(page);
+      await expect(page.getByRole('heading', { name: 'Drive not found' })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Dismiss Imago overlay' })).toHaveCount(0);
+      await page.getByRole('link', { name: 'Go to your Home drive' }).click();
+      await page.waitForURL(pathnameIs(imagoPath(homeDriveId)));
+    }
+  });
+
+  test('focus survives a disappearing resize seam and keyboard dismissal of both sheets', async ({ page }) => {
+    const file = await factories.createPage(homeDriveId, { title: 'Focus handoffs' });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(imagoPath(homeDriveId, `files/${file.id}`));
+    await hydrated(page);
+    await page.getByRole('separator', { name: 'Resize Imago' }).focus();
+    await page.setViewportSize({ width: 1100, height: 900 });
+    await expect(shell(page)).toHaveAttribute('data-imago', 'overlay');
+    await expect(imagoColumn(page)).toBeFocused();
+    const dismissChat = page.getByRole('button', { name: 'Dismiss Imago overlay' });
+    await dismissChat.focus();
+    await page.keyboard.press('Enter');
+    await expect(pageColumn(page).getByRole('button', { name: 'Ask' })).toBeFocused();
+
+    await page.setViewportSize({ width: 800, height: 900 });
+    const show = showSidebar(pageColumn(page));
+    await show.click();
+    const dismissSidebar = page.getByRole('button', { name: 'Dismiss sidebar' });
+    await dismissSidebar.focus();
+    await page.keyboard.press('Enter');
+    await expect(show).toBeFocused();
+  });
+
+  test('the Files filter survives a desktop to phone drawer round trip', async ({ page }) => {
+    const file = await factories.createPage(homeDriveId, { title: 'Filter handoff' });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(imagoPath(homeDriveId, `files/${file.id}`));
+    await hydrated(page);
+    const filter = listPane(page).getByRole('textbox', { name: 'Search pages' });
+    await filter.fill('Filter handoff');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await pageColumn(page).getByRole('button', { name: /^Open sidebar/ }).click();
+    const drawer = page.getByRole('dialog', { name: 'Sidebar' });
+    const drawerFilter = drawer.getByRole('textbox', { name: 'Search pages' });
+    await expect(drawerFilter).toHaveValue('Filter handoff');
+    await drawerFilter.fill('Edited from phone');
+    await page.keyboard.press('Escape');
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(filter).toHaveValue('Edited from phone');
+  });
+
+  test('the object and Imago share a moving edge and rapid reversal restores the seam', async ({ page }, testInfo) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const file = await factories.createPage(homeDriveId, { title: 'Pane motion proof' });
+    const files = imagoPath(homeDriveId, 'files');
+    const filePath = imagoPath(homeDriveId, `files/${file.id}`);
+    await page.goto(files);
+    await hydrated(page);
+    await expect(listPane(page).locator(`a[href="${filePath}"]`)).toBeVisible();
+    const frames = await page.evaluate(async (path) => {
+      const list = document.querySelector<HTMLElement>('[data-slot="list"]')!;
+      const object = document.querySelector<HTMLElement>('[data-slot="object"]')!;
+      const chat = document.querySelector<HTMLElement>('[data-slot="chat"]')!;
+      const open = list.querySelector<HTMLAnchorElement>(`a[href="${path}"]`);
+      if (!open) throw new Error('No page row');
+      const sample = () => ({
+        leftEdge: list.getBoundingClientRect().right,
+        objectStart: object.getBoundingClientRect().left,
+        rightEdge: object.getBoundingClientRect().right,
+        chatStart: chat.getBoundingClientRect().left,
+        objectWidth: object.getBoundingClientRect().width,
+      });
+      const initial = sample();
+      open.click();
+      const samples = [];
+      const deadline = performance.now() + 5_000;
+      let committedAt = 0;
+      do {
+        await new Promise(requestAnimationFrame);
+        if (committedAt === 0 && object.dataset.placement === 'inline') committedAt = performance.now();
+        samples.push(sample());
+      } while (performance.now() < (committedAt === 0 ? deadline : committedAt + 420));
+      return [initial, ...samples];
+    }, filePath);
+    await page.waitForURL(pathnameIs(filePath));
+    const finalWidth = frames[frames.length - 1]?.objectWidth ?? 0;
+    expect(finalWidth).toBeGreaterThan(400);
+    const moving = frames.filter(frame => frame.objectWidth > 0 && frame.objectWidth < finalWidth - 1);
+    expect(moving.length).toBeGreaterThan(2);
+    expect(moving.every(frame => Math.abs(frame.leftEdge - frame.objectStart) < 1)).toBe(true);
+    expect(moving.every(frame => Math.abs(frame.rightEdge - frame.chatStart) < 1)).toBe(true);
+    await testInfo.attach('coordinated pane edges per frame', {
+      body: Buffer.from(JSON.stringify(frames, null, 2)), contentType: 'application/json',
+    });
+
+    const sidebar = listPane(page);
+    const reversal = await page.evaluate(async () => {
+      const list = document.querySelector<HTMLElement>('[data-slot="list"]')!;
+      const object = document.querySelector<HTMLElement>('[data-slot="object"]')!;
+      const chat = document.querySelector<HTMLElement>('[data-slot="chat"]')!;
+      const close = list.querySelector<HTMLButtonElement>('[aria-label="Close sidebar"]')!;
+      const sample = () => {
+        const listRect = list.getBoundingClientRect();
+        const objectRect = object.getBoundingClientRect();
+        return {
+          width: listRect.width,
+          leftGap: objectRect.left - listRect.right,
+          rightGap: chat.getBoundingClientRect().left - objectRect.right,
+        };
+      };
+      const hold = (transitions: CSSTransition[], fraction: number) => {
+        for (const transition of transitions) {
+          transition.currentTime = Number(transition.effect!.getComputedTiming().endTime) * fraction;
+        }
+        return sample();
+      };
+      const transitionTo = (button: HTMLButtonElement, placement: string) => new Promise<CSSTransition[]>(resolve => {
+        const observer = new MutationObserver(() => {
+          if (list.dataset.placement !== placement) return;
+          observer.disconnect();
+          const transitions = [list, object, chat].flatMap(pane => pane.getAnimations())
+            .filter((animation): animation is CSSTransition => animation instanceof CSSTransition);
+          for (const transition of transitions) transition.pause();
+          resolve(transitions);
+        });
+        observer.observe(list, { attributes: true, attributeFilter: ['data-placement'] });
+        button.click();
+      });
+      const before = sample();
+      close.focus();
+      // Observe the placement commit and hold the actual CSS transitions before a frame can elapse.
+      const closing = await transitionTo(close, 'hidden');
+      const mid = hold(closing, 0.35);
+      const show = object.querySelector<HTMLButtonElement>('[aria-label="Show sidebar"]')!;
+      const handedOff = document.activeElement === show;
+      const opening = await transitionTo(show, 'inline');
+      const resumed = hold(opening, 0);
+      const reopening = hold(opening, 0.5);
+      for (const transition of opening) transition.play();
+      return { before, mid, resumed, reopening, handedOff };
+    });
+    expect(reversal.handedOff).toBe(true);
+    expect(reversal.mid.width).toBeGreaterThan(0);
+    expect(reversal.mid.width).toBeLessThan(reversal.before.width);
+    expect(Math.abs(reversal.resumed.width - reversal.mid.width)).toBeLessThan(1);
+    expect(reversal.reopening.width).toBeGreaterThan(reversal.resumed.width);
+    expect(reversal.reopening.width).toBeLessThan(reversal.before.width);
+    for (const frame of [reversal.mid, reversal.resumed, reversal.reopening]) {
+      expect(Math.abs(frame.leftGap)).toBeLessThan(1);
+      expect(Math.abs(frame.rightGap)).toBeLessThan(1);
+    }
+    await testInfo.attach('held reversal geometry', {
+      body: Buffer.from(JSON.stringify(reversal, null, 2)), contentType: 'application/json',
+    });
+    await expect.poll(() => widthOf(sidebar)).toBe(reversal.before.width);
+
+    const seam = page.getByRole('separator', { name: 'Resize Imago' });
+    await seam.focus();
+    await page.keyboard.press('Home');
+    await expect(seam).toHaveAttribute('aria-valuenow', '300');
+    await expect.poll(() => widthOf(imagoColumn(page))).toBe(300);
+    const hit = await seam.boundingBox();
+    if (hit === null) throw new Error('No resize seam');
+    const x = hit.x + hit.width / 2;
+    const y = hit.y + hit.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x - 35, y, { steps: 4 });
+    await expect.poll(() => widthOf(imagoColumn(page))).toBe(335);
+    await page.mouse.up();
+    await expect(seam).toHaveAttribute('aria-valuenow', '335');
+
+    await page.goBack();
+    await page.waitForURL(pathnameIs(files));
+    await expect(shell(page)).toHaveAttribute('data-imago', 'ground');
+    await page.goForward();
+    await page.waitForURL(pathnameIs(filePath));
+    await expect.poll(() => widthOf(imagoColumn(page))).toBe(335);
   });
 
   /**

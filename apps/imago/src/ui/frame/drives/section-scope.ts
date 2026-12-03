@@ -9,13 +9,19 @@ export const hasScope = (section: Section): section is ScopedSection =>
 
 export const ALL_DRIVES_SCOPE = 'all';
 export const SCOPE_PARAM = 'scope';
+export const CLOSE_PAGE_INTENT = '_imagoClose';
 
 /** A route can name an object in one drive while the sidebar browses across drives. */
 export const scopeDriveOf = (stage: Stage): string | null =>
   stage.scopeDriveId === undefined ? stage.driveId : stage.scopeDriveId;
 
-export const addressWithSearch = (pathname: string, search: string): string =>
-  search === '' ? pathname : `${pathname}?${search}`;
+export const addressWithSearch = (pathname: string, search: string): string => {
+  // Close Page's one-time marker never belongs to the browser's saved tab address or scope.
+  const params = new URLSearchParams(search);
+  params.delete(CLOSE_PAGE_INTENT);
+  const query = params.toString();
+  return query === '' ? pathname : `${pathname}?${query}`;
+};
 
 const withScope = (href: string, scope: string): string => {
   const [address, hash] = href.split(/#(.*)/s, 2);

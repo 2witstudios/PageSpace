@@ -1,11 +1,14 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { afterEach, beforeEach, expect, it } from 'vitest';
+import { waitFor } from '@testing-library/react';
 import { ImagoSWRProvider } from '@/api/swr-provider';
-import { click, mount, unmountAll } from '@/ui/test-support/dom';
+import { SidebarControlsProvider } from '@/ui/frame/list-pane/sidebar-controls';
+import { click, mount, typeInto, unmountAll } from '@/ui/test-support/dom';
 import { fakeWeb } from '@/ui/test-support/fake-web';
 import { createInitialState } from '@/ui/store/state';
 import { getUiState, setUiState } from '@/ui/store/store';
+import { dispatch, transactions } from '@/ui/store/transactions';
 import { useRetainedChatSelection } from '@/retained-adapters/session-selection';
 import { pointers, conversationsPage, agentConversation } from '../chat-model/fixtures';
 import { chatPaths } from '../chat-api/chat-api';
@@ -23,6 +26,37 @@ async function show() {
 }
 it('shows the current agent’s real conversation summaries', async () => {
   const container = await show(); expect(container.textContent).toContain('Chat c1'); expect(container.textContent).toContain('Chat c2');
+});
+it('keeps search typed while Imago loads and keeps other agents’ searches separate', async () => {
+  let finishLoading = () => {};
+  const pendingAgents = new Promise<Response>(resolve => {
+    finishLoading = () => resolve(Response.json(pointers()));
+  });
+  const web = fakeWeb({
+    [`GET ${chatPaths.builtinAgents}`]: () => pendingAgents,
+    [`GET ${chatPaths.conversations('p-imago', 0)}`]: () => Response.json(conversationsPage([
+      agentConversation('c1', { title: 'Roadmap' }), agentConversation('c2', { title: 'Budget' }),
+    ])),
+    [`GET ${chatPaths.conversations('p-planner', 0)}`]: () => Response.json(conversationsPage([agentConversation('c3')])),
+  });
+  const container = mount(
+    <ImagoSWRProvider client={web.client}>
+      <SidebarControlsProvider><ChatHistory /></SidebarControlsProvider>
+    </ImagoSWRProvider>,
+  );
+  const search = container.querySelector<HTMLInputElement>('[aria-label="Search chats"]')!;
+  expect(container.textContent).toContain('Loading chats');
+  typeInto(search, 'roadmap');
+  await act(async () => finishLoading());
+  await waitFor(() => expect(container.textContent).toContain('Roadmap'));
+  expect(search.value).toBe('roadmap');
+  expect(container.textContent).not.toContain('Budget');
+
+  act(() => dispatch(transactions.selectAgent, { id: 'p-planner', title: 'Planner' }));
+  expect(search.value).toBe('');
+  typeInto(search, 'planner');
+  act(() => dispatch(transactions.selectAgent, null));
+  expect(search.value).toBe('roadmap');
 });
 it('history selection clears a workspace binding and opens the selected plain conversation', async () => {
   const container = await show();

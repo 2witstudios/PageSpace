@@ -6,9 +6,11 @@ import { ArrowDownIcon } from "lucide-react";
 import { useCallback, type ComponentProps, useRef, useEffect, useState, type RefObject } from "react";
 import { StickToBottom, useStickToBottomContext } from "use-stick-to-bottom";
 
-export type ConversationProps = ComponentProps<typeof StickToBottom>;
+import { WorkspaceReadingPosition } from './use-workspace-reading-position';
 
-export const Conversation = ({ className, ...props }: ConversationProps) => (
+export type ConversationProps = ComponentProps<typeof StickToBottom> & { readingConversationId?: string };
+
+export const Conversation = ({ className, children, readingConversationId, ...props }: ConversationProps) => (
   <StickToBottom
     className={cn("relative flex-1 overflow-y-hidden", className)}
     // `initial` fires exactly once per mounted content element — the content
@@ -23,7 +25,14 @@ export const Conversation = ({ className, ...props }: ConversationProps) => (
     resize="smooth"
     role="log"
     {...props}
-  />
+  >
+    {readingConversationId ? (context) => (
+      <>
+        <WorkspaceReadingPosition key={readingConversationId} />
+        {typeof children === 'function' ? children(context) : children}
+      </>
+    ) : children}
+  </StickToBottom>
 );
 
 export type ConversationContentProps = ComponentProps<

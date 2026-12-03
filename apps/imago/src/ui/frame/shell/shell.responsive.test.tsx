@@ -235,7 +235,7 @@ const slot = (name: string): HTMLElement => {
   return element;
 };
 
-const byLabel = (label: string): HTMLElement | null => container.querySelector(`[aria-label="${label}"]`);
+const byLabel = (label: string): HTMLElement | null => Array.from(container.querySelectorAll<HTMLElement>(`[aria-label="${label}"]`)).find((node) => !node.closest('[inert]')) ?? null;
 
 const press = (label: string) => {
   const element = byLabel(label);
@@ -269,8 +269,8 @@ describe('Shell at 1024 to 1279 (C-Resp-Tablet-Doc)', () => {
       actual: [
         container.firstElementChild?.getAttribute('data-tier'),
         container.firstElementChild?.getAttribute('data-imago'),
-        slot('list').className.includes('w-pane-overlay'),
-        slot('chat').className.includes('w-chat-overlay'),
+        slot('list').style.right.includes('236px'),
+        slot('chat').dataset.placement === 'overlay',
         slot('chat').className.includes('absolute'),
         byLabel('Dismiss Imago overlay') !== null,
         byLabel('Collapse Imago') !== null,
@@ -282,7 +282,7 @@ describe('Shell at 1024 to 1279 (C-Resp-Tablet-Doc)', () => {
   test('the scrim and Collapse Imago close the sheet and the Ask pill reopens it', () => {
     render('/drive-1/files/page-1');
     press('Dismiss Imago overlay');
-    const afterScrim = [getUiState().resources.imagoCollapsed, byLabel('Dismiss Imago overlay'), slot('chat').className.includes('w-0')];
+    const afterScrim = [getUiState().resources.imagoCollapsed, byLabel('Dismiss Imago overlay'), slot('chat').dataset.placement === 'hidden'];
     const ask = Array.from(container.querySelectorAll('button')).find((button) => button.textContent === 'Ask');
     if (ask === undefined) throw new Error('no Ask pill');
     act(() => ask.click());
@@ -298,7 +298,7 @@ describe('Shell at 1024 to 1279 (C-Resp-Tablet-Doc)', () => {
 
   test('with the page closed Imago is the full-width ground, and closing it leaves the empty middle', () => {
     render('/drive-1/files');
-    const ground = [slot('chat').className.includes('flex-1'), byLabel('Dismiss Imago overlay'), byLabel('Close Imago') !== null];
+    const ground = [slot('chat').dataset.placement === 'inline', byLabel('Dismiss Imago overlay'), byLabel('Close Imago') !== null];
     press('Close Imago');
     assert({
       given: 'the Files index at 1100px, then Close Imago',
@@ -314,7 +314,7 @@ describe('Shell at 1024 to 1279 (C-Resp-Tablet-Doc)', () => {
     assert({
       given: 'the pane closed beside a page',
       should: 'close the pane slot and offer Show sidebar',
-      actual: [slot('list').className.includes('w-0'), byLabel('Show sidebar') !== null],
+      actual: [slot('list').dataset.placement === 'hidden', byLabel('Show sidebar') !== null],
       expected: [true, true],
     });
   });
@@ -327,7 +327,7 @@ describe('Shell at 600 to 1023', () => {
     render('/drive-1/files/page-1');
     const first = [byLabel('Dismiss sidebar'), byLabel('Show sidebar') !== null, container.firstElementChild?.getAttribute('data-imago')];
     press('Show sidebar');
-    const opened = [slot('list').className.includes('absolute'), byLabel('Dismiss sidebar') !== null];
+    const opened = [slot('list').dataset.placement === 'overlay', byLabel('Dismiss sidebar') !== null];
     press('Dismiss sidebar');
     assert({
       given: 'a page at 800px',
@@ -338,14 +338,37 @@ describe('Shell at 600 to 1023', () => {
   });
 });
 
+test('one chat host survives the phone breakpoint in both directions', () => {
+  setWidth(1440);
+  render('/drive-1');
+  const desktopChat = byLabel('Imago');
+  if (desktopChat === null) throw new Error('no Imago on desktop');
+  setWidth(390);
+  render('/drive-1');
+  assert({
+    given: 'the same route crossing from desktop to phone',
+    should: 'show the same chat host',
+    actual: byLabel('Imago') === desktopChat,
+    expected: true,
+  });
+  setWidth(1440);
+  render('/drive-1');
+  assert({
+    given: 'the same route crossing back to desktop',
+    should: 'show the same chat host',
+    actual: byLabel('Imago') === desktopChat,
+    expected: true,
+  });
+});
+
 describe('Shell on a phone (C-Resp-Phone-Tree)', () => {
   beforeEach(() => {
     setWidth(390);
     navigation.pushed = [];
   });
 
-  const opener = () => container.querySelector<HTMLElement>('[data-phone-drawer-opener]');
-  const askOf = () => Array.from(container.querySelectorAll('a, button')).find((control) => control.textContent === 'Ask');
+  const opener = () => Array.from(container.querySelectorAll<HTMLElement>('[data-phone-drawer-opener]')).find(node => !node.closest('[inert]')) ?? null;
+  const askOf = () => Array.from(container.querySelectorAll('a, button')).find((control) => control.textContent === 'Ask' && !control.closest('[inert]'));
   const drawer = () => container.querySelector('[role="dialog"][aria-label="Sidebar"]');
   const openDrawer = () => {
     const button = opener();
@@ -359,10 +382,10 @@ describe('Shell on a phone (C-Resp-Phone-Tree)', () => {
       given: 'the Files section at 390px',
       should: 'show no rail, no bottom bar, no floating Ask and no "Sections" nav, only the screen and its head',
       actual: [
-        container.querySelector('[data-slot="rail"]'),
+        container.querySelector('[data-slot="rail"]:not([inert])'),
         container.querySelector('[data-slot="phone-bar"]'),
-        container.querySelectorAll('nav[aria-label="Sections"]').length,
-        container.querySelector('[data-slot="chat"]'),
+        container.querySelectorAll('nav[aria-label="Sections"]:not([inert])').length,
+        container.querySelector('[data-slot="chat"]:not([inert])'),
         container.querySelector('main')?.nextElementSibling?.tagName,
       ],
       expected: [null, null, 0, null, undefined],
@@ -376,15 +399,15 @@ describe('Shell on a phone (C-Resp-Phone-Tree)', () => {
       given: 'the Files section at 390px',
       should: 'lead the head with Open sidebar, keep New page, end on an Ask link to the drive chat, and leave the switcher, Search and the bell to the drawer',
       actual: [
-        container.querySelector('[data-files-pane]')?.getAttribute('data-files-pane'),
+        container.querySelector('[data-slot="list"]:not([inert]) [data-files-pane]')?.getAttribute('data-files-pane'),
         head?.firstElementChild?.querySelector('[data-phone-drawer-opener]') !== null,
         head?.querySelector('[aria-label="New page"]') !== null,
         askOf()?.getAttribute('href'),
         byLabel('Switch drive: Alpha'),
         byLabel('Search'),
-        container.querySelector('[aria-label^="Notifications"]'),
+        Array.from(container.querySelectorAll('[aria-label^="Notifications"]')).some(node => !node.closest('[inert]')),
       ],
-      expected: ['drive-1', true, true, '/drive-1', null, null, null],
+      expected: ['drive-1', true, true, '/drive-1', null, null, false],
     });
   });
 
@@ -393,7 +416,7 @@ describe('Shell on a phone (C-Resp-Phone-Tree)', () => {
     assert({
       given: 'a page address at 390px',
       should: 'show the page screen and no Files pane',
-      actual: [container.querySelector('[data-route]') !== null, container.querySelector('[data-files-pane]'), byLabel('page page-1') === null],
+      actual: [container.querySelector('[data-slot="object"]:not([inert]) [data-route]') !== null, container.querySelector('[data-slot="list"]:not([inert]) [data-files-pane]'), byLabel('page page-1') === null],
       expected: [true, null, true],
     });
   });
@@ -425,7 +448,7 @@ describe('Shell on a phone (C-Resp-Phone-Tree)', () => {
         byLabel('Imago') !== null,
         opener() !== null,
         byLabel('Back to Q4 Launch Plan') !== null,
-        container.querySelector('[data-route]'),
+        container.querySelector('[data-slot="object"]:not([inert]) [data-route]'),
         askOf(),
       ],
       expected: [true, true, true, null, undefined],
@@ -434,7 +457,7 @@ describe('Shell on a phone (C-Resp-Phone-Tree)', () => {
     assert({
       given: 'Back pressed',
       should: 'return to the page with its Ask',
-      actual: [byLabel('Imago'), container.querySelector('[data-route]') !== null, askOf()?.textContent],
+      actual: [byLabel('Imago'), container.querySelector('[data-slot="object"]:not([inert]) [data-route]') !== null, askOf()?.textContent],
       expected: [null, true, 'Ask'],
     });
   });
@@ -446,7 +469,7 @@ describe('Shell on a phone (C-Resp-Phone-Tree)', () => {
     assert({
       given: 'a navigation to another page while asking',
       should: 'show that page, not the chat',
-      actual: [byLabel('Imago'), container.querySelector('[data-route]') !== null],
+      actual: [byLabel('Imago'), container.querySelector('[data-slot="object"]:not([inert]) [data-route]') !== null],
       expected: [null, true],
     });
   });
@@ -509,7 +532,7 @@ describe('Shell on a phone (C-Resp-Phone-Tree)', () => {
   test('the account menu sits in the drawer\u2019s footer', () => {
     render('/drive-1/files');
     openDrawer();
-    const account = container.querySelector('summary[aria-label="Account menu"]');
+    const account = drawer()?.querySelector('summary[aria-label="Account menu"]');
     assert({
       given: 'the drawer open',
       should: 'carry the account menu trigger inside the Sidebar dialog',
@@ -587,7 +610,7 @@ describe('Shell resize seams (classic resizable panels)', () => {
     act(() => {
       seam.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }));
     });
-    const after = [slot('chat').style.width, localStorage.getItem('imago:pane-sizes')];
+    const after = [slot('chat').style.left, localStorage.getItem('imago:pane-sizes')];
     const reset = container.querySelector('[aria-label="Resize Imago"]');
     if (!(reset instanceof HTMLElement)) throw new Error('no seam');
     act(() => {
@@ -596,8 +619,8 @@ describe('Shell resize seams (classic resizable panels)', () => {
     assert({
       given: 'Home on the Imago seam, then a double-click',
       should: 'pin Imago to its minimum and store it, then put the token width back',
-      actual: [after, slot('chat').style.width],
-      expected: [['300px', '{"left":null,"imago":300}'], ''],
+      actual: [after, slot('chat').style.left],
+      expected: [['calc(100% - var(--workspace-drag-imago, 300px))', '{"left":null,"imago":300}'], 'calc(100% - var(--workspace-drag-imago, 360px))'],
     });
   });
 
@@ -619,8 +642,8 @@ describe('Shell resize seams (classic resizable panels)', () => {
       assert({
         given: 'a 480px pane and 720px Imago saved, in a 1000px row',
         should: 'draw both at their minimums so the page keeps 400px, without rewriting what was saved',
-        actual: [slot('list').style.width, slot('chat').style.width, localStorage.getItem('imago:pane-sizes')],
-        expected: ['300px', '300px', '{"left":480,"imago":720}'],
+        actual: [slot('list').style.right, slot('chat').style.left, localStorage.getItem('imago:pane-sizes')],
+        expected: ['calc(100% - var(--workspace-drag-left, 300px))', 'calc(100% - var(--workspace-drag-imago, 300px))', '{"left":480,"imago":720}'],
       });
     } finally {
       globalThis.ResizeObserver = original;

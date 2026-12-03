@@ -1,0 +1,1 @@
+- **Continuous workspace transitions in Imago.** Panes move together when you open, close, or resize them. Your chat stays live as you switch sections or move between desktop, tablet, and phone layouts.

@@ -1,3 +1,4 @@
+import { factories } from '@pagespace/db/test/factories';
 import { DEFAULT_AI_PROVIDER, DEFAULT_AI_MODEL } from '@pagespace/lib/ai/model-defaults';
 import { test, expect, type BrowserContext, type Page } from '@playwright/test';
 import {
@@ -92,13 +93,14 @@ const ready = async (page: Page): Promise<void> => {
   await expect(composer(page)).toBeEditable({ timeout: TURN_MS });
 };
 
-/** Types a prompt and sends it with Enter, as a person does. */
-const ask = async (page: Page, prompt: string): Promise<void> => {
+const ask = async (page: Page, prompt: string, sendWith: 'enter' | 'button' = 'enter'): Promise<void> => {
   await composer(page).fill(prompt);
+  await expect(composer(page)).toHaveValue(prompt);
   await expect(sendButton(page)).toBeEnabled();
-  const admitted = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/ai/chat');
-  await composer(page).press('Enter');
-  const response = await admitted;
+  const [response] = await Promise.all([
+    page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/ai/chat', { timeout: TURN_MS }),
+    sendWith === 'enter' ? composer(page).press('Enter') : sendButton(page).click(),
+  ]);
   expect(response.ok(), `Chat admission returned ${response.status()}`).toBe(true);
   await expect(composer(page)).toHaveValue('');
 };
@@ -334,4 +336,171 @@ test('the history switches between two conversations', async ({ browser, baseURL
   await expect(said(page, 'user')).toHaveText([/Beta question/]);
 
   expect(await probeOf(page), 'the page reloaded').toBe('same document');
+});
+
+test('a live reply and draft stay in the same chat through Files, Tasks, Messages and phone', async ({
+  browser, baseURL, request,
+}, testInfo) => {
+  await setStreamConfig(request, { mode: 'held' });
+  const { homeDriveId } = user;
+  const home = imagoPath(homeDriveId);
+  const file = await factories.createPage(homeDriveId, { type: 'DOCUMENT', title: 'Transition notes' });
+  const filePath = imagoPath(homeDriveId, `files/${file.id}`);
+  const channel = await factories.createPage(homeDriveId, { type: 'CHANNEL', title: 'Transition channel', isPrivate: false });
+  const page = await signedIn(browser, baseURL, home);
+  await page.setViewportSize({ width: 1440, height: 820 });
+  await ready(page);
+  let turns = 0;
+  page.on('request', request => {
+    if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/ai/chat') turns++;
+  });
+  // A separate paragraph starts the same visual line at every width.
+  const passage = 'Remember this passage as the workspace changes.';
+  await ask(page, [
+    ...Array.from({ length: 28 }, (_, index) => `Short line ${index + 1}.`),
+    passage,
+    ...Array.from({ length: 26 }, (_, index) =>
+      `Paragraph ${index + 1}. This longer section wraps differently on phones, tablets and desktop. `.repeat(2)),
+  ].join('\n\n'), 'button');
+  await expect(said(page, 'assistant')).toContainText('chunk-0');
+
+  const fileName = 'draft-diagram.png';
+  await chat(page).locator('input[type="file"]').setInputFiles({
+    name: fileName,
+    mimeType: 'image/png',
+    buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j3ioAAAAASUVORK5CYII=', 'base64'),
+  });
+  await composer(page).fill('A draft for after the reply');
+  const scroller = chat(page).getByTestId('chat-messages-area').locator('..');
+  await expect(chat(page).getByRole('button', { name: `Remove ${fileName}` })).toBeVisible();
+  await scroller.hover({ position: { x: 20, y: 30 } });
+  await page.mouse.wheel(0, -180);
+  await expect.poll(() => scroller.evaluate(node => node.scrollHeight - node.clientHeight - node.scrollTop)).toBeGreaterThan(80);
+  const passageOffset = (align = false) => scroller.evaluate((node, { passage, align }) => {
+    const message = node.querySelector('[data-role="user"]');
+    if (!message) throw new Error('No user message');
+    const text = document.createTreeWalker(message, NodeFilter.SHOW_TEXT);
+    for (let child = text.nextNode(); child !== null; child = text.nextNode()) {
+      const offset = child.textContent?.indexOf(passage) ?? -1;
+      if (offset < 0) continue;
+      const marker = document.createRange();
+      marker.setStart(child, offset);
+      marker.setEnd(child, offset + 1);
+      const top = () => marker.getBoundingClientRect().top - node.getBoundingClientRect().top;
+      if (align) node.scrollTop += top() + 1;
+      return top();
+    }
+    throw new Error('Reading passage is missing');
+  }, { passage, align });
+  const originalPosition = await passageOffset(true);
+  expect(Math.abs(originalPosition)).toBeLessThan(4);
+  const readSamePassage = async () => {
+    await expect.poll(async () => Math.abs(await passageOffset() - originalPosition)).toBeLessThan(5);
+  };
+
+  const originalComposer = await composer(page).elementHandle();
+  const originalChat = await chat(page).elementHandle();
+  const originalScroller = await scroller.elementHandle();
+  const stillLive = async () => {
+    await expect(composer(page)).toHaveValue('A draft for after the reply');
+    await expect(chat(page).getByRole('button', { name: `Remove ${fileName}` })).toBeVisible();
+    await expect(said(page, 'assistant')).toHaveCount(1);
+    await expect(said(page, 'assistant')).toContainText('chunk-0');
+    await expect(stopButton(page)).toBeVisible();
+    expect(await composer(page).evaluate((node, original) => node === original, originalComposer)).toBe(true);
+    expect(await chat(page).evaluate((node, original) => node === original, originalChat)).toBe(true);
+    expect(await scroller.evaluate((node, original) => node === original, originalScroller)).toBe(true);
+  };
+  const proof = async (name: string) => {
+    await testInfo.attach(name, { body: await page.screenshot(), contentType: 'image/png' });
+  };
+  const navigate = async (label: string, path: string) => {
+    await railLink(page, label).click();
+    await page.waitForURL(addressIs(path));
+  };
+
+  const list = page.locator('[data-slot="list"]');
+  const object = page.locator('[data-slot="object"]');
+  const shell = page.locator('[data-section][data-hydrated]');
+  await navigate('Tasks', imagoPath(homeDriveId, 'tasks'));
+  await list.getByRole('link', { name: 'Due today' }).first().click();
+  await page.waitForURL(addressIs(imagoPath(homeDriveId, 'tasks/view/today')));
+  await expect(shell).toHaveAttribute('data-imago', 'docked');
+  await stillLive();
+  await proof('docked alongside Tasks');
+  await object.getByRole('link', { name: 'Close page' }).click();
+  await expect(shell).toHaveAttribute('data-imago', 'ground');
+  await stillLive();
+
+  await navigate('Messages', imagoPath(homeDriveId, 'messages'));
+  await list.getByText('Transition channel', { exact: true }).click();
+  await page.waitForURL(addressIs(imagoPath(homeDriveId, `messages/${channel.id}`)));
+  await stillLive();
+  await readSamePassage();
+  await object.getByRole('link', { name: 'Close page' }).click();
+  await expect(shell).toHaveAttribute('data-imago', 'ground');
+  await stillLive();
+
+  await list.getByRole('button', { name: 'Showing Home' }).click();
+  await page.getByRole('menuitemradio', { name: 'All drives', exact: true }).click();
+  await page.waitForURL(addressIs(imagoAllDrivesPath(homeDriveId, 'messages')));
+  await list.getByRole('link', { name: 'New message' }).click();
+  await page.waitForURL(addressIs('/imago/dm/new'));
+  await object.getByRole('link', { name: 'Close page' }).click();
+  await page.waitForURL(addressIs('/imago/dm'));
+  await stillLive();
+  await readSamePassage();
+
+  await navigate('Pages', imagoAllDrivesPath(homeDriveId, 'files'));
+  await list.getByRole('button', { name: 'Showing all drives' }).click();
+  await page.getByRole('menuitemradio', { name: 'Home', exact: true }).click();
+  await page.waitForURL(addressIs(imagoPath(homeDriveId, 'files')));
+  await list.getByText('Transition notes', { exact: true }).click();
+  await page.waitForURL(addressIs(filePath));
+  await stillLive();
+  await page.setViewportSize({ width: 1100, height: 820 });
+  await expect(shell).toHaveAttribute('data-imago', 'overlay');
+  await stillLive();
+  await readSamePassage();
+  await proof('tablet Imago overlay');
+  await chat(page).getByRole('button', { name: 'Collapse Imago' }).click();
+  await expect(chat(page)).toHaveCount(0);
+  await object.getByRole('button', { name: 'Ask' }).click();
+  await stillLive();
+
+  await page.setViewportSize({ width: 800, height: 820 });
+  await expect(shell).toHaveAttribute('data-tier', 'narrow');
+  await chat(page).getByRole('button', { name: 'Collapse Imago' }).click();
+  await object.getByRole('button', { name: 'Show sidebar' }).click();
+  await expect(list).toHaveAttribute('data-placement', 'overlay');
+  await page.getByRole('button', { name: 'Dismiss sidebar' }).click();
+  await expect(list).toHaveAttribute('inert', '');
+  await object.getByRole('button', { name: 'Ask' }).click();
+  await stillLive();
+  await readSamePassage();
+
+  await page.setViewportSize({ width: 390, height: 820 });
+  await expect(shell).toHaveAttribute('data-tier', 'phone');
+  await expect(chat(page)).toHaveCount(0);
+  await object.getByRole('button', { name: 'Ask' }).click();
+  await stillLive();
+  await readSamePassage();
+  await proof('phone Imago over the same document');
+  await chat(page).getByRole('button', { name: 'Back to Transition notes' }).click();
+  await expect(object.getByRole('button', { name: 'Ask' })).toBeFocused();
+  await expect(chat(page)).toHaveCount(0);
+
+  await page.setViewportSize({ width: 1440, height: 820 });
+  await expect(shell).toHaveAttribute('data-imago', 'docked');
+  await stillLive();
+  await navigate('Chat', home);
+  await stillLive();
+  await readSamePassage();
+  await proof('full-width reply at the original reading position');
+  expect(turns).toBe(1);
+  expect(await releaseStreams(request)).toBe(1);
+  await expect(said(page, 'assistant')).toContainText('chunk-1');
+  await turnEnded(page);
+  await expect(composer(page)).toHaveValue('A draft for after the reply');
+  await readSamePassage();
 });

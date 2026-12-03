@@ -357,7 +357,7 @@ export function SessionChatView({
             remoteStreams={chat.remoteStreams}
           />
         ) : (
-          <Conversation className="h-full">
+          <Conversation className="h-full" readingConversationId={floats ? conversationId : undefined}>
             <SidebarMessagesContent
               messages={chat.messages}
               assistantName={name}

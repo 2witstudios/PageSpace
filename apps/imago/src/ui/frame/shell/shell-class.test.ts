@@ -7,131 +7,13 @@ import { describe, test } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { listPaneClass } from '../list-pane/list-pane-class';
 import { paneClass } from '../pane/pane-class';
-import { columnsFor, type ColumnState } from '../stage/columns';
-import { stageFor } from '../stage/stage';
 import {
-  chatSlotClass,
   columnClass,
   columnsRowClass,
-  emptySlotClass,
-  listSlotClass,
-  objectSlotClass,
   railClass,
   shellClass,
   stageSheetClass,
 } from './shell-class';
-
-const open: ColumnState = { paneCollapsed: false, imagoCollapsed: false, imagoClosed: false };
-
-/** The list, page, Imago and empty-middle widths for a path and the viewer's column state. */
-const widths = (pathname: string, state: Partial<ColumnState> = {}): readonly string[] => {
-  const stage = stageFor(pathname);
-  const columns = columnsFor(stage, { ...open, ...state });
-  return [listSlotClass(columns, stage.list), objectSlotClass(columns), chatSlotClass(columns), emptySlotClass(columns)];
-};
-
-describe('shell slot widths', () => {
-  test('a drive’s chat', () => {
-    assert({
-      given: 'the drive chat stage, then with its history closed',
-      should: 'open the history beside Imago on the ground; closed, give Imago the frame',
-      actual: [widths('/drive-1'), widths('/drive-1', { paneCollapsed: true })],
-      expected: [
-        ['w-list-pane', 'w-0', 'grow', 'w-0'],
-        ['w-0', 'w-0', 'grow', 'w-0'],
-      ],
-    });
-  });
-
-  test('stage 2', () => {
-    assert({
-      given: 'a section’s list',
-      should: 'open the wide list and give Imago the rest',
-      actual: [widths('/drive-1/files'), widths('/dm')],
-      expected: [
-        ['w-list-pane', 'w-0', 'grow', 'w-0'],
-        ['w-list-pane', 'w-0', 'grow', 'w-0'],
-      ],
-    });
-  });
-
-  test('the Tasks index', () => {
-    assert({
-      given: 'a drive’s Tasks index, the list open and no object',
-      should: 'leave the middle to Imago as the ground, as every section index does',
-      actual: widths('/drive-1/tasks'),
-      expected: ['w-list-pane', 'w-0', 'grow', 'w-0'],
-    });
-  });
-
-  test('a Tasks smart view', () => {
-    assert({
-      given: 'a smart view opened from the Tasks pane',
-      should: 'narrow the pane, fill the middle with the view and dock Imago',
-      actual: widths('/drive-1/tasks/view/today'),
-      expected: ['w-tree-pane', 'grow', 'w-chat-pane', 'w-0'],
-    });
-  });
-
-  test('stage 3', () => {
-    assert({
-      given: 'an open page or conversation',
-      should: 'narrow the list to the tree, fill with the page and dock Imago',
-      actual: [widths('/drive-1/files/page-1'), widths('/dm/conversation-1')],
-      expected: [
-        ['w-tree-pane', 'grow', 'w-chat-pane', 'w-0'],
-        ['w-tree-pane', 'grow', 'w-chat-pane', 'w-0'],
-      ],
-    });
-  });
-
-  test('stage 3 with its pane closed', () => {
-    assert({
-      given: 'an open page with its pane closed',
-      should: 'close the tree and let the page take its room',
-      actual: widths('/drive-1/files/page-1', { paneCollapsed: true }),
-      expected: ['w-0', 'grow', 'w-chat-pane', 'w-0'],
-    });
-  });
-
-  test('settings and the account', () => {
-    assert({
-      given: 'drive settings and the account, alone and then with a screen open',
-      should: 'show the nav beside Imago as the ground, then narrow it beside the screen and dock Imago',
-      actual: [widths('/drive-1/settings'), widths('/account'), widths('/drive-1/settings/general'), widths('/account/display')],
-      expected: [
-        ['w-list-pane', 'w-0', 'grow', 'w-0'],
-        ['w-list-pane', 'w-0', 'grow', 'w-0'],
-        ['w-tree-pane', 'grow', 'w-chat-pane', 'w-0'],
-        ['w-tree-pane', 'grow', 'w-chat-pane', 'w-0'],
-      ],
-    });
-  });
-
-  test('Imago collapsed', () => {
-    assert({
-      given: 'Imago collapsed beside a page, then with no page open',
-      should: 'close Imago’s column beside the page, and ignore the collapse where Imago is the ground',
-      actual: [widths('/drive-1/files/page-1', { imagoCollapsed: true }), widths('/drive-1', { imagoCollapsed: true })],
-      expected: [
-        ['w-tree-pane', 'grow', 'w-0', 'w-0'],
-        ['w-list-pane', 'w-0', 'grow', 'w-0'],
-      ],
-    });
-  });
-
-  test('Imago closed on the ground', () => {
-    assert({
-      given: 'Imago closed with no page open, then a page opened',
-      should: 'give the middle to the empty area, then dock Imago beside the page again',
-      actual: [widths('/drive-1', { imagoClosed: true }), widths('/drive-1/files/page-1', { imagoClosed: true })],
-      expected: [
-        ['w-list-pane', 'w-0', 'w-0', 'grow'],
-        ['w-tree-pane', 'grow', 'w-chat-pane', 'w-0'],
-      ],
-    });
-  });
-});
 
 describe('shell frame classes', () => {
   test('the frame', () => {
@@ -215,7 +97,7 @@ describe('the rail above the panes', () => {
   // under it, and so do its tooltips and the drive and account menus.
   test('the rail is its own positioned layer over the panes', async () => {
     const list = listPaneClass('list');
-    const pane = paneClass('w-list-pane');
+    const pane = paneClass(false);
     const css = await compile([...railClass.split(' '), ...list.split(' '), ...pane.split(' ')]);
     const rail = declarations(css, railClass);
     const zIndex = rail.get('z-index') ?? '';
@@ -255,7 +137,7 @@ describe('the rail above the panes', () => {
 
 describe('shell classes against the theme', () => {
   test('every class resolves', async () => {
-    const classes = [shellClass, stageSheetClass, columnsRowClass, 'w-list-pane w-tree-pane w-chat-pane w-0']
+    const classes = [shellClass, stageSheetClass, columnsRowClass, paneClass(true)]
       .flatMap((list) => list.split(' '))
       .filter((cls, index, all) => all.indexOf(cls) === index);
     const css = await compile(classes);
@@ -265,7 +147,7 @@ describe('shell classes against the theme', () => {
     });
 
     assert({
-      given: `the ${classes.length} classes the frame, the stage sheet and the slot widths emit`,
+      given: `the ${classes.length} classes the frame, the stage sheet and the panes emit`,
       should: 'each generate a rule from the token-locked theme',
       actual: classes.filter((cls) => !selectors.has(`.${cls.replace(/[:/.]/g, (char) => `\\${char}`)}`)),
       expected: [],

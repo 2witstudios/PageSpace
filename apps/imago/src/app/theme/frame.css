@@ -253,3 +253,12 @@
     display: none;
   }
 }
+
+/* All panes and seams use the same interpolable edges. The browser retargets
+   an interrupted transition from the pixels already on screen. */
+@utility workspace-motion {
+  transition: left 320ms var(--ease-pane), right 320ms var(--ease-pane);
+  [data-workspace-resizing] > & {
+    transition: none;
+  }
+}

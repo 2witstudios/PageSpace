@@ -1,7 +1,8 @@
 'use client';
 
 import Link from 'next/link';
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
+import { useSidebarControl } from '../../frame/list-pane/sidebar-controls';
 import type { PageTypeValue } from '@pagespace/lib/utils/enums';
 import { renderPageIcon } from '../../metal/page-icon';
 import { pageTypeIcons } from '../../components/page-type-icon/page-type-icon';
@@ -19,8 +20,8 @@ export const paneRowClass = (current: boolean, roomy = false): string =>
     current ? 'bg-accent-soft font-medium text-accent-deep' : 'text-ink hover:bg-fill',
   );
 
-export function PaneGroup({ label, children }: { readonly label: string; readonly children: ReactNode }) {
-  const [open, setOpen] = useState(true);
+export function PaneGroup({ label, children, stateKey }: { readonly label: string; readonly children: ReactNode; readonly stateKey?: string }) {
+  const [open, setOpen] = useSidebarControl(stateKey, true);
   return (
     <div className="flex flex-col gap-px">
       <button type="button" className={paneGroupLabelClass} aria-expanded={open} onClick={() => setOpen(!open)}>

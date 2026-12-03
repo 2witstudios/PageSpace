@@ -25,7 +25,7 @@ export function PhoneAsk({ href, onPress }: PhoneAskProps): ReactNode {
   );
   if (href === undefined) {
     return (
-      <button type="button" className={phoneHeadAskClass} onClick={onPress}>
+      <button type="button" className={phoneHeadAskClass} data-pane-focus="ask" onClick={onPress}>
         {content}
       </button>
     );

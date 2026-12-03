@@ -17,7 +17,7 @@ export function PhoneChatBack({ pageId, onBack }: PhoneChatBackProps): ReactNode
   const { data } = usePage(pageId);
   const title = pageTabOf(data)?.title;
   return (
-    <button type="button" className={phoneHeadControlClass} aria-label={title === undefined ? 'Back to page' : `Back to ${title}`} onClick={onBack}>
+    <button type="button" className={phoneHeadControlClass} data-pane-focus="back" aria-label={title === undefined ? 'Back to page' : `Back to ${title}`} onClick={onBack}>
       {renderIcon({ name: 'chevronLeft', size: 20 })}
     </button>
   );

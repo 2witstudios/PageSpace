@@ -4,19 +4,20 @@ import { createElement as h } from 'react';
 import { renderToString } from 'react-dom/server';
 import { renderPane } from './pane.render';
 
-const noop = () => {};
+const visible = { placement: 'inline', left: '0px', right: '40%', interactive: true } as const;
+const hidden = { placement: 'hidden', left: '0px', right: '100%', interactive: false } as const;
 
 describe('renderPane()', () => {
   test('an open pane', () => {
     const html = renderToString(
-      renderPane({ open: true, width: 'w-list-pane', content: h('p', null, 'tree'), onTransitionEnd: noop }),
+      renderPane({ layout: visible, slot: 'list', raised: false, content: h('p', null, 'tree') }),
     );
     assert({
       given: 'an open pane',
       should: 'carry its width, the pane motion and its content, reachable',
       actual: [
-        html.includes('w-list-pane'),
-        html.includes('pane-motion'),
+        html.includes('left:0px;right:40%'),
+        html.includes('workspace-motion'),
         html.includes('<p>tree</p>'),
         html.includes('inert'),
         html.includes('aria-hidden'),
@@ -27,7 +28,7 @@ describe('renderPane()', () => {
 
   test('a closed pane', () => {
     const html = renderToString(
-      renderPane({ open: false, width: 'w-0', content: h('p', null, 'kept'), onTransitionEnd: noop }),
+      renderPane({ layout: hidden, slot: 'list', raised: false, content: h('p', null, 'kept') }),
     );
     assert({
       given: 'a closed pane still holding its last content',
@@ -39,7 +40,7 @@ describe('renderPane()', () => {
 
   test('a slot name', () => {
     const html = renderToString(
-      renderPane({ open: true, width: 'w-chat-pane', slot: 'chat', content: null, onTransitionEnd: noop }),
+      renderPane({ layout: visible, slot: 'chat', raised: false, content: null }),
     );
     assert({
       given: 'a pane for the chat slot',

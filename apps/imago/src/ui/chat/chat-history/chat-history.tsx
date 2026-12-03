@@ -7,6 +7,7 @@
 
 import { useRetainedChatSelection } from '@/retained-adapters/session-selection';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useSidebarControl } from '@/ui/frame/list-pane/sidebar-controls';
 import { useUiState } from '@/ui/store/store';
 import type { UiState } from '@/ui/store/state';
 import { dispatch, transactions } from '@/ui/store/transactions';
@@ -32,14 +33,14 @@ export type ChatHistoryProps = {
 };
 
 export function ChatHistory({ drawer = false, onPick, scope }: ChatHistoryProps = {}) {
-  const { agents, agentId, error: agentsError } = useChatAgent();
+  const { agents, agentId, chosenAgent, error: agentsError } = useChatAgent();
   const { conversations, error, hasMore, isLoadingMore, loadMore, revalidate } = useAgentConversations(agentId);
   const chatConversationId = useUiState(selectConversation);
   const chatNew = useUiState(selectNew);
   const activeId = shownConversationId({ chatConversationId, chatNew }, conversations?.[0]?.id ?? null);
   // "Search chats" filters what has loaded: the conversations route has no search yet
   // (needs-api — conversation title search).
-  const [filter, setFilter] = useState('');
+  const [filter, setFilter] = useSidebarControl(`chat:${chosenAgent?.id ?? 'imago'}:filter`, '');
   const query = filter.trim().toLowerCase();
   const shown = conversations?.filter((conversation) => query === '' || conversation.title.toLowerCase().includes(query));
 

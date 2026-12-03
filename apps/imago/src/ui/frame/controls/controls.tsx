@@ -34,7 +34,7 @@ export function CloseSidebar({ section }: { readonly section: HideableSection })
 export function ShowSidebar({ section }: { readonly section: HideableSection }): ReactNode {
   if (usePhone()) return null;
   return (
-    <button type="button" className={`${headControlClass} -ml-2`} aria-label="Show sidebar" title="Show sidebar" onClick={() => dispatch(transactions.expandSection, section)}>
+    <button type="button" className={`${headControlClass} -ml-2`} data-pane-focus="sidebar" aria-label="Show sidebar" title="Show sidebar" onClick={() => dispatch(transactions.expandSection, section)}>
       {renderIcon({ name: 'panelLeftOpen', size: 16 })}
     </button>
   );
@@ -64,7 +64,7 @@ export function CloseImago(): ReactNode {
 export function AskPill({ label = 'Ask' }: { readonly label?: string }): ReactNode {
   if (usePhone()) return null;
   return (
-    <button type="button" className={askPillClass} onClick={() => dispatch(transactions.expandImago, undefined)}>
+    <button type="button" className={askPillClass} data-pane-focus="ask" onClick={() => dispatch(transactions.expandImago, undefined)}>
       <ImagoOrb size="glyph" live />
       {label}
     </button>
@@ -76,11 +76,11 @@ export function AskPill({ label = 'Ask' }: { readonly label?: string }): ReactNo
  * and Imago takes the middle: closing the page reopens Imago whether it was collapsed beside
  * the page or closed on an earlier ground, so the middle is never left empty by this.
  */
-export function ClosePage({ href }: { readonly href: string }): ReactNode {
+export function ClosePage({ href, navigate }: { readonly href: string; readonly navigate?: (href: string) => void }): ReactNode {
   return (
     <>
       <span className={headDividerClass} aria-hidden="true" />
-      <Link href={href} prefetch={true} className={headControlClass} aria-label="Close page" title="Close page" onClick={() => dispatch(transactions.openImago, undefined)}>
+      <Link href={href} prefetch={true} className={headControlClass} aria-label="Close page" title="Close page" onNavigate={navigate === undefined ? undefined : (event) => { event.preventDefault(); navigate(href); }}>
         {renderIcon({ name: 'close', size: 12 })}
       </Link>
     </>
