@@ -75,7 +75,7 @@ const DESCRIPTIONS: Readonly<Record<string, string>> = {
   '/account/hotkeys': 'Customize keyboard shortcuts',
   '/account/privacy': 'Review or withdraw cookie consent',
   '/account/ai': 'What this deployment can use',
-  '/account/agent-accounts': 'API keys Imago can use unseen',
+  '/account/agent-accounts': 'Manage credentials, approvals, and grants',
   '/account/commands': 'Register pages as slash commands',
   '/account/plan': 'Your plan and what it includes',
   '/account/billing': 'Payment methods and invoices',

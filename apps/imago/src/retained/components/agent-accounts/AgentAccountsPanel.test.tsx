@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { mount, unmountAll } from '@/ui/test-support/dom';
+import { click, mount, unmountAll } from '@/ui/test-support/dom';
 
 const fixtures = vi.hoisted(() => ({
   accounts: [
@@ -27,7 +27,7 @@ const fixtures = vi.hoisted(() => ({
 }));
 
 vi.mock('@/retained/hooks/useAgentAccounts', () => ({
-  agentAccountsUrl: () => '/api/user/agent-accounts',
+  agentAccountsUrl: () => '/api/agents/custom/accounts',
   useAgentAccounts: () => ({
     configured: true,
     accounts: fixtures.accounts,
@@ -43,23 +43,23 @@ const { AgentAccountsPanel } = await import('./AgentAccountsPanel');
 
 afterEach(unmountAll);
 
-describe('AgentAccountsPanel on the account route (IMC-7.30)', () => {
-  test('lists each account with its status and a Revoke button named for it', () => {
-    const root = mount(<AgentAccountsPanel scope={{ kind: 'user' }} layout="page" />);
+describe('AgentAccountsPanel for a custom page agent', () => {
+  test('lists each account and its revoke control', () => {
+    const root = mount(<AgentAccountsPanel scope={{ kind: 'agent_page', pageId: 'custom' }} />);
     assert({
       given: 'two active accounts',
-      should: 'list them by name and label each Revoke button with the account name',
+      should: 'show both names, both revoke controls, and the account site',
       actual: [
-        root.querySelector('[aria-label="Revoke Stripe (test mode)"]') !== null,
-        root.querySelector('[aria-label="Revoke Linear"]') !== null,
+        root.textContent?.includes('Stripe (test mode)') && root.textContent?.includes('Linear'),
+        Array.from(root.querySelectorAll('button')).filter((button) => button.textContent === 'Revoke').length,
         root.textContent?.includes('api.linear.app'),
       ],
-      expected: [true, true, true],
+      expected: [true, 2, true],
     });
   });
 
   test('an account whose credential is unusable reads Not ready, and the others do not', () => {
-    const root = mount(<AgentAccountsPanel scope={{ kind: 'user' }} layout="page" />);
+    const root = mount(<AgentAccountsPanel scope={{ kind: 'agent_page', pageId: 'custom' }} />);
     assert({
       given: 'an active account with an unusable credential',
       should: 'show "Not ready — add it again" once, beside that account',
@@ -68,18 +68,22 @@ describe('AgentAccountsPanel on the account route (IMC-7.30)', () => {
     });
   });
 
-  test('the add form is inline, not a dialog, and cannot submit while empty', () => {
-    const root = mount(<AgentAccountsPanel scope={{ kind: 'user' }} layout="page" />);
-    const addButton = Array.from(root.querySelectorAll('button')).find((button) => button.textContent === 'Add account');
+  test('adding an account opens the form in a dialog', () => {
+    const root = mount(<AgentAccountsPanel scope={{ kind: 'agent_page', pageId: 'custom' }} />);
+    const addButton = Array.from(root.querySelectorAll('button')).find((button) => button.textContent?.trim() === 'Add account');
+    if (!addButton) throw new Error('Missing Add account control');
+    const inlineKey = root.querySelector('input[type="password"]');
+    click(addButton);
+    const dialog = document.querySelector('[role="dialog"]');
     assert({
-      given: 'the account route with no draft',
-      should: 'render the Add an account form inline with a disabled Add account button and no dialog',
+      given: 'the custom agent’s Add account control',
+      should: 'open a dialog with the add form',
       actual: [
-        root.textContent?.includes('Add an account'),
-        root.querySelector('[role="dialog"]'),
-        addButton?.hasAttribute('disabled'),
+        inlineKey,
+        dialog?.textContent?.includes('Add an account'),
+        Boolean(dialog?.querySelector('input[type="password"]')),
       ],
-      expected: [true, null, true],
+      expected: [null, true, true],
     });
   });
 });

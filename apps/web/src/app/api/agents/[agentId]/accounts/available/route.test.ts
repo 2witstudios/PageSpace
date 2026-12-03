@@ -20,7 +20,7 @@ const get = () => GET(new Request('http://localhost/api/agents/imago/accounts/av
 beforeEach(() => {
   vi.resetAllMocks();
   authenticate.mockResolvedValue({ userId: 'owner', tokenType: 'session', sessionId: 's1', tokenVersion: 0, role: 'user', adminRoleVersion: 0 });
-  authority.mockReturnValue({ listAccounts } as NonNullable<ReturnType<typeof getAccountAuthority>>);
+  authority.mockReturnValue({ listAccounts } as unknown as NonNullable<ReturnType<typeof getAccountAuthority>>);
 });
 
 describe('GET Imago credential inventory', () => {

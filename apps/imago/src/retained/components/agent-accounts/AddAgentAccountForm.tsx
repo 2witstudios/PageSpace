@@ -21,8 +21,7 @@ import {
 } from './agent-account-form.model';
 
 /**
- * The add-an-account form, shared by the dialog on an agent page and the inline form on the account
- * route. It LEADS with a dedicated account for the agent; a personal login is stored only after the
+ * The agent page's add-an-account form defaults to a dedicated account. A personal login is stored only after the
  * explicit acknowledgment, and the acknowledgment given is recorded on the account (Λ3). The key is
  * validated and posted here, and nowhere else.
  */
@@ -33,7 +32,7 @@ export function AddAgentAccountForm({
 }: {
   readonly scope: AgentAccountScope;
   readonly onCreated: () => void;
-  /** Called after the fields are cleared; a dialog closes here, the inline form has nothing to close. */
+  /** Closes the dialog after the form clears its fields. */
   readonly onCancel?: () => void;
 }) {
   const mountId = useId();

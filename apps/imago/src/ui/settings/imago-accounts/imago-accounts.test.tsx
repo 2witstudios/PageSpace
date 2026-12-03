@@ -32,7 +32,7 @@ describe('Imago Accounts', () => {
 
     const link = root.querySelector('a');
     expect(link?.textContent?.trim()).toBe('Manage credentials');
-    expect(link?.getAttribute('href')).toBe('/account/agent-accounts');
+    expect(link?.getAttribute('href')).toBe('/settings/agent-accounts');
     link?.focus();
     expect(document.activeElement).toBe(link);
   });
