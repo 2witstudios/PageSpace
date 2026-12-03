@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type TestInfo } from '@playwright/test';
 import { factories } from '@pagespace/db/test/factories';
+import { provisionHomeDriveIfNeeded } from '@pagespace/lib/onboarding/home-drive';
 import { authedContext } from '../fixtures/chat.fixture';
 import { deleteUsers, freshBrowser, hydrated, imagoPath, imagoUser, signIn } from '../fixtures/imago.fixture';
 import { seedUser } from '../support/db';
@@ -29,6 +30,7 @@ async function geometry(input: Locator) {
       differences: textLayout.filter((property) => native[property] !== mirrored[property])
         .map((property) => [property, native[property], mirrored[property]]),
       fontSize: native.fontSize,
+      inputBoxWidth: textarea.getBoundingClientRect().width,
       inputWidth: textarea.clientWidth,
       inputHeight: textarea.clientHeight,
       overlayWidth: overlay.getBoundingClientRect().width,
@@ -105,7 +107,7 @@ async function record(input: Locator, name: string, info: TestInfo) {
     body: JSON.stringify(await geometry(input), null, 2),
     contentType: 'application/json',
   });
-  await info.attach(name, { body: await input.screenshot(), contentType: 'image/png' });
+  await info.attach(name, { body: await input.screenshot({ caret: 'initial' }), contentType: 'image/png' });
 }
 
 for (const surface of surfaces) {
@@ -119,6 +121,8 @@ for (const surface of surfaces) {
         : await authedContext(browser, user.sessionToken, baseURL!, { hasTouch: width === 390 });
 
       try {
+        // The Classic fixture shortcuts sign-in, where Home provisions the personal /plan command.
+        if (!('homeDriveId' in user)) await provisionHomeDriveIfNeeded(user.userId);
         const page = context.pages()[0] ?? await context.newPage();
         const cdp = await context.newCDPSession(page);
         if (imago && width === 390) {
@@ -133,9 +137,9 @@ for (const surface of surfaces) {
         } else if (surface === 'Classic sidebar') {
           const doc = await factories.createPage(user.driveId, { type: 'DOCUMENT', title: 'Composer sidebar' });
           await page.goto(`/dashboard/${user.driveId}/${doc.id}`);
-          const toggle = page.getByRole('button', { name: 'Toggle assistant panel' });
+          const toggle = page.getByRole('button', { name: /^(Toggle|Collapse) assistant panel$/ });
           scope = page.getByTestId('sidebar-chat-tab');
-          if (!(await scope.isVisible())) await toggle.click();
+          if (!(await scope.isVisible())) await toggle.click({ timeout: 10_000 });
         } else {
           await page.goto(`/dashboard/${user.driveId}`);
           scope = page.getByTestId('global-assistant-view');
@@ -143,6 +147,10 @@ for (const surface of surfaces) {
 
         const input = scope.getByTestId('chat-textarea');
         await expect(input).toBeEditable();
+        if (surface === 'Classic sidebar' && width === 1280) {
+          // A flex pane can allocate a fractional width that clientWidth rounds.
+          await input.evaluate((el) => { el.parentElement!.style.flex = '0 0 188.25px'; });
+        }
         if (!imago && width === 390) {
           await page.evaluate(() => document.documentElement.classList.add('capacitor-ios'));
         }
@@ -159,9 +167,11 @@ for (const surface of surfaces) {
         await expect(async () => {
           await input.fill('');
           await input.pressSequentially('/plan');
-          await expect(page.getByRole('option', { name: /^\/plan,/ })).toBeVisible({ timeout: 1500 });
+          await expect(page.getByRole('option', { name: /^\/plan,/ })).toHaveAttribute('aria-selected', 'true', { timeout: 1500 });
         }).toPass({ timeout: 20_000 });
-        await page.getByRole('option', { name: /^\/plan,/ }).click();
+        await input.press('Tab');
+        await expect(input).toBeFocused();
+        await expect(page.getByRole('option', { name: /^\/plan,/ })).toHaveCount(0);
         await input.pressSequentially('hello');
         await expect(input).toHaveValue('/plan hello');
         await expect(overlay).toHaveText('/plan hello');
@@ -184,6 +194,7 @@ for (const surface of surfaces) {
           await page.emulateMedia({ forcedColors: 'none' });
         }
 
+        await input.focus();
         await input.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(el.value.length, el.value.length));
         // Soft wraps, including a URL-like word wider than the entire composer.
         const long = ` ${'wrapped words in the composer '.repeat(55)}${'x'.repeat(160)} final W`;
@@ -192,6 +203,7 @@ for (const surface of surfaces) {
         await expect.poll(async () => (await geometry(input)).overlayTop).toBeGreaterThan(0);
         const overflowing = await geometry(input);
         expect(overflowing.scrollbar).toBe(17);
+        expect(overflowing.inputBoxWidth).toBe(overflowing.inputWidth + overflowing.scrollbar);
         expect(overflowing.overlayWidth).toBe(overflowing.inputWidth);
         expect(overflowing.overlayHeight).toBe(overflowing.inputHeight);
         expect(overflowing.overlayScrollHeight).toBe(overflowing.inputScrollHeight);

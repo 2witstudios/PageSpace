@@ -9391,6 +9391,9 @@
     -webkit-user-select: none;
     user-select: none;
   }
+  textarea:has(+ [data-mention-overlay]) {
+    width: round(down, 100%, 1px);
+  }
   .capacitor-ios input,
 .capacitor-ios textarea,
 .capacitor-ios [data-mention-overlay],

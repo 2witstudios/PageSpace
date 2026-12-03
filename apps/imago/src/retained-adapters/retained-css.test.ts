@@ -71,6 +71,15 @@ const unlayeredRules = (): Map<string, Record<string, string>> => {
   return rules;
 };
 
+test('the retained tokenized composer aligns its native width with the integer mirror viewport', () => {
+  assert({
+    given: 'a retained textarea with a token overlay in a fractional-width pane',
+    should: 'round the native wrap width before measuring it with clientWidth',
+    actual: unlayeredRules().get('textarea:has(+ [data-mention-overlay])')?.width,
+    expected: 'round(down, 100%, 1px)',
+  });
+});
+
 describe('a chat bubble’s words', () => {
   const blocks = ':is(p, ul, ol, blockquote, pre, table, h1, h2, h3, h4, h5, h6, hr, figure)';
 
