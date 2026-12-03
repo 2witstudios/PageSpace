@@ -1,12 +1,3 @@
-/**
- * Contract tests for GET/POST/PATCH/DELETE /api/ai/settings.
- *
- * Post-BYOK + OpenRouter consolidation: GET reports deployment-level provider
- * availability for every vendor (all OpenRouter-backed in cloud), POST/DELETE
- * return 410 Gone, PATCH updates the user's selected provider/model and rejects
- * unavailable providers with 503 and non-allowlist models for free users with 403.
- */
-
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import type { SessionAuthResult } from '@/lib/auth';
 
@@ -27,6 +18,14 @@ vi.mock('@/lib/auth', () => ({
   authenticateRequestWithOptions: vi.fn(),
   isAuthError: vi.fn(),
   getPrincipalDriveAccess: vi.fn(async () => true),
+}));
+
+vi.mock('@/lib/ai/core/ollama-models', () => ({
+  discoverOllamaModels: vi.fn(async () => Response.json({
+    success: true,
+    models: { 'llama3.2:latest': 'Llama 3.2' },
+    baseUrl: 'http://localhost:11434',
+  })),
 }));
 
 vi.mock('@/lib/ai/core/org-model-policy', () => ({
@@ -56,12 +55,7 @@ vi.mock('@pagespace/lib/deployment-mode', () => ({
 
 vi.mock('@/lib/subscription/rate-limit-middleware', () => ({
   requiresProSubscription: vi.fn(() => false),
-  createAdminRestrictedResponse: vi.fn(() =>
-    new Response(
-      JSON.stringify({ error: 'Provider restricted', message: 'This provider is restricted to administrators.' }),
-      { status: 403, headers: { 'Content-Type': 'application/json' } }
-    )
-  ),
+
 }));
 
 import { GET, POST, PATCH, DELETE } from '../route';
@@ -69,7 +63,7 @@ import { aiSettingsRepository } from '@/lib/repositories/ai-settings-repository'
 import { authenticateRequestWithOptions, getPrincipalDriveAccess, isAuthError } from '@/lib/auth';
 import { offeredModels } from '@/lib/ai/core/org-model-policy';
 import { isOnPrem } from '@pagespace/lib/deployment-mode';
-import { requiresProSubscription, createAdminRestrictedResponse } from '@/lib/subscription/rate-limit-middleware';
+import { requiresProSubscription } from '@/lib/subscription/rate-limit-middleware';
 
 const ENV_KEYS = [
   'OPENROUTER_DEFAULT_API_KEY',
@@ -93,7 +87,7 @@ const mockSession = (userId: string, role: 'user' | 'admin' = 'user'): SessionAu
 });
 
 function makeRequest(method: 'GET' | 'POST' | 'PATCH' | 'DELETE', body?: unknown): Request {
-  return new Request('http://localhost:3000/api/ai/settings', {
+  return new Request('http://localhost:3000/api/ai/settings?view=models', {
     method,
     headers: { 'Content-Type': 'application/json' },
     body: body ? JSON.stringify(body) : undefined,
@@ -122,79 +116,69 @@ describe('AI settings route', () => {
   });
 
   describe('GET', () => {
-    it('POL-8 (partial) with a driveId the caller can reach, returns the models that drive\'s org allows, as the server computed them', async () => {
+    it('lets the previous Imago picker index the current response and apply model policy', async () => {
+      process.env.OPENROUTER_DEFAULT_API_KEY = 'or-key';
+      process.env.GLM_CODER_DEFAULT_API_KEY = 'glm-key';
+      process.env.OLLAMA_BASE_URL = 'https://local.example.test';
       vi.mocked(offeredModels).mockResolvedValueOnce({ openai: ['openai/gpt-5.4-nano'] });
+
       const response = await GET(new Request('http://localhost:3000/api/ai/settings?driveId=drive-org'));
+      const providerSettings = await response.json();
+      // The previous compact picker directly indexes the map on every catalog family.
+      const previousClientCanChoose = (providerId: string) =>
+        (providerSettings.providers[providerId]?.isAvailable ?? false)
+        && (!providerSettings.allowedModels || providerId in providerSettings.allowedModels);
+
+      expect(['openai', 'anthropic', 'ollama', 'glm'].filter(previousClientCanChoose)).toEqual(['openai']);
+      expect(providerSettings.userSubscriptionTier).toBe('pro');
+      expect(providerSettings.allowedModels.openai).toEqual(['openai/gpt-5.4-nano']);
+      expect(JSON.stringify(providerSettings)).not.toContain('local.example.test');
+    });
+
+    it('returns an indexable empty map to the previous Imago picker when no models are configured', async () => {
+      const providerSettings = await (await GET(new Request('http://localhost:3000/api/ai/settings'))).json();
+      expect(providerSettings.providers.openai?.isAvailable ?? false).toBe(false);
+    });
+
+    it('POL-8 (partial) with a driveId the caller can reach, returns the models that drive\'s org allows, as the server computed them', async () => {
+      process.env.OPENROUTER_DEFAULT_API_KEY = 'or-key';
+      vi.mocked(offeredModels).mockResolvedValueOnce({ openai: ['openai/gpt-5.4-nano'] });
+      const response = await GET(new Request('http://localhost:3000/api/ai/settings?view=models&driveId=drive-org'));
       const body = await response.json();
 
       expect(response.status).toBe(200);
       expect(getPrincipalDriveAccess).toHaveBeenCalledWith(expect.objectContaining({ userId: mockUserId }), 'drive-org');
       expect(offeredModels).toHaveBeenCalledWith('drive-org');
-      expect(body.allowedModels).toEqual({ openai: ['openai/gpt-5.4-nano'] });
+      expect(body.chatModels).toEqual([expect.objectContaining({ id: 'openai/gpt-5.4-nano' })]);
+      expect(body).not.toHaveProperty('allowedModels');
     });
 
     it('POL-8 (partial) a drive the caller cannot reach is not found, and its policy is never read', async () => {
       vi.mocked(getPrincipalDriveAccess).mockResolvedValueOnce(false);
-      const response = await GET(new Request('http://localhost:3000/api/ai/settings?driveId=drive-other'));
+      const response = await GET(new Request('http://localhost:3000/api/ai/settings?view=models&driveId=drive-other'));
 
       expect(response.status).toBe(404);
       expect(offeredModels).not.toHaveBeenCalled();
     });
 
-    it('POL-8 (partial) without a driveId nothing is restricted (allowedModels null)', async () => {
+    it('offers an empty list when no chat models are configured', async () => {
       const body = await (await GET(makeRequest('GET'))).json();
-      expect(offeredModels).toHaveBeenCalledWith(null);
-      expect(body.allowedModels).toBeNull();
-    });
-
-    it('reports providers as unavailable when no env keys are set', async () => {
-      const response = await GET(makeRequest('GET'));
-      const body = await response.json();
-
-      expect(response.status).toBe(200);
-      expect(body.providers.anthropic.isAvailable).toBe(false);
-      expect(body.providers.openai.isAvailable).toBe(false);
-      expect(body.providers.google.isAvailable).toBe(false);
+      expect(body.chatModels).toEqual([]);
       expect(body.isAnyProviderConfigured).toBe(false);
     });
 
-    it('reports all cloud vendors available once OPENROUTER_DEFAULT_API_KEY is set', async () => {
+    it('offers only curated OpenRouter models to regular users in a hosted deployment', async () => {
       process.env.OPENROUTER_DEFAULT_API_KEY = 'or-key';
+      process.env.GLM_CODER_DEFAULT_API_KEY = 'glm-key';
+      process.env.OLLAMA_BASE_URL = 'http://localhost:11434';
 
-      const response = await GET(makeRequest('GET'));
-      const body = await response.json();
+      const body = await (await GET(makeRequest('GET'))).json();
 
-      // Every cloud vendor is OpenRouter-backed, so the single key lights them all up.
-      expect(body.providers.openai.isAvailable).toBe(true);
-      expect(body.providers.anthropic.isAvailable).toBe(true);
-      expect(body.providers.google.isAvailable).toBe(true);
-      expect(body.providers.xai.isAvailable).toBe(true);
-      expect(body.providers.deepseek.isAvailable).toBe(true);
+      expect(body).not.toHaveProperty('providers');
+      expect(body).not.toHaveProperty('pageSpaceBackend');
       expect(body.isAnyProviderConfigured).toBe(true);
-    });
-
-    it('does not return the retired pageSpaceBackend field', async () => {
-      process.env.OPENROUTER_DEFAULT_API_KEY = 'or-key';
-
-      const response = await GET(makeRequest('GET'));
-      const body = await response.json();
-
-      expect(body.pageSpaceBackend).toBeUndefined();
-    });
-
-    it('exposes all OpenRouter-backed vendor providers in cloud mode when configured', async () => {
-      process.env.OPENROUTER_DEFAULT_API_KEY = 'or-key';
-
-      const response = await GET(makeRequest('GET'));
-      const body = await response.json();
-
-      // Cloud mode: every OpenRouter-backed vendor shows up once the key is set.
-      // GLM (direct/admin-only) has its own separate key gate.
-      expect(body.providers.anthropic.isAvailable).toBe(true);
-      expect(body.providers.openai.isAvailable).toBe(true);
-      expect(body.providers.google.isAvailable).toBe(true);
-      expect(body.providers.xai.isAvailable).toBe(true);
-      expect(body.providers.mistral.isAvailable).toBe(true);
+      expect(body.chatModels).toContainEqual(expect.objectContaining({ id: 'z-ai/glm-5.3-flash', displayName: 'GLM 5.3 Flash' }));
+      expect(body.chatModels.every((model: { id: string }) => model.id.includes('/'))).toBe(true);
     });
 
     it('returns isAdmin: false for regular users', async () => {
@@ -209,63 +193,57 @@ describe('AI settings route', () => {
       expect((await response.json()).isAdmin).toBe(true);
     });
 
-    it('reports glm unavailable when GLM_CODER_DEFAULT_API_KEY is unset', async () => {
+    it('offers only approved hosted choices even to admins with alternate backends configured', async () => {
+      vi.mocked(authenticateRequestWithOptions).mockResolvedValue(mockSession(mockUserId, 'admin'));
       process.env.OPENROUTER_DEFAULT_API_KEY = 'or-key';
-      const response = await GET(makeRequest('GET'));
-      expect((await response.json()).providers.glm.isAvailable).toBe(false);
-    });
-
-    it('reports glm available when GLM_CODER_DEFAULT_API_KEY is set', async () => {
       process.env.GLM_CODER_DEFAULT_API_KEY = 'glm-key';
-      const response = await GET(makeRequest('GET'));
-      expect((await response.json()).providers.glm.isAvailable).toBe(true);
+      process.env.OLLAMA_BASE_URL = 'http://localhost:11434';
+      const body = await (await GET(makeRequest('GET'))).json();
+      expect(body.chatModels).toContainEqual(expect.objectContaining({ id: 'z-ai/glm-5.3-flash' }));
+      expect(body.chatModels.every((model: { id: string }) => model.id.includes('/'))).toBe(true);
     });
 
-    it('reports the public zai provider available when the OpenRouter key is set', async () => {
-      // zai is OpenRouter-backed; without it in ALL_PROVIDER_NAMES the availability
-      // map omits it and the picker/agent-config show "Setup Required".
-      process.env.OPENROUTER_DEFAULT_API_KEY = 'or-key';
-      const response = await GET(makeRequest('GET'));
-      expect((await response.json()).providers.zai.isAvailable).toBe(true);
-    });
-
-    it('reports the public zai provider unavailable when the OpenRouter key is unset', async () => {
-      delete process.env.OPENROUTER_DEFAULT_API_KEY;
-      const response = await GET(makeRequest('GET'));
-      expect((await response.json()).providers.zai.isAvailable).toBe(false);
-    });
-
-    it('does not expose a paid `openrouter` or `pagespace` provider key', async () => {
-      process.env.OPENROUTER_DEFAULT_API_KEY = 'or-key';
-
-      const response = await GET(makeRequest('GET'));
-      const body = await response.json();
-
-      // The removed virtual providers no longer appear in the availability map.
-      expect(body.providers.openrouter).toBeUndefined();
-      expect(body.providers.openrouter_free).toBeUndefined();
-      expect(body.providers.pagespace).toBeUndefined();
-    });
-
-    it('reports ollama unavailable when OLLAMA_BASE_URL is unset', async () => {
-      process.env.OPENROUTER_DEFAULT_API_KEY = 'or-key';
-      const response = await GET(makeRequest('GET'));
-      expect((await response.json()).providers.ollama.isAvailable).toBe(false);
-    });
-
-    it('exposes configured local providers in onprem mode without masking', async () => {
-      vi.mocked(isOnPrem).mockReturnValue(true);
-      process.env.OPENROUTER_DEFAULT_API_KEY = 'set';
+    it.each([true, false])('shows discovered model choices when hosted chat is unavailable (on-prem: %s)', async (onPrem) => {
+      vi.mocked(isOnPrem).mockReturnValue(onPrem);
+      if (onPrem) process.env.OPENROUTER_DEFAULT_API_KEY = 'or-key';
       process.env.OLLAMA_BASE_URL = 'http://localhost:11434';
 
-      const response = await GET(makeRequest('GET'));
-      const body = await response.json();
+      const body = await (await GET(makeRequest('GET'))).json();
 
-      // On-prem: cloud providers still hidden (not in ONPREM_ALLOWED_PROVIDERS)
-      expect(body.providers.anthropic.isAvailable).toBe(false);
-      expect(body.providers.openai.isAvailable).toBe(false);
-      // On-prem: local providers are NOT masked — ollama shows up
-      expect(body.providers.ollama.isAvailable).toBe(true);
+      expect(body.chatModels).toEqual([
+        { id: 'llama3.2:latest', displayName: 'Llama 3.2', provider: 'local', requiresPaidPlan: false },
+      ]);
+      expect(body.imageGenerationAvailable).toBe(!onPrem);
+      expect(JSON.stringify(body)).not.toContain('http://localhost:11434');
+      expect(body).not.toHaveProperty('providers');
+    });
+
+    it('offers a configured Azure deployment to a fresh on-prem account and accepts that choice', async () => {
+      vi.mocked(isOnPrem).mockReturnValue(true);
+      process.env.AZURE_OPENAI_API_KEY = 'azure-test-key';
+      process.env.AZURE_OPENAI_ENDPOINT = 'https://azure.example.test/openai/deployments/private-chat/';
+      vi.mocked(aiSettingsRepository.getUserSettings).mockResolvedValue({
+        id: mockUserId,
+        currentAiProvider: 'zai',
+        currentAiModel: 'z-ai/glm-5.3-flash',
+        subscriptionTier: 'free',
+        imageGenerationModel: null,
+      });
+      const settings = await (await GET(makeRequest('GET'))).json();
+      expect(settings.chatModels).toEqual([
+        { provider: 'configured', id: 'private-chat', displayName: 'Configured model', requiresPaidPlan: false },
+      ]);
+      expect(settings).toMatchObject({ currentModel: 'private-chat', isAnyProviderConfigured: true });
+      expect(JSON.stringify(settings)).not.toContain('azure.example.test');
+      expect(aiSettingsRepository.updateProviderSettings).not.toHaveBeenCalled();
+
+      const [{ provider, id }] = settings.chatModels;
+      expect((await PATCH(makeRequest('PATCH', { provider, model: 'another-deployment' }))).status).toBe(400);
+      expect(aiSettingsRepository.updateProviderSettings).not.toHaveBeenCalled();
+      expect((await PATCH(makeRequest('PATCH', { provider, model: id }))).status).toBe(200);
+      expect(aiSettingsRepository.updateProviderSettings).toHaveBeenCalledWith(mockUserId, {
+        provider: 'azure_openai', model: 'private-chat',
+      });
     });
 
     it('returns the selection and refuses a retired personal Business tier', async () => {
@@ -277,12 +255,14 @@ describe('AI settings route', () => {
         imageGenerationModel: null,
       });
 
+      process.env.OPENROUTER_DEFAULT_API_KEY = 'or-key';
+      vi.mocked(requiresProSubscription).mockImplementation((_, __, tier) => tier === 'free');
       const response = await GET(makeRequest('GET'));
       const body = await response.json();
 
       expect(body.currentProvider).toBe('anthropic');
       expect(body.currentModel).toBe('anthropic/claude-sonnet-4.6');
-      expect(body.userSubscriptionTier).toBe('free');
+      expect(body.chatModels).toContainEqual(expect.objectContaining({ id: body.currentModel, requiresPaidPlan: true }));
     });
 
     it('falls back to the default provider/model when the user has no selection', async () => {
@@ -299,7 +279,6 @@ describe('AI settings route', () => {
 
       expect(body.currentProvider).toBe('anthropic');
       expect(body.currentModel).toBe('anthropic/claude-haiku-5.5');
-      expect(body.userSubscriptionTier).toBe('free');
     });
 
     // Model retirements land with every catalog refresh, and the stored selection is
@@ -431,7 +410,7 @@ describe('AI settings route', () => {
       const body = await response.json();
 
       expect(response.status).toBe(503);
-      expect(body.error).toContain('not configured');
+      expect(body.error).toContain('unavailable');
       expect(aiSettingsRepository.updateProviderSettings).not.toHaveBeenCalled();
     });
 
@@ -439,7 +418,7 @@ describe('AI settings route', () => {
       vi.mocked(isOnPrem).mockReturnValue(true);
       process.env.OLLAMA_BASE_URL = 'http://localhost:11434';
 
-      const response = await PATCH(makeRequest('PATCH', { provider: 'ollama' }));
+      const response = await PATCH(makeRequest('PATCH', { provider: 'local', model: 'llama3.2:latest' }));
 
       expect(response.status).toBe(200);
     });
@@ -460,8 +439,17 @@ describe('AI settings route', () => {
       const body = await response.json();
 
       expect(response.status).toBe(400);
-      expect(body.error).toContain('Model is required');
+      expect(body.error).toContain('valid chat model');
     });
+
+    it.each(['anthropic/claude-3.5-haiku', 'constructor', 'openai/gpt-5.4-nano'])(
+      'refuses a stale, inherited, or mismatched model id %s without writing the setting',
+      async (model) => {
+        process.env.OPENROUTER_DEFAULT_API_KEY = 'or-key';
+        expect((await PATCH(makeRequest('PATCH', { provider: 'anthropic', model }))).status).toBe(400);
+        expect(aiSettingsRepository.updateProviderSettings).not.toHaveBeenCalled();
+      },
+    );
 
     it('returns 403 when a free user selects a non-allowlist model', async () => {
       process.env.OPENROUTER_DEFAULT_API_KEY = 'or-key';
@@ -503,35 +491,20 @@ describe('AI settings route', () => {
       expect(response.status).toBe(200);
     });
 
-    it('returns 403 when a non-admin selects an admin-only provider (glm)', async () => {
+    it.each(['user', 'admin'] as const)('refuses direct-only selections for a %s', async (role) => {
+      vi.mocked(authenticateRequestWithOptions).mockResolvedValue(mockSession(mockUserId, role));
       process.env.GLM_CODER_DEFAULT_API_KEY = 'glm-key';
-
-      const response = await PATCH(makeRequest('PATCH', {
-        provider: 'glm',
-        model: 'glm-5.3-flash',
-      }));
-      const body = await response.json();
-
-      expect(response.status).toBe(403);
-      expect(body.message).toContain('restricted to administrators');
-      expect(createAdminRestrictedResponse).toHaveBeenCalled();
+      const response = await PATCH(makeRequest('PATCH', { provider: 'glm', model: 'glm-5.4' }));
+      expect(response.status).toBe(503);
       expect(aiSettingsRepository.updateProviderSettings).not.toHaveBeenCalled();
     });
 
-    it('allows an admin to select an admin-only provider (glm)', async () => {
-      vi.mocked(authenticateRequestWithOptions).mockResolvedValue(mockSession(mockUserId, 'admin'));
-      process.env.GLM_CODER_DEFAULT_API_KEY = 'glm-key';
-
-      const response = await PATCH(makeRequest('PATCH', {
-        provider: 'glm',
-        model: 'glm-5.3-flash',
-      }));
-
-      expect(response.status).toBe(200);
-      expect(aiSettingsRepository.updateProviderSettings).toHaveBeenCalledWith(mockUserId, {
-        provider: 'glm',
-        model: 'glm-5.3-flash',
-      });
+    it('rejects a local model when discovery proves it is not installed', async () => {
+      vi.mocked(isOnPrem).mockReturnValue(true);
+      process.env.OLLAMA_BASE_URL = 'http://localhost:11434';
+      const response = await PATCH(makeRequest('PATCH', { provider: 'local', model: 'retired-model' }));
+      expect(response.status).toBe(400);
+      expect(aiSettingsRepository.updateProviderSettings).not.toHaveBeenCalled();
     });
   });
 });

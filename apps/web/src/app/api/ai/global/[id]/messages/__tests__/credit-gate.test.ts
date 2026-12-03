@@ -100,6 +100,8 @@ vi.mock('@pagespace/lib/logging/logger-config', () => ({
   logPerformance: vi.fn(),
 }));
 
+vi.mock('@pagespace/lib/agents/imago-reach', () => ({ imagoExcludedDriveIds: vi.fn().mockResolvedValue(new Set()) }));
+
 vi.mock('@pagespace/lib/audit/audit-log', () => ({ auditRequest: vi.fn() }));
 
 const mockConversation = {
@@ -358,14 +360,6 @@ vi.mock('@/lib/ai/core/model-capabilities', () => ({
   getToolMediaCapabilities: vi.fn().mockReturnValue({ hasVision: true, hasPdfInput: false, hasToolResultMedia: true }),
   DEFAULT_IMAGE_MODEL: 'google/gemini-3.1-flash-image',
 }));
-vi.mock('@/lib/ai/core/ai-providers-config', () => ({
-  isModelAllowedForTier: vi.fn().mockReturnValue(true),
-  ADMIN_ONLY_PROVIDERS: new Set<string>([]),
-  resolveProviderModel: vi.fn((sp: string, sm: string) => ({
-    provider: sp && sm ? sp : 'openai',
-    model: sm || 'openai/gpt-5.4-nano',
-  })),
-}));
 vi.mock('@/lib/ai/core/tool-utils', () => ({
   mergeToolSets: vi.fn((a: Record<string, unknown>, b: Record<string, unknown>) => ({ ...a, ...b })),
 }));
@@ -458,6 +452,22 @@ describe('POST /api/ai/global/[id]/messages — prepaid credit gate', () => {
     vi.mocked(canConsumeAI).mockResolvedValue({ allowed: true, reason: 'unlimited' });
     vi.mocked(resolveModelKeySource).mockResolvedValue({ source: 'managed' });
     mockCreateStreamLifecycle.mockResolvedValue({ channel: makeFakeChannel(), finish: mockLifecycleFinish, getParts: vi.fn().mockResolvedValue([]) });
+  });
+
+  it('uses the configured Azure pair for the first on-prem turn without an explicit selection', async () => {
+    vi.stubEnv('DEPLOYMENT_MODE', 'onprem');
+    vi.stubEnv('AZURE_OPENAI_API_KEY', 'azure-test-key');
+    vi.stubEnv('AZURE_OPENAI_ENDPOINT', 'https://azure.example.test/openai/deployments/private-chat/');
+    try {
+      const response = await POST(makeRequest({ selectedProvider: undefined, selectedModel: undefined }), makeContext());
+      expect(response.status).toBe(200);
+      expect(resolveModelKeySource).toHaveBeenCalledWith(expect.objectContaining({ provider: 'azure_openai' }));
+      expect(vi.mocked(createAIProvider).mock.calls.at(-1)?.[1]).toMatchObject({
+        selectedProvider: 'azure_openai', selectedModel: 'private-chat',
+      });
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('returns 402 out_of_credits and never starts the stream when the gate denies', async () => {

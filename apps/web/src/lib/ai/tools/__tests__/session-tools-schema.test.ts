@@ -144,13 +144,10 @@ describe('session + shell + layout tools — frozen wire contract', () => {
         },
       },
       spawn_session: {
-        // DELIBERATE description + schema change (single-sandbox model):
-        // `workspace: "new"` runs on the agent's environment's machine (Home for
-        // the assistant; a page agent with no environment still gets its own),
-        // and the new `sandbox: "new"` is the explicit isolated-machine choice —
-        // the tool's twin of the palette's "New sandbox". Re-pinned with it.
+        // The assistant's saved environment applies to new workspaces. The
+        // existing workspace and isolated-sandbox inputs keep their meaning.
         description:
-          'Spawn a WORKER: a new labeled conversation that starts on your prompt at once, visible live in the sidebar. By default it runs in this conversation\'s workspace (same sandbox and files; started if none exists, permission permitting). workspace: "new" makes a new workspace on your environment\'s machine (Home for the assistant; a page agent with no environment gets its own); add sandbox: "new" for an isolated fresh machine. Or pass a workspaceId from list_sessions. workspaceName labels a new workspace. Returns its sessionId, the address for send_session/read_session/kill_session (names are only labels). ' +
+          'Spawn a WORKER: a labeled conversation that starts on your prompt, visible in the sidebar. By default it joins this conversation\'s workspace, starting one if permitted. workspace: "new" uses the assistant\'s saved environment (Home if unset) or follows the page agent\'s placement rules. Add sandbox: "new" for a fresh isolated machine. Or pass a workspaceId from list_sessions. workspaceName labels a new workspace. Returns the sessionId for send_session/read_session/kill_session. ' +
           'Pass agent to run it under another agent (an agentId from list_agents); omit it for this conversation\'s own agent. ' +
           'A spawn REFUSES rather than start a crippled worker when the agent\'s enabledTools name sandbox tools while its sandboxEnabled switch is off. ' +
           'Default is fire-and-forget: the reply lands in the worker\'s own transcript (read_session), NOT here. Pass wait: true to block for the first reply.',

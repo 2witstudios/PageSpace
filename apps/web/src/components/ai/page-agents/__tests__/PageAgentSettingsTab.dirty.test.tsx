@@ -13,6 +13,12 @@ vi.mock('@/lib/auth/auth-fetch', () => ({
   patch: vi.fn(),
 }));
 
+vi.mock('@/lib/ai/shared/hooks/useModelSettings', () => ({
+  useModelSettings: () => ({
+    data: { chatModels: [{ provider: 'anthropic', id: 'anthropic/claude-haiku-5.5', displayName: 'Claude Haiku 5.5' }] },
+  }),
+}));
+
 vi.mock('@/lib/ai/shared/hooks/useAgentMembership', () => ({
   useAgentMembership: () => ({
     membership: null,
@@ -66,6 +72,7 @@ const Harness = forwardRef<PageAgentSettingsTabRef, { onDirtyChange: (isDirty: b
   ({ onDirtyChange }, ref) => {
     const [config, setConfig] = useState(initialConfig);
     const [selectedProvider, setSelectedProvider] = useState('openai');
+    const [selectedModel, setSelectedModel] = useState('openai/gpt-4o');
     return (
       <PageAgentSettingsTab
         ref={ref}
@@ -75,9 +82,9 @@ const Harness = forwardRef<PageAgentSettingsTabRef, { onDirtyChange: (isDirty: b
         onConfigUpdate={(next) => setConfig((current) => (typeof next === 'function' ? next(current) : next))}
         onConfigRevalidate={vi.fn()}
         selectedProvider={selectedProvider}
-        selectedModel="gpt-4o"
+        selectedModel={selectedModel}
         onProviderChange={setSelectedProvider}
-        onModelChange={vi.fn()}
+        onModelChange={setSelectedModel}
         isProviderConfigured={() => true}
         onDirtyChange={onDirtyChange}
       />
@@ -86,14 +93,8 @@ const Harness = forwardRef<PageAgentSettingsTabRef, { onDirtyChange: (isDirty: b
 );
 Harness.displayName = 'Harness';
 
-// review finding — chatgpt-codex-connector on this PR: `handleProviderSelectChange`/
-// `handleModelSelectChange` update parent-owned `selectedProvider`/`selectedModel`
-// state and `providerTouchedRef`/`modelTouchedRef`, never react-hook-form state, so
-// `formIsDirty` alone misses a provider/model-only change. A Save button gated on
-// `onDirtyChange` must still see this as dirty, or it becomes unsavable through the
-// button unless the user also edits an unrelated field.
 describe('PageAgentSettingsTab dirty tracking', () => {
-  it('reports dirty when only the AI Provider is changed — no other field touched', async () => {
+  it('reports dirty when only the chat model is changed without editing other fields', async () => {
     const user = userEvent.setup();
     const onDirtyChange = vi.fn();
 
@@ -102,15 +103,13 @@ describe('PageAgentSettingsTab dirty tracking', () => {
 
     expect(onDirtyChange).not.toHaveBeenCalledWith(true);
 
-    // The Provider Select renders before the Model Select in the grid —
-    // index 0 is always Provider.
-    await user.click(screen.getAllByRole('combobox')[0]);
-    await user.click(await screen.findByRole('option', { name: /anthropic/i }));
+    await user.click(screen.getByRole('button', { name: 'Chat model' }));
+    await user.click(await screen.findByRole('button', { name: 'Claude Haiku 5.5' }));
 
     expect(onDirtyChange).toHaveBeenCalledWith(true);
   });
 
-  it('drops back to not-dirty once the provider-only change is actually saved', async () => {
+  it('drops back to not-dirty once the model-only change is actually saved', async () => {
     const user = userEvent.setup();
     const onDirtyChange = vi.fn();
 
@@ -120,8 +119,8 @@ describe('PageAgentSettingsTab dirty tracking', () => {
     const { container } = render(<Harness onDirtyChange={onDirtyChange} />);
     await user.click(screen.getByRole('button', { name: /behavior/i }));
 
-    await user.click(screen.getAllByRole('combobox')[0]);
-    await user.click(await screen.findByRole('option', { name: /anthropic/i }));
+    await user.click(screen.getByRole('button', { name: 'Chat model' }));
+    await user.click(await screen.findByRole('button', { name: 'Claude Haiku 5.5' }));
     expect(onDirtyChange).toHaveBeenCalledWith(true);
 
     onDirtyChange.mockClear();
@@ -132,7 +131,7 @@ describe('PageAgentSettingsTab dirty tracking', () => {
     await waitFor(() =>
       expect(patch).toHaveBeenCalledWith(
         '/api/pages/agent-1/agent-config',
-        expect.objectContaining({ aiProvider: 'anthropic' }),
+        expect.objectContaining({ aiProvider: 'anthropic', aiModel: 'anthropic/claude-haiku-5.5' }),
       ),
     );
     await waitFor(() => expect(onDirtyChange).toHaveBeenCalledWith(false));

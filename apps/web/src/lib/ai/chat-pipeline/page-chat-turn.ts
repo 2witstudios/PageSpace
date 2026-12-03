@@ -30,7 +30,7 @@ import {
   type TextUIPart,
   type ToolSet,
 } from 'ai';
-import { DEFAULT_PROVIDER, DEFAULT_MODEL, resolveProviderModel } from '@/lib/ai/core/ai-providers-config';
+import { resolveProviderModel } from '@/lib/ai/core/ai-providers-config';
 import { readAgentDispatchDepth } from '@/lib/ai/core/agent-dispatch-depth';
 import { authorizePageConversation } from '@/lib/ai/core/authorize-page-conversation';
 import { resolveGenerationAdmission } from '@/lib/ai/core/generation-admission';
@@ -593,9 +593,12 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     if (imagoContext) {
       // Imago uses the same persisted account default as Classic. Older page
       // chat clients still send the generic page agent's model fields.
-      selectedProvider = user?.currentAiProvider ?? undefined;
-      selectedModel = user?.currentAiModel ?? undefined;
+      selectedProvider = undefined;
+      selectedModel = undefined;
     }
+    const resolvedTurnModel = resolveProviderModel(
+      selectedProvider, selectedModel, user?.currentAiProvider, user?.currentAiModel);
+    const visionModel = imagoContext ? resolvedTurnModel.model : selectedModel || page.aiModel;
     const foreignImago = imagoContext === null && (await findBuiltinAgentOwner(chatId)) !== null;
     turnTimer.mark('imago_context_loaded');
     const turnDriveId = turnLocation?.currentDrive?.id;
@@ -605,11 +608,10 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
 
     // Vision capability gate — reject images sent to non-vision models
     if (messageHasImages) {
-      const effectiveModel = selectedModel || (imagoContext ? DEFAULT_MODEL : page.aiModel);
-      if (effectiveModel && !hasVisionCapability(effectiveModel)) {
-        loggers.ai.warn('AI Chat API: Images sent to non-vision model', { model: effectiveModel });
+      if (visionModel && !hasVisionCapability(visionModel)) {
+        loggers.ai.warn('AI Chat API: Images sent to non-vision model', { model: visionModel });
         return NextResponse.json(
-          { error: `The selected model "${effectiveModel}" does not support image attachments. Please choose a vision-capable model.` },
+          { error: `The selected model "${visionModel}" does not support image attachments. Please choose a vision-capable model.` },
           { status: 400 }
         );
       }
@@ -799,7 +801,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     const answeredMessage = userMessage ?? regenerated;
     // A regenerate re-answers stored images on the model the Retry names — gate it as the send was.
     if (regenerated) {
-      const visionRefusal = visionRefusalFor(regenerated, selectedModel || (imagoContext ? DEFAULT_MODEL : page.aiModel));
+      const visionRefusal = visionRefusalFor(regenerated, visionModel);
       if (visionRefusal) return visionRefusal;
     }
 
@@ -846,8 +848,6 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     // and never debit at settle (see isMeteringExempt in trackAIUsage). Key the skip
     // on the RESOLVED provider (what actually runs): `glm` + an invalid model resolves
     // to the metered default, which must still be gated.
-    const { provider: gateProvider } = resolveProviderModel(
-      selectedProvider, selectedModel, user?.currentAiProvider, user?.currentAiModel);
     // Net spendable after all holds (including this request's) — already computed by
     // the gate so no extra DB read is needed. Each stream guards against its own slice,
     // not the gross balance, preventing concurrent streams from collectively overshooting.
@@ -869,11 +869,11 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     const keyDecision = await decideTurnKey({
       soloHelp: isSoloHelpRequest,
       callerKeySource: ctx.callerKeySource,
-      resolve: () => resolveModelKeySource({ userId: userId!, provider: gateProvider, driveId: page.driveId, contentDriveIds: memberContextDriveIds, conversationId }),
+      resolve: () => resolveModelKeySource({ userId: userId!, provider: resolvedTurnModel.provider, driveId: page.driveId, contentDriveIds: memberContextDriveIds, conversationId }),
     });
     if ('refusal' in keyDecision) return keyDecision.refusal;
     turnKeySource = keyDecision.source;
-    if (!isMeteringExempt(gateProvider) && turnKeySource !== 'user_key' && !isSoloHelpRequest) {
+    if (!isMeteringExempt(resolvedTurnModel.provider) && turnKeySource !== 'user_key' && !isSoloHelpRequest) {
       const creditGate = await canConsumeAI(userId, personalTurnTiers(user?.subscriptionTier).gate, {
         spend: pageSpend,
         estCostCents: estimateChatHoldCentsForModel(selectedModel),
@@ -1243,8 +1243,8 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     }
 
     // Get user's current AI provider settings (user was loaded above for the gate)
-    const currentProvider = selectedProvider || user?.currentAiProvider || DEFAULT_PROVIDER;
-    const currentModel = selectedModel || user?.currentAiModel || DEFAULT_MODEL;
+    const currentProvider = selectedProvider || resolvedTurnModel.provider;
+    const currentModel = selectedModel || resolvedTurnModel.model;
 
     // Kick off the display-name read early so it overlaps with downstream setup (rate-limit
     // checks, tool resolution, conversation load) and never blocks the lifecycle handoff. The
@@ -1430,6 +1430,8 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
         isAdmin: isAdminUser,
         sandboxTierEligible,
         driveScoped: isDriveScopedPrincipal(authResult),
+        imagoPageId: chatId,
+        allowedDriveIds: getAllowedDriveIds(authResult),
         presentationHost,
         commandDriveId: resolveImagoDriveInView(turnLocation, imagoContext),
         timer: turnTimer,
@@ -2183,6 +2185,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
             },
             enabledTools: agentEnabledTools ?? null,
             authSessionId: authSessionIdOf(authResult),
+            isOwnerImagoTurn: imagoContext !== null,
             // Bind tool execution to the MCP token's drive scope and RBAC role
             // so a scoped token cannot reach drives outside its scope — or
             // exceed its own membership role — via the agent's broader ACL.

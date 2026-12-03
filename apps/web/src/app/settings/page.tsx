@@ -119,8 +119,8 @@ export default function SettingsPage() {
           available: true,
         },
         {
-          title: "AI Providers",
-          description: "Check which AI providers are available on this deployment",
+          title: "Model defaults",
+          description: "Choose default models for chat and image generation",
           icon: Key,
           href: "/settings/ai",
           available: true,

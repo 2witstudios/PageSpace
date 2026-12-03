@@ -92,6 +92,8 @@ export interface SandboxEnvironmentTarget {
    * second time to find out.
    */
   readonly substrate?: 'sprite' | 'local';
+  /** Server-resolved placement for an unbound assistant thread. Null pins Home. */
+  readonly preferredEnvironmentId?: string | null;
 }
 
 export interface SandboxActorContext {
@@ -143,6 +145,7 @@ export interface SandboxActorContext {
   conversationKind?: 'global' | 'page';
   /** The persisted binding, even if a descriptive environment lookup fails. */
   boundEnvironmentId?: string;
+  hasSession?: boolean;
   /**
    * The persistent environment this conversation's SESSION is bound to, if
    * any — what the conversation's own address actually runs on. Read once by

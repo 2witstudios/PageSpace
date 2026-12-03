@@ -82,6 +82,8 @@ import {
 import { MAX_SESSION_CONVERSATIONS } from '@pagespace/lib/agent-workspaces/plan-spawn-worker';
 import { resolveDevPreviewHolder } from '@pagespace/lib/services/sandbox/preview/dev-preview-core';
 import { provisionHomeDriveIfNeeded } from '@pagespace/lib/onboarding/home-drive';
+import { imagoExcludedDriveIds } from '@pagespace/lib/agents/imago-reach';
+import { readAssistantEnvironmentDefault, resolveEligibleAssistantDefault } from '@/lib/drive-envs/assistant-environment-default';
 import { getHomeDrive } from '@pagespace/lib/services/drive-service';
 import { findOwnImagoHomeDriveId } from '@/lib/ai/core/imago-agent-context';
 import { requestDevPreviewWatch } from '@/lib/dev-preview/detection-trigger';
@@ -394,6 +396,13 @@ function buildClaimDeps(actor: AccessActor): ClaimConversationInSessionDeps<DbEx
         endedAt: row.endedAt,
         hostsAgentsFromAnyDrive: sessionHostsAgentsFromAnyDrive({ session: row, drive }),
       };
+    },
+    mayHostOwnImago: async (workspaceId, agentPageId) => {
+      const row = await findSessionRecord(workspaceId);
+      if (row?.ownerId !== actor.userId || !row.envId) return false;
+      if (!await findOwnImagoHomeDriveId(actor.userId, agentPageId)) return false;
+      const { resolveAssistantWorkspaceAccess } = await import('@/lib/drive-envs/assistant-environment-policy');
+      return (await resolveAssistantWorkspaceAccess(actor, row)).ok;
     },
     admitConversation: (input) => admitConversationNode({ ...input, actor }),
   };
@@ -1052,7 +1061,7 @@ export async function findSessionForConversation(conversationId: string): Promis
  * about (two separate reviewer findings on PR #2314 were each a caller
  * treating one of these as safely equivalent to "no session, ever").
  */
-export type EnsureGlobalSandboxSessionFailureReason = 'session_limit_reached' | 'spawn_failed' | 'no_session';
+export type EnsureGlobalSandboxSessionFailureReason = 'assistant_default_unavailable' | 'session_limit_reached' | 'spawn_failed' | 'no_session';
 
 export type EnsureGlobalSandboxSessionResult =
   | { ok: true; session: AgentSessionRecord }
@@ -1126,12 +1135,7 @@ export async function isOwnHomeDrive(ownerId: string, driveId: string): Promise<
  * so was dropped in 0393 for LOCAL envs only). (`'home'` can never collide with
  * an env id — those are cuid2.)
  *
- * **Home is always a Sprite env, so no automatic path ever lands on a local
- * machine.** `ensureHomeEnv` only adopts or mints `substrate = 'sprite'` (a
- * local env already named "Home" is left alone and Home is minted beside it).
- * A global-assistant call reaches the owner's computer only through the
- * explicit `environmentId` path (`productionResolveEnvironmentTarget` →
- * `decideEnvReach`: owner + `visibleToGlobalAssistant`), never by default.
+ * An assistant's account default is resolved separately from these legacy choices.
  */
 export type AutoSessionEnv = 'home' | string | null;
 
@@ -1154,16 +1158,16 @@ export function agentDefaultEnvId(agent: { defaultEnvId: string | null; sandboxE
  * decides WHEN minting is appropriate and has checked the actor may spawn
  * there; this function only knows how to mint and bind.
  *
- * The session runs in the owner's Home env, so every Global Assistant
- * conversation shares ONE machine instead of minting a Sprite each.
+ * The account's selected environment applies to new bindings. Home is the initial choice.
  */
 export async function ensureGlobalSandboxSession(
   conversationId: string,
   actor: AccessActor,
   /** Label to derive the workspace's name from; defaults to "Global Assistant". */
   baseLabel?: string,
+  options: AssistantPlacementOptions = {},
 ): Promise<EnsureGlobalSandboxSessionResult> {
-  return ensureConversationSession(conversationId, actor, null, baseLabel, 'home', true);
+  return ensureConversationSession(conversationId, actor, null, baseLabel, 'home', true, options);
 }
 
 /**
@@ -1181,9 +1185,9 @@ export async function ensureDriveSessionForConversation(
   baseLabel: string | undefined,
   /** Which env the session runs in; see {@link AutoSessionEnv}. */
   env: AutoSessionEnv,
-  options: { requireHome?: boolean } = {},
+  options: AssistantPlacementOptions & { requireHome?: boolean } = {},
 ): Promise<EnsureGlobalSandboxSessionResult> {
-  return ensureConversationSession(conversationId, actor, driveId, baseLabel, env, options.requireHome);
+  return ensureConversationSession(conversationId, actor, driveId, baseLabel, env, options.requireHome, options);
 }
 
 /**
@@ -1228,14 +1232,47 @@ async function resolveAutoSessionPlacement(
  * `workspace: 'new'` path, so both automatic minting paths place sessions by
  * one rule.
  */
+interface AssistantPlacementOptions {
+  /** Undefined reads the saved preference. Null is an explicit one-session Home choice. */
+  environmentId?: string | null;
+  requestOrigin?: 'user' | 'agent';
+  agentPageId?: string;
+}
+
+type AutoSessionResult = SpawnAgentSessionResult | { ok: false; reason: 'assistant_default_unavailable' };
+
 export async function spawnAutoSession(input: {
   actor: AccessActor;
   driveId: string | null;
   env: AutoSessionEnv;
   name: string;
   requireHome?: boolean;
-}): Promise<SpawnAgentSessionResult> {
-  const { actor, driveId, env, name, requireHome = false } = input;
+  assistantPlacement?: AssistantPlacementOptions;
+}): Promise<AutoSessionResult> {
+  const { actor, driveId, env, name, requireHome = false, assistantPlacement } = input;
+  if (assistantPlacement) {
+    const selected = assistantPlacement.environmentId === undefined
+      ? await readAssistantEnvironmentDefault(actor.userId)
+      : assistantPlacement.environmentId;
+    if (selected !== null) {
+      const target = await resolveEligibleAssistantDefault(actor, selected, assistantPlacement);
+      if (!target) return { ok: false, reason: 'assistant_default_unavailable' };
+      const targetDriveId = target.substrate === 'local' ? null : target.driveId;
+      const access = await checkAccessForSubject(actor, { ownerId: actor.userId, driveId: targetDriveId });
+      if (!access.allowed) return { ok: false, reason: 'assistant_default_unavailable' };
+      const spawned = await spawnSession({ actor, driveId: targetDriveId, envId: target.id, name });
+      if (!spawned.ok && (spawned.reason === 'env_not_found' || spawned.reason === 'env_bind_refused')) {
+        return { ok: false, reason: 'assistant_default_unavailable' };
+      }
+      return spawned;
+    }
+
+    const home = await ensureHomeEnvForOwner(actor.userId);
+    if (!home.ok || (await imagoExcludedDriveIds(actor.userId, [home.homeDriveId])).has(home.homeDriveId)) {
+      return { ok: false, reason: 'spawn_failed' };
+    }
+    return spawnSession({ actor, driveId: home.homeDriveId, envId: home.envId, name });
+  }
   // ONE MACHINE, NOT ONE PER CONVERSATION. An env-bound session reads its
   // sandbox from the env row and holds no Sprite of its own (CHECK
   // `agent_workspaces_env_no_sprite_check`), so binding here is what stops
@@ -1259,6 +1296,7 @@ async function ensureConversationSession(
   baseLabel: string | undefined,
   env: AutoSessionEnv,
   requireHome = false,
+  assistantPlacement: AssistantPlacementOptions = {},
 ): Promise<EnsureGlobalSandboxSessionResult> {
   const userId = actor.userId;
   // NAME IT. This is the THIRD minting path and by far the most travelled one:
@@ -1289,14 +1327,18 @@ async function ensureConversationSession(
     });
   const name = nextUniqueSessionName(fallbackLabel, existingNames);
   // In the env `env` names, failing open to ephemeral — see `spawnAutoSession`.
-  const spawned = await spawnAutoSession({ actor, driveId, env, name, requireHome });
+  const spawned = await spawnAutoSession({ actor, driveId, env, name, requireHome, ...(requireHome && { assistantPlacement }) });
   if (!spawned.ok) {
     // `session_limit_reached` is a distinct, actionable denial ("end an
     // existing session first") the caller already knows how to surface —
     // collapsing it into the generic no_session message would tell an agent
     // sitting at its owner's session cap to do something that can't help
     // ("start a new conversation").
-    return { ok: false, reason: spawned.reason === 'session_limit_reached' ? 'session_limit_reached' : 'spawn_failed' };
+    return {
+      ok: false,
+      reason: spawned.reason === 'session_limit_reached' || spawned.reason === 'assistant_default_unavailable'
+        ? spawned.reason : 'spawn_failed',
+    };
   }
 
   // Cleanup shared by both the "claim lost" and "claim threw" paths below —

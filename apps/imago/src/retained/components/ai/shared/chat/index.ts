@@ -5,7 +5,6 @@
 // Chat infrastructure
 export { ChatMessagesArea, type ChatMessagesAreaRef } from './ChatMessagesArea';
 export { StreamingIndicator } from './StreamingIndicator';
-export { ProviderSetupCard } from './ProviderSetupCard';
 export { VirtualizedMessageList, type VirtualizedMessageListProps } from './VirtualizedMessageList';
 export { VirtualizedConversationList, type VirtualizedConversationListProps } from './VirtualizedConversationList';
 

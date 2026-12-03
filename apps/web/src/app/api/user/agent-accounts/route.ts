@@ -21,8 +21,17 @@ export async function GET(request: Request) {
   const authority = getAccountAuthority();
   if (authority === null) return NextResponse.json({ configured: false, accounts: [] });
   try {
-    const accounts = await authority.listAccounts({ actor: actorFromAuth(auth), owner: { kind: 'user' } });
-    return NextResponse.json({ configured: true, accounts: accounts ?? [] });
+    const actor = actorFromAuth(auth);
+    const includeLegacy = new URL(request.url).searchParams.get('include') === 'imago-legacy';
+    const [accounts, legacy] = await Promise.all([
+      authority.listAccounts({ actor, owner: { kind: 'user' } }),
+      includeLegacy ? authority.listManagedImagoAccounts({ actor }) : null,
+    ]);
+    return NextResponse.json({
+      configured: true,
+      accounts: accounts ?? [],
+      ...(legacy && legacy.accounts.length > 0 && { legacy }),
+    }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (error) {
     loggers.api.error('Error listing agent accounts', error as Error);
     return NextResponse.json({ error: 'Failed to list accounts' }, { status: 500 });

@@ -17,9 +17,10 @@ import {
   buildRealSandboxRunDeps,
   resolveSandboxActorContext,
   productionSandboxGate,
-  ownSandboxTarget,
+  resolveOwnSandboxContext,
 } from './sandbox-tools-runtime';
 import { createSandboxGitTools } from './sandbox-git-tools';
+import { toolActor } from './actor-permissions';
 import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
 
 function buildGitSandboxRunDeps(actor: AccessActor): GitSandboxRunDeps {
@@ -40,7 +41,7 @@ export function buildGitSandboxTools(): Record<string, Tool> {
     // relying on a fallback — `acquireSandbox` has none (leaf C).
     resolveContext: async (context) => {
       const ctx = await resolveSandboxActorContext(context);
-      return 'error' in ctx ? ctx : { ...ctx, environment: ownSandboxTarget(ctx) };
+      return 'error' in ctx || !context ? ctx : resolveOwnSandboxContext(ctx, toolActor(context));
     },
     gate: productionSandboxGate,
   });

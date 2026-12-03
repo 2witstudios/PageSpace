@@ -77,7 +77,6 @@ export const accountNav = (ctx: NavContext): readonly NavGroup[] =>
       label: 'AI',
       items: keep(
         [
-          { label: 'AI providers', href: '/account/ai' },
           { label: 'Agent accounts', href: '/account/agent-accounts' },
           { label: 'Commands', href: '/account/commands' },
         ],

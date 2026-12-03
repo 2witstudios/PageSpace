@@ -49,7 +49,7 @@ import { isScopeNarrowing } from './store/is-scope-narrowing';
 import { mintOwnerConsent } from './mint-owner-consent';
 import { GENERIC_REQUEST_OPERATION, type CreatableAccountKind } from './decide-account-creation';
 import { GOOGLE_ORIGINS } from './registry/google-operations';
-import { decideGoogleEnrollment, type GoogleEnrollmentInput, type GoogleEnrollmentVerdict } from './oauth/google-enrollment';
+import { decideGoogleEnrollment, GOOGLE_IDENTITY_SCOPES, GOOGLE_SERVICES, type GoogleEnrollmentInput, type GoogleEnrollmentVerdict } from './oauth/google-enrollment';
 import type { PlaneOAuthExchangeResult, PlaneSshHostKeyResult } from './executor/plane-wire';
 import type { SshExecutionResult } from './executor/decide-ssh-result';
 import { authorizeSsh, authorizeBrowserLogin, authorizeInference } from './authorize';
@@ -91,6 +91,8 @@ export const MAX_BOUND_AGENT_PAGES = 50;
 const ZERO_USAGE: UsageCounters = { usesThisHour: 0, bytesOutThisHour: 0, concurrent: 0 };
 
 export type AccountOwnerTarget = { readonly kind: 'user' } | { readonly kind: 'agent_page'; readonly agentPageId: string };
+export type AccountListTarget = AccountOwnerTarget | { readonly kind: 'imago'; readonly agentPageId: string };
+export type OAuthEnrollmentTarget = { readonly owner: AccountOwnerTarget; readonly input: GoogleEnrollmentInput } | { readonly reconnectAccountId: string };
 
 export type CreateAccountInput = {
   /** Defaults to `api_key`. A `bearer` token is always sent as `Authorization: Bearer <token>`. */
@@ -162,7 +164,7 @@ export type AccountChangeResult = { readonly ok: true; readonly settings: Accoun
 
 export type OAuthEnrollmentRefusal =
   | Extract<GoogleEnrollmentVerdict, { readonly ok: false }>
-  | { readonly ok: false; readonly reason: 'forbidden' | 'owner_not_found' | 'plane_unavailable' | 'store_refused' }
+  | { readonly ok: false; readonly reason: 'forbidden' | 'owner_not_found' | 'plane_unavailable' | 'store_refused' | 'legacy_identity_unavailable' }
   | { readonly ok: false; readonly reason: 'provider_refused'; readonly detail: Extract<PlaneOAuthExchangeResult, { readonly ok: false }>['reason'] };
 
 export type SshCommandResult =
@@ -224,7 +226,7 @@ export type BrowserLoginResult =
   | Extract<BrowserFillResult, { readonly ok: false }>
   | { readonly ok: false; readonly reason: 'plane_unavailable' };
 
-export type AccountAuthority = Pick<SavedSessions, 'saveBrowserSession' | 'requestSessionRestore' | 'signOutSession' | 'hasSchedulableSavedSession'> & {
+export type AccountAuthority = Pick<SavedSessions, 'saveBrowserSession' | 'requestSessionRestore' | 'signOutSession' | 'hasSchedulableSavedSession' | 'invalidateRestoredSession'> & {
   /** A website login's saved-sign-in settings. Widening (longer, reuse without asking, scheduled runs) needs step-up; any change signs everyone out. */
   readonly updateSessionPolicy: (input: { readonly actor: AccessActor; readonly accountId: string; readonly policy: SessionPolicy; readonly stepUp: StepUpProof | null }) => Promise<AccountChangeResult>;
   /** The person's active model key, as safe metadata (never the key); null when they have none. */
@@ -237,7 +239,8 @@ export type AccountAuthority = Pick<SavedSessions, 'saveBrowserSession' | 'reque
   readonly requestInference: (input: { readonly caller: InferenceCaller; readonly body: string; readonly call?: InferenceCall; readonly signal?: AbortSignal }) => Promise<{ readonly ok: true; readonly response: Response } | InferenceRefusal>;
   readonly createAccount: (input: { readonly actor: AccessActor; readonly owner: AccountOwnerTarget; readonly input: CreateAccountInput }) => Promise<CreateAccountResult>;
   /** `allowedDriveIds`: the caller's credential ceiling (`[]` = none); accounts outside it are not listed. */
-  readonly listAccounts: (input: { readonly actor: AccessActor; readonly owner: AccountOwnerTarget; readonly allowedDriveIds?: readonly string[] }) => Promise<readonly SafeAccount[] | null>;
+  readonly listAccounts: (input: { readonly actor: AccessActor; readonly owner: AccountListTarget; readonly allowedDriveIds?: readonly string[] }) => Promise<readonly SafeAccount[] | null>;
+  readonly listManagedImagoAccounts: (input: { readonly actor: AccessActor }) => Promise<{ readonly pageId: string; readonly accounts: readonly SafeAccount[] } | null>;
   readonly revokeAccount: (input: { readonly actor: AccessActor; readonly accountId: string }) => Promise<{ readonly ok: true; readonly account: SafeAccount } | { readonly ok: false; readonly reason: 'account_unavailable' | 'plane_unavailable' }>;
   /** `actor`: the acting human's credential; it must be `caller.actingHumanUserId`. */
   readonly requestOperation: (input: { readonly actor: AccessActor; readonly caller: AuthorizeCaller; readonly accountId: string; readonly request: CanonicalRequestInput }) => Promise<AccountOperationResult>;
@@ -293,16 +296,14 @@ export type AccountAuthority = Pick<SavedSessions, 'saveBrowserSession' | 'reque
    * Before sending a person to Google: may they connect an account for this owner, and what to ask for.
    * Nothing is written. The same checks run again at `completeOAuthEnrollment`.
    */
-  readonly prepareOAuthEnrollment: (input: { readonly actor: AccessActor; readonly owner: AccountOwnerTarget; readonly input: GoogleEnrollmentInput }) => Promise<{ readonly ok: true; readonly requestedScopes: readonly string[] } | OAuthEnrollmentRefusal>;
+  readonly prepareOAuthEnrollment: (input: { readonly actor: AccessActor } & OAuthEnrollmentTarget) => Promise<{ readonly ok: true; readonly requestedScopes: readonly string[] } | OAuthEnrollmentRefusal>;
   /** After Google redirected back: the plane exchanges the code and stores the tokens; the row records the version and the account's email. */
   readonly completeOAuthEnrollment: (input: {
     readonly actor: AccessActor;
-    readonly owner: AccountOwnerTarget;
-    readonly input: GoogleEnrollmentInput;
     readonly code: string;
     readonly codeVerifier: string;
     readonly redirectUri: string;
-  }) => Promise<{ readonly ok: true; readonly account: SafeAccount; readonly email: string } | OAuthEnrollmentRefusal>;
+  } & OAuthEnrollmentTarget) => Promise<{ readonly ok: true; readonly account: SafeAccount; readonly email: string } | OAuthEnrollmentRefusal>;
 };
 
 export type AccountAuthorityDeps = {
@@ -361,6 +362,23 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
   const deps = { ...input, sha256: input.sha256 ?? ((bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex')) };
   const newId = deps.newId ?? defaultId;
 
+  // Keep page-bound credentials and unattended grants on their original principal.
+  // Personal credentials otherwise go through the same grant path as the Global Assistant.
+  async function resolveRunCaller(caller: AuthorizeCaller, row: AgentAccountRecord | null): Promise<AuthorizeCaller | null> {
+    if (caller.agentPageId === null) return caller;
+    const imago = await deps.facts.findImago({ pageId: caller.agentPageId });
+    if (imago === null) return caller;
+    if (imago.userId !== caller.actingHumanUserId) return null;
+    if (row?.ownerKind !== 'user') return caller;
+    if (caller.sessionId === null) {
+      const bound = await deps.accounts.boundAgentPageIds(row.id);
+      if (bound.includes(caller.agentPageId) && await deps.accounts.activeDelegation({
+        accountId: row.id, agentPageId: caller.agentPageId, delegatedByUserId: caller.actingHumanUserId, now: deps.now(),
+      })) return caller;
+    }
+    return { ...caller, agentPageId: null };
+  }
+
   /** `decideAccountAccess` for a human managing or approving from the account's own context (live session). */
   async function accessOf(row: AgentAccountRecord, actor: AccessActor): Promise<AccountAccessLevel> {
     const actorUserId = actor.userId as UserId;
@@ -394,6 +412,10 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
   async function revokeOne({ actor, accountId }: { readonly actor: AccessActor; readonly accountId: string }): Promise<{ readonly ok: true; readonly account: SafeAccount } | { readonly ok: false; readonly reason: 'account_unavailable' | 'plane_unavailable' }> {
     const row = await deps.accounts.find(accountId);
     if (row === null || !(await accessOf(row, actor)).manage) return { ok: false, reason: 'account_unavailable' };
+    if (row.ownerAgentPageId !== null && row.providerSlug === 'google') {
+      const imago = await deps.facts.findImago({ pageId: row.ownerAgentPageId });
+      if (imago !== null && imago.userId !== actor.userId) return { ok: false, reason: 'account_unavailable' };
+    }
     const ref = refOf(row);
     if (row.credentialVersion === 0) {
       // A not-ready account: its first put may not have committed yet, or committed without a plane record to
@@ -428,9 +450,22 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
     newId,
     grantTtlMs: GRANT_TTL_MS,
     accessOf,
+    resolveRunCaller,
     lockAccount: deps.lockAccount,
     endLiveSignIns: deps.endLiveSignIns,
   });
+
+  function listSafeAccounts(rows: readonly AgentAccountRecord[], actor: AccessActor, owner: AccountListTarget) {
+    return Promise.all(rows.map(async (row) => {
+      if (row.kind !== 'password' || row.status !== 'active') return toSafeAccount({ row });
+      const signIn = { loginAccountId: row.id, userId: actor.userId };
+      const signedInUntil = await sessions.signedInUntil({
+        ...signIn,
+        agentPageId: owner.kind === 'user' ? undefined : owner.agentPageId,
+      });
+      return toSafeAccount({ row, signedInUntil });
+    }));
+  }
 
   async function ownerRefFor(owner: AccountOwnerTarget, actorUserId: UserId): Promise<AccountOwnerRef | null> {
     if (owner.kind === 'user') return { kind: 'user', userId: actorUserId };
@@ -568,8 +603,35 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
   async function creatableOwner(actor: AccessActor, owner: AccountOwnerTarget): Promise<{ readonly ok: true; readonly ownerRef: AccountOwnerRef } | { readonly ok: false; readonly reason: 'forbidden' | 'owner_not_found' }> {
     const ownerRef = await ownerRefFor(owner, actor.userId as UserId);
     if (ownerRef === null) return { ok: false, reason: 'owner_not_found' };
+    if (ownerRef.kind === 'agent_page' && await deps.facts.findImago({ pageId: ownerRef.agentPageId })) return { ok: false, reason: 'forbidden' };
     const role = ownerRef.kind === 'agent_page' ? await deps.facts.driveRole({ driveId: ownerRef.driveId, actor }) : null;
     return decideAccountCreatePermission({ owner: ownerRef, actorUserId: actor.userId as UserId, humanDriveRole: role }) ? { ok: true, ownerRef } : { ok: false, reason: 'forbidden' };
+  }
+
+  async function legacyGoogleRecovery(actor: AccessActor, accountId: string) {
+    const row = await deps.accounts.find(accountId);
+    if (row?.ownerKind !== 'agent_page' || row.ownerAgentPageId === null || row.providerSlug !== 'google' ||
+        row.kind !== 'oauth2' || row.status !== 'needs_reauth' || row.credentialVersion < 1) return { ok: false, reason: 'forbidden' } as const;
+    const imago = await deps.facts.findImago({ pageId: row.ownerAgentPageId });
+    if (imago?.userId !== actor.userId || !(await accessOf(row, actor)).manage) return { ok: false, reason: 'forbidden' } as const;
+    const ref = { tenantId: row.tenantId, accountId: row.id, kind: 'oauth2' } as const;
+    const current = await deps.plane.describe({ ref, includeOAuthScopes: true });
+    if (!current.ok) return { ok: false, reason: 'plane_unavailable' } as const;
+    if (current.revoked || current.consenters.kind !== 'pinned' || !current.consenters.userIds.some((userId) => userId === actor.userId) ||
+        current.policyVersion !== row.policyVersion || !current.oauth ||
+        current.oauth.version < row.credentialVersion) return { ok: false, reason: 'store_refused' } as const;
+    if (!current.oauth.hasGoogleIdentity) return { ok: false, reason: 'legacy_identity_unavailable' } as const;
+    const allowedScopes = new Set<string>(Object.values(GOOGLE_SERVICES).map(({ scope }) => scope));
+    const serviceScopes = current.oauth.scopes.filter((scope) => allowedScopes.has(scope));
+    if (serviceScopes.length === 0 || current.oauth.scopes.some((scope) =>
+      !allowedScopes.has(scope) && scope !== 'openid' && scope !== 'email' && scope !== 'https://www.googleapis.com/auth/userinfo.email',
+    )) return { ok: false, reason: 'store_refused' } as const;
+    const consenters: PlanePutBody['consenters'] = { kind: 'pinned', userIds: [...current.consenters.userIds] };
+    return {
+      ok: true, row, ref, version: current.oauth.version,
+      requestedScopes: [...GOOGLE_IDENTITY_SCOPES, ...serviceScopes],
+      consenters,
+    } as const;
   }
 
   /** The person's active, provisioned model keys (normally one; more only between a set and the old key's revoke). */
@@ -867,17 +929,23 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
       // Saved sign-ins are never listed as accounts: they show on their login as "Signed in until …" (the viewer's own).
       // A model key is never an agent's tool, so it is never listed either (ADR 0009).
       const withinCeiling = (row: AgentAccountRecord) => isDriveWithinCredentialScope(allowedDriveIds, row.ownerDriveId) && !isSavedSessionRow(row) && !isModelKeyAccount(row);
-      const safe = (rows: readonly AgentAccountRecord[]) =>
-        Promise.all(
-          rows.map(async (row) =>
-            toSafeAccount({
-              row,
-              // On an agent's page, the viewer's sign-in through THAT agent; on their own list, their latest through any.
-              signedInUntil: row.kind === 'password' && row.status === 'active' ? await sessions.signedInUntil({ loginAccountId: row.id, userId: actorUserId, agentPageId: owner.kind === 'agent_page' ? owner.agentPageId : undefined }) : null,
-            }),
-          ),
-        );
-      if (owner.kind === 'user') return safe((await deps.accounts.listForUser(actorUserId)).filter(withinCeiling));
+      if (owner.kind === 'user') return listSafeAccounts((await deps.accounts.listForUser(actorUserId)).filter(withinCeiling), actor, owner);
+      if (owner.kind === 'imago') {
+        const imago = await deps.facts.findImago({ pageId: owner.agentPageId });
+        if (imago?.userId !== actor.userId || !isDriveWithinCredentialScope(allowedDriveIds, imago.driveId)) return null;
+        const pagePermission = await deps.facts.pagePermission({ actor, pageId: imago.pageId });
+        if (pagePermission === 'none') return null;
+        const [personal, legacy] = await Promise.all([
+          deps.accounts.listForUser(actorUserId),
+          pagePermission === 'edit' ? deps.accounts.listForAgentPage(imago.pageId) : [],
+        ]);
+        const ownedHere = legacy.filter((row) => row.ownerDriveId === imago.driveId);
+        const candidates = [...personal, ...ownedHere].filter((row) => withinCeiling(row) && row.status === 'active' && row.credentialVersion > 0);
+        const eligible = (await Promise.all(candidates.map(async (row) =>
+          row.ownerKind === 'user' || (await accessOf(row, actor)).use ? row : null,
+        ))).filter((row) => row !== null);
+        return listSafeAccounts(eligible, actor, owner);
+      }
       // Decided from the caller's standing on the page BEFORE any row is read, so a refusal says nothing about
       // whether the page has accounts (review LOW-2).
       const driveId = await deps.facts.pageDrive(owner.agentPageId);
@@ -889,12 +957,22 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
       const owned = (await deps.accounts.listForAgentPage(owner.agentPageId)).filter((row) => row.ownerDriveId === driveId && withinCeiling(row));
       // The viewer's OWN accounts attached to this agent — never anyone else's (a binding does not share an account).
       const attached = (await deps.accounts.listBoundForUserOnPage({ agentPageId: owner.agentPageId, userId: actorUserId })).filter(withinCeiling);
-      return safe([...owned, ...attached]);
+      return listSafeAccounts([...owned, ...attached], actor, owner);
+    },
+
+    async listManagedImagoAccounts({ actor }) {
+      const imago = await deps.facts.findImago({ userId: actor.userId });
+      if (imago === null) return null;
+      const rows = (await deps.accounts.listForAgentPage(imago.pageId)).filter((row) => !isSavedSessionRow(row) && !isModelKeyAccount(row));
+      const manageable = (await Promise.all(rows.map(async (row) => (await accessOf(row, actor)).manage ? row : null))).filter((row) => row !== null);
+      const accounts = await listSafeAccounts(manageable, actor, { kind: 'agent_page', agentPageId: imago.pageId });
+      return { pageId: imago.pageId, accounts };
     },
 
     saveBrowserSession: sessions.saveBrowserSession,
     requestSessionRestore: sessions.requestSessionRestore,
     signOutSession: sessions.signOutSession,
+    invalidateRestoredSession: sessions.invalidateRestoredSession,
     hasSchedulableSavedSession: sessions.hasSchedulableSavedSession,
 
     async updateSessionPolicy({ actor, accountId, policy, stepUp }) {
@@ -930,11 +1008,13 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
       return result;
     },
 
-    async requestOperation({ actor, caller, accountId, request }) {
+    async requestOperation({ actor, caller: runCaller, accountId, request }) {
       // The human's standing is read through THEIR credential; any other actor is refused outright.
-      if (actor.userId !== caller.actingHumanUserId) return { ok: false, reason: 'refused' };
+      if (actor.userId !== runCaller.actingHumanUserId) return { ok: false, reason: 'refused' };
       const now = deps.now();
       const row = await deps.accounts.find(accountId);
+      const caller = await resolveRunCaller(runCaller, row);
+      if (caller === null) return { ok: false, reason: 'refused' };
       const humanDriveRole = row?.ownerDriveId ? await deps.facts.driveRole({ driveId: row.ownerDriveId, actor }) : null;
       const agentPagePermission = caller.agentPageId === null ? 'none' : await deps.facts.pagePermission({ actor, pageId: caller.agentPageId });
       const boundAgentPageIds = row === null ? [] : await deps.accounts.boundAgentPageIds(row.id);
@@ -1064,10 +1144,14 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
       return settled.ok ? { ok: true, account: toSafeAccount({ row: settled.row }) } : settled;
     },
 
-    async requestBrowserLogin({ actor, caller, accountId, origin, prepareSeal }) {
-      if (actor.userId !== caller.actingHumanUserId) return { ok: false, reason: 'refused' };
+    async requestBrowserLogin({ actor, caller: runCaller, accountId, origin, prepareSeal }) {
+      if (actor.userId !== runCaller.actingHumanUserId) return { ok: false, reason: 'refused' };
       const now = deps.now();
       const row = await deps.accounts.find(accountId);
+      const entitlement = await resolveRunCaller(runCaller, row);
+      if (entitlement === null) return { ok: false, reason: 'refused' };
+      // A shared credential can fill a login, but the approval and any saved sign-in belong to this assistant.
+      const caller = runCaller;
       const humanDriveRole = row?.ownerDriveId ? await deps.facts.driveRole({ driveId: row.ownerDriveId, actor }) : null;
       const agentPagePermission = caller.agentPageId === null ? 'none' : await deps.facts.pagePermission({ actor, pageId: caller.agentPageId });
       const boundAgentPageIds = row === null ? [] : await deps.accounts.boundAgentPageIds(row.id);
@@ -1081,7 +1165,7 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
         facts: {
           humanDriveRole,
           agentPagePermission,
-          agentBoundToAccount: caller.agentPageId !== null && boundAgentPageIds.includes(caller.agentPageId),
+          agentBoundToAccount: caller.agentPageId !== null && (boundAgentPageIds.includes(caller.agentPageId) || entitlement.agentPageId === null),
           boundAgentPageIds,
           delegation,
           ceilingAdmitsAccount: isDriveWithinCredentialScope(caller.callerCeiling.allowedDriveIds, row?.ownerDriveId ?? null),
@@ -1124,10 +1208,12 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
       return { ok: true, sealed: sealed.sealed, fillId: sealTo.fillId, expiresAt: sealed.expiresAt, origin: verdict.canonical.origin };
     },
 
-    async requestSshCommand({ actor, caller, accountId, command, stdin }) {
-      if (actor.userId !== caller.actingHumanUserId) return { ok: false, reason: 'refused' };
+    async requestSshCommand({ actor, caller: runCaller, accountId, command, stdin }) {
+      if (actor.userId !== runCaller.actingHumanUserId) return { ok: false, reason: 'refused' };
       const now = deps.now();
       const row = await deps.accounts.find(accountId);
+      const caller = await resolveRunCaller(runCaller, row);
+      if (caller === null) return { ok: false, reason: 'refused' };
       const humanDriveRole = row?.ownerDriveId ? await deps.facts.driveRole({ driveId: row.ownerDriveId, actor }) : null;
       const agentPagePermission = caller.agentPageId === null ? 'none' : await deps.facts.pagePermission({ actor, pageId: caller.agentPageId });
       const boundAgentPageIds = row === null ? [] : await deps.accounts.boundAgentPageIds(row.id);
@@ -1183,14 +1269,47 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
       }) as Promise<SshCommandResult>;
     },
 
-    async prepareOAuthEnrollment({ actor, owner, input }) {
+    async prepareOAuthEnrollment({ actor, ...target }) {
+      if ('reconnectAccountId' in target) {
+        const recovery = await legacyGoogleRecovery(actor, target.reconnectAccountId);
+        return recovery.ok ? { ok: true, requestedScopes: recovery.requestedScopes } : recovery;
+      }
+      const { owner, input } = target;
       const allowed = await creatableOwner(actor, owner);
       if (!allowed.ok) return allowed;
       const verdict = decideGoogleEnrollment({ input, approver: actor.userId as UserId });
       return verdict.ok ? { ok: true, requestedScopes: verdict.draft.requestedScopes } : verdict;
     },
 
-    async completeOAuthEnrollment({ actor, owner, input, code, codeVerifier, redirectUri }) {
+    async completeOAuthEnrollment({ actor, code, codeVerifier, redirectUri, ...target }) {
+      if ('reconnectAccountId' in target) {
+        const locked = await deps.lockAccount(target.reconnectAccountId, async (lockLost) => {
+          const recovery = await legacyGoogleRecovery(actor, target.reconnectAccountId);
+          if (!recovery.ok) return recovery;
+          const { row, ref, version, requestedScopes, consenters } = recovery;
+          const boundAgentPageIds = await deps.accounts.boundAgentPageIds(row.id);
+          const { bindings, scope } = planeBindingsFor({ row, boundAgentPageIds, hash: deps.hash });
+          if (lockLost?.aborted) return { ok: false, reason: 'store_refused' } as const;
+          const exchanged = await deps.plane.oauthExchange({
+            ref, providerSlug: 'google', code, codeVerifier, redirectUri,
+            requestedScopes: [...requestedScopes], reconnect: { expectedVersion: version },
+            bindings: bindings as unknown as Record<string, unknown>,
+            scope: scope as unknown as Record<string, unknown>,
+            consenters,
+          });
+          if (!exchanged.ok) return exchanged.reason === 'plane_unavailable'
+            ? { ok: false, reason: 'plane_unavailable' } as const
+            : { ok: false, reason: 'provider_refused', detail: exchanged.reason } as const;
+          if (lockLost?.aborted) return { ok: false, reason: 'store_refused' } as const;
+          const updated = await deps.accounts.restoreOAuthCredential({
+            id: row.id, expectedPolicyVersion: row.policyVersion, expectedVersion: row.credentialVersion, version: exchanged.version, at: deps.now(),
+          });
+          return updated === null ? { ok: false, reason: 'store_refused' } as const
+            : { ok: true, account: toSafeAccount({ row: updated }), email: exchanged.email } as const;
+        });
+        return locked.acquired ? locked.result : { ok: false, reason: 'store_refused' };
+      }
+      const { owner, input } = target;
       const allowed = await creatableOwner(actor, owner);
       if (!allowed.ok) return allowed;
       const verdict = decideGoogleEnrollment({ input, approver: actor.userId as UserId });

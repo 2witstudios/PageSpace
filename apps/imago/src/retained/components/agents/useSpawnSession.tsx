@@ -1,5 +1,7 @@
 'use client';
 
+import { isAssistantDefaultUnavailable } from '@pagespace/lib/drive-envs/env-contract';
+
 import { useCallback, useId, useMemo, useRef, useState } from 'react';
 import { Bot, Boxes, Laptop, Plus, SquareTerminal, Zap } from 'lucide-react';
 import { toast } from 'sonner';
@@ -16,7 +18,7 @@ import {
   CommandList,
   CommandSeparator,
 } from '@/retained/components/ui/command';
-import { post } from '@/retained/lib/auth/auth-fetch';
+import { ApiRequestError, post } from '@/retained/lib/auth/auth-fetch';
 import { useAgentSurfaceStore } from '@/retained/stores/agents/useAgentSurfaceStore';
 import { useAgentWorkspaceStore } from '@/retained/stores/agent-workspace/useAgentWorkspaceStore';
 import { useDriveEnvs, driveEnvsKey } from '@/retained/hooks/drive-envs/useDriveEnvs';
@@ -74,6 +76,7 @@ export interface SpawnPick {
    * was before environments existed.
    */
   envId?: string | null;
+  useAssistantDefault?: boolean;
 }
 
 /**
@@ -118,6 +121,7 @@ export function useSpawnSession(
   // produces (it skips the picker entirely).
   const [spawnPick, setSpawnPick] = useState<SpawnPick | null>(null);
   const [spawning, setSpawning] = useState(false);
+  const [defaultUnavailable, setDefaultUnavailable] = useState(false);
   /**
    * Which step asked for a new environment, or null when none did.
    *
@@ -170,9 +174,11 @@ export function useSpawnSession(
       agentPageId: string | null;
       kind: SpawnKind;
       name: string;
+      useHomeForSession?: boolean;
     }) => {
       if (spawning) return;
       setSpawning(true);
+      setDefaultUnavailable(false);
       const envField = input.envId === undefined ? {} : { envId: input.envId };
       try {
         if (input.kind === 'shell') {
@@ -195,7 +201,7 @@ export function useSpawnSession(
         }
         const created = await post<{ session: { workspaceId: string }; conversationId: string }>(
           '/api/agent-workspaces',
-          { driveId: input.driveId, ...envField, agentPageId: input.agentPageId, name: input.name },
+          { driveId: input.driveId, ...envField, agentPageId: input.agentPageId, name: input.name, ...(input.useHomeForSession && { useHomeForSession: true }) },
         );
         setSpawnTarget(null);
         setSpawnPick(null);
@@ -208,6 +214,10 @@ export function useSpawnSession(
           agentId: input.agentPageId,
         });
       } catch (error) {
+        if (error instanceof ApiRequestError && isAssistantDefaultUnavailable(error.body)) {
+          setDefaultUnavailable(true);
+          return;
+        }
         console.error('Failed to start a session:', error);
         toast.error('Could not start a session', {
           description: error instanceof Error ? error.message : 'Please try again.',
@@ -223,6 +233,7 @@ export function useSpawnSession(
   // placeholder can reflect whichever agent/shell was chosen.
   const openSpawn = useCallback((driveId: string, driveName: string | null) => {
     flowToken.current += 1;
+    setDefaultUnavailable(false);
     setSpawnTarget({ driveId, driveName, envId: null });
     setSpawnPick(null);
     setNewEnvFrom(null);
@@ -236,6 +247,7 @@ export function useSpawnSession(
    */
   const openSpawnInEnv = useCallback((driveId: string, driveName: string | null, envId: string) => {
     flowToken.current += 1;
+    setDefaultUnavailable(false);
     setSpawnTarget({ driveId, driveName, envId });
     setSpawnPick(null);
     setNewEnvFrom(null);
@@ -245,6 +257,7 @@ export function useSpawnSession(
   // counterpart), so this skips straight to naming.
   const openAssistantSpawn = useCallback(() => {
     flowToken.current += 1;
+    setDefaultUnavailable(false);
     setSpawnTarget({ driveId: null, driveName: null, envId: null });
     setSpawnPick({ kind: 'assistant', agentPageId: null, label: 'Global Assistant' });
     setNewEnvFrom(null);
@@ -265,13 +278,15 @@ export function useSpawnSession(
   const envsDriveId = spawnTarget ? (spawnTarget.driveId ?? homeDriveId) : null;
 
   const handleSubmitName = useCallback(
-    (name: string) => {
+    (name: string, useHomeForSession = false) => {
       if (!spawnTarget || !spawnPick) return;
       const envId = spawnPick.envId;
       void spawn({
         // An env is always IN a drive, and a driveless spawn may not name one:
         // an Assistant spawn into one of Home's envs carries the Home drive.
-        driveId: spawnTarget.driveId ?? (typeof envId === 'string' ? envsDriveId : null),
+        driveId: spawnPick.kind === 'assistant' && spawnPick.useAssistantDefault
+          ? null
+          : spawnTarget.driveId ?? (typeof envId === 'string' ? envsDriveId : null),
         // `undefined` — the step never asked (nothing to choose, or the listing
         // failed for an Assistant spawn) — is OMITTED, so the server applies
         // its default; `null` is the user's explicit ephemeral choice.
@@ -279,6 +294,7 @@ export function useSpawnSession(
         agentPageId: spawnPick.agentPageId,
         kind: spawnPick.kind,
         name,
+        useHomeForSession,
       });
     },
     [spawn, spawnTarget, spawnPick, envsDriveId],
@@ -485,6 +501,8 @@ export function useSpawnSession(
         // machine reads it as already given.
         setSpawnPick({ ...pick, ...(spawnTarget?.envId != null && { envId: spawnTarget.envId }) })
       }
+      defaultUnavailable={defaultUnavailable}
+      onPickAssistantDefault={() => setSpawnPick((current) => current ? { ...current, useAssistantDefault: true, envId: undefined } : current)}
       onPickEnv={(envId) => setSpawnPick((current) => (current ? { ...current, envId } : current))}
       onSubmitName={handleSubmitName}
     />
@@ -538,6 +556,8 @@ function SpawnSessionPalette({
   onOpenChange,
   onPickTarget,
   onPickEnv,
+  onPickAssistantDefault,
+  defaultUnavailable,
   onSubmitName,
 }: {
   open: boolean;
@@ -607,7 +627,9 @@ function SpawnSessionPalette({
   onPickTarget: (pick: SpawnPick) => void;
   /** `null` is the ephemeral default — a real answer, not a cleared one. */
   onPickEnv: (envId: string | null) => void;
-  onSubmitName: (name: string) => void;
+  onPickAssistantDefault: () => void;
+  defaultUnavailable: boolean;
+  onSubmitName: (name: string, useHomeForSession?: boolean) => void;
 }) {
   const paletteId = useId();
 
@@ -660,6 +682,7 @@ function SpawnSessionPalette({
   //
   const pickedAgent = pick?.kind === 'agent' ? agents.find(({ id }) => id === pick.agentPageId) : undefined;
   const pickedImago = pickedAgent !== undefined && pickedAgent.id === imagoPageId;
+  const pickedAssistant = pickedImago || pick?.kind === 'assistant';
   const envs = allEnvs.filter((env) => {
     if (env.substrate !== 'local' || pick?.kind !== 'agent') return true;
     return pickedImago
@@ -671,7 +694,7 @@ function SpawnSessionPalette({
       ? 'new-env'
       : pick === null
         ? 'target'
-        : pick.envId !== undefined
+        : pick.envId !== undefined || pick.useAssistantDefault
           ? 'name'
           : envsLoading
             ? 'pending'
@@ -803,6 +826,12 @@ function SpawnSessionPalette({
                   default, "New sandbox" leads exactly as before: it is what
                   every session was before environments existed and what most
                   still should be. */}
+              {pickedAssistant && (
+                <CommandItem value="assistant-environment-default" disabled={spawning} onSelect={onPickAssistantDefault}>
+                  <Boxes className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                  <span className="truncate">Use assistant default</span>
+                </CommandItem>
+              )}
               {defaultEnv && (
                 <CommandItem
                   key={defaultEnv.id}
@@ -812,7 +841,7 @@ function SpawnSessionPalette({
                 >
                   <Boxes className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
                   <span className="truncate">in {defaultEnv.name}</span>
-                  <span className="ml-auto shrink-0 text-xs text-muted-foreground">Default</span>
+                  {!pickedAssistant && <span className="ml-auto shrink-0 text-xs text-muted-foreground">Default</span>}
                 </CommandItem>
               )}
               <CommandItem
@@ -975,7 +1004,7 @@ function SpawnSessionPalette({
       )}
       {flowStep === 'name' && (
         <div hidden={step !== 'name'}>
-          <SessionNameForm placeholder={pick?.label ?? 'Session'} spawning={spawning} onSubmit={onSubmitName} />
+          <SessionNameForm placeholder={pick?.label ?? 'Session'} spawning={spawning} defaultUnavailable={defaultUnavailable} onSubmit={onSubmitName} />
         </div>
       )}
     </CommandDialog>
@@ -1172,12 +1201,14 @@ function NewEnvironmentForm({
 function SessionNameForm({
   placeholder,
   spawning,
+  defaultUnavailable,
   onSubmit,
 }: {
   /** The default a blank submit uses: the agent's title, "Shell", or "Global Assistant". */
   placeholder: string;
   spawning: boolean;
-  onSubmit: (name: string) => void;
+  defaultUnavailable?: boolean;
+  onSubmit: (name: string, useHomeForSession?: boolean) => void;
 }) {
   const [name, setName] = useState('');
   return (
@@ -1188,6 +1219,15 @@ function SessionNameForm({
         onSubmit(name);
       }}
     >
+      {defaultUnavailable && (
+        <div className="mb-3 space-y-2">
+          <p role="alert" className="text-sm text-destructive">Your default environment is unavailable.</p>
+          <button type="button" className="rounded-md border border-input px-3 py-1.5 text-sm hover:bg-accent"
+            disabled={spawning} onClick={() => onSubmit(name, true)}>
+            Use Home for this session
+          </button>
+        </div>
+      )}
       <input
         autoFocus
         aria-label="Session name"

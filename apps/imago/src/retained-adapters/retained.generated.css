@@ -1576,9 +1576,6 @@
     .h-\[260px\] {
       height: 260px;
     }
-    .h-\[280px\] {
-      height: 280px;
-    }
     .h-\[calc\(100\%-1px\)\] {
       height: calc(100% - 1px);
     }
@@ -2023,9 +2020,6 @@
     .max-w-\[16rem\] {
       max-width: 16rem;
     }
-    .max-w-\[50px\] {
-      max-width: 50px;
-    }
     .max-w-\[72px\] {
       max-width: 72px;
     }
@@ -2088,6 +2082,9 @@
     }
     .max-w-\[calc\(100\%-3rem\)\] {
       max-width: calc(100% - 3rem);
+    }
+    .max-w-\[calc\(100vw-2rem\)\] {
+      max-width: calc(100vw - 2rem);
     }
     .max-w-full {
       max-width: 100%;
@@ -3249,12 +3246,6 @@
         background-color: color-mix(in oklab, var(--color-emerald-500) 10%, transparent);
       }
     }
-    .bg-emerald-500\/15 {
-      background-color: color-mix(in srgb, oklch(69.6% 0.17 162.48) 15%, transparent);
-      @supports (color: color-mix(in lab, red, red)) {
-        background-color: color-mix(in oklab, var(--color-emerald-500) 15%, transparent);
-      }
-    }
     .bg-emerald-500\/25 {
       background-color: color-mix(in srgb, oklch(69.6% 0.17 162.48) 25%, transparent);
       @supports (color: color-mix(in lab, red, red)) {
@@ -4366,12 +4357,6 @@
     }
     .text-muted-foreground {
       color: var(--muted-foreground);
-    }
-    .text-muted-foreground\/30 {
-      color: var(--muted-foreground);
-      @supports (color: color-mix(in lab, red, red)) {
-        color: color-mix(in oklab, var(--muted-foreground) 30%, transparent);
-      }
     }
     .text-muted-foreground\/40 {
       color: var(--muted-foreground);
@@ -6523,19 +6508,9 @@
         max-width: 16rem;
       }
     }
-    .sm\:max-w-\[80px\] {
-      @media (width >= 40rem) {
-        max-width: 80px;
-      }
-    }
     .sm\:max-w-\[92vw\] {
       @media (width >= 40rem) {
         max-width: 92vw;
-      }
-    }
-    .sm\:max-w-\[100px\] {
-      @media (width >= 40rem) {
-        max-width: 100px;
       }
     }
     .sm\:max-w-\[150px\] {

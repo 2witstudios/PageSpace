@@ -5,15 +5,16 @@ import { Textarea } from '@/retained/components/ui/textarea';
 import { Checkbox } from '@/retained/components/ui/checkbox';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/retained/components/ui/card';
 import { ScrollArea } from '@/retained/components/ui/scroll-area';
-import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectSeparator, SelectTrigger, SelectValue } from '@/retained/components/ui/select';
+import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from '@/retained/components/ui/select';
 import { Switch } from '@/retained/components/ui/switch';
 import { Loader2, Bot, FolderTree, Shield, Copy, Check, Code2, Wrench, TerminalSquare, Cable, ChevronLeft, KeyRound, AlarmClock, Moon } from 'lucide-react';
 import { toast } from 'sonner';
 import useSWR, { useSWRConfig } from 'swr';
 import { useForm, useFormState, Controller } from 'react-hook-form';
-import { patch, fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
+import { patch } from '@/retained/lib/auth/auth-fetch';
 import Link from '@/retained-adapters/link';
-import { AI_PROVIDERS, getVisibleProviders } from '@/retained/lib/ai/core/ai-providers-config';
+import { ChatModelPicker } from '../chat/input/ChatModelPicker';
+import type { ChatModelChoice } from '@/retained/lib/ai/shared/chat-types';
 import { getRoleColorClasses } from '@/retained/lib/utils';
 import { AgentDrivesCard } from './AgentDrivesCard';
 import { SANDBOX_TOOL_NAMES } from '@/retained/lib/ai/core/tool-filtering';
@@ -63,7 +64,8 @@ interface PageAgentSettingsTabProps {
   selectedModel: string;
   onProviderChange: (provider: string) => void;
   onModelChange: (model: string) => void;
-  isProviderConfigured: (provider: string) => boolean;
+  /** @deprecated Model choices are loaded from the drive catalog. */
+  isProviderConfigured?: (provider: string) => boolean;
   onSavingChange?: (isSaving: boolean) => void;
   /** Mirrors react-hook-form's `formState.isDirty` out to the host so its
    * own Save button can show an unsaved-changes state — see AgentPageView
@@ -212,7 +214,6 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
   selectedModel,
   onProviderChange,
   onModelChange,
-  isProviderConfigured,
   onSavingChange,
   onDirtyChange,
   onSaved,
@@ -268,12 +269,6 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
       toast.error('Failed to update role');
     }
   }, [updateRole]);
-
-  // Dynamic Ollama models state
-  const [ollamaModels, setOllamaModels] = useState<Record<string, string> | null>(null);
-
-  // Dynamic LM Studio models state
-  const [lmstudioModels, setLmstudioModels] = useState<Record<string, string> | null>(null);
 
   const { register, handleSubmit, setValue, reset, control, watch } = useForm<FormData>({
     defaultValues: {
@@ -359,76 +354,6 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
     justSavedOwnConfigRef.current = false;
     reset(formValuesFor(config, selectedProvider, selectedModel));
   }, [config, reset, selectedProvider, selectedModel, formIsDirty]);
-
-  // Fetch Ollama models dynamically
-  const fetchOllamaModels = useCallback(async () => {
-    // Return cached results if available
-    if (ollamaModels) {
-      return ollamaModels;
-    }
-
-    try {
-      const response = await fetchWithAuth('/api/ai/ollama/models');
-      const data = await response.json();
-
-      if (data.success && data.models && Object.keys(data.models).length > 0) {
-        setOllamaModels(data.models);
-        return data.models;
-      } else {
-        // No fallback models - return empty object
-        setOllamaModels({});
-        return {};
-      }
-    } catch (error) {
-      console.error('Failed to fetch Ollama models:', error);
-      // No fallback models - return empty object
-      setOllamaModels({});
-      return {};
-    }
-  }, [ollamaModels]);
-
-  // Fetch LM Studio models dynamically
-  const fetchLMStudioModels = useCallback(async () => {
-    // Return cached results if available
-    if (lmstudioModels) {
-      return lmstudioModels;
-    }
-
-    try {
-      const response = await fetchWithAuth('/api/ai/lmstudio/models');
-      const data = await response.json();
-
-      if (data.success && data.models && Object.keys(data.models).length > 0) {
-        setLmstudioModels(data.models);
-        return data.models;
-      } else {
-        // No fallback models - return empty object
-        setLmstudioModels({});
-        return {};
-      }
-    } catch (error) {
-      console.error('Failed to fetch LM Studio models:', error);
-      // No fallback models - return empty object
-      setLmstudioModels({});
-      return {};
-    }
-  }, [lmstudioModels]);
-
-  // Get models for the DISPLAYED provider (dynamic for Ollama and LM Studio,
-  // static for others) — must match displayedProvider, not selectedProvider:
-  // an untouched instance can be displaying a sibling's saved provider (see
-  // displayedProvider above) while selectedProvider still holds this
-  // instance's own stale value, and listing the wrong provider's models
-  // would offer a model that doesn't belong to the shown provider.
-  const getCurrentProviderModels = (): Record<string, string> => {
-    if (displayedProvider === 'ollama' && ollamaModels) {
-      return ollamaModels;
-    }
-    if (displayedProvider === 'lmstudio' && lmstudioModels) {
-      return lmstudioModels;
-    }
-    return AI_PROVIDERS[displayedProvider as keyof typeof AI_PROVIDERS]?.models || {};
-  };
 
   const onSubmit = useCallback(async (data: FormData) => {
     setIsSaving(true);
@@ -572,23 +497,13 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
     }
   }, [pageId, config, onConfigUpdate, onConfigRevalidate, selectedProvider, selectedModel, onSavingChange, onDirtyChange, onSaved, dirtyFields, globalMutate]);
 
-  const handleProviderSelectChange = useCallback(
-    (provider: string) => {
-      providerTouchedRef.current = true;
-      onProviderChange(provider);
-    },
-    [onProviderChange],
-  );
-  const handleModelSelectChange = useCallback(
-    (model: string) => {
-      modelTouchedRef.current = true;
-      onModelChange(model);
-    },
-    [onModelChange],
-  );
+  function selectChatModel({ provider, id }: ChatModelChoice) {
+    providerTouchedRef.current = true;
+    modelTouchedRef.current = true;
+    onProviderChange(provider);
+    onModelChange(id);
+  }
 
-  // Drops every unsaved edit: the form goes back to the saved config, and a
-  // provider/model picked here but not saved goes back to the saved values.
   const discardChanges = useCallback(() => {
     if (!config) return;
     if (providerTouchedRef.current || modelTouchedRef.current) {
@@ -627,22 +542,6 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
     onDirtyChange?.(formIsDirty || providerOrModelTouched);
   }, [formIsDirty, providerOrModelTouched, onDirtyChange]);
 
-  // Eagerly fetch models for the DISPLAYED provider (see displayedProvider
-  // above) when it's Ollama or LM Studio — must match what's actually
-  // rendered, not this instance's own possibly-stale selectedProvider.
-  useEffect(() => {
-    if (displayedProvider === 'ollama' && !ollamaModels) {
-      fetchOllamaModels().catch(() => {
-        console.debug('Initial Ollama model fetch failed');
-      });
-    }
-    if (displayedProvider === 'lmstudio' && !lmstudioModels) {
-      fetchLMStudioModels().catch(() => {
-        console.debug('Initial LM Studio model fetch failed');
-      });
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [displayedProvider]); // Only displayedProvider - fetch functions are stable, models checked inline
 
   // Watch enabledTools for the count display
   const enabledTools = watch('enabledTools', []);
@@ -743,59 +642,20 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
         {/* API Model ID */}
         <ApiModelIdCard pageId={pageId} />
 
-        {/* AI Provider & Model Selection */}
         <Card>
           <CardHeader>
-            <CardTitle className="text-lg">AI Provider & Model</CardTitle>
+            <CardTitle className="text-lg">Chat model</CardTitle>
+            <CardDescription>Used in this agent’s conversations.</CardDescription>
           </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {/* Provider Selector */}
-              <div>
-                <label className="text-sm font-medium mb-2 block">AI Provider</label>
-                <Select value={displayedProvider} onValueChange={handleProviderSelectChange}>
-                  <SelectTrigger className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {Object.entries(getVisibleProviders()).map(([key, provider]) => {
-                      const configured = isProviderConfigured(key);
-                      return (
-                        <SelectItem key={key} value={key} disabled={!configured}>
-                          <div className="flex items-center space-x-2">
-                            <span>{provider.name}</span>
-                            {!configured && <span className="text-xs text-muted-foreground">(Setup Required)</span>}
-                          </div>
-                        </SelectItem>
-                      );
-                    })}
-                  </SelectContent>
-                </Select>
-              </div>
-              
-              {/* Model Selector */}
-              <div>
-                <label className="text-sm font-medium mb-2 block">Model</label>
-                <Select value={displayedModel} onValueChange={handleModelSelectChange}>
-                  <SelectTrigger className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectGroup>
-                      <SelectLabel>{AI_PROVIDERS[displayedProvider as keyof typeof AI_PROVIDERS]?.name} Models</SelectLabel>
-                      {Object.entries(getCurrentProviderModels()).map(([key, name]) => (
-                        <SelectItem key={key} value={key}>
-                          {name}
-                        </SelectItem>
-                      ))}
-                    </SelectGroup>
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-            <p className="text-xs text-muted-foreground">
-              Choose the AI provider and specific model for this page&apos;s conversations.
-            </p>
+          <CardContent>
+            <ChatModelPicker
+              provider={displayedProvider}
+              model={displayedModel}
+              driveId={driveId}
+              onSelect={selectChatModel}
+              allowPaidModels
+              variant="outline"
+            />
           </CardContent>
         </Card>
 

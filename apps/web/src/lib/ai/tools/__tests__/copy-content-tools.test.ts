@@ -116,6 +116,30 @@ function run(deps: CopyContentDeps, args: unknown, context: unknown = CONTEXT) {
   return fn(args, { experimental_context: context });
 }
 
+describe('copy_content — unavailable assistant environment', () => {
+  const refusal = {
+    success: false,
+    error: 'The default environment is unavailable.',
+    reason: 'assistant_default_unavailable',
+    recovery: { kind: 'conversation', conversationId: 'sxpqdzsjb5kklmug8vsm1hbb' },
+  } as const;
+  const file = { kind: 'file', path: 'report.md' };
+  const document = { kind: 'page', pageId: 'p1', mode: 'replace' };
+  const cases = [
+    ['readSandboxFile', { from: file, to: document }],
+    ['writeSandboxFile', { from: document, to: file }],
+    ['writeSandboxBinaryFile', { from: { kind: 'page', pageId: 'scan' }, to: file }],
+    ['readSandboxBinaryFile', { from: file, to: { kind: 'new_file_page', parentId: 'p1', title: 'Report' } }],
+  ] as const;
+
+  it.each(cases)('keeps the recovery target through %s', async (operation, args) => {
+    const h = harness({ pages: [page(), scannedPdf()], [operation]: async () => refusal });
+    expect(await run(h.deps, args)).toMatchObject(refusal);
+    expect(h.writes).toHaveLength(0);
+    expect(h.createdFiles).toHaveLength(0);
+  });
+});
+
 describe('copy_content — byte fidelity', () => {
   it('given a page->page whole replace, should store the source bytes exactly', async () => {
     // Awkward on purpose: angle brackets, backticks and CRLF are what a

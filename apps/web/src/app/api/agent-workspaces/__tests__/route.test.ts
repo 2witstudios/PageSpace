@@ -400,7 +400,7 @@ describe('POST /api/agent-workspaces — spawn', () => {
     });
   });
 
-  it.each(['classic', 'imago'] as const)('requires Home for a new %s assistant workspace', async (assistant) => {
+  it.each(['classic', 'imago'] as const)('uses account placement for a new %s assistant workspace', async (assistant) => {
     const imago = assistant === 'imago';
     if (imago) {
       mockFindOwnImagoHomeDriveId.mockResolvedValue('home-drive');
@@ -411,13 +411,13 @@ describe('POST /api/agent-workspaces — spawn', () => {
     const input = imago ? { driveId: 'home-drive', agentPageId: 'agent-1' } : {};
     expect((await spawn(input)).status).toBe(201);
     expect(mockSpawnAutoSession).toHaveBeenCalledWith(expect.objectContaining({
-      driveId: imago ? 'home-drive' : null, env: 'home', requireHome: true,
+      driveId: imago ? 'home-drive' : null, env: 'home', assistantPlacement: {},
     }));
     expect(mockSpawnSession).not.toHaveBeenCalled();
 
     mockCreateConversationInSession.mockClear();
     mockSpawnAutoSession.mockResolvedValue({ ok: false, reason: 'spawn_failed' });
-    expect(await spawn(input).then((response) => response.json())).toEqual({ error: 'Could not start a session in Home', reason: 'spawn_failed' });
+    expect(await spawn(input).then((response) => response.json())).toEqual({ error: 'Could not start a session', reason: 'spawn_failed' });
     expect(mockCreateConversationInSession).not.toHaveBeenCalled();
     expect(mockSpawnSession).not.toHaveBeenCalled();
   });
@@ -459,7 +459,7 @@ describe('POST /api/agent-workspaces — spawn', () => {
     const body = await response.json();
     expect(typeof body.conversationId).toBe('string');
     // No envId in the body: the session defaults into the owner's Home env.
-    expect(mockSpawnAutoSession).toHaveBeenCalledWith({ actor: expect.objectContaining({ userId: 'user-1' }), driveId: null, env: 'home', name: 'Global Assistant', requireHome: true });
+    expect(mockSpawnAutoSession).toHaveBeenCalledWith({ actor: expect.objectContaining({ userId: 'user-1' }), driveId: null, env: 'home', name: 'Global Assistant', assistantPlacement: {} });
     expect(mockSpawnSession).not.toHaveBeenCalled();
     // The first conversation is an assistant thread: no agent page.
     expect(mockCreateConversationInSession).toHaveBeenCalledWith(
@@ -729,11 +729,11 @@ describe("POST /api/agent-workspaces — firstThing: 'claim'", () => {
     expect(mockSpawnSession).not.toHaveBeenCalled();
   });
 
-  it('uses Home for an automatic Classic history claim launched while viewing another drive', async () => {
+  it('uses account placement for a Classic history claim launched while viewing another drive', async () => {
     mockGetConversation.mockResolvedValue(UNBOUND_GLOBAL_CONVERSATION);
     const input = { firstThing: 'claim', conversationId: 'conv-1', driveId: 'viewed-drive' };
     expect((await spawn(input)).status).toBe(201);
-    expect(mockSpawnAutoSession).toHaveBeenCalledWith(expect.objectContaining({ driveId: null, env: 'home', requireHome: true }));
+    expect(mockSpawnAutoSession).toHaveBeenCalledWith(expect.objectContaining({ driveId: null, env: 'home', assistantPlacement: {} }));
     expect(mockSpawnSession).not.toHaveBeenCalled();
     expect(mockGetAiAgent).not.toHaveBeenCalled();
 
@@ -769,7 +769,7 @@ describe("POST /api/agent-workspaces — firstThing: 'claim'", () => {
     expect(mockSpawnAutoSession).toHaveBeenCalledWith(expect.objectContaining({ driveId: null, env: 'home' }));
   });
 
-  it.each(['classic', 'imago'] as const)('requires Home to claim a persisted %s assistant conversation', async (assistant) => {
+  it.each(['classic', 'imago'] as const)('uses account placement to claim a persisted %s assistant conversation', async (assistant) => {
     const imago = assistant === 'imago';
     mockGetConversation.mockResolvedValue(imago ? UNBOUND_PAGE_CONVERSATION : UNBOUND_GLOBAL_CONVERSATION);
     if (imago) {
@@ -781,7 +781,7 @@ describe("POST /api/agent-workspaces — firstThing: 'claim'", () => {
     const input = { firstThing: 'claim', conversationId: 'conv-1' };
     expect((await spawn(input)).status).toBe(201);
     expect(mockSpawnAutoSession).toHaveBeenCalledWith(expect.objectContaining({
-      driveId: imago ? 'home-drive' : null, env: 'home', requireHome: true,
+      driveId: imago ? 'home-drive' : null, env: 'home', assistantPlacement: {},
     }));
     expect(mockClaimConversationInSession).toHaveBeenCalledWith(expect.objectContaining({ conversationId: 'conv-1', workspaceId: 'ses-new' }));
     expect(mockSpawnSession).not.toHaveBeenCalled();
@@ -1176,7 +1176,7 @@ describe('POST /api/agent-workspaces — spawn ceiling (review M6/F4)', () => {
       mockSpawnSession.mockResolvedValue({ ok: true, session: { id: 'ses-new' } });
     });
 
-    it('given a new Classic workspace that names no env, should require Home', async () => {
+    it('given a new Classic workspace that names no env, should use account placement', async () => {
       const response = await spawn({});
       expect(response.status).toBe(201);
       expect(mockSpawnAutoSession).toHaveBeenCalledWith(expect.objectContaining({ driveId: null, env: 'home' }));
@@ -1187,7 +1187,7 @@ describe('POST /api/agent-workspaces — spawn ceiling (review M6/F4)', () => {
       mockIsOwnHomeDrive.mockResolvedValue(true);
       await spawn({ driveId: 'home-drive' });
       expect(mockIsOwnHomeDrive).toHaveBeenCalledWith('user-1', 'home-drive');
-      expect(mockSpawnAutoSession).toHaveBeenCalledWith(expect.objectContaining({ driveId: 'home-drive', env: 'home', requireHome: true }));
+      expect(mockSpawnAutoSession).toHaveBeenCalledWith(expect.objectContaining({ driveId: 'home-drive', env: 'home', assistantPlacement: {} }));
     });
 
     it('given explicit envId: null ("New sandbox"), should stay ephemeral — Home is only the default', async () => {

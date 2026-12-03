@@ -62,6 +62,16 @@ describe('agentMenu()', () => {
     });
   });
 
+  test('keeps the model visible while the folder name is loading', () => {
+    const driveAgents = [{ id: 'agent', title: 'Research', aiModel: 'Claude', parentId: 'folder' }];
+    assert({
+      given: 'an agent whose folder name has not loaded',
+      should: 'show the model alone in its picker row',
+      actual: agentMenu({ driveAgents, selected: null }).groups[0]?.options[0]?.meta,
+      expected: 'Claude',
+    });
+  });
+
   test('the chosen agent', () => {
     const elsewhere = agentMenu({ builtins, driveAgents, driveName: 'Beta', selected: { id: 'b7', title: 'Legal' } });
     assert({

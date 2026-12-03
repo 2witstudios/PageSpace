@@ -5,10 +5,6 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import type { AgentAccountScope } from '@/retained/hooks/useAgentAccounts';
 import { AddAgentAccountForm } from './AddAgentAccountForm';
 
-/**
- * Add an account for an agent (or, in personal settings, for your global assistant), in a dialog. The
- * form is AddAgentAccountForm; the account route uses the same form inline.
- */
 export function AddAgentAccountDialog({ scope, open, onOpenChange, onCreated }: { readonly scope: AgentAccountScope; readonly open: boolean; readonly onOpenChange: (open: boolean) => void; readonly onCreated: () => void }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

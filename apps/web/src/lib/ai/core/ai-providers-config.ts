@@ -23,11 +23,13 @@ export const OPENROUTER_CACHE_TTL_SECONDS = 300;
 export const TIMESTAMP_BUCKET_MS = OPENROUTER_CACHE_TTL_SECONDS * 1000;
 
 /**
- * Default provider/model for new users and any unset fallback. Anthropic's Claude
+ * Hosted product default. Anthropic's Claude
  * Haiku 5.5 (via OpenRouter) is the product default and a member of the free allowlist.
  * Sourced from @pagespace/lib so apps (e.g. admin onboarding seed data) that can't
  * import this web module stay in lockstep with the web defaults.
  */
+import { isOnPrem } from '@pagespace/lib/deployment-mode';
+import { getConfiguredAzureDeployment } from './azure-openai-config';
 import { DEFAULT_AI_PROVIDER, DEFAULT_AI_MODEL } from '@pagespace/lib/ai/model-defaults';
 export const DEFAULT_PROVIDER = DEFAULT_AI_PROVIDER;
 export const DEFAULT_MODEL = DEFAULT_AI_MODEL;
@@ -608,8 +610,7 @@ export function getDefaultModelForTier(provider: string, tier: string | undefine
  */
 export function isValidModel(provider: string, model: string): boolean {
   const providerConfig = AI_PROVIDERS[provider as keyof typeof AI_PROVIDERS];
-  if (!providerConfig) return false;
-  return model in providerConfig.models;
+  return Object.hasOwn(AI_PROVIDERS, provider) && Object.hasOwn(providerConfig.models, model);
 }
 
 /**
@@ -703,7 +704,7 @@ export function validateAgentModelSelection(
     return `Set an AI provider alongside model "${model}".`;
   }
   const visible = getVisibleProviders();
-  if (provider && !(provider in visible)) {
+  if (provider && !Object.hasOwn(visible, provider)) {
     return `Unknown or unavailable AI provider "${provider}".`;
   }
   if (isDynamicModelProvider(provider ?? '')) return null; // ollama/lmstudio/azure: runtime-discovered
@@ -722,7 +723,7 @@ export function validateAgentModelSelection(
  *
  * Resolution, mirroring the factory:
  *  1. Atomic pair: prefer the request pair (both present), else the stored pair
- *     (both present), else the default pair. Never combine a provider from one
+ *     (both present), else the deployment or product default. Never combine a provider from one
  *     source with a model from another.
  *  2. Catalog enforcement: a non-local (provider, model) that isn't in the catalog
  *     is SUBSTITUTED with the default rather than forwarded — so e.g. `glm` + an
@@ -735,21 +736,27 @@ export function resolveProviderModel(
   storedProvider?: string | null,
   storedModel?: string | null,
 ): { provider: string; model: string } {
-  let provider: string;
-  let model: string;
-  if (selectedProvider && selectedModel) {
-    provider = selectedProvider;
-    model = selectedModel;
-  } else if (storedProvider && storedModel) {
-    provider = storedProvider;
-    model = storedModel;
-  } else {
-    provider = DEFAULT_PROVIDER;
-    model = DEFAULT_MODEL;
+  const explicitPair = selectedProvider && selectedModel
+    ? { provider: selectedProvider, model: selectedModel }
+    : null;
+  const storedPair = storedProvider && storedModel
+    ? { provider: storedProvider, model: storedModel }
+    : null;
+
+  const azure = !explicitPair && getConfiguredAzureDeployment();
+  if (azure) {
+    const azureOnlyOnPrem = isOnPrem() && !process.env.OLLAMA_BASE_URL && !process.env.LMSTUDIO_BASE_URL;
+    // A deployment-scoped endpoint serves the model in its path. Account rows can also be
+    // seeded with a hosted default, which cannot run on an Azure-only on-prem deployment.
+    if (storedPair?.provider === 'azure_openai'
+      || (azureOnlyOnPrem && (!storedPair || !ONPREM_ALLOWED_PROVIDERS.has(storedPair.provider)))) {
+      return { provider: 'azure_openai', model: azure.model };
+    }
   }
-  if (!ONPREM_ALLOWED_PROVIDERS.has(provider) && !isValidModel(provider, model)) {
-    provider = DEFAULT_PROVIDER;
-    model = DEFAULT_MODEL;
+
+  const pair = explicitPair ?? storedPair;
+  if (pair && (ONPREM_ALLOWED_PROVIDERS.has(pair.provider) || isValidModel(pair.provider, pair.model))) {
+    return pair;
   }
-  return { provider, model };
+  return { provider: DEFAULT_PROVIDER, model: DEFAULT_MODEL };
 }

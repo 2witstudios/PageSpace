@@ -8,6 +8,27 @@ function part(overrides: Partial<DispatchToolPart>): DispatchToolPart {
 }
 
 describe('dispatchToolCall', () => {
+  it.each(['git_status', 'gh_pr_list', 'copy_content', 'spawn_session'])('routes %s placement refusal to recovery', (toolName) => {
+    const recovery = toolName === 'spawn_session'
+      ? { kind: 'worker_workspace', driveId: null, agentPageId: null, name: 'Report workspace' }
+      : { kind: 'conversation', conversationId: 'sxpqdzsjb5kklmug8vsm1hbb' };
+    const result = dispatchToolCall(part({
+      toolName: 'execute_tool', input: { tool_name: toolName },
+      output: { success: false, reason: 'assistant_default_unavailable', recovery },
+    }), TASK_TOOL_NAMES);
+    expect(result).toMatchObject({ kind: 'assistant_default_unavailable', recovery });
+  });
+
+  it('keeps recovery available in older addressed tool results', () => {
+    const conversationId = 'sxpqdzsjb5kklmug8vsm1hbb';
+    const result = dispatchToolCall(part({
+      toolName: 'readFile', output: { success: false, reason: 'assistant_default_unavailable', conversationId },
+    }), TASK_TOOL_NAMES);
+    expect(result).toEqual({
+      kind: 'assistant_default_unavailable', operation: 'sandbox', recovery: { kind: 'conversation', conversationId },
+    });
+  });
+
   it('hides tool_search calls', () => {
     const result = dispatchToolCall(part({ toolName: 'tool_search' }), TASK_TOOL_NAMES);
     expect(result.kind).toBe('hidden');

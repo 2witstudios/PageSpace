@@ -69,6 +69,8 @@ export interface ClaimConversationInSessionDeps<Tx = unknown> {
    * in the ordinary case, and the index decides it in the racing one.
    */
   findWorkspaceOfConversation: (conversationId: string) => Promise<string | null>;
+  /** Owner-qualified built-in assistant placement can use another drive's environment. */
+  mayHostOwnImago?: (workspaceId: string, agentPageId: string) => Promise<boolean>;
   /** The agent page's drive, or null when the page is missing/trashed/not an agent. */
   findAgentDriveId: (agentPageId: string) => Promise<string | null>;
   /**
@@ -160,7 +162,8 @@ export async function claimConversationInSessionWith<Tx>(
     // A GLOBAL session (null drive, or its owner's own Home drive) is exempt —
     // see `AgentNotInSessionDriveError`'s doc comment in the create module for
     // the full rationale; the same exemption applies here.
-    if (!sessionRow.hostsAgentsFromAnyDrive && sessionRow.driveId !== agentDriveId) return 'cross_drive_denied';
+    if (!sessionRow.hostsAgentsFromAnyDrive && sessionRow.driveId !== agentDriveId &&
+      !await deps.mayHostOwnImago?.(workspaceId, row.contextId)) return 'cross_drive_denied';
   }
 
   const admitted = await deps.admitConversation({

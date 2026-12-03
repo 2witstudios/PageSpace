@@ -178,7 +178,7 @@ export const useAssistantSettingsStore = create<AssistantSettingsState>()((set, 
     set({ isLoading: true, showPageTree, webSearchEnabled, writeMode, imageGenEnabled });
 
     try {
-      const response = await fetchWithAuth('/api/ai/settings');
+      const response = await fetchWithAuth('/api/ai/settings?view=models');
       if (response.ok) {
         const data = await response.json();
         set({

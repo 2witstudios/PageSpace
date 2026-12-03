@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { ArrowLeft } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { AgentAccountsPanel } from '@/components/agent-accounts/AgentAccountsPanel';
+import { ModelKeyCard } from './ModelKeyCard';
 
 /**
  * Personal settings → Agent Accounts: API keys, Google and SSH accounts, and website logins the
@@ -20,6 +21,7 @@ export default function AgentAccountsSettingsPage() {
       </Button>
       <h1 className="text-2xl font-semibold">Agent Accounts</h1>
       <AgentAccountsPanel scope={{ kind: 'user' }} />
+      <ModelKeyCard />
     </div>
   );
 }

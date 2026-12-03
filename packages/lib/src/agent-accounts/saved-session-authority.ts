@@ -78,6 +78,12 @@ export type SavedSessions = {
   }) => Promise<SessionRestoreResult>;
   /** The person's own saved sign-in for a login: revoked. */
   readonly signOutSession: (input: { readonly actor: AccessActor; readonly loginAccountId: string }) => Promise<{ readonly ok: true; readonly signedOut: number } | { readonly ok: false; readonly reason: 'account_unavailable' }>;
+  readonly invalidateRestoredSession: (input: {
+    readonly actor: AccessActor;
+    readonly caller: AuthorizeCaller;
+    readonly loginAccountId: string;
+    readonly sessionAccountId: string;
+  }) => Promise<boolean>;
   /**
    * Every saved sign-in of a login, whoever's (or one person's, of one of their agents): revoked. `endLiveSignIns`: the
    * login was signed out, revoked, edited or detached — the browsers still signed in to its sites end too, before this
@@ -105,6 +111,7 @@ export type SavedSessionDeps = {
   readonly newId: () => string;
   readonly grantTtlMs: number;
   readonly accessOf: (row: AgentAccountRecord, actor: AccessActor) => Promise<AccountAccessLevel>;
+  readonly resolveRunCaller: (caller: AuthorizeCaller, row: AgentAccountRecord) => Promise<AuthorizeCaller | null>;
   /** The per-account change lock every change to a login takes (`serialized`); a save publishes under it. */
   readonly lockAccount: <T>(accountId: string, fn: () => Promise<T>) => Promise<{ readonly acquired: true; readonly result: T } | { readonly acquired: false }>;
   /** Between attempts at a busy lock (tests pass 0). */
@@ -239,11 +246,24 @@ export function createSavedSessions(deps: SavedSessionDeps): SavedSessions {
       return { ok: true, signedOut: await revokeSessionsOfLogin({ loginAccountId, userId: actor.userId, endLiveSignIns: true }) };
     },
 
+    async invalidateRestoredSession({ actor, caller, loginAccountId, sessionAccountId }) {
+      if (actor.userId !== caller.actingHumanUserId) return false;
+      const row = await deps.accounts.find(sessionAccountId);
+      if (row === null) return true;
+      if (!isSavedSessionRow(row) || row.loginAccountId !== loginAccountId || row.sessionUserId !== actor.userId ||
+          row.sessionAgentPageId !== caller.agentPageId || row.sessionGlobalAssistant !== (caller.agentPageId === null)) return false;
+      if (await deps.resolveRunCaller(caller, row) === null) return false;
+      if (row.status === 'active' || row.status === 'needs_reauth') await revokeSession(row);
+      return true;
+    },
+
     async saveBrowserSession({ actor, caller, loginAccountId, capture }) {
       // Only for the person whose turn it is, in a live session: a saved sign-in is theirs.
       if (actor.userId !== caller.actingHumanUserId || caller.sessionId === null) return { ok: false, reason: 'refused' };
       const login = await liveLogin(loginAccountId);
-      if (login === null || !(await deps.accessOf(login, actor)).use || !isDriveWithinCredentialScope(caller.callerCeiling.allowedDriveIds, login.ownerDriveId)) return { ok: false, reason: 'account_unavailable' };
+      if (login === null) return { ok: false, reason: 'account_unavailable' };
+      if (await deps.resolveRunCaller(caller, login) === null) return { ok: false, reason: 'refused' };
+      if (!(await deps.accessOf(login, actor)).use || !isDriveWithinCredentialScope(caller.callerCeiling.allowedDriveIds, login.ownerDriveId)) return { ok: false, reason: 'account_unavailable' };
       // The settings and the terms checked at publication come from ONE read of the login: an edit after it is caught.
       const policy = sessionPolicyOf(login.sessionPolicy);
       // Whoever stepped up to set the settings: the standing approval is theirs (review L2), never a member's who never gave one.
@@ -332,9 +352,12 @@ export function createSavedSessions(deps: SavedSessionDeps): SavedSessions {
       const now = deps.now();
       // The login must still stand: a saved sign-in never outlives it, whatever its own row says.
       const login = await liveLogin(loginAccountId);
-      // This person's, saved through THIS agent (or their global assistant): another agent of theirs finds none.
-      const row = login === null ? null : await deps.accounts.findLiveSession({ loginAccountId: login.id, userId: caller.actingHumanUserId, agentPageId: caller.agentPageId, now });
-      if (login === null || row === null) return { ok: false, reason: 'no_saved_session' };
+      if (login === null) return { ok: false, reason: 'no_saved_session' };
+      const entitlement = await deps.resolveRunCaller(caller, login);
+      if (entitlement === null) return { ok: false, reason: 'refused' };
+      // The grant and stored sign-in use the original assistant, even for an inherited login.
+      const row = await deps.accounts.findLiveSession({ loginAccountId: login.id, userId: caller.actingHumanUserId, agentPageId: caller.agentPageId, now });
+      if (row === null) return { ok: false, reason: 'no_saved_session' };
       const humanDriveRole = row.ownerDriveId ? await deps.facts.driveRole({ driveId: row.ownerDriveId, actor }) : null;
       const agentPagePermission = caller.agentPageId === null ? 'none' : await deps.facts.pagePermission({ actor, pageId: caller.agentPageId });
       // Attached to an agent through its login: detaching the login revokes it.
@@ -349,7 +372,7 @@ export function createSavedSessions(deps: SavedSessionDeps): SavedSessions {
         facts: {
           humanDriveRole,
           agentPagePermission,
-          agentBoundToAccount: caller.agentPageId !== null && boundAgentPageIds.includes(caller.agentPageId),
+          agentBoundToAccount: caller.agentPageId !== null && (boundAgentPageIds.includes(caller.agentPageId) || entitlement.agentPageId === null),
           boundAgentPageIds,
           delegation,
           ceilingAdmitsAccount: isDriveWithinCredentialScope(caller.callerCeiling.allowedDriveIds, row.ownerDriveId ?? null),

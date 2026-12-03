@@ -20,7 +20,8 @@ const mockEnsureTaskListForPage = vi.fn();
 const mockCreatePageVersion = vi.fn();
 const mockLogActivityWithTx = vi.fn();
 
-vi.mock('@/lib/ai/core/ai-providers-config', () => ({
+vi.mock('@/lib/ai/core/ai-providers-config', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/lib/ai/core/ai-providers-config')>(),
   DEFAULT_PROVIDER: 'anthropic',
   DEFAULT_MODEL: 'test-model',
 }));

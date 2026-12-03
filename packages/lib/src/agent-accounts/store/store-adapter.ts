@@ -87,6 +87,8 @@ export type PlaneBindings = {
   readonly kind: AccountKind;
 };
 
+export type GoogleCredentialIdentity = { readonly issuer: string; readonly subject: string };
+
 /** Per-kind material — one canonical `Record<AccountKind, …>` (ADR 0005 §4.2). */
 export type SecretMaterialByKind = {
   readonly api_key: {
@@ -101,6 +103,8 @@ export type SecretMaterialByKind = {
     readonly scopes: readonly string[];
     readonly issuer: string;
     readonly tokenEndpoint: string;
+    /** Verified by the authorization-code exchange. Older vault records may lack it. */
+    readonly googleIdentity?: GoogleCredentialIdentity;
   };
   readonly session: {
     readonly format: Exclude<SessionFormat, 'human-relogin'>;
@@ -177,7 +181,7 @@ export type ResolvableBy<C extends PresenterChannel> = {
 }[C];
 
 /** `oauth2` as ordinary executors see it: the access token only, never the refresh token. */
-export type OAuth2AccessMaterial = Omit<SecretMaterialByKind['oauth2'], 'refreshToken'>;
+export type OAuth2AccessMaterial = Omit<SecretMaterialByKind['oauth2'], 'refreshToken' | 'googleIdentity'>;
 
 /**
  * The material a CHANNEL receives per kind. Only the refresh worker ever
@@ -433,7 +437,7 @@ export type DeleteResult =
   | { readonly ok: true; readonly removed: true; readonly upstream: UpstreamRevocation }
   | { readonly ok: false; readonly reason: 'not_found' | 'identity_refused' | 'store_unavailable' };
 
-export type DescribeInput = { readonly ref: SecretRef; readonly identity: StoreIdentity & { readonly channel: 'manage' } };
+export type DescribeInput = { readonly ref: SecretRef; readonly identity: StoreIdentity & { readonly channel: 'manage' }; readonly includeOAuthScopes?: boolean };
 /**
  * Metadata only, never material. `previousVersion` and `rotatedAt` are the
  * PLANE-ATTESTED rotation facts the verifier consumes as
@@ -452,6 +456,8 @@ export type DescribeResult =
       readonly createdAt: number;
       readonly rotatedAt: number | null;
       readonly revokedAt: number | null;
+      readonly oauthScopes?: readonly string[];
+      readonly googleIdentity?: GoogleCredentialIdentity;
     }
   | { readonly ok: false; readonly reason: 'not_found' | 'identity_refused' | 'store_unavailable' };
 

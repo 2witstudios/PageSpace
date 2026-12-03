@@ -31,6 +31,7 @@ import {
   MEMORY_PAGE_MOVE_ERROR,
 } from '@pagespace/lib/memory/memory-pages';
 import { OrgLapsedError, checkPageMayLoosen } from '@pagespace/lib/permissions/org-lapse-guard';
+import { validateAgentModelSelection } from '@/lib/ai/core/ai-providers-config';
 import { agentModelSaveRefusal } from '@/lib/ai/core/org-model-policy';
 import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
 
@@ -555,7 +556,16 @@ export const pageService = {
         // editor's save no longer checks the row revision, so nothing else stops a rename and a save racing: both
         // would read N and write N+1, and the activity chain would hold two entries claiming the same place.
         const result = await db.transaction(async (tx) => {
-          const [current] = await tx.select({ isPrivate: pages.isPrivate }).from(pages).where(eq(pages.id, pageId)).for('update');
+          const [current] = await tx.select({
+            isPrivate: pages.isPrivate, aiProvider: pages.aiProvider, aiModel: pages.aiModel,
+          }).from(pages).where(eq(pages.id, pageId)).for('update');
+          if (current && (processedUpdates.aiProvider !== undefined || processedUpdates.aiModel !== undefined)) {
+            const invalid = validateAgentModelSelection(
+              processedUpdates.aiProvider ?? current.aiProvider,
+              processedUpdates.aiModel ?? current.aiModel,
+            );
+            if (invalid) return { invalid };
+          }
           // [D-OW-33] making a page readable by the whole drive loosens access: judged against the locked row, so a
           // concurrent "make private" cannot slip between the check and the write. Refused (OrgLapsedError) only
           // when the page is private now and its drive's org is lapsed.
@@ -579,9 +589,10 @@ export const pageService = {
                 : stored.content,
             };
           }
-          return mutationResult;
+          return { mutationResult };
         });
-        result.deferredTrigger?.();
+        if (result.invalid) return { success: false, error: result.invalid, status: 400 };
+        result.mutationResult?.deferredTrigger?.();
       } catch (error) {
         // POL-8: a model or provider the drive's org does not allow is refused, nothing saved.
         if (error instanceof OrgModelPolicyError) {
@@ -821,6 +832,8 @@ export const pageService = {
     // POL-8: a model or provider the request sets must be one the drive's org allows. A defaulted pair (the
     // creator's own selection) is not a choice made here; the provider factory judges it when it runs.
     if (isAIChatPage(params.type as PageTypeEnum) && (params.aiProvider || params.aiModel)) {
+      const invalid = validateAgentModelSelection(params.aiProvider, params.aiModel);
+      if (invalid) return { success: false, error: invalid, status: 400 };
       const decision = await agentModelSaveRefusal(drive.id, { provider: params.aiProvider, modelId: params.aiModel });
       if (!decision.ok) return { success: false, error: decision.message, status: decision.status };
     }

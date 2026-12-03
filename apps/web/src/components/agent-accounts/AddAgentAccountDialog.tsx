@@ -71,7 +71,7 @@ const siteLabel = (origin: string) => origin.replace(/^https:\/\//, '').replace(
  * with creating a dedicated account for the agent; a personal login is stored only after the explicit
  * acknowledgment, and the acknowledgment given is recorded on the account and shown in the list (Λ3).
  */
-export function AddAgentAccountDialog({ scope, open, onOpenChange, onCreated }: { readonly scope: AgentAccountScope; readonly open: boolean; readonly onOpenChange: (open: boolean) => void; readonly onCreated: () => void }) {
+export function AddAgentAccountDialog({ scope, open, onOpenChange, onCreated, replaceLegacyGoogle = false }: { readonly scope: AgentAccountScope; readonly open: boolean; readonly onOpenChange: (open: boolean) => void; readonly onCreated: () => void; readonly replaceLegacyGoogle?: boolean }) {
   const mountId = useId();
   const [name, setName] = useState('');
   const [origin, setOrigin] = useState('');
@@ -82,9 +82,9 @@ export function AddAgentAccountDialog({ scope, open, onOpenChange, onCreated }: 
   const [acknowledged, setAcknowledged] = useState(false);
   const [allowGenericRequests, setAllowGenericRequests] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [mode, setMode] = useState<Mode>('key');
+  const [mode, setMode] = useState<Mode>(replaceLegacyGoogle ? 'google' : 'key');
   const [services, setServices] = useState<string[]>(['gmail.read']);
-  const [autoApproveReads, setAutoApproveReads] = useState(true);
+  const [autoApproveReads, setAutoApproveReads] = useState(!replaceLegacyGoogle);
   const [sshHost, setSshHost] = useState('');
   const [sshPort, setSshPort] = useState('22');
   const [sshUser, setSshUser] = useState('');

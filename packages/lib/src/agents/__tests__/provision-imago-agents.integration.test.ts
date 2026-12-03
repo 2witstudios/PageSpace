@@ -26,7 +26,7 @@ import { userBuiltinAgents } from '@pagespace/db/schema/user-builtin-agents';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
 import { BUILTIN_AGENTS, BUILTIN_AGENT_KEYS, RETIRED_BUILTIN_AGENT_KEYS } from '../builtin-agents';
-import { ACTIVITY_CHAIN_LOCK_KEY } from '../../monitoring/activity-logger';
+import { ACTIVITY_CHAIN_LOCK_KEY, logActivityWithTx } from '../../monitoring/activity-logger';
 import {
   IMAGO_FOLDER_TITLE,
   provisionImagoAgents,
@@ -52,9 +52,42 @@ async function userWithHome() {
   return { user, home };
 }
 
-function folderOf(result: { folderId: string | null }): string {
-  if (!result.folderId) throw new Error('expected provisioning to report an Imago folder');
-  return result.folderId;
+async function legacyImagoInFolder({ userMoved = false } = {}) {
+  const { user, home } = await userWithHome();
+  const { agents } = await provisionImagoAgents(user.id);
+  const pageId = agents.imago;
+  const folder = await factories.createPage(home.id, { title: IMAGO_FOLDER_TITLE, type: 'FOLDER' });
+  const [creation] = await db.select().from(activityLogs).where(and(
+    eq(activityLogs.pageId, pageId), eq(activityLogs.operation, 'create'),
+  ));
+  await db.update(pages).set({ parentId: folder.id }).where(eq(pages.id, pageId));
+  await db.transaction(async (tx) => {
+    await logActivityWithTx({
+      userId: user.id,
+      actorEmail: user.email,
+      operation: 'create',
+      resourceType: 'page',
+      resourceId: folder.id,
+      resourceTitle: IMAGO_FOLDER_TITLE,
+      driveId: home.id,
+      pageId: folder.id,
+      changeGroupId: creation.changeGroupId ?? undefined,
+      changeGroupType: 'system',
+    }, tx);
+    if (userMoved) {
+      await logActivityWithTx({
+        userId: user.id,
+        actorEmail: user.email,
+        operation: 'move',
+        resourceType: 'page',
+        resourceId: pageId,
+        driveId: home.id,
+        pageId,
+        updatedFields: ['parentId'],
+      }, tx);
+    }
+  });
+  return { user, home, pageId, folder };
 }
 
 async function pointersFor(userId: string) {
@@ -88,7 +121,7 @@ afterAll(async () => {
 });
 
 describe('provisionImagoAgents (real Postgres)', () => {
-  it('given a Home drive, should create the registry agents under an Imago folder and record their pointers', async () => {
+  it('given a Home drive, should create the registry agents directly under Home and record their pointers', async () => {
     if (!dbAvailable) return;
     const { user, home } = await userWithHome();
 
@@ -96,16 +129,6 @@ describe('provisionImagoAgents (real Postgres)', () => {
 
     expect(result.homeDriveId).toBe(home.id);
     expect([...result.created].sort()).toEqual([...BUILTIN_AGENT_KEYS].sort());
-
-    const [folder] = await db.select().from(pages).where(eq(pages.id, folderOf(result)));
-    expect(folder).toMatchObject({
-      title: IMAGO_FOLDER_TITLE,
-      type: 'FOLDER',
-      driveId: home.id,
-      parentId: null,
-      isTrashed: false,
-      createdBy: user.id,
-    });
 
     const pointers = await pointersFor(user.id);
     expect(pointers.map((p) => p.key).sort()).toEqual([...BUILTIN_AGENT_KEYS].sort());
@@ -118,7 +141,7 @@ describe('provisionImagoAgents (real Postgres)', () => {
         type: 'AI_CHAT',
         title: definition.title,
         driveId: home.id,
-        parentId: folder.id,
+        parentId: null,
         isTrashed: false,
         systemPrompt: definition.systemPrompt,
         agentDefinition: definition.agentDefinition,
@@ -153,8 +176,8 @@ describe('provisionImagoAgents (real Postgres)', () => {
     const logs = await db
       .select()
       .from(activityLogs)
-      .where(and(eq(activityLogs.operation, 'create'), inArray(activityLogs.pageId, [...agentIds, folderOf(result)])));
-    expect(logs.map((log) => log.pageId).sort()).toEqual([...agentIds, folderOf(result)].sort());
+      .where(and(eq(activityLogs.operation, 'create'), inArray(activityLogs.pageId, agentIds)));
+    expect(logs.map((log) => log.pageId).sort()).toEqual([...agentIds].sort());
     for (const log of logs) {
       // The actor is a permanent, hash-chained audit fact: it must be the user,
       // never the 'unknown@system' fallback a failed actor lookup writes.
@@ -177,13 +200,12 @@ describe('provisionImagoAgents (real Postgres)', () => {
 
     expect(second.created).toEqual([]);
     expect(second.agents).toEqual(first.agents);
-    expect(folderOf(second)).toBe(folderOf(first));
     expect(await agentPagesIn(home.id)).toHaveLength(BUILTIN_AGENT_KEYS.length);
     const folders = await db
       .select()
       .from(pages)
       .where(and(eq(pages.driveId, home.id), eq(pages.title, IMAGO_FOLDER_TITLE), eq(pages.type, 'FOLDER')));
-    expect(folders).toHaveLength(1);
+    expect(folders).toHaveLength(0);
   });
 
   it('given a user who deleted an agent page, should recreate it on the next provision', async () => {
@@ -202,7 +224,7 @@ describe('provisionImagoAgents (real Postgres)', () => {
     const pointer = (await pointersFor(user.id)).find((p) => p.key === 'imago');
     expect(pointer?.pageId).toBe(second.agents.imago);
     const [page] = await db.select().from(pages).where(eq(pages.id, second.agents.imago));
-    expect(page).toMatchObject({ title: 'Imago', parentId: folderOf(first), driveId: home.id, isTrashed: false, userScopedAccess: true });
+    expect(page).toMatchObject({ title: 'Imago', parentId: null, driveId: home.id, isTrashed: false, userScopedAccess: true });
   });
 
   it('given a user who trashed an agent page, should recreate it and repoint the key', async () => {
@@ -222,43 +244,55 @@ describe('provisionImagoAgents (real Postgres)', () => {
     expect(pointers.find((p) => p.key === 'imago')?.pageId).toBe(second.agents.imago);
   });
 
-  it('given a user who trashed the Imago folder, should recreate the folder and the agents inside it', async () => {
+  it('moves a legacy built-in page to the root once and keeps its original folder and other contents', async () => {
     if (!dbAvailable) return;
-    const { user, home } = await userWithHome();
+    const { user, home, pageId, folder } = await legacyImagoInFolder();
+    const notes = await factories.createPage(home.id, { title: 'Notes', parentId: folder.id });
+
     const first = await provisionImagoAgents(user.id);
-
-    // Trashing a folder trashes its subtree.
-    await db
-      .update(pages)
-      .set({ isTrashed: true, trashedAt: new Date() })
-      .where(inArray(pages.id, [folderOf(first), ...Object.values(first.agents)]));
-
     const second = await provisionImagoAgents(user.id);
 
-    expect(folderOf(second)).not.toBe(folderOf(first));
-    expect([...second.created].sort()).toEqual([...BUILTIN_AGENT_KEYS].sort());
-    const live = await agentPagesIn(home.id);
-    expect(live).toHaveLength(BUILTIN_AGENT_KEYS.length);
-    for (const page of live) expect(page.parentId).toBe(folderOf(second));
+    expect(first.movedToRootPageIds).toEqual([pageId]);
+    expect(second.movedToRootPageIds).toEqual([]);
+    expect(second.agents.imago).toBe(pageId);
+    const [page] = await db.select().from(pages).where(eq(pages.id, pageId));
+    expect(page.parentId).toBeNull();
+    expect(page.revision).toBe(1);
+    const [remaining] = await db.select().from(pages).where(eq(pages.id, notes.id));
+    expect(remaining.parentId).toBe(folder.id);
+    const [move] = await db.select().from(activityLogs).where(and(
+      eq(activityLogs.pageId, pageId), eq(activityLogs.operation, 'move'),
+    ));
+    expect(move).toMatchObject({
+      previousValues: { parentId: folder.id },
+      newValues: { parentId: null },
+      stateHashAfter: page.stateHash,
+    });
   });
 
-  it('given live agents moved out of a deleted Imago folder, should not recreate the empty folder', async () => {
+  it('preserves a legacy Imago page placement after a user move', async () => {
+    if (!dbAvailable) return;
+    const { user, pageId, folder } = await legacyImagoInFolder({ userMoved: true });
+
+    const result = await provisionImagoAgents(user.id);
+
+    expect(result.movedToRootPageIds).toEqual([]);
+    const [page] = await db.select().from(pages).where(eq(pages.id, pageId));
+    expect(page.parentId).toBe(folder.id);
+  });
+
+  it('keeps a same-named folder without original provisioning evidence', async () => {
     if (!dbAvailable) return;
     const { user, home } = await userWithHome();
-    const first = await provisionImagoAgents(user.id);
-    await db.update(pages).set({ parentId: null }).where(inArray(pages.id, Object.values(first.agents)));
-    await db.delete(pages).where(eq(pages.id, folderOf(first)));
+    const { agents } = await provisionImagoAgents(user.id);
+    const folder = await factories.createPage(home.id, { title: IMAGO_FOLDER_TITLE, type: 'FOLDER' });
+    await db.update(pages).set({ parentId: folder.id }).where(eq(pages.id, agents.imago));
 
-    const second = await provisionImagoAgents(user.id);
+    const result = await provisionImagoAgents(user.id);
 
-    expect(second.created).toEqual([]);
-    expect(second.folderId).toBeNull();
-    expect(second.agents).toEqual(first.agents);
-    const folders = await db
-      .select()
-      .from(pages)
-      .where(and(eq(pages.driveId, home.id), eq(pages.title, IMAGO_FOLDER_TITLE), eq(pages.type, 'FOLDER')));
-    expect(folders).toHaveLength(0);
+    expect(result.movedToRootPageIds).toEqual([]);
+    const [page] = await db.select().from(pages).where(eq(pages.id, agents.imago));
+    expect(page.parentId).toBe(folder.id);
   });
 
   it('given a user without a Home drive, should refuse rather than invent one', async () => {

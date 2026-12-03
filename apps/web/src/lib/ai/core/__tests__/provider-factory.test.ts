@@ -432,6 +432,64 @@ describe('provider-factory', () => {
         }));
       });
 
+      it('sends a fresh on-prem account’s first request to the deployment-scoped Azure chat API', async () => {
+        vi.mocked(isOnPrem).mockReturnValue(true);
+        process.env.AZURE_OPENAI_API_KEY = 'azure-test-key';
+        process.env.AZURE_OPENAI_ENDPOINT = 'https://azure.example.test/openai/deployments/private-chat/';
+        mockDb.where.mockResolvedValue([{ id: 'user-123', currentAiProvider: 'zai', currentAiModel: 'z-ai/glm-5.3-flash' }]);
+        const compatible = await vi.importActual<typeof import('@ai-sdk/openai-compatible')>('@ai-sdk/openai-compatible');
+        const transport = vi.fn<typeof fetch>(async () => Response.json({
+          id: 'chat-1',
+          created: 1,
+          model: 'private-chat',
+          choices: [{ index: 0, message: { role: 'assistant', content: 'Hello' }, finish_reason: 'stop' }],
+        }));
+        vi.mocked(createOpenAICompatible).mockImplementationOnce((options) =>
+          compatible.createOpenAICompatible({ ...options, fetch: transport }));
+
+        const result = await createAIProvider('user-123', {}, { driveId: null });
+        if (isProviderError(result)) throw new Error(result.error);
+        const { generateText } = await import('ai');
+        expect((await generateText({ model: result.model, prompt: 'Hi' })).text).toBe('Hello');
+        expect(result).toMatchObject({ provider: 'azure_openai', modelName: 'private-chat' });
+        const [url, request] = transport.mock.calls[0];
+        expect(url).toBe('https://azure.example.test/openai/deployments/private-chat/chat/completions?api-version=2024-10-21');
+        expect(new Headers(request?.headers).get('api-key')).toBe('azure-test-key');
+        expect(createOpenRouter).not.toHaveBeenCalled();
+      });
+
+      it('checks org eligibility for the on-prem fallback and still refuses an explicit hosted model', async () => {
+        vi.mocked(isOnPrem).mockReturnValue(true);
+        process.env.AZURE_OPENAI_API_KEY = 'azure-test-key';
+        process.env.AZURE_OPENAI_ENDPOINT = 'https://azure.example.test/openai/deployments/private-chat';
+        getDrivePolicies.mockResolvedValueOnce({
+          orgId: 'org-1', policies: { ...DEFAULT_ORG_POLICIES, modelAllowlist: ['some-other-model'] },
+        });
+
+        expect(await createAIProvider('user-123', {}, { driveId: 'drive-1' })).toMatchObject({
+          status: 403, code: 'org_policy', policy: 'modelAllowlist',
+        });
+        expect(await createAIProvider('user-123', {
+          selectedProvider: DEFAULT_AI_PROVIDER, selectedModel: DEFAULT_AI_MODEL,
+        }, { driveId: null })).toMatchObject({ status: 403 });
+        expect(createOpenAICompatible).not.toHaveBeenCalled();
+      });
+
+      it('does not implicitly choose Azure when another local runtime is configured', async () => {
+        vi.mocked(isOnPrem).mockReturnValue(true);
+        process.env.AZURE_OPENAI_API_KEY = 'azure-test-key';
+        process.env.AZURE_OPENAI_ENDPOINT = 'https://azure.example.test/openai/deployments/private-chat';
+        process.env.OLLAMA_BASE_URL = 'https://ollama.example.test';
+
+        expect(await createAIProvider('user-123', {}, { driveId: null })).toMatchObject({ status: 403 });
+        expect(createOpenAICompatible).not.toHaveBeenCalled();
+
+        mockDb.where.mockResolvedValue([{ id: 'user-123', currentAiProvider: 'ollama', currentAiModel: 'installed' }]);
+        expect(await createAIProvider('user-123', {}, { driveId: null })).toMatchObject({
+          provider: 'ollama', modelName: 'installed',
+        });
+      });
+
       it('azure_openai returns 503 when endpoint is missing', async () => {
         process.env.AZURE_OPENAI_API_KEY = 'azure-key';
 

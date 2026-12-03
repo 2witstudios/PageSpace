@@ -5,13 +5,17 @@
  * Database operations are mocked at the repository seam.
  */
 
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { discoverOllamaModels } from '@/lib/ai/core/ollama-models';
 import { NextResponse } from 'next/server';
 import { PUT } from '../route';
 import type { SessionAuthResult, AuthError } from '@/lib/auth';
 import type { PageOperation } from '@/lib/websocket';
 
 // Mock the repository seam (boundary)
+vi.mock('@/lib/ai/core/ollama-models', () => ({ discoverOllamaModels: vi.fn() }));
+afterEach(() => vi.unstubAllEnvs());
+
 vi.mock('@/lib/repositories/page-agent-repository', () => ({
   pageAgentRepository: {
     getAgentById: vi.fn(),
@@ -310,6 +314,21 @@ describe('PUT /api/ai/page-agents/[agentId]/config', () => {
     });
   });
 
+  it.each([['installed', 200], ['removed', 400]] as const)('validates a local selection against successful discovery (%s)', async (id, expected) => {
+    vi.stubEnv('DEPLOYMENT_MODE', 'onprem');
+    vi.stubEnv('OLLAMA_BASE_URL', 'https://ollama.example.test');
+    vi.mocked(discoverOllamaModels).mockResolvedValueOnce(NextResponse.json({
+      success: true, models: { installed: 'Installed Model' }, modelCount: 1,
+    }));
+
+    const response = await PUT(createRequest(mockAgentId, { aiProvider: 'local', aiModel: id }), createContext(mockAgentId));
+    expect(response.status).toBe(expected);
+    if (expected === 400) expect(applyPageMutation).not.toHaveBeenCalled();
+    else expect(applyPageMutation).toHaveBeenCalledWith(expect.objectContaining({
+      updates: expect.objectContaining({ aiProvider: 'ollama', aiModel: id }),
+    }));
+  });
+
   describe('successful updates', () => {
     it('should scrub removed tool names from submitted enabledTools', async () => {
       const request = createRequest(mockAgentId, {
@@ -373,7 +392,7 @@ describe('PUT /api/ai/page-agents/[agentId]/config', () => {
         systemPrompt: 'New prompt',
         enabledTools: ['read_page', 'list_pages'],
         aiProvider: 'google',
-        aiModel: 'gemini-pro',
+        aiModel: 'google/gemini-3.5-flash',
       });
       const context = createContext(mockAgentId);
 
@@ -387,7 +406,7 @@ describe('PUT /api/ai/page-agents/[agentId]/config', () => {
             systemPrompt: 'New prompt',
             enabledTools: ['read_page', 'list_pages'],
             aiProvider: 'google',
-            aiModel: 'gemini-pro',
+            aiModel: 'google/gemini-3.5-flash',
           }),
           updatedFields: expect.arrayContaining(['systemPrompt', 'enabledTools', 'aiProvider', 'aiModel']),
         })
@@ -552,6 +571,7 @@ describe('PUT /api/ai/page-agents/[agentId]/config', () => {
         systemPrompt: 'New prompt',
         enabledTools: ['read_page'],
         aiProvider: 'google',
+        aiModel: 'google/gemini-3.5-flash',
       });
       const context = createContext(mockAgentId);
 
@@ -561,9 +581,9 @@ describe('PUT /api/ai/page-agents/[agentId]/config', () => {
       expect(response.status).toBe(200);
       // Assert explicit fields rather than just count for resilience to future additions
       expect(body.updatedFields).toEqual(
-        expect.arrayContaining(['systemPrompt', 'enabledTools', 'aiProvider'])
+        expect.arrayContaining(['systemPrompt', 'enabledTools', 'aiProvider', 'aiModel'])
       );
-      expect(body.updatedFields.length).toBe(3);
+      expect(body.updatedFields.length).toBe(4);
     });
   });
 

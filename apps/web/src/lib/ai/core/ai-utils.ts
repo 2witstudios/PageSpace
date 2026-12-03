@@ -56,52 +56,6 @@ export function getManagedProviderKey(provider: string): ManagedProviderKey | nu
 }
 
 /**
- * Every provider name `/api/ai/settings` and `/api/ai/chat` advertise.
- * Centralizing the list prevents drift between the two GET handlers.
- */
-export const ALL_PROVIDER_NAMES = [
-  // Cloud vendors (all OpenRouter-backed)
-  'openai',
-  'anthropic',
-  'google',
-  'xai',
-  'deepseek',
-  'qwen',
-  'mistral',
-  'moonshot',
-  'minimax',
-  'meta',
-  'bytedance',
-  'aion-labs',
-  'amazon',
-  'cohere',
-  'ibm-granite',
-  'inclusionai',
-  'liquid',
-  'nex-agi',
-  'nvidia',
-  'rekaai',
-  'relace',
-  'sakana',
-  'sao10k',
-  'stepfun',
-  'tencent',
-  'thedrummer',
-  'thinkingmachines',
-  'upstage',
-  'xiaomi',
-  'writer',
-  'zai', // public OpenRouter-backed GLM family (z-ai/glm-*); distinct from admin-only `glm`
-  // Local / on-prem
-  'ollama',
-  'lmstudio',
-  'azure_openai',
-  // Direct providers (own credentials, not OpenRouter-backed)
-  'glm',
-] as const;
-export type ProviderName = (typeof ALL_PROVIDER_NAMES)[number];
-
-/**
  * Resolves whether the deployment can route AI calls through the given provider.
  * Combines env-var presence (via `getManagedProviderKey`) with the on-prem
  * allowlist so the chat picker, settings page, and PATCH guard stay in lockstep.
@@ -114,18 +68,4 @@ export function isProviderAvailable(
     return false;
   }
   return getManagedProviderKey(provider) !== null;
-}
-
-/**
- * Builds the `{ [provider]: { isAvailable } }` map both AI GET routes return.
- */
-export function buildProviderAvailabilityMap(options: {
-  isOnPrem: boolean;
-  onPremAllowed: ReadonlySet<string>;
-}): Record<ProviderName, { isAvailable: boolean }> {
-  const result = {} as Record<ProviderName, { isAvailable: boolean }>;
-  for (const name of ALL_PROVIDER_NAMES) {
-    result[name] = { isAvailable: isProviderAvailable(name, options) };
-  }
-  return result;
 }

@@ -583,6 +583,7 @@ test.describe('signed in', () => {
 
   test('Imago styles the sandboxed Canvas preview and the retained Monaco slider', async ({ page }) => {
     test.setTimeout(120_000);
+    await page.setViewportSize({ width: 1280, height: 720 });
     const canvas = await factories.createPage(homeDriveId, {
       type: 'CANVAS',
       title: 'Canvas scrollbar',
@@ -592,7 +593,7 @@ test.describe('signed in', () => {
         + '<div id="thin" class="scrollbar-thin" style="height:80px;overflow:auto"><p style="height:200px">Thin scrollbar</p></div>'
         + '<div id="hover" class="middle-section-scroll" style="height:80px;overflow:auto"><p style="height:200px">Hover scrollbar</p></div>'
         + '<div id="hidden" style="height:80px;overflow:auto;scrollbar-width:none"><p style="height:200px">Hidden scrollbar</p></div>'
-        + '\n' + '<p>Canvas content</p>\n'.repeat(55),
+        + '\n' + '<p>Canvas content</p>\n'.repeat(140),
     });
     await page.goto(imagoPath(homeDriveId, `files/${canvas.id}`));
     const object = pageColumn(page);
@@ -632,6 +633,7 @@ test.describe('signed in', () => {
     await object.getByRole('tab', { name: 'Code', exact: true }).click();
     const monaco = object.locator('.monaco-editor').first();
     await expect(monaco).toBeVisible({ timeout: 15_000 });
+    await monaco.hover();
     expect(await monaco.evaluate((element) => {
       const style = getComputedStyle(element);
       return style.getPropertyValue('--vscode-scrollbarSlider-background').trim()

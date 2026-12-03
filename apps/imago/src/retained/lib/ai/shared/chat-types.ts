@@ -3,55 +3,37 @@
  * These types are used across multiple chat components.
  */
 
-/**
- * Provider availability snapshot returned by /api/ai/chat and /api/ai/settings.
- * Each entry tells the UI whether the deployment can route AI calls through that
- * provider (managed env keys present + on-prem allowlist satisfied).
- */
-export interface ProviderAvailability {
-  isAvailable: boolean;
-}
-
 export interface ProviderSettings {
   currentProvider: string;
   currentModel: string;
-  providers: Partial<Record<
-    | 'openai'
-    | 'anthropic'
-    | 'google'
-    | 'xai'
-    | 'deepseek'
-    | 'qwen'
-    | 'mistral'
-    | 'moonshot'
-    | 'minimax'
-    | 'meta'
-    | 'bytedance'
-    | 'aion-labs'
-    | 'amazon'
-    | 'cohere'
-    | 'ibm-granite'
-    | 'inclusionai'
-    | 'liquid'
-    | 'nex-agi'
-    | 'nvidia'
-    | 'rekaai'
-    | 'relace'
-    | 'sakana'
-    | 'sao10k'
-    | 'stepfun'
-    | 'tencent'
-    | 'thedrummer'
-    | 'thinkingmachines'
-    | 'upstage'
-    | 'xiaomi'
-    | 'writer'
-    | 'ollama'
-    | 'lmstudio'
-    | 'azure_openai',
-    ProviderAvailability
-  >>;
   isAnyProviderConfigured: boolean;
+}
+
+export interface ChatModelChoice {
+  id: string;
+  displayName: string;
+  provider: string;
+  requiresPaidPlan: boolean;
+}
+
+export interface ModelSettings extends ProviderSettings {
+  chatModels: ChatModelChoice[];
+  isAdmin: boolean;
+  imageGenerationAvailable: boolean;
+  imageGenerationModel: string | null;
+}
+
+export function modelChoiceFamily(provider: string | null | undefined) {
+  switch (provider) {
+    case 'ollama': return 'local';
+    case 'lmstudio': return 'local-compatible';
+    case 'azure_openai': return 'configured';
+    default: return provider;
+  }
+}
+
+export function modelChoiceValue(provider: string, model: string): string {
+  return JSON.stringify([provider, model]);
 }
 
 /**

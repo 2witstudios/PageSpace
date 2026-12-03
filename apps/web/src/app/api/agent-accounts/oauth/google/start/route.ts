@@ -11,7 +11,8 @@ import { GOOGLE_SERVICE_IDS } from '@pagespace/lib/agent-accounts/oauth/google-e
 
 const AUTH_OPTIONS_WRITE = { allow: ['session'] as const, requireCSRF: true };
 
-const startBody = z
+const returnPath = z.string().min(1).max(512).regex(/^\/(?![\/\\])[^\\\x00-\x1F\x7F]*$/);
+const enrollmentBody = z
   .object({
     owner: z.discriminatedUnion('kind', [z.object({ kind: z.literal('user') }).strict(), z.object({ kind: z.literal('agent_page'), agentPageId: z.string().min(1).max(64) }).strict()]),
     name: z.string().min(1).max(100),
@@ -20,11 +21,13 @@ const startBody = z
     acknowledged: z.boolean(),
     autoApproveReads: z.boolean(),
     // A same-site path: no scheme, no `//` or `\` (both read as a host by browsers), no control characters.
-    returnTo: z.string().min(1).max(512).regex(/^\/(?![\/\\])[^\\\x00-\x1F\x7F]*$/),
+    returnTo: returnPath,
   })
   .strict();
+const startBody = z.union([enrollmentBody, z.object({ reconnectAccountId: z.string().min(1).max(64), returnTo: returnPath }).strict()]);
 
-const REFUSAL_STATUS: Readonly<Record<string, number>> = { forbidden: 403, owner_not_found: 404 };
+const REFUSAL_STATUS: Readonly<Record<string, number>> = { forbidden: 403, owner_not_found: 404, legacy_identity_unavailable: 409 };
+const enrollmentTarget = ({ owner, ...input }: Omit<z.infer<typeof enrollmentBody>, 'returnTo'>) => ({ owner, input });
 
 /**
  * POST /api/agent-accounts/oauth/google/start
@@ -42,14 +45,17 @@ export async function POST(request: Request) {
   if (authority === null || !clientId || !secret) return NextResponse.json({ error: 'not_configured' }, { status: 503 });
   const parsed = startBody.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: 'invalid_request' }, { status: 400 });
-  const { owner, returnTo, ...input } = parsed.data;
+  const { returnTo, ...selection } = parsed.data;
+  const target = 'reconnectAccountId' in selection
+    ? selection
+    : enrollmentTarget(selection);
   try {
-    const prepared = await authority.prepareOAuthEnrollment({ actor: actorFromAuth(auth), owner, input });
+    const prepared = await authority.prepareOAuthEnrollment({ actor: actorFromAuth(auth), ...target });
     if (!prepared.ok) {
       if (prepared.reason === 'forbidden') auditRequest(request, { eventType: 'authz.access.denied', userId: auth.userId, resourceType: 'agent_account', details: { change: 'connect', provider: 'google', reason: prepared.reason } });
       return NextResponse.json({ error: prepared.reason }, { status: REFUSAL_STATUS[prepared.reason] ?? 400 });
     }
-    const { state, nonce } = createEnrollmentState({ secret, userId: auth.userId, owner, input, returnTo, now: Date.now() });
+    const { state, nonce } = createEnrollmentState({ secret, userId: auth.userId, ...target, returnTo, now: Date.now() });
     const authorizeUrl = googleAuthorizeUrl({ clientId, redirectUri: googleRedirectUri(), scopes: prepared.requestedScopes, state, codeChallenge: codeChallengeOf(codeVerifierFor(secret, nonce)) });
     const response = NextResponse.json({ authorizeUrl });
     // Lax: sent on Google's top-level redirect back, never on a cross-site subrequest.

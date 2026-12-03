@@ -5,7 +5,7 @@
  * authority decides again, from the row, at every login.
  */
 import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
-import type { AccountAuthority, AccountOwnerTarget } from '@pagespace/lib/agent-accounts/account-authority-executor';
+import type { AccountAuthority, AccountListTarget } from '@pagespace/lib/agent-accounts/account-authority-executor';
 import { getAccountAuthority } from './account-authority-client';
 
 export async function hasUsableLoginAccount({
@@ -15,7 +15,7 @@ export async function hasUsableLoginAccount({
   authority = getAccountAuthority(),
 }: {
   readonly actor: AccessActor;
-  readonly owner: AccountOwnerTarget;
+  readonly owner: AccountListTarget;
   /** The caller's credential ceiling (`[]` = none): a drive-scoped token never counts an account outside its drives. */
   readonly allowedDriveIds?: readonly string[];
   readonly authority?: Pick<AccountAuthority, 'listAccounts'> | null;

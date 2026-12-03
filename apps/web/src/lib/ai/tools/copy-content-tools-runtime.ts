@@ -1,3 +1,4 @@
+import { resolveUserAssistantIdentity } from '@/lib/ai/core/user-assistant-identity';
 /**
  * Production wiring for `copy_content`.
  *
@@ -50,7 +51,7 @@ import { canActorViewPage, canActorEditPage } from './actor-permissions';
 import { buildAiMutationContext } from './page-write-tools';
 import {
   buildRealSandboxRunDeps,
-  ownSandboxTarget,
+  resolveOwnSandboxContext,
   resolveSandboxActorContext,
   productionSandboxGate,
 } from './sandbox-tools-runtime';
@@ -66,14 +67,16 @@ const copyLogger = loggers.ai.child({ module: 'copy-content-tools' });
  */
 async function openSandbox(context: ToolExecutionContext) {
   const ctx = await resolveSandboxActorContext(context);
-  if ('error' in ctx) return { ok: false as const, error: ctx.error };
+  if ('error' in ctx) return { ok: false as const, failure: { success: false as const, ...ctx } };
   const actor = toolActor(context);
-  const decision = await productionSandboxGate(ctx, actor);
-  if (!decision.ok) return { ok: false as const, error: decision.error };
+  const resolved = await resolveOwnSandboxContext(ctx, actor);
+  if ('error' in resolved) return { ok: false as const, failure: { success: false as const, ...resolved } };
+  const decision = await productionSandboxGate(resolved, actor);
+  if (!decision.ok) return { ok: false as const, failure: { success: false as const, error: decision.error } };
   // `copy_content` is deliberately NOT addressed: its file arms work on the
   // conversation's own sandbox, so they name that target explicitly rather than
   // relying on a fallback — `acquireSandbox` has none (leaf C).
-  return { ok: true as const, ctx: { ...ctx, environment: ownSandboxTarget(ctx) }, actor };
+  return { ok: true as const, ctx: resolved, actor };
 }
 
 /**
@@ -106,6 +109,10 @@ async function isSandboxEnabledForContext(context: ToolExecutionContext): Promis
     context.chatSource?.agentPageId;
   if (!actingAgentId) return true;
   try {
+    if (actingAgentId === context.chatSource?.agentPageId) {
+      const assistant = await resolveUserAssistantIdentity(toolActor(context), context.conversationId);
+      if (assistant?.kind === 'imago' && assistant.agentPageId === actingAgentId) return true;
+    }
     const [row] = await db
       .select({ sandboxEnabled: pages.sandboxEnabled })
       .from(pages)
@@ -172,7 +179,7 @@ const productionDeps: CopyContentDeps = {
 
   readSandboxFile: async ({ path, context }) => {
     const opened = await openSandbox(context);
-    if (!opened.ok) return { success: false, error: opened.error };
+    if (!opened.ok) return opened.failure;
     const result = await readSandboxFileForCopy({ path, ctx: opened.ctx, deps: buildRealSandboxRunDeps({ actor: opened.actor }) });
     return result.success
       ? { success: true, content: result.content, bytes: result.bytes }
@@ -181,7 +188,7 @@ const productionDeps: CopyContentDeps = {
 
   writeSandboxFile: async ({ path, content, context }) => {
     const opened = await openSandbox(context);
-    if (!opened.ok) return { success: false, error: opened.error };
+    if (!opened.ok) return opened.failure;
     const result = await writeSandboxFile({ path, content, ctx: opened.ctx, deps: buildRealSandboxRunDeps({ actor: opened.actor }) });
     return result.success
       ? { success: true, bytesWritten: result.bytesWritten }
@@ -202,7 +209,7 @@ const productionDeps: CopyContentDeps = {
 
   writeSandboxBinaryFile: async ({ path, content, deadlineAt, context }) => {
     const opened = await openSandbox(context);
-    if (!opened.ok) return { success: false, error: opened.error };
+    if (!opened.ok) return opened.failure;
     const result = await writeSandboxBinaryFile({
       path,
       content,
@@ -217,7 +224,7 @@ const productionDeps: CopyContentDeps = {
 
   readSandboxBinaryFile: async ({ path, maxBytes, deadlineAt, context }) => {
     const opened = await openSandbox(context);
-    if (!opened.ok) return { success: false, error: opened.error };
+    if (!opened.ok) return opened.failure;
     // The runner probes the file's size and offers it here (between its two
     // sessions) BEFORE reading, so the bytes are reserved before they arrive.
     // holdUntilHandedOff gives the reservation back if the read fails OR throws.
@@ -239,7 +246,7 @@ const productionDeps: CopyContentDeps = {
   // Inside the sandbox: nothing reaches this server, so nothing is reserved.
   copySandboxFile: async ({ fromPath, toPath, deadlineAt, context }) => {
     const opened = await openSandbox(context);
-    if (!opened.ok) return { success: false, error: opened.error };
+    if (!opened.ok) return opened.failure;
     const result = await copySandboxFile({
       fromPath,
       toPath,

@@ -1,3 +1,4 @@
+import { ASSISTANT_DEFAULT_UNAVAILABLE, ASSISTANT_DEFAULT_UNAVAILABLE_MESSAGE } from '@pagespace/lib/drive-envs/env-contract';
 /**
  * Agent Workspaces API — ONE flat route family (`/api/agent-workspaces/**`),
  * deliberately NOT nested under page-agents/conversations: a workspace is a
@@ -346,6 +347,7 @@ export async function POST(request: Request) {
   let body: {
     driveId?: unknown;
     envId?: unknown;
+    useHomeForSession?: unknown;
     agentPageId?: unknown;
     name?: unknown;
     firstThing?: unknown;
@@ -567,11 +569,21 @@ export async function POST(request: Request) {
     );
   }
 
+  const isAssistant = !wantsShellFirst && (imagoHomeDriveId !== null || claimIsGlobal || (agentPageId === null && !wantsClaim));
+  const useHomeForSession = body.useHomeForSession === true;
+  if (useHomeForSession && (!isAssistant || envIdWasProvided)) {
+    return NextResponse.json({ error: 'Choose one assistant environment.' }, { status: 400 });
+  }
+
   if (imagoHomeDriveId !== null && envId !== null) {
     const { resolveAssistantEnvironment } = await import('@/lib/drive-envs/assistant-environment-policy');
-    if (!(await resolveAssistantEnvironment(actor, envId))) {
+    const target = await resolveAssistantEnvironment(actor, envId);
+    if (!target) {
       return NextResponse.json({ error: 'That environment is unavailable to this assistant' }, { status: 403 });
     }
+    // For an owned built-in page the request drive identifies Imago, while a
+    // managed target owns the session and its payer.
+    if (imagoHomeDriveId !== null && target.substrate === 'sprite') driveId = target.driveId;
   }
 
   // A label, never an address — but still bounded: it is stored, listed and
@@ -602,15 +614,22 @@ export async function POST(request: Request) {
     name = nextUniqueSessionName(baseLabel, existingNames);
   }
 
-  const defaultsToHome = !envIdWasProvided && envId === null &&
-    (imagoHomeDriveId !== null || driveId === null || (await isOwnHomeDrive(auth.userId, driveId)));
-  // Explicit environment selections and shell-first workspaces keep their placement.
-  const requireHome = defaultsToHome && !wantsShellFirst &&
-    (imagoHomeDriveId !== null || claimIsGlobal || (agentPageId === null && !wantsClaim));
-  const spawned = defaultsToHome
-    ? await spawnAutoSession({ actor, driveId: imagoHomeDriveId ?? driveId, env: 'home', name, ...(requireHome && { requireHome }) })
-    : await spawnSession({ actor, driveId, envId, name });
+  const mayUseImplicitEnvironment = !envIdWasProvided && envId === null;
+  // A new Classic workspace created for a specific team drive keeps that
+  // explicit drive placement. A history claim already discarded viewed-drive focus.
+  const targetsHome = mayUseImplicitEnvironment &&
+    (imagoHomeDriveId !== null || driveId === null || await isOwnHomeDrive(auth.userId, driveId));
+  const usesAssistantDefault = isAssistant && mayUseImplicitEnvironment && (targetsHome || useHomeForSession);
+  const defaultsToHome = !usesAssistantDefault && targetsHome;
+  const spawned = usesAssistantDefault
+    ? await spawnAutoSession({ actor, driveId, env: 'home', name, assistantPlacement: useHomeForSession ? { environmentId: null } : {} })
+    : defaultsToHome
+      ? await spawnAutoSession({ actor, driveId, env: 'home', name })
+      : await spawnSession({ actor, driveId, envId, name });
   if (!spawned.ok) {
+    if (spawned.reason === ASSISTANT_DEFAULT_UNAVAILABLE) {
+      return NextResponse.json({ error: ASSISTANT_DEFAULT_UNAVAILABLE_MESSAGE, reason: spawned.reason }, { status: 409 });
+    }
     if (spawned.reason === 'session_limit_reached') {
       // The atomic backstop caught what the pre-check above missed — a
       // concurrent spawn landed between the pre-check and here.
@@ -645,7 +664,7 @@ export async function POST(request: Request) {
       );
     }
     loggers.api.error('Agent session spawn failed', undefined, { driveId, detail: spawned.detail });
-    return NextResponse.json({ error: requireHome ? 'Could not start a session in Home' : 'Could not start a session', reason: spawned.reason }, { status: 502 });
+    return NextResponse.json({ error: useHomeForSession ? 'Could not start a session in Home' : 'Could not start a session', reason: spawned.reason }, { status: 502 });
   }
 
   if (wantsShellFirst) {

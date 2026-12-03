@@ -118,7 +118,7 @@ describe('provisionHomeDriveIfNeeded', () => {
     vi.mocked(resolveUniqueSlug).mockReturnValue('home');
     vi.mocked(provisionImagoAgents).mockResolvedValue({
       homeDriveId: 'drive',
-      folderId: 'imago-folder',
+      movedToRootPageIds: [],
       agents: { imago: 'a1' },
       created: [],
       replacedPageIds: [],

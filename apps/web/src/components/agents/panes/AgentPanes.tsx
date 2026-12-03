@@ -1766,7 +1766,6 @@ function ChatPane({
     setSelectedProvider,
     selectedModel,
     setSelectedModel,
-    isProviderConfigured,
   } = useProviderSettings(agentPageId ? { pageId: agentPageId } : {});
   // clean/dirty/saving/saved — the same state machine as AgentPageView's Save
   // Settings button, scaled down for this 30px pane bar. `agentConfig === null`
@@ -1977,7 +1976,6 @@ function ChatPane({
               selectedModel={selectedModel}
               onProviderChange={setSelectedProvider}
               onModelChange={setSelectedModel}
-              isProviderConfigured={isProviderConfigured}
               onSavingChange={setIsSettingsSaving}
               onDirtyChange={setIsSettingsDirty}
               onSaved={handleSettingsSaved}

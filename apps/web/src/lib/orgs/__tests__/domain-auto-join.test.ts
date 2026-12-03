@@ -71,6 +71,7 @@ describe('the sign-in seam', () => {
     // Agent Signup Phase 3: an AI agent's address is the reserved agent-<id>@agents.pagespace.invalid
     // (RFC 2606), which can never be an org's verified domain, so a verified-domain join never applies.
     'auth/agent/signin/route.ts': 'signs in an AI agent account, whose reserved .invalid address can never match a verified org domain',
+    'user/assistant-environments/route.ts': 'repairs the personal Home drive of an already signed-in account; the route neither establishes sign-in nor verifies an email address',
   };
 
   it('SEC-1 (partial) no route creates an account, provisions one or verifies an address without the seam (or a stated exemption)', () => {

@@ -267,7 +267,7 @@ describe.skipIf(!reachable)('refresh worker against real Infisical, plane metada
     certDir = mkdtempSync(path.join(tmpdir(), 'g3-refresh-'));
     await startTokenServer();
     metadataPool = new Pool({ connectionString: METADATA_URL });
-    await metadataPool.query('SELECT 1 FROM agent_account_refresh_attempts LIMIT 0');
+    await metadataPool.query('SELECT 1 FROM agent_account_versioned_refresh_attempts LIMIT 0');
     orgId = process.env.INFISICAL_DEV_ORG_ID ?? '';
   }, SLOW_MS);
 

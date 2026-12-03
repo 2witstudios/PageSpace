@@ -1,5 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { NextResponse } from 'next/server';
+vi.mock('@/lib/ai/core/model-choices', () => ({ canChooseModelProvider: () => true }));
+
 import { GET } from '../route';
 import type { SessionAuthResult, AuthError } from '@/lib/auth';
 
@@ -91,7 +93,7 @@ describe('GET /api/ai/ollama/models', () => {
 
       expect(response.status).toBe(503);
       expect(body.success).toBe(false);
-      expect(body.error).toContain('not configured');
+      expect(body.error).toBe('Local models are unavailable.');
       expect(body.models).toEqual({});
     });
   });
@@ -127,7 +129,7 @@ describe('GET /api/ai/ollama/models', () => {
       expect(body.models).toHaveProperty('llama3.2:latest');
       expect(body.models).toHaveProperty('mistral:7b');
       expect(body.models).toHaveProperty('codellama:13b');
-      expect(body.baseUrl).toBe(mockBaseUrl);
+      expect(body).not.toHaveProperty('baseUrl');
       expect(body.modelCount).toBe(3);
 
       expect(global.fetch).toHaveBeenCalledWith(
@@ -234,11 +236,11 @@ describe('GET /api/ai/ollama/models', () => {
       // Should return 200 with fallback models
       expect(response.status).toBe(200);
       expect(body.success).toBe(false);
-      expect(body.error).toContain('Could not connect to Ollama');
+      expect(body.error).toBe('Could not reach local models.');
       expect(body.isFallback).toBe(true);
       expect(body.models).toHaveProperty('llama3.2:latest');
       expect(body.models).toHaveProperty('mistral:latest');
-      expect(body.baseUrl).toBe(mockBaseUrl);
+      expect(body).not.toHaveProperty('baseUrl');
     });
 
     it('should return fallback models when Ollama returns non-OK status', async () => {

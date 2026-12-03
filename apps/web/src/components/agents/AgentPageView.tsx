@@ -230,7 +230,6 @@ export default function AgentPageView({ page }: AgentPageViewProps) {
     setSelectedProvider,
     selectedModel,
     setSelectedModel,
-    isProviderConfigured,
   } = useProviderSettings({ pageId: page.id });
 
   const newConversation = useCallback(
@@ -747,7 +746,6 @@ export default function AgentPageView({ page }: AgentPageViewProps) {
                   selectedModel={selectedModel}
                   onProviderChange={setSelectedProvider}
                   onModelChange={setSelectedModel}
-                  isProviderConfigured={isProviderConfigured}
                   onSavingChange={setIsSettingsSaving}
                   onDirtyChange={setIsSettingsDirty}
                   onSaved={handleSettingsSaved}

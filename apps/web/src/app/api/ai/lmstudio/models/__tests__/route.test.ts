@@ -1,5 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { NextResponse } from 'next/server';
+vi.mock('@/lib/ai/core/model-choices', () => ({ canChooseModelProvider: () => true }));
+
 import { GET } from '../route';
 import type { SessionAuthResult, AuthError } from '@/lib/auth';
 
@@ -91,7 +93,7 @@ describe('GET /api/ai/lmstudio/models', () => {
 
       expect(response.status).toBe(503);
       expect(body.success).toBe(false);
-      expect(body.error).toContain('not configured');
+      expect(body.error).toBe('Local models are unavailable.');
       expect(body.models).toEqual({});
     });
   });
@@ -128,7 +130,7 @@ describe('GET /api/ai/lmstudio/models', () => {
       expect(body.models).toHaveProperty('llama-3.2-3b');
       expect(body.models).toHaveProperty('mistral-7b-instruct');
       expect(body.models).toHaveProperty('codellama-13b');
-      expect(body.baseUrl).toBe(mockBaseUrl);
+      expect(body).not.toHaveProperty('baseUrl');
       expect(body.modelCount).toBe(3);
 
       // LM Studio uses /models endpoint (OpenAI-compatible)
@@ -236,10 +238,9 @@ describe('GET /api/ai/lmstudio/models', () => {
       // Should return 200 with empty models (no fallbacks per user preference)
       expect(response.status).toBe(200);
       expect(body.success).toBe(false);
-      expect(body.error).toContain('Could not connect to LM Studio');
-      expect(body.error).toContain('Please ensure LM Studio server is running');
+      expect(body.error).toBe('Could not reach local models.');
       expect(body.models).toEqual({});
-      expect(body.baseUrl).toBe(mockBaseUrl);
+      expect(body).not.toHaveProperty('baseUrl');
     });
 
     it('should return empty models when LM Studio returns non-OK status', async () => {

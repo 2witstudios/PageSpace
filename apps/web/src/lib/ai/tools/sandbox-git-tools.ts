@@ -77,7 +77,7 @@ export function createSandboxGitTools({ gitRunDeps, resolveContext, gate }: GitS
   const open = async (options: unknown): Promise<OpenResult> => {
     const rawContext = readContext(options);
     const ctx = await resolveContext(rawContext);
-    if ('error' in ctx) return { ok: false, error: { success: false, error: ctx.error } };
+    if ('error' in ctx) return { ok: false, error: { success: false, ...ctx } };
     if (!rawContext) return { ok: false, error: { success: false, error: 'User authentication required' } };
     const decision = await gate(ctx, toolActor(rawContext));
     if (!decision.ok) return { ok: false, error: { success: false, error: decision.error } };

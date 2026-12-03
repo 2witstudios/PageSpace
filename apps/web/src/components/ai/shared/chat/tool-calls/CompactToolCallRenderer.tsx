@@ -28,6 +28,7 @@ import { GeneratedImageRenderer } from './GeneratedImageRenderer';
 import { TASK_TOOL_NAMES } from '../useAggregatedTasks';
 import { PageAgentConversationRenderer } from '@/components/ai/page-agents';
 import { AskUserQuestionCard } from '../ask-user/AskUserQuestionCard';
+import { AssistantEnvironmentRecovery } from './AssistantEnvironmentRecovery';
 import { EnvApprovalCard } from '../env-approval/EnvApprovalCard';
 import { renderToolContent } from './registry';
 import { dispatchToolCall, resolveIntegrationToolLabel } from './tool-call-dispatch';
@@ -380,6 +381,8 @@ export const CompactToolCallRenderer: React.FC<CompactToolCallRendererProps> = m
   const dispatch = dispatchToolCall(part, TASK_TOOL_NAMES);
 
   switch (dispatch.kind) {
+    case 'assistant_default_unavailable':
+      return <AssistantEnvironmentRecovery recovery={dispatch.recovery} operation={dispatch.operation} />;
     case 'hidden':
       return null;
     case 'task':

@@ -75,10 +75,10 @@ export async function handleAgentAccountGoogleCallback(request: Request): Promis
   const authority = getAccountAuthority();
   if (authority === null) return back(returnTo, 'not_configured', true);
   try {
+    const target = 'reconnectAccountId' in state ? { reconnectAccountId: state.reconnectAccountId } : { owner: state.owner, input: state.input };
     const result = await authority.completeOAuthEnrollment({
       actor: credentialActor(state.userId, null),
-      owner: state.owner,
-      input: state.input,
+      ...target,
       code,
       codeVerifier: codeVerifierFor(secret, state.nonce),
       redirectUri: googleRedirectUri(),
@@ -87,7 +87,7 @@ export async function handleAgentAccountGoogleCallback(request: Request): Promis
       loggers.api.warn('Agent account Google connect refused', { reason: result.reason, detail: 'detail' in result ? result.detail : undefined });
       return back(returnTo, result.reason === 'provider_refused' ? result.detail : result.reason, true);
     }
-    auditRequest(request, { eventType: 'authz.permission.granted', userId: state.userId, resourceType: 'agent_account', resourceId: result.account.id, details: { change: 'connect', provider: 'google' } });
+    auditRequest(request, { eventType: 'authz.permission.granted', userId: state.userId, resourceType: 'agent_account', resourceId: result.account.id, details: { change: 'reconnectAccountId' in state ? 'reconnect' : 'connect', provider: 'google' } });
     return back(returnTo, 'connected', true);
   } catch (failure) {
     loggers.api.error('Error connecting a Google agent account', failure as Error);

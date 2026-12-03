@@ -16,6 +16,11 @@ const fetcher = async (url: string) => {
 };
 
 export function useAgentAccounts(scope: AgentAccountScope) {
-  const { data, error, isLoading, mutate } = useSWR<{ configured: boolean; accounts: SafeAccount[] }>(agentAccountsUrl(scope), fetcher, { revalidateOnFocus: false });
-  return { configured: data?.configured ?? true, accounts: data?.accounts ?? [], error, isLoading, mutate };
+  const url = agentAccountsUrl(scope);
+  const { data, error, isLoading, mutate } = useSWR<{
+    configured: boolean;
+    accounts: SafeAccount[];
+    legacy?: { pageId: string; accounts: SafeAccount[] };
+  }>(scope.kind === 'user' ? `${url}?include=imago-legacy` : url, fetcher, { revalidateOnFocus: false });
+  return { configured: data?.configured ?? true, accounts: data?.accounts ?? [], legacy: data?.legacy, error, isLoading, mutate };
 }

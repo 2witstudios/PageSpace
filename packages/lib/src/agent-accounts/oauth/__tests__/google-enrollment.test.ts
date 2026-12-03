@@ -37,7 +37,7 @@ describe('decideGoogleEnrollment', () => {
 const NOW = 1_800_000_000_000;
 const CLIENT = 'client-123.apps.googleusercontent.com';
 const idToken = (claims: Record<string, unknown>) => `e30.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.sig`;
-const goodClaims = { iss: 'https://accounts.google.com', aud: CLIENT, exp: NOW / 1000 + 3600, email: 'agent@example.com', email_verified: true };
+const goodClaims = { iss: 'https://accounts.google.com', aud: CLIENT, exp: NOW / 1000 + 3600, email: 'agent@example.com', email_verified: true, sub: 'stable-subject' };
 const response = (overrides: Record<string, unknown> = {}) => ({
   access_token: 'ya29.access',
   refresh_token: '1//refresh',
@@ -50,6 +50,18 @@ const response = (overrides: Record<string, unknown> = {}) => ({
 const plan = (body: unknown) => planEnrolledMaterial({ body, endpoint: OAUTH_PROVIDER_ENDPOINTS.google!, clientId: CLIENT, requestedScopes: ['email', 'openid', 'https://www.googleapis.com/auth/gmail.readonly', 'https://www.googleapis.com/auth/calendar'], now: NOW });
 
 describe('planEnrolledMaterial', () => {
+  it('requires the original verified Google subject and exact service scopes on reconnect', () => {
+    const recover = (body: unknown) => planEnrolledMaterial({
+      body, endpoint: OAUTH_PROVIDER_ENDPOINTS.google!, clientId: CLIENT, now: NOW,
+      reconnectIdentity: { issuer: 'https://accounts.google.com', subject: 'stable-subject' }, requestedScopes: ['openid', 'email', 'https://www.googleapis.com/auth/gmail.readonly'],
+    });
+    expect(recover(response())).toMatchObject({ ok: true, email: 'agent@example.com' });
+    expect(recover(response({ scope: 'openid email' }))).toEqual({ ok: false, reason: 'scope_mismatch' });
+    expect(recover(response({ scope: `${response().scope} https://www.googleapis.com/auth/calendar` }))).toEqual({ ok: false, reason: 'scope_mismatch' });
+    expect(recover(response({ id_token: idToken({ ...goodClaims, sub: 'different-subject' }) }))).toEqual({ ok: false, reason: 'identity_invalid' });
+    expect(recover(response({ id_token: idToken({ ...goodClaims, email: 'renamed@example.com' }) }))).toMatchObject({ ok: true, email: 'renamed@example.com' });
+  });
+
   it('given a complete Google response, should store the tokens against the PINNED endpoint and name the verified account', () => {
     const actual = plan(response());
     expect(actual).toEqual({
@@ -62,6 +74,7 @@ describe('planEnrolledMaterial', () => {
         scopes: ['https://www.googleapis.com/auth/gmail.readonly', 'https://www.googleapis.com/auth/userinfo.email', 'openid'],
         issuer: 'https://accounts.google.com',
         tokenEndpoint: 'https://oauth2.googleapis.com/token',
+        googleIdentity: { issuer: 'https://accounts.google.com', subject: 'stable-subject' },
       },
     });
   });

@@ -43,7 +43,7 @@ describe('tabLabelFor() (IMC-1.5)', () => {
       }),
       expected: [
         'Calendar', 'Members', 'Overview', 'Members & roles', 'Danger zone',
-        'Overview', 'Profile', 'Profile', 'AI providers', 'Local MCP', 'Legal',
+        'Overview', 'Profile', 'Profile', 'Model defaults', 'Local MCP', 'Legal',
       ],
     });
   });

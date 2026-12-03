@@ -25,7 +25,7 @@ const fakes = () => {
   const authority = {
     requestSessionRestore: vi.fn(async (): Promise<unknown> => ({ ok: false, reason: 'no_saved_session' })),
     requestBrowserLogin: vi.fn(async (): Promise<unknown> => ({ ok: true, sealed: SEALED, fillId: 'fill_0123456789abcdef', expiresAt: 1, origin: 'https://shop.example:443' })),
-    signOutSession: vi.fn(async (): Promise<unknown> => ({ ok: true, signedOut: 1 })),
+    invalidateRestoredSession: vi.fn(async () => true),
     saveBrowserSession: vi.fn(async ({ capture }: { capture: (target: { accountId: string; captureKey: { keyId: string; publicKey: string }; until: number }) => Promise<unknown> }): Promise<unknown> => {
       const sealed = await capture({ accountId: 'sess_row', captureKey: { keyId: 'ck_1', publicKey: 'P'.repeat(43) }, until: 77 });
       return sealed === null ? { ok: false, reason: 'browser_unavailable' } : { ok: true, sessionAccountId: 'sess_row', expiresAt: 77 };
@@ -100,14 +100,15 @@ describe('runBrowserLogin', () => {
     client.operate.mockResolvedValueOnce({ ok: false, refusal: { reason: 'signed-out', detail: 'asked to sign in again' } } as never);
     authority.requestBrowserLogin.mockResolvedValueOnce({ ok: false, reason: 'approval_required', digest: 'd' as RequestDigest, subject: { ...subject, login: { site: 'shop.example', username: null } }, stepUp: true });
     const result = await runBrowserLogin(input());
-    expect({ signedOut: authority.signOutSession.mock.calls.length, typedAsked: authority.requestBrowserLogin.mock.calls.length, error: result.ok ? 'ok' : result.error, stepUp: !result.ok && 'approval' in result ? result.approval.stepUp : null }).toEqual({ signedOut: 1, typedAsked: 1, error: 'approval_required', stepUp: true });
+    expect(authority.invalidateRestoredSession).toHaveBeenCalledWith(expect.objectContaining({ caller, sessionAccountId: 'sess_row' }));
+    expect({ signedOut: authority.invalidateRestoredSession.mock.calls.length, typedAsked: authority.requestBrowserLogin.mock.calls.length, error: result.ok ? 'ok' : result.error, stepUp: !result.ok && 'approval' in result ? result.approval.stepUp : null }).toEqual({ signedOut: 1, typedAsked: 1, error: 'approval_required', stepUp: true });
   });
 
   it('given a saved sign-in the site rejects and a sign-out that fails, should stop there — never type the password while it stays restorable', async () => {
     const { client, authority, input } = fakes();
     authority.requestSessionRestore.mockResolvedValueOnce({ ok: true, sealed: SEALED, fillId: 'fill_0123456789abcdef', expiresAt: 1, origin: 'https://shop.example:443', sessionAccountId: 'sess_row', signedInUntil: 99 });
     client.operate.mockResolvedValueOnce({ ok: false, refusal: { reason: 'signed-out', detail: 'asked to sign in again' } } as never);
-    authority.signOutSession.mockRejectedValueOnce(new Error('db down'));
+    authority.invalidateRestoredSession.mockRejectedValueOnce(new Error('db down'));
     const result = await runBrowserLogin(input());
     expect({ error: result.ok ? 'ok' : result.error, typedAsked: authority.requestBrowserLogin.mock.calls.length }).toEqual({ error: 'sign_out_failed', typedAsked: 0 });
   });

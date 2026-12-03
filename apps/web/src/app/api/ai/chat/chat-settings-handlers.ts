@@ -1,23 +1,11 @@
 import { resolvePersonalCapabilityTier } from '@pagespace/lib/billing/deployment-capability';
-/**
- * AI PROVIDER SETTINGS — the read and write behind `GET`/`PATCH /api/ai/chat`.
- *
- * Nothing to do with a chat TURN. They share the URL for historical reasons and
- * the wire contract is frozen, so `route.ts` still exports them — but a file
- * whose POST is three lines of delegation and whose other 250 are settings CRUD
- * reads as one thing and is two. The route is now the URL binding; this is the
- * behaviour.
- */
-
 import { NextResponse } from 'next/server';
-import { ONPREM_ALLOWED_PROVIDERS, DEFAULT_PROVIDER, DEFAULT_MODEL } from '@/lib/ai/core/ai-providers-config';
+import { resolveProviderModel } from '@/lib/ai/core/ai-providers-config';
 import { resolveGenerationAdmission } from '@/lib/ai/core/generation-admission';
-import { ALL_PROVIDER_NAMES } from '@/lib/ai/core/ai-utils';
-import { isOnPrem } from '@pagespace/lib/deployment-mode';
+import { canChooseModelProvider, getLegacyChatProviders, hasChatModels, isDiscoverableModel, isModelProviderAvailable, isValidModelChoice } from '@/lib/ai/core/model-choices';
 import { requiresProSubscription } from '@/lib/subscription/rate-limit-middleware';
-import { authenticateRequestWithOptions, isAuthError, canPrincipalEditPage } from '@/lib/auth';
+import { authenticateRequestWithOptions, isAuthError, canPrincipalEditPage, canPrincipalViewPage } from '@/lib/auth';
 import { getActorInfo } from '@pagespace/lib/monitoring/activity-logger';
-import { buildProviderAvailabilityMap } from '@/lib/ai/core/ai-utils';
 
 import { db } from '@pagespace/db/db'
 import { eq } from '@pagespace/db/operators'
@@ -33,7 +21,7 @@ const AUTH_OPTIONS_READ = { allow: ['session', 'mcp'] as const, requireCSRF: fal
 const AUTH_OPTIONS_WRITE = { allow: ['session', 'mcp'] as const, requireCSRF: true };
 
 /**
- * GET handler to check multi-provider configuration status and current settings
+ * Read the effective chat selection and whether chat is available
  */
 export async function getAiChatSettings(request: Request) {
   try {
@@ -51,23 +39,13 @@ export async function getAiChatSettings(request: Request) {
     // Get user's current provider settings
     const [user] = await db.select().from(users).where(eq(users.id, userId));
     
-    // Get page-specific settings if pageId provided
-    let currentProvider = user?.currentAiProvider || DEFAULT_PROVIDER;
-    let currentModel = user?.currentAiModel || DEFAULT_MODEL;
-    
-    if (pageId) {
-      const [page] = await db.select().from(pages).where(eq(pages.id, pageId));
-      if (page) {
-        // Use page-specific settings if they exist, otherwise fallback to user settings
-        currentProvider = page.aiProvider || currentProvider;
-        currentModel = page.aiModel || currentModel;
-      }
+    if (pageId && !(await canPrincipalViewPage(auth, pageId))) {
+      return NextResponse.json({ error: 'Page not found' }, { status: 404 });
     }
-    
-    const providers = buildProviderAvailabilityMap({
-      isOnPrem: isOnPrem(),
-      onPremAllowed: ONPREM_ALLOWED_PROVIDERS,
-    });
+    const [page] = pageId ? await db.select().from(pages).where(eq(pages.id, pageId)) : [];
+    const { provider: currentProvider, model: currentModel } = resolveProviderModel(
+      page?.aiProvider, page?.aiModel, user?.currentAiProvider, user?.currentAiModel,
+    );
 
     auditRequest(request, { eventType: 'data.read', userId, resourceType: 'ai_chat_settings', resourceId: pageId || userId, details: {
       action: 'get_provider_settings',
@@ -76,8 +54,8 @@ export async function getAiChatSettings(request: Request) {
     return NextResponse.json({
       currentProvider,
       currentModel,
-      providers,
-      isAnyProviderConfigured: Object.values(providers).some((p) => p.isAvailable),
+      isAnyProviderConfigured: hasChatModels(),
+      ...(url.searchParams.get('view') === 'models' ? {} : { providers: getLegacyChatProviders() }),
     });
 
   } catch (error) {
@@ -97,26 +75,20 @@ async function validateProviderModel(
   model: string,
   userId: string
 ): Promise<{ valid: boolean; reason?: string }> {
-  // Check if provider is valid
-  if (!(ALL_PROVIDER_NAMES as readonly string[]).includes(provider)) {
-    return {
-      valid: false,
-      reason: `Invalid provider: ${provider}. Supported providers: ${ALL_PROVIDER_NAMES.join(', ')}`
-    };
-  }
-
-  // Validate model string format (basic sanity check)
-  if (!model || typeof model !== 'string' || model.length > 100) {
-    return {
-      valid: false,
-      reason: 'Invalid model format'
-    };
+  if (!isValidModelChoice(provider, model)) {
+    return { valid: false, reason: 'Choose a valid chat model.' };
   }
 
   // Check subscription requirements for paid models
   try {
     const [user] = await db.select().from(users).where(eq(users.id, userId));
     const isAdminUser = user?.role === 'admin';
+    if (!canChooseModelProvider(provider) || !isModelProviderAvailable(provider)) {
+      return { valid: false, reason: 'This chat model is unavailable.' };
+    }
+    if (!(await isDiscoverableModel(provider, model, userId))) {
+      return { valid: false, reason: 'Choose a valid chat model.' };
+    }
     const admission = resolveGenerationAdmission({
       provider,
       model,
@@ -140,9 +112,6 @@ async function validateProviderModel(
       reason: 'Unable to validate subscription requirements'
     };
   }
-
-  // Additional provider-specific validation could go here
-  // For now, basic validation is sufficient
 
   return { valid: true };
 }

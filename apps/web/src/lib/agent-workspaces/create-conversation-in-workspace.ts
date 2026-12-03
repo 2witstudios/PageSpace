@@ -175,7 +175,8 @@ export async function createConversationInSessionWith<Tx>(
     // Fail-closed on unresolved facts.
     const agentDriveId = await deps.findAgentDriveId(agentPageId);
     if (agentDriveId === null) throw new ConversationUnavailableError({ cause: new Error('agent_missing_or_trashed') });
-    if (!sessionRow.hostsAgentsFromAnyDrive && sessionRow.driveId !== agentDriveId) {
+    if (!sessionRow.hostsAgentsFromAnyDrive && sessionRow.driveId !== agentDriveId &&
+      !await deps.mayHostOwnImago?.(workspaceId, agentPageId)) {
       throw new AgentNotInSessionDriveError();
     }
   }

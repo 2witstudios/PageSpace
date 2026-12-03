@@ -1,6 +1,6 @@
 import { tool } from 'ai';
 import { z } from 'zod';
-import { buildModelCatalog } from '../core/model-catalog';
+import { buildHostedModelCatalog } from '../core/model-catalog';
 import type { ToolExecutionContext } from '../core/types';
 
 /**
@@ -11,7 +11,7 @@ import type { ToolExecutionContext } from '../core/types';
 export const modelTools = {
   list_models: tool({
     description:
-      'List the AI providers and models that can be assigned to an agent via update_agent_config. ALWAYS call this before setting aiProvider/aiModel so you use a real model id and never invent one. Returns model id, display name, provider, free-tier flag, and context window.',
+      'List the approved hosted models that can be assigned to an agent via update_agent_config. ALWAYS call this before setting aiProvider/aiModel so you use a real model id and never invent one. Returns model id, display name, provider, free-tier flag, and context window.',
     inputSchema: z.object({
       provider: z
         .string()
@@ -28,7 +28,7 @@ export const modelTools = {
         throw new Error('User authentication required');
       }
 
-      let providers = buildModelCatalog();
+      let providers = buildHostedModelCatalog();
       if (provider) {
         providers = providers.filter((p) => p.provider === provider);
       }

@@ -159,7 +159,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function stripRefreshToken<K extends AccountKind>(kind: K, material: SecretMaterial['material'], aud: PresenterChannel): unknown {
   if (kind !== 'oauth2' || aud === 'refresh-worker') return material;
-  const { refreshToken: _refreshToken, ...rest } = material as SecretMaterialByKind['oauth2'];
+  const { refreshToken: _refreshToken, googleIdentity: _googleIdentity, ...rest } = material as SecretMaterialByKind['oauth2'];
   return rest;
 }
 
@@ -606,6 +606,30 @@ export function createInfisicalStoreAdapter(deps: StoreAdapterInfisicalDeps): St
       if (stored === null) return { ok: false, reason: 'not_found' };
       // A write that could not be reconciled has no single true version to describe (G1c E1).
       if (stored.pendingWrite !== null) return { ok: false, reason: 'store_unavailable' };
+      let oauthScopes: readonly string[] | undefined;
+      let googleIdentity: SecretMaterialByKind['oauth2']['googleIdentity'];
+      if (input.includeOAuthScopes && input.ref.kind === 'oauth2' && stored.revokedAt === null) {
+        const store = await lookupStore(input.ref.tenantId, input.identity.identityId);
+        if (store === null) return { ok: false, reason: 'store_unavailable' };
+        const got = await deps.infisical.getSecret({
+          projectId: store.projectId, credentials: store.credentials, secretKey: secretKeyFor(input.ref.accountId, 'oauth2'),
+        });
+        if (!got.ok || got.secret.version !== stored.currentVersion) return { ok: false, reason: 'store_unavailable' };
+        try {
+          const payload: unknown = JSON.parse(got.secret.secretValue);
+          if (!isRecord(payload) || payload.kind !== 'oauth2' || !isRecord(payload.material)) return { ok: false, reason: 'store_unavailable' };
+          const scopes: unknown = payload.material.scopes;
+          if (!Array.isArray(scopes) || !scopes.every((scope): scope is string => typeof scope === 'string')) return { ok: false, reason: 'store_unavailable' };
+          oauthScopes = scopes;
+          const identity = payload.material.googleIdentity;
+          if (isRecord(identity) && typeof identity.issuer === 'string' &&
+              typeof identity.subject === 'string' && identity.subject.length > 0 && identity.subject.length <= 255) {
+            googleIdentity = { issuer: identity.issuer, subject: identity.subject };
+          }
+        } catch {
+          return { ok: false, reason: 'store_unavailable' };
+        }
+      }
       return {
         ok: true,
         kind: stored.kind,
@@ -617,6 +641,8 @@ export function createInfisicalStoreAdapter(deps: StoreAdapterInfisicalDeps): St
         createdAt: stored.createdAt,
         rotatedAt: stored.rotatedAt,
         revokedAt: stored.revokedAt,
+        ...(oauthScopes && { oauthScopes }),
+        ...(googleIdentity && { googleIdentity }),
       };
     },
   };

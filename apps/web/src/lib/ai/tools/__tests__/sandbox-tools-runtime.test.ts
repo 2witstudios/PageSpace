@@ -688,7 +688,7 @@ describe('buildRealSandboxRunDeps.acquireSandbox (session-anchored)', () => {
     mockEnsureGlobalSandboxSession.mockResolvedValue({ ok: true, session: sessionRecord });
     const deps = buildRealSandboxRunDeps({ actor: credentialActor('u1', null) });
     const result = await deps.acquireSandbox(baseInput({ agentPageId: undefined }));
-    expect(mockEnsureGlobalSandboxSession).toHaveBeenCalledWith('conv-1', expect.objectContaining({ userId: 'u1' }));
+    expect(mockEnsureGlobalSandboxSession).toHaveBeenCalledWith('conv-1', expect.objectContaining({ userId: 'u1' }), undefined, {});
     expect(mockProvisionSessionSandbox).toHaveBeenCalledWith(sessionRecord, expect.objectContaining({ userId: 'u1' }));
     expect(result).toMatchObject({ ok: true, sandboxId: 'sbx-1' });
   });
@@ -912,7 +912,7 @@ describe('buildRealSandboxRunDeps.resolveBillingSession', () => {
     });
 
     expect(result).toEqual({ workspaceId: 'auto-ses-1', driveId: null, ownerId: 'u1' });
-    expect(mockEnsureGlobalSandboxSession).toHaveBeenCalledWith('conv-fresh-global', expect.objectContaining({ userId: 'u1' }));
+    expect(mockEnsureGlobalSandboxSession).toHaveBeenCalledWith('conv-fresh-global', expect.objectContaining({ userId: 'u1' }), undefined, {});
   });
 
   it('given a GLOBAL conversation whose auto-provisioning hits the session cap, fails CLOSED with { deny } rather than resolving null — a concurrent sibling\'s claim could still let acquireSandbox succeed moments later, executing unmetered (review finding — P1, PR #2314, second pass)', async () => {

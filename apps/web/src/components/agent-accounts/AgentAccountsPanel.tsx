@@ -7,7 +7,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
-import { patch, post } from '@/lib/auth/auth-fetch';
+import { ApiRequestError, patch, post } from '@/lib/auth/auth-fetch';
 import { readStepUpTokenFromHash, stripStepUpTokenFromHash } from '@/lib/auth/step-up-ceremony';
 import { useAgentAccounts, type AgentAccountScope } from '@/hooks/useAgentAccounts';
 import { refusalOf, takePendingAccountChange } from '@/hooks/useAgentAccountSettings';
@@ -20,6 +20,8 @@ const CONNECT_COPY: Readonly<Record<string, string>> = {
   no_refresh_token: 'Google did not allow ongoing access. Try again and approve every permission asked for.',
   no_service_granted: 'Google was connected without any of the permissions chosen. Try again and leave them ticked.',
   identity_invalid: 'Google did not confirm which account was used. Try again.',
+  scope_mismatch: 'To reconnect, approve the same Google permissions as before.',
+  legacy_identity_unavailable: 'Add a new Google account and set its permissions. This legacy credential has no verified identity for reconnecting.',
   not_configured: 'Connecting Google is not set up on this PageSpace deployment.',
   forbidden: 'Only a drive owner or admin can add an account to this agent.',
   rate_limited: 'Too many Google sign-ins in a short time. Wait a few minutes and try again.',
@@ -73,12 +75,34 @@ const hostOf = (origin: string) => (origin.startsWith('ssh://') ? `ssh ${origin.
  * acknowledgment was given when each was added, and revokes.
  */
 export function AgentAccountsPanel({ scope }: { readonly scope: AgentAccountScope }) {
-  const { configured, accounts, isLoading, error, mutate } = useAgentAccounts(scope);
-  const [adding, setAdding] = useState(false);
+  const { configured, accounts, legacy, isLoading, error, mutate } = useAgentAccounts(scope);
+  const listedAccounts = [...accounts, ...(legacy?.accounts ?? [])];
+  const isExpiredLegacyGoogle = (account: (typeof listedAccounts)[number]) =>
+    account.status === 'needs_reauth' && account.providerSlug === 'google' && legacy?.accounts.some(({ id }) => id === account.id);
+  const [adding, setAdding] = useState<'standard' | 'google-replacement' | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
+  const [reconnecting, setReconnecting] = useState(false);
+  const [replacementNeeded, setReplacementNeeded] = useState<ReadonlySet<string>>(() => new Set());
   const refresh = useCallback(() => void mutate(), [mutate]);
   useResumePendingAccountChange(refresh);
   useConnectOutcome(refresh);
+
+  const reconnect = async (accountId: string) => {
+    setReconnecting(true);
+    try {
+      const { authorizeUrl } = await post<{ authorizeUrl: string }>('/api/agent-accounts/oauth/google/start', {
+        reconnectAccountId: accountId, returnTo: '/settings/agent-accounts',
+      });
+      window.location.assign(authorizeUrl);
+    } catch (error) {
+      if (error instanceof ApiRequestError && error.message === 'legacy_identity_unavailable') {
+        setReplacementNeeded((accounts) => new Set([...accounts, accountId]));
+      } else {
+        toast.error('The Google account could not be reconnected.');
+      }
+      setReconnecting(false);
+    }
+  };
 
   const revoke = async (accountId: string, name: string) => {
     if (!window.confirm(`Stop PageSpace from using "${name}"? The key stays valid at the site until you revoke it there too.`)) return;
@@ -114,7 +138,7 @@ export function AgentAccountsPanel({ scope }: { readonly scope: AgentAccountScop
           </CardDescription>
         </div>
         {configured && (
-          <Button type="button" size="sm" onClick={() => setAdding(true)}>
+          <Button type="button" size="sm" onClick={() => setAdding('standard')}>
             <Plus className="h-4 w-4 mr-1" /> Add account
           </Button>
         )}
@@ -123,8 +147,8 @@ export function AgentAccountsPanel({ scope }: { readonly scope: AgentAccountScop
         {!configured && <p className="text-sm text-muted-foreground">Agent accounts are not set up on this PageSpace deployment.</p>}
         {isLoading && <Skeleton className="h-12 w-full" />}
         {error && <p className="text-sm text-destructive">Accounts could not be loaded.</p>}
-        {configured && !isLoading && accounts.length === 0 && <p className="text-sm text-muted-foreground">No accounts yet.</p>}
-        {accounts.map((account) => (
+        {configured && !isLoading && listedAccounts.length === 0 && <p className="text-sm text-muted-foreground">No accounts yet.</p>}
+        {listedAccounts.map((account) => (
           <div key={account.id} className="flex items-center justify-between gap-3 rounded-md border p-3">
             <div className="min-w-0 space-y-1">
               <div className="flex flex-wrap items-center gap-2">
@@ -137,11 +161,17 @@ export function AgentAccountsPanel({ scope }: { readonly scope: AgentAccountScop
                 {account.status === 'needs_reauth' && <Badge variant="destructive">Google sign-in expired — connect it again</Badge>}
                 <Badge variant="outline">{account.acknowledgment === 'personal_login_acknowledged' ? 'Personal login (acknowledged)' : 'Dedicated account'}</Badge>
                 {scope.kind === 'agent_page' && account.ownerKind === 'user' && <Badge variant="outline">Yours, attached</Badge>}
+                {scope.kind === 'user' && account.ownerKind === 'agent_page' && <Badge variant="outline">Owned by your Imago page</Badge>}
               </div>
               <div className="text-xs text-muted-foreground truncate">
                 {account.kind === 'password' && account.loginName ? account.allowedOrigins.map((origin) => `${account.loginName}@${hostOf(origin)}`).join(', ') : account.allowedOrigins.map(hostOf).join(', ')} · id {account.id}
                 {account.lastUsedAt ? ` · last used ${new Date(account.lastUsedAt).toLocaleString()}` : ''}
               </div>
+              {isExpiredLegacyGoogle(account) && replacementNeeded.has(account.id) && (
+                <p role="status" className="text-sm text-muted-foreground">
+                  The original Google identity could not be verified. Add a new Google account and configure its approvals and grants before revoking this legacy credential.
+                </p>
+              )}
               {account.kind === 'password' && account.status === 'active' && account.signedInUntil !== null && (
                 <div className="text-xs text-muted-foreground" data-testid={`signed-in-${account.id}`}>
                   Signed in: until {new Date(account.signedInUntil).toLocaleDateString(undefined, { dateStyle: 'medium' })} ·{' '}
@@ -151,14 +181,24 @@ export function AgentAccountsPanel({ scope }: { readonly scope: AgentAccountScop
                 </div>
               )}
             </div>
-            {account.status === 'active' && (
+            {(account.status === 'active' || isExpiredLegacyGoogle(account)) && (
               <div className="flex shrink-0 gap-2">
-                {account.publicKey && (
+                {isExpiredLegacyGoogle(account) && replacementNeeded.has(account.id) && (
+                  <Button type="button" size="sm" variant="outline" onClick={() => setAdding('google-replacement')}>
+                    Add a new Google account
+                  </Button>
+                )}
+                {isExpiredLegacyGoogle(account) && !replacementNeeded.has(account.id) && (
+                  <Button type="button" size="sm" variant="outline" disabled={reconnecting} onClick={() => void reconnect(account.id)}>
+                    Reconnect
+                  </Button>
+                )}
+                {account.status === 'active' && account.publicKey && (
                   <Button type="button" size="sm" variant="outline" onClick={() => void navigator.clipboard.writeText(account.publicKey ?? '').then(() => toast.success('Public key copied. Add it to ~/.ssh/authorized_keys on the server.'), () => toast.error(`Could not copy. The public key is: ${account.publicKey ?? ''}`))}>
                     Copy public key
                   </Button>
                 )}
-                {account.ready && (
+                {account.status === 'active' && account.ready && (
                   <Button type="button" size="sm" variant="outline" onClick={() => setEditing(account.id)}>
                     Permissions
                   </Button>
@@ -173,10 +213,17 @@ export function AgentAccountsPanel({ scope }: { readonly scope: AgentAccountScop
           </div>
         ))}
       </CardContent>
-      <AddAgentAccountDialog scope={scope} open={adding} onOpenChange={setAdding} onCreated={() => void mutate()} />
+      <AddAgentAccountDialog
+        key={adding === 'google-replacement' ? 'google-replacement' : 'standard'}
+        scope={scope}
+        open={adding !== null}
+        replaceLegacyGoogle={adding === 'google-replacement'}
+        onOpenChange={(open) => !open && setAdding(null)}
+        onCreated={() => void mutate()}
+      />
       <AgentAccountPermissionsDialog
         accountId={editing}
-        ownerAgentPageId={scope.kind === 'agent_page' ? scope.pageId : null}
+        ownerAgentPageId={scope.kind === 'agent_page' ? scope.pageId : legacy?.accounts.some((account) => account.id === editing) ? legacy.pageId : null}
         open={editing !== null}
         onOpenChange={(open) => !open && setEditing(null)}
         onChanged={() => void mutate()}

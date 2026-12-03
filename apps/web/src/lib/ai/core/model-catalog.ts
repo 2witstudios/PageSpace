@@ -1,16 +1,8 @@
-/**
- * Server-only model-catalog payload builder.
- *
- * Single source for the model list returned by the public `/api/ai/models`
- * endpoint AND the `list_models` agent tool, so both stay in lockstep.
- *
- * SERVER-ONLY: imports `MODEL_CONTEXT_WINDOWS` from `@pagespace/lib/monitoring/ai-monitoring`,
- * which transitively pulls in the DB client. Import this module only from server
- * code (route handlers, tool `execute`). It is deliberately NOT re-exported from
- * `core/index.ts` so it can never leak into the client bundle.
- */
+/** Server-only catalog. The grouped shape also supports policy and SDK selection by model family. */
+import { isOnPrem } from '@pagespace/lib/deployment-mode';
 import { MODEL_CONTEXT_WINDOWS } from '@pagespace/lib/monitoring/ai-monitoring';
-import { getVisibleProviders, FREE_TIER_MODELS, isDynamicModelProvider } from './ai-providers-config';
+import { hasVisionCapability, hasPdfInputCapability } from './vision-models';
+import { getVisibleProviders, FREE_TIER_MODELS, getBackendProvider, isDynamicModelProvider } from './ai-providers-config';
 
 export interface CatalogModel {
   /** Full OpenRouter model id, e.g. "z-ai/glm-5.3-flash". The value to store as an agent's aiModel. */
@@ -23,6 +15,7 @@ export interface CatalogModel {
   free: boolean;
   /** Context window size in tokens, when known. */
   contextWindow?: number;
+  capabilities?: { imageInput: boolean; pdfInput: boolean };
 }
 
 export interface CatalogProvider {
@@ -53,4 +46,21 @@ export function buildModelCatalog(): CatalogProvider[] {
       contextWindow: MODEL_CONTEXT_WINDOWS[id as keyof typeof MODEL_CONTEXT_WINDOWS],
     })),
   }));
+}
+
+/** Includes only curated hosted model families, independent of deployment credentials. */
+export function buildHostedModelCatalog(): CatalogProvider[] {
+  if (isOnPrem()) return [];
+  return buildModelCatalog()
+    .filter(({ provider }) => getBackendProvider(provider) === 'openrouter')
+    .map((family) => ({
+      ...family,
+      models: family.models.map((model) => ({
+        ...model,
+        capabilities: {
+          imageInput: hasVisionCapability(model.id),
+          pdfInput: hasPdfInputCapability(model.id, model.provider),
+        },
+      })),
+    }));
 }

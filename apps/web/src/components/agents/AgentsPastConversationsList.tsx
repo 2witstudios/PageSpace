@@ -1,5 +1,7 @@
 'use client';
 
+import { isAssistantDefaultUnavailable } from '@pagespace/lib/drive-envs/env-contract';
+
 import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { formatDistanceToNow } from 'date-fns';
@@ -123,7 +125,7 @@ export default function AgentsPastConversationsList({ driveId }: { driveId?: str
     }
   };
 
-  const handleRowClick = async (row: PastConversationDTO) => {
+  const handleRowClick = async (row: PastConversationDTO, useHomeForSession = false) => {
     const target = resolveNavigationTarget(row, driveId);
     switch (target.kind) {
       case 'pane':
@@ -135,7 +137,7 @@ export default function AgentsPastConversationsList({ driveId }: { driveId?: str
         try {
           const created = await post<{ session: { workspaceId: string }; conversationId: string }>(
             '/api/agent-workspaces',
-            { firstThing: 'claim', conversationId: target.conversationId, driveId: target.driveId ?? undefined },
+            { firstThing: 'claim', conversationId: target.conversationId, driveId: target.driveId ?? undefined, ...(useHomeForSession && { useHomeForSession: true }) },
           );
           // The sidebar (and any other pane) reads this same shared listing —
           // without this, the freshly claimed session is invisible there until
@@ -147,6 +149,13 @@ export default function AgentsPastConversationsList({ driveId }: { driveId?: str
             agentId: target.agentPageId,
           });
         } catch (error) {
+          if (error instanceof ApiRequestError && isAssistantDefaultUnavailable(error.body)) {
+            toast.error('Your default environment is unavailable', {
+              description: 'Open the conversation again to retry.',
+              action: { label: 'Use Home for this session', onClick: () => void handleRowClick(row, true) },
+            });
+            return;
+          }
           const status = error instanceof ApiRequestError ? error.status : undefined;
 
           // "That conversation already belongs to a session" is not a reason
