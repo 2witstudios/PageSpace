@@ -99,6 +99,7 @@ const KEY_SCOPE_READ_LEDGER: Readonly<Record<string, Verdict>> = {
   'apps/imago/src/retained/components/layout/middle-content/page-views/settings/mcp/MCPSettingsView.tsx#scopeLabelFor': KEY_SETTINGS,
   'apps/imago/src/retained/components/layout/middle-content/page-views/settings/mcp/MCPSettingsView.tsx#openEditDialog': KEY_SETTINGS,
   'apps/web/src/lib/ai/chat-pipeline/assistant-surface.ts#buildAssistantContext': ceiling('drops outside-scope legacy location hints before content reads; forwards the drive ceiling to Home hints, agent awareness, workspace summaries and trees, each still credential-aware'),
+  'apps/web/src/lib/ai/chat-pipeline/assistant-surface.ts#selectAssistantTools': ceiling('forwards the drive ceiling to the credential-aware lookup for usable login accounts. The result can only remove the browser login tool'),
   'apps/web/src/lib/ai/core/agent-awareness.ts#buildAgentAwarenessPrompt': ceiling('narrows candidate drives to the credential ceiling before credential-aware drive and page checks; no outside-scope agent is queried or advertised'),
   'apps/web/src/lib/ai/core/page-tree-context.ts#getDriveListSummary': ceiling('narrows candidate workspaces to the credential ceiling before credential-aware drive checks and prompt serialization'),
   'apps/web/src/lib/ai/core/page-tree-context.ts#getPageTreeContext': ceiling('refuses an outside-scope drive before any drive or page read; an admitted drive still requires credential-aware access and accessible-page filtering'),
