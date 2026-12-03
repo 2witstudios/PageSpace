@@ -5,6 +5,8 @@
  * rendering path.
  */
 
+import { isAssistantDefaultUnavailable } from '@pagespace/lib/drive-envs/env-contract';
+import { isCuid } from '@paralleldrive/cuid2';
 import { isHiddenTool } from './tool-significance';
 import { isIntegrationTool, parseIntegrationToolName } from '@pagespace/lib/integrations/converter/ai-sdk';
 import { getBuiltinProvider } from '@pagespace/lib/integrations/providers/builtin-providers';
@@ -28,6 +30,7 @@ export interface DispatchToolPart {
 
 export type ToolCallDispatchResult<TPart extends DispatchToolPart> =
   | { kind: 'hidden' }
+  | { kind: 'assistant_default_unavailable'; conversationId: string }
   | { kind: 'task'; part: TPart }
   | { kind: 'agent'; part: TPart }
   | { kind: 'question'; part: TPart }
@@ -77,6 +80,15 @@ export function dispatchToolCall<TPart extends DispatchToolPart>(
   }
 
   if (isHiddenTool(toolName)) return { kind: 'hidden' };
+
+  if (['bash', 'readFile', 'writeFile', 'editFile', 'list_environments'].includes(toolName)) {
+    const parsed = safeJsonParse(part.output);
+    // execute_tool may wrap the addressed tool's output in its result envelope.
+    const output = isAssistantDefaultUnavailable(parsed) ? parsed : safeJsonParse(parsed?.result);
+    if (isAssistantDefaultUnavailable(output) && typeof output?.conversationId === 'string' && isCuid(output.conversationId)) {
+      return { kind: 'assistant_default_unavailable', conversationId: output.conversationId };
+    }
+  }
 
   if (toolName === 'show_page' || toolName === 'open_page_in_tab') return { kind: 'page_preview', part: resolvedPart };
   if (taskToolNames.has(toolName)) return { kind: 'task', part: resolvedPart };

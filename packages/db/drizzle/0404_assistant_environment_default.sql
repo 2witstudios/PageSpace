@@ -1,0 +1,1 @@
+ALTER TABLE "global_assistant_config" ADD COLUMN "default_environment_id" text;

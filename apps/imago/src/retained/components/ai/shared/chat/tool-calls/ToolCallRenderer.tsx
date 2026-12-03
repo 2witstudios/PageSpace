@@ -7,6 +7,7 @@ import {
   ToolHeader,
 } from '@/retained/components/ai/ui/tool';
 import { PageAgentConversationRenderer } from '@/retained/components/ai/page-agents';
+import { AssistantEnvironmentRecovery } from './AssistantEnvironmentRecovery';
 import { EnvApprovalCard } from '../env-approval/EnvApprovalCard';
 import { AskUserQuestionCard } from '../ask-user/AskUserQuestionCard';
 import { TaskRenderer } from './TaskRenderer';
@@ -160,6 +161,8 @@ export const ToolCallRenderer: React.FC<ToolCallRendererProps> = memo(function T
   const dispatch = dispatchToolCall(part, TASK_TOOL_NAMES);
 
   switch (dispatch.kind) {
+    case 'assistant_default_unavailable':
+      return <AssistantEnvironmentRecovery conversationId={dispatch.conversationId} />;
     case 'hidden':
       return null;
     case 'task':

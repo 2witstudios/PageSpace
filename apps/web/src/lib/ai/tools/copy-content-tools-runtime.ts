@@ -50,7 +50,7 @@ import { canActorViewPage, canActorEditPage } from './actor-permissions';
 import { buildAiMutationContext } from './page-write-tools';
 import {
   buildRealSandboxRunDeps,
-  ownSandboxTarget,
+  resolveOwnSandboxContext,
   resolveSandboxActorContext,
   productionSandboxGate,
 } from './sandbox-tools-runtime';
@@ -68,12 +68,14 @@ async function openSandbox(context: ToolExecutionContext) {
   const ctx = await resolveSandboxActorContext(context);
   if ('error' in ctx) return { ok: false as const, error: ctx.error };
   const actor = toolActor(context);
-  const decision = await productionSandboxGate(ctx, actor);
+  const resolved = await resolveOwnSandboxContext(ctx, actor);
+  if ('error' in resolved) return { ok: false as const, error: resolved.error };
+  const decision = await productionSandboxGate(resolved, actor);
   if (!decision.ok) return { ok: false as const, error: decision.error };
   // `copy_content` is deliberately NOT addressed: its file arms work on the
   // conversation's own sandbox, so they name that target explicitly rather than
   // relying on a fallback — `acquireSandbox` has none (leaf C).
-  return { ok: true as const, ctx: { ...ctx, environment: ownSandboxTarget(ctx) }, actor };
+  return { ok: true as const, ctx: resolved, actor };
 }
 
 /**

@@ -30,6 +30,7 @@ import { generateCSRFToken } from '@pagespace/lib/auth/csrf-utils';
 import { sessionService } from '@pagespace/lib/auth/session-service';
 import { defaultSandboxBillingDeps } from '@pagespace/lib/services/sandbox/sandbox-billing';
 import { COOKIE_CONFIG } from '@/lib/auth/cookie-config';
+import { GET as readEnvironments, PUT as saveEnvironment, DELETE as revokeMachine } from '@/app/api/user/assistant-environments/route';
 import { POST as openWorkspace } from '@/app/api/agent-workspaces/route';
 import { createSandboxTools } from '@/lib/ai/tools/sandbox-tools';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
@@ -104,6 +105,26 @@ async function pageConversation(ownerId: string, agentId: string): Promise<strin
   return id;
 }
 
+
+async function ownerRequest(userId: string) {
+  const token = await sessionService.createSession({
+    userId, type: 'user', scopes: ['*'], expiresInMs: 60_000, authentication: null,
+  });
+  const claims = await sessionService.validateSession(token);
+  if (!claims) throw new Error('expected a browser session');
+  return (path: string, method = 'GET', body?: object): Request => new Request(`http://localhost:3000${path}`, {
+    method,
+    headers: {
+      'content-type': 'application/json', origin: 'http://localhost:3000',
+      cookie: `${COOKIE_CONFIG.session.name}=${token}`, 'x-csrf-token': generateCSRFToken(claims.sessionId),
+    },
+    ...(body && { body: JSON.stringify(body) }),
+  });
+}
+
+const environmentSettingsPath = '/api/user/assistant-environments';
+const workspacePath = '/api/agent-workspaces';
+
 // DB-backed: every ensure is several real round trips (Home drive, Home env,
 // session insert, claim), so the default 5s is too tight — the same 20s the
 // sibling runtime integration suite gives each test.
@@ -125,6 +146,128 @@ describe('auto-created sessions bind to an env (single-sandbox model)', { timeou
     localBridge.environmentId = null;
     localBridge.sendGrant.mockReset();
     vi.unstubAllEnvs();
+  });
+
+  it('persists a managed default shared by both assistants and preserves explicit and custom placement', async () => {
+    if (!dbAvailable) return;
+    vi.stubEnv('CODE_EXECUTION_ENABLED', 'true');
+    const owner = await factories.createUser({ subscriptionTier: 'pro' });
+    const actor = credentialActor(owner.id, null);
+    const request = await ownerRequest(owner.id);
+    const home = await ensureHomeEnvForOwner(owner.id);
+    if (!home.ok) throw new Error('expected Home');
+    const [imago] = await db.select().from(userBuiltinAgents).where(and(eq(userBuiltinAgents.userId, owner.id), eq(userBuiltinAgents.key, 'imago')));
+    const targetDrive = await factories.createDrive(owner.id);
+    const userAgent = await factories.createPage(targetDrive.id, { type: 'AI_CHAT', title: 'Custom' });
+    const [managed] = await db.insert(driveEnvs).values({
+      driveId: targetDrive.id, createdBy: owner.id, costOwnerId: owner.id, name: 'Managed',
+    }).returning();
+
+    expect(await (await readEnvironments(request(environmentSettingsPath))).json()).toMatchObject({
+      defaultEnvironmentId: null, environments: expect.arrayContaining([expect.objectContaining({
+        env: expect.objectContaining({ id: managed.id }), selectable: true,
+      })]),
+    });
+    expect((await saveEnvironment(request(environmentSettingsPath, 'PUT', { environmentId: managed.id }))).status).toBe(200);
+    expect(await (await readEnvironments(request(environmentSettingsPath))).json()).toMatchObject({ defaultEnvironmentId: managed.id });
+    for (const fields of [{}, { driveId: home.homeDriveId, agentPageId: imago.pageId }]) {
+      const response = await openWorkspace(request(workspacePath, 'POST', fields));
+      const body = await response.json();
+      expect(response.status, JSON.stringify(body)).toBe(201);
+      expect(await findSessionForConversation(body.conversationId)).toMatchObject({ driveId: targetDrive.id, envId: managed.id });
+    }
+    const assistantThread = await pageConversation(owner.id, imago.pageId);
+    const workerConversation = createId();
+    const worker = await buildSessionToolsDeps().createWorkerSession({
+      actor, callerConversationId: assistantThread, conversationId: workerConversation, agentPageId: imago.pageId,
+      name: 'Assistant worker', workspace: 'new', allowedDriveIds: [],
+    });
+    expect(worker).toMatchObject({ ok: true });
+    expect(await findSessionForConversation(workerConversation)).toMatchObject({ driveId: targetDrive.id, envId: managed.id });
+    const explicit = await openWorkspace(request(workspacePath, 'POST', {
+      driveId: home.homeDriveId, agentPageId: imago.pageId, envId: home.envId,
+    }));
+    expect(explicit.status).toBe(201);
+    expect(await findSessionForConversation((await explicit.json()).conversationId)).toMatchObject({ envId: home.envId });
+    const custom = await pageConversation(owner.id, userAgent.id);
+    expect(await resolveCallerSessionForWorker(custom, actor)).toMatchObject({ ok: true, session: { driveId: targetDrive.id, envId: null } });
+
+    const toClaim = await pageConversation(owner.id, imago.pageId);
+    const claim = { firstThing: 'claim', conversationId: toClaim };
+    await storeImagoDriveChoice(db, owner.id, targetDrive.id, false);
+    const refused = await openWorkspace(request(workspacePath, 'POST', claim));
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toMatchObject({ reason: 'assistant_default_unavailable' });
+    expect(await findSessionForConversation(toClaim)).toBeNull();
+    expect((await openWorkspace(request(workspacePath, 'POST', { ...claim, useHomeForSession: true }))).status).toBe(201);
+    expect(await findSessionForConversation(toClaim)).toMatchObject({ envId: home.envId });
+    expect(await (await readEnvironments(request(environmentSettingsPath))).json()).toMatchObject({ defaultEnvironmentId: managed.id });
+  });
+
+  it.each(['classic', 'imago'] as const)('uses the live local default and target payer for the first %s call', async (surface) => {
+    if (!dbAvailable) return;
+    vi.stubEnv('CODE_EXECUTION_ENABLED', 'true');
+    vi.stubEnv('LOCAL_ENVS_ENABLED', 'true');
+    const owner = await factories.createUser({ subscriptionTier: 'pro' });
+    const payer = await factories.createUser({ subscriptionTier: 'pro' });
+    const actor = credentialActor(owner.id, null);
+    const request = await ownerRequest(owner.id);
+    const nonOwnerRequest = await ownerRequest(payer.id);
+    const home = await ensureHomeEnvForOwner(owner.id);
+    if (!home.ok) throw new Error('expected Home');
+    const [imago] = await db.select().from(userBuiltinAgents).where(and(eq(userBuiltinAgents.userId, owner.id), eq(userBuiltinAgents.key, 'imago')));
+    const newThread = () => surface === 'classic' ? globalConversation(owner.id) : pageConversation(owner.id, imago.pageId);
+    const targetDrive = await factories.createDrive(payer.id);
+    const [machine] = await db.insert(driveEnvs).values({
+      driveId: targetDrive.id, createdBy: payer.id, costOwnerId: payer.id,
+      name: 'Local default', substrate: 'local', visibleToGlobalAssistant: true,
+    }).returning();
+    await db.insert(driveEnvLocal).values({
+      envId: machine.id, ownerId: owner.id, label: 'Local default', enrollmentId: `enr_${machine.id}`,
+      machinePublicKey: 'pk', machineKeyFingerprint: 'fp', serverKeyId: 'key1', enrolledAt: new Date(),
+      serverPolicy: { ops: ['exec'], checkpoint: false },
+    });
+    const setLocalDefault = () => saveEnvironment(request(environmentSettingsPath, 'PUT', { environmentId: machine.id }));
+    expect((await setLocalDefault()).status).toBe(409); // offline
+    localBridge.environmentId = machine.id;
+    expect((await saveEnvironment(nonOwnerRequest(environmentSettingsPath, 'PUT', { environmentId: machine.id }))).status).toBe(409);
+    expect((await setLocalDefault()).status).toBe(200);
+    const conversationId = await newThread();
+    const chatSource = surface === 'classic' ? { type: 'global' as const } : { type: 'page' as const, agentPageId: imago.pageId };
+    const context = { userId: owner.id, accessActor: actor, conversationId, chatSource };
+    const ctx = await resolveSandboxActorContext(context);
+    if ('error' in ctx) throw new Error(ctx.error);
+    const resolved = await productionResolveEnvironmentTarget({ actor, ctx, environmentId: conversationId });
+    if (!resolved.ok) throw new Error(resolved.error);
+    expect(resolved.payer).toMatchObject({ driveId: targetDrive.id, ownerId: payer.id });
+    expect(resolved.target).toMatchObject({ preferredEnvironmentId: machine.id, substrate: 'local' });
+    expect(await buildRealSandboxRunDeps({ actor }).resolveBillingSession?.({ ...ctx, environment: resolved.target }))
+      .toMatchObject({ driveId: targetDrive.id, ownerId: owner.id });
+    expect(await findSessionForConversation(conversationId)).toMatchObject({ envId: machine.id, driveId: home.homeDriveId });
+    const workerThread = await newThread();
+    expect(await resolveCallerSessionForWorker(workerThread, actor)).toMatchObject({ ok: true, session: { envId: machine.id } });
+
+    localBridge.environmentId = null;
+    const unboundThread = await newThread();
+    const offlineContext = await resolveSandboxActorContext({ ...context, conversationId: unboundThread });
+    if ('error' in offlineContext) throw new Error(offlineContext.error);
+    expect(await productionResolveEnvironmentTarget({ actor, ctx: offlineContext, environmentId: unboundThread }))
+      .toMatchObject({ ok: false, reason: 'assistant_default_unavailable' });
+    expect(await productionResolveEnvironmentTarget({ actor, ctx: offlineContext, environmentId: home.envId }))
+      .toMatchObject({ ok: true, target: { id: home.envId, kind: 'environment' } });
+    expect(await findSessionForConversation(unboundThread)).toBeNull();
+
+    const revokePath = `${environmentSettingsPath}?environmentId=${machine.id}`;
+    expect((await revokeMachine(nonOwnerRequest(revokePath, 'DELETE'))).status).toBe(404);
+    expect((await revokeMachine(request(revokePath, 'DELETE'))).status).toBe(200);
+    const saved = await (await readEnvironments(request(environmentSettingsPath))).json();
+    expect(saved).toMatchObject({
+      defaultEnvironmentId: machine.id, environments: expect.arrayContaining([expect.objectContaining({
+        env: expect.objectContaining({ id: machine.id }), revoked: true, selectable: false,
+      })]),
+    });
+    expect(await findSessionForConversation(conversationId)).toMatchObject({ envId: machine.id });
+    expect(await resolveCallerSessionForWorker(unboundThread, actor)).toMatchObject({ ok: false, reason: 'assistant_default_unavailable' });
   });
 
   it.each(['classic', 'imago'] as const)('checks the live target and preserves Home for %s', async (surface) => {

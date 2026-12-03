@@ -226,6 +226,9 @@ export const globalAssistantConfig = pgTable('global_assistant_config', {
     .unique()
     .references(() => users.id, { onDelete: 'cascade' }),
 
+  // Null chooses Home. Keep deleted IDs so an unavailable choice cannot silently become Home.
+  defaultEnvironmentId: text('default_environment_id'),
+
   // Which user integrations the global assistant can use (null = all)
   enabledUserIntegrations: jsonb('enabled_user_integrations'),
 

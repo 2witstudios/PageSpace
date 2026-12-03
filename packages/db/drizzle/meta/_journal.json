@@ -2612,6 +2612,13 @@
       "when": 1796255960672,
       "tag": "0403_refresh_plan_starter_presentation",
       "breakpoints": true
+    },
+    {
+      "idx": 373,
+      "version": "7",
+      "when": 1796321560232,
+      "tag": "0404_assistant_environment_default",
+      "breakpoints": true
     }
   ]
 }

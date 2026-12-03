@@ -1,3 +1,4 @@
+import { ASSISTANT_DEFAULT_UNAVAILABLE } from '@pagespace/lib/drive-envs/env-contract';
 /**
  * Agent code-execution tools: `list_environments`, `bash`, `writeFile`,
  * `readFile`, `editFile`.
@@ -162,7 +163,7 @@ export type ResolveEnvironmentTarget = (input: {
   /** Who drives the call; reaching a cloud env is asked of their credential. */
   actor: AccessActor;
   environmentId: string;
-}) => Promise<{ ok: true; target: SandboxEnvironmentTarget; payer: SandboxPayerCoordinates } | { ok: false; error: string }>;
+}) => Promise<{ ok: true; target: SandboxEnvironmentTarget; payer: SandboxPayerCoordinates } | { ok: false; error: string; reason?: typeof ASSISTANT_DEFAULT_UNAVAILABLE }>;
 
 /**
  * WHO PAYS for this call, resolved from the TARGET rather than from the
@@ -320,7 +321,7 @@ export function createSandboxTools({ runDeps, resolveContext, gate, gateDiscover
     options: unknown,
   ): Promise<
     | { ok: true; ctx: SandboxActorContext; actor: AccessActor }
-    | { ok: false; error: { success: false; error: string; retryAfter?: number } }
+    | { ok: false; error: { success: false; error: string; retryAfter?: number; reason?: typeof ASSISTANT_DEFAULT_UNAVAILABLE; conversationId?: string } }
   > => {
     const actor = await resolveActor(options);
     if (!actor.ok) return actor;
@@ -329,7 +330,13 @@ export function createSandboxTools({ runDeps, resolveContext, gate, gateDiscover
       actor: actor.actor,
       environmentId: environmentId ?? actor.ctx.conversationId,
     });
-    if (!resolved.ok) return { ok: false, error: { success: false, error: resolved.error } };
+    if (!resolved.ok) return {
+      ok: false,
+      error: {
+        success: false, error: resolved.error,
+        ...(resolved.reason && { reason: resolved.reason, conversationId: actor.ctx.conversationId }),
+      },
+    };
     // The gate runs on the TARGET's payer coordinates, not the conversation's.
     // A free-tier person's dashboard conversation acting in a Pro drive's
     // environment is entitled by that drive's owner — the same rule
@@ -385,7 +392,10 @@ export function createSandboxTools({ runDeps, resolveContext, gate, gateDiscover
           conversation: { id: opened.ctx.conversationId, driveId: opened.ctx.driveId ?? null },
           // The session's own environment, so the own row says it runs THERE
           // (a local env: the person's computer) rather than in a cloud sandbox.
-          sessionEnvironment: own.ok ? opened.ctx.sessionEnvironment ?? null : null,
+          sessionEnvironment: own.ok && own.target.preferredEnvironmentId && own.target.substrate
+            ? { envId: own.target.preferredEnvironmentId, name: own.target.label, substrate: own.target.substrate,
+                machineLabel: own.target.substrate === 'local' ? own.target.label : null }
+            : own.ok ? opened.ctx.sessionEnvironment ?? null : null,
           ownAvailable: own.ok,
           environments,
         });

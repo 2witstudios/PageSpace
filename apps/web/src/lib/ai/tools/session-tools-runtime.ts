@@ -1,3 +1,4 @@
+import { ASSISTANT_DEFAULT_UNAVAILABLE_MESSAGE } from '@pagespace/lib/drive-envs/env-contract';
 /**
  * Production wiring for the session + shell tool families.
  *
@@ -714,7 +715,7 @@ async function readSessionTranscript(input: {
 
 type CallerSessionResolution =
   | { ok: true; session: NonNullable<Awaited<ReturnType<typeof findSessionForConversation>>> }
-  | { ok: false; reason: 'no_session' | 'session_limit_reached' | 'not_permitted' };
+  | { ok: false; reason: 'no_session' | 'session_limit_reached' | 'not_permitted' | 'assistant_default_unavailable' };
 
 /**
  * Resolve the SESSION a worker would join for a caller conversation — a
@@ -801,8 +802,8 @@ export async function resolveCallerSessionForWorker(
 
 /**
  * The env a page agent's auto-created session runs in: its own default env
- * (`agentDefaultEnvId`), else Home only for an agent IN the owner's Home drive
- * (Imago), else ephemeral. The Home-drive test is a plain read
+ * (`agentDefaultEnvId`), else Home only for an agent in the owner's Home drive,
+ * else ephemeral. Owned Imago uses account placement before reaching this path. The Home-drive test is a plain read
  * (`isOwnHomeDrive`), so a team-drive spawn never takes the Home path — and
  * never provisions a Home drive for an owner who has none yet.
  */
@@ -810,7 +811,6 @@ async function autoSessionEnvForAgent(
   ownerId: string,
   agent: { id: string; driveId: string; defaultEnvId: string | null; sandboxEnabled: boolean },
 ): Promise<AutoSessionEnv> {
-  if (await findOwnImagoHomeDriveId(ownerId, agent.id)) return 'home';
   const own = agentDefaultEnvId(agent);
   if (own) return own;
   return (await isOwnHomeDrive(ownerId, agent.driveId)) ? 'home' : null;
@@ -822,7 +822,7 @@ function mapEnsured(
   if (ensured.ok) return { ok: true, session: ensured.session };
   return {
     ok: false,
-    reason: ensured.reason === 'session_limit_reached' ? 'session_limit_reached' : 'no_session',
+    reason: ensured.reason === 'spawn_failed' ? 'no_session' : ensured.reason,
   };
 }
 
@@ -860,6 +860,9 @@ async function resolveWorkerPlacement(input: {
     // The caller's own workspace — minted if it has none.
     const resolved = await resolveCallerSessionForWorker(callerConversationId, actor);
     if (!resolved.ok) {
+      if (resolved.reason === 'assistant_default_unavailable') {
+        return { ok: false, reason: 'spawn_failed', detail: ASSISTANT_DEFAULT_UNAVAILABLE_MESSAGE };
+      }
       if (resolved.reason === 'session_limit_reached') {
         return { ok: false, reason: 'session_limit_reached', detail: 'You are at your active-session limit — end an existing session first.' };
       }
@@ -879,13 +882,14 @@ async function resolveWorkerPlacement(input: {
     // primitive.
     //
     // Its MACHINE, by default, is the agent's environment's — the agent's own
-    // default env (Sandbox on), or Home for the Global Assistant and Imago — and
+    // default env (Sandbox on), or the account default for the assistants — and
     // it shares that filesystem. A page agent with no environment still gets an
     // ephemeral one (an env must belong to its session's drive). `sandbox:
     // "new"` (`freshSandbox`) is the explicit isolated-machine choice. Same rule
     // as the caller-thread path (`spawnAutoSession`).
     let driveId: string | null = null;
     let env: AutoSessionEnv = 'home';
+    let isAssistantTarget = agentPageId === null;
     // The agent's own title is the workspace's default label, read here where
     // the agent row is already in hand rather than fetched a second time below.
     let agentTitleForLabel: string | null = null;
@@ -896,7 +900,8 @@ async function resolveWorkerPlacement(input: {
       }
       driveId = agent.driveId;
       agentTitleForLabel = agent.title;
-      env = await autoSessionEnvForAgent(ownerId, agent);
+      isAssistantTarget = Boolean(await findOwnImagoHomeDriveId(ownerId, agent.id));
+      env = isAssistantTarget ? 'home' : await autoSessionEnvForAgent(ownerId, agent);
     }
     // The explicit isolated-machine choice (`sandbox: "new"`): ephemeral, its
     // own Sprite — what "New sandbox" is in the palette.
@@ -939,8 +944,14 @@ async function resolveWorkerPlacement(input: {
         });
       name = nextUniqueSessionName(baseLabel, existingNames);
     }
-    const spawned = await spawnAutoSession({ actor, driveId, env, name, ...(assistant && env === 'home' && { requireHome: true }) });
+    const spawned = await spawnAutoSession({
+      actor, driveId, env, name,
+      ...(assistant && env === 'home' && (isAssistantTarget ? { assistantPlacement: {} } : { requireHome: true })),
+    });
     if (!spawned.ok) {
+      if (spawned.reason === 'assistant_default_unavailable') {
+        return { ok: false, reason: 'spawn_failed', detail: ASSISTANT_DEFAULT_UNAVAILABLE_MESSAGE };
+      }
       return spawned.reason === 'session_limit_reached'
         ? { ok: false, reason: 'session_limit_reached', detail: 'You are at your active-session limit — end an existing session first.' }
         : { ok: false, reason: 'spawn_failed', detail: 'Could not start a new workspace — try again.' };

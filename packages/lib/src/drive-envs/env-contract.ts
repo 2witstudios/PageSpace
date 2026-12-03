@@ -371,3 +371,26 @@ export const patchDriveEnvRequestSchema = z
   .refine((body) => [body.name, body.serverPolicy, body.paused, body.visibleToGlobalAssistant].filter((field) => field !== undefined).length === 1, { message: 'Exactly one of name, serverPolicy, paused or visibleToGlobalAssistant is required' });
 
 export type PatchDriveEnvRequest = z.infer<typeof patchDriveEnvRequestSchema>;
+
+export const ASSISTANT_DEFAULT_UNAVAILABLE = 'assistant_default_unavailable';
+export const ASSISTANT_DEFAULT_UNAVAILABLE_MESSAGE = 'Your default environment is unavailable. Retry when it is ready, or choose Home for this session.';
+
+export interface AssistantEnvironmentSettingsRow {
+  env: z.infer<typeof driveEnvDtoSchema>;
+  driveName: string | null;
+  canManageDrive: boolean;
+  selectable: boolean;
+  revoked: boolean;
+}
+
+export interface AssistantEnvironmentSettings {
+  defaultEnvironmentId: string | null;
+  homeDriveId: string;
+  homeAvailable: boolean;
+  localEnabled: boolean;
+  environments: AssistantEnvironmentSettingsRow[];
+}
+
+export function isAssistantDefaultUnavailable(value: unknown): boolean {
+  return typeof value === 'object' && value !== null && 'reason' in value && value.reason === ASSISTANT_DEFAULT_UNAVAILABLE;
+}

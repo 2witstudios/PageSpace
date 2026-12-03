@@ -1,1 +1,2 @@
 - Imago is created directly under Home and uses your existing drive access. Its Preferences and Environments settings bring assistant defaults into the page, and its Accounts tab shows the credentials you manage in user settings. Model pickers show available models without exposing deployment provider details.
+- Manage Home, cloud environments, and paired computers in Imago. Choose an environment for new Imago and Classic Assistant sessions, or use Home for one session when your default is unavailable.
