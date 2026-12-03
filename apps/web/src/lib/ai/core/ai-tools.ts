@@ -26,7 +26,7 @@ import { commandTools } from '../tools/command-tools';
 import { skillTools } from '../tools/skill-tools';
 import { formTools } from '../tools/form-tools';
 import { imageGenerationTools } from '../tools/image-generation-tools';
-import { pagePaneTools } from '../tools/page-pane-tools-runtime';
+import { pagePresentationTools } from '../tools/page-presentation-tools';
 import { planTools } from '../tools/plan-tools';
 import { notifyUserTools } from '../tools/notify-user-tools';
 import { buildSandboxTools } from '../tools/sandbox-tools-runtime';
@@ -80,7 +80,7 @@ const TOOL_MODULES = {
   skills: skillTools,
   forms: formTools,
   imageGeneration: imageGenerationTools,
-  pagePane: pagePaneTools,
+  presentation: pagePresentationTools,
   plan: planTools,
   // SLP-2: an agent notifies the person its run belongs to about its reply (notify_user).
   notifications: notifyUserTools,

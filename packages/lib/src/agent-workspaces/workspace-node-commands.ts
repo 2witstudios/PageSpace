@@ -482,7 +482,7 @@ export interface ReplaceConversationInput {
 }
 
 /** The node showing this target, if the workspace holds one. Kind and id both, so id spaces cannot collide. */
-function nodeShowing(nodes: readonly WorkspaceNode[], target: PaneTarget): PaneNode | undefined {
+export function nodeShowing(nodes: readonly WorkspaceNode[], target: PaneTarget): PaneNode | undefined {
   return nodes.find(
     (node): node is PaneNode =>
       node.nodeType === 'pane' && node.target?.kind === target.kind && node.target.id === target.id,

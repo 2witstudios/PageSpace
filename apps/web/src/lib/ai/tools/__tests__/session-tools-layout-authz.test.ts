@@ -76,7 +76,7 @@ function makeDeps(over: Partial<SessionToolsDeps> = {}): SessionToolsDeps {
   };
 }
 
-const options = { experimental_context: { userId: MALLORY, accessActor: credentialActor(MALLORY, null), conversationId: MALLORY_WORKER_CONVERSATION } as ToolExecutionContext, toolCallId: 'call-1' };
+const options = { experimental_context: { userId: MALLORY, accessActor: credentialActor(MALLORY, null), conversationId: MALLORY_WORKER_CONVERSATION, presentationHost: { grid: { workspaceId: ALICE_WORKSPACE, nodeId: 'source-pane' } } } as ToolExecutionContext, toolCallId: 'call-1' };
 
 async function run(toolDef: Tool, input: unknown): Promise<Record<string, unknown>> {
   const execute = toolDef.execute as (input: unknown, options: unknown) => Promise<Record<string, unknown>>;
@@ -133,7 +133,7 @@ describe('a caller who still has session access', () => {
     expect(result.nodes).toEqual(LAYOUT.nodes);
     // The label join is per-viewer (review HIGH 1) — the tool must say who is
     // reading, not just which workspace.
-    expect(deps.readPaneGrid).toHaveBeenCalledWith(ALICE_WORKSPACE, expect.objectContaining({ userId: MALLORY }));
+    expect(deps.readPaneGrid).toHaveBeenCalledWith(ALICE_WORKSPACE, expect.objectContaining({ userId: MALLORY }), expect.objectContaining({ nodeId: 'source-pane' }));
   });
 
   it('a rearrange reaches the single writer', async () => {

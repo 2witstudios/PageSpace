@@ -17,6 +17,7 @@ import {
 } from './schema-introspection';
 import { estimateSystemPromptTokens } from '@pagespace/lib/monitoring/ai-context-calculator';
 import { isCodeExecutionEnabled } from '@pagespace/lib/services/sandbox/can-run-code';
+import { filterToolsForPresentation } from './presentation-policy';
 import { pageSpaceTools } from './ai-tools';
 import { buildTimestampSystemPrompt } from './timestamp-utils';
 import { buildMentionSystemPrompt } from './mention-processor';
@@ -125,7 +126,7 @@ export function buildCompleteRequest(
   );
 
   // Apply read-only filtering (same logic as real Global Assistant)
-  const allFilteredTools = filterToolsForReadOnly(pageSpaceTools, isReadOnly);
+  const allFilteredTools = filterToolsForReadOnly(filterToolsForPresentation(pageSpaceTools, { grid: null }), isReadOnly);
 
   // Core tools get full schemas upfront; non-core tools are accessible via execute_tool
   const coreFilteredTools = Object.fromEntries(

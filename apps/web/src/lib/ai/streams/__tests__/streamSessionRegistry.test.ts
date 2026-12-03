@@ -414,6 +414,14 @@ describe('the poll fallback — the near-live view when the channel cannot serve
     expect(store().streams.get('msg-1')!.parts).toEqual([{ type: 'text', text: 'second' }]);
   });
 
+  it('leaves observer authorization handling with the poller', async () => {
+    openStreamSession(descriptor({ isOwn: false }));
+    await settle();
+    const { onDenied } = startStreamJoinPollFallback.mock.calls[0][5] as { onDenied: () => boolean };
+    expect(onDenied()).toBe(false);
+    expect(store().streams.has('msg-1')).toBe(true);
+  });
+
   it('given the row vanishes from /active-streams, ends the session and tells consumers to reload', async () => {
     // That broadcast is best-effort, so when `chat:stream_complete` never arrives this poll
     // noticing the row disappear is the ONLY remaining signal. Without an end notification the
@@ -767,4 +775,65 @@ describe('reconcileChannelSessions — scoped to its own channel', () => {
     expect(store().streams.has('msg-other')).toBe(true);
     expect(ends).toEqual([]);
   });
+});
+
+it('only the admission receiver gets live parts, even when socket bootstrap joined first', () => {
+  openStreamSession(descriptor({ isOwn: true }));
+  const deliver = consumeStreamJoin.mock.calls[0][2] as (parts: unknown[], seq: number) => void;
+  const action = [{
+    type: 'tool-open_page_in_tab', toolCallId: 'tab', state: 'output-available',
+    output: { presentation: 'tab', pageId: 'cross-drive' },
+  }];
+  deliver(action, 1);
+  const presentation = { update: vi.fn(), recover: vi.fn().mockResolvedValue('settled') };
+  openStreamSession(descriptor({ presentation }));
+  expect(presentation.update).toHaveBeenCalledTimes(1);
+  expect(presentation.update).toHaveBeenCalledWith(action);
+  openStreamSession(descriptor({ isOwn: true }));
+  expect(consumeStreamJoin).toHaveBeenCalledTimes(1);
+
+  completeStreamSession({ messageId: 'msg-1', channelId: 'page-1' });
+  expect(presentation.recover).toHaveBeenCalledTimes(1);
+  openStreamSession(descriptor({ seedParts: action as never }));
+  expect(presentation.update).toHaveBeenCalledTimes(1);
+});
+
+it('keeps the send receiver through bare EOF and recovers after a partial poll retires', async () => {
+  const partial = [{ type: 'text', text: 'Partial reply' }];
+  consumeStreamJoin.mockImplementation((_id, _signal, onParts) => {
+    onParts(partial, 1);
+    return Promise.resolve({ aborted: false, incomplete: true });
+  });
+  const presentation = { update: vi.fn(), recover: vi.fn().mockResolvedValue('settled') };
+  openStreamSession(descriptor({ presentation }));
+  await settle();
+  expect(presentation.update).toHaveBeenCalledWith(partial);
+  expect(presentation.recover).not.toHaveBeenCalled();
+
+  const retire = startStreamJoinPollFallback.mock.calls[0][4] as () => void;
+  const { confirmMissing } = startStreamJoinPollFallback.mock.calls[0][5] as { confirmMissing: () => Promise<boolean> };
+  await expect(confirmMissing()).resolves.toBe(true);
+  retire();
+  expect(presentation.recover).toHaveBeenCalledTimes(1);
+  completeStreamSession({ messageId: 'msg-1', channelId: 'page-1' });
+  expect(presentation.recover).toHaveBeenCalledTimes(1);
+});
+
+it('reconciles a missing admitted reply through polling after reconnect', async () => {
+  consumeStreamJoin.mockImplementation((_id: string, signal: AbortSignal) => new Promise((resolve) => {
+    signal.addEventListener('abort', () => resolve({ aborted: true }), { once: true });
+  }));
+  const presentation = { update: vi.fn(), recover: vi.fn().mockResolvedValue('settled') };
+  openStreamSession(descriptor({ presentation }));
+
+  reconcileChannelSessions('page-1', new Set(), { conversationId: 'conv-1' });
+  reconcileChannelSessions('page-1', new Set(), { conversationId: 'conv-1' });
+  await settle();
+  expect(startStreamJoinPollFallback).toHaveBeenCalledOnce();
+  expect(store().streams.has('msg-1')).toBe(true);
+  expect(presentation.recover).not.toHaveBeenCalled();
+  const signal = consumeStreamJoin.mock.calls[0][1] as AbortSignal;
+  expect(signal.aborted).toBe(true);
+  completeStreamSession({ messageId: 'msg-1', channelId: 'page-1' });
+  expect(presentation.recover).toHaveBeenCalledTimes(1);
 });

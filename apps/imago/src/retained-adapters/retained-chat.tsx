@@ -168,7 +168,7 @@ function RetainedChatHost({ agentId, name, conversationId, resolving, placeholde
     }
   };
   if (error) return renderErrorState({ title: 'Could not open this chat', retry: () => { void mutate(); } });
-  if (selection?.agentId === null) return <RetainedSurface><AssistantSessionChat sessionId={selection.sessionId}
+  if (selection?.agentId === null) return <RetainedSurface><AssistantSessionChat
     conversationId={selection.conversationId} driveId={selection.driveId} context="page" isReadOnly={selection.isReadOnly} /></RetainedSurface>;
   const shownId = selection?.conversationId ?? conversationId;
   if (!page || (resolving && !selection && !shownId)) return renderLoadingState('Opening chat…');
@@ -185,7 +185,7 @@ function RetainedChatHost({ agentId, name, conversationId, resolving, placeholde
       placeholder={placeholder ?? `Message ${name}...`} inputLabel={`Message ${name}`} hasVision={hasVisionCapability(visionModel)}
       attachments={attachments} onAddFiles={addFiles} onRemoveFile={removeFile} driveId={page.driveId} crossDrive commandDriveId={page.driveId} /></div>
   </div></RetainedSurface>;
-  return <RetainedSurface><SessionChat agent={{ ...page, id: selectedAgentId ?? page.id, title: selection ? page.title : name, driveName: '' }} conversationId={shownId} sessionId={selection?.sessionId}
+  return <RetainedSurface><SessionChat agent={{ ...page, id: selectedAgentId ?? page.id, title: selection ? page.title : name, driveName: '' }} conversationId={shownId}
     initialSend={!selection && firstSend?.conversationId === shownId ? firstSend : undefined}
     onInitialSend={dispatched => {
       if (firstSend) {

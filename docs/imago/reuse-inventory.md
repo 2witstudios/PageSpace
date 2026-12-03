@@ -28,7 +28,7 @@ classic dashboard. Current master remains the PR target.
 | History / rollback | `components/layout/right-sidebar/ai-assistant/SidebarActivityTab`, `components/activity` | Object History dialog; drive/user Activity routes |
 | Rich chat input, attachments, queue and recovery | `components/agents/chat/SessionChat`, `components/ai/chat/input`, `lib/ai/shared`, streaming stores | Single `ChatPane` content host; shared draft and streaming bridge; original parts/transport |
 | Rich results, questions and approvals | `components/ai/shared/chat/MessageRenderer`, `tool-calls`, `ask-user` | Original result registry and interactive answer/approval handlers inside the single host |
-| Open page / cross-drive references | `hooks/usePageNavigation`, `lib/ai/shared/hooks/useOpenPagePane` | Page IDs resolve their authorized actual drive; `imagoHref` maps source routes; page-pane tool navigates the native object slot |
+| Page presentation and cross-drive references | `hooks/usePageNavigation`, `lib/ai/shared/presentation-actions` | Preview cards read under the viewer’s access. App tabs use the target’s drive. Only Console grid turns can place and focus a pane. |
 | Agent page configuration | `components/ai/page-agents/PageAgentSettingsTab` | AI_CHAT object configuration + Chat action; save only after editable permission |
 | Agent sessions/environments/terminals | `components/agents/AgentsSurface` | `/:drive/agents` (on Home, every drive's sessions); source PaneChat becomes a selector for the one shell chat |
 | Account and integrations | `app/settings`, `app/dashboard/connections`, `components/settings` | `/account/*`; original on-prem/billing/native gates preserved; Storage redirects to unified Usage |

@@ -306,7 +306,7 @@ describe('AssistantSessionChat — command picker scope', () => {
   it("uses the session's own drive when it has one", () => {
     render(
       <AssistantSessionChat
-        sessionId="sess-1"
+        presentationGrid={{ workspaceId: "sess-1", nodeId: "source-pane" }}
         conversationId="conv-1"
         driveId="drive-2"
         context="page"
@@ -321,7 +321,7 @@ describe('AssistantSessionChat — command picker scope', () => {
   it('falls back to the pathname-derived drive for a driveless session, rather than dropping drive commands the server would have run', () => {
     render(
       <AssistantSessionChat
-        sessionId="sess-1"
+        presentationGrid={{ workspaceId: "sess-1", nodeId: "source-pane" }}
         conversationId="conv-1"
         driveId={null}
         context="page"

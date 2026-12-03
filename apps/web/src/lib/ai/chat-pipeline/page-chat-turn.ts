@@ -1,3 +1,5 @@
+import { resolvePresentationHost } from './presentation-host';
+import { filterToolsForPresentation } from '../core/presentation-policy';
 /**
  * The PAGE-AGENT chat turn — one of the two strategies behind the single
  * chat pipeline (`handle-chat-turn.ts`).
@@ -234,6 +236,7 @@ interface PageChatRequestBody {
   /** Optional image-generation toggle (defaults to false). */
   imageGenEnabled?: boolean;
   contextRef?: ContextRef;
+  presentation?: unknown;
   /** Deprecated: server-resolved from contextRef when present, kept 1+ release for old clients. */
   pageContext?: {
     pageId: string;
@@ -1403,6 +1406,10 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     // The per-agent sandbox switch (set on the page-agent arm below; Imago has the Global Assistant's tools instead).
     let sandboxEnabled = false;
 
+    const presentationHost = authResult.tokenType === 'session'
+      ? await resolvePresentationHost(requestBody.presentation, conversationId, turnActor)
+      : null;
+
     if (imagoContext) {
       // The owner's Imago: the Global Assistant's tools for this user and these
       // toggles, from the ONE selection both turns run — the registry through
@@ -1423,6 +1430,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
         isAdmin: isAdminUser,
         sandboxTierEligible,
         driveScoped: isDriveScopedPrincipal(authResult),
+        presentationHost,
         commandDriveId: resolveImagoDriveInView(turnLocation, imagoContext),
         timer: turnTimer,
       });
@@ -1444,7 +1452,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
         // Drive-scoped in the general sense, not "is an MCP result": a dispatched
         // worker runs under service auth carrying an inherited ceiling and must
         // get the same narrowed tool set the token that spawned it would.
-        filterToolsForMcpScope(pageSpaceTools, isDriveScopedPrincipal(authResult)),
+        filterToolsForMcpScope(filterToolsForPresentation(pageSpaceTools, presentationHost), isDriveScopedPrincipal(authResult)),
         readOnlyMode
       );
 
@@ -2139,6 +2147,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
           const toolExecutionContext = {
             userId,
             accessActor: turnActor,
+            presentationHost,
             timezone: userTimezone,
             // POL-8: the tools are judged by the model this turn resolved, not the raw selection.
             ...toolModelContext(providerResult),

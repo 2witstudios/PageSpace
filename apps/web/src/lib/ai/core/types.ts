@@ -1,3 +1,4 @@
+import type { PresentationHost } from './presentation-policy';
 /**
  * PageSpace AI Tools - Internal AI SDK tool implementations
  * These types are shared across AI tools.
@@ -16,6 +17,7 @@ export interface ToolExecutionContext {
    * check asks the org sign-in policy (SEC-2/3) of it. Its userId is `userId`.
    */
   accessActor: AccessActor;
+  presentationHost?: PresentationHost;
   conversationId?: string;
   // The id the assistant message of THIS turn is persisted under (SLP-2.2): notify_user deep-links
   // the notification to it. Absent outside a chat turn (no reply to open).

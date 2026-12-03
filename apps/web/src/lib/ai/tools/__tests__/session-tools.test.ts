@@ -81,6 +81,7 @@ function contextOptions(overrides: Partial<ToolExecutionContext> = {}): { experi
     experimental_context: {
       userId: USER_ID, accessActor: credentialActor(USER_ID, null),
       conversationId: CALLER_CONVERSATION,
+      presentationHost: { grid: { workspaceId: WORKSPACE_ID, nodeId: 'source-pane' } },
       chatSource: { type: 'page', agentPageId: CALLER_AGENT, agentTitle: 'Agent' },
       ...overrides,
     } as ToolExecutionContext,

@@ -1,3 +1,4 @@
+import { hasGridSource, type GridTurnSource } from '@/lib/ai/core/presentation-policy';
 /**
  * SERVER-RESOLVED placement and rearrangement — how an agent puts something in
  * front of a user, and how it moves what is already there.
@@ -32,14 +33,12 @@
  * worse than the pane not appearing. Every entry point swallows and logs.
  */
 
-import { db } from '@pagespace/db/db';
-import { findWorkspaceOfChat } from '@pagespace/lib/services/agent-workspaces/workspace-membership-store';
 import { loggers } from '@pagespace/lib/logging/logger-config';
-import { getUserAccessLevel } from '@pagespace/lib/permissions/permissions';
 import {
   closePane,
   compile,
   openConversation,
+  nodeShowing,
   openPage,
   type CommandResult,
 } from '@pagespace/lib/agent-workspaces/workspace-node-commands';
@@ -103,87 +102,42 @@ export async function applyLayoutCommandForWorkspace(input: {
 // Placement — open_page_pane and spawn_session
 // ---------------------------------------------------------------------------
 
-/**
- * The workspace whose tree holds this conversation, or `null` for a thread that
- * belongs to none.
- *
- * One lookup on the node table's global chat-target index — the membership
- * read, where this used to select `conversations.workspaceId`.
- */
-async function findWorkspaceOfConversation(conversationId: string): Promise<string | null> {
-  return findWorkspaceOfChat(db, conversationId);
+/** Place the page in the sending grid, provided the conversation still belongs there. */
+export async function placePagePaneForConversation(input: GridTurnSource & {
+  pageId: string;
+  viewer: AccessActor;
+}): Promise<{ nodeId: string; placement: 'placed' | 'existing' } | null> {
+  const { pageId, viewer, ...source } = input;
+  const { workspaceId } = source;
+  const newNodeId = createId();
+  const newSplitId = createId();
+  const target = { kind: 'page' as const, id: pageId };
+  try {
+    const outcome = await applyWorkspaceNodeCommand({
+      workspaceId,
+      actor: viewer,
+      run: (nodes) => pagePaneCommand(nodes, { source, target, newNodeId, newSplitId }),
+    });
+    if (outcome.status !== 'ok') return null;
+    const node = nodeShowing(outcome.snapshot.nodes, target);
+    return node ? { nodeId: node.id, placement: outcome.changed ? 'placed' : 'existing' } : null;
+  } catch (error) {
+    loggers.api.error('Server-side page-pane placement failed', error instanceof Error ? error : undefined, { workspaceId });
+    return null;
+  }
 }
 
-/**
- * `open_page_pane`'s server half: show `pageId` in the grid of whatever
- * workspace the invoking conversation belongs to. A conversation bound to no
- * workspace (a plain page chat, the global assistant outside a session) has no
- * grid, and this is a no-op — exactly as the tool's doc promises.
- */
-export async function placePagePaneForConversation(input: {
-  conversationId: string;
-  pageId: string;
-  /** The ACTING USER — the page ACL is checked against them, never the model's word. */
-  viewer: AccessActor;
-}): Promise<void> {
-  try {
-    const workspaceId = await findWorkspaceOfConversation(input.conversationId);
-    if (!workspaceId) return;
-
-    // THE GATE (security review, MEDIUM on the HIGH 1 surface). `pageId` comes
-    // from the MODEL, and a prompt-injected agent naming ids it should not know
-    // must not be able to turn this into a page-title exfiltration channel — the
-    // title would land in the response of every later reader of this grid. The
-    // acting user's own page access is the only thing that decides.
-    //
-    // It is checked HERE as well as inside the write funnel, and that is not
-    // redundancy for its own sake: this one refuses the whole placement quietly
-    // and logs which page was named, where the funnel's gate is uniform and
-    // deliberately says nothing. A prompt-injection attempt is exactly the thing
-    // an operator needs to find in a log.
-    if ((await getUserAccessLevel(input.viewer, input.pageId)) === null) {
-      loggers.api.warn('Refused a page-pane placement for a page the acting user cannot view', {
-        conversationId: input.conversationId,
-        pageId: input.pageId,
-      });
-      return;
-    }
-
-    // Deliberately no title lookup. The old helper read `pages.title` so the
-    // broadcast would carry the right label; the node broadcast carries no
-    // labels at all (it goes to a room, and a title is authority), and every
-    // reader resolves the title through its own access-checked read. One less
-    // query, and one less place a stale label can be written down.
-    const outcome = await applyLayoutCommandForWorkspace({
-      workspaceId,
-      actor: input.viewer,
-      run: (nodes) =>
-        openPage(nodes, {
-          target: { kind: 'page', id: input.pageId },
-          newNodeId: createId(),
-          newSplitId: createId(),
-          // An agent ADDS a surface beside what the user is doing; it never
-          // navigates their panes. Only an unbound picker pane may be filled.
-          preferSplit: true,
-          // The conversation that made the call must never be evicted by its own
-          // tool call.
-          excludeTargetId: input.conversationId,
-        }),
-    });
-    if (!outcome.ok) {
-      loggers.api.warn('Server-side page-pane placement was refused', {
-        workspaceId,
-        pageId: input.pageId,
-        reason: outcome.reason,
-      });
-    }
-  } catch (error) {
-    loggers.api.error(
-      'Could not place a page pane for a tool call',
-      error instanceof Error ? error : undefined,
-      { conversationId: input.conversationId, pageId: input.pageId },
-    );
+export function pagePaneCommand(nodes: readonly WorkspaceNode[], input: {
+  source: GridTurnSource;
+  target: { kind: 'page'; id: string };
+  newNodeId: string;
+  newSplitId: string;
+}): CommandResult {
+  const { source, ...placement } = input;
+  if (!hasGridSource(nodes, source)) {
+    return { ok: false, code: 'unknown_node', detail: 'The conversation left this grid' };
   }
+  return openPage(nodes, { ...placement, preferSplit: true, excludeTargetId: source.conversationId });
 }
 
 /**

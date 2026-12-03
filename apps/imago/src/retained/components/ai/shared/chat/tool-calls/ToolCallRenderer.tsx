@@ -1,3 +1,4 @@
+import { PagePreviewCard } from './PagePreviewCard';
 import React, { memo, useMemo } from 'react';
 
 import {
@@ -169,6 +170,10 @@ export const ToolCallRenderer: React.FC<ToolCallRendererProps> = memo(function T
       return <EnvApprovalCard part={dispatch.part} />;
     case 'question':
       return <AskUserQuestionCard part={dispatch.part} />;
+    case 'page_preview':
+      return dispatch.part.state === 'output-available' || dispatch.part.state === 'done' || dispatch.part.state === 'output-error'
+        ? <PagePreviewCard output={dispatch.part.output} />
+        : <p className="my-2 text-sm text-muted-foreground" role="status">Preparing page preview…</p>;
     case 'image':
       return <GeneratedImageRenderer part={dispatch.part} />;
     case 'generic':

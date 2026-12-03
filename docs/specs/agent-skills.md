@@ -141,6 +141,11 @@ signups install during `provisionHomeDriveIfNeeded` (both drive-creation
 branches, in the same transaction); existing users are covered by the one-shot
 `scripts/backfill-starter-skills.ts`, so the auth hot path is untouched.
 
+The Plan starter uses `show_page` when the current chat offers it.
+Migration 0403 refreshes untouched pages installed from the original body.
+It checks installer provenance, both page revisions, and the full content
+hash before updating the page. Edited or deleted starters keep the user's choice.
+
 Note the prompt-budget consequence: a starter is scope `user`, so it rides the
 VOLATILE `AVAILABLE COMMANDS` block rather than the cache-stable `SKILLS:`
 block. Two limits apply, both enforced by

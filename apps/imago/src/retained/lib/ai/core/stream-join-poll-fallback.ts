@@ -44,13 +44,9 @@ export function decidePollTickOutcome(status: number): 'continue' | 'suspend' {
  * sentinel; the caller is expected to abort `signal` once `chat:stream_complete` arrives and let
  * the normal DB-reload path take over for the final, authoritative content.
  *
- * The row disappearing from the response IS treated as terminal, though (Codex review finding):
- * `active-streams` filters to `status='streaming'` AND to what this user may subscribe to (same
- * filter `stream-join` itself applies) — so a missing row means either the stream finished, or
- * this 404 was never a liveness gap to begin with (e.g. a private conversation, distinguishable
- * from the intended cross-instance case only by outcome, not by the join's own 404 status). Both
- * are un-recoverable by polling further: `onNotFound` fires once and the interval stops, instead
- * of ticking forever against a row that will never reappear.
+ * A missing row normally retires a poll. A client holding a send admission
+ * can require proof that its exact reply has settled first, and can treat
+ * authorization denial as terminal instead of suspending for reauthentication.
  */
 export function startStreamJoinPollFallback(
   channelId: string,
@@ -58,6 +54,7 @@ export function startStreamJoinPollFallback(
   signal: AbortSignal,
   onSnapshot: (parts: UIMessagePart[]) => void,
   onNotFound: () => void,
+  options?: { confirmMissing?: () => Promise<boolean>; onDenied?: () => boolean },
 ): void {
   if (signal.aborted) return;
 
@@ -73,6 +70,7 @@ export function startStreamJoinPollFallback(
   // later `auth:refreshed` (the very event this feature waits on) would resurrect polling for a
   // stream already declared gone. See the not-found branch and `suspendUntilAuthRefreshed`.
   let terminated = false;
+  let checkingMissing = false;
 
   const startInterval = (): void => {
     intervalId = setInterval(() => void tick(), STREAM_JOIN_POLL_INTERVAL_MS);
@@ -92,6 +90,12 @@ export function startStreamJoinPollFallback(
     }
   };
 
+  const terminate = (): void => {
+    terminated = true;
+    stopInterval();
+    clearResumeListener();
+  };
+
   // Auth failure: kill the 1s interval and wait — once, no polling in the meantime — for
   // `auth-fetch` to announce a healed session via `auth:refreshed`. On that event, resume with an
   // immediate tick (don't make the user wait a full interval for fresh content) plus a fresh
@@ -108,9 +112,6 @@ export function startStreamJoinPollFallback(
   // fire both, spinning up two intervals but only tracking the last handle — the other orphaned
   // past abort. Removing any prior listener before registering guarantees exactly one at a time.
   const suspendUntilAuthRefreshed = (): void => {
-    // A terminal not-found may have already ended this poll while this (overlapping) tick was in
-    // flight — never arm a resume listener after that, or `auth:refreshed` would resurrect it.
-    if (terminated) return;
     clearResumeListener();
     stopInterval();
     resumeListener = () => {
@@ -122,27 +123,34 @@ export function startStreamJoinPollFallback(
   };
 
   const tick = async (): Promise<void> => {
-    if (signal.aborted) return;
+    if (signal.aborted || terminated) return;
     try {
       const res = await fetchWithAuth(
         `/api/ai/chat/active-streams?channelId=${encodeURIComponent(channelId)}`,
         { credentials: 'include', signal },
       );
-      if (signal.aborted) return;
+      if (signal.aborted || terminated) return;
       if (!res.ok) {
-        if (decidePollTickOutcome(res.status) === 'suspend') suspendUntilAuthRefreshed();
+        if (decidePollTickOutcome(res.status) === 'suspend') {
+          if (options?.onDenied?.()) terminate();
+          else suspendUntilAuthRefreshed();
+        }
         return;
       }
       const data = (await res.json()) as ActiveStreamsPollResponse;
-      if (signal.aborted) return;
+      if (signal.aborted || terminated) return;
       const row = (data.streams ?? []).find((s) => s.messageId === messageId);
       if (!row) {
-        // Terminal. Mark first, then tear down BOTH the interval and any resume listener an
-        // overlapping 401 tick may already have armed — a finished poll must leave nothing behind
-        // that a later `auth:refreshed` could use to resurrect it.
-        terminated = true;
-        stopInterval();
-        clearResumeListener();
+        if (checkingMissing) return;
+        if (options?.confirmMissing) {
+          checkingMissing = true;
+          try {
+            if (!(await options.confirmMissing()) || signal.aborted || terminated) return;
+          } finally {
+            checkingMissing = false;
+          }
+        }
+        terminate();
         onNotFound();
         return;
       }

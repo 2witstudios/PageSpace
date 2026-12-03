@@ -15,6 +15,7 @@ import { buildAgentSystemPrompt } from '../prompt-assembly';
 import { buildBuiltinSkillCatalog } from '../skill-catalog';
 import { buildNonCoreToolNamesPrompt } from '../system-prompt';
 import { filterToolsForReadOnly } from '../tool-filtering';
+import { filterToolsForPresentation } from '../presentation-policy';
 import { CORE_TOOL_NAMES } from '../stub-tools';
 import { pageSpaceTools } from '../ai-tools';
 import { isCodeExecutionEnabled } from '@pagespace/lib/services/sandbox/can-run-code';
@@ -36,7 +37,7 @@ describe('buildCompleteRequest — showing what is actually sent', () => {
   it('should be byte-identical to what the shared builder produces', () => {
     // Not "looks similar": the viewer's whole claim is exactness, so it is
     // asserted against the same call the routes make, with the same inputs.
-    const allFilteredTools = filterToolsForReadOnly(pageSpaceTools, false);
+    const allFilteredTools = filterToolsForReadOnly(filterToolsForPresentation(pageSpaceTools, { grid: null }), false);
     const allowedToolNames = Object.keys(allFilteredTools);
     const nonCoreToolNames = buildNonCoreToolNamesPrompt(
       allowedToolNames.filter((n) => !CORE_TOOL_NAMES.has(n)),
@@ -90,6 +91,12 @@ describe('buildCompleteRequest — showing what is actually sent', () => {
   it('should say so when the preview is read-only', () => {
     expect(dashboard(true)).toContain('READ-ONLY MODE:');
     expect(dashboard(false)).not.toContain('READ-ONLY MODE:');
+  });
+
+  it('describes inline presentation and tabs for ordinary chat without suggesting pane tools', () => {
+    expect(dashboard()).toContain('Use show_page');
+    expect(dashboard()).toContain('Use open_page_in_tab');
+    expect(dashboard()).not.toContain('open_page_pane');
   });
 
   it('should preview the PAGE surface when the context is a page', () => {

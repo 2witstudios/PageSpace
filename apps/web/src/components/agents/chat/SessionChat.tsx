@@ -19,6 +19,7 @@
  * pipeline via `useAssistantSessionChat`) renders the identical surface — one
  * view, two state hooks, per the "one chat surface" rule.
  */
+import type { PresentationGrid } from '@pagespace/lib/client-safe';
 import React, { useCallback, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -30,7 +31,6 @@ import { ChatMessagesArea } from '@/components/ai/shared/chat/ChatMessagesArea';
 import { Conversation, ConversationScrollButton } from '@/components/ai/ui/conversation';
 import { SidebarMessagesContent } from '@/components/layout/right-sidebar/ai-assistant/SidebarChatTab';
 import { hasVisionCapability } from '@/lib/ai/core/vision-models';
-import { useOpenPagePane } from '@/lib/ai/shared/hooks/useOpenPagePane';
 import { useConversationSpend } from '@/hooks/useConversationSpend';
 import { useSideQuestion, parseSideQuestionInput } from '@/components/ai/btw/useSideQuestion';
 import { SideQuestionCard } from '@/components/ai/btw/SideQuestionCard';
@@ -41,8 +41,8 @@ import { SpendSurfaceProvider } from '@/components/wallets/SpendSurface';
 import { PendingWakeupsChip } from '@/components/ai/shared/wakeups/PendingWakeupsChip';
 
 export interface SessionChatProps {
-  /** This conversation's pane-hosting session — null (the default) for a plain, session-less conversation. See `SessionChatViewProps.sessionId`. */
-  sessionId?: string | null;
+  /** Set only by the grid that sends this turn. */
+  presentationGrid?: PresentationGrid | null;
   /** The fixed agent this conversation belongs to. */
   agent: AgentInfo;
   /** The thread — its session (and sandbox) resolves server-side from the row's binding. */
@@ -54,16 +54,15 @@ export interface SessionChatProps {
 }
 
 export default function SessionChat({
-  sessionId = null,
+  presentationGrid = null,
   agent,
   conversationId,
   context,
   isReadOnly = false,
 }: SessionChatProps) {
-  const chat = useAgentSessionChat({ agent, conversationId });
+  const chat = useAgentSessionChat({ agent, conversationId, presentationGrid });
   return (
     <SessionChatView
-      sessionId={sessionId}
       conversationId={conversationId}
       chat={chat}
       // The AGENT's own drive — deliberately not the pane-hosting session's,
@@ -81,17 +80,7 @@ export default function SessionChat({
 }
 
 export interface SessionChatViewProps {
-  /**
-   * This conversation's pane-hosting session, or null for a plain
-   * session-less conversation — used only to react to `open_page_pane` tool
-   * calls by opening a pane in THIS session's grid (`useOpenPagePane`, itself
-   * a no-op when null). Not part of `chat`'s own state since it's a fact
-   * about where this surface is mounted, not about the conversation itself.
-   */
-  sessionId: string | null;
-  /** This conversation's own id — see `useOpenPagePane`'s `excludeTargetId` doc. */
   conversationId: string;
-  /** The chat's whole state — from either pipeline's hook. */
   chat: UseAgentSessionChatReturn;
   /** The counterpart's display name (composer placeholder, compact-renderer label). */
   name: string;
@@ -116,7 +105,6 @@ export interface SessionChatViewProps {
 }
 
 export function SessionChatView({
-  sessionId,
   conversationId,
   chat,
   name,
@@ -141,7 +129,6 @@ export function SessionChatView({
   );
   const sendPausedBySpend = Boolean(spendScope?.driveId) && spendPreview.spend === null;
 
-  useOpenPagePane({ sessionId, conversationId, messages: chat.messages });
 
   const handleSendClick = useCallback(async () => {
     const text = input;

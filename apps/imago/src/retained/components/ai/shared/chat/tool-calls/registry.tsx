@@ -26,7 +26,6 @@ import { CalendarEventListRenderer } from './calendar/CalendarEventListRenderer'
 import { CalendarAvailabilityRenderer, type FreeSlot } from './calendar/CalendarAvailabilityRenderer';
 import { WorkflowListRenderer } from './workflow/WorkflowListRenderer';
 import { WorkflowCard, type WorkflowData } from './workflow/WorkflowCard';
-import { OpenPagePaneRenderer } from './OpenPagePaneRenderer';
 import { PlanBindingRenderer } from './PlanBindingRenderer';
 import { NotifyUserRenderer } from './NotifyUserRenderer';
 
@@ -227,6 +226,8 @@ const sheetFormatCard = (output: Record<string, unknown>) => ({
  * the coverage test recognises them as intentionally rendered.
  */
 export const SPECIAL_HANDLED_TOOLS: Set<string> = new Set<string>([
+  'show_page',
+  'open_page_in_tab',
   ...TASK_TOOL_NAMES,
   'ask_agent',
   ASK_USER_TOOL_NAME,
@@ -534,10 +535,11 @@ export const toolRenderers: Record<string, ToolRenderer> = {
   ),
 
   open_page_pane: ({ parsedOutput }) => (
-    <OpenPagePaneRenderer
-      pageId={parsedOutput.pageId as string | undefined}
-      title={parsedOutput.title as string | undefined}
-    />
+    <p className="px-3 py-2 text-sm text-muted-foreground">
+      {typeof parsedOutput.error === 'string' ? parsedOutput.error
+        : parsedOutput.presentation === 'pane' ? 'Page placed in the workspace grid.'
+          : 'Page pane requested.'}
+    </p>
   ),
 
   set_plan: ({ parsedOutput }) => (

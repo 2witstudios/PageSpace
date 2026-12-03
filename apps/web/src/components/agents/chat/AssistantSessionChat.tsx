@@ -12,26 +12,27 @@
  * path does, so the composer and the request can never disagree about which
  * model is being asked.
  */
+import type { PresentationGrid } from '@pagespace/lib/client-safe';
 import { useAssistantSettingsStore } from '@/stores/useAssistantSettingsStore';
 import { SessionChatView } from './SessionChat';
 import { useAssistantContextRef, useAssistantSessionChat } from './useAssistantSessionChat';
 
 export default function AssistantSessionChat({
-  sessionId,
+  presentationGrid,
   conversationId,
   driveId,
   context,
   isReadOnly = false,
 }: {
-  /** This conversation's pane-hosting session — see `SessionChatViewProps.sessionId`. */
-  sessionId: string | null;
+  /** This conversation's pane-hosting session. */
+  presentationGrid?: PresentationGrid | null;
   conversationId: string;
   /** The session's own drive, when it has one — see `useAssistantSessionChat`'s doc. */
   driveId: string | null;
   context: 'page' | 'console';
   isReadOnly?: boolean;
 }) {
-  const chat = useAssistantSessionChat({ conversationId, driveId });
+  const chat = useAssistantSessionChat({ conversationId, driveId, presentationGrid });
   const currentModel = useAssistantSettingsStore((state) => state.currentModel);
   // Same ref the turn itself ships, so the `/` picker scopes to exactly the
   // drive `global-chat-turn` will resolve — including the case this session
@@ -40,7 +41,6 @@ export default function AssistantSessionChat({
 
   return (
     <SessionChatView
-      sessionId={sessionId}
       conversationId={conversationId}
       chat={chat}
       name="Global Assistant"

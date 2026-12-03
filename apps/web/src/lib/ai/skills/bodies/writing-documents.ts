@@ -8,6 +8,8 @@ export const WRITING_DOCUMENTS_SKILL_BODY = `# Writing Documents
 
 How to write and edit DOCUMENT and CODE pages well, using \`read_page\`, \`replace_lines\`, \`insert_content\`, and \`create_page\`.
 
+When the user should see the finished document, use \`show_page\` if it is available. Its result attaches the document preview to the conversation.
+
 ## Content model — know which of three formats you are editing
 
 Every text page is one of:

@@ -7,6 +7,8 @@ export const TASK_MANAGEMENT_SKILL_BODY = `# Task Management
 
 You are working with tasks on TASK_LIST pages. This skill covers the data model, the tools, and the workflows that are easy to get wrong.
 
+When the user should see a task or a task list, use \`show_page\` if it is available. It attaches a task or list preview to the conversation.
+
 ## The data model
 
 - A **TASK_LIST page** is a task list. Tasks on it are separate task rows, each linked one-to-one to its own **auto-created child TASK_LIST page**.

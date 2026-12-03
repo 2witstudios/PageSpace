@@ -50,7 +50,7 @@ Call \`clear_plan\` when the work is finished or abandoned.
 
 ## Get agreement before executing
 
-Show the user the plan and ask. Point them at the page — say where it lives so they can open and edit it. \`open_page_pane\` will surface it beside the conversation, but only inside an agent session with a pane grid; elsewhere it is a silent no-op, so **never say "I've opened it for you"** — say where it is instead.
+Call \`show_page\` with the plan's page ID to attach its preview to the conversation, then ask for agreement. If the tool is unavailable or returns an error, give the user the page title and where it lives. Invite them to edit the plan before agreeing.
 
 Editing the plan is the user's most useful lever. Invite it explicitly.
 
@@ -70,7 +70,7 @@ If the user has the composer in read-only mode, \`create_page\` is not available
 - **Don't** forget \`set_plan\`. Without the binding, a summarized conversation loses the thread back to the plan, and you will confidently misremember it.
 - **Don't** re-read the plan page every turn. Once after a summary, or when it has changed.
 - **Don't** start executing because the plan "seems obviously right". Agreement is the point of writing it down.
-- **Don't** claim a pane opened. \`open_page_pane\` always reports success and often does nothing visible — tell the user where the page lives.
+- Describe the presentation result accurately. Report a preview only after \`show_page\` returns a preview reference.
 - **Watch out:** \`create_page\` moves your working focus to the page it just made. A later \`read_page\` or \`replace_lines\` that omits \`pageId\` will hit the plan document, not the page the user was looking at. Pass \`pageId\` explicitly after creating a plan.
 - **Don't** invent open questions to look thorough. An empty open-questions section is a fine outcome.
 - **Don't** duplicate task mechanics here — load the task skill.

@@ -96,6 +96,22 @@ describe('startStreamJoinPollFallback', () => {
     expect(onSnapshot).toHaveBeenCalledWith(parts);
   });
 
+  it('checks the missing reply one time when polls overlap', async () => {
+    mockFetchWithAuth.mockResolvedValue(okResponse([]));
+    const controller = new AbortController();
+    const onNotFound = vi.fn();
+    let finish!: (settled: boolean) => void;
+    const confirmMissing = vi.fn(() => new Promise<boolean>((resolve) => { finish = resolve; }));
+    startStreamJoinPollFallback('page-a', 'msg-1', controller.signal, vi.fn(), onNotFound, { confirmMissing });
+    await vi.advanceTimersByTimeAsync(2 * STREAM_JOIN_POLL_INTERVAL_MS);
+    expect(mockFetchWithAuth).toHaveBeenCalledTimes(3);
+    expect(confirmMissing).toHaveBeenCalledOnce();
+    expect(onNotFound).not.toHaveBeenCalled();
+    finish(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(onNotFound).toHaveBeenCalledOnce();
+  });
+
   // Codex review finding (P2): the row disappearing from active-streams means either the
   // stream finished (dropped out of the status='streaming' filter) or this 404 was never a
   // liveness gap to begin with (e.g. a private conversation this user can't subscribe to —

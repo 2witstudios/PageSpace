@@ -20,14 +20,16 @@ import { useResolvedAgent } from '../useResolvedAgent';
 
 export default function PaneChat({
   sessionId,
+  sourceNodeId,
   conversationId,
   agentPageId,
   driveId,
   context = 'console',
   isReadOnly = false,
 }: {
-  /** This pane's session — threaded through so the chat surface can react to `open_page_pane` tool calls by opening a pane in THIS session's grid. */
+  /** The workspace grid hosting this chat. */
   sessionId: string;
+  sourceNodeId: string;
   conversationId: string;
   agentPageId: string | null;
   /** This pane's session's own drive — `null` for a global-assistant session. Only the assistant branch needs it (an agent already carries its own `driveId`). */
@@ -43,7 +45,7 @@ export default function PaneChat({
   if (agentPageId === null) {
     return (
       <AssistantSessionChat
-        sessionId={sessionId}
+        presentationGrid={{ workspaceId: sessionId, nodeId: sourceNodeId }}
         conversationId={conversationId}
         driveId={driveId}
         context={context}
@@ -62,7 +64,7 @@ export default function PaneChat({
 
   return (
     <SessionChat
-      sessionId={sessionId}
+      presentationGrid={{ workspaceId: sessionId, nodeId: sourceNodeId }}
       agent={agent}
       conversationId={conversationId}
       context={context}

@@ -186,6 +186,15 @@ CONVERSATION TYPE: ${conversationType.toUpperCase()}${conversationContextId ? ` 
  *
  * Pure: every section is handed in already fetched.
  */
+function presentationGuidance(names: readonly string[]): string {
+  const rules = [
+    names.includes('show_page') && 'Use show_page to attach a page directly when the user should see work in the chat.',
+    names.includes('open_page_in_tab') && 'Use open_page_in_tab when asked to open a PageSpace tab. Its result is a request to the client.',
+    names.includes('open_page_pane') && 'Use open_page_pane when asked to show a page in the grid. Its result confirms placement in the grid.',
+  ].filter(Boolean);
+  return rules.length ? `\n\nPAGE PRESENTATION\n${rules.join(' ')} Report failures as failures and avoid claiming the user has seen the page.` : '';
+}
+
 export function buildAgentSystemPrompt(input: AgentSystemPromptInput): string {
   const codeExecutionEnabled = input.codeExecutionEnabled ?? isCodeExecutionEnabled();
 
@@ -221,7 +230,7 @@ export function buildAgentSystemPrompt(input: AgentSystemPromptInput): string {
       (input.nonCoreToolNames ? '\n\n' + input.nonCoreToolNames : '') +
       input.skillCatalog +
       input.activePlan +
-      (input.agentMemory ?? '')
+      (input.agentMemory ?? '') + presentationGuidance(input.allowedToolNames)
     );
   }
 
@@ -261,7 +270,7 @@ export function buildAgentSystemPrompt(input: AgentSystemPromptInput): string {
   systemPrompt += input.skillCatalog;
   systemPrompt += input.activePlan;
 
-  return systemPrompt + input.pageTree + input.agentMemory + input.toolDiscovery;
+  return systemPrompt + input.pageTree + input.agentMemory + input.toolDiscovery + presentationGuidance(input.allowedToolNames);
 }
 
 // ─── Types ────────────────────────────────────────────────────────────────────

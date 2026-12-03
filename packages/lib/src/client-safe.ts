@@ -63,3 +63,5 @@ export * from './auth/passkey-client-constants';
 
 // Note: Server-side modules like permissions, auth-utils, logger-config, etc.
 // are NOT exported here to prevent Node.js dependencies in browser bundles.
+
+export * from './ai/page-presentation';

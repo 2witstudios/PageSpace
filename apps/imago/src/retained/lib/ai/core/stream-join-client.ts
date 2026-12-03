@@ -50,7 +50,7 @@ export async function consumeStreamJoin(
   signal: AbortSignal,
   onParts: (parts: UIMessagePart[], seq: number) => void,
   fromSeq = 0,
-): Promise<{ aborted: boolean; resumeFromSeq?: number; reload?: boolean }> {
+): Promise<{ aborted: boolean; resumeFromSeq?: number; reload?: boolean; incomplete?: true }> {
   let response: Response;
   try {
     // `fetchWithAuth`, not plain `fetch`. The desktop shell has no session
@@ -138,5 +138,6 @@ export async function consumeStreamJoin(
     reader.releaseLock();
   }
 
-  return { aborted: false };
+  // EOF without the server sentinel is a transport interruption.
+  return { aborted: false, incomplete: true };
 }

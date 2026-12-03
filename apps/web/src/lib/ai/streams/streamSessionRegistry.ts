@@ -84,12 +84,18 @@
  */
 
 import type { UIMessage } from 'ai';
+import { shouldPollStreamJoinFailure } from '@pagespace/lib/client-safe';
 import { consumeStreamJoin, StreamJoinError } from '@/lib/ai/core/stream-join-client';
 import { startStreamJoinPollFallback } from '@/lib/ai/core/stream-join-poll-fallback';
 import { usePendingStreamsStore } from '@/stores/usePendingStreamsStore';
 import { STREAM_MAX_LIFETIME_MS } from '@/lib/ai/core/stream-horizons';
 
 type UIMessagePart = UIMessage['parts'][number];
+
+type PresentationDelivery = {
+  update: (parts: UIMessagePart[]) => void;
+  recover: (signal?: AbortSignal) => Promise<'settled' | 'inaccessible' | 'pending'>;
+};
 
 /**
  * Everything needed to render a bubble and arm a Stop BEFORE any frame has been read.
@@ -124,6 +130,7 @@ export interface StreamSessionDescriptor {
    * discovered.
    */
   fromSeq?: number;
+  presentation?: PresentationDelivery;
 }
 
 /** How a session ended, for the caller that wants to reload or badge accordingly. */
@@ -165,6 +172,7 @@ type SessionEndListener = (end: StreamSessionEnd) => void;
 
 interface Session {
   descriptor: StreamSessionDescriptor;
+  presentation?: PresentationDelivery;
   /** Aborts the SSE join. */
   controller: AbortController;
   /** Aborts the cross-instance poll fallback, when one is running. */
@@ -278,8 +286,9 @@ const teardown = (
  *
  * `notifyEnd` is called even when the session is already gone — see `completeStreamSession`.
  */
-const endSession = (messageId: string, end: Omit<StreamSessionEnd, 'messageId'>): void => {
-  teardown(messageId, { dropStoreEntry: false });
+const endSession = (messageId: string, end: Omit<StreamSessionEnd, 'messageId'>, verifyPresentation = end.joinFailed): void => {
+  const session = teardown(messageId, { dropStoreEntry: false });
+  if (session?.presentation && verifyPresentation) void session.presentation.recover();
   notifyEnd({ messageId, ...end });
   store().removeStream(messageId);
 };
@@ -324,23 +333,17 @@ const ensureSweep = (): void => {
  * vanish while the server was still generating. Workstream B may change where those frames
  * come from (Postgres rather than memory) — this handles the field the same way either way.
  *
- * `canPoll` is false where polling cannot help: a 403 or a 500 is not a liveness gap, and
- * polling through one would re-request a denial every second for the length of the
- * generation. Returns whether polling actually started, which is what tells the caller
- * whether there is anything left on screen worth preserving.
+ * `canPoll` keeps authorization denials terminal. An initiating send can also
+ * use the checkpoint when a transient join failure interrupts action delivery.
  */
 const fallBackToDatabase = (
   session: Session,
   { canPoll }: { canPoll: boolean },
 ): boolean => {
   const { messageId, channelId, conversationId } = session.descriptor;
-  if (!canPoll || session.controller.signal.aborted) return false;
+  if (!canPoll) return false;
+  if (session.pollController) return true;
 
-  // No pre-abort of an existing `pollController`, because there cannot be one: this runs from
-  // the settlement of ONE `consumeStreamJoin` promise, which settles once, so a session reaches
-  // here at most once. `teardown` is what aborts a live poll. (A defensive
-  // `session.pollController?.abort()` stood here; it read as handling a restart that the
-  // single-settlement invariant makes impossible.)
   const pollController = new AbortController();
   session.pollController = pollController;
 
@@ -352,17 +355,23 @@ const fallBackToDatabase = (
       // Continues from wherever the LIVE join left the watermark — see `lastWrittenSeq`.
       session.lastWrittenSeq += 1;
       store().setStreamParts(messageId, parts, session.lastWrittenSeq);
+      session.presentation?.update(parts);
     },
     () => {
-      // The row is gone from `/active-streams`: the stream finished, or this 404 was never a
-      // liveness gap to begin with. Either way there is nothing left to poll for.
-      //
-      // This MUST fire the same reload-from-DB signal `chat:stream_complete` does, not merely
-      // drop the entry. That broadcast is best-effort, so when it never arrives this poll
-      // noticing the row disappear is the ONLY remaining signal — and without an end
-      // notification the synthesized bubble would vanish with nothing replacing it, which is
-      // strictly worse than the frozen-but-visible snapshot that preceded the fallback.
-      endSession(messageId, { conversationId, channelId, joinFailed: true });
+      endSession(messageId, { conversationId, channelId, joinFailed: true }, false);
+    },
+    {
+      // Active-stream rows and saved replies can settle at different times.
+      // The registry expiry sweep bounds this wait if the reply never settles.
+      confirmMissing: async () => {
+        const reply = await session.presentation?.recover(pollController.signal);
+        return reply !== 'pending';
+      },
+      onDenied: () => {
+        if (!session.presentation) return false;
+        endSession(messageId, { conversationId, channelId, joinFailed: true }, false);
+        return true;
+      },
     },
   );
   return true;
@@ -379,12 +388,17 @@ export const openStreamSession = (descriptor: StreamSessionDescriptor): void => 
   const existing = sessions.get(descriptor.messageId);
   if (existing) {
     existing.refs += 1;
+    if (!existing.presentation && descriptor.presentation) {
+      existing.presentation = descriptor.presentation;
+      existing.presentation.update(store().streams.get(descriptor.messageId)?.parts ?? []);
+    }
     return;
   }
 
   const startedAtMs = Date.parse(descriptor.startedAt);
   const session: Session = {
     descriptor,
+    presentation: descriptor.presentation,
     controller: new AbortController(),
     pollController: null,
     lastWrittenSeq: 0,
@@ -424,6 +438,7 @@ export const openStreamSession = (descriptor: StreamSessionDescriptor): void => 
       // resumes ABOVE the live frames instead of underneath them.
       session.lastWrittenSeq = Math.max(session.lastWrittenSeq, seq + 1);
       store().setStreamParts(descriptor.messageId, parts, seq + 1);
+      session.presentation?.update(parts);
     },
     descriptor.fromSeq ?? 0,
   )
@@ -435,9 +450,9 @@ export const openStreamSession = (descriptor: StreamSessionDescriptor): void => 
       // `sessions.has(...)` check passes and this stale continuation ends somebody else's live
       // session: fresh join aborted, entry dropped, consumers told the stream COMPLETED with an
       // authoritative copy that was just deleted (review finding).
-      if (sessions.get(descriptor.messageId) !== session) return;
+      if (session.controller.signal.aborted || sessions.get(descriptor.messageId) !== session) return;
 
-      if (result.resumeFromSeq !== undefined) {
+      if (result.incomplete || result.resumeFromSeq !== undefined) {
         // RESEED FROM THIS SEQ — never a completion. See `fallBackToDatabase`. Deliberately
         // NOT re-joining from `resumeFromSeq` directly: the frames before it are gone, and a
         // fold starting mid-stream renders a reply missing its beginning — the
@@ -453,6 +468,7 @@ export const openStreamSession = (descriptor: StreamSessionDescriptor): void => 
         return;
       }
 
+      const joinFailed = result.aborted || !session.delivered || result.reload === true;
       endSession(descriptor.messageId, {
         conversationId: descriptor.conversationId,
         channelId: descriptor.channelId,
@@ -469,8 +485,9 @@ export const openStreamSession = (descriptor: StreamSessionDescriptor): void => 
         // arrived is a prefix however much of it there was. Neither is a failure — the
         // generation was fine — but in both cases the durably-persisted message is the only
         // complete copy, and `joinFailed` is exactly the flag that sends consumers to it.
-        joinFailed: !session.delivered || result.reload === true,
-      });
+        aborted: result.aborted,
+        joinFailed,
+      }, joinFailed && !result.aborted);
     })
     .catch((error: unknown) => {
       // Reaching here with THIS session still registered means a GENUINE join failure. Two
@@ -488,12 +505,10 @@ export const openStreamSession = (descriptor: StreamSessionDescriptor): void => 
       console.error('[streamSessionRegistry] stream join error', error);
 
       const polling = fallBackToDatabase(session, {
-        canPoll: error instanceof StreamJoinError && error.status === 404,
+        canPoll: shouldPollStreamJoinFailure(error instanceof StreamJoinError ? error.status : undefined, session.presentation !== undefined),
       });
       if (!polling) {
-        // NOTHING IS COMING. The join failed for a reason polling cannot survive (a 403 is not
-        // a liveness gap; a 500 is not either) and no fallback started, so this session will
-        // never receive another frame or another signal.
+        // Without a fallback, a denied or failed join must release the composer.
         //
         // It MUST end here, unconditionally. It used to end only when nothing had been seeded
         // or delivered — the idea being that a partial snapshot on screen was worth keeping.
@@ -512,7 +527,7 @@ export const openStreamSession = (descriptor: StreamSessionDescriptor): void => 
           conversationId: descriptor.conversationId,
           channelId: descriptor.channelId,
           joinFailed: true,
-        });
+        }, false);
       }
     });
 };
@@ -564,7 +579,7 @@ export const completeStreamSession = ({
     channelId,
     aborted,
     joinFailed: session ? !session.delivered : true,
-  });
+  }, true);
 };
 
 /**
@@ -635,11 +650,17 @@ export const reconcileChannelSessions = (
     // between.
     if (scope?.snapshotTakenAt !== undefined && session.openedAtMs >= scope.snapshotTakenAt) continue;
     if (liveMessageIds.has(messageId)) continue;
+    if (session.presentation && fallBackToDatabase(session, { canPoll: true })) {
+      // One writer at a time once polling takes over. A missing bootstrap row
+      // alone does not prove the admitted reply has finished.
+      session.controller.abort();
+      continue;
+    }
     endSession(messageId, {
       conversationId: session.descriptor.conversationId,
       channelId,
       joinFailed: !session.delivered,
-    });
+    }, true);
   }
 };
 
