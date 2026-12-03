@@ -111,6 +111,18 @@ async function record(input: Locator, name: string, info: TestInfo) {
   await info.attach(name, { body: await input.screenshot({ caret: 'initial' }), contentType: 'image/png' });
 }
 
+async function insertPlan(input: Locator) {
+  const option = input.page().getByRole('option', { name: /^\/plan,/ });
+  await expect(async () => {
+    await input.fill('');
+    await input.pressSequentially('/plan');
+    await expect(option).toHaveAttribute('aria-selected', 'true', { timeout: 1500 });
+  }).toPass({ timeout: 20_000 });
+  await input.press('Tab');
+  await expect(input).toBeFocused();
+  await expect(option).toHaveCount(0);
+}
+
 for (const surface of surfaces) {
   for (const width of widths) {
     test(`${surface} at ${width}px keeps token geometry and native editing aligned`, async ({ browser, baseURL }, info) => {
@@ -178,14 +190,7 @@ for (const surface of surfaces) {
         const overlay = overlayFor(input);
         await expect(overlay).toHaveCount(0);
         if (overrideWidth) expect(await readWidth()).toBe(150.5);
-        await expect(async () => {
-          await input.fill('');
-          await input.pressSequentially('/plan');
-          await expect(page.getByRole('option', { name: /^\/plan,/ })).toHaveAttribute('aria-selected', 'true', { timeout: 1500 });
-        }).toPass({ timeout: 20_000 });
-        await input.press('Tab');
-        await expect(input).toBeFocused();
-        await expect(page.getByRole('option', { name: /^\/plan,/ })).toHaveCount(0);
+        await insertPlan(input);
         await input.pressSequentially('hello');
         await expect(input).toHaveValue('/plan hello');
         await expect(overlay).toHaveText('/plan hello');
@@ -261,6 +266,32 @@ for (const surface of surfaces) {
           await picker.getByRole('option').filter({ hasText: 'Alignment mention target' }).first().click();
           await expect(overlay.locator('span.underline')).toHaveText('@Alignment mention target');
           await expectGlyph(input, 1, 0.5);
+        }
+
+        if (width === 1280) {
+          await input.fill('Plain draft');
+          await expect(overlay).toHaveCount(0);
+          await input.evaluate((el) => {
+            const container = el.parentElement!;
+            container.style.flex = '0 0 301.25px';
+            container.style.transform = 'scale(0.8)';
+            container.style.transformOrigin = 'top left';
+          });
+
+          const plainWidth = await readWidth();
+          expect(plainWidth).toBeCloseTo(overrideWidth ? 120.5 : 241, 3);
+          await insertPlan(input);
+          await expect(overlay).toHaveText('/plan');
+          expect(await readWidth()).toBe(plainWidth);
+          await expect.poll(async () => {
+            const display = await overlay.evaluate((el) => el.getBoundingClientRect());
+            const native = await input.evaluate((el) => el.getBoundingClientRect());
+            return Math.max(Math.abs(display.width - native.width), Math.abs(display.height - native.height));
+          }).toBeLessThanOrEqual(0.02);
+          await record(input, 'scaled-tokenized-composer', info);
+          await input.fill('Plain draft');
+          await expect(overlay).toHaveCount(0);
+          expect(await readWidth()).toBe(plainWidth);
         }
       } finally {
         await context.close();

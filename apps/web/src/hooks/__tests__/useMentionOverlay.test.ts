@@ -3,7 +3,10 @@ import { act, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useMentionOverlay } from '../useMentionOverlay';
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  document.querySelector('[data-test-textarea]')?.remove();
+  vi.unstubAllGlobals();
+});
 
 describe('useMentionOverlay', () => {
   it('tracks the textarea viewport on mount, scroll, text and class changes, and resize', () => {
@@ -15,23 +18,39 @@ describe('useMentionOverlay', () => {
     let fractionalWidth = 0.25;
     let fractionalHeight = 0.5;
     let scrollbarWidth = 0;
+    let scrollbarHeight = 0;
+    let scale = 1;
     const textarea = document.createElement('textarea');
+    textarea.dataset.testTextarea = '';
+    document.body.append(textarea);
     const overlay = document.createElement('div');
+    textarea.style.padding = '8px 10px';
+    const sizeTextarea = () => {
+      textarea.style.width = `${width + fractionalWidth + scrollbarWidth}px`;
+      textarea.style.height = `${height + fractionalHeight + scrollbarHeight}px`;
+    };
+    sizeTextarea();
     Object.defineProperties(textarea, {
       clientWidth: { get: () => width },
       clientHeight: { get: () => height },
       offsetWidth: { get: () => width + scrollbarWidth },
-      offsetHeight: { get: () => height },
+      offsetHeight: { get: () => height + scrollbarHeight },
       getBoundingClientRect: {
-        value: () => new DOMRect(0, 0, width + fractionalWidth + scrollbarWidth, height + fractionalHeight),
+        value: () => new DOMRect(
+          0, 0,
+          (width + fractionalWidth + scrollbarWidth) * scale,
+          (height + fractionalHeight + scrollbarHeight) * scale
+        ),
       },
     });
     const textareaRef = { current: textarea };
-    let onResize = () => {};
+    let onResize: (contentRect: DOMRectReadOnly) => void = () => {};
+    const notifyResize = () =>
+      act(() => onResize(new DOMRect(10, 8, width + fractionalWidth - 20, height + fractionalHeight - 16)));
     const disconnect = vi.fn();
     vi.stubGlobal('ResizeObserver', class {
-      constructor(callback: () => void) {
-        onResize = callback;
+      constructor(callback: (entries: Pick<ResizeObserverEntry, 'contentRect'>[]) => void) {
+        onResize = (contentRect) => callback([{ contentRect }]);
       }
       observe = vi.fn();
       disconnect = disconnect;
@@ -65,12 +84,16 @@ describe('useMentionOverlay', () => {
     height = 192;
     textarea.scrollTop = 100;
     textarea.scrollLeft = -25;
+    sizeTextarea();
     rerender();
+    notifyResize();
     expectViewport();
 
     classes = 'sidebar';
     width = 290;
+    sizeTextarea();
     rerender();
+    notifyResize();
     expectViewport();
 
     width = 280;
@@ -78,9 +101,22 @@ describe('useMentionOverlay', () => {
     fractionalWidth = -0.25;
     fractionalHeight = 0;
     scrollbarWidth = 17;
+    scrollbarHeight = 17;
+    scale = 0.8;
+    sizeTextarea();
     textarea.scrollTop = 80;
     textarea.scrollLeft = -20;
-    act(onResize);
+    notifyResize();
+    expectViewport();
+
+    // A text change with no resize keeps the precise observer measurement.
+    textarea.style.width = '296.7px';
+    text += 'continued';
+    rerender();
+    expectViewport();
+
+    textarea.scrollTop += 1;
+    act(result.current.handleScroll);
     expectViewport();
 
     unmount();
