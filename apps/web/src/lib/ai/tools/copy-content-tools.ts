@@ -1,3 +1,4 @@
+import { ASSISTANT_DEFAULT_UNAVAILABLE, type AssistantEnvironmentRecovery } from '@pagespace/lib/drive-envs/env-contract';
 /**
  * `copy_content` — move bytes the agent ALREADY has, without re-emitting them.
  *
@@ -86,7 +87,7 @@ export interface CopyPageRecord {
 }
 
 /** A binary-arm failure: a sentence for the agent. */
-type DepFailure = { success: false; error: string; reason?: string };
+type DepFailure = { success: false; error: string; reason?: string; recovery?: AssistantEnvironmentRecovery };
 
 export interface CopyContentDeps {
   /** Page reads/writes — all injected, so the factory imports no DB. */
@@ -104,12 +105,12 @@ export interface CopyContentDeps {
   readSandboxFile: (args: {
     path: string;
     context: ToolExecutionContext;
-  }) => Promise<{ success: true; content: string; bytes: number } | { success: false; error: string }>;
+  }) => Promise<{ success: true; content: string; bytes: number } | DepFailure>;
   writeSandboxFile: (args: {
     path: string;
     content: string;
     context: ToolExecutionContext;
-  }) => Promise<{ success: true; bytesWritten: number } | { success: false; error: string }>;
+  }) => Promise<{ success: true; bytesWritten: number } | DepFailure>;
 
   /**
    * The ORIGINAL bytes of an uploaded FILE page, from storage. Called only
@@ -398,6 +399,13 @@ function refuse(error: string, message: string, extra: Record<string, unknown> =
   return { success: false, error, message, ...extra };
 }
 
+function refuseSandbox(error: string, failure: DepFailure): Refusal {
+  if (failure.reason === ASSISTANT_DEFAULT_UNAVAILABLE && failure.recovery) {
+    return refuse(failure.error, failure.error, { reason: failure.reason, recovery: failure.recovery });
+  }
+  return refuse(error, failure.error);
+}
+
 /**
  * What the bytes of a page ARE: raw text, HTML, or not yet determinable.
  *
@@ -515,7 +523,7 @@ export function createCopyContentTools(deps: CopyContentDeps) {
     if (from.kind === 'file') {
       if (!(await deps.isSandboxEnabledForContext(context))) return sandboxOff('reach', 'copy from a page instead');
       const read = await deps.readSandboxFile({ path: from.path as string, context });
-      if (!read.success) return refuse('Could not read the source file', read.error);
+      if (!read.success) return refuseSandbox('Could not read the source file', read);
       return { bytes: read.content, label: `file:${from.path}`, shape: 'raw' };
     }
 
@@ -786,7 +794,7 @@ export function createCopyContentTools(deps: CopyContentDeps) {
       content: source.bytes,
       context,
     });
-    if (!written.success) return refuse('Could not write the destination file', written.error);
+    if (!written.success) return refuseSandbox('Could not write the destination file', written);
     return {
       success: true,
       path: to.path,
@@ -807,7 +815,7 @@ export function createCopyContentTools(deps: CopyContentDeps) {
     const label = `file:${from.path}`;
     const copied = await deps.copySandboxFile({ fromPath: from.path as string, toPath: to.path as string, deadlineAt, context });
     if (!copied.success) {
-      return copied.reason === 'empty_source' ? emptySource(label) : refuse('Could not copy the file', copied.error);
+      return copied.reason === 'empty_source' ? emptySource(label) : refuseSandbox('Could not copy the file', copied);
     }
     return {
       success: true,
@@ -826,7 +834,7 @@ export function createCopyContentTools(deps: CopyContentDeps) {
   ): Promise<CopyResult> {
     if (now() >= deadlineAt) return timedOut();
     const written = await deps.writeSandboxBinaryFile({ path: to.path as string, content: source.binary, deadlineAt, context });
-    if (!written.success) return refuse('Could not write the destination file', written.error);
+    if (!written.success) return refuseSandbox('Could not write the destination file', written);
     return {
       success: true,
       path: to.path,
@@ -864,12 +872,11 @@ export function createCopyContentTools(deps: CopyContentDeps) {
     const path = from.path as string;
     const read = await deps.readSandboxBinaryFile({ path, maxBytes, deadlineAt, context });
     if (!read.success) {
+      if (read.reason !== 'content_too_large') return refuseSandbox('Could not read the source file', read);
       return refuse(
         'Could not read the source file',
-        read.reason === 'content_too_large'
-          ? `${read.error} A file in this drive can be at most ${maxBytes} bytes on its plan, and one copy moves at most the sandbox's binary copy limit. Nothing was filed.`
-          : read.error,
-        read.reason === 'content_too_large' ? { limit: maxBytes } : {}
+        `${read.error} A file in this drive can be at most ${maxBytes} bytes on its plan, and one copy moves at most the sandbox's binary copy limit. Nothing was filed.`,
+        { limit: maxBytes }
       );
     }
     // The bytes are held from here until they are stored: free their budget either way.

@@ -394,3 +394,20 @@ export interface AssistantEnvironmentSettings {
 export function isAssistantDefaultUnavailable(value: unknown): boolean {
   return typeof value === 'object' && value !== null && 'reason' in value && value.reason === ASSISTANT_DEFAULT_UNAVAILABLE;
 }
+
+export const assistantEnvironmentRecoverySchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('conversation'), conversationId: z.cuid2() }),
+  z.object({
+    kind: z.literal('worker_workspace'),
+    driveId: z.cuid2().nullable(),
+    agentPageId: z.cuid2().nullable(),
+    name: z.string().min(1).max(128),
+  }),
+]);
+
+export type AssistantEnvironmentRecovery = z.infer<typeof assistantEnvironmentRecoverySchema>;
+
+export interface AssistantDefaultRecoveryMetadata {
+  reason: typeof ASSISTANT_DEFAULT_UNAVAILABLE;
+  recovery: AssistantEnvironmentRecovery;
+}

@@ -32,6 +32,8 @@ import { defaultSandboxBillingDeps } from '@pagespace/lib/services/sandbox/sandb
 import { COOKIE_CONFIG } from '@/lib/auth/cookie-config';
 import { GET as readEnvironments, PUT as saveEnvironment, DELETE as revokeMachine } from '@/app/api/user/assistant-environments/route';
 import { POST as openWorkspace } from '@/app/api/agent-workspaces/route';
+import { buildGitSandboxTools } from '@/lib/ai/tools/sandbox-git-tools-runtime';
+import { copyContentTools } from '@/lib/ai/tools/copy-content-tools-runtime';
 import { createSandboxTools } from '@/lib/ai/tools/sandbox-tools';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
 import { resolveOrCreateConversation } from '@/lib/repositories/resolve-or-create-conversation';
@@ -258,6 +260,40 @@ describe('auto-created sessions bind to an env (single-sandbox model)', { timeou
       .toMatchObject({ ok: true, target: { id: home.envId, kind: 'environment' } });
     expect(await findSessionForConversation(unboundThread)).toBeNull();
 
+    const options = { toolCallId: 'first-use', messages: [], experimental_context: { ...context, conversationId: unboundThread } };
+    const dispatch = vi.fn();
+    const workers = createSessionTools({ ...buildSessionToolsDeps(), dispatch });
+    const callerRecovery = { kind: 'conversation', conversationId: unboundThread };
+    const blocked = { success: false, reason: 'assistant_default_unavailable', recovery: callerRecovery };
+    const copy = { from: { kind: 'file', path: 'report.md' }, to: { kind: 'file', path: 'copy.md' } };
+    expect(await buildGitSandboxTools().git_status.execute?.({}, options)).toMatchObject(blocked);
+    expect(await copyContentTools.copy_content.execute?.(copy, options)).toMatchObject(blocked);
+    expect(await workers.spawn_session.execute?.({ name: 'Worker', prompt: 'Check the report' }, options)).toMatchObject(blocked);
+    const freshRecovery = {
+      kind: 'worker_workspace',
+      driveId: surface === 'classic' ? null : home.homeDriveId,
+      agentPageId: surface === 'classic' ? null : imago.pageId,
+      name: 'Report workspace',
+    };
+    expect(await workers.spawn_session.execute?.({
+      name: 'Worker', prompt: 'Check the report', workspace: 'new', workspaceName: 'Report workspace',
+    }, options)).toMatchObject({ success: false, reason: 'assistant_default_unavailable', recovery: freshRecovery });
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(localBridge.sendGrant).not.toHaveBeenCalled();
+    expect(await findSessionForConversation(unboundThread)).toBeNull();
+
+    const freshHome = await openWorkspace(request(workspacePath, 'POST', {
+      driveId: freshRecovery.driveId, agentPageId: freshRecovery.agentPageId, name: freshRecovery.name, useHomeForSession: true,
+    }));
+    const ready = await freshHome.json();
+    expect(freshHome.status, JSON.stringify(ready)).toBe(201);
+    expect(await findSessionForConversation(ready.conversationId)).toMatchObject({ envId: home.envId });
+    expect(await findSessionForConversation(unboundThread)).toBeNull();
+    expect((await openWorkspace(request(workspacePath, 'POST', {
+      firstThing: 'claim', conversationId: unboundThread, useHomeForSession: true,
+    }))).status).toBe(201);
+    expect(await findSessionForConversation(unboundThread)).toMatchObject({ envId: home.envId });
+
     const revokePath = `${environmentSettingsPath}?environmentId=${machine.id}`;
     expect((await revokeMachine(nonOwnerRequest(revokePath, 'DELETE'))).status).toBe(404);
     expect((await revokeMachine(request(revokePath, 'DELETE'))).status).toBe(200);
@@ -268,7 +304,7 @@ describe('auto-created sessions bind to an env (single-sandbox model)', { timeou
       })]),
     });
     expect(await findSessionForConversation(conversationId)).toMatchObject({ envId: machine.id });
-    expect(await resolveCallerSessionForWorker(unboundThread, actor)).toMatchObject({ ok: false, reason: 'assistant_default_unavailable' });
+    expect(await resolveCallerSessionForWorker(await newThread(), actor)).toMatchObject({ ok: false, reason: 'assistant_default_unavailable' });
   });
 
   it.each(['classic', 'imago'] as const)('checks the live target and preserves Home for %s', async (surface) => {

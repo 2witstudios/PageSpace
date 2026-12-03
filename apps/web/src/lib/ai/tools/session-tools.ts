@@ -1,3 +1,4 @@
+import type { AssistantEnvironmentRecovery } from '@pagespace/lib/drive-envs/env-contract';
 /**
  * The SESSION + SHELL tool families — an agent's whole orchestration surface
  * inside its ONE workspace session (ids address, names label — contract.ts
@@ -689,7 +690,7 @@ export interface SessionToolsDeps {
     freshSandbox?: boolean;
   }) => Promise<
     | { ok: true; workspaceId: string }
-    | { ok: false; reason: string; detail?: string }
+    | { ok: false; reason: string; detail?: string; recovery?: AssistantEnvironmentRecovery }
   >;
   /**
    * Dispatch one turn into a worker's conversation THROUGH THE STANDARD CHAT
@@ -1527,7 +1528,7 @@ export function createSessionTools(deps: SessionToolsDeps): {
 
     spawn_session: tool({
       description:
-        'Spawn a WORKER: a new labeled conversation that starts on your prompt at once, visible live in the sidebar. By default it runs in this conversation\'s workspace (same sandbox and files; started if none exists, permission permitting). workspace: "new" makes a new workspace on your environment\'s machine (Home for the assistant; a page agent with no environment gets its own); add sandbox: "new" for an isolated fresh machine. Or pass a workspaceId from list_sessions. workspaceName labels a new workspace. Returns its sessionId, the address for send_session/read_session/kill_session (names are only labels). ' +
+        'Spawn a WORKER: a new labeled conversation that starts on your prompt at once, visible live in the sidebar. By default it runs in this conversation\'s workspace (same sandbox and files; started if none exists, permission permitting). workspace: "new" makes a new workspace on your environment\'s machine (the account default for the assistant; a page agent with no environment gets its own); add sandbox: "new" for an isolated fresh machine. Or pass a workspaceId from list_sessions. workspaceName labels a new workspace. Returns its sessionId, the address for send_session/read_session/kill_session (names are only labels). ' +
         'Pass agent to run it under another agent (an agentId from list_agents); omit it for this conversation\'s own agent. ' +
         'A spawn REFUSES rather than start a crippled worker when the agent\'s enabledTools name sandbox tools while its sandboxEnabled switch is off. ' +
         'Default is fire-and-forget: the reply lands in the worker\'s own transcript (read_session), NOT here. Pass wait: true to block for the first reply.',
@@ -1689,8 +1690,9 @@ export function createSessionTools(deps: SessionToolsDeps): {
         if (!created.ok) {
           return {
             success: false,
-            error: `Could not create the worker session: ${created.detail ?? created.reason}.`,
+            error: created.recovery ? created.detail ?? created.reason : `Could not create the worker session: ${created.detail ?? created.reason}.`,
             reason: created.reason,
+            ...(created.recovery && { recovery: created.recovery }),
           };
         }
 

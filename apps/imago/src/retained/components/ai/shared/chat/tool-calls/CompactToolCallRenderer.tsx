@@ -382,7 +382,7 @@ export const CompactToolCallRenderer: React.FC<CompactToolCallRendererProps> = m
 
   switch (dispatch.kind) {
     case 'assistant_default_unavailable':
-      return <AssistantEnvironmentRecovery conversationId={dispatch.conversationId} />;
+      return <AssistantEnvironmentRecovery recovery={dispatch.recovery} operation={dispatch.operation} />;
     case 'hidden':
       return null;
     case 'task':

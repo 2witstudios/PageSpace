@@ -843,9 +843,15 @@ export const productionResolveEnvironmentTarget: ResolveEnvironmentTarget = asyn
 export async function resolveOwnSandboxContext(
   ctx: SandboxActorContext,
   actor: AccessActor,
-): Promise<SandboxActorContext | { error: string }> {
+): ReturnType<ResolveSandboxContext> {
   const resolved = await productionResolveEnvironmentTarget({ ctx, actor, environmentId: ctx.conversationId });
-  if (!resolved.ok) return { error: resolved.error };
+  if (!resolved.ok) return {
+    error: resolved.error,
+    ...(resolved.reason && {
+      reason: resolved.reason,
+      recovery: { kind: 'conversation', conversationId: ctx.conversationId },
+    }),
+  };
   const { driveId, ownerId, tenantId, tier } = resolved.payer;
   return { ...ctx, driveId, ownerId, tenantId, tier, environment: resolved.target };
 }

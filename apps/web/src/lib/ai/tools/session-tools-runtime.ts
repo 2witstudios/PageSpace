@@ -1,4 +1,4 @@
-import { ASSISTANT_DEFAULT_UNAVAILABLE_MESSAGE } from '@pagespace/lib/drive-envs/env-contract';
+import { ASSISTANT_DEFAULT_UNAVAILABLE, ASSISTANT_DEFAULT_UNAVAILABLE_MESSAGE } from '@pagespace/lib/drive-envs/env-contract';
 /**
  * Production wiring for the session + shell tool families.
  *
@@ -861,7 +861,10 @@ async function resolveWorkerPlacement(input: {
     const resolved = await resolveCallerSessionForWorker(callerConversationId, actor);
     if (!resolved.ok) {
       if (resolved.reason === 'assistant_default_unavailable') {
-        return { ok: false, reason: 'spawn_failed', detail: ASSISTANT_DEFAULT_UNAVAILABLE_MESSAGE };
+        return {
+          ok: false, reason: ASSISTANT_DEFAULT_UNAVAILABLE, detail: ASSISTANT_DEFAULT_UNAVAILABLE_MESSAGE,
+          recovery: { kind: 'conversation', conversationId: callerConversationId },
+        };
       }
       if (resolved.reason === 'session_limit_reached') {
         return { ok: false, reason: 'session_limit_reached', detail: 'You are at your active-session limit — end an existing session first.' };
@@ -950,7 +953,10 @@ async function resolveWorkerPlacement(input: {
     });
     if (!spawned.ok) {
       if (spawned.reason === 'assistant_default_unavailable') {
-        return { ok: false, reason: 'spawn_failed', detail: ASSISTANT_DEFAULT_UNAVAILABLE_MESSAGE };
+        return {
+          ok: false, reason: ASSISTANT_DEFAULT_UNAVAILABLE, detail: ASSISTANT_DEFAULT_UNAVAILABLE_MESSAGE,
+          recovery: { kind: 'worker_workspace', agentPageId, driveId, name },
+        };
       }
       return spawned.reason === 'session_limit_reached'
         ? { ok: false, reason: 'session_limit_reached', detail: 'You are at your active-session limit — end an existing session first.' }
