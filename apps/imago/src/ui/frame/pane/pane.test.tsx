@@ -28,9 +28,9 @@ const mount = () => {
   document.body.append(container);
   const root = createRoot(container);
   roots.push(root);
-  const render = (open: boolean, right: string, children: ReactNode) =>
+  const render = (open: boolean, right: string, children: ReactNode, middle?: 'sheet' | 'plain' | 'phone') =>
     act(() => {
-      root.render(h(Pane, { slot: 'object', layout: { placement: open ? 'inline' : 'hidden', left: '0px', right, interactive: open }, children }));
+      root.render(h(Pane, { slot: 'object', layout: { placement: open ? 'inline' : 'hidden', left: '0px', right, interactive: open }, middle, children }));
     });
   const pane = (): HTMLElement => {
     const element = container.firstElementChild;
@@ -42,6 +42,25 @@ const mount = () => {
 };
 
 describe('Pane', () => {
+  test('the sheet stays mounted if an exit reverses or the same host docks', () => {
+    const { render, pane, finish } = mount();
+    const content = h('input', { defaultValue: 'draft' });
+    render(true, '0px', content, 'sheet');
+    const host = pane().querySelector('input');
+    render(false, '100%', content, 'plain');
+    const exit = [pane().querySelector('.floating-sheet') !== null, pane().classList.contains('overflow-clip')];
+    render(true, '0px', content, 'sheet');
+    const reversed = [pane().querySelector('input') === host, pane().classList.contains('overflow-visible')];
+    render(true, '300px', content, 'plain');
+    finish();
+    assert({
+      given: 'a floating pane closing, reopening during its exit, then docking',
+      should: 'clip the outgoing sheet, restore the outward shadow on reversal, and keep the live host when docking',
+      actual: [exit, reversed, pane().querySelector('input') === host, pane().querySelector('.floating-sheet') === null],
+      expected: [[true, true], [true, true], true, true],
+    });
+  });
+
   test('closing keeps the last children until the width transition ends', () => {
     const { render, pane, finish } = mount();
     render(true, '300px', h('p', null, 'tree'));

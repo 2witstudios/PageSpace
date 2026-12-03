@@ -5,6 +5,7 @@ import { renderToString } from 'react-dom/server';
 import { NO_SIZES } from '../pane-resize/pane-sizes';
 import { layoutFor } from './workspace-layout';
 import { stageFor, type HideableSection } from '../stage/stage';
+import type { ViewportTier } from '../viewport/viewport-tier';
 import { renderShell } from './shell.render';
 
 type Imago = { readonly imagoCollapsed?: boolean; readonly imagoClosed?: boolean };
@@ -14,6 +15,7 @@ const markup = (
   collapsedSections: readonly HideableSection[] = [],
   hydrated = false,
   imago: Imago = {},
+  tier: ViewportTier = 'desktop',
 ): string => {
   const stage = stageFor(pathname);
   const workspace = layoutFor(stage, {
@@ -24,13 +26,13 @@ const markup = (
     phoneDrawerOpen: false,
     phoneAsking: false,
     sizes: NO_SIZES,
-  }, { tier: 'desktop', rowWidth: null });
+  }, { tier, rowWidth: null });
   return renderToString(
     renderShell({
       stage,
       hydrated,
       workspace,
-      tier: 'desktop',
+      tier,
       rail: h('p', null, 'rail'),
       banner: h('p', null, 'banner'),
       tabBar: h('p', { 'data-tab-bar': '' }, 'tabs'),
@@ -44,6 +46,23 @@ const markup = (
 };
 
 describe('renderShell()', () => {
+  test('the three middle occupants use the same floating sheet', () => {
+    const sheet = /class="[^"]*m-sheet-gutter[^"]*overflow-hidden[^"]*rounded-floating-sheet[^"]*bg-center-sheet[^"]*floating-sheet"[^>]*><p>(\w+)<\/p>/g;
+    const floating = (html: string) => [...html.matchAll(sheet)].map((match) => match[1]);
+    assert({
+      given: 'ground chat, a section index, an open page, the empty middle, and a phone',
+      should: 'float only the current middle occupant above the well on desktop and tablet',
+      actual: [
+        floating(markup('/drive-1')),
+        floating(markup('/drive-1/files')),
+        floating(markup('/drive-1/files/page-1', [], false, {}, 'overlay')),
+        floating(markup('/drive-1', [], false, { imagoClosed: true })),
+        floating(markup('/drive-1', [], false, {}, 'phone')),
+      ],
+      expected: [['chat'], ['chat'], ['object'], ['empty'], []],
+    });
+  });
+
   test('every slot on every stage', () => {
     const html = markup('/drive-1');
     assert({

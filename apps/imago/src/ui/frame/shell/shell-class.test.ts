@@ -6,7 +6,7 @@ import postcss, { type Root } from 'postcss';
 import { describe, test } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { listPaneClass } from '../list-pane/list-pane-class';
-import { paneClass } from '../pane/pane-class';
+import { floatingSheetClass, paneClass } from '../pane/pane-class';
 import {
   columnClass,
   columnsRowClass,
@@ -146,7 +146,7 @@ describe('the rail above the panes', () => {
 
 describe('shell classes against the theme', () => {
   test('every class resolves', async () => {
-    const classes = [shellClass, stageSheetClass, columnsRowClass, paneClass(true)]
+    const classes = [shellClass, stageSheetClass, columnsRowClass, paneClass(true), paneClass(false, 'open'), floatingSheetClass]
       .flatMap((list) => list.split(' '))
       .filter((cls, index, all) => all.indexOf(cls) === index);
     const css = await compile(classes);

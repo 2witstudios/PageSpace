@@ -1,17 +1,19 @@
 import type { ReactNode } from 'react';
 import type { SlotLayout, WorkspaceSlot } from '../shell/workspace-layout';
-import { paneClass } from './pane-class';
+import { floatingSheetClass, paneClass } from './pane-class';
 
 /** The outgoing pane is painted while inert, so its controls immediately leave tab order. */
-export function renderPane({ layout, slot, raised, content }: {
+export function renderPane({ layout, slot, raised, middle, floating, content }: {
   readonly layout: SlotLayout;
   readonly slot: WorkspaceSlot;
   readonly raised: boolean;
+  readonly middle?: boolean;
+  readonly floating?: 'open' | 'closing';
   readonly content: ReactNode;
 }): ReactNode {
   return (
     <div
-      className={paneClass(raised)}
+      className={paneClass(raised, floating)}
       data-slot={slot}
       data-placement={layout.placement}
       style={{ left: layout.left, right: layout.right }}
@@ -19,7 +21,7 @@ export function renderPane({ layout, slot, raised, content }: {
       aria-hidden={layout.interactive ? undefined : true}
       tabIndex={-1}
     >
-      {content}
+      {middle ? <div className={floating === undefined ? 'contents' : floatingSheetClass}>{content}</div> : content}
     </div>
   );
 }

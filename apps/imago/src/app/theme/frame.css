@@ -171,6 +171,10 @@
 }
 
 @utility floating-sheet {
+  --background: var(--center-sheet);
+  & .retained-ui[class] {
+    --background: var(--center-sheet);
+  }
   box-shadow:
     0 0 0 1px var(--sheet-edge),
     inset 0 1px 0 var(--sheet-rim),
