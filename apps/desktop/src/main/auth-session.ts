@@ -7,6 +7,7 @@ import { loadAuthSession, type StoredAuthSession } from './auth-storage';
 import { setCachedSession, setCachedMachineId, cachedMachineId, cachedSession } from './state';
 import { resolveFallbackDeviceId } from './device-id-fallback';
 import { logger } from './logger';
+import { getAppOrigin } from './app-url';
 
 function deviceIdFilePath(): string {
   return path.join(app.getPath('userData'), 'device-id');
@@ -81,8 +82,8 @@ export function getMachineIdentifier(): string {
 }
 
 export async function getOrLoadSession(): Promise<StoredAuthSession | null> {
-  if (cachedSession === undefined) {
+  if (cachedSession === undefined || (cachedSession && cachedSession.origin !== getAppOrigin())) {
     await preloadAuthSession();
   }
-  return cachedSession ?? null;
+  return cachedSession?.origin === getAppOrigin() ? cachedSession : null;
 }

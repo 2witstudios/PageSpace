@@ -105,7 +105,7 @@ describe('IPC Handlers', () => {
 
       const result = await handler(senderFor('https://pagespace.ai/dashboard'), sessionData);
 
-      expect(saveAuthSession).toHaveBeenCalledWith(sessionData);
+      expect(saveAuthSession).toHaveBeenCalledWith(sessionData, 'https://pagespace.ai');
       expect(session.defaultSession.cookies.set).toHaveBeenCalledWith(
         expect.objectContaining({
           url: 'https://pagespace.ai',

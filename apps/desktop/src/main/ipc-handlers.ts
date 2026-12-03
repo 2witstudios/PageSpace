@@ -128,17 +128,18 @@ export function registerIPCHandlers(): void {
       console.warn('[Auth IPC] Blocked auth:store-session from untrusted sender');
       return { success: false };
     }
-    await saveAuthSession(sessionData);
+    const origin = getAppOrigin();
+    await saveAuthSession(sessionData, origin);
     // Keep the in-memory cache in sync with what was just persisted. Without
     // this, getOrLoadSession() keeps serving the STALE startup token after a
     // refresh (it only re-reads disk when the cache is empty), so every API
     // call starts failing ~when the old token expires — the desktop
     // "random logout" — until a sleep/wake or restart repopulates the cache.
-    setCachedSession(sessionData);
+    setCachedSession({ ...sessionData, origin });
 
     // Also set the session cookie on the BrowserWindow's session
     // so subsequent page loads/fetches include the cookie
-    await setSessionCookie(sessionData.sessionToken);
+    await setSessionCookie(sessionData.sessionToken, origin);
 
     return { success: true };
   });

@@ -1,6 +1,6 @@
 import { dialog, shell } from 'electron';
 import electronUpdaterPkg from 'electron-updater';
-import { setIsQuitting } from './state';
+import { prepareLocalBridgeQuit } from './local-bridge';
 import { destroyTray } from './tray';
 import { APP_IDENTITY } from '../shared/current-app-identity';
 import {
@@ -74,9 +74,9 @@ function showReadyDialog(version: string): void {
       defaultId: 1,
       cancelId: 1,
     })
-    .then((result) => {
+    .then(async (result) => {
       if (result.response === 0) {
-        setIsQuitting(true);
+        await prepareLocalBridgeQuit();
         destroyTray();
         autoUpdater.quitAndInstall(false, true);
       }

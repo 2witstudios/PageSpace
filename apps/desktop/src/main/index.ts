@@ -16,9 +16,7 @@ import { setupPowerMonitor } from './power-monitor';
 import { setupProtocolClient, handleDeepLink } from './deep-links';
 import { registerIPCHandlers, setupMCPToolsReadyCallback } from './ipc-handlers';
 import { startMCPStatusBroadcasting, stopMCPStatusBroadcasting } from './mcp-status';
-import { setIsQuitting } from './state';
-import { withLocalBridgesStopped } from './local-bridge';
-import { stopNativeBridgeTools } from './local-bridge-native';
+import { localBridgeQuitReady, prepareLocalBridgeQuit } from './local-bridge';
 import { APP_IDENTITY } from '../shared/current-app-identity';
 
 setupProtocolClient();
@@ -26,6 +24,13 @@ setupProtocolClient();
 registerIPCHandlers();
 
 const gotTheLock = app.requestSingleInstanceLock();
+let readyForDeepLinks = false;
+let queuedDeepLink = process.platform === 'darwin' ? undefined : process.argv.find((arg) => arg.startsWith(APP_IDENTITY.deepLinkPrefix));
+
+function dispatchDeepLink(url: string) {
+  if (readyForDeepLinks) void handleDeepLink(url);
+  else queuedDeepLink = url;
+}
 
 if (!gotTheLock) {
   app.quit();
@@ -34,12 +39,9 @@ if (!gotTheLock) {
     if (mainWindow) {
       if (mainWindow.isMinimized()) mainWindow.restore();
       mainWindow.focus();
-
-      const url = commandLine.find((arg: string) => arg.startsWith(APP_IDENTITY.deepLinkPrefix));
-      if (url) {
-        handleDeepLink(url);
-      }
     }
+    const url = commandLine.find((arg: string) => arg.startsWith(APP_IDENTITY.deepLinkPrefix));
+    if (url) dispatchDeepLink(url);
   });
 }
 
@@ -64,6 +66,11 @@ app.whenReady().then(async () => {
   createWindow();
   createMenu();
   createTray();
+  readyForDeepLinks = true;
+  if (queuedDeepLink) {
+    dispatchDeepLink(queuedDeepLink);
+    queuedDeepLink = undefined;
+  }
 
   setupPowerMonitor();
 
@@ -83,16 +90,13 @@ app.on('window-all-closed', () => {
   }
 });
 
-let localBridgesStopped = false;
 let quitting = false;
 app.on('before-quit', async (event) => {
-  if (!localBridgesStopped) {
+  if (!localBridgeQuitReady) {
     event.preventDefault();
     if (!quitting) {
       quitting = true;
-      setIsQuitting(true);
-      await Promise.all([withLocalBridgesStopped(() => undefined), stopNativeBridgeTools()]);
-      localBridgesStopped = true;
+      await prepareLocalBridgeQuit();
       app.quit();
     }
     return;
@@ -115,5 +119,5 @@ app.on('before-quit', async (event) => {
 
 app.on('open-url', (event: Event, url: string) => {
   event.preventDefault();
-  handleDeepLink(url);
+  dispatchDeepLink(url);
 });

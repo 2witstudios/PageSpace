@@ -8,9 +8,11 @@ import { z } from 'zod';
 import { desktopPairingDetails, desktopPairingId, desktopPairingProof, desktopPermissions, desktopPolicyOps } from '@pagespace/lib/env-bridge/desktop-pairing';
 import { APP_IDENTITY } from '../shared/current-app-identity';
 import { getAppOrigin } from './app-url';
-import { bridgeConsent, bridgeKeychain } from './local-bridge-native';
+import { getOrLoadSession } from './auth-session';
+import { bridgeConsent, bridgeKeychain, stopNativeBridgeTools } from './local-bridge-native';
+import { logger } from './logger';
 import { SESSION_COOKIE_NAME } from './session-cookie';
-import { isQuitting, mainWindow } from './state';
+import { isQuitting, mainWindow, setIsQuitting } from './state';
 
 const ENROLLMENT_DIR = 'local-environments';
 const envIdSchema = z.string().regex(/^[a-z0-9]{24}$/);
@@ -37,6 +39,8 @@ let generation = 0;
 let suspensions = 0;
 let pairingInProgress = false;
 let updateMenu = () => {};
+let quitShutdown: Promise<void> | undefined;
+export let localBridgeQuitReady = false;
 
 class PairingError extends Error {
   constructor(message: string, readonly status: number) { super(message); }
@@ -72,7 +76,10 @@ async function callPairing(origin: string, body: Record<string, unknown>) {
   // The window's host-only cookie ties this credential to the deployment that signed in.
   const cookies = await session.defaultSession.cookies.get({ url: endpoint.href, name: SESSION_COOKIE_NAME });
   const credential = cookies.find((cookie) => cookie.hostOnly && cookie.httpOnly);
-  if (!credential?.value) throw new PairingError('Sign in to PageSpace Desktop with the account that started pairing.', 401);
+  const auth = await getOrLoadSession();
+  if (!credential?.value || credential.value !== auth?.sessionToken) {
+    throw new PairingError('Sign in to PageSpace Desktop with the account that started pairing.', 401);
+  }
   if (getAppOrigin() !== origin) throw new PairingError('Open Desktop on the PageSpace deployment that issued this request.', 403);
   const response = await fetch(endpoint, {
     method: 'POST',
@@ -164,6 +171,18 @@ export async function withLocalBridgesStopped<T>(action: () => T | Promise<T>): 
     suspensions -= 1;
     updateMenu();
   }
+}
+
+export function prepareLocalBridgeQuit(): Promise<void> {
+  if (quitShutdown) return quitShutdown;
+  setIsQuitting(true);
+  quitShutdown = Promise.allSettled([withLocalBridgesStopped(() => undefined), stopNativeBridgeTools()]).then((results) => {
+    for (const result of results) {
+      if (result.status === 'rejected') logger.error('Could not shut down a local bridge process', {});
+    }
+    localBridgeQuitReady = true;
+  });
+  return quitShutdown;
 }
 
 async function resumeBridge(envId: string) {
@@ -328,7 +347,13 @@ export async function pairLocalBridge(requestId: unknown) {
 
 export async function initializeLocalBridges(onChange: () => void) {
   if (!supportsLocalBridge()) return;
-  updateMenu = onChange;
+  updateMenu = () => {
+    try {
+      onChange();
+    } catch {
+      logger.warn('Could not refresh the local bridge menu', {});
+    }
+  };
   const dir = dirname(journalPath('unused'));
   for (const name of await readdir(dir).catch(() => [] as string[])) {
     if (!envIdSchema.safeParse(name).success) continue;

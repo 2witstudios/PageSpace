@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 const deps = vi.hoisted(() => ({
   basePath: '', keychain: vi.fn(), consent: vi.fn(), fork: vi.fn(), message: vi.fn(), fetch: vi.fn(),
-  getCookies: vi.fn(),
+  getCookies: vi.fn(), getSession: vi.fn(), stopNative: vi.fn(async () => undefined),
 }));
 
 vi.mock('electron', () => ({
@@ -14,9 +14,10 @@ vi.mock('electron', () => ({
   dialog: { showOpenDialog: async () => ({ canceled: false, filePaths: [deps.basePath] }), showMessageBox: deps.message },
   session: { defaultSession: { cookies: { get: deps.getCookies } } },
 }));
-vi.mock('./../local-bridge-native', () => ({ bridgeConsent: deps.consent, bridgeKeychain: deps.keychain }));
+vi.mock('./../local-bridge-native', () => ({ bridgeConsent: deps.consent, bridgeKeychain: deps.keychain, stopNativeBridgeTools: deps.stopNative }));
+vi.mock('./../auth-session', () => ({ getOrLoadSession: deps.getSession }));
 vi.mock('./../app-url', () => ({ getAppOrigin: () => 'https://pagespace.test' }));
-vi.mock('./../state', () => ({ isQuitting: false, mainWindow: null }));
+vi.mock('./../state', () => ({ isQuitting: false, mainWindow: null, setIsQuitting: vi.fn() }));
 vi.mock('node:child_process', () => ({ fork: deps.fork }));
 
 const envId = 'x'.repeat(24);
@@ -43,6 +44,7 @@ beforeEach(async () => {
   deps.consent.mockResolvedValue(JSON.stringify({ write: false, execute: false, terminal: false }));
   deps.message.mockResolvedValue({ response: 0 });
   deps.getCookies.mockResolvedValue([{ value: 'host-session', hostOnly: true, httpOnly: true }]);
+  deps.getSession.mockResolvedValue({ origin: 'https://pagespace.test', sessionToken: 'host-session' });
 });
 
 afterEach(async () => {
@@ -84,6 +86,12 @@ describe('Desktop bridge enrollment', () => {
     expect(deps.fetch).not.toHaveBeenCalled();
   });
 
+  test('rejects a host cookie without a matching Desktop session', async () => {
+    deps.getSession.mockResolvedValue(null);
+    expect(await (await loadBridge()).pairLocalBridge(requestId)).toBe(false);
+    expect(deps.fetch).not.toHaveBeenCalled();
+  });
+
   test('does not finalize or launch if Keychain refuses to store the device key', async () => {
     deps.fetch.mockResolvedValue(Response.json(pairing));
     deps.keychain.mockRejectedValue(new Error('keychain locked'));
@@ -100,7 +108,7 @@ describe('Desktop bridge enrollment', () => {
     expect(deps.fork).not.toHaveBeenCalled();
   });
 
-  test('recovers a committed enrollment after a lost response and stops the same worker on sign-out', async () => {
+  test('recovers a committed enrollment and stops its worker on restart even if tray refresh fails', async () => {
     let secret: string | undefined;
     deps.keychain.mockImplementation(async (action: string, _key: string, value: string) => {
       if (action === 'write') secret = value;
@@ -130,8 +138,11 @@ describe('Desktop bridge enrollment', () => {
     );
     child.emit('message', 'connected');
     expect(bridge.localBridgeMenuItems()[0].label).toBe('Project · Connected');
-    await bridge.withLocalBridgesStopped(() => undefined);
+    await bridge.initializeLocalBridges(() => { throw new Error('Tray is destroyed'); });
+    await bridge.prepareLocalBridgeQuit();
     expect(child.kill).toHaveBeenCalledWith('SIGTERM');
+    expect(deps.stopNative).toHaveBeenCalledTimes(1);
+    expect(bridge.localBridgeQuitReady).toBe(true);
     expect(bridge.localBridgeMenuItems()[0].label).toBe('Project · Disconnected');
   });
 });

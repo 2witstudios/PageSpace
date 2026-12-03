@@ -46,10 +46,11 @@ export function buildSessionCookie(
  * the same credential the API calls do. Never throws: the Bearer path still
  * works without the cookie, so a failure here must not fail a sign-in.
  */
-export async function setSessionCookie(sessionToken: string): Promise<void> {
+export async function setSessionCookie(sessionToken: string, origin = getAppOrigin()): Promise<void> {
+  if (origin !== getAppOrigin()) return;
   try {
     await session.defaultSession.cookies.set(
-      buildSessionCookie(getAppOrigin(), sessionToken, Date.now()),
+      buildSessionCookie(origin, sessionToken, Date.now()),
     );
   } catch (error) {
     logger.warn('[Auth] Failed to set session cookie', { error });
@@ -64,7 +65,7 @@ export async function setSessionCookie(sessionToken: string): Promise<void> {
  */
 export async function restoreSessionCookie(): Promise<void> {
   const session = await getOrLoadSession();
-  if (session?.sessionToken) {
-    await setSessionCookie(session.sessionToken);
+  if (session?.origin) {
+    await setSessionCookie(session.sessionToken, session.origin);
   }
 }

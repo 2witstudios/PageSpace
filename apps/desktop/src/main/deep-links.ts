@@ -133,11 +133,12 @@ async function handleAuthExchange(url: string): Promise<boolean> {
       sessionToken: tokens.sessionToken,
       csrfToken: tokens.csrfToken,
       deviceToken: tokens.deviceToken,
+      origin: baseUrl,
     };
-    await saveAuthSession(sessionData);
+    await saveAuthSession(sessionData, baseUrl);
     setCachedSession(sessionData);
 
-    await setSessionCookie(tokens.sessionToken);
+    await setSessionCookie(tokens.sessionToken, baseUrl);
 
     logger.info('[Auth Exchange] OAuth exchange successful', { provider });
 

@@ -17,28 +17,31 @@ export function createTray(): void {
   const newTray = new Tray(icon.resize({ width: 16, height: 16 }));
   setTray(newTray);
 
-  const updateMenu = () => newTray.setContextMenu(Menu.buildFromTemplate([
-    {
-      label: `Show ${APP_IDENTITY.displayName}`,
-      click: () => {
-        if (mainWindow) {
-          mainWindow.show();
-          mainWindow.focus();
-        } else {
-          createWindow();
-        }
+  const updateMenu = () => {
+    if (newTray.isDestroyed()) return;
+    newTray.setContextMenu(Menu.buildFromTemplate([
+      {
+        label: `Show ${APP_IDENTITY.displayName}`,
+        click: () => {
+          if (mainWindow) {
+            mainWindow.show();
+            mainWindow.focus();
+          } else {
+            createWindow();
+          }
+        },
       },
-    },
-    { type: 'separator' },
-    ...localBridgeMenuItems(),
-    {
-      label: 'Quit',
-      click: () => {
-        setIsQuitting(true);
-        app.quit();
+      { type: 'separator' },
+      ...localBridgeMenuItems(),
+      {
+        label: 'Quit',
+        click: () => {
+          setIsQuitting(true);
+          app.quit();
+        },
       },
-    },
-  ]));
+    ]));
+  };
 
   newTray.setToolTip(APP_IDENTITY.displayName);
   updateMenu();

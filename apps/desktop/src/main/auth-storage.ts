@@ -3,12 +3,14 @@ import { promises as fs } from 'node:fs';
 import * as path from 'path';
 import { logger } from './logger';
 import { hasErrorCode } from './error-utils';
+import { getAppOrigin } from './app-url';
 
 export interface StoredAuthSession {
   /** Opaque session token (ps_sess_*) for authentication */
   sessionToken: string;
   csrfToken?: string | null;
   deviceToken?: string | null;
+  origin?: string;
 }
 
 let authSessionPath: string | null = null;
@@ -23,7 +25,7 @@ function ensureAuthSessionPath(): string {
   return authSessionPath;
 }
 
-export async function saveAuthSession(sessionData: StoredAuthSession): Promise<void> {
+export async function saveAuthSession(sessionData: StoredAuthSession, origin: string): Promise<void> {
   try {
     // Validate session data structure before persisting to filesystem
     if (!sessionData || typeof sessionData !== 'object') {
@@ -33,7 +35,7 @@ export async function saveAuthSession(sessionData: StoredAuthSession): Promise<v
       throw new Error('Invalid session data: sessionToken must be a non-empty string');
     }
     // Limit payload size to prevent abuse (session tokens should be < 4KB)
-    const payload = JSON.stringify(sessionData);
+    const payload = JSON.stringify({ ...sessionData, origin });
     if (payload.length > 8192) {
       throw new Error('Session data exceeds maximum allowed size');
     }
@@ -56,7 +58,7 @@ export async function saveAuthSession(sessionData: StoredAuthSession): Promise<v
   }
 }
 
-export async function loadAuthSession(): Promise<StoredAuthSession | null> {
+export async function loadAuthSession(origin = getAppOrigin()): Promise<StoredAuthSession | null> {
   try {
     const filePath = ensureAuthSessionPath();
     const raw = await fs.readFile(filePath);
@@ -99,7 +101,6 @@ export async function loadAuthSession(): Promise<StoredAuthSession | null> {
           // Encryption IS available but both decrypt and plain text failed = truly corrupted
           logger.error('[Auth] Session file is corrupted - deleting for clean re-login', {
             rawLength: raw.length,
-            firstBytes: raw.subarray(0, 20).toString('hex'),
           });
           try {
             await fs.unlink(filePath);
@@ -120,13 +121,8 @@ export async function loadAuthSession(): Promise<StoredAuthSession | null> {
       }
     }
 
-    // Session tokens are opaque - server validates them
-    // No local expiry check needed; rely on server 401 responses for refresh
-    if (session.sessionToken) {
-      logger.debug('[Auth] Session token loaded successfully');
-    }
-
-    return session;
+    // Older records have no provenance. The current deployment must issue a new session.
+    return session?.origin === origin && typeof session.sessionToken === 'string' && session.sessionToken ? session : null;
   } catch (error: unknown) {
     if (hasErrorCode(error, 'ENOENT')) {
       return null;
