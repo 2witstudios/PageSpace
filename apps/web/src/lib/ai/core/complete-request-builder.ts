@@ -126,7 +126,7 @@ export function buildCompleteRequest(
   );
 
   // Apply read-only filtering (same logic as real Global Assistant)
-  const allFilteredTools = filterToolsForReadOnly(filterToolsForPresentation(pageSpaceTools, null), isReadOnly);
+  const allFilteredTools = filterToolsForReadOnly(filterToolsForPresentation(pageSpaceTools, { grid: null }), isReadOnly);
 
   // Core tools get full schemas upfront; non-core tools are accessible via execute_tool
   const coreFilteredTools = Object.fromEntries(

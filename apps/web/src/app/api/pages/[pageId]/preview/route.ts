@@ -5,13 +5,17 @@ import { PageType } from '@pagespace/lib/client-safe';
 import { pages } from '@pagespace/db/schema/core';
 import { taskItems } from '@pagespace/db/schema/tasks';
 import { authenticateRequestWithOptions, canPrincipalViewPage, isAuthError } from '@/lib/auth';
+import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
 import { makePagePreview } from '@/lib/ai/tools/page-preview';
+import { NextResponse } from 'next/server';
 
 export async function GET(request: Request, { params }: { params: Promise<{ pageId: string }> }) {
   const auth = await authenticateRequestWithOptions(request, { allow: ['session'] });
   if (isAuthError(auth)) return auth.error;
   const { pageId } = await params;
-  if (!(await canPrincipalViewPage(auth, pageId))) return Response.json({ error: 'Page unavailable' }, { status: 404 });
+  if (!(await canPrincipalViewPage(auth, pageId))) {
+    return deniedResponse(actorFromAuth(auth), pageId, NextResponse.json({ error: 'Page unavailable' }, { status: 404 }));
+  }
 
   const [page] = await db.select({
     id: pages.id,

@@ -104,6 +104,26 @@ it('ends a sender when a fallback poll is denied, without recovering or deliveri
   expect(opened).not.toHaveBeenCalled();
 });
 
+it('delivers a polled action once when the same output is in the settled reply', async () => {
+  activeStreams.mockImplementation(() => Response.json({ streams: [{ messageId: 'reply', parts: [action] }] }));
+  const ended = vi.fn();
+  onStreamSessionEnd(ended);
+  startSend();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(opened).toHaveBeenCalledOnce();
+  expect(readReply).not.toHaveBeenCalled();
+
+  activeStreams.mockImplementation(() => Response.json({ streams: [] }));
+  readReply.mockImplementation(() => Response.json({
+    messages: [{ id: 'reply', role: 'assistant', status: 'completed', parts: [action] }],
+    rev: 2,
+  }));
+  await vi.advanceTimersByTimeAsync(STREAM_JOIN_POLL_INTERVAL_MS);
+  expect(ended).toHaveBeenCalledOnce();
+  expect(readReply).toHaveBeenCalledOnce();
+  expect(opened).toHaveBeenCalledOnce();
+});
+
 it('does not poll or recover presentation after direct join authorization is denied', async () => {
   join.mockRejectedValue(new StreamJoinError('forbidden', 403));
   const ended = vi.fn();

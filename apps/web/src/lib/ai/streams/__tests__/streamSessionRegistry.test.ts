@@ -414,6 +414,14 @@ describe('the poll fallback — the near-live view when the channel cannot serve
     expect(store().streams.get('msg-1')!.parts).toEqual([{ type: 'text', text: 'second' }]);
   });
 
+  it('leaves observer authorization handling with the poller', async () => {
+    openStreamSession(descriptor({ isOwn: false }));
+    await settle();
+    const { onDenied } = startStreamJoinPollFallback.mock.calls[0][5] as { onDenied: () => boolean };
+    expect(onDenied()).toBe(false);
+    expect(store().streams.has('msg-1')).toBe(true);
+  });
+
   it('given the row vanishes from /active-streams, ends the session and tells consumers to reload', async () => {
     // That broadcast is best-effort, so when `chat:stream_complete` never arrives this poll
     // noticing the row disappear is the ONLY remaining signal. Without an end notification the
@@ -818,6 +826,7 @@ it('reconciles a missing admitted reply through polling after reconnect', async 
   const presentation = { update: vi.fn(), recover: vi.fn().mockResolvedValue('settled') };
   openStreamSession(descriptor({ presentation }));
 
+  reconcileChannelSessions('page-1', new Set(), { conversationId: 'conv-1' });
   reconcileChannelSessions('page-1', new Set(), { conversationId: 'conv-1' });
   await settle();
   expect(startStreamJoinPollFallback).toHaveBeenCalledOnce();

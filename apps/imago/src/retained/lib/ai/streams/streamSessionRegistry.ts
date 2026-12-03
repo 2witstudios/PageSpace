@@ -343,7 +343,6 @@ const fallBackToDatabase = (
   const { messageId, channelId, conversationId } = session.descriptor;
   if (!canPoll) return false;
   if (session.pollController) return true;
-  if (session.controller.signal.aborted) return false;
 
   const pollController = new AbortController();
   session.pollController = pollController;

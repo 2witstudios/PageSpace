@@ -112,9 +112,6 @@ export function startStreamJoinPollFallback(
   // fire both, spinning up two intervals but only tracking the last handle — the other orphaned
   // past abort. Removing any prior listener before registering guarantees exactly one at a time.
   const suspendUntilAuthRefreshed = (): void => {
-    // A terminal not-found may have already ended this poll while this (overlapping) tick was in
-    // flight — never arm a resume listener after that, or `auth:refreshed` would resurrect it.
-    if (terminated) return;
     clearResumeListener();
     stopInterval();
     resumeListener = () => {
