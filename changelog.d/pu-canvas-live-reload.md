@@ -1,0 +1,1 @@
+- Open Canvas previews in Imago and classic now refresh automatically when Canvas HTML is saved or restored from history, including in fullscreen.

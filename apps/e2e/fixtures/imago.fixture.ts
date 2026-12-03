@@ -159,5 +159,10 @@ export const watchSocket = (page: Page) => {
     /** The page asked realtime to join `room` with `event` (a `42["event","room"]` packet). */
     asked: (event: string, room: string) =>
       expect.poll(() => sent.includes(`42${JSON.stringify([event, room])}`)).toBe(true),
+    /** A page event received over either Engine.IO transport. */
+    receivedPageEvent: (event: string, pageId: string, count: number) =>
+      expect.poll(() => received.filter((packet) =>
+        packet.startsWith(`42[${JSON.stringify(event)},`) && packet.includes(`"pageId":${JSON.stringify(pageId)}`)
+      ).length).toBeGreaterThanOrEqual(count),
   };
 };

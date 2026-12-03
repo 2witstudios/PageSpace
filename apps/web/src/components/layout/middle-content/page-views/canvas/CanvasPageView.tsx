@@ -7,16 +7,25 @@ import { fetchWithAuth } from '@/lib/auth/auth-fetch';
 import dynamic from 'next/dynamic';
 import { CanvasFrame } from '@/components/canvas/CanvasFrame';
 import { ErrorBoundary } from '@/components/ai/shared';
+import { useCanvasPreviewRevision } from '@pagespace/lib/canvas/use-canvas-preview-revision';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { useDocument } from '@/hooks/useDocument';
 import DocumentConflictGate from '@/components/layout/middle-content/page-views/document/DocumentConflictGate';
 import { useDocumentManagerStore } from '@/stores/useDocumentManagerStore';
 import { useEditingStore } from '@/stores/useEditingStore';
 import { useSocket } from '@/hooks/useSocket';
-import { PageEventPayload } from '@/lib/websocket';
 import { useFindStore } from '@/stores/useFindStore';
 import { usePublishStatusStore } from '@/stores/usePublishStatusStore';
 import { CanvasSettingsPanel } from './settings/CanvasSettingsPanel';
+
+function readEditor(pageId: string) {
+  const { getDocument, conflicts, savingDocuments } = useDocumentManagerStore.getState();
+  const document = getDocument(pageId);
+  return {
+    revision: document?.contentRevision,
+    canAdopt: !!document && !document.isDirty && !conflicts.has(pageId) && !savingDocuments.has(pageId),
+  };
+}
 
 interface CanvasPageViewProps {
   pageId: string;
@@ -54,11 +63,6 @@ const CanvasPageView = ({ pageId }: CanvasPageViewProps) => {
 
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
   const closePreview = useCallback(() => setIsPreviewOpen(false), []);
-  // Bumped after a force-save so CanvasFrame re-navigates to the freshly saved
-  // document. The frame renders from the server (see the preview route) rather
-  // than from in-memory editor state, which is what gives it the same CSP the
-  // published artifact gets — so it has to be told when the server's copy moved.
-  const [previewKey, setPreviewKey] = useState(0);
   const containerRef = useRef<HTMLDivElement>(null);
   const hasInitializedRef = useRef(false);
   const isDirtyRef = useRef(false);
@@ -91,6 +95,16 @@ const CanvasPageView = ({ pageId }: CanvasPageViewProps) => {
     isResolvingConflict,
   } = useDocument(pageId);
 
+  const previewKey = useCanvasPreviewRevision({
+    pageId,
+    previewOpen: activeTab === 'view' || isPreviewOpen,
+    editorRevision: documentState?.contentRevision,
+    readEditor,
+    adoptContent: updateContentFromServer,
+    fetchSnapshot: fetchWithAuth,
+    socket,
+  });
+
   const content = documentState?.content ?? '';
 
   // Find in page (view tab only; code tab uses Monaco's built-in find)
@@ -122,22 +136,10 @@ const CanvasPageView = ({ pageId }: CanvasPageViewProps) => {
     forceSaveRef.current = forceSave;
   }, [forceSave]);
 
-  // Entering the View tab flushes any pending edit, then bumps previewKey so the
-  // frame loads what was just written. The Code and View tabs are mutually
-  // exclusive, so there is no moment where the author is typing and watching at
-  // once — which is what makes server-rendering the preview free of any
-  // live-update cost.
+  // Flush a pending Code edit when switching to View. A successful save
+  // advances the committed revision through the document store.
   useEffect(() => {
-    if (activeTab !== 'view') return;
-    let cancelled = false;
-    forceSaveRef.current()
-      .catch(console.error)
-      .finally(() => {
-        if (!cancelled) setPreviewKey((key) => key + 1);
-      });
-    return () => {
-      cancelled = true;
-    };
+    if (activeTab === 'view') forceSaveRef.current().catch(console.error);
   }, [activeTab]);
 
   // Initialize document when component mounts (fetches from API if not cached)
@@ -175,44 +177,6 @@ const CanvasPageView = ({ pageId }: CanvasPageViewProps) => {
   useEffect(() => {
     isDirtyRef.current = documentState?.isDirty || false;
   }, [documentState?.isDirty]);
-
-  // Listen for real-time content updates from AI tools / other users
-  useEffect(() => {
-    if (!socket) return;
-
-    const handleContentUpdate = async (eventData: PageEventPayload) => {
-      if (eventData.socketId && eventData.socketId === socket.id) {
-        return;
-      }
-
-      if (eventData.pageId === pageId) {
-        try {
-          const response = await fetchWithAuth(`/api/pages/${pageId}`);
-          if (response.ok) {
-            const updatedPage = await response.json();
-            // Re-read dirty state from store at merge time (not from stale closure)
-            // to prevent overwriting edits that started while the fetch was in-flight
-            const currentDoc = useDocumentManagerStore.getState().getDocument(pageId);
-            if (!currentDoc?.isDirty) {
-              updateContentFromServer(
-                typeof updatedPage.content === 'string' ? updatedPage.content : '',
-                updatedPage.contentRevision,
-                updatedPage.contentMode
-              );
-            }
-          }
-        } catch (error) {
-          console.error('Failed to fetch updated canvas content:', error);
-        }
-      }
-    };
-
-    socket.on('page:content-updated', handleContentUpdate);
-
-    return () => {
-      socket.off('page:content-updated', handleContentUpdate);
-    };
-  }, [socket, pageId, updateContentFromServer]);
 
   // Handle content changes from Monaco editor
   const handleContentChange = useCallback((newContent: string | undefined) => {
