@@ -3,7 +3,7 @@ import { authenticateRequestWithOptions, isAuthError, checkMCPDriveScope, canPri
 
 const AUTH_OPTIONS = { allow: ['session', 'mcp'] as const, requireCSRF: true };
 import { broadcastPageEvent, createPageEventPayload } from '@/lib/websocket';
-import { validateAgentModelSelection } from '@/lib/ai/core/ai-providers-config';
+import { modelProviderFromFamily, validateExplicitAgentModelChoice } from '@/lib/ai/core/model-choices';
 import { pageSpaceTools } from '@/lib/ai/core/ai-tools';
 import { filterToolsForMcpScope } from '@/lib/ai/core/tool-filtering';
 import { describeAgentToolSurface, formatConfigSurfaceNotes, toolSurfaceEcho } from '@/lib/ai/core/agent-tool-surface';
@@ -123,13 +123,14 @@ export async function PUT(
       ));
     }
 
-    if (aiProvider !== undefined || aiModel !== undefined) {
-      const provider = aiProvider === undefined ? agent.aiProvider : aiProvider;
+    const requestedProvider = typeof aiProvider === 'string' ? modelProviderFromFamily(aiProvider) : aiProvider;
+    if (requestedProvider !== undefined || aiModel !== undefined) {
+      const provider = requestedProvider === undefined ? agent.aiProvider : requestedProvider;
       const model = aiModel === undefined ? agent.aiModel : aiModel;
       if ((provider != null && typeof provider !== 'string') || (model != null && typeof model !== 'string')) {
         return NextResponse.json({ error: 'Choose a valid chat model.' }, { status: 400 });
       }
-      const invalid = validateAgentModelSelection(provider, model);
+      const invalid = await validateExplicitAgentModelChoice(provider, model, userId);
       if (invalid) return NextResponse.json({ error: invalid }, { status: 400 });
     }
 
@@ -177,8 +178,8 @@ export async function PUT(
       updateData.enabledTools = persistedEnabledTools.sanitized;
       updatedFields.push('enabledTools');
     }
-    if (aiProvider !== undefined) {
-      updateData.aiProvider = aiProvider;
+    if (requestedProvider !== undefined) {
+      updateData.aiProvider = requestedProvider;
       updatedFields.push('aiProvider');
     }
     if (aiModel !== undefined) {
@@ -340,7 +341,7 @@ export async function PUT(
         systemPrompt: systemPrompt ? (systemPrompt.substring(0, 100) + (systemPrompt.length > 100 ? '...' : '')) : undefined,
         enabledToolsCount: responseEnabledTools.length,
         enabledTools: responseEnabledTools,
-        aiProvider: aiProvider || agent.aiProvider || 'default',
+        aiProvider: requestedProvider || agent.aiProvider || 'default',
         aiModel: aiModel || agent.aiModel || 'default',
         hasSystemPrompt: !!(systemPrompt || agent.systemPrompt),
         toolExposureMode: updatedAgent.toolExposureMode ?? 'upfront',

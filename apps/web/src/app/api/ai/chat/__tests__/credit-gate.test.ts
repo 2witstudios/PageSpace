@@ -17,6 +17,7 @@ vi.mock('@/lib/ai/core/model-key-source', async (importOriginal) => ({
 }));
 vi.mock('@/lib/auth', () => ({
   authenticateRequestWithOptions: vi.fn(),
+  authSessionIdOf: vi.fn(() => 'test-session-id'),
   isAuthError: vi.fn((result: any) => 'error' in result),
   isMCPAuthResult: vi.fn((r: any) => r?.tokenType === 'mcp'),
   checkMCPPageScope: vi.fn().mockResolvedValue(null),
@@ -138,7 +139,8 @@ vi.mock('@/lib/ai/core/provider-factory', () => ({
   createProviderErrorResponse: vi.fn(),
   isProviderError: vi.fn().mockReturnValue(false),
 }));
-vi.mock('@/lib/ai/core/message-utils', () => ({
+vi.mock('@/lib/ai/core/message-utils', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/lib/ai/core/message-utils')>(),
   extractMessageContent: vi.fn().mockReturnValue('test content'),
   extractToolCalls: vi.fn().mockReturnValue([]),
   extractToolResults: vi.fn().mockReturnValue([]),
@@ -172,6 +174,20 @@ vi.mock('@/lib/ai/core/imago-agent-context', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/ai/core/imago-agent-context')>()),
   loadImagoAgentContext: vi.fn().mockResolvedValue(null),
 }));
+vi.mock('@/lib/repositories/message-repository', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@/lib/repositories/message-repository')>();
+  return { ...original, messageRepository: {
+    ...original.messageRepository,
+    savePageMessage: vi.fn().mockResolvedValue({ saved: { id: 'msg_1' } }),
+  } };
+});
+vi.mock('@/lib/repositories/conversation-repository', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@/lib/repositories/conversation-repository')>();
+  return { ...original, conversationRepository: {
+    ...original.conversationRepository,
+    createConversation: vi.fn().mockResolvedValue('created'),
+  } };
+});
 vi.mock('@/lib/ai/core/page-tree-context', () => ({
   getPageTreeContext: vi.fn(),
 }));
@@ -228,6 +244,9 @@ vi.mock('@/lib/ai/core/model-capabilities', () => ({
 }));
 
 import { POST } from '../route';
+import { NextResponse } from 'next/server';
+import { loadImagoAgentContext } from '@/lib/ai/core/imago-agent-context';
+import { createAIProvider, createProviderErrorResponse, isProviderError } from '@/lib/ai/core/provider-factory';
 import { authenticateRequestWithOptions } from '@/lib/auth';
 import { canConsumeAI } from '@pagespace/lib/billing/credit-gate';
 import { streamText } from 'ai';
@@ -261,6 +280,25 @@ describe('POST /api/ai/chat - prepaid credit gate', () => {
     vi.clearAllMocks();
     vi.mocked(authenticateRequestWithOptions).mockResolvedValue(mockWebAuth(mockUserId));
     vi.mocked(canConsumeAI).mockResolvedValue({ allowed: true, reason: 'unlimited' });
+  });
+
+  it('lets the provider factory resolve Imago’s first Azure turn from the account and deployment', async () => {
+    vi.stubEnv('DEPLOYMENT_MODE', 'onprem');
+    vi.stubEnv('AZURE_OPENAI_API_KEY', 'azure-test-key');
+    vi.stubEnv('AZURE_OPENAI_ENDPOINT', 'https://azure.example.test/openai/deployments/private-chat/');
+    vi.mocked(loadImagoAgentContext).mockResolvedValueOnce({ homeDriveId: 'drive_A', excludedDriveIds: new Set() });
+    vi.mocked(isProviderError).mockReturnValueOnce(true);
+    vi.mocked(createProviderErrorResponse).mockReturnValueOnce(NextResponse.json({ reached: 'provider' }));
+    try {
+      // The legacy page composer supplied a hosted page model in this request.
+      const response = await POST(createChatRequest());
+      expect(await response.json()).toEqual({ reached: 'provider' });
+      expect(createAIProvider).toHaveBeenCalledWith(mockUserId, {
+        selectedProvider: undefined, selectedModel: undefined,
+      }, expect.objectContaining({ driveId: 'drive_A' }));
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('returns 402 out_of_credits and never starts the stream when the gate denies', async () => {

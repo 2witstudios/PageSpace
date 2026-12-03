@@ -30,7 +30,7 @@ import {
   type TextUIPart,
   type ToolSet,
 } from 'ai';
-import { DEFAULT_PROVIDER, DEFAULT_MODEL, resolveProviderModel } from '@/lib/ai/core/ai-providers-config';
+import { resolveProviderModel } from '@/lib/ai/core/ai-providers-config';
 import { readAgentDispatchDepth } from '@/lib/ai/core/agent-dispatch-depth';
 import { authorizePageConversation } from '@/lib/ai/core/authorize-page-conversation';
 import { resolveGenerationAdmission } from '@/lib/ai/core/generation-admission';
@@ -593,9 +593,12 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     if (imagoContext) {
       // Imago uses the same persisted account default as Classic. Older page
       // chat clients still send the generic page agent's model fields.
-      selectedProvider = user?.currentAiProvider ?? undefined;
-      selectedModel = user?.currentAiModel ?? undefined;
+      selectedProvider = undefined;
+      selectedModel = undefined;
     }
+    const imagoModel = imagoContext
+      ? resolveProviderModel(undefined, undefined, user?.currentAiProvider, user?.currentAiModel).model
+      : undefined;
     const foreignImago = imagoContext === null && (await findBuiltinAgentOwner(chatId)) !== null;
     turnTimer.mark('imago_context_loaded');
     const turnDriveId = turnLocation?.currentDrive?.id;
@@ -605,7 +608,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
 
     // Vision capability gate — reject images sent to non-vision models
     if (messageHasImages) {
-      const effectiveModel = selectedModel || (imagoContext ? DEFAULT_MODEL : page.aiModel);
+      const effectiveModel = selectedModel || imagoModel || page.aiModel;
       if (effectiveModel && !hasVisionCapability(effectiveModel)) {
         loggers.ai.warn('AI Chat API: Images sent to non-vision model', { model: effectiveModel });
         return NextResponse.json(
@@ -799,7 +802,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     const answeredMessage = userMessage ?? regenerated;
     // A regenerate re-answers stored images on the model the Retry names — gate it as the send was.
     if (regenerated) {
-      const visionRefusal = visionRefusalFor(regenerated, selectedModel || (imagoContext ? DEFAULT_MODEL : page.aiModel));
+      const visionRefusal = visionRefusalFor(regenerated, selectedModel || imagoModel || page.aiModel);
       if (visionRefusal) return visionRefusal;
     }
 
@@ -846,7 +849,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     // and never debit at settle (see isMeteringExempt in trackAIUsage). Key the skip
     // on the RESOLVED provider (what actually runs): `glm` + an invalid model resolves
     // to the metered default, which must still be gated.
-    const { provider: gateProvider } = resolveProviderModel(
+    const { provider: gateProvider, model: gateModel } = resolveProviderModel(
       selectedProvider, selectedModel, user?.currentAiProvider, user?.currentAiModel);
     // Net spendable after all holds (including this request's) — already computed by
     // the gate so no extra DB read is needed. Each stream guards against its own slice,
@@ -1243,8 +1246,8 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     }
 
     // Get user's current AI provider settings (user was loaded above for the gate)
-    const currentProvider = selectedProvider || user?.currentAiProvider || DEFAULT_PROVIDER;
-    const currentModel = selectedModel || user?.currentAiModel || DEFAULT_MODEL;
+    const currentProvider = selectedProvider || gateProvider;
+    const currentModel = selectedModel || gateModel;
 
     // Kick off the display-name read early so it overlaps with downstream setup (rate-limit
     // checks, tool resolution, conversation load) and never blocks the lifecycle handoff. The

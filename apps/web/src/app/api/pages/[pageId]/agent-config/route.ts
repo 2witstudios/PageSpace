@@ -6,8 +6,7 @@ import { pages, drives } from '@pagespace/db/schema/core';
 import { resolveEnvInDrive } from '@/lib/drive-envs/drive-envs-runtime';
 import { pageSpaceTools } from '@/lib/ai/core/ai-tools';
 import { filterToolsForMcpScope } from '@/lib/ai/core/tool-filtering';
-import { canChooseModelProvider, isDiscoverableModel, modelProviderFromFamily } from '@/lib/ai/core/model-choices';
-import { validateAgentModelSelection } from '@/lib/ai/core/ai-providers-config';
+import { modelProviderFromFamily, validateExplicitAgentModelChoice } from '@/lib/ai/core/model-choices';
 import { loggers } from '@pagespace/lib/logging/logger-config'
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { getActorInfo } from '@pagespace/lib/monitoring/activity-logger';
@@ -187,13 +186,8 @@ export async function PATCH(
     if (requestedProvider !== undefined || aiModel !== undefined) {
       const nextProvider = requestedProvider ?? page.aiProvider;
       const nextModel = aiModel === undefined ? page.aiModel : aiModel.trim();
-      const reason = validateAgentModelSelection(nextProvider, nextModel);
+      const reason = await validateExplicitAgentModelChoice(nextProvider, nextModel, userId);
       if (reason) return NextResponse.json({ error: reason }, { status: 400 });
-      if (nextProvider && nextModel && (
-        !canChooseModelProvider(nextProvider) || !(await isDiscoverableModel(nextProvider, nextModel, userId))
-      )) {
-        return NextResponse.json({ error: 'Choose an available chat model.' }, { status: 400 });
-      }
     }
 
     // Update page configuration

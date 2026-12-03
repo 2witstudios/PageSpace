@@ -337,8 +337,8 @@ const catalogProviderSchema = z.object({
 
 const listModelsOutputSchema = z.object({
   providers: z.array(catalogProviderSchema),
-  defaultProvider: z.string().nullable(),
-  defaultModel: z.string().nullable(),
+  defaultProvider: z.string(),
+  defaultModel: z.string(),
 });
 
 export const listModels = defineOperation({

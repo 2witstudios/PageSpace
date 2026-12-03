@@ -9,8 +9,9 @@ export async function GET(): Promise<Response> {
   return Response.json(
     {
       providers,
-      defaultProvider: providers.length > 0 ? DEFAULT_PROVIDER : null,
-      defaultModel: providers.length > 0 ? DEFAULT_MODEL : null,
+      // Existing SDKs require strings. An empty pair means no public hosted default.
+      defaultProvider: providers.length > 0 ? DEFAULT_PROVIDER : '',
+      defaultModel: providers.length > 0 ? DEFAULT_MODEL : '',
     },
     { headers: { 'Cache-Control': 'public, max-age=300, s-maxage=300' } },
   );

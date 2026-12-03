@@ -11,6 +11,7 @@
 
 import { NextResponse } from 'next/server';
 import { LanguageModel } from 'ai';
+import { azureDeploymentFromEndpoint } from './azure-openai-config';
 import { createOpenRouter } from '@openrouter/ai-sdk-provider';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import { createOllama } from 'ollama-ai-provider-v2';
@@ -290,7 +291,17 @@ export async function createAIProvider(
         return { error: `Azure OpenAI endpoint URL blocked: ${ok.error}`, status: 500 };
       }
 
-      const azureProvider = createOpenAICompatible({
+      const deployment = azureDeploymentFromEndpoint(managed.baseUrl);
+      if (deployment && currentModel !== deployment.model) {
+        return { error: 'This chat model is unavailable.', status: 400 };
+      }
+
+      const azureProvider = createOpenAICompatible(deployment ? {
+        name: 'azure_openai',
+        baseURL: deployment.baseURL,
+        headers: { 'api-key': managed.apiKey },
+        queryParams: { 'api-version': deployment.apiVersion },
+      } : {
         name: 'azure_openai',
         apiKey: managed.apiKey,
         baseURL: managed.baseUrl,

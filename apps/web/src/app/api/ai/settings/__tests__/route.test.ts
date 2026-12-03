@@ -194,6 +194,34 @@ describe('AI settings route', () => {
       expect(body).not.toHaveProperty('providers');
     });
 
+    it('offers a configured Azure deployment to a fresh on-prem account and accepts that choice', async () => {
+      vi.mocked(isOnPrem).mockReturnValue(true);
+      process.env.AZURE_OPENAI_API_KEY = 'azure-test-key';
+      process.env.AZURE_OPENAI_ENDPOINT = 'https://azure.example.test/openai/deployments/private-chat/';
+      vi.mocked(aiSettingsRepository.getUserSettings).mockResolvedValue({
+        id: mockUserId,
+        currentAiProvider: 'zai',
+        currentAiModel: 'z-ai/glm-5.3-flash',
+        subscriptionTier: 'free',
+        imageGenerationModel: null,
+      });
+      const settings = await (await GET(makeRequest('GET'))).json();
+      expect(settings.chatModels).toEqual([
+        { provider: 'configured', id: 'private-chat', displayName: 'Configured model', requiresPaidPlan: false },
+      ]);
+      expect(settings).toMatchObject({ currentModel: 'private-chat', isAnyProviderConfigured: true });
+      expect(JSON.stringify(settings)).not.toContain('azure.example.test');
+      expect(aiSettingsRepository.updateProviderSettings).not.toHaveBeenCalled();
+
+      const [{ provider, id }] = settings.chatModels;
+      expect((await PATCH(makeRequest('PATCH', { provider, model: 'another-deployment' }))).status).toBe(400);
+      expect(aiSettingsRepository.updateProviderSettings).not.toHaveBeenCalled();
+      expect((await PATCH(makeRequest('PATCH', { provider, model: id }))).status).toBe(200);
+      expect(aiSettingsRepository.updateProviderSettings).toHaveBeenCalledWith(mockUserId, {
+        provider: 'azure_openai', model: 'private-chat',
+      });
+    });
+
     it('returns the selection and refuses a retired personal Business tier', async () => {
       vi.mocked(aiSettingsRepository.getUserSettings).mockResolvedValue({
         id: mockUserId,

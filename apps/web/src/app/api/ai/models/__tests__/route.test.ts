@@ -44,7 +44,7 @@ describe('GET /api/ai/models', () => {
 
   it('publishes no hosted default or deployment details on-prem', async () => {
     vi.stubEnv('DEPLOYMENT_MODE', 'onprem');
-    expect(await (await GET()).json()).toEqual({ providers: [], defaultProvider: null, defaultModel: null });
+    expect(await (await GET()).json()).toEqual({ providers: [], defaultProvider: '', defaultModel: '' });
   });
 
   it('sets a public Cache-Control header', async () => {

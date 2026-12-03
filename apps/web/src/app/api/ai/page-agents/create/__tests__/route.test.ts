@@ -5,12 +5,16 @@
  * Database operations are mocked at the repository seam, not at the ORM level.
  */
 
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { discoverOllamaModels } from '@/lib/ai/core/ollama-models';
 import { NextResponse } from 'next/server';
 import { POST } from '../route';
 import type { SessionAuthResult, AuthError } from '@/lib/auth';
 
 // Mock the repository seam (boundary)
+vi.mock('@/lib/ai/core/ollama-models', () => ({ discoverOllamaModels: vi.fn() }));
+afterEach(() => vi.unstubAllEnvs());
+
 vi.mock('@/lib/repositories/page-agent-repository', () => ({
   pageAgentRepository: {
     getDriveById: vi.fn(),
@@ -495,6 +499,19 @@ describe('POST /api/ai/page-agents/create', () => {
       // Verify permission check was called with correct userId and pageId
       expect(canUserEditPage).toHaveBeenCalledWith(expect.objectContaining({ userId: mockUserId }), 'parent_123');
     });
+  });
+
+  it.each([['installed', 200], ['removed', 400]] as const)('validates a local selection against successful discovery (%s)', async (id, expected) => {
+    vi.stubEnv('DEPLOYMENT_MODE', 'onprem');
+    vi.stubEnv('OLLAMA_BASE_URL', 'https://ollama.example.test');
+    vi.mocked(discoverOllamaModels).mockResolvedValueOnce(NextResponse.json({
+      success: true, models: { installed: 'Installed Model' }, modelCount: 1,
+    }));
+
+    const response = await POST(createRequest({ driveId: mockDriveId, title: 'Test Agent', systemPrompt: 'You are helpful.', aiProvider: 'local', aiModel: id }));
+    expect(response.status).toBe(expected);
+    if (expected === 400) expect(mockTransaction).not.toHaveBeenCalled();
+    else expect(mockInsertValues).toHaveBeenCalledWith(expect.objectContaining({ aiProvider: 'ollama', aiModel: id }));
   });
 
   describe('successful creation', () => {

@@ -11,7 +11,8 @@ import {
   formatConfigSurfaceNotes,
   toolSurfaceEcho,
 } from '@/lib/ai/core/agent-tool-surface';
-import { DEFAULT_PROVIDER, DEFAULT_MODEL, validateAgentModelSelection } from '@/lib/ai/core/ai-providers-config';
+import { DEFAULT_PROVIDER, DEFAULT_MODEL } from '@/lib/ai/core/ai-providers-config';
+import { modelProviderFromFamily, validateExplicitAgentModelChoice } from '@/lib/ai/core/model-choices';
 import { agentModelSaveRefusal } from '@/lib/ai/core/org-model-policy';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
@@ -146,25 +147,17 @@ export async function POST(request: Request) {
       );
     }
 
-    // Resolve the agent's (provider, model) as one atomic pair — never mix a caller
-    // provider with the default model. A partial body (only one field) falls back to
-    // the product default pair rather than synthesizing an impossible combination.
-    let agentProvider: string;
-    let agentModel: string;
-    if (aiProvider && aiModel) {
-      agentProvider = aiProvider;
-      agentModel = aiModel;
-    } else {
-      agentProvider = DEFAULT_PROVIDER;
-      agentModel = DEFAULT_MODEL;
-    }
+    // A partial body keeps the existing product default pair.
+    let agentProvider: string = DEFAULT_PROVIDER;
+    let agentModel: string = DEFAULT_MODEL;
 
-    // An explicit choice must be a supported pair and allowed in the target drive.
     if (aiProvider && aiModel) {
       if (typeof aiProvider !== 'string' || typeof aiModel !== 'string') {
         return NextResponse.json({ error: 'Choose a valid chat model.' }, { status: 400 });
       }
-      const invalid = validateAgentModelSelection(agentProvider, agentModel);
+      agentProvider = modelProviderFromFamily(aiProvider);
+      agentModel = aiModel;
+      const invalid = await validateExplicitAgentModelChoice(agentProvider, agentModel, userId);
       if (invalid) return NextResponse.json({ error: invalid }, { status: 400 });
       const decision = await agentModelSaveRefusal(drive.id, { provider: agentProvider, modelId: agentModel });
       if (!decision.ok) {

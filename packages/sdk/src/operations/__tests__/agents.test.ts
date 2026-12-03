@@ -359,6 +359,11 @@ describe('agents.listModels — response contract (route truth: ai/models/route.
     expect(result).toEqual(fixture);
     expect(result).not.toHaveProperty('models');
   });
+
+  it('parses an on-prem response with no public hosted models using the existing string fields', () => {
+    const onPremCatalog = { providers: [], defaultProvider: '', defaultModel: '' };
+    expect(parseResponse(listModels, 200, new Headers(), JSON.stringify(onPremCatalog))).toEqual(onPremCatalog);
+  });
 });
 
 describe('filterModelCatalog — pure client-side D3 replacement', () => {
