@@ -243,6 +243,9 @@ export const DRIVE_ACCESS_GATE_ALLOWLIST: AccessGateAllowlist = {
   'apps/web/src/lib/memory/integration-service.ts': {
     updatePersonalizationPage: { ownerCompares: 1, reason: "scopes the memory write to the caller's own HOME drive (kind HOME, never an org drive)" },
   },
+  'apps/web/src/lib/agent-workspaces/agent-workspaces-runtime.ts': {
+    mayHostOwnImago: { ownerCompares: 1, reason: NOT_A_DRIVE("only the workspace owner may attach their own built-in assistant across drives; actual target access is checked separately") },
+  },
   'apps/web/src/lib/auth/session-retirement.ts': {
     retireReplacedSession: { ownerCompares: 1, reason: NOT_A_DRIVE("ownerId is an auth session's user") },
   },
