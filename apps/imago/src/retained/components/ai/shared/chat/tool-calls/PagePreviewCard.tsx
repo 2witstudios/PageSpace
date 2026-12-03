@@ -2,6 +2,8 @@ import useSWR from 'swr';
 import { getPageTypeDisplayName, PageType, pagePresentationPath, pagePresentationResult, type PagePreview } from '@pagespace/lib/client-safe';
 import { fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
 import Link from '@/retained-adapters/link';
+import { useRouteAddress } from '@/ui/frame/drives/use-section-scope';
+import { presentationTabPath } from '@/ui/frame/tabs/tabs-model';
 
 async function loadPreview<T>(path: string): Promise<T> {
   const response = await fetchWithAuth(path, { cache: 'no-store' });
@@ -18,30 +20,32 @@ export function PagePreviewCard({ output }: { output: unknown }) {
 }
 
 function AuthorizedPagePreview({ pageId, tabResult }: { pageId: string; tabResult: boolean }) {
+  const address = useRouteAddress();
   const path = `/api/pages/${encodeURIComponent(pageId)}`;
   const { data: page, error, isValidating } = useSWR<PagePreview>(`${path}/preview`, loadPreview);
 
   if (error || !page || isValidating) {
     return <p className="my-2 text-sm text-muted-foreground" role="status">{isValidating ? 'Loading page preview…' : 'Page preview unavailable.'}</p>;
   }
+  const href = presentationTabPath(pagePresentationPath({ driveId: page.driveId, pageId: page.id }), address.split('?')[1] ?? '');
   if (tabResult) {
     return (
       <div className="my-2 rounded-lg border bg-card p-3 text-sm">
-        <Link className="font-medium underline break-words" href={pagePresentationPath({ driveId: page.driveId, pageId: page.id })}>
+        <Link className="font-medium underline break-words" href={href}>
           Open {page.title}
         </Link>
       </div>
     );
   }
-  return <PreviewContent page={page} />;
+  return <PreviewContent page={page} href={href} />;
 }
 
-function PreviewContent({ page }: { page: PagePreview }) {
+function PreviewContent({ page, href }: { page: PagePreview; href: string }) {
   const { task, children } = page;
   return (
     <article className="my-2 rounded-lg border bg-card p-3 text-sm">
       <div className="text-xs text-muted-foreground">{task ? 'Task' : getPageTypeDisplayName(page.type as PageType)}</div>
-      <Link className="font-medium underline break-words" href={pagePresentationPath({ driveId: page.driveId, pageId: page.id })}>
+      <Link className="font-medium underline break-words" href={href}>
         {page.title}
       </Link>
       {task && (

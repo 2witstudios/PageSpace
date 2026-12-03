@@ -78,7 +78,7 @@ test('Classic chat shows an authorized cross-drive preview to both viewers and o
   }
 });
 
-test('Imago keeps the preview and delivers one native tab while a reply crosses the phone breakpoint', async ({ browser, baseURL, request }) => {
+test('Imago keeps an All drives tab across phone, reload and browser history', async ({ browser, baseURL, request }) => {
   await resetMock(request);
   const user = await imagoUser('Imago presentation', { currentAiProvider: DEFAULT_AI_PROVIDER, currentAiModel: DEFAULT_AI_MODEL });
   const target = await destination(user.id);
@@ -86,6 +86,8 @@ test('Imago keeps the preview and delivers one native tab while a reply crosses 
   try {
     await page.setViewportSize({ width: 1450, height: 900 });
     await signIn(page, user, imagoPath(user.homeDriveId));
+    const source = `${imagoPath(user.homeDriveId)}?scope=all`;
+    await page.goto(source);
     await hydrated(page);
     const input = page.getByLabel('Message Imago', { exact: true });
     const send = async (prompt: string) => {
@@ -110,8 +112,20 @@ test('Imago keeps the preview and delivers one native tab while a reply crosses 
     await page.reload();
     await hydrated(page);
     await expect(tab).toHaveCount(1, { timeout: TURN });
+    const destination = `${imagoPath(target.driveId, `files/${target.pageId}`)}?scope=all`;
+    await expect(tab).toHaveAttribute('href', destination);
     await tab.click();
-    await expect(page).toHaveURL(new RegExp(`/imago/${target.driveId}/files/${target.pageId}`));
+    await expect(page).toHaveURL((url) => url.pathname + url.search === destination);
+    await expect(tab).toHaveAttribute('aria-selected', 'true');
+    await page.reload();
+    await hydrated(page);
+    await expect(tab).toHaveAttribute('aria-selected', 'true');
+    await page.goBack();
+    await expect(page).toHaveURL((url) => url.pathname + url.search === source);
+    await expect(tab).toHaveCount(1);
+    await page.goForward();
+    await expect(page).toHaveURL((url) => url.pathname + url.search === destination);
+    await expect(tab).toHaveAttribute('aria-selected', 'true');
   } finally {
     await context.close();
     await resetMock(request);

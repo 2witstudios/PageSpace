@@ -1,3 +1,4 @@
+import { tabDriveKey } from '../rail/rail-items';
 import { stageFor } from '../stage/stage';
 import type { UiSlice, UiState } from '../../store/state';
 import {
@@ -107,12 +108,10 @@ export const tabsPlugin = {
     activateTab: (state: UiState, id: string): UiState => {
       const tab = state.resources.openTabs.find((entry) => entry.id === id);
       if (!tab || state.resources.activeTab === id) return state;
-      const [pathname, query] = tab.path.split('?');
-      const drive = stageFor(pathname).driveId;
-      const staysInScope = new URLSearchParams(query).get('scope') === 'all';
-      // Keep the source strip's active tab when picking a tab in another drive.
-      // The destination's next sync opens or picks this page within its own strip.
-      if (!staysInScope && drive && state.resources.tabsKey !== tabsStorageKey(drive)) {
+      const destinationKey = tabsStorageKey(tabDriveKey(stageFor(tab.path)));
+      // A scope switch keeps the source strip's active tab while the
+      // destination sync finds or opens this page within its own strip.
+      if (state.resources.tabsKey !== null && state.resources.tabsKey !== destinationKey) {
         return withTabs(state, { pendingCrossScopeTab: tab.path });
       }
       return withTabs(state, { activeTab: id, pendingCrossScopeTab: null });

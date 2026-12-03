@@ -1,4 +1,4 @@
-import { addressWithSearch, scopeDriveOf, withAllDrives } from '../drives/section-scope';
+import { addressWithSearch, ALL_DRIVES_SCOPE, scopeDriveOf, SCOPE_PARAM, withAllDrives } from '../drives/section-scope';
 import { isConsole, stageFor, type Stage } from '../stage/stage';
 
 /**
@@ -206,7 +206,7 @@ export const parseTabs = (stored: string | null): TabStrip => {
 /** What the tab bar stores per drive. */
 /** Keep the canonical page drive in the path and carry an explicit All drives browsing scope. */
 export const presentationTabPath = (path: string, currentSearch: string): string =>
-  new URLSearchParams(currentSearch).get('scope') === 'all' ? `${path}?scope=all` : path;
+  withAllDrives(path, new URLSearchParams(currentSearch).get(SCOPE_PARAM) === ALL_DRIVES_SCOPE);
 
 export const serializeTabs = (strip: TabStrip): string => JSON.stringify({ tabs: strip.tabs, active: strip.active });
 
