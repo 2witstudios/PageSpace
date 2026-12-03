@@ -675,7 +675,6 @@ export default function AgentPageView({ page }: AgentPageViewProps) {
             {activeTab === 'chat' ? (
               agent ? (
                 <SessionChat
-                  sessionId={null}
                   agent={agent}
                   conversationId={current.conversationId}
                   context="page"
