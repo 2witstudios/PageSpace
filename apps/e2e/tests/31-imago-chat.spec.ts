@@ -1,12 +1,13 @@
 import { DEFAULT_AI_PROVIDER, DEFAULT_AI_MODEL } from '@pagespace/lib/ai/model-defaults';
 import { test, expect, type BrowserContext, type Page } from '@playwright/test';
 import {
+  addressIs,
   deleteUsers,
   freshBrowser,
   hydrated,
+  imagoAllDrivesPath,
   imagoPath,
   imagoUser,
-  pathnameIs,
   signIn,
   type ImagoUser,
 } from '../fixtures/imago.fixture';
@@ -210,22 +211,24 @@ test('a typed draft survives chat → files → chat, with the caret back in the
   browser,
   baseURL,
 }) => {
-  const home = imagoPath(user.homeDriveId);
-  const files = imagoPath(user.homeDriveId, 'files');
-  const page = await signedIn(browser, baseURL, home);
+  const chatPath = imagoAllDrivesPath(user.homeDriveId);
+  const files = imagoAllDrivesPath(user.homeDriveId, 'files');
+  const page = await signedIn(browser, baseURL, imagoPath(user.homeDriveId));
+  await page.goto('/imago');
+  await page.waitForURL(addressIs(chatPath));
   await ready(page);
   await tagDocument(page);
 
   await composer(page).fill('Half a thought about the roadmap');
 
   await railLink(page, 'Pages').click();
-  await page.waitForURL(pathnameIs(files));
+  await page.waitForURL(addressIs(files));
   await expect(page.locator('[data-section]')).toHaveAttribute('data-section', 'files');
   // The rail link took focus with the click: nothing has put it back yet.
   await expect(composer(page)).not.toBeFocused();
 
-  await railLink(page, 'Home').click();
-  await page.waitForURL(pathnameIs(home));
+  await railLink(page, 'Chat').click();
+  await page.waitForURL(addressIs(chatPath));
   await expect(page.locator('[data-section]')).toHaveAttribute('data-section', 'chat');
   await expect(composer(page)).toBeFocused();
   await expect(composer(page)).toHaveValue('Half a thought about the roadmap');
@@ -236,12 +239,12 @@ test('a typed draft survives chat → files → chat, with the caret back in the
 
   // Back to the chat under the ⌘K palette: the palette keeps the caret, nothing moves it behind the modal.
   await railLink(page, 'Pages').click();
-  await page.waitForURL(pathnameIs(files));
+  await page.waitForURL(addressIs(files));
   await page.keyboard.press('ControlOrMeta+k');
   const search = page.getByRole('dialog', { name: 'Search' }).getByRole('combobox');
   await expect(search).toBeFocused();
   await page.goBack();
-  await page.waitForURL(pathnameIs(home));
+  await page.waitForURL(addressIs(chatPath));
   await expect(page.locator('[data-section]')).toHaveAttribute('data-section', 'chat');
   await expect(search).toBeFocused();
   await expect(composer(page)).not.toBeFocused();

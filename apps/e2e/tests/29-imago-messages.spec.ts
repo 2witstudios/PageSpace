@@ -1,9 +1,11 @@
 import { test, expect, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import { factories } from '@pagespace/db/test/factories';
 import {
+  addressIs,
   deleteUsers,
   freshBrowser,
   hydrated,
+  imagoAllDrivesPath,
   imagoPath,
   imagoUser,
   pathnameIs,
@@ -139,6 +141,56 @@ test('a channel post from one member reaches the other live, with the unread bad
   await expect(post(reading, 'second light')).toBeVisible();
   await expect(post(reading, 'first light')).toContainText(poster.name);
   expect(await probeOf(theirs.page), 'the reader’s page reloaded').toBe('same document');
+});
+
+test('All drives keeps two drives’ channels in view through open, reload, and Back', async ({ browser, baseURL }) => {
+  const otherDrive = await factories.createDrive(poster.id, { name: 'Editorial' });
+  const otherChannel = await factories.createPage(otherDrive.id, { type: 'CHANNEL', title: 'editing', isPrivate: false });
+  const personal = await factories.createPage(poster.homeDriveId, { type: 'CHANNEL', title: 'personal', isPrivate: true });
+  const { page } = await open(browser, baseURL);
+  await signIn(page, poster, imagoPath(poster.homeDriveId));
+  await page.goto('/imago');
+  await hydrated(page);
+  await railLink(page, 'Messages').click();
+
+  const sidebar = page.locator('[data-slot="list"]');
+  const allDrives = sidebar.getByRole('button', { name: 'Showing all drives', exact: true });
+  const generalPath = imagoAllDrivesPath(driveId, `messages/${channelId}`);
+  const editingPath = imagoAllDrivesPath(otherDrive.id, `messages/${otherChannel.id}`);
+
+  await expect(allDrives).toBeVisible();
+  await listLink(page, 'general').click();
+  await page.waitForURL(addressIs(generalPath));
+  await expect(thread(page, '# general')).toBeVisible();
+  await expect(listLink(page, 'editing')).toBeVisible();
+
+  await listLink(page, 'editing').click();
+  await page.waitForURL(addressIs(editingPath));
+  await expect(thread(page, '# editing')).toBeVisible();
+  await expect(allDrives).toBeVisible();
+  await expect(listLink(page, 'general')).toBeVisible();
+
+  await page.reload();
+  await hydrated(page);
+  await expect(allDrives).toBeVisible();
+  await expect(listLink(page, 'general')).toBeVisible();
+  await page.goBack();
+  await page.waitForURL(addressIs(generalPath));
+  await expect(allDrives).toBeVisible();
+  await expect(listLink(page, 'editing')).toBeVisible();
+
+  await allDrives.click();
+  await page.getByRole('menuitemradio', { name: 'Home', exact: true }).click();
+  const homeScope = sidebar.getByRole('button', { name: 'Showing Home', exact: true });
+  await expect(homeScope).toBeVisible();
+  await expect(listLink(page, 'personal')).toHaveAttribute('href', imagoPath(poster.homeDriveId, `messages/${personal.id}`));
+  await expect(listLink(page, 'editing')).toHaveCount(0);
+
+  await homeScope.click();
+  await page.getByRole('menuitemradio', { name: 'All drives', exact: true }).click();
+  await expect(allDrives).toBeVisible();
+  await expect(listLink(page, 'general')).toBeVisible();
+  await expect(listLink(page, 'editing')).toBeVisible();
 });
 
 test('a DM round-trips a message both ways', async ({ browser, baseURL }) => {
