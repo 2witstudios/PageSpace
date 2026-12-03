@@ -375,12 +375,12 @@ test.describe('signed in', () => {
     const filePath = imagoPath(homeDriveId, `files/${file.id}`);
     await page.goto(files);
     await hydrated(page);
-    await expect(listPane(page).getByText(file.title, { exact: true })).toBeVisible();
-    const frames = await page.evaluate(async (title) => {
+    await expect(listPane(page).locator(`a[href="${filePath}"]`)).toBeVisible();
+    const frames = await page.evaluate(async (path) => {
       const list = document.querySelector<HTMLElement>('[data-slot="list"]')!;
       const object = document.querySelector<HTMLElement>('[data-slot="object"]')!;
       const chat = document.querySelector<HTMLElement>('[data-slot="chat"]')!;
-      const open = Array.from(list.querySelectorAll<HTMLElement>('a')).find(link => link.textContent?.includes(title));
+      const open = list.querySelector<HTMLAnchorElement>(`a[href="${path}"]`);
       if (!open) throw new Error('No page row');
       const sample = () => ({
         leftEdge: list.getBoundingClientRect().right,
@@ -400,7 +400,7 @@ test.describe('signed in', () => {
         samples.push(sample());
       } while (performance.now() < (committedAt === 0 ? deadline : committedAt + 420));
       return [initial, ...samples];
-    }, file.title);
+    }, filePath);
     await page.waitForURL(pathnameIs(filePath));
     const finalWidth = frames[frames.length - 1]?.objectWidth ?? 0;
     expect(finalWidth).toBeGreaterThan(400);
@@ -435,7 +435,8 @@ test.describe('signed in', () => {
     expect(reversal.mid).toBeGreaterThan(0);
     expect(reversal.mid).toBeLessThan(reversal.before);
     expect(reversal.resumed).toBeGreaterThanOrEqual(reversal.mid - 1);
-    expect(reversal.resumed).toBeLessThan(reversal.before);
+    // A shortened reversal can finish before the next frame is sampled.
+    expect(reversal.resumed).toBeLessThanOrEqual(reversal.before);
     await expect.poll(() => widthOf(sidebar)).toBe(reversal.before);
 
     const seam = page.getByRole('separator', { name: 'Resize Imago' });
