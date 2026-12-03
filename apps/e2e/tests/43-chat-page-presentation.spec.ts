@@ -9,7 +9,7 @@ import { DEFAULT_AI_MODEL, DEFAULT_AI_PROVIDER } from '@pagespace/lib/ai/model-d
 import { authedContext, gotoChatPage, sendChatMessage } from '../fixtures/chat.fixture';
 import { deleteUsers, freshBrowser, hydrated, imagoPath, imagoUser, signIn } from '../fixtures/imago.fixture';
 import { browserGet } from '../fixtures/browser-api.fixture';
-import { createAgentPage, createGlobalConversation, seedChatConversation, seedUser } from '../support/db';
+import { createAgentPage, seedChatConversation, seedUser } from '../support/db';
 import { mockStreams, releaseStreams, resetMock, setStreamConfig } from '../support/http';
 
 const mock = process.env.E2E_MOCK_OPENROUTER_URL ?? 'http://127.0.0.1:4998';
@@ -160,7 +160,9 @@ test('the preview API checks a second viewer’s access after a grant and after 
 });
 
 async function sendTurn(page: Page, composer: Locator, text: string): Promise<unknown> {
-  const sent = page.waitForResponse((response) => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/ai/chat');
+  const sent = page.waitForResponse((response) =>
+    response.request().method() === 'POST' && /^\/api\/ai\/(?:chat|global\/[^/]+\/messages)$/.test(new URL(response.url()).pathname),
+  );
   await composer.fill(text);
   await composer.press('Enter');
   const response = await sent;
@@ -168,16 +170,16 @@ async function sendTurn(page: Page, composer: Locator, text: string): Promise<un
   return response.request().postDataJSON();
 }
 
-async function bindConversation(page: Page, driveId: string, conversationId: string) {
-  const result = await page.evaluate(async ({ driveId, conversationId }) => {
+async function bindConversation(page: Page, driveId: string, conversationId: string, options: { envId?: null } = {}) {
+  const result = await page.evaluate(async ({ driveId, conversationId, options }) => {
     const { csrfToken } = await (await fetch('/api/auth/csrf')).json();
     const response = await fetch('/api/agent-workspaces', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken },
-      body: JSON.stringify({ firstThing: 'claim', name: 'Presentation grid', driveId, conversationId }),
+      body: JSON.stringify({ firstThing: 'claim', name: 'Presentation grid', driveId, conversationId, ...options }),
     });
     return { status: response.status, body: await response.text() };
-  }, { driveId, conversationId });
+  }, { driveId, conversationId, options });
   expect(result.status, result.body).toBe(201);
   return (JSON.parse(result.body) as { session: { workspaceId: string } }).session.workspaceId;
 }
@@ -191,7 +193,6 @@ test('Classic’s main assistant, phone sidebar and assistant grid use their own
   await resetMock(request);
   const user = await seedUser();
   const target = await destination(user.userId);
-  const conversationId = await createGlobalConversation(user.userId);
   const context = await authedContext(browser, user.sessionToken, baseURL!);
   try {
     const page = await context.newPage();
@@ -199,7 +200,9 @@ test('Classic’s main assistant, phone sidebar and assistant grid use their own
     await page.goto(`/dashboard/${user.driveId}`);
     const main = page.getByTestId('global-assistant-view');
     await nextTool(request, 'show_page', target.pageId);
-    expect(await sendTurn(page, main.getByTestId('chat-textarea'), 'Show these notes in main chat')).toMatchObject({ presentation: {} });
+    const sent = await sendTurn(page, main.getByTestId('chat-textarea'), 'Show these notes in main chat') as { conversationId: string };
+    expect(sent).toMatchObject({ conversationId: expect.any(String), presentation: {} });
+    const { conversationId } = sent;
     await expect(main.getByText('A visible page excerpt.')).toBeVisible({ timeout: TURN });
     await expect(main.getByTestId('chat-stop')).toHaveCount(0, { timeout: TURN });
 
@@ -216,12 +219,12 @@ test('Classic’s main assistant, phone sidebar and assistant grid use their own
     await expect(page).toHaveURL(new RegExp(`/dashboard/${target.driveId}/${target.pageId}$`));
 
     await page.setViewportSize({ width: 1450, height: 900 });
-    const workspaceId = await bindConversation(page, user.driveId, conversationId);
+    const workspaceId = await bindConversation(page, user.driveId, conversationId, { envId: null });
     const source = (await nodesFor(page, workspaceId)).find((node) => node.target?.kind === 'chat' && node.target.id === conversationId);
     expect(source).toBeDefined();
     await page.goto(`/dashboard/${user.driveId}/agents?workspace=${workspaceId}&c=${conversationId}`);
     const grid = page.getByTestId('session-panes');
-    await nextTool(request, 'open_page_pane', target.pageId);
+    await scriptTool(request, 'execute_tool', { tool_name: 'open_page_pane', parameters: { pageId: target.pageId } });
     expect(await sendTurn(page, grid.getByTestId('chat-textarea'), 'Open these notes in the assistant grid')).toMatchObject({
       conversationId, presentation: { grid: { workspaceId, nodeId: source?.id } },
     });
