@@ -2,6 +2,8 @@ export const CORE_TOOL_NAMES = new Set([
   'list_drives',
   'list_pages',
   'read_page',
+  'show_page',
+  'open_page_in_tab',
   'get_page_details',
   'create_page',
   'replace_lines',

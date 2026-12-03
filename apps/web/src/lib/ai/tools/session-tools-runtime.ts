@@ -31,6 +31,8 @@
  * across the hop on a value no caller can forge.
  */
 
+import { authorizeGridSource } from '../chat-pipeline/presentation-host';
+import { hasGridSource } from '../core/presentation-policy';
 import { resolveAssistantWorkspaceAccess } from '@/lib/drive-envs/assistant-environment-policy';
 import { findOwnImagoHomeDriveId } from '@/lib/ai/core/imago-agent-context';
 import { resolveUserAssistantIdentity } from '@/lib/ai/core/user-assistant-identity';
@@ -1329,9 +1331,10 @@ export function buildSessionToolsDeps(): SessionToolsDeps {
     // snapshot the `/nodes` GET serves, so a model and a browser never see
     // different names — or different trees — for the same workspace; the write
     // is the same single writer behind that route.
-    readPaneGrid: async (workspaceId, viewer) => {
+    readPaneGrid: async (workspaceId, viewer, source) => {
+      if (!(await authorizeGridSource(source, viewer))) return null;
       const snapshot = await readWorkspaceNodes(workspaceId, viewer);
-      if (snapshot.nodes.length === 0) return null;
+      if (!hasGridSource(snapshot.nodes, source)) return null;
       // Titles ride BESIDE the tree because they are authority and the tree is
       // not; the model is one viewer, so they are folded back in here for it.
       const titles = new Map(snapshot.targets.map((target) => [`${target.kind}:${target.id}`, target.title]));
@@ -1359,8 +1362,17 @@ export function buildSessionToolsDeps(): SessionToolsDeps {
     // The model names a COMMAND; the server compiles it against the tree it
     // holds under the lock. A command whose target id no longer exists is
     // refused by the algebra, never clamped into something else.
-    applyLayoutCommand: async ({ workspaceId, actor, command }) =>
-      applyLayoutCommandForWorkspace({ workspaceId, actor, run: layoutCommand(command) }),
+    applyLayoutCommand: async ({ workspaceId, actor, command, source }) => {
+      if (!(await authorizeGridSource(source, actor))) return { ok: false, reason: 'source_unavailable' };
+      const run = layoutCommand(command);
+      return applyLayoutCommandForWorkspace({
+        workspaceId,
+        actor,
+        run: (nodes) => hasGridSource(nodes, source)
+          ? run(nodes)
+          : { ok: false, code: 'unknown_node', detail: 'The source pane no longer holds the conversation' },
+      });
+    },
 
     dispatch: dispatchThroughChatPipeline,
 

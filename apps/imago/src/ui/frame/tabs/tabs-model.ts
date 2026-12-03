@@ -199,6 +199,10 @@ export const parseTabs = (stored: string | null): TabStrip => {
 };
 
 /** What the tab bar stores per drive. */
+/** Keep the canonical page drive in the path and carry an explicit All drives browsing scope. */
+export const presentationTabPath = (path: string, currentSearch: string): string =>
+  new URLSearchParams(currentSearch).get('scope') === 'all' ? `${path}?scope=all` : path;
+
 export const serializeTabs = (strip: TabStrip): string => JSON.stringify({ tabs: strip.tabs, active: strip.active });
 
 /** imago's own storage key per drive, never classic's `tabs-storage` (DEC-C6). */

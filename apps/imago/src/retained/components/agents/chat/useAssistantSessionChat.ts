@@ -24,6 +24,7 @@
  * Returns the exact `UseAgentSessionChatReturn` shape so the one presentation
  * (`SessionChatView`) renders either without knowing which pipeline it's on.
  */
+import type { PresentationGrid } from '@pagespace/lib/client-safe';
 import { useCallback, useEffect, useMemo } from 'react';
 import { usePathname } from '@/retained-adapters/navigation';
 import type { UIMessage, FileUIPart } from 'ai';
@@ -86,10 +87,12 @@ export function useAssistantContextRef(driveId: string | null): ContextRef {
 
 export function useAssistantSessionChat({
   conversationId,
+  presentationGrid,
   driveId,
 }: {
   /** The assistant conversation this pane is mounted for — fixed for the hook's life. */
   conversationId: string;
+  presentationGrid?: PresentationGrid | null;
   /**
    * The session's own drive, when it has one — `null` for a driveless
    * global-assistant session. Takes priority over the pathname-derived
@@ -141,6 +144,7 @@ export function useAssistantSessionChat({
     regenerate,
     addToolResult,
   } = useChatSession({
+    presentationGrid,
     api: `/api/ai/global/${encodeURIComponent(conversationId)}/messages`,
     channelId,
     conversationId,

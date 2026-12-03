@@ -22,21 +22,19 @@ const WORKSPACE = 'ws-1';
 const ACTOR = 'user-1';
 const CALLER_CONVERSATION = 'conv-caller';
 
-const { runtime, access, rows, logged } = vi.hoisted(() => ({
+const { runtime, logged } = vi.hoisted(() => ({
   runtime: {
     nodes: [] as WorkspaceNode[],
     applied: [] as Array<{ put: WorkspaceNode[]; drop: string[] }>,
     throws: false,
   },
-  access: { level: 'VIEW' as string | null },
-  rows: { conversationWorkspaceId: 'ws-1' as string | null },
   logged: { warns: [] as unknown[], errors: [] as unknown[] },
 }));
 
 vi.mock('../workspace-node-runtime', () => ({
   applyWorkspaceNodeCommand: async (input: {
     workspaceId: string;
-    actingUserId: string;
+    actor: unknown;
     run: (nodes: readonly WorkspaceNode[]) => { ok: boolean; write?: { put: WorkspaceNode[]; drop: string[] }; code?: string; detail?: string };
   }) => {
     if (runtime.throws) throw new Error('database is on fire');
@@ -45,21 +43,12 @@ vi.mock('../workspace-node-runtime', () => ({
     const write = result.write ?? { put: [], drop: [] };
     runtime.applied.push(write);
     const changed = write.put.length > 0 || write.drop.length > 0;
+    const replaced = new Set([...write.put.map((node) => node.id), ...write.drop]);
+    runtime.nodes = [...runtime.nodes.filter((node) => !replaced.has(node.id)), ...write.put];
     return { status: 'ok' as const, snapshot: { rev: 1, nodes: runtime.nodes, targets: [] }, changed };
   },
 }));
 
-vi.mock('@pagespace/db/db', () => ({
-  db: {
-    select: () => ({
-      from: () => ({ where: () => ({ limit: async () => (rows.conversationWorkspaceId === null ? [] : [{ workspaceId: rows.conversationWorkspaceId }]) }) }),
-    }),
-  },
-}));
-vi.mock('@pagespace/db/operators', () => ({ eq: () => ({}) }));
-vi.mock('@pagespace/db/schema/conversations', () => ({ conversations: {} }));
-vi.mock('@pagespace/lib/permissions/permissions', () => ({
-  explainSignInRefusal: vi.fn().mockResolvedValue(null), getUserAccessLevel: async () => access.level }));
 vi.mock('@pagespace/lib/logging/logger-config', () => ({
   loggers: {
     api: {
@@ -92,8 +81,6 @@ beforeEach(() => {
   runtime.nodes = [];
   runtime.applied = [];
   runtime.throws = false;
-  access.level = 'VIEW';
-  rows.conversationWorkspaceId = WORKSPACE;
   logged.warns = [];
   logged.errors = [];
 });
@@ -128,8 +115,8 @@ function boundTargets(): string[] {
 
 describe('open_page_pane: an agent ADDS a surface and never navigates the user panes', () => {
   it('fills an UNBOUND pane, because that is a rectangle the user has said nothing about', async () => {
-    runtime.nodes = [root, pane('pane-a', 'root', 0, { kind: 'chat', id: 'conv-other' }, 0.5), pane('pane-b', 'root', 1, null, 0.5)];
-    await placePagePaneForConversation({ conversationId: CALLER_CONVERSATION, pageId: 'page-1', viewer: credentialActor(ACTOR, null) });
+    runtime.nodes = [root, pane('pane-a', 'root', 0, { kind: 'chat', id: CALLER_CONVERSATION }, 0.5), pane('pane-b', 'root', 1, null, 0.5)];
+    await placePagePaneForConversation({ workspaceId: WORKSPACE, nodeId: 'pane-a', conversationId: CALLER_CONVERSATION, pageId: 'page-1', viewer: credentialActor(ACTOR, null) });
     expect(boundTargets()).toEqual(['page:page-1']);
     // The bound pane was left exactly alone — nothing was evicted.
     expect(runtime.applied.at(-1)?.drop).toEqual([]);
@@ -137,8 +124,8 @@ describe('open_page_pane: an agent ADDS a surface and never navigates the user p
   });
 
   it('SPLITS rather than take a bound pane away when nothing is unbound', async () => {
-    runtime.nodes = [root, pane('pane-a', 'root', 0, { kind: 'chat', id: 'conv-other' })];
-    await placePagePaneForConversation({ conversationId: CALLER_CONVERSATION, pageId: 'page-1', viewer: credentialActor(ACTOR, null) });
+    runtime.nodes = [root, pane('pane-a', 'root', 0, { kind: 'chat', id: CALLER_CONVERSATION })];
+    await placePagePaneForConversation({ workspaceId: WORKSPACE, nodeId: 'pane-a', conversationId: CALLER_CONVERSATION, pageId: 'page-1', viewer: credentialActor(ACTOR, null) });
     const write = runtime.applied.at(-1);
     expect(write).toBeDefined();
     if (!write) return;
@@ -147,7 +134,7 @@ describe('open_page_pane: an agent ADDS a surface and never navigates the user p
     // looking at still shows what it showed.
     expect(boundTargets()).toContain('page:page-1');
     expect(write.drop).toEqual([]);
-    paneUntouched(write, 'pane-a', { kind: 'chat', id: 'conv-other' });
+    paneUntouched(write, 'pane-a', { kind: 'chat', id: CALLER_CONVERSATION });
   });
 
   it('never evicts the INVOKING conversation', async () => {
@@ -157,43 +144,36 @@ describe('open_page_pane: an agent ADDS a surface and never navigates the user p
     // promises — a tool call never eats its own invoker — not which of the two
     // said no.
     runtime.nodes = [root, pane('pane-a', 'root', 0, { kind: 'chat', id: CALLER_CONVERSATION })];
-    await placePagePaneForConversation({ conversationId: CALLER_CONVERSATION, pageId: 'page-1', viewer: credentialActor(ACTOR, null) });
+    await placePagePaneForConversation({ workspaceId: WORKSPACE, nodeId: 'pane-a', conversationId: CALLER_CONVERSATION, pageId: 'page-1', viewer: credentialActor(ACTOR, null) });
     paneUntouched(runtime.applied.at(-1), 'pane-a', { kind: 'chat', id: CALLER_CONVERSATION });
     expect(boundTargets()).toContain('page:page-1');
   });
 
   it('never gives up a running shell — the PTY loses its only surface and there is no reattach', async () => {
-    runtime.nodes = [root, pane('pane-a', 'root', 0, { kind: 'terminal', id: 'shell-1' })];
-    await placePagePaneForConversation({ conversationId: CALLER_CONVERSATION, pageId: 'page-1', viewer: credentialActor(ACTOR, null) });
+    runtime.nodes = [root, pane('pane-a', 'root', 0, { kind: 'terminal', id: 'shell-1' }), pane('caller', 'root', 1, { kind: 'chat', id: CALLER_CONVERSATION })];
+    await placePagePaneForConversation({ workspaceId: WORKSPACE, nodeId: 'caller', conversationId: CALLER_CONVERSATION, pageId: 'page-1', viewer: credentialActor(ACTOR, null) });
     paneUntouched(runtime.applied.at(-1), 'pane-a', { kind: 'terminal', id: 'shell-1' });
     expect(boundTargets()).toContain('page:page-1');
   });
 
   it('leaves a page already on screen exactly where it is — idempotent by POLICY, not by an opId', async () => {
-    runtime.nodes = [root, pane('pane-a', 'root', 0, { kind: 'page', id: 'page-1' })];
-    await placePagePaneForConversation({ conversationId: CALLER_CONVERSATION, pageId: 'page-1', viewer: credentialActor(ACTOR, null) });
+    runtime.nodes = [root, pane('pane-a', 'root', 0, { kind: 'page', id: 'page-1' }), pane('caller', 'root', 1, { kind: 'chat', id: CALLER_CONVERSATION })];
+    const nodeId = await placePagePaneForConversation({ workspaceId: WORKSPACE, nodeId: 'caller', conversationId: CALLER_CONVERSATION, pageId: 'page-1', viewer: credentialActor(ACTOR, null) });
+    expect(nodeId).toEqual({ nodeId: 'pane-a', placement: 'existing' });
     // This is what retired the `(workspaceId, opId)` memory row: the SDK's retry
     // of one tool call writes nothing because there is nothing left to do.
     expect(runtime.applied.at(-1)).toEqual({ put: [], drop: [] });
   });
 });
 
-describe('open_page_pane: the ACL gate is on the ACTING USER', () => {
-  it('refuses a page the acting user cannot view, and writes nothing', async () => {
-    access.level = null;
-    runtime.nodes = [root, pane('pane-a', 'root', 0)];
-    await placePagePaneForConversation({ conversationId: CALLER_CONVERSATION, pageId: 'secret-page', viewer: credentialActor(ACTOR, null) });
-    // `pageId` came from the MODEL. Without this, a prompt-injected agent naming
-    // ids it should not know turns the pane into a title-exfiltration channel.
-    expect(runtime.applied).toEqual([]);
-    expect(JSON.stringify(logged.warns)).toContain('secret-page');
+it('refuses a rebound source pane even when the thread survives elsewhere in the grid', async () => {
+  runtime.nodes = [root, pane('pane-a', 'root', 0, { kind: 'chat', id: 'different' }),
+    pane('moved', 'root', 1, { kind: 'chat', id: CALLER_CONVERSATION })];
+  const nodeId = await placePagePaneForConversation({
+    workspaceId: WORKSPACE, nodeId: 'pane-a', conversationId: CALLER_CONVERSATION, pageId: 'page-1', viewer: credentialActor(ACTOR, null),
   });
-
-  it('is a harmless no-op for a conversation bound to no workspace', async () => {
-    rows.conversationWorkspaceId = null;
-    await placePagePaneForConversation({ conversationId: CALLER_CONVERSATION, pageId: 'page-1', viewer: credentialActor(ACTOR, null) });
-    expect(runtime.applied).toEqual([]);
-  });
+  expect(nodeId).toBeNull();
+  expect(runtime.applied).toEqual([]);
 });
 
 describe('a layout write is best-effort: it must never fail the model actual work', () => {
@@ -201,8 +181,8 @@ describe('a layout write is best-effort: it must never fail the model actual wor
     runtime.throws = true;
     runtime.nodes = [root];
     await expect(
-      placePagePaneForConversation({ conversationId: CALLER_CONVERSATION, pageId: 'page-1', viewer: credentialActor(ACTOR, null) }),
-    ).resolves.toBeUndefined();
+      placePagePaneForConversation({ workspaceId: WORKSPACE, nodeId: 'pane-a', conversationId: CALLER_CONVERSATION, pageId: 'page-1', viewer: credentialActor(ACTOR, null) }),
+    ).resolves.toBeNull();
     expect(logged.errors.length).toBe(1);
   });
 

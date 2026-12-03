@@ -184,7 +184,8 @@ it('a selected conversation on another agent opens read-only as the selection sa
   const { container } = showWith({}, { 'GET /api/pages/a2': agentPage('a2', 'Billing bot') });
   await settle();
   expect(container.querySelector('[data-conversation="c9"]')).not.toBeNull();
-  expect(boundary.session).toMatchObject({ conversationId: 'c9', sessionId: 's9', isReadOnly: true });
+  expect(boundary.session).toMatchObject({ conversationId: 'c9', isReadOnly: true });
+  expect(boundary.session).not.toHaveProperty('presentationGrid');
   expect(boundary.session?.agent).toMatchObject({ id: 'a2', title: 'Billing bot' });
   expect(boundary.session?.initialSend).toBeUndefined();
 });

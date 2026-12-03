@@ -768,3 +768,23 @@ describe('reconcileChannelSessions — scoped to its own channel', () => {
     expect(ends).toEqual([]);
   });
 });
+
+it('only the admission receiver gets live parts, even when socket bootstrap joined first', () => {
+  openStreamSession(descriptor({ isOwn: true }));
+  const deliver = consumeStreamJoin.mock.calls[0][2] as (parts: unknown[], seq: number) => void;
+  const action = [{
+    type: 'tool-open_page_in_tab', toolCallId: 'tab', state: 'output-available',
+    output: { presentation: 'tab', pageId: 'cross-drive' },
+  }];
+  deliver(action, 1);
+  const presentation = { update: vi.fn(), recover: vi.fn().mockResolvedValue(undefined) };
+  openStreamSession(descriptor({ presentation }));
+  expect(presentation.update).toHaveBeenCalledExactlyOnceWith(action);
+  openStreamSession(descriptor({ isOwn: true }));
+  expect(consumeStreamJoin).toHaveBeenCalledTimes(1);
+
+  completeStreamSession({ messageId: 'msg-1', channelId: 'page-1' });
+  expect(presentation.recover).toHaveBeenCalledTimes(1);
+  openStreamSession(descriptor({ seedParts: action as never }));
+  expect(presentation.update).toHaveBeenCalledTimes(1);
+});

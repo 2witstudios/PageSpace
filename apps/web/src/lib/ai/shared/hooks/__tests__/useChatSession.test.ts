@@ -297,6 +297,7 @@ describe('useChatSession — the send', () => {
     });
 
     expect(requestBody()).toEqual({
+      presentation: {},
       chatId: 'page-1',
       turn: { kind: 'user_message' },
       // The message travels ONCE: in the one-element array an old server pod also reads.
@@ -503,6 +504,7 @@ describe('useChatSession — regenerate', () => {
     });
 
     expect(requestBody()).toEqual({
+      presentation: {},
       chatId: 'page-1',
       selectedModel: 'm-1',
       webSearchEnabled: true,

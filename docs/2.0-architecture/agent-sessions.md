@@ -135,14 +135,14 @@ Shipped invariants (source: `packages/db/src/schema/agent-workspaces.ts`,
   refused. Fractions are quantized to 1e-5 on both write and read, because the
   storage type is `real` (float4) and the store's content diff is a byte
   comparison — without a shared snap, every write would look like a change.
-- **Agent-facing layout tools (issue #2208): SHIPPED.** `list_panes` /
-  `resize_pane` / `move_pane` / `arrange_panes` on the session tool family —
-  an agent arranging its OWN workspace, addressed by the paneId/columnId
-  `list_panes` returns. They resolve the grid from the CALLER's own
-  conversation (never a workspaceId the model supplies), go through
-  `applyWorkspaceLayoutVerb` in-process — the same single writer, per-workspace
-  lock, and op memory the verbs route uses — and derive their `opId` from the
-  tool call id so an SDK retry replays instead of rearranging twice.
+- **Page presentation and layout tools.** Classic and Imago sidebar, main chat,
+  and grid chat offer `show_page` for an inline, access-checked preview and
+  `open_page_in_tab` for a background app tab. A grid turn names its workspace
+  in the request. The server confirms current conversation membership and
+  workspace access before exposing the layout tools. `open_page_pane` places
+  the page through the node command path and the initiating client focuses the
+  resulting node. The reply keeps the result, while reopening chat history
+  leaves tabs and grid focus alone.
 
 - **Naming the workspace itself: SHIPPED.** An agent could label every
   individual thing it created — a worker (`spawn_session`'s `name`), a shell tab

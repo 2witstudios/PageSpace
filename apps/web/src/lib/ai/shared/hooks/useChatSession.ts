@@ -1,5 +1,8 @@
 'use client';
 
+import type { PresentationGrid } from '@pagespace/lib/client-safe';
+import { createPresentationDelivery } from '@/lib/ai/shared/presentation-actions';
+
 /**
  * THE SEND SHELL — what replaces `useChat`, and why replacing it was the fix rather than a
  * rewrite for its own sake.
@@ -146,6 +149,7 @@ export interface UseChatSessionOptions {
    */
   getBaseMessages: (conversationId: string) => UIMessage[];
   onError?: (error: Error) => void;
+  presentationGrid?: PresentationGrid | null;
 }
 
 export interface UseChatSessionResult {
@@ -210,6 +214,7 @@ export const useChatSession = ({
   triggeredBy,
   getBaseMessages,
   onError,
+  presentationGrid,
 }: UseChatSessionOptions): UseChatSessionResult => {
   const [sends, setSends] = useState<Record<string, SendState>>({});
   const patchesRef = useRef<ToolPatch[]>([]);
@@ -222,6 +227,8 @@ export const useChatSession = ({
   channelIdRef.current = channelId;
   const triggeredByRef = useRef(triggeredBy);
   triggeredByRef.current = triggeredBy;
+  const presentationGridRef = useRef(presentationGrid);
+  presentationGridRef.current = presentationGrid;
   const apiRef = useRef(api);
   apiRef.current = api;
   const onErrorRef = useRef(onError);
@@ -275,6 +282,14 @@ export const useChatSession = ({
 
       const identity = triggeredByRef.current;
       const channel = channelIdRef.current;
+      const grid = presentationGridRef.current ?? undefined;
+      const presentationFor = (messageId: string) => createPresentationDelivery({
+        messageId,
+        conversationId: targetConversationId,
+        agentId: typeof body.chatId === 'string' ? body.chatId : null,
+        grid,
+        getMessages: getBaseMessagesRef.current,
+      });
 
       try {
         const headers: Record<string, string> = {
@@ -289,7 +304,7 @@ export const useChatSession = ({
           method: 'POST',
           headers,
           // The turn, plus its one-message deploy-window copy — never the history.
-          body: JSON.stringify({ ...body, turn: request.turn, messages: request.messages }),
+          body: JSON.stringify({ ...body, presentation: { grid }, turn: request.turn, messages: request.messages }),
         });
 
         if (!response.ok) {
@@ -340,6 +355,7 @@ export const useChatSession = ({
           // never inferred from a frame.
           openStreamSession({
             messageId: admission.envelope.messageId,
+            presentation: presentationFor(admission.envelope.messageId),
             conversationId: admission.envelope.conversationId,
             channelId: admission.envelope.channelId,
             triggeredBy: identity,
@@ -375,6 +391,7 @@ export const useChatSession = ({
           }
           openStreamSession({
             messageId,
+            presentation: presentationFor(messageId),
             conversationId: targetConversationId,
             channelId: channel,
             triggeredBy: identity,

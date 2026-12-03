@@ -20,6 +20,7 @@
  * live stream entry — see that module for why a per-surface registration
  * would only risk two owners disagreeing about when to end it.
  */
+import type { PresentationGrid } from '@pagespace/lib/client-safe';
 import { useCallback, useEffect, useMemo } from 'react';
 import { usePathname } from '@/retained-adapters/navigation';
 import type { UIMessage, FileUIPart } from 'ai';
@@ -67,6 +68,7 @@ export interface UseAgentSessionChatOptions {
   agent: AgentInfo;
   /** ≡ the sessionId. Fixed for the life of this hook's mount (the caller keys its mount by it). */
   conversationId: string;
+  presentationGrid?: PresentationGrid | null;
 }
 
 export interface UseAgentSessionChatReturn {
@@ -113,6 +115,7 @@ export interface UseAgentSessionChatReturn {
 export function useAgentSessionChat({
   agent,
   conversationId,
+  presentationGrid,
 }: UseAgentSessionChatOptions): UseAgentSessionChatReturn {
   const pathname = usePathname();
   const { user } = useAuth();
@@ -144,6 +147,7 @@ export function useAgentSessionChat({
     regenerate,
     addToolResult,
   } = useChatSession({
+    presentationGrid,
     api: '/api/ai/chat',
     channelId: agent.id,
     conversationId,

@@ -32,7 +32,7 @@ const TOOLS_DIR = path.resolve(__dirname, '../../../../../..', 'lib/ai/tools');
  * Tools are declared in two shapes, both of which end up in `pageSpaceTools`:
  * directly inside an exported object literal (two-space indent), or inside a
  * dependency-injection factory — `createSessionTools`, `createSandboxTools`,
- * `createPagePaneTools` — whose `*-tools-runtime.ts` wrapper binds the deps and
+ * whose `*-tools-runtime.ts` wrapper binds the deps and
  * folds the result into `pageSpaceTools` all the same. Pinning the scan to a
  * two-space indent made a formatting detail decide which tools exist, which
  * silently hid every factory-declared tool from the assertions below.
@@ -129,7 +129,7 @@ describe('tool renderer coverage', () => {
     // back to a single indent (and re-hiding the factory families) fails here
     // instead of silently shrinking the tool universe.
     expect(toolNames).toContain('spawn_session'); // createSessionTools factory
-    expect(toolNames).toContain('open_page_pane'); // createPagePaneTools factory
+    expect(toolNames).toContain('open_page_pane');
     expect(toolNames).toContain('writeFile'); // createSandboxTools factory (camelCase key)
   });
 

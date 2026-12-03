@@ -93,6 +93,7 @@ function contextOptions(overrides: Partial<ToolExecutionContext> = {}): { experi
     experimental_context: {
       userId: USER_ID, accessActor: credentialActor(USER_ID, null),
       conversationId: CALLER_CONVERSATION,
+      presentationHost: { grid: { workspaceId: WORKSPACE_ID, nodeId: 'source-pane' } },
       chatSource: { type: 'page', agentPageId: CALLER_AGENT, agentTitle: 'Agent' },
       ...overrides,
     } as ToolExecutionContext,
@@ -538,7 +539,7 @@ describe('list_panes description: "Returns the nodeIds that resize_pane/move_pan
     expect(result).toEqual(expect.objectContaining({ success: true, workspaceId: WORKSPACE_ID, nodes: LAYOUT.nodes }));
     // The read is per-viewer (security review HIGH 1): the model sees exactly
     // what this user's own layout GET would return, redactions included.
-    expect(deps.readPaneGrid).toHaveBeenCalledWith(WORKSPACE_ID, expect.objectContaining({ userId: USER_ID }));
+    expect(deps.readPaneGrid).toHaveBeenCalledWith(WORKSPACE_ID, expect.objectContaining({ userId: USER_ID }), expect.objectContaining({ nodeId: 'source-pane' }));
     // The addressability claim, checked rather than assumed: every id the
     // listing hands out is one the rearrange tools accept, and they take ONE
     // namespace now rather than two.
@@ -568,10 +569,10 @@ describe('list_panes description: "Returns the nodeIds that resize_pane/move_pan
     expect(parentless[0].nodeType).toBe('root');
   });
 
-  it('a workspace with no layout yet is a reportable state, not an error', async () => {
+  it('a workspace that lost its source pane after admission is unavailable', async () => {
     const tools = createSessionTools(layoutDeps({ readPaneGrid: vi.fn(async () => null) }));
     const result = await run(tools.list_panes, {}, layoutOptions());
-    expect(result).toEqual(expect.objectContaining({ success: true, nodes: [] }));
+    expect(result).toEqual(expect.objectContaining({ success: false }));
   });
 });
 

@@ -1517,6 +1517,7 @@ export default function AgentPanes({
       const resolved = lookupTarget(targetIndex, node);
       return (
         <ChatPane
+          sourceNodeId={node.id}
           conversationId={surface.conversationId}
           // The agent a chat pane belongs to, resolved beside the tree and behind
           // the same gate its title passed. A target this viewer may not read
@@ -1656,6 +1657,7 @@ export default function AgentPanes({
  * copy of these tabs is gone.
  */
 function ChatPane({
+  sourceNodeId,
   conversationId,
   agentPageId,
   title,
@@ -1679,6 +1681,7 @@ function ChatPane({
   onHistoryDeleteConversation,
 }: {
   conversationId: string;
+  sourceNodeId: string;
   /** Resolved from `targets[]` — `null` for the Assistant and for a thread this viewer cannot name. */
   agentPageId: string | null;
   title: string;
@@ -1929,6 +1932,7 @@ function ChatPane({
       <div className="min-h-0 flex-1 overflow-hidden">
         {activeTab === 'chat' ? (
           <PaneChat
+            sourceNodeId={sourceNodeId}
             sessionId={sessionId}
             conversationId={conversationId}
             agentPageId={agentPageId}

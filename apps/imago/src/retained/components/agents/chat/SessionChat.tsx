@@ -19,6 +19,7 @@
  * pipeline via `useAssistantSessionChat`) renders the identical surface — one
  * view, two state hooks, per the "one chat surface" rule.
  */
+import type { PresentationGrid } from '@pagespace/lib/client-safe';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { FileUIPart } from 'ai';
 import { Loader2 } from 'lucide-react';
@@ -36,7 +37,6 @@ import { Conversation, ConversationScrollButton } from '@/retained/components/ai
 import { SidebarMessagesContent } from '@/retained/components/layout/right-sidebar/ai-assistant/SidebarChatTab';
 import { useEffectiveAgentChatModel } from '@/retained-adapters/useEffectiveAgentChatModel';
 import { hasVisionCapability } from '@/retained/lib/ai/core/vision-models';
-import { useOpenPagePane } from '@/retained/lib/ai/shared/hooks/useOpenPagePane';
 import { useChatAttachments } from '@/retained-adapters/chat-attachments';
 import { useRetainedChatDraft } from '@/retained-adapters/chat-draft';
 import { useImageAttachments } from '@/retained/lib/ai/shared/hooks/useImageAttachments';
@@ -53,8 +53,8 @@ import { useAgentSessionChat, type UseAgentSessionChatReturn } from './useAgentS
 import { PendingWakeupsChip } from '@/retained/components/ai/shared/wakeups/PendingWakeupsChip';
 
 export interface SessionChatProps {
-  /** This conversation's pane-hosting session — null (the default) for a plain, session-less conversation. See `SessionChatViewProps.sessionId`. */
-  sessionId?: string | null;
+  /** Set only by the grid that sends this turn. */
+  presentationGrid?: PresentationGrid | null;
   /** The fixed agent this conversation belongs to. */
   agent: AgentInfo;
   /** The thread — its session (and sandbox) resolves server-side from the row's binding. */
@@ -71,7 +71,7 @@ export interface SessionChatProps {
 }
 
 export default function SessionChat({
-  sessionId = null,
+  presentationGrid = null,
   agent,
   conversationId,
   context,
@@ -80,7 +80,7 @@ export default function SessionChat({
   onInitialSend,
   imagoComposer,
 }: SessionChatProps) {
-  const chat = useAgentSessionChat({ agent, conversationId });
+  const chat = useAgentSessionChat({ agent, conversationId, presentationGrid });
   const visionModel = useEffectiveAgentChatModel(agent.id, agent.aiModel);
   const firstSend = useRef<string | null>(null);
   useEffect(() => {
@@ -93,7 +93,6 @@ export default function SessionChat({
   }, [initialSend, chat, isReadOnly, onInitialSend]);
   return (
     <SessionChatView
-      sessionId={sessionId}
       conversationId={conversationId}
       chat={chat}
       // The AGENT's own drive — deliberately not the pane-hosting session's,
@@ -113,17 +112,7 @@ export default function SessionChat({
 }
 
 export interface SessionChatViewProps {
-  /**
-   * This conversation's pane-hosting session, or null for a plain
-   * session-less conversation — used only to react to `open_page_pane` tool
-   * calls by opening a pane in THIS session's grid (`useOpenPagePane`, itself
-   * a no-op when null). Not part of `chat`'s own state since it's a fact
-   * about where this surface is mounted, not about the conversation itself.
-   */
-  sessionId: string | null;
-  /** This conversation's own id — see `useOpenPagePane`'s `excludeTargetId` doc. */
   conversationId: string;
-  /** The chat's whole state — from either pipeline's hook. */
   chat: UseAgentSessionChatReturn;
   /** The agent page this conversation belongs to: the voice call's target. Absent on the global assistant. */
   agentId?: string;
@@ -162,7 +151,6 @@ function useElementHeight(ref: React.RefObject<HTMLElement | null>, enabled: boo
 }
 
 export function SessionChatView({
-  sessionId,
   conversationId,
   chat,
   agentId,
@@ -194,7 +182,6 @@ export function SessionChatView({
   const composerRef = useRef<HTMLDivElement>(null);
   const composerClear = useElementHeight(composerRef, floats);
 
-  useOpenPagePane({ sessionId, conversationId, messages: chat.messages });
 
   // JOURNEYS-2: the first send in a drive (multi-source) context waits for a RESOLVED,
   // displayed source — an unresolved preview must not charge an undisclosed wallet. The

@@ -91,6 +91,11 @@ import { STREAM_MAX_LIFETIME_MS } from '@/lib/ai/core/stream-horizons';
 
 type UIMessagePart = UIMessage['parts'][number];
 
+type PresentationDelivery = {
+  update: (parts: UIMessagePart[]) => void;
+  recover: () => Promise<void>;
+};
+
 /**
  * Everything needed to render a bubble and arm a Stop BEFORE any frame has been read.
  *
@@ -124,6 +129,7 @@ export interface StreamSessionDescriptor {
    * discovered.
    */
   fromSeq?: number;
+  presentation?: PresentationDelivery;
 }
 
 /** How a session ended, for the caller that wants to reload or badge accordingly. */
@@ -165,6 +171,7 @@ type SessionEndListener = (end: StreamSessionEnd) => void;
 
 interface Session {
   descriptor: StreamSessionDescriptor;
+  presentation?: PresentationDelivery;
   /** Aborts the SSE join. */
   controller: AbortController;
   /** Aborts the cross-instance poll fallback, when one is running. */
@@ -278,8 +285,9 @@ const teardown = (
  *
  * `notifyEnd` is called even when the session is already gone — see `completeStreamSession`.
  */
-const endSession = (messageId: string, end: Omit<StreamSessionEnd, 'messageId'>): void => {
-  teardown(messageId, { dropStoreEntry: false });
+const endSession = (messageId: string, end: Omit<StreamSessionEnd, 'messageId'>, verifyPresentation = end.joinFailed): void => {
+  const session = teardown(messageId, { dropStoreEntry: false });
+  if (session?.presentation && verifyPresentation) void session.presentation.recover();
   notifyEnd({ messageId, ...end });
   store().removeStream(messageId);
 };
@@ -352,6 +360,7 @@ const fallBackToDatabase = (
       // Continues from wherever the LIVE join left the watermark — see `lastWrittenSeq`.
       session.lastWrittenSeq += 1;
       store().setStreamParts(messageId, parts, session.lastWrittenSeq);
+      session.presentation?.update(parts);
     },
     () => {
       // The row is gone from `/active-streams`: the stream finished, or this 404 was never a
@@ -379,12 +388,17 @@ export const openStreamSession = (descriptor: StreamSessionDescriptor): void => 
   const existing = sessions.get(descriptor.messageId);
   if (existing) {
     existing.refs += 1;
+    if (!existing.presentation && descriptor.presentation) {
+      existing.presentation = descriptor.presentation;
+      existing.presentation.update(store().streams.get(descriptor.messageId)?.parts ?? []);
+    }
     return;
   }
 
   const startedAtMs = Date.parse(descriptor.startedAt);
   const session: Session = {
     descriptor,
+    presentation: descriptor.presentation,
     controller: new AbortController(),
     pollController: null,
     lastWrittenSeq: 0,
@@ -424,6 +438,7 @@ export const openStreamSession = (descriptor: StreamSessionDescriptor): void => 
       // resumes ABOVE the live frames instead of underneath them.
       session.lastWrittenSeq = Math.max(session.lastWrittenSeq, seq + 1);
       store().setStreamParts(descriptor.messageId, parts, seq + 1);
+      session.presentation?.update(parts);
     },
     descriptor.fromSeq ?? 0,
   )
@@ -564,7 +579,7 @@ export const completeStreamSession = ({
     channelId,
     aborted,
     joinFailed: session ? !session.delivered : true,
-  });
+  }, true);
 };
 
 /**

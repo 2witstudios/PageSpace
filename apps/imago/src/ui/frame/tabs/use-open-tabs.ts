@@ -5,9 +5,9 @@ import { useEffect, useRef } from 'react';
 import { useUiState } from '../../store/store';
 import { dispatch, transactions } from '../../store/transactions';
 import type { UiState } from '../../store/state';
-import type { Stage } from '../stage/stage';
+import { stageFor, type Stage } from '../stage/stage';
 import { basePathRelative } from '@/lib/auth/sign-in-url';
-import { closeTab, createTabId, popDirection, sectionPath, serializeTabs, tabsStorageKey, type Tab } from './tabs-model';
+import { closeTab, createTabId, openTabInBackground, parseTabs, popDirection, sectionPath, serializeTabs, tabsStorageKey, type Tab } from './tabs-model';
 
 const selectTabs = (state: UiState) => state.resources.openTabs;
 const selectActive = (state: UiState) => state.resources.activeTab;
@@ -115,7 +115,22 @@ export function useOpenTabs(stage: Stage, driveKey: string): OpenTabs {
     activeId,
     pathname,
     isCurrent,
-    select: (id) => dispatch(transactions.activateTab, id),
+    select: (id) => {
+      const tab = tabs.find((entry) => entry.id === id);
+      const targetDrive = tab && stageFor(tab.path).driveId;
+      if (tab && targetDrive && targetDrive !== driveKey && new URLSearchParams(tab.path.split('?')[1]).get('scope') !== 'all') {
+        // Seat the cross-drive tab before navigation so the destination's existing tab keeps its history.
+        const destination = tabsStorageKey(targetDrive);
+        if (destination !== key) {
+          const strip = parseTabs(storage.read(destination));
+          const open = strip.tabs.find((entry) => entry.path === tab.path);
+          const next = open ? strip : openTabInBackground(strip, tab.path, tab.id);
+          storage.write(destination, serializeTabs({ tabs: next.tabs, active: open?.id ?? tab.id }));
+          return;
+        }
+      }
+      dispatch(transactions.activateTab, id);
+    },
     close: (id, whenLast = 'section') => {
       const closing = tabs.find((tab) => tab.id === id);
       const onScreen = closing !== undefined && isCurrent(closing);

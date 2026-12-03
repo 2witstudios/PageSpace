@@ -62,6 +62,8 @@ const CATEGORY_MAP: Record<string, string> = {
   list_sessions: 'sessions', spawn_session: 'sessions', send_session: 'sessions', read_session: 'sessions', kill_session: 'sessions',
   spawn_shell: 'sessions', send_shell: 'sessions', read_shell: 'sessions', kill_shell: 'sessions',
   rename_workspace: 'sessions',
+  open_page_pane: 'sessions', list_panes: 'sessions', resize_pane: 'sessions', move_pane: 'sessions',
+  close_pane: 'sessions', arrange_panes: 'sessions',
   get_activity: 'activity',
   list_calendar_events: 'calendar', get_calendar_event: 'calendar', check_calendar_availability: 'calendar',
   create_calendar_event: 'calendar', update_calendar_event: 'calendar', delete_calendar_event: 'calendar',

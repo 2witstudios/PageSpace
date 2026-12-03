@@ -1,3 +1,4 @@
+import { filterToolsForPresentation, type PresentationHost } from '../core/presentation-policy';
 /**
  * THE ASSISTANT SURFACE — what the Global Assistant's turn is given, as ONE
  * piece of code both of its hosts run.
@@ -81,6 +82,7 @@ export interface AssistantToolSelectionInput {
   driveScoped: boolean;
   /** The drive whose commands join the catalog: the drive in view, or null. */
   commandDriveId: string | null;
+  presentationHost?: PresentationHost;
   timer?: TurnTimer;
 }
 
@@ -109,7 +111,7 @@ export async function selectAssistantTools(input: AssistantToolSelectionInput): 
       filterToolsForReadOnly(
         filterToolsForAgentAccounts(
           filterToolsForSandboxTier(
-            filterToolsForMcpScope(pageSpaceTools, input.driveScoped),
+            filterToolsForMcpScope(filterToolsForPresentation(pageSpaceTools, input.presentationHost), input.driveScoped),
             input.sandboxTierEligible,
           ),
         ),

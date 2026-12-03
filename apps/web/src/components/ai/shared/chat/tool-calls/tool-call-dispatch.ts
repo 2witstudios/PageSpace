@@ -33,6 +33,7 @@ export type ToolCallDispatchResult<TPart extends DispatchToolPart> =
   | { kind: 'question'; part: TPart }
   /** The Tier B approval click for a local environment (GA wave 2) — a full-width card like a question. */
   | { kind: 'env_approval'; part: TPart }
+  | { kind: 'page_preview'; part: TPart }
   | { kind: 'image'; part: TPart }
   | { kind: 'generic'; part: TPart; toolName: string };
 
@@ -77,6 +78,7 @@ export function dispatchToolCall<TPart extends DispatchToolPart>(
 
   if (isHiddenTool(toolName)) return { kind: 'hidden' };
 
+  if (toolName === 'show_page') return { kind: 'page_preview', part: resolvedPart };
   if (taskToolNames.has(toolName)) return { kind: 'task', part: resolvedPart };
   if (toolName === 'ask_agent') return { kind: 'agent', part: resolvedPart };
   if (toolName === ASK_USER_TOOL_NAME) return { kind: 'question', part: resolvedPart };

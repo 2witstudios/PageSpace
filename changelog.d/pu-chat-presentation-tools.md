@@ -1,0 +1,1 @@
+- Classic and Imago agents can show a page preview in chat or open a PageSpace tab. Grid layout tools are available from workspace panes.

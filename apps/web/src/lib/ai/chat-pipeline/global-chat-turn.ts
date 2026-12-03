@@ -1,3 +1,4 @@
+import { resolvePresentationHost } from './presentation-host';
 /**
  * The GLOBAL-ASSISTANT chat turn — the second of the two strategies behind the
  * single chat pipeline (`handle-chat-turn.ts`).
@@ -187,6 +188,7 @@ interface GlobalChatRequestBody {
    * global-assistant turn is inside a drive: without it the turn has no drive (SPEND-8).
    */
   contextRef?: ContextRef;
+  presentation?: unknown;
   isReadOnly?: boolean;
   webSearchEnabled?: boolean;
   imageGenEnabled?: boolean;
@@ -944,7 +946,11 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
     // (`selectAssistantTools`): core tools up front, the rest behind
     // tool_search/execute_tool, the payer-tier compute gate applied before
     // anything (integration suppression included) reads the set.
+    const presentationHost = auth.tokenType === 'session'
+      ? await resolvePresentationHost(requestBody.presentation, conversationId, driver)
+      : null;
     const toolSelection = await selectAssistantTools({
+      presentationHost,
       actor: driver,
       readOnly: readOnlyMode,
       webSearch: webSearchMode,
@@ -1316,6 +1322,7 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
         // in place — a fresh object per call would reset it to the turn-start page.
         const toolExecutionContext = {
           userId,
+          presentationHost,
           accessActor: driver, // tools ask org sign-in policy of the global turn's driver
           timezone: userTimezone,
           // POL-8: the tools are judged by the model this turn resolved.

@@ -66,6 +66,7 @@
  * wire name.
  */
 
+import type { GridTurnSource } from '../core/presentation-policy';
 import { upstreamKeySource } from '../core/tool-model-context';
 import { tool, type Tool } from 'ai';
 import { z } from 'zod';
@@ -790,7 +791,7 @@ export interface SessionToolsDeps {
    * binding for the model to tell one rectangle from another. `null` for a
    * workspace whose layout has never been opened.
    */
-  readPaneGrid?: (workspaceId: string, viewer: AccessActor) => Promise<PaneGridListing | null>;
+  readPaneGrid?: (workspaceId: string, viewer: AccessActor, source: GridTurnSource) => Promise<PaneGridListing | null>;
   /**
    * Apply ONE layout command to the caller's workspace, through the same single
    * writer the `/nodes` route uses — same per-workspace lock, same validation,
@@ -810,6 +811,7 @@ export interface SessionToolsDeps {
     workspaceId: string;
     actor: AccessActor;
     command: LayoutCommand;
+    source: GridTurnSource;
   }) => Promise<{ ok: true; changed: boolean } | { ok: false; reason: string }>;
   /** Fresh conversation ids (client-mint discipline: the id exists before the row). */
   newId: () => string;
@@ -1270,15 +1272,17 @@ export function createSessionTools(deps: SessionToolsDeps): {
   const openOwnGrid = async (
     context: ToolExecutionContext | undefined,
   ): Promise<
-    | { ok: true; workspaceId: string; viewer: AccessActor }
+    | { ok: true; workspaceId: string; viewer: AccessActor; source: GridTurnSource }
     | { ok: false; error: { success: false; error: string } }
   > => {
     const actor = readActor(context);
     if (!actor) return { ok: false, error: NEEDS_AUTH };
     const conversationId = context?.conversationId;
     if (!conversationId) return { ok: false, error: NEEDS_CONVERSATION };
+    const grid = context?.presentationHost?.grid;
+    if (!grid) return { ok: false, error: NO_GRID };
     const workspace = await deps.findOwnWorkspace(conversationId, actor);
-    if (!workspace) return { ok: false, error: NO_GRID };
+    if (workspace?.workspaceId !== grid.workspaceId) return { ok: false, error: NO_GRID };
     // The CREDENTIAL's ceiling, alongside the user's membership below — a
     // binding can point at a workspace in a drive the calling token may not
     // touch (see the note in `list_sessions`). Answers NO_GRID rather than
@@ -1287,7 +1291,7 @@ export function createSessionTools(deps: SessionToolsDeps): {
     if (!(await withinCredentialScope(context, workspace.driveId))) return { ok: false, error: NO_GRID };
     const access = await deps.checkWorkspaceAccess(actor, workspace.workspaceId);
     if (!access.allowed) return { ok: false, error: GRID_ACCESS_LOST };
-    return { ok: true, workspaceId: workspace.workspaceId, viewer: actor };
+    return { ok: true, workspaceId: workspace.workspaceId, viewer: actor, source: { ...grid, conversationId } };
   };
 
   /**
@@ -1320,6 +1324,7 @@ export function createSessionTools(deps: SessionToolsDeps): {
       // never the model's word for who is asking.
       actor: opened.viewer,
       command,
+      source: opened.source,
     });
     if (!result.ok) {
       return {
@@ -1935,7 +1940,7 @@ export function createSessionTools(deps: SessionToolsDeps): {
 
     spawn_shell: tool({
       description:
-        'Open a named PTY shell in THIS conversation\'s own sandbox (provisioned on first touch), starting in /workspace. Opening it runs nothing; drive it with send_shell/read_shell, close with kill_shell. Returns the shellId, the pane it opened in and this workspace\'s pane count — a shell you open is on a human\'s screen until you close it. Omit name to auto-label; bash is for one-shot commands, a shell for long ones. LAUNCHING A LONG JOB so read_shell can see it — a PIPE has no end until the job exits, a FILE ends now: never end a live pipeline in `| tail -N` (prints nothing), and unbuffer every stage but the last (only it writes to this terminal; the rest write to pipes and block-buffer): `stdbuf -oL cmd 2>&1 | grep -v noise` (`stdbuf` carries into child processes, so it works through `npm run`; python ignores it — `python3 -u`; node needs nothing). End with `; echo DONE_$?`: a PTY has no exit code. Or type `stdbuf -oL cmd > /workspace/job.log 2>&1 &` here and poll it from bash: `tail -n 50 /workspace/job.log`.',
+        'Open a named PTY shell in THIS conversation\'s own sandbox (provisioned on first touch), starting in /workspace. Opening it runs nothing; drive it with send_shell/read_shell, close with kill_shell. Returns the shellId, the pane it opened in and this workspace\'s pane count — that placement may be visible in the workspace grid. Omit name to auto-label; bash is for one-shot commands, a shell for long ones. LAUNCHING A LONG JOB so read_shell can see it — a PIPE has no end until the job exits, a FILE ends now: never end a live pipeline in `| tail -N` (prints nothing), and unbuffer every stage but the last (only it writes to this terminal; the rest write to pipes and block-buffer): `stdbuf -oL cmd 2>&1 | grep -v noise` (`stdbuf` carries into child processes, so it works through `npm run`; python ignores it — `python3 -u`; node needs nothing). End with `; echo DONE_$?`: a PTY has no exit code. Or type `stdbuf -oL cmd > /workspace/job.log 2>&1 &` here and poll it from bash: `tail -n 50 /workspace/job.log`.',
       inputSchema: spawnShellInputSchema,
       execute: async ({ name }, options) => {
         const context = readContext(options);
@@ -2131,17 +2136,8 @@ export function createSessionTools(deps: SessionToolsDeps): {
 
         // Labels are a permissioned join (review HIGH 1) — the read says who
         // is reading, so the model sees exactly what this user's own GET would.
-        const layout = await deps.readPaneGrid(opened.workspaceId, opened.viewer);
-        // A workspace whose layout has never been opened is a real, reportable
-        // state — not an error, and not the same as having no workspace.
-        if (!layout) {
-          return {
-            success: true,
-            workspaceId: opened.workspaceId,
-            nodes: [],
-            note: 'This workspace has no layout yet — there is nothing laid out to rearrange.',
-          };
-        }
+        const layout = await deps.readPaneGrid(opened.workspaceId, opened.viewer, opened.source);
+        if (!layout) return NO_GRID;
         return { success: true, workspaceId: opened.workspaceId, nodes: layout.nodes };
       },
     }),

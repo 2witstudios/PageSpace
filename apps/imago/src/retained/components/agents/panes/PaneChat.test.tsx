@@ -13,7 +13,7 @@ vi.mock('../chat/AssistantSessionChat', () => ({ default: () => <div data-assist
 
 const { default: PaneChat } = await import('./PaneChat');
 
-const pane = () => mount(<PaneChat sessionId="s1" conversationId="c1" agentPageId="agent-1" driveId="d1" />);
+const pane = () => mount(<PaneChat sourceNodeId="source-pane" sessionId="s1" conversationId="c1" agentPageId="agent-1" driveId="d1" />);
 
 beforeEach(() => {
   resolved.current = { agent: null, isLoading: false, error: undefined, retry: () => {} };
