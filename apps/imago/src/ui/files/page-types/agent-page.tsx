@@ -56,8 +56,10 @@ export const agentSettingsItems = (isAssistant = false): readonly AgentSettingsM
   ? AGENT_SETTINGS_ITEMS.filter((item) => item.key !== 'access').map((item) => item.key === 'behavior'
     ? { ...item, title: 'Preferences', description: 'Shared assistant preferences and model' }
     : item.key === 'tools'
-      ? { ...item, title: 'Environments', description: 'Home sandbox and local machines' }
-      : item)
+      ? { ...item, title: 'Environments', description: 'Default, cloud and local environments' }
+      : item.key === 'accounts'
+        ? { ...item, description: 'Credentials available to Imago' }
+        : item)
   : AGENT_SETTINGS_ITEMS;
 
 /** The settings category a `?category=` value names; anything else (or none) is Behavior. */

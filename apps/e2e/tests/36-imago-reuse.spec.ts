@@ -114,9 +114,10 @@ test('settings and typed object views stay in Imago', async ({ browser, baseURL 
   await page.goto('/imago/account/overview');
   // The account overview (v3 settings screen): its single h1 is the account's name.
   await expect(page.getByRole('heading', { level: 1, name: user.name, exact: true })).toBeVisible();
-  for (const title of ['Drives', 'Storage', 'Connections', 'AI Providers', 'Personalization']) {
+  for (const title of ['Drives', 'Storage', 'Connections', 'Personalization']) {
     await expect(page.getByRole('link').filter({ hasText: title }).first()).toBeVisible();
   }
+  await expect(page.getByRole('link', { name: /AI providers/i })).toHaveCount(0);
   // Cross-drive Tasks, Calendar, Activity, Console and Messages live on the rail (ADR 0007 D4).
   for (const section of ['tasks', 'calendar', 'activity', 'agents', 'messages']) {
     await expect(page.locator(`a[href$="/account/${section}"]`)).toHaveCount(0);
@@ -124,6 +125,51 @@ test('settings and typed object views stay in Imago', async ({ browser, baseURL 
   if (process.env.NEXT_PUBLIC_DEPLOYMENT_MODE === 'tenant' || process.env.NEXT_PUBLIC_DEPLOYMENT_MODE === 'onprem') {
     await expect(page.getByRole('link').filter({ hasText: /^Billing/ })).toHaveCount(0);
   }
+});
+
+test('IMG-SET built-in Imago settings use the Home page, user credentials and environment defaults', async ({ browser, baseURL }, testInfo) => {
+  const page = await open(browser, baseURL!, imagoPath(user.homeDriveId, 'files'));
+  const response = await browserGet(page, '/api/user/builtin-agents');
+  const { agents } = JSON.parse(response.body) as { agents: { key: string; pageId: string | null }[] };
+  const pageId = agents.find(({ key }) => key === 'imago')?.pageId;
+  expect(pageId).toBeTruthy();
+  const [assistantPage] = await db.select({ parentId: pages.parentId, type: pages.type })
+    .from(pages).where(eq(pages.id, pageId!));
+  expect(assistantPage).toEqual({ parentId: null, type: 'AI_CHAT' });
+
+  await page.goto(`${imagoPath(user.homeDriveId, `files/${pageId}`)}?tab=settings&category=access`);
+  const object = page.locator('[data-slot="object"]');
+  const nav = object.getByRole('navigation', { name: 'Agent settings' });
+  await expect(nav.getByRole('button', { name: /preferences/i })).toBeVisible();
+  await expect(nav.getByRole('button', { name: /^access/i })).toHaveCount(0);
+  await expect(object.getByText('Chat model', { exact: true })).toBeVisible();
+  await expect(object.getByText('Image generation', { exact: true })).toBeVisible();
+  await expect(object.getByText('Provider availability', { exact: true })).toHaveCount(0);
+
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.getByLabel('Account menu', { exact: true }).click();
+  await page.getByRole('radio', { name: 'Light', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await testInfo.attach('imago-settings-light', { body: await object.screenshot(), contentType: 'image/png' });
+
+  await nav.getByRole('button', { name: /^environments/i }).click();
+  await expect(object.getByText('Home', { exact: true })).toBeVisible();
+  await expect(object.getByText('Manage Home environments', { exact: true })).toHaveCount(0);
+
+  await page.getByLabel('Account menu', { exact: true }).click();
+  await page.getByRole('radio', { name: 'Dark', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await page.setViewportSize({ width: 850, height: 760 });
+  await page.goto(`${imagoPath(user.homeDriveId, `files/${pageId}`)}?tab=settings&category=accounts`);
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  const manage = object.getByRole('link', { name: 'Manage credentials' });
+  await expect(manage).toBeVisible();
+  await expect(object.getByRole('button', { name: /add account/i })).toHaveCount(0);
+  await testInfo.attach('imago-settings-narrow-dark', { body: await object.screenshot(), contentType: 'image/png' });
+  await manage.focus();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/\/imago\/account\/agent-accounts/);
 });
 
 test('read-only members cannot edit document or canvas, including while permissions are loading', async ({ browser, baseURL }) => {

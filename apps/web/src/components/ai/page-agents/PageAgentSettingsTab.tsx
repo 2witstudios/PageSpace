@@ -24,6 +24,7 @@ import { useDriveEnvs } from '@/hooks/drive-envs/useDriveEnvs';
 import { AgentIntegrationsPanel } from './AgentIntegrationsPanel';
 import { AgentDreamsPanel, fetchAgentDreams } from './AgentDreamsPanel';
 import { AgentAccountsPanel } from '@/components/agent-accounts/AgentAccountsPanel';
+import { ImagoAccountsPanel } from '@/components/agent-accounts/ImagoAccountsPanel';
 import { AgentScheduledPanel } from './AgentScheduledPanel';
 import {
   AgentSettingsMenu,
@@ -1231,7 +1232,11 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
               <AgentIntegrationsPanel pageId={pageId} driveId={driveId} />
             )}
 
-            {category === 'accounts' && <AgentAccountsPanel scope={{ kind: 'agent_page', pageId }} />}
+            {category === 'accounts' && !builtin.isLoading && !builtin.error && (
+              builtin.imagoPageId === pageId
+                ? <ImagoAccountsPanel pageId={pageId} />
+                : <AgentAccountsPanel scope={{ kind: 'agent_page', pageId }} />
+            )}
 
             {category === 'scheduled' && (
               <AgentScheduledPanel pageId={pageId} driveId={driveId} onOpenConversation={onOpenConversation} />
