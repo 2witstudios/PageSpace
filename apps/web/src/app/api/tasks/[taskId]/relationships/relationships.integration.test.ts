@@ -68,6 +68,14 @@ test.skipIf(!process.env.DATABASE_URL)('linked placement shares canonical task f
   expect((await POST(request('POST', placement), context)).status).toBe(200);
   expect(await read(destination.id, false)).toEqual([]);
   expect(await read(destination.id)).toMatchObject([{ id: task.id, homeList: { pageId: home.id, title: 'Marketing', canEdit: true } }]);
+  expect(await read(home.id)).toMatchObject([{ id: task.id, hasOtherPlacements: true }]);
+  expect((await read(home.id, false))[0].hasOtherPlacements).toBeUndefined();
+  denied.add(destination.id);
+  try {
+    expect((await read(home.id))[0].hasOtherPlacements).toBeUndefined();
+  } finally {
+    denied.delete(destination.id);
+  }
 
   const edited = await updateTask(request('PATCH', { status: 'in_progress', priority: 'high', dueDate: '2027-01-10T00:00:00.000Z' }), {
     params: Promise.resolve({ pageId: home.id, taskId: task.id }),
@@ -85,6 +93,7 @@ test.skipIf(!process.env.DATABASE_URL)('linked placement shares canonical task f
   expect((await DELETE(request('DELETE', placement), context)).status).toBe(200);
   expect(await read(destination.id)).toEqual([]);
   expect(await read(home.id)).toMatchObject([shared]);
+  expect((await read(home.id))[0].hasOtherPlacements).toBeUndefined();
 });
 
 test.skipIf(!process.env.DATABASE_URL)('cross-list prerequisite is advisory, resolves on completion, and refuses cycles', async () => {

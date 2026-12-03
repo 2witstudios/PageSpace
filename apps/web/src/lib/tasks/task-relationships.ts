@@ -119,6 +119,38 @@ export async function readPlacementHomes(auth: AuthResult, placements: readonly 
   }] as const)));
 }
 
+/** Which tasks have another placement the viewer can see. */
+export async function readTasksWithOtherPlacements(auth: AuthResult, listPageId: string, taskIds: readonly string[]) {
+  if (taskIds.length === 0) return new Set<string>();
+  const candidates = await db.select({
+    taskId: taskPlacements.taskId,
+    taskPageId: taskItems.pageId,
+    listPageId: pages.id,
+    driveId: pages.driveId,
+  }).from(taskPlacements)
+    .innerJoin(taskItems, eq(taskItems.id, taskPlacements.taskId))
+    .innerJoin(pages, eq(pages.id, taskPlacements.listPageId))
+    .where(and(
+      inArray(taskPlacements.taskId, taskIds),
+      ne(pages.id, listPageId),
+      eq(pages.type, 'TASK_LIST'),
+      eq(pages.isTrashed, false),
+    ));
+
+  const accessByPage = new Map<string, Promise<boolean>>();
+  const canView = (id: string) => {
+    const access = accessByPage.get(id) ?? canPrincipalViewPage(auth, id);
+    accessByPage.set(id, access);
+    return access;
+  };
+  const visible = await Promise.all(candidates.map(async (entry) => {
+    if (checkMCPDriveScope(auth, entry.driveId)) return null;
+    const access = await Promise.all([entry.taskPageId, entry.listPageId].map(canView));
+    return access.every(Boolean) ? entry.taskId : null;
+  }));
+  return new Set(visible.filter((id): id is string => id !== null));
+}
+
 export async function readTaskBlockers(auth: AuthResult, taskIds: readonly string[]) {
   const blockers = new Map<string, {
     taskId: string;

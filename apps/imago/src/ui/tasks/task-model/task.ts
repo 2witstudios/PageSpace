@@ -74,6 +74,7 @@ export type TaskItemResponse = {
   readonly subTaskCompletedCount?: number;
   readonly homeList?: Omit<TaskPlacementHome, 'statuses'> & { readonly statuses: readonly TaskStatusConfigResponse[] };
   readonly blockers?: readonly TaskBlocker[];
+  readonly hasOtherPlacements?: boolean;
 };
 
 /** GET /api/pages/[pageId]/tasks. */
@@ -181,6 +182,7 @@ export type Assignee = {
   readonly id: string;
   /** The person's name or the agent page's title; empty when unknown. */
   readonly name: string;
+  readonly image?: string;
   /**
    * A person's users.accountType, when the API sent it. An AI agent ACCOUNT
    * (a person-type assignee that is an agent) is marked from this, never from
@@ -213,6 +215,7 @@ export type Task = {
   readonly subtasks: TaskList | null;
   readonly homeList?: TaskPlacementHome;
   readonly blockers?: readonly TaskBlocker[];
+  readonly hasOtherPlacements?: boolean;
   /** The source drive of a linked task's descendants. */
   readonly sourceDriveId?: string;
 };

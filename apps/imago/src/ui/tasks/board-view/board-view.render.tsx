@@ -7,7 +7,7 @@ import { renderProgressMeter } from '../../components/progress-meter/progress-me
 import { renderSegmentedControl } from '../../components/segmented-control/segmented-control.render';
 import { dueDay } from '../task-detail/due-date';
 import { TaskBlockerIndicator } from '../task-detail/task-blocker-indicator';
-import { dueLabel, dueToneOf, priorityFlag } from '../task-meta/task-meta';
+import { dueLabel, dueToneOf, hasTaskLinks, priorityFlag } from '../task-meta/task-meta';
 import type { Task, TaskStatus } from '../task-model/task';
 import { taskCaretClass, taskNoticeClass, taskTitleClass, taskToggleClass } from '../task-row/task-row-class';
 import { laneModes, wipTone, type DropPlace, type LaneMode } from './board';
@@ -53,7 +53,7 @@ import {
   boardSubtasksClass,
   boardToolbarClass,
 } from './board-view-class';
-import { assigneeLabel } from '../task-model/assignee-label';
+import { assigneeFace } from '../task-model/assignee-label';
 
 export type BoardRenderProps = {
   /** The board's accessible name. */
@@ -668,6 +668,9 @@ export function renderBoardCard({
           {cardMenu === null ? null : renderCardMenu(cardMenu)}
         </div>
         <div className={boardCardMetaClass}>
+          {fields === undefined && hasTaskLinks(task) ? renderIcon({
+            name: 'link', size: 15, className: 'text-accent-deep', label: 'Linked task',
+          }) : null}
           {task.homeList ? (
             <span className="text-xs text-ink-muted" title={`Home list: ${task.homeList.title}`}>
               {task.homeList.title}{fields === undefined ? ` · ${task.homeList.statuses.find((entry) => entry.slug === task.status)?.name ?? task.status}` : ''}
@@ -683,8 +686,7 @@ export function renderBoardCard({
               {due(task, today, done)}
               <span className={boardAssigneesClass}>
                 {renderAvatarGroup({
-                  names: task.assignees.map(assigneeLabel),
-                  agents: task.assignees.filter((entry) => entry.type === 'agent').map((entry) => entry.name),
+                  faces: task.assignees.map(assigneeFace),
                   label: 'Assigned to',
                 })}
               </span>

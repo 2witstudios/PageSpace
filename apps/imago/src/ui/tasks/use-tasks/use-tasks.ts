@@ -295,7 +295,7 @@ const createActions = (
     remove: (taskId) =>
       run(onTask(taskId, (tree, at, { task }) => task.homeList === undefined
         ? { list: removeTask(tree, taskId), send: () => deleteTask(client, at) }
-        : { refusal: 'Remove the placement from Task links.' })),
+        : { refusal: 'Use the link button to remove this placement.' })),
     move: (taskId, toIndex) => run(reorder(taskId, toIndex)),
     moveTo: (taskId, move) => {
       const tree = current();

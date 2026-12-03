@@ -8,7 +8,7 @@ import { InlineAdd } from '../../components/inline-add/inline-add';
 import { ProgressMeter } from '../../components/progress-meter/progress-meter';
 import { dueDay } from '../task-detail/due-date';
 import { TaskBlockerIndicator } from '../task-detail/task-blocker-indicator';
-import { dueLabel, dueToneOf, priorityFlag } from '../task-meta/task-meta';
+import { dueLabel, dueToneOf, hasTaskLinks, priorityFlag } from '../task-meta/task-meta';
 import type { Task, TaskList } from '../task-model/task';
 import {
   taskCaretClass,
@@ -22,7 +22,7 @@ import {
 } from '../task-row/task-row-class';
 import { canNestUnder, isDone, progress } from '../task-tree/task-tree';
 import { treeDueClass, treeGripClass, treeMetaClass, treePriorityClass, treeRowShellClass } from './tree-view-class';
-import { assigneeLabel } from '../task-model/assignee-label';
+import { assigneeFace } from '../task-model/assignee-label';
 
 /** Why an edit was refused; `at` is the task (or list page) it was made on. */
 export type TaskNotice = { readonly at: string; readonly message: string };
@@ -103,7 +103,6 @@ const meta = (props: TreeViewRenderProps, task: Task, done: boolean): ReactNode 
   const { done: finished, total } = progress(task);
   const flag = priorityFlag(task);
   const tone = props.today === undefined ? null : dueToneOf(task.dueDate, props.today, done);
-  const agents = task.assignees.filter((entry) => entry.type === 'agent').map((entry) => entry.name);
   return (
     <span className={treeMetaClass}>
       {total > 0 ? <ProgressMeter done={finished} total={total} /> : null}
@@ -114,7 +113,7 @@ const meta = (props: TreeViewRenderProps, task: Task, done: boolean): ReactNode 
         </span>
       )}
       {task.assignees.length === 0 ? null : (
-        <AvatarGroup names={task.assignees.map(assigneeLabel)} agents={agents} label="Assigned to" />
+        <AvatarGroup faces={task.assignees.map(assigneeFace)} label="Assigned to" />
       )}
       {tone === null || props.today === undefined ? null : (
         <time dateTime={dueDay(task.dueDate)} data-tone={tone} className={treeDueClass(tone)}>
@@ -171,7 +170,9 @@ const row = (props: TreeViewRenderProps, list: TaskList, task: Task, level: numb
           </Link>
         )}
         <TaskBlockerIndicator task={task} />
-        {task.homeList ? <span className="text-xs text-ink-muted" title={`Home list: ${task.homeList.title}`}>Linked</span> : null}
+        {fields === undefined && hasTaskLinks(task) ? (
+          <Icon name="link" size={15} className="text-accent-deep" label="Linked task" />
+        ) : null}
         {fields === undefined ? meta(props, task, done) : (
           <>
             {canEditTask
@@ -182,7 +183,7 @@ const row = (props: TreeViewRenderProps, list: TaskList, task: Task, level: numb
         )}
         {fields !== undefined && canEditTask && !open && canNestUnder(level) ? (
           <div className="max-w-full flex-none">
-            <InlineAdd label="Add subtask" placeholder="Subtask title" add={(title) => props.addTask(task.pageId, task.id, title)} />
+            <InlineAdd label="Add subtask" iconOnly placeholder="Subtask title" add={(title) => props.addTask(task.pageId, task.id, title)} />
           </div>
         ) : null}
         {canEditTask && task.homeList === undefined && props.rowMenu !== undefined ? props.rowMenu(task, list) : null}

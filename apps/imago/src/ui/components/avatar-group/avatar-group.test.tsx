@@ -7,7 +7,7 @@ import { renderAvatarGroup } from './avatar-group.render';
 
 describe('AvatarGroup', () => {
   test('renders through renderAvatarGroup', () => {
-    const props = { names: ['Ann Lee', 'Bo Yu'], agents: ['Bo Yu'], label: 'In this chat:' } as const;
+    const props = { faces: [{ name: 'Ann Lee' }, { name: 'Bo Yu', agent: true }], label: 'In this chat:' } as const;
     assert({
       given: 'the same props',
       should: 'render exactly what renderAvatarGroup renders',

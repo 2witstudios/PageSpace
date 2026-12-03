@@ -44,7 +44,14 @@ export const personAssignee = (
   id: string,
   name: string | null | undefined,
   accountType: string | null | undefined,
-): Assignee => ({ type: 'user', id, name: name ?? '', ...(accountType ? { accountType } : {}) });
+  image?: string | null,
+): Assignee => ({
+  type: 'user',
+  id,
+  name: name ?? '',
+  ...(accountType ? { accountType } : {}),
+  ...(image ? { image } : {}),
+});
 
 /**
  * Everyone on a task. task_assignees is the source; a row from before it
@@ -54,13 +61,13 @@ export const assigneesOf = (item: TaskItemResponse): readonly Assignee[] => {
   const rows = item.assignees ?? [];
   if (rows.length > 0) {
     return rows.flatMap((row): Assignee[] => {
-      if (row.userId) return [personAssignee(row.userId, row.user?.name, row.user?.accountType)];
+      if (row.userId) return [personAssignee(row.userId, row.user?.name, row.user?.accountType, row.user?.image)];
       if (row.agentPageId) return [{ type: 'agent', id: row.agentPageId, name: row.agentPage?.title ?? '' }];
       return [];
     });
   }
   return [
-    ...(item.assigneeId ? [personAssignee(item.assigneeId, item.assignee?.name, item.assignee?.accountType)] : []),
+    ...(item.assigneeId ? [personAssignee(item.assigneeId, item.assignee?.name, item.assignee?.accountType, item.assignee?.image)] : []),
     ...(item.assigneeAgentId
       ? [{ type: 'agent' as const, id: item.assigneeAgentId, name: item.assigneeAgent?.title ?? '' }]
       : []),
@@ -89,6 +96,7 @@ export const taskFromItem = (item: TaskItemResponse): Task => ({
   updatedAt: item.updatedAt,
   subtasks: null,
   ...(item.homeList ? { homeList: { ...item.homeList, statuses: statusesFrom(item.homeList.statuses) } } : {}),
+  ...(item.hasOtherPlacements ? { hasOtherPlacements: true } : {}),
   ...(item.blockers ? { blockers: item.blockers } : {}),
 });
 

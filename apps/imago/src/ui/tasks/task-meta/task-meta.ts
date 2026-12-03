@@ -25,6 +25,10 @@ export type PriorityFlag = { readonly level: Exclude<Priority, 'medium'>; readon
 export const priorityFlag = ({ priority }: Task): PriorityFlag | null =>
   priority === 'medium' ? null : { level: priority, label: priority === 'high' ? 'High priority' : 'Low priority' };
 
+/** Relationships visible from this row, including completed prerequisites. */
+export const hasTaskLinks = (task: Task): boolean =>
+  Boolean(task.homeList || task.hasOtherPlacements || task.blockers?.length);
+
 /** In PageSpace's Blocked status. */
 export const isBlocked = (task: Task): boolean => task.status === 'blocked' || (task.blockers?.some((blocker) => !blocker.complete) ?? false);
 

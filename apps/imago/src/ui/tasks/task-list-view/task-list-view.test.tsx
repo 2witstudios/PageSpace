@@ -216,8 +216,8 @@ describe('TaskListView', () => {
       },
     }));
     const row = container.querySelector('li[data-task="z"]');
-    const add = [...(row?.querySelectorAll('button') ?? [])].find((button) => button.textContent === 'Add subtask');
-    if (add === undefined) throw new Error('missing first-subtask control');
+    const add = row?.querySelector<HTMLButtonElement>('button[aria-label="Add subtask"]');
+    if (!add || !add.querySelector('svg') || add.textContent !== '') throw new Error('expected an icon-only first-subtask control');
     click(add);
     const field = row?.querySelector<HTMLInputElement>('input[aria-label="Add subtask"]');
     if (field == null) throw new Error('missing inline field');
@@ -232,6 +232,33 @@ describe('TaskListView', () => {
       should: 'create its first subtask and reveal it on the board',
       actual: web.writes(),
       expected: [{ method: 'POST', url: '/api/pages/page-z/tasks', csrf: 'tok-1', body: { title: 'Check capacity' } }],
+    });
+  });
+
+  test('displaying assignee photos and initials in task rows', async () => {
+    const { container } = await open('u-1', routes({
+      [L1]: () => Response.json(taskListResponse([taskItem('z', {
+        assignees: [
+          { id: '1', taskId: 'z', userId: 'ada', agentPageId: null, user: { id: 'ada', name: 'Ada', image: '/api/avatar/ada/photo.png' } },
+          { id: '2', taskId: 'z', userId: 'lin', agentPageId: null, user: { id: 'lin', name: 'Lin', image: null } },
+        ],
+      })])),
+    }));
+    const faces = container.querySelector('[aria-label="Assigned to Ada, Lin"]');
+    const picture = faces?.querySelector('img');
+    assert({
+      given: 'a row with one assignee with a photo and one without',
+      should: 'show the supplied image and the other assignee’s initial',
+      actual: [picture?.getAttribute('src'), faces?.querySelector('[aria-hidden="true"]')?.textContent],
+      expected: ['/api/avatar/ada/photo.png', 'L'],
+    });
+    if (!picture) throw new Error('missing avatar image');
+    act(() => picture.dispatchEvent(new Event('error')));
+    assert({
+      given: 'an assignee photo that fails to load',
+      should: 'fall back to that assignee’s initial',
+      actual: Array.from(faces?.querySelectorAll('[aria-hidden="true"]') ?? [], (face) => face.textContent),
+      expected: ['A', 'L'],
     });
   });
 
@@ -356,10 +383,10 @@ describe('TaskListView', () => {
       if (!card?.querySelector('[aria-label="Status: Approved"]')) throw new Error('status did not update');
     });
 
-    const links = [...(card?.querySelectorAll('button') ?? [])].find((item) => item.textContent === 'Task links');
-    if (!links) throw new Error('missing task links control');
+    const links = card?.querySelector<HTMLButtonElement>('button[aria-label="Linked task: Approve release copy"]');
+    if (!links?.querySelector('svg') || links.textContent !== '') throw new Error('missing linked icon');
     click(links);
-    const dialog = document.querySelector('[role="dialog"][aria-label="Task links for Approve release copy"]');
+    const dialog = document.querySelector('[role="dialog"][aria-label="Link task: Approve release copy"]');
     const remove = [...(dialog?.querySelectorAll('button') ?? [])].find((item) => item.textContent === 'Remove from this list');
     if (!remove) throw new Error('missing remove placement control');
     click(remove);
@@ -377,8 +404,9 @@ describe('TaskListView', () => {
     });
   });
 
-  test('adding a placement and then choosing an advisory prerequisite from another list', async () => {
+  test('opening the task picker directly, then adding a placement and a prerequisite', async () => {
     let blocked = false;
+    let placed = false;
     const { web, container } = await open('u-1', routes({
       [DRIVE]: () => Response.json({ mode: 'ls', pages: [
         { id: 'l1', title: 'Launch', type: 'TASK_LIST', isTaskLinked: false },
@@ -386,19 +414,24 @@ describe('TaskListView', () => {
       ] }),
       [L1]: () => Response.json(taskListResponse([taskItem('z', {
         title: 'Publish release',
+        hasOtherPlacements: placed,
         blockers: blocked ? [{ taskId: 'approval', pageId: 'page-approval', driveId: 'd1', listPageId: 'marketing', title: 'Approve copy', complete: false }] : [],
-      })])),
+      }), taskItem('nearby', { title: 'Review release notes' })])),
       'GET /api/pages/marketing/tasks?limit=200&offset=0': () => Response.json(taskListResponse([taskItem('approval', { title: 'Approve copy' })])),
       'POST /api/tasks/z/relationships': ({ body }) => {
         if ((body as { kind: string }).kind === 'dependency') blocked = true;
+        else placed = true;
         return Response.json({ ok: true });
       },
     }));
     const row = container.querySelector('li[data-task="z"]');
-    const links = [...(row?.querySelectorAll('button') ?? [])].find((item) => item.textContent === 'Task links');
-    if (!links) throw new Error('missing task links control');
+    const links = row?.querySelector<HTMLButtonElement>('button[aria-label="Link task: Publish release"]');
+    if (!links?.querySelector('svg') || links.textContent !== '') throw new Error('missing link icon');
     click(links);
-    const dialog = document.querySelector('[role="dialog"][aria-label="Task links for Publish release"]');
+    const dialog = document.querySelector('[role="dialog"][aria-label="Link task: Publish release"]');
+    if (!dialog?.querySelector('select[aria-label="Prerequisite"] option[value="nearby"]')) {
+      throw new Error('the task picker did not open with tasks from the current list');
+    }
     const choose = (label: string, value: string) => {
       const field = dialog?.querySelector<HTMLSelectElement>(`select[aria-label="${label}"]`);
       if (!field || ![...field.options].some((option) => option.value === value)) throw new Error(`missing ${label} choice`);
@@ -407,12 +440,15 @@ describe('TaskListView', () => {
         field.dispatchEvent(new Event('change', { bubbles: true }));
       });
     };
+    choose('Relationship', 'placement');
     choose('Task list', 'marketing');
     click(dialog?.querySelector('button[type="submit"]') as HTMLButtonElement);
     await settle(() => {
       if (dialog?.querySelector('[role="status"]')?.textContent !== 'Added.') throw new Error('placement was not saved');
     });
+    if (!row?.querySelector('button[aria-label="Linked task: Publish release"] [data-linked]')) throw new Error('placement is not marked');
     choose('Relationship', 'dependency');
+    choose('Task list', 'marketing');
     await settle(() => {
       if (!dialog?.querySelector('option[value="approval"]')) throw new Error('prerequisite did not load');
     });

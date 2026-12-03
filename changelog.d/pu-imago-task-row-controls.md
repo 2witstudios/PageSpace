@@ -1,0 +1,1 @@
+- Imago Tasks shows assignee photos with initials as a fallback, and task rows use compact buttons for adding subtasks and linking tasks.

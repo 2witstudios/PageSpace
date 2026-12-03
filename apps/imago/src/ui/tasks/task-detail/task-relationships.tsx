@@ -5,9 +5,12 @@ import { useState } from 'react';
 import { useSWRConfig } from 'swr';
 import { useApiClient } from '@/api/swr-provider';
 import { ApiError } from '@/api/errors';
+import { cn } from '../../cn';
+import { Icon } from '../../components/icon/icon';
 import { Popover } from '../../components/popover/popover';
 import { useDriveNames } from '../../frame/drives/use-drive-names';
 import { changeTaskRelationship, type TaskRelationship } from '../task-api/task-api';
+import { hasTaskLinks } from '../task-meta/task-meta';
 import type { Task } from '../task-model/task';
 import { taskHref } from '../task-object/task-route';
 import { allTasks } from '../task-tree/task-tree';
@@ -20,24 +23,32 @@ type Props = {
   readonly task: Task;
   readonly driveId: string;
   readonly currentListId: string;
+  readonly currentListTitle: string;
   readonly canEditTask: boolean;
   readonly canEditPlacement: boolean;
 };
 
-function RelationshipEditor({ task, driveId, currentListId, canEditTask, canEditPlacement }: Props) {
+function RelationshipEditor({ task, driveId, currentListId, currentListTitle, canEditTask, canEditPlacement }: Props) {
   const client = useApiClient();
   const { mutate } = useSWRConfig();
   const drives = useDriveNames(true);
-  const [selectedDrive, setSelectedDrive] = useState(driveId);
-  const [listPageId, setListPageId] = useState('');
+  const homeDriveId = task.homeList?.driveId ?? task.sourceDriveId ?? driveId;
+  const homeList = { pageId: task.homeList?.pageId ?? currentListId, title: task.homeList?.title ?? currentListTitle };
+  const [selectedDrive, setSelectedDrive] = useState(homeDriveId);
+  const [listPageId, setListPageId] = useState(homeList.pageId);
   const [prerequisiteId, setPrerequisiteId] = useState('');
-  const [mode, setMode] = useState<TaskRelationship['kind']>('placement');
+  const [mode, setMode] = useState<TaskRelationship['kind']>('dependency');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const { lists, error: listError } = useDriveTaskLists(canEditTask ? selectedDrive : null);
-  const candidates = lists?.filter((list) => mode === 'dependency' || (list.pageId !== currentListId && list.pageId !== task.homeList?.pageId));
-  const chosen = candidates?.find((list) => list.pageId === listPageId);
-  const { list, error: taskError } = useTaskList(mode === 'dependency' ? chosen?.pageId ?? null : null, chosen?.title ?? '');
+  const available = lists ?? [];
+  const candidates = mode === 'dependency'
+    ? selectedDrive === homeDriveId && !available.some((list) => list.pageId === homeList.pageId)
+      ? [homeList, ...available]
+      : available
+    : available.filter((list) => list.pageId !== currentListId && list.pageId !== homeList.pageId);
+  const chosen = candidates.find((list) => list.pageId === listPageId);
+  const { list, error: taskError } = useTaskList(canEditTask && mode === 'dependency' ? chosen?.pageId ?? null : null, chosen?.title ?? '');
   const prerequisites = list === undefined ? [] : allTasks(list).filter((candidate) =>
     candidate.id !== task.id && !task.blockers?.some((blocker) => blocker.taskId === candidate.id),
   );
@@ -95,7 +106,9 @@ function RelationshipEditor({ task, driveId, currentListId, canEditTask, canEdit
           else if (prerequisites.some((candidate) => candidate.id === prerequisiteId)) void save({ kind: 'dependency', prerequisiteId });
         }}>
           <select aria-label="Relationship" className={select} value={mode} disabled={busy} onChange={(event) => {
-            setMode(event.currentTarget.value === 'dependency' ? 'dependency' : 'placement');
+            const next = event.currentTarget.value === 'placement' ? 'placement' : 'dependency';
+            setMode(next);
+            setListPageId(next === 'dependency' && selectedDrive === homeDriveId ? homeList.pageId : '');
             setPrerequisiteId('');
             setMessage('');
           }}>
@@ -117,8 +130,8 @@ function RelationshipEditor({ task, driveId, currentListId, canEditTask, canEdit
             setPrerequisiteId('');
             setMessage('');
           }}>
-            <option value="">{listError ? 'Could not load lists' : candidates === undefined ? 'Loading lists…' : 'Choose a task list'}</option>
-            {candidates?.map((entry) => <option key={entry.pageId} value={entry.pageId}>{entry.title}</option>)}
+            <option value="">{listError ? 'Could not load lists' : lists === undefined ? 'Loading lists…' : 'Choose a task list'}</option>
+            {candidates.map((entry) => <option key={entry.pageId} value={entry.pageId}>{entry.title}</option>)}
           </select>
           {mode === 'dependency' && chosen !== undefined ? (
             <select aria-label="Prerequisite" className={select} value={prerequisiteId} disabled={busy} onChange={(event) => {
@@ -140,8 +153,26 @@ function RelationshipEditor({ task, driveId, currentListId, canEditTask, canEdit
 }
 
 export function TaskRelationships(props: Props) {
+  const { task } = props;
+  const linked = hasTaskLinks(task);
+  if (!props.canEditTask && !linked) return null;
+  const label = `Link task: ${task.title}`;
+  const triggerLabel = linked ? `Linked task: ${task.title}` : label;
   return (
-    <Popover label={`Task links for ${props.task.title}`} trigger={<button type="button" className={button}>Task links</button>}>
+    <Popover label={label} align="end" trigger={
+      <button
+        type="button"
+        className={cn(
+          'relative inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md hover:bg-surface-overlay hover:text-ink',
+          linked ? 'text-accent-deep' : 'text-ink-muted',
+        )}
+        aria-label={triggerLabel}
+        title={triggerLabel}
+      >
+        <Icon name="link" size={15} />
+        {linked ? <span data-linked="" aria-hidden="true" className="absolute top-1 right-1 size-2 rounded-full bg-current ring-1 ring-background" /> : null}
+      </button>
+    }>
       {() => <RelationshipEditor {...props} />}
     </Popover>
   );

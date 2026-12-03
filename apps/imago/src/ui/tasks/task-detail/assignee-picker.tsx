@@ -7,7 +7,7 @@ import { Icon } from '../../components/icon/icon';
 import { Popover } from '../../components/popover/popover';
 import { menuCheckClass, menuItemClass, menuLabelClass } from '../../components/popover/popover-class';
 import type { Assignee } from '../task-model/task';
-import { assigneeLabel } from '../task-model/assignee-label';
+import { assigneeFace, assigneeLabel } from '../task-model/assignee-label';
 import { AgentMark } from '../../components/agent-mark/agent-mark';
 import {
   taskAssigneeEmptyClass,
@@ -69,7 +69,7 @@ function AssigneeOptions({ assigned, offered, toggle }: AssigneePickerProps): Re
                     onClick={() => toggle(entry)}
                   >
                     <span aria-hidden="true" className="flex">
-                      <Avatar name={entry.name} size="xs" agent={entry.type === 'agent'} />
+                      <Avatar name={entry.name} src={entry.image} size="xs" agent={entry.type === 'agent'} />
                     </span>
                     <span className="min-w-0 flex-1 truncate">{entry.name}</span>
                     {entry.type === 'user' ? <AgentMark accountType={entry.accountType} /> : null}
@@ -88,7 +88,6 @@ function AssigneeOptions({ assigned, offered, toggle }: AssigneePickerProps): Re
 /** The faces on the task as a chip; it opens the people and agents to tick, filtered as typed. */
 export function AssigneePicker(props: AssigneePickerProps): ReactNode {
   const { assigned } = props;
-  const agents = assigned.filter((entry) => entry.type === 'agent').map((entry) => entry.name);
   return (
     <Popover
       label="Assignees"
@@ -97,7 +96,7 @@ export function AssigneePicker(props: AssigneePickerProps): ReactNode {
           {assigned.length === 0 ? (
             <span className={taskUnassignedClass}>Unassigned</span>
           ) : (
-            <AvatarGroup names={assigned.map(assigneeLabel)} agents={agents} label="Assigned to" />
+            <AvatarGroup faces={assigned.map(assigneeFace)} label="Assigned to" />
           )}
           <Icon name="chevronDown" size={12} />
         </button>

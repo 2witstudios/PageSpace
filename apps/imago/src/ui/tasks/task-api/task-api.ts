@@ -267,8 +267,8 @@ export const reorderTasks = (client: ApiClient, plan: ReorderPlan) =>
 /** Who can be put on a drive's tasks: its members, then the agents the viewer can see. */
 export const fetchAssignable = async (client: ApiClient, driveId: string): Promise<readonly Assignee[]> =>
   (await client.apiFetch<AssignablesResponse>(taskPaths.assignees(driveId))).assignees.map(
-    ({ type, id, name, accountType }): Assignee =>
-      type === 'user' ? personAssignee(id, name, accountType) : { type, id, name },
+    ({ type, id, name, accountType, image }): Assignee =>
+      type === 'user' ? personAssignee(id, name, accountType, image) : { type, id, name },
   );
 
 /** One step of where a page sits. */
