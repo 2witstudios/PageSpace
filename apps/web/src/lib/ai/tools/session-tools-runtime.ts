@@ -32,7 +32,7 @@
  */
 
 import { authorizeGridSource } from '../chat-pipeline/presentation-host';
-import { hasGridSource } from '../core/presentation-policy';
+import { filterToolsForPresentation, hasGridSource } from '../core/presentation-policy';
 import { resolveAssistantWorkspaceAccess } from '@/lib/drive-envs/assistant-environment-policy';
 import { findOwnImagoHomeDriveId } from '@/lib/ai/core/imago-agent-context';
 import { resolveUserAssistantIdentity } from '@/lib/ai/core/user-assistant-identity';
@@ -1227,7 +1227,7 @@ export function buildSessionToolsDeps(): SessionToolsDeps {
         enabledTools: (page.enabledTools as string[] | null) ?? null,
         sandboxEnabled: Boolean(page.sandboxEnabled),
         toolExposureMode: page.toolExposureMode === 'search' ? 'search' : 'upfront',
-        registeredToolNames: Object.keys(pageSpaceTools),
+        registeredToolNames: Object.keys(filterToolsForPresentation(pageSpaceTools, null)),
       });
       return { ...surface, notes: surfaceModule.formatAgentToolSurfaceNotes(surface) };
     },

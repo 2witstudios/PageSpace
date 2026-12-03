@@ -779,7 +779,8 @@ it('only the admission receiver gets live parts, even when socket bootstrap join
   deliver(action, 1);
   const presentation = { update: vi.fn(), recover: vi.fn().mockResolvedValue(undefined) };
   openStreamSession(descriptor({ presentation }));
-  expect(presentation.update).toHaveBeenCalledExactlyOnceWith(action);
+  expect(presentation.update).toHaveBeenCalledTimes(1);
+  expect(presentation.update).toHaveBeenCalledWith(action);
   openStreamSession(descriptor({ isOwn: true }));
   expect(consumeStreamJoin).toHaveBeenCalledTimes(1);
 

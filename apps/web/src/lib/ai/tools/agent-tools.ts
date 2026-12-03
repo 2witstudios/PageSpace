@@ -1,3 +1,4 @@
+import { filterToolsForPresentation } from '../core/presentation-policy';
 import { tool } from 'ai';
 import { z } from 'zod';
 import { canActorEditPage, isMcpScoped, toolActor } from './actor-permissions';
@@ -76,10 +77,12 @@ export const agentTools = {
         // newly enable an account-level-only tool (e.g. create_drive) —
         // mirrors the runtime chat/consult tool-list filtering.
         if (enabledTools && enabledTools.length > 0) {
-          const availableToolNames = Object.keys(filterToolsForMcpScope(pageSpaceTools, isMcpScoped(context as ToolExecutionContext)));
-          const invalidTools = enabledTools.filter(toolName => !availableToolNames.includes(toolName));
+          const toolContext = context as ToolExecutionContext;
+          const registered = filterToolsForMcpScope(pageSpaceTools, isMcpScoped(toolContext));
+          const invalidTools = enabledTools.filter(toolName => !Object.hasOwn(registered, toolName));
           if (invalidTools.length > 0) {
-            throw new Error(`Invalid tools specified: ${invalidTools.join(', ')}. Available tools: ${availableToolNames.join(', ')}`);
+            const available = Object.keys(filterToolsForPresentation(registered, toolContext.presentationHost));
+            throw new Error(`Invalid tools specified: ${invalidTools.join(', ')}. Available tools: ${available.join(', ')}`);
           }
         }
 
@@ -224,7 +227,10 @@ export const agentTools = {
           sandboxEnabled: Boolean(updatedAgent.sandboxEnabled),
           toolExposureMode: updatedAgent.toolExposureMode === 'search' ? 'search' : 'upfront',
           registeredToolNames: Object.keys(
-            filterToolsForMcpScope(pageSpaceTools, isMcpScoped(context as ToolExecutionContext)),
+            filterToolsForPresentation(
+              filterToolsForMcpScope(pageSpaceTools, isMcpScoped(context as ToolExecutionContext)),
+              (context as ToolExecutionContext).presentationHost,
+            ),
           ),
         });
         const surfaceNotes = formatConfigSurfaceNotes(surface);
