@@ -169,7 +169,7 @@ test('IMG-SET built-in Imago settings use the Home page, user credentials and en
   await testInfo.attach('imago-settings-narrow-dark', { body: await object.screenshot(), contentType: 'image/png' });
   await manage.focus();
   await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(/\/imago\/account\/agent-accounts/);
+  await expect(page).toHaveURL(/\/settings\/agent-accounts(?:$|\?)/);
 });
 
 test('read-only members cannot edit document or canvas, including while permissions are loading', async ({ browser, baseURL }) => {
