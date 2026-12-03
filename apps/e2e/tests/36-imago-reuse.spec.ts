@@ -164,6 +164,8 @@ test('IMG-SET built-in Imago settings use the Home page, user credentials and en
   await page.setViewportSize({ width: 850, height: 760 });
   await page.goto(`${imagoPath(user.homeDriveId, `files/${pageId}`)}?tab=settings&category=accounts`);
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  const dismissChat = page.getByRole('button', { name: 'Dismiss Imago overlay' });
+  if (await dismissChat.isVisible()) await dismissChat.click();
   const manage = object.getByRole('link', { name: 'Manage credentials' });
   await expect(manage).toBeVisible();
   await expect(object.getByText('Loading credentials…', { exact: true })).toHaveCount(0);
