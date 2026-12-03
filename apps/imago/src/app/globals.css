@@ -1,5 +1,5 @@
 @import 'tailwindcss';
-@import '../../../web/src/styles/thin-scrollbar.css';
+@import '../../../web/src/styles/scrollbars.css';
 @import './theme/reset.css';
 @import './theme/components.css';
 @import './theme/frame.css';

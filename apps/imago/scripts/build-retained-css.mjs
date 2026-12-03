@@ -17,7 +17,7 @@ const imagoToken = (name) => {
 let css = await readFile(classicSource, 'utf8');
 css = css.replace('../styles/tiptap.css', '../retained/styles/tiptap.css');
 // Imago's global stylesheet already shares this treatment with Classic.
-css = css.replace('@import "../styles/thin-scrollbar.css";\n', '');
+css = css.replace('@import "../styles/scrollbars.css";\n', '');
 // Explicit scan of retained features, not the classic application shell.
 css = css.replace('@import "tailwindcss";', '@import "tailwindcss" source(none);');
 // No @tailwindcss/typography: classic never loads it, so its `prose` classes are inert there and

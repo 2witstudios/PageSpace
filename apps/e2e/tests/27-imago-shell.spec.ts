@@ -464,6 +464,49 @@ test.describe('signed in', () => {
     expect(scrollbar).toEqual({ scrollTop: 100, width: '4px', radius: '2px', track: 'rgba(0, 0, 0, 0)' });
   });
 
+  test('Tasks, chat and retained scrollers share styling and respect forced colors', async ({ page }) => {
+    const list = await factories.createPage(homeDriveId, { type: 'TASK_LIST', title: 'Task scrollbar', content: '' });
+    const document = await factories.createPage(homeDriveId, { title: 'Editor scrollbar' });
+    await page.setViewportSize({ width: 1440, height: 700 });
+    await page.goto(imagoPath(homeDriveId, `tasks/${list.id}`));
+    await hydrated(page);
+    const object = pageColumn(page);
+    const body = object.locator('.overflow-y-auto').first();
+    const controls = object.getByRole('toolbar', { name: 'List controls' }).locator('.overflow-x-auto');
+    await expect(body).toHaveCSS('overflow-y', 'auto');
+    await expect(controls).toHaveCSS('overflow-x', 'auto');
+    const scrollbar = (node: Locator) => node.evaluate((element) => ({
+      width: getComputedStyle(element, '::-webkit-scrollbar').width,
+      height: getComputedStyle(element, '::-webkit-scrollbar').height,
+      radius: getComputedStyle(element, '::-webkit-scrollbar-thumb').borderRadius,
+    }));
+    expect(await scrollbar(body)).toEqual({ width: '10px', height: '10px', radius: '10px' });
+    expect(await scrollbar(controls)).toEqual(await scrollbar(body));
+    const chatBody = imagoColumn(page).locator('.overflow-y-auto').first();
+    await expect(chatBody).toHaveCSS('overflow-y', 'auto');
+    expect(await scrollbar(chatBody)).toEqual(await scrollbar(body));
+
+    await page.emulateMedia({ forcedColors: 'active' });
+    await expect.poll(() => scrollbar(body)).toEqual({ width: 'auto', height: 'auto', radius: '0px' });
+    const sidebar = listPane(page).locator('.scrollbar-thin');
+    expect(await scrollbar(sidebar)).toEqual(await scrollbar(body));
+    const nativeColors = await sidebar.evaluate((element) => {
+      const style = getComputedStyle(element);
+      return [style.scrollbarWidth, style.scrollbarColor];
+    });
+    expect(nativeColors).toEqual(['auto', 'auto']);
+
+    await page.emulateMedia({ forcedColors: 'none' });
+    await page.goto(imagoPath(homeDriveId, `files/${document.id}`));
+    const editor = object.locator('.middle-section-scroll');
+    await expect(editor).toHaveCSS('overflow-y', 'auto');
+    const thumb = () => editor.evaluate((node) => getComputedStyle(node, '::-webkit-scrollbar-thumb').backgroundColor);
+    expect(await scrollbar(editor)).toEqual({ width: '6px', height: '6px', radius: '10px' });
+    expect(await thumb()).toBe('rgba(0, 0, 0, 0)');
+    await editor.hover();
+    await expect.poll(thumb).not.toBe('rgba(0, 0, 0, 0)');
+  });
+
   test('Windows desktop chrome excludes the document head from native drag and maximize fallback', async ({ page }) => {
     const file = await factories.createPage(homeDriveId, { title: 'Document drag regression' });
     await page.setViewportSize({ width: 1440, height: 900 });
