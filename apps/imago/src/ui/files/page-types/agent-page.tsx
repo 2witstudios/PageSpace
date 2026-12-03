@@ -52,15 +52,18 @@ const AGENT_SETTINGS_ITEMS: readonly AgentSettingsMenuItem[] = [
   { key: 'dreams', title: 'Dreams', description: 'Nightly memory tidy-up and dream journal', icon: Moon },
 ];
 
-export const agentSettingsItems = (isAssistant = false): readonly AgentSettingsMenuItem[] => isAssistant
-  ? AGENT_SETTINGS_ITEMS.filter((item) => item.key !== 'access').map((item) => item.key === 'behavior'
-    ? { ...item, title: 'Preferences', description: 'Shared assistant preferences and model' }
-    : item.key === 'tools'
-      ? { ...item, title: 'Environments', description: 'Default, cloud and local environments' }
-      : item.key === 'accounts'
-        ? { ...item, description: 'Credentials available to Imago' }
-        : item)
-  : AGENT_SETTINGS_ITEMS;
+const ASSISTANT_SETTING_LABELS: Partial<Record<AgentSettingsCategory, Partial<Pick<AgentSettingsMenuItem, 'title' | 'description'>>>> = {
+  behavior: { title: 'Preferences', description: 'Assistant preferences and default models' },
+  tools: { title: 'Environments', description: 'Default, cloud and local environments' },
+  accounts: { description: 'Credentials available to Imago' },
+};
+
+const ASSISTANT_SETTINGS_ITEMS = AGENT_SETTINGS_ITEMS
+  .filter(({ key }) => key !== 'access')
+  .map((item) => ({ ...item, ...ASSISTANT_SETTING_LABELS[item.key] }));
+
+export const agentSettingsItems = (isAssistant = false): readonly AgentSettingsMenuItem[] =>
+  isAssistant ? ASSISTANT_SETTINGS_ITEMS : AGENT_SETTINGS_ITEMS;
 
 /** The settings category a `?category=` value names; anything else (or none) is Behavior. */
 export const agentCategoryFrom = (value: string | null, isAssistant = false): AgentSettingsCategory =>
