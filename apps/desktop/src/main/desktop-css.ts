@@ -11,6 +11,7 @@ export const DESKTOP_FRAME_ATTRIBUTE = 'data-desktop-frame';
 export const DESKTOP_DRAG_ATTRIBUTE = 'data-desktop-drag';
 
 const FRAME = `[${DESKTOP_FRAME_ATTRIBUTE}]`;
+const WIDE_FRAME = `${FRAME}:not([data-tier="phone"])`;
 const DRAG = `[${DESKTOP_DRAG_ATTRIBUTE}]`;
 
 export const CLASSIC_CHROME_SELECTOR = [
@@ -39,15 +40,19 @@ function genericChromeCss(isMacOS: boolean): string {
 
 /** Imago's own frame: the spine inset, and drag regions on its empty chrome. */
 function imagoFrameCss(isMacOS: boolean): string {
-  const inset = isMacOS
+  const macChrome = isMacOS
     ? `
-    ${FRAME} nav[aria-label="Sections"] {
+    ${WIDE_FRAME} nav[aria-label="Sections"] {
       padding-top: 44px !important;
+    }
+
+    ${WIDE_FRAME} [data-desktop-mac-drag] {
+      -webkit-app-region: drag;
     }
   `
     : '';
-  return `${inset}
-    ${FRAME} ${DRAG} {
+  return `${macChrome}
+    ${WIDE_FRAME} ${DRAG} {
       -webkit-app-region: drag;
     }
 

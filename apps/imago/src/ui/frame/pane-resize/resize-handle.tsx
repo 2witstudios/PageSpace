@@ -25,12 +25,24 @@ type Drag = {
   readonly row: HTMLElement;
   readonly hit: HTMLElement;
   readonly property: string;
+  readonly sheetMotion: readonly Animation[];
   width: number;
 };
 
 const cleanDrag = (active: Drag) => {
   active.row.style.removeProperty(active.property);
   delete active.row.dataset.workspaceResizing;
+  for (const animation of active.sheetMotion) {
+    if (animation.playState === 'paused') animation.play();
+  }
+};
+
+const pauseSheetMotion = (row: HTMLElement): Animation[] => {
+  const animations = Array.from(row.querySelectorAll(':scope > [data-slot] > .floating-sheet'))
+    .flatMap((sheet) => sheet.getAnimations?.() ?? [])
+    .filter((animation) => animation.playState === 'running');
+  for (const animation of animations) animation.pause();
+  return animations;
 };
 
 /** Move both adjacent panes during a drag and persist the width when the drag settles. */
@@ -71,10 +83,12 @@ export function ResizeHandle({ column, width, edge, max, onResize }: ResizeHandl
     event.preventDefault();
     event.currentTarget.setPointerCapture(event.pointerId);
     event.currentTarget.dataset.active = '';
+    // Hold the live gutter while the seam follows the pointer.
+    const sheetMotion = pauseSheetMotion(row);
     row.dataset.workspaceResizing = '';
     row.style.setProperty(property, `${startWidth}px`);
     document.body.classList.add('select-none');
-    drag.current = { pointerId: event.pointerId, startX: event.clientX, startWidth, row, hit: event.currentTarget, property, width: startWidth };
+    drag.current = { pointerId: event.pointerId, startX: event.clientX, startWidth, row, hit: event.currentTarget, property, sheetMotion, width: startWidth };
   };
 
   const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {

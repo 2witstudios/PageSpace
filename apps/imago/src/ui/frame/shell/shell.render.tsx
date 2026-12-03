@@ -48,7 +48,7 @@ export function renderShell(props: ShellRenderProps): ReactNode {
       data-imago={workspace.columns.imago}
       data-tier={tier}
       data-hydrated={hydrated ? '' : undefined}
-      data-desktop-frame={!phone && props.desktopFrame ? '' : undefined}
+      data-desktop-frame={props.desktopFrame ? '' : undefined}
     >
       <nav
         aria-label="Sections"

@@ -454,19 +454,27 @@ test.describe('signed in', () => {
       rows.setAttribute('aria-hidden', 'true');
       element.append(rows);
       element.scrollTop = 100;
+      const style = getComputedStyle(element);
+      const thumb = getComputedStyle(element, '::-webkit-scrollbar-thumb');
       return {
         scrollTop: element.scrollTop,
         width: getComputedStyle(element, '::-webkit-scrollbar').width,
-        radius: getComputedStyle(element, '::-webkit-scrollbar-thumb').borderRadius,
+        radius: thumb.borderRadius,
+        thumb: thumb.backgroundColor,
         track: getComputedStyle(element, '::-webkit-scrollbar-track').backgroundColor,
+        standard: [style.scrollbarWidth, style.scrollbarColor],
       };
     });
-    expect(scrollbar).toEqual({ scrollTop: 100, width: '4px', radius: '2px', track: 'rgba(0, 0, 0, 0)' });
+    expect(scrollbar).toMatchObject({
+      scrollTop: 100, width: '4px', radius: '2px', track: 'rgba(0, 0, 0, 0)', standard: ['auto', 'auto'],
+    });
+    expect(scrollbar.thumb).not.toBe('rgba(0, 0, 0, 0)');
   });
 
   test('Tasks, chat and retained scrollers share styling and respect forced colors', async ({ page }) => {
+    test.setTimeout(60_000);
     const list = await factories.createPage(homeDriveId, { type: 'TASK_LIST', title: 'Task scrollbar', content: '' });
-    const document = await factories.createPage(homeDriveId, { title: 'Editor scrollbar' });
+    const document = await factories.createPage(homeDriveId, { title: 'Editor scrollbar', content: '<p>Document content</p>' });
     await page.setViewportSize({ width: 1440, height: 700 });
     await page.goto(imagoPath(homeDriveId, `tasks/${list.id}`));
     await hydrated(page);
@@ -475,36 +483,43 @@ test.describe('signed in', () => {
     const controls = object.getByRole('toolbar', { name: 'List controls' }).locator('.overflow-x-auto');
     await expect(body).toHaveCSS('overflow-y', 'auto');
     await expect(controls).toHaveCSS('overflow-x', 'auto');
-    const scrollbar = (node: Locator) => node.evaluate((element) => ({
-      width: getComputedStyle(element, '::-webkit-scrollbar').width,
-      height: getComputedStyle(element, '::-webkit-scrollbar').height,
-      radius: getComputedStyle(element, '::-webkit-scrollbar-thumb').borderRadius,
-    }));
-    expect(await scrollbar(body)).toEqual({ width: '10px', height: '10px', radius: '10px' });
-    expect(await scrollbar(controls)).toEqual(await scrollbar(body));
-    const chatBody = imagoColumn(page).locator('.overflow-y-auto').first();
-    await expect(chatBody).toHaveCSS('overflow-y', 'auto');
-    expect(await scrollbar(chatBody)).toEqual(await scrollbar(body));
-
-    await page.emulateMedia({ forcedColors: 'active' });
-    await expect.poll(() => scrollbar(body)).toEqual({ width: 'auto', height: 'auto', radius: '0px' });
-    const sidebar = listPane(page).locator('.scrollbar-thin');
-    expect(await scrollbar(sidebar)).toEqual(await scrollbar(body));
-    const nativeColors = await sidebar.evaluate((element) => {
+    const scrollbar = (node: Locator) => node.evaluate((element) => {
       const style = getComputedStyle(element);
-      return [style.scrollbarWidth, style.scrollbarColor];
+      const bar = getComputedStyle(element, '::-webkit-scrollbar');
+      const thumb = getComputedStyle(element, '::-webkit-scrollbar-thumb');
+      return {
+        width: bar.width,
+        height: bar.height,
+        radius: thumb.borderRadius,
+        thumb: thumb.backgroundColor,
+        standard: [style.scrollbarWidth, style.scrollbarColor],
+      };
     });
-    expect(nativeColors).toEqual(['auto', 'auto']);
+    const chatBody = imagoColumn(page).getByTestId('chat-messages-area').locator('..');
+    await expect(chatBody).toHaveCSS('overflow-y', 'auto', { timeout: 15_000 });
+    for (const scroller of [body, controls, chatBody]) {
+      const styled = await scrollbar(scroller);
+      expect(styled).toMatchObject({ width: '10px', height: '10px', radius: '10px', standard: ['auto', 'auto'] });
+      expect(styled.thumb).not.toBe('rgba(0, 0, 0, 0)');
+    }
+
+    const native = { width: 'auto', height: 'auto', radius: '0px', standard: ['auto', 'auto'] };
+    await page.emulateMedia({ forcedColors: 'active' });
+    await expect.poll(() => scrollbar(body)).toMatchObject(native);
+    const sidebar = listPane(page).locator('.scrollbar-thin');
+    expect(await scrollbar(sidebar)).toMatchObject(native);
 
     await page.emulateMedia({ forcedColors: 'none' });
     await page.goto(imagoPath(homeDriveId, `files/${document.id}`));
     const editor = object.locator('.middle-section-scroll');
-    await expect(editor).toHaveCSS('overflow-y', 'auto');
-    const thumb = () => editor.evaluate((node) => getComputedStyle(node, '::-webkit-scrollbar-thumb').backgroundColor);
-    expect(await scrollbar(editor)).toEqual({ width: '6px', height: '6px', radius: '10px' });
-    expect(await thumb()).toBe('rgba(0, 0, 0, 0)');
+    await expect(editor).toHaveCSS('overflow-y', 'auto', { timeout: 15_000 });
+    expect(await scrollbar(editor)).toMatchObject({
+      width: '6px', height: '6px', radius: '10px', thumb: 'rgba(0, 0, 0, 0)', standard: ['auto', 'auto'],
+    });
     await editor.hover();
-    await expect.poll(thumb).not.toBe('rgba(0, 0, 0, 0)');
+    await expect.poll(async () => (await scrollbar(editor)).thumb).not.toBe('rgba(0, 0, 0, 0)');
+    await page.emulateMedia({ forcedColors: 'active' });
+    await expect.poll(() => scrollbar(editor)).toMatchObject(native);
   });
 
   test('Windows desktop chrome excludes the document head from native drag and maximize fallback', async ({ page }) => {
@@ -537,12 +552,38 @@ test.describe('signed in', () => {
     const maximizeCalls = () => page.evaluate(() => Reflect.get(window, 'maximizeCalls'));
     expect(await maximizeCalls()).toBe(0);
     // Positive control for the injected listener, outside the Imago frame.
-    await page.evaluate(() => {
+    const classicRegions = await page.evaluate(() => {
       const classicHeader = document.createElement('header');
+      const action = document.createElement('button');
+      const icon = document.createElement('span');
+      action.append(icon);
+      classicHeader.append(action);
       document.body.append(classicHeader);
+      icon.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+      const controlCalls = Reflect.get(window, 'maximizeCalls');
       classicHeader.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+      return [getComputedStyle(classicHeader).getPropertyValue('-webkit-app-region'), controlCalls];
     });
+    expect(classicRegions).toEqual(['drag', 0]);
     expect(await maximizeCalls()).toBe(1);
+
+    await page.setViewportSize({ width: 580, height: 900 });
+    await expect(shell(page)).toHaveAttribute('data-tier', 'phone');
+    await expect(shell(page)).toHaveAttribute('data-desktop-frame', '');
+    const phoneTitle = header.getByText(file.title, { exact: true });
+    await expect(phoneTitle).toBeVisible();
+    expect(await appRegion(header)).toBe('none');
+    expect(await appRegion(page.locator('[data-slot="rail"]'))).toBe('none');
+    await phoneTitle.dblclick();
+    expect(await maximizeCalls()).toBe(1);
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(shell(page)).toHaveAttribute('data-tier', 'desktop');
+    const chatSpacer = imagoColumn(page).locator('[data-desktop-mac-drag]');
+    expect(await appRegion(chatSpacer)).toBe('none');
+    await page.addStyleTag({ content: buildDesktopCss(true) });
+    expect(await appRegion(chatSpacer)).toBe('drag');
+    expect(await appRegion(header)).toBe('none');
   });
 
   test('the object and Imago share a moving edge and rapid reversal restores the seam', async ({ page }, testInfo) => {
@@ -635,7 +676,11 @@ test.describe('signed in', () => {
       const opening = await transitionTo(show, 'inline');
       const resumed = hold(opening, 0);
       const reopening = hold(opening, 0.5);
-      for (const transition of opening) transition.play();
+      // Hold the opening seam under the mouse, then restore normal animation as the pointer goes down.
+      const seam = document.querySelector('[aria-label="Resize sidebar"]')!;
+      seam.addEventListener('pointerdown', () => {
+        for (const transition of opening) transition.play();
+      }, { capture: true, once: true });
       return { before, mid, resumed, reopening, handedOff };
     });
     expect(reversal.handedOff).toBe(true);
@@ -657,7 +702,23 @@ test.describe('signed in', () => {
     await testInfo.attach('held reversal geometry', {
       body: Buffer.from(JSON.stringify(reversal, null, 2)), contentType: 'application/json',
     });
+    const sidebarSeam = page.getByRole('separator', { name: 'Resize sidebar' });
+    const sidebarHit = await sidebarSeam.boundingBox();
+    if (sidebarHit === null) throw new Error('No sidebar resize seam');
+    await page.mouse.move(sidebarHit.x + sidebarHit.width / 2, sidebarHit.y + sidebarHit.height / 2);
+    await page.mouse.down();
+    const duringResize = await pageColumn(page).locator('.floating-sheet').evaluate(async (sheet) => {
+      const style = getComputedStyle(sheet);
+      const sample = () => [style.marginLeft, style.borderTopLeftRadius];
+      const before = sample();
+      for (let frame = 0; frame < 5; frame++) await new Promise(requestAnimationFrame);
+      return [before, sample()];
+    });
+    expect(parseFloat(duringResize[0][0])).toBeLessThan(10);
+    expect(duringResize[1]).toEqual(duringResize[0]);
+    await page.mouse.up();
     await expect.poll(() => widthOf(sidebar)).toBe(reversal.before.width);
+    await expect(pageColumn(page).locator('.floating-sheet')).toHaveCSS('margin-left', '10px');
 
     const seam = page.getByRole('separator', { name: 'Resize Imago' });
     await seam.focus();

@@ -22,6 +22,7 @@ const rulesFor = (css: string, selector: string): readonly Rule[] =>
   rulesOf(css).filter((rule) => rule.selector.split(',').some((part) => part.trim() === selector));
 
 const FRAME = '[data-desktop-frame]';
+const WIDE_FRAME = `${FRAME}:not([data-tier="phone"])`;
 
 describe('buildDesktopCss()', () => {
   it('gives the generic header and nav drag regions on every platform', () => {
@@ -45,8 +46,8 @@ describe('buildDesktopCss()', () => {
   });
 
   it('insets the imago spine by 44px on macOS so the traffic lights clear the drive tile', () => {
-    expect(rulesFor(buildDesktopCss(true), `${FRAME} nav[aria-label="Sections"]`)).toStrictEqual([
-      { selector: `${FRAME} nav[aria-label="Sections"]`, body: 'padding-top: 44px !important;' },
+    expect(rulesFor(buildDesktopCss(true), `${WIDE_FRAME} nav[aria-label="Sections"]`)).toStrictEqual([
+      { selector: `${WIDE_FRAME} nav[aria-label="Sections"]`, body: 'padding-top: 44px !important;' },
     ]);
     expect(buildDesktopCss(false)).not.toContain('padding-top: 44px');
   });
@@ -54,14 +55,17 @@ describe('buildDesktopCss()', () => {
   it('marks the explicit drag regions inside imago, with the tabs kept no-drag', () => {
     const css = buildDesktopCss(true);
     expect({
-      drag: rulesFor(css, `${FRAME} [data-desktop-drag]`).map((rule) => rule.body),
+      drag: rulesFor(css, `${WIDE_FRAME} [data-desktop-drag]`).map((rule) => rule.body),
+      macDrag: rulesFor(css, `${WIDE_FRAME} [data-desktop-mac-drag]`).map((rule) => rule.body),
       tabs: rulesFor(css, `${FRAME} [role="tab"]`).map((rule) => rule.body),
       tabChildren: rulesFor(css, `${FRAME} [role="tab"] *`).map((rule) => rule.body),
     }).toStrictEqual({
       drag: ['-webkit-app-region: drag;'],
+      macDrag: ['-webkit-app-region: drag;'],
       tabs: ['-webkit-app-region: no-drag;'],
       tabChildren: ['-webkit-app-region: no-drag;'],
     });
+    expect(rulesFor(buildDesktopCss(false), `${WIDE_FRAME} [data-desktop-mac-drag]`)).toHaveLength(0);
   });
 
   it('keeps buttons, links and inputs no-drag everywhere', () => {
