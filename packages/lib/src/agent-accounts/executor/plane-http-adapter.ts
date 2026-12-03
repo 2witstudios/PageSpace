@@ -29,7 +29,7 @@
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { TenantId } from '@pagespace/db/schema/agent-accounts';
-import type { OwnerConsent, PlaneBindings, PlaneConsenters, PlaneScope, SecretRef, StoreAdapter } from '../store/store-adapter';
+import type { GoogleCredentialIdentity, OwnerConsent, PlaneBindings, PlaneConsenters, PlaneScope, SecretRef, StoreAdapter } from '../store/store-adapter';
 import type { UsageLedger } from '../store/usage-ledger-repository';
 import type { CredentialVersion, PolicyVersion } from '@pagespace/db/schema/agent-accounts';
 import type { ModelKeyCleanupRepository } from '../model-key-cleanup-repository';
@@ -250,7 +250,7 @@ export function createPlaneRequestHandler(deps: PlaneRequestHandlerDeps): (req: 
       const described = await deps.store.describe({ ref: ref as SecretRef, ...(includeOAuthScopes && { includeOAuthScopes }), identity: { tenantId: ref.tenantId as TenantId, identityId: tenant.identityId, channel: 'manage', blastRadius: 'tenant' } });
       const result: PlaneDescribeResult = described.ok
         ? { ok: true, policyVersion: described.bindings.policyVersion, consenters: described.consenters, revoked: described.revokedAt !== null,
-            ...(described.oauthScopes && { oauth: { version: described.version, scopes: described.oauthScopes } }) }
+            ...(described.oauthScopes && { oauth: { version: described.version, scopes: described.oauthScopes, hasGoogleIdentity: described.googleIdentity !== undefined } }) }
         : { ok: false, reason: described.reason };
       return send(res, 200, result);
     }
@@ -281,6 +281,19 @@ export function createPlaneRequestHandler(deps: PlaneRequestHandlerDeps): (req: 
       const endpoint = deps.oauth === null || !Object.prototype.hasOwnProperty.call(deps.oauth.endpoints, providerSlug) ? undefined : deps.oauth.endpoints[providerSlug];
       const client = deps.oauth?.clientFor(providerSlug) ?? null;
       if (deps.oauth === null || endpoint === undefined || client === null) return refuse('not_configured');
+      const existingTenant = reconnect ? await deps.provisioner.identityOf(ref.tenantId as TenantId) : null;
+      let reconnectIdentity: GoogleCredentialIdentity | undefined;
+      if (reconnect) {
+        if (existingTenant === null) return refuse('store_unavailable');
+        const original = await deps.store.describe({
+          ref: ref as SecretRef, includeOAuthScopes: true,
+          identity: { tenantId: ref.tenantId as TenantId, identityId: existingTenant.identityId, channel: 'manage', blastRadius: 'tenant' },
+        });
+        if (!original.ok) return refuse('store_unavailable');
+        if (original.revokedAt !== null || original.version !== reconnect.expectedVersion) return refuse('version_conflict');
+        if (!original.googleIdentity) return refuse('identity_invalid');
+        reconnectIdentity = original.googleIdentity;
+      }
       const built = buildTokenEndpointRequest({
         tokenEndpoint: endpoint.tokenEndpoint,
         clientAuth: endpoint.clientAuth,
@@ -290,9 +303,9 @@ export function createPlaneRequestHandler(deps: PlaneRequestHandlerDeps): (req: 
       if (!built.ok) return refuse('exchange_failed');
       const reading = interpretTokenResponse({ send: await deps.oauth.network.send(built.request), now: deps.now() });
       if (!reading.ok) return refuse(reading.failure.kind === 'status' && reading.failure.status >= 400 && reading.failure.status < 500 ? 'exchange_refused' : 'exchange_failed');
-      const planned = planEnrolledMaterial({ body: reading.body, endpoint, clientId: client.clientId, requestedScopes, reconnectEmail: reconnect?.email, now: deps.now() });
+      const planned = planEnrolledMaterial({ body: reading.body, endpoint, clientId: client.clientId, requestedScopes, reconnectIdentity, now: deps.now() });
       if (!planned.ok) return refuse(planned.reason);
-      const tenant = await deps.provisioner.ensureTenant(ref.tenantId as TenantId);
+      const tenant = existingTenant ?? await deps.provisioner.ensureTenant(ref.tenantId as TenantId);
       if (tenant === null) return refuse('store_unavailable');
       const put = await deps.store.put({
         ref: ref as SecretRef,

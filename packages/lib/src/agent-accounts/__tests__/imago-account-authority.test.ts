@@ -48,6 +48,7 @@ function setup() {
   const revoke = vi.fn<AccountAuthorityDeps['plane']['revoke']>().mockResolvedValue({ ok: true, revokedAt: now });
   const usage = vi.fn<AccountAuthorityDeps['plane']['usage']>().mockResolvedValue({ ok: true, usesThisHour: 0, bytesOutThisHour: 0, concurrent: 0 });
   const captureKey = vi.fn<AccountAuthorityDeps['plane']['captureKey']>().mockResolvedValue({ ok: false, reason: 'plane_unavailable' });
+  const erase = vi.fn<AccountAuthorityDeps['plane']['delete']>().mockResolvedValue({ ok: true, removed: true, upstream: 'not_attempted' });
   const facts = {
     findImago: vi.fn<AccountAuthorityDeps['facts']['findImago']>(async (filter) =>
       ('pageId' in filter ? filter.pageId === imago.pageId : filter.userId === imago.userId) ? imago : null,
@@ -76,7 +77,7 @@ function setup() {
   const authority = createAccountAuthority({
     accounts: accounts as unknown as AccountAuthorityDeps['accounts'],
     facts,
-    plane: { execute, describe: describeAccount, oauthExchange, revoke, usage, captureKey } as unknown as AccountAuthorityDeps['plane'],
+    plane: { execute, describe: describeAccount, oauthExchange, revoke, usage, captureKey, delete: erase } as unknown as AccountAuthorityDeps['plane'],
     authorityKey: { keyId: 'test-key', publicKey: new Uint8Array(), sign: () => new Uint8Array(64) },
     presenterKeyId: 'presenter' as PresenterKeyId,
     registry: [],
@@ -86,10 +87,24 @@ function setup() {
     hash: (bytes) => createHash('sha3-256').update(bytes).digest('hex'),
     now: () => now,
   });
-  return { authority, accounts, execute, facts, rows, describeAccount, oauthExchange, revoke };
+  return { authority, accounts, execute, facts, rows, describeAccount, oauthExchange, revoke, erase };
 }
 
 describe('Imago credentials', () => {
+  it('only erases the rejected saved sign-in for this login, person and assistant', async () => {
+    const { authority, accounts, rows, erase } = setup();
+    const imagoSignIn = account('imago-sign-in', { kind: 'session', loginAccountId: 'shared-login', sessionUserId: actor.userId, sessionAgentPageId: imago.pageId, sessionGlobalAssistant: false });
+    const classicSignIn = account('classic-sign-in', { ...imagoSignIn, id: 'classic-sign-in', sessionAgentPageId: null, sessionGlobalAssistant: true });
+    rows.push(imagoSignIn, classicSignIn);
+    accounts.markRevoked.mockResolvedValue({ ...imagoSignIn, status: 'revoked' });
+    const request = { actor, caller, loginAccountId: 'shared-login' };
+    expect(await authority.invalidateRestoredSession({ ...request, sessionAccountId: classicSignIn.id })).toBe(false);
+    expect(await authority.invalidateRestoredSession({ ...request, loginAccountId: 'other', sessionAccountId: imagoSignIn.id })).toBe(false);
+    expect(await authority.invalidateRestoredSession({ ...request, sessionAccountId: imagoSignIn.id })).toBe(true);
+    expect(accounts.markRevoked.mock.calls).toEqual([[{ id: imagoSignIn.id, at: now }]]);
+    expect(erase.mock.calls).toEqual([[{ ref: { tenantId: imagoSignIn.tenantId, accountId: imagoSignIn.id, kind: 'session' } }]]);
+  });
+
   it('reconnects an expired legacy Google account in place using its stored scopes and policy', async () => {
     const { authority, accounts, rows, describeAccount, oauthExchange } = setup();
     const scopes = ['https://www.googleapis.com/auth/gmail.readonly'];
@@ -103,7 +118,7 @@ describe('Imago credentials', () => {
     } satisfies AgentAccountRecord;
     rows.push(row);
     const consenters = { kind: 'pinned' as const, userIds: [caller.actingHumanUserId] };
-    describeAccount.mockResolvedValue({ ok: true, policyVersion: 5, consenters, revoked: false, oauth: { version: 2, scopes } });
+    describeAccount.mockResolvedValue({ ok: true, policyVersion: 5, consenters, revoked: false, oauth: { version: 2, scopes, hasGoogleIdentity: true } });
     oauthExchange.mockResolvedValue({ ok: true, version: 3, email: 'owner@example.com', scopes });
     accounts.restoreOAuthCredential.mockResolvedValue({ ...row, credentialVersion: 3, status: 'active' });
     const target = { reconnectAccountId: row.id };
@@ -112,7 +127,7 @@ describe('Imago credentials', () => {
     expect(await authority.completeOAuthEnrollment({ actor, ...callback })).toMatchObject({ ok: true, account: { id: row.id, ownerKind: 'agent_page', status: 'active' } });
     expect(oauthExchange).toHaveBeenCalledWith(expect.objectContaining({
       ref: { tenantId: row.tenantId, accountId: row.id, kind: 'oauth2' },
-      reconnect: { expectedVersion: 2, email: 'owner@example.com' },
+      reconnect: { expectedVersion: 2 },
       consenters,
       scope: expect.objectContaining({ approvalPolicy: row.approvalPolicy, boundAgentPageIds: [imago.pageId] }),
     }));
@@ -132,6 +147,27 @@ describe('Imago credentials', () => {
     expect(await authority.revokeAccount({ actor: credentialActor('drive-admin', null), accountId: row.id })).toEqual({ ok: false, reason: 'account_unavailable' });
     expect(revoke).not.toHaveBeenCalled();
     expect(await authority.revokeAccount({ actor, accountId: row.id })).toMatchObject({ ok: true, account: { id: row.id, status: 'revoked' } });
+  });
+
+  it('recovers a truncated label only when the vault holds verified Google identity evidence', async () => {
+    const { authority, rows, describeAccount } = setup();
+    const row = {
+      ...legacy, id: 'truncated-google', kind: 'oauth2', providerSlug: 'google', status: 'needs_reauth',
+      name: `${'x'.repeat(100)} (${'y'.repeat(98)}`,
+    } satisfies AgentAccountRecord;
+    rows.push(row);
+    const options = { actor, reconnectAccountId: row.id };
+    const scopes = ['https://www.googleapis.com/auth/gmail.readonly'];
+    const described = {
+      ok: true, policyVersion: row.policyVersion, consenters: { kind: 'pinned', userIds: [caller.actingHumanUserId] },
+      revoked: false, oauth: { version: 1, scopes },
+    } satisfies Awaited<ReturnType<AccountAuthorityDeps['plane']['describe']>>;
+    describeAccount.mockResolvedValue(described);
+    expect(await authority.prepareOAuthEnrollment(options)).toEqual({ ok: false, reason: 'legacy_identity_unavailable' });
+    describeAccount.mockResolvedValue({
+      ...described, oauth: { ...described.oauth, hasGoogleIdentity: true },
+    });
+    expect(await authority.prepareOAuthEnrollment(options)).toEqual({ ok: true, requestedScopes: ['openid', 'email', ...scopes] });
   });
 
   it('lists only ready personal and usable legacy accounts for the owner', async () => {

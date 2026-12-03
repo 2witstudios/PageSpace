@@ -78,6 +78,12 @@ export type SavedSessions = {
   }) => Promise<SessionRestoreResult>;
   /** The person's own saved sign-in for a login: revoked. */
   readonly signOutSession: (input: { readonly actor: AccessActor; readonly loginAccountId: string }) => Promise<{ readonly ok: true; readonly signedOut: number } | { readonly ok: false; readonly reason: 'account_unavailable' }>;
+  readonly invalidateRestoredSession: (input: {
+    readonly actor: AccessActor;
+    readonly caller: AuthorizeCaller;
+    readonly loginAccountId: string;
+    readonly sessionAccountId: string;
+  }) => Promise<boolean>;
   /**
    * Every saved sign-in of a login, whoever's (or one person's, of one of their agents): revoked. `endLiveSignIns`: the
    * login was signed out, revoked, edited or detached — the browsers still signed in to its sites end too, before this
@@ -238,6 +244,17 @@ export function createSavedSessions(deps: SavedSessionDeps): SavedSessions {
       const login = await deps.accounts.find(loginAccountId);
       if (login === null || login.kind !== 'password' || !(await deps.accessOf(login, actor)).view) return { ok: false, reason: 'account_unavailable' };
       return { ok: true, signedOut: await revokeSessionsOfLogin({ loginAccountId, userId: actor.userId, endLiveSignIns: true }) };
+    },
+
+    async invalidateRestoredSession({ actor, caller, loginAccountId, sessionAccountId }) {
+      if (actor.userId !== caller.actingHumanUserId) return false;
+      const row = await deps.accounts.find(sessionAccountId);
+      if (row === null) return true;
+      if (!isSavedSessionRow(row) || row.loginAccountId !== loginAccountId || row.sessionUserId !== actor.userId ||
+          row.sessionAgentPageId !== caller.agentPageId || row.sessionGlobalAssistant !== (caller.agentPageId === null)) return false;
+      if (await deps.resolveRunCaller(caller, row) === null) return false;
+      if (row.status === 'active' || row.status === 'needs_reauth') await revokeSession(row);
+      return true;
     },
 
     async saveBrowserSession({ actor, caller, loginAccountId, capture }) {

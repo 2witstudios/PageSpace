@@ -19,7 +19,7 @@ import { toBrowserLoginToolResult, toSessionRestoreToolResult, type BrowserLogin
 
 export type BrowserLoginFlowInput<B> = {
   readonly client: Pick<BrowserSessionClient<B>, 'prepareFill' | 'operate' | 'captureSession'>;
-  readonly authority: Pick<AccountAuthority, 'requestSessionRestore' | 'requestBrowserLogin' | 'saveBrowserSession' | 'signOutSession'>;
+  readonly authority: Pick<AccountAuthority, 'requestSessionRestore' | 'requestBrowserLogin' | 'saveBrowserSession' | 'invalidateRestoredSession'>;
   readonly session: { readonly sessionId: string; readonly machineId: string; readonly allowedOrigins: null; readonly billing: B };
   readonly agentId: string;
   readonly actor: AccessActor;
@@ -45,8 +45,10 @@ export async function runBrowserLogin<B>({ client, authority, session, agentId, 
       // The site no longer accepts it: it is signed out, and the password is the way in (with its own approval). If the
       // sign-out itself fails, nothing more happens: the rejected session must not stay restorable while the password
       // path runs, so the agent is told to try again. (A login that is gone has no restorable session either.)
-      const signedOut = await authority.signOutSession({ actor, loginAccountId: accountId }).catch(() => null);
-      if (signedOut === null) {
+      const invalidated = await authority.invalidateRestoredSession({
+        actor, caller, loginAccountId: accountId, sessionAccountId: restored.sessionAccountId,
+      }).catch(() => false);
+      if (!invalidated) {
         return { ok: false, accountId, error: 'sign_out_failed', message: 'The site no longer accepts the saved sign-in, and it could not be signed out just now. Nothing was typed. Try browser_login again shortly.' };
       }
     } else if (restored.reason !== 'no_saved_session') return toSessionRestoreToolResult({ accountId, authority: restored, browser: null });

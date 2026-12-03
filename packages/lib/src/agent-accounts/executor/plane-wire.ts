@@ -99,7 +99,7 @@ export const planeOAuthExchangeBody = z
     codeVerifier: z.string().min(43).max(128),
     redirectUri: z.string().url().max(2_048),
     requestedScopes: z.array(z.string().min(1).max(256)).min(1).max(20),
-    reconnect: z.object({ expectedVersion: z.number().int().positive(), email: z.string().min(1).max(254) }).strict().optional(),
+    reconnect: z.object({ expectedVersion: z.number().int().positive() }).strict().optional(),
     bindings: z.record(z.string(), z.unknown()),
     scope: z.record(z.string(), z.unknown()),
     consenters,
@@ -294,7 +294,7 @@ export type PlaneOAuthExchangeResult =
     };
 
 export type PlaneDescribeResult =
-  | { readonly ok: true; readonly policyVersion: number; readonly consenters: PlaneConsenters; readonly revoked: boolean; readonly oauth?: { readonly version: number; readonly scopes: readonly string[] } }
+  | { readonly ok: true; readonly policyVersion: number; readonly consenters: PlaneConsenters; readonly revoked: boolean; readonly oauth?: { readonly version: number; readonly scopes: readonly string[]; readonly hasGoogleIdentity?: boolean } }
   | { readonly ok: false; readonly reason: 'not_found' | 'identity_refused' | 'store_unavailable' };
 export type PlaneUsageResult = { readonly ok: true; readonly usesThisHour: number; readonly bytesOutThisHour: number; readonly concurrent: number } | { readonly ok: false; readonly reason: 'store_unavailable' };
 

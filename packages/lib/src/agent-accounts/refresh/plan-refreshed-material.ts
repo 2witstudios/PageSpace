@@ -58,6 +58,7 @@ export function planRefreshedMaterial({
       scopes,
       issuer: previous.issuer,
       tokenEndpoint: previous.tokenEndpoint,
+      ...(previous.googleIdentity && { googleIdentity: previous.googleIdentity }),
     },
   };
 }

@@ -164,7 +164,7 @@ export type AccountChangeResult = { readonly ok: true; readonly settings: Accoun
 
 export type OAuthEnrollmentRefusal =
   | Extract<GoogleEnrollmentVerdict, { readonly ok: false }>
-  | { readonly ok: false; readonly reason: 'forbidden' | 'owner_not_found' | 'plane_unavailable' | 'store_refused' }
+  | { readonly ok: false; readonly reason: 'forbidden' | 'owner_not_found' | 'plane_unavailable' | 'store_refused' | 'legacy_identity_unavailable' }
   | { readonly ok: false; readonly reason: 'provider_refused'; readonly detail: Extract<PlaneOAuthExchangeResult, { readonly ok: false }>['reason'] };
 
 export type SshCommandResult =
@@ -226,7 +226,7 @@ export type BrowserLoginResult =
   | Extract<BrowserFillResult, { readonly ok: false }>
   | { readonly ok: false; readonly reason: 'plane_unavailable' };
 
-export type AccountAuthority = Pick<SavedSessions, 'saveBrowserSession' | 'requestSessionRestore' | 'signOutSession' | 'hasSchedulableSavedSession'> & {
+export type AccountAuthority = Pick<SavedSessions, 'saveBrowserSession' | 'requestSessionRestore' | 'signOutSession' | 'hasSchedulableSavedSession' | 'invalidateRestoredSession'> & {
   /** A website login's saved-sign-in settings. Widening (longer, reuse without asking, scheduled runs) needs step-up; any change signs everyone out. */
   readonly updateSessionPolicy: (input: { readonly actor: AccessActor; readonly accountId: string; readonly policy: SessionPolicy; readonly stepUp: StepUpProof | null }) => Promise<AccountChangeResult>;
   /** The person's active model key, as safe metadata (never the key); null when they have none. */
@@ -614,15 +614,13 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
         row.kind !== 'oauth2' || row.status !== 'needs_reauth' || row.credentialVersion < 1) return { ok: false, reason: 'forbidden' } as const;
     const imago = await deps.facts.findImago({ pageId: row.ownerAgentPageId });
     if (imago?.userId !== actor.userId || !(await accessOf(row, actor)).manage) return { ok: false, reason: 'forbidden' } as const;
-    // Enrollment records the verified Google email at the end of the display name.
-    const email = row.name.match(/ \(([^()\s]+@[^()\s]+)\)$/)?.[1];
-    if (email === undefined) return { ok: false, reason: 'store_refused' } as const;
     const ref = { tenantId: row.tenantId, accountId: row.id, kind: 'oauth2' } as const;
     const current = await deps.plane.describe({ ref, includeOAuthScopes: true });
     if (!current.ok) return { ok: false, reason: 'plane_unavailable' } as const;
     if (current.revoked || current.consenters.kind !== 'pinned' || !current.consenters.userIds.some((userId) => userId === actor.userId) ||
         current.policyVersion !== row.policyVersion || !current.oauth ||
         current.oauth.version < row.credentialVersion) return { ok: false, reason: 'store_refused' } as const;
+    if (!current.oauth.hasGoogleIdentity) return { ok: false, reason: 'legacy_identity_unavailable' } as const;
     const allowedScopes = new Set<string>(Object.values(GOOGLE_SERVICES).map(({ scope }) => scope));
     const serviceScopes = current.oauth.scopes.filter((scope) => allowedScopes.has(scope));
     if (serviceScopes.length === 0 || current.oauth.scopes.some((scope) =>
@@ -630,7 +628,7 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
     )) return { ok: false, reason: 'store_refused' } as const;
     const consenters: PlanePutBody['consenters'] = { kind: 'pinned', userIds: [...current.consenters.userIds] };
     return {
-      ok: true, row, ref, version: current.oauth.version, email,
+      ok: true, row, ref, version: current.oauth.version,
       requestedScopes: [...GOOGLE_IDENTITY_SCOPES, ...serviceScopes],
       consenters,
     } as const;
@@ -974,6 +972,7 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
     saveBrowserSession: sessions.saveBrowserSession,
     requestSessionRestore: sessions.requestSessionRestore,
     signOutSession: sessions.signOutSession,
+    invalidateRestoredSession: sessions.invalidateRestoredSession,
     hasSchedulableSavedSession: sessions.hasSchedulableSavedSession,
 
     async updateSessionPolicy({ actor, accountId, policy, stepUp }) {
@@ -1287,13 +1286,13 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
         const locked = await deps.lockAccount(target.reconnectAccountId, async (lockLost) => {
           const recovery = await legacyGoogleRecovery(actor, target.reconnectAccountId);
           if (!recovery.ok) return recovery;
-          const { row, ref, version, email, requestedScopes, consenters } = recovery;
+          const { row, ref, version, requestedScopes, consenters } = recovery;
           const boundAgentPageIds = await deps.accounts.boundAgentPageIds(row.id);
           const { bindings, scope } = planeBindingsFor({ row, boundAgentPageIds, hash: deps.hash });
           if (lockLost?.aborted) return { ok: false, reason: 'store_refused' } as const;
           const exchanged = await deps.plane.oauthExchange({
             ref, providerSlug: 'google', code, codeVerifier, redirectUri,
-            requestedScopes: [...requestedScopes], reconnect: { expectedVersion: version, email },
+            requestedScopes: [...requestedScopes], reconnect: { expectedVersion: version },
             bindings: bindings as unknown as Record<string, unknown>,
             scope: scope as unknown as Record<string, unknown>,
             consenters,

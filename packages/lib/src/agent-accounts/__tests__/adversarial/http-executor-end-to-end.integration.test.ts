@@ -170,7 +170,7 @@ function startUpstream(): Promise<void> {
         if (!clientOk) return json(401, { error: 'invalid_client' });
         if (form.get('grant_type') === 'authorization_code') {
           if (form.get('code') !== GOOD_CODE || (form.get('code_verifier') ?? '').length < 43) return json(400, { error: 'invalid_grant' });
-          const claims = { iss: 'https://accounts.google.com', aud: GOOGLE_CLIENT.clientId, exp: Math.floor(Date.now() / 1000) + 3600, email: 'agent@e2e.example', email_verified: true };
+          const claims = { iss: 'https://accounts.google.com', aud: GOOGLE_CLIENT.clientId, exp: Math.floor(Date.now() / 1000) + 3600, email: 'agent@e2e.example', email_verified: true, sub: 'stable-test-subject' };
           // A nearly expired access token: the first use must refresh it first.
           return json(200, { access_token: STALE_ACCESS, expires_in: 30, refresh_token: REFRESH_TOKEN, token_type: 'Bearer', scope: 'openid email https://www.googleapis.com/auth/gmail.readonly', id_token: `e30.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.sig` });
         }

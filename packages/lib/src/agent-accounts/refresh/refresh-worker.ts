@@ -7,14 +7,14 @@
  * `nextRefreshAttempt`, `decideRefreshBasis`, `decideRefreshRefusal`); this
  * file fetches their facts and acts on verdicts.
  *
- *   single-flight per account (this process)
+ *   single-flight per credential version (this process)
  *   ─▶ resolve refresh-capable material ─▶ decideRefresh (fresh? no lock needed)
  *   ─▶ try-lock per account (every replica) ─▶ re-resolve + re-decide under it
  *   ─▶ refresh only from the plane's CURRENT version (never rotation grace)
  *   ─▶ pinned endpoint ─▶ pinned HTTPS POST ─▶ next material
  *   ─▶ rotate under the store's CAS ─▶ mirror the version ─▶ clear attempts
  *
- * Serialization: two callers in one process share one refresh (the in-flight
+ * Serialization: two callers for the same version share one refresh (the in-flight
  * promise) and both receive its result. Across replicas the advisory try-lock
  * lets exactly one refresh run; a caller that finds it held gets
  * `refresh_in_progress` and re-issues after it lands. The re-resolve under
@@ -114,7 +114,7 @@ export type RefreshOutcome =
 
 const LOCK_PREFIX = 'agent-accounts:refresh';
 
-const accessOnly = ({ refreshToken: _refreshToken, ...access }: SecretMaterialByKind['oauth2']): OAuth2AccessMaterial => access;
+const accessOnly = ({ refreshToken: _refreshToken, googleIdentity: _googleIdentity, ...access }: SecretMaterialByKind['oauth2']): OAuth2AccessMaterial => access;
 
 const refKey = (ref: OAuth2Ref): string => `${ref.tenantId}:${ref.accountId}`;
 
@@ -129,12 +129,15 @@ export function createRefreshWorker(deps: RefreshWorkerDeps) {
   }
 
   async function fail(request: RefreshRequest, failure: RefreshFailure, now: number): Promise<RefreshOutcome> {
+    const activeVersion = await deps.currentVersion(request.ref);
+    if (activeVersion === null) return { ok: false, reason: 'store_unavailable' };
+    if (activeVersion !== request.version) return { ok: false, reason: 'version_conflict' };
     const effects = decideRefreshFailureEffects({ failure: classifyRefreshFailure({ failure }) });
-    const previous = await deps.attempts.read(request.ref);
-    await deps.attempts.write({ ref: request.ref, fact: nextRefreshAttempt({ previous, outcome: effects.attempt, now }) });
+    const previous = await deps.attempts.read(request.ref, request.version);
+    await deps.attempts.write({ ref: request.ref, version: request.version, fact: nextRefreshAttempt({ previous, outcome: effects.attempt, now }) });
     if (effects.accountStatus === 'needs_reauth') {
-      await deps.accounts.markNeedsReauth({ id: request.ref.accountId, at: now, expectedVersion: request.version });
-      return { ok: false, reason: 'needs_reauth' };
+      const marked = await deps.accounts.markNeedsReauth({ id: request.ref.accountId, at: now, expectedVersion: request.version });
+      return { ok: false, reason: !marked && await deps.currentVersion(request.ref) !== request.version ? 'version_conflict' : 'needs_reauth' };
     }
     return { ok: false, reason: 'refresh_failed' };
   }
@@ -144,7 +147,7 @@ export function createRefreshWorker(deps: RefreshWorkerDeps) {
     const current = await resolveOrFail(request);
     if ('ok' in current) return current;
     const now = deps.now();
-    const lastAttempt = await deps.attempts.read(request.ref);
+    const lastAttempt = await deps.attempts.read(request.ref, current.version);
     const decision = decideRefresh({ material: current.material, now, marginMs: deps.marginMs, lockHeld: false, lastAttempt });
     if (decision.action === 'skip') {
       return decision.reason === 'fresh' ? { ok: true, material: accessOnly(current.material), version: current.version, refreshed: false } : { ok: false, reason: decision.reason === 'locked' ? 'refresh_in_progress' : 'backoff' };
@@ -182,12 +185,12 @@ export function createRefreshWorker(deps: RefreshWorkerDeps) {
     if (!rotated.ok) return { ok: false, reason: rotated.reason === 'version_conflict' ? 'version_conflict' : 'store_unavailable' };
     // The rotation is committed in the plane: bookkeeping failures below must not turn it into a
     // reported failure (the caller would re-issue against a version that no longer resolves).
-    // Retried once each: a stale failure count would exhaust the next refresh early, and a stale row version is
-    // repaired by the executor the next time it sees the plane ahead (http-request-executor).
+    // Clear obsolete attempt state and mirror the new version. A stale row version is repaired by
+    // the executor the next time it sees the plane ahead (http-request-executor).
     const retry = async (write: () => Promise<unknown>) => {
       await write().catch(() => write().catch(() => undefined));
     };
-    await retry(() => deps.attempts.write({ ref: request.ref, fact: null }));
+    await retry(() => deps.attempts.write({ ref: request.ref, version: current.version, fact: null }));
     await retry(() => deps.accounts.advanceCredentialVersion({ id: request.ref.accountId, from: current.version, to: rotated.version }));
     return { ok: true, material: accessOnly(plan.next), version: rotated.version, refreshed: true };
   }
@@ -196,7 +199,7 @@ export function createRefreshWorker(deps: RefreshWorkerDeps) {
     // Fast path: a fresh token needs no lock and spends nothing.
     const first = await resolveOrFail(request);
     if ('ok' in first) return first;
-    const lastAttempt = await deps.attempts.read(request.ref);
+    const lastAttempt = await deps.attempts.read(request.ref, first.version);
     const early = decideRefresh({ material: first.material, now: deps.now(), marginMs: deps.marginMs, lockHeld: false, lastAttempt });
     if (early.action === 'skip' && early.reason === 'fresh') return { ok: true, material: accessOnly(first.material), version: first.version, refreshed: false };
 
@@ -211,10 +214,10 @@ export function createRefreshWorker(deps: RefreshWorkerDeps) {
   return {
     /**
      * The access material for `request.ref`, refreshed first when it is about to expire.
-     * Concurrent calls for one account in this process share one refresh.
+     * Concurrent calls for the same credential version in this process share one refresh.
      */
     ensureFresh(request: RefreshRequest): Promise<RefreshOutcome> {
-      const key = refKey(request.ref);
+      const key = `${refKey(request.ref)}:${request.version}`;
       const pending = inFlight.get(key);
       if (pending !== undefined) return pending;
       // A ledger, status or lock write that throws is a typed outcome, never a rejection.

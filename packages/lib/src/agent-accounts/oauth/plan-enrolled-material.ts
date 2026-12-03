@@ -14,7 +14,7 @@
  * and token endpoint are the pinned registry's, so the refresh worker sends
  * the refresh token nowhere else (`decideRefreshEndpoint`).
  */
-import type { SecretMaterialByKind } from '../store/store-adapter';
+import type { GoogleCredentialIdentity, SecretMaterialByKind } from '../store/store-adapter';
 import type { OAuthProviderEndpoints } from '../refresh/decide-refresh-endpoint';
 
 export type EnrolledMaterialVerdict =
@@ -45,14 +45,14 @@ export function planEnrolledMaterial({
   clientId,
   requestedScopes,
   now,
-  reconnectEmail,
+  reconnectIdentity,
 }: {
   readonly body: unknown;
   readonly endpoint: OAuthProviderEndpoints;
   readonly clientId: string;
   readonly requestedScopes: readonly string[];
   readonly now: number;
-  readonly reconnectEmail?: string;
+  readonly reconnectIdentity?: GoogleCredentialIdentity;
 }): EnrolledMaterialVerdict {
   if (!isRecord(body)) return { ok: false, reason: 'malformed' };
   const { access_token: accessToken, refresh_token: refreshToken, expires_in: expiresIn, token_type: tokenType, scope } = body;
@@ -62,7 +62,7 @@ export function planEnrolledMaterial({
 
   const requested = new Set(requestedScopes);
   const granted = typeof scope === 'string' ? scope.split(' ').filter((value) => value.length > 0) : [];
-  if (reconnectEmail !== undefined) {
+  if (reconnectIdentity !== undefined) {
     const grantedServices = new Set(granted.filter((value) => !IDENTITY_SCOPES.has(value)));
     const requestedServices = [...requested].filter((value) => !IDENTITY_SCOPES.has(value));
     if (grantedServices.size !== requestedServices.length || !requestedServices.every((value) => grantedServices.has(value))) {
@@ -77,6 +77,7 @@ export function planEnrolledMaterial({
   const audience = claims?.aud;
   const audienceOk = audience === clientId || (Array.isArray(audience) && audience.includes(clientId));
   const email = claims?.email;
+  const subject = claims?.sub;
   if (
     claims === null ||
     typeof claims.iss !== 'string' ||
@@ -86,8 +87,11 @@ export function planEnrolledMaterial({
     claims.exp * 1000 <= now ||
     typeof email !== 'string' ||
     email.length === 0 ||
+    typeof subject !== 'string' ||
+    subject.length === 0 ||
+    subject.length > 255 ||
     claims.email_verified !== true ||
-    (reconnectEmail !== undefined && reconnectEmail.toLowerCase() !== email.toLowerCase())
+    (reconnectIdentity !== undefined && (reconnectIdentity.issuer !== endpoint.issuer || reconnectIdentity.subject !== subject))
   ) {
     return { ok: false, reason: 'identity_invalid' };
   }
@@ -95,6 +99,9 @@ export function planEnrolledMaterial({
   return {
     ok: true,
     email,
-    material: { accessToken, accessExpiresAt: now + Math.floor(expiresIn) * 1000, refreshToken, scopes, issuer: endpoint.issuer, tokenEndpoint: endpoint.tokenEndpoint },
+    material: {
+      accessToken, accessExpiresAt: now + Math.floor(expiresIn) * 1000, refreshToken, scopes, issuer: endpoint.issuer,
+      tokenEndpoint: endpoint.tokenEndpoint, googleIdentity: { issuer: endpoint.issuer, subject },
+    },
   };
 }

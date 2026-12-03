@@ -25,6 +25,16 @@ const previous: SecretMaterialByKind['oauth2'] = {
 };
 
 describe('planRefreshedMaterial', () => {
+  it('carries the verified Google subject through refresh without accepting identity claims from the response', () => {
+    const googleIdentity = { issuer: 'https://accounts.google.com', subject: 'verified-subject' };
+    const outcome = planRefreshedMaterial({
+      previous: { ...previous, googleIdentity },
+      response: { access_token: 'new-access', sub: 'different-subject' },
+      now: NOW,
+    });
+    expect(outcome).toMatchObject({ ok: true, next: { googleIdentity } });
+  });
+
   it('given a rotating provider response, should carry the new access and refresh tokens and the new expiry', () => {
     const actual = planRefreshedMaterial({ previous, response: { access_token: 'synthetic-new-access', token_type: 'bearer', expires_in: 3600, refresh_token: 'synthetic-new-refresh' }, now: NOW });
     const expected = {

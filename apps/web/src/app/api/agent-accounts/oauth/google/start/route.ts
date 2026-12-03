@@ -26,7 +26,7 @@ const enrollmentBody = z
   .strict();
 const startBody = z.union([enrollmentBody, z.object({ reconnectAccountId: z.string().min(1).max(64), returnTo: returnPath }).strict()]);
 
-const REFUSAL_STATUS: Readonly<Record<string, number>> = { forbidden: 403, owner_not_found: 404 };
+const REFUSAL_STATUS: Readonly<Record<string, number>> = { forbidden: 403, owner_not_found: 404, legacy_identity_unavailable: 409 };
 const enrollmentTarget = ({ owner, ...input }: Omit<z.infer<typeof enrollmentBody>, 'returnTo'>) => ({ owner, input });
 
 /**

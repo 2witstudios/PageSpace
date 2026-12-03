@@ -5,6 +5,7 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { ApiRequestError } from '@/lib/auth/auth-fetch';
 
 const WEATHER = { id: 'acct_1', kind: 'api_key', name: 'Weather', ownerKind: 'agent_page', providerSlug: null, allowedOrigins: ['https://api.weather.example:443'], acknowledgment: 'dedicated_agent_account', status: 'active', upstreamRevocation: null, lastUsedAt: null, createdAt: 1, revokedAt: null, ready: true, publicKey: null, loginName: null, signedInUntil: null };
 const listed = vi.hoisted(() => ({ accounts: [] as unknown[], legacy: undefined as { pageId: string; accounts: unknown[] } | undefined }));
@@ -13,7 +14,7 @@ vi.mock('@/hooks/useAgentAccounts', () => ({
   agentAccountsUrl: () => '/api/agents/p/accounts',
   useAgentAccounts: () => ({ configured: true, isLoading: false, error: undefined, mutate: vi.fn(), accounts: listed.accounts, legacy: listed.legacy }),
 }));
-vi.mock('@/lib/auth/auth-fetch', () => ({ post: mockPost }));
+vi.mock('@/lib/auth/auth-fetch', async (importOriginal) => ({ ...await importOriginal<typeof import('@/lib/auth/auth-fetch')>(), post: mockPost }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 import { AgentAccountsPanel } from '../AgentAccountsPanel';
@@ -37,6 +38,17 @@ describe('AgentAccountsPanel inside a form', () => {
     await waitFor(() => expect((screen.getByRole('button', { name: 'Reconnect' }) as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(screen.getByRole('button', { name: 'Revoke' }));
     expect(mockPost).toHaveBeenCalledWith('/api/agent-accounts/legacy-google/revoke', {});
+  });
+  it('offers a separate Google enrollment with fresh permissions when the legacy identity cannot be verified', async () => {
+    listed.accounts = [];
+    listed.legacy = { pageId: 'imago', accounts: [{ ...WEATHER, id: 'legacy-google', kind: 'oauth2', providerSlug: 'google', status: 'needs_reauth' }] };
+    mockPost.mockRejectedValueOnce(new ApiRequestError('legacy_identity_unavailable', 409));
+    render(<AgentAccountsPanel scope={{ kind: 'user' }} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Reconnect' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Add a new Google account' }));
+    expect(screen.getByRole('radio', { name: 'A Google account' }).getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByRole('checkbox', { name: /read without asking/i }).getAttribute('aria-checked')).toBe('false');
+    expect(mockPost).toHaveBeenCalledTimes(1);
   });
 
   it('given Add account and Revoke clicked, should never submit the surrounding settings form', () => {
