@@ -12,7 +12,8 @@ import { AgentSettings } from '@/retained-adapters/agent-settings';
 import PageAgentHistoryTab from '@/retained/components/ai/page-agents/PageAgentHistoryTab';
 import { fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
 import { buildAgentSelectionUrl } from '@/retained/lib/agents/agent-selection';
-import { useAgentConversations, useImagoPageId } from '@/ui/chat/use-chat-data/use-chat-data';
+import { useAgentConversations, useImagoAgents } from '@/ui/chat/use-chat-data/use-chat-data';
+import { imagoPageIdOf } from '@/ui/chat/chat-agents/chat-agents';
 import { ToolbarStrip } from '@/ui/frame/toolbar-strip/toolbar-strip';
 import { SettingsSubnav } from '@/ui/files/settings-subnav/settings-subnav';
 import { getUiState } from '@/ui/store/store';
@@ -52,7 +53,7 @@ const AGENT_SETTINGS_ITEMS: readonly AgentSettingsMenuItem[] = [
 ];
 
 export const agentSettingsItems = (isAssistant = false): readonly AgentSettingsMenuItem[] => isAssistant
-  ? AGENT_SETTINGS_ITEMS.map((item) => item.key === 'behavior'
+  ? AGENT_SETTINGS_ITEMS.filter((item) => item.key !== 'access').map((item) => item.key === 'behavior'
     ? { ...item, title: 'Preferences', description: 'Shared assistant preferences and model' }
     : item.key === 'tools'
       ? { ...item, title: 'Environments', description: 'Home sandbox and local machines' }
@@ -60,8 +61,8 @@ export const agentSettingsItems = (isAssistant = false): readonly AgentSettingsM
   : AGENT_SETTINGS_ITEMS;
 
 /** The settings category a `?category=` value names; anything else (or none) is Behavior. */
-export const agentCategoryFrom = (value: string | null): AgentSettingsCategory =>
-  AGENT_SETTINGS_ITEMS.find((item) => item.key === value)?.key ?? DEFAULT_CATEGORY;
+export const agentCategoryFrom = (value: string | null, isAssistant = false): AgentSettingsCategory =>
+  agentSettingsItems(isAssistant).find((item) => item.key === value)?.key ?? DEFAULT_CATEGORY;
 
 /** A failed change to a conversation says so; the list stays as the server has it. */
 const reportFailure = (error: unknown): void => {
@@ -187,10 +188,12 @@ function AgentHistory({
  * (IMC-3.12) with its category in `?category=`.
  */
 export function AgentPage({ page, driveId, pageId }: PageTypeProps) {
-  const imagoPageId = useImagoPageId();
-  const isAssistant = imagoPageId === pageId;
+  const builtin = useImagoAgents();
+  const isAssistant = imagoPageIdOf(builtin.agents) === pageId;
   const [view, setViewState] = useState<AgentView>('chat');
   const [category, setCategoryState] = useState<AgentSettingsCategory>(DEFAULT_CATEGORY);
+  const settingsItems = agentSettingsItems(isAssistant);
+  const activeCategory = agentCategoryFrom(category, isAssistant);
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [chatKey, setChatKey] = useState(0);
   const [linkedMessageId, setLinkedMessageId] = useState<string | null>(null);
@@ -287,20 +290,25 @@ export function AgentPage({ page, driveId, pageId }: PageTypeProps) {
       {view === 'history' && (
         <AgentHistory pageId={pageId} currentConversationId={conversationId} onOpen={openConversation} onDeleted={deleted} />
       )}
-      {view === 'settings' && (
+      {view === 'settings' && builtin.agents === undefined && (
+        <p className="p-4 text-sm text-ink-muted" role="status">
+          {builtin.error ? 'Could not load agent settings. Try reloading the page.' : 'Loading agent settings…'}
+        </p>
+      )}
+      {view === 'settings' && builtin.agents !== undefined && (
         <SettingsSubnav
           navLabel="Agent settings"
           heading="Settings"
-          items={agentSettingsItems(isAssistant)}
-          selected={category}
+          items={settingsItems}
+          selected={activeCategory}
           onSelect={selectCategory}
         >
           <AgentSettings
             pageId={pageId}
             driveId={driveId}
-            category={category}
+            category={activeCategory}
             isAssistant={isAssistant}
-            categoryTitle={AGENT_SETTINGS_ITEMS.find((item) => item.key === category)?.title ?? ''}
+            categoryTitle={settingsItems.find((item) => item.key === activeCategory)?.title ?? ''}
             onOpenConversation={openConversation}
           />
         </SettingsSubnav>

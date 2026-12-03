@@ -19,6 +19,7 @@ import { AgentDrivesCard } from './AgentDrivesCard';
 import { SANDBOX_TOOL_NAMES } from '@/lib/ai/core/tool-filtering';
 import { useEditingStore } from '@/stores/useEditingStore';
 import { useAgentMembership } from '@/lib/ai/shared/hooks/useAgentMembership';
+import { useBuiltinAgents } from '@/lib/ai/shared/hooks/useBuiltinAgents';
 import { useDriveEnvs } from '@/hooks/drive-envs/useDriveEnvs';
 import { AgentIntegrationsPanel } from './AgentIntegrationsPanel';
 import { AgentDreamsPanel, fetchAgentDreams } from './AgentDreamsPanel';
@@ -201,6 +202,9 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
   const mountId = useId();
   const [isSaving, setIsSaving] = useState(false);
   const [category, setCategory] = useState<AgentSettingsCategory | null>(null);
+  const builtin = useBuiltinAgents();
+  const canConfigureAccess = !builtin.isLoading && !builtin.error && builtin.imagoPageId !== pageId;
+  const activeCategory = category === 'access' && !canConfigureAccess ? null : category;
   const settingsMenuRef = useRef<HTMLDivElement>(null);
   const isInitialCategoryRender = useRef(true);
 
@@ -687,8 +691,12 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
   return (
     <div className="mx-auto w-full max-w-2xl p-4">
       <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col space-y-6">
-        {category === null ? (
-          <AgentSettingsMenu ref={settingsMenuRef} items={SETTINGS_ITEMS} selectCategory={setCategory} />
+        {activeCategory === null ? (
+          <AgentSettingsMenu
+            ref={settingsMenuRef}
+            items={canConfigureAccess ? SETTINGS_ITEMS : SETTINGS_ITEMS.filter(({ key }) => key !== 'access')}
+            selectCategory={setCategory}
+          />
         ) : (
           <>
             <div className="space-y-2">
@@ -933,7 +941,7 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
               </>
             )}
 
-            {category === 'access' && (
+            {activeCategory === 'access' && (
               <>
         {/* Drive Membership */}
         <Card>

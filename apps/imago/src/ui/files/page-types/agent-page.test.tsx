@@ -39,7 +39,7 @@ vi.mock('@/retained-adapters/agent-settings', async () => {
 });
 
 vi.mock('@/ui/chat/use-chat-data/use-chat-data', () => ({
-  useImagoPageId: () => null,
+  useImagoAgents: () => ({ agents: [] }),
   useAgentConversations: () => ({
     conversations: [
       {
@@ -97,6 +97,21 @@ describe('agentViewFrom', () => {
 });
 
 describe('agentSettingsItems', () => {
+  test('hides ordinary-agent access settings for built-in Imago, including old links', () => {
+    assert({
+      given: 'the built-in assistant and an old Access settings link',
+      should: 'render Preferences and omit the Access category',
+      actual: {
+        category: agentCategoryFrom('access', true),
+        titles: agentSettingsItems(true).map(({ title }) => title),
+      },
+      expected: {
+        category: 'behavior',
+        titles: ['Preferences', 'Environments', 'Integrations', 'Accounts', 'Scheduled', 'Dreams'],
+      },
+    });
+  });
+
   test('lists the seven categories in board order', () => {
     assert({
       given: 'the Settings tab rows',
@@ -278,7 +293,7 @@ describe('agentCategoryFrom', () => {
     assert({
       given: 'the category values tools, a made-up value and none',
       should: 'name the matching category, with Behavior as the fallback',
-      actual: ['tools', 'nope', null].map(agentCategoryFrom),
+      actual: ['tools', 'nope', null].map((value) => agentCategoryFrom(value)),
       expected: ['tools', 'behavior', 'behavior'],
     });
   });

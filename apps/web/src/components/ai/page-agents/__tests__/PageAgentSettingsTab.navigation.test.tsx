@@ -3,6 +3,12 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import PageAgentSettingsTab from '../PageAgentSettingsTab';
 
+const builtin = vi.hoisted(() => ({ imagoPageId: null as string | null }));
+
+vi.mock('@/lib/ai/shared/hooks/useBuiltinAgents', () => ({
+  useBuiltinAgents: () => ({ imagoPageId: builtin.imagoPageId, isLoading: false }),
+}));
+
 vi.mock('sonner', () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }));
@@ -53,9 +59,18 @@ const props = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  builtin.imagoPageId = null;
 });
 
 describe('PageAgentSettingsTab navigation', () => {
+  it('omits membership and drive-grant settings for the built-in assistant', () => {
+    builtin.imagoPageId = props.pageId;
+    render(<PageAgentSettingsTab {...props} />);
+
+    expect(screen.queryByRole('button', { name: /^access/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /integrations/i })).toBeInTheDocument();
+  });
+
   it('given the settings root, should open focused subpages and return to the menu', async () => {
     const user = userEvent.setup();
     render(<PageAgentSettingsTab {...props} />);
