@@ -227,6 +227,7 @@ const sheetFormatCard = (output: Record<string, unknown>) => ({
  */
 export const SPECIAL_HANDLED_TOOLS: Set<string> = new Set<string>([
   'show_page',
+  'open_page_in_tab',
   ...TASK_TOOL_NAMES,
   'ask_agent',
   ASK_USER_TOOL_NAME,
@@ -538,12 +539,6 @@ export const toolRenderers: Record<string, ToolRenderer> = {
       {typeof parsedOutput.error === 'string' ? parsedOutput.error
         : parsedOutput.presentation === 'pane' ? 'Page placed in the workspace grid.'
           : 'Page pane requested.'}
-    </p>
-  ),
-
-  open_page_in_tab: ({ parsedOutput }) => (
-    <p className="px-3 py-2 text-sm text-muted-foreground">
-      {typeof parsedOutput.error === 'string' ? parsedOutput.error : 'Requested a PageSpace tab.'}
     </p>
   ),
 

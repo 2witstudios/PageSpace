@@ -78,7 +78,7 @@ export function dispatchToolCall<TPart extends DispatchToolPart>(
 
   if (isHiddenTool(toolName)) return { kind: 'hidden' };
 
-  if (toolName === 'show_page') return { kind: 'page_preview', part: resolvedPart };
+  if (toolName === 'show_page' || toolName === 'open_page_in_tab') return { kind: 'page_preview', part: resolvedPart };
   if (taskToolNames.has(toolName)) return { kind: 'task', part: resolvedPart };
   if (toolName === 'ask_agent') return { kind: 'agent', part: resolvedPart };
   if (toolName === ASK_USER_TOOL_NAME) return { kind: 'question', part: resolvedPart };

@@ -11,18 +11,27 @@ async function loadPreview<T>(path: string): Promise<T> {
 
 export function PagePreviewCard({ output }: { output: unknown }) {
   const result = pagePresentationResult.safeParse(output);
-  if (!result.success || result.data.presentation !== 'preview') {
+  if (!result.success || result.data.presentation === 'pane') {
     return <p className="my-2 text-sm text-muted-foreground">Page preview unavailable.</p>;
   }
-  return <AuthorizedPagePreview pageId={result.data.pageId} />;
+  return <AuthorizedPagePreview pageId={result.data.pageId} tabResult={result.data.presentation === 'tab'} />;
 }
 
-function AuthorizedPagePreview({ pageId }: { pageId: string }) {
+function AuthorizedPagePreview({ pageId, tabResult }: { pageId: string; tabResult: boolean }) {
   const path = `/api/pages/${encodeURIComponent(pageId)}`;
   const { data: page, error, isValidating } = useSWR<PagePreview>(`${path}/preview`, loadPreview);
 
   if (error || !page || isValidating) {
     return <p className="my-2 text-sm text-muted-foreground" role="status">{isValidating ? 'Loading page preview…' : 'Page preview unavailable.'}</p>;
+  }
+  if (tabResult) {
+    return (
+      <div className="my-2 rounded-lg border bg-card p-3 text-sm">
+        <Link className="font-medium underline break-words" href={pagePresentationPath({ driveId: page.driveId, pageId: page.id })}>
+          Open {page.title}
+        </Link>
+      </div>
+    );
   }
   return <PreviewContent page={page} />;
 }
