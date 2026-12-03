@@ -21,8 +21,11 @@ export function createPresentationDelivery(input: {
   });
   return {
     update,
-    recover: async () => {
-      update(await recoverCompletedReplyParts(input.agentId, input.conversationId, input.messageId));
+    recover: async (signal?: AbortSignal): Promise<boolean> => {
+      const parts = await recoverCompletedReplyParts(input.agentId, input.conversationId, input.messageId);
+      if (!parts || signal?.aborted) return false;
+      update(parts);
+      return true;
     },
   };
 }

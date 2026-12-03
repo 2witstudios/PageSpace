@@ -1,75 +1,117 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-const { join, poll, readReply, opened, fetchPreview } = vi.hoisted(() => ({
-  join: vi.fn(), poll: vi.fn(), readReply: vi.fn(), opened: vi.fn(), fetchPreview: vi.fn(),
+const { join, opened, fetchWithAuth, readReply, activeStreams } = vi.hoisted(() => ({
+  join: vi.fn(), opened: vi.fn(), fetchWithAuth: vi.fn(), readReply: vi.fn(), activeStreams: vi.fn(),
 }));
 vi.mock('@/retained/lib/ai/core/stream-join-client', async (original) => ({
   ...await original<typeof import('@/retained/lib/ai/core/stream-join-client')>(),
   consumeStreamJoin: join,
 }));
-vi.mock('@/retained/lib/ai/core/stream-join-poll-fallback', () => ({ startStreamJoinPollFallback: poll }));
-vi.mock('@/retained/lib/auth/auth-fetch', () => ({ fetchWithAuth: fetchPreview }));
-vi.mock('@/retained/hooks/conversationMessagesLoaders', () => ({ recoverCompletedReplyParts: readReply }));
+vi.mock('@/retained/lib/auth/auth-fetch', () => ({ fetchWithAuth }));
+vi.mock('@/retained/hooks/conversationMessagesActions', () => ({
+  conversationMessagesActions: { beginServerSnapshot: vi.fn(), applyServerSnapshot: vi.fn() },
+}));
 vi.mock('@/retained/stores/agent-workspace/useAgentWorkspaceStore', () => ({ useAgentWorkspaceStore: {} }));
 vi.mock('@/ui/store/transactions', () => ({ dispatch: opened, transactions: { openBackgroundTab: 'openBackgroundTab' } }));
 
 import { StreamJoinError } from '@/retained/lib/ai/core/stream-join-client';
+import { STREAM_JOIN_POLL_INTERVAL_MS } from '@/retained/lib/ai/core/stream-join-poll-fallback';
 import { createPresentationDelivery } from '@/retained/lib/ai/shared/presentation-actions';
 import { completeStreamSession, onStreamSessionEnd, openStreamSession, resetStreamSessionRegistry } from '@/retained/lib/ai/streams/streamSessionRegistry';
 
-const parts = [{
+const action = {
   type: 'tool-open_page_in_tab',
   toolCallId: 'present-once',
   state: 'output-available',
   output: { presentation: 'tab', pageId: 'page' },
-}];
+};
 
 function startSend() {
-  const messageId = 'reply';
-  const conversationId = 'conversation';
-  const channelId = 'agent';
   const stream = {
-    messageId, conversationId, channelId, isOwn: true, startedAt: new Date().toISOString(),
+    messageId: 'reply',
+    conversationId: 'conversation',
+    channelId: 'global',
+    isOwn: true,
+    startedAt: new Date().toISOString(),
     triggeredBy: { userId: 'viewer', displayName: 'Viewer' },
   };
-  openStreamSession({ ...stream, presentation: createPresentationDelivery({ messageId, conversationId, agentId: channelId }) });
+  openStreamSession({ ...stream, presentation: createPresentationDelivery({ ...stream, agentId: null }) });
   return stream;
 }
 
 beforeEach(() => {
-  vi.clearAllMocks();
-  readReply.mockResolvedValue(parts);
-  fetchPreview.mockResolvedValue(Response.json({ id: 'page', driveId: 'destination' }));
+  vi.useFakeTimers();
+  vi.resetAllMocks();
+  join.mockRejectedValue(new StreamJoinError('unavailable', 503));
+  activeStreams.mockImplementation(() => Response.json({ streams: [] }));
+  readReply.mockImplementation(() => Response.json({
+    messages: [{ id: 'reply', role: 'assistant', status: 'streaming', parts: [action] }],
+    rev: 1,
+  }));
+  fetchWithAuth.mockImplementation(async (path: string) => {
+    if (path.startsWith('/api/ai/chat/active-streams?')) return activeStreams();
+    if (path.startsWith('/api/ai/global/conversation/messages?')) return readReply();
+    if (path === '/api/pages/page/preview') return Response.json({ id: 'page', driveId: 'destination' });
+    throw new Error(`Unexpected request ${path}`);
+  });
 });
 
-afterEach(resetStreamSessionRegistry);
+afterEach(() => {
+  resetStreamSessionRegistry();
+  vi.useRealTimers();
+});
 
-it('survives a retryable join failure and recovers the admitted tab once after completion', async () => {
-  join.mockRejectedValue(new StreamJoinError('unavailable', 503));
+it('recovers the exact settled reply once after a 503 and a temporarily missing active row', async () => {
+  const ended = vi.fn();
+  onStreamSessionEnd(ended);
   const stream = startSend();
-  await vi.waitFor(() => expect(poll).toHaveBeenCalledOnce());
-  expect(readReply).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(readReply).toHaveBeenCalledOnce();
+  expect(ended).not.toHaveBeenCalled();
   expect(opened).not.toHaveBeenCalled();
 
-  const retire = poll.mock.calls[0][4] as () => void;
-  retire();
-  await vi.waitFor(() => expect(opened).toHaveBeenCalledOnce());
-  expect(readReply).toHaveBeenCalledWith('agent', 'conversation', 'reply');
+  readReply.mockImplementation(() => Response.json({
+    messages: [{ id: 'reply', role: 'assistant', status: 'completed', parts: [action] }],
+    rev: 2,
+  }));
+  await vi.advanceTimersByTimeAsync(STREAM_JOIN_POLL_INTERVAL_MS);
+  expect(readReply).toHaveBeenCalledTimes(2);
+  expect(ended).toHaveBeenCalledOnce();
   expect(opened).toHaveBeenCalledWith('openBackgroundTab', { path: '/destination/files/page', id: expect.any(String) });
   completeStreamSession(stream);
-  expect(readReply).toHaveBeenCalledOnce();
+  await vi.advanceTimersByTimeAsync(STREAM_JOIN_POLL_INTERVAL_MS);
+  expect(readReply).toHaveBeenCalledTimes(2);
   expect(opened).toHaveBeenCalledOnce();
 });
 
-it('does not poll or recover presentation after join authorization is denied', async () => {
+it('ends a sender when a fallback poll is denied, without recovering or delivering after denial', async () => {
+  const ended = vi.fn();
+  onStreamSessionEnd(ended);
+  const stream = startSend();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(readReply).toHaveBeenCalledOnce();
+  expect(ended).not.toHaveBeenCalled();
+
+  activeStreams.mockImplementation(() => new Response(null, { status: 403 }));
+  await vi.advanceTimersByTimeAsync(STREAM_JOIN_POLL_INTERVAL_MS);
+  expect(ended).toHaveBeenCalledOnce();
+  completeStreamSession(stream);
+  await vi.advanceTimersByTimeAsync(STREAM_JOIN_POLL_INTERVAL_MS);
+  expect(activeStreams).toHaveBeenCalledTimes(2);
+  expect(readReply).toHaveBeenCalledOnce();
+  expect(opened).not.toHaveBeenCalled();
+});
+
+it('does not poll or recover presentation after direct join authorization is denied', async () => {
   join.mockRejectedValue(new StreamJoinError('forbidden', 403));
   const ended = vi.fn();
   onStreamSessionEnd(ended);
   const stream = startSend();
-  await vi.waitFor(() => expect(ended).toHaveBeenCalledOnce());
+  await vi.advanceTimersByTimeAsync(0);
+  expect(ended).toHaveBeenCalledOnce();
   completeStreamSession(stream);
-  expect(poll).not.toHaveBeenCalled();
+  expect(activeStreams).not.toHaveBeenCalled();
   expect(readReply).not.toHaveBeenCalled();
   expect(opened).not.toHaveBeenCalled();
 });

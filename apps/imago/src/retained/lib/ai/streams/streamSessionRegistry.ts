@@ -94,7 +94,7 @@ type UIMessagePart = UIMessage['parts'][number];
 
 type PresentationDelivery = {
   update: (parts: UIMessagePart[]) => void;
-  recover: () => Promise<void>;
+  recover: (signal?: AbortSignal) => Promise<boolean>;
 };
 
 /**
@@ -341,13 +341,10 @@ const fallBackToDatabase = (
   { canPoll }: { canPoll: boolean },
 ): boolean => {
   const { messageId, channelId, conversationId } = session.descriptor;
-  if (!canPoll || session.controller.signal.aborted) return false;
+  if (!canPoll) return false;
+  if (session.pollController) return true;
+  if (session.controller.signal.aborted) return false;
 
-  // No pre-abort of an existing `pollController`, because there cannot be one: this runs from
-  // the settlement of ONE `consumeStreamJoin` promise, which settles once, so a session reaches
-  // here at most once. `teardown` is what aborts a live poll. (A defensive
-  // `session.pollController?.abort()` stood here; it read as handling a restart that the
-  // single-settlement invariant makes impossible.)
   const pollController = new AbortController();
   session.pollController = pollController;
 
@@ -362,15 +359,17 @@ const fallBackToDatabase = (
       session.presentation?.update(parts);
     },
     () => {
-      // The row is gone from `/active-streams`: the stream finished, or this 404 was never a
-      // liveness gap to begin with. Either way there is nothing left to poll for.
-      //
-      // This MUST fire the same reload-from-DB signal `chat:stream_complete` does, not merely
-      // drop the entry. That broadcast is best-effort, so when it never arrives this poll
-      // noticing the row disappear is the ONLY remaining signal — and without an end
-      // notification the synthesized bubble would vanish with nothing replacing it, which is
-      // strictly worse than the frozen-but-visible snapshot that preceded the fallback.
-      endSession(messageId, { conversationId, channelId, joinFailed: true });
+      endSession(messageId, { conversationId, channelId, joinFailed: true }, false);
+    },
+    {
+      // Active-stream rows and saved replies can settle at different times.
+      // The registry expiry sweep bounds this wait if the reply never settles.
+      confirmMissing: async () => !session.presentation || session.presentation.recover(pollController.signal),
+      onDenied: () => {
+        if (!session.presentation) return false;
+        endSession(messageId, { conversationId, channelId, joinFailed: true }, false);
+        return true;
+      },
     },
   );
   return true;
@@ -449,7 +448,7 @@ export const openStreamSession = (descriptor: StreamSessionDescriptor): void => 
       // `sessions.has(...)` check passes and this stale continuation ends somebody else's live
       // session: fresh join aborted, entry dropped, consumers told the stream COMPLETED with an
       // authoritative copy that was just deleted (review finding).
-      if (sessions.get(descriptor.messageId) !== session) return;
+      if (result.aborted || sessions.get(descriptor.messageId) !== session) return;
 
       if (result.incomplete || result.resumeFromSeq !== undefined) {
         // RESEED FROM THIS SEQ — never a completion. See `fallBackToDatabase`. Deliberately
@@ -647,6 +646,12 @@ export const reconcileChannelSessions = (
     // between.
     if (scope?.snapshotTakenAt !== undefined && session.openedAtMs >= scope.snapshotTakenAt) continue;
     if (liveMessageIds.has(messageId)) continue;
+    if (session.presentation && fallBackToDatabase(session, { canPoll: true })) {
+      // One writer at a time once polling takes over. A missing bootstrap row
+      // alone does not prove the admitted reply has finished.
+      session.controller.abort();
+      continue;
+    }
     endSession(messageId, {
       conversationId: session.descriptor.conversationId,
       channelId,

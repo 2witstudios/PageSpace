@@ -777,7 +777,7 @@ it('only the admission receiver gets live parts, even when socket bootstrap join
     output: { presentation: 'tab', pageId: 'cross-drive' },
   }];
   deliver(action, 1);
-  const presentation = { update: vi.fn(), recover: vi.fn().mockResolvedValue(undefined) };
+  const presentation = { update: vi.fn(), recover: vi.fn().mockResolvedValue(true) };
   openStreamSession(descriptor({ presentation }));
   expect(presentation.update).toHaveBeenCalledTimes(1);
   expect(presentation.update).toHaveBeenCalledWith(action);
@@ -796,27 +796,32 @@ it('keeps the send receiver through bare EOF and recovers after a partial poll r
     onParts(partial, 1);
     return Promise.resolve({ aborted: false, incomplete: true });
   });
-  const presentation = { update: vi.fn(), recover: vi.fn().mockResolvedValue(undefined) };
+  const presentation = { update: vi.fn(), recover: vi.fn().mockResolvedValue(true) };
   openStreamSession(descriptor({ presentation }));
   await settle();
   expect(presentation.update).toHaveBeenCalledWith(partial);
   expect(presentation.recover).not.toHaveBeenCalled();
 
   const retire = startStreamJoinPollFallback.mock.calls[0][4] as () => void;
+  const { confirmMissing } = startStreamJoinPollFallback.mock.calls[0][5] as { confirmMissing: () => Promise<boolean> };
+  await expect(confirmMissing()).resolves.toBe(true);
   retire();
   expect(presentation.recover).toHaveBeenCalledTimes(1);
   completeStreamSession({ messageId: 'msg-1', channelId: 'page-1' });
   expect(presentation.recover).toHaveBeenCalledTimes(1);
 });
 
-it('recovers once when reconnect supersedes a partial live view', async () => {
-  const presentation = { update: vi.fn(), recover: vi.fn().mockResolvedValue(undefined) };
+it('reconciles a missing admitted reply through polling after reconnect', async () => {
+  const presentation = { update: vi.fn(), recover: vi.fn().mockResolvedValue(true) };
   openStreamSession(descriptor({ presentation }));
   const deliver = consumeStreamJoin.mock.calls[0][2] as (parts: unknown[], seq: number) => void;
   deliver([{ type: 'text', text: 'Partial reply' }], 1);
 
   reconcileChannelSessions('page-1', new Set(), { conversationId: 'conv-1' });
-  expect(presentation.recover).toHaveBeenCalledTimes(1);
+  expect(startStreamJoinPollFallback).toHaveBeenCalledOnce();
+  expect(presentation.recover).not.toHaveBeenCalled();
+  const signal = consumeStreamJoin.mock.calls[0][1] as AbortSignal;
+  expect(signal.aborted).toBe(true);
   completeStreamSession({ messageId: 'msg-1', channelId: 'page-1' });
   expect(presentation.recover).toHaveBeenCalledTimes(1);
 });

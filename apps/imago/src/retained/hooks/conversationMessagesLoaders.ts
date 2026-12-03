@@ -152,7 +152,7 @@ export async function recoverCompletedReplyParts(
   agentId: string | null,
   conversationId: string,
   messageId: string,
-): Promise<UIMessage['parts']> {
+): Promise<UIMessage['parts'] | null> {
   const earlierRead = inFlightSnapshotRefreshes.get(snapshotKey(agentId, conversationId));
   if (earlierRead) await earlierRead;
   const messages = await refreshSnapshot(agentId, conversationId);
@@ -160,7 +160,7 @@ export async function recoverCompletedReplyParts(
     message.id === messageId && message.role === 'assistant' &&
     (message as UIMessage & { status?: string }).status !== 'streaming',
   );
-  return reply?.parts ?? [];
+  return reply?.parts ?? null;
 }
 
 const doRefreshConversationSnapshot = async (
