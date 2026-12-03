@@ -51,6 +51,7 @@ interface PageAgentsResult {
     agentCount: number;
     agents: { id: string; title: string | null; driveId: string; sandboxEnabled?: boolean }[];
   }[];
+  localEnvsEnabled?: boolean;
   isLoading: boolean;
   isError: boolean;
   mutate: () => void;
@@ -119,7 +120,6 @@ vi.mock('sonner', () => ({
 
 import { within } from '@testing-library/react';
 import { ApiRequestError } from '@/lib/auth/auth-fetch';
-import { LocalEnvsFeature } from '@/components/agents/local-envs-feature';
 import AgentsSidebar, { resolveListNotice } from '../AgentsSidebar';
 import { useAgentSurfaceStore } from '@/stores/agents/useAgentSurfaceStore';
 import {
@@ -279,14 +279,12 @@ const respondWithSessions = (
 };
 
 /** A fresh SWR cache per render — tests must not serve each other's sessions. */
-const renderSidebar = ({ localEnvsEnabled = false } = {}) =>
-  render(<AgentsSidebar />, {
-    wrapper: ({ children }) => (
-      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
-        <LocalEnvsFeature enabled={localEnvsEnabled}>{children}</LocalEnvsFeature>
-      </SWRConfig>
-    ),
-  });
+const renderSidebar = () =>
+  render(
+    <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+      <AgentsSidebar />
+    </SWRConfig>,
+  );
 
 /**
  * The sidebar plus a handle on the SWR cache it is actually using.
@@ -2869,6 +2867,11 @@ describe('AgentsSidebar', () => {
     const CODE = 'ABCDEFGHJKMNPQRSTVWX';
     const expiresAt = () => new Date(Date.now() + 10 * 60 * 1000).toISOString();
     const localEnv = { id: 'env-mac', name: 'mac', driveId: 'drive-1', substrate: 'local' as const, status: 'disconnected' as const, label: 'jono-macstudio', enrolled: false, serverPolicy: { ops: ['fs_read', 'fs_write'], checkpoint: false }, ownerId: 'user-owner', capabilities: null, paused: false };
+    const enableLocalEnvs = () =>
+      mockUsePageAgents.mockImplementation((driveId?: string, options?: { enabled?: boolean }) => {
+        const base = defaultPageAgents(driveId, options);
+        return { ...base, localEnvsEnabled: true };
+      });
     const openCreateStep = async (user: ReturnType<typeof userEvent.setup>) => {
       await user.click(await screen.findByLabelText('New session'));
       await user.click(await screen.findByText('New environment'));
@@ -2935,7 +2938,7 @@ describe('AgentsSidebar', () => {
         isLoading: true,
       }));
       respondWithSessions([], []);
-      const { rerender } = renderSidebar({ localEnvsEnabled: true });
+      const { rerender } = renderSidebar();
 
       await user.click(await screen.findByLabelText('New session'));
       expect(await screen.findByRole('status', { name: 'Loading session options' })).toBeDefined();
@@ -2943,8 +2946,12 @@ describe('AgentsSidebar', () => {
       expect(screen.queryByText('Shell', { exact: true })).toBeNull();
       expect(screen.queryByText('New environment')).toBeNull();
 
-      mockUsePageAgents.mockImplementation(defaultPageAgents);
-      rerender(<AgentsSidebar />);
+      enableLocalEnvs();
+      rerender(
+        <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+          <AgentsSidebar />
+        </SWRConfig>,
+      );
       await screen.findByText('Researcher');
       expect(screen.getByText('Global Assistant')).toBeDefined();
       expect(screen.getByText('Shell', { exact: true })).toBeDefined();
@@ -2954,24 +2961,25 @@ describe('AgentsSidebar', () => {
       expect(screen.getByLabelText('This computer')).toBeDefined();
     });
 
-    test('given a failed agent directory, should still offer both environment substrates', async () => {
+    test('given an empty agent directory, should still offer both configured environment substrates', async () => {
       const user = userEvent.setup();
       mockUsePageAgents.mockImplementation((driveId?: string, options?: { enabled?: boolean }) => ({
         ...defaultPageAgents(driveId, options),
         agentsByDrive: [],
-        isError: true,
+        localEnvsEnabled: true,
       }));
       respondWithSessions([], []);
-      renderSidebar({ localEnvsEnabled: true });
+      renderSidebar();
       await openCreateStep(user);
       expect(screen.getByLabelText('This computer')).toBeDefined();
     });
 
     test('with the flag on, leaving the default (cloud) selected posts the byte-identical body the cloud path always sent', async () => {
       const user = userEvent.setup();
+      enableLocalEnvs();
       respondWithSessions([], []);
       mockPost.mockResolvedValue({ env: { id: 'env-new', name: 'dev', driveId: 'drive-1', substrate: 'sprite', status: 'none' } });
-      renderSidebar({ localEnvsEnabled: true });
+      renderSidebar();
       await openCreateStep(user);
       expect((screen.getByLabelText('Cloud sandbox') as HTMLInputElement).checked).toBe(true);
       expect(screen.queryByLabelText('Machine label')).toBeNull();
@@ -2985,9 +2993,10 @@ describe('AgentsSidebar', () => {
 
     test('choosing "This computer" asks for ONE name and posts substrate local with that name as the machine label too', async () => {
       const user = userEvent.setup();
+      enableLocalEnvs();
       respondWithSessions([], []);
       mockPost.mockResolvedValue({ env: localEnv, enrollment: { enrollmentId: 'enr_1', code: CODE, expiresAt: expiresAt() } });
-      renderSidebar({ localEnvsEnabled: true });
+      renderSidebar();
       await openCreateStep(user);
       await user.click(screen.getByLabelText('This computer'));
       // No second "what is it called" question: the name IS the machine's name.
@@ -3007,8 +3016,9 @@ describe('AgentsSidebar', () => {
 
     test('"This computer" preselects reading and writing files, keeps "Run commands" OFF behind its own toggle with the boundary copy, and never offers a terminal or a checkpoint', async () => {
       const user = userEvent.setup();
+      enableLocalEnvs();
       respondWithSessions([], []);
-      renderSidebar({ localEnvsEnabled: true });
+      renderSidebar();
       await openCreateStep(user);
       // Nothing policy-shaped is on screen for a cloud sandbox.
       expect(screen.queryByLabelText('Run commands')).toBeNull();
@@ -3027,8 +3037,9 @@ describe('AgentsSidebar', () => {
 
     test('every policy toggle resets to the safe default when a create step OPENS: enable Run commands, cancel, reopen ⇒ off (Codex P1)', async () => {
       const user = userEvent.setup();
+      enableLocalEnvs();
       respondWithSessions([], []);
-      renderSidebar({ localEnvsEnabled: true });
+      renderSidebar();
       await openCreateStep(user);
       await user.click(screen.getByLabelText('This computer'));
       await user.click(await screen.findByLabelText('Run commands'));
@@ -3044,9 +3055,10 @@ describe('AgentsSidebar', () => {
 
     test('enable Run commands, create, then open another create step ⇒ commands are off again', async () => {
       const user = userEvent.setup();
+      enableLocalEnvs();
       respondWithSessions([], []);
       mockPost.mockResolvedValue({ env: localEnv, enrollment: { enrollmentId: 'enr_1', code: CODE, expiresAt: expiresAt() } });
-      renderSidebar({ localEnvsEnabled: true });
+      renderSidebar();
       await openCreateStep(user);
       await user.click(screen.getByLabelText('This computer'));
       await user.type(screen.getByLabelText('Environment name'), 'mac');
@@ -3061,9 +3073,10 @@ describe('AgentsSidebar', () => {
 
     test('turning "Run commands" on posts exec in the serverPolicy; turning "Write files" off leaves it out', async () => {
       const user = userEvent.setup();
+      enableLocalEnvs();
       respondWithSessions([], []);
       mockPost.mockResolvedValue({ env: localEnv, enrollment: { enrollmentId: 'enr_1', code: CODE, expiresAt: expiresAt() } });
-      renderSidebar({ localEnvsEnabled: true });
+      renderSidebar();
       await openCreateStep(user);
       await user.click(screen.getByLabelText('This computer'));
       await user.type(screen.getByLabelText('Environment name'), 'mac');
@@ -3082,9 +3095,10 @@ describe('AgentsSidebar', () => {
 
     test('a local create shows the code ONCE with the exact commands for this origin, its expiry, and the boundary statement; Done returns to the flow and the code is gone', async () => {
       const user = userEvent.setup();
+      enableLocalEnvs();
       respondWithSessions([], []);
       mockPost.mockResolvedValue({ env: localEnv, enrollment: { enrollmentId: 'enr_1', code: CODE, expiresAt: expiresAt() } });
-      renderSidebar({ localEnvsEnabled: true });
+      renderSidebar();
       await openCreateStep(user);
       await user.click(screen.getByLabelText('This computer'));
       await user.type(screen.getByLabelText('Environment name'), 'mac');
@@ -3114,9 +3128,10 @@ describe('AgentsSidebar', () => {
 
     test('copying puts the code on the clipboard', async () => {
       const user = userEvent.setup();
+      enableLocalEnvs();
       respondWithSessions([], []);
       mockPost.mockResolvedValue({ env: localEnv, enrollment: { enrollmentId: 'enr_1', code: CODE, expiresAt: expiresAt() } });
-      renderSidebar({ localEnvsEnabled: true });
+      renderSidebar();
       await openCreateStep(user);
       await user.click(screen.getByLabelText('This computer'));
       await user.type(screen.getByLabelText('Environment name'), 'mac');
@@ -3129,6 +3144,7 @@ describe('AgentsSidebar', () => {
 
     test('a local env created from the ENV step is not auto-selected (its machine has not enrolled): the env step re-asks, now listing it as a local machine', async () => {
       const user = userEvent.setup();
+      enableLocalEnvs();
       // The listing the server would return AFTER the create: the palette
       // revalidates behind its optimistic write, so the mock must answer with
       // the new env or the revalidation would (in the test only) erase it.
@@ -3138,7 +3154,7 @@ describe('AgentsSidebar', () => {
         listed.push({ id: 'env-mac', name: 'mac', status: 'disconnected', substrate: 'local', label: 'jono-macstudio', enrolled: false });
         return { env: localEnv, enrollment: { enrollmentId: 'enr_1', code: CODE, expiresAt: expiresAt() } };
       });
-      renderSidebar({ localEnvsEnabled: true });
+      renderSidebar();
       await screen.findByTestId('sidebar-env-env-1');
       await user.click(screen.getByLabelText('New session'));
       await user.click(await screen.findByText('Researcher'));
@@ -3156,11 +3172,12 @@ describe('AgentsSidebar', () => {
 
     test('an agent with its sandbox off is never offered a local machine — cloud environments stay', async () => {
       const user = userEvent.setup();
+      enableLocalEnvs();
       respondWithSessions([], [
         { id: 'env-1', name: 'staging', status: 'running' },
         { id: 'env-mac', name: 'mac', status: 'connected', substrate: 'local', label: 'jono-macstudio', enrolled: true },
       ]);
-      renderSidebar({ localEnvsEnabled: true });
+      renderSidebar();
       await screen.findByTestId('sidebar-env-env-1');
       await user.click(screen.getByLabelText('New session'));
       await user.click(await screen.findByText('Notetaker'));
@@ -3181,10 +3198,11 @@ describe('AgentsSidebar', () => {
 
     test('a local create that lands after the palette was closed still shows the code — the credential is never silently dropped', async () => {
       const user = userEvent.setup();
+      enableLocalEnvs();
       respondWithSessions([], []);
       let resolveCreate: ((value: unknown) => void) | undefined;
       mockPost.mockImplementationOnce(() => new Promise((resolve) => { resolveCreate = resolve; }));
-      renderSidebar({ localEnvsEnabled: true });
+      renderSidebar();
       await openCreateStep(user);
       await user.click(screen.getByLabelText('This computer'));
       await user.type(screen.getByLabelText('Environment name'), 'mac');
@@ -3202,13 +3220,14 @@ describe('AgentsSidebar', () => {
 
     test('a late code shown over a NEWER create form hands that form back exactly as it was when dismissed (Codex on #3058)', async () => {
       const user = userEvent.setup();
+      enableLocalEnvs();
       respondWithSessions([], []);
       let resolveFirst: ((value: unknown) => void) | undefined;
       mockPost
         .mockImplementationOnce(() => new Promise((resolve) => { resolveFirst = resolve; }))
         // The newer form's own create: still in flight when the old code lands.
         .mockImplementationOnce(() => new Promise(() => {}));
-      renderSidebar({ localEnvsEnabled: true });
+      renderSidebar();
 
       // First create: submitted, then abandoned.
       await openCreateStep(user);
@@ -3243,10 +3262,11 @@ describe('AgentsSidebar', () => {
 
     test('a late code shown over the session-name step hands back the name being typed when dismissed (Codex on #3058)', async () => {
       const user = userEvent.setup();
+      enableLocalEnvs();
       respondWithSessions([], [{ id: 'env-1', name: 'staging', status: 'running' }]);
       let resolveCreate: ((value: unknown) => void) | undefined;
       mockPost.mockImplementationOnce(() => new Promise((resolve) => { resolveCreate = resolve; }));
-      renderSidebar({ localEnvsEnabled: true });
+      renderSidebar();
       await screen.findByTestId('sidebar-env-env-1');
 
       // A local create, submitted and then abandoned.
@@ -3423,9 +3443,10 @@ describe('AgentsSidebar', () => {
 
     test('the code step says, BEFORE the commands, which platforms run them (Windows included) and that the folder becomes the root', async () => {
       const user = userEvent.setup();
+      enableLocalEnvs();
       respondWithSessions([], []);
       mockPost.mockResolvedValue({ env: localEnv, enrollment: { enrollmentId: 'enr_1', code: CODE, expiresAt: expiresAt() } });
-      renderSidebar({ localEnvsEnabled: true });
+      renderSidebar();
       await openCreateStep(user);
       await user.click(screen.getByLabelText('This computer'));
       await user.type(screen.getByLabelText('Environment name'), 'mac');

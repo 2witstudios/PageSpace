@@ -41,11 +41,9 @@ export interface DriveWithAgents {
   agents: AgentSummary[];
   /** Whether THIS requester can use the sandbox in this drive (payer tier + actor edit access + kill switch). */
   sandboxEligible: boolean;
-  /**
-   * Whether this deployment offers LOCAL environments (`LOCAL_ENVS_ENABLED`,
-   * server-side). Ridden per drive the way `sandboxEligible` is, so the spawn
-   * palette resolves it from the drive entry it already reads; absent = off.
-   */
+  /** Session viewer's owner/admin capability, loaded with the picker roster. */
+  canCreateEnvironment?: boolean;
+  /** Older clients read the deployment flag from each entry. */
   localEnvsEnabled: boolean;
 }
 
@@ -54,6 +52,7 @@ export interface DriveWithAgents {
  */
 interface AgentsResponse {
   success: boolean;
+  localEnvsEnabled?: boolean;
   totalCount: number;
   driveCount: number;
   summary: string;
@@ -145,6 +144,7 @@ export function usePageAgents(
 
   return {
     agentsByDrive,
+    localEnvsEnabled: data?.localEnvsEnabled ?? data?.agentsByDrive?.[0]?.localEnvsEnabled,
     allAgents,
     totalCount: data?.totalCount ?? 0,
     driveCount: data?.driveCount ?? 0,

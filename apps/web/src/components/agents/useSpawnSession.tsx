@@ -27,7 +27,6 @@ import { useEditingSession } from '@/stores/useEditingSession';
 import type { DriveWithAgents } from '@/hooks/page-agents/usePageAgents';
 import { type DriveEnvServerPolicy, MAX_DRIVE_ENV_LABEL_LENGTH, MAX_DRIVE_ENV_NAME_LENGTH, type DriveEnvDTO } from '@pagespace/lib/drive-envs/env-contract';
 import { canSelectAssistantEnvironment } from '@pagespace/lib/permissions/local-environment-access';
-import { useLocalEnvsEnabled } from './local-envs-feature';
 import { LocalEnvEnrollmentPanel, type LocalEnvEnrollmentIssue } from './LocalEnvEnrollment';
 
 export type SpawnKind = 'agent' | 'shell' | 'assistant';
@@ -92,7 +91,7 @@ export interface SpawnPick {
  * same timing the sidebar's inline version used.
  */
 export function useSpawnSession(
-  { agentsByDrive, isLoading: agentsLoading }: { agentsByDrive: DriveWithAgents[]; isLoading: boolean },
+  { agentsByDrive, isLoading: agentsLoading, localEnvsEnabled = false }: { agentsByDrive: DriveWithAgents[]; isLoading: boolean; localEnvsEnabled?: boolean },
   onSpawned?: () => void,
 ) {
   const selectConversation = useAgentSurfaceStore((state) => state.selectConversation);
@@ -334,7 +333,7 @@ export function useSpawnSession(
   const targetDriveLoading = useDriveStore((state) => state.isLoading) &&
     !targetDrive && directoryCanCreate === undefined;
   const canCreateEnv = !targetDrive?.isTrashed && (directoryCanCreate ?? canManageDrive(targetDrive));
-  const canCreateLocalEnv = useLocalEnvsEnabled();
+  const canCreateLocalEnv = localEnvsEnabled;
 
   // An environment row filters the roster by its substrate and Imago's access.
   // Wait for those inputs before rendering any of the target commands.
@@ -993,15 +992,16 @@ function SpawnSessionPalette({
  * rather than unmounting it).
  */
 function NewEnvironmentForm({
-  canCreateLocalEnv,
+  canCreateLocalEnv: localEnvsEnabled,
   onCreate,
   onCancel,
 }: {
-  /** Whether "This computer" is offered. Comes from the server-rendered dashboard. */
+  /** Whether "This computer" is offered by the deployment. */
   canCreateLocalEnv: boolean;
   onCreate: (input: NewEnvironmentInput) => Promise<void>;
   onCancel: () => void;
 }) {
+  const [canCreateLocalEnv] = useState(localEnvsEnabled);
   const [envName, setEnvName] = useState('');
   // Cloud is the default every time; nothing remembers "local". A local env
   // has ONE name: it is sent as the machine's label too, because to the person

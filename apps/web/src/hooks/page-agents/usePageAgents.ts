@@ -52,6 +52,7 @@ export interface DriveWithAgents {
  */
 interface AgentsResponse {
   success: boolean;
+  localEnvsEnabled?: boolean;
   totalCount: number;
   driveCount: number;
   summary: string;
@@ -143,6 +144,7 @@ export function usePageAgents(
 
   return {
     agentsByDrive,
+    localEnvsEnabled: data?.localEnvsEnabled ?? data?.agentsByDrive?.[0]?.localEnvsEnabled,
     allAgents,
     totalCount: data?.totalCount ?? 0,
     driveCount: data?.driveCount ?? 0,

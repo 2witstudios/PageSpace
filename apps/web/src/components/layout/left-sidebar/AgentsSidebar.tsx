@@ -334,7 +334,7 @@ function SessionList({
   isLoading: boolean;
   hasError: boolean;
   onRetry: () => void;
-  agentDirectory: { agentsByDrive: DriveWithAgents[]; isLoading: boolean };
+  agentDirectory: { agentsByDrive: DriveWithAgents[]; isLoading: boolean; localEnvsEnabled?: boolean };
   onChanged: OnSessionsChanged;
 }) {
   const { agentsByDrive } = agentDirectory;

@@ -238,6 +238,7 @@ export async function GET(request: Request) {
 
     const baseResult = {
       success: true,
+      localEnvsEnabled,
       totalCount: totalAgentCount,
       driveCount: accessibleDrives.length,
       summary: `Found ${totalAgentCount} accessible AI agent(s) across ${accessibleDrives.length} drive(s)`,
