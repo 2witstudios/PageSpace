@@ -524,6 +524,22 @@ test.describe('signed in', () => {
       return element.scrollLeft;
     })).toBe(50);
 
+    await object.getByRole('radio', { name: 'Tree', exact: true }).click();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(shell(page)).toHaveAttribute('data-tier', 'phone');
+    await expect(body).toHaveCSS('overflow-y', 'auto');
+    const phoneThumb = await body.evaluate((element) => {
+      const probe = document.createElement('span');
+      probe.style.backgroundColor = 'color-mix(in oklch, var(--text-muted) 30%, transparent)';
+      element.append(probe);
+      const expected = getComputedStyle(probe).backgroundColor;
+      probe.remove();
+      return [getComputedStyle(element, '::-webkit-scrollbar-thumb').backgroundColor, expected];
+    });
+    expect(phoneThumb[0]).toBe(phoneThumb[1]);
+    expect(phoneThumb[0]).not.toBe('rgba(0, 0, 0, 0)');
+
+    await page.setViewportSize({ width: 1440, height: 700 });
     await page.goto(imagoPath(homeDriveId, `files/${documentPage.id}`));
     const editor = object.locator('.middle-section-scroll');
     await expect(editor).toHaveCSS('overflow-y', 'auto', { timeout: 15_000 });
@@ -537,18 +553,22 @@ test.describe('signed in', () => {
   });
 
   test('Imago styles the sandboxed Canvas preview and the retained Monaco slider', async ({ page }) => {
-    test.setTimeout(60_000);
+    test.setTimeout(120_000);
     const canvas = await factories.createPage(homeDriveId, {
       type: 'CANVAS',
       title: 'Canvas scrollbar',
-      content: '<div id="nested" style="height:80px;overflow:auto"><p style="height:200px">Canvas preview</p></div>'
+      content: '<style>#authored::-webkit-scrollbar{width:19px}</style>'
+        + '<div id="nested" style="height:80px;overflow:auto;color:var(--text-muted,rebeccapurple)"><p style="height:200px">Canvas preview</p></div>'
+        + '<div id="authored" style="height:80px;overflow:auto"><p style="height:200px">Authored scrollbar</p></div>'
+        + '<div id="thin" class="scrollbar-thin" style="height:80px;overflow:auto"><p style="height:200px">Thin scrollbar</p></div>'
+        + '<div id="hover" class="middle-section-scroll" style="height:80px;overflow:auto"><p style="height:200px">Hover scrollbar</p></div>'
         + '<div id="hidden" style="height:80px;overflow:auto;scrollbar-width:none"><p style="height:200px">Hidden scrollbar</p></div>'
         + '\n' + '<p>Canvas content</p>\n'.repeat(55),
     });
     await page.goto(imagoPath(homeDriveId, `files/${canvas.id}`));
     const object = pageColumn(page);
     const iframe = object.locator('iframe');
-    await expect(iframe).toBeVisible({ timeout: 15_000 });
+    await expect(iframe).toBeVisible({ timeout: 45_000 });
     const sandbox = await iframe.getAttribute('sandbox');
     expect(sandbox?.split(/\s+/)).toContain('allow-scripts');
     expect(sandbox?.split(/\s+/)).not.toContain('allow-same-origin');
@@ -558,6 +578,18 @@ test.describe('signed in', () => {
     const nativeWidth = (node: Locator) => node.evaluate((element) =>
       getComputedStyle(element, '::-webkit-scrollbar').width);
     expect(await nativeWidth(nested)).toBe('10px');
+    await expect(nested).toHaveCSS('color', 'rgb(102, 51, 153)');
+    expect(await nativeWidth(preview.locator('#authored'))).toBe('19px');
+    const thin = preview.locator('#thin');
+    const thumbColor = (node: Locator) => node.evaluate((element) =>
+      getComputedStyle(element, '::-webkit-scrollbar-thumb').backgroundColor);
+    expect(await nativeWidth(thin)).toBe('4px');
+    expect(await thumbColor(thin)).not.toBe('rgba(0, 0, 0, 0)');
+    const hover = preview.locator('#hover');
+    expect(await nativeWidth(hover)).toBe('6px');
+    expect(await thumbColor(hover)).toBe('rgba(0, 0, 0, 0)');
+    await hover.hover();
+    await expect.poll(() => thumbColor(hover)).not.toBe('rgba(0, 0, 0, 0)');
     expect(await nested.evaluate((element) => {
       element.scrollTop = 50;
       return element.scrollTop;
@@ -589,11 +621,10 @@ test.describe('signed in', () => {
     expect(sliderColors[0]).toBe(sliderColors[1]);
     expect(sliderColors[0]).not.toBe('rgba(0, 0, 0, 0)');
     await page.emulateMedia({ forcedColors: 'active' });
-    await expect.poll(() => monaco.evaluate((element) => {
-      const style = getComputedStyle(element);
-      return style.getPropertyValue('--vscode-scrollbarSlider-background').trim()
-        === style.getPropertyValue('--pagespace-scrollbar-thumb').trim();
-    })).toBe(false);
+    await expect(monaco).toHaveClass(/hc-(light|black)/);
+    const highContrastThumb = await slider.evaluate((element) => getComputedStyle(element).backgroundColor);
+    expect(highContrastThumb).not.toBe('rgba(0, 0, 0, 0)');
+    expect(highContrastThumb).not.toBe(sliderColors[0]);
   });
 
   test('Windows desktop chrome excludes the document head from native drag and maximize fallback', async ({ page }) => {
