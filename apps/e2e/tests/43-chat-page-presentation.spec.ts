@@ -185,7 +185,7 @@ test('a shared transcript and the preview API reflect a second viewer’s grant 
   }
 });
 
-async function sendTurn(page: Page, surface: Locator, composer: Locator, text: string): Promise<unknown> {
+async function sendTurn(page: Page, surface: Locator, composer: Locator, text: string) {
   const button = surface.getByRole('button', { name: 'Send message', exact: true });
   await expect(async () => {
     await composer.fill(text);
@@ -199,7 +199,9 @@ async function sendTurn(page: Page, surface: Locator, composer: Locator, text: s
   await button.click();
   const response = await sent;
   expect(response.ok()).toBe(true);
-  return response.request().postDataJSON();
+  const admission = await response.json() as { mode: string; messageId: string };
+  expect(admission).toMatchObject({ mode: 'detached', messageId: expect.any(String) });
+  return { body: response.request().postDataJSON() as unknown, messageId: admission.messageId };
 }
 
 async function bindConversation(page: Page, driveId: string, conversationId: string, options: { envId?: null } = {}) {
@@ -221,6 +223,14 @@ type TestNode = { id: string; target?: { kind: string; id: string } };
 const nodesFor = async (page: Page, workspaceId: string): Promise<TestNode[]> =>
   (JSON.parse((await browserGet(page, `/api/agent-workspaces/${workspaceId}/nodes`)).body) as { nodes: TestNode[] }).nodes;
 
+async function expectPlacedDocument(page: Page, grid: Locator, workspaceId: string, pageId: string) {
+  await expect.poll(async () => (await nodesFor(page, workspaceId)).filter(node => node.target?.kind === 'page' && node.target.id === pageId).length, { timeout: TURN }).toBe(1);
+  const documentText = page.locator('[contenteditable="true"]').getByText('A visible page excerpt.', { exact: true });
+  const documentPane = grid.getByTestId('pane-bar').locator('..').filter({ has: documentText });
+  await expect(documentPane.getByTestId('pane-bar')).toHaveAttribute('data-active', 'true', { timeout: TURN });
+  await expect(documentPane.locator('[contenteditable="true"]').getByText('A visible page excerpt.', { exact: true })).toBeVisible();
+}
+
 test('Classic’s main assistant, phone sidebar and assistant grid use their own presentation capabilities', async ({ browser, baseURL, request }) => {
   await resetMock(request);
   const user = await seedUser({ provider: DEFAULT_AI_PROVIDER, model: DEFAULT_AI_MODEL });
@@ -232,9 +242,9 @@ test('Classic’s main assistant, phone sidebar and assistant grid use their own
     await page.goto(`/dashboard/${user.driveId}`);
     const main = page.getByTestId('global-assistant-view');
     await nextTool(request, 'show_page', target.pageId, 'Show these notes in main chat');
-    const sent = await sendTurn(page, main, main.getByTestId('chat-textarea'), 'Show these notes in main chat') as { conversationId: string };
+    const { body: sent } = await sendTurn(page, main, main.getByTestId('chat-textarea'), 'Show these notes in main chat');
     expect(sent).toMatchObject({ conversationId: expect.any(String), presentation: {} });
-    const { conversationId } = sent;
+    const { conversationId } = sent as { conversationId: string };
     await expect(main.getByText('A visible page excerpt.')).toBeVisible({ timeout: TURN });
     await expect(main.getByTestId('chat-stop')).toHaveCount(0, { timeout: TURN });
 
@@ -244,7 +254,7 @@ test('Classic’s main assistant, phone sidebar and assistant grid use their own
     await page.getByRole('button', { name: 'Toggle assistant panel' }).click();
     const sidebar = page.getByTestId('sidebar-chat-tab');
     await nextTool(request, 'open_page_in_tab', target.pageId, 'Open these notes from the sidebar');
-    expect(await sendTurn(page, sidebar, sidebar.getByTestId('chat-textarea'), 'Open these notes from the sidebar')).toMatchObject({ presentation: {} });
+    expect((await sendTurn(page, sidebar, sidebar.getByTestId('chat-textarea'), 'Open these notes from the sidebar')).body).toMatchObject({ presentation: {} });
     const link = sidebar.getByRole('link', { name: 'Open Presentation notes', exact: true });
     await expect(link).toHaveAttribute('href', `/dashboard/${target.driveId}/${target.pageId}`, { timeout: TURN });
     await link.click();
@@ -257,11 +267,10 @@ test('Classic’s main assistant, phone sidebar and assistant grid use their own
     await page.goto(`/dashboard/${user.driveId}/agents?workspace=${workspaceId}&c=${conversationId}`);
     const grid = page.getByTestId('session-panes');
     await scriptTool(request, 'execute_tool', { tool_name: 'open_page_pane', parameters: { pageId: target.pageId } }, 'Open these notes in the assistant grid');
-    expect(await sendTurn(page, grid, grid.getByTestId('chat-textarea'), 'Open these notes in the assistant grid')).toMatchObject({
+    expect((await sendTurn(page, grid, grid.getByTestId('chat-textarea'), 'Open these notes in the assistant grid')).body).toMatchObject({
       conversationId, presentation: { grid: { workspaceId, nodeId: source?.id } },
     });
-    await expect.poll(async () => (await nodesFor(page, workspaceId)).filter((node) => node.target?.kind === 'page' && node.target.id === target.pageId).length, { timeout: TURN }).toBe(1);
-    await expect(grid.getByTestId('pane-bar').filter({ hasText: 'Presentation notes' })).toHaveAttribute('data-active', 'true', { timeout: TURN });
+    await expectPlacedDocument(page, grid, workspaceId, target.pageId);
   } finally {
     await context.close();
     await resetMock(request);
@@ -285,11 +294,10 @@ test('Imago Console places a page from the retained global assistant chat pane',
     await hydrated(page);
     const grid = page.getByTestId('session-panes');
     await scriptTool(request, 'execute_tool', { tool_name: 'open_page_pane', parameters: { pageId: target.pageId } }, 'Open these notes from the assistant pane');
-    expect(await sendTurn(page, grid, grid.getByTestId('chat-textarea'), 'Open these notes from the assistant pane')).toMatchObject({
+    expect((await sendTurn(page, grid, grid.getByTestId('chat-textarea'), 'Open these notes from the assistant pane')).body).toMatchObject({
       conversationId, presentation: { grid: { workspaceId, nodeId: source?.id } },
     });
-    await expect.poll(async () => (await nodesFor(page, workspaceId)).filter((node) => node.target?.kind === 'page' && node.target.id === target.pageId).length, { timeout: TURN }).toBe(1);
-    await expect(grid.getByTestId('pane-bar').filter({ hasText: 'Presentation notes' })).toHaveAttribute('data-active', 'true', { timeout: TURN });
+    await expectPlacedDocument(page, grid, workspaceId, target.pageId);
   } finally {
     await context.close();
     await resetMock(request);
@@ -297,14 +305,13 @@ test('Imago Console places a page from the retained global assistant chat pane',
   }
 });
 
-async function discoveredTools(page: Page, agentId: string, conversationId: string, turn: string) {
+async function discoveredTools(page: Page, agentId: string, conversationId: string, messageId: string) {
   const path = `/api/ai/page-agents/${agentId}/conversations/${conversationId}/messages?limit=20`;
   const { messages } = JSON.parse((await browserGet(page, path)).body) as {
-    messages: { role: string; parts: { type: string; text?: string; toolName?: string; output?: { tools?: { name: string }[] } }[] }[];
+    messages: { id: string; role: string; parts: { type: string; toolName?: string; output?: { tools?: { name: string }[] } }[] }[];
   };
-  const at = messages.findIndex((message) => message.role === 'user' && message.parts.some((part) => part.text === turn));
-  if (at < 0) return null;
-  const result = messages[at + 1]?.parts.find((part) => part.type === 'tool-tool_search' || part.toolName === 'tool_search');
+  const reply = messages.find((message) => message.id === messageId && message.role === 'assistant');
+  const result = reply?.parts.find((part) => part.type === 'tool-tool_search' || part.toolName === 'tool_search');
   return result?.output?.tools?.map(({ name }) => name) ?? null;
 }
 
@@ -345,15 +352,16 @@ for (const shell of ['Classic', 'Imago'] as const) {
       const ordinaryInput = classic ? ordinary.getByTestId('chat-textarea') : ordinary.getByLabel('Message Imago', { exact: true });
 
       await nextTool(request, 'show_page', taskPage.id, 'Show a task');
-      expect(await sendTurn(page, ordinary, ordinaryInput, 'Show a task')).toMatchObject({ conversationId, presentation: {} });
+      expect((await sendTurn(page, ordinary, ordinaryInput, 'Show a task')).body).toMatchObject({ conversationId, presentation: {} });
       await expect(ordinary.getByRole('link', { name: 'Confirm release' })).toBeVisible({ timeout: TURN });
       await expect(ordinary.getByText(/in_progress · high priority/)).toBeVisible();
       await expect(ordinary.getByTestId('chat-stop')).toHaveCount(0, { timeout: TURN });
 
       const query = { query: 'select:open_page_pane,list_panes,resize_pane,move_pane,arrange_panes,close_pane' };
       await scriptTool(request, 'tool_search', query, 'Find pane tools here');
-      expect(await sendTurn(page, ordinary, ordinaryInput, 'Find pane tools here')).toMatchObject({ conversationId, presentation: {} });
-      await expect.poll(() => discoveredTools(page, agentId, conversationId, 'Find pane tools here'), { timeout: TURN }).toEqual([]);
+      const ordinaryTurn = await sendTurn(page, ordinary, ordinaryInput, 'Find pane tools here');
+      expect(ordinaryTurn.body).toMatchObject({ conversationId, presentation: {} });
+      await expect.poll(() => discoveredTools(page, agentId, conversationId, ordinaryTurn.messageId), { timeout: TURN }).toEqual([]);
       const provider = await request.get(`${mock}/__calls`);
       const recorded = (await provider.json()) as { requests: { tools: string[] }[] };
       expect(recorded.requests.some(({ tools }) => tools.includes('tool_search') && tools.includes('show_page'))).toBe(true);
@@ -376,18 +384,18 @@ for (const shell of ['Classic', 'Imago'] as const) {
       await expect(grid).toBeVisible({ timeout: TURN });
 
       await scriptTool(request, 'tool_search', query, 'Find pane tools in the grid');
-      expect(await sendTurn(page, grid, input, 'Find pane tools in the grid')).toMatchObject({
+      const gridTurn = await sendTurn(page, grid, input, 'Find pane tools in the grid');
+      expect(gridTurn.body).toMatchObject({
         conversationId, presentation: { grid: { workspaceId, nodeId: source?.id } },
       });
-      await expect.poll(() => discoveredTools(page, agentId, conversationId, 'Find pane tools in the grid'), { timeout: TURN }).toEqual(
+      await expect.poll(() => discoveredTools(page, agentId, conversationId, gridTurn.messageId), { timeout: TURN }).toEqual(
         expect.arrayContaining(['open_page_pane', 'list_panes', 'resize_pane', 'move_pane', 'arrange_panes', 'close_pane']),
       );
       await expect(grid.getByTestId('chat-stop')).toHaveCount(0, { timeout: TURN });
 
       await scriptTool(request, 'execute_tool', { tool_name: 'open_page_pane', parameters: { pageId: target.pageId } }, 'Put the notes in this grid');
       await sendTurn(page, grid, input, 'Put the notes in this grid');
-      await expect.poll(async () => (await nodesFor(page, workspaceId)).filter(node => node.target?.kind === 'page' && node.target.id === target.pageId).length, { timeout: TURN }).toBe(1);
-      await expect(grid.getByTestId('pane-bar').filter({ hasText: 'Presentation notes' })).toHaveAttribute('data-active', 'true', { timeout: TURN });
+      await expectPlacedDocument(page, grid, workspaceId, target.pageId);
     } finally {
       await browserPage.context.close();
       await resetMock(request);
