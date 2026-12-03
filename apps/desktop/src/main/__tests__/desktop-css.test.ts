@@ -61,7 +61,7 @@ describe('buildDesktopCss()', () => {
       tabChildren: rulesFor(css, `${FRAME} [role="tab"] *`).map((rule) => rule.body),
     }).toStrictEqual({
       drag: ['-webkit-app-region: drag;'],
-      macDrag: ['-webkit-app-region: drag;'],
+      macDrag: ['align-self: stretch; -webkit-app-region: drag;'],
       tabs: ['-webkit-app-region: no-drag;'],
       tabChildren: ['-webkit-app-region: no-drag;'],
     });

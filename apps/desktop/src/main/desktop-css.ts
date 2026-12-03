@@ -47,6 +47,7 @@ function imagoFrameCss(isMacOS: boolean): string {
     }
 
     ${WIDE_FRAME} [data-desktop-mac-drag] {
+      align-self: stretch;
       -webkit-app-region: drag;
     }
   `

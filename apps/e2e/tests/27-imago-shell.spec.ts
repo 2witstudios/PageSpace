@@ -583,6 +583,9 @@ test.describe('signed in', () => {
     expect(await appRegion(chatSpacer)).toBe('none');
     await page.addStyleTag({ content: buildDesktopCss(true) });
     expect(await appRegion(chatSpacer)).toBe('drag');
+    const chatDragBounds = await chatSpacer.boundingBox();
+    expect(chatDragBounds?.width ?? 0).toBeGreaterThan(0);
+    expect(chatDragBounds?.height ?? 0).toBeGreaterThan(0);
     expect(await appRegion(header)).toBe('none');
   });
 
