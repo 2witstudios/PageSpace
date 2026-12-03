@@ -152,6 +152,23 @@ describe('tabsPlugin (IMC-1.5)', () => {
     });
   });
 
+  test('selecting a cross-drive background tab keeps both existing tab histories', () => {
+    const destination = '/d2/files/notes';
+    const opened = openBackgroundTab(first(), { path: destination, id: 'remote' });
+    const picked = activateTab(opened, 'remote');
+    const remoteTab = { ...newTab('existing-d2', '/d2/files/roadmap'), back: ['/d2/files/summary'] };
+    const next = syncTabs(picked, nav(destination, {
+      key: 'imago:tabs:d2',
+      stored: serializeTabs({ tabs: [remoteTab], active: remoteTab.id }),
+    }));
+    assert({
+      given: 'a background tab from drive two and a separate active tab in each drive',
+      should: 'preserve the source selection and open the destination beside the existing tab',
+      actual: [picked.resources.activeTab, paths(next), next.resources.openTabs[0]?.back, next.resources.pendingCrossScopeTab],
+      expected: ['p', [remoteTab.path, destination], remoteTab.back, null],
+    });
+  });
+
   test('openBackgroundTab', () => {
     const next = openBackgroundTab(first(), { path: '/d1/files/plan', id: 'bg' });
     assert({
