@@ -199,6 +199,7 @@ const KEY_SCOPE_READ_LEDGER: Readonly<Record<string, Verdict>> = {
   'apps/web/src/lib/ai/tools/session-tools-runtime.ts#renameWorkspace': AGENT_RUNTIME,
   'apps/web/src/lib/ai/tools/session-tools-runtime.ts#createWorkerSession': AGENT_RUNTIME,
   'packages/lib/src/agent-accounts/account-authority-executor.ts#listAccounts': AGENT_ACCOUNTS,
+  'packages/lib/src/agent-accounts/account-authority-executor.ts#legacyGoogleRecovery': notAccess('checks the original OAuth service scopes for the same owner during Google credential recovery'),
   'apps/web/src/lib/agent-accounts/login-account-availability.ts#hasUsableLoginAccount': AGENT_ACCOUNTS,
   'packages/lib/src/agent-accounts/account-authority-executor.ts#requestOperation': AGENT_ACCOUNTS,
   'packages/lib/src/agent-accounts/account-authority-executor.ts#requestSshCommand': AGENT_ACCOUNTS,
