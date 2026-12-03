@@ -98,7 +98,7 @@ export function createMockOpenRouter() {
   // Specs that never set a mode (09-14) leave this at 'instant' and see the original
   // behavior, unchanged.
   let streamMode: StreamMode = 'instant';
-  let nextTool: { name: string; arguments: Record<string, unknown> } | null = null;
+  let nextTool: { name: string; arguments: Record<string, unknown>; prompt?: string } | null = null;
 
   const completionUsage = {
     prompt_tokens: MOCK_PROMPT_TOKENS,
@@ -257,7 +257,7 @@ export function createMockOpenRouter() {
     // A single provider tool response, followed by normal text on the resumed turn.
     // The app still owns tool validation, execution, persistence and authorization.
     if (method === 'POST' && url === '/__next-tool') {
-      const body = JSON.parse(await readBody(req)) as { name: string; arguments: Record<string, unknown> };
+      const body = JSON.parse(await readBody(req)) as NonNullable<typeof nextTool>;
       nextTool = body;
       return writeJson(res, 200, { ok: true });
     }
@@ -325,7 +325,7 @@ export function createMockOpenRouter() {
 
     if (method === 'POST' && url.includes('/chat/completions')) {
       const raw = await readBody(req);
-      let body: { model?: string; stream?: boolean; messages?: unknown[]; tools?: { function?: { name?: string } }[] } = {};
+      let body: { model?: string; stream?: boolean; messages?: { role?: string; content?: unknown }[]; tools?: { function?: { name?: string } }[] } = {};
       try {
         body = JSON.parse(raw) as typeof body;
       } catch {
@@ -343,10 +343,16 @@ export function createMockOpenRouter() {
 
       const id = 'gen-e2e-stub';
       const model = body.model ?? 'e2e/stub';
+      const lastUserMessage = Array.isArray(body.messages)
+        ? body.messages.reduce<unknown>((last, message) => message?.role === 'user' ? message.content : last, undefined)
+        : undefined;
+      const selected = nextTool && (!nextTool.prompt || (stream && (JSON.stringify(lastUserMessage) ?? '').includes(nextTool.prompt)))
+        ? nextTool
+        : null;
+      if (selected) nextTool = null;
 
       if (stream) {
-        if (nextTool) {
-          const selected = nextTool; nextTool = null;
+        if (selected) {
           res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });
           const delta = { role: 'assistant', tool_calls: [{ index: 0, id: 'e2e-tool-call', type: 'function', function: { name: selected.name, arguments: JSON.stringify(selected.arguments) } }] };
           res.write(`data: ${JSON.stringify({ ...chunkBase(id, model), choices: [{ index: 0, delta, finish_reason: null }] })}\n\n`);
@@ -368,8 +374,7 @@ export function createMockOpenRouter() {
       }
 
       // A scripted tool call answers a non-streaming request too (generateText callers: the consult route).
-      if (nextTool) {
-        const selected = nextTool; nextTool = null;
+      if (selected) {
         return writeJson(res, 200, {
           id,
           provider: 'e2e',

@@ -352,3 +352,19 @@ it('answers a non-streaming request with the scripted tool call, and records the
   const calls = (await (await fetch(`${base}/__calls`)).json()) as { requests: { tools: string[] }[] };
   expect(calls.requests[calls.requests.length - 1]?.tools).toEqual(['notify_user', 'read_page']);
 });
+
+it('keeps a prompt-scoped tool for the intended streaming request', async () => {
+  await fetch(`${base}/__next-tool`, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name: 'show_page', arguments: { pageId: 'notes' }, prompt: 'Show the notes' }),
+  });
+  const reply = async (stream: boolean, content: string) => (await fetch(`${base}/api/v1/chat/completions`, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ model: APP_MODEL, stream, messages: [{ role: 'user', content }] }),
+  })).text();
+
+  expect(await reply(false, 'Summarize: Show the notes')).not.toContain('tool_calls');
+  expect(await reply(true, 'Other chat')).not.toContain('tool_calls');
+  expect(await reply(true, 'Show the notes')).toContain('show_page');
+  expect(await reply(true, 'Show the notes')).not.toContain('tool_calls');
+});
