@@ -1,67 +1,78 @@
-import { describe, it, expect } from 'vitest';
-import { renderHook, act } from '@testing-library/react';
+// @vitest-environment jsdom
+import { act, renderHook } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useMentionOverlay } from '../useMentionOverlay';
 
+afterEach(() => vi.unstubAllGlobals());
+
 describe('useMentionOverlay', () => {
-  const createTextareaRef = (scrollTop = 0) => ({
-    current: { scrollTop } as HTMLTextAreaElement,
-  });
-
-  describe('hasMentions', () => {
-    it('given false, should return false', () => {
-      const ref = createTextareaRef();
-      const { result } = renderHook(() => useMentionOverlay(ref, false));
-
-      expect(result.current.hasMentions).toBe(false);
+  it('tracks the textarea viewport on mount, scroll, text and class changes, and resize', () => {
+    let text = 'hello';
+    let classes = 'main';
+    let hasTokens = false;
+    let width = 300;
+    let height = 36;
+    const textarea = document.createElement('textarea');
+    const overlay = document.createElement('div');
+    Object.defineProperties(textarea, {
+      clientWidth: { get: () => width },
+      clientHeight: { get: () => height },
+    });
+    const textareaRef = { current: textarea };
+    let onResize = () => {};
+    const disconnect = vi.fn();
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback: () => void) {
+        onResize = callback;
+      }
+      observe = vi.fn();
+      disconnect = disconnect;
     });
 
-    it('given true, should return true', () => {
-      const ref = createTextareaRef();
-      const { result } = renderHook(() => useMentionOverlay(ref, true));
-
-      expect(result.current.hasMentions).toBe(true);
+    const { result, rerender, unmount } = renderHook(() => {
+      const result = useMentionOverlay(textareaRef, hasTokens, text, classes);
+      result.overlayRef.current = hasTokens ? overlay : null;
+      return result;
     });
-  });
+    const expectViewport = () => {
+      expect(overlay.style.width).toBe(`${width}px`);
+      expect(overlay.style.height).toBe(`${height}px`);
+      expect(overlay.scrollTop).toBe(textarea.scrollTop);
+      expect(overlay.scrollLeft).toBe(textarea.scrollLeft);
+    };
 
-  describe('overlayRef', () => {
-    it('given initial render, should return a ref with current null', () => {
-      const ref = createTextareaRef();
-      const { result } = renderHook(() => useMentionOverlay(ref, false));
+    expect(result.current.overlayRef.current).toBeNull();
+    textarea.scrollTop = 20;
+    textarea.scrollLeft = -5;
+    hasTokens = true;
+    rerender();
+    expectViewport();
 
-      expect(result.current.overlayRef).toHaveProperty('current', null);
-    });
-  });
+    textarea.scrollTop = 50;
+    textarea.scrollLeft = -15;
+    act(result.current.handleScroll);
+    expectViewport();
 
-  describe('handleScroll', () => {
-    it('given textarea with scrollTop, should sync to overlay scrollTop', () => {
-      const textareaRef = createTextareaRef(100);
-      const { result } = renderHook(() =>
-        useMentionOverlay(textareaRef, false)
-      );
+    text += '\n';
+    height = 192;
+    textarea.scrollTop = 100;
+    textarea.scrollLeft = -25;
+    rerender();
+    expectViewport();
 
-      // Simulate an overlay element being attached to the ref
-      const overlayEl = { scrollTop: 0 } as HTMLDivElement;
-      (result.current.overlayRef as React.MutableRefObject<HTMLDivElement>).current = overlayEl;
+    classes = 'sidebar';
+    width = 290;
+    rerender();
+    expectViewport();
 
-      act(() => {
-        result.current.handleScroll();
-      });
+    width = 280;
+    height = 180;
+    textarea.scrollTop = 80;
+    textarea.scrollLeft = -20;
+    act(onResize);
+    expectViewport();
 
-      expect(overlayEl.scrollTop).toBe(100);
-    });
-
-    it('given no overlay element, should not throw', () => {
-      const textareaRef = createTextareaRef(50);
-      const { result } = renderHook(() =>
-        useMentionOverlay(textareaRef, false)
-      );
-
-      // overlayRef.current is null by default - should not throw
-      expect(() => {
-        act(() => {
-          result.current.handleScroll();
-        });
-      }).not.toThrow();
-    });
+    unmount();
+    expect(disconnect).toHaveBeenCalled();
   });
 });

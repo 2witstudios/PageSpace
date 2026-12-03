@@ -25,7 +25,7 @@ const retainedFieldFloor = (): Map<string, string> => {
   sheet.walkAtRules('media', (media) => {
     if (media.params !== '(pointer: coarse)') return;
     media.walkRules((rule) => {
-      if (!rule.selector.startsWith(':scope :is(input')) return;
+      if (!rule.selector.startsWith(':scope :is(input') || !rule.selector.includes('[data-mention-overlay]')) return;
       rule.walkDecls((decl) => {
         decls.set(decl.prop, decl.value);
       });

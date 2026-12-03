@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import React from 'react';
-import type { TrackedMention } from '@/lib/tokens/message-tokens';
+import { COMMAND_TOKEN_TYPE, type TrackedMention } from '@/lib/tokens/message-tokens';
 
 import { MentionHighlightOverlay } from '../MentionHighlightOverlay';
 
@@ -17,6 +17,26 @@ describe('MentionHighlightOverlay', () => {
       const { container } = render(<MentionHighlightOverlay value="" mentions={[]} />);
 
       expect(container.textContent).toBe('\u200B');
+    });
+
+    it('preserves the final empty line without changing token metrics', () => {
+      const { container } = render(
+        <MentionHighlightOverlay
+          value={'/plan @Doc\n\n'}
+          mentions={[
+            { start: 0, end: 5, label: 'plan', id: 'plan', type: COMMAND_TOKEN_TYPE },
+            { start: 6, end: 10, label: 'Doc', id: 'doc', type: 'page' },
+          ]}
+        />
+      );
+      const overlay = container.firstElementChild!;
+      expect(overlay).toHaveAttribute('data-mention-overlay', '');
+      expect(overlay.textContent).toBe('/plan @Doc\n\n\u200B');
+      expect(overlay).toHaveClass('break-words');
+      expect(overlay).not.toHaveClass('[overflow-wrap:anywhere]');
+      for (const token of overlay.querySelectorAll('.text-primary')) {
+        expect(token.className).not.toMatch(/(?:^|\s)(?:[pm][xy]-|border|font-(?:bold|semibold|medium)|inline-block)/);
+      }
     });
 
     it('given a single page mention, should render formatted @label', () => {
@@ -89,7 +109,8 @@ describe('MentionHighlightOverlay', () => {
       const overlay = container.firstElementChild;
       expect(overlay).toHaveClass(
         'absolute',
-        'inset-0',
+        'inset-s-0',
+        'top-0',
         'pointer-events-none',
         'overflow-hidden',
         'whitespace-pre-wrap'

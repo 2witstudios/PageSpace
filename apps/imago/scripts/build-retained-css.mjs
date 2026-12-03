@@ -118,7 +118,7 @@ output.append(postcss.parse(`
      again over their own rems; unlayered, this wins over imago's layered rule, and a larger
      text-size setting still enlarges them past 16px. */
   @media (pointer: coarse) {
-    :scope :is(input, textarea, select, [contenteditable]:not([contenteditable='false'])) {
+    :scope :is(input, textarea, [data-mention-overlay], select, [contenteditable]:not([contenteditable='false'])) {
       ${fieldFloor}
     }
   }

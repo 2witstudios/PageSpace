@@ -308,6 +308,7 @@
   @media (pointer: coarse) {
     input,
     textarea,
+    [data-mention-overlay],
     select,
     [contenteditable]:not([contenteditable='false']) {
       font-size: max(16px, 1em);

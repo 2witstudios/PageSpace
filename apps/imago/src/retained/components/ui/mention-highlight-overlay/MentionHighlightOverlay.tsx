@@ -25,7 +25,7 @@ interface MentionHighlightOverlayProps {
  * align perfectly with the invisible raw text underneath.
  *
  * Because the display text in the textarea now matches the overlay text
- * character-for-character (no hidden IDs), alignment is perfect.
+ * character-for-character without exposing serialized token IDs.
  *
  * pointer-events: none lets all clicks/input pass through to the textarea.
  */
@@ -95,12 +95,15 @@ export const MentionHighlightOverlay = forwardRef<
     <div
       ref={ref}
       aria-hidden="true"
+      data-mention-overlay=""
       className={cn(
-        'absolute inset-0 pointer-events-none overflow-hidden whitespace-pre-wrap break-words [overflow-wrap:anywhere]',
+        'absolute inset-s-0 top-0 pointer-events-none overflow-hidden whitespace-pre-wrap break-words',
         className
       )}
     >
       {renderFormattedText(value, mentions)}
+      {/* The native textarea reserves a line box after a final newline. */}
+      {value.endsWith('\n') && <span>{'\u200B'}</span>}
     </div>
   );
 });

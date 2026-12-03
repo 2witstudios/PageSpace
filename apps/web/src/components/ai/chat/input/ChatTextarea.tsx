@@ -2,7 +2,6 @@
 
 import React, { forwardRef, useCallback, useEffect, useId, useImperativeHandle, useRef, useState } from 'react';
 import { useSuggestion } from '@/hooks/useSuggestion';
-import { Textarea } from '@/components/ui/textarea';
 import { MentionPickerPortal } from '@/components/mentions/MentionPickerPortal';
 import {
   SuggestionProvider,
@@ -114,7 +113,17 @@ const ChatTextareaInner = forwardRef<ChatTextareaRef, ChatTextareaProps>(
       getTokens,
     } = useMessageTokens(value, onChange);
 
-    const { overlayRef, handleScroll } = useMentionOverlay(textareaRef, hasTokens);
+    const sharedSurfaceClasses = cn(
+      'box-border border-0 whitespace-pre-wrap break-words min-h-[36px] max-h-48',
+      '[font-variant-ligatures:none] [font-kerning:none]',
+      CHAT_TYPOGRAPHY,
+      variant === 'sidebar' ? 'px-2.5 py-2' : 'px-3 py-2',
+      'text-foreground',
+      className
+    );
+    const { overlayRef, handleScroll } = useMentionOverlay(
+      textareaRef, hasTokens, displayText, sharedSurfaceClasses
+    );
 
     const suggestion = useSuggestion({
       inputRef: textareaRef as React.RefObject<HTMLTextAreaElement>,
@@ -228,7 +237,8 @@ const ChatTextareaInner = forwardRef<ChatTextareaRef, ChatTextareaProps>(
 
     return (
       <div className="relative flex-1 min-w-0 overflow-hidden">
-        <Textarea
+        <textarea
+          data-slot="textarea"
           data-testid="chat-textarea"
           ref={textareaRef}
           value={displayText}
@@ -255,20 +265,16 @@ const ChatTextareaInner = forwardRef<ChatTextareaRef, ChatTextareaProps>(
           disabled={disabled}
           {...commandComboboxProps}
           className={cn(
-            'min-h-[36px] max-h-48 resize-none break-words',
-            variant === 'sidebar' && 'px-2.5 py-2',
-            CHAT_TYPOGRAPHY,
-            // Transparent in both variants so the text blends into its card (sidebar: the
-            // ChatInput card; main: InputCard). Only main keeps the dark-mode shadow.
-            variant === 'sidebar'
-              ? 'bg-transparent dark:bg-transparent shadow-none'
-              : 'bg-transparent dark:bg-transparent shadow-none dark:shadow-xs',
-            'border-none outline-none',
-            'text-foreground placeholder:text-muted-foreground',
-            'focus-visible:ring-0 focus-visible:ring-offset-0',
-            // When tokens are present, make text transparent so the overlay shows through
-            hasTokens && 'text-transparent caret-foreground',
-            className
+            'block field-sizing-content w-full resize-none overflow-auto rounded-md bg-transparent outline-none',
+            'placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50',
+            variant === 'main' && 'dark:shadow-xs',
+            sharedSurfaceClasses,
+            hasTokens && [
+              'text-transparent caret-foreground selection:text-transparent selection:bg-primary/25',
+              // System color remapping would otherwise restore visible native glyphs.
+              'forced-colors:forced-color-adjust-none forced-colors:caret-[CanvasText]',
+              'forced-colors:selection:bg-[color-mix(in_srgb,Highlight_35%,transparent)]',
+            ]
           )}
           rows={1}
         />
@@ -279,12 +285,7 @@ const ChatTextareaInner = forwardRef<ChatTextareaRef, ChatTextareaProps>(
             ref={overlayRef}
             value={displayText}
             mentions={tokens}
-            className={cn(
-              'px-3 py-2',
-              CHAT_TYPOGRAPHY,
-              'text-foreground',
-              'min-h-[36px] max-h-48'
-            )}
+            className={sharedSurfaceClasses}
           />
         )}
 

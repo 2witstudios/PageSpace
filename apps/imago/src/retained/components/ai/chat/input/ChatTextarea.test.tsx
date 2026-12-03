@@ -27,7 +27,7 @@ describe('ChatTextarea type size', () => {
   const classesOf = (value: string) => {
     const view = mount(createElement(ChatTextarea, { value, onChange: () => {}, onSend: () => {}, placeholder: 'Ask anything…' }));
     const textarea = view.querySelector('textarea');
-    const overlay = textarea?.parentElement?.querySelector(':scope > :not(textarea)[class*="px-3"]');
+    const overlay = textarea?.parentElement?.querySelector('[data-mention-overlay]');
     return { textarea: textarea?.classList.contains('text-chat'), overlay: overlay?.classList.contains('text-chat') ?? null };
   };
 

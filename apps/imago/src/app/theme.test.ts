@@ -517,8 +517,12 @@ describe('the touch-screen field floor', () => {
     const decls = new Map<string, string>();
     postcss.parse(readFileSync(stylesheet, 'utf8')).walkAtRules('media', (media) => {
       if (media.params !== '(pointer: coarse)') return;
-      media.walkDecls((decl) => {
-        decls.set(decl.prop, decl.value);
+      media.walkRules((rule) => {
+        const selectors = rule.selectors;
+        if (!selectors.includes('textarea') || !selectors.includes('[data-mention-overlay]')) return;
+        rule.walkDecls((decl) => {
+          decls.set(decl.prop, decl.value);
+        });
       });
     });
     return decls;
