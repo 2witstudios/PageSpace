@@ -2,8 +2,8 @@
  * Imago agent provisioning.
  *
  * Puts the registry's agent (`builtin-agents.ts` — one, `imago`, since owner
- * decision 2026-10-06) into the user's Home drive as an ordinary AI_CHAT page
- * under an `Imago` folder, and records which page is which key in
+ * decision 2026-10-06) at the root of the user's Home drive as an ordinary
+ * AI_CHAT page, and records which page is which key in
  * `user_builtin_agents`. Safe to call on every sign-in: a key whose page is
  * alive is left alone; a key whose page was deleted (the pointer cascaded
  * away) or trashed gets a fresh page and its pointer repointed.
@@ -37,10 +37,11 @@
  */
 
 import { db } from '@pagespace/db/db';
-import { and, desc, eq, inArray, isNull, sql } from '@pagespace/db/operators';
+import { and, desc, eq, inArray, isNotNull, isNull, sql } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
 import { drives, pages } from '@pagespace/db/schema/core';
 import { driveAgentMembers } from '@pagespace/db/schema/members';
+import { activityLogs } from '@pagespace/db/schema/monitoring';
 import { userBuiltinAgents } from '@pagespace/db/schema/user-builtin-agents';
 import { createId } from '@paralleldrive/cuid2';
 import { DEFAULT_AI_MODEL, DEFAULT_AI_PROVIDER } from '../ai/model-defaults';
@@ -74,8 +75,8 @@ type TransactionType = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 export interface ProvisionImagoAgentsResult {
   homeDriveId: string;
-  /** The live `Imago` folder; null only when every agent is alive and the folder is gone. */
-  folderId: string | null;
+  /** Existing page IDs lifted out of their original provisioned folder. */
+  movedToRootPageIds: string[];
   /** Live page id per key after provisioning. */
   agents: Record<BuiltinAgentKey, string>;
   /** Keys whose page this call created (empty when everything was already there). */
@@ -169,6 +170,10 @@ export async function provisionImagoAgentsInTransaction(
   }
 
   const creator = new PageCreator(tx, userId, homeDriveId);
+  const movedToRootPageIds: string[] = [];
+  if (agents.imago && await creator.moveOutOfProvisionedFolder(agents.imago)) {
+    movedToRootPageIds.push(agents.imago);
+  }
 
   // Bring the live agents to the registry's reach: an agent provisioned before
   // IMG-10.10 still acts through drive memberships.
@@ -203,20 +208,8 @@ export async function provisionImagoAgentsInTransaction(
         inArray(userBuiltinAgents.key, retiredPointers.map((pointer) => pointer.key)),
       ));
   }
-  // The folder is created only to hold a page being created: a user who moved
-  // their agents out and deleted it does not get it back on every sign-in.
-  const existingFolderId = await findImagoFolder(tx, homeDriveId);
-  const folderId = existingFolderId ?? (missing.length > 0
-    ? await creator.create({ title: IMAGO_FOLDER_TITLE, type: PageType.FOLDER, parentId: null })
-    : null);
-
   for (const definition of missing) {
-    const pageId = await creator.create({
-      title: definition.title,
-      type: PageType.AI_CHAT,
-      parentId: folderId,
-      agent: definition,
-    });
+    const pageId = await creator.create(definition);
     const now = new Date();
     await tx
       .insert(userBuiltinAgents)
@@ -237,7 +230,7 @@ export async function provisionImagoAgentsInTransaction(
 
   return {
     homeDriveId,
-    folderId,
+    movedToRootPageIds,
     agents: agents as Record<BuiltinAgentKey, string>,
     created: missing.map((definition) => definition.key),
     replacedPageIds,
@@ -330,30 +323,6 @@ export async function writeImagoAgentActivity(
   return triggers;
 }
 
-/** The live root `Imago` folder in Home, if there is one. */
-async function findImagoFolder(tx: TransactionType, homeDriveId: string): Promise<string | null> {
-  const [existing] = await tx
-    .select({ id: pages.id })
-    .from(pages)
-    .where(and(
-      eq(pages.driveId, homeDriveId),
-      isNull(pages.parentId),
-      eq(pages.title, IMAGO_FOLDER_TITLE),
-      eq(pages.type, 'FOLDER'),
-      eq(pages.isTrashed, false),
-    ))
-    .orderBy(pages.createdAt)
-    .limit(1);
-  return existing?.id ?? null;
-}
-
-interface CreatePageInput {
-  title: string;
-  type: PageType.FOLDER | PageType.AI_CHAT;
-  parentId: string | null;
-  agent?: BuiltinAgentDefinition;
-}
-
 /**
  * Inserts pages the way the page service's `createPage` does, inside `tx`,
  * collecting their activity in `pendingActivity` for the caller to write last.
@@ -370,48 +339,47 @@ class PageCreator {
     private readonly driveId: string,
   ) {}
 
-  async create(input: CreatePageInput): Promise<string> {
-    const { tx, userId, driveId } = this;
-    const [last] = await tx
+  private async nextRootPosition(): Promise<number> {
+    const [last] = await this.tx
       .select({ position: pages.position })
       .from(pages)
-      .where(and(
-        eq(pages.driveId, driveId),
-        input.parentId ? eq(pages.parentId, input.parentId) : isNull(pages.parentId),
-      ))
+      .where(and(eq(pages.driveId, this.driveId), isNull(pages.parentId)))
       .orderBy(desc(pages.position))
       .limit(1);
-    const position = (last?.position ?? 0) + 1;
+    return (last?.position ?? 0) + 1;
+  }
 
-    const content = getDefaultContent(input.type);
+  async create(agent: BuiltinAgentDefinition): Promise<string> {
+    const { tx, userId, driveId } = this;
+    const type = PageType.AI_CHAT;
+    const position = await this.nextRootPosition();
+    const content = getDefaultContent(type);
     const contentFormat = detectPageContentFormat(content);
     const contentRef = hashWithPrefix(contentFormat, content);
-    const agent = input.agent;
-    const model = agent ? await this.resolveModel() : null;
-    const enabledTools = agent ? [...agent.enabledTools] : null;
+    const model = await this.resolveModel();
+    const enabledTools = [...agent.enabledTools];
 
     const id = createId();
     const stateHash = computePageStateHash({
-      title: input.title,
+      title: agent.title,
       contentRef,
-      parentId: input.parentId,
+      parentId: null,
       position,
       isTrashed: false,
-      type: input.type,
+      type,
       driveId,
-      aiProvider: model?.aiProvider,
-      aiModel: model?.aiModel,
-      systemPrompt: agent?.systemPrompt,
+      ...model,
+      systemPrompt: agent.systemPrompt,
       enabledTools,
-      ...(agent && { userScopedAccess: agent.userScopedAccess }),
+      userScopedAccess: agent.userScopedAccess,
     });
 
     const now = new Date();
     await tx.insert(pages).values({
       id,
-      title: input.title,
-      type: input.type,
-      parentId: input.parentId,
+      title: agent.title,
+      type,
+      parentId: null,
       driveId,
       content,
       contentMode: 'html',
@@ -422,26 +390,21 @@ class PageCreator {
       createdBy: userId,
       createdAt: now,
       updatedAt: now,
-      ...(agent && model && {
-        aiProvider: model.aiProvider,
-        aiModel: model.aiModel,
-        systemPrompt: agent.systemPrompt,
-        agentDefinition: agent.agentDefinition,
-        enabledTools,
-        includePageTree: agent.includePageTree,
-        userScopedAccess: agent.userScopedAccess,
-        dreamEnabled: agent.dreamEnabled,
-      }),
+      ...model,
+      systemPrompt: agent.systemPrompt,
+      agentDefinition: agent.agentDefinition,
+      enabledTools,
+      includePageTree: agent.includePageTree,
+      userScopedAccess: agent.userScopedAccess,
+      dreamEnabled: agent.dreamEnabled,
     });
 
-    if (agent) {
-      await tx.insert(driveAgentMembers).values({
-        driveId,
-        agentPageId: id,
-        role: 'MEMBER',
-        addedBy: userId,
-      });
-    }
+    await tx.insert(driveAgentMembers).values({
+      driveId,
+      agentPageId: id,
+      role: 'MEMBER',
+      addedBy: userId,
+    });
 
     const actor = await this.resolveActor();
     this.pendingActivity.push({
@@ -451,7 +414,7 @@ class PageCreator {
       operation: 'create',
       resourceType: 'page',
       resourceId: id,
-      resourceTitle: input.title,
+      resourceTitle: agent.title,
       driveId,
       pageId: id,
       contentRef,
@@ -465,6 +428,46 @@ class PageCreator {
     });
 
     return id;
+  }
+
+  async moveOutOfProvisionedFolder(pageId: string): Promise<boolean> {
+    const { tx, driveId, userId } = this;
+    const [page] = await tx.select().from(pages)
+      .where(and(
+        eq(pages.id, pageId), eq(pages.driveId, driveId),
+        eq(pages.isTrashed, false), isNotNull(pages.parentId),
+      ))
+      .for('update');
+    if (!page?.parentId) return false;
+
+    // The old provisioner recorded the folder and agent creates in the same
+    // system change group. A title match alone could move a user's own page.
+    const [folder] = await tx.select({ id: pages.id }).from(pages).where(and(
+      eq(pages.id, page.parentId), eq(pages.driveId, driveId), eq(pages.title, IMAGO_FOLDER_TITLE),
+      eq(pages.type, 'FOLDER'), isNull(pages.parentId), eq(pages.isTrashed, false),
+    ));
+    if (!folder) return false;
+
+    const history = await tx.select({
+      pageId: activityLogs.pageId,
+      operation: activityLogs.operation,
+      changeGroupId: activityLogs.changeGroupId,
+      userId: activityLogs.userId,
+      updatedFields: activityLogs.updatedFields,
+    }).from(activityLogs).where(and(
+      inArray(activityLogs.pageId, [page.id, folder.id]),
+      sql`(${activityLogs.operation} = 'move'
+        OR ${activityLogs.updatedFields} ? 'parentId'
+        OR (${activityLogs.operation} = 'create' AND ${activityLogs.changeGroupType} = 'system'))`,
+    ));
+    if (history.some((event) => event.operation === 'move' || event.updatedFields?.includes('parentId'))) return false;
+    const creation = history.find((event) => event.pageId === page.id && event.userId === userId);
+    if (!creation?.changeGroupId || !history.some((event) =>
+      event.pageId === folder.id && event.userId === userId && event.changeGroupId === creation.changeGroupId,
+    )) return false;
+
+    await this.mutate(page, 'move', { parentId: null, position: await this.nextRootPosition() });
+    return true;
   }
 
   /**
@@ -521,8 +524,8 @@ class PageCreator {
 
   private async mutate(
     page: typeof pages.$inferSelect,
-    operation: 'update' | 'trash',
-    updates: Partial<Pick<typeof pages.$inferSelect, 'userScopedAccess' | 'isTrashed' | 'trashedAt' | 'enabledTools'>>,
+    operation: 'update' | 'trash' | 'move',
+    updates: Partial<Pick<typeof pages.$inferSelect, 'userScopedAccess' | 'isTrashed' | 'trashedAt' | 'enabledTools' | 'parentId' | 'position'>>,
   ): Promise<void> {
     const content = page.content ?? '';
     const contentFormat = detectPageContentFormat(content);
