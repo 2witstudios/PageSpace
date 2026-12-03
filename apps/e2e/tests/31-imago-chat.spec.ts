@@ -356,7 +356,7 @@ test('a live reply and draft stay in the same chat through Files, Tasks, Message
     passage,
     ...Array.from({ length: 26 }, (_, index) =>
       `Paragraph ${index + 1}. This longer section wraps differently on phones, tablets and desktop. `.repeat(2)),
-  ].join('\n'));
+  ].join('\n\n'));
   await expect(said(page, 'assistant')).toContainText('chunk-0');
 
   const fileName = 'draft-diagram.png';
