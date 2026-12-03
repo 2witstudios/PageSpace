@@ -59,7 +59,7 @@ export async function GET(request: Request) {
     const includeTools = searchParams.get('includeTools') !== 'false'; // Default true
     const groupByDrive = searchParams.get('groupByDrive') !== 'false'; // Default true
 
-    const driveIds = await getPrincipalDriveIds(auth);
+    const driveIds = await getPrincipalDriveIds(auth, { includeUnlisted: true });
     const accessibleDrives = driveIds.length
       ? await db
           .select({ id: drives.id, name: drives.name, slug: drives.slug, ownerId: drives.ownerId, orgId: drives.orgId, orgVisibility: drives.orgVisibility })

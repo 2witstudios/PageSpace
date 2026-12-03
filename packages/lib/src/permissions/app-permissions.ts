@@ -5,6 +5,7 @@ import { mcpTokenDrives } from '@pagespace/db/schema/members';
 import { mcpTokens } from '@pagespace/db/schema/auth';
 import {
   getUserAccessLevel,
+  getBatchPagePermissions,
   getUserDrivePermissions,
   isUserDriveMember,
   getUserAccessiblePagesInDriveWithDetails,
@@ -186,6 +187,54 @@ export async function getAppAccessLevel(
     }),
     await getUserAccessLevel(membership.owner, targetPageId),
   );
+}
+
+/** Resolve an MCP credential's view of requested pages using the same owner grants as a single-page check. */
+export async function getAppBatchPagePermissions(
+  actor: AccessActor,
+  tokenId: string,
+  driveIds: string[],
+  pageIds: string[],
+): Promise<Map<string, PermissionLevel>> {
+  const results = new Map<string, PermissionLevel>();
+  if (driveIds.length === 0 || pageIds.length === 0) return results;
+
+  const targets = await db
+    .select({ id: pages.id, driveId: pages.driveId, isPrivate: pages.isPrivate, type: pages.type })
+    .from(pages)
+    .where(and(inArray(pages.id, pageIds), inArray(pages.driveId, driveIds)));
+  const targetDriveIds = [...new Set(targets.map(({ driveId }) => driveId))];
+  const driveAccess = new Map(await Promise.all(targetDriveIds.map(async (driveId) => {
+    const membership = await fetchAppMembershipContext(actor, tokenId, driveId);
+    if (!membership) return [driveId, null] as const;
+    const customRole = membership.role !== null && membership.customRoleId
+      ? await fetchCustomRolePermissions(membership.customRoleId, driveId)
+      : null;
+    return [driveId, { membership, customRole }] as const;
+  })));
+
+  const scopedTargets = targets.filter(({ driveId }) => driveAccess.get(driveId));
+  const ownerPermissions = await getBatchPagePermissions(actor, scopedTargets.map(({ id }) => id));
+  for (const target of scopedTargets) {
+    const access = driveAccess.get(target.driveId);
+    const owner = ownerPermissions.get(target.id);
+    if (!access || !owner) continue;
+    const { membership, customRole } = access;
+    const permissions = membership.role === null ? owner : intersectPermissionLevels(
+      resolveExplicitAppRoleAccess({
+        role: membership.role,
+        customRole,
+        customRoleUnresolved: !!membership.customRoleId && !customRole,
+        targetPageId: target.id,
+        pageType: target.type,
+        isPrivate: target.isPrivate ?? false,
+        isDriveRoot: false,
+      }),
+      owner,
+    );
+    if (permissions) results.set(target.id, { ...permissions });
+  }
+  return results;
 }
 
 /**

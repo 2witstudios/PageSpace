@@ -74,7 +74,7 @@ describe('the actor access API behind the org sign-in decision', () => {
     expect(loadEffectiveDriveMembership).not.toHaveBeenCalled();
   });
 
-  it('SEC-2 (partial) the drive list keeps personal drives and drops the org drive the credential is refused', async () => {
+  it.each([false, true])('SEC-2 (partial) the drive list drops a refused org even with includeUnlisted=%s', async (includeUnlisted) => {
     vi.mocked(loadOrgRolesForUser).mockResolvedValue(new Map());
     let call = 0;
     const rowsFor = () => (call++ === 0 ? [{ id: ORG_DRIVE }, { id: PERSONAL_DRIVE }] : []);
@@ -84,6 +84,6 @@ describe('the actor access API behind the org sign-in decision', () => {
       where: () => Promise.resolve(rowsFor()),
     };
     vi.mocked(db.select).mockImplementation((() => chain) as never);
-    expect(await getDriveIdsForUser(stale)).toEqual([PERSONAL_DRIVE]);
+    expect(await getDriveIdsForUser(stale, { includeUnlisted })).toEqual([PERSONAL_DRIVE]);
   });
 });

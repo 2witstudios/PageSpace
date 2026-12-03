@@ -192,6 +192,26 @@ describe('getDriveIdsForUser', () => {
     const result = await getDriveIdsForUser(credentialActor('user-1', null));
     expect(result).toHaveLength(0);
   });
+
+  it.each([false, true])('preserves org admin and page-grant reachability when includeUnlisted is %s', async (includeUnlisted) => {
+    const adminDrive = { id: 'admin-drive', orgId: 'admin-org', orgVisibility: 'PRIVATE' };
+    const sharedDrive = { id: 'shared-drive', orgId: 'other-org', orgVisibility: 'RESTRICTED' };
+    const selectRows = (rows: unknown[]) => {
+      const query = { from: () => query, leftJoin: () => query, where: async () => rows };
+      return query as unknown as ReturnType<typeof db.select>;
+    };
+
+    vi.mocked(db.select)
+      .mockReturnValueOnce(selectRows([]))
+      .mockReturnValueOnce(selectRows([]))
+      .mockReturnValueOnce(selectRows([{ driveId: sharedDrive.id }]))
+      .mockReturnValueOnce(selectRows([{ orgId: adminDrive.orgId, role: 'ADMIN' }]))
+      .mockReturnValueOnce(selectRows([adminDrive]))
+      .mockReturnValueOnce(selectRows([adminDrive, sharedDrive]));
+
+    const result = await getDriveIdsForUser(credentialActor('user-1', null), { includeUnlisted });
+    expect(result.sort()).toEqual(includeUnlisted ? [adminDrive.id, sharedDrive.id] : []);
+  });
 });
 
 // ---------------------------------------------------------------------------

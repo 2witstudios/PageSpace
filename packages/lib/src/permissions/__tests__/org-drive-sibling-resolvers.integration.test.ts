@@ -17,7 +17,7 @@ import { db, pool } from '@pagespace/db/db';
 import { and, eq, gt, inArray, isNull, or } from '@pagespace/db/operators';
 import { mcpTokens } from '@pagespace/db/schema/auth';
 import { pages } from '@pagespace/db/schema/core';
-import { driveAgentMembers, driveRoles, mcpTokenDrives, pagePermissions } from '@pagespace/db/schema/members';
+import { driveAgentMembers, driveMembers, driveRoles, mcpTokenDrives, pagePermissions } from '@pagespace/db/schema/members';
 import { orgMembers } from '@pagespace/db/schema/organizations';
 import type { SessionClaims } from '../../auth/session-service';
 import { resetAuditDbBindingForTests } from '../../audit/audit-db-binding';
@@ -36,7 +36,7 @@ import {
   type PermissionLevel,
 } from '../permissions';
 import { getAgentAccessLevel, hasAgentDriveMembership } from '../agent-permissions';
-import { getAppAccessLevel, hasAppDriveMembership, hasScopedDriveMembership } from '../app-permissions';
+import { getAppAccessLevel, getAppBatchPagePermissions, hasAppDriveMembership, hasScopedDriveMembership } from '../app-permissions';
 import { getMemberCustomRoleId } from '../membership-queries';
 import { accessiblePageIds } from '../accessible-page-ids';
 import { EnforcedAuthContext } from '../enforced-context';
@@ -293,6 +293,38 @@ describe('B7b: every human drive resolver answers with one org-aware membership 
     }
     expect(await getDriveIdsForUser(credentialActor(lu.id, null))).not.toContain(m.drives.personal.id);
     expect(await getUserDriveAccess(credentialActor(lu.id, null), m.drives.personal.id)).toBe(false);
+  });
+
+  it('the openable drive batch includes unlisted admin and page-grant access', async () => {
+    const m = await matrixFixture();
+    const driveId = m.drives.finance.id;
+    const sharedAgent = await factories.createPage(driveId, { type: 'AI_CHAT' });
+    await factories.createPagePermission(sharedAgent.id, m.people.tomas.id);
+
+    for (const person of [m.people.priya, m.people.tomas]) {
+      const actor = credentialActor(person.id, null);
+      expect(await getDriveIdsForUser(actor)).not.toContain(driveId);
+      expect(await getUserDriveAccess(actor, driveId)).toBe(true);
+      expect(await getDriveIdsForUser(actor, { includeUnlisted: true })).toContain(driveId);
+      expect((await getBatchPagePermissions(actor, [sharedAgent.id])).get(sharedAgent.id)?.canView).toBe(true);
+    }
+  });
+
+  it('an inheriting MCP key honors an explicit owner deny on a non-private agent', async () => {
+    const m = await matrixFixture();
+    const driveId = m.drives.personal.id;
+    const owner = m.people.tomas;
+    await db.update(driveMembers).set({ acceptedAt: new Date() })
+      .where(and(eq(driveMembers.driveId, driveId), eq(driveMembers.userId, owner.id)));
+    const agent = await factories.createPage(driveId, { type: 'AI_CHAT', isPrivate: false });
+    await factories.createPagePermission(agent.id, owner.id, { canView: false });
+    const tokenId = m.tokens.get(owner.id)!;
+    const actor = await tokenOwnerActor(tokenId);
+
+    expect(await hasAppDriveMembership(actor, tokenId, driveId)).toBe(true);
+    expect((await getAppAccessLevel(actor, tokenId, agent.id))?.canView).toBe(false);
+    const permissions = await getAppBatchPagePermissions(actor, tokenId, [driveId], [agent.id]);
+    expect(permissions.get(agent.id)?.canView).toBe(false);
   });
 
   it('DRV-5 (partial) an implicit Open member holds the drive default role in every custom-role reader, and an org Admin holds none', async () => {

@@ -40,6 +40,7 @@ vi.mock('@pagespace/db/operators', () => ({
 // User-side oracle, mocked: inherit MUST delegate to these with the OWNER's id.
 vi.mock('../permissions', () => ({
   getUserAccessLevel: vi.fn(),
+  getBatchPagePermissions: vi.fn(),
   getUserDrivePermissions: vi.fn(),
   isUserDriveMember: vi.fn(),
   getUserAccessiblePagesInDriveWithDetails: vi.fn(),
@@ -47,6 +48,7 @@ vi.mock('../permissions', () => ({
 
 import {
   getAppAccessLevel,
+  getAppBatchPagePermissions,
   hasAppDriveMembership,
   getAppDriveMembership,
   getEffectiveScopedDriveMembership,
@@ -65,6 +67,7 @@ import { db } from '@pagespace/db/db';
 import { eq } from '@pagespace/db/operators';
 import {
   getUserAccessLevel,
+  getBatchPagePermissions,
   getUserDrivePermissions,
   isUserDriveMember,
   getUserAccessiblePagesInDriveWithDetails,
@@ -106,12 +109,12 @@ function stubSelect(rows: unknown[]) {
 }
 
 // select().from().innerJoin().where().limit() → rows  (membership + owner join)
-function stubSelectJoin(rows: unknown[]) {
+function stubSelectJoin(rows: unknown[] | Promise<unknown[]>) {
   return {
     from: vi.fn().mockReturnValue({
       innerJoin: vi.fn().mockReturnValue({
         where: vi.fn().mockReturnValue({
-          limit: vi.fn().mockResolvedValue(rows),
+          limit: vi.fn().mockReturnValue(Promise.resolve(rows)),
         }),
       }),
     }),
@@ -129,6 +132,40 @@ function stubSelectList(rows: unknown[]) {
 
 const membershipRow = (role: 'OWNER' | 'ADMIN' | 'MEMBER' | null, customRoleId: string | null = null) =>
   ({ role, customRoleId, ownerUserId: OWNER_ID });
+
+describe('getAppBatchPagePermissions', () => {
+  it('checks live scope rows concurrently and preserves explicit owner denies and the key role cap', async () => {
+    const deniedPageId = 'denied-agent';
+    const revokedPageId = 'revoked-agent';
+    const revokedDriveId = 'revoked-drive';
+    let finishFirstDrive!: (rows: ReturnType<typeof membershipRow>[]) => void;
+    const firstDrive = new Promise<ReturnType<typeof membershipRow>[]>((resolve) => { finishFirstDrive = resolve; });
+
+    vi.mocked(db.select).mockClear()
+      .mockReturnValueOnce(stubSelectList([
+        { id: PAGE_ID, driveId: DRIVE_ID, isPrivate: false, type: 'AI_CHAT' },
+        { id: deniedPageId, driveId: DRIVE_ID, isPrivate: false, type: 'AI_CHAT' },
+        { id: revokedPageId, driveId: revokedDriveId, isPrivate: false, type: 'AI_CHAT' },
+      ]))
+      .mockReturnValueOnce(stubSelectJoin(firstDrive))
+      .mockReturnValueOnce(stubSelectJoin([]));
+    vi.mocked(getBatchPagePermissions).mockResolvedValue(new Map([[PAGE_ID, FULL], [deniedPageId, NONE]]));
+
+    const pending = getAppBatchPagePermissions(
+      OWNER, TOKEN_ID, [DRIVE_ID, revokedDriveId], [PAGE_ID, deniedPageId, revokedPageId],
+    );
+    await Promise.resolve();
+    const started = vi.mocked(db.select).mock.calls.length;
+    finishFirstDrive([membershipRow('MEMBER')]);
+    const result = await pending;
+
+    expect(started).toBe(3);
+    expect(getBatchPagePermissions).toHaveBeenCalledWith(OWNER, [PAGE_ID, deniedPageId]);
+    expect(result.get(PAGE_ID)).toEqual(VIEW_ONLY);
+    expect(result.get(deniedPageId)?.canView ?? false).toBe(false);
+    expect(result.has(revokedPageId)).toBe(false);
+  });
+});
 
 // ---------------------------------------------------------------------------
 // Pure parity resolver — table-driven, ZERO mocks. The oracle is
