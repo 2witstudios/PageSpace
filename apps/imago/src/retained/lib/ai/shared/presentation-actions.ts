@@ -1,7 +1,6 @@
 import { fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
-import type { UIMessage } from 'ai';
 import { createPresentationReceiver, pagePresentationPath, type PagePreview, type PresentationGrid } from '@pagespace/lib/client-safe';
-import { refreshConversationSnapshot } from '@/retained/hooks/conversationMessagesLoaders';
+import { recoverCompletedReplyParts } from '@/retained/hooks/conversationMessagesLoaders';
 import { useAgentWorkspaceStore } from '@/retained/stores/agent-workspace/useAgentWorkspaceStore';
 import { dispatch, transactions } from '@/ui/store/transactions';
 import { createTabId, presentationTabPath } from '@/ui/frame/tabs/tabs-model';
@@ -13,7 +12,6 @@ export function createPresentationDelivery(input: {
   conversationId: string;
   agentId: string | null;
   grid?: PresentationGrid;
-  getMessages: (conversationId: string) => UIMessage[];
 }) {
   const update = createPresentationReceiver({
     onTab: ({ pageId }) => { void openAuthorizedPageTab(pageId); },
@@ -24,8 +22,7 @@ export function createPresentationDelivery(input: {
   return {
     update,
     recover: async () => {
-      await refreshConversationSnapshot(input.agentId, input.conversationId);
-      update(input.getMessages(input.conversationId).find((message) => message.id === input.messageId)?.parts ?? []);
+      update(await recoverCompletedReplyParts(input.agentId, input.conversationId, input.messageId));
     },
   };
 }

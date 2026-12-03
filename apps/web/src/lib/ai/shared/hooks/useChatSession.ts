@@ -288,7 +288,6 @@ export const useChatSession = ({
         conversationId: targetConversationId,
         agentId: typeof body.chatId === 'string' ? body.chatId : null,
         grid,
-        getMessages: getBaseMessagesRef.current,
       });
 
       try {

@@ -129,13 +129,11 @@ export const loadOlderGlobalConversationMessages = async (conversationId: string
 // second commit the CR4 token guard would drop anyway. Coalesce them instead of
 // paying the duplicate network round-trip. Keyed per (endpoint, conversation);
 // cleared on settle, so a heal AFTER this one still fetches fresh.
-const inFlightSnapshotRefreshes = new Map<string, Promise<void>>();
+const inFlightSnapshotRefreshes = new Map<string, Promise<UIMessage[] | undefined>>();
+const snapshotKey = (agentId: string | null, conversationId: string) => `${agentId ?? 'global'}:${conversationId}`;
 
-export const refreshConversationSnapshot = (
-  agentId: string | null,
-  conversationId: string,
-): Promise<void> => {
-  const key = `${agentId ?? 'global'}:${conversationId}`;
+const refreshSnapshot = (agentId: string | null, conversationId: string): Promise<UIMessage[] | undefined> => {
+  const key = snapshotKey(agentId, conversationId);
   const inFlight = inFlightSnapshotRefreshes.get(key);
   if (inFlight) return inFlight;
   const refresh = doRefreshConversationSnapshot(agentId, conversationId).finally(() => {
@@ -145,10 +143,30 @@ export const refreshConversationSnapshot = (
   return refresh;
 };
 
+export async function refreshConversationSnapshot(agentId: string | null, conversationId: string): Promise<void> {
+  await refreshSnapshot(agentId, conversationId);
+}
+
+/** A completed send must not use a read that was already in flight before completion. */
+export async function recoverCompletedReplyParts(
+  agentId: string | null,
+  conversationId: string,
+  messageId: string,
+): Promise<UIMessage['parts']> {
+  const earlierRead = inFlightSnapshotRefreshes.get(snapshotKey(agentId, conversationId));
+  if (earlierRead) await earlierRead;
+  const messages = await refreshSnapshot(agentId, conversationId);
+  const reply = messages?.find((message) =>
+    message.id === messageId && message.role === 'assistant' &&
+    (message as UIMessage & { status?: string }).status !== 'streaming',
+  );
+  return reply?.parts ?? [];
+}
+
 const doRefreshConversationSnapshot = async (
   agentId: string | null,
   conversationId: string,
-): Promise<void> => {
+): Promise<UIMessage[] | undefined> => {
   // Token BEFORE the fetch: any generation movement while the fetch is in flight
   // (a loud load, a fresher snapshot committing) invalidates this commit (CR4).
   const token = conversationMessagesActions.beginServerSnapshot(conversationId);
@@ -165,7 +183,7 @@ const doRefreshConversationSnapshot = async (
         result.pagination ?? undefined,
         result.rev,
       );
-      return;
+      return result.messages;
     }
     const res = await fetchWithAuth(
       `/api/ai/global/${conversationId}/messages?limit=50&includeStreaming=1`,
@@ -176,6 +194,7 @@ const doRefreshConversationSnapshot = async (
     }
     const { messages, pagination, rev } = parseGlobalMessagesEnvelope(await res.json());
     conversationMessagesActions.applyServerSnapshot(conversationId, token, messages, pagination, rev);
+    return messages;
   } catch (error) {
     console.warn('[conversationMessagesLoaders] snapshot refresh failed', conversationId, error);
   }
