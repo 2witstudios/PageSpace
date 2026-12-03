@@ -415,7 +415,7 @@ test('a live reply and draft stay in the same chat through Files, Tasks, Message
   };
   const navigate = async (label: string, path: string) => {
     await railLink(page, label).click();
-    await page.waitForURL(pathnameIs(path));
+    await page.waitForURL(addressIs(path));
   };
 
   const list = page.locator('[data-slot="list"]');
@@ -423,7 +423,7 @@ test('a live reply and draft stay in the same chat through Files, Tasks, Message
   const shell = page.locator('[data-section][data-hydrated]');
   await navigate('Tasks', imagoPath(homeDriveId, 'tasks'));
   await list.getByRole('link', { name: 'Due today' }).first().click();
-  await page.waitForURL(pathnameIs(imagoPath(homeDriveId, 'tasks/view/today')));
+  await page.waitForURL(addressIs(imagoPath(homeDriveId, 'tasks/view/today')));
   await expect(shell).toHaveAttribute('data-imago', 'docked');
   await stillLive();
   await proof('docked alongside Tasks');
@@ -433,7 +433,7 @@ test('a live reply and draft stay in the same chat through Files, Tasks, Message
 
   await navigate('Messages', imagoPath(homeDriveId, 'messages'));
   await list.getByText('Transition channel', { exact: true }).click();
-  await page.waitForURL(pathnameIs(imagoPath(homeDriveId, `messages/${channel.id}`)));
+  await page.waitForURL(addressIs(imagoPath(homeDriveId, `messages/${channel.id}`)));
   await stillLive();
   await object.getByRole('link', { name: 'Close page' }).click();
   await expect(shell).toHaveAttribute('data-imago', 'ground');
@@ -443,17 +443,17 @@ test('a live reply and draft stay in the same chat through Files, Tasks, Message
   await page.getByRole('menuitemradio', { name: 'All drives', exact: true }).click();
   await page.waitForURL(addressIs(imagoAllDrivesPath(homeDriveId, 'messages')));
   await list.getByRole('link', { name: 'New message' }).click();
-  await page.waitForURL(pathnameIs('/imago/dm/new'));
+  await page.waitForURL(addressIs('/imago/dm/new'));
   await object.getByRole('link', { name: 'Close page' }).click();
-  await page.waitForURL(pathnameIs('/imago/dm'));
+  await page.waitForURL(addressIs('/imago/dm'));
   await stillLive();
 
-  await navigate('Pages', imagoPath(homeDriveId, 'files'));
+  await navigate('Pages', imagoAllDrivesPath(homeDriveId, 'files'));
   await list.getByRole('button', { name: 'Showing all drives' }).click();
   await page.getByRole('menuitemradio', { name: 'Home', exact: true }).click();
   await page.waitForURL(addressIs(imagoPath(homeDriveId, 'files')));
   await list.getByText('Transition notes', { exact: true }).click();
-  await page.waitForURL(pathnameIs(filePath));
+  await page.waitForURL(addressIs(filePath));
   await stillLive();
   await page.setViewportSize({ width: 1100, height: 820 });
   await expect(shell).toHaveAttribute('data-imago', 'overlay');
