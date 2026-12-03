@@ -145,7 +145,6 @@ const KEY_SCOPE_READ_LEDGER: Readonly<Record<string, Verdict>> = {
   'apps/web/src/app/api/activities/export/route.ts#GET': OWN_ACTIVITY,
   'apps/web/src/app/api/ai/page-agents/consult/route.ts#POST': AI_CONTEXT,
   'apps/web/src/app/api/v1/chat/completions/route.ts#POST': AI_CONTEXT,
-  'apps/web/src/app/api/ai/page-agents/multi-drive/route.ts#GET': ceiling("filters the OWNER's accessible drives (listAccessibleDrives) to the scope"),
   'apps/web/src/app/api/calendar/events/[eventId]/attendees/route.ts#GET': EVENT_ATTENDEES,
   'apps/web/src/app/api/calendar/events/[eventId]/attendees/route.ts#POST': EVENT_ATTENDEES,
   'apps/web/src/app/api/calendar/events/[eventId]/attendees/route.ts#PATCH': EVENT_ATTENDEES,
