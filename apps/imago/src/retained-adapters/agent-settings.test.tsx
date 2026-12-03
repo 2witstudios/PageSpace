@@ -51,6 +51,19 @@ vi.mock('@/retained/lib/ai/shared/hooks/useProviderSettings', () => ({
   }),
 }));
 
+vi.mock('@/ui/settings/assistant-preferences/assistant-preferences', () => ({
+  AssistantPreferences: () => createElement('div', { 'data-testid': 'assistant-preferences' }),
+}));
+
+vi.mock('@/ui/settings/assistant-environments/assistant-environments', () => ({
+  AssistantEnvironments: () => createElement('div', { 'data-testid': 'assistant-environments' }),
+}));
+
+vi.mock('@/ui/settings/imago-accounts/imago-accounts', () => ({
+  ImagoAccounts: ({ pageId }: { pageId: string }) =>
+    createElement('div', { 'data-testid': 'imago-accounts', 'data-page': pageId }),
+}));
+
 beforeEach(() => {
   form.dirty = false;
   form.canEdit = true;
@@ -111,6 +124,27 @@ describe('AgentSettings', () => {
       actual: container.querySelector('[data-testid="settings-tab"]')?.getAttribute('data-category'),
       expected: 'access',
     });
+  });
+
+  test('uses the dedicated settings panels for the built-in assistant', () => {
+    for (const [category, panel] of [
+      ['behavior', 'assistant-preferences'],
+      ['tools', 'assistant-environments'],
+      ['accounts', 'imago-accounts'],
+    ] as const) {
+      const container = mount(createElement(AgentSettings, {
+        pageId: 'imago', driveId: 'home', category, categoryTitle: '', isAssistant: true,
+      }));
+      assert({
+        given: `Imago settings in the ${category} category`,
+        should: 'render the assistant-specific panel without the generic page agent form',
+        actual: {
+          dedicated: container.querySelector(`[data-testid="${panel}"]`) !== null,
+          ordinary: container.querySelector('[data-testid="settings-tab"]') !== null,
+        },
+        expected: { dedicated: true, ordinary: false },
+      });
+    }
   });
 
   test('without edit permission says so and shows no bar', () => {
