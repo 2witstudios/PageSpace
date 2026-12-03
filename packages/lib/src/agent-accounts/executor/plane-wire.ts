@@ -55,7 +55,7 @@ export const planeRevokeBody = z.object({ ref }).strict();
 export const planeDeleteBody = z.object({ ref }).strict();
 
 /** Metadata only: the plane's stored policy version and consenters for a ref — never material. */
-export const planeDescribeBody = z.object({ ref }).strict();
+export const planeDescribeBody = z.object({ ref, includeOAuthScopes: z.literal(true).optional() }).strict();
 
 /**
  * Rewrite the plane's bindings for a ref (ADR 0005 §2.2 `rebind`). The plane decides,
@@ -99,6 +99,7 @@ export const planeOAuthExchangeBody = z
     codeVerifier: z.string().min(43).max(128),
     redirectUri: z.string().url().max(2_048),
     requestedScopes: z.array(z.string().min(1).max(256)).min(1).max(20),
+    reconnect: z.object({ expectedVersion: z.number().int().positive(), email: z.string().min(1).max(254) }).strict().optional(),
     bindings: z.record(z.string(), z.unknown()),
     scope: z.record(z.string(), z.unknown()),
     consenters,
@@ -281,6 +282,7 @@ export type PlaneOAuthExchangeResult =
         | 'no_refresh_token'
         | 'no_service_granted'
         | 'identity_invalid'
+        | 'scope_mismatch'
         | 'malformed'
         | 'store_unavailable'
         | 'kind_mismatch'
@@ -292,7 +294,7 @@ export type PlaneOAuthExchangeResult =
     };
 
 export type PlaneDescribeResult =
-  | { readonly ok: true; readonly policyVersion: number; readonly consenters: PlaneConsenters; readonly revoked: boolean }
+  | { readonly ok: true; readonly policyVersion: number; readonly consenters: PlaneConsenters; readonly revoked: boolean; readonly oauth?: { readonly version: number; readonly scopes: readonly string[] } }
   | { readonly ok: false; readonly reason: 'not_found' | 'identity_refused' | 'store_unavailable' };
 export type PlaneUsageResult = { readonly ok: true; readonly usesThisHour: number; readonly bytesOutThisHour: number; readonly concurrent: number } | { readonly ok: false; readonly reason: 'store_unavailable' };
 

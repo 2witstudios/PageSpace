@@ -77,7 +77,7 @@ export type RefreshWorkerDeps = {
   readonly clientFor: (providerSlug: string) => OAuthClientCredentials | null;
   readonly accounts: {
     readonly advanceCredentialVersion: (input: { readonly id: string; readonly from: number; readonly to: number }) => Promise<boolean>;
-    readonly markNeedsReauth: (input: { readonly id: string; readonly at: number }) => Promise<boolean>;
+    readonly markNeedsReauth: (input: { readonly id: string; readonly at: number; readonly expectedVersion: number }) => Promise<boolean>;
   };
   readonly now: () => number;
   /** Refresh when the access token has less than this left. */
@@ -133,7 +133,7 @@ export function createRefreshWorker(deps: RefreshWorkerDeps) {
     const previous = await deps.attempts.read(request.ref);
     await deps.attempts.write({ ref: request.ref, fact: nextRefreshAttempt({ previous, outcome: effects.attempt, now }) });
     if (effects.accountStatus === 'needs_reauth') {
-      await deps.accounts.markNeedsReauth({ id: request.ref.accountId, at: now });
+      await deps.accounts.markNeedsReauth({ id: request.ref.accountId, at: now, expectedVersion: request.version });
       return { ok: false, reason: 'needs_reauth' };
     }
     return { ok: false, reason: 'refresh_failed' };
@@ -150,7 +150,7 @@ export function createRefreshWorker(deps: RefreshWorkerDeps) {
       return decision.reason === 'fresh' ? { ok: true, material: accessOnly(current.material), version: current.version, refreshed: false } : { ok: false, reason: decision.reason === 'locked' ? 'refresh_in_progress' : 'backoff' };
     }
     if (decision.action === 'needs_reauth') {
-      await deps.accounts.markNeedsReauth({ id: request.ref.accountId, at: now });
+      await deps.accounts.markNeedsReauth({ id: request.ref.accountId, at: now, expectedVersion: current.version });
       return { ok: false, reason: 'needs_reauth' };
     }
     // Rotation grace can serve the PREVIOUS version, whose refresh token is already spent:
@@ -161,7 +161,7 @@ export function createRefreshWorker(deps: RefreshWorkerDeps) {
     const endpoint = decideRefreshEndpoint({ providerSlug: request.providerSlug, material: current.material, registry: deps.registry });
     if (!endpoint.ok) {
       const refusal = decideRefreshRefusal({ refusal: { from: 'endpoint', reason: endpoint.reason } });
-      if (refusal.markNeedsReauth) await deps.accounts.markNeedsReauth({ id: request.ref.accountId, at: now });
+      if (refusal.markNeedsReauth) await deps.accounts.markNeedsReauth({ id: request.ref.accountId, at: now, expectedVersion: current.version });
       return { ok: false, reason: refusal.outcome };
     }
     const client = request.providerSlug === null ? null : deps.clientFor(request.providerSlug);

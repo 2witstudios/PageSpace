@@ -31,7 +31,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { TenantId } from '@pagespace/db/schema/agent-accounts';
 import type { OwnerConsent, PlaneBindings, PlaneConsenters, PlaneScope, SecretRef, StoreAdapter } from '../store/store-adapter';
 import type { UsageLedger } from '../store/usage-ledger-repository';
-import type { PolicyVersion } from '@pagespace/db/schema/agent-accounts';
+import type { CredentialVersion, PolicyVersion } from '@pagespace/db/schema/agent-accounts';
 import type { ModelKeyCleanupRepository } from '../model-key-cleanup-repository';
 import type { TenantProvisioner } from '../store/infisical-tenant-provisioner-client';
 import type { AgentPageId, ConversationId, RunId, SessionId, UserId } from '../grant';
@@ -244,12 +244,13 @@ export function createPlaneRequestHandler(deps: PlaneRequestHandlerDeps): (req: 
     if (path === PLANE_ROUTES.describe) {
       const parsed = planeDescribeBody.safeParse(json);
       if (!parsed.success) return send(res, 400, { error: 'malformed' });
-      const { ref } = parsed.data;
+      const { ref, includeOAuthScopes } = parsed.data;
       const tenant = await deps.provisioner.identityOf(ref.tenantId as TenantId);
       if (tenant === null) return send(res, 200, { ok: false, reason: 'not_found' } satisfies PlaneDescribeResult);
-      const described = await deps.store.describe({ ref: ref as SecretRef, identity: { tenantId: ref.tenantId as TenantId, identityId: tenant.identityId, channel: 'manage', blastRadius: 'tenant' } });
+      const described = await deps.store.describe({ ref: ref as SecretRef, ...(includeOAuthScopes && { includeOAuthScopes }), identity: { tenantId: ref.tenantId as TenantId, identityId: tenant.identityId, channel: 'manage', blastRadius: 'tenant' } });
       const result: PlaneDescribeResult = described.ok
-        ? { ok: true, policyVersion: described.bindings.policyVersion, consenters: described.consenters, revoked: described.revokedAt !== null }
+        ? { ok: true, policyVersion: described.bindings.policyVersion, consenters: described.consenters, revoked: described.revokedAt !== null,
+            ...(described.oauthScopes && { oauth: { version: described.version, scopes: described.oauthScopes } }) }
         : { ok: false, reason: described.reason };
       return send(res, 200, result);
     }
@@ -275,7 +276,7 @@ export function createPlaneRequestHandler(deps: PlaneRequestHandlerDeps): (req: 
     if (path === PLANE_ROUTES.oauthExchange) {
       const parsed = planeOAuthExchangeBody.safeParse(json);
       if (!parsed.success) return send(res, 400, { error: 'malformed' });
-      const { ref, providerSlug, code, codeVerifier, redirectUri, requestedScopes, bindings, scope, consenters } = parsed.data;
+      const { ref, providerSlug, code, codeVerifier, redirectUri, requestedScopes, bindings, scope, consenters, reconnect } = parsed.data;
       const refuse = (reason: Extract<PlaneOAuthExchangeResult, { readonly ok: false }>['reason']) => send(res, 200, { ok: false, reason } satisfies PlaneOAuthExchangeResult);
       const endpoint = deps.oauth === null || !Object.prototype.hasOwnProperty.call(deps.oauth.endpoints, providerSlug) ? undefined : deps.oauth.endpoints[providerSlug];
       const client = deps.oauth?.clientFor(providerSlug) ?? null;
@@ -289,14 +290,14 @@ export function createPlaneRequestHandler(deps: PlaneRequestHandlerDeps): (req: 
       if (!built.ok) return refuse('exchange_failed');
       const reading = interpretTokenResponse({ send: await deps.oauth.network.send(built.request), now: deps.now() });
       if (!reading.ok) return refuse(reading.failure.kind === 'status' && reading.failure.status >= 400 && reading.failure.status < 500 ? 'exchange_refused' : 'exchange_failed');
-      const planned = planEnrolledMaterial({ body: reading.body, endpoint, clientId: client.clientId, requestedScopes, now: deps.now() });
+      const planned = planEnrolledMaterial({ body: reading.body, endpoint, clientId: client.clientId, requestedScopes, reconnectEmail: reconnect?.email, now: deps.now() });
       if (!planned.ok) return refuse(planned.reason);
       const tenant = await deps.provisioner.ensureTenant(ref.tenantId as TenantId);
       if (tenant === null) return refuse('store_unavailable');
       const put = await deps.store.put({
         ref: ref as SecretRef,
         material: { kind: 'oauth2', material: planned.material },
-        expectedVersion: null,
+        expectedVersion: reconnect ? reconnect.expectedVersion as CredentialVersion : null,
         bindings: bindings as unknown as PlaneBindings,
         scope: scope as unknown as PlaneScope,
         consenters: consenters as PlaneConsenters,

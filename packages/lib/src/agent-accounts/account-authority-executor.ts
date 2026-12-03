@@ -49,7 +49,7 @@ import { isScopeNarrowing } from './store/is-scope-narrowing';
 import { mintOwnerConsent } from './mint-owner-consent';
 import { GENERIC_REQUEST_OPERATION, type CreatableAccountKind } from './decide-account-creation';
 import { GOOGLE_ORIGINS } from './registry/google-operations';
-import { decideGoogleEnrollment, type GoogleEnrollmentInput, type GoogleEnrollmentVerdict } from './oauth/google-enrollment';
+import { decideGoogleEnrollment, GOOGLE_IDENTITY_SCOPES, GOOGLE_SERVICES, type GoogleEnrollmentInput, type GoogleEnrollmentVerdict } from './oauth/google-enrollment';
 import type { PlaneOAuthExchangeResult, PlaneSshHostKeyResult } from './executor/plane-wire';
 import type { SshExecutionResult } from './executor/decide-ssh-result';
 import { authorizeSsh, authorizeBrowserLogin, authorizeInference } from './authorize';
@@ -92,6 +92,7 @@ const ZERO_USAGE: UsageCounters = { usesThisHour: 0, bytesOutThisHour: 0, concur
 
 export type AccountOwnerTarget = { readonly kind: 'user' } | { readonly kind: 'agent_page'; readonly agentPageId: string };
 export type AccountListTarget = AccountOwnerTarget | { readonly kind: 'imago'; readonly agentPageId: string };
+export type OAuthEnrollmentTarget = { readonly owner: AccountOwnerTarget; readonly input: GoogleEnrollmentInput } | { readonly reconnectAccountId: string };
 
 export type CreateAccountInput = {
   /** Defaults to `api_key`. A `bearer` token is always sent as `Authorization: Bearer <token>`. */
@@ -295,16 +296,14 @@ export type AccountAuthority = Pick<SavedSessions, 'saveBrowserSession' | 'reque
    * Before sending a person to Google: may they connect an account for this owner, and what to ask for.
    * Nothing is written. The same checks run again at `completeOAuthEnrollment`.
    */
-  readonly prepareOAuthEnrollment: (input: { readonly actor: AccessActor; readonly owner: AccountOwnerTarget; readonly input: GoogleEnrollmentInput }) => Promise<{ readonly ok: true; readonly requestedScopes: readonly string[] } | OAuthEnrollmentRefusal>;
+  readonly prepareOAuthEnrollment: (input: { readonly actor: AccessActor } & OAuthEnrollmentTarget) => Promise<{ readonly ok: true; readonly requestedScopes: readonly string[] } | OAuthEnrollmentRefusal>;
   /** After Google redirected back: the plane exchanges the code and stores the tokens; the row records the version and the account's email. */
   readonly completeOAuthEnrollment: (input: {
     readonly actor: AccessActor;
-    readonly owner: AccountOwnerTarget;
-    readonly input: GoogleEnrollmentInput;
     readonly code: string;
     readonly codeVerifier: string;
     readonly redirectUri: string;
-  }) => Promise<{ readonly ok: true; readonly account: SafeAccount; readonly email: string } | OAuthEnrollmentRefusal>;
+  } & OAuthEnrollmentTarget) => Promise<{ readonly ok: true; readonly account: SafeAccount; readonly email: string } | OAuthEnrollmentRefusal>;
 };
 
 export type AccountAuthorityDeps = {
@@ -413,6 +412,10 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
   async function revokeOne({ actor, accountId }: { readonly actor: AccessActor; readonly accountId: string }): Promise<{ readonly ok: true; readonly account: SafeAccount } | { readonly ok: false; readonly reason: 'account_unavailable' | 'plane_unavailable' }> {
     const row = await deps.accounts.find(accountId);
     if (row === null || !(await accessOf(row, actor)).manage) return { ok: false, reason: 'account_unavailable' };
+    if (row.ownerAgentPageId !== null && row.providerSlug === 'google') {
+      const imago = await deps.facts.findImago({ pageId: row.ownerAgentPageId });
+      if (imago !== null && imago.userId !== actor.userId) return { ok: false, reason: 'account_unavailable' };
+    }
     const ref = refOf(row);
     if (row.credentialVersion === 0) {
       // A not-ready account: its first put may not have committed yet, or committed without a plane record to
@@ -456,11 +459,7 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
     return Promise.all(rows.map(async (row) => {
       if (row.kind !== 'password' || row.status !== 'active') return toSafeAccount({ row });
       const signIn = { loginAccountId: row.id, userId: actor.userId };
-      // Older personal sign-ins may still be bound to this Imago page.
-      const sharedSignIn = owner.kind === 'imago' && row.ownerKind === 'user'
-        ? await sessions.signedInUntil({ ...signIn, agentPageId: null })
-        : null;
-      const signedInUntil = sharedSignIn ?? await sessions.signedInUntil({
+      const signedInUntil = await sessions.signedInUntil({
         ...signIn,
         agentPageId: owner.kind === 'user' ? undefined : owner.agentPageId,
       });
@@ -607,6 +606,34 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
     if (ownerRef.kind === 'agent_page' && await deps.facts.findImago({ pageId: ownerRef.agentPageId })) return { ok: false, reason: 'forbidden' };
     const role = ownerRef.kind === 'agent_page' ? await deps.facts.driveRole({ driveId: ownerRef.driveId, actor }) : null;
     return decideAccountCreatePermission({ owner: ownerRef, actorUserId: actor.userId as UserId, humanDriveRole: role }) ? { ok: true, ownerRef } : { ok: false, reason: 'forbidden' };
+  }
+
+  async function legacyGoogleRecovery(actor: AccessActor, accountId: string) {
+    const row = await deps.accounts.find(accountId);
+    if (row?.ownerKind !== 'agent_page' || row.ownerAgentPageId === null || row.providerSlug !== 'google' ||
+        row.kind !== 'oauth2' || row.status !== 'needs_reauth' || row.credentialVersion < 1) return { ok: false, reason: 'forbidden' } as const;
+    const imago = await deps.facts.findImago({ pageId: row.ownerAgentPageId });
+    if (imago?.userId !== actor.userId || !(await accessOf(row, actor)).manage) return { ok: false, reason: 'forbidden' } as const;
+    // Enrollment records the verified Google email at the end of the display name.
+    const email = row.name.match(/ \(([^()\s]+@[^()\s]+)\)$/)?.[1];
+    if (email === undefined) return { ok: false, reason: 'store_refused' } as const;
+    const ref = { tenantId: row.tenantId, accountId: row.id, kind: 'oauth2' } as const;
+    const current = await deps.plane.describe({ ref, includeOAuthScopes: true });
+    if (!current.ok) return { ok: false, reason: 'plane_unavailable' } as const;
+    if (current.revoked || current.consenters.kind !== 'pinned' || !current.consenters.userIds.some((userId) => userId === actor.userId) ||
+        current.policyVersion !== row.policyVersion || !current.oauth ||
+        current.oauth.version < row.credentialVersion) return { ok: false, reason: 'store_refused' } as const;
+    const allowedScopes = new Set<string>(Object.values(GOOGLE_SERVICES).map(({ scope }) => scope));
+    const serviceScopes = current.oauth.scopes.filter((scope) => allowedScopes.has(scope));
+    if (serviceScopes.length === 0 || current.oauth.scopes.some((scope) =>
+      !allowedScopes.has(scope) && scope !== 'openid' && scope !== 'email' && scope !== 'https://www.googleapis.com/auth/userinfo.email',
+    )) return { ok: false, reason: 'store_refused' } as const;
+    const consenters: PlanePutBody['consenters'] = { kind: 'pinned', userIds: [...current.consenters.userIds] };
+    return {
+      ok: true, row, ref, version: current.oauth.version, email,
+      requestedScopes: [...GOOGLE_IDENTITY_SCOPES, ...serviceScopes],
+      consenters,
+    } as const;
   }
 
   /** The person's active, provisioned model keys (normally one; more only between a set and the old key's revoke). */
@@ -1122,8 +1149,10 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
       if (actor.userId !== runCaller.actingHumanUserId) return { ok: false, reason: 'refused' };
       const now = deps.now();
       const row = await deps.accounts.find(accountId);
-      const caller = await resolveRunCaller(runCaller, row);
-      if (caller === null) return { ok: false, reason: 'refused' };
+      const entitlement = await resolveRunCaller(runCaller, row);
+      if (entitlement === null) return { ok: false, reason: 'refused' };
+      // A shared credential can fill a login, but the approval and any saved sign-in belong to this assistant.
+      const caller = runCaller;
       const humanDriveRole = row?.ownerDriveId ? await deps.facts.driveRole({ driveId: row.ownerDriveId, actor }) : null;
       const agentPagePermission = caller.agentPageId === null ? 'none' : await deps.facts.pagePermission({ actor, pageId: caller.agentPageId });
       const boundAgentPageIds = row === null ? [] : await deps.accounts.boundAgentPageIds(row.id);
@@ -1137,7 +1166,7 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
         facts: {
           humanDriveRole,
           agentPagePermission,
-          agentBoundToAccount: caller.agentPageId !== null && boundAgentPageIds.includes(caller.agentPageId),
+          agentBoundToAccount: caller.agentPageId !== null && (boundAgentPageIds.includes(caller.agentPageId) || entitlement.agentPageId === null),
           boundAgentPageIds,
           delegation,
           ceilingAdmitsAccount: isDriveWithinCredentialScope(caller.callerCeiling.allowedDriveIds, row?.ownerDriveId ?? null),
@@ -1241,14 +1270,47 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
       }) as Promise<SshCommandResult>;
     },
 
-    async prepareOAuthEnrollment({ actor, owner, input }) {
+    async prepareOAuthEnrollment({ actor, ...target }) {
+      if ('reconnectAccountId' in target) {
+        const recovery = await legacyGoogleRecovery(actor, target.reconnectAccountId);
+        return recovery.ok ? { ok: true, requestedScopes: recovery.requestedScopes } : recovery;
+      }
+      const { owner, input } = target;
       const allowed = await creatableOwner(actor, owner);
       if (!allowed.ok) return allowed;
       const verdict = decideGoogleEnrollment({ input, approver: actor.userId as UserId });
       return verdict.ok ? { ok: true, requestedScopes: verdict.draft.requestedScopes } : verdict;
     },
 
-    async completeOAuthEnrollment({ actor, owner, input, code, codeVerifier, redirectUri }) {
+    async completeOAuthEnrollment({ actor, code, codeVerifier, redirectUri, ...target }) {
+      if ('reconnectAccountId' in target) {
+        const locked = await deps.lockAccount(target.reconnectAccountId, async (lockLost) => {
+          const recovery = await legacyGoogleRecovery(actor, target.reconnectAccountId);
+          if (!recovery.ok) return recovery;
+          const { row, ref, version, email, requestedScopes, consenters } = recovery;
+          const boundAgentPageIds = await deps.accounts.boundAgentPageIds(row.id);
+          const { bindings, scope } = planeBindingsFor({ row, boundAgentPageIds, hash: deps.hash });
+          if (lockLost?.aborted) return { ok: false, reason: 'store_refused' } as const;
+          const exchanged = await deps.plane.oauthExchange({
+            ref, providerSlug: 'google', code, codeVerifier, redirectUri,
+            requestedScopes: [...requestedScopes], reconnect: { expectedVersion: version, email },
+            bindings: bindings as unknown as Record<string, unknown>,
+            scope: scope as unknown as Record<string, unknown>,
+            consenters,
+          });
+          if (!exchanged.ok) return exchanged.reason === 'plane_unavailable'
+            ? { ok: false, reason: 'plane_unavailable' } as const
+            : { ok: false, reason: 'provider_refused', detail: exchanged.reason } as const;
+          if (lockLost?.aborted) return { ok: false, reason: 'store_refused' } as const;
+          const updated = await deps.accounts.restoreOAuthCredential({
+            id: row.id, expectedPolicyVersion: row.policyVersion, expectedVersion: row.credentialVersion, version: exchanged.version, at: deps.now(),
+          });
+          return updated === null ? { ok: false, reason: 'store_refused' } as const
+            : { ok: true, account: toSafeAccount({ row: updated }), email: exchanged.email } as const;
+        });
+        return locked.acquired ? locked.result : { ok: false, reason: 'store_refused' };
+      }
+      const { owner, input } = target;
       const allowed = await creatableOwner(actor, owner);
       if (!allowed.ok) return allowed;
       const verdict = decideGoogleEnrollment({ input, approver: actor.userId as UserId });

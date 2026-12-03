@@ -16,18 +16,15 @@
  */
 import { createHash, createHmac, hkdfSync, randomBytes } from 'node:crypto';
 import { secureCompare } from '@pagespace/lib/auth/secure-compare';
-import type { AccountOwnerTarget } from '@pagespace/lib/agent-accounts/account-authority-executor';
-import type { GoogleEnrollmentInput } from '@pagespace/lib/agent-accounts/oauth/google-enrollment';
+import type { OAuthEnrollmentTarget } from '@pagespace/lib/agent-accounts/account-authority-executor';
 
 export const ENROLLMENT_STATE_PREFIX = 'aa1.';
 export const ENROLLMENT_COOKIE = 'ps_agent_account_oauth';
 export const ENROLLMENT_TTL_MS = 10 * 60_000;
 const GOOGLE_AUTHORIZE_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
 
-export type EnrollmentState = {
+export type EnrollmentState = OAuthEnrollmentTarget & {
   readonly userId: string;
-  readonly owner: AccountOwnerTarget;
-  readonly input: GoogleEnrollmentInput;
   /** A same-site path to send the person back to. */
   readonly returnTo: string;
   readonly nonce: string;
@@ -47,9 +44,9 @@ export function codeChallengeOf(verifier: string): string {
   return createHash('sha256').update(verifier).digest('base64url');
 }
 
-export function createEnrollmentState({ secret, userId, owner, input, returnTo, now }: { readonly secret: string; readonly userId: string; readonly owner: AccountOwnerTarget; readonly input: GoogleEnrollmentInput; readonly returnTo: string; readonly now: number }): { readonly state: string; readonly nonce: string } {
+export function createEnrollmentState({ secret, userId, returnTo, now, ...target }: OAuthEnrollmentTarget & { readonly secret: string; readonly userId: string; readonly returnTo: string; readonly now: number }): { readonly state: string; readonly nonce: string } {
   const nonce = randomBytes(24).toString('base64url');
-  const payload = Buffer.from(JSON.stringify({ userId, owner, input, returnTo, nonce, expiresAt: now + ENROLLMENT_TTL_MS } satisfies EnrollmentState)).toString('base64url');
+  const payload = Buffer.from(JSON.stringify({ userId, ...target, returnTo, nonce, expiresAt: now + ENROLLMENT_TTL_MS } satisfies EnrollmentState)).toString('base64url');
   return { state: `${ENROLLMENT_STATE_PREFIX}${payload}.${sign(secret, payload)}`, nonce };
 }
 

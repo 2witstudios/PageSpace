@@ -20,6 +20,7 @@ const CONNECT_COPY: Readonly<Record<string, string>> = {
   no_refresh_token: 'Google did not allow ongoing access. Try again and approve every permission asked for.',
   no_service_granted: 'Google was connected without any of the permissions chosen. Try again and leave them ticked.',
   identity_invalid: 'Google did not confirm which account was used. Try again.',
+  scope_mismatch: 'To reconnect, approve the same Google permissions as before.',
   not_configured: 'Connecting Google is not set up on this PageSpace deployment.',
   forbidden: 'Only a drive owner or admin can add an account to this agent.',
   rate_limited: 'Too many Google sign-ins in a short time. Wait a few minutes and try again.',
@@ -75,11 +76,27 @@ const hostOf = (origin: string) => (origin.startsWith('ssh://') ? `ssh ${origin.
 export function AgentAccountsPanel({ scope }: { readonly scope: AgentAccountScope }) {
   const { configured, accounts, legacy, isLoading, error, mutate } = useAgentAccounts(scope);
   const listedAccounts = [...accounts, ...(legacy?.accounts ?? [])];
+  const isExpiredLegacyGoogle = (account: (typeof listedAccounts)[number]) =>
+    account.status === 'needs_reauth' && account.providerSlug === 'google' && legacy?.accounts.some(({ id }) => id === account.id);
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
+  const [reconnecting, setReconnecting] = useState(false);
   const refresh = useCallback(() => void mutate(), [mutate]);
   useResumePendingAccountChange(refresh);
   useConnectOutcome(refresh);
+
+  const reconnect = async (accountId: string) => {
+    setReconnecting(true);
+    try {
+      const { authorizeUrl } = await post<{ authorizeUrl: string }>('/api/agent-accounts/oauth/google/start', {
+        reconnectAccountId: accountId, returnTo: '/settings/agent-accounts',
+      });
+      window.location.assign(authorizeUrl);
+    } catch {
+      toast.error('The Google account could not be reconnected.');
+      setReconnecting(false);
+    }
+  };
 
   const revoke = async (accountId: string, name: string) => {
     if (!window.confirm(`Stop PageSpace from using "${name}"? The key stays valid at the site until you revoke it there too.`)) return;
@@ -153,14 +170,19 @@ export function AgentAccountsPanel({ scope }: { readonly scope: AgentAccountScop
                 </div>
               )}
             </div>
-            {account.status === 'active' && (
+            {(account.status === 'active' || isExpiredLegacyGoogle(account)) && (
               <div className="flex shrink-0 gap-2">
-                {account.publicKey && (
+                {isExpiredLegacyGoogle(account) && (
+                  <Button type="button" size="sm" variant="outline" disabled={reconnecting} onClick={() => void reconnect(account.id)}>
+                    Reconnect
+                  </Button>
+                )}
+                {account.status === 'active' && account.publicKey && (
                   <Button type="button" size="sm" variant="outline" onClick={() => void navigator.clipboard.writeText(account.publicKey ?? '').then(() => toast.success('Public key copied. Add it to ~/.ssh/authorized_keys on the server.'), () => toast.error(`Could not copy. The public key is: ${account.publicKey ?? ''}`))}>
                     Copy public key
                   </Button>
                 )}
-                {account.ready && (
+                {account.status === 'active' && account.ready && (
                   <Button type="button" size="sm" variant="outline" onClick={() => setEditing(account.id)}>
                     Permissions
                   </Button>

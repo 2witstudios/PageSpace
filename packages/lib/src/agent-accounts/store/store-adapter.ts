@@ -433,7 +433,7 @@ export type DeleteResult =
   | { readonly ok: true; readonly removed: true; readonly upstream: UpstreamRevocation }
   | { readonly ok: false; readonly reason: 'not_found' | 'identity_refused' | 'store_unavailable' };
 
-export type DescribeInput = { readonly ref: SecretRef; readonly identity: StoreIdentity & { readonly channel: 'manage' } };
+export type DescribeInput = { readonly ref: SecretRef; readonly identity: StoreIdentity & { readonly channel: 'manage' }; readonly includeOAuthScopes?: boolean };
 /**
  * Metadata only, never material. `previousVersion` and `rotatedAt` are the
  * PLANE-ATTESTED rotation facts the verifier consumes as
@@ -452,6 +452,7 @@ export type DescribeResult =
       readonly createdAt: number;
       readonly rotatedAt: number | null;
       readonly revokedAt: number | null;
+      readonly oauthScopes?: readonly string[];
     }
   | { readonly ok: false; readonly reason: 'not_found' | 'identity_refused' | 'store_unavailable' };
 

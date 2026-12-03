@@ -240,13 +240,12 @@ export function createSavedSessions(deps: SavedSessionDeps): SavedSessions {
       return { ok: true, signedOut: await revokeSessionsOfLogin({ loginAccountId, userId: actor.userId, endLiveSignIns: true }) };
     },
 
-    async saveBrowserSession({ actor, caller: runCaller, loginAccountId, capture }) {
+    async saveBrowserSession({ actor, caller, loginAccountId, capture }) {
       // Only for the person whose turn it is, in a live session: a saved sign-in is theirs.
-      if (actor.userId !== runCaller.actingHumanUserId || runCaller.sessionId === null) return { ok: false, reason: 'refused' };
+      if (actor.userId !== caller.actingHumanUserId || caller.sessionId === null) return { ok: false, reason: 'refused' };
       const login = await liveLogin(loginAccountId);
       if (login === null) return { ok: false, reason: 'account_unavailable' };
-      const caller = await deps.resolveRunCaller(runCaller, login);
-      if (caller === null) return { ok: false, reason: 'refused' };
+      if (await deps.resolveRunCaller(caller, login) === null) return { ok: false, reason: 'refused' };
       if (!(await deps.accessOf(login, actor)).use || !isDriveWithinCredentialScope(caller.callerCeiling.allowedDriveIds, login.ownerDriveId)) return { ok: false, reason: 'account_unavailable' };
       // The settings and the terms checked at publication come from ONE read of the login: an edit after it is caught.
       const policy = sessionPolicyOf(login.sessionPolicy);
@@ -331,23 +330,16 @@ export function createSavedSessions(deps: SavedSessionDeps): SavedSessions {
       return { ok: true, sessionAccountId: row.id, expiresAt };
     },
 
-    async requestSessionRestore({ actor, caller: runCaller, loginAccountId, origin, prepareSeal }) {
-      if (actor.userId !== runCaller.actingHumanUserId) return { ok: false, reason: 'refused' };
+    async requestSessionRestore({ actor, caller, loginAccountId, origin, prepareSeal }) {
+      if (actor.userId !== caller.actingHumanUserId) return { ok: false, reason: 'refused' };
       const now = deps.now();
       // The login must still stand: a saved sign-in never outlives it, whatever its own row says.
       const login = await liveLogin(loginAccountId);
       if (login === null) return { ok: false, reason: 'no_saved_session' };
-      let caller = await deps.resolveRunCaller(runCaller, login);
-      if (caller === null) return { ok: false, reason: 'refused' };
-      // This person's, saved through THIS agent (or their global assistant): another agent of theirs finds none.
-      const findSession = (agentPageId: AuthorizeCaller['agentPageId']) =>
-        deps.accounts.findLiveSession({ loginAccountId: login.id, userId: runCaller.actingHumanUserId, agentPageId, now });
-      let row = await findSession(caller.agentPageId);
-      // A sign-in saved before Imago inherited personal credentials keeps its original page binding.
-      if (row === null && runCaller.agentPageId !== caller.agentPageId) {
-        caller = runCaller;
-        row = await findSession(caller.agentPageId);
-      }
+      const entitlement = await deps.resolveRunCaller(caller, login);
+      if (entitlement === null) return { ok: false, reason: 'refused' };
+      // The grant and stored sign-in use the original assistant, even for an inherited login.
+      const row = await deps.accounts.findLiveSession({ loginAccountId: login.id, userId: caller.actingHumanUserId, agentPageId: caller.agentPageId, now });
       if (row === null) return { ok: false, reason: 'no_saved_session' };
       const humanDriveRole = row.ownerDriveId ? await deps.facts.driveRole({ driveId: row.ownerDriveId, actor }) : null;
       const agentPagePermission = caller.agentPageId === null ? 'none' : await deps.facts.pagePermission({ actor, pageId: caller.agentPageId });
@@ -363,7 +355,7 @@ export function createSavedSessions(deps: SavedSessionDeps): SavedSessions {
         facts: {
           humanDriveRole,
           agentPagePermission,
-          agentBoundToAccount: caller.agentPageId !== null && boundAgentPageIds.includes(caller.agentPageId),
+          agentBoundToAccount: caller.agentPageId !== null && (boundAgentPageIds.includes(caller.agentPageId) || entitlement.agentPageId === null),
           boundAgentPageIds,
           delegation,
           ceilingAdmitsAccount: isDriveWithinCredentialScope(caller.callerCeiling.allowedDriveIds, row.ownerDriveId ?? null),

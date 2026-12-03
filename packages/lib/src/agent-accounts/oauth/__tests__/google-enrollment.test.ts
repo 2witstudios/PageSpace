@@ -50,6 +50,17 @@ const response = (overrides: Record<string, unknown> = {}) => ({
 const plan = (body: unknown) => planEnrolledMaterial({ body, endpoint: OAUTH_PROVIDER_ENDPOINTS.google!, clientId: CLIENT, requestedScopes: ['email', 'openid', 'https://www.googleapis.com/auth/gmail.readonly', 'https://www.googleapis.com/auth/calendar'], now: NOW });
 
 describe('planEnrolledMaterial', () => {
+  it('requires the original verified Google address and exact service scopes on reconnect', () => {
+    const recover = (body: unknown) => planEnrolledMaterial({
+      body, endpoint: OAUTH_PROVIDER_ENDPOINTS.google!, clientId: CLIENT, now: NOW,
+      reconnectEmail: 'agent@example.com', requestedScopes: ['openid', 'email', 'https://www.googleapis.com/auth/gmail.readonly'],
+    });
+    expect(recover(response())).toMatchObject({ ok: true, email: 'agent@example.com' });
+    expect(recover(response({ scope: 'openid email' }))).toEqual({ ok: false, reason: 'scope_mismatch' });
+    expect(recover(response({ scope: `${response().scope} https://www.googleapis.com/auth/calendar` }))).toEqual({ ok: false, reason: 'scope_mismatch' });
+    expect(recover(response({ id_token: idToken({ ...goodClaims, email: 'other@example.com' }) }))).toEqual({ ok: false, reason: 'identity_invalid' });
+  });
+
   it('given a complete Google response, should store the tokens against the PINNED endpoint and name the verified account', () => {
     const actual = plan(response());
     expect(actual).toEqual({

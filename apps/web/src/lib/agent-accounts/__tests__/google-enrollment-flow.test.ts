@@ -18,7 +18,7 @@ describe('enrollment state', () => {
   it('given its own state before expiry, should read back the person, owner, input and nonce', () => {
     const { state, nonce } = make();
     const actual = readEnrollmentState({ secret: SECRET, state, now: NOW + 1_000 });
-    expect({ prefixed: state.startsWith(ENROLLMENT_STATE_PREFIX), read: actual && { userId: actual.userId, owner: actual.owner, input: actual.input, nonce: actual.nonce === nonce } }).toEqual({
+    expect({ prefixed: state.startsWith(ENROLLMENT_STATE_PREFIX), read: actual && 'owner' in actual && { userId: actual.userId, owner: actual.owner, input: actual.input, nonce: actual.nonce === nonce } }).toEqual({
       prefixed: true,
       read: { userId: 'user_1', owner: { kind: 'agent_page', agentPageId: 'page_a' }, input, nonce: true },
     });

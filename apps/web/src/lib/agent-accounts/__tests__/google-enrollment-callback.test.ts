@@ -11,6 +11,7 @@ vi.mock('./../account-authority-client', () => ({ getAccountAuthority: () => moc
 vi.mock('@pagespace/lib/logging/logger-config', () => ({ loggers: { api: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } } }));
 vi.mock('@pagespace/lib/audit/audit-log', () => ({ auditRequest: vi.fn() }));
 vi.mock('@pagespace/lib/deployment-mode', () => ({ isOnPrem: () => false }));
+vi.mock('@pagespace/lib/security/distributed-rate-limit', () => ({ checkDistributedRateLimit: async () => ({ allowed: true }) }));
 
 import { handleAgentAccountGoogleCallback } from '../google-enrollment-callback';
 import { codeVerifierFor, createEnrollmentState, ENROLLMENT_COOKIE } from '../google-enrollment-flow';
@@ -61,6 +62,19 @@ describe('handleAgentAccountGoogleCallback', () => {
     mockAuthority.completeOAuthEnrollment.mockResolvedValue({ ok: false, reason: 'provider_refused', detail: 'no_refresh_token' });
     const { state, nonce } = createEnrollmentState({ secret: SECRET, userId: 'user_1', owner: { kind: 'user' }, input, returnTo: '/settings/agent-accounts', now: Date.now() });
     expect(outcomeOf(await callback({ state, code: 'c' }, nonce))).toBe('no_refresh_token');
+  });
+
+  it('binds recovery to the original account in signed state and the browser that started it', async () => {
+    mockAuthority.completeOAuthEnrollment.mockResolvedValue({ ok: true, account: { id: 'legacy' }, email: 'agent@example.com' });
+    const { state, nonce } = createEnrollmentState({
+      secret: SECRET, userId: 'user_1', reconnectAccountId: 'legacy', returnTo: '/settings/agent-accounts', now: Date.now(),
+    });
+    expect(outcomeOf(await callback({ state, code: 'code', reconnectAccountId: 'other' }, 'wrong'))).toBe('expired');
+    expect(mockAuthority.completeOAuthEnrollment).not.toHaveBeenCalled();
+    expect(outcomeOf(await callback({ state, code: 'code', reconnectAccountId: 'other' }, nonce))).toBe('connected');
+    expect(mockAuthority.completeOAuthEnrollment).toHaveBeenCalledWith(expect.objectContaining({
+      reconnectAccountId: 'legacy', actor: expect.objectContaining({ userId: 'user_1' }), codeVerifier: codeVerifierFor(SECRET, nonce),
+    }));
   });
 
   it('given a state minted with a path that resolves to another site, or opened in a browser that did not start it, should return to this site only', async () => {

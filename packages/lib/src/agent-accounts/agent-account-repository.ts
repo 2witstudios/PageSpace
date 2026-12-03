@@ -108,7 +108,8 @@ export type AgentAccountRepository = {
    */
   readonly advanceCredentialVersion: (input: { readonly id: string; readonly from: number; readonly to: number }) => Promise<boolean>;
   /** Upstream grant dead (refresh revoked/rejected): `active` → `needs_reauth`; never touches a revoked or deleted row. */
-  readonly markNeedsReauth: (input: { readonly id: string; readonly at: number }) => Promise<boolean>;
+  readonly markNeedsReauth: (input: { readonly id: string; readonly at: number; readonly expectedVersion?: number }) => Promise<boolean>;
+  readonly restoreOAuthCredential: (input: { readonly id: string; readonly expectedVersion: number; readonly expectedPolicyVersion: number; readonly version: number; readonly at: number }) => Promise<AgentAccountRecord | null>;
   /**
    * The account's material must be erased but could not be at once: `deleted` (unusable, like `revoked`), which the
    * plane's orphan sweep reads as "erase this ref" and retries on every run until it is gone.
@@ -299,13 +300,28 @@ export function createAgentAccountRepository({ db }: { readonly db: AgentAccount
       return updated.length === 1;
     },
 
-    async markNeedsReauth({ id, at }) {
+    async markNeedsReauth({ id, at, expectedVersion }) {
       const updated = await db
         .update(agentAccounts)
         .set({ status: 'needs_reauth', updatedAt: new Date(at) })
-        .where(and(eq(agentAccounts.id, id), eq(agentAccounts.status, 'active')))
+        .where(and(eq(agentAccounts.id, id), eq(agentAccounts.status, 'active'),
+          expectedVersion === undefined ? undefined : eq(agentAccounts.credentialVersion, expectedVersion),
+        ))
         .returning({ id: agentAccounts.id });
       return updated.length === 1;
+    },
+
+    async restoreOAuthCredential({ id, expectedVersion, expectedPolicyVersion, version, at }) {
+      const [row] = await db.update(agentAccounts)
+        .set({ status: 'active', credentialVersion: version, updatedAt: new Date(at) })
+        .where(and(
+          eq(agentAccounts.id, id),
+          eq(agentAccounts.kind, 'oauth2'),
+          eq(agentAccounts.status, 'needs_reauth'),
+          eq(agentAccounts.credentialVersion, expectedVersion),
+          eq(agentAccounts.policyVersion, expectedPolicyVersion),
+        )).returning();
+      return row ?? null;
     },
 
     async remove(id) {
