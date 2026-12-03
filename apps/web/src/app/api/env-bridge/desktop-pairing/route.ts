@@ -19,6 +19,7 @@ import {
   desktopPairingId, desktopPairingProof, desktopPermissions, desktopPolicyOps,
 } from '@pagespace/lib/env-bridge/desktop-pairing';
 import { DesktopPairingUnavailable } from '@pagespace/lib/services/drive-envs/drive-envs-store';
+import { isLocalMachineOwner } from '@pagespace/lib/permissions/local-environment-access';
 import { isLocalEnvsEnabled } from '@pagespace/lib/services/drive-envs/local-envs-enabled';
 import { driveEnvLabelSchema } from '@pagespace/lib/drive-envs/env-contract';
 import { loggers } from '@pagespace/lib/logging/logger-config';
@@ -103,7 +104,7 @@ export async function POST(request: Request) {
     }
 
     if (body.action === 'status') {
-      if (body.ownerId !== auth.userId) return fail('Sign in to the same PageSpace account in Desktop.', 403);
+      if (!isLocalMachineOwner(auth.userId, body)) return fail('Sign in to the same PageSpace account in Desktop.', 403);
       if (!await isPrincipalDriveOwnerOrAdmin(auth, body.driveId)) return fail('This drive is unavailable for this account.', 403);
       const [local] = await db.select({ revokedAt: driveEnvLocal.revokedAt, driveTrashed: drives.isTrashed }).from(driveEnvLocal)
         .innerJoin(driveEnvs, eq(driveEnvLocal.envId, driveEnvs.id))
@@ -127,7 +128,7 @@ export async function POST(request: Request) {
     const details = desktopPairingDetails.safeParse(row?.payload);
     if (!details.success) return fail('This request has expired or was already used. Start a new request in PageSpace.', 410);
     const pairing = details.data;
-    if (pairing.ownerId !== auth.userId || pairing.origin !== origin) {
+    if (!isLocalMachineOwner(auth.userId, pairing) || pairing.origin !== origin) {
       return fail('Sign in to the same PageSpace account and deployment in Desktop.', 403);
     }
     const [drive] = await db.select({ id: drives.id }).from(drives)
