@@ -51,7 +51,7 @@ export function ImageGenerationSetting() {
   }
 
   return (
-    <SettingsRow label="Image model" hint="Used when you ask the assistant to generate an image.">
+    <SettingsRow label="Image model" hint="Used when you ask the assistant to generate an image." stacked>
       {loading ? (
         <span className="text-sm text-ink-muted">Loading…</span>
       ) : error ? (
@@ -59,7 +59,7 @@ export function ImageGenerationSetting() {
       ) : !data?.imageGenerationAvailable ? (
         <p role="status" className="text-sm text-ink-muted">Image generation is unavailable.</p>
       ) : !allowed ? (
-        <span className="flex max-w-1/2 items-center gap-2 text-sm text-ink-muted">
+        <span className="flex min-w-0 items-start gap-2 text-sm text-ink-muted">
           <Lock className="size-4 shrink-0" aria-hidden="true" />
           <span>
             {selected !== null && models.find((model) => model.id === selected)?.displayName
@@ -68,7 +68,7 @@ export function ImageGenerationSetting() {
           </span>
         </span>
       ) : (
-        <div className="flex max-w-1/2 flex-col items-end gap-1">
+        <div className="flex min-w-0 max-w-full flex-col gap-1">
           <Select value={selected ?? NONE} onValueChange={onChange} disabled={saving || loadingModels}>
             <SelectTrigger aria-label="Image model" className="w-full">
               <SelectValue placeholder={loadingModels ? 'Loading models…' : 'Select an image model'} />

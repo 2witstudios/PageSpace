@@ -55,15 +55,24 @@ export function SettingsGroup({ label, children }: { readonly label?: string; re
   );
 }
 
-/** One row of a group: a label with its hint on the left, the control on the right. */
-export function SettingsRow({ label, hint, children }: { readonly label: ReactNode; readonly hint?: ReactNode; readonly children?: ReactNode }): ReactNode {
+/** A group row. Long selectors can stack below their label to fit narrow panes. */
+export function SettingsRow({ label, hint, children, stacked = false }: {
+  readonly label: ReactNode;
+  readonly hint?: ReactNode;
+  readonly children?: ReactNode;
+  readonly stacked?: boolean;
+}): ReactNode {
   return (
-    <div className="flex items-center gap-4 px-4 py-3">
+    <div className={stacked ? 'flex min-w-0 flex-col gap-2 px-4 py-3' : 'flex items-center gap-4 px-4 py-3'}>
       <div className="min-w-0 flex-1">
         <div className="text-sm font-medium text-ink">{label}</div>
         {hint === undefined ? null : <div className="mt-px text-xs text-ink-muted">{hint}</div>}
       </div>
-      {children === undefined ? null : <div className="flex flex-none items-center gap-2">{children}</div>}
+      {children === undefined ? null : (
+        <div className={stacked ? 'flex min-w-0 max-w-64 items-center gap-2' : 'flex flex-none items-center gap-2'}>
+          {children}
+        </div>
+      )}
     </div>
   );
 }

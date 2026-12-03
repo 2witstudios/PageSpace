@@ -11,8 +11,8 @@ export function AssistantModelDefaults() {
   return (
     <SettingsSection title="Model defaults">
       <SettingsGroup label="Model defaults">
-        <SettingsRow label="Chat model" hint="Used for new chats that follow your account default.">
-          <ProviderModelSelector variant="outline" className="max-w-1/2" />
+        <SettingsRow label="Chat model" hint="Used for new chats that follow your account default." stacked>
+          <ProviderModelSelector variant="outline" className="min-w-0 max-w-full" />
         </SettingsRow>
         <ImageGenerationSetting />
       </SettingsGroup>

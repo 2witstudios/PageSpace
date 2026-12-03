@@ -142,6 +142,7 @@
 /* The in-middle settings sub-nav is 220px wide (C-Files-AiSettings). */
 @theme {
   --spacing-settings-nav: 220px;
+  --container-settings-split: 540px;
 }
 
 /* The overlay sheets and popovers retain their own elevation. */

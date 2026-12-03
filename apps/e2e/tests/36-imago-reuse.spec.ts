@@ -166,6 +166,7 @@ test('IMG-SET built-in Imago settings use the Home page, user credentials and en
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   const manage = object.getByRole('link', { name: 'Manage credentials' });
   await expect(manage).toBeVisible();
+  await expect(object.getByText('Loading credentials…', { exact: true })).toHaveCount(0);
   await expect(object.getByRole('button', { name: /add account/i })).toHaveCount(0);
   await testInfo.attach('imago-settings-narrow-dark', { body: await object.screenshot(), contentType: 'image/png' });
   await manage.focus();
