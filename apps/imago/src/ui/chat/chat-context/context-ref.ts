@@ -5,8 +5,8 @@
 // /imago/[driveId]/files/[pageId] names that page in that drive.
 
 import type { Stage } from '../../frame/stage/stage';
-import { isDashboard } from '../../frame/drives/home-scope';
-import { NO_SCOPES, type SectionScopes } from '../../frame/drives/section-scope';
+import { isAllDrivesContext } from '../../frame/drives/home-scope';
+import { scopeDriveOf } from '../../frame/drives/section-scope';
 
 export type ContextRefRouteType = 'page' | 'channel' | 'drive' | 'dm' | 'other';
 
@@ -20,19 +20,18 @@ export type ContextRef = {
 
 /**
  * The context ref for a stage: the open object, else the drive, else nothing.
- * Home's chat and the sections switched to All drives claim no drive, and the
+ * Chat and sections in All drives claim no drive, and the
  * server answers with every drive the viewer can reach, as classic's did.
  */
-export const contextRefFor = (stage: Stage, homeDriveId: string | null = null, scopes: SectionScopes = NO_SCOPES): ContextRef => {
+export const contextRefFor = (stage: Stage): ContextRef => {
   const { driveId, section, object } = stage;
   if (object?.kind === 'conversation') return { routeType: 'dm', dmConversationId: object.conversationId };
-  if (driveId === null) return { routeType: 'other' };
-  if (object?.kind === 'page') {
+  if (driveId !== null && object?.kind === 'page') {
     // Classic names a channel by its page alone (buildContextRef's 'channel').
     return section === 'messages'
       ? { routeType: 'channel', pageId: object.pageId }
       : { routeType: 'page', pageId: object.pageId, driveId };
   }
-  if (isDashboard(stage, homeDriveId, scopes)) return { routeType: 'other' };
-  return { routeType: 'drive', driveId };
+  const contextDriveId = isAllDrivesContext(stage) ? null : scopeDriveOf(stage);
+  return contextDriveId === null ? { routeType: 'other' } : { routeType: 'drive', driveId: contextDriveId };
 };

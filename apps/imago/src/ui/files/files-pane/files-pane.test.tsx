@@ -11,7 +11,7 @@ vi.mock('@/retained-adapters/retained-provider', () => ({ RetainedSurface: ({ ch
 const { FilesPane } = await import('./files-pane');
 beforeEach(() => { drive.permission = undefined; setUiState(createInitialState()); useUIStore.getState().closeQuickCreate(); });
 afterEach(unmountAll);
-const show = () => mount(<FilesPane driveId="d1" selectedPageId="p1" variant="tree" title="Files" />);
+const show = () => mount(<FilesPane driveId="d1" createDriveId="d1" scope={null} selectedPageId="p1" variant="tree" title="Files" />);
 it('mounts the retained tree in the existing list pane', () => {
   const container = show(); expect(container.querySelector('[data-retained-tree]')?.getAttribute('data-retained-tree')).toBe('d1');
 });
@@ -50,13 +50,12 @@ it('lists this drive’s favorites and recents above the pages (IMC-1.8)', async
     navigate: () => {},
     location: () => ({ origin: 'http://localhost:3006', pathname: '/imago/d1/files' }),
   });
-  const container = mount(<ImagoSWRProvider client={client}><FilesPane driveId="d1" selectedPageId="plan" variant="tree" title="Files" /></ImagoSWRProvider>);
+  const container = mount(<ImagoSWRProvider client={client}><FilesPane driveId="d1" createDriveId="d1" scope={null} selectedPageId="plan" variant="tree" title="Files" /></ImagoSWRProvider>);
   await act(() => vi.waitFor(() => { if (!container.textContent?.includes('#launch-ops')) throw new Error('not loaded'); }, { timeout: 1000 }));
   // The group labels fold their groups; the head's scope switch opens a menu instead.
   const groups = [...container.querySelectorAll('button[aria-expanded]:not([aria-haspopup])')].map((button) => button.textContent);
   const rows = [...container.querySelectorAll('a')].map((link) => [link.textContent, link.getAttribute('aria-current')]);
   expect(groups).toEqual(['Favorites', 'Recents', 'Pages']);
-  expect(container.querySelector('button[aria-haspopup="menu"]')?.getAttribute('aria-label')).toBe('Showing This drive');
   expect(rows).toEqual([['Q4 Launch Plan', 'page'], ['#launch-ops2h', null]]);
   expect(container.querySelector('input')?.getAttribute('placeholder')).toBe('Search pages');
   vi.useRealTimers();
@@ -64,7 +63,6 @@ it('lists this drive’s favorites and recents above the pages (IMC-1.8)', async
 it('switched to All drives, lists every drive’s favorites and recents, then the drives to pick from', async () => {
   const { createApiClient } = await import('@/api/client');
   const { ImagoSWRProvider } = await import('@/api/swr-provider');
-  const { setSectionScope } = await import('@/ui/frame/drives/use-section-scope');
   const { act } = await import('react');
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date('2026-10-12T12:00:00'));
@@ -87,8 +85,7 @@ it('switched to All drives, lists every drive’s favorites and recents, then th
     navigate: () => {},
     location: () => ({ origin: 'http://localhost:3006', pathname: '/imago/d1/files' }),
   });
-  act(() => setSectionScope('files', 'all'));
-  const container = mount(<ImagoSWRProvider client={client}><FilesPane driveId="d1" selectedPageId={null} variant="tree" title="Files" /></ImagoSWRProvider>);
+  const container = mount(<ImagoSWRProvider client={client}><FilesPane driveId={null} createDriveId="d1" scope={null} selectedPageId={null} variant="tree" title="Files" /></ImagoSWRProvider>);
   await act(() => vi.waitFor(() => { if (!container.textContent?.includes('#launch-ops') || !container.querySelector('a[href="/d2/files"]')) throw new Error('not loaded'); }, { timeout: 1000 }));
   const groups = [...container.querySelectorAll('button[aria-expanded]:not([aria-haspopup])')].map((button) => button.textContent);
   const pages = [...container.querySelectorAll('a[href*="/files/"]')].map((link) => [link.textContent, link.getAttribute('href')]);
@@ -96,11 +93,10 @@ it('switched to All drives, lists every drive’s favorites and recents, then th
   const listed = drives();
   typeInto(container.querySelector('input')!, 'stu');
   expect(groups).toEqual(['Favorites', 'Recents', 'Drives']);
-  expect(pages).toEqual([['Q4 Launch PlanStudio', '/d1/files/plan'], ['ElsewhereOps', '/d2/files/other'], ['#launch-opsOps · 2h', '/d2/files/ops']]);
+  expect(pages).toEqual([['Q4 Launch PlanStudio', '/d1/files/plan?scope=all'], ['ElsewhereOps', '/d2/files/other?scope=all'], ['#launch-opsOps · 2h', '/d2/files/ops?scope=all']]);
   expect(listed).toEqual(['/d2/files', '/d1/files']);
   expect(drives()).toEqual(['/d1/files']);
   expect(container.querySelector('[data-retained-tree]')).toBeNull();
   expect(container.querySelector('input')?.getAttribute('placeholder')).toBe('Search drives');
-  act(() => setSectionScope('files', 'drive'));
   vi.useRealTimers();
 });

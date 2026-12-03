@@ -1,10 +1,10 @@
 import { useLayoutEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
+import { CLOSE_PAGE_INTENT } from '../drives/section-scope';
 import { dispatch, transactions } from '../../store/transactions';
 
 // Only the navigation that carries this one-time marker can apply its Imago preference.
 // The committed address remains the section URL, including any existing scope query.
-export const CLOSE_PAGE_INTENT = '_imagoClose';
 
 export function useClosePageNavigation(pathname: string, search: string) {
   const router = useRouter();

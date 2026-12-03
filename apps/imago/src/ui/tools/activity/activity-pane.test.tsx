@@ -47,14 +47,14 @@ const settle = async (check: () => void): Promise<void> => {
 
 const DANA = { id: 'a1', name: 'Dana', email: 'dana@example.com', image: null };
 
-const show = (search = '', actors: readonly object[] = [DANA]) => {
+const show = (search = '', actors: readonly object[] = [DANA], allDrives = false) => {
   nav.search = search;
   const web = fakeWeb({
     [ACTORS]: () => Response.json({ actors }),
   });
   const container = mount(
     <ImagoSWRProvider client={web.client}>
-      <ActivityPane driveId="d1" close={null} />
+      <ActivityPane driveId="d1" close={null} allDrives={allDrives} />
     </ImagoSWRProvider>,
   );
   return { container, web };
@@ -155,6 +155,13 @@ describe('ActivityPane', () => {
       actual: [nav.push.mock.calls[0]?.[0], nav.replace.mock.calls.length],
       expected: ['/d1/activity/view?range=24h', 0],
     });
+  });
+
+  test('changing or clearing filters keeps the All drives timeline', () => {
+    const { container } = show('scope=all', [], true);
+    expect(container.querySelector('a[href="/d1/activity/view?scope=all"]')?.getAttribute('aria-current')).toBe('page');
+    click(button(container, '24h'));
+    expect(nav.replace).toHaveBeenCalledWith('/d1/activity/view?range=24h&scope=all', { scroll: false });
   });
 
   test('All activity opens the unfiltered timeline', async () => {

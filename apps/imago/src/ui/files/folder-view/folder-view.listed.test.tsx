@@ -7,7 +7,7 @@ import { setUiState } from '../../store/store';
 import type { FileNode } from '../file-model/file-node';
 import type { FileTree } from '../use-file-tree/use-file-tree';
 
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push: () => {} }) }));
+vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams(), useRouter: () => ({ push: () => {} }) }));
 
 /**
  * The tree FolderView reads, as useFileTree hands it over once a children

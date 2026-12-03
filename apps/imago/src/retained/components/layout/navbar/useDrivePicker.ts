@@ -1,14 +1,17 @@
 "use client";
 
 import { useCallback, useMemo } from "react";
-import { usePathname, useRouter } from "@/retained-adapters/navigation";
+import { useRouter } from "next/navigation";
 
 import { groupPickerDrives, type PickerGroup } from "@pagespace/lib/organizations/drive-picker-groups";
 import { useDriveStore, type Drive } from "@/retained/hooks/useDrive";
 import { useMyOrganizations } from "@/retained/hooks/useMyOrganizations";
 import { useFavorites } from "@/retained/hooks/useFavorites";
 import { fetchWithAuth } from "@/retained/lib/auth/auth-fetch";
-import { ALL_DRIVES, driveFocus, focusDestinationHref } from "@/retained/lib/dashboard/focus";
+import { switchScopeHref } from "@/ui/frame/drives/drives";
+import { useHomeDriveId } from "@/ui/frame/drives/home-drive-context";
+import { useRouteAddress } from "@/ui/frame/drives/use-section-scope";
+import { stageFor } from "@/ui/frame/stage/stage";
 
 const RECENT_LIMIT = 5;
 
@@ -24,7 +27,8 @@ const RECENT_LIMIT = 5;
  */
 export function useDrivePicker(query: string) {
   const router = useRouter();
-  const pathname = usePathname();
+  const address = useRouteAddress();
+  const homeDriveId = useHomeDriveId();
 
   const drives = useDriveStore((state) => state.drives);
   const setCurrentDrive = useDriveStore((state) => state.setCurrentDrive);
@@ -75,12 +79,12 @@ export function useDrivePicker(query: string) {
       setCurrentDrive(drive.id);
       // Stay in the section you were in: a drive picked while looking at
       // files (or channels, tasks, calendar) opens on that drive's files.
-      router.push(focusDestinationHref(pathname, driveFocus(drive.id)));
+      router.push(switchScopeHref(stageFor(address), drive.id, homeDriveId));
       // Optimistic, so "Recent" reorders before the server has heard about it.
       updateDrive(drive.id, { lastAccessedAt: new Date().toISOString() });
       fetchWithAuth(`/api/drives/${drive.id}/access`, { method: "POST" }).catch(() => {});
     },
-    [router, pathname, setCurrentDrive, updateDrive]
+    [router, address, homeDriveId, setCurrentDrive, updateDrive]
   );
 
   /**
@@ -91,8 +95,8 @@ export function useDrivePicker(query: string) {
    */
   const selectAllDrives = useCallback(() => {
     setCurrentDrive(null);
-    router.push(focusDestinationHref(pathname, ALL_DRIVES));
-  }, [router, pathname, setCurrentDrive]);
+    router.push(switchScopeHref(stageFor(address), null, homeDriveId));
+  }, [router, address, homeDriveId, setCurrentDrive]);
 
   const isFavorite = useCallback((driveId: string) => driveIds.has(driveId), [driveIds]);
 

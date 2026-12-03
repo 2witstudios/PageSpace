@@ -519,7 +519,7 @@ describe('Shell on a phone (C-Resp-Phone-Tree)', () => {
   test('a chat picked from the drawer\u2019s Home list shows the Home chat', () => {
     render('/drive-1/files/page-1');
     openDrawer();
-    press('Home');
+    press('Chat');
     press('Open Q3 launch');
     assert({
       given: 'a past chat picked from Home\u2019s list over a page',

@@ -6,6 +6,8 @@ import { localToday } from '../task-meta/task-meta';
 import { groundHeading, viewFor, type TaskViewId } from '../task-views/task-views';
 import { useDriveTasks } from '../use-tasks/use-tasks';
 import { useAllDrives } from '../../frame/drives/use-section-scope';
+import { withAllDrives } from '../../frame/drives/section-scope';
+import { taskHref } from '../task-object/task-route';
 import { useDriveNames } from '../../frame/drives/use-drive-names';
 import { groundSections, listCount } from './ground-rows';
 import { renderTasksGround } from './tasks-ground.render';
@@ -42,7 +44,7 @@ const keepStatus = (status: StatusGroupFilter): void => {
  * ticks done in place.
  */
 export function TasksGround({ driveId, view }: { readonly driveId: string; readonly view: TaskViewId }) {
-  const allDrives = useAllDrives('tasks', driveId);
+  const allDrives = useAllDrives(driveId);
   const [status, setStatus] = useState<StatusGroupFilter>('active');
   const [notice, setNotice] = useState<{ readonly at: string; readonly message: string } | null>(null);
   // Read after mount, so the server's render and the first client render agree.
@@ -60,6 +62,7 @@ export function TasksGround({ driveId, view }: { readonly driveId: string; reado
         : `${total} ${total === 1 ? 'task' : 'tasks'} in ${listCount(tasks)} ${listCount(tasks) === 1 ? 'list' : 'lists'}`;
   return renderTasksGround({
     heading: groundHeading(view),
+    taskLink: (row) => withAllDrives(taskHref(row.driveId, row.pageId), allDrives),
     subtitle,
     status,
     onStatus: (next) => {

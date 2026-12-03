@@ -1,11 +1,15 @@
 import type { Locator, Page } from '@playwright/test';
 import { factories } from '@pagespace/db/test/factories';
+import { db } from '@pagespace/db/db';
+import { favorites } from '@pagespace/db/schema/core';
 import { provisionHomeDriveIfNeeded } from '@pagespace/lib/onboarding/home-drive';
 import { test, expect } from '../fixtures/auth.fixture';
 import {
+  addressIs,
   deleteUsers,
   emailedMagicLink,
   hydrated,
+  imagoAllDrivesPath,
   imagoPath,
   imagoUser,
   pathnameIs,
@@ -74,16 +78,17 @@ test.beforeAll(async () => {
 });
 
 test.describe('signed in', () => {
-  test('/imago lands on the Home drive chat stage', async ({ page }) => {
+  test('/imago lands in Chat with All drives selected', async ({ page }) => {
     await page.goto('/imago');
 
-    await page.waitForURL(pathnameIs(imagoPath(homeDriveId)));
+    await page.waitForURL(addressIs(imagoAllDrivesPath(homeDriveId)));
     await expect(shell(page)).toHaveAttribute('data-section', 'chat');
     // The chat's own list is its history of past chats (IMG-6.5).
     await expect(shell(page)).toHaveAttribute('data-list', 'list');
     await expect(listPane(page).getByRole('region', { name: 'Chat history' })).toBeVisible();
     await expect(page.getByRole('complementary', { name: 'Imago', exact: true })).toBeVisible();
-    await expect(railLink(page, 'Home')).toHaveAttribute('aria-current', 'page');
+    await expect(listPane(page).getByRole('button', { name: 'Showing all drives', exact: true })).toBeVisible();
+    await expect(railLink(page, 'Chat')).toHaveAttribute('aria-current', 'page');
   });
 
   test('the rail and shell keep their DOM nodes across chat → files → settings → chat', async ({
@@ -97,7 +102,7 @@ test.describe('signed in', () => {
     const stops = [
       { link: 'Pages', section: 'files', path: imagoPath(homeDriveId, 'files') },
       { link: 'Drive settings', section: 'settings', path: imagoPath(homeDriveId, 'settings') },
-      { link: 'Home', section: 'chat', path: imagoPath(homeDriveId) },
+      { link: 'Chat', section: 'chat', path: imagoPath(homeDriveId) },
     ];
     for (const stop of stops) {
       await railLink(page, stop.link).click();
@@ -275,6 +280,39 @@ test.describe('signed in', () => {
     } finally {
       release();
     }
+  });
+
+  test('All drives survives closing a cross-drive page and going Back', async ({ page }) => {
+    const { userId } = getSeedState();
+    const drive = await factories.createDrive(userId, { name: 'Other workspace' });
+    const document = await factories.createPage(drive.id, {
+      type: 'DOCUMENT',
+      title: 'Cross-drive pane proof',
+      content: '<p>Read in its owning drive.</p>',
+      isPrivate: true,
+    });
+    await db.insert(favorites).values({ userId, pageId: document.id });
+    const files = imagoAllDrivesPath(homeDriveId, 'files');
+    const open = imagoAllDrivesPath(drive.id, `files/${document.id}`);
+    await page.goto(imagoPath(homeDriveId, 'files'));
+    await hydrated(page);
+    const sidebar = listPane(page);
+    await sidebar.getByRole('button', { name: 'Showing Home' }).click();
+    await page.getByRole('menuitemradio', { name: 'All drives', exact: true }).click();
+    await page.waitForURL(addressIs(files));
+    await sidebar.getByRole('link', { name: /Cross-drive pane proof/ }).click();
+    await page.waitForURL(addressIs(open));
+    await expect(pageColumn(page).getByText('Read in its owning drive.')).toBeVisible();
+    await expect(sidebar.getByRole('button', { name: 'Showing all drives' })).toBeVisible();
+    await pageColumn(page).getByRole('link', { name: 'Close page' }).click();
+    await page.waitForURL(addressIs(files));
+    await expect(shell(page)).toHaveAttribute('data-imago', 'ground');
+    await expect(sidebar.getByRole('button', { name: 'Showing all drives' })).toBeVisible();
+    await page.goBack();
+    await page.waitForURL(addressIs(open));
+    await expect(shell(page)).toHaveAttribute('data-imago', 'docked');
+    await expect(sidebar.getByRole('button', { name: 'Showing all drives' })).toBeVisible();
+    await expect(pageColumn(page).getByText('Read in its owning drive.')).toBeVisible();
   });
 
   test('the missing-drive recovery link stays clickable on both tablet tiers', async ({ page }) => {

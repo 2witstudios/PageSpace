@@ -1,56 +1,40 @@
-import type { Section } from '../stage/stage';
+import type { Section, Stage } from '../stage/stage';
 
-/**
- * A section reads either the drive in the URL or every drive the viewer can reach. The same pane
- * draws both: All drives is the drive's section with its drive filter lifted, and where the
- * section is a tree (Files, Tasks' lists) it lists the drives to pick from instead.
- */
-export type SectionScope = 'drive' | 'all';
-
-/** The sections whose head carries the scope switch. */
-export const scopedSections = ['files', 'messages', 'tasks', 'calendar', 'agents', 'activity'] as const;
+const scopedSections = ['chat', 'files', 'messages', 'tasks', 'calendar', 'agents', 'activity'] as const;
 
 export type ScopedSection = (typeof scopedSections)[number];
 
 export const hasScope = (section: Section): section is ScopedSection =>
   (scopedSections as readonly Section[]).includes(section);
 
-/** The viewer's choice per section; a section never switched has none. */
-export type SectionScopes = Readonly<Partial<Record<ScopedSection, SectionScope>>>;
+export const ALL_DRIVES_SCOPE = 'all';
+export const SCOPE_PARAM = 'scope';
+export const CLOSE_PAGE_INTENT = '_imagoClose';
 
-export const NO_SCOPES: SectionScopes = {};
+/** A route can name an object in one drive while the sidebar browses across drives. */
+export const scopeDriveOf = (stage: Stage): string | null =>
+  stage.scopeDriveId === undefined ? stage.driveId : stage.scopeDriveId;
 
-export const SECTION_SCOPES_KEY = 'imago:section-scopes';
-
-/**
- * The sections whose All drives swaps the drive's tree (Files' pages, Tasks' lists) for the drives
- * to pick from. They open on the drive itself, even on Home, so a drive's own tree is never hidden
- * behind a choice the viewer has not made.
- */
-const treeSections: readonly ScopedSection[] = ['files', 'tasks'];
-
-/**
- * A section's scope: the viewer's choice, else every drive on Home (the dashboard, ADR 0007 D4)
- * for a section that only reads across drives, and the drive itself anywhere else.
- */
-export const resolveScope = (scopes: SectionScopes, section: ScopedSection, isHome: boolean): SectionScope =>
-  scopes[section] ?? (isHome && !treeSections.includes(section) ? 'all' : 'drive');
-
-const isScope = (value: unknown): value is SectionScope => value === 'drive' || value === 'all';
-
-/** What localStorage held; anything malformed is no choice. */
-export const parseScopes = (raw: string | null): SectionScopes => {
-  if (raw === null) return NO_SCOPES;
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (typeof parsed !== 'object' || parsed === null) return NO_SCOPES;
-    const record = parsed as Readonly<Record<string, unknown>>;
-    return Object.fromEntries(
-      scopedSections.flatMap((section) => (isScope(record[section]) ? [[section, record[section]]] : [])),
-    );
-  } catch {
-    return NO_SCOPES;
-  }
+export const addressWithSearch = (pathname: string, search: string): string => {
+  // Close Page's one-time marker never belongs to the browser's saved tab address or scope.
+  const params = new URLSearchParams(search);
+  params.delete(CLOSE_PAGE_INTENT);
+  const query = params.toString();
+  return query === '' ? pathname : `${pathname}?${query}`;
 };
 
-export const serializeScopes = (scopes: SectionScopes): string => JSON.stringify(scopes);
+const withScope = (href: string, scope: string): string => {
+  const [address, hash] = href.split(/#(.*)/s, 2);
+  const at = address.indexOf('?');
+  const pathname = at === -1 ? address : address.slice(0, at);
+  const params = new URLSearchParams(at === -1 ? '' : address.slice(at + 1));
+  params.set(SCOPE_PARAM, scope);
+  return addressWithSearch(pathname, params.toString()) + (hash === undefined ? '' : `#${hash}`);
+};
+
+export const withAllDrives = (href: string, allDrives: boolean): string =>
+  allDrives ? withScope(href, ALL_DRIVES_SCOPE) : href;
+
+/** DMs have no owning drive. Keep an explicitly selected sidebar drive on their user-level URLs. */
+export const withDmScope = (href: string, driveId: string | null): string =>
+  driveId === null ? href : withScope(href, `drive:${driveId}`);

@@ -1,68 +1,45 @@
-import { describe, test } from 'vitest';
-import { assert } from 'riteway/vitest';
-import { NO_SCOPES, hasScope, parseScopes, resolveScope, serializeScopes } from './section-scope';
+import { describe, expect, test } from 'vitest';
+import { stageFor } from '../stage/stage';
+import { sectionPath, imagoPathOf, newTab, opensTab, rewindTab, visitInTab } from '../tabs/tabs-model';
+import { scopeDriveOf, withAllDrives, withDmScope } from './section-scope';
 
-describe('hasScope()', () => {
-  test('which heads carry the switch', () => {
-    assert({
-      given: 'Files, Messages, Tasks, Calendar, Console, Activity, Workflows, Members, Trash and the chat',
-      should: 'switch only the sections that can read every drive',
-      actual: (['files', 'messages', 'tasks', 'calendar', 'agents', 'activity', 'workflows', 'members', 'trash', 'chat'] as const).map(hasScope),
-      expected: [true, true, true, true, true, true, false, false, false, false],
-    });
-  });
-});
+describe('URL browsing scope', () => {
+  test.each(['/alpha/messages/channel-a', '/beta/messages/channel-b', '/beta/files/report', '/beta/tasks/assigned-task'])(
+    'keeps All drives on %s while retaining the owning drive and page',
+    (path) => {
+      const href = withAllDrives(path, true);
+      const stage = stageFor(href);
+      expect(scopeDriveOf(stage)).toBeNull();
+      expect(stage.driveId).toBe(path.split('/')[1]);
+      expect(stage.object).toEqual({ kind: 'page', pageId: path.split('/').at(-1) });
+      expect(sectionPath(stage, 'home')).toBe(`/home/${stage.section}?scope=all`);
+      expect(opensTab(href)).toBe(true);
+      expect(imagoPathOf(`https://example.com/imago${href}`, 'https://example.com', '/imago')).toBe(href);
+    },
+  );
 
-describe('resolveScope()', () => {
-  test('no choice yet', () => {
-    assert({
-      given: 'Messages never switched, on Home and on another drive',
-      should: 'read every drive on Home and the drive itself elsewhere',
-      actual: [resolveScope(NO_SCOPES, 'messages', true), resolveScope(NO_SCOPES, 'messages', false)],
-      expected: ['all', 'drive'],
-    });
-  });
-
-  test('a tree section with no choice yet', () => {
-    assert({
-      given: 'Files and Tasks never switched, on Home',
-      should: 'open on Home itself, so its pages and task lists show',
-      actual: [resolveScope(NO_SCOPES, 'files', true), resolveScope(NO_SCOPES, 'tasks', true)],
-      expected: ['drive', 'drive'],
-    });
+  test('Back restores the full scoped address, including when the same object had a drive-scoped visit', () => {
+    const canonical = '/alpha/messages/channel-a';
+    const aggregate = withAllDrives(canonical, true);
+    const tab = visitInTab(visitInTab(newTab('tab', canonical), aggregate), '/beta/messages/channel-b?scope=all');
+    const previous = rewindTab(tab, aggregate, 'back');
+    expect(previous?.path).toBe(aggregate);
+    expect(scopeDriveOf(stageFor(previous?.path ?? '/'))).toBeNull();
+    expect(previous?.back).toEqual([canonical]);
   });
 
-  test('the viewer’s choice', () => {
-    assert({
-      given: 'Tasks switched to this drive and Files to All drives',
-      should: 'hold each section’s choice on every drive',
-      actual: [
-        resolveScope({ tasks: 'drive' }, 'tasks', true),
-        resolveScope({ files: 'all' }, 'files', false),
-        resolveScope({ files: 'all' }, 'messages', false),
-      ],
-      expected: ['drive', 'all', 'drive'],
-    });
-  });
-});
-
-describe('parseScopes()', () => {
-  test('a stored choice round-trips', () => {
-    const scopes = { files: 'all', tasks: 'drive' } as const;
-    assert({
-      given: 'choices written by serializeScopes',
-      should: 'read back the same choices',
-      actual: parseScopes(serializeScopes(scopes)),
-      expected: scopes,
-    });
+  test('a DM can carry a selected sidebar drive while keeping its user-level object route', () => {
+    const stage = stageFor(withDmScope('/dm/conversation', 'home'));
+    expect(scopeDriveOf(stage)).toBe('home');
+    expect(stage.driveId).toBeNull();
+    expect(stage.object).toEqual({ kind: 'conversation', conversationId: 'conversation' });
+    expect(sectionPath(stage, 'home')).toBe('/home/messages');
+    expect(scopeDriveOf(stageFor('/beta/messages?scope=drive%3Ahome'))).toBe('beta');
   });
 
-  test('anything malformed', () => {
-    assert({
-      given: 'nothing stored, broken JSON, a non-object, and unknown sections or scopes',
-      should: 'keep only the valid choices',
-      actual: [parseScopes(null), parseScopes('{'), parseScopes('3'), parseScopes('{"files":"some","chat":"all","tasks":"all"}')],
-      expected: [NO_SCOPES, NO_SCOPES, NO_SCOPES, { tasks: 'all' }],
-    });
+  test('canonical drive links and explicit drive rows open that drive, including Home', () => {
+    expect(scopeDriveOf(stageFor('/home/messages/personal-channel'))).toBe('home');
+    expect(scopeDriveOf(stageFor('/beta/messages'))).toBe('beta');
+    expect(scopeDriveOf(stageFor('/dm/conversation'))).toBeNull();
   });
 });

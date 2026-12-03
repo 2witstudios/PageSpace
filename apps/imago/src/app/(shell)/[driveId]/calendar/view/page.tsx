@@ -6,5 +6,5 @@ import { SectionScoped } from '@/ui/frame/drives/section-scoped';
 export default async function Page({ params }: { readonly params: Promise<{ readonly driveId: string }> }) {
   const { driveId } = await params;
   await getViewer();
-  return <SectionScoped section="calendar" driveId={driveId} all={<UserCalendarMiddle />} drive={<CalendarMiddle driveId={driveId} />} />;
+  return <SectionScoped driveId={driveId} all={<UserCalendarMiddle />} drive={<CalendarMiddle driveId={driveId} />} />;
 }

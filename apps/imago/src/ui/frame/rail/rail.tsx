@@ -11,6 +11,7 @@ import {
   activeRailPlace,
   moreItems,
   railDrive,
+  railHref,
   railItems,
   secondaryItems,
   sectionCounts,
@@ -44,9 +45,9 @@ export function Rail({ stage, layout, homeDriveId, brand, footer }: RailProps) {
   useEffect(() => attachRailTooltips(), []);
 
   return renderRail({
-    items: railItems(driveId),
-    tools: secondaryItems(driveId),
-    more: moreItems(driveId),
+    items: railItems(driveId).map((item) => ({ ...item, href: railHref(item.href, stage, item.id) })),
+    tools: secondaryItems(driveId).map((item) => ({ ...item, href: railHref(item.href, stage, item.id) })),
+    more: moreItems(driveId).map((item) => ({ ...item, href: railHref(item.href, stage, item.id) })),
     settings: settingsItem(driveId),
     activeId: activeRailItem(stage),
     activeAt: activeRailPlace(stage),

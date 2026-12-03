@@ -1,4 +1,5 @@
 import type { IconName } from '../../components/icon/icon-names';
+import { hasScope, scopeDriveOf, withAllDrives } from '../drives/section-scope';
 import type { DriveTool, Section, Stage } from '../stage/stage';
 
 /** The spine's destinations; the account is reached from the avatar. */
@@ -34,8 +35,7 @@ const driveHref = (driveId: string | null, section: string): string | null => {
  * Messages and Tasks, each in the current drive. DMs live under Messages.
  */
 export const railItems = (driveId: string | null): readonly RailItem[] => [
-  // The drive's front page is Imago's chat, so the spine marks it as home.
-  { id: 'chat', icon: 'home', label: 'Home', href: driveHref(driveId, '') },
+  { id: 'chat', icon: 'home', label: 'Chat', href: driveHref(driveId, '') },
   { id: 'files', icon: 'files', label: 'Pages', href: driveHref(driveId, 'files') },
   { id: 'messages', icon: 'messages', label: 'Messages', href: driveHref(driveId, 'messages') },
   { id: 'tasks', icon: 'tasks', label: 'Tasks', href: driveHref(driveId, 'tasks') },
@@ -82,7 +82,15 @@ export const moreItems = (driveId: string | null): readonly SecondaryItem[] => [
  * (DMs, the account) the viewer's Home drive, or none before it exists.
  */
 export const railDrive = (stage: Stage, homeDriveId: string | null): string | null =>
-  stage.driveId ?? homeDriveId;
+  scopeDriveOf(stage) ?? homeDriveId ?? stage.driveId;
+
+/** Tabs for All drives can hold objects from every owning drive. */
+export const tabDriveKey = (stage: Stage): string => scopeDriveOf(stage) ?? 'all';
+
+export const railHref = (href: string | null, stage: Stage, section: Section): string | null =>
+  href !== null && hasScope(section)
+    ? withAllDrives(href, scopeDriveOf(stage) === null)
+    : href;
 
 /** The drive's front page (the spine's Home), where a New tab opens; null with no drive. */
 export const driveHomeHref = (driveId: string | null): string | null => driveHref(driveId, '');

@@ -21,7 +21,6 @@
  * would only risk two owners disagreeing about when to end it.
  */
 import { useCallback, useEffect, useMemo } from 'react';
-import { usePathname } from '@/retained-adapters/navigation';
 import type { UIMessage, FileUIPart } from 'ai';
 import { toast } from 'sonner';
 import { createId } from '@paralleldrive/cuid2';
@@ -57,8 +56,7 @@ import { useAgentChannelMultiplayer } from '@/retained/hooks/useAgentChannelMult
 import { useActiveStream, useConversationActiveStream } from '@/retained/hooks/useActiveStream';
 import { useStopStream } from '@/retained/hooks/useStopStream';
 import { useAuth } from '@/retained/hooks/useAuth';
-import { useHomeDriveId } from '@/ui/frame/drives/home-drive-context';
-import { useSectionScopes } from '@/ui/frame/drives/use-section-scope';
+import { useRouteAddress } from '@/ui/frame/drives/use-section-scope';
 import { useAssistantSettingsStore } from '@/retained/stores/useAssistantSettingsStore';
 import type { PendingStream } from '@/retained/stores/usePendingStreamsStore';
 
@@ -114,10 +112,8 @@ export function useAgentSessionChat({
   agent,
   conversationId,
 }: UseAgentSessionChatOptions): UseAgentSessionChatReturn {
-  const pathname = usePathname();
+  const stageHref = useRouteAddress();
   const { user } = useAuth();
-  const homeDriveId = useHomeDriveId();
-  const sectionScopes = useSectionScopes();
 
   useEffect(() => {
     void loadAgentConversationMessages(agent.id, conversationId);
@@ -202,7 +198,7 @@ export function useAgentSessionChat({
         model: agent.aiModel,
         systemPrompt: agent.systemPrompt,
         enabledTools: agent.enabledTools,
-        contextRef: buildContextRef(pathname, homeDriveId, sectionScopes),
+        contextRef: buildContextRef(stageHref),
       }),
     [
       agent.id,
@@ -215,9 +211,7 @@ export function useAgentSessionChat({
       webSearchEnabled,
       imageGenEnabled,
       showPageTree,
-      pathname,
-      homeDriveId,
-      sectionScopes,
+      stageHref,
     ],
   );
 

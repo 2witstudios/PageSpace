@@ -36,6 +36,12 @@ export const hydrated = async (page: Page): Promise<void> => {
 export const imagoPath = (driveId: string, section = ''): string =>
   section === '' ? `/imago/${driveId}` : `/imago/${driveId}/${section}`;
 
+/** An Imago address that keeps the cross-drive sidebar open. */
+export const imagoAllDrivesPath = (driveId: string, section = ''): string =>
+  `${imagoPath(driveId, section)}?scope=all`;
+
+export const addressIs = (address: string) => (url: URL) => `${url.pathname}${url.search}` === address;
+
 export const pathnameIs = (path: string) => (url: URL) => url.pathname === path;
 
 /**

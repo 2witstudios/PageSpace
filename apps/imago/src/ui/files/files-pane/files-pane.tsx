@@ -15,13 +15,14 @@ import { useFavorites } from '../favorites/favorites';
 import { ageLabel, drivePageHref, useRecents } from '../recents/recents';
 import { PaneGroup, PaneRow } from './pane-groups';
 import { DriveList } from '../../frame/drives/drive-list';
-import { ScopeSwitch } from '../../frame/drives/scope-switch';
+import { withAllDrives } from '../../frame/drives/section-scope';
 import { useDriveNames } from '../../frame/drives/use-drive-names';
-import { useAllDrives } from '../../frame/drives/use-section-scope';
 import { renderNewPageButton } from './files-pane.render';
 
 export type FilesPaneProps = {
-  readonly driveId: string;
+  readonly driveId: string | null;
+  readonly createDriveId: string | null;
+  readonly scope: ReactNode;
   readonly selectedPageId: string | null;
   readonly variant: PaneVariant;
   readonly title: string;
@@ -42,25 +43,24 @@ const filterClass = 'mx-px mb-2 flex h-filter flex-none items-center gap-2 round
  * and Pages gives way to the drives to pick from. On a phone (its own screen, or the drawer's
  * list) the rows are 44px.
  */
-export function FilesPane({ driveId, selectedPageId, variant, title, leading, trailing }: FilesPaneProps) {
+export function FilesPane({ driveId, createDriveId, scope, selectedPageId, variant, title, leading, trailing }: FilesPaneProps) {
   const phone = usePhone();
   const drives = useDriveStore((state) => state.drives);
   const fetchDrives = useDriveStore((state) => state.fetchDrives);
   useEffect(() => {
     void fetchDrives();
   }, [fetchDrives]);
-  const allDrives = useAllDrives('files', driveId);
+  const allDrives = driveId === null;
   const controlsKey = `files:${allDrives ? 'all' : driveId}`;
   const [filter, setFilter] = useSidebarControl(`${controlsKey}:filter`, '');
   const driveNames = useDriveNames(allDrives);
-  const favorites = useFavorites(allDrives ? null : driveId);
-  const recents = useRecents(driveId, 3, allDrives);
+  const favorites = useFavorites(driveId);
+  const recents = useRecents(driveId, 3);
   const driveName = (id: string): string | undefined => driveNames?.get(id);
   const imagoPageId = useImagoPageId();
   const now = new Date();
-  const canCreate = drives.find((drive) => drive.id === driveId)?.canCreatePages === true;
+  const canCreate = drives.find((drive) => drive.id === createDriveId)?.canCreatePages === true;
   const actions = renderNewPageButton({ create: (anchor) => useUIStore.getState().openQuickCreate(null, anchor), disabled: !canCreate });
-  const scope = <ScopeSwitch section="files" driveId={driveId} />;
   const body = (
     <>
       <label className={filterClass}>
@@ -76,7 +76,7 @@ export function FilesPane({ driveId, selectedPageId, variant, title, leading, tr
       {favorites.length === 0 ? null : (
         <PaneGroup label="Favorites" stateKey={`${controlsKey}:Favorites`}>
           {favorites.map((page) => (
-            <PaneRow key={page.id} href={drivePageHref(page.driveId, page.id)} title={page.title} type={page.type} current={page.id === selectedPageId} imago={page.id === imagoPageId} meta={driveName(page.driveId)} roomy={phone} />
+            <PaneRow key={page.id} href={withAllDrives(drivePageHref(page.driveId, page.id), allDrives)} title={page.title} type={page.type} current={page.id === selectedPageId} imago={page.id === imagoPageId} meta={driveName(page.driveId)} roomy={phone} />
           ))}
         </PaneGroup>
       )}
@@ -85,10 +85,10 @@ export function FilesPane({ driveId, selectedPageId, variant, title, leading, tr
           {recents.map((page) => (
             <PaneRow
               key={page.id}
-              href={drivePageHref(page.driveId, page.id)}
+              href={withAllDrives(drivePageHref(page.driveId, page.id), allDrives)}
               title={page.title}
               type={page.type}
-              current={false}
+              current={page.id === selectedPageId}
               imago={page.id === imagoPageId}
               meta={[driveName(page.driveId), ageLabel(page.viewedAt, now)].filter(Boolean).join(' · ')}
               roomy={phone}
@@ -96,9 +96,9 @@ export function FilesPane({ driveId, selectedPageId, variant, title, leading, tr
           ))}
         </PaneGroup>
       )}
-      {allDrives ? (
+      {driveId === null ? (
         <PaneGroup label="Drives" stateKey={`${controlsKey}:Drives`}>
-          <DriveList section="files" currentId={driveId} filter={filter} />
+          <DriveList section="files" filter={filter} />
         </PaneGroup>
       ) : (
         <PaneGroup label="Pages" stateKey={`${controlsKey}:Pages`}>

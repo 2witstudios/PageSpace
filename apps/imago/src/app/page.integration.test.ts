@@ -90,7 +90,7 @@ describe('/imago', () => {
       given: 'a signed-in viewer who owns a standard drive and a Home drive',
       should: 'send them to the Home drive’s chat',
       actual: await destination(await signIn()),
-      expected: `/${homeId}`,
+      expected: `/${homeId}?scope=all`,
     });
   });
 

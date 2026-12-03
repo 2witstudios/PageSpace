@@ -143,17 +143,17 @@ describe('the phone drawer’s own panes, away from their sections', () => {
     }
   });
 
-  test('on a driveless page address the Pages list is the Home drive’s tree, and a tap closes the drawer', () => {
+  test('on a driveless page the drawer stays in All drives, and picking Home narrows it', () => {
     render('/p/page-1');
     openDrawer();
-    const tree = drawer()?.querySelector<HTMLElement>('[data-tree]');
-    const listed = tree?.getAttribute('data-tree');
-    press(tree);
+    const home = drawer()?.querySelector<HTMLElement>('a[href="/home-1/files"]');
+    const listed = home?.getAttribute('href');
+    press(home);
     assert({
       given: 'the drawer opened on /p/page-1, then the tree’s row tapped',
-      should: 'list the Home drive’s pages under Pages, and close on the tap',
+      should: 'offer Home as a drive row and close on the tap',
       actual: [listed, getUiState().resources.phoneDrawerOpen],
-      expected: ['home-1', false],
+      expected: ['/home-1/files', false],
     });
   });
 

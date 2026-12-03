@@ -19,7 +19,7 @@ describe('drawerRows()', () => {
       should: 'list Home, Pages, Messages, Tasks, Calendar and Console in order, each landing in the drive',
       actual: drawerRows('d1', 'files', {}).map((row) => [row.id, row.label, row.icon, row.href, row.selected]),
       expected: [
-        ['chat', 'Home', 'home', '/d1', false],
+        ['chat', 'Chat', 'home', '/d1', false],
         ['files', 'Pages', 'files', '/d1/files', true],
         ['messages', 'Messages', 'messages', '/d1/messages', false],
         ['tasks', 'Tasks', 'tasks', '/d1/tasks', false],
@@ -36,7 +36,7 @@ describe('drawerRows()', () => {
       should: 'count each section and name it with its count, none on a zero',
       actual: rows.map((row) => [row.count, row.name]),
       expected: [
-        [0, 'Home'],
+        [0, 'Chat'],
         [1, 'Pages, 1 unread'],
         [5, 'Messages, 5 unread'],
         [0, 'Tasks'],
@@ -110,12 +110,12 @@ describe('drawerStageFor()', () => {
     assert({ given: 'Files selected on a Files page', should: 'keep the route stage', actual: drawerStageFor(page, 'files', 'd1'), expected: page });
   });
 
-  test('a driveless address lists the drawer\u2019s drive', () => {
+  test('a driveless address keeps All drives', () => {
     assert({
       given: 'Files selected on /p/p1 (a page with no drive in its address) in the Home drive\u2019s drawer',
-      should: 'list the Home drive\u2019s tree, the page still marked',
+      should: 'keep the aggregate scope and mark the open page',
       actual: drawerStageFor(stageFor('/p/p1'), 'files', 'home'),
-      expected: { ...stageFor('/p/p1'), driveId: 'home' },
+      expected: stageFor('/p/p1'),
     });
   });
 

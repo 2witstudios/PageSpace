@@ -9,7 +9,7 @@ import { users } from '@pagespace/db/schema/auth';
 import { sessions } from '@pagespace/db/schema/sessions';
 import { conversations } from '@pagespace/db/schema/conversations';
 import { and } from '@pagespace/db/operators';
-import { imagoUser, freshBrowser, signIn, hydrated, deleteUsers, imagoPath, type ImagoUser } from '../fixtures/imago.fixture';
+import { imagoUser, freshBrowser, signIn, hydrated, deleteUsers, imagoAllDrivesPath, imagoPath, type ImagoUser } from '../fixtures/imago.fixture';
 
 let user: ImagoUser;
 const extraUsers: string[] = [];
@@ -117,7 +117,7 @@ test('settings and typed object views stay in Imago', async ({ browser, baseURL 
   for (const title of ['Drives', 'Storage', 'Connections', 'AI Providers', 'Personalization']) {
     await expect(page.getByRole('link').filter({ hasText: title }).first()).toBeVisible();
   }
-  // The cross-drive Tasks, Calendar, Activity, Agents and Messages are Home's sections now (ADR 0007 D4).
+  // Cross-drive Tasks, Calendar, Activity, Console and Messages live on the rail (ADR 0007 D4).
   for (const section of ['tasks', 'calendar', 'activity', 'agents', 'messages']) {
     await expect(page.locator(`a[href$="/account/${section}"]`)).toHaveCount(0);
   }
@@ -378,7 +378,7 @@ test('uploads a file through the retained palette and opens its specialized view
 });
 
 test('the Console multiplexes chats in its panes and drive configuration remains native', async ({ browser, baseURL }) => {
-  // A drive of its own: Home's Console lists every drive's sessions (checked at the end).
+  // Open the team's Console. All drives also lists the session later.
   const drive = await factories.createDrive(user.id, { name: 'Console proof drive' });
   const support = await factories.createPage(drive.id, { type: 'AI_CHAT', title: 'Support proof', aiProvider: DEFAULT_AI_PROVIDER, aiModel: DEFAULT_AI_MODEL });
   const page = await open(browser, baseURL!, imagoPath(drive.id, 'agents'));
@@ -421,8 +421,12 @@ test('the Console multiplexes chats in its panes and drive configuration remains
   await bar.getByRole('button', { name: 'Close session', exact: true }).click();
   await expect(bar).toHaveCount(0);
   await expect(sessions).toContainText('Native agent session');
-  // Home, the dashboard, lists the same session under its drive.
+  // Home is private. All drives lists the same session under the team's drive.
   await page.goto(imagoPath(user.homeDriveId, 'agents'));
+  await expect(page.getByRole('button', { name: 'Showing Home', exact: true })).toBeVisible();
+  await expect(sessions).toContainText('No sessions in this drive yet', { timeout: 15_000 });
+  await page.goto(imagoAllDrivesPath(user.homeDriveId, 'agents'));
+  await expect(page.getByRole('button', { name: 'Showing all drives', exact: true })).toBeVisible();
   await expect(sessions).toContainText('Console proof drive');
   await expect(sessions).toContainText('Native agent session');
   await page.goto(imagoPath(user.homeDriveId, 'settings/integrations'));
