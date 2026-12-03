@@ -11,7 +11,7 @@ import {
   formatConfigSurfaceNotes,
   toolSurfaceEcho,
 } from '@/lib/ai/core/agent-tool-surface';
-import { DEFAULT_PROVIDER, DEFAULT_MODEL, ONPREM_ALLOWED_PROVIDERS, isValidModel } from '@/lib/ai/core/ai-providers-config';
+import { DEFAULT_PROVIDER, DEFAULT_MODEL, validateAgentModelSelection } from '@/lib/ai/core/ai-providers-config';
 import { agentModelSaveRefusal } from '@/lib/ai/core/org-model-policy';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
@@ -159,19 +159,13 @@ export async function POST(request: Request) {
       agentModel = DEFAULT_MODEL;
     }
 
-    // Reject an explicit, off-catalog cloud pair at this write boundary (like the
-    // settings PATCH) so a broken selection is surfaced now, not as a 400 on first
-    // use. Local/on-prem providers serve runtime-discovered models, so only their
-    // provider name is gated, not the model id.
-    if (!ONPREM_ALLOWED_PROVIDERS.has(agentProvider) && !isValidModel(agentProvider, agentModel)) {
-      return NextResponse.json(
-        { error: `Invalid AI model selection: ${agentProvider} / ${agentModel}` },
-        { status: 400 }
-      );
-    }
-
-    // POL-8: a model the caller chose must be one the drive's org allows (the product default is judged when it runs).
+    // An explicit choice must be a supported pair and allowed in the target drive.
     if (aiProvider && aiModel) {
+      if (typeof aiProvider !== 'string' || typeof aiModel !== 'string') {
+        return NextResponse.json({ error: 'Choose a valid chat model.' }, { status: 400 });
+      }
+      const invalid = validateAgentModelSelection(agentProvider, agentModel);
+      if (invalid) return NextResponse.json({ error: invalid }, { status: 400 });
       const decision = await agentModelSaveRefusal(drive.id, { provider: agentProvider, modelId: agentModel });
       if (!decision.ok) {
         return NextResponse.json({ error: decision.message, code: decision.code, policy: decision.policy }, { status: decision.status });

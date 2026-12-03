@@ -51,7 +51,7 @@ const ACCOUNT: Readonly<Record<string, string>> = {
   notifications: 'Notifications',
   hotkeys: 'Hotkeys',
   privacy: 'Privacy',
-  ai: 'AI providers',
+  ai: 'Model defaults',
   agents: 'Agents',
   'agent-accounts': 'Agent accounts',
   commands: 'Commands',

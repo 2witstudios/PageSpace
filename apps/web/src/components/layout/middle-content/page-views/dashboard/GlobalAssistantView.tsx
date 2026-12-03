@@ -81,7 +81,6 @@ import { useAgentChannelMultiplayer } from '@/hooks/useAgentChannelMultiplayer';
 import { canResumeRecovery } from '@/lib/ai/streams/canResumeRecovery';
 import { globalChannelId } from '@pagespace/lib/ai/global-channel-id';
 import {
-  ProviderSetupCard,
 } from '@/components/ai/shared/chat';
 import {
   ChatLayout,
@@ -216,7 +215,7 @@ const GlobalAssistantView: React.FC = () => {
     [selectAgent, requestVoiceRebind],
   );
 
-  const { isLoading: isLoadingProviders, isAnyProviderConfigured, needsSetup } =
+  const { isLoading: isLoadingProviders, isAnyProviderConfigured, needsSetup, refresh: refreshModelSettings } =
     useProviderSettings();
 
   const {
@@ -953,16 +952,12 @@ const GlobalAssistantView: React.FC = () => {
     );
   }
 
-  // Show provider setup if needed
   if (needsSetup) {
     return (
-      <ProviderSetupCard
-        mode="inline"
-        onApiKeySubmit={(_provider) => {
-          // Reload settings after API key submission to detect newly configured provider
-          loadSettings();
-        }}
-      />
+      <div className="flex h-full flex-col items-center justify-center gap-3 p-4 text-center">
+        <p className="text-sm text-muted-foreground">No chat models are available.</p>
+        <Button size="sm" variant="outline" onClick={() => void refreshModelSettings()}>Retry</Button>
+      </div>
     );
   }
 

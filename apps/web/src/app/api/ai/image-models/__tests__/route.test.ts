@@ -16,6 +16,7 @@ describe('GET /api/ai/image-models', () => {
     vi.resetModules();
     vi.doMock('@pagespace/lib/deployment-mode', () => ({ isOnPrem: () => false }));
     vi.doMock('@/lib/ai/core/model-capabilities', () => ({
+      DEFAULT_IMAGE_MODEL: imageModels[1].id,
       fetchOpenRouterImageModels: async () => imageModels,
     }));
     const { GET } = await import('../route');
@@ -24,7 +25,7 @@ describe('GET /api/ai/image-models', () => {
       given: 'a cloud deployment with image models available',
       should: 'return the model list',
       actual: body.models,
-      expected: imageModels,
+      expected: imageModels.map((model) => ({ ...model, capabilities: { imageOutput: true } })),
     });
   });
 

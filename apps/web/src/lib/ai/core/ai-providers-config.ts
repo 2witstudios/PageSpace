@@ -608,8 +608,7 @@ export function getDefaultModelForTier(provider: string, tier: string | undefine
  */
 export function isValidModel(provider: string, model: string): boolean {
   const providerConfig = AI_PROVIDERS[provider as keyof typeof AI_PROVIDERS];
-  if (!providerConfig) return false;
-  return model in providerConfig.models;
+  return Object.hasOwn(AI_PROVIDERS, provider) && Object.hasOwn(providerConfig.models, model);
 }
 
 /**
@@ -703,7 +702,7 @@ export function validateAgentModelSelection(
     return `Set an AI provider alongside model "${model}".`;
   }
   const visible = getVisibleProviders();
-  if (provider && !(provider in visible)) {
+  if (provider && !Object.hasOwn(visible, provider)) {
     return `Unknown or unavailable AI provider "${provider}".`;
   }
   if (isDynamicModelProvider(provider ?? '')) return null; // ollama/lmstudio/azure: runtime-discovered

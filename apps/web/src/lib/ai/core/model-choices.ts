@@ -1,0 +1,93 @@
+import { isOnPrem } from '@pagespace/lib/deployment-mode';
+import {
+  AI_PROVIDERS,
+  ONPREM_ALLOWED_PROVIDERS,
+  getBackendProvider,
+  isDynamicModelProvider,
+  isValidModel,
+} from './ai-providers-config';
+import { isProviderAvailable } from './ai-utils';
+import { discoverOllamaModels } from './ollama-models';
+import { discoverLmstudioModels } from './lmstudio-models';
+import { offeredModels } from './org-model-policy';
+import { requiresProSubscription } from '@/lib/subscription/rate-limit-middleware';
+
+export function isModelProviderAvailable(provider: string) {
+  return isProviderAvailable(provider, { isOnPrem: isOnPrem(), onPremAllowed: ONPREM_ALLOWED_PROVIDERS });
+}
+
+/** Hosted selections use the curated catalog. A deployment without hosted chat can still offer its local models. */
+export function canChooseModelProvider(provider: string) {
+  return getBackendProvider(provider) === 'openrouter'
+    || (ONPREM_ALLOWED_PROVIDERS.has(provider) && !isModelProviderAvailable('openrouter'));
+}
+
+const LOCAL_MODEL_FAMILIES: Readonly<Record<string, string>> = {
+  ollama: 'local',
+  lmstudio: 'local-compatible',
+  azure_openai: 'configured',
+};
+
+export function modelProviderFromFamily(family: string) {
+  return Object.keys(LOCAL_MODEL_FAMILIES).find((provider) => LOCAL_MODEL_FAMILIES[provider] === family) ?? family;
+}
+
+/** A successful discovery establishes the set of installable choices. Azure deployment names have no discovery API. */
+async function discoverLocalModels(provider: string, userId: string): Promise<Record<string, string> | null> {
+  if (provider !== 'ollama' && provider !== 'lmstudio') return null;
+  const result = await (provider === 'ollama' ? discoverOllamaModels(userId) : discoverLmstudioModels(userId));
+  const discovery: { success: boolean; models?: Record<string, string> } = await result.json();
+  return discovery.success ? discovery.models ?? {} : null;
+}
+
+export async function isDiscoverableModel(provider: string, model: string, userId: string) {
+  const models = await discoverLocalModels(provider, userId);
+  return models === null || Object.hasOwn(models, model);
+}
+
+export function isValidModelChoice(provider: string, model: unknown): model is string {
+  return typeof model === 'string' && model.trim() === model && model.length > 0
+    && (isDynamicModelProvider(provider) || isValidModel(provider, model));
+}
+
+export function hasChatModels() {
+  return Object.keys(AI_PROVIDERS).some((provider) =>
+    canChooseModelProvider(provider) && isModelProviderAvailable(provider));
+}
+
+interface ModelScope {
+  userId: string;
+  isAdmin: boolean;
+  tier?: string;
+  driveId: string | null;
+  currentProvider: string;
+  currentModel: string;
+}
+
+export async function getChatModelChoices(scope: ModelScope) {
+  const { userId, isAdmin, tier, driveId, currentProvider, currentModel } = scope;
+  const policy = await offeredModels(driveId);
+  const providers = Object.entries(AI_PROVIDERS).filter(([provider]) =>
+    canChooseModelProvider(provider) && isModelProviderAvailable(provider)
+    && (!policy || Object.hasOwn(policy, provider)));
+
+  const choices = await Promise.all(providers.map(async ([provider, entry]) => {
+    const discoveredModels = await discoverLocalModels(provider, userId);
+    let models: Record<string, string> = discoveredModels ?? entry.models;
+    // Azure deployment names are configured externally and have no discovery endpoint.
+    if (provider === 'azure_openai' && currentProvider === provider && currentModel) {
+      models = { [currentModel]: 'Configured model' };
+    }
+
+    const allowed = policy?.[provider];
+    return Object.entries(models)
+      .filter(([id]) => !allowed || allowed.includes(id))
+      .map(([id, displayName]) => ({
+        id,
+        displayName,
+        provider: LOCAL_MODEL_FAMILIES[provider] ?? provider,
+        requiresPaidPlan: requiresProSubscription(provider, id, tier, isAdmin),
+      }));
+  }));
+  return choices.flat().sort((a, b) => a.displayName.localeCompare(b.displayName) || a.id.localeCompare(b.id));
+}

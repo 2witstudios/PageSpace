@@ -3,6 +3,7 @@ import { authenticateRequestWithOptions, isAuthError, checkMCPDriveScope, canPri
 
 const AUTH_OPTIONS = { allow: ['session', 'mcp'] as const, requireCSRF: true };
 import { broadcastPageEvent, createPageEventPayload } from '@/lib/websocket';
+import { validateAgentModelSelection } from '@/lib/ai/core/ai-providers-config';
 import { pageSpaceTools } from '@/lib/ai/core/ai-tools';
 import { filterToolsForMcpScope } from '@/lib/ai/core/tool-filtering';
 import { describeAgentToolSurface, formatConfigSurfaceNotes, toolSurfaceEcho } from '@/lib/ai/core/agent-tool-surface';
@@ -120,6 +121,16 @@ export async function PUT(
         { error: 'Insufficient permissions to update this agent' },
         { status: 403 }
       ));
+    }
+
+    if (aiProvider !== undefined || aiModel !== undefined) {
+      const provider = aiProvider === undefined ? agent.aiProvider : aiProvider;
+      const model = aiModel === undefined ? agent.aiModel : aiModel;
+      if ((provider != null && typeof provider !== 'string') || (model != null && typeof model !== 'string')) {
+        return NextResponse.json({ error: 'Choose a valid chat model.' }, { status: 400 });
+      }
+      const invalid = validateAgentModelSelection(provider, model);
+      if (invalid) return NextResponse.json({ error: invalid }, { status: 400 });
     }
 
     const parsedEnabledTools = parseEnabledToolsInput(enabledTools);

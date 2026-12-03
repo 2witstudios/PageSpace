@@ -74,7 +74,6 @@ const DESCRIPTIONS: Readonly<Record<string, string>> = {
   '/account/notifications': 'Email and pop-up preferences',
   '/account/hotkeys': 'Customize keyboard shortcuts',
   '/account/privacy': 'Review or withdraw cookie consent',
-  '/account/ai': 'What this deployment can use',
   '/account/agent-accounts': 'Manage credentials, approvals, and grants',
   '/account/commands': 'Register pages as slash commands',
   '/account/plan': 'Your plan and what it includes',

@@ -32,8 +32,6 @@ interface UseProviderSettingsResult {
   selectedModel: string;
   /** Set selected model */
   setSelectedModel: (model: string) => void;
-  /** Check if a specific provider is configured */
-  isProviderConfigured: (provider: string) => boolean;
   /** Reload provider settings */
   refresh: () => Promise<void>;
 }
@@ -77,20 +75,6 @@ export function useProviderSettings({
     loadProviderSettings();
   }, [loadProviderSettings]);
 
-  // Check whether the deployment can route AI calls through the given provider.
-  // Naming retained as `isProviderConfigured` for backwards compatibility with
-  // the existing prop contract in PageAgentSettingsTab and Sidebar.
-  const isProviderConfigured = useCallback(
-    (provider: string): boolean => {
-      if (!providerSettings) return false;
-      // The availability map is keyed by the user-facing provider name (every cloud
-      // vendor resolves to the shared OpenRouter key server-side).
-      const status = providerSettings.providers[provider as keyof typeof providerSettings.providers];
-      return status?.isAvailable ?? false;
-    },
-    [providerSettings]
-  );
-
   // Derived state
   const isAnyProviderConfigured = providerSettings?.isAnyProviderConfigured || false;
   const needsSetup = !isAnyProviderConfigured;
@@ -104,7 +88,6 @@ export function useProviderSettings({
     setSelectedProvider,
     selectedModel,
     setSelectedModel,
-    isProviderConfigured,
     refresh: loadProviderSettings,
   };
 }

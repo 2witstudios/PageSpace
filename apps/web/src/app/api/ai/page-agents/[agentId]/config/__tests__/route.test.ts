@@ -373,7 +373,7 @@ describe('PUT /api/ai/page-agents/[agentId]/config', () => {
         systemPrompt: 'New prompt',
         enabledTools: ['read_page', 'list_pages'],
         aiProvider: 'google',
-        aiModel: 'gemini-pro',
+        aiModel: 'google/gemini-3.5-flash',
       });
       const context = createContext(mockAgentId);
 
@@ -387,7 +387,7 @@ describe('PUT /api/ai/page-agents/[agentId]/config', () => {
             systemPrompt: 'New prompt',
             enabledTools: ['read_page', 'list_pages'],
             aiProvider: 'google',
-            aiModel: 'gemini-pro',
+            aiModel: 'google/gemini-3.5-flash',
           }),
           updatedFields: expect.arrayContaining(['systemPrompt', 'enabledTools', 'aiProvider', 'aiModel']),
         })
@@ -552,6 +552,7 @@ describe('PUT /api/ai/page-agents/[agentId]/config', () => {
         systemPrompt: 'New prompt',
         enabledTools: ['read_page'],
         aiProvider: 'google',
+        aiModel: 'google/gemini-3.5-flash',
       });
       const context = createContext(mockAgentId);
 
@@ -561,9 +562,9 @@ describe('PUT /api/ai/page-agents/[agentId]/config', () => {
       expect(response.status).toBe(200);
       // Assert explicit fields rather than just count for resilience to future additions
       expect(body.updatedFields).toEqual(
-        expect.arrayContaining(['systemPrompt', 'enabledTools', 'aiProvider'])
+        expect.arrayContaining(['systemPrompt', 'enabledTools', 'aiProvider', 'aiModel'])
       );
-      expect(body.updatedFields.length).toBe(3);
+      expect(body.updatedFields.length).toBe(4);
     });
   });
 

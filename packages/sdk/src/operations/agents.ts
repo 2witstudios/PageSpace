@@ -325,6 +325,7 @@ const catalogModelSchema = z.object({
   provider: z.string(),
   free: z.boolean(),
   contextWindow: z.number().optional(),
+  capabilities: z.object({ imageInput: z.boolean(), pdfInput: z.boolean() }).optional(),
 });
 
 const catalogProviderSchema = z.object({
@@ -336,8 +337,8 @@ const catalogProviderSchema = z.object({
 
 const listModelsOutputSchema = z.object({
   providers: z.array(catalogProviderSchema),
-  defaultProvider: z.string(),
-  defaultModel: z.string(),
+  defaultProvider: z.string().nullable(),
+  defaultModel: z.string().nullable(),
 });
 
 export const listModels = defineOperation({
@@ -347,8 +348,9 @@ export const listModels = defineOperation({
   inputSchema: z.strictObject({}),
   outputSchema: listModelsOutputSchema,
   description:
-    'List the AI model catalog grouped by provider (D3: the route is public, takes no query params, and returns no top-level `models` array — the old tool\'s provider/freeOnly filtering was dead code). Filter the fetched catalog client-side with `filterModelCatalog`.',
+    'List the approved hosted AI models by model family. Use filterModelCatalog to filter the catalog client-side.',
 });
+
 
 export type CatalogModel = z.infer<typeof catalogModelSchema>;
 export type CatalogProvider = z.infer<typeof catalogProviderSchema>;

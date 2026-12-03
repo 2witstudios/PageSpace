@@ -81,13 +81,10 @@ vi.mock('@/lib/ai/core/ai-tools', () => ({
     spawn_session: {},
   },
 }));
-vi.mock('@/lib/ai/core/ai-providers-config', () => ({
+vi.mock('@/lib/ai/core/ai-providers-config', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/lib/ai/core/ai-providers-config')>(),
   DEFAULT_PROVIDER: 'openai',
   DEFAULT_MODEL: 'openai/gpt-5.4-nano',
-  ONPREM_ALLOWED_PROVIDERS: new Set(['ollama', 'lmstudio', 'azure_openai']),
-  // Cloud models are vendor-prefixed; treat any 'vendor/model' id as valid here.
-  isValidModel: (_provider: string, model: string) =>
-    typeof model === 'string' && model.includes('/'),
 }));
 
 // Mock DB — wraps both the pages insert and membership insert in a transaction.
@@ -198,13 +195,13 @@ describe('POST /api/ai/page-agents/create', () => {
         driveId: mockDriveId,
         title: 'Test Agent',
         systemPrompt: 'You are helpful.',
-        aiProvider: 'openrouter',
+        aiProvider: 'openai',
         aiModel: 'openai/gpt-5.4-nano',
       }));
 
       expect(response.status).toBe(403);
       expect(await response.json()).toMatchObject({ code: 'org_policy', policy: 'modelAllowlist' });
-      expect(agentModelSaveRefusal).toHaveBeenCalledWith(mockDriveId, { provider: 'openrouter', modelId: 'openai/gpt-5.4-nano' });
+      expect(agentModelSaveRefusal).toHaveBeenCalledWith(mockDriveId, { provider: 'openai', modelId: 'openai/gpt-5.4-nano' });
       expect(mockTransaction).not.toHaveBeenCalled();
     });
 
@@ -527,7 +524,7 @@ describe('POST /api/ai/page-agents/create', () => {
         systemPrompt: 'You are helpful.',
         enabledTools: ['read_page', 'list_pages'],
         aiProvider: 'anthropic',
-        aiModel: 'anthropic/claude-haiku-4.5',
+        aiModel: 'anthropic/claude-haiku-5.5',
         welcomeMessage: 'Hello!',
       });
 
@@ -543,7 +540,7 @@ describe('POST /api/ai/page-agents/create', () => {
           systemPrompt: 'You are helpful.',
           enabledTools: ['read_page', 'list_pages'],
           aiProvider: 'anthropic',
-          aiModel: 'anthropic/claude-haiku-4.5',
+          aiModel: 'anthropic/claude-haiku-5.5',
           content: 'Hello!',
           driveId: mockDriveId,
           parentId: null,
@@ -582,7 +579,7 @@ describe('POST /api/ai/page-agents/create', () => {
         systemPrompt: 'You are helpful.',
         enabledTools: ['read_page', 'list_pages'],
         aiProvider: 'anthropic',
-        aiModel: 'anthropic/claude-haiku-4.5',
+        aiModel: 'anthropic/claude-haiku-5.5',
       });
 
       const response = await POST(request);
@@ -591,7 +588,7 @@ describe('POST /api/ai/page-agents/create', () => {
       expect(body.agentConfig).toMatchObject({
         enabledTools: ['read_page', 'list_pages'],
         aiProvider: 'anthropic',
-        aiModel: 'anthropic/claude-haiku-4.5',
+        aiModel: 'anthropic/claude-haiku-5.5',
       });
     });
   });

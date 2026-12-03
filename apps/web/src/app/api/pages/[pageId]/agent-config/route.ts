@@ -6,6 +6,7 @@ import { pages, drives } from '@pagespace/db/schema/core';
 import { resolveEnvInDrive } from '@/lib/drive-envs/drive-envs-runtime';
 import { pageSpaceTools } from '@/lib/ai/core/ai-tools';
 import { filterToolsForMcpScope } from '@/lib/ai/core/tool-filtering';
+import { canChooseModelProvider, isDiscoverableModel, modelProviderFromFamily } from '@/lib/ai/core/model-choices';
 import { validateAgentModelSelection } from '@/lib/ai/core/ai-providers-config';
 import { loggers } from '@pagespace/lib/logging/logger-config'
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
@@ -182,15 +183,16 @@ export async function PATCH(
       }
     }
 
-    // Validate the model selection against the real catalog (anti-hallucination).
-    // Fall back to the stored provider/model so a bad aiModel is caught even when
-    // only one of the two fields is sent.
-    if (aiProvider !== undefined || aiModel !== undefined) {
-      const nextProvider = aiProvider !== undefined ? String(aiProvider).trim() : page.aiProvider;
-      const nextModel = aiModel !== undefined ? String(aiModel).trim() : page.aiModel;
+    const requestedProvider = aiProvider === undefined ? undefined : modelProviderFromFamily(aiProvider.trim());
+    if (requestedProvider !== undefined || aiModel !== undefined) {
+      const nextProvider = requestedProvider ?? page.aiProvider;
+      const nextModel = aiModel === undefined ? page.aiModel : aiModel.trim();
       const reason = validateAgentModelSelection(nextProvider, nextModel);
-      if (reason) {
-        return NextResponse.json({ error: reason }, { status: 400 });
+      if (reason) return NextResponse.json({ error: reason }, { status: 400 });
+      if (nextProvider && nextModel && (
+        !canChooseModelProvider(nextProvider) || !(await isDiscoverableModel(nextProvider, nextModel, userId))
+      )) {
+        return NextResponse.json({ error: 'Choose an available chat model.' }, { status: 400 });
       }
     }
 
@@ -206,8 +208,8 @@ export async function PATCH(
       updateData.enabledTools = Array.isArray(enabledTools) ? enabledTools : null;
     }
 
-    if (aiProvider !== undefined) {
-      updateData.aiProvider = aiProvider.trim() || null;
+    if (requestedProvider !== undefined) {
+      updateData.aiProvider = requestedProvider || null;
     }
 
     if (aiModel !== undefined) {

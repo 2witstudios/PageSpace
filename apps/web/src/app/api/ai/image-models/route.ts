@@ -1,4 +1,5 @@
-import { fetchOpenRouterImageModels } from '@/lib/ai/core/model-capabilities';
+import { DEFAULT_IMAGE_MODEL, fetchOpenRouterImageModels } from '@/lib/ai/core/model-capabilities';
+import { getUserFacingModelName } from '@/lib/ai/core/ai-providers-config';
 import { isOnPrem } from '@pagespace/lib/deployment-mode';
 
 /**
@@ -12,10 +13,17 @@ import { isOnPrem } from '@pagespace/lib/deployment-mode';
 export const dynamic = 'force-dynamic';
 
 export async function GET(): Promise<Response> {
-  const models = isOnPrem() ? [] : await fetchOpenRouterImageModels();
+  const onPrem = isOnPrem();
+  const models = onPrem ? [] : await fetchOpenRouterImageModels();
 
   return Response.json(
-    { models },
+    {
+      models: models.map((model) => ({ ...model, capabilities: { imageOutput: true } })),
+      defaultModelName: onPrem
+        ? null
+        : models.find((model) => model.id === DEFAULT_IMAGE_MODEL)?.displayName
+          ?? getUserFacingModelName('google', DEFAULT_IMAGE_MODEL),
+    },
     {
       status: 200,
       headers: {

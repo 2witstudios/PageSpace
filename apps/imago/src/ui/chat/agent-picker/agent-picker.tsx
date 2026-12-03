@@ -24,7 +24,7 @@ export type AgentPickerProps = {
   readonly imago: boolean;
   readonly agents: AgentMenu;
   readonly selectAgent: (value: string) => void;
-  /** Imago's Model section (provider and model); shown only while Imago is picked. */
+  /** Imago's model picker; shown only while Imago is picked. */
   readonly model: ReactNode;
   /** The drive's agents screen and the new-page flow, for the footer; null without a drive. */
   readonly allAgentsHref: string | null;
