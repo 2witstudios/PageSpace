@@ -93,13 +93,14 @@ const ready = async (page: Page): Promise<void> => {
   await expect(composer(page)).toBeEditable({ timeout: TURN_MS });
 };
 
-/** Types a prompt and sends it with Enter, as a person does. */
-const ask = async (page: Page, prompt: string): Promise<void> => {
+const ask = async (page: Page, prompt: string, sendWith: 'enter' | 'button' = 'enter'): Promise<void> => {
   await composer(page).fill(prompt);
+  await expect(composer(page)).toHaveValue(prompt);
   await expect(sendButton(page)).toBeEnabled();
-  const admitted = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/ai/chat');
-  await composer(page).press('Enter');
-  const response = await admitted;
+  const [response] = await Promise.all([
+    page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/ai/chat', { timeout: TURN_MS }),
+    sendWith === 'enter' ? composer(page).press('Enter') : sendButton(page).click(),
+  ]);
   expect(response.ok(), `Chat admission returned ${response.status()}`).toBe(true);
   await expect(composer(page)).toHaveValue('');
 };
@@ -360,7 +361,7 @@ test('a live reply and draft stay in the same chat through Files, Tasks, Message
     passage,
     ...Array.from({ length: 26 }, (_, index) =>
       `Paragraph ${index + 1}. This longer section wraps differently on phones, tablets and desktop. `.repeat(2)),
-  ].join('\n\n'));
+  ].join('\n\n'), 'button');
   await expect(said(page, 'assistant')).toContainText('chunk-0');
 
   const fileName = 'draft-diagram.png';
@@ -435,6 +436,7 @@ test('a live reply and draft stay in the same chat through Files, Tasks, Message
   await list.getByText('Transition channel', { exact: true }).click();
   await page.waitForURL(addressIs(imagoPath(homeDriveId, `messages/${channel.id}`)));
   await stillLive();
+  await readSamePassage();
   await object.getByRole('link', { name: 'Close page' }).click();
   await expect(shell).toHaveAttribute('data-imago', 'ground');
   await stillLive();
@@ -447,6 +449,7 @@ test('a live reply and draft stay in the same chat through Files, Tasks, Message
   await object.getByRole('link', { name: 'Close page' }).click();
   await page.waitForURL(addressIs('/imago/dm'));
   await stillLive();
+  await readSamePassage();
 
   await navigate('Pages', imagoAllDrivesPath(homeDriveId, 'files'));
   await list.getByRole('button', { name: 'Showing all drives' }).click();
@@ -474,6 +477,7 @@ test('a live reply and draft stay in the same chat through Files, Tasks, Message
   await expect(list).toHaveAttribute('inert', '');
   await object.getByRole('button', { name: 'Ask' }).click();
   await stillLive();
+  await readSamePassage();
 
   await page.setViewportSize({ width: 390, height: 820 });
   await expect(shell).toHaveAttribute('data-tier', 'phone');
