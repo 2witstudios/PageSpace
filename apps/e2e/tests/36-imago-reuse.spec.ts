@@ -144,7 +144,7 @@ test('IMG-SET built-in Imago settings use the Home page, user credentials and en
   await expect(nav.getByRole('button', { name: /preferences/i })).toBeVisible();
   await expect(nav.getByRole('button', { name: /^access/i })).toHaveCount(0);
   await expect(object.getByText('Chat model', { exact: true })).toBeVisible();
-  await expect(object.getByText('Image generation', { exact: true })).toBeVisible();
+  await expect(object.getByText('Image model', { exact: true })).toBeVisible();
   await expect(object.getByText('Provider availability', { exact: true })).toHaveCount(0);
 
   await page.emulateMedia({ reducedMotion: 'reduce' });
