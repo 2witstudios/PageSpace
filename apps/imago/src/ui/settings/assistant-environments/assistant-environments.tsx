@@ -72,7 +72,7 @@ function EnvironmentNameForm({ label, initialName = '', busy, save }: {
     <form onSubmit={submit} className="space-y-2">
       <label htmlFor={id} className="text-sm font-medium">{label}</label>
       <div className="flex flex-wrap gap-2">
-        <Input id={id} className="min-w-[9rem] flex-1" value={name} maxLength={80} required onChange={(event) => setName(event.target.value)} />
+        <Input id={id} className="min-w-0 flex-1" value={name} maxLength={80} required onChange={(event) => setName(event.target.value)} />
         <Button type="submit" size="sm" variant="outline" disabled={busy || !name.trim() || name === initialName}>
           {initialName ? 'Rename' : 'Create environment'}
         </Button>
