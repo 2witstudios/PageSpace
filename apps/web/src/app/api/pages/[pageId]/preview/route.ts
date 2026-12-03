@@ -1,3 +1,4 @@
+import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { db } from '@pagespace/db/db';
 import { and, asc, eq, sql } from '@pagespace/db/operators';
 import { PageType } from '@pagespace/lib/client-safe';
@@ -39,6 +40,10 @@ export async function GET(request: Request, { params }: { params: Promise<{ page
     ({ ...task, dueDate: task.dueDate?.toISOString() ?? null });
   const children = rows.filter((_, index) => access[index]).slice(0, 4).map(serializeTask);
 
+  auditRequest(request, {
+    eventType: 'data.read', userId: auth.userId, resourceType: 'page', resourceId: pageId,
+    details: { operation: 'preview' },
+  });
   return Response.json(makePagePreview(page, ownTask ? serializeTask(ownTask) : null, children), {
     headers: { 'Cache-Control': 'private, no-store' },
   });

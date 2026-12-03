@@ -452,7 +452,7 @@ export const openStreamSession = (descriptor: StreamSessionDescriptor): void => 
       // authoritative copy that was just deleted (review finding).
       if (sessions.get(descriptor.messageId) !== session) return;
 
-      if (result.resumeFromSeq !== undefined) {
+      if (result.incomplete || result.resumeFromSeq !== undefined) {
         // RESEED FROM THIS SEQ — never a completion. See `fallBackToDatabase`. Deliberately
         // NOT re-joining from `resumeFromSeq` directly: the frames before it are gone, and a
         // fold starting mid-stream renders a reply missing its beginning — the
@@ -503,7 +503,7 @@ export const openStreamSession = (descriptor: StreamSessionDescriptor): void => 
       console.error('[streamSessionRegistry] stream join error', error);
 
       const polling = fallBackToDatabase(session, {
-        canPoll: error instanceof StreamJoinError && error.status === 404,
+        canPoll: error instanceof StreamJoinError ? error.status === 404 : session.presentation !== undefined,
       });
       if (!polling) {
         // NOTHING IS COMING. The join failed for a reason polling cannot survive (a 403 is not
@@ -654,7 +654,7 @@ export const reconcileChannelSessions = (
       conversationId: session.descriptor.conversationId,
       channelId,
       joinFailed: !session.delivered,
-    });
+    }, true);
   }
 };
 
