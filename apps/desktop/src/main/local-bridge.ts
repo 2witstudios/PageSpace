@@ -1,4 +1,4 @@
-import { app, dialog, type MessageBoxOptions, type MenuItemConstructorOptions } from 'electron';
+import { app, dialog, session, type MessageBoxOptions, type MenuItemConstructorOptions } from 'electron';
 import { fork, type ChildProcess } from 'node:child_process';
 import { createPrivateKey, generateKeyPairSync, sign } from 'node:crypto';
 import { mkdir, readdir, readFile, realpath, stat, unlink, writeFile } from 'node:fs/promises';
@@ -8,8 +8,8 @@ import { z } from 'zod';
 import { desktopPairingDetails, desktopPairingId, desktopPairingProof, desktopPermissions, desktopPolicyOps } from '@pagespace/lib/env-bridge/desktop-pairing';
 import { APP_IDENTITY } from '../shared/current-app-identity';
 import { getAppOrigin } from './app-url';
-import { getOrLoadSession } from './auth-session';
 import { bridgeConsent, bridgeKeychain } from './local-bridge-native';
+import { SESSION_COOKIE_NAME } from './session-cookie';
 import { mainWindow } from './state';
 
 const ENROLLMENT_DIR = 'local-environments';
@@ -66,11 +66,15 @@ async function callPairing(origin: string, body: Record<string, unknown>) {
     !(url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)))) {
     throw new PairingError('Open Desktop on the PageSpace deployment that issued this request.', 403);
   }
-  const auth = await getOrLoadSession();
-  if (!auth?.sessionToken) throw new PairingError('Sign in to PageSpace Desktop with the account that started pairing.', 401);
-  const response = await fetch(new URL('/api/env-bridge/desktop-pairing', url), {
+  const endpoint = new URL('/api/env-bridge/desktop-pairing', url);
+  // The window's host-only cookie ties this credential to the deployment that signed in.
+  const cookies = await session.defaultSession.cookies.get({ url: endpoint.href, name: SESSION_COOKIE_NAME });
+  const credential = cookies.find((cookie) => cookie.hostOnly && cookie.httpOnly);
+  if (!credential?.value) throw new PairingError('Sign in to PageSpace Desktop with the account that started pairing.', 401);
+  if (getAppOrigin() !== origin) throw new PairingError('Open Desktop on the PageSpace deployment that issued this request.', 403);
+  const response = await fetch(endpoint, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${auth.sessionToken}`, Origin: origin },
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${credential.value}`, Origin: origin },
     body: JSON.stringify(body),
     redirect: 'error',
     signal: AbortSignal.timeout(15_000),

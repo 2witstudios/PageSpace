@@ -6,14 +6,15 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 const deps = vi.hoisted(() => ({
   basePath: '', keychain: vi.fn(), consent: vi.fn(), fork: vi.fn(), message: vi.fn(), fetch: vi.fn(),
+  getCookies: vi.fn(),
 }));
 
 vi.mock('electron', () => ({
   app: { whenReady: async () => {}, getPath: () => deps.basePath, getAppPath: () => '/app' },
   dialog: { showOpenDialog: async () => ({ canceled: false, filePaths: [deps.basePath] }), showMessageBox: deps.message },
+  session: { defaultSession: { cookies: { get: deps.getCookies } } },
 }));
 vi.mock('./../local-bridge-native', () => ({ bridgeConsent: deps.consent, bridgeKeychain: deps.keychain }));
-vi.mock('./../auth-session', () => ({ getOrLoadSession: async () => ({ sessionToken: 'test-session' }) }));
 vi.mock('./../app-url', () => ({ getAppOrigin: () => 'https://pagespace.test' }));
 vi.mock('./../state', () => ({ mainWindow: null }));
 vi.mock('node:child_process', () => ({ fork: deps.fork }));
@@ -41,6 +42,7 @@ beforeEach(async () => {
   deps.basePath = await mkdtemp(join(tmpdir(), 'pagespace-desktop-bridge-'));
   deps.consent.mockResolvedValue(JSON.stringify({ write: false, execute: false, terminal: false }));
   deps.message.mockResolvedValue({ response: 0 });
+  deps.getCookies.mockResolvedValue([{ value: 'host-session', hostOnly: true, httpOnly: true }]);
 });
 
 afterEach(async () => {
@@ -52,12 +54,30 @@ afterEach(async () => {
 });
 
 describe('Desktop bridge enrollment', () => {
+  test('requires a host-only session cookie from the pairing endpoint', async () => {
+    deps.getCookies.mockResolvedValue([{ value: 'domain-session', hostOnly: false, httpOnly: true }]);
+
+    expect(await (await loadBridge()).pairLocalBridge(requestId)).toBe(false);
+    expect(deps.getCookies).toHaveBeenCalledWith({
+      url: 'https://pagespace.test/api/env-bridge/desktop-pairing',
+      name: 'session',
+    });
+    expect(deps.fetch).not.toHaveBeenCalled();
+  });
+
   test('does not finalize or launch if Keychain refuses to store the device key', async () => {
     deps.fetch.mockResolvedValue(Response.json(pairing));
     deps.keychain.mockRejectedValue(new Error('keychain locked'));
 
     expect(await (await loadBridge()).pairLocalBridge(requestId)).toBe(false);
     expect(deps.fetch).toHaveBeenCalledTimes(1);
+    expect(deps.fetch).toHaveBeenCalledWith(
+      new URL('https://pagespace.test/api/env-bridge/desktop-pairing'),
+      expect.objectContaining({
+        headers: expect.objectContaining({ Authorization: 'Bearer host-session' }),
+        redirect: 'error',
+      }),
+    );
     expect(deps.fork).not.toHaveBeenCalled();
   });
 

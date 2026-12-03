@@ -115,6 +115,7 @@ describe('no code path sends an approval TO the machine (GA wave 2 invariant, se
     // for. `environments` (the global assistant's discovery read) is a GET that
     // lists rows the caller owns and returns no frame to any machine — the scan
     // above is what actually enforces that, and this line is the acknowledgement.
-    expect(readdirSync(path.join(WEB, 'app', 'api', 'env-bridge')).filter((name) => !name.startsWith('__')).sort()).toEqual(['activity', 'approvals', 'enroll', 'environments', 'machines', 'token', 'ws'].sort());
+    // `desktop-pairing` creates or checks an enrollment and sends no grants or approval frames.
+    expect(readdirSync(path.join(WEB, 'app', 'api', 'env-bridge')).filter((name) => !name.startsWith('__')).sort()).toEqual(['activity', 'approvals', 'desktop-pairing', 'enroll', 'environments', 'machines', 'token', 'ws'].sort());
   });
 });
