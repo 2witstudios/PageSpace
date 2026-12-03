@@ -44,7 +44,7 @@ function CanvasTabs({ pageId }: { readonly pageId: string }) {
  * A canvas in the v3 middle (C-Files-Canvas): the Page tools strip with the View/Code/Settings
  * tablist and the publish status and update action, then classic's canvas view for the tab.
  */
-export function CanvasPage({ pageId }: PageTypeProps) {
+export function CanvasPage({ page, pageId }: PageTypeProps) {
   const isDirty = useDocumentManagerStore((state) => state.documents.get(pageId)?.isDirty ?? false);
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -54,7 +54,7 @@ export function CanvasPage({ pageId }: PageTypeProps) {
         <PublishControls pageId={pageId} contentDirty={isDirty} variant="strip" />
       </ToolbarStrip>
       <div className="flex min-h-0 flex-1 flex-col">
-        <CanvasPageView pageId={pageId} />
+        <CanvasPageView pageId={pageId} driveId={page.driveId} />
       </div>
     </div>
   );

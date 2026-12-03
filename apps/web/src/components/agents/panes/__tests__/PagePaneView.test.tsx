@@ -29,7 +29,7 @@ vi.mock('@/components/layout/middle-content/page-views/code/CodePageView', () =>
   ),
 }));
 vi.mock('@/components/layout/middle-content/page-views/canvas/CanvasPageView', () => ({
-  default: ({ pageId }: { pageId: string }) => <div data-testid="canvas-view">{pageId}</div>,
+  default: ({ pageId, driveId }: { pageId: string; driveId: string }) => <div data-testid="canvas-view">{pageId}:{driveId}</div>,
 }));
 vi.mock('@/components/layout/middle-content/page-views/channel/ChannelView', () => ({
   default: ({ page }: { page: { id: string } }) => <div data-testid="channel-view">{page.id}</div>,
@@ -84,10 +84,10 @@ describe('PagePaneView', () => {
     expect(await screen.findByTestId('code-view')).toHaveTextContent('page-1:drive-owning-the-page');
   });
 
-  it('renders CanvasPageView with pageId only', async () => {
+  it('renders CanvasPageView with the page ID and owning drive', async () => {
     mockFetchWithAuth.mockResolvedValue(jsonOk({ id: 'page-1', type: 'CANVAS', driveId: 'drive-1' }));
     renderPane();
-    expect(await screen.findByTestId('canvas-view')).toHaveTextContent('page-1');
+    expect(await screen.findByTestId('canvas-view')).toHaveTextContent('page-1:drive-1');
   });
 
   it('renders SheetView with the full page object', async () => {

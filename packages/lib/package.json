@@ -2191,6 +2191,11 @@
       "import": "./dist/canvas/preview-headers.js",
       "require": "./dist/canvas/preview-headers.js"
     },
+    "./canvas/use-canvas-preview-revision": {
+      "types": "./dist/canvas/use-canvas-preview-revision.d.ts",
+      "import": "./dist/canvas/use-canvas-preview-revision.js",
+      "require": "./dist/canvas/use-canvas-preview-revision.js"
+    },
     "./canvas/csp": {
       "types": "./dist/canvas/csp.d.ts",
       "import": "./dist/canvas/csp.js",

@@ -1,3 +1,5 @@
+import { createMcpToken } from '../support/db';
+import { mcpPost } from '../support/http';
 import { browserGet } from '../fixtures/browser-api.fixture';
 import { DEFAULT_AI_PROVIDER, DEFAULT_AI_MODEL } from '@pagespace/lib/ai/model-defaults';
 import { test, expect, type BrowserContext, type Page } from '@playwright/test';
@@ -9,7 +11,7 @@ import { users } from '@pagespace/db/schema/auth';
 import { sessions } from '@pagespace/db/schema/sessions';
 import { conversations } from '@pagespace/db/schema/conversations';
 import { and } from '@pagespace/db/operators';
-import { imagoUser, freshBrowser, signIn, hydrated, deleteUsers, imagoAllDrivesPath, imagoPath, type ImagoUser } from '../fixtures/imago.fixture';
+import { imagoUser, freshBrowser, signIn, hydrated, deleteUsers, imagoAllDrivesPath, imagoPath, watchSocket, type ImagoUser } from '../fixtures/imago.fixture';
 
 let user: ImagoUser;
 const extraUsers: string[] = [];
@@ -125,6 +127,56 @@ test('settings and typed object views stay in Imago', async ({ browser, baseURL 
   if (process.env.NEXT_PUBLIC_DEPLOYMENT_MODE === 'tenant' || process.env.NEXT_PUBLIC_DEPLOYMENT_MODE === 'onprem') {
     await expect(page.getByRole('link').filter({ hasText: /^Billing/ })).toHaveCount(0);
   }
+});
+
+test('an open Canvas reloads committed HTML over Socket.IO without navigating the app', async ({ browser, baseURL, request }) => {
+  test.setTimeout(60_000);
+  const canvas = await factories.createPage(user.homeDriveId, {
+    type: 'CANVAS', title: 'Live canvas', content: '<h1>Original canvas</h1>',
+  });
+  const { context, page } = await freshBrowser(browser, baseURL!);
+  contexts.push(context);
+  const socket = watchSocket(page);
+  await page.clock.install();
+  await signIn(page, user, imagoPath(user.homeDriveId, `files/${canvas.id}`));
+  await hydrated(page);
+  const preview = page.frameLocator(`iframe[src*="/api/canvas/${canvas.id}/preview"]`);
+  await expect(preview.getByRole('heading', { name: 'Original canvas' })).toBeVisible();
+  await socket.connected();
+  await socket.asked('join_drive', user.homeDriveId);
+  // Hold browser timers so the visible-preview fallback cannot perform either reload.
+  await page.clock.pauseAt(Date.now() + 500);
+
+  await page.evaluate(() => { document.documentElement.dataset.canvasNavigationProof = 'kept'; });
+  const writes = await page.evaluate(async (id) => {
+    const { csrfToken } = await (await fetch('/api/auth/csrf')).json();
+    return Promise.all(['First edit', 'Second edit'].map(async (heading) => {
+      const response = await fetch(`/api/pages/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken },
+        body: JSON.stringify({ content: `<h1>${heading}</h1>` }),
+      });
+      const body = await response.json() as { contentRevision: number; content: string };
+      return { heading, status: response.status, ...body };
+    }));
+  }, canvas.id);
+
+  // The page service serializes unguarded CLI/API writes on the row. Their
+  // save responses must each acknowledge their own body and distinct revision.
+  const committed = writes.sort((first, second) => first.contentRevision - second.contentRevision);
+  expect(committed.map(({ status }) => status)).toEqual([200, 200]);
+  expect(committed[1].contentRevision).toBe(committed[0].contentRevision + 1);
+  for (const { content, heading } of committed) expect(content).toBe(`<h1>${heading}</h1>`);
+  await socket.receivedPageEvent('page:content-updated', canvas.id, 2);
+  await expect(preview.getByRole('heading', { name: committed[1].heading })).toBeVisible();
+
+  const mcp = await mcpPost(request, '/api/mcp/documents', await createMcpToken(user.id), {
+    operation: 'replace', pageId: canvas.id, startLine: 1, content: '<h1>MCP edit</h1>',
+  });
+  expect(mcp.status()).toBe(200);
+  await socket.receivedPageEvent('page:content-updated', canvas.id, 3);
+  await expect(preview.getByRole('heading', { name: 'MCP edit' })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.dataset.canvasNavigationProof)).toBe('kept');
 });
 
 test('IMG-SET built-in Imago settings use the Home page, user credentials and environment defaults', async ({ browser, baseURL }, testInfo) => {

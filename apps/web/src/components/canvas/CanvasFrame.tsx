@@ -9,9 +9,7 @@ interface CanvasFrameProps {
   /** Page whose rendered document the frame navigates to. */
   pageId: string;
   /**
-   * Changes whenever the saved content does, to force the frame to re-navigate.
-   * Callers pass a save revision/counter — see CanvasPageView, which force-saves
-   * on entering the View tab so what loads here is always current.
+   * The latest committed content revision. A change re-navigates the frame.
    */
   previewKey?: string | number;
   title?: string;
