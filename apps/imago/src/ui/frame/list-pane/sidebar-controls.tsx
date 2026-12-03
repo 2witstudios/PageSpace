@@ -19,11 +19,19 @@ export function SidebarControlsProvider({ children }: { readonly children: React
   }}>{children}</SidebarControls.Provider>;
 }
 
-export function useSidebarControl(key: string | undefined, initial: string): [string, (value: string) => void];
-export function useSidebarControl(key: string | undefined, initial: boolean): [boolean, (value: boolean) => void];
-export function useSidebarControl(key: string | undefined, initial: Value) {
+type Control<T> = [T, (value: T) => void];
+
+export function useSidebarControl(key: string | undefined, initial: string): Control<string>;
+export function useSidebarControl(key: string | undefined, initial: boolean): Control<boolean>;
+export function useSidebarControl(key: string | undefined, initial: Value): Control<string> | Control<boolean> {
   const shared = useContext(SidebarControls);
   const [local, setLocal] = useState(initial);
-  if (key === undefined || shared === null) return [local, setLocal];
-  return [shared.values[key] ?? initial, (value: Value) => shared.set(key, value)];
+  const value = key === undefined || shared === null ? local : shared.values[key];
+  const set = (next: Value) => {
+    if (key === undefined || shared === null) setLocal(next);
+    else shared.set(key, next);
+  };
+  return typeof initial === 'string'
+    ? [typeof value === 'string' ? value : initial, set]
+    : [typeof value === 'boolean' ? value : initial, set];
 }
