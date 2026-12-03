@@ -245,6 +245,79 @@ test.describe('signed in', () => {
     await expect(shell(page)).toHaveAttribute('data-imago', 'docked');
   });
 
+  test('a pending Close Page cannot reopen Imago when another navigation wins', async ({ page }) => {
+    const file = await factories.createPage(homeDriveId, { title: 'Pending close proof' });
+    const files = imagoPath(homeDriveId, 'files');
+    await page.goto(files);
+    await hydrated(page);
+    await imagoColumn(page).getByRole('button', { name: 'Close Imago' }).click();
+    await expect(shell(page)).toHaveAttribute('data-imago', 'none');
+    await listPane(page).getByText(file.title, { exact: true }).click();
+    await page.waitForURL(pathnameIs(imagoPath(homeDriveId, `files/${file.id}`)));
+
+    let release = () => {};
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const taggedClose = (url: URL) => url.pathname === files && url.searchParams.has('_imagoClose');
+    await page.route(taggedClose, async route => {
+      await held;
+      await route.abort();
+    });
+    try {
+      await Promise.all([
+        page.waitForRequest(request => taggedClose(new URL(request.url()))),
+        pageColumn(page).getByRole('link', { name: 'Close page' }).click(),
+      ]);
+      await expect(pageColumn(page).getByRole('link', { name: 'Close page' })).toBeVisible();
+      // This is an ordinary route selection with the same destination as the abandoned close.
+      await railLink(page, 'Pages').click();
+      await page.waitForURL(url => pathnameIs(files)(url) && !url.searchParams.has('_imagoClose'));
+      await expect(shell(page)).toHaveAttribute('data-imago', 'none');
+    } finally {
+      release();
+    }
+  });
+
+  test('focus survives a disappearing resize seam and keyboard dismissal of both sheets', async ({ page }) => {
+    const file = await factories.createPage(homeDriveId, { title: 'Focus handoffs' });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(imagoPath(homeDriveId, `files/${file.id}`));
+    await hydrated(page);
+    await page.getByRole('separator', { name: 'Resize Imago' }).focus();
+    await page.setViewportSize({ width: 1100, height: 900 });
+    await expect(shell(page)).toHaveAttribute('data-imago', 'overlay');
+    await expect(imagoColumn(page)).toBeFocused();
+    const dismissChat = page.getByRole('button', { name: 'Dismiss Imago overlay' });
+    await dismissChat.focus();
+    await page.keyboard.press('Enter');
+    await expect(pageColumn(page).getByRole('button', { name: 'Ask' })).toBeFocused();
+
+    await page.setViewportSize({ width: 800, height: 900 });
+    const show = showSidebar(pageColumn(page));
+    await show.click();
+    const dismissSidebar = page.getByRole('button', { name: 'Dismiss sidebar' });
+    await dismissSidebar.focus();
+    await page.keyboard.press('Enter');
+    await expect(show).toBeFocused();
+  });
+
+  test('the Files filter survives a desktop to phone drawer round trip', async ({ page }) => {
+    const file = await factories.createPage(homeDriveId, { title: 'Filter handoff' });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(imagoPath(homeDriveId, `files/${file.id}`));
+    await hydrated(page);
+    const filter = listPane(page).getByRole('textbox', { name: 'Search pages' });
+    await filter.fill('Filter handoff');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await pageColumn(page).getByRole('button', { name: /^Open sidebar/ }).click();
+    const drawer = page.getByRole('dialog', { name: 'Sidebar' });
+    const drawerFilter = drawer.getByRole('textbox', { name: 'Search pages' });
+    await expect(drawerFilter).toHaveValue('Filter handoff');
+    await drawerFilter.fill('Edited from phone');
+    await page.keyboard.press('Escape');
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(filter).toHaveValue('Edited from phone');
+  });
+
   test('the object and Imago share a moving edge and rapid reversal restores the seam', async ({ page }, testInfo) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     const file = await factories.createPage(homeDriveId, { title: 'Pane motion proof' });
@@ -269,10 +342,13 @@ test.describe('signed in', () => {
       const initial = sample();
       open.click();
       const samples = [];
-      for (let frame = 0; frame < 65; frame++) {
+      const deadline = performance.now() + 5_000;
+      let committedAt = 0;
+      do {
         await new Promise(requestAnimationFrame);
+        if (committedAt === 0 && object.dataset.placement === 'inline') committedAt = performance.now();
         samples.push(sample());
-      }
+      } while (performance.now() < (committedAt === 0 ? deadline : committedAt + 420));
       return [initial, ...samples];
     }, file.title);
     await page.waitForURL(pathnameIs(filePath));
@@ -287,15 +363,17 @@ test.describe('signed in', () => {
     });
 
     const sidebar = listPane(page);
-    const close = sidebar.getByRole('button', { name: 'Close sidebar' });
-    await close.focus();
     const reversal = await page.evaluate(async () => {
       const list = document.querySelector<HTMLElement>('[data-slot="list"]')!;
       const close = list.querySelector<HTMLButtonElement>('[aria-label="Close sidebar"]')!;
       const before = list.getBoundingClientRect().width;
+      close.focus();
       close.click();
-      for (let frame = 0; frame < 5; frame++) await new Promise(requestAnimationFrame);
-      const mid = list.getBoundingClientRect().width;
+      let mid = before;
+      for (let frame = 0; frame < 20 && mid === before; frame++) {
+        await new Promise(requestAnimationFrame);
+        mid = list.getBoundingClientRect().width;
+      }
       const show = document.querySelector<HTMLButtonElement>('[data-slot="object"] [aria-label="Show sidebar"]')!;
       const handedOff = document.activeElement === show;
       show.click();

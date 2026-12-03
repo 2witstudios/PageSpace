@@ -12,7 +12,8 @@ export function useWorkspaceFocus(workspace: ReturnType<typeof layoutFor>) {
 
   const onFocusCapture = (event: FocusEvent<HTMLDivElement>) => {
     if (!(event.target instanceof HTMLElement)) return;
-    const slot = event.target.closest<HTMLElement>(focusableSlots)?.dataset.slot;
+    const owner = event.target.closest<HTMLElement>('[data-pane-focus-owner]');
+    const slot = owner?.dataset.paneFocusOwner ?? event.target.closest<HTMLElement>(focusableSlots)?.dataset.slot;
     last.current = slot && slot in workspace.focusOnExit
       ? { element: event.target, slot: slot as FocusSlot }
       : null;
@@ -38,7 +39,7 @@ export function useWorkspaceFocus(workspace: ReturnType<typeof layoutFor>) {
       destination.focus({ preventScroll: true });
       return;
     }
-    for (const name of workspace.focusOnExit[current.slot]) {
+    for (const name of [current.slot, ...workspace.focusOnExit[current.slot]]) {
       const next = frame.querySelector<HTMLElement>(`${visibleSlot}[data-slot="${name}"]`);
       if (next !== null) {
         (next.querySelector<HTMLElement>(control) ?? next).focus({ preventScroll: true });

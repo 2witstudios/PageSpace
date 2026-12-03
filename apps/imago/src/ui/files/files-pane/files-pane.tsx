@@ -1,8 +1,9 @@
 'use client';
 
 import { useImagoPageId } from '../../chat/use-chat-data/use-chat-data';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { ListPane } from '../../frame/list-pane/list-pane';
+import { useSidebarControl } from '../../frame/list-pane/sidebar-controls';
 import type { PaneVariant } from '../../frame/list-pane/list-pane-class';
 import { usePhone } from '../../frame/viewport/use-viewport-tier';
 import { renderIcon } from '../../components/icon/icon.render';
@@ -43,13 +44,14 @@ const filterClass = 'mx-px mb-2 flex h-filter flex-none items-center gap-2 round
  */
 export function FilesPane({ driveId, selectedPageId, variant, title, leading, trailing }: FilesPaneProps) {
   const phone = usePhone();
-  const [filter, setFilter] = useState('');
   const drives = useDriveStore((state) => state.drives);
   const fetchDrives = useDriveStore((state) => state.fetchDrives);
   useEffect(() => {
     void fetchDrives();
   }, [fetchDrives]);
   const allDrives = useAllDrives('files', driveId);
+  const controlsKey = `files:${allDrives ? 'all' : driveId}`;
+  const [filter, setFilter] = useSidebarControl(`${controlsKey}:filter`, '');
   const driveNames = useDriveNames(allDrives);
   const favorites = useFavorites(allDrives ? null : driveId);
   const recents = useRecents(driveId, 3, allDrives);
@@ -72,14 +74,14 @@ export function FilesPane({ driveId, selectedPageId, variant, title, leading, tr
         />
       </label>
       {favorites.length === 0 ? null : (
-        <PaneGroup label="Favorites">
+        <PaneGroup label="Favorites" stateKey={`${controlsKey}:Favorites`}>
           {favorites.map((page) => (
             <PaneRow key={page.id} href={drivePageHref(page.driveId, page.id)} title={page.title} type={page.type} current={page.id === selectedPageId} imago={page.id === imagoPageId} meta={driveName(page.driveId)} roomy={phone} />
           ))}
         </PaneGroup>
       )}
       {recents.length === 0 ? null : (
-        <PaneGroup label="Recents">
+        <PaneGroup label="Recents" stateKey={`${controlsKey}:Recents`}>
           {recents.map((page) => (
             <PaneRow
               key={page.id}
@@ -95,11 +97,11 @@ export function FilesPane({ driveId, selectedPageId, variant, title, leading, tr
         </PaneGroup>
       )}
       {allDrives ? (
-        <PaneGroup label="Drives">
+        <PaneGroup label="Drives" stateKey={`${controlsKey}:Drives`}>
           <DriveList section="files" currentId={driveId} filter={filter} />
         </PaneGroup>
       ) : (
-        <PaneGroup label="Pages">
+        <PaneGroup label="Pages" stateKey={`${controlsKey}:Pages`}>
           <RetainedSurface fill={false} className="bg-transparent">
             <PageTree driveId={driveId} searchQuery={filter} roomyRows={phone} />
           </RetainedSurface>

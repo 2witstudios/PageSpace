@@ -71,10 +71,10 @@ export function renderShell(props: ShellRenderProps): ReactNode {
         {phone ? null : tabBar}
         <div ref={props.columnsRowRef} className={columnsRowClass}>
           {workspace.sidebarSheet ? (
-            <button type="button" className={scrimClass} aria-label="Dismiss sidebar" onClick={props.onDismissPane} />
+            <button type="button" className={scrimClass} data-pane-focus-owner="list" aria-label="Dismiss sidebar" onClick={props.onDismissPane} />
           ) : null}
           {workspace.chatOverlay ? (
-            <button type="button" className={scrimClass} aria-label="Dismiss Imago overlay" onClick={props.onDismissImago} />
+            <button type="button" className={scrimClass} data-pane-focus-owner="chat" aria-label="Dismiss Imago overlay" onClick={props.onDismissImago} />
           ) : null}
           <Pane layout={slots.list} slot="list" retain={!props.missing}>{list}</Pane>
           {props.leftHandle}

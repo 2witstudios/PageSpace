@@ -101,7 +101,7 @@ export function ResizeHandle({ column, width, edge, max, onResize }: ResizeHandl
   };
 
   return (
-    <div ref={seamRef} className={resizeSeamClass} data-resize={column} style={column === 'left' ? { right: edge } : { left: edge }}>
+    <div ref={seamRef} className={resizeSeamClass} data-resize={column} data-pane-focus-owner={column === 'left' ? 'list' : 'chat'} style={column === 'left' ? { right: edge } : { left: edge }}>
       <div
         role="separator"
         aria-orientation="vertical"

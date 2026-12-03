@@ -1,7 +1,7 @@
 'use client';
 
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { Fragment, useLayoutEffect, useState, useTransition, type ReactNode } from 'react';
+import { Fragment, useLayoutEffect, useState, type ReactNode } from 'react';
 import useSWR from 'swr';
 import { useUiState } from '../../store/store';
 import type { UiState } from '../../store/state';
@@ -25,6 +25,7 @@ import { HomeDriveProvider } from '../drives/home-drive-context';
 import { DRIVE_NOT_FOUND, renderNotFound } from '../not-found/not-found.render';
 import { renderPaneHeader } from '../pane/pane-header';
 import { ListPane } from '../list-pane/list-pane';
+import { SidebarControlsProvider } from '../list-pane/sidebar-controls';
 import { AskPill, ClosePage, CloseImago, CloseSidebar, CollapseImago, ShowSidebar } from '../controls/controls';
 import { EmptyMiddle } from '../empty-middle/empty-middle';
 import { PageHead } from '../../files/page-head/page-head';
@@ -61,6 +62,7 @@ import {
 import { columnClass } from './shell-class';
 import { layoutFor } from './workspace-layout';
 import { useWorkspaceFocus } from './use-workspace-focus';
+import { CLOSE_PAGE_INTENT, useClosePageNavigation } from './use-close-page-navigation';
 import { dispatch, transactions } from '../../store/transactions';
 import { renderShell } from './shell.render';
 import { useHydrated } from './use-hydrated';
@@ -209,7 +211,11 @@ export function Shell({ children, homeDriveId, initialDrives }: ShellProps) {
   const drives = drivesFrom(data, homeDriveId);
   const routeStage = stageFor(pathname);
   // The Console's open session rides the query string; with none open, Imago holds its middle.
-  const search = useSearchParams()?.toString() ?? '';
+  const committedSearch = useSearchParams()?.toString() ?? '';
+  const { closePage, opensImago: pageClosed } = useClosePageNavigation(committedSearch);
+  const params = new URLSearchParams(committedSearch);
+  params.delete(CLOSE_PAGE_INTENT);
+  const search = params.toString();
   const stage = consoleStage(routeStage, parseAgentSelection(search).sessionId !== null);
   // The Console's session bar reads the drives its pane lists: every drive when Console is switched to All drives.
   const consoleAllDrives = resolveScope(useSectionScopes(), 'agents', stage.driveId !== null && stage.driveId === homeDriveId) === 'all';
@@ -228,20 +234,6 @@ export function Shell({ children, homeDriveId, initialDrives }: ShellProps) {
   useLayoutEffect(() => {
     dispatch(transactions.closePaneSheet, undefined);
   }, [address, tier]);
-
-  const [closeTarget, setCloseTarget] = useState<string | null>(null);
-  const [navigating, startNavigation] = useTransition();
-  const pageClosed = closeTarget !== null && closeTarget === address;
-  useLayoutEffect(() => {
-    if (pageClosed) dispatch(transactions.openImago, undefined);
-    if (pageClosed || !navigating) setCloseTarget(null);
-  }, [pageClosed, navigating]);
-  const closePage = (href: string) => {
-    startNavigation(() => {
-      setCloseTarget(href);
-      router.push(href, { scroll: false });
-    });
-  };
 
   const missing = driveStatus(drives, stage.driveId) === 'missing';
   const { sizes, setSize } = usePaneSizes();
@@ -381,7 +373,7 @@ export function Shell({ children, homeDriveId, initialDrives }: ShellProps) {
     palette: <><CommandPalette stage={routeStage} homeDriveId={homeDriveId} drives={drives} /><RetainedSurface fill={false}><OrgReauthenticationPrompt /></RetainedSurface></>,
   });
   return <HomeDriveProvider value={homeDriveId}>
-    <PhoneCountsProvider>{frame}</PhoneCountsProvider>
+    <SidebarControlsProvider><PhoneCountsProvider>{frame}</PhoneCountsProvider></SidebarControlsProvider>
     {phone ? null : <TimezoneSync />}
   </HomeDriveProvider>;
 }

@@ -368,6 +368,13 @@ test('a live reply and draft stay in the same chat through Files, Tasks, Message
   await scroller.evaluate(node => { node.scrollTop = 90; });
   await expect.poll(() => scroller.evaluate(node => node.scrollTop)).toBe(90);
 
+  const readingPosition = () => scroller.evaluate(node => {
+    const message = node.querySelector('[data-role="user"]');
+    const bounds = message?.getBoundingClientRect();
+    return bounds?.height ? (node.getBoundingClientRect().top - bounds.top) / bounds.height : -1;
+  });
+  const originalPosition = await readingPosition();
+  expect(originalPosition).toBeGreaterThan(0);
   const originalComposer = await composer(page).elementHandle();
   const originalChat = await chat(page).elementHandle();
   const originalScroller = await scroller.elementHandle();
@@ -422,6 +429,7 @@ test('a live reply and draft stay in the same chat through Files, Tasks, Message
   await page.setViewportSize({ width: 1100, height: 820 });
   await expect(shell).toHaveAttribute('data-imago', 'overlay');
   await stillLive();
+  await expect.poll(async () => Math.abs(await readingPosition() - originalPosition)).toBeLessThan(0.015);
   await proof('tablet Imago overlay');
   await chat(page).getByRole('button', { name: 'Collapse Imago' }).click();
   await expect(chat(page)).toHaveCount(0);
