@@ -117,6 +117,21 @@ it('does not poll or recover presentation after direct join authorization is den
   expect(opened).not.toHaveBeenCalled();
 });
 
+it('releases the sender after a server abort following a partial frame without a completion broadcast', async () => {
+  join.mockImplementation(async (_id, _signal, deliver) => {
+    deliver([{ type: 'text', text: 'Partial reply' }], 0);
+    return { aborted: true };
+  });
+  const ended = vi.fn();
+  onStreamSessionEnd(ended);
+  const stream = startSend();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(ended).toHaveBeenCalledWith(expect.objectContaining({ messageId: stream.messageId, aborted: true, joinFailed: true }));
+  expect(activeStreams).not.toHaveBeenCalled();
+  expect(readReply).not.toHaveBeenCalled();
+  expect(opened).not.toHaveBeenCalled();
+});
+
 it.each([['agent', 403], [null, 404]] as const)(
   'ends when the saved reply is inaccessible for agent %s, even when the active poll allows the channel',
   async (agentId, status) => {

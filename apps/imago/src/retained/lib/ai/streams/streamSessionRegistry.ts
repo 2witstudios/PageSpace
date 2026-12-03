@@ -451,7 +451,7 @@ export const openStreamSession = (descriptor: StreamSessionDescriptor): void => 
       // `sessions.has(...)` check passes and this stale continuation ends somebody else's live
       // session: fresh join aborted, entry dropped, consumers told the stream COMPLETED with an
       // authoritative copy that was just deleted (review finding).
-      if (result.aborted || sessions.get(descriptor.messageId) !== session) return;
+      if (session.controller.signal.aborted || sessions.get(descriptor.messageId) !== session) return;
 
       if (result.incomplete || result.resumeFromSeq !== undefined) {
         // RESEED FROM THIS SEQ — never a completion. See `fallBackToDatabase`. Deliberately
@@ -469,6 +469,7 @@ export const openStreamSession = (descriptor: StreamSessionDescriptor): void => 
         return;
       }
 
+      const joinFailed = result.aborted || !session.delivered || result.reload === true;
       endSession(descriptor.messageId, {
         conversationId: descriptor.conversationId,
         channelId: descriptor.channelId,
@@ -485,8 +486,9 @@ export const openStreamSession = (descriptor: StreamSessionDescriptor): void => 
         // arrived is a prefix however much of it there was. Neither is a failure — the
         // generation was fine — but in both cases the durably-persisted message is the only
         // complete copy, and `joinFailed` is exactly the flag that sends consumers to it.
-        joinFailed: !session.delivered || result.reload === true,
-      });
+        aborted: result.aborted,
+        joinFailed,
+      }, joinFailed && !result.aborted);
     })
     .catch((error: unknown) => {
       // Reaching here with THIS session still registered means a GENUINE join failure. Two

@@ -812,13 +812,16 @@ it('keeps the send receiver through bare EOF and recovers after a partial poll r
 });
 
 it('reconciles a missing admitted reply through polling after reconnect', async () => {
+  consumeStreamJoin.mockImplementation((_id: string, signal: AbortSignal) => new Promise((resolve) => {
+    signal.addEventListener('abort', () => resolve({ aborted: true }), { once: true });
+  }));
   const presentation = { update: vi.fn(), recover: vi.fn().mockResolvedValue('settled') };
   openStreamSession(descriptor({ presentation }));
-  const deliver = consumeStreamJoin.mock.calls[0][2] as (parts: unknown[], seq: number) => void;
-  deliver([{ type: 'text', text: 'Partial reply' }], 1);
 
   reconcileChannelSessions('page-1', new Set(), { conversationId: 'conv-1' });
+  await settle();
   expect(startStreamJoinPollFallback).toHaveBeenCalledOnce();
+  expect(store().streams.has('msg-1')).toBe(true);
   expect(presentation.recover).not.toHaveBeenCalled();
   const signal = consumeStreamJoin.mock.calls[0][1] as AbortSignal;
   expect(signal.aborted).toBe(true);
