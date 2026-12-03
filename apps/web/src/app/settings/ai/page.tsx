@@ -6,7 +6,6 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { ProviderModelSelector } from '@/components/ai/chat/input/ProviderModelSelector';
 import { ImageGenerationCard } from './ImageGenerationCard';
-import { ModelKeyCard } from './ModelKeyCard';
 
 export default function AiSettingsPage() {
   return (
@@ -27,7 +26,6 @@ export default function AiSettingsPage() {
         </CardContent>
       </Card>
       <ImageGenerationCard />
-      <ModelKeyCard />
     </div>
   );
 }
