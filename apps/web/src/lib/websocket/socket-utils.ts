@@ -467,15 +467,19 @@ export function createDriveMemberEventPayload(
 /**
  * Broadcasts a task event to the realtime server.
  *
- * Always fans out to the originating user's task channel
+ * Normally fans out to the originating user's task channel
  * (`user:${userId}:tasks`) so their other tabs stay in sync. When
  * `payload.pageId` is set, ALSO fans out to the `pageId` room so any
  * collaborator currently viewing that task list (joined via
  * `join_channel`) sees badge / list updates without a manual refresh.
  *
  * @param payload - The task event payload to broadcast
+ * @param options - Limit delivery to the permission-checked page room when needed
  */
-export async function broadcastTaskEvent(payload: TaskEventPayload): Promise<void> {
+export async function broadcastTaskEvent(
+  payload: TaskEventPayload,
+  { pageRoomOnly = false }: { readonly pageRoomOnly?: boolean } = {},
+): Promise<void> {
   // Only broadcast if realtime URL is configured
   const realtimeUrl = getEnvVar('INTERNAL_REALTIME_URL');
   if (!realtimeUrl) {
@@ -486,7 +490,7 @@ export async function broadcastTaskEvent(payload: TaskEventPayload): Promise<voi
   }
 
   const event = `task:${payload.type}`;
-  const channelIds = [`user:${payload.userId}:tasks`];
+  const channelIds = pageRoomOnly ? [] : [`user:${payload.userId}:tasks`];
   if (payload.pageId) {
     channelIds.push(payload.pageId);
   }

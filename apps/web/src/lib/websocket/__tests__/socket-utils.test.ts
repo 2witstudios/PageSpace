@@ -436,6 +436,16 @@ describe('socket-utils', () => {
       }
     });
 
+    it('sends a room-only task invalidation to the page room without notifying the author channel', async () => {
+      const payload: TaskEventPayload = { type: 'task_updated', userId: 'user-789', pageId: 'home-list', data: {} };
+
+      await broadcastTaskEvent(payload, { pageRoomOnly: true });
+
+      expect(mockFetch.mock.calls.map((call) => JSON.parse(call[1].body))).toEqual([
+        { channelId: 'home-list', event: 'task:task_updated', payload },
+      ]);
+    });
+
     it('given payload without pageId, should fan out only to user:{userId}:tasks channel', async () => {
       const payload: TaskEventPayload = {
         type: 'task_added',

@@ -92,7 +92,13 @@ async function changeRelationship(request: Request, { params }: Context, remove:
       }
       await db.insert(taskPlacements).values({ taskId, listPageId }).onConflictDoNothing();
     }
-    await broadcastTaskEvent({ type: 'task_updated', userId: auth.userId, pageId: listPageId, data: {} });
+    const destinationUpdate = broadcastTaskEvent({ type: 'task_updated', userId: auth.userId, pageId: listPageId, data: {} });
+    // A placement editor can remove a link without access to the home list.
+    const homeUpdate = home === listPageId ? undefined : broadcastTaskEvent(
+      { type: 'task_updated', userId: auth.userId, pageId: home, data: {} },
+      { pageRoomOnly: true },
+    );
+    await Promise.all([destinationUpdate, homeUpdate]);
   } else {
     const editDenial = await requireEdit(home) ?? await requireEdit(task.page.id);
     if (editDenial) return editDenial;
