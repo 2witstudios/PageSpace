@@ -69,7 +69,7 @@ export function SettingsRow({ label, hint, children, stacked = false }: {
         {hint === undefined ? null : <div className="mt-px text-xs text-ink-muted">{hint}</div>}
       </div>
       {children === undefined ? null : (
-        <div className={stacked ? 'flex min-w-0 max-w-64 items-center gap-2' : 'flex flex-none items-center gap-2'}>
+        <div className={stacked ? 'flex min-w-0 max-w-full items-center gap-2' : 'flex flex-none items-center gap-2'}>
           {children}
         </div>
       )}
