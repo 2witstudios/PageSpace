@@ -11,12 +11,12 @@
   "type": "module",
   "main": "out/main/index.js",
   "scripts": {
-    "dev": "electron-vite dev",
+    "dev": "node scripts/prepare-local-bridge.mjs && electron-vite dev",
     "dev:coder": "PAGESPACE_APP_VARIANT=coder ELECTRON_ENTRY=out-coder/main/index.js electron-vite dev",
     "lint": "eslint src",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
-    "build": "electron-vite build",
+    "build": "node scripts/prepare-local-bridge.mjs && electron-vite build",
     "build:coder": "PAGESPACE_APP_VARIANT=coder electron-vite build",
     "typecheck": "tsc --noEmit",
     "package": "bun run build && electron-builder --config electron-builder.pagespace.json",
@@ -33,7 +33,8 @@
     "electron-updater": "^6.6.2",
     "node-machine-id": "^1.1.12",
     "ws": "^8.18.3",
-    "zod": "^4.1.8"
+    "zod": "^4.1.8",
+    "@lydell/node-pty": "1.2.0-beta.18"
   },
   "devDependencies": {
     "@types/node": "^20.17.12",
@@ -44,6 +45,8 @@
     "electron-vite": "^4.0.1",
     "eslint": "^9.36.0",
     "typescript": "^5.8.3",
-    "typescript-eslint": "^8.59.0"
+    "typescript-eslint": "^8.59.0",
+    "@pagespace/lib": "workspace:*",
+    "esbuild": "^0.25.12"
   }
 }

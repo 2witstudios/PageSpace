@@ -37,7 +37,9 @@ import { driveEnvs } from '@pagespace/db/schema/drive-envs';
 import { driveEnvLocal } from '@pagespace/db/schema/drive-env-local';
 import { agentWorkspaces } from '@pagespace/db/schema/agent-workspaces';
 import { machineSpriteReclaims } from '@pagespace/db/schema/machine-sprite-reclaims';
-import { createDbDriveEnvStore } from '../drive-envs-store';
+import { createDbDriveEnvStore, DesktopPairingUnavailable } from '../drive-envs-store';
+import { DESKTOP_PAIRING_KIND } from '../../../env-bridge/desktop-pairing';
+import { authHandoffTokens } from '@pagespace/db/schema/auth-handoff-tokens';
 import { issueLocalEnvChallenge } from '../drive-envs';
 
 /**
@@ -1124,5 +1126,58 @@ describe('the local-env connection slice (t07) — recordHello / recordHeartbeat
 
   it('revokeLocal: given an unknown env, should answer false without throwing', async () => {
     expect(await store.revokeLocal({ envId: createId(), now: NOW })).toBe(false);
+  });
+});
+
+describe('Desktop pairing transactions', () => {
+  async function createPairing(expiresAt: Date) {
+    const envId = createId();
+    const requestHash = createId();
+    const name = `desktop-${envId}`;
+    const origin = 'https://pagespace.test';
+    await db.insert(authHandoffTokens).values({
+      tokenHash: requestHash, expiresAt, kind: DESKTOP_PAIRING_KIND,
+      payload: { ownerId: payerId, driveId, origin, envId },
+    });
+    const create = () => store.createIfUnderLimit({
+      name, driveId, createdBy: payerId, payerId, maxEnvs: 5, now: new Date(),
+      local: {
+        ownerId: payerId, label: 'Mac', enrollmentId: `dsk_${envId}`,
+        enrollmentCodeHash: null, enrollmentCodeExpiresAt: null,
+        serverPolicy: { ops: ['fs_read'], checkpoint: false },
+        desktop: {
+          requestHash, origin, envId, enrollmentId: `dsk_${envId}`,
+          machinePublicKey: 'machine-public-key', machineKeyFingerprint: 'fingerprint',
+          serverKeyId: 'server-key',
+          ownerCredentials: { origin, rpId: 'pagespace.test', credentials: [{ credentialId: 'id', publicKeyCose: 'key' }] },
+        },
+      },
+    });
+    return { envId, create, cleanup: () => db.delete(authHandoffTokens).where(eq(authHandoffTokens.tokenHash, requestHash)) };
+  }
+
+  it('creates one enrolled environment when replicas race to finalize the same request', async () => {
+    const { envId, create, cleanup } = await createPairing(new Date(Date.now() + 60_000));
+    try {
+      const outcomes = await Promise.allSettled([create(), create()]);
+      expect(outcomes.filter((outcome) => outcome.status === 'fulfilled')).toHaveLength(1);
+      const refusal = outcomes.find((outcome) => outcome.status === 'rejected');
+      expect(refusal?.reason).toBeInstanceOf(DesktopPairingUnavailable);
+      const local = await store.findLocalByEnvId(envId);
+      expect(local).toMatchObject({ enrolledAt: expect.any(Date), machinePublicKey: 'machine-public-key', enrollmentCodeHash: null });
+      expect(await store.countEnvsOwnedBy(payerId)).toBe(1);
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('leaves no pending or active environment after the request expires', async () => {
+    const { envId, create, cleanup } = await createPairing(new Date(Date.now() - 1_000));
+    try {
+      await expect(create()).rejects.toBeInstanceOf(DesktopPairingUnavailable);
+      expect(await store.findById(envId)).toBeNull();
+    } finally {
+      await cleanup();
+    }
   });
 });

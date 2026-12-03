@@ -42,7 +42,7 @@
  *    `"`, `%` (expanded even inside quotes), `!` (delayed expansion), a line
  *    break — is REFUSED rather than escaped.
  */
-import { execFileSync, spawn as nodeSpawn } from 'node:child_process';
+import { execFile, execFileSync, spawn as nodeSpawn } from 'node:child_process';
 import { constants as osConstants } from 'node:os';
 import type { Readable } from 'node:stream';
 import type { NormalizedRequest } from './lib-core.js';
@@ -352,6 +352,17 @@ export function createNodeExecRunner(resolver: CommandResolverDeps): ExecRunner 
     spawn,
     killGroup: resolver.platform === 'win32' ? (pid) => killTree(pid) : (pid, signal) => process.kill(-pid, signal),
     resolver,
+  });
+}
+
+/** The bundled macOS helper takes one scoped file operation over stdin. */
+export function callDesktopFileHelper(executable: string, action: 'fs-read' | 'fs-write', payload: string, signal: AbortSignal): Promise<string | null> {
+  return new Promise((resolve) => {
+    const child = execFile(executable, [action], {
+      signal, timeout: 10_000, maxBuffer: 2 * 1024 * 1024, killSignal: 'SIGKILL',
+    }, (error, stdout) => resolve(error ? null : stdout));
+    child.stdin?.on('error', () => undefined);
+    child.stdin?.end(payload);
   });
 }
 

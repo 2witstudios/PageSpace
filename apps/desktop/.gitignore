@@ -31,3 +31,6 @@ Thumbs.db
 *.rpm
 *.AppImage
 *.snap
+
+# Platform-specific Desktop bridge resources
+build/local-bridge/

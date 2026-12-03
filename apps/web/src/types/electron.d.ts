@@ -21,6 +21,7 @@ export interface ElectronAPI {
    * assuming `pagespace://`. Absent in older shells; treat that as `pagespace`.
    */
   appVariant?: string;
+  localBridge?: { openSetup(driveId: string): Promise<boolean> };
   auth: {
     /**
      * Gets the opaque session token from Electron's secure storage.

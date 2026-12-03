@@ -213,17 +213,17 @@ describe('EnvApprovalCard — the owner\'s passkey', () => {
     fetchWithAuthMock.mockImplementation(async (_url: string, init?: RequestInit) => {
       if (!init || init.method !== 'POST') return jsonResponse(PENDING);
       posted = JSON.parse(String(init.body));
-      return jsonResponse({ challengeId: 'ch_1', outcome: 'allowed', scope: '30d' });
+      return jsonResponse({ challengeId: 'ch_1', outcome: 'allowed', scope: 'once' });
     });
     const submitAnswers = renderCard();
     await waitFor(() => expect(screen.getByTestId('env-approval-allow')).toBeTruthy());
     fireEvent.click(screen.getByTestId('env-approval-allow'));
     await waitFor(() => expect(submitAnswers).toHaveBeenCalledTimes(1));
-    // The default scope is 30d, so THAT scope's challenge is what the authenticator signs.
+    // The default scope is once, so THAT scope's challenge is what the authenticator signs.
     expect(startAuthenticationMock).toHaveBeenCalledWith({
-      optionsJSON: { challenge: 'Y2hhbC0zMGQ', rpId: 'pagespace.test', allowCredentials: [{ id: 'cred-a', type: 'public-key' }], userVerification: 'preferred' },
+      optionsJSON: { challenge: 'Y2hhbC1vbmNl', rpId: 'pagespace.test', allowCredentials: [{ id: 'cred-a', type: 'public-key' }], userVerification: 'preferred' },
     });
-    expect(posted).toEqual({ decision: 'allow', scope: '30d', assertion: EXPECTED_ASSERTION });
+    expect(posted).toEqual({ decision: 'allow', scope: 'once', assertion: EXPECTED_ASSERTION });
   });
 
   it('signs the challenge for the SCOPE the owner selected, not a fixed one (Codex P1 on #2599)', async () => {
@@ -235,16 +235,16 @@ describe('EnvApprovalCard — the owner\'s passkey', () => {
     });
     const submitAnswers = renderCard();
     await waitFor(() => expect(screen.getByTestId('env-approval-allow')).toBeTruthy());
-    fireEvent.change(screen.getByLabelText('Remember for'), { target: { value: 'once' } });
+    fireEvent.change(screen.getByLabelText('Remember for'), { target: { value: 'session' } });
     fireEvent.click(screen.getByTestId('env-approval-allow'));
     await waitFor(() => expect(submitAnswers).toHaveBeenCalledTimes(1));
-    expect(startAuthenticationMock.mock.calls[0]![0]).toMatchObject({ optionsJSON: { challenge: 'Y2hhbC1vbmNl' } });
-    expect(posted?.scope).toBe('once');
+    expect(startAuthenticationMock.mock.calls[0]![0]).toMatchObject({ optionsJSON: { challenge: 'Y2hhbC1zZXNz' } });
+    expect(posted?.scope).toBe('session');
   });
 
   it('refuses to sign when the route offered no challenge for the selected scope, rather than signing the wrong one', async () => {
     fetchWithAuthMock.mockImplementation(async (_url: string, init?: RequestInit) => {
-      if (!init || init.method !== 'POST') return jsonResponse({ ...PENDING, webauthn: { ...PENDING.webauthn, challenges: { '30d': 'Y2hhbC0zMGQ' } } });
+      if (!init || init.method !== 'POST') return jsonResponse({ ...PENDING, webauthn: { ...PENDING.webauthn, challenges: { once: 'Y2hhbC1vbmNl' } } });
       throw new Error('the POST must not happen');
     });
     renderCard();

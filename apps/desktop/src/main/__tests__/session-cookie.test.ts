@@ -11,6 +11,7 @@ vi.mock('node-machine-id', () => ({ default: { machineIdSync: vi.fn(() => 'machi
 import { session } from 'electron';
 import { loadAuthSession } from '../auth-storage';
 import { setCachedSession } from '../state';
+import { getAppOrigin } from '../app-url';
 import {
   buildSessionCookie,
   setSessionCookie,
@@ -66,11 +67,13 @@ describe('restoreSessionCookie', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     setCachedSession(undefined);
+    vi.mocked(getAppOrigin).mockReturnValue('https://pagespace.ai');
     vi.mocked(session.defaultSession.cookies.set).mockResolvedValue(undefined);
   });
 
   it('given a stored session, should re-write its cookie at startup', async () => {
     vi.mocked(loadAuthSession).mockResolvedValue({
+      origin: 'https://pagespace.ai',
       sessionToken: 'ps_sess_stored',
       csrfToken: 'c',
       deviceToken: 'd',
@@ -79,6 +82,23 @@ describe('restoreSessionCookie', () => {
     expect(session.defaultSession.cookies.set).toHaveBeenCalledWith(
       expect.objectContaining({ value: 'ps_sess_stored' }),
     );
+  });
+
+  it('does not restore a saved session after switching deployments and restarting', async () => {
+    vi.mocked(getAppOrigin).mockReturnValue('http://localhost:3000');
+    vi.mocked(loadAuthSession).mockResolvedValue({ origin: 'https://pagespace.ai', sessionToken: 'ps_sess_original' });
+
+    await restoreSessionCookie();
+
+    expect(session.defaultSession.cookies.set).not.toHaveBeenCalled();
+  });
+
+  it('does not restore a legacy session whose issuing origin is unknown', async () => {
+    vi.mocked(loadAuthSession).mockResolvedValue({ sessionToken: 'ps_sess_legacy' });
+
+    await restoreSessionCookie();
+
+    expect(session.defaultSession.cookies.set).not.toHaveBeenCalled();
   });
 
   it('given no stored session, should write no cookie', async () => {

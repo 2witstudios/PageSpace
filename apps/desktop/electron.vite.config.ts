@@ -22,6 +22,11 @@ const define = { __APP_VARIANT__: JSON.stringify(variant) };
 
 export default defineConfig({
   main: {
+    resolve: {
+      alias: {
+        '@pagespace/lib/env-bridge/desktop-pairing': resolve(__dirname, '../../packages/lib/src/env-bridge/desktop-pairing.ts'),
+      },
+    },
     define,
     build: {
       outDir: `${outRoot}/main`,

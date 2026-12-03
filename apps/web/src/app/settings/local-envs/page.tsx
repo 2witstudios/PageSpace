@@ -15,6 +15,7 @@
  * each row links to.
  */
 
+import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { ArrowLeft, AlertTriangle, Laptop, Loader2 } from 'lucide-react';
@@ -25,6 +26,8 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { useEnvApprovals, useOwnerMachines, type OwnerMachine } from '@/hooks/drive-envs/useEnvApprovals';
 import { EnvActivityPanel } from '@/components/agents/EnvActivityPanel';
 import { EnvApprovalsList } from '@/components/settings/EnvApprovalsList';
+import { openComputerSetup } from '@/lib/open-computer-setup';
+import { useDriveStore } from '@/hooks/useDrive';
 import { GlobalAssistantVisibilityToggle } from '@/components/settings/GlobalAssistantVisibilityToggle';
 
 function statusOf(machine: OwnerMachine): { label: string; variant: 'default' | 'secondary' | 'outline' | 'destructive' } {
@@ -41,6 +44,10 @@ export default function LocalEnvironmentsSettingsPage() {
   const router = useRouter();
   const machines = useOwnerMachines();
   const approvals = useEnvApprovals();
+  const drives = useDriveStore((state) => state.drives);
+  const fetchDrives = useDriveStore((state) => state.fetchDrives);
+  const canConnect = drives.some((drive) => !drive.isTrashed && (drive.isOwned || drive.role === 'ADMIN'));
+  useEffect(() => { void fetchDrives(); }, [fetchDrives]);
 
   return (
     <div className="container mx-auto py-10 space-y-8 px-10">
@@ -51,6 +58,9 @@ export default function LocalEnvironmentsSettingsPage() {
         </Button>
         <h1 className="text-3xl font-bold mb-2">Local environments</h1>
         <p className="text-muted-foreground">Your own computers, enrolled as environments. What each is running right now, and what it will run without asking you.</p>
+        {canConnect && !machines.isLoading && !machines.isError && (
+          <Button className="mt-4" onClick={() => void openComputerSetup()}>Connect this computer</Button>
+        )}
       </div>
 
       <Alert>
@@ -78,7 +88,7 @@ export default function LocalEnvironmentsSettingsPage() {
             <CardContent className="py-8 text-center">
               <Laptop className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
               <h3 className="text-lg font-semibold mb-2">No machines enrolled</h3>
-              <p className="text-muted-foreground">Enroll one from a drive&apos;s New session flow: choose &quot;This computer&quot;.</p>
+              <p className="text-muted-foreground">Connect this computer to choose a folder in PageSpace Desktop.</p>
             </CardContent>
           </Card>
         ) : (

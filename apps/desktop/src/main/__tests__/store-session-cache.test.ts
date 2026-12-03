@@ -82,12 +82,14 @@ function getRegisteredHandler(channel: string): (...args: unknown[]) => Promise<
 }
 
 const OLD_SESSION: StoredAuthSession = {
+  origin: 'https://pagespace.ai',
   sessionToken: 'ps_sess_OLD_startup_token',
   csrfToken: 'csrf_old',
   deviceToken: 'ps_dev_old',
 };
 
 const NEW_SESSION: StoredAuthSession = {
+  origin: 'https://pagespace.ai',
   sessionToken: 'ps_sess_NEW_refreshed_token',
   csrfToken: 'csrf_new',
   deviceToken: 'ps_dev_new',

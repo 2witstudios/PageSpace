@@ -28,6 +28,7 @@ import { useEditingSession } from '@/retained/stores/useEditingSession';
 import type { DriveWithAgents } from '@/retained/hooks/page-agents/usePageAgents';
 import { type DriveEnvServerPolicy, MAX_DRIVE_ENV_LABEL_LENGTH, MAX_DRIVE_ENV_NAME_LENGTH, type DriveEnvDTO } from '@pagespace/lib/drive-envs/env-contract';
 import { canSelectAssistantEnvironment } from '@pagespace/lib/permissions/local-environment-access';
+import { openComputerSetup } from '@/retained/lib/open-computer-setup';
 import { LocalEnvEnrollmentPanel, type LocalEnvEnrollmentIssue } from './LocalEnvEnrollment';
 
 export type SpawnKind = 'agent' | 'shell' | 'assistant';
@@ -458,6 +459,10 @@ export function useSpawnSession(
       canRunSandbox={canRunSandbox}
       canCreateEnv={canCreateEnv}
       canCreateLocalEnv={canCreateLocalEnv}
+      onConnectComputer={() => {
+        const driveId = spawnTarget?.driveId;
+        if (driveId) void openComputerSetup(driveId);
+      }}
       enrollment={enrollment}
       onDismissEnrollment={() => setEnrollment(null)}
       newEnvFrom={newEnvFrom}
@@ -521,6 +526,7 @@ function SpawnSessionPalette({
   canRunSandbox,
   canCreateEnv,
   canCreateLocalEnv,
+  onConnectComputer,
   enrollment,
   onDismissEnrollment,
   newEnvFrom,
@@ -583,6 +589,7 @@ function SpawnSessionPalette({
   canCreateEnv: boolean;
   /** Whether the create step may offer "This computer". */
   canCreateLocalEnv: boolean;
+  onConnectComputer: () => void;
   /** A just-created LOCAL env's one-time code, shown until dismissed; pre-empts every other step. */
   enrollment: PendingEnrollment | null;
   onDismissEnrollment: () => void;
@@ -845,6 +852,12 @@ function SpawnSessionPalette({
               <>
                 <CommandSeparator />
                 <CommandGroup>
+                  {canCreateLocalEnv && (
+                    <CommandItem value="connect-computer-Connect this computer" disabled={spawning} onSelect={onConnectComputer}>
+                      <Laptop className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                      <span className="truncate">Connect this computer</span>
+                    </CommandItem>
+                  )}
                   <CommandItem
                     value="new-environment-New environment"
                     disabled={spawning}
@@ -922,6 +935,12 @@ function SpawnSessionPalette({
               <>
                 <CommandSeparator />
                 <CommandGroup>
+                  {canCreateLocalEnv && (
+                    <CommandItem value="connect-computer-Connect this computer" disabled={spawning} onSelect={onConnectComputer}>
+                      <Laptop className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                      <span className="truncate">Connect this computer</span>
+                    </CommandItem>
+                  )}
                   <CommandItem
                     value="new-environment-New environment"
                     disabled={spawning}
@@ -1072,50 +1091,53 @@ function NewEnvironmentForm({
               <span className="block text-xs text-muted-foreground">A machine PageSpace runs for this drive.</span>
             </span>
           </label>
-          <label className="flex items-start gap-2 text-sm">
-            <input
-              type="radio"
-              name={`${formId}-substrate`}
-              aria-label="This computer"
-              className="mt-1"
-              checked={envSubstrate === 'local'}
-              onChange={() => setEnvSubstrate('local')}
-            />
-            <span>
-              <span className="font-medium">This computer</span>
-              <span className="block text-xs text-muted-foreground">
-                Your own machine, enrolled with the PageSpace CLI. You will be shown a one-time code next.
-              </span>
-            </span>
-          </label>
-          {envSubstrate === 'local' && (
-            /* What PageSpace may ask this machine to do — the server policy,
-               chosen here and enforced when a grant is signed. Files are the
-               safe default (blast radius = the roots in the machine's own
-               policy file); commands are a separate decision with the
-               README's words beside it. */
-            <div className="space-y-1.5 pt-1">
-              <div className="text-xs font-medium text-muted-foreground">PageSpace may ask this computer to</div>
-              <label className="flex items-start gap-2 text-sm">
-                <input type="checkbox" aria-label="Read files" className="mt-1" checked={allowFsRead} onChange={(event) => setAllowFsRead(event.target.checked)} />
-                <span>Read files <span className="block text-xs text-muted-foreground">Inside the folders your policy file allows.</span></span>
-              </label>
-              <label className="flex items-start gap-2 text-sm">
-                <input type="checkbox" aria-label="Write files" className="mt-1" checked={allowFsWrite} onChange={(event) => setAllowFsWrite(event.target.checked)} />
-                <span>Write files <span className="block text-xs text-muted-foreground">Inside the same folders.</span></span>
-              </label>
-              <label className="flex items-start gap-2 text-sm">
-                <input type="checkbox" aria-label="Run commands" className="mt-1" checked={allowExec} onChange={(event) => setAllowExec(event.target.checked)} />
-                <span>
-                  Run commands
-                  <span className="block text-xs text-muted-foreground">
-                    A command runs as you, on this computer, with no sandbox around it: it can read any file you can read, change any file you
-                    can change, reach anything on your network, and use any credential in your home directory. Off unless you turn it on.
-                  </span>
+          <details open={envSubstrate === 'local' ? true : undefined}>
+            <summary className="cursor-pointer text-sm text-muted-foreground">Advanced setup</summary>
+            <label className="flex items-start gap-2 pt-2 text-sm">
+              <input
+                type="radio"
+                name={`${formId}-substrate`}
+                aria-label="This computer"
+                className="mt-1"
+                checked={envSubstrate === 'local'}
+                onChange={() => setEnvSubstrate('local')}
+              />
+              <span>
+                <span className="font-medium">This computer</span>
+                <span className="block text-xs text-muted-foreground">
+                  Your own machine, enrolled with the PageSpace CLI. You will be shown a one-time code next.
                 </span>
-              </label>
-            </div>
-          )}
+              </span>
+            </label>
+            {envSubstrate === 'local' && (
+              /* What PageSpace may ask this machine to do — the server policy,
+                 chosen here and enforced when a grant is signed. Files are the
+                 safe default (blast radius = the roots in the machine's own
+                 policy file); commands are a separate decision with the
+                 README's words beside it. */
+              <div className="space-y-1.5 pt-1">
+                <div className="text-xs font-medium text-muted-foreground">PageSpace may ask this computer to</div>
+                <label className="flex items-start gap-2 text-sm">
+                  <input type="checkbox" aria-label="Read files" className="mt-1" checked={allowFsRead} onChange={(event) => setAllowFsRead(event.target.checked)} />
+                  <span>Read files <span className="block text-xs text-muted-foreground">Inside the folders your policy file allows.</span></span>
+                </label>
+                <label className="flex items-start gap-2 text-sm">
+                  <input type="checkbox" aria-label="Write files" className="mt-1" checked={allowFsWrite} onChange={(event) => setAllowFsWrite(event.target.checked)} />
+                  <span>Write files <span className="block text-xs text-muted-foreground">Inside the same folders.</span></span>
+                </label>
+                <label className="flex items-start gap-2 text-sm">
+                  <input type="checkbox" aria-label="Run commands" className="mt-1" checked={allowExec} onChange={(event) => setAllowExec(event.target.checked)} />
+                  <span>
+                    Run commands
+                    <span className="block text-xs text-muted-foreground">
+                      A command runs as you, on this computer, with no sandbox around it: it can read any file you can read, change any file you
+                      can change, reach anything on your network, and use any credential in your home directory. Off unless you turn it on.
+                    </span>
+                  </span>
+                </label>
+              </div>
+            )}
+          </details>
         </fieldset>
       )}
       <div className="flex items-center gap-2">

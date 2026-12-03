@@ -167,6 +167,14 @@ function harness(overrides: Partial<DispatcherDeps> = {}) {
 const verified = (frame: Frame) => verifyMachineResult({ frame: frame as MachineResultFrame, machinePublicKey, verify: ed25519Verify, hash: envBridgeHash });
 
 describe('dispatcher — every grant: verifyGrant → decideExecution → runner ONLY on allow; every reply signed; every decision audited', () => {
+  it('refuses a signed command when Desktop approved file reads only', async () => {
+    const h = harness({ localOperationLimit: ['fs_read'] });
+    expect(await h.dispatcher.handle(execFrame())).toMatchObject({
+      kind: 'reply', frame: { type: 'grant_denied', reason: 'machine_denied' },
+    });
+    expect(h.spawnRun).not.toHaveBeenCalled();
+  });
+
   it('R1: given NO policy file (null), should deny every grant `no_policy`, audit it, answer a signed grant_denied, and never touch the runner', async () => {
     const h = harness({ policy: () => null });
     const result = await h.dispatcher.handle(execFrame());

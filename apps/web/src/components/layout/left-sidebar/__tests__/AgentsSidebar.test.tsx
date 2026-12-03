@@ -2998,6 +2998,7 @@ describe('AgentsSidebar', () => {
       mockPost.mockResolvedValue({ env: localEnv, enrollment: { enrollmentId: 'enr_1', code: CODE, expiresAt: expiresAt() } });
       renderSidebar();
       await openCreateStep(user);
+      await user.click(screen.getByText('Advanced setup'));
       await user.click(screen.getByLabelText('This computer'));
       // No second "what is it called" question: the name IS the machine's name.
       expect(screen.queryByLabelText('Machine label')).toBeNull();
@@ -3022,6 +3023,7 @@ describe('AgentsSidebar', () => {
       await openCreateStep(user);
       // Nothing policy-shaped is on screen for a cloud sandbox.
       expect(screen.queryByLabelText('Run commands')).toBeNull();
+      await user.click(screen.getByText('Advanced setup'));
       await user.click(screen.getByLabelText('This computer'));
       expect((await screen.findByLabelText('Read files')) as HTMLInputElement).toBeChecked();
       expect(screen.getByLabelText('Write files') as HTMLInputElement).toBeChecked();
@@ -3041,12 +3043,14 @@ describe('AgentsSidebar', () => {
       respondWithSessions([], []);
       renderSidebar();
       await openCreateStep(user);
+      await user.click(screen.getByText('Advanced setup'));
       await user.click(screen.getByLabelText('This computer'));
       await user.click(await screen.findByLabelText('Run commands'));
       await user.click(screen.getByLabelText('Write files'));
       expect(screen.getByLabelText('Run commands') as HTMLInputElement).toBeChecked();
       await user.click(screen.getByRole('button', { name: 'Cancel' }));
       await user.click(await screen.findByText('New environment'));
+      await user.click(screen.getByText('Advanced setup'));
       await user.click(await screen.findByLabelText('This computer'));
       expect((await screen.findByLabelText('Run commands')) as HTMLInputElement).not.toBeChecked();
       expect(screen.getByLabelText('Write files') as HTMLInputElement).toBeChecked();
@@ -3060,6 +3064,7 @@ describe('AgentsSidebar', () => {
       mockPost.mockResolvedValue({ env: localEnv, enrollment: { enrollmentId: 'enr_1', code: CODE, expiresAt: expiresAt() } });
       renderSidebar();
       await openCreateStep(user);
+      await user.click(screen.getByText('Advanced setup'));
       await user.click(screen.getByLabelText('This computer'));
       await user.type(screen.getByLabelText('Environment name'), 'mac');
       await user.click(screen.getByLabelText('Run commands'));
@@ -3067,6 +3072,7 @@ describe('AgentsSidebar', () => {
       await waitFor(() => expect(mockPost).toHaveBeenCalledWith('/api/drives/drive-1/envs', expect.objectContaining({ serverPolicy: { ops: ['fs_read', 'fs_write', 'exec'], checkpoint: false } })));
       await user.click(await screen.findByRole('button', { name: 'Done' }));
       await user.click(await screen.findByText('New environment'));
+      await user.click(screen.getByText('Advanced setup'));
       await user.click(await screen.findByLabelText('This computer'));
       expect((await screen.findByLabelText('Run commands')) as HTMLInputElement).not.toBeChecked();
     });
@@ -3078,6 +3084,7 @@ describe('AgentsSidebar', () => {
       mockPost.mockResolvedValue({ env: localEnv, enrollment: { enrollmentId: 'enr_1', code: CODE, expiresAt: expiresAt() } });
       renderSidebar();
       await openCreateStep(user);
+      await user.click(screen.getByText('Advanced setup'));
       await user.click(screen.getByLabelText('This computer'));
       await user.type(screen.getByLabelText('Environment name'), 'mac');
       await user.click(screen.getByLabelText('Run commands'));
@@ -3100,6 +3107,7 @@ describe('AgentsSidebar', () => {
       mockPost.mockResolvedValue({ env: localEnv, enrollment: { enrollmentId: 'enr_1', code: CODE, expiresAt: expiresAt() } });
       renderSidebar();
       await openCreateStep(user);
+      await user.click(screen.getByText('Advanced setup'));
       await user.click(screen.getByLabelText('This computer'));
       await user.type(screen.getByLabelText('Environment name'), 'mac');
       await user.click(screen.getByRole('button', { name: 'Create environment' }));
@@ -3133,6 +3141,7 @@ describe('AgentsSidebar', () => {
       mockPost.mockResolvedValue({ env: localEnv, enrollment: { enrollmentId: 'enr_1', code: CODE, expiresAt: expiresAt() } });
       renderSidebar();
       await openCreateStep(user);
+      await user.click(screen.getByText('Advanced setup'));
       await user.click(screen.getByLabelText('This computer'));
       await user.type(screen.getByLabelText('Environment name'), 'mac');
       await user.click(screen.getByRole('button', { name: 'Create environment' }));
@@ -3159,6 +3168,7 @@ describe('AgentsSidebar', () => {
       await user.click(screen.getByLabelText('New session'));
       await user.click(await screen.findByText('Researcher'));
       await user.click(await screen.findByText('New environment…'));
+      await user.click(screen.getByText('Advanced setup'));
       await user.click(await screen.findByLabelText('This computer'));
       await user.type(screen.getByLabelText('Environment name'), 'mac');
       await user.click(screen.getByRole('button', { name: 'Create environment' }));
@@ -3204,6 +3214,7 @@ describe('AgentsSidebar', () => {
       mockPost.mockImplementationOnce(() => new Promise((resolve) => { resolveCreate = resolve; }));
       renderSidebar();
       await openCreateStep(user);
+      await user.click(screen.getByText('Advanced setup'));
       await user.click(screen.getByLabelText('This computer'));
       await user.type(screen.getByLabelText('Environment name'), 'mac');
       await user.click(screen.getByRole('button', { name: 'Create environment' }));
@@ -3231,6 +3242,7 @@ describe('AgentsSidebar', () => {
 
       // First create: submitted, then abandoned.
       await openCreateStep(user);
+      await user.click(screen.getByText('Advanced setup'));
       await user.click(screen.getByLabelText('This computer'));
       await user.type(screen.getByLabelText('Environment name'), 'mac');
       await user.click(screen.getByRole('button', { name: 'Create environment' }));
@@ -3238,6 +3250,7 @@ describe('AgentsSidebar', () => {
 
       // A newer create, half-filled and submitted.
       await openCreateStep(user);
+      await user.click(screen.getByText('Advanced setup'));
       await user.click(screen.getByLabelText('This computer'));
       await user.click(screen.getByLabelText('Run commands'));
       await user.type(screen.getByLabelText('Environment name'), 'studio');
@@ -3271,6 +3284,7 @@ describe('AgentsSidebar', () => {
 
       // A local create, submitted and then abandoned.
       await openCreateStep(user);
+      await user.click(screen.getByText('Advanced setup'));
       await user.click(screen.getByLabelText('This computer'));
       await user.type(screen.getByLabelText('Environment name'), 'mac');
       await user.click(screen.getByRole('button', { name: 'Create environment' }));
@@ -3448,6 +3462,7 @@ describe('AgentsSidebar', () => {
       mockPost.mockResolvedValue({ env: localEnv, enrollment: { enrollmentId: 'enr_1', code: CODE, expiresAt: expiresAt() } });
       renderSidebar();
       await openCreateStep(user);
+      await user.click(screen.getByText('Advanced setup'));
       await user.click(screen.getByLabelText('This computer'));
       await user.type(screen.getByLabelText('Environment name'), 'mac');
       await user.click(screen.getByRole('button', { name: 'Create environment' }));

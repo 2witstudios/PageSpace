@@ -130,10 +130,15 @@
       "entry": [
         "src/main/index.ts",
         "src/preload/index.ts",
+        "src/local-bridge/index.mjs",
+        "scripts/prepare-local-bridge.mjs",
         "electron.vite.config.ts"
       ],
       "project": [
         "src/**/*.ts"
+      ],
+      "ignoreDependencies": [
+        "@lydell/node-pty"
       ],
       "ignore": [
         "src/**/__tests__/**"
@@ -751,6 +756,7 @@
       "entry": [
         "src/bin.ts",
         "src/bin-pagespace-mcp.ts",
+        "src/env-bridge/desktop-worker.ts",
         "scripts/bundle-lib-core.mjs"
       ],
       "project": [

@@ -1,0 +1,1 @@
+- Connect a project folder to PageSpace from the macOS Desktop app. Confirm with a passkey, choose permissions, and reconnect from the menu bar.

@@ -19,6 +19,7 @@ import {
   isAllowedAppUrl,
   isTrustedSenderUrl,
 } from '../shared/navigation-guard';
+import { supportsLocalBridge, withLocalBridgesStopped } from './local-bridge';
 import { beginAuthExchangeFlow } from './auth-exchange-state';
 
 const storeAsAny = store as any;
@@ -36,9 +37,20 @@ function isTrustedSender(event: Electron.IpcMainInvokeEvent): boolean {
 }
 
 export function registerIPCHandlers(): void {
+  let appUrlSelection = 0;
   ipcMain.handle('get-app-url', () => getStartUrl());
 
-  ipcMain.handle('set-app-url', (event, url: string) => {
+  ipcMain.handle('local-bridge:open-setup', async (event, driveId: unknown) => {
+    if (!supportsLocalBridge() || !isTrustedSender(event) || !mainWindow ||
+      event.sender !== mainWindow.webContents || event.senderFrame !== event.sender.mainFrame ||
+      typeof driveId !== 'string' || !/^[a-zA-Z0-9_-]{0,128}$/.test(driveId)) return false;
+    const url = new URL('/settings/local-envs/connect', getAppOrigin());
+    if (driveId) url.searchParams.set('drive', driveId);
+    await shell.openExternal(url.href);
+    return true;
+  });
+
+  ipcMain.handle('set-app-url', async (event, url: string) => {
     if (!isTrustedSender(event)) {
       console.warn('[IPC] Blocked set-app-url from untrusted sender');
       return false;
@@ -52,8 +64,13 @@ export function registerIPCHandlers(): void {
       console.warn('[IPC] Blocked set-app-url for non-allowlisted URL:', url);
       return false;
     }
-    storeAsAny.set('appUrl', url);
-    return true;
+    const selection = ++appUrlSelection;
+    const saveSelection = () => {
+      if (selection !== appUrlSelection) return false;
+      storeAsAny.set('appUrl', url);
+      return true;
+    };
+    return new URL(url).origin === getAppOrigin() ? saveSelection() : withLocalBridgesStopped(saveSelection);
   });
 
   ipcMain.handle('retry-connection', () => {
@@ -111,17 +128,18 @@ export function registerIPCHandlers(): void {
       console.warn('[Auth IPC] Blocked auth:store-session from untrusted sender');
       return { success: false };
     }
-    await saveAuthSession(sessionData);
+    const origin = getAppOrigin();
+    await saveAuthSession(sessionData, origin);
     // Keep the in-memory cache in sync with what was just persisted. Without
     // this, getOrLoadSession() keeps serving the STALE startup token after a
     // refresh (it only re-reads disk when the cache is empty), so every API
     // call starts failing ~when the old token expires — the desktop
     // "random logout" — until a sleep/wake or restart repopulates the cache.
-    setCachedSession(sessionData);
+    setCachedSession({ ...sessionData, origin });
 
     // Also set the session cookie on the BrowserWindow's session
     // so subsequent page loads/fetches include the cookie
-    await setSessionCookie(sessionData.sessionToken);
+    await setSessionCookie(sessionData.sessionToken, origin);
 
     return { success: true };
   });
@@ -132,12 +150,11 @@ export function registerIPCHandlers(): void {
       return;
     }
     try {
-      await clearAuthSession();
-      // clearAuthSession only unlinks the file — invalidate the in-memory
-      // cache too so a known-bad token can't keep being served from memory.
-      setCachedSession(null);
-      await session.defaultSession.clearStorageData({
-        storages: ['cookies'],
+      await withLocalBridgesStopped(async () => {
+        await clearAuthSession();
+        // Invalidate the in-memory token as well as the persisted session.
+        setCachedSession(null);
+        await session.defaultSession.clearStorageData({ storages: ['cookies'] });
       });
 
       if (mainWindow && !mainWindow.isDestroyed()) {

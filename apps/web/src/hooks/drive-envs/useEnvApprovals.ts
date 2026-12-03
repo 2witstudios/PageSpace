@@ -30,6 +30,6 @@ export interface OwnerMachine {
 }
 
 export function useOwnerMachines(): { machines: OwnerMachine[]; isLoading: boolean; isError: boolean; refetch: () => void } {
-  const { data, error, isLoading, mutate } = useSWR<{ machines: OwnerMachine[] }>(OWNER_MACHINES_KEY, jsonFetcher, { revalidateOnFocus: false });
+  const { data, error, isLoading, mutate } = useSWR<{ machines: OwnerMachine[] }>(OWNER_MACHINES_KEY, jsonFetcher, { revalidateOnFocus: true });
   return { machines: data?.machines ?? [], isLoading, isError: error !== undefined, refetch: () => void mutate() };
 }

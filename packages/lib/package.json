@@ -321,6 +321,11 @@
       "import": "./dist/drive-envs/env-sprite-key.js",
       "require": "./dist/drive-envs/env-sprite-key.js"
     },
+    "./env-bridge/desktop-pairing": {
+      "types": "./dist/env-bridge/desktop-pairing.d.ts",
+      "import": "./dist/env-bridge/desktop-pairing.js",
+      "require": "./dist/env-bridge/desktop-pairing.js"
+    },
     "./env-bridge": {
       "types": "./dist/env-bridge/index.d.ts",
       "import": "./dist/env-bridge/index.js",
@@ -3654,6 +3659,7 @@
   },
   "typesVersions": {
     "*": {
+      "env-bridge/desktop-pairing": ["./dist/env-bridge/desktop-pairing.d.ts"],
       "validators/custom-domain": [
         "./dist/validators/custom-domain.d.ts"
       ],

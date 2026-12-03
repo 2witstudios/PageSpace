@@ -52,6 +52,9 @@ contextBridge.exposeInMainWorld('electron', {
   // into THIS app rather than into its sibling — the two register different
   // protocol schemes, and those links carry single-use auth exchange codes.
   appVariant: APP_IDENTITY.variant,
+  ...(process.platform === 'darwin' && APP_IDENTITY.variant === 'pagespace' && {
+    localBridge: { openSetup: (driveId: string) => ipcRenderer.invoke('local-bridge:open-setup', driveId) },
+  }),
 
   // Authentication
   auth: {

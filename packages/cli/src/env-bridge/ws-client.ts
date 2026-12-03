@@ -98,6 +98,7 @@ export interface BridgeConnectionDeps {
    * end here: the server's half of each PTY channel lived with that socket.
    */
   readonly onSocketClosed?: () => void;
+  readonly onAuthorized?: () => void;
   /** The clock a token's lifetime is counted on; `Date.now` when absent. */
   readonly now?: () => number;
 }
@@ -300,6 +301,7 @@ export function createBridgeConnection(deps: BridgeConnectionDeps): BridgeConnec
       session = ack.state;
       attempts = 0;
       deps.log('authorized');
+      deps.onAuthorized?.();
       if (tokenExpiresAt !== null) armRenew(target, tokenExpiresAt - now());
       await perform(target, ack.effects, frame);
     }

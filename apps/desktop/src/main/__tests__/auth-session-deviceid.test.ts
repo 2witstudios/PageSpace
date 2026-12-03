@@ -51,6 +51,7 @@ vi.mock('../state', () => ({
 vi.mock('../auth-storage', () => ({
   loadAuthSession: vi.fn(),
 }));
+vi.mock('../app-url', () => ({ getAppOrigin: () => 'https://pagespace.ai' }));
 
 vi.mock('../logger', () => ({
   logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },

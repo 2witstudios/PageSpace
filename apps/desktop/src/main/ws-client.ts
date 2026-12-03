@@ -91,7 +91,7 @@ export class WSClient {
    */
   private async getSessionToken(): Promise<string | null> {
     try {
-      const storedSession = await loadAuthSession();
+      const storedSession = await loadAuthSession(new URL(this.getBaseUrl()).origin);
 
       if (storedSession?.sessionToken) {
         return storedSession.sessionToken;

@@ -34,6 +34,8 @@
  */
 
 import type { SQL } from 'drizzle-orm';
+import { DESKTOP_PAIRING_KIND } from '../../env-bridge/desktop-pairing';
+import type { DriveEnvLocal } from '@pagespace/db/schema/drive-env-local';
 import type { SpriteHolderRowStamps } from '../../agent-workspaces/plan-workspace-lifecycle';
 import { MAX_DRIVE_ENVS_LISTED } from '../../drive-envs/env-contract';
 // Generic and pure despite its name: the length-aware "<base>", "<base> 2", … picker.
@@ -145,8 +147,9 @@ export interface NewDriveEnvLocalFacts {
   ownerId: string;
   label: string;
   enrollmentId: string;
-  enrollmentCodeHash: string;
-  enrollmentCodeExpiresAt: Date;
+  enrollmentCodeHash: string | null;
+  enrollmentCodeExpiresAt: Date | null;
+  desktop?: DesktopEnrollment;
   /**
    * The owner's explicit allow-set, written in the SAME transaction as the
    * code hash (GA wave 1). Required: the column's deny-all default is the
@@ -155,6 +158,19 @@ export interface NewDriveEnvLocalFacts {
    */
   serverPolicy: { ops: string[]; checkpoint: boolean };
 }
+
+export type DesktopEnrollment = {
+  requestHash: string;
+  origin: string;
+  envId: string;
+  enrollmentId: string;
+  machinePublicKey: string;
+  machineKeyFingerprint: string;
+  serverKeyId: string;
+  ownerCredentials: NonNullable<DriveEnvLocal['ownerCredentials']>;
+};
+
+export class DesktopPairingUnavailable extends Error {}
 
 export interface NewDriveEnvInput {
   driveId: string;
@@ -726,6 +742,7 @@ export async function createDbDriveEnvStore(now: () => Date = () => new Date()):
     { drives },
     { machineSpriteReclaims },
     { driveMembers },
+    { authHandoffTokens },
   ] = await Promise.all([
     import('@pagespace/db/db'),
     import('@pagespace/db/operators'),
@@ -735,6 +752,7 @@ export async function createDbDriveEnvStore(now: () => Date = () => new Date()):
     import('@pagespace/db/schema/core'),
     import('@pagespace/db/schema/machine-sprite-reclaims'),
     import('@pagespace/db/schema/members'),
+    import('@pagespace/db/schema/auth-handoff-tokens'),
   ]);
 
   /** A sibling row joined with its env's drive (the record carries `driveId` for the listing join). */
@@ -1028,17 +1046,38 @@ export async function createDbDriveEnvStore(now: () => Date = () => new Date()):
             .innerJoin(drives, eq(drives.id, driveEnvs.driveId))
             .where(and(eq(drives.ownerId, payerId), eq(driveEnvs.isHome, false)));
           if (n >= maxEnvs) return { ok: false as const, reason: 'limit_reached' as const };
+          const desktop = local?.desktop;
+          if (local && desktop) {
+            const [consumed] = await tx.delete(authHandoffTokens).where(and(
+              eq(authHandoffTokens.kind, DESKTOP_PAIRING_KIND),
+              eq(authHandoffTokens.tokenHash, desktop.requestHash),
+              sql`${authHandoffTokens.expiresAt} > clock_timestamp()`,
+              sql`${authHandoffTokens.payload}->>'ownerId' = ${local.ownerId}`,
+              sql`${authHandoffTokens.payload}->>'driveId' = ${driveId}`,
+              sql`${authHandoffTokens.payload}->>'origin' = ${desktop.origin}`,
+              sql`${authHandoffTokens.payload}->>'envId' = ${desktop.envId}`,
+              sql`EXISTS (SELECT 1 FROM ${drives} WHERE ${drives.id} = ${driveId} AND NOT ${drives.isTrashed})`,
+            )).returning({ id: authHandoffTokens.tokenHash });
+            if (!consumed) throw new DesktopPairingUnavailable();
+          }
           const [row] = await tx
             .insert(driveEnvs)
             // [D-OW-28] The creator's per-member cap carries the env's compute; null = the drive lead.
-            .values({ driveId, name, createdBy, costOwnerId: createdBy, substrate: local ? 'local' : 'sprite', createdAt: at, updatedAt: at })
+            .values({ id: desktop?.envId, driveId, name, createdBy, costOwnerId: createdBy, substrate: local ? 'local' : 'sprite', createdAt: at, updatedAt: at })
             .returning();
           if (!local) return { ok: true as const, env: row as DriveEnvRecord, local: null };
           // The sibling in the SAME transaction: a local env never exists
           // without its lifecycle row, and the composite FK holds both ways.
           const [sibling] = await tx
             .insert(driveEnvLocal)
-            .values({ envId: row!.id, ownerId: local.ownerId, label: local.label, enrollmentId: local.enrollmentId, enrollmentCodeHash: local.enrollmentCodeHash, enrollmentCodeExpiresAt: local.enrollmentCodeExpiresAt, serverPolicy: local.serverPolicy, createdAt: at, updatedAt: at })
+            .values({ envId: row!.id, ownerId: local.ownerId, label: local.label, enrollmentId: local.enrollmentId, enrollmentCodeHash: local.enrollmentCodeHash, enrollmentCodeExpiresAt: local.enrollmentCodeExpiresAt, serverPolicy: local.serverPolicy, ...(desktop && {
+              machinePublicKey: desktop.machinePublicKey,
+              machineKeyFingerprint: desktop.machineKeyFingerprint,
+              serverKeyId: desktop.serverKeyId,
+              ownerCredentials: desktop.ownerCredentials,
+              enrolledAt: at,
+              enrollmentCodeUsedAt: at,
+            }), createdAt: at, updatedAt: at })
             .returning();
           return { ok: true as const, env: row as DriveEnvRecord, local: { ...(sibling as Omit<DriveEnvLocalRecord, 'driveId'>), driveId } as DriveEnvLocalRecord };
         });

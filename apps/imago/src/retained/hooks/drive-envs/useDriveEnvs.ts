@@ -64,7 +64,8 @@ export function useDriveEnvs(
     enabled ? driveEnvsKey(driveId) : null,
     envsFetcher,
     {
-      revalidateOnFocus: false,
+      // Desktop enrollment can create a new row while this window is in the background.
+      revalidateOnFocus: true,
       // An environment is created and destroyed deliberately, by a person, and
       // its derived status only moves when a machine is provisioned or torn
       // down. Nothing here changes on its own often enough to poll for — the

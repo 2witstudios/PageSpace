@@ -156,6 +156,7 @@
       "name": "desktop",
       "version": "1.0.3",
       "dependencies": {
+        "@lydell/node-pty": "1.2.0-beta.18",
         "electron-store": "^10.0.0",
         "electron-updater": "^6.6.2",
         "node-machine-id": "^1.1.12",
@@ -163,12 +164,14 @@
         "zod": "^4.1.8",
       },
       "devDependencies": {
+        "@pagespace/lib": "workspace:*",
         "@types/node": "^20.17.12",
         "@types/ws": "^8.18.1",
         "@vitest/coverage-v8": "^2.1.0",
         "electron": "^33.3.1",
         "electron-builder": "^26.0.8",
         "electron-vite": "^4.0.1",
+        "esbuild": "^0.25.12",
         "eslint": "^9.36.0",
         "typescript": "^5.8.3",
         "typescript-eslint": "^8.59.0",
