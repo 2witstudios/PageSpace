@@ -1,3 +1,4 @@
+import { addressWithSearch, scopeDriveOf, withAllDrives } from '../drives/section-scope';
 import { isConsole, stageFor, type Stage } from '../stage/stage';
 
 /**
@@ -151,14 +152,18 @@ export const closeTab = (strip: TabStrip, id: string): { readonly tabs: readonly
  * back to its own index; DMs and the account to theirs. Only the chat and notifications, which
  * have no index of their own, go to the drive's chat or the root.
  */
-export const sectionPath = (stage: Stage): string => {
+export const sectionPath = (stage: Stage, homeDriveId: string | null = null): string => {
+  const scopeDriveId = scopeDriveOf(stage);
   if (stage.driveId === null) {
-    if (stage.section === 'messages') return '/dm';
+    if (stage.section === 'messages' && scopeDriveId === null) return '/dm';
     if (stage.section === 'account') return '/account';
-    return '/';
+    if (stage.section !== 'messages') return '/';
   }
-  const drive = `/${encodeURIComponent(stage.driveId)}`;
-  return stage.section === 'chat' || stage.section === 'notifications' ? drive : `${drive}/${stage.section}`;
+  const driveId = scopeDriveId ?? homeDriveId ?? stage.driveId;
+  if (driveId === null || stage.section === 'notifications') return '/';
+  const drive = `/${encodeURIComponent(driveId)}`;
+  const path = stage.section === 'chat' ? drive : `${drive}/${stage.section}`;
+  return withAllDrives(path, stage.scopeDriveId === null);
 };
 
 const isImagoPath = (value: unknown): value is string =>
@@ -227,6 +232,8 @@ export const imagoPathOf = (href: string, origin: string, basePath: string): str
     return null;
   }
   if (url.origin !== origin) return null;
-  if (url.pathname === basePath) return '/';
-  return url.pathname.startsWith(`${basePath}/`) ? url.pathname.slice(basePath.length) : null;
+  if (url.pathname === basePath) return addressWithSearch('/', url.searchParams.toString());
+  return url.pathname.startsWith(`${basePath}/`)
+    ? addressWithSearch(url.pathname.slice(basePath.length), url.searchParams.toString())
+    : null;
 };

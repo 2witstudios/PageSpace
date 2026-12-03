@@ -277,7 +277,7 @@ describe('stageFor() unknown and malformed paths', () => {
         stageFor('/dm/..'),
         stageFor('/%2E%2E/files'),
         stageFor('/drive 1'),
-        stageFor('/drive-1?x=1'),
+        stageFor('/drive-1%3Fx=1'),
         stageFor(`/drive-1/files/${'a'.repeat(129)}`),
       ],
       expected: [driveChat, driveChat, driveChat, root, root, root, root, driveChat],

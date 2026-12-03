@@ -31,7 +31,7 @@ export function renderBrandChip(props: BrandChipRenderProps): ReactNode {
   const { drives, currentId, open, onToggle, switcher } = props;
   const drive = drives?.find((entry) => entry.id === currentId) ?? null;
   const current = props.organization ?? drive;
-  const label = current === null ? 'Switch drive' : props.organization ? `Switch workspace: ${current.name}` : `Switch drive: ${current.name}`;
+  const label = current === null ? (currentId === null ? 'Switch drive: All drives' : 'Switch drive') : props.organization ? `Switch workspace: ${current.name}` : `Switch drive: ${current.name}`;
   // On an org's own pages the tile is the org's: its avatar over its initial.
   const mark = props.organization
     ? { name: props.organization.name, orgAvatarUrl: props.organization.avatarUrl }
@@ -46,7 +46,7 @@ export function renderBrandChip(props: BrandChipRenderProps): ReactNode {
             {renderIcon({ name: 'grid' })}
           </span>
         )}
-        {renderRailTooltip(current?.name ?? 'Drives')}
+        {renderRailTooltip(current?.name ?? (currentId === null ? 'All drives' : 'Drives'))}
       </button>
       {switcher}
     </div>

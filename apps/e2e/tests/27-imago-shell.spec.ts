@@ -3,9 +3,11 @@ import { factories } from '@pagespace/db/test/factories';
 import { provisionHomeDriveIfNeeded } from '@pagespace/lib/onboarding/home-drive';
 import { test, expect } from '../fixtures/auth.fixture';
 import {
+  addressIs,
   deleteUsers,
   emailedMagicLink,
   hydrated,
+  imagoAllDrivesPath,
   imagoPath,
   imagoUser,
   pathnameIs,
@@ -74,16 +76,17 @@ test.beforeAll(async () => {
 });
 
 test.describe('signed in', () => {
-  test('/imago lands on the Home drive chat stage', async ({ page }) => {
+  test('/imago lands in Chat with All drives selected', async ({ page }) => {
     await page.goto('/imago');
 
-    await page.waitForURL(pathnameIs(imagoPath(homeDriveId)));
+    await page.waitForURL(addressIs(imagoAllDrivesPath(homeDriveId)));
     await expect(shell(page)).toHaveAttribute('data-section', 'chat');
     // The chat's own list is its history of past chats (IMG-6.5).
     await expect(shell(page)).toHaveAttribute('data-list', 'list');
     await expect(listPane(page).getByRole('region', { name: 'Chat history' })).toBeVisible();
     await expect(page.getByRole('complementary', { name: 'Imago', exact: true })).toBeVisible();
-    await expect(railLink(page, 'Home')).toHaveAttribute('aria-current', 'page');
+    await expect(listPane(page).getByRole('button', { name: 'Showing all drives', exact: true })).toBeVisible();
+    await expect(railLink(page, 'Chat')).toHaveAttribute('aria-current', 'page');
   });
 
   test('the rail and shell keep their DOM nodes across chat → files → settings → chat', async ({
@@ -97,7 +100,7 @@ test.describe('signed in', () => {
     const stops = [
       { link: 'Pages', section: 'files', path: imagoPath(homeDriveId, 'files') },
       { link: 'Drive settings', section: 'settings', path: imagoPath(homeDriveId, 'settings') },
-      { link: 'Home', section: 'chat', path: imagoPath(homeDriveId) },
+      { link: 'Chat', section: 'chat', path: imagoPath(homeDriveId) },
     ];
     for (const stop of stops) {
       await railLink(page, stop.link).click();

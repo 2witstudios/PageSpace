@@ -8,6 +8,7 @@ import { chatPlugin } from '../../chat/chat-plugin';
 import { fileIcon } from '../../files/tree-view/tree-view';
 import type { DriveSummary } from '../../frame/drives/drives';
 import { railDrive } from '../../frame/rail/rail-items';
+import { scopeDriveOf, withAllDrives } from '../../frame/drives/section-scope';
 import type { Stage } from '../../frame/stage/stage';
 import type { UiState } from '../../store/state';
 import { getUiState, useUiState } from '../../store/store';
@@ -60,6 +61,7 @@ export function CommandPalette({ stage, homeDriveId, drives, delayMs }: CommandP
   const open = useUiState(selectOpen);
   const query = useUiState(selectQuery);
   const allDrives = useUiState(selectAllDrives);
+  const allDrivesScope = scopeDriveOf(stage) === null;
   const active = useUiState(selectActive);
   const idPrefix = useId();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -115,7 +117,7 @@ export function CommandPalette({ stage, homeDriveId, drives, delayMs }: CommandP
     const { href, agent } = destinationFor(result);
     if (agent !== null) dispatch(chatPlugin.transactions.selectAgent, agent);
     close();
-    router.push(href);
+    router.push(withAllDrives(href, allDrivesScope));
   };
 
   return renderPalette({

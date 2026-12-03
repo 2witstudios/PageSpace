@@ -17,6 +17,7 @@ const router = vi.hoisted(() => ({ pushed: [] as string[] }));
 const favorites = vi.hoisted(() => ({ add: vi.fn(async () => {}), remove: vi.fn(async () => {}) }));
 
 vi.mock('next/navigation', () => ({
+  useSearchParams: () => new URLSearchParams(),
   useRouter: () => ({ push: (href: string) => router.pushed.push(href) }),
 }));
 // The retained layer is the seam: its surface is a passthrough, its favorites store is recorded.

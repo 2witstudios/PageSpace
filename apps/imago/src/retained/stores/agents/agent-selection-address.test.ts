@@ -20,7 +20,7 @@ describe('agentSelectionAddress()', () => {
         agentSelectionAddress('/dashboard/agents?workspace=w1&c=c1', null, '/imago/home/agents'),
         agentSelectionAddress('/dashboard/agents', null, '/imago/home/agents'),
       ],
-      expected: ['/imago/home/agents?workspace=w1&c=c1', '/imago/home/agents'],
+      expected: ['/imago/home/agents?workspace=w1&c=c1&scope=all', '/imago/home/agents?scope=all'],
     });
   });
 });

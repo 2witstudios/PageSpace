@@ -39,18 +39,18 @@ function TabItem(props: TabItemProps) {
 
 export type TabBarProps = {
   readonly stage: Stage;
-  /** Whose tabs these are: the drive the spine links into (DEC-C6: per drive). */
+  /** Whose tabs these are: a drive or All drives. */
   readonly driveKey: string;
-  /** That drive's home, where New tab opens; null with no drive, when New tab asks what to create. */
+  /** The scope's Chat address, where New tab opens; null with no drive, when New tab asks what to create. */
   readonly homeHref: string | null;
 };
 
 /**
  * The open-pages tab bar (IMC-1.5). Browser-style, as in classic: a navigation loads into the
  * active tab, and Back and Forward step through that tab's own history (off a tab, on a section
- * or the chat, Back returns to the active tab). New tab opens a tab on the drive's home, as a
+ * or the chat, Back returns to the active tab). New tab opens a tab on the scope's Chat address, as a
  * browser's does, and what opens next loads into it; ⌘/Ctrl-click and middle-click open pages
- * in background tabs. Tabs persist per drive under imago's own key.
+ * in background tabs. Tabs persist per scope under imago's own key.
  */
 export function TabBar({ stage, driveKey, homeHref }: TabBarProps) {
   const router = useRouter();
@@ -58,7 +58,7 @@ export function TabBar({ stage, driveKey, homeHref }: TabBarProps) {
   useNewTabClicks(stage);
 
   const active = activeTabOf({ tabs: open.tabs, active: open.activeId });
-  const onTab = active !== null && active.path === open.pathname;
+  const onTab = active !== null && active.path === open.address;
   const back = onTab ? stepTab(active, 'back') : active;
   const forward = onTab ? stepTab(active, 'forward') : null;
 

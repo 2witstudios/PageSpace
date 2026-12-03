@@ -1,6 +1,9 @@
 'use client';
 
 import { useState } from 'react';
+import { useRouteAddress } from "@/ui/frame/drives/use-section-scope";
+import { scopeDriveOf, withDmScope } from "@/ui/frame/drives/section-scope";
+import { stageFor } from "@/ui/frame/stage/stage";
 import { useRouter } from '@/retained-adapters/navigation';
 import { Button } from '@/retained/components/ui/button';
 import { Avatar, AvatarFallback, AvatarImage } from '@/retained/components/ui/avatar';
@@ -24,6 +27,7 @@ const fetcher = async (url: string) => {
 /** C-DM-New: pick a person grouped by how the viewer knows them, then open the chat. */
 export default function NewConversationPage() {
   const router = useRouter();
+  const scopeDriveId = scopeDriveOf(stageFor(useRouteAddress()));
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
   const [isCreating, setIsCreating] = useState(false);
@@ -61,7 +65,7 @@ export default function NewConversationPage() {
 
       // The conversation page only draws ids in the viewer's list, which has not met this one yet.
       await refresh();
-      router.push(`/dashboard/dms/${conversation.id}`);
+      router.push(withDmScope(`/dm/${encodeURIComponent(conversation.id)}`, scopeDriveId));
     } catch (error) {
       toast.error((error as Error).message || 'Failed to start conversation');
       setIsCreating(false);
@@ -153,7 +157,7 @@ export default function NewConversationPage() {
                           className="shrink-0 whitespace-nowrap text-[12.5px] font-medium text-primary"
                           onClick={(event) => {
                             event.stopPropagation();
-                            router.push(`/dashboard/dms/${conversationId}`);
+                            router.push(withDmScope(`/dm/${encodeURIComponent(conversationId)}`, scopeDriveId));
                           }}
                         >
                           Open chat
@@ -174,7 +178,7 @@ export default function NewConversationPage() {
               </button>{' '}
               or invite them to a drive.
             </span>
-            <Button variant="outline" onClick={() => router.push('/dashboard/dms')} disabled={isCreating}>
+            <Button variant="outline" onClick={() => router.push(withDmScope('/dm', scopeDriveId))} disabled={isCreating}>
               Cancel
             </Button>
             <Button onClick={handleStartConversation} disabled={!selected || isCreating}>

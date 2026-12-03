@@ -1,7 +1,7 @@
 'use client';
 
 import type { ReactNode } from 'react';
-import type { DriveTool } from '../stage/stage';
+import type { DriveTool, Stage } from '../stage/stage';
 import { CalendarPane } from '../../tools/calendar/calendar-pane';
 import { ConsolePane } from '../../tools/agents/console-pane';
 import { WorkflowsPane } from '../../tools/workflows/workflows-pane';
@@ -9,9 +9,7 @@ import { ActivityPane } from '../../tools/activity/activity-pane';
 import { MembersPane } from '../../tools/members/members-pane';
 import { TrashPane } from '../../tools/trash/trash-pane';
 import { ScopeSwitch } from '../drives/scope-switch';
-import { useSectionScopes } from '../drives/use-section-scope';
-import { useIsHome } from '../drives/home-drive-context';
-import { hasScope, resolveScope } from '../drives/section-scope';
+import { hasScope, scopeDriveOf } from '../drives/section-scope';
 
 import type { ToolPaneProps } from './tool-pane.render';
 
@@ -21,12 +19,11 @@ import type { ToolPaneProps } from './tool-pane.render';
  * tool's screen in the middle. Calendar, Console and Activity carry a scope switch in their
  * head: this drive, or every drive.
  */
-export function ToolPane({ tool, driveId, ...chrome }: Omit<ToolPaneProps, 'scope'> & { readonly tool: DriveTool }): ReactNode {
-  const scopes = useSectionScopes();
-  const isHome = useIsHome(driveId);
+export function ToolPane({ tool, driveId, stage, ...chrome }: Omit<ToolPaneProps, 'scope'> & { readonly tool: DriveTool; readonly stage: Stage }): ReactNode {
   const scoped = hasScope(tool) ? tool : null;
-  const allDrives = scoped !== null && resolveScope(scopes, scoped, isHome) === 'all';
-  const scope = scoped === null ? null : <ScopeSwitch section={scoped} driveId={driveId} />;
+  const sidebarDriveId = scopeDriveOf(stage);
+  const allDrives = scoped !== null && sidebarDriveId === null;
+  const scope = scoped === null ? null : <ScopeSwitch stage={stage} driveId={sidebarDriveId} />;
   switch (tool) {
     case 'calendar':
       return <CalendarPane {...chrome} driveId={driveId} scope={scope} allDrives={allDrives} />;

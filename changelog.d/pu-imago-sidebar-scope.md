@@ -1,0 +1,1 @@
+- **All drives stays in view in Imago.** Chat opens in All drives, and opening a channel, direct message, file, or assigned task keeps that browsing scope. Use the scope switch to browse a specific drive, including your private Home drive, or return to All drives.

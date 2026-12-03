@@ -32,6 +32,9 @@ import { Input } from '@/retained/components/ui/input';
 import { post, fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
 import { uploadFileToS3 } from '@/retained/lib/upload/orchestrator';
 import { useUIStore } from '@/retained/stores/useUIStore';
+import { useRouteAddress } from '@/ui/frame/drives/use-section-scope';
+import { scopeDriveOf } from '@/ui/frame/drives/section-scope';
+import { stageFor } from '@/ui/frame/stage/stage';
 import { usePageNavigation } from '@/retained/hooks/usePageNavigation';
 import { useBreadcrumbs } from '@/retained/hooks/useBreadcrumbs';
 import { useDisplayPreferences } from '@/retained/hooks/useDisplayPreferences';
@@ -117,13 +120,13 @@ function useCachedPageTree(driveId: string | undefined) {
   );
 }
 
-export default function QuickCreatePalette() {
+export default function QuickCreatePalette({ homeDriveId = null }: { homeDriveId?: string | null }) {
   const params = useParams();
   const { mutate: swrMutate } = useSWRConfig();
   const rawDriveId = params?.driveId;
   const rawPageId = params?.pageId;
   const rawPath = params?.path;
-  const driveId = Array.isArray(rawDriveId) ? rawDriveId[0] : (rawDriveId ?? undefined);
+  const owningDriveId = Array.isArray(rawDriveId) ? rawDriveId[0] : rawDriveId;
   // Support both the page route (/dashboard/[driveId]/[pageId]) and the
   // files route (/dashboard/[driveId]/files/[[...path]]) which stores the
   // active folder/page in params.path[0] instead of params.pageId.
@@ -144,6 +147,11 @@ export default function QuickCreatePalette() {
 
   const quickCreateOpen = useUIStore((s) => s.quickCreateOpen);
   const quickCreateParentOverride = useUIStore((s) => s.quickCreateParentOverride);
+  const stage = stageFor(useRouteAddress());
+  const browsingDriveId = scopeDriveOf(stage);
+  const driveId = quickCreateParentOverride
+    ? owningDriveId ?? browsingDriveId ?? homeDriveId ?? undefined
+    : browsingDriveId ?? homeDriveId ?? owningDriveId;
   const quickCreateAnchor = useUIStore((s) => s.quickCreateAnchor);
   const openQuickCreate = useUIStore((s) => s.openQuickCreate);
   const closeQuickCreate = useUIStore((s) => s.closeQuickCreate);
@@ -164,11 +172,11 @@ export default function QuickCreatePalette() {
   // Derive which parent to create in
   const effectiveParentId = useMemo<string | null>(() => {
     if (quickCreateParentOverride !== undefined) return quickCreateParentOverride;
-    if (!pageId || !tree) return null;
+    if (!pageId || !tree || driveId !== owningDriveId) return null;
     const found = findNodeAndParent(tree, pageId);
     if (!found) return null;
     return found.node.type === PageType.FOLDER ? found.node.id : found.node.parentId;
-  }, [quickCreateParentOverride, pageId, tree]);
+  }, [quickCreateParentOverride, pageId, tree, driveId, owningDriveId]);
 
   const { breadcrumbs } = useBreadcrumbs(effectiveParentId);
 

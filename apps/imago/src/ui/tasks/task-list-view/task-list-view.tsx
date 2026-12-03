@@ -1,5 +1,8 @@
 'use client';
 
+import { withAllDrives } from '@/ui/frame/drives/section-scope';
+import { useAllDrives } from '@/ui/frame/drives/use-section-scope';
+
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { edgeOf, renderErrorState } from '../../frame/edge-state/edge-state.render';
 import { TASK_LIST_NOT_FOUND, renderNotFound } from '../../frame/not-found/not-found.render';
@@ -60,6 +63,7 @@ const addLabels: Readonly<Record<TaskViewName, ((title: string) => string) | nul
 };
 
 type Body = {
+  readonly allDrives: boolean;
   readonly driveId: string;
   /** The list before the strip's filter. */
   readonly fullList: TaskList;
@@ -73,8 +77,8 @@ type Body = {
   readonly clock: () => Date;
 };
 
-const bodyFor = ({ driveId, fullList, list, view, filtering, expandedIds, actions, editable, clock }: Body): ReactNode => {
-  const href = (task: Task) => taskHref(task.homeList?.driveId ?? task.sourceDriveId ?? driveId, task.pageId);
+const bodyFor = ({ allDrives, driveId, fullList, list, view, filtering, expandedIds, actions, editable, clock }: Body): ReactNode => {
+  const href = (task: Task) => withAllDrives(taskHref(task.homeList?.driveId ?? task.sourceDriveId ?? driveId, task.pageId), allDrives);
   const toggleExpanded = (taskId: string) => dispatch(transactions.toggleTaskExpanded, taskId);
   const expand = (taskId: string) => dispatch(transactions.expandTask, taskId);
   const today = localToday(clock());
@@ -131,6 +135,7 @@ const bodyFor = ({ driveId, fullList, list, view, filtering, expandedIds, action
  * are store resources.
  */
 export function TaskListView({ driveId, pageId, viewerId, title: pageTitle, clock = systemClock, live = true }: TaskListViewProps) {
+  const allDrives = useAllDrives(driveId);
   const { lists } = useDriveTaskLists(driveId);
   const entry = lists?.find((candidate) => candidate.pageId === pageId);
   const title = entry?.title ?? pageTitle ?? '';
@@ -168,7 +173,7 @@ export function TaskListView({ driveId, pageId, viewerId, title: pageTitle, cloc
   if (unknown || (error !== undefined && edgeOf(error) === 'not-found')) {
     return renderNotFound({
       ...TASK_LIST_NOT_FOUND,
-      homeHref: `/${encodeURIComponent(driveId)}/tasks`,
+      homeHref: withAllDrives(`/${encodeURIComponent(driveId)}/tasks`, allDrives),
       linkLabel: 'Back to Tasks',
     });
   }
@@ -236,7 +241,7 @@ export function TaskListView({ driveId, pageId, viewerId, title: pageTitle, cloc
         body:
           shown === undefined
             ? renderTaskListMessage('Loading tasks…', 'status')
-            : bodyFor({ driveId, viewerId, fullList: list ?? shown, list: shown, view, filtering, expandedIds, actions, editable, clock }),
+            : bodyFor({ allDrives, driveId, viewerId, fullList: list ?? shown, list: shown, view, filtering, expandedIds, actions, editable, clock }),
       })}
     </>
   );

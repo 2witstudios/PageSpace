@@ -1,13 +1,15 @@
 'use client';
 
-import { usePathname, useRouter } from 'next/navigation';
+import { useRouter } from 'next/navigation';
 import { useEffect, useRef } from 'react';
 import { useUiState } from '../../store/store';
 import { dispatch, transactions } from '../../store/transactions';
 import type { UiState } from '../../store/state';
 import type { Stage } from '../stage/stage';
-import { basePathRelative } from '@/lib/auth/sign-in-url';
-import { closeTab, createTabId, popDirection, sectionPath, serializeTabs, tabsStorageKey, type Tab } from './tabs-model';
+import { useRouteAddress } from '../drives/use-section-scope';
+import { useHomeDriveId } from '../drives/home-drive-context';
+import { IMAGO_BASE_PATH } from '@/lib/auth/sign-in-url';
+import { closeTab, createTabId, imagoPathOf, popDirection, sectionPath, serializeTabs, tabsStorageKey, type Tab } from './tabs-model';
 
 const selectTabs = (state: UiState) => state.resources.openTabs;
 const selectActive = (state: UiState) => state.resources.activeTab;
@@ -47,7 +49,7 @@ export type OpenTabs = {
   readonly tabs: readonly Tab[];
   /** The tab the viewer is in (its id), if any. */
   readonly activeId: string | null;
-  readonly pathname: string;
+  readonly address: string;
   /** Whether a tab is the one on screen: the active tab, showing where the viewer is. */
   readonly isCurrent: (tab: Tab) => boolean;
   /** Makes a tab active; its link then navigates to it. */
@@ -62,13 +64,14 @@ export type OpenTabs = {
 };
 
 /**
- * The open tabs of a drive, browser-style as in classic: a navigation loads the place into the
+ * The open tabs of a browsing scope, browser-style as in classic: a navigation loads the place into the
  * active tab as a step in that tab's own history (a new tab only when there is none, or one was
- * asked for), and tabs persist per drive under imago's own key. The tab bar and the phone's
+ * asked for), and tabs persist per browsing scope under imago's own key. The tab bar and the phone's
  * open-pages sheet both read them.
  */
 export function useOpenTabs(stage: Stage, driveKey: string): OpenTabs {
-  const pathname = usePathname() ?? '/';
+  const address = useRouteAddress();
+  const homeDriveId = useHomeDriveId();
   const router = useRouter();
   const tabs = useUiState(selectTabs);
   const activeId = useUiState(selectActive);
@@ -82,7 +85,7 @@ export function useOpenTabs(stage: Stage, driveKey: string): OpenTabs {
 
   useEffect(() => {
     const onPopState = () => {
-      popped.current = { path: basePathRelative(window.location.pathname), index: historyIndex() };
+      popped.current = { path: imagoPathOf(window.location.href, window.location.origin, IMAGO_BASE_PATH), index: historyIndex() };
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
@@ -91,29 +94,29 @@ export function useOpenTabs(stage: Stage, driveKey: string): OpenTabs {
   useEffect(() => {
     const landed = popped.current;
     popped.current = null;
-    const pop = landed !== null && landed.path === pathname;
+    const pop = landed !== null && landed.path === address;
     const direction = pop ? popDirection(lastIndex.current, landed.index) : null;
     lastIndex.current = historyIndex();
     dispatch(transactions.syncTabs, {
       key,
       stored: storage.read(key),
-      path: pathname,
+      path: address,
       id: createTabId(),
       pop,
       direction,
     });
-  }, [key, pathname]);
+  }, [key, address]);
 
   useEffect(() => {
     if (loadedKey === key) storage.write(key, serializeTabs({ tabs, active: activeId }));
   }, [tabs, activeId, loadedKey, key]);
 
-  const isCurrent = (tab: Tab) => tab.id === activeId && tab.path === pathname;
+  const isCurrent = (tab: Tab) => tab.id === activeId && tab.path === address;
 
   return {
     tabs,
     activeId,
-    pathname,
+    address,
     isCurrent,
     select: (id) => dispatch(transactions.activateTab, id),
     close: (id, whenLast = 'section') => {
@@ -126,7 +129,7 @@ export function useOpenTabs(stage: Stage, driveKey: string): OpenTabs {
       if (result.next !== null) dispatch(transactions.activateTab, result.next.id);
       if (!onScreen) return;
       if (result.next !== null) router.push(result.next.path);
-      else if (whenLast === 'section') router.push(sectionPath(stage));
+      else if (whenLast === 'section') router.push(sectionPath(stage, homeDriveId));
     },
     closeAll: () => dispatch(transactions.setTabs, []),
   };

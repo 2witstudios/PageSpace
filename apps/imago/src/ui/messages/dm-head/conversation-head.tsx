@@ -1,6 +1,9 @@
 'use client';
 
 import type { ReactNode } from 'react';
+import { useRouteAddress } from '../../frame/drives/use-section-scope';
+import { scopeDriveOf, withDmScope } from '../../frame/drives/section-scope';
+import { stageFor } from '../../frame/stage/stage';
 import { useRouter } from 'next/navigation';
 import { UserSafetyMenu } from '@/retained/components/moderation/UserSafetyMenu';
 import { useDirectThreads } from '../use-messages/use-messages';
@@ -19,6 +22,7 @@ export type ConversationHeadProps = {
  */
 export function ConversationHead({ conversationId, leading, trailing }: ConversationHeadProps): ReactNode {
   const router = useRouter();
+  const scopeDriveId = scopeDriveOf(stageFor(useRouteAddress()));
   const { threads } = useDirectThreads();
   const thread = threads?.find((entry) => entry.id === conversationId);
   const title = thread?.name ?? 'Conversation';
@@ -29,7 +33,7 @@ export function ConversationHead({ conversationId, leading, trailing }: Conversa
         displayName={thread.name}
         conversationId={conversationId}
         triggerLabel="Conversation options"
-        onBlocked={() => router.push('/dm')}
+        onBlocked={() => router.push(withDmScope('/dm', scopeDriveId))}
       />
     );
   return <DmHead title={title} accountType={thread?.accountType} options={options} leading={leading} trailing={trailing} />;

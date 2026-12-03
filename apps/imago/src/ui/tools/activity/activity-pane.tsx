@@ -8,6 +8,7 @@ import { useApiClient } from '@/api/swr-provider';
 import type { ApiClient } from '@/api/client';
 import { cn } from '../../cn';
 import { renderToolPane, renderToolScreenRow, type ToolPaneProps } from '../../frame/tool-pane/tool-pane.render';
+import { SCOPE_PARAM, withAllDrives } from '../../frame/drives/section-scope';
 import { toolScreenHref, useToolScreen } from '../../frame/tool-pane/tool-screen';
 import {
   activityRanges,
@@ -56,9 +57,10 @@ const labelClass = 'text-2xs font-medium text-ink-faint';
 export function ActivityPane({ driveId, scope: scopeSwitch = null, allDrives = false, ...chrome }: ToolPaneProps & { readonly allDrives?: boolean }): ReactNode {
   const queryDriveId = allDrives ? null : driveId;
   const client = useApiClient();
-  const screen = useToolScreen(driveId, 'activity');
+  const screen = useToolScreen(driveId, 'activity', allDrives);
   const searchParams = useSearchParams();
   const current = new URLSearchParams(searchParams.toString());
+  current.delete(SCOPE_PARAM);
   const state = parseActivityUrl(current);
   const { data: actors = [] } = useSWR(allDrives ? null : (['imago:activity-actors', driveId] as const), ([, id]) =>
     fetchActors(client, id),
@@ -99,7 +101,7 @@ export function ActivityPane({ driveId, scope: scopeSwitch = null, allDrives = f
     scope: scopeSwitch,
     children: (
       <div className="flex flex-col gap-4 px-1 py-2">
-        {renderToolScreenRow({ href: toolScreenHref(driveId, 'activity'), label: 'All activity', selected: screen.onScreen && searchParams.toString() === '' })}
+        {renderToolScreenRow({ href: withAllDrives(toolScreenHref(driveId, 'activity'), allDrives), label: 'All activity', selected: screen.onScreen && current.size === 0 })}
         {allDrives ? null : <div className="flex flex-col gap-1">
           <label htmlFor="activity-actor" className={labelClass}>People &amp; agents</label>
           <select

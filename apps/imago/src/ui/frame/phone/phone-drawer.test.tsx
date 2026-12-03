@@ -144,7 +144,7 @@ describe('PhoneDrawer', () => {
       expected: [
         true,
         true,
-        ['Home', 'Pages, 1 unread', 'Messages, 5 unread', 'Tasks', 'Calendar', 'Console'],
+        ['Chat', 'Pages, 1 unread', 'Messages, 5 unread', 'Tasks', 'Calendar', 'Console'],
         'Pages, 1 unread',
         'files',
         'drawer',
@@ -186,7 +186,7 @@ describe('PhoneDrawer', () => {
   test('a list per section', () => {
     const root = render();
     open(root);
-    for (const label of ['Home', 'Messages, 5 unread', 'Tasks', 'Calendar', 'Console']) press(byLabel(root, label));
+    for (const label of ['Chat', 'Messages, 5 unread', 'Tasks', 'Calendar', 'Console']) press(byLabel(root, label));
     assert({
       given: 'each section tapped in turn',
       should: 'ask the shell for each section’s list',
@@ -335,7 +335,7 @@ describe('PhoneDrawer', () => {
     assert({
       given: 'no drive to link into',
       should: 'render every section row as a disabled button, and name the switcher plainly',
-      actual: [rows.length, rows.every((row) => row instanceof HTMLButtonElement && row.disabled), byLabel(root, 'Switch drive') !== null],
+      actual: [rows.length, rows.every((row) => row instanceof HTMLButtonElement && row.disabled), byLabel(root, 'Switch drive: All drives') !== null],
       expected: [6, true, true],
     });
   });

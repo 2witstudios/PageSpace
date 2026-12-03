@@ -1,7 +1,11 @@
 'use client';
 
 import { useCallback } from 'react';
-import { useRouter } from '@/retained-adapters/navigation';
+import { useRouter } from 'next/navigation';
+import { useRouteAddress } from '@/ui/frame/drives/use-section-scope';
+import { scopeDriveOf, withAllDrives } from '@/ui/frame/drives/section-scope';
+import { stageFor } from '@/ui/frame/stage/stage';
+import { fileHref } from '@/ui/files/create-file/create-file';
 
 /**
  * Hook for navigating to pages that works correctly in both web and Electron.
@@ -12,6 +16,7 @@ import { useRouter } from '@/retained-adapters/navigation';
  */
 export function usePageNavigation() {
   const router = useRouter();
+  const allDrives = scopeDriveOf(stageFor(useRouteAddress())) === null;
 
   /**
    * Navigate to a page. If driveId is provided, navigates directly.
@@ -20,7 +25,7 @@ export function usePageNavigation() {
   const navigateToPage = useCallback(async (pageId: string, driveId?: string) => {
     // If we have driveId, navigate directly
     if (driveId) {
-      router.push(`/dashboard/${driveId}/${pageId}`);
+      router.push(withAllDrives(fileHref(driveId, pageId), allDrives));
       return;
     }
 
@@ -39,7 +44,7 @@ export function usePageNavigation() {
       const page = await response.json();
 
       if (page.driveId) {
-        router.push(`/dashboard/${page.driveId}/${pageId}`);
+        router.push(withAllDrives(fileHref(page.driveId, pageId), allDrives));
       } else {
         console.warn('[usePageNavigation] Page has no driveId');
       }
@@ -47,7 +52,7 @@ export function usePageNavigation() {
       console.error('[usePageNavigation] Error fetching page info:', error);
       // Don't navigate to /p/ on error - it would trigger logout in Electron
     }
-  }, [router]);
+  }, [allDrives, router]);
 
   return { navigateToPage };
 }

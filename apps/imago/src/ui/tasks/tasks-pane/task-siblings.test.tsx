@@ -7,14 +7,12 @@ import { mount, unmountAll } from '../../test-support/dom';
 import { fakeWeb } from '@/ui/test-support/fake-web';
 import { taskItem, taskListResponse } from '../task-model/fixtures';
 import { TasksPane } from './tasks-pane';
-import { setSectionScope } from '../../frame/drives/use-section-scope';
 
 const router = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock('next/navigation', () => ({ useRouter: () => router }));
 
 afterEach(() => {
   unmountAll();
-  setSectionScope('tasks', 'drive');
 });
 
 const DRIVE = 'GET /api/drives/d1/pages?ls=true&recursive=true';
@@ -61,7 +59,7 @@ describe('TasksPane beside an open task', () => {
     });
     const container = mount(
       <ImagoSWRProvider client={web.client}>
-        <TasksPane driveId="d1" selectedPageId="page-p" selectedViewId={null} />
+        <TasksPane driveId="d1" sidebarDriveId="d1" selectedPageId="page-p" selectedViewId={null} />
       </ImagoSWRProvider>,
     );
     await settle(() => {
@@ -91,7 +89,6 @@ describe('TasksPane beside an open task', () => {
 
 describe('TasksPane switched to All drives', () => {
   test('beside an open task, the drives to pick from', async () => {
-    setSectionScope('tasks', 'all');
     const web = fakeWeb({
       'GET /api/drives': () =>
         Response.json([
@@ -101,7 +98,7 @@ describe('TasksPane switched to All drives', () => {
     });
     const container = mount(
       <ImagoSWRProvider client={web.client}>
-        <TasksPane driveId="d1" selectedPageId="page-p" selectedViewId={null} />
+        <TasksPane driveId="d1" sidebarDriveId={null} selectedPageId="page-p" selectedViewId={null} />
       </ImagoSWRProvider>,
     );
     await settle(() => {
@@ -109,12 +106,12 @@ describe('TasksPane switched to All drives', () => {
     });
     assert({
       given: 'Tasks switched to All drives while a task is open',
-      should: 'list the drives, the URL’s drive current, instead of the open task’s siblings',
+      should: 'list both drives as choices while the task is open',
       actual: {
         drives: [...container.querySelectorAll('a[href$="/tasks"]')].map((link) => [link.textContent, link.getAttribute('aria-current')]),
         siblings: container.querySelector('[aria-label="To Do"]') === null,
       },
-      expected: { drives: [['OOps', null], ['SStudio', 'true']], siblings: true },
+      expected: { drives: [['OOps', null], ['SStudio', null]], siblings: true },
     });
   });
 });

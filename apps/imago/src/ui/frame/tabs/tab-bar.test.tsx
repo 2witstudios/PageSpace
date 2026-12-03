@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { afterEach, beforeEach, describe, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { createApiClient } from '@/api/client';
 import { ImagoSWRProvider } from '@/api/swr-provider';
@@ -13,7 +13,8 @@ import { tabsStorageKey } from './tabs-model';
 
 const navigation = vi.hoisted(() => ({ pathname: '/d1/files/plan', pushed: [] as string[] }));
 vi.mock('next/navigation', () => ({
-  usePathname: () => navigation.pathname,
+  usePathname: () => navigation.pathname.split('?')[0],
+  useSearchParams: () => new URLSearchParams(navigation.pathname.split('?')[1]),
   useRouter: () => ({ push: (path: string) => navigation.pushed.push(path) }),
 }));
 
@@ -50,6 +51,28 @@ beforeEach(() => {
 afterEach(unmountAll);
 
 describe('TabBar (IMC-1.5)', () => {
+  test('cross-drive background tabs reopen with the browsing scope', async () => {
+    navigation.pathname = '/d1/files/plan?scope=all';
+    window.localStorage.removeItem(tabsStorageKey('d1'));
+    const root = render();
+    const anchor = document.createElement('a');
+    anchor.href = '/imago/d2/files/pricing?scope=all';
+    document.body.append(anchor);
+    act(() => {
+      anchor.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true }));
+    });
+    anchor.remove();
+    await settle(() => expect(titles(root)).toEqual(['Q4 Launch Plan', 'Pricing Model']));
+    expect(tabs(root)[1]?.querySelector('a')?.getAttribute('href')).toBe('/d2/files/pricing?scope=all');
+
+    navigation.pathname = '/d2/files/pricing?scope=all';
+    unmountAll();
+    const nextRoot = render();
+    await settle(() => expect(tabs(nextRoot).some((tab) => tab.getAttribute('aria-selected') === 'true')).toBe(true));
+    expect(tabs(nextRoot).find((tab) => tab.getAttribute('aria-selected') === 'true')?.querySelector('a')?.getAttribute('href'))
+      .toBe('/d2/files/pricing?scope=all');
+  });
+
   test('the canon tabs', async () => {
     const root = render();
     await settle(() => {

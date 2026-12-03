@@ -1,11 +1,16 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { act } from 'react';
 import { click, mount, unmountAll } from '../../test-support/dom';
 import { taskItem } from '../task-model/fixtures';
 import type { DriveTaskResponse, StatusGroupFilter } from '../task-model/task';
 import type { ActionResult } from '../use-tasks/use-tasks';
+
+const navigation = vi.hoisted(() => ({ search: '', driveId: null as string | null }));
+vi.mock('next/navigation', () => ({
+  useSearchParams: () => new URLSearchParams(navigation.search),
+}));
 
 const asked = vi.hoisted((): StatusGroupFilter[] => []);
 const toggled = vi.hoisted((): string[] => []);
@@ -24,7 +29,8 @@ const tasks: DriveTaskResponse[] = [
 ];
 
 vi.mock('../use-tasks/use-tasks', () => ({
-  useDriveTasks: (_driveId: string, status: StatusGroupFilter) => {
+  useDriveTasks: (driveId: string | null, status: StatusGroupFilter) => {
+    navigation.driveId = driveId;
     asked.push(status);
     return {
       response: { tasks, pagination: { total: 1, limit: 100, offset: 0, hasMore: false } },
@@ -43,6 +49,8 @@ const { STATUS_KEY, TasksGround, storedStatus } = await import('./tasks-ground')
 
 beforeEach(() => {
   localStorage.clear();
+  navigation.search = '';
+  navigation.driveId = null;
   asked.length = 0;
   toggled.length = 0;
   answer.result = { ok: true };
@@ -56,6 +64,13 @@ const button = (root: HTMLElement, label: string) =>
   [...root.querySelectorAll<HTMLButtonElement>('button')].find((entry) => entry.textContent === label) as HTMLButtonElement;
 
 describe('TasksGround', () => {
+  test('Assigned in All drives reads every drive and opens a task in its owning drive', () => {
+    navigation.search = 'scope=all';
+    const container = mount(<TasksGround driveId="home" view="assigned" />);
+    expect(navigation.driveId).toBeNull();
+    expect(container.querySelector('a')?.getAttribute('href')).toBe(`/d1/tasks/${tasks[0].pageId}?scope=all`);
+  });
+
   test('the status group is remembered per viewer', async () => {
     localStorage.setItem(STATUS_KEY, 'completed');
     const container = mount(<TasksGround driveId="d1" view="assigned" />);

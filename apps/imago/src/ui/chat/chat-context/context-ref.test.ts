@@ -5,15 +5,15 @@ import { basePathRelative } from '@/lib/auth/sign-in-url';
 import { contextRefFor } from './context-ref';
 
 /** The ref for a browser URL, read the way the shell reads it (usePathname is basePath-relative). */
-const refAt = (url: string, homeDriveId: string | null = null) =>
-  contextRefFor(stageFor(basePathRelative(url) ?? '/'), homeDriveId);
+const refAt = (url: string) =>
+  contextRefFor(stageFor(basePathRelative(url) ?? '/'));
 
 describe('contextRefFor()', () => {
   test('a page in a drive', () => {
     assert({
       given: 'the imago URL /imago/[driveId]/files/[pageId]',
       should: 'name the page and its drive',
-      actual: refAt('/imago/d1/files/p1'),
+      actual: refAt('/imago/d1/files/p1?scope=all'),
       expected: { routeType: 'page', pageId: 'p1', driveId: 'd1' },
     });
   });
@@ -31,7 +31,7 @@ describe('contextRefFor()', () => {
     assert({
       given: 'a channel open in the Messages section',
       should: 'name the channel page, as classic does',
-      actual: refAt('/imago/d1/messages/ch1'),
+      actual: refAt('/imago/d1/messages/ch1?scope=all'),
       expected: { routeType: 'channel', pageId: 'ch1' },
     });
   });
@@ -67,11 +67,11 @@ describe('contextRefFor()', () => {
     });
   });
 
-  test('Home, the dashboard', () => {
+  test('All drives', () => {
     assert({
-      given: 'the Home drive’s chat, Messages and Calendar',
+      given: 'the aggregate Chat, Messages and Calendar addresses',
       should: 'claim no drive, so the server answers across every drive',
-      actual: [refAt('/imago/home1', 'home1'), refAt('/imago/home1/messages', 'home1'), refAt('/imago/home1/calendar', 'home1')],
+      actual: [refAt('/imago/home1?scope=all'), refAt('/imago/home1/messages?scope=all'), refAt('/imago/home1/calendar?scope=all')],
       expected: [{ routeType: 'other' }, { routeType: 'other' }, { routeType: 'other' }],
     });
   });
@@ -80,7 +80,7 @@ describe('contextRefFor()', () => {
     assert({
       given: 'a page open in Home, Home’s Files, Home’s Tasks (never switched) and Home’s settings',
       should: 'name the page or the Home drive',
-      actual: [refAt('/imago/home1/files/p1', 'home1'), refAt('/imago/home1/files', 'home1'), refAt('/imago/home1/tasks', 'home1'), refAt('/imago/home1/settings', 'home1')],
+      actual: [refAt('/imago/home1/files/p1'), refAt('/imago/home1/files'), refAt('/imago/home1/tasks'), refAt('/imago/home1/settings')],
       expected: [
         { routeType: 'page', pageId: 'p1', driveId: 'home1' },
         { routeType: 'drive', driveId: 'home1' },

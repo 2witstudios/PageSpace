@@ -91,13 +91,14 @@ const decode = (segment: string): string => {
 
 /** A tab's label source, from its path alone. */
 export const tabLabelFor = (path: string): TabLabel => {
-  const [first = '', second = '', third = '', fourth = ''] = path.split('/').filter(Boolean).map(decode);
+  const [first = '', second = '', third = '', fourth = ''] = path.split(/[?#]/, 1)[0].split('/').filter(Boolean).map(decode);
   if (first === 'p') return { kind: 'page', pageId: second };
   if (first === 'dm') return { kind: 'conversation', conversationId: second };
   if (first === 'orgs') return screen(third === 'drives' ? 'Drives' : ({ general: 'General', members: 'Members & seats', drives: 'Drives', policies: 'Policies', security: 'Security', billing: 'Plan & seats', audit: 'Audit log', attention: 'Needs your attention', danger: 'Danger zone' } as Readonly<Record<string, string>>)[fourth], 'Organization settings');
   if (first === 'account') return screen(ACCOUNT[second], 'Account');
   if (first === 'notifications') return screen('Notifications', 'Notifications');
   if (second === '') return { kind: 'home' };
+  if (second === 'files' && third === 'browse') return { kind: 'screen', ...SECTIONS.files };
   // A smart view is a screen of Tasks; every other Tasks object is a task list page.
   if (second === 'tasks' && third === 'view') return { kind: 'screen', title: isTaskViewId(fourth) ? viewFor(fourth).label : 'Tasks', icon: 'tasks' };
   if (second === 'files' || second === 'messages' || second === 'tasks') {

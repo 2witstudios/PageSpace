@@ -83,7 +83,7 @@ describe('PhoneOpenPages rows', () => {
           open={{
             tabs: [newTab('t1', '/dm/c1'), newTab('t2', '/d1/settings/general')],
             activeId: 't1',
-            pathname: '/dm/c1',
+            address: '/dm/c1',
             isCurrent: (tab) => tab.id === 't1',
             select: () => {},
             close: () => {},
