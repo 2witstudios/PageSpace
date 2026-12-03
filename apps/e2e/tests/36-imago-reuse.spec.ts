@@ -163,9 +163,18 @@ test('IMG-SET built-in Imago settings use the Home page, user credentials and en
 
   const chatModel = object.getByRole('button', { name: /^Chat model(?::|$)/ });
   await chatModel.press('Enter');
+  const families = page.getByRole('tablist', { name: 'Model families' });
+  const openAI = families.getByRole('tab', { name: 'OpenAI', exact: true });
+  const anthropic = families.getByRole('tab', { name: 'Anthropic', exact: true });
+  await expect(anthropic).toHaveAttribute('aria-selected', 'true');
+  await openAI.click();
+  await expect(page.getByRole('tabpanel')).toContainText('GPT-6 Luna');
+  await expect(chatModel).toHaveAccessibleName(/Claude Haiku/);
+  await anthropic.click();
+  await testInfo.attach('imago-model-families', { body: await page.getByRole('dialog').filter({ has: families }).screenshot(), contentType: 'image/png' });
   await page.getByRole('textbox', { name: 'Search models' }).fill('GPT-6 Luna');
   const chatSaved = page.waitForResponse(answer => answer.request().method() === 'PATCH' && new URL(answer.url()).pathname === '/api/ai/settings');
-  await page.getByRole('button', { name: 'GPT-6 Luna', exact: true }).click();
+  await page.getByRole('button', { name: 'GPT-6 Luna · OpenAI', exact: true }).click();
   expect((await chatSaved).ok()).toBe(true);
 
   const imageModel = object.getByRole('combobox', { name: 'Image model' });
