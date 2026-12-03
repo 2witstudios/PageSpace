@@ -214,7 +214,8 @@ export async function getAppBatchPagePermissions(
   })));
 
   const scopedTargets = targets.filter(({ driveId }) => driveAccess.get(driveId));
-  const ownerPermissions = await getBatchPagePermissions(actor, scopedTargets.map(({ id }) => id));
+  const expectedDriveByPage = new Map(scopedTargets.map(({ id, driveId }) => [id, driveId]));
+  const ownerPermissions = await getBatchPagePermissions(actor, [...expectedDriveByPage.keys()], expectedDriveByPage);
   for (const target of scopedTargets) {
     const access = driveAccess.get(target.driveId);
     const owner = ownerPermissions.get(target.id);

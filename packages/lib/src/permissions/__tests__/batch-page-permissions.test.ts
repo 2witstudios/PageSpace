@@ -47,7 +47,7 @@ vi.mock('@pagespace/db/schema/members', () => ({
 vi.mock('@pagespace/db/operators', () => ({
   eq: vi.fn((_a: unknown, _b: unknown) => 'eq'),
   and: vi.fn((...args: unknown[]) => ({ and: args })),
-  or: vi.fn((...args: unknown[]) => ({ or: args })),
+  or: vi.fn((...args: unknown[]) => args.length > 0 ? { or: args } : undefined),
   isNull: vi.fn((a: unknown) => ({ isNull: a })),
   isNotNull: vi.fn((a: unknown) => ({ isNotNull: a })),
   gt: vi.fn((a: unknown, b: unknown) => ({ gt: { a, b } })),
@@ -72,7 +72,7 @@ vi.mock('../../validators/id-validators', () => ({
 
 import { getBatchPagePermissions } from '../permissions';
 import { db } from '@pagespace/db/db';
-import { isNotNull } from '@pagespace/db/operators';
+import { eq, isNotNull } from '@pagespace/db/operators';
 import { loggers } from '../../logging/logger-config';
 import { credentialActor } from '../access-actor';
 
@@ -146,6 +146,7 @@ function stubQueryRows(rows: Row[]) {
   vi.mocked(db.select).mockReturnValueOnce(
     { from } as unknown as ReturnType<typeof db.select>
   );
+  return where;
 }
 
 // ---------------------------------------------------------------------------
@@ -179,6 +180,35 @@ describe('getBatchPagePermissions', () => {
     const result = await getBatchPagePermissions(credentialActor(USER, null), ['p1']);
 
     expect(result.get('p1')).toEqual(FULL);
+  });
+
+  it('reads grants with each requested page grouped under its admitted drive', async () => {
+    const where = stubQueryRows([
+      makeRow({ pageId: 'p1', driveId: 'drive-a', driveOwnerId: USER }),
+      makeRow({ pageId: 'p2', driveId: 'drive-a', driveOwnerId: USER }),
+    ]);
+    const result = await getBatchPagePermissions(
+      credentialActor(USER, null), ['p1', 'p2', 'p3', 'unbound'],
+      new Map([['p1', 'drive-a'], ['p2', 'drive-a'], ['p3', 'drive-b']]),
+    );
+
+    expect(eq).toHaveBeenCalledWith('driveId', 'drive-a');
+    expect(eq).toHaveBeenCalledWith('driveId', 'drive-b');
+    expect(where).toHaveBeenCalledWith({ or: [
+      { and: ['eq', { inArray: { a: 'id', b: ['p1', 'p2'] } }] },
+      { and: ['eq', { inArray: { a: 'id', b: ['p3'] } }] },
+    ] });
+    expect(result.get('p1')).toEqual(FULL);
+    expect(result.get('p3')).toEqual(NONE);
+    expect(result.get('unbound')).toEqual(NONE);
+  });
+
+  it('uses an empty page predicate when none of the inputs has an expected drive', async () => {
+    const where = stubQueryRows([]);
+    const result = await getBatchPagePermissions(credentialActor(USER, null), ['p1'], new Map());
+
+    expect(where).toHaveBeenCalledWith({ inArray: { a: 'id', b: [] } });
+    expect(result.get('p1')).toEqual(NONE);
   });
 
   it('given an accepted ADMIN member, should grant all four permissions', async () => {

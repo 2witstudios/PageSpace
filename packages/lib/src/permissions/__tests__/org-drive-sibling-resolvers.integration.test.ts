@@ -22,6 +22,7 @@ import { orgMembers } from '@pagespace/db/schema/organizations';
 import type { SessionClaims } from '../../auth/session-service';
 import { resetAuditDbBindingForTests } from '../../audit/audit-db-binding';
 import { resetDefaultSecurityAuditForTests } from '../../audit/security-audit';
+import * as policyReader from '../../organizations/policy-reader';
 import {
   getBatchPagePermissions,
   getDriveIdsForUser,
@@ -331,6 +332,32 @@ describe('B7b: every human drive resolver answers with one org-aware membership 
     expect((await getAppAccessLevel(actor, tokenId, agent.id))?.canView).toBe(false);
     const permissions = await getAppBatchPagePermissions(actor, tokenId, [driveId], [agent.id]);
     expect(permissions.get(agent.id)?.canView).toBe(false);
+  });
+
+  it('denies a scoped key when its agent moves between the policy gate and the grant query', async () => {
+    const m = await matrixFixture();
+    const owner = m.people.marcus;
+    const source = m.drives.personal;
+    const destination = await factories.createDrive(owner.id);
+    const agent = await factories.createPage(source.id, { type: 'AI_CHAT' });
+    const tokenId = m.tokens.get(owner.id)!;
+    const actor = await tokenOwnerActor(tokenId);
+
+    const readPolicies = policyReader.getDriveAuthenticationPolicies;
+    const moveAfterGate = vi.spyOn(policyReader, 'getDriveAuthenticationPolicies')
+      .mockImplementationOnce(async (...args) => {
+        const policies = await readPolicies(...args);
+        await db.update(pages).set({ driveId: destination.id }).where(eq(pages.id, agent.id));
+        return policies;
+      });
+    try {
+      const result = await getAppBatchPagePermissions(actor, tokenId, [source.id], [agent.id]);
+      expect(moveAfterGate).toHaveBeenCalledWith([source.id]);
+      expect(result.get(agent.id)?.canView ?? false).toBe(false);
+    } finally {
+      moveAfterGate.mockRestore();
+    }
+    expect((await getUserAccessLevel(actor, agent.id))?.canView).toBe(true);
   });
 
   it('DRV-5 (partial) an implicit Open member holds the drive default role in every custom-role reader, and an org Admin holds none', async () => {

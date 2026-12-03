@@ -167,10 +167,16 @@ export async function getUserDrivePermissions(
 /**
  * Batch page permissions for the actor: an entry for every requested id, all-false where the actor has no
  * access (including pages in an org drive whose sign-in policy the actor's credential fails).
+ * A scoped caller can bind each page to the drive it admitted. Both the sign-in gate and the grants query
+ * use those drive IDs, so a move cannot turn a grant in a different drive into access through the old scope.
  */
-export async function getBatchPagePermissions(actor: AccessActor, pageIds: string[]): Promise<Map<string, PermissionLevel>> {
-  const allowed = await filterResourcesForActor(actor, pageIds);
-  const results = await resolveBatchPagePermissions(actor.userId, pageIds.filter((id) => allowed.has(id)));
+export async function getBatchPagePermissions(
+  actor: AccessActor,
+  pageIds: string[],
+  expectedDriveByPage?: ReadonlyMap<string, string>,
+): Promise<Map<string, PermissionLevel>> {
+  const allowed = await filterResourcesForActor(actor, pageIds, expectedDriveByPage);
+  const results = await resolveBatchPagePermissions(actor.userId, pageIds.filter((id) => allowed.has(id)), expectedDriveByPage);
   for (const pageId of pageIds) {
     if (!allowed.has(pageId)) results.set(pageId, { canView: false, canEdit: false, canShare: false, canDelete: false });
   }
@@ -1338,7 +1344,8 @@ async function fetchRolePermissionsById(
  */
 async function resolveBatchPagePermissions(
   userId: string,
-  pageIds: string[]
+  pageIds: string[],
+  expectedDriveByPage?: ReadonlyMap<string, string>,
 ): Promise<Map<string, PermissionLevel>> {
   const results = new Map<string, PermissionLevel>();
 
@@ -1402,7 +1409,7 @@ async function resolveBatchPagePermissions(
           eq(driveRoles.driveId, pages.driveId)
         )
       )
-      .where(inArray(pages.id, pageIds));
+      .where(batchPagePermissionFilter(pageIds, expectedDriveByPage));
 
     // The user's own request (search hits, badges, batch checks): org power used here is audited.
     const effectiveRows = await withEffectiveMembership(
@@ -1426,6 +1433,21 @@ async function resolveBatchPagePermissions(
     });
     return results;
   }
+}
+
+function batchPagePermissionFilter(pageIds: string[], expectedDriveByPage?: ReadonlyMap<string, string>) {
+  if (!expectedDriveByPage) return inArray(pages.id, pageIds);
+
+  const pageIdsByDrive = new Map<string, string[]>();
+  for (const pageId of pageIds) {
+    const driveId = expectedDriveByPage.get(pageId);
+    if (driveId === undefined) continue;
+    const ids = pageIdsByDrive.get(driveId);
+    if (ids) ids.push(pageId);
+    else pageIdsByDrive.set(driveId, [pageId]);
+  }
+  return or(...[...pageIdsByDrive].map(([driveId, ids]) => and(eq(pages.driveId, driveId), inArray(pages.id, ids))))
+    ?? inArray(pages.id, []);
 }
 
 /**
