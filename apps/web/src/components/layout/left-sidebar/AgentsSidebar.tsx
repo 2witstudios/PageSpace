@@ -156,7 +156,7 @@ export default function AgentsSidebar({ className }: SidebarProps) {
   // list changes nothing about which agents a drive's "+" offers. Gated on
   // authentication, not the retired admin role — sessions are open to every
   // authenticated user now (#2326).
-  const { agentsByDrive } = usePageAgents(undefined, { enabled: isAuthenticated });
+  const agentDirectory = usePageAgents(undefined, { enabled: isAuthenticated });
 
   // SEAT EVERY LISTED WORKSPACE'S TREE. This is the sidebar's only write to the
   // store's structural half, and after it the rows render from the store alone —
@@ -194,7 +194,7 @@ export default function AgentsSidebar({ className }: SidebarProps) {
               isLoading={sessionsLoading && !data}
               hasError={!!sessionsError}
               onRetry={() => void retrySessions()}
-              agentsByDrive={agentsByDrive}
+              agentDirectory={agentDirectory}
               onChanged={() => void retrySessions()}
             />
           </div>
@@ -323,7 +323,7 @@ function SessionList({
   isLoading,
   hasError,
   onRetry,
-  agentsByDrive,
+  agentDirectory,
   onChanged,
 }: {
   authLoading: boolean;
@@ -334,9 +334,10 @@ function SessionList({
   isLoading: boolean;
   hasError: boolean;
   onRetry: () => void;
-  agentsByDrive: DriveWithAgents[];
+  agentDirectory: { agentsByDrive: DriveWithAgents[]; isLoading: boolean };
   onChanged: OnSessionsChanged;
 }) {
+  const { agentsByDrive } = agentDirectory;
   const [searchQuery, setSearchQuery] = useState('');
   const trimmedQuery = searchQuery.trim();
   const hasSearch = trimmedQuery.length > 0;
@@ -458,7 +459,7 @@ function SessionList({
   );
 
   const [createDriveOpen, setCreateDriveOpen] = useState(false);
-  const { openSpawn, openSpawnInEnv, openAssistantSpawn, paletteElement } = useSpawnSession(agentsByDrive, onChanged);
+  const { openSpawn, openSpawnInEnv, openAssistantSpawn, paletteElement } = useSpawnSession(agentDirectory, onChanged);
 
   // Sessions are always deliberately named now — both groups open the same
   // naming step. The ASSISTANT group has nothing to pick (the assistant IS

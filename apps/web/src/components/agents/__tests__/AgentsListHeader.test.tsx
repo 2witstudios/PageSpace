@@ -33,6 +33,7 @@ interface PageAgentsResult {
     driveName: string;
     agentCount: number;
     sandboxEligible: boolean;
+    canCreateEnvironment?: boolean;
     agents: { id: string; title: string | null; driveId: string }[];
   }[];
   isLoading: boolean;
@@ -84,7 +85,7 @@ beforeEach(() => {
   // every authenticated user now, so every test relying on this default
   // doubles as proof a non-admin gets full access too.
   mockUseAuth.mockReturnValue({ user: { role: 'user' }, isLoading: false });
-  useDriveStore.setState({ drives: [driveFixture('drive-1', 'Alpha'), driveFixture('drive-2', 'Beta')] });
+  useDriveStore.setState({ isLoading: false, drives: [driveFixture('drive-1', 'Alpha'), driveFixture('drive-2', 'Beta')] });
   useUIStore.setState({ quickCreateOpen: false, quickCreateParentOverride: undefined });
 });
 
@@ -127,6 +128,29 @@ describe('AgentsListHeader', () => {
     // the picker's copy depends on whether it offers the Global Assistant.
     expect(screen.queryByPlaceholderText('Search drives…')).toBeNull();
     expect(screen.queryByPlaceholderText('Search…')).toBeNull();
+  });
+
+  test('given a cold drive console, should open with all actions as soon as the agent directory is ready', async () => {
+    const user = userEvent.setup();
+    const directory = defaultPageAgents();
+    mockUsePageAgents.mockReturnValue({ ...directory, agentsByDrive: [], isLoading: true });
+    useDriveStore.setState({ drives: [], isLoading: true });
+    const { rerender } = render(<AgentsListHeader driveId="drive-1" />);
+
+    await user.click(screen.getByRole('button', { name: 'New Session' }));
+    expect(screen.getByRole('status', { name: 'Loading session options' })).toBeInTheDocument();
+    expect(screen.queryByRole('option')).toBeNull();
+
+    mockUsePageAgents.mockReturnValue({
+      ...directory,
+      agentsByDrive: [{ ...AGENTS_BY_DRIVE[0], canCreateEnvironment: true }],
+    });
+    rerender(<AgentsListHeader driveId="drive-1" />);
+
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
+      'Global Assistant', 'Researcher', 'Shell', 'New environmentSetup',
+    ]);
+    expect(screen.getByPlaceholderText('Search agents…')).toHaveFocus();
   });
 
   test('picking Shell in a sandbox-ineligible drive shows a capability-neutral message instead of advancing to naming', async () => {

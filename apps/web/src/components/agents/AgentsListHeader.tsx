@@ -46,9 +46,9 @@ export default function AgentsListHeader({ driveId }: { driveId?: string }) {
   const driveName = driveId ? (drives.find((drive) => drive.id === driveId)?.name ?? null) : null;
 
   const [createDriveOpen, setCreateDriveOpen] = useState(false);
-  const { agentsByDrive } = usePageAgents(undefined, { enabled: canSpawn });
+  const agentDirectory = usePageAgents(undefined, { enabled: canSpawn });
   const { mutate } = useSWRConfig();
-  const { openSpawn, openAssistantSpawn, paletteElement } = useSpawnSession(agentsByDrive, () => {
+  const { openSpawn, openAssistantSpawn, paletteElement } = useSpawnSession(agentDirectory, () => {
     // Broad match: the sidebar's sessions key is drive-scoped or global
     // depending on ITS OWN route, and this header doesn't know which is
     // mounted alongside it — without this, a session spawned from here only
