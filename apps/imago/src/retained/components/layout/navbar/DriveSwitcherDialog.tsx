@@ -17,7 +17,9 @@ import {
 import CreateDriveDialog from "@/retained/components/layout/left-sidebar/CreateDriveDialog";
 import { useTouchDevice } from "@/retained/hooks/useTouchDevice";
 import { useFavoritesSync } from "@/retained/hooks/useFavorites";
-import { focusDriveId, useFocus } from "@/retained/lib/dashboard/focus";
+import { scopeDriveOf } from "@/ui/frame/drives/section-scope";
+import { useRouteAddress } from "@/ui/frame/drives/use-section-scope";
+import { stageFor } from "@/ui/frame/stage/stage";
 import { useDriveStore, type Drive } from "@/retained/hooks/useDrive";
 import { cn } from "@/retained/lib/utils";
 
@@ -130,9 +132,8 @@ function DrivePickerBody({ onClose, onCreate }: DrivePickerBodyProps) {
   // Current comes from the route, not the persisted store: the store is only
   // synced to the URL while the sidebar is mounted, which on a phone (a closed
   // sheet) it is not, while this dialog opens from every section's subtitle.
-  const focus = useFocus();
-  const currentDriveId = focusDriveId(focus);
-  const isAllDrivesCurrent = focus.kind === "all";
+  const currentDriveId = scopeDriveOf(stageFor(useRouteAddress()));
+  const isAllDrivesCurrent = currentDriveId === null;
 
   // cmdk highlights its first row after every keystroke and Enter picks it.
   // With no query All drives is first: the way out, one Enter away. Under a

@@ -1,3 +1,4 @@
+import { hasScope, withAllDrives } from './section-scope';
 import type { Stage } from '../stage/stage';
 
 /** apps/web's drive list (apps/web/src/app/api/drives/route.ts): the drives the viewer can reach. */
@@ -69,18 +70,27 @@ export const switchDriveHref = (stage: Stage, driveId: string): string => {
     case 'messages':
     case 'tasks':
     case 'settings':
-    case 'calendar':
     case 'agents':
     case 'workflows':
     case 'activity':
     case 'members':
     case 'trash':
       return `${drive}/${stage.section}`;
+    case 'calendar':
+      return `${drive}/calendar/view`;
     case 'chat':
     case 'account':
     case 'notifications':
       return drive;
   }
+};
+
+export const switchScopeHref = (stage: Stage, driveId: string | null, homeDriveId: string | null): string => {
+  if (driveId !== null) return switchDriveHref(stage, driveId);
+  const anchor = homeDriveId ?? stage.driveId;
+  if (anchor === null) return '/';
+  const href = hasScope(stage.section) ? switchDriveHref(stage, anchor) : `/${encodeURIComponent(anchor)}`;
+  return withAllDrives(href, true);
 };
 
 /**

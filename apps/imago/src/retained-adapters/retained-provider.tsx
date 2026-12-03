@@ -17,7 +17,7 @@ import { useParams } from 'next/navigation';
 import { useAuth } from '@/retained/hooks/useAuth';
 
 /** Retained feature providers only: never the classic Layout or global chat. */
-export function RetainedProvider({ children }: { children: ReactNode }) {
+export function RetainedProvider({ children, homeDriveId }: { children: ReactNode; homeDriveId?: string | null }) {
   const { user, isLoading: authLoading } = useAuth();
   const userId = user?.id;
   const params = useParams<{ driveId?: string }>();
@@ -49,7 +49,7 @@ export function RetainedProvider({ children }: { children: ReactNode }) {
       <DerivedStreamingRegistrations />
       <StreamingBridge />
       <div id="retained-portals" className={`retained-ui${dark ? ' dark' : ''}`}>
-        <QuickCreatePalette />
+        <QuickCreatePalette homeDriveId={homeDriveId} />
         <Toaster />
       </div>
     </ChatAttachmentsProvider></VoiceSessionProvider></TooltipProvider>

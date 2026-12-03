@@ -1,5 +1,8 @@
 'use client';
 
+import { withAllDrives } from '@/ui/frame/drives/section-scope';
+import { useAllDrives } from '@/ui/frame/drives/use-section-scope';
+
 // The folder browser (C-Files-Browser) at /[driveId]/files/browse/[[...path]]:
 // the folder the path names, listed from the drive tree the pane shows, with
 // the Files strip, the sortable table or tiles, the row menu, the empty and
@@ -64,6 +67,8 @@ const pageInfoOf = (node: FileNode, driveId: string, parentId: string | null): S
 
 export function FilesBrowser({ driveId, folderIds }: FilesBrowserProps): ReactNode {
   const router = useRouter();
+  const allDrives = useAllDrives(driveId);
+  const folderHref = (path: Parameters<typeof browseHref>[1]) => withAllDrives(browseHref(driveId, path), allDrives);
   const client = useApiClient();
   const { mutate } = useSWRConfig();
   const tree = useFileTree(driveId);
@@ -130,7 +135,7 @@ export function FilesBrowser({ driveId, folderIds }: FilesBrowserProps): ReactNo
     nodes,
     selectedId: folder?.id ?? null,
     revalidate: tree.retry,
-    open: (href) => router.push(href),
+    open: (href) => router.push(withAllDrives(href, allDrives)),
   });
 
   const closeMenu = useCallback(() => setMenu(null), []);
@@ -222,7 +227,7 @@ export function FilesBrowser({ driveId, folderIds }: FilesBrowserProps): ReactNo
       : renderErrorState({ title: 'Could not load these files', retry: tree.retry });
   }
   if (path === undefined) {
-    return renderNotFound({ ...PAGE_NOT_FOUND, homeHref: browseHref(driveId, []), linkLabel: 'Back to Pages' });
+    return renderNotFound({ ...PAGE_NOT_FOUND, homeHref: folderHref([]), linkLabel: 'Back to Pages' });
   }
 
   const parentId = folder?.id ?? null;
@@ -230,7 +235,7 @@ export function FilesBrowser({ driveId, folderIds }: FilesBrowserProps): ReactNo
   const openMenuNode = menu === null ? undefined : items.find((node) => node.id === menu.id);
 
   const hrefOf = (node: FileNode): string =>
-    node.kind === 'folder' ? browseHref(driveId, [...path, node]) : fileHref(driveId, node.id);
+    node.kind === 'folder' ? folderHref([...path, node]) : withAllDrives(fileHref(driveId, node.id), allDrives);
 
   const entriesFor = (node: FileNode, href: string): readonly MenuEntry[] => {
     const favorited = favorites.some((entry) => entry.id === node.id);
@@ -284,9 +289,9 @@ export function FilesBrowser({ driveId, folderIds }: FilesBrowserProps): ReactNo
         };
 
   const crumbs: readonly Crumb[] = [
-    { href: browseHref(driveId, []), label: driveName, current: path.length === 0 },
+    { href: folderHref([]), label: driveName, current: path.length === 0 },
     ...path.map((node, index): Crumb => ({
-      href: browseHref(driveId, path.slice(0, index + 1)),
+      href: folderHref(path.slice(0, index + 1)),
       label: node.name,
       current: index === path.length - 1,
     })),

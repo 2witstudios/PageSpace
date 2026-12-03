@@ -22,7 +22,7 @@ describe('railItems()', () => {
       should: 'list Chat, Files, Messages and Tasks, each at that drive’s section',
       actual: railItems('drive-1').map(({ id, label, href }) => [id, label, href]),
       expected: [
-        ['chat', 'Home', '/drive-1'],
+        ['chat', 'Chat', '/drive-1'],
         ['files', 'Pages', '/drive-1/files'],
         ['messages', 'Messages', '/drive-1/messages'],
         ['tasks', 'Tasks', '/drive-1/tasks'],

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, createElement as h, useState, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { createInitialState } from '../../store/state';
 import { getUiState, setUiState } from '../../store/store';
@@ -299,15 +299,50 @@ describe('Shell', () => {
     });
   });
 
-  test("Home's session bar reads every drive's sessions, a drive's only its own", () => {
-    navigation.search = 'workspace=s1';
+  test('All drives stays selected while opening two drives’ channels and a DM', () => {
+    for (const [path, pageId] of [['/drive-1/messages/channel-a', 'channel-a'], ['/drive-2/messages/channel-b', 'channel-b']]) {
+      navigation.search = 'scope=all';
+      navigate(path);
+      const list = slot('list');
+      expect(list.querySelector('[data-messages-pane=""]')?.getAttribute('data-page')).toBe(pageId);
+      expect(list.querySelector('[aria-label="Showing all drives"]')).not.toBeNull();
+      expect(slot('object').querySelector('[aria-label="Close page"]')?.getAttribute('href'))
+        .toBe('/home-1/messages?scope=all');
+      expect(slot('rail').querySelector('[aria-label="Tasks"]')?.getAttribute('href'))
+        .toBe('/home-1/tasks?scope=all');
+    }
+
+    navigation.search = '';
+    navigate('/dm/conversation-a');
+    expect(slot('list').querySelector('[data-messages-pane=""]')?.getAttribute('data-conversation')).toBe('conversation-a');
+    expect(slot('list').querySelector('[aria-label="Showing all drives"]')).not.toBeNull();
+
+    navigate('/home-1/messages/personal-channel');
+    expect(slot('list').querySelector('[data-messages-pane="home-1"]')?.getAttribute('data-page')).toBe('personal-channel');
+    expect(slot('list').querySelector('[aria-label="Showing Home"]')).not.toBeNull();
+  });
+
+  test('a DM sidebar honors a listed drive and falls back from an inaccessible drive', () => {
+    navigation.search = 'scope=drive%3Adrive-2';
+    navigate('/dm/conversation-a');
+    expect(slot('list').querySelector('[data-messages-pane="drive-2"]')).not.toBeNull();
+
+    navigation.search = 'scope=drive%3Aunknown';
+    navigate('/dm/conversation-a');
+    expect(slot('list').querySelector('[data-messages-pane=""]')).not.toBeNull();
+    expect(slot('list').querySelector('[data-messages-pane="unknown"]')).toBeNull();
+  });
+
+  test("All drives Console reads every drive's sessions, a drive's only its own", () => {
+    navigation.search = 'scope=all&workspace=s1';
     navigate('/home-1/agents');
     const home = slot('object').querySelector<HTMLElement>('[aria-label="Session"]')?.dataset.drive;
+    navigation.search = 'workspace=s1';
     navigate('/drive-1/agents');
     const drive = slot('object').querySelector<HTMLElement>('[aria-label="Session"]')?.dataset.drive;
     assert({
-      given: 'a session open on the Home drive’s Console, then on another drive’s',
-      should: 'scope the bar to every drive on Home and to that drive elsewhere',
+      given: 'a session open in All drives Console, then on one drive’s Console',
+      should: 'scope the bar to every drive and then to one drive',
       actual: [home, drive],
       expected: ['all', 'drive-1'],
     });
@@ -509,7 +544,7 @@ describe('Shell', () => {
     navigate('/drive-1/files/page-1');
     const files = frame().dataset.list;
     navigate('/drive-1');
-    click('[data-slot="rail"] a[aria-label="Home"]');
+    click('[data-slot="rail"] a[aria-label="Chat"]');
 
     assert({
       given: 'the history hidden, a visit to an open page, then Chat clicked on the rail',
@@ -745,7 +780,7 @@ describe('Shell', () => {
         [
           'Switch drive: Alpha',
           'Search',
-          'Home',
+          'Chat',
           'Pages',
           'Messages',
           'Tasks',

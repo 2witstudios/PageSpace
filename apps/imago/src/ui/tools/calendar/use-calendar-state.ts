@@ -2,6 +2,7 @@
 
 import { useCallback, useMemo } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { ALL_DRIVES_SCOPE, SCOPE_PARAM, withAllDrives } from '../../frame/drives/section-scope';
 import { stageFor, toolViewSegment } from '../../frame/stage/stage';
 import { toolScreenHref } from '../../frame/tool-pane/tool-screen';
 import { parseCalendarState, withCalendarPatch, type CalendarPatch, type CalendarState } from './calendar-state';
@@ -12,7 +13,7 @@ import { parseCalendarState, withCalendarPatch, type CalendarPatch, type Calenda
  * drawer over a page) a date picked or Event opens the screen. Given the pane's drive, "the
  * calendar's screen" is that drive's alone, and the screen it opens is that drive's.
  */
-export function useCalendarState(driveId?: string): { readonly state: CalendarState; readonly update: (patch: CalendarPatch) => void } {
+export function useCalendarState(driveId?: string, allDrives?: boolean): { readonly state: CalendarState; readonly update: (patch: CalendarPatch) => void } {
   const params = useSearchParams();
   const pathname = usePathname();
   const router = useRouter();
@@ -21,13 +22,14 @@ export function useCalendarState(driveId?: string): { readonly state: CalendarSt
   const update = useCallback(
     (patch: CalendarPatch) => {
       const next = withCalendarPatch(search, patch);
+      const aggregate = allDrives ?? new URLSearchParams(search).get(SCOPE_PARAM) === ALL_DRIVES_SCOPE;
       const here = stageFor(pathname);
       const onScreen = here.section === 'calendar' && here.object !== null && (driveId === undefined || here.driveId === driveId);
       if (onScreen) router.replace(`${pathname}${next}`, { scroll: false });
-      else if (driveId !== undefined) router.push(toolScreenHref(driveId, 'calendar', next), { scroll: false });
+      else if (driveId !== undefined) router.push(withAllDrives(toolScreenHref(driveId, 'calendar', next), aggregate), { scroll: false });
       else router.push(`${pathname}/${toolViewSegment}${next}`, { scroll: false });
     },
-    [driveId, pathname, router, search],
+    [allDrives, driveId, pathname, router, search],
   );
   return { state, update };
 }

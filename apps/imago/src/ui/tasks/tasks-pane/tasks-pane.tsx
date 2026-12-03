@@ -6,7 +6,8 @@ import { createTaskList } from '@/ui/files/create-file/create-file';
 import { localToday } from '../task-meta/task-meta';
 import { listProgress } from '../task-tree/task-tree';
 import { useDriveTaskLists, useDriveTasks, useTaskList, useTaskViewCounts } from '../use-tasks/use-tasks';
-import { useAllDrives } from '../../frame/drives/use-section-scope';
+import { withAllDrives } from '../../frame/drives/section-scope';
+import { taskHref } from '../task-object/task-route';
 import { DriveList } from '../../frame/drives/drive-list';
 import { ListGroup } from '../../components/list-group/list-group';
 import { taskViews, taskViewHref } from '../task-views/task-views';
@@ -18,6 +19,7 @@ import { TaskSiblings, useTaskHolder } from './task-siblings';
 
 export type TasksPaneProps = {
   readonly driveId: string;
+  readonly sidebarDriveId: string | null;
   /** The list open as the object, if any. */
   readonly selectedPageId: string | null;
   /** The smart view open as the object, if any. */
@@ -28,9 +30,9 @@ export type TasksPaneProps = {
 const GLANCE_ROWS = 6;
 
 /** Needs attention: the viewer's open tasks that are overdue or due this week, read from the same answer the Assigned view does. */
-function TaskGlance({ driveId }: { readonly driveId: string }) {
-  const allDrives = useAllDrives('tasks', driveId);
-  const { response } = useDriveTasks(allDrives ? null : driveId, 'active', undefined);
+function TaskGlance({ driveId, sidebarDriveId }: Pick<TasksPaneProps, 'driveId' | 'sidebarDriveId'>) {
+  const allDrives = sidebarDriveId === null;
+  const { response } = useDriveTasks(sidebarDriveId, 'active', undefined);
   const driveNames = useDriveNames(allDrives);
   const due = response === undefined
     ? undefined
@@ -41,7 +43,8 @@ function TaskGlance({ driveId }: { readonly driveId: string }) {
     rows: due?.slice(0, GLANCE_ROWS),
     more: due === undefined ? 0 : Math.max(0, due.length - GLANCE_ROWS),
     // This week and Overdue are separate windows; Assigned to me holds both.
-    moreHref: taskViewHref(driveId, 'assigned'),
+    moreHref: withAllDrives(taskViewHref(driveId, 'assigned'), allDrives),
+    taskLink: (row) => withAllDrives(taskHref(row.driveId, row.pageId), allDrives),
   });
 }
 
@@ -49,14 +52,14 @@ function TaskGlance({ driveId }: { readonly driveId: string }) {
  * The Tasks head's New list button. It makes an untitled task list at the drive's top and opens
  * it, where it can be renamed.
  */
-export function NewTaskListAction({ driveId }: { readonly driveId: string }) {
+export function NewTaskListAction({ driveId, sidebarDriveId }: Pick<TasksPaneProps, 'driveId' | 'sidebarDriveId'>) {
   const { retry } = useDriveTaskLists(driveId);
   const client = useApiClient();
   const router = useRouter();
   return renderNewListButton(() =>
     void createTaskList(client, driveId).then((page) => {
       retry();
-      router.push(`/${encodeURIComponent(driveId)}/tasks/${encodeURIComponent(page.id)}`);
+      router.push(withAllDrives(taskHref(driveId, page.id), sidebarDriveId === null));
     }),
   );
 }
@@ -75,7 +78,7 @@ type TaskListRowProps = {
 function TaskListRow({ driveId, pageId, title, selected }: TaskListRowProps) {
   const { list } = useTaskList(pageId, title);
   return renderTaskListRow({
-    href: `/${encodeURIComponent(driveId)}/tasks/${encodeURIComponent(pageId)}`,
+    href: taskHref(driveId, pageId),
     title,
     selected,
     progress: list === undefined ? undefined : listProgress(list),
@@ -88,11 +91,11 @@ function TaskListRow({ driveId, pageId, title, selected }: TaskListRowProps) {
  * progress. Switched to All drives, the views and glance read every drive and the lists give way
  * to the drives to pick from.
  */
-export function TasksPane({ driveId, selectedPageId, selectedViewId }: TasksPaneProps) {
-  const allDrives = useAllDrives('tasks', driveId);
-  const { lists, error, retry } = useDriveTaskLists(driveId);
+export function TasksPane({ driveId, sidebarDriveId, selectedPageId, selectedViewId }: TasksPaneProps) {
+  const allDrives = sidebarDriveId === null;
+  const { lists, error, retry } = useDriveTaskLists(sidebarDriveId);
   const { counts } = useTaskViewCounts(driveId, allDrives);
-  const holder = useTaskHolder(driveId, selectedPageId);
+  const holder = useTaskHolder(driveId, allDrives ? null : selectedPageId);
   const views = renderTaskViews({
     views: taskViews.map((entry) => ({
       id: entry.id,
@@ -101,18 +104,18 @@ export function TasksPane({ driveId, selectedPageId, selectedViewId }: TasksPane
       warn: entry.warn,
       count: counts?.[entry.id],
       selected: entry.id === selectedViewId,
-      href: taskViewHref(driveId, entry.id),
+      href: withAllDrives(taskViewHref(driveId, entry.id), allDrives),
     })),
   });
-  const glance = <TaskGlance driveId={driveId} />;
+  const glance = <TaskGlance driveId={sidebarDriveId ?? driveId} sidebarDriveId={sidebarDriveId} />;
   // All drives lists the drives even beside an open task: the scope, not the open list, decides the pane.
-  if (allDrives) {
+  if (sidebarDriveId === null) {
     return (
       <>
         {views}
         {glance}
         <ListGroup label="Drives">
-          <DriveList section="tasks" currentId={driveId} />
+          <DriveList section="tasks" />
         </ListGroup>
       </>
     );
@@ -139,7 +142,7 @@ export function TasksPane({ driveId, selectedPageId, selectedViewId }: TasksPane
         rows: lists.map((entry) => (
           <TaskListRow
             key={entry.pageId}
-            driveId={driveId}
+            driveId={sidebarDriveId}
             pageId={entry.pageId}
             title={entry.title}
             selected={entry.pageId === selectedPageId}

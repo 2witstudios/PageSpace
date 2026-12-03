@@ -20,9 +20,9 @@ const web = vi.hoisted(() => ({
 
 // The retained navigation adapter: pick-a-drive pushes the classic grammar,
 // which the real adapter rewrites to the imago route (its own suite proves it).
-vi.mock('@/retained-adapters/navigation', () => ({
+vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: (href: string) => web.pushed.push(href) }),
-  usePathname: () => '/dashboard/d-alpha/tasks',
+  usePathname: () => '/d-alpha/tasks',
   useParams: () => ({ driveId: 'd-alpha' }),
   useSearchParams: () => new URLSearchParams(),
 }));
@@ -176,7 +176,7 @@ describe('BrandChip', () => {
       given: 'Beta picked while looking at Alpha’s tasks',
       should: 'navigate to Beta’s tasks (the retained adapter rewrites the classic path to imago) and post the access',
       actual: [web.pushed, web.calls.includes('POST /api/drives/d-beta/access')],
-      expected: [['/dashboard/d-beta/tasks'], true],
+      expected: [['/d-beta/tasks'], true],
     });
   });
 });

@@ -159,7 +159,7 @@ describe('Rail', () => {
 
   test('links to the current drive', () => {
     const { container } = railAt('/drive-1/tasks/list-1');
-    const hrefs = ['Home', 'Pages', 'Messages', 'Tasks', 'Calendar', 'Drive settings'].map((name) =>
+    const hrefs = ['Chat', 'Pages', 'Messages', 'Tasks', 'Calendar', 'Drive settings'].map((name) =>
       control(container, name).getAttribute('href'),
     );
 
@@ -189,7 +189,7 @@ describe('Rail', () => {
       given: 'a DM, which names no drive',
       should: 'link into the Home drive and keep Messages the current section',
       actual: [control(container, 'Pages').getAttribute('href'), control(container, 'Messages').getAttribute('aria-current')],
-      expected: ['/home-1/files', 'true'],
+      expected: ['/home-1/files?scope=all', 'true'],
     });
   });
 

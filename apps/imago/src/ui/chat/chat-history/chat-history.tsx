@@ -6,7 +6,7 @@
 // changes shell state, so the pane, its composer and the rail stay mounted.
 
 import { useRetainedChatSelection } from '@/retained-adapters/session-selection';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useUiState } from '@/ui/store/store';
 import type { UiState } from '@/ui/store/state';
 import { dispatch, transactions } from '@/ui/store/transactions';
@@ -21,7 +21,8 @@ const selectNew = (state: UiState) => state.resources.chatNew;
 const selectStreaming = (state: UiState) => state.resources.streaming?.conversationId ?? null;
 
 export type ChatHistoryProps = {
-  /** The phone drawer's Home list. */
+  readonly scope?: ReactNode;
+  /** The phone drawer's recent chats. */
   readonly drawer?: boolean;
   /**
    * Void action, after a chat or New chat is picked: the drawer shows the chat it picked, since a
@@ -30,7 +31,7 @@ export type ChatHistoryProps = {
   readonly onPick?: () => void;
 };
 
-export function ChatHistory({ drawer = false, onPick }: ChatHistoryProps = {}) {
+export function ChatHistory({ drawer = false, onPick, scope }: ChatHistoryProps = {}) {
   const { agents, agentId, error: agentsError } = useChatAgent();
   const { conversations, error, hasMore, isLoadingMore, loadMore, revalidate } = useAgentConversations(agentId);
   const chatConversationId = useUiState(selectConversation);
@@ -78,6 +79,7 @@ export function ChatHistory({ drawer = false, onPick }: ChatHistoryProps = {}) {
 
   return renderChatHistory({
     list,
+    scope,
     activeId,
     selectConversation: (conversationId) => { useRetainedChatSelection.getState().select(null); dispatch(transactions.openConversation, conversationId); onPick?.(); },
     startNewChat: () => { useRetainedChatSelection.getState().select(null); dispatch(transactions.startNewChat, undefined); onPick?.(); },

@@ -5,7 +5,7 @@ import { assert } from 'riteway/vitest';
 import { mount, unmountAll } from '@/ui/test-support/dom';
 import { ConversationHead } from './conversation-head';
 
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }), usePathname: () => '/dm/conversation', useSearchParams: () => new URLSearchParams() }));
 vi.mock('@/retained/components/moderation/UserSafetyMenu', async () => {
   const { createElement: h } = await import('react');
   return { UserSafetyMenu: (props: { triggerLabel?: string }) => h('button', { type: 'button', 'aria-label': props.triggerLabel }) };

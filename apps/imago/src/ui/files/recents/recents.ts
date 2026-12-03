@@ -57,7 +57,7 @@ export const drivePageHref = (driveId: string, pageId: string): string =>
   `/${encodeURIComponent(driveId)}/files/${encodeURIComponent(pageId)}`;
 
 /** This drive's recents, live with the API; none without a drive, every drive's with `allDrives`. */
-export const useRecents = (driveId: string | null, limit: number, allDrives = false): readonly RecentRow[] => {
-  const { data } = useSWR<unknown>(driveId === null ? null : RECENTS);
-  return driveId === null ? [] : recentsOf(data, allDrives ? null : driveId, limit);
+export const useRecents = (driveId: string | null, limit: number): readonly RecentRow[] => {
+  const { data } = useSWR<unknown>(RECENTS);
+  return recentsOf(data, driveId, limit);
 };

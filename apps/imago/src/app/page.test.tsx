@@ -55,7 +55,7 @@ describe('imago index page', () => {
       given: 'a signed-in viewer who owns a Home drive',
       should: 'send them to that drive’s chat (Next adds the /imago basePath)',
       actual: [await destination(), getHomeDrive.mock.calls],
-      expected: ['/home-1', [['user-1']]],
+      expected: ['/home-1?scope=all', [['user-1']]],
     });
   });
 
