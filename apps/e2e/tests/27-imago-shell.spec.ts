@@ -472,17 +472,17 @@ test.describe('signed in', () => {
   });
 
   test('Tasks, chat and retained scrollers share styling and respect forced colors', async ({ page }) => {
-    test.setTimeout(60_000);
+    test.setTimeout(120_000);
     const list = await factories.createPage(homeDriveId, { type: 'TASK_LIST', title: 'Task scrollbar', content: '' });
-    const document = await factories.createPage(homeDriveId, { title: 'Editor scrollbar', content: '<p>Document content</p>' });
+    const documentPage = await factories.createPage(homeDriveId, { title: 'Editor scrollbar', content: '<p>Document content</p>' });
     await page.setViewportSize({ width: 1440, height: 700 });
     await page.goto(imagoPath(homeDriveId, `tasks/${list.id}`));
     await hydrated(page);
     const object = pageColumn(page);
     const body = object.locator('.overflow-y-auto').first();
     const controls = object.getByRole('toolbar', { name: 'List controls' }).locator('.overflow-x-auto');
+    await expect(controls).toHaveCSS('overflow-x', 'auto', { timeout: 15_000 });
     await expect(body).toHaveCSS('overflow-y', 'auto');
-    await expect(controls).toHaveCSS('overflow-x', 'auto');
     const scrollbar = (node: Locator) => node.evaluate((element) => {
       const style = getComputedStyle(element);
       const bar = getComputedStyle(element, '::-webkit-scrollbar');
@@ -510,7 +510,21 @@ test.describe('signed in', () => {
     expect(await scrollbar(sidebar)).toMatchObject(native);
 
     await page.emulateMedia({ forcedColors: 'none' });
-    await page.goto(imagoPath(homeDriveId, `files/${document.id}`));
+    await object.getByRole('radio', { name: 'Board', exact: true }).click();
+    const board = object.getByRole('group', { name: 'Task scrollbar board' });
+    await expect(board).toHaveCSS('overflow-x', 'auto', { timeout: 45_000 });
+    expect(await scrollbar(board)).toMatchObject({
+      width: '10px', height: '10px', radius: '10px', standard: ['auto', 'auto'],
+    });
+    expect(await board.evaluate((element) => {
+      const spacer = document.createElement('div');
+      spacer.style.minWidth = '1440px';
+      element.append(spacer);
+      element.scrollLeft = 50;
+      return element.scrollLeft;
+    })).toBe(50);
+
+    await page.goto(imagoPath(homeDriveId, `files/${documentPage.id}`));
     const editor = object.locator('.middle-section-scroll');
     await expect(editor).toHaveCSS('overflow-y', 'auto', { timeout: 15_000 });
     expect(await scrollbar(editor)).toMatchObject({
@@ -520,6 +534,66 @@ test.describe('signed in', () => {
     await expect.poll(async () => (await scrollbar(editor)).thumb).not.toBe('rgba(0, 0, 0, 0)');
     await page.emulateMedia({ forcedColors: 'active' });
     await expect.poll(() => scrollbar(editor)).toMatchObject(native);
+  });
+
+  test('Imago styles the sandboxed Canvas preview and the retained Monaco slider', async ({ page }) => {
+    test.setTimeout(60_000);
+    const canvas = await factories.createPage(homeDriveId, {
+      type: 'CANVAS',
+      title: 'Canvas scrollbar',
+      content: '<div id="nested" style="height:80px;overflow:auto"><p style="height:200px">Canvas preview</p></div>'
+        + '<div id="hidden" style="height:80px;overflow:auto;scrollbar-width:none"><p style="height:200px">Hidden scrollbar</p></div>'
+        + '\n' + '<p>Canvas content</p>\n'.repeat(55),
+    });
+    await page.goto(imagoPath(homeDriveId, `files/${canvas.id}`));
+    const object = pageColumn(page);
+    const iframe = object.locator('iframe');
+    await expect(iframe).toBeVisible({ timeout: 15_000 });
+    const sandbox = await iframe.getAttribute('sandbox');
+    expect(sandbox?.split(/\s+/)).toContain('allow-scripts');
+    expect(sandbox?.split(/\s+/)).not.toContain('allow-same-origin');
+    const preview = iframe.contentFrame();
+    const nested = preview.locator('#nested');
+    await expect(nested).toBeVisible();
+    const nativeWidth = (node: Locator) => node.evaluate((element) =>
+      getComputedStyle(element, '::-webkit-scrollbar').width);
+    expect(await nativeWidth(nested)).toBe('10px');
+    expect(await nested.evaluate((element) => {
+      element.scrollTop = 50;
+      return element.scrollTop;
+    })).toBe(50);
+    await expect(preview.locator('#hidden')).toHaveCSS('scrollbar-width', 'none');
+    await page.emulateMedia({ forcedColors: 'active' });
+    await expect.poll(() => nativeWidth(nested)).toBe('auto');
+    await expect(preview.locator('#hidden')).toHaveCSS('scrollbar-width', 'none');
+
+    await page.emulateMedia({ forcedColors: 'none' });
+    await object.getByRole('tab', { name: 'Code', exact: true }).click();
+    const monaco = object.locator('.monaco-editor').first();
+    await expect(monaco).toBeVisible({ timeout: 15_000 });
+    expect(await monaco.evaluate((element) => {
+      const style = getComputedStyle(element);
+      return style.getPropertyValue('--vscode-scrollbarSlider-background').trim()
+        === style.getPropertyValue('--pagespace-scrollbar-thumb').trim();
+    })).toBe(true);
+    const slider = monaco.locator('.scrollbar.vertical > .slider').first();
+    await expect(slider).toBeVisible();
+    const sliderColors = await slider.evaluate((element) => {
+      const probe = document.createElement('span');
+      probe.style.backgroundColor = 'var(--pagespace-scrollbar-thumb)';
+      element.append(probe);
+      const expected = getComputedStyle(probe).backgroundColor;
+      probe.remove();
+      return [getComputedStyle(element).backgroundColor, expected];
+    });
+    expect(sliderColors[0]).toBe(sliderColors[1]);
+    expect(sliderColors[0]).not.toBe('rgba(0, 0, 0, 0)');
+    await page.emulateMedia({ forcedColors: 'active' });
+    await expect.poll(() => monaco.evaluate((element) => {
+      const style = getComputedStyle(element);
+      return style.getPropertyValue('--vscode-scrollbarSlider-background').trim()
+        === style.getPropertyValue('--pagespace-scrollbar-thumb').trim();
+    })).toBe(false);
   });
 
   test('Windows desktop chrome excludes the document head from native drag and maximize fallback', async ({ page }) => {

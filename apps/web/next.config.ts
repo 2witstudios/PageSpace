@@ -118,6 +118,9 @@ if (process.env.TURBOPACK) {
 export const nextConfig: NextConfig = {
   output: "standalone",
   outputFileTracingRoot: path.join(__dirname, "../.."),
+  outputFileTracingIncludes: {
+    "/api/canvas/*/preview": ["./src/styles/scrollbars.css"],
+  },
   transpilePackages: workspaceDistReady ? [] : WORKSPACE_PACKAGES.map((pkg) => `@pagespace/${pkg}`),
   // Preserve RFC 8252 loopback redirect_uri query values; NextRequest URL
   // normalization rewrites percent-encoded 127.0.0.1 to localhost otherwise.

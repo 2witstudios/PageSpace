@@ -144,6 +144,16 @@ describe('GET /api/canvas/[pageId]/preview', () => {
     expect(await res.text()).toContain('<p>hi</p>');
   });
 
+  it('shares the scrollbar stylesheet only with Imago previews and preserves the sandbox', async () => {
+    const classic = await GET(request(), context());
+    const imago = await GET(new Request(`${request().url}?surface=imago`), context());
+
+    expect(imago.status).toBe(200);
+    expect(imago.headers.get('Content-Security-Policy')).toBe(classic.headers.get('Content-Security-Policy'));
+    expect(await classic.text()).not.toContain('pagespace-preview-scrollbars');
+    expect(await imago.text()).toContain('@layer pagespace-preview-scrollbars');
+  });
+
   /**
    * This route runs under middleware `skipCSP`, so the app supplies no policy of
    * its own — an absent header here is not a weaker policy but NO policy, on a
