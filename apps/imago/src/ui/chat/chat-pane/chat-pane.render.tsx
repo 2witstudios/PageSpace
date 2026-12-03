@@ -1,5 +1,6 @@
 import type { ReactNode, Ref, UIEventHandler } from 'react';
 import type { ChatDensity } from '../../frame/stage/stage';
+import type { ImagoPlace } from '../../frame/stage/columns';
 import { paneHeaderClass } from '../../frame/pane/pane-class';
 import { headControlClass } from '../../frame/controls/controls-class';
 import { Icon } from '../../components/icon/icon';
@@ -15,6 +16,7 @@ import {
 
 export type ChatPaneRenderProps = {
   readonly density: ChatDensity;
+  readonly placement?: ImagoPlace;
   /** The agent the conversation is with. */
   readonly agentName: string;
   /** The agent picker (IMC-2.1). */
@@ -82,7 +84,7 @@ export function renderChatPane(props: ChatPaneRenderProps): ReactNode {
   const { density, agentName, messages, streamingMessageId, notice, citationDriveId, composer, scrollRef, onScroll } =
     props;
   return (
-    <aside className={chatPaneClass(density)} aria-label="Imago" data-density={density}>
+    <aside className={chatPaneClass(density, props.placement)} aria-label="Imago" data-density={density}>
       {renderHead(props)}
       {props.content !== undefined ? <>{notice === null ? null : <p role="alert" className={chatNoticeClass}>{notice}</p>}{props.content}</> : <>
       <div ref={scrollRef} onScroll={onScroll} className={chatScrollClass}>

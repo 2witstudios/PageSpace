@@ -161,10 +161,12 @@ describe('tool summary classes', () => {
 describe('chat pane classes', () => {
   test('exact strings', () => {
     assert({
-      given: 'the pane and thread, roomy and dense, and the context chip, scroller, empty and notice text',
-      should: 'tint the column, keep a phone composer clear of the home indicator, centre a roomy thread at the thread width and pack a dense one beside the object',
+      given: 'the chat at each shell placement plus its shared thread classes',
+      should: 'use the floating surface on the ground, blend into the well when docked, and keep a distinct overlay',
       actual: [
-        chatPaneClass('roomy'),
+        chatPaneClass('roomy', 'ground'),
+        chatPaneClass('dense', 'docked'),
+        chatPaneClass('dense', 'overlay'),
         chatPaneClass('dense'),
         chatThreadClass('roomy'),
         chatThreadClass('dense'),
@@ -173,6 +175,8 @@ describe('chat pane classes', () => {
         chatNoticeClass,
       ],
       expected: [
+        'flex h-full w-full min-w-0 flex-col phone:phone-safe-bottom bg-transparent',
+        'flex h-full w-full min-w-0 flex-col phone:phone-safe-bottom bg-shell-well chat-well',
         'flex h-full w-full min-w-0 flex-col phone:phone-safe-bottom bg-background',
         'flex h-full w-full min-w-0 flex-col phone:phone-safe-bottom border-l border-hairline bg-background',
         'mx-auto flex w-full max-w-thread flex-col gap-4 px-6 py-8',

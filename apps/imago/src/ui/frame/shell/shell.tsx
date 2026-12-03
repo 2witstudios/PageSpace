@@ -328,6 +328,7 @@ function ShellFrame({ children, homeDriveId }: Omit<ShellProps, 'initialDrives'>
   const chatColumn = (
     <ChatPane
       stage={stage}
+      placement={phone ? undefined : columns.imago}
       driveName={drive?.name}
       homeDriveId={homeDriveId}
       leading={phone ? (

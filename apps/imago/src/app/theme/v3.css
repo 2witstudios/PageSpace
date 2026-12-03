@@ -22,6 +22,16 @@
    * colour, reads as the sheet rising into it; no outline needed.
    */
   --tab-bar: light-dark(oklch(0.935 0.008 235), oklch(0.12 0.01 235));
+  /* The recessed shell, floating center, and Balanced elevation in both themes. */
+  --shell-well: light-dark(oklch(0.942 0.007 235), oklch(0.132 0.006 235));
+  --center-sheet: light-dark(oklch(1 0 0), oklch(0.205 0.004 235));
+  --guardrail-shadow-far: light-dark(rgba(10, 22, 40, 0.15), rgba(0, 0, 0, 0.44));
+  --guardrail-shadow-near: light-dark(rgba(10, 22, 40, 0.11), rgba(0, 0, 0, 0.36));
+  --sheet-edge: light-dark(rgba(15, 28, 46, 0.08), rgba(0, 0, 0, 0.48));
+  --sheet-rim: light-dark(rgba(255, 255, 255, 0.85), rgba(255, 255, 255, 0.085));
+  --sheet-shadow-near: light-dark(rgba(12, 24, 42, 0.09), rgba(0, 0, 0, 0.44));
+  --sheet-shadow-mid: light-dark(rgba(12, 24, 42, 0.075), rgba(0, 0, 0, 0.34));
+  --sheet-shadow-far: light-dark(rgba(12, 24, 42, 0.05), rgba(0, 0, 0, 0.22));
   /* Quiet fills: inputs, segmented tracks, hovered rows. */
   --fill: light-dark(oklch(0.15 0.01 220 / 0.04), oklch(0.97 0 0 / 0.06));
   /* Primary on text: links in chips, the selected row. */
@@ -72,6 +82,8 @@
   --color-spine-on: var(--spine-on);
   --color-tint: var(--tint);
   --color-tab-bar: var(--tab-bar);
+  --color-shell-well: var(--shell-well);
+  --color-center-sheet: var(--center-sheet);
   --color-fill: var(--fill);
   --color-accent-deep: var(--accent-deep);
   --color-status-success: var(--status-success);
@@ -103,7 +115,6 @@
   --color-mark-on: var(--mark-on);
 }
 
-/* The stage sheet's lift off the spine. */
 /* Body column caps: the folder table centres at 860px (C-Files-Folder), the
    files browser at 1024px (C-Files-Browser). */
 @theme {
@@ -133,6 +144,7 @@
   --spacing-settings-nav: 220px;
 }
 
+/* The overlay sheets and popovers retain their own elevation. */
 @theme {
   --shadow-sheet: -8px 0 32px rgb(0 0 0 / 0.18);
 }

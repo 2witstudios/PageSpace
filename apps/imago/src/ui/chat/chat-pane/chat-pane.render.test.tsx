@@ -40,6 +40,23 @@ const headLabels = (header: Element | null | undefined) =>
 afterEach(unmountAll);
 
 describe('renderChatPane()', () => {
+  test('the shell placement controls the material independently of density', () => {
+    const dock = dom({ density: 'dense', placement: 'docked' }).querySelector('aside');
+    const overlay = dom({ density: 'dense', placement: 'overlay' }).querySelector('aside');
+    const ground = dom({ density: 'roomy', placement: 'ground' }).querySelector('aside');
+    assert({
+      given: 'the same chat in the dock, over the scrim, and on the floating ground',
+      should: 'paint the matching surface without a vertical rule',
+      actual: [
+        dock?.classList.contains('bg-shell-well'),
+        overlay?.classList.contains('bg-background'),
+        ground?.classList.contains('bg-transparent'),
+        [dock, overlay, ground].some((pane) => pane?.classList.contains('border-l')),
+      ],
+      expected: [true, true, true, false],
+    });
+  });
+
   test('roomy', () => {
     const view = dom();
     const pane = view.querySelector('aside');

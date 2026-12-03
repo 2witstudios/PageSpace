@@ -35,6 +35,7 @@ export function renderShell(props: ShellRenderProps): ReactNode {
   const { stage, workspace, tier, hydrated, rail, banner, tabBar, list, object, chat, empty, palette } = props;
   const phone = tier === 'phone';
   const { slots } = workspace;
+  const middle = (active: boolean) => phone ? 'phone' : active ? 'sheet' : 'plain';
   return (
     <div
       ref={props.frameRef}
@@ -78,10 +79,10 @@ export function renderShell(props: ShellRenderProps): ReactNode {
           ) : null}
           <Pane layout={slots.list} slot="list" retain={!props.missing}>{list}</Pane>
           {props.leftHandle}
-          <Pane layout={slots.object} slot="object" retain={!props.missing}>{object}</Pane>
+          <Pane layout={slots.object} slot="object" middle={middle(slots.object.placement === 'inline')} retain={!props.missing}>{object}</Pane>
           {props.imagoHandle}
-          <Pane layout={slots.chat} slot="chat">{chat}</Pane>
-          <Pane layout={slots.empty} slot="empty">{empty}</Pane>
+          <Pane layout={slots.chat} slot="chat" middle={middle(workspace.columns.imago === 'ground')}>{chat}</Pane>
+          <Pane layout={slots.empty} slot="empty" middle={middle(slots.empty.placement === 'inline')}>{empty}</Pane>
         </div>
       </div>
       {props.drawer}

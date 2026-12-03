@@ -1,0 +1,1 @@
+- On desktop and tablet, Imago gives the active page or chat a floating sheet above the recessed sidebars, with detached tabs and a subtle shadow from the blue frame.

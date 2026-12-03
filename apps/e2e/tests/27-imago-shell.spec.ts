@@ -497,6 +497,103 @@ test.describe('signed in', () => {
     await expect.poll(() => widthOf(imagoColumn(page))).toBe(335);
   });
 
+  test('the floating Imago sheet clips its exit and restores its shadow on reversal', async ({ page }, testInfo) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(imagoPath(homeDriveId));
+    await hydrated(page);
+    const chat = imagoColumn(page);
+    const composer = chat.getByLabel('Message Imago', { exact: true });
+    await expect(composer).toBeEditable({ timeout: 30_000 });
+    await composer.fill('Keep this draft');
+    await tag(composer, 'original composer');
+
+    const trace = await page.evaluate(async () => {
+      const slot = document.querySelector<HTMLElement>('[data-slot="chat"]')!;
+      const sheet = slot.querySelector<HTMLElement>('.floating-sheet')!;
+      const close = slot.querySelector<HTMLButtonElement>('[aria-label="Close Imago"]')!;
+      const sample = () => ({
+        width: slot.getBoundingClientRect().width,
+        overflow: getComputedStyle(slot).overflowX,
+        shadow: getComputedStyle(sheet).boxShadow,
+        sheetMounted: slot.querySelector('.floating-sheet') === sheet,
+        inert: slot.inert,
+      });
+      const open = sample();
+      close.click();
+      for (let frame = 0; frame < 5; frame++) await new Promise(requestAnimationFrame);
+      const closing = sample();
+      const ask = [...document.querySelectorAll<HTMLButtonElement>('[data-slot="empty"] button')]
+        .find((button) => button.textContent?.trim() === 'Ask Imago');
+      if (ask === undefined) throw new Error('Missing empty middle action');
+      ask.click();
+      for (let frame = 0; frame < 3; frame++) await new Promise(requestAnimationFrame);
+      return { open, closing, reversing: sample() };
+    });
+
+    expect(trace.open.overflow).toBe('visible');
+    expect(trace.open.shadow).not.toBe('none');
+    expect(trace.closing).toMatchObject({ overflow: 'clip', shadow: trace.open.shadow, sheetMounted: true, inert: true });
+    expect(trace.closing.width).toBeGreaterThan(0);
+    expect(trace.closing.width).toBeLessThan(trace.open.width);
+    expect(trace.reversing).toMatchObject({ overflow: 'visible', shadow: trace.open.shadow, sheetMounted: true, inert: false });
+    await expect.poll(() => widthOf(chat)).toBe(trace.open.width);
+    await expect(composer).toHaveValue('Keep this draft');
+    expect(await probeOf(composer)).toBe('original composer');
+    await chat.getByRole('button', { name: 'Close Imago', exact: true }).click();
+    await expect.poll(() => widthOf(chat)).toBe(0);
+    await expect(chat.locator('.floating-sheet')).toHaveCount(0);
+    await expect(chat).toHaveCSS('overflow-x', 'clip');
+    await testInfo.attach('floating sheet during close and reversal', {
+      body: Buffer.from(JSON.stringify(trace, null, 2)), contentType: 'application/json',
+    });
+  });
+
+  for (const colorScheme of ['light', 'dark'] as const) {
+    test(`the narrow sidebar keeps its ${colorScheme} overlay tint while closing and reversing`, async ({ page }, testInfo) => {
+      await page.setViewportSize({ width: 850, height: 900 });
+      await page.emulateMedia({ colorScheme });
+      await page.goto(imagoPath(homeDriveId, 'files'));
+      await hydrated(page);
+      await showSidebar(imagoColumn(page)).click();
+      const list = listPane(page);
+      await expect.poll(() => widthOf(list)).toBe(236);
+      const frames = await list.evaluate(async (slot) => {
+        const content = slot.firstElementChild!;
+        const swatch = document.createElement('span');
+        swatch.hidden = true;
+        content.append(swatch);
+        swatch.style.backgroundColor = 'var(--tint)';
+        const tint = getComputedStyle(swatch).backgroundColor;
+        swatch.style.backgroundColor = 'var(--shell-well)';
+        const well = getComputedStyle(swatch).backgroundColor;
+        swatch.remove();
+        const close = slot.querySelector<HTMLButtonElement>('[aria-label="Close sidebar"]')!;
+        const sample = () => ({
+          width: slot.getBoundingClientRect().width,
+          material: getComputedStyle(content).backgroundColor,
+          sameContent: slot.firstElementChild === content,
+          inert: slot.hasAttribute('inert'),
+        });
+        const open = sample();
+        close.click();
+        for (let frame = 0; frame < 5; frame++) await new Promise(requestAnimationFrame);
+        const closing = sample();
+        document.querySelector<HTMLButtonElement>('[data-slot="chat"] [aria-label="Show sidebar"]')!.click();
+        for (let frame = 0; frame < 3; frame++) await new Promise(requestAnimationFrame);
+        return { open, closing, reversing: sample(), tint, well };
+      });
+      expect(frames.open.material).toBe(frames.tint);
+      expect(frames.open.material).not.toBe(frames.well);
+      expect(frames.closing.width).toBeGreaterThan(0);
+      expect(frames.closing.width).toBeLessThan(frames.open.width);
+      expect(frames.closing).toMatchObject({ material: frames.open.material, sameContent: true, inert: true });
+      expect(frames.reversing).toMatchObject({ material: frames.open.material, sameContent: true, inert: false });
+      await testInfo.attach('overlay tint during close and reversal', {
+        body: Buffer.from(JSON.stringify(frames, null, 2)), contentType: 'application/json',
+      });
+    });
+  }
+
   /**
    * Every list-pane width painted from the click until the pane settles, one sample per
    * animation frame. Under a transition the pane passes through widths between closed and

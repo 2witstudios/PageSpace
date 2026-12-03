@@ -9,8 +9,8 @@ describe('listPaneClass()', () => {
       should: 'fill the allocated pane width and allow content to shrink; in the drawer, take the rest of it on the page ground with no rule',
       actual: [listPaneClass('list'), listPaneClass('tree'), listPaneClass('drawer')],
       expected: [
-        'flex h-full w-full min-w-0 flex-1 flex-col border-r border-hairline bg-tint phone:border-r-0',
-        'flex h-full w-full min-w-0 flex-1 flex-col border-r border-hairline bg-tint phone:border-r-0',
+        'flex h-full w-full min-w-0 flex-1 flex-col bg-shell-well pane-overlay:bg-tint phone:bg-tint',
+        'flex h-full w-full min-w-0 flex-1 flex-col bg-shell-well pane-overlay:bg-tint phone:bg-tint',
         'flex min-h-0 w-full min-w-0 flex-1 flex-col bg-background',
       ],
     });
