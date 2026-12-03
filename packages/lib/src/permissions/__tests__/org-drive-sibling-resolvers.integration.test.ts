@@ -145,7 +145,9 @@ async function hasPageShareIn(userId: string, driveId: string) {
  * Every resolver's answer for one person and one drive, next to the canonical answer. Returns the
  * disagreements as readable lines, so a red matrix names the resolver, the person and the drive.
  */
-async function disagreementsFor(m: Matrix, personName: string, userId: string, drive: { id: string; name: string; ownerId: string }) {
+async function disagreementsFor(
+  m: Matrix, personName: string, userId: string, drive: { id: string; name: string; ownerId: string }, openableDriveIds: ReadonlySet<string>,
+) {
   const out: string[] = [];
   const where = `${personName} on ${drive.name}`;
   const check = (resolver: string, actual: unknown, expected: unknown) => {
@@ -162,7 +164,9 @@ async function disagreementsFor(m: Matrix, personName: string, userId: string, d
 
   check('isUserDriveMember', await isUserDriveMember(credentialActor(userId, null), drive.id), member);
   check('isDriveOwnerOrAdmin', await isDriveOwnerOrAdmin(credentialActor(userId, null), drive.id), admin);
-  check('getUserDriveAccess', await getUserDriveAccess(credentialActor(userId, null), drive.id), member || await hasPageShareIn(userId, drive.id));
+  const canOpenDrive = member || await hasPageShareIn(userId, drive.id);
+  check('getUserDriveAccess', await getUserDriveAccess(credentialActor(userId, null), drive.id), canOpenDrive);
+  check('getDriveIdsForUser (openable)', openableDriveIds.has(drive.id), canOpenDrive);
   const drivePerms = await getUserDrivePermissions(credentialActor(userId, null), drive.id);
   check('getUserDrivePermissions', drivePerms && { hasAccess: drivePerms.hasAccess, isOwner: drivePerms.isOwner, isAdmin: drivePerms.isAdmin, isMember: drivePerms.isMember },
     owner ? { hasAccess: true, isOwner: true, isAdmin: false, isMember: false }
@@ -213,11 +217,13 @@ async function disagreementsFor(m: Matrix, personName: string, userId: string, d
 async function matrixDisagreements(m: Matrix) {
   const out: string[] = [];
   for (const [name, person] of Object.entries(m.people)) {
+    const actor = credentialActor(person.id, null);
+    const openableDriveIds = new Set(await getDriveIdsForUser(actor, { includeUnlisted: true }));
     for (const drive of Object.values(m.drives)) {
-      out.push(...await disagreementsFor(m, name, person.id, drive));
+      out.push(...await disagreementsFor(m, name, person.id, drive, openableDriveIds));
     }
-    const listed = (await listAccessibleDrives(credentialActor(person.id, null), { includeTrash: true })).map((d) => d.id).sort();
-    const ids = (await getDriveIdsForUser(credentialActor(person.id, null))).sort();
+    const listed = (await listAccessibleDrives(actor, { includeTrash: true })).map((d) => d.id).sort();
+    const ids = (await getDriveIdsForUser(actor)).sort();
     if (JSON.stringify(ids) !== JSON.stringify(listed)) {
       out.push(`getDriveIdsForUser: ${name} answered ${JSON.stringify(ids)}, listAccessibleDrives ${JSON.stringify(listed)}`);
     }
