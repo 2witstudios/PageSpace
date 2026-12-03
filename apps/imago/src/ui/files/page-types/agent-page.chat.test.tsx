@@ -1,16 +1,20 @@
 // @vitest-environment jsdom
-import { act, type ReactNode } from 'react';
+import { act, useState, type ReactNode } from 'react';
 import type { FileUIPart } from 'ai';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { SWRConfig } from 'swr';
 import { ImagoSWRProvider } from '@/api/swr-provider';
 import { ChatAttachmentsProvider } from '@/retained-adapters/chat-attachments';
 import { useRetainedChatSelection } from '@/retained-adapters/session-selection';
 import { chatPaths } from '@/ui/chat/chat-api/chat-api';
 import { agentConversation, conversationsPage, driveAgentsBody, pointers } from '@/ui/chat/chat-model/fixtures';
 import { ChatPane } from '@/ui/chat/chat-pane/chat-pane';
+import { PageView } from '@/ui/files/page-view/page-view';
+import { pageKey } from '@/ui/files/page-object/page-object';
 import { stageFor } from '@/ui/frame/stage/stage';
 import { createInitialState } from '@/ui/store/state';
 import { getUiState, setUiState } from '@/ui/store/store';
+import { dispatch, transactions } from '@/ui/store/transactions';
 import { click, mount, typeInto, unmountAll } from '@/ui/test-support/dom';
 import { fakeWeb } from '@/ui/test-support/fake-web';
 import { AgentPage } from './agent-page';
@@ -30,6 +34,7 @@ vi.mock('@/retained/components/ai/shared/chat', () => ({ UndoAiChangesDialog: ()
 vi.mock('@/retained/components/ai/shared/chat/ChatMessagesArea', () => ({ ChatMessagesArea: () => null }));
 vi.mock('@/retained/components/ai/voice/realtime', () => ({ VoiceCallBarForConversation: () => null }));
 vi.mock('@/retained/components/agents/chat/ImagoVoiceCallToggle', () => ({ ImagoVoiceCallToggle: () => null }));
+vi.mock('@/retained/components/ai/chat/input/ProviderModelSelector', () => ({ ProviderModelSelector: () => null }));
 vi.mock('@/retained-adapters/retained-provider', () => ({ RetainedSurface: ({ children }: { children: ReactNode }) => children }));
 vi.mock('@/retained-adapters/agent-settings', () => ({ AgentSettings: () => null }));
 vi.mock('@/ui/chat/chips-row/chips-row', () => ({ ChipsRow: () => null }));
@@ -53,12 +58,13 @@ vi.mock('@/retained/lib/ai/shared/utils/image-resize', () => ({
 }));
 vi.mock('next/navigation', () => ({
   useRouter: () => ({}),
-  usePathname: () => '/d1/files/p-imago',
+  usePathname: () => window.location.pathname,
   useSearchParams: () => new URLSearchParams(window.location.search),
 }));
 
 const pageId = 'p-imago';
 const page = { id: pageId, driveId: 'd1', title: 'Imago', type: 'AI_CHAT' } as PageTypeProps['page'];
+const otherPage = { ...page, id: 'p-launch', title: 'Launch Agent' };
 const sidebarId = 'sidebar-conversation';
 const createdId = 'new-conversation';
 
@@ -78,15 +84,23 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function show(create = () => Promise.resolve(Response.json({ conversationId: createdId }))) {
-  const web = fakeWeb({
+function chatWeb(create = () => Promise.resolve(Response.json({ conversationId: createdId }))) {
+  return fakeWeb({
     [`GET ${chatPaths.builtinAgents}`]: () => Response.json(pointers()),
-    [`GET ${chatPaths.conversations(pageId, 0)}`]: () => Response.json(conversationsPage([agentConversation(sidebarId)])),
-    [`GET ${chatPaths.driveAgents('d1')}`]: () => Response.json(driveAgentsBody([])),
+    [`GET ${chatPaths.conversations(pageId, 0)}`]: () => Response.json(conversationsPage([agentConversation(sidebarId), agentConversation('imago-earlier')])),
+    [`GET ${chatPaths.conversations(otherPage.id, 0)}`]: () => Response.json(conversationsPage([agentConversation('launch-latest'), agentConversation('launch-earlier')])),
+    [`GET ${chatPaths.driveAgents('d1')}`]: () => Response.json(driveAgentsBody([otherPage])),
     [`GET /api/pages/${pageId}`]: () => Response.json({ ...page, aiModel: 'gpt-4o' }),
+    [`GET /api/pages/${otherPage.id}`]: () => Response.json({ ...otherPage, aiModel: 'gpt-4o' }),
     [`GET /api/pages/${pageId}/breadcrumbs`]: () => Response.json([{ id: pageId, title: 'Imago' }]),
+    [`GET /api/pages/${otherPage.id}/breadcrumbs`]: () => Response.json([{ id: otherPage.id, title: otherPage.title }]),
     [`POST /api/ai/page-agents/${pageId}/conversations`]: create,
+    [`POST /api/ai/page-agents/${otherPage.id}/conversations`]: create,
   });
+}
+
+function show(create?: () => Promise<Response>) {
+  const web = chatWeb(create);
   const container = mount(
     <ImagoSWRProvider client={web.client}>
       <ChatAttachmentsProvider>
@@ -111,6 +125,83 @@ function attach(host: HTMLElement, name: string) {
 }
 const filePart = (filename: string) => ({ type: 'file', url: 'data:image/png;base64,AA==', mediaType: 'image/png', filename });
 const writes = (web: ReturnType<typeof fakeWeb>) => web.writes().map(({ body }) => body);
+
+function Navigation() {
+  const [openPageId, setOpenPageId] = useState<string | null>(null);
+  const path = openPageId === null ? '/d1/files' : `/d1/files/${openPageId}`;
+  const open = (id: string | null) => {
+    window.history.replaceState(null, '', id === null ? '/d1/files' : `/d1/files/${id}`);
+    setOpenPageId(id);
+  };
+  return (
+    <>
+      <button type="button" onClick={() => open(pageId)}>Open Imago</button>
+      <button type="button" onClick={() => open(otherPage.id)}>Open another agent</button>
+      <button type="button" onClick={() => open(null)}>Return to Pages</button>
+      <main>{openPageId === null ? null : <PageView driveId="d1" pageId={openPageId} />}</main>
+      <ChatPane stage={stageFor(path)} driveName="Home" homeDriveId="d1" />
+    </>
+  );
+}
+
+test.each([
+  { title: 'Imago', chooseAgent: false, activeThread: 'imago-earlier' },
+  { title: 'Launch Agent', chooseAgent: true, activeThread: 'launch-earlier' },
+])('navigation preserves the $title sidebar conversation and draft', async ({ title, chooseAgent, activeThread }) => {
+  window.history.replaceState(null, '', '/d1/files');
+  const web = chatWeb();
+  const container = mount(
+    <ImagoSWRProvider client={web.client}>
+      <SWRConfig value={{ fallback: { [pageKey(pageId)]: page, [pageKey(otherPage.id)]: otherPage } }}>
+        <ChatAttachmentsProvider><Navigation /></ChatAttachmentsProvider>
+      </SWRConfig>
+    </ImagoSWRProvider>,
+  );
+  await settle();
+  const sidebar = container.querySelector('aside')!;
+  const center = container.querySelector('main')!;
+  const navigate = (label: string) => click([...container.querySelectorAll('button')].find(button => button.textContent === label)!);
+  if (chooseAgent) {
+    click(sidebar.querySelector<HTMLElement>('summary[aria-label="Choose agent: Imago"]')!);
+    click([...sidebar.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find(button => button.textContent?.includes(title))!);
+  }
+  act(() => dispatch(transactions.openConversation, activeThread));
+  await settle();
+  const sidebarInput = input(sidebar);
+  typeInto(sidebarInput, 'Keep this sidebar draft');
+
+  navigate('Open Imago');
+  await settle();
+  expect(sidebar.querySelector(`summary[aria-label="Choose agent: ${title}"]`)).not.toBeNull();
+  expect(input(center).value).toBe('');
+  click([...center.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(button => button.textContent === 'History')!);
+  await settle();
+  click(center.querySelector<HTMLButtonElement>(`[data-conversation-id="${sidebarId}"] button`)!);
+  typeInto(input(center), 'A draft for Imago');
+  expect(sidebarInput.value).toBe('Keep this sidebar draft');
+  expect(getUiState().resources.chatConversationId).toBe(activeThread);
+
+  navigate('Open another agent');
+  await settle();
+  expect(input(center).getAttribute('aria-label')).toBe('Message Launch Agent');
+  expect(input(center).value).toBe('');
+  typeInto(input(center), 'First message for Launch Agent');
+  send(center);
+  await settle();
+  expect(web.writes().map(request => request.url)).toEqual([`/api/ai/page-agents/${otherPage.id}/conversations`]);
+  expect(sendTurn.mock.calls).toEqual([[createdId, 'First message for Launch Agent', []]]);
+  expect(input(sidebar)).toBe(sidebarInput);
+  expect(sidebarInput.value).toBe('Keep this sidebar draft');
+
+  navigate('Return to Pages');
+  await settle();
+  expect(input(center)).toBeNull();
+  expect(input(sidebar)).toBe(sidebarInput);
+  expect(sidebar.querySelector(`summary[aria-label="Choose agent: ${title}"]`)).not.toBeNull();
+  send(sidebar);
+  await settle();
+  expect(sendTurn.mock.calls.at(-1)).toEqual([activeThread, 'Keep this sidebar draft', undefined]);
+});
 
 test('sidebar input and send stay in the existing thread while the same agent is blank in the center', async () => {
   const { center, sidebar, web } = show();

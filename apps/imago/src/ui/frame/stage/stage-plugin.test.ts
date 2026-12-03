@@ -173,7 +173,7 @@ describe('stagePlugin slice', () => {
       actual: [stagePlugin.resources(), Object.keys(stagePlugin.transactions).sort()],
       expected: [
         { collapsedSections: [], imagoCollapsed: false, imagoClosed: false, paneSheetOpen: false, phoneDrawerOpen: false },
-        ['closeImago', 'closePaneSheet', 'closePhoneDrawer', 'collapseImago', 'collapseSection', 'expandImago', 'expandSection', 'openImago', 'openPhoneDrawer'],
+        ['closeImago', 'closePaneSheet', 'closePhoneDrawer', 'collapseImago', 'collapseSection', 'expandImago', 'expandSection', 'openImago', 'openImagoGround', 'openPhoneDrawer'],
       ],
     });
   });

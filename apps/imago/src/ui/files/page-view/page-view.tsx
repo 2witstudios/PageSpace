@@ -53,7 +53,7 @@ export function PageView({ driveId, pageId }: PageViewProps): ReactNode {
     case 'CHANNEL': content = <ChannelPage {...props} />; break;
     // Native: drawn on imago's own tokens, outside the classic surface.
     case 'TASK_LIST': return <div className="h-full min-h-0"><TaskListPage {...props} /></div>;
-    case 'AI_CHAT': content = <AgentPage {...props} />; break;
+    case 'AI_CHAT': content = <AgentPage key={pageId} {...props} />; break;
     default: return renderObjectPlaceholder('Page');
   }
   return <RetainedSurface><div className="h-full min-h-0">{content}</div></RetainedSurface>;
