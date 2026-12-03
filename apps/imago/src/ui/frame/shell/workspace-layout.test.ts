@@ -43,6 +43,16 @@ describe('layoutFor', () => {
     expect(layoutFor(consoleStage(stage, true), choices, viewport, true).slots.list.interactive).toBe(false);
   });
 
+  test('the missing-drive overlay can be dismissed and opened again', () => {
+    const stage = stageFor('/missing/files/page');
+    const viewport = { tier: 'overlay', rowWidth: 1050 } as const;
+    const collapsed = layoutFor(stage, { ...defaults, imagoCollapsed: true }, viewport, true);
+    expect(collapsed.chatOverlay).toBe(false);
+    expect(collapsed.slots.chat.interactive).toBe(false);
+    expect(collapsed.columns.askPill).toBe(true);
+    expect(layoutFor(stage, defaults, viewport, true).chatOverlay).toBe(true);
+  });
+
   test('keeps a phone document behind Ask and makes the drawer modal', () => {
     const stage = stageFor('/d/files/p');
     const viewport = { tier: 'phone', rowWidth: 390 } as const;

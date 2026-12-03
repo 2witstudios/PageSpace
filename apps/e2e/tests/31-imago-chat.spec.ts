@@ -401,6 +401,7 @@ test('a live reply and draft stay in the same chat through Files, Tasks, Message
   const shell = page.locator('[data-section][data-hydrated]');
   await navigate('Tasks', imagoPath(homeDriveId, 'tasks'));
   await list.getByRole('link', { name: 'Due today' }).first().click();
+  await page.waitForURL(pathnameIs(imagoPath(homeDriveId, 'tasks/view/today')));
   await expect(shell).toHaveAttribute('data-imago', 'docked');
   await stillLive();
   await proof('docked alongside Tasks');

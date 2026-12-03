@@ -60,7 +60,12 @@ export function layoutFor(
     ? { list: 'closed', listHidden: false, object: true }
     : paneLayout(stage, { collapsedSections });
   const columns = missing
-    ? { ...notFoundColumns, imago: tier === 'desktop' ? 'docked' : 'overlay' } satisfies Columns
+    ? {
+        ...notFoundColumns,
+        imago: choices.imagoCollapsed ? 'collapsed' : tier === 'desktop' ? 'docked' : 'overlay',
+        askPill: choices.imagoCollapsed,
+        collapseImago: !choices.imagoCollapsed,
+      } satisfies Columns
     : columnsFor(stage, {
         paneCollapsed: hideable && collapsedSections.includes(stage.section),
         imagoCollapsed: choices.imagoCollapsed,

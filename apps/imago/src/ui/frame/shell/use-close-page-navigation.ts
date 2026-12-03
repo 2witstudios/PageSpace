@@ -6,22 +6,26 @@ import { dispatch, transactions } from '../../store/transactions';
 // The committed address remains the section URL, including any existing scope query.
 export const CLOSE_PAGE_INTENT = '_imagoClose';
 
-export function useClosePageNavigation(search: string) {
+export function useClosePageNavigation(pathname: string, search: string) {
   const router = useRouter();
   const pending = useRef<string | null>(null);
   const committed = new URLSearchParams(search).get(CLOSE_PAGE_INTENT);
   const opensImago = pending.current !== null && pending.current === committed;
 
   useLayoutEffect(() => {
+    const forget = () => { pending.current = null; };
+    window.addEventListener('popstate', forget);
+    return () => window.removeEventListener('popstate', forget);
+  }, []);
+
+  useLayoutEffect(() => {
+    pending.current = null;
     if (committed === null) return;
-    if (opensImago) {
-      pending.current = null;
-      dispatch(transactions.openImago, undefined);
-    }
+    if (opensImago) dispatch(transactions.openImago, undefined);
     const url = new URL(window.location.href);
     url.searchParams.delete(CLOSE_PAGE_INTENT);
     window.history.replaceState(null, '', url);
-  }, [committed, opensImago]);
+  }, [committed, opensImago, pathname, search]);
 
   const closePage = (href: string) => {
     const url = new URL(href, window.location.origin);

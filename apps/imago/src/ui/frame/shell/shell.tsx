@@ -212,7 +212,7 @@ export function Shell({ children, homeDriveId, initialDrives }: ShellProps) {
   const routeStage = stageFor(pathname);
   // The Console's open session rides the query string; with none open, Imago holds its middle.
   const committedSearch = useSearchParams()?.toString() ?? '';
-  const { closePage, opensImago: pageClosed } = useClosePageNavigation(committedSearch);
+  const { closePage, opensImago: pageClosed } = useClosePageNavigation(pathname, committedSearch);
   const params = new URLSearchParams(committedSearch);
   params.delete(CLOSE_PAGE_INTENT);
   const search = params.toString();
@@ -291,7 +291,7 @@ export function Shell({ children, homeDriveId, initialDrives }: ShellProps) {
           trailing={phone ? phoneAsk : columns.askPill ? <AskPill label={askLabelFor(stage)} /> : null}
         />
       ) : (
-        renderPaneHeader({ title, leading: objectLeading, actions: missing ? null : pageTrailing })
+        renderPaneHeader({ title, leading: objectLeading, actions: missing ? !phone && columns.askPill && <AskPill /> : pageTrailing })
       )}
       <div
         className={phoneDocument ? `${phoneDocBodyClass} overflow-y-auto` : 'min-h-0 flex-1 overflow-y-auto phone:phone-safe-bottom'}
