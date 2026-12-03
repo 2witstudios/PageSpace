@@ -26,8 +26,8 @@ async function readImagoPreviewStyles(): Promise<string> {
   // The iframe has its own document and palette. The existing theme bridge
   // toggles .dark, and the layer leaves authored scrollbar styles in control.
   return `@layer pagespace-preview-scrollbars {
-    :root { --text-muted: oklch(0.48 0.015 220); }
-    :root.dark { --text-muted: oklch(0.7 0 0); }
+    :root { --pagespace-scrollbar-ink: oklch(0.48 0.015 220); }
+    :root.dark { --pagespace-scrollbar-ink: oklch(0.7 0 0); }
     ${scrollbars}
   }`;
 }

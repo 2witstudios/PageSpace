@@ -151,7 +151,9 @@ describe('GET /api/canvas/[pageId]/preview', () => {
     expect(imago.status).toBe(200);
     expect(imago.headers.get('Content-Security-Policy')).toBe(classic.headers.get('Content-Security-Policy'));
     expect(await classic.text()).not.toContain('pagespace-preview-scrollbars');
-    expect(await imago.text()).toContain('@layer pagespace-preview-scrollbars');
+    const html = await imago.text();
+    expect(html).toContain('@layer pagespace-preview-scrollbars');
+    expect(html).not.toContain('--text-muted:');
   });
 
   /**

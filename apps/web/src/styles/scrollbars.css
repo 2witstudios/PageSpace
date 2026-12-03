@@ -14,9 +14,10 @@
 
 @layer base {
   :root, .retained-ui {
-    --pagespace-scrollbar-thumb: color-mix(in oklch, var(--muted-foreground, var(--text-muted)) 30%, transparent);
-    --pagespace-scrollbar-thumb-hover: color-mix(in oklch, var(--muted-foreground, var(--text-muted)) 50%, transparent);
-    --pagespace-scrollbar-thumb-active: color-mix(in oklch, var(--muted-foreground, var(--text-muted)) 70%, transparent);
+    --pagespace-scrollbar-color: var(--pagespace-scrollbar-ink, var(--muted-foreground, var(--text-muted)));
+    --pagespace-scrollbar-thumb: color-mix(in oklch, var(--pagespace-scrollbar-color) 30%, transparent);
+    --pagespace-scrollbar-thumb-hover: color-mix(in oklch, var(--pagespace-scrollbar-color) 50%, transparent);
+    --pagespace-scrollbar-thumb-active: color-mix(in oklch, var(--pagespace-scrollbar-color) 70%, transparent);
   }
 
   @media not (forced-colors: active) {
