@@ -350,7 +350,13 @@ test('a live reply and draft stay in the same chat through Files, Tasks, Message
   page.on('request', request => {
     if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/ai/chat') turns++;
   });
-  await ask(page, Array.from({ length: 65 }, (_, index) => `Line ${index + 1} of the workspace continuity prompt.`).join('\n'));
+  const passage = 'Remember this passage as the workspace changes.';
+  await ask(page, [
+    ...Array.from({ length: 28 }, (_, index) => `Short line ${index + 1}.`),
+    passage,
+    ...Array.from({ length: 26 }, (_, index) =>
+      `Paragraph ${index + 1}. This longer section wraps differently on phones, tablets and desktop. `.repeat(2)),
+  ].join('\n'));
   await expect(said(page, 'assistant')).toContainText('chunk-0');
 
   const fileName = 'draft-diagram.png';
@@ -365,16 +371,28 @@ test('a live reply and draft stay in the same chat through Files, Tasks, Message
   await scroller.hover({ position: { x: 20, y: 30 } });
   await page.mouse.wheel(0, -180);
   await expect.poll(() => scroller.evaluate(node => node.scrollHeight - node.clientHeight - node.scrollTop)).toBeGreaterThan(80);
-  await scroller.evaluate(node => { node.scrollTop = 90; });
-  await expect.poll(() => scroller.evaluate(node => node.scrollTop)).toBe(90);
-
-  const readingPosition = () => scroller.evaluate(node => {
+  const passageOffset = (align = false) => scroller.evaluate((node, { passage, align }) => {
     const message = node.querySelector('[data-role="user"]');
-    const bounds = message?.getBoundingClientRect();
-    return bounds?.height ? (node.getBoundingClientRect().top - bounds.top) / bounds.height : -1;
-  });
-  const originalPosition = await readingPosition();
-  expect(originalPosition).toBeGreaterThan(0);
+    if (!message) throw new Error('No user message');
+    const text = document.createTreeWalker(message, NodeFilter.SHOW_TEXT);
+    for (let child = text.nextNode(); child !== null; child = text.nextNode()) {
+      const offset = child.textContent?.indexOf(passage) ?? -1;
+      if (offset < 0) continue;
+      const marker = document.createRange();
+      marker.setStart(child, offset);
+      marker.setEnd(child, offset + 1);
+      const top = () => marker.getBoundingClientRect().top - node.getBoundingClientRect().top;
+      if (align) node.scrollTop += top() + 1;
+      return top();
+    }
+    throw new Error('Reading passage is missing');
+  }, { passage, align });
+  const originalPosition = await passageOffset(true);
+  expect(Math.abs(originalPosition)).toBeLessThan(4);
+  const readSamePassage = async () => {
+    await expect.poll(async () => Math.abs(await passageOffset() - originalPosition)).toBeLessThan(5);
+  };
+
   const originalComposer = await composer(page).elementHandle();
   const originalChat = await chat(page).elementHandle();
   const originalScroller = await scroller.elementHandle();
@@ -430,7 +448,7 @@ test('a live reply and draft stay in the same chat through Files, Tasks, Message
   await page.setViewportSize({ width: 1100, height: 820 });
   await expect(shell).toHaveAttribute('data-imago', 'overlay');
   await stillLive();
-  await expect.poll(async () => Math.abs(await readingPosition() - originalPosition)).toBeLessThan(0.015);
+  await readSamePassage();
   await proof('tablet Imago overlay');
   await chat(page).getByRole('button', { name: 'Collapse Imago' }).click();
   await expect(chat(page)).toHaveCount(0);
@@ -452,6 +470,7 @@ test('a live reply and draft stay in the same chat through Files, Tasks, Message
   await expect(chat(page)).toHaveCount(0);
   await object.getByRole('button', { name: 'Ask' }).click();
   await stillLive();
+  await readSamePassage();
   await proof('phone Imago over the same document');
   await chat(page).getByRole('button', { name: 'Back to Transition notes' }).click();
   await expect(object.getByRole('button', { name: 'Ask' })).toBeFocused();
@@ -462,12 +481,12 @@ test('a live reply and draft stay in the same chat through Files, Tasks, Message
   await stillLive();
   await navigate('Home', home);
   await stillLive();
-  await expect.poll(async () => Math.abs(await scroller.evaluate(node => node.scrollTop) - 90)).toBeLessThan(3);
+  await readSamePassage();
   await proof('full-width reply at the original reading position');
   expect(turns).toBe(1);
   expect(await releaseStreams(request)).toBe(1);
   await expect(said(page, 'assistant')).toContainText('chunk-1');
   await turnEnded(page);
   await expect(composer(page)).toHaveValue('A draft for after the reply');
-  await expect.poll(async () => Math.abs(await scroller.evaluate(node => node.scrollTop) - 90)).toBeLessThan(3);
+  await readSamePassage();
 });

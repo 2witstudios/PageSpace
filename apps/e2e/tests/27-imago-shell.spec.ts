@@ -277,6 +277,18 @@ test.describe('signed in', () => {
     }
   });
 
+  test('the missing-drive recovery link stays clickable on both tablet tiers', async ({ page }) => {
+    for (const width of [800, 1100]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(imagoPath('nonexistent-test-drive', 'files'));
+      await hydrated(page);
+      await expect(page.getByRole('heading', { name: 'Drive not found' })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Dismiss Imago overlay' })).toHaveCount(0);
+      await page.getByRole('link', { name: 'Go to your Home drive' }).click();
+      await page.waitForURL(pathnameIs(imagoPath(homeDriveId)));
+    }
+  });
+
   test('focus survives a disappearing resize seam and keyboard dismissal of both sheets', async ({ page }) => {
     const file = await factories.createPage(homeDriveId, { title: 'Focus handoffs' });
     await page.setViewportSize({ width: 1440, height: 900 });

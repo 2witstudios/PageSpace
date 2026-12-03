@@ -8,9 +8,9 @@ import { StickToBottom, useStickToBottomContext } from "use-stick-to-bottom";
 
 import { WorkspaceReadingPosition } from './use-workspace-reading-position';
 
-export type ConversationProps = ComponentProps<typeof StickToBottom> & { preserveReadingPosition?: boolean };
+export type ConversationProps = ComponentProps<typeof StickToBottom> & { readingConversationId?: string };
 
-export const Conversation = ({ className, children, preserveReadingPosition, ...props }: ConversationProps) => (
+export const Conversation = ({ className, children, readingConversationId, ...props }: ConversationProps) => (
   <StickToBottom
     className={cn("relative flex-1 overflow-y-hidden", className)}
     // `initial` fires exactly once per mounted content element — the content
@@ -26,9 +26,9 @@ export const Conversation = ({ className, children, preserveReadingPosition, ...
     role="log"
     {...props}
   >
-    {preserveReadingPosition ? (context) => (
+    {readingConversationId ? (context) => (
       <>
-        <WorkspaceReadingPosition />
+        <WorkspaceReadingPosition key={readingConversationId} />
         {typeof children === 'function' ? children(context) : children}
       </>
     ) : children}

@@ -62,9 +62,9 @@ export function layoutFor(
   const columns = missing
     ? {
         ...notFoundColumns,
-        imago: choices.imagoCollapsed ? 'collapsed' : tier === 'desktop' ? 'docked' : 'overlay',
-        askPill: choices.imagoCollapsed,
-        collapseImago: !choices.imagoCollapsed,
+        imago: tier === 'desktop' && !choices.imagoCollapsed ? 'docked' : 'collapsed',
+        askPill: tier === 'desktop' && choices.imagoCollapsed,
+        collapseImago: tier === 'desktop' && !choices.imagoCollapsed,
       } satisfies Columns
     : columnsFor(stage, {
         paneCollapsed: hideable && collapsedSections.includes(stage.section),

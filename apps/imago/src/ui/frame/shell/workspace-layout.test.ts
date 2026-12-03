@@ -43,14 +43,15 @@ describe('layoutFor', () => {
     expect(layoutFor(consoleStage(stage, true), choices, viewport, true).slots.list.interactive).toBe(false);
   });
 
-  test('the missing-drive overlay can be dismissed and opened again', () => {
+  test.each(['overlay', 'narrow'] as const)('keeps missing-drive recovery reachable in %s', (tier) => {
     const stage = stageFor('/missing/files/page');
-    const viewport = { tier: 'overlay', rowWidth: 1050 } as const;
-    const collapsed = layoutFor(stage, { ...defaults, imagoCollapsed: true }, viewport, true);
-    expect(collapsed.chatOverlay).toBe(false);
-    expect(collapsed.slots.chat.interactive).toBe(false);
-    expect(collapsed.columns.askPill).toBe(true);
-    expect(layoutFor(stage, defaults, viewport, true).chatOverlay).toBe(true);
+    const viewport = { tier, rowWidth: 728 };
+    const missing = layoutFor(stage, defaults, viewport, true);
+    expect(missing.chatOverlay).toBe(false);
+    expect(missing.slots.chat.interactive).toBe(false);
+    expect(missing.slots.object.interactive).toBe(true);
+    expect(missing.slots.object.left).toBe('0px');
+    expect(missing.slots.object.right).toBe('0px');
   });
 
   test('keeps a phone document behind Ask and makes the drawer modal', () => {
