@@ -113,8 +113,9 @@ test('Imago keeps an All drives tab across phone, reload and browser history', a
     await hydrated(page);
     await expect(tab).toHaveCount(1, { timeout: TURN });
     const destination = `${imagoPath(target.driveId, `files/${target.pageId}`)}?scope=all`;
-    await expect(tab).toHaveAttribute('href', destination);
-    await tab.click();
+    const tabLink = tab.getByRole('link', { name: 'Presentation notes', exact: true });
+    await expect(tabLink).toHaveAttribute('href', destination);
+    await tabLink.click();
     await expect(page).toHaveURL((url) => url.pathname + url.search === destination);
     await expect(tab).toHaveAttribute('aria-selected', 'true');
     await page.reload();

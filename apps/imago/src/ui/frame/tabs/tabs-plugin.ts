@@ -88,7 +88,9 @@ export const tabsPlugin = {
             ? { tabs: base.tabs.map((tab) => (tab.id === rewound.id ? rewound : tab)), active: base.active }
             : showing !== undefined
               ? { tabs: base.tabs, active: showing.id }
-              : navigateTabs(base, path, id, (resources.newTabPending || switchingScope) && opening);
+              : pop && !opening
+                ? base
+                : navigateTabs(base, path, id, (resources.newTabPending || switchingScope) && opening);
       // A pending New tab waits for the page it is for: a place that opens no tab leaves it set.
       const newTabPending = opening ? false : resources.newTabPending;
       const unchanged =
