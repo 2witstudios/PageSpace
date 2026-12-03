@@ -58,6 +58,7 @@ describe('AISelector', () => {
     // Default mock: return agents
     vi.mocked(usePageAgents).mockReturnValue({
       agentsByDrive: mockAgentsByDrive,
+      localEnvsEnabled: false,
       allAgents: mockAgentsByDrive[0].agents,
       totalCount: 1,
       driveCount: 1,
