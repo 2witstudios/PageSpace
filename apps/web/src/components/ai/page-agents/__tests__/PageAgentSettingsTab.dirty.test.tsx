@@ -15,7 +15,11 @@ vi.mock('@/lib/auth/auth-fetch', () => ({
 
 vi.mock('@/lib/ai/shared/hooks/useModelSettings', () => ({
   useModelSettings: () => ({
-    data: { chatModels: [{ provider: 'anthropic', id: 'anthropic/claude-haiku-5.5', displayName: 'Claude Haiku 5.5' }] },
+    data: { chatModels: [
+      { provider: 'openai', id: 'openai/gpt-6-luna', displayName: 'GPT-6 Luna' },
+      { provider: 'openai', id: 'openai/gpt-5.4-nano', displayName: 'GPT-5.4 Nano' },
+      { provider: 'anthropic', id: 'anthropic/claude-haiku-5.5', displayName: 'Claude Haiku 5.5' },
+    ] },
   }),
 }));
 
@@ -52,7 +56,7 @@ const initialConfig: HarnessAgentConfig = {
   enabledTools: [],
   availableTools: [],
   aiProvider: 'openai',
-  aiModel: 'gpt-4o',
+  aiModel: 'openai/gpt-6-luna',
 };
 
 beforeEach(() => {
@@ -68,11 +72,14 @@ beforeEach(() => {
  * `vi.fn()`s here would skip every re-render a real save actually causes in
  * production, making this an unfaithful re-creation of the bug.
  */
-const Harness = forwardRef<PageAgentSettingsTabRef, { onDirtyChange: (isDirty: boolean) => void }>(
-  ({ onDirtyChange }, ref) => {
-    const [config, setConfig] = useState(initialConfig);
+const Harness = forwardRef<PageAgentSettingsTabRef, {
+  onDirtyChange: (isDirty: boolean) => void;
+  initial?: HarnessAgentConfig;
+}>(
+  ({ onDirtyChange, initial = initialConfig }, ref) => {
+    const [config, setConfig] = useState(initial);
     const [selectedProvider, setSelectedProvider] = useState('openai');
-    const [selectedModel, setSelectedModel] = useState('openai/gpt-4o');
+    const [selectedModel, setSelectedModel] = useState('openai/gpt-6-luna');
     return (
       <PageAgentSettingsTab
         ref={ref}
@@ -94,6 +101,17 @@ const Harness = forwardRef<PageAgentSettingsTabRef, { onDirtyChange: (isDirty: b
 Harness.displayName = 'Harness';
 
 describe('PageAgentSettingsTab dirty tracking', () => {
+  it('shows the effective pair when the stored override is incomplete', async () => {
+    const user = userEvent.setup();
+    const onDirtyChange = vi.fn();
+    render(<Harness onDirtyChange={onDirtyChange} initial={{ ...initialConfig, aiProvider: 'ollama', aiModel: undefined }} />);
+    await user.click(screen.getByRole('button', { name: /behavior/i }));
+
+    expect(screen.getByRole('combobox', { name: 'AI Provider' }).textContent).toBe('OpenAI');
+    expect(screen.getByRole('combobox', { name: 'Model' }).textContent).toBe('GPT-6 Luna');
+    expect(onDirtyChange).not.toHaveBeenCalledWith(true);
+  });
+
   it('reports dirty when only the chat model is changed without editing other fields', async () => {
     const user = userEvent.setup();
     const onDirtyChange = vi.fn();
@@ -103,13 +121,14 @@ describe('PageAgentSettingsTab dirty tracking', () => {
 
     expect(onDirtyChange).not.toHaveBeenCalledWith(true);
 
-    await user.click(screen.getByRole('button', { name: 'Chat model' }));
-    await user.click(await screen.findByRole('button', { name: 'Claude Haiku 5.5' }));
+    await user.click(screen.getByRole('combobox', { name: 'Model' }));
+    expect(screen.queryByRole('option', { name: 'Claude Haiku 5.5' })).toBeNull();
+    await user.click(await screen.findByRole('option', { name: 'GPT-5.4 Nano' }));
 
     expect(onDirtyChange).toHaveBeenCalledWith(true);
   });
 
-  it('drops back to not-dirty once the model-only change is actually saved', async () => {
+  it('saves a provider change with its scoped default through the agent configuration API', async () => {
     const user = userEvent.setup();
     const onDirtyChange = vi.fn();
 
@@ -119,8 +138,9 @@ describe('PageAgentSettingsTab dirty tracking', () => {
     const { container } = render(<Harness onDirtyChange={onDirtyChange} />);
     await user.click(screen.getByRole('button', { name: /behavior/i }));
 
-    await user.click(screen.getByRole('button', { name: 'Chat model' }));
-    await user.click(await screen.findByRole('button', { name: 'Claude Haiku 5.5' }));
+    await user.click(screen.getByRole('combobox', { name: 'AI Provider' }));
+    await user.click(await screen.findByRole('option', { name: 'Anthropic' }));
+    expect(screen.getByRole('combobox', { name: 'Model' }).textContent).toBe('Claude Haiku 5.5');
     expect(onDirtyChange).toHaveBeenCalledWith(true);
 
     onDirtyChange.mockClear();

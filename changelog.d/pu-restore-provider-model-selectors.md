@@ -1,0 +1,1 @@
+- Restored separate AI Provider and Model controls in Classic and Imago agent settings, account model defaults, and chat composers.

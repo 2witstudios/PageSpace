@@ -28,7 +28,9 @@ describe('AssistantPreferences', () => {
     fireEvent.click(webSearch);
     expect(useAssistantSettingsStore.getState().webSearchEnabled).toBe(!wasEnabled);
     expect(screen.getAllByRole('switch')).toHaveLength(3);
-    expect(await screen.findByRole('button', { name: 'Chat model: GPT-6 Luna' })).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'AI Provider' })).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Model' })).toBeInTheDocument();
+    expect(await screen.findByText('GPT-6 Luna')).toBeInTheDocument();
     expect(await screen.findByText('Gemini Flash Image')).toBeInTheDocument();
   });
 });

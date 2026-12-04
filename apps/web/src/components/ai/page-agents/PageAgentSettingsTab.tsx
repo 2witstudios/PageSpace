@@ -13,8 +13,7 @@ import useSWR, { useSWRConfig } from 'swr';
 import { useForm, useFormState, Controller } from 'react-hook-form';
 import { patch } from '@/lib/auth/auth-fetch';
 import Link from 'next/link';
-import { ChatModelPicker } from '../chat/input/ChatModelPicker';
-import type { ChatModelChoice } from '@/lib/ai/shared/chat-types';
+import { ProviderModelControls } from '../chat/input/ProviderModelControls';
 import { getRoleColorClasses } from '@/lib/utils';
 import { AgentDrivesCard } from './AgentDrivesCard';
 import { SANDBOX_TOOL_NAMES } from '@/lib/ai/core/tool-filtering';
@@ -314,8 +313,10 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
   // display never caught up (review finding — chatgpt-codex-connector on
   // PR #2299, round 26, thread r3694897525).
   const providerOrModelTouched = providerTouchedRef.current || modelTouchedRef.current;
-  const displayedProvider = providerOrModelTouched ? selectedProvider : (config?.aiProvider || selectedProvider);
-  const displayedModel = providerOrModelTouched ? selectedModel : (config?.aiModel || selectedModel);
+  // A partial override falls back to the effective pair loaded by the host.
+  const showSavedPair = !providerOrModelTouched && config?.aiProvider && config.aiModel;
+  const displayedProvider = showSavedPair ? config.aiProvider : selectedProvider;
+  const displayedModel = showSavedPair ? config.aiModel : selectedModel;
 
   // Reset form when config changes — but NOT when this surface has its own
   // unsaved edits from an EXTERNAL update (a different pane's Settings tab
@@ -488,11 +489,11 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
     }
   }, [pageId, config, onConfigUpdate, onConfigRevalidate, selectedProvider, selectedModel, onSavingChange, onDirtyChange, onSaved, dirtyFields, globalMutate]);
 
-  function selectChatModel({ provider, id }: ChatModelChoice) {
+  function selectChatModel(provider: string, model: string) {
     providerTouchedRef.current = true;
     modelTouchedRef.current = true;
     onProviderChange(provider);
-    onModelChange(id);
+    onModelChange(model);
   }
 
   // Expose form submission to parent component
@@ -624,17 +625,18 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
 
         <Card>
           <CardHeader>
-            <CardTitle className="text-lg">Chat model</CardTitle>
+            <CardTitle className="text-lg">AI Provider &amp; Model</CardTitle>
             <CardDescription>Used in this agent’s conversations.</CardDescription>
           </CardHeader>
           <CardContent>
-            <ChatModelPicker
+            <ProviderModelControls
               provider={displayedProvider}
               model={displayedModel}
               driveId={driveId}
               onSelect={selectChatModel}
               allowPaidModels
-              variant="outline"
+              fields
+              disabled={isSaving}
             />
           </CardContent>
         </Card>

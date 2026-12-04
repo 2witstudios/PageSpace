@@ -5,19 +5,11 @@ import { toast } from 'sonner';
 import { useSWRConfig } from 'swr';
 import { patch } from '@/lib/auth/auth-fetch';
 import { useAssistantSettingsStore } from '@/stores/useAssistantSettingsStore';
-import type { ChatModelChoice, ModelSettings } from '@/lib/ai/shared/chat-types';
-import { ChatModelPicker } from './ChatModelPicker';
+import type { ModelSettings } from '@/lib/ai/shared/chat-types';
+import { ProviderModelControls, type ProviderModelControlsProps } from './ProviderModelControls';
 
-export interface ProviderModelSelectorProps {
-  provider?: string | null;
-  model?: string | null;
+export interface ProviderModelSelectorProps extends Omit<ProviderModelControlsProps, 'onSelect' | 'allowPaidModels'> {
   onChange?: (provider: string, model: string) => void;
-  className?: string;
-  disabled?: boolean;
-  driveId?: string | null;
-  compact?: boolean;
-  label?: string;
-  variant?: 'ghost' | 'outline';
 }
 
 /** Changes the account default from the composer or the settings screen. */
@@ -26,10 +18,10 @@ export function ProviderModelSelector({ onChange, disabled, ...props }: Provider
   const { mutate } = useSWRConfig();
   const setProviderSettings = useAssistantSettingsStore((state) => state.setProviderSettings);
 
-  async function saveModel({ provider, id }: ChatModelChoice) {
+  async function saveModel(provider: string, model: string) {
     setSaving(true);
     try {
-      const selected = await patch<{ provider: string; model: string }>('/api/ai/settings', { provider, model: id });
+      const selected = await patch<{ provider: string; model: string }>('/api/ai/settings', { provider, model });
       (onChange ?? setProviderSettings)(selected.provider, selected.model);
       await mutate(
         (key) => typeof key === 'string' && (key === '/api/ai/settings' || key.startsWith('/api/ai/settings?')),
@@ -43,5 +35,5 @@ export function ProviderModelSelector({ onChange, disabled, ...props }: Provider
     }
   }
 
-  return <ChatModelPicker {...props} disabled={disabled || saving} onSelect={saveModel} />;
+  return <ProviderModelControls {...props} disabled={disabled || saving} onSelect={saveModel} />;
 }
