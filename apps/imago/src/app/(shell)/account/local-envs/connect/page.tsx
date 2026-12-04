@@ -5,7 +5,7 @@ import { ComputerPairingSettings } from '@/ui/settings/assistant-environments/co
 export default async function Page() {
   await getViewer();
   return (
-    <SettingsScreen title="Connect this computer" lede="Confirm the connection in your browser. Choose the project folder and review permissions in PageSpace Desktop on macOS 15.4 or later.">
+    <SettingsScreen title="Connect this computer" lede="Confirm the connection in your browser. Choose the project folder and review permissions in PageSpace Desktop on Windows or macOS 15.4 or later.">
       <ComputerPairingSettings />
     </SettingsScreen>
   );

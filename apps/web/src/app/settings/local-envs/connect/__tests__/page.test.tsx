@@ -143,7 +143,6 @@ describe('Connect this computer', () => {
   });
 
   test.each([
-    { platform: 'win32' },
     { platform: 'linux' },
     { platform: 'darwin', appVariant: 'coder' },
   ])('offers the CLI before a local handoff on $platform $appVariant', async (client) => {
@@ -151,16 +150,16 @@ describe('Connect this computer', () => {
     vi.stubGlobal('electron', { ...client, localBridge: { openSetup } });
     renderPage();
 
-    expect((await screen.findByRole('alert')).textContent).toContain('requires PageSpace Desktop on macOS 15.4 or later');
+    expect((await screen.findByRole('alert')).textContent).toContain('requires PageSpace Desktop on Windows or macOS 15.4 or later');
     expect(screen.queryByRole('button', { name: 'Open in system browser' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Confirm with a passkey' })).toBeNull();
     expect(openSetup).not.toHaveBeenCalled();
     expect(mocks.confirm).not.toHaveBeenCalled();
   });
 
-  test('offers a browser address and retry when opening the system browser stalls', async () => {
+  test.each(['darwin', 'win32'])('offers a browser address and retry when opening the system browser stalls on %s', async (platform) => {
     const openSetup = vi.fn(() => new Promise<boolean>(() => {}));
-    vi.stubGlobal('electron', { platform: 'darwin', localBridge: { openSetup } });
+    vi.stubGlobal('electron', { platform, localBridge: { openSetup } });
     renderPage();
     await screen.findByRole('option', { name: 'Project' });
     vi.useFakeTimers();

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { callDesktopFileHelper } from './exec-runner.js';
-import type { FsRunner } from './fs-runner.js';
+import type { FsRunner, FsWriteContent } from './fs-runner.js';
+import { bridgeToWindowsPath, windowsToBridgePath } from './platform-paths.js';
 
 const response = z.object({
   found: z.boolean().optional(),
@@ -12,13 +13,23 @@ const response = z.object({
 
 export function createDesktopFsRunner(
   executable: string,
-  folder: { root: string; rootDevice: string; rootInode: string },
+  folder: { root: string; rootDevice: string; rootInode: string; windowsRootId?: string },
   signal: AbortSignal,
 ): FsRunner {
-  async function run(action: 'fs-read' | 'fs-write', path: string, input: object) {
-    const prefix = `${folder.root}/`;
-    if (!path.startsWith(prefix)) return { error: 'Path is outside the approved folder.' };
-    const payload = JSON.stringify({ ...input, ...folder, path: path.slice(prefix.length) });
+  const root = folder.windowsRootId ? windowsToBridgePath(folder.root) : folder.root;
+
+  async function run(action: 'fs-read' | 'fs-write', path: string, input: FsWriteContent | { maxContentBytes: number }) {
+    if (!root || !path.startsWith(`${root}/`)) return { error: 'Path is outside the approved folder.' };
+    const relative = path.slice(root.length + 1);
+    let payload: string;
+    if (folder.windowsRootId) {
+      const native = bridgeToWindowsPath(relative);
+      if (native === null) return { error: 'Path is not supported on Windows.' };
+      const settings = 'maxContentBytes' in input ? [input.maxContentBytes] : [input.mode ?? '-', input.contentB64];
+      payload = [folder.root, folder.windowsRootId, native, ...settings].join('\n');
+    } else {
+      payload = JSON.stringify({ ...input, ...folder, path: relative });
+    }
     const result = await callDesktopFileHelper(executable, action, payload, signal);
     if (result !== null) {
       try {

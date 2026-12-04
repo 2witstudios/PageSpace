@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
@@ -7,7 +7,8 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 const deps = vi.hoisted(() => ({
   basePath: '', keychain: vi.fn(), consent: vi.fn(), fork: vi.fn(), message: vi.fn(), fetch: vi.fn(),
   getCookies: vi.fn(), getSession: vi.fn(), chooseFolder: vi.fn(), stopNative: vi.fn(async () => undefined),
-  openExternal: vi.fn(), focus: vi.fn(),
+  openExternal: vi.fn(), focus: vi.fn(), rootId: vi.fn(),
+  encrypt: vi.fn(), decrypt: vi.fn(), encryptionAvailable: vi.fn(),
 }));
 
 vi.mock('electron', () => ({
@@ -15,8 +16,9 @@ vi.mock('electron', () => ({
   dialog: { showOpenDialog: deps.chooseFolder, showMessageBox: deps.message },
   session: { defaultSession: { cookies: { get: deps.getCookies } } },
   shell: { openExternal: deps.openExternal },
+  safeStorage: { isEncryptionAvailable: deps.encryptionAvailable, encryptString: deps.encrypt, decryptString: deps.decrypt },
 }));
-vi.mock('./../local-bridge-native', () => ({ bridgeConsent: deps.consent, bridgeKeychain: deps.keychain, localBridgeNativeExecutable: () => '/app/native-support', stopNativeBridgeTools: deps.stopNative }));
+vi.mock('./../local-bridge-native', () => ({ bridgeConsent: deps.consent, bridgeKeychain: deps.keychain, localBridgeNativeExecutable: () => '/app/native-support', stopNativeBridgeTools: deps.stopNative, windowsBridgeRootId: deps.rootId }));
 vi.mock('./../auth-session', () => ({ getOrLoadSession: deps.getSession }));
 vi.mock('./../app-url', () => ({ getAppOrigin: () => 'https://pagespace.test' }));
 vi.mock('./../state', () => ({ isQuitting: false, mainWindow: null, setIsQuitting: vi.fn() }));
@@ -41,7 +43,7 @@ beforeEach(async () => {
   vi.resetModules();
   vi.resetAllMocks();
   vi.stubGlobal('fetch', deps.fetch);
-  // Exercise macOS-only runtime logic in CI without invoking a real Keychain or UI.
+  // Exercise desktop enrollment in CI without invoking native storage or UI.
   Object.defineProperty(process, 'platform', { value: 'darwin', configurable: true });
   deps.basePath = await mkdtemp(join(tmpdir(), 'pagespace-desktop-bridge-'));
   deps.chooseFolder.mockResolvedValue({ canceled: false, filePaths: [deps.basePath] });
@@ -61,7 +63,8 @@ afterEach(async () => {
 });
 
 describe('Desktop bridge enrollment', () => {
-  test('reopens the same Imago code and starts native pairing when it is approved', async () => {
+  test.each(['darwin', 'win32'])('reopens the same Imago code and starts native pairing on %s', async (platform) => {
+    Object.defineProperty(process, 'platform', { value: platform, configurable: true });
     vi.useFakeTimers();
     deps.openExternal.mockResolvedValue(undefined);
     deps.fetch.mockImplementation(async (_url: URL, init: RequestInit) => {
@@ -108,7 +111,7 @@ describe('Desktop bridge enrollment', () => {
   });
 
   test('shows a fallback on a platform without Desktop pairing', async () => {
-    Object.defineProperty(process, 'platform', { value: 'win32', configurable: true });
+    Object.defineProperty(process, 'platform', { value: 'linux', configurable: true });
 
     expect(await (await loadBridge()).pairLocalBridge(requestId)).toBe(false);
     expect(deps.message).toHaveBeenCalledWith(expect.objectContaining({
@@ -147,6 +150,59 @@ describe('Desktop bridge enrollment', () => {
         redirect: 'error',
       }),
     );
+    expect(deps.fork).not.toHaveBeenCalled();
+  });
+
+  test('Windows confirms consent, stores the encrypted key before enrollment and stops via IPC', async () => {
+    Object.defineProperty(process, 'platform', { value: 'win32', configurable: true });
+    const windowsRootId = '9'.repeat(48);
+    const encrypted = Buffer.from('encrypted mock record');
+    deps.rootId.mockResolvedValue(windowsRootId);
+    deps.encryptionAvailable.mockReturnValue(true);
+    deps.encrypt.mockReturnValue(encrypted);
+    deps.decrypt.mockImplementation(() => deps.encrypt.mock.calls[0][0]);
+    deps.message.mockResolvedValueOnce({ response: 1 }) // Customize permissions.
+      .mockResolvedValueOnce({ response: 0 }) // Allow writes.
+      .mockResolvedValueOnce({ response: 1 }) // Skip commands.
+      .mockResolvedValueOnce({ response: 0 }) // Allow terminals.
+      .mockResolvedValueOnce({ response: 0 }); // Confirm connection.
+    deps.fetch.mockImplementation(async (_url: URL, init: RequestInit) => {
+      const { action, permissions } = JSON.parse(String(init.body));
+      if (action === 'inspect') return Response.json(pairing);
+      if (action === 'status') return Response.json({}, { status: 404 });
+      expect(permissions).toEqual({ write: true, execute: false, terminal: true });
+      expect(await readFile(join(deps.basePath, 'local-environments', `${envId}.dpapi`))).toEqual(encrypted);
+      return Response.json({});
+    });
+    const child = Object.assign(new EventEmitter(), {
+      connected: true,
+      send: vi.fn(),
+      disconnect: vi.fn(() => { queueMicrotask(() => child.emit('close')); }),
+      kill: vi.fn(),
+    });
+    deps.fork.mockReturnValue(child);
+
+    const bridge = await loadBridge();
+    expect(await bridge.pairLocalBridge(requestId)).toBe(true);
+    expect(deps.keychain).not.toHaveBeenCalled();
+    expect(child.send).toHaveBeenCalledWith(
+      expect.objectContaining({ windowsRootId, operationLimit: { ops: ['fs_read', 'fs_write', 'pty_open'], checkpoint: false } }),
+      expect.any(Function),
+    );
+    await bridge.prepareLocalBridgeQuit();
+    expect(child.disconnect).toHaveBeenCalledOnce();
+    expect(child.kill).not.toHaveBeenCalled();
+  });
+
+  test('Windows refuses enrollment when encrypted storage is unavailable', async () => {
+    Object.defineProperty(process, 'platform', { value: 'win32', configurable: true });
+    deps.rootId.mockResolvedValue('9'.repeat(48));
+    deps.encryptionAvailable.mockReturnValue(false);
+    deps.fetch.mockImplementation(async () => Response.json(pairing));
+
+    expect(await (await loadBridge()).pairLocalBridge(requestId)).toBe(false);
+    expect(deps.fetch).toHaveBeenCalledTimes(1);
+    expect(deps.encrypt).not.toHaveBeenCalled();
     expect(deps.fork).not.toHaveBeenCalled();
   });
 

@@ -14,16 +14,17 @@ export async function stopNativeBridgeTools() {
 }
 
 export function localBridgeNativeExecutable() {
+  const file = process.platform === 'win32' ? 'native-support.exe' : 'native-support';
   return app.isPackaged
-    ? join(process.resourcesPath, 'local-bridge', 'native-support')
-    : join(app.getAppPath(), 'build', 'local-bridge', 'native-support');
+    ? join(process.resourcesPath, 'local-bridge', file)
+    : join(app.getAppPath(), 'build', 'local-bridge', file);
 }
 
 async function nativeBridge(args: string[], data: string | undefined, timeout: number, reason: string): Promise<string | null> {
   if (shuttingDown) throw new Error(reason);
 
   return new Promise((resolve, reject) => {
-    const tool = spawn(localBridgeNativeExecutable(), args, { stdio: ['pipe', 'pipe', 'ignore'] });
+    const tool = spawn(localBridgeNativeExecutable(), args, { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
     tools.add(tool);
     const chunks: Buffer[] = [];
     let length = 0;
@@ -52,4 +53,9 @@ export function bridgeKeychain(action: 'read' | 'write' | 'delete', envId: strin
 
 export function bridgeConsent(details: { account: string; origin: string; drive: string; folder: string }) {
   return nativeBridge(['confirm'], JSON.stringify(details), 5 * 60_000, 'PageSpace could not display the connection permissions.');
+}
+
+export async function windowsBridgeRootId(root: string) {
+  const result = await nativeBridge(['identify'], root, 5_000, 'PageSpace could not verify the project folder.');
+  return result && /^[0-9a-f]{48}$/.test(result) ? result : null;
 }

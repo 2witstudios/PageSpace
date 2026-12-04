@@ -12,13 +12,13 @@ The desktop app is a lightweight Electron wrapper that loads your PageSpace web 
 - **Deep Linking**: Support for `pagespace://` URLs
 - **Window State Persistence**: Remembers window size and position
 
-## Connect this computer on macOS
+## Connect this computer
 
-Desktop pairing requires macOS 15.4 or later. On a deployment with local environments enabled, choose **Connect this computer** in a drive’s environment picker or in **Settings → Local environments**. Confirm your account with a passkey in your browser, then open PageSpace Desktop. Desktop must be signed in to the same account and deployment.
+On Windows or macOS 15.4 and later, sign in to PageSpace Desktop on the deployment where you want to connect a folder. Choose **Connect this computer** and approve the pairing code with your passkey in your browser. Return to Desktop to select a project folder and review the connection permissions.
 
-Choose a project folder. Desktop starts with read access to that folder. File writes, commands, and terminal access are separate choices. Sensitive writes, commands, and new terminals use the bridge’s existing passkey approvals. Use PageSpace in your system browser to answer approvals with a macOS platform passkey. Approved commands and terminals run with your macOS privileges and may reach beyond the folder.
+Read access applies to the selected folder. File writes, commands, and terminals are separate choices. Sensitive writes, commands, and new terminals use the bridge’s existing passkey approvals. Approved commands and terminals run with your OS privileges and may reach beyond the folder.
 
-The PageSpace menu bar shows each bridge’s status. Closing the window keeps the bridge available while Desktop runs. Disconnect, sign-out, Quit, and revocation stop it. Choose **Reconnect** after reopening Desktop to use the same enrollment. Revocation requires a new enrollment. CLI enrollment remains available under **Advanced setup** in the environment creation form.
+Check the connection status from the PageSpace icon in the Windows system tray or macOS menu bar. Disconnect, sign-out, Quit, and revocation stop the bridge. Choose **Reconnect** after reopening Desktop to use the saved enrollment. Revocation requires a new enrollment. CLI enrollment is available under **Advanced setup**.
 
 ## Development
 
@@ -26,6 +26,7 @@ The PageSpace menu bar shows each bridge’s status. Closing the window keeps th
 
 - Node.js 20+
 - bun
+- On Windows, run builds in an x64 Visual Studio Developer Command Prompt with the C++ build tools and Windows SDK installed.
 
 ### Running Locally
 

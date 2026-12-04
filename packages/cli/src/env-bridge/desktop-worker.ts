@@ -1,5 +1,4 @@
 import { realpathSync, statSync } from 'node:fs';
-import { userInfo } from 'node:os';
 import { createDesktopEnvConnectHandler } from '../commands/env/connect.js';
 import type { MachineHostCredential } from '../credentials/serialize.js';
 import type { ServerPolicy } from './lib-core.js';
@@ -14,12 +13,14 @@ type Launch = {
   rootDevice: string;
   rootInode: string;
   nativeHelper: string;
+  windowsRootId?: string;
 };
 
 function approvedRootAvailable({ root, rootDevice, rootInode }: Launch) {
   try {
     const stat = statSync(root, { bigint: true });
-    return stat.isDirectory() && String(stat.dev) === rootDevice && String(stat.ino) === rootInode && realpathSync(root) === root;
+    const real = process.platform === 'win32' ? realpathSync.native(root) : realpathSync(root);
+    return stat.isDirectory() && String(stat.dev) === rootDevice && String(stat.ino) === rootInode && real === root;
   } catch {
     return false;
   }
@@ -27,7 +28,7 @@ function approvedRootAvailable({ root, rootDevice, rootInode }: Launch) {
 
 export function runDesktopWorker() {
   // Only a parent with a private IPC channel can supply an enrollment.
-  if (!process.send || process.platform !== 'darwin') process.exit(1);
+  if (!process.send || (process.platform !== 'darwin' && process.platform !== 'win32')) process.exit(1);
 
   let shutdown: () => void = () => process.exit(0);
   const fileOperations = new AbortController();
@@ -40,7 +41,7 @@ export function runDesktopWorker() {
   process.once('SIGINT', stop);
 
   process.once('message', (launch: Launch) => {
-    if (!approvedRootAvailable(launch)) {
+    if ((process.platform === 'win32' && !launch.windowsRootId) || !approvedRootAvailable(launch)) {
       process.send?.('folder_unavailable');
       process.exitCode = 1;
       process.removeListener('disconnect', stop);
@@ -48,7 +49,7 @@ export function runDesktopWorker() {
       return;
     }
     const { host, credential, operationLimit } = launch;
-    const { root, rootDevice, rootInode, nativeHelper } = launch;
+    const { root, rootDevice, rootInode, nativeHelper, windowsRootId } = launch;
     let folderUnavailable = false;
     const isApprovedRootAvailable = () => {
       if (folderUnavailable) return false;
@@ -63,10 +64,8 @@ export function runDesktopWorker() {
       ops: operationLimit.ops.filter((op) => op === 'fs_read' || op === 'fs_write'),
     };
     const connect = createDesktopEnvConnectHandler({
-      // The policy is the approved Keychain record. Never consult the CLI's policy.
-      openPolicy: () => ({ content: JSON.stringify(policy), uid: userInfo().uid, mode: 0o600 }),
-      createFsRunner: () => createDesktopFsRunner(nativeHelper, { root, rootDevice, rootInode }, fileOperations.signal),
-      // The worker holds the key in memory, with the main process owning Keychain.
+      createFsRunner: () => createDesktopFsRunner(nativeHelper, { root, rootDevice, rootInode, windowsRootId }, fileOperations.signal),
+      // The worker holds the key in memory, with the main process owning encrypted storage.
       createCredentialStore: () => ({
         get: async () => credential,
         delete: async () => undefined,
@@ -79,6 +78,7 @@ export function runDesktopWorker() {
         process.exit(code);
       },
       desktop: {
+        policyContent: JSON.stringify(policy),
         operationLimit,
         isApprovedRootAvailable,
         onStatus: (status) => { if (process.connected) process.send?.(status); },

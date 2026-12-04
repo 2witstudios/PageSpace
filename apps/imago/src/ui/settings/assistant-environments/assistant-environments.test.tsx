@@ -45,7 +45,7 @@ afterEach(() => {
 });
 
 describe('Imago assistant environments', () => {
-  it('shows the CLI option immediately in Windows Desktop', async () => {
+  it('shows the CLI option immediately in an older Windows Desktop', async () => {
     vi.stubGlobal('electron', { platform: 'win32' });
     api.fetchJSON.mockImplementation(async (url: string) => url === '/api/user/assistant-environments'
       ? { ...settings(null), localEnabled: true }
@@ -53,7 +53,7 @@ describe('Imago assistant environments', () => {
     renderSettings();
 
     fireEvent.click(await screen.findByRole('button', { name: 'Connect this computer' }));
-    expect(screen.getByRole('alert')).toHaveTextContent('requires PageSpace Desktop on macOS 15.4 or later');
+    expect(screen.getByRole('alert')).toHaveTextContent('This version of PageSpace Desktop cannot pair');
     expect(screen.getByRole('link', { name: 'Advanced setup with the PageSpace CLI' })).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Continue pairing' })).toBeNull();
   });
@@ -86,6 +86,7 @@ describe('Imago assistant environments', () => {
   });
 
   it('starts pairing on a managed drive and revokes a machine approval from the pane', async () => {
+    vi.stubGlobal('electron', { platform: 'win32', localBridge: { openSetup: vi.fn() } });
     const approval: DriveEnvApprovalDTO = {
       id: 'approval', envId: 'local', driveId: 'home', envName: 'Laptop', envLabel: 'Laptop', userId: 'owner',
       op: 'exec', summary: 'Run a command', scope: 'until_revoked', createdAt: '2026-12-03T00:00:00.000Z',

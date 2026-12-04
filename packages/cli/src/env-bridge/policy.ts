@@ -187,15 +187,20 @@ export function loadMachinePolicy(deps: PolicyLoaderDeps): LoadedPolicy {
   const untrusted = untrustedFileReason(opened, path, deps);
   if (untrusted !== null) return refused(path, untrusted);
 
+  return decodeMachinePolicy(path, opened.content, deps.platform ?? process.platform);
+}
+
+/** Desktop already authenticated this policy through the enrollment's encrypted storage. */
+export function decodeMachinePolicy(path: string, content: string, platform: NodeJS.Platform | string): LoadedPolicy {
   let parsed: unknown;
   try {
-    parsed = JSON.parse(opened.content);
+    parsed = JSON.parse(content);
   } catch {
     return refused(path, 'invalid_json');
   }
-  const policy = parseMachinePolicy(withPlatformRoots(parsed, deps.platform ?? process.platform));
+  const policy = parseMachinePolicy(withPlatformRoots(parsed, platform));
   if (policy === null) return refused(path, 'invalid_schema');
-  return { path, policy, reason: null, digest: createHash('sha256').update(opened.content).digest('hex') };
+  return { path, policy, reason: null, digest: createHash('sha256').update(content).digest('hex') };
 }
 
 /**
