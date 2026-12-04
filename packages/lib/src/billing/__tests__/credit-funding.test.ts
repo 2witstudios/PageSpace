@@ -374,12 +374,12 @@ describe('applyStripeFunding', () => {
   it('credit-pack checkout adds to the existing top-up bucket and writes a topup_purchase row', async () => {
     mockDb.select.mockReturnValue(userSelectReturning(PRO_USER));
     const cap: Captured = {};
-    mockDb.transaction.mockImplementation(async (cb: (tx: unknown) => Promise<void>) => {
+    mockDb.transaction.mockImplementation((cb: (tx: ReturnType<typeof topupTx>) => Promise<unknown>) => {
       // existing top-up balance of 1000 cents, locked for update
-      await cb(topupTx(cap, [{ id: 'led_2' }], 1000));
+      return cb(topupTx(cap, [{ id: 'led_2' }], 1000));
     });
 
-    await applyStripeFunding(topupEvent);
+    await expect(applyStripeFunding(topupEvent)).resolves.toEqual({ userId: 'u1' });
 
     expect(cap.ledgerValues).toMatchObject({
       userId: 'u1',
@@ -397,9 +397,9 @@ describe('applyStripeFunding', () => {
   it('credit-pack checkout pays down outstanding debt FIRST, then credits the remainder to top-up', async () => {
     mockDb.select.mockReturnValue(userSelectReturning(PRO_USER));
     const cap: Captured = {};
-    mockDb.transaction.mockImplementation(async (cb: (tx: unknown) => Promise<void>) => {
+    mockDb.transaction.mockImplementation((cb: (tx: ReturnType<typeof topupTx>) => Promise<unknown>) => {
       // owe 1000 in debt, 0 top-up; a $25 pack pays the 1000 debt then banks 1500.
-      await cb(topupTx(cap, [{ id: 'led_debt' }], 0, 1000));
+      return cb(topupTx(cap, [{ id: 'led_debt' }], 0, 1000));
     });
 
     await applyStripeFunding(topupEvent);
@@ -410,9 +410,9 @@ describe('applyStripeFunding', () => {
   it('credit-pack checkout smaller than the debt reduces debt and adds nothing to top-up', async () => {
     mockDb.select.mockReturnValue(userSelectReturning(PRO_USER));
     const cap: Captured = {};
-    mockDb.transaction.mockImplementation(async (cb: (tx: unknown) => Promise<void>) => {
+    mockDb.transaction.mockImplementation((cb: (tx: ReturnType<typeof topupTx>) => Promise<unknown>) => {
       // owe 5000, a $25 pack only chips 2500 off the debt; top-up stays 0.
-      await cb(topupTx(cap, [{ id: 'led_partial' }], 0, 5000));
+      return cb(topupTx(cap, [{ id: 'led_partial' }], 0, 5000));
     });
 
     await applyStripeFunding(topupEvent);
@@ -427,8 +427,8 @@ describe('applyStripeFunding', () => {
     // applyPaymentToDebt(0, 0, 2500) credits the full 2500 to top-up.
     mockDb.select.mockReturnValue(userSelectReturning(PRO_USER));
     const cap: Captured = {};
-    mockDb.transaction.mockImplementation(async (cb: (tx: unknown) => Promise<void>) => {
-      await cb(topupTx(cap, [{ id: 'led_3' }], 0));
+    mockDb.transaction.mockImplementation((cb: (tx: ReturnType<typeof topupTx>) => Promise<unknown>) => {
+      return cb(topupTx(cap, [{ id: 'led_3' }], 0));
     });
 
     await applyStripeFunding(topupEvent);
@@ -443,8 +443,8 @@ describe('applyStripeFunding', () => {
     // resolveUser-by-customer is never reached; the buyer is found via metadata.userId.
     mockDb.select.mockReturnValue(userSelectReturning([{ id: 'u1', subscriptionTier: 'free' }]));
     const cap: Captured = {};
-    mockDb.transaction.mockImplementation(async (cb: (tx: unknown) => Promise<void>) => {
-      await cb(topupTx(cap, [{ id: 'led_meta' }], 0));
+    mockDb.transaction.mockImplementation((cb: (tx: ReturnType<typeof topupTx>) => Promise<unknown>) => {
+      return cb(topupTx(cap, [{ id: 'led_meta' }], 0));
     });
 
     await applyStripeFunding(unlinkedTopupEvent);
@@ -457,6 +457,17 @@ describe('applyStripeFunding', () => {
       consumeStatus: 'applied',
     });
     expect(cap.balanceSet).toEqual({ topupRemainingCents: 2500, debtCents: 0 });
+  });
+
+  it('returns no applied purchase for a checkout already present in the ledger', async () => {
+    mockDb.select.mockReturnValue(userSelectReturning(PRO_USER));
+    const cap: Captured = {};
+    mockDb.transaction.mockImplementation((cb: (tx: ReturnType<typeof topupTx>) => Promise<unknown>) =>
+      cb(topupTx(cap, [], 2500)),
+    );
+
+    await expect(applyStripeFunding(topupEvent)).resolves.toBeUndefined();
+    expect(cap.balanceSet).toBeUndefined();
   });
 
   it('invoice.paid uses the tier passed by the caller (invoice-derived) over a stale stored tier', async () => {
