@@ -31,6 +31,7 @@ interface EmbeddedCheckoutFormProps {
   appliedPromo: AppliedPromo | null;
   onPromoApplied: (promo: AppliedPromo | null) => void;
   onApplyingPromoChange: (applying: boolean) => void;
+  onConfirmingChange: (confirming: boolean) => void;
   onSuccess: () => void;
   onCancel: () => void;
   onSubscriptionRecreated?: (newSubscriptionId: string, newClientSecret: string) => void;
@@ -46,6 +47,7 @@ export function EmbeddedCheckoutForm({
   appliedPromo,
   onPromoApplied,
   onApplyingPromoChange,
+  onConfirmingChange,
   onSuccess,
   onCancel,
   onSubscriptionRecreated,
@@ -120,6 +122,8 @@ export function EmbeddedCheckoutForm({
         return;
       }
 
+      // Stripe may leave this document for payment verification before the subscription is active.
+      onConfirmingChange(true);
       const result = await stripe.confirmPayment({
         elements,
         confirmParams: {
@@ -129,12 +133,14 @@ export function EmbeddedCheckoutForm({
       });
 
       if (result.error) {
+        onConfirmingChange(false);
         setError(result.error.message || 'Payment failed');
         setProcessing(false);
       } else if (result.paymentIntent?.status === 'succeeded') {
         onSuccess();
       }
     } catch {
+      onConfirmingChange(false);
       setError('An unexpected error occurred');
       setProcessing(false);
     }

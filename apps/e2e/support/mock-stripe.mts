@@ -87,7 +87,7 @@ const server = createServer(async (request, response) => {
   const activatedId = /^\/__e2e__\/subscriptions\/(sub_e2e_[\w-]+)\/activate$/.exec(pathname)?.[1];
   if (request.method === 'POST' && activatedId) {
     const subscription = subscriptions.get(activatedId);
-    if (subscription) {
+    if (subscription?.status === 'incomplete') {
       subscription.status = 'active';
       return send(200, subscription);
     }
@@ -98,6 +98,10 @@ const server = createServer(async (request, response) => {
     const subscription = subscriptions.get(subscriptionId);
     if (subscription) {
       if (request.method === 'GET') return send(200, subscription);
+      if (request.method === 'DELETE') {
+        subscription.status = 'canceled';
+        return send(200, subscription);
+      }
       if (request.method === 'POST') {
         const form = await formData(request);
         const cancel = form.get('cancel_at_period_end');

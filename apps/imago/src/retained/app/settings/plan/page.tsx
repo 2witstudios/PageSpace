@@ -89,6 +89,7 @@ function PlanPageContent() {
 
   // Ref to track subscriptionId for cleanup (avoids stale closure)
   const subscriptionIdRef = useRef<string | null>(null);
+  const confirmingCheckout = useRef(false);
 
   // Stable reference: a fresh object here on every render makes <Elements> keep
   // re-syncing with Stripe.js, which can loop with its hidden-frame lifecycle
@@ -131,7 +132,7 @@ function PlanPageContent() {
   // Cleanup incomplete subscription on unmount (client-side navigation)
   useEffect(() => {
     return () => {
-      if (subscriptionIdRef.current) {
+      if (subscriptionIdRef.current && !confirmingCheckout.current) {
         post('/api/stripe/cancel-checkout', {
           subscriptionId: subscriptionIdRef.current,
         }).catch((err) => console.error('Checkout cleanup failed:', err));
@@ -142,7 +143,7 @@ function PlanPageContent() {
   // Cleanup incomplete subscription on browser/tab close
   useEffect(() => {
     const handleBeforeUnload = () => {
-      if (!subscriptionIdRef.current) return;
+      if (!subscriptionIdRef.current || confirmingCheckout.current) return;
 
       // Reuse the already-fetched in-memory CSRF token (there's no time to await a fresh one here)
       const csrfToken = getCachedCSRFToken();
@@ -207,6 +208,7 @@ function PlanPageContent() {
       return;
     }
 
+    confirmingCheckout.current = false;
     setCheckoutLoading(true);
     setError(null);
 
@@ -248,6 +250,7 @@ function PlanPageContent() {
   };
 
   const handleCheckoutSuccess = async () => {
+    subscriptionIdRef.current = null;
     // Clear checkout UI
     setCheckoutPlan(null);
     setClientSecret(null);
@@ -477,6 +480,7 @@ function PlanPageContent() {
                   appliedPromo={appliedPromo}
                   onPromoApplied={setAppliedPromo}
                   onApplyingPromoChange={setApplyingPromo}
+                  onConfirmingChange={(confirming) => { confirmingCheckout.current = confirming; }}
                   onSuccess={handleCheckoutSuccess}
                   onCancel={handleCheckoutCancel}
                   onSubscriptionRecreated={handleSubscriptionRecreated}

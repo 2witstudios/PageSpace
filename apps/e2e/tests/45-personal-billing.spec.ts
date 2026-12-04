@@ -173,16 +173,7 @@ for (const { surface, accountPath } of [
         body: '<h1>Test payment verification</h1>',
       }));
     }
-    await page.route('https://api.stripe.com/v1/payment_intents/confirm', async route => {
-      const confirmation = route.request().postDataJSON();
-      expect(confirmation.clientSecret === clientSecret, 'confirms the checkout client secret').toBe(true);
-      providerReturnUrl = confirmation.returnUrl;
-      const stripeReturn = new URL(providerReturnUrl);
-      expect(stripeReturn.origin).toBe(new URL(returnUrl).origin);
-      expect(stripeReturn.pathname).toBe('/api/stripe/return');
-      expect(Object.fromEntries(stripeReturn.searchParams)).toEqual({
-        surface: surface.toLowerCase(), flow: 'plan', result: 'success',
-      });
+    const activateAndFund = async () => {
       const activated = await fakeStripe(request, stripePort, `/__e2e__/subscriptions/${subscriptionId}/activate`, 'POST');
       expect(activated.status(), 'Payment activates the Stripe subscription').toBe(200);
       await deliver(request, eventIds, `evt_activated_${subscriptionId}`, 'customer.subscription.updated', await activated.json());
@@ -209,6 +200,22 @@ for (const { surface, accountPath } of [
       const eventId = `evt_paid_${subscriptionId}`;
       await deliver(request, eventIds, eventId, 'invoice.paid', invoice);
       await deliver(request, eventIds, eventId, 'invoice.paid', invoice);
+    };
+    let abandoned = 0;
+    page.on('request', request => {
+      if (new URL(request.url()).pathname === '/api/stripe/cancel-checkout') abandoned += 1;
+    });
+    await page.route('https://api.stripe.com/v1/payment_intents/confirm', async route => {
+      const confirmation = route.request().postDataJSON();
+      expect(confirmation.clientSecret === clientSecret, 'confirms the checkout client secret').toBe(true);
+      providerReturnUrl = confirmation.returnUrl;
+      const stripeReturn = new URL(providerReturnUrl);
+      expect(stripeReturn.origin).toBe(new URL(returnUrl).origin);
+      expect(stripeReturn.pathname).toBe('/api/stripe/return');
+      expect(Object.fromEntries(stripeReturn.searchParams)).toEqual({
+        surface: surface.toLowerCase(), flow: 'plan', result: 'success',
+      });
+      if (surface === 'Classic') await activateAndFund();
       await route.fulfill({
         headers: { 'access-control-allow-origin': '*' },
         json: surface === 'Imago' ? { challengeUrl } : { paymentIntent: { status: 'succeeded' } },
@@ -218,6 +225,8 @@ for (const { surface, accountPath } of [
     await page.getByRole('button', { name: 'Subscribe to Pro', exact: true }).click();
     if (surface === 'Imago') {
       await expect(page.getByRole('heading', { name: 'Test payment verification' })).toBeVisible();
+      expect(abandoned, 'payment verification does not trigger checkout cleanup').toBe(0);
+      await activateAndFund();
       await page.evaluate((url: string) => { window.location.assign(url); }, providerReturnUrl);
     }
     await expect(page).toHaveURL(returnUrl, { timeout: 25_000 });
