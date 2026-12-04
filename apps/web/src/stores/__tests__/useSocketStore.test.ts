@@ -136,7 +136,7 @@ describe('useSocketStore', () => {
 
   describe('desktop token retrieval', () => {
     it('waits for desktop auth instead of opening a transport without a credential', async () => {
-      window.electron = createMockElectron();
+      Object.defineProperty(window, 'electron', { value: createMockElectron() });
 
       await useSocketStore.getState().connect();
       expect(io).not.toHaveBeenCalled();
@@ -147,7 +147,7 @@ describe('useSocketStore', () => {
       vi.useFakeTimers();
       try {
         const electron = createMockElectron();
-        window.electron = electron;
+        Object.defineProperty(window, 'electron', { value: electron });
         electron.auth.getSessionToken.mockResolvedValue('initial-fixture');
         await useSocketStore.getState().connect();
 

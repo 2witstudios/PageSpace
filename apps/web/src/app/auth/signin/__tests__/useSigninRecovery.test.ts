@@ -27,7 +27,7 @@ const fetchWithAuth = vi.fn();
 const refreshAuthSession = vi.fn();
 vi.mock('@/lib/auth/auth-fetch', () => ({
   fetchWithAuth: (...args: unknown[]) => fetchWithAuth(...args),
-  refreshAuthSession: () => refreshAuthSession(),
+  refreshAuthSession: (...args: unknown[]) => refreshAuthSession(...args),
 }));
 
 // The platform-storage seam: desktop returns a session read from safeStorage over IPC, web from
@@ -376,7 +376,8 @@ describe('useSigninRecovery', () => {
       renderHook(() => useSigninRecovery('/dashboard', true));
 
       await waitFor(() => expect(replace).toHaveBeenCalledWith('/dashboard'));
-      expect(refreshAuthSession).toHaveBeenCalledTimes(1);
+      expect(fetchWithAuth).toHaveBeenCalledWith('/api/auth/me', expect.objectContaining({ maxRetries: 0 }));
+      expect(refreshAuthSession.mock.calls).toEqual([[{ allowSignOut: false }]]);
     });
 
     it('NO redirect loop: when genuinely unauthenticated, authFailedPermanently wins and the form is shown (acceptance #4)', async () => {
