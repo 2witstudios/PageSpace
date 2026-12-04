@@ -4723,6 +4723,9 @@
       outline-style: var(--tw-outline-style);
       outline-width: 1px;
     }
+    .-outline-offset-2 {
+      outline-offset: calc(2px * -1);
+    }
     .blur {
       --tw-blur: blur(8px);
       filter: var(--tw-blur,) var(--tw-brightness,) var(--tw-contrast,) var(--tw-grayscale,) var(--tw-hue-rotate,) var(--tw-invert,) var(--tw-saturate,) var(--tw-sepia,) var(--tw-drop-shadow,);
@@ -5146,6 +5149,20 @@
       &:focus-within {
         --tw-shadow: 0 4px 6px -1px var(--tw-shadow-color, rgb(0 0 0 / 0.1)), 0 2px 4px -2px var(--tw-shadow-color, rgb(0 0 0 / 0.1));
         box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
+      }
+    }
+    .focus-within\:outline-2 {
+      &:focus-within {
+        outline-style: var(--tw-outline-style);
+        outline-width: 2px;
+      }
+    }
+    .focus-within\:outline-ring\/50 {
+      &:focus-within {
+        outline-color: var(--ring);
+        @supports (color: color-mix(in lab, red, red)) {
+          outline-color: color-mix(in oklab, var(--ring) 50%, transparent);
+        }
       }
     }
     .hover\:scale-110 {
