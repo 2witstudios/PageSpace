@@ -3,7 +3,7 @@ import { db } from '@pagespace/db/db'
 import { eq } from '@pagespace/db/operators'
 import { users } from '@pagespace/db/schema/auth';
 import { authenticateRequestWithOptions, isAuthError } from '@/lib/auth';
-import { stripe } from '@/lib/stripe';
+import { stripe, Stripe } from '@/lib/stripe';
 import { decryptUserRow } from '@pagespace/lib/auth/user-repository';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
@@ -114,8 +114,10 @@ export async function POST(request: NextRequest) {
             created: false,
           });
         }
-      } catch {
-        // Customer doesn't exist in Stripe, will create new one
+      } catch (error) {
+        if (!(error instanceof Stripe.errors.StripeError) || error.code !== 'resource_missing') {
+          throw error;
+        }
       }
     }
 
@@ -151,7 +153,7 @@ export async function POST(request: NextRequest) {
       created: true,
     });
 
-  } catch (error) {
+  } catch {
     loggers.api.error('Error creating Stripe customer');
     return NextResponse.json(
       { error: 'Failed to create customer' },

@@ -40,7 +40,7 @@ const test = base.extend<{ buyer: ImagoUser & { email: string }; eventIds: strin
   },
 });
 
-test.use({ storageState: { cookies: [], origins: [] } });
+test.use({ storageState: { cookies: [], origins: [] }, serviceWorkers: 'block' });
 
 async function deliver(request: APIRequestContext, ids: string[], id: string, type: string, object: object) {
   ids.push(id);
@@ -64,8 +64,8 @@ const fakeStripe = (request: APIRequestContext, port: string | undefined, path: 
 
 async function signInForBilling(page: Page, buyer: ImagoUser, path: string) {
   if (path.startsWith('/settings/')) {
-    // Classic magic links land in the dashboard. Navigate to Settings with the session they set.
-    await signIn(page, buyer, '/dashboard');
+    // Classic's magic-link allowlist accepts the Imago path on the shared origin.
+    await signIn(page, buyer, '/imago/account');
     await page.goto(path);
   } else {
     await signIn(page, buyer, path);

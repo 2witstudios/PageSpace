@@ -8,15 +8,20 @@ const {
   mockStripeCustomersRetrieve,
   mockStripeCustomersCreate,
   mockStripeCustomersDel,
+  StripeError,
 } = vi.hoisted(() => {
   return {
     mockStripeCustomersRetrieve: vi.fn(),
     mockStripeCustomersCreate: vi.fn(),
     mockStripeCustomersDel: vi.fn(),
+    StripeError: class extends Error {
+      constructor(public code: string) { super('Stripe request failed'); }
+    },
   };
 });
 
 vi.mock('@/lib/stripe', () => ({
+  Stripe: { errors: { StripeError } },
   stripe: {
     customers: {
       retrieve: mockStripeCustomersRetrieve,
@@ -341,6 +346,28 @@ describe('Customer API', () => {
       expect(typeof body.error).toBe('string');
       expect(mockStripeCustomersCreate).not.toHaveBeenCalled();
       expect(mockStripeCustomersRetrieve).not.toHaveBeenCalled();
+    });
+
+    it('does not create a second customer when Stripe lookup temporarily fails', async () => {
+      mockStripeCustomersRetrieve.mockRejectedValue(new StripeError('api_error'));
+
+      const response = await POST(new Request('https://example.com/api/stripe/customer', {
+        method: 'POST',
+      }) as unknown as import('next/server').NextRequest);
+
+      expect(response.status).toBe(500);
+      expect(mockStripeCustomersCreate).not.toHaveBeenCalled();
+    });
+
+    it('replaces an existing reference that Stripe reports as missing', async () => {
+      mockStripeCustomersRetrieve.mockRejectedValue(new StripeError('resource_missing'));
+
+      const response = await POST(new Request('https://example.com/api/stripe/customer', {
+        method: 'POST',
+      }) as unknown as import('next/server').NextRequest);
+
+      expect(response.status).toBe(200);
+      expect(mockStripeCustomersCreate).toHaveBeenCalledTimes(1);
     });
 
     it('should create new customer when existing is deleted in Stripe', async () => {
