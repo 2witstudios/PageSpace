@@ -3,10 +3,11 @@ import { beforeEach, expect, test, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   readFile: vi.fn(),
   writeFile: vi.fn(),
+  unlink: vi.fn(),
   appOrigin: vi.fn(),
 }));
 
-vi.mock('node:fs', () => ({ promises: { readFile: mocks.readFile, writeFile: mocks.writeFile } }));
+vi.mock('node:fs', () => ({ promises: { readFile: mocks.readFile, writeFile: mocks.writeFile, unlink: mocks.unlink } }));
 vi.mock('electron', () => ({
   app: { isReady: () => true, getPath: () => '/desktop' },
   safeStorage: {
@@ -41,4 +42,11 @@ test('does not restore an originless session from an older release', async () =>
   mocks.readFile.mockResolvedValue(Buffer.from(JSON.stringify({ sessionToken: 'legacy-session' })));
 
   expect(await loadAuthSession()).toBeNull();
+});
+
+test('a failed read never deletes the session path a sign-in may have just replaced', async () => {
+  mocks.readFile.mockResolvedValue(Buffer.from('incomplete'));
+
+  expect(await loadAuthSession()).toBeNull();
+  expect(mocks.unlink).not.toHaveBeenCalled();
 });

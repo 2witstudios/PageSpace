@@ -1,0 +1,1 @@
+- **Desktop sign-in after upgrading.** PageSpace clears a stale session cookie when the saved desktop session has no issuing origin, then lets you sign in again. Sessions already bound to the current deployment are kept.

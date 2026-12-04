@@ -16,7 +16,7 @@ vi.mock('socket.io-client', () => ({
 const mockRefreshAuthSession = vi.fn();
 const mockClearSessionCache = vi.fn();
 vi.mock('@/lib/auth/auth-fetch', () => ({
-  refreshAuthSession: () => mockRefreshAuthSession(),
+  refreshAuthSession: (...args: unknown[]) => mockRefreshAuthSession(...args),
   clearSessionCache: () => mockClearSessionCache(),
 }));
 
@@ -135,6 +135,85 @@ describe('useSocketStore', () => {
   });
 
   describe('desktop token retrieval', () => {
+    it('waits for desktop auth instead of opening a transport without a credential', async () => {
+      Object.defineProperty(window, 'electron', { value: createMockElectron() });
+
+      await useSocketStore.getState().connect();
+      expect(io).not.toHaveBeenCalled();
+      expect(useSocketStore.getState().connectionStatus).toBe('disconnected');
+    });
+
+    it('retries a rejected desktop handshake once with a newer credential without refreshing login', async () => {
+      vi.useFakeTimers();
+      try {
+        const electron = createMockElectron();
+        Object.defineProperty(window, 'electron', { value: electron });
+        electron.auth.getSessionToken.mockResolvedValue('initial-fixture');
+        await useSocketStore.getState().connect();
+
+        electron.auth.getSessionToken.mockResolvedValue('newer-fixture');
+        const rejection = new Error('Authentication error: Invalid token');
+        mockSocket._trigger('connect_error', rejection);
+        await vi.advanceTimersByTimeAsync(2100);
+        mockSocket._trigger('connect_error', rejection);
+        await vi.advanceTimersByTimeAsync(2100);
+
+        expect(mockRefreshAuthSession).not.toHaveBeenCalled();
+        expect(mockSocket.connect).toHaveBeenCalledOnce();
+        expect(electron.auth.getSessionToken).toHaveBeenCalledTimes(2);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('retries a transient realtime server failure once with the same desktop session', async () => {
+      vi.useFakeTimers();
+      try {
+        const electron = createMockElectron();
+        Object.defineProperty(window, 'electron', { value: electron });
+        electron.auth.getSessionToken.mockResolvedValue('fixture');
+        await useSocketStore.getState().connect();
+
+        const failure = new Error('Authentication error: Server failed.');
+        mockSocket._trigger('connect_error', failure);
+        await vi.advanceTimersByTimeAsync(2100);
+        mockSocket._trigger('connect_error', failure);
+        await vi.advanceTimersByTimeAsync(2100);
+
+        expect(mockSocket.connect).toHaveBeenCalledOnce();
+        expect(mockRefreshAuthSession).not.toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('discards a desktop retry whose token arrives while a replacement is connecting', async () => {
+      vi.useFakeTimers();
+      try {
+        const electron = createMockElectron();
+        Object.defineProperty(window, 'electron', { value: electron });
+        const retryToken = Promise.withResolvers<string>();
+        const replacementToken = Promise.withResolvers<string>();
+        electron.auth.getSessionToken.mockResolvedValueOnce('initial-fixture')
+          .mockReturnValueOnce(retryToken.promise).mockReturnValueOnce(replacementToken.promise);
+        const { connect } = useSocketStore.getState();
+        await connect();
+
+        mockSocket._trigger('connect_error', new Error('Authentication error: Invalid token'));
+        await vi.advanceTimersByTimeAsync(2100);
+        const replacement = connect(true);
+        retryToken.resolve('newer-fixture');
+        await Promise.resolve();
+        replacementToken.resolve('replacement-fixture');
+        await replacement;
+
+        expect(mockSocket.connect).not.toHaveBeenCalled();
+        expect(io).toHaveBeenCalledTimes(2);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('given Electron environment with stored session token, should retrieve token from secure storage', async () => {
       const mockToken = 'desktop-test-token';
       const mockElectron = createMockElectron();
@@ -358,6 +437,29 @@ describe('useSocketStore', () => {
 
       vi.useRealTimers();
     });
+  });
+
+  it('retries web token retrieval once when the endpoint is unavailable after a refresh', async () => {
+    vi.useFakeTimers();
+    try {
+      await useSocketStore.getState().connect();
+      global.fetch = vi.fn()
+        .mockResolvedValueOnce(new Response(null, { status: 503 }))
+        .mockResolvedValueOnce(new Response(null, { status: 503 }))
+        .mockResolvedValueOnce(Response.json({ token: 'socket-fixture' }));
+
+      mockSocket._trigger('connect_error', new Error('Authentication error: Invalid token'));
+      await vi.advanceTimersByTimeAsync(4100);
+
+      mockSocket._trigger('connect_error', new Error('Authentication error: Invalid token'));
+      await vi.advanceTimersByTimeAsync(4100);
+
+      expect(global.fetch).toHaveBeenCalledTimes(3);
+      expect(mockRefreshAuthSession.mock.calls).toEqual([[{ allowSignOut: false }]]);
+      expect(mockSocket.connect).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   describe('token refresh failure', () => {

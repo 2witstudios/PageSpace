@@ -27,7 +27,7 @@ const fetchWithAuth = vi.fn();
 const refreshAuthSession = vi.fn();
 vi.mock('@/lib/auth/auth-fetch', () => ({
   fetchWithAuth: (...args: unknown[]) => fetchWithAuth(...args),
-  refreshAuthSession: () => refreshAuthSession(),
+  refreshAuthSession: (...args: unknown[]) => refreshAuthSession(...args),
 }));
 
 // The platform-storage seam: desktop returns a session read from safeStorage over IPC, web from
@@ -83,6 +83,31 @@ afterEach(() => {
 });
 
 describe('useSigninRecovery', () => {
+  it('shows the desktop form when a surviving Chromium cookie is the only credential', async () => {
+    storagePlatform = 'desktop';
+    mockMe(true);
+
+    const { result } = renderHook(() => useSigninRecovery('/dashboard', true));
+
+    await waitFor(() => expect(result.current.recovering).toBe(false));
+    expect(replace).not.toHaveBeenCalled();
+    expect(refreshAuthSession).not.toHaveBeenCalled();
+  });
+
+  it('allows one desktop recovery navigation when the next page returns to sign-in', async () => {
+    storagePlatform = 'desktop';
+    getStoredSession.mockResolvedValue({ sessionToken: 'fixture' });
+    mockMe(true);
+
+    const first = renderHook(() => useSigninRecovery('/dashboard', true));
+    await waitFor(() => expect(replace).toHaveBeenCalledOnce());
+    first.unmount();
+
+    const second = renderHook(() => useSigninRecovery('/dashboard', true));
+    await waitFor(() => expect(second.result.current.recovering).toBe(false));
+    expect(replace).toHaveBeenCalledOnce();
+  });
+
   it('repairs iOS navigation when check-me finds a bearer after the first Keychain read times out', async () => {
     vi.useFakeTimers();
     try {
@@ -351,7 +376,8 @@ describe('useSigninRecovery', () => {
       renderHook(() => useSigninRecovery('/dashboard', true));
 
       await waitFor(() => expect(replace).toHaveBeenCalledWith('/dashboard'));
-      expect(refreshAuthSession).toHaveBeenCalledTimes(1);
+      expect(fetchWithAuth).toHaveBeenCalledWith('/api/auth/me', expect.objectContaining({ maxRetries: 0 }));
+      expect(refreshAuthSession.mock.calls).toEqual([[{ allowSignOut: false }]]);
     });
 
     it('NO redirect loop: when genuinely unauthenticated, authFailedPermanently wins and the form is shown (acceptance #4)', async () => {

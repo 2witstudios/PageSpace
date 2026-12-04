@@ -1465,8 +1465,8 @@ export const clearSessionCache = () =>
 export const warmSessionCache = (token: string) =>
   getAuthFetch().warmSessionCache(token);
 
-export const refreshAuthSession = () =>
-  getAuthFetch().refreshAuthSession();
+export const refreshAuthSession = (options?: { allowSignOut?: boolean }) =>
+  getAuthFetch().refreshAuthSession(options);
 
 export const getCachedCSRFToken = () =>
   getAuthFetch().getCachedCSRFToken();

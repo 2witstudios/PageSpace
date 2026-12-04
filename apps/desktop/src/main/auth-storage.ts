@@ -77,14 +77,13 @@ export async function loadAuthSession(origin = getAppOrigin()): Promise<StoredAu
       const decoded = safeStorage.decryptString(raw);
       session = JSON.parse(decoded) as StoredAuthSession;
       logger.debug('[Auth] Session decrypted successfully');
-    } catch (decryptError) {
+    } catch {
       // Decryption failed - could be:
       // 1. Plain text data (saved when encryption was unavailable)
       // 2. Keychain locked/unavailable but data is valid encrypted
       // 3. Corrupted data
       const encryptionAvailable = safeStorage.isEncryptionAvailable();
       logger.debug('[Auth] Decryption failed, attempting plain text parse', {
-        error: decryptError instanceof Error ? decryptError.message : String(decryptError),
         encryptionAvailable,
       });
 
@@ -92,31 +91,10 @@ export async function loadAuthSession(origin = getAppOrigin()): Promise<StoredAu
         const decoded = raw.toString('utf8');
         session = JSON.parse(decoded) as StoredAuthSession;
         logger.debug('[Auth] Plain text session loaded successfully');
-      } catch (parseError) {
-        // Data is neither valid decrypted nor valid plain text JSON
-        // IMPORTANT: Only delete if we're confident it's truly corrupted.
-        // If encryption is unavailable (Keychain locked), the file might contain
-        // valid encrypted data that will decrypt once Keychain becomes available.
-        if (encryptionAvailable) {
-          // Encryption IS available but both decrypt and plain text failed = truly corrupted
-          logger.error('[Auth] Session file is corrupted - deleting for clean re-login', {
-            rawLength: raw.length,
-          });
-          try {
-            await fs.unlink(filePath);
-            logger.info('[Auth] Corrupted session file deleted');
-          } catch (unlinkError) {
-            logger.warn('[Auth] Failed to delete corrupted session file', {
-              error: unlinkError instanceof Error ? unlinkError.message : String(unlinkError),
-            });
-          }
-        } else {
-          // Encryption unavailable - file might be valid encrypted data waiting for Keychain
-          // Don't delete; return null and let user retry when Keychain is available
-          logger.warn('[Auth] Cannot load session - Keychain may be locked. Keeping file for retry.', {
-            rawLength: raw.length,
-          });
-        }
+      } catch {
+        // A read can race a fresh sign-in. Let the next write replace an
+        // unreadable record rather than unlinking a file that may have changed.
+        logger.warn('[Auth] Could not read the saved session', { encryptionAvailable });
         return null;
       }
     }

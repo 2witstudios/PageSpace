@@ -1,7 +1,9 @@
 import { session } from 'electron';
 import { getAppOrigin } from './app-url';
 import { logger } from './logger';
-import { getOrLoadSession } from './auth-session';
+import { getOrLoadSession, withAuthSessionMutation } from './auth-session';
+import { saveAuthSession, type StoredAuthSession } from './auth-storage';
+import { setCachedSession } from './state';
 
 /** apps/web's session cookie name (apps/web/src/lib/auth/cookie-config.ts). */
 export const SESSION_COOKIE_NAME = 'session';
@@ -57,15 +59,33 @@ export async function setSessionCookie(sessionToken: string, origin = getAppOrig
   }
 }
 
-/**
- * Re-write the session cookie from the stored session, so the cookie jar holds
- * the credential the API calls use even when the jar's copy expired or was
- * lost while the app was closed. Run before the window loads: server-rendered
- * pages (imago) authenticate the document request by the cookie alone.
- */
-export async function restoreSessionCookie(): Promise<void> {
-  const session = await getOrLoadSession();
-  if (session?.origin) {
-    await setSessionCookie(session.sessionToken, session.origin);
-  }
+export function commitAuthSession(stored: StoredAuthSession, origin: string): Promise<boolean> {
+  return withAuthSessionMutation(async () => {
+    if (origin !== getAppOrigin()) return false;
+    await saveAuthSession(stored, origin);
+    if (origin !== getAppOrigin()) return false;
+    setCachedSession({ ...stored, origin });
+    await setSessionCookie(stored.sessionToken, origin);
+    return origin === getAppOrigin();
+  });
+}
+
+/** Align the navigation cookie with the origin-bound session before loading a page. */
+export function restoreSessionCookie(): Promise<void> {
+  return withAuthSessionMutation(async () => {
+    const origin = getAppOrigin();
+    const stored = await getOrLoadSession();
+    if (origin !== getAppOrigin()) return;
+    if (stored?.origin === origin) {
+      await setSessionCookie(stored.sessionToken, origin);
+      return;
+    }
+    // An older profile can have a live Chromium cookie but an unbound native
+    // record. The native app must start in one auth state across both surfaces.
+    try {
+      await session.defaultSession.cookies.remove(origin, SESSION_COOKIE_NAME);
+    } catch {
+      logger.warn('[Auth] Failed to remove the stale session cookie');
+    }
+  });
 }

@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('electron', () => ({
-  session: { defaultSession: { cookies: { set: vi.fn() } } },
+  session: { defaultSession: { cookies: { set: vi.fn(), remove: vi.fn() } } },
 }));
 vi.mock('../app-url', () => ({ getAppOrigin: vi.fn(() => 'https://pagespace.ai') }));
 vi.mock('../logger', () => ({ logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
@@ -93,12 +93,15 @@ describe('restoreSessionCookie', () => {
     expect(session.defaultSession.cookies.set).not.toHaveBeenCalled();
   });
 
-  it('does not restore a legacy session whose issuing origin is unknown', async () => {
+  it('removes the navigation cookie when an upgraded session has no issuing origin', async () => {
     vi.mocked(loadAuthSession).mockResolvedValue({ sessionToken: 'ps_sess_legacy' });
 
     await restoreSessionCookie();
 
     expect(session.defaultSession.cookies.set).not.toHaveBeenCalled();
+    expect(session.defaultSession.cookies.remove).toHaveBeenCalledWith(
+      'https://pagespace.ai', 'session',
+    );
   });
 
   it('given no stored session, should write no cookie', async () => {

@@ -4,7 +4,7 @@ import * as path from 'node:path';
 import { app } from 'electron';
 import nodeMachineId from 'node-machine-id';
 import { loadAuthSession, type StoredAuthSession } from './auth-storage';
-import { setCachedSession, setCachedMachineId, cachedMachineId, cachedSession } from './state';
+import { setCachedSession, setCachedMachineId, cachedMachineId, cachedSession, sessionCacheRevision } from './state';
 import { resolveFallbackDeviceId } from './device-id-fallback';
 import { logger } from './logger';
 import { getAppOrigin } from './app-url';
@@ -43,13 +43,21 @@ function legacyMachineDerivedId(): string {
   return `${os.hostname()}-${process.platform}-${process.arch}`;
 }
 
+let sessionMutation = Promise.resolve();
+
+export function withAuthSessionMutation<T>(action: () => Promise<T>): Promise<T> {
+  const result = sessionMutation.then(action);
+  sessionMutation = result.then(() => undefined, () => undefined);
+  return result;
+}
+
 export async function preloadAuthSession(): Promise<void> {
-  try {
-    const session = await loadAuthSession();
-    setCachedSession(session);
-  } catch (error) {
-    logger.error('[Auth] Failed to preload session', { error });
-    setCachedSession(null);
+  const origin = getAppOrigin();
+  const revision = sessionCacheRevision;
+  const stored = await loadAuthSession(origin);
+  // A disk read started before login or logout can finish after it commits.
+  if (sessionCacheRevision === revision && getAppOrigin() === origin) {
+    setCachedSession(stored);
   }
 }
 
