@@ -358,10 +358,12 @@ async function resumeBridge(envId: string, { existingOnly = false, permissionsSa
       }
     }, 30_000);
     const active: Running = { child, status: 'Reconnecting', timer };
+    let awaitingEditedConnection = permissionsSaved;
     running.set(envId, active);
     child.on('message', (status: unknown) => {
       if (running.get(envId) !== active) return;
       if (status === 'connected' || status === 'reconnecting') {
+        if (status === 'connected') awaitingEditedConnection = false;
         active.status = status === 'connected' ? 'Connected' : 'Reconnecting';
         updateMenu();
       }
@@ -375,7 +377,7 @@ async function resumeBridge(envId: string, { existingOnly = false, permissionsSa
     const showRestartFailure = () => {
       if (reportedFailure) return;
       reportedFailure = true;
-      if (permissionsSaved) showPermissionEditError(true);
+      if (awaitingEditedConnection) showPermissionEditError(true);
       else showError(new PairingError('Choose Reconnect from the PageSpace menu to restart the local bridge.', 500));
     };
     child.on('error', () => {
@@ -386,7 +388,7 @@ async function resumeBridge(envId: string, { existingOnly = false, permissionsSa
       if (running.get(envId) === active) {
         running.delete(envId);
         updateMenu();
-        if (permissionsSaved) showRestartFailure();
+        if (awaitingEditedConnection) showRestartFailure();
       }
     });
     child.send({

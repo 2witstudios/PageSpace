@@ -376,6 +376,24 @@ describe('Editing an existing Desktop pairing', () => {
     }), expect.any(Function));
   });
 
+  test('does not report a failed permission restart after the replacement worker connected', async () => {
+    const { bridge } = await connect();
+    chooseCommands();
+    menuAction(bridge, 'Edit permissions…');
+    await vi.waitFor(() => expect(deps.fork).toHaveBeenCalledTimes(2));
+
+    const replacement = deps.fork.mock.results[1].value;
+    replacement.emit('message', 'connected');
+    expect(bridge.localBridgeMenuItems()[0].label).toBe('Project (xxxxxx) · Connected');
+    replacement.emit('message', 'reconnecting');
+    replacement.emit('close');
+
+    expect(bridge.localBridgeMenuItems()[0].label).toBe('Project (xxxxxx) · Disconnected');
+    expect(deps.message).not.toHaveBeenCalledWith(expect.objectContaining({
+      message: 'Permissions saved. Could not reconnect.',
+    }));
+  });
+
   test('Windows replaces the encrypted record and reconnects with the same folder and key', async () => {
     Object.defineProperty(process, 'platform', { value: 'win32', configurable: true });
     deps.rootId.mockResolvedValue('9'.repeat(48));
