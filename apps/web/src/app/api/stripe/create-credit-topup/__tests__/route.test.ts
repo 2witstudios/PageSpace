@@ -131,6 +131,19 @@ describe('POST /api/stripe/create-credit-topup', () => {
     );
   });
 
+  it.each([
+    ['classic', '/settings/usage'],
+    ['imago', '/imago/account/usage'],
+    ['https://example.invalid/', '/settings/usage'],
+  ])('uses only an app-owned return destination for %s', async (returnSurface, path) => {
+    expect((await POST(req({ packId: PACK.id, returnSurface }))).status).toBe(200);
+    const [{ success_url, cancel_url }] = mockCheckoutCreate.mock.calls[0];
+    expect(new URL(success_url).pathname).toBe(path);
+    expect(new URL(success_url).search).toBe('?credits=success');
+    expect(new URL(cancel_url).pathname).toBe(path);
+    expect(new URL(cancel_url).search).toBe('?credits=canceled');
+  });
+
   it('MON-4 prices the line item from the pack credits at CREDITS_PER_DOLLAR, no ratio', async () => {
     await POST(req({ packId: PACK.id }));
     const arg = mockCheckoutCreate.mock.calls[0][0];

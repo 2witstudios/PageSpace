@@ -342,6 +342,21 @@ describe('POST /api/stripe/update-subscription', () => {
   });
 
   describe('Error handling', () => {
+    it.each([
+      '{',
+      'null',
+      JSON.stringify({ priceId: mockPriceId, isDowngrade: 'false' }),
+      JSON.stringify({ priceId: mockPriceId, promotionCodeId: { id: 'invalid' } }),
+    ])('rejects an invalid plan change before reaching Stripe', async body => {
+      const request = createMockRequest('https://example.com/api/stripe/update-subscription', {
+        method: 'POST', body,
+      });
+
+      expect((await POST(request)).status).toBe(400);
+      expect(mockStripeSubscriptionsRetrieve).not.toHaveBeenCalled();
+      expect(mockStripeSubscriptionsUpdate).not.toHaveBeenCalled();
+    });
+
     it('should return 400 when priceId is missing', async () => {
       const request = createMockRequest('https://example.com/api/stripe/update-subscription', {
         method: 'POST',

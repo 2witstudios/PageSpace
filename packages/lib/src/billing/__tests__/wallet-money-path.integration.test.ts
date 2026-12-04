@@ -62,7 +62,7 @@ describe('the money path writes every row against the personal root wallet', () 
       await applyStripeFunding({
         id: `evt_${user.id}`,
         type: 'checkout.session.completed',
-        data: { object: { id: `cs_${user.id}`, mode: 'payment', metadata: { kind: 'credit_pack', packCents: '500', userId: user.id } } },
+        data: { object: { id: `cs_${user.id}`, mode: 'payment', payment_status: 'paid', amount_total: 500, metadata: { kind: 'credit_pack', packCents: '500', userId: user.id } } },
       });
 
       // First AI call: the gate grants the one-time starter allowance into that bare

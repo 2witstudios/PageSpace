@@ -95,6 +95,11 @@ test Pro price and publishable key too; price IDs alone do not fix an account mi
    destination/version is required, stage it disabled with its signing secret
    and define a delivery handover; do not replace the running destination early.
 
+For delayed credit top-ups, verify that the PageSpace webhook destination also receives
+`checkout.session.async_payment_succeeded` before deploying the payment-status gate.
+A completed Checkout session with payment still pending does not fund credits. The later
+paid event funds the same session exactly once. See [Stripe’s fulfillment guide](https://docs.stripe.com/checkout/fulfillment).
+
 **Catalog preparation complete:** after the owner fixed CLI permissions, both
 inactive prices were created and their live IDs wired into web/admin configuration.
 Steps 1–2 still require activation and release verification. No subscription or

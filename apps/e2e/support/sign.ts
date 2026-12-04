@@ -55,6 +55,7 @@ export function creditPackEvent(opts: {
         object: 'checkout.session',
         mode: 'payment',
         payment_status: 'paid',
+        amount_total: opts.packCents,
         status: 'complete',
         metadata: {
           kind: 'credit_pack',

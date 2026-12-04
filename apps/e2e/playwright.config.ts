@@ -2,6 +2,7 @@ import path from 'path';
 import { defineConfig, devices } from '@playwright/test';
 
 const baseURL = process.env.E2E_BASE_URL ?? process.env.PLAYWRIGHT_BASE_URL ?? 'http://localhost:3000';
+const stripePort = process.env.STRIPE_TEST_API_PORT;
 const mockPort = Number(process.env.E2E_MOCK_OPENROUTER_PORT ?? 4998);
 // Playwright hands `storageState` straight to readFile WITHOUT resolving it against the config
 // directory, so a relative path here is CWD-relative — while global-setup writes the file next
@@ -36,12 +37,17 @@ export default defineConfig({
   // gives a node:http server no sign at all that a client aborted a streamed POST (no 'close' on
   // the response or the socket, writes keep succeeding), so a held stream web hung up on would
   // count as open forever and no spec could see Stop end a generation at the model.
-  webServer: {
+  webServer: [{
     command: 'node support/mock-server-main.ts',
     url: `http://127.0.0.1:${mockPort}/__health`,
     reuseExistingServer: !process.env.CI,
     timeout: 30_000,
-  },
+  }, ...(stripePort ? [{
+    command: 'node support/mock-stripe.mts',
+    url: `http://127.0.0.1:${stripePort}/__health`,
+    reuseExistingServer: false,
+    timeout: 30_000,
+  }] : [])],
   globalSetup: './global-setup.ts',
   globalTeardown: './global-teardown.ts',
   projects: [

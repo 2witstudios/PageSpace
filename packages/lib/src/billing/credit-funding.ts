@@ -87,6 +87,8 @@ interface FundingEventObject {
     } | null;
   } | null;
   mode?: string | null;
+  payment_status?: string | null;
+  amount_total?: number | null;
   metadata?: Record<string, string> | null;
   period_start?: number | null;
   period_end?: number | null;
@@ -517,11 +519,6 @@ async function applyTopupFunding(event: FundingEvent, packCents: number): Promis
     await fundTopup(tx, { userId: user.id, fundingRef: stripeRef, topupCents: packCents });
   });
 
-  loggers.api.info('credit funding: top-up applied', {
-    userId: user.id,
-    packCents,
-    stripeRef,
-  });
 }
 
 /**

@@ -4,6 +4,7 @@ import { eq } from '@pagespace/db/operators'
 import { users } from '@pagespace/db/schema/auth';
 import { authenticateRequestWithOptions, isAuthError } from '@/lib/auth';
 import { stripe } from '@/lib/stripe';
+import { decryptUserRow } from '@pagespace/lib/auth/user-repository';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { AGENT_STRIPE_CUSTOMER_REFUSAL } from '@pagespace/lib/billing/stripe-customer-eligibility';
@@ -61,8 +62,8 @@ export async function GET(request: NextRequest) {
       },
     });
 
-  } catch (error) {
-    loggers.api.error('Error fetching Stripe customer', error instanceof Error ? error : undefined);
+  } catch {
+    loggers.api.error('Error fetching Stripe customer');
     return NextResponse.json(
       { error: 'Failed to fetch customer' },
       { status: 500 }
@@ -119,9 +120,10 @@ export async function POST(request: NextRequest) {
     }
 
     // Create new Stripe customer
+    const { email, name } = await decryptUserRow(user);
     const customer = await stripe.customers.create({
-      email: user.email,
-      name: user.name || undefined,
+      email,
+      name: name || undefined,
       metadata: {
         userId: user.id,
       },
@@ -150,7 +152,7 @@ export async function POST(request: NextRequest) {
     });
 
   } catch (error) {
-    loggers.api.error('Error creating Stripe customer', error instanceof Error ? error : undefined);
+    loggers.api.error('Error creating Stripe customer');
     return NextResponse.json(
       { error: 'Failed to create customer' },
       { status: 500 }

@@ -1,0 +1,289 @@
+import { expect, test as base, type APIRequestContext, type Page } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
+import { db } from '@pagespace/db/db';
+import { eq, inArray } from '@pagespace/db/operators';
+import { users } from '@pagespace/db/schema/auth';
+import { creditLedger } from '@pagespace/db/schema/credits';
+import { stripeEvents } from '@pagespace/db/schema/subscriptions';
+import { CREDIT_PACKS, centsFromDollars, creditPackPriceCents, tierAllowanceCents, tierListPriceCents } from '@pagespace/lib/billing/money-model';
+import { looksEncrypted } from '@pagespace/lib/encryption/field-crypto';
+import { encryptUserPii, getPiiIndexKey } from '@pagespace/lib/encryption/user-crypto';
+import { deleteUsers, imagoUser, signIn, type ImagoUser } from '../fixtures/imago.fixture';
+import { getBalance } from '../support/db';
+import { browserGet } from '../fixtures/browser-api.fixture';
+import { stripeSignature } from '../support/sign';
+import { stripeBrowserScript } from '../support/mock-stripe-browser';
+
+const test = base.extend<{ buyer: ImagoUser & { email: string }; eventIds: string[] }>({
+  buyer: async ({}, use) => {
+    const buyer = await imagoUser('Plan upgrade buyer');
+    try {
+      const email = `buyer-${randomUUID()}@example.invalid`;
+      const pii = await encryptUserPii({ email, name: buyer.name }, getPiiIndexKey());
+      const [row] = await db.update(users).set(pii).where(eq(users.id, buyer.id)).returning({
+        email: users.email,
+        name: users.name,
+      });
+      expect(looksEncrypted(row.email) && looksEncrypted(row.name), 'fixture stores encrypted profile fields').toBe(true);
+      await use({ ...buyer, email });
+    } finally {
+      await deleteUsers([buyer.id]);
+    }
+  },
+  eventIds: async ({}, use) => {
+    const ids: string[] = [];
+    try {
+      await use(ids);
+    } finally {
+      if (ids.length) await db.delete(stripeEvents).where(inArray(stripeEvents.id, ids));
+    }
+  },
+});
+
+test.use({ storageState: { cookies: [], origins: [] } });
+
+async function deliver(request: APIRequestContext, ids: string[], id: string, type: string, object: object) {
+  ids.push(id);
+  const payload = JSON.stringify({ id, type, object: 'event', livemode: false, data: { object } });
+  const response = await request.post('/api/stripe/webhook', {
+    data: payload,
+    headers: { 'stripe-signature': stripeSignature(payload), 'content-type': 'application/json' },
+  });
+  expect(response.status(), `Webhook accepted ${type}`).toBe(200);
+}
+
+async function subscriptionStatus(page: Page) {
+  return JSON.parse((await browserGet(page, '/api/subscriptions/status')).body);
+}
+
+const fakeStripe = (request: APIRequestContext, port: string | undefined, path: string, method = 'GET') =>
+  request.fetch(`http://127.0.0.1:${port}${path}`, {
+    method,
+    headers: { authorization: 'Bearer sk_test_pagespace_e2e' },
+  });
+
+async function signInForBilling(page: Page, buyer: ImagoUser, path: string) {
+  if (path.startsWith('/settings/')) {
+    // Classic magic links land in the dashboard. Navigate to Settings with the session they set.
+    await signIn(page, buyer, '/dashboard');
+    await page.goto(path);
+  } else {
+    await signIn(page, buyer, path);
+  }
+  const consent = page.getByRole('button', { name: 'Reject optional', exact: true });
+  if (await consent.isVisible()) await consent.click();
+}
+
+function assertLocalBilling(baseURL: string | undefined) {
+  const hostname = baseURL && new URL(baseURL).hostname;
+  expect(['localhost', '127.0.0.1', '[::1]'].includes(hostname ?? ''), 'billing tests require a local application').toBe(true);
+  const stripePort = process.env.STRIPE_TEST_API_PORT;
+  expect(stripePort, 'Start web with the Playwright Stripe stand-in configured').toBeTruthy();
+  return stripePort;
+}
+
+async function saveBillingAddress(page: Page, city: string) {
+  const status = await page.evaluate(async billingCity => {
+    const csrf = await fetch('/api/auth/csrf');
+    const { csrfToken } = await csrf.json();
+    const response = await fetch('/api/stripe/billing-address', {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json', 'x-csrf-token': csrfToken },
+      body: JSON.stringify({ address: { line1: '123 Test Street', city: billingCity, country: 'US' } }),
+    });
+    return response.status;
+  }, city);
+  expect(status, 'Billing address saved').toBe(200);
+}
+
+for (const { surface, accountPath } of [
+  { surface: 'Classic', accountPath: '/settings' },
+  { surface: 'Imago', accountPath: '/imago/account' },
+]) {
+  const planPath = `${accountPath}/plan`;
+  const usagePath = `${accountPath}/usage`;
+
+  test(`${surface} stays signed in through a Free-to-Pro purchase and can cancel and resume renewal`, async ({ baseURL, buyer, eventIds, page, request }) => {
+    test.setTimeout(90_000);
+    const stripePort = assertLocalBilling(baseURL);
+    await page.route('https://js.stripe.com/**', route => route.fulfill({
+      contentType: 'application/javascript',
+      body: stripeBrowserScript,
+    }));
+
+    await signInForBilling(page, buyer, planPath);
+    expect(await subscriptionStatus(page)).toMatchObject({ subscriptionTier: 'free' });
+
+    let signInRedirects = 0;
+    page.on('framenavigated', frame => {
+      if (frame === page.mainFrame() && new URL(frame.url()).pathname.startsWith('/auth/')) {
+        signInRedirects += 1;
+      }
+    });
+
+    if (surface === 'Imago') {
+      // Exercise the other customer writer, then upgrade using the same Stripe customer.
+      const before = JSON.parse((await browserGet(page, '/api/stripe/billing-address')).body);
+      expect(before.email === buyer.email && before.name === buyer.name, 'billing profile uses decrypted fallback fields').toBe(true);
+      await saveBillingAddress(page, 'Test City');
+      const { stripeCustomerId: originalCustomer } = await subscriptionStatus(page);
+      expect(Boolean(originalCustomer), 'saving an address creates a customer').toBe(true);
+      await saveBillingAddress(page, 'New Test City');
+      const updated = JSON.parse((await browserGet(page, '/api/stripe/billing-address')).body);
+      expect(updated.address.city).toBe('New Test City');
+      const { stripeCustomerId: updatedCustomer } = await subscriptionStatus(page);
+      expect(updatedCustomer === originalCustomer, 'address update reuses the customer').toBe(true);
+    }
+
+    const customerCreated = page.waitForResponse(response =>
+      response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/stripe/customer'
+    );
+    const created = page.waitForResponse(response =>
+      response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/stripe/create-subscription'
+    ).catch(() => null);
+    await page.getByRole('button', { name: 'Upgrade to Pro', exact: true }).click();
+    const customer = await customerCreated;
+    expect(customer.status(), 'Stripe customer setup succeeded').toBe(200);
+    const customerData = await customer.json();
+    expect(customerData.created).toBe(surface === 'Classic');
+    expect(customerData.customer.email === buyer.email, 'Stripe customer has the decrypted email').toBe(true);
+    expect(customerData.customer.name === buyer.name, 'Stripe customer has the decrypted name').toBe(true);
+
+    const checkout = await created;
+    expect(checkout?.status(), 'Subscription checkout succeeded').toBe(200);
+    if (!checkout) throw new Error('No checkout response');
+    const { subscriptionId, clientSecret } = await checkout.json();
+
+    const stripeResponse = await fakeStripe(request, stripePort, `/v1/subscriptions/${subscriptionId}`);
+    expect(stripeResponse.status(), 'Stripe subscription exists').toBe(200);
+    const subscription = await stripeResponse.json();
+    const [item] = subscription.items.data;
+    expect(subscription.status).toBe('incomplete');
+    expect(subscription.metadata.userId === buyer.id, 'subscription belongs to the buyer').toBe(true);
+    expect(subscription.customer === customerData.customer.id, 'subscription reuses the customer').toBe(true);
+    await deliver(request, eventIds, `evt_created_${subscriptionId}`, 'customer.subscription.created', subscription);
+    expect(await subscriptionStatus(page)).toMatchObject({ subscriptionTier: 'free' });
+
+    const returnUrl = new URL(`${planPath}?success=true`, page.url()).href;
+    await page.route('https://api.stripe.com/v1/payment_intents/confirm', async route => {
+      const confirmation = route.request().postDataJSON();
+      expect(confirmation.clientSecret === clientSecret, 'confirms the checkout client secret').toBe(true);
+      expect(confirmation.returnUrl).toBe(returnUrl);
+      const activated = await fakeStripe(request, stripePort, `/__e2e__/subscriptions/${subscriptionId}/activate`, 'POST');
+      expect(activated.status(), 'Payment activates the Stripe subscription').toBe(200);
+      await deliver(request, eventIds, `evt_activated_${subscriptionId}`, 'customer.subscription.updated', await activated.json());
+      const amount = tierListPriceCents('pro');
+      const invoice = {
+        id: subscription.latest_invoice.id,
+        object: 'invoice',
+        customer: subscription.customer,
+        amount_paid: amount,
+        subtotal: amount,
+        currency: 'usd',
+        created: item.current_period_start,
+        billing_reason: 'subscription_create',
+        parent: { subscription_details: { subscription: subscriptionId } },
+        lines: { has_more: false, data: [{
+          amount,
+          discount_amounts: [],
+          quantity: 1,
+          parent: { subscription_item_details: { subscription_item: item.id } },
+          pricing: { price_details: { price: item.price.id }, unit_amount_decimal: String(amount) },
+          period: { start: item.current_period_start, end: item.current_period_end },
+        }] },
+      };
+      const eventId = `evt_paid_${subscriptionId}`;
+      await deliver(request, eventIds, eventId, 'invoice.paid', invoice);
+      await deliver(request, eventIds, eventId, 'invoice.paid', invoice);
+      await route.fulfill({
+        headers: { 'access-control-allow-origin': '*' },
+        json: { paymentIntent: { status: 'succeeded' } },
+      });
+    });
+
+    await page.getByRole('button', { name: 'Subscribe to Pro', exact: true }).click();
+    await expect(page).toHaveURL(returnUrl, { timeout: 25_000 });
+    await expect(page.getByText('Your subscription has been updated successfully!')).toBeVisible();
+    expect(await subscriptionStatus(page)).toMatchObject({ subscriptionTier: 'pro', billingProvider: 'stripe' });
+    await expect(page.getByRole('button', { name: /^Downgrade to Free/ })).toBeVisible();
+    const grants = await db.select({
+      entryType: creditLedger.entryType,
+      paidCents: creditLedger.paidCents,
+      amountCents: creditLedger.amountCents,
+    }).from(creditLedger).where(eq(creditLedger.stripeRef, subscription.latest_invoice.id));
+    expect(grants).toEqual([{
+      entryType: 'monthly_grant',
+      paidCents: tierListPriceCents('pro'),
+      amountCents: tierAllowanceCents('pro'),
+    }]);
+
+    await page.reload();
+    await page.getByRole('button', { name: /^Downgrade to Free/ }).click();
+    await page.getByRole('button', { name: 'Confirm Downgrade' }).click();
+    await expect(page.getByRole('dialog')).toBeHidden();
+    expect(await subscriptionStatus(page)).toMatchObject({
+      subscriptionTier: 'pro', subscription: { cancelAtPeriodEnd: true },
+    });
+
+    await page.goto(`${accountPath}/billing`);
+    await page.getByRole('button', { name: 'Keep Current Plan' }).click();
+    await expect(page.getByRole('button', { name: 'Keep Current Plan' })).toBeHidden();
+    expect(await subscriptionStatus(page)).toMatchObject({
+      subscriptionTier: 'pro', subscription: { cancelAtPeriodEnd: false },
+    });
+    expect(signInRedirects).toBe(0);
+  });
+
+  test(`${surface} buys extra credits and credits the wallet once payment clears`, async ({ baseURL, buyer, eventIds, page, request }) => {
+    test.setTimeout(90_000);
+    const stripePort = assertLocalBilling(baseURL);
+    await signInForBilling(page, buyer, usagePath);
+    const topupBalance = async () => (await getBalance(buyer.id))?.topupRemainingCents ?? 0;
+    const before = await topupBalance();
+    const pack = CREDIT_PACKS.pack_10;
+    const custom = surface === 'Imago';
+    const paidCents = custom ? centsFromDollars(12) : creditPackPriceCents(pack);
+
+    // The external Checkout page is a test double. Its session comes from the real API.
+    await page.route('https://checkout.stripe.com/c/pay/**', async route => {
+      await route.fulfill({ contentType: 'text/html', body: '<h1>Test Stripe Checkout</h1>' });
+    });
+    const checkoutCreated = page.waitForResponse(response =>
+      response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/stripe/create-credit-topup'
+    );
+    await page.getByRole('button', { name: 'Buy credits', exact: true }).first().click();
+    if (custom) {
+      await page.getByPlaceholder('25', { exact: true }).fill('12');
+      await page.getByRole('button', { name: 'Add', exact: true }).click();
+    } else {
+      await page.getByRole('menuitem', { name: new RegExp(pack.label) }).click();
+    }
+    const checkout = await checkoutCreated;
+    expect(checkout.status(), 'Extra-credit checkout created').toBe(200);
+    const { sessionId } = await checkout.json();
+    await expect(page.getByRole('heading', { name: 'Test Stripe Checkout' })).toBeVisible();
+    const stripeResponse = await fakeStripe(request, stripePort, `/v1/checkout/sessions/${sessionId}`);
+    expect(stripeResponse.status(), 'Stripe received the checkout session').toBe(200);
+    const session = await stripeResponse.json();
+    expect(session.amount_total).toBe(paidCents);
+    expect(session.currency).toBe('usd');
+    expect(session.metadata.packId).toBe(custom ? 'custom' : pack.id);
+    expect(session.metadata.userId === buyer.id, 'checkout belongs to the buyer').toBe(true);
+    expect(session.cancel_url).toBe(new URL(`${usagePath}?credits=canceled`, baseURL).href);
+    expect(session.success_url).toBe(new URL(`${usagePath}?credits=success`, baseURL).href);
+
+    await deliver(request, eventIds, `evt_unpaid_${sessionId}`, 'checkout.session.completed', session);
+    expect(await topupBalance()).toBe(before);
+    const paid = { ...session, payment_status: 'paid' };
+    await deliver(request, eventIds, `evt_paid_${sessionId}`, 'checkout.session.async_payment_succeeded', paid);
+    await deliver(request, eventIds, `evt_redelivered_${sessionId}`, 'checkout.session.completed', paid);
+    expect(await topupBalance()).toBe(before + paidCents);
+    const purchases = await db.select({ amount: creditLedger.amountCents }).from(creditLedger)
+      .where(eq(creditLedger.stripeRef, sessionId));
+    expect(purchases).toEqual([{ amount: paidCents }]);
+
+    await page.goto(session.success_url);
+    await expect(page.getByText(/Checkout complete\. Credits appear/)).toBeVisible();
+    expect(await subscriptionStatus(page)).toMatchObject({ subscriptionTier: 'free' });
+  });
+}

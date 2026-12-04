@@ -54,7 +54,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
     }
 
-    const obj = (body && typeof body === 'object' ? body : {}) as { packId?: unknown; credits?: unknown };
+    const obj = (body && typeof body === 'object' ? body : {}) as { packId?: unknown; credits?: unknown; returnSurface?: unknown };
 
     // Two ways to buy: a fixed pack by id, OR a custom credit count. Resolve both to a
     // single { id, credits, cents, label } so the checkout session is built once; the
@@ -94,6 +94,7 @@ export async function POST(request: NextRequest) {
     const customerId = await getOrCreateStripeCustomer(user);
 
     const baseUrl = getBaseUrl(request);
+    const returnPath = obj.returnSurface === 'imago' ? '/imago/account/usage' : '/settings/usage';
 
     const session = await stripe.checkout.sessions.create({
       mode: 'payment',
@@ -129,12 +130,12 @@ export async function POST(request: NextRequest) {
       payment_intent_data: {
         metadata: { kind: 'credit_pack', packId: purchase.id, userId: user.id },
       },
-      success_url: `${baseUrl}/settings/usage?credits=success`,
-      cancel_url: `${baseUrl}/settings/usage?credits=canceled`,
+      success_url: `${baseUrl}${returnPath}?credits=success`,
+      cancel_url: `${baseUrl}${returnPath}?credits=canceled`,
     });
 
     if (!session.url) {
-      loggers.api.error('No URL on credit top-up checkout session', { sessionId: session.id });
+      loggers.api.error('No URL on credit top-up checkout session');
       return NextResponse.json({ error: 'Failed to create checkout session' }, { status: 500 });
     }
 
@@ -148,11 +149,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ url: session.url, sessionId: session.id });
   } catch (error) {
-    loggers.api.error(
-      'Error creating credit top-up checkout',
-      error instanceof Error ? error : undefined,
-      { error },
-    );
+    loggers.api.error('Error creating credit top-up checkout');
 
     // An agent never holds its own Stripe customer (ADR 0008 Decision 8);
     // getOrCreateStripeCustomer refuses it before any Stripe call.

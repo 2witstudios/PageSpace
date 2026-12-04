@@ -5,6 +5,8 @@ import { users } from '@pagespace/db/schema/auth'
 import { subscriptions } from '@pagespace/db/schema/subscriptions';
 import { authenticateRequestWithOptions, isAuthError } from '@/lib/auth';
 import { stripe, Stripe } from '@/lib/stripe';
+import { getUserFriendlyStripeError } from '@/lib/stripe-errors';
+import { AGENT_STRIPE_CUSTOMER_REFUSAL } from '@pagespace/lib/billing/stripe-customer-eligibility';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 
@@ -26,6 +28,9 @@ export async function POST(request: NextRequest) {
     const [user] = await db.select().from(users).where(eq(users.id, userId));
     if (!user) {
       return NextResponse.json({ error: 'User not found' }, { status: 404 });
+    }
+    if (user.accountType === 'agent') {
+      return NextResponse.json({ error: AGENT_STRIPE_CUSTOMER_REFUSAL }, { status: 403 });
     }
 
     // Get current active subscription (filter by status to avoid returning stale records)
@@ -92,11 +97,11 @@ export async function POST(request: NextRequest) {
     });
 
   } catch (error) {
-    loggers.api.error('Error reactivating subscription', error instanceof Error ? error : undefined);
+    loggers.api.error('Error reactivating subscription');
 
     if (error instanceof Stripe.errors.StripeError) {
       return NextResponse.json(
-        { error: error.message },
+        { error: getUserFriendlyStripeError(error) },
         { status: 400 }
       );
     }

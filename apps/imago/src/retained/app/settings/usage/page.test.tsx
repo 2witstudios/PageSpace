@@ -217,7 +217,7 @@ describe('UsagePage (/account/usage)', () => {
     assert({
       given: 'a return from a successful credit purchase with billing on',
       should: 'confirm the top-up',
-      actual: screen.queryByText(/Credits added!/) !== null,
+      actual: screen.queryByText(/Checkout complete/) !== null,
       expected: true,
     });
   });

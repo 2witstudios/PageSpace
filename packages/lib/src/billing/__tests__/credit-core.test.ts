@@ -541,26 +541,42 @@ describe('classifyStripeEvent', () => {
   it('maps a credit-pack checkout to a top-up with the pack cents', () => {
     const action = classifyStripeEvent({
       type: 'checkout.session.completed',
-      data: { object: { mode: 'payment', metadata: { kind: 'credit_pack', packCents: '2500' } } },
+      data: { object: { mode: 'payment', payment_status: 'paid', amount_total: 2500, metadata: { kind: 'credit_pack', packCents: '2500' } } },
     });
     expect(action).toEqual({ kind: 'topup', packCents: 2500 });
+  });
+
+  it.each([
+    ['checkout.session.completed', 'unpaid', 2500, 'ignore'],
+    ['checkout.session.completed', 'paid', 2499, 'ignore'],
+    ['checkout.session.async_payment_succeeded', 'paid', 2500, 'topup'],
+  ])('classifies %s with %s payment and %i cents as %s', (type, status, amount, kind) => {
+    expect(classifyStripeEvent({
+      type,
+      data: { object: {
+        mode: 'payment',
+        payment_status: status,
+        amount_total: amount,
+        metadata: { kind: 'credit_pack', packCents: '2500' },
+      } },
+    }).kind).toBe(kind);
   });
 
   it('ignores a credit-pack checkout whose packCents is non-canonical (e.g. "2500usd")', () => {
     expect(classifyStripeEvent({
       type: 'checkout.session.completed',
-      data: { object: { mode: 'payment', metadata: { kind: 'credit_pack', packCents: '2500usd' } } },
+      data: { object: { mode: 'payment', payment_status: 'paid', amount_total: 2500, metadata: { kind: 'credit_pack', packCents: '2500usd' } } },
     })).toEqual({ kind: 'ignore' });
   });
 
   it('ignores a credit-pack checkout with zero or missing packCents', () => {
     expect(classifyStripeEvent({
       type: 'checkout.session.completed',
-      data: { object: { mode: 'payment', metadata: { kind: 'credit_pack', packCents: '0' } } },
+      data: { object: { mode: 'payment', payment_status: 'paid', amount_total: 0, metadata: { kind: 'credit_pack', packCents: '0' } } },
     })).toEqual({ kind: 'ignore' });
     expect(classifyStripeEvent({
       type: 'checkout.session.completed',
-      data: { object: { mode: 'payment', metadata: { kind: 'credit_pack' } } },
+      data: { object: { mode: 'payment', payment_status: 'paid', amount_total: 2500, metadata: { kind: 'credit_pack' } } },
     })).toEqual({ kind: 'ignore' });
   });
 

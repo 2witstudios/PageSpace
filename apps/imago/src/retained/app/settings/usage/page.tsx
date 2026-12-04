@@ -78,7 +78,7 @@ export default function UsagePage() {
         <Alert className="border-green-200 bg-green-50 dark:border-green-800 dark:bg-green-950/20">
           <CheckCircle className="h-4 w-4 text-green-600" />
           <AlertDescription className="text-green-800 dark:text-green-200">
-            Credits added! Your top-up balance has been updated.
+            Checkout complete. Credits appear in your top-up balance once payment clears.
           </AlertDescription>
         </Alert>
       )}

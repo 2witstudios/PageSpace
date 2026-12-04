@@ -82,9 +82,8 @@ export async function sendTopupReceiptEmail(params: {
   packLabel: string;
   email: string;
   userName: string;
-  eventId: string;
 }): Promise<void> {
-  const { session, packLabel, email, userName, eventId } = params;
+  const { session, packLabel, email, userName } = params;
   try {
     const currency = session.currency ?? 'usd';
     const amountCents = session.amount_total ?? 0;
@@ -103,11 +102,8 @@ export async function sendTopupReceiptEmail(params: {
           typeof paymentIntent.latest_charge === 'string' ? undefined : paymentIntent.latest_charge;
         last4 = charge?.payment_method_details?.card?.last4 ?? undefined;
         invoiceUrl = charge?.receipt_url ?? undefined;
-      } catch (error) {
-        loggers.api.warn('Could not fetch payment method details for top-up receipt', {
-          eventId,
-          error: error instanceof Error ? error.message : String(error),
-        });
+      } catch {
+        loggers.api.warn('Could not resolve credit top-up payment method for receipt');
       }
     }
 
@@ -125,13 +121,9 @@ export async function sendTopupReceiptEmail(params: {
         invoiceUrl,
         billingSettingsUrl: `${resolveAppUrl()}/settings/billing`,
       }),
-      idempotencyKey: `receipt:${eventId}`,
+      idempotencyKey: `receipt:${session.id}`,
     });
-  } catch (error) {
-    loggers.api.error(
-      'Failed to send credit top-up payment receipt',
-      error instanceof Error ? error : undefined,
-      { eventId },
-    );
+  } catch {
+    loggers.api.error('Failed to send credit top-up payment receipt');
   }
 }

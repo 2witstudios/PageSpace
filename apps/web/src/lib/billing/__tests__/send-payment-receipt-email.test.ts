@@ -135,10 +135,10 @@ describe('sendTopupReceiptEmail', () => {
       packLabel: '$25 credits',
       email: 'ann@example.com',
       userName: 'Ann',
-      eventId: 'evt_2',
     });
 
     expect(sendEmail).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(sendEmail).mock.calls[0][0].idempotencyKey).toBe(`receipt:${buildSession().id}`);
     const props = (vi.mocked(sendEmail).mock.calls[0][0].react as { props: Record<string, unknown> }).props;
     expect(props.description).toBe('$25 credits');
     expect(props.totalFormatted).toBe('$25.00');
@@ -157,7 +157,6 @@ describe('sendTopupReceiptEmail', () => {
       packLabel: '$25 credits',
       email: 'ann@example.com',
       userName: 'Ann',
-      eventId: 'evt_2',
     });
 
     expect(retrievePaymentIntent).toHaveBeenCalledWith('pi_123', { expand: ['latest_charge'] });
@@ -175,7 +174,6 @@ describe('sendTopupReceiptEmail', () => {
         packLabel: '$25 credits',
         email: 'ann@example.com',
         userName: 'Ann',
-        eventId: 'evt_2',
       }),
     ).resolves.toBeUndefined();
     const props = (vi.mocked(sendEmail).mock.calls[0][0].react as { props: Record<string, unknown> }).props;
@@ -189,7 +187,6 @@ describe('sendTopupReceiptEmail', () => {
       packLabel: '$25 credits',
       email: 'ann@example.com',
       userName: 'Ann',
-      eventId: 'evt_2',
     });
 
     expect(retrievePaymentIntent).not.toHaveBeenCalled();
@@ -204,7 +201,6 @@ describe('sendTopupReceiptEmail', () => {
         packLabel: '$25 credits',
         email: 'ann@example.com',
         userName: 'Ann',
-        eventId: 'evt_2',
       }),
     ).resolves.toBeUndefined();
   });

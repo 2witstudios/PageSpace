@@ -301,6 +301,8 @@ const mockCheckoutSession = (overrides: Partial<{
     tax_ids: null,
   },
   metadata: overrides.metadata ?? {},
+  payment_status: 'paid',
+  amount_total: Number(overrides.metadata?.packCents ?? 0),
   object: 'checkout.session',
 } as Stripe.Checkout.Session);
 
@@ -1345,7 +1347,6 @@ describe('POST /api/stripe/webhook', () => {
         packLabel: '250 credits',
         email: 'buyer@example.com',
         userName: 'Test User',
-        eventId: event.id,
       });
     });
 
@@ -1431,10 +1432,7 @@ describe('POST /api/stripe/webhook', () => {
       // receipt (duplicate-ack) even though funding already succeeded.
       expect(response.status).toBe(200);
       expect(mockSendTopupReceiptEmail).not.toHaveBeenCalled();
-      expect(loggers.api.warn).toHaveBeenCalledWith(
-        'Could not look up buyer for top-up receipt',
-        expect.objectContaining({ eventId: event.id }),
-      );
+      expect(loggers.api.warn).toHaveBeenCalledWith('Could not look up buyer for top-up receipt');
     });
   });
 

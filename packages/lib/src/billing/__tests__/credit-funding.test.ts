@@ -176,7 +176,7 @@ const topupEvent = {
   id: 'evt_chk',
   type: 'checkout.session.completed',
   data: {
-    object: { id: 'cs_123', customer: 'cus_1', mode: 'payment', metadata: { kind: 'credit_pack', packCents: '2500' } },
+    object: { id: 'cs_123', customer: 'cus_1', mode: 'payment', payment_status: 'paid', amount_total: 2500, metadata: { kind: 'credit_pack', packCents: '2500' } },
   },
 };
 
@@ -188,7 +188,7 @@ const unlinkedTopupEvent = {
   id: 'evt_chk_meta',
   type: 'checkout.session.completed',
   data: {
-    object: { id: 'cs_meta', mode: 'payment', metadata: { kind: 'credit_pack', packCents: '2500', userId: 'u1' } },
+    object: { id: 'cs_meta', mode: 'payment', payment_status: 'paid', amount_total: 2500, metadata: { kind: 'credit_pack', packCents: '2500', userId: 'u1' } },
   },
 };
 
