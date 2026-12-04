@@ -342,7 +342,13 @@ export const ChatInput = forwardRef<ChatInputRef, ChatInputProps>(
         className={cn(
           'flex flex-col relative min-w-0',
           compact &&
-            'rounded-2xl border border-border/60 bg-background shadow-sm transition-shadow focus-within:border-ring/50 focus-within:shadow-md'
+            'rounded-2xl border border-border/60 bg-background shadow-sm transition-shadow focus-within:border-ring/50 focus-within:shadow-md',
+          // Main variant: the host draws the card (InputCard, or a bare footer
+          // band), so the focus indicator lives here — an inset outline around
+          // the whole composer square, buttons included. The inset keeps it
+          // inside the host card's overflow-hidden and on its radius.
+          !compact &&
+            'rounded-2xl focus-within:outline-2 -outline-offset-2 focus-within:outline-ring/50'
         )}
         onDragOver={handleDragOver}
         onDrop={handleDrop}

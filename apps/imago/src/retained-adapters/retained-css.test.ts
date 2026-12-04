@@ -140,4 +140,23 @@ describe('what the retained stylesheet is built from', () => {
       expected: ['0 0 #0000', true],
     });
   });
+
+  test('the non-compact composer focus outline ships in the utilities layer', () => {
+    const found = new Set<string>();
+    sheet.walkAtRules('layer', (layer) => {
+      if (layer.params !== 'utilities') return;
+      layer.walkRules(/outline/, (rule) => {
+        if (/focus-within\\:outline-2/.test(rule.selector)) found.add('outline-2');
+        if (/-outline-offset-2/.test(rule.selector)) found.add('offset');
+        if (/focus-within\\:outline-ring/.test(rule.selector)) found.add('ring');
+      });
+    });
+
+    assert({
+      given: 'the compiled retained utilities stylesheet',
+      should: 'emit the focus-within outline trio the non-compact composer focus indicator is built from',
+      actual: [...found].sort(),
+      expected: ['offset', 'outline-2', 'ring'],
+    });
+  });
 });

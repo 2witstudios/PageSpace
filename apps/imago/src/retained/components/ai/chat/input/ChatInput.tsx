@@ -355,7 +355,13 @@ export const ChatInput = forwardRef<ChatInputRef, ChatInputProps>(
           // Imago on a phone: the card floats over the thread, raised off the warm ground by
           // shadow alone, rounder than the ladder.
           compact &&
-            'phone:rounded-[26px] phone:border-transparent phone:bg-card phone:shadow-[var(--phone-float)] phone:focus-within:border-ring/30 phone:focus-within:shadow-[var(--phone-float)]'
+            'phone:rounded-[26px] phone:border-transparent phone:bg-card phone:shadow-[var(--phone-float)] phone:focus-within:border-ring/30 phone:focus-within:shadow-[var(--phone-float)]',
+          // Main variant: the host draws the card (InputCard, or a bare footer
+          // band), so the focus indicator lives here — an inset outline around
+          // the whole composer square, buttons included. The inset keeps it
+          // inside the host card's overflow-hidden and on its radius.
+          !compact &&
+            'rounded-2xl focus-within:outline-2 -outline-offset-2 focus-within:outline-ring/50'
         )}
         onDragOver={handleDragOver}
         onDrop={handleDrop}

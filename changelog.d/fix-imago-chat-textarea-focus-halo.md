@@ -1,1 +1,2 @@
 - Fixed blue corner artifacts that appeared inside focused AI chat and channel inputs in Imago.
+- Non-compact chat composers show a focus outline around the whole composer (buttons included) while the input has keyboard focus.
