@@ -60,6 +60,30 @@ describe('ProviderModelSelector', () => {
     expect(model.textContent).toBe('Claude Haiku 4.5');
   });
 
+  it('keeps the compact trigger in the composer and opens separate controls', async () => {
+    vi.mocked(fetchWithAuth).mockResolvedValue(Response.json({
+      currentProvider: 'openai',
+      currentModel: 'openai/gpt-6-luna',
+      chatModels: [
+        { provider: 'openai', id: 'openai/gpt-6-luna', displayName: 'GPT-6 Luna', requiresPaidPlan: false },
+        { provider: 'anthropic', id: 'anthropic/claude-haiku-5.5', displayName: 'Claude Haiku 5.5', requiresPaidPlan: false },
+      ],
+    }));
+    vi.mocked(patch).mockResolvedValueOnce({ provider: 'anthropic', model: 'anthropic/claude-haiku-5.5' });
+    const user = userEvent.setup();
+    render(<SWRConfig value={{ provider: () => new Map() }}><ProviderModelSelector compact /></SWRConfig>);
+
+    const trigger = await screen.findByRole('button', { name: 'Chat model: GPT-6 Luna' });
+    expect(screen.queryByRole('combobox', { name: 'AI Provider' })).toBeNull();
+    await user.click(trigger);
+    await user.click(screen.getByRole('combobox', { name: 'AI Provider' }));
+    await user.click(await screen.findByRole('option', { name: 'Anthropic' }));
+    expect(patch).toHaveBeenCalledWith('/api/ai/settings', {
+      provider: 'anthropic', model: 'anthropic/claude-haiku-5.5',
+    });
+    expect(screen.getByRole('combobox', { name: 'Model' }).textContent).toBe('Claude Haiku 5.5');
+  });
+
   it('shows the saved local model and uses a discovered fallback for a configured endpoint', async () => {
     vi.mocked(fetchWithAuth).mockResolvedValue(Response.json({
       currentProvider: 'ollama',

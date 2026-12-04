@@ -1,7 +1,7 @@
 'use client';
 
 import { useId, useState, type ReactNode } from 'react';
-import { Check, ChevronDown } from 'lucide-react';
+import { Check, ChevronDown, SlidersHorizontal } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -17,6 +17,7 @@ export interface ProviderModelControlsProps {
   className?: string;
   disabled?: boolean;
   fields?: boolean;
+  compact?: boolean;
   allowPaidModels?: boolean;
   onSelect: (provider: string, model: string) => void | Promise<void>;
 }
@@ -30,7 +31,7 @@ function providerName(provider: string) {
 }
 
 export function ProviderModelControls({
-  provider, model, driveId, className, disabled, fields, allowPaidModels, onSelect,
+  provider, model, driveId, className, disabled, fields, compact, allowPaidModels, onSelect,
 }: ProviderModelControlsProps) {
   const { data, isLoading, error, mutate } = useModelSettings(driveId);
   const selectedProvider = modelChoiceProvider(provider || data?.currentProvider || '');
@@ -97,15 +98,34 @@ export function ProviderModelControls({
     </span>
   );
 
-  return fields ? (
-    <div className={className}>
+  const selectFields = (
+    <div>
       <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,13rem),1fr))] gap-4">
         <ModelSelect {...providerMenu} />
         <ModelSelect {...modelMenu} />
       </div>
       {feedback}
     </div>
-  ) : (
+  );
+  if (fields) return <div className={className}>{selectFields}</div>;
+
+  if (compact) {
+    const label = currentModelName ? `Chat model: ${currentModelName}` : 'Chat model';
+    return (
+      <Popover>
+        <PopoverTrigger asChild>
+          <Button type="button" variant="ghost" size="icon" disabled={disabled} aria-label={label} title={label} className={className}>
+            <SlidersHorizontal aria-hidden="true" className="size-4" />
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent aria-label="AI Provider and Model" align="end" className="max-w-[calc(100vw-2rem)]">
+          {selectFields}
+        </PopoverContent>
+      </Popover>
+    );
+  }
+
+  return (
     <div className={cn('flex min-w-0 items-center gap-0.5', className)}>
       <ModelPopover {...providerMenu} disabled={disabled} feedback={feedback} />
       <span aria-hidden="true" className="shrink-0 text-xs text-muted-foreground/30">/</span>
