@@ -33,9 +33,11 @@ describe('ProviderModelSelector', () => {
       <ProviderModelSelector driveId="drive-org" onChange={onChange} />
     </SWRConfig>);
 
-    const provider = screen.getByRole('button', { name: 'AI Provider' });
-    const model = screen.getByRole('button', { name: 'Model' });
+    const provider = screen.getByRole('button', { name: /^AI Provider(?::|$)/ });
+    const model = screen.getByRole('button', { name: /^Model(?::|$)/ });
     expect(await screen.findByText('GPT-6 Luna')).toBeDefined();
+    expect(provider).toHaveAccessibleName('AI Provider: OpenAI');
+    expect(model).toHaveAccessibleName('Model: GPT-6 Luna');
     expect(fetchWithAuth).toHaveBeenCalledWith('/api/ai/settings?view=models&driveId=drive-org');
     await user.click(provider);
     expect(screen.queryByRole('button', { name: /Ollama|Google|OpenRouter/ })).toBeNull();
@@ -44,8 +46,8 @@ describe('ProviderModelSelector', () => {
       provider: 'anthropic', model: 'anthropic/claude-haiku-5.5',
     });
     expect(onChange).toHaveBeenNthCalledWith(1, 'anthropic', 'anthropic/claude-haiku-5.5');
-    expect(provider.textContent).toBe('Anthropic');
-    expect(model.textContent).toBe('Claude Haiku 5.5');
+    expect(provider).toHaveAccessibleName('AI Provider: Anthropic');
+    expect(model).toHaveAccessibleName('Model: Claude Haiku 5.5');
 
     await user.click(model);
     expect(screen.queryByText('GPT-6 Luna')).toBeNull();
@@ -58,7 +60,7 @@ describe('ProviderModelSelector', () => {
       provider: 'anthropic', model: 'anthropic/claude-haiku-4.5',
     });
     expect(onChange).toHaveBeenNthCalledWith(2, 'anthropic', 'anthropic/claude-haiku-4.5');
-    expect(model.textContent).toBe('Claude Haiku 4.5');
+    expect(model).toHaveAccessibleName('Model: Claude Haiku 4.5');
   });
 
   it('keeps the compact trigger in the composer and opens separate controls', async () => {
@@ -100,11 +102,11 @@ describe('ProviderModelSelector', () => {
     render(<SWRConfig value={{ provider: () => new Map() }}><ProviderModelSelector /></SWRConfig>);
 
     expect(await screen.findByText('Llama 3.2')).toBeDefined();
-    await user.click(screen.getByRole('button', { name: 'AI Provider' }));
+    await user.click(screen.getByRole('button', { name: /^AI Provider(?::|$)/ }));
     expect(screen.getByRole('button', { name: /^LM Studio/ })).toBeDefined();
     await user.click(screen.getByRole('button', { name: 'Azure OpenAI' }));
     expect(patch).toHaveBeenCalledWith('/api/ai/settings', { provider: 'azure_openai', model: 'azure-deployment' });
-    expect(screen.getByRole('button', { name: 'Model' }).textContent).toBe('Configured model');
+    expect(screen.getByRole('button', { name: /^Model(?::|$)/ }).textContent).toBe('Configured model');
   });
 
   it('retains a saved pair outside the drive catalog until the user picks an allowed provider', async () => {
@@ -120,8 +122,8 @@ describe('ProviderModelSelector', () => {
     render(<SWRConfig value={{ provider: () => new Map() }}><ProviderModelSelector driveId="drive-org" /></SWRConfig>);
 
     expect(await screen.findByText('temporarily-offline')).toBeDefined();
-    expect(screen.getByRole('button', { name: 'Model' }).hasAttribute('disabled')).toBe(true);
-    await user.click(screen.getByRole('button', { name: 'AI Provider' }));
+    expect(screen.getByRole('button', { name: /^Model(?::|$)/ }).hasAttribute('disabled')).toBe(true);
+    await user.click(screen.getByRole('button', { name: /^AI Provider(?::|$)/ }));
     expect(screen.getByRole('button', { name: 'OpenAI' })).toBeDefined();
     expect(screen.queryByRole('button', { name: 'Anthropic' })).toBeNull();
     expect(patch).not.toHaveBeenCalled();

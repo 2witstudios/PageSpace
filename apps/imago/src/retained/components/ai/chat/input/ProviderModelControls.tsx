@@ -177,7 +177,7 @@ function ModelPopover({ label, value, display, options, disabled, onChange, feed
           variant="ghost"
           size="sm"
           disabled={disabled}
-          aria-label={label}
+          aria-label={display ? `${label}: ${display}` : label}
           title={display || label}
           className="h-8 min-w-0 gap-1 px-1.5 text-muted-foreground hover:bg-transparent hover:text-foreground dark:hover:bg-transparent"
         >
