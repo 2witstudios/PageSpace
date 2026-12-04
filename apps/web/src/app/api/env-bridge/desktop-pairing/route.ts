@@ -123,7 +123,7 @@ export async function POST(request: Request) {
       const parsedCode = pairingCodePayload.safeParse(row?.payload);
       return parsedCode.success && row ? { ...parsedCode.data, expiresAt: row.expiresAt } : null;
     })() : null;
-    if ('userCode' in body && (!code || code.ownerId !== auth.userId || code.origin !== origin)) {
+    if ('userCode' in body && (!code || !isLocalMachineOwner(auth.userId, code) || code.origin !== origin)) {
       return fail('This pairing code is unavailable. Check the code and use the same PageSpace account and deployment.', 410);
     }
     if (body.action === 'poll' && code) return Response.json({ status: code.status }, { headers });
