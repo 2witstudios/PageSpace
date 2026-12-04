@@ -141,7 +141,7 @@ for (const { surface, accountPath } of [
     const created = page.waitForResponse(response =>
       response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/stripe/create-subscription'
     ).catch(() => null);
-    await page.getByRole('button', { name: 'Upgrade to Pro', exact: true }).click();
+    await page.getByRole('button', { name: /^Upgrade to Pro(?: Plan)?$/ }).click();
     const customer = await customerCreated;
     expect(customer.status(), 'Stripe customer setup succeeded').toBe(200);
     const customerData = await customer.json();
@@ -165,10 +165,24 @@ for (const { surface, accountPath } of [
     expect(await subscriptionStatus(page)).toMatchObject({ subscriptionTier: 'free' });
 
     const returnUrl = new URL(`${planPath}?success=true`, page.url()).href;
+    const challengeUrl = 'https://hooks.stripe.com/e2e/authorize';
+    let providerReturnUrl = '';
+    if (surface === 'Imago') {
+      await page.route(challengeUrl, route => route.fulfill({
+        contentType: 'text/html',
+        body: '<h1>Test payment verification</h1>',
+      }));
+    }
     await page.route('https://api.stripe.com/v1/payment_intents/confirm', async route => {
       const confirmation = route.request().postDataJSON();
       expect(confirmation.clientSecret === clientSecret, 'confirms the checkout client secret').toBe(true);
-      expect(confirmation.returnUrl).toBe(returnUrl);
+      providerReturnUrl = confirmation.returnUrl;
+      const stripeReturn = new URL(providerReturnUrl);
+      expect(stripeReturn.origin).toBe(new URL(returnUrl).origin);
+      expect(stripeReturn.pathname).toBe('/api/stripe/return');
+      expect(Object.fromEntries(stripeReturn.searchParams)).toEqual({
+        surface: surface.toLowerCase(), flow: 'plan', result: 'success',
+      });
       const activated = await fakeStripe(request, stripePort, `/__e2e__/subscriptions/${subscriptionId}/activate`, 'POST');
       expect(activated.status(), 'Payment activates the Stripe subscription').toBe(200);
       await deliver(request, eventIds, `evt_activated_${subscriptionId}`, 'customer.subscription.updated', await activated.json());
@@ -197,11 +211,15 @@ for (const { surface, accountPath } of [
       await deliver(request, eventIds, eventId, 'invoice.paid', invoice);
       await route.fulfill({
         headers: { 'access-control-allow-origin': '*' },
-        json: { paymentIntent: { status: 'succeeded' } },
+        json: surface === 'Imago' ? { challengeUrl } : { paymentIntent: { status: 'succeeded' } },
       });
     });
 
     await page.getByRole('button', { name: 'Subscribe to Pro', exact: true }).click();
+    if (surface === 'Imago') {
+      await expect(page.getByRole('heading', { name: 'Test payment verification' })).toBeVisible();
+      await page.evaluate((url: string) => { window.location.assign(url); }, providerReturnUrl);
+    }
     await expect(page).toHaveURL(returnUrl, { timeout: 25_000 });
     await expect(page.getByText('Your subscription has been updated successfully!')).toBeVisible();
     expect(await subscriptionStatus(page)).toMatchObject({ subscriptionTier: 'pro', billingProvider: 'stripe' });
@@ -226,8 +244,12 @@ for (const { surface, accountPath } of [
     });
 
     await page.goto(`${accountPath}/billing`);
+    const reactivated = page.waitForResponse(response =>
+      response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/stripe/reactivate-subscription'
+    );
     await page.getByRole('button', { name: 'Keep Current Plan' }).click();
-    await expect(page.getByRole('button', { name: 'Keep Current Plan' })).toBeHidden();
+    expect((await reactivated).status(), 'Stripe renewal was reactivated').toBe(200);
+    await expect(page.getByRole('button', { name: /Keep Current Plan|Reactivating/ })).toBeHidden();
     expect(await subscriptionStatus(page)).toMatchObject({
       subscriptionTier: 'pro', subscription: { cancelAtPeriodEnd: false },
     });
@@ -260,8 +282,9 @@ for (const { surface, accountPath } of [
     }
     const checkout = await checkoutCreated;
     expect(checkout.status(), 'Extra-credit checkout created').toBe(200);
-    const { sessionId } = await checkout.json();
     await expect(page.getByRole('heading', { name: 'Test Stripe Checkout' })).toBeVisible();
+    // Chromium drops the fetch response body when Checkout replaces the application document.
+    const sessionId = new URL(page.url()).pathname.split('/').pop();
     const stripeResponse = await fakeStripe(request, stripePort, `/v1/checkout/sessions/${sessionId}`);
     expect(stripeResponse.status(), 'Stripe received the checkout session').toBe(200);
     const session = await stripeResponse.json();
@@ -269,21 +292,31 @@ for (const { surface, accountPath } of [
     expect(session.currency).toBe('usd');
     expect(session.metadata.packId).toBe(custom ? 'custom' : pack.id);
     expect(session.metadata.userId === buyer.id, 'checkout belongs to the buyer').toBe(true);
-    expect(session.cancel_url).toBe(new URL(`${usagePath}?credits=canceled`, baseURL).href);
-    expect(session.success_url).toBe(new URL(`${usagePath}?credits=success`, baseURL).href);
+    for (const [address, result] of [[session.cancel_url, 'canceled'], [session.success_url, 'success']]) {
+      const stripeReturn = new URL(address);
+      expect(stripeReturn.origin).toBe(new URL(usagePath, baseURL).origin);
+      expect(stripeReturn.pathname).toBe('/api/stripe/return');
+      expect(Object.fromEntries(stripeReturn.searchParams)).toEqual({
+        surface: surface.toLowerCase(), flow: 'credits', result,
+      });
+    }
 
     await deliver(request, eventIds, `evt_unpaid_${sessionId}`, 'checkout.session.completed', session);
     expect(await topupBalance()).toBe(before);
     const paid = { ...session, payment_status: 'paid' };
-    await deliver(request, eventIds, `evt_paid_${sessionId}`, 'checkout.session.async_payment_succeeded', paid);
+    await deliver(request, eventIds, `evt_paid_${sessionId}`,
+      custom ? 'checkout.session.async_payment_succeeded' : 'checkout.session.completed', paid);
     await deliver(request, eventIds, `evt_redelivered_${sessionId}`, 'checkout.session.completed', paid);
     expect(await topupBalance()).toBe(before + paidCents);
     const purchases = await db.select({ amount: creditLedger.amountCents }).from(creditLedger)
       .where(eq(creditLedger.stripeRef, sessionId));
     expect(purchases).toEqual([{ amount: paidCents }]);
 
-    await page.goto(session.success_url);
+    // The hosted page initiates the navigation, just as Stripe does after payment.
+    await page.evaluate((returnUrl: string) => { window.location.assign(returnUrl); }, session.success_url);
+    await expect(page).toHaveURL(new URL(`${usagePath}?credits=success`, baseURL).href);
     await expect(page.getByText(/Checkout complete\. Credits appear/)).toBeVisible();
-    expect(await subscriptionStatus(page)).toMatchObject({ subscriptionTier: 'free' });
+    const visibleBalance = JSON.parse((await browserGet(page, '/api/credits')).body);
+    expect(visibleBalance).toMatchObject({ subscriptionTier: 'free', topup: { remaining: before + paidCents } });
   });
 }

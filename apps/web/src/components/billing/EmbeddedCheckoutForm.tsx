@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { stripeReturnPath } from '@pagespace/lib/billing/stripe-return';
 import { useStripe, useElements, PaymentElement } from '@stripe/react-stripe-js';
 import { MarketingLink } from '@/components/ui/MarketingLink';
 import { Button } from '@/components/ui/button';
@@ -122,7 +123,7 @@ export function EmbeddedCheckoutForm({
       const result = await stripe.confirmPayment({
         elements,
         confirmParams: {
-          return_url: `${window.location.origin}/settings/plan?success=true`,
+          return_url: new URL(stripeReturnPath('classic', 'plan', 'success'), window.location.origin).href,
         },
         redirect: 'if_required',
       });

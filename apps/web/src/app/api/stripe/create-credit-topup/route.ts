@@ -17,6 +17,7 @@ import {
   CREDIT_TOPUP_MIN_CREDITS,
   CREDIT_TOPUP_MAX_CREDITS,
 } from '@pagespace/lib/billing/money-model';
+import { stripeReturnPath } from '@pagespace/lib/billing/stripe-return';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 
@@ -94,7 +95,7 @@ export async function POST(request: NextRequest) {
     const customerId = await getOrCreateStripeCustomer(user);
 
     const baseUrl = getBaseUrl(request);
-    const returnPath = obj.returnSurface === 'imago' ? '/imago/account/usage' : '/settings/usage';
+    const surface = obj.returnSurface === 'imago' ? 'imago' : 'classic';
 
     const session = await stripe.checkout.sessions.create({
       mode: 'payment',
@@ -130,8 +131,8 @@ export async function POST(request: NextRequest) {
       payment_intent_data: {
         metadata: { kind: 'credit_pack', packId: purchase.id, userId: user.id },
       },
-      success_url: `${baseUrl}${returnPath}?credits=success`,
-      cancel_url: `${baseUrl}${returnPath}?credits=canceled`,
+      success_url: `${baseUrl}${stripeReturnPath(surface, 'credits', 'success')}`,
+      cancel_url: `${baseUrl}${stripeReturnPath(surface, 'credits', 'canceled')}`,
     });
 
     if (!session.url) {

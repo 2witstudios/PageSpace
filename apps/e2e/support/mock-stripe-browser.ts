@@ -33,7 +33,9 @@ export const stripeBrowserScript = `
         method: 'POST',
         body: JSON.stringify({ clientSecret: elements.clientSecret, returnUrl: confirmParams.return_url }),
       });
-      return response.json();
+      const outcome = await response.json();
+      if (outcome.challengeUrl) window.location.assign(outcome.challengeUrl);
+      return outcome;
     },
   });
 `;

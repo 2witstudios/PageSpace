@@ -61,18 +61,13 @@ export async function sendSubscriptionReceiptEmail(params: {
       }),
       idempotencyKey: `receipt:${eventId}`,
     });
-  } catch (error) {
-    loggers.api.error(
-      'Failed to send subscription payment receipt',
-      error instanceof Error ? error : undefined,
-      { eventId },
-    );
+  } catch {
+    loggers.api.error('Failed to send subscription payment receipt');
   }
 }
 
 /**
- * Credit top-up receipt — sent from the webhook's `checkout.session.completed`
- * (credit_pack) branch. Unlike the subscription path, a top-up's session has no
+ * Credit top-up receipt sent after the Checkout session is paid. Unlike the subscription path, a top-up's session has no
  * hosted invoice, so last4/receipt link are fetched via ONE extra, version-stable
  * PaymentIntent→Charge lookup; failure there is swallowed and those fields are
  * simply omitted. Best-effort: never throws (see sendSubscriptionReceiptEmail).
