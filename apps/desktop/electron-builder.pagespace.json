@@ -37,6 +37,10 @@
     "notarize": true
   },
   "win": {
+    "signExts": ["native-support.exe"],
+    "extraResources": [
+      { "from": "build/local-bridge/native-support.exe", "to": "local-bridge/native-support.exe" }
+    ],
     "icon": "assets/icon.ico"
   },
   "linux": {

@@ -21,7 +21,7 @@
     "typecheck": "tsc --noEmit",
     "package": "bun run build && electron-builder --config electron-builder.pagespace.json",
     "package:mac": "bun run build && electron-builder --config electron-builder.pagespace.json --mac --publish never",
-    "package:win": "bun run build && electron-builder --config electron-builder.pagespace.json --win --publish never",
+    "package:win": "node scripts/prepare-local-bridge.mjs --win && electron-vite build && electron-builder --config electron-builder.pagespace.json --win --publish never",
     "package:linux": "bun run build && electron-builder --config electron-builder.pagespace.json --linux --publish never",
     "package:coder": "bun run build:coder && CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --config electron-builder.coder.json --publish never",
     "package:coder:mac": "bun run build:coder && CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --config electron-builder.coder.json --mac --publish never",

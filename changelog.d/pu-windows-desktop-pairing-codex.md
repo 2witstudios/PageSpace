@@ -1,0 +1,1 @@
+- Connect a Windows computer to PageSpace Desktop with a browser-approved pairing code, choose a project folder and its permissions, and manage the connection from the system tray.

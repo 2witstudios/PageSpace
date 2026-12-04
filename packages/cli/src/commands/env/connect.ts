@@ -54,7 +54,7 @@ import { createFsRunner, type FsRunner } from '../../env-bridge/fs-runner.js';
 import { createDaemonNonceStore } from '../../env-bridge/nonce-store.js';
 import { createPathProbe, createStatMode } from '../../env-bridge/path-probe.js';
 import { platformPaths } from '../../env-bridge/platform-paths.js';
-import { defaultPolicyPath, describePolicyRefusal, loadMachinePolicy, openPolicyFile, type FileIdentity, type OpenedPolicyFile, describePolicyWarnings } from '../../env-bridge/policy.js';
+import { decodeMachinePolicy, defaultPolicyPath, describePolicyRefusal, loadMachinePolicy, openPolicyFile, type FileIdentity, type OpenedPolicyFile, describePolicyWarnings } from '../../env-bridge/policy.js';
 import { signHello } from '../../env-bridge/result-signer.js';
 import { BridgeTokenError, mintBridgeToken } from '../../env-bridge/token.js';
 import { assertSecureHost, bridgeSocketUrl } from '../../env-bridge/secure-host.js';
@@ -146,6 +146,7 @@ export interface EnvConnectHandlerDeps {
   readonly exit: (code: number) => void;
   /** Test hook: observe the live connection and runner. */
   readonly desktop?: {
+    policyContent: string;
     operationLimit: ServerPolicy;
     isApprovedRootAvailable: () => boolean;
     onStatus: (status: 'connected' | 'reconnecting' | 'revoked') => void;
@@ -224,7 +225,10 @@ export function createEnvConnectHandler(deps: EnvConnectHandlerDeps) {
       ...(deps.realpathNative !== undefined && { realpath: deps.realpathNative }),
       ...(deps.fileIdentityOf !== undefined && { identityOf: deps.fileIdentityOf }),
     };
-    const loaded = loadMachinePolicy({ path: policyPath, ...trust, open: deps.openPolicy });
+    const loaded = deps.desktop
+      ? decodeMachinePolicy(policyPath, deps.desktop.policyContent, deps.platform)
+      : loadMachinePolicy({ path: policyPath, ...trust, open: deps.openPolicy });
+    if (deps.desktop && !loaded.policy) return EXIT_RUNTIME_ERROR;
     if (loaded.policy === null) {
       ctx.stderr.write(`${describePolicyRefusal(loaded.reason ?? 'missing', policyPath)}\n`);
     } else {
@@ -286,7 +290,7 @@ export function createEnvConnectHandler(deps: EnvConnectHandlerDeps) {
     // one-descriptor adapter and trust rules as the policy. Re-read at every
     // decision; written only after an owner's byte-compared approval.
     const approvalsPath = defaultApprovalsPath(ctx.env, deps.homedir);
-    const approvals = createApprovalsStore({ path: approvalsPath, ...trust, open: deps.desktop ? openPolicyFile : deps.openPolicy, write: deps.writeApprovals, now: deps.now, log });
+    const approvals = createApprovalsStore({ path: approvalsPath, ...trust, open: deps.openPolicy, write: deps.writeApprovals, now: deps.now, log });
     const approvalsLoaded = approvals.reload();
     ctx.stderr.write(
       approvalsLoaded.reason === null || approvalsLoaded.reason === 'missing'
@@ -591,7 +595,7 @@ const nodeEnvConnectDeps: EnvConnectHandlerDeps = {
 
 export const envConnectHandler: CommandHandler = createEnvConnectHandler(nodeEnvConnectDeps);
 
-export function createDesktopEnvConnectHandler(overrides: Pick<EnvConnectHandlerDeps, 'createCredentialStore' | 'createFsRunner' | 'onSignal' | 'openPolicy' | 'desktop' | 'exit'>) {
+export function createDesktopEnvConnectHandler(overrides: Pick<EnvConnectHandlerDeps, 'createCredentialStore' | 'createFsRunner' | 'onSignal' | 'desktop' | 'exit'>) {
   return createEnvConnectHandler({
     ...nodeEnvConnectDeps,
     ...overrides,

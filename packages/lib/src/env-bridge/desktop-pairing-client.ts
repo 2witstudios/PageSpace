@@ -10,8 +10,8 @@ export const LOCAL_ENV_CLI_SETUP = 'https://github.com/2witstudios/PageSpace/blo
 
 export function desktopPairingUnavailable(client: DesktopPairingClient | undefined): string | null {
   if (!client) return null;
-  if (client.platform !== 'darwin' || (client.appVariant && client.appVariant !== 'pagespace')) {
-    return 'Native computer pairing requires PageSpace Desktop on macOS 15.4 or later. Use the PageSpace CLI on this computer.';
+  if ((client.platform !== 'darwin' && client.platform !== 'win32') || (client.appVariant && client.appVariant !== 'pagespace')) {
+    return 'Native computer pairing requires PageSpace Desktop on Windows or macOS 15.4 or later. Use the PageSpace CLI on this computer.';
   }
   if (!client.localBridge) {
     return 'This version of PageSpace Desktop cannot pair. Install a release with computer pairing support when available, or use the PageSpace CLI.';

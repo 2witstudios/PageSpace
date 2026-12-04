@@ -1,6 +1,8 @@
 import { app, dialog, session, shell, type MessageBoxOptions, type MenuItemConstructorOptions } from 'electron';
 import { fork, type ChildProcess } from 'node:child_process';
 import { createPrivateKey, generateKeyPairSync, sign } from 'node:crypto';
+import { realpath as realpathCallback } from 'node:fs';
+import { promisify } from 'node:util';
 import { mkdir, readdir, readFile, realpath, stat, unlink, writeFile } from 'node:fs/promises';
 import { hostname, release } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -13,11 +15,13 @@ import { withPairingDeadline } from '@pagespace/lib/env-bridge/desktop-pairing-c
 import { APP_IDENTITY } from '../shared/current-app-identity';
 import { getAppOrigin } from './app-url';
 import { getOrLoadSession } from './auth-session';
-import { bridgeConsent, bridgeKeychain, localBridgeNativeExecutable, stopNativeBridgeTools } from './local-bridge-native';
+import { bridgeConsent, bridgeKeychain, localBridgeNativeExecutable, stopNativeBridgeTools, windowsBridgeRootId } from './local-bridge-native';
+import { windowsBridgeConsent, windowsBridgeKey } from './local-bridge-windows';
 import { logger } from './logger';
 import { SESSION_COOKIE_NAME } from './session-cookie';
 import { isQuitting, mainWindow, setIsQuitting } from './state';
 
+const windowsRealpath = promisify(realpathCallback.native);
 const ENROLLMENT_DIR = 'local-environments';
 const envIdSchema = z.string().regex(/^[a-z0-9]{24}$/);
 const savedPairing = desktopPairingDetails.extend({
@@ -29,6 +33,7 @@ const savedPairing = desktopPairingDetails.extend({
   root: z.string().min(1),
   rootDevice: z.string(),
   rootInode: z.string(),
+  windowsRootId: z.string().regex(/^[0-9a-f]{48}$/).optional(),
 });
 type SavedPairing = z.infer<typeof savedPairing>;
 type Status = 'Connected' | 'Reconnecting' | 'Disconnected';
@@ -42,6 +47,7 @@ const stopping = new Map<string, Promise<void>>();
 let generation = 0;
 let suspensions = 0;
 let pairingInProgress = false;
+let permissionDialog: AbortController | undefined;
 let issuingPairing = false;
 let pendingPairing: { driveId: string; origin: string; generation: number; deadline: number; userCode: string } | undefined;
 let updateMenu = () => {};
@@ -54,7 +60,14 @@ class PairingError extends Error {
 
 export function supportsLocalBridge() {
   const [major = 0, minor = 0] = release().split('.').map(Number);
-  return process.platform === 'darwin' && APP_IDENTITY.variant === 'pagespace' && (major > 24 || (major === 24 && minor >= 4));
+  return APP_IDENTITY.variant === 'pagespace' && (process.platform === 'win32' ||
+    (process.platform === 'darwin' && (major > 24 || (major === 24 && minor >= 4))));
+}
+
+function bridgeKey(action: 'read' | 'write' | 'delete', envId: string, data?: string) {
+  return process.platform === 'win32'
+    ? windowsBridgeKey(action, journalPath(envId), data)
+    : bridgeKeychain(action, envId, data);
 }
 
 function journalPath(envId: string) {
@@ -69,7 +82,9 @@ function message(options: MessageBoxOptions) {
 function showError(error: unknown) {
   if (isQuitting || suspensions > 0) return;
   const detail = error instanceof PairingError ? error.message
-    : 'Check your network and macOS Keychain. If you already allowed the connection, choose Reconnect from the PageSpace menu bar.';
+    : process.platform === 'win32'
+      ? 'Check your network and Windows encrypted storage. If you already allowed the connection, choose Reconnect from the PageSpace system tray icon.'
+      : 'Check your network and macOS Keychain. If you already allowed the connection, choose Reconnect from the PageSpace menu bar.';
   void message({ type: 'warning', message: 'Could not connect this computer', detail });
 }
 
@@ -103,6 +118,10 @@ async function callPairing(origin: string, body: Record<string, unknown>) {
   return data;
 }
 
+function localMachineName() {
+  return (hostname().split('.')[0].trim() || (process.platform === 'win32' ? 'This PC' : 'This Mac')).slice(0, 64);
+}
+
 export async function startLocalBridgePairing(driveId: string, surface: DesktopPairingSurface) {
   if (isQuitting || suspensions > 0 || pairingInProgress || issuingPairing) return false;
   const origin = getAppOrigin();
@@ -111,7 +130,7 @@ export async function startLocalBridgePairing(driveId: string, surface: DesktopP
     return existing.driveId === driveId ? openPairingBrowser(origin, surface, existing.userCode) : false;
   }
   const expectedGeneration = generation;
-  const machineName = (hostname().split('.')[0].trim() || 'This Mac').slice(0, 64);
+  const machineName = localMachineName();
   issuingPairing = true;
   let codes: ReturnType<typeof desktopPairingStart.parse>;
   try {
@@ -175,12 +194,12 @@ const enrollmentStatus = ({ origin, ownerId, driveId, envId }: SavedPairing) =>
 
 async function removeEnrollment(envId: string) {
   try {
-    await bridgeKeychain('delete', envId);
+    await bridgeKey('delete', envId);
     await unlink(journalPath(envId)).catch(() => undefined);
     journals.delete(envId);
     updateMenu();
   } catch {
-    // Keychain can be locked. The revoked server enrollment remains unusable.
+    // The operating system can refuse key deletion. The revoked server enrollment remains unusable.
   }
 }
 
@@ -225,7 +244,13 @@ async function stopBridge(envId: string) {
   const exit = new Promise<void>((resolve) => {
     const deadline = setTimeout(() => active.child.kill('SIGKILL'), 5_000);
     active.child.once('close', () => { clearTimeout(deadline); resolve(); });
-    active.child.kill('SIGTERM');
+    // Windows signals terminate the process outright. Disconnect gives the worker
+    // time to stop its terminals and in-flight commands before it exits.
+    if (process.platform === 'win32') {
+      if (active.child.connected) active.child.disconnect();
+    } else {
+      active.child.kill('SIGTERM');
+    }
   });
   stopping.set(envId, exit);
   updateMenu();
@@ -236,6 +261,7 @@ async function stopBridge(envId: string) {
 
 export async function withLocalBridgesStopped<T>(action: () => T | Promise<T>): Promise<T> {
   generation += 1;
+  permissionDialog?.abort();
   suspensions += 1;
   updateMenu();
   try {
@@ -265,13 +291,18 @@ async function resumeBridge(envId: string) {
   starting.add(envId);
   updateMenu();
   try {
-    const raw = await bridgeKeychain('read', envId);
+    const raw = await bridgeKey('read', envId);
     if (!raw) {
       await removeEnrollment(envId);
       throw new PairingError('The device key is missing. Start a new connection from PageSpace.', 404);
     }
     const pairing = savedPairing.parse(JSON.parse(raw));
     if (pairing.envId !== envId || generation !== expectedGeneration) return;
+    if (process.platform === 'win32' &&
+      (!pairing.windowsRootId || await windowsBridgeRootId(pairing.root) !== pairing.windowsRootId)) {
+      throw new PairingError('The approved folder moved or was replaced. Connect again to choose a folder.', 409);
+    }
+    if (generation !== expectedGeneration) return;
     await confirmEnrollment(pairing, expectedGeneration);
     if (generation !== expectedGeneration) return;
 
@@ -286,8 +317,14 @@ async function resumeBridge(envId: string) {
       env: {
         HOME: process.env.HOME, PATH: process.env.PATH, TMPDIR: process.env.TMPDIR,
         USER: process.env.USER, SHELL: process.env.SHELL, LANG: process.env.LANG,
+        ...(process.platform === 'win32' && {
+          ComSpec: process.env.ComSpec, SystemRoot: process.env.SystemRoot,
+          USERPROFILE: process.env.USERPROFILE, TEMP: process.env.TEMP, TMP: process.env.TMP,
+          PATHEXT: process.env.PATHEXT, ProgramFiles: process.env.ProgramFiles,
+          'ProgramFiles(x86)': process.env['ProgramFiles(x86)'], LOCALAPPDATA: process.env.LOCALAPPDATA,
+        }),
         ELECTRON_RUN_AS_NODE: '1',
-        PAGESPACE_ENV_POLICY: `${path}.keychain`,
+        PAGESPACE_ENV_POLICY: `${path}.enrolled-policy`,
         PAGESPACE_ENV_APPROVALS: `${path}.approvals`,
         PAGESPACE_ENV_AUDIT_LOG: `${path}.audit`,
       },
@@ -333,7 +370,7 @@ async function resumeBridge(envId: string) {
     });
     child.send({
       host: pairing.origin, ownerId: pairing.ownerId, root: pairing.root, rootDevice: pairing.rootDevice, rootInode: pairing.rootInode,
-      nativeHelper: localBridgeNativeExecutable(),
+      nativeHelper: localBridgeNativeExecutable(), windowsRootId: pairing.windowsRootId,
       operationLimit: { ops, checkpoint: false },
       credential: {
         kind: 'machine', envId, enrollmentId: pairing.enrollmentId, privateKey: pairing.privateKey,
@@ -356,7 +393,7 @@ export async function pairLocalBridge(requestId: unknown) {
     await app.whenReady();
     if (generation !== expectedGeneration) return false;
     if (!supportsLocalBridge()) {
-      throw new PairingError('Use PageSpace Desktop on macOS 15.4 or later, or choose Advanced setup with the PageSpace CLI.', 400);
+      throw new PairingError('Use PageSpace Desktop on Windows or macOS 15.4 or later, or choose Advanced setup with the PageSpace CLI.', 400);
     }
     const origin = getAppOrigin();
     const pairing = desktopPairingDetails.parse(await callPairing(origin, { action: 'inspect', requestId: id.data }));
@@ -365,7 +402,7 @@ export async function pairLocalBridge(requestId: unknown) {
     const journal = { label: pairing.driveName, envId: pairing.envId };
     const existing = await readFile(path).then(() => true, () => false);
     if (existing) {
-      const saved = await bridgeKeychain('read', pairing.envId);
+      const saved = await bridgeKey('read', pairing.envId);
       if (generation !== expectedGeneration) return false;
       if (saved) {
         journals.set(pairing.envId, journal);
@@ -382,31 +419,43 @@ export async function pairLocalBridge(requestId: unknown) {
     if (selection.canceled || !selection.filePaths[0]) {
       throw new PairingError('Folder selection was cancelled. Choose Connect this computer again to retry.', 400);
     }
-    const root = await realpath(selection.filePaths[0]);
+    const windows = process.platform === 'win32';
+    const root = await (windows ? windowsRealpath : realpath)(selection.filePaths[0]);
     if (root === '/') throw new PairingError('Choose a project folder within this disk.', 400);
     const rootInfo = await stat(root, { bigint: true });
     if (!rootInfo.isDirectory()) return false;
+    const windowsRootId = windows ? await windowsBridgeRootId(root) : undefined;
+    if (windows && !windowsRootId) {
+      throw new PairingError('Choose a project folder on a local Windows drive.', 400);
+    }
+    if (generation !== expectedGeneration) return false;
 
-    const consent = await bridgeConsent({ account: pairing.account, origin, drive: pairing.driveName, folder: root });
+    const details = { account: pairing.account, origin, drive: pairing.driveName, folder: root };
+    const controller = new AbortController();
+    permissionDialog = controller;
+    const consent = windows ? await windowsBridgeConsent(details, controller.signal)
+      : await bridgeConsent(details).then((raw) => raw && desktopPermissions.parse(JSON.parse(raw)));
+    permissionDialog = undefined;
     if (generation !== expectedGeneration || getAppOrigin() !== origin) return false;
     if (!consent) {
       throw new PairingError('Permission review was cancelled. Choose Connect this computer again to retry.', 400);
     }
-    const permissions = desktopPermissions.parse(JSON.parse(consent));
+    const permissions = consent;
 
     const keys = generateKeyPairSync('ed25519');
     const saved: SavedPairing = {
       ...pairing, requestId: id.data, root, rootDevice: String(rootInfo.dev), rootInode: String(rootInfo.ino), permissions,
-      machineName: (hostname().split('.')[0].trim() || 'This Mac').slice(0, 64),
+      ...(windowsRootId && { windowsRootId }),
+      machineName: localMachineName(),
       privateKey: keys.privateKey.export({ format: 'der', type: 'pkcs8' }).toString('base64'),
       machinePublicKey: keys.publicKey.export({ format: 'der', type: 'spki' }).toString('base64'),
     };
     await mkdir(dirname(path), { recursive: true, mode: 0o700 });
     await writeFile(path, JSON.stringify(journal), { mode: 0o600, flag: 'wx' });
     try {
-      await bridgeKeychain('write', pairing.envId, JSON.stringify(saved));
-      if (await bridgeKeychain('read', pairing.envId) !== JSON.stringify(saved)) {
-        throw new PairingError('PageSpace could not verify its key in macOS Keychain.', 500);
+      await bridgeKey('write', pairing.envId, JSON.stringify(saved));
+      if (await bridgeKey('read', pairing.envId) !== JSON.stringify(saved)) {
+        throw new PairingError('PageSpace could not verify its device key in encrypted storage.', 500);
       }
     } catch (error) {
       await removeEnrollment(pairing.envId);
@@ -422,6 +471,7 @@ export async function pairLocalBridge(requestId: unknown) {
     if (generation === expectedGeneration) showError(error);
     return false;
   } finally {
+    permissionDialog = undefined;
     pairingInProgress = false;
   }
 }

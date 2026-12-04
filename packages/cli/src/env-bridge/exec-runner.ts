@@ -355,11 +355,11 @@ export function createNodeExecRunner(resolver: CommandResolverDeps): ExecRunner 
   });
 }
 
-/** The bundled macOS helper takes one scoped file operation over stdin. */
+/** The bundled Desktop helper takes one scoped file operation over stdin. */
 export function callDesktopFileHelper(executable: string, action: 'fs-read' | 'fs-write', payload: string, signal: AbortSignal): Promise<string | null> {
   return new Promise((resolve) => {
     const child = execFile(executable, [action], {
-      signal, timeout: 10_000, maxBuffer: 2 * 1024 * 1024, killSignal: 'SIGKILL',
+      signal, windowsHide: true, timeout: 10_000, maxBuffer: 2 * 1024 * 1024, killSignal: 'SIGKILL',
     }, (error, stdout) => resolve(error ? null : stdout));
     child.stdin?.on('error', () => undefined);
     child.stdin?.end(payload);

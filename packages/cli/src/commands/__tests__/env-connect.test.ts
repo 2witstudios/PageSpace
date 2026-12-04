@@ -257,6 +257,33 @@ describe('pagespace env connect <enrollmentId>', () => {
       await flush();
     });
 
+    it('uses the Windows Desktop enrollment policy and reads only approvals from disk', async () => {
+      const root = `${WIN_HOME}\\project`;
+      const policyContent = JSON.stringify({ mode: 'ask', principals: ['u1'], ops: ['fs_read'], roots: [root], envAllowlist: [] });
+      const openPolicy = vi.fn(() => null);
+      const h = harness({
+        platform: 'win32',
+        homedir: WIN_HOME,
+        openPolicy,
+        desktop: {
+          policyContent,
+          operationLimit: { ops: ['fs_read'], checkpoint: false },
+          isApprovedRootAvailable: () => true,
+          onStatus: () => undefined,
+        },
+      });
+      const c = ctx(false);
+      expect(await h.handler(c.ctx, intent(['env', 'connect', 'enr_1']))).toBe(EXIT_SUCCESS);
+      expect(openPolicy).toHaveBeenCalledOnce();
+      expect(openPolicy).toHaveBeenCalledWith(expect.stringContaining('env-approvals.json'));
+      expect(c.err.text()).toContain('roots /c/Users/me/project');
+      await flush();
+      expect(h.sockets).toHaveLength(1);
+      expect(h.pidWrites).toHaveLength(0);
+      h.signals[0]!('Desktop shutdown');
+      await flush();
+    });
+
     it('env disconnect\'s stop request (naming THIS daemon\'s startedAt) shuts it down the ordinary way: socket closed, children killed, pid file removed, exit 0', async () => {
       const stop = { pending: null as { startedAt: number } | null, removed: [] as string[] };
       const h = winHarness(stop);
