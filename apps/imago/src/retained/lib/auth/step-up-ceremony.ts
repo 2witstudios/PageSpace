@@ -1,6 +1,6 @@
 'use client';
 
-import { startAuthentication } from '@simplewebauthn/browser';
+import { startAuthentication, WebAuthnAbortService } from '@simplewebauthn/browser';
 import { post } from '@/retained/lib/auth/auth-fetch';
 
 /**
@@ -20,17 +20,29 @@ export type StepUpAttempt = { status: 'ready'; stepUpToken: string } | { status:
 
 const isNoPasskeyError = (error: unknown): boolean => error instanceof Error && error.message === 'no_passkey';
 
-export async function runWebauthnStepUp(actionBinding: Record<string, string>): Promise<string> {
+export async function runWebauthnStepUp(actionBinding: Record<string, string>, signal?: AbortSignal): Promise<string> {
+  signal?.throwIfAborted();
+  const requestOptions = signal ? [{ signal }] as const : [] as const;
   const { options } = await post<{ options: { challenge: string }; challengeId: string }>(
     '/api/auth/step-up/webauthn/options',
     { actionBinding },
+    ...requestOptions,
   );
-  const webauthnResponse = await startAuthentication({ optionsJSON: options as never });
+  signal?.throwIfAborted();
+  const cancel = () => WebAuthnAbortService.cancelCeremony();
+  signal?.addEventListener('abort', cancel, { once: true });
+  let webauthnResponse: Awaited<ReturnType<typeof startAuthentication>>;
+  try {
+    webauthnResponse = await startAuthentication({ optionsJSON: options as never });
+  } finally {
+    signal?.removeEventListener('abort', cancel);
+  }
+  signal?.throwIfAborted();
   const { stepUpToken } = await post<{ stepUpToken: string }>('/api/auth/step-up/webauthn/verify', {
     response: webauthnResponse,
     expectedChallenge: options.challenge,
     actionBinding,
-  });
+  }, ...requestOptions);
   return stepUpToken;
 }
 

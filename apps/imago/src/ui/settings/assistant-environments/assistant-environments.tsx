@@ -12,6 +12,7 @@ import type {
 import { ApiRequestError, del, fetchJSON, patch, post, put } from '@/retained/lib/auth/auth-fetch';
 import { ConnectComputer } from './connect-computer';
 import { useEditingSession } from '@/retained/stores/useEditingSession';
+import { EnvActivityPanel } from '@/retained/components/agents/EnvActivityPanel';
 import { Button } from '@/retained/components/ui/button';
 import { Input } from '@/retained/components/ui/input';
 import {
@@ -112,13 +113,14 @@ function LocalOperations({ env, busy, save }: {
   );
 }
 
-function EnvironmentRow({ row, isDefault, busy, setDefault, run, confirm }: {
+function EnvironmentRow({ row, isDefault, busy, setDefault, run, confirm, showActivity }: {
   row: AssistantEnvironmentSettingsRow;
   isDefault: boolean;
   busy: boolean;
   setDefault: (id: string) => void;
   run: (action: () => Promise<unknown>) => Promise<boolean>;
   confirm: (confirmation: Confirmation) => void;
+  showActivity: boolean;
 }) {
   const { env, revoked, canManageDrive, selectable } = row;
   const path = `/api/drives/${encodeURIComponent(env.driveId)}/envs/${encodeURIComponent(env.id)}`;
@@ -183,6 +185,7 @@ function EnvironmentRow({ row, isDefault, busy, setDefault, run, confirm }: {
           </div>
         </details>
       )}
+      {showActivity && isLocal && env.enrolled && <EnvActivityPanel driveId={env.driveId} envId={env.id} enabled scope="account" tailSize={5} />}
     </div>
   );
 }
@@ -231,7 +234,7 @@ function MachineApprovals({ busy, confirm }: { busy: boolean; confirm: (confirma
   );
 }
 
-export function AssistantEnvironments() {
+export function AssistantEnvironments({ localOnly = false }: { localOnly?: boolean } = {}) {
   const { data, error, isLoading, mutate } = useSWR(SETTINGS_URL, (url) => fetchJSON<AssistantEnvironmentSettings>(url), {
     refreshInterval: 15_000,
   });
@@ -254,13 +257,15 @@ export function AssistantEnvironments() {
 
   const setDefault = (environmentId: string | null) => void run(() => put(SETTINGS_URL, { environmentId }));
   const home = data?.environments.find(({ env }) => env.isHome && env.driveId === data.homeDriveId);
-  const otherEnvironments = data?.environments.filter((row) => row !== home) ?? [];
-  const missingDefault = data?.defaultEnvironmentId && !data.environments.some(({ env }) => env.id === data.defaultEnvironmentId);
+  const otherEnvironments = data?.environments.filter((row) => localOnly ? row.env.substrate === 'local' : row !== home) ?? [];
+  const missingDefault = !localOnly && data?.defaultEnvironmentId && !data.environments.some(({ env }) => env.id === data.defaultEnvironmentId);
   const homeIsDefault = data?.defaultEnvironmentId === null || Boolean(home && home.env.id === data?.defaultEnvironmentId);
   return (
     <div className="min-h-0 flex-1 overflow-y-auto p-4">
       <div className="mx-auto flex w-full max-w-settings flex-col gap-6">
-        <SettingsSection title="Environments" description="The default applies to future Imago and Classic Assistant sessions. Existing sessions keep their assigned environment.">
+        <SettingsSection title={localOnly ? 'Your machines' : 'Environments'} description={localOnly
+          ? 'Manage the computers paired to your PageSpace account.'
+          : 'The default applies to future Imago and Classic Assistant sessions. Existing sessions keep their assigned environment.'}>
           {isLoading && !data && <p role="status" className="text-sm text-ink-muted">Loading environments…</p>}
           {error && (
             <div className="flex flex-wrap items-center gap-2">
@@ -271,7 +276,7 @@ export function AssistantEnvironments() {
           {data && (
             <>
               <SettingsGroup>
-                <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
+                {!localOnly && <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
                   <div>
                     <div className="text-sm font-medium text-ink">Home</div>
                     <div className="text-xs text-ink-muted">{data.homeAvailable
@@ -281,14 +286,16 @@ export function AssistantEnvironments() {
                   {homeIsDefault
                     ? <span className="text-sm font-medium">{data.homeAvailable ? 'Default' : 'Default unavailable'}</span>
                     : data.homeAvailable && <Button size="sm" variant="outline" aria-label="Set Home as default" disabled={busy} onClick={() => setDefault(null)}>Set as default</Button>}
-                </div>
+                </div>}
                 {missingDefault && <p role="status" className="px-4 py-3 text-sm text-ink-muted">Your saved default is missing or you no longer have access. Choose an available environment to change the default.</p>}
                 {otherEnvironments.map((row) => (
-                  <EnvironmentRow key={row.env.id} row={row} busy={busy} isDefault={data.defaultEnvironmentId === row.env.id}
+                  <EnvironmentRow key={row.env.id} row={row} busy={busy} showActivity={localOnly} isDefault={data.defaultEnvironmentId === row.env.id}
                     run={run} setDefault={setDefault} confirm={setConfirmation} />
                 ))}
               </SettingsGroup>
-              {otherEnvironments.length === 0 && <p className="text-sm text-ink-muted">No other environments are available.</p>}
+              {otherEnvironments.length === 0 && <p className="text-sm text-ink-muted">
+                {localOnly ? 'No machines are enrolled.' : 'No other environments are available.'}
+              </p>}
             </>
           )}
         </SettingsSection>
@@ -300,7 +307,7 @@ export function AssistantEnvironments() {
                 <ConnectComputer homeDriveId={data.homeDriveId} />
               </div>
             )}
-            {data.homeAvailable && (
+            {!localOnly && data.homeAvailable && (
               <EnvironmentNameForm label="New managed environment in Home" busy={busy}
                 save={(name) => run(() => post(`/api/drives/${encodeURIComponent(data.homeDriveId)}/envs`, { name }))} />
             )}

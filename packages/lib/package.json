@@ -326,6 +326,16 @@
       "import": "./dist/env-bridge/desktop-pairing.js",
       "require": "./dist/env-bridge/desktop-pairing.js"
     },
+    "./env-bridge/desktop-pairing-client": {
+      "types": "./dist/env-bridge/desktop-pairing-client.d.ts",
+      "import": "./dist/env-bridge/desktop-pairing-client.js",
+      "require": "./dist/env-bridge/desktop-pairing-client.js"
+    },
+    "./env-bridge/desktop-pairing-screen": {
+      "types": "./dist/env-bridge/desktop-pairing-screen.d.ts",
+      "import": "./dist/env-bridge/desktop-pairing-screen.js",
+      "require": "./dist/env-bridge/desktop-pairing-screen.js"
+    },
     "./env-bridge": {
       "types": "./dist/env-bridge/index.d.ts",
       "import": "./dist/env-bridge/index.js",
@@ -3665,6 +3675,8 @@
   "typesVersions": {
     "*": {
       "env-bridge/desktop-pairing": ["./dist/env-bridge/desktop-pairing.d.ts"],
+      "env-bridge/desktop-pairing-client": ["./dist/env-bridge/desktop-pairing-client.d.ts"],
+      "env-bridge/desktop-pairing-screen": ["./dist/env-bridge/desktop-pairing-screen.d.ts"],
       "validators/custom-domain": [
         "./dist/validators/custom-domain.d.ts"
       ],

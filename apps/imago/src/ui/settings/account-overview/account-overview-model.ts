@@ -90,6 +90,7 @@ const DESCRIPTIONS: Readonly<Record<string, string>> = {
   '/account/integrations/google-calendar': 'Sync events with Google Calendar',
   '/account/mcp': 'Connect external tools to PageSpace',
   '/account/local-mcp': 'Servers running on this device',
+  '/account/local-envs': 'Connect and manage your computers',
   '/account/legal/oss-licenses': 'Privacy Policy, Terms, OSS notices',
 };
 

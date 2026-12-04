@@ -6,13 +6,15 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 const deps = vi.hoisted(() => ({
   basePath: '', keychain: vi.fn(), consent: vi.fn(), fork: vi.fn(), message: vi.fn(), fetch: vi.fn(),
-  getCookies: vi.fn(), getSession: vi.fn(), stopNative: vi.fn(async () => undefined),
+  getCookies: vi.fn(), getSession: vi.fn(), chooseFolder: vi.fn(), stopNative: vi.fn(async () => undefined),
+  openExternal: vi.fn(), focus: vi.fn(),
 }));
 
 vi.mock('electron', () => ({
-  app: { whenReady: async () => {}, getPath: () => deps.basePath, getAppPath: () => '/app' },
-  dialog: { showOpenDialog: async () => ({ canceled: false, filePaths: [deps.basePath] }), showMessageBox: deps.message },
+  app: { whenReady: async () => {}, getPath: () => deps.basePath, getAppPath: () => '/app', focus: deps.focus },
+  dialog: { showOpenDialog: deps.chooseFolder, showMessageBox: deps.message },
   session: { defaultSession: { cookies: { get: deps.getCookies } } },
+  shell: { openExternal: deps.openExternal },
 }));
 vi.mock('./../local-bridge-native', () => ({ bridgeConsent: deps.consent, bridgeKeychain: deps.keychain, localBridgeNativeExecutable: () => '/app/native-support', stopNativeBridgeTools: deps.stopNative }));
 vi.mock('./../auth-session', () => ({ getOrLoadSession: deps.getSession }));
@@ -42,6 +44,7 @@ beforeEach(async () => {
   // Exercise macOS-only runtime logic in CI without invoking a real Keychain or UI.
   Object.defineProperty(process, 'platform', { value: 'darwin', configurable: true });
   deps.basePath = await mkdtemp(join(tmpdir(), 'pagespace-desktop-bridge-'));
+  deps.chooseFolder.mockResolvedValue({ canceled: false, filePaths: [deps.basePath] });
   deps.consent.mockResolvedValue(JSON.stringify({ write: false, execute: false, terminal: false }));
   deps.message.mockResolvedValue({ response: 0 });
   deps.getCookies.mockResolvedValue([{ value: 'host-session', hostOnly: true, httpOnly: true }]);
@@ -50,6 +53,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await (await loadBridge()).withLocalBridgesStopped(() => undefined);
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   Object.defineProperty(process, 'platform', { value: originalPlatform, configurable: true });
@@ -57,6 +61,43 @@ afterEach(async () => {
 });
 
 describe('Desktop bridge enrollment', () => {
+  test('reopens the same Imago code and starts native pairing when it is approved', async () => {
+    vi.useFakeTimers();
+    deps.openExternal.mockResolvedValue(undefined);
+    deps.fetch.mockImplementation(async (_url: URL, init: RequestInit) => {
+      const { action } = JSON.parse(String(init.body));
+      if (action === 'start') return Response.json({
+        userCode: 'ABCD-EFGH', deviceCode: requestId, expiresAt: new Date(Date.now() + 1_000).toISOString(),
+      });
+      if (action === 'poll') return Response.json({ status: 'approved' });
+      return Response.json(pairing);
+    });
+    deps.chooseFolder.mockResolvedValueOnce({ canceled: true, filePaths: [] });
+    const bridge = await loadBridge();
+
+    const handoff = await bridge.startLocalBridgePairing('drive', 'imago');
+    expect(handoff).toEqual({ userCode: 'ABCD-EFGH', url: 'https://pagespace.test/imago/account/local-envs/connect/ABCD-EFGH', opened: true });
+    expect(await bridge.startLocalBridgePairing('drive', 'imago')).toEqual(handoff);
+    expect(deps.fetch).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(4_000);
+
+    expect(deps.focus).toHaveBeenCalledWith({ steal: true });
+    await vi.waitFor(() => expect(deps.chooseFolder).toHaveBeenCalledOnce());
+  });
+
+  test.each(['folder', 'permissions'])('shows how to retry after cancelling the %s dialog', async (stage) => {
+    deps.fetch.mockImplementation(async () => Response.json(pairing));
+    if (stage === 'folder') deps.chooseFolder.mockResolvedValueOnce({ canceled: true, filePaths: [] });
+    else deps.consent.mockResolvedValueOnce(null);
+    const bridge = await loadBridge();
+
+    expect(await bridge.pairLocalBridge(requestId)).toBe(false);
+    expect(deps.message).toHaveBeenCalledWith(expect.objectContaining({
+      detail: expect.stringContaining('Choose Connect this computer again'),
+    }));
+    expect(deps.keychain).not.toHaveBeenCalled();
+  });
+
   test('blocks pairing until a session or deployment change completes', async () => {
     const bridge = await loadBridge();
 

@@ -19,7 +19,7 @@ import {
   isAllowedAppUrl,
   isTrustedSenderUrl,
 } from '../shared/navigation-guard';
-import { supportsLocalBridge, withLocalBridgesStopped } from './local-bridge';
+import { startLocalBridgePairing, supportsLocalBridge, withLocalBridgesStopped } from './local-bridge';
 import { beginAuthExchangeFlow } from './auth-exchange-state';
 
 const storeAsAny = store as any;
@@ -40,14 +40,12 @@ export function registerIPCHandlers(): void {
   let appUrlSelection = 0;
   ipcMain.handle('get-app-url', () => getStartUrl());
 
-  ipcMain.handle('local-bridge:open-setup', async (event, driveId: unknown) => {
+  ipcMain.handle('local-bridge:open-setup', async (event, driveId: unknown, surface: unknown = 'classic') => {
     if (!supportsLocalBridge() || !isTrustedSender(event) || !mainWindow ||
       event.sender !== mainWindow.webContents || event.senderFrame !== event.sender.mainFrame ||
-      typeof driveId !== 'string' || !/^[a-zA-Z0-9_-]{0,128}$/.test(driveId)) return false;
-    const url = new URL('/settings/local-envs/connect', getAppOrigin());
-    if (driveId) url.searchParams.set('drive', driveId);
-    await shell.openExternal(url.href);
-    return true;
+      typeof driveId !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(driveId) ||
+      (surface !== 'classic' && surface !== 'imago')) return false;
+    return startLocalBridgePairing(driveId, surface);
   });
 
   ipcMain.handle('set-app-url', async (event, url: string) => {

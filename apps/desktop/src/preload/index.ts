@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import { APP_IDENTITY } from '../shared/current-app-identity';
+import type { DesktopPairingSurface } from '@pagespace/lib/env-bridge/desktop-pairing';
 import type {
   MCPConfig,
   MCPServerStatusInfo,
@@ -53,7 +54,7 @@ contextBridge.exposeInMainWorld('electron', {
   // protocol schemes, and those links carry single-use auth exchange codes.
   appVariant: APP_IDENTITY.variant,
   ...(process.platform === 'darwin' && APP_IDENTITY.variant === 'pagespace' && {
-    localBridge: { openSetup: (driveId: string) => ipcRenderer.invoke('local-bridge:open-setup', driveId) },
+    localBridge: { openSetup: (driveId: string, surface?: DesktopPairingSurface) => ipcRenderer.invoke('local-bridge:open-setup', driveId, surface) },
   }),
 
   // Authentication
