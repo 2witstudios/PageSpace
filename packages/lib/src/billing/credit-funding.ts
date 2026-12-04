@@ -498,7 +498,11 @@ export async function fundTopup(tx: FundingTx, input: TopupInput): Promise<{ app
  * the balance change only runs if that row was newly inserted. Covers both fixed packs
  * and custom amounts — both arrive as `packCents`.
  */
-async function applyTopupFunding(event: FundingEvent, packCents: number): Promise<void> {
+interface AppliedTopup {
+  userId: string;
+}
+
+async function applyTopupFunding(event: FundingEvent, packCents: number): Promise<AppliedTopup | undefined> {
   const obj = event.data.object;
   const stripeRef = obj.id ?? null;
   if (!stripeRef) {
@@ -515,10 +519,10 @@ async function applyTopupFunding(event: FundingEvent, packCents: number): Promis
     return;
   }
 
-  await db.transaction(async (tx) => {
-    await fundTopup(tx, { userId: user.id, fundingRef: stripeRef, topupCents: packCents });
-  });
-
+  const { applied } = await db.transaction(tx =>
+    fundTopup(tx, { userId: user.id, fundingRef: stripeRef, topupCents: packCents }),
+  );
+  return applied ? { userId: user.id } : undefined;
 }
 
 /**
@@ -545,7 +549,8 @@ export interface FundingOptions {
   planPaidCents?: number;
 }
 
-export async function applyStripeFunding(event: FundingEvent, opts?: FundingOptions): Promise<void> {
+/** A top-up result is returned only to the delivery that committed the purchase ledger row. */
+export async function applyStripeFunding(event: FundingEvent, opts?: FundingOptions): Promise<AppliedTopup | undefined> {
   if (!isBillingEnabled()) return; // tenant/onprem credit via the control plane, not Stripe
 
   const action = classifyStripeEvent(event);
@@ -555,8 +560,7 @@ export async function applyStripeFunding(event: FundingEvent, opts?: FundingOpti
         await applyMonthlyRefill(event, opts?.tier, opts?.planPaidCents);
         break;
       case 'topup':
-        await applyTopupFunding(event, action.packCents);
-        break;
+        return await applyTopupFunding(event, action.packCents);
       case 'tier_change':
       case 'ignore':
         break;

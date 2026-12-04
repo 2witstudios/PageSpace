@@ -15,8 +15,12 @@ export function stripeReturnDestination(params: URLSearchParams): string | null 
     || (result !== 'success' && result !== 'canceled')) return null;
 
   const base = surface === 'imago' ? '/imago/account' : '/settings';
+  // The provider's query string is a hint for the signed-in UI, never proof of payment.
+  const failed = params.get('redirect_status') === 'failed';
   if (flow === 'credits') {
-    return base + (result === 'success' ? '/usage?credits=success' : '/usage?credits=canceled');
+    if (result === 'canceled') return base + '/usage?credits=canceled';
+    return base + (failed ? '/usage?credits=failed' : '/usage?credits=pending');
   }
-  return base + (result === 'success' ? '/plan?success=true' : '/plan?canceled=true');
+  if (result === 'canceled') return base + '/plan?canceled=true';
+  return base + (failed ? '/plan?checkout=failed' : '/plan?checkout=pending');
 }

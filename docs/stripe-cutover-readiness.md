@@ -85,20 +85,46 @@ test Pro price and publishable key too; price IDs alone do not fix an account mi
 5. Verify the deployed Stripe secret key belongs to this live account and its
    webhook secret matches the destination. Secret presence alone is not evidence
    of account/signing-secret correctness. Keep secret values out of this record.
-6. Review webhook payload compatibility: destination
-   `we_1S8OGXPRnBcvXFsodf8vuyam` is enabled at
-   `https://pagespace.ai/api/stripe/webhook`, version `2025-08-27.basil`; the SDK
-   requests `2026-02-25.clover`. All six handled events are subscribed:
-   subscription created/updated/deleted, checkout completed, invoice paid and
-   invoice payment failed. Test the actual destination payload shape against
-   the candidate, especially invoice subscription and line identity. If a new
-   destination/version is required, stage it disabled with its signing secret
-   and define a delivery handover; do not replace the running destination early.
+6. Review webhook payload compatibility. A read-only check on December 4, 2026
+   confirmed that `https://pagespace.ai/api/stripe/webhook` has one enabled live
+   destination on `2026-02-25.clover`. The former `2025-08-27.basil` destination
+   is disabled. The enabled destination has six events: subscription
+   created/updated/deleted, Checkout completed, invoice paid, and invoice payment
+   failed. The SDK also requests Clover. Keep the disabled destination disabled
+   and validate payload shape in test mode before making a version change.
 
-For delayed credit top-ups, verify that the PageSpace webhook destination also receives
-`checkout.session.async_payment_succeeded` before deploying the payment-status gate.
-A completed Checkout session with payment still pending does not fund credits. The later
-paid event funds the same session exactly once. See [Stripe’s fulfillment guide](https://docs.stripe.com/checkout/fulfillment).
+### Delayed credit top-up handoff
+
+1. Keep the merge on hold until the Stripe owner adds
+   `checkout.session.async_payment_succeeded` to the enabled Clover destination
+   in live Workbench and verifies the saved event list. Retain all six existing
+   events, the URL, API version and signing secret. Leave the destination
+   enabled so Stripe can retry deliveries.
+2. Identify unsettled delayed credit-pack checkouts and undelivered paid events
+   before switching web fleets. Hold new delayed checkouts during the handoff.
+   Keep the webhook on the outgoing handler until it can switch to the incoming
+   version as a unit. If a mixed-version window is unavoidable, temporarily
+   return a retryable HTTP 503 for the webhook at the ingress during that window.
+   Restore delivery only when the incoming version alone handles the route.
+   If those controls are unavailable, keep the release on hold and schedule a
+   maintenance window with the deployment owner. Record the cutover interval
+   and review Stripe's **Event deliveries** tab.
+3. Verify wallet grants for any delayed payments that cleared during the
+   handoff. If Stripe shows a paid `checkout.session.async_payment_succeeded`
+   event that the outgoing handler acknowledged and the Checkout session lacks
+   its `topup_purchase` ledger row, use **Resend** for that event to the enabled
+   Clover destination after the new handler is serving. Confirm the buyer's
+   ledger contains exactly one grant for that session and the expected cents.
+   The incoming handler rechecks a signed paid resend against the existing
+   unique session key even if the event marker is already processed. Keep the
+   marker and use the provider's supported resend window. If that event is
+   unavailable or outside the window, escalate through the billing incident
+   process with the payment and ledger evidence. [Stripe event delivery and retries](https://docs.stripe.com/webhooks#event-delivery-behaviors)
+4. Reopen delayed checkouts after reconciling the tracked pre-cutover sessions
+   and restoring delivery. Only the webhook that commits a new purchase ledger
+   row attempts a receipt. This keeps receipt attempts at most once per session
+   after the email provider's idempotency window expires. Email is best effort
+   and its availability does not affect the settled wallet grant.
 
 **Catalog preparation complete:** after the owner fixed CLI permissions, both
 inactive prices were created and their live IDs wired into web/admin configuration.

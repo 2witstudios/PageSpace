@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import Link from 'next/link';
-import { ArrowLeft, CheckCircle, AlertTriangle, ChevronRight, Wallet } from 'lucide-react';
+import { ArrowLeft, AlertTriangle, ChevronRight, Wallet } from 'lucide-react';
 import { useBillingVisibility } from '@/hooks/useBillingVisibility';
 import { CreditBalanceCard } from '@/components/billing/CreditBalanceCard';
 import { UsageBreakdownCard } from '@/components/billing/UsageBreakdownCard';
@@ -50,12 +50,15 @@ export default function UsagePage() {
         </div>
       </div>
 
-      {showBilling && creditsParam === 'success' && (
-        <Alert className="border-green-200 bg-green-50 dark:border-green-800 dark:bg-green-950/20">
-          <CheckCircle className="h-4 w-4 text-green-600" />
-          <AlertDescription className="text-green-800 dark:text-green-200">
-            Checkout complete. Credits appear in your top-up balance once payment clears.
-          </AlertDescription>
+      {showBilling && (creditsParam === 'pending' || creditsParam === 'success') && (
+        <Alert>
+          <AlertDescription>Check your top-up balance below. Credits appear after payment is confirmed.</AlertDescription>
+        </Alert>
+      )}
+      {showBilling && creditsParam === 'failed' && (
+        <Alert variant="destructive">
+          <AlertTriangle className="h-4 w-4" />
+          <AlertDescription>Payment wasn’t confirmed. Check your top-up balance before trying again.</AlertDescription>
         </Alert>
       )}
       {showBilling && creditsParam === 'canceled' && (

@@ -164,7 +164,7 @@ for (const { surface, accountPath } of [
     await deliver(request, eventIds, `evt_created_${subscriptionId}`, 'customer.subscription.created', subscription);
     expect(await subscriptionStatus(page)).toMatchObject({ subscriptionTier: 'free' });
 
-    const returnUrl = new URL(`${planPath}?success=true`, page.url()).href;
+    const returnUrl = new URL(`${planPath}?checkout=pending`, page.url()).href;
     const challengeUrl = 'https://hooks.stripe.com/e2e/authorize';
     let providerReturnUrl = '';
     if (surface === 'Imago') {
@@ -230,7 +230,7 @@ for (const { surface, accountPath } of [
       await page.evaluate((url: string) => { window.location.assign(url); }, providerReturnUrl);
     }
     await expect(page).toHaveURL(returnUrl, { timeout: 25_000 });
-    await expect(page.getByText('Your subscription has been updated successfully!')).toBeVisible();
+    await expect(page.getByText(/A plan change appears after payment is confirmed/)).toBeVisible();
     expect(await subscriptionStatus(page)).toMatchObject({ subscriptionTier: 'pro', billingProvider: 'stripe' });
     await expect(page.getByRole('button', { name: /^Downgrade to Free/ })).toBeVisible();
     const grants = await db.select({
@@ -314,8 +314,15 @@ for (const { surface, accountPath } of [
     await deliver(request, eventIds, `evt_unpaid_${sessionId}`, 'checkout.session.completed', session);
     expect(await topupBalance()).toBe(before);
     const paid = { ...session, payment_status: 'paid' };
-    await deliver(request, eventIds, `evt_paid_${sessionId}`,
-      custom ? 'checkout.session.async_payment_succeeded' : 'checkout.session.completed', paid);
+    const paidEventId = `evt_paid_${sessionId}`;
+    const paidEventType = custom ? 'checkout.session.async_payment_succeeded' : 'checkout.session.completed';
+    if (custom) {
+      // The outgoing handler acknowledged this event as unhandled. Resend it through
+      // the new handler without touching that marker, including on a second replay.
+      await db.insert(stripeEvents).values({ id: paidEventId, type: paidEventType, processedAt: new Date() });
+    }
+    await deliver(request, eventIds, paidEventId, paidEventType, paid);
+    await deliver(request, eventIds, paidEventId, paidEventType, paid);
     await deliver(request, eventIds, `evt_redelivered_${sessionId}`, 'checkout.session.completed', paid);
     expect(await topupBalance()).toBe(before + paidCents);
     const purchases = await db.select({ amount: creditLedger.amountCents }).from(creditLedger)
@@ -324,9 +331,43 @@ for (const { surface, accountPath } of [
 
     // The hosted page initiates the navigation, just as Stripe does after payment.
     await page.evaluate((returnUrl: string) => { window.location.assign(returnUrl); }, session.success_url);
-    await expect(page).toHaveURL(new URL(`${usagePath}?credits=success`, baseURL).href);
-    await expect(page.getByText(/Checkout complete\. Credits appear/)).toBeVisible();
+    await expect(page).toHaveURL(new URL(`${usagePath}?credits=pending`, baseURL).href);
+    await expect(page.getByText(/Credits appear after payment is confirmed/)).toBeVisible();
     const visibleBalance = JSON.parse((await browserGet(page, '/api/credits')).body);
     expect(visibleBalance).toMatchObject({ subscriptionTier: 'free', topup: { remaining: before + paidCents } });
+  });
+
+  test(`${surface} shows failed and unverified Stripe returns without claiming payment success`, async ({ baseURL, buyer, page }) => {
+    test.setTimeout(60_000);
+    assertLocalBilling(baseURL);
+    await signInForBilling(page, buyer, planPath);
+    const providerPage = 'https://hooks.stripe.com/e2e/return-state';
+    await page.route(providerPage, route => route.fulfill({
+      contentType: 'text/html', body: '<h1>Test Stripe return</h1>',
+    }));
+    const topupBefore = (await getBalance(buyer.id))?.topupRemainingCents ?? 0;
+
+    for (const { flow, path, query } of [
+      { flow: 'plan', path: planPath, query: 'checkout' },
+      { flow: 'credits', path: usagePath, query: 'credits' },
+    ]) {
+      for (const state of ['failed', 'pending']) {
+        const returnUrl = new URL('/api/stripe/return', baseURL);
+        returnUrl.search = new URLSearchParams({
+          surface: surface.toLowerCase(), flow, result: 'success',
+          // Even a purported provider success is only a hint until the app has a grant.
+          redirect_status: state === 'failed' ? 'failed' : 'succeeded',
+        }).toString();
+        await page.goto(providerPage);
+        await page.evaluate(url => { window.location.assign(url); }, returnUrl.href);
+        await expect(page).toHaveURL(new URL(`${path}?${query}=${state}`, baseURL).href);
+        await expect(page.getByText(state === 'failed' ? /Payment wasn.t confirmed/ : /after payment is confirmed/)).toBeVisible();
+        await expect(page.getByText(/subscription has been updated successfully|checkout complete|credits added/i)).toBeHidden();
+      }
+    }
+
+    expect(await subscriptionStatus(page)).toMatchObject({ subscriptionTier: 'free' });
+    const balance = JSON.parse((await browserGet(page, '/api/credits')).body);
+    expect(balance.topup.remaining).toBe(topupBefore);
   });
 }

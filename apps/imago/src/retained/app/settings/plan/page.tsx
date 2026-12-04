@@ -6,7 +6,7 @@ import { useSWRConfig } from 'swr';
 import { useTheme } from '@/retained-adapters/theme';
 import { Button } from '@/retained/components/ui/button';
 import { Alert, AlertDescription } from '@/retained/components/ui/alert';
-import { CheckCircle, XCircle, Loader2 } from 'lucide-react';
+import { XCircle, Loader2 } from 'lucide-react';
 import { fetchWithAuth, post, getCachedCSRFToken } from '@/retained/lib/auth/auth-fetch';
 import { StripeProvider } from '@/retained/components/billing/StripeProvider';
 import { EmbeddedCheckoutForm } from '@/retained/components/billing/EmbeddedCheckoutForm';
@@ -107,7 +107,9 @@ function PlanPageContent() {
       : undefined
   ), [clientSecret, resolvedTheme]);
 
-  const success = searchParams.get('success');
+  const checkout = searchParams.get('checkout');
+  const pending = checkout === 'pending' || (checkout === null && searchParams.get('success') === 'true');
+  const failed = checkout === 'failed';
   const canceled = searchParams.get('canceled');
 
   useEffect(() => {
@@ -116,13 +118,13 @@ function PlanPageContent() {
 
   // Clear URL params after showing alerts
   useEffect(() => {
-    if (success || canceled) {
+    if (pending || failed || canceled) {
       const timer = setTimeout(() => {
         router.replace('/settings/plan');
       }, 5000);
       return () => clearTimeout(timer);
     }
-  }, [success, canceled, router]);
+  }, [pending, failed, canceled, router]);
 
   // Keep ref in sync with subscriptionId state
   useEffect(() => {
@@ -273,7 +275,7 @@ function PlanPageContent() {
     // label in UserDropdown (/api/subscriptions/status, a 5-minute refreshInterval)
     // and the credit balance (/api/credits, no polling at all) would otherwise show
     // the pre-checkout plan for minutes after a successful upgrade.
-    router.replace('/settings/plan?success=true');
+    router.replace('/settings/plan?checkout=pending');
     router.refresh();
     try {
       await Promise.all([
@@ -422,12 +424,16 @@ function PlanPageContent() {
 
   return (
     <SettingsScreen title="Plan" lede={lede} actions={managedInAppStore ? undefined : promoField}>
-        {success && (
-          <Alert className="border-green-200 bg-green-50 dark:border-green-800 dark:bg-green-950/20">
-            <CheckCircle className="h-4 w-4 text-green-600" />
-            <AlertDescription className="text-green-800 dark:text-green-200">
-              Your subscription has been updated successfully!
-            </AlertDescription>
+        {pending && (
+          <Alert>
+            <AlertDescription>Check your current plan below. A plan change appears after payment is confirmed.</AlertDescription>
+          </Alert>
+        )}
+
+        {failed && (
+          <Alert variant="destructive">
+            <XCircle className="h-4 w-4" />
+            <AlertDescription>Payment wasn’t confirmed. Check your current plan before trying again.</AlertDescription>
           </Alert>
         )}
 

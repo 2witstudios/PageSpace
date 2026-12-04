@@ -1323,6 +1323,7 @@ describe('POST /api/stripe/webhook', () => {
     });
 
     it('MON-4/UI-12 sends a payment receipt on a credit-pack checkout, resolving the pack label as a credit count', async () => {
+      mockApplyStripeFunding.mockResolvedValueOnce({ userId: 'user_123' });
       const session = mockCheckoutSession({
         mode: 'payment',
         customerEmail: 'buyer@example.com',
@@ -1350,7 +1351,48 @@ describe('POST /api/stripe/webhook', () => {
       });
     });
 
+    it('attempts one receipt when different events settle the same Checkout session', async () => {
+      const session = mockCheckoutSession({
+        mode: 'payment',
+        metadata: { kind: 'credit_pack', packCents: '2500', userId: 'user_123' },
+      });
+      mockApplyStripeFunding.mockResolvedValueOnce({ userId: 'user_123' }).mockResolvedValueOnce(undefined);
+      for (const [type, id] of [
+        ['checkout.session.completed', 'evt_first'],
+        ['checkout.session.async_payment_succeeded', 'evt_second'],
+      ]) {
+        mockStripeWebhooksConstructEvent.mockReturnValue({ ...mockStripeEvent(type, session), id });
+        const response = await POST(new Request('https://example.com/api/stripe/webhook', {
+          method: 'POST', headers: { 'stripe-signature': 'valid_signature' }, body: '{}',
+        }) as unknown as import('next/server').NextRequest);
+        expect(response.status).toBe(200);
+      }
+      expect(mockSendTopupReceiptEmail).toHaveBeenCalledTimes(1);
+    });
+
+    it('can recover an async payment previously acknowledged by the outgoing handler', async () => {
+      const session = mockCheckoutSession({
+        mode: 'payment',
+        metadata: { kind: 'credit_pack', packCents: '2500', userId: 'user_123' },
+      });
+      const event = mockStripeEvent('checkout.session.async_payment_succeeded', session);
+      mockStripeWebhooksConstructEvent.mockReturnValue(event);
+      mockInsertReturning.mockResolvedValueOnce([]);
+      mockSelectLimit.mockResolvedValueOnce([{ processedAt: new Date() }]);
+      mockApplyStripeFunding.mockResolvedValueOnce({ userId: 'user_123' });
+
+      const response = await POST(new Request('https://example.com/api/stripe/webhook', {
+        method: 'POST', headers: { 'stripe-signature': 'valid_signature' }, body: '{}',
+      }) as unknown as import('next/server').NextRequest);
+
+      expect(response.status).toBe(200);
+      expect(mockApplyStripeFunding).toHaveBeenCalledWith(event);
+      expect(mockSendTopupReceiptEmail).toHaveBeenCalledTimes(1);
+      expect(mockDeleteWhere).not.toHaveBeenCalled();
+    });
+
     it('falls back to a generic pack label for an unresolvable/custom packId', async () => {
+      mockApplyStripeFunding.mockResolvedValueOnce({ userId: 'user_123' });
       const session = mockCheckoutSession({
         mode: 'payment',
         metadata: { kind: 'credit_pack', packId: 'custom', packCents: '1234', userId: 'user_123' },
@@ -1410,6 +1452,7 @@ describe('POST /api/stripe/webhook', () => {
 
     it('still acks 200 (funding already committed) when the buyer lookup for the receipt throws', async () => {
       mockSelectLimit.mockRejectedValueOnce(new Error('pool timeout'));
+      mockApplyStripeFunding.mockResolvedValueOnce({ userId: 'user_123' });
       const session = mockCheckoutSession({
         mode: 'payment',
         customerEmail: 'buyer@example.com',

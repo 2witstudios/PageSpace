@@ -7,7 +7,7 @@ import { useTheme } from 'next-themes';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import { ArrowLeft, CheckCircle, XCircle, Loader2 } from 'lucide-react';
+import { ArrowLeft, XCircle, Loader2 } from 'lucide-react';
 import { fetchWithAuth, post, getCachedCSRFToken } from '@/lib/auth/auth-fetch';
 import { StripeProvider } from '@/components/billing/StripeProvider';
 import { EmbeddedCheckoutForm } from '@/components/billing/EmbeddedCheckoutForm';
@@ -103,7 +103,9 @@ export default function PlanPage() {
       : undefined
   ), [clientSecret, resolvedTheme]);
 
-  const success = searchParams.get('success');
+  const checkout = searchParams.get('checkout');
+  const pending = checkout === 'pending' || (checkout === null && searchParams.get('success') === 'true');
+  const failed = checkout === 'failed';
   const canceled = searchParams.get('canceled');
 
   useEffect(() => {
@@ -120,13 +122,13 @@ export default function PlanPage() {
 
   // Clear URL params after showing alerts
   useEffect(() => {
-    if (success || canceled) {
+    if (pending || failed || canceled) {
       const timer = setTimeout(() => {
         router.replace('/settings/plan');
       }, 5000);
       return () => clearTimeout(timer);
     }
-  }, [success, canceled, router]);
+  }, [pending, failed, canceled, router]);
 
   // Keep ref in sync with subscriptionId state
   useEffect(() => {
@@ -268,7 +270,7 @@ export default function PlanPage() {
     // label in UserDropdown (/api/subscriptions/status, a 5-minute refreshInterval)
     // and the credit balance (/api/credits, no polling at all) would otherwise show
     // the pre-checkout plan for minutes after a successful upgrade.
-    router.replace('/settings/plan?success=true');
+    router.replace('/settings/plan?checkout=pending');
     router.refresh();
     try {
       await Promise.all([
@@ -382,13 +384,16 @@ export default function PlanPage() {
         </div>
       </div>
 
-      {/* Success/Cancel Alerts */}
-      {success && (
-        <Alert className="border-green-200 bg-green-50 dark:border-green-800 dark:bg-green-950/20">
-          <CheckCircle className="h-4 w-4 text-green-600" />
-          <AlertDescription className="text-green-800 dark:text-green-200">
-            Your subscription has been updated successfully!
-          </AlertDescription>
+      {pending && (
+        <Alert>
+          <AlertDescription>Check your current plan below. A plan change appears after payment is confirmed.</AlertDescription>
+        </Alert>
+      )}
+
+      {failed && (
+        <Alert variant="destructive">
+          <XCircle className="h-4 w-4" />
+          <AlertDescription>Payment wasn’t confirmed. Check your current plan before trying again.</AlertDescription>
         </Alert>
       )}
 
