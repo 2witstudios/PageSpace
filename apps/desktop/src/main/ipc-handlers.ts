@@ -8,9 +8,9 @@ import { getMCPManager } from './mcp-manager';
 import { getWSClient } from './ws-client';
 import { logger } from './logger';
 import { getErrorMessage } from './error-utils';
-import { saveAuthSession, clearAuthSession, type StoredAuthSession } from './auth-storage';
-import { setSessionCookie } from './session-cookie';
-import { getMachineIdentifier, getOrLoadSession } from './auth-session';
+import { clearAuthSession, type StoredAuthSession } from './auth-storage';
+import { commitAuthSession, restoreSessionCookie } from './session-cookie';
+import { getMachineIdentifier, getOrLoadSession, withAuthSessionMutation } from './auth-session';
 import { getPowerState } from './power-monitor';
 import { triggerMCPStatusBroadcast } from './mcp-status';
 import type { MCPConfig } from '../shared/mcp-types';
@@ -71,7 +71,8 @@ export function registerIPCHandlers(): void {
     return new URL(url).origin === getAppOrigin() ? saveSelection() : withLocalBridgesStopped(saveSelection);
   });
 
-  ipcMain.handle('retry-connection', () => {
+  ipcMain.handle('retry-connection', async () => {
+    await restoreSessionCookie();
     reloadMainWindow();
   });
 
@@ -94,7 +95,7 @@ export function registerIPCHandlers(): void {
       return null;
     }
     const session = await getOrLoadSession();
-    return session?.sessionToken ?? null;
+    return isTrustedSender(event) ? session?.sessionToken ?? null : null;
   });
 
   ipcMain.handle('auth:get-session', async (event) => {
@@ -103,7 +104,7 @@ export function registerIPCHandlers(): void {
       return null;
     }
     const session = await getOrLoadSession();
-    return session ?? null;
+    return isTrustedSender(event) ? session : null;
   });
 
   // Begin a desktop-initiated auth flow (security finding L9). Records a
@@ -126,20 +127,7 @@ export function registerIPCHandlers(): void {
       console.warn('[Auth IPC] Blocked auth:store-session from untrusted sender');
       return { success: false };
     }
-    const origin = getAppOrigin();
-    await saveAuthSession(sessionData, origin);
-    // Keep the in-memory cache in sync with what was just persisted. Without
-    // this, getOrLoadSession() keeps serving the STALE startup token after a
-    // refresh (it only re-reads disk when the cache is empty), so every API
-    // call starts failing ~when the old token expires — the desktop
-    // "random logout" — until a sleep/wake or restart repopulates the cache.
-    setCachedSession({ ...sessionData, origin });
-
-    // Also set the session cookie on the BrowserWindow's session
-    // so subsequent page loads/fetches include the cookie
-    await setSessionCookie(sessionData.sessionToken, origin);
-
-    return { success: true };
+    return { success: await commitAuthSession(sessionData, getAppOrigin()) };
   });
 
   ipcMain.handle('auth:clear-auth', async (event) => {
@@ -148,18 +136,19 @@ export function registerIPCHandlers(): void {
       return;
     }
     try {
-      await withLocalBridgesStopped(async () => {
-        await clearAuthSession();
-        // Invalidate the in-memory token as well as the persisted session.
-        setCachedSession(null);
-        await session.defaultSession.clearStorageData({ storages: ['cookies'] });
+      await withAuthSessionMutation(async () => {
+        await withLocalBridgesStopped(async () => {
+          await clearAuthSession();
+          setCachedSession(null);
+          await session.defaultSession.clearStorageData({ storages: ['cookies'] });
+        });
+
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send('auth:cleared');
+        }
+
+        console.log('[Auth IPC] Auth data cleared successfully');
       });
-
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.webContents.send('auth:cleared');
-      }
-
-      console.log('[Auth IPC] Auth data cleared successfully');
     } catch (error) {
       console.error('[Auth IPC] Failed to clear auth data:', error);
     }

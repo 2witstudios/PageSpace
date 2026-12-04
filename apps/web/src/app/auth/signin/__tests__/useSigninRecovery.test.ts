@@ -83,6 +83,31 @@ afterEach(() => {
 });
 
 describe('useSigninRecovery', () => {
+  it('shows the desktop form when a surviving Chromium cookie is the only credential', async () => {
+    storagePlatform = 'desktop';
+    mockMe(true);
+
+    const { result } = renderHook(() => useSigninRecovery('/dashboard', true));
+
+    await waitFor(() => expect(result.current.recovering).toBe(false));
+    expect(replace).not.toHaveBeenCalled();
+    expect(refreshAuthSession).not.toHaveBeenCalled();
+  });
+
+  it('allows one desktop recovery navigation when the next page returns to sign-in', async () => {
+    storagePlatform = 'desktop';
+    getStoredSession.mockResolvedValue({ sessionToken: 'fixture' });
+    mockMe(true);
+
+    const first = renderHook(() => useSigninRecovery('/dashboard', true));
+    await waitFor(() => expect(replace).toHaveBeenCalledOnce());
+    first.unmount();
+
+    const second = renderHook(() => useSigninRecovery('/dashboard', true));
+    await waitFor(() => expect(second.result.current.recovering).toBe(false));
+    expect(replace).toHaveBeenCalledOnce();
+  });
+
   it('repairs iOS navigation when check-me finds a bearer after the first Keychain read times out', async () => {
     vi.useFakeTimers();
     try {

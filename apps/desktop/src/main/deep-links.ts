@@ -1,9 +1,7 @@
 import { app } from 'electron';
 import * as path from 'path';
-import { saveAuthSession, type StoredAuthSession } from './auth-storage';
-import { setSessionCookie } from './session-cookie';
+import { commitAuthSession } from './session-cookie';
 import { mainWindow } from './state';
-import { setCachedSession } from './state';
 import { getAppOrigin, getStartUrl } from './app-url';
 import { APP_IDENTITY } from '../shared/current-app-identity';
 import { logger } from './logger';
@@ -33,7 +31,7 @@ async function handleAuthExchange(url: string): Promise<boolean> {
   try {
     const urlObj = new URL(url);
 
-    if (urlObj.host !== 'auth-exchange') {
+    if (urlObj.protocol !== APP_IDENTITY.deepLinkScheme || urlObj.host !== 'auth-exchange') {
       return false;
     }
 
@@ -129,16 +127,13 @@ async function handleAuthExchange(url: string): Promise<boolean> {
       return true;
     }
 
-    const sessionData: StoredAuthSession = {
+    if (!await commitAuthSession({
       sessionToken: tokens.sessionToken,
       csrfToken: tokens.csrfToken,
       deviceToken: tokens.deviceToken,
-      origin: baseUrl,
-    };
-    await saveAuthSession(sessionData, baseUrl);
-    setCachedSession(sessionData);
-
-    await setSessionCookie(tokens.sessionToken, baseUrl);
+    }, baseUrl)) {
+      return true;
+    }
 
     logger.info('[Auth Exchange] OAuth exchange successful', { provider });
 

@@ -135,6 +135,37 @@ describe('useSocketStore', () => {
   });
 
   describe('desktop token retrieval', () => {
+    it('waits for desktop auth instead of opening a transport without a credential', async () => {
+      window.electron = createMockElectron();
+
+      await useSocketStore.getState().connect();
+      expect(io).not.toHaveBeenCalled();
+      expect(useSocketStore.getState().connectionStatus).toBe('disconnected');
+    });
+
+    it('retries a rejected desktop handshake once with a newer credential without refreshing login', async () => {
+      vi.useFakeTimers();
+      try {
+        const electron = createMockElectron();
+        window.electron = electron;
+        electron.auth.getSessionToken.mockResolvedValue('initial-fixture');
+        await useSocketStore.getState().connect();
+
+        electron.auth.getSessionToken.mockResolvedValue('newer-fixture');
+        const rejection = new Error('Authentication error: Invalid token');
+        mockSocket._trigger('connect_error', rejection);
+        await vi.advanceTimersByTimeAsync(2100);
+        mockSocket._trigger('connect_error', rejection);
+        await vi.advanceTimersByTimeAsync(2100);
+
+        expect(mockRefreshAuthSession).not.toHaveBeenCalled();
+        expect(mockSocket.connect).toHaveBeenCalledOnce();
+        expect(electron.auth.getSessionToken).toHaveBeenCalledTimes(2);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('given Electron environment with stored session token, should retrieve token from secure storage', async () => {
       const mockToken = 'desktop-test-token';
       const mockElectron = createMockElectron();

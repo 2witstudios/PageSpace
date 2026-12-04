@@ -84,7 +84,9 @@ export const useSocketStore = create<SocketStore>((set, get) => {
       // Desktop: Get session token from Electron secure storage
       try {
         authToken = await window.electron?.auth.getSessionToken() ?? undefined;
-        console.log('🔌 Desktop: Retrieved session token from Electron storage for Socket.IO');
+        if (authToken) {
+          console.log('🔌 Desktop: Retrieved session token from Electron storage for Socket.IO');
+        }
       } catch (error) {
         console.error('🚨 Failed to get session token from Electron for Socket.IO:', error);
       }
@@ -102,6 +104,28 @@ export const useSocketStore = create<SocketStore>((set, get) => {
     // newer one in the store or leave a live connection with no owner, which is exactly
     // the orphan this gate exists to stop. Stand down instead.
     if (generation !== connectGeneration) return;
+    if (typeof window !== 'undefined') {
+      if (handleAuthRefresh) {
+        window.removeEventListener('auth:refreshed', handleAuthRefresh);
+      }
+
+      // Token is consumed only at handshake — a connected socket stays
+      // authenticated. Reconnecting it on every refresh cascades into chat
+      // refetches (GlobalChatContext, agent multiplayer) that snap the
+      // message list to the bottom. Only retry when the socket is down.
+      handleAuthRefresh = () => {
+        const currentSocket = get().socket;
+        if (currentSocket?.connected) return;
+        console.log('🔄 Token refreshed, retrying disconnected socket...');
+        get().connect(true);
+      };
+
+      window.addEventListener('auth:refreshed', handleAuthRefresh);
+    }
+    if (isDesktop && !authToken) {
+      set({ socket: null, isInitialized: false, connectionStatus: 'disconnected' });
+      return;
+    }
 
     // Only log when actually creating a new connection
     console.log('🔌 Creating new Socket.IO connection for realtime features');
@@ -119,9 +143,12 @@ export const useSocketStore = create<SocketStore>((set, get) => {
       autoConnect: true,
     });
 
+    let retriedDesktopAuth = false;
+
     // Connection event handlers
     newSocket.on('connect', () => {
       console.log('✅ Socket.IO connected successfully:', newSocket.id);
+      retriedDesktopAuth = false;
       set({ connectionStatus: 'connected' });
     });
 
@@ -131,9 +158,29 @@ export const useSocketStore = create<SocketStore>((set, get) => {
 
       // Handle auth errors differently - pause reconnect during token refresh
       if (error.message.includes('Authentication error')) {
-        console.log('🔄 Auth error detected, will retry after token refresh...');
-        // Pause automatic reconnection during token refresh attempt
         newSocket.io.opts.reconnection = false;
+        if (isDesktop) {
+          // Only a newer native credential can repair this handshake. Realtime
+          // cannot decide that the desktop user should be signed out.
+          if (retriedDesktopAuth) return;
+          retriedDesktopAuth = true;
+          setTimeout(async () => {
+            if (get().socket !== newSocket) return;
+            try {
+              const freshToken = await window.electron?.auth.getSessionToken();
+              if (get().socket !== newSocket || !freshToken || freshToken === authToken) return;
+              authToken = freshToken;
+              newSocket.auth = { token: freshToken };
+              newSocket.io.opts.reconnection = true;
+              newSocket.connect();
+            } catch {
+              console.warn('Could not read the current desktop session for Socket.IO');
+            }
+          }, 2000);
+          return;
+        }
+
+        console.log('🔄 Auth error detected, will retry after token refresh...');
 
         // Try getting a fresh socket token first — the session cookie may still be valid,
         // and only the short-lived socket token (5 min) expired. Calling refreshAuthSession()
@@ -145,28 +192,17 @@ export const useSocketStore = create<SocketStore>((set, get) => {
             // this timer is stale — bail to avoid reconnecting an orphaned instance.
             if (get().socket !== newSocket) return;
 
-            // Re-check desktop status
-            const isDesktopNow = typeof window !== 'undefined' &&
-                                 window.electron &&
-                                 typeof window.electron.auth?.getSessionToken === 'function';
-
-            if (!isDesktopNow) {
-              // Web: Try getting a fresh socket token first (session cookie may still be valid)
-              const freshToken = await getSocketToken();
-              if (freshToken) {
-                if (get().socket !== newSocket) return; // stale after async
-                console.log('🔄 Got fresh socket token, reconnecting socket...');
-                newSocket.auth = { token: freshToken };
-                newSocket.io.opts.reconnection = true;
-                newSocket.io.opts.reconnectionAttempts = 15;
-                newSocket.connect();
-                return;
-              }
-              // Socket token fetch failed — session cookie likely expired, fall through to full refresh
-              console.log('🔄 Socket token fetch failed, attempting full session refresh...');
+            const freshToken = await getSocketToken();
+            if (get().socket !== newSocket) return;
+            if (freshToken) {
+              console.log('🔄 Got fresh socket token, reconnecting socket...');
+              newSocket.auth = { token: freshToken };
+              newSocket.io.opts.reconnection = true;
+              newSocket.io.opts.reconnectionAttempts = 15;
+              newSocket.connect();
+              return;
             }
 
-            // Full session refresh (desktop always uses this; web falls back to it)
             const { refreshAuthSession, clearSessionCache } = await import('@/lib/auth/auth-fetch');
             const result = await refreshAuthSession();
 
@@ -177,18 +213,9 @@ export const useSocketStore = create<SocketStore>((set, get) => {
               // Clear session cache to ensure fresh token retrieval
               clearSessionCache();
 
-              // Re-fetch the new token from storage or socket-token endpoint
-              let newToken: string | undefined;
-              if (isDesktopNow) {
-                newToken = await window.electron?.auth.getSessionToken() ?? undefined;
-              } else {
-                newToken = await getSocketToken() ?? undefined;
-              }
-
-              // Update socket auth with new token BEFORE reconnecting
-              if (newToken) {
-                newSocket.auth = { token: newToken };
-              }
+              const newToken = await getSocketToken();
+              if (get().socket !== newSocket || !newToken) return;
+              newSocket.auth = { token: newToken };
 
               // Re-enable reconnection and reset attempt counter
               newSocket.io.opts.reconnection = true;
@@ -227,25 +254,6 @@ export const useSocketStore = create<SocketStore>((set, get) => {
       socket: newSocket,
       isInitialized: true
     });
-
-    if (typeof window !== 'undefined') {
-      if (handleAuthRefresh) {
-        window.removeEventListener('auth:refreshed', handleAuthRefresh);
-      }
-
-      // Token is consumed only at handshake — a connected socket stays
-      // authenticated. Reconnecting it on every refresh cascades into chat
-      // refetches (GlobalChatContext, agent multiplayer) that snap the
-      // message list to the bottom. Only retry when the socket is down.
-      handleAuthRefresh = () => {
-        const currentSocket = get().socket;
-        if (!currentSocket || currentSocket.connected) return;
-        console.log('🔄 Token refreshed, retrying disconnected socket...');
-        get().connect(true);
-      };
-
-      window.addEventListener('auth:refreshed', handleAuthRefresh);
-    }
   };
 
   return {
@@ -286,21 +294,13 @@ export const useSocketStore = create<SocketStore>((set, get) => {
       pendingConnect = null;
 
       const { socket } = get();
-      if (socket) {
-        socket.disconnect();
+      socket?.disconnect();
 
-        // Clean up auth refresh listener
-        if (typeof window !== 'undefined' && handleAuthRefresh) {
-          window.removeEventListener('auth:refreshed', handleAuthRefresh);
-          handleAuthRefresh = null;
-        }
-
-        set({
-          socket: null,
-          connectionStatus: 'disconnected',
-          isInitialized: false
-        });
+      if (typeof window !== 'undefined' && handleAuthRefresh) {
+        window.removeEventListener('auth:refreshed', handleAuthRefresh);
+        handleAuthRefresh = null;
       }
+      set({ socket: null, connectionStatus: 'disconnected', isInitialized: false });
     },
 
     getSocket: () => {

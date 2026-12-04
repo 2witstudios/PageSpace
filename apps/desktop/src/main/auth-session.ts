@@ -43,13 +43,21 @@ function legacyMachineDerivedId(): string {
   return `${os.hostname()}-${process.platform}-${process.arch}`;
 }
 
+let sessionMutation = Promise.resolve();
+
+export function withAuthSessionMutation<T>(action: () => Promise<T>): Promise<T> {
+  const result = sessionMutation.then(action);
+  sessionMutation = result.then(() => undefined, () => undefined);
+  return result;
+}
+
 export async function preloadAuthSession(): Promise<void> {
-  try {
-    const session = await loadAuthSession();
-    setCachedSession(session);
-  } catch (error) {
-    logger.error('[Auth] Failed to preload session', { error });
-    setCachedSession(null);
+  const origin = getAppOrigin();
+  const previous = cachedSession;
+  const stored = await loadAuthSession(origin);
+  // A disk read started before login or logout can finish after it commits.
+  if (cachedSession === previous && getAppOrigin() === origin) {
+    setCachedSession(stored);
   }
 }
 

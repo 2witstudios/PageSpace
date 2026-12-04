@@ -65,10 +65,10 @@ vi.mock('../auth-storage', () => ({
 vi.mock('../power-monitor', () => ({ getPowerState: vi.fn() }));
 vi.mock('../mcp-status', () => ({ triggerMCPStatusBroadcast: vi.fn() }));
 
-import { ipcMain } from 'electron';
+import { ipcMain, session } from 'electron';
 import { saveAuthSession, loadAuthSession, type StoredAuthSession } from '../auth-storage';
 import { setCachedSession } from '../state';
-import { getOrLoadSession } from '../auth-session';
+import { getOrLoadSession, preloadAuthSession } from '../auth-session';
 import { registerIPCHandlers } from '../ipc-handlers';
 
 const trustedEvent = { senderFrame: { url: 'https://pagespace.ai/dashboard' } };
@@ -79,6 +79,12 @@ function getRegisteredHandler(channel: string): (...args: unknown[]) => Promise<
   const match = calls.find(([ch]) => ch === channel);
   if (!match) throw new Error(`No handler registered for channel: ${channel}`);
   return match[1] as (...args: unknown[]) => Promise<unknown>;
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((complete) => { resolve = complete; });
+  return { promise, resolve };
 }
 
 const OLD_SESSION: StoredAuthSession = {
@@ -115,6 +121,18 @@ describe('main-process session cache stays fresh across auth:store-session', () 
 
     // The cache must serve the refreshed token — no restart/sleep-wake needed.
     expect((await getOrLoadSession())?.sessionToken).toBe(NEW_SESSION.sessionToken);
+  });
+
+  it('keeps fresh sign-in credentials when a pending preload returns an empty snapshot', async () => {
+    const diskRead = deferred<StoredAuthSession | null>();
+    vi.mocked(loadAuthSession).mockReturnValueOnce(diskRead.promise);
+    const preload = preloadAuthSession();
+
+    await getRegisteredHandler('auth:store-session')(trustedEvent, NEW_SESSION);
+    diskRead.resolve(null);
+    await preload;
+
+    expect(Boolean(await getRegisteredHandler('auth:get-session-token')(trustedEvent))).toBe(true);
   });
 
   it('auth:get-session-token reflects the new token immediately after a store', async () => {
@@ -178,6 +196,29 @@ describe('main-process session cache stays fresh across auth:store-session', () 
     await expect(storeHandler(trustedEvent, NEW_SESSION)).rejects.toThrow('disk full');
 
     expect((await getOrLoadSession())?.sessionToken).toBe(OLD_SESSION.sessionToken);
+  });
+
+  it('lets a fresh sign-in write the cookie after a pending sign-out finishes clearing it', async () => {
+    const cleared = deferred<void>();
+    const clearing = deferred<void>();
+    vi.mocked(session.defaultSession.clearStorageData).mockImplementationOnce(async () => {
+      clearing.resolve();
+      await cleared.promise;
+    });
+
+    const logout = getRegisteredHandler('auth:clear-auth')(trustedEvent);
+    await clearing.promise;
+    const login = getRegisteredHandler('auth:store-session')(trustedEvent, NEW_SESSION);
+    const cookieWasWrittenDuringLogout = await Promise.race([
+      login.then(() => true),
+      new Promise<boolean>((resolve) => setImmediate(() => resolve(false))),
+    ]);
+
+    cleared.resolve();
+    await Promise.all([logout, login]);
+
+    expect(cookieWasWrittenDuringLogout).toBe(false);
+    expect(session.defaultSession.cookies.set).toHaveBeenCalledOnce();
   });
 
   it('auth:clear-auth invalidates the in-memory cache so a known-bad token cannot persist', async () => {

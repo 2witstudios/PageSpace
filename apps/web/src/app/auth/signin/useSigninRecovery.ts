@@ -9,6 +9,7 @@ import { useAuthStore } from '@/stores/useAuthStore';
 import { decideSigninRecovery, type SigninRecoveryInput } from './signin-recovery';
 
 const DEFAULT_NEXT = '/dashboard';
+const DESKTOP_NAVIGATION_ATTEMPT_KEY = 'pagespace:desktop-signin-navigation';
 const IOS_NAVIGATION_ATTEMPT_KEY = 'pagespace:ios-signin-navigation';
 
 // Matches AuthFetch's TOKEN_RETRIEVAL_TIMEOUT_MS (auth-fetch.ts) — same underlying Keychain
@@ -23,7 +24,7 @@ export const CHECK_ME_TIMEOUT_MS = 8000;
 
 // Backstop for the whole recovery driver — longer than the worst-case BOUNDED chain, so it
 // never fires while a legitimate (merely slow, not hung) recovery is still in flight. On the
-// bearer platforms (iOS/Android) this is sequential: hasDeviceToken, then checkMeAuthenticated,
+// bearer platforms (iOS/Android) this is sequential: readStoredSession, then checkMeAuthenticated,
 // then (if needed) refreshBearerSession's own two-stage timeout in AuthFetch (its Keychain
 // read, then its refresh POST) — roughly 22s at today's per-step timeouts (DEVICE_TOKEN_TIMEOUT_MS,
 // CHECK_ME_TIMEOUT_MS, and AuthFetch's TOKEN_RETRIEVAL_TIMEOUT_MS + REFRESH_FETCH_TIMEOUT_MS,
@@ -35,7 +36,7 @@ export const CHECK_ME_TIMEOUT_MS = 8000;
 export const RECOVERY_FAILSAFE_TIMEOUT_MS = 25000;
 
 /**
- * Check for a device refresh token in PLATFORM storage
+ * Read the saved session from platform storage
  * (D1): desktop reads safeStorage over IPC (window.electron.auth) via DesktopStorage, web reads
  * localStorage via WebStorage. The old localStorage-only check saw nothing on desktop, which is
  * why native shells could never self-recover. Async because the desktop read is an IPC round-trip.
@@ -45,21 +46,20 @@ export const RECOVERY_FAILSAFE_TIMEOUT_MS = 25000;
  * against in auth-fetch.ts. Without this, a hung call leaves `recovering` stuck `true`
  * forever, stranding the user on the loading screen.
  */
-async function hasDeviceToken(storage: PlatformStorage): Promise<boolean> {
+async function readStoredSession(storage: PlatformStorage) {
   let timeoutId: ReturnType<typeof setTimeout>;
   const timeoutPromise = new Promise<null>((resolve) => {
     timeoutId = setTimeout(() => resolve(null), DEVICE_TOKEN_TIMEOUT_MS);
   });
 
   try {
-    const session = await Promise.race([
+    return await Promise.race([
       storage.getStoredSession(),
       timeoutPromise,
     ]);
-    return !!session?.deviceToken;
   } catch {
     // Storage unavailable (IPC failure / SSR) — treat as no token and fall through to the form.
-    return false;
+    return null;
   } finally {
     clearTimeout(timeoutId!);
   }
@@ -67,12 +67,11 @@ async function hasDeviceToken(storage: PlatformStorage): Promise<boolean> {
 
 /**
  * Observe the current session via GET /api/auth/me through `fetchWithAuth` (D1): it attaches the
- * Bearer token on native shells and, crucially, its own refresh-on-401 IS the recovery — a 401
- * here transparently mints a fresh session from the device token before we ever decide to show
- * the form. Track which credential the successful request used so iOS can distinguish a live
- * navigation cookie from a bearer it only found after the initial device-token check.
+ * Bearer token on native shells. Desktop handles refresh explicitly so this probe cannot
+ * initiate sign-out. Track the successful credential so iOS can distinguish a navigation
+ * cookie from a bearer found after the initial storage check.
  */
-async function checkMeAuthenticated(): Promise<'cookie' | 'bearer' | null> {
+async function checkMeAuthenticated(isDesktop: boolean): Promise<'cookie' | 'bearer' | null> {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), CHECK_ME_TIMEOUT_MS);
   let method: 'cookie' | 'bearer' = 'cookie';
@@ -80,6 +79,7 @@ async function checkMeAuthenticated(): Promise<'cookie' | 'bearer' | null> {
   try {
     const response = await fetchWithAuth('/api/auth/me', {
       credentials: 'include',
+      ...(isDesktop && { maxRetries: 0 }),
       signal: controller.signal,
       onAuthMethod: (usedMethod) => { method = usedMethod; },
     });
@@ -148,6 +148,14 @@ export function useSigninRecovery(
     const run = async () => {
       const storage = getPlatformStorage();
       const destination = nextPath ?? DEFAULT_NEXT;
+      const isDesktop = storage.platform === 'desktop';
+      if (isDesktop) {
+        const lastAttempt = sessionStorage.getItem(DESKTOP_NAVIGATION_ATTEMPT_KEY);
+        if (lastAttempt !== null && Date.now() - Number(lastAttempt) < RECOVERY_FAILSAFE_TIMEOUT_MS) {
+          showForm();
+          return;
+        }
+      }
       let navigationAttempt: string | null = null;
       if (storage.platform === 'ios') {
         const [attemptTime, attemptedUrl] =
@@ -171,7 +179,14 @@ export function useSigninRecovery(
         refreshSucceeded: undefined,
       };
       if (!observed.authFailedPermanently) {
-        observed.hasDeviceToken = await hasDeviceToken(storage);
+        const stored = await readStoredSession(storage);
+        observed.hasDeviceToken = !!stored?.deviceToken;
+        // The desktop dashboard requires native auth. A remaining browser
+        // cookie alone can only send the window back to this form.
+        if (isDesktop && !stored?.sessionToken && !observed.hasDeviceToken) {
+          showForm();
+          return;
+        }
       }
       if (cancelled) return;
       let meUsedBearer = false;
@@ -216,18 +231,23 @@ export function useSigninRecovery(
               }
               return;
             }
+            if (isDesktop) {
+              sessionStorage.setItem(DESKTOP_NAVIGATION_ATTEMPT_KEY, String(Date.now()));
+            }
             router.replace(destination);
             return;
 
           case 'check-me': {
-            const method = await checkMeAuthenticated();
+            const method = await checkMeAuthenticated(isDesktop);
             observed.meAuthenticated = method !== null;
             meUsedBearer = method === 'bearer';
             break;
           }
 
           case 'refresh': {
-            const result = await refreshAuthSession();
+            const result = isDesktop
+              ? await refreshAuthSession({ allowSignOut: false })
+              : await refreshAuthSession();
             observed.refreshSucceeded = result.success;
             break;
           }

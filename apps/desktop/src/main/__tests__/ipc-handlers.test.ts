@@ -51,6 +51,7 @@ vi.mock('../auth-storage', () => ({
 vi.mock('../auth-session', () => ({
   getMachineIdentifier: vi.fn(() => 'machine-id'),
   getOrLoadSession: vi.fn(),
+  withAuthSessionMutation: (action: () => Promise<unknown>) => action(),
 }));
 vi.mock('../power-monitor', () => ({ getPowerState: vi.fn() }));
 vi.mock('../mcp-status', () => ({ triggerMCPStatusBroadcast: vi.fn() }));
