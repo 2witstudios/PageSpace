@@ -6,12 +6,12 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 const deps = vi.hoisted(() => ({
   basePath: '', keychain: vi.fn(), consent: vi.fn(), fork: vi.fn(), message: vi.fn(), fetch: vi.fn(),
-  getCookies: vi.fn(), getSession: vi.fn(), stopNative: vi.fn(async () => undefined),
+  getCookies: vi.fn(), getSession: vi.fn(), chooseFolder: vi.fn(), stopNative: vi.fn(async () => undefined),
 }));
 
 vi.mock('electron', () => ({
   app: { whenReady: async () => {}, getPath: () => deps.basePath, getAppPath: () => '/app' },
-  dialog: { showOpenDialog: async () => ({ canceled: false, filePaths: [deps.basePath] }), showMessageBox: deps.message },
+  dialog: { showOpenDialog: deps.chooseFolder, showMessageBox: deps.message },
   session: { defaultSession: { cookies: { get: deps.getCookies } } },
 }));
 vi.mock('./../local-bridge-native', () => ({ bridgeConsent: deps.consent, bridgeKeychain: deps.keychain, localBridgeNativeExecutable: () => '/app/native-support', stopNativeBridgeTools: deps.stopNative }));
@@ -42,6 +42,7 @@ beforeEach(async () => {
   // Exercise macOS-only runtime logic in CI without invoking a real Keychain or UI.
   Object.defineProperty(process, 'platform', { value: 'darwin', configurable: true });
   deps.basePath = await mkdtemp(join(tmpdir(), 'pagespace-desktop-bridge-'));
+  deps.chooseFolder.mockResolvedValue({ canceled: false, filePaths: [deps.basePath] });
   deps.consent.mockResolvedValue(JSON.stringify({ write: false, execute: false, terminal: false }));
   deps.message.mockResolvedValue({ response: 0 });
   deps.getCookies.mockResolvedValue([{ value: 'host-session', hostOnly: true, httpOnly: true }]);
@@ -57,6 +58,19 @@ afterEach(async () => {
 });
 
 describe('Desktop bridge enrollment', () => {
+  test.each(['folder', 'permissions'])('shows how to retry after cancelling the %s dialog', async (stage) => {
+    deps.fetch.mockImplementation(async () => Response.json(pairing));
+    if (stage === 'folder') deps.chooseFolder.mockResolvedValueOnce({ canceled: true, filePaths: [] });
+    else deps.consent.mockResolvedValueOnce(null);
+    const bridge = await loadBridge();
+
+    expect(await bridge.pairLocalBridge(requestId)).toBe(false);
+    expect(deps.message).toHaveBeenCalledWith(expect.objectContaining({
+      detail: expect.stringContaining('Open PageSpace Desktop again from your browser'),
+    }));
+    expect(deps.keychain).not.toHaveBeenCalled();
+  });
+
   test('blocks pairing until a session or deployment change completes', async () => {
     const bridge = await loadBridge();
 

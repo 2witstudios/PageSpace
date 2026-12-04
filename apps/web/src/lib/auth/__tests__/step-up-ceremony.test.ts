@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('@simplewebauthn/browser', () => ({
   startAuthentication: vi.fn(),
+  WebAuthnAbortService: { cancelCeremony: vi.fn() },
 }));
 
 const postMock = vi.fn();
@@ -9,11 +10,34 @@ vi.mock('@/lib/auth/auth-fetch', () => ({
   post: (...args: unknown[]) => postMock(...args),
 }));
 
-import { attemptStepUp, readStepUpTokenFromHash, stripStepUpTokenFromHash } from '../step-up-ceremony';
-import { startAuthentication } from '@simplewebauthn/browser';
+import { attemptStepUp, readStepUpTokenFromHash, runWebauthnStepUp, stripStepUpTokenFromHash } from '../step-up-ceremony';
+import { startAuthentication, WebAuthnAbortService } from '@simplewebauthn/browser';
 
 const ACTION_BINDING = { op: 'revoke_oauth_grant', grantId: 'grant-1' };
 const NEXT = '/settings/account';
+
+describe('runWebauthnStepUp', () => {
+  it('cancels the active prompt and skips verification if a result arrives after abort', async () => {
+    postMock.mockClear().mockResolvedValueOnce({ options: { challenge: 'challenge' } });
+    const controller = new AbortController();
+    const credential = Promise.withResolvers<Awaited<ReturnType<typeof startAuthentication>>>();
+    vi.mocked(startAuthentication).mockReturnValueOnce(credential.promise);
+
+    const ceremony = runWebauthnStepUp(ACTION_BINDING, controller.signal);
+    const outcome = expect(ceremony).rejects.toHaveProperty('name', 'AbortError');
+    await Promise.resolve();
+    expect(startAuthentication).toHaveBeenCalled();
+    controller.abort();
+    expect(WebAuthnAbortService.cancelCeremony).toHaveBeenCalledOnce();
+    credential.resolve({} as Awaited<ReturnType<typeof startAuthentication>>);
+
+    await outcome;
+    expect(postMock).toHaveBeenCalledTimes(1);
+    expect(postMock).toHaveBeenCalledWith(
+      '/api/auth/step-up/webauthn/options', { actionBinding: ACTION_BINDING }, { signal: controller.signal },
+    );
+  });
+});
 
 describe('attemptStepUp', () => {
   beforeEach(() => {

@@ -305,14 +305,20 @@ export async function pairLocalBridge(requestId: unknown) {
 
     const options = { title: 'Choose a project folder', properties: ['openDirectory' as const] };
     const selection = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options);
-    if (selection.canceled || !selection.filePaths[0] || generation !== expectedGeneration) return false;
+    if (generation !== expectedGeneration) return false;
+    if (selection.canceled || !selection.filePaths[0]) {
+      throw new PairingError('Folder selection was cancelled. Open PageSpace Desktop again from your browser to retry.', 400);
+    }
     const root = await realpath(selection.filePaths[0]);
     if (root === '/') throw new PairingError('Choose a project folder within this disk.', 400);
     const rootInfo = await stat(root, { bigint: true });
     if (!rootInfo.isDirectory()) return false;
 
     const consent = await bridgeConsent({ account: pairing.account, origin, drive: pairing.driveName, folder: root });
-    if (!consent || generation !== expectedGeneration || getAppOrigin() !== origin) return false;
+    if (generation !== expectedGeneration || getAppOrigin() !== origin) return false;
+    if (!consent) {
+      throw new PairingError('Permission review was cancelled. Open PageSpace Desktop again from your browser to retry.', 400);
+    }
     const permissions = desktopPermissions.parse(JSON.parse(consent));
 
     const keys = generateKeyPairSync('ed25519');

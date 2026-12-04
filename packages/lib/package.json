@@ -326,6 +326,11 @@
       "import": "./dist/env-bridge/desktop-pairing.js",
       "require": "./dist/env-bridge/desktop-pairing.js"
     },
+    "./env-bridge/desktop-pairing-client": {
+      "types": "./dist/env-bridge/desktop-pairing-client.d.ts",
+      "import": "./dist/env-bridge/desktop-pairing-client.js",
+      "require": "./dist/env-bridge/desktop-pairing-client.js"
+    },
     "./env-bridge": {
       "types": "./dist/env-bridge/index.d.ts",
       "import": "./dist/env-bridge/index.js",

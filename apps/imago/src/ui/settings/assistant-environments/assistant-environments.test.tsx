@@ -15,7 +15,6 @@ vi.mock('@/retained/lib/auth/auth-fetch', () => ({
   },
 }));
 vi.mock('@/retained/stores/useEditingSession', () => ({ useEditingSession: vi.fn() }));
-vi.mock('@/retained/lib/auth/step-up-ceremony', () => ({ runWebauthnStepUp: async () => 'pairing-step-up' }));
 
 function settings(defaultEnvironmentId: string | null): AssistantEnvironmentSettings {
   const base = { driveId: 'home', isHome: false, visibleToGlobalAssistant: true, createdAt: '2026-12-03T00:00:00.000Z' };
@@ -40,9 +39,25 @@ function renderSettings() {
 }
 
 beforeEach(() => vi.resetAllMocks());
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 describe('Imago assistant environments', () => {
+  it('shows the CLI option immediately in Windows Desktop', async () => {
+    vi.stubGlobal('electron', { platform: 'win32' });
+    api.fetchJSON.mockImplementation(async (url: string) => url === '/api/user/assistant-environments'
+      ? { ...settings(null), localEnabled: true }
+      : { approvals: [] });
+    renderSettings();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Connect this computer' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('requires PageSpace Desktop on macOS 15.4 or later');
+    expect(screen.getByRole('link', { name: 'Advanced setup with the PageSpace CLI' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Continue pairing' })).toBeNull();
+  });
+
   it('starts on Home, shows offline state, and saves an eligible managed choice', async () => {
     api.fetchJSON.mockResolvedValue(settings(null));
     api.put.mockImplementation(async (_url, body) => {
@@ -82,7 +97,6 @@ describe('Imago assistant environments', () => {
       if (url === '/api/env-bridge/approvals') return { approvals };
       return [{ id: 'home', name: 'Home', isOwned: true }, { id: 'shared', name: 'Shared', role: 'MEMBER' }];
     });
-    api.post.mockResolvedValue({ requestId: 'pairing-request' });
     api.del.mockImplementation(async () => {
       approvals = [];
       return { revoked: true };
@@ -93,9 +107,8 @@ describe('Imago assistant environments', () => {
     const drive = await screen.findByRole('combobox', { name: 'Drive for this computer' });
     await waitFor(() => expect(drive).toHaveValue('home'));
     expect(within(drive).queryByRole('option', { name: 'Shared' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Continue pairing' }));
-    expect(await screen.findByRole('link', { name: 'Open PageSpace Desktop' })).toHaveAttribute('href', 'pagespace://connect-computer?request=pairing-request');
-    expect(api.post).toHaveBeenCalledWith('/api/env-bridge/desktop-pairing', { action: 'issue', driveId: 'home', stepUpToken: 'pairing-step-up' });
+    expect(screen.getByRole<HTMLAnchorElement>('link', { name: 'Continue pairing' }).href)
+      .toBe(`${window.location.origin}/settings/local-envs/connect?drive=home`);
 
     fireEvent.click(screen.getByRole('button', { name: 'Revoke approval' }));
     const dialog = await screen.findByRole('alertdialog', { name: 'Revoke approval?' });

@@ -1,0 +1,1 @@
+- Computer pairing now uses the system browser for passkey verification, offers recovery when a stage stalls, and explains when PageSpace Desktop needs a release with pairing support.

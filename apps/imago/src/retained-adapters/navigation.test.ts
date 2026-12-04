@@ -4,8 +4,24 @@ import { stageFor } from '@/ui/frame/stage/stage';
 import { openComputerSetup } from '@/retained/lib/open-computer-setup';
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
+});
+
+it('falls back to the classic setup page when Electron does not answer', async () => {
+  vi.useFakeTimers();
+  const assign = vi.fn();
+  const openSetup = vi.fn(() => new Promise<boolean>(() => {}));
+  vi.stubGlobal('window', {
+    electron: { platform: 'darwin', localBridge: { openSetup } },
+    location: { origin: 'https://pagespace.test', assign },
+  });
+
+  const setup = openComputerSetup('drive');
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(assign).toHaveBeenCalledExactlyOnceWith('https://pagespace.test/settings/local-envs/connect?drive=drive');
+  await setup;
 });
 
 it('opens computer setup on the configured web app from standalone Imago', async () => {
