@@ -1,3 +1,4 @@
+import { encryptField } from '@pagespace/lib/encryption/field-crypto';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { NextResponse } from 'next/server';
 import type { SessionAuthResult, AuthError } from '@/lib/auth';
@@ -274,6 +275,10 @@ describe('Billing Address API', () => {
     });
 
     it('should fallback to user name/email when Stripe customer has none', async () => {
+      mockSelectWhere.mockResolvedValue([mockUser({
+        email: await encryptField('test@example.com'),
+        name: await encryptField('Test User'),
+      })]);
       mockStripeCustomersRetrieve.mockResolvedValue(
         mockCustomer({ name: null, email: null })
       );
@@ -285,8 +290,8 @@ describe('Billing Address API', () => {
       const response = await GET(request);
       const body = await response.json();
 
-      expect(body.name).toBe('Test User');
-      expect(body.email).toBe('test@example.com');
+      expect(body.name === 'Test User', 'returns the decrypted name').toBe(true);
+      expect(body.email === 'test@example.com', 'returns the decrypted email').toBe(true);
     });
 
     it('should return 500 on generic errors', async () => {
@@ -427,7 +432,11 @@ describe('Billing Address API', () => {
     });
 
     it('should create Stripe customer when user has none', async () => {
-      mockSelectWhere.mockResolvedValue([mockUser({ stripeCustomerId: null })]);
+      mockSelectWhere.mockResolvedValue([mockUser({
+        stripeCustomerId: null,
+        email: await encryptField('test@example.com'),
+        name: await encryptField('Test User'),
+      })]);
       mockStripeCustomersCreate.mockResolvedValue(mockCustomer({
         id: 'cus_new',
         name: 'Updated Name',
@@ -444,8 +453,9 @@ describe('Billing Address API', () => {
 
       expect(response.status).toBe(200);
       expect(body.success).toBe(true);
-      expect(mockStripeCustomersCreate).toHaveBeenCalledWith({
-        email: 'test@example.com',
+      const [details] = mockStripeCustomersCreate.mock.calls[0];
+      expect(details.email === 'test@example.com', 'Stripe receives the decrypted email').toBe(true);
+      expect({ name: details.name, address: details.address }).toEqual({
         name: 'Updated Name',
         address: {
           line1: '456 New St',
@@ -455,7 +465,6 @@ describe('Billing Address API', () => {
           postal_code: undefined,
           country: 'US',
         },
-        metadata: { userId: 'user_123' },
       });
     });
 

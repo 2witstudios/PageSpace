@@ -1,0 +1,3 @@
+- Fixed Stripe billing for accounts with encrypted profile details, including first-time Pro upgrades and billing-address setup.
+- Added a way to keep the current plan after scheduling cancellation and preserved sign-in when Stripe sends buyers back to Classic or Imago.
+- Extra credits are granted once Stripe confirms the payment.

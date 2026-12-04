@@ -32,7 +32,7 @@ it('the upcoming invoice preserves line, subtotal and amount-due currency', () =
   expect(screen.getByText('$15.00')).toBeInTheDocument();
 });
 it('native embedded checkout preserves original and discounted dollar amounts', () => {
-  render(<EmbeddedCheckoutForm plan={getPlan('pro')!} subscriptionId="subscription" appliedPromo={{ promotionCodeId: 'promo', code: 'SAVE', coupon: { id: 'coupon', name: '20% off', percentOff: 20, amountOff: null, currency: 'usd', duration: 'once', durationInMonths: null }, discount: { originalAmount: 1500, discountedAmount: 1200, savings: 300, savingsFormatted: '$3.00' } }} onPromoApplied={noop} onApplyingPromoChange={noop} onSuccess={noop} onCancel={noop} />);
+  render(<EmbeddedCheckoutForm plan={getPlan('pro')!} subscriptionId="subscription" appliedPromo={{ promotionCodeId: 'promo', code: 'SAVE', coupon: { id: 'coupon', name: '20% off', percentOff: 20, amountOff: null, currency: 'usd', duration: 'once', durationInMonths: null }, discount: { originalAmount: 1500, discountedAmount: 1200, savings: 300, savingsFormatted: '$3.00' } }} onPromoApplied={noop} onApplyingPromoChange={noop} onConfirmingChange={noop} onSuccess={noop} onCancel={noop} />);
   expect(screen.getByText('$15')).toBeInTheDocument();
   expect(screen.getByText('$12.00')).toBeInTheDocument();
 });
@@ -48,5 +48,5 @@ it('the native custom topup dollar input buys canonical credits', async () => {
   expect(amount.getAttribute('max')).toBe('500');
   fireEvent.change(amount, { target: { value: '10' } });
   fireEvent.keyDown(amount, { key: 'Enter' });
-  await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/stripe/create-credit-topup', { credits: 100 }));
+  await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/stripe/create-credit-topup', { credits: 100, returnSurface: 'imago' }));
 });

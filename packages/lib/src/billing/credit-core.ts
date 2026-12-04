@@ -410,6 +410,8 @@ export interface ClassifiableEvent {
   data: {
     object: {
       mode?: string | null;
+      payment_status?: string | null;
+      amount_total?: number | null;
       metadata?: Record<string, string> | null;
     };
   };
@@ -418,7 +420,7 @@ export interface ClassifiableEvent {
 /**
  * Map a Stripe webhook event to the funding action it should trigger.
  *   invoice.paid                       -> monthly_refill (subscription renewal)
- *   checkout.session.completed (pack)  -> topup
+ *   paid checkout session (pack)       -> topup
  *   customer.subscription.*            -> tier_change
  *   everything else                    -> ignore
  */
@@ -426,15 +428,17 @@ export function classifyStripeEvent(event: ClassifiableEvent): StripeAction {
   if (event.type === 'invoice.paid') {
     return { kind: 'monthly_refill' };
   }
-  if (event.type === 'checkout.session.completed') {
+  if (event.type === 'checkout.session.completed' || event.type === 'checkout.session.async_payment_succeeded') {
     const obj = event.data.object;
-    if (obj.mode === 'payment' && obj.metadata?.kind === 'credit_pack') {
+    if (obj.mode === 'payment' && obj.payment_status === 'paid' && obj.metadata?.kind === 'credit_pack') {
       // Strict: only a canonical unsigned-integer string credits. parseInt would
       // accept "2500usd"; for a money amount from event metadata we require digits.
       const raw = obj.metadata.packCents ?? '';
       if (/^\d+$/.test(raw)) {
         const packCents = Number.parseInt(raw, 10);
-        if (packCents > 0) return { kind: 'topup', packCents };
+        if (Number.isSafeInteger(packCents) && packCents > 0 && packCents === obj.amount_total) {
+          return { kind: 'topup', packCents };
+        }
       }
     }
     return { kind: 'ignore' };

@@ -7,6 +7,7 @@ import { db } from '@pagespace/db/db'
 import { eq } from '@pagespace/db/operators'
 import { users } from '@pagespace/db/schema/auth';
 import { stripe, Stripe } from '@/lib/stripe';
+import { decryptUserRow } from '@pagespace/lib/auth/user-repository';
 import { assertMayHoldStripeCustomer } from '@pagespace/lib/billing/stripe-customer-eligibility';
 import type { AccountType } from '@pagespace/lib/auth/agent/account-type';
 
@@ -57,9 +58,10 @@ export async function getOrCreateStripeCustomer(user: UserForCustomer): Promise<
 
   // Create new customer if needed
   if (!customerId) {
+    const { email, name } = await decryptUserRow(user);
     const customer = await stripe.customers.create({
-      email: user.email,
-      name: user.name || undefined,
+      email,
+      name: name || undefined,
       metadata: { userId: user.id },
     });
     customerId = customer.id;

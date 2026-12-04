@@ -5,5 +5,5 @@
     // support/mock-server-main.ts runs on Node, whose ESM loader needs the .ts extension.
     "allowImportingTsExtensions": true
   },
-  "include": ["**/*.ts"]
+  "include": ["**/*.ts", "**/*.mts"]
 }

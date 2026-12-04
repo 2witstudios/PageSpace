@@ -117,7 +117,7 @@ export async function POST(request: NextRequest) {
     });
 
   } catch (error) {
-    loggers.api.error('Error creating subscription', error instanceof Error ? error : undefined, { error });
+    loggers.api.error('Error creating subscription');
 
     // An agent never holds its own Stripe customer (ADR 0008 Decision 8);
     // getOrCreateStripeCustomer refuses it before any Stripe call.

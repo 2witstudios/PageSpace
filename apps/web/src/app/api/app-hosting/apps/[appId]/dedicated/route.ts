@@ -176,11 +176,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ap
       status: result.status,
     });
   } catch (error) {
-    loggers.api.error(
-      'Dedicated hosting subscription could not be started',
-      error instanceof Error ? error : undefined,
-      { publishedAppId: app.id },
-    );
+    loggers.api.error('Dedicated hosting subscription could not be started');
     // An agent drive owner never holds its own Stripe customer (ADR 0008
     // Decision 8); getOrCreateStripeCustomer refuses it before any Stripe call.
     if (error instanceof AgentStripeCustomerRefusedError) {

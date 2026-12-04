@@ -180,7 +180,7 @@ export const POST = withAdminAuth<RouteContext>(async (adminUser, request, conte
     });
 
   } catch (error) {
-    loggers.api.error('Error gifting subscription', error instanceof Error ? error : undefined);
+    loggers.api.error('Error gifting subscription');
 
     // An agent never holds its own Stripe customer (ADR 0008 Decision 8);
     // getOrCreateStripeCustomer refuses it before any Stripe call.

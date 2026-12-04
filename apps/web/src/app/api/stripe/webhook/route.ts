@@ -13,8 +13,9 @@ import { appleEntitledTier } from '@pagespace/lib/billing/apple/apple-entitlemen
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { resolveWebhookMetadataTierForControlPlane } from './control-plane-tier';
 import { maskEmail } from '@pagespace/lib/audit/mask-email';
-import { userEmailMatch } from '@pagespace/lib/auth/user-repository';
+import { decryptUserRow, userEmailMatch } from '@pagespace/lib/auth/user-repository';
 import { isAgentReservedEmail } from '@pagespace/lib/auth/agent/reserved-email';
+import { classifyStripeEvent } from '@pagespace/lib/billing/credit-core';
 import { applyStripeFunding } from '@pagespace/lib/billing/credit-funding';
 import { getCreditPack } from '@pagespace/lib/billing/credit-pricing';
 import { GIFT_SUBSCRIPTION_METADATA_TYPE } from '@pagespace/lib/billing/wallet-funding';
@@ -140,8 +141,13 @@ export async function POST(request: NextRequest) {
     }
 
     if (outcome === 'duplicate-ack') {
-      // A prior delivery already processed this event to completion.
-      loggers.api.info('Event already processed', { eventId: event.id });
+      if (event.type === 'checkout.session.async_payment_succeeded' && classifyStripeEvent(event).kind === 'topup') {
+        // An older release could acknowledge this event without funding it. The checkout
+        // ledger's unique session key allows a signed resend to recover the missing grant.
+        await fundCreditCheckout(event);
+      } else {
+        loggers.api.info('Event already processed', { eventId: event.id });
+      }
       return NextResponse.json({ received: true }, { status: 200 });
     }
     if (outcome === 'retry') {
@@ -216,54 +222,14 @@ export async function POST(request: NextRequest) {
           break;
         }
 
-        case 'checkout.session.completed': {
+        case 'checkout.session.completed':
+        case 'checkout.session.async_payment_succeeded': {
           // Whole path is retryable: a transient failure in EITHER the handler or
           // funding clears the idempotency marker so Stripe redelivers (see below).
-          const session = event.data.object as Stripe.Checkout.Session;
           await withFundingRetry(event.id, async () => {
-            await handleCheckoutCompleted(session);
-            // Fund the top-up bucket from a credit-pack purchase (no-op for other modes).
-            await applyStripeFunding(event);
+            if (event.type === 'checkout.session.completed') await handleCheckoutCompleted(event.data.object);
+            await fundCreditCheckout(event);
           });
-          // Push the buyer's new balance to their open tabs so the top-up appears
-          // live, and send a payment receipt. Both best-effort, post-commit; never
-          // block the webhook ack (see sendTopupReceiptEmail's own try/catch).
-          // The whole block is wrapped in its own try/catch: this runs AFTER funding
-          // already committed, so a failure here (e.g. the name lookup) must never
-          // escape to the outer catch — that would mark the event processedAt/error
-          // and make a Stripe redelivery classify as duplicate-ack, permanently
-          // skipping the receipt with no retry path even though funding succeeded.
-          if (
-            session.mode === 'payment' &&
-            session.metadata?.kind === 'credit_pack' &&
-            session.metadata?.userId
-          ) {
-            void emitCreditsUpdated(session.metadata.userId);
-
-            try {
-              const buyerEmail = session.customer_details?.email;
-              if (buyerEmail) {
-                const packLabel = getCreditPack(session.metadata.packId ?? '')?.label ?? 'Credit top-up';
-                const buyer = await db
-                  .select({ name: users.name })
-                  .from(users)
-                  .where(eq(users.id, session.metadata.userId))
-                  .limit(1);
-                void sendTopupReceiptEmail({
-                  session,
-                  packLabel,
-                  email: buyerEmail,
-                  userName: buyer[0]?.name ?? 'there',
-                  eventId: event.id,
-                });
-              }
-            } catch (error) {
-              loggers.api.warn('Could not look up buyer for top-up receipt', {
-                eventId: event.id,
-                ...errorLogFields(error),
-              });
-            }
-          }
           break;
         }
 
@@ -357,10 +323,11 @@ export async function POST(request: NextRequest) {
               if (refilled[0]) {
                 void emitCreditsUpdated(refilled[0].id);
                 if (invoice.amount_paid > 0) {
+                  const { email, name } = await decryptUserRow(refilled[0]);
                   void sendSubscriptionReceiptEmail({
                     invoice,
-                    email: refilled[0].email,
-                    userName: refilled[0].name,
+                    email,
+                    userName: name,
                     eventId: event.id,
                   });
                 }
@@ -649,6 +616,38 @@ async function handleSubscriptionDeleted(subscription: Stripe.Subscription) {
   // Storage limits are now computed dynamically from subscription tier - no sync needed
 
   loggers.api.info('Downgraded user to free tier', { userId });
+}
+
+async function fundCreditCheckout(event: Stripe.CheckoutSessionCompletedEvent | Stripe.CheckoutSessionAsyncPaymentSucceededEvent) {
+  const session = event.data.object;
+  const purchase = classifyStripeEvent(event);
+  if (purchase.kind !== 'topup') {
+    if (session.mode === 'payment' && session.metadata?.kind === 'credit_pack' && session.payment_status === 'paid') {
+      loggers.api.warn('Paid Stripe credit checkout has an invalid amount');
+    }
+    return;
+  }
+
+  const funded = await applyStripeFunding(event);
+  if (!funded) return;
+
+  // Only the request that committed the durable purchase row attempts a receipt.
+  // A failed receipt can be omitted without retrying wallet funding or sending a duplicate.
+  void emitCreditsUpdated(funded.userId);
+  const buyerEmail = session.customer_details?.email;
+  if (!buyerEmail) return;
+  try {
+    const packLabel = getCreditPack(session.metadata?.packId ?? '')?.label ?? 'Credit top-up';
+    const [buyer] = await db.select({ name: users.name }).from(users).where(eq(users.id, funded.userId)).limit(1);
+    void sendTopupReceiptEmail({
+      session,
+      packLabel,
+      email: buyerEmail,
+      userName: (await decryptUserRow(buyer))?.name ?? 'there',
+    });
+  } catch {
+    loggers.api.warn('Could not look up buyer for top-up receipt');
+  }
 }
 
 async function handleCheckoutCompleted(session: Stripe.Checkout.Session) {

@@ -76,6 +76,7 @@ function BillingPageContent() {
   const [billingName, setBillingName] = useState<string | null>(null);
 
   const [cancellingSchedule, setCancellingSchedule] = useState(false);
+  const [reactivating, setReactivating] = useState(false);
 
   const success = searchParams.get('success');
 
@@ -179,6 +180,19 @@ function BillingPageContent() {
     }
   };
 
+  const handleReactivate = async () => {
+    setReactivating(true);
+    setError(null);
+    try {
+      await post('/api/stripe/reactivate-subscription', {});
+      await Promise.all([fetchSubscription(), fetchUpcomingInvoice()]);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to reactivate subscription');
+    } finally {
+      setReactivating(false);
+    }
+  };
+
   const handleManagePaymentMethods = async () => {
     setPortalLoading(true);
     setPortalError(null);
@@ -278,7 +292,15 @@ function BillingPageContent() {
               <AlertDescription>
                 Your subscription will end on{' '}
                 {displayPeriodEnd?.toLocaleDateString()}.
-                You can reactivate anytime before then.
+                <Button
+                    variant="outline"
+                    size="sm"
+                    className="ml-2"
+                    onClick={handleReactivate}
+                    disabled={reactivating}
+                  >
+                    {reactivating ? 'Reactivating…' : 'Keep Current Plan'}
+                  </Button>
               </AlertDescription>
             </Alert>
           )}

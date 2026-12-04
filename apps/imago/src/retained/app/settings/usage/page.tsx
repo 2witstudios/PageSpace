@@ -5,7 +5,7 @@ import useSWR from 'swr';
 import { useRouter, useSearchParams } from '@/retained-adapters/navigation';
 import Link from '@/retained-adapters/link';
 import { Alert, AlertDescription } from '@/retained/components/ui/alert';
-import { CheckCircle, AlertTriangle } from 'lucide-react';
+import { AlertTriangle } from 'lucide-react';
 import { useBillingVisibility } from '@/retained/hooks/useBillingVisibility';
 import { fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
 import { CreditBalanceCard } from '@/retained/components/billing/CreditBalanceCard';
@@ -74,12 +74,15 @@ export default function UsagePage() {
       title="Usage"
       lede="Your personal credits, where they went, and the automations that spend them."
     >
-      {showBilling && creditsParam === 'success' && (
-        <Alert className="border-green-200 bg-green-50 dark:border-green-800 dark:bg-green-950/20">
-          <CheckCircle className="h-4 w-4 text-green-600" />
-          <AlertDescription className="text-green-800 dark:text-green-200">
-            Credits added! Your top-up balance has been updated.
-          </AlertDescription>
+      {showBilling && (creditsParam === 'pending' || creditsParam === 'success') && (
+        <Alert>
+          <AlertDescription>Check your top-up balance below. Credits appear after payment is confirmed.</AlertDescription>
+        </Alert>
+      )}
+      {showBilling && creditsParam === 'failed' && (
+        <Alert variant="destructive">
+          <AlertTriangle className="h-4 w-4" />
+          <AlertDescription>Payment wasn’t confirmed. Check your top-up balance before trying again.</AlertDescription>
         </Alert>
       )}
       {showBilling && creditsParam === 'canceled' && (

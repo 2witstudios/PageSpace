@@ -211,13 +211,13 @@ describe('UsagePage (/account/usage)', () => {
     });
   });
 
-  test('confirms a credit purchase that succeeded', () => {
+  test('shows an unconfirmed credit purchase after a legacy success return', () => {
     state.query = 'credits=success';
     render(<UsagePage />);
     assert({
-      given: 'a return from a successful credit purchase with billing on',
-      should: 'confirm the top-up',
-      actual: screen.queryByText(/Credits added!/) !== null,
+      given: 'a credit purchase return with billing on',
+      should: 'show the top-up as unconfirmed',
+      actual: screen.queryByText(/Credits appear after payment is confirmed/) !== null,
       expected: true,
     });
   });

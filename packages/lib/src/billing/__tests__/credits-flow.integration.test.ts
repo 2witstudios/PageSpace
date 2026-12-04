@@ -551,7 +551,7 @@ const invoicePaid = (id: string, customer: string, periodStart: number, periodEn
 const creditPackCheckout = (id: string, customer: string, packCents: number) => ({
   id: `evt_${id}`,
   type: 'checkout.session.completed',
-  data: { object: { id, customer, mode: 'payment', metadata: { kind: 'credit_pack', packCents: String(packCents) } } },
+  data: { object: { id, customer, mode: 'payment', payment_status: 'paid', amount_total: packCents, metadata: { kind: 'credit_pack', packCents: String(packCents) } } },
 });
 
 // Relative to "now" so the funded window is ALWAYS active during the test. A

@@ -4,6 +4,7 @@ import { eq } from '@pagespace/db/operators'
 import { users } from '@pagespace/db/schema/auth';
 import { authenticateRequestWithOptions, isAuthError } from '@/lib/auth';
 import { stripe, Stripe } from '@/lib/stripe';
+import { decryptUserRow } from '@pagespace/lib/auth/user-repository';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import {
@@ -40,26 +41,32 @@ export async function GET(request: NextRequest) {
 
     if (!user.stripeCustomerId) {
       auditRequest(request, { eventType: 'data.read', userId, resourceType: 'billing_address', resourceId: 'self', details: { hasCustomer: false } });
-      return NextResponse.json({ address: null, name: user.name, email: user.email });
+      const { name, email } = await decryptUserRow(user);
+      return NextResponse.json({ address: null, name, email });
     }
 
     // Get customer
     const customer = await stripe.customers.retrieve(user.stripeCustomerId);
     if (customer.deleted) {
       auditRequest(request, { eventType: 'data.read', userId, resourceType: 'billing_address', resourceId: 'self', details: { hasCustomer: false } });
-      return NextResponse.json({ address: null, name: user.name, email: user.email });
+      const { name, email } = await decryptUserRow(user);
+      return NextResponse.json({ address: null, name, email });
     }
 
     auditRequest(request, { eventType: 'data.read', userId, resourceType: 'billing_address', resourceId: 'self', details: { hasCustomer: true } });
 
+    const { name, email } = await decryptUserRow({
+      name: customer.name ? null : user.name,
+      email: customer.email ? null : user.email,
+    });
     return NextResponse.json({
       address: customer.address,
-      name: customer.name || user.name,
-      email: customer.email || user.email,
+      name: customer.name || name,
+      email: customer.email || email,
     });
 
-  } catch (error) {
-    loggers.api.error('Error fetching billing address', error instanceof Error ? error : undefined);
+  } catch {
+    loggers.api.error('Error fetching billing address');
     return NextResponse.json(
       { error: 'Failed to fetch billing address' },
       { status: 500 }
@@ -103,9 +110,10 @@ export async function PUT(request: NextRequest) {
     // Get or create customer with rollback on failure
     let customerId = user.stripeCustomerId;
     if (!customerId) {
+      const account = await decryptUserRow(user);
       const customer = await stripe.customers.create({
-        email: user.email,
-        name: name || user.name || undefined,
+        email: account.email,
+        name: name || account.name || undefined,
         address: {
           line1: address.line1,
           line2: address.line2 || undefined,
@@ -159,7 +167,7 @@ export async function PUT(request: NextRequest) {
     });
 
   } catch (error) {
-    loggers.api.error('Error updating billing address', error instanceof Error ? error : undefined);
+    loggers.api.error('Error updating billing address');
 
     if (error instanceof AgentStripeCustomerRefusedError) {
       return NextResponse.json({ error: error.message }, { status: 403 });

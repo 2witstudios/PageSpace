@@ -1,4 +1,51 @@
-# Stripe readiness for the Organizations & Wallets cutover
+# Stripe billing rollout and cutover records
+
+## Personal checkout release — December 2026
+
+This section applies to [PR #3111](https://github.com/2witstudios/PageSpace/pull/3111).
+It uses the normal Web release and the existing production approval. The historical
+Organizations & Wallets procedure below concerns a separate catalog and schema migration.
+
+A read-only Stripe check on December 4, 2026 confirmed one enabled live destination
+for `https://pagespace.ai/api/stripe/webhook` on `2026-02-25.clover`. The former
+`2025-08-27.basil` destination is disabled. The enabled destination subscribes to
+subscription created, updated and deleted, Checkout completed, invoice paid, and
+invoice payment failed. The delayed-payment completion event was absent.
+
+### Delayed credit top-up handoff
+
+1. Keep the merge on hold until the Stripe owner adds
+   `checkout.session.async_payment_succeeded` to the enabled Clover destination
+   in live Workbench and verifies the saved event list. Retain all six existing
+   events, the URL, API version and signing secret. Leave the destination
+   enabled so Stripe can retry deliveries.
+2. Identify unsettled delayed credit-pack checkouts and undelivered paid events
+   before switching web fleets. Hold new delayed checkouts during the handoff.
+   Keep the webhook on the outgoing handler until it can switch to the incoming
+   version as a unit. If a mixed-version window is unavoidable, temporarily
+   return a retryable HTTP 503 for the webhook at the ingress during that window.
+   Restore delivery only when the incoming version alone handles the route.
+   If those controls are unavailable, keep the release on hold and schedule a
+   maintenance window with the deployment owner. Record the cutover interval
+   and review Stripe's **Event deliveries** tab.
+3. Verify wallet grants for any delayed payments that cleared during the
+   handoff. If Stripe shows a paid `checkout.session.async_payment_succeeded`
+   event that the outgoing handler acknowledged and the Checkout session lacks
+   its `topup_purchase` ledger row, use **Resend** for that event to the enabled
+   Clover destination after the new handler is serving. Confirm the buyer's
+   ledger contains exactly one grant for that session and the expected cents.
+   The incoming handler rechecks a signed paid resend against the existing
+   unique session key even if the event marker is already processed. Keep the
+   marker and use the provider's supported resend window. If that event is
+   unavailable or outside the window, escalate through the billing incident
+   process with the payment and ledger evidence. [Stripe event delivery and retries](https://docs.stripe.com/webhooks#event-delivery-behaviors)
+4. Reopen delayed checkouts after reconciling the tracked pre-cutover sessions
+   and restoring delivery. Only the webhook that commits a new purchase ledger
+   row attempts a receipt. This keeps receipt attempts at most once per session
+   after the email provider's idempotency window expires. Email is best effort
+   and its availability does not affect the settled wallet grant.
+
+## Historical Organizations & Wallets cutover — October 2026
 
 Updated 2026-10-14: [the current operator package](billing-cutover/README.md) supersedes the preparation gates below.
 The confirmed account now has active test prices, matching public configuration, separate personal/org portals,
@@ -10,7 +57,7 @@ inactive live org prices, and deployment remain unchanged.
 Production preflight, backup/restore, real live destination delivery and cutover remain owner launch gates.
 See the package's explicit evidence boundaries; a passing focused test is not complete acceptance.
 
-## Historical inventory and preparation record
+### Historical inventory and preparation record
 
 Prepared 2026-10-14 from read-only Stripe inventory and the candidate at
 `14405ed4` (before this integration commit). **Not ready to cut over.** This record supplements
@@ -18,7 +65,7 @@ Prepared 2026-10-14 from read-only Stripe inventory and the candidate at
 [organization first-payment cutover](org-first-payment-cutover.md); it does not
 authorize changing a subscriber's plan or starting maintenance.
 
-## Account and verified inventory
+### Account and verified inventory
 
 The CLI live account is `acct_1S2LlQPRnBcvXFso`, account email
 `2witstudios@gmail.com`, display name `2witstudios`. Charges and payouts are enabled.
@@ -57,7 +104,7 @@ that account is a sandbox under the same login and select its credentials, or
 provision and configure a test catalog under the confirmed account. Verify the
 test Pro price and publishable key too; price IDs alone do not fix an account mismatch.
 
-## Advance preparation gates
+### Advance preparation gates
 
 1. Create a distinct organization Business product and two licensed recurring
    USD monthly prices: base 5000 cents, quantity 1, metadata `included_seats=5`;
@@ -85,15 +132,13 @@ test Pro price and publishable key too; price IDs alone do not fix an account mi
 5. Verify the deployed Stripe secret key belongs to this live account and its
    webhook secret matches the destination. Secret presence alone is not evidence
    of account/signing-secret correctness. Keep secret values out of this record.
-6. Review webhook payload compatibility: destination
-   `we_1S8OGXPRnBcvXFsodf8vuyam` is enabled at
-   `https://pagespace.ai/api/stripe/webhook`, version `2025-08-27.basil`; the SDK
-   requests `2026-02-25.clover`. All six handled events are subscribed:
-   subscription created/updated/deleted, checkout completed, invoice paid and
-   invoice payment failed. Test the actual destination payload shape against
-   the candidate, especially invoice subscription and line identity. If a new
-   destination/version is required, stage it disabled with its signing secret
-   and define a delivery handover; do not replace the running destination early.
+6. The October inventory recorded the live webhook destination on
+   `2025-08-27.basil` while the SDK requested `2026-02-25.clover`. The migration
+   called for testing the destination payload shape with the candidate,
+   especially invoice subscription and line identity. The historical plan
+   staged any replacement destination disabled and recorded a delivery
+   handover. See the [December personal checkout release](#personal-checkout-release--december-2026)
+   for the verified live destination.
 
 **Catalog preparation complete:** after the owner fixed CLI permissions, both
 inactive prices were created and their live IDs wired into web/admin configuration.
@@ -119,7 +164,7 @@ price IDs. The existing price-identity and organization subscription-adapter
 unit suites passed (8 tests). This is not a real payment/webhook integration test
 or a production database preflight; those remain release gates.
 
-## Maintenance window order
+### Maintenance window order
 
 1. Freeze the exact candidate SHA and save the validated inventory, manifest,
    test results, DB backup and fleet topology. Pause external schedulers and
@@ -148,7 +193,7 @@ or a production database preflight; those remain release gates.
    counts. Resume deliveries and workers under maintenance, verify reconciliation,
    then reopen traffic after the acceptance checks below.
 
-## Acceptance evidence before closing maintenance
+### Acceptance evidence before closing maintenance
 
 - Personal Free/Pro entitlement matches Stripe and no retired personal tier remains.
 - Existing credit value and wallet/ledger opening balances reconcile; duplicate

@@ -836,6 +836,11 @@
       "import": "./dist/billing/credit-pricing.js",
       "require": "./dist/billing/credit-pricing.js"
     },
+    "./billing/stripe-return": {
+      "types": "./dist/billing/stripe-return.d.ts",
+      "import": "./dist/billing/stripe-return.js",
+      "require": "./dist/billing/stripe-return.js"
+    },
     "./billing/money-model": {
       "types": "./dist/billing/money-model.d.ts",
       "import": "./dist/billing/money-model.js",
@@ -3775,6 +3780,9 @@
       ],
       "billing/credit-funding": [
         "./dist/billing/credit-funding.d.ts"
+      ],
+      "billing/stripe-return": [
+        "./dist/billing/stripe-return.d.ts"
       ],
       "billing/money-model": [
         "./dist/billing/money-model.d.ts"
