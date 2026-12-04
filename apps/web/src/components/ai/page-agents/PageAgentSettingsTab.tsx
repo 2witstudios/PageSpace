@@ -313,8 +313,10 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
   // display never caught up (review finding — chatgpt-codex-connector on
   // PR #2299, round 26, thread r3694897525).
   const providerOrModelTouched = providerTouchedRef.current || modelTouchedRef.current;
-  const displayedProvider = providerOrModelTouched ? selectedProvider : (config?.aiProvider || selectedProvider);
-  const displayedModel = providerOrModelTouched ? selectedModel : (config?.aiModel || selectedModel);
+  // A partial override falls back to the effective pair loaded by the host.
+  const showSavedPair = !providerOrModelTouched && config?.aiProvider && config.aiModel;
+  const displayedProvider = showSavedPair ? config.aiProvider : selectedProvider;
+  const displayedModel = showSavedPair ? config.aiModel : selectedModel;
 
   // Reset form when config changes — but NOT when this surface has its own
   // unsaved edits from an EXTERNAL update (a different pane's Settings tab

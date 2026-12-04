@@ -72,9 +72,12 @@ beforeEach(() => {
  * `vi.fn()`s here would skip every re-render a real save actually causes in
  * production, making this an unfaithful re-creation of the bug.
  */
-const Harness = forwardRef<PageAgentSettingsTabRef, { onDirtyChange: (isDirty: boolean) => void }>(
-  ({ onDirtyChange }, ref) => {
-    const [config, setConfig] = useState(initialConfig);
+const Harness = forwardRef<PageAgentSettingsTabRef, {
+  onDirtyChange: (isDirty: boolean) => void;
+  initial?: HarnessAgentConfig;
+}>(
+  ({ onDirtyChange, initial = initialConfig }, ref) => {
+    const [config, setConfig] = useState(initial);
     const [selectedProvider, setSelectedProvider] = useState('openai');
     const [selectedModel, setSelectedModel] = useState('openai/gpt-6-luna');
     return (
@@ -98,6 +101,17 @@ const Harness = forwardRef<PageAgentSettingsTabRef, { onDirtyChange: (isDirty: b
 Harness.displayName = 'Harness';
 
 describe('PageAgentSettingsTab dirty tracking', () => {
+  it('shows the effective pair when the stored override is incomplete', async () => {
+    const user = userEvent.setup();
+    const onDirtyChange = vi.fn();
+    render(<Harness onDirtyChange={onDirtyChange} initial={{ ...initialConfig, aiProvider: 'ollama', aiModel: undefined }} />);
+    await user.click(screen.getByRole('button', { name: /behavior/i }));
+
+    expect(screen.getByRole('combobox', { name: 'AI Provider' }).textContent).toBe('OpenAI');
+    expect(screen.getByRole('combobox', { name: 'Model' }).textContent).toBe('GPT-6 Luna');
+    expect(onDirtyChange).not.toHaveBeenCalledWith(true);
+  });
+
   it('reports dirty when only the chat model is changed without editing other fields', async () => {
     const user = userEvent.setup();
     const onDirtyChange = vi.fn();
