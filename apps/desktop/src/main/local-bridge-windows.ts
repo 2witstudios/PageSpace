@@ -1,12 +1,13 @@
-import { dialog, safeStorage } from 'electron';
-import { readFile, rm, writeFile } from 'node:fs/promises';
+import { safeStorage } from 'electron';
+import { randomUUID } from 'node:crypto';
+import { readFile, rename, rm, writeFile } from 'node:fs/promises';
 import type { DesktopPermissions } from '@pagespace/lib/env-bridge/desktop-pairing';
 import { hasErrorCode } from './error-utils';
-import { mainWindow } from './state';
+import { bridgeConsentDialog as consentDialog } from './local-bridge-permission-dialog';
 
 const KEY_STORAGE_ERROR = 'PageSpace could not access its device key in Windows encrypted storage.';
 
-export async function windowsBridgeKey(action: 'read' | 'write' | 'delete', journal: string, data?: string) {
+export async function windowsBridgeKey(action: 'read' | 'write' | 'update' | 'delete', journal: string, data?: string) {
   const path = `${journal}.dpapi`;
   try {
     if (action === 'delete') {
@@ -19,19 +20,22 @@ export async function windowsBridgeKey(action: 'read' | 'write' | 'delete', jour
       await writeFile(path, safeStorage.encryptString(data), { flag: 'wx', flush: true });
       return null;
     }
+    if (action === 'update') {
+      if (!data) throw new Error(KEY_STORAGE_ERROR);
+      const temporary = `${path}.${randomUUID()}.tmp`;
+      try {
+        await writeFile(temporary, safeStorage.encryptString(data), { flag: 'wx', flush: true });
+        await rename(temporary, path);
+      } finally {
+        await rm(temporary, { force: true }).catch(() => undefined);
+      }
+      return null;
+    }
     return safeStorage.decryptString(await readFile(path));
   } catch (error) {
     if (action === 'read' && hasErrorCode(error, 'ENOENT')) return null;
     throw new Error(KEY_STORAGE_ERROR);
   }
-}
-
-function consentDialog(message: string, detail: string, buttons: string[], signal: AbortSignal) {
-  const cancelId = buttons.length - 1;
-  if (signal.aborted) return Promise.resolve({ response: cancelId });
-  const options = { type: 'question' as const, title: 'PageSpace', message, detail, buttons, cancelId, defaultId: cancelId, signal };
-  const window = mainWindow;
-  return window && !window.isDestroyed() ? dialog.showMessageBox(window, options) : dialog.showMessageBox(options);
 }
 
 export async function windowsBridgeConsent(

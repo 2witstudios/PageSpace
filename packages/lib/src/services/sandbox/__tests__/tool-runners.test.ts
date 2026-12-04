@@ -2891,6 +2891,16 @@ describe('a LOCAL environment\'s two refusals stay distinguishable all the way t
     expect(pendingChallengeIdOf('ask_pending:ch_1')).toBe('ch_1');
   });
 
+  it('sends the owner to Desktop permissions when local Desktop consent refuses a command', async () => {
+    const { deps } = makeDeps({ reconnect: async () => makeSandbox({
+      runCommand: async () => { throw new LocalEnvGrantDeniedError('env-1', 'desktop_permission_denied'); },
+    }) });
+    const result = await runBashInSandbox({ command: 'pwd', ctx: makeCtx(), deps });
+    expect(result).toMatchObject({ success: false, reason: 'local_machine_denied' });
+    expect((result as { error: string }).error).toContain('Edit permissions');
+    expect((result as { error: string }).error).not.toContain('env-policy.json');
+  });
+
   it('given the MACHINE refuses because the user is not a principal in its policy file, bash should answer local_machine_denied naming the word and the fix — not execution_failed', async () => {
     const { deps } = makeDeps({ reconnect: async () => makeSandbox({ runCommand: async () => { throw new LocalEnvGrantDeniedError('env-1', 'principal_not_allowed'); } }) });
     const result = await runBashInSandbox({ command: 'pwd', ctx: makeCtx(), deps });

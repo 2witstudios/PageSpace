@@ -322,6 +322,7 @@ describe('localLaunch / localPtyEndMessage', () => {
   it('says nothing for a normal end, and something actionable for every other', () => {
     expect(localPtyEndMessage('exited')).toBeUndefined();
     expect(localPtyEndMessage('closed')).toBeUndefined();
+    expect(localPtyEndMessage('desktop_permission_denied')).toContain('Edit permissions');
     for (const reason of ['not_connected', 'paused', 'denied', 'unsupported', 'declined', 'approval_expired', 'approval_unavailable', 'channel_error', 'stalled', 'disconnected', 'revoked', 'error', 'something_new']) {
       expect(localPtyEndMessage(reason)).toEqual(expect.any(String));
     }

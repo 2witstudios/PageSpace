@@ -47,6 +47,7 @@ import { del, fetchWithAuth, patch } from '@/lib/auth/auth-fetch';
 import { useEditingSession } from '@/stores/useEditingSession';
 import { EnvActivityPanel } from '@/components/agents/EnvActivityPanel';
 import { intersectCapabilities } from '@pagespace/lib/env-bridge/intersect-capabilities';
+import { DESKTOP_PERMISSION_GUIDANCE } from '@pagespace/lib/env-bridge/desktop-pairing';
 import { GRANT_OPS, type GrantOp } from '@pagespace/lib/env-bridge/grant';
 import { SERVER_POLICY_OPS, type DriveEnvDTO } from '@pagespace/lib/drive-envs/env-contract';
 
@@ -209,7 +210,7 @@ export function EnvironmentEditor({ driveId, env, viewerId, canAdminister, onCha
               <h3 id={`policy-${env.id}`} className="text-sm font-semibold">
                 What PageSpace may ask this machine to do
               </h3>
-              <p className="text-xs text-muted-foreground">Enforced when a grant is signed. The machine&apos;s own policy file applies on top.</p>
+              <p className="text-xs text-muted-foreground">These settings control what PageSpace can request. The computer also enforces its own permissions.</p>
             </div>
             <div className="space-y-3">
               {SERVER_POLICY_TOGGLES.map(({ op, label, hint }) => {
@@ -243,8 +244,14 @@ export function EnvironmentEditor({ driveId, env, viewerId, canAdminister, onCha
             <p className="text-xs text-muted-foreground">
               {env.capabilities === null
                 ? 'The machine has not connected yet, so nothing can run until it does.'
-                : 'Machine advertised ∩ PageSpace allows. The machine’s own policy file (mode, roots, principals) may narrow this further; the server cannot see it.'}
+                : 'This combines the computer’s advertised capabilities with the switches above. The computer’s local permissions and approvals can further restrict individual requests.'}
             </p>
+            {isOwner && (
+              <p className="text-xs text-muted-foreground">
+                Paired with PageSpace Desktop? {DESKTOP_PERMISSION_GUIDANCE}
+                {' '}For a CLI pairing, run <code>pagespace env policy</code> on the paired computer.
+              </p>
+            )}
           </section>
 
           <section className="flex flex-wrap gap-2" aria-label="Environment actions">

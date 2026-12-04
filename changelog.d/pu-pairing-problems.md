@@ -1,0 +1,1 @@
+- Fixed the macOS computer-pairing permission dialog so account and folder details, permission choices, and action buttons are readable and accessible.

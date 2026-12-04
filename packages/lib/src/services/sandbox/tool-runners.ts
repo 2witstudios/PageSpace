@@ -49,6 +49,7 @@ import { getValidatedEnv } from '../../config/env-validation';
 import type { ExecutableSandbox, SandboxRunResult } from './sandbox-client/types';
 import { LocalEnvUnsupportedError } from './sandbox-host';
 import { LocalEnvGrantDeniedError, LocalEnvServerDeniedError } from './sandbox-client/local-env-sandbox-host';
+import { DESKTOP_PERMISSION_DENIED, DESKTOP_PERMISSION_GUIDANCE } from '../../env-bridge/desktop-pairing';
 import type { ExecDenyReason } from '../../env-bridge/decide-execution';
 import { wasDisconnectedBeforeStart, SandboxCommandTimeoutError, SandboxOutputLimitError } from './sandbox-client/operation-errors';
 import { findSentinel } from './sandbox-client/stdout-sentinel';
@@ -562,13 +563,8 @@ export type SandboxToolDenialReason =
    */
   | 'local_approval_required'
   /**
-   * The MACHINE refused the grant under its own policy file
-   * (`~/.pagespace/env-policy.json`): the requester is not a principal, the
-   * path or cwd is outside its roots, the op is not allowed. A fourth word
-   * because the fix is on that computer's policy file — not `env connect`,
-   * not the settings page — and retrying never helps. The daemon's own deny
-   * word rides in the message so the person can match it to the machine's
-   * audit log.
+   * The machine refused under its CLI policy file or its Desktop consent.
+   * The message points to the permission controls on the paired computer.
    */
   | 'local_machine_denied'
   | 'error';
@@ -782,6 +778,9 @@ function isMachinePolicyDenyReason(reason: string): reason is MachinePolicyDenyR
  * `server_denied`, `approval_expired`, …).
  */
 export function machineDenialMessage(reason: string): string | null {
+  if (reason === DESKTOP_PERMISSION_DENIED) {
+    return `The permissions saved in PageSpace Desktop blocked this operation. Machine reason: ${reason}. ${DESKTOP_PERMISSION_GUIDANCE} Ask the owner to review the permission before retrying.`;
+  }
   if (!isMachinePolicyDenyReason(reason)) return null;
   return `${DENIAL_MESSAGES.local_machine_denied} Machine reason: ${reason}. ${MACHINE_DENIAL_FIXES[reason]}`;
 }

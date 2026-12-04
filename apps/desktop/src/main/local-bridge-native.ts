@@ -47,8 +47,10 @@ async function nativeBridge(args: string[], data: string | undefined, timeout: n
   });
 }
 
-export function bridgeKeychain(action: 'read' | 'write' | 'delete', envId: string, data?: string) {
-  return nativeBridge([action, envId], data, 30_000, 'Unlock macOS Keychain to connect this computer.');
+export async function bridgeKeychain(action: 'read' | 'write' | 'update' | 'delete', envId: string, data?: string) {
+  const result = await nativeBridge([action, envId], data, 30_000, 'Unlock macOS Keychain to connect this computer.');
+  if (action === 'update' && result === null) throw new Error('The Desktop pairing is missing from macOS Keychain.');
+  return result;
 }
 
 export function bridgeConsent(details: { account: string; origin: string; drive: string; folder: string }) {

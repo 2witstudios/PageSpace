@@ -169,9 +169,12 @@ const verified = (frame: Frame) => verifyMachineResult({ frame: frame as Machine
 describe('dispatcher — every grant: verifyGrant → decideExecution → runner ONLY on allow; every reply signed; every decision audited', () => {
   it('refuses a signed command when Desktop approved file reads only', async () => {
     const h = harness({ localOperationLimit: ['fs_read'] });
-    expect(await h.dispatcher.handle(execFrame())).toMatchObject({
-      kind: 'reply', frame: { type: 'grant_denied', reason: 'machine_denied' },
+    const result = await h.dispatcher.handle(execFrame());
+    expect(result).toMatchObject({
+      kind: 'reply', frame: { type: 'grant_denied', reason: 'desktop_permission_denied' },
     });
+    expect(verified((result as { frame: Frame }).frame)).toMatchObject({ ok: true });
+    expect(h.audits).toEqual([expect.objectContaining({ op: 'exec', verdict: 'deny:desktop_permission_denied' })]);
     expect(h.spawnRun).not.toHaveBeenCalled();
   });
 

@@ -90,6 +90,8 @@ describe('the editor — owner', () => {
     expect(readFiles).toBeChecked();
     expect(runCommands).not.toBeChecked();
     expect(runCommands).toBeEnabled();
+    expect(editor).toHaveTextContent('choose Edit permissions');
+    expect(editor).toHaveTextContent('pagespace env policy');
     // Effective: machine advertises shell+fs, PageSpace allows fs_read only ⇒ read possible, write and exec not, terminal (no pty) not.
     const effective = screen.getByTestId('env-effective');
     const allowed = Object.fromEntries([...effective.querySelectorAll('li')].map((li) => [li.getAttribute('data-op'), li.getAttribute('data-allowed')]));

@@ -347,6 +347,7 @@ describe('PtyChannelRegistry', () => {
       [new EnvBridgeError('not_connected', 'x'), 'not_connected'],
       [new EnvBridgeError('server_denied', 'x', { reason: 'paused' }), 'paused'],
       [new EnvBridgeError('server_denied', 'x', { reason: 'server_denied' }), 'denied'],
+      [new EnvBridgeError('desktop_permission_denied', 'x'), 'desktop_permission_denied'],
     ] as const) {
       const t = setup(() => {
         throw error;
@@ -361,6 +362,14 @@ describe('PtyChannelRegistry', () => {
     const t = setup(() => ({ type: 'grant_denied', grantId: 'g', reason: 'op_not_advertised', sig: 'AAAA' }));
     const r = recorder();
     expect(await t.registry.open({ envId: ENV, principal: PRINCIPAL, cols: 80, rows: 24, listener: r.listener })).toEqual({ kind: 'ended', reason: 'unsupported' });
+  });
+
+  it('passes a Desktop permission refusal through to the terminal pane', async () => {
+    const reason = 'desktop_permission_denied';
+    const t = setup(() => ({ type: 'grant_denied', grantId: 'g', reason, sig: 'AAAA' }));
+    const r = recorder();
+    expect(await t.registry.open({ envId: ENV, principal: PRINCIPAL, cols: 80, rows: 24, listener: r.listener })).toEqual({ kind: 'ended', reason });
+    expect(r.events).toEqual([`exit:null:${reason}`]);
   });
 
   it('endEnv should end every terminal and every waiting open of that env, and nothing else', async () => {

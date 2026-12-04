@@ -16,6 +16,7 @@ import { APP_IDENTITY } from '../shared/current-app-identity';
 import { getAppOrigin } from './app-url';
 import { getOrLoadSession } from './auth-session';
 import { bridgeConsent, bridgeKeychain, localBridgeNativeExecutable, stopNativeBridgeTools, windowsBridgeRootId } from './local-bridge-native';
+import { reviewBridgePermissions } from './local-bridge-permission-dialog';
 import { windowsBridgeConsent, windowsBridgeKey } from './local-bridge-windows';
 import { logger } from './logger';
 import { SESSION_COOKIE_NAME } from './session-cookie';
@@ -30,6 +31,8 @@ const savedPairing = desktopPairingDetails.extend({
   machinePublicKey: z.string().min(1),
   privateKey: z.string().min(1),
   permissions: desktopPermissions,
+  // The original permissions are part of the signed pairing proof.
+  localPermissions: desktopPermissions.optional(),
   root: z.string().min(1),
   rootDevice: z.string(),
   rootInode: z.string(),
@@ -44,10 +47,13 @@ const journals = new Map<string, Journal>();
 const running = new Map<string, Running>();
 const starting = new Set<string>();
 const stopping = new Map<string, Promise<void>>();
+const removing = new Set<string>();
 let generation = 0;
 let suspensions = 0;
 let pairingInProgress = false;
 let permissionDialog: AbortController | undefined;
+let editingPermissions: string | undefined;
+let permissionSave: Promise<unknown> | undefined;
 let issuingPairing = false;
 let pendingPairing: { driveId: string; origin: string; generation: number; deadline: number; userCode: string } | undefined;
 let updateMenu = () => {};
@@ -64,7 +70,7 @@ export function supportsLocalBridge() {
     (process.platform === 'darwin' && (major > 24 || (major === 24 && minor >= 4))));
 }
 
-function bridgeKey(action: 'read' | 'write' | 'delete', envId: string, data?: string) {
+function bridgeKey(action: 'read' | 'write' | 'update' | 'delete', envId: string, data?: string) {
   return process.platform === 'win32'
     ? windowsBridgeKey(action, journalPath(envId), data)
     : bridgeKeychain(action, envId, data);
@@ -123,7 +129,7 @@ function localMachineName() {
 }
 
 export async function startLocalBridgePairing(driveId: string, surface: DesktopPairingSurface) {
-  if (isQuitting || suspensions > 0 || pairingInProgress || issuingPairing) return false;
+  if (isQuitting || suspensions > 0 || pairingInProgress || editingPermissions || issuingPairing) return false;
   const origin = getAppOrigin();
   const existing = pendingPairing;
   if (existing?.generation === generation && existing.origin === origin && existing.deadline > Date.now()) {
@@ -154,7 +160,7 @@ export async function startLocalBridgePairing(driveId: string, surface: DesktopP
     try {
       const { status } = desktopPairingDecision.parse(await callPairing(origin, { action: 'poll', userCode, deviceCode }));
       if (!current()) return;
-      if (status === 'pending' || pairingInProgress) {
+      if (status === 'pending' || pairingInProgress || editingPermissions) {
         setTimeout(() => void poll(), 4_000).unref();
         return;
       }
@@ -193,17 +199,24 @@ const enrollmentStatus = ({ origin, ownerId, driveId, envId }: SavedPairing) =>
   callPairing(origin, { action: 'status', ownerId, driveId, envId });
 
 async function removeEnrollment(envId: string) {
+  if (removing.has(envId)) return;
+  removing.add(envId);
+  if (editingPermissions === envId) permissionDialog?.abort();
   try {
+    await stopBridge(envId);
+    if (editingPermissions === envId) await permissionSave?.catch(() => undefined);
     await bridgeKey('delete', envId);
     await unlink(journalPath(envId)).catch(() => undefined);
     journals.delete(envId);
-    updateMenu();
   } catch {
     // The operating system can refuse key deletion. The revoked server enrollment remains unusable.
+  } finally {
+    removing.delete(envId);
+    updateMenu();
   }
 }
 
-async function confirmEnrollment(pairing: SavedPairing, expectedGeneration: number) {
+async function confirmEnrollment(pairing: SavedPairing, expectedGeneration: number, existingOnly: boolean) {
   const { envId, origin, requestId, machinePublicKey, machineName, permissions, privateKey } = pairing;
   // A lost final response is recovered with an authenticated, read-only
   // status check. The pairing request itself can never create twice.
@@ -215,7 +228,7 @@ async function confirmEnrollment(pairing: SavedPairing, expectedGeneration: numb
       await removeEnrollment(envId);
       throw error;
     }
-    if (!(error instanceof PairingError) || error.status !== 404) throw error;
+    if (existingOnly || pairing.localPermissions || !(error instanceof PairingError) || error.status !== 404) throw error;
   }
   if (generation !== expectedGeneration) return;
   const key = createPrivateKey({ key: Buffer.from(privateKey, 'base64'), format: 'der', type: 'pkcs8' });
@@ -265,7 +278,7 @@ export async function withLocalBridgesStopped<T>(action: () => T | Promise<T>): 
   suspensions += 1;
   updateMenu();
   try {
-    await Promise.all([...Array.from(running.keys(), stopBridge), ...stopping.values()]);
+    await Promise.all([...Array.from(running.keys(), stopBridge), ...stopping.values(), permissionSave?.catch(() => undefined)]);
     return await action();
   } finally {
     suspensions -= 1;
@@ -285,8 +298,8 @@ export function prepareLocalBridgeQuit(): Promise<void> {
   return quitShutdown;
 }
 
-async function resumeBridge(envId: string) {
-  if (isQuitting || suspensions > 0 || running.has(envId) || starting.has(envId) || stopping.has(envId)) return;
+async function resumeBridge(envId: string, { existingOnly = false, permissionsSaved = false } = {}) {
+  if (isQuitting || suspensions > 0 || running.has(envId) || starting.has(envId) || stopping.has(envId) || removing.has(envId)) return;
   const expectedGeneration = generation;
   starting.add(envId);
   updateMenu();
@@ -303,11 +316,11 @@ async function resumeBridge(envId: string) {
       throw new PairingError('The approved folder moved or was replaced. Connect again to choose a folder.', 409);
     }
     if (generation !== expectedGeneration) return;
-    await confirmEnrollment(pairing, expectedGeneration);
+    await confirmEnrollment(pairing, expectedGeneration, existingOnly);
     if (generation !== expectedGeneration) return;
 
     const path = journalPath(envId);
-    const ops = desktopPolicyOps(pairing.permissions);
+    const ops = desktopPolicyOps(pairing.localPermissions ?? pairing.permissions);
 
     const child = fork(join(app.getAppPath(), 'build', 'local-bridge', 'bridge.cjs'), [], {
       cwd: dirname(path),
@@ -337,35 +350,45 @@ async function resumeBridge(envId: string) {
         await enrollmentStatus(pairing);
       } catch (error) {
         if (running.get(envId) === active && error instanceof PairingError && [401, 403, 404, 410].includes(error.status)) {
-          await stopBridge(envId);
           if (error.status === 410) await removeEnrollment(envId);
+          else await stopBridge(envId);
         }
       } finally {
         checking = false;
       }
     }, 30_000);
     const active: Running = { child, status: 'Reconnecting', timer };
+    let awaitingEditedConnection = permissionsSaved;
     running.set(envId, active);
     child.on('message', (status: unknown) => {
       if (running.get(envId) !== active) return;
       if (status === 'connected' || status === 'reconnecting') {
+        if (status === 'connected') awaitingEditedConnection = false;
         active.status = status === 'connected' ? 'Connected' : 'Reconnecting';
         updateMenu();
       }
-      if (status === 'revoked') void stopBridge(envId).then(() => removeEnrollment(envId));
+      if (status === 'revoked') void removeEnrollment(envId);
       if (status === 'folder_unavailable') {
         void stopBridge(envId);
         showError(new PairingError('The approved folder moved or was replaced. Connect again to choose a folder.', 409));
       }
     });
+    let reportedFailure = false;
+    const showRestartFailure = () => {
+      if (reportedFailure) return;
+      reportedFailure = true;
+      if (awaitingEditedConnection) showPermissionEditError(true);
+      else showError(new PairingError('Choose Reconnect from the PageSpace menu to restart the local bridge.', 500));
+    };
     child.on('error', () => {
-      if (running.get(envId) === active) showError(new PairingError('The local bridge could not start.', 500));
+      if (running.get(envId) === active) showRestartFailure();
     });
     child.once('close', () => {
       clearInterval(timer);
       if (running.get(envId) === active) {
         running.delete(envId);
         updateMenu();
+        if (awaitingEditedConnection) showRestartFailure();
       }
     });
     child.send({
@@ -377,16 +400,83 @@ async function resumeBridge(envId: string) {
         serverKeyId: pairing.serverKeyId, serverPublicKey: pairing.serverPublicKey,
         ownerApproval: pairing.ownerApproval, scopes: [], createdAt: new Date().toISOString(),
       },
-    }, (error) => { if (error) void stopBridge(envId); });
+    }, (error) => {
+      if (error && running.get(envId) === active) {
+        void stopBridge(envId);
+        showRestartFailure();
+      }
+    });
   } finally {
     starting.delete(envId);
     updateMenu();
   }
 }
 
+function showPermissionEditError(saved: boolean, error?: unknown) {
+  if (isQuitting || suspensions > 0) return;
+  const location = process.platform === 'win32' ? 'system tray' : 'menu bar';
+  const recovery = saved
+    ? `Choose Reconnect from the PageSpace ${location} to use the saved permissions.`
+    : `Open Edit permissions from the PageSpace ${location} to check the saved choices and try again.`;
+  const detail = error instanceof PairingError ? `${error.message} ${recovery}` : recovery;
+  void message({ type: 'warning', message: saved ? 'Permissions saved. Could not reconnect.' : 'Could not update Desktop permissions.', detail });
+}
+
+async function editBridgePermissions(envId: string) {
+  if (isQuitting || suspensions > 0 || pairingInProgress || editingPermissions ||
+    starting.has(envId) || stopping.has(envId) || removing.has(envId)) return;
+  const journal = journals.get(envId);
+  if (!journal) return;
+  const expectedGeneration = generation;
+  const controller = new AbortController();
+  const isCurrent = () => !controller.signal.aborted && generation === expectedGeneration &&
+    !isQuitting && journals.get(envId) === journal && !removing.has(envId);
+  editingPermissions = envId;
+  permissionDialog = controller;
+  updateMenu();
+  let saved = false;
+  try {
+    const raw = await bridgeKey('read', envId);
+    if (!raw) throw new PairingError('This pairing is missing from encrypted storage.', 404);
+    const pairing = savedPairing.parse(JSON.parse(raw));
+    if (pairing.envId !== envId || !isCurrent()) return;
+    await enrollmentStatus(pairing);
+    if (!isCurrent()) return;
+    const next = await reviewBridgePermissions(pairing, pairing.localPermissions ?? pairing.permissions, controller.signal);
+    if (!next || !isCurrent()) return;
+    // Revalidate the Desktop session and existing enrollment after native consent.
+    await enrollmentStatus(pairing);
+    if (!isCurrent()) return;
+    const wasRunning = running.has(envId);
+    // Retire the old worker before committing a new limit, including reductions.
+    await stopBridge(envId);
+    if (!isCurrent()) return;
+    try {
+      permissionSave = bridgeKey('update', envId, JSON.stringify({ ...pairing, localPermissions: next }));
+      await permissionSave;
+      saved = true;
+    } catch (error) {
+      if (wasRunning && isCurrent()) await resumeBridge(envId, { existingOnly: true }).catch(() => undefined);
+      throw error;
+    } finally {
+      permissionSave = undefined;
+    }
+    if (isCurrent()) await resumeBridge(envId, { existingOnly: true, permissionsSaved: true });
+  } catch (error) {
+    if (isCurrent()) {
+      logger.warn('Could not edit local bridge permissions', { stage: saved ? 'reconnect' : 'edit' });
+      showPermissionEditError(saved, error);
+    }
+  } finally {
+    permissionDialog = undefined;
+    editingPermissions = undefined;
+    updateMenu();
+  }
+}
+
 export async function pairLocalBridge(requestId: unknown) {
   const id = desktopPairingId.safeParse(requestId);
-  if (!id.success || pairingInProgress || isQuitting || suspensions > 0) return false;
+  if (!id.success || pairingInProgress || editingPermissions || isQuitting || suspensions > 0) return false;
   pairingInProgress = true;
   const expectedGeneration = generation;
   try {
@@ -504,14 +594,16 @@ export function localBridgeMenuItems(): MenuItemConstructorOptions[] {
   if (!journals.size) return [{ label: 'Local environments · Disconnected', enabled: false }, { type: 'separator' }];
   return [...Array.from(journals.values(), ({ label, envId }) => {
     const active = running.get(envId);
-    const busy = starting.has(envId) || stopping.has(envId);
+    const busy = starting.has(envId) || stopping.has(envId) || removing.has(envId) || editingPermissions === envId;
+    const canChange = !busy && !isQuitting && suspensions === 0;
     const status = active?.status ?? (starting.has(envId) ? 'Reconnecting' : 'Disconnected');
     return {
-      label: `${label} · ${status}`,
+      label: `${label} (${envId.slice(-6)}) · ${status}`,
       submenu: [
+        { label: 'Edit permissions…', enabled: canChange && !pairingInProgress && !editingPermissions, click: () => { void editBridgePermissions(envId); } },
         active
-          ? { label: 'Disconnect', click: () => { void stopBridge(envId); } }
-          : { label: 'Reconnect', enabled: !busy && !isQuitting && suspensions === 0, click: () => { void resumeBridge(envId).catch(showError); } },
+          ? { label: 'Disconnect', enabled: canChange, click: () => { if (editingPermissions !== envId) void stopBridge(envId); } }
+          : { label: 'Reconnect', enabled: canChange, click: () => { if (editingPermissions !== envId) void resumeBridge(envId).catch(showError); } },
       ],
     };
   }), { type: 'separator' }];

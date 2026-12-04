@@ -1,0 +1,1 @@
+- Edit an existing PageSpace Desktop pairing from the menu bar on Mac or the system tray on Windows. The paired folder stays connected to the same environment, and permission refusals now point to the Desktop controls.
