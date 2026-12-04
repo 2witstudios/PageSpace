@@ -16,7 +16,7 @@ vi.mock('socket.io-client', () => ({
 const mockRefreshAuthSession = vi.fn();
 const mockClearSessionCache = vi.fn();
 vi.mock('@/lib/auth/auth-fetch', () => ({
-  refreshAuthSession: () => mockRefreshAuthSession(),
+  refreshAuthSession: (...args: unknown[]) => mockRefreshAuthSession(...args),
   clearSessionCache: () => mockClearSessionCache(),
 }));
 
@@ -451,8 +451,11 @@ describe('useSocketStore', () => {
       mockSocket._trigger('connect_error', new Error('Authentication error: Invalid token'));
       await vi.advanceTimersByTimeAsync(4100);
 
+      mockSocket._trigger('connect_error', new Error('Authentication error: Invalid token'));
+      await vi.advanceTimersByTimeAsync(4100);
+
       expect(global.fetch).toHaveBeenCalledTimes(3);
-      expect(mockRefreshAuthSession).toHaveBeenCalledOnce();
+      expect(mockRefreshAuthSession.mock.calls).toEqual([[{ allowSignOut: false }]]);
       expect(mockSocket.connect).toHaveBeenCalledOnce();
     } finally {
       vi.useRealTimers();

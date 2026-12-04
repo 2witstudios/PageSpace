@@ -105,6 +105,7 @@ export const useSocketStore = create<SocketStore>((set, get) => {
     // newer one in the store or leave a live connection with no owner, which is exactly
     // the orphan this gate exists to stop. Stand down instead.
     if (generation !== connectGeneration) return;
+    let recoveringSocketAuth = false;
     if (typeof window !== 'undefined') {
       if (handleAuthRefresh) {
         window.removeEventListener('auth:refreshed', handleAuthRefresh);
@@ -116,7 +117,7 @@ export const useSocketStore = create<SocketStore>((set, get) => {
       // message list to the bottom. Only retry when the socket is down.
       handleAuthRefresh = () => {
         const currentSocket = get().socket;
-        if (currentSocket?.connected) return;
+        if (recoveringSocketAuth || currentSocket?.connected) return;
         console.log('🔄 Token refreshed, retrying disconnected socket...');
         get().connect(true);
       };
@@ -145,12 +146,12 @@ export const useSocketStore = create<SocketStore>((set, get) => {
     });
 
     const isCurrentSocket = () => generation === connectGeneration && get().socket === newSocket;
-    let retriedDesktopAuth = false;
+    let retriedAuth = false;
 
     // Connection event handlers
     newSocket.on('connect', () => {
       console.log('✅ Socket.IO connected successfully:', newSocket.id);
-      retriedDesktopAuth = false;
+      retriedAuth = false;
       set({ connectionStatus: 'connected' });
     });
 
@@ -161,11 +162,12 @@ export const useSocketStore = create<SocketStore>((set, get) => {
       // Handle auth errors differently - pause reconnect during token refresh
       if (error.message.includes('Authentication error')) {
         newSocket.io.opts.reconnection = false;
+        if (retriedAuth) return;
+        retriedAuth = true;
+
         if (isDesktop) {
           // Realtime can retry with the current native session, while full
           // session refresh and sign-out belong to the auth layer.
-          if (retriedDesktopAuth) return;
-          retriedDesktopAuth = true;
           const serverFailed = error.message === 'Authentication error: Server failed.';
           setTimeout(async () => {
             if (!isCurrentSocket()) return;
@@ -208,7 +210,8 @@ export const useSocketStore = create<SocketStore>((set, get) => {
 
             const { refreshAuthSession, clearSessionCache } = await import('@/lib/auth/auth-fetch');
             if (!isCurrentSocket()) return;
-            const result = await refreshAuthSession();
+            recoveringSocketAuth = true;
+            const result = await refreshAuthSession({ allowSignOut: false });
             if (!isCurrentSocket()) return;
 
             if (result.success) {
@@ -232,10 +235,7 @@ export const useSocketStore = create<SocketStore>((set, get) => {
               newSocket.io.opts.reconnectionAttempts = 15;
               newSocket.connect();
             } else {
-              // Don't log error if shouldLogout is true - user will be redirected
-              if (!result.shouldLogout) {
-                console.error('🚨 Failed to refresh token for Socket.IO (will retry)');
-              }
+              console.warn('Could not refresh the session for Socket.IO');
               // Re-enable reconnection so socket can retry later
               newSocket.io.opts.reconnection = true;
               set({ connectionStatus: 'error' });
@@ -246,6 +246,8 @@ export const useSocketStore = create<SocketStore>((set, get) => {
             // Re-enable reconnection so socket can retry later
             newSocket.io.opts.reconnection = true;
             set({ connectionStatus: 'error' });
+          } finally {
+            recoveringSocketAuth = false;
           }
         }, AUTH_RETRY_DELAY_MS);
       }
