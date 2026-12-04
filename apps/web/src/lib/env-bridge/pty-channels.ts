@@ -48,6 +48,7 @@ import type { UnsignedGrantFrame } from '@pagespace/lib/env-bridge/grant-args';
 import type { MachineResultFrame } from '@pagespace/lib/env-bridge/machine-signatures';
 import { acceptPtyFrame, derivePtyChannelKeys, openPtyChannel, sealNextPtyFrame, type HkdfSha256, type HmacSha256, type PtyChannelState, type PtyStreamFrame } from '@pagespace/lib/env-bridge/pty-channel';
 import type { LocalPtyEndReason } from '@pagespace/lib/agent-workspaces/local-pty-contract';
+import { DESKTOP_PERMISSION_DENIED } from '@pagespace/lib/env-bridge/desktop-pairing';
 import { logger } from '@pagespace/lib/logging/logger-config';
 import { ASK_PENDING_PREFIX, EnvBridgeError, type EnvBridgeClient } from './bridge-client';
 import type { EphemeralX25519 } from './crypto';
@@ -134,6 +135,8 @@ function log(): ReturnType<typeof logger.child> {
 export function endReasonForError(error: unknown): LocalPtyEndReason {
   if (!(error instanceof EnvBridgeError)) return 'error';
   switch (error.kind) {
+    case DESKTOP_PERMISSION_DENIED:
+      return error.kind;
     case 'not_connected':
       return 'not_connected';
     case 'disconnected':
@@ -151,6 +154,7 @@ export function endReasonForError(error: unknown): LocalPtyEndReason {
 
 /** A machine refusal, in the same vocabulary. */
 function endReasonForDenial(reason: string): LocalPtyEndReason {
+  if (reason === DESKTOP_PERMISSION_DENIED) return reason;
   if (reason === 'declined') return 'declined';
   if (reason === 'approval_expired') return 'approval_expired';
   // The machine had nowhere to ask its owner that it could trust the answer from.

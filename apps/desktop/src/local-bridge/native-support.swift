@@ -162,7 +162,7 @@ if CommandLine.arguments == [CommandLine.arguments[0], "fs-write"] { performFile
 // The private key travels through pipes only. The app's signed helper owns
 // this service in the current user's Keychain.
 let arguments = CommandLine.arguments
-guard arguments.count == 3, ["read", "write", "delete"].contains(arguments[1]) else {
+guard arguments.count == 3, ["read", "write", "update", "delete"].contains(arguments[1]) else {
     exit(1)
 }
 
@@ -184,12 +184,15 @@ case "read":
     if status == errSecSuccess, let data = match as? Data {
         FileHandle.standardOutput.write(data)
     }
-case "write":
-    let secret = FileHandle.standardInput.readDataToEndOfFile()
-    guard !secret.isEmpty, secret.count <= 131072 else { exit(1) }
-    var entry = query
-    entry[kSecValueData as String] = secret
-    status = SecItemAdd(entry as CFDictionary, nil)
+case "write", "update":
+    guard let secret = try? readFileRequestData(FileHandle.standardInput, through: 131073),
+          !secret.isEmpty, secret.count <= 131072 else { exit(1) }
+    let value = [kSecValueData as String: secret]
+    if arguments[1] == "update" {
+        status = SecItemUpdate(query as CFDictionary, value as CFDictionary)
+    } else {
+        status = SecItemAdd(query.merging(value) { _, new in new } as CFDictionary, nil)
+    }
 default:
     status = SecItemDelete(query as CFDictionary)
 }

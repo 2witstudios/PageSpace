@@ -4,6 +4,9 @@ export const DESKTOP_PAIRING_KIND = 'desktop-environment-pairing';
 export const DESKTOP_PAIRING_CODE_KIND = 'desktop-environment-pairing-code';
 export const DESKTOP_PAIRING_TTL_MS = 5 * 60_000;
 export const DESKTOP_PAIRING_POLL_GRACE_MS = 30_000;
+export const DESKTOP_PERMISSION_DENIED = 'desktop_permission_denied';
+export const DESKTOP_PERMISSION_GUIDANCE =
+  'On the paired computer, open the PageSpace menu bar or system tray icon, select this environment, then choose Edit permissions. If the option is missing, update PageSpace Desktop.';
 export const desktopPairingId = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 export const desktopPairingUserCode = z.string().regex(/^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/);
 export const desktopPairingStart = z.object({

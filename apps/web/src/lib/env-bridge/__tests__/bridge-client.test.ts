@@ -253,6 +253,28 @@ describe('EnvBridgeClient', () => {
     await expect(pending).resolves.toEqual(denied);
   });
 
+  it.each([['dsk_env-1', true], ['enr_env-1', false]])(
+    'classifies a verified legacy machine_denied for enrollment %s without changing its audit',
+    async (enrollmentId, desktop) => {
+      siblings.set('env-1', {
+        enrollmentId, ownerId: 'owner-1', pausedAt: null, revokedAt: null,
+        serverPolicy: { ops: ['exec'], checkpoint: false },
+      });
+      const ws = connect('env-1');
+      const pending = client.sendGrant({ envId: 'env-1', frame: { type: 'grant_exec', cmd: 'pwd' }, principal });
+      const denied = signedResult({ type: 'grant_denied', grantId: 'g-1', reason: 'machine_denied' });
+      const asserted = desktop
+        ? expect(pending).rejects.toMatchObject({ kind: 'desktop_permission_denied' })
+        : expect(pending).resolves.toEqual(denied);
+      await flushPromises();
+      expect(client.handleMachineResult(ws, denied)).toBe('delivered');
+      await asserted;
+      expect(auditWrites.filter(({ kind }) => kind === 'result')).toEqual([
+        expect.objectContaining({ input: expect.objectContaining({ verdict: 'denied:machine_denied' }) }),
+      ]);
+    },
+  );
+
   it('given a result for a grant that is not pending, should drop it WITHOUT doing crypto and resolve nothing', () => {
     const ws = connect('env-1');
     const result = signedResult({ type: 'exec_result', grantId: 'g-unknown', exitCode: 0, stdoutB64: '', stderrB64: '', truncated: false });

@@ -18,7 +18,8 @@
  */
 import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
 import type { GrantPrincipal } from '@pagespace/lib/env-bridge/grant';
-import { LocalEnvServerDeniedError, type BridgeTransport } from '@pagespace/lib/services/sandbox/sandbox-client/local-env-sandbox-host';
+import { DESKTOP_PERMISSION_DENIED } from '@pagespace/lib/env-bridge/desktop-pairing';
+import { LocalEnvGrantDeniedError, LocalEnvServerDeniedError, type BridgeTransport } from '@pagespace/lib/services/sandbox/sandbox-client/local-env-sandbox-host';
 import { asPreOpenDrop, SandboxCommandTimeoutError } from '@pagespace/lib/services/sandbox/sandbox-client/operation-errors';
 import { EnvBridgeError, getEnvBridgeClient } from '@/lib/env-bridge/bridge-client';
 import { getAuthorizedEnvConnection, getEnvConnectionMetadata } from '@/lib/websocket/ws-env-connections';
@@ -100,6 +101,7 @@ export function createLocalEnvTransport(options: { principal?: GrantPrincipal; a
                 const reason = typeof error.detail?.reason === 'string' ? error.detail.reason : 'server_denied';
                 throw new LocalEnvServerDeniedError(envId, reason);
               }
+              if (error instanceof EnvBridgeError && error.kind === DESKTOP_PERMISSION_DENIED) throw new LocalEnvGrantDeniedError(envId, error.kind);
               // Stop (GA wave 3): an in-flight request the OWNER paused is the
               // server's refusal too, in the same typed word `decideSign` uses
               // for a new one — the tool names "the owner stopped it", never a

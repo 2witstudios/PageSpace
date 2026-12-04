@@ -18,6 +18,7 @@ import { grantRequestForFrame, type GrantFrame, type GrantRequest, type Unsigned
 import { canonicalizeArgs } from '@pagespace/lib/env-bridge/grant';
 import { decideSign, type SignDenyReason } from '@pagespace/lib/env-bridge/decide-sign';
 import { parseServerPolicy } from '@pagespace/lib/env-bridge/policy-types';
+import { DESKTOP_PERMISSION_DENIED } from '@pagespace/lib/env-bridge/desktop-pairing';
 import { approvalRevokeBindingId, machineResultBindingId, pauseBindingId, type MachineResultFrame, type PauseFrame, type RevokeFrame } from '@pagespace/lib/env-bridge/machine-signatures';
 import type { ServerSigningKeyring } from '@pagespace/lib/env-bridge/server-signing-key';
 import { logger } from '@pagespace/lib/logging/logger-config';
@@ -43,7 +44,7 @@ export const ASK_PENDING_PREFIX = 'ask_pending:';
  * with no server record would be exactly the silent degradation invariant 12
  * forbids, so the row comes first and its failure is the request's failure.
  */
-export type EnvBridgeFailureKind = CorrelationFailureKind | 'not_connected' | 'signing_key_unavailable' | 'ttl_too_long' | 'server_denied' | 'audit_unavailable' | 'paused' | 'revoke_pending' | 'assistant_access_denied';
+export type EnvBridgeFailureKind = CorrelationFailureKind | 'not_connected' | 'signing_key_unavailable' | 'ttl_too_long' | 'server_denied' | 'audit_unavailable' | 'paused' | 'revoke_pending' | 'assistant_access_denied' | typeof DESKTOP_PERMISSION_DENIED;
 
 /** Every reason the server refuses to mint: `decideSign`'s, plus the replay debt (Codex P1, review round 1). */
 export type RefusalReason = SignDenyReason | 'revoke_pending';
@@ -72,7 +73,7 @@ export interface EnvSocketFacts {
  * strictly here) and who to tell (`ownerId` — the audit's activity hook fires
  * under the machine OWNER's id, never the principal's; [D-6]).
  */
-export type SigningSibling = { readonly ownerId: string; readonly revokedAt: Date | null; readonly pausedAt: Date | null; readonly serverPolicy: unknown };
+export type SigningSibling = { readonly ownerId: string; readonly revokedAt: Date | null; readonly pausedAt: Date | null; readonly serverPolicy: unknown; readonly enrollmentId?: string };
 
 /** The server-side audit writes (GA wave 3). The production store; a fake in tests. */
 export type GrantAuditWriter = Pick<GrantAuditStore, 'recordSign' | 'recordRefusal' | 'recordResult'>;
@@ -312,8 +313,9 @@ export class EnvBridgeClient {
     const timeoutMs = grantCorrelatorTimeoutMs(signed.frame);
     log().info('Sending grant to local environment', { envId: input.envId, grantId: signed.grant.grantId, op: signed.grant.op, keyId: signed.keyId, timeoutMs, action: 'send_grant' });
     const ownerId = sibling!.ownerId;
+    let result: MachineResultFrame;
     try {
-      const result = await this.deps.correlator.open({
+      result = await this.deps.correlator.open({
         id: signed.grant.grantId,
         group: input.envId,
         timeoutMs,
@@ -333,7 +335,6 @@ export class EnvBridgeClient {
         }
       }
       this.recordResult(signed.grant.grantId, resultVerdict(result), ownerId);
-      return result;
     } catch (error) {
       if (error instanceof CorrelationError) {
         this.recordResult(signed.grant.grantId, { verdict: `failed:${error.kind}`, exitCode: null }, ownerId);
@@ -343,6 +344,13 @@ export class EnvBridgeClient {
       if (error instanceof EnvBridgeError) this.recordResult(signed.grant.grantId, { verdict: `failed:${error.kind}`, exitCode: null }, ownerId);
       throw error;
     }
+    // Older Desktop builds reported their consent limit as machine_denied.
+    // Classify the verified answer using the enrollment while retaining its original audit word.
+    if (input.approvalIntent === undefined && result.type === 'grant_denied' && result.reason === 'machine_denied' &&
+      sibling?.enrollmentId === `dsk_${input.envId}`) {
+      throw new EnvBridgeError(DESKTOP_PERMISSION_DENIED, 'Desktop permissions refused this operation.');
+    }
+    return result;
   }
 
   private notifyActivity(row: DriveEnvGrantAuditRecord, ownerId: string): void {

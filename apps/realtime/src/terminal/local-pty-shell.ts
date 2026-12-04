@@ -22,6 +22,7 @@ import { StringDecoder } from 'node:string_decoder';
 import { createSignedBroadcastHeaders } from '@pagespace/lib/auth/broadcast-auth';
 import { LOCAL_PTY_ROUTES, localPtyEventSchema, type LocalPtyEndReason, type LocalPtyEvent } from '@pagespace/lib/agent-workspaces/local-pty-contract';
 import type { VerifiedAuthentication } from '@pagespace/lib/auth/authentication-evidence';
+import { DESKTOP_PERMISSION_GUIDANCE } from '@pagespace/lib/env-bridge/desktop-pairing';
 import type { PtyShell, TeardownTrigger } from './sprites-shell';
 import type { ShellApproval } from './terminal-session-map';
 
@@ -101,6 +102,8 @@ export function localPtyEndMessage(reason: LocalPtyEndReason | string): string |
       return 'Your computer has no way to ask you to approve this terminal: run "pagespace env connect" in a terminal you can answer, or add a passkey and re-enroll the computer.';
     case 'unsupported':
       return 'Terminals are not available on this computer: update the PageSpace CLI ("pagespace env connect" must report terminals as supported), and allow "Terminal" in the environment\'s settings.';
+    case 'desktop_permission_denied':
+      return `Opening a terminal is off in PageSpace Desktop. ${DESKTOP_PERMISSION_GUIDANCE}`;
     case 'denied':
       return 'Terminals are not allowed on this environment — allow "Terminal" in its settings (and only its owner can open one).';
     case 'channel_error':

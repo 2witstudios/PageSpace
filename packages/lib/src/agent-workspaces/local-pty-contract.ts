@@ -97,6 +97,7 @@ export const LOCAL_PTY_END_REASONS = [
   'paused',
   'revoked',
   'denied',
+  'desktop_permission_denied',
   'declined',
   'approval_expired',
   'approval_unavailable',

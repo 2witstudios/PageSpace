@@ -406,6 +406,16 @@ of them at once. That is the reason its reach is a deliberate choice and not a c
 ownership: an environment is invisible to it until its owner switches it on, one environment at
 a time, default off.
 
+### Desktop pairing permissions
+
+For a PageSpace Desktop pairing, the connected computer also enforces the permissions saved in Desktop.
+The owner can open the PageSpace menu bar or system tray icon, select the environment with its pairing suffix,
+and choose **Edit permissions**. Desktop checks the signed-in owner of the active enrollment and asks for local
+confirmation before atomically replacing its encrypted consent record. It then restarts only that bridge so it
+advertises its current capabilities. The enrollment, approved folder, device keys, pinned passkeys, and server
+policy are preserved. The local limit applies before the worker considers a request's approval, including any
+existing durable approval. Desktop keeps commands and terminal opens in ask mode.
+
 ### Shared assistant access and pending approval
 
 Classic and owned built-in Imago derive reach from the authenticated user and the persisted conversation. Both use the same

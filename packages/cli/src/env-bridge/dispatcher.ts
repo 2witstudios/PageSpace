@@ -46,6 +46,7 @@ import { decideExecution as libDecideExecution, type DecideExecutionInput, type 
 import type { AdvertisedCapabilities, MachinePolicy, ServerPolicy } from './lib-core.js';
 import type { PathProbe } from './lib-core.js';
 import { verifyPause, verifyRevoke } from './lib-core.js';
+import { DESKTOP_PERMISSION_DENIED } from './lib-core.js';
 import { pendingRequestForWire, verifyOwnerApproval, type PinnedOwnerApproval, type Sha256Bytes, type VerifyWebauthnSignature } from './lib-core.js';
 import { execOutputCeiling, fsReadContentCeiling, type Frame, type FrameLimits, type PendingApproval } from './lib-core.js';
 import type { SignWithMachineKey } from './keypair.js';
@@ -320,7 +321,7 @@ export function createDispatcher(deps: DispatcherDeps): Dispatcher {
     // Desktop's local consent caps what can be asked, even if a later
     // server policy edit allows more operations.
     if (deps.localOperationLimit && !deps.localOperationLimit.includes(grant.op)) {
-      return refuse(grant.grantId, 'machine_denied', { grant, op: grant.op });
+      return refuse(grant.grantId, DESKTOP_PERMISSION_DENIED, { grant, op: grant.op });
     }
 
     /** The audit word for an allow: how it came about. */
