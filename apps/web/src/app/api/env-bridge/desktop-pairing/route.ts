@@ -12,11 +12,13 @@ import { consumeStepUpGrant } from '@pagespace/lib/auth/step-up-service';
 import { loadServerSigningKey } from '@pagespace/lib/auth/env-bridge-signing-key';
 import { listPasskeyPublicKeys, PASSKEY_CONFIG } from '@pagespace/lib/auth/passkey-service';
 import { hashToken } from '@pagespace/lib/auth/token-utils';
+import { generateUserCode, normalizeUserCode } from '@pagespace/lib/auth/oauth/user-code';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { checkDistributedRateLimit } from '@pagespace/lib/security/distributed-rate-limit';
 import {
-  DESKTOP_PAIRING_KIND, DESKTOP_PAIRING_TTL_MS, desktopPairingAction, desktopPairingDetails,
-  desktopPairingId, desktopPairingProof, desktopPermissions, desktopPolicyOps,
+  DESKTOP_PAIRING_CODE_KIND, DESKTOP_PAIRING_KIND, DESKTOP_PAIRING_POLL_GRACE_MS, DESKTOP_PAIRING_TTL_MS,
+  desktopPairingAction, desktopPairingDetails,
+  desktopPairingId, desktopPairingProof, desktopPairingUserCode, desktopPermissions, desktopPolicyOps,
 } from '@pagespace/lib/env-bridge/desktop-pairing';
 import { DesktopPairingUnavailable } from '@pagespace/lib/services/drive-envs/drive-envs-store';
 import { isLocalMachineOwner } from '@pagespace/lib/permissions/local-environment-access';
@@ -27,8 +29,14 @@ import { authenticateRequestWithOptions, isAuthError, isPrincipalDriveOwnerOrAdm
 import { createEnvInDrive } from '@/lib/drive-envs/drive-envs-runtime';
 
 const driveId = z.string().min(1).max(128);
+const stepUpToken = z.string().min(1).max(1024);
 const bodySchema = z.discriminatedUnion('action', [
-  z.strictObject({ action: z.literal('issue'), driveId, stepUpToken: z.string().min(1).max(1024) }),
+  z.strictObject({ action: z.literal('issue'), driveId, stepUpToken }),
+  z.strictObject({ action: z.literal('start'), driveId, machineName: driveEnvLabelSchema }),
+  z.strictObject({ action: z.literal('review'), userCode: desktopPairingUserCode }),
+  z.strictObject({ action: z.literal('deny'), userCode: desktopPairingUserCode }),
+  z.strictObject({ action: z.literal('approve'), userCode: desktopPairingUserCode, stepUpToken }),
+  z.strictObject({ action: z.literal('poll'), userCode: desktopPairingUserCode, deviceCode: desktopPairingId }),
   z.strictObject({ action: z.literal('inspect'), requestId: desktopPairingId }),
   z.strictObject({
     action: z.literal('finalize'), requestId: desktopPairingId,
@@ -40,6 +48,24 @@ const bodySchema = z.discriminatedUnion('action', [
 
 const headers = { 'Cache-Control': 'no-store' };
 const fail = (error: string, status: number) => Response.json({ error }, { status, headers });
+const pairingCodePayload = z.object({
+  ownerId: z.string(), origin: z.string(), driveId, machineName: driveEnvLabelSchema, deviceCodeHash: z.string(),
+  status: z.enum(['pending', 'approved', 'denied']),
+});
+
+function liveCode(userCode: string) {
+  return and(
+    eq(authHandoffTokens.kind, DESKTOP_PAIRING_CODE_KIND),
+    eq(authHandoffTokens.tokenHash, hashToken(normalizeUserCode(userCode))),
+    sql`${authHandoffTokens.expiresAt} > clock_timestamp()`,
+  );
+}
+
+function pendingCode(userCode: string, deviceCodeHash: string) {
+  return and(liveCode(userCode),
+    sql`${authHandoffTokens.payload}->>'deviceCodeHash' = ${deviceCodeHash}`,
+    sql`${authHandoffTokens.payload}->>'status' = 'pending'`);
+}
 
 function proveDevice(body: Extract<z.infer<typeof bodySchema>, { action: 'finalize' }>, pairing: z.infer<typeof desktopPairingDetails>) {
   try {
@@ -69,20 +95,69 @@ export async function POST(request: Request) {
     // origin explicitly so proxies' internal listener addresses never bind a handoff.
     const origin = request.headers.get('origin') ?? new URL(request.url).origin;
     if (body.action !== 'status') {
-      const limit = await checkDistributedRateLimit(`desktop-pairing:${auth.userId}`, { maxAttempts: 40, windowMs: 60_000 });
+      const bucket = body.action === 'poll' ? 'desktop-pairing-poll' : 'desktop-pairing';
+      const limit = await checkDistributedRateLimit(`${bucket}:${auth.userId}`, { maxAttempts: 40, windowMs: 60_000 });
       if (!limit.allowed) return fail('Too many pairing requests. Try again shortly.', 429);
     }
 
-    if (body.action === 'issue') {
-      if (!await isPrincipalDriveOwnerOrAdmin(auth, body.driveId)) return fail('You no longer have permission to connect a computer to this drive.', 403);
+    if (body.action === 'start') {
+      if (!await isPrincipalDriveOwnerOrAdmin(auth, body.driveId)) return fail('You do not have permission to connect a computer to this drive.', 403);
+      const userCode = generateUserCode(randomBytes);
+      const deviceCode = randomBytes(32).toString('base64url');
+      const expiresAt = new Date(Date.now() + DESKTOP_PAIRING_TTL_MS);
+      const inserted = await db.insert(authHandoffTokens).values({
+        tokenHash: hashToken(normalizeUserCode(userCode)),
+        kind: DESKTOP_PAIRING_CODE_KIND,
+        payload: { ownerId: auth.userId, origin, driveId: body.driveId, machineName: body.machineName, deviceCodeHash: hashToken(deviceCode), status: 'pending' },
+        expiresAt,
+      }).onConflictDoNothing().returning({ tokenHash: authHandoffTokens.tokenHash });
+      if (!inserted.length) return fail('Could not start this request. Try again.', 503);
+      return Response.json({ userCode, deviceCode, expiresAt }, { status: 201, headers });
+    }
+
+    const code = 'userCode' in body ? await (async () => {
+      const deviceMatch = body.action === 'poll'
+        ? sql`${authHandoffTokens.payload}->>'deviceCodeHash' = ${hashToken(body.deviceCode)}` : undefined;
+      const [row] = await db.select({ payload: authHandoffTokens.payload, expiresAt: authHandoffTokens.expiresAt })
+        .from(authHandoffTokens).where(and(liveCode(body.userCode), deviceMatch)).limit(1);
+      const parsedCode = pairingCodePayload.safeParse(row?.payload);
+      return parsedCode.success && row ? { ...parsedCode.data, expiresAt: row.expiresAt } : null;
+    })() : null;
+    if ('userCode' in body && (!code || code.ownerId !== auth.userId || code.origin !== origin)) {
+      return fail('This pairing code is unavailable. Check the code and use the same PageSpace account and deployment.', 410);
+    }
+    if (body.action === 'poll' && code) return Response.json({ status: code.status }, { headers });
+    if ((body.action === 'review' || body.action === 'deny' || body.action === 'approve') && code) {
+      if (code.status !== 'pending') {
+        return Response.json({ status: code.status }, { headers });
+      }
+      if (body.action === 'deny') {
+        const changed = await db.update(authHandoffTokens).set({ payload: { ...code, status: 'denied' } })
+          .where(pendingCode(body.userCode, code.deviceCodeHash)).returning({ tokenHash: authHandoffTokens.tokenHash });
+        return changed.length ? Response.json({ status: 'denied' }, { headers }) : fail('This pairing code has already been used.', 410);
+      }
+      if (body.action === 'review') {
+        if (!await isPrincipalDriveOwnerOrAdmin(auth, code.driveId)) return fail('You do not have permission to connect a computer to this drive.', 403);
+        const [drive] = await db.select({ name: drives.name }).from(drives)
+          .where(and(eq(drives.id, code.driveId), eq(drives.isTrashed, false))).limit(1);
+        if (!drive) return fail('The drive is unavailable.', 404);
+        return Response.json({ machineName: code.machineName, driveId: code.driveId, driveName: drive.name }, { headers });
+      }
+    }
+
+    if (body.action === 'issue' || body.action === 'approve') {
+      const issueDriveId = body.action === 'issue' ? body.driveId : code?.driveId;
+      if (!issueDriveId) return fail('Start a new pairing request.', 410);
+      if (!await isPrincipalDriveOwnerOrAdmin(auth, issueDriveId)) return fail('You no longer have permission to connect a computer to this drive.', 403);
       const grant = await consumeStepUpGrant({
-        userId: auth.userId, token: body.stepUpToken, actionBinding: desktopPairingAction(body.driveId, origin),
+        userId: auth.userId, token: body.stepUpToken,
+        actionBinding: desktopPairingAction(issueDriveId, origin, body.action === 'approve' ? body.userCode : undefined),
       });
       if (!grant.ok || grant.authentication.assurance !== 'user_verified_passkey') return fail('Confirm this request with your PageSpace passkey.', 403);
 
       const [[owner], [drive], credentials] = await Promise.all([
         db.select({ email: users.email }).from(users).where(eq(users.id, auth.userId)).limit(1),
-        db.select({ name: drives.name }).from(drives).where(and(eq(drives.id, body.driveId), eq(drives.isTrashed, false))).limit(1),
+        db.select({ name: drives.name }).from(drives).where(and(eq(drives.id, issueDriveId), eq(drives.isTrashed, false))).limit(1),
         listPasskeyPublicKeys(auth.userId),
       ]);
       if (!owner || !drive) return fail('The account or drive is unavailable.', 404);
@@ -91,11 +166,27 @@ export async function POST(request: Request) {
       const requestId = randomBytes(32).toString('base64url');
       const envId = createId();
       const payload = desktopPairingDetails.parse({
-        ownerId: auth.userId, account: owner.email, driveId: body.driveId, driveName: drive.name, origin,
+        ownerId: auth.userId, account: owner.email, driveId: issueDriveId, driveName: drive.name, origin,
         envId, enrollmentId: `dsk_${envId}`, serverKeyId: signingKey.keyId,
         serverPublicKey: Buffer.from(signingKey.publicKey).toString('base64'),
         ownerApproval: { rpId: PASSKEY_CONFIG.rpId, origin: PASSKEY_CONFIG.origin, credentials },
       });
+      if (body.action === 'approve' && code) {
+        const changed = await db.transaction(async (tx) => {
+          const updated = await tx.update(authHandoffTokens).set({
+            payload: { ...code, status: 'approved' },
+            expiresAt: new Date(Date.now() + DESKTOP_PAIRING_POLL_GRACE_MS),
+          })
+            .where(pendingCode(body.userCode, code.deviceCodeHash)).returning({ tokenHash: authHandoffTokens.tokenHash });
+          if (!updated.length) return false;
+          await tx.insert(authHandoffTokens).values({
+            tokenHash: code.deviceCodeHash, kind: DESKTOP_PAIRING_KIND, payload,
+            expiresAt: new Date(Date.now() + DESKTOP_PAIRING_TTL_MS),
+          });
+          return true;
+        });
+        return changed ? Response.json({ status: 'approved' }, { headers }) : fail('This pairing code has already been used.', 410);
+      }
       await db.insert(authHandoffTokens).values({
         tokenHash: hashToken(requestId), kind: DESKTOP_PAIRING_KIND, payload,
         expiresAt: new Date(Date.now() + DESKTOP_PAIRING_TTL_MS),
@@ -119,6 +210,7 @@ export async function POST(request: Request) {
       return Response.json({ enrolled: true }, { headers });
     }
 
+    if (body.action !== 'inspect' && body.action !== 'finalize') return fail('This pairing code is unavailable.', 410);
     const requestHash = hashToken(body.requestId);
     const [row] = await db.select({ payload: authHandoffTokens.payload }).from(authHandoffTokens)
       .where(and(

@@ -166,7 +166,7 @@ describe('Connect this computer', () => {
     vi.useFakeTimers();
 
     fireEvent.click(screen.getByRole('button', { name: 'Open in system browser' }));
-    await act(() => vi.advanceTimersByTimeAsync(5_000));
+    await act(() => vi.advanceTimersByTimeAsync(20_000));
     expect(screen.getByRole('alert').textContent).toContain('Try again or copy the pairing page address');
     expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Pairing page address for your system browser' }).value)
       .toBe(`${window.location.origin}/settings/local-envs/connect?drive=project-drive`);
@@ -176,5 +176,25 @@ describe('Connect this computer', () => {
     expect(screen.getByRole('status').textContent).toContain('Continue pairing in your browser');
     expect(openSetup).toHaveBeenLastCalledWith('project-drive');
     expect(mocks.confirm).not.toHaveBeenCalled();
+  });
+
+  test('reviews a device code with a risk explanation and binds Allow to the code with a passkey', async () => {
+    const userCode = 'ABCD-EFGH';
+    window.history.replaceState(null, '', `/settings/local-envs/connect/${userCode}`);
+    mocks.confirm.mockResolvedValue('step-up-grant');
+    mocks.post.mockResolvedValueOnce({ machineName: 'My Mac', driveId: 'project-drive', driveName: 'Project' })
+      .mockResolvedValueOnce({ status: 'approved' });
+    renderPage();
+
+    expect(await screen.findByText(/those actions run with your user account/)).toBeDefined();
+    expect(screen.getByRole('button', { name: 'Deny' })).toBeDefined();
+    fireEvent.click(screen.getByRole('button', { name: 'Allow with a passkey' }));
+
+    expect((await screen.findByRole('status')).textContent).toContain('Pairing approved');
+    expect(mocks.confirm).toHaveBeenCalledWith(expect.objectContaining({ userCode, driveId: 'project-drive' }), expect.any(AbortSignal));
+    expect(mocks.post).toHaveBeenLastCalledWith('/api/env-bridge/desktop-pairing', {
+      action: 'approve', userCode, stepUpToken: 'step-up-grant',
+    }, { signal: expect.any(AbortSignal) });
+    expect(screen.queryByRole('link', { name: 'Open PageSpace Desktop' })).toBeNull();
   });
 });

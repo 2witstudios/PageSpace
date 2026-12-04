@@ -1,8 +1,24 @@
 import { z } from 'zod';
 
 export const DESKTOP_PAIRING_KIND = 'desktop-environment-pairing';
+export const DESKTOP_PAIRING_CODE_KIND = 'desktop-environment-pairing-code';
 export const DESKTOP_PAIRING_TTL_MS = 5 * 60_000;
+export const DESKTOP_PAIRING_POLL_GRACE_MS = 30_000;
 export const desktopPairingId = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
+export const desktopPairingUserCode = z.string().regex(/^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/);
+export const desktopPairingStart = z.object({
+  userCode: desktopPairingUserCode, deviceCode: desktopPairingId, expiresAt: z.string().datetime(),
+});
+export const desktopPairingDecision = z.object({ status: z.enum(['pending', 'approved', 'denied']) });
+export const desktopPairingBrowserHandoff = z.object({
+  userCode: desktopPairingUserCode, url: z.string().url(), opened: z.boolean(),
+});
+export type DesktopPairingBrowserHandoff = z.infer<typeof desktopPairingBrowserHandoff>;
+export const desktopPairingSurfaces = {
+  classic: '/settings/local-envs/connect',
+  imago: '/imago/account/local-envs/connect',
+} as const;
+export type DesktopPairingSurface = keyof typeof desktopPairingSurfaces;
 
 export const desktopPermissions = z.strictObject({
   write: z.boolean(),
@@ -11,8 +27,8 @@ export const desktopPermissions = z.strictObject({
 });
 export type DesktopPermissions = z.infer<typeof desktopPermissions>;
 
-export function desktopPairingAction(driveId: string, origin: string) {
-  return { purpose: DESKTOP_PAIRING_KIND, driveId, origin };
+export function desktopPairingAction(driveId: string, origin: string, userCode?: string): Record<string, string> {
+  return { purpose: DESKTOP_PAIRING_KIND, driveId, origin, ...(userCode && { userCode }) };
 }
 
 export function desktopPairingProof(input: {

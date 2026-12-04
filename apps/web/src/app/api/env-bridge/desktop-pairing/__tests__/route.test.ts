@@ -5,13 +5,13 @@ import { POST } from '../route';
 
 const mocks = vi.hoisted(() => ({
   auth: vi.fn(), permitted: vi.fn(), consumeStepUpGrant: vi.fn(),
-  select: vi.fn(), insert: vi.fn(), createEnvInDrive: vi.fn(), checkLimit: vi.fn(),
+  select: vi.fn(), insert: vi.fn(), update: vi.fn(), transaction: vi.fn(), createEnvInDrive: vi.fn(), checkLimit: vi.fn(),
 }));
 
 vi.mock('@/lib/auth', () => ({
   authenticateRequestWithOptions: mocks.auth, isAuthError: () => false, isPrincipalDriveOwnerOrAdmin: mocks.permitted,
 }));
-vi.mock('@pagespace/db/db', () => ({ db: { select: mocks.select, insert: mocks.insert } }));
+vi.mock('@pagespace/db/db', () => ({ db: { select: mocks.select, insert: mocks.insert, update: mocks.update, transaction: mocks.transaction } }));
 vi.mock('@pagespace/lib/auth/step-up-service', () => ({ consumeStepUpGrant: mocks.consumeStepUpGrant }));
 vi.mock('@pagespace/lib/auth/env-bridge-signing-key', () => ({
   loadServerSigningKey: () => ({ keyId: 'server-key', publicKey: Buffer.from('server') }),
@@ -28,6 +28,11 @@ vi.mock('@/lib/drive-envs/drive-envs-runtime', () => ({ createEnvInDrive: mocks.
 const origin = 'https://pagespace.test';
 const requestId = 'a'.repeat(43);
 const permissions = { write: false, execute: false, terminal: false };
+const userCode = 'ABCD-EFGH';
+const pending = {
+  ownerId: 'owner', origin, driveId: 'drive', machineName: 'My Mac',
+  deviceCodeHash: 'device-digest', status: 'pending',
+};
 const pairing = {
   ownerId: 'owner', account: 'owner@pagespace.test', driveId: 'drive', driveName: 'Project',
   origin, envId: 'environment', enrollmentId: 'dsk_environment', serverKeyId: 'server-key',
@@ -71,6 +76,64 @@ describe('Desktop pairing authorization', () => {
     const response = await post({ action: 'issue', driveId: 'drive', stepUpToken: 'confirmation' });
     expect(response.status).toBe(403);
     expect(mocks.insert).not.toHaveBeenCalled();
+  });
+
+  test('starts a code-backed request for an authorized drive', async () => {
+    mocks.insert.mockReturnValue({ values: () => ({
+      onConflictDoNothing: () => ({ returning: async () => [{ tokenHash: 'stored-hash' }] }),
+    }) });
+    const response = await post({ action: 'start', driveId: 'drive', machineName: 'My Mac' });
+
+    expect(response.status).toBe(201);
+    const code = await response.json();
+    expect(code).toEqual({
+      userCode: expect.stringMatching(/^[A-Z2-9]{4}-[A-Z2-9]{4}$/), deviceCode: expect.stringMatching(/^[\w-]{43}$/),
+      expiresAt: expect.any(String),
+    });
+    expect(mocks.consumeStepUpGrant).not.toHaveBeenCalled();
+    expect(mocks.createEnvInDrive).not.toHaveBeenCalled();
+  });
+
+  test('approves a code only with a passkey bound to the requesting drive, origin and code', async () => {
+    mocks.select.mockReset()
+      .mockReturnValueOnce(select([{ payload: pending }]))
+      .mockReturnValueOnce(select([{ email: 'owner@pagespace.test' }]))
+      .mockReturnValueOnce(select([{ name: 'Project' }]));
+    mocks.consumeStepUpGrant.mockResolvedValue({ ok: true, authentication: { assurance: 'user_verified_passkey' } });
+    const values = vi.fn();
+    const update = vi.fn(() => ({ set: () => ({ where: () => ({ returning: async () => [{}] }) }) }));
+    mocks.transaction.mockImplementation(async (run) => run({ update, insert: () => ({ values }) }));
+
+    const response = await post({ action: 'approve', userCode, stepUpToken: 'confirmation' });
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ status: 'approved' });
+    expect(mocks.consumeStepUpGrant).toHaveBeenCalledWith(expect.objectContaining({
+      actionBinding: { purpose: 'desktop-environment-pairing', driveId: 'drive', origin, userCode },
+    }));
+    expect(values).toHaveBeenCalledWith(expect.objectContaining({
+      tokenHash: pending.deviceCodeHash, kind: 'desktop-environment-pairing',
+    }));
+    expect(mocks.createEnvInDrive).not.toHaveBeenCalled();
+  });
+
+  test('rejects a foreign account before consuming a passkey grant', async () => {
+    mocks.select.mockReset().mockReturnValue(select([{ payload: pending }]));
+    mocks.auth.mockResolvedValue({ tokenType: 'session', userId: 'other' });
+    expect((await post({ action: 'approve', userCode, stepUpToken: 'confirmation' })).status).toBe(410);
+    expect(mocks.consumeStepUpGrant).not.toHaveBeenCalled();
+    expect(mocks.transaction).not.toHaveBeenCalled();
+  });
+
+  test('denies a device code without a passkey or enrollment', async () => {
+    mocks.select.mockReset().mockReturnValue(select([{ payload: pending }]));
+    const set = vi.fn(() => ({ where: () => ({ returning: async () => [{}] }) }));
+    mocks.update.mockReturnValue({ set });
+    const response = await post({ action: 'deny', userCode });
+    expect(await response.json()).toEqual({ status: 'denied' });
+    expect(set).toHaveBeenCalledWith({ payload: { ...pending, status: 'denied' } });
+    expect(mocks.consumeStepUpGrant).not.toHaveBeenCalled();
+    expect(mocks.createEnvInDrive).not.toHaveBeenCalled();
   });
 
   test('does not disclose a handoff to another signed-in account', async () => {

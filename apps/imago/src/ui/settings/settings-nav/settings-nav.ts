@@ -110,6 +110,7 @@ export const accountNav = (ctx: NavContext): readonly NavGroup[] =>
           { label: 'Google Calendar', href: '/account/integrations/google-calendar', when: integrations },
           { label: 'MCP', href: '/account/mcp' },
           { label: 'Local MCP', href: '/account/local-mcp', when: (c) => c.isDesktop },
+          { label: 'Local environments', href: '/account/local-envs' },
         ],
         ctx,
       ),

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { imagoHref, imagoBrowserPath, retainedRouterHref, navigateRetained, classicPathname } from './navigation';
 import { stageFor } from '@/ui/frame/stage/stage';
 import { openComputerSetup } from '@/retained/lib/open-computer-setup';
+import { signInLocation } from '@/lib/auth/sign-in-url';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -9,8 +10,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it('falls back to the classic setup page when Electron does not answer', async () => {
-  vi.useFakeTimers();
+it('opens Imago settings from the Desktop Agents and Terminal entry point', () => {
   const assign = vi.fn();
   const openSetup = vi.fn(() => new Promise<boolean>(() => {}));
   vi.stubGlobal('window', {
@@ -18,20 +18,27 @@ it('falls back to the classic setup page when Electron does not answer', async (
     location: { origin: 'https://pagespace.test', assign },
   });
 
-  const setup = openComputerSetup('drive');
-  await vi.advanceTimersByTimeAsync(5_000);
-  expect(assign).toHaveBeenCalledExactlyOnceWith('https://pagespace.test/settings/local-envs/connect?drive=drive');
-  await setup;
+  openComputerSetup('drive');
+  expect(openSetup).not.toHaveBeenCalled();
+  expect(assign).toHaveBeenCalledExactlyOnceWith('https://pagespace.test/imago/account/local-envs/connect?drive=drive');
 });
 
-it('opens computer setup on the configured web app from standalone Imago', async () => {
+it('opens computer setup on the Imago origin in standalone development', async () => {
   vi.stubEnv('NEXT_PUBLIC_WEB_APP_URL', 'http://localhost:3000');
   const assign = vi.fn();
   vi.stubGlobal('window', { location: { origin: 'http://localhost:3006', assign } });
 
   await openComputerSetup('drive 123');
 
-  expect(assign).toHaveBeenCalledExactlyOnceWith('http://localhost:3000/settings/local-envs/connect?drive=drive%20123');
+  expect(assign).toHaveBeenCalledExactlyOnceWith('http://localhost:3006/imago/account/local-envs/connect?drive=drive%20123');
+});
+
+it('preserves the pairing code and Imago destination through system-browser sign-in', () => {
+  const next = new URL(signInLocation({
+    origin: 'https://pagespace.test',
+    pathname: '/account/local-envs/connect/ABCD-EFGH',
+  })).searchParams.get('next');
+  expect(next).toBe('/imago/account/local-envs/connect/ABCD-EFGH');
 });
 
 describe('retained destinations stay inside the persistent shell', () => {

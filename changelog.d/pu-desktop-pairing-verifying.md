@@ -1,1 +1,2 @@
 - Computer pairing now uses the system browser for passkey verification, offers recovery when a stage stalls, and explains when PageSpace Desktop needs a release with pairing support.
+- Connect PageSpace Desktop with a one-time code and review the computer, drive, and permissions in your browser. Imago users can pair and manage local environments from Imago settings.

@@ -1,14 +1,9 @@
-import { tryOpenDesktopPairing } from '@pagespace/lib/env-bridge/desktop-pairing-client';
-import { signInOrigin } from '@/lib/auth/sign-in-url';
+import { desktopPairingSurfaces } from '@pagespace/lib/env-bridge/desktop-pairing';
 
 export function computerSetupUrl(driveId: string) {
-  const setup = `/settings/local-envs/connect?drive=${encodeURIComponent(driveId)}`;
-  const webOrigin = process.env.NEXT_PUBLIC_WEB_APP_URL || signInOrigin(window.location.origin);
-  return new URL(setup, webOrigin).href;
+  return new URL(`${desktopPairingSurfaces.imago}?drive=${encodeURIComponent(driveId)}`, window.location.origin).href;
 }
 
-export async function openComputerSetup(driveId: string) {
-  if (await tryOpenDesktopPairing(window.electron, driveId)) return true;
+export function openComputerSetup(driveId: string) {
   window.location.assign(computerSetupUrl(driveId));
-  return false;
 }

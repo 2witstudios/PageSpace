@@ -108,7 +108,7 @@ describe('Imago assistant environments', () => {
     await waitFor(() => expect(drive).toHaveValue('home'));
     expect(within(drive).queryByRole('option', { name: 'Shared' })).toBeNull();
     expect(screen.getByRole<HTMLAnchorElement>('link', { name: 'Continue pairing' }).href)
-      .toBe(`${window.location.origin}/settings/local-envs/connect?drive=home`);
+      .toBe(`${window.location.origin}/imago/account/local-envs/connect?drive=home`);
 
     fireEvent.click(screen.getByRole('button', { name: 'Revoke approval' }));
     const dialog = await screen.findByRole('alertdialog', { name: 'Revoke approval?' });

@@ -70,7 +70,7 @@ describe('accountNav()', () => {
         ['You', ['Overview', 'Profile', 'Display', 'Personalization', 'Notifications', 'Hotkeys', 'Privacy']],
         ['AI', ['Agent accounts', 'Commands']],
         ['Plan & data', ['Plan', 'Billing', 'Usage', 'Wallets', 'Storage', 'Drives', 'Organizations', 'Backups', 'Trash']],
-        ['Connections', ['Connections', 'Integrations', 'Google Calendar', 'MCP', 'Local MCP']],
+        ['Connections', ['Connections', 'Integrations', 'Google Calendar', 'MCP', 'Local MCP', 'Local environments']],
         ['Other', ['Legal']],
       ],
     });
@@ -84,7 +84,7 @@ describe('accountNav()', () => {
       actual: [groups[2]?.items.map((item) => item.label), groups[3]?.items.map((item) => item.label)],
       expected: [
         ['Usage', 'Wallets', 'Storage', 'Drives', 'Create organization', 'Backups', 'Trash'],
-        ['Connections', 'MCP'],
+        ['Connections', 'MCP', 'Local environments'],
       ],
     });
   });

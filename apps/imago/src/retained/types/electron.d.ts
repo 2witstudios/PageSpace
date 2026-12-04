@@ -3,6 +3,7 @@
  */
 
 import type { MCPConfig, MCPServerStatusInfo, MCPTool, ToolExecutionResult } from './mcp';
+import type { DesktopPairingBrowserHandoff, DesktopPairingSurface } from '@pagespace/lib/env-bridge/desktop-pairing';
 
 export interface ElectronAPI {
   getAppUrl: () => Promise<string>;
@@ -21,7 +22,7 @@ export interface ElectronAPI {
    * assuming `pagespace://`. Absent in older shells; treat that as `pagespace`.
    */
   appVariant?: string;
-  localBridge?: { openSetup(driveId: string): Promise<boolean> };
+  localBridge?: { openSetup(driveId: string, surface?: DesktopPairingSurface): Promise<boolean | DesktopPairingBrowserHandoff> };
   auth: {
     /**
      * Gets the opaque session token from Electron's secure storage.

@@ -1,7 +1,9 @@
-interface DesktopPairingClient {
+import { desktopPairingId, type DesktopPairingBrowserHandoff, type DesktopPairingSurface } from './desktop-pairing';
+
+export interface DesktopPairingClient {
   platform: string;
   appVariant?: string;
-  localBridge?: { openSetup(driveId: string): Promise<boolean> };
+  localBridge?: { openSetup(driveId: string, surface?: DesktopPairingSurface): Promise<boolean | DesktopPairingBrowserHandoff> };
 }
 
 export const LOCAL_ENV_CLI_SETUP = 'https://github.com/2witstudios/PageSpace/blob/master/packages/cli/README.md#pagespace-env--this-machine-as-a-local-environment';
@@ -41,12 +43,48 @@ export async function withPairingDeadline<T>(
 export async function tryOpenDesktopPairing(
   client: DesktopPairingClient | undefined,
   driveId: string,
-): Promise<boolean> {
+  surface?: DesktopPairingSurface,
+): Promise<boolean | DesktopPairingBrowserHandoff> {
   const bridge = client?.localBridge;
   if (!bridge || desktopPairingUnavailable(client)) return false;
   try {
-    return await withPairingDeadline(() => bridge.openSetup(driveId), 5_000);
+    return await withPairingDeadline(() => surface ? bridge.openSetup(driveId, surface) : bridge.openSetup(driveId), 20_000);
   } catch {
     return false;
+  }
+}
+
+export async function requestDesktopPairing({
+  verify, issue, onVerified,
+}: {
+  verify(signal: AbortSignal): Promise<string>;
+  issue(stepUpToken: string, signal: AbortSignal): Promise<{ requestId: string } | void>;
+  onVerified(): void;
+}): Promise<{ requestId?: string; message?: string; showAccountSettings?: boolean }> {
+  try {
+    const stepUpToken = await withPairingDeadline(verify, 90_000);
+    onVerified();
+    try {
+      const result = await withPairingDeadline((signal) => issue(stepUpToken, signal), 15_000);
+      return result ? { requestId: desktopPairingId.parse(result.requestId) } : {};
+    } catch (cause) {
+      return { message: cause instanceof Error && cause.name === 'TimeoutError'
+        ? 'Creating the Desktop pairing request timed out. Check your connection and try again.'
+        : 'Could not complete the Desktop pairing request. Check your connection and drive access, then try again.' };
+    }
+  } catch (cause) {
+    const reason = cause instanceof Error || cause instanceof DOMException ? cause : null;
+    if (reason?.message === 'no_passkey') {
+      return { message: 'Add a PageSpace passkey to connect this computer.', showAccountSettings: true };
+    }
+    if (reason?.name === 'NotAllowedError' || reason?.name === 'AbortError') {
+      return {
+        message: 'We couldn’t use a passkey for this PageSpace account. Try again from the browser or device where you saved it, or add a passkey in Account settings.',
+        showAccountSettings: true,
+      };
+    }
+    return { message: reason?.name === 'TimeoutError'
+      ? 'Passkey verification timed out. Check your connection and try again.'
+      : 'Could not verify your passkey. Try again from a browser that can access your PageSpace passkey.' };
   }
 }

@@ -1,11 +1,15 @@
-import { app, dialog, session, type MessageBoxOptions, type MenuItemConstructorOptions } from 'electron';
+import { app, dialog, session, shell, type MessageBoxOptions, type MenuItemConstructorOptions } from 'electron';
 import { fork, type ChildProcess } from 'node:child_process';
 import { createPrivateKey, generateKeyPairSync, sign } from 'node:crypto';
 import { mkdir, readdir, readFile, realpath, stat, unlink, writeFile } from 'node:fs/promises';
 import { hostname, release } from 'node:os';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
-import { desktopPairingDetails, desktopPairingId, desktopPairingProof, desktopPermissions, desktopPolicyOps } from '@pagespace/lib/env-bridge/desktop-pairing';
+import {
+  DESKTOP_PAIRING_POLL_GRACE_MS, desktopPairingDecision, desktopPairingDetails, desktopPairingId, desktopPairingProof,
+  desktopPairingStart, desktopPairingSurfaces, desktopPermissions, desktopPolicyOps, type DesktopPairingSurface,
+} from '@pagespace/lib/env-bridge/desktop-pairing';
+import { withPairingDeadline } from '@pagespace/lib/env-bridge/desktop-pairing-client';
 import { APP_IDENTITY } from '../shared/current-app-identity';
 import { getAppOrigin } from './app-url';
 import { getOrLoadSession } from './auth-session';
@@ -38,6 +42,8 @@ const stopping = new Map<string, Promise<void>>();
 let generation = 0;
 let suspensions = 0;
 let pairingInProgress = false;
+let issuingPairing = false;
+let pendingPairing: { driveId: string; origin: string; generation: number; deadline: number; userCode: string } | undefined;
 let updateMenu = () => {};
 let quitShutdown: Promise<void> | undefined;
 export let localBridgeQuitReady = false;
@@ -95,6 +101,73 @@ async function callPairing(origin: string, body: Record<string, unknown>) {
     throw new PairingError(parsed.success ? parsed.data.error : 'PageSpace refused this request.', response.status);
   }
   return data;
+}
+
+export async function startLocalBridgePairing(driveId: string, surface: DesktopPairingSurface) {
+  if (isQuitting || suspensions > 0 || pairingInProgress || issuingPairing) return false;
+  const origin = getAppOrigin();
+  const existing = pendingPairing;
+  if (existing?.generation === generation && existing.origin === origin && existing.deadline > Date.now()) {
+    return existing.driveId === driveId ? openPairingBrowser(origin, surface, existing.userCode) : false;
+  }
+  const expectedGeneration = generation;
+  const machineName = (hostname().split('.')[0].trim() || 'This Mac').slice(0, 64);
+  issuingPairing = true;
+  let codes: ReturnType<typeof desktopPairingStart.parse>;
+  try {
+    codes = desktopPairingStart.parse(await callPairing(origin, { action: 'start', driveId, machineName }));
+  } finally {
+    issuingPairing = false;
+  }
+  if (generation !== expectedGeneration || isQuitting) return false;
+  const { userCode, deviceCode, expiresAt } = codes;
+  const attempt = { driveId, origin, generation: expectedGeneration, userCode, deadline: Date.parse(expiresAt) + DESKTOP_PAIRING_POLL_GRACE_MS };
+  pendingPairing = attempt;
+  const current = () => pendingPairing === attempt && generation === expectedGeneration && !isQuitting;
+
+  async function poll() {
+    if (!current()) return;
+    if (Date.now() >= attempt.deadline) {
+      pendingPairing = undefined;
+      showError(new PairingError('The pairing code expired. Start again from Connect this computer.', 410));
+      return;
+    }
+    try {
+      const { status } = desktopPairingDecision.parse(await callPairing(origin, { action: 'poll', userCode, deviceCode }));
+      if (!current()) return;
+      if (status === 'pending' || pairingInProgress) {
+        setTimeout(() => void poll(), 4_000).unref();
+        return;
+      }
+      pendingPairing = undefined;
+      if (status === 'approved') {
+        app.focus({ steal: true });
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.show();
+          mainWindow.focus();
+        }
+        await pairLocalBridge(deviceCode);
+      } else {
+        showError(new PairingError('Pairing was declined. Start again from Connect this computer to retry.', 403));
+      }
+    } catch (error) {
+      if (!current()) return;
+      if (error instanceof PairingError && [401, 403, 410].includes(error.status)) {
+        pendingPairing = undefined;
+        showError(error);
+      } else {
+        setTimeout(() => void poll(), 4_000).unref();
+      }
+    }
+  }
+  setTimeout(() => void poll(), 4_000).unref();
+  return openPairingBrowser(origin, surface, userCode);
+}
+
+async function openPairingBrowser(origin: string, surface: DesktopPairingSurface, userCode: string) {
+  const url = new URL(`${desktopPairingSurfaces[surface]}/${userCode}`, origin);
+  const opened = await withPairingDeadline(() => shell.openExternal(url.href), 5_000).then(() => true, () => false);
+  return { userCode, url: url.href, opened };
 }
 
 const enrollmentStatus = ({ origin, ownerId, driveId, envId }: SavedPairing) =>
@@ -307,7 +380,7 @@ export async function pairLocalBridge(requestId: unknown) {
     const selection = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options);
     if (generation !== expectedGeneration) return false;
     if (selection.canceled || !selection.filePaths[0]) {
-      throw new PairingError('Folder selection was cancelled. Open PageSpace Desktop again from your browser to retry.', 400);
+      throw new PairingError('Folder selection was cancelled. Choose Connect this computer again to retry.', 400);
     }
     const root = await realpath(selection.filePaths[0]);
     if (root === '/') throw new PairingError('Choose a project folder within this disk.', 400);
@@ -317,7 +390,7 @@ export async function pairLocalBridge(requestId: unknown) {
     const consent = await bridgeConsent({ account: pairing.account, origin, drive: pairing.driveName, folder: root });
     if (generation !== expectedGeneration || getAppOrigin() !== origin) return false;
     if (!consent) {
-      throw new PairingError('Permission review was cancelled. Open PageSpace Desktop again from your browser to retry.', 400);
+      throw new PairingError('Permission review was cancelled. Choose Connect this computer again to retry.', 400);
     }
     const permissions = desktopPermissions.parse(JSON.parse(consent));
 

@@ -1,4 +1,5 @@
 @import 'tailwindcss';
+@source "../../../../packages/lib/src/env-bridge/desktop-pairing-*.tsx";
 @import '../../../web/src/styles/scrollbars.css';
 @import './theme/reset.css';
 @import './theme/components.css';

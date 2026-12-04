@@ -5,6 +5,7 @@
 
 /* Streamdown CSS classes for AI streaming markdown */
 @source "../../../node_modules/streamdown/dist/*.js";
+@source "../../../../packages/lib/src/env-bridge/desktop-pairing-*.tsx";
 
 @custom-variant dark (&:is(.dark *));
 
