@@ -1,0 +1,1 @@
+- Fixed blue corner artifacts that appeared inside focused AI chat and channel inputs in Imago.

@@ -119,4 +119,25 @@ describe('what the retained stylesheet is built from', () => {
       expected: false,
     });
   });
+
+  test('focus-visible:shadow-none ships in the utilities layer to override the global focus halo', () => {
+    const decls: Record<string, string> = {};
+    sheet.walkAtRules('layer', (layer) => {
+      if (layer.params !== 'utilities') return;
+      layer.walkRules('.focus-visible\\:shadow-none', (rule) => {
+        rule.walkRules('&:focus-visible', (nested) => {
+          nested.walkDecls((decl) => {
+            decls[decl.prop] = decl.value;
+          });
+        });
+      });
+    });
+
+    assert({
+      given: 'the compiled retained utilities stylesheet',
+      should: 'emit .focus-visible\\:shadow-none in @layer utilities clearing --tw-shadow and box-shadow so retained inputs suppress globals.css :focus-visible',
+      actual: [decls['--tw-shadow'], typeof decls['box-shadow'] === 'string' && decls['box-shadow'].includes('var(--tw-shadow)')],
+      expected: ['0 0 #0000', true],
+    });
+  });
 });

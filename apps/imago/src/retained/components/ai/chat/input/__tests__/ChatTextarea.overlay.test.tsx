@@ -34,4 +34,21 @@ describe('ChatTextarea mirror', () => {
     expect(textarea).not.toHaveClass('selection:text-transparent');
     if (className) expect(textarea).toHaveClass('w-1/2');
   });
+
+  it.each(['sidebar', 'main'] as const)(
+    'suppresses the global focus-visible halo on %s variant',
+    (variant) => {
+      const { container } = render(
+        <ChatTextarea value="" onChange={() => {}} onSend={() => {}} variant={variant} />
+      );
+      const textarea = container.querySelector('textarea')!;
+
+      expect(textarea).toHaveClass('focus-visible:shadow-none');
+      if (variant === 'main') {
+        expect(textarea).toHaveClass('dark:shadow-xs');
+      } else {
+        expect(textarea).not.toHaveClass('dark:shadow-xs');
+      }
+    }
+  );
 });
