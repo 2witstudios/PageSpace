@@ -294,6 +294,7 @@ for (const { surface, accountPath } of [
     await expect(page.getByRole('heading', { name: 'Test Stripe Checkout' })).toBeVisible();
     // Chromium drops the fetch response body when Checkout replaces the application document.
     const sessionId = new URL(page.url()).pathname.split('/').pop();
+    if (!sessionId) throw new Error('Stripe Checkout did not include a session ID');
     const stripeResponse = await fakeStripe(request, stripePort, `/v1/checkout/sessions/${sessionId}`);
     expect(stripeResponse.status(), 'Stripe received the checkout session').toBe(200);
     const session = await stripeResponse.json();

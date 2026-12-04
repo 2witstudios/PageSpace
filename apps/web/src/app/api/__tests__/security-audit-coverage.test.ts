@@ -43,6 +43,7 @@ const AUDIT_EXEMPT_ROUTES = new Map<string, string>([
   ['health', 'Infrastructure health probe, no auth or user data'],
   ['version', 'ADR 0001 D2 public handshake endpoint, no auth or user data, constant response'],
   ['compiled-css', 'Static CSS compilation, no user context'],
+  ['stripe/return', 'Public same-origin checkout handoff. It serves a fixed destination without accessing user data or changing billing state.'],
   ['contact', 'Public contact form, no authenticated user'],
   ['report', 'Public content report form: every filed report is audited as content.report.created / content.report.attached by the shared intake wiring (lib/content-safety/report-service.ts), one hop from the route; a refused or honeypotted submission files nothing'],
   ['avatar/[userId]/[filename]', 'Public asset serving, no auth required'],
