@@ -65,7 +65,9 @@ export function registerIPCHandlers(): void {
     const selection = ++appUrlSelection;
     const saveSelection = () => {
       if (selection !== appUrlSelection) return false;
+      const previousOrigin = getAppOrigin();
       storeAsAny.set('appUrl', url);
+      if (getAppOrigin() !== previousOrigin) setCachedSession(undefined);
       return true;
     };
     return new URL(url).origin === getAppOrigin() ? saveSelection() : withLocalBridgesStopped(saveSelection);

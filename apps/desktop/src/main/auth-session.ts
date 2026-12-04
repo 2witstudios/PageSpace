@@ -4,7 +4,7 @@ import * as path from 'node:path';
 import { app } from 'electron';
 import nodeMachineId from 'node-machine-id';
 import { loadAuthSession, type StoredAuthSession } from './auth-storage';
-import { setCachedSession, setCachedMachineId, cachedMachineId, cachedSession } from './state';
+import { setCachedSession, setCachedMachineId, cachedMachineId, cachedSession, sessionCacheRevision } from './state';
 import { resolveFallbackDeviceId } from './device-id-fallback';
 import { logger } from './logger';
 import { getAppOrigin } from './app-url';
@@ -53,10 +53,10 @@ export function withAuthSessionMutation<T>(action: () => Promise<T>): Promise<T>
 
 export async function preloadAuthSession(): Promise<void> {
   const origin = getAppOrigin();
-  const previous = cachedSession;
+  const revision = sessionCacheRevision;
   const stored = await loadAuthSession(origin);
   // A disk read started before login or logout can finish after it commits.
-  if (cachedSession === previous && getAppOrigin() === origin) {
+  if (sessionCacheRevision === revision && getAppOrigin() === origin) {
     setCachedSession(stored);
   }
 }

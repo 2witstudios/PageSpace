@@ -29,6 +29,7 @@ let handleAuthRefresh: (() => void) | null = null;
  */
 let pendingConnect: Promise<void> | null = null;
 let connectGeneration = 0;
+const AUTH_RETRY_DELAY_MS = 2000;
 
 /**
  * Fetch a short-lived socket token from the server.
@@ -143,6 +144,7 @@ export const useSocketStore = create<SocketStore>((set, get) => {
       autoConnect: true,
     });
 
+    const isCurrentSocket = () => generation === connectGeneration && get().socket === newSocket;
     let retriedDesktopAuth = false;
 
     // Connection event handlers
@@ -160,15 +162,16 @@ export const useSocketStore = create<SocketStore>((set, get) => {
       if (error.message.includes('Authentication error')) {
         newSocket.io.opts.reconnection = false;
         if (isDesktop) {
-          // Only a newer native credential can repair this handshake. Realtime
-          // cannot decide that the desktop user should be signed out.
+          // Realtime can retry with the current native session, while full
+          // session refresh and sign-out belong to the auth layer.
           if (retriedDesktopAuth) return;
           retriedDesktopAuth = true;
+          const serverFailed = error.message === 'Authentication error: Server failed.';
           setTimeout(async () => {
-            if (get().socket !== newSocket) return;
+            if (!isCurrentSocket()) return;
             try {
               const freshToken = await window.electron?.auth.getSessionToken();
-              if (get().socket !== newSocket || !freshToken || freshToken === authToken) return;
+              if (!isCurrentSocket() || !freshToken || (!serverFailed && freshToken === authToken)) return;
               authToken = freshToken;
               newSocket.auth = { token: freshToken };
               newSocket.io.opts.reconnection = true;
@@ -176,7 +179,7 @@ export const useSocketStore = create<SocketStore>((set, get) => {
             } catch {
               console.warn('Could not read the current desktop session for Socket.IO');
             }
-          }, 2000);
+          }, AUTH_RETRY_DELAY_MS);
           return;
         }
 
@@ -190,10 +193,10 @@ export const useSocketStore = create<SocketStore>((set, get) => {
           try {
             // Guard: if the store socket changed (e.g., disconnect() + connect() called),
             // this timer is stale — bail to avoid reconnecting an orphaned instance.
-            if (get().socket !== newSocket) return;
+            if (!isCurrentSocket()) return;
 
             const freshToken = await getSocketToken();
-            if (get().socket !== newSocket) return;
+            if (!isCurrentSocket()) return;
             if (freshToken) {
               console.log('🔄 Got fresh socket token, reconnecting socket...');
               newSocket.auth = { token: freshToken };
@@ -204,17 +207,24 @@ export const useSocketStore = create<SocketStore>((set, get) => {
             }
 
             const { refreshAuthSession, clearSessionCache } = await import('@/lib/auth/auth-fetch');
+            if (!isCurrentSocket()) return;
             const result = await refreshAuthSession();
+            if (!isCurrentSocket()) return;
 
             if (result.success) {
-              if (get().socket !== newSocket) return; // stale after async
               console.log('🔄 Token refreshed via unified auth, reconnecting socket...');
 
               // Clear session cache to ensure fresh token retrieval
               clearSessionCache();
 
-              const newToken = await getSocketToken();
-              if (get().socket !== newSocket || !newToken) return;
+              let newToken = await getSocketToken();
+              if (!isCurrentSocket()) return;
+              if (!newToken) {
+                await new Promise(resolve => setTimeout(resolve, AUTH_RETRY_DELAY_MS));
+                if (!isCurrentSocket()) return;
+                newToken = await getSocketToken();
+              }
+              if (!isCurrentSocket() || !newToken) return;
               newSocket.auth = { token: newToken };
 
               // Re-enable reconnection and reset attempt counter
@@ -231,12 +241,13 @@ export const useSocketStore = create<SocketStore>((set, get) => {
               set({ connectionStatus: 'error' });
             }
           } catch (error) {
+            if (!isCurrentSocket()) return;
             console.error('🚨 Error refreshing token:', error);
             // Re-enable reconnection so socket can retry later
             newSocket.io.opts.reconnection = true;
             set({ connectionStatus: 'error' });
           }
-        }, 2000); // Wait 2 seconds before retry
+        }, AUTH_RETRY_DELAY_MS);
       }
     });
 

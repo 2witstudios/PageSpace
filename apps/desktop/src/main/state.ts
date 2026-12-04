@@ -7,6 +7,7 @@ export let isQuitting = false;
 export let isSuspended = false;
 export let suspendTime: number | null = null;
 export let cachedMachineId: string | null = null;
+export let sessionCacheRevision = 0;
 export let cachedSession: StoredAuthSession | null | undefined = undefined;
 
 export function setMainWindow(window: BrowserWindow | null): void {
@@ -35,4 +36,5 @@ export function setCachedMachineId(id: string | null): void {
 
 export function setCachedSession(session: StoredAuthSession | null | undefined): void {
   cachedSession = session;
+  sessionCacheRevision += 1;
 }

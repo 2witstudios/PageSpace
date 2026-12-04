@@ -20,6 +20,7 @@ vi.mock('electron', () => ({
     defaultSession: {
       cookies: {
         set: vi.fn(),
+        remove: vi.fn(),
       },
       clearStorageData: vi.fn(),
     },
@@ -44,7 +45,8 @@ vi.mock('node-machine-id', () => ({
   default: { machineIdSync: vi.fn(() => 'machine-id') },
 }));
 
-vi.mock('../store', () => ({ store: { set: vi.fn() } }));
+const storeSet = vi.hoisted(() => vi.fn());
+vi.mock('../store', () => ({ store: { set: storeSet } }));
 vi.mock('../app-url', () => ({
   getAppOrigin: vi.fn(() => 'https://pagespace.ai'),
   getStartUrl: vi.fn(() => 'https://pagespace.ai/dashboard'),
@@ -66,6 +68,7 @@ vi.mock('../power-monitor', () => ({ getPowerState: vi.fn() }));
 vi.mock('../mcp-status', () => ({ triggerMCPStatusBroadcast: vi.fn() }));
 
 import { ipcMain, session } from 'electron';
+import { getAppOrigin } from '../app-url';
 import { saveAuthSession, loadAuthSession, type StoredAuthSession } from '../auth-storage';
 import { setCachedSession } from '../state';
 import { getOrLoadSession, preloadAuthSession } from '../auth-session';
@@ -107,6 +110,7 @@ describe('main-process session cache stays fresh across auth:store-session', () 
     // Reset the real module-level cache to its process-startup state.
     setCachedSession(undefined);
     registerIPCHandlers();
+    vi.mocked(getAppOrigin).mockReturnValue('https://pagespace.ai');
     vi.mocked(saveAuthSession).mockResolvedValue(undefined);
     vi.mocked(loadAuthSession).mockResolvedValue(OLD_SESSION);
   });
@@ -133,6 +137,36 @@ describe('main-process session cache stays fresh across auth:store-session', () 
     await preload;
 
     expect(Boolean(await getRegisteredHandler('auth:get-session-token')(trustedEvent))).toBe(true);
+  });
+
+  it('ignores a pre-sign-out read that finishes after resume resets the cache', async () => {
+    const diskRead = deferred<StoredAuthSession | null>();
+    vi.mocked(loadAuthSession).mockReturnValueOnce(diskRead.promise).mockResolvedValue(null);
+    const preload = preloadAuthSession();
+
+    await getRegisteredHandler('auth:clear-auth')(trustedEvent);
+    setCachedSession(undefined); // resume invalidates the cache before reading again
+    diskRead.resolve(OLD_SESSION);
+    await preload;
+
+    expect(await getRegisteredHandler('auth:get-session-token')(trustedEvent)).toBeNull();
+  });
+
+  it('reloads the selected deployment before retry can remove its session cookie', async () => {
+    const nextOrigin = 'http://localhost:3000';
+    vi.mocked(loadAuthSession).mockImplementation(async (origin) => (
+      origin === nextOrigin ? { ...NEW_SESSION, origin } : null
+    ));
+    expect(await getOrLoadSession()).toBeNull();
+    storeSet.mockImplementationOnce(() => {
+      vi.mocked(getAppOrigin).mockReturnValue(nextOrigin);
+    });
+
+    expect(await getRegisteredHandler('set-app-url')(trustedEvent, nextOrigin)).toBe(true);
+    await getRegisteredHandler('retry-connection')();
+
+    expect(session.defaultSession.cookies.remove).not.toHaveBeenCalled();
+    expect(session.defaultSession.cookies.set).toHaveBeenCalledWith(expect.objectContaining({ url: nextOrigin }));
   });
 
   it('auth:get-session-token reflects the new token immediately after a store', async () => {
