@@ -213,21 +213,25 @@ test('IMG-SET built-in Imago settings use the Home page, user credentials and en
   await expect(object.getByRole('combobox', { name: 'Image model' })).toHaveText(savedImage.displayName);
   await testInfo.attach('imago-settings-light', { body: await object.screenshot(), contentType: 'image/png' });
 
-  const chatModel = object.getByRole('button', { name: /^Chat model(?::|$)/ });
+  const chatProvider = object.getByRole('combobox', { name: 'AI Provider', exact: true });
+  const chatModel = object.getByRole('combobox', { name: 'Model', exact: true });
+  const nextChatSave = () => page.waitForResponse(answer =>
+    answer.request().method() === 'PATCH' && new URL(answer.url()).pathname === '/api/ai/settings');
+
+  await expect(chatProvider).toHaveText('Anthropic');
+  await expect(chatModel).toContainText('Claude Haiku');
+  await chatProvider.press('Enter');
+  const providerSaved = nextChatSave();
+  await page.getByRole('option', { name: 'OpenAI', exact: true }).click();
+  expect((await providerSaved).ok()).toBe(true);
+  await expect(chatProvider).toHaveText('OpenAI');
+
   await chatModel.press('Enter');
-  const families = page.getByRole('tablist', { name: 'Model families' });
-  const openAI = families.getByRole('tab', { name: 'OpenAI', exact: true });
-  const anthropic = families.getByRole('tab', { name: 'Anthropic', exact: true });
-  await expect(anthropic).toHaveAttribute('aria-selected', 'true');
-  await openAI.click();
-  await expect(page.getByRole('tabpanel')).toContainText('GPT-6 Luna');
-  await expect(chatModel).toHaveAccessibleName(/Claude Haiku/);
-  await anthropic.click();
-  await testInfo.attach('imago-model-families', { body: await page.getByRole('dialog').filter({ has: families }).screenshot(), contentType: 'image/png' });
-  await page.getByRole('textbox', { name: 'Search models' }).fill('GPT-6 Luna');
-  const chatSaved = page.waitForResponse(answer => answer.request().method() === 'PATCH' && new URL(answer.url()).pathname === '/api/ai/settings');
-  await page.getByRole('button', { name: 'GPT-6 Luna · OpenAI', exact: true }).click();
-  expect((await chatSaved).ok()).toBe(true);
+  await expect(page.getByRole('option', { name: /Claude/ })).toHaveCount(0);
+  await testInfo.attach('imago-openai-models', { body: await page.getByRole('listbox').screenshot(), contentType: 'image/png' });
+  const modelSaved = nextChatSave();
+  await page.getByRole('option', { name: 'GPT-6 Luna', exact: true }).click();
+  expect((await modelSaved).ok()).toBe(true);
 
   const imageModel = object.getByRole('combobox', { name: 'Image model' });
   await imageModel.click();
@@ -236,7 +240,8 @@ test('IMG-SET built-in Imago settings use the Home page, user credentials and en
   expect((await imageSaved).ok()).toBe(true);
 
   await page.reload();
-  await expect(chatModel).toHaveAccessibleName('Chat model: GPT-6 Luna');
+  await expect(chatProvider).toHaveText('OpenAI');
+  await expect(chatModel).toHaveText('GPT-6 Luna');
   await expect(imageModel).toHaveText('Automatic (default)');
 
   await nav.getByRole('button', { name: /^environments/i }).click();
@@ -259,6 +264,93 @@ test('IMG-SET built-in Imago settings use the Home page, user credentials and en
   await manage.focus();
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/\/settings\/agent-accounts(?:$|\?)/);
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(imagoPath(user.homeDriveId, 'files'));
+  await hydrated(page);
+  const chat = page.getByRole('complementary', { name: 'Imago', exact: true });
+  await chat.getByLabel('Choose agent: Imago', { exact: true }).click();
+  const chooser = chat.getByRole('dialog', { name: 'Choose agent', exact: true });
+  const paneProvider = chooser.getByRole('button', { name: 'AI Provider', exact: true });
+  const paneModel = chooser.getByRole('button', { name: 'Model', exact: true });
+  await expect(paneProvider).toHaveText('OpenAI');
+  await expect(paneModel).toHaveText('GPT-6 Luna');
+  await testInfo.attach('imago-chat-provider-and-model', { body: await chooser.screenshot(), contentType: 'image/png' });
+  await paneProvider.click();
+  const paneSaved = nextChatSave();
+  await page.getByRole('button', { name: 'Anthropic', exact: true }).click();
+  expect((await paneSaved).ok()).toBe(true);
+  await expect(paneProvider).toHaveText('Anthropic');
+  await expect(paneModel).toContainText('Claude');
+});
+
+test('Classic and Imago persist an agent model independently of the account default', async ({ browser, baseURL }, testInfo) => {
+  test.setTimeout(90_000);
+  const agent = await factories.createPage(user.homeDriveId, {
+    type: 'AI_CHAT',
+    title: 'Model test agent',
+    aiProvider: 'openai',
+    aiModel: 'openai/gpt-6-luna',
+  });
+  const { context, page } = await freshBrowser(browser, baseURL!);
+  contexts.push(context);
+
+  const classicPath = `/dashboard/${user.homeDriveId}/${agent.id}`;
+  const openClassicSettings = async () => {
+    await page.getByRole('tab', { name: 'Model test agent settings' }).click();
+    await page.getByRole('button', { name: /^Behavior/ }).click();
+  };
+  const openImagoSettings = async () => {
+    await page.goto(`${imagoPath(user.homeDriveId, `files/${agent.id}`)}?tab=settings&category=behavior`);
+    await hydrated(page);
+    const dismissChat = page.getByRole('button', { name: 'Dismiss Imago overlay' });
+    if (await dismissChat.isVisible()) await dismissChat.click();
+  };
+
+  const provider = page.getByRole('combobox', { name: 'AI Provider', exact: true });
+  const model = page.getByRole('combobox', { name: 'Model', exact: true });
+  const nextAgentSave = () => page.waitForResponse(answer =>
+    answer.request().method() === 'PATCH' && new URL(answer.url()).pathname === `/api/pages/${agent.id}/agent-config`);
+
+  await signIn(page, user, classicPath);
+  await openClassicSettings();
+  await expect(provider).toHaveText('OpenAI');
+  await expect(model).toHaveText('GPT-6 Luna');
+  await provider.click();
+  await page.getByRole('option', { name: 'Anthropic', exact: true }).click();
+  await expect(model).toContainText('Claude');
+  await testInfo.attach('classic-agent-provider-and-model', { body: await page.screenshot(), contentType: 'image/png' });
+  const providerSaved = nextAgentSave();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  expect((await providerSaved).ok()).toBe(true);
+
+  await page.setViewportSize({ width: 850, height: 760 });
+  await openImagoSettings();
+  await expect(provider).toHaveText('Anthropic');
+  await model.click();
+  await expect(page.getByRole('option', { name: /GPT-6 Luna/ })).toHaveCount(0);
+  await page.getByRole('option', { name: 'Claude Haiku 4.5', exact: true }).click();
+  await testInfo.attach('imago-agent-provider-and-model-narrow', { body: await page.screenshot(), contentType: 'image/png' });
+  const modelSaved = nextAgentSave();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  expect((await modelSaved).ok()).toBe(true);
+  await openImagoSettings();
+  await expect(model).toHaveText('Claude Haiku 4.5');
+
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.goto('/settings/ai');
+  await expect(provider).toHaveText('Anthropic');
+  await expect(model).toHaveText('Claude Haiku 5.5');
+  const providerBox = await provider.boundingBox();
+  const modelBox = await model.boundingBox();
+  expect(providerBox).not.toBeNull();
+  expect(modelBox).not.toBeNull();
+  expect(modelBox!.y).toBeGreaterThan(providerBox!.y + providerBox!.height);
+  const paidModel = page.getByRole('option', { name: /Paid plan/ }).first();
+  await model.click();
+  await expect(paidModel).toHaveAttribute('aria-disabled', 'true');
+  await page.keyboard.press('Escape');
+  await testInfo.attach('classic-account-default-narrow', { body: await page.screenshot(), contentType: 'image/png' });
 });
 
 test('read-only members cannot edit document or canvas, including while permissions are loading', async ({ browser, baseURL }) => {

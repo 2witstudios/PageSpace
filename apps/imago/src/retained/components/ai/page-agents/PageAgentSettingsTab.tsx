@@ -13,8 +13,7 @@ import useSWR, { useSWRConfig } from 'swr';
 import { useForm, useFormState, Controller } from 'react-hook-form';
 import { patch } from '@/retained/lib/auth/auth-fetch';
 import Link from '@/retained-adapters/link';
-import { ChatModelPicker } from '../chat/input/ChatModelPicker';
-import type { ChatModelChoice } from '@/retained/lib/ai/shared/chat-types';
+import { ProviderModelControls } from '../chat/input/ProviderModelControls';
 import { getRoleColorClasses } from '@/retained/lib/utils';
 import { AgentDrivesCard } from './AgentDrivesCard';
 import { SANDBOX_TOOL_NAMES } from '@/retained/lib/ai/core/tool-filtering';
@@ -497,11 +496,11 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
     }
   }, [pageId, config, onConfigUpdate, onConfigRevalidate, selectedProvider, selectedModel, onSavingChange, onDirtyChange, onSaved, dirtyFields, globalMutate]);
 
-  function selectChatModel({ provider, id }: ChatModelChoice) {
+  function selectChatModel(provider: string, model: string) {
     providerTouchedRef.current = true;
     modelTouchedRef.current = true;
     onProviderChange(provider);
-    onModelChange(id);
+    onModelChange(model);
   }
 
   const discardChanges = useCallback(() => {
@@ -644,17 +643,18 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
 
         <Card>
           <CardHeader>
-            <CardTitle className="text-lg">Chat model</CardTitle>
+            <CardTitle className="text-lg">AI Provider &amp; Model</CardTitle>
             <CardDescription>Used in this agent’s conversations.</CardDescription>
           </CardHeader>
           <CardContent>
-            <ChatModelPicker
+            <ProviderModelControls
               provider={displayedProvider}
               model={displayedModel}
               driveId={driveId}
               onSelect={selectChatModel}
               allowPaidModels
-              variant="outline"
+              fields
+              disabled={isSaving}
             />
           </CardContent>
         </Card>

@@ -23,17 +23,14 @@ export interface ModelSettings extends ProviderSettings {
   imageGenerationModel: string | null;
 }
 
-export function modelChoiceFamily(provider: string | null | undefined) {
+/** The catalog sends family aliases for deployment-managed providers. */
+export function modelChoiceProvider(provider: string): string {
   switch (provider) {
-    case 'ollama': return 'local';
-    case 'lmstudio': return 'local-compatible';
-    case 'azure_openai': return 'configured';
+    case 'local': return 'ollama';
+    case 'local-compatible': return 'lmstudio';
+    case 'configured': return 'azure_openai';
     default: return provider;
   }
-}
-
-export function modelChoiceValue(provider: string, model: string): string {
-  return JSON.stringify([provider, model]);
 }
 
 /**

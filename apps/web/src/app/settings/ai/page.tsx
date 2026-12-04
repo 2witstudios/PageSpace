@@ -22,7 +22,7 @@ export default function AiSettingsPage() {
           <CardDescription>Used for new chats that follow your account default.</CardDescription>
         </CardHeader>
         <CardContent>
-          <ProviderModelSelector variant="outline" />
+          <ProviderModelSelector fields />
         </CardContent>
       </Card>
       <ImageGenerationCard />
