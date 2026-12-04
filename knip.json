@@ -775,6 +775,7 @@
       ]
     },
     "apps/e2e": {
+      "entry": ["support/mock-stripe.mts"],
       "ignore": [
         "support/mock-server-main.ts",
         "support/e2e-proxy.ts",
