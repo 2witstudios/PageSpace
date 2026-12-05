@@ -10,9 +10,12 @@ import { join } from 'node:path';
 import {
   APPROVAL_SCOPES,
   DEFAULT_APPROVAL_SCOPE,
+  TERMINAL_APPROVAL_SCOPES,
   THIRTY_DAYS_MS,
+  approvalCoverage,
   approvalExpiry,
   approvalSubjects,
+  exactCommandSubject,
   isDurableScope,
   matchApproval,
   parseApprovalsFile,
@@ -21,6 +24,7 @@ import {
   type ApprovalMatchDeps,
   type DurableApproval,
 } from '../decide-approval';
+import { createHash } from 'node:crypto';
 import type { Grant } from '../grant';
 import type { NormalizedRequest } from '../decide-execution';
 
@@ -30,6 +34,9 @@ const NOW = 1_800_000_000_000;
 
 const BIN: Record<string, string> = { git: '/usr/bin/git', ls: '/bin/ls', rm: '/bin/rm', node: '/usr/local/bin/node', sh: '/bin/sh', bash: '/bin/bash', find: '/usr/bin/find' };
 const deps: ApprovalMatchDeps = { resolveArgv0: (name) => BIN[name] ?? null, roots: [ROOT, OTHER_ROOT] };
+/** The command hash a daemon injects (LEN-4); the same SHA-256 the daemon uses for `argsHash`. */
+const hashCommand = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
+const withHash: ApprovalMatchDeps = { ...deps, hashCommand };
 
 const grant: Grant = { grantId: 'g1', envId: 'env1', principal: { userId: 'user_1', sessionId: 's1', conversationId: 'c1' }, op: 'exec', argsHash: 'h', iat: NOW - 1000, exp: NOW + 30_000, nonce: 'n1' };
 
@@ -169,15 +176,19 @@ describe('matchApproval — covered | ask | expired, keyed (envId, userId, op, s
 });
 
 describe('scopes and expiry', () => {
-  it('should offer once | session | 30d | until_revoked, defaulting to 30d', () => {
-    expect([...APPROVAL_SCOPES]).toEqual(['once', 'session', '30d', 'until_revoked']);
+  it('should offer once | chat | session | 30d | until_revoked, defaulting to 30d', () => {
+    expect([...APPROVAL_SCOPES]).toEqual(['once', 'chat', 'session', '30d', 'until_revoked']);
     expect(DEFAULT_APPROVAL_SCOPE).toBe('30d');
     expect(THIRTY_DAYS_MS).toBe(30 * 24 * 60 * 60 * 1000);
   });
-  it('approvalExpiry: 30d ⇒ now + 30 days; until_revoked and session ⇒ null; once ⇒ null', () => {
+  it('the TERMINAL prompt offers exactly the scopes it offered before the chat card\'s "remember for this chat" (LEN-1: the terminal prompt does not change)', () => {
+    expect([...TERMINAL_APPROVAL_SCOPES]).toEqual(['once', 'session', '30d', 'until_revoked']);
+  });
+  it('approvalExpiry: 30d ⇒ now + 30 days; until_revoked, session, chat and once ⇒ null', () => {
     expect(approvalExpiry('30d', NOW)).toBe(NOW + THIRTY_DAYS_MS);
     expect(approvalExpiry('until_revoked', NOW)).toBeNull();
     expect(approvalExpiry('session', NOW)).toBeNull();
+    expect(approvalExpiry('chat', NOW)).toBeNull();
     expect(approvalExpiry('once', NOW)).toBeNull();
   });
   it('isDurableScope: only 30d and until_revoked reach the file; once is not remembered, session lives in the daemon process', () => {
@@ -269,6 +280,93 @@ describe('trimTrailing — the loop that replaced two `[…]+$` regexes (CodeQL 
   it('the module has no trailing-anchored `X+$` regex left', () => {
     const source = readFileSync(join(import.meta.dirname, '..', 'decide-approval.ts'), 'utf8');
     expect(source).not.toMatch(/\][+*]\$\//);
+  });
+});
+
+describe('LEN-4 — a command whose programs cannot be pinned is remembered by its exact command line', () => {
+  const unpinnable = ['git $(rm -rf x)', '`rm -rf x`', 'eval "rm -rf x"', 'sh -c "rm -rf x"', 'xargs rm', 'sudo rm x', '"$CMD" x', 'find . -exec rm {} \\;'];
+  const exactRow = (request: NormalizedRequest): DurableApproval => approval({ subject: exactCommandSubject(request, hashCommand)!, scope: 'until_revoked', expiresAt: null });
+
+  it('given no program subject, should get exactly one subject derived from its exact normalized command and arguments', () => {
+    for (const script of unpinnable) {
+      const request = shell(script);
+      const subjects = approvalSubjects(request, withHash);
+      expect(subjects, script).toEqual([exactCommandSubject(request, hashCommand)]);
+      expect(subjects?.[0], script).toMatch(/^exact:[0-9a-f]{64}$/);
+    }
+  });
+
+  it('a program the machine cannot resolve gets an exact subject too, instead of being asked about forever', () => {
+    expect(approvalSubjects(exec('nosuchtool', ['a']), withHash)).toEqual([exactCommandSubject(exec('nosuchtool', ['a']), hashCommand)]);
+  });
+
+  it('a command whose programs CAN be pinned keeps its program subjects — the exact subject is only for the rest', () => {
+    expect(approvalSubjects(shell('git status'), withHash)).toEqual(['exec:/usr/bin/git']);
+    expect(approvalSubjects(exec('git', ['status']), withHash)).toEqual(['exec:/usr/bin/git']);
+  });
+
+  it('without a command hash the old answer stands: no subject, so the machine asks every time (the absence of a primitive can only make it ask more)', () => {
+    expect(approvalSubjects(shell('git $(rm -rf x)'), deps)).toBeNull();
+    expect(approvalSubjects(exec('nosuchtool'), deps)).toBeNull();
+  });
+
+  it('LEN-4: after an approval at a remembered scope, the identical command runs again with no prompt; a command that differs by one byte asks', () => {
+    const approved = shell('git $(rm -rf x)');
+    const row = exactRow(approved);
+    expect(matchApproval([row], grant, shell('git $(rm -rf x)'), NOW, withHash)).toBe('covered');
+    for (const different of [shell('git $(rm -rf y)'), shell('git $(rm -rf x) '), shell('git  $(rm -rf x)'), exec('bash', ['-c', 'git $(rm -rf x)'])]) {
+      expect(matchApproval([row], grant, different, NOW, withHash), JSON.stringify(different)).toBe('ask');
+    }
+    // The command LINE is the key: the same line from another folder, with another environment, is the same command.
+    expect(matchApproval([row], grant, { ...approved, cwd: OTHER_ROOT, env: { CI: '1' } }, NOW, withHash)).toBe('covered');
+    // From another chat too — unless the approval itself was scoped to one chat.
+    expect(matchApproval([row], { ...grant, principal: { ...grant.principal, conversationId: 'other' } }, approved, NOW, withHash)).toBe('covered');
+  });
+
+  it('an exact-command approval never covers a pinned program and a program approval never covers an exact command', () => {
+    expect(matchApproval([exactRow(shell('git $(rm x)'))], grant, shell('git status'), NOW, withHash)).toBe('ask');
+    expect(matchApproval([approval()], grant, shell('git $(rm x)'), NOW, withHash)).toBe('ask');
+  });
+
+  it('an exact-command approval is listed with the others and revoked with them: it round-trips through the approvals file like any subject', () => {
+    const row = exactRow(shell('git $(rm -rf x)'));
+    expect(parseApprovalsFile({ version: 1, approvals: [approval(), row] })).toEqual([approval(), row]);
+    // Every subject namespace the matcher can mint still parses (A3, extended).
+    expect(parseApprovalsFile({ version: 1, approvals: [approval({ subject: 'exact:abc' })] })).toEqual([approval({ subject: 'exact:abc' })]);
+  });
+
+  it('opening a terminal is never remembered, as today', () => {
+    expect(approvalSubjects({ ...shell('bash'), op: 'pty_open' }, withHash)).toBeNull();
+  });
+});
+
+describe('the chat scope — an answer remembered for ONE conversation', () => {
+  const chatApproval = approval({ scope: 'chat', expiresAt: null, conversationId: 'c1' });
+
+  it('covers the same program from the same conversation and from no other', () => {
+    expect(matchApproval([chatApproval], grant, exec('git'), NOW, deps)).toBe('covered');
+    expect(matchApproval([chatApproval], { ...grant, principal: { ...grant.principal, conversationId: 'another-chat' } }, exec('git'), NOW, deps)).toBe('ask');
+  });
+
+  it('a session approval carries no conversation and covers every chat, as before', () => {
+    const session = approval({ scope: 'session', expiresAt: null });
+    expect(matchApproval([session], { ...grant, principal: { ...grant.principal, conversationId: 'another-chat' } }, exec('git'), NOW, deps)).toBe('covered');
+  });
+
+  it('chat is not durable: it never reaches the file, like session and once', () => {
+    expect(APPROVAL_SCOPES.filter(isDurableScope)).toEqual(['30d', 'until_revoked']);
+    expect(parseApprovalsFile({ version: 1, approvals: [chatApproval] })).toBeNull();
+  });
+});
+
+describe('approvalCoverage — the one sentence about what a remembered approval would cover', () => {
+  it('names programs, one exact command, a folder, specific files, or never', () => {
+    expect(approvalCoverage(approvalSubjects(shell('git status && ls'), withHash))).toBe('program');
+    expect(approvalCoverage(approvalSubjects(shell('git $(rm x)'), withHash))).toBe('command');
+    expect(approvalCoverage(approvalSubjects(fsRead(`${ROOT}/a`), withHash))).toBe('folder');
+    expect(approvalCoverage(approvalSubjects({ ...fsRead(`${ROOT}/.git/config`), op: 'fs_write' }, withHash))).toBe('file');
+    expect(approvalCoverage(approvalSubjects({ ...exec('bash'), op: 'pty_open' }, withHash))).toBe('never');
+    expect(approvalCoverage(approvalSubjects(shell('git $(rm x)'), deps))).toBe('never');
   });
 });
 

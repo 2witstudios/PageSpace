@@ -24,8 +24,8 @@
  *
  * Deny order is FIXED and tested for every adjacent pair: malformed →
  * no_policy → policy_deny → principal_not_allowed → op_mismatch →
- * op_not_advertised → server_denied → machine_denied → cwd_denied →
- * path_denied → approval_expired → approval_mismatch → then `allow` (pre-approved op,
+ * op_not_advertised → server_denied → level_denied → machine_denied →
+ * cwd_denied → path_denied → approval_expired → approval_mismatch → then `allow` (pre-approved op,
  * fresh approval, or a durable approval covering every subject — GA wave 2,
  * `decide-approval.ts`) or `ask`. `malformed` runs
  * FIRST so "allow" always means "executable": an exec without a command or an
@@ -33,6 +33,32 @@
  * run BEFORE any path is confined, so a request denied by policy never reaches
  * the probe. Deny always beats ask: an owner is only ever asked about a
  * request that would otherwise run.
+ *
+ * THE ACCESS LEVEL (LEN-7, LEN-8). The computer carries one level — Files
+ * only, Ask me or Full access — stored by PageSpace and delivered to the
+ * machine as a signed update; omitted here it is Ask me, the default, which
+ * is never wider than the machine behaved before levels existed. The level is
+ * a CEILING on what may run at all (`level_denied` for a command or terminal
+ * at Files only) and it also decides what the owner's policy may pre-approve:
+ * the policy's `ops` pre-approve file operations at every level, but commands
+ * and terminals only at Full access. That is the whole of "a policy file can
+ * lower the level and never raise it": a policy that lists commands asks for
+ * them at Ask me (in `allowlist` mode too — a question, not a refusal), a
+ * policy that omits them asks for them at Full access, and only the two
+ * together run a command with no click.
+ *
+ * THE PER-AGENT MARK (LEN-14). `grant.approvalRequired` is the server-signed
+ * mark that the request comes from an agent the owner gave an Ask me
+ * exception: the request is then decided at Ask me on a Full access computer.
+ * It can only lower.
+ *
+ * THE ALWAYS-ASK SEATBELT (LEN-9). Two things ask at EVERY level, Full access
+ * included: a command the daemon recognizes as deleting the owner's home
+ * folder or the top of the disk (`always-ask.ts`), and a write directly inside
+ * a credential folder of the home directory (`classify-write.ts`). The seatbelt
+ * is a recognizer, not a boundary. A seatbelt ask carries NO subject, so it is
+ * asked every time and no remembered approval ever covers it; the owner can
+ * still answer it once.
  *
  * THE ASK → ALLOW SEAM. In `ask` mode, an op that is not pre-approved is
  * confined and scrubbed FIRST, and the `ask` verdict carries that exact
@@ -69,7 +95,9 @@ import { capabilityForOp } from './intersect-capabilities';
 import { confinePath, type PathResolver } from './confine-path';
 import { scrubEnv } from './scrub-env';
 import { findApprovalCoverage, type ApprovalMatchDeps, type DurableApproval } from './decide-approval';
-import { sensitiveWrites, type SensitiveWrite } from './classify-write';
+import { ALWAYS_ASK_WRITE_REASONS, sensitiveWrites, type SensitiveWrite, type SensitiveWriteReason } from './classify-write';
+import { alwaysAskCommand, type AlwaysAskCommandReason } from './always-ask';
+import { DEFAULT_ACCESS_LEVEL, levelAllowsOp, type AccessLevel } from './access-level';
 
 export interface ExecutionRequest {
   readonly op: GrantOp;
@@ -117,6 +145,8 @@ export type ExecDenyReason =
   | 'op_mismatch'
   | 'op_not_advertised'
   | 'server_denied'
+  /** The computer's access level does not allow this operation at all (LEN-7): a command or terminal at Files only. */
+  | 'level_denied'
   | 'machine_denied'
   | 'cwd_denied'
   | 'path_denied'
@@ -140,12 +170,22 @@ export type ExecutionVerdict =
     }
   | {
       readonly kind: 'ask';
-      /** A write that can become a command (hardening A3): escalated, never refused. */
+      /** A write that can become a command (hardening A3), or one the always-ask list names (LEN-9): escalated, never refused. */
       readonly reason: 'sensitive_write';
       readonly request: NormalizedRequest;
       readonly subjects: readonly string[] | null;
       /** Which files, and why — what the card and the terminal prompt say out loud. Never empty. */
       readonly sensitive: readonly SensitiveWrite[];
+    }
+  | {
+      readonly kind: 'ask';
+      /** A command the always-ask list recognizes (LEN-9). It asks at every level and is never remembered. */
+      readonly reason: 'destructive_command';
+      readonly request: NormalizedRequest;
+      /** Always `null`: no approval of the program ever covers a seatbelt command. */
+      readonly subjects: null;
+      /** What the daemon recognized, in its closed vocabulary — what the card and the terminal prompt say. */
+      readonly alwaysAsk: AlwaysAskCommandReason;
     }
   | { readonly kind: 'deny'; readonly reason: ExecDenyReason };
 
@@ -190,6 +230,19 @@ export interface DecideExecutionInput {
    * being answered. Omitted = none.
    */
   readonly approvals?: ApprovalConsultation;
+  /**
+   * The computer's access level as PageSpace sent it in the last signed
+   * update (LEN-7). Omitted ⇒ Ask me, the default — never wider than this
+   * machine behaved before levels existed. The per-agent mark on the grant
+   * (`approvalRequired`) lowers it to Ask me for this one request.
+   */
+  readonly accessLevel?: AccessLevel;
+  /**
+   * The owner's home directory, in the same form as the request's paths and
+   * cwd. The always-ask seatbelt (LEN-9) is decided against it; omitted or
+   * `null`, the home-folder half of the list is not decided at all.
+   */
+  readonly homedir?: string | null;
 }
 
 export interface ApprovalConsultation extends Omit<ApprovalMatchDeps, 'roots'> {
@@ -274,6 +327,12 @@ function resolveLimit(requested: number | undefined, cap: number): { readonly va
   return requested > cap ? { value: cap, clamped: true } : { value: requested, clamped: false };
 }
 
+/** The level this request is decided at: the computer's, lowered to Ask me by the per-agent mark (LEN-14). It can only lower. */
+function levelForRequest(accessLevel: AccessLevel | undefined, grant: Grant): AccessLevel {
+  const level = accessLevel ?? DEFAULT_ACCESS_LEVEL;
+  return grant.approvalRequired === true && level === 'full_access' ? 'ask_me' : level;
+}
+
 /**
  * Decide whether a verified grant's request may run on this machine.
  * @returns `allow` with the only request the runner may execute, `ask` with
@@ -291,8 +350,15 @@ export function decideExecution(input: DecideExecutionInput): ExecutionVerdict {
   const op = grant.op;
   if (!capabilities[capabilityForOp(op)]) return deny('op_not_advertised');
   if (!serverPolicy.ops.includes(op)) return deny('server_denied');
-  const preapproved = machinePolicy.ops.includes(op);
-  if (!preapproved && machinePolicy.mode !== 'ask') return deny('machine_denied');
+  // The level is a ceiling on what may run at all (LEN-7).
+  const level = levelForRequest(input.accessLevel, grant);
+  if (!levelAllowsOp(level, op)) return deny('level_denied');
+  const policyPreapproves = machinePolicy.ops.includes(op);
+  if (!policyPreapproves && machinePolicy.mode !== 'ask') return deny('machine_denied');
+  // What the policy pre-approves holds at every level for file operations,
+  // and only at Full access for commands and terminals: a policy file can
+  // lower the level and never raise it (LEN-8).
+  const preapproved = policyPreapproves && ((op === 'exec' || op === 'pty_open') ? level === 'full_access' : true);
 
   // Policy gates passed; only now touch path resolution.
   const roots = machinePolicy.roots;
@@ -336,19 +402,39 @@ export function decideExecution(input: DecideExecutionInput): ExecutionVerdict {
    * generous classifier costs one click, and `sensitive_write` never enters
    * the deny order. Computed on the CONFINED paths — the file that would
    * actually be written, not the one that was named.
+   *
+   * At Full access the owner said not to be asked, so only the always-ask
+   * list still escalates there (LEN-9); at Files only and Ask me the
+   * escalation is unchanged.
    */
   // Memoised so the classifier and the approval SUBJECT (`approvalSubjects`,
   // which asks the same question) see one answer per path per decision: one
   // stat, and no window in which the two could disagree about a file.
   const statMode = memoizeStatMode(input.statMode);
-  const sensitive = op === 'fs_write' ? sensitiveWrites(paths, normalized.writeModes, statMode) : [];
+  const homedir = input.homedir ?? null;
+  const escalated = op === 'fs_write' ? sensitiveWrites(paths, normalized.writeModes, statMode, homedir) : [];
+  const sensitive = level === 'full_access' ? escalated.filter((found) => (ALWAYS_ASK_WRITE_REASONS as readonly SensitiveWriteReason[]).includes(found.reason)) : escalated;
   const ask = (subjects: readonly string[] | null): ExecutionVerdict =>
     sensitive.length > 0
       ? { kind: 'ask', reason: 'sensitive_write', request: normalized, subjects, sensitive }
       : { kind: 'ask', reason: 'op_not_preapproved', request: normalized, subjects };
 
-  if (preapproved && sensitive.length === 0) return { kind: 'allow', request: normalized, basis: { kind: 'preapproved_op' } };
-  if (localApproval !== undefined && localApproval.grantId === grant.grantId) {
+  /**
+   * THE ALWAYS-ASK SEATBELT (LEN-9). A command the daemon recognizes as
+   * deleting the home folder or the top of the disk asks at every level,
+   * before any pre-approval or remembered approval can let it through. It is
+   * asked once per request: a fresh answer to THIS question runs it, and
+   * nothing remembered ever does.
+   */
+  const destructive = op === 'exec' ? alwaysAskCommand({ cmd: normalized.cmd ?? '', args: normalized.args, cwd: normalized.cwd }, { homedir }) : null;
+  const answeredHere = localApproval !== undefined && localApproval.grantId === grant.grantId;
+  if (destructive !== null && !answeredHere) return { kind: 'ask', reason: 'destructive_command', request: normalized, subjects: null, alwaysAsk: destructive };
+
+  // An answered question takes the approval path BEFORE any pre-approved
+  // shortcut: a pre-approved op can still have asked (the seatbelt), and the
+  // answer is then held to the grant's expiry and to the byte-compare like
+  // any other.
+  if (answeredHere) {
     // The grant bounds the whole authorization, prompt included.
     if (!Number.isFinite(localApproval.approvedAt) || localApproval.approvedAt > grant.exp) return deny('approval_expired');
     // The approval is for the request the owner SAW. Anything that drifted
@@ -357,12 +443,20 @@ export function decideExecution(input: DecideExecutionInput): ExecutionVerdict {
     return { kind: 'allow', request: normalized, basis: { kind: 'fresh_approval' } };
   }
 
+  if (preapproved && sensitive.length === 0) return { kind: 'allow', request: normalized, basis: { kind: 'preapproved_op' } };
+
   // Durable approvals (GA wave 2): matched against the NORMALISED request —
   // confined cwd and paths, scrubbed env — so what an old approval covers is
   // what would run now, not what was asked for. Every subject the request
   // names must be covered; `expired` and `ask` both fall through to asking.
   if (approvals !== undefined) {
-    const approvalDeps: ApprovalMatchDeps = { resolveArgv0: approvals.resolveArgv0, roots, statMode };
+    const approvalDeps: ApprovalMatchDeps = {
+      resolveArgv0: approvals.resolveArgv0,
+      roots,
+      statMode,
+      homedir,
+      ...(approvals.hashCommand !== undefined && { hashCommand: approvals.hashCommand }),
+    };
     const coverage = findApprovalCoverage(approvals.entries, grant, normalized, approvals.now, approvalDeps);
     if (coverage.match === 'covered') return { kind: 'allow', request: normalized, basis: { kind: 'durable_approval', approvalIds: coverage.approvalIds } };
     return ask(coverage.subjects);

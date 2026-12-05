@@ -66,8 +66,14 @@ export function makeLocalRecord(over: Partial<DriveEnvLocalRecord> = {}): DriveE
     // the column's deny-all default is the backstop for a row some path
     // forgot. Tests that want the backstop set `{ ops: [] }` explicitly.
     serverPolicy: { ops: ['fs_read', 'fs_write', 'exec'], checkpoint: false },
-    /** Pinned by `pinMachineKey` at enrolment (hardening B); NULL before that, exactly as the column is. */
+    /** UNUSED since ADR 0010: nothing reads or writes the owner's pinned passkeys. NULL, as it is for every row enrolled now. */
     ownerCredentials: null,
+    /** LEN-7: a computer created after access levels exists carries one — Ask me unless chosen otherwise. Tests for a pre-level pairing set `null`. */
+    accessLevel: 'ask_me',
+    /** LEN-8: NULL until the machine's first signed ack of a level update. */
+    effectiveAccessLevel: null,
+    /** LEN-13: no exceptions by default — every agent gets the computer's level. */
+    agentExceptions: [],
     bindPolicy: 'owner',
     enrollmentCodeHash: null,
     enrollmentCodeExpiresAt: null,
@@ -164,12 +170,14 @@ export function makeDriveEnvStore(seed: DriveEnvRecord[] = [], now: () => Date =
         storageLastBilledAt: at,
         createdAt: at,
         updatedAt: at,
+        // LEN-12, the real store's rule: a local computer is visible from the start; a Sprite env never is.
+        visibleToGlobalAssistant: facts ? (facts.visibleToGlobalAssistant ?? true) : false,
       });
       rows.set(row.id, row);
       if (!facts) return { ok: true, env: row, local: null };
       // The sibling lands in the SAME step as the env — one transaction in
       // Postgres, one map write here — so a local env never exists without it.
-      const sibling = makeLocalRecord({ envId: row.id, driveId, ...facts, createdAt: at, updatedAt: at });
+      const sibling = makeLocalRecord({ envId: row.id, driveId, ...facts, accessLevel: facts.accessLevel ?? 'ask_me', agentExceptions: [], createdAt: at, updatedAt: at });
       local.set(row.id, sibling);
       return { ok: true, env: row, local: sibling };
     },
@@ -191,14 +199,15 @@ export function makeDriveEnvStore(seed: DriveEnvRecord[] = [], now: () => Date =
       return [...local.values()].filter((sibling) => sibling.ownerId === ownerId).flatMap((sibling) => { const env = rows.get(sibling.envId); return env ? [{ env, local: sibling }] : []; });
     },
 
-    async pinMachineKey({ envId, machinePublicKey, machineKeyFingerprint, serverKeyId, ownerCredentials, enrollmentCodeHash, now: at }) {
+    async pinMachineKey({ envId, machinePublicKey, machineKeyFingerprint, serverKeyId, enrollmentCodeHash, now: at }) {
       const sibling = local.get(envId);
       // The real store's compare-and-set: only a pending, unrevoked row with an
       // unconsumed code — still the code that was VERIFIED — may be enrolled,
       // and enrolling consumes the code.
       if (!sibling || sibling.enrolledAt !== null || sibling.enrollmentCodeUsedAt !== null || sibling.revokedAt !== null) return false;
       if (sibling.enrollmentCodeHash !== enrollmentCodeHash) return false;
-      local.set(envId, { ...sibling, machinePublicKey, machineKeyFingerprint, serverKeyId, ownerCredentials, enrolledAt: at, enrollmentCodeUsedAt: at, enrollmentCodeHash: null, updatedAt: at });
+      // `ownerCredentials` is not in the write, as in the real store: a row keeps whatever it had.
+      local.set(envId, { ...sibling, machinePublicKey, machineKeyFingerprint, serverKeyId, enrolledAt: at, enrollmentCodeUsedAt: at, enrollmentCodeHash: null, updatedAt: at });
       return true;
     },
 
@@ -313,6 +322,28 @@ export function makeDriveEnvStore(seed: DriveEnvRecord[] = [], now: () => Date =
       // The real store's CAS predicate, verbatim: owner AND not revoked.
       if (!sibling || sibling.ownerId !== ownerId || sibling.revokedAt !== null) return false;
       local.set(envId, { ...sibling, serverPolicy: { ops: [...serverPolicy.ops], checkpoint: serverPolicy.checkpoint }, updatedAt: at });
+      return true;
+    },
+
+    async setAccessLevel({ envId, ownerId, accessLevel, serverPolicy, now: at }) {
+      const sibling = local.get(envId);
+      // The real store's CAS predicate, verbatim: owner AND not revoked. Level and allow-set in one write.
+      if (!sibling || sibling.ownerId !== ownerId || sibling.revokedAt !== null) return false;
+      local.set(envId, { ...sibling, accessLevel, serverPolicy: { ops: [...serverPolicy.ops], checkpoint: serverPolicy.checkpoint }, updatedAt: at });
+      return true;
+    },
+
+    async setAgentExceptions({ envId, ownerId, agentExceptions, now: at }) {
+      const sibling = local.get(envId);
+      if (!sibling || sibling.ownerId !== ownerId || sibling.revokedAt !== null) return false;
+      local.set(envId, { ...sibling, agentExceptions: agentExceptions.map((exception) => ({ ...exception })), updatedAt: at });
+      return true;
+    },
+
+    async recordEffectiveAccessLevel({ envId, effectiveAccessLevel, now: at }) {
+      const sibling = local.get(envId);
+      if (!sibling || sibling.revokedAt !== null) return false;
+      local.set(envId, { ...sibling, effectiveAccessLevel, updatedAt: at });
       return true;
     },
 

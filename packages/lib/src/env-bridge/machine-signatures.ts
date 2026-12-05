@@ -23,6 +23,11 @@
  *   domain over `{envId, enrollmentId, keyId, issuedAt, pausedAt}`; the
  *   machine acks with a signed `pause_result` bound to
  *   `pause:<envId>:<pausedAt>`.
+ * - **access_level** (server → machine, LEN-8): signed under its own domain
+ *   over `{envId, enrollmentId, keyId, issuedAt, level}` — the computer's
+ *   access level as PageSpace stores it, sent on every hello and on every
+ *   change; the machine acks with a signed `access_level_result` bound to
+ *   `access-level:<envId>:<issuedAt>`.
  *
  * Every encoding is domain-separated (a fixed leading `domain` string) and
  * built from the TYPED value in a fixed key order, so insertion order can never
@@ -40,6 +45,7 @@
  */
 import type { Frame } from './frame-codec';
 import type { HelloFrame } from './bridge-session';
+import type { AccessLevel } from './access-level';
 import { canonicalizeArgs, constantTimeEqual, decodeBase64, type Ed25519Verify, type HashBytes } from './grant';
 
 export const HELLO_SIGNING_DOMAIN = 'pagespace-env-bridge/hello/v1';
@@ -50,25 +56,23 @@ export const REVOKE_APPROVAL_SIGNING_DOMAIN = 'pagespace-env-bridge/revoke-appro
 /** STOP (GA wave 3): its own domain, so a pause can never be replayed as a revoke (of anything) nor a revoke as a pause. */
 export const PAUSE_SIGNING_DOMAIN = 'pagespace-env-bridge/pause/v1';
 /**
- * The OWNER'S CLICK (hardening B): the domain the WebAuthn challenge a Tier B
- * approval is signed over is derived under (`owner-approval.ts`). Distinct
- * from the five above, so an assertion the owner produced for a click can
- * never be replayed as a hello, a result, a revoke (of either kind) or a
- * pause — nor any of those as a click. This one is not an Ed25519 message
- * the server or the machine signs: it is the binding the OWNER'S
- * authenticator signs, which is the whole point (the machine stops taking
- * the server's word that a human was there).
+ * The computer's access level (LEN-8): its own domain, so a level can never be
+ * replayed as a pause or a revoke, nor either of those as a level. A level
+ * update is the one frame that can WIDEN what a machine pre-approves (to Full
+ * access), which is exactly why it is signed under the key the enrollment
+ * pinned and bound to the enrollment, the key id and the issue time.
  */
-export const OWNER_APPROVAL_SIGNING_DOMAIN = 'pagespace-env-bridge/owner-approval/v1';
+export const ACCESS_LEVEL_SIGNING_DOMAIN = 'pagespace-env-bridge/access-level/v1';
 
 export type { HelloFrame };
 export type RevokeFrame = Extract<Frame, { type: 'revoke' }>;
 export type PauseFrame = Extract<Frame, { type: 'pause' }>;
-export type MachineResultFrame = Extract<Frame, { type: 'exec_result' | 'fs_read_result' | 'fs_write_result' | 'grant_denied' | 'approval_revoke_result' | 'pause_result' | 'pty_opened' }>;
+export type AccessLevelFrame = Extract<Frame, { type: 'access_level' }>;
+export type MachineResultFrame = Extract<Frame, { type: 'exec_result' | 'fs_read_result' | 'fs_write_result' | 'grant_denied' | 'approval_revoke_result' | 'pause_result' | 'access_level_result' | 'pty_opened' }>;
 export type MachineResultFrameType = MachineResultFrame['type'];
 
-/** The machine frames that answer a grant and therefore MUST be signed (invariant 7). */
-export const MACHINE_RESULT_FRAME_TYPES: ReadonlySet<MachineResultFrameType> = new Set<MachineResultFrameType>(['exec_result', 'fs_read_result', 'fs_write_result', 'grant_denied', 'approval_revoke_result', 'pause_result', 'pty_opened']);
+/** The machine frames that answer a grant or a server-signed update and therefore MUST be signed (invariant 7). */
+export const MACHINE_RESULT_FRAME_TYPES: ReadonlySet<MachineResultFrameType> = new Set<MachineResultFrameType>(['exec_result', 'fs_read_result', 'fs_write_result', 'grant_denied', 'approval_revoke_result', 'pause_result', 'access_level_result', 'pty_opened']);
 
 /** The correlation id an approval-revoke ack is bound to — namespaced so it can never collide with a grant id. */
 export function approvalRevokeBindingId(approvalId: string): string {
@@ -80,14 +84,20 @@ export function pauseBindingId(envId: string, pausedAt: number): string {
   return `pause:${envId}:${pausedAt}`;
 }
 
+/** The correlation id an access-level ack is bound to (LEN-8): the env AND the update it answers, so a late ack for an earlier update matches nothing. */
+export function accessLevelBindingId(envId: string, issuedAt: number): string {
+  return `access-level:${envId}:${issuedAt}`;
+}
 /**
  * What a machine result is BOUND to in its signature and correlated by on
  * the server: the grant it answers, or — for an approval-revoke ack (GA
- * wave 2) — the namespaced approval id.
+ * wave 2), a pause ack (GA wave 3) or an access-level ack (LEN-8) — the
+ * namespaced id.
  */
 export function machineResultBindingId(frame: MachineResultFrame): string {
   if (frame.type === 'approval_revoke_result') return approvalRevokeBindingId(frame.approvalId);
   if (frame.type === 'pause_result') return pauseBindingId(frame.envId, frame.pausedAt);
+  if (frame.type === 'access_level_result') return accessLevelBindingId(frame.envId, frame.issuedAt);
   return frame.grantId;
 }
 
@@ -161,6 +171,9 @@ export function resultPayloadForFrame(frame: MachineResultFrame): Record<string,
     case 'pause_result':
       // The env, the pause it answers, and how many process groups died: the server may only claim what the machine signed.
       return { type: frame.type, envId: frame.envId, pausedAt: frame.pausedAt, killed: frame.killed };
+    case 'access_level_result':
+      // The update it answers, the level sent, the level the machine EFFECTIVELY applies, and whether it applied this one: the server may only claim what the machine signed.
+      return { type: frame.type, envId: frame.envId, issuedAt: frame.issuedAt, level: frame.level, effectiveLevel: frame.effectiveLevel, applied: frame.applied };
     case 'pty_opened':
       // The session id AND the machine's half of the key exchange ([D-2]): a key swapped in flight fails here, before any channel key is derived from it.
       return { type: frame.type, grantId: frame.grantId, sessionId: frame.sessionId, ephPub: frame.ephPub };
@@ -285,6 +298,32 @@ export function verifyPause(input: VerifyPauseInput): MachineSignatureVerdict {
   const signature = decodeBase64(input.frame.sig);
   if (signature === null) return { ok: false, reason: 'malformed' };
   return safeVerify(input.verify, encodePauseForSigning({ envId: input.envId, enrollmentId: input.enrollmentId, keyId: input.keyId, issuedAt: input.issuedAt, pausedAt: input.frame.pausedAt }), signature, input.serverPublicKey);
+}
+
+// ---- access level (LEN-8) ----------------------------------------------------
+
+export interface AccessLevelBinding extends RevokeBinding {
+  /** The computer's access level as PageSpace stores it. */
+  readonly level: AccessLevel;
+}
+
+/** Canonical bytes the server signs for an access-level update. Its own domain: it can never be verified as a pause or a revoke, and neither as a level. */
+export function encodeAccessLevelForSigning(binding: AccessLevelBinding): Uint8Array {
+  return encode({ domain: ACCESS_LEVEL_SIGNING_DOMAIN, envId: binding.envId, enrollmentId: binding.enrollmentId, keyId: binding.keyId, issuedAt: binding.issuedAt, level: binding.level });
+}
+
+export interface VerifyAccessLevelInput extends RevokeBinding {
+  readonly frame: AccessLevelFrame;
+  readonly serverPublicKey: Uint8Array;
+  readonly verify: Ed25519Verify;
+}
+
+/** The daemon's check before it applies a level: `issuedAt` from the daemon's clock record must equal the frame's; the frame's `level` is under the signature. */
+export function verifyAccessLevel(input: VerifyAccessLevelInput): MachineSignatureVerdict {
+  if (input.frame.issuedAt !== input.issuedAt) return { ok: false, reason: 'bad_signature' };
+  const signature = decodeBase64(input.frame.sig);
+  if (signature === null) return { ok: false, reason: 'malformed' };
+  return safeVerify(input.verify, encodeAccessLevelForSigning({ envId: input.envId, enrollmentId: input.enrollmentId, keyId: input.keyId, issuedAt: input.issuedAt, level: input.frame.level }), signature, input.serverPublicKey);
 }
 
 // ---- shared ----------------------------------------------------------------

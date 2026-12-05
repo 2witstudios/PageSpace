@@ -15,6 +15,7 @@ const SAMPLES: Record<Frame['type'], Frame> = {
   grant_denied: { type: 'grant_denied', grantId: 'g1', reason: 'principal_not_allowed', sig: B64 },
   approval_revoke_result: { type: 'approval_revoke_result', approvalId: 'ch_1', removed: 2, sig: B64 },
   pause_result: { type: 'pause_result', envId: 'e1', pausedAt: 5, killed: 1, sig: B64 },
+  access_level_result: { type: 'access_level_result', envId: 'e1', issuedAt: 1, level: 'ask_me', effectiveLevel: 'ask_me', applied: true, sig: B64 },
   pty_opened: { type: 'pty_opened', grantId: 'g1', sessionId: 'p1', ephPub: B64, sig: B64 },
   pty_data: { type: 'pty_data', sessionId: 'p1', seq: 0, dataB64: B64, mac: B64 },
   pty_exit: { type: 'pty_exit', sessionId: 'p1', seq: 1, code: 0, mac: B64 },
@@ -30,6 +31,7 @@ const SAMPLES: Record<Frame['type'], Frame> = {
   pty_kill: { type: 'pty_kill', sessionId: 'p1', seq: 3, signal: 'SIGTERM', mac: B64 },
   revoke: { type: 'revoke', sig: B64, issuedAt: 1, reason: 'owner_disconnect' },
   pause: { type: 'pause', sig: B64, issuedAt: 1, pausedAt: 5 },
+  access_level: { type: 'access_level', sig: B64, issuedAt: 1, level: 'full_access' },
   ping: { type: 'ping', ts: 1 },
 };
 
@@ -63,6 +65,10 @@ function generate(type: Frame['type'], r: () => number): Frame {
     case 'grant_denied': return { type, grantId: randomStr(r), reason: randomStr(r), sig: B64 };
     case 'approval_revoke_result': return { type, approvalId: randomStr(r), removed: randomInt(r, 8), sig: B64 };
     case 'pause_result': return { type, envId: randomStr(r), pausedAt: randomInt(r), killed: randomInt(r, 8), sig: B64 };
+    case 'access_level_result': {
+      const levels = ['files_only', 'ask_me', 'full_access'] as const;
+      return { type, envId: randomStr(r), issuedAt: randomInt(r), level: levels[randomInt(r, 3)]!, effectiveLevel: levels[randomInt(r, 3)]!, applied: r() > 0.5, sig: B64 };
+    }
     case 'pty_opened': return { type, grantId: randomStr(r), sessionId: randomStr(r), ephPub: randomB64(r), sig: randomB64(r) || B64 };
     case 'pty_data': return { type, sessionId: randomStr(r), seq: randomInt(r), dataB64: randomB64(r), mac: randomB64(r) || B64 };
     case 'pty_exit': return { type, sessionId: randomStr(r), seq: randomInt(r), code: randomInt(r, 256), mac: randomB64(r) || B64 };
@@ -77,6 +83,7 @@ function generate(type: Frame['type'], r: () => number): Frame {
     case 'pty_kill': return { type, sessionId: randomStr(r), seq: randomInt(r), mac: randomB64(r) || B64 };
     case 'revoke': return { type, sig: B64, issuedAt: randomInt(r), reason: randomStr(r) };
     case 'pause': return { type, sig: B64, issuedAt: randomInt(r), pausedAt: randomInt(r) };
+    case 'access_level': return { type, sig: B64, issuedAt: randomInt(r), level: (['files_only', 'ask_me', 'full_access'] as const)[randomInt(r, 3)]! };
     case 'ping': return { type, ts: randomInt(r) };
   }
 }
@@ -294,6 +301,53 @@ describe('GA wave 3 — STOP on the wire: `pause` (server→machine) and `pause_
     expect(decodeFrame({ type: 'pause_result', envId: 'e1', pausedAt: 5, sig: B64 }, limits)).toEqual({ ok: false, reason: 'malformed' });
     expect(decodeFrame({ type: 'pause_result', pausedAt: 5, killed: 0, sig: B64 }, limits)).toEqual({ ok: false, reason: 'malformed' });
     expect(isMachineToServerFrame({ type: 'pause_result', envId: 'e1', pausedAt: 5, killed: 0, sig: '' })).toBe(true);
+  });
+});
+
+describe('LEN-8 — the access level on the wire: `access_level` (server→machine, signed) and `access_level_result` (machine→server, signed)', () => {
+  it('access_level decodes with sig + issuedAt + one of the three levels, and nothing else', () => {
+    for (const level of ['files_only', 'ask_me', 'full_access'] as const) {
+      expect(decodeFrame({ type: 'access_level', sig: B64, issuedAt: 1, level }, LIMITS)).toMatchObject({ ok: true, frame: { type: 'access_level', issuedAt: 1, level } });
+    }
+    expect(decodeFrame({ type: 'access_level', sig: B64, issuedAt: 1, level: 'owner' }, LIMITS)).toEqual({ ok: false, reason: 'malformed' });
+    expect(decodeFrame({ type: 'access_level', sig: B64, issuedAt: 1 }, LIMITS)).toEqual({ ok: false, reason: 'malformed' });
+    // It carries no grant and no approval id: a level can add nothing but the level. As everywhere on the ENVELOPE, extra fields are stripped, never kept.
+    expect(decodeFrame({ type: 'access_level', sig: B64, issuedAt: 1, level: 'ask_me', approvalId: 'ch_1', grant: {} }, LIMITS)).toMatchObject({ ok: true, frame: { type: 'access_level', issuedAt: 1, level: 'ask_me' } });
+    expect('approvalId' in (decodeFrame({ type: 'access_level', sig: B64, issuedAt: 1, level: 'ask_me', approvalId: 'ch_1' }, LIMITS) as { frame: object }).frame).toBe(false);
+    expect(isMachineToServerFrame({ type: 'access_level', sig: '', issuedAt: 1, level: 'ask_me' })).toBe(false);
+  });
+
+  it('access_level_result decodes with envId + issuedAt + level + effectiveLevel + applied + sig; a missing field is malformed', () => {
+    const ack = { type: 'access_level_result', envId: 'e1', issuedAt: 1, level: 'full_access', effectiveLevel: 'ask_me', applied: true, sig: B64 } as const;
+    expect(decodeFrame(ack, LIMITS)).toMatchObject({ ok: true, frame: { ...ack } });
+    expect(decodeFrame({ ...ack, effectiveLevel: undefined }, LIMITS)).toEqual({ ok: false, reason: 'malformed' });
+    expect(decodeFrame({ ...ack, applied: undefined }, LIMITS)).toEqual({ ok: false, reason: 'malformed' });
+    expect(decodeFrame({ ...ack, effectiveLevel: 'none' }, LIMITS)).toEqual({ ok: false, reason: 'malformed' });
+    expect(isMachineToServerFrame({ ...ack, sig: '' })).toBe(true);
+  });
+});
+
+describe('LEN-3 / LEN-4 / LEN-9 — the frozen request says what a remembered approval would cover, and when the always-ask list fired', () => {
+  const request = { op: 'exec', cmd: 'sh', args: ['-c', 'ls'], cwd: '/p', paths: [], env: {}, timeoutMs: 1, maxBytes: 1, clamped: false };
+  const pending = (extra: Record<string, unknown>) => decodeFrame({ type: 'grant_denied', grantId: 'g1', reason: 'ask_pending:ch_1', pending: { challengeId: 'ch_1', expiresAt: 5, request, ...extra }, sig: B64 }, LIMITS);
+
+  it('carries an optional coverage — the machine\'s own word for what an approval covers — and an older daemon may omit it', () => {
+    for (const coverage of ['program', 'command', 'folder', 'file', 'never']) {
+      expect(pending({ coverage })).toMatchObject({ ok: true, frame: { pending: { coverage } } });
+    }
+    expect(pending({})).toMatchObject({ ok: true, frame: { pending: { challengeId: 'ch_1' } } });
+    expect(pending({ coverage: 'everything' })).toEqual({ ok: false, reason: 'malformed' });
+  });
+
+  it('carries an optional alwaysAsk reason when the seatbelt fired, in the machine\'s closed vocabulary', () => {
+    for (const alwaysAsk of ['delete_home', 'delete_root']) {
+      expect(pending({ alwaysAsk, coverage: 'never' })).toMatchObject({ ok: true, frame: { pending: { alwaysAsk } } });
+    }
+    expect(pending({ alwaysAsk: 'looked_dangerous' })).toEqual({ ok: false, reason: 'malformed' });
+  });
+
+  it('still refuses an unmodelled field beside them (every level of the pending payload is strict)', () => {
+    expect(pending({ summary: 'ls' })).toEqual({ ok: false, reason: 'malformed' });
   });
 });
 

@@ -24,7 +24,6 @@ const machine = generateKeyPairSync('ed25519');
 const machinePublicKey = machine.publicKey.export({ type: 'spki', format: 'der' }).toString('base64');
 
 /** The owner's passkeys as enrolment reads them (hardening B, leaf B1); these suites enrol an owner with none, so an empty set is pinned. */
-const ownerCredentials = { rpId: 'pagespace.test', origin: 'https://pagespace.test', list: async () => [] };
 
 const identity: LocalEnvIdentityDeps = {
   random: (length) => new Uint8Array(randomBytes(length)),
@@ -45,7 +44,7 @@ const identity: LocalEnvIdentityDeps = {
 
 function harness(now: Date = NOW) {
   const fake = makeDriveEnvStore([], () => now);
-  const deps = { store: fake.store, getDriveOrgPolicies: async () => null, resolvePayer: async () => ({ payerId: PAYER_ID, tier: 'pro' as const }), now: () => now, identity, ownerCredentials, admitCreator: async () => ({ allowed: true as const }) };
+  const deps = { store: fake.store, getDriveOrgPolicies: async () => null, resolvePayer: async () => ({ payerId: PAYER_ID, tier: 'pro' as const }), now: () => now, identity, admitCreator: async () => ({ allowed: true as const }) };
   return { fake, deps };
 }
 

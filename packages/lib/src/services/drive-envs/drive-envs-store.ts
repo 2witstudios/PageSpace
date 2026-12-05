@@ -35,7 +35,7 @@
 
 import type { SQL } from 'drizzle-orm';
 import { DESKTOP_PAIRING_KIND } from '../../env-bridge/desktop-pairing';
-import type { DriveEnvLocal } from '@pagespace/db/schema/drive-env-local';
+import type { DriveEnvAccessLevel, DriveEnvAgentException } from '@pagespace/db/schema/drive-env-local';
 import type { SpriteHolderRowStamps } from '../../agent-workspaces/plan-workspace-lifecycle';
 import { MAX_DRIVE_ENVS_LISTED } from '../../drive-envs/env-contract';
 // Generic and pure despite its name: the length-aware "<base>", "<base> 2", … picker.
@@ -116,12 +116,31 @@ export interface DriveEnvLocalRecord {
   holderInstanceId: string | null;
   serverPolicy: { ops: string[]; checkpoint: boolean };
   /**
-   * The owner's passkeys as pinned at enrolment (hardening B). NULL for a row
-   * enrolled before the column existed, and `{ credentials: [] }` for an owner
-   * who had none — both mean the machine cannot prove a human clicked, so it
-   * refuses chat approvals (leaf B5). Public keys only.
+   * The owner's passkeys as pinned at enrolment for a check that no longer
+   * exists (ADR 0010). UNUSED — nothing reads it and nothing writes it. Kept
+   * on the record because the column is kept, so existing rows keep their
+   * stored values; `null` for every row enrolled before the column existed.
    */
   ownerCredentials: { rpId: string; origin: string; credentials: { credentialId: string; publicKeyCose: string }[] } | null;
+  /**
+   * LEN-7: the computer's access level — Files only, Ask me or Full access —
+   * stored by PageSpace and sent to the machine as a signed update. `null`
+   * only for a computer paired before access levels existed whose owner has
+   * not chosen one yet: nothing is widened silently.
+   */
+  accessLevel: DriveEnvAccessLevel | null;
+  /**
+   * LEN-8: the level the MACHINE reported it effectively applies, from its
+   * signed ack of the last level update. Only ever the level or lower (a
+   * policy file on the computer lowers it). `null` until the first ack.
+   */
+  effectiveAccessLevel: DriveEnvAccessLevel | null;
+  /**
+   * LEN-13: per-agent exceptions — No access, or Ask me on a Full access
+   * computer, for the global assistant or one custom agent page. Empty by
+   * default. An exception can only lower what the computer allows.
+   */
+  agentExceptions: DriveEnvAgentException[];
   bindPolicy: string;
   enrollmentCodeHash: string | null;
   enrollmentCodeExpiresAt: Date | null;
@@ -157,6 +176,21 @@ export interface NewDriveEnvLocalFacts {
    * value this store ever chooses on a caller's behalf.
    */
   serverPolicy: { ops: string[]; checkpoint: boolean };
+  /**
+   * LEN-7: the computer's access level. Omitted ⇒ Ask me, the default — a
+   * computer created after this change always carries a level, and the store
+   * applies the default so no create path can forget it. (`null` is never
+   * stored for a new row: it is reserved for computers paired before levels
+   * existed.)
+   */
+  accessLevel?: DriveEnvAccessLevel;
+  /**
+   * LEN-12: whether the owner's assistants may see this computer. Omitted ⇒
+   * `true`, the founder's decision of 2026-12-04: a newly created local
+   * computer is visible to the owner's assistants from the start. Rows that
+   * existed before keep their stored value; there is no migration.
+   */
+  visibleToGlobalAssistant?: boolean;
 }
 
 export type DesktopEnrollment = {
@@ -167,7 +201,8 @@ export type DesktopEnrollment = {
   machinePublicKey: string;
   machineKeyFingerprint: string;
   serverKeyId: string;
-  ownerCredentials: NonNullable<DriveEnvLocal['ownerCredentials']>;
+  /** The access level the owner chose in the Desktop consent dialog (LEN-10). */
+  accessLevel: DriveEnvAccessLevel;
 };
 
 export class DesktopPairingUnavailable extends Error {}
@@ -299,13 +334,12 @@ export interface DriveEnvStore {
    * #2564). Clears the code hash — a consumed code is not kept around.
    */
   /**
-   * Pin the machine's key AND the owner's passkeys, in ONE update — trust on
-   * first use for both directions of the bridge at the single moment the owner
-   * is provably at the keyboard (hardening B, leaf B1). `ownerCredentials` is
-   * written here and nowhere else: no other store method sets that column, so
-   * no server-mintable path can add a credential later.
+   * Pin the machine's key in ONE update. It writes no owner approval data:
+   * the passkeys this used to pin beside the key served a check that was
+   * removed on 2026-12-04 (ADR 0010), and the `ownerCredentials` column is
+   * left exactly as it is.
    */
-  pinMachineKey(input: { envId: string; machinePublicKey: string; machineKeyFingerprint: string; serverKeyId: string; ownerCredentials: DriveEnvLocalRecord['ownerCredentials']; enrollmentCodeHash: string; now: Date }): Promise<boolean>;
+  pinMachineKey(input: { envId: string; machinePublicKey: string; machineKeyFingerprint: string; serverKeyId: string; enrollmentCodeHash: string; now: Date }): Promise<boolean>;
   /**
    * Replace the one-time code (hash + expiry, used stamp cleared) IFF the row
    * is still pending: `enrolledAt IS NULL AND revokedAt IS NULL`. The
@@ -350,6 +384,27 @@ export interface DriveEnvStore {
    * the service reads the row afterwards only to choose the honest answer.
    */
   setServerPolicy(input: { envId: string; ownerId: string; serverPolicy: { ops: string[]; checkpoint: boolean }; now: Date }): Promise<boolean>;
+  /**
+   * LEN-7 / LEN-11: set the computer's ACCESS LEVEL IFF the caller is the
+   * row's OWNER and the env is not revoked — the same compare-and-set shape as
+   * `setServerPolicy`. The signing allow-set is written in the SAME update
+   * from the level (`serverPolicy` is derived by the caller with
+   * `accessLevelOps`), so the two can never disagree. False = not written.
+   */
+  setAccessLevel(input: { envId: string; ownerId: string; accessLevel: DriveEnvAccessLevel; serverPolicy: { ops: string[]; checkpoint: boolean }; now: Date }): Promise<boolean>;
+  /**
+   * LEN-13: replace the computer's per-agent exceptions IFF the caller is the
+   * row's OWNER and the env is not revoked. The whole list is validated by
+   * the route before this call; the store writes it as given. False = not written.
+   */
+  setAgentExceptions(input: { envId: string; ownerId: string; agentExceptions: DriveEnvAgentException[]; now: Date }): Promise<boolean>;
+  /**
+   * LEN-8: record the level the MACHINE reported it effectively applies, from
+   * its signed `access_level_result`. Written only for a live (unrevoked) env;
+   * it may only ever lower what `accessLevel` says, and the caller enforces
+   * that before calling. False = not written.
+   */
+  recordEffectiveAccessLevel(input: { envId: string; effectiveAccessLevel: DriveEnvAccessLevel; now: Date }): Promise<boolean>;
   /**
    * STOP / RESUME (GA wave 3): stamp or clear `pausedAt` IFF the caller is the
    * row's OWNER and the env is not revoked — the same compare-and-set shape as
@@ -770,6 +825,9 @@ export async function createDbDriveEnvStore(now: () => Date = () => new Date()):
     holderInstanceId: driveEnvLocal.holderInstanceId,
     serverPolicy: driveEnvLocal.serverPolicy,
     ownerCredentials: driveEnvLocal.ownerCredentials,
+    accessLevel: driveEnvLocal.accessLevel,
+    effectiveAccessLevel: driveEnvLocal.effectiveAccessLevel,
+    agentExceptions: driveEnvLocal.agentExceptions,
     bindPolicy: driveEnvLocal.bindPolicy,
     enrollmentCodeHash: driveEnvLocal.enrollmentCodeHash,
     enrollmentCodeExpiresAt: driveEnvLocal.enrollmentCodeExpiresAt,
@@ -879,10 +937,13 @@ export async function createDbDriveEnvStore(now: () => Date = () => new Date()):
       return rows.map((row) => ({ env: row.env as DriveEnvRecord, local: row.local as DriveEnvLocalRecord }));
     },
 
-    async pinMachineKey({ envId, machinePublicKey, machineKeyFingerprint, serverKeyId, ownerCredentials, enrollmentCodeHash, now: at }) {
+    async pinMachineKey({ envId, machinePublicKey, machineKeyFingerprint, serverKeyId, enrollmentCodeHash, now: at }) {
+      // `ownerCredentials` is deliberately absent from the SET: nothing writes
+      // that column any more (ADR 0010), and a row that still carries a value
+      // from before keeps it.
       const updated = await db
         .update(driveEnvLocal)
-        .set({ machinePublicKey, machineKeyFingerprint, serverKeyId, ownerCredentials: ownerCredentials ?? undefined, enrolledAt: at, enrollmentCodeUsedAt: at, enrollmentCodeHash: null, updatedAt: at })
+        .set({ machinePublicKey, machineKeyFingerprint, serverKeyId, enrolledAt: at, enrollmentCodeUsedAt: at, enrollmentCodeHash: null, updatedAt: at })
         .where(
           and(
             eq(driveEnvLocal.envId, envId),
@@ -1031,6 +1092,34 @@ export async function createDbDriveEnvStore(now: () => Date = () => new Date()):
       return updated.length === 1;
     },
 
+    async setAccessLevel({ envId, ownerId, accessLevel, serverPolicy, now: at }) {
+      const updated = await db
+        .update(driveEnvLocal)
+        // One write for both: the level and the allow-set derived from it can never disagree.
+        .set({ accessLevel, serverPolicy, updatedAt: at })
+        .where(and(eq(driveEnvLocal.envId, envId), eq(driveEnvLocal.ownerId, ownerId), isNull(driveEnvLocal.revokedAt)))
+        .returning({ envId: driveEnvLocal.envId });
+      return updated.length === 1;
+    },
+
+    async setAgentExceptions({ envId, ownerId, agentExceptions, now: at }) {
+      const updated = await db
+        .update(driveEnvLocal)
+        .set({ agentExceptions, updatedAt: at })
+        .where(and(eq(driveEnvLocal.envId, envId), eq(driveEnvLocal.ownerId, ownerId), isNull(driveEnvLocal.revokedAt)))
+        .returning({ envId: driveEnvLocal.envId });
+      return updated.length === 1;
+    },
+
+    async recordEffectiveAccessLevel({ envId, effectiveAccessLevel, now: at }) {
+      const updated = await db
+        .update(driveEnvLocal)
+        .set({ effectiveAccessLevel, updatedAt: at })
+        .where(and(eq(driveEnvLocal.envId, envId), isNull(driveEnvLocal.revokedAt)))
+        .returning({ envId: driveEnvLocal.envId });
+      return updated.length === 1;
+    },
+
     async createIfUnderLimit({ driveId, name, createdBy, now: at, payerId, maxEnvs, local }) {
       try {
         return await db.transaction(async (tx) => {
@@ -1063,21 +1152,25 @@ export async function createDbDriveEnvStore(now: () => Date = () => new Date()):
           const [row] = await tx
             .insert(driveEnvs)
             // [D-OW-28] The creator's per-member cap carries the env's compute; null = the drive lead.
-            .values({ id: desktop?.envId, driveId, name, createdBy, costOwnerId: createdBy, substrate: local ? 'local' : 'sprite', createdAt: at, updatedAt: at })
+            // LEN-12: a local computer is visible to its owner's assistants from the start (the founder's decision of 2026-12-04); a Sprite env never is.
+            .values({ id: desktop?.envId, driveId, name, createdBy, costOwnerId: createdBy, substrate: local ? 'local' : 'sprite', visibleToGlobalAssistant: local ? (local.visibleToGlobalAssistant ?? true) : false, createdAt: at, updatedAt: at })
             .returning();
           if (!local) return { ok: true as const, env: row as DriveEnvRecord, local: null };
           // The sibling in the SAME transaction: a local env never exists
           // without its lifecycle row, and the composite FK holds both ways.
           const [sibling] = await tx
             .insert(driveEnvLocal)
-            .values({ envId: row!.id, ownerId: local.ownerId, label: local.label, enrollmentId: local.enrollmentId, enrollmentCodeHash: local.enrollmentCodeHash, enrollmentCodeExpiresAt: local.enrollmentCodeExpiresAt, serverPolicy: local.serverPolicy, ...(desktop && {
-              machinePublicKey: desktop.machinePublicKey,
-              machineKeyFingerprint: desktop.machineKeyFingerprint,
-              serverKeyId: desktop.serverKeyId,
-              ownerCredentials: desktop.ownerCredentials,
-              enrolledAt: at,
-              enrollmentCodeUsedAt: at,
-            }), createdAt: at, updatedAt: at })
+            // LEN-7: a new computer always carries a level — the one the owner chose, else Ask me.
+            .values({
+              envId: row!.id, ownerId: local.ownerId, label: local.label, enrollmentId: local.enrollmentId, enrollmentCodeHash: local.enrollmentCodeHash, enrollmentCodeExpiresAt: local.enrollmentCodeExpiresAt, serverPolicy: local.serverPolicy,
+              accessLevel: local.accessLevel ?? 'ask_me',
+              ...(desktop && {
+                machinePublicKey: desktop.machinePublicKey,
+                machineKeyFingerprint: desktop.machineKeyFingerprint,
+                serverKeyId: desktop.serverKeyId,
+                enrolledAt: at,
+                enrollmentCodeUsedAt: at,
+              }), createdAt: at, updatedAt: at })
             .returning();
           return { ok: true as const, env: row as DriveEnvRecord, local: { ...(sibling as Omit<DriveEnvLocalRecord, 'driveId'>), driveId } as DriveEnvLocalRecord };
         });

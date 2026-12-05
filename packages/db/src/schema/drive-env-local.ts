@@ -72,21 +72,36 @@ export interface DriveEnvLocalServerPolicy {
 }
 
 /**
- * The owner's passkeys as PINNED at enrolment (hardening B). Mirrors
- * `PinnedOwnerApproval` in `env-bridge/owner-approval.ts`; `publicKeyCose` is
- * the same base64url COSE key `passkeys.publicKey` stores.
- *
- * WHY THE SERVER KEEPS A COPY of something the machine is the real holder of:
- * the card must offer the owner exactly the credentials their MACHINE will
- * accept. Offering a passkey registered after enrolment would have the owner
- * touch a key the daemon then refuses (`unknown_credential`) with nothing to
- * explain it. Public keys only — a leaked row is worth nothing here, as
- * everywhere else on this table.
+ * The closed set of access levels a computer may carry (LEN-7). Declared here
+ * AND in the pure core (`ACCESS_LEVELS` in `packages/lib/src/env-bridge/access-level.ts`)
+ * rather than imported — this package must not depend on that one — and a
+ * test pins the two declarations equal, exactly as `DRIVE_ENV_SUBSTRATES` is.
+ */
+export const DRIVE_ENV_ACCESS_LEVELS = ['files_only', 'ask_me', 'full_access'] as const;
+export type DriveEnvAccessLevel = (typeof DRIVE_ENV_ACCESS_LEVELS)[number];
+
+/** The closed set of per-agent exception levels (LEN-13). An exception can only lower: Full access is not in it. */
+export const DRIVE_ENV_AGENT_EXCEPTION_LEVELS = ['no_access', 'ask_me'] as const;
+export type DriveEnvAgentExceptionLevel = (typeof DRIVE_ENV_AGENT_EXCEPTION_LEVELS)[number];
+
+/**
+ * One per-agent exception on a computer (LEN-13): `global` names the global
+ * assistant, `page` one custom agent page. Stored as a jsonb array on the
+ * computer's row; written only through the validated owner-only route.
+ */
+export type DriveEnvAgentException = { agent: 'global'; level: DriveEnvAgentExceptionLevel } | { agent: 'page'; pageId: string; level: DriveEnvAgentExceptionLevel };
+/**
+ * The owner's passkeys as they were pinned at enrolment, for the passkey check
+ * on chat approvals that existed until 2026-12 (ADR 0010). NOTHING reads this
+ * column any more and nothing writes it: a click is trusted on the signed-in
+ * session. The column is deliberately left in place so existing rows keep
+ * their stored values and no migration has to touch them; a later cleanup may
+ * drop it. Mirrors the old `PinnedOwnerApproval` shape.
  */
 export interface DriveEnvLocalOwnerCredentials {
-  /** The WebAuthn relying-party id assertions must be made under. */
+  /** The WebAuthn relying-party id assertions had to be made under. */
   rpId: string;
-  /** The origin assertions must be made from. */
+  /** The origin assertions had to be made from. */
   origin: string;
   credentials: { credentialId: string; publicKeyCose: string }[];
 }
@@ -190,17 +205,43 @@ export const driveEnvLocal = pgTable('drive_env_local', {
   holderInstanceId: text('holderInstanceId'),
 
   /**
-   * The owner's passkeys, PINNED at enrolment — trust on first use, at the one
-   * moment the owner is provably at the keyboard, exactly as the server
-   * signing key is pinned in the other direction (hardening B, leaf B1).
-   *
-   * Written ONCE, in the same update that pins the machine key, and never
-   * again: nothing on the wire and no later request may add a credential, or
-   * the property this exists for collapses (leaf B5). An owner with no passkey
-   * pins an empty set and the machine refuses chat approvals until they
-   * re-enrol with one. NULL means enrolled before this column existed.
+   * The owner's passkeys, pinned at enrolment for the passkey check on chat
+   * approvals that was REMOVED on 2026-12-04 (ADR 0010). UNUSED: nothing reads
+   * it and nothing writes it. Left in place so existing rows keep their stored
+   * values and no migration touches them; a later cleanup may drop it.
    */
   ownerCredentials: jsonb('ownerCredentials').$type<DriveEnvLocalOwnerCredentials>(),
+
+  /**
+   * The computer's ACCESS LEVEL (LEN-7): one of Files only, Ask me or Full
+   * access — the single knob that says what an agent may do on this computer.
+   * PageSpace derives its own signing allow-set (`serverPolicy`) from it,
+   * sends it to the machine as a signed update, and the machine applies the
+   * lower of it and its own policy file. Written only by the env OWNER.
+   *
+   * NULL means the computer was paired before access levels existed and its
+   * owner has not chosen one yet: nothing is widened silently. A computer
+   * created after this change always carries a level, Ask me by default.
+   */
+  accessLevel: text('accessLevel'),
+
+  /**
+   * The level the MACHINE reported it effectively applies, from its signed
+   * acknowledgement of the last level update (LEN-8). It can only be lower
+   * than `accessLevel` — a policy file on the computer lowers it — so the
+   * owner can see "Full access, limited to Ask me on this computer" instead of
+   * wondering why they are still being asked. NULL until the first ack.
+   */
+  effectiveAccessLevel: text('effectiveAccessLevel'),
+
+  /**
+   * Per-agent exceptions on this computer (LEN-13): No access, or Ask me on a
+   * Full access computer, for the global assistant or one custom agent page.
+   * Empty by default — every agent the owner has gets the computer's level.
+   * An exception can only lower what the computer allows. Written only by the
+   * env OWNER, through the validated owner-only route.
+   */
+  agentExceptions: jsonb('agentExceptions').$type<DriveEnvAgentException[]>().notNull().default([]),
 
   /** The drive's allow-set for this env. Deny-by-default. */
   serverPolicy: jsonb('serverPolicy')
@@ -267,6 +308,17 @@ export const driveEnvLocal = pgTable('drive_env_local', {
 
   /** The closed bind-policy set, enforced at the row and built from `DRIVE_ENV_BIND_POLICIES` so the two cannot drift. */
   bindPolicyCheck: check('drive_env_local_bind_policy_check', sql`${table.bindPolicy} IN (${sqlStringList(DRIVE_ENV_BIND_POLICIES)})`),
+
+  /**
+   * LEN-7: a stored level is one of the closed set, or NULL for a computer
+   * paired before levels existed. The NULL arm is what lets an existing
+   * Desktop pairing keep its old limit until its owner chooses a level.
+   */
+  accessLevelCheck: check('drive_env_local_access_level_check', sql`${table.accessLevel} IS NULL OR ${table.accessLevel} IN (${sqlStringList(DRIVE_ENV_ACCESS_LEVELS)})`),
+  effectiveAccessLevelCheck: check('drive_env_local_effective_access_level_check', sql`${table.effectiveAccessLevel} IS NULL OR ${table.effectiveAccessLevel} IN (${sqlStringList(DRIVE_ENV_ACCESS_LEVELS)})`),
+
+  /** LEN-13: exceptions are a jsonb ARRAY; the owner-only route validates every entry before the write. */
+  agentExceptionsCheck: check('drive_env_local_agent_exceptions_check', sql`jsonb_typeof(${table.agentExceptions}) = 'array'`),
 }));
 
 export const driveEnvLocalRelations = relations(driveEnvLocal, ({ one }) => ({

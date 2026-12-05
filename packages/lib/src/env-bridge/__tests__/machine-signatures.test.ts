@@ -32,7 +32,13 @@ import {
   verifyPause,
   pauseBindingId,
   type PauseFrame,
+  ACCESS_LEVEL_SIGNING_DOMAIN,
+  accessLevelBindingId,
+  encodeAccessLevelForSigning,
+  verifyAccessLevel,
+  type AccessLevelFrame,
 } from '../machine-signatures';
+import type { AccessLevel } from '../access-level';
 
 const machine = generateKeyPairSync('ed25519');
 const rogue = generateKeyPairSync('ed25519');
@@ -103,6 +109,7 @@ const results: UnsignedResult = {
   grant_denied: { type: 'grant_denied', grantId: 'g4', reason: 'policy_denied' },
   approval_revoke_result: { type: 'approval_revoke_result', approvalId: 'ch_9', removed: 1 },
   pause_result: { type: 'pause_result', envId: 'e1', pausedAt: 1_800_000_000_000, killed: 1 },
+  access_level_result: { type: 'access_level_result', envId: 'e1', issuedAt: 1_800_000_000_000, level: 'full_access', effectiveLevel: 'ask_me', applied: true },
   pty_opened: { type: 'pty_opened', grantId: 'g6', sessionId: 'pty_1', ephPub: Buffer.alloc(32, 5).toString('base64') },
 };
 
@@ -231,8 +238,8 @@ describe('results — machine-signed over {grantId, resultHash} (invariant 7)', 
     expect(verifyMachineResult({ frame: signResult(results.exec_result), machinePublicKey: spki(machine), verify: throwing, hash })).toEqual({ ok: false, reason: 'bad_signature' });
   });
 
-  it('should name exactly the frames that answer a grant — pty_opened included; PTY stream frames (session HMAC, [D-2]) and pong are not', () => {
-    expect([...MACHINE_RESULT_FRAME_TYPES].sort()).toEqual(['approval_revoke_result', 'exec_result', 'fs_read_result', 'fs_write_result', 'grant_denied', 'pause_result', 'pty_opened']);
+  it('should name exactly the frames that answer a grant or a server-signed update — pty_opened included; PTY stream frames (session HMAC, [D-2]) and pong are not', () => {
+    expect([...MACHINE_RESULT_FRAME_TYPES].sort()).toEqual(['access_level_result', 'approval_revoke_result', 'exec_result', 'fs_read_result', 'fs_write_result', 'grant_denied', 'pause_result', 'pty_opened']);
     expect(isMachineResultFrame({ type: 'pty_data', sessionId: 's', seq: 0, dataB64: '', mac: '' })).toBe(false);
     expect(isMachineResultFrame({ type: 'pty_exit', sessionId: 's', seq: 0, code: 0, mac: '' })).toBe(false);
     expect(isMachineResultFrame({ type: 'pty_opened', grantId: 'g', sessionId: 's', ephPub: '', sig: '' })).toBe(true);
@@ -392,6 +399,56 @@ describe('GA wave 3 — STOP: the pause frame is server-signed under its OWN dom
     expect(verifyMachineResult({ frame: signAck(), machinePublicKey: spki(machine), verify, hash })).toMatchObject({ ok: true });
     const signed = signAck();
     for (const tampered of [{ ...ack, killed: 0 }, { ...ack, pausedAt: pausedAt + 1 }, { ...ack, envId: 'env_2' }]) {
+      expect(verifyMachineResult({ frame: { ...tampered, sig: signed.sig } as MachineResultFrame, machinePublicKey: spki(machine), verify, hash })).toEqual({ ok: false, reason: 'bad_signature' });
+    }
+    expect(verifyMachineResult({ frame: signAck(ack, rogue), machinePublicKey: spki(machine), verify, hash })).toEqual({ ok: false, reason: 'bad_signature' });
+  });
+});
+
+describe('LEN-8 — the access level: `access_level` is server-signed under its OWN domain, and its ack is a machine result bound to access-level:<envId>:<issuedAt>', () => {
+  const binding = { envId: 'env_1', enrollmentId: 'enr_1', keyId: 'srv-k1', issuedAt: 1_800_000_000_000 };
+  const levelFrame = (level: AccessLevel = 'full_access', over: Partial<AccessLevelFrame> = {}, key = server): AccessLevelFrame => ({ type: 'access_level', issuedAt: binding.issuedAt, level, sig: signWith(key, encodeAccessLevelForSigning({ ...binding, level })), ...over });
+  const verifyInput = (frame: AccessLevelFrame) => ({ frame, ...binding, serverPublicKey: spki(server), verify });
+
+  it('should verify a level signed by the pinned server key over {envId, enrollmentId, keyId, issuedAt, level}', () => {
+    for (const level of ['files_only', 'ask_me', 'full_access'] as const) expect(verifyAccessLevel(verifyInput(levelFrame(level)))).toEqual({ ok: true });
+    expect(ACCESS_LEVEL_SIGNING_DOMAIN).not.toBe(PAUSE_SIGNING_DOMAIN);
+    expect(ACCESS_LEVEL_SIGNING_DOMAIN).not.toBe(REVOKE_SIGNING_DOMAIN);
+    expect(ACCESS_LEVEL_SIGNING_DOMAIN).not.toBe(REVOKE_APPROVAL_SIGNING_DOMAIN);
+  });
+
+  it.each([
+    ['level edited (Files only widened to Full access)', (f: AccessLevelFrame) => ({ ...f, level: 'full_access' as const })],
+    ['issuedAt edited', (f: AccessLevelFrame) => ({ ...f, issuedAt: binding.issuedAt + 1 })],
+    ['unsigned', (f: AccessLevelFrame) => ({ ...f, sig: Buffer.alloc(64).toString('base64') })],
+    ['rogue key', () => levelFrame('full_access', {}, rogue)],
+  ])('given %s, should deny bad_signature — an unsigned or badly signed update is refused by the machine', (_label, mutate) => {
+    expect(verifyAccessLevel(verifyInput(mutate(levelFrame('files_only'))))).toEqual({ ok: false, reason: 'bad_signature' });
+  });
+
+  it('given an issuedAt that is not the one the daemon holds, should deny — the frame binds the issue time the daemon was told', () => {
+    expect(verifyAccessLevel({ ...verifyInput(levelFrame()), issuedAt: binding.issuedAt + 1 })).toEqual({ ok: false, reason: 'bad_signature' });
+  });
+
+  it('domain separation: a level signature never verifies as a pause or a revoke, nor theirs as a level', () => {
+    const levelSig = levelFrame().sig;
+    expect(verifyPause({ frame: { type: 'pause', issuedAt: binding.issuedAt, pausedAt: 1, sig: levelSig }, ...binding, serverPublicKey: spki(server), verify })).toEqual({ ok: false, reason: 'bad_signature' });
+    expect(verifyRevoke({ frame: { type: 'revoke', issuedAt: binding.issuedAt, sig: levelSig }, ...binding, serverPublicKey: spki(server), verify })).toEqual({ ok: false, reason: 'bad_signature' });
+    expect(verifyAccessLevel(verifyInput({ type: 'access_level', issuedAt: binding.issuedAt, level: 'full_access', sig: signWith(server, encodePauseForSigning({ ...binding, pausedAt: 1 })) }))).toEqual({ ok: false, reason: 'bad_signature' });
+  });
+
+  it('the ack is signed over {envId, issuedAt, level, effectiveLevel, applied}, bound to access-level:<envId>:<issuedAt>; editing any field or signing with a rogue key denies', () => {
+    const ack = { type: 'access_level_result' as const, envId: 'env_1', issuedAt: binding.issuedAt, level: 'full_access', effectiveLevel: 'ask_me', applied: true };
+    const signAck = (body = ack, key = machine): MachineResultFrame => {
+      const frame = { ...body, sig: '' } as MachineResultFrame;
+      return { ...body, sig: signWith(key, encodeResultForSigning({ grantId: machineResultBindingId(frame), resultHash: resultHashForFrame(frame, hash) })) } as MachineResultFrame;
+    };
+    expect(machineResultBindingId({ ...ack, sig: '' } as MachineResultFrame)).toBe('access-level:env_1:1800000000000');
+    expect(accessLevelBindingId('env_1', binding.issuedAt)).toBe('access-level:env_1:1800000000000');
+    expect(verifyMachineResult({ frame: signAck(), machinePublicKey: spki(machine), verify, hash })).toMatchObject({ ok: true });
+    const signed = signAck();
+    // A machine cannot claim it applied a WIDER level than it was sent, nor that an unapplied one was applied.
+    for (const tampered of [{ ...ack, effectiveLevel: 'full_access' }, { ...ack, level: 'files_only' as const }, { ...ack, applied: false }, { ...ack, envId: 'env_2' }]) {
       expect(verifyMachineResult({ frame: { ...tampered, sig: signed.sig } as MachineResultFrame, machinePublicKey: spki(machine), verify, hash })).toEqual({ ok: false, reason: 'bad_signature' });
     }
     expect(verifyMachineResult({ frame: signAck(ack, rogue), machinePublicKey: spki(machine), verify, hash })).toEqual({ ok: false, reason: 'bad_signature' });

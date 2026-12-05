@@ -1,0 +1,102 @@
+/**
+ * One access level per computer (LEN-7), stored by PageSpace.
+ *
+ * The level is the single knob that replaced the three Desktop permission
+ * switches and the "Operations PageSpace may request" checkboxes. It answers
+ * one question about a computer — what an agent may do on it — with one of
+ * three closed answers:
+ *
+ *   Files only   read and write files in the chosen folder; PageSpace signs
+ *                file operations only.
+ *   Ask me       the default. File operations run; every command and terminal
+ *                waits for one click per new program.
+ *   Full access  anything, without asking, except the short always-ask list
+ *                (`always-ask.ts`).
+ *
+ * PageSpace derives its own list of what it will sign from the level
+ * (`accessLevelOps`), stores the level on the computer's row, and sends it to
+ * the machine as a signed update. The machine applies the lower of that level
+ * and its own policy file: a policy file can LOWER the level for that computer
+ * and never raise it (`effectiveAccessLevel` says which one won, for the
+ * machine's audit line, its ack to the server, and the row the owner reads).
+ *
+ * Pure: plain data in, plain data out.
+ */
+import { z } from 'zod';
+import type { GrantOp } from './grant';
+import type { MachinePolicy } from './policy-types';
+
+export const ACCESS_LEVELS = ['files_only', 'ask_me', 'full_access'] as const;
+export type AccessLevel = (typeof ACCESS_LEVELS)[number];
+
+/** The strict parser for a level as it arrives off the wire or out of a stored row; `null` for anything else. */
+export const accessLevelSchema = z.enum(ACCESS_LEVELS);
+export function parseAccessLevel(input: unknown): AccessLevel | null {
+  const parsed = accessLevelSchema.safeParse(input);
+  return parsed.success ? parsed.data : null;
+}
+
+/** A computer created after this change starts at Ask me (founder's decision, 2026-12-04). */
+export const DEFAULT_ACCESS_LEVEL: AccessLevel = 'ask_me';
+
+/** The three words every surface uses, so the Desktop dialog, the settings rows and the chat card agree. */
+export const ACCESS_LEVEL_LABELS: Readonly<Record<AccessLevel, string>> = {
+  files_only: 'Files only',
+  ask_me: 'Ask me',
+  full_access: 'Full access',
+};
+
+/** One line on what each level lets an agent do — the sentence the consent dialog, the settings row and the pairing page show. */
+export const ACCESS_LEVEL_SUMMARIES: Readonly<Record<AccessLevel, string>> = {
+  files_only: 'Read and write files in the folder. Commands and terminals are not allowed.',
+  ask_me: 'Read and write files, and run commands or open terminals once you approve each new program.',
+  full_access: 'Read and write files, run commands and open terminals without asking, except for the short always-ask list.',
+};
+
+const FILE_OPS: readonly GrantOp[] = ['fs_read', 'fs_write'];
+const COMMAND_OPS: readonly GrantOp[] = ['exec', 'pty_open'];
+
+/**
+ * The operations PageSpace will sign for a computer at this level — the
+ * computer's `serverPolicy`, written from the level and never beside it.
+ * File operations only for Files only; also commands and terminals for Ask me
+ * and Full access (asking is the MACHINE's decision, not a refusal to sign).
+ */
+export function accessLevelOps(level: AccessLevel): GrantOp[] {
+  return level === 'files_only' ? [...FILE_OPS] : [...FILE_OPS, ...COMMAND_OPS];
+}
+
+/** Whether a computer at `level` may run `op` at all (with or without asking). */
+export function levelAllowsOp(level: AccessLevel, op: GrantOp): boolean {
+  return accessLevelOps(level).includes(op);
+}
+
+/** What a computer actually does with commands once its level and its policy file are combined: a level, or `none` when nothing runs. */
+export type EffectiveAccessLevel = AccessLevel | 'none';
+
+/**
+ * The level a computer EFFECTIVELY runs at: the lower of the level PageSpace
+ * sent and what the machine's own policy pre-approves. The policy can only
+ * narrow — a policy that lists commands runs them without a click only while
+ * the level is Full access, and a policy that refuses commands outright takes
+ * the computer down to Files only whatever the level says.
+ *
+ *   none         no policy, or mode `deny`: nothing runs.
+ *   files_only   the level is Files only, or the policy refuses commands.
+ *   ask_me       commands may run, and each one asks.
+ *   full_access  commands AND terminals both run without a click.
+ */
+export function effectiveAccessLevel(level: AccessLevel, policy: MachinePolicy | null): EffectiveAccessLevel {
+  if (policy === null || policy.mode === 'deny') return 'none';
+  if (level === 'files_only') return 'files_only';
+  const allowed = accessLevelOps(level).filter((op) => policy.mode === 'ask' || policy.ops.includes(op));
+  if (!allowed.includes('exec')) return 'files_only';
+  // Never raise: at Ask me a policy that lists commands still asks for them.
+  if (level !== 'full_access') return 'ask_me';
+  const withoutAsking = allowed.filter((op) => policy.ops.includes(op));
+  return withoutAsking.includes('exec') && withoutAsking.includes('pty_open') ? 'full_access' : 'ask_me';
+}
+
+/** The warning shown before a computer is put on, or left on, Full access — the same words on every surface. */
+export const FULL_ACCESS_WARNING =
+  'With Full access, an agent can run any command and open terminals on this computer without asking you. It still asks before deleting your home folder or the top of the disk, and before writing into credential folders such as ~/.ssh, but that is a seatbelt for common accidents and not a boundary.';

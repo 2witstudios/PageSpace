@@ -747,9 +747,10 @@ describe('the local-env identity slice — compare-and-set predicates, in SQL', 
 
   it('pinMachineKey: should enroll ONCE — the second attempt loses the compare-and-set, and a revoked row cannot be enrolled at all', async () => {
     const { envId } = await createLocal();
-    const pin = { envId, machinePublicKey: 'pk', machineKeyFingerprint: 'sha256:fp', serverKeyId: 'k1', ownerCredentials: null, enrollmentCodeHash: 'hash', now: NOW };
+    const pin = { envId, machinePublicKey: 'pk', machineKeyFingerprint: 'sha256:fp', serverKeyId: 'k1', enrollmentCodeHash: 'hash', now: NOW };
     expect(await store.pinMachineKey(pin)).toBe(true);
     const [row] = await db.select().from(driveEnvLocal).where(eq(driveEnvLocal.envId, envId));
+    // LEN-2 (ADR 0010): the pin writes no owner approval data. A row enrolled now carries NULL there, as it always did.
     expect(row).toMatchObject({ machinePublicKey: 'pk', machineKeyFingerprint: 'sha256:fp', serverKeyId: 'k1', ownerCredentials: null, enrollmentCodeHash: null });
     expect(row?.enrolledAt?.getTime()).toBe(NOW.getTime());
     expect(row?.enrollmentCodeUsedAt?.getTime()).toBe(NOW.getTime());
@@ -775,7 +776,7 @@ describe('the local-env identity slice — compare-and-set predicates, in SQL', 
   it('pinMachineKey: given the code was RE-ISSUED after an enrollment verified the old one, the pin bound to the OLD hash must lose and change nothing; the new hash pins (Codex P1 on #2564)', async () => {
     const { envId } = await createLocal();
     expect(await store.reissueEnrollmentCode({ envId, enrollmentCodeHash: 'hash2', enrollmentCodeExpiresAt: new Date(NOW.getTime() + 600_000), now: NOW })).toBe(true);
-    const stale = { envId, machinePublicKey: 'pk-old', machineKeyFingerprint: 'fp-old', serverKeyId: 'k1', ownerCredentials: null, enrollmentCodeHash: 'hash', now: NOW };
+    const stale = { envId, machinePublicKey: 'pk-old', machineKeyFingerprint: 'fp-old', serverKeyId: 'k1', enrollmentCodeHash: 'hash', now: NOW };
     expect(await store.pinMachineKey(stale)).toBe(false);
     const [row] = await db.select().from(driveEnvLocal).where(eq(driveEnvLocal.envId, envId));
     expect(row).toMatchObject({ enrolledAt: null, machinePublicKey: null, enrollmentCodeHash: 'hash2', enrollmentCodeUsedAt: null });
@@ -785,7 +786,7 @@ describe('the local-env identity slice — compare-and-set predicates, in SQL', 
 
   it('reissueEnrollmentCode: given an ENROLLED row, should lose the compare-and-set and change nothing — a pinned machine is never re-opened to a second key', async () => {
     const { envId } = await createLocal();
-    expect(await store.pinMachineKey({ envId, machinePublicKey: 'pk', machineKeyFingerprint: 'fp', serverKeyId: 'k1', ownerCredentials: null, enrollmentCodeHash: 'hash', now: NOW })).toBe(true);
+    expect(await store.pinMachineKey({ envId, machinePublicKey: 'pk', machineKeyFingerprint: 'fp', serverKeyId: 'k1', enrollmentCodeHash: 'hash', now: NOW })).toBe(true);
     const [before] = await db.select().from(driveEnvLocal).where(eq(driveEnvLocal.envId, envId));
     expect(await store.reissueEnrollmentCode({ envId, enrollmentCodeHash: 'hash2', enrollmentCodeExpiresAt: new Date(NOW.getTime() + 600_000), now: new Date(NOW.getTime() + 1) })).toBe(false);
     const [after] = await db.select().from(driveEnvLocal).where(eq(driveEnvLocal.envId, envId));
@@ -804,7 +805,7 @@ describe('the local-env identity slice — compare-and-set predicates, in SQL', 
   it('setChallenge: should refuse before enrollment, then store the nonce, replacing a previous one and clearing its consumption', async () => {
     const { envId } = await createLocal();
     expect(await store.setChallenge({ envId, nonce: 'n1', expiresAt: NOW, now: NOW })).toBe(false);
-    await store.pinMachineKey({ envId, machinePublicKey: 'pk', machineKeyFingerprint: 'fp', serverKeyId: 'k1', ownerCredentials: null, enrollmentCodeHash: 'hash', now: NOW });
+    await store.pinMachineKey({ envId, machinePublicKey: 'pk', machineKeyFingerprint: 'fp', serverKeyId: 'k1', enrollmentCodeHash: 'hash', now: NOW });
     expect(await store.setChallenge({ envId, nonce: 'n1', expiresAt: NOW, now: NOW })).toBe(true);
     expect(await store.consumeChallenge({ envId, nonce: 'n1', now: NOW })).toBe(true);
     expect(await store.setChallenge({ envId, nonce: 'n2', expiresAt: NOW, now: NOW })).toBe(true);
@@ -818,7 +819,7 @@ describe('the local-env identity slice — compare-and-set predicates, in SQL', 
   // cluster whose session timezone is not UTC, where a `now()` would drift.
   async function enrolledLocal() {
     const { envId } = await createLocal();
-    await store.pinMachineKey({ envId, machinePublicKey: 'pk', machineKeyFingerprint: 'fp', serverKeyId: 'k1', ownerCredentials: null, enrollmentCodeHash: 'hash', now: NOW });
+    await store.pinMachineKey({ envId, machinePublicKey: 'pk', machineKeyFingerprint: 'fp', serverKeyId: 'k1', enrollmentCodeHash: 'hash', now: NOW });
     return envId;
   }
   const LIVE = new Date(NOW.getTime() + 60_000);
@@ -895,7 +896,7 @@ describe('the local-env identity slice — compare-and-set predicates, in SQL', 
 
   it('consumeChallenge: given the enrollment was REVOKED after the challenge was issued, should lose the compare-and-set — revocation wins the race, nothing mints', async () => {
     const { envId } = await createLocal();
-    await store.pinMachineKey({ envId, machinePublicKey: 'pk', machineKeyFingerprint: 'fp', serverKeyId: 'k1', ownerCredentials: null, enrollmentCodeHash: 'hash', now: NOW });
+    await store.pinMachineKey({ envId, machinePublicKey: 'pk', machineKeyFingerprint: 'fp', serverKeyId: 'k1', enrollmentCodeHash: 'hash', now: NOW });
     await store.setChallenge({ envId, nonce: 'n1', expiresAt: NOW, now: NOW });
     await db.update(driveEnvLocal).set({ revokedAt: NOW }).where(eq(driveEnvLocal.envId, envId));
     expect(await store.consumeChallenge({ envId, nonce: 'n1', now: NOW })).toBe(false);
@@ -906,7 +907,7 @@ describe('the local-env identity slice — compare-and-set predicates, in SQL', 
 
   it('consumeChallenge: should consume exactly the outstanding nonce ONCE, stamping lastSeenAt; a wrong nonce or a replay loses', async () => {
     const { envId } = await createLocal();
-    await store.pinMachineKey({ envId, machinePublicKey: 'pk', machineKeyFingerprint: 'fp', serverKeyId: 'k1', ownerCredentials: null, enrollmentCodeHash: 'hash', now: NOW });
+    await store.pinMachineKey({ envId, machinePublicKey: 'pk', machineKeyFingerprint: 'fp', serverKeyId: 'k1', enrollmentCodeHash: 'hash', now: NOW });
     await store.setChallenge({ envId, nonce: 'n1', expiresAt: NOW, now: NOW });
     expect(await store.consumeChallenge({ envId, nonce: 'wrong', now: NOW })).toBe(false);
     const later = new Date(NOW.getTime() + 5_000);
@@ -933,7 +934,7 @@ describe('the local-env connection slice (t07) — recordHello / recordHeartbeat
       local: { ownerId: payerId, label: 'jono-macstudio', enrollmentId, enrollmentCodeHash: 'hash', enrollmentCodeExpiresAt: new Date(NOW.getTime() + 600_000), serverPolicy: { ops: ['fs_read', 'fs_write'], checkpoint: false } },
     });
     if (!created.ok) throw new Error(created.reason);
-    if (enroll) await store.pinMachineKey({ envId: created.env.id, machinePublicKey: 'pk', machineKeyFingerprint: 'fp', serverKeyId: 'k1', ownerCredentials: null, enrollmentCodeHash: 'hash', now: NOW });
+    if (enroll) await store.pinMachineKey({ envId: created.env.id, machinePublicKey: 'pk', machineKeyFingerprint: 'fp', serverKeyId: 'k1', enrollmentCodeHash: 'hash', now: NOW });
     return created.env.id;
   }
   const rowOf = async (envId: string) => (await db.select().from(driveEnvLocal).where(eq(driveEnvLocal.envId, envId)))[0];
@@ -1035,12 +1036,92 @@ describe('the local-env connection slice (t07) — recordHello / recordHeartbeat
     });
   });
 
+  describe('access level and per-agent exceptions (LEN-7, LEN-8, LEN-13): owner-only compare-and-set writes on drive_env_local', () => {
+    const FULL = { ops: ['fs_read', 'fs_write', 'exec', 'pty_open'], checkpoint: false };
+    const FILES = { ops: ['fs_read', 'fs_write'], checkpoint: false };
+
+    it('LEN-7: a computer created now starts at Ask me when no level is given, and carries the level it was given', async () => {
+      const envId = await createLocal(false);
+      expect((await rowOf(envId))?.accessLevel).toBe('ask_me');
+      const chosen = await store.createIfUnderLimit({
+        driveId, name: `full-${createId()}`, createdBy: payerId, now: NOW, payerId, maxEnvs: 10,
+        local: { ownerId: payerId, label: 'jono-macstudio', enrollmentId: `enr_${createId()}`, enrollmentCodeHash: 'hash', enrollmentCodeExpiresAt: new Date(NOW.getTime() + 600_000), serverPolicy: FULL, accessLevel: 'full_access' },
+      });
+      expect(chosen.ok && chosen.local?.accessLevel).toBe('full_access');
+    });
+
+    it('LEN-7: a NULL level is legal (a computer paired before levels existed) and a level outside the closed set is refused by the CHECK', async () => {
+      const envId = await createLocal(true);
+      expect((await db.update(driveEnvLocal).set({ accessLevel: null }).where(eq(driveEnvLocal.envId, envId))).rowCount).toBe(1);
+      // The driver wraps the Postgres error; the constraint name is on its `cause`.
+      const refusal = await db.update(driveEnvLocal).set({ accessLevel: 'owner' as never }).where(eq(driveEnvLocal.envId, envId)).then(
+        () => null,
+        (error: unknown) => (error as { cause?: { constraint?: string } }).cause?.constraint ?? null,
+      );
+      expect(refusal).toBe('drive_env_local_access_level_check');
+      expect((await rowOf(envId))?.accessLevel).toBeNull();
+    });
+
+    it('LEN-7: given the OWNER, setAccessLevel writes the level AND its derived allow-set in ONE update', async () => {
+      const envId = await createLocal(true);
+      const at = new Date(NOW.getTime() + 5_000);
+      expect(await store.setAccessLevel({ envId, ownerId: payerId, accessLevel: 'files_only', serverPolicy: FILES, now: at })).toBe(true);
+      const row = await rowOf(envId);
+      expect(row).toMatchObject({ accessLevel: 'files_only', serverPolicy: FILES });
+      expect(row?.updatedAt.getTime()).toBe(at.getTime());
+      expect(await store.setAccessLevel({ envId, ownerId: payerId, accessLevel: 'full_access', serverPolicy: FULL, now: at })).toBe(true);
+      expect(await rowOf(envId)).toMatchObject({ accessLevel: 'full_access', serverPolicy: FULL });
+    });
+
+    it('LEN-11: given a user who is NOT the owner, setAccessLevel answers false and leaves the row BYTE-IDENTICAL', async () => {
+      const envId = await createLocal(true);
+      const before = JSON.stringify(await rowOf(envId));
+      expect(await store.setAccessLevel({ envId, ownerId: otherPayerId, accessLevel: 'full_access', serverPolicy: FULL, now: NOW })).toBe(false);
+      expect(JSON.stringify(await rowOf(envId))).toBe(before);
+    });
+
+    it('given a REVOKED env or one that does not exist, the level cannot be changed, by the owner too', async () => {
+      const envId = await createLocal(true);
+      expect(await store.revokeLocal({ envId, now: NOW })).toBe(true);
+      const before = JSON.stringify(await rowOf(envId));
+      expect(await store.setAccessLevel({ envId, ownerId: payerId, accessLevel: 'full_access', serverPolicy: FULL, now: NOW })).toBe(false);
+      expect(JSON.stringify(await rowOf(envId))).toBe(before);
+      expect(await store.setAccessLevel({ envId: `env_${createId()}`, ownerId: payerId, accessLevel: 'ask_me', serverPolicy: FULL, now: NOW })).toBe(false);
+    });
+
+    it('LEN-13: a new computer has NO exceptions; the owner may set and clear them; nobody else may', async () => {
+      const envId = await createLocal(true);
+      expect((await rowOf(envId))?.agentExceptions).toEqual([]);
+      const exceptions = [{ agent: 'global' as const, level: 'no_access' as const }, { agent: 'page' as const, pageId: 'page_1', level: 'ask_me' as const }];
+      const before = JSON.stringify(await rowOf(envId));
+      expect(await store.setAgentExceptions({ envId, ownerId: otherPayerId, agentExceptions: exceptions, now: NOW })).toBe(false);
+      expect(JSON.stringify(await rowOf(envId))).toBe(before);
+      expect(await store.setAgentExceptions({ envId, ownerId: payerId, agentExceptions: exceptions, now: NOW })).toBe(true);
+      expect((await rowOf(envId))?.agentExceptions).toEqual(exceptions);
+      // Removing an exception is the same write with a shorter list.
+      expect(await store.setAgentExceptions({ envId, ownerId: payerId, agentExceptions: [], now: NOW })).toBe(true);
+      expect((await rowOf(envId))?.agentExceptions).toEqual([]);
+    });
+
+    it('LEN-8: the level the machine reported is recorded for a live env and for nothing else', async () => {
+      const envId = await createLocal(true);
+      const at = new Date(NOW.getTime() + 5_000);
+      expect(await store.recordEffectiveAccessLevel({ envId, effectiveAccessLevel: 'ask_me', now: at })).toBe(true);
+      expect((await rowOf(envId))?.effectiveAccessLevel).toBe('ask_me');
+      expect((await rowOf(envId))?.updatedAt.getTime()).toBe(at.getTime());
+      await store.revokeLocal({ envId, now: NOW });
+      expect(await store.recordEffectiveAccessLevel({ envId, effectiveAccessLevel: 'full_access', now: at })).toBe(false);
+      expect(await store.recordEffectiveAccessLevel({ envId: `env_${createId()}`, effectiveAccessLevel: 'full_access', now: at })).toBe(false);
+    });
+  });
+
   describe('setGlobalAssistantVisibility (leaf A, D-6): ONE UPDATE on drive_envs whose owner predicate reaches into drive_env_local', () => {
-    it('given the OWNER, should flip the flag on the ENV row and answer true — and the default before that is false', async () => {
+    it('LEN-12: a local computer is created VISIBLE to its owner\'s assistants; the OWNER can switch it off and on again through the one statement', async () => {
       const envId = await createLocal(true);
       const [before] = await db.select({ v: driveEnvs.visibleToGlobalAssistant }).from(driveEnvs).where(eq(driveEnvs.id, envId)).limit(1);
-      expect(before?.v).toBe(false);
+      expect(before?.v).toBe(true);
       const at = new Date(NOW.getTime() + 5_000);
+      expect(await store.setGlobalAssistantVisibility({ envId, ownerId: payerId, visible: false, now: at })).toBe(true);
       expect(await store.setGlobalAssistantVisibility({ envId, ownerId: payerId, visible: true, now: at })).toBe(true);
       const [after] = await db.select({ v: driveEnvs.visibleToGlobalAssistant, updatedAt: driveEnvs.updatedAt }).from(driveEnvs).where(eq(driveEnvs.id, envId)).limit(1);
       expect(after?.v).toBe(true);
@@ -1075,11 +1156,12 @@ describe('the local-env connection slice (t07) — recordHello / recordHeartbeat
   });
 
   describe('listVisibleToGlobalAssistantByOwner (leaf B): TWO conditions in SQL, and OWNERSHIP is the access filter', () => {
-    it('given a visible machine the caller OWNS, should list it; an invisible one, a revoked one and SOMEONE ELSE\'S are all absent', async () => {
+    it('given a visible machine the caller OWNS, should list it; one the owner switched OFF, a revoked one and SOMEONE ELSE\'S are all absent', async () => {
       const mine = await createLocal(true);
       const invisible = await createLocal(true);
       const revoked = await createLocal(true);
-      await db.update(driveEnvs).set({ visibleToGlobalAssistant: true }).where(inArray(driveEnvs.id, [mine, revoked]));
+      // LEN-12: a computer is visible from the start now; this one the owner switched off.
+      await db.update(driveEnvs).set({ visibleToGlobalAssistant: false }).where(eq(driveEnvs.id, invisible));
       await store.revokeLocal({ envId: revoked, now: NOW });
 
       // Another user's machine, in their own drive, visible: still not the caller's.
@@ -1087,8 +1169,8 @@ describe('the local-env connection slice (t07) — recordHello / recordHeartbeat
       await db.insert(driveEnvLocal).values({ envId: theirEnv!.id, ownerId: otherPayerId, label: 'their-box', enrollmentId: `enr_${createId()}`, updatedAt: NOW });
 
       const listed = await store.listVisibleToGlobalAssistantByOwner(payerId);
-      expect(listed.map((row) => row.env.id)).toEqual([mine]);
-      expect(listed[0]!.local.label).toBe('jono-macstudio');
+      expect(listed.map((row) => row.env.id)).toContain(mine);
+      expect(listed.find((row) => row.env.id === mine)!.local.label).toBe('jono-macstudio');
       expect(listed.map((row) => row.env.id)).not.toContain(invisible);
       expect(listed.map((row) => row.env.id)).not.toContain(revoked);
       expect(listed.map((row) => row.env.id)).not.toContain(theirEnv!.id);
@@ -1149,7 +1231,7 @@ describe('Desktop pairing transactions', () => {
           requestHash, origin, envId, enrollmentId: `dsk_${envId}`,
           machinePublicKey: 'machine-public-key', machineKeyFingerprint: 'fingerprint',
           serverKeyId: 'server-key',
-          ownerCredentials: { origin, rpId: 'pagespace.test', credentials: [{ credentialId: 'id', publicKeyCose: 'key' }] },
+          accessLevel: 'ask_me',
         },
       },
     });
@@ -1165,6 +1247,8 @@ describe('Desktop pairing transactions', () => {
       expect(refusal?.reason).toBeInstanceOf(DesktopPairingUnavailable);
       const local = await store.findLocalByEnvId(envId);
       expect(local).toMatchObject({ enrolledAt: expect.any(Date), machinePublicKey: 'machine-public-key', enrollmentCodeHash: null });
+      // LEN-7 / LEN-10: the computer carries the level its owner chose in the Desktop consent, and no owner approval data.
+      expect(local).toMatchObject({ accessLevel: 'ask_me', ownerCredentials: null, agentExceptions: [] });
       expect(await store.countEnvsOwnedBy(payerId)).toBe(1);
     } finally {
       await cleanup();

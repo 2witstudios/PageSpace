@@ -4,8 +4,10 @@ import { canonicalizeArgs, type Grant } from '../grant';
 import type { MachinePolicy, ServerPolicy, AdvertisedCapabilities } from '../policy-types';
 import type { PathProbe } from '../confine-path';
 import type { DurableApproval } from '../decide-approval';
+import { effectiveAccessLevel } from '../access-level';
 
 const ROOT = '/home/u/proj';
+const HOME = '/home/u';
 const identityProbe: PathProbe = { realpath: (p) => p, isSymlink: () => false };
 
 const grant: Grant = {
@@ -46,8 +48,18 @@ const NORMALIZED: NormalizedRequest = {
   clamped: false,
 };
 
+/**
+ * The rows written before access levels existed are about a machine at the
+ * product's default, Ask me; a row that means Full access — the level at
+ * which a policy that lists commands runs them unprompted — says so.
+ */
 function decide(overrides: Partial<Parameters<typeof decideExecution>[0]> = {}) {
   return decideExecution({ grant, request, machinePolicy: machine, serverPolicy: server, capabilities: advertised, probe: identityProbe, ...overrides });
+}
+
+/** The same fixture at one named level. */
+function decideAt(accessLevel: 'files_only' | 'ask_me' | 'full_access', overrides: Partial<Parameters<typeof decideExecution>[0]> = {}) {
+  return decide({ accessLevel, ...overrides });
 }
 
 describe('decideExecution — the daemon is the policy enforcement point (invariant 4); server policy is necessary, never sufficient', () => {
@@ -83,7 +95,7 @@ describe('decideExecution — the daemon is the policy enforcement point (invari
   });
 
   it('given all three allow, should return allow with a NORMALIZED request: confined cwd, scrubbed env, clamped timeout and bytes', () => {
-    expect(decide()).toEqual({ kind: 'allow', request: NORMALIZED, basis: { kind: 'preapproved_op' } });
+    expect(decide({ accessLevel: 'full_access' })).toEqual({ kind: 'allow', request: NORMALIZED, basis: { kind: 'preapproved_op' } });
   });
 
   describe('the ask → allow seam (major: approval must be pure and bound to the grant)', () => {
@@ -93,8 +105,8 @@ describe('decideExecution — the daemon is the policy enforcement point (invari
       expect(decide({ machinePolicy: askPolicy })).toEqual({ kind: 'ask', reason: 'op_not_preapproved', request: NORMALIZED, subjects: null });
     });
 
-    it('given mode ask and an op that IS pre-approved, should allow without asking', () => {
-      expect(decide({ machinePolicy: { ...machine, mode: 'ask' } })).toEqual({ kind: 'allow', request: NORMALIZED, basis: { kind: 'preapproved_op' } });
+    it('given mode ask and an op that IS pre-approved, should allow without asking (at Full access, where the policy may pre-approve a command)', () => {
+      expect(decide({ accessLevel: 'full_access', machinePolicy: { ...machine, mode: 'ask' } })).toEqual({ kind: 'allow', request: NORMALIZED, basis: { kind: 'preapproved_op' } });
     });
 
     // The owner approves exactly the NormalizedRequest the ask verdict showed them.
@@ -169,6 +181,8 @@ describe('decideExecution — the daemon is the policy enforcement point (invari
   });
 
   describe('owner caps (blocker: a bogus limit must never disable the cap)', () => {
+    // These rows are about LIMITS. They run at Full access, where the fixture's allowlisted command is allowed to run.
+    const decide = (overrides: Partial<Parameters<typeof decideExecution>[0]> = {}) => decideAt('full_access', overrides);
     it('given a request timeoutMs above the machine cap, should clamp (not deny) and record clamped: true', () => {
       const verdict = decide({ request: { ...request, timeoutMs: 999_999 } });
       if (verdict.kind !== 'allow') throw new Error('expected allow');
@@ -234,7 +248,7 @@ describe('decideExecution — the daemon is the policy enforcement point (invari
 
   it('given no cwd, should default to the first root', () => {
     const { cwd: _c, ...rest } = request;
-    const verdict = decide({ request: rest });
+    const verdict = decide({ accessLevel: 'full_access', request: rest });
     if (verdict.kind !== 'allow') throw new Error('expected allow');
     expect(verdict.request.cwd).toBe(ROOT);
   });
@@ -512,7 +526,7 @@ describe('decideExecution — the daemon is the policy enforcement point (invari
 
     it('given pty_open with no cmd, should NOT be malformed (the shell is the default)', () => {
       const ptyGrant = { ...grant, op: 'pty_open' as const };
-      expect(decide({ grant: ptyGrant, machinePolicy: { ...machine, ops: ['pty_open'] }, request: { op: 'pty_open' } }).kind).toBe('allow');
+      expect(decide({ grant: ptyGrant, accessLevel: 'full_access', machinePolicy: { ...machine, ops: ['pty_open'] }, request: { op: 'pty_open' } }).kind).toBe('allow');
     });
   });
 
@@ -527,6 +541,7 @@ describe('decideExecution — the daemon is the policy enforcement point (invari
       ['op_mismatch', (i) => ({ ...i, request: { ...i.request, op: 'fs_read', paths: [`${ROOT}/f`] } })],
       ['op_not_advertised', (i) => ({ ...i, capabilities: { ...i.capabilities, shell: false, fs: false } })],
       ['server_denied', (i) => ({ ...i, serverPolicy: { ops: [], checkpoint: false } })],
+      ['level_denied', (i) => ({ ...i, accessLevel: 'files_only' })],
       ['machine_denied', (i) => ({ ...i, machinePolicy: i.machinePolicy && { ...i.machinePolicy, ops: [] } })],
       ['cwd_denied', (i) => ({ ...i, request: { ...i.request, cwd: '/etc' } })],
       ['path_denied', (i) => ({ ...i, request: { ...i.request, paths: ['/etc/passwd'] } })],
@@ -590,7 +605,7 @@ describe('GA wave 2 — durable approvals are consulted AFTER confinePath and sc
     expect(decide({ machinePolicy: askPolicy, approvals: consult([lsApproval], 100_000) })).toMatchObject({ kind: 'ask' });
   });
 
-  it('given an unresolvable subject, should ask with subjects null — nothing durable can ever be written for it', () => {
+  it('given an unresolvable subject, should ask with subjects null — nothing durable can ever be written for it (no command hash on this machine)', () => {
     expect(decide({ machinePolicy: askPolicy, request: { ...request, cmd: 'sh', args: ['-c', 'ls $(rm x)'] }, approvals: consult() })).toMatchObject({ kind: 'ask', subjects: null });
   });
 
@@ -616,5 +631,151 @@ describe('GA wave 2 — durable approvals are consulted AFTER confinePath and sc
     if (asked.kind !== 'ask') throw new Error('expected ask');
     expect(decide({ machinePolicy: askPolicy, approvals: consult([]), localApproval: { grantId: grant.grantId, approvedAt: 30_000, request: asked.request } })).toEqual({ kind: 'allow', request: asked.request, basis: { kind: 'fresh_approval' } });
     expect(decide({ machinePolicy: askPolicy, approvals: consult([]), localApproval: { grantId: grant.grantId, approvedAt: 30_000, request: { ...asked.request, cmd: 'rm' } } })).toEqual({ kind: 'deny', reason: 'approval_mismatch' });
+  });
+});
+
+describe('LEN-7 / LEN-8 — the access level: the machine runs at the LOWER of the level PageSpace sent and its own policy', () => {
+  /** The policy the enroller scaffolds: file operations pre-approved, nothing else. */
+  const scaffold: MachinePolicy = { ...machine, mode: 'ask', ops: ['fs_read', 'fs_write'] };
+  /** A policy that pre-approves everything — what Full access needs on a CLI daemon. */
+  const everything: MachinePolicy = { ...machine, mode: 'ask', ops: ['exec', 'fs_read', 'fs_write', 'pty_open'] };
+  const ptyGrant = { ...grant, op: 'pty_open' as const };
+
+  it('defaults to Ask me when no level is given: a command asks even when the policy lists it', () => {
+    expect(decideExecution({ grant, request, machinePolicy: everything, serverPolicy: server, capabilities: advertised, probe: identityProbe })).toMatchObject({ kind: 'ask' });
+  });
+
+  it('at Ask me a command asks whatever the policy file says — a policy file can lower the level and never raise it', () => {
+    expect(decide({ accessLevel: 'ask_me', machinePolicy: everything })).toEqual({ kind: 'ask', reason: 'op_not_preapproved', request: NORMALIZED, subjects: null });
+    expect(decide({ accessLevel: 'ask_me', machinePolicy: { ...everything, mode: 'allowlist' } })).toMatchObject({ kind: 'ask' });
+    expect(decide({ accessLevel: 'ask_me', grant: ptyGrant, machinePolicy: everything, request: { op: 'pty_open' } })).toMatchObject({ kind: 'ask' });
+  });
+
+  it('at Full access a command the policy pre-approves runs with no ask', () => {
+    expect(decide({ accessLevel: 'full_access', machinePolicy: everything })).toEqual({ kind: 'allow', request: NORMALIZED, basis: { kind: 'preapproved_op' } });
+    expect(decide({ accessLevel: 'full_access', grant: ptyGrant, machinePolicy: everything, request: { op: 'pty_open' } })).toMatchObject({ kind: 'allow', basis: { kind: 'preapproved_op' } });
+  });
+
+  it('LEN-8: at Full access a policy WITHOUT commands in its pre-approved operations keeps commands asking', () => {
+    expect(decide({ accessLevel: 'full_access', machinePolicy: scaffold })).toMatchObject({ kind: 'ask' });
+    expect(decide({ accessLevel: 'full_access', machinePolicy: { ...everything, ops: ['exec', 'fs_read', 'fs_write'] }, grant: ptyGrant, request: { op: 'pty_open' } })).toMatchObject({ kind: 'ask' });
+  });
+
+  it('at Files only a command or terminal is refused level_denied even though every policy allows it', () => {
+    expect(decide({ accessLevel: 'files_only', machinePolicy: everything })).toEqual({ kind: 'deny', reason: 'level_denied' });
+    expect(decide({ accessLevel: 'files_only', grant: ptyGrant, machinePolicy: everything, request: { op: 'pty_open' } })).toEqual({ kind: 'deny', reason: 'level_denied' });
+  });
+
+  it('file operations run at every level, pre-approved as before', () => {
+    for (const accessLevel of ['files_only', 'ask_me', 'full_access'] as const) {
+      expect(decide({ accessLevel, grant: { ...grant, op: 'fs_read' }, machinePolicy: everything, request: { op: 'fs_read', paths: [`${ROOT}/a`] } })).toMatchObject({ kind: 'allow', basis: { kind: 'preapproved_op' } });
+    }
+  });
+
+  it('nothing overrides Files only: neither a remembered approval nor the owner\'s own answer can run a command the level refuses', () => {
+    expect(decide({ accessLevel: 'files_only', machinePolicy: { ...scaffold, ops: ['exec', 'fs_read'] }, approvals: { entries: [{ approvalId: 'ap1', envId: grant.envId, userId: 'user_1', op: 'exec' as const, subject: 'exec:/bin/ls', scope: 'until_revoked' as const, createdAt: 0, expiresAt: null }], now: 1, resolveArgv0: () => '/bin/ls' } })).toEqual({ kind: 'deny', reason: 'level_denied' });
+    expect(decide({ accessLevel: 'files_only', localApproval: { grantId: 'g1', approvedAt: 30_000, request: NORMALIZED } })).toEqual({ kind: 'deny', reason: 'level_denied' });
+  });
+
+  it('in allowlist mode at Ask me a policy that lists commands asks instead of refusing them: lowering Full access to Ask me is a question, not a denial', () => {
+    const asked = decide({ accessLevel: 'ask_me' });
+    expect(asked).toMatchObject({ kind: 'ask' });
+    if (asked.kind !== 'ask') throw new Error('expected ask');
+    expect(decide({ accessLevel: 'ask_me', localApproval: { grantId: 'g1', approvedAt: 30_000, request: asked.request } })).toEqual({ kind: 'allow', request: asked.request, basis: { kind: 'fresh_approval' } });
+  });
+
+  it('the effective level the machine reports agrees with what actually runs without asking', () => {
+    expect(effectiveAccessLevel('full_access', everything)).toBe('full_access');
+    expect(effectiveAccessLevel('full_access', scaffold)).toBe('ask_me');
+    expect(effectiveAccessLevel('full_access', { ...everything, mode: 'allowlist', ops: ['fs_read', 'fs_write'] })).toBe('files_only');
+  });
+});
+
+describe('LEN-14 — approvalRequired: the server-signed mark holds ONE agent\'s request for a click on a Full access computer', () => {
+  const everything: MachinePolicy = { ...machine, mode: 'ask', ops: ['exec', 'fs_read', 'fs_write', 'pty_open'] };
+  const marked = { ...grant, approvalRequired: true as const };
+
+  it('a marked command asks even at Full access when the policy pre-approves it — the machine skips its pre-approved shortcut', () => {
+    expect(decide({ accessLevel: 'full_access', machinePolicy: everything, grant: marked })).toEqual({ kind: 'ask', reason: 'op_not_preapproved', request: NORMALIZED, subjects: null });
+  });
+
+  it('a marked terminal is held for a click at Full access', () => {
+    expect(decide({ accessLevel: 'full_access', machinePolicy: everything, grant: { ...marked, op: 'pty_open' }, request: { op: 'pty_open' } })).toMatchObject({ kind: 'ask' });
+  });
+
+  it('the mark only lowers: at Ask me and at Files only it changes nothing', () => {
+    expect(decide({ accessLevel: 'ask_me', machinePolicy: everything, grant: marked })).toMatchObject({ kind: 'ask' });
+    expect(decide({ accessLevel: 'files_only', machinePolicy: everything, grant: marked })).toEqual({ kind: 'deny', reason: 'level_denied' });
+  });
+
+  it('a marked request keeps Ask me semantics: a remembered approval at a remembered scope covers it, and the owner\'s click runs it', () => {
+    const approvals = { entries: [{ approvalId: 'ap1', envId: grant.envId, userId: 'user_1', op: 'exec' as const, subject: 'exec:/bin/ls', scope: 'until_revoked' as const, createdAt: 0, expiresAt: null }], now: 1, resolveArgv0: () => '/bin/ls' };
+    expect(decide({ accessLevel: 'full_access', machinePolicy: everything, grant: marked, approvals })).toMatchObject({ kind: 'allow', basis: { kind: 'durable_approval' } });
+    expect(decide({ accessLevel: 'full_access', machinePolicy: everything, grant: marked, localApproval: { grantId: 'g1', approvedAt: 30_000, request: NORMALIZED } })).toEqual({ kind: 'allow', request: NORMALIZED, basis: { kind: 'fresh_approval' } });
+  });
+
+  it('an unmarked request on the same computer runs without asking at Full access — another agent is not affected', () => {
+    expect(decide({ accessLevel: 'full_access', machinePolicy: everything })).toMatchObject({ kind: 'allow', basis: { kind: 'preapproved_op' } });
+  });
+});
+
+describe('LEN-9 — the always-ask seatbelt applies in every level, Full access included', () => {
+  const everything: MachinePolicy = { ...machine, mode: 'ask', ops: ['exec', 'fs_read', 'fs_write', 'pty_open'], roots: [ROOT, HOME] };
+  const rmHome = { ...request, cmd: 'rm', args: ['-rf', '~'], cwd: ROOT };
+  const rmBuild = { ...request, cmd: 'rm', args: ['-rf', 'build'], cwd: ROOT };
+  const write = (path: string) => ({ op: 'fs_write' as const, paths: [path], writeModes: [null], env: {}, cwd: ROOT });
+
+  it('at Full access a command the daemon recognizes as deleting the home folder asks instead of running, and says why', () => {
+    expect(decide({ accessLevel: 'full_access', machinePolicy: everything, request: rmHome, homedir: HOME })).toMatchObject({ kind: 'ask', reason: 'destructive_command', alwaysAsk: 'delete_home', subjects: null });
+    expect(decide({ accessLevel: 'full_access', machinePolicy: everything, request: { ...request, cmd: 'sudo', args: ['rm', '-rf', '/'] }, homedir: HOME })).toMatchObject({ kind: 'ask', reason: 'destructive_command', alwaysAsk: 'delete_root' });
+  });
+
+  it('at Ask me it asks like any command; at Files only the level refuses it outright — deny beats ask', () => {
+    expect(decide({ accessLevel: 'ask_me', machinePolicy: everything, request: rmHome, homedir: HOME })).toMatchObject({ kind: 'ask', reason: 'destructive_command' });
+    expect(decide({ accessLevel: 'files_only', machinePolicy: everything, request: rmHome, homedir: HOME })).toEqual({ kind: 'deny', reason: 'level_denied' });
+  });
+
+  it('a control such as deleting a build folder inside the project does not trigger it: at Full access it runs with no ask', () => {
+    expect(decide({ accessLevel: 'full_access', machinePolicy: everything, request: rmBuild, homedir: HOME })).toMatchObject({ kind: 'allow', basis: { kind: 'preapproved_op' } });
+  });
+
+  it('a seatbelt ask is asked every time: it carries no subject, and no approval of rm — however remembered — covers it', () => {
+    const approvals = { entries: [{ approvalId: 'ap1', envId: grant.envId, userId: 'user_1', op: 'exec' as const, subject: 'exec:/bin/rm', scope: 'until_revoked' as const, createdAt: 0, expiresAt: null }], now: 1, resolveArgv0: () => '/bin/rm' };
+    expect(decide({ accessLevel: 'ask_me', machinePolicy: everything, request: rmHome, homedir: HOME, approvals })).toMatchObject({ kind: 'ask', reason: 'destructive_command', subjects: null });
+    expect(decide({ accessLevel: 'full_access', machinePolicy: everything, request: rmHome, homedir: HOME, approvals })).toMatchObject({ kind: 'ask', reason: 'destructive_command', subjects: null });
+  });
+
+  it('the owner can still answer it once: a fresh approval over the frozen request runs it', () => {
+    const asked = decide({ accessLevel: 'full_access', machinePolicy: everything, request: rmHome, homedir: HOME });
+    if (asked.kind !== 'ask') throw new Error('expected ask');
+    expect(decide({ accessLevel: 'full_access', machinePolicy: everything, request: rmHome, homedir: HOME, localApproval: { grantId: 'g1', approvedAt: 30_000, request: asked.request } })).toEqual({ kind: 'allow', request: asked.request, basis: { kind: 'fresh_approval' } });
+  });
+
+  it('is not decided without a home directory: nothing is guessed, and the top of the disk alone does not depend on it', () => {
+    expect(decide({ accessLevel: 'full_access', machinePolicy: everything, request: rmHome, homedir: null })).toMatchObject({ kind: 'allow' });
+    expect(decide({ accessLevel: 'full_access', machinePolicy: everything, request: { ...request, cmd: 'rm', args: ['-rf', '/'] }, homedir: null })).toMatchObject({ kind: 'ask', reason: 'destructive_command', alwaysAsk: 'delete_root' });
+  });
+
+  it('in every level, a file write into a credential folder such as ~/.ssh asks', () => {
+    for (const accessLevel of ['files_only', 'ask_me', 'full_access'] as const) {
+      expect(decide({ accessLevel, grant: { ...grant, op: 'fs_write' }, machinePolicy: everything, request: write(`${HOME}/.ssh/authorized_keys`), homedir: HOME })).toMatchObject({ kind: 'ask', reason: 'sensitive_write', sensitive: [{ path: `${HOME}/.ssh/authorized_keys`, reason: 'credential_folder' }] });
+    }
+  });
+
+  it('at Full access no OTHER write asks: a git hook, a shell startup file and an executable all run headless', () => {
+    for (const path of [`${ROOT}/.git/hooks/pre-commit`, `${HOME}/.zshrc`, `${ROOT}/bin/tool`]) {
+      expect(decide({ accessLevel: 'full_access', grant: { ...grant, op: 'fs_write' }, machinePolicy: everything, request: write(path), homedir: HOME }), path).toMatchObject({ kind: 'allow', basis: { kind: 'preapproved_op' } });
+    }
+  });
+
+  it('at Files only and Ask me the sensitive-write escalation is unchanged', () => {
+    for (const accessLevel of ['files_only', 'ask_me'] as const) {
+      expect(decide({ accessLevel, grant: { ...grant, op: 'fs_write' }, machinePolicy: everything, request: write(`${ROOT}/.git/hooks/pre-commit`), homedir: HOME })).toMatchObject({ kind: 'ask', reason: 'sensitive_write', sensitive: [{ reason: 'vcs_metadata' }] });
+    }
+  });
+
+  it('a credential write is keyed on the FILE, so approving one never covers the folder', () => {
+    const asked = decide({ accessLevel: 'full_access', grant: { ...grant, op: 'fs_write' }, machinePolicy: everything, request: write(`${HOME}/.ssh/authorized_keys`), homedir: HOME, approvals: { entries: [], now: 1, resolveArgv0: () => null } });
+    expect(asked).toMatchObject({ kind: 'ask', subjects: [`file:${HOME}/.ssh/authorized_keys`] });
   });
 });

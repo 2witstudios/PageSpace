@@ -14,38 +14,61 @@
  * for an fs_write the classifier escalated, the specific FILE
  * (`file:/home/u/proj/.git/hooks/pre-commit`, hardening A3) — approving one
  * git hook must never cover every future write under that root. Never a
- * session, never a conversation. Approving `git status` covers `git push` from
- * a new chat tomorrow and does NOT cover `rm -rf`.
+ * session. Approving `git status` covers `git push` from a new chat tomorrow
+ * and does NOT cover `rm -rf`.
  *
  * `sh -c <script>`. The bash tool always sends `sh -c "<command line>"`, so
  * the program is not `sh` — it is every program the script names. The lexer
  * below (`shellCommandWords`) splits the script on the shell's list and pipe
  * operators, drops env assignments, wrappers and control keywords, and keys
- * on EACH command word. A script is covered only when EVERY word is. Anything
- * the lexer cannot attribute to a program name — substitution, `eval`, a
- * nested shell, `find -exec`, a quoted or variable command word — yields NO
- * subject: such a request is asked about every time, and an approval can
- * never be written for it. The shell itself is never a subject.
+ * on EACH command word. A script is covered only when EVERY word is.
+ *
+ * A COMMAND WHOSE PROGRAMS CANNOT BE PINNED (LEN-4). Substitution, `eval`, a
+ * nested shell, `find -exec`, a quoted or variable command word: none of these
+ * can be attributed to a program name, so no PROGRAM subject exists for them.
+ * They used to be asked about every time, and an approval could never be
+ * written for one — which is why agents kept meeting the same question. Such
+ * a request now gets exactly one subject derived from its exact normalized
+ * command and arguments (`exact:<digest>`, `exactCommandSubject`): the
+ * identical command runs again with no prompt, and a command that differs by
+ * one byte asks. That is strictly NARROWER than a program subject, which
+ * already covers a program with any arguments. The digest needs a hash
+ * primitive (`ApprovalMatchDeps.hashCommand`); without one the request keeps
+ * the old answer — no subject, asked every time — so the absence of the
+ * primitive can only ever make the machine ask MORE.
+ *
+ * THE `chat` SCOPE. The chat card's main button remembers an answer for the
+ * current chat. That is the `chat` scope: held by the daemon process like
+ * `session`, and bound to ONE conversation (`DurableApproval.conversationId`)
+ * so it covers the same program from that chat and no other. A `session`
+ * approval (the terminal prompt's "until this daemon stops") carries no
+ * conversation and covers every chat, as before.
  *
  * Fail closed, by construction: an unresolvable subject is `ask`; an
  * approvals file with ANY defect parses to `null` (empty), never partially.
  *
- * Pure: the program resolver (PATH walk) and the clock are injected; there is
- * no I/O here. Consulted by `decideExecution` AFTER `confinePath` and
+ * Pure: the program resolver, the command hash and the clock are injected;
+ * there is no I/O here. Consulted by `decideExecution` AFTER `confinePath` and
  * `scrubEnv`, so a match is against the normalised request and a retargeted
  * symlink cannot ride an old approval.
  */
 import { z } from 'zod';
-import { GRANT_OPS, type Grant, type GrantOp } from './grant';
+import { canonicalizeArgs, GRANT_OPS, type Grant, type GrantOp, type HashBytes } from './grant';
 import type { NormalizedRequest } from './decide-execution';
 import { sensitiveWrites } from './classify-write';
 
-export const APPROVAL_SCOPES = ['once', 'session', '30d', 'until_revoked'] as const;
+export const APPROVAL_SCOPES = ['once', 'chat', 'session', '30d', 'until_revoked'] as const;
 export type ApprovalScope = (typeof APPROVAL_SCOPES)[number];
+/** The default where nothing else is chosen: the terminal prompt and the server route. */
 export const DEFAULT_APPROVAL_SCOPE: ApprovalScope = '30d';
+/**
+ * The scopes the TERMINAL prompt offers — exactly what it offered before the
+ * chat card's "remember for this chat" existed (`chat` is the card's own).
+ */
+export const TERMINAL_APPROVAL_SCOPES = ['once', 'session', '30d', 'until_revoked'] as const satisfies readonly ApprovalScope[];
 export const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 
-/** The scopes that reach `~/.pagespace/env-approvals.json`; `once` is never remembered, `session` lives in the daemon process only. */
+/** The scopes that reach `~/.pagespace/env-approvals.json`; `once` is never remembered, `chat` and `session` live in the daemon process only. */
 export const DURABLE_APPROVAL_SCOPES = ['30d', 'until_revoked'] as const satisfies readonly ApprovalScope[];
 export type DurableApprovalScope = (typeof DURABLE_APPROVAL_SCOPES)[number];
 
@@ -59,18 +82,27 @@ export function approvalExpiry(scope: ApprovalScope, now: number): number | null
 }
 
 /**
- * One row of the approvals file (or of the daemon's in-memory session set).
- * `approvalId` is shared by every subject row one click produced, so the
- * server can revoke "that approval" by the id it knows (the challenge id).
+ * One row of the approvals file (or of the daemon's in-memory chat and session
+ * sets). `approvalId` is shared by every subject row one click produced, so
+ * the server can revoke "that approval" by the id it knows (the challenge id).
  */
 export interface DurableApproval {
   readonly approvalId: string;
   readonly envId: string;
   readonly userId: string;
   readonly op: GrantOp;
-  /** `exec:<resolved program>`, `builtin:<name>`, `root:<policy root>`, or `file:<path>` for a sensitive write (A3). */
+  /**
+   * `exec:<resolved program>`, `builtin:<name>`, `exact:<digest>` (LEN-4: one
+   * exact command line), `root:<policy root>`, or `file:<path>` for a
+   * sensitive write (A3).
+   */
   readonly subject: string;
   readonly scope: ApprovalScope;
+  /**
+   * The ONE conversation a `chat`-scoped approval covers. Absent for every
+   * other scope: a program approved from the terminal covers every chat.
+   */
+  readonly conversationId?: string;
   readonly createdAt: number;
   readonly expiresAt: number | null;
 }
@@ -81,24 +113,36 @@ export interface ApprovalMatchDeps {
   /** The machine policy's roots — the subjects of file operations. */
   readonly roots: readonly string[];
   /**
+   * The digest behind an `exact:` subject (LEN-4). Omitted ⇒ a command whose
+   * programs cannot be pinned gets NO subject and is asked about every time.
+   */
+  readonly hashCommand?: HashBytes;
+  /**
    * The mode a file already has, for deciding whether an `fs_write` is
    * sensitive and therefore keyed on the FILE rather than the root. The same
    * (memoised) probe `decideExecution` classifies with, so the subject and the
    * escalation can never disagree about one request. See `classify-write.ts`.
    */
   readonly statMode?: (path: string) => number | null;
+  /**
+   * The owner's home directory, in the same form as the request's paths. It
+   * decides whether a write hits the always-ask credential folders (LEN-9),
+   * so the SUBJECT a credential write is keyed on (the file) agrees with the
+   * escalation. Omitted ⇒ that rule is not decided here either.
+   */
+  readonly homedir?: string | null;
 }
 
 export type ApprovalMatch = 'covered' | 'ask' | 'expired';
 
 // ---- shell lexing -----------------------------------------------------------
 
-const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh']);
+export const SCRIPT_SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh']);
 const BUILTINS = new Set(['cd', 'echo', 'export', 'pwd', 'true', 'false', 'test', '[', 'set', 'unset', 'printf', 'read', 'exit', 'return', 'shift', 'wait', 'type', 'alias', 'umask', 'ulimit', 'trap', 'hash', 'times', 'getopts', 'let', 'local', 'readonly', ':']);
 /** Words after which the next word is the command: a wrapper we look through. */
 const WRAPPERS = new Set(['env', 'nohup', 'time', 'nice', 'timeout', 'command', 'builtin']);
 /** Words that run something we cannot see: never a subject. */
-const OPAQUE = new Set(['eval', 'exec', 'source', '.', 'xargs', 'sudo', 'doas', 'su', 'watch', 'case', ...SHELLS]);
+const OPAQUE = new Set(['eval', 'exec', 'source', '.', 'xargs', 'sudo', 'doas', 'su', 'watch', 'case', ...SCRIPT_SHELLS]);
 /** Control keywords that precede a command on the same segment. */
 const PRECEDING_KEYWORDS = new Set(['if', 'then', 'else', 'elif', 'while', 'until', 'do', '!', '{', '(']);
 /** Segments that are pure syntax, not commands. */
@@ -121,8 +165,16 @@ function basename(path: string): string {
   return index === -1 ? path : path.slice(index + 1);
 }
 
-/** Split a script into command segments on `; && || | & \n`, honouring quotes and backslashes. Substitution ⇒ null. */
-function splitSegments(script: string): string[] | null {
+/**
+ * Split a script into command segments on `; && || | & \n`, honouring quotes
+ * and backslashes. In `strict` mode (the approval SUBJECTS — what a remembered
+ * approval may cover) any substitution ⇒ `null`, because a script that runs
+ * something the lexer cannot see must never be covered by a program approval.
+ * A recognizer that must not MISS a command because of substitution elsewhere
+ * in the script (the always-ask seatbelt) lexes with `strict: false`, where
+ * the substitution characters are kept as ordinary word characters.
+ */
+function splitSegments(script: string, strict = true): string[] | null {
   const segments: string[] = [];
   let current = '';
   let quote: '"' | "'" | null = null;
@@ -137,7 +189,7 @@ function splitSegments(script: string): string[] | null {
       // Double quotes do NOT stop substitution (Codex P1 on #2583): `"$(…)"`,
       // `"\`…\`"` and `"${…}"` run commands exactly as they would unquoted, so
       // they are opaque here too. Single quotes are literal (POSIX).
-      if (quote === '"' && (ch === '`' || (ch === '$' && (script[i + 1] === '(' || script[i + 1] === '{')))) return null;
+      if (quote === '"' && (ch === '`' || (ch === '$' && (script[i + 1] === '(' || script[i + 1] === '{'))) && strict) return null;
       if (ch === quote) quote = null;
       current += ch;
       continue;
@@ -147,9 +199,8 @@ function splitSegments(script: string): string[] | null {
       i += 1;
       continue;
     }
-    if (ch === '`') return null;
-    if (ch === '$' && (script[i + 1] === '(' || script[i + 1] === '{')) return null;
-    if ((ch === '<' || ch === '>') && script[i + 1] === '(') return null;
+    const substitutes = ch === '`' || (ch === '$' && (script[i + 1] === '(' || script[i + 1] === '{')) || ((ch === '<' || ch === '>') && script[i + 1] === '(');
+    if (substitutes && strict) return null;
     if (ch === '"' || ch === "'") {
       quote = ch;
       current += ch;
@@ -260,6 +311,16 @@ export function shellCommandWords(script: string): string[] | null {
   return out.length === 0 ? null : out;
 }
 
+/**
+ * The words of every simple command in a shell script, quoted words included
+ * with their quotes. Unlike `shellCommandWords` this never answers "unknown":
+ * it is for RECOGNIZERS that must not miss a command (the always-ask
+ * seatbelt), never for deciding what a remembered approval covers.
+ */
+export function shellScriptCommands(script: string): string[][] {
+  return (splitSegments(script, false) ?? []).map((segment) => words(segment.trim())).filter((tokens) => tokens.length > 0);
+}
+
 // ---- subjects ---------------------------------------------------------------
 
 function isInsideRoot(path: string, root: string): boolean {
@@ -274,8 +335,26 @@ function programSubject(name: string, deps: ApprovalMatchDeps): string | null {
 }
 
 /**
+ * The exact command line of an `exec` request — its normalized `cmd` and
+ * `args`, and nothing else — as the bytes the `exact:` subject is digested
+ * over. The working directory, environment and limits are deliberately NOT
+ * part of it: a PROGRAM subject ignores them too, and "the identical command"
+ * means the command line.
+ */
+function commandLine(request: Pick<NormalizedRequest, 'cmd' | 'args'>): { readonly cmd: string; readonly args: readonly string[] } {
+  return { cmd: request.cmd ?? '', args: [...(request.args ?? [])] };
+}
+
+/** The subject that covers exactly one command line: `exact:` plus the digest of that line's canonical bytes. */
+export function exactCommandSubject(request: Pick<NormalizedRequest, 'cmd' | 'args'>, hashCommand: HashBytes): string {
+  return `exact:${hashCommand(canonicalizeArgs(commandLine(request)))}`;
+}
+
+/**
  * The subjects a request is keyed on, or `null` when it has none it could be
- * durably approved under (the request is then asked about every time).
+ * durably approved under (the request is then asked about every time): a
+ * terminal, which is never remembered, or a command whose programs cannot be
+ * pinned on a machine with no command hash.
  */
 export function approvalSubjects(request: NormalizedRequest, deps: ApprovalMatchDeps): readonly string[] | null {
   switch (request.op) {
@@ -283,23 +362,10 @@ export function approvalSubjects(request: NormalizedRequest, deps: ApprovalMatch
       const cmd = request.cmd;
       if (cmd === undefined || cmd.length === 0) return null;
       const args = request.args ?? [];
-      const shellName = basename(cmd);
-      if (SHELLS.has(shellName)) {
-        // Only the `-c <script>` form is understood; any other way of driving a shell is opaque.
-        const script = args[0] === '-c' ? args[1] : args[0] === '-lc' || args[0] === '-ec' ? args[1] : undefined;
-        if (script === undefined || args.length !== 2) return null;
-        const names = shellCommandWords(script);
-        if (names === null) return null;
-        const subjects: string[] = [];
-        for (const name of names) {
-          const subject = programSubject(name, deps);
-          if (subject === null) return null;
-          if (!subjects.includes(subject)) subjects.push(subject);
-        }
-        return subjects;
-      }
-      const subject = programSubject(cmd, deps);
-      return subject === null ? null : [subject];
+      const programs = programsOfScript(cmd, args, deps);
+      if (programs !== null) return programs;
+      // No program to key on (LEN-4): the request is keyed on its exact text.
+      return deps.hashCommand === undefined ? null : [exactCommandSubject(request, deps.hashCommand)];
     }
     case 'fs_write': {
       // A SENSITIVE write is keyed on the FILE, not the root (hardening A3):
@@ -307,7 +373,7 @@ export function approvalSubjects(request: NormalizedRequest, deps: ApprovalMatch
       // same root. When any file in the request is sensitive, EVERY path in it
       // becomes its own subject, so what the approval covers is exactly the
       // set of files the owner was shown.
-      if (sensitiveWrites(request.paths, request.writeModes, deps.statMode).length > 0) {
+      if (sensitiveWrites(request.paths, request.writeModes, deps.statMode, deps.homedir).length > 0) {
         const subjects: string[] = [];
         for (const path of request.paths) {
           const subject = `file:${path}`;
@@ -326,6 +392,26 @@ export function approvalSubjects(request: NormalizedRequest, deps: ApprovalMatch
   }
 }
 
+/** The program subjects of an exec — every program a `sh -c` script names, or the one program it runs — or `null` when any cannot be attributed. */
+function programsOfScript(cmd: string, args: readonly string[], deps: ApprovalMatchDeps): readonly string[] | null {
+  if (!SCRIPT_SHELLS.has(basename(cmd))) {
+    const subject = programSubject(cmd, deps);
+    return subject === null ? null : [subject];
+  }
+  // Only the `-c <script>` form is understood; any other way of driving a shell is opaque.
+  const script = args[0] === '-c' ? args[1] : args[0] === '-lc' || args[0] === '-ec' ? args[1] : undefined;
+  if (script === undefined || args.length !== 2) return null;
+  const names = shellCommandWords(script);
+  if (names === null) return null;
+  const subjects: string[] = [];
+  for (const name of names) {
+    const subject = programSubject(name, deps);
+    if (subject === null) return null;
+    if (!subjects.includes(subject)) subjects.push(subject);
+  }
+  return subjects;
+}
+
 /** The policy root every path resolves inside — the subject of an ordinary file operation. */
 function rootSubjects(paths: readonly string[], deps: ApprovalMatchDeps): readonly string[] | null {
   const subjects: string[] = [];
@@ -340,7 +426,18 @@ function rootSubjects(paths: readonly string[], deps: ApprovalMatchDeps): readon
 
 // ---- matching ---------------------------------------------------------------
 
-export interface ApprovalCoverage {
+/** What a remembered approval of this request would cover — the one sentence the card and the terminal prompt say about it. */
+export type ApprovalCoverage = 'program' | 'command' | 'folder' | 'file' | 'never';
+
+export function approvalCoverage(subjects: readonly string[] | null): ApprovalCoverage {
+  if (subjects === null) return 'never';
+  if (subjects.some((subject) => subject.startsWith('exact:'))) return 'command';
+  if (subjects.some((subject) => subject.startsWith('file:'))) return 'file';
+  if (subjects.some((subject) => subject.startsWith('root:'))) return 'folder';
+  return 'program';
+}
+
+export interface ApprovalCoverageMatch {
   readonly match: ApprovalMatch;
   /** The subjects the request is keyed on (`null` = unresolvable). */
   readonly subjects: readonly string[] | null;
@@ -348,14 +445,26 @@ export interface ApprovalCoverage {
   readonly approvalIds: readonly string[];
 }
 
-/** The full answer; `matchApproval` is its verdict word. */
-export function findApprovalCoverage(approvals: readonly DurableApproval[], grant: Grant, request: NormalizedRequest, now: number, deps: ApprovalMatchDeps): ApprovalCoverage {
+/**
+ * The full answer; `matchApproval` is its verdict word. An approval bound to
+ * one conversation (`chat` scope) covers a request only from that same
+ * conversation; every other approval covers the owner's requests from any
+ * chat, as before.
+ */
+export function findApprovalCoverage(approvals: readonly DurableApproval[], grant: Grant, request: NormalizedRequest, now: number, deps: ApprovalMatchDeps): ApprovalCoverageMatch {
   const subjects = approvalSubjects(request, deps);
   if (subjects === null || grant.op !== request.op) return { match: 'ask', subjects, approvalIds: [] };
   const ids: string[] = [];
   let expired = false;
   for (const subject of subjects) {
-    const candidates = approvals.filter((a) => a.envId === grant.envId && a.userId === grant.principal.userId && a.op === grant.op && a.subject === subject);
+    const candidates = approvals.filter(
+      (a) =>
+        a.envId === grant.envId &&
+        a.userId === grant.principal.userId &&
+        a.op === grant.op &&
+        a.subject === subject &&
+        (a.conversationId === undefined || a.conversationId === grant.principal.conversationId),
+    );
     if (candidates.length === 0) return { match: 'ask', subjects, approvalIds: [] };
     const live = candidates.find((a) => a.expiresAt === null || a.expiresAt > now);
     if (live === undefined) {
@@ -387,7 +496,7 @@ const approvalRowSchema = z
     envId: z.string().min(1),
     userId: z.string().min(1),
     op: z.enum(GRANT_OPS),
-    subject: z.string().regex(/^(exec|builtin|root|file):.+$/),
+    subject: z.string().regex(/^(exec|builtin|exact|root|file):.+$/),
     scope: z.enum(DURABLE_APPROVAL_SCOPES),
     createdAt: z.number().int().nonnegative(),
     expiresAt: z.number().int().nonnegative().nullable(),
@@ -406,7 +515,9 @@ export const approvalsFileSchema = z
  * Parse the approvals file's contents. `null` for ANY defect — an unknown
  * field, a scope that must never be persisted, an expiry that contradicts its
  * scope, one bad row among good ones — so a damaged file can only ever make
- * the machine ask MORE, never less. Never a partial list.
+ * the machine ask MORE, never less. Never a partial list. The file version is
+ * unchanged: `chat` and `session` rows never reach it, and an `exact:` subject
+ * is a string like any other.
  */
 export function parseApprovalsFile(input: unknown): DurableApproval[] | null {
   const parsed = approvalsFileSchema.safeParse(input);

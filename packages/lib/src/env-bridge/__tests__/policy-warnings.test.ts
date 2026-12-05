@@ -16,16 +16,20 @@ const HOME = '/home/u';
 const base: PolicyWarningInput = { mode: 'allowlist', ops: ['fs_read', 'fs_write'], principals: ['owner'], roots: [`${HOME}/proj`] };
 
 describe('policyWarnings', () => {
-  it('given mode allowlist with exec in ops, should warn exec_allowlisted naming the consequence (no click) and the way back (remove exec from ops)', () => {
+  it('given exec in ops, should warn exec_allowlisted naming the condition (Full access), the consequence (no click) and the way back (remove exec from ops)', () => {
     const warnings = policyWarnings({ ...base, ops: ['fs_read', 'exec'] });
     expect(warnings.map((w) => w.code)).toEqual(['exec_allowlisted']);
     expect(warnings[0]!.message).toBe(EXEC_ALLOWLISTED_WARNING);
+    expect(warnings[0]!.message).toMatch(/Full access/);
     expect(warnings[0]!.message).toMatch(/without a click/);
     expect(warnings[0]!.message).toMatch(/remove exec from ops/);
   });
 
+  it('LEN-7: in ask mode too — a policy that lists commands removes the click at Full access whatever mode it is in (R-11\'s open half)', () => {
+    expect(policyWarnings({ ...base, mode: 'ask', ops: ['exec'] }).map((w) => w.code)).toEqual(['exec_allowlisted']);
+  });
+
   const quiet: Array<[string, PolicyWarningInput]> = [
-    ['ask mode with exec (every exec still asks)', { ...base, mode: 'ask', ops: ['exec'] }],
     ['deny mode with exec (nothing runs)', { ...base, mode: 'deny', ops: ['exec'] }],
     ['allowlist without exec (the scaffold)', { ...base, ops: ['fs_read', 'fs_write'] }],
     ['allowlist with no ops', { ...base, ops: [] }],
@@ -86,7 +90,7 @@ describe('A6: root_is_home — enrolling from $HOME scopes an agent to .ssh and 
     for (const warning of warnings) expect(warning.message).not.toContain('\n');
   });
 
-  it('given pty_open in ops (any mode), should warn pty_preapproved naming the consequence (a terminal with no click) and the way back', () => {
+  it('given pty_open in ops (any mode), should warn pty_preapproved naming the condition (Full access), the consequence (a terminal with no click) and the way back', () => {
     for (const mode of ['ask', 'allowlist'] as const) {
       const warnings = policyWarnings({ mode, ops: ['fs_read', 'pty_open'], principals: ['u1'], roots: ['/home/u/proj'] });
       expect(warnings.map((w) => w.code)).toEqual(['pty_preapproved']);

@@ -54,37 +54,26 @@ export async function tryOpenDesktopPairing(
   }
 }
 
+/**
+ * Issue a Desktop pairing request (LEN-5). Nothing is asked of the owner but
+ * being signed in: the server ties the request to the session and the CSRF
+ * token, and the device code links the browser to the app. Until 2026-12 this
+ * also ran a passkey step-up first; the founder ruled that out of the flow of
+ * work, so an owner with no passkey registers one never and pairs anyway.
+ * `issue` gets an abort signal bounded by the deadline; it returns the request
+ * identifier Desktop's deep link carries, or nothing when there is none.
+ */
 export async function requestDesktopPairing({
-  verify, issue, onVerified,
+  issue,
 }: {
-  verify(signal: AbortSignal): Promise<string>;
-  issue(stepUpToken: string, signal: AbortSignal): Promise<{ requestId: string } | void>;
-  onVerified(): void;
-}): Promise<{ requestId?: string; message?: string; showAccountSettings?: boolean }> {
+  issue(signal: AbortSignal): Promise<{ requestId: string } | void>;
+}): Promise<{ requestId?: string; message?: string }> {
   try {
-    const stepUpToken = await withPairingDeadline(verify, 90_000);
-    onVerified();
-    try {
-      const result = await withPairingDeadline((signal) => issue(stepUpToken, signal), 15_000);
-      return result ? { requestId: desktopPairingId.parse(result.requestId) } : {};
-    } catch (cause) {
-      return { message: cause instanceof Error && cause.name === 'TimeoutError'
-        ? 'Creating the Desktop pairing request timed out. Check your connection and try again.'
-        : 'Could not complete the Desktop pairing request. Check your connection and drive access, then try again.' };
-    }
+    const result = await withPairingDeadline((signal) => issue(signal), 15_000);
+    return result ? { requestId: desktopPairingId.parse(result.requestId) } : {};
   } catch (cause) {
-    const reason = cause instanceof Error || cause instanceof DOMException ? cause : null;
-    if (reason?.message === 'no_passkey') {
-      return { message: 'Add a PageSpace passkey to connect this computer.', showAccountSettings: true };
-    }
-    if (reason?.name === 'NotAllowedError' || reason?.name === 'AbortError') {
-      return {
-        message: 'We couldn’t use a passkey for this PageSpace account. Try again from the browser or device where you saved it, or add a passkey in Account settings.',
-        showAccountSettings: true,
-      };
-    }
-    return { message: reason?.name === 'TimeoutError'
-      ? 'Passkey verification timed out. Check your connection and try again.'
-      : 'Could not verify your passkey. Try again from a browser that can access your PageSpace passkey.' };
+    return { message: cause instanceof Error && cause.name === 'TimeoutError'
+      ? 'Creating the Desktop pairing request timed out. Check your connection and try again.'
+      : 'Could not complete the Desktop pairing request. Check your connection and drive access, then try again.' };
   }
 }

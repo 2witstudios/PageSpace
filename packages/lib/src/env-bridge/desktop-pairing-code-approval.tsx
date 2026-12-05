@@ -3,10 +3,23 @@
 import React, { useEffect, useState } from 'react';
 import { z } from 'zod';
 import { normalizeUserCode } from '../auth/oauth/user-code';
-import { desktopPairingAction, desktopPairingDecision, desktopPairingUserCode } from './desktop-pairing';
-import { requestDesktopPairing, withPairingDeadline } from './desktop-pairing-client';
+import { desktopPairingDecision, desktopPairingUserCode } from './desktop-pairing';
+import { ACCESS_LEVEL_LABELS, ACCESS_LEVEL_SUMMARIES, accessLevelSchema } from './access-level';
+import { withPairingDeadline } from './desktop-pairing-client';
 
-const reviewSchema = z.object({ machineName: z.string(), driveId: z.string(), driveName: z.string() });
+/**
+ * What the server answers a code lookup with. `accessLevel` is present when
+ * Desktop started the request: the owner chose the level in Desktop's single
+ * consent dialog before the code was shown, so this page can say what will be
+ * possible on the computer (LEN-5). Absent only for a request an older
+ * Desktop build started.
+ */
+const reviewSchema = z.object({
+  machineName: z.string(),
+  driveId: z.string(),
+  driveName: z.string(),
+  accessLevel: accessLevelSchema.optional(),
+});
 const button = 'rounded-md border px-3 py-2 text-sm font-medium disabled:opacity-50';
 
 function finalDecision(result: unknown): 'approved' | 'denied' | undefined {
@@ -14,11 +27,16 @@ function finalDecision(result: unknown): 'approved' | 'denied' | undefined {
   if (parsed.success && parsed.data.status !== 'pending') return parsed.data.status;
 }
 
-export function DesktopPairingCodeApproval({ initialCode, accountHref, post, verify }: {
+/**
+ * The page an owner approves a Desktop device code on (LEN-5): one click, no
+ * passkey. It names the computer, the drive and what will be possible on the
+ * computer, and sending the decision is the whole of the Allow — being signed
+ * in to the same account on the same deployment is what stands behind it.
+ */
+export function DesktopPairingCodeApproval({ initialCode, accountHref, post }: {
   initialCode?: string;
   accountHref: string;
   post(body: Record<string, string>, signal: AbortSignal): Promise<unknown>;
-  verify(binding: Record<string, string>, signal: AbortSignal): Promise<string>;
 }) {
   const [input, setInput] = useState(initialCode ?? '');
   const [lookup, setLookup] = useState({ code: initialCode ?? '' });
@@ -26,7 +44,6 @@ export function DesktopPairingCodeApproval({ initialCode, accountHref, post, ver
   const [review, setReview] = useState<z.infer<typeof reviewSchema>>();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
-  const [showAccount, setShowAccount] = useState(false);
   const [decision, setDecision] = useState<'approved' | 'denied'>();
 
   useEffect(() => {
@@ -55,7 +72,6 @@ export function DesktopPairingCodeApproval({ initialCode, accountHref, post, ver
     if (!review || busy) return;
     setBusy(true);
     setMessage('');
-    setShowAccount(false);
     let decisionSent = false;
     let settled: 'approved' | 'denied' | undefined;
     const sendDecision = async (body: Record<string, string>, signal: AbortSignal) => {
@@ -69,23 +85,7 @@ export function DesktopPairingCodeApproval({ initialCode, accountHref, post, ver
         .then(finalDecision, () => undefined);
     };
     try {
-      if (allow) {
-        const binding = desktopPairingAction(review.driveId, window.location.origin, reviewCode);
-        const result = await requestDesktopPairing({
-          verify: (signal) => verify(binding, signal),
-          issue: (stepUpToken, signal) => sendDecision({ action: 'approve', userCode: reviewCode, stepUpToken }, signal),
-          onVerified: () => {},
-        });
-        if (result.message) {
-          const recovered = await reconcile();
-          if (recovered) { setDecision(recovered); return; }
-          setMessage(result.message);
-          setShowAccount(Boolean(result.showAccountSettings));
-          return;
-        }
-      } else {
-        await withPairingDeadline((signal) => sendDecision({ action: 'deny', userCode: reviewCode }, signal), 15_000);
-      }
+      await withPairingDeadline((signal) => sendDecision({ action: allow ? 'approve' : 'deny', userCode: reviewCode }, signal), 15_000);
       setDecision(settled);
     } catch {
       const recovered = await reconcile();
@@ -97,19 +97,25 @@ export function DesktopPairingCodeApproval({ initialCode, accountHref, post, ver
   }
 
   if (decision) return <p role="status">{decision === 'approved'
-    ? 'Pairing approved. Return to PageSpace Desktop to choose the project folder and review what PageSpace may do.'
+    ? `Pairing approved. ${review?.machineName ?? 'This computer'} is connected to ${review?.driveName ?? 'the drive'}${review?.accessLevel ? ` at ${ACCESS_LEVEL_LABELS[review.accessLevel]}` : ''}. You can change its access level any time in the environment’s settings or from the PageSpace menu.`
     : 'Pairing denied. No computer was connected.'}</p>;
 
+  const level = review?.accessLevel;
   return (
     <div className="space-y-4">
       {review ? (
         <>
           <h2 className="text-base font-semibold">Allow this computer to connect?</h2>
           <p>Confirm that <strong>{review.machineName}</strong> shows <strong>{reviewCode}</strong>. This computer is requesting access to <strong>{review.driveName}</strong>.</p>
-          <p>PageSpace can read files in the folder you select. If you also allow writing files or running commands in Desktop, those actions run with your user account’s permissions. Only approve a computer and folder you control.</p>
+          <p>
+            {level
+              ? `It will be connected at ${ACCESS_LEVEL_LABELS[level]}: ${ACCESS_LEVEL_SUMMARIES[level]}`
+              : 'PageSpace can read files in the folder chosen in Desktop. Anything else it may do was chosen there too.'}
+            {' '}Only approve a computer and folder you control.
+          </p>
           <div className="flex flex-wrap gap-2">
             <button type="button" className={button} disabled={busy} onClick={() => void decide(true)}>
-              {busy ? 'Working…' : 'Allow with a passkey'}
+              {busy ? 'Working…' : 'Allow'}
             </button>
             <button type="button" className={button} disabled={busy} onClick={() => void decide(false)}>Deny</button>
             <button type="button" className="text-sm underline" disabled={busy} onClick={() => {
@@ -117,7 +123,6 @@ export function DesktopPairingCodeApproval({ initialCode, accountHref, post, ver
               setLookup({ code: '' });
               setInput('');
               setMessage('');
-              setShowAccount(false);
             }}>Use a different code</button>
           </div>
         </>
@@ -137,7 +142,7 @@ export function DesktopPairingCodeApproval({ initialCode, accountHref, post, ver
           <button className={button} disabled={busy}>{busy ? 'Looking up code…' : 'Review request'}</button>
         </form>
       )}
-      {message && <p role="alert">{message} {showAccount && <a className="underline" href={accountHref}>Open account settings</a>}</p>}
+      {message && <p role="alert">{message} <a className="underline" href={accountHref}>Account settings</a></p>}
     </div>
   );
 }

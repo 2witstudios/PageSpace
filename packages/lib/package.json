@@ -616,10 +616,25 @@
       "import": "./dist/env-bridge/grant-args.js",
       "require": "./dist/env-bridge/grant-args.js"
     },
-    "./env-bridge/owner-approval": {
-      "types": "./dist/env-bridge/owner-approval.d.ts",
-      "import": "./dist/env-bridge/owner-approval.js",
-      "require": "./dist/env-bridge/owner-approval.js"
+    "./env-bridge/pending-request": {
+      "types": "./dist/env-bridge/pending-request.d.ts",
+      "import": "./dist/env-bridge/pending-request.js",
+      "require": "./dist/env-bridge/pending-request.js"
+    },
+    "./env-bridge/access-level": {
+      "types": "./dist/env-bridge/access-level.d.ts",
+      "import": "./dist/env-bridge/access-level.js",
+      "require": "./dist/env-bridge/access-level.js"
+    },
+    "./env-bridge/always-ask": {
+      "types": "./dist/env-bridge/always-ask.d.ts",
+      "import": "./dist/env-bridge/always-ask.js",
+      "require": "./dist/env-bridge/always-ask.js"
+    },
+    "./env-bridge/agent-exceptions": {
+      "types": "./dist/env-bridge/agent-exceptions.d.ts",
+      "import": "./dist/env-bridge/agent-exceptions.js",
+      "require": "./dist/env-bridge/agent-exceptions.js"
     },
     "./env-bridge/pty-channel": {
       "types": "./dist/env-bridge/pty-channel.d.ts",
