@@ -41,14 +41,12 @@ export const desktopPermissions = z.strictObject({
   execute: z.boolean(),
   terminal: z.boolean(),
 });
-export type DesktopPermissions = z.infer<typeof desktopPermissions>;
 
 /**
  * The consent a Desktop pairing records NOW: one access level, chosen in one
  * dialog, with Ask me the default (LEN-10).
  */
 export const desktopConsent = z.strictObject({ accessLevel: accessLevelSchema });
-export type DesktopConsent = z.infer<typeof desktopConsent>;
 
 /** Who and what the ONE consent dialog names (LEN-10): the account, the drive and the folder. */
 export interface DesktopConsentDetails {
@@ -81,16 +79,6 @@ export function desktopConsentContent(details: DesktopConsentDetails) {
     fullAccessWarning: FULL_ACCESS_WARNING,
     footnote: 'File contents and results can be sent to PageSpace. Closing this window after connecting keeps the connection available. Disconnect or quit from the menu bar to stop the connection.',
   };
-}
-
-/** The server operations a LEGACY consent allows — the local limit an older Desktop pairing keeps until its owner chooses a level. */
-export function desktopPolicyOps({ write, execute, terminal }: DesktopPermissions) {
-  return [
-    'fs_read' as const,
-    ...(write ? ['fs_write' as const] : []),
-    ...(execute ? ['exec' as const] : []),
-    ...(terminal ? ['pty_open' as const] : []),
-  ];
 }
 
 export function desktopPairingProof(input: {
