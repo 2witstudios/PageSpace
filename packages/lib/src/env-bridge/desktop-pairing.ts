@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { accessLevelSchema, type AccessLevel } from './access-level';
+import { ACCESS_LEVEL_LABELS, ACCESS_LEVEL_SUMMARIES, ACCESS_LEVELS, DEFAULT_ACCESS_LEVEL, FULL_ACCESS_WARNING, accessLevelSchema, type AccessLevel } from './access-level';
 
 export const DESKTOP_PAIRING_KIND = 'desktop-environment-pairing';
 export const DESKTOP_PAIRING_CODE_KIND = 'desktop-environment-pairing-code';
@@ -49,6 +49,39 @@ export type DesktopPermissions = z.infer<typeof desktopPermissions>;
  */
 export const desktopConsent = z.strictObject({ accessLevel: accessLevelSchema });
 export type DesktopConsent = z.infer<typeof desktopConsent>;
+
+/** Who and what the ONE consent dialog names (LEN-10): the account, the drive and the folder. */
+export interface DesktopConsentDetails {
+  account: string;
+  origin: string;
+  drive: string;
+  folder: string;
+}
+
+/**
+ * Everything the Desktop consent dialog shows, built once so macOS (the native
+ * helper), Windows (message boxes) and the tests say the same words: the
+ * identity lines, the three levels in rising order each with its summary, the
+ * level that is selected by default, and the one warning Full access asks to
+ * confirm. Pure: plain data in, plain data out.
+ */
+export function desktopConsentContent(details: DesktopConsentDetails) {
+  const oneLine = (value: string) => value.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, ' ');
+  return {
+    identity: [
+      `PageSpace account: ${oneLine(details.account)}`,
+      `Deployment: ${oneLine(details.origin)}`,
+      `Drive: ${oneLine(details.drive)}`,
+      `Folder: ${oneLine(details.folder)}`,
+    ],
+    title: 'Allow this computer to connect?',
+    question: 'What can PageSpace do on this computer without asking you? You can change this later in the environment’s settings.',
+    levels: ACCESS_LEVELS.map((level) => ({ level, label: ACCESS_LEVEL_LABELS[level], summary: ACCESS_LEVEL_SUMMARIES[level] })),
+    defaultLevel: DEFAULT_ACCESS_LEVEL,
+    fullAccessWarning: FULL_ACCESS_WARNING,
+    footnote: 'File contents and results can be sent to PageSpace. Closing this window after connecting keeps the connection available. Disconnect or quit from the menu bar to stop the connection.',
+  };
+}
 
 /** The server operations a LEGACY consent allows — the local limit an older Desktop pairing keeps until its owner chooses a level. */
 export function desktopPolicyOps({ write, execute, terminal }: DesktopPermissions) {

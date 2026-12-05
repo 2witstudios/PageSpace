@@ -73,7 +73,7 @@ beforeEach(() => {
  * computer still refuses.
  */
 describe('Desktop pairing authorization — a signed-in owner and a device code', () => {
-  test('starts a code-backed request for an authorized drive, carrying the level Desktop chose in its consent dialog', async () => {
+  test('starts a code-backed request for an authorized drive; a level is carried when Desktop chose one before the code', async () => {
     const values = vi.fn(() => ({ onConflictDoNothing: () => ({ returning: async () => [{ tokenHash: 'stored-hash' }] }) }));
     mocks.insert.mockReturnValue({ values });
     const response = await post({ action: 'start', driveId: 'drive', machineName: 'My Mac', accessLevel });
@@ -175,6 +175,21 @@ describe('Desktop pairing authorization — a signed-in owner and a device code'
 
   test('does not disclose a handoff on another deployment origin', async () => {
     expect((await post({ action: 'inspect', requestId }, 'https://other.test')).status).toBe(403);
+  });
+
+  test('LEN-7: the status check names the level PageSpace holds for the computer — null for one paired before levels existed', async () => {
+    const { select } = mocks;
+    select.mockReset().mockReturnValue({ from: () => ({ innerJoin: () => ({ innerJoin: () => ({ where: () => ({ limit: async () => [{ revokedAt: null, accessLevel: 'ask_me', driveTrashed: false }] }) }) }) }) });
+    const response = await post({ action: 'status', driveId: 'drive', ownerId: 'owner', envId: 'environment' });
+    expect(await response.json()).toEqual({ enrolled: true, accessLevel: 'ask_me' });
+  });
+
+  test('a request Desktop starts itself carries no level yet: the code is issued all the same', async () => {
+    const values = vi.fn(() => ({ onConflictDoNothing: () => ({ returning: async () => [{ tokenHash: 'stored-hash' }] }) }));
+    mocks.insert.mockReturnValue({ values });
+    const response = await post({ action: 'start', driveId: 'drive', machineName: 'My Mac' });
+    expect(response.status).toBe(201);
+    expect((values.mock.calls[0]![0] as { payload: Record<string, unknown> }).payload).not.toHaveProperty('accessLevel');
   });
 
   test('rechecks drive access after native confirmation', async () => {

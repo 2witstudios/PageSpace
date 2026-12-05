@@ -35,8 +35,10 @@ const driveId = z.string().min(1).max(128);
  */
 const bodySchema = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('issue'), driveId }),
-  // The level the owner chose in Desktop's ONE consent dialog, before the code was shown (LEN-10).
-  z.strictObject({ action: z.literal('start'), driveId, machineName: driveEnvLabelSchema, accessLevel: accessLevelSchema }),
+  // The level the owner chose in Desktop's ONE consent dialog (LEN-10). A request Desktop starts itself is
+  // asked for before that dialog (the browser approval comes first there), so the level is optional here and
+  // rides the finalization instead; the review page says so when it is absent.
+  z.strictObject({ action: z.literal('start'), driveId, machineName: driveEnvLabelSchema, accessLevel: accessLevelSchema.optional() }),
   z.strictObject({ action: z.literal('review'), userCode: desktopPairingUserCode }),
   z.strictObject({ action: z.literal('deny'), userCode: desktopPairingUserCode }),
   z.strictObject({ action: z.literal('approve'), userCode: desktopPairingUserCode }),
@@ -54,7 +56,7 @@ const headers = { 'Cache-Control': 'no-store' };
 const fail = (error: string, status: number) => Response.json({ error }, { status, headers });
 const pairingCodePayload = z.object({
   ownerId: z.string(), origin: z.string(), driveId, machineName: driveEnvLabelSchema, deviceCodeHash: z.string(),
-  accessLevel: accessLevelSchema,
+  accessLevel: accessLevelSchema.optional(),
   status: z.enum(['pending', 'approved', 'denied']),
 });
 
@@ -113,7 +115,7 @@ export async function POST(request: Request) {
       const inserted = await db.insert(authHandoffTokens).values({
         tokenHash: hashToken(normalizeUserCode(userCode)),
         kind: DESKTOP_PAIRING_CODE_KIND,
-        payload: { ownerId: auth.userId, origin, driveId: body.driveId, machineName: body.machineName, accessLevel: body.accessLevel, deviceCodeHash: hashToken(deviceCode), status: 'pending' },
+        payload: { ownerId: auth.userId, origin, driveId: body.driveId, machineName: body.machineName, ...(body.accessLevel !== undefined && { accessLevel: body.accessLevel }), deviceCodeHash: hashToken(deviceCode), status: 'pending' },
         expiresAt,
       }).onConflictDoNothing().returning({ tokenHash: authHandoffTokens.tokenHash });
       if (!inserted.length) return fail('Could not start this request. Try again.', 503);
@@ -197,7 +199,7 @@ export async function POST(request: Request) {
     if (body.action === 'status') {
       if (!isLocalMachineOwner(auth.userId, body)) return fail('Sign in to the same PageSpace account in Desktop.', 403);
       if (!await isPrincipalDriveOwnerOrAdmin(auth, body.driveId)) return fail('This drive is unavailable for this account.', 403);
-      const [local] = await db.select({ revokedAt: driveEnvLocal.revokedAt, driveTrashed: drives.isTrashed }).from(driveEnvLocal)
+      const [local] = await db.select({ revokedAt: driveEnvLocal.revokedAt, accessLevel: driveEnvLocal.accessLevel, driveTrashed: drives.isTrashed }).from(driveEnvLocal)
         .innerJoin(driveEnvs, eq(driveEnvLocal.envId, driveEnvs.id))
         .innerJoin(drives, eq(driveEnvs.driveId, drives.id))
         .where(and(
@@ -207,7 +209,9 @@ export async function POST(request: Request) {
       if (!local) return fail('This computer is unavailable for this account.', 404);
       if (local.driveTrashed) return fail('This drive is in the trash.', 403);
       if (local.revokedAt) return fail('This computer was revoked.', 410);
-      return Response.json({ enrolled: true }, { headers });
+      // The level PageSpace holds for this computer (LEN-7): `null` for one paired before levels existed.
+      // Desktop reads it before asking its owner to choose, so an owner who already chose on the web is not asked twice.
+      return Response.json({ enrolled: true, accessLevel: local.accessLevel ?? null }, { headers });
     }
 
     if (body.action !== 'inspect' && body.action !== 'finalize') return fail('This pairing code is unavailable.', 410);

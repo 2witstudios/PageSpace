@@ -1,6 +1,7 @@
 import { app } from 'electron';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { join } from 'node:path';
+import type { desktopConsentContent } from '@pagespace/lib/env-bridge/desktop-pairing';
 
 const tools = new Set<ChildProcess>();
 let shuttingDown = false;
@@ -53,8 +54,15 @@ export async function bridgeKeychain(action: 'read' | 'write' | 'update' | 'dele
   return result;
 }
 
-export function bridgeConsent(details: { account: string; origin: string; drive: string; folder: string }) {
-  return nativeBridge(['confirm'], JSON.stringify(details), 5 * 60_000, 'PageSpace could not display the connection permissions.');
+/**
+ * The ONE consent dialog (LEN-10), drawn natively: the account, the deployment,
+ * the drive and the folder, the three levels with Ask me selected, and — when
+ * the owner picks Full access — one confirmation carrying the warning. The
+ * words come from the shared library, so they are the same ones Windows and
+ * the web show. Exit 2 (the owner cancelled) reads as `null`.
+ */
+export function bridgeConsent(content: ReturnType<typeof desktopConsentContent>) {
+  return nativeBridge(['confirm'], JSON.stringify(content), 5 * 60_000, 'PageSpace could not display the connection consent.');
 }
 
 export async function windowsBridgeRootId(root: string) {

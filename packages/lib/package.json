@@ -3702,6 +3702,11 @@
       "env-bridge/desktop-pairing": ["./dist/env-bridge/desktop-pairing.d.ts"],
       "env-bridge/desktop-pairing-client": ["./dist/env-bridge/desktop-pairing-client.d.ts"],
       "env-bridge/desktop-pairing-screen": ["./dist/env-bridge/desktop-pairing-screen.d.ts"],
+      "env-bridge/access-level": ["./dist/env-bridge/access-level.d.ts"],
+      "env-bridge/access-level-row": ["./dist/env-bridge/access-level-row.d.ts"],
+      "env-bridge/agent-exceptions": ["./dist/env-bridge/agent-exceptions.d.ts"],
+      "env-bridge/always-ask": ["./dist/env-bridge/always-ask.d.ts"],
+      "env-bridge/pending-request": ["./dist/env-bridge/pending-request.d.ts"],
       "validators/custom-domain": [
         "./dist/validators/custom-domain.d.ts"
       ],

@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 const deps = vi.hoisted(() => ({
   basePath: '', keychain: vi.fn(), consent: vi.fn(), fork: vi.fn(), message: vi.fn(), fetch: vi.fn(),
   getCookies: vi.fn(), getSession: vi.fn(), chooseFolder: vi.fn(), stopNative: vi.fn(async () => undefined),
-  openExternal: vi.fn(), focus: vi.fn(), rootId: vi.fn(),
+  openExternal: vi.fn(), focus: vi.fn(), rootId: vi.fn(), mainWindow: null as unknown,
   encrypt: vi.fn(), decrypt: vi.fn(), encryptionAvailable: vi.fn(),
 }));
 
@@ -21,7 +21,7 @@ vi.mock('electron', () => ({
 vi.mock('./../local-bridge-native', () => ({ bridgeConsent: deps.consent, bridgeKeychain: deps.keychain, localBridgeNativeExecutable: () => '/app/native-support', stopNativeBridgeTools: deps.stopNative, windowsBridgeRootId: deps.rootId }));
 vi.mock('./../auth-session', () => ({ getOrLoadSession: deps.getSession }));
 vi.mock('./../app-url', () => ({ getAppOrigin: () => 'https://pagespace.test' }));
-vi.mock('./../state', () => ({ isQuitting: false, mainWindow: null, setIsQuitting: vi.fn() }));
+vi.mock('./../state', () => ({ isQuitting: false, get mainWindow() { return deps.mainWindow; }, setIsQuitting: vi.fn() }));
 vi.mock('node:child_process', () => ({ fork: deps.fork }));
 vi.mock('node:os', async (importOriginal) => ({ ...await importOriginal<typeof import('node:os')>(), release: () => '24.4.0' }));
 
@@ -30,7 +30,6 @@ const pairing = {
   envId, enrollmentId: `dsk_${envId}`, ownerId: 'owner', account: 'owner@pagespace.test',
   driveId: 'drive', driveName: 'Project', origin: 'https://pagespace.test',
   serverKeyId: 'server', serverPublicKey: 'public-key',
-  ownerApproval: { rpId: 'pagespace.test', origin: 'https://pagespace.test', credentials: [{ credentialId: 'id', publicKeyCose: 'public-key' }] },
 };
 const originalPlatform = process.platform;
 const requestId = 'a'.repeat(43);
@@ -47,7 +46,8 @@ beforeEach(async () => {
   Object.defineProperty(process, 'platform', { value: 'darwin', configurable: true });
   deps.basePath = await mkdtemp(join(tmpdir(), 'pagespace-desktop-bridge-'));
   deps.chooseFolder.mockResolvedValue({ canceled: false, filePaths: [deps.basePath] });
-  deps.consent.mockResolvedValue(JSON.stringify({ write: false, execute: false, terminal: false }));
+  deps.mainWindow = null;
+  deps.consent.mockResolvedValue(JSON.stringify({ accessLevel: 'ask_me' }));
   deps.message.mockResolvedValue({ response: 0 });
   deps.getCookies.mockResolvedValue([{ value: 'host-session', hostOnly: true, httpOnly: true }]);
   deps.getSession.mockResolvedValue({ origin: 'https://pagespace.test', sessionToken: 'host-session' });
@@ -88,7 +88,7 @@ describe('Desktop bridge enrollment', () => {
     await vi.waitFor(() => expect(deps.chooseFolder).toHaveBeenCalledOnce());
   });
 
-  test.each(['folder', 'permissions'])('shows how to retry after cancelling the %s dialog', async (stage) => {
+  test.each(['folder', 'consent'])('shows how to retry after cancelling the %s dialog', async (stage) => {
     deps.fetch.mockImplementation(async () => Response.json(pairing));
     if (stage === 'folder') deps.chooseFolder.mockResolvedValueOnce({ canceled: true, filePaths: [] });
     else deps.consent.mockResolvedValueOnce(null);
@@ -153,7 +153,11 @@ describe('Desktop bridge enrollment', () => {
     expect(deps.fork).not.toHaveBeenCalled();
   });
 
-  test('Windows confirms consent, stores the encrypted key before enrollment and stops via IPC', async () => {
+  test.each([
+    ['Ask me', 1, 'ask_me', false],
+    ['Files only', 0, 'files_only', false],
+    ['Full access', 2, 'full_access', true],
+  ] as const)('Windows: ONE consent dialog offers the three levels (%s chosen); Full access is confirmed once', async (_chosen, picked, accessLevel, confirmed) => {
     Object.defineProperty(process, 'platform', { value: 'win32', configurable: true });
     const windowsRootId = '9'.repeat(48);
     const encrypted = Buffer.from('encrypted mock record');
@@ -161,18 +165,17 @@ describe('Desktop bridge enrollment', () => {
     deps.encryptionAvailable.mockReturnValue(true);
     deps.encrypt.mockReturnValue(encrypted);
     deps.decrypt.mockImplementation(() => deps.encrypt.mock.calls[0][0]);
-    deps.message.mockResolvedValueOnce({ response: 1 }) // Customize permissions.
-      .mockResolvedValueOnce({ response: 0 }) // Allow writes.
-      .mockResolvedValueOnce({ response: 1 }) // Skip commands.
-      .mockResolvedValueOnce({ response: 0 }) // Allow terminals.
-      .mockResolvedValueOnce({ response: 0 }); // Confirm connection.
+    deps.message.mockResolvedValueOnce({ response: picked }); // The one dialog: its buttons are the levels and Cancel.
+    if (confirmed) deps.message.mockResolvedValueOnce({ response: 0 }); // The one confirmation Full access asks for.
     deps.fetch.mockImplementation(async (_url: URL, init: RequestInit) => {
-      const { action, permissions } = JSON.parse(String(init.body));
+      const { action, accessLevel: sent } = JSON.parse(String(init.body));
       if (action === 'inspect') return Response.json(pairing);
       if (action === 'status') return Response.json({}, { status: 404 });
-      expect(permissions).toEqual({ write: true, execute: false, terminal: true });
+      // The level the owner chose is what the computer is created at, inside the signed proof.
+      expect(action).toBe('finalize');
+      expect(sent).toBe(accessLevel);
       expect(await readFile(join(deps.basePath, 'local-environments', `${envId}.dpapi`))).toEqual(encrypted);
-      return Response.json({});
+      return Response.json({ enrolled: true, accessLevel });
     });
     const child = Object.assign(new EventEmitter(), {
       connected: true,
@@ -184,14 +187,44 @@ describe('Desktop bridge enrollment', () => {
 
     const bridge = await loadBridge();
     expect(await bridge.pairLocalBridge(requestId)).toBe(true);
+    // ONE dialog (plus the single Full access confirmation), naming the account, the drive and the folder.
+    expect(deps.message).toHaveBeenCalledTimes(confirmed ? 2 : 1);
+    const consent = deps.message.mock.calls[0][0] as { message: string; detail: string; buttons: string[]; defaultId: number; cancelId: number };
+    expect(consent.message).toBe('Allow this computer to connect?');
+    expect(consent.detail).toContain('PageSpace account: owner@pagespace.test');
+    expect(consent.detail).toContain('Drive: Project');
+    // The folder as it is on disk (the path is resolved before it is shown or stored).
+    expect(consent.detail).toContain(`Folder: ${await realpath(deps.basePath)}`);
+    expect(consent.buttons).toEqual(['Files only', 'Ask me', 'Full access', 'Cancel']);
+    expect(consent.defaultId).toBe(1);
+    expect(consent.cancelId).toBe(3);
+    if (confirmed) {
+      const warning = deps.message.mock.calls[1][0] as { message: string; detail: string };
+      expect(warning.message).toBe('Give this computer Full access?');
+      expect(warning.detail).toContain('an agent can run any command and open terminals on this computer without asking you');
+    }
     expect(deps.keychain).not.toHaveBeenCalled();
-    expect(child.send).toHaveBeenCalledWith(
-      expect.objectContaining({ windowsRootId, operationLimit: { ops: ['fs_read', 'fs_write', 'pty_open'], checkpoint: false } }),
-      expect.any(Function),
-    );
+    // The worker carries the key pair and nothing about limits or the owner: the access level alone decides (LEN-7).
+    const launch = child.send.mock.calls[0][0];
+    expect(launch).toEqual(expect.objectContaining({ windowsRootId }));
+    expect(launch).not.toHaveProperty('operationLimit');
+    expect(launch.credential).not.toHaveProperty('ownerApproval');
     await bridge.prepareLocalBridgeQuit();
     expect(child.disconnect).toHaveBeenCalledOnce();
     expect(child.kill).not.toHaveBeenCalled();
+  });
+
+  test('Windows: cancelling at the Full access confirmation pairs nothing', async () => {
+    Object.defineProperty(process, 'platform', { value: 'win32', configurable: true });
+    deps.rootId.mockResolvedValue('9'.repeat(48));
+    deps.encryptionAvailable.mockReturnValue(true);
+    deps.message.mockResolvedValueOnce({ response: 2 }).mockResolvedValueOnce({ response: 1 });
+    deps.fetch.mockImplementation(async () => Response.json(pairing));
+    const bridge = await loadBridge();
+    expect(await bridge.pairLocalBridge(requestId)).toBe(false);
+    expect(deps.fetch).toHaveBeenCalledOnce();
+    expect(deps.encrypt).not.toHaveBeenCalled();
+    expect(deps.fork).not.toHaveBeenCalled();
   });
 
   test('Windows refuses enrollment when encrypted storage is unavailable', async () => {
@@ -216,7 +249,7 @@ describe('Desktop bridge enrollment', () => {
     deps.fetch.mockImplementation(async (_url: URL, init: RequestInit) => {
       const { action } = JSON.parse(String(init.body));
       if (action === 'inspect') return Response.json(pairing);
-      if (action === 'status') return Response.json({}, { status: enrolled ? 200 : 404 });
+      if (action === 'status') return enrolled ? Response.json({ enrolled: true, accessLevel: 'ask_me' }) : Response.json({}, { status: 404 });
       expect(secret).toBeTruthy();
       enrolled = true;
       throw new Error('response lost');
@@ -231,9 +264,10 @@ describe('Desktop bridge enrollment', () => {
     expect(await bridge.pairLocalBridge(requestId)).toBe(true);
     expect(deps.fork).toHaveBeenCalledTimes(1);
     expect(child.send).toHaveBeenCalledWith(
-      expect.objectContaining({ operationLimit: { ops: ['fs_read'], checkpoint: false } }),
+      expect.objectContaining({ credential: expect.objectContaining({ envId, enrollmentId: `dsk_${envId}` }) }),
       expect.any(Function),
     );
+    expect(child.send.mock.calls[0][0]).not.toHaveProperty('operationLimit');
     child.emit('message', 'connected');
     expect(bridge.localBridgeMenuItems()[0].label).toBe('Project (xxxxxx) · Connected');
     await bridge.initializeLocalBridges(() => { throw new Error('Tray is destroyed'); });
@@ -245,214 +279,182 @@ describe('Desktop bridge enrollment', () => {
   });
 });
 
-describe('Editing an existing Desktop pairing', () => {
-  const originalPermissions = { write: true, execute: false, terminal: false };
-  const updatedPermissions = { write: true, execute: true, terminal: false };
+/**
+ * A connected computer, as the enrollment above leaves it: a journal, an
+ * encrypted record with the level, and one running worker.
+ */
+function connectedWorker() {
   let saved: string;
-
-  function worker() {
+  deps.keychain.mockImplementation(async (action: string, _envId: string, data: string) => {
+    if (action === 'write' || action === 'update') saved = data;
+    return action === 'read' ? saved : undefined;
+  });
+  deps.fetch.mockImplementation(async (_url: URL, options: RequestInit) => {
+    const { action } = JSON.parse(String(options.body));
+    expect(['inspect', 'status']).toContain(action);
+    return Response.json(action === 'inspect' ? pairing : { enrolled: true, accessLevel: 'ask_me' });
+  });
+  const worker = () => {
     const child = Object.assign(new EventEmitter(), {
       send: vi.fn(),
       kill: vi.fn(() => { queueMicrotask(() => child.emit('close')); return true; }),
     });
     return child;
-  }
+  };
+  deps.fork.mockReset().mockImplementation(worker);
+  return {
+    saved: () => saved,
+    replace: (next: Record<string, unknown>) => { saved = JSON.stringify(next); },
+    worker,
+  };
+}
 
-  async function connect() {
-    deps.consent.mockResolvedValue(JSON.stringify(originalPermissions));
-    deps.keychain.mockImplementation(async (action: string, _envId: string, data: string) => {
-      if (action === 'write' || action === 'update') saved = data;
-      return action === 'read' ? saved : undefined;
-    });
-    deps.fetch.mockImplementation(async (_url: URL, options: RequestInit) => {
-      const { action } = JSON.parse(String(options.body));
-      expect(['inspect', 'status']).toContain(action);
-      return Response.json(action === 'inspect' ? pairing : { enrolled: true });
-    });
-    const oldWorker = worker();
-    deps.fork.mockReturnValueOnce(oldWorker).mockImplementation(worker);
+function menuAction(bridge: Awaited<ReturnType<typeof loadBridge>>, label: string) {
+  const submenu = bridge.localBridgeMenuItems()[0].submenu;
+  if (!Array.isArray(submenu)) throw new Error('Expected a pairing submenu');
+  const item = submenu.find((entry) => entry.label === label);
+  expect(item).toBeDefined();
+  expect(item?.enabled).not.toBe(false);
+  item?.click?.(undefined as never, undefined, undefined as never);
+}
+
+describe('LEN-10 — "Edit permissions" is the one setting the owner sees in Imago and Classic', () => {
+  test('it opens the computer’s settings page in the app window: no dialog, no restart, the connection untouched', async () => {
+    const state = connectedWorker();
+    const window = { isDestroyed: () => false, isMinimized: () => false, restore: vi.fn(), show: vi.fn(), focus: vi.fn(), loadURL: vi.fn(async () => undefined) };
+    deps.mainWindow = window as never;
     const bridge = await loadBridge();
     expect(await bridge.pairLocalBridge(requestId)).toBe(true);
-    return { bridge, oldWorker };
-  }
+    const running = deps.fork.mock.results[0].value;
+    const before = state.saved();
 
-  function menuAction(bridge: Awaited<ReturnType<typeof loadBridge>>, label: string) {
-    const submenu = bridge.localBridgeMenuItems()[0].submenu;
-    if (!Array.isArray(submenu)) throw new Error('Expected a pairing submenu');
-    const item = submenu.find((entry) => entry.label === label);
-    expect(item).toBeDefined();
-    expect(item?.enabled).not.toBe(false);
-    item?.click?.(undefined as never, undefined, undefined as never);
-  }
-
-  function chooseCommands(save = true) {
-    deps.message.mockResolvedValueOnce({ response: 0 }) // Review current permissions.
-      .mockResolvedValueOnce({ response: 1 }) // Keep writes enabled.
-      .mockResolvedValueOnce({ response: 0 }) // Enable commands.
-      .mockResolvedValueOnce({ response: 1 }) // Keep terminals disabled.
-      .mockResolvedValueOnce({ response: save ? 0 : 1 });
-  }
-
-  test('shows saved choices and updates only native consent, then starts one replacement worker', async () => {
-    const { bridge, oldWorker } = await connect();
-    const original = JSON.parse(saved);
-    chooseCommands();
     menuAction(bridge, 'Edit permissions…');
+    await vi.waitFor(() => expect(window.loadURL).toHaveBeenCalledOnce());
 
-    await vi.waitFor(() => expect(deps.fork).toHaveBeenCalledTimes(2));
-    expect(deps.message.mock.calls[0][0].detail).toContain('Run commands: Off');
-    expect(deps.message.mock.calls[4][0].detail).toContain('Run commands: On');
-    expect(oldWorker.kill).toHaveBeenCalledOnce();
-    expect(JSON.parse(saved)).toEqual({ ...original, localPermissions: updatedPermissions });
-    const replacement = deps.fork.mock.results[1].value;
-    expect(replacement.send).toHaveBeenCalledWith(expect.objectContaining({
-      root: original.root,
-      operationLimit: { ops: ['fs_read', 'fs_write', 'exec'], checkpoint: false },
-      credential: expect.objectContaining({ enrollmentId: original.enrollmentId, privateKey: original.privateKey }),
-    }), expect.any(Function));
+    // The same page the account page links to, where the level control is.
+    expect(window.loadURL).toHaveBeenCalledWith(`https://pagespace.test/dashboard/drive/settings/environments?env=${envId}`);
+    expect(window.show).toHaveBeenCalled();
+    // Only the pairing's own consent was ever shown, and the worker was never stopped: a level saved on that
+    // page reaches the connection as a signed update, so nothing needs a reconnect.
+    expect(deps.consent).toHaveBeenCalledTimes(1);
+    expect(deps.message).not.toHaveBeenCalled();
+    expect(running.kill).not.toHaveBeenCalled();
+    expect(deps.fork).toHaveBeenCalledOnce();
+    expect(state.saved()).toBe(before);
   });
 
-  test('cancel at final review leaves storage and the running worker intact', async () => {
-    const { bridge, oldWorker } = await connect();
-    const original = saved;
-    chooseCommands(false);
+  test('with no app window, nothing happens and nothing is reported as saved', async () => {
+    connectedWorker();
+    const bridge = await loadBridge();
+    expect(await bridge.pairLocalBridge(requestId)).toBe(true);
     menuAction(bridge, 'Edit permissions…');
-
-    await vi.waitFor(() => expect(deps.message).toHaveBeenCalledTimes(5));
-    expect(saved).toBe(original);
-    expect(oldWorker.kill).not.toHaveBeenCalled();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(deps.message).not.toHaveBeenCalled();
     expect(deps.fork).toHaveBeenCalledOnce();
   });
+});
 
-  test('an owner session that expires during consent cannot change the pairing', async () => {
-    const { bridge, oldWorker } = await connect();
-    const original = saved;
-    chooseCommands();
-    deps.getSession.mockResolvedValueOnce({ origin: pairing.origin, sessionToken: 'host-session' }).mockResolvedValueOnce(null);
-    menuAction(bridge, 'Edit permissions…');
+describe('LEN-7 — a pairing made before access levels chooses one the next time it connects', () => {
+  const legacySwitches = { write: false, execute: false, terminal: false };
+  /** Connect normally, then turn the stored record into one an older Desktop build wrote. */
+  async function legacyPairing() {
+    const state = connectedWorker();
+    const bridge = await loadBridge();
+    expect(await bridge.pairLocalBridge(requestId)).toBe(true);
+    const current = JSON.parse(state.saved());
+    const { accessLevel: _chosen, ...older } = current;
+    state.replace({ ...older, permissions: legacySwitches });
+    // The choice is made the next time the computer CONNECTS: disconnect it, as the owner would from the menu.
+    menuAction(bridge, 'Disconnect');
+    await vi.waitFor(() => expect(bridge.localBridgeMenuItems()[0].label).toBe('Project (xxxxxx) · Disconnected'));
+    return { bridge, state, current };
+  }
 
-    await vi.waitFor(() => expect(deps.message).toHaveBeenLastCalledWith(expect.objectContaining({
-      detail: expect.stringContaining('Sign in to PageSpace Desktop'),
-    })));
-    expect(saved).toBe(original);
-    expect(deps.keychain.mock.calls.some(([action]) => action === 'update')).toBe(false);
-    expect(oldWorker.kill).not.toHaveBeenCalled();
-  });
-
-  test('recovers the previous connection if encrypted storage refuses the update', async () => {
-    const { bridge } = await connect();
-    const original = saved;
-    deps.keychain.mockImplementation(async (action: string) => {
-      if (action === 'update') throw new Error('Storage is locked');
-      return action === 'read' ? saved : undefined;
+  test('the owner chooses ONCE, in the single consent dialog; PageSpace is told, the choice is kept, and the worker starts with no legacy limit', async () => {
+    const { bridge, state, current } = await legacyPairing();
+    const patches: Array<{ url: string; method: string; body: unknown; headers: Record<string, string> }> = [];
+    deps.fetch.mockImplementation(async (url: URL, options: RequestInit) => {
+      const { action } = JSON.parse(String(options.body));
+      if (action === 'inspect') return Response.json(pairing);
+      // PageSpace holds no level for this computer yet.
+      if (action === 'status') return Response.json({ enrolled: true, accessLevel: null });
+      patches.push({ url: url.href, method: options.method ?? 'GET', body: JSON.parse(String(options.body)), headers: options.headers as Record<string, string> });
+      return Response.json({ env: { id: envId }, accessLevel: 'files_only', machine: 'acknowledged', effectiveLevel: 'files_only' });
     });
-    chooseCommands();
-    menuAction(bridge, 'Edit permissions…');
+    deps.consent.mockResolvedValueOnce(JSON.stringify({ accessLevel: 'files_only' }));
 
-    await vi.waitFor(() => expect(deps.message).toHaveBeenLastCalledWith(expect.objectContaining({
-      message: 'Could not update Desktop permissions.',
-    })));
-    expect(saved).toBe(original);
+    expect(await bridge.pairLocalBridge(requestId)).toBe(true);
+
+    // ONE dialog, with the same content the pairing consent has: the account, the drive, this folder, the three levels.
+    expect(deps.consent).toHaveBeenCalledTimes(2);
+    const content = deps.consent.mock.calls[1][0];
+    expect(content.identity).toEqual([
+      'PageSpace account: owner@pagespace.test', 'Deployment: https://pagespace.test', 'Drive: Project', `Folder: ${current.root}`,
+    ]);
+    expect(content.defaultLevel).toBe('ask_me');
+    expect(content.levels.map((level: { level: string }) => level.level)).toEqual(['files_only', 'ask_me', 'full_access']);
+    expect(content.fullAccessWarning).toContain('a seatbelt for common accidents and not a boundary');
+    // The owner's level, through the owner-only setting the web uses.
+    expect(patches).toEqual([{
+      url: `https://pagespace.test/api/drives/drive/envs/${envId}`, method: 'PATCH',
+      body: { accessLevel: 'files_only' }, headers: expect.objectContaining({ Authorization: 'Bearer host-session', Origin: 'https://pagespace.test' }),
+    }]);
+    // Kept beside the record; the old switches stay where they were, unread.
+    expect(JSON.parse(state.saved())).toMatchObject({ accessLevel: 'files_only', permissions: legacySwitches });
+    // One replacement worker, told nothing about limits: the level arrives as a signed update.
     expect(deps.fork).toHaveBeenCalledTimes(2);
-    expect(deps.fork.mock.results[1].value.send).toHaveBeenCalledWith(expect.objectContaining({
-      operationLimit: { ops: ['fs_read', 'fs_write'], checkpoint: false },
-    }), expect.any(Function));
+    const launch = deps.fork.mock.results[1].value.send.mock.calls[0][0];
+    expect(launch).not.toHaveProperty('operationLimit');
+    expect(launch.credential).not.toHaveProperty('ownerApproval');
   });
 
-  test('uses the saved permissions on a manual reconnect if the automatic restart fails', async () => {
-    const { bridge } = await connect();
-    chooseCommands();
-    deps.fork.mockImplementationOnce(() => { throw new Error('Worker launch failed'); });
-    menuAction(bridge, 'Edit permissions…');
-
-    await vi.waitFor(() => expect(deps.message).toHaveBeenLastCalledWith(expect.objectContaining({
-      message: 'Permissions saved. Could not reconnect.',
-    })));
-    expect(JSON.parse(saved).localPermissions).toEqual(updatedPermissions);
-    menuAction(bridge, 'Reconnect');
-    await vi.waitFor(() => expect(deps.fork).toHaveBeenCalledTimes(3));
-    expect(deps.fork.mock.results[2].value.send).toHaveBeenCalledWith(expect.objectContaining({
-      operationLimit: { ops: ['fs_read', 'fs_write', 'exec'], checkpoint: false },
-    }), expect.any(Function));
-  });
-
-  test('does not report a failed permission restart after the replacement worker connected', async () => {
-    const { bridge } = await connect();
-    chooseCommands();
-    menuAction(bridge, 'Edit permissions…');
-    await vi.waitFor(() => expect(deps.fork).toHaveBeenCalledTimes(2));
-
-    const replacement = deps.fork.mock.results[1].value;
-    replacement.emit('message', 'connected');
-    expect(bridge.localBridgeMenuItems()[0].label).toBe('Project (xxxxxx) · Connected');
-    replacement.emit('message', 'reconnecting');
-    replacement.emit('close');
-
-    expect(bridge.localBridgeMenuItems()[0].label).toBe('Project (xxxxxx) · Disconnected');
-    expect(deps.message).not.toHaveBeenCalledWith(expect.objectContaining({
-      message: 'Permissions saved. Could not reconnect.',
-    }));
-  });
-
-  test('Windows replaces the encrypted record and reconnects with the same folder and key', async () => {
-    Object.defineProperty(process, 'platform', { value: 'win32', configurable: true });
-    deps.rootId.mockResolvedValue('9'.repeat(48));
-    deps.encryptionAvailable.mockReturnValue(true);
-    deps.encrypt.mockImplementation((data: string) => Buffer.from(data).reverse());
-    deps.decrypt.mockImplementation((data: Buffer) => Buffer.from(data).reverse().toString('utf8'));
+  test('a cancelled dialog connects nothing, tells PageSpace nothing, and asks again next time', async () => {
+    const { bridge, state } = await legacyPairing();
+    const before = state.saved();
     deps.fetch.mockImplementation(async (_url: URL, options: RequestInit) => {
       const { action } = JSON.parse(String(options.body));
       expect(['inspect', 'status']).toContain(action);
-      return Response.json(action === 'inspect' ? pairing : { enrolled: true });
+      return Response.json(action === 'inspect' ? pairing : { enrolled: true, accessLevel: null });
     });
-    deps.fork.mockImplementation(() => {
-      const child = worker();
-      return Object.assign(child, { connected: true, disconnect: vi.fn(() => queueMicrotask(() => child.emit('close'))) });
-    });
-    const bridge = await loadBridge();
-    expect(await bridge.pairLocalBridge(requestId)).toBe(true);
-    const directory = join(deps.basePath, 'local-environments');
-    const path = join(directory, `${envId}.dpapi`);
-    const original = JSON.parse(deps.decrypt(await readFile(path)));
-    deps.message.mockClear();
-    chooseCommands();
-    menuAction(bridge, 'Edit permissions…');
+    deps.consent.mockResolvedValueOnce(null);
 
-    await vi.waitFor(() => expect(deps.fork).toHaveBeenCalledTimes(2));
-    expect(JSON.parse(deps.decrypt(await readFile(path)))).toEqual({
-      ...original, localPermissions: { ...original.permissions, execute: true },
-    });
-    expect((await readdir(directory)).sort()).toEqual([envId, `${envId}.dpapi`]);
-    expect(deps.fork.mock.results[0].value.disconnect).toHaveBeenCalledOnce();
-    expect(deps.fork.mock.results[1].value.send).toHaveBeenCalledWith(expect.objectContaining({
-      root: original.root,
-      windowsRootId: original.windowsRootId,
-      credential: expect.objectContaining({ privateKey: original.privateKey, enrollmentId: original.enrollmentId }),
-      operationLimit: { ops: ['fs_read', 'exec'], checkpoint: false },
-    }), expect.any(Function));
+    expect(await bridge.pairLocalBridge(requestId)).toBe(true);
+    expect(deps.fork).toHaveBeenCalledOnce();
+    expect(state.saved()).toBe(before);
+    expect(bridge.localBridgeMenuItems()[0].label).toBe('Project (xxxxxx) · Disconnected');
   });
 
-  test('a missing server enrollment after saving never falls back to finalizing a pairing', async () => {
-    const { bridge } = await connect();
-    chooseCommands();
-    deps.fetch.mockResolvedValueOnce(Response.json({ enrolled: true }))
-      .mockResolvedValueOnce(Response.json({ enrolled: true }))
-      .mockImplementation(async (_url: URL, options: RequestInit) => {
-        expect(JSON.parse(String(options.body)).action).toBe('status');
-        return Response.json({}, { status: 404 });
-      });
-    menuAction(bridge, 'Edit permissions…');
-    await vi.waitFor(() => expect(deps.message).toHaveBeenLastCalledWith(expect.objectContaining({
-      message: 'Permissions saved. Could not reconnect.',
-    })));
-    expect(JSON.parse(saved).localPermissions).toEqual(updatedPermissions);
-    menuAction(bridge, 'Reconnect');
-    await vi.waitFor(() => expect(deps.message).toHaveBeenLastCalledWith(expect.objectContaining({
-      message: 'Could not connect this computer',
-    })));
-    expect(deps.fetch.mock.calls.slice(2).map(([, options]) => JSON.parse(String(options.body)).action)).toEqual([
-      'status', 'status', 'status', 'status',
-    ]);
+  test('an owner who already chose a level on the web is not asked: PageSpace’s level is simply kept', async () => {
+    const { bridge, state } = await legacyPairing();
+    deps.fetch.mockImplementation(async (_url: URL, options: RequestInit) => {
+      const { action } = JSON.parse(String(options.body));
+      expect(['inspect', 'status']).toContain(action);
+      return Response.json(action === 'inspect' ? pairing : { enrolled: true, accessLevel: 'full_access' });
+    });
+    deps.consent.mockClear();
+
+    expect(await bridge.pairLocalBridge(requestId)).toBe(true);
+    expect(deps.consent).not.toHaveBeenCalled();
+    expect(JSON.parse(state.saved())).toMatchObject({ accessLevel: 'full_access' });
+    expect(deps.fork).toHaveBeenCalledTimes(2);
+  });
+
+  test('if PageSpace refuses the level, nothing is kept and nothing connects — the owner is told', async () => {
+    const { bridge, state } = await legacyPairing();
+    const before = state.saved();
+    deps.fetch.mockImplementation(async (url: URL, options: RequestInit) => {
+      const { action } = JSON.parse(String(options.body));
+      if (action === 'inspect') return Response.json(pairing);
+      if (action === 'status') return Response.json({ enrolled: true, accessLevel: null });
+      expect(url.pathname).toBe(`/api/drives/drive/envs/${envId}`);
+      return Response.json({ error: 'Only this machine’s owner can change its access level' }, { status: 403 });
+    });
+    deps.consent.mockResolvedValueOnce(JSON.stringify({ accessLevel: 'ask_me' }));
+
+    // The refusal is shown to the owner and the connect ends there.
+    expect(await bridge.pairLocalBridge(requestId)).toBe(false);
+    expect(deps.message).toHaveBeenCalledWith(expect.objectContaining({ detail: expect.stringContaining('Only this machine’s owner can change its access level') }));
+    expect(state.saved()).toBe(before);
     expect(deps.fork).toHaveBeenCalledOnce();
   });
 });
