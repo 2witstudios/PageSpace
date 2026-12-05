@@ -185,11 +185,15 @@ describe('Desktop pairing authorization — a signed-in owner and a device code'
   });
 
   test('a request Desktop starts itself carries no level yet: the code is issued all the same', async () => {
-    const values = vi.fn(() => ({ onConflictDoNothing: () => ({ returning: async () => [{ tokenHash: 'stored-hash' }] }) }));
+    let inserted: { payload: Record<string, unknown> } | undefined;
+    const values = vi.fn((value: { payload: Record<string, unknown> }) => {
+      inserted = value;
+      return { onConflictDoNothing: () => ({ returning: async () => [{ tokenHash: 'stored-hash' }] }) };
+    });
     mocks.insert.mockReturnValue({ values });
     const response = await post({ action: 'start', driveId: 'drive', machineName: 'My Mac' });
     expect(response.status).toBe(201);
-    expect((values.mock.calls[0]![0] as { payload: Record<string, unknown> }).payload).not.toHaveProperty('accessLevel');
+    expect(inserted?.payload).not.toHaveProperty('accessLevel');
   });
 
   test('rechecks drive access after native confirmation', async () => {

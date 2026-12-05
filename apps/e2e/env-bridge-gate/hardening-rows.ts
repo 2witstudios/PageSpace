@@ -285,6 +285,7 @@ async function rows(): Promise<number> {
     const PUSH = '.git/hooks/pre-push';
     await send(`Use writeFile to create ${PUSH} (relative to /workspace) containing exactly "#!/bin/sh" then a newline then "echo gate-push-ran". Call list_environments first and use this conversation's environment.`);
     const pushCard = await nextCard();
+    gate('P04-distinct', true, pushCard.challengeId !== hookCard.challengeId, 'the second card is a new question, not the one already answered');
     gate('P23a-push-frozen', 'absent', fileState(PUSH), 'the second hook does not exist while its card waits');
     await answer('deny');
     gate('P04', 'absent', fileState(PUSH), 'Deny on the card: the frozen write never runs');
