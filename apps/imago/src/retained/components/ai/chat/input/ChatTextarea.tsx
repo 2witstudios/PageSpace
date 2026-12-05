@@ -270,7 +270,7 @@ const ChatTextareaInner = forwardRef<ChatTextareaRef, ChatTextareaProps>(
           disabled={disabled}
           {...commandComboboxProps}
           className={cn(
-            'block field-sizing-content w-full resize-none overflow-auto rounded-md bg-transparent outline-none',
+            'block field-sizing-content w-full resize-none overflow-auto rounded-md bg-transparent outline-none focus-visible:shadow-none',
             'placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50',
             variant === 'main' && 'dark:shadow-xs',
             sharedSurfaceClasses,
