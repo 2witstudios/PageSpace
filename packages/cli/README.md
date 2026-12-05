@@ -351,8 +351,9 @@ second surprises people:
   command line, every program it names), for the time you choose: once, until the daemon stops,
   30 days (the default), or until you revoke it. So approving `git status` lets `git push` run
   from a new chat tomorrow with no prompt, and does **not** let `rm` run: `rm` asks. A command
-  line whose programs cannot be pinned down (`$(…)`, `eval`, a nested `sh -c`, `find -exec`,
-  `sudo`) is never remembered and asks every time. Approvals live in
+  line whose programs cannot be pinned down (`$(…)`, `eval`, a nested `sh -c`) is remembered by
+  its **exact command line** instead: approving `sh -c 'npm test'` covers that line and no other,
+  and one byte different asks again. Approvals live in
   `~/.pagespace/env-approvals.json` (yours, 0600; a file anybody else can write is ignored), and
   PageSpace can revoke one (from the environment's settings, over a signed frame the daemon checks
   against its pinned key) but never add one.
@@ -429,8 +430,8 @@ know what actually ran.
   daemon does not deny: it freezes the exact request under a challenge and the question is put to
   you **in the PageSpace chat**, on a card showing that exact command, directory, environment and
   limits; the machine compares your click against what it froze before anything runs, and the
-  challenge dies with the request's one-minute grant. Answering that card requires **your
-  passkey** — see below.
+  challenge dies with the request's one-minute grant. Answering that card is one click — no
+  passkey is asked for, as long as you are signed in to PageSpace as this machine's owner.
 - **`allowlist`** — only the operations in `ops` run; everything else is denied with no prompt.
 
 **`allowlist` allowlists operations, not executables.** `ops` holds `exec`, `fs_read` and
@@ -439,35 +440,53 @@ unprompted, not some approved list of programs. There is deliberately no executa
 one was considered for this release and not adopted, because a list of program names is easy to
 walk around (`sh -c …`, an interpreter, a script inside a root) and would suggest a guarantee the
 daemon cannot keep. If you want per-command review, use `ask` and leave `exec` out of `ops`.
-Because that one edit silently removes the click, the daemon is loud about it: `env connect` and
-`env policy` print `exec is allowlisted: commands run on this machine without a click — remove
-exec from ops to restore the approval prompt`, and `env connect` writes one audit line
+While this computer's access level is **Full access** (see below), that one edit removes the
+click — in `ask` mode too — so the daemon is loud about it: `env connect` and `env policy` print
+`exec is in ops: while this computer's access level in PageSpace is Full access, commands run on
+this machine without a click`, and `env connect` writes one audit line
 (`policy_warning:exec_allowlisted`) at start.
 
-### A chat approval needs your passkey
+### Access levels: what this computer does without asking
 
-When you answer an approval card **in the PageSpace chat**, your browser asks your authenticator
-(Touch ID, Windows Hello, a security key) to sign, and the machine verifies that signature itself
-before it runs anything. The signature is over a challenge derived from the exact request the
-machine froze AND the scope you chose, so it cannot be moved to a different command, a different
-question, a different machine, or relayed as a longer-lasting approval than the one you gave —
-and PageSpace cannot produce one. That is the point: without it, anyone able to sign
-grants *and* stand where the server stands could answer your card for you, and the machine would
-have no way to tell.
+Every local computer has **one access level**, which you set in PageSpace (the environment's
+settings, or the one dialog PageSpace Desktop shows when you pair a computer). The same three
+words are used everywhere:
 
-The passkeys the machine will accept are pinned **at enrolment**, from your PageSpace account,
-while you are at the keyboard — the same trust-on-first-use as the server signing key the machine
-pins in the other direction. `pagespace env owner-keys <enrollmentId>` prints them.
+- **Files only** — read and write files in the folder. Commands and terminals are not allowed.
+- **Ask me** — the default. File operations run; every command and terminal waits for one click
+  per new program.
+- **Full access** — commands and terminals run without asking, except for a short always-ask
+  list (below).
 
-Two consequences, both deliberate:
+PageSpace sends the level to this machine as a signed update when `env connect` starts and
+again whenever you change it. The daemon prints it each time, together with the level **this
+machine actually applies**, because your policy file can *lower* the level and never raise it:
+at Full access a policy that does not list `exec` in `ops` still asks for every command, and the
+daemon says so in one line — `Access level: Full access (set in PageSpace). This machine applies
+Ask me: its policy file does not pre-approve commands`. `pagespace env policy` prints what the
+file would apply at Full access, so you can see why you are still being asked. An unsigned
+update, or one signed by any key other than the one this machine pinned at enrolment, is
+dropped and written to the audit log.
 
-- **Nothing can add a key to a machine afterwards.** Not PageSpace, not this CLI, not any message
-  on the bridge. If you register a new passkey and want this machine to trust it, **re-enrol the
-  machine**. A set that could be extended remotely would be worth nothing.
-- **If you had no passkey when you enrolled, chat approvals are refused.** The machine says so at
-  `env enroll` and at `env connect`, and asks in the terminal running `env connect` instead — the
-  terminal prompt never involved the server, so it was never exposed to this. Register a passkey
-  and re-enrol to use the chat.
+**The always-ask list.** At every level, Full access included, the daemon asks before:
+
+- deleting your home folder or the top of the disk (`rm -rf ~`, `rm -rf /`), also behind a
+  wrapper such as `sudo`, inside a shell script such as `sh -c '…'`, and on Windows through
+  `Remove-Item`, `rmdir` and `del`;
+- writing a file directly inside a credential folder of your home directory (`~/.ssh`,
+  `~/.gnupg`, `~/.aws`, `~/.kube`, `~/.docker`), or the files `~/.netrc` and `~/.pgpass`.
+
+It is a seatbelt for common accidents, not a boundary: a command is recognised by its shape, and
+a script that hides the same action is not recognised. Such a question is asked every time and
+is never remembered, whatever you approve elsewhere.
+
+**A chat approval is one click.** When you answer an approval card in the PageSpace chat, no
+passkey is asked for: being signed in to PageSpace as the machine's owner is what stands behind
+the click. What still protects you is unchanged, and lives on this machine: it runs only the
+exact request it froze when it asked — looked up by the challenge on the card, compared
+argument by argument (and, for a file write, byte for byte), refused if the question has
+expired or comes for a different user — and a remembered approval covers exactly the programs
+or the command line you were shown.
 
 A drive owner or admin creates a local Environment from the ordinary "New environment" step (choose
 **This computer** and name the machine) and is shown a **one-time enrollment code** (valid ten
@@ -481,15 +500,14 @@ pagespace env token <enrollmentId> [--host <url>]
 pagespace env connect <enrollmentId> [--host <url>]
 pagespace env disconnect <enrollmentId>
 pagespace env policy [--json]
-pagespace env owner-keys <enrollmentId> [--json]
 ```
 
 `env enroll` generates an Ed25519 keypair **on this machine**, sends the server the public half
 with the code, and stores the private half — plus the server signing key it pinned in return — in
 this machine's credential store under the profile `env:<enrollmentId>`. The private key is never
 printed (not even with `--json`) and never leaves the machine. A refused enrollment discards the
-key. `env enroll` also pins **your passkeys** at the same moment — see "A chat approval needs your
-passkey" below; `env owner-keys` prints what it pinned. `env token` proves possession of that key (the server issues a nonce, the machine signs it)
+key. `env enroll` prints the computer's access level; `env connect` says the level again every
+time PageSpace sets it. `env token` proves possession of that key (the server issues a nonce, the machine signs it)
 and prints a short-lived bridge token — the round trip `env connect` performs on every
 reconnect. Neither command needs a login: the code, then the key, are the machine's credentials,
 and the machine credential is never used to authenticate ordinary commands (`logout` and
@@ -514,7 +532,8 @@ deletes the machine key. After a server restart it reconnects with exponential b
 
 The daemon serves `exec`, `fs_read`, `fs_write` and interactive terminals (`pty_open`). A
 terminal opens your login shell (`$SHELL -l`; `%ComSpec%` on Windows) in a policy root, needs your
-approval every time unless you put `pty_open` in `ops`, and ends when you close it, press Stop,
+approval every time unless the computer is at Full access and you put `pty_open` in `ops`, and
+ends when you close it, press Stop,
 revoke the machine, or the daemon disconnects. Its keystrokes and output are authenticated per
 session (the server cannot inject input into, or forge output from, a terminal it did not open
 with this machine). Terminals need the bundled native PTY library; where it cannot load, the

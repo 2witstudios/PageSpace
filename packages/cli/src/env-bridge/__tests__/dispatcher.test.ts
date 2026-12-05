@@ -3,7 +3,7 @@ import { createHash, createPrivateKey, generateKeyPairSync, sign as nodeSign } f
 import { canonicalizeArgs, decodeBase64, encodeGrant, verifyGrant, type ApprovalIntent, type Grant } from '@pagespace/lib/env-bridge/grant';
 import { grantRequestForFrame, type GrantFrame } from '@pagespace/lib/env-bridge/grant-args';
 import { decideExecution, type NormalizedRequest } from '@pagespace/lib/env-bridge/decide-execution';
-import { encodePauseForSigning, encodeApprovalRevokeForSigning, encodeRevokeForSigning, verifyMachineResult, type MachineResultFrame } from '@pagespace/lib/env-bridge/machine-signatures';
+import { encodeAccessLevelForSigning, encodePauseForSigning, encodeApprovalRevokeForSigning, encodeRevokeForSigning, verifyMachineResult, type AccessLevelFrame, type MachineResultFrame } from '@pagespace/lib/env-bridge/machine-signatures';
 import { execOutputCeiling, fsReadContentCeiling, type Frame } from '@pagespace/lib/env-bridge/frame-codec';
 import type { MachinePolicy } from '@pagespace/lib/env-bridge/policy-types';
 import type { PathProbe } from '@pagespace/lib/env-bridge/confine-path';
@@ -14,12 +14,12 @@ import { createDaemonNonceStore } from '../nonce-store.js';
 import { createApprovalsStore, type ApprovalsStore } from '../approvals-store.js';
 import { createChallengeStore, type ChallengeStore } from '../challenge-store.js';
 import { generateMachineKeypair, signWithMachineKey } from '../keypair.js';
-import { ed25519Verify, envBridgeHash, envBridgeSha256, webauthnVerify } from '../crypto.js';
-import { deriveOwnerApprovalChallenge, pendingRequestForWire, type ApprovalIntentScope, type OwnerApprovalRequest, type PinnedOwnerApproval } from '../lib-core.js';
+import { ed25519Verify, envBridgeHash } from '../crypto.js';
+import { pendingRequestForWire } from '../lib-core.js';
 import type { AuditEntry } from '../audit-log.js';
 import type { ExecRunner } from '../exec-runner.js';
 import type { FsRunner } from '../fs-runner.js';
-import type { AskInput, AskPrompter } from '../ask.js';
+import { renderAskPrompt, type AskInput, type AskPrompter } from '../ask.js';
 
 // ---- a real server key and a real machine key -------------------------------
 const serverPair = generateKeyPairSync('ed25519');
@@ -37,63 +37,15 @@ const PRINCIPAL = { userId: 'u1', sessionId: 's1', conversationId: 'c1' };
 const ROOT = '/real/proj';
 
 // ---------------------------------------------------------------------------
-// The OWNER's authenticator (hardening B). A real P-256 credential, so the
-// assertion rows are signed and verified for real rather than simulated —
-// only the pinning and the two primitives are handed to the dispatcher.
+// The computer's ACCESS LEVEL (LEN-8), as PageSpace sends it: a frame signed
+// by the pinned server key. The dispatcher starts at the default (Ask me)
+// unless a test seeds another level, exactly as the production daemon does.
 // ---------------------------------------------------------------------------
-const RP_ID = 'pagespace.test';
-const ORIGIN = 'https://pagespace.test';
-const b64url = (bytes: Uint8Array | Buffer): string => Buffer.from(bytes).toString('base64url');
-
-function makeOwnerCredential(credentialId: string) {
-  const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
-  const jwk = publicKey.export({ format: 'jwk' }) as { x: string; y: string };
-  const cose = Buffer.concat([
-    Buffer.from([0xa5, 0x01, 0x02, 0x03, 0x26, 0x20, 0x01, 0x21, 0x58, 0x20]),
-    Buffer.from(jwk.x, 'base64url'),
-    Buffer.from([0x22, 0x58, 0x20]),
-    Buffer.from(jwk.y, 'base64url'),
-  ]);
-  const pem = privateKey.export({ format: 'pem', type: 'pkcs8' }) as string;
-  return {
-    credentialId: b64url(Buffer.from(credentialId)),
-    publicKeyCose: b64url(cose),
-    sign: (message: Uint8Array) => new Uint8Array(nodeSign('sha256', message, createPrivateKey(pem))),
-  };
-}
-
-const OWNER_CREDENTIAL = makeOwnerCredential('owner-key');
-const IMPOSTOR_CREDENTIAL = makeOwnerCredential('impostor-key');
-const PINNED_OWNER: PinnedOwnerApproval = { rpId: RP_ID, origin: ORIGIN, credentials: [{ credentialId: OWNER_CREDENTIAL.credentialId, publicKeyCose: OWNER_CREDENTIAL.publicKeyCose }] };
-const OWNER_APPROVAL_GATE = { pinned: PINNED_OWNER, sha256: envBridgeSha256, verifyWebauthn: webauthnVerify };
-
-interface AssertionOverrides {
-  readonly type?: string;
-  readonly challenge?: string;
-  readonly origin?: string;
-  readonly rpId?: string;
-  readonly flags?: number;
-  readonly credential?: typeof OWNER_CREDENTIAL;
-  /** The scope the owner's proof is made FOR; the daemon recomputes from the scope in the received intent. */
-  readonly scope?: ApprovalIntentScope;
-}
-
-/**
- * A WebAuthn assertion over the challenge DERIVED from the request the machine
- * froze — the only thing that can make a chat approval run.
- */
-function ownerAssertion(envId: string, challengeId: string, request: OwnerApprovalRequest, over: AssertionOverrides = {}) {
-  const credential = over.credential ?? OWNER_CREDENTIAL;
-  const challenge = over.challenge ?? deriveOwnerApprovalChallenge({ envId, challengeId, request, scope: over.scope ?? '30d' }, envBridgeSha256);
-  const clientDataJSON = Buffer.from(JSON.stringify({ type: over.type ?? 'webauthn.get', challenge, origin: over.origin ?? ORIGIN, crossOrigin: false }));
-  const authenticatorData = Buffer.concat([createHash('sha256').update(over.rpId ?? RP_ID).digest(), Buffer.from([over.flags ?? 0x05]), Buffer.alloc(4)]);
-  const signed = Buffer.concat([authenticatorData, createHash('sha256').update(clientDataJSON).digest()]);
-  return {
-    credentialId: credential.credentialId,
-    authenticatorData: b64url(authenticatorData),
-    clientDataJSON: b64url(clientDataJSON),
-    signature: b64url(credential.sign(signed)),
-  };
+const HOME = '/real/home';
+let levelCounter = 0;
+function levelFrame(level: 'files_only' | 'ask_me' | 'full_access', over: { issuedAt?: number; keyId?: string; sig?: string } = {}): AccessLevelFrame {
+  const issuedAt = over.issuedAt ?? NOW + ++levelCounter;
+  return { type: 'access_level', issuedAt, level, sig: over.sig ?? serverSign(encodeAccessLevelForSigning({ envId: ENV_ID, enrollmentId: ENROLLMENT_ID, keyId: over.keyId ?? serverKeyId, issuedAt, level })) };
 }
 
 const POLICY: MachinePolicy = { mode: 'allowlist', principals: ['u1'], ops: ['exec', 'fs_read', 'fs_write'], roots: [ROOT], envAllowlist: ['CI'], maxBytes: 4096, maxTimeoutMs: 10_000 };
@@ -153,10 +105,12 @@ function harness(overrides: Partial<DispatcherDeps> = {}) {
     fsRunner,
     audit: { record: async (entry) => void audits.push(entry) },
     ask: null,
-    // The owner's pinned credentials (hardening B). A daemon WITHOUT this
-    // refuses every chat approval; the tests that assert that pass
-    // `ownerApproval: undefined` explicitly.
-    ownerApproval: OWNER_APPROVAL_GATE,
+    // The rows written before access levels existed are about a machine whose
+    // policy alone decided — a policy that lists commands ran them unprompted.
+    // They run at Full access, the level at which that is true; a row that
+    // means another level says so with `initialAccessLevel`.
+    initialAccessLevel: 'full_access',
+    homedir: HOME,
     log: () => undefined,
     limits: { maxFrameBytes: 1024 * 1024 },
     ...overrides,
@@ -523,10 +477,12 @@ describe('dispatcher — every grant: verifyGrant → decideExecution → runner
         },
         now: () => NOW,
       });
-      const ask: AskPrompter & { calls: number } = {
+      const ask: AskPrompter & { calls: number; inputs: AskInput[] } = {
         calls: 0,
-        ask: async () => {
+        inputs: [],
+        ask: async (input) => {
           ask.calls += 1;
+          ask.inputs.push(input);
           const approved = typeof answer === 'function' ? answer() : answer;
           return approved ? { approved: true, scope } : { approved: false };
         },
@@ -574,15 +530,24 @@ describe('dispatcher — every grant: verifyGrant → decideExecution → runner
       expect(h.writes).toHaveLength(0);
     });
 
-    it('given a request whose programs cannot be pinned down (`sh -c` with substitution), the prompt says so (subjects null) and NOTHING is remembered even on approval', async () => {
-      const h = durableHarness(true);
-      const frame = () => fromSession('s1', { cmd: 'sh', args: ['-c', 'tool $(rm -rf x)'] });
-      // `sh` resolves, so the request is well formed; its subjects are still null.
+    it('LEN-4: given a request whose programs cannot be pinned down (`sh -c` with substitution), an approval remembers it by its EXACT command line — the identical command runs again with no prompt, and one that differs by a byte asks', async () => {
+      // The owner approves the FIRST question and declines the second.
+      let questions = 0;
+      const h = durableHarness(() => ++questions === 1);
+      const frame = (script = 'tool $(rm -rf x)') => fromSession('s1', { cmd: 'sh', args: ['-c', script] });
+      // `sh` resolves, so the request is well formed; no program can be keyed on.
       const withSh = { ...h, dispatcher: createDispatcher({ ...h.deps, resolveArgv0: (name) => ({ ...BIN, sh: '/bin/sh' })[name] ?? null }) };
-      await withSh.dispatcher.handle(frame());
-      await withSh.dispatcher.handle(frame());
+      expect(await withSh.dispatcher.handle(frame())).toMatchObject({ kind: 'reply', frame: { type: 'exec_result' } });
+      expect(h.ask.inputs[0]?.subjects).toMatchObject([expect.stringMatching(/^exact:[0-9a-f]{64}$/)]);
+      expect(JSON.parse(h.writes[0]!)).toMatchObject({ approvals: [expect.objectContaining({ op: 'exec', subject: expect.stringMatching(/^exact:/) })] });
+      // The identical command line, from a new chat, with another cwd: no prompt.
+      expect(await withSh.dispatcher.handle(fromSession('s2', { cmd: 'sh', args: ['-c', 'tool $(rm -rf x)'], cwd: `${ROOT}/file` }))).toMatchObject({ kind: 'reply', frame: { type: 'exec_result' } });
+      expect(h.ask.calls).toBe(1);
+      // One byte different: a different command line, a different subject, so it asks again — and this time the answer is no.
+      expect(await withSh.dispatcher.handle(frame('tool $(rm -rf y)'))).toMatchObject({ kind: 'reply', frame: { type: 'grant_denied', reason: 'declined' } });
       expect(h.ask.calls).toBe(2);
-      expect(h.writes).toHaveLength(0);
+      expect(h.ask.inputs[1]?.subjects?.[0]).not.toBe(h.ask.inputs[0]?.subjects?.[0]);
+      expect(JSON.parse(h.writes[0]!)).toMatchObject({ approvals: [expect.objectContaining({ subject: h.ask.inputs[0]?.subjects?.[0] })] });
     });
 
     it('given a durable approval in the FILE from an earlier daemon run, a fresh daemon runs the covered command with no prompt (a new chat does not re-prompt)', async () => {
@@ -638,7 +603,7 @@ describe('dispatcher — every grant: verifyGrant → decideExecution → runner
       const result = await h.dispatcher.handle(frame);
       expect(result).toMatchObject({ kind: 'reply', frame: { type: 'grant_denied', grantId: 'grant_1', reason: 'ask_pending:ch_1' } });
       const denied = (result as { frame: Extract<Frame, { type: 'grant_denied' }> }).frame;
-      expect(denied.pending).toEqual({ challengeId: 'ch_1', expiresAt: NOW + 30_000, request: { op: 'exec', cmd: 'tool', args: ['a'], cwd: ROOT, paths: [], env: { CI: '1' }, timeoutMs: 10_000, maxBytes: 4096, clamped: true } });
+      expect(denied.pending).toEqual({ challengeId: 'ch_1', expiresAt: NOW + 30_000, request: { op: 'exec', cmd: 'tool', args: ['a'], cwd: ROOT, paths: [], env: { CI: '1' }, timeoutMs: 10_000, maxBytes: 4096, clamped: true }, coverage: 'program' });
       expect(verified(denied)).toMatchObject({ ok: true });
       expect(h.audits[0]).toMatchObject({ grantId: 'grant_1', verdict: 'ask:pending:ch_1', argsHash: expect.any(String) });
       expect(h.spawnRun).not.toHaveBeenCalled();
@@ -699,36 +664,21 @@ describe('dispatcher — every grant: verifyGrant → decideExecution → runner
       const fs = { content: null as string | null };
       const writes: string[] = [];
       const approvals = createApprovalsStore({ path: '/p', uid: 501, open: () => (fs.content === null ? null : { uid: 501, mode: 0o100600, content: fs.content }), write: async (_p, c) => { writes.push(c); fs.content = c; }, now: () => NOW });
-      /**
-       * The owner's assertion for a question this machine is actually
-       * holding — bound to the request IT froze, which is what the daemon
-       * re-derives. `undefined` when nothing is pending under that id.
-       */
-      const proof = (challengeId = 'ch_1', over: AssertionOverrides = {}) => {
-        const frozen = challenges.peek(challengeId, NOW);
-        // Defaults to the scope `INTENT` carries, so a click built with the default intent verifies.
-        return frozen === undefined ? undefined : ownerAssertion(ENV_ID, challengeId, pendingRequestForWire(frozen.request), { scope: INTENT.scope, ...over });
-      };
-      return { ...harness({ policy: () => ASK_POLICY, ask: null, challenges, approvals, resolveArgv0: (name) => BIN[name] ?? null, ...overrides }), challenges, writes, proof };
+      return { ...harness({ policy: () => ASK_POLICY, ask: null, challenges, approvals, resolveArgv0: (name) => BIN[name] ?? null, ...overrides }), challenges, writes };
     }
-    /**
-     * The click: the SAME unsigned frame, a fresh grant, the server-signed
-     * intent — and the owner's assertion, without which the daemon runs
-     * nothing (hardening B). Callers pass `h.proof()`.
-     */
+    /** The click (LEN-1): the SAME unsigned frame, a fresh grant, and the server-signed intent — the decision and the scope, nothing else. */
     const click = (
       extra: Partial<Extract<GrantFrame, { type: 'grant_exec' }>> = {},
       intent: Partial<ApprovalIntent> = {},
       principal = PRINCIPAL,
       grantOverrides: Partial<Grant> = {},
-      assertion?: ApprovalIntent['assertion'],
     ) =>
-      signedGrant({ type: 'grant_exec', cmd: 'tool', args: ['a'], cwd: ROOT, env: { CI: '1' }, ...extra }, { approvalIntent: { ...INTENT, ...(assertion !== undefined && { assertion }), ...intent }, principal: { ...principal, sessionId: 'later', conversationId: 'later' }, ...grantOverrides });
+      signedGrant({ type: 'grant_exec', cmd: 'tool', args: ['a'], cwd: ROOT, env: { CI: '1' }, ...extra }, { approvalIntent: { ...INTENT, ...intent }, principal: { ...principal, sessionId: 'later', conversationId: 'later' }, ...grantOverrides });
 
     it('given a click whose re-issued request is BYTE-IDENTICAL to the frozen one, should run it, audit allow:click:<id>:<scope>, remember the approval under the challenge id, and spend the challenge', async () => {
       const h = clickHarness();
       expect(await h.dispatcher.handle(execFrame())).toMatchObject({ kind: 'reply', frame: { reason: 'ask_pending:ch_1' } });
-      const result = await h.dispatcher.handle(click({}, {}, PRINCIPAL, {}, h.proof()));
+      const result = await h.dispatcher.handle(click());
       expect(result).toMatchObject({ kind: 'reply', frame: { type: 'exec_result', exitCode: 0 } });
       expect(h.spawnRun).toHaveBeenCalledTimes(1);
       expect(h.spawnRun.mock.calls[0]![0]).toMatchObject({ cmd: 'tool', args: ['a'], cwd: ROOT, env: { CI: '1' } });
@@ -743,8 +693,7 @@ describe('dispatcher — every grant: verifyGrant → decideExecution → runner
       const h = clickHarness();
       await h.dispatcher.handle(execFrame());
       // Each carries the owner's GENUINE assertion for the pending question — the realistic attack, and the one only the byte-compare catches.
-      const proof = h.proof();
-      for (const different of [click({ cmd: 'rm', args: ['-rf', 'x'] }, {}, PRINCIPAL, {}, proof), click({ args: ['b'] }, {}, PRINCIPAL, {}, proof), click({ env: { CI: '2' } }, {}, PRINCIPAL, {}, proof), click({ cwd: `${ROOT}/file` }, {}, PRINCIPAL, {}, proof)]) {
+      for (const different of [click({ cmd: 'rm', args: ['-rf', 'x'] }), click({ args: ['b'] }), click({ env: { CI: '2' } }), click({ cwd: `${ROOT}/file` })]) {
         expect(await h.dispatcher.handle(different)).toMatchObject({ kind: 'reply', frame: { type: 'grant_denied', reason: 'approval_mismatch' } });
       }
       expect(h.spawnRun).not.toHaveBeenCalled();
@@ -752,7 +701,7 @@ describe('dispatcher — every grant: verifyGrant → decideExecution → runner
       expect(h.audits.slice(1).every((a) => a.verdict.startsWith('deny:approval_mismatch'))).toBe(true);
       // The genuine question is still pending: a matching click can still answer it.
       expect(h.challenges.size()).toBe(1);
-      expect(await h.dispatcher.handle(click({}, {}, PRINCIPAL, {}, h.proof()))).toMatchObject({ kind: 'reply', frame: { type: 'exec_result' } });
+      expect(await h.dispatcher.handle(click())).toMatchObject({ kind: 'reply', frame: { type: 'exec_result' } });
     });
 
     it('COMPROMISED SERVER: a server-signed grant carrying an approvalIntent whose challengeId this daemon has NEVER frozen (the server manufacturing a "covered" request out of thin air) ⇒ approval_mismatch, nothing executes, NOTHING is remembered', async () => {
@@ -792,168 +741,106 @@ describe('dispatcher — every grant: verifyGrant → decideExecution → runner
     it('given scope once, should run and remember nothing; given until_revoked, should remember with no expiry', async () => {
       const once = clickHarness();
       await once.dispatcher.handle(execFrame());
-      expect(await once.dispatcher.handle(click({}, { scope: 'once' }, PRINCIPAL, {}, once.proof('ch_1', { scope: 'once' })))).toMatchObject({ kind: 'reply', frame: { type: 'exec_result' } });
+      expect(await once.dispatcher.handle(click({}, { scope: 'once' }))).toMatchObject({ kind: 'reply', frame: { type: 'exec_result' } });
       expect(once.writes).toHaveLength(0);
       const forever = clickHarness();
       await forever.dispatcher.handle(execFrame());
-      await forever.dispatcher.handle(click({}, { scope: 'until_revoked' }, PRINCIPAL, {}, forever.proof('ch_1', { scope: 'until_revoked' })));
+      await forever.dispatcher.handle(click({}, { scope: 'until_revoked' }));
       expect(JSON.parse(forever.writes[0]!)).toMatchObject({ approvals: [expect.objectContaining({ approvalId: 'ch_1', scope: 'until_revoked', expiresAt: null })] });
     });
 
     /**
-     * HARDENING B, LEAF B4 — the machine verifies the OWNER'S CLICK itself.
-     *
-     * Everything the older rows above check is satisfiable by whoever holds
-     * the signing key AND stands where the server stands: the daemon hands
-     * the challenge id and the frozen request back in its own `ask_pending`
-     * reply, so a second grant carrying `approvalIntent { challengeId }`
-     * byte-matches BY CONSTRUCTION. These rows are what closes that.
+     * LEN-1 (ADR 0010) — the click is trusted on the signed-in owner's session.
+     * The daemon asks for no proof beyond the server's signature on the intent;
+     * what still stops the server's word from being the WHOLE story is
+     * unchanged, and the rows above prove it: the challenge lookup, the
+     * byte-compare, the expiry and the scope.
      */
-    describe('hardening B — the daemon verifies the assertion, not the server\'s word', () => {
+    describe('LEN-1 — the click runs on the server-signed decision alone, with no passkey assertion', () => {
       const pend = async (h: ReturnType<typeof clickHarness>) => {
         expect(await h.dispatcher.handle(execFrame())).toMatchObject({ kind: 'reply', frame: { reason: 'ask_pending:ch_1' } });
       };
-      const refusal = async (h: ReturnType<typeof clickHarness>, assertion: ApprovalIntent['assertion'], reason: string) => {
-        const result = await h.dispatcher.handle(click({}, {}, PRINCIPAL, {}, assertion));
-        expect(result).toMatchObject({ kind: 'reply', frame: { type: 'grant_denied', reason: 'approval_unproven' } });
-        // Audited with the precise cause, and NOTHING ran or was remembered.
-        expect(h.audits.at(-1)?.verdict).toBe(`deny:approval_unproven:${reason}:ch_1`);
-        expect(h.spawnRun).not.toHaveBeenCalled();
-        expect(h.writes).toHaveLength(0);
-        // The genuine question survives unspent: the owner can still answer it properly.
-        expect(h.challenges.peek('ch_1', NOW)).toBeDefined();
-      };
 
-      it('THE FORGERY: a well-formed click with NO assertion at all is approval_unproven — a server holding the signing key can no longer make this machine run anything', async () => {
+      it('THE CLICK: a machine that pinned NO owner credential accepts a chat approval — the decision and the scope are the whole of it, and nothing is asked of the owner but being signed in', async () => {
         const h = clickHarness();
         await pend(h);
-        await refusal(h, undefined, 'malformed');
-      });
-
-      it('EXIT CRITERION: an assertion the owner genuinely made for a DIFFERENT frozen request is refused — the challenge is derived from the request THIS machine froze', async () => {
-        const h = clickHarness();
-        await pend(h);
-        // A second, different question, answered honestly by the owner…
-        expect(await h.dispatcher.handle(execFrame({ cmd: 'rm', args: ['-rf', 'x'] }))).toMatchObject({ kind: 'reply', frame: { reason: 'ask_pending:ch_2' } });
-        const otherProof = h.proof('ch_2');
-        // …replayed onto the FIRST question, whose re-issued bytes match it exactly, so the byte-compare cannot catch this.
-        await refusal(h, otherProof, 'challenge_mismatch');
-      });
-
-      it('THE RELAY ATTACK (Codex P1): a proof the owner made for `once` and the server re-issues as `until_revoked` is refused, so no durable approval is written', async () => {
-        const h = clickHarness();
-        await pend(h);
-        const forOnce = h.proof('ch_1', { scope: 'once' });
-        // Presented as the wider scope the owner never chose.
-        const relayed = await h.dispatcher.handle(click({}, { scope: 'until_revoked' }, PRINCIPAL, {}, forOnce));
-        expect(relayed).toMatchObject({ kind: 'reply', frame: { reason: 'approval_unproven' } });
-        expect(h.audits.at(-1)?.verdict).toBe('deny:approval_unproven:challenge_mismatch:ch_1');
-        expect(h.spawnRun).not.toHaveBeenCalled();
-        expect(h.writes, 'nothing durable may be remembered from a relayed proof').toHaveLength(0);
-        // The owner's actual choice still runs, and `once` remembers nothing.
-        expect(await h.dispatcher.handle(click({}, { scope: 'once' }, PRINCIPAL, {}, forOnce))).toMatchObject({ kind: 'reply', frame: { type: 'exec_result' } });
-        expect(h.writes).toHaveLength(0);
-      });
-
-      it('an assertion bound to another ENVIRONMENT is refused — it never travels between machines', async () => {
-        const h = clickHarness();
-        await pend(h);
-        const frozen = h.challenges.peek('ch_1', NOW)!;
-        await refusal(h, ownerAssertion('env_somewhere_else', 'ch_1', pendingRequestForWire(frozen.request), { scope: INTENT.scope }), 'challenge_mismatch');
-      });
-
-      it.each<[string, AssertionOverrides, string]>([
-        ['a registration ceremony replayed as an approval', { type: 'webauthn.create' }, 'wrong_type'],
-        ['an origin that is not the one pinned at enrolment', { origin: 'https://evil.example' }, 'origin_mismatch'],
-        ['an rpId that is not the one pinned at enrolment', { rpId: 'evil.example' }, 'rp_mismatch'],
-        ['the user-present flag unset (a silent authenticator is not a click)', { flags: 0x04 }, 'user_not_present'],
-        ['a credential outside the pinned set', { credential: IMPOSTOR_CREDENTIAL }, 'unknown_credential'],
-      ])('refuses %s', async (_label, over, reason) => {
-        const h = clickHarness();
-        await pend(h);
-        await refusal(h, h.proof('ch_1', over), reason);
-      });
-
-      it('refuses a signature made by a key that is not the pinned one, even under the pinned credential id', async () => {
-        const h = clickHarness();
-        await pend(h);
-        const frozen = h.challenges.peek('ch_1', NOW)!;
-        const impostor = ownerAssertion(ENV_ID, 'ch_1', pendingRequestForWire(frozen.request), { credential: IMPOSTOR_CREDENTIAL, scope: INTENT.scope });
-        await refusal(h, { ...impostor, credentialId: OWNER_CREDENTIAL.credentialId }, 'bad_signature');
-      });
-
-      it.each<[string, unknown]>([
-        ['truncated authenticator data', { credentialId: OWNER_CREDENTIAL.credentialId, authenticatorData: 'AAAA', clientDataJSON: 'e30', signature: 'AAAA' }],
-        ['client data that is not JSON', { credentialId: OWNER_CREDENTIAL.credentialId, authenticatorData: 'A'.repeat(52), clientDataJSON: 'bm90IGpzb24', signature: 'AAAA' }],
-        ['hostile non-base64url bytes', { credentialId: OWNER_CREDENTIAL.credentialId, authenticatorData: '!!!!', clientDataJSON: '!!!!', signature: '!!!!' }],
-      ])('refuses a MALFORMED assertion (%s) rather than throwing', async (_label, assertion) => {
-        const h = clickHarness();
-        await pend(h);
-        await refusal(h, assertion as ApprovalIntent['assertion'], 'malformed');
-      });
-
-      it('B5: with a pinned set, the machine USES it and never falls back to an unproven intent — a click on a challenge frozen earlier is still refused if the credentials are gone', async () => {
-        // Frozen while the gate was in place…
-        const h = clickHarness();
-        await pend(h);
-        const proof = h.proof();
-        // …and answered by a daemon that can no longer verify anybody: refused, not waved through.
-        const blind = { ...h, dispatcher: createDispatcher({ ...h.deps, ownerApproval: undefined }) };
-        expect(await blind.dispatcher.handle(click({}, {}, PRINCIPAL, {}, proof))).toMatchObject({ kind: 'reply', frame: { reason: 'approval_unproven' } });
-        expect(blind.audits.at(-1)?.verdict).toBe('deny:approval_unproven:no_pinned_credential:ch_1');
-        expect(h.spawnRun).not.toHaveBeenCalled();
-        // An EMPTY pinned set is the same answer: an owner with no passkey has not been vouched for.
-        const empty = { ...h, dispatcher: createDispatcher({ ...h.deps, ownerApproval: { ...OWNER_APPROVAL_GATE, pinned: { ...PINNED_OWNER, credentials: [] } } }) };
-        expect(await empty.dispatcher.handle(click({}, {}, PRINCIPAL, {}, proof, ))).toMatchObject({ kind: 'reply', frame: { reason: 'approval_unproven' } });
-      });
-
-      it('B5: with NO pinned credential and no terminal, the chat path is refused BEFORE anything is frozen — the machine does not even ask a question it could not verify the answer to', async () => {
-        const h = clickHarness({ ownerApproval: undefined });
-        expect(await h.dispatcher.handle(execFrame())).toMatchObject({ kind: 'reply', frame: { type: 'grant_denied', reason: 'ask_unavailable' } });
-        expect(h.audits.at(-1)?.verdict).toBe('deny:ask_unavailable:no_owner_credential');
-        expect(h.challenges.size()).toBe(0);
-        expect(h.spawnRun).not.toHaveBeenCalled();
-        // Same for a pinned-but-empty set.
-        const empty = clickHarness({ ownerApproval: { ...OWNER_APPROVAL_GATE, pinned: { ...PINNED_OWNER, credentials: [] } } });
-        expect(await empty.dispatcher.handle(execFrame())).toMatchObject({ kind: 'reply', frame: { reason: 'ask_unavailable' } });
-        expect(empty.challenges.size()).toBe(0);
-      });
-
-      it('B5: with NO pinned credential but a TERMINAL attached, the ask goes to the TERMINAL even when the chat is preferred — the prompt was never exposed to this forgery', async () => {
-        const asked: AskInput[] = [];
-        const ask: AskPrompter = { ask: async (input) => { asked.push(input); return { approved: true, scope: 'once' as const }; } };
-        const h = clickHarness({ ownerApproval: undefined, ask, preferChat: true });
-        expect(await h.dispatcher.handle(execFrame())).toMatchObject({ kind: 'reply', frame: { type: 'exec_result', exitCode: 0 } });
-        expect(asked).toHaveLength(1);
-        expect(h.challenges.size()).toBe(0);
-        // With credentials pinned, the same daemon prefers the chat again.
-        const proven = clickHarness({ ask, preferChat: true });
-        expect(await proven.dispatcher.handle(execFrame())).toMatchObject({ kind: 'reply', frame: { reason: 'ask_pending:ch_1' } });
-      });
-
-      it('the proof is checked BEFORE the byte-compare, so an unproven click reads as unproven rather than as a mismatch', async () => {
-        const h = clickHarness();
-        await pend(h);
-        // Different bytes AND no assertion: the assertion is what is reported.
-        const result = await h.dispatcher.handle(click({ cmd: 'rm', args: ['-rf', 'x'] }));
-        expect(result).toMatchObject({ kind: 'reply', frame: { reason: 'approval_unproven' } });
-      });
-
-      it('a click carrying a VALID assertion still runs, and remembers, exactly as before — the check adds a condition, it does not change the happy path', async () => {
-        const h = clickHarness();
-        await pend(h);
-        expect(await h.dispatcher.handle(click({}, {}, PRINCIPAL, {}, h.proof()))).toMatchObject({ kind: 'reply', frame: { type: 'exec_result', exitCode: 0 } });
+        // A click is just the intent: { challengeId, scope, expiresAt }, signed with the grant.
+        const result = await h.dispatcher.handle(click());
+        expect(result).toMatchObject({ kind: 'reply', frame: { type: 'exec_result', exitCode: 0 } });
         expect(h.audits.at(-1)).toMatchObject({ verdict: 'allow:click:ch_1:30d' });
+      });
+
+      it('nothing on the wire carries owner approval data any more: a click that still carries a passkey assertion is MALFORMED, not trusted and not quietly ignored', async () => {
+        const h = clickHarness();
+        await pend(h);
+        const tampered = click();
+        const stale = { ...tampered, grant: { ...tampered.grant, approvalIntent: { ...INTENT, assertion: { credentialId: 'a', authenticatorData: 'b', clientDataJSON: 'c', signature: 'd' } } } } as GrantFrame;
+        expect(await h.dispatcher.handle(stale)).toMatchObject({ kind: 'reply', frame: { type: 'grant_denied', reason: 'malformed' } });
+        expect(h.spawnRun).not.toHaveBeenCalled();
+        expect(h.writes).toHaveLength(0);
+        // The genuine question survives: the owner can still answer it with a plain click.
+        expect(await h.dispatcher.handle(click())).toMatchObject({ kind: 'reply', frame: { type: 'exec_result' } });
+      });
+
+      it('the pending question carries the machine\'s own word for what an approval would cover (LEN-3): programs here', async () => {
+        const h = clickHarness();
+        const result = await h.dispatcher.handle(execFrame());
+        const frame = (result as { frame: Frame }).frame as Extract<Frame, { type: 'grant_denied' }>;
+        expect(frame.pending?.coverage).toBe('program');
+      });
+
+      it('a terminal is never remembered, so its question says so (coverage never)', async () => {
+        const EPH = Buffer.alloc(32, 7).toString('base64');
+        const open = vi.fn<PtySessions['open']>();
+        const pty: PtySessions = { open, handle: vi.fn(async () => null), killAll: vi.fn(() => 0), liveCount: () => 0 };
+        const h = harness({ pty, policy: () => ASK_POLICY, challenges: createChallengeStore({ newId: () => 'ch_pty' }) });
+        const result = await h.dispatcher.handle(signedGrant({ type: 'grant_pty_open', cols: 80, rows: 24, ephPub: EPH }));
+        expect(result).toMatchObject({ kind: 'reply', frame: { reason: 'ask_pending:ch_pty', pending: { coverage: 'never' } } });
+        expect(open).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('LEN-3 — the chat scope remembers an answer for ONE conversation', () => {
+      function chatScopeHarness() {
+        let n = 0;
+        const challenges = createChallengeStore({ newId: () => `ch_${++n}` });
+        const writes: string[] = [];
+        const approvals = createApprovalsStore({ path: '/p', uid: 501, open: () => null, write: async (_p, c) => { writes.push(c); }, now: () => NOW });
+        const ask: AskPrompter = { ask: async () => ({ approved: true, scope: 'once' }) };
+        return { ...harness({ policy: () => ASK_POLICY, ask, preferChat: true, challenges, approvals, resolveArgv0: (name) => BIN[name] ?? null }), challenges, writes };
+      }
+      const from = (conversationId: string, session: string) => signedGrant({ type: 'grant_exec', cmd: 'tool', args: ['a'], cwd: ROOT, env: { CI: '1' } }, { principal: { ...PRINCIPAL, sessionId: session, conversationId } });
+
+      it('given scope chat, the approval is held for the conversation that ASKED — the same program from that chat runs with no prompt, from another chat it asks', async () => {
+        const h = chatScopeHarness();
+        expect(await h.dispatcher.handle(from('chat_1', 's1'))).toMatchObject({ kind: 'reply', frame: { reason: 'ask_pending:ch_1' } });
+        expect(await h.dispatcher.handle(signedGrant({ type: 'grant_exec', cmd: 'tool', args: ['a'], cwd: ROOT, env: { CI: '1' } }, { approvalIntent: { challengeId: 'ch_1', scope: 'chat', expiresAt: NOW + 30_000 }, principal: { ...PRINCIPAL, sessionId: 'later', conversationId: 'later' } }))).toMatchObject({ kind: 'reply', frame: { type: 'exec_result' } });
+        expect(h.audits.at(-1)).toMatchObject({ verdict: 'allow:click:ch_1:chat' });
+        // Same conversation, a later session in it: covered.
+        expect(await h.dispatcher.handle(from('chat_1', 's1-again'))).toMatchObject({ kind: 'reply', frame: { type: 'exec_result' } });
+        // Another conversation: a new question.
+        expect(await h.dispatcher.handle(from('chat_2', 's2'))).toMatchObject({ kind: 'reply', frame: { reason: 'ask_pending:ch_2' } });
+      });
+
+      it('a chat-scoped approval lives in the daemon process only — nothing is written, and it is gone when the daemon stops', async () => {
+        const h = chatScopeHarness();
+        await h.dispatcher.handle(from('chat_1', 's1'));
+        await h.dispatcher.handle(signedGrant({ type: 'grant_exec', cmd: 'tool', args: ['a'], cwd: ROOT, env: { CI: '1' } }, { approvalIntent: { challengeId: 'ch_1', scope: 'chat', expiresAt: NOW + 30_000 }, principal: { ...PRINCIPAL, sessionId: 'later', conversationId: 'later' } }));
+        expect(h.writes).toHaveLength(0);
+        expect(h.deps.approvals!.entries().map((a) => [a.scope, a.conversationId])).toEqual([['chat', 'chat_1']]);
+        // A fresh store — a restarted daemon — holds nothing.
+        const fresh = createApprovalsStore({ path: '/p', uid: 501, open: () => null, write: async () => undefined, now: () => NOW });
+        expect(fresh.entries()).toEqual([]);
       });
     });
 
     it('a click is only ever a fresh grant: the intent rides the signature (a forged one is bad_signature) and its nonce is spent like any other', async () => {
       const h = clickHarness();
       await h.dispatcher.handle(execFrame());
-      const forged = click({}, {}, PRINCIPAL, {}, h.proof());
+      const forged = click();
       const tampered = { ...forged, grant: { ...forged.grant, approvalIntent: { ...INTENT, scope: 'until_revoked' } } } as GrantFrame;
       expect(await h.dispatcher.handle(tampered)).toMatchObject({ kind: 'reply', frame: { reason: 'bad_signature' } });
-      const genuine = click({}, {}, PRINCIPAL, {}, h.proof());
+      const genuine = click();
       await h.dispatcher.handle(genuine);
       expect(await h.dispatcher.handle(genuine)).toMatchObject({ kind: 'reply', frame: { reason: 'replayed' } });
       expect(h.spawnRun).toHaveBeenCalledTimes(1);
@@ -1034,10 +921,9 @@ describe('dispatcher — every grant: verifyGrant → decideExecution → runner
         const approvals = createApprovalsStore({ path: '/p', uid: 501, open: () => null, write: () => write.promise, now: () => NOW });
         const h = latchHarness({ approvals, challenges });
         expect(await h.dispatcher.handle(execFrame())).toMatchObject({ kind: 'reply', frame: { reason: 'ask_pending:ch_1' } });
-        const frozen = challenges.peek('ch_1', NOW)!;
         const click = signedGrant(
           { type: 'grant_exec', cmd: 'tool', args: ['a'], cwd: ROOT, env: { CI: '1' } },
-          { approvalIntent: { challengeId: 'ch_1', scope: '30d', expiresAt: NOW + 30_000, assertion: ownerAssertion(ENV_ID, 'ch_1', pendingRequestForWire(frozen.request), { scope: '30d' }) }, principal: { ...PRINCIPAL, sessionId: 'later', conversationId: 'later' } },
+          { approvalIntent: { challengeId: 'ch_1', scope: '30d', expiresAt: NOW + 30_000 }, principal: { ...PRINCIPAL, sessionId: 'later', conversationId: 'later' } },
         );
         const pending = h.dispatcher.handle(click);
         await Promise.resolve();
@@ -1166,7 +1052,8 @@ describe('dispatcher — every grant: verifyGrant → decideExecution → runner
 
   describe('A7: a pending WRITE carries what the card must say', () => {
     const hookProbe = () => fakeProbe({ [ROOT]: ROOT, [`${ROOT}/.git/hooks/pre-commit`]: `${ROOT}/.git/hooks/pre-commit`, [`${ROOT}/file`]: `${ROOT}/file` });
-    const chat = (overrides: Partial<DispatcherDeps> = {}) => harness({ probe: hookProbe(), challenges: createChallengeStore({ newId: () => 'ch_1' }), ask: null, ...overrides });
+    // These rows are about what an ASK carries, so they run at Ask me: a sensitive write asks for its usual reason there (LEN-9 kept only the credential folders asking at Full access).
+    const chat = (overrides: Partial<DispatcherDeps> = {}) => harness({ probe: hookProbe(), challenges: createChallengeStore({ newId: () => 'ch_1' }), ask: null, initialAccessLevel: 'ask_me', ...overrides });
     const HOOK = Buffer.from('#!/bin/sh\nid').toString('base64');
 
     it('given a sensitive write reaching the chat, should carry every path with its mode, its byte count and the machine\'s OWN reason — and never the content', async () => {
@@ -1198,6 +1085,19 @@ describe('dispatcher — every grant: verifyGrant → decideExecution → runner
       expect(frame.pending?.request.writeModes).toBeUndefined();
     });
 
+    it('THE BYTE-COMPARE, COMPLETE: the click must name the digest of the args the machine froze — a re-issue whose normalised paths and modes match but whose BYTES differ is refused', async () => {
+      const challenges = createChallengeStore({ newId: () => 'ch_1' });
+      const h = chat({ challenges });
+      const file = { path: `${ROOT}/.git/hooks/pre-commit`, contentB64: HOOK, mode: 0o755 };
+      await h.dispatcher.handle(signedGrant({ type: 'grant_fs_write', files: [file] }));
+      const frozen = challenges.peek('ch_1', NOW)!;
+      expect(frozen.grant.argsHash).toBe(envBridgeHash(canonicalizeArgs(grantRequestForFrame({ type: 'grant_fs_write', files: [file], grant: {}, sig: '' } as GrantFrame).args)));
+      const tampered = await h.dispatcher.handle(signedGrant({ type: 'grant_fs_write', files: [{ ...file, contentB64: 'aGVsbG8=' }] }, { approvalIntent: { challengeId: 'ch_1', scope: 'once', expiresAt: NOW + 30_000 }, principal: { ...PRINCIPAL, sessionId: 'later' } }));
+      expect(tampered).toMatchObject({ kind: 'reply', frame: { type: 'grant_denied', reason: 'approval_mismatch' } });
+      expect(h.audits.at(-1)?.verdict).toBe('deny:approval_mismatch:args:ch_1');
+      expect(h.fsRunner.write).not.toHaveBeenCalled();
+    });
+
     it('Codex P1: given a mode-less overwrite of an ALREADY executable file, should freeze it for the click and write NOTHING — the runner would not have chmodded, so the file stays a command', async () => {
       const h = chat({ statMode: (path: string) => (path === `${ROOT}/file` ? 0o755 : null) });
       const result = await h.dispatcher.handle(signedGrant({ type: 'grant_fs_write', files: [{ path: `${ROOT}/file`, contentB64: HOOK }] }));
@@ -1214,38 +1114,262 @@ describe('dispatcher — every grant: verifyGrant → decideExecution → runner
       expect(h.fsRunner.write).toHaveBeenCalledTimes(1);
     });
 
-    it('given the owner CLICKS the sensitive write, should run it — escalation is a question, and the answer is honoured', async () => {
+    it('given the owner CLICKS the sensitive write, should run it — escalation is a question, and the answer is honoured with one click and no passkey', async () => {
       const approvals = createApprovalsStore({ path: '/p', uid: 501, open: () => null, write: async () => undefined, now: () => NOW });
       const challenges = createChallengeStore({ newId: () => 'ch_1' });
       const h = chat({ approvals, challenges });
       const file = { path: `${ROOT}/.git/hooks/pre-commit`, contentB64: 'aGk=', mode: 0o755 };
       await h.dispatcher.handle(signedGrant({ type: 'grant_fs_write', files: [file] }));
       expect(h.fsRunner.write).not.toHaveBeenCalled();
-      // The click must now be PROVEN (hardening B): an assertion over the
-      // request THIS machine froze — `writeModes` included — at THIS scope.
+      // The pending question names the write exactly as it was frozen — `writeModes` included — and what an approval covers: this FILE.
       const frozen = challenges.peek('ch_1', NOW)!;
       expect(pendingRequestForWire(frozen.request).writeModes).toEqual([0o755]);
-      const assertion = ownerAssertion(ENV_ID, 'ch_1', pendingRequestForWire(frozen.request), { scope: 'once' });
       const clicked = await h.dispatcher.handle(
-        signedGrant({ type: 'grant_fs_write', files: [file] }, { approvalIntent: { challengeId: 'ch_1', scope: 'once', expiresAt: NOW + 30_000, assertion }, principal: { ...PRINCIPAL, sessionId: 'later' } }),
+        signedGrant({ type: 'grant_fs_write', files: [file] }, { approvalIntent: { challengeId: 'ch_1', scope: 'once', expiresAt: NOW + 30_000 }, principal: { ...PRINCIPAL, sessionId: 'later' } }),
       );
       expect(clicked).toMatchObject({ kind: 'reply', frame: { type: 'fs_write_result', ok: true } });
       expect(h.fsRunner.write).toHaveBeenCalledTimes(1);
     });
 
-    it('and an UNPROVEN click on the same sensitive write writes nothing (hardening A escalates, hardening B proves)', async () => {
+    it('NEGATIVE CONTROL: a click over DIFFERENT bytes than the frozen write writes nothing — the byte-compare is what the trust model rests on', async () => {
       const challenges = createChallengeStore({ newId: () => 'ch_1' });
       const h = chat({ challenges });
       const file = { path: `${ROOT}/.git/hooks/pre-commit`, contentB64: 'aGk=', mode: 0o755 };
       await h.dispatcher.handle(signedGrant({ type: 'grant_fs_write', files: [file] }));
+      const tampered = await h.dispatcher.handle(
+        signedGrant({ type: 'grant_fs_write', files: [{ ...file, contentB64: 'aGVsbG8=' }] }, { approvalIntent: { challengeId: 'ch_1', scope: 'once', expiresAt: NOW + 30_000 }, principal: { ...PRINCIPAL, sessionId: 'later' } }),
+      );
+      expect(tampered).toMatchObject({ kind: 'reply', frame: { type: 'grant_denied', reason: 'approval_mismatch' } });
+      expect(h.fsRunner.write).not.toHaveBeenCalled();
+      // The genuine question still stands.
       const clicked = await h.dispatcher.handle(
         signedGrant({ type: 'grant_fs_write', files: [file] }, { approvalIntent: { challengeId: 'ch_1', scope: 'once', expiresAt: NOW + 30_000 }, principal: { ...PRINCIPAL, sessionId: 'later' } }),
       );
-      expect(clicked).toMatchObject({ kind: 'reply', frame: { type: 'grant_denied', reason: 'approval_unproven' } });
-      expect(h.fsRunner.write).not.toHaveBeenCalled();
+      expect(clicked).toMatchObject({ kind: 'reply', frame: { type: 'fs_write_result', ok: true } });
     });
   });
 
+});
+
+describe('LEN-8 — the access level arrives as a server-signed update, is applied before the next request, and is reported back signed', () => {
+  /** A CLI daemon whose policy pre-approves everything: the level alone then decides. */
+  const FULL_POLICY: MachinePolicy = { ...ASK_POLICY, ops: ['fs_read', 'fs_write', 'exec', 'pty_open'] };
+  /** Starts at the default like a real daemon: no level until a signed update says otherwise. */
+  const atDefault = (overrides: Partial<DispatcherDeps> = {}) => harness({ initialAccessLevel: undefined, policy: () => FULL_POLICY, ...overrides });
+
+  it('starts at Ask me: a command asks even when the policy lists it — never wider than before levels existed', async () => {
+    const h = atDefault({ challenges: createChallengeStore({ newId: () => 'ch_1' }) });
+    expect(await h.dispatcher.handle(execFrame())).toMatchObject({ kind: 'reply', frame: { type: 'grant_denied', reason: 'ask_pending:ch_1' } });
+    expect(h.spawnRun).not.toHaveBeenCalled();
+  });
+
+  it('a signed Full access update is applied at once — the next command runs with no card — and answered with a SIGNED ack naming the level this machine applies', async () => {
+    const h = atDefault();
+    const result = await h.dispatcher.handle(levelFrame('full_access'));
+    expect(result).toMatchObject({ kind: 'access_level', level: 'full_access', effective: 'full_access', applied: true, frame: { type: 'access_level_result', level: 'full_access', effectiveLevel: 'full_access', applied: true } });
+    const ack = (result as { frame: Frame }).frame;
+    expect(verified(ack)).toMatchObject({ ok: true });
+    expect(verified({ ...ack, effectiveLevel: 'ask_me' } as Frame)).toEqual({ ok: false, reason: 'bad_signature' });
+    expect(h.audits.at(-1)).toMatchObject({ op: 'access_level', verdict: 'access_level:full_access:effective:full_access' });
+    expect(await h.dispatcher.handle(execFrame())).toMatchObject({ kind: 'reply', frame: { type: 'exec_result' } });
+    expect(h.spawnRun).toHaveBeenCalledTimes(1);
+  });
+
+  it('LEN-8: a policy file WITHOUT commands in its pre-approved operations keeps commands asking even at Full access — and the ack tells PageSpace so (effective Ask me)', async () => {
+    const h = atDefault({ policy: () => ASK_POLICY, challenges: createChallengeStore({ newId: () => 'ch_1' }) });
+    expect(await h.dispatcher.handle(levelFrame('full_access'))).toMatchObject({ kind: 'access_level', level: 'full_access', applied: true, effective: 'ask_me', frame: { effectiveLevel: 'ask_me' } });
+    expect(await h.dispatcher.handle(execFrame())).toMatchObject({ kind: 'reply', frame: { reason: 'ask_pending:ch_1' } });
+  });
+
+  it('a signed Files only update refuses commands and terminals (level_denied) while file work still runs', async () => {
+    const h = atDefault();
+    await h.dispatcher.handle(levelFrame('files_only'));
+    expect(await h.dispatcher.handle(execFrame())).toMatchObject({ kind: 'reply', frame: { type: 'grant_denied', reason: 'level_denied' } });
+    expect(await h.dispatcher.handle(signedGrant({ type: 'grant_fs_read', paths: [`${ROOT}/file`] }))).toMatchObject({ kind: 'reply', frame: { type: 'fs_read_result', found: true } });
+    expect(h.spawnRun).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['unsigned', levelFrame('full_access', { sig: 'AAAA' })],
+    ['signed by another key', levelFrame('full_access', { keyId: 'other-key' })],
+    ['with the level edited after signing (Files only widened to Full access)', { ...levelFrame('files_only'), level: 'full_access' as const }],
+  ])('NEGATIVE CONTROL: an update that is %s is DROPPED and audited, changes nothing, and nothing is sent back', async (_label, frame) => {
+    const h = atDefault({ challenges: createChallengeStore({ newId: () => 'ch_1' }) });
+    expect(await h.dispatcher.handle(frame as AccessLevelFrame)).toEqual({ kind: 'dropped', reason: 'access_level_bad_signature' });
+    expect(h.audits.at(-1)?.verdict).toBe('dropped:access_level_bad_signature');
+    expect(await h.dispatcher.handle(execFrame())).toMatchObject({ kind: 'reply', frame: { reason: 'ask_pending:ch_1' } });
+  });
+
+  it('a STALE update is refused and audited and answered applied: false — the level in force never moves back', async () => {
+    const h = atDefault();
+    await h.dispatcher.handle(levelFrame('full_access', { issuedAt: NOW + 10 }));
+    const stale = levelFrame('files_only', { issuedAt: NOW + 5 });
+    expect(await h.dispatcher.handle(stale)).toMatchObject({ kind: 'access_level', level: 'full_access', effective: 'full_access', applied: false, frame: { level: 'files_only', effectiveLevel: 'full_access', applied: false } });
+    expect(h.audits.at(-1)?.verdict).toMatch('dropped:access_level_stale:files_only:');
+    expect(await h.dispatcher.handle(execFrame())).toMatchObject({ kind: 'reply', frame: { type: 'exec_result' } });
+  });
+
+  it('the level is in force before the first request: a grant that arrives right behind the update is decided under it, before the update is even awaited', async () => {
+    const h = atDefault();
+    const update = h.dispatcher.handle(levelFrame('full_access'));
+    const grant = h.dispatcher.handle(execFrame());
+    expect(await update).toMatchObject({ kind: 'access_level', applied: true });
+    expect(await grant).toMatchObject({ kind: 'reply', frame: { type: 'exec_result' } });
+  });
+
+  it('the level is the daemon\'s own state and outlives any number of requests — a connection keeps ONE dispatcher, so after a reconnect the level is what it was before', async () => {
+    const h = atDefault();
+    await h.dispatcher.handle(levelFrame('full_access'));
+    for (let i = 0; i < 5; i += 1) await h.dispatcher.handle(signedGrant({ type: 'grant_exec', cmd: 'tool', args: ['a'] }));
+    // A restart of the PROCESS is the one thing that starts at the default again — and the server sends the level on every connect.
+    const restarted = atDefault();
+    expect(await restarted.dispatcher.handle(execFrame())).toMatchObject({ kind: 'reply', frame: { reason: 'ask_unavailable' } });
+    await restarted.dispatcher.handle(levelFrame('full_access'));
+    expect(await restarted.dispatcher.handle(execFrame())).toMatchObject({ kind: 'reply', frame: { type: 'exec_result' } });
+  });
+
+  it('a LEGACY Desktop pairing keeps the limit its owner chose in the old three switches until the first level update retires it — nothing is widened silently', async () => {
+    const h = atDefault({ policy: () => FULL_POLICY, localOperationLimit: ['fs_read'], challenges: createChallengeStore({ newId: () => 'ch_1' }) });
+    expect(await h.dispatcher.handle(execFrame())).toMatchObject({ kind: 'reply', frame: { type: 'grant_denied', reason: 'desktop_permission_denied' } });
+    expect(await h.dispatcher.handle(signedGrant({ type: 'grant_fs_read', paths: [`${ROOT}/file`] }))).toMatchObject({ kind: 'reply', frame: { type: 'fs_read_result' } });
+    // The owner chose Ask me in Desktop's one dialog: the limit is gone and the level decides — commands ask.
+    await h.dispatcher.handle(levelFrame('ask_me'));
+    expect(await h.dispatcher.handle(execFrame())).toMatchObject({ kind: 'reply', frame: { reason: 'ask_pending:ch_1' } });
+    expect(h.spawnRun).not.toHaveBeenCalled();
+  });
+
+  it('a machine with no usable policy reports that it applies NOTHING, rather than a level it does not run at', async () => {
+    const h = atDefault({ policy: () => null });
+    expect(await h.dispatcher.handle(levelFrame('full_access'))).toMatchObject({ kind: 'access_level', effective: 'none', frame: { effectiveLevel: null, applied: true } });
+  });
+});
+
+describe('LEN-9 — the always-ask seatbelt at Full access, on the daemon', () => {
+  const FULL_POLICY: MachinePolicy = { ...ASK_POLICY, ops: ['fs_read', 'fs_write', 'exec', 'pty_open'] };
+  const HOME_ROOTS = [ROOT, HOME];
+  const homeProbe = () => fakeProbe({ [ROOT]: ROOT, [HOME]: HOME, [`${HOME}/.ssh`]: `${HOME}/.ssh`, [`${HOME}/.ssh/authorized_keys`]: `${HOME}/.ssh/authorized_keys`, [`${ROOT}/build`]: `${ROOT}/build`, [`${ROOT}/.git`]: `${ROOT}/.git`, [`${ROOT}/.git/hooks`]: `${ROOT}/.git/hooks`, [`${ROOT}/.git/hooks/pre-commit`]: `${ROOT}/.git/hooks/pre-commit` });
+  const seatbelt = (overrides: Partial<DispatcherDeps> = {}) => harness({ policy: () => ({ ...FULL_POLICY, roots: HOME_ROOTS }), probe: homeProbe(), challenges: createChallengeStore({ newId: () => 'ch_1' }), ...overrides });
+  const pendingOf = (result: unknown) => ((result as { frame: Extract<Frame, { type: 'grant_denied' }> }).frame).pending;
+
+  it('at Full access a command the daemon recognizes as deleting the home folder ASKS instead of running — and the question says why, and that it can never be remembered', async () => {
+    const h = seatbelt();
+    const result = await h.dispatcher.handle(execFrame({ cmd: 'rm', args: ['-rf', '~'] }));
+    expect(result).toMatchObject({ kind: 'reply', frame: { type: 'grant_denied', reason: 'ask_pending:ch_1' } });
+    expect(pendingOf(result)).toMatchObject({ alwaysAsk: 'delete_home', coverage: 'never' });
+    expect(h.spawnRun).not.toHaveBeenCalled();
+    expect(h.audits.at(-1)?.verdict).toBe('ask:pending:ch_1');
+  });
+
+  it('and the top of the disk, inside the shell script agents actually send, with a wrapper in front', async () => {
+    const h = seatbelt();
+    expect(pendingOf(await h.dispatcher.handle(execFrame({ cmd: 'sh', args: ['-c', 'cd /tmp && sudo rm -rf /'] })))).toMatchObject({ alwaysAsk: 'delete_root', coverage: 'never' });
+    expect(h.spawnRun).not.toHaveBeenCalled();
+  });
+
+  it('a CONTROL such as deleting a build folder inside the project does not trigger it: at Full access it runs with no card', async () => {
+    const h = seatbelt();
+    expect(await h.dispatcher.handle(execFrame({ cmd: 'rm', args: ['-rf', 'build'] }))).toMatchObject({ kind: 'reply', frame: { type: 'exec_result' } });
+    expect(h.deps.challenges?.size()).toBe(0);
+  });
+
+  it('the owner\'s click on a seatbelt question runs it ONCE and remembers nothing — whatever scope the click names — so the next such command asks again', async () => {
+    const approvals = createApprovalsStore({ path: '/p', uid: 501, open: () => null, write: async () => undefined, now: () => NOW });
+    let n = 0;
+    const challenges = createChallengeStore({ newId: () => `ch_${++n}` });
+    const h = seatbelt({ approvals, challenges });
+    const rmHome = () => execFrame({ cmd: 'rm', args: ['-rf', '~'] });
+    await h.dispatcher.handle(rmHome());
+    const clicked = await h.dispatcher.handle(signedGrant({ type: 'grant_exec', cmd: 'rm', args: ['-rf', '~'], cwd: ROOT, env: { CI: '1' } }, { approvalIntent: { challengeId: 'ch_1', scope: 'until_revoked', expiresAt: NOW + 30_000 }, principal: { ...PRINCIPAL, sessionId: 'later' } }));
+    expect(clicked).toMatchObject({ kind: 'reply', frame: { type: 'exec_result' } });
+    expect(approvals.entries()).toEqual([]);
+    expect(await h.dispatcher.handle(rmHome())).toMatchObject({ kind: 'reply', frame: { reason: 'ask_pending:ch_2' } });
+    expect(h.spawnRun).toHaveBeenCalledTimes(1);
+  });
+
+  it('in every level a write into a credential folder such as ~/.ssh asks — Full access included — and the question names the file and the machine\'s reason', async () => {
+    const h = seatbelt();
+    const result = await h.dispatcher.handle(signedGrant({ type: 'grant_fs_write', files: [{ path: '.ssh/authorized_keys', contentB64: 'aGk=' }] }, { principal: { ...PRINCIPAL, userId: 'u1' } }));
+    // A relative path resolves against the FIRST root; give the request the home folder as its cwd instead.
+    const home = await h.dispatcher.handle(signedGrant({ type: 'grant_fs_write', files: [{ path: `${HOME}/.ssh/authorized_keys`, contentB64: 'aGk=' }] }));
+    expect(result).toMatchObject({ kind: 'reply', frame: { type: 'fs_write_result', ok: true } });
+    expect(home).toMatchObject({ kind: 'reply', frame: { type: 'grant_denied', reason: 'ask_pending:ch_1' } });
+    expect(pendingOf(home)).toMatchObject({ coverage: 'file', files: [{ path: `${HOME}/.ssh/authorized_keys`, reason: 'credential_folder' }] });
+    expect(h.fsRunner.write).toHaveBeenCalledTimes(1);
+  });
+
+  it('at Full access no OTHER write asks: a git hook, a shell startup file and an executable all run headless', async () => {
+    const h = seatbelt();
+    for (const file of [`${ROOT}/.git/hooks/pre-commit`, `${HOME}/.zshrc`, `${ROOT}/build/tool`]) {
+      expect(await h.dispatcher.handle(signedGrant({ type: 'grant_fs_write', files: [{ path: file, contentB64: 'aGk=', mode: 0o755 }] })), file).toMatchObject({ kind: 'reply', frame: { type: 'fs_write_result', ok: true } });
+    }
+    expect(h.deps.challenges?.size()).toBe(0);
+  });
+
+  it('at Ask me the sensitive-write escalation is unchanged: a git hook asks for its usual reason', async () => {
+    const h = seatbelt({ initialAccessLevel: 'ask_me' });
+    const result = await h.dispatcher.handle(signedGrant({ type: 'grant_fs_write', files: [{ path: `${ROOT}/.git/hooks/pre-commit`, contentB64: 'aGk=', mode: 0o755 }] }));
+    expect(pendingOf(result)).toMatchObject({ coverage: 'file', files: [{ reason: 'vcs_metadata' }] });
+  });
+
+  it('is not decided without a home directory: nothing is guessed, and only the top of the disk is still recognized', async () => {
+    const h = seatbelt({ homedir: undefined });
+    expect(await h.dispatcher.handle(execFrame({ cmd: 'rm', args: ['-rf', '~'] }))).toMatchObject({ kind: 'reply', frame: { type: 'exec_result' } });
+    expect(pendingOf(await h.dispatcher.handle(execFrame({ cmd: 'rm', args: ['-rf', '/'] })))).toMatchObject({ alwaysAsk: 'delete_root' });
+  });
+
+  it('the TERMINAL prompt says why a seatbelt command was escalated, in the machine\'s own words (LEN-1: the prompt itself is otherwise unchanged)', async () => {
+    const asked: AskInput[] = [];
+    const ask: AskPrompter = { ask: async (input) => { asked.push(input); return { approved: false }; } };
+    const h = seatbelt({ ask });
+    await h.dispatcher.handle(execFrame({ cmd: 'rm', args: ['-rf', '~'] }));
+    expect(asked[0]?.alwaysAsk).toBe('delete_home');
+    expect(asked[0]?.subjects).toBeNull();
+    expect(renderAskPrompt(asked[0]!)).toContain('this command looks like it deletes your home folder');
+  });
+});
+
+describe('LEN-14 — the server-signed approvalRequired mark holds one agent\'s request for a click on a Full access computer', () => {
+  const FULL_POLICY: MachinePolicy = { ...ASK_POLICY, ops: ['fs_read', 'fs_write', 'exec', 'pty_open'] };
+  const marked = () => harness({ policy: () => FULL_POLICY, challenges: createChallengeStore({ newId: () => 'ch_1' }), approvals: createApprovalsStore({ path: '/p', uid: 501, open: () => null, write: async () => undefined, now: () => NOW }) });
+  const EPH = Buffer.alloc(32, 7).toString('base64');
+
+  it('a marked command asks at Full access although the policy pre-approves it — the machine skips its pre-approved shortcut', async () => {
+    const h = marked();
+    expect(await h.dispatcher.handle(signedGrant({ type: 'grant_exec', cmd: 'tool', args: ['a'], cwd: ROOT, env: { CI: '1' } }, { approvalRequired: true }))).toMatchObject({ kind: 'reply', frame: { type: 'grant_denied', reason: 'ask_pending:ch_1' } });
+    expect(h.spawnRun).not.toHaveBeenCalled();
+  });
+
+  it('a marked terminal is held for a click at Full access too', async () => {
+    const open = vi.fn<PtySessions['open']>();
+    const h = marked();
+    (h.deps as { pty?: PtySessions }).pty = { open, handle: vi.fn(async () => null), killAll: vi.fn(() => 0), liveCount: () => 0 };
+    h.dispatcher = createDispatcher({ ...h.deps, pty: (h.deps as { pty?: PtySessions }).pty });
+    expect(await h.dispatcher.handle(signedGrant({ type: 'grant_pty_open', cols: 80, rows: 24, ephPub: EPH }, { op: 'pty_open', approvalRequired: true }))).toMatchObject({ kind: 'reply', frame: { reason: 'ask_pending:ch_1' } });
+  });
+
+  it('NEGATIVE CONTROL: an UNSIGNED or ALTERED mark is refused by the machine — added after signing it is bad_signature, and anything but `true` is malformed', async () => {
+    const h = marked();
+    const signed = signedGrant({ type: 'grant_exec', cmd: 'tool', args: ['a'], cwd: ROOT, env: { CI: '1' } });
+    expect(await h.dispatcher.handle({ ...signed, grant: { ...signed.grant, approvalRequired: true } } as GrantFrame)).toMatchObject({ kind: 'reply', frame: { reason: 'bad_signature' } });
+    expect(await h.dispatcher.handle(signedGrant({ type: 'grant_exec', cmd: 'tool', args: ['a'], cwd: ROOT, env: { CI: '1' } }, { approvalRequired: false as never }))).toMatchObject({ kind: 'reply', frame: { reason: 'malformed' } });
+    expect(h.deps.challenges?.size()).toBe(0);
+  });
+
+  it('another agent\'s UNMARKED request on the same computer runs without asking at Full access', async () => {
+    const h = marked();
+    expect(await h.dispatcher.handle(signedGrant({ type: 'grant_exec', cmd: 'tool', args: ['a'], cwd: ROOT, env: { CI: '1' } }))).toMatchObject({ kind: 'reply', frame: { type: 'exec_result' } });
+  });
+
+  it('the mark is read on EVERY call: a remembered answer covers a later marked request, and the server not marking the next one is all it takes to stop asking', async () => {
+    const h = marked();
+    await h.dispatcher.handle(signedGrant({ type: 'grant_exec', cmd: 'tool', args: ['a'], cwd: ROOT, env: { CI: '1' } }, { approvalRequired: true }));
+    // The re-issue is the same agent's request, so the server marks it too: it goes through the click branch, and is remembered for this chat.
+    const clicked = await h.dispatcher.handle(signedGrant({ type: 'grant_exec', cmd: 'tool', args: ['a'], cwd: ROOT, env: { CI: '1' } }, { approvalRequired: true, approvalIntent: { challengeId: 'ch_1', scope: 'chat', expiresAt: NOW + 30_000 }, principal: { ...PRINCIPAL, sessionId: 'later' } }));
+    expect(clicked).toMatchObject({ kind: 'reply', frame: { type: 'exec_result' } });
+    expect(h.audits.at(-1)).toMatchObject({ verdict: 'allow:click:ch_1:chat' });
+    expect(await h.dispatcher.handle(signedGrant({ type: 'grant_exec', cmd: 'tool', args: ['a'], cwd: ROOT, env: { CI: '1' } }, { approvalRequired: true }))).toMatchObject({ kind: 'reply', frame: { type: 'exec_result' } });
+    expect(h.spawnRun).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe('dispatcher on Windows (F): wire paths into bridge form BEFORE the core, after the signature', () => {

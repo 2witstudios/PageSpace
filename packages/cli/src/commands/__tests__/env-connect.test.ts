@@ -2,7 +2,7 @@ import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { EventEmitter } from 'node:events';
 import { createHash, generateKeyPairSync, sign as nodeSign } from 'node:crypto';
 import { encodeFrame, decodeFrame, type Frame } from '@pagespace/lib/env-bridge/frame-codec';
-import { encodeRevokeForSigning, verifyHello } from '@pagespace/lib/env-bridge/machine-signatures';
+import { encodeAccessLevelForSigning, encodeRevokeForSigning, verifyHello, verifyMachineResult } from '@pagespace/lib/env-bridge/machine-signatures';
 import { canonicalizeArgs, decodeBase64, encodeGrant, type Grant } from '@pagespace/lib/env-bridge/grant';
 import { grantRequestForFrame, type GrantFrame } from '@pagespace/lib/env-bridge/grant-args';
 import { createEnvConnectHandler, PID_HEARTBEAT_MS, pidFilePath, STOP_POLL_MS, stopFilePath, type EnvConnectHandlerDeps, type PidRecord } from '../env/connect.js';
@@ -68,9 +68,8 @@ const serverPublicKeyB64 = serverPair.publicKey.export({ type: 'spki', format: '
 const serverKeyId = createHash('sha256').update(decodeBase64(serverPublicKeyB64)!).digest('hex').slice(0, 16);
 const machine = generateMachineKeypair();
 
-/** The owner's passkeys as pinned at enrolment (hardening B) — without these the daemon refuses every chat approval. */
-const OWNER_APPROVAL = { rpId: 'pagespace.test', origin: 'https://pagespace.test', credentials: [{ credentialId: 'cred-a', publicKeyCose: 'cose-a' }] };
-const CREDENTIAL: MachineHostCredential = { kind: 'machine', privateKey: machine.privateKey, enrollmentId: 'enr_1', envId: 'env_1', serverPublicKey: serverPublicKeyB64, serverKeyId, ownerApproval: OWNER_APPROVAL, scopes: [], createdAt: '2026-09-05T09:00:00.000Z' };
+/** The machine credential: the machine key and the pinned server key, and nothing about the owner (LEN-2). */
+const CREDENTIAL: MachineHostCredential = { kind: 'machine', privateKey: machine.privateKey, enrollmentId: 'enr_1', envId: 'env_1', serverPublicKey: serverPublicKeyB64, serverKeyId, scopes: [], createdAt: '2026-09-05T09:00:00.000Z' };
 const POLICY = JSON.stringify({ mode: 'allowlist', principals: ['u1'], ops: ['exec'], roots: ['/home/me/proj'], envAllowlist: [] });
 
 class FakeSocket extends EventEmitter implements BridgeSocket {
@@ -267,7 +266,7 @@ describe('pagespace env connect <enrollmentId>', () => {
         openPolicy,
         desktop: {
           policyContent,
-          operationLimit: { ops: ['fs_read'], checkpoint: false },
+          legacyOperationLimit: ['fs_read'],
           isApprovedRootAvailable: () => true,
           onStatus: () => undefined,
         },
@@ -411,64 +410,225 @@ describe('pagespace env connect <enrollmentId>', () => {
   });
 
   /**
-   * HARDENING B, LEAF B5 — end to end on the daemon: with nothing pinned the
-   * machine says so at start and refuses the chat path entirely, rather than
-   * accepting the server's word that a human clicked.
+   * LEN-1 / LEN-2 (ADR 0010) — end to end on the real daemon handler. No
+   * passkey is involved in a chat approval: the machine credential carries no
+   * owner approval data at all, and a click is the server-signed intent over
+   * the request the machine froze. What still protects the owner is the
+   * challenge lookup, the byte-compare, the expiry and the scope.
    */
-  describe('hardening B — what this machine will accept as proof of your click', () => {
+  describe('LEN-1 / LEN-2 — chat approvals need no passkey, end to end on the daemon', () => {
     const ASK = JSON.stringify({ mode: 'ask', principals: ['u1'], ops: [], roots: ['/home/me/proj'], envAllowlist: [] });
-    const chatGrant = (socket: ReturnType<ReturnType<typeof harness>['socket']>) => {
-      const unsigned = { type: 'grant_exec' as const, cmd: '/usr/bin/true', args: [], cwd: '/home/me/proj', env: {} };
-      const request = grantRequestForFrame({ ...unsigned, grant: {}, sig: '' } as GrantFrame);
-      const grant: Grant = { grantId: 'g_b5', envId: 'env_1', principal: { userId: 'u1', sessionId: 's', conversationId: 'c' }, op: 'exec', argsHash: envBridgeHash(canonicalizeArgs(request.args)), iat: NOW - 1000, exp: NOW + 30_000, nonce: 'n_b5' };
-      socket.receive({ ...unsigned, grant: { ...grant, principal: { ...grant.principal } }, sig: Buffer.from(nodeSign(null, encodeGrant(grant), serverPair.privateKey)).toString('base64') } as unknown as Frame);
+    /** A harness whose command runner counts its calls. */
+    const chatHarness = (overrides: Partial<EnvConnectHandlerDeps> & { policy?: string | null } = {}) => {
+      const run = vi.fn<ExecRunner['run']>(async () => ({ exitCode: 0, stdout: Buffer.alloc(0), stderr: Buffer.alloc(0), truncated: false, timedOut: false }));
+      return { run, ...harness({ createExecRunner: () => ({ run, killAll: () => 0, liveCount: () => 0 }), ...overrides }) };
     };
-    const denials = (h: ReturnType<typeof harness>) =>
-      h.socket().sent.map((raw) => decodeFrame(raw, { maxFrameBytes: 1 << 20 })).flatMap((d) => (d.ok && d.frame.type === 'grant_denied' ? [d.frame] : []));
-
-    it('with passkeys pinned, names how many and says PageSpace cannot produce or add one', async () => {
-      const h = harness({ policy: ASK });
-      const c = ctx(false);
-      await h.handler(c.ctx, intent(['env', 'connect', 'enr_1']));
-      expect(c.err.text()).toMatch(/Owner credentials: 1 passkey pinned \(https:\/\/pagespace\.test\)/);
-      expect(c.err.text()).toMatch(/PageSpace cannot produce one, and cannot add a key to this list/);
-    });
-
-    it('with NOTHING pinned and no terminal, says so in one line at start and REFUSES the chat path — nothing is even frozen', async () => {
-      const { ownerApproval: _dropped, ...withoutPasskeys } = CREDENTIAL;
-      const h = harness({ policy: ASK, createCredentialStore: () => fakeStore(withoutPasskeys) });
-      const c = ctx(false);
+    const unsigned = () => ({ type: 'grant_exec' as const, cmd: '/usr/bin/true', args: [], cwd: '/home/me/proj', env: {} });
+    type UnsignedExec = ReturnType<typeof unsigned>;
+    const signed = (frame: UnsignedExec, grant: Grant) => ({ ...frame, grant: { ...grant, principal: { ...grant.principal } }, sig: Buffer.from(nodeSign(null, encodeGrant(grant), serverPair.privateKey)).toString('base64') } as unknown as Frame);
+    const grantFor = (frame: UnsignedExec, over: Partial<Grant> = {}): Grant => {
+      const request = grantRequestForFrame({ ...frame, grant: {}, sig: '' } as GrantFrame);
+      return { grantId: 'g_1', envId: 'env_1', principal: { userId: 'u1', sessionId: 's', conversationId: 'c' }, op: 'exec', argsHash: envBridgeHash(canonicalizeArgs(request.args)), iat: NOW - 1000, exp: NOW + 30_000, nonce: 'n_1', ...over };
+    };
+    const connect = async (h: ReturnType<typeof harness>, isTTY = false) => {
+      const c = ctx(isTTY);
       expect(await h.handler(c.ctx, intent(['env', 'connect', 'enr_1']))).toBe(EXIT_SUCCESS);
-      expect(c.err.text()).toMatch(/Owner credentials: NONE pinned/);
-      expect(c.err.text()).toMatch(/approvals in the PageSpace chat will be REFUSED/i);
-      expect(c.err.text()).toMatch(/RE-ENROL this machine/);
       await flush();
       h.socket().open();
       await flush();
       h.socket().receive({ type: 'ping', ts: 1 });
       await flush();
-      chatGrant(h.socket());
+      return c;
+    };
+    const replies = (h: ReturnType<typeof harness>, type: Frame['type']) =>
+      h.socket().sent.map((raw) => decodeFrame(raw, { maxFrameBytes: 1 << 20 })).flatMap((d) => (d.ok && d.frame.type === type ? [d.frame] : []));
+
+    it('a machine credential with NO owner approval data uses the chat path: an ask is frozen and answered ask_pending, nothing runs, and nothing about passkeys is printed', async () => {
+      const h = chatHarness({ policy: ASK });
+      const c = await connect(h);
+      const text = c.err.text();
+      expect(text).not.toMatch(/passkey|owner credential|re-enrol/i);
+      expect(text).toMatch(/Access level: Ask me until PageSpace sends this computer's level/);
+      h.socket().receive(signed(unsigned(), grantFor(unsigned())));
       await flush();
-      // Refused outright — never `ask_pending`, so no question the server could answer for the owner.
-      expect(denials(h).map((frame) => frame.reason)).toEqual(['ask_unavailable']);
+      expect(replies(h, 'grant_denied').map((frame) => (frame as Extract<Frame, { type: 'grant_denied' }>).reason)).toEqual(['ask_pending:ch_test']);
+      expect(h.run).not.toHaveBeenCalled();
     });
 
-    it('with nothing pinned but a TERMINAL attached, the ask goes to the terminal instead — the prompt was never exposed to this forgery', async () => {
-      const { ownerApproval: _dropped, ...withoutPasskeys } = CREDENTIAL;
+    it('THE CLICK: the re-issued grant carrying the server-signed intent — the decision and the scope, nothing else — makes the daemon run exactly the frozen command and answer exec_result', async () => {
+      const h = chatHarness({ policy: ASK });
+      await connect(h);
+      h.socket().receive(signed(unsigned(), grantFor(unsigned())));
+      await flush();
+      h.socket().receive(signed(unsigned(), grantFor(unsigned(), { grantId: 'g_click', nonce: 'n_click', approvalIntent: { challengeId: 'ch_test', scope: 'once', expiresAt: NOW + 30_000 } })));
+      await flush();
+      expect(replies(h, 'exec_result').map((frame) => (frame as Extract<Frame, { type: 'exec_result' }>).grantId)).toEqual(['g_click']);
+      expect(h.run).toHaveBeenCalledTimes(1);
+      expect(h.auditLines.join('\n')).toContain('allow:click:ch_test:once');
+    });
+
+    it('NEGATIVE CONTROLS: a tampered re-issue is refused approval_mismatch and a late click approval_expired — and neither runs anything', async () => {
+      const h = chatHarness({ policy: ASK });
+      await connect(h);
+      h.socket().receive(signed(unsigned(), grantFor(unsigned())));
+      await flush();
+      const tampered = { ...unsigned(), cmd: '/usr/bin/rm' };
+      h.socket().receive(signed(tampered, grantFor(tampered, { grantId: 'g_tamper', nonce: 'n_tamper', approvalIntent: { challengeId: 'ch_test', scope: 'once', expiresAt: NOW + 30_000 } })));
+      await flush();
+      const late = grantFor(unsigned(), { grantId: 'g_late', nonce: 'n_late', approvalIntent: { challengeId: 'ch_test', scope: 'once', expiresAt: NOW - 1 } });
+      h.socket().receive(signed(unsigned(), late));
+      await flush();
+      expect(replies(h, 'grant_denied').map((frame) => (frame as Extract<Frame, { type: 'grant_denied' }>).reason)).toEqual(['ask_pending:ch_test', 'approval_mismatch', 'approval_expired']);
+      expect(replies(h, 'exec_result')).toEqual([]);
+      expect(h.run).not.toHaveBeenCalled();
+      // The genuine question survives both: a plain click still runs it.
+      h.socket().receive(signed(unsigned(), grantFor(unsigned(), { grantId: 'g_ok', nonce: 'n_ok', approvalIntent: { challengeId: 'ch_test', scope: 'once', expiresAt: NOW + 30_000 } })));
+      await flush();
+      expect(replies(h, 'exec_result')).toHaveLength(1);
+    });
+
+    it('LEN-3: a click at the chat scope is remembered for the conversation that asked — the same command from that chat runs again with no click, from another chat it asks', async () => {
+      const h = chatHarness({ policy: ASK });
+      await connect(h);
+      h.socket().receive(signed(unsigned(), grantFor(unsigned())));
+      await flush();
+      h.socket().receive(signed(unsigned(), grantFor(unsigned(), { grantId: 'g_click', nonce: 'n_click', approvalIntent: { challengeId: 'ch_test', scope: 'chat', expiresAt: NOW + 30_000 } })));
+      await flush();
+      expect(replies(h, 'exec_result')).toHaveLength(1);
+      // Same conversation, a later session: covered.
+      h.socket().receive(signed(unsigned(), grantFor(unsigned(), { grantId: 'g_again', nonce: 'n_again', principal: { userId: 'u1', sessionId: 's2', conversationId: 'c' } })));
+      await flush();
+      expect(replies(h, 'exec_result')).toHaveLength(2);
+      // Another conversation: a new question.
+      h.socket().receive(signed(unsigned(), grantFor(unsigned(), { grantId: 'g_other', nonce: 'n_other', principal: { userId: 'u1', sessionId: 's3', conversationId: 'c2' } })));
+      await flush();
+      expect(replies(h, 'grant_denied').map((frame) => (frame as Extract<Frame, { type: 'grant_denied' }>).reason)).toContain('ask_pending:ch_test');
+      // Nothing reached the approvals file: the chat scope lives in the daemon process.
+      expect(h.approvalWrites).toHaveLength(0);
+    });
+
+    it('with a TERMINAL attached the ask still goes to the terminal and is answered there — the terminal prompt is unchanged (LEN-1)', async () => {
       const confirm = vi.fn(async () => false);
-      const h = harness({ policy: ASK, confirm, createCredentialStore: () => fakeStore(withoutPasskeys) });
-      const c = ctx(true);
-      await h.handler(c.ctx, intent(['env', 'connect', 'enr_1']));
-      expect(c.err.text()).toMatch(/prompt in this terminal instead/);
-      await flush();
-      h.socket().open();
-      await flush();
-      h.socket().receive({ type: 'ping', ts: 1 });
-      await flush();
-      chatGrant(h.socket());
+      const h = chatHarness({ policy: ASK, confirm });
+      // A terminal is attached: the ask goes to the terminal, and the owner declines there.
+      await connect(h, true);
+      h.socket().receive(signed(unsigned(), grantFor(unsigned())));
       await flush();
       expect(confirm).toHaveBeenCalledTimes(1);
-      expect(denials(h).map((frame) => frame.reason)).toEqual(['declined']);
+      expect(replies(h, 'grant_denied').map((frame) => (frame as Extract<Frame, { type: 'grant_denied' }>).reason)).toEqual(['declined']);
+    });
+  });
+
+  /**
+   * LEN-8 — end to end over the real socket: the computer's level arrives as a
+   * server-signed `access_level` frame, is applied before the next grant, is
+   * acknowledged with a signed `access_level_result`, and is said out loud.
+   */
+  describe('LEN-8 — the daemon receives its access level as a signed update, applies it, acknowledges it and says so', () => {
+    type Level = 'files_only' | 'ask_me' | 'full_access';
+    const levelFrame = (level: Level, issuedAt = NOW + 1, sig?: string): Frame => ({ type: 'access_level', issuedAt, level, sig: sig ?? Buffer.from(nodeSign(null, encodeAccessLevelForSigning({ envId: 'env_1', enrollmentId: 'enr_1', keyId: serverKeyId, issuedAt, level }), serverPair.privateKey)).toString('base64') });
+    const RUN_POLICY = JSON.stringify({ mode: 'allowlist', principals: ['u1'], ops: ['exec'], roots: ['/home/me/proj'], envAllowlist: [] });
+    const unsigned = () => ({ type: 'grant_exec' as const, cmd: '/usr/bin/true', args: [], cwd: '/home/me/proj', env: {} });
+    type UnsignedExec = ReturnType<typeof unsigned>;
+    const grantFor = (frame: UnsignedExec, over: Partial<Grant> = {}): Grant => {
+      const request = grantRequestForFrame({ ...frame, grant: {}, sig: '' } as GrantFrame);
+      return { grantId: 'g_1', envId: 'env_1', principal: { userId: 'u1', sessionId: 's', conversationId: 'c' }, op: 'exec', argsHash: envBridgeHash(canonicalizeArgs(request.args)), iat: NOW - 1000, exp: NOW + 30_000, nonce: 'n_1', ...over };
+    };
+    const signed = (frame: UnsignedExec, grant: Grant) => ({ ...frame, grant: { ...grant, principal: { ...grant.principal } }, sig: Buffer.from(nodeSign(null, encodeGrant(grant), serverPair.privateKey)).toString('base64') } as unknown as Frame);
+    const connect = async (h: ReturnType<typeof harness>, c: ReturnType<typeof ctx>) => {
+      expect(await h.handler(c.ctx, intent(['env', 'connect', 'enr_1']))).toBe(EXIT_SUCCESS);
+      await flush();
+      h.socket().open();
+      await flush();
+      h.socket().receive({ type: 'ping', ts: 1 });
+      await flush();
+    };
+    const ofType = (h: ReturnType<typeof harness>, type: Frame['type']) =>
+      h.socket().sent.map((raw) => decodeFrame(raw, { maxFrameBytes: 1 << 20 })).flatMap((d) => (d.ok && d.frame.type === type ? [d.frame] : []));
+
+    it('a signed Full access update is applied, acknowledged with a SIGNED access_level_result naming the level this machine applies, audited, and said out loud', async () => {
+      const h = harness({ policy: RUN_POLICY });
+      const c = ctx(false);
+      await connect(h, c);
+      h.socket().receive(levelFrame('full_access'));
+      await flush();
+      const acks = ofType(h, 'access_level_result');
+      expect(acks).toHaveLength(1);
+      expect(acks[0]).toMatchObject({ envId: 'env_1', issuedAt: NOW + 1, level: 'full_access', effectiveLevel: 'full_access', applied: true });
+      expect(verifyMachineResult({ frame: acks[0] as Extract<Frame, { type: 'access_level_result' }>, machinePublicKey: decodeBase64(machine.publicKey)!, verify: ed25519Verify, hash: envBridgeHash })).toMatchObject({ ok: true });
+      expect(h.auditLines.join('\n')).toContain('access_level:full_access:effective:full_access');
+      expect(c.err.text()).toContain('Access level: Full access (set in PageSpace). This machine applies Full access.');
+    });
+
+    it('the level in force decides the next grant over the real socket: before the update a command asks; after a signed Full access update the same command runs with no card', async () => {
+      const h = harness({ policy: RUN_POLICY });
+      const c = ctx(false);
+      await connect(h, c);
+      h.socket().receive(signed(unsigned(), grantFor(unsigned(), { grantId: 'g_before', nonce: 'n_before' })));
+      await flush();
+      expect(ofType(h, 'grant_denied').map((frame) => (frame as Extract<Frame, { type: 'grant_denied' }>).reason)).toEqual(['ask_pending:ch_test']);
+      h.socket().receive(levelFrame('full_access'));
+      await flush();
+      h.socket().receive(signed(unsigned(), grantFor(unsigned(), { grantId: 'g_after', nonce: 'n_after' })));
+      await flush();
+      expect(ofType(h, 'exec_result').map((frame) => (frame as Extract<Frame, { type: 'exec_result' }>).grantId)).toEqual(['g_after']);
+    });
+
+    it('the level this machine APPLIES is the lower of the level and its policy: with a policy that pre-approves no commands, Full access applies Ask me, the daemon says why, and the ack says so', async () => {
+      const h = harness({ policy: JSON.stringify({ mode: 'ask', principals: ['u1'], ops: [], roots: ['/home/me/proj'], envAllowlist: [] }) });
+      const c = ctx(false);
+      await connect(h, c);
+      h.socket().receive(levelFrame('full_access'));
+      await flush();
+      expect(ofType(h, 'access_level_result')[0]).toMatchObject({ level: 'full_access', effectiveLevel: 'ask_me', applied: true });
+      expect(c.err.text()).toContain('Access level: Full access (set in PageSpace). This machine applies Ask me: its policy file does not pre-approve commands, so each one waits for your approval. A policy file can lower the level and never raise it.');
+    });
+
+    it('a policy that pre-approves commands but not terminals applies Full access — and the daemon says that a terminal still asks', async () => {
+      const h = harness({ policy: RUN_POLICY });
+      const c = ctx(false);
+      await connect(h, c);
+      h.socket().receive(levelFrame('full_access'));
+      await flush();
+      expect(ofType(h, 'access_level_result')[0]).toMatchObject({ level: 'full_access', effectiveLevel: 'full_access', applied: true });
+      expect(c.err.text()).toContain('This machine applies Full access. Commands run without asking; a terminal still asks, because this policy file does not list pty_open.');
+    });
+
+    it('NEGATIVE CONTROL: an unsigned update is dropped and audited, nothing is applied and nothing is acknowledged', async () => {
+      const h = harness({ policy: RUN_POLICY });
+      const c = ctx(false);
+      await connect(h, c);
+      h.socket().receive(levelFrame('full_access', NOW + 1, 'AAAA'));
+      await flush();
+      expect(ofType(h, 'access_level_result')).toEqual([]);
+      expect(h.auditLines.join('\n')).toContain('dropped:access_level_bad_signature');
+      h.socket().receive(signed(unsigned(), grantFor(unsigned())));
+      await flush();
+      expect(ofType(h, 'grant_denied').map((frame) => (frame as Extract<Frame, { type: 'grant_denied' }>).reason)).toEqual(['ask_pending:ch_test']);
+    });
+
+    it('after a reconnect the effective level is the same as before it: the connection keeps ONE daemon, and the server sends the level again on every hello', async () => {
+      const h = harness({ policy: RUN_POLICY });
+      const c = ctx(false);
+      await connect(h, c);
+      h.socket().receive(levelFrame('full_access'));
+      await flush();
+      // The server drops the socket; the daemon reconnects with a fresh socket.
+      h.socket().emit('close', 1006, Buffer.from(''));
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(h.sockets).toHaveLength(2);
+      h.socket().open();
+      await flush();
+      h.socket().receive({ type: 'ping', ts: 2 });
+      await flush();
+      // Still at Full access — with no new update — because nothing restarted.
+      h.socket().receive(signed(unsigned(), grantFor(unsigned(), { grantId: 'g_reconnect', nonce: 'n_reconnect' })));
+      await flush();
+      expect(ofType(h, 'exec_result').map((frame) => (frame as Extract<Frame, { type: 'exec_result' }>).grantId)).toEqual(['g_reconnect']);
+      // And the level sent again on the new connection is applied and acknowledged like the first.
+      h.socket().receive(levelFrame('full_access', NOW + 2));
+      await flush();
+      expect(ofType(h, 'access_level_result')).toHaveLength(1);
     });
   });
 
@@ -631,6 +791,10 @@ describe('pagespace env connect <enrollmentId>', () => {
       await new Promise((r) => setTimeout(r, 10));
       h.socket().receive({ type: 'ping', ts: 1 });
       await new Promise((r) => setTimeout(r, 10));
+      // A command runs unprompted only at Full access (LEN-7): PageSpace sends the level first, as a signed update.
+      const issuedAt = NOW + 1;
+      h.socket().receive({ type: 'access_level', issuedAt, level: 'full_access', sig: Buffer.from(nodeSign(null, encodeAccessLevelForSigning({ envId: 'env_1', enrollmentId: 'enr_1', keyId: serverKeyId, issuedAt, level: 'full_access' }), serverPair.privateKey)).toString('base64') });
+      await new Promise((r) => setTimeout(r, 10));
       const unsigned = { type: 'grant_exec' as const, cmd: '/bin/sh', args: ['-c', `echo $$ > ${pidFile}; exec sleep 30`], cwd: root, env: {}, timeoutMs: 60_000 };
       const request = grantRequestForFrame({ ...unsigned, grant: {}, sig: '' } as GrantFrame);
       const grant: Grant = { grantId: 'g_sleep', envId: 'env_1', principal: { userId: 'u1', sessionId: 's', conversationId: 'c' }, op: 'exec', argsHash: envBridgeHash(canonicalizeArgs(request.args)), iat: NOW - 1000, exp: NOW + 30_000, nonce: 'n_sleep' };
@@ -680,18 +844,18 @@ describe('pagespace env connect <enrollmentId>', () => {
     h.signals[0]!('SIGINT');
   });
 
-  it('GA wave 3 · leaf 7: given mode allowlist with exec in ops (the harness default), the daemon prints the exec-allowlisted line at start and audits policy_warning:exec_allowlisted once; with exec absent it prints and audits nothing of the kind', async () => {
+  it('GA wave 3 · leaf 7: given mode allowlist with exec in ops (the harness default), the daemon prints the exec-in-ops line at start and audits policy_warning:exec_allowlisted once; with exec absent it prints and audits nothing of the kind', async () => {
     const h = harness();
     const c = ctx(false);
     expect(await h.handler(c.ctx, intent(['env', 'connect', 'enr_1']))).toBe(EXIT_SUCCESS);
     await flush();
-    expect(c.err.text()).toMatch(/exec is allowlisted: commands run on this machine without a click — remove exec from ops to restore the approval prompt/);
+    expect(c.err.text()).toMatch(/exec is in ops: while this computer's access level in PageSpace is Full access, commands run on this machine without a click/);
     expect(h.auditLines.filter((line) => line.includes('"verdict":"policy_warning:exec_allowlisted"'))).toHaveLength(1);
     const quiet = harness({ policy: JSON.stringify({ mode: 'allowlist', principals: ['u1'], ops: ['fs_read'], roots: ['/home/me/proj'], envAllowlist: [] }) });
     const q = ctx(false);
     expect(await quiet.handler(q.ctx, intent(['env', 'connect', 'enr_1']))).toBe(EXIT_SUCCESS);
     await flush();
-    expect(q.err.text()).not.toMatch(/exec is allowlisted/);
+    expect(q.err.text()).not.toMatch(/exec is in ops/);
     expect(quiet.auditLines.some((line) => line.includes('policy_warning'))).toBe(false);
   });
 

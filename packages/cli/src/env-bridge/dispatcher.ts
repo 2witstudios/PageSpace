@@ -4,10 +4,10 @@
  *
  *   grant frame → `verifyGrant` (server key pinned at enrollment; nonce;
  *   bound to THIS frame's args) → restart boundary (Codex C6) →
- *   `decideExecution` (machine policy ∩ advertised capabilities) → [`ask`
- *   the owner, then `decideExecution` again with the held Grant and a
- *   `localApproval` over the frozen request] → runner ONLY on `allow` →
- *   signed reply → audit.
+ *   `decideExecution` (machine policy ∩ advertised capabilities, under the
+ *   computer's ACCESS LEVEL) → [`ask` the owner, then `decideExecution` again
+ *   with the held Grant and a `localApproval` over the frozen request] →
+ *   runner ONLY on `allow` → signed reply → audit.
  *
  * Nothing here decides anything: every verdict is imported from
  * `@pagespace/lib/env-bridge/*` (a grep test pins that). This module maps
@@ -31,13 +31,35 @@
  * `signGrantFrame`) and refuses to sign any op the policy excludes; a grant
  * that reaches this daemon with a valid signature is therefore, by
  * construction, an op the server allowed at the moment it signed, and
- * `verifyGrant` (run first, below) binds that `op` to this very frame. So
- * the server-policy input to `decideExecution` is satisfied by the
+ * `verifyGrant` (run first, below) binds that `op` to this very frame. So the
+ * server-policy input to `decideExecution` is satisfied by the
  * signature, and the daemon feeds it a set covering every op: nothing here
  * re-decides what the server already decided, and the daemon still enforces
  * the two inputs it alone owns — the owner's policy file and what this
  * machine advertised. Every grant, including one the server should not have
  * signed, is still subject to the owner's policy.
+ *
+ * THE ACCESS LEVEL (LEN-7, LEN-8). The computer's level — Files only, Ask me
+ * or Full access — is stored by PageSpace and arrives as a server-signed
+ * `access_level` frame on every connect and on every change. The daemon holds
+ * it, decides every grant under it (the pure core applies the lower of it and
+ * the policy file), and answers each update with a signed `access_level_result`
+ * naming the level it EFFECTIVELY applies. An unsigned or badly signed update
+ * is dropped and audited; a stale one (older than the update in force) is
+ * refused, audited, and answered `applied: false` so the server is never told
+ * a level was applied that was not. Until the first update arrives the daemon
+ * runs at the default, Ask me — never wider than it behaved before levels
+ * existed — and a LEGACY Desktop pairing keeps the three switches its owner
+ * chose back then as a local limit (`localOperationLimit`), which the first
+ * applied update retires: nothing is widened silently.
+ *
+ * THE OWNER'S CLICK (LEN-1). A chat approval is the server-signed
+ * `approvalIntent` on a re-issued grant. The daemon honours it ONLY against a
+ * request it froze itself: the challenge lookup, the byte-compare against the
+ * frozen request, the expiry check and the binding of the scope. Until
+ * 2026-12 it also demanded a WebAuthn assertion the machine verified itself
+ * ("hardening B"); the founder ruled re-authentication out of the flow of
+ * work, so the click is trusted on the signed-in owner's session (ADR 0010).
  */
 import { GRANT_OPS, verifyGrant as libVerifyGrant, type Ed25519Verify, type Grant, type GrantVerdict, type HashBytes, type VerifyGrantInput } from './lib-core.js';
 import { executionRequestForFrame, GRANT_FRAME_TYPES, grantRequestForFrame, type GrantFrame } from './lib-core.js';
@@ -45,10 +67,11 @@ import { trimTrailing } from './platform-paths.js';
 import { decideExecution as libDecideExecution, type DecideExecutionInput, type ExecutionVerdict, type NormalizedRequest } from './lib-core.js';
 import type { AdvertisedCapabilities, MachinePolicy, ServerPolicy } from './lib-core.js';
 import type { PathProbe } from './lib-core.js';
-import { verifyPause, verifyRevoke } from './lib-core.js';
+import { verifyAccessLevel, verifyPause, verifyRevoke } from './lib-core.js';
 import { DESKTOP_PERMISSION_DENIED } from './lib-core.js';
-import { pendingRequestForWire, verifyOwnerApproval, type PinnedOwnerApproval, type Sha256Bytes, type VerifyWebauthnSignature } from './lib-core.js';
-import { execOutputCeiling, fsReadContentCeiling, type Frame, type FrameLimits, type PendingApproval } from './lib-core.js';
+import { approvalCoverage, pendingRequestForWire } from './lib-core.js';
+import { DEFAULT_ACCESS_LEVEL, effectiveAccessLevel, terminalsStillAsk, type AccessLevel, type EffectiveAccessLevel } from './lib-core.js';
+import { execOutputCeiling, fsReadContentCeiling, type AccessLevelFrame, type Frame, type FrameLimits, type PendingApproval } from './lib-core.js';
 import type { SignWithMachineKey } from './keypair.js';
 import { grantPredatesDaemon, PREDATES_DAEMON_REASON, type DaemonNonceStore } from './nonce-store.js';
 import { signResultFrame, type UnsignedMachineResultFrame } from './result-signer.js';
@@ -73,17 +96,21 @@ export function daemonCapabilities(pty: boolean): AdvertisedCapabilities {
  */
 const SERVER_POLICY_CARRIED_BY_SIGNATURE: ServerPolicy = { ops: [...GRANT_OPS], checkpoint: false };
 
-/** What the daemon needs to verify the owner's WebAuthn assertion itself. */
-export interface OwnerApprovalGate {
-  /** Credentials, rpId and origin as pinned at enrolment; never updated afterwards. */
-  readonly pinned: PinnedOwnerApproval;
-  readonly sha256: Sha256Bytes;
-  readonly verifyWebauthn: VerifyWebauthnSignature;
-}
-
 export interface DecisionGates {
   readonly verifyGrant: (input: VerifyGrantInput) => GrantVerdict;
   readonly decideExecution: (input: DecideExecutionInput) => ExecutionVerdict;
+}
+
+/** What the daemon reports about an access-level update it was sent: which level it now holds, which one it EFFECTIVELY applies, and whether it applied this update. */
+export interface AccessLevelApplied {
+  readonly level: AccessLevel;
+  /** The lower of the level and the policy file; `none` when the machine has no usable policy and runs nothing. */
+  readonly effective: EffectiveAccessLevel;
+  readonly applied: boolean;
+  /** The update's `issuedAt` — the server correlates the signed ack on it. */
+  readonly issuedAt: number;
+  /** Commands run without asking here, yet a terminal still asks (`pty_open` is not pre-approved) — said beside the level. */
+  readonly terminalsAsk: boolean;
 }
 
 export interface DispatcherDeps {
@@ -102,6 +129,13 @@ export interface DispatcherDeps {
   readonly startedAt: number;
   readonly nonces: DaemonNonceStore;
   readonly policy: () => MachinePolicy | null;
+  /**
+   * A LEGACY Desktop pairing's local limit (LEN-7): the operations the owner
+   * allowed through the three switches a Desktop build before access levels
+   * showed. It caps what may even be asked for, and the FIRST applied level
+   * update retires it — the owner has then chosen a level in one dialog.
+   * Omitted for every other daemon.
+   */
   readonly localOperationLimit?: ServerPolicy['ops'];
   readonly probe: PathProbe;
   /**
@@ -119,12 +153,18 @@ export interface DispatcherDeps {
    * write?" — the Codex P1 door into the same bypass hardening A closes.
    */
   readonly statMode?: (path: string) => number | null;
+  /**
+   * The owner's home directory, in the same form as the request's paths
+   * (bridge form on Windows). The always-ask seatbelt (LEN-9) decides against
+   * it; omitted, the home-folder half of the list is not decided.
+   */
+  readonly homedir?: string;
   readonly execRunner: ExecRunner;
   readonly fsRunner: FsRunner;
   /** Live terminals (M2). Omitted ⇒ this daemon advertises `pty: false` and opens none. */
   readonly pty?: PtySessions;
   readonly audit: AuditLog;
-  /** `null` when the daemon cannot prompt (headless); an `ask` verdict is then a deny. */
+  /** `null` when the daemon cannot prompt (headless); an `ask` verdict is then answered in the chat. */
   readonly ask: AskPrompter | null;
   /**
    * Durable approvals (GA wave 2): consulted by `decideExecution` after
@@ -146,16 +186,14 @@ export interface DispatcherDeps {
   /** Send asks to the chat even when a terminal prompter exists. */
   readonly preferChat?: boolean;
   /**
-   * THE OWNER'S CLICK, PROVEN (hardening B, leaf B4). What this machine
-   * pinned at enrolment, plus the two primitives the pure verifier injects.
-   *
-   * OMITTED MEANS REFUSE. A daemon without this gate cannot tell a human from
-   * the server that dialled it, so every chat approval is `approval_unproven`
-   * and nothing runs — the same answer as an empty pinned set. That is
-   * deliberate: the absence of a proof mechanism must never be the absence of
-   * a check (leaf B5).
+   * The access level this dispatcher STARTS already holding. A real daemon
+   * always starts at the default and receives the level in a signed update on
+   * connect; this exists so a test can exercise one level without a frame
+   * round trip, and nothing in production sets it.
    */
-  readonly ownerApproval?: OwnerApprovalGate;
+  readonly initialAccessLevel?: AccessLevel;
+  /** Told whenever an access-level update is applied — where the daemon says the new level out loud. */
+  readonly onAccessLevel?: (applied: AccessLevelApplied) => void;
   readonly log: (line: string) => void;
   /** The socket frame limit; bounds what an fs_read may return. */
   readonly limits: FrameLimits;
@@ -176,6 +214,13 @@ export type DispatchResult =
   | { readonly kind: 'approval_revoked'; readonly approvalId: string; readonly removed: number; readonly frame: Frame }
   /** A verified STOP (GA wave 3): every in-flight process group killed, every pending challenge dropped; still connected. `frame` is the machine-signed `pause_result`. */
   | { readonly kind: 'paused'; readonly pausedAt: number; readonly killed: number; readonly dropped: number; readonly frame: Frame }
+  /**
+   * A verified access-level update (LEN-8), applied or refused as stale. `frame`
+   * is the machine-signed `access_level_result` to send back, naming the level
+   * this machine effectively applies. An unsigned or badly signed update is
+   * `dropped` instead and nothing is sent.
+   */
+  | { readonly kind: 'access_level'; readonly level: AccessLevel; readonly effective: EffectiveAccessLevel; readonly applied: boolean; readonly frame: Frame }
   | { readonly kind: 'dropped'; readonly reason: string };
 
 export interface Dispatcher {
@@ -242,19 +287,6 @@ function toBridgeRequest(request: DecideExecutionInput['request'], toBridge: (pa
   };
 }
 
-/**
- * The fail-closed stand-ins for a daemon with no owner-approval gate wired.
- * `verifyOwnerApproval` refuses an empty pinned set as `no_pinned_credential`
- * before it reaches either primitive, so these can never actually run; they
- * exist so the absence of a gate is a REFUSAL rather than an optional call
- * site somebody could later make optional in the other direction.
- */
-const EMPTY_PINNED_OWNER_APPROVAL: PinnedOwnerApproval = { rpId: '', origin: '', credentials: [] };
-const UNAVAILABLE_SHA256: Sha256Bytes = () => {
-  throw new Error('no owner-approval gate: this machine cannot verify that a human clicked');
-};
-const UNAVAILABLE_WEBAUTHN_VERIFY: VerifyWebauthnSignature = () => false;
-
 export function createDispatcher(deps: DispatcherDeps): Dispatcher {
   const gates: DecisionGates = deps.gates ?? { verifyGrant: libVerifyGrant, decideExecution: libDecideExecution };
   const signer = { privateKey: deps.privateKey, sign: deps.sign, hash: deps.hash };
@@ -276,6 +308,18 @@ export function createDispatcher(deps: DispatcherDeps): Dispatcher {
    */
   let pausedAt: number | null = null;
   const predatesPause = (grant: Grant): boolean => pausedAt !== null && grant.iat <= pausedAt;
+
+  /**
+   * THE ACCESS LEVEL IN FORCE (LEN-8). Starts at the default (Ask me) and
+   * moves only on a verified signed update. `levelIssuedAt` is what makes an
+   * older update stale — a reordered or replayed frame can never move the
+   * level back — and, while it is `null`, tells a legacy Desktop pairing its
+   * local limit still stands.
+   */
+  let level: AccessLevel = deps.initialAccessLevel ?? DEFAULT_ACCESS_LEVEL;
+  let levelIssuedAt: number | null = null;
+  /** The level this machine EFFECTIVELY runs at: the level, lowered by the policy file in force right now. */
+  const effectiveLevel = (): EffectiveAccessLevel => effectiveAccessLevel(level, deps.policy());
 
   const reply = (unsigned: UnsignedMachineResultFrame): DispatchResult => ({ kind: 'reply', frame: signResultFrame(unsigned, signer) });
 
@@ -318,9 +362,10 @@ export function createDispatcher(deps: DispatcherDeps): Dispatcher {
     if (grantPredatesDaemon(grant.iat, deps.startedAt)) return refuse(grant.grantId, PREDATES_DAEMON_REASON, { grant, op: grant.op });
     // The latch, first: a grant issued at or before a pause runs nothing here.
     if (predatesPause(grant)) return refuse(grant.grantId, 'paused', { grant, op: grant.op });
-    // Desktop's local consent caps what can be asked, even if a later
-    // server policy edit allows more operations.
-    if (deps.localOperationLimit && !deps.localOperationLimit.includes(grant.op)) {
+    // A LEGACY Desktop pairing's local consent still caps what can be asked
+    // — even if a later server policy edit allows more operations — until the
+    // first level update retires it (LEN-7).
+    if (levelIssuedAt === null && deps.localOperationLimit && !deps.localOperationLimit.includes(grant.op)) {
       return refuse(grant.grantId, DESKTOP_PERMISSION_DENIED, { grant, op: grant.op });
     }
 
@@ -334,11 +379,14 @@ export function createDispatcher(deps: DispatcherDeps): Dispatcher {
       capabilities: daemonCapabilities(deps.pty !== undefined),
       probe: deps.probe,
       ...(deps.statMode !== undefined && { statMode: deps.statMode }),
+      ...(deps.homedir !== undefined && { homedir: deps.homedir }),
+      // The computer's access level as PageSpace last signed it.
+      accessLevel: level,
       // Durable approvals are read from the machine's own file (and this
       // process's session set) — never from anything the server sent. Always
       // consulted (an absent store is an empty set) so an `ask` verdict
       // carries the subjects a click or a prompt would approve.
-      approvals: { entries: deps.approvals?.entries() ?? [], now: deps.now(), resolveArgv0: deps.resolveArgv0 ?? (() => null) },
+      approvals: { entries: deps.approvals?.entries() ?? [], now: deps.now(), resolveArgv0: deps.resolveArgv0 ?? (() => null), hashCommand: deps.hash },
     };
     let decision = gates.decideExecution(decideInput);
     const roots = decideInput.machinePolicy?.roots ?? [];
@@ -349,14 +397,14 @@ export function createDispatcher(deps: DispatcherDeps): Dispatcher {
     if (decision.kind !== 'deny') auditPaths = decision.request.paths.length > 0 ? decision.request.paths : null;
 
     if (grant.approvalIntent !== undefined && decision.kind === 'ask') {
-      // THE CLICK (Tier B, leaf 7). The server re-issued the request with the
-      // owner's signed intent. The daemon honours it ONLY against a request it
-      // froze itself: look the challenge up by id, re-normalise THIS request
-      // (already done above — `decision.request`), and byte-compare the two
-      // through the existing LocalApproval path. Only a match writes the
-      // durable approval and runs. A server that "recorded" an approval, a
-      // guessed id, or a click over different bytes all stop here as
-      // approval_mismatch.
+      // THE CLICK (Tier B, leaf 7; LEN-1). The server re-issued the request
+      // with the owner's signed intent. The daemon honours it ONLY against a
+      // request it froze itself: look the challenge up by id, re-normalise
+      // THIS request (already done above — `decision.request`), and
+      // byte-compare the two through the existing LocalApproval path. Only a
+      // match writes the durable approval and runs. A server that
+      // "recorded" an approval, a guessed id, or a click over different bytes
+      // all stop here as approval_mismatch.
       const intent = grant.approvalIntent;
       const now = deps.now();
       const frozen = deps.challenges?.peek(intent.challengeId, now);
@@ -367,32 +415,18 @@ export function createDispatcher(deps: DispatcherDeps): Dispatcher {
       if (frozen.grant.principal.userId !== grant.principal.userId || frozen.grant.op !== grant.op) {
         return refuse(grant.grantId, 'approval_mismatch', { grant, op: grant.op, verdict: `deny:approval_mismatch:principal:${intent.challengeId}` });
       }
-
-      // THE PROOF A HUMAN CLICKED (hardening B, leaf B4) — the check that
-      // makes this whole path worth anything. Everything above is satisfiable
-      // by whoever holds the signing key and stands where the server stands:
-      // the challenge id and the frozen request come back to them in the
-      // `ask_pending` reply, so the byte-compare below passes BY
-      // CONSTRUCTION. Only the owner's authenticator can produce a signature
-      // over a challenge derived from the request THIS machine froze, under a
-      // credential THIS machine pinned. Verified before the byte-compare so
-      // an unproven click is answered as unproven rather than as a mismatch.
-      const proof = verifyOwnerApproval({
-        assertion: intent.assertion,
-        pinned: deps.ownerApproval?.pinned ?? EMPTY_PINNED_OWNER_APPROVAL,
-        envId: deps.envId,
-        challengeId: intent.challengeId,
-        // The request THIS machine froze — never one the server supplied.
-        request: pendingRequestForWire(frozen.request),
-        // The scope the server is ASKING for, not one the machine assumes: a
-        // proof made for `once` and relayed as `until_revoked` derives a
-        // different challenge and is refused (Codex P1 on #2599).
-        scope: intent.scope,
-        sha256: deps.ownerApproval?.sha256 ?? UNAVAILABLE_SHA256,
-        verifyWebauthn: deps.ownerApproval?.verifyWebauthn ?? UNAVAILABLE_WEBAUTHN_VERIFY,
-      });
-      if (!proof.ok) return denied(grant.grantId, 'approval_unproven', { grant, op: grant.op, verdict: `deny:approval_unproven:${proof.reason}:${intent.challengeId}` });
-
+      // THE BYTE-COMPARE, COMPLETE. The normalised request compared below
+      // carries a command's every argument, but a WRITE's paths and modes and
+      // not its bytes — so a re-issue with different content for the same
+      // file used to pass it. `argsHash` is the server's digest of the frame's
+      // args (every file's content included), verified against each frame
+      // above; the click must name the digest of the request frozen HERE.
+      if (frozen.grant.argsHash !== grant.argsHash) {
+        return refuse(grant.grantId, 'approval_mismatch', { grant, op: grant.op, verdict: `deny:approval_mismatch:args:${intent.challengeId}` });
+      }
+      // A seatbelt question needs no rule of its own here: it froze with no
+      // subjects, so whatever scope the click names, nothing is remembered
+      // below and the next such command asks again.
       const compared = gates.decideExecution({ ...decideInput, localApproval: { grantId: grant.grantId, approvedAt: now, request: frozen.request } });
       if (compared.kind !== 'allow') {
         const reason = compared.kind === 'deny' ? compared.reason : 'approval_mismatch';
@@ -402,7 +436,16 @@ export function createDispatcher(deps: DispatcherDeps): Dispatcher {
       // (what the server can later revoke), and the frozen request runs.
       deps.challenges?.take(intent.challengeId, now);
       if (frozen.subjects !== null && intent.scope !== 'once' && deps.approvals !== undefined) {
-        await deps.approvals.remember({ approvalId: intent.challengeId, envId: deps.envId, userId: grant.principal.userId, op: grant.op, subjects: frozen.subjects, scope: intent.scope });
+        await deps.approvals.remember({
+          approvalId: intent.challengeId,
+          envId: deps.envId,
+          userId: grant.principal.userId,
+          op: grant.op,
+          subjects: frozen.subjects,
+          scope: intent.scope,
+          // The `chat` scope is bound to the conversation that ASKED (LEN-3).
+          ...(intent.scope === 'chat' && { conversationId: frozen.grant.principal.conversationId }),
+        });
       }
       // Re-checked after the await: a pause that landed meanwhile wins.
       if (predatesPause(grant)) return refuse(grant.grantId, 'paused', { grant, op: grant.op });
@@ -416,6 +459,7 @@ export function createDispatcher(deps: DispatcherDeps): Dispatcher {
       // and handed back unchanged as the approval.
       const shown = freezeRequest(decision.request);
       const subjects = decision.subjects;
+      const alwaysAsk = decision.reason === 'destructive_command' ? decision.alwaysAsk : undefined;
       const sensitive = decision.reason === 'sensitive_write' ? decision.sensitive : [];
       /**
        * What the owner's card and the terminal prompt say about each file of a
@@ -431,31 +475,31 @@ export function createDispatcher(deps: DispatcherDeps): Dispatcher {
             return { path, mode: file.mode ?? null, bytes: Buffer.from(file.contentB64, 'base64').length, reason: sensitive.find((found) => found.path === path)?.reason ?? null };
           })
         : undefined;
-      /**
-       * FAIL CLOSED (hardening B, leaf B5). A chat approval is only worth
-       * ASKING for if this machine can verify the answer. With nothing pinned
-       * it cannot, so the chat path is refused outright rather than answered
-       * on the server's word — and the terminal prompt is used instead
-       * wherever there is one, even when the chat is preferred. The terminal
-       * was never exposed to this forgery: a TTY daemon mints no challenge, so
-       * a fabricated challenge id dies as `unknown_challenge`.
-       */
-      const canProveOwnerClick = (deps.ownerApproval?.pinned.credentials.length ?? 0) > 0;
-      if ((deps.ask === null || deps.preferChat === true) && canProveOwnerClick) {
-        // Tier B: no terminal (or the chat is preferred) — freeze the request
-        // under a challenge and let the owner's click in the chat answer it.
+      if (deps.ask === null || deps.preferChat === true) {
+        // No terminal (or the chat is preferred) — freeze the request under a
+        // challenge and let the owner's click in the chat answer it (LEN-1:
+        // on a machine that pinned no passkey too).
         if (deps.challenges === undefined) return refuse(grant.grantId, 'ask_unavailable', { grant, op: grant.op });
         const pending = deps.challenges.issue({ grant, request: shown, subjects }, deps.now());
         if (pending === null) return refuse(grant.grantId, 'ask_unavailable', { grant, op: grant.op, verdict: 'deny:ask_unavailable:challenges_full' });
         await deps.audit.record({ grantId: grant.grantId, principal: grant.principal, op: grant.op, verdict: `ask:pending:${pending.id}`, argsHash: grant.argsHash, exitCode: null, paths: auditPaths });
-        return reply({ type: 'grant_denied', grantId: grant.grantId, reason: `ask_pending:${pending.id}`, pending: { challengeId: pending.id, expiresAt: pending.exp, request: pendingRequestForWire(pending.request), ...(files !== undefined && { files }) } });
-      }
-      if (deps.ask === null) {
-        // Nowhere to ask that this machine can trust the answer from.
-        return refuse(grant.grantId, 'ask_unavailable', { grant, op: grant.op, ...(canProveOwnerClick ? {} : { verdict: 'deny:ask_unavailable:no_owner_credential' }) });
+        return reply({
+          type: 'grant_denied',
+          grantId: grant.grantId,
+          reason: `ask_pending:${pending.id}`,
+          pending: {
+            challengeId: pending.id,
+            expiresAt: pending.exp,
+            request: pendingRequestForWire(pending.request),
+            ...(files !== undefined && { files }),
+            // The machine's own word for what a remembered approval would cover (LEN-3, LEN-4).
+            coverage: approvalCoverage(subjects),
+            ...(alwaysAsk !== undefined && { alwaysAsk }),
+          },
+        });
       }
       // Hardening A's `sensitive` list rides the terminal prompt too.
-      const answer = await deps.ask.ask({ grantId: grant.grantId, principal: grant.principal, op: grant.op, request: shown, subjects, sensitive });
+      const answer = await deps.ask.ask({ grantId: grant.grantId, principal: grant.principal, op: grant.op, request: shown, subjects, sensitive, ...(alwaysAsk !== undefined && { alwaysAsk }) });
       // Re-checked after the await: the owner may have pressed Stop while the prompt sat open.
       if (predatesPause(grant)) return refuse(grant.grantId, 'paused', { grant, op: grant.op });
       if (!answer.approved) return refuse(grant.grantId, 'declined', { grant, op: grant.op, verdict: 'ask:declined' });
@@ -576,11 +620,40 @@ export function createDispatcher(deps: DispatcherDeps): Dispatcher {
     return { kind: 'paused', pausedAt: frame.pausedAt, killed, dropped, frame: signResultFrame({ type: 'pause_result', envId: deps.envId, pausedAt: frame.pausedAt, killed }, signer) };
   };
 
+  /**
+   * THE ACCESS LEVEL (LEN-8). A verified update is applied at once — before
+   * the audit await resumes, so the very next grant is decided under it —
+   * and answered with a signed `access_level_result` naming the level this
+   * machine EFFECTIVELY applies. A stale update (older than the one in force)
+   * is refused and audited, and answered `applied: false` so the server is
+   * never told a level was applied that was not. Unsigned or badly signed ⇒
+   * dropped + audited, nothing applied.
+   */
+  const handleAccessLevel = async (frame: AccessLevelFrame): Promise<DispatchResult> => {
+    const verdict = verifyAccessLevel({ frame, envId: deps.envId, enrollmentId: deps.enrollmentId, keyId: deps.serverKeyId, issuedAt: frame.issuedAt, serverPublicKey: deps.serverPublicKey, verify: deps.verify });
+    if (!verdict.ok) {
+      await deps.audit.record({ grantId: null, principal: null, op: 'access_level', verdict: `dropped:access_level_${verdict.reason}`, argsHash: null, exitCode: null });
+      return { kind: 'dropped', reason: `access_level_${verdict.reason}` };
+    }
+    if (levelIssuedAt !== null && frame.issuedAt < levelIssuedAt) {
+      const effective = effectiveLevel();
+      await deps.audit.record({ grantId: null, principal: null, op: 'access_level', verdict: `dropped:access_level_stale:${frame.level}:${frame.issuedAt}<${levelIssuedAt}`, argsHash: null, exitCode: null });
+      return { kind: 'access_level', level, effective, applied: false, frame: signResultFrame({ type: 'access_level_result', envId: deps.envId, issuedAt: frame.issuedAt, level: frame.level, effectiveLevel: effective === 'none' ? null : effective, applied: false }, signer) };
+    }
+    level = frame.level;
+    levelIssuedAt = frame.issuedAt;
+    const effective = effectiveLevel();
+    deps.onAccessLevel?.({ level, effective, applied: true, issuedAt: frame.issuedAt, terminalsAsk: effective !== 'none' && terminalsStillAsk(level, deps.policy()) });
+    await deps.audit.record({ grantId: null, principal: null, op: 'access_level', verdict: `access_level:${frame.level}:effective:${effective}`, argsHash: null, exitCode: null });
+    return { kind: 'access_level', level, effective, applied: true, frame: signResultFrame({ type: 'access_level_result', envId: deps.envId, issuedAt: frame.issuedAt, level: frame.level, effectiveLevel: effective === 'none' ? null : effective, applied: true }, signer) };
+  };
+
   return {
     async handle(frame) {
       if (frame.type === 'ping') return { kind: 'reply', frame: { type: 'pong', ts: deps.now() } };
       if (frame.type === 'revoke') return handleRevoke(frame);
       if (frame.type === 'pause') return handlePause(frame);
+      if (frame.type === 'access_level') return handleAccessLevel(frame);
       if (isGrantFrame(frame)) return handleGrant(frame);
       if (frame.type === 'pty_input' || frame.type === 'pty_resize' || frame.type === 'pty_kill') {
         if (deps.pty === undefined) {

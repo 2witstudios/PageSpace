@@ -7,8 +7,9 @@
  * approval of `git status` covered every later `exec` in that session,
  * unseen. Approvals are now keyed `(envId, userId, op, subject)` — see
  * `decide-approval.ts` for what a subject is — with an expiry the owner
- * chose: `once` (never remembered), `session` (this process only),
- * `30d` (the default) or `until_revoked` (the file, until a revoke).
+ * chose: `once` (never remembered), `chat` (this conversation, this process
+ * only — LEN-3), `session` (this process only), `30d` (the terminal and
+ * route default) or `until_revoked` (the file, until a revoke).
  *
  * THE FILE IS AUTHORITATIVE FOR ALLOW. The daemon reads approvals from this
  * file and from its own memory, and from nowhere else — never from the
@@ -55,7 +56,7 @@ export interface ApprovalsLoad {
   readonly reason: PolicyLoadReason | null;
 }
 
-/** What one owner decision remembers: every subject the request named, under one id, for one scope. */
+/** What one owner decision remembers: every subject the request named, under one id, for one scope — and, for the `chat` scope, in ONE conversation. */
 export interface RememberApprovalInput {
   readonly approvalId: string;
   readonly envId: string;
@@ -63,6 +64,12 @@ export interface RememberApprovalInput {
   readonly op: GrantOp;
   readonly subjects: readonly string[];
   readonly scope: ApprovalScope;
+  /**
+   * The conversation a `chat`-scoped approval covers (LEN-3) — the card's
+   * "remember for this chat". Only ever passed with that scope: every other
+   * scope covers the owner's requests from any chat.
+   */
+  readonly conversationId?: string;
 }
 
 export interface ApprovalsStore {
@@ -83,7 +90,7 @@ export interface ApprovalsStore {
   prune(now: number): Promise<number>;
 }
 
-/** The canonical serialisation the daemon writes (pretty, trailing newline); only durable scopes ever reach the file. */
+/** The canonical serialisation the daemon writes (pretty, trailing newline); only durable scopes ever reach the file — `chat` and `session` live in the process. */
 export function serializeApprovalsFile(approvals: readonly DurableApproval[]): string {
   return `${JSON.stringify({ version: APPROVALS_FILE_VERSION, approvals: approvals.filter((a) => isDurableScope(a.scope)) }, null, 2)}\n`;
 }
@@ -94,7 +101,7 @@ export function defaultApprovalsPath(env: Readonly<Record<string, string | undef
 }
 
 export function createApprovalsStore(deps: ApprovalsStoreDeps): ApprovalsStore {
-  /** `session`-scoped rows: this process only. */
+  /** `session`-scoped rows (this process only) and `chat`-scoped rows (this process, one conversation). */
   const session: DurableApproval[] = [];
   /** Durable rows the file refused to take (refused file, failed write): this process only, so the click still counts. */
   const unwritten: DurableApproval[] = [];
@@ -158,6 +165,8 @@ export function createApprovalsStore(deps: ApprovalsStoreDeps): ApprovalsStore {
         op: input.op,
         subject,
         scope: input.scope,
+        // A conversation is bound only where it means something; a row that names none covers every chat.
+        ...(input.scope === 'chat' && input.conversationId !== undefined && { conversationId: input.conversationId }),
         createdAt,
         expiresAt: approvalExpiry(input.scope, createdAt),
       }));

@@ -131,6 +131,17 @@ describe('daemon structural invariants', () => {
       }
     });
 
+    it('(a2) the click is bound to the frozen request TWICE — the normalised request (a command\'s every argument) and the grant\'s argsHash (a write\'s bytes) — and both checks come before anything is remembered or run', () => {
+      const clickStart = dispatcher.indexOf('const intent = grant.approvalIntent;');
+      const click = dispatcher.slice(clickStart, dispatcher.indexOf('\n    if (decision.kind === \'ask\') {', clickStart));
+      const digest = click.indexOf('frozen.grant.argsHash !== grant.argsHash');
+      const compare = click.indexOf('request: frozen.request }');
+      const remember = click.indexOf('approvals.remember(');
+      expect(digest).toBeGreaterThan(0);
+      expect(compare).toBeGreaterThan(digest);
+      expect(remember).toBeGreaterThan(compare);
+    });
+
     it('(b) the frame codec has NO frame type that can ADD an approval — the only approval-shaped frame is `revoke` with `approvalId`', () => {
       const codec = readFileSync(join(HERE, '..', '..', '..', 'lib', 'src', 'env-bridge', 'frame-codec.ts'), 'utf8');
       const types = [...codec.matchAll(/z\.literal\('([a-z_]+)'\)/g)].map((m) => m[1]);
@@ -150,26 +161,53 @@ describe('daemon structural invariants', () => {
     });
 
     /**
-     * HARDENING B, LEAF B5 — the same asymmetry, for the thing that PROVES the
-     * owner. The pinned credential set is the root of the whole check: if
-     * anything on the wire could extend it, a server could pin its own key and
-     * answer its own cards. So nothing may write it except `env enroll`.
+     * LEN-2 / ADR 0010 — the owner's passkeys are out of the trust model
+     * entirely. Until 2026-12 the machine pinned them at enrolment and verified
+     * the click itself; the founder ruled re-authentication out of the flow of
+     * work, so nothing on the wire, in the daemon or at enrolment names them
+     * any more. What is left is pinned below as an ABSENCE — no vocabulary, no
+     * reader, no writer, no verifier — so nothing can be added back silently.
      */
-    it('(c) NO frame type can add an owner credential, and no daemon file writes the pinned set — it is written once, by enroll', () => {
+    it('(c) NO frame type, daemon file or enrol step names the owner approval data any more — nothing can add one, read one, or require one', () => {
       const codec = readFileSync(join(HERE, '..', '..', '..', 'lib', 'src', 'env-bridge', 'frame-codec.ts'), 'utf8');
-      // The wire has no vocabulary for it at all: not the field, not the concept.
-      expect(codec).not.toMatch(/ownerApproval|ownerCredential|publicKeyCose|credentialId/);
-      // Nor does any daemon file assign one, or grow the pinned list.
+      // The wire has no vocabulary for it at all: not the field, not the concept, not the assertion that used to ride a click.
+      expect(codec).not.toMatch(/ownerApproval|ownerCredential|publicKeyCose|credentialId|assertion/);
       for (const file of daemonFiles) {
-        expect(read(file), name(file)).not.toMatch(/ownerApproval\s*=[^=]|credentials\.push/);
+        expect(read(file), name(file)).not.toMatch(/ownerApproval|ownerCredential|publicKeyCose|PinnedOwnerApproval|webauthnVerify|VerifyWebauthnSignature/);
       }
-      // The daemon only ever READS it: no file that mentions it also writes to the credential store.
-      const writers = daemonFiles.filter((file) => /ownerApproval/.test(read(file)) && /\.set\(/.test(read(file))).map(name);
-      expect(writers).toEqual([]);
-      // The ONE writer is `env enroll`, outside the daemon, at the trust-on-first-use moment.
+      // No daemon module for it exists, and the primitives that verified an assertion are gone from the daemon's crypto.
+      expect(daemonFiles.map(name).filter((n) => n.includes('owner-approval'))).toEqual([]);
+      expect(read(join(HERE, 'crypto.ts'))).not.toMatch(/webauthnVerify|VerifyWebauthnSignature|Sha256Bytes/);
+      // The ONE place that used to write it — `env enroll`, outside the daemon — no longer does either.
       const enroll = read(join(HERE, '..', 'commands', 'env.ts'));
-      expect(enroll).toMatch(/pinnedOwnerApprovalFromEnrollment\(result\.ownerCredentials\)/);
+      expect(enroll).not.toMatch(/ownerApproval|ownerCredentials|pinnedOwnerApproval/);
     });
+
+    /**
+     * LEN-8 — the same asymmetry for the ACCESS LEVEL. The level is PageSpace's
+     * to set and the machine's to apply: it moves ONLY through the one signed
+     * frame, verified before anything else, and no other handler can touch it.
+     */
+    it('(d) the access level moves ONLY through a verified `access_level` frame — handleGrant, handleRevoke and handlePause cannot set it', () => {
+      const levelStart = dispatcher.indexOf('const handleAccessLevel');
+      expect(levelStart).toBeGreaterThan(0);
+      const levelEnd = dispatcher.indexOf('\n  return {', levelStart);
+      const body = dispatcher.slice(levelStart, levelEnd);
+      // Verified FIRST; nothing is applied before the verdict says ok.
+      expect(body.indexOf('verifyAccessLevel(')).toBeLessThan(body.indexOf('level = frame.level'));
+      expect(body).toMatch(/if \(!verdict\.ok\) \{[\s\S]*?return \{ kind: 'dropped', reason: `access_level_\$\{verdict\.reason\}` \}/);
+      // An older update than the one in force is refused, never applied.
+      expect(body).toMatch(/frame\.issuedAt < levelIssuedAt/);
+      expect(body).toMatch(/applied: false/);
+      // Exactly one assignment exists in the whole dispatcher, inside that handler.
+      const assignments = [...dispatcher.matchAll(/\blevel = [^=]/g)].map((m) => m.index);
+      expect(assignments).toHaveLength(1);
+      expect(assignments[0]).toBeGreaterThan(levelStart);
+      expect(assignments[0]).toBeLessThan(levelEnd);
+      // And every grant is decided under the level in force.
+      expect(dispatcher).toMatch(/accessLevel: level,/);
+    });
+
     it('GA wave 3: the `pause` path can add nothing and delete no key — handlePause never touches approvals, remember, or deleteKey, and the codec\'s pause schema carries no approvalId', () => {
       const pauseStart = dispatcher.indexOf('const handlePause');
       const pauseEnd = dispatcher.indexOf('\n  return {', pauseStart);

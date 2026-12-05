@@ -23,6 +23,7 @@
  * delayed by not being authorized yet.
  */
 import { decodeFrame, encodeFrame, type Frame, type FrameLimits } from './lib-core.js';
+import { ACCESS_LEVEL_LABELS } from './lib-core.js';
 import { initialBridgeSession, isSupersededClose, reduceBridgeSession, type BridgeEffect, type BridgeSessionState, type BridgeStatus, type HelloFrame } from './lib-core.js';
 import type { AuditLog } from './audit-log.js';
 import type { Dispatcher } from './dispatcher.js';
@@ -256,6 +257,15 @@ export function createBridgeConnection(deps: BridgeConnectionDeps): BridgeConnec
             // STOP (GA wave 3): processes are already dead and challenges dropped; the signed ack goes back and the socket stays open.
             send(target, result.frame);
             deps.log(`stopped by the owner: killed ${result.killed} running process group${result.killed === 1 ? '' : 's'}, dropped ${result.dropped} pending approval${result.dropped === 1 ? '' : 's'}; still connected, grants resume when the owner resumes`);
+          } else if (result.kind === 'access_level') {
+            // The access level (LEN-8): applied (or refused as stale) before this
+            // line; the signed ack names the level this machine effectively applies.
+            send(target, result.frame);
+            if (result.applied) {
+              deps.log(`access level set to ${ACCESS_LEVEL_LABELS[result.level]} by PageSpace; this machine applies ${result.effective === 'none' ? 'nothing (no usable policy)' : ACCESS_LEVEL_LABELS[result.effective]}`);
+            } else {
+              deps.log(`ignored a stale access-level update; still at ${ACCESS_LEVEL_LABELS[result.level]}`);
+            }
           }
           break;
         }
