@@ -84,17 +84,37 @@ export type EffectiveAccessLevel = AccessLevel | 'none';
  *   none         no policy, or mode `deny`: nothing runs.
  *   files_only   the level is Files only, or the policy refuses commands.
  *   ask_me       commands may run, and each one asks.
- *   full_access  commands AND terminals both run without a click.
+ *   full_access  commands run without a click.
+ *
+ * COMMANDS decide it, not terminals. A level answers what an agent can do on
+ * a computer, and a command is the whole of that surface (a terminal is every
+ * command at once, but only one more way to run them). A CLI policy that
+ * lists `exec` and not `pty_open` runs commands silently at Full access, and
+ * reporting that computer as "Ask me" would tell its owner that each command
+ * waits for them while none does — the one lie that runs the unsafe way. So
+ * the level follows `exec`, and a terminal that still asks is said beside it
+ * (`terminalsStillAsk`).
  */
 export function effectiveAccessLevel(level: AccessLevel, policy: MachinePolicy | null): EffectiveAccessLevel {
   if (policy === null || policy.mode === 'deny') return 'none';
   if (level === 'files_only') return 'files_only';
-  const allowed = accessLevelOps(level).filter((op) => policy.mode === 'ask' || policy.ops.includes(op));
-  if (!allowed.includes('exec')) return 'files_only';
+  // A policy in `ask` mode pre-approves nothing; in `allowlist` mode only what it lists.
+  const commandsMayRun = policy.mode === 'ask' || policy.ops.includes('exec');
+  if (!commandsMayRun) return 'files_only';
   // Never raise: at Ask me a policy that lists commands still asks for them.
   if (level !== 'full_access') return 'ask_me';
-  const withoutAsking = allowed.filter((op) => policy.ops.includes(op));
-  return withoutAsking.includes('exec') && withoutAsking.includes('pty_open') ? 'full_access' : 'ask_me';
+  return policy.ops.includes('exec') ? 'full_access' : 'ask_me';
+}
+
+/**
+ * Whether opening a terminal still asks on this computer although commands do
+ * not: Full access, commands pre-approved by the policy, `pty_open` not. The
+ * daemon says so beside the effective level, so the owner is never surprised
+ * by the one question a "Full access" computer can still put to them.
+ */
+export function terminalsStillAsk(level: AccessLevel, policy: MachinePolicy | null): boolean {
+  if (policy === null || policy.mode === 'deny') return false;
+  return effectiveAccessLevel(level, policy) === 'full_access' && !policy.ops.includes('pty_open');
 }
 
 /** The warning shown before a computer is put on, or left on, Full access — the same words on every surface. */

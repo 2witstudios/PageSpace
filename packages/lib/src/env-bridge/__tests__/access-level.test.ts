@@ -8,7 +8,7 @@
  * lower the effective level and never raise it.
  */
 import { describe, expect, it } from 'vitest';
-import { ACCESS_LEVELS, ACCESS_LEVEL_LABELS, DEFAULT_ACCESS_LEVEL, accessLevelOps, effectiveAccessLevel, levelAllowsOp } from '../access-level';
+import { ACCESS_LEVELS, ACCESS_LEVEL_LABELS, DEFAULT_ACCESS_LEVEL, accessLevelOps, effectiveAccessLevel, levelAllowsOp, terminalsStillAsk } from '../access-level';
 import type { MachinePolicy } from '../policy-types';
 
 const policy = (over: Partial<MachinePolicy> = {}): MachinePolicy => ({ mode: 'ask', principals: ['u1'], ops: ['fs_read', 'fs_write'], roots: ['/p'], envAllowlist: [], maxBytes: 1, maxTimeoutMs: 1, ...over });
@@ -43,7 +43,23 @@ describe('effectiveAccessLevel — a policy file can lower the level and never r
 
   it('at Full access a policy without commands in its pre-approved operations keeps commands asking (LEN-8)', () => {
     expect(effectiveAccessLevel('full_access', policy())).toBe('ask_me');
-    expect(effectiveAccessLevel('full_access', policy({ ops: ['fs_read', 'fs_write', 'exec'] }))).toBe('ask_me');
+    expect(effectiveAccessLevel('full_access', policy({ ops: ['fs_read', 'fs_write'] }))).toBe('ask_me');
+    // Never raise, even with terminals listed but no commands.
+    expect(effectiveAccessLevel('full_access', policy({ ops: ['fs_read', 'fs_write', 'pty_open'] }))).toBe('ask_me');
+  });
+
+  it('COMMANDS decide the level: at Full access a policy that pre-approves commands puts the computer at Full access even where it lists no terminal — never reported as Ask me while commands run silently', () => {
+    expect(effectiveAccessLevel('full_access', policy({ ops: ['fs_read', 'fs_write', 'exec'] }))).toBe('full_access');
+    expect(effectiveAccessLevel('full_access', policy({ mode: 'allowlist', ops: ['exec'] }))).toBe('full_access');
+  });
+
+  it('terminalsStillAsk names the one question a Full access computer can still put: commands pre-approved, pty_open not', () => {
+    expect(terminalsStillAsk('full_access', policy({ ops: ['fs_read', 'fs_write', 'exec'] }))).toBe(true);
+    expect(terminalsStillAsk('full_access', policy({ ops: ['fs_read', 'fs_write', 'exec', 'pty_open'] }))).toBe(false);
+    // Not at any other level, where terminals ask for the ordinary reason and the level already says so.
+    expect(terminalsStillAsk('ask_me', policy({ ops: ['fs_read', 'fs_write', 'exec'] }))).toBe(false);
+    expect(terminalsStillAsk('full_access', policy())).toBe(false);
+    expect(terminalsStillAsk('full_access', null)).toBe(false);
   });
 
   it('never raises: a policy that pre-approves commands stays at Ask me while the level is Ask me', () => {

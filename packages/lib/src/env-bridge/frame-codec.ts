@@ -124,10 +124,11 @@ const grantDenied = z.object({ type: z.literal('grant_denied'), grantId: nonEmpt
 /**
  * The machine's signed acknowledgement of an access-level update (LEN-8):
  * the level it was sent, the level it EFFECTIVELY applies once its own policy
- * file is taken into account (a policy can lower, never raise), and whether it
+ * file is taken into account (a policy can lower, never raise; `null` when
+ * the machine has no usable policy and so runs nothing at all), and whether it
  * applied this update at all. Bound to `access-level:<envId>:<issuedAt>`.
  */
-const accessLevelResult = z.object({ type: z.literal('access_level_result'), envId: nonEmpty, issuedAt: nonNegInt, level: accessLevelSchema, effectiveLevel: accessLevelSchema, applied: z.boolean(), sig: b64 });
+const accessLevelResult = z.object({ type: z.literal('access_level_result'), envId: nonEmpty, issuedAt: nonNegInt, level: accessLevelSchema, effectiveLevel: accessLevelSchema.nullable(), applied: z.boolean(), sig: b64 });
 /**
  * PTY frames ([D-2], M2 — `pty-channel.ts`). `pty_opened` answers the
  * `grant_pty_open` and is a SIGNED machine result like every other answer to

@@ -67,7 +67,7 @@ function generate(type: Frame['type'], r: () => number): Frame {
     case 'pause_result': return { type, envId: randomStr(r), pausedAt: randomInt(r), killed: randomInt(r, 8), sig: B64 };
     case 'access_level_result': {
       const levels = ['files_only', 'ask_me', 'full_access'] as const;
-      return { type, envId: randomStr(r), issuedAt: randomInt(r), level: levels[randomInt(r, 3)]!, effectiveLevel: levels[randomInt(r, 3)]!, applied: r() > 0.5, sig: B64 };
+      return { type, envId: randomStr(r), issuedAt: randomInt(r), level: levels[randomInt(r, 3)]!, effectiveLevel: r() > 0.2 ? levels[randomInt(r, 3)]! : null, applied: r() > 0.5, sig: B64 };
     }
     case 'pty_opened': return { type, grantId: randomStr(r), sessionId: randomStr(r), ephPub: randomB64(r), sig: randomB64(r) || B64 };
     case 'pty_data': return { type, sessionId: randomStr(r), seq: randomInt(r), dataB64: randomB64(r), mac: randomB64(r) || B64 };
@@ -317,9 +317,10 @@ describe('LEN-8 — the access level on the wire: `access_level` (server→machi
     expect(isMachineToServerFrame({ type: 'access_level', sig: '', issuedAt: 1, level: 'ask_me' })).toBe(false);
   });
 
-  it('access_level_result decodes with envId + issuedAt + level + effectiveLevel + applied + sig; a missing field is malformed', () => {
+  it('access_level_result decodes with envId + issuedAt + level + effectiveLevel + applied + sig; a missing field is malformed, and a null effectiveLevel means the machine runs nothing', () => {
     const ack = { type: 'access_level_result', envId: 'e1', issuedAt: 1, level: 'full_access', effectiveLevel: 'ask_me', applied: true, sig: B64 } as const;
     expect(decodeFrame(ack, LIMITS)).toMatchObject({ ok: true, frame: { ...ack } });
+    expect(decodeFrame({ ...ack, effectiveLevel: null }, LIMITS)).toMatchObject({ ok: true, frame: { effectiveLevel: null } });
     expect(decodeFrame({ ...ack, effectiveLevel: undefined }, LIMITS)).toEqual({ ok: false, reason: 'malformed' });
     expect(decodeFrame({ ...ack, applied: undefined }, LIMITS)).toEqual({ ok: false, reason: 'malformed' });
     expect(decodeFrame({ ...ack, effectiveLevel: 'none' }, LIMITS)).toEqual({ ok: false, reason: 'malformed' });

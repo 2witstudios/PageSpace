@@ -438,8 +438,7 @@ describe('LEN-8 — the access level: `access_level` is server-signed under its 
   });
 
   it('the ack is signed over {envId, issuedAt, level, effectiveLevel, applied}, bound to access-level:<envId>:<issuedAt>; editing any field or signing with a rogue key denies', () => {
-    const ack = { type: 'access_level_result' as const, envId: 'env_1', issuedAt: binding.issuedAt, level: 'full_access', effectiveLevel: 'ask_me', applied: true };
-    const signAck = (body = ack, key = machine): MachineResultFrame => {
+    const ack = { type: 'access_level_result' as const, envId: 'env_1', issuedAt: binding.issuedAt, level: 'full_access', effectiveLevel: 'ask_me', applied: true };    const signAck = (body = ack, key = machine): MachineResultFrame => {
       const frame = { ...body, sig: '' } as MachineResultFrame;
       return { ...body, sig: signWith(key, encodeResultForSigning({ grantId: machineResultBindingId(frame), resultHash: resultHashForFrame(frame, hash) })) } as MachineResultFrame;
     };
