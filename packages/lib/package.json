@@ -626,6 +626,11 @@
       "import": "./dist/env-bridge/access-level.js",
       "require": "./dist/env-bridge/access-level.js"
     },
+    "./env-bridge/access-level-row": {
+      "types": "./dist/env-bridge/access-level-row.d.ts",
+      "import": "./dist/env-bridge/access-level-row.js",
+      "require": "./dist/env-bridge/access-level-row.js"
+    },
     "./env-bridge/always-ask": {
       "types": "./dist/env-bridge/always-ask.d.ts",
       "import": "./dist/env-bridge/always-ask.js",

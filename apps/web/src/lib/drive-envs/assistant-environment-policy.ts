@@ -4,6 +4,7 @@ import { canRunCode } from '@pagespace/lib/services/sandbox/can-run-code';
 import { isLocalEnvsEnabled } from '@pagespace/lib/services/drive-envs/local-envs-enabled';
 import type { DriveEnvLocalRecord, DriveEnvRecord } from '@pagespace/lib/services/drive-envs/drive-envs-store';
 import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
+import { agentExceptionFor, parseAgentExceptions } from '@pagespace/lib/env-bridge/agent-exceptions';
 import { isLocalMachineOwner } from '@pagespace/lib/permissions/local-environment-access';
 
 type AssistantEnvironmentOrigin = { requestOrigin?: 'user' | 'agent'; agentPageId?: string };
@@ -30,6 +31,16 @@ async function createEnvironmentPolicy(actor: AccessActor, origin: AssistantEnvi
 
   return async (env: DriveEnvRecord, local: DriveEnvLocalRecord | null) => {
     if (excluded.has(env.driveId) || local?.revokedAt) return null;
+    // NO ACCESS (LEN-13): the owner cut this assistant — the global one, or
+    // the page this request comes from — off from this computer. No stored
+    // list means no exceptions; a list that is present and does not parse
+    // grants nothing here: it is refused, not skipped. (An Ask me exception is
+    // not reach: it is the per-request mark the signing path puts on the
+    // grant, LEN-14.)
+    if (local !== null) {
+      const exceptions = parseAgentExceptions(local.agentExceptions ?? []);
+      if (exceptions === null || agentExceptionFor(exceptions, origin.agentPageId ?? null)?.level === 'no_access') return null;
+    }
     const verdict = decideEnvReach({
       actorId: actor.userId,
       conversationKind: 'global',

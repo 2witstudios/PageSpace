@@ -21,10 +21,23 @@
  * the SAME unsigned frame it sent before, under the same principal, as a fresh
  * grant carrying a server-signed `approvalIntent { challengeId, scope,
  * expiresAt }`. The MACHINE looks the frozen request up by that id,
- * byte-compares the re-issued request against it, and runs only on a match
+ * byte-compares the re-issued request against it — argument by argument, and
+ * by the grant's `argsHash` for a write's bytes — and runs only on a match
  * (`approval_mismatch` otherwise — including for a challenge the machine
  * never froze). This route can only ask the machine to
  * honour a question the machine itself framed; it cannot introduce a request.
+ *
+ * **One click, no passkey (LEN-1, ADR 0010).** Being signed in to the same
+ * account, as the machine's owner, with the CSRF token, is what stands behind
+ * the click. Until 2026-12 it also carried a WebAuthn assertion the machine
+ * verified itself; the founder ruled re-authentication out of the flow of
+ * work. What still protects the owner is unchanged and lives on the machine:
+ * the challenge lookup, the byte-compare, the expiry and the scope.
+ *
+ * **The `chat` scope (LEN-3).** Besides once / session / 30d / until revoked,
+ * the owner may remember an answer for THIS one conversation: the machine
+ * holds it in its process, bound to the conversation that asked, and it is
+ * gone when the daemon stops.
  *
  * **After the challenge TTL ⇒ `approval_expired`** (410): the frozen request
  * dies with the grant that framed it, on the machine and here.
@@ -45,32 +58,17 @@ import { getPendingApprovalStore, type PendingEnvApproval } from '@/lib/env-brid
 import { getApprovalMirrorStore, getDriveEnvStore, markEnvApprovalAcknowledged, markEnvApprovalRevoked, rememberEnvApproval } from '@/lib/drive-envs/drive-envs-runtime';
 import { revokeLocalEnvApproval } from '@/lib/env-bridge/revoke';
 import { approvalExpiry } from '@pagespace/lib/env-bridge/decide-approval';
-import { approvalAssertionSchema } from '@pagespace/lib/env-bridge/grant';
-import { deriveOwnerApprovalChallenge } from '@pagespace/lib/env-bridge/owner-approval';
-import { envBridgeSha256 } from '@/lib/env-bridge/crypto';
 import { peekPtyChannelRegistry } from '@/lib/env-bridge/pty-channels';
 import { replayToInstance, resolveHolderRoute } from '@/lib/env-bridge/instance-routing';
 
 const AUTH_OPTIONS_READ = { allow: ['session'] as const, requireCSRF: false };
 const AUTH_OPTIONS_WRITE = { allow: ['session'] as const, requireCSRF: true };
 
+/** The decision and, for Allow, how long to remember it. Nothing else: no proof of the owner rides a click (LEN-1). */
 const bodySchema = z
   .object({
     decision: z.enum(['allow', 'deny']),
     scope: z.enum(ENV_APPROVAL_SCOPES).optional(),
-    /**
-     * The owner's WebAuthn assertion (hardening B, leaf B3). Deliberately
-     * added to a `.strict()` schema — an unknown field is a 400 here, so this
-     * had to be opened on purpose.
-     *
-     * The server RELAYS it and does not verify it. That is not an oversight
-     * and it is not the step-up flow's shape: the party that must be
-     * convinced a human clicked is the MACHINE, and a check performed here
-     * would be exactly the server-attestation this whole change exists to
-     * remove. Optional at this layer so the machine — not this route — is
-     * what refuses a click without one, with its own typed reason.
-     */
-    assertion: approvalAssertionSchema.optional(),
   })
   .strict();
 
@@ -92,7 +90,7 @@ async function replayIfHeldElsewhere(request: Request, challengeId: string): Pro
 }
 
 /** The pending entry and the sibling it belongs to, or the response that ends the request. */
-async function loadForOwner(request: Request, challengeId: string, userId: string, now: number): Promise<{ ok: true; pending: PendingEnvApproval; ownerId: string; sibling: NonNullable<LocalSibling> } | { ok: false; response: Response }> {
+async function loadForOwner(request: Request, challengeId: string, userId: string, now: number): Promise<{ ok: true; pending: PendingEnvApproval; ownerId: string; sibling: Awaited<ReturnType<Awaited<ReturnType<typeof getDriveEnvStore>>['findLocalByEnvId']>> } | { ok: false; response: Response }> {
   const pending = getPendingApprovalStore().get(challengeId, now);
   if (!pending) {
     auditRequest(request, { eventType: 'authz.access.denied', userId, resourceType: 'drive_env_approval', resourceId: challengeId, details: { route: 'env-bridge/approvals', reason: 'unknown_or_expired' } });
@@ -124,33 +122,6 @@ async function loadForOwner(request: Request, challengeId: string, userId: strin
   return { ok: true, pending, ownerId: sibling.ownerId, sibling };
 }
 
-/** The row's pinned owner credentials, as `drive_env_local` stores them. */
-type LocalSibling = Awaited<ReturnType<Awaited<ReturnType<typeof getDriveEnvStore>>['findLocalByEnvId']>>;
-
-/**
- * The WebAuthn options the card runs `startAuthentication` with. `available:
- * false` means the machine pinned nothing (or an empty set): the card must
- * say the approval has to be answered in the terminal instead, because the
- * daemon will refuse a chat click on this machine (leaf B5).
- */
-function webauthnOptionsFor(sibling: LocalSibling, challengeId: string, envId: string, request: PendingEnvApproval['pending']['request']) {
-  const pinned = sibling?.ownerCredentials ?? null;
-  const credentials = pinned?.credentials ?? [];
-  return {
-    available: credentials.length > 0,
-    rpId: pinned?.rpId ?? null,
-    /**
-     * ONE CHALLENGE PER SCOPE. The challenge binds the scope (Codex P1 on
-     * #2599) and the owner picks the scope on the card, after this response —
-     * so the card signs the one matching its selection. Deriving all four here
-     * keeps the browser free of hashing, and a card that signs the wrong one
-     * simply fails on the machine rather than approving anything.
-     */
-    challenges: Object.fromEntries(ENV_APPROVAL_SCOPES.map((scope) => [scope, deriveOwnerApprovalChallenge({ envId, challengeId, request, scope }, envBridgeSha256)])) as Record<(typeof ENV_APPROVAL_SCOPES)[number], string>,
-    allowCredentials: credentials.map((credential) => ({ id: credential.credentialId, type: 'public-key' as const })),
-  };
-}
-
 export async function GET(request: Request, context: Params) {
   if (!isLocalEnvsEnabled()) return NextResponse.json({ error: 'Not found' }, { status: 404 });
   try {
@@ -176,15 +147,18 @@ export async function GET(request: Request, context: Params) {
       // word the server or the model composed.
       ...(pending.pending.files !== undefined && { files: pending.pending.files }),
       scopes: ENV_APPROVAL_SCOPES,
-      // What the card needs to run the WebAuthn ceremony (hardening B). The
-      // challenge is DERIVED from the frozen request, never random, and the
-      // machine recomputes it from the request IT froze — so a wrong
-      // challenge here cannot make anything run, it only fails the click.
-      // `allowCredentials` is the set the MACHINE pinned at enrolment, not
-      // every passkey the owner has: offering a key registered since would
-      // have them touch one the daemon then refuses, with nothing to explain
-      // it.
-      webauthn: webauthnOptionsFor(sibling, challengeId, pending.envId, pending.pending.request),
+      // What an approval would cover, in the MACHINE's own closed vocabulary
+      // (LEN-3, LEN-4): `program` (the named programs), `command` (one exact
+      // command line), `folder`, `file`, or `never` (a terminal, or a command
+      // on the always-ask list). `alwaysAsk` is the machine's reason for
+      // asking at Full access (LEN-9). Passed through untouched: the card
+      // never renders a word the server or the model composed.
+      coverage: pending.pending.coverage,
+      ...(pending.pending.alwaysAsk !== undefined && { alwaysAsk: pending.pending.alwaysAsk }),
+      // The computer's level and the one the machine said it applies (LEN-7,
+      // LEN-8), so the card can say why it is asking. `null` until known.
+      accessLevel: sibling?.accessLevel ?? null,
+      effectiveAccessLevel: sibling?.effectiveAccessLevel ?? null,
     });
   } catch (error) {
     loggers.api.error('Failed to read a pending environment approval', error instanceof Error ? error : new Error(String(error)));
@@ -226,15 +200,12 @@ function outcomeOf(challengeId: string, scope: RequestEnvApprovalOutput['scope']
       return { challengeId, outcome: 'allowed', scope };
     case 'approval_revoke_result':
     case 'pause_result':
+    case 'access_level_result':
       // Not an answer to a grant; a click can never be answered by an ack.
       return { challengeId, outcome: 'failed', error: 'unexpected_frame' };
     case 'grant_denied':
       if (reply.reason === 'approval_mismatch') return { challengeId, outcome: 'mismatch', error: reply.reason };
       if (reply.reason === 'approval_expired') return { challengeId, outcome: 'expired', error: reply.reason };
-      if (reply.reason === 'approval_unproven') {
-        // Say what to fix, because the question is still answerable.
-        return { challengeId, outcome: 'failed', error: 'approval_unproven: the machine could not verify that you clicked. Approve in the terminal running "pagespace env connect", or — if this machine has no passkey pinned — register one and re-enrol it. The request is still pending until it expires.' };
-      }
       return { challengeId, outcome: 'failed', error: reply.reason };
   }
 }
@@ -250,7 +221,7 @@ export async function POST(request: Request, context: Params) {
 
     const body = await request.json().catch(() => null);
     const parsed = bodySchema.safeParse(body);
-    if (!parsed.success) return NextResponse.json({ error: 'decision (allow | deny) is required; scope is one of once | session | 30d | until_revoked' }, { status: 400 });
+    if (!parsed.success) return NextResponse.json({ error: `decision (allow | deny) is required; scope is one of ${ENV_APPROVAL_SCOPES.join(' | ')}` }, { status: 400 });
 
     const now = Date.now();
     const loaded = await loadForOwner(request, challengeId, auth.userId, now);
@@ -282,12 +253,10 @@ export async function POST(request: Request, context: Params) {
     const scope = parsed.data.scope ?? '30d';
     /**
      * Spent before the re-issue, so two concurrent clicks cannot both run —
-     * but RESTORED below when the machine's answer is not a decision (Codex on
-     * #2599). A proof the machine could not use is a recoverable error, and
-     * burning the question turns it into a dead end: the owner would be told
-     * "unproven" with nothing left to retry against, and the daemon still
-     * holds its own challenge (it only spends one on a verified allow), so the
-     * two would disagree until the TTL.
+     * but RESTORED below when the machine never answered (Codex on #2599):
+     * the owner has not decided anything, and the daemon still holds its own
+     * challenge (it only spends one on a verified allow), so burning the
+     * question here would leave the two disagreeing until the TTL.
      */
     if (!store.take(challengeId, Date.now())) {
       const output: RequestEnvApprovalOutput = { challengeId, outcome: 'expired' };
@@ -307,9 +276,8 @@ export async function POST(request: Request, context: Params) {
         frame: pending.frame,
         principal: pending.principal,
         ...(authorizeAssistantRequest && { assistant: true, authorizeAssistantRequest }),
-        // The assertion rides INSIDE the intent, so the grant signature covers
-        // it — relayed intact, never verified-and-discarded here.
-        approvalIntent: { challengeId, scope, expiresAt: pending.expiresAt, ...(parsed.data.assertion !== undefined && { assertion: parsed.data.assertion }) },
+        // The decision and the scope, signed INTO the grant: the whole of a click (LEN-1).
+        approvalIntent: { challengeId, scope, expiresAt: pending.expiresAt },
       });
     } catch (error) {
       terminals?.endAnswer(challengeId);
@@ -325,20 +293,17 @@ export async function POST(request: Request, context: Params) {
     // A terminal waiting on this answer (M2) takes the machine's verified reply and opens on its own stream.
     terminals?.completeApproval(challengeId, reply);
     terminals?.endAnswer(challengeId);
-    // `approval_unproven` means the machine could not USE the proof — no
-    // passkey pinned, a cancelled or malformed assertion, a scope it was not
-    // made for. The owner has not answered anything, and the daemon has not
-    // spent its challenge either, so neither does this.
-    if (reply.type === 'grant_denied' && reply.reason === 'approval_unproven') restorePending();
     // The MIRROR (GA wave 3, leaf 5): the machine remembered this approval
     // (it ran on a byte-compared match, under the challenge id, for every
     // scope but `once`), so the server records what the owner can now see and
     // revoke. Visibility only: nothing here can widen what runs.
-    // A terminal is never remembered by the machine (no durable subject), so there is nothing to mirror.
-    if (output.outcome === 'allowed' && scope !== 'once' && pending.pending.request.op !== 'pty_open') {
+    // A request the machine can never remember — a terminal, or a command on
+    // its always-ask list (`coverage: never`) — is not mirrored: there is
+    // nothing on the machine for a revoke to name.
+    if (output.outcome === 'allowed' && scope !== 'once' && pending.pending.request.op !== 'pty_open' && pending.pending.coverage !== 'never') {
       const frozen = pending.pending.request;
-      // A session-scoped row is tied to the daemon process that holds it (its last hello's epoch, Codex P2 #7).
-      const epoch = scope === 'session' ? ((await (await getDriveEnvStore()).findLocalByEnvId(pending.envId))?.daemonEpoch ?? null) : null;
+      // A chat- or session-scoped row is tied to the daemon process that holds it (its last hello's epoch, Codex P2 #7).
+      const epoch = scope === 'session' || scope === 'chat' ? ((await (await getDriveEnvStore()).findLocalByEnvId(pending.envId))?.daemonEpoch ?? null) : null;
       const argv = frozen.op === 'exec' ? [frozen.cmd ?? '', ...(frozen.args ?? [])].join(' ') : frozen.paths.join(', ');
       try {
         await rememberEnvApproval({ id: challengeId, envId: pending.envId, userId: auth.userId, op: frozen.op, summary: `${frozen.op}: ${argv}${frozen.op === 'exec' ? ` in ${frozen.cwd}` : ''}`, scope, daemonEpoch: epoch, createdAt: new Date(now), expiresAt: approvalExpiry(scope, now) === null ? null : new Date(approvalExpiry(scope, now)!) });

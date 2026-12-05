@@ -8,18 +8,16 @@ import { drives } from '@pagespace/db/schema/core';
 import { users } from '@pagespace/db/schema/auth';
 import { driveEnvs } from '@pagespace/db/schema/drive-envs';
 import { driveEnvLocal } from '@pagespace/db/schema/drive-env-local';
-import { consumeStepUpGrant } from '@pagespace/lib/auth/step-up-service';
 import { loadServerSigningKey } from '@pagespace/lib/auth/env-bridge-signing-key';
-import { listPasskeyPublicKeys, PASSKEY_CONFIG } from '@pagespace/lib/auth/passkey-service';
 import { hashToken } from '@pagespace/lib/auth/token-utils';
 import { generateUserCode, normalizeUserCode } from '@pagespace/lib/auth/oauth/user-code';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { checkDistributedRateLimit } from '@pagespace/lib/security/distributed-rate-limit';
 import {
   DESKTOP_PAIRING_CODE_KIND, DESKTOP_PAIRING_KIND, DESKTOP_PAIRING_POLL_GRACE_MS, DESKTOP_PAIRING_TTL_MS,
-  desktopPairingAction, desktopPairingDetails,
-  desktopPairingId, desktopPairingProof, desktopPairingUserCode, desktopPermissions, desktopPolicyOps,
+  desktopPairingDetails, desktopPairingId, desktopPairingProof, desktopPairingUserCode,
 } from '@pagespace/lib/env-bridge/desktop-pairing';
+import { accessLevelSchema } from '@pagespace/lib/env-bridge/access-level';
 import { DesktopPairingUnavailable } from '@pagespace/lib/services/drive-envs/drive-envs-store';
 import { isLocalMachineOwner } from '@pagespace/lib/permissions/local-environment-access';
 import { isLocalEnvsEnabled } from '@pagespace/lib/services/drive-envs/local-envs-enabled';
@@ -29,18 +27,24 @@ import { authenticateRequestWithOptions, isAuthError, isPrincipalDriveOwnerOrAdm
 import { createEnvInDrive } from '@/lib/drive-envs/drive-envs-runtime';
 
 const driveId = z.string().min(1).max(128);
-const stepUpToken = z.string().min(1).max(1024);
+/**
+ * Every action is the signed-in owner's own: a session cookie and the CSRF
+ * token are the whole of the authentication (LEN-5). Until 2026-12 `issue`
+ * and `approve` also demanded a passkey step-up token and the owner had to
+ * have a passkey registered; the founder ruled that out of the flow of work.
+ */
 const bodySchema = z.discriminatedUnion('action', [
-  z.strictObject({ action: z.literal('issue'), driveId, stepUpToken }),
-  z.strictObject({ action: z.literal('start'), driveId, machineName: driveEnvLabelSchema }),
+  z.strictObject({ action: z.literal('issue'), driveId }),
+  // The level the owner chose in Desktop's ONE consent dialog, before the code was shown (LEN-10).
+  z.strictObject({ action: z.literal('start'), driveId, machineName: driveEnvLabelSchema, accessLevel: accessLevelSchema }),
   z.strictObject({ action: z.literal('review'), userCode: desktopPairingUserCode }),
   z.strictObject({ action: z.literal('deny'), userCode: desktopPairingUserCode }),
-  z.strictObject({ action: z.literal('approve'), userCode: desktopPairingUserCode, stepUpToken }),
+  z.strictObject({ action: z.literal('approve'), userCode: desktopPairingUserCode }),
   z.strictObject({ action: z.literal('poll'), userCode: desktopPairingUserCode, deviceCode: desktopPairingId }),
   z.strictObject({ action: z.literal('inspect'), requestId: desktopPairingId }),
   z.strictObject({
     action: z.literal('finalize'), requestId: desktopPairingId,
-    machineName: driveEnvLabelSchema, permissions: desktopPermissions,
+    machineName: driveEnvLabelSchema, accessLevel: accessLevelSchema,
     machinePublicKey: z.string().length(60), signature: z.string().length(88),
   }),
   z.strictObject({ action: z.literal('status'), driveId, ownerId: z.string().min(1).max(128), envId: z.string().min(1).max(128) }),
@@ -50,6 +54,7 @@ const headers = { 'Cache-Control': 'no-store' };
 const fail = (error: string, status: number) => Response.json({ error }, { status, headers });
 const pairingCodePayload = z.object({
   ownerId: z.string(), origin: z.string(), driveId, machineName: driveEnvLabelSchema, deviceCodeHash: z.string(),
+  accessLevel: accessLevelSchema,
   status: z.enum(['pending', 'approved', 'denied']),
 });
 
@@ -108,7 +113,7 @@ export async function POST(request: Request) {
       const inserted = await db.insert(authHandoffTokens).values({
         tokenHash: hashToken(normalizeUserCode(userCode)),
         kind: DESKTOP_PAIRING_CODE_KIND,
-        payload: { ownerId: auth.userId, origin, driveId: body.driveId, machineName: body.machineName, deviceCodeHash: hashToken(deviceCode), status: 'pending' },
+        payload: { ownerId: auth.userId, origin, driveId: body.driveId, machineName: body.machineName, accessLevel: body.accessLevel, deviceCodeHash: hashToken(deviceCode), status: 'pending' },
         expiresAt,
       }).onConflictDoNothing().returning({ tokenHash: authHandoffTokens.tokenHash });
       if (!inserted.length) return fail('Could not start this request. Try again.', 503);
@@ -141,7 +146,8 @@ export async function POST(request: Request) {
         const [drive] = await db.select({ name: drives.name }).from(drives)
           .where(and(eq(drives.id, code.driveId), eq(drives.isTrashed, false))).limit(1);
         if (!drive) return fail('The drive is unavailable.', 404);
-        return Response.json({ machineName: code.machineName, driveId: code.driveId, driveName: drive.name }, { headers });
+        // The page names the computer, the drive and what will be possible on it: the level the owner chose in Desktop (LEN-5).
+        return Response.json({ machineName: code.machineName, driveId: code.driveId, driveName: drive.name, accessLevel: code.accessLevel }, { headers });
       }
     }
 
@@ -149,27 +155,21 @@ export async function POST(request: Request) {
       const issueDriveId = body.action === 'issue' ? body.driveId : code?.driveId;
       if (!issueDriveId) return fail('Start a new pairing request.', 410);
       if (!await isPrincipalDriveOwnerOrAdmin(auth, issueDriveId)) return fail('You no longer have permission to connect a computer to this drive.', 403);
-      const grant = await consumeStepUpGrant({
-        userId: auth.userId, token: body.stepUpToken,
-        actionBinding: desktopPairingAction(issueDriveId, origin, body.action === 'approve' ? body.userCode : undefined),
-      });
-      if (!grant.ok || grant.authentication.assurance !== 'user_verified_passkey') return fail('Confirm this request with your PageSpace passkey.', 403);
 
-      const [[owner], [drive], credentials] = await Promise.all([
+      const [[owner], [drive]] = await Promise.all([
         db.select({ email: users.email }).from(users).where(eq(users.id, auth.userId)).limit(1),
         db.select({ name: drives.name }).from(drives).where(and(eq(drives.id, issueDriveId), eq(drives.isTrashed, false))).limit(1),
-        listPasskeyPublicKeys(auth.userId),
       ]);
       if (!owner || !drive) return fail('The account or drive is unavailable.', 404);
-      if (credentials.length === 0) return fail('Add a passkey in Settings → Account to connect this computer.', 403);
       const signingKey = loadServerSigningKey();
       const requestId = randomBytes(32).toString('base64url');
       const envId = createId();
+      // The trust snapshot the two ends pin: the machine proves its key against
+      // it at finalize. Nothing about the owner's passkeys (LEN-2, ADR 0010).
       const payload = desktopPairingDetails.parse({
         ownerId: auth.userId, account: owner.email, driveId: issueDriveId, driveName: drive.name, origin,
         envId, enrollmentId: `dsk_${envId}`, serverKeyId: signingKey.keyId,
         serverPublicKey: Buffer.from(signingKey.publicKey).toString('base64'),
-        ownerApproval: { rpId: PASSKEY_CONFIG.rpId, origin: PASSKEY_CONFIG.origin, credentials },
       });
       if (body.action === 'approve' && code) {
         const changed = await db.transaction(async (tx) => {
@@ -233,24 +233,23 @@ export async function POST(request: Request) {
     const fingerprint = proveDevice(body, pairing);
     if (!fingerprint) return fail('Desktop could not prove possession of its device key.', 403);
 
-    // Desktop already persisted this exact trust snapshot. If it changed,
-    // start a new request so the two ends can never pin different credentials.
+    // Desktop already persisted this exact trust snapshot. If the server's
+    // signing key changed, start a new request so the two ends can never pin
+    // different keys.
     const signingKey = loadServerSigningKey();
-    const currentPasskeys = await listPasskeyPublicKeys(auth.userId);
     if (signingKey.keyId !== pairing.serverKeyId ||
-      Buffer.from(signingKey.publicKey).toString('base64') !== pairing.serverPublicKey ||
-      !pairing.ownerApproval.credentials.every((key) => currentPasskeys.some(
-        (current) => current.credentialId === key.credentialId && current.publicKeyCose === key.publicKeyCose,
-      ))) return fail('The signing keys changed. Start a new pairing request.', 409);
+      Buffer.from(signingKey.publicKey).toString('base64') !== pairing.serverPublicKey) return fail('The signing keys changed. Start a new pairing request.', 409);
 
+    // The computer is created at the level the owner chose in Desktop's one
+    // consent dialog (LEN-10), signed into the proof above with the device key.
     const result = await createEnvInDrive({
       driveId: pairing.driveId, createdBy: auth.userId, name: `${body.machineName.slice(0, 54)} (${pairing.envId.slice(-6)})`,
       local: {
-        ownerId: auth.userId, label: body.machineName, serverPolicy: { ops: desktopPolicyOps(body.permissions), checkpoint: false },
+        ownerId: auth.userId, label: body.machineName, accessLevel: body.accessLevel,
         desktop: {
           requestHash, origin, envId: pairing.envId, enrollmentId: pairing.enrollmentId,
           machinePublicKey: body.machinePublicKey, machineKeyFingerprint: fingerprint,
-          serverKeyId: pairing.serverKeyId, ownerCredentials: pairing.ownerApproval,
+          serverKeyId: pairing.serverKeyId, accessLevel: body.accessLevel,
         },
       },
     });
@@ -263,12 +262,12 @@ export async function POST(request: Request) {
     }
     auditRequest(request, {
       eventType: 'auth.token.created', userId: auth.userId, resourceType: 'drive_env', resourceId: result.env.id,
-      details: { route: 'env-bridge/desktop-pairing', kind: 'machine_key_pinned', driveId: pairing.driveId },
+      details: { route: 'env-bridge/desktop-pairing', kind: 'machine_key_pinned', driveId: pairing.driveId, accessLevel: body.accessLevel },
     });
-    return Response.json({ enrolled: true }, { status: 201, headers });
+    return Response.json({ enrolled: true, accessLevel: body.accessLevel }, { status: 201, headers });
   } catch (error) {
     if (error instanceof DesktopPairingUnavailable) return fail('This pairing request expired or was already used.', 410);
-    loggers.api.error('Desktop pairing failed');
+    loggers.api.error('Desktop pairing failed', error instanceof Error ? error : new Error(String(error)));
     return fail('PageSpace could not complete Desktop pairing. Try again.', 500);
   }
 }

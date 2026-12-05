@@ -157,8 +157,8 @@ function endReasonForDenial(reason: string): LocalPtyEndReason {
   if (reason === DESKTOP_PERMISSION_DENIED) return reason;
   if (reason === 'declined') return 'declined';
   if (reason === 'approval_expired') return 'approval_expired';
-  // The machine had nowhere to ask its owner that it could trust the answer from.
-  if (reason === 'ask_unavailable' || reason === 'approval_unproven') return 'approval_unavailable';
+  // The machine had nowhere to ask its owner (no terminal, no challenge store).
+  if (reason === 'ask_unavailable') return 'approval_unavailable';
   if (reason === 'paused') return 'paused';
   if (reason === 'op_not_advertised' || reason === 'unsupported') return 'unsupported';
   return 'denied';
@@ -238,8 +238,6 @@ export class PtyChannelRegistry {
   completeApproval(challengeId: string, reply: MachineResultFrame): boolean {
     const waiting = this.pending.get(challengeId);
     if (waiting === undefined) return false;
-    // A proof the machine could not use leaves the question standing (the click route restores it too).
-    if (reply.type === 'grant_denied' && reply.reason === 'approval_unproven') return true;
     this.pending.delete(challengeId);
     clearTimeout(waiting.timer);
     void this.settle(waiting.envId, waiting.frame, waiting.ephemeral, waiting.listener, reply);

@@ -3,7 +3,8 @@
  *
  * GET    → { env }                          — any accepted member of the drive
  * PATCH  { name } → { env }                 — drive OWNER or ADMIN
- * PATCH  { serverPolicy } → { env, serverPolicy } — the ENV OWNER only (D-6)
+ * PATCH  { accessLevel } → { env, accessLevel, machine } — the ENV OWNER only (D-6; LEN-7, LEN-8)
+ * PATCH  { agentExceptions } → { env, agentExceptions } — the ENV OWNER only (D-6; LEN-13)
  * PATCH  { paused } → { env, paused }       — the ENV OWNER only (D-6; Stop / Resume, GA wave 3)
  * PATCH  { visibleToGlobalAssistant } → { env, visibleToGlobalAssistant } — the ENV OWNER only (D-6)
  * DELETE ?force=true → { deleted }          — drive OWNER or ADMIN
@@ -15,13 +16,18 @@
  * alone, so the toggle is the owner's too, by `drive_env_local.ownerId` and
  * never by a drive role. Default off; absence is never a grant.
  *
- * **Four PATCH fields, four rules, one per request.** A rename is drive
- * administration, so it keeps the owner-or-admin gate. `serverPolicy` — what
- * PageSpace may ask a LOCAL machine to do, enforced at signing (GA wave 1) —
- * belongs to the human who enrolled the machine and to nobody else: the check
- * is against `drive_env_local.ownerId`, never a drive role, and a drive admin
- * who did not enrol it is refused 403 naming the owner ([D-6]). The store
- * write is a compare-and-set on `(envId, ownerId, revokedAt IS NULL)`.
+ * **Five PATCH fields, five rules, one per request.** A rename is drive
+ * administration, so it keeps the owner-or-admin gate. `accessLevel` — the one
+ * setting for what an agent may do on a LOCAL computer (LEN-7; it replaced the
+ * per-operation `serverPolicy`, which is now derived from the level and
+ * enforced at signing) — belongs to the human who enrolled the machine and to
+ * nobody else: the check is against `drive_env_local.ownerId`, never a drive
+ * role, and a drive admin who did not enrol it is refused 403 naming the owner
+ * ([D-6]). The store write is a compare-and-set on `(envId, ownerId, revokedAt
+ * IS NULL)`. On success the level is delivered to the machine as a signed
+ * update and the answer is honest about its reach, exactly as a pause is: 200
+ * when the machine signed for it, 202 when it went out unacknowledged or this
+ * replica holds no socket (the holder delivers on its next heartbeat).
  *
  * **`driveId` is checked against the row, not trusted from the path.** An env's
  * id is globally unique, so a member of drive A could otherwise reach drive B's
@@ -65,7 +71,8 @@ import {
   readEnvDTO,
   resolveEnvInDrive,
   revokeEnv,
-  setEnvServerPolicy,
+  setEnvAccessLevel,
+  setEnvAgentExceptions,
   setEnvPaused,
   setEnvGlobalAssistantVisibility,
   toDriveEnvDTO,
@@ -119,7 +126,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ drive
     const body = await request.json().catch(() => null);
     const parsed = patchDriveEnvRequestSchema.safeParse(body);
     if (!parsed.success) {
-      return NextResponse.json({ error: 'Exactly one of a non-empty environment name, a server policy ({ ops: [exec | fs_read | fs_write], checkpoint: false }), paused (true | false), or visibleToGlobalAssistant (true | false) is required' }, { status: 400 });
+      return NextResponse.json({ error: 'Exactly one of a non-empty environment name, an access level (files_only | ask_me | full_access), per-agent exceptions, paused (true | false), or visibleToGlobalAssistant (true | false) is required' }, { status: 400 });
     }
 
     // ---- visibleToGlobalAssistant: the env OWNER only (D-6). Whether the
@@ -213,15 +220,17 @@ export async function PATCH(request: Request, context: { params: Promise<{ drive
       return NextResponse.json(body, { status: machine !== null && machine.kind === 'unacknowledged' ? 202 : 200 });
     }
 
-    // ---- serverPolicy: the env OWNER only (D-6). No drive role is consulted:
-    // a plain member who enrolled the machine may; an admin who did not may not.
-    if (parsed.data.serverPolicy !== undefined) {
+    // ---- accessLevel: the env OWNER only (D-6; LEN-7, LEN-8, LEN-11). No
+    // drive role is consulted: a plain member who enrolled the machine may;
+    // an admin who did not may not. PageSpace's signing allow-set follows the
+    // level in the same write, and the machine is told at once.
+    if (parsed.data.accessLevel !== undefined) {
       const env = await resolveEnvInDrive(envId, driveId);
       if (!env) return NextResponse.json({ error: 'Environment not found' }, { status: 404 });
       if (env.substrate !== 'local') {
-        return NextResponse.json({ error: 'Only a local environment has a server policy', reason: 'not_local' }, { status: 409 });
+        return NextResponse.json({ error: 'Only a local computer has an access level', reason: 'not_local' }, { status: 409 });
       }
-      const result = await setEnvServerPolicy({ envId, requesterId: auth.userId, serverPolicy: parsed.data.serverPolicy });
+      const result = await setEnvAccessLevel({ envId, requesterId: auth.userId, accessLevel: parsed.data.accessLevel });
       if (!result.ok) {
         if (result.reason === 'not_owner') {
           auditRequest(request, {
@@ -229,25 +238,91 @@ export async function PATCH(request: Request, context: { params: Promise<{ drive
             userId: auth.userId,
             resourceType: 'drive_env',
             resourceId: envId,
-            details: { route: 'drive-envs', operation: 'set_server_policy', driveId, ownerId: result.ownerId },
+            details: { route: 'drive-envs', operation: 'set_access_level', driveId, ownerId: result.ownerId, accessLevel: parsed.data.accessLevel },
             riskScore: 0.4,
           });
           return NextResponse.json(
-            { error: `Only this machine's owner (the user who enrolled it, ${result.ownerId}) can change what it may run — drive admins can delete or revoke it, but not drive it`, reason: 'not_owner', ownerId: result.ownerId },
+            { error: `Only this machine's owner (the user who enrolled it, ${result.ownerId}) can change its access level — drive admins can delete or revoke it, but not drive it`, reason: 'not_owner', ownerId: result.ownerId },
             { status: 403 },
           );
         }
         if (result.reason === 'not_found') return NextResponse.json({ error: 'Environment not found' }, { status: 404 });
         return NextResponse.json({ error: 'This environment has been revoked', reason: 'revoked' }, { status: 409 });
       }
+      // Honest about the MACHINE, as a pause is: the level is stored and signs
+      // from now on whatever the machine said; `machine` says whether the
+      // machine has confirmed it applies it.
+      const machine = result.machine;
       auditRequest(request, {
         eventType: 'data.write',
         userId: auth.userId,
         resourceType: 'drive_env',
         resourceId: envId,
-        details: { route: 'drive-envs', operation: 'set_server_policy', driveId, envId, ops: result.serverPolicy.ops },
+        details: {
+          route: 'drive-envs', operation: 'set_access_level', driveId, envId, accessLevel: result.accessLevel, machine: machine.kind,
+          ...(machine.kind === 'acknowledged' && { effectiveLevel: machine.effectiveLevel }),
+        },
+        // Widening to Full access is the one change here an audit reader must not miss.
+        riskScore: result.accessLevel === 'full_access' ? 0.5 : 0.2,
       });
-      return NextResponse.json({ env: await readEnvDTO(env), serverPolicy: result.serverPolicy });
+      // Re-read: the DTO reports the row as WRITTEN and, on an ack, the level the machine said it applies.
+      const updated = await resolveEnvInDrive(envId, driveId);
+      const body = {
+        env: await readEnvDTO(updated ?? env),
+        accessLevel: result.accessLevel,
+        machine: machine.kind,
+        ...(machine.kind === 'acknowledged' && { effectiveLevel: machine.effectiveLevel }),
+      };
+      return NextResponse.json(body, { status: machine.kind === 'acknowledged' || machine.kind === 'already_acknowledged' ? 200 : 202 });
+    }
+
+    // ---- agentExceptions: the env OWNER only (D-6; LEN-13). The whole list
+    // is replaced. Ask me is an option only on a Full access computer: at any
+    // other level the computer already asks, so the rule is refused, not stored as a no-op.
+    if (parsed.data.agentExceptions !== undefined) {
+      const env = await resolveEnvInDrive(envId, driveId);
+      if (!env) return NextResponse.json({ error: 'Environment not found' }, { status: 404 });
+      if (env.substrate !== 'local') {
+        return NextResponse.json({ error: 'Only a local computer has per-agent exceptions', reason: 'not_local' }, { status: 409 });
+      }
+      const current = await readEnvDTO(env);
+      const currentLevel = 'accessLevel' in current ? current.accessLevel : null;
+      if (parsed.data.agentExceptions.some((exception) => exception.level === 'ask_me') && currentLevel !== 'full_access') {
+        return NextResponse.json({ error: 'Ask me is an exception only on a computer at Full access — at any other level it already asks', reason: 'ask_me_needs_full_access' }, { status: 400 });
+      }
+      const result = await setEnvAgentExceptions({ envId, requesterId: auth.userId, agentExceptions: parsed.data.agentExceptions });
+      if (!result.ok) {
+        if (result.reason === 'not_owner') {
+          auditRequest(request, {
+            eventType: 'authz.access.denied',
+            userId: auth.userId,
+            resourceType: 'drive_env',
+            resourceId: envId,
+            details: { route: 'drive-envs', operation: 'set_agent_exceptions', driveId, ownerId: result.ownerId },
+            riskScore: 0.4,
+          });
+          return NextResponse.json(
+            { error: `Only this machine's owner (the user who enrolled it, ${result.ownerId}) can change which assistants may use it — drive admins can delete or revoke it, but not drive it`, reason: 'not_owner', ownerId: result.ownerId },
+            { status: 403 },
+          );
+        }
+        if (result.reason === 'not_found') return NextResponse.json({ error: 'Environment not found' }, { status: 404 });
+        return NextResponse.json({ error: 'This environment has been revoked', reason: 'revoked' }, { status: 409 });
+      }
+      // Read on EVERY later call (LEN-14): nothing to restart, no machine round trip.
+      auditRequest(request, {
+        eventType: 'data.write',
+        userId: auth.userId,
+        resourceType: 'drive_env',
+        resourceId: envId,
+        details: {
+          route: 'drive-envs', operation: 'set_agent_exceptions', driveId, envId,
+          exceptions: result.agentExceptions.map((exception) => (exception.agent === 'global' ? 'global' : `page:${exception.pageId}`)),
+          levels: result.agentExceptions.map((exception) => exception.level),
+        },
+      });
+      const updated = await resolveEnvInDrive(envId, driveId);
+      return NextResponse.json({ env: await readEnvDTO(updated ?? env), agentExceptions: result.agentExceptions });
     }
 
     // ---- name: drive administration (owner or admin), unchanged.

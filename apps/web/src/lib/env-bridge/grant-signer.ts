@@ -51,6 +51,13 @@ export interface SignGrantFrameInput {
    * a click re-issues.
    */
   readonly approvalIntent?: ApprovalIntent;
+  /**
+   * The per-agent mark (LEN-14): `true` when the request comes from an agent
+   * the owner gave an Ask me exception on a Full access computer. Signed INTO
+   * the grant like the intent, so the machine — not the server's word —
+   * decides that one request at Ask me. It can only lower.
+   */
+  readonly approvalRequired?: true;
 }
 
 export type SignGrantFrameResult =
@@ -85,26 +92,18 @@ export function signGrantFrame(input: SignGrantFrameInput): SignGrantFrameResult
     iat: input.now,
     exp: input.now + ttlMs,
     nonce: input.ids.nonce(),
+    // THE OWNER'S CLICK (LEN-1, ADR 0010): the decision and the scope, nothing
+    // else. Until 2026-12 it also carried a WebAuthn assertion; the founder
+    // ruled re-authentication out of the flow of work, and nothing on the wire
+    // names it any more.
     ...(input.approvalIntent !== undefined && {
       approvalIntent: {
         challengeId: input.approvalIntent.challengeId,
         scope: input.approvalIntent.scope,
         expiresAt: input.approvalIntent.expiresAt,
-        // THE OWNER'S PROOF (hardening B). Rebuilt field by field like every
-        // other value here, and it MUST be carried: the machine refuses a
-        // click it cannot verify, so an intent that arrives without this is
-        // not a weaker approval, it is a dead one — and the pending question
-        // has already been spent by the time the daemon says so.
-        ...(input.approvalIntent.assertion !== undefined && {
-          assertion: {
-            credentialId: input.approvalIntent.assertion.credentialId,
-            authenticatorData: input.approvalIntent.assertion.authenticatorData,
-            clientDataJSON: input.approvalIntent.assertion.clientDataJSON,
-            signature: input.approvalIntent.assertion.signature,
-          },
-        }),
       },
     }),
+    ...(input.approvalRequired === true && { approvalRequired: true as const }),
   };
   const sig = Buffer.from(key.sign(encodeGrant(grant))).toString('base64');
 
@@ -119,11 +118,9 @@ export function signGrantFrame(input: SignGrantFrameInput): SignGrantFrameResult
     iat: grant.iat,
     exp: grant.exp,
     nonce: grant.nonce,
-    // Deep-copied: a shallow spread would put the caller's own assertion object
-    // on the wire record, and the encoded bytes must come from the typed grant.
-    ...(grant.approvalIntent !== undefined && {
-      approvalIntent: { ...grant.approvalIntent, ...(grant.approvalIntent.assertion !== undefined && { assertion: { ...grant.approvalIntent.assertion } }) },
-    }),
+    // Copied: the encoded bytes must come from the typed grant, never from a caller's object.
+    ...(grant.approvalIntent !== undefined && { approvalIntent: { ...grant.approvalIntent } }),
+    ...(grant.approvalRequired === true && { approvalRequired: true }),
   };
   return { ok: true, frame: { ...input.frame, grant: wireGrant, sig } as GrantFrame, grant, keyId: key.keyId };
 }

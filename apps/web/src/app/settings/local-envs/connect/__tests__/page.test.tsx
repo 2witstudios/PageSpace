@@ -5,12 +5,10 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import ConnectComputerPage from '../page';
 
 const mocks = vi.hoisted(() => ({
-  confirm: vi.fn(),
   post: vi.fn(),
   fetchJSON: vi.fn(),
 }));
 
-vi.mock('@/lib/auth/step-up-ceremony', () => ({ runWebauthnStepUp: mocks.confirm }));
 vi.mock('@/lib/auth/auth-fetch', () => ({ fetchJSON: mocks.fetchJSON, post: mocks.post }));
 
 function renderPage() {
@@ -31,105 +29,66 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+/**
+ * LEN-5 — a device code plus a signed-in owner pairs a computer. Nothing on
+ * this page runs a passkey ceremony; an owner with none registered completes
+ * both directions, and no button or sentence mentions one.
+ */
 describe('Connect this computer', () => {
   test('shows failed drive loading and retries', async () => {
     mocks.fetchJSON.mockRejectedValueOnce(new Error('offline'));
     renderPage();
 
     expect((await screen.findByRole('alert')).textContent).toContain('Could not load your drives.');
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Confirm with a passkey' }).disabled).toBe(true);
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Create pairing request' }).disabled).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
 
     await screen.findByRole('option', { name: 'Project' });
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
-  test('confirms the selected drive with a passkey and hands Desktop only the request identifier', async () => {
+  test('LEN-5: issues the request for the selected drive on the signed-in session alone — no step-up token — and hands Desktop only the request identifier', async () => {
     const requestId = 'a'.repeat(43);
-    mocks.confirm.mockResolvedValue('step-up-grant');
     mocks.post.mockResolvedValue({ requestId });
     renderPage();
 
     await screen.findByRole('option', { name: 'Project' });
     expect(screen.queryByRole('option', { name: 'Other drive' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm with a passkey' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create pairing request' }));
 
     const handoff = await screen.findByRole('link', { name: 'Open PageSpace Desktop' });
     expect(handoff.getAttribute('href')).toBe(`pagespace://connect-computer?request=${requestId}`);
-    expect(mocks.confirm).toHaveBeenCalledWith({
-      purpose: 'desktop-environment-pairing', driveId: 'project-drive', origin: window.location.origin,
-    }, expect.any(AbortSignal));
-    expect(mocks.post).toHaveBeenCalledWith('/api/env-bridge/desktop-pairing', {
-      action: 'issue', driveId: 'project-drive', stepUpToken: 'step-up-grant',
-    }, { signal: expect.any(AbortSignal) });
+    expect(mocks.post).toHaveBeenCalledTimes(1);
+    const [path, body] = mocks.post.mock.calls[0] as [string, Record<string, unknown>];
+    expect(path).toBe('/api/env-bridge/desktop-pairing');
+    expect(body).toEqual({ action: 'issue', driveId: 'project-drive' });
   });
 
-  test('guides a user with no passkey to account settings without issuing a pairing request', async () => {
-    mocks.confirm.mockRejectedValue(new Error('no_passkey'));
-    renderPage();
-
-    await screen.findByRole('option', { name: 'Project' });
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm with a passkey' }));
-
-    expect((await screen.findByRole('link', { name: 'Open account settings' })).getAttribute('href')).toBe('/settings/account');
-    expect(mocks.post).not.toHaveBeenCalled();
-  });
-
-  test('times out a stalled passkey attempt and ignores a late verification', async () => {
-    const stalled = Promise.withResolvers<string>();
-    mocks.confirm.mockReturnValueOnce(stalled.promise);
+  test('LEN-5: no button or sentence on the page mentions a passkey', async () => {
     renderPage();
     await screen.findByRole('option', { name: 'Project' });
-    vi.useFakeTimers();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm with a passkey' }));
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Verifying passkey…' }).disabled).toBe(true);
-    await act(() => vi.advanceTimersByTimeAsync(90_000));
-    expect(screen.getByRole('alert').textContent).toContain('Passkey verification timed out');
-    const signal = mocks.confirm.mock.calls[0][1] as AbortSignal;
-    expect(signal.aborted).toBe(true);
-    await act(async () => stalled.resolve('late-test-grant'));
-    expect(mocks.post).not.toHaveBeenCalled();
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Confirm with a passkey' }).disabled).toBe(false);
+    expect(document.body.textContent).not.toMatch(/passkey|authenticator|Touch ID|Windows Hello/i);
+    expect(screen.queryByRole('link', { name: 'Open account settings' })).toBeNull();
   });
 
-  test('offers retry help after an ambiguous WebAuthn rejection', async () => {
-    const privacySpec = 'https://www.w3.org/TR/webauthn-2/#sctn-privacy-considerations-client';
-    mocks.confirm.mockRejectedValueOnce(Object.assign(
-      new Error(`The operation either timed out or was not allowed. See: ${privacySpec}`), { name: 'NotAllowedError' },
-    ));
-    renderPage();
-    await screen.findByRole('option', { name: 'Project' });
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm with a passkey' }));
-
-    const alert = await screen.findByRole('alert');
-    expect(document.body.textContent).not.toContain(privacySpec);
-    expect(alert.textContent).toContain('Try again from the browser or device where you saved it');
-    expect(screen.getByRole('link', { name: 'Open account settings' }).getAttribute('href')).toBe('/settings/account');
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Confirm with a passkey' }).disabled).toBe(false);
-    expect(mocks.post).not.toHaveBeenCalled();
-  });
-
-  test('times out a stalled issue request and can pair with a fresh verification', async () => {
+  test('times out a stalled issue request, aborts it, and can pair on a retry', async () => {
     const stalled = Promise.withResolvers<{ requestId: string }>();
-    mocks.confirm.mockResolvedValue('step-up-grant');
     mocks.post.mockReturnValueOnce(stalled.promise).mockResolvedValueOnce({ requestId: 'b'.repeat(43) });
     renderPage();
     await screen.findByRole('option', { name: 'Project' });
     vi.useFakeTimers();
 
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Confirm with a passkey' })));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Create pairing request' })));
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Creating pairing request…' }).disabled).toBe(true);
     await act(() => vi.advanceTimersByTimeAsync(15_000));
     expect(screen.getByRole('alert').textContent).toContain('Creating the Desktop pairing request timed out');
     const { signal } = mocks.post.mock.calls[0][2] as { signal: AbortSignal };
     expect(signal.aborted).toBe(true);
 
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Confirm with a passkey' })));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Create pairing request' })));
     await act(async () => stalled.resolve({ requestId: 'a'.repeat(43) }));
     expect(screen.getByRole('link', { name: 'Open PageSpace Desktop' }).getAttribute('href'))
       .toBe(`pagespace://connect-computer?request=${'b'.repeat(43)}`);
-    expect(mocks.confirm).toHaveBeenCalledTimes(2);
   });
 
   test('directs an older Desktop client to update or use the CLI', async () => {
@@ -138,8 +97,8 @@ describe('Connect this computer', () => {
 
     expect((await screen.findByRole('alert')).textContent).toContain('This version of PageSpace Desktop cannot pair');
     expect(screen.getByRole('link', { name: 'Advanced setup with the PageSpace CLI' })).toBeDefined();
-    expect(screen.queryByRole('button', { name: 'Confirm with a passkey' })).toBeNull();
-    expect(mocks.confirm).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Create pairing request' })).toBeNull();
+    expect(mocks.post).not.toHaveBeenCalled();
   });
 
   test.each([
@@ -152,9 +111,9 @@ describe('Connect this computer', () => {
 
     expect((await screen.findByRole('alert')).textContent).toContain('requires PageSpace Desktop on Windows or macOS 15.4 or later');
     expect(screen.queryByRole('button', { name: 'Open in system browser' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Confirm with a passkey' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Create pairing request' })).toBeNull();
     expect(openSetup).not.toHaveBeenCalled();
-    expect(mocks.confirm).not.toHaveBeenCalled();
+    expect(mocks.post).not.toHaveBeenCalled();
   });
 
   test.each(['darwin', 'win32'])('offers a browser address and retry when opening the system browser stalls on %s', async (platform) => {
@@ -174,26 +133,38 @@ describe('Connect this computer', () => {
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Open in system browser' })));
     expect(screen.getByRole('status').textContent).toContain('Continue pairing in your browser');
     expect(openSetup).toHaveBeenLastCalledWith('project-drive');
-    expect(mocks.confirm).not.toHaveBeenCalled();
+    expect(mocks.post).not.toHaveBeenCalled();
   });
 
-  test('reviews a device code with a risk explanation and binds Allow to the code with a passkey', async () => {
+  test('LEN-5: reviews a device code naming the computer, the drive and what will be possible on it, and Allow is ONE click with no passkey', async () => {
     const userCode = 'ABCD-EFGH';
     window.history.replaceState(null, '', `/settings/local-envs/connect/${userCode}`);
-    mocks.confirm.mockResolvedValue('step-up-grant');
-    mocks.post.mockResolvedValueOnce({ machineName: 'My Mac', driveId: 'project-drive', driveName: 'Project' })
+    mocks.post.mockResolvedValueOnce({ machineName: 'My Mac', driveId: 'project-drive', driveName: 'Project', accessLevel: 'ask_me' })
       .mockResolvedValueOnce({ status: 'approved' });
     renderPage();
 
-    expect(await screen.findByText(/those actions run with your user account/)).toBeDefined();
+    // The page names the computer, the drive, the code — and what will be possible: the level the owner chose in Desktop.
+    // The names are set in their own elements, so they stand out on the page.
+    expect((await screen.findAllByText('My Mac')).length).toBeGreaterThan(0);
+    expect(screen.getByText('ABCD-EFGH')).toBeDefined();
+    expect(document.body.textContent).toContain('This computer is requesting access to');
+    expect(document.body.textContent).toContain('Project');
+    expect(document.body.textContent).toContain('It will be connected at Ask me: Read and write files, and run commands or open terminals once you approve each new program.');
     expect(screen.getByRole('button', { name: 'Deny' })).toBeDefined();
-    fireEvent.click(screen.getByRole('button', { name: 'Allow with a passkey' }));
+    expect(document.body.textContent).not.toMatch(/passkey/i);
+    fireEvent.click(screen.getByRole('button', { name: 'Allow' }));
 
-    expect((await screen.findByRole('status')).textContent).toContain('Pairing approved');
-    expect(mocks.confirm).toHaveBeenCalledWith(expect.objectContaining({ userCode, driveId: 'project-drive' }), expect.any(AbortSignal));
-    expect(mocks.post).toHaveBeenLastCalledWith('/api/env-bridge/desktop-pairing', {
-      action: 'approve', userCode, stepUpToken: 'step-up-grant',
-    }, { signal: expect.any(AbortSignal) });
+    expect((await screen.findByRole('status')).textContent).toContain('Pairing approved. My Mac is connected to Project at Ask me.');
+    expect(mocks.post).toHaveBeenLastCalledWith('/api/env-bridge/desktop-pairing', { action: 'approve', userCode }, { signal: expect.any(AbortSignal) });
     expect(screen.queryByRole('link', { name: 'Open PageSpace Desktop' })).toBeNull();
+  });
+
+  test('the approval page says "local environment" only when the request came from an older Desktop build that named no level', async () => {
+    window.history.replaceState(null, '', '/settings/local-envs/connect/ABCD-EFGH');
+    mocks.post.mockResolvedValueOnce({ machineName: 'My Mac', driveId: 'project-drive', driveName: 'Project' });
+    renderPage();
+    expect((await screen.findAllByText('My Mac')).length).toBeGreaterThan(0);
+    expect(document.body.textContent).toContain('PageSpace can read files in the folder chosen in Desktop');
+    expect(document.body.textContent).not.toContain('It will be connected at');
   });
 });

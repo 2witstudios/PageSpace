@@ -47,7 +47,7 @@ const PAID_DRIVE = 'drive-paid';
 const CLOUD_ENV = { id: 'j945few5ssv75k5ad0bowbb4', name: 'staging', substrate: 'sprite' as const, driveId: PAID_DRIVE };
 const LOCAL_ROW = {
   env: { id: 'dw9jthqyaza6ga3b6m5nmpqw', visibleToGlobalAssistant: true, name: 'mac', substrate: 'local' as const, driveId: 'drive-mine' },
-  local: { label: 'jono-macstudio', ownerId: 'free-tier-user', revokedAt: null },
+  local: { label: 'jono-macstudio', ownerId: 'free-tier-user', revokedAt: null, agentExceptions: [] } as Record<string, unknown>,
 };
 
 let originalFlag: string | undefined;
@@ -108,5 +108,66 @@ describe('LOCAL_ENVS_ENABLED gates local machines only', () => {
       const listed = await listGlobalAssistantEnvironments(credentialActor('viewer', null));
       expect(listed.some((row) => row.substrate === 'sprite'), `flag=${flag}`).toBe(false);
     }
+  });
+});
+
+/**
+ * LEN-13 / LEN-14 — per-agent exceptions are enforced where reach is decided.
+ * No access means the assistant can neither list nor address the computer, and
+ * gets the same answer it gets for a computer it cannot see. Ask me is NOT
+ * reach: that exception is the mark the signing path puts on a grant.
+ */
+describe('LEN-13 / LEN-14 — per-agent exceptions in the reach decision', () => {
+  const ACTOR = credentialActor('free-tier-user', null);
+  /** The list path reads `listVisibleToGlobalAssistantByOwner`; the address path reads `findLocalByEnvId`. Both must see the same row. */
+  const withExceptions = (agentExceptions: unknown) => {
+    (LOCAL_ROW.local as Record<string, unknown>).agentExceptions = agentExceptions;
+    mockListVisibleByOwner.mockResolvedValue([{ ...LOCAL_ROW }]);
+  };
+
+  beforeEach(() => {
+    process.env.LOCAL_ENVS_ENABLED = 'true';
+  });
+
+  it('LEN-14: an assistant with No access can neither LIST nor ADDRESS the computer', async () => {
+    withExceptions([{ agent: 'global', level: 'no_access' }]);
+    expect((await listGlobalAssistantEnvironments(ACTOR)).some((row) => row.substrate === 'local')).toBe(false);
+    const { resolveAssistantEnvironment } = await import('../assistant-environment-policy');
+    expect(await resolveAssistantEnvironment(ACTOR, LOCAL_ROW.env.id)).toBeNull();
+    // The cloud env of the paid drive is untouched: the exception names one computer and one assistant.
+    expect((await listGlobalAssistantEnvironments(ACTOR)).map((row) => row.id)).toEqual([CLOUD_ENV.id]);
+  });
+
+  it('LEN-13: No access for ONE agent page applies to that page alone — the global assistant still lists and addresses the computer', async () => {
+    withExceptions([{ agent: 'page', pageId: 'page-1', level: 'no_access' }]);
+    const { resolveAssistantEnvironment } = await import('../assistant-environment-policy');
+    const origin = { agentPageId: 'page-1' };
+    expect((await listGlobalAssistantEnvironments(ACTOR, origin)).some((row) => row.substrate === 'local')).toBe(false);
+    expect(await resolveAssistantEnvironment(ACTOR, LOCAL_ROW.env.id, origin)).toBeNull();
+    expect((await listGlobalAssistantEnvironments(ACTOR)).some((row) => row.substrate === 'local')).toBe(true);
+    expect((await resolveAssistantEnvironment(ACTOR, LOCAL_ROW.env.id))).toMatchObject({ id: LOCAL_ROW.env.id, substrate: 'local' });
+    // Another page is not the one named.
+    expect((await listGlobalAssistantEnvironments(ACTOR, { agentPageId: 'page-2' })).some((row) => row.substrate === 'local')).toBe(true);
+  });
+
+  it('LEN-14: Ask me is not reach — on a Full access computer the assistant still lists and addresses it; holding its request for a click is the signing path\'s mark', async () => {
+    withExceptions([{ agent: 'global', level: 'ask_me' }]);
+    expect((await listGlobalAssistantEnvironments(ACTOR)).some((row) => row.substrate === 'local')).toBe(true);
+    const { resolveAssistantEnvironment } = await import('../assistant-environment-policy');
+    expect(await resolveAssistantEnvironment(ACTOR, LOCAL_ROW.env.id)).toMatchObject({ substrate: 'local' });
+  });
+
+  it('LEN-13: a stored list that is present and does not parse REFUSES the computer — nothing is widened by a row that cannot be read', async () => {
+    withExceptions([{ agent: 'global', level: 'full_access' }]);
+    expect((await listGlobalAssistantEnvironments(ACTOR)).some((row) => row.substrate === 'local')).toBe(false);
+    withExceptions('nope');
+    expect((await listGlobalAssistantEnvironments(ACTOR)).some((row) => row.substrate === 'local')).toBe(false);
+  });
+
+  it('LEN-13: a computer with no exceptions, or none stored at all, is reachable as before', async () => {
+    withExceptions([]);
+    expect((await listGlobalAssistantEnvironments(ACTOR)).some((row) => row.substrate === 'local')).toBe(true);
+    withExceptions(undefined);
+    expect((await listGlobalAssistantEnvironments(ACTOR)).some((row) => row.substrate === 'local')).toBe(true);
   });
 });

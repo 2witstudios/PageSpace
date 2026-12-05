@@ -168,3 +168,39 @@ describe('GA wave 2 — approvalIntent is signed into the grant', () => {
     expect('approvalIntent' in plain.frame.grant).toBe(false);
   });
 });
+
+describe('LEN-14 — the per-agent mark is signed into the grant', () => {
+  it('given approvalRequired, the wire grant carries approvalRequired: true and the daemon gate verifies it under the pinned key; without one the key is absent', () => {
+    const signed = sign(frames.grant_exec, currentId, { approvalRequired: true });
+    if (!signed.ok) throw new Error(signed.reason);
+    expect(signed.frame.grant).toMatchObject({ approvalRequired: true });
+    expect(gate(signed.frame)).toMatchObject({ ok: true, grant: { approvalRequired: true } });
+    const plain = sign(frames.grant_exec, currentId);
+    if (!plain.ok) throw new Error(plain.reason);
+    expect('approvalRequired' in plain.frame.grant).toBe(false);
+  });
+
+  it('the mark cannot be added after signing: an unmarked grant presented with one is refused bad_signature by the daemon gate', () => {
+    const plain = sign(frames.grant_exec, currentId);
+    if (!plain.ok) throw new Error(plain.reason);
+    const forged = { ...plain.frame, grant: { ...plain.frame.grant, approvalRequired: true } } as GrantFrame;
+    expect(gate(forged)).toMatchObject({ ok: false, reason: 'bad_signature' });
+  });
+});
+
+describe('LEN-1 / LEN-3 — a click on the wire is the decision and the scope, nothing else', () => {
+  it('an approvalIntent is exactly { challengeId, scope, expiresAt } — there is no proof field left to carry', () => {
+    const intent = { challengeId: 'ch_1', scope: 'until_revoked' as const, expiresAt: NOW + 30_000 };
+    const signed = sign(frames.grant_exec, currentId, { approvalIntent: intent });
+    if (!signed.ok) throw new Error(signed.reason);
+    expect(signed.frame.grant.approvalIntent).toEqual({ challengeId: 'ch_1', scope: 'until_revoked', expiresAt: NOW + 30_000 });
+    expect(Object.keys(signed.frame.grant.approvalIntent!).sort()).toEqual(['challengeId', 'expiresAt', 'scope']);
+    expect(JSON.stringify(signed.frame)).not.toMatch(/assertion|credentialId|signature":/);
+  });
+
+  it('the `chat` scope (LEN-3) is a valid scope on the wire', () => {
+    const signed = sign(frames.grant_exec, currentId, { approvalIntent: { challengeId: 'ch_1', scope: 'chat' as const, expiresAt: NOW + 30_000 } });
+    if (!signed.ok) throw new Error(signed.reason);
+    expect(gate(signed.frame)).toMatchObject({ ok: true, grant: { approvalIntent: { scope: 'chat' } } });
+  });
+});

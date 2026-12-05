@@ -33,6 +33,7 @@ import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { orgPolicyRefusalResponse } from '@/lib/orgs/org-policy-refusal-response';
 import { createDriveEnvRequestSchema } from '@pagespace/lib/drive-envs/env-contract';
+import { accessLevelOps, DEFAULT_ACCESS_LEVEL } from '@pagespace/lib/env-bridge/access-level';
 import { createEnvInDrive, listEnvsInDrive, toDriveEnvDTO } from '@/lib/drive-envs/drive-envs-runtime';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
 
@@ -99,11 +100,14 @@ export async function POST(request: Request, context: { params: Promise<{ driveI
         ? "substrate must be 'sprite' or 'local'"
         : failed.has('label')
           ? 'A machine label (1–64 characters) is required for a local environment'
-          : failed.has('serverPolicy')
-            ? 'A server policy ({ ops: [exec | fs_read | fs_write], checkpoint: false }) is required for a local environment'
-            : failed.has('name')
-              ? 'A non-empty environment name is required'
-              : 'Invalid environment request';
+          : failed.has('accessLevel')
+            ? 'accessLevel must be one of files_only, ask_me or full_access'
+            // A stale client still sends the old per-operation policy (LEN-7 removed it): say what to send instead.
+            : parsed.error.issues.some((issue) => /unrecognized/i.test(issue.message))
+              ? 'Unknown field: a local environment takes a label and an access level (files_only | ask_me | full_access), not a server policy'
+              : failed.has('name')
+                ? 'A non-empty environment name is required'
+                : 'Invalid environment request';
       return NextResponse.json({ error }, { status: 400 });
     }
 
@@ -114,10 +118,13 @@ export async function POST(request: Request, context: { params: Promise<{ driveI
       return NextResponse.json({ error: 'Local environments are not enabled on this deployment' }, { status: 501 });
     }
 
-    // The policy is the dialog's explicit choice, written in the same
-    // transaction as the code hash (GA wave 1). The parser above already
-    // refused a body without one: the column default is never reached here.
-    const local = parsed.data.substrate === 'local' ? { label: parsed.data.label, ownerId: auth.userId, serverPolicy: parsed.data.serverPolicy } : undefined;
+    // The ACCESS LEVEL is the dialog's choice (LEN-7; Ask me when none is
+    // given), written in the same transaction as the code hash together with
+    // the signing allow-set derived from it — so the column's deny-all default
+    // is never reached here and the two can never disagree.
+    const local = parsed.data.substrate === 'local'
+      ? { label: parsed.data.label, ownerId: auth.userId, accessLevel: parsed.data.accessLevel ?? DEFAULT_ACCESS_LEVEL }
+      : undefined;
     const result = await createEnvInDrive({ driveId, name: parsed.data.name, createdBy: auth.userId, local });
     if (!result.ok) {
       if (result.reason === 'drive_not_found') {
@@ -175,7 +182,12 @@ export async function POST(request: Request, context: { params: Promise<{ driveI
       return NextResponse.json(
         {
           // A freshly minted machine: the caller owns it, nothing advertised yet, not paused.
-          env: toDriveEnvDTO(result.env, { label: local.label, status: 'disconnected', enrolled: false, serverPolicy: local.serverPolicy, ownerId: auth.userId, capabilities: null, paused: false }),
+          env: toDriveEnvDTO(result.env, {
+            label: local.label, status: 'disconnected', enrolled: false, serverPolicy: { ops: accessLevelOps(local.accessLevel), checkpoint: false },
+            ownerId: auth.userId, capabilities: null, paused: false,
+            // As minted: the level chosen, nothing reported by a machine yet, no exceptions.
+            accessLevel: local.accessLevel, effectiveAccessLevel: null, agentExceptions: [],
+          }),
           enrollment: { enrollmentId: result.enrollment.enrollmentId, code: result.enrollment.code, expiresAt: result.enrollment.expiresAt.toISOString() },
         },
         { status: 201 },

@@ -7,6 +7,8 @@
  * terminal and tells the machine to kill it; input is sealed and chunked; the
  * socket's loss or a Stop ends everything; closing hangs up.
  */
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WebSocket } from 'ws';
 import { decodeFrame, MAX_PTY_CHUNK_BYTES, type Frame } from '@pagespace/lib/env-bridge/frame-codec';
@@ -318,12 +320,15 @@ describe('PtyChannelRegistry', () => {
       expect(t.registry.beginAnswer('ch_1')).toBe(false);
     });
 
-    it('given a click the machine could not verify (approval_unproven), should keep waiting', async () => {
+    it('LEN-1: no click is "unproven" any more — a click the machine refused is a decision, and the waiting terminal ends denied', async () => {
       const t = setup(() => askPending(Date.now() + 60_000));
       const r = recorder();
       await t.registry.open({ envId: ENV, principal: PRINCIPAL, cols: 80, rows: 24, listener: r.listener });
-      expect(t.registry.completeApproval('ch_1', { type: 'grant_denied', grantId: 'grant_2', reason: 'approval_unproven', sig: 'AAAA' })).toBe(true);
-      expect(r.events).toEqual(['pending:ch_1']);
+      expect(t.registry.completeApproval('ch_1', { type: 'grant_denied', grantId: 'grant_2', reason: 'approval_mismatch', sig: 'AAAA' })).toBe(true);
+      expect(r.events).toEqual(['pending:ch_1', 'exit:null:denied']);
+      // The reason is gone from the registry altogether: nothing waits on a passkey proof.
+      const source = readFileSync(path.join(import.meta.dirname, '..', 'pty-channels.ts'), 'utf8');
+      expect(source).not.toContain('approval_unproven');
     });
 
     it('given a deny, or the question expiring, should end the waiting terminal', async () => {
