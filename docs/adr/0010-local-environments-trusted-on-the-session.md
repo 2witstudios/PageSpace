@@ -1,0 +1,79 @@
+# ADR 0010 — A local environment is trusted on the owner's signed-in session
+
+- **Status:** Accepted. Supersedes the ruling of 2026-09-09 recorded as "hardening B" (the machine verifies the owner's passkey before it runs a chat approval).
+- **Date:** 2026-12-05
+- **Deciders:** Jono (owner), 2026-12-04: no request asks for re-authentication; a device code plus a signed-in owner pairs a computer, and one click approves a request in the chat.
+- **Related:** ADR 0007 (the Imago app — its line on approvals is updated by this decision), the threat model `docs/security/local-environment-bridge.md` (residuals R-13 and R-14), ADR 0011 (access levels and per-agent exceptions, which build on this one).
+- **Plan:** `Plans/Local Environments — simple setup and approvals` (`bksgem94jpezcme1snokuhz2`), leaves LEN-1 to LEN-6.
+
+## Question
+
+Connecting a computer and approving what runs on it are the two most consequential
+actions in a local environment. Until now each asked the owner to prove who they
+are with a passkey: pairing a computer through PageSpace Desktop required a passkey
+step-up and refused an account with none registered, and every approval in the
+chat carried a WebAuthn assertion that the machine verified against passkeys it
+had pinned at enrolment. Is that the right trust model?
+
+## The ruling being superseded
+
+On 2026-09-09 the epic added "hardening B": the owner's passkeys are pinned on the
+machine at enrolment, and the daemon runs a chat approval only when it carries an
+assertion from one of them. The reasoning was that the owner-only check lived in a
+web route the machine cannot observe, so a server holding the signing key could
+answer its own approval cards.
+
+It was correct about the exposure and it priced the wrong thing. The owner was
+asked to re-authenticate in the middle of ordinary work, an owner with no passkey
+could not use chat approvals at all (residual R-14), and the passkey proved only
+that *some authenticator was touched* — it never proved the owner understood the
+request on the card.
+
+## Decision
+
+1. **Pairing is a device code plus a signed-in owner.** The code links the signed-in
+   browser session to the app; that, the session and the CSRF token are the whole of
+   it. No step-up token and no passkey assurance is required, and an account with no
+   passkey registered pairs exactly as any other does.
+2. **An approval is one click.** The card sends the owner's decision and the scope
+   they chose. Nothing else rides a click: the assertion field is gone from the
+   route's contract, and a body that still carries one is refused.
+3. **Nothing about the owner's passkeys is stored, sent or read.** The machine
+   credential carries the machine key and the pinned server key and nothing else.
+   `pagespace env owner-keys` no longer exists. The `ownerCredentials` column is
+   left in place so existing rows keep their stored values; it is not read, and no
+   migration is added.
+4. **What still protects the owner is unchanged, and lives on the machine.** The
+   machine runs only the exact request it froze when it asked: it looks the
+   challenge up, compares the re-issued request argument by argument and — new with
+   this decision, closing a gap that predates it — by the grant's `argsHash`, which
+   covers a file write's bytes; it refuses an approval that arrives after its
+   expiry, names a challenge it never froze, or comes for another user; and a
+   remembered approval covers exactly the programs or the command line the owner
+   was shown.
+5. **The terminal prompt does not change.** A daemon with a terminal still asks
+   there and is answered there.
+
+## Accepted consequence
+
+**A compromised PageSpace server can approve requests itself.** A server that holds
+the signing key and stands where the daemon dials can send a grant, read the
+challenge id and frozen request out of the daemon's own `ask_pending` reply, and
+answer the card. The machine's checks still bound what such a server can do: it can
+only ever obtain a request the machine itself framed — it cannot invent one, alter
+one, or extend a single click into a standing approval the owner did not choose —
+and nothing it does is invisible: every grant, refusal and result has an audit row
+on the server and a line in the machine's own audit log. That bound is accepted as
+the price of a flow that does not ask the owner to re-authenticate. Residual R-13
+is recorded as accepted; R-14 (an owner without a passkey could not approve in the
+chat) is closed.
+
+## What this does not change
+
+- Grants are still signed per request by the key the enrolment pinned, bound to
+  this frame's arguments, and refused when stale, replayed or re-bound.
+- The owner-only rule for approvals, pairing and settings is still enforced on the
+  server by the row's owner, and the reach rules for assistants are unchanged.
+- Stop, revoke and the audit trail are exactly as before.
+- The passkey remains available as a sign-in method and for the account-wide
+  step-up other features use; it is simply not part of this surface.

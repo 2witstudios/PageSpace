@@ -90,49 +90,61 @@ Each guarantee is followed by its exact limit.
   you read steers it, the reach is every cloud environment you can edit rather than just the
   one you were looking at. The controls are the same ones your own in-drive agents have.*
 
-- **Your assistant on the dashboard cannot see your machine until you say so.** The assistant
-  you talk to from the dashboard works across every drive you belong to, so what it may reach is
-  a choice you make one machine at a time, not something that follows from owning the machine.
-  Every machine starts **off**, under **Settings → Local environments**; switching one on lets
-  that assistant see it and name it when it runs something, and nothing else. When it does run
-  something, the result says which machine it ran on, by the name you gave it. *Limit, and read
-  it carefully: switching this on does not widen who may drive the machine — that is still only
-  you — and it does not remove a single approval. A command or a sensitive write still waits for
-  your click on that computer. What it does is give the agent most exposed to other people's
-  writing a way to reach your machine at all; the reason it is off by default is that this
-  assistant reads content from every drive you are in, and that content can steer it (see
-  prompt injection below).*
+- **Your assistant can use a computer from the moment you pair it, and you can hide it.** A
+  computer you connect is visible to your assistant from the start — there is nothing to switch
+  on, because an assistant that cannot see the computer you just paired helps no one. If you
+  would rather it not reach one, switch that computer **off** under **Settings → Local
+  environments**; it takes effect on that assistant's next request. When it does run
+  something, the result says which computer it ran on, by the name you gave it. *Limit, and read
+  it carefully: visibility does not widen who may drive the computer — that is still only you —
+  and it does not remove a single approval. What it does is give the agent most exposed to other
+  people's writing a way to reach your computer; that agent reads content from every drive you
+  are in, and that content can steer it (see prompt injection below).*
 
-- **By default, every command needs your click.** The starter policy the enroller writes never
-  pre-approves commands, so the first time an agent wants to run a program the daemon freezes
-  the exact command, working directory, environment and limits; a card in the chat shows you
-  precisely that; your machine compares your click against what it froze before anything
-  runs. A click can never run something other than what you saw. *Limit: this is the default
-  your enroller establishes, not a rule the daemon enforces against you. The enroller never
-  writes \`exec\` into your machine allowlist; if you edit it in yourself — \`exec\` in \`ops\`,
-  or \`allowlist\` mode with \`exec\` — commands run with no click at all. \`pagespace env connect\`
-  and \`pagespace env policy\` now warn you loudly when your policy is in \`allowlist\` mode with
-  \`exec\` in it; they do **not** yet warn about \`exec\` in \`ops\` under \`ask\` mode, which
-  removes the click just the same. And you are judging a command line, and approving it is
-  remembered — see the next section.*
+- **Every computer has one access level.** When you connect a computer you choose what PageSpace
+  may do on it without asking you, and you can change it later in one place — the computer's row
+  in settings, in Imago and in Classic, and through **Edit permissions** in PageSpace Desktop:
+  - **Files only**: read and write files in the folder. Commands and terminals are not allowed.
+  - **Ask me** (the default): files run; every command and terminal waits for one click per new
+    program.
+  - **Full access**: commands and terminals run without asking, except for a short always-ask
+    list — deleting your home folder or the top of the disk, and writes into credential folders
+    such as \`~/.ssh\`. Choosing Full access shows one warning and asks you to confirm it once.
+    *Limit: that list is a seatbelt for common accidents, not a boundary. It recognises a command
+    by its shape; a script that hides the same action is not recognised.*
+  A change reaches a connected computer without a restart. *Limit: on a computer you connected
+  with the PageSpace CLI, your own policy file can lower the level and never raise it — a file
+  that does not pre-approve commands keeps them asking even at Full access. \`pagespace env
+  policy\` shows what your file would apply at Full access.*
 
-- **Approving in the chat needs your passkey, and your machine checks it itself.** When you
-  answer an approval card, your browser asks your authenticator — Touch ID, Windows Hello, a
-  security key — to sign, and your machine verifies that signature before it runs anything. The
-  signature covers the exact request your machine froze **and how long you chose to remember
-  it**, so it cannot be moved to a different command, a different question, a different computer,
-  or turned into a longer-lasting approval than the one you gave — and **PageSpace cannot produce
-  one**.
-  That is the point: without it, anyone who could sign requests *and* stand where our servers
-  stand could answer your card for you, and your machine would have no way to tell. The
-  passkeys your machine trusts are pinned when you enrol it, from your account, while you are
-  at the keyboard — \`pagespace env owner-keys\` prints them. *Two consequences, both
-  deliberate: nothing can add a key to a machine afterwards (not us, not the CLI, not any
-  message on the bridge) — register a new passkey and **re-enrol** the machine to use it; and
-  if you had no passkey when you enrolled, chat approvals are refused and requests prompt in
-  the terminal running \`pagespace env connect\` instead. The terminal prompt was never exposed
-  to this, which is why it is the fallback. Limit: the signature proves that you pressed a key
-  for this request — it cannot prove you read it.*
+- **You can restrict one assistant on one computer.** Under the computer's row, give your
+  assistant — or one agent page — an exception: **No access**, so it can neither see nor use
+  that computer, or, on a Full access computer only, **Ask me**, so its commands and terminals
+  wait for your click while everything else runs. A new computer has no exceptions. An
+  exception can only lower what the computer allows: Full access is never an exception.
+
+- **By default, every command needs your click.** At **Ask me** the first time an agent wants
+  to run a program the computer freezes the exact command, the folder, the environment and the
+  limits; a card in the chat shows you precisely that and what allowing would cover; the
+  computer compares your click against what it froze before anything runs. A click can never run
+  something other than what you saw. *Limit: this is the default, not a rule the computer
+  enforces against you. At Full access commands run with no click, and on a computer you
+  connected with the CLI your own policy file decides as much as the level does. And you are
+  judging a command line, and approving it is remembered — see the next section.*
+
+- **Approving in the chat is one click.** Being signed in to PageSpace as the computer's owner
+  is all it takes: no passkey is asked for, in the chat or when you connect a computer. Your
+  computer still runs only the exact request it froze. It compares your click with what it
+  showed you — the command, argument by argument, and a file's content byte for byte — and it
+  refuses a click that arrives too late, names a question it never asked, or comes from another
+  account. You choose what a click remembers: this chat only (the default), just this once, or
+  until you revoke it. *Limit: what stands behind your click is your signed-in session. Someone
+  who controlled PageSpace's servers could answer a card for a request your own computer had
+  already frozen and was waiting on. They could not invent a request, change one, or turn one
+  click into a lasting permission you did not choose, and every request is recorded on both
+  sides — but this is a trust we ask of you, not one a passkey enforces.*
+
+
 
 - **File access is confined to the folders you declared.** Every file an agent reads or writes,
   and every working directory, must resolve inside a folder in your policy file; symlinks are
@@ -212,12 +224,13 @@ confinement (seatbelt on macOS, Landlock on Linux) is planned and is not in this
 
 **Approving a command is remembered per program, not per command line.** Your approval is
 keyed on you, this environment, the operation, and the program that ran — for a shell command
-line, every program it names — for the time you choose: once, until the daemon stops, 30 days
-(the default), or until you revoke it. Approving \`git status\` lets \`git push\` run from a new
+line, every program it names — for the time you choose: this chat only (the default in the chat), just this once, or until
+you revoke it — and at the computer's own terminal prompt, until the daemon stops or 30 days. Approving \`git status\` lets \`git push\` run from a new
 chat tomorrow with no prompt, and does not let \`rm\` run. Approving a shell or an interpreter as
 a program approves everything that shell or interpreter can do. A command line whose programs
-cannot be pinned down (\`$(…)\`, \`eval\`, a nested \`sh -c\`, \`find -exec\`, \`sudo\`) is never
-remembered and asks every time. Approvals live on your machine, in \`~/.pagespace/env-approvals.json\`, and PageSpace can
+cannot be pinned down (\`$(…)\`, \`eval\`, a nested \`sh -c\`) is remembered by its **exact
+command line**: approving it covers that line and no other — one byte different asks again.
+Opening a terminal is never remembered. Approvals live on your machine, in \`~/.pagespace/env-approvals.json\`, and PageSpace can
 never add one. To withdraw one today: delete its entry from that file (the daemon re-reads the
 file at every decision, so the change takes effect on the next request; keep the file owned by
 you and readable by you alone, or the daemon ignores it entirely), or restart the daemon to
@@ -291,10 +304,11 @@ what stand in for the sandbox until one exists. They are real. They are not a sa
 
 - Run the daemon as an ordinary user, never as root, and prefer a machine — or a separate
   account — that does not hold secrets you would not hand to whoever is driving the agent.
-- Leave "Run commands" off unless you need it. File work runs without it.
-- Leave your machine switched **off** for the dashboard assistant unless you want it there, and
-  switch it off again when you are done — it takes effect on the very next thing that assistant
-  tries.
+- Keep computers at **Ask me** unless you need more, and read the warning before you choose
+  **Full access**.
+- Hide, from the dashboard assistant, any computer you do not want it to reach — under
+  **Settings → Local environments**, or with a **No access** exception for that one assistant.
+  It takes effect on the very next thing that assistant tries.
 - Keep your policy's \`principals\` to yourself, and keep \`ops\` and \`roots\` narrow.
 - Approve programs, not shells or interpreters, and pick the shortest scope that does the job.
 - Stop the daemon when you are not using it, remove approvals you no longer need from

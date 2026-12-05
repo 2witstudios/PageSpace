@@ -1,0 +1,90 @@
+# ADR 0011 — One access level per computer, lowered by per-agent exceptions and a seatbelt
+
+- **Status:** Accepted.
+- **Date:** 2026-12-05
+- **Deciders:** Jono (owner), 2026-12-04: one access level per computer chosen at pairing and changed later with one setting; the level is configurable per agent, with an opt-out that exists but is not the default; an exception can only lower what the computer allows; a small always-ask list at Full access.
+- **Related:** ADR 0010 (pairing and approvals are trusted on the signed-in session), the threat model `docs/security/local-environment-bridge.md`, `packages/lib/src/env-bridge/access-level.ts` (the words and the rule), `always-ask.ts` (the seatbelt), `agent-exceptions.ts`.
+- **Plan:** `Plans/Local Environments — simple setup and approvals` (`bksgem94jpezcme1snokuhz2`), leaves LEN-7 to LEN-15.
+
+## Question
+
+What a computer allowed was set in four places: three switches in the Desktop
+consent, a sequence of dialogs behind "Edit permissions", the "Operations
+PageSpace may request" checkboxes in settings, and the machine's own policy file.
+They disagreed with each other, a computer paired through Desktop could never run
+a command without asking however its owner set the switches, and a new computer
+was invisible to the owner's assistant until they found another toggle. What
+should the model be?
+
+## Decision
+
+1. **One access level per computer.** Every local computer carries exactly one of
+   three levels, and the same three words are used on every surface:
+   - **Files only** — read and write files in the folder. Commands and terminals
+     are not allowed.
+   - **Ask me** — the default. Files run; every command and terminal waits for one
+     click per new program.
+   - **Full access** — commands and terminals run without asking, except for the
+     always-ask list (decision 4).
+
+   A computer created after this decision starts at **Ask me**.
+2. **PageSpace stores the level and sends it to the computer.** The level is the
+   owner's setting on `drive_env_local.accessLevel`. PageSpace derives its own list
+   of what it will sign from the level (file operations only for Files only; also
+   commands and terminals otherwise), so the two cannot disagree. On every connect
+   and on every change PageSpace sends the level to the machine as a frame signed
+   under its own domain by the key the enrolment pinned. The machine verifies it,
+   applies it before the next request, and answers with a signed acknowledgement
+   naming the level it effectively applies. An unsigned, badly signed or stale
+   update is refused and written to the machine's audit log. The machine's own
+   policy file can **lower** the level and never raise it.
+3. **Per-agent exceptions, and they only lower.** The owner may give one assistant
+   — their own, or one agent page — an exception on one computer:
+   - **No access**: that assistant can neither list nor address the computer.
+   - **Ask me**: on a Full access computer only, that assistant's commands and
+     terminals wait for a click. PageSpace marks the request; the mark is under the
+     server signature the machine already checks; the machine skips its
+     pre-approved shortcut for that one request.
+
+   A new computer has none. Full access is never an exception. Ask me is offered
+   only while the computer is at Full access. Exceptions are read on every call,
+   so removing one takes effect on the next request without a restart.
+4. **A short always-ask list, as a seatbelt.** At every level, Full access
+   included, the machine asks before:
+   - a command it recognises as deleting the owner's home folder or the top of the
+     disk (`rm -rf ~`, `rm -rf /`, also behind a wrapper such as `sudo`, inside a
+     shell script, and the Windows equivalents);
+   - a write directly inside a credential folder of the home directory
+     (`~/.ssh`, `~/.gnupg`, `~/.aws`, `~/.kube`, `~/.docker`, and the files
+     `~/.netrc` and `~/.pgpass`).
+
+   At Full access no other write asks. The list is small, closed and tested. It is
+   a **seatbelt, not a boundary**: it recognises a command by its shape, and a
+     script that hides the same action is not recognised.
+5. **The owner alone changes any of it.** The level and the exceptions are the
+   computer owner's by the row, never by a drive role; a drive admin who did not
+   enrol the machine is refused.
+6. **Nothing existing is widened by a migration.** Rows that existed before keep
+   their stored values. A computer paired before levels existed carries none until
+   its owner chooses one — in the environment's settings, or in the single dialog
+   Desktop shows the next time it connects — and keeps the limit it had until
+   then. The three Desktop switches are no longer written for a new pairing.
+
+## Consequences
+
+- **Settings get simpler.** The "Operations PageSpace may request" checkboxes and
+  the three Desktop switches are gone. The computer's row shows its status and its
+  level on one line and offers one control; widening to Full access is one
+  confirmed step with the same warning everywhere.
+- **A level change needs no restart.** It reaches a connected machine as a signed
+  update and takes effect on the next request; after a reconnect the effective
+  level is what it was before.
+- **A CLI policy file keeps its meaning.** A policy that does not pre-approve
+  commands keeps commands asking even at Full access; the daemon says so in one
+  line, and `pagespace env policy` shows what the file would apply at Full access.
+- **The card says why it asks.** A request held at Full access names the reason in
+  the machine's own words — the always-ask list, or an exception for this
+  assistant.
+- **Accepted residual.** The seatbelt is a recognizer. An owner at Full access is
+  protected from the common accident, not from every command; only operating
+  system confinement would be a boundary, and the documents say so.

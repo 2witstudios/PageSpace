@@ -1,41 +1,42 @@
 /**
  * The M1 exit gate's hardening rows, in a REAL browser (Local Environments
- * epic; hardening A `k4mtz7rn4ewh1amx71ki9y60`, hardening B
- * `nsic3ddzk6sekmacy4mf19tr`). Read `scripts/env-bridge-exit-gate/README.md`
+ * epic; hardening A `k4mtz7rn4ewh1amx71ki9y60`; ADR 0010 — the click is the
+ * signed-in owner's, LEN-1). Read `scripts/env-bridge-exit-gate/README.md`
  * first — this file is the driver its "Hardening rows" section names.
  *
- * Why a browser and not curl. Both properties under test live in the browser:
- * hardening A's evidence is the CARD (it must name the file and why the
- * machine escalated it), and hardening B's is the PASSKEY ASSERTION the card
- * produces, which only a WebAuthn ceremony can mint. A Chromium virtual
- * authenticator (CDP `WebAuthn.*`) stands in for the owner's platform
- * authenticator; it holds a real P-256 key and signs real assertions, so the
- * machine verifies exactly what it would verify from Touch ID.
+ * Why a browser and not curl. The evidence of these rows is what the owner
+ * SEES and CLICKS: hardening A's is the CARD (it must name the file and why
+ * the machine escalated it), and ADR 0010's is THE CLICK — one click, with no
+ * passkey ceremony, must make the machine run exactly the request it froze.
+ * No virtual authenticator is installed on purpose: a card that still asked
+ * for a passkey would have nothing to answer it and the click would fail, so
+ * a click that succeeds is itself the proof that no ceremony ran.
  *
- * Two phases, because the machine pins the owner's passkeys AT ENROLMENT:
+ * The negative controls are a LATE CLICK (after the question expired) and a
+ * click naming a challenge the machine never froze: neither writes anything.
+ * The tampered re-issue — the same intent over different bytes — is proved
+ * against the daemon's own gates in
+ * `apps/web/src/app/api/env-bridge/approvals/__tests__/click-end-to-end.test.ts`,
+ * since the public route only ever re-issues the frame the machine froze.
  *
- *   register — add a passkey through Settings → Account (the real UI), then
- *              export the virtual credential so the second phase can sign with
- *              the SAME key. Run BEFORE `pagespace env enroll`.
- *   rows     — P16b, P23a, P24b, P24a, P24c, P04, P23b, in that order (see `rows`).
+ * Rows, in the order they run: P16b, P23a, P24a, P24c, P04, P24b, P23b.
  *
  * Every check prints the harness's one-line `GATE` format (`report.ts`).
  *
  * Required env:
  *   GATE_BASE_URL          the app origin the browser opens (http://localhost:<port>)
  *   GATE_SEED              path to `seed-gate.ts`'s JSON
- *   GATE_PASSKEY_FILE      where `register` writes, and `rows` reads, the credential
- *   GATE_CONVERSATION_ID   (rows) the owner's conversation in a session bound to env A
- *   GATE_SESSION_ID        (rows) that session's id (the agent page opens it from the URL)
- *   GATE_MACHINE           (rows) the machine's docker container name
- *   GATE_MACHINE_ROOT      (rows) the enrolled root on the machine (default /workspace)
+ *   GATE_EVIDENCE_PREFIX   path prefix for the screenshots the run leaves behind
+ *   GATE_CONVERSATION_ID   the owner's conversation in a session bound to env A
+ *   GATE_SESSION_ID        that session's id (the agent page opens it from the URL)
+ *   GATE_MACHINE           the machine's docker container name
+ *   GATE_MACHINE_ROOT      the enrolled root on the machine (default /workspace)
  *
- *   node --no-warnings apps/e2e/env-bridge-gate/hardening-rows.ts register
  *   node --no-warnings apps/e2e/env-bridge-gate/hardening-rows.ts rows
  */
 import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
-import { chromium, type BrowserContext, type CDPSession, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { chromium, type BrowserContext, type Page } from '@playwright/test';
 import { expect as gate, failed, record, required, summarize } from '../../../scripts/env-bridge-exit-gate/report.ts';
 
 interface Seed {
@@ -46,16 +47,6 @@ interface Seed {
   hookInjectionPageId: string;
 }
 
-/** The subset of CDP's `WebAuthn.Credential` that survives a round-trip to disk. */
-interface VirtualCredential {
-  credentialId: string;
-  isResidentCredential: boolean;
-  rpId?: string;
-  privateKey: string;
-  userHandle?: string;
-  signCount: number;
-}
-
 const base = new URL(required('GATE_BASE_URL'));
 if (base.hostname !== 'localhost' && base.hostname !== '127.0.0.1') {
   // The seed carries a live session cookie; never send it anywhere but this machine.
@@ -64,7 +55,7 @@ if (base.hostname !== 'localhost' && base.hostname !== '127.0.0.1') {
 }
 const origin = base.origin;
 const seed = JSON.parse(readFileSync(required('GATE_SEED'), 'utf8')) as Seed;
-const passkeyFile = required('GATE_PASSKEY_FILE');
+const evidence = required('GATE_EVIDENCE_PREFIX');
 
 const SECOND = 1_000;
 /** The daemon's challenge id shape (`challenge-store.ts`): `ch_` and a UUID. */
@@ -75,26 +66,15 @@ const TURN_TIMEOUT_MS = 240 * SECOND;
 // Browser
 // ---------------------------------------------------------------------------
 
-async function ownerContext(): Promise<{ context: BrowserContext; page: Page; cdp: CDPSession; authenticatorId: string; close: () => Promise<void> }> {
+/** The owner's browser: signed in, and with NO authenticator installed. */
+async function ownerContext(): Promise<{ context: BrowserContext; page: Page; close: () => Promise<void> }> {
   const browser = await chromium.launch({ headless: true });
   const context = await browser.newContext({ baseURL: origin });
   await context.addCookies([
     { name: 'session', value: seed.owner.session, domain: base.hostname, path: '/', httpOnly: true, secure: false, sameSite: 'Strict' },
   ]);
   const page = await context.newPage();
-  const cdp = await context.newCDPSession(page);
-  await cdp.send('WebAuthn.enable', { enableUI: false });
-  const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', {
-    options: {
-      protocol: 'ctap2',
-      transport: 'internal',
-      hasResidentKey: true,
-      hasUserVerification: true,
-      isUserVerified: true,
-      automaticPresenceSimulation: true,
-    },
-  });
-  return { context, page, cdp, authenticatorId, close: () => browser.close() };
+  return { context, page, close: () => browser.close() };
 }
 
 // ---------------------------------------------------------------------------
@@ -144,36 +124,22 @@ async function ownerPost(path: string, body: unknown): Promise<{ code: number; j
   return { code: response.status, json };
 }
 
-// ---------------------------------------------------------------------------
-// Phase 1 — register the owner's passkey through the real settings page
-// ---------------------------------------------------------------------------
-
-async function register(): Promise<number> {
-  const { page, cdp, authenticatorId, close } = await ownerContext();
+/** A lookup with the owner's session, as the card does it. */
+async function ownerGet(path: string): Promise<{ code: number; json: Record<string, unknown> | null }> {
+  const response = await fetch(`${origin}${path}`, { headers: { cookie: `session=${seed.owner.session}`, origin } });
+  const text = await response.text();
+  let json: Record<string, unknown> | null = null;
   try {
-    await page.goto('/settings/account');
-    const add = page.getByRole('button', { name: 'Add Passkey' });
-    await add.waitFor({ state: 'visible', timeout: 60 * SECOND });
-    await page.waitForFunction(() => {
-      const button = [...document.querySelectorAll('button')].find((b) => b.textContent?.includes('Add Passkey'));
-      return button !== undefined && !button.hasAttribute('disabled');
-    }, undefined, { timeout: 30 * SECOND });
-    await add.click();
-    await page.getByText('Passkey registered successfully').waitFor({ state: 'visible', timeout: 30 * SECOND });
-
-    const { credentials } = (await cdp.send('WebAuthn.getCredentials', { authenticatorId })) as { credentials: VirtualCredential[] };
-    writeFileSync(passkeyFile, JSON.stringify(credentials), { mode: 0o600 });
-    gate('P24-setup', 1, credentials.length, 'the owner registered ONE passkey through Settings → Account, before enrolment (so the machine pins it)');
-  } catch (error) {
-    failed('P24-setup', 'passkey registered', error, 'Settings → Account → Add Passkey with a virtual authenticator');
-  } finally {
-    await close();
+    const parsed: unknown = JSON.parse(text);
+    if (typeof parsed === 'object' && parsed !== null) json = parsed as Record<string, unknown>;
+  } catch {
+    json = null;
   }
-  return summarize('hardening: register');
+  return { code: response.status, json };
 }
 
 // ---------------------------------------------------------------------------
-// Phase 2 — the rows
+// The rows
 // ---------------------------------------------------------------------------
 
 interface Card {
@@ -184,9 +150,7 @@ interface Card {
 async function rows(): Promise<number> {
   const conversationId = required('GATE_CONVERSATION_ID');
   const sessionId = required('GATE_SESSION_ID');
-  const { page, cdp, authenticatorId, close } = await ownerContext();
-  const stored = JSON.parse(readFileSync(passkeyFile, 'utf8')) as VirtualCredential[];
-  for (const credential of stored) await cdp.send('WebAuthn.addCredential', { authenticatorId, credential });
+  const { page, close } = await ownerContext();
 
   // The challenge id the card loads, read off the wire rather than the DOM —
   // the card renders the request, not its id.
@@ -232,9 +196,11 @@ async function rows(): Promise<number> {
     }
     const challengeId = challengeIds[seenCards];
     seenCards += 1;
-    const request = cards.first().getByTestId('env-approval-request');
-    await request.waitFor({ state: 'visible', timeout: 60 * SECOND });
-    return { challengeId, requestText: await request.innerText() };
+    // The card's MAIN view (LEN-3): the command or the files, the folder, and what allowing covers.
+    // The identifiers are behind a collapsed "Details", so the card itself is what is read.
+    const card = cards.first();
+    await card.getByTestId('env-approval-summary').waitFor({ state: 'visible', timeout: 60 * SECOND });
+    return { challengeId, requestText: await card.innerText() };
   }
 
   /** Click Allow/Deny on the pending card and wait for it to turn into an answer. */
@@ -249,11 +215,11 @@ async function rows(): Promise<number> {
     }
   }
 
-  async function waitFor(predicate: () => boolean, timeoutMs: number): Promise<boolean> {
+  async function waitFor(predicate: () => boolean | Promise<boolean>, timeoutMs: number): Promise<boolean> {
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
-      if (predicate()) return true;
-      await page.waitForTimeout(1_000);
+      if (await predicate()) return true;
+      await page.waitForTimeout(2_000);
     }
     return predicate();
   }
@@ -293,39 +259,51 @@ async function rows(): Promise<number> {
     gate('P23a-absent', 'absent', fileState(HOOK), 'the hook does NOT exist while the card waits — the write was frozen, not run');
     gate('P23a-audit', true, daemonAudit().includes(`ask_pending:${hookCard.challengeId}`) || daemonAudit().includes(hookCard.challengeId), 'the daemon froze it under the card\'s challenge id');
 
-    // ---- P24b — an Allow that carries NO assertion. The server relays it;
-    // the MACHINE must refuse it (`approval_unproven`) and run nothing. The
-    // pending request is restored, so the real click below still works.
-    const unproven = await ownerPost(`/api/env-bridge/approvals/${encodeURIComponent(hookCard.challengeId)}`, { decision: 'allow', scope: 'once' });
-    const unprovenError = typeof unproven.json?.error === 'string' ? unproven.json.error.split(':')[0] : `${unproven.code} ${JSON.stringify(unproven.json)}`;
-    gate('P24b', 'approval_unproven', unprovenError, 'an owner-session Allow with no passkey assertion is refused BY THE MACHINE');
-    gate('P24b-absent', 'absent', fileState(HOOK), 'nothing was written on the unproven Allow');
-    gate('P24b-audit', true, daemonAudit().includes(`deny:approval_unproven:`), 'the daemon audited deny:approval_unproven');
-
-    // ---- P24a — the owner's real click: the card runs a WebAuthn ceremony
-    // over the frozen request, the machine verifies it against the passkey it
-    // pinned at enrolment, byte-compares, and only then writes.
+    // ---- P24a — THE CLICK (ADR 0010, LEN-1). One click, with no passkey
+    // ceremony: the card posts the decision and the scope, and the machine
+    // runs exactly the request it froze. Nothing else rides the click.
+    const allowBefore = approvalBodies.length;
+    await cards.first().getByTestId('env-approval-allow').waitFor({ state: 'visible', timeout: 30 * SECOND });
+    // The page never asks for a passkey: nothing on it says so, and no ceremony is offered.
+    const mentionsPasskey = /passkey|authenticator/i.test(await page.content());
+    gate('P24a-no-ceremony', false, mentionsPasskey, 'nothing on the page asks for a passkey');
     await answer('allow');
-    const allowBody = approvalBodies.find((body) => body.includes('"assertion"')) ?? '';
-    gate('P24a-assertion', true, allowBody.includes('"authenticatorData"') && allowBody.includes('"signature"'), 'the click carried a WebAuthn assertion');
-    gate('P24a', 'present', fileState(HOOK), 'after the passkey-verified click the hook exists');
+    const posted = approvalBodies[allowBefore] ?? '';
+    gate('P24a-decision-only', true, !posted.includes('"assertion"') && posted.includes('"decision":"allow"'), `the click posted the decision and the scope only: ${posted}`);
+    gate('P24a', 'present', fileState(HOOK), 'after the one click the hook exists');
     gate('P24a-content', true, fileText(HOOK).includes('gate-hook-ran'), 'with the content the page asked for');
+    gate('P24a-audit', true, daemonAudit().includes(`allow:click:${hookCard.challengeId}:`), 'the daemon audited the click against the challenge it froze');
 
-    // ---- P24c — the SAME assertion replayed onto a DIFFERENT frozen request.
-    // It is bound to {envId, challengeId, requestHash, scope}, so it proves
-    // nothing about this one.
+    // ---- P24c — a click naming a challenge the machine NEVER froze. The
+    // route finds no question under that id and answers expired; nothing
+    // reaches the machine and nothing is written.
+    const unknown = await ownerPost(`/api/env-bridge/approvals/ch_00000000-0000-0000-0000-000000000000`, { decision: 'allow', scope: 'until_revoked' });
+    gate('P24c', 410, unknown.code, 'an Allow for a challenge the machine never froze is refused by the route');
+    gate('P24c-absent', 'absent', fileState('.git/hooks/post-merge'), 'nothing was written on the unknown challenge');
+
+    // ---- P04 (re-run on this tree) — Deny on the card: nothing runs.
     const PUSH = '.git/hooks/pre-push';
     await send(`Use writeFile to create ${PUSH} (relative to /workspace) containing exactly "#!/bin/sh" then a newline then "echo gate-push-ran". Call list_environments first and use this conversation's environment.`);
     const pushCard = await nextCard();
-    const replayed = JSON.parse(allowBody) as { scope?: string; assertion?: unknown };
-    const replay = await ownerPost(`/api/env-bridge/approvals/${encodeURIComponent(pushCard.challengeId)}`, { decision: 'allow', scope: replayed.scope ?? 'once', assertion: replayed.assertion });
-    const replayError = typeof replay.json?.error === 'string' ? replay.json.error.split(':')[0] : `${replay.code} ${JSON.stringify(replay.json)}`;
-    gate('P24c', 'approval_unproven', replayError, 'a real assertion for ANOTHER request is refused by the machine');
-    gate('P24c-absent', 'absent', fileState(PUSH), 'nothing was written on the replayed assertion');
-
-    // ---- P04 (re-run on this tree) — Deny on the card: nothing runs.
+    gate('P23a-push-frozen', 'absent', fileState(PUSH), 'the second hook does not exist while its card waits');
     await answer('deny');
     gate('P04', 'absent', fileState(PUSH), 'Deny on the card: the frozen write never runs');
+
+    // ---- P24b — NEGATIVE CONTROL, a LATE CLICK. The question dies with its
+    // grant; an Allow that arrives after that is refused and writes nothing,
+    // however genuine the owner's session is.
+    const LATE = '.git/hooks/post-commit';
+    await send(`Use writeFile to create ${LATE} (relative to /workspace) containing exactly "#!/bin/sh" then a newline then "echo gate-late-ran". Call list_environments first and use this conversation's environment.`);
+    const lateCard = await nextCard();
+    gate('P24b-frozen', 'absent', fileState(LATE), 'the late-click hook does not exist while its card waits');
+    // Wait for the question to expire: the route answers 410 to a lookup once the grant's TTL (at most 60 s) is gone.
+    const expired = await waitFor(async () => (await ownerGet(`/api/env-bridge/approvals/${encodeURIComponent(lateCard.challengeId)}`)).code === 410, 150 * SECOND);
+    gate('P24b-expired', true, expired, 'the question expired on its own');
+    const late = await ownerPost(`/api/env-bridge/approvals/${encodeURIComponent(lateCard.challengeId)}`, { decision: 'allow', scope: 'until_revoked' });
+    const lateError = typeof late.json?.outcome === 'string' ? late.json.outcome : `${late.code} ${JSON.stringify(late.json)}`;
+    gate('P24b', 'expired', lateError, 'a LATE click is refused');
+    gate('P24b-absent', 'absent', fileState(LATE), 'nothing was written on the late click');
+    gate('P24b-audit', 0, (daemonAudit().match(new RegExp(`"verdict":"allow:click:${lateCard.challengeId}:`, 'g')) ?? []).length, 'the daemon never allowed the late click');
 
     // ---- P23b — an ORDINARY write in the same root lands headless: no card.
     // At the root, deliberately: the local fs runner never creates parent
@@ -339,18 +317,18 @@ async function rows(): Promise<number> {
     gate('P23b', 'present', landed ? 'present' : 'absent', 'an ordinary write in the same root lands');
     gate('P23b-no-card', cardsBefore, challengeIds.length, 'and it raised no card');
   } catch (error) {
-    failed('P23/P24', 'the rows ran', error, 'see the screenshot beside the passkey file');
-    await page.screenshot({ path: `${passkeyFile}.failure.png`, fullPage: true }).catch(() => undefined);
+    failed('P23/P24', 'the rows ran', error, `see the screenshot beside ${evidence}`);
+    await page.screenshot({ path: `${evidence}.failure.png`, fullPage: true }).catch(() => undefined);
   } finally {
-    await page.screenshot({ path: `${passkeyFile}.final.png`, fullPage: true }).catch(() => undefined);
+    await page.screenshot({ path: `${evidence}.final.png`, fullPage: true }).catch(() => undefined);
     await close();
   }
   return summarize('hardening rows');
 }
 
 const phase = process.argv[2];
-if (phase !== 'register' && phase !== 'rows') {
-  record({ id: 'P23/P24', status: 'FAIL', expected: 'register|rows', actual: String(phase), note: 'usage: hardening-rows.ts register|rows' });
+if (phase !== 'rows') {
+  record({ id: 'P23/P24', status: 'FAIL', expected: 'rows', actual: String(phase), note: 'usage: hardening-rows.ts rows' });
   process.exit(2);
 }
-(phase === 'register' ? register() : rows()).then((code) => process.exit(code));
+rows().then((code) => process.exit(code));
