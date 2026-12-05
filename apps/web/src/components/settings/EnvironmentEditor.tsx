@@ -3,24 +3,30 @@
 /**
  * ONE environment's settings — the detail half of the `RolesManager` shape
  * (GA wave 3, leaf 4). For a LOCAL environment this is the place the highest-
- * consequence permission in the product — execute on my laptop — can be seen
- * and changed in the product:
+ * consequence permission in the product — running commands on someone's
+ * computer — can be seen and changed in the product:
  *
- * - **status** (connected / connecting / disconnected / paused, enrolled or
+ * - **status** (connected / connecting / disconnected / stopped, enrolled or
  *   awaiting), and who owns the machine;
- * - **`serverPolicy` toggles** — Read files / Write files / Run commands —
- *   the OWNER's alone ([D-6]): a drive admin who did not enrol the machine
- *   sees them read-only with a line naming the owner. `bindPolicy` is not
- *   shown: it is `'owner'` and no longer a choice;
- * - **effective capability**, rendered by `intersectCapabilities` — its first
- *   production caller — over what the machine ADVERTISED, what PageSpace
- *   ALLOWS, and (unknown to the server, so taken as open) what the machine's
- *   own policy file allows; the page says so rather than pretend;
+ * - **the ACCESS LEVEL** (LEN-7) — Files only / Ask me / Full access, the one
+ *   setting for what an assistant may do on the computer without asking. It
+ *   is the OWNER's alone ([D-6]): a drive admin who did not enrol the machine
+ *   sees it disabled with a line naming the owner. Widening to Full access is
+ *   one deliberate, confirmed step (LEN-11). The row also shows the level the
+ *   machine REPORTS it applies (LEN-8), because its own policy file can lower
+ *   the level and never raise it. The same control is on the list row, in
+ *   Imago and in Classic;
+ * - **per-assistant exceptions** (LEN-13) — No access, or Ask me on a Full
+ *   access computer, for the owner's assistant or one agent page. Read on
+ *   every request, so removing one takes effect at once;
+ * - **effective capability**, rendered by `intersectCapabilities` over what
+ *   the machine ADVERTISED and the access level, with the machine's own policy
+ *   file unknown here and SAID so rather than pretended;
  * - **activity** — the live panel, owner only;
  * - **Stop / Resume** (owner only) and **Revoke** (owner OR drive admin —
  *   a reduction is not driving).
  *
- * Registered with `useEditingStore` while mounted: a toggle in flight must
+ * Registered with `useEditingStore` while mounted: a change in flight must
  * not be torn down by a background revalidation or an auth refresh.
  */
 
@@ -31,8 +37,6 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Switch } from '@/components/ui/switch';
-import { Label } from '@/components/ui/label';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -49,15 +53,11 @@ import { EnvActivityPanel } from '@/components/agents/EnvActivityPanel';
 import { intersectCapabilities } from '@pagespace/lib/env-bridge/intersect-capabilities';
 import { DESKTOP_PERMISSION_GUIDANCE } from '@pagespace/lib/env-bridge/desktop-pairing';
 import { GRANT_OPS, type GrantOp } from '@pagespace/lib/env-bridge/grant';
-import { SERVER_POLICY_OPS, type DriveEnvDTO } from '@pagespace/lib/drive-envs/env-contract';
-
-/** The toggles this page renders — and therefore the ONLY words the `no_server_ops` refusal may name (its test reads this list). */
-export const SERVER_POLICY_TOGGLES: ReadonlyArray<{ op: (typeof SERVER_POLICY_OPS)[number]; label: string; hint: string }> = [
-  { op: 'fs_read', label: 'Read files', hint: 'PageSpace may ask the machine to read files inside its allowed roots.' },
-  { op: 'fs_write', label: 'Write files', hint: 'PageSpace may ask the machine to write files inside its allowed roots.' },
-  { op: 'exec', label: 'Run commands', hint: 'PageSpace may ask the machine to run commands. Every command still needs your click in the chat; it runs as you.' },
-  { op: 'pty_open', label: 'Terminal', hint: 'PageSpace may ask to open an interactive terminal on the machine. Each terminal needs your click unless your machine policy pre-approves pty_open; it runs as you.' },
-];
+import type { AccessLevel } from '@pagespace/lib/env-bridge/access-level';
+import type { AgentException } from '@pagespace/lib/env-bridge/agent-exceptions';
+import { AccessLevelControl, AgentExceptionsControl } from '@pagespace/lib/env-bridge/access-level-row';
+import type { DriveEnvDTO } from '@pagespace/lib/drive-envs/env-contract';
+import { loadDriveAgents, reportRowMessage } from './access-level-controls';
 
 const OP_LABEL: Record<GrantOp, string> = { exec: 'Run commands', fs_read: 'Read files', fs_write: 'Write files', pty_open: 'Terminal' };
 
@@ -125,23 +125,6 @@ export function EnvironmentEditor({ driveId, env, viewerId, canAdminister, onCha
     [env.capabilities, env.serverPolicy],
   );
 
-  const setOp = useCallback(
-    async (op: (typeof SERVER_POLICY_OPS)[number], on: boolean) => {
-      const ops = on ? [...new Set([...env.serverPolicy.ops, op])] : env.serverPolicy.ops.filter((existing) => existing !== op);
-      setSaving(op);
-      try {
-        await patch(envPath, { serverPolicy: { ops: ops.filter((o): o is (typeof SERVER_POLICY_OPS)[number] => (SERVER_POLICY_OPS as readonly string[]).includes(o)), checkpoint: false } });
-        toast.success(`${OP_LABEL[op]} ${on ? 'allowed' : 'no longer allowed'} on ${env.label}`);
-        onChanged();
-      } catch (error) {
-        toast.error('Could not change what PageSpace may ask this machine to do', { description: error instanceof Error ? error.message : 'Please try again.' });
-      } finally {
-        setSaving(null);
-      }
-    },
-    [env.serverPolicy.ops, env.label, envPath, onChanged],
-  );
-
   const setPaused = useCallback(
     async (paused: boolean) => {
       setSaving('paused');
@@ -205,28 +188,49 @@ export function EnvironmentEditor({ driveId, env, viewerId, canAdminister, onCha
             </p>
           )}
 
-          <section aria-labelledby={`policy-${env.id}`} className="space-y-3">
+          <section aria-labelledby={`access-${env.id}`} className="space-y-3" data-testid="env-access-level">
             <div>
-              <h3 id={`policy-${env.id}`} className="text-sm font-semibold">
-                What PageSpace may ask this machine to do
+              <h3 id={`access-${env.id}`} className="text-sm font-semibold">
+                Access level
               </h3>
-              <p className="text-xs text-muted-foreground">These settings control what PageSpace can request. The computer also enforces its own permissions.</p>
+              <p className="text-xs text-muted-foreground">
+                One setting for what an assistant can do on {env.label} without asking you. It reaches the computer the next time it connects — at once if it is connected now.
+              </p>
             </div>
-            <div className="space-y-3">
-              {SERVER_POLICY_TOGGLES.map(({ op, label, hint }) => {
-                const on = env.serverPolicy.ops.includes(op);
-                const id = `toggle-${env.id}-${op}`;
-                return (
-                  <div key={op} className="flex items-start justify-between gap-4">
-                    <div>
-                      <Label htmlFor={id}>{label}</Label>
-                      <p className="text-xs text-muted-foreground">{hint}</p>
-                    </div>
-                    <Switch id={id} checked={on} disabled={!isOwner || saving !== null} aria-label={label} onCheckedChange={(next) => void setOp(op, next)} />
-                  </div>
-                );
-              })}
-            </div>
+            {env.accessLevel === null && (
+              <p className="rounded-md border border-border bg-muted/30 p-3 text-sm" data-testid="env-access-level-unset">
+                This computer was paired before access levels existed and has none yet. Choose one here; until then it keeps the permissions it had.
+              </p>
+            )}
+            {/* The same control the list row, Imago and the Desktop dialog offer — written once, in the shared library. */}
+            <AccessLevelControl
+              id={`env-editor-${env.id}`}
+              label={env.label}
+              accessLevel={env.accessLevel}
+              effectiveAccessLevel={env.effectiveAccessLevel}
+              disabled={!isOwner}
+              setLevel={(accessLevel: AccessLevel) => patch(envPath, { accessLevel })}
+              onChanged={onChanged}
+              onMessage={reportRowMessage}
+            />
+            {env.accessLevel !== null && env.effectiveAccessLevel === null && env.status === 'connected' && (
+              <p className="text-xs text-muted-foreground" data-testid="env-effective-level-pending">This computer has not confirmed the level yet.</p>
+            )}
+            <h3 className="pt-2 text-sm font-semibold">Exceptions for specific assistants</h3>
+            <p className="text-xs text-muted-foreground">
+              Every assistant gets the access level above unless you say otherwise here. <strong>No access</strong> means it cannot use this computer at all.
+              {env.accessLevel === 'full_access' ? ' On this Full access computer you can also choose' : ' Ask me is an option only on a Full access computer, where it means'} <strong>Ask me</strong> for one assistant.
+            </p>
+            <AgentExceptionsControl
+              id={`env-editor-${env.id}`}
+              agentExceptions={env.agentExceptions}
+              accessLevel={env.accessLevel}
+              disabled={!isOwner}
+              loadAgents={() => loadDriveAgents(driveId)}
+              setExceptions={(agentExceptions: readonly AgentException[]) => patch(envPath, { agentExceptions })}
+              onChanged={onChanged}
+              onMessage={reportRowMessage}
+            />
           </section>
 
           <section aria-labelledby={`effective-${env.id}`} className="space-y-2">
@@ -244,9 +248,9 @@ export function EnvironmentEditor({ driveId, env, viewerId, canAdminister, onCha
             <p className="text-xs text-muted-foreground">
               {env.capabilities === null
                 ? 'The machine has not connected yet, so nothing can run until it does.'
-                : 'This combines the computer’s advertised capabilities with the switches above. The computer’s local permissions and approvals can further restrict individual requests.'}
+                : 'This combines the computer’s advertised capabilities with the access level above. The computer’s local policy file can only lower the level, and its approvals can further restrict individual requests.'}
             </p>
-            {isOwner && (
+            {isOwner && env.accessLevel === null && (
               <p className="text-xs text-muted-foreground">
                 Paired with PageSpace Desktop? {DESKTOP_PERMISSION_GUIDANCE}
                 {' '}For a CLI pairing, run <code>pagespace env policy</code> on the paired computer.

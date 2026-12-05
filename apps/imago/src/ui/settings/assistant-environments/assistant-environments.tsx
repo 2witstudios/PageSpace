@@ -7,8 +7,10 @@ import type {
   AssistantEnvironmentSettings,
   AssistantEnvironmentSettingsRow,
   DriveEnvApprovalDTO,
-  DriveEnvServerPolicyDTO,
 } from '@pagespace/lib/drive-envs/env-contract';
+import { ACCESS_LEVEL_LABELS, type AccessLevel } from '@pagespace/lib/env-bridge/access-level';
+import type { AgentException } from '@pagespace/lib/env-bridge/agent-exceptions';
+import { AccessLevelControl, AgentExceptionsControl, type RowMessage } from '@pagespace/lib/env-bridge/access-level-row';
 import { ApiRequestError, del, fetchJSON, patch, post, put } from '@/retained/lib/auth/auth-fetch';
 import { ConnectComputer } from './connect-computer';
 import { useEditingSession } from '@/retained/stores/useEditingSession';
@@ -23,13 +25,6 @@ import { SettingsGroup, SettingsSection } from '../settings-screen/settings-scre
 
 const SETTINGS_URL = '/api/user/assistant-environments';
 const APPROVALS_URL = '/api/env-bridge/approvals';
-const OPS = {
-  exec: 'Run commands',
-  fs_read: 'Read files',
-  fs_write: 'Write files',
-  pty_open: 'Open a terminal',
-} satisfies Record<DriveEnvServerPolicyDTO['ops'][number], string>;
-
 interface Confirmation {
   title: string;
   detail: string;
@@ -42,16 +37,35 @@ function managedStatus(status: 'none' | 'running' | 'stopped') {
   return 'Starts on first use';
 }
 
-function localStatus({ env, revoked, selectable }: AssistantEnvironmentSettingsRow) {
+/**
+ * The computer's status and its access level, on one line (LEN-11): for
+ * example "Connected · Ask me". The level is the one setting for what an
+ * assistant may do here; the old "assistant access off" and "no operations
+ * allowed" wordings described the switches it replaced.
+ */
+export function localStatusLine({ env, revoked }: AssistantEnvironmentSettingsRow): string {
   if (env.substrate !== 'local') return '';
-  if (revoked) return 'Revoked';
-  if (!env.enrolled) return 'Awaiting enrollment';
-  if (env.paused) return 'Stopped';
-  if (env.status === 'connecting') return 'Connecting';
-  if (env.status !== 'connected') return 'Offline';
-  if (!env.visibleToGlobalAssistant) return 'Connected · assistant access off';
-  if (env.serverPolicy.ops.length === 0) return 'Connected · no operations allowed';
-  return selectable ? 'Connected' : 'Connected · unavailable to the assistant';
+  const status = revoked ? 'Revoked'
+    : !env.enrolled ? 'Awaiting enrollment'
+    : env.paused ? 'Stopped'
+    : env.status === 'connecting' ? 'Connecting'
+    : env.status !== 'connected' ? 'Offline'
+    : 'Connected';
+  if (revoked || !env.enrolled) return status;
+  return `${status} · ${accessLevelWord(env.accessLevel)}`;
+}
+
+/** `null` is a computer paired before levels existed whose owner has not chosen one yet. */
+export function accessLevelWord(level: AccessLevel | null): string {
+  return level === null ? 'no access level yet' : ACCESS_LEVEL_LABELS[level];
+}
+
+/** A row's report from the shared controls, shown the way this app shows everything else. */
+export function reportRowMessage(message: RowMessage): void {
+  const options = message.detail === undefined ? undefined : { description: message.detail };
+  if (message.kind === 'error') toast.error(message.text, options);
+  else if (message.kind === 'warn') toast.warning(message.text, options);
+  else toast.success(message.text, options);
 }
 
 function EnvironmentNameForm({ label, initialName = '', busy, save }: {
@@ -82,38 +96,7 @@ function EnvironmentNameForm({ label, initialName = '', busy, save }: {
   );
 }
 
-function LocalOperations({ env, busy, save }: {
-  env: Extract<AssistantEnvironmentSettingsRow['env'], { substrate: 'local' }>;
-  busy: boolean;
-  save: (ops: DriveEnvServerPolicyDTO['ops']) => Promise<boolean>;
-}) {
-  const id = useId();
-  const [ops, setOps] = useState(env.serverPolicy.ops);
-  const changed = ops.length !== env.serverPolicy.ops.length || ops.some((op) => !env.serverPolicy.ops.includes(op));
-  useEditingSession(`environment-ops-${id}`, changed, 'form', { componentName: 'LocalOperations' });
-
-  return (
-    <fieldset className="space-y-2" disabled={busy}>
-      <legend className="text-sm font-medium">Operations PageSpace may request</legend>
-      <p className="text-xs text-ink-muted">Your machine still enforces its own permissions and approvals.</p>
-      <div className="flex flex-wrap gap-x-4 gap-y-2">
-        {Object.entries(OPS).map(([key, label]) => {
-          const op = key as DriveEnvServerPolicyDTO['ops'][number];
-          return (
-            <label key={op} className="flex items-center gap-2 text-sm">
-              <input type="checkbox" checked={ops.includes(op)}
-                onChange={(event) => setOps(event.target.checked ? [...ops, op] : ops.filter((value) => value !== op))} />
-              {label}
-            </label>
-          );
-        })}
-      </div>
-      <Button type="button" size="sm" variant="outline" disabled={!changed} onClick={() => void save(ops)}>Save operations</Button>
-    </fieldset>
-  );
-}
-
-function EnvironmentRow({ row, isDefault, busy, setDefault, run, confirm, showActivity }: {
+function EnvironmentRow({ row, isDefault, busy, setDefault, run, confirm, showActivity, refresh }: {
   row: AssistantEnvironmentSettingsRow;
   isDefault: boolean;
   busy: boolean;
@@ -121,12 +104,14 @@ function EnvironmentRow({ row, isDefault, busy, setDefault, run, confirm, showAc
   run: (action: () => Promise<unknown>) => Promise<boolean>;
   confirm: (confirmation: Confirmation) => void;
   showActivity: boolean;
+  /** Re-read the list after the shared controls saved something. */
+  refresh: () => void;
 }) {
   const { env, revoked, canManageDrive, selectable } = row;
   const path = `/api/drives/${encodeURIComponent(env.driveId)}/envs/${encodeURIComponent(env.id)}`;
   const isLocal = env.substrate === 'local';
   const title = isLocal ? env.label : env.name;
-  const status = isLocal ? localStatus(row)
+  const status = isLocal ? localStatusLine(row)
     : selectable ? managedStatus(env.status) : 'Unavailable to the assistant';
   const canRename = canManageDrive && !revoked;
   const canManageMachine = isLocal && !revoked;
@@ -142,6 +127,32 @@ function EnvironmentRow({ row, isDefault, busy, setDefault, run, confirm, showAc
           ? <span className="text-sm font-medium">{selectable ? 'Default' : 'Default unavailable'}</span>
           : selectable && <Button size="sm" variant="outline" disabled={busy} onClick={() => setDefault(env.id)} aria-label={`Set ${title} as default`}>Set as default</Button>}
       </div>
+      {isLocal && canManageMachine && (
+        /* The level is ONE control on the row — changeable without opening anything (LEN-11) — with the
+           per-assistant exceptions beneath it (LEN-13). The same controls Classic shows. */
+        <div className="space-y-2" data-testid={`env-access-${env.id}`}>
+          <AccessLevelControl
+            id={`env-${env.id}`}
+            label={title}
+            accessLevel={env.accessLevel}
+            effectiveAccessLevel={env.effectiveAccessLevel}
+            disabled={busy}
+            setLevel={(accessLevel) => patch(path, { accessLevel })}
+            onChanged={refresh}
+            onMessage={reportRowMessage}
+          />
+          <AgentExceptionsControl
+            id={`env-${env.id}`}
+            agentExceptions={env.agentExceptions}
+            accessLevel={env.accessLevel}
+            disabled={busy}
+            loadAgents={async () => (await fetchJSON<{ agents: Array<{ id: string; title: string | null }> }>(`/api/drives/${encodeURIComponent(env.driveId)}/agents`)).agents.map((agent) => ({ id: agent.id, title: agent.title ?? 'Untitled agent' }))}
+            setExceptions={(agentExceptions: readonly AgentException[]) => patch(path, { agentExceptions })}
+            onChanged={refresh}
+            onMessage={reportRowMessage}
+          />
+        </div>
+      )}
       {(canManageMachine || canRename) && (
         <details>
           <summary className="w-fit cursor-pointer text-sm text-ink-muted focus-visible:outline-2" aria-label={`Manage ${title}`}>Manage</summary>
@@ -160,8 +171,6 @@ function EnvironmentRow({ row, isDefault, busy, setDefault, run, confirm, showAc
                     }} />
                   Allow Imago and Classic Assistant to request operations on this machine
                 </label>
-                <LocalOperations key={env.serverPolicy.ops.join()} env={env} busy={busy}
-                  save={(ops) => run(() => patch(path, { serverPolicy: { ops, checkpoint: false } }))} />
                 <div className="flex flex-wrap gap-2">
                   <Button size="sm" variant="outline" disabled={busy || !env.enrolled}
                     onClick={() => void run(() => patch(path, { paused: !env.paused }))}>
@@ -203,7 +212,7 @@ function MachineApprovals({ busy, confirm }: { busy: boolean; confirm: (confirma
             <p>{approval.summary}</p>
             <p className="text-xs text-ink-muted">
               {approval.envLabel ?? approval.envName}
-              {approval.expiresAt ? ` · Expires ${new Date(approval.expiresAt).toLocaleDateString()}` : approval.scope === 'session' ? ' · Until machine restarts' : ' · Until revoked'}
+              {approval.expiresAt ? ` · Expires ${new Date(approval.expiresAt).toLocaleDateString()}` : approval.scope === 'session' || approval.scope === 'chat' ? ' · Until machine restarts' : ' · Until revoked'}
               {approval.revokePending && ' · Revoke pending'}
             </p>
           </div>
@@ -290,7 +299,7 @@ export function AssistantEnvironments({ localOnly = false }: { localOnly?: boole
                 {missingDefault && <p role="status" className="px-4 py-3 text-sm text-ink-muted">Your saved default is missing or you no longer have access. Choose an available environment to change the default.</p>}
                 {otherEnvironments.map((row) => (
                   <EnvironmentRow key={row.env.id} row={row} busy={busy} showActivity={localOnly} isDefault={data.defaultEnvironmentId === row.env.id}
-                    run={run} setDefault={setDefault} confirm={setConfirmation} />
+                    run={run} setDefault={setDefault} confirm={setConfirmation} refresh={() => void mutate()} />
                 ))}
               </SettingsGroup>
               {otherEnvironments.length === 0 && <p className="text-sm text-ink-muted">

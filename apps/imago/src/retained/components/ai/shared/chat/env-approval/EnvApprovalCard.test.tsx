@@ -10,13 +10,11 @@ import { ADMISSION_ENVELOPE_CONTENT_TYPE, STREAM_MODE_DETACHED } from '@/retaine
 import { AskUserAnswerProvider } from '../ask-user/AskUserAnswerContext';
 import { EnvApprovalCard } from './EnvApprovalCard';
 
-const { fetchWithAuth, startAuthentication, openStreamSession } = vi.hoisted(() => ({
+const { fetchWithAuth, openStreamSession } = vi.hoisted(() => ({
   fetchWithAuth: vi.fn(),
-  startAuthentication: vi.fn(),
   openStreamSession: vi.fn(),
 }));
 vi.mock('@/retained/lib/auth/auth-fetch', () => ({ fetchWithAuth }));
-vi.mock('@simplewebauthn/browser', () => ({ startAuthentication }));
 vi.mock('@/retained/lib/ai/streams/streamSessionRegistry', () => ({ openStreamSession }));
 
 const approval = {
@@ -36,7 +34,6 @@ const history: UIMessage[] = [{
     output: { success: false, reason: 'local_approval_required', challengeId: 'challenge-1' },
   }, approval],
 }];
-const assertion = { authenticatorData: 'YXV0aA', clientDataJSON: 'Y2xpZW50', signature: 'c2ln' };
 
 function HomeConversation() {
   const chat = useChatSession({
@@ -68,7 +65,6 @@ it.each([
   { outcome: 'denied', read: undefined },
 ] as const)('resumes Home after an alternate local read approval is $outcome with result $read', async ({ outcome, read }) => {
   vi.clearAllMocks();
-  startAuthentication.mockResolvedValue({ id: 'pinned-passkey', response: assertion });
   let visible = true;
   const answer = { challengeId: 'challenge-1', outcome };
   const approvalPath = '/api/env-bridge/approvals/challenge-1?envId=alternate-local';
@@ -80,11 +76,10 @@ it.each([
         principal: { userId: 'owner', sessionId: 'session', conversationId: 'home-conversation' },
         expiresAt: Date.now() + 30_000,
         request: { op: 'fs_read', args: [], cwd: '/frozen/project', paths: ['/frozen/project/read.txt'], env: {}, timeoutMs: 1000, maxBytes: 1024, clamped: false },
-        webauthn: {
-          available: true, rpId: 'pagespace.test',
-          challenges: { once: 'b25jZQ', session: 'c2Vzc2lvbg', '30d': 'MzBk', until_revoked: 'cmV2b2tl' },
-          allowCredentials: [{ id: 'pinned-passkey', type: 'public-key' }],
-        },
+        // The machine's word for what an approval covers, and the computer's level (LEN-3, LEN-7).
+        coverage: 'folder',
+        accessLevel: 'ask_me',
+        effectiveAccessLevel: null,
       });
     }
     if (url === approvalPath) {
@@ -100,19 +95,25 @@ it.each([
   });
 
   render(<HomeConversation />);
-  const frozen = await screen.findByTestId('env-approval-request');
+  // LEN-3: the main view is the files and the folder; the identifiers are behind Details; the level is named.
+  const summary = await screen.findByTestId('env-approval-summary');
+  expect(summary.textContent?.replace(/\s+/g, ' ').trim()).toBe('Your assistant wants to read 1 file in /frozen/project on this computer.');
+  expect(screen.getByTestId('env-approval-coverage').textContent).toBe('Allowing also covers file operations in this folder, for as long as you choose below.');
+  expect(screen.getByTestId('env-approval-level').textContent).toBe('Ask me');
+  const frozen = screen.getByTestId('env-approval-request');
   expect(frozen.textContent).toContain('/frozen/project/read.txt');
   expect(frozen.textContent).not.toContain('model paraphrase');
+  expect(document.body.textContent).not.toMatch(/passkey/i);
   visible = outcome === 'allowed';
+  // The dropdown defaults to this chat (LEN-3); the owner picks "just this once".
+  expect((screen.getByLabelText('Remember for') as HTMLSelectElement).value).toBe('chat');
   fireEvent.change(screen.getByLabelText('Remember for'), { target: { value: 'once' } });
   fireEvent.click(screen.getByRole('button', { name: /allow/i }));
   await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledTimes(3));
-  expect(startAuthentication).toHaveBeenCalledWith({ optionsJSON: expect.objectContaining({ challenge: 'b25jZQ' }) });
   const [, [allowPath, allowInit], [resumePath, resumeInit]] = fetchWithAuth.mock.calls;
   expect(allowPath).toBe(approvalPath);
-  expect(JSON.parse(String(allowInit.body))).toEqual({
-    decision: 'allow', scope: 'once', assertion: { credentialId: 'pinned-passkey', ...assertion },
-  });
+  // LEN-1: one click, the decision and the scope — no proof rides it.
+  expect(JSON.parse(String(allowInit.body))).toEqual({ decision: 'allow', scope: 'once' });
   expect(resumePath).toBe('/api/ai/chat');
   const resume = JSON.parse(String(resumeInit.body));
   expect(resume.conversationId).toBe('home-conversation');

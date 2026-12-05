@@ -1,39 +1,32 @@
 /**
- * GA wave 2, leaf 5 — the approval card renders the FROZEN request the server
- * hands it (as the machine signed it), and a click posts the owner's decision
- * then submits the route's answer as the tool result under the tool's own
- * name — never as an ask_user answer.
+ * The approval card (GA wave 2, leaf 5; LEN-1, LEN-3) renders the FROZEN
+ * request the server hands it (as the machine signed it), speaks plainly, and
+ * a click posts the owner's decision — no passkey — then submits the route's
+ * answer as the tool result under the tool's own name, never as an ask_user
+ * answer.
  */
 import React from 'react';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 const fetchWithAuthMock = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/auth/auth-fetch', () => ({ fetchWithAuth: (...args: unknown[]) => fetchWithAuthMock(...args) }));
-/** The owner's authenticator (hardening B): Allow must obtain a real assertion before it posts. */
-const startAuthenticationMock = vi.hoisted(() => vi.fn());
-vi.mock('@simplewebauthn/browser', () => ({ startAuthentication: (...args: unknown[]) => startAuthenticationMock(...args) }));
 
 import { AskUserAnswerProvider } from '../ask-user/AskUserAnswerContext';
-import { EnvApprovalCard, frozenRequestRows } from '../env-approval/EnvApprovalCard';
+import { EnvApprovalCard, fileLines, frozenRequestRows, type PendingApprovalView } from '../env-approval/EnvApprovalCard';
 
-const PENDING = {
+const PENDING: PendingApprovalView = {
   challengeId: 'ch_1',
   envId: 'env_1',
   principal: { userId: 'user_owner', sessionId: 'sess_1', conversationId: 'conv_1' },
   expiresAt: 1_800_000_030_000,
   request: { op: 'exec', cmd: 'sh', args: ['-c', 'git status'], cwd: '/home/o/proj', paths: [], env: { CI: '1' }, timeoutMs: 120_000, maxBytes: 1_048_576, clamped: true },
-  // One challenge per SCOPE: the challenge binds the scope the owner picks (Codex P1 on #2599).
-  webauthn: {
-    available: true,
-    rpId: 'pagespace.test',
-    challenges: { once: 'Y2hhbC1vbmNl', session: 'Y2hhbC1zZXNz', '30d': 'Y2hhbC0zMGQ', until_revoked: 'Y2hhbC1mb3JldmVy' },
-    allowCredentials: [{ id: 'cred-a', type: 'public-key' as const }],
-  },
+  // The machine's own word for what an approval covers (LEN-3, LEN-4), and the computer's level (LEN-7).
+  coverage: 'program',
+  accessLevel: 'ask_me',
+  effectiveAccessLevel: null,
 };
-
-/** What `startAuthentication` hands back for the pinned credential. */
-const AUTHENTICATOR_RESPONSE = { id: 'cred-a', response: { authenticatorData: 'YXV0aA', clientDataJSON: 'Y2xpZW50', signature: 'c2ln' } };
-const EXPECTED_ASSERTION = { credentialId: 'cred-a', authenticatorData: 'YXV0aA', clientDataJSON: 'Y2xpZW50', signature: 'c2ln' };
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -50,8 +43,6 @@ describe('EnvApprovalCard', () => {
     fetchMock.mockReset();
     rawFetch = vi.fn(async () => { throw new Error('raw fetch must not be used — it carries no CSRF token'); });
     vi.stubGlobal('fetch', rawFetch);
-    startAuthenticationMock.mockReset();
-    startAuthenticationMock.mockResolvedValue(AUTHENTICATOR_RESPONSE);
   });
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -72,16 +63,15 @@ describe('EnvApprovalCard', () => {
       { path: '/home/o/proj/src/a.ts', mode: null, bytes: 3, reason: null },
       { path: '/home/o/proj/.git/hooks/pre-commit', mode: 0o755, bytes: 12, reason: 'vcs_metadata' as const },
     ];
-    const WRITE = {
+    const WRITE: PendingApprovalView = {
       ...PENDING,
       request: { op: 'fs_write', cwd: '/home/o/proj', paths: FILES.map((file) => file.path), writeModes: [null, 0o755], env: {}, timeoutMs: 120_000, maxBytes: 1_048_576, clamped: false },
       files: FILES,
     };
 
     it('renders every file with its mode, its size and WHY it was escalated — and marks which ones are sensitive', () => {
-      const rows = frozenRequestRows(WRITE);
-      const text = rows.map(([label, value]) => `${label} ${value}`).join('\n');
-      expect(rows.map(([label]) => label)).toContain('files');
+      // The files are part of the MAIN view (LEN-3): what will be written is what the owner is deciding about.
+      const text = fileLines(WRITE).join('\n');
       expect(text).toContain('/home/o/proj/.git/hooks/pre-commit');
       expect(text).toContain('0755');
       expect(text).toContain('12 bytes');
@@ -104,8 +94,8 @@ describe('EnvApprovalCard', () => {
           <EnvApprovalCard part={part()} />
         </AskUserAnswerProvider>,
       );
-      await waitFor(() => expect(screen.getByTestId('env-approval-request')).toBeTruthy());
-      const shown = screen.getByTestId('env-approval-request').textContent ?? '';
+      await waitFor(() => expect(screen.getByTestId('env-approval-files')).toBeTruthy());
+      const shown = screen.getByTestId('env-approval-files').textContent ?? '';
       expect(shown).toContain('.git/hooks/pre-commit');
       expect(shown).toContain('12 bytes');
       expect(shown).toContain('version-control metadata');
@@ -117,8 +107,8 @@ describe('EnvApprovalCard', () => {
     fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
       if (!init || init.method !== 'POST') return jsonResponse(PENDING);
       expect(url).toBe('/api/env-bridge/approvals/ch_1?envId=env_1');
-      // The Allow body now carries the owner's assertion (hardening B, leaf B3).
-      expect(JSON.parse(String(init.body))).toEqual({ decision: 'allow', scope: 'until_revoked', assertion: EXPECTED_ASSERTION });
+      // LEN-1: the decision and the scope are the whole of a click.
+      expect(JSON.parse(String(init.body))).toEqual({ decision: 'allow', scope: 'until_revoked' });
       return jsonResponse({ challengeId: 'ch_1', outcome: 'allowed', scope: 'until_revoked', exitCode: 0, stdout: 'On branch main', stderr: '', truncated: false });
     });
     const submitAnswers = vi.fn();
@@ -130,7 +120,10 @@ describe('EnvApprovalCard', () => {
     await waitFor(() => expect(screen.getByTestId('env-approval-request')).toBeTruthy());
     expect(screen.getByTestId('env-approval-request').textContent).toContain('sh -c git status');
     expect(screen.getByTestId('env-approval-request').textContent).toContain('/home/o/proj');
+    // The identifiers exist only in the collapsed Details (LEN-3).
     expect(screen.getByTestId('env-approval-request').textContent).toContain('user user_owner, session sess_1, conversation conv_1');
+    expect(screen.getByTestId('env-approval-request').closest('details')).not.toBeNull();
+    expect(screen.getByTestId('env-approval-summary').textContent).not.toContain('user_owner');
     fireEvent.change(screen.getByLabelText('Remember for'), { target: { value: 'until_revoked' } });
     fireEvent.click(screen.getByTestId('env-approval-allow'));
     await waitFor(() => expect(submitAnswers).toHaveBeenCalledTimes(1));
@@ -186,19 +179,21 @@ describe('EnvApprovalCard', () => {
 });
 
 /**
- * B3 (card) — Allow is PROVEN, not merely reported. The browser asks the
- * owner's authenticator to sign the derived challenge, and the assertion
- * rides to the machine, which is the party that verifies it.
+ * LEN-1 / LEN-3 — Allow is ONE click that remembers the answer for this chat.
+ * No authenticator is involved anywhere: the card does not even import one.
  */
-describe('EnvApprovalCard — the owner\'s passkey', () => {
+describe("EnvApprovalCard — one click, plainly, remembered for this chat", () => {
   beforeEach(() => {
     fetchWithAuthMock.mockReset();
-    startAuthenticationMock.mockReset();
-    startAuthenticationMock.mockResolvedValue(AUTHENTICATOR_RESPONSE);
     vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('raw fetch must not be used'); }));
   });
   afterEach(() => vi.unstubAllGlobals());
 
+  /** A route that answers the GET with `pending` and every Allow with an allowed outcome. */
+  const mockSimpleRoute = (pending: unknown = PENDING) =>
+    fetchWithAuthMock.mockImplementation(async (_url: string, init?: RequestInit) =>
+      !init || init.method !== 'POST' ? jsonResponse(pending) : jsonResponse({ challengeId: 'ch_1', outcome: 'allowed', scope: 'chat' }),
+    );
   const renderCard = (submitAnswers = vi.fn()) => {
     render(
       <AskUserAnswerProvider value={{ answerableToolCallIds: new Set(['call_1']), submitAnswers }}>
@@ -208,98 +203,108 @@ describe('EnvApprovalCard — the owner\'s passkey', () => {
     return submitAnswers;
   };
 
-  it('runs the ceremony with the challenge and allowCredentials the route derived, then posts the assertion', async () => {
+  it('LEN-1: Allow posts the decision and the chat scope with NO proof, and nothing asks an authenticator', async () => {
     let posted: unknown;
     fetchWithAuthMock.mockImplementation(async (_url: string, init?: RequestInit) => {
       if (!init || init.method !== 'POST') return jsonResponse(PENDING);
       posted = JSON.parse(String(init.body));
+      return jsonResponse({ challengeId: 'ch_1', outcome: 'allowed', scope: 'chat' });
+    });
+    const submitAnswers = renderCard();
+    await waitFor(() => expect(screen.getByTestId('env-approval-allow')).toBeTruthy());
+    fireEvent.click(screen.getByTestId('env-approval-allow'));
+    await waitFor(() => expect(submitAnswers).toHaveBeenCalledTimes(1));
+    expect(posted).toEqual({ decision: 'allow', scope: 'chat' });
+    // The passkey library is not merely unused, it is not imported: there is no ceremony left to run.
+    const source = readFileSync(path.join(import.meta.dirname, '..', 'env-approval', 'EnvApprovalCard.tsx'), 'utf8');
+    expect(source).not.toMatch(/simplewebauthn|startAuthentication|assertion/i);
+    expect(document.body.textContent).not.toMatch(/passkey|authenticator/i);
+  });
+
+  it('LEN-3: the main view is the command, the folder, and ONE sentence on what allowing covers', async () => {
+    mockSimpleRoute();
+    renderCard();
+    await waitFor(() => expect(screen.getByTestId('env-approval-summary')).toBeTruthy());
+    const summary = screen.getByTestId('env-approval-summary');
+    expect(summary.textContent?.replace(/\s+/g, ' ').trim()).toBe('Your assistant wants to run sh -c git status in /home/o/proj on this computer.');
+    expect(summary.querySelector('code')?.textContent).toBe('sh -c git status');
+    expect(screen.getByTestId('env-approval-coverage').textContent).toBe('Allowing also covers these programs when they run again from any chat, for as long as you choose below.');
+    // Identifiers, environment and limits are behind "Details".
+    const details = screen.getByTestId('env-approval-request').closest('details')!;
+    expect(details.open).toBe(false);
+    expect(details.textContent).toContain('CI=1');
+    expect(details.textContent).toContain('user user_owner');
+  });
+
+  it('LEN-3: the dropdown on Allow offers this chat (the default), just this once, and until I revoke it — nothing else', async () => {
+    mockSimpleRoute();
+    renderCard();
+    await waitFor(() => expect(screen.getByTestId('env-approval-scope')).toBeTruthy());
+    const select = screen.getByTestId('env-approval-scope') as HTMLSelectElement;
+    expect(select.value).toBe('chat');
+    expect([...select.options].map((option) => option.textContent)).toEqual(['for this chat', 'just this once', 'until I revoke it']);
+  });
+
+  it('LEN-3 / LEN-7: the card names the computer’s access level once the request is loaded — not before — and says "local environment" only for a computer with none', async () => {
+    // Nothing is claimed while the request is still loading.
+    fetchWithAuthMock.mockReturnValue(new Promise(() => {}));
+    const loading = render(<EnvApprovalCard part={part()} />);
+    expect(screen.queryByTestId('env-approval-level')).toBeNull();
+    loading.unmount();
+    fetchWithAuthMock.mockResolvedValue(jsonResponse(PENDING));
+    const first = render(<EnvApprovalCard part={part()} />);
+    await waitFor(() => expect(screen.getByTestId('env-approval-level').textContent).toBe('Ask me'));
+    first.unmount();
+    fetchWithAuthMock.mockResolvedValue(jsonResponse({ ...PENDING, accessLevel: null }));
+    render(<EnvApprovalCard part={part()} />);
+    await waitFor(() => expect(screen.getByTestId('env-approval-level').textContent).toBe('local environment'));
+  });
+
+  it('LEN-3: at Ask me the card says why it asks', async () => {
+    mockSimpleRoute();
+    renderCard();
+    await waitFor(() => expect(screen.getByTestId('env-approval-why').textContent).toBe('This computer is set to Ask me, so each new program waits for you.'));
+  });
+
+  it('LEN-9: a command on the always-ask list says why it asks even at Full access, and offers nothing to remember', async () => {
+    let posted: unknown;
+    fetchWithAuthMock.mockImplementation(async (_url: string, init?: RequestInit) => {
+      if (!init || init.method !== 'POST') return jsonResponse({ ...PENDING, coverage: 'never', alwaysAsk: 'delete_home', accessLevel: 'full_access' });
+      posted = JSON.parse(String(init.body));
       return jsonResponse({ challengeId: 'ch_1', outcome: 'allowed', scope: 'once' });
     });
     const submitAnswers = renderCard();
-    await waitFor(() => expect(screen.getByTestId('env-approval-allow')).toBeTruthy());
+    await waitFor(() => expect(screen.getByTestId('env-approval-why').textContent).toContain('looks like it deletes your home folder'));
+    expect(screen.getByTestId('env-approval-level').textContent).toBe('Full access');
+    expect(screen.getByTestId('env-approval-coverage').textContent).toBe('This is never remembered: you will be asked again next time.');
+    expect(screen.queryByTestId('env-approval-scope')).toBeNull();
     fireEvent.click(screen.getByTestId('env-approval-allow'));
     await waitFor(() => expect(submitAnswers).toHaveBeenCalledTimes(1));
-    // The default scope is once, so THAT scope's challenge is what the authenticator signs.
-    expect(startAuthenticationMock).toHaveBeenCalledWith({
-      optionsJSON: { challenge: 'Y2hhbC1vbmNl', rpId: 'pagespace.test', allowCredentials: [{ id: 'cred-a', type: 'public-key' }], userVerification: 'preferred' },
-    });
-    expect(posted).toEqual({ decision: 'allow', scope: 'once', assertion: EXPECTED_ASSERTION });
+    expect(posted).toEqual({ decision: 'allow', scope: 'once' });
   });
 
-  it('signs the challenge for the SCOPE the owner selected, not a fixed one (Codex P1 on #2599)', async () => {
-    let posted: { scope?: string } | undefined;
+  it('LEN-4: an exact-command approval says allowing covers only this exact command line', async () => {
+    mockSimpleRoute({ ...PENDING, coverage: 'command' });
+    renderCard();
+    await waitFor(() => expect(screen.getByTestId('env-approval-coverage').textContent).toBe('Allowing covers only this exact command line — one byte different asks again.'));
+  });
+
+  it('DENY posts the decision alone — refusing to run is not the dangerous direction', async () => {
+    let posted: unknown;
     fetchWithAuthMock.mockImplementation(async (_url: string, init?: RequestInit) => {
       if (!init || init.method !== 'POST') return jsonResponse(PENDING);
-      posted = JSON.parse(String(init.body)) as { scope?: string };
-      return jsonResponse({ challengeId: 'ch_1', outcome: 'allowed', scope: posted.scope });
-    });
-    const submitAnswers = renderCard();
-    await waitFor(() => expect(screen.getByTestId('env-approval-allow')).toBeTruthy());
-    fireEvent.change(screen.getByLabelText('Remember for'), { target: { value: 'session' } });
-    fireEvent.click(screen.getByTestId('env-approval-allow'));
-    await waitFor(() => expect(submitAnswers).toHaveBeenCalledTimes(1));
-    expect(startAuthenticationMock.mock.calls[0]![0]).toMatchObject({ optionsJSON: { challenge: 'Y2hhbC1zZXNz' } });
-    expect(posted?.scope).toBe('session');
-  });
-
-  it('refuses to sign when the route offered no challenge for the selected scope, rather than signing the wrong one', async () => {
-    fetchWithAuthMock.mockImplementation(async (_url: string, init?: RequestInit) => {
-      if (!init || init.method !== 'POST') return jsonResponse({ ...PENDING, webauthn: { ...PENDING.webauthn, challenges: { once: 'Y2hhbC1vbmNl' } } });
-      throw new Error('the POST must not happen');
-    });
-    renderCard();
-    await waitFor(() => expect(screen.getByTestId('env-approval-allow')).toBeTruthy());
-    fireEvent.change(screen.getByLabelText('Remember for'), { target: { value: 'until_revoked' } });
-    fireEvent.click(screen.getByTestId('env-approval-allow'));
-    await waitFor(() => expect(screen.getByText(/did not offer a challenge/)).toBeTruthy());
-    expect(fetchWithAuthMock.mock.calls.filter((call) => (call[1] as RequestInit | undefined)?.method === 'POST')).toHaveLength(0);
-  });
-
-  it('the ceremony runs BEFORE the POST — a cancelled prompt sends nothing at all', async () => {
-    fetchWithAuthMock.mockImplementation(async (_url: string, init?: RequestInit) => {
-      if (!init || init.method !== 'POST') return jsonResponse(PENDING);
-      throw new Error('the POST must not happen');
-    });
-    startAuthenticationMock.mockRejectedValue(new Error('The operation either timed out or was not allowed.'));
-    renderCard();
-    await waitFor(() => expect(screen.getByTestId('env-approval-allow')).toBeTruthy());
-    fireEvent.click(screen.getByTestId('env-approval-allow'));
-    await waitFor(() => expect(screen.getByText(/timed out or was not allowed/)).toBeTruthy());
-    expect(fetchWithAuthMock.mock.calls.filter((call) => (call[1] as RequestInit | undefined)?.method === 'POST')).toHaveLength(0);
-  });
-
-  it('given the machine pinned no passkey, says so on the card and refuses to send an unprovable Allow', async () => {
-    fetchWithAuthMock.mockImplementation(async (_url: string, init?: RequestInit) => {
-      if (!init || init.method !== 'POST') return jsonResponse({ ...PENDING, webauthn: { available: false, rpId: null, challenges: {}, allowCredentials: [] } });
-      throw new Error('the POST must not happen');
-    });
-    renderCard();
-    await waitFor(() => expect(screen.getByTestId('env-approval-no-passkey')).toBeTruthy());
-    expect(screen.getByTestId('env-approval-no-passkey').textContent).toContain('pagespace env connect');
-    fireEvent.click(screen.getByTestId('env-approval-allow'));
-    // Twice: the standing banner on the card, and the failure the click reports.
-    await waitFor(() => expect(screen.getAllByText(/cannot verify that a human clicked/)).toHaveLength(2));
-    expect(startAuthenticationMock).not.toHaveBeenCalled();
-    expect(fetchWithAuthMock.mock.calls.filter((call) => (call[1] as RequestInit | undefined)?.method === 'POST')).toHaveLength(0);
-  });
-
-  it('DENY never runs the ceremony — refusing to run is not the dangerous direction', async () => {
-    fetchWithAuthMock.mockImplementation(async (_url: string, init?: RequestInit) => {
-      if (!init || init.method !== 'POST') return jsonResponse(PENDING);
-      expect(JSON.parse(String(init.body))).toEqual({ decision: 'deny' });
+      posted = JSON.parse(String(init.body));
       return jsonResponse({ challengeId: 'ch_1', outcome: 'denied' });
     });
     const submitAnswers = renderCard();
     await waitFor(() => expect(screen.getByTestId('env-approval-deny')).toBeTruthy());
     fireEvent.click(screen.getByTestId('env-approval-deny'));
     await waitFor(() => expect(submitAnswers).toHaveBeenCalledTimes(1));
-    expect(startAuthenticationMock).not.toHaveBeenCalled();
+    expect(posted).toEqual({ decision: 'deny' });
   });
 
   it('still uses fetchWithAuth for the POST — a raw fetch answers 403 CSRF_TOKEN_MISSING (a shipped defect, never reintroduced)', async () => {
-    fetchWithAuthMock.mockImplementation(async (_url: string, init?: RequestInit) =>
-      !init || init.method !== 'POST' ? jsonResponse(PENDING) : jsonResponse({ challengeId: 'ch_1', outcome: 'allowed' }),
-    );
+    mockSimpleRoute();
     renderCard();
     await waitFor(() => expect(screen.getByTestId('env-approval-allow')).toBeTruthy());
     fireEvent.click(screen.getByTestId('env-approval-allow'));
