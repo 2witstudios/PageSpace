@@ -827,7 +827,7 @@ export type SetLocalEnvPausedResult =
  * carries on with the identity and policy it already had.
  *
  * **Owner-only, by the row, not by a role** ([D-6]) — the same shape as
- * `setLocalEnvServerPolicy`: the security claim is the store's compare-and-set
+ * `setLocalEnvAccessLevel`: the security claim is the store's compare-and-set
  * on `(envId, ownerId, revokedAt IS NULL)`, and the read below runs only
  * AFTER a lost CAS, only to choose the honest typed answer.
  */
@@ -881,7 +881,7 @@ export type SetGlobalAssistantVisibilityResult =
  * one user. It decides only what the assistant can SEE, and therefore address.
  *
  * **Owner-only, by the row, not by a role** — the same shape as
- * `setLocalEnvPaused` and `setLocalEnvServerPolicy`: the security claim is the
+ * `setLocalEnvPaused` and `setLocalEnvAccessLevel`: the security claim is the
  * store's compare-and-set (`drive_env_local.ownerId`, not revoked), and the
  * read below runs only AFTER a lost CAS, only to choose the honest typed
  * answer.
@@ -905,59 +905,6 @@ export async function setGlobalAssistantVisibility({
   if (row.revokedAt !== null) return { ok: false, reason: 'revoked' };
   if (row.ownerId !== requesterId) return { ok: false, reason: 'not_owner', ownerId: row.ownerId };
   return { ok: false, reason: 'not_found' };
-}
-
-export interface SetLocalEnvServerPolicyDeps {
-  store: Pick<DriveEnvStore, 'setServerPolicy' | 'findLocalByEnvId'>;
-  now: () => Date;
-}
-
-export type SetLocalEnvServerPolicyResult =
-  | { ok: true; serverPolicy: DriveEnvServerPolicy }
-  /** No `drive_env_local` row: a Sprite env, an unknown id, or a local env whose owner was erased. */
-  | { ok: false; reason: 'not_found' }
-  /** The requester is not the enrolling user. Carries the owner so the refusal can name who may. */
-  | { ok: false; reason: 'not_owner'; ownerId: string }
-  | { ok: false; reason: 'revoked' };
-
-/**
- * Replace what PageSpace may ask a LOCAL machine to do — the server's say in
- * the three-way intersection, enforced at signing by `decideSign` (GA wave 1).
- *
- * **Owner-only, by the row, not by a role** ([D-6]): the predicate is
- * `drive_env_local.ownerId = requesterId`, so a drive admin who did not enrol
- * the machine is refused exactly as a stranger is. Drive admins keep Delete
- * and Revoke; they never get Policy.
- *
- * **The security claim is the store's compare-and-set**, not a pre-read: ONE
- * `UPDATE … WHERE envId AND ownerId AND revokedAt IS NULL`. The read below
- * runs only AFTER a lost CAS and only to choose the honest typed answer —
- * it never decides, and a row that changed between the two is answered from
- * the row as it now is.
- */
-export async function setLocalEnvServerPolicy({
-  envId,
-  requesterId,
-  serverPolicy,
-  deps,
-}: {
-  envId: string;
-  /** The acting user — compared against the row's OWNER, never against a drive role. */
-  requesterId: string;
-  /** Already validated by `driveEnvServerPolicySchema` at the boundary. */
-  serverPolicy: DriveEnvServerPolicy;
-  deps: SetLocalEnvServerPolicyDeps;
-}): Promise<SetLocalEnvServerPolicyResult> {
-  const written = await deps.store.setServerPolicy({ envId, ownerId: requesterId, serverPolicy, now: deps.now() });
-  if (written) return { ok: true, serverPolicy };
-  const row = await deps.store.findLocalByEnvId(envId);
-  if (!row) return { ok: false, reason: 'not_found' };
-  if (row.revokedAt !== null) return { ok: false, reason: 'revoked' };
-  if (row.ownerId !== requesterId) return { ok: false, reason: 'not_owner', ownerId: row.ownerId };
-  // The CAS lost to nothing this read can see (the row was revoked and un-revoked,
-  // or re-owned, between the write and the read): answer from the row as it is —
-  // it is live and ours — rather than invent a refusal or claim a write that did not happen.
-  return { ok: false, reason: 'revoked' };
 }
 
 // ---------------------------------------------------------------------------
@@ -990,7 +937,7 @@ export type SetLocalEnvAccessLevelResult =
  * can never disagree; the caller then sends the machine a signed update.
  *
  * **Owner-only, by the row, not by a role** ([D-6]) — the same shape as
- * `setLocalEnvServerPolicy`: the predicate is `drive_env_local.ownerId =
+ * `setLocalEnvAccessLevel`: the predicate is `drive_env_local.ownerId =
  * requesterId`, so a drive admin who did not enrol the machine is refused
  * exactly as a stranger is. The read below runs only AFTER a lost CAS and only
  * to choose the honest typed answer.

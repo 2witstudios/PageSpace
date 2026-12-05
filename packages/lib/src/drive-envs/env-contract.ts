@@ -27,7 +27,7 @@
 import { z } from 'zod';
 import { GRANT_OPS } from '../env-bridge/grant';
 import { accessLevelSchema } from '../env-bridge/access-level';
-import { agentExceptionSchema } from '../env-bridge/agent-exceptions';
+import { agentExceptionSchema, agentExceptionsSchema } from '../env-bridge/agent-exceptions';
 
 /** Longest environment name accepted. Long enough for `staging-eu-west` and its kin, short enough to render in a sidebar row. */
 export const MAX_DRIVE_ENV_NAME_LENGTH = 64;
@@ -376,7 +376,8 @@ export const patchDriveEnvRequestSchema = z
   .object({
     name: driveEnvNameSchema.optional(),
     accessLevel: driveEnvAccessLevelSchema.optional(),
-    agentExceptions: z.array(driveEnvAgentExceptionSchema).optional(),
+    // The refined list: an assistant may be named at most once (LEN-13).
+    agentExceptions: agentExceptionsSchema.optional(),
     paused: z.boolean().optional(),
     visibleToGlobalAssistant: z.boolean().optional(),
   })

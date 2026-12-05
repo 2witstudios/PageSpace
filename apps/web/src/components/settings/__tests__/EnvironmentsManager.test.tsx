@@ -215,7 +215,7 @@ describe('the editor — owner', () => {
     render(<EnvironmentsManager driveId="drive-1" canAdminister={false} initialEnvId="env-mac" />);
     const editor = await screen.findByTestId('env-editor-env-mac');
     expect(within(editor).getByTestId('env-access-level-unset')).toHaveTextContent('paired before access levels existed');
-    expect(editor).toHaveTextContent('choose one in the dialog it shows');
+    expect(editor).toHaveTextContent('Choose Edit permissions for it in the PageSpace menu bar or system tray');
     expect(editor).toHaveTextContent('pagespace env policy');
   });
 

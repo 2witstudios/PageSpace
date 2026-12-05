@@ -13,6 +13,7 @@ export const DESKTOP_PERMISSION_DENIED = 'desktop_permission_denied';
  * chooses a level in the single dialog Desktop shows on its next connect.
  */
 export const DESKTOP_PERMISSION_GUIDANCE =
+  'This computer was paired by an older PageSpace Desktop and has not chosen an access level yet. Choose Edit permissions for it in the PageSpace menu bar or system tray, or set the access level in the environment’s settings.';
   'This computer was paired by an older PageSpace Desktop and has not chosen an access level yet. Open PageSpace Desktop on that computer and choose one in the dialog it shows, or set the access level in the environment’s settings.';
 export const desktopPairingId = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 export const desktopPairingUserCode = z.string().regex(/^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/);
