@@ -157,8 +157,9 @@ function endReasonForDenial(reason: string): LocalPtyEndReason {
   if (reason === DESKTOP_PERMISSION_DENIED) return reason;
   if (reason === 'declined') return 'declined';
   if (reason === 'approval_expired') return 'approval_expired';
-  // The machine had nowhere to ask its owner (no terminal, no challenge store).
-  if (reason === 'ask_unavailable') return 'approval_unavailable';
+  // The machine had nowhere to ask its owner (no terminal, no challenge store), or it is a daemon
+  // that predates one-click approvals and so could not use the click (it answers `approval_unproven`).
+  if (reason === 'ask_unavailable' || reason === 'approval_unproven') return 'approval_unavailable';
   if (reason === 'paused') return 'paused';
   if (reason === 'op_not_advertised' || reason === 'unsupported') return 'unsupported';
   return 'denied';
@@ -238,6 +239,10 @@ export class PtyChannelRegistry {
   completeApproval(challengeId: string, reply: MachineResultFrame): boolean {
     const waiting = this.pending.get(challengeId);
     if (waiting === undefined) return false;
+    // A click the machine could not USE leaves the question standing: only a daemon that predates
+    // one-click approvals answers `approval_unproven`, and it consumed no decision of the owner's,
+    // so this terminal's own prompt can still answer it (the click route restores the question too).
+    if (reply.type === 'grant_denied' && reply.reason === 'approval_unproven') return true;
     this.pending.delete(challengeId);
     clearTimeout(waiting.timer);
     void this.settle(waiting.envId, waiting.frame, waiting.ephemeral, waiting.listener, reply);

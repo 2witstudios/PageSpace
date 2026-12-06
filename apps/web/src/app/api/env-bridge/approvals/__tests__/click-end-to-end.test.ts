@@ -240,10 +240,19 @@ describe("the owner's click, end to end — card → route → signer → wire �
     }
   });
 
-  it('the route no longer knows what an assertion is: a body that still carries one is refused, and nothing reaches the wire', async () => {
-    const response = await post({ decision: 'allow', scope: 'once', assertion: { credentialId: 'a', authenticatorData: 'b', clientDataJSON: 'c', signature: 'd' } });
-    expect(response.status).toBe(400);
-    expect(sentOverTheWire).toHaveLength(0);
+  it('LEN-1 rollout — a body that still carries a passkey assertion (a client that predates one-click approvals) clicks like any other: nothing of it reaches the wire, and the daemon accepts the click', async () => {
+    resetPendingApprovalStoreForTesting();
+    sentOverTheWire = [];
+    challenges = new Map();
+    getPendingApprovalStore().remember(pendingEntry(), NOW);
+    const response = await post({ decision: 'allow', scope: 'once', assertion: { credentialId: 'pinned-passkey', authenticatorData: 'b', clientDataJSON: 'c', signature: 'd' } });
+    expect(response.status).toBe(200);
+    expect(sentOverTheWire).toHaveLength(1);
+    const wire = JSON.stringify(sentOverTheWire[0]);
+    expect(wire).not.toContain('assertion');
+    expect(wire).not.toContain('pinned-passkey');
+    // 4. The daemon's own gates accept it, exactly as for any other click.
+    expect(daemonHonours(sentOverTheWire[0]!, challenges)).toMatchObject({ accepted: true, intent: { scope: 'once' } });
   });
 
   it('NEGATIVE CONTROL — a tampered re-issue: the SAME intent over DIFFERENT bytes than the machine froze is refused by the daemon, and nothing runs', async () => {

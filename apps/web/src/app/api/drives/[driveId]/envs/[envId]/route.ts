@@ -126,6 +126,16 @@ export async function PATCH(request: Request, context: { params: Promise<{ drive
     const body = await request.json().catch(() => null);
     const parsed = patchDriveEnvRequestSchema.safeParse(body);
     if (!parsed.success) {
+      // A client that predates access levels still sends the per-operation policy they replaced
+      // (LEN-7): it is refused — never re-read as a level — and told what to use instead.
+      if (body !== null && typeof body === 'object' && 'serverPolicy' in body) {
+        return NextResponse.json(
+          {
+            error: 'Operations are no longer set one at a time: a computer has one access level (files_only | ask_me | full_access). This window is running an older PageSpace that cannot set it — update PageSpace, or choose the access level on the computer\'s settings page.',
+          },
+          { status: 400 },
+        );
+      }
       return NextResponse.json({ error: 'Exactly one of a non-empty environment name, an access level (files_only | ask_me | full_access), per-agent exceptions, paused (true | false), or visibleToGlobalAssistant (true | false) is required' }, { status: 400 });
     }
 

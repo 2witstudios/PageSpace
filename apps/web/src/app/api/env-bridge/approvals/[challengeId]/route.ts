@@ -52,7 +52,7 @@ import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { isLocalEnvsEnabled } from '@pagespace/lib/services/drive-envs/local-envs-enabled';
 import type { MachineResultFrame } from '@pagespace/lib/env-bridge/machine-signatures';
-import { ENV_APPROVAL_SCOPES, ENV_APPROVAL_READ_MAX_BASE64_CHARS, ENV_APPROVAL_STDERR_MAX_CHARS, ENV_APPROVAL_STDOUT_MAX_CHARS, type RequestEnvApprovalOutput } from '@/lib/ai/tools/env-approval-tools';
+import { APPROVAL_UNPROVEN_MESSAGE, ENV_APPROVAL_SCOPES, ENV_APPROVAL_READ_MAX_BASE64_CHARS, ENV_APPROVAL_STDERR_MAX_CHARS, ENV_APPROVAL_STDOUT_MAX_CHARS, type RequestEnvApprovalOutput } from '@/lib/ai/tools/env-approval-tools';
 import { EnvBridgeError, getEnvBridgeClient } from '@/lib/env-bridge/bridge-client';
 import { getPendingApprovalStore, type PendingEnvApproval } from '@/lib/env-bridge/pending-approvals';
 import { getApprovalMirrorStore, getDriveEnvStore, markEnvApprovalAcknowledged, markEnvApprovalRevoked, rememberEnvApproval } from '@/lib/drive-envs/drive-envs-runtime';
@@ -64,11 +64,18 @@ import { replayToInstance, resolveHolderRoute } from '@/lib/env-bridge/instance-
 const AUTH_OPTIONS_READ = { allow: ['session'] as const, requireCSRF: false };
 const AUTH_OPTIONS_WRITE = { allow: ['session'] as const, requireCSRF: true };
 
-/** The decision and, for Allow, how long to remember it. Nothing else: no proof of the owner rides a click (LEN-1). */
+/** The decision and, for Allow, how long to remember it. No proof of the owner rides a click (LEN-1). */
 const bodySchema = z
   .object({
     decision: z.enum(['allow', 'deny']),
     scope: z.enum(ENV_APPROVAL_SCOPES).optional(),
+    /**
+     * TOLERATED, NEVER READ. A client that predates one-click approvals still asks for the
+     * passkey and sends its assertion (the Imago bundle a deployment can lag behind, a tab
+     * opened before the update). Refusing it would break that client's Allow and un-send
+     * nothing; accepting it cannot widen anything, because only `decision` and `scope` are read.
+     */
+    assertion: z.unknown().optional(),
   })
   .strict();
 
@@ -206,6 +213,8 @@ function outcomeOf(challengeId: string, scope: RequestEnvApprovalOutput['scope']
     case 'grant_denied':
       if (reply.reason === 'approval_mismatch') return { challengeId, outcome: 'mismatch', error: reply.reason };
       if (reply.reason === 'approval_expired') return { challengeId, outcome: 'expired', error: reply.reason };
+      // A daemon that predates one-click approvals: say what to do, not just the machine's word for it.
+      if (reply.reason === 'approval_unproven') return { challengeId, outcome: 'failed', scope, error: APPROVAL_UNPROVEN_MESSAGE };
       return { challengeId, outcome: 'failed', error: reply.reason };
   }
 }
@@ -289,6 +298,11 @@ export async function POST(request: Request, context: Params) {
       const output: RequestEnvApprovalOutput = { challengeId, outcome: 'failed', scope, error: kind };
       return NextResponse.json(output, { status: 502 });
     }
+    // A daemon that predates one-click approvals could not USE the click (`approval_unproven`): the
+    // owner decided nothing the machine could consume, so the question goes back exactly as it was
+    // and the terminal on that computer can still answer it. Burning it here is the #2599 failure —
+    // a refusal the owner could not even retry.
+    if (reply.type === 'grant_denied' && reply.reason === 'approval_unproven') restorePending();
     const output = outcomeOf(challengeId, scope, reply);
     // A terminal waiting on this answer (M2) takes the machine's verified reply and opens on its own stream.
     terminals?.completeApproval(challengeId, reply);

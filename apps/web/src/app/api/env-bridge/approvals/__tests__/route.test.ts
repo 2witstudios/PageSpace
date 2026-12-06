@@ -28,7 +28,7 @@ import { GET, POST, DELETE } from '../[challengeId]/route';
 import { revokeLocalEnvApproval } from '@/lib/env-bridge/revoke';
 import { getApprovalMirrorStore, markEnvApprovalAcknowledged, markEnvApprovalRevoked, rememberEnvApproval } from '@/lib/drive-envs/drive-envs-runtime';
 import { loggers } from '@pagespace/lib/logging/logger-config';
-import { ENV_APPROVAL_READ_MAX_BASE64_CHARS, ENV_APPROVAL_STDERR_MAX_CHARS, ENV_APPROVAL_STDOUT_MAX_CHARS, requestEnvApprovalOutputSchema } from '@/lib/ai/tools/env-approval-tools';
+import { APPROVAL_UNPROVEN_MESSAGE, ENV_APPROVAL_READ_MAX_BASE64_CHARS, ENV_APPROVAL_STDERR_MAX_CHARS, ENV_APPROVAL_STDOUT_MAX_CHARS, requestEnvApprovalOutputSchema } from '@/lib/ai/tools/env-approval-tools';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { isLocalEnvsEnabled } from '@pagespace/lib/services/drive-envs/local-envs-enabled';
 import { authenticateRequestWithOptions } from '@/lib/auth';
@@ -369,8 +369,11 @@ describe('Codex P1 #5 (review round 1) — DELETE /api/env-bridge/approvals/[app
 
 /**
  * LEN-1 / ADR 0010 — a click is a decision and a scope. The assertion that
- * used to ride inside the intent is gone from the contract: the body schema is
- * strict again, so one is a 400 rather than something relayed or ignored.
+ * used to ride inside the intent is gone from the contract, and nothing on the
+ * wire names owner approval data. The body stays strict with ONE tolerated,
+ * never-read exception: `assertion`, which a client that predates one-click
+ * approvals still sends. The rollout cases at the end of this block are what
+ * software already installed does against this server.
  */
 describe('POST allow — the click is the decision and the scope, nothing else', () => {
   it('should send exactly { challengeId, scope, expiresAt } inside approvalIntent — no proof field exists to carry', async () => {
@@ -378,20 +381,53 @@ describe('POST allow — the click is the decision and the scope, nothing else',
     expect(sendGrant).toHaveBeenCalledWith({ envId: ENV, frame: FRAME, principal: PRINCIPAL, approvalIntent: { challengeId: 'ch_1', scope: 'chat', expiresAt: NOW + 30_000 } });
   });
 
-  it.each<[string, unknown]>([
-    ['a well-formed assertion', { assertion: { credentialId: 'a', authenticatorData: 'b', clientDataJSON: 'c', signature: 'd' } }],
-    ['a malformed one', { assertion: 'nope' }],
-    ['any other unknown field', { isAdmin: true }],
-  ])('given %s, should 400 and send nothing — nothing on the wire names the owner approval data', async (_label, extra) => {
-    const r = await post({ decision: 'allow', scope: 'once', ...(extra as object) });
+  it('given any unknown field but the tolerated one, should 400 and send nothing — nothing on the wire names the owner approval data', async () => {
+    const r = await post({ decision: 'allow', scope: 'once', isAdmin: true });
     expect(r.status).toBe(400);
     expect(sendGrant).not.toHaveBeenCalled();
+  });
+
+  it('LEN-1 rollout: a client that predates one-click approvals still asks for the passkey and sends its assertion — accepted, and none of it reaches the grant', async () => {
+    const r = await post({ decision: 'allow', scope: 'once', assertion: { credentialId: 'pinned-passkey', authenticatorData: 'YXV0aA', clientDataJSON: 'Y2xpZW50', signature: 'c2ln' } });
+    expect(r.status).toBe(200);
+    expect(sendGrant).toHaveBeenCalledTimes(1);
+    expect(sendGrant).toHaveBeenCalledWith({ envId: ENV, frame: FRAME, principal: PRINCIPAL, approvalIntent: { challengeId: 'ch_1', scope: 'once', expiresAt: NOW + 30_000 } });
+    const wire = JSON.stringify(sendGrant.mock.calls.at(-1));
+    expect(wire).not.toContain('pinned-passkey');
+    expect(wire).not.toContain('assertion');
+  });
+
+  it('LEN-1 rollout: a malformed assertion from such a client is ignored the same way — it is never parsed, so it can neither pass nor fail', async () => {
+    expect((await post({ decision: 'allow', scope: 'once', assertion: 'nope' })).status).toBe(200);
+    expect(sendGrant).toHaveBeenCalledTimes(1);
   });
 
   it('a transport failure does not burn the question — the machine never answered, so the owner never decided', async () => {
     sendGrant.mockRejectedValueOnce(new EnvBridgeError('not_connected', 'nope', {}));
     expect((await post({ decision: 'allow', scope: '30d' })).status).toBe(502);
     expect(getPendingApprovalStore().get('ch_1', NOW)).toBeTruthy();
+  });
+
+  it('LEN-1 rollout: a daemon that predates one-click approvals answers approval_unproven — it does NOT burn the question, and the message says what to do', async () => {
+    sendGrant.mockResolvedValueOnce({ type: 'grant_denied', grantId: 'g', reason: 'approval_unproven', sig: 'c2ln' });
+    const r = await post({ decision: 'allow', scope: '30d' });
+    expect(r.status).toBe(409);
+    // Still pending: the owner decided nothing the machine could use (the #2599 failure was burning it here).
+    expect(getPendingApprovalStore().get('ch_1', NOW)).toBeTruthy();
+    const body = await json(r);
+    expect(body).toMatchObject({ challengeId: 'ch_1', outcome: 'failed', scope: '30d' });
+    expect(body.error).toBe(APPROVAL_UNPROVEN_MESSAGE);
+    // The machine's own reason leads, then the cause and the two ways forward — the second only
+    // where it exists (a computer paired through Desktop has no such terminal).
+    expect(body.error).toMatch(/^approval_unproven: /);
+    expect(body.error).toMatch(/predates one-click approvals/);
+    expect(body.error).toMatch(/Update PageSpace on that computer/);
+    expect(body.error).toMatch(/in the terminal running "pagespace env connect", if it has one/);
+    // Nothing ran, so nothing is remembered as an approval.
+    expect(rememberEnvApproval).not.toHaveBeenCalled();
+    // …so a click the machine CAN use still answers that same question.
+    expect((await post({ decision: 'allow', scope: '30d' })).status).toBe(200);
+    expect(getPendingApprovalStore().get('ch_1', NOW)).toBeFalsy();
   });
 
   it('but a DECISION does burn it: an allow that ran, and a deny, both spend the question', async () => {

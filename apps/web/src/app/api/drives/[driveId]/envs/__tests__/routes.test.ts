@@ -352,12 +352,23 @@ describe('PATCH /envs/[envId] — the ACCESS LEVEL is OWNER-ONLY (D-6: the enrol
     expect(setEnvAccessLevel).not.toHaveBeenCalled();
   });
 
-  it('LEN-7: given the old serverPolicy field, a level outside the three, BOTH a name and a level, or neither, should answer 400 and call nothing', async () => {
+  it('LEN-7: given a level outside the three, BOTH a name and a level, or neither, should answer 400 and call nothing', async () => {
     vi.mocked(resolveEnvInDrive).mockResolvedValue(localRow as never);
-    for (const body of [{ serverPolicy: { ops: ['exec'], checkpoint: false } }, { accessLevel: 'owner' }, { name: 'prod', accessLevel: 'ask_me' }, {}]) {
+    for (const body of [{ accessLevel: 'owner' }, { name: 'prod', accessLevel: 'ask_me' }, {}]) {
       const response = await patchEnv(jsonReq(body), envParams);
       expect(response.status, JSON.stringify(body)).toBe(400);
     }
+    expect(setEnvAccessLevel).not.toHaveBeenCalled();
+    expect(renameEnv).not.toHaveBeenCalled();
+  });
+
+  it('LEN-7 rollout: a client that predates access levels still PATCHes the old serverPolicy — refused, never re-read as a level, and told what replaced it', async () => {
+    vi.mocked(resolveEnvInDrive).mockResolvedValue(localRow as never);
+    const response = await patchEnv(jsonReq({ serverPolicy: { ops: ['exec'], checkpoint: false } }), envParams);
+    expect(response.status).toBe(400);
+    const body = (await response.json()) as { error: string };
+    expect(body.error).toMatch(/one access level/);
+    expect(body.error).toMatch(/older PageSpace/);
     expect(setEnvAccessLevel).not.toHaveBeenCalled();
     expect(renameEnv).not.toHaveBeenCalled();
   });

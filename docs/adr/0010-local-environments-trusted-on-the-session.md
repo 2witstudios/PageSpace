@@ -37,7 +37,10 @@ request on the card.
    passkey registered pairs exactly as any other does.
 2. **An approval is one click.** The card sends the owner's decision and the scope
    they chose. Nothing else rides a click: the assertion field is gone from the
-   route's contract, and a body that still carries one is refused.
+   grant, and the route reads nothing but the decision and the scope. A client
+   that predates this decision still sends an assertion; the route accepts that
+   one field and never reads it, because refusing it would break that client's
+   Allow and un-send nothing. Every other unknown field is still refused.
 3. **Nothing about the owner's passkeys is stored, sent or read.** The machine
    credential carries the machine key and the pinned server key and nothing else.
    `pagespace env owner-keys` no longer exists. The `ownerCredentials` column is
@@ -67,6 +70,28 @@ on the server and a line in the machine's own audit log. That bound is accepted 
 the price of a flow that does not ask the owner to re-authenticate. Residual R-13
 is recorded as accepted; R-14 (an owner without a passkey could not approve in the
 chat) is closed.
+
+## Software already installed
+
+The server changes when it deploys; a daemon already running on a computer
+changes when its owner updates it. Each was read on `master` and checked against
+this decision:
+
+- A daemon that predates it still requires the proof and **refuses a click**
+  (`approval_unproven`). It connects and runs what its level pre-approves; only a
+  click-approved operation is refused. Nothing the server does can change that,
+  and nothing tries to: updating the software on that computer is the fix.
+- The server answers that refusal the way it did before this decision — the
+  question goes back, it is never burnt, and the owner is told to update the
+  software or approve in the terminal on that computer. Burning it is the
+  failure #2599 fixed; with older daemons in use it would have returned.
+- A client that predates it still sends the assertion and the per-operation
+  `serverPolicy`. The first is accepted and never read; the second is refused
+  with the name of what replaced it, the access level, and is never re-read as
+  one.
+
+The rows, with the file that makes each true, are in the posture document under
+"Software already installed, against this server".
 
 ## What this does not change
 
