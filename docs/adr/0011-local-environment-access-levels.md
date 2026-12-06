@@ -58,17 +58,23 @@ should the model be?
      (`~/.ssh`, `~/.gnupg`, `~/.aws`, `~/.kube`, `~/.docker`, and the files
      `~/.netrc` and `~/.pgpass`).
 
-   At Full access no other write asks. The list is small, closed and tested. It is
-   a **seatbelt, not a boundary**: it recognises a command by its shape, and a
-     script that hides the same action is not recognised.
+   At Full access no other write asks. **Nothing on the list is ever remembered:**
+   both halves carry no subject, so no scope the owner picks can silence them.
+   **It reads commands and file writes only** — nothing typed into a terminal is
+   examined, and the Full access warning says so. The list is small, closed and
+   tested. It is a **seatbelt, not a boundary**: it recognises a command by its
+   shape, and a program nobody listed is not recognised.
 5. **The owner alone changes any of it.** The level and the exceptions are the
    computer owner's by the row, never by a drive role; a drive admin who did not
    enrol the machine is refused.
 6. **Nothing existing is widened by a migration.** Rows that existed before keep
    their stored values. A computer paired before levels existed carries none until
    its owner chooses one — in the environment's settings, or in the single dialog
-   Desktop shows the next time it connects — and keeps the limit it had until
-   then. The three Desktop switches are no longer written for a new pairing.
+   Desktop shows the next time it connects — and today's Desktop does not connect
+   it until then. No local limit is carried: the daemon enforces the level alone,
+   and Desktop builds from before access levels enforce their own switches in the
+   worker bundled with them. The three Desktop switches are no longer written for
+   a new pairing.
 
 ## Consequences
 

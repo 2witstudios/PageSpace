@@ -11,7 +11,7 @@
  * the owner could not even retry. Three green suites, one dead feature; the
  * gap was exactly the hop none of them crossed (Codex P1 on #2599).
  *
- * This test crosses every hop with nothing mocked between them:
+ * What this file crosses, with nothing mocked between these hops (LEN-1, ADR 0010):
  *
  *   the card's POST body
  *     → POST /api/env-bridge/approvals/[challengeId]   (the real route)
@@ -19,12 +19,20 @@
  *     → the real canonical bytes, JSON round-tripped as the socket sends them
  *     → `decodeFrame`                                  (the daemon's codec)
  *     → `verifyGrant`                                  (the daemon's grant gate)
- *     → `verifyOwnerApproval`                          (the daemon's proof gate)
+ *     → the daemon's click branch, re-stated here hop for hop
  *
- * The last three ARE the daemon's checks — `createDispatcher` calls exactly
- * these and adds only bookkeeping, which `packages/cli`'s dispatcher suite
- * covers against real P-256 assertions. The only thing stubbed here is the
- * socket itself.
+ * WHAT THIS DOES NOT CROSS, and where it is covered instead. The bridge client
+ * is stubbed at `sendGrant`: its socket, its correlator and its pre-sign
+ * decision (the row read, the No access refusal, the last read before the
+ * signature) are exercised in `apps/web/src/lib/env-bridge/__tests__/bridge-client.test.ts`.
+ * And `daemonHonours` below is a local re-statement of the dispatcher's click
+ * branch over the REAL core (`verifyGrant`, `decideExecution`), not the
+ * dispatcher itself: `createDispatcher` adds the nonce store, the audit trail,
+ * the pause latch and the approvals file, and `packages/cli`'s own suites run
+ * the real one — `dispatcher.test.ts`, and `env-connect.test.ts` over a real
+ * socket. A change to the dispatcher's branch that this re-statement does not
+ * mirror is not caught here; it is caught there. The passkey proof gate
+ * (`verifyOwnerApproval`) no longer exists: a click is the server's signature.
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
