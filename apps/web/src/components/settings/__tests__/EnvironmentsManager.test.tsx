@@ -121,6 +121,26 @@ describe('the list', () => {
     await waitFor(() => expect(mockPatch).toHaveBeenCalledWith('/api/drives/drive-1/envs/env-mac', { agentExceptions: [] }));
   });
 
+  it('LEN-13: an Ask me exception stored before the computer LEFT Full access stays on the row, says it waits for Full access, and the owner can still add another assistant — the stored one rides along unchanged', async () => {
+    asOwner();
+    mockFetchWithAuth.mockResolvedValue({ ok: true, json: async () => ({ agents: [{ id: 'agent-1', title: 'Researcher' }] }) });
+    const user = userEvent.setup();
+    feed([{ ...mac, accessLevel: 'ask_me', agentExceptions: [{ agent: 'global', level: 'ask_me' }] }]);
+    render(<EnvironmentsManager driveId="drive-1" canAdminister />);
+    const stored = screen.getByTestId('env-row-env-mac-exception-global');
+    // It does nothing at Ask me — the computer already asks — and applies again at Full access. Said, so the chip is not a puzzle.
+    expect(stored).toHaveTextContent('Your assistant');
+    expect(stored).toHaveTextContent('applies when this computer is at Full access');
+    // Adding another assistant sends the WHOLE list, stored one included. Until the route learned to take it, this was a 400.
+    const add = screen.getByTestId('env-row-env-mac-exception-add');
+    await user.click(add);
+    await screen.findByRole('option', { name: 'Researcher' });
+    await user.selectOptions(add, 'page:agent-1');
+    await waitFor(() => expect(mockPatch).toHaveBeenCalledWith('/api/drives/drive-1/envs/env-mac', {
+      agentExceptions: [{ agent: 'global', level: 'ask_me' }, { agent: 'page', pageId: 'agent-1', level: 'no_access' }],
+    }));
+  });
+
   it('LEN-13: Ask me is offered as an exception only while the computer is at Full access, and Full access is never an exception', () => {
     asOwner();
     feed([{ ...mac, accessLevel: 'full_access', agentExceptions: [{ agent: 'global', level: 'no_access' }, { agent: 'page', pageId: 'agent-1', level: 'ask_me' }] }]);

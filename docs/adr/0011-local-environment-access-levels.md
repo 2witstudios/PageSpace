@@ -91,6 +91,15 @@ should the model be?
 - **The card says why it asks.** A request held at Full access names the reason in
   the machine's own words — the always-ask list, or an exception for this
   assistant.
+- **A stored Ask me exception outlives the level it was chosen at** (added
+  2026-12-06, from the alignment review). Ask me is offered only while the
+  computer is at Full access; one already stored stays when the level is
+  lowered. It does nothing at any other level — the computer already asks — and
+  applies again when the computer returns to Full access, so lowering a level
+  for a while never silently forgets a restriction. Removing it is the owner's
+  call; only a NEW Ask me is refused off Full access. Until this was written
+  down, the settings control's whole-list save was refused with the stored one
+  in it, and the owner could not add another exception.
 - **Accepted residual.** The seatbelt is a recognizer. An owner at Full access is
   protected from the common accident, not from every command; only operating
   system confinement would be a boundary, and the documents say so.

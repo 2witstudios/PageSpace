@@ -155,6 +155,10 @@ export async function GET(request: Request, context: { params: Promise<{ driveId
   }
 }
 
+/** One assistant per row, as the settings control and the audit name it. */
+const exceptionKey = (exception: { readonly agent: 'global' | 'page'; readonly pageId?: string }): string =>
+  exception.agent === 'global' ? 'global' : `page:${exception.pageId ?? ''}`;
+
 export async function PATCH(request: Request, context: { params: Promise<{ driveId: string; envId: string }> }) {
   try {
     const { driveId, envId } = await context.params;
@@ -372,7 +376,10 @@ export async function PATCH(request: Request, context: { params: Promise<{ drive
         );
       }
       const currentLevel = 'accessLevel' in current ? current.accessLevel : null;
-      if (parsed.data.agentExceptions.some((exception) => exception.level === 'ask_me') && currentLevel !== 'full_access') {
+      const storedExceptions = 'agentExceptions' in current ? current.agentExceptions : [];
+      const storedAskMe = new Set(storedExceptions.filter((exception) => exception.level === 'ask_me').map(exceptionKey));
+      const newAskMe = parsed.data.agentExceptions.filter((exception) => exception.level === 'ask_me' && !storedAskMe.has(exceptionKey(exception)));
+      if (newAskMe.length > 0 && currentLevel !== 'full_access') {
         return NextResponse.json({ error: 'Ask me is an exception only on a computer at Full access — at any other level it already asks', reason: 'ask_me_needs_full_access' }, { status: 400 });
       }
       const result = await setEnvAgentExceptions({ envId, requesterId: auth.userId, agentExceptions: parsed.data.agentExceptions });

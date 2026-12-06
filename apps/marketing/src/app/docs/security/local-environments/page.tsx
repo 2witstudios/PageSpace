@@ -309,6 +309,9 @@ what stand in for the sandbox until one exists. They are real. They are not a sa
 - Hide, from the dashboard assistant, any computer you do not want it to reach — under
   **Settings → Local environments**, or with a **No access** exception for that one assistant.
   It takes effect on the very next thing that assistant tries.
+- Remember that an **Ask me** exception you gave one assistant outlives the level: if you lower
+  the computer's level it stays, does nothing until the computer is at **Full access** again, and
+  then applies as before. Remove it if you no longer want it.
 - Keep your policy's \`principals\` to yourself, and keep \`ops\` and \`roots\` narrow.
 - Approve programs, not shells or interpreters, and pick the shortest scope that does the job.
 - Stop the daemon when you are not using it, remove approvals you no longer need from

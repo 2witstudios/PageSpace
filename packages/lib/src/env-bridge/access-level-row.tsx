@@ -274,9 +274,15 @@ export function AgentExceptionsControl({ id, agentExceptions: storedExceptions, 
       {agentExceptions.map((exception) => {
         const key = agentKeyOf(exception);
         const name = nameOf(key);
+        // An Ask me exception stored while the computer was at Full access stays after the level is lowered.
+        // It does nothing until the computer is at Full access again, and then applies as before. Said, so the chip is not a puzzle.
+        const waitingForFullAccess = exception.level === 'ask_me' && !offered;
         return (
-          <span key={key} className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs" data-agent={key} data-level={exception.level}>
-            <span>{name}</span>
+          <span key={key} className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs" data-agent={key} data-level={exception.level} data-testid={`${id}-exception-${key}`}>
+            <span>
+              {name}
+              {waitingForFullAccess ? <span className={mutedClass}>{' '}(applies when this computer is at Full access)</span> : null}
+            </span>
             <select
               className={`${selectClass} text-xs`}
               value={exception.level}
@@ -285,7 +291,7 @@ export function AgentExceptionsControl({ id, agentExceptions: storedExceptions, 
               onChange={(event) => void save(key, event.target.value as AgentExceptionLevel)}
             >
               <option value="no_access">No access</option>
-              {/* Ask me is offered only while the computer is at Full access; one already stored stays visible so it can be changed. */}
+              {/* Ask me is offered only while the computer is at Full access; one already stored stays selectable so it can be changed. */}
               {offered || exception.level === 'ask_me' ? <option value="ask_me">Ask me</option> : null}
             </select>
             <button

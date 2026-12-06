@@ -427,7 +427,8 @@ describe('PATCH /envs/[envId] — per-agent exceptions are OWNER-ONLY too (LEN-1
   });
   const localRow = { ...envRow, substrate: 'local' as const };
   // The signed-in user is the owner unless a test says otherwise (the owner check comes first in the route).
-  const atLevel = (accessLevel: string, ownerId: string = USER_ID) => vi.mocked(readEnvDTO).mockResolvedValue({ id: ENV_ID, substrate: 'local', accessLevel, ownerId } as never);
+  const atLevel = (accessLevel: string, ownerId: string = USER_ID, agentExceptions: unknown[] = []) =>
+    vi.mocked(readEnvDTO).mockResolvedValue({ id: ENV_ID, substrate: 'local', accessLevel, ownerId, agentExceptions } as never);
 
   it('given the OWNER on a Full access computer, should replace the whole list, audit it, and answer it back', async () => {
     vi.mocked(resolveEnvInDrive).mockResolvedValue(localRow as never);
@@ -448,6 +449,29 @@ describe('PATCH /envs/[envId] — per-agent exceptions are OWNER-ONLY too (LEN-1
     const response = await patchEnv(jsonReq({ agentExceptions: [{ agent: 'global', level: 'ask_me' }] }), envParams);
     expect(response.status).toBe(400);
     expect(await response.json()).toMatchObject({ reason: 'ask_me_needs_full_access' });
+    expect(setEnvAgentExceptions).not.toHaveBeenCalled();
+  });
+
+  it('LEN-13: given a computer that LEFT Full access while an Ask me exception was stored, should still take the list that carries it unchanged — it does nothing here and applies again at Full access; only a NEW Ask me off Full access is refused', async () => {
+    vi.mocked(resolveEnvInDrive).mockResolvedValue(localRow as never);
+    const stored = [{ agent: 'global', level: 'ask_me' }];
+    atLevel('ask_me', USER_ID, stored);
+    // The settings control saves the WHOLE list. Until this row, the stored one made every later
+    // edit of another assistant's exception a 400, and the owner could not see why.
+    const next = [...stored, { agent: 'page', pageId: 'page_1', level: 'no_access' }];
+    vi.mocked(setEnvAgentExceptions).mockResolvedValue({ ok: true, agentExceptions: next } as never);
+    const response = await patchEnv(jsonReq({ agentExceptions: next }), envParams);
+    expect(response.status).toBe(200);
+    expect(setEnvAgentExceptions).toHaveBeenCalledWith({ envId: ENV_ID, requesterId: USER_ID, agentExceptions: next });
+    // …and the owner can still change or remove the stored one, as before.
+    vi.mocked(setEnvAgentExceptions).mockClear();
+    const changed = await patchEnv(jsonReq({ agentExceptions: [{ agent: 'global', level: 'no_access' }] }), envParams);
+    expect(changed.status).toBe(200);
+    // A NEW Ask me off Full access is still refused, whoever it names.
+    vi.mocked(setEnvAgentExceptions).mockClear();
+    const refused = await patchEnv(jsonReq({ agentExceptions: [...stored, { agent: 'page', pageId: 'page_2', level: 'ask_me' }] }), envParams);
+    expect(refused.status).toBe(400);
+    expect(await refused.json()).toMatchObject({ reason: 'ask_me_needs_full_access' });
     expect(setEnvAgentExceptions).not.toHaveBeenCalled();
   });
 
