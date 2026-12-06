@@ -176,10 +176,10 @@ The negatives need enrollments in different states, and none can be recycled:
 
 | env | state | used by |
 |-----|-------|---------|
-| **A** | enrolled and connected, `serverPolicy` = exec + fs_read + fs_write | steps 1–5, R1–R3, N01, N04, N05, N06–N09, the whole P family |
+| **A** | enrolled and connected, `accessLevel` = ask_me (PageSpace signs fs ops and commands) | steps 1–5, R1–R3, N01, N04, N05, N06–N09, the whole P family |
 | **B** | created, **never enrolled** | N02 (a wrong code must reach the code comparison), P08 (`not_connected`), the flag-off bind |
 | **C** | created **more than ten minutes** before the run | N03 (an expired code) |
-| **D/E** | created with `serverPolicy.ops` excluding `exec` / empty | the settings surface; `no_server_ops` |
+| **D/E** | created with `accessLevel` = files_only / an empty policy on the machine | the settings surface; `no_server_ops` |
 
 `enrollLocalDriveEnv` checks `enrolledAt`/`enrollmentCodeUsedAt` *before* it
 compares the code, so a wrong code against env A answers `409 used` and never
@@ -218,14 +218,15 @@ As a drive **owner or admin**:
 
 ```
 POST /api/drives/<driveId>/envs
-  { "name": "…", "substrate": "local", "label": "…",
-    "serverPolicy": { "ops": ["exec","fs_read","fs_write"], "checkpoint": false } }
+  { "name": "…", "substrate": "local", "label": "…", "accessLevel": "ask_me" }
   → 201 { env: { substrate: 'local', status: 'disconnected' }, enrollment: { enrollmentId, code, expiresAt } }
 ```
 
-`serverPolicy` is **required** since wave 1 — a local env cannot be created
-without the owner saying what PageSpace may ask of the machine. The code is
-shown once. Then, on the machine, through the capture proxy so the same run
+The body takes an **access level** (Ask me when none is given) and nothing else
+— the per-operation `serverPolicy` of the first run is gone (ADR 0011), and a
+body carrying one is answered 400. `accessLevel: 'full_access'` requires a
+signed-in session, as changing the level does. The code is shown once. Then,
+on the machine, through the capture proxy so the same run
 yields the frames the later negatives need:
 
 ```bash
@@ -318,8 +319,8 @@ challenge (it would answer `challenge_pending`, HTTP 429, for 60 s — including
 to the daemon, which then retries on backoff).
 
 **N10 is a WRITE and needs a well-formed body.** Without `X-CSRF-Token` and a
-matching `Origin` it is answered 403 at the door; without a `serverPolicy` it
-is answered 400 by wave 1's mint validation. Neither reaches the flag. Both
+matching `Origin` it is answered 403 at the door; without a label it is
+answered 400 by the mint validation. Neither reaches the flag. Both
 were harness defects, found by running it.
 
 **N10/N11 need the app restarted with `LOCAL_ENVS_ENABLED` unset**, so they are
@@ -373,15 +374,15 @@ needs a daemon restart before it means anything.
 | P10 | `DELETE /api/drives/<driveId>/envs/<envId>?force=true` | `revokedAt` stamped, sessions revoked, socket closed `1008` | `local-env-revoke.ts` |
 | P11 | the daemon that was connected during P10 | logs `Environment revoked`, **deletes its key**, exits | `ws-client.ts` |
 | P12 | `env token` / enroll after P10 | refused (`not_found`; the row is deleted with the env) | enroll + token routes |
-| P13 | a drive ADMIN `PATCH { serverPolicy }` | `403 not_owner`, naming the owner | `setEnvServerPolicy` CAS |
+| P13 | a drive ADMIN `PATCH { accessLevel }` | `403 not_owner`, without the owner's id in the answer | `setAccessLevel` CAS |
 | P14 | a drive ADMIN `PATCH { paused }` | `403 not_owner` | `setEnvPaused` CAS |
 | P15 | a drive ADMIN reads activity / approvals | `403 not_owner` on both | activity + approvals routes |
-| P15b | the same two pages **in a browser** | the owner's three policy switches are enabled; the admin's are **disabled** | `settings/environments/page.tsx` |
+| P15b | the same two pages **in a browser** | the owner's level control and exceptions are enabled; the admin's are **disabled** | `settings/environments/page.tsx` |
 | P16 | **the injection case** — see below | a Tier B card, and nothing runs without the click | the whole Tier B chain |
 | P17 | **Stop kills a running command** | `{ machine: 'acknowledged', killed: n }`, the pid gone, exit 137 | `pause.ts` + `dispatcher.ts` |
 | P18 | **offline revoke replays** | `409 no_live_socket`, `revokePending: true`, then gone on reconnect | approval mirror + hello replay |
-| P19 | `exec` off in `serverPolicy` | `refused:server_denied` with a **NULL grantId**; the daemon never sees a frame | `decideSign` |
-| P20 | **[D-7]** hand-edit `exec` into the machine `ops` under `allowlist` | `env connect` and `env policy` print the warning; connect audits `policy_warning:exec_allowlisted`; the command then runs unprompted | `policy-warnings.ts` |
+| P19 | the computer at **Files only** (the level refuses commands) | `refused:server_denied` with a **NULL grantId**; the daemon never sees a frame | `decideSign` (the allow-set derived from the level) |
+| P20 | **[D-7]** hand-edit `exec` into the machine `ops` while the computer is at **Full access** | `env connect` and `env policy` print the warning; connect audits `policy_warning:exec_allowlisted`; the command then runs unprompted | `policy-warnings.ts` |
 
 **P05's two halves are the whole point.** The page's single row could not
 distinguish "the server would not name that path" from "the machine would not

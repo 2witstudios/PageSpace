@@ -45,9 +45,6 @@ const STATUS_FOR_REASON = {
   used: 409,
   already_enrolled: 409,
   race: 409,
-  // The owner's passkeys could not be read, so nothing was pinned and the code
-  // was NOT spent (hardening B, leaf B1): pinning an empty set on a database
-  // hiccup would silently cost the owner chat approvals forever. Retryable.
   mismatch: 401,
   malformed: 400,
   bad_public_key: 400,

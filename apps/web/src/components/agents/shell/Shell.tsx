@@ -50,7 +50,7 @@ export default function Shell({ shellId, name, initialInput, onInitialInputSent,
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      {/* Keyed by the challenge: a new question must never inherit the passkey options fetched for the last one. */}
+      {/* Keyed by the challenge: a new question must never inherit the state fetched for the last one. */}
       {approval && <LocalTerminalApproval key={`${approval.envId}:${approval.challengeId}`} approval={approval} />}
       <div className="min-h-0 flex-1">
         <XtermTerminal

@@ -243,7 +243,12 @@ export function createEnvConnectHandler(deps: EnvConnectHandlerDeps) {
       ctx.stderr.write(`${describePolicyRefusal(loaded.reason ?? 'missing', policyPath)}\n`);
     } else {
       ctx.stderr.write(`Policy ${policyPath}: mode ${loaded.policy.mode}, principals ${loaded.policy.principals.join(', ') || '(none)'}, ops ${loaded.policy.ops.join(', ') || '(none)'}, roots ${loaded.policy.roots.join(', ')}\n`);
-      for (const warning of describePolicyWarnings(loaded.policy, { homedir: deps.homedir }, deps.platform)) ctx.stderr.write(`${warning.message}\n`);
+      // A Desktop worker's policy is SYNTHESIZED (desktop-worker.ts): the level alone decides, and its
+      // owner has no file to edit — the warnings would point at ops the owner cannot remove. A CLI
+      // daemon's policy is the owner's own file, where the warning is advice they can act on.
+      if (!deps.desktop) {
+        for (const warning of describePolicyWarnings(loaded.policy, { homedir: deps.homedir }, deps.platform)) ctx.stderr.write(`${warning.message}\n`);
+      }
       if (loaded.policy.mode === 'ask') {
         ctx.stderr.write(
           askInChat(ctx)
@@ -260,8 +265,9 @@ export function createEnvConnectHandler(deps: EnvConnectHandlerDeps) {
     // owner's policy carries is honoured — it is their own file — and audited
     // ONCE at connect, so the trail says what this daemon started with. The
     // loop is over CODES: a new warning is audited by existing, not by adding
-    // another special case here.
-    if (loaded.policy !== null) {
+    // another special case here. A Desktop worker's policy is not the owner's
+    // file (see above), so it is audited with none.
+    if (loaded.policy !== null && !deps.desktop) {
       for (const warning of describePolicyWarnings(loaded.policy, { homedir: deps.homedir }, deps.platform)) {
         await audit.record({ grantId: null, principal: null, op: 'policy', verdict: `policy_warning:${warning.code}`, argsHash: null, exitCode: null });
       }

@@ -9,9 +9,10 @@ import { withPairingDeadline } from './desktop-pairing-client';
 
 /**
  * What the server answers a code lookup with. `accessLevel` is present when
- * Desktop started the request: the owner chose the level in Desktop's single
- * consent dialog before the code was shown, so this page can say what will be
- * possible on the computer (LEN-5). Absent only for a request an older
+ * the request was started WITH a level. A request Desktop started carries
+ * none: Desktop asks for the level in its consent dialog AFTER the browser
+ * approval, and the level rides the finalization instead — this page then
+ * says what Desktop will ask for. Absent, too, for a request an older
  * Desktop build started.
  */
 const reviewSchema = z.object({

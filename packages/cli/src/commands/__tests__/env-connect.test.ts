@@ -282,6 +282,27 @@ describe('pagespace env connect <enrollmentId>', () => {
       await flush();
     });
 
+    it('LEN-7: the Desktop worker audits NO policy warnings and prints none — its policy is synthesized, and its owner has no file to edit the warnings would point at', async () => {
+      const root = `${WIN_HOME}\\project`;
+      // The worker's real shape: ops carries exec and pty_open, which would fire the exec and pty warnings
+      // at every Desktop connect, at every level, with advice about a file the owner does not have.
+      const policyContent = JSON.stringify({ mode: 'ask', principals: ['u1'], ops: ['fs_read', 'fs_write', 'exec', 'pty_open'], roots: [root], envAllowlist: [] });
+      const h = harness({
+        platform: 'win32',
+        homedir: WIN_HOME,
+        openPolicy: vi.fn(() => null),
+        desktop: { policyContent, isApprovedRootAvailable: () => true, onStatus: () => undefined },
+      });
+      const c = ctx(false);
+      expect(await h.handler(c.ctx, intent(['env', 'connect', 'enr_1']))).toBe(EXIT_SUCCESS);
+      await flush();
+      expect(h.auditLines.filter((line) => line.includes('"verdict":"policy_warning:'))).toEqual([]);
+      expect(c.err.text()).not.toContain('exec is in ops');
+      expect(c.err.text()).not.toContain('pty_open is in ops');
+      h.signals[0]!('Desktop shutdown');
+      await flush();
+    });
+
     it('env disconnect\'s stop request (naming THIS daemon\'s startedAt) shuts it down the ordinary way: socket closed, children killed, pid file removed, exit 0', async () => {
       const stop = { pending: null as { startedAt: number } | null, removed: [] as string[] };
       const h = winHarness(stop);
