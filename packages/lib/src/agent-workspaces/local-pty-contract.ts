@@ -101,6 +101,14 @@ export const LOCAL_PTY_END_REASONS = [
   'declined',
   'approval_expired',
   'approval_unavailable',
+  /**
+   * The machine answered `approval_unproven`: the software on it predates
+   * one-click approvals and still requires a passkey proof, so it could not
+   * use the click (ADR 0010). Kept apart from `approval_unavailable` because
+   * the advice differs — update PageSpace on that computer — and a deployment
+   * that has not updated realtime yet reads it as its default sentence.
+   */
+  'approval_unproven',
   'unsupported',
   'channel_error',
   'closed',

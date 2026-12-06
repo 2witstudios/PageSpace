@@ -99,13 +99,20 @@ export function localPtyEndMessage(reason: LocalPtyEndReason | string): string |
     case 'approval_expired':
       return 'The terminal was not approved in time.';
     case 'approval_unavailable':
-      return 'Your computer has no way to ask you to approve this terminal: run "pagespace env connect" in a terminal you can answer, or add a passkey and re-enroll the computer.';
+      // The daemon has nowhere to ask: no terminal of its own and no chat question. Approving in the chat is one click, with no passkey (ADR 0010).
+      return 'Your computer has no way to ask you to approve this terminal. Run "pagespace env connect" on it in a terminal you can answer, then open a new terminal.';
+    case 'approval_unproven':
+      // Only software that predates one-click approvals answers this. Nothing ran and the question stands; the fix is the software on that computer.
+      return 'This computer is running a version of PageSpace that predates one-click approvals, so it cannot use this approval. Update PageSpace on that computer. Until then, the request can only be approved where that software asks for it: in the terminal running "pagespace env connect", if it has one.';
     case 'unsupported':
-      return 'Terminals are not available on this computer: update the PageSpace CLI ("pagespace env connect" must report terminals as supported), and allow "Terminal" in the environment\'s settings.';
+      // What a computer may do is its access level (ADR 0011); there is no "Terminal" operation to allow any more.
+      return 'Terminals are not available on this computer: update the PageSpace CLI on it ("pagespace env connect" must report terminals as supported).';
     case 'desktop_permission_denied':
-      return `Opening a terminal is off in PageSpace Desktop. ${DESKTOP_PERMISSION_GUIDANCE}`;
+      // Only a Desktop build from before access levels answers this: it still enforces the three switches its owner chose then.
+      return `An older PageSpace Desktop has terminals turned off for this computer. ${DESKTOP_PERMISSION_GUIDANCE}`;
     case 'denied':
-      return 'Terminals are not allowed on this environment — allow "Terminal" in its settings (and only its owner can open one).';
+      // The computer's access level does not allow terminals (Files only), an exception cuts this assistant off, or the person is not the computer's owner. All are the owner's to change.
+      return 'Terminals are not allowed for this assistant on this computer, or you are not the computer’s owner. The owner can change that in the environment’s settings: choose Ask me or Full access for the computer, or remove the assistant’s No access exception.';
     case 'channel_error':
       return 'The terminal stream failed an integrity check and was closed.';
     case 'stalled':

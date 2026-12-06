@@ -378,6 +378,16 @@ describe('PtyChannelRegistry', () => {
     expect(await t.registry.open({ envId: ENV, principal: PRINCIPAL, cols: 80, rows: 24, listener: r.listener })).toEqual({ kind: 'ended', reason: 'unsupported' });
   });
 
+  it('a daemon that predates one-click approvals (approval_unproven) and one with nowhere to ask (ask_unavailable) end with DIFFERENT reasons, so the pane can advise differently for each', async () => {
+    // The first is told to update PageSpace on that computer; the second to approve where the daemon itself asks.
+    for (const [denial, reason] of [['approval_unproven', 'approval_unproven'], ['ask_unavailable', 'approval_unavailable']] as const) {
+      const t = setup(() => ({ type: 'grant_denied', grantId: 'g', reason: denial, sig: 'AAAA' }));
+      const r = recorder();
+      expect(await t.registry.open({ envId: ENV, principal: PRINCIPAL, cols: 80, rows: 24, listener: r.listener }), denial).toEqual({ kind: 'ended', reason });
+      expect(r.events).toEqual([`exit:null:${reason}`]);
+    }
+  });
+
   it('passes a Desktop permission refusal through to the terminal pane', async () => {
     const reason = 'desktop_permission_denied';
     const t = setup(() => ({ type: 'grant_denied', grantId: 'g', reason, sig: 'AAAA' }));
