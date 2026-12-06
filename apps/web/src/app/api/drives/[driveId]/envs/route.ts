@@ -18,12 +18,17 @@
  * unique) and `402 env_limit_reached` / `403 tier_ineligible` from the per-plan
  * environment allowance — an env row is the billed persistence unit, metered
  * against the DRIVE OWNER, so a free-tier drive gets none at all.
+ *
+ * **Choosing a LOCAL computer's access level takes a signed-in session** (LEN-7),
+ * exactly as changing one does: a token may create a computer at the default
+ * (Ask me) and is refused 403 `session_required` when it names a level.
  */
 
 import { NextResponse } from 'next/server';
 import {
   authenticateRequestWithOptions,
   isAuthError,
+  isSessionAuthResult,
   checkMCPDriveScope,
   isPrincipalDriveMember,
   isPrincipalDriveOwnerOrAdmin,
@@ -34,6 +39,7 @@ import { loggers } from '@pagespace/lib/logging/logger-config';
 import { orgPolicyRefusalResponse } from '@/lib/orgs/org-policy-refusal-response';
 import { createDriveEnvRequestSchema } from '@pagespace/lib/drive-envs/env-contract';
 import { accessLevelOps, DEFAULT_ACCESS_LEVEL } from '@pagespace/lib/env-bridge/access-level';
+import { sessionOnlyRefusal } from '@/lib/drive-envs/session-only';
 import { createEnvInDrive, listEnvsInDrive, toDriveEnvDTO } from '@/lib/drive-envs/drive-envs-runtime';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
 
@@ -116,6 +122,14 @@ export async function POST(request: Request, context: { params: Promise<{ driveI
     // place — unless the deployment turned them on.
     if (parsed.data.substrate === 'local' && !isLocalEnvsEnabled()) {
       return NextResponse.json({ error: 'Local environments are not enabled on this deployment' }, { status: 501 });
+    }
+
+    // CHOOSING a computer's access level is the signed-in owner's — at create as
+    // much as after (LEN-7): a token may create one at the default, never name a
+    // level. The refusal comes before any write, as the PATCH ones do.
+    if (parsed.data.substrate === 'local' && parsed.data.accessLevel !== undefined && !isSessionAuthResult(auth)) {
+      const notSession = sessionOnlyRefusal(request, auth, { driveId, envId: '', operation: 'create_local', setting: 'access level' });
+      if (notSession) return notSession;
     }
 
     // The ACCESS LEVEL is the dialog's choice (LEN-7; Ask me when none is

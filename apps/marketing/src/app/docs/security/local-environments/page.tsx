@@ -60,11 +60,12 @@ Each guarantee is followed by its exact limit.
   it does anything. *Limit: "bound to what it asks for" means the command line as sent. It does
   not describe what that program then does.*
 
-- **PageSpace can only ask what you enabled.** When you create the environment you choose
-  whether PageSpace may read files, write files, and run commands. PageSpace refuses to sign a
-  request for anything you did not enable, so your machine never sees it. Only you, the person
-  who enrolled the machine, can change that choice. *Limit: this is a list of operation kinds,
-  not of programs. "Run commands" means any command.*
+- **PageSpace only asks for what the computer's access level allows.** When you connect a
+  computer you choose its access level, and PageSpace refuses to sign a request the level does
+  not allow — a command or a terminal on a Files only computer — so your machine never sees it.
+  Only you, the person who paired the computer, can change the level, and only while signed in
+  to PageSpace. *Limit: the level is about kinds of operation, not programs. Full access means
+  any command.*
 
 - **Your policy file has the final say.** The daemon reads a policy file that only you own and
   PageSpace never sees. No file, an unreadable file, or a file someone else could edit means

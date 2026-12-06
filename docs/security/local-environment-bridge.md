@@ -233,9 +233,10 @@ With the flag on, these surfaces exist:
 
 1. **`POST /api/drives/[driveId]/envs` with `substrate: 'local'`**
    (`apps/web/src/app/api/drives/[driveId]/envs/route.ts`) — drive owner or admin creates the
-   env, choosing its `accessLevel` (Ask me when none is given; the server policy follows from it);
-   the creator becomes `ownerId`; returns the one-time enrollment
-   code once.
+   env, choosing its `accessLevel` (Ask me when none is given; the server policy follows from it).
+   Choosing a level takes a signed-in session, exactly as changing one does: a token may create a
+   computer at the default and is refused 403 `session_required` when it names a level. The
+   creator becomes `ownerId`; returns the one-time enrollment code once.
 2. **`POST /api/drives/[driveId]/envs/[envId]/enrollment-code`**
    (`.../enrollment-code/route.ts`) — a replacement code, only while no machine has enrolled;
    never after.

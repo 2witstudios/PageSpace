@@ -66,15 +66,14 @@ import { NextResponse } from 'next/server';
 import {
   authenticateRequestWithOptions,
   isAuthError,
-  isSessionAuthResult,
   checkMCPDriveScope,
   isPrincipalDriveMember,
   isPrincipalDriveOwnerOrAdmin,
-  type AuthResult,
 } from '@/lib/auth';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { patchDriveEnvRequestSchema } from '@pagespace/lib/drive-envs/env-contract';
+import { sessionOnlyRefusal } from '@/lib/drive-envs/session-only';
 import {
   deleteEnv,
   renameEnv,
@@ -91,37 +90,6 @@ import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
 
 const AUTH_OPTIONS_READ = { allow: ['session', 'mcp'] as const, requireCSRF: false };
 const AUTH_OPTIONS_WRITE = { allow: ['session', 'mcp'] as const, requireCSRF: true };
-
-/**
- * The access level and the per-agent exceptions are the signed-in owner's
- * alone (LEN-7, LEN-13): a SESSION, never a bearer token. A token is a client
- * acting for a user, not the person at the keyboard, and a bearer request
- * passes none of the origin and CSRF checks a session does — so on those two
- * PATCH branches a token is refused before any row is read, its owner's own
- * included. The service still checks the owner once a request gets there;
- * this only decides which KIND of principal may reach that check.
- *
- * @returns the refusal for a principal that is not a session; `null` for a session.
- */
-function sessionOnlyRefusal(
-  request: Request,
-  auth: AuthResult,
-  input: { driveId: string; envId: string; operation: 'set_access_level' | 'set_agent_exceptions'; setting: 'access level' | 'per-agent exceptions' },
-): NextResponse | null {
-  if (isSessionAuthResult(auth)) return null;
-  auditRequest(request, {
-    eventType: 'authz.access.denied',
-    userId: auth.userId,
-    resourceType: 'drive_env',
-    resourceId: input.envId,
-    details: { route: 'drive-envs', operation: input.operation, driveId: input.driveId, reason: 'session_required', principal: auth.tokenType },
-    riskScore: 0.4,
-  });
-  return NextResponse.json(
-    { error: `Only this machine's owner, signed in to PageSpace, can change its ${input.setting} — an API token cannot, not even the owner's own`, reason: 'session_required' },
-    { status: 403 },
-  );
-}
 
 export async function GET(request: Request, context: { params: Promise<{ driveId: string; envId: string }> }) {
   try {

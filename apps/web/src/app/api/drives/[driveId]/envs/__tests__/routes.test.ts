@@ -176,6 +176,27 @@ describe('POST /envs — who may CREATE one', () => {
     expect(toDriveEnvDTO).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ accessLevel: 'ask_me', serverPolicy: { ops: ['fs_read', 'fs_write', 'exec', 'pty_open'], checkpoint: false } }));
   });
 
+  it('LEN-7: given a TOKEN creating a local computer that NAMES an access level, should refuse 403 session_required and mint NOTHING — choosing a level is the signed-in owner’s, at create as much as after', async () => {
+    vi.mocked(isLocalEnvsEnabled).mockReturnValue(true);
+    vi.mocked(authenticateRequestWithOptions).mockResolvedValue({ userId: USER_ID, tokenType: 'mcp' } as never);
+    for (const accessLevel of ['full_access', 'ask_me', 'files_only']) {
+      const response = await createEnv(jsonReq({ name: 'mac', substrate: 'local', label: 'jono-macstudio', accessLevel }), params);
+      expect(response.status, accessLevel).toBe(403);
+      expect(await response.json()).toMatchObject({ reason: 'session_required' });
+    }
+    expect(createEnvInDrive).not.toHaveBeenCalled();
+    expect(auditRequest).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ eventType: 'authz.access.denied', details: expect.objectContaining({ operation: 'create_local', reason: 'session_required' }) }));
+  });
+
+  it('LEN-7: a token that names no level still creates the computer at the default — Ask me, never wider — and the owner picks the level in settings', async () => {
+    vi.mocked(isLocalEnvsEnabled).mockReturnValue(true);
+    vi.mocked(authenticateRequestWithOptions).mockResolvedValue({ userId: USER_ID, tokenType: 'mcp' } as never);
+    vi.mocked(createEnvInDrive).mockResolvedValue({ ok: true, env: { ...envRow, substrate: 'local' }, enrollment: { enrollmentId: 'enr_1', code: 'ABCDEFGHJKMNPQRSTVWX', expiresAt: new Date() } } as never);
+    const response = await createEnv(jsonReq({ name: 'mac', substrate: 'local', label: 'jono-macstudio' }), params);
+    expect(response.status).toBe(201);
+    expect(createEnvInDrive).toHaveBeenCalledWith(expect.objectContaining({ local: { label: 'jono-macstudio', ownerId: USER_ID, accessLevel: 'ask_me' } }));
+  });
+
   it('LEN-7: given a level outside the three, should answer 400 naming it and mint NOTHING', async () => {
     vi.mocked(isLocalEnvsEnabled).mockReturnValue(true);
     for (const accessLevel of ['owner', 'root', '']) {
