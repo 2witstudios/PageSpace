@@ -119,7 +119,7 @@ Each guarantee is followed by its exact limit.
   policy\` shows what your file would apply at Full access.*
 
 - **You can restrict one assistant on one computer.** Under the computer's row, give your
-  assistant — or one agent page — an exception: **No access**, so it can neither see nor use
+  assistant — Imago or the Classic assistant — or one agent page an exception: **No access**, so it can neither see nor use
   that computer, or, on a Full access computer only, **Ask me**, so its commands and terminals
   wait for your click while everything else runs. A new computer has no exceptions. An
   exception can only lower what the computer allows: Full access is never an exception.

@@ -434,7 +434,10 @@ access (it can neither list nor address the computer: `apps/web/src/lib/drive-en
 and the signing chokepoint `apps/web/src/lib/env-bridge/bridge-client.ts` refuses `agent_no_access`)
 or, on a Full access computer only, Ask me: the grant carries a server-signed `approvalRequired`
 mark and the machine holds that one request for a click. A new computer has none; Full access is
-never an exception; the list is read on every call.
+never an exception; the list is read on every call. "Their assistant" is the built-in Imago as well
+as the Classic assistant: both are answered as the global assistant by the one shared definition
+(`apps/web/src/lib/drive-envs/asking-agent.ts`, ADR 0007). A conversation that names no assistant — a
+drive chat, an API thread with no page — is named by no exception, there as at the chokepoint.
 
 **The always-ask list is a seatbelt, not a boundary.** At every level, Full access included, the
 machine asks before a command it recognises as deleting the owner's home folder or the top of the

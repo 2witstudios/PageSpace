@@ -22,7 +22,8 @@ import { encodeResultForSigning, machineResultBindingId, resultHashForFrame, typ
 import { parseServerSigningKeyring, type SigningKeyPrimitives } from '@pagespace/lib/env-bridge/server-signing-key';
 import { DEFAULT_TIMEOUT_DEFAULTS } from '@pagespace/lib/env-bridge/resolve-timeout';
 import { RequestCorrelator } from '../correlator';
-import { EnvBridgeClient, EnvBridgeError, approvalRequiredFor, exceptionForAgent, storedExceptions, type EnvBridgeClientDeps, type EnvSocketFacts, type SigningSibling, askingAgentForConversation } from '../bridge-client';
+import { EnvBridgeClient, EnvBridgeError, approvalRequiredFor, exceptionForAgent, storedExceptions, type EnvBridgeClientDeps, type EnvSocketFacts, type SigningSibling } from '../bridge-client';
+import { askingAgentForConversation } from '@/lib/drive-envs/asking-agent';
 import { accessLevelBindingId, encodeAccessLevelForSigning, verifyAccessLevel, type AccessLevelFrame } from '@pagespace/lib/env-bridge/machine-signatures';
 import { envBridgeHash } from '../crypto';
 import { verifyResultFromMachine } from '../result-verifier';
@@ -681,9 +682,9 @@ describe('LEN-13 / LEN-14 — per-agent exceptions at the signing chokepoint', (
     const refused = withRow({ agentExceptions: exceptions }, 'page-1');
     connect('env-1');
     await expect(refused.c.sendGrant({ envId: 'env-1', frame: FRAME, principal })).rejects.toMatchObject({ kind: 'server_denied' });
-    // It looked the agent up from the conversation, once.
+    // It looked the agent up from the conversation, once, for the requester whose built-in assistant pages count.
     expect(refused.agentPageIdFor).toHaveBeenCalledTimes(1);
-    expect(refused.agentPageIdFor).toHaveBeenCalledWith('conv-1');
+    expect(refused.agentPageIdFor).toHaveBeenCalledWith('conv-1', 'user-1');
 
     sockets.clear();
     const other = withRow({ agentExceptions: exceptions }, 'page-2');
@@ -693,6 +694,20 @@ describe('LEN-13 / LEN-14 — per-agent exceptions at the signing chokepoint', (
     expect(ws.sent).toHaveLength(1);
     expect(wireGrant(ws)).not.toHaveProperty('approvalRequired');
     pending.catch(() => {});
+  });
+
+  it('LEN-13: "Your assistant" is the built-in Imago too — its conversation is a PAGE conversation, resolved as the global assistant, and the global exception refuses it at the chokepoint', async () => {
+    siblings.set('env-1', { ...SIBLING, agentExceptions: [{ agent: 'global', level: 'no_access' }] });
+    // The production resolver over a conversation on the requester's own Imago page.
+    const agentPageIdFor = (conversationId: string, userId: string) =>
+      askingAgentForConversation(conversationId, async () => ({ type: 'page', contextId: 'imago-page' }), {
+        userId,
+        isBuiltInAssistantPage: async (pageId, owner) => owner === 'user-1' && pageId === 'imago-page',
+      });
+    const c = new EnvBridgeClient({ ...(client as unknown as { deps: EnvBridgeClientDeps }).deps, agentPageIdFor });
+    const ws = connect('env-1');
+    await expect(c.sendGrant({ envId: 'env-1', frame: FRAME, principal })).rejects.toMatchObject({ kind: 'server_denied', detail: { reason: 'agent_no_access' } });
+    expect(ws.sent).toHaveLength(0);
   });
 
   it('LEN-14: an agent with Ask me on a FULL ACCESS computer gets its grant MARKED — approvalRequired: true, under the server signature', async () => {
@@ -808,6 +823,25 @@ describe('LEN-13 / LEN-14 — per-agent exceptions at the signing chokepoint', (
     expect(await askingAgentForConversation('c', async () => ({ type: 'page', contextId: 'page-1' }))).toBe('page-1');
     expect(await askingAgentForConversation('c', async () => ({ type: 'client', contextId: 'drive-1', agentPageId: 'page-2' }))).toBe('page-2');
     expect(await askingAgentForConversation('c', async () => ({ type: 'drive', contextId: 'drive-1' }))).toBeUndefined();
+  });
+
+  it('LEN-13: the production resolver names the requester’s built-in Imago page as the global assistant — the page that stands in for it (ADR 0007) — and leaves any other page a page', async () => {
+    const imago = async () => ({ type: 'page', contextId: 'imago-page' });
+    const builtIn = { userId: 'user-1', isBuiltInAssistantPage: async (pageId: string, userId: string) => pageId === 'imago-page' && userId === 'user-1' };
+    expect(await askingAgentForConversation('conv-imago', imago, builtIn)).toBeNull();
+    // Anyone else's Imago page, and every other page, is an ordinary page agent.
+    expect(await askingAgentForConversation('conv-imago', async () => ({ type: 'page', contextId: 'page-1' }), builtIn)).toBe('page-1');
+    expect(await askingAgentForConversation('conv-imago', imago, { userId: 'user-2', isBuiltInAssistantPage: builtIn.isBuiltInAssistantPage })).toBe('imago-page');
+    // A caller with no lookup — a test, an older binding — is answered as before: a page is a page.
+    expect(await askingAgentForConversation('conv-imago', imago)).toBe('imago-page');
+    // The global conversation and an unnamed one are not pages, so the lookup is never asked.
+    expect(await askingAgentForConversation('conv-global', async () => ({ type: 'global', contextId: null }), { ...builtIn, isBuiltInAssistantPage: async () => { throw new Error('must not be asked'); } })).toBeNull();
+  });
+
+  it('LEN-13: a built-in-assistant lookup that FAILS is not "not built-in" — it rejects, and the chokepoint refuses the grant rather than sign past a cut-off', async () => {
+    await expect(
+      askingAgentForConversation('conv-imago', async () => ({ type: 'page', contextId: 'imago-page' }), { userId: 'user-1', isBuiltInAssistantPage: async () => { throw new Error('db down'); } }),
+    ).rejects.toThrow('db down');
   });
 
   it('storedExceptions / exceptionForAgent / approvalRequiredFor — the three pure answers the chokepoint rests on', () => {

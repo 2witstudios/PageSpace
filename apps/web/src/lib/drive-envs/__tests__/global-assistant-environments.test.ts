@@ -14,11 +14,13 @@
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
-const { mockListVisibleByOwner, mockListSpriteEnvs, mockCanRunCode, mockGetConversation } = vi.hoisted(() => ({
+const { mockListVisibleByOwner, mockListSpriteEnvs, mockCanRunCode, mockGetConversation, mockFindOwnImago } = vi.hoisted(() => ({
   mockGetConversation: vi.fn<() => Promise<unknown>>(),
   mockListVisibleByOwner: vi.fn(),
   mockListSpriteEnvs: vi.fn(),
   mockCanRunCode: vi.fn<(input: { userId: string; driveId?: string }) => Promise<{ ok: boolean; reason?: string }>>(),
+  /** Whose built-in Imago a page is (ADR 0007): `findOwnImagoHomeDriveId(userId, pageId)`, or null for any other page. */
+  mockFindOwnImago: vi.fn<(userId: string, pageId: string) => Promise<string | null>>(),
 }));
 
 vi.mock('@pagespace/lib/logging/logger-config', () => ({
@@ -27,6 +29,7 @@ vi.mock('@pagespace/lib/logging/logger-config', () => ({
 vi.mock('@pagespace/lib/agents/imago-reach', () => ({ imagoExcludedDriveIds: async () => new Set() }));
 // The conversation row a page agent's request is resolved from (LEN-13).
 vi.mock('@/lib/repositories/conversation-repository', () => ({ conversationRepository: { getConversation: mockGetConversation } }));
+vi.mock('@/lib/ai/core/imago-agent-context', () => ({ findOwnImagoHomeDriveId: mockFindOwnImago }));
 vi.mock('@pagespace/db/db', () => ({
   db: { query: { drives: { findFirst: async () => ({ ownerId: 'drive-owner', orgId: null }) }, users: { findFirst: async () => ({ subscriptionTier: 'pro' }) } } },
 }));
@@ -63,6 +66,8 @@ beforeEach(() => {
   // The founder's case: this user's OWN tier is irrelevant; the PAID drive's
   // payer is what `canRunCode` resolves, and it passes.
   mockCanRunCode.mockResolvedValue({ ok: true });
+  // No page is the requester's built-in Imago unless a test says so.
+  mockFindOwnImago.mockResolvedValue(null);
 });
 
 afterEach(() => {
@@ -166,6 +171,43 @@ describe('LEN-13 / LEN-14 — per-agent exceptions in the reach decision', () =>
     // A global conversation is the global assistant, which this exception does not name.
     mockGetConversation.mockResolvedValue({ type: 'global', contextId: null });
     expect(await resolveAssistantEnvironment(ACTOR, LOCAL_ROW.env.id, { conversationId: 'conv-global' })).toMatchObject({ substrate: 'local' });
+  });
+
+  it('LEN-13: "Your assistant" is the built-in Imago too — its conversation is a PAGE conversation, and the global exception cuts it off, by conversation and by page (ADR 0007: Imago stands in for the global assistant)', async () => {
+    withExceptions([{ agent: 'global', level: 'no_access' }]);
+    // The requester's own Imago page; nobody else's.
+    mockFindOwnImago.mockImplementation(async (userId: string, pageId: string) => (userId === 'free-tier-user' && pageId === 'imago-page' ? 'home-drive' : null));
+    mockGetConversation.mockResolvedValue({ type: 'page', contextId: 'imago-page' });
+    const { resolveAssistantEnvironment } = await import('../assistant-environment-policy');
+    // Until this row, Imago was answered as an ordinary page agent, so "Your assistant → No access" never reached it.
+    expect(await resolveAssistantEnvironment(ACTOR, LOCAL_ROW.env.id, { conversationId: 'conv-imago' })).toBeNull();
+    expect((await listGlobalAssistantEnvironments(ACTOR, { conversationId: 'conv-imago' })).some((row) => row.substrate === 'local')).toBe(false);
+    // A caller that already knows the page — the tool-call path — is answered the same way.
+    expect(await resolveAssistantEnvironment(ACTOR, LOCAL_ROW.env.id, { agentPageId: 'imago-page' })).toBeNull();
+    expect((await listGlobalAssistantEnvironments(ACTOR, { agentPageId: 'imago-page' })).some((row) => row.substrate === 'local')).toBe(false);
+    // Someone else's Imago page is an ordinary page: the global exception does not name it.
+    mockGetConversation.mockResolvedValue({ type: 'page', contextId: 'someone-elses-imago' });
+    expect(await resolveAssistantEnvironment(ACTOR, LOCAL_ROW.env.id, { conversationId: 'conv-other' })).toMatchObject({ substrate: 'local' });
+  });
+
+  it('LEN-13: when the lookup that says whether a page is the requester’s Imago FAILS, reach fails closed for a computer that carries exceptions, and touches nothing for one that carries none', async () => {
+    withExceptions([{ agent: 'page', pageId: 'page-1', level: 'no_access' }]);
+    mockGetConversation.mockResolvedValue({ type: 'page', contextId: 'page-9' });
+    mockFindOwnImago.mockRejectedValue(new Error('db down'));
+    const { resolveAssistantEnvironment } = await import('../assistant-environment-policy');
+    expect(await resolveAssistantEnvironment(ACTOR, LOCAL_ROW.env.id, { conversationId: 'conv-1' })).toBeNull();
+    withExceptions([]);
+    expect(await resolveAssistantEnvironment(ACTOR, LOCAL_ROW.env.id, { conversationId: 'conv-1' })).toMatchObject({ substrate: 'local' });
+  });
+
+  it('LEN-13: a conversation that names no assistant — a drive chat, an API thread with no page — is named by no exception, here as at the signing step; the global exception does not reach it', async () => {
+    withExceptions([{ agent: 'global', level: 'no_access' }]);
+    const { resolveAssistantEnvironment } = await import('../assistant-environment-policy');
+    for (const conversation of [{ type: 'drive', contextId: 'drive-1' }, { type: 'client', contextId: 'drive-1', agentPageId: null }]) {
+      mockGetConversation.mockResolvedValue(conversation);
+      // Until this row, reach read such a conversation as the global assistant and refused it, where the signing step signs it.
+      expect(await resolveAssistantEnvironment(ACTOR, LOCAL_ROW.env.id, { conversationId: 'conv-unnamed' }), JSON.stringify(conversation)).toMatchObject({ substrate: 'local' });
+    }
   });
 
   it('LEN-13: a conversation that cannot be read FAILS CLOSED for a computer that carries exceptions, and touches nothing for one that carries none', async () => {

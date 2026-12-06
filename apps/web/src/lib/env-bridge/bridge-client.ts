@@ -17,8 +17,8 @@ import type { ApprovalIntent, GrantPrincipal } from '@pagespace/lib/env-bridge/g
 import { grantRequestForFrame, type GrantFrame, type GrantRequest, type UnsignedGrantFrame } from '@pagespace/lib/env-bridge/grant-args';
 import { canonicalizeArgs } from '@pagespace/lib/env-bridge/grant';
 import { decideSign, type SignDenyReason } from '@pagespace/lib/env-bridge/decide-sign';
-import { conversationPageId, type ConversationPageSubject } from '@pagespace/lib/conversations/conversation-page';
 import { parseServerPolicy } from '@pagespace/lib/env-bridge/policy-types';
+import { askingAgentInProduction } from '@/lib/drive-envs/asking-agent';
 import { DESKTOP_PERMISSION_DENIED } from '@pagespace/lib/env-bridge/desktop-pairing';
 import { accessLevelBindingId, approvalRevokeBindingId, machineResultBindingId, pauseBindingId, type AccessLevelFrame, type MachineResultFrame, type PauseFrame, type RevokeFrame } from '@pagespace/lib/env-bridge/machine-signatures';
 import { parseAccessLevel } from '@pagespace/lib/env-bridge/access-level';
@@ -91,9 +91,12 @@ export type SigningSibling = {
 /**
  * The per-agent exception that applies to a request (LEN-13, LEN-14): from
  * the computer's stored exceptions and the agent that asked — `null` for the
- * global assistant, a page id for a conversation on that page, `undefined`
- * when the asking agent is not one exceptions can name (a drive chat, or an
- * unknown conversation), and then nothing applies.
+ * global assistant (the built-in Imago included, ADR 0007), a page id for a
+ * conversation on that page, `undefined` when the asking agent is not one
+ * exceptions can name (a drive chat, or an unknown conversation), and then
+ * nothing applies.
+ *
+ * WHICH agent that is, is `asking-agent.ts`'s one answer — never decided here.
  */
 export function exceptionForAgent(sibling: Pick<SigningSibling, 'agentExceptions'>, agentPageId: string | null | undefined): { readonly level: 'no_access' | 'ask_me' } | null {
   if (agentPageId === undefined) return null;
@@ -119,10 +122,8 @@ export function storedExceptions(sibling: Pick<SigningSibling, 'agentExceptions'
 
 /**
  * Which agent a conversation asks for, for the production chokepoint (LEN-13,
- * LEN-14) — from the conversation row alone, never from a caller's say-so.
- *
- * `null` = the global assistant; a page id = a conversation on that page;
- * `undefined` = a conversation no exception can name.
+ * LEN-14) — `askingAgentInProduction`: the conversation's own row, and the
+ * requester's built-in Imago page answered as the global assistant.
  *
  * FAIL CLOSED. A missing row, a read that fails, or a page conversation that
  * names no page THROWS. None of them is "no exception": each is a computer the
@@ -130,18 +131,6 @@ export function storedExceptions(sibling: Pick<SigningSibling, 'agentExceptions'
  * rather than sign past a cut-off. (Until a review caught it, a failed read
  * here read as `undefined`, and the grant was signed.)
  */
-export async function askingAgentForConversation(
-  conversationId: string,
-  getConversation: (conversationId: string) => Promise<ConversationPageSubject | null>,
-): Promise<string | null | undefined> {
-  const conversation = await getConversation(conversationId);
-  if (!conversation) throw new Error(`Conversation ${conversationId} was not found while resolving which agent is asking`);
-  if (conversation.type === 'global') return null;
-  // Which column names the page is defined once, for every page-scoped route alike.
-  const pageId = conversationPageId(conversation);
-  if (pageId === null && conversation.type === 'page') throw new Error(`Page conversation ${conversationId} names no page, so its agent cannot be resolved`);
-  return pageId ?? undefined;
-}
 
 /** Whether this grant carries the Ask me mark (LEN-14): an Ask me exception for the asking agent, on a computer set to Full access. It can only lower. */
 export function approvalRequiredFor(sibling: Pick<SigningSibling, 'agentExceptions' | 'accessLevel'>, agentPageId: string | null | undefined): boolean {
@@ -158,13 +147,16 @@ export interface EnvBridgeClientDeps {
   readonly findLocalByEnvId: (envId: string) => Promise<SigningSibling | null>;
   /**
    * Which agent a conversation asks for (LEN-13, LEN-14): `null` = the global
-   * assistant, a page id = a conversation on that page, `undefined` = not one
-   * exceptions can name. Omitted = no agent is ever recognised, so no
-   * exception is applied here (tests supply one; production reads the row).
+   * assistant (the requester's built-in Imago included), a page id = a
+   * conversation on that page, `undefined` = not one exceptions can name.
+   * Takes the conversation the grant will name and the REQUESTER, whose
+   * built-in assistant pages are the ones that count. Omitted = no agent is
+   * ever recognised, so no exception is applied here (tests supply one;
+   * production reads the row).
    * A REJECTION means the agent could not be resolved, and the chokepoint
    * refuses the grant: it is never read as `undefined`.
    */
-  readonly agentPageIdFor?: (conversationId: string) => Promise<string | null | undefined>;
+  readonly agentPageIdFor?: (conversationId: string, userId: string) => Promise<string | null | undefined>;
   /** `LOCAL_ENVS_ENABLED` for this deployment, read per grant so a flag flip needs no restart. */
   readonly flagEnabled: () => boolean;
   /** Every refusal to sign is audited; this is the hook (production: the security audit log). */
@@ -299,10 +291,11 @@ export class EnvBridgeClient {
     const argsHash = envBridgeHash(canonicalizeArgs(request.args));
     const summary = summarizeGrantRequest(request);
     // WHICH AGENT is asking (LEN-13, LEN-14), resolved from the conversation
-    // the grant will name — never from a caller's say-so — so a page agent
-    // cannot arrive as the global assistant, nor the other way round. Looked
-    // up ONCE per grant, and only when the computer carries an exception at
-    // all: a computer with none pays nothing for the feature.
+    // the grant will name — never from a caller's say-so — for the REQUESTER,
+    // whose built-in Imago counts as the global assistant (ADR 0007) — so a
+    // page agent cannot arrive as the global assistant, nor the other way
+    // round. Looked up ONCE per grant, and only when the computer carries an
+    // exception at all: a computer with none pays nothing for the feature.
     // A rejection is NOT caught. A lookup that fails is not "no exception": until a review caught
     // it, `.catch(() => undefined)` here let a failed or missing conversation read sign a grant for
     // an agent the owner had cut off. `refuseUnlessAgentMayAsk` turns a rejection into the typed,
@@ -312,7 +305,7 @@ export class EnvBridgeClient {
     const resolveAgent = () =>
       (agentPage ??= this.deps.agentPageIdFor === undefined
         ? Promise.resolve(undefined)
-        : this.deps.agentPageIdFor(input.principal.conversationId).then((agent) => {
+        : this.deps.agentPageIdFor(input.principal.conversationId, input.principal.userId).then((agent) => {
             askingAgent.resolved = true;
             askingAgent.agent = agent;
             return agent;
@@ -733,12 +726,9 @@ export function getEnvBridgeClient(): EnvBridgeClient {
       const { getDriveEnvStore } = await import('@/lib/drive-envs/drive-envs-runtime');
       return (await getDriveEnvStore()).findLocalByEnvId(envId);
     },
-    // The asking agent, from the conversation row the grant will name (LEN-13, LEN-14): the global assistant has no page; a page conversation names its page in `contextId`.
-    agentPageIdFor: (conversationId) =>
-      askingAgentForConversation(conversationId, async (id) => {
-        const { conversationRepository } = await import('@/lib/repositories/conversation-repository');
-        return conversationRepository.getConversation(id);
-      }),
+    // The asking agent, from the conversation row the grant will name (LEN-13, LEN-14): the built-in Imago has no
+    // page of its own for this purpose and is the global assistant; every other page conversation names its page.
+    agentPageIdFor: (conversationId, userId) => askingAgentInProduction(conversationId, userId),
     flagEnabled: () => isLocalEnvsEnabled(),
     onSignRefused: ({ envId, op, reason, principal }) =>
       audit({
