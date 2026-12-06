@@ -69,7 +69,7 @@ import {
 } from '@pagespace/lib/services/drive-envs/drive-envs';
 import type { DriveEnvDTO, DriveEnvServerPolicy } from '@pagespace/lib/drive-envs/env-contract';
 import type { RevokeLocalDriveEnvResult } from '@pagespace/lib/services/drive-envs/local-env-revoke';
-import { accessLevelOps, DEFAULT_ACCESS_LEVEL, type AccessLevel } from '@pagespace/lib/env-bridge/access-level';
+import { type AccessLevel } from '@pagespace/lib/env-bridge/access-level';
 import type { AgentException } from '@pagespace/lib/env-bridge/agent-exceptions';
 import type { AccessLevelNotifyOutcome } from '@/lib/env-bridge/access-level';
 import type { PauseNotifyOutcome } from '@/lib/env-bridge/pause';
@@ -324,13 +324,12 @@ export async function createEnvInDrive(input: {
   /**
    * Present for a LOCAL env: the machine label, its owner (the creating user)
    * and the ACCESS LEVEL the owner chose (LEN-7; Ask me when none is given).
-   * PageSpace's signing allow-set is derived from the level here, in the same
-   * step, so the two can never disagree.
+   * PageSpace's signing allow-set is derived from the level by the store, in
+   * the same step, so the two can never disagree and no caller supplies it.
    */
   local?: { label: string; ownerId: string; accessLevel?: AccessLevel; desktop?: DesktopEnrollment };
 }): Promise<CreateDriveEnvResult> {
   const store = await getDriveEnvStore();
-  const accessLevel = input.local?.accessLevel ?? DEFAULT_ACCESS_LEVEL;
   return createDriveEnv({
     driveId: input.driveId,
     name: input.name,
