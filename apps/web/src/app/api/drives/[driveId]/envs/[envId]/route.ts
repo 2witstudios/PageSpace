@@ -14,7 +14,9 @@
  * the person belongs to — may SEE and therefore address this environment. It
  * grants nothing: who may drive a local machine is still its enrolling owner
  * alone, so the toggle is the owner's too, by `drive_env_local.ownerId` and
- * never by a drive role. Default off; absence is never a grant.
+ * never by a drive role. A computer created now is visible from the start
+ * (LEN-12); a row from before that decision keeps its stored value, an owner
+ * can switch any computer off again, and absence is never a grant.
  *
  * **Five PATCH fields, five rules, one per request.** A rename is drive
  * administration, so it keeps the owner-or-admin gate. `accessLevel` — the one

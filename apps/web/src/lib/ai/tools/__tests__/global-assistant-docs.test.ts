@@ -148,11 +148,15 @@ describe('the customer page does not read better than the internal document', ()
 });
 
 describe('the settings copy', () => {
-  it('states which assistants can use the machine, how to revoke access and which policy applies', () => {
-    expect(settingsCopy).toMatch(/Off by default/);
-    expect(settingsCopy).toMatch(/lets Imago and the Classic Global Assistant use this machine with your access/);
-    expect(settingsCopy).toMatch(/Turning it off also applies to existing assistant sessions bound here/);
-    expect(settingsCopy).toMatch(/Commands and sensitive writes still follow the machine’s approval policy/);
+  it('states which assistants can use the machine, that a computer is visible from the moment it is paired, how that is turned off, and which rule applies', () => {
+    // LEN-12: a computer is visible from the start. The toggle used to say "Off by default" while showing On, and the
+    // posture document's R-16 still described every machine as off until its owner switched it on.
+    expect(settingsCopy).toMatch(/On from the moment this computer is paired/);
+    expect(settingsCopy).not.toMatch(/Off by default/);
+    expect(posture).not.toMatch(/invisible until its owner switches it on, default off/);
+    expect(settingsCopy).toMatch(/Imago and the Classic Global Assistant can use this machine with your access/);
+    expect(settingsCopy).toMatch(/takes effect on the assistant’s next request/);
+    expect(settingsCopy).toMatch(/still follow the computer’s access level/);
   });
 });
 
