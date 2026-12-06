@@ -22,7 +22,7 @@ import { encodeResultForSigning, machineResultBindingId, resultHashForFrame, typ
 import { parseServerSigningKeyring, type SigningKeyPrimitives } from '@pagespace/lib/env-bridge/server-signing-key';
 import { DEFAULT_TIMEOUT_DEFAULTS } from '@pagespace/lib/env-bridge/resolve-timeout';
 import { RequestCorrelator } from '../correlator';
-import { EnvBridgeClient, EnvBridgeError, approvalRequiredFor, exceptionForAgent, storedExceptions, type EnvBridgeClientDeps, type EnvSocketFacts, type SigningSibling } from '../bridge-client';
+import { EnvBridgeClient, EnvBridgeError, approvalRequiredFor, exceptionForAgent, storedExceptions, type EnvBridgeClientDeps, type EnvSocketFacts, type SigningSibling, askingAgentForConversation } from '../bridge-client';
 import { accessLevelBindingId, encodeAccessLevelForSigning, verifyAccessLevel, type AccessLevelFrame } from '@pagespace/lib/env-bridge/machine-signatures';
 import { envBridgeHash } from '../crypto';
 import { verifyResultFromMachine } from '../result-verifier';
@@ -52,6 +52,14 @@ function socket(): FakeSocket {
 const principal = { userId: 'user-1', sessionId: 'sess-1', conversationId: 'conv-1' };
 const flushPromises = async () => {
   for (let i = 0; i < 5; i += 1) await Promise.resolve();
+};
+/**
+ * For a grant that waits on something before it is signed (an assistant check, an agent lookup, a
+ * replay hold): the chokepoint reads the row once more after that wait, which takes more microtasks
+ * than `flushPromises` allows. Bounded, and no real timers, so it is safe beside the fake-timer tests.
+ */
+const drain = async () => {
+  for (let i = 0; i < 20; i += 1) await flushPromises();
 };
 
 /** Distributive: `Omit` over the union would collapse it to the common keys. */
@@ -484,7 +492,7 @@ describe('EnvBridgeClient', () => {
         envId: 'env-1', frame: exec, principal, assistant: true, authorizeAssistantRequest,
         ...(kind === 'approval' && { approvalIntent: { challengeId: 'ch_1', scope: 'once', expiresAt: 1_760_000_030_000 } }),
       });
-      await flushPromises();
+      await drain();
       expect(auditWrites.map(({ kind }) => kind)).toEqual(['sign']);
       expect(authorizeAssistantRequest).toHaveBeenCalledOnce();
       eligible = false;
@@ -681,7 +689,7 @@ describe('LEN-13 / LEN-14 — per-agent exceptions at the signing chokepoint', (
     const other = withRow({ agentExceptions: exceptions }, 'page-2');
     const ws = connect('env-1');
     const pending = other.c.sendGrant({ envId: 'env-1', frame: FRAME, principal });
-    await flushPromises();
+    await drain();
     expect(ws.sent).toHaveLength(1);
     expect(wireGrant(ws)).not.toHaveProperty('approvalRequired');
     pending.catch(() => {});
@@ -691,7 +699,7 @@ describe('LEN-13 / LEN-14 — per-agent exceptions at the signing chokepoint', (
     const { c } = withRow({ accessLevel: 'full_access', agentExceptions: [{ agent: 'global', level: 'ask_me' }] }, null);
     const ws = connect('env-1');
     const pending = c.sendGrant({ envId: 'env-1', frame: FRAME, principal });
-    await flushPromises();
+    await drain();
     expect(wireGrant(ws).approvalRequired).toBe(true);
     // The daemon's own gate reads the mark back off the signed grant.
     const verdict = verifyGrant({ grant: wireGrant(ws) as never, signature: (sentFrame(ws) as { sig: string }).sig, serverPublicKey: new Uint8Array(ring.get(ring.current.keyId)!.publicKey), now: 1_760_000_000_000, nonces: createMemoryNonceStore(), expectedEnvId: 'env-1', request: grantRequestForFrame(sentFrame(ws) as never), verify: ed25519Verify, hash: envBridgeHash });
@@ -703,14 +711,14 @@ describe('LEN-13 / LEN-14 — per-agent exceptions at the signing chokepoint', (
     const lowered = withRow({ accessLevel: 'ask_me', agentExceptions: [{ agent: 'global', level: 'ask_me' }] }, null);
     let ws = connect('env-1');
     lowered.c.sendGrant({ envId: 'env-1', frame: FRAME, principal }).catch(() => {});
-    await flushPromises();
+    await drain();
     expect(wireGrant(ws)).not.toHaveProperty('approvalRequired');
 
     sockets.clear();
     const other = withRow({ accessLevel: 'full_access', agentExceptions: [{ agent: 'page', pageId: 'page-1', level: 'ask_me' }] }, null);
     ws = connect('env-1');
     other.c.sendGrant({ envId: 'env-1', frame: FRAME, principal }).catch(() => {});
-    await flushPromises();
+    await drain();
     expect(wireGrant(ws)).not.toHaveProperty('approvalRequired');
   });
 
@@ -732,6 +740,74 @@ describe('LEN-13 / LEN-14 — per-agent exceptions at the signing chokepoint', (
       expect(agentPageIdFor).not.toHaveBeenCalled();
       sockets.clear();
     }
+  });
+
+  it('LEN-13: an agent lookup that REJECTS fails closed — typed agent_no_access, a refusal row, nothing signed (until a review caught it, the rejection read as "no exception")', async () => {
+    const { c, agentPageIdFor } = withRow({ agentExceptions: [{ agent: 'page', pageId: 'page-1', level: 'no_access' }] }, null);
+    agentPageIdFor.mockRejectedValue(new Error('the conversation read failed'));
+    const ws = connect('env-1');
+    await expect(c.sendGrant({ envId: 'env-1', frame: FRAME, principal })).rejects.toMatchObject({ kind: 'server_denied', detail: { reason: 'agent_no_access' } });
+    expect(ws.sent).toHaveLength(0);
+    expect(signRefusals).toEqual([{ envId: 'env-1', op: 'exec', reason: 'agent_no_access', userId: 'user-1' }]);
+    expect(auditWrites).toEqual([{ kind: 'refusal', input: expect.objectContaining({ op: 'exec', reason: 'agent_no_access' }) }]);
+  });
+
+  it('a computer with NO exceptions is not touched by a failing lookup — there is no cut-off to match the agent against, and it is never looked up', async () => {
+    const { c, agentPageIdFor } = withRow({ agentExceptions: [] }, null);
+    agentPageIdFor.mockRejectedValue(new Error('the conversation read failed'));
+    const ws = connect('env-1');
+    const pending = c.sendGrant({ envId: 'env-1', frame: FRAME, principal });
+    await drain();
+    expect(ws.sent).toHaveLength(1);
+    expect(agentPageIdFor).not.toHaveBeenCalled();
+    pending.catch(() => {});
+  });
+
+  it('LEN-13: a No access that lands WHILE the assistant check is awaited refuses the grant — the row is read again after that wait, never only before it', async () => {
+    const { c } = withRow({ agentExceptions: [] }, 'page-1');
+    const ws = connect('env-1');
+    const authorizeAssistantRequest = vi.fn(async () => {
+      // The owner cuts this agent off while the grant waits on the assistant check.
+      siblings.set('env-1', { ...SIBLING, agentExceptions: [{ agent: 'page', pageId: 'page-1', level: 'no_access' }] });
+      return true;
+    });
+    await expect(c.sendGrant({ envId: 'env-1', frame: FRAME, principal, assistant: true, authorizeAssistantRequest })).rejects.toMatchObject({ kind: 'server_denied', detail: { reason: 'agent_no_access' } });
+    expect(ws.sent).toHaveLength(0);
+  });
+
+  it('a Stop that lands WHILE the assistant check is awaited refuses the grant — paused, nothing signed', async () => {
+    siblings.set('env-1', SIBLING);
+    const ws = connect('env-1');
+    const authorizeAssistantRequest = vi.fn(async () => {
+      siblings.set('env-1', { ...SIBLING, pausedAt: new Date(1_760_000_000_000) });
+      return true;
+    });
+    await expect(client.sendGrant({ envId: 'env-1', frame: FRAME, principal, assistant: true, authorizeAssistantRequest })).rejects.toMatchObject({ kind: 'server_denied', detail: { reason: 'paused' } });
+    expect(ws.sent).toHaveLength(0);
+  });
+
+  it('the agent is looked up BEFORE the last read of the row: a change made during the lookup is what the grant is decided on', async () => {
+    const listed = { agent: 'page' as const, pageId: 'page-1', level: 'ask_me' as const };
+    siblings.set('env-1', { ...SIBLING, agentExceptions: [listed] });
+    const agentPageIdFor = vi.fn(async () => {
+      siblings.set('env-1', { ...SIBLING, agentExceptions: [listed], pausedAt: new Date(1_760_000_000_000) });
+      return 'page-1';
+    });
+    const c = new EnvBridgeClient({ ...(client as unknown as { deps: EnvBridgeClientDeps }).deps, agentPageIdFor });
+    const ws = connect('env-1');
+    await expect(c.sendGrant({ envId: 'env-1', frame: FRAME, principal })).rejects.toMatchObject({ kind: 'server_denied', detail: { reason: 'paused' } });
+    expect(ws.sent).toHaveLength(0);
+  });
+
+  it('LEN-13: the production resolver FAILS CLOSED — a missing row, a failed read and a page conversation that names no page throw; they are never "no exception"', async () => {
+    await expect(askingAgentForConversation('conv-missing', async () => null)).rejects.toThrow(/was not found/);
+    await expect(askingAgentForConversation('conv-1', async () => { throw new Error('db down'); })).rejects.toThrow('db down');
+    await expect(askingAgentForConversation('conv-page', async () => ({ type: 'page', contextId: null }))).rejects.toThrow(/names no page/);
+    // The three answers it can give, with the page column resolved by the one shared definition.
+    expect(await askingAgentForConversation('c', async () => ({ type: 'global', contextId: null }))).toBeNull();
+    expect(await askingAgentForConversation('c', async () => ({ type: 'page', contextId: 'page-1' }))).toBe('page-1');
+    expect(await askingAgentForConversation('c', async () => ({ type: 'client', contextId: 'drive-1', agentPageId: 'page-2' }))).toBe('page-2');
+    expect(await askingAgentForConversation('c', async () => ({ type: 'drive', contextId: 'drive-1' }))).toBeUndefined();
   });
 
   it('storedExceptions / exceptionForAgent / approvalRequiredFor — the three pure answers the chokepoint rests on', () => {
