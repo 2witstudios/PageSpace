@@ -14,7 +14,8 @@
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
-const { mockListVisibleByOwner, mockListSpriteEnvs, mockCanRunCode } = vi.hoisted(() => ({
+const { mockListVisibleByOwner, mockListSpriteEnvs, mockCanRunCode, mockGetConversation } = vi.hoisted(() => ({
+  mockGetConversation: vi.fn<() => Promise<unknown>>(),
   mockListVisibleByOwner: vi.fn(),
   mockListSpriteEnvs: vi.fn(),
   mockCanRunCode: vi.fn<(input: { userId: string; driveId?: string }) => Promise<{ ok: boolean; reason?: string }>>(),
@@ -24,6 +25,8 @@ vi.mock('@pagespace/lib/logging/logger-config', () => ({
   loggers: { api: { info: vi.fn(), error: vi.fn(), warn: vi.fn(), debug: vi.fn() } },
 }));
 vi.mock('@pagespace/lib/agents/imago-reach', () => ({ imagoExcludedDriveIds: async () => new Set() }));
+// The conversation row a page agent's request is resolved from (LEN-13).
+vi.mock('@/lib/repositories/conversation-repository', () => ({ conversationRepository: { getConversation: mockGetConversation } }));
 vi.mock('@pagespace/db/db', () => ({
   db: { query: { drives: { findFirst: async () => ({ ownerId: 'drive-owner', orgId: null }) }, users: { findFirst: async () => ({ subscriptionTier: 'pro' }) } } },
 }));
@@ -148,6 +151,32 @@ describe('LEN-13 / LEN-14 — per-agent exceptions in the reach decision', () =>
     expect((await resolveAssistantEnvironment(ACTOR, LOCAL_ROW.env.id))).toMatchObject({ id: LOCAL_ROW.env.id, substrate: 'local' });
     // Another page is not the one named.
     expect((await listGlobalAssistantEnvironments(ACTOR, { agentPageId: 'page-2' })).some((row) => row.substrate === 'local')).toBe(true);
+  });
+
+  it('LEN-13: a page agent that names only its CONVERSATION is still cut off — the page is read from the conversation row, as the signing step reads it', async () => {
+    withExceptions([{ agent: 'page', pageId: 'page-1', level: 'no_access' }]);
+    mockGetConversation.mockResolvedValue({ type: 'page', contextId: 'page-1' });
+    const { resolveAssistantEnvironment } = await import('../assistant-environment-policy');
+    // The callers that inject the environment block and the approval tool into a page agent's turn
+    // know the conversation and not the page. Until a review, they were read as the global assistant.
+    expect(await resolveAssistantEnvironment(ACTOR, LOCAL_ROW.env.id, { conversationId: 'conv-page-1' })).toBeNull();
+    expect((await listGlobalAssistantEnvironments(ACTOR, { conversationId: 'conv-page-1' })).some((row) => row.substrate === 'local')).toBe(false);
+    // The same cut-off, answered either way.
+    expect(await resolveAssistantEnvironment(ACTOR, LOCAL_ROW.env.id, { agentPageId: 'page-1' })).toBeNull();
+    // A global conversation is the global assistant, which this exception does not name.
+    mockGetConversation.mockResolvedValue({ type: 'global', contextId: null });
+    expect(await resolveAssistantEnvironment(ACTOR, LOCAL_ROW.env.id, { conversationId: 'conv-global' })).toMatchObject({ substrate: 'local' });
+  });
+
+  it('LEN-13: a conversation that cannot be read FAILS CLOSED for a computer that carries exceptions, and touches nothing for one that carries none', async () => {
+    withExceptions([{ agent: 'page', pageId: 'page-1', level: 'no_access' }]);
+    const { resolveAssistantEnvironment } = await import('../assistant-environment-policy');
+    mockGetConversation.mockResolvedValue(null);
+    expect(await resolveAssistantEnvironment(ACTOR, LOCAL_ROW.env.id, { conversationId: 'conv-missing' })).toBeNull();
+    mockGetConversation.mockRejectedValue(new Error('the conversation read failed'));
+    expect(await resolveAssistantEnvironment(ACTOR, LOCAL_ROW.env.id, { conversationId: 'conv-1' })).toBeNull();
+    withExceptions([]);
+    expect(await resolveAssistantEnvironment(ACTOR, LOCAL_ROW.env.id, { conversationId: 'conv-1' })).toMatchObject({ substrate: 'local' });
   });
 
   it('LEN-14: Ask me is not reach — on a Full access computer the assistant still lists and addresses it; holding its request for a click is the signing path\'s mark', async () => {

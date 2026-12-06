@@ -6,8 +6,17 @@ import type { DriveEnvLocalRecord, DriveEnvRecord } from '@pagespace/lib/service
 import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
 import { agentExceptionFor, parseAgentExceptions } from '@pagespace/lib/env-bridge/agent-exceptions';
 import { isLocalMachineOwner } from '@pagespace/lib/permissions/local-environment-access';
+import { conversationPageId } from '@pagespace/lib/conversations/conversation-page';
 
-type AssistantEnvironmentOrigin = { requestOrigin?: 'user' | 'agent'; agentPageId?: string };
+/**
+ * WHO is asking. A caller that runs a page agent's turn knows the conversation
+ * and not the page: it names `conversationId`, and the page is read from the
+ * conversation's row — the same resolution the signing chokepoint makes, so the
+ * two cannot disagree about which agent a request belongs to. `agentPageId` is
+ * for a caller that already knows the page. Neither: the global assistant's
+ * own, conversation-less reads (a settings page, a listing).
+ */
+type AssistantEnvironmentOrigin = { requestOrigin?: 'user' | 'agent'; agentPageId?: string; conversationId?: string | null };
 
 function oncePerKey<T>(read: (key: string) => Promise<T>) {
   const reads = new Map<string, Promise<T>>();
@@ -24,6 +33,22 @@ function oncePerKey<T>(read: (key: string) => Promise<T>) {
 async function createEnvironmentPolicy(actor: AccessActor, origin: AssistantEnvironmentOrigin, driveIds: readonly string[]) {
   const { resolveDriveEnvPayer } = await import('./drive-envs-runtime');
   const excluded = await imagoExcludedDriveIds(actor.userId, driveIds);
+  // WHICH AGENT (LEN-13), decided once per policy. A conversation that cannot be read is not "no
+  // exception": reach is then refused for any computer that carries exceptions (a review found
+  // that a page agent the owner cut off still got the computer's name and the approval tool,
+  // because this read the GLOBAL exception for every caller that omitted the page).
+  let agentPageId: string | null | undefined = origin.agentPageId;
+  let agentUnresolved = false;
+  if (agentPageId === undefined && origin.conversationId) {
+    try {
+      const { conversationRepository } = await import('@/lib/repositories/conversation-repository');
+      const conversation = await conversationRepository.getConversation(origin.conversationId);
+      if (conversation === null || conversation === undefined) agentUnresolved = true;
+      else agentPageId = conversationPageId(conversation);
+    } catch {
+      agentUnresolved = true;
+    }
+  }
   const authz = { actor, requestOrigin: origin.requestOrigin ?? 'user', agentPageId: origin.agentPageId };
   const resolvePayer = oncePerKey(resolveDriveEnvPayer);
   const cloudPermission = oncePerKey(async (driveId) => (await canRunCode({ ...authz, driveId })).ok);
@@ -39,7 +64,9 @@ async function createEnvironmentPolicy(actor: AccessActor, origin: AssistantEnvi
     // grant, LEN-14.)
     if (local !== null) {
       const exceptions = parseAgentExceptions(local.agentExceptions ?? []);
-      if (exceptions === null || agentExceptionFor(exceptions, origin.agentPageId ?? null)?.level === 'no_access') return null;
+      // An agent that could not be resolved fails closed exactly where it matters: a computer with
+      // no exceptions has no cut-off to match it against.
+      if (exceptions === null || (agentUnresolved ? exceptions.length > 0 : agentExceptionFor(exceptions, agentPageId ?? null)?.level === 'no_access')) return null;
     }
     const verdict = decideEnvReach({
       actorId: actor.userId,
@@ -91,7 +118,8 @@ export async function listGlobalAssistantEnvironments(actor: AccessActor, origin
 export async function canAssistantUseLocalEnvironment(actor: AccessActor, conversationId: string, environmentId: string): Promise<boolean> {
   const { resolveUserAssistantIdentity } = await import('@/lib/ai/core/user-assistant-identity');
   if (!(await resolveUserAssistantIdentity(actor, conversationId))) return false;
-  return (await resolveAssistantEnvironment(actor, environmentId))?.substrate === 'local';
+  // The conversation names the agent (LEN-13): reach is decided for THAT agent, as the signing step decides it.
+  return (await resolveAssistantEnvironment(actor, environmentId, { conversationId }))?.substrate === 'local';
 }
 
 export function environmentMatchesWorkspaceDrive(
