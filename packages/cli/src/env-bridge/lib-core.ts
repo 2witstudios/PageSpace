@@ -28,7 +28,7 @@ export { ALWAYS_ASK_WRITE_REASONS, describeSensitiveWrite } from '@pagespace/lib
 export type { SensitiveWrite } from '@pagespace/lib/env-bridge/classify-write';
 export { describeAlwaysAskCommand } from '@pagespace/lib/env-bridge/always-ask';
 export type { AlwaysAskCommandReason } from '@pagespace/lib/env-bridge/always-ask';
-export { ACCESS_LEVEL_LABELS, DEFAULT_ACCESS_LEVEL, effectiveAccessLevel, terminalsStillAsk } from '@pagespace/lib/env-bridge/access-level';
+export { ACCESS_LEVEL_LABELS, DEFAULT_ACCESS_LEVEL, effectiveAccessLevel, lowerAccessLevel, terminalsStillAsk } from '@pagespace/lib/env-bridge/access-level';
 export type { AccessLevel, EffectiveAccessLevel } from '@pagespace/lib/env-bridge/access-level';
 export { parseMachinePolicy } from '@pagespace/lib/env-bridge/policy-types';
 export { policyWarnings } from '@pagespace/lib/env-bridge/policy-warnings';

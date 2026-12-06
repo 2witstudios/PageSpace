@@ -1200,13 +1200,13 @@ describe('LEN-8 — the access level arrives as a server-signed update, is appli
     expect(await h.dispatcher.handle(execFrame())).toMatchObject({ kind: 'reply', frame: { reason: 'ask_pending:ch_1' } });
   });
 
-  it('a STALE update is refused and audited and answered applied: false — the level in force never moves back', async () => {
+  it('a STALE update that would RAISE the level is refused and audited and answered applied: false — a reordered or replayed frame never moves the level up', async () => {
     const h = atDefault();
-    await h.dispatcher.handle(levelFrame('full_access', { issuedAt: NOW + 10 }));
-    const stale = levelFrame('files_only', { issuedAt: NOW + 5 });
-    expect(await h.dispatcher.handle(stale)).toMatchObject({ kind: 'access_level', level: 'full_access', effective: 'full_access', applied: false, frame: { level: 'files_only', effectiveLevel: 'full_access', applied: false } });
-    expect(h.audits.at(-1)?.verdict).toMatch('dropped:access_level_stale:files_only:');
-    expect(await h.dispatcher.handle(execFrame())).toMatchObject({ kind: 'reply', frame: { type: 'exec_result' } });
+    await h.dispatcher.handle(levelFrame('files_only', { issuedAt: NOW + 10 }));
+    const stale = levelFrame('full_access', { issuedAt: NOW + 5 });
+    expect(await h.dispatcher.handle(stale)).toMatchObject({ kind: 'access_level', level: 'files_only', effective: 'files_only', applied: false, frame: { level: 'full_access', effectiveLevel: 'files_only', applied: false } });
+    expect(h.audits.at(-1)?.verdict).toMatch('dropped:access_level_stale:full_access:');
+    expect(await h.dispatcher.handle(execFrame())).toMatchObject({ kind: 'reply', frame: { type: 'grant_denied' } });
   });
 
   it('the level is in force before the first request: a grant that arrives right behind the update is decided under it, before the update is even awaited', async () => {
@@ -1217,15 +1217,52 @@ describe('LEN-8 — the access level arrives as a server-signed update, is appli
     expect(await grant).toMatchObject({ kind: 'reply', frame: { type: 'exec_result' } });
   });
 
-  it('the level is the daemon\'s own state and outlives any number of requests — a connection keeps ONE dispatcher, so after a reconnect the level is what it was before', async () => {
+  it('the level outlives any number of requests on ONE socket — and every NEW socket caps it at the default until the server sends the level again', async () => {
     const h = atDefault();
     await h.dispatcher.handle(levelFrame('full_access'));
     for (let i = 0; i < 5; i += 1) await h.dispatcher.handle(signedGrant({ type: 'grant_exec', cmd: 'tool', args: ['a'] }));
-    // A restart of the PROCESS is the one thing that starts at the default again — and the server sends the level on every connect.
+    expect(await h.dispatcher.handle(execFrame())).toMatchObject({ kind: 'reply', frame: { type: 'exec_result' } });
+    // A new socket. The dispatcher outlives it, but the owner may have LOWERED the level while the
+    // machine was away: until the server sends the level on this socket, nothing runs above the default.
+    await h.dispatcher.onConnect();
+    expect(await h.dispatcher.handle(execFrame())).toMatchObject({ kind: 'reply', frame: { reason: 'ask_unavailable' } });
+    expect(h.audits.at(-2)?.verdict).toMatch(/^access_level:capped_on_connect:ask_me:/);
+    // …and the frame on this socket restores whatever the owner actually set.
+    await h.dispatcher.handle(levelFrame('full_access'));
+    expect(await h.dispatcher.handle(execFrame())).toMatchObject({ kind: 'reply', frame: { type: 'exec_result' } });
+    // A restart of the PROCESS is the one thing that starts at the default again.
     const restarted = atDefault();
     expect(await restarted.dispatcher.handle(execFrame())).toMatchObject({ kind: 'reply', frame: { reason: 'ask_unavailable' } });
-    await restarted.dispatcher.handle(levelFrame('full_access'));
-    expect(await restarted.dispatcher.handle(execFrame())).toMatchObject({ kind: 'reply', frame: { type: 'exec_result' } });
+  });
+
+  it('a new socket caps the level at the default and NEVER RAISES it: a Files only computer stays Files only', async () => {
+    const h = atDefault();
+    await h.dispatcher.handle(levelFrame('files_only'));
+    await h.dispatcher.onConnect();
+    // Files only is below the default: the cap leaves it exactly where it was, and says nothing.
+    expect(h.audits.filter((audit) => audit.verdict.startsWith('access_level:capped_on_connect'))).toHaveLength(0);
+    expect(await h.dispatcher.handle(execFrame())).toMatchObject({ kind: 'reply', frame: { type: 'grant_denied' } });
+    // And a computer already at the default is left alone too.
+    const d = atDefault();
+    await d.dispatcher.handle(levelFrame('ask_me'));
+    await d.dispatcher.onConnect();
+    expect(d.audits.filter((audit) => audit.verdict.startsWith('access_level:capped_on_connect'))).toHaveLength(0);
+  });
+
+  it('LEN-8: an update that arrives OUT OF ORDER and LOWERS the level is applied whatever its age — refusing it left the machine above what the owner set', async () => {
+    const h = atDefault();
+    await h.dispatcher.handle(levelFrame('full_access', { issuedAt: NOW + 20 }));
+    // A server replica whose clock is behind the last one's signs the lowering with an older timestamp.
+    expect(await h.dispatcher.handle(levelFrame('ask_me', { issuedAt: NOW + 10 }))).toMatchObject({ kind: 'access_level', level: 'ask_me', applied: true });
+    expect(await h.dispatcher.handle(execFrame())).toMatchObject({ kind: 'reply', frame: { reason: 'ask_unavailable' } });
+    // The mark did not move back, and after an out-of-order lowering even the frame that was newest
+    // may not raise the level: a replay of it is refused as stale.
+    expect(await h.dispatcher.handle(levelFrame('full_access', { issuedAt: NOW + 20 }))).toMatchObject({ kind: 'access_level', level: 'ask_me', applied: false });
+    expect(h.audits.at(-1)?.verdict).toMatch(/^dropped:access_level_stale:full_access:/);
+    expect(await h.dispatcher.handle(execFrame())).toMatchObject({ kind: 'reply', frame: { reason: 'ask_unavailable' } });
+    // A genuinely newer update is applied, in either direction.
+    expect(await h.dispatcher.handle(levelFrame('full_access', { issuedAt: NOW + 30 }))).toMatchObject({ kind: 'access_level', level: 'full_access', applied: true });
+    expect(await h.dispatcher.handle(execFrame())).toMatchObject({ kind: 'reply', frame: { type: 'exec_result' } });
   });
 
   it('a LEGACY Desktop pairing keeps the limit its owner chose in the old three switches until the first level update retires it — nothing is widened silently', async () => {

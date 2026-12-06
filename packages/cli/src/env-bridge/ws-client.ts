@@ -341,6 +341,8 @@ export function createBridgeConnection(deps: BridgeConnectionDeps): BridgeConnec
     }
     if (stopped) return;
 
+    // A new socket: the level is capped at the default until the server sends it on this one.
+    deps.dispatcher.onConnect();
     let target: BridgeSocket;
     try {
       target = deps.createSocket(deps.url, { Authorization: `Bearer ${token}` });

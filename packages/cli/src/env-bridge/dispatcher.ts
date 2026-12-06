@@ -71,7 +71,7 @@ import type { PathProbe } from './lib-core.js';
 import { verifyAccessLevel, verifyPause, verifyRevoke } from './lib-core.js';
 import { DESKTOP_PERMISSION_DENIED } from './lib-core.js';
 import { approvalCoverage, pendingRequestForWire } from './lib-core.js';
-import { DEFAULT_ACCESS_LEVEL, effectiveAccessLevel, terminalsStillAsk, type AccessLevel, type EffectiveAccessLevel } from './lib-core.js';
+import { DEFAULT_ACCESS_LEVEL, effectiveAccessLevel, lowerAccessLevel, terminalsStillAsk, type AccessLevel, type EffectiveAccessLevel } from './lib-core.js';
 import { execOutputCeiling, fsReadContentCeiling, type AccessLevelFrame, type Frame, type FrameLimits, type PendingApproval } from './lib-core.js';
 import type { SignWithMachineKey } from './keypair.js';
 import { grantPredatesDaemon, PREDATES_DAEMON_REASON, type DaemonNonceStore } from './nonce-store.js';
@@ -226,6 +226,12 @@ export type DispatchResult =
 
 export interface Dispatcher {
   handle(frame: Frame): Promise<DispatchResult>;
+  /**
+   * Called for every NEW socket, before anything is sent on it: the machine runs at no more than
+   * the default level until the server sends the level on this connection. Synchronous — the cap
+   * is in force as soon as it returns.
+   */
+  onConnect(): void;
 }
 
 const isGrantFrame = (frame: Frame): frame is GrantFrame => (GRANT_FRAME_TYPES as readonly string[]).includes(frame.type);
@@ -319,6 +325,12 @@ export function createDispatcher(deps: DispatcherDeps): Dispatcher {
    */
   let level: AccessLevel = deps.initialAccessLevel ?? DEFAULT_ACCESS_LEVEL;
   let levelIssuedAt: number | null = null;
+  /**
+   * Set when an update that arrived OUT OF ORDER lowered the level. From then on an update may
+   * raise the level only if it is strictly newer than the mark: the frame that was newest before
+   * is not stale by the mark alone, and replaying it would otherwise undo the lowering.
+   */
+  let loweredOutOfOrder = false;
   /** The level this machine EFFECTIVELY runs at: the level, lowered by the policy file in force right now. */
   const effectiveLevel = (): EffectiveAccessLevel => effectiveAccessLevel(level, deps.policy());
 
@@ -636,20 +648,56 @@ export function createDispatcher(deps: DispatcherDeps): Dispatcher {
       await deps.audit.record({ grantId: null, principal: null, op: 'access_level', verdict: `dropped:access_level_${verdict.reason}`, argsHash: null, exitCode: null });
       return { kind: 'dropped', reason: `access_level_${verdict.reason}` };
     }
-    if (levelIssuedAt !== null && frame.issuedAt < levelIssuedAt) {
+    // STALE is a rule about RAISING, and only about raising. An update that is older than the
+    // newest one seen may not move the level up — a reordered or replayed frame never does. An
+    // update that LOWERS (or leaves) the level is applied whatever its age: a correctly signed
+    // lower level is always safe to take, it can only make the machine ask more or run less, and
+    // refusing it left the machine above the level the owner set whenever this server replica's
+    // clock was behind the last one's (a review finding). The mark never moves back.
+    const raising = frame.level !== level && lowerAccessLevel(frame.level, level) === level;
+    const stale = levelIssuedAt !== null && frame.issuedAt < levelIssuedAt;
+    // After an out-of-order lowering, even the frame that was newest may not raise: it must be newer than the mark.
+    const notNewEnoughToRaise = levelIssuedAt !== null && (stale || (loweredOutOfOrder && frame.issuedAt <= levelIssuedAt));
+    if (raising && notNewEnoughToRaise) {
       const effective = effectiveLevel();
       await deps.audit.record({ grantId: null, principal: null, op: 'access_level', verdict: `dropped:access_level_stale:${frame.level}:${frame.issuedAt}<${levelIssuedAt}`, argsHash: null, exitCode: null });
       return { kind: 'access_level', level, effective, applied: false, frame: signResultFrame({ type: 'access_level_result', envId: deps.envId, issuedAt: frame.issuedAt, level: frame.level, effectiveLevel: effective === 'none' ? null : effective, applied: false }, signer) };
     }
     level = frame.level;
-    levelIssuedAt = frame.issuedAt;
+    if (stale) loweredOutOfOrder = true;
+    else {
+      levelIssuedAt = frame.issuedAt;
+      loweredOutOfOrder = false;
+    }
     const effective = effectiveLevel();
     deps.onAccessLevel?.({ level, effective, applied: true, issuedAt: frame.issuedAt, terminalsAsk: effective !== 'none' && terminalsStillAsk(level, deps.policy()) });
     await deps.audit.record({ grantId: null, principal: null, op: 'access_level', verdict: `access_level:${frame.level}:effective:${effective}`, argsHash: null, exitCode: null });
     return { kind: 'access_level', level, effective, applied: true, frame: signResultFrame({ type: 'access_level_result', envId: deps.envId, issuedAt: frame.issuedAt, level: frame.level, effectiveLevel: effective === 'none' ? null : effective, applied: true }, signer) };
   };
 
+  /**
+   * A NEW SOCKET. This dispatcher outlives its sockets, so the level it holds may be one the owner
+   * LOWERED while the machine was away. Until the server sends the level on this connection (it is
+   * sent on every hello), the machine runs at no more than the default: a grant that arrives ahead
+   * of the frame is decided under that, never under the stale, higher level (a review finding —
+   * until this, the first command after a reconnect could run with no card). Never raises: a Files
+   * only computer stays Files only. The mark stays, so nothing older can raise the level either.
+   */
+  // Synchronous on purpose: the cap is in force the moment this returns, before the socket exists,
+  // and it costs the socket client no extra wait. Only the audit line is left to complete.
+  const onConnect = (): void => {
+    const capped = lowerAccessLevel(level, DEFAULT_ACCESS_LEVEL);
+    if (capped === level) return;
+    level = capped;
+    const effective = effectiveLevel();
+    deps.audit
+      .record({ grantId: null, principal: null, op: 'access_level', verdict: `access_level:capped_on_connect:${level}:effective:${effective}`, argsHash: null, exitCode: null })
+      .catch((error: unknown) => deps.log(`access level audit write failed on connect: ${error instanceof Error ? error.message : String(error)}`));
+    deps.onAccessLevel?.({ level, effective, applied: true, issuedAt: levelIssuedAt ?? deps.now(), terminalsAsk: effective !== 'none' && terminalsStillAsk(level, deps.policy()) });
+  };
+
   return {
+    onConnect,
     async handle(frame) {
       if (frame.type === 'ping') return { kind: 'reply', frame: { type: 'pong', ts: deps.now() } };
       if (frame.type === 'revoke') return handleRevoke(frame);

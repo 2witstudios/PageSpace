@@ -8,7 +8,7 @@
  * lower the effective level and never raise it.
  */
 import { describe, expect, it } from 'vitest';
-import { ACCESS_LEVELS, ACCESS_LEVEL_LABELS, DEFAULT_ACCESS_LEVEL, accessLevelOps, effectiveAccessLevel, levelAllowsOp, terminalsStillAsk } from '../access-level';
+import { ACCESS_LEVELS, ACCESS_LEVEL_LABELS, DEFAULT_ACCESS_LEVEL, accessLevelOps, effectiveAccessLevel, levelAllowsOp, terminalsStillAsk, lowerAccessLevel } from '../access-level';
 import type { MachinePolicy } from '../policy-types';
 
 const policy = (over: Partial<MachinePolicy> = {}): MachinePolicy => ({ mode: 'ask', principals: ['u1'], ops: ['fs_read', 'fs_write'], roots: ['/p'], envAllowlist: [], maxBytes: 1, maxTimeoutMs: 1, ...over });
@@ -75,5 +75,17 @@ describe('effectiveAccessLevel — a policy file can lower the level and never r
   it('a missing policy or mode deny means nothing runs', () => {
     expect(effectiveAccessLevel('full_access', null)).toBe('none');
     expect(effectiveAccessLevel('full_access', policy({ mode: 'deny' }))).toBe('none');
+  });
+});
+
+describe('lowerAccessLevel — the lower of two levels', () => {
+  it('returns the one that allows the less, whichever way round it is asked, and is the identity on equal levels', () => {
+    expect(lowerAccessLevel('full_access', 'ask_me')).toBe('ask_me');
+    expect(lowerAccessLevel('ask_me', 'full_access')).toBe('ask_me');
+    expect(lowerAccessLevel('ask_me', 'files_only')).toBe('files_only');
+    expect(lowerAccessLevel('files_only', 'ask_me')).toBe('files_only');
+    expect(lowerAccessLevel('files_only', 'full_access')).toBe('files_only');
+    expect(lowerAccessLevel('full_access', 'full_access')).toBe('full_access');
+    expect(lowerAccessLevel('files_only', 'files_only')).toBe('files_only');
   });
 });

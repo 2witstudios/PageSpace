@@ -187,8 +187,10 @@ describe('daemon structural invariants', () => {
      * LEN-8 — the same asymmetry for the ACCESS LEVEL. The level is PageSpace's
      * to set and the machine's to apply: it moves ONLY through the one signed
      * frame, verified before anything else, and no other handler can touch it.
+     * The one exception moves it in the safe direction only: every new socket
+     * caps it at the default (`onConnect`), never above it.
      */
-    it('(d) the access level moves ONLY through a verified `access_level` frame — handleGrant, handleRevoke and handlePause cannot set it', () => {
+    it('(d) the access level moves ONLY through a verified `access_level` frame, or DOWN to the default on a new socket — handleGrant, handleRevoke and handlePause cannot set it', () => {
       const levelStart = dispatcher.indexOf('const handleAccessLevel');
       expect(levelStart).toBeGreaterThan(0);
       const levelEnd = dispatcher.indexOf('\n  return {', levelStart);
@@ -199,11 +201,21 @@ describe('daemon structural invariants', () => {
       // An older update than the one in force is refused, never applied.
       expect(body).toMatch(/frame\.issuedAt < levelIssuedAt/);
       expect(body).toMatch(/applied: false/);
-      // Exactly one assignment exists in the whole dispatcher, inside that handler.
+      // Exactly TWO assignments exist in the whole dispatcher, both between the handler and the
+      // returned object: the handler's, after the verdict — and `onConnect`'s, which can only ever
+      // LOWER the level to the default on a new socket and never raise it.
       const assignments = [...dispatcher.matchAll(/\blevel = [^=]/g)].map((m) => m.index);
-      expect(assignments).toHaveLength(1);
-      expect(assignments[0]).toBeGreaterThan(levelStart);
-      expect(assignments[0]).toBeLessThan(levelEnd);
+      expect(assignments).toHaveLength(2);
+      for (const index of assignments) {
+        expect(index).toBeGreaterThan(levelStart);
+        expect(index).toBeLessThan(levelEnd);
+      }
+      expect(dispatcher.slice(assignments[0]!, assignments[0]! + 'level = frame.level'.length)).toBe('level = frame.level');
+      expect(dispatcher.indexOf('const onConnect', levelStart)).toBeLessThan(assignments[1]!);
+      // It assigns the local `capped`, which is only ever the lower of the level and the default.
+      expect(dispatcher.slice(assignments[1]!, assignments[1]! + 'level = capped;'.length)).toBe('level = capped;');
+      const connectStart = dispatcher.indexOf('const onConnect', levelStart);
+      expect(dispatcher.slice(connectStart, assignments[1]!)).toContain('const capped = lowerAccessLevel(level, DEFAULT_ACCESS_LEVEL);');
       // And every grant is decided under the level in force.
       expect(dispatcher).toMatch(/accessLevel: level,/);
     });

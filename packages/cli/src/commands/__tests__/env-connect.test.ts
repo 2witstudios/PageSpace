@@ -607,7 +607,7 @@ describe('pagespace env connect <enrollmentId>', () => {
       expect(ofType(h, 'grant_denied').map((frame) => (frame as Extract<Frame, { type: 'grant_denied' }>).reason)).toEqual(['ask_pending:ch_test']);
     });
 
-    it('after a reconnect the effective level is the same as before it: the connection keeps ONE daemon, and the server sends the level again on every hello', async () => {
+    it('LEN-8: after a reconnect the daemon runs at no more than the DEFAULT until the server sends the level on the new connection — the connection keeps ONE daemon, and the owner may have lowered the level while it was away', async () => {
       const h = harness({ policy: RUN_POLICY });
       const c = ctx(false);
       await connect(h, c);
@@ -621,14 +621,21 @@ describe('pagespace env connect <enrollmentId>', () => {
       await flush();
       h.socket().receive({ type: 'ping', ts: 2 });
       await flush();
-      // Still at Full access — with no new update — because nothing restarted.
-      h.socket().receive(signed(unsigned(), grantFor(unsigned(), { grantId: 'g_reconnect', nonce: 'n_reconnect' })));
+      // A grant that arrives AHEAD of the level frame on the new connection is decided at the default:
+      // it asks, it does not run — the level the daemon held on the old socket is not trusted here.
+      h.socket().receive(signed(unsigned(), grantFor(unsigned(), { grantId: 'g_ahead', nonce: 'n_ahead' })));
       await flush();
-      expect(ofType(h, 'exec_result').map((frame) => (frame as Extract<Frame, { type: 'exec_result' }>).grantId)).toEqual(['g_reconnect']);
-      // And the level sent again on the new connection is applied and acknowledged like the first.
+      expect(ofType(h, 'exec_result')).toHaveLength(0);
+      // (The daemon's way of asking is a `grant_denied` whose reason is `ask_pending:<id>`, or `ask_unavailable`.)
+      expect(ofType(h, 'grant_denied').length).toBeGreaterThan(0);
+      // The level sent again on the new connection is applied and acknowledged like the first…
       h.socket().receive(levelFrame('full_access', NOW + 2));
       await flush();
       expect(ofType(h, 'access_level_result')).toHaveLength(1);
+      // …and only then does a command run without asking.
+      h.socket().receive(signed(unsigned(), grantFor(unsigned(), { grantId: 'g_reconnect', nonce: 'n_reconnect' })));
+      await flush();
+      expect(ofType(h, 'exec_result').map((frame) => (frame as Extract<Frame, { type: 'exec_result' }>).grantId)).toEqual(['g_reconnect']);
     });
   });
 

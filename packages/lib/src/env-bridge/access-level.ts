@@ -39,6 +39,18 @@ export function parseAccessLevel(input: unknown): AccessLevel | null {
 /** A computer created after this change starts at Ask me (founder's decision, 2026-12-04). */
 export const DEFAULT_ACCESS_LEVEL: AccessLevel = 'ask_me';
 
+const LEVEL_ORDER: Readonly<Record<AccessLevel, number>> = { files_only: 0, ask_me: 1, full_access: 2 };
+
+/**
+ * The lower of two levels — the one that allows the less (Files only, then
+ * Ask me, then Full access). The machine uses it wherever it must never end
+ * up higher than it was: on a new socket, and for an update that arrives out
+ * of order.
+ */
+export function lowerAccessLevel(a: AccessLevel, b: AccessLevel): AccessLevel {
+  return LEVEL_ORDER[a] <= LEVEL_ORDER[b] ? a : b;
+}
+
 /** The three words every surface uses, so the Desktop dialog, the settings rows and the chat card agree. */
 export const ACCESS_LEVEL_LABELS: Readonly<Record<AccessLevel, string>> = {
   files_only: 'Files only',

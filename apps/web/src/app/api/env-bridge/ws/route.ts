@@ -437,8 +437,11 @@ export async function UPGRADE(client: WebSocket, server: WebSocketServer, reques
     // THE ACCESS LEVEL (LEN-8) reaches the machine on every connect: the level
     // the row carries now, as a signed update, acknowledged by the machine's
     // signature or delivered again on the next heartbeat. Not held on: a
-    // grant that arrives ahead of it is decided at the machine's default (Ask
-    // me — never wider than it was), and PageSpace's signing allow-set already
+    // grant that arrives ahead of it is decided at no more than the machine's
+    // DEFAULT — the daemon caps its own level at Ask me on every new socket
+    // and keeps it there until this frame arrives on that socket, so a level
+    // the owner lowered while the machine was away cannot leak through the
+    // first command after a reconnect. PageSpace's signing allow-set already
     // follows the stored level, so nothing can be signed that the new level
     // forbids.
     void import('@/lib/env-bridge/access-level')
