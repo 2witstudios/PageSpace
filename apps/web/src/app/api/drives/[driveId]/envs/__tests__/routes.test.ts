@@ -16,6 +16,8 @@ vi.mock('@pagespace/lib/logging/logger-config', () => ({
 vi.mock('@/lib/auth', () => ({
   authenticateRequestWithOptions: vi.fn(),
   isAuthError: vi.fn(() => false),
+  // The real helper's own rule, inline: this factory replaces the whole module.
+  isSessionAuthResult: vi.fn((r: unknown) => typeof r === 'object' && r !== null && !('error' in r) && (r as { tokenType?: unknown }).tokenType === 'session'),
   checkMCPDriveScope: vi.fn().mockReturnValue(null),
   isPrincipalDriveMember: vi.fn(),
   isPrincipalDriveOwnerOrAdmin: vi.fn(),
@@ -87,7 +89,9 @@ const envRow = { id: ENV_ID, driveId: DRIVE_ID, name: 'staging' };
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.mocked(authenticateRequestWithOptions).mockResolvedValue({ userId: USER_ID } as never);
+  // A signed-in browser session. The access level and the exceptions take nothing else (see the
+  // `session_required` cases below), so the default principal must be one.
+  vi.mocked(authenticateRequestWithOptions).mockResolvedValue({ userId: USER_ID, tokenType: 'session' } as never);
   vi.mocked(isPrincipalDriveMember).mockResolvedValue(true);
   vi.mocked(isPrincipalDriveOwnerOrAdmin).mockResolvedValue(true);
   vi.mocked(resolveEnvInDrive).mockResolvedValue(envRow as never);
@@ -300,6 +304,17 @@ describe('the env-belongs-to-this-drive guard', () => {
 describe('PATCH /envs/[envId] — the ACCESS LEVEL is OWNER-ONLY (D-6: the enrolling human, never a drive role; LEN-7, LEN-8, LEN-11)', () => {
   const localRow = { ...envRow, substrate: 'local' as const };
 
+  it('given a TOKEN instead of a signed-in session — the owner’s own MCP token included — should refuse 403 before any row is read, audit why, and write nothing', async () => {
+    vi.mocked(authenticateRequestWithOptions).mockResolvedValue({ userId: USER_ID, tokenType: 'mcp' } as never);
+    const response = await patchEnv(jsonReq({ accessLevel: 'full_access' }), envParams);
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ reason: 'session_required' });
+    // Refused before the row is read: a token learns nothing about the computer, not even whether it exists.
+    expect(resolveEnvInDrive).not.toHaveBeenCalled();
+    expect(setEnvAccessLevel).not.toHaveBeenCalled();
+    expect(auditRequest).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ eventType: 'authz.access.denied', resourceId: ENV_ID, details: expect.objectContaining({ operation: 'set_access_level', reason: 'session_required' }) }));
+  });
+
   it('given the env OWNER (a plain drive MEMBER — no admin right needed), should set the level, audit the write, and answer the level and what the machine said', async () => {
     vi.mocked(isPrincipalDriveOwnerOrAdmin).mockResolvedValue(false);
     vi.mocked(resolveEnvInDrive).mockResolvedValue(localRow as never);
@@ -382,8 +397,19 @@ describe('PATCH /envs/[envId] — the ACCESS LEVEL is OWNER-ONLY (D-6: the enrol
 });
 
 describe('PATCH /envs/[envId] — per-agent exceptions are OWNER-ONLY too (LEN-13)', () => {
+
+  it('given a TOKEN instead of a signed-in session, should refuse 403 session_required before any row is read and write nothing', async () => {
+    vi.mocked(authenticateRequestWithOptions).mockResolvedValue({ userId: USER_ID, tokenType: 'mcp' } as never);
+    const response = await patchEnv(jsonReq({ agentExceptions: [] }), envParams);
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ reason: 'session_required' });
+    expect(resolveEnvInDrive).not.toHaveBeenCalled();
+    expect(setEnvAgentExceptions).not.toHaveBeenCalled();
+    expect(auditRequest).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ eventType: 'authz.access.denied', details: expect.objectContaining({ operation: 'set_agent_exceptions', reason: 'session_required' }) }));
+  });
   const localRow = { ...envRow, substrate: 'local' as const };
-  const atLevel = (accessLevel: string) => vi.mocked(readEnvDTO).mockResolvedValue({ id: ENV_ID, substrate: 'local', accessLevel } as never);
+  // The signed-in user is the owner unless a test says otherwise (the owner check comes first in the route).
+  const atLevel = (accessLevel: string, ownerId: string = USER_ID) => vi.mocked(readEnvDTO).mockResolvedValue({ id: ENV_ID, substrate: 'local', accessLevel, ownerId } as never);
 
   it('given the OWNER on a Full access computer, should replace the whole list, audit it, and answer it back', async () => {
     vi.mocked(resolveEnvInDrive).mockResolvedValue(localRow as never);
@@ -416,13 +442,36 @@ describe('PATCH /envs/[envId] — per-agent exceptions are OWNER-ONLY too (LEN-1
     expect(setEnvAgentExceptions).toHaveBeenCalledWith({ envId: ENV_ID, requesterId: USER_ID, agentExceptions: [] });
   });
 
-  it('given a drive ADMIN who did not enrol the machine, should refuse 403 naming the owner and write nothing', async () => {
+  it('given a drive ADMIN who did not enrol the machine, should refuse 403 before the service is called — and without the owner’s id in the answer', async () => {
     vi.mocked(resolveEnvInDrive).mockResolvedValue(localRow as never);
-    atLevel('full_access');
-    vi.mocked(setEnvAgentExceptions).mockResolvedValue({ ok: false, reason: 'not_owner', ownerId: 'user-owner' } as never);
+    atLevel('full_access', 'user-owner');
     const response = await patchEnv(jsonReq({ agentExceptions: [{ agent: 'global', level: 'no_access' }] }), envParams);
     expect(response.status).toBe(403);
-    expect(await response.json()).toMatchObject({ reason: 'not_owner', ownerId: 'user-owner' });
+    const body = await response.json();
+    expect(body).toMatchObject({ reason: 'not_owner' });
+    expect(body).not.toHaveProperty('ownerId');
+    expect(setEnvAgentExceptions).not.toHaveBeenCalled();
+    expect(auditRequest).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ eventType: 'authz.access.denied', details: expect.objectContaining({ operation: 'set_agent_exceptions', reason: 'not_owner' }) }));
+  });
+
+  it('LEN-13: a non-owner learns nothing about the level — Ask me on a computer that is NOT at Full access is 403 for them, never the 400 the owner would get', async () => {
+    vi.mocked(resolveEnvInDrive).mockResolvedValue(localRow as never);
+    atLevel('ask_me', 'user-owner');
+    const response = await patchEnv(jsonReq({ agentExceptions: [{ agent: 'global', level: 'ask_me' }] }), envParams);
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ reason: 'not_owner' });
+    expect(setEnvAgentExceptions).not.toHaveBeenCalled();
+  });
+
+  it('given the row is re-owned between the read and the write, the service’s compare-and-set still refuses 403 — with no id in the answer', async () => {
+    vi.mocked(resolveEnvInDrive).mockResolvedValue(localRow as never);
+    atLevel('full_access');
+    vi.mocked(setEnvAgentExceptions).mockResolvedValue({ ok: false, reason: 'not_owner', ownerId: 'someone-else' } as never);
+    const response = await patchEnv(jsonReq({ agentExceptions: [{ agent: 'global', level: 'no_access' }] }), envParams);
+    expect(response.status).toBe(403);
+    const body = await response.json();
+    expect(body).toMatchObject({ reason: 'not_owner' });
+    expect(body).not.toHaveProperty('ownerId');
   });
 
   it('LEN-13: Full access is never an exception — a malformed list is refused 400 before anything is written', async () => {

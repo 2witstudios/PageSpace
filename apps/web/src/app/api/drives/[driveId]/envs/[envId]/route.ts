@@ -29,6 +29,14 @@
  * when the machine signed for it, 202 when it went out unacknowledged or this
  * replica holds no socket (the holder delivers on its next heartbeat).
  *
+ * **The access level and the per-agent exceptions take a signed-in SESSION
+ * only.** They are the two settings that decide what runs on a person's
+ * computer with no further click, so a bearer token is refused 403 on those
+ * two branches before any row is read — its owner's own MCP token included,
+ * because a token is a client acting for a user and not the person at the
+ * keyboard, and a bearer request passes none of the origin and CSRF checks a
+ * session does. The other PATCH fields are unchanged.
+ *
  * **`driveId` is checked against the row, not trusted from the path.** An env's
  * id is globally unique, so a member of drive A could otherwise reach drive B's
  * env by nesting its id under a drive they do belong to. The mismatch answers
@@ -58,9 +66,11 @@ import { NextResponse } from 'next/server';
 import {
   authenticateRequestWithOptions,
   isAuthError,
+  isSessionAuthResult,
   checkMCPDriveScope,
   isPrincipalDriveMember,
   isPrincipalDriveOwnerOrAdmin,
+  type AuthResult,
 } from '@/lib/auth';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { loggers } from '@pagespace/lib/logging/logger-config';
@@ -81,6 +91,37 @@ import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
 
 const AUTH_OPTIONS_READ = { allow: ['session', 'mcp'] as const, requireCSRF: false };
 const AUTH_OPTIONS_WRITE = { allow: ['session', 'mcp'] as const, requireCSRF: true };
+
+/**
+ * The access level and the per-agent exceptions are the signed-in owner's
+ * alone (LEN-7, LEN-13): a SESSION, never a bearer token. A token is a client
+ * acting for a user, not the person at the keyboard, and a bearer request
+ * passes none of the origin and CSRF checks a session does — so on those two
+ * PATCH branches a token is refused before any row is read, its owner's own
+ * included. The service still checks the owner once a request gets there;
+ * this only decides which KIND of principal may reach that check.
+ *
+ * @returns the refusal for a principal that is not a session; `null` for a session.
+ */
+function sessionOnlyRefusal(
+  request: Request,
+  auth: AuthResult,
+  input: { driveId: string; envId: string; operation: 'set_access_level' | 'set_agent_exceptions'; setting: 'access level' | 'per-agent exceptions' },
+): NextResponse | null {
+  if (isSessionAuthResult(auth)) return null;
+  auditRequest(request, {
+    eventType: 'authz.access.denied',
+    userId: auth.userId,
+    resourceType: 'drive_env',
+    resourceId: input.envId,
+    details: { route: 'drive-envs', operation: input.operation, driveId: input.driveId, reason: 'session_required', principal: auth.tokenType },
+    riskScore: 0.4,
+  });
+  return NextResponse.json(
+    { error: `Only this machine's owner, signed in to PageSpace, can change its ${input.setting} — an API token cannot, not even the owner's own`, reason: 'session_required' },
+    { status: 403 },
+  );
+}
 
 export async function GET(request: Request, context: { params: Promise<{ driveId: string; envId: string }> }) {
   try {
@@ -233,8 +274,11 @@ export async function PATCH(request: Request, context: { params: Promise<{ drive
     // ---- accessLevel: the env OWNER only (D-6; LEN-7, LEN-8, LEN-11). No
     // drive role is consulted: a plain member who enrolled the machine may;
     // an admin who did not may not. PageSpace's signing allow-set follows the
-    // level in the same write, and the machine is told at once.
+    // level in the same write, and the machine is told at once. The owner
+    // must be a signed-in session, never a token (`sessionOnlyRefusal`).
     if (parsed.data.accessLevel !== undefined) {
+      const notSession = sessionOnlyRefusal(request, auth, { driveId, envId, operation: 'set_access_level', setting: 'access level' });
+      if (notSession) return notSession;
       const env = await resolveEnvInDrive(envId, driveId);
       if (!env) return NextResponse.json({ error: 'Environment not found' }, { status: 404 });
       if (env.substrate !== 'local') {
@@ -289,13 +333,34 @@ export async function PATCH(request: Request, context: { params: Promise<{ drive
     // ---- agentExceptions: the env OWNER only (D-6; LEN-13). The whole list
     // is replaced. Ask me is an option only on a Full access computer: at any
     // other level the computer already asks, so the rule is refused, not stored as a no-op.
+    // The owner must be a signed-in session, never a token (`sessionOnlyRefusal`).
     if (parsed.data.agentExceptions !== undefined) {
+      const notSession = sessionOnlyRefusal(request, auth, { driveId, envId, operation: 'set_agent_exceptions', setting: 'per-agent exceptions' });
+      if (notSession) return notSession;
       const env = await resolveEnvInDrive(envId, driveId);
       if (!env) return NextResponse.json({ error: 'Environment not found' }, { status: 404 });
       if (env.substrate !== 'local') {
         return NextResponse.json({ error: 'Only a local computer has per-agent exceptions', reason: 'not_local' }, { status: 409 });
       }
       const current = await readEnvDTO(env);
+      // The OWNER first (D-6). The level rule below answers 400 where the owner check answers 403,
+      // so deciding it first would tell a signed-in non-owner whether this computer is at Full
+      // access. The service's compare-and-set on the row remains the claim; this only orders the
+      // refusals and keeps the owner's id out of the answer.
+      if (('ownerId' in current ? current.ownerId : null) !== auth.userId) {
+        auditRequest(request, {
+          eventType: 'authz.access.denied',
+          userId: auth.userId,
+          resourceType: 'drive_env',
+          resourceId: envId,
+          details: { route: 'drive-envs', operation: 'set_agent_exceptions', driveId, reason: 'not_owner' },
+          riskScore: 0.4,
+        });
+        return NextResponse.json(
+          { error: "Only this machine's owner (the user who enrolled it) can change which assistants may use it — drive admins can delete or revoke it, but not drive it", reason: 'not_owner' },
+          { status: 403 },
+        );
+      }
       const currentLevel = 'accessLevel' in current ? current.accessLevel : null;
       if (parsed.data.agentExceptions.some((exception) => exception.level === 'ask_me') && currentLevel !== 'full_access') {
         return NextResponse.json({ error: 'Ask me is an exception only on a computer at Full access — at any other level it already asks', reason: 'ask_me_needs_full_access' }, { status: 400 });
@@ -312,7 +377,8 @@ export async function PATCH(request: Request, context: { params: Promise<{ drive
             riskScore: 0.4,
           });
           return NextResponse.json(
-            { error: `Only this machine's owner (the user who enrolled it, ${result.ownerId}) can change which assistants may use it — drive admins can delete or revoke it, but not drive it`, reason: 'not_owner', ownerId: result.ownerId },
+            // The row was re-owned between the read above and this write: the same refusal, and still no id in the body.
+            { error: "Only this machine's owner (the user who enrolled it) can change which assistants may use it — drive admins can delete or revoke it, but not drive it", reason: 'not_owner' },
             { status: 403 },
           );
         }
