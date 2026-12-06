@@ -8,7 +8,7 @@
  * lower the effective level and never raise it.
  */
 import { describe, expect, it } from 'vitest';
-import { ACCESS_LEVELS, ACCESS_LEVEL_LABELS, DEFAULT_ACCESS_LEVEL, accessLevelOps, effectiveAccessLevel, levelAllowsOp, terminalsStillAsk, lowerAccessLevel } from '../access-level';
+import { ACCESS_LEVELS, ACCESS_LEVEL_LABELS, DEFAULT_ACCESS_LEVEL, accessLevelOps, effectiveAccessLevel, levelAllowsOp, terminalsStillAsk, lowerAccessLevel, ACCESS_LEVEL_SUMMARIES, FULL_ACCESS_WARNING } from '../access-level';
 import type { MachinePolicy } from '../policy-types';
 
 const policy = (over: Partial<MachinePolicy> = {}): MachinePolicy => ({ mode: 'ask', principals: ['u1'], ops: ['fs_read', 'fs_write'], roots: ['/p'], envAllowlist: [], maxBytes: 1, maxTimeoutMs: 1, ...over });
@@ -87,5 +87,15 @@ describe('lowerAccessLevel — the lower of two levels', () => {
     expect(lowerAccessLevel('files_only', 'full_access')).toBe('files_only');
     expect(lowerAccessLevel('full_access', 'full_access')).toBe('full_access');
     expect(lowerAccessLevel('files_only', 'files_only')).toBe('files_only');
+  });
+});
+
+describe('the Full access wording — what the always-ask list reads, and what it does not', () => {
+  it('the summary and the warning both say that a terminal is not examined, and neither claims the list covers one', () => {
+    expect(ACCESS_LEVEL_SUMMARIES.full_access).toMatch(/a terminal is not examined/i);
+    expect(FULL_ACCESS_WARNING).toMatch(/reads commands and file writes only/);
+    expect(FULL_ACCESS_WARNING).toMatch(/Nothing typed into a terminal is examined/);
+    expect(FULL_ACCESS_WARNING).toMatch(/still asks, every time/);
+    expect(FULL_ACCESS_WARNING).not.toMatch(/except for the short always-ask list/);
   });
 });

@@ -56,9 +56,9 @@
  * included: a command the daemon recognizes as deleting the owner's home
  * folder or the top of the disk (`always-ask.ts`), and a write directly inside
  * a credential folder of the home directory (`classify-write.ts`). The seatbelt
- * is a recognizer, not a boundary. A seatbelt ask carries NO subject, so it is
- * asked every time and no remembered approval ever covers it; the owner can
- * still answer it once.
+ * is a recognizer, not a boundary. A seatbelt ask — a list command, or a write
+ * into a credential folder — carries NO subject, so it is asked every time and
+ * no remembered approval ever covers it; the owner can still answer it once.
  *
  * THE ASK → ALLOW SEAM. In `ask` mode, an op that is not pre-approved is
  * confined and scrubbed FIRST, and the `ask` verdict carries that exact
@@ -414,9 +414,13 @@ export function decideExecution(input: DecideExecutionInput): ExecutionVerdict {
   const homedir = input.homedir ?? null;
   const escalated = op === 'fs_write' ? sensitiveWrites(paths, normalized.writeModes, statMode, homedir) : [];
   const sensitive = level === 'full_access' ? escalated.filter((found) => (ALWAYS_ASK_WRITE_REASONS as readonly SensitiveWriteReason[]).includes(found.reason)) : escalated;
+  // An always-ask write (a credential folder) carries NO subject, at every level: like a list
+  // command it is asked every time, and no scope the owner picks can remember it. Keyed on the
+  // file, one click on the card's main button used to silence the ~/.ssh warning for a whole chat.
+  const alwaysAskWrite = sensitive.some((found) => (ALWAYS_ASK_WRITE_REASONS as readonly SensitiveWriteReason[]).includes(found.reason));
   const ask = (subjects: readonly string[] | null): ExecutionVerdict =>
     sensitive.length > 0
-      ? { kind: 'ask', reason: 'sensitive_write', request: normalized, subjects, sensitive }
+      ? { kind: 'ask', reason: 'sensitive_write', request: normalized, subjects: alwaysAskWrite ? null : subjects, sensitive }
       : { kind: 'ask', reason: 'op_not_preapproved', request: normalized, subjects };
 
   /**
@@ -424,7 +428,10 @@ export function decideExecution(input: DecideExecutionInput): ExecutionVerdict {
    * deleting the home folder or the top of the disk asks at every level,
    * before any pre-approval or remembered approval can let it through. It is
    * asked once per request: a fresh answer to THIS question runs it, and
-   * nothing remembered ever does.
+   * nothing remembered ever does. It reads COMMANDS (and, below, file
+   * writes) — only that. A terminal is not examined: `pty_open` is decided
+   * here and nothing typed into the terminal afterwards is looked at, which
+   * the Full access warning says in plain words.
    */
   const destructive = op === 'exec' ? alwaysAskCommand({ cmd: normalized.cmd ?? '', args: normalized.args, cwd: normalized.cwd }, { homedir }) : null;
   const answeredHere = localApproval !== undefined && localApproval.grantId === grant.grantId;
@@ -442,6 +449,12 @@ export function decideExecution(input: DecideExecutionInput): ExecutionVerdict {
     if (!sameBytes(canonicalizeArgs(localApproval.request), canonicalizeArgs(normalized))) return deny('approval_mismatch');
     return { kind: 'allow', request: normalized, basis: { kind: 'fresh_approval' } };
   }
+
+  // THE SAME FOR THE ALWAYS-ASK WRITES (LEN-9): a write into a credential folder asks before
+  // any pre-approved op or remembered approval can let it through, exactly as a list command
+  // does. It carries no subject, so nothing remembered can match it — not even an approval
+  // stored for that file before this rule, when the ask was still keyed on the file.
+  if (alwaysAskWrite) return ask(null);
 
   if (preapproved && sensitive.length === 0) return { kind: 'allow', request: normalized, basis: { kind: 'preapproved_op' } };
 

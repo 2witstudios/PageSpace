@@ -774,8 +774,16 @@ describe('LEN-9 — the always-ask seatbelt applies in every level, Full access 
     }
   });
 
-  it('a credential write is keyed on the FILE, so approving one never covers the folder', () => {
-    const asked = decide({ accessLevel: 'full_access', grant: { ...grant, op: 'fs_write' }, machinePolicy: everything, request: write(`${HOME}/.ssh/authorized_keys`), homedir: HOME, approvals: { entries: [], now: 1, resolveArgv0: () => null } });
-    expect(asked).toMatchObject({ kind: 'ask', subjects: [`file:${HOME}/.ssh/authorized_keys`] });
+  it('LEN-9: an always-ask write carries NO subject, at any level — it is asked every time and no scope can remember it, not even for that one file', () => {
+    for (const accessLevel of ['files_only', 'ask_me', 'full_access'] as const) {
+      const asked = decide({ accessLevel, grant: { ...grant, op: 'fs_write' }, machinePolicy: everything, request: write(`${HOME}/.ssh/authorized_keys`), homedir: HOME, approvals: { entries: [], now: 1, resolveArgv0: () => null } });
+      expect(asked, accessLevel).toMatchObject({ kind: 'ask', reason: 'sensitive_write', subjects: null });
+    }
+    // …and an approval stored for that very file covers nothing: there is no subject to match it against.
+    const stored: DurableApproval = { approvalId: 'a1', envId: grant.envId, userId: grant.principal.userId, op: 'fs_write', subject: `file:${HOME}/.ssh/authorized_keys`, scope: 'until_revoked', createdAt: 1, expiresAt: null };
+    const again = decide({ accessLevel: 'full_access', grant: { ...grant, op: 'fs_write' }, machinePolicy: everything, request: write(`${HOME}/.ssh/authorized_keys`), homedir: HOME, approvals: { entries: [stored], now: 2, resolveArgv0: () => null } });
+    expect(again).toMatchObject({ kind: 'ask', reason: 'sensitive_write', subjects: null });
+    // A sensitive write that is NOT on the list is keyed on its file, as before.
+    expect(decide({ accessLevel: 'ask_me', grant: { ...grant, op: 'fs_write' }, machinePolicy: everything, request: write(`${ROOT}/.git/hooks/pre-commit`), homedir: HOME, approvals: { entries: [], now: 1, resolveArgv0: () => null } })).toMatchObject({ kind: 'ask', reason: 'sensitive_write', subjects: [`file:${ROOT}/.git/hooks/pre-commit`] });
   });
 });

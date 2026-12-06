@@ -1330,8 +1330,21 @@ describe('LEN-9 — the always-ask seatbelt at Full access, on the daemon', () =
     const home = await h.dispatcher.handle(signedGrant({ type: 'grant_fs_write', files: [{ path: `${HOME}/.ssh/authorized_keys`, contentB64: 'aGk=' }] }));
     expect(result).toMatchObject({ kind: 'reply', frame: { type: 'fs_write_result', ok: true } });
     expect(home).toMatchObject({ kind: 'reply', frame: { type: 'grant_denied', reason: 'ask_pending:ch_1' } });
-    expect(pendingOf(home)).toMatchObject({ coverage: 'file', files: [{ path: `${HOME}/.ssh/authorized_keys`, reason: 'credential_folder' }] });
+    // `coverage: never` — like a list command, it carries no subject, so no scope can remember it.
+    expect(pendingOf(home)).toMatchObject({ coverage: 'never', files: [{ path: `${HOME}/.ssh/authorized_keys`, reason: 'credential_folder' }] });
     expect(h.fsRunner.write).toHaveBeenCalledTimes(1);
+  });
+
+  it('and no scope the owner picks can remember it: a click that says "until revoked" writes nothing to the approvals file, and the same file asks again', async () => {
+    const writes: string[] = [];
+    const h = seatbelt({ approvals: createApprovalsStore({ path: '/p', uid: 501, open: () => null, write: async (_path, contents) => { writes.push(contents); }, now: () => NOW }) });
+    const file = { path: `${HOME}/.ssh/authorized_keys`, contentB64: 'aGk=' };
+    expect(pendingOf(await h.dispatcher.handle(signedGrant({ type: 'grant_fs_write', files: [file] })))).toMatchObject({ coverage: 'never' });
+    const clicked = await h.dispatcher.handle(signedGrant({ type: 'grant_fs_write', files: [file] }, { approvalIntent: { challengeId: 'ch_1', scope: 'until_revoked', expiresAt: NOW + 30_000 } }));
+    expect(clicked).toMatchObject({ kind: 'reply', frame: { type: 'fs_write_result', ok: true } });
+    expect(writes).toEqual([]);
+    // The same file, again: the question is back.
+    expect(await h.dispatcher.handle(signedGrant({ type: 'grant_fs_write', files: [file] }))).toMatchObject({ kind: 'reply', frame: { type: 'grant_denied', reason: 'ask_pending:ch_1' } });
   });
 
   it('at Full access no OTHER write asks: a git hook, a shell startup file and an executable all run headless', async () => {

@@ -81,6 +81,66 @@ describe('alwaysAskCommand — deleting the home folder or the top of the disk',
   });
 });
 
+describe('alwaysAskCommand — the shapes a review found the seatbelt missed (ADR 0011 says it covers a wrapper and a shell script)', () => {
+  const ROOT = `${HOME}/proj`;
+  const ask = (cmd: string, args: string[], cwd: string = ROOT) => alwaysAskCommand({ cmd, args, cwd }, deps);
+
+  it.each<[string, string, string[], string]>([
+    // A wrapper option that takes a value put the deleter one word further than the grammar looked.
+    ['sudo -u root rm -rf /', 'sudo', ['-u', 'root', 'rm', '-rf', '/'], 'delete_root'],
+    ['sudo --user=root rm -rf /', 'sudo', ['--user=root', 'rm', '-rf', '/'], 'delete_root'],
+    ['env -u X rm -rf ~', 'env', ['-u', 'X', 'rm', '-rf', '~'], 'delete_home'],
+    ['timeout --signal=KILL 5s rm -rf ~', 'timeout', ['--signal=KILL', '5s', 'rm', '-rf', '~'], 'delete_home'],
+    // The shell's script, wherever its options put it.
+    ['sh -c "rm -rf ~" sh', 'sh', ['-c', 'rm -rf ~', 'sh'], 'delete_home'],
+    ['bash -c "rm -rf ~" --', 'bash', ['-c', 'rm -rf ~', '--'], 'delete_home'],
+    ['bash -xc "rm -rf ~"', 'bash', ['-xc', 'rm -rf ~'], 'delete_home'],
+    ['bash -o pipefail -c "rm -rf ~"', 'bash', ['-o', 'pipefail', '-c', 'rm -rf ~'], 'delete_home'],
+    ['zsh -c "rm -rf ~"', 'zsh', ['-c', 'rm -rf ~'], 'delete_home'],
+    ['fish -c "rm -rf ~"', 'fish', ['-c', 'rm -rf ~'], 'delete_home'],
+    // The folder a later command acts in is wherever an earlier `cd` left it.
+    ['bash -c "cd ~ && rm -rf ."', 'bash', ['-c', 'cd ~ && rm -rf .'], 'delete_home'],
+    // The deleter regardless of case: on macOS and Windows `RM` runs `rm`.
+    ['RM -rf ~', 'RM', ['-rf', '~'], 'delete_home'],
+    // Targets as the paths they name.
+    ['/bin/rm -rf $HOME/', '/bin/rm', ['-rf', '$HOME/'], 'delete_home'],
+    ['rm -rf ~/./', 'rm', ['-rf', '~/./'], 'delete_home'],
+    ['rm -rf ~/.', 'rm', ['-rf', '~/.'], 'delete_home'],
+    ['rm -rf //', 'rm', ['-rf', '//'], 'delete_root'],
+    // Two other ways a sentence empties a folder.
+    ['find /Users/me -delete', 'find', ['/Users/me', '-delete'], 'delete_home'],
+    ['sudo find ~ -delete', 'sudo', ['find', '~', '-delete'], 'delete_home'],
+    ['rsync -a --delete /tmp/empty/ /Users/me', 'rsync', ['-a', '--delete', '/tmp/empty/', '/Users/me'], 'delete_home'],
+  ])('recognizes %s', (_label, cmd, args, reason) => {
+    expect(ask(cmd, args)).toBe(reason);
+  });
+
+  it('a target is read against the folder the command runs in', () => {
+    expect(ask('rm', ['-rf', '..'], `${HOME}/proj`)).toBe('delete_home');
+    expect(ask('rm', ['-rf', '*'], '/')).toBe('delete_root');
+    expect(ask('rm', ['-rf', '..'], '/tmp/a/b')).toBeNull();
+  });
+
+  it.each<[string, string, string[]]>([
+    ['rm -rf build', 'rm', ['-rf', 'build']],
+    ['rm -f /etc/hosts', 'rm', ['-f', '/etc/hosts']],
+    ['echo rm -rf ~ (not a deletion)', 'echo', ['rm', '-rf', '~']],
+    ['git rm -r --cached .', 'git', ['rm', '-r', '--cached', '.']],
+    ['sudo ls -la ~', 'sudo', ['ls', '-la', '~']],
+    ['find . -name rm -type f', 'find', ['.', '-name', 'rm', '-type', 'f']],
+    ['find build -name "*.o" -delete', 'find', ['build', '-name', '*.o', '-delete']],
+    ['rsync -a --delete src/ build/', 'rsync', ['-a', '--delete', 'src/', 'build/']],
+    ['bash /tmp/script.sh (no -c: there is nothing on the command line to read)', 'bash', ['/tmp/script.sh']],
+    ['sh -c "cd /tmp && rm -rf ."', 'sh', ['-c', 'cd /tmp && rm -rf .']],
+  ])('a seatbelt that cried wolf would be switched off: %s stays quiet', (_label, cmd, args) => {
+    expect(ask(cmd, args)).toBeNull();
+  });
+
+  it('and it does not pretend to see what is not there: `xargs rm -rf` names no target on the command line', () => {
+    expect(ask('xargs', ['rm', '-rf'])).toBeNull();
+  });
+});
+
 describe('the credential-folder seatbelt on file writes', () => {
   it.each(['.ssh/authorized_keys', '.ssh/id_ed25519', '.gnupg/secring.gpg', '.aws/credentials', '.kube/config', '.docker/config.json', '.netrc', '.pgpass'])(
     'a write into %s of the home folder asks',

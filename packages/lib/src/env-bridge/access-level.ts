@@ -62,7 +62,8 @@ export const ACCESS_LEVEL_LABELS: Readonly<Record<AccessLevel, string>> = {
 export const ACCESS_LEVEL_SUMMARIES: Readonly<Record<AccessLevel, string>> = {
   files_only: 'Read and write files in the folder. Commands and terminals are not allowed.',
   ask_me: 'Read and write files, and run commands or open terminals once you approve each new program.',
-  full_access: 'Read and write files, run commands and open terminals without asking, except for the short always-ask list.',
+  // Terminals are said apart: the always-ask list reads commands and file writes, never a terminal's input.
+  full_access: 'Read and write files, run commands and open terminals without asking. A command the always-ask list recognizes still asks; a terminal is not examined.',
 };
 
 const FILE_OPS: readonly GrantOp[] = ['fs_read', 'fs_write'];
@@ -131,4 +132,4 @@ export function terminalsStillAsk(level: AccessLevel, policy: MachinePolicy | nu
 
 /** The warning shown before a computer is put on, or left on, Full access — the same words on every surface. */
 export const FULL_ACCESS_WARNING =
-  'With Full access, an agent can run any command and open terminals on this computer without asking you. It still asks before deleting your home folder or the top of the disk, and before writing into credential folders such as ~/.ssh, but that is a seatbelt for common accidents and not a boundary.';
+  'With Full access, an agent can run any command and open terminals on this computer without asking you. A COMMAND the short always-ask list recognizes still asks, every time: one that looks like deleting your home folder or the top of the disk, or a write into a credential folder such as ~/.ssh. That list reads commands and file writes only. Nothing typed into a terminal is examined, so anything can be run from one without a question. It is a seatbelt for common accidents and not a boundary.';

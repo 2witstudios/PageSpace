@@ -58,6 +58,8 @@ const POSIX_DELETERS = new Set(['rm']);
 const WRAPPERS = new Set(['sudo', 'doas', 'env', 'nohup', 'time', 'nice', 'timeout', 'command', 'builtin', 'exec']);
 /** Control keywords that precede a command on the same line of a script. */
 const LEADING_KEYWORDS = new Set(['if', 'then', 'else', 'elif', 'while', 'until', 'do', '!', '{', '(', 'fi', 'done', ';']);
+/** The shells whose `-c` script the seatbelt reads: the ones a program subject is derived from, and `fish`. */
+const SEATBELT_SHELLS = new Set([...SCRIPT_SHELLS, 'fish']);
 const ENV_ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
 const POWERSHELL = new Set(['powershell', 'powershell.exe', 'pwsh', 'pwsh.exe']);
 const POWERSHELL_DELETERS = new Set(['remove-item', 'rm', 'ri', 'rmdir', 'del', 'erase']);
@@ -78,10 +80,6 @@ function unquote(word: string): string {
   return word;
 }
 
-function isDotFolder(target: string): boolean {
-  return target === '.' || /^\.\/+$/.test(target);
-}
-
 /** Strip the grouping closers a subshell or brace group leaves on its last word — `(rm -rf ~)` — but never a balanced `${…}`. */
 function ungroup(word: string): string {
   let out = word;
@@ -96,17 +94,46 @@ function ungroup(word: string): string {
   return out;
 }
 
-/** Whether a target is the top of the disk or the home folder. Unknown home ⇒ only the disk is decided. */
+/**
+ * A target as the path it actually names: `~` expanded, `.` and `..` resolved against the folder
+ * the command runs in, repeated slashes collapsed. `//`, `~/.`, `~/./` and `..` from a folder
+ * inside home are then what they delete.
+ */
+function resolveTarget(target: string, cwd: string, home: string): string {
+  let path = target;
+  if (path === '~') path = home;
+  else if (path.startsWith('~/')) path = `${home}/${path.slice(2)}`;
+  if (!path.startsWith('/')) path = `${cwd === '/' ? '' : cwd}/${path}`;
+  const kept: string[] = [];
+  for (const part of path.split('/')) {
+    if (part === '' || part === '.') continue;
+    if (part === '..') {
+      kept.pop();
+      continue;
+    }
+    kept.push(part);
+  }
+  return `/${kept.join('/')}`;
+}
+
+/**
+ * Whether a target is the top of the disk or the home folder. Unknown home ⇒ only the disk is decided.
+ */
 function targetReason(target: string, cwd: string, deps: AlwaysAskDeps): AlwaysAskCommandReason | null {
   if (target === '/' || target === '/*') return 'delete_root';
-  if (isDotFolder(target) && cwd === '/') return 'delete_root';
-  if (deps.homedir === null || deps.homedir.length === 0) return null;
-  const home = trimTrailing(deps.homedir, '/').toLowerCase();
-  // A trailing slash is not part of a directory's identity: `/Users/me/` deletes the same folder as `/Users/me`.
-  const lower = trimTrailing(target, '/').toLowerCase();
-  if (lower === '~' || lower === '~/*' || lower === '$home' || lower === '${home}' || lower === home || lower === `${home}/*`) return 'delete_home';
-  if (isDotFolder(target) && cwd.toLowerCase() === home) return 'delete_home';
+  const home = deps.homedir === null || deps.homedir.length === 0 ? null : trimTrailing(deps.homedir, '/').toLowerCase();
+  if (home === null) return null;
+  const spelled = trimTrailing(target, '/').toLowerCase();
+  if (spelled === '~' || spelled === '~/*' || spelled === '$home' || spelled === '${home}') return 'delete_home';
+  const resolved = resolveTarget(target, cwd, home).toLowerCase();
+  if (resolved === '/' || resolved === '/*') return 'delete_root';
+  if (resolved === home || resolved === `${home}/*`) return 'delete_home';
   return null;
+}
+
+/** The command word with any leading `(`, `{` or `!` taken off (`( rm …`, `! rm …`). */
+function commandWord(word: string): string {
+  return basename(word.replace(/^[({!]+/, '')).toLowerCase();
 }
 
 /**
@@ -116,32 +143,46 @@ function targetReason(target: string, cwd: string, deps: AlwaysAskDeps): AlwaysA
  * ordinary work.
  */
 function posixArgvReason(argv: readonly string[], cwd: string, deps: AlwaysAskDeps): AlwaysAskCommandReason | null {
+  const words = argv.map((raw) => unquote(raw));
+  // Env assignments in front (`X=1 rm …`, `sudo env X=1 rm …`).
   let index = 0;
-  // Env assignments and wrappers, repeatedly (`sudo env X=1 timeout 5 rm …`).
-  for (;;) {
-    const word = argv[index];
-    if (word === undefined) return null;
-    const unwrapped = unquote(word);
-    if (ENV_ASSIGNMENT.test(unwrapped)) {
-      index += 1;
-      continue;
+  while (words[index] !== undefined && ENV_ASSIGNMENT.test(words[index] as string)) index += 1;
+  const first = words[index];
+  // WHERE THE DELETER IS. Behind a wrapper (`sudo`, `env`, `timeout`, …) it is the first deleter
+  // word after it, wherever the wrapper's own options put it: `sudo -u root rm`, `env -u X rm`,
+  // `timeout --signal=KILL 5s rm`. Reading each wrapper's grammar instead missed every option
+  // that takes a value. Any other command must BE the deleter: `echo rm -rf ~` deletes nothing.
+  const wrapped = first !== undefined && WRAPPERS.has(commandWord(first));
+  const locate = (isOne: (word: string) => boolean): number => {
+    if (!wrapped) return first !== undefined && isOne(first) ? index : -1;
+    return words.findIndex((word, at) => at > index && !ENV_ASSIGNMENT.test(word) && isOne(word));
+  };
+  const deleterAt = locate((word) => POSIX_DELETERS.has(commandWord(word)));
+  if (deleterAt === -1) {
+    // Two other ways a sentence empties a folder. `find <folder> -delete` deletes the folder's
+    // whole tree, and `rsync --delete <empty folder> <folder>` empties the destination.
+    const findAt = locate((word) => commandWord(word) === 'find');
+    if (findAt !== -1 && words.slice(findAt + 1).includes('-delete')) {
+      for (const word of words.slice(findAt + 1)) {
+        if (word !== '-delete' && !word.startsWith('-')) {
+          const reason = targetReason(ungroup(word), cwd, deps);
+          if (reason !== null) return reason;
+        }
+      }
+      return null;
     }
-    if (WRAPPERS.has(unwrapped)) {
-      index += 1;
-      // A wrapper's own option and duration words (`timeout 5`, `nice -n 5`).
-      while (argv[index] !== undefined && (argv[index] as string).startsWith('-')) index += 1;
-      if (/^\d/.test(argv[index] ?? '')) index += 1;
-      continue;
+    const rsyncAt = locate((word) => commandWord(word) === 'rsync');
+    if (rsyncAt !== -1 && words.slice(rsyncAt + 1).some((word) => /^--delete(-all|-before|-during|-delay|-excluded)?$/.test(word))) {
+      const paths = words.slice(rsyncAt + 1).filter((word) => !word.startsWith('-'));
+      const destination = paths[paths.length - 1];
+      return destination === undefined ? null : targetReason(ungroup(destination), cwd, deps);
     }
-    break;
+    return null;
   }
-  const command = unquote(argv[index] ?? '');
-  if (!POSIX_DELETERS.has(basename(command.replace(/^[({!]+/, '')))) return null;
   let recursive = false;
   let dangerous: AlwaysAskCommandReason | null = null;
   let optionsEnded = false;
-  for (const raw of argv.slice(index + 1)) {
-    const word = unquote(raw);
+  for (const word of words.slice(deleterAt + 1)) {
     if (!optionsEnded && word === '--') {
       optionsEnded = true;
       continue;
@@ -155,12 +196,44 @@ function posixArgvReason(argv: readonly string[], cwd: string, deps: AlwaysAskDe
   return recursive ? dangerous : null;
 }
 
-/** The same recognizer over every simple command of a shell script — the form agents actually send (`sh -c "…"`). */
+/** The simple commands of a shell script, each with the folder it runs in. */
 function scriptReason(script: string, cwd: string, deps: AlwaysAskDeps): AlwaysAskCommandReason | null {
+  // `cd ~ && rm -rf .` deletes home: a later command acts in whatever folder an earlier `cd` left.
+  const home = deps.homedir === null || deps.homedir.length === 0 ? null : trimTrailing(deps.homedir, '/');
+  let dir = cwd;
   for (let tokens of shellScriptCommands(script)) {
     while (tokens.length > 0 && LEADING_KEYWORDS.has(tokens[0] as string)) tokens = tokens.slice(1);
-    const reason = posixArgvReason(tokens, cwd, deps);
+    const words = tokens.map((raw) => unquote(raw));
+    if (words[0] === 'cd' && home !== null) {
+      // `cd` alone goes home; an option word (`-L`, `-P`) is stepped over; `cd -` goes back to a folder this cannot know, so the folder is left as it is.
+      const destination = words.slice(1).find((word) => !word.startsWith('-'));
+      if (destination !== undefined) dir = resolveTarget(ungroup(destination), dir, home);
+      else if (words[1] === undefined) dir = home;
+      continue;
+    }
+    const reason = posixArgvReason(words, dir, deps);
     if (reason !== null) return reason;
+  }
+  return null;
+}
+
+/**
+ * The script a shell is asked to run, wherever its options put it: after the first short option
+ * that contains `c` (`-c`, `-lc`, `-xc`, `-o pipefail -c`), and only when one does. A shell run
+ * without `-c` reads a file or its terminal, not a script on the command line.
+ */
+function scriptArgument(args: readonly string[]): string | null {
+  for (let index = 0; index < args.length; index += 1) {
+    const word = unquote(args[index] as string);
+    if (word === '--') return null;
+    if (word.startsWith('--')) continue;
+    if (!word.startsWith('-')) return null;
+    // `-o` takes the next word (`-o pipefail`).
+    if (word === '-o' || word === '-O') {
+      index += 1;
+      continue;
+    }
+    if (word.slice(1).includes('c')) return args[index + 1] === undefined ? null : unquote(args[index + 1] as string);
   }
   return null;
 }
@@ -226,8 +299,9 @@ function cmdReason(script: string): AlwaysAskCommandReason | null {
 export function alwaysAskCommand(input: AlwaysAskCommandInput, deps: AlwaysAskDeps): AlwaysAskCommandReason | null {
   const args = input.args ?? [];
   const program = basename(input.cmd).toLowerCase();
-  if (SCRIPT_SHELLS.has(program) && args.length === 2 && (args[0] === '-c' || args[0] === '-lc' || args[0] === '-ec')) {
-    return scriptReason(args[1] ?? '', input.cwd, deps);
+  if (SEATBELT_SHELLS.has(program)) {
+    const script = scriptArgument(args);
+    if (script !== null) return scriptReason(script, input.cwd, deps);
   }
   if (POWERSHELL.has(program)) {
     const at = args.findIndex((arg) => ['-c', '-command', '-commandwithargs'].includes(arg.toLowerCase()));

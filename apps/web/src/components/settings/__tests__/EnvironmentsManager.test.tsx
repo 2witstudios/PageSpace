@@ -203,6 +203,8 @@ describe('the editor — owner', () => {
     render(<EnvironmentsManager driveId="drive-1" canAdminister={false} initialEnvId="env-mac" />);
     const editor = await screen.findByTestId('env-editor-env-mac');
     expect(within(editor).getByTestId('env-editor-env-mac-access-level-warning')).toHaveTextContent('a seatbelt for common accidents and not a boundary');
+    // LEN-9: the warning does not claim the always-ask list covers a terminal. It reads commands and file writes only.
+    expect(within(editor).getByTestId('env-editor-env-mac-access-level-warning')).toHaveTextContent('Nothing typed into a terminal is examined');
     // The machine's own policy file lowered the level: said, never hidden.
     const lowered = within(editor).getByTestId('env-editor-env-mac-access-level-lowered');
     expect(lowered).toHaveTextContent('This computer reports that it applies Ask me');
