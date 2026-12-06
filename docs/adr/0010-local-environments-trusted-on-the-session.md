@@ -59,17 +59,31 @@ request on the card.
 
 ## Accepted consequence
 
-**A compromised PageSpace server can approve requests itself.** A server that holds
-the signing key and stands where the daemon dials can send a grant, read the
-challenge id and frozen request out of the daemon's own `ask_pending` reply, and
-answer the card. The machine's checks still bound what such a server can do: it can
-only ever obtain a request the machine itself framed — it cannot invent one, alter
-one, or extend a single click into a standing approval the owner did not choose —
-and nothing it does is invisible: every grant, refusal and result has an audit row
-on the server and a line in the machine's own audit log. That bound is accepted as
-the price of a flow that does not ask the owner to re-authenticate. Residual R-13
-is recorded as accepted; R-14 (an owner without a passkey could not approve in the
-chat) is closed.
+**A compromised PageSpace server can approve requests itself — and can make an
+approval standing.** A server that holds the signing key and stands where the
+daemon dials can send a grant, read the challenge id and frozen request out of
+the daemon's own `ask_pending` reply, and answer the card. The scope is its
+word too, signed with the same key: nothing on the machine binds it to a
+choice the owner made (until this decision, the passkey proof did). So such a
+server can also sign `until_revoked` for a request the owner never answered
+and obtain a standing approval of that request's programs. The machine's
+checks still bound what such a server can do: it can only ever obtain a
+request the machine itself framed — it cannot invent one or alter one — and a
+remembered approval covers exactly the programs or the command line of that
+request. While the server is compromised, a standing approval adds nothing to
+what it can already do, which is to approve each request as it comes. What it
+adds is persistence: the approval stays on the machine after the server is
+recovered, until the owner revokes it, and the owner can see it in the
+approvals list only once the server is honest again. Nothing it does is
+without a trace: every grant, refusal and result has an audit row on the
+server and a line in the machine's own audit log, which records the scope that
+was signed. That bound is accepted as the price of a flow that does not ask
+the owner to re-authenticate. **The founder accepted it on this wording on
+2026-12-06.** The first wording of this decision, on 2026-12-05, said such a
+server could not extend a single click into a standing approval the owner did
+not choose. That was false — an independent review found it — and is
+withdrawn. Residual R-13 is recorded as accepted on this bound; R-14 (an owner
+without a passkey could not approve in the chat) is closed.
 
 ## Software already installed
 
@@ -92,6 +106,17 @@ this decision:
 
 The rows, with the file that makes each true, are in the posture document under
 "Software already installed, against this server".
+
+## Considered and not adopted
+
+- **A sandbox around the level that does not prompt**, which is how other coding agents
+  bound it. Not adopted: the founder's purpose for a local environment is control of the
+  whole computer, not of one folder. The always-ask list is a seatbelt and is not presented
+  as a boundary.
+- **Keeping remembered approvals on the server instead of on the machine.** Not adopted: the
+  machine decides what runs, from what it remembers and its own policy. The server mirrors
+  that list for display and revokes from it; the one way it can add to it is the accepted
+  consequence above.
 
 ## What this does not change
 

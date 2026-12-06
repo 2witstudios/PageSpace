@@ -56,7 +56,8 @@
  * THE OWNER'S CLICK (LEN-1). A chat approval is the server-signed
  * `approvalIntent` on a re-issued grant. The daemon honours it ONLY against a
  * request it froze itself: the challenge lookup, the byte-compare against the
- * frozen request, the expiry check and the binding of the scope. Until
+ * frozen request and the expiry check. The scope it carries is the server's
+ * word, stored as signed (ADR 0010, accepted consequence). Until
  * 2026-12 it also demanded a WebAuthn assertion the machine verified itself
  * ("hardening B"); the founder ruled re-authentication out of the flow of
  * work, so the click is trusted on the signed-in owner's session (ADR 0010).

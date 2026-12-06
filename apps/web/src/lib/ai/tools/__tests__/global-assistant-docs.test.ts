@@ -104,7 +104,12 @@ describe('the posture document', () => {
     expect(posture).toMatch(/12\. Omitted ids use the current machine and explicit ids fail closed/);
     expect(posture).toMatch(/turning off machine visibility refuses the next assistant operation and any pending Allow/);
     // ADR 0010 / ADR 0011: the accepted consequence and the closed limitation are both on record, and so is the level.
-    expect(posture).toMatch(/\| R-13 \| \*\*ACCEPTED \(ADR 0010, 2026-12-05\)\.\*\* \*\*A compromised PageSpace server can approve requests itself\.\*\*/);
+    // R-13 was first accepted on a bound that was false (that a click could not be widened in
+    // scope). The row must carry the correction and must no longer claim it.
+    expect(posture).toMatch(/\| R-13 \| \*\*ACCEPTED \(ADR 0010 \u2014 2026-12-05 on a narrower, mistaken bound; re-accepted by the founder on 2026-12-06 on this one\)\.\*\*/);
+    expect(posture).toMatch(/\*\*It is not bounded in scope\.\*\*/);
+    expect(posture).not.toMatch(/widen a click beyond the scope the owner chose/);
+    expect(posture).not.toMatch(/turn a single click into a standing approval the owner did/);
     expect(posture).toMatch(/\| R-14 \| \*\*CLOSED \(ADR 0010\)\.\*\*/);
     expect(posture).toMatch(/### One access level, per-agent exceptions and the always-ask list/);
     expect(posture).not.toMatch(/passkey-verified click/);

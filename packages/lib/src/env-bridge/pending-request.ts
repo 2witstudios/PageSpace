@@ -17,8 +17,9 @@
  * founder ruled that no request asks for re-authentication, so the click is
  * trusted on the signed-in owner's session (ADR 0010). What did NOT change is
  * the property this projection exists for: the machine runs only the exact
- * request it froze — the challenge lookup, the byte-compare, the expiry check
- * and the binding of the scope all stand.
+ * request it froze — the challenge lookup, the byte-compare and the expiry check
+ * all stand. The scope of an approval is not bound here: it is the server's
+ * word, stored as signed (ADR 0010, accepted consequence).
  *
  * Pure by construction: no clock, no I/O.
  */

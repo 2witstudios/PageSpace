@@ -68,7 +68,9 @@ export interface GrantPrincipal {
  * places in it — and the assertion is gone from the wire (ADR 0010). What
  * still stops the server's word from being the WHOLE story is unchanged:
  * the challenge lookup, the byte-compare against the frozen request, the
- * expiry check and the binding of the scope.
+ * expiry check. The SCOPE is not among them: it is the server's word, signed
+ * with the grant's key, and the machine stores it as signed (ADR 0010,
+ * accepted consequence).
  */
 export interface ApprovalIntent {
   readonly challengeId: string;
