@@ -324,8 +324,10 @@ export function makeDriveEnvStore(seed: DriveEnvRecord[] = [], now: () => Date =
       const sibling = local.get(envId);
       // The real store's CAS predicate, verbatim: owner AND not revoked. Level and allow-set in one write.
       if (!sibling || sibling.ownerId !== ownerId || sibling.revokedAt !== null) return false;
-      // …and the level the machine reported is cleared with it, until the machine acknowledges this one.
-      local.set(envId, { ...sibling, accessLevel, serverPolicy: { ops: [...serverPolicy.ops], checkpoint: serverPolicy.checkpoint }, effectiveAccessLevel: null, updatedAt: at });
+      // …and the level the machine reported is cleared with it when the level CHANGES, until the machine
+      // acknowledges the new one — and kept when the same level is written again, as the real store keeps it.
+      const sameLevel = sibling.accessLevel === accessLevel;
+      local.set(envId, { ...sibling, accessLevel, serverPolicy: { ops: [...serverPolicy.ops], checkpoint: serverPolicy.checkpoint }, effectiveAccessLevel: sameLevel ? sibling.effectiveAccessLevel : null, updatedAt: at });
       return true;
     },
 

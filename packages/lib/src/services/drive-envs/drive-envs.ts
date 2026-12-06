@@ -36,7 +36,7 @@ import {
 import { planEnvDelete } from '../../drive-envs/plan-env-delete';
 import type { DriveEnvDTO, DriveEnvSpriteStatus, DriveEnvLocalStatus, DriveEnvServerPolicy, DriveEnvServerPolicyDTO } from '../../drive-envs/env-contract';
 import { parseServerPolicy } from '../../env-bridge/policy-types';
-import { accessLevelOps, type AccessLevel } from '../../env-bridge/access-level';
+import { accessLevelOps, lowerAccessLevel, type AccessLevel } from '../../env-bridge/access-level';
 import type { DriveEnvAgentException } from '@pagespace/db/schema/drive-env-local';
 import {
   checkDriveEnvAllowance,
@@ -910,14 +910,6 @@ export async function setGlobalAssistantVisibility({
 // ---------------------------------------------------------------------------
 // Access level and per-agent exceptions (LEN-7, LEN-8, LEN-11, LEN-13) — owner-only, D-6
 // ---------------------------------------------------------------------------
-
-/** The levels in rising order, for "the lower of two levels". */
-const LEVEL_ORDER: Readonly<Record<AccessLevel, number>> = { files_only: 0, ask_me: 1, full_access: 2 };
-
-/** The lower of two levels: an exception, a policy file or a machine's report can only lower what the computer allows. */
-export function lowerAccessLevel(a: AccessLevel, b: AccessLevel): AccessLevel {
-  return (LEVEL_ORDER[a] ?? 0) <= (LEVEL_ORDER[b] ?? 0) ? a : b;
-}
 
 export interface SetLocalEnvAccessLevelDeps {
   store: Pick<DriveEnvStore, 'setAccessLevel' | 'findLocalByEnvId'>;

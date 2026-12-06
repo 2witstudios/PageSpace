@@ -5,8 +5,8 @@
  * from the machine can only lower what the owner sees.
  */
 import { describe, it, expect } from 'vitest';
-import { createDriveEnv, setLocalEnvAccessLevel, setLocalEnvAgentExceptions, recordLocalEnvEffectiveAccessLevel, lowerAccessLevel, type LocalEnvIdentityDeps } from '../drive-envs';
-import { accessLevelOps } from '../../../env-bridge/access-level';
+import { createDriveEnv, setLocalEnvAccessLevel, setLocalEnvAgentExceptions, recordLocalEnvEffectiveAccessLevel, type LocalEnvIdentityDeps } from '../drive-envs';
+import { accessLevelOps, lowerAccessLevel } from '../../../env-bridge/access-level';
 import { makeDriveEnvStore, DRIVE_ID, PAYER_ID, NOW } from './fakes';
 
 const identity: LocalEnvIdentityDeps = {
@@ -56,6 +56,14 @@ describe('setLocalEnvAccessLevel (LEN-7, LEN-11) — the owner alone sets the le
   it('a computer created now carries a level from the start — there is no window in which it has none', async () => {
     const h = await harness();
     expect(h.fake.local.get(h.envId)?.accessLevel).toBe('ask_me');
+  });
+
+  it('LEN-8: given the SAME level the row already carries, keeps what the machine reported — the machine already acknowledged that level, so no new acknowledgement will come to restore it', async () => {
+    const h = await harness('full_access');
+    // The policy file on this computer lowers the level; the machine said so.
+    await recordLocalEnvEffectiveAccessLevel({ envId: h.envId, reported: 'ask_me', deps: h.serviceDeps });
+    expect(await setLocalEnvAccessLevel({ envId: h.envId, requesterId: 'owner-1', accessLevel: 'full_access', deps: h.serviceDeps })).toMatchObject({ ok: true, accessLevel: 'full_access' });
+    expect(h.fake.local.get(h.envId)).toMatchObject({ accessLevel: 'full_access', effectiveAccessLevel: 'ask_me' });
   });
 });
 

@@ -339,6 +339,24 @@ describe('PATCH /envs/[envId] — the ACCESS LEVEL is OWNER-ONLY (D-6: the enrol
     expect(auditRequest).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ eventType: 'data.write', riskScore: 0.2 }));
   });
 
+  it('LEN-8: given the machine already acknowledged this very level on its socket, should answer 200 with the level the machine REPORTS it applies — the row is not sent back to "not confirmed"', async () => {
+    vi.mocked(resolveEnvInDrive).mockResolvedValue(localRow as never);
+    vi.mocked(setEnvAccessLevel).mockResolvedValue({ ok: true, accessLevel: 'full_access', serverPolicy: { ops: ['fs_read', 'fs_write', 'exec', 'pty_open'], checkpoint: false }, machine: { kind: 'already_acknowledged' } } as never);
+    // The policy file on this computer lowers the level the owner chose; the machine said so on an earlier update.
+    vi.mocked(readEnvDTO).mockResolvedValue({ id: ENV_ID, substrate: 'local', accessLevel: 'full_access', effectiveAccessLevel: 'ask_me' } as never);
+    const response = await patchEnv(jsonReq({ accessLevel: 'full_access' }), envParams);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ accessLevel: 'full_access', machine: 'already_acknowledged', effectiveLevel: 'ask_me' });
+  });
+
+  it('LEN-8: given the machine answered that it runs NOTHING, should say so in the answer — effectiveLevel null, which is not the chosen level', async () => {
+    vi.mocked(resolveEnvInDrive).mockResolvedValue(localRow as never);
+    vi.mocked(setEnvAccessLevel).mockResolvedValue({ ok: true, accessLevel: 'full_access', serverPolicy: { ops: ['fs_read', 'fs_write', 'exec', 'pty_open'], checkpoint: false }, machine: { kind: 'acknowledged', level: 'full_access', effectiveLevel: null } } as never);
+    const response = await patchEnv(jsonReq({ accessLevel: 'full_access' }), envParams);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ accessLevel: 'full_access', machine: 'acknowledged', effectiveLevel: null });
+  });
+
   it('given a drive ADMIN who did not enrol the machine, should refuse 403 naming the owner, audit it, and write nothing', async () => {
     vi.mocked(isPrincipalDriveOwnerOrAdmin).mockResolvedValue(true);
     vi.mocked(resolveEnvInDrive).mockResolvedValue(localRow as never);

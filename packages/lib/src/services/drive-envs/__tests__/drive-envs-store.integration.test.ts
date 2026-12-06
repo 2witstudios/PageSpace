@@ -1032,6 +1032,15 @@ describe('the local-env connection slice (t07) — recordHello / recordHeartbeat
       expect(await rowOf(envId)).toMatchObject({ accessLevel: 'ask_me', serverPolicy: FULL, effectiveAccessLevel: null });
     });
 
+    it('LEN-8: setting the SAME level again keeps what the machine reported — that level was already acknowledged on the socket, so no new acknowledgement will come to restore it', async () => {
+      const envId = await createLocal(false);
+      expect(await store.setAccessLevel({ envId, ownerId: payerId, accessLevel: 'full_access', serverPolicy: FULL, now: NOW })).toBe(true);
+      // The policy file on this computer lowers the level; the machine said so in its signed acknowledgement.
+      expect(await store.recordEffectiveAccessLevel({ envId, effectiveAccessLevel: 'ask_me', now: NOW })).toBe(true);
+      expect(await store.setAccessLevel({ envId, ownerId: payerId, accessLevel: 'full_access', serverPolicy: FULL, now: new Date(NOW.getTime() + 1_000) })).toBe(true);
+      expect(await rowOf(envId)).toMatchObject({ accessLevel: 'full_access', serverPolicy: FULL, effectiveAccessLevel: 'ask_me' });
+    });
+
     it('LEN-7: a NULL level is legal (a computer paired before levels existed) and a level outside the closed set is refused by the CHECK', async () => {
       const envId = await createLocal(true);
       expect((await db.update(driveEnvLocal).set({ accessLevel: null }).where(eq(driveEnvLocal.envId, envId))).rowCount).toBe(1);

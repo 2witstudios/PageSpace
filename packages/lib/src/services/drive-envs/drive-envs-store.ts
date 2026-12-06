@@ -1077,10 +1077,18 @@ export async function createDbDriveEnvStore(now: () => Date = () => new Date()):
     async setAccessLevel({ envId, ownerId, accessLevel, serverPolicy, now: at }) {
       const updated = await db
         .update(driveEnvLocal)
-        // One write for the level, the allow-set derived from it, and the level the machine REPORTS,
-        // cleared: it has not been told yet. Until its signed acknowledgement arrives the row says so,
-        // instead of repeating the previous level beside a sentence that blames the policy file.
-        .set({ accessLevel, serverPolicy, effectiveAccessLevel: null, updatedAt: at })
+        // One write for the level, the allow-set derived from it, and the level the machine REPORTS:
+        // CLEARED when the level changes (the machine has not been told yet, and until its signed
+        // acknowledgement arrives the row says so instead of repeating the previous level beside a
+        // sentence that blames the policy file), and KEPT when the same level is written again — the
+        // machine already acknowledged that one on its socket, so no new acknowledgement will come
+        // to restore what a blanket clear would erase.
+        .set({
+          accessLevel,
+          serverPolicy,
+          effectiveAccessLevel: sql<string | null>`CASE WHEN ${driveEnvLocal.accessLevel} = ${accessLevel} THEN ${driveEnvLocal.effectiveAccessLevel} ELSE NULL END`,
+          updatedAt: at,
+        })
         .where(and(eq(driveEnvLocal.envId, envId), eq(driveEnvLocal.ownerId, ownerId), isNull(driveEnvLocal.revokedAt)))
         .returning({ envId: driveEnvLocal.envId });
       return updated.length === 1;

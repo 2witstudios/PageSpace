@@ -321,18 +321,28 @@ export async function PATCH(request: Request, context: { params: Promise<{ drive
       });
       // Re-read: the DTO reports the row as WRITTEN and, on an ack, the level the machine said it applies.
       const updated = await resolveEnvInDrive(envId, driveId);
+      const written = await readEnvDTO(updated ?? env);
       const body = {
-        env: await readEnvDTO(updated ?? env),
+        env: written,
         accessLevel: result.accessLevel,
         machine: machine.kind,
+        // What the MACHINE said it applies, whenever the row holds its answer: the level itself for a fresh ack,
+        // and for a level the machine already confirmed on this socket the one it reported then — so the settings
+        // row repeats that report instead of falling back to the chosen level.
         ...(machine.kind === 'acknowledged' && { effectiveLevel: machine.effectiveLevel }),
+        ...(machine.kind === 'already_acknowledged' && { effectiveLevel: written.substrate === 'local' ? written.effectiveAccessLevel : null }),
       };
       return NextResponse.json(body, { status: machine.kind === 'acknowledged' || machine.kind === 'already_acknowledged' ? 200 : 202 });
     }
 
     // ---- agentExceptions: the env OWNER only (D-6; LEN-13). The whole list
     // is replaced. Ask me is an option only on a Full access computer: at any
-    // other level the computer already asks, so the rule is refused, not stored as a no-op.
+    // other level the computer already asks, so a NEW Ask me is refused, not
+    // stored as a no-op. One already stored is another matter: the settings
+    // control saves the WHOLE list, and refusing it there made every later
+    // edit of another assistant's exception a 400 the owner could not read.
+    // A stored Ask me off Full access does nothing, and applies again when the
+    // computer returns to Full access — removing it is the owner's call.
     // The owner must be a signed-in session, never a token (`sessionOnlyRefusal`).
     if (parsed.data.agentExceptions !== undefined) {
       const notSession = sessionOnlyRefusal(request, auth, { driveId, envId, operation: 'set_agent_exceptions', setting: 'per-agent exceptions' });

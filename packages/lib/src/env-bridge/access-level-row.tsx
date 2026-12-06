@@ -56,21 +56,45 @@ export function askMeOffered(computerLevel: AccessLevel | null): boolean {
   return computerLevel === 'full_access';
 }
 
+/** What the machine said about a level that was saved (LEN-8): the outcome kinds of `AccessLevelNotifyOutcome`, as an older server may omit entirely. */
+export type AccessLevelSaveMachine =
+  | 'acknowledged'
+  | 'already_acknowledged'
+  | 'unacknowledged'
+  | 'no_live_socket'
+  | 'delivery_in_flight'
+  | 'unauthorized_socket'
+  | 'signing_key_unavailable';
+
 /** What saving a level comes back as — the row's honest report of whether the machine has it yet (LEN-8). */
 export interface AccessLevelSaveAnswer {
-  machine?: string;
+  machine?: AccessLevelSaveMachine;
+  /** The level the MACHINE said it applies; `null` when it signed that it runs nothing. Absent from an older server's answer. */
   effectiveLevel?: AccessLevel | null;
 }
 
-/** The one sentence to show after a level was saved: said differently when the machine has not confirmed it, or applies a lower one. */
+/**
+ * The one sentence to show after a level was saved: said differently when the
+ * machine has not confirmed it, applies a lower one, or runs nothing at all.
+ * Nothing here claims more than the machine signed.
+ */
 export function describeLevelSave(label: string, level: AccessLevel, answer: AccessLevelSaveAnswer | void): RowMessage {
   const applied = answer !== undefined && (answer.machine === 'acknowledged' || answer.machine === 'already_acknowledged');
-  const effective = answer !== undefined && answer.effectiveLevel != null ? answer.effectiveLevel : level;
   if (!applied) {
-    return { kind: 'ok', text: `${label} is set to ${ACCESS_LEVEL_LABELS[level]}. It picks up the change the next time it connects.` };
+    return { kind: 'ok', text: `${label} is set to ${ACCESS_LEVEL_LABELS[level]}. The computer has not confirmed it yet; PageSpace sends it again until it does.` };
+  }
+  // The machine signed that it applies NO level — it has no usable policy, so nothing runs on it. Said as it is:
+  // until this was read as "not reported", and the sentence claimed the chosen level.
+  if (answer.effectiveLevel === null) {
+    return {
+      kind: 'warn',
+      text: `${label} is set to ${ACCESS_LEVEL_LABELS[level]}, but this computer reports that it runs nothing.`,
+      detail: 'It has no usable policy, so no request will run on it until that is fixed on the computer itself.',
+    };
   }
   // The machine's own policy file can lower the level: said beside the success, so the owner is not surprised by a question.
-  if (answer !== undefined && answer.effectiveLevel != null && answer.effectiveLevel !== level) {
+  const effective = answer.effectiveLevel ?? level;
+  if (effective !== level) {
     return { kind: 'warn', text: `${label} now applies ${ACCESS_LEVEL_LABELS[effective]}.`, detail: `Its own policy file lowers the level you chose. A policy file can lower the level and never raise it.` };
   }
   return { kind: 'ok', text: `${label} now applies ${ACCESS_LEVEL_LABELS[effective]}.` };
