@@ -2815,7 +2815,7 @@ describe('AgentsSidebar', () => {
       expect(screen.queryByText(/enrol/i)).toBeNull();
     });
 
-    test('choosing "This computer" asks for ONE name and posts substrate local with that name as the machine label too', async () => {
+    test('choosing "This computer" asks for ONE name and posts substrate local with that name as the machine label too, at Ask me', async () => {
       const user = userEvent.setup();
       enableLocalEnvs();
       respondWithSessions([], []);
@@ -2831,35 +2831,39 @@ describe('AgentsSidebar', () => {
           name: 'mac',
           substrate: 'local',
           label: 'mac',
-          // The dialog's default: files in, commands OUT. The server writes exactly this.
-          serverPolicy: { ops: ['fs_read', 'fs_write'], checkpoint: false },
+          // ONE access level, Ask me by default (LEN-7). The per-operation policy this form used to
+          // send is refused by the server now, so this is also "the code step is reachable at all".
+          accessLevel: 'ask_me',
         }),
       );
     });
 
-    test('"This computer" preselects reading and writing files, keeps "Run commands" OFF behind its own toggle with the boundary copy, and never offers a terminal or a checkpoint', async () => {
+    test('"This computer" offers ONE choice, the access level, with Ask me selected — no per-operation checkboxes — and keeps the boundary copy', async () => {
       const user = userEvent.setup();
       enableLocalEnvs();
       respondWithSessions([], []);
       renderSidebar();
       await openCreateStep(user);
-      // Nothing policy-shaped is on screen for a cloud sandbox.
-      expect(screen.queryByLabelText('Run commands')).toBeNull();
+      // Nothing level-shaped is on screen for a cloud sandbox.
+      expect(screen.queryByLabelText('Access level')).toBeNull();
       await user.click(screen.getByText('Advanced setup'));
       await user.click(screen.getByLabelText('This computer'));
-      expect((await screen.findByLabelText('Read files')) as HTMLInputElement).toBeChecked();
-      expect(screen.getByLabelText('Write files') as HTMLInputElement).toBeChecked();
-      const exec = screen.getByLabelText('Run commands') as HTMLInputElement;
-      expect(exec).not.toBeChecked();
-      // The README's words for what exec means, beside the toggle that turns it on.
-      expect(screen.getByText(/runs as you/i)).toBeDefined();
+      const level = (await screen.findByLabelText('Access level')) as HTMLSelectElement;
+      expect(level.value).toBe('ask_me');
+      expect(within(level).getAllByRole('option').map((option) => option.textContent)).toEqual(['Files only', 'Ask me', 'Full access']);
+      // The same words the Desktop dialog and the settings row show for the chosen level.
+      expect(screen.getByText(/once you approve each new program/i)).toBeDefined();
+      // The operation checkboxes this form used to turn into a server policy are gone.
+      expect(screen.queryByLabelText('Run commands')).toBeNull();
+      expect(screen.queryByLabelText('Read files')).toBeNull();
+      expect(screen.queryByLabelText('Write files')).toBeNull();
+      // Nothing is widened before it is confirmed: no Full access warning at Ask me.
+      expect(screen.queryByTestId('new-env-access-level-warning')).toBeNull();
+      // What runs does so as the person, with no sandbox around it.
       expect(screen.getByText(/no sandbox/i)).toBeDefined();
-      // Not offered at all: a terminal, a checkpoint.
-      expect(screen.queryByLabelText(/terminal/i)).toBeNull();
-      expect(screen.queryByLabelText(/checkpoint/i)).toBeNull();
     });
 
-    test('every policy toggle resets to the safe default when a create step OPENS: enable Run commands, cancel, reopen ⇒ off (Codex P1)', async () => {
+    test('choosing Full access asks ONCE, with the warning every surface shows; Cancel leaves the computer at Ask me', async () => {
       const user = userEvent.setup();
       enableLocalEnvs();
       respondWithSessions([], []);
@@ -2867,19 +2871,54 @@ describe('AgentsSidebar', () => {
       await openCreateStep(user);
       await user.click(screen.getByText('Advanced setup'));
       await user.click(screen.getByLabelText('This computer'));
-      await user.click(await screen.findByLabelText('Run commands'));
-      await user.click(screen.getByLabelText('Write files'));
-      expect(screen.getByLabelText('Run commands') as HTMLInputElement).toBeChecked();
+      await user.selectOptions(screen.getByLabelText('Access level'), 'full_access');
+      const confirm = await screen.findByRole('alertdialog');
+      expect(confirm.textContent).toContain('Give this computer Full access?');
+      expect(confirm.textContent).toContain('seatbelt for common accidents and not a boundary');
+      await user.click(within(confirm).getByRole('button', { name: 'Cancel' }));
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+      expect((screen.getByLabelText('Access level') as HTMLSelectElement).value).toBe('ask_me');
+      expect(screen.queryByTestId('new-env-access-level-warning')).toBeNull();
+    });
+
+    test('confirming Full access posts the computer at Full access', async () => {
+      const user = userEvent.setup();
+      enableLocalEnvs();
+      respondWithSessions([], []);
+      mockPost.mockResolvedValue({ env: localEnv, enrollment: { enrollmentId: 'enr_1', code: CODE, expiresAt: expiresAt() } });
+      renderSidebar();
+      await openCreateStep(user);
+      await user.click(screen.getByText('Advanced setup'));
+      await user.click(screen.getByLabelText('This computer'));
+      await user.type(screen.getByLabelText('Environment name'), 'mac');
+      await user.selectOptions(screen.getByLabelText('Access level'), 'full_access');
+      await user.click(await screen.findByTestId('new-env-access-level-confirm-button'));
+      // Chosen and confirmed: the warning stays beside the choice.
+      expect(screen.getByTestId('new-env-access-level-warning')).toBeDefined();
+      await user.click(screen.getByRole('button', { name: 'Create environment' }));
+      await waitFor(() =>
+        expect(mockPost).toHaveBeenCalledWith('/api/drives/drive-1/envs', { name: 'mac', substrate: 'local', label: 'mac', accessLevel: 'full_access' }),
+      );
+    });
+
+    test('the level resets to Ask me when a create step OPENS: choose Files only, cancel, reopen ⇒ Ask me (Codex P1)', async () => {
+      const user = userEvent.setup();
+      enableLocalEnvs();
+      respondWithSessions([], []);
+      renderSidebar();
+      await openCreateStep(user);
+      await user.click(screen.getByText('Advanced setup'));
+      await user.click(screen.getByLabelText('This computer'));
+      await user.selectOptions(await screen.findByLabelText('Access level'), 'files_only');
+      expect((screen.getByLabelText('Access level') as HTMLSelectElement).value).toBe('files_only');
       await user.click(screen.getByRole('button', { name: 'Cancel' }));
       await user.click(await screen.findByText('New environment'));
       await user.click(screen.getByText('Advanced setup'));
       await user.click(await screen.findByLabelText('This computer'));
-      expect((await screen.findByLabelText('Run commands')) as HTMLInputElement).not.toBeChecked();
-      expect(screen.getByLabelText('Write files') as HTMLInputElement).toBeChecked();
-      expect(screen.getByLabelText('Read files') as HTMLInputElement).toBeChecked();
+      expect((await screen.findByLabelText('Access level') as HTMLSelectElement).value).toBe('ask_me');
     });
 
-    test('enable Run commands, create, then open another create step ⇒ commands are off again', async () => {
+    test('create at Files only, then open another create step ⇒ Ask me again', async () => {
       const user = userEvent.setup();
       enableLocalEnvs();
       respondWithSessions([], []);
@@ -2889,37 +2928,14 @@ describe('AgentsSidebar', () => {
       await user.click(screen.getByText('Advanced setup'));
       await user.click(screen.getByLabelText('This computer'));
       await user.type(screen.getByLabelText('Environment name'), 'mac');
-      await user.click(screen.getByLabelText('Run commands'));
+      await user.selectOptions(screen.getByLabelText('Access level'), 'files_only');
       await user.click(screen.getByRole('button', { name: 'Create environment' }));
-      await waitFor(() => expect(mockPost).toHaveBeenCalledWith('/api/drives/drive-1/envs', expect.objectContaining({ serverPolicy: { ops: ['fs_read', 'fs_write', 'exec'], checkpoint: false } })));
+      await waitFor(() => expect(mockPost).toHaveBeenCalledWith('/api/drives/drive-1/envs', expect.objectContaining({ accessLevel: 'files_only' })));
       await user.click(await screen.findByRole('button', { name: 'Done' }));
       await user.click(await screen.findByText('New environment'));
       await user.click(screen.getByText('Advanced setup'));
       await user.click(await screen.findByLabelText('This computer'));
-      expect((await screen.findByLabelText('Run commands')) as HTMLInputElement).not.toBeChecked();
-    });
-
-    test('turning "Run commands" on posts exec in the serverPolicy; turning "Write files" off leaves it out', async () => {
-      const user = userEvent.setup();
-      enableLocalEnvs();
-      respondWithSessions([], []);
-      mockPost.mockResolvedValue({ env: localEnv, enrollment: { enrollmentId: 'enr_1', code: CODE, expiresAt: expiresAt() } });
-      renderSidebar();
-      await openCreateStep(user);
-      await user.click(screen.getByText('Advanced setup'));
-      await user.click(screen.getByLabelText('This computer'));
-      await user.type(screen.getByLabelText('Environment name'), 'mac');
-      await user.click(screen.getByLabelText('Run commands'));
-      await user.click(screen.getByLabelText('Write files'));
-      await user.click(screen.getByRole('button', { name: 'Create environment' }));
-      await waitFor(() =>
-        expect(mockPost).toHaveBeenCalledWith('/api/drives/drive-1/envs', {
-          name: 'mac',
-          substrate: 'local',
-          label: 'mac',
-          serverPolicy: { ops: ['fs_read', 'exec'], checkpoint: false },
-        }),
-      );
+      expect((await screen.findByLabelText('Access level') as HTMLSelectElement).value).toBe('ask_me');
     });
 
     test('a local create shows the code ONCE with the exact commands for this origin, its expiry, and the boundary statement; Done returns to the flow and the code is gone', async () => {
@@ -3048,7 +3064,7 @@ describe('AgentsSidebar', () => {
       await openCreateStep(user);
       await user.click(screen.getByText('Advanced setup'));
       await user.click(screen.getByLabelText('This computer'));
-      await user.click(screen.getByLabelText('Run commands'));
+      await user.selectOptions(screen.getByLabelText('Access level'), 'files_only');
       await user.type(screen.getByLabelText('Environment name'), 'studio');
       await user.click(screen.getByRole('button', { name: 'Create environment' }));
       expect(screen.getByRole('button', { name: 'Creating…' })).toBeDisabled();
@@ -3064,7 +3080,7 @@ describe('AgentsSidebar', () => {
       // request still in flight — not a blank form with Create re-enabled.
       expect((screen.getByLabelText('Environment name') as HTMLInputElement).value).toBe('studio');
       expect((screen.getByLabelText('This computer') as HTMLInputElement).checked).toBe(true);
-      expect((screen.getByLabelText('Run commands') as HTMLInputElement).checked).toBe(true);
+      expect((screen.getByLabelText('Access level') as HTMLSelectElement).value).toBe('files_only');
       expect(screen.getByRole('button', { name: 'Creating…' })).toBeDisabled();
       expect(mockPost).toHaveBeenCalledTimes(2);
     });

@@ -28,7 +28,9 @@ import { canManageDrive } from '@/retained/hooks/usePermissions';
 import { isHomeDrive } from '@pagespace/lib/services/drive-guards';
 import { useEditingSession } from '@/retained/stores/useEditingSession';
 import type { DriveWithAgents } from '@/retained/hooks/page-agents/usePageAgents';
-import { type DriveEnvServerPolicy, MAX_DRIVE_ENV_LABEL_LENGTH, MAX_DRIVE_ENV_NAME_LENGTH, type DriveEnvDTO } from '@pagespace/lib/drive-envs/env-contract';
+import { MAX_DRIVE_ENV_LABEL_LENGTH, MAX_DRIVE_ENV_NAME_LENGTH, type DriveEnvDTO } from '@pagespace/lib/drive-envs/env-contract';
+import { DEFAULT_ACCESS_LEVEL, type AccessLevel } from '@pagespace/lib/env-bridge/access-level';
+import { AccessLevelChoice } from '@pagespace/lib/env-bridge/access-level-row';
 import { canSelectAssistantEnvironment } from '@pagespace/lib/permissions/local-environment-access';
 import { openComputerSetup } from '@/retained/lib/open-computer-setup';
 import { LocalEnvEnrollmentPanel, type LocalEnvEnrollmentIssue } from './LocalEnvEnrollment';
@@ -39,9 +41,10 @@ export type SpawnKind = 'agent' | 'shell' | 'assistant';
  * What the create step asks for. A cloud sandbox is the default and the common
  * case, and its request body is `{ name }` — byte-identical to before a
  * substrate existed. A LOCAL environment ([D-3]: the user's own machine as a
- * substrate of an ordinary environment) also names the machine.
+ * substrate of an ordinary environment) also names the machine and carries its
+ * ACCESS LEVEL (LEN-7) — the one setting the per-operation policy used to be.
  */
-type NewEnvironmentInput = { name: string; substrate: 'sprite' } | { name: string; substrate: 'local'; label: string; serverPolicy: DriveEnvServerPolicy };
+type NewEnvironmentInput = { name: string; substrate: 'sprite' } | { name: string; substrate: 'local'; label: string; accessLevel: AccessLevel };
 
 /**
  * A local create's handoff, held until the person has read it: the env it
@@ -369,7 +372,7 @@ export function useSpawnSession(
       try {
         // The cloud body is `{ name }` and nothing else — a user who never
         // wants a local env must not be able to tell this shipped.
-        const body = input.substrate === 'local' ? { name: input.name, substrate: 'local', label: input.label, serverPolicy: input.serverPolicy } : { name: input.name };
+        const body = input.substrate === 'local' ? { name: input.name, substrate: 'local', label: input.label, accessLevel: input.accessLevel } : { name: input.name };
         created = await post<{ env: DriveEnvDTO; enrollment?: LocalEnvEnrollmentIssue }>(`/api/drives/${encodeURIComponent(driveId)}/envs`, body);
       } catch (error) {
         // `'retry'` is the one refusal retyping fixes; everything else has been
@@ -1018,9 +1021,9 @@ function SpawnSessionPalette({
  * Its own component so that EVERY OPENING STARTS FROM A FRESH MOUNT. Its state
  * used to live in the palette and was reset by an effect when the step opened;
  * an effect runs after paint, so each opening first showed whatever the last
- * one had left (a typed name, "This computer" still chosen with its policy
- * toggles) and then snapped to the defaults. Mounted fresh, the first frame is
- * already the right one: blank name, Cloud chosen, files on, commands off.
+ * one had left (a typed name, "This computer" still chosen at another access
+ * level) and then snapped to the defaults. Mounted fresh, the first frame is
+ * already the right one: blank name, Cloud chosen, Ask me.
  *
  * Mounting fresh also retires what that reset effect existed for: a create
  * still in flight when this step was abandoned settles against an instance
@@ -1047,13 +1050,11 @@ function NewEnvironmentForm({
   // has ONE name: it is sent as the machine's label too, because to the person
   // they are the same thing and asking twice read as two different questions.
   const [envSubstrate, setEnvSubstrate] = useState<'sprite' | 'local'>('sprite');
-  // The SERVER policy for a local env (PageSpace's say in what may run on the
-  // machine, written at mint). Files on by default; commands OFF behind their
-  // own toggle, because `exec` runs as the owner with no sandbox. No terminal
-  // and no checkpoint are offered at all.
-  const [allowFsRead, setAllowFsRead] = useState(true);
-  const [allowFsWrite, setAllowFsWrite] = useState(true);
-  const [allowExec, setAllowExec] = useState(false);
+  // The ACCESS LEVEL for a local env (LEN-7): ONE setting for what an agent
+  // may do on the machine without asking, written at create and changed later
+  // on the computer's row. Ask me is the default; Full access is confirmed
+  // once by the shared choice, with the warning every surface shows.
+  const [accessLevel, setAccessLevel] = useState<AccessLevel>(DEFAULT_ACCESS_LEVEL);
   const [creatingEnv, setCreatingEnv] = useState(false);
   const formId = useId();
 
@@ -1077,14 +1078,8 @@ function NewEnvironmentForm({
         const trimmed = envName.trim();
         if (!trimmed || creatingEnv) return;
         setCreatingEnv(true);
-        // Order is the op order the contract shows; only what is ticked is sent.
-        const ops: DriveEnvServerPolicy['ops'] = [
-          ...(allowFsRead ? (['fs_read'] as const) : []),
-          ...(allowFsWrite ? (['fs_write'] as const) : []),
-          ...(allowExec ? (['exec'] as const) : []),
-        ];
         void onCreate(
-          local ? { name: trimmed, substrate: 'local', label: trimmed, serverPolicy: { ops, checkpoint: false } } : { name: trimmed, substrate: 'sprite' },
+          local ? { name: trimmed, substrate: 'local', label: trimmed, accessLevel } : { name: trimmed, substrate: 'sprite' },
         ).finally(() => setCreatingEnv(false));
       }}
     >
@@ -1139,31 +1134,19 @@ function NewEnvironmentForm({
               </span>
             </label>
             {envSubstrate === 'local' && (
-              /* What PageSpace may ask this machine to do — the server policy,
-                 chosen here and enforced when a grant is signed. Files are the
-                 safe default (blast radius = the roots in the machine's own
-                 policy file); commands are a separate decision with the
-                 README's words beside it. */
+              /* The computer's ACCESS LEVEL (LEN-7) — the same choice the Desktop consent
+                 dialog and the settings row offer, written once in the shared library: three
+                 levels with Ask me selected, and Full access confirmed once with the warning
+                 every surface shows. The per-operation checkboxes that used to stand here
+                 became a server policy the server no longer accepts. */
               <div className="space-y-1.5 pt-1">
-                <div className="text-xs font-medium text-muted-foreground">PageSpace may ask this computer to</div>
-                <label className="flex items-start gap-2 text-sm">
-                  <input type="checkbox" aria-label="Read files" className="mt-1" checked={allowFsRead} onChange={(event) => setAllowFsRead(event.target.checked)} />
-                  <span>Read files <span className="block text-xs text-muted-foreground">Inside the folders your policy file allows.</span></span>
-                </label>
-                <label className="flex items-start gap-2 text-sm">
-                  <input type="checkbox" aria-label="Write files" className="mt-1" checked={allowFsWrite} onChange={(event) => setAllowFsWrite(event.target.checked)} />
-                  <span>Write files <span className="block text-xs text-muted-foreground">Inside the same folders.</span></span>
-                </label>
-                <label className="flex items-start gap-2 text-sm">
-                  <input type="checkbox" aria-label="Run commands" className="mt-1" checked={allowExec} onChange={(event) => setAllowExec(event.target.checked)} />
-                  <span>
-                    Run commands
-                    <span className="block text-xs text-muted-foreground">
-                      A command runs as you, on this computer, with no sandbox around it: it can read any file you can read, change any file you
-                      can change, reach anything on your network, and use any credential in your home directory. Off unless you turn it on.
-                    </span>
-                  </span>
-                </label>
+                <div className="text-xs font-medium text-muted-foreground">What PageSpace can do on this computer without asking you</div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <AccessLevelChoice id="new-env" label="this computer" accessLevel={accessLevel} disabled={creatingEnv} ariaLabel="Access level" onChange={setAccessLevel} />
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Whatever runs does so as you, on this computer, with no sandbox around it: it can reach any file you can, and any credential in your home directory.
+                </p>
               </div>
             )}
           </details>

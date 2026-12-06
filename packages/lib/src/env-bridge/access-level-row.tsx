@@ -117,16 +117,11 @@ export interface AccessLevelControlProps {
   onMessage?: (message: RowMessage) => void;
 }
 
-export function AccessLevelControl({ id, label, accessLevel: storedLevel, effectiveAccessLevel, disabled = false, setLevel, onChanged, onMessage }: AccessLevelControlProps) {
-  // An older server's answer carries no level: it reads as "none yet", and never throws a row.
-  const accessLevel = storedLevel ?? null;
+export function AccessLevelControl({ id, label, accessLevel, effectiveAccessLevel, disabled = false, setLevel, onChanged, onMessage }: AccessLevelControlProps) {
   const [busy, setBusy] = useState(false);
-  // Widening to Full access is asked about ONCE per change, before anything is saved.
-  const [confirmFullAccess, setConfirmFullAccess] = useState(false);
 
   const apply = async (level: AccessLevel) => {
     setBusy(true);
-    setConfirmFullAccess(false);
     try {
       const answer = await setLevel(level);
       onMessage?.(describeLevelSave(label, level, answer));
@@ -138,26 +133,65 @@ export function AccessLevelControl({ id, label, accessLevel: storedLevel, effect
     }
   };
 
-  const request = (level: AccessLevel) => {
+  const lowered = accessLevel !== null && accessLevel !== undefined && effectiveAccessLevel != null && effectiveAccessLevel !== accessLevel;
+
+  return (
+    <div className="flex flex-wrap items-center gap-2" data-testid={`${id}-access-level`}>
+      <AccessLevelChoice id={id} label={label} accessLevel={accessLevel} disabled={disabled || busy} onChange={(level) => void apply(level)} />
+      {lowered ? (
+        <span className="basis-full text-xs text-amber-700 dark:text-amber-400" data-testid={`${id}-access-level-lowered`}>
+          This computer reports that it applies {ACCESS_LEVEL_LABELS[effectiveAccessLevel!]}. Its own policy file lowers the level; a policy file can lower it and never raise it.
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
+export interface AccessLevelChoiceProps {
+  /** Id prefix for the choice's elements; one per control. */
+  id: string;
+  /** The computer, for the one question Full access asks. */
+  label: string;
+  /** `null`, or absent from an older server's answer, is a computer with no level yet. */
+  accessLevel?: AccessLevel | null;
+  disabled?: boolean;
+  /** The accessible name of the select. Default: which computer the level is for. */
+  ariaLabel?: string;
+  /** A level once it is chosen — Full access only after its one confirmation. */
+  onChange: (accessLevel: AccessLevel) => void;
+}
+
+/**
+ * ONE choice of access level, wherever a computer's level is picked before it
+ * is saved — the settings row (through `AccessLevelControl`, which saves it)
+ * and the form that creates a computer. Written once so both show the same
+ * three words, the same sentence for the chosen level, and ask the same one
+ * question before Full access.
+ */
+export function AccessLevelChoice({ id, label, accessLevel: storedLevel, disabled = false, ariaLabel, onChange }: AccessLevelChoiceProps) {
+  // An older server's answer carries no level: it reads as "none yet", and never throws a row.
+  const accessLevel = storedLevel ?? null;
+  // Widening to Full access is asked about ONCE per change, before anything is saved.
+  const [confirmFullAccess, setConfirmFullAccess] = useState(false);
+
+  const choose = (level: AccessLevel) => {
     if (level === 'full_access' && accessLevel !== 'full_access') {
       setConfirmFullAccess(true);
       return;
     }
-    void apply(level);
+    onChange(level);
   };
 
-  const lowered = accessLevel !== null && effectiveAccessLevel != null && effectiveAccessLevel !== accessLevel;
-
   return (
-    <div className="flex flex-wrap items-center gap-2" data-testid={`${id}-access-level`}>
+    <>
       <label className={mutedClass} htmlFor={`${id}-access-level-select`}>Access level</label>
       <select
         id={`${id}-access-level-select`}
         className={selectClass}
         value={accessLevel ?? ''}
-        disabled={disabled || busy}
-        onChange={(event) => request(event.target.value as AccessLevel)}
-        aria-label={`Access level for ${label}`}
+        disabled={disabled}
+        onChange={(event) => choose(event.target.value as AccessLevel)}
+        aria-label={ariaLabel ?? `Access level for ${label}`}
         data-testid={`${id}-access-level-select`}
       >
         {accessLevel === null && (
@@ -172,11 +206,6 @@ export function AccessLevelControl({ id, label, accessLevel: storedLevel, effect
       </select>
       {accessLevel !== null ? <span className={mutedClass}>{ACCESS_LEVEL_SUMMARIES[accessLevel]}</span> : null}
       {accessLevel === 'full_access' ? <span className={`${mutedClass} basis-full`} data-testid={`${id}-access-level-warning`}>{FULL_ACCESS_WARNING}</span> : null}
-      {lowered ? (
-        <span className="basis-full text-xs text-amber-700 dark:text-amber-400" data-testid={`${id}-access-level-lowered`}>
-          This computer reports that it applies {ACCESS_LEVEL_LABELS[effectiveAccessLevel!]}. Its own policy file lowers the level; a policy file can lower it and never raise it.
-        </span>
-      ) : null}
       {confirmFullAccess ? (
         <div
           role="alertdialog"
@@ -188,14 +217,14 @@ export function AccessLevelControl({ id, label, accessLevel: storedLevel, effect
           <p id={`${id}-full-access-title`} className="font-medium">Give {label} Full access?</p>
           <p id={`${id}-full-access-warning`} className={`mt-1 ${mutedClass}`}>{FULL_ACCESS_WARNING}</p>
           <div className="mt-2 flex gap-2">
-            <button type="button" className={buttonClass} onClick={() => setConfirmFullAccess(false)} disabled={busy}>Cancel</button>
-            <button type="button" className={buttonClass} onClick={() => void apply('full_access')} disabled={busy} data-testid={`${id}-access-level-confirm-button`}>
+            <button type="button" className={buttonClass} onClick={() => setConfirmFullAccess(false)} disabled={disabled}>Cancel</button>
+            <button type="button" className={buttonClass} onClick={() => { setConfirmFullAccess(false); onChange('full_access'); }} disabled={disabled} data-testid={`${id}-access-level-confirm-button`}>
               Give Full access
             </button>
           </div>
         </div>
       ) : null}
-    </div>
+    </>
   );
 }
 
