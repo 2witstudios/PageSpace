@@ -266,7 +266,6 @@ describe('pagespace env connect <enrollmentId>', () => {
         openPolicy,
         desktop: {
           policyContent,
-          legacyOperationLimit: ['fs_read'],
           isApprovedRootAvailable: () => true,
           onStatus: () => undefined,
         },

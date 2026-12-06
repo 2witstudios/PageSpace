@@ -704,7 +704,7 @@ describe('the local-env identity slice — compare-and-set predicates, in SQL', 
   // each write is ONE guarded UPDATE, so two replicas enrolling or redeeming
   // the same machine resolve to exactly one winner.
   const NOW = new Date('2026-09-05T10:00:00.000Z');
-  const facts = (enrollmentId: string) => ({ ownerId: payerId, label: 'jono-macstudio', enrollmentId, enrollmentCodeHash: 'hash', enrollmentCodeExpiresAt: new Date(NOW.getTime() + 600_000), serverPolicy: { ops: ['fs_read', 'fs_write'], checkpoint: false } });
+  const facts = (enrollmentId: string) => ({ ownerId: payerId, label: 'jono-macstudio', enrollmentId, enrollmentCodeHash: 'hash', enrollmentCodeExpiresAt: new Date(NOW.getTime() + 600_000) });
 
   async function createLocal(name = 'mac') {
     const enrollmentId = `enr_${createId()}`;
@@ -739,7 +739,7 @@ describe('the local-env identity slice — compare-and-set predicates, in SQL', 
 
   it('findLocalByEnrollmentId / listLocalFacts: should join the drive id and scope the listing to the drive', async () => {
     const { envId, enrollmentId } = await createLocal('a');
-    await store.createIfUnderLimit({ driveId: otherDriveId, name: 'theirs', createdBy: otherPayerId, now: NOW, payerId: otherPayerId, maxEnvs: 10, local: { ...facts(`enr_${createId()}`), ownerId: otherPayerId, serverPolicy: { ops: ['fs_read', 'fs_write'], checkpoint: false } } });
+    await store.createIfUnderLimit({ driveId: otherDriveId, name: 'theirs', createdBy: otherPayerId, now: NOW, payerId: otherPayerId, maxEnvs: 10, local: { ...facts(`enr_${createId()}`), ownerId: otherPayerId } });
     expect((await store.findLocalByEnrollmentId(enrollmentId))?.envId).toBe(envId);
     expect(await store.findLocalByEnrollmentId('enr_nope')).toBeNull();
     expect((await store.listLocalFacts(driveId)).map((r) => r.envId)).toEqual([envId]);
@@ -931,7 +931,7 @@ describe('the local-env connection slice (t07) — recordHello / recordHeartbeat
       now: NOW,
       payerId,
       maxEnvs: 10,
-      local: { ownerId: payerId, label: 'jono-macstudio', enrollmentId, enrollmentCodeHash: 'hash', enrollmentCodeExpiresAt: new Date(NOW.getTime() + 600_000), serverPolicy: { ops: ['fs_read', 'fs_write'], checkpoint: false } },
+      local: { ownerId: payerId, label: 'jono-macstudio', enrollmentId, enrollmentCodeHash: 'hash', enrollmentCodeExpiresAt: new Date(NOW.getTime() + 600_000) },
     });
     if (!created.ok) throw new Error(created.reason);
     if (enroll) await store.pinMachineKey({ envId: created.env.id, machinePublicKey: 'pk', machineKeyFingerprint: 'fp', serverKeyId: 'k1', enrollmentCodeHash: 'hash', now: NOW });
@@ -939,11 +939,15 @@ describe('the local-env connection slice (t07) — recordHello / recordHeartbeat
   }
   const rowOf = async (envId: string) => (await db.select().from(driveEnvLocal).where(eq(driveEnvLocal.envId, envId)))[0];
 
-  it('createIfUnderLimit: should write the explicit serverPolicy onto the sibling in the same transaction as the code hash (GA wave 1) — the deny-all column default is never what a minted row carries', async () => {
+  it('createIfUnderLimit: the allow-set is DERIVED from the level inside the insert (LEN-7) — never taken from the caller, and never the deny-all column default', async () => {
     const envId = await createLocal(false);
-    const row = await rowOf(envId);
-    expect(row?.serverPolicy).toEqual({ ops: ['fs_read', 'fs_write'], checkpoint: false });
-    expect(row?.enrollmentCodeHash).toBe('hash');
+    // No level given ⇒ Ask me, whose allow-set is every operation: asking is the machine's decision, not a refusal to sign.
+    expect(await rowOf(envId)).toMatchObject({ accessLevel: 'ask_me', serverPolicy: { ops: ['fs_read', 'fs_write', 'exec', 'pty_open'], checkpoint: false }, enrollmentCodeHash: 'hash' });
+    const chosen = await store.createIfUnderLimit({
+      driveId, name: `files-${createId()}`, createdBy: payerId, now: NOW, payerId, maxEnvs: 10,
+      local: { ownerId: payerId, label: 'jono-macstudio', enrollmentId: `enr_${createId()}`, enrollmentCodeHash: 'hash', enrollmentCodeExpiresAt: new Date(NOW.getTime() + 600_000), accessLevel: 'files_only' },
+    });
+    expect(chosen.ok && await rowOf(chosen.env.id)).toMatchObject({ accessLevel: 'files_only', serverPolicy: { ops: ['fs_read', 'fs_write'], checkpoint: false } });
   });
 
   it('recordHello: given an enrolled, unrevoked machine, should persist capabilities + lastSeenAt (UTC wall-clock, non-UTC session) and answer true', async () => {
@@ -1004,38 +1008,6 @@ describe('the local-env connection slice (t07) — recordHello / recordHeartbeat
     expect(row?.capabilities).toEqual(CAPS);
   });
 
-  describe('setServerPolicy (GA wave 1, D-6): ONE UPDATE … WHERE envId AND ownerId AND revokedAt IS NULL', () => {
-    const POLICY = { ops: ['fs_read', 'exec'], checkpoint: false };
-
-    it('given the OWNER, should write the policy and updatedAt (UTC wall-clock on a non-UTC session) and answer true', async () => {
-      const envId = await createLocal(true);
-      const at = new Date(NOW.getTime() + 5_000);
-      expect(await store.setServerPolicy({ envId, ownerId: payerId, serverPolicy: POLICY, now: at })).toBe(true);
-      const row = await rowOf(envId);
-      expect(row?.serverPolicy).toEqual(POLICY);
-      expect(row?.updatedAt.getTime()).toBe(at.getTime());
-    });
-
-    it('given a user who is NOT the owner (a drive admin with every other right), should answer false and leave the row BYTE-IDENTICAL', async () => {
-      const envId = await createLocal(true);
-      const before = JSON.stringify(await rowOf(envId));
-      expect(await store.setServerPolicy({ envId, ownerId: otherPayerId, serverPolicy: POLICY, now: new Date(NOW.getTime() + 5_000) })).toBe(false);
-      expect(JSON.stringify(await rowOf(envId))).toBe(before);
-    });
-
-    it('given a REVOKED env, should answer false for the owner too and leave the row byte-identical', async () => {
-      const envId = await createLocal(true);
-      expect(await store.revokeLocal({ envId, now: NOW })).toBe(true);
-      const before = JSON.stringify(await rowOf(envId));
-      expect(await store.setServerPolicy({ envId, ownerId: payerId, serverPolicy: POLICY, now: new Date(NOW.getTime() + 5_000) })).toBe(false);
-      expect(JSON.stringify(await rowOf(envId))).toBe(before);
-    });
-
-    it('given an env that does not exist, should answer false', async () => {
-      expect(await store.setServerPolicy({ envId: `env_${createId()}`, ownerId: payerId, serverPolicy: POLICY, now: NOW })).toBe(false);
-    });
-  });
-
   describe('access level and per-agent exceptions (LEN-7, LEN-8, LEN-13): owner-only compare-and-set writes on drive_env_local', () => {
     const FULL = { ops: ['fs_read', 'fs_write', 'exec', 'pty_open'], checkpoint: false };
     const FILES = { ops: ['fs_read', 'fs_write'], checkpoint: false };
@@ -1045,9 +1017,19 @@ describe('the local-env connection slice (t07) — recordHello / recordHeartbeat
       expect((await rowOf(envId))?.accessLevel).toBe('ask_me');
       const chosen = await store.createIfUnderLimit({
         driveId, name: `full-${createId()}`, createdBy: payerId, now: NOW, payerId, maxEnvs: 10,
-        local: { ownerId: payerId, label: 'jono-macstudio', enrollmentId: `enr_${createId()}`, enrollmentCodeHash: 'hash', enrollmentCodeExpiresAt: new Date(NOW.getTime() + 600_000), serverPolicy: FULL, accessLevel: 'full_access' },
+        local: { ownerId: payerId, label: 'jono-macstudio', enrollmentId: `enr_${createId()}`, enrollmentCodeHash: 'hash', enrollmentCodeExpiresAt: new Date(NOW.getTime() + 600_000), accessLevel: 'full_access' },
       });
       expect(chosen.ok && chosen.local?.accessLevel).toBe('full_access');
+    });
+
+    it('LEN-8: setting the level clears the level the machine REPORTED — until it acknowledges the new one, the row does not repeat the old one beside a sentence about the policy file', async () => {
+      const envId = await createLocal(false);
+      expect(await store.setAccessLevel({ envId, ownerId: payerId, accessLevel: 'full_access', serverPolicy: FULL, now: NOW })).toBe(true);
+      expect(await store.recordEffectiveAccessLevel({ envId, effectiveAccessLevel: 'full_access', now: NOW })).toBe(true);
+      expect((await rowOf(envId))?.effectiveAccessLevel).toBe('full_access');
+      // The owner lowers the level while the machine is away.
+      expect(await store.setAccessLevel({ envId, ownerId: payerId, accessLevel: 'ask_me', serverPolicy: FULL, now: new Date(NOW.getTime() + 1_000) })).toBe(true);
+      expect(await rowOf(envId)).toMatchObject({ accessLevel: 'ask_me', serverPolicy: FULL, effectiveAccessLevel: null });
     });
 
     it('LEN-7: a NULL level is legal (a computer paired before levels existed) and a level outside the closed set is refused by the CHECK', async () => {
@@ -1226,7 +1208,6 @@ describe('Desktop pairing transactions', () => {
       local: {
         ownerId: payerId, label: 'Mac', enrollmentId: `dsk_${envId}`,
         enrollmentCodeHash: null, enrollmentCodeExpiresAt: null,
-        serverPolicy: { ops: ['fs_read'], checkpoint: false },
         desktop: {
           requestHash, origin, envId, enrollmentId: `dsk_${envId}`,
           machinePublicKey: 'machine-public-key', machineKeyFingerprint: 'fingerprint',

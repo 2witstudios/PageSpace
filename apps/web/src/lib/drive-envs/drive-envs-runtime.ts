@@ -335,7 +335,8 @@ export async function createEnvInDrive(input: {
     driveId: input.driveId,
     name: input.name,
     createdBy: input.createdBy,
-    local: input.local && { ...input.local, serverPolicy: { ops: accessLevelOps(accessLevel), checkpoint: false } },
+    // The allow-set is not passed: the store derives it from the level (LEN-7).
+    local: input.local && { ...input.local },
     deps: {
       store,
       resolvePayer: resolveDriveEnvPayer,

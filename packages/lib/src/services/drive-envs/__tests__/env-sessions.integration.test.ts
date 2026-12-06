@@ -645,7 +645,7 @@ describe('spawnAgentSession into a LOCAL env — the bind gate, for real (C1)', 
       payerId,
       maxEnvs: 1_000,
       now: new Date(),
-      local: { ownerId: payerId, label: 'jono-macstudio', enrollmentId: `enr_${createId()}`, enrollmentCodeHash: 'hash', enrollmentCodeExpiresAt: new Date(Date.now() + 600_000), serverPolicy: { ops: ['fs_read', 'fs_write'], checkpoint: false } },
+      local: { ownerId: payerId, label: 'jono-macstudio', enrollmentId: `enr_${createId()}`, enrollmentCodeHash: 'hash', enrollmentCodeExpiresAt: new Date(Date.now() + 600_000) },
     });
     if (!created.ok) throw new Error(`seedLocalEnv refused: ${created.reason}`);
     const envId = created.env.id;
@@ -682,7 +682,7 @@ describe('spawnAgentSession into a LOCAL env — the bind gate, for real (C1)', 
   async function seedLocalEnvInOtherDrive(input: { ownerId: string; enrolled: boolean; heartbeat?: Date }) {
     const created = await envStore.createIfUnderLimit({
       driveId: otherDriveId, name: `local-${createId().slice(0, 8)}`, createdBy: payerId, payerId, maxEnvs: 1_000, now: new Date(),
-      local: { ownerId: input.ownerId, label: 'x', enrollmentId: `enr_${createId()}`, enrollmentCodeHash: 'hash', enrollmentCodeExpiresAt: new Date(Date.now() + 600_000), serverPolicy: { ops: ['fs_read', 'fs_write'], checkpoint: false } },
+      local: { ownerId: input.ownerId, label: 'x', enrollmentId: `enr_${createId()}`, enrollmentCodeHash: 'hash', enrollmentCodeExpiresAt: new Date(Date.now() + 600_000) },
     });
     if (!created.ok) throw new Error(created.reason);
     if (input.enrolled) {

@@ -22,7 +22,7 @@ const identity: LocalEnvIdentityDeps = {
 async function harness(level: 'files_only' | 'ask_me' | 'full_access' = 'ask_me') {
   const fake = makeDriveEnvStore([], () => NOW);
   const deps = { store: fake.store, getDriveOrgPolicies: async () => null, admitCreator: async () => ({ allowed: true as const }), resolvePayer: async () => ({ payerId: PAYER_ID, tier: 'pro' as const }), now: () => NOW, identity };
-  const created = await createDriveEnv({ driveId: DRIVE_ID, name: 'mac', createdBy: 'owner-1', local: { label: 'mac', ownerId: 'owner-1', serverPolicy: { ops: accessLevelOps(level), checkpoint: false }, accessLevel: level }, deps });
+  const created = await createDriveEnv({ driveId: DRIVE_ID, name: 'mac', createdBy: 'owner-1', local: { label: 'mac', ownerId: 'owner-1', accessLevel: level }, deps });
   if (!created.ok) throw new Error(created.reason);
   const envId = created.env.id;
   const later = new Date(NOW.getTime() + 60_000);

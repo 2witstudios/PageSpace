@@ -34,6 +34,7 @@
  */
 
 import type { SQL } from 'drizzle-orm';
+import { accessLevelOps, DEFAULT_ACCESS_LEVEL, type AccessLevel } from '../../env-bridge/access-level';
 import { DESKTOP_PAIRING_KIND } from '../../env-bridge/desktop-pairing';
 import type { DriveEnvAccessLevel, DriveEnvAgentException } from '@pagespace/db/schema/drive-env-local';
 import type { SpriteHolderRowStamps } from '../../agent-workspaces/plan-workspace-lifecycle';
@@ -170,12 +171,10 @@ export interface NewDriveEnvLocalFacts {
   enrollmentCodeExpiresAt: Date | null;
   desktop?: DesktopEnrollment;
   /**
-   * The owner's explicit allow-set, written in the SAME transaction as the
-   * code hash (GA wave 1). Required: the column's deny-all default is the
-   * fail-closed backstop for a row minted by some path that forgot, not a
-   * value this store ever chooses on a caller's behalf.
+   * No allow-set is taken from the caller (LEN-7): the signing allow-set is
+   * derived from `accessLevel` inside the insert, exactly as `setAccessLevel`
+   * derives it, so the two can never disagree at create.
    */
-  serverPolicy: { ops: string[]; checkpoint: boolean };
   /**
    * LEN-7: the computer's access level. Omitted ⇒ Ask me, the default — a
    * computer created after this change always carries a level, and the store
@@ -375,21 +374,13 @@ export interface DriveEnvStore {
   /** Heartbeat from the live socket (throttled by the route to once per heartbeat window). Same CAS as `recordHello`. */
   recordHeartbeat(input: { envId: string; now: Date }): Promise<boolean>;
   /**
-   * Replace the server policy IFF the caller is the row's OWNER and the env is
-   * not revoked: ONE `UPDATE … WHERE envId = ? AND ownerId = ? AND revokedAt IS
-   * NULL` returning the row count — a compare-and-set, never a read-then-write
-   * ([D-6]: a machine's policy is the enrolling human's alone; GA wave 1). A
-   * drive admin who did not enrol the machine loses the predicate exactly as a
-   * stranger does, and the row is left byte-identical. False = not written;
-   * the service reads the row afterwards only to choose the honest answer.
-   */
-  setServerPolicy(input: { envId: string; ownerId: string; serverPolicy: { ops: string[]; checkpoint: boolean }; now: Date }): Promise<boolean>;
-  /**
    * LEN-7 / LEN-11: set the computer's ACCESS LEVEL IFF the caller is the
    * row's OWNER and the env is not revoked — the same compare-and-set shape as
-   * `setServerPolicy`. The signing allow-set is written in the SAME update
-   * from the level (`serverPolicy` is derived by the caller with
-   * `accessLevelOps`), so the two can never disagree. False = not written.
+   * owner-only compare-and-set. The signing allow-set is written in the SAME
+   * update from the level (`serverPolicy` is derived by the caller with
+   * `accessLevelOps`), so the two can never disagree; and the level the
+   * machine reported for the OLD level is cleared — it is recorded again only
+   * when the machine acknowledges this one. False = not written.
    */
   setAccessLevel(input: { envId: string; ownerId: string; accessLevel: DriveEnvAccessLevel; serverPolicy: { ops: string[]; checkpoint: boolean }; now: Date }): Promise<boolean>;
   /**
@@ -1083,20 +1074,13 @@ export async function createDbDriveEnvStore(now: () => Date = () => new Date()):
       return updated.length === 1;
     },
 
-    async setServerPolicy({ envId, ownerId, serverPolicy, now: at }) {
-      const updated = await db
-        .update(driveEnvLocal)
-        .set({ serverPolicy, updatedAt: at })
-        .where(and(eq(driveEnvLocal.envId, envId), eq(driveEnvLocal.ownerId, ownerId), isNull(driveEnvLocal.revokedAt)))
-        .returning({ envId: driveEnvLocal.envId });
-      return updated.length === 1;
-    },
-
     async setAccessLevel({ envId, ownerId, accessLevel, serverPolicy, now: at }) {
       const updated = await db
         .update(driveEnvLocal)
-        // One write for both: the level and the allow-set derived from it can never disagree.
-        .set({ accessLevel, serverPolicy, updatedAt: at })
+        // One write for the level, the allow-set derived from it, and the level the machine REPORTS,
+        // cleared: it has not been told yet. Until its signed acknowledgement arrives the row says so,
+        // instead of repeating the previous level beside a sentence that blames the policy file.
+        .set({ accessLevel, serverPolicy, effectiveAccessLevel: null, updatedAt: at })
         .where(and(eq(driveEnvLocal.envId, envId), eq(driveEnvLocal.ownerId, ownerId), isNull(driveEnvLocal.revokedAt)))
         .returning({ envId: driveEnvLocal.envId });
       return updated.length === 1;
@@ -1158,12 +1142,16 @@ export async function createDbDriveEnvStore(now: () => Date = () => new Date()):
           if (!local) return { ok: true as const, env: row as DriveEnvRecord, local: null };
           // The sibling in the SAME transaction: a local env never exists
           // without its lifecycle row, and the composite FK holds both ways.
+          // LEN-7: a new computer always carries a level — the one the owner chose, else Ask me.
+          const level: AccessLevel = local.accessLevel ?? DEFAULT_ACCESS_LEVEL;
           const [sibling] = await tx
             .insert(driveEnvLocal)
-            // LEN-7: a new computer always carries a level — the one the owner chose, else Ask me.
+            // Its allow-set is derived from that level HERE, never taken from the caller, so the two can never
+            // disagree at create any more than they can after `setAccessLevel`.
             .values({
-              envId: row!.id, ownerId: local.ownerId, label: local.label, enrollmentId: local.enrollmentId, enrollmentCodeHash: local.enrollmentCodeHash, enrollmentCodeExpiresAt: local.enrollmentCodeExpiresAt, serverPolicy: local.serverPolicy,
-              accessLevel: local.accessLevel ?? 'ask_me',
+              envId: row!.id, ownerId: local.ownerId, label: local.label, enrollmentId: local.enrollmentId, enrollmentCodeHash: local.enrollmentCodeHash, enrollmentCodeExpiresAt: local.enrollmentCodeExpiresAt,
+              accessLevel: level,
+              serverPolicy: { ops: accessLevelOps(level), checkpoint: false },
               ...(desktop && {
                 machinePublicKey: desktop.machinePublicKey,
                 machineKeyFingerprint: desktop.machineKeyFingerprint,

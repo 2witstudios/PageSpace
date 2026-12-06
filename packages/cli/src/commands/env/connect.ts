@@ -152,13 +152,6 @@ export interface EnvConnectHandlerDeps {
   /** Test hook: observe the live connection and runner. */
   readonly desktop?: {
     policyContent: string;
-    /**
-     * A LEGACY pairing's local limit (LEN-7): the operations its owner
-     * allowed through the three switches a Desktop build before access levels
-     * showed. It caps what may even be asked for until the first level update
-     * retires it. Omitted for a pairing made now — the level alone decides.
-     */
-    legacyOperationLimit?: ServerPolicy['ops'];
     isApprovedRootAvailable: () => boolean;
     onStatus: (status: 'connected' | 'reconnecting' | 'revoked') => void;
   };
@@ -347,8 +340,6 @@ export function createEnvConnectHandler(deps: EnvConnectHandlerDeps) {
       // The owner's home folder, in the form the core compares paths in, for
       // the always-ask seatbelt (LEN-9).
       ...(bridgeHomedir !== null && { homedir: bridgeHomedir }),
-      // A legacy Desktop pairing keeps its old local limit until PageSpace sends its level.
-      ...(deps.desktop?.legacyOperationLimit !== undefined && { localOperationLimit: deps.desktop.legacyOperationLimit }),
       // Said out loud when PageSpace sets this computer's level (LEN-8).
       onAccessLevel: deps.desktop
         ? (applied) => log(describeAppliedAccessLevel(applied).toLowerCase())

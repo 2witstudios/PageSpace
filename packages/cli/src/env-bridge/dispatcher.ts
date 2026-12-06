@@ -49,9 +49,10 @@
  * refused, audited, and answered `applied: false` so the server is never told
  * a level was applied that was not. Until the first update arrives the daemon
  * runs at the default, Ask me — never wider than it behaved before levels
- * existed — and a LEGACY Desktop pairing keeps the three switches its owner
- * chose back then as a local limit (`localOperationLimit`), which the first
- * applied update retires: nothing is widened silently.
+ * existed. A computer paired before levels existed is not connected by today's
+ * Desktop until its owner has chosen a level in its one dialog, so nothing is
+ * widened silently. Older Desktop builds enforce their own switches in their
+ * own worker; this daemon carries no such limit.
  *
  * THE OWNER'S CLICK (LEN-1). A chat approval is the server-signed
  * `approvalIntent` on a re-issued grant. The daemon honours it ONLY against a
@@ -69,7 +70,6 @@ import { decideExecution as libDecideExecution, type DecideExecutionInput, type 
 import type { AdvertisedCapabilities, MachinePolicy, ServerPolicy } from './lib-core.js';
 import type { PathProbe } from './lib-core.js';
 import { verifyAccessLevel, verifyPause, verifyRevoke } from './lib-core.js';
-import { DESKTOP_PERMISSION_DENIED } from './lib-core.js';
 import { approvalCoverage, pendingRequestForWire } from './lib-core.js';
 import { DEFAULT_ACCESS_LEVEL, effectiveAccessLevel, lowerAccessLevel, terminalsStillAsk, type AccessLevel, type EffectiveAccessLevel } from './lib-core.js';
 import { execOutputCeiling, fsReadContentCeiling, type AccessLevelFrame, type Frame, type FrameLimits, type PendingApproval } from './lib-core.js';
@@ -130,14 +130,6 @@ export interface DispatcherDeps {
   readonly startedAt: number;
   readonly nonces: DaemonNonceStore;
   readonly policy: () => MachinePolicy | null;
-  /**
-   * A LEGACY Desktop pairing's local limit (LEN-7): the operations the owner
-   * allowed through the three switches a Desktop build before access levels
-   * showed. It caps what may even be asked for, and the FIRST applied level
-   * update retires it — the owner has then chosen a level in one dialog.
-   * Omitted for every other daemon.
-   */
-  readonly localOperationLimit?: ServerPolicy['ops'];
   readonly probe: PathProbe;
   /**
    * Windows only (`platform-paths.ts`): the wire's cwd and paths into the
@@ -375,13 +367,6 @@ export function createDispatcher(deps: DispatcherDeps): Dispatcher {
     if (grantPredatesDaemon(grant.iat, deps.startedAt)) return refuse(grant.grantId, PREDATES_DAEMON_REASON, { grant, op: grant.op });
     // The latch, first: a grant issued at or before a pause runs nothing here.
     if (predatesPause(grant)) return refuse(grant.grantId, 'paused', { grant, op: grant.op });
-    // A LEGACY Desktop pairing's local consent still caps what can be asked
-    // — even if a later server policy edit allows more operations — until the
-    // first level update retires it (LEN-7).
-    if (levelIssuedAt === null && deps.localOperationLimit && !deps.localOperationLimit.includes(grant.op)) {
-      return refuse(grant.grantId, DESKTOP_PERMISSION_DENIED, { grant, op: grant.op });
-    }
-
     /** The audit word for an allow: how it came about. */
     let allowVerdict = 'allow';
     const decideInput: DecideExecutionInput = {

@@ -265,7 +265,8 @@ export async function createDriveEnv({
    * step, with a one-time enrollment code whose hash is stored and whose value
    * is returned once — the policy lands in that same transaction.
    */
-  local?: { label: string; ownerId: string; serverPolicy: DriveEnvServerPolicy; accessLevel?: AccessLevel; visibleToGlobalAssistant?: boolean; desktop?: DesktopEnrollment };
+  // No allow-set is taken: the store derives it from the level (LEN-7).
+  local?: { label: string; ownerId: string; accessLevel?: AccessLevel; visibleToGlobalAssistant?: boolean; desktop?: DesktopEnrollment };
   deps: CreateDriveEnvDeps;
 }): Promise<CreateDriveEnvResult> {
   if (local && !local.desktop && !deps.identity) throw new Error('createDriveEnv: a local env needs identity deps (random, hash, newEnrollmentId)');
@@ -310,7 +311,6 @@ export async function createDriveEnv({
       enrollmentId: local.desktop?.enrollmentId ?? issued!.enrollmentId,
       enrollmentCodeHash: issued?.codeHash ?? null,
       enrollmentCodeExpiresAt: issued ? new Date(issued.exp) : null,
-      serverPolicy: local.serverPolicy,
       ...(local.accessLevel !== undefined && { accessLevel: local.accessLevel }),
       ...(local.visibleToGlobalAssistant !== undefined && { visibleToGlobalAssistant: local.visibleToGlobalAssistant }),
       desktop: local.desktop,

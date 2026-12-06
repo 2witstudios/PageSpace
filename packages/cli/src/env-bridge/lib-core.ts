@@ -45,6 +45,5 @@ export type { ApprovalCoverage } from '@pagespace/lib/env-bridge/decide-approval
 export { initialBridgeSession, isSupersededClose, reduceBridgeSession } from '@pagespace/lib/env-bridge/bridge-session';
 export type { BridgeEffect, BridgeSessionState, BridgeStatus, HelloFrame } from '@pagespace/lib/env-bridge/bridge-session';
 export { isHardDeniedEnvVar } from '@pagespace/lib/env-bridge/scrub-env';
-export { DESKTOP_PERMISSION_DENIED } from '@pagespace/lib/env-bridge/desktop-pairing';
 export { acceptPtyFrame, derivePtyChannelKeys, isPtyStreamFrame, openPtyChannel, sealNextPtyFrame } from '@pagespace/lib/env-bridge/pty-channel';
 export type { HkdfSha256, HmacSha256, PtyChannelState, PtyStreamFrame } from '@pagespace/lib/env-bridge/pty-channel';

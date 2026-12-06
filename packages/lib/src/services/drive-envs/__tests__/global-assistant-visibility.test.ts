@@ -30,7 +30,7 @@ const identity: LocalEnvIdentityDeps = {
 async function harness() {
   const fake = makeDriveEnvStore([], () => NOW);
   const deps = { store: fake.store, getDriveOrgPolicies: async () => null, admitCreator: async () => ({ allowed: true as const }), resolvePayer: async () => ({ payerId: PAYER_ID, tier: 'pro' as const }), now: () => NOW, identity };
-  const created = await createDriveEnv({ driveId: DRIVE_ID, name: 'mac', createdBy: 'owner-1', local: { label: 'mac', ownerId: 'owner-1', serverPolicy: { ops: ['exec'], checkpoint: false } }, deps });
+  const created = await createDriveEnv({ driveId: DRIVE_ID, name: 'mac', createdBy: 'owner-1', local: { label: 'mac', ownerId: 'owner-1' }, deps });
   if (!created.ok) throw new Error(created.reason);
   const later = new Date(NOW.getTime() + 60_000);
   const set = (requesterId: string, visible: boolean) =>
@@ -62,10 +62,10 @@ describe('visibility to the owner\'s assistants — on from the start for a new 
     const h = await harness();
     expect(await h.set('owner-1', true)).toEqual({ ok: true, visibleToGlobalAssistant: true });
     const row = h.fake.local.get(h.envId)!;
-    // The bind policy, the owner, the key and the server policy are all as they were.
+    // The bind policy, the owner, the key and the allow-set derived from the level are all as they were.
     expect(row.bindPolicy).toBe('owner');
     expect(row.ownerId).toBe('owner-1');
-    expect(row.serverPolicy).toEqual({ ops: ['exec'], checkpoint: false });
+    expect(row.serverPolicy).toEqual({ ops: ['fs_read', 'fs_write', 'exec', 'pty_open'], checkpoint: false });
     // And the bind gate still refuses a non-owner on a fully visible env.
     const bindFacts = {
       canRunCode: { ok: true } as const,

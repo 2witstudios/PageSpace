@@ -15,6 +15,7 @@
 import type { DriveEnvRecord, DriveEnvStore, DriveEnvLocalRecord } from '../drive-envs-store';
 import { envStampColumns, HOME_ENV_FALLBACK_NAME, HOME_ENV_NAME } from '../drive-envs-store';
 import { nextUniqueSessionName } from '../../../agent-workspaces/session-contract';
+import { accessLevelOps, DEFAULT_ACCESS_LEVEL } from '../../../env-bridge/access-level';
 
 export { makeSpriteHost } from '../../agent-workspaces/__tests__/fakes';
 
@@ -177,7 +178,9 @@ export function makeDriveEnvStore(seed: DriveEnvRecord[] = [], now: () => Date =
       if (!facts) return { ok: true, env: row, local: null };
       // The sibling lands in the SAME step as the env — one transaction in
       // Postgres, one map write here — so a local env never exists without it.
-      const sibling = makeLocalRecord({ envId: row.id, driveId, ...facts, accessLevel: facts.accessLevel ?? 'ask_me', agentExceptions: [], createdAt: at, updatedAt: at });
+      // LEN-7, the real store's rule: the allow-set is derived from the level here, never taken from the caller.
+      const level = facts.accessLevel ?? DEFAULT_ACCESS_LEVEL;
+      const sibling = makeLocalRecord({ envId: row.id, driveId, ...facts, accessLevel: level, serverPolicy: { ops: [...accessLevelOps(level)], checkpoint: false }, agentExceptions: [], createdAt: at, updatedAt: at });
       local.set(row.id, sibling);
       return { ok: true, env: row, local: sibling };
     },
@@ -317,19 +320,12 @@ export function makeDriveEnvStore(seed: DriveEnvRecord[] = [], now: () => Date =
       return true;
     },
 
-    async setServerPolicy({ envId, ownerId, serverPolicy, now: at }) {
-      const sibling = local.get(envId);
-      // The real store's CAS predicate, verbatim: owner AND not revoked.
-      if (!sibling || sibling.ownerId !== ownerId || sibling.revokedAt !== null) return false;
-      local.set(envId, { ...sibling, serverPolicy: { ops: [...serverPolicy.ops], checkpoint: serverPolicy.checkpoint }, updatedAt: at });
-      return true;
-    },
-
     async setAccessLevel({ envId, ownerId, accessLevel, serverPolicy, now: at }) {
       const sibling = local.get(envId);
       // The real store's CAS predicate, verbatim: owner AND not revoked. Level and allow-set in one write.
       if (!sibling || sibling.ownerId !== ownerId || sibling.revokedAt !== null) return false;
-      local.set(envId, { ...sibling, accessLevel, serverPolicy: { ops: [...serverPolicy.ops], checkpoint: serverPolicy.checkpoint }, updatedAt: at });
+      // …and the level the machine reported is cleared with it, until the machine acknowledges this one.
+      local.set(envId, { ...sibling, accessLevel, serverPolicy: { ops: [...serverPolicy.ops], checkpoint: serverPolicy.checkpoint }, effectiveAccessLevel: null, updatedAt: at });
       return true;
     },
 

@@ -7,14 +7,18 @@ export const DESKTOP_PAIRING_TTL_MS = 5 * 60_000;
 export const DESKTOP_PAIRING_POLL_GRACE_MS = 30_000;
 export const DESKTOP_PERMISSION_DENIED = 'desktop_permission_denied';
 /**
- * The refusal a LEGACY Desktop pairing's local limit gives (LEN-7): a computer
- * paired by a Desktop build that predates access levels keeps the three
- * switches its owner chose then, and asks nothing wider, until the owner
- * chooses a level in the single dialog Desktop shows on its next connect.
+ * `DESKTOP_PERMISSION_DENIED` is answered by the worker bundled with a Desktop
+ * build from BEFORE access levels, when the three switches its owner chose
+ * then refuse an operation. Today's daemon carries no such limit and never
+ * answers it: the access level alone decides. PageSpace still reads the
+ * reason, because an older Desktop can send it for as long as it is installed.
+ *
+ * `DESKTOP_PERMISSION_GUIDANCE` is what the owner is told beside that refusal,
+ * and beside a computer paired before levels existed that has not chosen one
+ * yet: where to choose.
  */
 export const DESKTOP_PERMISSION_GUIDANCE =
   'This computer was paired by an older PageSpace Desktop and has not chosen an access level yet. Choose Edit permissions for it in the PageSpace menu bar or system tray, or set the access level in the environment’s settings.';
-  'This computer was paired by an older PageSpace Desktop and has not chosen an access level yet. Open PageSpace Desktop on that computer and choose one in the dialog it shows, or set the access level in the environment’s settings.';
 export const desktopPairingId = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 export const desktopPairingUserCode = z.string().regex(/^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/);
 export const desktopPairingStart = z.object({

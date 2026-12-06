@@ -121,17 +121,6 @@ function harness(overrides: Partial<DispatcherDeps> = {}) {
 const verified = (frame: Frame) => verifyMachineResult({ frame: frame as MachineResultFrame, machinePublicKey, verify: ed25519Verify, hash: envBridgeHash });
 
 describe('dispatcher — every grant: verifyGrant → decideExecution → runner ONLY on allow; every reply signed; every decision audited', () => {
-  it('refuses a signed command when Desktop approved file reads only', async () => {
-    const h = harness({ localOperationLimit: ['fs_read'] });
-    const result = await h.dispatcher.handle(execFrame());
-    expect(result).toMatchObject({
-      kind: 'reply', frame: { type: 'grant_denied', reason: 'desktop_permission_denied' },
-    });
-    expect(verified((result as { frame: Frame }).frame)).toMatchObject({ ok: true });
-    expect(h.audits).toEqual([expect.objectContaining({ op: 'exec', verdict: 'deny:desktop_permission_denied' })]);
-    expect(h.spawnRun).not.toHaveBeenCalled();
-  });
-
   it('R1: given NO policy file (null), should deny every grant `no_policy`, audit it, answer a signed grant_denied, and never touch the runner', async () => {
     const h = harness({ policy: () => null });
     const result = await h.dispatcher.handle(execFrame());
@@ -1263,16 +1252,6 @@ describe('LEN-8 — the access level arrives as a server-signed update, is appli
     // A genuinely newer update is applied, in either direction.
     expect(await h.dispatcher.handle(levelFrame('full_access', { issuedAt: NOW + 30 }))).toMatchObject({ kind: 'access_level', level: 'full_access', applied: true });
     expect(await h.dispatcher.handle(execFrame())).toMatchObject({ kind: 'reply', frame: { type: 'exec_result' } });
-  });
-
-  it('a LEGACY Desktop pairing keeps the limit its owner chose in the old three switches until the first level update retires it — nothing is widened silently', async () => {
-    const h = atDefault({ policy: () => FULL_POLICY, localOperationLimit: ['fs_read'], challenges: createChallengeStore({ newId: () => 'ch_1' }) });
-    expect(await h.dispatcher.handle(execFrame())).toMatchObject({ kind: 'reply', frame: { type: 'grant_denied', reason: 'desktop_permission_denied' } });
-    expect(await h.dispatcher.handle(signedGrant({ type: 'grant_fs_read', paths: [`${ROOT}/file`] }))).toMatchObject({ kind: 'reply', frame: { type: 'fs_read_result' } });
-    // The owner chose Ask me in Desktop's one dialog: the limit is gone and the level decides — commands ask.
-    await h.dispatcher.handle(levelFrame('ask_me'));
-    expect(await h.dispatcher.handle(execFrame())).toMatchObject({ kind: 'reply', frame: { reason: 'ask_pending:ch_1' } });
-    expect(h.spawnRun).not.toHaveBeenCalled();
   });
 
   it('a machine with no usable policy reports that it applies NOTHING, rather than a level it does not run at', async () => {

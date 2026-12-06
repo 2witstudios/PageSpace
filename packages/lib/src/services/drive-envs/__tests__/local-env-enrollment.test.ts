@@ -76,7 +76,7 @@ function harness(now: Date = NOW) {
 }
 
 async function createLocal(h: ReturnType<typeof harness>) {
-  const result = await createDriveEnv({ driveId: DRIVE_ID, name: 'mac', createdBy: 'user-1', local: { label: 'jono-macstudio', ownerId: 'user-1', serverPolicy: { ops: ['fs_read', 'fs_write'], checkpoint: false } }, deps: h.deps });
+  const result = await createDriveEnv({ driveId: DRIVE_ID, name: 'mac', createdBy: 'user-1', local: { label: 'jono-macstudio', ownerId: 'user-1' }, deps: h.deps });
   if (!result.ok || !result.enrollment) throw new Error(`create failed: ${JSON.stringify(result)}`);
   return { env: result.env, enrollment: result.enrollment };
 }
@@ -116,7 +116,7 @@ describe('createDriveEnv with local facts — env + sibling + one-time code in O
   it('should meter a local env against the same per-payer ceiling as a Sprite env (an env is an env)', async () => {
     const h = harness();
     h.fake.ownedEnvs.set(PAYER_ID, 1_000);
-    const result = await createDriveEnv({ driveId: DRIVE_ID, name: 'mac', createdBy: 'user-1', local: { label: 'm', ownerId: 'user-1', serverPolicy: { ops: ['fs_read', 'fs_write'], checkpoint: false } }, deps: h.deps });
+    const result = await createDriveEnv({ driveId: DRIVE_ID, name: 'mac', createdBy: 'user-1', local: { label: 'm', ownerId: 'user-1' }, deps: h.deps });
     expect(result.ok).toBe(false);
     expect(!result.ok && result.reason).toBe('quota_exceeded');
     expect(h.fake.local.size).toBe(0);
@@ -131,11 +131,13 @@ describe('enrollLocalDriveEnv — the machine presents the code and its public k
     expect(result).toMatchObject({ ok: true, ownerId: 'user-1' });
   });
 
-  it('GA wave 2 · leaf 3: should answer the env\'s serverPolicy too, so the enroller can scaffold the file ops it allows (and never exec) into the machine policy', async () => {
+  it('GA wave 2 · leaf 3: should answer the env\'s signing allow-set too — every operation at its default Ask me level — so the enroller can scaffold the FILE ops it allows into the machine policy', async () => {
     const h = harness();
     const created = await createLocal(h);
     const result = await enrollLocalDriveEnv({ enrollmentId: created.enrollment.enrollmentId, code: created.enrollment.code, machinePublicKey, deps: h.deps });
-    expect(result).toMatchObject({ ok: true, serverPolicy: { ops: ['fs_read', 'fs_write'], checkpoint: false } });
+    // The signing allow-set rides the answer too (LEN-7): at the default Ask me level that is every
+    // operation — asking is the machine's decision — and the enroller scaffolds the FILE ops from it.
+    expect(result).toMatchObject({ ok: true, serverPolicy: { ops: ['fs_read', 'fs_write', 'exec', 'pty_open'], checkpoint: false } });
   });
 
   it('given the right code before expiry and a valid Ed25519 SPKI key, should pin key + fingerprint + server keyId, consume the code, and hand back the server public key to pin', async () => {
@@ -149,9 +151,10 @@ describe('enrollLocalDriveEnv — the machine presents the code and its public k
       serverKeyId: 'srv-k1',
       serverPublicKey: Buffer.from(identity.signingKey.publicKey).toString('base64'),
       ownerId: 'user-1',
-      serverPolicy: { ops: ['fs_read', 'fs_write'], checkpoint: false },
-      // LEN-7: the computer's access level rides the answer; no owner approval data does (ADR 0010).
+      // LEN-7: the computer's access level rides the answer, and the signing allow-set derived from it
+      // (every operation at Ask me); no owner approval data does (ADR 0010).
       accessLevel: 'ask_me',
+      serverPolicy: { ops: ['fs_read', 'fs_write', 'exec', 'pty_open'], checkpoint: false },
     });
     const sibling = h.fake.local.get(env.id)!;
     expect(sibling.machinePublicKey).toBe(machinePublicKey);
@@ -611,7 +614,7 @@ describe('LEN-2 — enrolment writes no owner approval data', () => {
     const h = harness();
     const { env } = await createLocal(h);
     expect(h.fake.local.get(env.id)?.accessLevel).toBe('ask_me');
-    const chosen = await createDriveEnv({ driveId: DRIVE_ID, name: 'mac-full', createdBy: 'user-1', local: { label: 'mac', ownerId: 'user-1', serverPolicy: { ops: ['fs_read', 'fs_write', 'exec', 'pty_open'], checkpoint: false }, accessLevel: 'full_access' }, deps: h.deps });
+    const chosen = await createDriveEnv({ driveId: DRIVE_ID, name: 'mac-full', createdBy: 'user-1', local: { label: 'mac', ownerId: 'user-1', accessLevel: 'full_access' }, deps: h.deps });
     expect(chosen.ok && h.fake.local.get(chosen.env.id)?.accessLevel).toBe('full_access');
   });
 

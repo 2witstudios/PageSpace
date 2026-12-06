@@ -4,18 +4,18 @@ import type { MachineHostCredential } from '../credentials/serialize.js';
 import { createDesktopFsRunner } from './desktop-fs-runner.js';
 
 /**
- * What Desktop main sends the worker when it forks it (LEN-7, LEN-10).
- * `legacyOperationLimit` is present ONLY for a pairing made by a Desktop build
- * before access levels: the three switches its owner chose then stay a local
- * limit until PageSpace sends the level the owner picks in the one dialog
- * Desktop shows on the next connect. A pairing made now sends none — the
- * access level alone decides what this computer may do.
+ * What Desktop main sends the worker when it forks it (LEN-7, LEN-10). It
+ * carries NO operation limit: the access level alone decides what this
+ * computer may do. A computer paired before levels existed is not connected
+ * until its owner has chosen a level in the one dialog Desktop shows on the
+ * next connect, so the worker is never forked for one that has none. Desktop
+ * builds from before access levels enforce their three switches in the worker
+ * bundled with them.
  */
 type Launch = {
   host: string;
   ownerId: string;
   credential: MachineHostCredential;
-  legacyOperationLimit?: readonly ('exec' | 'fs_read' | 'fs_write' | 'pty_open')[];
   root: string;
   rootDevice: string;
   rootInode: string;
@@ -55,7 +55,7 @@ export function runDesktopWorker() {
       process.disconnect?.();
       return;
     }
-    const { host, credential, legacyOperationLimit } = launch;
+    const { host, credential } = launch;
     const { root, rootDevice, rootInode, nativeHelper, windowsRootId } = launch;
     let folderUnavailable = false;
     const isApprovedRootAvailable = () => {
@@ -95,7 +95,6 @@ export function runDesktopWorker() {
       },
       desktop: {
         policyContent: JSON.stringify(policy),
-        ...(legacyOperationLimit !== undefined && { legacyOperationLimit: [...legacyOperationLimit] }),
         isApprovedRootAvailable,
         onStatus: (status) => { if (process.connected) process.send?.(status); },
       },
