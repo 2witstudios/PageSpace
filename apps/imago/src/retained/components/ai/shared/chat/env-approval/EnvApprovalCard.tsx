@@ -162,19 +162,33 @@ export function plainRequest(pending: PendingApprovalView): { headline: string; 
 
 /**
  * One sentence on what allowing covers — the MACHINE's own word for it
- * (`coverage`), turned into a line the owner can decide on. `undefined` only
- * for an older server that sent none: then nothing is claimed.
+ * (`coverage`), turned into a line the owner can decide on, that follows the
+ * scope the owner has chosen: the main button remembers for THIS chat, so the
+ * line must not say "from any chat". The programs are not listed here — the
+ * wire carries the machine's word for the coverage, not the list — so the line
+ * says where they are named: the command line above. `undefined` only for an
+ * older server that sent none: then nothing is claimed.
  */
-export function coverageSentence(coverage: ApprovalCoverage | undefined): string | null {
+export function coverageSentence(coverage: ApprovalCoverage | undefined, scope: EnvApprovalScope = 'chat'): string | null {
+  // What the chosen scope remembers. `null`: nothing is.
+  const remembered = scope === 'chat' ? 'for this chat' : scope === 'until_revoked' ? 'until you revoke it' : null;
   switch (coverage) {
     case 'program':
-      return 'Allowing also covers these programs when they run again from any chat, for as long as you choose below.';
+      return remembered === null
+        ? 'Allowing runs this once. Nothing is remembered, so the programs in this command line ask again.'
+        : `Allowing also remembers the programs in this command line ${remembered}, so they run again without asking.`;
     case 'command':
-      return 'Allowing covers only this exact command line — one byte different asks again.';
+      return remembered === null
+        ? 'Allowing runs only this exact command line. Nothing is remembered — one byte different asks again.'
+        : `Allowing remembers only this exact command line ${remembered} — one byte different asks again.`;
     case 'folder':
-      return 'Allowing also covers file operations in this folder, for as long as you choose below.';
+      return remembered === null
+        ? 'Allowing runs this once. Nothing is remembered, so file operations in this folder ask again.'
+        : `Allowing also remembers file operations in this folder ${remembered}.`;
     case 'file':
-      return 'Allowing covers only the files listed here, for as long as you choose below.';
+      return remembered === null
+        ? 'Allowing covers only the files listed here. Nothing is remembered.'
+        : `Allowing remembers only the files listed here ${remembered}.`;
     case 'never':
       return 'This is never remembered: you will be asked again next time.';
     default:
@@ -356,8 +370,8 @@ export function EnvApprovalCard({ part }: EnvApprovalCardProps) {
             <code className="rounded bg-muted px-1 font-mono text-xs">{plainRequest(loaded).what}</code> in{' '}
             <code className="rounded bg-muted px-1 font-mono text-xs">{loaded.request.cwd}</code> on this computer.
           </p>
-          {coverageSentence(coverage) !== null ? (
-            <p className="mt-1 text-xs text-muted-foreground" data-testid="env-approval-coverage">{coverageSentence(coverage)}</p>
+          {coverageSentence(coverage, scope) !== null ? (
+            <p className="mt-1 text-xs text-muted-foreground" data-testid="env-approval-coverage">{coverageSentence(coverage, scope)}</p>
           ) : null}
           {files.length > 0 ? (
             <ul className="mt-2 space-y-0.5 font-mono text-xs" data-testid="env-approval-files">

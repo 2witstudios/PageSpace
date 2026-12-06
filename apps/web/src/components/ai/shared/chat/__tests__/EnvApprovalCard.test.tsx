@@ -228,7 +228,8 @@ describe("EnvApprovalCard — one click, plainly, remembered for this chat", () 
     const summary = screen.getByTestId('env-approval-summary');
     expect(summary.textContent?.replace(/\s+/g, ' ').trim()).toBe('Your assistant wants to run sh -c git status in /home/o/proj on this computer.');
     expect(summary.querySelector('code')?.textContent).toBe('sh -c git status');
-    expect(screen.getByTestId('env-approval-coverage').textContent).toBe('Allowing also covers these programs when they run again from any chat, for as long as you choose below.');
+    // The main button remembers for THIS chat, so the sentence says so — it used to say "from any chat".
+    expect(screen.getByTestId('env-approval-coverage').textContent).toBe('Allowing also remembers the programs in this command line for this chat, so they run again without asking.');
     // Identifiers, environment and limits are behind "Details".
     const details = screen.getByTestId('env-approval-request').closest('details')!;
     expect(details.open).toBe(false);
@@ -243,6 +244,17 @@ describe("EnvApprovalCard — one click, plainly, remembered for this chat", () 
     const select = screen.getByTestId('env-approval-scope') as HTMLSelectElement;
     expect(select.value).toBe('chat');
     expect([...select.options].map((option) => option.textContent)).toEqual(['for this chat', 'just this once', 'until I revoke it']);
+  });
+
+  it('LEN-3: the sentence on what allowing covers follows the scope the owner picks', async () => {
+    mockSimpleRoute();
+    renderCard();
+    await waitFor(() => expect(screen.getByTestId('env-approval-summary')).toBeTruthy());
+    expect(screen.getByTestId('env-approval-coverage').textContent).toBe('Allowing also remembers the programs in this command line for this chat, so they run again without asking.');
+    fireEvent.change(screen.getByLabelText('Remember for'), { target: { value: 'until_revoked' } });
+    expect(screen.getByTestId('env-approval-coverage').textContent).toBe('Allowing also remembers the programs in this command line until you revoke it, so they run again without asking.');
+    fireEvent.change(screen.getByLabelText('Remember for'), { target: { value: 'once' } });
+    expect(screen.getByTestId('env-approval-coverage').textContent).toBe('Allowing runs this once. Nothing is remembered, so the programs in this command line ask again.');
   });
 
   it('LEN-3 / LEN-7: the card names the computer’s access level once the request is loaded — not before — and says "local environment" only for a computer with none', async () => {
@@ -286,7 +298,7 @@ describe("EnvApprovalCard — one click, plainly, remembered for this chat", () 
   it('LEN-4: an exact-command approval says allowing covers only this exact command line', async () => {
     mockSimpleRoute({ ...PENDING, coverage: 'command' });
     renderCard();
-    await waitFor(() => expect(screen.getByTestId('env-approval-coverage').textContent).toBe('Allowing covers only this exact command line — one byte different asks again.'));
+    await waitFor(() => expect(screen.getByTestId('env-approval-coverage').textContent).toBe('Allowing remembers only this exact command line for this chat — one byte different asks again.'));
   });
 
   it('DENY posts the decision alone — refusing to run is not the dangerous direction', async () => {

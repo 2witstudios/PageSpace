@@ -94,7 +94,8 @@ export function policyWarnings(policy: PolicyWarningInput, options: PolicyWarnin
       warnings.push({
         code: 'root_is_home',
         message:
-          `A policy root (${wide}) covers your whole home directory: file operations run without a click anywhere inside it, which includes ~/.ssh, your shell startup files and every project on this machine at once. ` +
+          // LEN-9: a write into a credential folder asks at every level, so the warning must not say otherwise.
+          `A policy root (${wide}) covers your whole home directory: file operations run without a click anywhere inside it, which is every project on this machine at once. A write into a credential folder such as ~/.ssh still asks at every level. ` +
           'Narrow "roots" in the policy file to the specific project directories you meant, then restart the daemon.',
       });
     }

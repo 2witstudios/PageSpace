@@ -61,7 +61,9 @@ describe('A6: root_is_home — enrolling from $HOME scopes an agent to .ssh and 
     const warnings = withRoots([HOME]);
     expect(warnings.map((w) => w.code)).toEqual(['root_is_home']);
     expect(warnings[0]!.message).toContain(HOME);
-    expect(warnings[0]!.message).toMatch(/\.ssh/);
+    // It still names ~/.ssh — to say that a write there asks at every level (LEN-9), not that it runs without a click.
+    expect(warnings[0]!.message).toMatch(/\.ssh still asks at every level/);
+    expect(warnings[0]!.message).not.toMatch(/without a click anywhere inside it, which includes/);
     expect(warnings[0]!.message).toMatch(/roots/);
     expect(warnings[0]!.message).not.toContain('\n');
   });

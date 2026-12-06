@@ -98,7 +98,7 @@ it.each([
   // LEN-3: the main view is the files and the folder; the identifiers are behind Details; the level is named.
   const summary = await screen.findByTestId('env-approval-summary');
   expect(summary.textContent?.replace(/\s+/g, ' ').trim()).toBe('Your assistant wants to read 1 file in /frozen/project on this computer.');
-  expect(screen.getByTestId('env-approval-coverage').textContent).toBe('Allowing also covers file operations in this folder, for as long as you choose below.');
+  expect(screen.getByTestId('env-approval-coverage').textContent).toBe('Allowing also remembers file operations in this folder for this chat.');
   expect(screen.getByTestId('env-approval-level').textContent).toBe('Ask me');
   const frozen = screen.getByTestId('env-approval-request');
   expect(frozen.textContent).toContain('/frozen/project/read.txt');
