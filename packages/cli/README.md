@@ -356,7 +356,8 @@ second surprises people:
   and one byte different asks again. Approvals live in
   `~/.pagespace/env-approvals.json` (yours, 0600; a file anybody else can write is ignored), and
   PageSpace can revoke one (from the environment's settings, over a signed frame the daemon checks
-  against its pinned key) but never add one.
+  against its pinned key). It cannot write that file; the one way it can add one is by answering a card for a request your
+  computer already froze — which is your signed-in session's trust, as described above.
 
 **A file write can become a command.** `fs_write` inside your roots runs without a prompt, because
 writing a file looks like the harmless half of this. It is not: a file's *contents* can be a

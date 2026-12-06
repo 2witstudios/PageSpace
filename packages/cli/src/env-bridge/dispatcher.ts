@@ -571,10 +571,11 @@ export function createDispatcher(deps: DispatcherDeps): Dispatcher {
       return { kind: 'dropped', reason: 'revoke_bad_signature' };
     }
     if (frame.approvalId !== undefined) {
-      // THE ASYMMETRY (GA wave 2, leaf 8): the server may delete exactly one
+      // THE ASYMMETRY (GA wave 2, leaf 8): this frame can delete exactly one
       // approval by id — verified under the approval-revoke domain — and can
-      // never add one: no frame writes to the approvals store, and this
-      // branch never touches the key or the enrollment.
+      // add none; this branch never touches the key or the enrollment. The one
+      // way the server adds an approval is elsewhere: a click it signs for a
+      // request this machine froze (ADR 0010, accepted consequence).
       const removed = deps.approvals === undefined ? 0 : await deps.approvals.revoke(frame.approvalId);
       if (removed === null) {
         // The file still holds it and could not be rewritten: the approval is

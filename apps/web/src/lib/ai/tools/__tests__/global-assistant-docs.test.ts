@@ -18,6 +18,7 @@ const read = (path: string) => readFileSync(join(repoRoot, path), 'utf8');
 
 const posture = read('docs/security/local-environment-bridge.md');
 const customerPage = read('apps/marketing/src/app/docs/security/local-environments/page.tsx');
+const cliReadme = read('packages/cli/README.md');
 const changelog = read('CHANGELOG.md');
 const settingsCopy = read('apps/web/src/components/settings/GlobalAssistantVisibilityToggle.tsx');
 
@@ -117,6 +118,13 @@ describe('the posture document', () => {
     expect(posture).toMatch(/with no passkey asked for anywhere \(ADR 0010\)/);
     expect(posture).not.toMatch(/verify the owner.s passkey/);
   });
+
+  it('no longer says, anywhere, that the server "can never add" an approval — the accepted consequence is that it can (R-13)', () => {
+    // A revoke frame cannot add one; a click the server signs can, and it can make it standing. The layers table
+    // carried the pre-ADR sentence beside a register row that says the opposite.
+    expect(posture).not.toMatch(/can never add one/);
+    expect(posture).toMatch(/one way it can add one is the accepted consequence/);
+  });
 });
 
 describe('the customer page does not read better than the internal document', () => {
@@ -126,6 +134,17 @@ describe('the customer page does not read better than the internal document', ()
     expect(customerPage).toMatch(/switch that computer \*\*off\*\*/);
     expect(customerPage).toMatch(/visibility does not widen who may drive the computer/);
     expect(customerPage).toMatch(/every command and terminal waits for one click per new\s*\n?\s*program/);
+  });
+
+  it('states the accepted consequence of a one-click approval as ADR 0010 records it — never the bound that was withdrawn', () => {
+    // The page is hard-wrapped, so a phrase may break across lines: match on whitespace runs.
+    const phrase = (text: string) => new RegExp(text.split(' ').join('\\s+'));
+    // R-13: a server holding the signing key can answer a card for a request the machine froze, AND can make that
+    // approval standing. The first wording of the decision said it could not; that was false and is withdrawn.
+    expect(customerPage).toMatch(phrase('could answer a card for a request your own computer had already frozen'));
+    expect(customerPage).toMatch(phrase('lasting permission you did not choose, which stays on your computer until you revoke it'));
+    expect(customerPage).not.toMatch(/could not[^.]*?lasting permission you did not choose/);
+    expect(customerPage).not.toMatch(/can never add one/);
   });
 
   it('says a cloud environment needs no switch, and that the limit is what you can already do there', () => {
@@ -182,5 +201,12 @@ describe('the changelog', () => {
     const entry = changelog.slice(0, changelog.indexOf('a file write that could become a command'));
     expect(entry).toMatch(/does not widen who may drive the machine/);
     expect(entry).toMatch(/passkey-verified click/);
+  });
+});
+
+describe('the CLI README', () => {
+  it('does not tell an owner the server can never add an approval (R-13: a click it signs can)', () => {
+    expect(cliReadme).not.toMatch(/but never add one/);
+    expect(cliReadme).toMatch(/one way it can add one is by answering a card/);
   });
 });

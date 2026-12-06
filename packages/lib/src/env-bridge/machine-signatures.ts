@@ -246,7 +246,7 @@ export interface ApprovalRevokeBinding extends RevokeBinding {
   readonly approvalId: string;
 }
 
-/** Canonical bytes the server signs to revoke ONE approval on the machine. The server may only ever REVOKE an approval this way; nothing on the wire can add one. */
+/** Canonical bytes the server signs to revoke ONE approval on the machine. This frame can only delete an approval; the one way the server can add one is a click it signs for a request the machine froze — the signed-in session's trust (ADR 0010, accepted consequence). */
 export function encodeApprovalRevokeForSigning(binding: ApprovalRevokeBinding): Uint8Array {
   return encode({ domain: REVOKE_APPROVAL_SIGNING_DOMAIN, envId: binding.envId, enrollmentId: binding.enrollmentId, keyId: binding.keyId, issuedAt: binding.issuedAt, approvalId: binding.approvalId });
 }

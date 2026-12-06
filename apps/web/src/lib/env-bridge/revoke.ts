@@ -145,8 +145,10 @@ export interface ApprovalRevokeFrameInput extends RevokeFrameInput {
  * approval-revoke domain over `{envId, enrollmentId, keyId, issuedAt,
  * approvalId}` by the key this enrollment pinned. The daemon deletes exactly
  * that entry and stays connected; nothing on this path touches the key. This
- * is the ONLY thing the server can do to an approval — it can never add one:
- * the machine file is authoritative for allow.
+ * frame can only delete — but it is not the only way the server can affect an
+ * approval: a click it signs adds one, for a request the machine itself froze,
+ * and that is the signed-in session's trust (ADR 0010, accepted consequence).
+ * The machine file is authoritative for allow.
  */
 export function buildApprovalRevokeFrame(input: ApprovalRevokeFrameInput, keyring: Pick<ServerSigningKeyring, 'get'>): { ok: true; frame: RevokeFrame; keyId: string } | { ok: false; reason: 'signing_key_unavailable' } {
   const key = input.serverKeyId === null ? null : keyring.get(input.serverKeyId);

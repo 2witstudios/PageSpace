@@ -141,9 +141,10 @@ Each guarantee is followed by its exact limit.
   account. You choose what a click remembers: this chat only (the default), just this once, or
   until you revoke it. *Limit: what stands behind your click is your signed-in session. Someone
   who controlled PageSpace's servers could answer a card for a request your own computer had
-  already frozen and was waiting on. They could not invent a request, change one, or turn one
-  click into a lasting permission you did not choose, and every request is recorded on both
-  sides — but this is a trust we ask of you, not one a passkey enforces.*
+  already frozen and was waiting on — and could answer it with a lasting permission you did not
+  choose, which stays on your computer until you revoke it. They could not invent a request or
+  change one, and every request is recorded on both sides — but this is a trust we ask of you,
+  not one a passkey enforces.*
 
 
 
@@ -231,8 +232,7 @@ chat tomorrow with no prompt, and does not let \`rm\` run. Approving a shell or 
 a program approves everything that shell or interpreter can do. A command line whose programs
 cannot be pinned down (\`$(…)\`, \`eval\`, a nested \`sh -c\`) is remembered by its **exact
 command line**: approving it covers that line and no other — one byte different asks again.
-Opening a terminal is never remembered. Approvals live on your machine, in \`~/.pagespace/env-approvals.json\`, and PageSpace can
-never add one. To withdraw one today: delete its entry from that file (the daemon re-reads the
+Opening a terminal is never remembered. Approvals live on your machine, in \`~/.pagespace/env-approvals.json\`, and PageSpace cannot write to that file. The one way it can add one is by answering a card for a request your computer already froze — which is the trust described above, not a guarantee. To withdraw one today: delete its entry from that file (the daemon re-reads the
 file at every decision, so the change takes effect on the next request; keep the file owned by
 you and readable by you alone, or the daemon ignores it entirely), or restart the daemon to
 drop the ones scoped "until the daemon stops". **Settings → Local environments** now lists every
