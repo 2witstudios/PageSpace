@@ -61,6 +61,13 @@ export const PAUSE_SIGNING_DOMAIN = 'pagespace-env-bridge/pause/v1';
  * update is the one frame that can WIDEN what a machine pre-approves (to Full
  * access), which is exactly why it is signed under the key the enrollment
  * pinned and bound to the enrollment, the key id and the issue time.
+ *
+ * The signature carries no clock: freshness is the DAEMON's rule, and it is a
+ * rule about RAISING. An update older than the newest one seen may not raise
+ * the level; one that lowers it is applied whatever its age, because a
+ * correctly signed lower level can only make the machine ask more or run less.
+ * (Refusing it left the machine above the level the owner set whenever a
+ * server replica's clock was behind the last one's.)
  */
 export const ACCESS_LEVEL_SIGNING_DOMAIN = 'pagespace-env-bridge/access-level/v1';
 
