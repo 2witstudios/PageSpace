@@ -34,7 +34,6 @@ import { envEnrollHandler, envTokenHandler } from './commands/env.js';
 import { envConnectHandler } from './commands/env/connect.js';
 import { envDisconnectHandler } from './commands/env/disconnect.js';
 import { envPolicyHandler } from './commands/env/policy.js';
-import { envOwnerKeysHandler } from './commands/env/owner-keys.js';
 import { keysHandler } from './commands/keys/wizard.js';
 import { versionHandler } from './commands/version.js';
 import { whoamiHandler } from './commands/whoami.js';
@@ -116,11 +115,10 @@ const AUTH_EXEMPT_HANDLERS = new Set([
   envTokenHandler,
   // The daemon and its local helpers likewise: `env connect` earns its own
   // socket token from the machine key on every connect, `env disconnect`
-  // signals a local process, and `env policy` / `env owner-keys` read local files.
+  // signals a local process, and `env policy` reads a local file.
   envConnectHandler,
   envDisconnectHandler,
   envPolicyHandler,
-  envOwnerKeysHandler,
   // An AI agent's own account (ADR 0008): `signup --agent` and `login --agent`
   // establish a credential from scratch, like `login`; `agent claim`,
   // `rotate-secret` and `create-key` act on the stored agent credential itself

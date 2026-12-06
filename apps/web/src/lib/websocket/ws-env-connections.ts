@@ -1,3 +1,4 @@
+import type { AccessLevel } from '@pagespace/lib/env-bridge/access-level';
 import { ENV_SUPERSEDED_CLOSE_CODE, ENV_SUPERSEDED_CLOSE_REASON } from '@pagespace/lib/env-bridge/bridge-session';
 import type { WebSocket } from 'ws';
 import { logger } from '@pagespace/lib/logging/logger-config';
@@ -56,6 +57,10 @@ export interface EnvConnectionMetadata {
   pauseAckedForMs?: number;
   /** The `pausedAt` a delivery is currently awaiting an ack for; cleared on ack or failure so the next heartbeat retries. */
   pauseInFlightForMs?: number;
+  /** ACCESS LEVEL (LEN-8): the level the machine has ACKNOWLEDGED with a signed `access_level_result` on this socket — only the ack sets this, so a level the row carries and the machine has not confirmed is delivered again. */
+  accessLevelAcked?: AccessLevel;
+  /** A level delivery is currently awaiting its ack on this socket; one at a time. */
+  accessLevelInFlight?: boolean;
 }
 
 export interface RegisterEnvConnectionInput {
@@ -298,6 +303,21 @@ export function markEnvPauseAcked(ws: WebSocket, pausedAtMs: number): void {
     metadata.pauseAckedForMs = pausedAtMs;
     metadata.pauseInFlightForMs = undefined;
   }
+}
+
+/** ACCESS LEVEL (LEN-8): the machine ACKNOWLEDGED `level` with a signed `access_level_result` on this socket — only the ack sets this. */
+export function markEnvAccessLevelAcked(ws: WebSocket, level: AccessLevel): void {
+  const metadata = connectionMetadata.get(ws);
+  if (metadata) {
+    metadata.accessLevelAcked = level;
+    metadata.accessLevelInFlight = false;
+  }
+}
+
+/** Whether a level delivery is awaiting its ack on this socket (`false` = none; set on failure so the next heartbeat retries). */
+export function markEnvAccessLevelInFlight(ws: WebSocket, inFlight: boolean): void {
+  const metadata = connectionMetadata.get(ws);
+  if (metadata) metadata.accessLevelInFlight = inFlight;
 }
 
 /** A delivery of the pause stamped at `pausedAtMs` is awaiting its ack (`undefined` = none; set on failure so the next heartbeat retries). */

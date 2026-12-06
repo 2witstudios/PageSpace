@@ -201,3 +201,48 @@ describe('drizzle/0281 + 0282 local environments (substrate, then drive_env_loca
     });
   });
 });
+
+describe('drizzle/0405 local_env_access_levels (LEN-7, LEN-8, LEN-13)', () => {
+  const levels = loadContaining(/ADD CONSTRAINT "drive_env_local_access_level_check"/);
+
+  it('should exist and be exactly one migration — run db:generate if it does not', () => {
+    const files = readdirSync(MIGRATIONS_DIR).filter((file) => file.endsWith('.sql'));
+    expect(files.filter((file) => file.startsWith('0405_'))).toEqual(['0405_local_env_access_levels.sql']);
+    expect(levels.file).toBe('0405_local_env_access_levels.sql');
+  });
+
+  it('should add exactly the three columns the levels and the exceptions need on drive_env_local, and no others', () => {
+    const added = [...levels.code.matchAll(/ALTER TABLE "drive_env_local" ADD COLUMN "([^"]+)"/g)].map((m) => m[1]).sort();
+    expect(added).toEqual(['accessLevel', 'agentExceptions', 'effectiveAccessLevel']);
+    expect(levels.code).not.toMatch(/ALTER TABLE "drive_env_local" DROP COLUMN/);
+  });
+
+  it('should leave the level columns NULLable with NO default — NULL is reserved for a computer paired before levels existed', () => {
+    expect(levels.code).toMatch(/ADD COLUMN "accessLevel" text;/);
+    expect(levels.code).toMatch(/ADD COLUMN "effectiveAccessLevel" text;/);
+    expect(levels.code).not.toMatch(/"accessLevel" text NOT NULL/);
+    expect(levels.code).not.toMatch(/"accessLevel"[^;]*DEFAULT/);
+  });
+
+  it('should default per-agent exceptions to an empty array, NOT NULL — no agent is restricted until the owner says so', () => {
+    expect(levels.code).toMatch(/ADD COLUMN "agentExceptions" jsonb DEFAULT '\[\]'::jsonb NOT NULL;/);
+  });
+
+  it('should CHECK each level column against the closed set, with the NULL arm for a pre-level computer', () => {
+    expect(levels.code).toMatch(/CHECK \("drive_env_local"\."accessLevel" IS NULL OR "drive_env_local"\."accessLevel" IN \('files_only', 'ask_me', 'full_access'\)\)/);
+    expect(levels.code).toMatch(/CHECK \("drive_env_local"\."effectiveAccessLevel" IS NULL OR "drive_env_local"\."effectiveAccessLevel" IN \('files_only', 'ask_me', 'full_access'\)\)/);
+    expect(levels.code).toContain(`jsonb_typeof("drive_env_local"."agentExceptions") = 'array'`);
+  });
+
+  it('should widen the approval-mirror scope CHECK to admit the chat scope (LEN-3) and nothing else', () => {
+    expect(levels.code).toMatch(/ALTER TABLE "drive_env_approvals" DROP CONSTRAINT "drive_env_approvals_scope_check";/);
+    expect(levels.code).toMatch(/CHECK \("drive_env_approvals"\."scope" IN \('chat', 'session', '30d', 'until_revoked'\)\)/);
+  });
+
+  it('should write NO data migration — existing rows keep their stored values (LEN-7, LEN-12): no UPDATE, no backfill', () => {
+    expect(levels.code).not.toMatch(/\bUPDATE\b/i);
+    expect(levels.code).not.toMatch(/\bINSERT\b/i);
+    expect(levels.code).not.toMatch(/visibleToGlobalAssistant/);
+    expect(levels.code).not.toMatch(/ownerCredentials/);
+  });
+});

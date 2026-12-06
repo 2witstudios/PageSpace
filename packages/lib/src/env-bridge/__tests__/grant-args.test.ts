@@ -156,7 +156,7 @@ describe('executionRequestForFrame — decideExecution consumes the SAME project
   ] as const)('%s: a grant whose argsHash is the projection hash is ALLOWED end to end with the frame\'s own fields', (_t, frame, expected) => {
     const request = grantRequestForFrame(frame);
     const grant = { grantId: 'g1', envId: 'env1', principal, op: request.op, argsHash: sha(request.args), iat: 0, exp: 60_000, nonce: 'n1' };
-    const verdict = decideExecution({ grant, request: executionRequestForFrame(frame), machinePolicy: machine, serverPolicy: server, capabilities: advertised, probe });
+    const verdict = decideExecution({ grant, request: executionRequestForFrame(frame), machinePolicy: machine, serverPolicy: server, capabilities: advertised, probe, accessLevel: 'full_access' });
     expect(verdict.kind).toBe('allow');
     if (verdict.kind !== 'allow') return;
     expect(verdict.request).toMatchObject(expected);

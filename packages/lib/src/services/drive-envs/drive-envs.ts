@@ -36,6 +36,8 @@ import {
 import { planEnvDelete } from '../../drive-envs/plan-env-delete';
 import type { DriveEnvDTO, DriveEnvSpriteStatus, DriveEnvLocalStatus, DriveEnvServerPolicy, DriveEnvServerPolicyDTO } from '../../drive-envs/env-contract';
 import { parseServerPolicy } from '../../env-bridge/policy-types';
+import { accessLevelOps, type AccessLevel } from '../../env-bridge/access-level';
+import type { DriveEnvAgentException } from '@pagespace/db/schema/drive-env-local';
 import {
   checkDriveEnvAllowance,
   getDriveEnvLimit,
@@ -107,6 +109,16 @@ export interface LocalEnvFacts {
   capabilities: { shell: boolean; pty: boolean; fs: boolean; checkpoint: boolean } | null;
   /** Stop (GA wave 3): `pausedAt IS NOT NULL` — the owner paused its grants. */
   paused: boolean;
+  /**
+   * LEN-7: the computer's access level — Files only, Ask me or Full access.
+   * `null` only for a computer paired before access levels existed whose owner
+   * has not chosen one yet.
+   */
+  accessLevel: AccessLevel | null;
+  /** LEN-8: the level the machine reported it effectively applies (its policy file can only lower it); `null` until its first signed ack. */
+  effectiveAccessLevel: AccessLevel | null;
+  /** LEN-13: per-agent exceptions — No access, or Ask me on a Full access computer. Empty by default. */
+  agentExceptions: readonly DriveEnvAgentException[];
 }
 
 /** What a missing or unparseable stored policy projects as: the column's own backstop. */
@@ -132,7 +144,7 @@ export function toDriveEnvDTO(row: DriveEnvRecord, local?: LocalEnvFacts): Drive
     if (local === undefined) {
       throw new Error(`drive env ${row.id} is local but no drive_env_local facts were supplied to toDriveEnvDTO`);
     }
-    return { ...base, substrate: 'local', status: local.status, label: local.label, enrolled: local.enrolled, serverPolicy: local.serverPolicy, ownerId: local.ownerId, capabilities: local.capabilities, paused: local.paused };
+    return { ...base, substrate: 'local', status: local.status, label: local.label, enrolled: local.enrolled, serverPolicy: local.serverPolicy, ownerId: local.ownerId, capabilities: local.capabilities, paused: local.paused, accessLevel: local.accessLevel, effectiveAccessLevel: local.effectiveAccessLevel, agentExceptions: local.agentExceptions.map((exception) => ({ ...exception })) };
   }
   return { ...base, substrate: 'sprite', status: deriveDriveEnvStatus(row) };
 }
@@ -243,13 +255,18 @@ export async function createDriveEnv({
   /**
    * Present for a LOCAL env: the machine's human label, its OWNER (the
    * enrolling user — the one `bindPolicy = 'owner'` keys on) and the explicit
-   * SERVER POLICY the owner chose in the dialog (GA wave 1: what PageSpace may
-   * ask this machine to do; the column default is a backstop, never a path).
+   * SERVER POLICY the owner chose (GA wave 1: what PageSpace may ask this
+   * machine to do; the column default is a backstop, never a path).
+   * `accessLevel` (LEN-7) is the one knob that policy is derived from — the
+   * caller passes both and a test pins that they agree — and
+   * `visibleToGlobalAssistant` (LEN-12) whether the owner's assistants may
+   * see the computer from the start (they may, by default).
    * The env row and its `drive_env_local` sibling are minted in ONE store
    * step, with a one-time enrollment code whose hash is stored and whose value
    * is returned once — the policy lands in that same transaction.
    */
-  local?: { label: string; ownerId: string; serverPolicy: DriveEnvServerPolicy; desktop?: DesktopEnrollment };
+  // No allow-set is taken: the store derives it from the level (LEN-7).
+  local?: { label: string; ownerId: string; accessLevel?: AccessLevel; visibleToGlobalAssistant?: boolean; desktop?: DesktopEnrollment };
   deps: CreateDriveEnvDeps;
 }): Promise<CreateDriveEnvResult> {
   if (local && !local.desktop && !deps.identity) throw new Error('createDriveEnv: a local env needs identity deps (random, hash, newEnrollmentId)');
@@ -294,7 +311,8 @@ export async function createDriveEnv({
       enrollmentId: local.desktop?.enrollmentId ?? issued!.enrollmentId,
       enrollmentCodeHash: issued?.codeHash ?? null,
       enrollmentCodeExpiresAt: issued ? new Date(issued.exp) : null,
-      serverPolicy: local.serverPolicy,
+      ...(local.accessLevel !== undefined && { accessLevel: local.accessLevel }),
+      ...(local.visibleToGlobalAssistant !== undefined && { visibleToGlobalAssistant: local.visibleToGlobalAssistant }),
       desktop: local.desktop,
     },
   });
@@ -428,27 +446,10 @@ export async function reissueLocalEnvEnrollmentCode({
   return { ok: true, enrollment: { enrollmentId: row.enrollmentId, code: issued.code, expiresAt } };
 }
 
-/**
- * Where the owner's passkeys come from at enrolment, and the WebAuthn identity
- * assertions must be made under (hardening B, leaf B1). Injected rather than
- * imported so the enrolment service stays free of the passkey store and the
- * environment, and so the pinning is testable without a browser.
- */
-export interface OwnerCredentialSource {
-  /** The relying-party id (`WEBAUTHN_RP_ID`). */
-  readonly rpId: string;
-  /** The origin (`WEBAUTHN_ORIGIN`). */
-  readonly origin: string;
-  /** The owner's registered credentials — public keys only. An owner with none yields `[]`, which pins an empty set. */
-  list(ownerId: string): Promise<readonly { credentialId: string; publicKeyCose: string }[]>;
-}
-
 export interface LocalEnvIdentityServiceDeps {
   store: Pick<DriveEnvStore, 'findLocalByEnrollmentId' | 'pinMachineKey' | 'setChallenge' | 'consumeChallenge'>;
   now: () => Date;
   identity: LocalEnvIdentityDeps;
-  /** The owner's passkeys, pinned once at enrolment (leaf B1). */
-  ownerCredentials: OwnerCredentialSource;
   /**
    * Mint the socket token for a proven machine. The policy is the whole
    * contract; the row facts say WHOSE token it is (the machine's owner) and
@@ -468,6 +469,7 @@ export type EnrollLocalDriveEnvResult =
    * `ownerId` rides the answer so the enroller can scaffold `principals: [owner]` on the machine (D-6, defence in depth);
    * `serverPolicy` rides it so the enroller can scaffold the FILE ops PageSpace may ask for into the machine policy
    * (GA wave 2, Tier A) — the enroller never writes `exec` into machine `ops`, whatever this says (Tier B).
+   * `accessLevel` (LEN-7) rides it so the enroller can tell the owner, at the keyboard, what the computer will ask about.
    */
   | {
       ok: true;
@@ -477,17 +479,9 @@ export type EnrollLocalDriveEnvResult =
       serverPublicKey: string;
       ownerId: string;
       serverPolicy: { ops: string[]; checkpoint: boolean };
-      /**
-       * The owner's passkeys for the machine to PIN (hardening B, leaf B1) —
-       * public keys only, plus the rpId and origin an assertion must be made
-       * under. This is the answer to "how does the machine know a human
-       * clicked": from here on it verifies an assertion itself instead of
-       * taking the server's word. An empty `credentials` means the owner has
-       * no passkey, and the machine will say so and refuse chat approvals.
-       */
-      ownerCredentials: { rpId: string; origin: string; credentials: { credentialId: string; publicKeyCose: string }[] };
+      accessLevel: AccessLevel | null;
     }
-  | { ok: false; reason: 'not_found' | 'revoked' | 'already_enrolled' | 'bad_public_key' | 'race' | 'owner_credentials_unavailable' | EnrollmentCodeDenyReason };
+  | { ok: false; reason: 'not_found' | 'revoked' | 'already_enrolled' | 'bad_public_key' | 'race' | EnrollmentCodeDenyReason };
 
 /**
  * The machine presents the one-time code and its freshly generated PUBLIC key;
@@ -495,6 +489,9 @@ export type EnrollLocalDriveEnvResult =
  * pin (invariants 2 and 3). Order: find → revoked → already enrolled → key
  * shape → code (the pure gate) → compare-and-set. The key is validated BEFORE
  * the code is checked so a malformed key never consumes a valid code.
+ *
+ * No owner approval data is read or written (ADR 0010): until 2026-12 this
+ * also pinned the owner's passkeys for a check the machine no longer makes.
  */
 export async function enrollLocalDriveEnv({
   enrollmentId,
@@ -506,7 +503,7 @@ export async function enrollLocalDriveEnv({
   code: unknown;
   /** Base64 SPKI DER, as the daemon sent it. */
   machinePublicKey: unknown;
-  deps: Pick<LocalEnvIdentityServiceDeps, 'store' | 'now' | 'identity' | 'ownerCredentials'>;
+  deps: Pick<LocalEnvIdentityServiceDeps, 'store' | 'now' | 'identity'>;
 }): Promise<EnrollLocalDriveEnvResult> {
   const row = await deps.store.findLocalByEnrollmentId(enrollmentId);
   if (!row) return { ok: false, reason: 'not_found' };
@@ -529,31 +526,11 @@ export async function enrollLocalDriveEnv({
   });
   if (!verdict.ok) return { ok: false, reason: verdict.reason };
 
-  // The owner's passkeys are read BEFORE the code is spent, and a failure to
-  // read them REFUSES the enrolment (hardening B, leaf B1): pinning an empty
-  // set because the store hiccuped would leave an owner who does have a
-  // passkey permanently unable to approve in chat, with nothing to explain
-  // it. An owner with genuinely none pins `[]` and is told so at the terminal.
-  let credentials: readonly { credentialId: string; publicKeyCose: string }[];
-  try {
-    credentials = await deps.ownerCredentials.list(row.ownerId);
-  } catch {
-    return { ok: false, reason: 'owner_credentials_unavailable' };
-  }
-  const ownerCredentials = {
-    rpId: deps.ownerCredentials.rpId,
-    origin: deps.ownerCredentials.origin,
-    credentials: credentials.map((credential) => ({ credentialId: credential.credentialId, publicKeyCose: credential.publicKeyCose })),
-  };
-
   const pinned = await deps.store.pinMachineKey({
     envId: row.envId,
     machinePublicKey: machinePublicKey as string,
     machineKeyFingerprint: deps.identity.fingerprint(spki),
     serverKeyId: deps.identity.signingKey.keyId,
-    // Written in the SAME update as the machine key: one trust-on-first-use
-    // moment for both directions of the bridge, and no later path adds one.
-    ownerCredentials,
     // The hash this call VERIFIED, so a re-issue that replaced it in the
     // meantime makes this pin lose rather than admit a superseded code.
     enrollmentCodeHash: row.enrollmentCodeHash,
@@ -571,7 +548,7 @@ export async function enrollLocalDriveEnv({
     serverPublicKey: Buffer.from(deps.identity.signingKey.publicKey).toString('base64'),
     ownerId: row.ownerId,
     serverPolicy: { ops: [...row.serverPolicy.ops], checkpoint: row.serverPolicy.checkpoint },
-    ownerCredentials,
+    accessLevel: row.accessLevel,
   };
 }
 
@@ -744,7 +721,7 @@ export function localFactsFor(row: DriveEnvRecord, sibling: DriveEnvLocalRecord 
   // `enrolled: true` for the dead row, deliberately: with no sibling there is
   // no code to re-issue, and `false` would offer the owner a "new code" that
   // the store must refuse as `not_found`.
-  if (!sibling) return { label: row.name, status: 'disconnected', enrolled: true, serverPolicy: DENY_ALL_SERVER_POLICY, ownerId: null, capabilities: null, paused: false };
+  if (!sibling) return { label: row.name, status: 'disconnected', enrolled: true, serverPolicy: DENY_ALL_SERVER_POLICY, ownerId: null, capabilities: null, paused: false, accessLevel: null, effectiveAccessLevel: null, agentExceptions: [] };
   return {
     label: sibling.label,
     status: deriveLocalEnvStatus({ enrolledAt: sibling.enrolledAt, revokedAt: sibling.revokedAt, lastSeenAt: sibling.lastSeenAt, liveConnection, now }),
@@ -754,6 +731,9 @@ export function localFactsFor(row: DriveEnvRecord, sibling: DriveEnvLocalRecord 
     ownerId: sibling.ownerId,
     capabilities: sibling.capabilities === null ? null : { ...sibling.capabilities },
     paused: sibling.pausedAt !== null,
+    accessLevel: sibling.accessLevel,
+    effectiveAccessLevel: sibling.effectiveAccessLevel,
+    agentExceptions: sibling.agentExceptions.map((exception) => ({ ...exception })),
   };
 }
 
@@ -847,7 +827,7 @@ export type SetLocalEnvPausedResult =
  * carries on with the identity and policy it already had.
  *
  * **Owner-only, by the row, not by a role** ([D-6]) — the same shape as
- * `setLocalEnvServerPolicy`: the security claim is the store's compare-and-set
+ * `setLocalEnvAccessLevel`: the security claim is the store's compare-and-set
  * on `(envId, ownerId, revokedAt IS NULL)`, and the read below runs only
  * AFTER a lost CAS, only to choose the honest typed answer.
  */
@@ -901,7 +881,7 @@ export type SetGlobalAssistantVisibilityResult =
  * one user. It decides only what the assistant can SEE, and therefore address.
  *
  * **Owner-only, by the row, not by a role** — the same shape as
- * `setLocalEnvPaused` and `setLocalEnvServerPolicy`: the security claim is the
+ * `setLocalEnvPaused` and `setLocalEnvAccessLevel`: the security claim is the
  * store's compare-and-set (`drive_env_local.ownerId`, not revoked), and the
  * read below runs only AFTER a lost CAS, only to choose the honest typed
  * answer.
@@ -927,57 +907,126 @@ export async function setGlobalAssistantVisibility({
   return { ok: false, reason: 'not_found' };
 }
 
-export interface SetLocalEnvServerPolicyDeps {
-  store: Pick<DriveEnvStore, 'setServerPolicy' | 'findLocalByEnvId'>;
+// ---------------------------------------------------------------------------
+// Access level and per-agent exceptions (LEN-7, LEN-8, LEN-11, LEN-13) — owner-only, D-6
+// ---------------------------------------------------------------------------
+
+/** The levels in rising order, for "the lower of two levels". */
+const LEVEL_ORDER: Readonly<Record<AccessLevel, number>> = { files_only: 0, ask_me: 1, full_access: 2 };
+
+/** The lower of two levels: an exception, a policy file or a machine's report can only lower what the computer allows. */
+export function lowerAccessLevel(a: AccessLevel, b: AccessLevel): AccessLevel {
+  return (LEVEL_ORDER[a] ?? 0) <= (LEVEL_ORDER[b] ?? 0) ? a : b;
+}
+
+export interface SetLocalEnvAccessLevelDeps {
+  store: Pick<DriveEnvStore, 'setAccessLevel' | 'findLocalByEnvId'>;
   now: () => Date;
 }
 
-export type SetLocalEnvServerPolicyResult =
-  | { ok: true; serverPolicy: DriveEnvServerPolicy }
-  /** No `drive_env_local` row: a Sprite env, an unknown id, or a local env whose owner was erased. */
+export type SetLocalEnvAccessLevelResult =
+  | { ok: true; accessLevel: AccessLevel; serverPolicy: DriveEnvServerPolicyDTO }
   | { ok: false; reason: 'not_found' }
-  /** The requester is not the enrolling user. Carries the owner so the refusal can name who may. */
   | { ok: false; reason: 'not_owner'; ownerId: string }
   | { ok: false; reason: 'revoked' };
 
 /**
- * Replace what PageSpace may ask a LOCAL machine to do — the server's say in
- * the three-way intersection, enforced at signing by `decideSign` (GA wave 1).
+ * Set a computer's ACCESS LEVEL — the one knob that says what an agent may do
+ * on it (LEN-7). PageSpace's own signing allow-set is derived from the level
+ * here (`accessLevelOps`) and written in the SAME compare-and-set, so the two
+ * can never disagree; the caller then sends the machine a signed update.
  *
- * **Owner-only, by the row, not by a role** ([D-6]): the predicate is
- * `drive_env_local.ownerId = requesterId`, so a drive admin who did not enrol
- * the machine is refused exactly as a stranger is. Drive admins keep Delete
- * and Revoke; they never get Policy.
- *
- * **The security claim is the store's compare-and-set**, not a pre-read: ONE
- * `UPDATE … WHERE envId AND ownerId AND revokedAt IS NULL`. The read below
- * runs only AFTER a lost CAS and only to choose the honest typed answer —
- * it never decides, and a row that changed between the two is answered from
- * the row as it now is.
+ * **Owner-only, by the row, not by a role** ([D-6]) — the same shape as
+ * `setLocalEnvAccessLevel`: the predicate is `drive_env_local.ownerId =
+ * requesterId`, so a drive admin who did not enrol the machine is refused
+ * exactly as a stranger is. The read below runs only AFTER a lost CAS and only
+ * to choose the honest typed answer.
  */
-export async function setLocalEnvServerPolicy({
+export async function setLocalEnvAccessLevel({
   envId,
   requesterId,
-  serverPolicy,
+  accessLevel,
   deps,
 }: {
   envId: string;
   /** The acting user — compared against the row's OWNER, never against a drive role. */
   requesterId: string;
-  /** Already validated by `driveEnvServerPolicySchema` at the boundary. */
-  serverPolicy: DriveEnvServerPolicy;
-  deps: SetLocalEnvServerPolicyDeps;
-}): Promise<SetLocalEnvServerPolicyResult> {
-  const written = await deps.store.setServerPolicy({ envId, ownerId: requesterId, serverPolicy, now: deps.now() });
-  if (written) return { ok: true, serverPolicy };
+  accessLevel: AccessLevel;
+  deps: SetLocalEnvAccessLevelDeps;
+}): Promise<SetLocalEnvAccessLevelResult> {
+  const serverPolicy = { ops: accessLevelOps(accessLevel), checkpoint: false };
+  const written = await deps.store.setAccessLevel({ envId, ownerId: requesterId, accessLevel, serverPolicy, now: deps.now() });
+  if (written) return { ok: true, accessLevel, serverPolicy };
   const row = await deps.store.findLocalByEnvId(envId);
   if (!row) return { ok: false, reason: 'not_found' };
   if (row.revokedAt !== null) return { ok: false, reason: 'revoked' };
   if (row.ownerId !== requesterId) return { ok: false, reason: 'not_owner', ownerId: row.ownerId };
-  // The CAS lost to nothing this read can see (the row was revoked and un-revoked,
-  // or re-owned, between the write and the read): answer from the row as it is —
-  // it is live and ours — rather than invent a refusal or claim a write that did not happen.
   return { ok: false, reason: 'revoked' };
+}
+
+export interface SetLocalEnvAgentExceptionsDeps {
+  store: Pick<DriveEnvStore, 'setAgentExceptions' | 'findLocalByEnvId'>;
+  now: () => Date;
+}
+
+export type SetLocalEnvAgentExceptionsResult =
+  | { ok: true; agentExceptions: readonly DriveEnvAgentException[] }
+  | { ok: false; reason: 'not_found' }
+  | { ok: false; reason: 'not_owner'; ownerId: string }
+  | { ok: false; reason: 'revoked' };
+
+/**
+ * Replace a computer's per-agent exceptions (LEN-13): the whole list, each
+ * entry No access or Ask me for the global assistant or one agent page. The
+ * route validates the list against the closed schema and the rule that Ask me
+ * is offered only at Full access before calling; this writes it as given.
+ *
+ * **Owner-only, by the row** ([D-6]): the store's compare-and-set is the
+ * security claim, and the read runs only after a lost CAS to choose the
+ * honest typed answer.
+ */
+export async function setLocalEnvAgentExceptions({
+  envId,
+  requesterId,
+  agentExceptions,
+  deps,
+}: {
+  envId: string;
+  requesterId: string;
+  /** Already validated at the boundary. */
+  agentExceptions: readonly DriveEnvAgentException[];
+  deps: SetLocalEnvAgentExceptionsDeps;
+}): Promise<SetLocalEnvAgentExceptionsResult> {
+  const written = await deps.store.setAgentExceptions({ envId, ownerId: requesterId, agentExceptions: [...agentExceptions], now: deps.now() });
+  if (written) return { ok: true, agentExceptions };
+  const row = await deps.store.findLocalByEnvId(envId);
+  if (!row) return { ok: false, reason: 'not_found' };
+  if (row.revokedAt !== null) return { ok: false, reason: 'revoked' };
+  if (row.ownerId !== requesterId) return { ok: false, reason: 'not_owner', ownerId: row.ownerId };
+  return { ok: false, reason: 'revoked' };
+}
+
+/**
+ * Record the level a computer EFFECTIVELY applies, from its signed
+ * `access_level_result` (LEN-8). The machine reports the level it was sent
+ * and the one its own policy file left it with; only the lower of that and
+ * the level the row carries is ever stored, so a report can lower what the
+ * owner sees and never raise it. A computer with no stored level yet records
+ * nothing: its level is not chosen.
+ */
+export async function recordLocalEnvEffectiveAccessLevel({
+  envId,
+  reported,
+  deps,
+}: {
+  envId: string;
+  /** The `effectiveLevel` the machine signed. */
+  reported: AccessLevel;
+  deps: { store: Pick<DriveEnvStore, 'recordEffectiveAccessLevel' | 'findLocalByEnvId'>; now: () => Date };
+}): Promise<boolean> {
+  const row = await deps.store.findLocalByEnvId(envId);
+  if (!row || row.accessLevel === null || row.revokedAt !== null) return false;
+  return deps.store.recordEffectiveAccessLevel({ envId, effectiveAccessLevel: lowerAccessLevel(row.accessLevel, reported), now: deps.now() });
 }
 
 // ---------------------------------------------------------------------------

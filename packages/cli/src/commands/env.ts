@@ -32,7 +32,8 @@ import { generateMachineKeypair, signWithMachineKey } from '../env-bridge/keypai
 import type { GenerateMachineKeypair, SignWithMachineKey } from '../env-bridge/keypair.js';
 import { BridgeTokenError, mintBridgeToken, postJson, refusalOf } from '../env-bridge/token.js';
 import { defaultPolicyPath, describePolicyWarnings, moveAsidePolicyFile, openPolicyFile, parseMachinePolicyText, writePolicyFile, type OpenedPolicyFile } from '../env-bridge/policy.js';
-import { GRANT_OPS, type GrantOp, type PinnedOwnerApproval } from '../env-bridge/lib-core.js';
+import { GRANT_OPS, type GrantOp } from '../env-bridge/lib-core.js';
+import { ACCESS_LEVEL_LABELS, type AccessLevel } from '../env-bridge/lib-core.js';
 
 type Fetch = typeof globalThis.fetch;
 
@@ -67,6 +68,9 @@ export interface EnvEnrollHandlerDeps {
  * owner's click on the exact normalised command, however permissive the
  * server policy is. File operations inside the roots are Tier A — bounded by
  * the roots, so a deliberate setup is enough and they run headless.
+ * (A computer set to Full access in PageSpace runs commands without asking
+ * only if the owner ALSO adds `exec` to the policy file's `ops`: the level
+ * and the file must agree — LEN-8.)
  */
 export const HEADLESS_MACHINE_OPS: readonly GrantOp[] = ['fs_read', 'fs_write'];
 
@@ -77,33 +81,6 @@ export const HEADLESS_MACHINE_OPS: readonly GrantOp[] = ['fs_read', 'fs_write'];
  * an op outside the closed union yields `[]` (ask about everything), never a
  * guess.
  */
-/**
- * The owner's passkeys as the enroll response carried them, validated
- * STRICTLY into the shape the machine pins (hardening B, leaf B1).
- *
- * This is trust on first use, so it is also the only moment the value is
- * accepted at all — `env connect` reads what was pinned and never updates it,
- * and no frame can (leaf B5). Anything that is not exactly the expected shape
- * yields `null`: the machine then knows it cannot prove a human clicked and
- * refuses chat approvals, which is the fail-closed answer. An owner with no
- * passkey yields a pinned set with `credentials: []` — pinned, and empty, so
- * the daemon can tell "nothing was ever pinned" from "you have no key yet".
- */
-export function pinnedOwnerApprovalFromEnrollment(value: unknown): PinnedOwnerApproval | null {
-  if (value === null || typeof value !== 'object') return null;
-  const { rpId, origin, credentials } = value as { rpId?: unknown; origin?: unknown; credentials?: unknown };
-  if (typeof rpId !== 'string' || rpId.length === 0 || typeof origin !== 'string' || origin.length === 0) return null;
-  if (!Array.isArray(credentials)) return null;
-  const pinned: { credentialId: string; publicKeyCose: string }[] = [];
-  for (const entry of credentials) {
-    if (entry === null || typeof entry !== 'object') return null;
-    const { credentialId, publicKeyCose } = entry as { credentialId?: unknown; publicKeyCose?: unknown };
-    if (typeof credentialId !== 'string' || credentialId.length === 0 || typeof publicKeyCose !== 'string' || publicKeyCose.length === 0) return null;
-    pinned.push({ credentialId, publicKeyCose });
-  }
-  return { rpId, origin, credentials: pinned };
-}
-
 export function machineOpsFromServerPolicy(serverPolicy: unknown): GrantOp[] {
   if (serverPolicy === null || typeof serverPolicy !== 'object') return [];
   const { ops, checkpoint } = serverPolicy as { ops?: unknown; checkpoint?: unknown };
@@ -306,12 +283,9 @@ export function createEnvEnrollHandler(deps: EnvEnrollHandlerDeps): CommandHandl
       ctx.stderr.write(`Enrollment refused: ${await refusalOf(response)}\n`);
       return EXIT_RUNTIME_ERROR;
     }
-    const result = (await response.json()) as { enrollmentId: string; envId: string; serverKeyId: string; serverPublicKey: string; ownerId?: string; serverPolicy?: unknown; ownerCredentials?: unknown };
-
-    // Pinned in the SAME write as the server key: one trust-on-first-use
-    // moment, while the owner is at the keyboard, for both directions.
-    const ownerApproval = pinnedOwnerApprovalFromEnrollment(result.ownerCredentials);
-    const credential: MachineHostCredential = { ...pending, envId: result.envId, serverPublicKey: result.serverPublicKey, serverKeyId: result.serverKeyId, ...(ownerApproval !== null && { ownerApproval }) };
+    const result = (await response.json()) as { enrollmentId: string; envId: string; serverKeyId: string; serverPublicKey: string; ownerId?: string; serverPolicy?: unknown; accessLevel?: unknown };
+    // The machine credential carries the machine key and the pinned server key — nothing about the owner (LEN-2, ADR 0010).
+    const credential: MachineHostCredential = { ...pending, envId: result.envId, serverPublicKey: result.serverPublicKey, serverKeyId: result.serverKeyId };
     // (Codex C11) The code is spent and the server has pinned this key. The
     // pending record already proved the store writable moments ago, so a
     // failure here is transient far more often than not: retry once, and if
@@ -334,6 +308,8 @@ export function createEnvEnrollHandler(deps: EnvEnrollHandlerDeps): CommandHandl
     // B: `exec` is never pre-approved here, so every command reaches `ask`.
     const ops = machineOpsFromServerPolicy(result.serverPolicy);
     const policy = ownerId === null ? null : await scaffoldPolicyForOwner(deps, ctx.env, ownerId, ops);
+    // LEN-7: the computer's access level, to tell the owner what will ask. A computer paired before levels existed has none yet.
+    const accessLevel = typeof result.accessLevel === 'string' && Object.hasOwn(ACCESS_LEVEL_LABELS, result.accessLevel) ? (result.accessLevel as AccessLevel) : null;
 
     if (intent.flags.json) {
       ctx.stdout.write(
@@ -343,8 +319,7 @@ export function createEnvEnrollHandler(deps: EnvEnrollHandlerDeps): CommandHandl
           serverKeyId: result.serverKeyId,
           host,
           ownerId,
-          // Credential IDS only — never the keys — so a script can see what was pinned without the output carrying key material around.
-          ownerApproval: ownerApproval === null ? null : { rpId: ownerApproval.rpId, origin: ownerApproval.origin, credentialIds: ownerApproval.credentials.map((credential) => credential.credentialId) },
+          accessLevel,
           policy: policy && { path: policy.path, scaffolded: policy.scaffolded, kept: policy.kept, replacedBackup: policy.replacedBackup, ops: policy.ops },
         })}\n`,
       );
@@ -377,8 +352,16 @@ export function createEnvEnrollHandler(deps: EnvEnrollHandlerDeps): CommandHandl
         for (const warning of describePolicyWarnings(scaffolded, { homedir: deps.homedir })) ctx.stderr.write(`${warning.message}\n`);
       }
     }
-    // What was pinned about YOU, said plainly at the one moment it is decided (hardening B).
-    if (!intent.flags.json) ctx.stdout.write(`${describeOwnerApprovalPinning(ownerApproval)}\n`);
+    // LEN-7: what this computer will ask about, said at the keyboard. Approving in the chat needs no passkey (LEN-1, LEN-2).
+    if (!intent.flags.json) {
+      const levelText = accessLevel === null
+        ? 'This computer has no access level yet (it was paired before access levels existed): set one in the environment\'s settings in PageSpace.'
+        : `Access level: ${ACCESS_LEVEL_LABELS[accessLevel]}. Change it any time in the environment's settings in PageSpace.`;
+      ctx.stdout.write(
+        `${levelText}\n` +
+          'Approving a command in the PageSpace chat is one click: no passkey is asked for, there or here. The machine still runs only the exact request it showed you.\n',
+      );
+    }
     if (ownerId === null) ctx.stderr.write('The server did not say who the owner of this environment is, so no policy was scaffolded; create ~/.pagespace/env-policy.json yourself with "principals": [<your user id>].\n');
     if (policy?.warning) ctx.stderr.write(`${policy.warning}\n`);
     if (policy?.error) {
@@ -389,33 +372,6 @@ export function createEnvEnrollHandler(deps: EnvEnrollHandlerDeps): CommandHandl
     }
     return EXIT_SUCCESS;
   };
-}
-
-/**
- * The one line `enroll` prints about what this machine will and will not
- * accept as proof that a human clicked (hardening B, leaves B1 and B5).
- * Three honest states, never a silent one.
- */
-export function describeOwnerApprovalPinning(pinned: PinnedOwnerApproval | null): string {
-  if (pinned === null) {
-    return (
-      'This server did not send your passkeys, so this machine pinned NONE. ' +
-      'Approvals in the PageSpace chat will be refused (the machine cannot verify that a human clicked) and every request that is not pre-approved will prompt in the terminal running "pagespace env connect". ' +
-      'Register a passkey in PageSpace and re-enrol this machine to use chat approvals.'
-    );
-  }
-  if (pinned.credentials.length === 0) {
-    return (
-      'You have no passkey registered, so this machine pinned an EMPTY set of owner credentials. ' +
-      'Approvals in the PageSpace chat will be refused until you register a passkey and RE-ENROL this machine — a credential can never be added to a machine afterwards, by PageSpace or by anyone else, which is what makes the check worth anything. ' +
-      'Until then, requests that are not pre-approved prompt in the terminal running "pagespace env connect".'
-    );
-  }
-  const plural = pinned.credentials.length === 1 ? 'passkey' : 'passkeys';
-  return (
-    `Pinned ${pinned.credentials.length} of your ${plural} (${pinned.origin}). ` +
-    'From now on this machine verifies YOUR click itself: an approval in the PageSpace chat must carry a signature from one of these keys, over the exact request this machine froze. PageSpace cannot make one, and cannot add another key to this list — re-enrol to change it. Run "pagespace env owner-keys" to see them.'
-  );
 }
 
 async function storeWithOneRetry(store: CredentialStore, host: string, credential: MachineHostCredential, profile: string): Promise<{ ok: true } | { ok: false; error: string }> {

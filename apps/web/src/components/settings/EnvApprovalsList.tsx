@@ -46,7 +46,7 @@ export interface EnvApprovalsListProps {
   driveId?: string;
 }
 
-const SCOPE_LABEL: Record<DriveEnvApprovalDTO['scope'], string> = { session: 'until that daemon restarts', '30d': 'for 30 days', until_revoked: 'until revoked' };
+const SCOPE_LABEL: Record<DriveEnvApprovalDTO['scope'], string> = { chat: 'for that chat', session: 'until that daemon restarts', '30d': 'for 30 days', until_revoked: 'until revoked' };
 
 /** What a revoke answer means, in the owner's words. Exported for its own test. */
 export function describeRevokeAnswer(status: number, body: { reason?: unknown; removed?: unknown } | null): { title: string; description: string; gone: boolean } {

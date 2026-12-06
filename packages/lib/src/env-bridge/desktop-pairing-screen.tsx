@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState, type FormEvent } from 'react';
-import { desktopPairingAction, desktopPairingSurfaces, desktopPairingUserCode, type DesktopPairingBrowserHandoff, type DesktopPairingSurface } from './desktop-pairing';
+import { desktopPairingSurfaces, desktopPairingUserCode, type DesktopPairingBrowserHandoff, type DesktopPairingSurface } from './desktop-pairing';
 import { DesktopPairingCodeApproval } from './desktop-pairing-code-approval';
 import {
   desktopPairingUnavailable, LOCAL_ENV_CLI_SETUP, requestDesktopPairing, tryOpenDesktopPairing,
@@ -18,7 +18,13 @@ interface PairingDrive {
   role?: string | null;
 }
 
-export function DesktopPairingScreen({ surface, accountHref, drives, loading, driveError, reloadDrives, getDesktopClient, post, verify }: {
+/**
+ * Connect this computer (LEN-5). Started from the web — outside Desktop —
+ * the owner picks a drive and the server issues a request Desktop opens; a
+ * signed-in session is all it takes. Started inside Desktop, the device code
+ * and the system browser do the linking. No passkey is asked for anywhere.
+ */
+export function DesktopPairingScreen({ surface, accountHref, drives, loading, driveError, reloadDrives, getDesktopClient, post }: {
   surface: DesktopPairingSurface;
   accountHref: string;
   drives: readonly PairingDrive[];
@@ -27,7 +33,6 @@ export function DesktopPairingScreen({ surface, accountHref, drives, loading, dr
   reloadDrives(): void;
   getDesktopClient(): DesktopPairingClient | undefined;
   post(body: Record<string, string>, signal: AbortSignal): Promise<unknown>;
-  verify(binding: Record<string, string>, signal: AbortSignal): Promise<string>;
 }) {
   const [selected, setSelected] = useState('');
   const [inDesktop, setInDesktop] = useState(false);
@@ -35,9 +40,8 @@ export function DesktopPairingScreen({ surface, accountHref, drives, loading, dr
   const [handoff, setHandoff] = useState<DesktopPairingBrowserHandoff>();
   const [browserStatus, setBrowserStatus] = useState<'opening' | 'opened' | 'failed'>();
   const [requestId, setRequestId] = useState<string>();
-  const [stage, setStage] = useState<'passkey' | 'issue'>();
+  const [stage, setStage] = useState<'issue'>();
   const [error, setError] = useState('');
-  const [showAccount, setShowAccount] = useState(false);
   const allowed = drives.filter((drive) => !drive.isTrashed && (drive.isOwned || drive.role === 'ADMIN'));
   const driveId = !driveError && allowed.some((drive) => drive.id === selected) ? selected : '';
   const busy = Boolean(stage) || browserStatus === 'opening';
@@ -65,22 +69,17 @@ export function DesktopPairingScreen({ surface, accountHref, drives, loading, dr
   async function confirm(event: FormEvent) {
     event.preventDefault();
     if (getDesktopClient() || !driveId || busy) return;
-    setStage('passkey');
+    setStage('issue');
     setError('');
-    setShowAccount(false);
-    const binding = desktopPairingAction(driveId, window.location.origin);
     try {
       const result = await requestDesktopPairing({
-        verify: (signal) => verify(binding, signal),
-        issue: async (stepUpToken, signal) => {
-          const result = await post({ action: 'issue', driveId, stepUpToken }, signal);
+        issue: async (signal) => {
+          const result = await post({ action: 'issue', driveId }, signal);
           return { requestId: (result as { requestId: string }).requestId };
         },
-        onVerified: () => setStage('issue'),
       });
       setRequestId(result.requestId);
       setError(result.message ?? '');
-      setShowAccount(Boolean(result.showAccountSettings));
     } finally {
       setStage(undefined);
     }
@@ -88,7 +87,7 @@ export function DesktopPairingScreen({ surface, accountHref, drives, loading, dr
 
   return (
     <div className="space-y-4">
-      {reviewCode !== null ? <DesktopPairingCodeApproval initialCode={reviewCode} accountHref={accountHref} post={post} verify={verify} /> : (
+      {reviewCode !== null ? <DesktopPairingCodeApproval initialCode={reviewCode} accountHref={accountHref} post={post} /> : (
         <>
           <label className="block space-y-1 text-sm font-medium">
             <span>Drive</span>
@@ -107,7 +106,7 @@ export function DesktopPairingScreen({ surface, accountHref, drives, loading, dr
           {loading && <p role="status">Loading drives…</p>}
           {driveError && <div><p role="alert">Could not load your drives.</p><button type="button" className={buttonClass} onClick={reloadDrives}>Retry</button></div>}
           {!loading && !driveError && allowed.length === 0 && <p>You need a drive you own or administer to connect this computer.</p>}
-          {error && <p role="alert">{error} {showAccount && <a className="underline" href={accountHref}>Open account settings</a>}</p>}
+          {error && <p role="alert">{error}</p>}
           {inDesktop ? (
             desktopProblem ? <p role="alert">{desktopProblem}</p> : (
               <div className="space-y-3">
@@ -134,7 +133,7 @@ export function DesktopPairingScreen({ surface, accountHref, drives, loading, dr
           ) : (
             <form className="flex flex-wrap items-center gap-3" onSubmit={(event) => void confirm(event)}>
               <button className={buttonClass} disabled={!driveId || busy}>
-                {stage === 'passkey' ? 'Verifying passkey…' : stage === 'issue' ? 'Creating pairing request…' : 'Confirm with a passkey'}
+                {stage === 'issue' ? 'Creating pairing request…' : 'Create pairing request'}
               </button>
               <button type="button" className="text-sm underline" disabled={busy} onClick={() => setReviewCode('')}>Enter a device code</button>
             </form>

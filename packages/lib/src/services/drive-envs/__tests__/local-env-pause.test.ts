@@ -23,7 +23,7 @@ const identity: LocalEnvIdentityDeps = {
 async function harness() {
   const fake = makeDriveEnvStore([], () => NOW);
   const deps = { store: fake.store, getDriveOrgPolicies: async () => null, admitCreator: async () => ({ allowed: true as const }), resolvePayer: async () => ({ payerId: PAYER_ID, tier: 'pro' as const }), now: () => NOW, identity };
-  const created = await createDriveEnv({ driveId: DRIVE_ID, name: 'mac', createdBy: 'owner-1', local: { label: 'mac', ownerId: 'owner-1', serverPolicy: { ops: ['exec'], checkpoint: false } }, deps });
+  const created = await createDriveEnv({ driveId: DRIVE_ID, name: 'mac', createdBy: 'owner-1', local: { label: 'mac', ownerId: 'owner-1' }, deps });
   if (!created.ok) throw new Error(created.reason);
   const later = new Date(NOW.getTime() + 60_000);
   const set = (requesterId: string, paused: boolean) => setLocalEnvPaused({ envId: created.env.id, requesterId, paused, deps: { store: fake.store, now: () => later } });
@@ -37,7 +37,7 @@ describe('setLocalEnvPaused — owner-only, a compare-and-set on the row', () =>
     let row = h.fake.local.get(h.envId)!;
     expect(row.pausedAt).toEqual(h.later);
     expect(row.revokedAt).toBeNull();
-    expect(row.serverPolicy).toEqual({ ops: ['exec'], checkpoint: false });
+    expect(row.serverPolicy).toEqual({ ops: ['fs_read', 'fs_write', 'exec', 'pty_open'], checkpoint: false });
     expect(await h.set('owner-1', false)).toEqual({ ok: true, paused: false });
     row = h.fake.local.get(h.envId)!;
     expect(row.pausedAt).toBeNull();

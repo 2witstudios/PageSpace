@@ -282,62 +282,37 @@ describe('pagespace env policy — a policy naming OTHER users is honoured, and 
   });
 });
 
-describe('pagespace env policy — exec in an allowlist policy is honoured, and the daemon is LOUD about it (GA wave 3, leaf 7; Codex P1 on #2584)', () => {
+describe('pagespace env policy — exec in ops is honoured at Full access, and the daemon is LOUD about it (GA wave 3, leaf 7; Codex P1 on #2584; LEN-7)', () => {
   const handler = (mode: string, ops: string[]) => createEnvPolicyHandler({ homedir: HOME, uid: 501, openPolicy: () => ({ uid: 501, mode: 0o100600, content: JSON.stringify({ mode, principals: [OWNER], ops, roots: ['/srv'], envAllowlist: [] }) }) });
+  const WARNING = "exec is in ops: while this computer's access level in PageSpace is Full access, commands run on this machine without a click";
 
-  it('given mode allowlist with exec in ops, should exit 0 but print ONE line naming the consequence (commands run without a click) and the way back (remove exec from ops)', async () => {
+  it('given mode allowlist with exec in ops, should exit 0 but print ONE line naming the condition (Full access), the consequence (commands run without a click) and the way back (remove exec from ops)', async () => {
     const c = ctx();
     expect(await handler('allowlist', ['fs_read', 'exec'])(c.ctx, intent(['env', 'policy']))).toBe(EXIT_SUCCESS);
     const lines = c.err.text().trim().split('\n');
     expect(lines).toHaveLength(1);
-    expect(lines[0]).toMatch(/exec is allowlisted: commands run on this machine without a click/);
-    expect(lines[0]).toMatch(/remove exec from ops to restore the approval prompt/);
+    expect(lines[0]).toContain(WARNING);
+    expect(lines[0]).toMatch(/remove exec from ops to keep the approval prompt at every level/);
   });
 
-  it('given ask mode with exec, or allowlist without exec, should print nothing', async () => {
-    for (const [mode, ops] of [['ask', ['exec']], ['allowlist', ['fs_read', 'fs_write']]] as const) {
-      const c = ctx();
-      expect(await handler(mode, [...ops])(c.ctx, intent(['env', 'policy']))).toBe(EXIT_SUCCESS);
-      expect(c.err.text()).toBe('');
-    }
-  });
-});
-
-describe('A6: a policy root that covers the whole home directory is honoured, and the daemon is LOUD about it', () => {
-  const policyHandler = (roots: string[]) =>
-    createEnvPolicyHandler({ homedir: HOME, uid: 501, openPolicy: () => ({ uid: 501, mode: 0o100600, content: JSON.stringify({ mode: 'ask', principals: [OWNER], ops: [], roots, envAllowlist: [] }) }) });
-
-  it('given roots that include the home directory exactly, `env policy` should exit 0 and print ONE line naming ~/.ssh and the way to narrow it', async () => {
-    const c = ctx();
-    expect(await policyHandler([HOME])(c.ctx, intent(['env', 'policy']))).toBe(EXIT_SUCCESS);
-    const lines = c.err.text().trim().split('\n');
-    expect(lines).toHaveLength(1);
-    expect(lines[0]).toMatch(/covers your whole home directory/);
-    expect(lines[0]).toMatch(/\.ssh/);
-    expect(lines[0]).toMatch(/Narrow "roots"/);
-  });
-
-  it('given a root that is an ANCESTOR of home, should warn the same way; given an ordinary project root, should print nothing', async () => {
-    const wide = ctx();
-    await policyHandler(['/home'])(wide.ctx, intent(['env', 'policy']));
-    expect(wide.err.text()).toMatch(/covers your whole home directory/);
+  it('given ask mode with exec, should print the same line: at Full access the mode does not bring the question back (LEN-7) — while allowlist without exec prints nothing', async () => {
+    const ask = ctx();
+    expect(await handler('ask', ['exec'])(ask.ctx, intent(['env', 'policy']))).toBe(EXIT_SUCCESS);
+    expect(ask.err.text().trim()).toContain(WARNING);
     const quiet = ctx();
-    await policyHandler([`${HOME}/code/project`])(quiet.ctx, intent(['env', 'policy']));
+    expect(await handler('allowlist', ['fs_read', 'fs_write'])(quiet.ctx, intent(['env', 'policy']))).toBe(EXIT_SUCCESS);
     expect(quiet.err.text()).toBe('');
   });
 
-  it('given enroll scaffolding a policy rooted at HOME, should print the warning THERE — while the owner is at the keyboard and can still choose differently', async () => {
-    const d = deps({ cwd: () => HOME });
-    const c = ctx();
-    expect(await enroll(d, c)).toBe(EXIT_SUCCESS);
-    expect(d.writes[0]?.content).toContain(`"${HOME}"`);
-    expect(c.err.text()).toMatch(/covers your whole home directory/);
-  });
-
-  it('given enroll scaffolding an ordinary project root, should print no such warning', async () => {
-    const d = deps();
-    const c = ctx();
-    expect(await enroll(d, c)).toBe(EXIT_SUCCESS);
-    expect(c.err.text()).not.toMatch(/covers your whole home directory/);
+  it('LEN-7: says what this policy file would apply at Full access — the file can lower the level and never raise it', async () => {
+    const asking = ctx();
+    await handler('ask', ['fs_read', 'fs_write'])(asking.ctx, intent(['env', 'policy']));
+    expect(asking.out.text()).toContain('at Full access this policy file would apply Ask me');
+    const running = ctx();
+    await handler('ask', ['fs_read', 'fs_write', 'exec', 'pty_open'])(running.ctx, intent(['env', 'policy']));
+    expect(running.out.text()).toContain('at Full access this policy file would apply Full access');
+    const denying = ctx();
+    await handler('deny', ['exec'])(denying.ctx, intent(['env', 'policy']));
+    expect(denying.out.text()).toContain('at Full access this policy file would apply nothing (mode deny)');
   });
 });

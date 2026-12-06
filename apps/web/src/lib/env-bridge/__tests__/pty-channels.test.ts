@@ -318,12 +318,26 @@ describe('PtyChannelRegistry', () => {
       expect(t.registry.beginAnswer('ch_1')).toBe(false);
     });
 
-    it('given a click the machine could not verify (approval_unproven), should keep waiting', async () => {
+    it('LEN-1: a click the machine REFUSED as a decision ends the waiting terminal denied', async () => {
+      const t = setup(() => askPending(Date.now() + 60_000));
+      const r = recorder();
+      await t.registry.open({ envId: ENV, principal: PRINCIPAL, cols: 80, rows: 24, listener: r.listener });
+      expect(t.registry.completeApproval('ch_1', { type: 'grant_denied', grantId: 'grant_2', reason: 'approval_mismatch', sig: 'AAAA' })).toBe(true);
+      expect(r.events).toEqual(['pending:ch_1', 'exit:null:denied']);
+    });
+
+    it('LEN-1 rollout: a daemon that predates one-click approvals answers approval_unproven — it used no decision, so the waiting terminal keeps waiting', async () => {
       const t = setup(() => askPending(Date.now() + 60_000));
       const r = recorder();
       await t.registry.open({ envId: ENV, principal: PRINCIPAL, cols: 80, rows: 24, listener: r.listener });
       expect(t.registry.completeApproval('ch_1', { type: 'grant_denied', grantId: 'grant_2', reason: 'approval_unproven', sig: 'AAAA' })).toBe(true);
+      // Nothing ended: the question still stands for the terminal's own prompt.
       expect(r.events).toEqual(['pending:ch_1']);
+      expect(t.registry.beginAnswer('ch_1')).toBe(true);
+      t.registry.endAnswer('ch_1');
+      // …so a later answer to that same question is still taken.
+      expect(t.registry.completeApproval('ch_1', { type: 'grant_denied', grantId: 'grant_2', reason: 'declined', sig: 'AAAA' })).toBe(true);
+      expect(r.events).toEqual(['pending:ch_1', 'exit:null:declined']);
     });
 
     it('given a deny, or the question expiring, should end the waiting terminal', async () => {

@@ -21,7 +21,7 @@ vi.mock('@/lib/websocket/ws-security', () => ({
   validateMessageSize: vi.fn(() => ({ valid: true })),
   isSecureConnection: vi.fn(() => true),
 }));
-vi.mock('@/lib/drive-envs/drive-envs-runtime', () => ({ getDriveEnvStore: vi.fn(), getGrantAuditStore: vi.fn(), listUnacknowledgedEnvApprovalRevokes: vi.fn(async () => []), markEnvApprovalAcknowledged: vi.fn(async () => null), expireSessionEnvApprovalsForOtherEpoch: vi.fn(async () => 0) }));
+vi.mock('@/lib/drive-envs/drive-envs-runtime', () => ({ getDriveEnvStore: vi.fn(), getGrantAuditStore: vi.fn(), listUnacknowledgedEnvApprovalRevokes: vi.fn(async () => []), markEnvApprovalAcknowledged: vi.fn(async () => null), expireSessionEnvApprovalsForOtherEpoch: vi.fn(async () => 0), recordEnvEffectiveAccessLevel: vi.fn(async () => true) }));
 vi.mock('@/lib/websocket/env-activity-events', () => ({ broadcastEnvActivity: vi.fn() }));
 vi.mock('@pagespace/lib/auth/env-bridge-signing-key', () => ({ loadServerSigningKeyring: vi.fn() }));
 vi.mock('@pagespace/lib/logging/logger-config', () => ({
@@ -32,17 +32,18 @@ import { sessionService } from '@pagespace/lib/auth/session-service';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { isLocalEnvsEnabled } from '@pagespace/lib/services/drive-envs/local-envs-enabled';
 import { getConnectionFingerprint, isSecureConnection, validateMessageSize } from '@/lib/websocket/ws-security';
-import { expireSessionEnvApprovalsForOtherEpoch, getDriveEnvStore, getGrantAuditStore, listUnacknowledgedEnvApprovalRevokes, markEnvApprovalAcknowledged } from '@/lib/drive-envs/drive-envs-runtime';
+import { expireSessionEnvApprovalsForOtherEpoch, getDriveEnvStore, getGrantAuditStore, listUnacknowledgedEnvApprovalRevokes, markEnvApprovalAcknowledged, recordEnvEffectiveAccessLevel } from '@/lib/drive-envs/drive-envs-runtime';
 import { createGrantAuditFake } from '@/test/grant-audit-fake';
 import { broadcastEnvActivity } from '@/lib/websocket/env-activity-events';
 import { loadServerSigningKeyring } from '@pagespace/lib/auth/env-bridge-signing-key';
 import { LOCAL_ENV_HEARTBEAT_WINDOW_MS } from '@pagespace/lib/services/drive-envs/drive-envs';
 import { decodeFrame, encodeFrame, type Frame } from '@pagespace/lib/env-bridge/frame-codec';
-import { encodeHelloForSigning, encodeResultForSigning, machineResultBindingId, resultHashForFrame, type MachineResultFrame } from '@pagespace/lib/env-bridge/machine-signatures';
+import { encodeHelloForSigning, encodeResultForSigning, machineResultBindingId, resultHashForFrame, verifyAccessLevel, type AccessLevelFrame, type MachineResultFrame } from '@pagespace/lib/env-bridge/machine-signatures';
+import { ACCESS_LEVEL_ACK_TIMEOUT_MS } from '@/lib/env-bridge/access-level';
 import { parseServerSigningKeyring, type SigningKeyPrimitives } from '@pagespace/lib/env-bridge/server-signing-key';
 import { clearAllEnvConnectionsForTesting, getEnvConnection, getEnvConnectionMetadata, readEnvLiveConnection, ENV_SUPERSEDED_CLOSE_CODE, ENV_SUPERSEDED_CLOSE_REASON } from '@/lib/websocket/ws-env-connections';
 import { getEnvBridgeClient } from '@/lib/env-bridge/bridge-client';
-import { envBridgeHash } from '@/lib/env-bridge/crypto';
+import { envBridgeHash, ed25519Verify } from '@/lib/env-bridge/crypto';
 import { ENV_BRIDGE_HELLO_TIMEOUT_MS, ENV_BRIDGE_PING_INTERVAL_MS } from '@/lib/env-bridge/ws-route-config';
 import { APPROVAL_REVOKE_ACK_TIMEOUT_MS } from '@/lib/env-bridge/revoke';
 import { PAUSE_ACK_TIMEOUT_MS } from '@/lib/env-bridge/pause';
@@ -75,10 +76,10 @@ function claimsFor(over: Record<string, unknown> = {}) {
   return { sessionId: 'sess-1', userId: USER, userRole: 'user', tokenVersion: 1, adminRoleVersion: 0, type: 'mcp', scopes: ['env:bridge'], expiresAt: new Date(NOW.getTime() + 3600_000), resourceType: 'drive_env', resourceId: ENV, ...over };
 }
 
-type LocalRow = { envId: string; ownerId: string; enrollmentId: string; machinePublicKey: string | null; serverKeyId: string | null; enrolledAt: Date | null; revokedAt: Date | null; pausedAt: Date | null; pauseOwedAt: Date | null; serverPolicy: { ops: string[]; checkpoint: boolean } };
+type LocalRow = { envId: string; ownerId: string; enrollmentId: string; machinePublicKey: string | null; serverKeyId: string | null; enrolledAt: Date | null; revokedAt: Date | null; pausedAt: Date | null; pauseOwedAt: Date | null; serverPolicy: { ops: string[]; checkpoint: boolean }; accessLevel: 'files_only' | 'ask_me' | 'full_access' | null; };
 function rowFor(over: Partial<LocalRow> = {}): LocalRow {
   // `serverPolicy` is what `sendGrant` consults (decideSign) before a frame goes out: allow every implemented op unless a row says otherwise.
-  return { envId: ENV, ownerId: USER, enrollmentId: 'enr_a', machinePublicKey: spkiB64(machine), serverKeyId: ring.current.keyId, enrolledAt: NOW, revokedAt: null, pausedAt: null, pauseOwedAt: null, serverPolicy: { ops: ['exec', 'fs_read', 'fs_write'], checkpoint: false }, ...over };
+  return { envId: ENV, ownerId: USER, enrollmentId: 'enr_a', machinePublicKey: spkiB64(machine), serverKeyId: ring.current.keyId, enrolledAt: NOW, revokedAt: null, pausedAt: null, pauseOwedAt: null, serverPolicy: { ops: ['exec', 'fs_read', 'fs_write'], checkpoint: false }, accessLevel: null, ...over };
 }
 
 type FakeSocket = WebSocket & { readyState: number; sent: string[]; handlers: Record<string, (...args: unknown[]) => void>; emit: (event: string, ...args: unknown[]) => void };
@@ -733,6 +734,116 @@ describe('env-bridge ws route', () => {
       await settleGate();
       expect(getEnvBridgeClient().pendingCountForEnv(ENV)).toBe(1);
       pending.catch(() => {});
+    });
+  });
+
+  describe('LEN-8 — the access level reaches the machine on every connect, and again until it signs for it', () => {
+    /** Every `access_level` frame the socket has been sent, decoded. */
+    const levelsSent = (ws: FakeSocket): AccessLevelFrame[] =>
+      ws.sent.map((raw) => decodeFrame(raw, { maxFrameBytes: 1 << 20 })).flatMap((decoded) => (decoded.ok && decoded.frame.type === 'access_level' ? [decoded.frame] : []));
+    const machineAck = (frame: AccessLevelFrame, over: Partial<{ effectiveLevel: 'files_only' | 'ask_me' | 'full_access' | null; applied: boolean }> = {}) =>
+      signedResult({ type: 'access_level_result', envId: ENV, issuedAt: frame.issuedAt, level: frame.level, effectiveLevel: frame.level, applied: true, ...over });
+    /** The delivery is a few awaits deep (row read, then the correlator's send): wait until `n` updates are on the socket. */
+    const untilLevels = async (ws: FakeSocket, n: number) => {
+      for (let i = 0; i < 40 && levelsSent(ws).length < n; i += 1) await settleGate();
+      expect(levelsSent(ws).length).toBe(n);
+    };
+    const pong = async (ws: FakeSocket) => {
+      ws.emit('message', Buffer.from(encodeFrame({ type: 'pong', ts: Date.now() })));
+      await flush();
+      await settleGate();
+    };
+
+    it("EXIT CRITERION: on an authorized hello the row’s level goes out as a SIGNED access_level frame — the daemon’s verifier accepts it under the pinned key — and the machine’s signed ack is what marks it; a later pong sends nothing more", async () => {
+      rows.set(ENV, rowFor({ accessLevel: 'full_access' }));
+      const ws = await connectAuthorized();
+      await untilLevels(ws, 1);
+      const level = levelsSent(ws)[0]!;
+      expect(level).toMatchObject({ type: 'access_level', level: 'full_access' });
+      // What the daemon does with it: verify under the key it pinned at enrolment, bound to this env and enrollment.
+      expect(verifyAccessLevel({ frame: level, envId: ENV, enrollmentId: 'enr_a', keyId: ring.current.keyId, issuedAt: level.issuedAt, serverPublicKey: new Uint8Array(ring.get(ring.current.keyId)!.publicKey), verify: ed25519Verify })).toEqual({ ok: true });
+      // Not yet acknowledged: nothing is marked. One delivery is in flight at a time, so a pong while it
+      // waits sends nothing; once its bounded wait has expired, the next pong delivers the level again.
+      expect(getEnvConnectionMetadata(ws)?.accessLevelAcked).toBeUndefined();
+      await pong(ws);
+      expect(levelsSent(ws).length).toBe(1);
+      await vi.advanceTimersByTimeAsync(ACCESS_LEVEL_ACK_TIMEOUT_MS + 1);
+      await pong(ws);
+      await untilLevels(ws, 2);
+
+      // The machine's SIGNED ack: the level the row carries is now what this socket knows the machine holds.
+      ws.emit('message', Buffer.from(machineAck(levelsSent(ws).at(-1)!)));
+      await flush();
+      await settleGate();
+      expect(getEnvConnectionMetadata(ws)?.accessLevelAcked).toBe('full_access');
+      expect(recordEnvEffectiveAccessLevel).toHaveBeenCalledWith({ envId: ENV, reported: 'full_access' });
+      expect(events()).toContain('env_bridge_access_level_delivered');
+      // Acknowledged: a later pong sends nothing more.
+      const settled = ws.sent.length;
+      await pong(ws);
+      expect(levelsSent(ws).length).toBe(2);
+      expect(ws.sent.length).toBe(settled);
+    });
+
+    it('a computer with NO level (paired before levels existed) is delivered nothing on hello and nothing on a pong — nothing is widened by guessing', async () => {
+      const ws = await connectAuthorized();
+      await settleGate();
+      await settleGate();
+      expect(levelsSent(ws)).toEqual([]);
+      await pong(ws);
+      expect(levelsSent(ws)).toEqual([]);
+    });
+
+    it("a level the owner changed ELSEWHERE reaches this replica’s machine on the next pong — one ping interval, no restart — and the level the machine reports it applies is recorded", async () => {
+      rows.set(ENV, rowFor({ accessLevel: 'ask_me' }));
+      const ws = await connectAuthorized();
+      await untilLevels(ws, 1);
+      ws.emit('message', Buffer.from(machineAck(levelsSent(ws)[0]!)));
+      await flush();
+      await settleGate();
+      expect(getEnvConnectionMetadata(ws)?.accessLevelAcked).toBe('ask_me');
+
+      // The owner lowers the computer from another replica (or the Desktop app); only the row changes here.
+      rows.set(ENV, rowFor({ accessLevel: 'files_only' }));
+      await pong(ws);
+      await untilLevels(ws, 2);
+      const delivered = levelsSent(ws).at(-1)!;
+      expect(delivered.level).toBe('files_only');
+      // A policy file on the machine lowers what it applies: the lower level is what gets recorded.
+      ws.emit('message', Buffer.from(machineAck(delivered)));
+      await flush();
+      await settleGate();
+      expect(getEnvConnectionMetadata(ws)?.accessLevelAcked).toBe('files_only');
+      expect(recordEnvEffectiveAccessLevel).toHaveBeenLastCalledWith({ envId: ENV, reported: 'files_only' });
+    });
+
+    it('a FORGED ack (another machine’s key) does not count: the level is delivered again on the next pong', async () => {
+      rows.set(ENV, rowFor({ accessLevel: 'ask_me' }));
+      const ws = await connectAuthorized();
+      await untilLevels(ws, 1);
+      const level = levelsSent(ws)[0]!;
+      ws.emit('message', Buffer.from(signedResult({ type: 'access_level_result', envId: ENV, issuedAt: level.issuedAt, level: 'ask_me', effectiveLevel: 'ask_me', applied: true }, rogue)));
+      await flush();
+      await settleGate();
+      expect(getEnvConnectionMetadata(ws)?.accessLevelAcked).toBeUndefined();
+      expect(recordEnvEffectiveAccessLevel).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(ACCESS_LEVEL_ACK_TIMEOUT_MS + 1);
+      await pong(ws);
+      await untilLevels(ws, 2);
+    });
+
+    it('an ack for a level the machine did NOT apply leaves the socket unacknowledged — the row’s level is still what the server believes, and it is retried', async () => {
+      rows.set(ENV, rowFor({ accessLevel: 'ask_me' }));
+      const ws = await connectAuthorized();
+      await untilLevels(ws, 1);
+      const level = levelsSent(ws)[0]!;
+      ws.emit('message', Buffer.from(machineAck(level, { applied: false })));
+      await flush();
+      await settleGate();
+      expect(getEnvConnectionMetadata(ws)?.accessLevelAcked).toBeUndefined();
+      expect(getEnvConnectionMetadata(ws)?.accessLevelInFlight).toBe(false);
+      // The bounded wait is the same one a pause uses; the heartbeat keeps trying.
+      expect(ACCESS_LEVEL_ACK_TIMEOUT_MS).toBeGreaterThan(0);
     });
   });
 

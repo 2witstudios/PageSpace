@@ -39,8 +39,8 @@ export const requestEnvApprovalInputSchema = z.object({
   envId: environmentIdSchema.optional().describe('The envId from that same tool result, verbatim.'),
 });
 
-/** The scopes the owner may choose on the card; mirrors `APPROVAL_SCOPES` in the pure core. */
-export const ENV_APPROVAL_SCOPES = ['once', 'session', '30d', 'until_revoked'] as const;
+/** The scopes the owner may choose on the card; mirrors `APPROVAL_SCOPES` in the pure core. `chat` (LEN-3) remembers the answer for this one conversation. */
+export const ENV_APPROVAL_SCOPES = ['once', 'chat', 'session', '30d', 'until_revoked'] as const;
 export type EnvApprovalScope = (typeof ENV_APPROVAL_SCOPES)[number];
 
 /**
@@ -61,6 +61,17 @@ export const ENV_APPROVAL_STDOUT_MAX_CHARS = 200_000;
 export const ENV_APPROVAL_STDERR_MAX_CHARS = 50_000;
 // Keep the file preview in whole base64 groups so a truncated prefix remains decodable.
 export const ENV_APPROVAL_READ_MAX_BASE64_CHARS = 200_000;
+
+/**
+ * What the owner is told when the MACHINE answers `approval_unproven`
+ * (`outcome: 'failed'`). Only a daemon that predates one-click approvals
+ * (ADR 0010) says it: that software still requires the passkey proof and
+ * cannot use a click. Nothing ran and no decision was consumed, so the
+ * question is put back — the terminal on that computer can still answer it.
+ * The machine's own reason leads, so a reader of a log can join the two.
+ */
+export const APPROVAL_UNPROVEN_MESSAGE =
+  'approval_unproven: this computer is running a version of PageSpace (Desktop, or the pagespace CLI) that predates one-click approvals and still requires the passkey proof, so it cannot use this approval. Update PageSpace on that computer. Until then, the request can only be approved where that software asks for it: in the terminal running "pagespace env connect", if it has one.';
 
 export const requestEnvApprovalOutputSchema = z
   .object({

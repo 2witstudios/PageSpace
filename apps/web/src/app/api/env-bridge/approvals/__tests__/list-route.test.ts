@@ -96,7 +96,8 @@ describe('no code path sends an approval TO the machine (GA wave 2 invariant, se
     expect(start).toBeGreaterThan(0);
     const body = source.slice(start, source.indexOf('\n    },', start));
     expect(body).toMatch(/\.update\(driveEnvApprovals\)\s*\.set\(\{ expiresAt: now \}\)/);
-    expect(body).toMatch(/eq\(driveEnvApprovals\.scope, 'session'\)/);
+    // `chat` rows (LEN-3) live in the daemon process exactly like `session` rows, and expire with it.
+    expect(body).toMatch(/inArray\(driveEnvApprovals\.scope, \['chat', 'session'\]\)/);
     expect(body).not.toMatch(/insert\(|revokedAt|revokeAcknowledgedAt|expiresAt: null/);
   });
 

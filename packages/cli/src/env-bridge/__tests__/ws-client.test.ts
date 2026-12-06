@@ -51,7 +51,7 @@ function harness(overrides: Partial<BridgeConnectionDeps> = {}) {
     url: 'wss://pagespace.test/api/env-bridge/ws?envId=env_1',
     mintToken: vi.fn(async () => `tok_${++tokens}`),
     hello: () => HELLO,
-    dispatcher: { handle: vi.fn(async (frame: Frame): Promise<DispatchResult> => { handled.push(frame); return frame.type === 'ping' ? { kind: 'reply', frame: { type: 'pong', ts: 9 } } : { kind: 'reply', frame: { type: 'grant_denied', grantId: 'g1', reason: 'x', sig: 'AAAA' } }; }) },
+    dispatcher: { onConnect: vi.fn(() => {}), handle: vi.fn(async (frame: Frame): Promise<DispatchResult> => { handled.push(frame); return frame.type === 'ping' ? { kind: 'reply', frame: { type: 'pong', ts: 9 } } : { kind: 'reply', frame: { type: 'grant_denied', grantId: 'g1', reason: 'x', sig: 'AAAA' } }; }) },
     audit: { record: async (entry) => void audits.push(entry) },
     createSocket: (url, headers) => { const s = new FakeSocket(url, headers); sockets.push(s); return s; },
     deleteKey: vi.fn(async () => undefined),
@@ -109,7 +109,7 @@ describe('ws-client — lifted reconnect/backoff/heartbeat; state driven by redu
     const DATA: Frame = { type: 'pty_data', sessionId: 'pty_1', seq: 0, dataB64: '', mac: 'AAAA' };
     const h = harness({
       onSocketClosed,
-      dispatcher: { handle: vi.fn(async (frame: Frame): Promise<DispatchResult> => (frame.type === 'ping' ? { kind: 'reply', frame: { type: 'pong', ts: 9 } } : { kind: 'reply', frame: { type: 'grant_denied', grantId: 'g1', reason: 'x', sig: 'AAAA' }, after: () => void order.push(`after:${h.socket().sent.length}`) })) },
+      dispatcher: { onConnect: () => {}, handle: vi.fn(async (frame: Frame): Promise<DispatchResult> => (frame.type === 'ping' ? { kind: 'reply', frame: { type: 'pong', ts: 9 } } : { kind: 'reply', frame: { type: 'grant_denied', grantId: 'g1', reason: 'x', sig: 'AAAA' }, after: () => void order.push(`after:${h.socket().sent.length}`) })) },
     });
     h.connection.start();
     await flush();
@@ -163,6 +163,7 @@ describe('ws-client — lifted reconnect/backoff/heartbeat; state driven by redu
     const abandoned = vi.fn();
     const h = harness({
       dispatcher: {
+        onConnect: vi.fn(() => {}),
         handle: vi.fn(async (frame: Frame): Promise<DispatchResult> =>
           frame.type === 'ping' ? { kind: 'reply', frame: { type: 'pong', ts: 9 } } : new Promise<DispatchResult>((resolve) => { approve = resolve; }),
         ),
@@ -272,7 +273,7 @@ describe('ws-client — lifted reconnect/backoff/heartbeat; state driven by redu
   });
 
   it('R7: a verified revoke deletes the key, closes the socket, reports revoked, and NEVER reconnects', async () => {
-    const h = harness({ dispatcher: { handle: async () => ({ kind: 'revoke_verified' }) } });
+    const h = harness({ dispatcher: { onConnect: () => {}, handle: async () => ({ kind: 'revoke_verified' }) } });
     h.connection.start();
     await flush();
     h.socket().open();
@@ -307,6 +308,20 @@ describe('ws-client — lifted reconnect/backoff/heartbeat; state driven by redu
     h.socket().open();
     expect(h.socket().sent).toEqual([encodeFrame(HELLO)]);
     expect(h.deps.mintToken).toHaveBeenCalledTimes(3);
+  });
+
+  it('LEN-8: every NEW socket is announced to the dispatcher before that socket exists — once for the first connect and once more for each reconnect', async () => {
+    const h = harness();
+    const socketsWhenAnnounced: number[] = [];
+    vi.mocked(h.deps.dispatcher.onConnect).mockImplementation(async () => { socketsWhenAnnounced.push(h.sockets.length); });
+    h.connection.start();
+    await flush();
+    h.socket().open();
+    h.socket().drop();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(h.sockets).toHaveLength(2);
+    // Announced while no socket yet existed for that connection: nothing can reach the machine ahead of the cap.
+    expect(socketsWhenAnnounced).toEqual([0, 1]);
   });
 
   it('backoff resets after a successful handshake and is capped at maxMs', async () => {
@@ -414,7 +429,7 @@ describe('GA wave 3 — a `paused` dispatch result: the signed ack goes back and
   afterEach(() => vi.useRealTimers());
   it('should send the pause_result frame and neither close nor delete the key', async () => {
     const ack: Frame = { type: 'pause_result', envId: 'env_1', pausedAt: 5, killed: 1, sig: 'AAAA' };
-    const h = harness({ dispatcher: { handle: async (frame: Frame) => (frame.type === 'pause' ? { kind: 'paused', pausedAt: 5, killed: 1, dropped: 0, frame: ack } : { kind: 'reply', frame: { type: 'pong', ts: 1 } }) } });
+    const h = harness({ dispatcher: { onConnect: () => {}, handle: async (frame: Frame) => (frame.type === 'pause' ? { kind: 'paused', pausedAt: 5, killed: 1, dropped: 0, frame: ack } : { kind: 'reply', frame: { type: 'pong', ts: 1 } }) } });
     void h.connection.start();
     await flush();
     h.socket().open();

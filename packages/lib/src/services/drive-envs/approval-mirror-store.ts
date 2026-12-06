@@ -13,7 +13,8 @@
  */
 import type { DriveEnvApprovalDTO } from '../../drive-envs/env-contract';
 
-export type MirroredApprovalScope = 'session' | '30d' | 'until_revoked';
+/** `chat` (LEN-3) is remembered for one conversation and, like `session`, lives only in the daemon process that holds it. */
+export type MirroredApprovalScope = 'chat' | 'session' | '30d' | 'until_revoked';
 
 export interface DriveEnvApprovalRecord {
   id: string;
@@ -22,7 +23,7 @@ export interface DriveEnvApprovalRecord {
   op: string;
   summary: string;
   scope: MirroredApprovalScope;
-  /** A `session` row's daemon process; NULL for durable scopes. */
+  /** A `chat` or `session` row's daemon process; NULL for durable scopes. */
   daemonEpoch: string | null;
   createdAt: Date;
   expiresAt: Date | null;
@@ -48,7 +49,7 @@ export interface RememberApprovalInput {
   op: string;
   summary: string;
   scope: MirroredApprovalScope;
-  /** For a `session` scope: the env's current daemon epoch (from its last hello). Ignored for durable scopes. */
+  /** For a `chat` or `session` scope: the env's current daemon epoch (from its last hello). Ignored for durable scopes. */
   daemonEpoch?: string | null;
   createdAt: Date;
   expiresAt: Date | null;
@@ -108,7 +109,7 @@ export function toDriveEnvApprovalDTO(row: DriveEnvApprovalRecord, env?: { drive
 
 /** Production DB-backed implementation; lazy imports so a test with a fake never loads the DB graph. */
 export async function createDbApprovalMirrorStore(): Promise<ApprovalMirrorStore> {
-  const [{ db }, { eq, ne, and, or, isNull, isNotNull, gt, desc }, { driveEnvApprovals }, { driveEnvLocal }, { driveEnvs }] = await Promise.all([
+  const [{ db }, { eq, ne, and, or, inArray, isNull, isNotNull, gt, desc }, { driveEnvApprovals }, { driveEnvLocal }, { driveEnvs }] = await Promise.all([
     import('@pagespace/db/db'),
     import('@pagespace/db/operators'),
     import('@pagespace/db/schema/drive-env-approvals'),
@@ -216,8 +217,8 @@ export async function createDbApprovalMirrorStore(): Promise<ApprovalMirrorStore
       const rows = await db
         .update(driveEnvApprovals)
         .set({ expiresAt: now })
-        // Session rows only; a different (or unknown) epoch; not already expired.
-        .where(and(eq(driveEnvApprovals.envId, envId), eq(driveEnvApprovals.scope, 'session'), or(isNull(driveEnvApprovals.daemonEpoch), ne(driveEnvApprovals.daemonEpoch, epoch)), or(isNull(driveEnvApprovals.expiresAt), gt(driveEnvApprovals.expiresAt, now))))
+        // Process-bound rows only (`chat` and `session`); a different (or unknown) epoch; not already expired.
+        .where(and(eq(driveEnvApprovals.envId, envId), inArray(driveEnvApprovals.scope, ['chat', 'session']), or(isNull(driveEnvApprovals.daemonEpoch), ne(driveEnvApprovals.daemonEpoch, epoch)), or(isNull(driveEnvApprovals.expiresAt), gt(driveEnvApprovals.expiresAt, now))))
         .returning({ id: driveEnvApprovals.id });
       return rows.length;
     },

@@ -20,6 +20,8 @@
  */
 import { z } from 'zod';
 import { SENSITIVE_WRITE_REASONS } from './classify-write';
+import { accessLevelSchema } from './access-level';
+import { ALWAYS_ASK_COMMAND_REASONS } from './always-ask';
 
 /** Strict base64 (standard alphabet, correct padding); the empty string is allowed. */
 const BASE64_RE = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
@@ -100,8 +102,33 @@ const pendingRequest = z
  * every other payload field.
  */
 const pendingWriteFile = z.object({ path: nonEmpty, mode: nonNegInt.nullable(), bytes: nonNegInt, reason: z.enum(SENSITIVE_WRITE_REASONS).nullable() }).strict();
-const pendingApproval = z.object({ challengeId: nonEmpty, expiresAt: nonNegInt, request: pendingRequest, files: z.array(pendingWriteFile).max(MAX_FS_WRITE_FILES).optional() }).strict();
+/**
+ * `coverage` (LEN-3/LEN-4) is the MACHINE'S own word for what a remembered
+ * approval of this request would cover — programs, this one exact command, a
+ * folder, specific files, or nothing — so the card never composes that
+ * sentence itself. `alwaysAsk` (LEN-9) is present only when the always-ask
+ * seatbelt fired, in its closed vocabulary. Both are optional so a daemon
+ * that predates them still has its frames accepted.
+ */
+const pendingApproval = z
+  .object({
+    challengeId: nonEmpty,
+    expiresAt: nonNegInt,
+    request: pendingRequest,
+    files: z.array(pendingWriteFile).max(MAX_FS_WRITE_FILES).optional(),
+    coverage: z.enum(['program', 'command', 'folder', 'file', 'never']).optional(),
+    alwaysAsk: z.enum(ALWAYS_ASK_COMMAND_REASONS).optional(),
+  })
+  .strict();
 const grantDenied = z.object({ type: z.literal('grant_denied'), grantId: nonEmpty, reason: nonEmpty, pending: pendingApproval.optional(), sig: b64 });
+/**
+ * The machine's signed acknowledgement of an access-level update (LEN-8):
+ * the level it was sent, the level it EFFECTIVELY applies once its own policy
+ * file is taken into account (a policy can lower, never raise; `null` when
+ * the machine has no usable policy and so runs nothing at all), and whether it
+ * applied this update at all. Bound to `access-level:<envId>:<issuedAt>`.
+ */
+const accessLevelResult = z.object({ type: z.literal('access_level_result'), envId: nonEmpty, issuedAt: nonNegInt, level: accessLevelSchema, effectiveLevel: accessLevelSchema.nullable(), applied: z.boolean(), sig: b64 });
 /**
  * PTY frames ([D-2], M2 — `pty-channel.ts`). `pty_opened` answers the
  * `grant_pty_open` and is a SIGNED machine result like every other answer to
@@ -195,10 +222,21 @@ const ping = z.object({ type: z.literal('ping'), ts: nonNegInt });
  * challenges, acks with `pause_result`, and STAYS connected.
  */
 const pause = z.object({ type: z.literal('pause'), sig: b64, issuedAt: nonNegInt, pausedAt: nonNegInt });
+/**
+ * The computer's ACCESS LEVEL (LEN-8), server → machine, signed under its own
+ * domain (`access-level/v1`) over `{envId, enrollmentId, keyId, issuedAt,
+ * level}` by the key the enrollment pinned — the same shape as STOP. Sent on
+ * every authorized hello and whenever the owner changes the level, so the
+ * machine holds the level PageSpace stores and applies the lower of it and
+ * its own policy file. It carries nothing but the level: the frame can narrow
+ * or widen what the machine pre-approves, never add an approval or touch the
+ * key. The machine acks with a signed `access_level_result`.
+ */
+const accessLevel = z.object({ type: z.literal('access_level'), sig: b64, issuedAt: nonNegInt, level: accessLevelSchema });
 
 const frameSchema = z.discriminatedUnion('type', [
-  hello, execResult, fsReadResult, fsWriteResult, grantDenied, approvalRevokeResult, pauseResult, ptyOpened, ptyData, ptyExit, pong, sessionRenew,
-  grantExec, grantFsRead, grantFsWrite, grantPtyOpen, ptyInput, ptyResize, ptyKill, revoke, pause, ping,
+  hello, execResult, fsReadResult, fsWriteResult, grantDenied, approvalRevokeResult, pauseResult, accessLevelResult, ptyOpened, ptyData, ptyExit, pong, sessionRenew,
+  grantExec, grantFsRead, grantFsWrite, grantPtyOpen, ptyInput, ptyResize, ptyKill, revoke, pause, accessLevel, ping,
 ]);
 
 export type Frame = z.infer<typeof frameSchema>;
@@ -208,8 +246,8 @@ export type FrameType = Frame['type'];
 
 /** The closed set. A `type` outside it is `unknown_type`, full stop. */
 export const FRAME_TYPES: ReadonlySet<FrameType> = new Set<FrameType>([
-  'hello', 'exec_result', 'fs_read_result', 'fs_write_result', 'grant_denied', 'approval_revoke_result', 'pause_result', 'pty_opened', 'pty_data', 'pty_exit', 'pong', 'session_renew',
-  'grant_exec', 'grant_fs_read', 'grant_fs_write', 'grant_pty_open', 'pty_input', 'pty_resize', 'pty_kill', 'revoke', 'pause', 'ping',
+  'hello', 'exec_result', 'fs_read_result', 'fs_write_result', 'grant_denied', 'approval_revoke_result', 'pause_result', 'access_level_result', 'pty_opened', 'pty_data', 'pty_exit', 'pong', 'session_renew',
+  'grant_exec', 'grant_fs_read', 'grant_fs_write', 'grant_pty_open', 'pty_input', 'pty_resize', 'pty_kill', 'revoke', 'pause', 'access_level', 'ping',
 ]);
 
 /**
@@ -219,10 +257,10 @@ export const FRAME_TYPES: ReadonlySet<FrameType> = new Set<FrameType>([
  * `exec_result` arriving from the server. Every frame type is in exactly one.
  */
 export const MACHINE_TO_SERVER_FRAME_TYPES: ReadonlySet<FrameType> = new Set<FrameType>([
-  'hello', 'exec_result', 'fs_read_result', 'fs_write_result', 'grant_denied', 'approval_revoke_result', 'pause_result', 'pty_opened', 'pty_data', 'pty_exit', 'pong', 'session_renew',
+  'hello', 'exec_result', 'fs_read_result', 'fs_write_result', 'grant_denied', 'approval_revoke_result', 'pause_result', 'access_level_result', 'pty_opened', 'pty_data', 'pty_exit', 'pong', 'session_renew',
 ]);
 export const SERVER_TO_MACHINE_FRAME_TYPES: ReadonlySet<FrameType> = new Set<FrameType>([
-  'grant_exec', 'grant_fs_read', 'grant_fs_write', 'grant_pty_open', 'pty_input', 'pty_resize', 'pty_kill', 'revoke', 'pause', 'ping',
+  'grant_exec', 'grant_fs_read', 'grant_fs_write', 'grant_pty_open', 'pty_input', 'pty_resize', 'pty_kill', 'revoke', 'pause', 'access_level', 'ping',
 ]);
 
 export function isMachineToServerFrame(frame: Frame): boolean {

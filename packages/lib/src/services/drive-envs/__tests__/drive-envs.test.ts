@@ -244,14 +244,14 @@ describe('listDriveEnvs / the DTO', () => {
       expect(driveEnvDtoSchema.safeParse(dto).success).toBe(true);
     });
 
-    it('given a local row WITH its drive_env_local facts, should project substrate local, the machine label, and the CONNECTION status — never a Sprite status', () => {
-      const dto = toDriveEnvDTO(makeEnvRecord({ substrate: 'local' }), { label: 'jono-macstudio', status: 'connected', enrolled: true, serverPolicy: { ops: ['fs_read'], checkpoint: false }, ownerId: 'user-1', capabilities: { shell: true, pty: false, fs: true, checkpoint: false }, paused: false });
-      expect(dto).toEqual({ id: ENV_ID, driveId: DRIVE_ID, name: 'staging', isHome: false, substrate: 'local', status: 'connected', label: 'jono-macstudio', enrolled: true, serverPolicy: { ops: ['fs_read'], checkpoint: false }, ownerId: 'user-1', capabilities: { shell: true, pty: false, fs: true, checkpoint: false }, paused: false, visibleToGlobalAssistant: false, createdAt: NOW.toISOString() });
+    it('given a local row WITH its drive_env_local facts, should project substrate local, the machine label, the CONNECTION status, and its access level and exceptions (LEN-7, LEN-13) — never a Sprite status', () => {
+      const dto = toDriveEnvDTO(makeEnvRecord({ substrate: 'local' }), { label: 'jono-macstudio', status: 'connected', enrolled: true, serverPolicy: { ops: ['fs_read'], checkpoint: false }, ownerId: 'user-1', capabilities: { shell: true, pty: false, fs: true, checkpoint: false }, paused: false, accessLevel: 'full_access', effectiveAccessLevel: 'ask_me', agentExceptions: [{ agent: 'global', level: 'ask_me' }] });
+      expect(dto).toEqual({ id: ENV_ID, driveId: DRIVE_ID, name: 'staging', isHome: false, substrate: 'local', status: 'connected', label: 'jono-macstudio', enrolled: true, serverPolicy: { ops: ['fs_read'], checkpoint: false }, ownerId: 'user-1', capabilities: { shell: true, pty: false, fs: true, checkpoint: false }, paused: false, accessLevel: 'full_access', effectiveAccessLevel: 'ask_me', agentExceptions: [{ agent: 'global', level: 'ask_me' }], visibleToGlobalAssistant: false, createdAt: NOW.toISOString() });
       expect(driveEnvDtoSchema.safeParse(dto).success).toBe(true);
     });
 
     it('given a local row, should ignore the Sprite pointer columns for status (they are CHECK-forbidden anyway)', () => {
-      const dto = toDriveEnvDTO(makeEnvRecord({ substrate: 'local' }), { label: 'm', status: 'disconnected', enrolled: false, serverPolicy: { ops: [], checkpoint: false }, ownerId: 'user-1', capabilities: null, paused: false });
+      const dto = toDriveEnvDTO(makeEnvRecord({ substrate: 'local' }), { label: 'm', status: 'disconnected', enrolled: false, serverPolicy: { ops: [], checkpoint: false }, ownerId: 'user-1', capabilities: null, paused: false, accessLevel: null, effectiveAccessLevel: null, agentExceptions: [] });
       expect(dto.status).toBe('disconnected');
     });
 
@@ -260,7 +260,7 @@ describe('listDriveEnvs / the DTO', () => {
     });
 
     it('given a Sprite row WITH stray local facts, should ignore them (facts do not change the substrate)', () => {
-      const dto = toDriveEnvDTO(makeEnvRecord({ sandboxId: SANDBOX_ID }), { label: 'x', status: 'connected', enrolled: true, serverPolicy: { ops: [], checkpoint: false }, ownerId: 'user-1', capabilities: null, paused: false });
+      const dto = toDriveEnvDTO(makeEnvRecord({ sandboxId: SANDBOX_ID }), { label: 'x', status: 'connected', enrolled: true, serverPolicy: { ops: [], checkpoint: false }, ownerId: 'user-1', capabilities: null, paused: false, accessLevel: null, effectiveAccessLevel: null, agentExceptions: [] });
       expect(dto.substrate).toBe('sprite');
       expect(dto.status).toBe('running');
       expect('label' in dto).toBe(false);

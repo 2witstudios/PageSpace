@@ -616,10 +616,30 @@
       "import": "./dist/env-bridge/grant-args.js",
       "require": "./dist/env-bridge/grant-args.js"
     },
-    "./env-bridge/owner-approval": {
-      "types": "./dist/env-bridge/owner-approval.d.ts",
-      "import": "./dist/env-bridge/owner-approval.js",
-      "require": "./dist/env-bridge/owner-approval.js"
+    "./env-bridge/pending-request": {
+      "types": "./dist/env-bridge/pending-request.d.ts",
+      "import": "./dist/env-bridge/pending-request.js",
+      "require": "./dist/env-bridge/pending-request.js"
+    },
+    "./env-bridge/access-level": {
+      "types": "./dist/env-bridge/access-level.d.ts",
+      "import": "./dist/env-bridge/access-level.js",
+      "require": "./dist/env-bridge/access-level.js"
+    },
+    "./env-bridge/access-level-row": {
+      "types": "./dist/env-bridge/access-level-row.d.ts",
+      "import": "./dist/env-bridge/access-level-row.js",
+      "require": "./dist/env-bridge/access-level-row.js"
+    },
+    "./env-bridge/always-ask": {
+      "types": "./dist/env-bridge/always-ask.d.ts",
+      "import": "./dist/env-bridge/always-ask.js",
+      "require": "./dist/env-bridge/always-ask.js"
+    },
+    "./env-bridge/agent-exceptions": {
+      "types": "./dist/env-bridge/agent-exceptions.d.ts",
+      "import": "./dist/env-bridge/agent-exceptions.js",
+      "require": "./dist/env-bridge/agent-exceptions.js"
     },
     "./env-bridge/pty-channel": {
       "types": "./dist/env-bridge/pty-channel.d.ts",
@@ -3682,6 +3702,11 @@
       "env-bridge/desktop-pairing": ["./dist/env-bridge/desktop-pairing.d.ts"],
       "env-bridge/desktop-pairing-client": ["./dist/env-bridge/desktop-pairing-client.d.ts"],
       "env-bridge/desktop-pairing-screen": ["./dist/env-bridge/desktop-pairing-screen.d.ts"],
+      "env-bridge/access-level": ["./dist/env-bridge/access-level.d.ts"],
+      "env-bridge/access-level-row": ["./dist/env-bridge/access-level-row.d.ts"],
+      "env-bridge/agent-exceptions": ["./dist/env-bridge/agent-exceptions.d.ts"],
+      "env-bridge/always-ask": ["./dist/env-bridge/always-ask.d.ts"],
+      "env-bridge/pending-request": ["./dist/env-bridge/pending-request.d.ts"],
       "validators/custom-domain": [
         "./dist/validators/custom-domain.d.ts"
       ],

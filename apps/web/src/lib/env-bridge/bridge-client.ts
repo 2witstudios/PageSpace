@@ -17,9 +17,12 @@ import type { ApprovalIntent, GrantPrincipal } from '@pagespace/lib/env-bridge/g
 import { grantRequestForFrame, type GrantFrame, type GrantRequest, type UnsignedGrantFrame } from '@pagespace/lib/env-bridge/grant-args';
 import { canonicalizeArgs } from '@pagespace/lib/env-bridge/grant';
 import { decideSign, type SignDenyReason } from '@pagespace/lib/env-bridge/decide-sign';
+import { conversationPageId, type ConversationPageSubject } from '@pagespace/lib/conversations/conversation-page';
 import { parseServerPolicy } from '@pagespace/lib/env-bridge/policy-types';
 import { DESKTOP_PERMISSION_DENIED } from '@pagespace/lib/env-bridge/desktop-pairing';
-import { approvalRevokeBindingId, machineResultBindingId, pauseBindingId, type MachineResultFrame, type PauseFrame, type RevokeFrame } from '@pagespace/lib/env-bridge/machine-signatures';
+import { accessLevelBindingId, approvalRevokeBindingId, machineResultBindingId, pauseBindingId, type AccessLevelFrame, type MachineResultFrame, type PauseFrame, type RevokeFrame } from '@pagespace/lib/env-bridge/machine-signatures';
+import { parseAccessLevel } from '@pagespace/lib/env-bridge/access-level';
+import { agentExceptionFor, askMeApplies, parseAgentExceptions } from '@pagespace/lib/env-bridge/agent-exceptions';
 import type { ServerSigningKeyring } from '@pagespace/lib/env-bridge/server-signing-key';
 import { logger } from '@pagespace/lib/logging/logger-config';
 import { loadServerSigningKeyring } from '@pagespace/lib/auth/env-bridge-signing-key';
@@ -47,7 +50,7 @@ export const ASK_PENDING_PREFIX = 'ask_pending:';
 export type EnvBridgeFailureKind = CorrelationFailureKind | 'not_connected' | 'signing_key_unavailable' | 'ttl_too_long' | 'server_denied' | 'audit_unavailable' | 'paused' | 'revoke_pending' | 'assistant_access_denied' | typeof DESKTOP_PERMISSION_DENIED;
 
 /** Every reason the server refuses to mint: `decideSign`'s, plus the replay debt (Codex P1, review round 1). */
-export type RefusalReason = SignDenyReason | 'revoke_pending';
+export type RefusalReason = SignDenyReason | 'revoke_pending' | 'agent_no_access';
 
 export class EnvBridgeError extends Error {
   constructor(
@@ -73,7 +76,78 @@ export interface EnvSocketFacts {
  * strictly here) and who to tell (`ownerId` — the audit's activity hook fires
  * under the machine OWNER's id, never the principal's; [D-6]).
  */
-export type SigningSibling = { readonly ownerId: string; readonly revokedAt: Date | null; readonly pausedAt: Date | null; readonly serverPolicy: unknown; readonly enrollmentId?: string };
+export type SigningSibling = {
+  readonly ownerId: string;
+  readonly revokedAt: Date | null;
+  readonly pausedAt: Date | null;
+  readonly serverPolicy: unknown;
+  readonly enrollmentId?: string;
+  /** `drive_env_local.accessLevel` — UNPARSED, parsed strictly here. `null`/absent = a computer paired before levels existed. */
+  readonly accessLevel?: unknown;
+  /** `drive_env_local.agentExceptions` — UNPARSED jsonb, parsed strictly here (LEN-13). */
+  readonly agentExceptions?: unknown;
+};
+
+/**
+ * The per-agent exception that applies to a request (LEN-13, LEN-14): from
+ * the computer's stored exceptions and the agent that asked — `null` for the
+ * global assistant, a page id for a conversation on that page, `undefined`
+ * when the asking agent is not one exceptions can name (a drive chat, or an
+ * unknown conversation), and then nothing applies.
+ */
+export function exceptionForAgent(sibling: Pick<SigningSibling, 'agentExceptions'>, agentPageId: string | null | undefined): { readonly level: 'no_access' | 'ask_me' } | null {
+  if (agentPageId === undefined) return null;
+  const exceptions = parseAgentExceptions(sibling.agentExceptions ?? []);
+  return exceptions === null ? null : agentExceptionFor(exceptions, agentPageId);
+}
+
+/** The computer's stored exceptions, strictly read: none, a well-formed list, or a list that is present and does not parse. */
+export type StoredExceptions = { readonly kind: 'none' } | { readonly kind: 'list' } | { readonly kind: 'malformed' };
+
+/**
+ * Fail closed on a row that cannot be read: a list that is present and is not
+ * a well-formed list of exceptions is `malformed`, and the chokepoint refuses
+ * to sign for the computer until the owner saves the list again — the same
+ * answer the reach policy gives. Nothing is ever widened by a bad row.
+ */
+export function storedExceptions(sibling: Pick<SigningSibling, 'agentExceptions'>): StoredExceptions {
+  if (sibling.agentExceptions === undefined || sibling.agentExceptions === null) return { kind: 'none' };
+  const parsed = parseAgentExceptions(sibling.agentExceptions);
+  if (parsed === null) return { kind: 'malformed' };
+  return parsed.length === 0 ? { kind: 'none' } : { kind: 'list' };
+}
+
+/**
+ * Which agent a conversation asks for, for the production chokepoint (LEN-13,
+ * LEN-14) — from the conversation row alone, never from a caller's say-so.
+ *
+ * `null` = the global assistant; a page id = a conversation on that page;
+ * `undefined` = a conversation no exception can name.
+ *
+ * FAIL CLOSED. A missing row, a read that fails, or a page conversation that
+ * names no page THROWS. None of them is "no exception": each is a computer the
+ * exceptions cannot be matched against, and the chokepoint refuses the grant
+ * rather than sign past a cut-off. (Until a review caught it, a failed read
+ * here read as `undefined`, and the grant was signed.)
+ */
+export async function askingAgentForConversation(
+  conversationId: string,
+  getConversation: (conversationId: string) => Promise<ConversationPageSubject | null>,
+): Promise<string | null | undefined> {
+  const conversation = await getConversation(conversationId);
+  if (!conversation) throw new Error(`Conversation ${conversationId} was not found while resolving which agent is asking`);
+  if (conversation.type === 'global') return null;
+  // Which column names the page is defined once, for every page-scoped route alike.
+  const pageId = conversationPageId(conversation);
+  if (pageId === null && conversation.type === 'page') throw new Error(`Page conversation ${conversationId} names no page, so its agent cannot be resolved`);
+  return pageId ?? undefined;
+}
+
+/** Whether this grant carries the Ask me mark (LEN-14): an Ask me exception for the asking agent, on a computer set to Full access. It can only lower. */
+export function approvalRequiredFor(sibling: Pick<SigningSibling, 'agentExceptions' | 'accessLevel'>, agentPageId: string | null | undefined): boolean {
+  const exception = exceptionForAgent(sibling, agentPageId);
+  return exception !== null && askMeApplies(exception.level, parseAccessLevel(sibling.accessLevel));
+}
 
 /** The server-side audit writes (GA wave 3). The production store; a fake in tests. */
 export type GrantAuditWriter = Pick<GrantAuditStore, 'recordSign' | 'recordRefusal' | 'recordResult'>;
@@ -82,6 +156,15 @@ export interface EnvBridgeClientDeps {
   readonly correlator: RequestCorrelator<MachineResultFrame>;
   /** The env's sibling row, read fresh per grant — `DriveEnvStore.findLocalByEnvId`. `null` = no sibling (a dead local env). */
   readonly findLocalByEnvId: (envId: string) => Promise<SigningSibling | null>;
+  /**
+   * Which agent a conversation asks for (LEN-13, LEN-14): `null` = the global
+   * assistant, a page id = a conversation on that page, `undefined` = not one
+   * exceptions can name. Omitted = no agent is ever recognised, so no
+   * exception is applied here (tests supply one; production reads the row).
+   * A REJECTION means the agent could not be resolved, and the chokepoint
+   * refuses the grant: it is never read as `undefined`.
+   */
+  readonly agentPageIdFor?: (conversationId: string) => Promise<string | null | undefined>;
   /** `LOCAL_ENVS_ENABLED` for this deployment, read per grant so a flag flip needs no restart. */
   readonly flagEnabled: () => boolean;
   /** Every refusal to sign is audited; this is the hook (production: the security audit log). */
@@ -135,6 +218,7 @@ export function resultVerdict(result: MachineResultFrame): { verdict: string; ex
       return { verdict: 'completed:pty_opened', exitCode: null };
     case 'approval_revoke_result':
     case 'pause_result':
+    case 'access_level_result':
       // Never an answer to a grant; correlated on their own binding ids. Named so the switch stays exhaustive.
       return { verdict: 'failed:unexpected_frame', exitCode: null };
   }
@@ -214,6 +298,25 @@ export class EnvBridgeClient {
     const op = request.op;
     const argsHash = envBridgeHash(canonicalizeArgs(request.args));
     const summary = summarizeGrantRequest(request);
+    // WHICH AGENT is asking (LEN-13, LEN-14), resolved from the conversation
+    // the grant will name — never from a caller's say-so — so a page agent
+    // cannot arrive as the global assistant, nor the other way round. Looked
+    // up ONCE per grant, and only when the computer carries an exception at
+    // all: a computer with none pays nothing for the feature.
+    // A rejection is NOT caught. A lookup that fails is not "no exception": until a review caught
+    // it, `.catch(() => undefined)` here let a failed or missing conversation read sign a grant for
+    // an agent the owner had cut off. `refuseUnlessAgentMayAsk` turns a rejection into the typed,
+    // audited refusal, and a computer with no exceptions never looks the agent up at all.
+    let agentPage: Promise<string | null | undefined> | null = null;
+    const askingAgent: { resolved: boolean; agent: string | null | undefined } = { resolved: false, agent: undefined };
+    const resolveAgent = () =>
+      (agentPage ??= this.deps.agentPageIdFor === undefined
+        ? Promise.resolve(undefined)
+        : this.deps.agentPageIdFor(input.principal.conversationId).then((agent) => {
+            askingAgent.resolved = true;
+            askingAgent.agent = agent;
+            return agent;
+          }));
     // The server's say, read fresh: once on entry, and AGAIN after a replay
     // hold — a pause or a policy change that landed while the grant waited
     // must refuse it, never be signed from the verdict read before the wait
@@ -243,13 +346,52 @@ export class EnvBridgeClient {
       }
       return sibling;
     };
+    const MALFORMED_WHY = 'the computer\u2019s exceptions could not be read';
+    const NO_ACCESS_WHY = 'this agent has no access to the computer';
+    const UNRESOLVED_WHY = 'the asking agent could not be resolved from the conversation';
+    /** Refuse for the owner's No access, typed and audited like every other refusal to sign. Never returns. */
+    const refuseAgentNoAccess = async (sibling: SigningSibling, why: string): Promise<never> => {
+      log().warn('Refused to sign a grant for a local environment', { envId: input.envId, op, userId: input.principal.userId, conversationId: input.principal.conversationId, why, action: 'sign_refused' });
+      this.deps.onSignRefused?.({ envId: input.envId, op, reason: 'agent_no_access', principal: input.principal });
+      await this.recordRefusal({ envId: input.envId, principal: input.principal, op, argsHash, summary, reason: 'agent_no_access', ownerId: sibling.ownerId });
+      throw new EnvBridgeError('server_denied', `PageSpace refused to sign a ${op} grant for ${input.envId}: ${why}`, { envId: input.envId, op, reason: 'agent_no_access' });
+    };
+    /**
+     * NO ACCESS (LEN-13, LEN-14): the owner cut THIS agent off from this computer, so nothing is
+     * signed — refused at the chokepoint like any other server say. The agent is resolved from the
+     * conversation the grant will name, never from a caller's say-so, and only once the row is seen
+     * to carry a list. Three answers fail closed: a list that does not parse, an agent that cannot
+     * be resolved, and an agent the list names with No access.
+     */
+    const refuseUnlessAgentMayAsk = (sibling: SigningSibling): Promise<void> | undefined => {
+      const stored = storedExceptions(sibling);
+      if (stored.kind === 'malformed') return refuseAgentNoAccess(sibling, MALFORMED_WHY);
+      // Nothing to match an agent against: synchronous, so a computer with no exceptions pays nothing.
+      if (stored.kind !== 'list') return undefined;
+      return resolveAgent().then(
+        (agent) => (exceptionForAgent(sibling, agent)?.level === 'no_access' ? refuseAgentNoAccess(sibling, NO_ACCESS_WHY) : undefined),
+        () => refuseAgentNoAccess(sibling, UNRESOLVED_WHY),
+      );
+    };
     let sibling = await decide();
+    // Has anything been awaited between the row read and the signature? If nothing has, that read
+    // already IS the last one; if something has, the row is read once more before signing.
+    let waited = false;
+    const settle = async (refusal: Promise<void> | undefined) => {
+      if (refusal) {
+        await refusal;
+        waited = true;
+      }
+    };
+    await settle(refuseUnlessAgentMayAsk(sibling!));
 
     // A revoke owed to the machine is replayed on its hello (leaf 5); nothing is signed for the env until that has run.
     const hold = this.holds.get(input.envId);
     if (hold !== undefined) {
       await hold;
       sibling = await decide();
+      waited = false;
+      await settle(refuseUnlessAgentMayAsk(sibling!));
     }
     // …and nothing is signed while the last replay left a revoke unacknowledged (Codex P1, review round 1): the machine may still hold what the owner revoked.
     if (this.blocked.has(input.envId)) {
@@ -263,7 +405,34 @@ export class EnvBridgeClient {
       (input.assistant ? async () => false : undefined);
     const assistantAccessDenied = () =>
       new EnvBridgeError('assistant_access_denied', 'Assistant access to the environment was revoked', { envId: input.envId });
-    if (authorizeAssistant && !(await authorizeAssistant().catch(() => false))) throw assistantAccessDenied();
+    if (authorizeAssistant) {
+      waited = true;
+      if (!(await authorizeAssistant().catch(() => false))) throw assistantAccessDenied();
+    }
+
+
+    // THE LAST READ. If anything was awaited after the first read — the replay hold, the assistant
+    // check, the agent lookup — the row is read once more, and on the allow path NOTHING is awaited
+    // between that read and the signature: a Stop, a lowering of the level or a No access that
+    // landed in the meantime refuses the grant here, instead of being signed over from the earlier
+    // read. The lookup is awaited before the read, never after it; the second read is only for a
+    // row that gained its first exception on the first one.
+    if (waited) {
+      await settle(refuseUnlessAgentMayAsk(sibling!));
+      sibling = await decide();
+      if (storedExceptions(sibling!).kind === 'list' && !askingAgent.resolved) {
+        await settle(refuseUnlessAgentMayAsk(sibling!));
+        sibling = await decide();
+      }
+    }
+    // The final row's own answers, with nothing further awaited: a list that does not parse, an
+    // agent that could not be resolved, an agent the list names with No access.
+    const stored = storedExceptions(sibling!);
+    if (stored.kind === 'malformed') await refuseAgentNoAccess(sibling!, MALFORMED_WHY);
+    if (stored.kind === 'list' && !askingAgent.resolved) await refuseAgentNoAccess(sibling!, UNRESOLVED_WHY);
+    if (stored.kind === 'list' && exceptionForAgent(sibling!, askingAgent.agent)?.level === 'no_access') await refuseAgentNoAccess(sibling!, NO_ACCESS_WHY);
+    // The per-agent mark (LEN-14), decided from THAT row: the machine then asks for this one request at Full access.
+    const marked = stored.kind === 'list' && approvalRequiredFor(sibling!, askingAgent.agent);
 
     const ws = this.deps.getAuthorizedConnection(input.envId);
     const facts = ws ? this.deps.getSocketFacts(ws) : undefined;
@@ -278,6 +447,7 @@ export class EnvBridgeClient {
       now: this.deps.now(),
       ids: this.deps.ids,
       ...(input.approvalIntent !== undefined && { approvalIntent: input.approvalIntent }),
+      ...(marked && { approvalRequired: true as const }),
     });
     if (!signed.ok) throw new EnvBridgeError(signed.reason, `Cannot sign grant for ${input.envId}: ${signed.reason}`, { envId: input.envId, serverKeyId: facts.serverKeyId });
 
@@ -423,8 +593,8 @@ export class EnvBridgeClient {
     if (!verified.ok) {
       log().error('Result frame failed machine-signature verification — NOT delivered', { envId: facts.envId, grantId, frameType: frame.type, reason: verified.reason, action: 'result_unverified' });
       this.deps.onUnverified?.({ envId: facts.envId, grantId, frameType: frame.type, reason: verified.reason });
-      // A forged ACK is ignored, not fatal: the revoke (or pause) stays pending for the genuine ack until its deadline (Codex P2 on #2583).
-      if (frame.type !== 'approval_revoke_result' && frame.type !== 'pause_result') {
+      // A forged ACK is ignored, not fatal: the revoke, pause or level delivery stays pending for the genuine ack until its deadline (Codex P2 on #2583).
+      if (frame.type !== 'approval_revoke_result' && frame.type !== 'pause_result' && frame.type !== 'access_level_result') {
         this.deps.correlator.reject(grantId, new EnvBridgeError('unverified_result', `Result for grant ${grantId} failed machine-signature verification (${verified.reason})`, { envId: facts.envId, grantId, reason: verified.reason }));
       }
       return 'unverified';
@@ -482,6 +652,33 @@ export class EnvBridgeClient {
     return reply;
   }
 
+  /**
+   * THE ACCESS LEVEL (LEN-8) reaches the machine the same way: send the
+   * signed `access_level` over `ws` and await the machine's SIGNED
+   * `access_level_result`, correlated on `access-level:<envId>:<issuedAt>`,
+   * with a bounded deadline. The verified ack names the level this machine
+   * EFFECTIVELY applies and whether it applied this update at all; rejects
+   * typed `timeout` / `disconnected` when no genuine ack arrives — the caller
+   * reports that as unacknowledged and delivers again, never as a level it
+   * cannot prove the machine holds.
+   */
+  async awaitAccessLevelAck(input: { envId: string; issuedAt: number; ws: WebSocket; frame: AccessLevelFrame; timeoutMs: number }): Promise<Extract<MachineResultFrame, { type: 'access_level_result' }>> {
+    let reply: MachineResultFrame;
+    try {
+      reply = await this.deps.correlator.open({
+        id: accessLevelBindingId(input.envId, input.issuedAt),
+        group: input.envId,
+        timeoutMs: input.timeoutMs,
+        send: () => input.ws.send(encodeFrame(input.frame)),
+      });
+    } catch (error) {
+      if (error instanceof CorrelationError) throw new EnvBridgeError(error.kind, error.message, { ...error.detail, envId: input.envId, issuedAt: input.issuedAt });
+      throw error;
+    }
+    if (reply.type !== 'access_level_result') throw new EnvBridgeError('unverified_result', `Expected an access_level_result for ${input.envId}, got ${reply.type}`, { envId: input.envId, issuedAt: input.issuedAt });
+    return reply;
+  }
+
   /** The env's live socket is gone: fail its in-flight requests with a typed `disconnected`. */
   cancelEnv(envId: string, reason = 'bridge connection lost'): number {
     return this.deps.correlator.cancelGroup(envId, new EnvBridgeError('disconnected', `Environment ${envId}: ${reason}`, { envId }));
@@ -536,6 +733,12 @@ export function getEnvBridgeClient(): EnvBridgeClient {
       const { getDriveEnvStore } = await import('@/lib/drive-envs/drive-envs-runtime');
       return (await getDriveEnvStore()).findLocalByEnvId(envId);
     },
+    // The asking agent, from the conversation row the grant will name (LEN-13, LEN-14): the global assistant has no page; a page conversation names its page in `contextId`.
+    agentPageIdFor: (conversationId) =>
+      askingAgentForConversation(conversationId, async (id) => {
+        const { conversationRepository } = await import('@/lib/repositories/conversation-repository');
+        return conversationRepository.getConversation(id);
+      }),
     flagEnabled: () => isLocalEnvsEnabled(),
     onSignRefused: ({ envId, op, reason, principal }) =>
       audit({

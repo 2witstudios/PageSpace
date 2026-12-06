@@ -39,8 +39,8 @@ export const requestEnvApprovalInputSchema = z.object({
   envId: environmentIdSchema.optional().describe('The envId from that same tool result, verbatim.'),
 });
 
-/** The scopes the owner may choose on the card; mirrors `APPROVAL_SCOPES` in the pure core. */
-export const ENV_APPROVAL_SCOPES = ['once', 'session', '30d', 'until_revoked'] as const;
+/** The scopes the owner may choose on the card; mirrors `APPROVAL_SCOPES` in the pure core. `chat` (LEN-3) remembers the answer for this one conversation. */
+export const ENV_APPROVAL_SCOPES = ['once', 'chat', 'session', '30d', 'until_revoked'] as const;
 export type EnvApprovalScope = (typeof ENV_APPROVAL_SCOPES)[number];
 
 /**

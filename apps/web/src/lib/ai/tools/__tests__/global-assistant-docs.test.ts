@@ -94,23 +94,38 @@ describe('the posture document', () => {
   });
 
   it('adds to the layers table, the residual register and the flag-on checklist', () => {
-    expect(posture).toMatch(/\| Visibility to the global assistant — a LOCAL-machine opt-in \|/);
+    // LEN-12: a computer is visible to the owner's assistants from the start; visibility is still never authority.
+    expect(posture).toMatch(/\| Visibility to the owner's assistants — a LOCAL-machine fact \|/);
     expect(posture).toMatch(/\| A CLOUD env reaches by `canRunCode` PARITY \|/);
     expect(posture).toMatch(/\| Optional, opaque explicit environment id \|/);
     expect(posture).toMatch(/\| The result says where it ran \|/);
     expect(posture).toMatch(/\| R-17 \| \*\*A REAL id for the WRONG environment/);
-    expect(posture).toMatch(/11\. The global assistant's reach is off by default and unguessable/);
+    expect(posture).toMatch(/11\. A new local computer is visible to its owner's assistants from the start, visibility is\s*\n?\s*never authority/);
     expect(posture).toMatch(/12\. Omitted ids use the current machine and explicit ids fail closed/);
     expect(posture).toMatch(/turning off machine visibility refuses the next assistant operation and any pending Allow/);
-    expect(posture).toMatch(/verify the owner’s passkey against the frozen operation and selected scope/);
+    // ADR 0010 / ADR 0011: the accepted consequence and the closed limitation are both on record, and so is the level.
+    // R-13 was first accepted on a bound that was false (that a click could not be widened in
+    // scope). The row must carry the correction and must no longer claim it.
+    expect(posture).toMatch(/\| R-13 \| \*\*ACCEPTED \(ADR 0010 \u2014 2026-12-05 on a narrower, mistaken bound; re-accepted by the founder on 2026-12-06 on this one\)\.\*\*/);
+    expect(posture).toMatch(/\*\*It is not bounded in scope\.\*\*/);
+    expect(posture).not.toMatch(/widen a click beyond the scope the owner chose/);
+    expect(posture).not.toMatch(/turn a single click into a standing approval the owner did/);
+    expect(posture).toMatch(/\| R-14 \| \*\*CLOSED \(ADR 0010\)\.\*\*/);
+    expect(posture).toMatch(/### One access level, per-agent exceptions and the always-ask list/);
+    expect(posture).not.toMatch(/passkey-verified click/);
+    // ADR 0010: no passkey is asked for anywhere on this surface.
+    expect(posture).toMatch(/with no passkey asked for anywhere \(ADR 0010\)/);
+    expect(posture).not.toMatch(/verify the owner.s passkey/);
   });
 });
 
 describe('the customer page does not read better than the internal document', () => {
   it('carries the same limit the posture document does: visibility is not authority, and the click still stands', () => {
-    expect(customerPage).toMatch(/cannot see your machine until you say so/);
-    expect(customerPage).toMatch(/does not widen who may drive the machine/);
-    expect(customerPage).toMatch(/still waits for\s*\n?\s*your click/);
+    // LEN-12: visible from the moment it is paired, hideable by the owner — and visibility is still not authority.
+    expect(customerPage).toMatch(/can use a computer from the moment you pair it/);
+    expect(customerPage).toMatch(/switch that computer \*\*off\*\*/);
+    expect(customerPage).toMatch(/visibility does not widen who may drive the computer/);
+    expect(customerPage).toMatch(/every command and terminal waits for one click per new\s*\n?\s*program/);
   });
 
   it('says a cloud environment needs no switch, and that the limit is what you can already do there', () => {
@@ -127,7 +142,7 @@ describe('the customer page does not read better than the internal document', ()
   it('every claim it makes about this feature has a limit beside it', () => {
     // The page's own rule: each guarantee is followed by its exact limit. The
     // new bullet obeys it.
-    const bullet = customerPage.slice(customerPage.indexOf('cannot see your machine until you say so'));
+    const bullet = customerPage.slice(customerPage.indexOf('can use a computer from the moment you pair it'));
     expect(bullet.slice(0, 1400)).toMatch(/\*Limit, and read\s*\n?\s*it carefully:/);
   });
 });
