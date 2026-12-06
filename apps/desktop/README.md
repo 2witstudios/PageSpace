@@ -14,7 +14,7 @@ The desktop app is a lightweight Electron wrapper that loads your PageSpace web 
 
 ## Connect this computer
 
-On Windows or macOS 15.4 or later, sign in to PageSpace Desktop on the deployment where you want to connect a folder. Choose **Connect this computer** and approve the pairing code in your browser. Being signed in is all it takes: no passkey is asked for, there or in Desktop. Return to Desktop to select a project folder.
+On Windows or macOS 15.4 or later, sign in to PageSpace Desktop on the deployment where you want to connect a folder. Choose **Connect this computer** and approve the pairing code in your browser. Being signed in is all it takes: no passkey is asked for, there or in Desktop. Desktop then tells you what is happening — your account, the drive, and that a project folder is what PageSpace may read and write — before the folder picker opens; choosing **Not now** there connects nothing.
 
 One dialog then asks what PageSpace may do on this computer without asking you. It shows the account, the drive and the folder, and offers three access levels:
 

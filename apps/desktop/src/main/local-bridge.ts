@@ -18,7 +18,7 @@ import { APP_IDENTITY } from '../shared/current-app-identity';
 import { getAppOrigin } from './app-url';
 import { getOrLoadSession } from './auth-session';
 import { bridgeConsent, bridgeKeychain, localBridgeNativeExecutable, stopNativeBridgeTools, windowsBridgeRootId } from './local-bridge-native';
-import { parseDesktopConsent, windowsBridgeConsent } from './local-bridge-permission-dialog';
+import { parseDesktopConsent, windowsBridgeConsent, bridgeConsentDialog } from './local-bridge-permission-dialog';
 import { windowsBridgeKey } from './local-bridge-windows';
 import { logger } from './logger';
 import { SESSION_COOKIE_NAME } from './session-cookie';
@@ -571,6 +571,31 @@ export async function pairLocalBridge(requestId: unknown) {
       await unlink(path);
     }
     if (generation !== expectedGeneration) return false;
+
+    // WHY A FOLDER PICKER IS ABOUT TO OPEN (LEN-10). The person approved a code in a browser — possibly
+    // minutes ago, possibly in the other pairing direction — and nothing told them that their file browser
+    // was about to appear, or why. One dialog says what is happening, names the account and the drive this
+    // computer will be paired to, and offers a way out that connects nothing.
+    const notice = new AbortController();
+    permissionDialog = notice;
+    let proceed: boolean;
+    try {
+      proceed = await bridgeConsentDialog(
+        'Choose the folder PageSpace may work in',
+        [
+          `PageSpace account: ${pairing.account}`,
+          `Deployment: ${origin}`,
+          `Drive: ${pairing.driveName}`,
+          '',
+          'Next, a folder picker asks for a project folder on this computer: the folder PageSpace may read and write files in. After it, one more dialog asks what PageSpace may do on this computer without asking you.',
+        ].join('\n'),
+        ['Choose folder', 'Not now'], notice.signal, mainWindow, 0,
+      ).then((pick) => !notice.signal.aborted && pick.response === 0, () => false);
+    } finally {
+      permissionDialog = undefined;
+    }
+    if (generation !== expectedGeneration || getAppOrigin() !== origin) return false;
+    if (!proceed) throw new PairingError('The folder prompt was dismissed. Choose Connect this computer again to retry.', 400);
 
     const options = { title: 'Choose a project folder', properties: ['openDirectory' as const] };
     const selection = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options);

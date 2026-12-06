@@ -101,6 +101,40 @@ describe('Desktop bridge enrollment', () => {
     expect(deps.keychain).not.toHaveBeenCalled();
   });
 
+  test('before the folder picker opens, ONE dialog explains what is happening: the account, the drive, and that the folder is what PageSpace may work in', async () => {
+    const state = connectedWorker();
+    const bridge = await loadBridge();
+
+    expect(await bridge.pairLocalBridge(requestId)).toBe(true);
+    // The person approved a code in a browser, possibly minutes ago. Until this dialog, the next thing
+    // that happened was their file browser opening with no word as to why.
+    expect(deps.message).toHaveBeenCalledOnce();
+    const notice = deps.message.mock.calls[0][0];
+    expect(notice.message).toMatch(/folder/i);
+    expect(notice.detail).toContain('PageSpace account: owner@pagespace.test');
+    expect(notice.detail).toContain('Drive: Project');
+    expect(notice.detail).toMatch(/folder/i);
+    expect(notice.detail).toMatch(/without asking you/i);
+    // It is a choice, not a statement.
+    expect(notice.buttons).toEqual(['Choose folder', 'Not now']);
+    expect(notice.defaultId).toBe(0);
+    expect(deps.chooseFolder).toHaveBeenCalledOnce();
+    void state;
+  });
+
+  test('choosing "Not now" on the notice connects nothing and says how to retry', async () => {
+    deps.fetch.mockImplementation(async () => Response.json(pairing));
+    deps.message.mockResolvedValueOnce({ response: 1 });
+    const bridge = await loadBridge();
+
+    expect(await bridge.pairLocalBridge(requestId)).toBe(false);
+    expect(deps.chooseFolder).not.toHaveBeenCalled();
+    expect(deps.keychain).not.toHaveBeenCalled();
+    expect(deps.message).toHaveBeenCalledWith(expect.objectContaining({
+      detail: expect.stringContaining('Choose Connect this computer again'),
+    }));
+  });
+
   test('blocks pairing until a session or deployment change completes', async () => {
     const bridge = await loadBridge();
 
@@ -165,6 +199,7 @@ describe('Desktop bridge enrollment', () => {
     deps.encryptionAvailable.mockReturnValue(true);
     deps.encrypt.mockReturnValue(encrypted);
     deps.decrypt.mockImplementation(() => deps.encrypt.mock.calls[0][0]);
+    deps.message.mockResolvedValueOnce({ response: 0 }); // The notice that explains the folder picker, and offers a way out.
     deps.message.mockResolvedValueOnce({ response: picked }); // The one dialog: its buttons are the levels and Cancel.
     if (confirmed) deps.message.mockResolvedValueOnce({ response: 0 }); // The one confirmation Full access asks for.
     deps.fetch.mockImplementation(async (_url: URL, init: RequestInit) => {
@@ -187,9 +222,9 @@ describe('Desktop bridge enrollment', () => {
 
     const bridge = await loadBridge();
     expect(await bridge.pairLocalBridge(requestId)).toBe(true);
-    // ONE dialog (plus the single Full access confirmation), naming the account, the drive and the folder.
-    expect(deps.message).toHaveBeenCalledTimes(confirmed ? 2 : 1);
-    const consent = deps.message.mock.calls[0][0] as { message: string; detail: string; buttons: string[]; defaultId: number; cancelId: number };
+    // The folder notice, then ONE dialog (plus the single Full access confirmation), naming the account, the drive and the folder.
+    expect(deps.message).toHaveBeenCalledTimes(confirmed ? 3 : 2);
+    const consent = deps.message.mock.calls[1][0] as { message: string; detail: string; buttons: string[]; defaultId: number; cancelId: number };
     expect(consent.message).toBe('Allow this computer to connect?');
     expect(consent.detail).toContain('PageSpace account: owner@pagespace.test');
     expect(consent.detail).toContain('Drive: Project');
@@ -199,7 +234,7 @@ describe('Desktop bridge enrollment', () => {
     expect(consent.defaultId).toBe(1);
     expect(consent.cancelId).toBe(3);
     if (confirmed) {
-      const warning = deps.message.mock.calls[1][0] as { message: string; detail: string };
+      const warning = deps.message.mock.calls[2][0] as { message: string; detail: string };
       expect(warning.message).toBe('Give this computer Full access?');
       expect(warning.detail).toContain('an agent can run any command and open terminals on this computer without asking you');
     }
@@ -218,7 +253,7 @@ describe('Desktop bridge enrollment', () => {
     Object.defineProperty(process, 'platform', { value: 'win32', configurable: true });
     deps.rootId.mockResolvedValue('9'.repeat(48));
     deps.encryptionAvailable.mockReturnValue(true);
-    deps.message.mockResolvedValueOnce({ response: 2 }).mockResolvedValueOnce({ response: 1 });
+    deps.message.mockResolvedValueOnce({ response: 0 }).mockResolvedValueOnce({ response: 2 }).mockResolvedValueOnce({ response: 1 });
     deps.fetch.mockImplementation(async () => Response.json(pairing));
     const bridge = await loadBridge();
     expect(await bridge.pairLocalBridge(requestId)).toBe(false);
@@ -334,10 +369,15 @@ describe('LEN-10 — "Edit permissions" is the one setting the owner sees in Ima
     // The same page the account page links to, where the level control is.
     expect(window.loadURL).toHaveBeenCalledWith(`https://pagespace.test/dashboard/drive/settings/environments?env=${envId}`);
     expect(window.show).toHaveBeenCalled();
-    // Only the pairing's own consent was ever shown, and the worker was never stopped: a level saved on that
-    // page reaches the connection as a signed update, so nothing needs a reconnect.
+    // Only the pairing's own folder notice was ever shown, and the worker was never stopped: a level saved on that
+    // page reaches the connection as a signed update, so nothing needs a reconnect. "Edit permissions" itself
+    // opens no dialog.
     expect(deps.consent).toHaveBeenCalledTimes(1);
-    expect(deps.message).not.toHaveBeenCalled();
+    expect(deps.message).toHaveBeenCalledTimes(1);
+    // The folder notice (with a window present it is invoked as (window, options); read the options either way).
+    const noticeCall = deps.message.mock.calls[0] as unknown[];
+    const notice = noticeCall.find((arg) => (arg as { message?: string })?.message) as { message: string };
+    expect(notice.message).toMatch(/folder/i);
     expect(running.kill).not.toHaveBeenCalled();
     expect(deps.fork).toHaveBeenCalledOnce();
     expect(state.saved()).toBe(before);
@@ -349,7 +389,8 @@ describe('LEN-10 — "Edit permissions" is the one setting the owner sees in Ima
     expect(await bridge.pairLocalBridge(requestId)).toBe(true);
     menuAction(bridge, 'Edit permissions…');
     await new Promise((resolve) => setTimeout(resolve, 10));
-    expect(deps.message).not.toHaveBeenCalled();
+    // The pairing's folder notice is the only message box; Edit permissions itself opens none.
+    expect(deps.message).toHaveBeenCalledTimes(1);
     expect(deps.fork).toHaveBeenCalledOnce();
   });
 });
