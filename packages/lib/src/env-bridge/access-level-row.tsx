@@ -20,7 +20,7 @@
  * the PATCH (`setLevel`, `setExceptions`) and, on demand, the drive's agent
  * pages. Nothing here knows an app's fetcher, toast or design tokens.
  */
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ACCESS_LEVEL_LABELS, ACCESS_LEVEL_SUMMARIES, FULL_ACCESS_WARNING, type AccessLevel } from './access-level';
 import type { AgentException, AgentExceptionLevel } from './agent-exceptions';
 
@@ -255,23 +255,42 @@ export function AgentExceptionsControl({ id, agentExceptions: storedExceptions, 
   const [agents, setAgents] = useState<ReadonlyArray<AgentLike> | null>(null);
   const [busy, setBusy] = useState(false);
 
+  /**
+   * ONE LOAD AT A TIME, AND NEVER ONE PER RENDER (LEN-16). A failed load reports its error, the
+   * parent re-renders on that message, and a load that ran on every render fetched again, reported
+   * again and looped for as long as the request failed. Now: the in-flight load is shared (one
+   * gesture fires focus, mouse down and click — that is one fetch), the automatic load runs once per
+   * mount, and after a failure only the owner reaching for the add control tries again.
+   */
+  const inFlight = useRef(false);
+  const autoLoadTried = useRef(false);
+
   /** The drive's agent pages, as far as this control has loaded them. */
-  const loadMissingAgents = () =>
-    loadAgents!().then(
-      (loaded) => setAgents(loaded),
-      () => onMessage?.({ kind: 'error', text: 'Could not load the agents of this drive.' }),
-    );
+  const loadMissingAgents = () => {
+    if (inFlight.current || loadAgents === undefined) return;
+    inFlight.current = true;
+    void loadAgents()
+      .then(
+        (loaded) => setAgents(loaded),
+        () => onMessage?.({ kind: 'error', text: 'Could not load the agents of this drive.' }),
+      )
+      .finally(() => {
+        inFlight.current = false;
+      });
+  };
 
   // An exception that names an agent page is shown by its title: the drive's agents are fetched once, when such an exception exists.
+  // Until they load (or when they cannot), it reads "An agent page".
   useEffect(() => {
-    if (agents !== null || loadAgents === undefined || !agentExceptions.some((exception) => exception.agent === 'page')) return;
-    void loadMissingAgents();
+    if (autoLoadTried.current || agents !== null || loadAgents === undefined || !agentExceptions.some((exception) => exception.agent === 'page')) return;
+    autoLoadTried.current = true;
+    loadMissingAgents();
   });
 
   /** Agent pages are loaded the moment the owner reaches for the add control, so its options are there when it opens. */
   const ensureAgents = () => {
-    if (agents !== null || loadAgents === undefined) return;
-    void loadMissingAgents();
+    if (agents !== null) return;
+    loadMissingAgents();
   };
 
   const nameOf = (agentKey: string): string => {
