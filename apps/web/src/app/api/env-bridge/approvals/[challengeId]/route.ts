@@ -82,6 +82,9 @@ const bodySchema = z
 
 type Params = { params: Promise<{ challengeId: string }> };
 
+/** Bridge failures where the grant never reached the computer: nothing can have run there. */
+const GRANT_NEVER_SENT: ReadonlySet<string> = new Set(['not_connected', 'send_failed']);
+
 /**
  * The pending question lives in the memory of the web instance that holds the
  * machine's socket — the only one that could re-issue it anyway. A click that
@@ -305,13 +308,19 @@ export async function POST(request: Request, context: Params) {
       });
     } catch (error) {
       terminals?.endAnswer(challengeId);
-      // The machine never answered, so the owner never decided: the question stands.
-      restorePending();
       const kind = error instanceof EnvBridgeError ? error.kind : 'error';
       auditRequest(request, { eventType: 'data.write', userId: auth.userId, resourceType: 'drive_env', resourceId: pending.envId, details: { route: 'env-bridge/approvals', operation: 'allow', challengeId, scope, outcome: 'failed', error: kind } });
+      // A final `denied`: the question is answered, so it is not put back.
       if (kind === 'assistant_access_denied') return assistantAccessDenied();
+      // The machine never answered, so the owner never decided: the question stands.
+      const restored = restorePending();
       const output: RequestEnvApprovalOutput = { challengeId, outcome: 'failed', scope, error: kind };
-      return NextResponse.json(output, { status: 502 });
+      // Only when the grant provably never left this server is the click not the owner's final answer:
+      // the card keeps the question answerable and says the computer could not be reached. A timeout
+      // or a dropped connection may come AFTER the machine ran it (and spent its challenge), and a
+      // server-side refusal would fail the same way on every retry, so those stay final, as before.
+      const response: EnvApprovalClickResponse = restored && GRANT_NEVER_SENT.has(kind) ? { ...output, restored: true, unreachable: true } : output;
+      return NextResponse.json(response, { status: 502 });
     }
     // A daemon that predates one-click approvals could not USE the click (`approval_unproven`): the
     // owner decided nothing the machine could consume, so the question goes back exactly as it was

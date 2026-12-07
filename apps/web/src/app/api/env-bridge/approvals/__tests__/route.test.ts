@@ -267,6 +267,52 @@ describe('POST allow — the click re-issues a grant over IDENTICAL args carryin
     expect(await json(r)).toMatchObject({ outcome: 'failed', error: 'not_connected' });
   });
 
+  it('given the grant never reached the computer and the question is still live, should say it was restored and the computer was unreachable', async () => {
+    sendGrant.mockRejectedValueOnce(new EnvBridgeError('not_connected', 'gone'));
+    const r = await post({ decision: 'allow', scope: '30d' });
+    expect(r.status).toBe(502);
+    expect(await json(r)).toMatchObject({ outcome: 'failed', error: 'not_connected', restored: true, unreachable: true });
+  });
+
+  it('given the send itself failed, should say it was restored and the computer was unreachable', async () => {
+    sendGrant.mockRejectedValueOnce(new EnvBridgeError('send_failed', 'socket write threw'));
+    expect(await json(await post({ decision: 'allow', scope: '30d' }))).toMatchObject({ outcome: 'failed', error: 'send_failed', restored: true, unreachable: true });
+  });
+
+  it('given a failure that may come after the machine ran it, or a server-side refusal, should answer a final failed — never restored or unreachable', async () => {
+    for (const kind of ['timeout', 'disconnected', 'unverified_result', 'cancelled', 'server_denied', 'paused', 'revoke_pending', 'audit_unavailable', 'signing_key_unavailable', 'ttl_too_long'] as const) {
+      getPendingApprovalStore().remember(pendingEntry(), NOW);
+      sendGrant.mockRejectedValueOnce(new EnvBridgeError(kind, 'nope'));
+      const r = await post({ decision: 'allow', scope: '30d' });
+      expect(r.status, kind).toBe(502);
+      const body = await json(r);
+      expect(body, kind).toMatchObject({ outcome: 'failed', error: kind });
+      expect(body, kind).not.toHaveProperty('restored');
+      expect(body, kind).not.toHaveProperty('unreachable');
+    }
+  });
+
+  it('given the assistant lost access mid-click, should answer a final denied and not put the question back', async () => {
+    sendGrant.mockRejectedValueOnce(new EnvBridgeError('assistant_access_denied', 'no'));
+    const r = await post({ decision: 'allow', scope: '30d' });
+    expect(r.status).toBe(403);
+    expect(await json(r)).toMatchObject({ outcome: 'denied' });
+    expect(getPendingApprovalStore().get('ch_1', NOW)).toBeUndefined();
+  });
+
+  it('given the grant never reached the computer and the question expired in flight, should not claim it was restored', async () => {
+    sendGrant.mockImplementationOnce(async () => {
+      vi.setSystemTime(NOW + 31_000);
+      throw new EnvBridgeError('not_connected', 'gone');
+    });
+    const r = await post({ decision: 'allow', scope: '30d' });
+    expect(r.status).toBe(502);
+    const body = await json(r);
+    expect(body).toMatchObject({ outcome: 'failed', error: 'not_connected' });
+    expect(body).not.toHaveProperty('restored');
+    expect(body).not.toHaveProperty('unreachable');
+  });
+
   it('given a revoked env, should 404 and drop the pending question', async () => {
     sibling = { envId: ENV, ownerId: OWNER, revokedAt: new Date(NOW), accessLevel: 'ask_me', effectiveAccessLevel: null };
     expect((await post({ decision: 'allow' })).status).toBe(404);
