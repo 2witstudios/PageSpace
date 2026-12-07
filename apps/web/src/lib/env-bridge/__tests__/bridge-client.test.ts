@@ -684,11 +684,11 @@ describe('LEN-13 / LEN-14 — per-agent exceptions at the signing chokepoint', (
     await expect(refused.c.sendGrant({ envId: 'env-1', frame: FRAME, principal })).rejects.toMatchObject({ kind: 'server_denied' });
     // It looked the agent up from the conversation, once, for the requester whose built-in assistant pages count.
     expect(refused.agentPageIdFor).toHaveBeenCalledTimes(1);
-    expect(refused.agentPageIdFor).toHaveBeenCalledWith('conv-1', 'user-1');
+    expect(refused.agentPageIdFor).toHaveBeenCalledWith('conv-1', 'user-1', 'owner-1');
 
     sockets.clear();
     const other = withRow({ agentExceptions: exceptions }, 'page-2');
-    const ws = connect('env-1');
+    const ws = connect('env-1', { accessLevelAcked: 'full_access' });
     const pending = other.c.sendGrant({ envId: 'env-1', frame: FRAME, principal });
     await drain();
     expect(ws.sent).toHaveLength(1);
@@ -722,19 +722,54 @@ describe('LEN-13 / LEN-14 — per-agent exceptions at the signing chokepoint', (
     pending.catch(() => {});
   });
 
-  it('LEN-14: the mark only lowers — at Ask me an Ask me exception adds nothing, and another agent on a Full access computer runs unmarked', async () => {
-    const lowered = withRow({ accessLevel: 'ask_me', agentExceptions: [{ agent: 'global', level: 'ask_me' }] }, null);
-    let ws = connect('env-1');
-    lowered.c.sendGrant({ envId: 'env-1', frame: FRAME, principal }).catch(() => {});
-    await drain();
-    expect(wireGrant(ws)).not.toHaveProperty('approvalRequired');
-
-    sockets.clear();
+  it('LEN-14: the mark only lowers — another agent on a confirmed Full access computer runs unmarked', async () => {
     const other = withRow({ accessLevel: 'full_access', agentExceptions: [{ agent: 'page', pageId: 'page-1', level: 'ask_me' }] }, null);
-    ws = connect('env-1');
+    const ws = connect('env-1', { accessLevelAcked: 'full_access' });
     other.c.sendGrant({ envId: 'env-1', frame: FRAME, principal }).catch(() => {});
     await drain();
     expect(wireGrant(ws)).not.toHaveProperty('approvalRequired');
+  });
+
+  /**
+   * LEN-19: Ask me and Full access sign the same ops, so only the mark can make
+   * the machine ask. The server relies on Full access only once the machine has
+   * SIGNED for it on this socket; until then every command and terminal is
+   * marked, so a lowering takes effect at the next signature, not the next ack.
+   */
+  describe('LEN-19 — a lowering is enforced before the machine acknowledges it', () => {
+    const sendOn = async (row: Partial<SigningSibling>, acked: EnvSocketFacts['accessLevelAcked'], frame: Parameters<EnvBridgeClient['sendGrant']>[0]['frame'] = FRAME) => {
+      const { c } = withRow(row, null);
+      sockets.clear();
+      const ws = connect('env-1', acked === undefined ? {} : { accessLevelAcked: acked });
+      c.sendGrant({ envId: 'env-1', frame, principal }).catch(() => {});
+      await drain();
+      return wireGrant(ws);
+    };
+
+    it('THE FINDING: stored Ask me while the machine still holds Full access (lowering not yet acked) — the command is MARKED', async () => {
+      expect((await sendOn({ accessLevel: 'ask_me' }, 'full_access')).approvalRequired).toBe(true);
+    });
+
+    it('stored Full access the machine has not confirmed on this socket — marked', async () => {
+      expect((await sendOn({ accessLevel: 'full_access' }, undefined)).approvalRequired).toBe(true);
+      expect((await sendOn({ accessLevel: 'full_access' }, 'ask_me')).approvalRequired).toBe(true);
+    });
+
+    it('a terminal is marked the same way', async () => {
+      expect((await sendOn({ accessLevel: 'ask_me' }, 'full_access', { type: 'grant_pty_open', cols: 80, rows: 24, ephPub: Buffer.alloc(32).toString('base64') })).approvalRequired).toBe(true);
+    });
+
+    it('an Ask me exception keeps its mark while the stored level moves off Full access', async () => {
+      expect((await sendOn({ accessLevel: 'ask_me', agentExceptions: [{ agent: 'global', level: 'ask_me' }] }, 'full_access')).approvalRequired).toBe(true);
+    });
+
+    it('confirmed Full access with no exception — unmarked, commands run as the owner chose', async () => {
+      expect(await sendOn({ accessLevel: 'full_access' }, 'full_access')).not.toHaveProperty('approvalRequired');
+    });
+
+    it('a file read is never marked: Ask me and Full access decide it the same way', async () => {
+      expect(await sendOn({ accessLevel: 'ask_me' }, 'full_access', { type: 'grant_fs_read', paths: ['/a'] })).not.toHaveProperty('approvalRequired');
+    });
   });
 
   it('a computer with NO exceptions pays nothing: the asking agent is never looked up', async () => {
@@ -822,7 +857,67 @@ describe('LEN-13 / LEN-14 — per-agent exceptions at the signing chokepoint', (
     expect(await askingAgentForConversation('c', async () => ({ type: 'global', contextId: null }))).toBeNull();
     expect(await askingAgentForConversation('c', async () => ({ type: 'page', contextId: 'page-1' }))).toBe('page-1');
     expect(await askingAgentForConversation('c', async () => ({ type: 'client', contextId: 'drive-1', agentPageId: 'page-2' }))).toBe('page-2');
-    expect(await askingAgentForConversation('c', async () => ({ type: 'drive', contextId: 'drive-1' }))).toBeUndefined();
+  });
+
+  it('LEN-30: a conversation no exception can name — a drive chat, an API thread with no agent page — FAILS CLOSED rather than read as "no exception"', async () => {
+    await expect(askingAgentForConversation('c', async () => ({ type: 'drive', contextId: 'drive-1' }))).rejects.toThrow(/names no page/);
+    await expect(askingAgentForConversation('c', async () => ({ type: 'client', contextId: 'drive-1', agentPageId: null }))).rejects.toThrow(/names no page/);
+    await expect(askingAgentForConversation('c', async () => ({ type: 'client', contextId: null }))).rejects.toThrow(/names no page/);
+  });
+
+  it('LEN-30: a drive conversation is refused at the chokepoint by a computer carrying exceptions (even one that names only another agent), and signed on one with none', async () => {
+    const drive = (conversationId: string) => askingAgentForConversation(conversationId, async () => ({ type: 'drive', contextId: 'drive-1' }));
+    siblings.set('env-1', { ...SIBLING, agentExceptions: [{ agent: 'page', pageId: 'page-9', level: 'ask_me' }] });
+    const c = new EnvBridgeClient({ ...(client as unknown as { deps: EnvBridgeClientDeps }).deps, agentPageIdFor: drive });
+    const refused = connect('env-1');
+    await expect(c.sendGrant({ envId: 'env-1', frame: FRAME, principal })).rejects.toMatchObject({ kind: 'server_denied', detail: { reason: 'agent_no_access' } });
+    expect(refused.sent).toHaveLength(0);
+
+    sockets.clear();
+    siblings.set('env-1', { ...SIBLING, agentExceptions: [] });
+    const ws = connect('env-1');
+    c.sendGrant({ envId: 'env-1', frame: FRAME, principal }).catch(() => {});
+    await flushPromises();
+    expect(ws.sent).toHaveLength(1);
+  });
+
+  describe('LEN-21 — the owner\u2019s own terminal on a computer with exceptions', () => {
+    const SHELL = { type: 'grant_pty_open' as const, cols: 80, rows: 24, ephPub: Buffer.alloc(32).toString('base64') };
+    const noRow = async () => null;
+    const production = (conversationId: string, userId: string, ownerId: string) =>
+      askingAgentForConversation(conversationId, noRow, undefined, { userId, ownerId });
+    const exceptions = [{ agent: 'global' as const, level: 'no_access' as const }];
+
+    it('the resolver: a shell: id with no row, asked by the computer\u2019s owner, is "no asking agent"; asked by anyone else, or any other missing conversation, still throws', async () => {
+      expect(await askingAgentForConversation('shell:sh-1', noRow, undefined, { userId: 'owner-1', ownerId: 'owner-1' })).toBeUndefined();
+      await expect(askingAgentForConversation('shell:sh-1', noRow, undefined, { userId: 'user-2', ownerId: 'owner-1' })).rejects.toThrow(/was not found/);
+      await expect(askingAgentForConversation('conv-missing', noRow, undefined, { userId: 'owner-1', ownerId: 'owner-1' })).rejects.toThrow(/was not found/);
+      // Without the computer's owner there is nothing to match the requester against.
+      await expect(askingAgentForConversation('shell:sh-1', noRow)).rejects.toThrow(/was not found/);
+    });
+
+    it('a REAL conversation whose id happens to start with shell: is read as the row it is — the owner\u2019s No access still reaches it', async () => {
+      const row = async () => ({ type: 'page', contextId: 'page-1' });
+      expect(await askingAgentForConversation('shell:sh-1', row, undefined, { userId: 'owner-1', ownerId: 'owner-1' })).toBe('page-1');
+    });
+
+    it('the owner opens their terminal: signed, despite the stored exceptions', async () => {
+      siblings.set('env-1', { ...SIBLING, ownerId: 'owner-1', agentExceptions: exceptions });
+      const c = new EnvBridgeClient({ ...(client as unknown as { deps: EnvBridgeClientDeps }).deps, agentPageIdFor: production });
+      const ws = connect('env-1', { accessLevelAcked: 'full_access' });
+      c.sendGrant({ envId: 'env-1', frame: SHELL, principal: { userId: 'owner-1', sessionId: 'ws-1', conversationId: 'shell:sh-1' } }).catch(() => {});
+      await drain();
+      expect(ws.sent).toHaveLength(1);
+      expect(signRefusals).toEqual([]);
+    });
+
+    it('a shell: grant for someone who is not the owner is still refused as agent_no_access', async () => {
+      siblings.set('env-1', { ...SIBLING, ownerId: 'owner-1', agentExceptions: exceptions });
+      const c = new EnvBridgeClient({ ...(client as unknown as { deps: EnvBridgeClientDeps }).deps, agentPageIdFor: production });
+      const ws = connect('env-1', { accessLevelAcked: 'full_access' });
+      await expect(c.sendGrant({ envId: 'env-1', frame: SHELL, principal: { userId: 'user-2', sessionId: 'ws-1', conversationId: 'shell:sh-1' } })).rejects.toMatchObject({ kind: 'server_denied', detail: { reason: 'agent_no_access' } });
+      expect(ws.sent).toHaveLength(0);
+    });
   });
 
   it('LEN-13: the production resolver names the requester’s built-in Imago page as the global assistant — the page that stands in for it (ADR 0007) — and leaves any other page a page', async () => {

@@ -127,6 +127,8 @@ describe('Desktop pairing authorization — a signed-in owner and a device code'
       // The handoff names the account, the drive and the server key — and a fresh env id of its own.
       payload: expect.objectContaining({ driveId: 'drive', driveName: 'Project', ownerId: 'owner', serverKeyId: 'server-key' }),
     }));
+    // LEN-26: the level the review page showed rides the handoff, so finalize can hold Desktop to it.
+    expect(values).toHaveBeenCalledWith(expect.objectContaining({ payload: expect.objectContaining({ accessLevel }) }));
     expect(JSON.stringify(values.mock.calls[0]![0])).not.toMatch(/ownerApproval|passkey/i);
     expect(mocks.createEnvInDrive).not.toHaveBeenCalled();
   });
@@ -246,5 +248,50 @@ describe('Desktop pairing authorization — a signed-in owner and a device code'
     }));
     const audit = await import('@pagespace/lib/audit/audit-log');
     expect(vi.mocked(audit.auditRequest)).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ eventType: 'auth.token.created', details: expect.objectContaining({ accessLevel: 'full_access' }) }));
+  });
+});
+
+/**
+ * LEN-26 — the review page says "It will be connected at X". When the request
+ * carried a level, the computer is connected at exactly that level or not at all.
+ */
+describe('Desktop pairing finalize — the level the review page showed', () => {
+  function handoffWithLevel(level: AccessLevel) {
+    mocks.select.mockReset()
+      .mockReturnValueOnce(select([{ payload: { ...pairing, accessLevel: level } }]))
+      .mockReturnValue(select([{ id: 'drive' }]));
+  }
+
+  test('a finalization at the reviewed level connects the computer at that level', async () => {
+    handoffWithLevel('ask_me');
+    const { fingerprint: _fingerprint, ...body } = signedRequest('ask_me');
+    const response = await post(body);
+    expect(response.status).toBe(201);
+    expect(await response.json()).toEqual({ enrolled: true, accessLevel: 'ask_me' });
+    expect(mocks.createEnvInDrive).toHaveBeenCalledWith(expect.objectContaining({
+      local: expect.objectContaining({ accessLevel: 'ask_me' }),
+    }));
+  });
+
+  test('a finalization at a different level is refused 409 and nothing is created or consumed — a retry at the reviewed level still works', async () => {
+    handoffWithLevel('ask_me');
+    const { fingerprint: _fingerprint, ...body } = signedRequest('full_access');
+    const response = await post(body);
+    expect(response.status).toBe(409);
+    expect((await response.json()).error).toMatch(/Ask me/);
+    expect(mocks.createEnvInDrive).not.toHaveBeenCalled();
+    expect(mocks.update).not.toHaveBeenCalled();
+    expect(mocks.insert).not.toHaveBeenCalled();
+    expect(mocks.transaction).not.toHaveBeenCalled();
+
+    handoffWithLevel('ask_me');
+    const { fingerprint: _retry, ...retry } = signedRequest('ask_me');
+    expect((await post(retry)).status).toBe(201);
+    expect(mocks.createEnvInDrive).toHaveBeenCalledTimes(1);
+  });
+
+  test('a request that carried no level takes the level Desktop confirms', async () => {
+    const { fingerprint: _fingerprint, ...body } = signedRequest('full_access');
+    expect((await post(body)).status).toBe(201);
   });
 });

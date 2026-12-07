@@ -238,9 +238,13 @@ export interface DecideExecutionInput {
    */
   readonly accessLevel?: AccessLevel;
   /**
-   * The owner's home directory, in the same form as the request's paths and
-   * cwd. The always-ask seatbelt (LEN-9) is decided against it; omitted or
-   * `null`, the home-folder half of the list is not decided at all.
+   * The owner's home directory as CONFIGURED — the spelling the owner's shell
+   * uses (bridge form on Windows), which a command names lexically. The core
+   * resolves it through `probe` once: a confined file is compared with the
+   * REAL home, a command with both spellings (`/home/me` and the
+   * `/var/home/me` a link leads to). The always-ask seatbelt (LEN-9) is
+   * decided against it; omitted or `null`, the home-folder half of the list
+   * is not decided at all.
    */
   readonly homedir?: string | null;
 }
@@ -249,6 +253,21 @@ export interface ApprovalConsultation extends Omit<ApprovalMatchDeps, 'roots'> {
   readonly entries: readonly DurableApproval[];
   /** ms since epoch, from the adapter's clock. */
   readonly now: number;
+}
+
+/**
+ * The home folder's real path, through the same resolver confinement uses; a home that cannot be
+ * resolved (missing, unreadable, a throw) is kept as configured. Called only once a request has
+ * passed the policy gates.
+ */
+function realHome(homedir: string | null, resolver: PathResolver): string | null {
+  if (homedir === null || homedir.length === 0) return homedir;
+  try {
+    const real = typeof resolver === 'function' ? resolver(homedir) : resolver.realpath(homedir);
+    return real ?? homedir;
+  } catch {
+    return homedir;
+  }
 }
 
 /** One answer per path per decision; `undefined` in stays `undefined` out, so no probe means no stat. */
@@ -411,7 +430,9 @@ export function decideExecution(input: DecideExecutionInput): ExecutionVerdict {
   // which asks the same question) see one answer per path per decision: one
   // stat, and no window in which the two could disagree about a file.
   const statMode = memoizeStatMode(input.statMode);
-  const homedir = input.homedir ?? null;
+  const configuredHome = input.homedir ?? null;
+  // Confined paths are real paths, so the file rules compare against the real home.
+  const homedir = realHome(configuredHome, probe);
   const escalated = op === 'fs_write' ? sensitiveWrites(paths, normalized.writeModes, statMode, homedir) : [];
   const sensitive = level === 'full_access' ? escalated.filter((found) => (ALWAYS_ASK_WRITE_REASONS as readonly SensitiveWriteReason[]).includes(found.reason)) : escalated;
   // An always-ask write (a credential folder) carries NO subject, at every level: like a list
@@ -429,11 +450,13 @@ export function decideExecution(input: DecideExecutionInput): ExecutionVerdict {
    * before any pre-approval or remembered approval can let it through. It is
    * asked once per request: a fresh answer to THIS question runs it, and
    * nothing remembered ever does. It reads COMMANDS (and, below, file
-   * writes) — only that. A terminal is not examined: `pty_open` is decided
-   * here and nothing typed into the terminal afterwards is looked at, which
-   * the Full access warning says in plain words.
+   * writes) — only that. A terminal opened WITH a command (`pty_open` with
+   * `cmd`) runs that command, so it is read exactly as an `exec` is; a plain
+   * terminal names nothing to read. Nothing typed into a terminal afterwards
+   * is looked at, which the Full access warning says in plain words.
    */
-  const destructive = op === 'exec' ? alwaysAskCommand({ cmd: normalized.cmd ?? '', args: normalized.args, cwd: normalized.cwd }, { homedir }) : null;
+  const runsCommand = op === 'exec' || (op === 'pty_open' && normalized.cmd !== undefined && normalized.cmd.trim().length > 0);
+  const destructive = runsCommand ? alwaysAskCommand({ cmd: normalized.cmd ?? '', args: normalized.args, cwd: normalized.cwd }, { homedir: configuredHome, ...(homedir !== configuredHome && homedir !== null && { homeAliases: [homedir] }) }) : null;
   const answeredHere = localApproval !== undefined && localApproval.grantId === grant.grantId;
   if (destructive !== null && !answeredHere) return { kind: 'ask', reason: 'destructive_command', request: normalized, subjects: null, alwaysAsk: destructive };
 

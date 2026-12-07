@@ -270,7 +270,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ drive
             riskScore: 0.4,
           });
           return NextResponse.json(
-            { error: `Only this machine's owner (the user who enrolled it, ${result.ownerId}) can change its access level — drive admins can delete or revoke it, but not drive it`, reason: 'not_owner', ownerId: result.ownerId },
+            { error: "Only this machine's owner (the user who enrolled it) can change its access level — drive admins can delete or revoke it, but not drive it", reason: 'not_owner' },
             { status: 403 },
           );
         }

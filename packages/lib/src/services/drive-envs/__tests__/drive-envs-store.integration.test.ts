@@ -1025,7 +1025,7 @@ describe('the local-env connection slice (t07) — recordHello / recordHeartbeat
     it('LEN-8: setting the level clears the level the machine REPORTED — until it acknowledges the new one, the row does not repeat the old one beside a sentence about the policy file', async () => {
       const envId = await createLocal(false);
       expect(await store.setAccessLevel({ envId, ownerId: payerId, accessLevel: 'full_access', serverPolicy: FULL, now: NOW })).toBe(true);
-      expect(await store.recordEffectiveAccessLevel({ envId, effectiveAccessLevel: 'full_access', now: NOW })).toBe(true);
+      expect(await store.recordEffectiveAccessLevel({ envId, ackedAccessLevel: 'full_access', effectiveAccessLevel: 'full_access', now: NOW })).toBe(true);
       expect((await rowOf(envId))?.effectiveAccessLevel).toBe('full_access');
       // The owner lowers the level while the machine is away.
       expect(await store.setAccessLevel({ envId, ownerId: payerId, accessLevel: 'ask_me', serverPolicy: FULL, now: new Date(NOW.getTime() + 1_000) })).toBe(true);
@@ -1036,7 +1036,7 @@ describe('the local-env connection slice (t07) — recordHello / recordHeartbeat
       const envId = await createLocal(false);
       expect(await store.setAccessLevel({ envId, ownerId: payerId, accessLevel: 'full_access', serverPolicy: FULL, now: NOW })).toBe(true);
       // The policy file on this computer lowers the level; the machine said so in its signed acknowledgement.
-      expect(await store.recordEffectiveAccessLevel({ envId, effectiveAccessLevel: 'ask_me', now: NOW })).toBe(true);
+      expect(await store.recordEffectiveAccessLevel({ envId, ackedAccessLevel: 'full_access', effectiveAccessLevel: 'ask_me', now: NOW })).toBe(true);
       expect(await store.setAccessLevel({ envId, ownerId: payerId, accessLevel: 'full_access', serverPolicy: FULL, now: new Date(NOW.getTime() + 1_000) })).toBe(true);
       expect(await rowOf(envId)).toMatchObject({ accessLevel: 'full_access', serverPolicy: FULL, effectiveAccessLevel: 'ask_me' });
     });
@@ -1097,12 +1097,18 @@ describe('the local-env connection slice (t07) — recordHello / recordHeartbeat
     it('LEN-8: the level the machine reported is recorded for a live env and for nothing else', async () => {
       const envId = await createLocal(true);
       const at = new Date(NOW.getTime() + 5_000);
-      expect(await store.recordEffectiveAccessLevel({ envId, effectiveAccessLevel: 'ask_me', now: at })).toBe(true);
-      expect((await rowOf(envId))?.effectiveAccessLevel).toBe('ask_me');
+      const level = 'full_access' as const;
+      expect(await store.setAccessLevel({ envId, ownerId: payerId, accessLevel: level, serverPolicy: FULL, now: NOW })).toBe(true);
+      // LEN-31: compare-and-set — an ack for a level the row does not carry (a late one, for the previous level) writes nothing.
+      const other = 'ask_me' as const;
+      expect(await store.recordEffectiveAccessLevel({ envId, ackedAccessLevel: other, effectiveAccessLevel: 'files_only', now: at })).toBe(false);
+      expect((await rowOf(envId))?.effectiveAccessLevel).toBeNull();
+      expect(await store.recordEffectiveAccessLevel({ envId, ackedAccessLevel: level, effectiveAccessLevel: 'files_only', now: at })).toBe(true);
+      expect((await rowOf(envId))?.effectiveAccessLevel).toBe('files_only');
       expect((await rowOf(envId))?.updatedAt.getTime()).toBe(at.getTime());
       await store.revokeLocal({ envId, now: NOW });
-      expect(await store.recordEffectiveAccessLevel({ envId, effectiveAccessLevel: 'full_access', now: at })).toBe(false);
-      expect(await store.recordEffectiveAccessLevel({ envId: `env_${createId()}`, effectiveAccessLevel: 'full_access', now: at })).toBe(false);
+      expect(await store.recordEffectiveAccessLevel({ envId, ackedAccessLevel: level, effectiveAccessLevel: 'full_access', now: at })).toBe(false);
+      expect(await store.recordEffectiveAccessLevel({ envId: `env_${createId()}`, ackedAccessLevel: level, effectiveAccessLevel: 'full_access', now: at })).toBe(false);
     });
   });
 

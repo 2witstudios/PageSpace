@@ -14,7 +14,7 @@ vi.mock('@pagespace/lib/logging/logger-config', () => ({ loggers: { api: { warn:
 const resolveHolderRoute = vi.fn();
 vi.mock('@/lib/env-bridge/instance-routing', async (importOriginal) => ({ ...(await importOriginal<object>()), resolveHolderRoute: (...args: unknown[]) => resolveHolderRoute(...args) }));
 const gateLocalEnvBind = vi.fn();
-vi.mock('@/lib/drive-envs/drive-envs-runtime', () => ({ gateLocalEnvBind: (...args: unknown[]) => gateLocalEnvBind(...args) }));
+vi.mock('@/lib/drive-envs/drive-envs-runtime', () => ({ gateLocalEnvTerminal: (...args: unknown[]) => gateLocalEnvBind(...args) }));
 const registry = { open: vi.fn(), abandon: vi.fn() };
 vi.mock('@/lib/env-bridge/pty-channels', () => ({ getPtyChannelRegistry: async () => registry }));
 
@@ -73,6 +73,14 @@ describe('POST /api/internal/env-bridge/pty/open', () => {
     const response = await post();
     expect(response.status).toBe(403);
     expect(gateLocalEnvBind).toHaveBeenCalledWith({ envId: 'env_1', requester: expect.objectContaining({ via: 'credential', userId: 'owner' }) });
+    expect(registry.open).not.toHaveBeenCalled();
+  });
+
+  it('LEN-20: given a computer whose level does not allow terminals (Files only), should 403 denied and open nothing', async () => {
+    gateLocalEnvBind.mockResolvedValue({ ok: false, refusal: 'level_denied' });
+    const response = await post();
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ ok: false, reason: 'denied', refusal: 'level_denied' });
     expect(registry.open).not.toHaveBeenCalled();
   });
 

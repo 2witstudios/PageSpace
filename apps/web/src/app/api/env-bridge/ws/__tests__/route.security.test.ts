@@ -776,7 +776,7 @@ describe('env-bridge ws route', () => {
       await flush();
       await settleGate();
       expect(getEnvConnectionMetadata(ws)?.accessLevelAcked).toBe('full_access');
-      expect(recordEnvEffectiveAccessLevel).toHaveBeenCalledWith({ envId: ENV, reported: 'full_access' });
+      expect(recordEnvEffectiveAccessLevel).toHaveBeenCalledWith({ envId: ENV, acked: 'full_access', reported: 'full_access' });
       expect(events()).toContain('env_bridge_access_level_delivered');
       // Acknowledged: a later pong sends nothing more.
       const settled = ws.sent.length;
@@ -814,7 +814,7 @@ describe('env-bridge ws route', () => {
       await flush();
       await settleGate();
       expect(getEnvConnectionMetadata(ws)?.accessLevelAcked).toBe('files_only');
-      expect(recordEnvEffectiveAccessLevel).toHaveBeenLastCalledWith({ envId: ENV, reported: 'files_only' });
+      expect(recordEnvEffectiveAccessLevel).toHaveBeenLastCalledWith({ envId: ENV, acked: 'files_only', reported: 'files_only' });
     });
 
     it('a FORGED ack (another machine’s key) does not count: the level is delivered again on the next pong', async () => {

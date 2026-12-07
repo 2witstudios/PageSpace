@@ -163,11 +163,12 @@ export function verifyHello(input: VerifyHelloInput): MachineSignatureVerdict {
 export function resultPayloadForFrame(frame: MachineResultFrame): Record<string, unknown> {
   switch (frame.type) {
     case 'exec_result':
-      return { type: frame.type, grantId: frame.grantId, exitCode: frame.exitCode, stdoutB64: frame.stdoutB64, stderrB64: frame.stderrB64, truncated: frame.truncated };
+      // `remembered` (LEN-29) is signed: the server mirrors an approval only when the machine says it stored one.
+      return { type: frame.type, grantId: frame.grantId, exitCode: frame.exitCode, stdoutB64: frame.stdoutB64, stderrB64: frame.stderrB64, truncated: frame.truncated, remembered: frame.remembered ?? null };
     case 'fs_read_result':
-      return { type: frame.type, grantId: frame.grantId, found: frame.found, contentB64: frame.contentB64 ?? null };
+      return { type: frame.type, grantId: frame.grantId, found: frame.found, contentB64: frame.contentB64 ?? null, remembered: frame.remembered ?? null };
     case 'fs_write_result':
-      return { type: frame.type, grantId: frame.grantId, ok: frame.ok, error: frame.error ?? null };
+      return { type: frame.type, grantId: frame.grantId, ok: frame.ok, error: frame.error ?? null, remembered: frame.remembered ?? null };
     case 'grant_denied':
       // `pending` (a frozen request awaiting a chat click, GA wave 2) is
       // signed too: the card renders what the MACHINE said it froze.

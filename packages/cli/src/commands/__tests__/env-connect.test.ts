@@ -303,6 +303,25 @@ describe('pagespace env connect <enrollmentId>', () => {
       await flush();
     });
 
+    it('review: a Desktop owner whose approved folder is their home still gets root_is_home, printed and audited — only the two ops warnings are skipped', async () => {
+      const policyContent = JSON.stringify({ mode: 'ask', principals: ['u1'], ops: ['fs_read', 'fs_write', 'exec', 'pty_open'], roots: [WIN_HOME], envAllowlist: [] });
+      const h = harness({
+        platform: 'win32',
+        homedir: WIN_HOME,
+        openPolicy: vi.fn(() => null),
+        desktop: { policyContent, isApprovedRootAvailable: () => true, onStatus: () => undefined },
+      });
+      const c = ctx(false);
+      expect(await h.handler(c.ctx, intent(['env', 'connect', 'enr_1']))).toBe(EXIT_SUCCESS);
+      await flush();
+      expect(c.err.text()).toMatch(/covers your whole home directory/);
+      expect(h.auditLines.filter((line) => line.includes('"verdict":"policy_warning:'))).toEqual([expect.stringContaining('"verdict":"policy_warning:root_is_home"')]);
+      expect(c.err.text()).not.toContain('exec is in ops');
+      expect(c.err.text()).not.toContain('pty_open is in ops');
+      h.signals[0]!('Desktop shutdown');
+      await flush();
+    });
+
     it('env disconnect\'s stop request (naming THIS daemon\'s startedAt) shuts it down the ordinary way: socket closed, children killed, pid file removed, exit 0', async () => {
       const stop = { pending: null as { startedAt: number } | null, removed: [] as string[] };
       const h = winHarness(stop);
@@ -487,7 +506,7 @@ describe('pagespace env connect <enrollmentId>', () => {
       expect(h.auditLines.join('\n')).toContain('allow:click:ch_test:once');
     });
 
-    it('NEGATIVE CONTROLS: a tampered re-issue is refused approval_mismatch and a late click approval_expired — and neither runs anything', async () => {
+    it('NEGATIVE CONTROLS: a tampered re-issue is refused approval_unknown and a late click approval_expired — and neither runs anything', async () => {
       const h = chatHarness({ policy: ASK });
       await connect(h);
       h.socket().receive(signed(unsigned(), grantFor(unsigned())));
@@ -498,7 +517,7 @@ describe('pagespace env connect <enrollmentId>', () => {
       const late = grantFor(unsigned(), { grantId: 'g_late', nonce: 'n_late', approvalIntent: { challengeId: 'ch_test', scope: 'once', expiresAt: NOW - 1 } });
       h.socket().receive(signed(unsigned(), late));
       await flush();
-      expect(replies(h, 'grant_denied').map((frame) => (frame as Extract<Frame, { type: 'grant_denied' }>).reason)).toEqual(['ask_pending:ch_test', 'approval_mismatch', 'approval_expired']);
+      expect(replies(h, 'grant_denied').map((frame) => (frame as Extract<Frame, { type: 'grant_denied' }>).reason)).toEqual(['ask_pending:ch_test', 'approval_unknown', 'approval_expired']);
       expect(replies(h, 'exec_result')).toEqual([]);
       expect(h.run).not.toHaveBeenCalled();
       // The genuine question survives both: a plain click still runs it.
@@ -508,19 +527,21 @@ describe('pagespace env connect <enrollmentId>', () => {
     });
 
     it('LEN-3: a click at the chat scope is remembered for the conversation that asked — the same command from that chat runs again with no click, from another chat it asks', async () => {
+      // A program by NAME: a path-run program is indirect (LEN-25) and never remembered, so this case needs a name.
+      const named = () => ({ ...unsigned(), cmd: 'true' });
       const h = chatHarness({ policy: ASK });
       await connect(h);
-      h.socket().receive(signed(unsigned(), grantFor(unsigned())));
+      h.socket().receive(signed(named(), grantFor(named())));
       await flush();
-      h.socket().receive(signed(unsigned(), grantFor(unsigned(), { grantId: 'g_click', nonce: 'n_click', approvalIntent: { challengeId: 'ch_test', scope: 'chat', expiresAt: NOW + 30_000 } })));
+      h.socket().receive(signed(named(), grantFor(named(), { grantId: 'g_click', nonce: 'n_click', approvalIntent: { challengeId: 'ch_test', scope: 'chat', expiresAt: NOW + 30_000 } })));
       await flush();
       expect(replies(h, 'exec_result')).toHaveLength(1);
       // Same conversation, a later session: covered.
-      h.socket().receive(signed(unsigned(), grantFor(unsigned(), { grantId: 'g_again', nonce: 'n_again', principal: { userId: 'u1', sessionId: 's2', conversationId: 'c' } })));
+      h.socket().receive(signed(named(), grantFor(named(), { grantId: 'g_again', nonce: 'n_again', principal: { userId: 'u1', sessionId: 's2', conversationId: 'c' } })));
       await flush();
       expect(replies(h, 'exec_result')).toHaveLength(2);
       // Another conversation: a new question.
-      h.socket().receive(signed(unsigned(), grantFor(unsigned(), { grantId: 'g_other', nonce: 'n_other', principal: { userId: 'u1', sessionId: 's3', conversationId: 'c2' } })));
+      h.socket().receive(signed(named(), grantFor(named(), { grantId: 'g_other', nonce: 'n_other', principal: { userId: 'u1', sessionId: 's3', conversationId: 'c2' } })));
       await flush();
       expect(replies(h, 'grant_denied').map((frame) => (frame as Extract<Frame, { type: 'grant_denied' }>).reason)).toContain('ask_pending:ch_test');
       // Nothing reached the approvals file: the chat scope lives in the daemon process.
@@ -668,7 +689,7 @@ describe('pagespace env connect <enrollmentId>', () => {
 
   it('GA wave 2 · leaf 1: in ask mode, a durable approval in ~/.pagespace/env-approvals.json runs a covered command from a NEW session with NO terminal prompt; an uncovered one prompts', async () => {
     const ASK = JSON.stringify({ mode: 'ask', principals: ['u1'], ops: [], roots: ['/home/me/proj'], envAllowlist: [] });
-    const APPROVALS = JSON.stringify({ version: 1, approvals: [{ approvalId: 'old', envId: 'env_1', userId: 'u1', op: 'exec', subject: 'exec:/usr/bin/true', scope: 'until_revoked', createdAt: 1, expiresAt: null }] });
+    const APPROVALS = JSON.stringify({ version: 1, approvals: [{ approvalId: 'old', envId: 'env_1', userId: 'u1', op: 'exec', subject: 'builtin:true', scope: 'until_revoked', createdAt: 1, expiresAt: null }] });
     const confirm = vi.fn(async () => false);
     const runs: string[] = [];
     const h = harness({
@@ -691,14 +712,15 @@ describe('pagespace env connect <enrollmentId>', () => {
       const grant: Grant = { grantId: `g${n}`, envId: 'env_1', principal: { userId: 'u1', sessionId: `brand-new-session-${n}`, conversationId: `new-chat-${n}` }, op: 'exec', argsHash: envBridgeHash(canonicalizeArgs(request.args)), iat: NOW - 1000, exp: NOW + 30_000, nonce: `n${n}` };
       return { ...unsigned, grant: { ...grant, principal: { ...grant.principal } }, sig: Buffer.from(nodeSign(null, encodeGrant(grant), serverPair.privateKey)).toString('base64') } as unknown as Frame;
     };
-    h.socket().receive(grantFor('/usr/bin/true', 1));
+    // Programs by NAME: a path-run program is indirect (LEN-25) and is never remembered.
+    h.socket().receive(grantFor('true', 1));
     await flush();
-    expect(runs).toEqual(['/usr/bin/true']);
+    expect(runs).toEqual(['true']);
     expect(confirm).not.toHaveBeenCalled();
-    h.socket().receive(grantFor('/usr/bin/false', 2));
+    h.socket().receive(grantFor('false', 2));
     await flush();
     expect(confirm).toHaveBeenCalledTimes(1);
-    expect(runs).toEqual(['/usr/bin/true']);
+    expect(runs).toEqual(['true']);
   });
 
   it('R1: given NO policy file, should START anyway (deny-all), say why, write the pid file, mint a token and send a signed hello with an empty policy digest', async () => {
@@ -986,5 +1008,47 @@ describe('readPidWhenComplete (the pid file is created before it is written)', (
     await expect(
       readPidWhenComplete('/forced/empty.pid', { existsSync: () => true, readFileSync: () => '' }, 60),
     ).rejects.toThrow(/never held a positive integer within 60ms; last content read: ""/);
+  });
+});
+
+describe('review — a home reached through a link: the configured spelling reaches the command check', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  /** `sh -c <script>` at the default level (Ask me): it always asks, and the pending card says whether the seatbelt fired. */
+  async function pendingFor(script: string, realpath: (path: string) => string | null) {
+    const h = harness({ policy: JSON.stringify({ mode: 'ask', principals: ['u1'], ops: [], roots: ['/home/me/proj'], envAllowlist: [] }), probe: { realpath, isSymlink: () => false } });
+    const c = ctx(false);
+    expect(await h.handler(c.ctx, intent(['env', 'connect', 'enr_1']))).toBe(EXIT_SUCCESS);
+    await flush();
+    h.socket().open();
+    await flush();
+    h.socket().receive({ type: 'ping', ts: 1 });
+    await flush();
+    const unsigned = { type: 'grant_exec' as const, cmd: 'sh', args: ['-c', script], cwd: '/home/me/proj', env: {} };
+    const request = grantRequestForFrame({ ...unsigned, grant: {}, sig: '' } as GrantFrame);
+    const grant: Grant = { grantId: 'g_home', envId: 'env_1', principal: { userId: 'u1', sessionId: 's', conversationId: 'c' }, op: 'exec', argsHash: envBridgeHash(canonicalizeArgs(request.args)), iat: NOW - 1000, exp: NOW + 30_000, nonce: 'n_home' };
+    h.socket().receive({ ...unsigned, grant: { ...grant, principal: { ...grant.principal } }, sig: Buffer.from(nodeSign(null, encodeGrant(grant), serverPair.privateKey)).toString('base64') } as unknown as Frame);
+    await flush();
+    const denied = h.socket().sent.map((raw) => decodeFrame(raw, { maxFrameBytes: 1 << 20 })).filter((d) => d.ok && d.frame.type === 'grant_denied');
+    expect(denied).toHaveLength(1);
+    h.signals[0]!('SIGINT');
+    await flush();
+    return (denied[0] as { frame: Extract<Frame, { type: 'grant_denied' }> }).frame.pending;
+  }
+  const linked = (path: string) => (path === '/home/me' || path.startsWith('/home/me/') ? `/var/home/me${path.slice('/home/me'.length)}` : null);
+  const unlinked = (path: string) => (path === '/home/me' || path.startsWith('/home/me/') ? path : null);
+
+  it('given /home -> /var/home, should recognize deleting home in the configured spelling', async () => {
+    expect(await pendingFor('rm -rf /home/me/*', linked)).toMatchObject({ alwaysAsk: 'delete_home' });
+  });
+
+  it('given /home -> /var/home, should recognize the real spelling too', async () => {
+    expect(await pendingFor('rm -rf /var/home/me', linked)).toMatchObject({ alwaysAsk: 'delete_home' });
+  });
+
+  it('given no link, should recognize the home folder; a subfolder stays an ordinary ask', async () => {
+    expect(await pendingFor('rm -rf /home/me', unlinked)).toMatchObject({ alwaysAsk: 'delete_home' });
+    expect((await pendingFor('rm -rf /home/me/proj/build', linked))?.alwaysAsk).toBeUndefined();
   });
 });

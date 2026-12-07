@@ -774,6 +774,20 @@ describe('LEN-9 — the always-ask seatbelt applies in every level, Full access 
     }
   });
 
+  it('LEN-24: given a terminal opened WITH a command, should run the same always-ask check as exec', () => {
+    const ptyGrant = { ...grant, op: 'pty_open' as const };
+    for (const accessLevel of ['ask_me', 'full_access'] as const) {
+      expect(decide({ accessLevel, grant: ptyGrant, machinePolicy: everything, request: { op: 'pty_open', cmd: 'rm', args: ['-rf', '~'], cwd: ROOT }, homedir: HOME }), accessLevel).toMatchObject({ kind: 'ask', reason: 'destructive_command', alwaysAsk: 'delete_home', subjects: null });
+      expect(decide({ accessLevel, grant: ptyGrant, machinePolicy: everything, request: { op: 'pty_open', cmd: 'bash', args: ['-c', 'rm -rf /'], cwd: ROOT }, homedir: HOME }), accessLevel).toMatchObject({ kind: 'ask', reason: 'destructive_command', alwaysAsk: 'delete_root' });
+    }
+  });
+
+  it('LEN-24: given a plain terminal with no command, or an ordinary one, should leave it as it is', () => {
+    const ptyGrant = { ...grant, op: 'pty_open' as const };
+    expect(decide({ accessLevel: 'full_access', grant: ptyGrant, machinePolicy: everything, request: { op: 'pty_open', cwd: ROOT }, homedir: HOME })).toMatchObject({ kind: 'allow', basis: { kind: 'preapproved_op' } });
+    expect(decide({ accessLevel: 'full_access', grant: ptyGrant, machinePolicy: everything, request: { op: 'pty_open', cmd: 'bash', args: ['-l'], cwd: ROOT }, homedir: HOME })).toMatchObject({ kind: 'allow', basis: { kind: 'preapproved_op' } });
+  });
+
   it('LEN-9: an always-ask write carries NO subject, at any level — it is asked every time and no scope can remember it, not even for that one file', () => {
     for (const accessLevel of ['files_only', 'ask_me', 'full_access'] as const) {
       const asked = decide({ accessLevel, grant: { ...grant, op: 'fs_write' }, machinePolicy: everything, request: write(`${HOME}/.ssh/authorized_keys`), homedir: HOME, approvals: { entries: [], now: 1, resolveArgv0: () => null } });
@@ -785,5 +799,36 @@ describe('LEN-9 — the always-ask seatbelt applies in every level, Full access 
     expect(again).toMatchObject({ kind: 'ask', reason: 'sensitive_write', subjects: null });
     // A sensitive write that is NOT on the list is keyed on its file, as before.
     expect(decide({ accessLevel: 'ask_me', grant: { ...grant, op: 'fs_write' }, machinePolicy: everything, request: write(`${ROOT}/.git/hooks/pre-commit`), homedir: HOME, approvals: { entries: [], now: 1, resolveArgv0: () => null } })).toMatchObject({ kind: 'ask', reason: 'sensitive_write', subjects: [`file:${ROOT}/.git/hooks/pre-commit`] });
+  });
+});
+
+describe('review — a home reached through a link (/home -> /var/home): commands in either spelling, files by the real path', () => {
+  const REAL_HOME = '/var/home/u';
+  const linked: PathProbe = { realpath: (p) => (p === HOME || p.startsWith(`${HOME}/`) ? `${REAL_HOME}${p.slice(HOME.length)}` : p), isSymlink: () => false };
+  const everything: MachinePolicy = { ...machine, mode: 'ask', ops: ['exec', 'fs_read', 'fs_write', 'pty_open'], roots: [ROOT, HOME] };
+  const run = (script: string, probe: PathProbe) => decide({ accessLevel: 'full_access', machinePolicy: everything, probe, homedir: HOME, request: { ...request, cmd: 'sh', args: ['-c', script], cwd: ROOT } });
+
+  it('given the configured spelling in a command, should ask at Full access', () => {
+    expect(run('rm -rf /home/u/*', linked)).toMatchObject({ kind: 'ask', reason: 'destructive_command', alwaysAsk: 'delete_home' });
+  });
+
+  it('given the real spelling in a command, should ask too', () => {
+    expect(run('rm -rf /var/home/u', linked)).toMatchObject({ kind: 'ask', reason: 'destructive_command', alwaysAsk: 'delete_home' });
+  });
+
+  it('given a subfolder in either spelling, should run', () => {
+    expect(run('rm -rf /home/u/proj/build', linked)).toMatchObject({ kind: 'allow' });
+    expect(run('rm -rf /var/home/u/proj/build', linked)).toMatchObject({ kind: 'allow' });
+  });
+
+  it('given a credential-folder write, should compare the confined real path with the real home', () => {
+    const verdict = decide({ accessLevel: 'full_access', grant: { ...grant, op: 'fs_write' }, machinePolicy: everything, probe: linked, homedir: HOME, request: { op: 'fs_write', paths: [`${HOME}/.ssh/authorized_keys`], writeModes: [null], env: {}, cwd: ROOT } });
+    expect(verdict).toMatchObject({ kind: 'ask', reason: 'sensitive_write', sensitive: [{ path: `${REAL_HOME}/.ssh/authorized_keys`, reason: 'credential_folder' }] });
+  });
+
+  it('given no link (or a home that cannot be resolved), should behave as before', () => {
+    expect(run('rm -rf /home/u/*', identityProbe)).toMatchObject({ kind: 'ask', alwaysAsk: 'delete_home' });
+    const unresolved: PathProbe = { realpath: (p) => (p === HOME ? null : p), isSymlink: () => false };
+    expect(run('rm -rf /home/u', unresolved)).toMatchObject({ kind: 'ask', alwaysAsk: 'delete_home' });
   });
 });

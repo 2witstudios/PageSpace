@@ -11,6 +11,7 @@ import { ACCESS_LEVEL_LABELS, type AccessLevel } from '@pagespace/lib/env-bridge
 import type { ApprovalCoverage } from '@pagespace/lib/env-bridge/decide-approval';
 import {
   REQUEST_ENV_APPROVAL_TOOL_NAME,
+  type EnvApprovalClickResponse,
   type EnvApprovalScope,
   type RequestEnvApprovalOutput,
 } from '@/retained/lib/ai/tools/env-approval-tools';
@@ -112,6 +113,9 @@ const challengeIdOf = (input: unknown): string | null => {
   const id = parsed && typeof parsed === 'object' ? (parsed as { challengeId?: unknown }).challengeId : undefined;
   return typeof id === 'string' && id.length > 0 ? id : null;
 };
+
+/** What the card says when the machine could not use a click and the question still stands (LEN-17). */
+export const RESTORED_MISMATCH_NOTICE = 'Your computer could not match that request yet. Try Allow again.';
 
 const outputOf = (value: unknown): RequestEnvApprovalOutput | null => {
   const parsed = typeof value === 'string' ? tryJson(value) : value;
@@ -263,6 +267,8 @@ export function EnvApprovalCard({ part }: EnvApprovalCardProps) {
   const [scope, setScope] = useState<EnvApprovalScope>('chat');
   const [busy, setBusy] = useState<'allow' | 'deny' | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
+  // The machine did not use the last click and the server put the question back (LEN-17): it is still answerable.
+  const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
     if (answered !== null || challengeId === null) return;
@@ -288,6 +294,7 @@ export function EnvApprovalCard({ part }: EnvApprovalCardProps) {
     if (challengeId === null || busy !== null) return;
     setBusy(decision);
     setFailure(null);
+    setNotice(null);
     try {
       // The decision and the scope are the whole of a click (LEN-1): nothing
       // is asked of the owner but being signed in.
@@ -297,8 +304,14 @@ export function EnvApprovalCard({ part }: EnvApprovalCardProps) {
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(decision === 'allow' ? { decision, scope: neverRemembered ? 'once' : scope } : { decision }),
       });
-      const body = (await response.json().catch(() => null)) as RequestEnvApprovalOutput | { error?: string; outcome?: string } | null;
+      const body = (await response.json().catch(() => null)) as EnvApprovalClickResponse | { error?: string; outcome?: string } | null;
       const outcome = body && typeof body === 'object' && typeof (body as { outcome?: unknown }).outcome === 'string' ? (body as RequestEnvApprovalOutput).outcome : 'failed';
+      if (body && 'restored' in body && body.restored === true) {
+        // Not the owner's final answer: the machine still holds the question, so the card keeps it
+        // answerable and submits nothing. A mismatch can be retried; any other reason says what to do.
+        setNotice(body.outcome === 'mismatch' || !body.error ? RESTORED_MISMATCH_NOTICE : body.error);
+        return;
+      }
       const output: RequestEnvApprovalOutput = body && 'challengeId' in body && typeof body.challengeId === 'string' ? (body as RequestEnvApprovalOutput) : { challengeId, outcome, error: (body as { error?: string } | null)?.error ?? `HTTP ${response.status}` };
       submit(output);
     } catch (error: unknown) {
@@ -430,6 +443,7 @@ export function EnvApprovalCard({ part }: EnvApprovalCardProps) {
           ) : (
             <div className="mt-2 text-xs text-muted-foreground">Waiting for the machine owner.</div>
           )}
+          {notice ? <div className="mt-2 text-xs text-muted-foreground" data-testid="env-approval-notice">{notice}</div> : null}
           {failure ? <div className="mt-2 text-xs text-destructive">{failure}</div> : null}
         </>
       ) : null}

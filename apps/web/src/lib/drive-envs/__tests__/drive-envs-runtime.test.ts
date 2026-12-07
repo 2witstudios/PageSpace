@@ -44,9 +44,13 @@ vi.mock('@pagespace/db/db', () => ({
 vi.mock('@pagespace/db/operators', () => ({ eq: vi.fn(() => ({})) }));
 vi.mock('@pagespace/db/schema/core', () => ({ drives: {} }));
 vi.mock('@pagespace/db/schema/auth', () => ({ users: {} }));
+/** The store's reads, swappable per test (the store itself is cached by the runtime). */
+const storeReads = vi.hoisted(() => ({ findById: vi.fn(), findLocalByEnvId: vi.fn() }));
 vi.mock('@pagespace/lib/services/drive-envs/drive-envs-store', () => ({
-  createDbDriveEnvStore: async () => ({ findById: async () => envRow }),
+  createDbDriveEnvStore: async () => ({ findById: (...args: unknown[]) => storeReads.findById(...args), findLocalByEnvId: (...args: unknown[]) => storeReads.findLocalByEnvId(...args) }),
 }));
+vi.mock('@/lib/websocket/ws-env-connections', () => ({ readEnvLiveConnection: () => 'connected' }));
+const gateLocalEnvForRequester = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/agent-workspaces/sandbox-host-runtime', () => ({ getSandboxHost: async () => ({}) }));
 
 /**
@@ -109,11 +113,12 @@ const ensureDriveEnvSandbox =
   }));
 vi.mock('@pagespace/lib/services/drive-envs/env-provision-deps', () => ({
   ensureDriveEnvSandbox: (input: EnsureDriveEnvSandboxInput) => ensureDriveEnvSandbox(input),
+  gateLocalEnvForRequester: (...args: unknown[]) => gateLocalEnvForRequester(...args),
 }));
 
 import type { EnsureSpriteHolderSandboxResult } from '@pagespace/lib/services/agent-workspaces/agent-workspace-sprite';
 import type { ensureDriveEnvSandbox as ensureDriveEnvSandboxFn } from '@pagespace/lib/services/drive-envs/env-provision-deps';
-import { ensureEnvSandboxForSession, rebuildEnv, resolveDriveEnvPayer, redeemEnvChallenge, setEnvPaused } from '../drive-envs-runtime';
+import { ensureEnvSandboxForSession, gateLocalEnvTerminal, localEnvShellAccess, rebuildEnv, resolveDriveEnvPayer, redeemEnvChallenge, setEnvPaused } from '../drive-envs-runtime';
 import { setLocalEnvPaused } from '@pagespace/lib/services/drive-envs/drive-envs';
 import { db } from '@pagespace/db/db';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
@@ -134,6 +139,41 @@ function stubPayer(tier: string): void {
 beforeEach(() => {
   vi.clearAllMocks();
   stubPayer('pro');
+  storeReads.findById.mockResolvedValue(envRow);
+  storeReads.findLocalByEnvId.mockResolvedValue(null);
+  gateLocalEnvForRequester.mockResolvedValue({ ok: true, envId: ENV_ID });
+});
+
+describe('LEN-20 — the shell gates refuse a terminal on a computer whose stored level does not allow one', () => {
+  const localRow = { ...envRow, substrate: 'local' };
+  const owner = credentialActor(DRIVE_OWNER_ID, { authenticatedAtMs: 1, assurance: 'single_factor' } as never);
+  const atLevel = (accessLevel: 'files_only' | 'ask_me' | 'full_access' | null) => {
+    storeReads.findById.mockResolvedValue(localRow);
+    storeReads.findLocalByEnvId.mockResolvedValue({ envId: ENV_ID, ownerId: DRIVE_OWNER_ID, accessLevel });
+  };
+
+  it('given Files only, localEnvShellAccess refuses level_denied — even though the bind gate passes', async () => {
+    atLevel('files_only');
+    expect(await localEnvShellAccess({ envId: ENV_ID, requester: owner })).toEqual({ allowed: false, refusal: 'level_denied' });
+  });
+
+  it('given Files only, gateLocalEnvTerminal refuses level_denied', async () => {
+    atLevel('files_only');
+    expect(await gateLocalEnvTerminal({ envId: ENV_ID, requester: owner })).toEqual({ ok: false, refusal: 'level_denied' });
+  });
+
+  it.each(['ask_me', 'full_access', null] as const)('given %s, both gates allow (a level that allows terminals, or a computer paired before levels)', async (level) => {
+    atLevel(level);
+    expect(await localEnvShellAccess({ envId: ENV_ID, requester: owner })).toEqual({ allowed: true });
+    expect(await gateLocalEnvTerminal({ envId: ENV_ID, requester: owner })).toEqual({ ok: true, envId: ENV_ID });
+  });
+
+  it('a bind refusal still comes first', async () => {
+    atLevel('files_only');
+    gateLocalEnvForRequester.mockResolvedValue({ ok: false, refusal: 'bind_policy' });
+    expect(await gateLocalEnvTerminal({ envId: ENV_ID, requester: owner })).toEqual({ ok: false, refusal: 'bind_policy' });
+    expect(await localEnvShellAccess({ envId: ENV_ID, requester: owner })).toEqual({ allowed: false, refusal: 'bind_policy' });
+  });
 });
 
 describe('resolveDriveEnvPayer', () => {

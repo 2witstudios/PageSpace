@@ -71,7 +71,7 @@ import type { AdvertisedCapabilities, MachinePolicy, ServerPolicy } from './lib-
 import type { PathProbe } from './lib-core.js';
 import { verifyAccessLevel, verifyPause, verifyRevoke } from './lib-core.js';
 import { approvalCoverage, pendingRequestForWire } from './lib-core.js';
-import { DEFAULT_ACCESS_LEVEL, effectiveAccessLevel, lowerAccessLevel, terminalsStillAsk, type AccessLevel, type EffectiveAccessLevel } from './lib-core.js';
+import { DEFAULT_ACCESS_LEVEL, effectiveAccessLevel, levelAllowsOp, lowerAccessLevel, terminalsStillAsk, type AccessLevel, type EffectiveAccessLevel } from './lib-core.js';
 import { execOutputCeiling, fsReadContentCeiling, type AccessLevelFrame, type Frame, type FrameLimits, type PendingApproval } from './lib-core.js';
 import type { SignWithMachineKey } from './keypair.js';
 import { grantPredatesDaemon, PREDATES_DAEMON_REASON, type DaemonNonceStore } from './nonce-store.js';
@@ -112,6 +112,8 @@ export interface AccessLevelApplied {
   readonly issuedAt: number;
   /** Commands run without asking here, yet a terminal still asks (`pty_open` is not pre-approved) — said beside the level. */
   readonly terminalsAsk: boolean;
+  /** Set when this is the daemon's own cap on a new socket, not a level PageSpace sent: said as such until PageSpace confirms. */
+  readonly cappedOnConnect?: true;
 }
 
 export interface DispatcherDeps {
@@ -311,9 +313,9 @@ export function createDispatcher(deps: DispatcherDeps): Dispatcher {
   /**
    * THE ACCESS LEVEL IN FORCE (LEN-8). Starts at the default (Ask me) and
    * moves only on a verified signed update. `levelIssuedAt` is what makes an
-   * older update stale — a reordered or replayed frame can never move the
-   * level back — and, while it is `null`, tells a legacy Desktop pairing its
-   * local limit still stands.
+   * older update stale — a reordered or replayed frame on the same socket can
+   * never move the level back. A new socket clears it (`onConnect`): the first
+   * frame there is taken as sent, behind the default-level cap.
    */
   let level: AccessLevel = deps.initialAccessLevel ?? DEFAULT_ACCESS_LEVEL;
   let levelIssuedAt: number | null = null;
@@ -325,6 +327,21 @@ export function createDispatcher(deps: DispatcherDeps): Dispatcher {
   let loweredOutOfOrder = false;
   /** The level this machine EFFECTIVELY runs at: the level, lowered by the policy file in force right now. */
   const effectiveLevel = (): EffectiveAccessLevel => effectiveAccessLevel(level, deps.policy());
+  /**
+   * Whether a terminal may live on this computer RIGHT NOW (LEN-20): the level allows one AND the
+   * policy file in force would let `decideExecution` open one — not deny-all, and `pty_open` either
+   * listed or asked for (`ask` mode). Mirrors the core's own gates (no_policy, policy_deny,
+   * level_denied, machine_denied), NOT the command-oriented effective level: a terminal-only
+   * allowlist runs a terminal at Full access while its effective level reads Files only. Used to end
+   * terminals on a level change, to refuse input and resize into them, and immediately before a
+   * terminal opens. A close is never refused: closing only ever reduces.
+   */
+  const terminalsAllowed = (): boolean => {
+    const policy = deps.policy();
+    if (policy === null || policy.mode === 'deny') return false;
+    if (!levelAllowsOp(level, 'pty_open')) return false;
+    return policy.mode === 'ask' || policy.ops.includes('pty_open');
+  };
 
   const reply = (unsigned: UnsignedMachineResultFrame): DispatchResult => ({ kind: 'reply', frame: signResultFrame(unsigned, signer) });
 
@@ -387,6 +404,13 @@ export function createDispatcher(deps: DispatcherDeps): Dispatcher {
       approvals: { entries: deps.approvals?.entries() ?? [], now: deps.now(), resolveArgv0: deps.resolveArgv0 ?? (() => null), hashCommand: deps.hash },
     };
     let decision = gates.decideExecution(decideInput);
+    /**
+     * LEN-29: on the answer to a CLICK re-issue only, whether this machine STORED the approval it
+     * named — signed into the result, so the server mirrors an approval into settings only when the
+     * machine holds one. A click let through without asking (the level was raised meanwhile, or an
+     * approval already covered it) consumes nothing and stores nothing.
+     */
+    let clickRemembered: boolean | undefined = grant.approvalIntent !== undefined ? false : undefined;
     const roots = decideInput.machinePolicy?.roots ?? [];
     // From here the CONFINED paths are what any runner would touch, so they —
     // not the requested ones — are what the audit line names (A5).
@@ -402,16 +426,20 @@ export function createDispatcher(deps: DispatcherDeps): Dispatcher {
       // byte-compare the two through the existing LocalApproval path. Only a
       // match writes the durable approval and runs. A server that
       // "recorded" an approval, a guessed id, or a click over different bytes
-      // all stop here as approval_mismatch.
+      // all stop here. A click that can NEVER match — no such question on this
+      // machine (a guessed id, a restart, Stop), another principal or op, other
+      // args — is `approval_unknown`: the server burns its copy. Only drift on
+      // re-normalisation (an in-root link retargeted and back) is
+      // `approval_mismatch`, which the server restores for another click (LEN-17).
       const intent = grant.approvalIntent;
       const now = deps.now();
       const frozen = deps.challenges?.peek(intent.challengeId, now);
       // No such frozen request on THIS machine: the click matches nothing the
       // machine framed — including a challenge the server made up.
-      if (frozen === undefined) return refuse(grant.grantId, 'approval_mismatch', { grant, op: grant.op, verdict: `deny:approval_mismatch:unknown_challenge:${intent.challengeId}` });
+      if (frozen === undefined) return refuse(grant.grantId, 'approval_unknown', { grant, op: grant.op, verdict: `deny:approval_unknown:unknown_challenge:${intent.challengeId}` });
       if (intent.expiresAt < now || frozen.exp < now) return refuse(grant.grantId, 'approval_expired', { grant, op: grant.op });
       if (frozen.grant.principal.userId !== grant.principal.userId || frozen.grant.op !== grant.op) {
-        return refuse(grant.grantId, 'approval_mismatch', { grant, op: grant.op, verdict: `deny:approval_mismatch:principal:${intent.challengeId}` });
+        return refuse(grant.grantId, 'approval_unknown', { grant, op: grant.op, verdict: `deny:approval_unknown:principal:${intent.challengeId}` });
       }
       // THE BYTE-COMPARE, COMPLETE. The normalised request compared below
       // carries a command's every argument, but a WRITE's paths and modes and
@@ -420,7 +448,7 @@ export function createDispatcher(deps: DispatcherDeps): Dispatcher {
       // args (every file's content included), verified against each frame
       // above; the click must name the digest of the request frozen HERE.
       if (frozen.grant.argsHash !== grant.argsHash) {
-        return refuse(grant.grantId, 'approval_mismatch', { grant, op: grant.op, verdict: `deny:approval_mismatch:args:${intent.challengeId}` });
+        return refuse(grant.grantId, 'approval_unknown', { grant, op: grant.op, verdict: `deny:approval_unknown:args:${intent.challengeId}` });
       }
       // A seatbelt question needs no rule of its own here: it froze with no
       // subjects, so whatever scope the click names, nothing is remembered
@@ -444,6 +472,7 @@ export function createDispatcher(deps: DispatcherDeps): Dispatcher {
           // The `chat` scope is bound to the conversation that ASKED (LEN-3).
           ...(intent.scope === 'chat' && { conversationId: frozen.grant.principal.conversationId }),
         });
+        clickRemembered = true;
       }
       // Re-checked after the await: a pause that landed meanwhile wins.
       if (predatesPause(grant)) return refuse(grant.grantId, 'paused', { grant, op: grant.op });
@@ -519,6 +548,7 @@ export function createDispatcher(deps: DispatcherDeps): Dispatcher {
     // and the latch is checked one last time, immediately before any runner.
     if (predatesPause(grant)) return refuse(grant.grantId, 'paused', { grant, op: grant.op });
     const normalized = decision.request;
+    const rememberedField = clickRemembered === undefined ? {} : { remembered: clickRemembered };
     try {
       switch (normalized.op) {
         case 'exec': {
@@ -528,7 +558,7 @@ export function createDispatcher(deps: DispatcherDeps): Dispatcher {
           const bounded = normalized.maxBytes > ceiling ? { ...normalized, maxBytes: ceiling, clamped: true } : normalized;
           const outcome = await deps.execRunner.run(bounded);
           await deps.audit.record({ grantId: grant.grantId, principal: grant.principal, op: grant.op, verdict: allowVerdict, argsHash: grant.argsHash, exitCode: outcome.exitCode, paths: auditPaths });
-          return reply({ type: 'exec_result', grantId: grant.grantId, exitCode: outcome.exitCode, stdoutB64: outcome.stdout.toString('base64'), stderrB64: outcome.stderr.toString('base64'), truncated: outcome.truncated });
+          return reply({ type: 'exec_result', grantId: grant.grantId, exitCode: outcome.exitCode, stdoutB64: outcome.stdout.toString('base64'), stderrB64: outcome.stderr.toString('base64'), truncated: outcome.truncated, ...rememberedField });
         }
         case 'fs_read': {
           const outcome = await deps.fsRunner.read(normalized, { roots, maxContentBytes: fsReadContentCeiling(deps.limits) });
@@ -536,16 +566,18 @@ export function createDispatcher(deps: DispatcherDeps): Dispatcher {
           if (outcome.kind === 'too_large') return refuse(grant.grantId, 'too_large', { grant, op: grant.op, verdict: `deny:too_large:${outcome.size}>${outcome.maxContentBytes}` });
           if (outcome.kind === 'error') return refuse(grant.grantId, 'fs_error', { grant, op: grant.op, verdict: `deny:fs_error:${outcome.error}` });
           await deps.audit.record({ grantId: grant.grantId, principal: grant.principal, op: grant.op, verdict: allowVerdict, argsHash: grant.argsHash, exitCode: null, paths: auditPaths });
-          return reply({ type: 'fs_read_result', grantId: grant.grantId, found: outcome.found, ...(outcome.contentB64 !== undefined && { contentB64: outcome.contentB64 }) });
+          return reply({ type: 'fs_read_result', grantId: grant.grantId, found: outcome.found, ...(outcome.contentB64 !== undefined && { contentB64: outcome.contentB64 }), ...rememberedField });
         }
         case 'fs_write': {
           const files = frame.type === 'grant_fs_write' ? frame.files.map((file) => ({ contentB64: file.contentB64, mode: file.mode ?? null })) : [];
           const outcome = await deps.fsRunner.write(normalized, files, { roots });
           await deps.audit.record({ grantId: grant.grantId, principal: grant.principal, op: grant.op, verdict: outcome.ok ? allowVerdict : `${allowVerdict}:write_failed:${outcome.error ?? ''}`, argsHash: grant.argsHash, exitCode: null, paths: auditPaths });
-          return reply({ type: 'fs_write_result', grantId: grant.grantId, ok: outcome.ok, ...(outcome.error !== undefined && { error: outcome.error }) });
+          return reply({ type: 'fs_write_result', grantId: grant.grantId, ok: outcome.ok, ...(outcome.error !== undefined && { error: outcome.error }), ...rememberedField });
         }
         case 'pty_open': {
           if (deps.pty === undefined || frame.type !== 'grant_pty_open') return refuse(grant.grantId, 'unsupported', { grant, op: grant.op });
+          // Re-checked here, after every await: the level or the policy may have dropped while the owner answered.
+          if (!terminalsAllowed()) return refuse(grant.grantId, 'level_denied', { grant, op: grant.op });
           // The server's half of the exchange is read from the frame the grant was VERIFIED against (`ephPub` is inside argsHash).
           const opened = deps.pty.open({ grant, request: normalized, cols: frame.cols, rows: frame.rows, serverEphPub: frame.ephPub });
           if (!opened.ok) return refuse(grant.grantId, opened.reason, { grant, op: grant.op });
@@ -656,8 +688,13 @@ export function createDispatcher(deps: DispatcherDeps): Dispatcher {
       loweredOutOfOrder = false;
     }
     const effective = effectiveLevel();
+    // LEN-20: a level that no longer allows terminals ends every one open, as Stop does — synchronously,
+    // before any await, so a pty frame handled concurrently already finds them gone. Input into them is
+    // refused from here on (the `pty_*` branch below), whatever is still in flight on the socket.
+    const terminalsKilled = !terminalsAllowed() && deps.pty !== undefined ? deps.pty.killAll() : null;
     deps.onAccessLevel?.({ level, effective, applied: true, issuedAt: frame.issuedAt, terminalsAsk: effective !== 'none' && terminalsStillAsk(level, deps.policy()) });
     await deps.audit.record({ grantId: null, principal: null, op: 'access_level', verdict: `access_level:${frame.level}:effective:${effective}`, argsHash: null, exitCode: null });
+    if (terminalsKilled !== null) await deps.audit.record({ grantId: null, principal: null, op: 'access_level', verdict: `terminals_ended:${effective}:killed:${terminalsKilled}`, argsHash: null, exitCode: null });
     return { kind: 'access_level', level, effective, applied: true, frame: signResultFrame({ type: 'access_level_result', envId: deps.envId, issuedAt: frame.issuedAt, level: frame.level, effectiveLevel: effective === 'none' ? null : effective, applied: true }, signer) };
   };
 
@@ -667,11 +704,17 @@ export function createDispatcher(deps: DispatcherDeps): Dispatcher {
    * sent on every hello), the machine runs at no more than the default: a grant that arrives ahead
    * of the frame is decided under that, never under the stale, higher level (a review finding —
    * until this, the first command after a reconnect could run with no card). Never raises: a Files
-   * only computer stays Files only. The mark stays, so nothing older can raise the level either.
+   * only computer stays Files only. The staleness mark is cleared: the first level frame on the new socket applies as sent.
    */
   // Synchronous on purpose: the cap is in force the moment this returns, before the socket exists,
   // and it costs the socket client no extra wait. Only the audit line is left to complete.
   const onConnect = (): void => {
+    // A new socket forgets the mark (LEN-20 review): the server sends the level on every hello, and
+    // that frame is taken as sent — a replayed lowering on the last socket, or a replica whose clock is
+    // behind, cannot hold the machine below its level past it. Safe: the cap below already holds the
+    // machine at no more than the default until that frame arrives.
+    levelIssuedAt = null;
+    loweredOutOfOrder = false;
     const capped = lowerAccessLevel(level, DEFAULT_ACCESS_LEVEL);
     if (capped === level) return;
     level = capped;
@@ -679,7 +722,7 @@ export function createDispatcher(deps: DispatcherDeps): Dispatcher {
     deps.audit
       .record({ grantId: null, principal: null, op: 'access_level', verdict: `access_level:capped_on_connect:${level}:effective:${effective}`, argsHash: null, exitCode: null })
       .catch((error: unknown) => deps.log(`access level audit write failed on connect: ${error instanceof Error ? error.message : String(error)}`));
-    deps.onAccessLevel?.({ level, effective, applied: true, issuedAt: levelIssuedAt ?? deps.now(), terminalsAsk: effective !== 'none' && terminalsStillAsk(level, deps.policy()) });
+    deps.onAccessLevel?.({ level, effective, applied: true, issuedAt: deps.now(), terminalsAsk: effective !== 'none' && terminalsStillAsk(level, deps.policy()), cappedOnConnect: true });
   };
 
   return {
@@ -694,6 +737,15 @@ export function createDispatcher(deps: DispatcherDeps): Dispatcher {
         if (deps.pty === undefined) {
           await deps.audit.record({ grantId: null, principal: null, op: frame.type, verdict: 'dropped:unsupported_frame', argsHash: null, exitCode: null });
           return { kind: 'dropped', reason: 'unsupported_frame' };
+        }
+        // LEN-20: no input into a terminal on a computer that no longer allows one. A close always
+        // passes: it only ever reduces. A refused input also ends what is still open — the policy file
+        // can disable terminals with no level frame to end them.
+        if (frame.type !== 'pty_kill' && !terminalsAllowed()) {
+          const ended = deps.pty.killAll();
+          if (ended > 0) await deps.audit.record({ grantId: null, principal: null, op: frame.type, verdict: `terminals_ended:policy:killed:${ended}`, argsHash: null, exitCode: null });
+          await deps.audit.record({ grantId: null, principal: null, op: frame.type, verdict: `dropped:pty_level_denied:${frame.sessionId}`, argsHash: null, exitCode: null });
+          return { kind: 'dropped', reason: 'pty_level_denied' };
         }
         // The session's channel authenticates it; `handle` audits every refusal itself.
         const dropped = await deps.pty.handle(frame);

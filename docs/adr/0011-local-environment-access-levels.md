@@ -36,7 +36,8 @@ should the model be?
    under its own domain by the key the enrolment pinned. The machine verifies it,
    applies it before the next request, and answers with a signed acknowledgement
    naming the level it effectively applies. An unsigned, badly signed or stale
-   update is refused and written to the machine's audit log. The machine's own
+   update is refused and written to the machine's audit log (stale within one
+   connection: a new connection takes the first level PageSpace sends as sent). The machine's own
    policy file can **lower** the level and never raise it.
 3. **Per-agent exceptions, and they only lower.** The owner may give one assistant
    — their own, or one agent page — an exception on one computer:
@@ -93,8 +94,10 @@ should the model be?
   level on one line and offers one control; widening to Full access is one
   confirmed step with the same warning everywhere.
 - **A level change needs no restart.** It reaches a connected machine as a signed
-  update and takes effect on the next request; after a reconnect the effective
-  level is what it was before.
+  update and takes effect on the next request. After a reconnect the machine
+  starts at Ask me and takes the level PageSpace sends on the new connection
+  (corrected 2026-12-06: it is PageSpace's level, not the one the machine held
+  before, and Full access asks until the machine has signed for it again).
 - **A CLI policy file keeps its meaning.** A policy that does not pre-approve
   commands keeps commands asking even at Full access; the daemon says so in one
   line, and `pagespace env policy` shows what the file would apply at Full access.
@@ -110,6 +113,20 @@ should the model be?
   call; only a NEW Ask me is refused off Full access. Until this was written
   down, the settings control's whole-list save was refused with the stored one
   in it, and the owner could not add another exception.
+- **A lowering is enforced by PageSpace before the machine acknowledges it**
+  (added 2026-12-06, from the post-merge review — LEN-19, LEN-20). Ask me and
+  Full access sign the same operations, so PageSpace cannot refuse its way to
+  "ask"; until then a lowering from Full access took effect only when the machine
+  acknowledged it, up to a heartbeat later, and commands ran with no click in the
+  meantime. PageSpace now marks every command and terminal it signs as "decide at
+  most at Ask me" unless the stored level is Full access **and** the machine has
+  signed for Full access on the current connection. Lowering to Files only also
+  ends every open terminal on the machine (as does a policy file that no longer
+  allows terminals, at the next terminal input; closing one is always allowed,
+  and an approved terminal is re-checked just before it opens), and PageSpace refuses terminal input
+  for a computer whose stored level does not allow terminals. The cost, accepted:
+  after a reconnect a Full access computer asks until it has signed for Full
+  access on the new connection (the next heartbeat, at most one ping interval).
 - **Accepted residual.** The seatbelt is a recognizer. An owner at Full access is
   protected from the common accident, not from every command; only operating
   system confinement would be a boundary, and the documents say so.

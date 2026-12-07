@@ -167,6 +167,17 @@ function endReasonForDenial(reason: string): LocalPtyEndReason {
   return 'denied';
 }
 
+/**
+ * The machine answered a click without spending its challenge, so the question stands (LEN-17):
+ * `approval_unproven` (a daemon that predates one-click approvals) and `approval_mismatch` (the
+ * daemon spends its challenge only on a verified allow). Not `approval_expired`: the machine says
+ * the question is dead. ONE rule for the click route and a waiting terminal, so a restored
+ * question never leaves its terminal settled — and a later allow opening a shell nobody reads.
+ */
+export function approvalQuestionStands(reply: MachineResultFrame): boolean {
+  return reply.type === 'grant_denied' && (reply.reason === 'approval_unproven' || reply.reason === 'approval_mismatch');
+}
+
 export class PtyChannelRegistry {
   private readonly channels = new Map<string, Channel>();
   private readonly pending = new Map<string, PendingOpen>();
@@ -236,15 +247,18 @@ export class PtyChannelRegistry {
   /**
    * The owner answered a terminal's approval and the click route re-issued the
    * grant: hand the machine's VERIFIED reply to the open waiting on it.
+   * `restored` is whether the click route actually put the question back; when it is not given, a
+   * reply that leaves the question standing (`approvalQuestionStands`) is taken as restored.
    * @returns whether a waiting terminal took it (false: not a terminal, or not waiting here).
    */
-  completeApproval(challengeId: string, reply: MachineResultFrame): boolean {
+  completeApproval(challengeId: string, reply: MachineResultFrame, options: { readonly restored?: boolean } = {}): boolean {
     const waiting = this.pending.get(challengeId);
     if (waiting === undefined) return false;
-    // A click the machine could not USE leaves the question standing: only a daemon that predates
-    // one-click approvals answers `approval_unproven`, and it consumed no decision of the owner's,
-    // so this terminal's own prompt can still answer it (the click route restores the question too).
-    if (reply.type === 'grant_denied' && reply.reason === 'approval_unproven') return true;
+    // A click the machine did not spend, whose question the route restored, leaves it standing: this
+    // terminal keeps waiting for the next answer. A question that was NOT restored (it expired in
+    // flight, or the bounded store had no room) is lost: the terminal settles with the refusal now,
+    // as the card does, instead of waiting for its timer.
+    if (options.restored ?? approvalQuestionStands(reply)) return true;
     this.pending.delete(challengeId);
     clearTimeout(waiting.timer);
     void this.settle(waiting.envId, waiting.frame, waiting.ephemeral, waiting.listener, reply);

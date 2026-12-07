@@ -23,19 +23,35 @@
  * operators, drops env assignments, wrappers and control keywords, and keys
  * on EACH command word. A script is covered only when EVERY word is.
  *
- * A COMMAND WHOSE PROGRAMS CANNOT BE PINNED (LEN-4). Substitution, `eval`, a
- * nested shell, `find -exec`, a quoted or variable command word: none of these
- * can be attributed to a program name, so no PROGRAM subject exists for them.
- * They used to be asked about every time, and an approval could never be
- * written for one — which is why agents kept meeting the same question. Such
- * a request now gets exactly one subject derived from its exact normalized
- * command and arguments (`exact:<digest>`, `exactCommandSubject`): the
- * identical command runs again with no prompt, and a command that differs by
- * one byte asks. That is strictly NARROWER than a program subject, which
- * already covers a program with any arguments. The digest needs a hash
- * primitive (`ApprovalMatchDeps.hashCommand`); without one the request keeps
- * the old answer — no subject, asked every time — so the absence of the
- * primitive can only ever make the machine ask MORE.
+ * A COMMAND WHOSE PROGRAMS CANNOT BE PINNED (LEN-4). `xargs`, `sudo`,
+ * `find -exec`, a program the machine cannot resolve: none of these can be
+ * attributed to a program name, so no PROGRAM subject exists for them. Such a
+ * request gets exactly one subject (`exact:<digest>`, `exactCommandSubject`)
+ * digested over its exact normalized command and arguments, the resolved
+ * folder it runs in and its scrubbed environment (LEN-25), canonically
+ * encoded: the identical line in the same folder with the same environment
+ * runs again with no prompt; a line that differs by one byte, or the same
+ * line in another folder or with another environment, asks. That is strictly
+ * NARROWER than a program subject. The digest needs a hash primitive
+ * (`ApprovalMatchDeps.hashCommand`); without one the request has no subject
+ * and is asked every time.
+ *
+ * AN INDIRECT COMMAND IS NEVER REMEMBERED (LEN-25). A line whose effect is not
+ * on the line — `eval`, `source` or `.`, command or process substitution
+ * (quoted or not), a program run by a path (`./scripts/test.sh`,
+ * `/opt/tool`) rather than a name, a nested shell, a variable or quoted
+ * command word — gets NO subject, even an exact one, and is asked every time
+ * (`isIndirectCommand`). Otherwise approving `sh -c 'eval "$(cat cmd.txt)"'`
+ * once would let the agent rewrite `cmd.txt` and run anything under that
+ * approval. Anything the lexer cannot read counts as indirect: unsure means
+ * ask. Indirection is decided FIRST, with one reader for both paths: a
+ * direct exec is read as one simple command of a script (`readExec`), its
+ * wrappers (`env`, `nice -n 5`, `timeout -s KILL 5`, …) looked through with
+ * their option values consumed — an option the table cannot read is
+ * indirect — so `env bash -c …` and `/opt/tool` are never remembered, and a
+ * wrapper or runner (`sudo`, `xargs`) is never itself the program. Only a
+ * shell named by PATH or living in `/bin` or `/usr/bin` has its `-c` script
+ * read; a shell anywhere else is a program run by a path.
  *
  * THE `chat` SCOPE. The chat card's main button remembers an answer for the
  * current chat. That is the `chat` scope: held by the daemon process like
@@ -93,7 +109,7 @@ export interface DurableApproval {
   readonly op: GrantOp;
   /**
    * `exec:<resolved program>`, `builtin:<name>`, `exact:<digest>` (LEN-4: one
-   * exact command line), `root:<policy root>`, or `file:<path>` for a
+   * exact command line in one folder with one environment, LEN-25), `root:<policy root>`, or `file:<path>` for a
    * sensitive write (A3).
    */
   readonly subject: string;
@@ -139,10 +155,26 @@ export type ApprovalMatch = 'covered' | 'ask' | 'expired';
 
 export const SCRIPT_SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh']);
 const BUILTINS = new Set(['cd', 'echo', 'export', 'pwd', 'true', 'false', 'test', '[', 'set', 'unset', 'printf', 'read', 'exit', 'return', 'shift', 'wait', 'type', 'alias', 'umask', 'ulimit', 'trap', 'hash', 'times', 'getopts', 'let', 'local', 'readonly', ':']);
-/** Words after which the next word is the command: a wrapper we look through. */
-const WRAPPERS = new Set(['env', 'nohup', 'time', 'nice', 'timeout', 'command', 'builtin']);
-/** Words that run something we cannot see: never a subject. */
-const OPAQUE = new Set(['eval', 'exec', 'source', '.', 'xargs', 'sudo', 'doas', 'su', 'watch', 'case', ...SCRIPT_SHELLS]);
+/**
+ * The directories a shell named by PATH is trusted from (`/bin/sh -c …` reads
+ * like `sh -c …`). A shell anywhere else is a program run by a path: the file
+ * can be anything, so the line is indirect.
+ */
+const SYSTEM_SHELL_DIRS = new Set(['/bin', '/usr/bin']);
+const ENV_NAME = /^[A-Za-z_]\w*$/;
+
+/**
+ * Variables that change WHICH program a name runs (`PATH`) or what it loads
+ * before its own code (`LD_*`, `DYLD_*`; `BASH_ENV`/`ENV` for a shell). With one
+ * of them set, the name on the line no longer says what runs, so the line is
+ * indirect — whether set by a leading assignment, by `env NAME=…`, or in the
+ * request's own environment.
+ */
+function redirectsProgram(name: string): boolean {
+  return name === 'PATH' || name === 'BASH_ENV' || name === 'ENV' || name.startsWith('LD_') || name.startsWith('DYLD_');
+}
+const INTEGER = /^[-+]?\d+$/;
+const DURATION = /^\d+(\.\d+)?[smhd]?$/;
 /** Control keywords that precede a command on the same segment. */
 const PRECEDING_KEYWORDS = new Set(['if', 'then', 'else', 'elif', 'while', 'until', 'do', '!', '{', '(']);
 /** Segments that are pure syntax, not commands. */
@@ -251,6 +283,164 @@ function words(segment: string): string[] {
   return out;
 }
 
+/** A wrapper whose options could not be read: the command it runs is unknown, so the line is indirect. */
+const UNREADABLE = 'unreadable' as const;
+type Unreadable = typeof UNREADABLE;
+
+const SIGNAL = /^\w+$/;
+
+/**
+ * One wrapper option the table below can read: `flags` take no value;
+ * `valued` take one, as the next word (`-n 5`), glued to a short option
+ * (`-n5`) or after `=` on a long one (`--adjustment=5`).
+ */
+interface WrapperOptions {
+  readonly flags: readonly string[];
+  readonly valued: readonly { readonly short?: string; readonly long?: string; readonly valid: { test(value: string): boolean } }[];
+  /** `nice -5`: a bare negative number is an adjustment. */
+  readonly bareNumber?: boolean;
+}
+
+const WRAPPER_OPTIONS: Readonly<Record<string, WrapperOptions>> = {
+  // `env -i` / `env -` / `env -u PATH` change how env LOOKS UP the program (a
+  // default search path, not the daemon's PATH), so the name on the line no
+  // longer pins the binary that runs: they are not in the table (unreadable →
+  // indirect). `-u` of a variable that does not steer lookup is read.
+  env: { flags: [], valued: [{ short: '-u', long: '--unset', valid: { test: (name) => ENV_NAME.test(name) && !redirectsProgram(name) } }] },
+  nice: { flags: [], valued: [{ short: '-n', long: '--adjustment', valid: INTEGER }], bareNumber: true },
+  timeout: {
+    flags: ['--preserve-status', '--foreground', '-v', '--verbose'],
+    valued: [
+      { short: '-s', long: '--signal', valid: SIGNAL },
+      { short: '-k', long: '--kill-after', valid: DURATION },
+    ],
+  },
+  time: { flags: ['-p'], valued: [] },
+  command: { flags: ['-p'], valued: [] },
+  nohup: { flags: [], valued: [] },
+  builtin: { flags: [], valued: [] },
+};
+
+/** How many words the option at `tokens[index]` takes (itself and its value), or 0 when it cannot be read. */
+function optionWidth(options: WrapperOptions, tokens: readonly string[], index: number): number {
+  const token = tokens[index] as string;
+  if (options.flags.includes(token)) return 1;
+  if (options.bareNumber === true && /^-\d+$/.test(token)) return 1;
+  for (const { short, long, valid } of options.valued) {
+    if (token === short || token === long) {
+      const value = tokens[index + 1];
+      return value !== undefined && valid.test(value) ? 2 : 0;
+    }
+    if (long !== undefined && token.startsWith(`${long}=`)) return valid.test(token.slice(long.length + 1)) ? 1 : 0;
+    if (short !== undefined && token.startsWith(short) && token.length > short.length) return valid.test(token.slice(short.length)) ? 1 : 0;
+  }
+  return 0;
+}
+
+/**
+ * The index of the command word after one wrapper's options (`tokens[start]`
+ * is the first word after the wrapper), consuming each supported option's
+ * VALUE too — `nice -n 5 ./x` runs `./x`, not `5` — or `unreadable` for an
+ * option the table does not know (`env -S`, `env -C`, `nice -q`, …).
+ */
+function afterWrapperOptions(wrapper: string, tokens: readonly string[], start: number): number | Unreadable {
+  const options = WRAPPER_OPTIONS[wrapper];
+  if (options === undefined) return UNREADABLE;
+  let index = start;
+  for (;;) {
+    const token = tokens[index];
+    // `env -` is `env -i`: it clears the environment, so it is unreadable like `-i`.
+    if (wrapper === 'env' && token === '-') return UNREADABLE;
+    if (token === undefined || !token.startsWith('-') || token === '-') break;
+    if (token === '--') {
+      index += 1;
+      break;
+    }
+    const width = optionWidth(options, tokens, index);
+    if (width === 0) return UNREADABLE;
+    index += width;
+  }
+  // `timeout` takes its DURATION before the command.
+  if (wrapper === 'timeout') {
+    const duration = tokens[index];
+    if (duration === undefined || !DURATION.test(duration)) return UNREADABLE;
+    index += 1;
+  }
+  return index;
+}
+
+/** Words after which the next word is the command: a wrapper we look through (its options read by `afterWrapperOptions`). */
+const WRAPPERS = new Set(['env', 'nohup', 'time', 'nice', 'timeout', 'command', 'builtin']);
+
+/**
+ * The command a simple command's words run, from its command word on, after
+ * the env assignments (`assignments`: a shell segment may start with them; a
+ * direct exec may not) and the wrappers that precede it — `null` when nothing
+ * runs (`env` alone), `unreadable` when a wrapper's options cannot be read or
+ * an assignment redirects what runs (`PATH=/x git`, `redirectsProgram`).
+ */
+function stripWrappers(tokens: readonly string[], assignments: boolean): string[] | null | Unreadable {
+  let index = 0;
+  let assigning = assignments;
+  for (;;) {
+    const token = tokens[index];
+    if (token === undefined) break;
+    if (assigning && ENV_ASSIGNMENT.test(token)) {
+      if (redirectsProgram(token.slice(0, token.indexOf('=')))) return UNREADABLE;
+      index += 1;
+      continue;
+    }
+    // `\env` is `env` with alias lookup suppressed: the same wrapper.
+    const wrapper = token.startsWith('\\') ? token.slice(1) : token;
+    if (WRAPPERS.has(wrapper)) {
+      const next = afterWrapperOptions(wrapper, tokens, index + 1);
+      if (next === UNREADABLE) return UNREADABLE;
+      index = next;
+      // `env FOO=1 git`: assignments are env's own operands.
+      assigning = assignments || wrapper === 'env';
+      continue;
+    }
+    break;
+  }
+  const command = tokens.slice(index);
+  return command.length === 0 ? null : command;
+}
+
+/**
+ * The words of one simple command from its command word on — after the
+ * control keywords, env assignments and wrappers that precede it — or `null`
+ * when the segment runs no program (pure syntax, `for x in …`, assignments
+ * only), or `unreadable`. The same `stripWrappers` reads a direct exec, so what
+ * an approval is keyed on and what it refuses to remember read the same word
+ * on both paths.
+ */
+function segmentCommand(segment: string): string[] | null | Unreadable {
+  let tokens = words(segment.trim());
+  // Grouping and control keywords that precede the command on this segment.
+  while (tokens.length > 0) {
+    const head = tokens[0] as string;
+    if (PRECEDING_KEYWORDS.has(head)) {
+      tokens = tokens.slice(1);
+      continue;
+    }
+    // `(cmd` / `!cmd` without a space. NOT `{cmd`: `{` groups only as a word of its own, and glued
+    // to a word it is brace expansion (`{bash,run.sh}` runs `bash run.sh`), which the command-word
+    // allowlist must see intact.
+    if ((head.startsWith('(') || head.startsWith('!')) && head.length > 1) {
+      tokens = [head.slice(1), ...tokens.slice(1)];
+      continue;
+    }
+    break;
+  }
+  // Trailing `)` / `}` on the last word, or as its own word.
+  tokens = tokens.filter((token) => !BARE_KEYWORDS.has(token)).map((token) => trimTrailing(token, ')}')).filter((token) => token.length > 0);
+  if (tokens.length === 0) return null;
+  // `for x in …` names no program on its own segment; `case` is opaque (handled below).
+  if (tokens[0] === 'for' || tokens[0] === 'select' || tokens[0] === 'function') return null;
+  // Env assignments and wrappers, repeatedly (`env FOO=1 nohup git …`).
+  return stripWrappers(tokens, true);
+}
+
 /**
  * The command word of every simple command in a shell script, in order —
  * or `null` when any part of it cannot be attributed to a program name.
@@ -258,57 +448,8 @@ function words(segment: string): string[] {
  * "I am not sure" must mean "ask", never "assume".
  */
 export function shellCommandWords(script: string): string[] | null {
-  const segments = splitSegments(script);
-  if (segments === null) return null;
-  const out: string[] = [];
-  for (const segment of segments) {
-    let tokens = words(segment.trim());
-    // Grouping and control keywords that precede the command on this segment.
-    while (tokens.length > 0) {
-      const head = tokens[0] as string;
-      if (PRECEDING_KEYWORDS.has(head)) {
-        tokens = tokens.slice(1);
-        continue;
-      }
-      // `(cmd` / `{cmd` / `!cmd` without a space.
-      if ((head.startsWith('(') || head.startsWith('{') || head.startsWith('!')) && head.length > 1) {
-        tokens = [head.slice(1), ...tokens.slice(1)];
-        continue;
-      }
-      break;
-    }
-    // Trailing `)` / `}` on the last word, or as its own word.
-    tokens = tokens.filter((token) => !BARE_KEYWORDS.has(token)).map((token) => trimTrailing(token, ')}')).filter((token) => token.length > 0);
-    if (tokens.length === 0) continue;
-    // `for x in …` names no program on its own segment; `case` is opaque (handled below).
-    if (tokens[0] === 'for' || tokens[0] === 'select' || tokens[0] === 'function') continue;
-    // Env assignments and wrappers, repeatedly (`env FOO=1 nohup git …`).
-    let index = 0;
-    for (;;) {
-      const token = tokens[index];
-      if (token === undefined) break;
-      if (ENV_ASSIGNMENT.test(token)) {
-        index += 1;
-        continue;
-      }
-      if (WRAPPERS.has(token)) {
-        index += 1;
-        // Skip the wrapper's own options (`timeout 5`, `nice -n 5` are approximated: any leading `-option` word).
-        while (tokens[index] !== undefined && (tokens[index] as string).startsWith('-')) index += 1;
-        if (token === 'timeout' && tokens[index] !== undefined && /^\d/.test(tokens[index] as string)) index += 1;
-        continue;
-      }
-      break;
-    }
-    const word = tokens[index];
-    if (word === undefined) continue; // assignments only: no program runs
-    if (word.startsWith('"') || word.startsWith("'") || word.includes('$') || word.includes('`')) return null;
-    const name = word.startsWith('\\') ? word.slice(1) : word;
-    if (OPAQUE.has(name) || OPAQUE.has(basename(name))) return null;
-    if (name === 'find' && tokens.slice(index + 1).some((t) => /^-(exec|execdir|ok|okdir|delete)$/.test(t))) return null;
-    out.push(name);
-  }
-  return out.length === 0 ? null : out;
+  const reading = readScript(script);
+  return reading === INDIRECT ? null : reading;
 }
 
 /**
@@ -335,37 +476,242 @@ function programSubject(name: string, deps: ApprovalMatchDeps): string | null {
 }
 
 /**
- * The exact command line of an `exec` request — its normalized `cmd` and
- * `args`, and nothing else — as the bytes the `exact:` subject is digested
- * over. The working directory, environment and limits are deliberately NOT
- * part of it: a PROGRAM subject ignores them too, and "the identical command"
- * means the command line.
+ * What one `exact:` subject is digested over (LEN-25): the request's
+ * normalized `cmd` and `args`, the resolved working directory it runs in and
+ * its (scrubbed) environment — canonically encoded, so the order the
+ * variables arrive in does not matter. The same line in another folder, or
+ * with another environment, can run something else (`./x` is a different
+ * file there; `PATH` picks a different program), so it is a different
+ * subject and asks. The limits (`timeoutMs`, `maxBytes`) are not part of it:
+ * they never change what runs.
  */
-function commandLine(request: Pick<NormalizedRequest, 'cmd' | 'args'>): { readonly cmd: string; readonly args: readonly string[] } {
-  return { cmd: request.cmd ?? '', args: [...(request.args ?? [])] };
+function exactCommand(request: Pick<NormalizedRequest, 'cmd' | 'args' | 'cwd' | 'env'>): { readonly cmd: string; readonly args: readonly string[]; readonly cwd: string; readonly env: Readonly<Record<string, string>> } {
+  return { cmd: request.cmd ?? '', args: [...(request.args ?? [])], cwd: request.cwd, env: { ...request.env } };
 }
 
-/** The subject that covers exactly one command line: `exact:` plus the digest of that line's canonical bytes. */
-export function exactCommandSubject(request: Pick<NormalizedRequest, 'cmd' | 'args'>, hashCommand: HashBytes): string {
-  return `exact:${hashCommand(canonicalizeArgs(commandLine(request)))}`;
+/** The subject that covers exactly one command line in one folder with one environment: `exact:` plus the digest of its canonical bytes. */
+export function exactCommandSubject(request: Pick<NormalizedRequest, 'cmd' | 'args' | 'cwd' | 'env'>, hashCommand: HashBytes): string {
+  return `exact:${hashCommand(canonicalizeArgs(exactCommand(request)))}`;
+}
+
+/** The `-c <script>` a shell is driven with, or `undefined` for any other way of driving it (a script FILE, stdin, extra arguments). */
+function shellScript(args: readonly string[]): string | undefined {
+  if (args.length !== 2) return undefined;
+  return args[0] === '-c' || args[0] === '-lc' || args[0] === '-ec' ? args[1] : undefined;
+}
+
+// ---- indirection (LEN-25) ---------------------------------------------------
+
+/**
+ * Command words that run text the line does not contain — `eval`, `source`
+ * and `.` read it from a string or a file; a nested shell, `su` and `watch`
+ * hand a string to a shell; `case` hides its branches from the lexer.
+ */
+const INDIRECT_COMMANDS = new Set(['eval', 'source', '.', 'su', 'watch', 'case', ...SCRIPT_SHELLS]);
+/**
+ * Programs that run another program named somewhere in their arguments. They
+ * are never the program an approval is keyed on: a program approval of
+ * `stdbuf` would cover `stdbuf -oL bash -c '<anything>'`. At most their exact
+ * line is remembered, and only when no argument could be an unpinned
+ * program (`isRunnerTargetIndirect`).
+ */
+const RUNNERS = new Set([
+  'xargs', 'sudo', 'doas', 'exec',
+  'parallel', 'stdbuf', 'setsid', 'ionice', 'taskset', 'chrt', 'flock', 'unbuffer', 'chroot', 'nsenter', 'busybox', 'caffeinate', 'arch',
+]);
+const FIND_RUNS = /^-(exec|execdir|ok|okdir)$/;
+
+/**
+ * One word that does not say, by itself, what it runs: quoted or expanded
+ * (`"$CMD"`, `$X`), a redirection, an indirect command, or a PATH (`./x`,
+ * `/opt/tool`, `scripts/t.sh`) — whose contents can change after the owner
+ * approved the line.
+ */
+function isIndirectWord(word: string): boolean {
+  if (word.startsWith('"') || word.startsWith("'") || word.includes('$') || word.includes('`') || word.startsWith('<') || word.startsWith('>')) return true;
+  const name = word.startsWith('\\') ? word.slice(1) : word;
+  // A quote or backslash INSIDE the word (`b''ash`, `ba\\sh`, `e''nv`): the shell removes it before
+  // the lookup, so the name read here is not the program that runs. Unsure ⇒ indirect.
+  if (name.includes("'") || name.includes('"') || name.includes('\\')) return true;
+  return name.includes('/') || INDIRECT_COMMANDS.has(name);
+}
+
+/**
+ * May a runner's (or `find -exec`'s) argument be the program it runs, and still
+ * be pinned by the line? Not when it is indirect itself, a wrapper or runner
+ * (`xargs env` runs `env <words read from a file>`), or a replacement
+ * placeholder (`xargs -I{} {}`, `find … -exec {} \;`), which runs a program the
+ * line never names.
+ */
+function isRunnerTargetIndirect(word: string): boolean {
+  // The same allowlist as a command word: a runner's argument may BE its command word. Option words
+  // (`-u`, `-n`) pass; anything an expansion can turn into another program (`ba?h`, `{}`, zsh's
+  // `=bash`, `BASH`) does not. `--user=root` fails closed too.
+  if (isIndirectWord(word) || !isPinnedCommandWord(word)) return true;
+  const name = word.startsWith('\\') ? word.slice(1) : word;
+  return WRAPPERS.has(name) || RUNNERS.has(name);
+}
+
+/**
+ * `xargs -I R` / `-J R` / `-i` / `--replace`, also inside a short-option cluster
+ * (`-0I R`, `-rIR`: xargs reads options with getopt): xargs substitutes input
+ * into the line, so whatever word the replacement string is can be the program.
+ */
+const XARGS_REPLACE = /^-[^-]*[IJi]|^--replace/;
+
+/**
+ * LOWER case only: on a case-insensitive filesystem (macOS APFS by default) `BASH` runs `/bin/bash`,
+ * and every name set below is matched as written, so an upper-case word would slip past them all.
+ */
+const PLAIN_COMMAND_CHAR = /[a-z0-9._+-]/;
+
+/**
+ * The only shape a command word may have for the line to name its program: a plain name (lower-case
+ * letters, digits, `.`, `_`, `+`, `-`, after an optional leading backslash) or a builtin such as `[`. The
+ * shell expands anything else before it looks the program up — quotes (`b''ash`), escapes
+ * (`ba\\sh`), braces (`{bash,run.sh}`), globs (`ba?h`, `ba[s]h`, `*`) — so the word read here is
+ * not what runs. An ALLOWLIST, so the next expansion nobody listed fails closed too.
+ */
+function isPinnedCommandWord(word: string): boolean {
+  const name = word.startsWith('\\') ? word.slice(1) : word;
+  if (BUILTINS.has(name) || name === '[[') return true;
+  // A character walk, not a `[…]+$` regex (no trailing-anchored repetition in this module).
+  return name.length > 0 && [...name].every((ch) => PLAIN_COMMAND_CHAR.test(ch));
+}
+
+const INDIRECT = 'indirect' as const;
+type Indirect = typeof INDIRECT;
+
+/**
+ * Read one simple command (its command word first, wrappers already looked
+ * through): `indirect` when it runs something the line does not show; the
+ * program NAME it runs when that name is all it runs; `null` when it runs
+ * something visible on the line that no program name pins — a runner (`xargs
+ * rm`, `sudo rm x`) or `find -exec`/`-delete` — which can be remembered only by
+ * its exact line.
+ */
+function readSimpleCommand(tokens: readonly string[]): string | null | Indirect {
+  const [word, ...rest] = tokens;
+  if (word === undefined) return null;
+  if (isIndirectWord(word) || !isPinnedCommandWord(word)) return INDIRECT;
+  const name = word.startsWith('\\') ? word.slice(1) : word;
+  // A runner's target is somewhere in its arguments; any of them may be it.
+  if (RUNNERS.has(name)) {
+    if (name === 'xargs' && rest.some((token) => XARGS_REPLACE.test(token))) return INDIRECT;
+    // `parallel` runs commands built from its INPUT (stdin, `-a file`, `:::: file`) and its options
+    // take values, so no reading of the line can say what it runs: it is always indirect.
+    if (name === 'parallel') return INDIRECT;
+    return rest.some(isRunnerTargetIndirect) ? INDIRECT : null;
+  }
+  if (name === 'find') {
+    let running = false;
+    let commandWord = false;
+    let pinned = true;
+    for (const token of rest) {
+      if (FIND_RUNS.test(token)) {
+        running = true;
+        commandWord = true;
+        pinned = false;
+        continue;
+      }
+      if (token === '-delete') pinned = false;
+      // The word after `-exec` is the program: `{}` or a wrapper/runner there runs
+      // what the line never names. `{}` as an ARGUMENT (`-exec rm {} \;`) is pinned.
+      else if (commandWord && isRunnerTargetIndirect(token)) return INDIRECT;
+      else if (running && isIndirectWord(token)) return INDIRECT;
+      commandWord = false;
+    }
+    if (!pinned) return null;
+  }
+  return name;
+}
+
+/**
+ * Read a `sh -c` script: `indirect` when any simple command in it is (or the
+ * lexer cannot read it), otherwise every program name it runs in order, or
+ * `null` when some command has no program name (or none runs at all).
+ */
+function readScript(script: string): string[] | null | Indirect {
+  // The strict split refuses every substitution, quoted or not, and unbalanced quoting.
+  const segments = splitSegments(script, true);
+  if (segments === null) return INDIRECT;
+  const names: string[] = [];
+  let pinned = true;
+  for (const segment of segments) {
+    const tokens = segmentCommand(segment);
+    if (tokens === UNREADABLE) return INDIRECT;
+    if (tokens === null) continue; // no program runs on this segment
+    const name = readSimpleCommand(tokens);
+    if (name === INDIRECT) return INDIRECT;
+    if (name === null) pinned = false;
+    else names.push(name);
+  }
+  return pinned && names.length > 0 ? names : null;
+}
+
+/** A shell named by PATH or by its path in a system directory: the script it is given decides what runs. */
+function isSystemShell(cmd: string): boolean {
+  const index = cmd.lastIndexOf('/');
+  if (!SCRIPT_SHELLS.has(basename(cmd))) return false;
+  return index === -1 || SYSTEM_SHELL_DIRS.has(cmd.slice(0, index));
+}
+
+/**
+ * Read a direct exec with the SAME rules as one simple command of a script:
+ * a system shell's `-c` script is read as a script; anything else is
+ * `[cmd, ...args]` with its wrappers looked through — so `env bash -c …`,
+ * `sudo sh -c …`, `nice -n 5 ./x` and `/opt/tool` are indirect, and a wrapper
+ * or runner is never itself the program.
+ */
+function readExec(cmd: string, args: readonly string[]): string[] | null | Indirect {
+  if (isSystemShell(cmd)) {
+    const script = shellScript(args);
+    return script === undefined ? INDIRECT : readScript(script);
+  }
+  const tokens = stripWrappers([cmd, ...args], false);
+  if (tokens === UNREADABLE) return INDIRECT;
+  if (tokens === null) return null;
+  const name = readSimpleCommand(tokens);
+  return name === INDIRECT ? INDIRECT : name === null ? null : [name];
+}
+
+/**
+ * Is this exec INDIRECT — does what it runs depend on something other than
+ * the line itself (LEN-25)? `eval`, `source` or `.`; command or process
+ * substitution, quoted or not; a program run by a path rather than a name; a
+ * nested shell; a command word nobody can read off the line. Such a line is
+ * never remembered, even by its exact text: approving
+ * `sh -c 'eval "$(cat cmd.txt)"'` once must not let the agent rewrite
+ * `cmd.txt` and run anything under that approval. Anything the lexer cannot
+ * read (unbalanced quotes, `${…}`) counts as indirect — unsure means ask.
+ */
+export function isIndirectCommand(cmd: string, args: readonly string[]): boolean {
+  return readExec(cmd, args) === INDIRECT;
 }
 
 /**
  * The subjects a request is keyed on, or `null` when it has none it could be
  * durably approved under (the request is then asked about every time): a
- * terminal, which is never remembered, or a command whose programs cannot be
- * pinned on a machine with no command hash.
+ * terminal, which is never remembered; an INDIRECT command (LEN-25,
+ * `isIndirectCommand`); or a command whose programs cannot be pinned on a
+ * machine with no command hash.
  */
 export function approvalSubjects(request: NormalizedRequest, deps: ApprovalMatchDeps): readonly string[] | null {
   switch (request.op) {
     case 'exec': {
       const cmd = request.cmd;
       if (cmd === undefined || cmd.length === 0) return null;
-      const args = request.args ?? [];
-      const programs = programsOfScript(cmd, args, deps);
+      // Indirection first (LEN-25): what runs is not on the line, so nothing — not
+      // a program, not the exact line — may remember it.
+      // An environment that redirects what a program name runs makes it indirect too.
+      if (Object.keys(request.env).some(redirectsProgram)) return null;
+      const reading = readExec(cmd, request.args ?? []);
+      if (reading === INDIRECT) return null;
+      const programs = reading === null ? null : programSubjects(reading, deps);
       if (programs !== null) return programs;
-      // No program to key on (LEN-4): the request is keyed on its exact text.
-      return deps.hashCommand === undefined ? null : [exactCommandSubject(request, deps.hashCommand)];
+      // No program to key on (LEN-4): the request is keyed on its exact line, folder and environment.
+      if (deps.hashCommand === undefined) return null;
+      return [exactCommandSubject(request, deps.hashCommand)];
     }
     case 'fs_write': {
       // A SENSITIVE write is keyed on the FILE, not the root (hardening A3):
@@ -392,17 +738,8 @@ export function approvalSubjects(request: NormalizedRequest, deps: ApprovalMatch
   }
 }
 
-/** The program subjects of an exec — every program a `sh -c` script names, or the one program it runs — or `null` when any cannot be attributed. */
-function programsOfScript(cmd: string, args: readonly string[], deps: ApprovalMatchDeps): readonly string[] | null {
-  if (!SCRIPT_SHELLS.has(basename(cmd))) {
-    const subject = programSubject(cmd, deps);
-    return subject === null ? null : [subject];
-  }
-  // Only the `-c <script>` form is understood; any other way of driving a shell is opaque.
-  const script = args[0] === '-c' ? args[1] : args[0] === '-lc' || args[0] === '-ec' ? args[1] : undefined;
-  if (script === undefined || args.length !== 2) return null;
-  const names = shellCommandWords(script);
-  if (names === null) return null;
+/** The program subjects of the names an exec runs, or `null` when any cannot be resolved. */
+function programSubjects(names: readonly string[], deps: ApprovalMatchDeps): readonly string[] | null {
   const subjects: string[] = [];
   for (const name of names) {
     const subject = programSubject(name, deps);

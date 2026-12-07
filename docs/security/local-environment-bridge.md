@@ -140,10 +140,32 @@ policy root for file operations (`packages/lib/src/env-bridge/decide-approval.ts
 **one approval of a program grants execution of that program with any arguments, from any of
 the owner's chats, as the owner, for the scope the owner chose (once, until the daemon stops,
 30 days by default, or until revoked).** Approving `git status` covers `git push` tomorrow and
-does not cover `rm`. A command line whose programs the lexer cannot pin down (`$(…)`, `eval`,
-a nested `sh -c`, `find -exec`) has one subject instead: its exact, normalised line
-(`exact:<digest>`, LEN-4). The identical line runs again with no prompt; one byte different asks
-(`decide-approval.ts`, `exactCommandSubject`).
+does not cover `rm`. Wrappers (`env`, `nice`, `timeout`, `time`, `command`, `nohup`) are looked
+through to the program they run, their options consumed. A command line whose programs cannot be
+pinned down (`find -exec`, a runner such as `sudo`, `doas`, `xargs`, `exec`, `stdbuf`, `setsid`,
+`ionice`, `taskset`, `chrt`, `flock`, `unbuffer`, `chroot`, `nsenter`, `busybox`, `caffeinate` or `arch`; the list is
+closed, and **a program approval of a program that runs other programs but is not on it covers whatever
+that program runs**) has one subject instead: its exact, normalised line **in that folder, with
+that environment** (`exact:<digest>` over cmd, args, resolved cwd and scrubbed env; LEN-4,
+LEN-25). The identical request runs again with no prompt; one byte different, another folder or
+another environment asks (`decide-approval.ts`, `exactCommandSubject`). An **indirect** line —
+`eval`, `source`/`.`, command or process substitution, a program run by a path, a nested shell, a
+wrapper option the reader does not know, `env -i`/`env -`/`env -u PATH` (env then looks the program
+up on its own default path), a runner whose target is itself a wrapper, a runner or a replacement
+placeholder (`xargs env`, `xargs -I{} {}`, `find … -exec {} \;`), `parallel` (it runs commands built from its input), the same lines with a backslash-escaped wrapper (`\env -i`), a command word that is not a plain name (lower-case letters, digits, `.`, `_`, `+`, `-`) or a builtin — quotes, escapes, braces or globs in it (`b''ash`, `{bash,run.sh}`, `ba?h`) mean the shell runs something other than the word read, or a `PATH`/`LD_*`/`DYLD_*`/`BASH_ENV`/`ENV` assignment
+(on the line or in the request's environment) — gets **no** subject at all: it is never
+remembered and asks every time an approval is required (LEN-25), because what it runs can change
+after the click.
+
+**A lowering is enforced at the signing point (LEN-19, LEN-20).** Ask me and Full access sign the
+same operations, so PageSpace marks every command and terminal grant `approvalRequired` unless the
+stored level is Full access **and** the machine has signed for Full access on the current socket
+(`bridge-client.ts`, `grantNeedsApprovalMark`). A lowering therefore takes effect at the next
+signature, not at the machine's next acknowledgement; after a reconnect, a Full access computer
+asks until its first acknowledgement on the new socket. Lowering to Files only also ends every
+open terminal on the machine and refuses further input to it, and PageSpace refuses terminal
+opens and shell input for a computer whose stored level does not allow terminals
+(`drive-envs-runtime.ts`, `gateLocalEnvTerminal`).
 
 ## Deliberate setup is necessary, and not sufficient
 
@@ -426,8 +448,10 @@ level to the machine as a frame signed under its own domain by the key the enrol
 (`packages/lib/src/env-bridge/access-level.ts`, `packages/lib/src/env-bridge/machine-signatures.ts`;
 delivered by `apps/web/src/lib/env-bridge/access-level.ts` on every hello and every heartbeat until
 the machine signs for it; applied by `packages/cli/src/env-bridge/dispatcher.ts`). An unsigned,
-badly signed or stale update is refused and written to the machine's audit log. The machine's own
-policy file can lower the level and never raise it.
+badly signed or stale update is refused and written to the machine's audit log — stale **within one
+connection**: a new socket starts at Ask me and takes the server's first level frame as current, so
+after a reconnect the level is what PageSpace says, not what the machine held before. The machine's
+own policy file can lower the level and never raise it.
 
 **Per-agent exceptions only lower.** The owner may give their assistant, or one agent page, No
 access (it can neither list nor address the computer: `apps/web/src/lib/drive-envs/assistant-environment-policy.ts`,
@@ -660,7 +684,7 @@ against this branch; none of it lets anything run that should not.
 | R-7 | **CLOSED (wave 3), with one bound.** Stop pauses the env (server signs nothing more), kills the machine's running process groups, and is reported stopped only on the machine's signed `pause_result`; the daemon latch refuses grants issued at or before the pause. *Residual:* a Stop issued on a replica that does not hold the socket is delivered by the holding replica on its next heartbeat, so worst-case delivery is one 30 s ping interval, and an unacknowledged send says so rather than claiming the machine stopped. | Low | Medium | apps/web | #2585 |
 | R-8 | **Re-enrol after revoke.** A revoked env cannot take a new machine (`enrollment-code/route.ts` answers 410 and says to delete and recreate); the server policy goes with the row, and approvals on the machine are keyed to the old env id so they no longer apply. | Low | Low (usability; no security loss) | Follow-up | page `m3cqduvg8pfl9zi7hn3okouf` |
 | R-9 | **Unattended daemon.** The daemon is a terminal process today; making it a service (post-GA) deepens the unattended property that Tier B exists for. | — | — | Post-GA, after activity panel and Stop | page `h083wifv1p56fytihplpkf6p` |
-| R-11 | **Owner-disabled exec click — mitigation partly shipped.** An owner who edits `exec` into machine `ops` turns the Tier B click off for that machine; every command then runs unprompted as the owner. Honoured by design (owner's machine, deliberate edit). [D-7] now prints a loud warning at `env connect` (audited `policy_warning:exec_allowlisted`) and `env policy` — **but only for `mode: 'allowlist'`**. `decideExecution` treats `exec` in `ops` as pre-approved in `ask` mode too, and that combination is NOT warned about. | Low | High | The owner; the warning gap is a follow-up | Warning shipped #2585 (`policy-warnings.ts`); `ask`-mode gap open |
+| R-11 | **Owner-disabled exec click — mitigation partly shipped.** An owner who edits `exec` into machine `ops` turns the Tier B click off for that machine; every command then runs unprompted as the owner. Honoured by design (owner's machine, deliberate edit), and only at Full access (LEN-8): at any other level a policy pre-approves commands in no mode. [D-7] prints a loud warning at `env connect` (audited `policy_warning:exec_allowlisted`) and `env policy` in **any mode but deny** (`mode !== 'deny' && ops.includes('exec')`, the exact policy `decideExecution` pre-approves), since LEN-7. | Low | High | The owner | Warning shipped #2585, widened to `ask` mode by LEN-7 (`policy-warnings.ts`); closed |
 | R-13 | **ACCEPTED (ADR 0010 — 2026-12-05 on a narrower, mistaken bound; re-accepted by the founder on 2026-12-06 on this one).** **A compromised PageSpace server can approve requests itself, and can make an approval standing.** A server holding the signing key AND the position of the server the daemon dials can drive the approval loop alone: send a grant → the daemon replies `ask_pending` and returns the challenge id and the frozen request → sign a second grant carrying `approvalIntent { challengeId, scope }` → the byte-compare passes by construction → it runs. Closed on 2026-09-09 by a passkey assertion the machine verified ("hardening B"); the founder ruled re-authentication out of the flow of work, and the exposure is accepted. **The bound:** such a server can only ever obtain a request the machine itself framed and is holding — it cannot invent one, alter one (the re-issue must match argument by argument and by `argsHash`, a write's bytes included: that second half was added with ADR 0010 and closes a gap that predates it), use it after its expiry — and every grant, refusal and result has an audit row on the server and a line in the machine's own log. **It is not bounded in scope.** Until 2026-12 the passkey proof bound the scope to the owner's choice; the scope is now the server's word, signed with the grant's key, so such a server can sign `until_revoked` for a request the owner never answered. While it is compromised that adds nothing (it can approve each request as it comes); what it adds is persistence — the approval stays on the machine after the server is recovered, until the owner revokes it, and the owner can see it only once the server is honest again. The first wording of this row said a click could not be widened in scope; that was false and is withdrawn. | High (requires server compromise) | High | Accepted by the owner | ADR 0010; this row; `packages/cli/src/env-bridge/dispatcher.ts`, `apps/web/src/app/api/env-bridge/approvals/[challengeId]/route.ts` |
 | R-14 | **CLOSED (ADR 0010).** Was: an owner with no passkey could not use chat approvals at all, and had to re-enrol to add one. An owner with no passkey now pairs a computer and approves in the chat like anyone else; nothing on this surface asks for one. The passkey remains a sign-in method and the account-wide step-up other features use. | — | — | — | ADR 0010 |
 | R-15 | **The card's text is still chosen by the server.** A click is bound to one frozen request; it is not bound to what the browser DISPLAYED. A compromised server could show the owner request A's text beside request B's card and obtain the owner's click for B. It can only ever do this with a request the MACHINE itself framed and is holding — it cannot invent one — so the reachable set is bounded by what the owner's own agent asked for, which is exactly the surface R-6 already covers. Closing it properly needs the machine, not the server, to render what is signed. With R-13 accepted this is the same exposure seen from the owner's side. | Low on its own (requires server compromise) | Medium, bounded by R-6's surface | Post-GA, with R-3 | Recorded here; no task yet |

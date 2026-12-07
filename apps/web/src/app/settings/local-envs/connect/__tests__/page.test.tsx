@@ -154,7 +154,12 @@ describe('Connect this computer', () => {
     expect(document.body.textContent).not.toMatch(/passkey/i);
     fireEvent.click(screen.getByRole('button', { name: 'Allow' }));
 
-    expect((await screen.findByRole('status')).textContent).toContain('Pairing approved. My Mac is connected to Project at Ask me.');
+    // LEN-27: Approve is not the connection — Desktop's folder pick and consent dialog still have to run,
+    // and a cancel there connects nothing. The page says so instead of claiming a connection.
+    const status = (await screen.findByRole('status')).textContent;
+    expect(status).toContain('Approved. Finish in PageSpace Desktop: My Mac connects to Project at Ask me once you choose its folder and confirm there.');
+    expect(status).toContain('If you cancel in Desktop, nothing is connected.');
+    expect(status).not.toMatch(/\bis connected to\b/);
     expect(mocks.post).toHaveBeenLastCalledWith('/api/env-bridge/desktop-pairing', { action: 'approve', userCode }, { signal: expect.any(AbortSignal) });
     expect(screen.queryByRole('link', { name: 'Open PageSpace Desktop' })).toBeNull();
   });

@@ -54,3 +54,31 @@ export async function windowsBridgeConsent(content: ConsentContent, signal: Abor
   }
   return level;
 }
+
+/**
+ * The consent dialogs that can be open, one slot per computer (LEN-28). Removing a computer abandons only
+ * its own dialog; a sign-out or quit abandons them all. Each dialog closes only its own slot, so one that
+ * ends late never frees a newer dialog for the same computer.
+ */
+export function createPermissionDialogs() {
+  const open = new Map<string, AbortController>();
+  return {
+    open(envId: string) {
+      const controller = new AbortController();
+      open.set(envId, controller);
+      return controller;
+    },
+    close(envId: string, controller: AbortController) {
+      if (open.get(envId) === controller) open.delete(envId);
+    },
+    abort(envId: string) {
+      open.get(envId)?.abort();
+    },
+    abortAll() {
+      for (const controller of open.values()) controller.abort();
+    },
+    isOpen() {
+      return open.size > 0;
+    },
+  };
+}

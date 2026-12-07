@@ -96,6 +96,14 @@ export const requestEnvApprovalOutputSchema = z
 
 export type RequestEnvApprovalOutput = z.infer<typeof requestEnvApprovalOutputSchema>;
 
+/**
+ * What the approvals route answers a click with (LEN-17): the tool output, plus `restored: true`
+ * when the machine did not use the click (`approval_mismatch`, `approval_unproven`) and the server
+ * put the still-live question back. Then the click is NOT the owner's final answer: the card keeps
+ * the question answerable and submits nothing. Never part of the submitted tool output.
+ */
+export type EnvApprovalClickResponse = RequestEnvApprovalOutput & { restored?: true };
+
 export const envApprovalTools = {
   [REQUEST_ENV_APPROVAL_TOOL_NAME]: tool({
     description:

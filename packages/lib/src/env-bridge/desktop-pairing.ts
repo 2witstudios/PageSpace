@@ -61,6 +61,11 @@ export interface DesktopConsentDetails {
   folder: string;
 }
 
+/** One display line: control, format and line/paragraph separators become spaces, so a value can never add a line to a dialog. */
+export function oneLine(value: string): string {
+  return value.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, ' ');
+}
+
 /**
  * Everything the Desktop consent dialog shows, built once so macOS (the native
  * helper), Windows (message boxes) and the tests say the same words: the
@@ -69,7 +74,6 @@ export interface DesktopConsentDetails {
  * confirm. Pure: plain data in, plain data out.
  */
 export function desktopConsentContent(details: DesktopConsentDetails) {
-  const oneLine = (value: string) => value.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, ' ');
   return {
     identity: [
       `PageSpace account: ${oneLine(details.account)}`,

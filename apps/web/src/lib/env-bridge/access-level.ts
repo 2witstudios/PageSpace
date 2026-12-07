@@ -107,7 +107,7 @@ export interface AccessLevelNotifyDeps {
   /** Set ONLY from the machine's verified ack. */
   markAcked: (ws: WebSocket, level: AccessLevel) => void;
   /** Record the level the machine says it applies (only ever the lower of it and the row's level). */
-  recordEffective: (input: { envId: string; reported: AccessLevel }) => Promise<unknown>;
+  recordEffective: (input: { envId: string; acked: AccessLevel; reported: AccessLevel }) => Promise<unknown>;
   keyring: () => Pick<ServerSigningKeyring, 'get'>;
   /** Send the frame and await the machine's verified ack (production: `EnvBridgeClient.awaitAccessLevelAck`). */
   awaitAck: (input: { envId: string; issuedAt: number; ws: WebSocket; frame: AccessLevelFrame; timeoutMs: number }) => Promise<AccessLevelAck>;
@@ -139,7 +139,7 @@ export async function notifyMachineOfAccessLevel(input: AccessLevelFrameInput, d
     deps.markAcked(ws, input.level);
     // What the owner reads is what the MACHINE says it applies. A failure to record is logged: the level is in force on the machine regardless.
     if (ack.effectiveLevel !== null) {
-      await deps.recordEffective({ envId: input.envId, reported: ack.effectiveLevel }).catch((error: unknown) => {
+      await deps.recordEffective({ envId: input.envId, acked: input.level, reported: ack.effectiveLevel }).catch((error: unknown) => {
         log().error('Access level acknowledged but the effective level could not be recorded', { envId: input.envId, effectiveLevel: ack.effectiveLevel, error: error instanceof Error ? error.message : String(error), action: 'access_level_record_failed' });
       });
     }

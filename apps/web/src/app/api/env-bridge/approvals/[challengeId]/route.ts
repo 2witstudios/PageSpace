@@ -23,8 +23,9 @@
  * expiresAt }`. The MACHINE looks the frozen request up by that id,
  * byte-compares the re-issued request against it — argument by argument, and
  * by the grant's `argsHash` for a write's bytes — and runs only on a match
- * (`approval_mismatch` otherwise — including for a challenge the machine
- * never froze). This route can only ask the machine to
+ * (`approval_mismatch` when the re-normalised request drifted, which leaves
+ * the question answerable; `approval_unknown` for a challenge the machine
+ * never froze or no longer holds, another principal or other args). This route can only ask the machine to
  * honour a question the machine itself framed; it cannot introduce a request.
  *
  * **One click, no passkey (LEN-1, ADR 0010).** Being signed in to the same
@@ -52,13 +53,13 @@ import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { isLocalEnvsEnabled } from '@pagespace/lib/services/drive-envs/local-envs-enabled';
 import type { MachineResultFrame } from '@pagespace/lib/env-bridge/machine-signatures';
-import { APPROVAL_UNPROVEN_MESSAGE, ENV_APPROVAL_SCOPES, ENV_APPROVAL_READ_MAX_BASE64_CHARS, ENV_APPROVAL_STDERR_MAX_CHARS, ENV_APPROVAL_STDOUT_MAX_CHARS, type RequestEnvApprovalOutput } from '@/lib/ai/tools/env-approval-tools';
+import { APPROVAL_UNPROVEN_MESSAGE, ENV_APPROVAL_SCOPES, ENV_APPROVAL_READ_MAX_BASE64_CHARS, ENV_APPROVAL_STDERR_MAX_CHARS, ENV_APPROVAL_STDOUT_MAX_CHARS, type EnvApprovalClickResponse, type RequestEnvApprovalOutput } from '@/lib/ai/tools/env-approval-tools';
 import { EnvBridgeError, getEnvBridgeClient } from '@/lib/env-bridge/bridge-client';
 import { getPendingApprovalStore, type PendingEnvApproval } from '@/lib/env-bridge/pending-approvals';
 import { getApprovalMirrorStore, getDriveEnvStore, markEnvApprovalAcknowledged, markEnvApprovalRevoked, rememberEnvApproval } from '@/lib/drive-envs/drive-envs-runtime';
 import { revokeLocalEnvApproval } from '@/lib/env-bridge/revoke';
 import { approvalExpiry } from '@pagespace/lib/env-bridge/decide-approval';
-import { peekPtyChannelRegistry } from '@/lib/env-bridge/pty-channels';
+import { approvalQuestionStands, peekPtyChannelRegistry } from '@/lib/env-bridge/pty-channels';
 import { replayToInstance, resolveHolderRoute } from '@/lib/env-bridge/instance-routing';
 
 const AUTH_OPTIONS_READ = { allow: ['session'] as const, requireCSRF: false };
@@ -211,13 +212,25 @@ function outcomeOf(challengeId: string, scope: RequestEnvApprovalOutput['scope']
       // Not an answer to a grant; a click can never be answered by an ack.
       return { challengeId, outcome: 'failed', error: 'unexpected_frame' };
     case 'grant_denied':
-      if (reply.reason === 'approval_mismatch') return { challengeId, outcome: 'mismatch', error: reply.reason };
+      // `approval_unknown`: the click can never match on that machine (no such question there any more,
+      // another principal, other args) — a mismatch the server does NOT restore (LEN-17).
+      if (reply.reason === 'approval_mismatch' || reply.reason === 'approval_unknown') return { challengeId, outcome: 'mismatch', error: reply.reason };
       if (reply.reason === 'approval_expired') return { challengeId, outcome: 'expired', error: reply.reason };
       // A daemon that predates one-click approvals: say what to do, not just the machine's word for it.
       if (reply.reason === 'approval_unproven') return { challengeId, outcome: 'failed', scope, error: APPROVAL_UNPROVEN_MESSAGE };
       return { challengeId, outcome: 'failed', error: reply.reason };
   }
 }
+
+/**
+ * Whether the MACHINE says it stored the approval this click named (LEN-29) — its own signed
+ * word on the result. A click it let through without asking (the level was raised meanwhile, or an
+ * approval already covered it) stores nothing, and settings must not list an approval it does not hold.
+ */
+function machineRemembered(reply: MachineResultFrame): boolean {
+  return (reply.type === 'exec_result' || reply.type === 'fs_read_result' || reply.type === 'fs_write_result') && reply.remembered === true;
+}
+
 
 export async function POST(request: Request, context: Params) {
   if (!isLocalEnvsEnabled()) return NextResponse.json({ error: 'Not found' }, { status: 404 });
@@ -271,9 +284,11 @@ export async function POST(request: Request, context: Params) {
       const output: RequestEnvApprovalOutput = { challengeId, outcome: 'expired' };
       return NextResponse.json(output, { status: 410 });
     }
-    /** Put the question back exactly as it was, for anything that is not the owner's decision. */
-    const restorePending = () => {
-      if (pending.expiresAt > Date.now()) store.remember(pending, Date.now());
+    /** Put the question back exactly as it was, for anything that is not the owner's decision. Says whether it did: not once it has expired. */
+    const restorePending = (): boolean => {
+      if (pending.expiresAt <= Date.now()) return false;
+      // The store is bounded: another question may have taken the freed slot while the click was out.
+      return store.remember(pending, Date.now());
     };
     // A terminal waiting on this question keeps its key exchange until this click settles, even past expiry (M2).
     const terminals = peekPtyChannelRegistry();
@@ -301,20 +316,27 @@ export async function POST(request: Request, context: Params) {
     // A daemon that predates one-click approvals could not USE the click (`approval_unproven`): the
     // owner decided nothing the machine could consume, so the question goes back exactly as it was
     // and the terminal on that computer can still answer it. Burning it here is the #2599 failure —
-    // a refusal the owner could not even retry.
-    if (reply.type === 'grant_denied' && reply.reason === 'approval_unproven') restorePending();
+    // a refusal the owner could not even retry. The same for `approval_mismatch` (LEN-17): the
+    // machine still holds its challenge, so the card must still be able to answer it. Restored only
+    // while it has not expired (`restorePending`), and the response says so (`restored: true`): the
+    // card then keeps the question answerable instead of submitting this as the final answer.
+    const stands = approvalQuestionStands(reply);
+    const restored = stands && restorePending();
     const output = outcomeOf(challengeId, scope, reply);
-    // A terminal waiting on this answer (M2) takes the machine's verified reply and opens on its own stream.
-    terminals?.completeApproval(challengeId, reply);
+    // A terminal waiting on this answer (M2) takes the machine's verified reply and opens on its own
+    // stream — unless the question was restored, in which case it keeps waiting for the next answer.
+    // A standing question that could NOT be restored is lost: the terminal settles with the refusal.
+    terminals?.completeApproval(challengeId, reply, { restored });
     terminals?.endAnswer(challengeId);
     // The MIRROR (GA wave 3, leaf 5): the machine remembered this approval
     // (it ran on a byte-compared match, under the challenge id, for every
     // scope but `once`), so the server records what the owner can now see and
-    // revoke. Visibility only: nothing here can widen what runs.
+    // revoke. Visibility only: nothing here can widen what runs. Only when the
+    // machine's SIGNED result says it stored it (LEN-29).
     // A request the machine can never remember — a terminal, or a command on
     // its always-ask list (`coverage: never`) — is not mirrored: there is
     // nothing on the machine for a revoke to name.
-    if (output.outcome === 'allowed' && scope !== 'once' && pending.pending.request.op !== 'pty_open' && pending.pending.coverage !== 'never') {
+    if (output.outcome === 'allowed' && machineRemembered(reply) && scope !== 'once' && pending.pending.request.op !== 'pty_open' && pending.pending.coverage !== 'never') {
       const frozen = pending.pending.request;
       // A chat- or session-scoped row is tied to the daemon process that holds it (its last hello's epoch, Codex P2 #7).
       const epoch = scope === 'session' || scope === 'chat' ? ((await (await getDriveEnvStore()).findLocalByEnvId(pending.envId))?.daemonEpoch ?? null) : null;
@@ -333,7 +355,8 @@ export async function POST(request: Request, context: Params) {
       resourceId: pending.envId,
       details: { route: 'env-bridge/approvals', operation: 'allow', challengeId, scope, outcome: output.outcome, ...(output.exitCode !== undefined && { exitCode: output.exitCode }) },
     });
-    return NextResponse.json(output, { status: output.outcome === 'allowed' ? 200 : output.outcome === 'expired' ? 410 : 409 });
+    const response: EnvApprovalClickResponse = restored ? { ...output, restored: true } : output;
+    return NextResponse.json(response, { status: output.outcome === 'allowed' ? 200 : output.outcome === 'expired' ? 410 : 409 });
   } catch (error) {
     loggers.api.error('Failed to answer a pending environment approval', { errorType: error instanceof Error ? error.name : 'unknown' });
     return NextResponse.json({ error: 'Failed to answer the pending approval' }, { status: 500 });

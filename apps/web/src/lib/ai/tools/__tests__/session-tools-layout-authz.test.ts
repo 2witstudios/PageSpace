@@ -362,3 +362,17 @@ describe('a shell on the OWNER\'s own computer (a local environment): a drive me
     expect(deps.killShell).not.toHaveBeenCalled();
   });
 });
+
+describe('a shell on a computer lowered to Files only (LEN-20): the owner\'s agent is told the real reason', () => {
+  it('send_shell: says the access level allows no terminal, never that the shell belongs to someone else', async () => {
+    const deps = makeDeps({
+      checkWorkspaceAccess: vi.fn(async () => ({ allowed: true })),
+      gateLocalShell: vi.fn(async () => ({ allowed: false, levelDenied: true })),
+      findShell: vi.fn(async () => ({ shellId: 'sh-alice', workspaceId: ALICE_WORKSPACE, name: 'laptop' })),
+    });
+    const result = await run(createSessionTools(deps).send_shell as Tool, { shellId: 'sh-alice', keystrokes: 'ls\n' });
+    expect(result).toEqual({ success: false, error: expect.stringContaining('Files only') });
+    expect(result).not.toEqual({ success: false, error: expect.stringContaining('only they can use it') });
+    expect(deps.shellIo.send).not.toHaveBeenCalled();
+  });
+});

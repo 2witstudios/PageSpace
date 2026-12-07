@@ -108,9 +108,10 @@ Each guarantee is followed by its exact limit.
   - **Files only**: read and write files in the folder. Commands and terminals are not allowed.
   - **Ask me** (the default): files run; every command and terminal waits for one click per new
     program.
-  - **Full access**: commands and terminals run without asking, except for a short always-ask
-    list — deleting your home folder or the top of the disk, and writes into credential folders
-    such as \`~/.ssh\`. Choosing Full access shows one warning and asks you to confirm it once.
+  - **Full access**: commands and terminals run without asking. A command or file write on a short
+    always-ask list still asks every time — one that looks like deleting your home folder or the
+    top of the disk, or a write into a credential folder such as \`~/.ssh\`. Nothing typed into a
+    terminal is examined. Choosing Full access shows one warning and asks you to confirm it once.
     *Limit: that list is a seatbelt for common accidents, not a boundary. It recognises a command
     by its shape; a script that hides the same action is not recognised.*
   A change reaches a connected computer without a restart. *Limit: on a computer you connected

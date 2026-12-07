@@ -1005,20 +1005,29 @@ export async function setLocalEnvAgentExceptions({
  * the level the row carries is ever stored, so a report can lower what the
  * owner sees and never raise it. A computer with no stored level yet records
  * nothing: its level is not chosen.
+ *
+ * ONLY FOR THE LEVEL STORED (LEN-31). The ack answers ONE level update. If the
+ * owner changed the level while it was in flight, the ack is for the previous
+ * level and says nothing about the one now stored: it records nothing, here
+ * and again in the store's UPDATE (compare-and-set on `accessLevel`), so a
+ * change landing between this read and the write cannot slip one in either.
  */
 export async function recordLocalEnvEffectiveAccessLevel({
   envId,
+  acked,
   reported,
   deps,
 }: {
   envId: string;
+  /** The level the machine acknowledged applying — the level of the update this ack answers. */
+  acked: AccessLevel;
   /** The `effectiveLevel` the machine signed. */
   reported: AccessLevel;
   deps: { store: Pick<DriveEnvStore, 'recordEffectiveAccessLevel' | 'findLocalByEnvId'>; now: () => Date };
 }): Promise<boolean> {
   const row = await deps.store.findLocalByEnvId(envId);
-  if (!row || row.accessLevel === null || row.revokedAt !== null) return false;
-  return deps.store.recordEffectiveAccessLevel({ envId, effectiveAccessLevel: lowerAccessLevel(row.accessLevel, reported), now: deps.now() });
+  if (!row || row.accessLevel === null || row.revokedAt !== null || row.accessLevel !== acked) return false;
+  return deps.store.recordEffectiveAccessLevel({ envId, ackedAccessLevel: acked, effectiveAccessLevel: lowerAccessLevel(acked, reported), now: deps.now() });
 }
 
 // ---------------------------------------------------------------------------
