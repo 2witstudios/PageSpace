@@ -4,8 +4,9 @@
  * one. The copy is deliberate (IMG-20.1, `docs/imago/reuse-inventory.md`,
  * "Approval card parity"), so this guard is what keeps the two equal:
  *
- * - the card is classic's file, rewritten only in its `@/` → `@/retained/`
- *   import prefix (what `scripts/port-classic.py` does to every copied file);
+ * - the card is classic's file, rewritten only as `scripts/port-classic.py`
+ *   rewrites every copied file (the `@/` → `@/retained/` prefix and its three
+ *   Next adapters);
  * - the wire contract is not copied at all: both apps' `env-approval-tools.ts`
  *   re-export `@pagespace/lib/env-bridge/approval-wire`, and this checks the
  *   retained one hands out exactly those objects and declares none of its own.
@@ -22,11 +23,23 @@ import * as retainedTools from '@/retained/lib/ai/tools/env-approval-tools';
 const repoRoot = path.resolve(__dirname, '../../../../../../../../..');
 const read = (relative: string) => readFileSync(path.join(repoRoot, relative), 'utf8');
 
-/** The port script's only rewrite of a copied file (`content.replace('@/', '@/retained/')`). */
-const asRetained = (classic: string) => classic.replaceAll('@/', '@/retained/');
+/**
+ * What `scripts/port-classic.py` does to a copied file: every `@/` becomes `@/retained/`, and the
+ * three Next modules a retained surface may not import directly go through its adapters.
+ */
+const PORT_ADAPTERS: ReadonlyArray<readonly [string, string]> = [
+  ['next/navigation', '@/retained-adapters/navigation'],
+  ['next/link', '@/retained-adapters/link'],
+  ['next-themes', '@/retained-adapters/theme'],
+];
+const asRetained = (classic: string) =>
+  PORT_ADAPTERS.reduce(
+    (content, [from, to]) => content.replaceAll(`from '${from}'`, `from '${to}'`).replaceAll(`from "${from}"`, `from "${to}"`),
+    classic.replaceAll('@/', '@/retained/'),
+  );
 
 describe('the retained approval card', () => {
-  it('is classic\'s card, rewritten only in its import prefix', () => {
+  it('is classic\'s card, rewritten only as the port script rewrites it', () => {
     const classic = read('apps/web/src/components/ai/shared/chat/env-approval/EnvApprovalCard.tsx');
     const retained = read('apps/imago/src/retained/components/ai/shared/chat/env-approval/EnvApprovalCard.tsx');
     expect(retained).toBe(asRetained(classic));
