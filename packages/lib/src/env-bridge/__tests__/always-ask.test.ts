@@ -436,3 +436,12 @@ describe('re-review — env -S runs its split words WITH the operands after them
   });
 });
 
+describe('re-review — (( that may be two subshells', () => {
+  it('given `((cat <<EOF` whose line ends before the `))`, should ask (unreadable), not swallow what follows', () => {
+    expect(alwaysAskCommand({ cmd: 'sh', args: ['-c', "((cat <<EOF\nit's\nEOF\n))\nrm -rf ~\n: \\'"], cwd: '/p' }, deps)).toBe('unreadable_script');
+  });
+
+  it('given a one-line arithmetic shift, should still read the next line', () => {
+    expect(alwaysAskCommand({ cmd: 'sh', args: ['-c', '((x<<=1))\nrm -rf ~'], cwd: '/p' }, deps)).toBe('delete_home');
+  });
+});

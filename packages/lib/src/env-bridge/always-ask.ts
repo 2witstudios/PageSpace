@@ -215,6 +215,13 @@ function scriptCommands(script: string): string[][] | null {
       i += 2;
       continue;
     }
+    // `((cat <<EOF` is two subshells in dash (and in bash when the body is not arithmetic): a `<<`
+    // inside `((` whose line ends before the `))` closes cannot be told apart, so it is unreadable.
+    if (quote === null && arithmetic > 0 && ch === '<' && script[i + 1] === '<') {
+      const close = script.indexOf('))', i);
+      const newline = script.indexOf('\n', i);
+      if (newline !== -1 && (close === -1 || newline < close)) return null;
+    }
     if (quote === null && arithmetic === 0 && ch === '<' && script[i + 1] === '<') {
       const stripTabs = script[i + 2] === '-';
       let at = i + (stripTabs ? 3 : 2);

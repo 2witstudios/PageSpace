@@ -528,6 +528,9 @@ const FIND_RUNS = /^-(exec|execdir|ok|okdir)$/;
 function isIndirectWord(word: string): boolean {
   if (word.startsWith('"') || word.startsWith("'") || word.includes('$') || word.includes('`') || word.startsWith('<') || word.startsWith('>')) return true;
   const name = word.startsWith('\\') ? word.slice(1) : word;
+  // A quote or backslash INSIDE the word (`b''ash`, `ba\\sh`, `e''nv`): the shell removes it before
+  // the lookup, so the name read here is not the program that runs. Unsure ⇒ indirect.
+  if (name.includes("'") || name.includes('"') || name.includes('\\')) return true;
   return name.includes('/') || INDIRECT_COMMANDS.has(name);
 }
 
