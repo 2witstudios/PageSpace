@@ -167,6 +167,17 @@ function endReasonForDenial(reason: string): LocalPtyEndReason {
   return 'denied';
 }
 
+/**
+ * The machine answered a click without spending its challenge, so the question stands (LEN-17):
+ * `approval_unproven` (a daemon that predates one-click approvals) and `approval_mismatch` (the
+ * daemon spends its challenge only on a verified allow). Not `approval_expired`: the machine says
+ * the question is dead. ONE rule for the click route and a waiting terminal, so a restored
+ * question never leaves its terminal settled — and a later allow opening a shell nobody reads.
+ */
+export function approvalQuestionStands(reply: MachineResultFrame): boolean {
+  return reply.type === 'grant_denied' && (reply.reason === 'approval_unproven' || reply.reason === 'approval_mismatch');
+}
+
 export class PtyChannelRegistry {
   private readonly channels = new Map<string, Channel>();
   private readonly pending = new Map<string, PendingOpen>();
@@ -241,10 +252,9 @@ export class PtyChannelRegistry {
   completeApproval(challengeId: string, reply: MachineResultFrame): boolean {
     const waiting = this.pending.get(challengeId);
     if (waiting === undefined) return false;
-    // A click the machine could not USE leaves the question standing: only a daemon that predates
-    // one-click approvals answers `approval_unproven`, and it consumed no decision of the owner's,
-    // so this terminal's own prompt can still answer it (the click route restores the question too).
-    if (reply.type === 'grant_denied' && reply.reason === 'approval_unproven') return true;
+    // A click the machine did not spend leaves the question standing (`approvalQuestionStands`): the
+    // click route restores the question, so this terminal keeps waiting for the next answer.
+    if (approvalQuestionStands(reply)) return true;
     this.pending.delete(challengeId);
     clearTimeout(waiting.timer);
     void this.settle(waiting.envId, waiting.frame, waiting.ephemeral, waiting.listener, reply);

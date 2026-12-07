@@ -318,12 +318,28 @@ describe('PtyChannelRegistry', () => {
       expect(t.registry.beginAnswer('ch_1')).toBe(false);
     });
 
-    it('LEN-1: a click the machine REFUSED as a decision ends the waiting terminal denied', async () => {
+    it('LEN-17: a click the machine answers approval_mismatch did not spend its challenge — the terminal keeps waiting, and a second click opens it', async () => {
       const t = setup(() => askPending(Date.now() + 60_000));
       const r = recorder();
       await t.registry.open({ envId: ENV, principal: PRINCIPAL, cols: 80, rows: 24, listener: r.listener });
       expect(t.registry.completeApproval('ch_1', { type: 'grant_denied', grantId: 'grant_2', reason: 'approval_mismatch', sig: 'AAAA' })).toBe(true);
-      expect(r.events).toEqual(['pending:ch_1', 'exit:null:denied']);
+      // Nothing ended: the click route restored the question, so this terminal still waits on it.
+      expect(r.events).toEqual(['pending:ch_1']);
+      expect(t.registry.beginAnswer('ch_1')).toBe(true);
+      // The second click's re-issue is answered by the machine, and the shell opens on THIS terminal's stream.
+      expect(t.registry.completeApproval('ch_1', t.m.respond(t.lastFrame()!))).toBe(true);
+      t.registry.endAnswer('ch_1');
+      await Promise.resolve();
+      expect(r.events.at(-1)).not.toMatch(/^exit:/);
+      expect(t.registry.liveCount()).toBe(1);
+    });
+
+    it('a click the machine REFUSED as a decision (declined) ends the waiting terminal', async () => {
+      const t = setup(() => askPending(Date.now() + 60_000));
+      const r = recorder();
+      await t.registry.open({ envId: ENV, principal: PRINCIPAL, cols: 80, rows: 24, listener: r.listener });
+      expect(t.registry.completeApproval('ch_1', { type: 'grant_denied', grantId: 'grant_2', reason: 'declined', sig: 'AAAA' })).toBe(true);
+      expect(r.events).toEqual(['pending:ch_1', 'exit:null:declined']);
     });
 
     it('LEN-1 rollout: a daemon that predates one-click approvals answers approval_unproven — it used no decision, so the waiting terminal keeps waiting', async () => {

@@ -58,7 +58,7 @@ import { getPendingApprovalStore, type PendingEnvApproval } from '@/lib/env-brid
 import { getApprovalMirrorStore, getDriveEnvStore, markEnvApprovalAcknowledged, markEnvApprovalRevoked, rememberEnvApproval } from '@/lib/drive-envs/drive-envs-runtime';
 import { revokeLocalEnvApproval } from '@/lib/env-bridge/revoke';
 import { approvalExpiry } from '@pagespace/lib/env-bridge/decide-approval';
-import { peekPtyChannelRegistry } from '@/lib/env-bridge/pty-channels';
+import { approvalQuestionStands, peekPtyChannelRegistry } from '@/lib/env-bridge/pty-channels';
 import { replayToInstance, resolveHolderRoute } from '@/lib/env-bridge/instance-routing';
 
 const AUTH_OPTIONS_READ = { allow: ['session'] as const, requireCSRF: false };
@@ -228,15 +228,6 @@ function machineRemembered(reply: MachineResultFrame): boolean {
   return (reply.type === 'exec_result' || reply.type === 'fs_read_result' || reply.type === 'fs_write_result') && reply.remembered === true;
 }
 
-/**
- * The machine answers that the owner decided nothing it consumed, so the question stands (LEN-17):
- * `approval_unproven` (a daemon that predates one-click approvals) and `approval_mismatch` (the
- * daemon spends its challenge only on a verified allow, so it still holds the question). Not
- * `approval_expired`: the machine says the question is dead.
- */
-function questionStands(reply: MachineResultFrame): boolean {
-  return reply.type === 'grant_denied' && (reply.reason === 'approval_unproven' || reply.reason === 'approval_mismatch');
-}
 
 export async function POST(request: Request, context: Params) {
   if (!isLocalEnvsEnabled()) return NextResponse.json({ error: 'Not found' }, { status: 404 });
@@ -323,7 +314,7 @@ export async function POST(request: Request, context: Params) {
     // a refusal the owner could not even retry. The same for `approval_mismatch` (LEN-17): the
     // machine still holds its challenge, so the card must still be able to answer it. Restored only
     // while it has not expired (`restorePending`).
-    const stands = questionStands(reply);
+    const stands = approvalQuestionStands(reply);
     if (stands) restorePending();
     const output = outcomeOf(challengeId, scope, reply);
     // A terminal waiting on this answer (M2) takes the machine's verified reply and opens on its own
