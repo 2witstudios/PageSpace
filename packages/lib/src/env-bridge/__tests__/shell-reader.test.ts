@@ -333,6 +333,23 @@ describe('where bash and dash read the text differently, the seatbelt asks (re-r
   });
 });
 
+describe('a `<<` the reader and the shell place differently (re-review at 7a816f50c)', () => {
+  it('a `<<` inside `${…}` is text to the shell, so with a line after it the seatbelt asks', () => {
+    expect(seatbelt('x ${y:-<<EOF}\nrm -rf ~\nEOF}')).not.toBeNull();
+    expect(seatbelt('x ${y:-<<EOF}')).toBeNull();
+    expect(indirect('x ${y:-<<EOF}\nls')).toBe(true);
+  });
+
+  it('a `<<` inside `"$(…)"` opens a here-document in dash and zsh, so with a line after it the seatbelt asks', () => {
+    for (const script of ['echo "$(cat <<EOF\n"\nEOF\n)"\nrm -rf ~\n"', 'echo "`cat <<EOF\n"\nEOF\n`"\nrm -rf ~\n"']) {
+      expect(seatbelt(script), script).not.toBeNull();
+      expect(indirect(script), script).toBe(true);
+    }
+    // A plain `<<` in a double-quoted string is text.
+    expect(seatbelt('echo "a << b"\nls')).toBeNull();
+  });
+});
+
 // ---- the cross-consumer property --------------------------------------------
 
 /** mulberry32: a small seeded generator, so a failure names a script that reproduces. */

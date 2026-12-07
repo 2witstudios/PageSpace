@@ -684,6 +684,10 @@ export function splitCommands(script: string, policy: ReadPolicy): string[][] | 
   let hereString = false;
   /** Brackets open since bash's legacy arithmetic `$[` (0 outside one): a `<<` inside it is a shift. */
   let bracketArithmetic = 0;
+  /** Braces open since a parameter expansion `${` (0 outside one): a `<<` inside it is text, not a here-document. */
+  let parameterBraces = 0;
+  /** Where the open quote began: a `$(` or backtick inside `"…"` is a full command list to the shell. */
+  let quoteStart = 0;
   /** The line ended on `|` or `&` with no command after it: the pipeline goes on after the here-document body. */
   let pipeOpen = false;
   /** A here-document fed a pipeline that continues after its body: the next line's commands read it too. */
@@ -745,6 +749,17 @@ export function splitCommands(script: string, policy: ReadPolicy): string[][] | 
       if (ch === '$' && script[i + 1] === '[') bracketArithmetic += 1;
       else if (ch === '[' && bracketArithmetic > 0 && script[i - 1] !== '$') bracketArithmetic += 1;
       else if (ch === ']' && bracketArithmetic > 0) bracketArithmetic -= 1;
+      if (ch === '$' && script[i + 1] === '{') parameterBraces += 1;
+      else if (ch === '{' && parameterBraces > 0 && script[i - 1] !== '$') parameterBraces += 1;
+      else if (ch === '}' && parameterBraces > 0) parameterBraces -= 1;
+    }
+    // A `<<` this reader does not take as a here-document while the shell may, or the reverse:
+    // inside `${…}` it is text (the reader would open one), and inside a `$(` or backtick within
+    // `"…"` dash and zsh open one (the reader would not). With a line after it, where the next
+    // command starts is unclear: unreadable. (The subjects already returned at the `${`/`$(`.)
+    if (ch === '<' && script[i + 1] === '<' && script.includes('\n', i)) {
+      if (quote === null && parameterBraces > 0) return null;
+      if (quote === '"' && /\$\(|`/.test(script.slice(quoteStart, i))) return null;
     }
     // `<<<` is a here-string — one word of input, no delimiter line. Kept as one operator.
     if (quote === null && ch === '<' && script[i + 1] === '<' && script[i + 2] === '<') {
@@ -823,6 +838,7 @@ export function splitCommands(script: string, policy: ReadPolicy): string[][] | 
     }
     if (ch === '"' || ch === "'") {
       quote = ch;
+      quoteStart = i;
       current += ch;
       continue;
     }
