@@ -145,7 +145,12 @@ Each guarantee is followed by its exact limit.
   already frozen and was waiting on — and could answer it with a lasting permission you did not
   choose, which stays on your computer until you revoke it. They could not invent a request or
   change one, and every request is recorded on both sides — but this is a trust we ask of you,
-  not one a passkey enforces.*
+  not one a passkey enforces. Such a permission is recorded on your computer, in
+  \`~/.pagespace/env-approvals.json\` and as an \`allow:click\` line in its audit log; every time
+  your computer connects it reports the approvals it holds, so once PageSpace is honest again
+  that permission shows in **Settings → Local environments**, marked "Found on the computer",
+  where Revoke removes it from your computer. That report only shows approvals: nothing
+  PageSpace sends can create one your computer honours.*
 
 
 
@@ -237,7 +242,9 @@ Opening a terminal is never remembered. Approvals live on your machine, in \`~/.
 file at every decision, so the change takes effect on the next request; keep the file owned by
 you and readable by you alone, or the daemon ignores it entirely), or restart the daemon to
 drop the ones scoped "until the daemon stops". **Settings → Local environments** now lists every
-approval in force across your machines and revokes any of them; a revoke your machine could not
+approval in force across your machines and revokes any of them — each computer reports the
+approvals it holds every time it connects, so the list includes ones you gave at its own terminal
+prompt, or any PageSpace has no record of, marked "Found on the computer"; a revoke your machine could not
 receive is delivered the next time it connects, **before it runs anything**, and until the
 machine confirms, PageSpace signs nothing at all for that environment. There is still no
 \`pagespace env\` subcommand for approvals.

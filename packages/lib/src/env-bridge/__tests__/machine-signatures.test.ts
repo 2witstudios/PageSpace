@@ -367,7 +367,7 @@ describe('frame direction — the closed set split by who may send what', () => 
   });
 
   it('should classify a grant/revoke/ping as server→machine and results/hello/pong as machine→server', () => {
-    expect(isMachineToServerFrame({ type: 'hello', envId: 'e', capabilities, policyDigest: '', daemonEpoch: 'ep', sig: '' })).toBe(true);
+    expect(isMachineToServerFrame({ type: 'hello', envId: 'e', capabilities, policyDigest: '', daemonEpoch: 'ep', approvals: { complete: true, entries: [] }, sig: '' })).toBe(true);
     expect(isMachineToServerFrame({ type: 'pong', ts: 1 })).toBe(true);
     expect(isMachineToServerFrame({ type: 'revoke', sig: '', issuedAt: 1 })).toBe(false);
     expect(isMachineToServerFrame({ type: 'grant_exec', grant: {}, sig: '', cmd: 'ls' })).toBe(false);

@@ -73,11 +73,24 @@ remembered approval covers exactly the programs or the command line of that
 request. While the server is compromised, a standing approval adds nothing to
 what it can already do, which is to approve each request as it comes. What it
 adds is persistence: the approval stays on the machine after the server is
-recovered, until the owner revokes it, and the owner can see it in the
-approvals list only once the server is honest again. Nothing it does is
-without a trace: every grant, refusal and result has an audit row on the
-server and a line in the machine's own audit log, which records the scope that
-was signed. That bound is accepted as the price of a flow that does not ask
+recovered, until the owner revokes it. Nothing it does is without a trace:
+every grant, refusal and result has an audit row on the server and a line in
+the machine's own audit log, which records the scope that was signed.
+
+**Where such an approval is recorded, and how it is removed.** On the machine,
+twice: in its approvals file (`~/.pagespace/env-approvals.json`) and as the
+line `allow:click:<challengeId>:<scope>` in its audit log. The server that
+minted it never wrote it into the approvals list — that list is a mirror the
+click route writes — so the list learns of it from the machine: every time the
+computer connects, its signed hello lists every approval it holds, and the
+server adds any it has no record of, labelled "Found on the computer" (LEN-36).
+Once the server is honest again, the approval therefore appears in the
+approvals list after the computer reconnects, and Revoke there removes it from
+the machine over the signed revoke frame, confirmed by the machine's
+signature. That sync only shows approvals: nothing the server sends can create
+one the machine honours. (The wording before 2026-12-07 said the owner could
+see it "once the server is honest again" while nothing put it in the list; the
+founder accepted the correction and this mechanism on 2026-12-07 — LEN-35.) That bound is accepted as the price of a flow that does not ask
 the owner to re-authenticate. **The founder accepted it on this wording on
 2026-12-06.** The first wording of this decision, on 2026-12-05, said such a
 server could not extend a single click into a standing approval the owner did
