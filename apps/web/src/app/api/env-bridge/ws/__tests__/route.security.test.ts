@@ -21,7 +21,7 @@ vi.mock('@/lib/websocket/ws-security', () => ({
   validateMessageSize: vi.fn(() => ({ valid: true })),
   isSecureConnection: vi.fn(() => true),
 }));
-vi.mock('@/lib/drive-envs/drive-envs-runtime', () => ({ getDriveEnvStore: vi.fn(), getGrantAuditStore: vi.fn(), listUnacknowledgedEnvApprovalRevokes: vi.fn(async () => []), markEnvApprovalAcknowledged: vi.fn(async () => null), expireSessionEnvApprovalsForOtherEpoch: vi.fn(async () => 0), reconcileEnvApprovals: vi.fn(async () => ({ added: 0, aligned: 0, dropped: 0 })), recordEnvEffectiveAccessLevel: vi.fn(async () => true) }));
+vi.mock('@/lib/drive-envs/drive-envs-runtime', () => ({ getDriveEnvStore: vi.fn(), getGrantAuditStore: vi.fn(), listUnacknowledgedEnvApprovalRevokes: vi.fn(async () => []), markEnvApprovalAcknowledged: vi.fn(async () => null), expireSessionEnvApprovalsForOtherEpoch: vi.fn(async () => 0), reconcileEnvApprovals: vi.fn(async () => ({ added: 0, aligned: 0, dropped: 0, superseded: false })), recordEnvEffectiveAccessLevel: vi.fn(async () => true) }));
 vi.mock('@/lib/websocket/env-activity-events', () => ({ broadcastEnvActivity: vi.fn() }));
 vi.mock('@pagespace/lib/auth/env-bridge-signing-key', () => ({ loadServerSigningKeyring: vi.fn() }));
 vi.mock('@pagespace/lib/logging/logger-config', () => ({
@@ -632,7 +632,7 @@ describe('env-bridge ws route', () => {
 
   describe('LEN-36 — the hello attests the approvals the machine holds; the mirror follows them', () => {
     it('hands the mirror exactly the approvals the machine signed, with its epoch — after the epoch expiry, once per hello', async () => {
-      vi.mocked(reconcileEnvApprovals).mockResolvedValueOnce({ added: 1, aligned: 0, dropped: 2 });
+      vi.mocked(reconcileEnvApprovals).mockResolvedValueOnce({ added: 1, aligned: 0, dropped: 2, superseded: false });
       await connectAuthorized();
       await flush();
       expect(reconcileEnvApprovals).toHaveBeenCalledTimes(1);
@@ -653,11 +653,18 @@ describe('env-bridge ws route', () => {
     });
 
     it('a reconcile that fails never blocks the connection: audited, and the hello is acknowledged', async () => {
-      vi.mocked(reconcileEnvApprovals).mockRejectedValueOnce(new Error('db down'));
+      // A failed query's message carries its params — the machine's paths. None of it may reach the audit chain.
+      const failed = Object.assign(new Error('Failed query: insert into "drive_env_approvals" …\nparams: ch_1,exec: /Users/alex/clients/acme/build.sh'), { name: 'DrizzleQueryError', cause: Object.assign(new Error('fk'), { code: '23503' }) });
+      vi.mocked(reconcileEnvApprovals).mockRejectedValueOnce(failed);
       await connectAuthorized();
       await flush();
       expect(readEnvLiveConnection(ENV)).toBe('connected');
       expect(events()).toContain('env_bridge_approvals_reconcile_error');
+      const audited = JSON.stringify(vi.mocked(auditRequest).mock.calls);
+      expect(audited).toContain('"sqlState":"23503"');
+      expect(audited).toContain('"errorName":"DrizzleQueryError"');
+      expect(audited).not.toContain('/Users/alex');
+      expect(audited).not.toContain('Failed query');
     });
   });
 

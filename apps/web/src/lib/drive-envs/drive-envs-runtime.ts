@@ -40,7 +40,7 @@ import {
   type DriveEnvStore,
 } from '@pagespace/lib/services/drive-envs/drive-envs-store';
 import { createDbGrantAuditStore, toDriveEnvActivityDTO, GRANT_AUDIT_LIST_LIMIT, type GrantAuditStore } from '@pagespace/lib/services/drive-envs/grant-audit-store';
-import { createDbApprovalMirrorStore, toDriveEnvApprovalDTO, APPROVAL_MIRROR_LIST_LIMIT, type ApprovalMirrorReconcileResult, type ApprovalMirrorStore, type DriveEnvApprovalRecord, type RememberApprovalInput } from '@pagespace/lib/services/drive-envs/approval-mirror-store';
+import { createDbApprovalMirrorStore, toDriveEnvApprovalDTO, APPROVAL_MIRROR_LISTING_LIMIT, type ApprovalMirrorReconcileResult, type ApprovalMirrorStore, type DriveEnvApprovalRecord, type RememberApprovalInput } from '@pagespace/lib/services/drive-envs/approval-mirror-store';
 import type { HeldApprovals } from '@pagespace/lib/env-bridge/held-approvals';
 import type { DriveEnvApprovalDTO } from '@pagespace/lib/drive-envs/env-contract';
 import type { DriveEnvActivityDTO } from '@pagespace/lib/drive-envs/env-contract';
@@ -179,13 +179,13 @@ export async function listUnacknowledgedEnvApprovalRevokes(envId: string): Promi
 
 /** ONE env's approvals in force — the drive settings read (owner-only at the route). */
 export async function listEnvApprovals(envId: string): Promise<DriveEnvApprovalDTO[]> {
-  const rows = await (await getApprovalMirrorStore()).listActiveForEnv({ envId, now: new Date(), limit: APPROVAL_MIRROR_LIST_LIMIT });
+  const rows = await (await getApprovalMirrorStore()).listActiveForEnv({ envId, now: new Date(), limit: APPROVAL_MIRROR_LISTING_LIMIT });
   return rows.map((row) => toDriveEnvApprovalDTO(row));
 }
 
 /** Approvals in force across every machine the user OWNS — the account page's read, selected by owner in the store. */
 export async function listOwnerApprovals(ownerId: string): Promise<DriveEnvApprovalDTO[]> {
-  const rows = await (await getApprovalMirrorStore()).listActiveForOwner({ ownerId, now: new Date(), limit: APPROVAL_MIRROR_LIST_LIMIT });
+  const rows = await (await getApprovalMirrorStore()).listActiveForOwner({ ownerId, now: new Date(), limit: APPROVAL_MIRROR_LISTING_LIMIT });
   return rows.map((row) => toDriveEnvApprovalDTO(row, { driveId: row.driveId, envName: row.envName, envLabel: row.envLabel }));
 }
 

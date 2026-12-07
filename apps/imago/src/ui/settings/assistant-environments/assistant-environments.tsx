@@ -214,7 +214,7 @@ function MachineApprovals({ busy, confirm }: { busy: boolean; confirm: (confirma
               {approval.envLabel ?? approval.envName}
               {approval.expiresAt ? ` · Expires ${new Date(approval.expiresAt).toLocaleDateString()}` : approval.scope === 'session' || approval.scope === 'chat' ? ' · Until machine restarts' : ' · Until revoked'}
               {approval.revokePending && ' · Revoke pending'}
-              {approval.origin === 'computer' && ' · Found on the computer'}
+              {approval.origin === 'computer' && ' · Found on the computer — reported by the computer, not answered in a chat here; revoke it if you do not recognise it'}
             </p>
           </div>
           <Button size="sm" variant="outline" disabled={busy || approval.revokePending} onClick={() => confirm({

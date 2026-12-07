@@ -26,13 +26,17 @@ import { GRANT_OPS } from './grant';
 import type { DurableApproval } from './decide-approval';
 
 /**
- * Bounds (one frame is at most 1 MiB): 200 approvals × 8 subjects × 256
- * characters stays far under it. Over the approval bound the daemon sends the
- * newest and says the list is not `complete`, and the server then adds and
- * aligns but drops nothing — an approval it was not told about is never
- * assumed gone.
+ * Bounds. One frame is at most 1 MiB of UTF-8, and the per-field bounds below
+ * count UTF-16 units — a path of 3-byte characters, or control characters that
+ * JSON escapes to 6, could push 200 × 8 × 256 past it and leave the computer
+ * unable to connect at all. So the daemon also stops at a UTF-8 byte budget for
+ * the whole list. Over either bound it sends the newest and says the list is
+ * not `complete`, and the server then adds and aligns but drops nothing — an
+ * approval it was not told about is never assumed gone.
  */
 export const MAX_HELD_APPROVALS = 200;
+/** The most serialized UTF-8 bytes the list may take in one hello — half a frame, so the rest of the hello always fits. */
+export const MAX_HELD_APPROVALS_BYTES = 512 * 1024;
 /** Subjects past this are not sent: they name what the list SHOWS, never what the machine honours, so the summary says "and N more". */
 export const MAX_HELD_APPROVAL_SUBJECTS = 8;
 /** A subject longer than this is clipped for display, with a trailing ellipsis. */
@@ -96,17 +100,27 @@ export function heldApprovals(rows: readonly DurableApproval[], envId: string, n
     else if (!group.subjects.includes(row.subject)) group.subjects.push(row.subject);
   }
   const all = [...groups.values()].sort((a, b) => b.row.createdAt - a.row.createdAt || (a.row.approvalId < b.row.approvalId ? -1 : 1));
-  const entries = all.slice(0, MAX_HELD_APPROVALS).map(({ row, subjects }): HeldApproval => ({
-    id: row.approvalId,
-    userId: row.userId,
-    op: row.op,
-    scope: row.scope as HeldApprovalScope,
-    subjects: subjects.slice(0, MAX_HELD_APPROVAL_SUBJECTS).map(clipSubject),
-    subjectCount: subjects.length,
-    createdAt: row.createdAt,
-    expiresAt: row.expiresAt,
-  }));
-  return { complete: all.length <= MAX_HELD_APPROVALS, entries };
+  const entries: HeldApproval[] = [];
+  let bytes = 0;
+  for (const { row, subjects } of all) {
+    if (entries.length === MAX_HELD_APPROVALS) break;
+    const entry: HeldApproval = {
+      id: row.approvalId,
+      userId: row.userId,
+      op: row.op,
+      scope: row.scope as HeldApprovalScope,
+      subjects: subjects.slice(0, MAX_HELD_APPROVAL_SUBJECTS).map(clipSubject),
+      subjectCount: subjects.length,
+      createdAt: row.createdAt,
+      expiresAt: row.expiresAt,
+    };
+    // +1 for the separating comma. Measured as the wire measures it: UTF-8 bytes of the JSON.
+    const size = Buffer.byteLength(JSON.stringify(entry), 'utf8') + 1;
+    if (bytes + size > MAX_HELD_APPROVALS_BYTES) break;
+    bytes += size;
+    entries.push(entry);
+  }
+  return { complete: entries.length === all.length, entries };
 }
 
 /** The canonical value the hello signature covers: every field, in a fixed order, from the typed value. */

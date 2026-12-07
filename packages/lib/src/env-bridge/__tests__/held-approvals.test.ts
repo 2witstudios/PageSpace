@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { heldApprovals, reconcileApprovalMirror, summarizeHeldApproval, MAX_HELD_APPROVALS, MAX_HELD_APPROVAL_SUBJECTS, MAX_HELD_SUBJECT_CHARS, type HeldApproval, type MirrorRowView } from '../held-approvals';
+import { heldApprovals, reconcileApprovalMirror, summarizeHeldApproval, MAX_HELD_APPROVALS, MAX_HELD_APPROVALS_BYTES, MAX_HELD_APPROVAL_SUBJECTS, MAX_HELD_SUBJECT_CHARS, type HeldApproval, type MirrorRowView } from '../held-approvals';
 import type { DurableApproval } from '../decide-approval';
 
 const NOW = 1_000_000;
@@ -32,6 +32,15 @@ describe('heldApprovals — what the daemon attests in its hello', () => {
     expect(held.entries).toHaveLength(MAX_HELD_APPROVALS);
     expect(held.entries[0]!.id).toBe(`ch_${MAX_HELD_APPROVALS}`);
     expect(held.entries.some((e) => e.id === 'ch_0')).toBe(false);
+  });
+
+  it('given long multi-byte subjects, should stop at the UTF-8 byte budget and say the list is not complete — the hello must always fit a frame', () => {
+    const wide = (i: number) => `file:/${'文'.repeat(249)}${i}`; // 3 bytes per character
+    const rows = Array.from({ length: MAX_HELD_APPROVALS }, (_, i) => Array.from({ length: MAX_HELD_APPROVAL_SUBJECTS }, (_, j) => row({ approvalId: `ch_${i}`, createdAt: i, subject: wide(j) }))).flat();
+    const held = heldApprovals(rows, 'env-1', NOW);
+    expect(held.complete).toBe(false);
+    expect(held.entries.length).toBeLessThan(MAX_HELD_APPROVALS);
+    expect(Buffer.byteLength(JSON.stringify(held), 'utf8')).toBeLessThanOrEqual(MAX_HELD_APPROVALS_BYTES + 64);
   });
 
   it('given more subjects than the bound, should send the first ones and count them all', () => {

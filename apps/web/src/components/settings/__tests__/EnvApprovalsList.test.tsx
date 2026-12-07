@@ -52,6 +52,7 @@ describe('EnvApprovalsList', () => {
   it('LEN-36: labels an approval the computer reported that PageSpace had no record of as found on the computer — and still offers Revoke', () => {
     render(<EnvApprovalsList approvals={[row({ origin: 'computer', summary: 'exec: /usr/bin/git' }), row({ id: 'ch_2' })]} isLoading={false} isError={false} refetch={refetch} />);
     expect(screen.getByTestId('env-approval-ch_1')).toHaveTextContent('Found on the computer');
+    expect(screen.getByTestId('env-approval-found-ch_1')).toHaveTextContent('If you do not recognise it, revoke it.');
     expect(screen.getByTestId('env-approval-ch_2')).not.toHaveTextContent('Found on the computer');
     expect(within(screen.getByTestId('env-approval-ch_1')).getByRole('button', { name: 'Revoke' })).toBeEnabled();
   });

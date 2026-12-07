@@ -29,6 +29,7 @@ import { getEnvBridgeClient } from '@/lib/env-bridge/bridge-client';
 import { replayUnacknowledgedApprovalRevokes } from '@/lib/env-bridge/revoke';
 import { decodePinnedPublicKey, ed25519Verify } from '@/lib/env-bridge/crypto';
 import { ENV_BRIDGE_HELLO_TIMEOUT_MS, ENV_BRIDGE_PING_INTERVAL_MS } from '@/lib/env-bridge/ws-route-config';
+import { reconcileErrorDetails } from '@/lib/env-bridge/reconcile-error';
 import { getPtyChannelRegistry, peekPtyChannelRegistry } from '@/lib/env-bridge/pty-channels';
 import { currentWebInstanceId, serializeHolderWrite } from '@/lib/env-bridge/instance-routing';
 
@@ -382,9 +383,11 @@ export async function UPGRADE(client: WebSocket, server: WebSocketServer, reques
     // background, and a failure is audited and retried on the next hello.
     void reconcileEnvApprovals({ envId, held: frame.approvals, daemonEpoch: frame.daemonEpoch, helloAt: now }).then(
       (reconciled) => {
-        if (reconciled.added + reconciled.aligned + reconciled.dropped > 0) dropFrame('env_bridge_approvals_reconciled', { ...reconciled, complete: frame.approvals.complete }, 0);
+        if (reconciled.added + reconciled.aligned + reconciled.dropped > 0 || !frame.approvals.complete) dropFrame('env_bridge_approvals_reconciled', { ...reconciled, complete: frame.approvals.complete }, 0);
       },
-      (error: unknown) => dropFrame('env_bridge_approvals_reconcile_error', { error: error instanceof Error ? error.message : String(error) }, 0.2),
+      // Never `error.message`: a failed query's message carries its params — the machine's program, folder and file
+      // paths — and the audit chain cannot be erased (Art 17). The error's class and SQLSTATE say enough to act on.
+      (error: unknown) => dropFrame('env_bridge_approvals_reconcile_error', reconcileErrorDetails(error), 0.2),
     );
     session = reduceBridgeSession(session, { type: 'hello_ack' }).state;
     markEnvAuthorized(client);

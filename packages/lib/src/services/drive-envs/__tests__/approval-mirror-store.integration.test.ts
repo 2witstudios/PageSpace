@@ -144,10 +144,16 @@ describe('Codex P2 #7 (review round 1) — session-scoped rows die with the daem
 
 describe('LEN-36 — reconcile: the mirror follows the approvals the machine attested in its hello', () => {
   const held = (id: string, over: Partial<HeldApproval> = {}): HeldApproval => ({ id, userId: ownerId, op: 'exec', scope: 'until_revoked', subjects: ['exec:/usr/bin/git'], subjectCount: 1, createdAt: NOW.getTime(), expiresAt: null, ...over });
+  /** The hello's `recordHello` stores the process epoch before the reconcile runs. */
+  const helloFrom = (epoch: string) => db.update(driveEnvLocal).set({ daemonEpoch: epoch }).where(eq(driveEnvLocal.envId, envId));
+
+  beforeEach(async () => {
+    await helloFrom('ep_1');
+  });
 
   it('adds an approval the machine holds and the mirror lacks, as found on the computer, listed for the owner', async () => {
     const result = await store.reconcile({ envId, held: { complete: true, entries: [held('ch_minted')] }, daemonEpoch: 'ep_1', now: LATER });
-    expect(result).toEqual({ added: 1, aligned: 0, dropped: 0 });
+    expect(result).toEqual({ added: 1, aligned: 0, dropped: 0, superseded: false });
     const [row] = await store.listActiveForOwner({ ownerId, now: LATER, limit: 50 });
     expect(row).toMatchObject({ id: 'ch_minted', envId, userId: ownerId, op: 'exec', scope: 'until_revoked', origin: 'computer', summary: 'exec: /usr/bin/git', expiresAt: null, daemonEpoch: null });
   });
@@ -162,7 +168,7 @@ describe('LEN-36 — reconcile: the mirror follows the approvals the machine att
     await remember('ch_revoked');
     await store.markRevoked({ id: 'ch_revoked', envId, by: ownerId, now: NOW });
     const result = await store.reconcile({ envId, held: { complete: true, entries: [] }, daemonEpoch: 'ep_1', now: LATER });
-    expect(result).toEqual({ added: 0, aligned: 0, dropped: 1 });
+    expect(result).toEqual({ added: 0, aligned: 0, dropped: 1, superseded: false });
     expect((await store.listActiveForEnv({ envId, now: LATER, limit: 50 })).map((row) => [row.id, row.revokePending])).toEqual([['ch_revoked', true]]);
     expect((await store.listUnacknowledgedRevokes(envId)).map((row) => row.id)).toEqual(['ch_revoked']);
   });
@@ -175,15 +181,30 @@ describe('LEN-36 — reconcile: the mirror follows the approvals the machine att
 
   it('given an incomplete list, drops nothing', async () => {
     await remember('ch_unseen');
-    expect(await store.reconcile({ envId, held: { complete: false, entries: [] }, daemonEpoch: 'ep_1', now: LATER })).toEqual({ added: 0, aligned: 0, dropped: 0 });
+    expect(await store.reconcile({ envId, held: { complete: false, entries: [] }, daemonEpoch: 'ep_1', now: LATER })).toEqual({ added: 0, aligned: 0, dropped: 0, superseded: false });
   });
 
   it('restores a chat row a restart-expiry hid while the machine still holds it, under the new epoch', async () => {
     await remember('ch_chat', { scope: 'chat', expiresAt: null, daemonEpoch: 'ep_old' });
+    await helloFrom('ep_new');
     await store.expireSessionRowsForOtherEpoch({ envId, epoch: 'ep_new', now: LATER });
     const result = await store.reconcile({ envId, held: { complete: true, entries: [held('ch_chat', { scope: 'chat' })] }, daemonEpoch: 'ep_new', now: LATER });
-    expect(result).toEqual({ added: 0, aligned: 1, dropped: 0 });
+    expect(result).toEqual({ added: 0, aligned: 1, dropped: 0, superseded: false });
     expect(await store.findById('ch_chat')).toMatchObject({ expiresAt: null, daemonEpoch: 'ep_new', origin: 'click' });
+  });
+
+  it('a list from a process a newer hello has replaced applies nothing — it cannot restore a row the new process does not hold', async () => {
+    await remember('ch_chat_old', { scope: 'chat', expiresAt: null, daemonEpoch: 'ep_1' });
+    await helloFrom('ep_2');
+    await store.expireSessionRowsForOtherEpoch({ envId, epoch: 'ep_2', now: LATER });
+    const stale = await store.reconcile({ envId, held: { complete: true, entries: [held('ch_chat_old', { scope: 'chat' }), held('ch_new')] }, daemonEpoch: 'ep_1', now: LATER });
+    expect(stale).toEqual({ added: 0, aligned: 0, dropped: 0, superseded: true });
+    expect(await store.listActiveForEnv({ envId, now: LATER, limit: 50 })).toEqual([]);
+  });
+
+  it('a click recorded after the reconcile added the same approval takes origin click', async () => {
+    await store.reconcile({ envId, held: { complete: true, entries: [held('ch_raced')] }, daemonEpoch: 'ep_1', now: LATER });
+    expect((await remember('ch_raced', { scope: 'until_revoked', expiresAt: null })).origin).toBe('click');
   });
 
   it('never takes over an id that belongs to another env', async () => {

@@ -98,9 +98,17 @@ export interface ApprovalMirrorReconcileResult {
   added: number;
   aligned: number;
   dropped: number;
+  /** A newer hello from another daemon process had already been recorded: nothing was applied. */
+  superseded: boolean;
 }
 
 export const APPROVAL_MIRROR_LIST_LIMIT = 100;
+/**
+ * The listings' bound (LEN-36): above what one computer can attest
+ * (`MAX_HELD_APPROVALS`, 200), so every approval a computer reports is shown —
+ * the list must not quietly stop short of what the machine holds.
+ */
+export const APPROVAL_MIRROR_LISTING_LIMIT = 500;
 /** Longest `summary` stored — a rendering for a list, not a transcript. */
 export const APPROVAL_SUMMARY_MAX_CHARS = 512;
 
@@ -173,7 +181,9 @@ export async function createDbApprovalMirrorStore(): Promise<ApprovalMirrorStore
       const [row] = await db
         .insert(driveEnvApprovals)
         .values({ id: input.id, envId: input.envId, userId: input.userId, op: input.op, summary: clip(input.summary, APPROVAL_SUMMARY_MAX_CHARS), scope: input.scope, daemonEpoch: isProcessScope(input.scope) ? (input.daemonEpoch ?? null) : null, createdAt: input.createdAt, expiresAt: input.expiresAt })
-        .onConflictDoNothing({ target: driveEnvApprovals.id })
+        // The click route speaks for a click: a row the hello reconcile added first for this same approval (a reconnect
+        // while the click ran) was a click all along, so it takes `origin: 'click'`. Only within the same env.
+        .onConflictDoUpdate({ target: driveEnvApprovals.id, set: { origin: 'click' }, setWhere: and(eq(driveEnvApprovals.envId, input.envId), eq(driveEnvApprovals.origin, 'computer')) })
         .returning();
       if (row) return asRecord(row);
       const [existing] = await db.select().from(driveEnvApprovals).where(eq(driveEnvApprovals.id, input.id)).limit(1);
@@ -221,7 +231,7 @@ export async function createDbApprovalMirrorStore(): Promise<ApprovalMirrorStore
         .from(driveEnvApprovals)
         .where(and(eq(driveEnvApprovals.envId, envId), inForce(now)))
         .orderBy(desc(driveEnvApprovals.createdAt))
-        .limit(Math.min(limit, APPROVAL_MIRROR_LIST_LIMIT));
+        .limit(Math.min(limit, APPROVAL_MIRROR_LISTING_LIMIT));
       return rows.map(asRecord);
     },
 
@@ -233,7 +243,7 @@ export async function createDbApprovalMirrorStore(): Promise<ApprovalMirrorStore
         .innerJoin(driveEnvs, eq(driveEnvs.id, driveEnvApprovals.envId))
         .where(and(eq(driveEnvLocal.ownerId, ownerId), inForce(now)))
         .orderBy(desc(driveEnvApprovals.createdAt))
-        .limit(Math.min(limit, APPROVAL_MIRROR_LIST_LIMIT));
+        .limit(Math.min(limit, APPROVAL_MIRROR_LISTING_LIMIT));
       return rows.map((row) => ({ ...asRecord(row.approval), driveId: row.driveId, envName: row.envName, envLabel: row.envLabel }));
     },
 
@@ -253,6 +263,10 @@ export async function createDbApprovalMirrorStore(): Promise<ApprovalMirrorStore
     },
 
     async reconcile({ envId, held, daemonEpoch, now }) {
+      // A newer hello from ANOTHER daemon process already took this env over (its epoch is the one recorded): this
+      // list is stale, and applying it could restore a chat or session row the new process does not hold.
+      const [current] = await db.select({ daemonEpoch: driveEnvLocal.daemonEpoch }).from(driveEnvLocal).where(eq(driveEnvLocal.envId, envId)).limit(1);
+      if (current === undefined || current.daemonEpoch !== daemonEpoch) return { added: 0, aligned: 0, dropped: 0, superseded: true };
       const heldIds = held.entries.map((entry) => entry.id);
       const notRevokedInForce = and(isNull(driveEnvApprovals.revokedAt), inForce(now));
       const mirror = await db
@@ -306,7 +320,7 @@ export async function createDbApprovalMirrorStore(): Promise<ApprovalMirrorStore
           .returning({ id: driveEnvApprovals.id });
         dropped = rows.length;
       }
-      return { added, aligned, dropped };
+      return { added, aligned, dropped, superseded: false };
     },
   };
 }

@@ -146,12 +146,13 @@ export function EnvApprovalsList({ approvals, isLoading, isError, refetch, drive
                   </>
                 )}
                 {approval.revokePending && ' · revoke pending: the machine has not confirmed yet'}
-                {approval.origin === 'computer' && (
-                  <span data-testid={`env-approval-found-${approval.id}`} title="This computer reported this approval when it connected. It was not answered in a chat here: it may have been made at the computer's own prompt — or be one you never gave. Revoke it if you do not recognise it.">
-                    {' · '}Found on the computer
-                  </span>
-                )}
+                {approval.origin === 'computer' && ' · Found on the computer'}
               </p>
+              {approval.origin === 'computer' && (
+                <p className="mt-1 text-xs text-muted-foreground" data-testid={`env-approval-found-${approval.id}`}>
+                  Your computer reported this when it connected; it was not answered in a chat here. It may have been made at the computer&apos;s own prompt. If you do not recognise it, revoke it.
+                </p>
+              )}
             </div>
             <Button variant="outline" size="sm" onClick={() => setConfirming(approval)} disabled={revokingId === approval.id}>
               {revokingId === approval.id ? 'Revoking…' : 'Revoke'}
