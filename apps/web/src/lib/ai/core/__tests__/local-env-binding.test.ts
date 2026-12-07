@@ -59,6 +59,9 @@ const LOCAL_DTO: DriveEnvDTO = {
   ownerId: 'user_1',
   capabilities: null,
   paused: false,
+  accessLevel: 'ask_me',
+  effectiveAccessLevel: null,
+  agentExceptions: [],
 };
 
 function promptDeps(over: Partial<SessionEnvironmentPromptDeps> = {}): SessionEnvironmentPromptDeps {

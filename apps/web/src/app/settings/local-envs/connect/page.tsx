@@ -5,7 +5,6 @@ import useSWR from 'swr';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { DesktopPairingScreen } from '@pagespace/lib/env-bridge/desktop-pairing-screen';
-import { runWebauthnStepUp } from '@/lib/auth/step-up-ceremony';
 import { fetchJSON, post } from '@/lib/auth/auth-fetch';
 import type { Drive } from '@pagespace/lib/types';
 
@@ -21,12 +20,12 @@ export default function ConnectComputerPage() {
       <Card>
         <CardHeader>
           <CardTitle>Connect this computer</CardTitle>
-          <CardDescription>Use a passkey to confirm your PageSpace account. Then choose a project folder and review permissions in PageSpace Desktop on Windows or macOS 15.4 or later.</CardDescription>
+          <CardDescription>Being signed in to PageSpace is all it takes. Choose the project folder and the access level in PageSpace Desktop on Windows or macOS 15.4 or later.</CardDescription>
         </CardHeader>
         <CardContent>
           <DesktopPairingScreen surface="classic" accountHref="/settings/account" drives={data} driveError={Boolean(error)}
             loading={isLoading} reloadDrives={() => void mutate()} getDesktopClient={getDesktopClient}
-            post={pairingRequest} verify={runWebauthnStepUp} />
+            post={pairingRequest} />
         </CardContent>
       </Card>
     </div>

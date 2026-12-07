@@ -98,7 +98,9 @@ export const DRIVE_ACCESS_GATE_ALLOWLIST: AccessGateAllowlist = {
   'packages/lib/src/services/drive-envs/drive-envs.ts': {
     setGlobalAssistantVisibility: { ownerCompares: 1, reason: LOCAL_MACHINE_OWNER('owner-only machine setting ([D-6])') },
     setLocalEnvPaused: { ownerCompares: 1, reason: LOCAL_MACHINE_OWNER('owner-only Stop/Resume ([D-6])') },
-    setLocalEnvServerPolicy: { ownerCompares: 1, reason: LOCAL_MACHINE_OWNER('owner-only server policy ([D-6])') },
+    // LEN-7 / LEN-13: the level and the exceptions are the owner's alone, by the row, like the policy they replaced.
+    setLocalEnvAccessLevel: { ownerCompares: 1, reason: LOCAL_MACHINE_OWNER('owner-only access level ([D-6], LEN-7)') },
+    setLocalEnvAgentExceptions: { ownerCompares: 1, reason: LOCAL_MACHINE_OWNER('owner-only per-agent exceptions ([D-6], LEN-13)') },
   },
   // Retained Imago surfaces keep the same API authorization boundaries as their web counterparts.
   'apps/imago/src/retained/app/dashboard/[driveId]/members/[userId]/page.tsx': {

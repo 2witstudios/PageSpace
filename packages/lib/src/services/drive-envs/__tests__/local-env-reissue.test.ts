@@ -24,7 +24,6 @@ const machine = generateKeyPairSync('ed25519');
 const machinePublicKey = machine.publicKey.export({ type: 'spki', format: 'der' }).toString('base64');
 
 /** The owner's passkeys as enrolment reads them (hardening B, leaf B1); these suites enrol an owner with none, so an empty set is pinned. */
-const ownerCredentials = { rpId: 'pagespace.test', origin: 'https://pagespace.test', list: async () => [] };
 
 const identity: LocalEnvIdentityDeps = {
   random: (length) => new Uint8Array(randomBytes(length)),
@@ -45,12 +44,12 @@ const identity: LocalEnvIdentityDeps = {
 
 function harness(now: Date = NOW) {
   const fake = makeDriveEnvStore([], () => now);
-  const deps = { store: fake.store, getDriveOrgPolicies: async () => null, resolvePayer: async () => ({ payerId: PAYER_ID, tier: 'pro' as const }), now: () => now, identity, ownerCredentials, admitCreator: async () => ({ allowed: true as const }) };
+  const deps = { store: fake.store, getDriveOrgPolicies: async () => null, resolvePayer: async () => ({ payerId: PAYER_ID, tier: 'pro' as const }), now: () => now, identity, admitCreator: async () => ({ allowed: true as const }) };
   return { fake, deps };
 }
 
 async function createLocal(h: ReturnType<typeof harness>) {
-  const result = await createDriveEnv({ driveId: DRIVE_ID, name: 'mac', createdBy: 'user-1', local: { label: 'jono-macstudio', ownerId: 'user-1', serverPolicy: { ops: ['fs_read', 'fs_write'], checkpoint: false } }, deps: h.deps });
+  const result = await createDriveEnv({ driveId: DRIVE_ID, name: 'mac', createdBy: 'user-1', local: { label: 'jono-macstudio', ownerId: 'user-1' }, deps: h.deps });
   if (!result.ok || !result.enrollment) throw new Error(`create failed: ${JSON.stringify(result)}`);
   return { env: result.env, enrollment: result.enrollment };
 }
@@ -159,13 +158,15 @@ describe('reissueLocalEnvEnrollmentCode', () => {
   });
 });
 
-describe('createDriveEnv — serverPolicy is written at mint (GA wave 1)', () => {
-  it('given an explicit serverPolicy, should write it onto the sibling in the SAME step as the code hash — never the column default', async () => {
+describe('createDriveEnv — the signing allow-set is derived from the level at mint (LEN-7)', () => {
+  it('no level given ⇒ Ask me, whose allow-set is every operation; a computer created at Files only carries the file operations — written in the SAME step as the code hash, never the column default and never from the caller', async () => {
     const h = harness();
-    const result = await createDriveEnv({ driveId: DRIVE_ID, name: 'mac', createdBy: 'user-1', local: { label: 'mac', ownerId: 'user-1', serverPolicy: { ops: ['exec'], checkpoint: false } }, deps: h.deps });
+    const result = await createDriveEnv({ driveId: DRIVE_ID, name: 'mac', createdBy: 'user-1', local: { label: 'mac', ownerId: 'user-1' }, deps: h.deps });
     if (!result.ok) throw new Error(result.reason);
-    const sibling = h.fake.local.get(result.env.id)!;
-    expect(sibling.serverPolicy).toEqual({ ops: ['exec'], checkpoint: false });
-    expect(sibling.enrollmentCodeHash).not.toBeNull();
+    expect(h.fake.local.get(result.env.id)).toMatchObject({ accessLevel: 'ask_me', serverPolicy: { ops: ['fs_read', 'fs_write', 'exec', 'pty_open'], checkpoint: false } });
+    expect(h.fake.local.get(result.env.id)!.enrollmentCodeHash).not.toBeNull();
+    const files = await createDriveEnv({ driveId: DRIVE_ID, name: 'files', createdBy: 'user-1', local: { label: 'files', ownerId: 'user-1', accessLevel: 'files_only' }, deps: h.deps });
+    if (!files.ok) throw new Error(files.reason);
+    expect(h.fake.local.get(files.env.id)).toMatchObject({ accessLevel: 'files_only', serverPolicy: { ops: ['fs_read', 'fs_write'], checkpoint: false } });
   });
 });

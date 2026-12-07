@@ -65,7 +65,6 @@ vi.mock('@pagespace/lib/services/drive-envs/drive-envs', () => ({
   renameDriveEnv: vi.fn(),
   deleteDriveEnv: vi.fn(),
   toDriveEnvDTO: vi.fn(),
-  setLocalEnvServerPolicy: vi.fn(),
   setLocalEnvPaused: vi.fn(),
   /**
    * A probe for the identity wiring: mints through the runtime's `mintToken`

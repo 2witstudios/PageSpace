@@ -9,6 +9,7 @@ import { homedir as osHomedir, userInfo } from 'node:os';
 import { EXIT_RUNTIME_ERROR, EXIT_SUCCESS } from '../../exit-codes.js';
 import type { CommandHandler } from '../../router/router.js';
 import { defaultPolicyPath, describePolicyRefusal, describePolicyWarnings, loadMachinePolicy, openPolicyFile, type OpenedPolicyFile } from '../../env-bridge/policy.js';
+import { ACCESS_LEVEL_LABELS, effectiveAccessLevel } from '../../env-bridge/lib-core.js';
 
 export interface EnvPolicyHandlerDeps {
   readonly homedir: string;
@@ -29,6 +30,12 @@ export function createEnvPolicyHandler(deps: EnvPolicyHandlerDeps): CommandHandl
       return EXIT_RUNTIME_ERROR;
     }
     const policy = loaded.policy;
+    /**
+     * The access level is PageSpace's (LEN-7); this file can only lower it.
+     * Saying what the file WOULD do at the widest level tells an owner who set
+     * Full access and is still being asked exactly why.
+     */
+    const atFullAccess = effectiveAccessLevel('full_access', policy);
     ctx.stdout.write(
       [
         `Policy ${path} (digest ${loaded.digest.slice(0, 16)}) is in force:`,
@@ -39,6 +46,7 @@ export function createEnvPolicyHandler(deps: EnvPolicyHandlerDeps): CommandHandl
         `  envAllowlist   ${policy.envAllowlist.join(', ') || '(none)'}`,
         `  maxBytes       ${policy.maxBytes}`,
         `  maxTimeoutMs   ${policy.maxTimeoutMs}`,
+        `  at Full access this policy file would apply ${atFullAccess === 'none' ? 'nothing (mode deny)' : ACCESS_LEVEL_LABELS[atFullAccess]} — the access level itself is set in PageSpace, and this file can lower it, never raise it`,
         '',
       ].join('\n'),
     );

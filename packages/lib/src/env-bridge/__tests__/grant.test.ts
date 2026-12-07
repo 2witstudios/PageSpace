@@ -348,12 +348,11 @@ describe('GA wave 2 — approvalIntent: the owner\'s click rides the re-issued g
 });
 
 /**
- * B3 — the assertion the owner's click carries rides INSIDE `approvalIntent`,
- * which is already inside `encodeGrant`'s canonical bytes, so the server's
- * signature covers it and it cannot be swapped or stripped in flight.
+ * LEN-1 — the click carries the decision and the scope only. The passkey
+ * assertion is gone from the wire: the schema is strict, so a grant that still
+ * carries one is malformed rather than silently trusted or silently ignored.
  */
-describe('hardening B — the approval intent carries the assertion', () => {
-  const ASSERTION = { credentialId: 'cred-a', authenticatorData: 'YXV0aA', clientDataJSON: 'Y2xpZW50', signature: 'c2ln' };
+describe('LEN-1 — the approval intent carries the decision and the scope only', () => {
   const intentOf = (extra: Record<string, unknown> = {}) => ({ challengeId: 'chal_1', scope: 'once' as const, expiresAt: 1_000, ...extra }) as NonNullable<Grant['approvalIntent']>;
 
   it('NO REGRESSION: a grant with no approvalIntent encodes to exactly the bytes it always had', () => {
@@ -372,41 +371,56 @@ describe('hardening B — the approval intent carries the assertion', () => {
     });
   });
 
-  it('an intent WITHOUT an assertion encodes exactly as it did before the field existed', () => {
+  it('an intent encodes as exactly { challengeId, scope, expiresAt } — rebuilt field by field, so insertion order cannot change the signed message', () => {
     const encoded = new TextDecoder().decode(encodeGrant({ ...makeGrant(), approvalIntent: intentOf() }));
     expect(JSON.parse(encoded).approvalIntent).toEqual({ challengeId: 'chal_1', scope: 'once', expiresAt: 1_000 });
     expect(encoded).not.toContain('assertion');
+    expect(encodeGrant({ ...makeGrant(), approvalIntent: { expiresAt: 1_000, scope: 'once', challengeId: 'chal_1' } })).toEqual(encodeGrant({ ...makeGrant(), approvalIntent: intentOf() }));
   });
 
-  it('an intent WITH an assertion puts all four fields under the signature, in a fixed order', () => {
-    const encoded = new TextDecoder().decode(encodeGrant({ ...makeGrant(), approvalIntent: intentOf({ assertion: ASSERTION }) }));
-    expect(JSON.parse(encoded).approvalIntent.assertion).toEqual(ASSERTION);
-    // Rebuilt field by field, so the caller's insertion order cannot change the signed message.
-    const shuffled = { signature: 'c2ln', clientDataJSON: 'Y2xpZW50', authenticatorData: 'YXV0aA', credentialId: 'cred-a' };
-    expect(encodeGrant({ ...makeGrant(), approvalIntent: intentOf({ assertion: shuffled }) })).toEqual(encodeGrant({ ...makeGrant(), approvalIntent: intentOf({ assertion: ASSERTION }) }));
+  it.each<[string, Record<string, unknown>]>([
+    ['a WebAuthn assertion', { assertion: { credentialId: 'a', authenticatorData: 'b', clientDataJSON: 'c', signature: 'd' } }],
+    ['an extra field riding along', { isAdmin: true }],
+  ])('verifyGrant refuses an intent carrying %s as MALFORMED — the schema is strict and nothing on the wire carries owner approval data any more', (_label, extra) => {
+    expect(run({ ...makeGrant(), approvalIntent: intentOf(extra) })).toEqual({ ok: false, reason: 'malformed' });
   });
 
-  it('changing ONE byte of the assertion changes the signed bytes — it cannot be swapped in flight', () => {
-    const withAssertion = encodeGrant({ ...makeGrant(), approvalIntent: intentOf({ assertion: ASSERTION }) });
-    const tampered = encodeGrant({ ...makeGrant(), approvalIntent: intentOf({ assertion: { ...ASSERTION, signature: 'c2lo' } }) });
-    expect(withAssertion).not.toEqual(tampered);
-    // …and stripping it is a different message too, so a captured click cannot be downgraded to an unproven one.
-    expect(withAssertion).not.toEqual(encodeGrant({ ...makeGrant(), approvalIntent: intentOf() }));
+  it('accepts the chat scope — the card\'s "remember for this chat" — and hands it back', () => {
+    const grant = { ...makeGrant(), approvalIntent: intentOf({ scope: 'chat' }) };
+    const verdict = run(grant);
+    expect(verdict.ok && verdict.grant.approvalIntent?.scope).toBe('chat');
+  });
+});
+
+/**
+ * LEN-14 — `approvalRequired` is the server-signed mark that makes ONE agent's
+ * request ask on a Full access computer (a per-agent "Ask me" exception). The
+ * machine skips its pre-approved shortcut for a marked grant; a mark that is
+ * not under the signature cannot exist, and one altered after signing fails.
+ */
+describe('LEN-14 — approvalRequired: the server-signed "this request must ask" mark', () => {
+  it('a grant without the mark keeps the bytes it always had', () => {
+    expect(new TextDecoder().decode(encodeGrant(makeGrant()))).not.toContain('approvalRequired');
+  });
+
+  it('a marked grant carries approvalRequired: true under the signature, and verifyGrant hands it back', () => {
+    const grant = { ...makeGrant(), approvalRequired: true as const };
+    expect(JSON.parse(new TextDecoder().decode(encodeGrant(grant))).approvalRequired).toBe(true);
+    const verdict = run(grant);
+    expect(verdict.ok && verdict.grant.approvalRequired).toBe(true);
+  });
+
+  it.each([
+    ['added after signing', makeGrant(), { ...makeGrant(), approvalRequired: true as const }],
+    ['removed after signing', { ...makeGrant(), approvalRequired: true as const }, makeGrant()],
+  ])('given the mark %s, should deny bad_signature — an unsigned or altered mark is refused by the machine', (_label, signed, presented) => {
+    expect(run(presented, { signature: signWith(server.privateKey, signed) })).toEqual({ ok: false, reason: 'bad_signature' });
   });
 
   it.each<[string, unknown]>([
-    ['a non-object assertion', 'nope'],
-    ['a missing signature', { credentialId: 'a', authenticatorData: 'b', clientDataJSON: 'c' }],
-    ['an empty credential id', { ...ASSERTION, credentialId: '' }],
-    ['an extra field riding along', { ...ASSERTION, isAdmin: true }],
-  ])('verifyGrant refuses a grant whose assertion is %s as MALFORMED — the schema is strict', (_label, assertion) => {
-    const grant = { ...makeGrant(), approvalIntent: intentOf({ assertion }) };
-    expect(run(grant)).toEqual({ ok: false, reason: 'malformed' });
-  });
-
-  it('verifies a grant whose intent carries a well-formed assertion, and hands the assertion back untouched', () => {
-    const grant = { ...makeGrant(), approvalIntent: intentOf({ assertion: ASSERTION }) };
-    const verdict = run(grant);
-    expect(verdict.ok && verdict.grant.approvalIntent?.assertion).toEqual(ASSERTION);
+    ['false', false],
+    ['a string', 'yes'],
+  ])('refuses approvalRequired %s as malformed — only `true` exists, because only asking can be marked', (_label, approvalRequired) => {
+    expect(run({ ...makeGrant(), approvalRequired } as unknown as Grant)).toEqual({ ok: false, reason: 'malformed' });
   });
 });

@@ -46,11 +46,12 @@ export async function resolveSandboxToolEligibilityForConversation(
   const { listGlobalAssistantEnvironments } = await import('@/lib/drive-envs/drive-envs-runtime');
   const { resolveAssistantEnvironment } = await import('@/lib/drive-envs/assistant-environment-policy');
   if (session?.envId) {
-    if (await resolveAssistantEnvironment(actor, session.envId)) return true;
+    // The conversation names the asking agent (LEN-13): reach is decided for that one, as the signing step decides it.
+    if (await resolveAssistantEnvironment(actor, session.envId, { conversationId })) return true;
   } else {
     const driveId = session ? session.driveId : assistant.kind === 'imago' ? assistant.homeDriveId : null;
     const excluded = driveId && (await imagoExcludedDriveIds(actor.userId, [driveId])).has(driveId);
     if (!excluded && await canRunCodeForSession({ actor, driveId, ownerId: session?.ownerId ?? actor.userId })) return true;
   }
-  return (await listGlobalAssistantEnvironments(actor)).length > 0;
+  return (await listGlobalAssistantEnvironments(actor, { conversationId })).length > 0;
 }

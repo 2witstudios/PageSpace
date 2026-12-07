@@ -16,6 +16,8 @@ vi.mock('@pagespace/lib/logging/logger-config', () => ({
 vi.mock('@/lib/auth', () => ({
   authenticateRequestWithOptions: vi.fn(),
   isAuthError: vi.fn(() => false),
+  // The real helper's own rule, inline: this factory replaces the whole module.
+  isSessionAuthResult: vi.fn((r: unknown) => typeof r === 'object' && r !== null && !('error' in r) && (r as { tokenType?: unknown }).tokenType === 'session'),
   checkMCPDriveScope: vi.fn().mockReturnValue(null),
   isPrincipalDriveMember: vi.fn(),
   isPrincipalDriveOwnerOrAdmin: vi.fn(),
@@ -26,7 +28,8 @@ vi.mock('@/lib/drive-envs/drive-envs-runtime', () => ({
   listEnvsInDrive: vi.fn(),
   renameEnv: vi.fn(),
   readEnvDTO: vi.fn(async (row: { id: string; driveId: string; name: string; substrate?: string }) => ({ id: row.id, driveId: row.driveId, name: row.name, substrate: row.substrate ?? 'sprite', status: row.substrate === 'local' ? 'disconnected' : 'none', createdAt: '2026-08-17T12:00:00.000Z' })),
-  setEnvServerPolicy: vi.fn(),
+  setEnvAccessLevel: vi.fn(),
+  setEnvAgentExceptions: vi.fn(),
   setEnvPaused: vi.fn(),
   setEnvGlobalAssistantVisibility: vi.fn(),
   deleteEnv: vi.fn(),
@@ -59,7 +62,8 @@ import {
   renameEnv,
   resolveEnvInDrive,
   revokeEnv,
-  setEnvServerPolicy,
+  setEnvAccessLevel,
+  setEnvAgentExceptions,
   setEnvPaused,
   setEnvGlobalAssistantVisibility,
   toDriveEnvDTO,
@@ -85,7 +89,9 @@ const envRow = { id: ENV_ID, driveId: DRIVE_ID, name: 'staging' };
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.mocked(authenticateRequestWithOptions).mockResolvedValue({ userId: USER_ID } as never);
+  // A signed-in browser session. The access level and the exceptions take nothing else (see the
+  // `session_required` cases below), so the default principal must be one.
+  vi.mocked(authenticateRequestWithOptions).mockResolvedValue({ userId: USER_ID, tokenType: 'session' } as never);
   vi.mocked(isPrincipalDriveMember).mockResolvedValue(true);
   vi.mocked(isPrincipalDriveOwnerOrAdmin).mockResolvedValue(true);
   vi.mocked(resolveEnvInDrive).mockResolvedValue(envRow as never);
@@ -134,12 +140,12 @@ describe('POST /envs — who may CREATE one', () => {
 
   it('given substrate local while LOCAL_ENVS_ENABLED is off, should answer 501 and create NOTHING — never a Sprite env in its place', async () => {
     vi.mocked(isLocalEnvsEnabled).mockReturnValue(false);
-    const response = await createEnv(jsonReq({ name: 'mac', substrate: 'local', label: 'jono-macstudio', serverPolicy: { ops: ['fs_read'], checkpoint: false } }), params);
+    const response = await createEnv(jsonReq({ name: 'mac', substrate: 'local', label: 'jono-macstudio' }), params);
     expect(response.status).toBe(501);
     expect(createEnvInDrive).not.toHaveBeenCalled();
   });
 
-  it('given substrate local with the flag on, should create a local env owned by the caller and return the one-time enrollment code ONCE, with the env born disconnected', async () => {
+  it('given substrate local with the flag on and a level, should create a local env owned by the caller at that level and return the one-time enrollment code ONCE, with the env born disconnected (LEN-7)', async () => {
     vi.mocked(isLocalEnvsEnabled).mockReturnValue(true);
     const expiresAt = new Date('2026-09-05T10:10:00.000Z');
     vi.mocked(createEnvInDrive).mockResolvedValue({
@@ -147,41 +153,70 @@ describe('POST /envs — who may CREATE one', () => {
       env: { ...envRow, name: 'mac', substrate: 'local' },
       enrollment: { enrollmentId: 'enr_1', code: 'ABCDEFGHJKMNPQRSTVWX', expiresAt },
     } as never);
-    const response = await createEnv(jsonReq({ name: 'mac', substrate: 'local', label: 'jono-macstudio', serverPolicy: { ops: ['fs_read', 'fs_write'], checkpoint: false } }), params);
+    const response = await createEnv(jsonReq({ name: 'mac', substrate: 'local', label: 'jono-macstudio', accessLevel: 'ask_me' }), params);
     expect(response.status).toBe(201);
-    expect(createEnvInDrive).toHaveBeenCalledWith({
-      driveId: DRIVE_ID,
-      name: 'mac',
-      createdBy: USER_ID,
-      local: { label: 'jono-macstudio', ownerId: USER_ID, serverPolicy: { ops: ['fs_read', 'fs_write'], checkpoint: false } },
-    });
+    // The level is the ONE thing the route passes; the signing allow-set is derived from it in the service, so the two cannot disagree.
+    expect(createEnvInDrive).toHaveBeenCalledWith({ driveId: DRIVE_ID, name: 'mac', createdBy: USER_ID, local: { label: 'jono-macstudio', ownerId: USER_ID, accessLevel: 'ask_me' } });
     const body = (await response.json()) as { env: unknown; enrollment: { enrollmentId: string; code: string; expiresAt: string } };
     expect(body.enrollment).toEqual({ enrollmentId: 'enr_1', code: 'ABCDEFGHJKMNPQRSTVWX', expiresAt: expiresAt.toISOString() });
-    // The DTO carries the policy that was just written, so the client never has to guess it — and a freshly
-    // created env is the CALLER's machine, has advertised nothing, and is not paused (GA wave 3 facts).
-    expect(toDriveEnvDTO).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ serverPolicy: { ops: ['fs_read', 'fs_write'], checkpoint: false }, ownerId: USER_ID, capabilities: null, paused: false }));
+    // The DTO carries the level that was just written and the allow-set derived from it, so the client never has to guess — and a freshly
+    // created env is the CALLER's machine, has advertised nothing, is not paused, and has no exceptions (LEN-7, LEN-13).
+    expect(toDriveEnvDTO).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      serverPolicy: { ops: ['fs_read', 'fs_write', 'exec', 'pty_open'], checkpoint: false },
+      accessLevel: 'ask_me', effectiveAccessLevel: null, agentExceptions: [], ownerId: USER_ID, capabilities: null, paused: false,
+    }));
   });
 
-  it('given substrate local WITHOUT a serverPolicy, should answer 400 naming the policy and mint NOTHING — never fall to the column default', async () => {
+  it('LEN-7: given substrate local with NO level, should create it at Ask me — the default a new computer starts at — and mint the code', async () => {
     vi.mocked(isLocalEnvsEnabled).mockReturnValue(true);
+    vi.mocked(createEnvInDrive).mockResolvedValue({ ok: true, env: { ...envRow, substrate: 'local' }, enrollment: { enrollmentId: 'enr_1', code: 'ABCDEFGHJKMNPQRSTVWX', expiresAt: new Date() } } as never);
     const response = await createEnv(jsonReq({ name: 'mac', substrate: 'local', label: 'jono-macstudio' }), params);
-    expect(response.status).toBe(400);
-    expect(((await response.json()) as { error: string }).error).toMatch(/policy/i);
-    expect(createEnvInDrive).not.toHaveBeenCalled();
+    expect(response.status).toBe(201);
+    expect(createEnvInDrive).toHaveBeenCalledWith(expect.objectContaining({ local: { label: 'jono-macstudio', ownerId: USER_ID, accessLevel: 'ask_me' } }));
+    expect(toDriveEnvDTO).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ accessLevel: 'ask_me', serverPolicy: { ops: ['fs_read', 'fs_write', 'exec', 'pty_open'], checkpoint: false } }));
   });
 
-  it('given a serverPolicy with checkpoint true or an op outside the closed set, should answer 400 naming the policy', async () => {
+  it('LEN-7: given a TOKEN creating a local computer that NAMES an access level, should refuse 403 session_required and mint NOTHING — choosing a level is the signed-in owner’s, at create as much as after', async () => {
     vi.mocked(isLocalEnvsEnabled).mockReturnValue(true);
-    for (const serverPolicy of [{ ops: ['fs_read'], checkpoint: true }, { ops: ['pty_open', 'shell'], checkpoint: false }]) {
-      const response = await createEnv(jsonReq({ name: 'mac', substrate: 'local', label: 'jono-macstudio', serverPolicy }), params);
+    vi.mocked(authenticateRequestWithOptions).mockResolvedValue({ userId: USER_ID, tokenType: 'mcp' } as never);
+    for (const accessLevel of ['full_access', 'ask_me', 'files_only']) {
+      const response = await createEnv(jsonReq({ name: 'mac', substrate: 'local', label: 'jono-macstudio', accessLevel }), params);
+      expect(response.status, accessLevel).toBe(403);
+      expect(await response.json()).toMatchObject({ reason: 'session_required' });
+    }
+    expect(createEnvInDrive).not.toHaveBeenCalled();
+    expect(auditRequest).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ eventType: 'authz.access.denied', details: expect.objectContaining({ operation: 'create_local', reason: 'session_required' }) }));
+  });
+
+  it('LEN-7: a token that names no level still creates the computer at the default — Ask me, never wider — and the owner picks the level in settings', async () => {
+    vi.mocked(isLocalEnvsEnabled).mockReturnValue(true);
+    vi.mocked(authenticateRequestWithOptions).mockResolvedValue({ userId: USER_ID, tokenType: 'mcp' } as never);
+    vi.mocked(createEnvInDrive).mockResolvedValue({ ok: true, env: { ...envRow, substrate: 'local' }, enrollment: { enrollmentId: 'enr_1', code: 'ABCDEFGHJKMNPQRSTVWX', expiresAt: new Date() } } as never);
+    const response = await createEnv(jsonReq({ name: 'mac', substrate: 'local', label: 'jono-macstudio' }), params);
+    expect(response.status).toBe(201);
+    expect(createEnvInDrive).toHaveBeenCalledWith(expect.objectContaining({ local: { label: 'jono-macstudio', ownerId: USER_ID, accessLevel: 'ask_me' } }));
+  });
+
+  it('LEN-7: given a level outside the three, should answer 400 naming it and mint NOTHING', async () => {
+    vi.mocked(isLocalEnvsEnabled).mockReturnValue(true);
+    for (const accessLevel of ['owner', 'root', '']) {
+      const response = await createEnv(jsonReq({ name: 'mac', substrate: 'local', label: 'jono-macstudio', accessLevel }), params);
       expect(response.status).toBe(400);
-      expect(((await response.json()) as { error: string }).error).toMatch(/policy/i);
+      expect(((await response.json()) as { error: string }).error).toMatch(/accessLevel/);
     }
     expect(createEnvInDrive).not.toHaveBeenCalled();
   });
 
+  it('LEN-7: given a stale client that still sends the per-operation serverPolicy, should answer 400 naming the access level instead — the field is no longer accepted', async () => {
+    vi.mocked(isLocalEnvsEnabled).mockReturnValue(true);
+    const response = await createEnv(jsonReq({ name: 'mac', substrate: 'local', label: 'jono-macstudio', serverPolicy: { ops: ['fs_read'], checkpoint: false } }), params);
+    expect(response.status).toBe(400);
+    expect(((await response.json()) as { error: string }).error).toMatch(/access level/);
+    expect(createEnvInDrive).not.toHaveBeenCalled();
+  });
+
   it('given substrate local without a label, should answer 400 naming the label, not the name', async () => {
-    const response = await createEnv(jsonReq({ name: 'mac', substrate: 'local', serverPolicy: { ops: [], checkpoint: false } }), params);
+    const response = await createEnv(jsonReq({ name: 'mac', substrate: 'local' }), params);
     expect(response.status).toBe(400);
     expect(((await response.json()) as { error: string }).error).toMatch(/label/i);
     expect(createEnvInDrive).not.toHaveBeenCalled();
@@ -195,7 +230,7 @@ describe('POST /envs — who may CREATE one', () => {
   });
 
   it('given a blank label for a local env, should answer 400 naming the label as invalid (not merely missing)', async () => {
-    const response = await createEnv(jsonReq({ name: 'mac', substrate: 'local', label: '   ', serverPolicy: { ops: [], checkpoint: false } }), params);
+    const response = await createEnv(jsonReq({ name: 'mac', substrate: 'local', label: '   ' }), params);
     expect(response.status).toBe(400);
     expect(((await response.json()) as { error: string }).error).toMatch(/label/i);
     expect(createEnvInDrive).not.toHaveBeenCalled();
@@ -287,65 +322,236 @@ describe('the env-belongs-to-this-drive guard', () => {
   });
 });
 
-describe('PATCH /envs/[envId] — serverPolicy is OWNER-ONLY (D-6: the enrolling human, never a drive role)', () => {
+describe('PATCH /envs/[envId] — the ACCESS LEVEL is OWNER-ONLY (D-6: the enrolling human, never a drive role; LEN-7, LEN-8, LEN-11)', () => {
   const localRow = { ...envRow, substrate: 'local' as const };
-  const POLICY = { ops: ['fs_read', 'exec'], checkpoint: false };
 
-  it('given the env OWNER (a plain drive MEMBER — no admin right needed), should set the policy, audit the write, and answer it back', async () => {
+  it('given a TOKEN instead of a signed-in session — the owner’s own MCP token included — should refuse 403 before any row is read, audit why, and write nothing', async () => {
+    vi.mocked(authenticateRequestWithOptions).mockResolvedValue({ userId: USER_ID, tokenType: 'mcp' } as never);
+    const response = await patchEnv(jsonReq({ accessLevel: 'full_access' }), envParams);
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ reason: 'session_required' });
+    // Refused before the row is read: a token learns nothing about the computer, not even whether it exists.
+    expect(resolveEnvInDrive).not.toHaveBeenCalled();
+    expect(setEnvAccessLevel).not.toHaveBeenCalled();
+    expect(auditRequest).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ eventType: 'authz.access.denied', resourceId: ENV_ID, details: expect.objectContaining({ operation: 'set_access_level', reason: 'session_required' }) }));
+  });
+
+  it('given the env OWNER (a plain drive MEMBER — no admin right needed), should set the level, audit the write, and answer the level and what the machine said', async () => {
     vi.mocked(isPrincipalDriveOwnerOrAdmin).mockResolvedValue(false);
     vi.mocked(resolveEnvInDrive).mockResolvedValue(localRow as never);
-    vi.mocked(setEnvServerPolicy).mockResolvedValue({ ok: true, serverPolicy: POLICY } as never);
-    const response = await patchEnv(jsonReq({ serverPolicy: POLICY }), envParams);
+    vi.mocked(setEnvAccessLevel).mockResolvedValue({ ok: true, accessLevel: 'full_access', serverPolicy: { ops: ['fs_read', 'fs_write', 'exec', 'pty_open'], checkpoint: false }, machine: { kind: 'acknowledged', level: 'full_access', effectiveLevel: 'full_access' } } as never);
+    const response = await patchEnv(jsonReq({ accessLevel: 'full_access' }), envParams);
     expect(response.status).toBe(200);
-    expect(setEnvServerPolicy).toHaveBeenCalledWith({ envId: ENV_ID, requesterId: USER_ID, serverPolicy: POLICY });
-    expect(await response.json()).toMatchObject({ env: { id: ENV_ID, substrate: 'local' }, serverPolicy: POLICY });
+    expect(setEnvAccessLevel).toHaveBeenCalledWith({ envId: ENV_ID, requesterId: USER_ID, accessLevel: 'full_access' });
+    expect(await response.json()).toMatchObject({ env: { id: ENV_ID, substrate: 'local' }, accessLevel: 'full_access', machine: 'acknowledged', effectiveLevel: 'full_access' });
+    expect(setEnvAgentExceptions).not.toHaveBeenCalled();
     expect(renameEnv).not.toHaveBeenCalled();
-    expect(auditRequest).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ eventType: 'data.write', details: expect.objectContaining({ operation: 'set_server_policy', envId: ENV_ID }) }));
+    // Widening to Full access is the one change an audit reader must not miss: it is written at a higher risk score.
+    expect(auditRequest).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ eventType: 'data.write', riskScore: 0.5, details: expect.objectContaining({ operation: 'set_access_level', envId: ENV_ID, accessLevel: 'full_access', machine: 'acknowledged' }) }));
+  });
+
+  it('LEN-8: given the machine did not answer (or this replica holds no socket), should still answer the saved level — 202, honest that the machine has not confirmed it', async () => {
+    vi.mocked(resolveEnvInDrive).mockResolvedValue(localRow as never);
+    vi.mocked(setEnvAccessLevel).mockResolvedValue({ ok: true, accessLevel: 'files_only', serverPolicy: { ops: ['fs_read', 'fs_write'], checkpoint: false }, machine: { kind: 'unacknowledged', reason: 'timeout' } } as never);
+    const response = await patchEnv(jsonReq({ accessLevel: 'files_only' }), envParams);
+    expect(response.status).toBe(202);
+    expect(await response.json()).toMatchObject({ accessLevel: 'files_only', machine: 'unacknowledged' });
+    // Lowering is not written at the widening score.
+    expect(auditRequest).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ eventType: 'data.write', riskScore: 0.2 }));
+  });
+
+  it('LEN-8: given the machine already acknowledged this very level on its socket, should answer 200 with the level the machine REPORTS it applies — the row is not sent back to "not confirmed"', async () => {
+    vi.mocked(resolveEnvInDrive).mockResolvedValue(localRow as never);
+    vi.mocked(setEnvAccessLevel).mockResolvedValue({ ok: true, accessLevel: 'full_access', serverPolicy: { ops: ['fs_read', 'fs_write', 'exec', 'pty_open'], checkpoint: false }, machine: { kind: 'already_acknowledged' } } as never);
+    // The policy file on this computer lowers the level the owner chose; the machine said so on an earlier update.
+    vi.mocked(readEnvDTO).mockResolvedValue({ id: ENV_ID, substrate: 'local', accessLevel: 'full_access', effectiveAccessLevel: 'ask_me' } as never);
+    const response = await patchEnv(jsonReq({ accessLevel: 'full_access' }), envParams);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ accessLevel: 'full_access', machine: 'already_acknowledged', effectiveLevel: 'ask_me' });
+  });
+
+  it('LEN-8: given the machine answered that it runs NOTHING, should say so in the answer — effectiveLevel null, which is not the chosen level', async () => {
+    vi.mocked(resolveEnvInDrive).mockResolvedValue(localRow as never);
+    vi.mocked(setEnvAccessLevel).mockResolvedValue({ ok: true, accessLevel: 'full_access', serverPolicy: { ops: ['fs_read', 'fs_write', 'exec', 'pty_open'], checkpoint: false }, machine: { kind: 'acknowledged', level: 'full_access', effectiveLevel: null } } as never);
+    const response = await patchEnv(jsonReq({ accessLevel: 'full_access' }), envParams);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ accessLevel: 'full_access', machine: 'acknowledged', effectiveLevel: null });
   });
 
   it('given a drive ADMIN who did not enrol the machine, should refuse 403 naming the owner, audit it, and write nothing', async () => {
     vi.mocked(isPrincipalDriveOwnerOrAdmin).mockResolvedValue(true);
     vi.mocked(resolveEnvInDrive).mockResolvedValue(localRow as never);
-    vi.mocked(setEnvServerPolicy).mockResolvedValue({ ok: false, reason: 'not_owner', ownerId: 'user-owner' } as never);
-    const response = await patchEnv(jsonReq({ serverPolicy: POLICY }), envParams);
+    vi.mocked(setEnvAccessLevel).mockResolvedValue({ ok: false, reason: 'not_owner', ownerId: 'user-owner' } as never);
+    const response = await patchEnv(jsonReq({ accessLevel: 'full_access' }), envParams);
     expect(response.status).toBe(403);
     const body = (await response.json()) as { error: string; reason: string; ownerId: string };
     expect(body).toMatchObject({ reason: 'not_owner', ownerId: 'user-owner' });
-    expect(body.error).toMatch(/owner/i);
-    expect(auditRequest).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ eventType: 'authz.access.denied', details: expect.objectContaining({ operation: 'set_server_policy', ownerId: 'user-owner' }) }));
+    expect(body.error).toMatch(/access level/i);
+    expect(auditRequest).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ eventType: 'authz.access.denied', details: expect.objectContaining({ operation: 'set_access_level', ownerId: 'user-owner' }) }));
   });
 
   it('given a revoked env, should answer 409', async () => {
     vi.mocked(resolveEnvInDrive).mockResolvedValue(localRow as never);
-    vi.mocked(setEnvServerPolicy).mockResolvedValue({ ok: false, reason: 'revoked' } as never);
-    const response = await patchEnv(jsonReq({ serverPolicy: POLICY }), envParams);
+    vi.mocked(setEnvAccessLevel).mockResolvedValue({ ok: false, reason: 'revoked' } as never);
+    const response = await patchEnv(jsonReq({ accessLevel: 'ask_me' }), envParams);
     expect(response.status).toBe(409);
     expect(await response.json()).toMatchObject({ reason: 'revoked' });
   });
 
-  it('given a SPRITE env, should answer 409 not_local without calling the service — a Sprite has no server policy', async () => {
+  it('given a SPRITE env, should answer 409 not_local without calling the service — only a computer has an access level', async () => {
     vi.mocked(resolveEnvInDrive).mockResolvedValue(envRow as never);
-    const response = await patchEnv(jsonReq({ serverPolicy: POLICY }), envParams);
+    const response = await patchEnv(jsonReq({ accessLevel: 'ask_me' }), envParams);
     expect(response.status).toBe(409);
     expect(await response.json()).toMatchObject({ reason: 'not_local' });
-    expect(setEnvServerPolicy).not.toHaveBeenCalled();
+    expect(setEnvAccessLevel).not.toHaveBeenCalled();
   });
 
-  it('given a body with BOTH name and serverPolicy, or neither, or a malformed policy, should answer 400 and call nothing', async () => {
+  it('LEN-7: given a level outside the three, BOTH a name and a level, or neither, should answer 400 and call nothing', async () => {
     vi.mocked(resolveEnvInDrive).mockResolvedValue(localRow as never);
-    for (const body of [{ name: 'prod', serverPolicy: POLICY }, {}, { serverPolicy: { ops: ['exec'], checkpoint: true } }]) {
+    for (const body of [{ accessLevel: 'owner' }, { name: 'prod', accessLevel: 'ask_me' }, {}]) {
       const response = await patchEnv(jsonReq(body), envParams);
-      expect(response.status).toBe(400);
+      expect(response.status, JSON.stringify(body)).toBe(400);
     }
-    expect(setEnvServerPolicy).not.toHaveBeenCalled();
+    expect(setEnvAccessLevel).not.toHaveBeenCalled();
+    expect(renameEnv).not.toHaveBeenCalled();
+  });
+
+  it('LEN-7 rollout: a client that predates access levels still PATCHes the old serverPolicy — refused, never re-read as a level, and told what replaced it', async () => {
+    vi.mocked(resolveEnvInDrive).mockResolvedValue(localRow as never);
+    const response = await patchEnv(jsonReq({ serverPolicy: { ops: ['exec'], checkpoint: false } }), envParams);
+    expect(response.status).toBe(400);
+    const body = (await response.json()) as { error: string };
+    expect(body.error).toMatch(/one access level/);
+    expect(body.error).toMatch(/older PageSpace/);
+    expect(setEnvAccessLevel).not.toHaveBeenCalled();
     expect(renameEnv).not.toHaveBeenCalled();
   });
 
   it('given an env in another drive, should answer 404 without calling the service', async () => {
     vi.mocked(resolveEnvInDrive).mockResolvedValue(null);
-    const response = await patchEnv(jsonReq({ serverPolicy: POLICY }), envParams);
+    const response = await patchEnv(jsonReq({ accessLevel: 'ask_me' }), envParams);
     expect(response.status).toBe(404);
-    expect(setEnvServerPolicy).not.toHaveBeenCalled();
+    expect(setEnvAccessLevel).not.toHaveBeenCalled();
+  });
+});
+
+describe('PATCH /envs/[envId] — per-agent exceptions are OWNER-ONLY too (LEN-13)', () => {
+
+  it('given a TOKEN instead of a signed-in session, should refuse 403 session_required before any row is read and write nothing', async () => {
+    vi.mocked(authenticateRequestWithOptions).mockResolvedValue({ userId: USER_ID, tokenType: 'mcp' } as never);
+    const response = await patchEnv(jsonReq({ agentExceptions: [] }), envParams);
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ reason: 'session_required' });
+    expect(resolveEnvInDrive).not.toHaveBeenCalled();
+    expect(setEnvAgentExceptions).not.toHaveBeenCalled();
+    expect(auditRequest).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ eventType: 'authz.access.denied', details: expect.objectContaining({ operation: 'set_agent_exceptions', reason: 'session_required' }) }));
+  });
+  const localRow = { ...envRow, substrate: 'local' as const };
+  // The signed-in user is the owner unless a test says otherwise (the owner check comes first in the route).
+  const atLevel = (accessLevel: string, ownerId: string = USER_ID, agentExceptions: unknown[] = []) =>
+    vi.mocked(readEnvDTO).mockResolvedValue({ id: ENV_ID, substrate: 'local', accessLevel, ownerId, agentExceptions } as never);
+
+  it('given the OWNER on a Full access computer, should replace the whole list, audit it, and answer it back', async () => {
+    vi.mocked(resolveEnvInDrive).mockResolvedValue(localRow as never);
+    atLevel('full_access');
+    const exceptions = [{ agent: 'global', level: 'no_access' }, { agent: 'page', pageId: 'page_1', level: 'ask_me' }];
+    vi.mocked(setEnvAgentExceptions).mockResolvedValue({ ok: true, agentExceptions: exceptions } as never);
+    const response = await patchEnv(jsonReq({ agentExceptions: exceptions }), envParams);
+    expect(response.status).toBe(200);
+    expect(setEnvAgentExceptions).toHaveBeenCalledWith({ envId: ENV_ID, requesterId: USER_ID, agentExceptions: exceptions });
+    expect(await response.json()).toMatchObject({ env: { id: ENV_ID, substrate: 'local' }, agentExceptions: exceptions });
+    // The audit names each assistant and its level, never a policy blob.
+    expect(auditRequest).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ eventType: 'data.write', details: expect.objectContaining({ operation: 'set_agent_exceptions', exceptions: ['global', 'page:page_1'], levels: ['no_access', 'ask_me'] }) }));
+  });
+
+  it('LEN-13: given Ask me on a computer that is NOT at Full access, should answer 400 — it already asks — and write nothing', async () => {
+    vi.mocked(resolveEnvInDrive).mockResolvedValue(localRow as never);
+    atLevel('ask_me');
+    const response = await patchEnv(jsonReq({ agentExceptions: [{ agent: 'global', level: 'ask_me' }] }), envParams);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ reason: 'ask_me_needs_full_access' });
+    expect(setEnvAgentExceptions).not.toHaveBeenCalled();
+  });
+
+  it('LEN-13: given a computer that LEFT Full access while an Ask me exception was stored, should still take the list that carries it unchanged — it does nothing here and applies again at Full access; only a NEW Ask me off Full access is refused', async () => {
+    vi.mocked(resolveEnvInDrive).mockResolvedValue(localRow as never);
+    const stored = [{ agent: 'global', level: 'ask_me' }];
+    atLevel('ask_me', USER_ID, stored);
+    // The settings control saves the WHOLE list. Until this row, the stored one made every later
+    // edit of another assistant's exception a 400, and the owner could not see why.
+    const next = [...stored, { agent: 'page', pageId: 'page_1', level: 'no_access' }];
+    vi.mocked(setEnvAgentExceptions).mockResolvedValue({ ok: true, agentExceptions: next } as never);
+    const response = await patchEnv(jsonReq({ agentExceptions: next }), envParams);
+    expect(response.status).toBe(200);
+    expect(setEnvAgentExceptions).toHaveBeenCalledWith({ envId: ENV_ID, requesterId: USER_ID, agentExceptions: next });
+    // …and the owner can still change or remove the stored one, as before.
+    vi.mocked(setEnvAgentExceptions).mockClear();
+    const changed = await patchEnv(jsonReq({ agentExceptions: [{ agent: 'global', level: 'no_access' }] }), envParams);
+    expect(changed.status).toBe(200);
+    // A NEW Ask me off Full access is still refused, whoever it names.
+    vi.mocked(setEnvAgentExceptions).mockClear();
+    const refused = await patchEnv(jsonReq({ agentExceptions: [...stored, { agent: 'page', pageId: 'page_2', level: 'ask_me' }] }), envParams);
+    expect(refused.status).toBe(400);
+    expect(await refused.json()).toMatchObject({ reason: 'ask_me_needs_full_access' });
+    expect(setEnvAgentExceptions).not.toHaveBeenCalled();
+  });
+
+  it('LEN-13: removing every exception is the same write with an empty list — each assistant gets the computer\'s level again', async () => {
+    vi.mocked(resolveEnvInDrive).mockResolvedValue(localRow as never);
+    atLevel('full_access');
+    vi.mocked(setEnvAgentExceptions).mockResolvedValue({ ok: true, agentExceptions: [] } as never);
+    const response = await patchEnv(jsonReq({ agentExceptions: [] }), envParams);
+    expect(response.status).toBe(200);
+    expect(setEnvAgentExceptions).toHaveBeenCalledWith({ envId: ENV_ID, requesterId: USER_ID, agentExceptions: [] });
+  });
+
+  it('given a drive ADMIN who did not enrol the machine, should refuse 403 before the service is called — and without the owner’s id in the answer', async () => {
+    vi.mocked(resolveEnvInDrive).mockResolvedValue(localRow as never);
+    atLevel('full_access', 'user-owner');
+    const response = await patchEnv(jsonReq({ agentExceptions: [{ agent: 'global', level: 'no_access' }] }), envParams);
+    expect(response.status).toBe(403);
+    const body = await response.json();
+    expect(body).toMatchObject({ reason: 'not_owner' });
+    expect(body).not.toHaveProperty('ownerId');
+    expect(setEnvAgentExceptions).not.toHaveBeenCalled();
+    expect(auditRequest).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ eventType: 'authz.access.denied', details: expect.objectContaining({ operation: 'set_agent_exceptions', reason: 'not_owner' }) }));
+  });
+
+  it('LEN-13: a non-owner learns nothing about the level — Ask me on a computer that is NOT at Full access is 403 for them, never the 400 the owner would get', async () => {
+    vi.mocked(resolveEnvInDrive).mockResolvedValue(localRow as never);
+    atLevel('ask_me', 'user-owner');
+    const response = await patchEnv(jsonReq({ agentExceptions: [{ agent: 'global', level: 'ask_me' }] }), envParams);
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ reason: 'not_owner' });
+    expect(setEnvAgentExceptions).not.toHaveBeenCalled();
+  });
+
+  it('given the row is re-owned between the read and the write, the service’s compare-and-set still refuses 403 — with no id in the answer', async () => {
+    vi.mocked(resolveEnvInDrive).mockResolvedValue(localRow as never);
+    atLevel('full_access');
+    vi.mocked(setEnvAgentExceptions).mockResolvedValue({ ok: false, reason: 'not_owner', ownerId: 'someone-else' } as never);
+    const response = await patchEnv(jsonReq({ agentExceptions: [{ agent: 'global', level: 'no_access' }] }), envParams);
+    expect(response.status).toBe(403);
+    const body = await response.json();
+    expect(body).toMatchObject({ reason: 'not_owner' });
+    expect(body).not.toHaveProperty('ownerId');
+  });
+
+  it('LEN-13: Full access is never an exception — a malformed list is refused 400 before anything is written', async () => {
+    vi.mocked(resolveEnvInDrive).mockResolvedValue(localRow as never);
+    atLevel('full_access');
+    for (const agentExceptions of [[{ agent: 'global', level: 'full_access' }], [{ agent: 'page', level: 'no_access' }], [{ agent: 'global', level: 'no_access' }, { agent: 'global', level: 'ask_me' }]]) {
+      const response = await patchEnv(jsonReq({ agentExceptions }), envParams);
+      expect(response.status, JSON.stringify(agentExceptions)).toBe(400);
+    }
+    expect(setEnvAgentExceptions).not.toHaveBeenCalled();
+  });
+
+  it('given a SPRITE env, should answer 409 not_local without calling the service', async () => {
+    vi.mocked(resolveEnvInDrive).mockResolvedValue(envRow as never);
+    const response = await patchEnv(jsonReq({ agentExceptions: [] }), envParams);
+    expect(response.status).toBe(409);
+    expect(setEnvAgentExceptions).not.toHaveBeenCalled();
   });
 });
 
@@ -360,7 +566,7 @@ describe('PATCH /envs/[envId] — Stop / Resume (`paused`) is OWNER-ONLY too (GA
     expect(response.status).toBe(200);
     expect(setEnvPaused).toHaveBeenCalledWith({ envId: ENV_ID, requesterId: USER_ID, paused: true });
     expect(await response.json()).toMatchObject({ env: { id: ENV_ID, substrate: 'local' }, paused: true, machine: 'acknowledged', killed: 1 });
-    expect(setEnvServerPolicy).not.toHaveBeenCalled();
+    expect(setEnvAccessLevel).not.toHaveBeenCalled();
     expect(renameEnv).not.toHaveBeenCalled();
     expect(auditRequest).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ eventType: 'data.write', userId: USER_ID, resourceType: 'drive_env', resourceId: ENV_ID, details: expect.objectContaining({ operation: 'pause', envId: ENV_ID }) }));
   });
@@ -413,11 +619,11 @@ describe('PATCH /envs/[envId] — Stop / Resume (`paused`) is OWNER-ONLY too (GA
 
   it('given paused alongside another field, or a non-boolean, should answer 400 and call nothing', async () => {
     vi.mocked(resolveEnvInDrive).mockResolvedValue(localRow as never);
-    for (const body of [{ paused: true, name: 'x' }, { paused: true, serverPolicy: { ops: [], checkpoint: false } }, { paused: 'yes' }]) {
+    for (const body of [{ paused: true, name: 'x' }, { paused: true, accessLevel: 'ask_me' }, { paused: 'yes' }]) {
       expect((await patchEnv(jsonReq(body), envParams)).status).toBe(400);
     }
     expect(setEnvPaused).not.toHaveBeenCalled();
-    expect(setEnvServerPolicy).not.toHaveBeenCalled();
+    expect(setEnvAccessLevel).not.toHaveBeenCalled();
     expect(renameEnv).not.toHaveBeenCalled();
   });
 });
@@ -427,7 +633,7 @@ describe('PATCH /envs/[envId] — rename keeps its owner-OR-admin rule (two fiel
     vi.mocked(renameEnv).mockResolvedValue({ ok: true, env: { ...envRow, name: 'prod' } } as never);
     const response = await patchEnv(jsonReq({ name: 'prod' }), envParams);
     expect(response.status).toBe(200);
-    expect(setEnvServerPolicy).not.toHaveBeenCalled();
+    expect(setEnvAccessLevel).not.toHaveBeenCalled();
   });
 });
 
@@ -791,7 +997,7 @@ describe('PATCH /envs/[envId] — visibleToGlobalAssistant is OWNER-ONLY too (le
     expect(setEnvGlobalAssistantVisibility).toHaveBeenCalledWith({ envId: ENV_ID, requesterId: USER_ID, visible: true });
     expect(await response.json()).toMatchObject({ env: { id: ENV_ID, substrate: 'local' }, visibleToGlobalAssistant: true });
     expect(setEnvPaused).not.toHaveBeenCalled();
-    expect(setEnvServerPolicy).not.toHaveBeenCalled();
+    expect(setEnvAccessLevel).not.toHaveBeenCalled();
     expect(renameEnv).not.toHaveBeenCalled();
     expect(auditRequest).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ eventType: 'data.write', userId: USER_ID, resourceType: 'drive_env', resourceId: ENV_ID, details: expect.objectContaining({ operation: 'set_global_assistant_visibility', visibleToGlobalAssistant: true }) }));
   });

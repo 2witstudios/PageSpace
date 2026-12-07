@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { DRIVE_ENV_SUBSTRATES as SCHEMA_SUBSTRATES } from '@pagespace/db/schema/drive-envs';
+import { DRIVE_ENV_ACCESS_LEVELS as SCHEMA_ACCESS_LEVELS } from '@pagespace/db/schema/drive-env-local';
+import { ACCESS_LEVELS } from '../../env-bridge/access-level';
 import {
   createDriveEnvRequestSchema,
   driveEnvDtoSchema,
@@ -9,43 +11,59 @@ import {
   driveEnvSubstrateSchema,
   localEnvEnrollmentIssueSchema,
   patchDriveEnvRequestSchema,
-  SERVER_POLICY_OPS,
   driveEnvApprovalDtoSchema,
 } from '../env-contract';
-import { GRANT_OPS } from '../../env-bridge/grant';
 
 const BASE_DTO = { id: 'env_1', driveId: 'drive_1', name: 'dev', isHome: false, substrate: 'sprite', status: 'none', visibleToGlobalAssistant: false, createdAt: '2026-09-04T00:00:00.000Z' };
+/** A local DTO as the server serves one for a computer created after access levels existed. */
+const POLICY = { ops: ['fs_read', 'fs_write', 'exec', 'pty_open'], checkpoint: false };
+const localDto = { ...BASE_DTO, substrate: 'local', status: 'disconnected', label: 'mac', enrolled: false, ownerId: 'u1', capabilities: null, paused: false, serverPolicy: POLICY, accessLevel: 'ask_me', effectiveAccessLevel: null, agentExceptions: [] };
 
 describe('drive-env contract — the substrate axis (Local Environments epic)', () => {
-  describe('driveEnvDtoSchema — the local variant exposes the server policy (what PageSpace may ask the machine to do)', () => {
-    const localDto = { ...BASE_DTO, substrate: 'local', status: 'disconnected', label: 'mac', enrolled: false, ownerId: 'u1', capabilities: null, paused: false };
+  describe('driveEnvDtoSchema — the local variant exposes the access level and what PageSpace may ask the machine to do', () => {
+    it('given a local DTO with an access level and its serverPolicy, should accept', () => {
+      expect(driveEnvDtoSchema.safeParse(localDto).success).toBe(true);
+    });
 
-    it('given a local DTO with a serverPolicy, should accept', () => {
-      expect(driveEnvDtoSchema.safeParse({ ...localDto, serverPolicy: { ops: ['fs_read', 'fs_write'], checkpoint: false } }).success).toBe(true);
+    it('LEN-7 / LEN-13: carries the access level, the level the machine reported, and the per-agent exceptions — all three required', () => {
+      const parsed = driveEnvDtoSchema.parse({ ...localDto, accessLevel: 'full_access', effectiveAccessLevel: 'ask_me', agentExceptions: [{ agent: 'global', level: 'no_access' }, { agent: 'page', pageId: 'page_1', level: 'ask_me' }] });
+      expect(parsed).toMatchObject({ accessLevel: 'full_access', effectiveAccessLevel: 'ask_me', agentExceptions: [{ agent: 'global', level: 'no_access' }, { agent: 'page', pageId: 'page_1', level: 'ask_me' }] });
+      const { accessLevel: _level, ...noLevel } = localDto;
+      const { effectiveAccessLevel: _effective, ...noEffective } = localDto;
+      const { agentExceptions: _exceptions, ...noExceptions } = localDto;
+      for (const without of [noLevel, noEffective, noExceptions]) expect(driveEnvDtoSchema.safeParse(without).success).toBe(false);
+      // A computer paired before levels existed carries no level yet, and that is a valid DTO — the row then asks.
+      expect(driveEnvDtoSchema.safeParse({ ...localDto, accessLevel: null }).success).toBe(true);
+      expect(driveEnvDtoSchema.safeParse({ ...localDto, accessLevel: 'owner' }).success).toBe(false);
+    });
+
+    it('LEN-13: Full access is never an exception, and a page exception names its page', () => {
+      expect(driveEnvDtoSchema.safeParse({ ...localDto, agentExceptions: [{ agent: 'global', level: 'full_access' }] }).success).toBe(false);
+      expect(driveEnvDtoSchema.safeParse({ ...localDto, agentExceptions: [{ agent: 'page', level: 'no_access' }] }).success).toBe(false);
+      expect(driveEnvDtoSchema.parse(BASE_DTO)).not.toHaveProperty('accessLevel');
     });
 
     it('carries the owner and the advertised capabilities (GA wave 3): both required, both nullable — a dead row has no owner, a never-connected machine no hello', () => {
-      const policy = { ops: [], checkpoint: false };
-      expect(driveEnvDtoSchema.safeParse({ ...localDto, serverPolicy: policy, ownerId: null }).success).toBe(true);
-      expect(driveEnvDtoSchema.safeParse({ ...localDto, serverPolicy: policy, capabilities: { shell: true, pty: false, fs: true, checkpoint: false } }).success).toBe(true);
-      const { ownerId: _o, ...noOwner } = { ...localDto, serverPolicy: policy };
+      expect(driveEnvDtoSchema.safeParse({ ...localDto, ownerId: null }).success).toBe(true);
+      expect(driveEnvDtoSchema.safeParse({ ...localDto, capabilities: { shell: true, pty: false, fs: true, checkpoint: false } }).success).toBe(true);
+      const { ownerId: _o, ...noOwner } = localDto;
       expect(driveEnvDtoSchema.safeParse(noOwner).success).toBe(false);
-      const { capabilities: _c, ...noCaps } = { ...localDto, serverPolicy: policy };
+      const { capabilities: _c, ...noCaps } = localDto;
       expect(driveEnvDtoSchema.safeParse(noCaps).success).toBe(false);
       // A Sprite DTO never carries either.
       expect(driveEnvDtoSchema.parse(BASE_DTO)).not.toHaveProperty('ownerId');
     });
 
     it('carries `paused` (Stop, GA wave 3): required on the local variant, absent on a Sprite DTO', () => {
-      const policy = { ops: [], checkpoint: false };
-      const { paused: _p, ...noPaused } = { ...localDto, serverPolicy: policy };
+      const { paused: _p, ...noPaused } = localDto;
       expect(driveEnvDtoSchema.safeParse(noPaused).success).toBe(false);
-      expect(driveEnvDtoSchema.parse({ ...localDto, serverPolicy: policy, paused: true })).toMatchObject({ paused: true });
+      expect(driveEnvDtoSchema.parse({ ...localDto, paused: true })).toMatchObject({ paused: true });
       expect(driveEnvDtoSchema.parse(BASE_DTO)).not.toHaveProperty('paused');
     });
 
     it('given a local DTO WITHOUT a serverPolicy, should reject — a settings page cannot render a policy it was not given', () => {
-      expect(driveEnvDtoSchema.safeParse(localDto).success).toBe(false);
+      const { serverPolicy: _s, ...without } = localDto;
+      expect(driveEnvDtoSchema.safeParse(without).success).toBe(false);
     });
 
     it('given a Sprite DTO with a stray serverPolicy, should drop it (a Sprite has none; unknown keys are stripped, not refused)', () => {
@@ -65,6 +83,11 @@ describe('drive-env contract — the substrate axis (Local Environments epic)', 
     expect([...DRIVE_ENV_SUBSTRATES]).toEqual([...SCHEMA_SUBSTRATES]);
   });
 
+  it('LEN-7: the access-level set is declared in the schema (its CHECK) and in the pure core (its decisions) and the two are the same three levels', () => {
+    expect([...SCHEMA_ACCESS_LEVELS]).toEqual([...ACCESS_LEVELS]);
+    expect([...ACCESS_LEVELS]).toEqual(['files_only', 'ask_me', 'full_access']);
+  });
+
   describe('createDriveEnvRequestSchema', () => {
     it('given just a name, should default substrate to sprite (existing clients are unchanged)', () => {
       expect(createDriveEnvRequestSchema.parse({ name: 'dev' })).toEqual({ name: 'dev', substrate: 'sprite' });
@@ -74,60 +97,22 @@ describe('drive-env contract — the substrate axis (Local Environments epic)', 
       expect(createDriveEnvRequestSchema.safeParse({ name: 'mac', substrate: 'local' }).success).toBe(false);
     });
 
-    it('given substrate local WITH a label and an explicit serverPolicy, should accept and keep the trimmed label', () => {
-      expect(createDriveEnvRequestSchema.parse({ name: 'mac', substrate: 'local', label: '  jono-macstudio ', serverPolicy: { ops: ['fs_read', 'fs_write'], checkpoint: false } })).toEqual({
-        name: 'mac',
-        substrate: 'local',
-        label: 'jono-macstudio',
-        serverPolicy: { ops: ['fs_read', 'fs_write'], checkpoint: false },
-      });
+    it('given substrate local WITH a label, should accept and keep the trimmed label; the level is optional and Ask me when omitted', () => {
+      expect(createDriveEnvRequestSchema.parse({ name: 'mac', substrate: 'local', label: '  jono-macstudio ' })).toEqual({ name: 'mac', substrate: 'local', label: 'jono-macstudio' });
+      expect(createDriveEnvRequestSchema.parse({ name: 'mac', substrate: 'local', label: 'mac', accessLevel: 'files_only' })).toEqual({ name: 'mac', substrate: 'local', label: 'mac', accessLevel: 'files_only' });
     });
 
-    describe('serverPolicy — REQUIRED for a local env (GA wave 1: the column default is a backstop, never a path)', () => {
-      const local = { name: 'mac', substrate: 'local', label: 'mac' };
-
-      it('given substrate local WITHOUT a serverPolicy, should reject — the dialog must say what the machine may do', () => {
-        const result = createDriveEnvRequestSchema.safeParse(local);
-        expect(result.success).toBe(false);
-        if (!result.success) expect(result.error.issues.map((issue) => String(issue.path[0]))).toContain('serverPolicy');
-      });
-
-      it('given an op outside GRANT_OPS, should reject', () => {
-        expect(createDriveEnvRequestSchema.safeParse({ ...local, serverPolicy: { ops: ['exec', 'rm_rf'], checkpoint: false } }).success).toBe(false);
-      });
-
-      it('given checkpoint true, should reject — a local machine never advertises checkpoints (invariant 12)', () => {
-        expect(createDriveEnvRequestSchema.safeParse({ ...local, serverPolicy: { ops: ['fs_read'], checkpoint: true } }).success).toBe(false);
-      });
-
-      it('SERVER_POLICY_OPS is the IMPLEMENTED subset of GRANT_OPS (the wire vocabulary) — pty_open joined it with M2 terminals', () => {
-        expect([...SERVER_POLICY_OPS]).toEqual(['exec', 'fs_read', 'fs_write', 'pty_open']);
-        for (const op of SERVER_POLICY_OPS) expect(GRANT_OPS).toContain(op);
-      });
-
-      it('given pty_open in a policy (alone or mixed), should accept — a server may allow terminals (M2)', () => {
-        expect(createDriveEnvRequestSchema.safeParse({ ...local, serverPolicy: { ops: ['pty_open'], checkpoint: false } }).success).toBe(true);
-        expect(patchDriveEnvRequestSchema.safeParse({ serverPolicy: { ops: ['exec', 'pty_open'], checkpoint: false } }).success).toBe(true);
-      });
-
-      it('given a stray field in serverPolicy, should reject (closed shape)', () => {
-        expect(createDriveEnvRequestSchema.safeParse({ ...local, serverPolicy: { ops: ['fs_read'], checkpoint: false, roots: ['/'] } }).success).toBe(false);
-      });
-
-      it('given an EMPTY ops list, should accept — an owner may mint a machine that does nothing yet and enable ops later', () => {
-        expect(createDriveEnvRequestSchema.parse({ ...local, serverPolicy: { ops: [], checkpoint: false } })).toMatchObject({ serverPolicy: { ops: [], checkpoint: false } });
-      });
-
-      it('given duplicated ops, should keep each once', () => {
-        expect(createDriveEnvRequestSchema.parse({ ...local, serverPolicy: { ops: ['exec', 'exec', 'fs_read'], checkpoint: false } })).toMatchObject({ serverPolicy: { ops: ['exec', 'fs_read'] } });
-      });
-
-      it('given substrate sprite WITH a serverPolicy, should drop it (a Sprite has no server policy)', () => {
-        expect(createDriveEnvRequestSchema.parse({ name: 'dev', substrate: 'sprite', serverPolicy: { ops: ['exec'], checkpoint: false } })).toEqual({ name: 'dev', substrate: 'sprite' });
-      });
+    it('LEN-7: a client no longer sends an op list — a local create carrying serverPolicy is REFUSED, not obeyed or widened', () => {
+      const stale = { name: 'mac', substrate: 'local', label: 'mac', serverPolicy: { ops: ['fs_read'], checkpoint: false } };
+      expect(createDriveEnvRequestSchema.safeParse(stale).success).toBe(false);
     });
 
-    it('given substrate sprite WITH a label, should accept and drop the label (it means nothing for a Sprite)', () => {
+    it('given a level outside the closed set, should reject', () => {
+      expect(createDriveEnvRequestSchema.safeParse({ name: 'mac', substrate: 'local', label: 'mac', accessLevel: 'owner' }).success).toBe(false);
+    });
+
+    it('given substrate sprite WITH a serverPolicy or a label, should drop them (a Sprite has neither)', () => {
+      expect(createDriveEnvRequestSchema.parse({ name: 'dev', substrate: 'sprite', serverPolicy: { ops: ['exec'], checkpoint: false } })).toEqual({ name: 'dev', substrate: 'sprite' });
       expect(createDriveEnvRequestSchema.parse({ name: 'dev', substrate: 'sprite', label: 'x' })).toEqual({ name: 'dev', substrate: 'sprite' });
     });
 
@@ -163,14 +148,14 @@ describe('drive-env contract — the substrate axis (Local Environments epic)', 
     it('given a local env, should reject a Sprite-only status, and vice versa (the vocabularies do not mix)', () => {
       expect(driveEnvDtoSchema.safeParse({ ...BASE_DTO, substrate: 'local', status: 'running' }).success).toBe(false);
       expect(driveEnvDtoSchema.safeParse({ ...BASE_DTO, substrate: 'sprite', status: 'connected' }).success).toBe(false);
-      expect(driveEnvDtoSchema.safeParse({ ...BASE_DTO, substrate: 'local', status: 'connected', label: 'm', enrolled: true, serverPolicy: { ops: [], checkpoint: false }, ownerId: 'u1', capabilities: null, paused: false }).success).toBe(true);
+      expect(driveEnvDtoSchema.safeParse({ ...localDto, status: 'connected' }).success).toBe(true);
     });
 
     it('given a local env DTO, should carry the label AND whether a machine has enrolled — the fact the UI needs to offer a new code only while none has', () => {
-      const dto = driveEnvDtoSchema.parse({ ...BASE_DTO, substrate: 'local', status: 'disconnected', label: 'jono-macstudio', enrolled: false, serverPolicy: { ops: [], checkpoint: false }, ownerId: 'u1', capabilities: null, paused: false });
+      const dto = driveEnvDtoSchema.parse(localDto);
       expect(dto.substrate).toBe('local');
       if (dto.substrate === 'local') {
-        expect(dto.label).toBe('jono-macstudio');
+        expect(dto.label).toBe('mac');
         expect(dto.enrolled).toBe(false);
       }
       expect(driveEnvDtoSchema.safeParse({ ...BASE_DTO, substrate: 'local', status: 'disconnected', enrolled: false }).success).toBe(false);
@@ -178,32 +163,46 @@ describe('drive-env contract — the substrate axis (Local Environments epic)', 
     });
   });
 
-  describe('patchDriveEnvRequestSchema — two fields, two rules, ONE per request (GA wave 1)', () => {
+  describe('patchDriveEnvRequestSchema — five fields, five rules, ONE per request', () => {
     it('given just a name, should accept (the rename, owner-or-admin at the route)', () => {
       expect(patchDriveEnvRequestSchema.parse({ name: ' prod ' })).toEqual({ name: 'prod' });
     });
 
-    it('given just a serverPolicy, should accept (owner-only at the route)', () => {
-      expect(patchDriveEnvRequestSchema.parse({ serverPolicy: { ops: ['exec', 'exec'], checkpoint: false } })).toEqual({ serverPolicy: { ops: ['exec'], checkpoint: false } });
-        // Stop / Resume (GA wave 3): a THIRD exclusive field, a boolean and nothing else.
-        expect(patchDriveEnvRequestSchema.parse({ paused: true })).toEqual({ paused: true });
-        expect(patchDriveEnvRequestSchema.parse({ paused: false })).toEqual({ paused: false });
-        expect(patchDriveEnvRequestSchema.safeParse({ paused: 'true' }).success).toBe(false);
-        expect(patchDriveEnvRequestSchema.safeParse({ paused: true, name: 'x' }).success).toBe(false);
-        expect(patchDriveEnvRequestSchema.safeParse({ paused: true, serverPolicy: { ops: [], checkpoint: false } }).success).toBe(false);
+    it('LEN-11: given just an access level, should accept (owner-only at the route)', () => {
+      for (const accessLevel of ['files_only', 'ask_me', 'full_access']) {
+        expect(patchDriveEnvRequestSchema.parse({ accessLevel })).toEqual({ accessLevel });
+      }
+      expect(patchDriveEnvRequestSchema.safeParse({ accessLevel: 'owner' }).success).toBe(false);
     });
 
-    it('given BOTH fields, should reject — two rules cannot be answered by one status code', () => {
-      expect(patchDriveEnvRequestSchema.safeParse({ name: 'prod', serverPolicy: { ops: [], checkpoint: false } }).success).toBe(false);
+    it('LEN-13: given just the per-agent exceptions, should accept a whole list — never Full access, and a page exception names its page', () => {
+      const agentExceptions = [{ agent: 'global', level: 'no_access' }, { agent: 'page', pageId: 'page_1', level: 'ask_me' }];
+      expect(patchDriveEnvRequestSchema.parse({ agentExceptions })).toEqual({ agentExceptions });
+      expect(patchDriveEnvRequestSchema.parse({ agentExceptions: [] })).toEqual({ agentExceptions: [] });
+      expect(patchDriveEnvRequestSchema.safeParse({ agentExceptions: [{ agent: 'global', level: 'full_access' }] }).success).toBe(false);
+      expect(patchDriveEnvRequestSchema.safeParse({ agentExceptions: [{ agent: 'page', level: 'no_access' }] }).success).toBe(false);
+    });
+
+    it('given just paused, should accept and reject a non-boolean (Stop / Resume, GA wave 3)', () => {
+      expect(patchDriveEnvRequestSchema.parse({ paused: true })).toEqual({ paused: true });
+      expect(patchDriveEnvRequestSchema.parse({ paused: false })).toEqual({ paused: false });
+      expect(patchDriveEnvRequestSchema.safeParse({ paused: 'true' }).success).toBe(false);
+    });
+
+    it('LEN-7: a body still carrying serverPolicy is REFUSED — the level is the only control, and a stale client is never obeyed', () => {
+      expect(patchDriveEnvRequestSchema.safeParse({ serverPolicy: { ops: ['exec'], checkpoint: false } }).success).toBe(false);
+    });
+
+    it('given MORE THAN ONE field, should reject — several rules cannot be answered by one status code', () => {
+      expect(patchDriveEnvRequestSchema.safeParse({ name: 'prod', accessLevel: 'ask_me' }).success).toBe(false);
+      expect(patchDriveEnvRequestSchema.safeParse({ paused: true, name: 'x' }).success).toBe(false);
+      expect(patchDriveEnvRequestSchema.safeParse({ paused: true, accessLevel: 'ask_me' }).success).toBe(false);
+      expect(patchDriveEnvRequestSchema.safeParse({ accessLevel: 'ask_me', agentExceptions: [] }).success).toBe(false);
+      expect(patchDriveEnvRequestSchema.safeParse({ accessLevel: 'ask_me', visibleToGlobalAssistant: true }).success).toBe(false);
     });
 
     it('given NEITHER field, should reject', () => {
       expect(patchDriveEnvRequestSchema.safeParse({}).success).toBe(false);
-    });
-
-    it('given an invalid serverPolicy (checkpoint true, or an op outside the set), should reject', () => {
-      expect(patchDriveEnvRequestSchema.safeParse({ serverPolicy: { ops: ['exec'], checkpoint: true } }).success).toBe(false);
-      expect(patchDriveEnvRequestSchema.safeParse({ serverPolicy: { ops: ['shell'], checkpoint: false } }).success).toBe(false);
     });
   });
 });
@@ -213,5 +212,11 @@ describe('driveEnvApprovalDtoSchema (GA wave 3) — a mirrored approval carries 
     const base = { id: 'ch_1', envId: 'e', driveId: null, envName: null, envLabel: null, userId: 'u', op: 'exec', summary: 's', scope: '30d', createdAt: '2026-09-09T12:00:00.000Z', expiresAt: null, revokedAt: null, revokeAcknowledgedAt: null };
     expect(driveEnvApprovalDtoSchema.safeParse(base).success).toBe(false);
     expect(driveEnvApprovalDtoSchema.parse({ ...base, revokePending: true })).toMatchObject({ revokePending: true });
+  });
+
+  it('LEN-3: accepts the chat scope — an answer remembered for one chat — and still never `once`', () => {
+    const base = { id: 'ch_1', envId: 'e', driveId: null, envName: null, envLabel: null, userId: 'u', op: 'exec', summary: 's', createdAt: '2026-09-09T12:00:00.000Z', expiresAt: null, revokedAt: null, revokeAcknowledgedAt: null, revokePending: false };
+    expect(driveEnvApprovalDtoSchema.safeParse({ ...base, scope: 'chat' }).success).toBe(true);
+    expect(driveEnvApprovalDtoSchema.safeParse({ ...base, scope: 'once' }).success).toBe(false);
   });
 });

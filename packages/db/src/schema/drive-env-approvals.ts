@@ -43,7 +43,12 @@ import { driveEnvs, sqlStringList } from './drive-envs';
  * revoked and expired rows included. Art 17: `userId` SET NULL on erasure; the
  * row goes with its env.
  */
-export const DRIVE_ENV_APPROVAL_SCOPES = ['session', '30d', 'until_revoked'] as const;
+/**
+ * The scopes a mirrored approval may carry: `once` is never durable and never
+ * mirrored. `chat` (LEN-3) is the card's "remember for this chat": like
+ * `session`, it lives in the daemon process and is tied to its epoch.
+ */
+export const DRIVE_ENV_APPROVAL_SCOPES = ['chat', 'session', '30d', 'until_revoked'] as const;
 
 export const driveEnvApprovals = pgTable('drive_env_approvals', {
   /** The approval id — the challenge id the click answered; what the machine's file and a revoke both name. */

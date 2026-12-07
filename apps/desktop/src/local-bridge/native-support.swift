@@ -3,17 +3,30 @@ import Darwin
 import Foundation
 import Security
 
+/** One access level the dialog offers, with the words the owner reads. */
+struct ConsentLevel: Decodable {
+    let level: String
+    let label: String
+    let summary: String
+}
+
+/** What the consent dialog shows: the identity it names and the levels it offers. */
 struct ConnectionDetails: Decodable {
     let account: String
     let origin: String
     let drive: String
     let folder: String
+    let title: String
+    let question: String
+    let levels: [ConsentLevel]
+    let defaultLevel: String
+    let fullAccessWarning: String
+    let footnote: String
 }
 
-struct ConnectionPermissions: Encodable {
-    let write: Bool
-    let execute: Bool
-    let terminal: Bool
+/** The owner's ONE choice: the access level this computer is connected at. */
+struct ConnectionConsent: Encodable {
+    let accessLevel: String
 }
 
 private final class ConsentDocumentView: NSView {
@@ -30,6 +43,12 @@ private final class ConsentActions: NSObject {
     }
 }
 
+/**
+ * THE CONSENT DIALOG (LEN-10): one window naming the account, the deployment,
+ * the drive and the folder, and offering the three access levels with Ask me
+ * selected. Choosing Full access asks for confirmation ONCE, with the warning
+ * that names the consequence. The answer is the chosen level, as JSON.
+ */
 func confirmConnection() -> Never {
     let input = FileHandle.standardInput.readDataToEndOfFile()
     guard let details = try? JSONDecoder().decode(ConnectionDetails.self, from: input) else { exit(1) }
@@ -69,16 +88,7 @@ func confirmConnection() -> Never {
         return text
     }
 
-    func checkbox(_ title: String, description: String) -> NSButton {
-        let button = NSButton(checkboxWithTitle: title, target: nil, action: nil)
-        button.state = .off
-        review.addArrangedSubview(button)
-        let explanation = label(description, color: .secondaryLabelColor)
-        review.setCustomSpacing(12, after: explanation)
-        return button
-    }
-
-    label("Allow this computer to connect?", font: .boldSystemFont(ofSize: 19))
+    label(details.title, font: .boldSystemFont(ofSize: 19))
     let account = label("PageSpace account: \(details.account)", wrapLongValues: true)
     account.isSelectable = true
     label("Deployment: \(details.origin)", wrapLongValues: true)
@@ -87,11 +97,19 @@ func confirmConnection() -> Never {
     folder.isSelectable = true
     review.setCustomSpacing(16, after: folder)
 
-    label("PageSpace can read files in this folder.", font: .boldSystemFont(ofSize: NSFont.systemFontSize))
-    let write = checkbox("Write files", description: "Sensitive writes require separate passkey approval.")
-    let execute = checkbox("Run commands", description: "Approved commands run with your macOS privileges and can reach beyond this folder.")
-    let terminal = checkbox("Open a terminal", description: "Opening a terminal requires separate passkey approval. The shell can reach beyond this folder.")
-    label("File contents and command or terminal results can be sent to PageSpace. Closing this window after connecting keeps the connection available. Disconnect or quit from the menu bar to stop it.", color: .secondaryLabelColor)
+    label(details.question, font: .boldSystemFont(ofSize: NSFont.systemFontSize))
+
+    // The three levels, in rising order, as radio buttons of one group; Ask me is selected.
+    var choices: [NSButton] = []
+    for offered in details.levels {
+        let choice = NSButton(radioButtonWithTitle: "\(offered.label) — \(offered.summary)", target: nil, action: nil)
+        choice.state = offered.level == details.defaultLevel ? .on : .off
+        review.addArrangedSubview(choice)
+        choices.append(choice)
+    }
+    review.setCustomSpacing(16, after: choices.last ?? review)
+
+    label(details.footnote, color: .secondaryLabelColor)
 
     let reviewHeight = ceil(review.fittingSize.height)
     let documentHeight = reviewHeight + padding * 2
@@ -136,7 +154,23 @@ func confirmConnection() -> Never {
     window.makeKeyAndOrderFront(nil)
     let response = withExtendedLifetime(actions) { application.runModal(for: window) }
     guard response == .OK else { exit(2) }
-    let decision = ConnectionPermissions(write: write.state == .on, execute: execute.state == .on, terminal: terminal.state == .on)
+    // The selected radio button, by position: the buttons were built from the levels in order.
+    var level = details.defaultLevel
+    for (index, button) in choices.enumerated() where button.state == .on {
+        level = details.levels[index].level
+    }
+    // Choosing Full access asks to confirm it ONCE, with the warning that names the consequence.
+    if level == "full_access" {
+        let warning = NSAlert()
+        warning.alertStyle = .warning
+        warning.messageText = "Give this computer Full access?"
+        warning.informativeText = details.fullAccessWarning
+        warning.addButton(withTitle: "Give Full access")
+        warning.addButton(withTitle: "Cancel")
+        warning.window.initialFirstResponder = warning.buttons.last
+        guard warning.runModal() == .alertFirstButtonReturn else { exit(2) }
+    }
+    let decision = ConnectionConsent(accessLevel: level)
     guard let result = try? JSONEncoder().encode(decision) else { exit(1) }
     FileHandle.standardOutput.write(result)
     exit(0)

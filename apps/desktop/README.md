@@ -14,11 +14,17 @@ The desktop app is a lightweight Electron wrapper that loads your PageSpace web 
 
 ## Connect this computer
 
-On Windows or macOS 15.4 and later, sign in to PageSpace Desktop on the deployment where you want to connect a folder. Choose **Connect this computer** and approve the pairing code with your passkey in your browser. Return to Desktop to select a project folder and review the connection permissions.
+On Windows or macOS 15.4 or later, sign in to PageSpace Desktop on the deployment where you want to connect a folder. Choose **Connect this computer** and approve the pairing code in your browser. Being signed in is all it takes: no passkey is asked for, there or in Desktop. Desktop then tells you what is happening — your account, the drive, and that a project folder is what PageSpace may read and write — before the folder picker opens; choosing **Not now** there connects nothing.
 
-Read access applies to the selected folder. File writes, commands, and terminals are separate choices. Sensitive writes, commands, and new terminals use the bridge’s existing passkey approvals. Approved commands and terminals run with your OS privileges and may reach beyond the folder.
+One dialog then asks what PageSpace may do on this computer without asking you. It shows the account, the drive and the folder, and offers three access levels:
 
-Check the connection status from the PageSpace icon in the Windows system tray or macOS menu bar. Disconnect, sign-out, Quit, and revocation stop the bridge. Choose **Reconnect** after reopening Desktop to use the saved enrollment. Revocation requires a new enrollment. CLI enrollment is available under **Advanced setup**.
+- **Files only**: read and write files in the folder. Commands and terminals are not allowed.
+- **Ask me** (selected by default): files run; every command and terminal waits for one click per new program.
+- **Full access**: commands and terminals run without asking, except for a short always-ask list (deleting your home folder or the top of the disk, and writes into credential folders such as `~/.ssh`). Choosing it shows one warning that names the consequence and asks you to confirm it once. The list is a seatbelt for common accidents, not a boundary.
+
+Whatever runs does so with your OS privileges and may reach beyond the folder. A computer paired by an earlier Desktop is asked to choose a level the next time it connects; nothing is widened before you do.
+
+Check the connection status from the PageSpace icon in the Windows system tray or macOS menu bar. **Edit permissions** opens the computer's settings page in PageSpace, the same setting Imago and Classic show, where the level is one control. Changing it there needs no reconnect: PageSpace sends the new level to the connection, and the page says when the computer has confirmed it. Disconnect, sign-out, Quit, and revocation stop the bridge. Choose **Reconnect** after reopening Desktop to use the saved enrollment. Revocation requires a new enrollment. CLI enrollment is available under **Advanced setup**.
 
 ## Development
 

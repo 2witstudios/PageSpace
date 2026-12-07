@@ -26,6 +26,8 @@
 
 import { z } from 'zod';
 import { GRANT_OPS } from '../env-bridge/grant';
+import { accessLevelSchema } from '../env-bridge/access-level';
+import { agentExceptionSchema, agentExceptionsSchema } from '../env-bridge/agent-exceptions';
 
 /** Longest environment name accepted. Long enough for `staging-eu-west` and its kin, short enough to render in a sidebar row. */
 export const MAX_DRIVE_ENV_NAME_LENGTH = 64;
@@ -133,6 +135,22 @@ export const driveEnvServerPolicyDtoSchema = z.object({
   checkpoint: z.boolean(),
 });
 export type DriveEnvServerPolicyDTO = z.infer<typeof driveEnvServerPolicyDtoSchema>;
+/** What PageSpace may ask a local machine to do, as the services pass it around: the stored allow-set, derived from the access level. */
+export type DriveEnvServerPolicy = DriveEnvServerPolicyDTO;
+
+/**
+ * The computer's access level as a client sends it (LEN-7): the same closed
+ * set the pure core decides on, imported so the two can never drift.
+ */
+export const driveEnvAccessLevelSchema = accessLevelSchema;
+export type DriveEnvAccessLevel = z.infer<typeof driveEnvAccessLevelSchema>;
+/**
+ * One per-agent exception as a client sends it (LEN-13): the same closed shape
+ * the pure core decides on. `ask_me` is offered only while the computer is at
+ * Full access — a rule the route checks against the row, not the schema.
+ */
+export const driveEnvAgentExceptionSchema = agentExceptionSchema;
+export type DriveEnvAgentExceptionDTO = z.infer<typeof driveEnvAgentExceptionSchema>;
 
 /** Wire timestamps are ISO-8601 strings; `Date` never crosses the boundary. */
 const isoTimestamp = z.string().datetime();
@@ -192,8 +210,27 @@ export const driveEnvDtoSchema = z.discriminatedUnion('substrate', [
      * distinguishes them.
      */
     enrolled: z.boolean(),
-    /** What PageSpace may ask this machine to do (`drive_env_local.serverPolicy`), as enforced at signing. The settings page reads it here. */
+    /** What PageSpace may ask this machine to do (`drive_env_local.serverPolicy`), as enforced at signing. Derived from the access level (LEN-7) and shown for completeness; the level is the control. */
     serverPolicy: driveEnvServerPolicyDtoSchema,
+    /**
+     * The computer's ACCESS LEVEL (LEN-7): `files_only`, `ask_me` or
+     * `full_access` — the one knob for what an agent may do on it. `null` only
+     * for a computer paired before access levels existed whose owner has not
+     * chosen one yet; the settings row then asks them to.
+     */
+    accessLevel: driveEnvAccessLevelSchema.nullable(),
+    /**
+     * The level the MACHINE reported it effectively applies (LEN-8), from its
+     * signed ack of the last update: the level, or lower when a policy file on
+     * the computer lowers it. `null` until the first ack.
+     */
+    effectiveAccessLevel: driveEnvAccessLevelSchema.nullable(),
+    /**
+     * Per-agent exceptions (LEN-13): No access, or Ask me on a Full access
+     * computer, for the global assistant or one custom agent page. Empty by
+     * default. An exception can only lower what the computer allows.
+     */
+    agentExceptions: z.array(driveEnvAgentExceptionSchema),
     /**
      * The user who enrolled the machine (`drive_env_local.ownerId`) — the ONLY
      * person who may drive, approve, stop or edit it ([D-6], invariant 13).
@@ -271,7 +308,8 @@ export const driveEnvApprovalDtoSchema = z.object({
   userId: z.string().min(1).nullable(),
   op: z.string().min(1),
   summary: z.string(),
-  scope: z.enum(['session', '30d', 'until_revoked']),
+  /** The owner's choice on the card. `once` is never durable and never mirrored. `chat` is the card's "remember for this chat" (LEN-3), tied to the daemon's epoch like `session`. */
+  scope: z.enum(['chat', 'session', '30d', 'until_revoked']),
   createdAt: isoTimestamp,
   expiresAt: isoTimestamp.nullable(),
   /** The owner's decision; the machine may still hold it until `revokeAcknowledgedAt`. */
@@ -286,42 +324,13 @@ export type DriveEnvApprovalDTO = z.infer<typeof driveEnvApprovalDtoSchema>;
 export type DriveEnvDTO = z.infer<typeof driveEnvDtoSchema>;
 
 /**
- * A local env's SERVER policy as a client may set it — PageSpace's say in the
- * three-way intersection (invariant 4; GA wave 1). A closed op set drawn from
- * `GRANT_OPS`, each op at most once, and `checkpoint` pinned to `false`: a
- * local machine never advertises filesystem checkpoints (invariant 12), so a
- * client asking for one is asking for a silent no-op, and is refused instead.
- * An EMPTY op set is valid — a machine that may do nothing yet — but it is
- * never the default: the create body REQUIRES this field, because the column
- * default (`{ops:[],checkpoint:false}`) is a fail-closed backstop, not a path
- * a request may quietly fall to.
- */
-/**
- * The ops a server policy may NAME — the IMPLEMENTED subset of `GRANT_OPS`
- * (the wire vocabulary). Kept apart so an op the protocol reserves but no
- * daemon serves is refused at the boundary rather than minting a bindable env
- * the daemon then refuses everything on (Codex P2 on #2582). M2 added
- * `pty_open` (interactive terminals); a daemon that predates it advertises
- * `pty: false`, and the three-way intersection refuses the op there.
- */
-export const SERVER_POLICY_OPS = ['exec', 'fs_read', 'fs_write', 'pty_open'] as const satisfies readonly (typeof GRANT_OPS)[number][];
-
-export const driveEnvServerPolicySchema = z
-  .object({
-    ops: z.array(z.enum(SERVER_POLICY_OPS)).transform((ops) => [...new Set(ops)]),
-    checkpoint: z.literal(false),
-  })
-  .strict();
-
-
-export type DriveEnvServerPolicy = z.infer<typeof driveEnvServerPolicySchema>;
-
-/**
  * POST body for creating an environment. A name, and optionally a substrate
  * (defaults to `'sprite'`, so every existing client is unchanged). A local env
- * REQUIRES a machine label AND an explicit `serverPolicy` (what PageSpace may
- * ask the machine to do); either sent for a Sprite env means nothing and is
- * dropped rather than stored.
+ * REQUIRES a machine label and takes an ACCESS LEVEL (LEN-7): omitted, the
+ * computer starts at Ask me. PageSpace's signing allow-set is derived from the
+ * level on the server — a client no longer sends an op list, and the local arm
+ * is strict so a stale client that still does is refused (400) rather than
+ * silently given a wider computer than it asked for.
  */
 export const createDriveEnvRequestSchema = z
   .preprocess(
@@ -329,7 +338,7 @@ export const createDriveEnvRequestSchema = z
     (body) => (typeof body === 'object' && body !== null && !('substrate' in body) ? { ...body, substrate: 'sprite' } : body),
     z.discriminatedUnion('substrate', [
       z.object({ name: driveEnvNameSchema, substrate: z.literal('sprite'), label: driveEnvLabelSchema.optional(), serverPolicy: z.unknown().optional() }),
-      z.object({ name: driveEnvNameSchema, substrate: z.literal('local'), label: driveEnvLabelSchema, serverPolicy: driveEnvServerPolicySchema }),
+      z.object({ name: driveEnvNameSchema, substrate: z.literal('local'), label: driveEnvLabelSchema, accessLevel: driveEnvAccessLevelSchema.optional() }).strict(),
     ]),
   )
   .transform((value) => (value.substrate === 'local' ? value : { name: value.name, substrate: value.substrate }));
@@ -351,24 +360,29 @@ export const localEnvEnrollmentIssueSchema = z.object({
 });
 
 /**
- * PATCH body — exactly ONE of four fields, because they answer to four
- * rules: `name` is the rename (drive owner or admin), `serverPolicy` is the
- * OWNER-ONLY write of what PageSpace may ask the machine to do ([D-6]; GA wave
- * 1), `paused` is the OWNER-ONLY Stop / Resume of its grants (GA wave 3), and
- * `visibleToGlobalAssistant` is the OWNER-ONLY choice of whether the global
- * assistant may reach this environment at all. A body carrying more than one
- * could not be answered with one status code without a partial write, so it is
- * refused at the boundary.
+ * PATCH body — exactly ONE of five fields, because each answers to its own
+ * rule: `name` is the rename (drive owner or admin); `accessLevel` is the
+ * OWNER-ONLY write of the computer's access level ([D-6]; LEN-11), from which
+ * PageSpace's signing allow-set is derived; `agentExceptions` is the
+ * OWNER-ONLY list of per-agent exceptions (LEN-13); `paused` is the OWNER-ONLY
+ * Stop / Resume of its grants (GA wave 3); and `visibleToGlobalAssistant` is
+ * the OWNER-ONLY choice of whether the owner's assistants may reach this
+ * environment at all. A body carrying more than one could not be answered
+ * with one status code without a partial write, so it is refused at the
+ * boundary — and `serverPolicy` is no longer a field: a stale client that
+ * still sends one is refused rather than obeyed.
  */
 export const patchDriveEnvRequestSchema = z
   .object({
     name: driveEnvNameSchema.optional(),
-    serverPolicy: driveEnvServerPolicySchema.optional(),
+    accessLevel: driveEnvAccessLevelSchema.optional(),
+    // The refined list: an assistant may be named at most once (LEN-13).
+    agentExceptions: agentExceptionsSchema.optional(),
     paused: z.boolean().optional(),
     visibleToGlobalAssistant: z.boolean().optional(),
   })
   .strict()
-  .refine((body) => [body.name, body.serverPolicy, body.paused, body.visibleToGlobalAssistant].filter((field) => field !== undefined).length === 1, { message: 'Exactly one of name, serverPolicy, paused or visibleToGlobalAssistant is required' });
+  .refine((body) => [body.name, body.accessLevel, body.agentExceptions, body.paused, body.visibleToGlobalAssistant].filter((field) => field !== undefined).length === 1, { message: 'Exactly one of name, accessLevel, agentExceptions, paused or visibleToGlobalAssistant is required' });
 
 export type PatchDriveEnvRequest = z.infer<typeof patchDriveEnvRequestSchema>;
 

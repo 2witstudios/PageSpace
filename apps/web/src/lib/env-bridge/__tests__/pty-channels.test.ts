@@ -318,12 +318,26 @@ describe('PtyChannelRegistry', () => {
       expect(t.registry.beginAnswer('ch_1')).toBe(false);
     });
 
-    it('given a click the machine could not verify (approval_unproven), should keep waiting', async () => {
+    it('LEN-1: a click the machine REFUSED as a decision ends the waiting terminal denied', async () => {
+      const t = setup(() => askPending(Date.now() + 60_000));
+      const r = recorder();
+      await t.registry.open({ envId: ENV, principal: PRINCIPAL, cols: 80, rows: 24, listener: r.listener });
+      expect(t.registry.completeApproval('ch_1', { type: 'grant_denied', grantId: 'grant_2', reason: 'approval_mismatch', sig: 'AAAA' })).toBe(true);
+      expect(r.events).toEqual(['pending:ch_1', 'exit:null:denied']);
+    });
+
+    it('LEN-1 rollout: a daemon that predates one-click approvals answers approval_unproven — it used no decision, so the waiting terminal keeps waiting', async () => {
       const t = setup(() => askPending(Date.now() + 60_000));
       const r = recorder();
       await t.registry.open({ envId: ENV, principal: PRINCIPAL, cols: 80, rows: 24, listener: r.listener });
       expect(t.registry.completeApproval('ch_1', { type: 'grant_denied', grantId: 'grant_2', reason: 'approval_unproven', sig: 'AAAA' })).toBe(true);
+      // Nothing ended: the question still stands for the terminal's own prompt.
       expect(r.events).toEqual(['pending:ch_1']);
+      expect(t.registry.beginAnswer('ch_1')).toBe(true);
+      t.registry.endAnswer('ch_1');
+      // …so a later answer to that same question is still taken.
+      expect(t.registry.completeApproval('ch_1', { type: 'grant_denied', grantId: 'grant_2', reason: 'declined', sig: 'AAAA' })).toBe(true);
+      expect(r.events).toEqual(['pending:ch_1', 'exit:null:declined']);
     });
 
     it('given a deny, or the question expiring, should end the waiting terminal', async () => {
@@ -362,6 +376,16 @@ describe('PtyChannelRegistry', () => {
     const t = setup(() => ({ type: 'grant_denied', grantId: 'g', reason: 'op_not_advertised', sig: 'AAAA' }));
     const r = recorder();
     expect(await t.registry.open({ envId: ENV, principal: PRINCIPAL, cols: 80, rows: 24, listener: r.listener })).toEqual({ kind: 'ended', reason: 'unsupported' });
+  });
+
+  it('a daemon that predates one-click approvals (approval_unproven) and one with nowhere to ask (ask_unavailable) end with DIFFERENT reasons, so the pane can advise differently for each', async () => {
+    // The first is told to update PageSpace on that computer; the second to approve where the daemon itself asks.
+    for (const [denial, reason] of [['approval_unproven', 'approval_unproven'], ['ask_unavailable', 'approval_unavailable']] as const) {
+      const t = setup(() => ({ type: 'grant_denied', grantId: 'g', reason: denial, sig: 'AAAA' }));
+      const r = recorder();
+      expect(await t.registry.open({ envId: ENV, principal: PRINCIPAL, cols: 80, rows: 24, listener: r.listener }), denial).toEqual({ kind: 'ended', reason });
+      expect(r.events).toEqual([`exit:null:${reason}`]);
+    }
   });
 
   it('passes a Desktop permission refusal through to the terminal pane', async () => {

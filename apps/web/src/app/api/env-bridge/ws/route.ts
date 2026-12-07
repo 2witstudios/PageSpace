@@ -434,6 +434,29 @@ export async function UPGRADE(client: WebSocket, server: WebSocketServer, reques
     // The first server frame acknowledges the hello (the daemon maps it to hello_ack).
     sendPing();
     pingTimer = setInterval(sendPing, ENV_BRIDGE_PING_INTERVAL_MS);
+    // THE ACCESS LEVEL (LEN-8) reaches the machine on every connect: the level
+    // the row carries now, as a signed update, acknowledged by the machine's
+    // signature or delivered again on the next heartbeat. Not held on: a
+    // grant that arrives ahead of it is decided at no more than the machine's
+    // DEFAULT — the daemon caps its own level at Ask me on every new socket
+    // and keeps it there until this frame arrives on that socket, so a level
+    // the owner lowered while the machine was away cannot leak through the
+    // first command after a reconnect. PageSpace's signing allow-set already
+    // follows the stored level, so nothing can be signed that the new level
+    // forbids.
+    void import('@/lib/env-bridge/access-level')
+      .then(({ deliverEnvAccessLevel }) => deliverEnvAccessLevel({ envId }))
+      .then((delivered) => {
+        if (delivered.ok) {
+          auditRequest(request, {
+            eventType: 'data.write', userId, resourceType: RESOURCE_TYPE, resourceId: envId, riskScore: 0,
+            details: { originalEvent: 'env_bridge_access_level_delivered', machine: delivered.machine.kind },
+          });
+        }
+      })
+      .catch((error: unknown) => {
+        dropFrame('env_bridge_access_level_delivery_error', { error: error instanceof Error ? error.message : String(error) }, 0.2);
+      });
   };
 
   const onPong = async () => {
@@ -484,6 +507,24 @@ export async function UPGRADE(client: WebSocket, server: WebSocketServer, reques
           resourceId: envId,
           riskScore: 0,
           details: { originalEvent: 'env_bridge_pause_delivered', pausedAt: stop.toISOString(), machine: delivered.ok ? delivered.machine.kind : delivered.reason, ...(delivered.ok && delivered.machine.kind === 'acknowledged' && { killed: delivered.machine.killed }) },
+        });
+      }
+    }
+    // THE ACCESS LEVEL (LEN-8) reaches this replica here too: a level the
+    // owner changed elsewhere, or an ack that was lost, is delivered on every
+    // pong until the machine signs for the level the row carries — so a
+    // change lands within one ping interval wherever it was made. A computer
+    // with no level yet (paired before levels existed) is delivered nothing.
+    if (sibling && sibling.accessLevel !== null && metadata?.accessLevelAcked !== sibling.accessLevel) {
+      const { deliverEnvAccessLevel } = await import('@/lib/env-bridge/access-level');
+      const delivered = await deliverEnvAccessLevel({ envId });
+      if (delivered.ok) {
+        auditRequest(request, {
+          eventType: 'data.write', userId, resourceType: RESOURCE_TYPE, resourceId: envId, riskScore: 0,
+          details: {
+            originalEvent: 'env_bridge_access_level_delivered', ...('level' in delivered.machine && { level: delivered.machine.level }), machine: delivered.machine.kind,
+            ...(delivered.machine.kind === 'acknowledged' && { effectiveLevel: delivered.machine.effectiveLevel }),
+          },
         });
       }
     }

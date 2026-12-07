@@ -59,37 +59,30 @@ export interface GrantPrincipal {
  * pinned server key, so the daemon verifies it with the key it already
  * holds and it cannot be moved onto another grant. The daemon honours it
  * ONLY against a request it froze itself under `challengeId` (leaf 7).
+ *
+ * It carries the DECISION and the SCOPE and nothing else (LEN-1). Until
+ * 2026-12 it also carried a WebAuthn assertion the machine verified against
+ * passkeys pinned at enrolment ("hardening B"). The founder ruled that no
+ * request asks for re-authentication, so the click is trusted on the
+ * signed-in owner's session instead — the same trust the rest of the app
+ * places in it — and the assertion is gone from the wire (ADR 0010). What
+ * still stops the server's word from being the WHOLE story is unchanged:
+ * the challenge lookup, the byte-compare against the frozen request, the
+ * expiry check. The SCOPE is not among them: it is the server's word, signed
+ * with the grant's key, and the machine stores it as signed (ADR 0010,
+ * accepted consequence).
  */
 export interface ApprovalIntent {
   readonly challengeId: string;
-  /** How long the machine should remember the approval — the owner's choice on the card. */
-  readonly scope: 'once' | 'session' | '30d' | 'until_revoked';
+  /**
+   * How long the machine should remember the approval — the owner's choice
+   * on the card: `once`, `chat` (this conversation only, LEN-3), `session`
+   * (the terminal prompt: until the daemon stops), `30d` or `until_revoked`.
+   */
+  readonly scope: 'once' | 'chat' | 'session' | '30d' | 'until_revoked';
   /** ms since epoch; the click is refused after this (the challenge's own TTL is the grant that froze it). */
   readonly expiresAt: number;
-  /**
-   * THE PROOF A HUMAN CLICKED (hardening B, leaf B3). A WebAuthn assertion
-   * from one of the passkeys the machine pinned at enrolment, over a
-   * challenge derived from the exact request the machine froze
-   * (`owner-approval.ts`). The server RELAYS it — it does not verify and
-   * discard it, as the step-up flow does — because the party that has to be
-   * convinced is the machine, and the machine will not be convinced by the
-   * server.
-   *
-   * Optional on the WIRE so that its absence is answered with the precise
-   * `approval_unproven` rather than a blanket `malformed` on the whole grant.
-   * It is NOT optional in effect: the daemon refuses a click without one
-   * (leaf B5).
-   */
-  readonly assertion?: ApprovalAssertion;
 }
-
-/**
- * The four fields of a WebAuthn assertion, all base64url exactly as
- * `@simplewebauthn/browser` returns them. Declared HERE rather than in
- * `owner-approval.ts` because it is part of the grant's wire format and the
- * canonical bytes `encodeGrant` produces; the verifier imports it back.
- */
-export type ApprovalAssertion = z.infer<typeof approvalAssertionSchema>;
 
 export interface Grant {
   readonly grantId: string;
@@ -106,6 +99,16 @@ export interface Grant {
   readonly nonce: string;
   /** Present only on a grant re-issued by the owner's click (GA wave 2). */
   readonly approvalIntent?: ApprovalIntent;
+  /**
+   * THE PER-AGENT "ASK ME" MARK (LEN-14). Present only when the request
+   * comes from an agent the owner gave an Ask me exception on a Full access
+   * computer: the machine then skips its pre-approved shortcut and asks for
+   * this request as if the level were Ask me. Under the grant's signature
+   * like every other field, so the mark cannot be added, removed or altered
+   * in flight — an unsigned mark is a `bad_signature`, never a silent ask.
+   * Only `true` exists: a mark can only make the machine ask MORE.
+   */
+  readonly approvalRequired?: true;
 }
 
 export type GrantDenyReason =
@@ -174,28 +177,11 @@ const principalSchema = z
 
 // `.strict()` everywhere: an extra field is not "ignored", it is a malformed
 // grant. A privileged-looking `isAdmin: true` riding along must fail closed.
-/**
- * Bounds are generous ceilings on real WebAuthn values, present so hostile
- * bytes cost nothing to refuse; `.strict()` for the same reason every schema
- * here is.
- */
-export const approvalAssertionSchema = z
-  .object({
-    credentialId: z.string().min(1).max(1024),
-    /** base64url; at least 37 bytes decoded (32-byte rpIdHash + flags + counter). */
-    authenticatorData: z.string().min(1).max(4096),
-    clientDataJSON: z.string().min(1).max(8192),
-    /** base64url ASN.1 DER ECDSA signature. */
-    signature: z.string().min(1).max(1024),
-  })
-  .strict();
-
 const approvalIntentSchema = z
   .object({
     challengeId: z.string().min(1),
-    scope: z.enum(['once', 'session', '30d', 'until_revoked']),
+    scope: z.enum(['once', 'chat', 'session', '30d', 'until_revoked']),
     expiresAt: z.number().int().nonnegative(),
-    assertion: approvalAssertionSchema.optional(),
   })
   .strict();
 
@@ -210,6 +196,7 @@ const grantSchema = z
     exp: z.number().int().nonnegative(),
     nonce: z.string().min(1),
     approvalIntent: approvalIntentSchema.optional(),
+    approvalRequired: z.literal(true).optional(),
   })
   .strict();
 
@@ -239,21 +226,11 @@ export function encodeGrant(grant: Grant): Uint8Array {
         challengeId: grant.approvalIntent.challengeId,
         scope: grant.approvalIntent.scope,
         expiresAt: grant.approvalIntent.expiresAt,
-        // Appended only when present, for the same reason the intent itself
-        // is: a grant that carried no assertion keeps the exact bytes it had.
-        // Under the server's signature like every other field, so the
-        // assertion cannot be swapped or stripped in flight — though the
-        // machine's own check is what actually decides (leaf B4).
-        ...(grant.approvalIntent.assertion !== undefined && {
-          assertion: {
-            credentialId: grant.approvalIntent.assertion.credentialId,
-            authenticatorData: grant.approvalIntent.assertion.authenticatorData,
-            clientDataJSON: grant.approvalIntent.assertion.clientDataJSON,
-            signature: grant.approvalIntent.assertion.signature,
-          },
-        }),
       },
     }),
+    // Appended only when present, for the same reason (LEN-14): an unmarked
+    // grant keeps the bytes it always had.
+    ...(grant.approvalRequired === true && { approvalRequired: true }),
   };
   return new TextEncoder().encode(JSON.stringify(canonical));
 }
@@ -292,26 +269,6 @@ const BASE64_RE = /^[A-Za-z0-9+/]+={0,2}$/;
 export function decodeBase64(value: string): Uint8Array | null {
   if (value.length === 0 || value.length % 4 !== 0 || !BASE64_RE.test(value)) return null;
   return new Uint8Array(Buffer.from(value, 'base64'));
-}
-
-const BASE64URL_RE = /^[A-Za-z0-9_-]+$/;
-
-/**
- * Strict base64url → bytes; `null` for anything that is not well-formed
- * base64url. WebAuthn speaks base64url everywhere (credential ids,
- * `authenticatorData`, `clientDataJSON`, signatures, and the challenge inside
- * client data), so the owner-approval gate needs this alongside the standard
- * base64 the wire uses for keys and signatures. Unpadded, as WebAuthn emits:
- * a length of `4n + 1` is impossible for real base64url and is refused.
- */
-export function decodeBase64Url(value: string): Uint8Array | null {
-  if (value.length === 0 || value.length % 4 === 1 || !BASE64URL_RE.test(value)) return null;
-  return new Uint8Array(Buffer.from(value, 'base64url'));
-}
-
-/** Bytes → unpadded base64url, the encoding every WebAuthn field and derived challenge uses. */
-export function encodeBase64Url(bytes: Uint8Array): string {
-  return Buffer.from(bytes).toString('base64url');
 }
 
 /**

@@ -25,8 +25,8 @@ describe('drive_env_approvals — columns', () => {
     expect(columns.id.hasDefault).toBe(false);
   });
 
-  it('the durable scope set excludes `once` and the CHECK is built from it', () => {
-    expect([...DRIVE_ENV_APPROVAL_SCOPES]).toEqual(['session', '30d', 'until_revoked']);
+  it('the durable scope set excludes `once` and the CHECK is built from it; `chat` joined it with LEN-3 (remembered for one chat, tied to the daemon epoch like session)', () => {
+    expect([...DRIVE_ENV_APPROVAL_SCOPES]).toEqual(['chat', 'session', '30d', 'until_revoked']);
     expect(checkSql('drive_env_approvals_scope_check')).toContain(`IN (${DRIVE_ENV_APPROVAL_SCOPES.map((s) => `'${s}'`).join(', ')})`);
   });
 

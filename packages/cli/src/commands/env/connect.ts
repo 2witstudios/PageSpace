@@ -17,7 +17,13 @@
  *  - `ask` mode asks in the terminal when there is one, and otherwise (or
  *    with PAGESPACE_ENV_ASK=chat) freezes each request under a challenge for
  *    the owner's click in the PageSpace chat (GA wave 2, Tier B) — never a
- *    silent deny, never a silent allow.
+ *    silent deny, never a silent allow. No passkey is involved anywhere
+ *    (LEN-1, ADR 0010): the click is the signed-in owner's, and the machine
+ *    still runs only the exact request it froze.
+ *  - the computer's ACCESS LEVEL (LEN-7) arrives as a server-signed update on
+ *    connect; until then the daemon runs at Ask me. Each applied level is
+ *    said out loud here, with the level this machine EFFECTIVELY applies once
+ *    its policy file is taken into account.
  *
  * AUTH-EXEMPT (`run.ts`): a machine has no login; its key is its credential.
  * Long-running (`routes.ts`): the handler resolves once the first connect is
@@ -38,15 +44,14 @@ import { machineProfileName } from '../../credentials/serialize.js';
 import { EXIT_RUNTIME_ERROR, EXIT_SUCCESS, EXIT_USAGE_ERROR } from '../../exit-codes.js';
 import type { CommandHandler } from '../../router/router.js';
 import { signWithMachineKey, type SignWithMachineKey } from '../../env-bridge/keypair.js';
-import { createEphemeralX25519, ed25519Verify, envBridgeHash, envBridgeHkdf, envBridgeHmac, envBridgeSha256, webauthnVerify } from '../../env-bridge/crypto.js';
-import type { PinnedOwnerApproval } from '../../env-bridge/lib-core.js';
+import { createEphemeralX25519, ed25519Verify, envBridgeHash, envBridgeHkdf, envBridgeHmac } from '../../env-bridge/crypto.js';
 import { createAuditLog, defaultAuditPath } from '../../env-bridge/audit-log.js';
 import { createAskPrompter, describeScope, describeSubject } from '../../env-bridge/ask.js';
 import { createApprovalsStore, defaultApprovalsPath, writeApprovalsFile } from '../../env-bridge/approvals-store.js';
 import { createChallengeStore } from '../../env-bridge/challenge-store.js';
 import { NO_POSIX_SHELL_MESSAGE, resolveCommand, windowsApprovalArgv0, type CommandResolverDeps } from '../../env-bridge/command-resolver.js';
-import { APPROVAL_SCOPES, type ApprovalScope } from '../../env-bridge/lib-core.js';
-import { createDispatcher, daemonCapabilities } from '../../env-bridge/dispatcher.js';
+import { ACCESS_LEVEL_LABELS, DEFAULT_APPROVAL_SCOPE, TERMINAL_APPROVAL_SCOPES, type ApprovalScope } from '../../env-bridge/lib-core.js';
+import { createDispatcher, daemonCapabilities, type AccessLevelApplied } from '../../env-bridge/dispatcher.js';
 import { loadNodePtyRunner, type PtyRunner } from '../../env-bridge/pty-runner.js';
 import { createPtySessions } from '../../env-bridge/pty-sessions.js';
 import { createNodeExecRunner, type ExecRunner } from '../../env-bridge/exec-runner.js';
@@ -147,7 +152,6 @@ export interface EnvConnectHandlerDeps {
   /** Test hook: observe the live connection and runner. */
   readonly desktop?: {
     policyContent: string;
-    operationLimit: ServerPolicy;
     isApprovedRootAvailable: () => boolean;
     onStatus: (status: 'connected' | 'reconnecting' | 'revoked') => void;
   };
@@ -165,20 +169,26 @@ function askInChat(ctx: ConnectContext): boolean {
 }
 
 /**
- * What this daemon will accept as proof of the owner's click, said plainly at
- * start (hardening B, leaf B5). Three honest states, and the one that matters
- * — nothing pinned — says both what will happen and how to fix it.
+ * What the daemon says when PageSpace sets this computer's access level
+ * (LEN-8). Two facts, both out loud: the level the owner chose in PageSpace,
+ * and the level THIS machine applies once its own policy file is taken into
+ * account — because a policy file can lower the level and never raise it,
+ * and an owner who chose Full access and is still being asked deserves to
+ * know why, in one line, where the question appears.
  */
-export function describeOwnerApprovalForConnect(pinned: PinnedOwnerApproval | undefined, chatAsks: boolean): string {
-  const count = pinned?.credentials.length ?? 0;
-  if (count > 0) {
-    return `Owner credentials: ${count} passkey${count === 1 ? '' : 's'} pinned (${pinned!.origin}). An approval in the PageSpace chat must be signed by one of them, over the exact request this machine froze; PageSpace cannot produce one, and cannot add a key to this list. "pagespace env owner-keys" shows them.`;
+export function describeAppliedAccessLevel(applied: AccessLevelApplied): string {
+  const head = `Access level: ${ACCESS_LEVEL_LABELS[applied.level]} (set in PageSpace).`;
+  if (applied.effective === 'none') return `${head} This machine applies nothing: its policy file denies everything.`;
+  const effective = ACCESS_LEVEL_LABELS[applied.effective];
+  if (applied.effective === applied.level) {
+    // Commands run silently, but a terminal is still a question: said here, so the owner is not surprised by it.
+    const terminal = applied.effective === 'full_access' && applied.terminalsAsk ? ' Commands run without asking; a terminal still asks, because this policy file does not list pty_open.' : '';
+    return `${head} This machine applies ${effective}.${terminal}`;
   }
-  const reason = pinned === undefined ? 'this machine pinned none when it enrolled' : 'you had no passkey registered when this machine enrolled';
-  const consequence = chatAsks
-    ? 'so approvals in the PageSpace chat will be REFUSED and nothing will run through them'
-    : 'so approvals in the PageSpace chat will be REFUSED; requests that are not pre-approved will prompt in this terminal instead';
-  return `Owner credentials: NONE pinned — ${reason}, ${consequence}. Register a passkey in PageSpace and RE-ENROL this machine to use chat approvals; a key can never be added to a machine afterwards, by PageSpace or by anyone else, which is what makes the check worth anything.`;
+  const why = applied.effective === 'files_only'
+    ? 'its policy file refuses commands and terminals'
+    : 'its policy file does not pre-approve commands, so each one waits for your approval';
+  return `${head} This machine applies ${effective}: ${why}. A policy file can lower the level and never raise it.`;
 }
 
 export function pidFilePath(homedir: string, enrollmentId: string): string {
@@ -233,7 +243,12 @@ export function createEnvConnectHandler(deps: EnvConnectHandlerDeps) {
       ctx.stderr.write(`${describePolicyRefusal(loaded.reason ?? 'missing', policyPath)}\n`);
     } else {
       ctx.stderr.write(`Policy ${policyPath}: mode ${loaded.policy.mode}, principals ${loaded.policy.principals.join(', ') || '(none)'}, ops ${loaded.policy.ops.join(', ') || '(none)'}, roots ${loaded.policy.roots.join(', ')}\n`);
-      for (const warning of describePolicyWarnings(loaded.policy, { homedir: deps.homedir }, deps.platform)) ctx.stderr.write(`${warning.message}\n`);
+      // A Desktop worker's policy is SYNTHESIZED (desktop-worker.ts): the level alone decides, and its
+      // owner has no file to edit — the warnings would point at ops the owner cannot remove. A CLI
+      // daemon's policy is the owner's own file, where the warning is advice they can act on.
+      if (!deps.desktop) {
+        for (const warning of describePolicyWarnings(loaded.policy, { homedir: deps.homedir }, deps.platform)) ctx.stderr.write(`${warning.message}\n`);
+      }
       if (loaded.policy.mode === 'ask') {
         ctx.stderr.write(
           askInChat(ctx)
@@ -243,12 +258,6 @@ export function createEnvConnectHandler(deps: EnvConnectHandlerDeps) {
       }
     }
 
-    // ONE clear line about what this machine will accept as proof that a human
-    // clicked (hardening B, leaf B5) — printed before anything can be asked,
-    // because "chat approvals will be refused" is not a thing to discover
-    // mid-session from a denial code.
-    ctx.stderr.write(`${describeOwnerApprovalForConnect(credential.ownerApproval, askInChat(ctx))}\n`);
-
     const log = (line: string) => ctx.stderr.write(`[env connect] ${line}\n`);
     const auditPath = defaultAuditPath(ctx.env, deps.homedir);
     const audit = createAuditLog({ appendLine: (line) => deps.appendAuditLine(auditPath, line), now: deps.now, onError: log });
@@ -256,8 +265,9 @@ export function createEnvConnectHandler(deps: EnvConnectHandlerDeps) {
     // owner's policy carries is honoured — it is their own file — and audited
     // ONCE at connect, so the trail says what this daemon started with. The
     // loop is over CODES: a new warning is audited by existing, not by adding
-    // another special case here.
-    if (loaded.policy !== null) {
+    // another special case here. A Desktop worker's policy is not the owner's
+    // file (see above), so it is audited with none.
+    if (loaded.policy !== null && !deps.desktop) {
       for (const warning of describePolicyWarnings(loaded.policy, { homedir: deps.homedir }, deps.platform)) {
         await audit.record({ grantId: null, principal: null, op: 'policy', verdict: `policy_warning:${warning.code}`, argsHash: null, exitCode: null });
       }
@@ -285,6 +295,8 @@ export function createEnvConnectHandler(deps: EnvConnectHandlerDeps) {
     // Tier B: a request the terminal cannot (or should not) be asked about is
     // frozen here and answered by the owner's click in the chat.
     const challenges = createChallengeStore({ newId: deps.challengeId });
+    // The owner's home folder as the core compares paths: POSIX as-is, Windows in bridge form.
+    const bridgeHomedir = deps.platform === 'win32' ? platformPaths(deps.platform).toBridge(deps.homedir) : deps.homedir;
 
     // Durable approvals (GA wave 2): the machine's own file, through the same
     // one-descriptor adapter and trust rules as the policy. Re-read at every
@@ -297,6 +309,7 @@ export function createEnvConnectHandler(deps: EnvConnectHandlerDeps) {
         ? `Approvals ${approvalsPath}: ${approvalsLoaded.approvals.length} in force.\n`
         : `Approvals ${approvalsPath}: ignored (${approvalsLoaded.reason}) — every non-pre-approved request will ask.\n`,
     );
+    ctx.stderr.write("Access level: Ask me until PageSpace sends this computer's level, which it does on connect and whenever you change it in the environment's settings.\n");
 
     const dispatcher = createDispatcher({
       envId: credential.envId,
@@ -311,7 +324,6 @@ export function createEnvConnectHandler(deps: EnvConnectHandlerDeps) {
       startedAt: deps.now(),
       nonces: createDaemonNonceStore(),
       policy: () => deps.desktop?.isApprovedRootAvailable() === false ? null : loaded.policy,
-      localOperationLimit: deps.desktop?.operationLimit.ops,
       probe: deps.probe,
       ...(deps.platform === 'win32' && { toBridgePath: platformPaths(deps.platform).toBridge }),
       statMode: deps.statMode,
@@ -330,10 +342,14 @@ export function createEnvConnectHandler(deps: EnvConnectHandlerDeps) {
       },
       ids: { approvalId: deps.approvalId },
       challenges,
-      // The owner's pinned passkeys (hardening B): what lets this daemon
-      // verify the click itself instead of trusting the server that sent it.
-      ...(credential.ownerApproval !== undefined && { ownerApproval: { pinned: credential.ownerApproval, sha256: envBridgeSha256, verifyWebauthn: webauthnVerify } }),
       preferChat: askInChat(ctx),
+      // The owner's home folder, in the form the core compares paths in, for
+      // the always-ask seatbelt (LEN-9).
+      ...(bridgeHomedir !== null && { homedir: bridgeHomedir }),
+      // Said out loud when PageSpace sets this computer's level (LEN-8).
+      onAccessLevel: deps.desktop
+        ? (applied) => log(describeAppliedAccessLevel(applied).toLowerCase())
+        : (applied) => ctx.stderr.write(`${describeAppliedAccessLevel(applied)}\n`),
       log,
       limits: DEFAULT_FRAME_LIMITS,
     });
@@ -380,10 +396,8 @@ export function createEnvConnectHandler(deps: EnvConnectHandlerDeps) {
       // attested inside the signed hello, so the server may expire this process's session approvals when it changes.
       hello: () => signHello({
         type: 'hello', envId: credential.envId, policyDigest: loaded.digest, daemonEpoch,
-        capabilities: {
-          ...daemonCapabilities(pty !== undefined),
-          shell: deps.desktop?.operationLimit.ops.includes('exec') ?? true,
-        },
+        // What this machine CAN do. What it MAY do is the access level's to say (LEN-7), decided per request.
+        capabilities: daemonCapabilities(pty !== undefined),
       }, { privateKey: credential.privateKey, sign: deps.sign }),
       dispatcher,
       audit,
@@ -549,8 +563,8 @@ async function clackConfirm(message: string): Promise<boolean> {
 async function clackChooseScope(subjects: readonly string[]): Promise<ApprovalScope> {
   const answer = await clack.select<ApprovalScope>({
     message: `Remember this approval of ${subjects.map(describeSubject).join(', ')} for how long?`,
-    initialValue: '30d',
-    options: APPROVAL_SCOPES.map((scope) => ({ value: scope, label: describeScope(scope) })),
+    initialValue: DEFAULT_APPROVAL_SCOPE,
+    options: TERMINAL_APPROVAL_SCOPES.map((scope) => ({ value: scope, label: describeScope(scope) })),
   });
   if (clack.isCancel(answer)) throw new Error('cancelled');
   return answer;
@@ -600,7 +614,8 @@ export function createDesktopEnvConnectHandler(overrides: Pick<EnvConnectHandler
     ...nodeEnvConnectDeps,
     ...overrides,
     pidFile: { write: async () => {}, remove: async () => {} },
-    createPtyRunner: overrides.desktop?.operationLimit.ops.includes('pty_open') ? loadNodePtyRunner : async () => null,
+    // The level decides whether a terminal may open (LEN-7); the runner is loaded wherever the native library is.
+    createPtyRunner: loadNodePtyRunner,
     fetch: (input, init) => fetch(input, { ...init, signal: AbortSignal.timeout(20_000) }),
   });
 }

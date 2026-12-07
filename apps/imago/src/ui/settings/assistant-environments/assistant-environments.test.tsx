@@ -28,6 +28,7 @@ function settings(defaultEnvironmentId: string | null): AssistantEnvironmentSett
         ...base, id: 'local', name: 'Laptop', label: 'Laptop', substrate: 'local', status: 'disconnected',
         enrolled: true, ownerId: 'owner', capabilities: null, paused: false,
         serverPolicy: { ops: ['exec'], checkpoint: false },
+        accessLevel: 'ask_me', effectiveAccessLevel: null, agentExceptions: [],
       },
       canManageDrive: false, selectable: false, driveName: null, revoked: false,
     }],
@@ -67,7 +68,7 @@ describe('Imago assistant environments', () => {
     renderSettings();
     expect(await screen.findByText('Home')).toBeVisible();
     expect(screen.getByText('Default', { exact: true })).toBeVisible();
-    expect(screen.getByText('Local machine · Offline')).toBeVisible();
+    expect(screen.getByText('Local machine · Offline · Ask me')).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Set Laptop as default' })).toBeNull();
     const select = screen.getByRole('button', { name: 'Set Project cloud as default' });
     select.focus();
@@ -136,12 +137,73 @@ describe('Imago assistant environments', () => {
     ] });
     renderSettings();
     expect(await screen.findByText('Default unavailable')).toBeVisible();
-    for (const status of ['Revoked', 'Awaiting enrollment', 'Stopped', 'Connecting', 'Offline', 'Connected · assistant access off',
-      'Connected · no operations allowed', 'Connected · unavailable to the assistant', 'Connected']) {
+    // A machine that has nothing to apply a level to shows its status alone; every other one shows its level too.
+    for (const status of ['Revoked', 'Awaiting enrollment']) {
       expect(screen.getByText(`Local machine · ${status}`, { exact: true })).toBeVisible();
     }
+    for (const status of ['Stopped', 'Connecting', 'Offline']) {
+      expect(screen.getByText(`Local machine · ${status} · Ask me`, { exact: true })).toBeVisible();
+    }
+    // LEN-11: a connected or offline machine shows its status and its level on ONE line — the same line Classic shows —
+    // and nothing says "assistant access off" or "no operations allowed" any more: the level is the one setting.
+    expect(screen.getByText('Local machine · Offline · Ask me', { exact: true })).toBeVisible();
+    expect(screen.getAllByText('Local machine · Connected · Ask me', { exact: true })).toHaveLength(4);
+    expect(document.body.textContent).not.toMatch(/assistant access off|no operations allowed|Operations PageSpace may request/);
     expect(screen.queryByLabelText('Manage Revoked laptop')).toBeNull();
     expect(screen.getByRole('button', { name: 'Set Online computer as default' })).toBeVisible();
+  });
+
+  it('LEN-11: the level is ONE control on the machine\'s row, changeable without opening Manage, and choosing Full access asks once', async () => {
+    api.fetchJSON.mockResolvedValue(settings('local'));
+    renderSettings();
+    const row = (await screen.findByRole('combobox', { name: 'Access level for Laptop' })).closest<HTMLElement>('[data-testid="env-access-local"]');
+    if (!row) throw new Error('Expected the row controls');
+    const level = within(row).getByRole('combobox', { name: 'Access level for Laptop' });
+    expect(level).toHaveValue('ask_me');
+    // The per-operation checkboxes are gone; nothing of the level is hidden behind "Manage".
+    expect(screen.queryByText('Operations PageSpace may request')).toBeNull();
+    expect(within(row).queryByTestId('env-local-access-level-confirm')).toBeNull();
+    fireEvent.change(level, { target: { value: 'files_only' } });
+    await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/api/drives/home/envs/local', { accessLevel: 'files_only' }));
+    expect(within(row).queryByTestId('env-local-access-level-confirm')).toBeNull();
+
+    fireEvent.change(level, { target: { value: 'full_access' } });
+    const confirm = within(row).getByTestId('env-local-access-level-confirm');
+    expect(confirm).toHaveTextContent('Give Laptop Full access?');
+    expect(confirm).toHaveTextContent('a seatbelt for common accidents and not a boundary');
+    expect(api.patch).toHaveBeenCalledTimes(1);
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Cancel' }));
+    expect(within(row).queryByTestId('env-local-access-level-confirm')).toBeNull();
+    expect(api.patch).toHaveBeenCalledTimes(1);
+    fireEvent.change(level, { target: { value: 'full_access' } });
+    fireEvent.click(within(row).getByRole('button', { name: 'Give Full access' }));
+    await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/api/drives/home/envs/local', { accessLevel: 'full_access' }));
+  });
+
+  it('LEN-13: the owner adds an exception for the assistant from the row, and Ask me appears as a choice only on a Full access computer', async () => {
+    const fixture = settings('local');
+    const local = fixture.environments[1];
+    if (!local) throw new Error('Expected the local fixture');
+    api.fetchJSON.mockResolvedValue({ ...fixture, environments: [
+      { ...local, env: { ...local.env, substrate: 'local', id: 'asking', label: 'Asking computer', accessLevel: 'ask_me', agentExceptions: [] } },
+      { ...local, env: { ...local.env, substrate: 'local', id: 'full', label: 'Full computer', accessLevel: 'full_access', agentExceptions: [{ agent: 'global', level: 'no_access' }] } },
+    ] });
+    renderSettings();
+    const addControls = await screen.findAllByRole('combobox', { name: 'Add an exception for an assistant' });
+    const asking = addControls[0]!.closest<HTMLElement>('[data-testid="env-access-asking"]');
+    if (!asking) throw new Error('Expected the asking row');
+    // Adding picks the assistant; the exception it adds is No access — the only one offered while the computer is at Ask me.
+    expect([...asking.querySelector('[data-testid="env-asking-agent-exceptions"]')!.querySelectorAll('option')].map((option) => option.textContent)).toEqual(['Add an exception…', 'Your assistant']);
+    fireEvent.change(within(asking).getByRole('combobox', { name: 'Add an exception for an assistant' }), { target: { value: 'global' } });
+    await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/api/drives/home/envs/asking', { agentExceptions: [{ agent: 'global', level: 'no_access' }] }));
+
+    const full = screen.getByTestId('env-access-full');
+    expect(within(full).getByRole('combobox', { name: 'Exception for Your assistant' })).toHaveValue('no_access');
+    expect([...full.querySelectorAll('option')].map((option) => option.textContent)).toContain('Ask me');
+    fireEvent.change(within(full).getByRole('combobox', { name: 'Exception for Your assistant' }), { target: { value: 'ask_me' } });
+    await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/api/drives/home/envs/full', { agentExceptions: [{ agent: 'global', level: 'ask_me' }] }));
+    fireEvent.click(within(full).getByRole('button', { name: 'Remove the exception for Your assistant' }));
+    await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/api/drives/home/envs/full', { agentExceptions: [] }));
   });
 
   it('keeps Home beside managed environments and uses the normal drive settings actions', async () => {

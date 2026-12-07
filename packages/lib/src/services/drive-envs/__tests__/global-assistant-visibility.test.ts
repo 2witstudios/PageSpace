@@ -1,6 +1,10 @@
 /**
- * Leaf A — environment visibility to the GLOBAL ASSISTANT: a per-environment
- * toggle, DEFAULT OFF.
+ * Leaf A — environment visibility to the owner's assistants: a per-environment
+ * toggle. DEFAULT OFF on the column, so the absence of a value is never a
+ * grant — and, since LEN-12 (founder's decision, 2026-12-04), a local computer
+ * CREATED now is written visible from the start, because the assistant could
+ * not see a computer its owner had just paired. Rows that existed before keep
+ * their stored value; there is no migration.
  *
  * The global assistant's context spans every drive a person belongs to, so
  * what it may reach is a deliberate choice rather than a consequence of
@@ -26,7 +30,7 @@ const identity: LocalEnvIdentityDeps = {
 async function harness() {
   const fake = makeDriveEnvStore([], () => NOW);
   const deps = { store: fake.store, getDriveOrgPolicies: async () => null, admitCreator: async () => ({ allowed: true as const }), resolvePayer: async () => ({ payerId: PAYER_ID, tier: 'pro' as const }), now: () => NOW, identity };
-  const created = await createDriveEnv({ driveId: DRIVE_ID, name: 'mac', createdBy: 'owner-1', local: { label: 'mac', ownerId: 'owner-1', serverPolicy: { ops: ['exec'], checkpoint: false } }, deps });
+  const created = await createDriveEnv({ driveId: DRIVE_ID, name: 'mac', createdBy: 'owner-1', local: { label: 'mac', ownerId: 'owner-1' }, deps });
   if (!created.ok) throw new Error(created.reason);
   const later = new Date(NOW.getTime() + 60_000);
   const set = (requesterId: string, visible: boolean) =>
@@ -34,22 +38,34 @@ async function harness() {
   return { fake, envId: created.env.id, set, later };
 }
 
-describe('visibility to the global assistant — default off, owner-only', () => {
-  it('given an environment with no visibility recorded, should be invisible to the global assistant — the default is off and the absence of a value is never a grant', async () => {
+describe('visibility to the owner\'s assistants — on from the start for a new computer, owner-only to change', () => {
+  it('LEN-12: a local computer created now is visible to the owner\'s assistants from the start — the row as MINTED already carries the grant, with nothing further done', async () => {
     const h = await harness();
-    // The row as MINTED, with nothing ever written to the flag.
-    expect(h.fake.rows.get(h.envId)!.visibleToGlobalAssistant).toBe(false);
-    expect(decideEnvReach({ actorId: 'owner-1', conversationKind: 'global', mayRunCodeInEnvDrive: true, env: { substrate: 'local', visibleToGlobalAssistant: false, ownerId: 'owner-1' } })).toEqual({ ok: false, reason: 'not_visible' });
+    expect(h.fake.rows.get(h.envId)!.visibleToGlobalAssistant).toBe(true);
+    const reach = () => decideEnvReach({ actorId: 'owner-1', conversationKind: 'global', mayRunCodeInEnvDrive: true, env: { substrate: 'local', visibleToGlobalAssistant: h.fake.rows.get(h.envId)!.visibleToGlobalAssistant, ownerId: 'owner-1' } });
+    expect(reach()).toEqual({ ok: true });
+    // Visibility is never authority: a non-owner still cannot reach it.
+    expect(decideEnvReach({ actorId: 'someone-else', conversationKind: 'global', mayRunCodeInEnvDrive: true, env: { substrate: 'local', visibleToGlobalAssistant: true, ownerId: 'owner-1' } })).toEqual({ ok: false, reason: 'not_owner' });
+  });
+
+  it('a row that existed before the change keeps its stored value — for such a row the absence of a value is still never a grant', async () => {
+    const h = await harness();
+    // A pre-change row, exactly as it was stored: off.
+    h.fake.rows.set(h.envId, { ...h.fake.rows.get(h.envId)!, visibleToGlobalAssistant: false });
+    expect(decideEnvReach({ actorId: 'owner-1', conversationKind: 'global', mayRunCodeInEnvDrive: true, env: { substrate: 'local', visibleToGlobalAssistant: h.fake.rows.get(h.envId)!.visibleToGlobalAssistant, ownerId: 'owner-1' } })).toEqual({ ok: false, reason: 'not_visible' });
+    // And a Sprite env is never visible by default: a Sprite has no owner to grant it.
+    const cloud = await createDriveEnv({ driveId: DRIVE_ID, name: 'cloud', createdBy: 'owner-1', deps: { store: h.fake.store, getDriveOrgPolicies: async () => null, admitCreator: async () => ({ allowed: true as const }), resolvePayer: async () => ({ payerId: PAYER_ID, tier: 'pro' as const }), now: () => NOW, identity } });
+    expect(cloud.ok && h.fake.rows.get(cloud.env.id)!.visibleToGlobalAssistant).toBe(false);
   });
 
   it('given the owner turns visibility on, should change nothing about who may drive the machine — D-6 owner-only binding is untouched', async () => {
     const h = await harness();
     expect(await h.set('owner-1', true)).toEqual({ ok: true, visibleToGlobalAssistant: true });
     const row = h.fake.local.get(h.envId)!;
-    // The bind policy, the owner, the key and the server policy are all as they were.
+    // The bind policy, the owner, the key and the allow-set derived from the level are all as they were.
     expect(row.bindPolicy).toBe('owner');
     expect(row.ownerId).toBe('owner-1');
-    expect(row.serverPolicy).toEqual({ ops: ['exec'], checkpoint: false });
+    expect(row.serverPolicy).toEqual({ ops: ['fs_read', 'fs_write', 'exec', 'pty_open'], checkpoint: false });
     // And the bind gate still refuses a non-owner on a fully visible env.
     const bindFacts = {
       canRunCode: { ok: true } as const,

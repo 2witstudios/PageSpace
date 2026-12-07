@@ -7,17 +7,19 @@ import { mkdir, readdir, readFile, realpath, stat, unlink, writeFile } from 'nod
 import { hostname, release } from 'node:os';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
+import { accessLevelSchema, type AccessLevel } from '@pagespace/lib/env-bridge/access-level';
 import {
   DESKTOP_PAIRING_POLL_GRACE_MS, desktopPairingDecision, desktopPairingDetails, desktopPairingId, desktopPairingProof,
-  desktopPairingStart, desktopPairingSurfaces, desktopPermissions, desktopPolicyOps, type DesktopPairingSurface,
+  desktopPairingStart, desktopPairingSurfaces, desktopConsentContent, desktopPermissions,
+  type DesktopConsentDetails, type DesktopPairingSurface,
 } from '@pagespace/lib/env-bridge/desktop-pairing';
 import { withPairingDeadline } from '@pagespace/lib/env-bridge/desktop-pairing-client';
 import { APP_IDENTITY } from '../shared/current-app-identity';
 import { getAppOrigin } from './app-url';
 import { getOrLoadSession } from './auth-session';
 import { bridgeConsent, bridgeKeychain, localBridgeNativeExecutable, stopNativeBridgeTools, windowsBridgeRootId } from './local-bridge-native';
-import { reviewBridgePermissions } from './local-bridge-permission-dialog';
-import { windowsBridgeConsent, windowsBridgeKey } from './local-bridge-windows';
+import { parseDesktopConsent, windowsBridgeConsent, bridgeConsentDialog } from './local-bridge-permission-dialog';
+import { windowsBridgeKey } from './local-bridge-windows';
 import { logger } from './logger';
 import { SESSION_COOKIE_NAME } from './session-cookie';
 import { isQuitting, mainWindow, setIsQuitting } from './state';
@@ -30,15 +32,20 @@ const savedPairing = desktopPairingDetails.extend({
   machineName: z.string().min(1).max(64),
   machinePublicKey: z.string().min(1),
   privateKey: z.string().min(1),
-  permissions: desktopPermissions,
-  // The original permissions are part of the signed pairing proof.
+  // LEGACY (LEN-7): the three switches a Desktop build before access levels recorded. A pairing made
+  // now writes none; an older one keeps its stored limit until its owner chooses a level, once.
+  permissions: desktopPermissions.optional(),
   localPermissions: desktopPermissions.optional(),
+  // LEN-10: the one choice a pairing made now records. Absent on a legacy pairing until its owner chooses.
+  accessLevel: accessLevelSchema.optional(),
   root: z.string().min(1),
   rootDevice: z.string(),
   rootInode: z.string(),
   windowsRootId: z.string().regex(/^[0-9a-f]{48}$/).optional(),
 });
 type SavedPairing = z.infer<typeof savedPairing>;
+// `accessLevel` is optional so a server that predates it still answers a status check (it then reads as none).
+const enrollmentStatusSchema = z.object({ enrolled: z.literal(true), accessLevel: accessLevelSchema.nullable().optional() });
 type Status = 'Connected' | 'Reconnecting' | 'Disconnected';
 type Journal = { label: string; envId: string };
 type Running = { child: ChildProcess; status: Status; timer: ReturnType<typeof setInterval> };
@@ -51,8 +58,8 @@ const removing = new Set<string>();
 let generation = 0;
 let suspensions = 0;
 let pairingInProgress = false;
+/** Set while a consent dialog can be open, so a sign-out or quit can abandon its result. */
 let permissionDialog: AbortController | undefined;
-let editingPermissions: string | undefined;
 let permissionSave: Promise<unknown> | undefined;
 let issuingPairing = false;
 let pendingPairing: { driveId: string; origin: string; generation: number; deadline: number; userCode: string } | undefined;
@@ -129,7 +136,7 @@ function localMachineName() {
 }
 
 export async function startLocalBridgePairing(driveId: string, surface: DesktopPairingSurface) {
-  if (isQuitting || suspensions > 0 || pairingInProgress || editingPermissions || issuingPairing) return false;
+  if (isQuitting || suspensions > 0 || pairingInProgress || permissionDialog !== undefined || issuingPairing) return false;
   const origin = getAppOrigin();
   const existing = pendingPairing;
   if (existing?.generation === generation && existing.origin === origin && existing.deadline > Date.now()) {
@@ -160,7 +167,7 @@ export async function startLocalBridgePairing(driveId: string, surface: DesktopP
     try {
       const { status } = desktopPairingDecision.parse(await callPairing(origin, { action: 'poll', userCode, deviceCode }));
       if (!current()) return;
-      if (status === 'pending' || pairingInProgress || editingPermissions) {
+      if (status === 'pending' || pairingInProgress || permissionDialog !== undefined) {
         setTimeout(() => void poll(), 4_000).unref();
         return;
       }
@@ -196,15 +203,30 @@ async function openPairingBrowser(origin: string, surface: DesktopPairingSurface
 }
 
 const enrollmentStatus = ({ origin, ownerId, driveId, envId }: SavedPairing) =>
-  callPairing(origin, { action: 'status', ownerId, driveId, envId });
+  callPairing(origin, { action: 'status', ownerId, driveId, envId }).then((status) => enrollmentStatusSchema.parse(status));
+
+/** The ONE consent dialog (LEN-10): account, drive, folder and the three levels, drawn natively on macOS. */
+async function askConsent(details: DesktopConsentDetails): Promise<AccessLevel | null> {
+  const content = desktopConsentContent(details);
+  if (process.platform === 'win32') {
+    const controller = new AbortController();
+    permissionDialog = controller;
+    try {
+      return await windowsBridgeConsent(content, controller.signal);
+    } finally {
+      permissionDialog = undefined;
+    }
+  }
+  return parseDesktopConsent(await bridgeConsent(content));
+}
 
 async function removeEnrollment(envId: string) {
   if (removing.has(envId)) return;
   removing.add(envId);
-  if (editingPermissions === envId) permissionDialog?.abort();
+  permissionDialog?.abort();
   try {
     await stopBridge(envId);
-    if (editingPermissions === envId) await permissionSave?.catch(() => undefined);
+    await permissionSave?.catch(() => undefined);
     await bridgeKey('delete', envId);
     await unlink(journalPath(envId)).catch(() => undefined);
     journals.delete(envId);
@@ -216,8 +238,8 @@ async function removeEnrollment(envId: string) {
   }
 }
 
-async function confirmEnrollment(pairing: SavedPairing, expectedGeneration: number, existingOnly: boolean) {
-  const { envId, origin, requestId, machinePublicKey, machineName, permissions, privateKey } = pairing;
+async function confirmEnrollment(pairing: SavedPairing, expectedGeneration: number): Promise<void> {
+  const { envId, origin, requestId, machinePublicKey, machineName } = pairing;
   // A lost final response is recovered with an authenticated, read-only
   // status check. The pairing request itself can never create twice.
   try {
@@ -228,12 +250,16 @@ async function confirmEnrollment(pairing: SavedPairing, expectedGeneration: numb
       await removeEnrollment(envId);
       throw error;
     }
-    if (existingOnly || pairing.localPermissions || !(error instanceof PairingError) || error.status !== 404) throw error;
+    if (pairing.accessLevel === undefined || !(error instanceof PairingError) || error.status !== 404) throw error;
   }
   if (generation !== expectedGeneration) return;
-  const key = createPrivateKey({ key: Buffer.from(privateKey, 'base64'), format: 'der', type: 'pkcs8' });
-  const signature = sign(null, desktopPairingProof(pairing), key).toString('base64');
-  await callPairing(origin, { action: 'finalize', requestId, machinePublicKey, machineName, permissions, signature })
+  // The owner's ONE choice is part of the signed proof (LEN-10): the level the computer is created at
+  // is the level that was consented to here, and the server verifies the signature over it.
+  const { accessLevel } = pairing;
+  if (accessLevel === undefined) throw new PairingError('This pairing was made before access levels existed and cannot be created again. Reconnect it to choose a level.', 500);
+  const key = createPrivateKey({ key: Buffer.from(pairing.privateKey, 'base64'), format: 'der', type: 'pkcs8' });
+  const signature = sign(null, desktopPairingProof({ requestId, origin, driveId: pairing.driveId, ownerId: pairing.ownerId, machineName, accessLevel }), key).toString('base64');
+  await callPairing(origin, { action: 'finalize', requestId, machinePublicKey, machineName, accessLevel, signature })
     .catch(async (error: unknown) => {
       // Check the authoritative row before reporting a failure or discarding
       // the locally durable key. The original POST may already have committed.
@@ -245,6 +271,83 @@ async function confirmEnrollment(pairing: SavedPairing, expectedGeneration: numb
         throw error;
       }
     });
+}
+
+/** Put a changed pairing back where it is kept, and let a sign-out wait for the write. */
+async function savePairing(envId: string, pairing: SavedPairing) {
+  permissionSave = bridgeKey('update', envId, JSON.stringify(pairing));
+  try {
+    await permissionSave;
+  } finally {
+    permissionSave = undefined;
+  }
+}
+
+/**
+ * LEN-7 — a pairing made before access levels has none. The next time it
+ * connects, its owner chooses one in the same single consent dialog; nothing
+ * is widened until then, and a cancelled dialog connects nothing. PageSpace is
+ * told the choice too, so its row carries the level and the signed update
+ * reaches the worker as for any other computer.
+ */
+async function chooseAccessLevel(pairing: SavedPairing, expectedGeneration: number): Promise<SavedPairing | undefined> {
+  const { envId, origin } = pairing;
+  let status: z.infer<typeof enrollmentStatusSchema>;
+  try {
+    status = await enrollmentStatus(pairing);
+  } catch (error) {
+    if (error instanceof PairingError && error.status === 410) await removeEnrollment(envId);
+    throw error;
+  }
+  if (generation !== expectedGeneration) return undefined;
+  // The owner may already have chosen on the web: PageSpace's level is the truth, and nothing is asked.
+  if (status.accessLevel != null) {
+    const chosen = { ...pairing, accessLevel: status.accessLevel };
+    await savePairing(envId, chosen);
+    return chosen;
+  }
+  const controller = new AbortController();
+  permissionDialog = controller;
+  updateMenu();
+  let level: AccessLevel | null;
+  try {
+    level = await askConsent({ account: pairing.account, origin, drive: pairing.driveName, folder: pairing.root });
+  } finally {
+    permissionDialog = undefined;
+    updateMenu();
+  }
+  if (generation !== expectedGeneration || controller.signal.aborted) return undefined;
+  if (level === null) return undefined;
+  // PageSpace first: its row is what the settings show and what it signs from.
+  await setAccessLevel(pairing, level);
+  if (generation !== expectedGeneration) return undefined;
+  const chosen = { ...pairing, accessLevel: level };
+  await savePairing(envId, chosen);
+  return chosen;
+}
+
+/** The owner's level for this computer, through the same owner-only setting the web uses. */
+async function setAccessLevel(pairing: SavedPairing, accessLevel: AccessLevel) {
+  const endpoint = new URL(`/api/drives/${encodeURIComponent(pairing.driveId)}/envs/${encodeURIComponent(pairing.envId)}`, pairing.origin);
+  const cookies = await session.defaultSession.cookies.get({ url: endpoint.href, name: SESSION_COOKIE_NAME });
+  const credential = cookies.find((cookie) => cookie.hostOnly && cookie.httpOnly);
+  const auth = await getOrLoadSession();
+  if (!credential?.value || credential.value !== auth?.sessionToken) {
+    throw new PairingError('Sign in to PageSpace Desktop with the account that paired this computer.', 401);
+  }
+  const response = await fetch(endpoint, {
+    method: 'PATCH',
+    // The same authenticated shape every pairing action uses: the window's session as a bearer, and its origin.
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${credential.value}`, Origin: pairing.origin },
+    body: JSON.stringify({ accessLevel }),
+    redirect: 'error',
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!response.ok) {
+    const data: unknown = await response.json().catch(() => null);
+    const parsed = z.object({ error: z.string().max(500) }).safeParse(data);
+    throw new PairingError(parsed.success ? parsed.data.error : 'PageSpace refused this access level.', response.status);
+  }
 }
 
 async function stopBridge(envId: string) {
@@ -298,7 +401,7 @@ export function prepareLocalBridgeQuit(): Promise<void> {
   return quitShutdown;
 }
 
-async function resumeBridge(envId: string, { existingOnly = false, permissionsSaved = false } = {}) {
+async function resumeBridge(envId: string) {
   if (isQuitting || suspensions > 0 || running.has(envId) || starting.has(envId) || stopping.has(envId) || removing.has(envId)) return;
   const expectedGeneration = generation;
   starting.add(envId);
@@ -309,18 +412,20 @@ async function resumeBridge(envId: string, { existingOnly = false, permissionsSa
       await removeEnrollment(envId);
       throw new PairingError('The device key is missing. Start a new connection from PageSpace.', 404);
     }
-    const pairing = savedPairing.parse(JSON.parse(raw));
-    if (pairing.envId !== envId || generation !== expectedGeneration) return;
+    const stored = savedPairing.parse(JSON.parse(raw));
+    if (stored.envId !== envId || generation !== expectedGeneration) return;
     if (process.platform === 'win32' &&
-      (!pairing.windowsRootId || await windowsBridgeRootId(pairing.root) !== pairing.windowsRootId)) {
+      (!stored.windowsRootId || await windowsBridgeRootId(stored.root) !== stored.windowsRootId)) {
       throw new PairingError('The approved folder moved or was replaced. Connect again to choose a folder.', 409);
     }
     if (generation !== expectedGeneration) return;
-    await confirmEnrollment(pairing, expectedGeneration, existingOnly);
+    await confirmEnrollment(stored, expectedGeneration);
     if (generation !== expectedGeneration) return;
+    // LEN-7: a computer paired before levels existed chooses one here, once. A cancelled dialog connects nothing.
+    const pairing = stored.accessLevel === undefined ? await chooseAccessLevel(stored, expectedGeneration) : stored;
+    if (!pairing || generation !== expectedGeneration) return;
 
     const path = journalPath(envId);
-    const ops = desktopPolicyOps(pairing.localPermissions ?? pairing.permissions);
 
     const child = fork(join(app.getAppPath(), 'build', 'local-bridge', 'bridge.cjs'), [], {
       cwd: dirname(path),
@@ -358,12 +463,16 @@ async function resumeBridge(envId: string, { existingOnly = false, permissionsSa
       }
     }, 30_000);
     const active: Running = { child, status: 'Reconnecting', timer };
-    let awaitingEditedConnection = permissionsSaved;
+    let reportedFailure = false;
+    const showRestartFailure = () => {
+      if (reportedFailure) return;
+      reportedFailure = true;
+      showError(new PairingError('Choose Reconnect from the PageSpace menu to restart the local bridge.', 500));
+    };
     running.set(envId, active);
     child.on('message', (status: unknown) => {
       if (running.get(envId) !== active) return;
       if (status === 'connected' || status === 'reconnecting') {
-        if (status === 'connected') awaitingEditedConnection = false;
         active.status = status === 'connected' ? 'Connected' : 'Reconnecting';
         updateMenu();
       }
@@ -373,13 +482,6 @@ async function resumeBridge(envId: string, { existingOnly = false, permissionsSa
         showError(new PairingError('The approved folder moved or was replaced. Connect again to choose a folder.', 409));
       }
     });
-    let reportedFailure = false;
-    const showRestartFailure = () => {
-      if (reportedFailure) return;
-      reportedFailure = true;
-      if (awaitingEditedConnection) showPermissionEditError(true);
-      else showError(new PairingError('Choose Reconnect from the PageSpace menu to restart the local bridge.', 500));
-    };
     child.on('error', () => {
       if (running.get(envId) === active) showRestartFailure();
     });
@@ -388,17 +490,17 @@ async function resumeBridge(envId: string, { existingOnly = false, permissionsSa
       if (running.get(envId) === active) {
         running.delete(envId);
         updateMenu();
-        if (awaitingEditedConnection) showRestartFailure();
+        showRestartFailure();
       }
     });
+    // The access level alone decides what this computer may do (LEN-7): PageSpace sends it to the worker as a
+    // signed update on connect. The worker carries the machine key and the pinned server key — nothing about the owner.
     child.send({
       host: pairing.origin, ownerId: pairing.ownerId, root: pairing.root, rootDevice: pairing.rootDevice, rootInode: pairing.rootInode,
       nativeHelper: localBridgeNativeExecutable(), windowsRootId: pairing.windowsRootId,
-      operationLimit: { ops, checkpoint: false },
       credential: {
         kind: 'machine', envId, enrollmentId: pairing.enrollmentId, privateKey: pairing.privateKey,
-        serverKeyId: pairing.serverKeyId, serverPublicKey: pairing.serverPublicKey,
-        ownerApproval: pairing.ownerApproval, scopes: [], createdAt: new Date().toISOString(),
+        serverKeyId: pairing.serverKeyId, serverPublicKey: pairing.serverPublicKey, scopes: [], createdAt: new Date().toISOString(),
       },
     }, (error) => {
       if (error && running.get(envId) === active) {
@@ -412,71 +514,38 @@ async function resumeBridge(envId: string, { existingOnly = false, permissionsSa
   }
 }
 
-function showPermissionEditError(saved: boolean, error?: unknown) {
-  if (isQuitting || suspensions > 0) return;
-  const location = process.platform === 'win32' ? 'system tray' : 'menu bar';
-  const recovery = saved
-    ? `Choose Reconnect from the PageSpace ${location} to use the saved permissions.`
-    : `Open Edit permissions from the PageSpace ${location} to check the saved choices and try again.`;
-  const detail = error instanceof PairingError ? `${error.message} ${recovery}` : recovery;
-  void message({ type: 'warning', message: saved ? 'Permissions saved. Could not reconnect.' : 'Could not update Desktop permissions.', detail });
-}
-
+/**
+ * "Edit permissions" (LEN-10) is the ONE setting the owner sees in Imago and
+ * Classic — the computer's access level — so it opens that same settings page
+ * in the app window. Nothing to confirm in Desktop: a level saved there
+ * reaches the connection as a signed update without a reconnect, and the page
+ * says when the computer has confirmed it.
+ */
 async function editBridgePermissions(envId: string) {
-  if (isQuitting || suspensions > 0 || pairingInProgress || editingPermissions ||
-    starting.has(envId) || stopping.has(envId) || removing.has(envId)) return;
+  if (isQuitting || suspensions > 0 || starting.has(envId) || stopping.has(envId) || removing.has(envId)) return;
   const journal = journals.get(envId);
   if (!journal) return;
   const expectedGeneration = generation;
-  const controller = new AbortController();
-  const isCurrent = () => !controller.signal.aborted && generation === expectedGeneration &&
-    !isQuitting && journals.get(envId) === journal && !removing.has(envId);
-  editingPermissions = envId;
-  permissionDialog = controller;
-  updateMenu();
-  let saved = false;
   try {
     const raw = await bridgeKey('read', envId);
-    if (!raw) throw new PairingError('This pairing is missing from encrypted storage.', 404);
-    const pairing = savedPairing.parse(JSON.parse(raw));
-    if (pairing.envId !== envId || !isCurrent()) return;
-    await enrollmentStatus(pairing);
-    if (!isCurrent()) return;
-    const next = await reviewBridgePermissions(pairing, pairing.localPermissions ?? pairing.permissions, controller.signal);
-    if (!next || !isCurrent()) return;
-    // Revalidate the Desktop session and existing enrollment after native consent.
-    await enrollmentStatus(pairing);
-    if (!isCurrent()) return;
-    const wasRunning = running.has(envId);
-    // Retire the old worker before committing a new limit, including reductions.
-    await stopBridge(envId);
-    if (!isCurrent()) return;
-    try {
-      permissionSave = bridgeKey('update', envId, JSON.stringify({ ...pairing, localPermissions: next }));
-      await permissionSave;
-      saved = true;
-    } catch (error) {
-      if (wasRunning && isCurrent()) await resumeBridge(envId, { existingOnly: true }).catch(() => undefined);
-      throw error;
-    } finally {
-      permissionSave = undefined;
-    }
-    if (isCurrent()) await resumeBridge(envId, { existingOnly: true, permissionsSaved: true });
+    const pairing = raw ? savedPairing.parse(JSON.parse(raw)) : undefined;
+    if (!pairing || pairing.envId !== envId || generation !== expectedGeneration || getAppOrigin() !== pairing.origin) return;
+    const url = new URL(`/dashboard/${encodeURIComponent(pairing.driveId)}/settings/environments?env=${encodeURIComponent(envId)}`, pairing.origin);
+    const window = mainWindow;
+    if (!window || window.isDestroyed()) return;
+    app.focus({ steal: true });
+    if (window.isMinimized()) window.restore();
+    window.show();
+    window.focus();
+    await window.loadURL(url.toString());
   } catch (error) {
-    if (isCurrent()) {
-      logger.warn('Could not edit local bridge permissions', { stage: saved ? 'reconnect' : 'edit' });
-      showPermissionEditError(saved, error);
-    }
-  } finally {
-    permissionDialog = undefined;
-    editingPermissions = undefined;
-    updateMenu();
+    if (generation === expectedGeneration) showError(error);
   }
 }
 
 export async function pairLocalBridge(requestId: unknown) {
   const id = desktopPairingId.safeParse(requestId);
-  if (!id.success || pairingInProgress || editingPermissions || isQuitting || suspensions > 0) return false;
+  if (!id.success || pairingInProgress || permissionDialog !== undefined || isQuitting || suspensions > 0) return false;
   pairingInProgress = true;
   const expectedGeneration = generation;
   try {
@@ -503,6 +572,31 @@ export async function pairLocalBridge(requestId: unknown) {
     }
     if (generation !== expectedGeneration) return false;
 
+    // WHY A FOLDER PICKER IS ABOUT TO OPEN (LEN-10). The person approved a code in a browser — possibly
+    // minutes ago, possibly in the other pairing direction — and nothing told them that their file browser
+    // was about to appear, or why. One dialog says what is happening, names the account and the drive this
+    // computer will be paired to, and offers a way out that connects nothing.
+    const notice = new AbortController();
+    permissionDialog = notice;
+    let proceed: boolean;
+    try {
+      proceed = await bridgeConsentDialog(
+        'Choose the folder PageSpace may work in',
+        [
+          `PageSpace account: ${pairing.account}`,
+          `Deployment: ${origin}`,
+          `Drive: ${pairing.driveName}`,
+          '',
+          'Next, a folder picker asks for a project folder on this computer: the folder PageSpace may read and write files in. After it, one more dialog asks what PageSpace may do on this computer without asking you.',
+        ].join('\n'),
+        ['Choose folder', 'Not now'], notice.signal, mainWindow, 0,
+      ).then((pick) => !notice.signal.aborted && pick.response === 0, () => false);
+    } finally {
+      permissionDialog = undefined;
+    }
+    if (generation !== expectedGeneration || getAppOrigin() !== origin) return false;
+    if (!proceed) throw new PairingError('The folder prompt was dismissed. Choose Connect this computer again to retry.', 400);
+
     const options = { title: 'Choose a project folder', properties: ['openDirectory' as const] };
     const selection = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options);
     if (generation !== expectedGeneration) return false;
@@ -520,21 +614,25 @@ export async function pairLocalBridge(requestId: unknown) {
     }
     if (generation !== expectedGeneration) return false;
 
-    const details = { account: pairing.account, origin, drive: pairing.driveName, folder: root };
+    // THE CONSENT (LEN-10): one dialog naming the account, the drive and this folder, offering the three
+    // access levels with Ask me selected — and asking once before it gives Full access.
     const controller = new AbortController();
     permissionDialog = controller;
-    const consent = windows ? await windowsBridgeConsent(details, controller.signal)
-      : await bridgeConsent(details).then((raw) => raw && desktopPermissions.parse(JSON.parse(raw)));
-    permissionDialog = undefined;
-    if (generation !== expectedGeneration || getAppOrigin() !== origin) return false;
-    if (!consent) {
-      throw new PairingError('Permission review was cancelled. Choose Connect this computer again to retry.', 400);
+    let consent: AccessLevel | null;
+    try {
+      consent = await askConsent({ account: pairing.account, origin, drive: pairing.driveName, folder: root });
+    } finally {
+      permissionDialog = undefined;
     }
-    const permissions = consent;
+    if (generation !== expectedGeneration || getAppOrigin() !== origin) return false;
+    if (consent === null) {
+      throw new PairingError('The permission dialog was cancelled. Choose Connect this computer again to retry.', 400);
+    }
+    const accessLevel = consent;
 
     const keys = generateKeyPairSync('ed25519');
     const saved: SavedPairing = {
-      ...pairing, requestId: id.data, root, rootDevice: String(rootInfo.dev), rootInode: String(rootInfo.ino), permissions,
+      ...pairing, requestId: id.data, root, rootDevice: String(rootInfo.dev), rootInode: String(rootInfo.ino), accessLevel,
       ...(windowsRootId && { windowsRootId }),
       machineName: localMachineName(),
       privateKey: keys.privateKey.export({ format: 'der', type: 'pkcs8' }).toString('base64'),
@@ -594,16 +692,18 @@ export function localBridgeMenuItems(): MenuItemConstructorOptions[] {
   if (!journals.size) return [{ label: 'Local environments · Disconnected', enabled: false }, { type: 'separator' }];
   return [...Array.from(journals.values(), ({ label, envId }) => {
     const active = running.get(envId);
-    const busy = starting.has(envId) || stopping.has(envId) || removing.has(envId) || editingPermissions === envId;
-    const canChange = !busy && !isQuitting && suspensions === 0;
+    const busy = starting.has(envId) || stopping.has(envId) || removing.has(envId);
+    const dialogOpen = permissionDialog !== undefined;
+    const canChange = !busy && !dialogOpen && !isQuitting && suspensions === 0;
     const status = active?.status ?? (starting.has(envId) ? 'Reconnecting' : 'Disconnected');
     return {
       label: `${label} (${envId.slice(-6)}) · ${status}`,
       submenu: [
-        { label: 'Edit permissions…', enabled: canChange && !pairingInProgress && !editingPermissions, click: () => { void editBridgePermissions(envId); } },
+        // LEN-10: the computer's access level, in the same settings page Imago and Classic show.
+        { label: 'Edit permissions…', enabled: canChange && !pairingInProgress, click: () => { void editBridgePermissions(envId); } },
         active
-          ? { label: 'Disconnect', enabled: canChange, click: () => { if (editingPermissions !== envId) void stopBridge(envId); } }
-          : { label: 'Reconnect', enabled: canChange, click: () => { if (editingPermissions !== envId) void resumeBridge(envId).catch(showError); } },
+          ? { label: 'Disconnect', enabled: canChange, click: () => { void stopBridge(envId); } }
+          : { label: 'Reconnect', enabled: canChange, click: () => { void resumeBridge(envId).catch(showError); } },
       ],
     };
   }), { type: 'separator' }];

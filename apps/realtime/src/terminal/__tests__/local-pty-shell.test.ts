@@ -328,6 +328,24 @@ describe('localLaunch / localPtyEndMessage', () => {
     }
   });
 
+  it('the advice matches the access-level model: no passkey to add, no "Terminal" operation to allow', () => {
+    // A daemon that predates one-click approvals cannot use the click; the fix is the software on that computer.
+    const unproven = localPtyEndMessage('approval_unproven');
+    expect(unproven).toMatch(/Update PageSpace on that computer/);
+    expect(unproven).toMatch(/pagespace env connect/);
+    expect(unproven).not.toMatch(/passkey/);
+    // A daemon with nowhere to ask: the terminal running it is where the question can be answered.
+    const unavailable = localPtyEndMessage('approval_unavailable');
+    expect(unavailable).toMatch(/pagespace env connect/);
+    expect(unavailable).not.toMatch(/passkey/);
+    // Refused by the computer's level or by an exception for this assistant. There is no "Terminal" operation to allow any more.
+    for (const reason of ['denied', 'unsupported'] as const) {
+      expect(localPtyEndMessage(reason), reason).not.toMatch(/allow "Terminal"/);
+      expect(localPtyEndMessage(reason), reason).not.toMatch(/passkey/);
+    }
+    expect(localPtyEndMessage('denied')).toMatch(/Ask me or Full access/);
+  });
+
   it('takeInputChunk keeps everything that fits, and otherwise cuts at a character boundary', () => {
     expect(takeInputChunk('abc', 8)).toEqual({ chunk: Buffer.from('abc'), rest: '' });
     expect(takeInputChunk('abcdef', 4)).toEqual({ chunk: Buffer.from('abcd'), rest: 'ef' });

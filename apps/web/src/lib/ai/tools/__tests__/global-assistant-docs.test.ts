@@ -18,6 +18,7 @@ const read = (path: string) => readFileSync(join(repoRoot, path), 'utf8');
 
 const posture = read('docs/security/local-environment-bridge.md');
 const customerPage = read('apps/marketing/src/app/docs/security/local-environments/page.tsx');
+const cliReadme = read('packages/cli/README.md');
 const changelog = read('CHANGELOG.md');
 const settingsCopy = read('apps/web/src/components/settings/GlobalAssistantVisibilityToggle.tsx');
 
@@ -94,23 +95,56 @@ describe('the posture document', () => {
   });
 
   it('adds to the layers table, the residual register and the flag-on checklist', () => {
-    expect(posture).toMatch(/\| Visibility to the global assistant — a LOCAL-machine opt-in \|/);
+    // LEN-12: a computer is visible to the owner's assistants from the start; visibility is still never authority.
+    expect(posture).toMatch(/\| Visibility to the owner's assistants — a LOCAL-machine fact \|/);
     expect(posture).toMatch(/\| A CLOUD env reaches by `canRunCode` PARITY \|/);
     expect(posture).toMatch(/\| Optional, opaque explicit environment id \|/);
     expect(posture).toMatch(/\| The result says where it ran \|/);
     expect(posture).toMatch(/\| R-17 \| \*\*A REAL id for the WRONG environment/);
-    expect(posture).toMatch(/11\. The global assistant's reach is off by default and unguessable/);
+    expect(posture).toMatch(/11\. A new local computer is visible to its owner's assistants from the start, visibility is\s*\n?\s*never authority/);
     expect(posture).toMatch(/12\. Omitted ids use the current machine and explicit ids fail closed/);
     expect(posture).toMatch(/turning off machine visibility refuses the next assistant operation and any pending Allow/);
-    expect(posture).toMatch(/verify the owner’s passkey against the frozen operation and selected scope/);
+    // ADR 0010 / ADR 0011: the accepted consequence and the closed limitation are both on record, and so is the level.
+    // R-13 was first accepted on a bound that was false (that a click could not be widened in
+    // scope). The row must carry the correction and must no longer claim it.
+    expect(posture).toMatch(/\| R-13 \| \*\*ACCEPTED \(ADR 0010 \u2014 2026-12-05 on a narrower, mistaken bound; re-accepted by the founder on 2026-12-06 on this one\)\.\*\*/);
+    expect(posture).toMatch(/\*\*It is not bounded in scope\.\*\*/);
+    expect(posture).not.toMatch(/widen a click beyond the scope the owner chose/);
+    expect(posture).not.toMatch(/turn a single click into a standing approval the owner did/);
+    expect(posture).toMatch(/\| R-14 \| \*\*CLOSED \(ADR 0010\)\.\*\*/);
+    expect(posture).toMatch(/### One access level, per-agent exceptions and the always-ask list/);
+    expect(posture).not.toMatch(/passkey-verified click/);
+    // ADR 0010: no passkey is asked for anywhere on this surface.
+    expect(posture).toMatch(/with no passkey asked for anywhere \(ADR 0010\)/);
+    expect(posture).not.toMatch(/verify the owner.s passkey/);
+  });
+
+  it('no longer says, anywhere, that the server "can never add" an approval — the accepted consequence is that it can (R-13)', () => {
+    // A revoke frame cannot add one; a click the server signs can, and it can make it standing. The layers table
+    // carried the pre-ADR sentence beside a register row that says the opposite.
+    expect(posture).not.toMatch(/can never add one/);
+    expect(posture).toMatch(/one way it can add one is the accepted consequence/);
   });
 });
 
 describe('the customer page does not read better than the internal document', () => {
   it('carries the same limit the posture document does: visibility is not authority, and the click still stands', () => {
-    expect(customerPage).toMatch(/cannot see your machine until you say so/);
-    expect(customerPage).toMatch(/does not widen who may drive the machine/);
-    expect(customerPage).toMatch(/still waits for\s*\n?\s*your click/);
+    // LEN-12: visible from the moment it is paired, hideable by the owner — and visibility is still not authority.
+    expect(customerPage).toMatch(/can use a computer from the moment you pair it/);
+    expect(customerPage).toMatch(/switch that computer \*\*off\*\*/);
+    expect(customerPage).toMatch(/visibility does not widen who may drive the computer/);
+    expect(customerPage).toMatch(/every command and terminal waits for one click per new\s*\n?\s*program/);
+  });
+
+  it('states the accepted consequence of a one-click approval as ADR 0010 records it — never the bound that was withdrawn', () => {
+    // The page is hard-wrapped, so a phrase may break across lines: match on whitespace runs.
+    const phrase = (text: string) => new RegExp(text.split(' ').join('\\s+'));
+    // R-13: a server holding the signing key can answer a card for a request the machine froze, AND can make that
+    // approval standing. The first wording of the decision said it could not; that was false and is withdrawn.
+    expect(customerPage).toMatch(phrase('could answer a card for a request your own computer had already frozen'));
+    expect(customerPage).toMatch(phrase('lasting permission you did not choose, which stays on your computer until you revoke it'));
+    expect(customerPage).not.toMatch(/could not[^.]*?lasting permission you did not choose/);
+    expect(customerPage).not.toMatch(/can never add one/);
   });
 
   it('says a cloud environment needs no switch, and that the limit is what you can already do there', () => {
@@ -127,17 +161,21 @@ describe('the customer page does not read better than the internal document', ()
   it('every claim it makes about this feature has a limit beside it', () => {
     // The page's own rule: each guarantee is followed by its exact limit. The
     // new bullet obeys it.
-    const bullet = customerPage.slice(customerPage.indexOf('cannot see your machine until you say so'));
+    const bullet = customerPage.slice(customerPage.indexOf('can use a computer from the moment you pair it'));
     expect(bullet.slice(0, 1400)).toMatch(/\*Limit, and read\s*\n?\s*it carefully:/);
   });
 });
 
 describe('the settings copy', () => {
-  it('states which assistants can use the machine, how to revoke access and which policy applies', () => {
-    expect(settingsCopy).toMatch(/Off by default/);
-    expect(settingsCopy).toMatch(/lets Imago and the Classic Global Assistant use this machine with your access/);
-    expect(settingsCopy).toMatch(/Turning it off also applies to existing assistant sessions bound here/);
-    expect(settingsCopy).toMatch(/Commands and sensitive writes still follow the machine’s approval policy/);
+  it('states which assistants can use the machine, that a computer is visible from the moment it is paired, how that is turned off, and which rule applies', () => {
+    // LEN-12: a computer is visible from the start. The toggle used to say "Off by default" while showing On, and the
+    // posture document's R-16 still described every machine as off until its owner switched it on.
+    expect(settingsCopy).toMatch(/On from the moment this computer is paired/);
+    expect(settingsCopy).not.toMatch(/Off by default/);
+    expect(posture).not.toMatch(/invisible until its owner switches it on, default off/);
+    expect(settingsCopy).toMatch(/Imago and the Classic Global Assistant can use this machine with your access/);
+    expect(settingsCopy).toMatch(/takes effect on the assistant’s next request/);
+    expect(settingsCopy).toMatch(/still follow the computer’s access level/);
   });
 });
 
@@ -163,5 +201,12 @@ describe('the changelog', () => {
     const entry = changelog.slice(0, changelog.indexOf('a file write that could become a command'));
     expect(entry).toMatch(/does not widen who may drive the machine/);
     expect(entry).toMatch(/passkey-verified click/);
+  });
+});
+
+describe('the CLI README', () => {
+  it('does not tell an owner the server can never add an approval (R-13: a click it signs can)', () => {
+    expect(cliReadme).not.toMatch(/but never add one/);
+    expect(cliReadme).toMatch(/one way it can add one is by answering a card/);
   });
 });

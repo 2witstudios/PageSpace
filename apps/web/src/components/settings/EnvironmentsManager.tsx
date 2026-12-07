@@ -25,7 +25,12 @@ import { useAuth } from '@/hooks/useAuth';
 import { useSocket } from '@/hooks/useSocket';
 import type { DriveEventPayload } from '@/lib/websocket';
 import type { DriveEnvDTO } from '@pagespace/lib/drive-envs/env-contract';
+import type { AccessLevel } from '@pagespace/lib/env-bridge/access-level';
+import type { AgentException } from '@pagespace/lib/env-bridge/agent-exceptions';
+import { AccessLevelControl, AgentExceptionsControl } from '@pagespace/lib/env-bridge/access-level-row';
+import { patch } from '@/lib/auth/auth-fetch';
 import { EnvironmentEditor } from './EnvironmentEditor';
+import { loadDriveAgents, reportRowMessage, statusAndLevel } from './access-level-controls';
 
 interface EnvironmentsManagerProps {
   driveId: string;
@@ -130,6 +135,7 @@ export function EnvironmentsManager({ driveId, canAdminister, initialEnvId = nul
               const badge = statusBadge(env);
               const isLocal = env.substrate === 'local';
               const isMine = isLocal && viewerId !== null && env.ownerId === viewerId;
+              const envPath = `/api/drives/${encodeURIComponent(driveId)}/envs/${encodeURIComponent(env.id)}`;
               return (
                 <div key={env.id} data-testid={`env-row-${env.id}`} className="flex items-center gap-3 p-3 rounded-lg border border-border hover:bg-muted/50 transition-colors">
                   {isLocal ? <Laptop className="w-4 h-4 text-muted-foreground" aria-label="Local environment" role="img" /> : <Boxes className="w-4 h-4 text-muted-foreground" aria-hidden="true" />}
@@ -143,10 +149,38 @@ export function EnvironmentsManager({ driveId, canAdminister, initialEnvId = nul
                         </Badge>
                       )}
                     </div>
-                    <p className="text-sm text-muted-foreground truncate">
-                      {isLocal ? `On ${env.label} · PageSpace may: ${env.serverPolicy.ops.length === 0 ? 'nothing yet' : env.serverPolicy.ops.map((op) => ({ exec: 'run commands', fs_read: 'read files', fs_write: 'write files', pty_open: 'open a terminal' })[op]).join(', ')}` : 'Cloud sandbox'}
+                    {/* The computer's status and its access level, on one line (LEN-11) — "Connected · Ask me". */}
+                    <p className="text-sm text-muted-foreground truncate" data-testid={`env-row-line-${env.id}`}>
+                      {isLocal ? `On ${env.label} · ${statusAndLevel(badge.label, env.accessLevel, env.enrolled)}` : 'Cloud sandbox'}
                     </p>
                   </div>
+                  {isLocal && env.enrolled && (
+                    /* The level is ONE control on the row — changeable without opening the editor (LEN-11) —
+                       with the per-assistant exceptions beneath it (LEN-13). The owner's alone: a drive admin
+                       who did not enrol the machine sees them disabled, and the server refuses them too. */
+                    <div className="max-w-xl space-y-2" data-testid={`env-row-access-${env.id}`}>
+                      <AccessLevelControl
+                        id={`env-row-${env.id}`}
+                        label={env.label}
+                        accessLevel={env.accessLevel}
+                        effectiveAccessLevel={env.effectiveAccessLevel}
+                        disabled={!isMine}
+                        setLevel={(accessLevel: AccessLevel) => patch(envPath, { accessLevel })}
+                        onChanged={() => void mutate()}
+                        onMessage={reportRowMessage}
+                      />
+                      <AgentExceptionsControl
+                        id={`env-row-${env.id}`}
+                        agentExceptions={env.agentExceptions}
+                        accessLevel={env.accessLevel}
+                        disabled={!isMine}
+                        loadAgents={() => loadDriveAgents(driveId)}
+                        setExceptions={(agentExceptions: readonly AgentException[]) => patch(envPath, { agentExceptions })}
+                        onChanged={() => void mutate()}
+                        onMessage={reportRowMessage}
+                      />
+                    </div>
+                  )}
                   {isLocal && (
                     <Button variant="ghost" size="icon" aria-label={`Open ${env.name}`} onClick={() => setEditingId(env.id)}>
                       <Pencil className="w-4 h-4" />

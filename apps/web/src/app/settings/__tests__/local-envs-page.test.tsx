@@ -5,7 +5,7 @@
  * owner-only account routes.
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
 const mockMachines = vi.fn();
@@ -18,7 +18,7 @@ vi.mock('@/components/settings/EnvApprovalsList', () => ({ EnvApprovalsList: (pr
 
 import LocalEnvironmentsSettingsPage from '../local-envs/page';
 
-const machine = (id: string, over: Record<string, unknown> = {}) => ({ driveId: 'drive-1', env: { id, driveId: 'drive-1', name: `env-${id}`, substrate: 'local', status: 'connected', label: `${id}-book`, enrolled: true, serverPolicy: { ops: ['exec', 'fs_read'], checkpoint: false }, ownerId: 'me', capabilities: null, paused: false, createdAt: '2026-09-01T00:00:00.000Z', ...over } });
+const machine = (id: string, over: Record<string, unknown> = {}) => ({ driveId: 'drive-1', env: { id, driveId: 'drive-1', name: `env-${id}`, substrate: 'local', status: 'connected', label: `${id}-book`, enrolled: true, serverPolicy: { ops: ['exec', 'fs_read'], checkpoint: false }, ownerId: 'me', capabilities: null, paused: false, createdAt: '2026-09-01T00:00:00.000Z', accessLevel: 'ask_me', effectiveAccessLevel: null, agentExceptions: [], ...over } });
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -27,13 +27,16 @@ beforeEach(() => {
 });
 
 describe('Local environments page', () => {
-  it('lists every machine the caller owns with its status, what PageSpace may ask of it, a link into its drive settings, and its live activity', () => {
+  it('LEN-11: lists every machine the caller owns with its status and level on one line, the level control (every machine here is the caller\'s own), a link into its drive settings, and its live activity', () => {
     render(<LocalEnvironmentsSettingsPage />);
     const mac = screen.getByTestId('machine-mac');
     expect(mac).toHaveTextContent('mac-book');
-    expect(mac).toHaveTextContent('Connected');
-    expect(mac).toHaveTextContent('run commands, read files');
-    expect(screen.getByTestId('machine-linux')).toHaveTextContent('Stopped');
+    expect(screen.getByTestId('machine-line-mac')).toHaveTextContent('Connected · Ask me');
+    // The per-operation line is gone (LEN-7): the level is the one setting, and it is changeable on the card.
+    expect(mac).not.toHaveTextContent('PageSpace may:');
+    expect(within(mac).getByRole('combobox', { name: 'Access level for mac-book' })).toBeEnabled();
+    expect(within(mac).getByRole('combobox', { name: 'Add an exception for an assistant' })).toBeEnabled();
+    expect(screen.getByTestId('machine-line-linux')).toHaveTextContent('Stopped · Ask me');
     const links = screen.getAllByRole('link', { name: 'open in drive settings' });
     expect(links[0]).toHaveAttribute('href', '/dashboard/drive-1/settings/environments?env=mac');
     expect(screen.getByTestId('activity-mac')).toBeInTheDocument();

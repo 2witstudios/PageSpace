@@ -74,8 +74,9 @@ export async function withEnvApprovalTool<T extends Record<string, unknown>>(
     const { actor, toolCatalog } = assistant;
     const addressedTools = ADDRESSED_SANDBOX_TOOL_NAMES.some((name) => Boolean(toolCatalog[name]));
     const [bound, alternate] = await Promise.all([
-      session?.envId ? resolveAssistantEnvironment(actor, session.envId) : null,
-      addressedTools ? listGlobalAssistantEnvironments(actor) : [],
+      // The conversation names the asking agent (LEN-13), so a page agent the owner cut off is refused here too.
+      session?.envId ? resolveAssistantEnvironment(actor, session.envId, { conversationId }) : null,
+      addressedTools ? listGlobalAssistantEnvironments(actor, { conversationId }) : [],
     ]);
     bindingAllowed = bound?.substrate === 'local';
     alternateLocal = alternate.some((env) => env.substrate === 'local');

@@ -29,6 +29,11 @@ import { EnvApprovalsList } from '@/components/settings/EnvApprovalsList';
 import { openComputerSetup } from '@/lib/open-computer-setup';
 import { useDriveStore } from '@/hooks/useDrive';
 import { GlobalAssistantVisibilityToggle } from '@/components/settings/GlobalAssistantVisibilityToggle';
+import { AccessLevelControl, AgentExceptionsControl } from '@pagespace/lib/env-bridge/access-level-row';
+import type { AccessLevel } from '@pagespace/lib/env-bridge/access-level';
+import type { AgentException } from '@pagespace/lib/env-bridge/agent-exceptions';
+import { patch } from '@/lib/auth/auth-fetch';
+import { loadDriveAgents, reportRowMessage, statusAndLevel } from '@/components/settings/access-level-controls';
 
 function statusOf(machine: OwnerMachine): { label: string; variant: 'default' | 'secondary' | 'outline' | 'destructive' } {
   const env = machine.env;
@@ -117,9 +122,33 @@ export default function LocalEnvironmentsSettingsPage() {
                     </div>
                   </CardHeader>
                   <CardContent>
-                    <p className="mb-3 text-xs text-muted-foreground">
-                      PageSpace may: {env.serverPolicy.ops.length === 0 ? 'nothing yet' : env.serverPolicy.ops.map((op) => ({ exec: 'run commands', fs_read: 'read files', fs_write: 'write files', pty_open: 'open a terminal' })[op]).join(', ')}
+                    {/* The computer's status and its access level, on one line (LEN-11) — "Connected · Ask me". */}
+                    <p className="mb-3 text-xs text-muted-foreground" data-testid={`machine-line-${env.id}`}>
+                      {statusAndLevel(status.label, env.accessLevel, env.enrolled)}
                     </p>
+                    {env.enrolled && (
+                      /* Every machine here is the caller's own (the read selects by owner), so the controls are theirs. */
+                      <div className="mb-3 space-y-2" data-testid={`machine-access-${env.id}`}>
+                        <AccessLevelControl
+                          id={`machine-${env.id}`}
+                          label={env.label}
+                          accessLevel={env.accessLevel}
+                          effectiveAccessLevel={env.effectiveAccessLevel}
+                          setLevel={(accessLevel: AccessLevel) => patch(`/api/drives/${encodeURIComponent(machine.driveId)}/envs/${encodeURIComponent(env.id)}`, { accessLevel })}
+                          onChanged={() => void machines.refetch()}
+                          onMessage={reportRowMessage}
+                        />
+                        <AgentExceptionsControl
+                          id={`machine-${env.id}`}
+                          agentExceptions={env.agentExceptions}
+                          accessLevel={env.accessLevel}
+                          loadAgents={() => loadDriveAgents(machine.driveId)}
+                          setExceptions={(agentExceptions: readonly AgentException[]) => patch(`/api/drives/${encodeURIComponent(machine.driveId)}/envs/${encodeURIComponent(env.id)}`, { agentExceptions })}
+                          onChanged={() => void machines.refetch()}
+                          onMessage={reportRowMessage}
+                        />
+                      </div>
+                    )}
                     {/* Every machine listed here is one the caller enrolled — the
                         read selects by owner — so the toggle is always theirs. */}
                     <div className="mb-3">

@@ -56,6 +56,16 @@
  * A probe that throws or returns `null` means "no existing file" — it can only
  * ever add knowledge, and is never what makes a write look safe.
  *
+ * THE ALWAYS-ASK SEATBELT (LEN-9): a write directly inside a credential
+ * folder of the owner's home directory — `~/.ssh`, `~/.gnupg`, `~/.aws`,
+ * `~/.kube`, `~/.docker`, or the files `~/.netrc` and `~/.pgpass` — is
+ * `credential_folder`. It is the ONE write reason that asks at EVERY access
+ * level, Full access included: what lands there can let someone else sign in
+ * as the owner. The list is small and closed on purpose. It is a seatbelt for
+ * common accidents, not a boundary, and nothing here should be read as one.
+ * The home directory is injected (`homedir`); when it is not known the rule is
+ * not decided at all — this module never guesses.
+ *
  * MATCHING RULES.
  *   - By path SEGMENT, never substring: `my-package.json.bak` and `notMakefile`
  *     are ordinary files with unlucky names.
@@ -72,9 +82,12 @@
  * throw — the path comes off the wire.
  */
 
-/** Why a write was escalated, in the order `classifyWrite` checks them. */
-export const SENSITIVE_WRITE_REASONS = ['vcs_metadata', 'shell_startup', 'build_or_task', 'package_manifest', 'ci_config', 'tool_config', 'executable_bit'] as const;
+/** Why a write was escalated. The first six are the hardening-A list; `credential_folder` is the always-ask seatbelt and the only one that asks at Full access too. */
+export const SENSITIVE_WRITE_REASONS = ['vcs_metadata', 'shell_startup', 'build_or_task', 'package_manifest', 'ci_config', 'tool_config', 'executable_bit', 'credential_folder'] as const;
 export type SensitiveWriteReason = (typeof SENSITIVE_WRITE_REASONS)[number];
+
+/** The write reasons that still ask at Full access. Everything else is silenced there — the owner said not to be asked. */
+export const ALWAYS_ASK_WRITE_REASONS: readonly SensitiveWriteReason[] = ['credential_folder'];
 
 export type WriteClassification = { readonly sensitive: false } | { readonly sensitive: true; readonly reason: SensitiveWriteReason };
 
@@ -89,6 +102,11 @@ export interface ClassifyWriteInput {
    * that is exactly when the runner leaves the existing permissions alone.
    */
   readonly existingMode?: number | null;
+  /**
+   * The owner's home directory, in the same form as `path`. Absent or `null` ⇒
+   * the credential-folder rule is not decided at all.
+   */
+  readonly homedir?: string | null;
 }
 
 /** Directories whose contents are VCS internals: hooks, config, filters. Nothing legitimate needs an agent in here. */
@@ -106,6 +124,14 @@ const CI_DIRS = new Set(['.circleci']);
 const CI_FILES = new Set(['.gitlab-ci.yml']);
 /** Configuration that hands another tool a command to run (filter drivers, hooks, test fixtures). */
 const TOOL_CONFIG = new Set(['.pre-commit-config.yaml', '.gitattributes', '.gitmodules', 'conftest.py']);
+
+/**
+ * Credential folders directly under the home directory, and the two credential
+ * files. A same-named folder anywhere else (a project's `.ssh`, a nested
+ * `~/.aws` inside a repository) is ordinary.
+ */
+const CREDENTIAL_FOLDERS = new Set(['.ssh', '.gnupg', '.aws', '.kube', '.docker']);
+const CREDENTIAL_FILES = new Set(['.netrc', '.pgpass']);
 
 /** Any executable bit — owner, group or other. */
 const EXECUTABLE_BITS = 0o111;
@@ -134,6 +160,7 @@ export function classifyWrite(input: ClassifyWriteInput): WriteClassification {
   const segments = segmentsOf(input.path);
   const name = segments[segments.length - 1];
 
+  if (isCredentialPath(segments, input.homedir)) return sensitive('credential_folder');
   if (segments.some((segment) => VCS_DIRS.has(segment))) return sensitive('vcs_metadata');
   if (name !== undefined && SHELL_STARTUP.has(name)) return sensitive('shell_startup');
   if (name !== undefined && BUILD_OR_TASK.has(name)) return sensitive('build_or_task');
@@ -148,6 +175,22 @@ export function classifyWrite(input: ClassifyWriteInput): WriteClassification {
   // Windows: the extension, not any mode, makes it a program.
   if (name !== undefined && WINDOWS_EXECUTABLE_EXTENSIONS.some((ext) => name.endsWith(ext))) return sensitive('executable_bit');
   return { sensitive: false };
+}
+
+/**
+ * Is this path a credential folder or file DIRECTLY inside the home directory?
+ * `segments` are the lowercased, non-empty segments of the path; the home
+ * directory's own segments are compared the same way. A credential FOLDER
+ * covers everything under it; a credential FILE is exactly one file. Unknown
+ * home ⇒ never.
+ */
+function isCredentialPath(segments: readonly string[], homedir: string | null | undefined): boolean {
+  if (typeof homedir !== 'string' || homedir.length === 0) return false;
+  const home = segmentsOf(homedir);
+  const first = segments[home.length];
+  if (first === undefined || !home.every((segment, index) => segments[index] === segment)) return false;
+  if (CREDENTIAL_FOLDERS.has(first)) return true;
+  return segments.length === home.length + 1 && CREDENTIAL_FILES.has(first);
 }
 
 /** One sensitive file in a write request: which file, and why the owner is being asked. */
@@ -167,15 +210,16 @@ export interface SensitiveWrite {
  * already" for the paths that named none — injected, called only here, and a
  * throw is caught and read as "no existing file" so a broken or unreadable
  * probe can never crash a decision nor make an executable write look ordinary.
+ * `homedir` decides the credential-folder rule (LEN-9); omitted, it is not.
  */
-export function sensitiveWrites(paths: readonly string[], modes: readonly (number | null)[] | undefined, statMode?: (path: string) => number | null): SensitiveWrite[] {
+export function sensitiveWrites(paths: readonly string[], modes: readonly (number | null)[] | undefined, statMode?: (path: string) => number | null, homedir?: string | null): SensitiveWrite[] {
   const found: SensitiveWrite[] = [];
   for (let index = 0; index < paths.length; index += 1) {
     const path = paths[index] as string;
     const mode = modes?.[index] ?? null;
     // Only ask about a file whose mode the write would LEAVE ALONE.
     const existingMode = mode === null ? existingModeOf(path, statMode) : null;
-    const verdict = classifyWrite({ path, mode, existingMode });
+    const verdict = classifyWrite({ path, mode, existingMode, homedir });
     if (verdict.sensitive) found.push({ path, reason: verdict.reason });
   }
   return found;
@@ -214,5 +258,7 @@ export function describeSensitiveWrite(reason: SensitiveWriteReason): string {
       return 'configures a tool to run commands for you';
     case 'executable_bit':
       return 'would be executable (an execute bit, or a program extension such as .exe or .cmd)';
+    case 'credential_folder':
+      return 'is inside a credential folder such as ~/.ssh (what lands there can let someone else sign in as you)';
   }
 }

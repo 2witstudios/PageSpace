@@ -15,15 +15,17 @@
  *   once — and the policy parser refuses only `/` and `..`, so nothing else
  *   catches it. Honoured like the other two ([D-7]: the owner's machine, the
  *   owner's file), and said out loud at enrol, at connect and at `env policy`.
- * - `exec_allowlisted` (wave 3): mode `allowlist` with `exec` in `ops`. The
- *   "exec always needs the owner's click" property (Tier B) holds only
- *   because the enroller never scaffolds `exec` into the machine ops; an
- *   owner who hand-edits it in runs every exec grant WITHOUT a click. Stated
- *   in one line naming the consequence and the way back.
+ * - `exec_allowlisted` (wave 3; widened with access levels): `exec` in `ops`.
+ *   Commands are pre-approved by the policy only while the computer's access
+ *   level in PageSpace is Full access, but then EVERY exec grant runs with no
+ *   click. Said in one line naming the condition, the consequence and the way
+ *   back — and since LEN-7 it is said in `ask` mode too, because a policy that
+ *   lists commands removes the click at Full access whatever mode it is in
+ *   (that was R-11's open half).
  * - `pty_preapproved` (M2): `pty_open` in `ops`. A terminal is every command
  *   at once, so `pty_open` is never scaffolded and never durably approvable
- *   (`approvalSubjects` is null for it); an owner who adds it lets PageSpace
- *   open an interactive shell on this machine without a click.
+ *   (`approvalSubjects` is null for it); a policy that lists it lets PageSpace
+ *   open an interactive shell on this machine without a click at Full access.
  *
  * Printed by `env connect` (which audits every code it prints as
  * `policy_warning:<code>`) and by `env policy`.
@@ -39,9 +41,11 @@ export interface PolicyWarning {
   readonly message: string;
 }
 
-export const EXEC_ALLOWLISTED_WARNING = 'exec is allowlisted: commands run on this machine without a click — remove exec from ops to restore the approval prompt';
-/** Both steps, because in `allowlist` mode removing pty_open alone does not bring the prompt back: it denies every terminal. */
-export const PTY_PREAPPROVED_WARNING = 'pty_open is in ops: PageSpace can open an interactive terminal on this machine without a click — to approve each terminal instead, set mode to "ask" and remove pty_open from ops';
+export const EXEC_ALLOWLISTED_WARNING =
+  'exec is in ops: while this computer\'s access level in PageSpace is Full access, commands run on this machine without a click — remove exec from ops to keep the approval prompt at every level';
+/** Both steps, because in `allowlist` mode removing pty_open alone does not bring the question back: it denies every terminal. */
+export const PTY_PREAPPROVED_WARNING =
+  'pty_open is in ops: while this computer\'s access level in PageSpace is Full access, PageSpace can open an interactive terminal on this machine without a click — to be asked for each terminal at every level, set mode to "ask" and remove pty_open from ops';
 
 /** The policy fields these warnings are decided from. */
 export type PolicyWarningInput = Pick<MachinePolicy, 'mode' | 'ops' | 'principals' | 'roots'>;
@@ -76,7 +80,8 @@ export function policyWarnings(policy: PolicyWarningInput, options: PolicyWarnin
         "every one of them can run commands as you on this machine, subject to mode and ops. PageSpace itself only ever binds the environment owner's sessions, so extra principals here widen nothing on the server side; remove the ones you did not mean.",
     });
   }
-  if (policy.mode === 'allowlist' && policy.ops.includes('exec')) {
+  // Any mode but deny: the policy pre-approves commands whenever the level is Full access.
+  if (policy.mode !== 'deny' && policy.ops.includes('exec')) {
     warnings.push({ code: 'exec_allowlisted', message: EXEC_ALLOWLISTED_WARNING });
   }
   if (policy.ops.includes('pty_open')) {
@@ -89,7 +94,8 @@ export function policyWarnings(policy: PolicyWarningInput, options: PolicyWarnin
       warnings.push({
         code: 'root_is_home',
         message:
-          `A policy root (${wide}) covers your whole home directory: file operations run without a click anywhere inside it, which includes ~/.ssh, your shell startup files and every project on this machine at once. ` +
+          // LEN-9: a write into a credential folder asks at every level, so the warning must not say otherwise.
+          `A policy root (${wide}) covers your whole home directory: file operations run without a click anywhere inside it, which is every project on this machine at once. A write into a credential folder such as ~/.ssh still asks at every level. ` +
           'Narrow "roots" in the policy file to the specific project directories you meant, then restart the daemon.',
       });
     }

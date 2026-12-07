@@ -1,9 +1,14 @@
 'use client';
 
 /**
- * The per-environment toggle that decides whether the GLOBAL ASSISTANT may
- * reach this machine (leaf A). Default OFF — an environment with no value
- * recorded is invisible, and the absence of a value is never a grant.
+ * The per-computer setting that decides whether the owner's assistants — the
+ * built-in Imago and the Classic Global Assistant — may reach this machine.
+ *
+ * ON FROM THE START (LEN-12): a computer created now is written visible when
+ * it is created, because an assistant that cannot see the computer its owner
+ * just paired helps no one. The column's own default is still `false`, and the
+ * absence of a value is never a grant — rows that existed before this decision
+ * keep what they were, and an owner can switch any computer off again.
  *
  * OWNER-ONLY, like every other control on a machine ([D-6]): the route decides
  * it against `drive_env_local.ownerId` and never against a drive role, so this
@@ -62,7 +67,7 @@ export function GlobalAssistantVisibilityToggle({ driveId, envId, label, visible
           Let your assistants use this machine
         </Label>
         <p className="text-xs text-muted-foreground">
-          Off by default. Turning this on lets Imago and the Classic Global Assistant use this machine with your access. Turning it off also applies to existing assistant sessions bound here. Commands and sensitive writes still follow the machine’s approval policy.
+          On from the moment this computer is paired. While it is on, Imago and the Classic Global Assistant can use this machine with your access. Turning it off also applies to existing assistant sessions bound here, and takes effect on the assistant’s next request. Commands and sensitive writes still follow the computer’s access level and its approvals.
         </p>
       </div>
       {isOwner ? (

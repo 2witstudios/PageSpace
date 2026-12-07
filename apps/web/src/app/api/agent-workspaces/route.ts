@@ -97,8 +97,8 @@ const LOCAL_BIND_REFUSAL_STATUS = {
  * P1 on #2582: a message must not direct a person to a page that is not there).
  */
 const NO_SERVER_OPS_MESSAGE =
-  'This environment\'s owner has not allowed it to run anything yet, so a session in it could do nothing. '
-  + 'Only the owner can change that, under Drive settings → Environments (/dashboard/{driveId}/settings/environments): turn on Read files, Write files, Run commands or Terminal for the machine.';
+  'This computer\'s owner has not given it an access level yet, so a session on it could do nothing. '
+  + 'Only the owner can change that, under Drive settings → Environments (/dashboard/{driveId}/settings/environments): choose Files only, Ask me or Full access for the machine.';
 
 /**
  * The `canPrincipalViewPage` gate every agent-permission check in this route

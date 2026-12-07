@@ -49,7 +49,9 @@ import {
   listDriveEnvs,
   localFactsFor,
   renameDriveEnv,
-  setLocalEnvServerPolicy,
+  recordLocalEnvEffectiveAccessLevel,
+  setLocalEnvAccessLevel,
+  setLocalEnvAgentExceptions,
   setLocalEnvPaused,
   setGlobalAssistantVisibility,
   deleteDriveEnv,
@@ -58,7 +60,8 @@ import {
   type CreateDriveEnvResult,
   type EnsureHomeDriveEnvResult,
   type RenameDriveEnvResult,
-  type SetLocalEnvServerPolicyResult,
+  type SetLocalEnvAccessLevelResult,
+  type SetLocalEnvAgentExceptionsResult,
   type SetLocalEnvPausedResult,
   type SetGlobalAssistantVisibilityResult,
   type DeleteDriveEnvResult,
@@ -66,6 +69,9 @@ import {
 } from '@pagespace/lib/services/drive-envs/drive-envs';
 import type { DriveEnvDTO, DriveEnvServerPolicy } from '@pagespace/lib/drive-envs/env-contract';
 import type { RevokeLocalDriveEnvResult } from '@pagespace/lib/services/drive-envs/local-env-revoke';
+import { type AccessLevel } from '@pagespace/lib/env-bridge/access-level';
+import type { AgentException } from '@pagespace/lib/env-bridge/agent-exceptions';
+import type { AccessLevelNotifyOutcome } from '@/lib/env-bridge/access-level';
 import type { PauseNotifyOutcome } from '@/lib/env-bridge/pause';
 import { getDrivePolicies } from '@pagespace/lib/organizations/policy-reader';
 import { getSandboxHost } from '@/lib/agent-workspaces/sandbox-host-runtime';
@@ -73,7 +79,6 @@ import { createHash, createPublicKey, randomBytes, verify as nodeVerify } from '
 import { createId } from '@paralleldrive/cuid2';
 import { loadServerSigningKey } from '@pagespace/lib/auth/env-bridge-signing-key';
 import { sessionService } from '@pagespace/lib/auth/session-service';
-import { listPasskeyPublicKeys, PASSKEY_CONFIG } from '@pagespace/lib/auth/passkey-service';
 import { MACHINE_CREDENTIAL_AUTHENTICATION } from '@pagespace/lib/auth/authentication-evidence';
 import {
   enrollLocalDriveEnv,
@@ -282,15 +287,9 @@ async function localEnvIdentityServiceDeps(): Promise<LocalEnvIdentityServiceDep
     store,
     now: () => new Date(),
     identity: envBridgeIdentity(),
-    // The owner's passkeys, pinned by the machine at enrolment (hardening B,
-    // leaf B1). Public keys only, straight from the passkey store — this is
-    // the first time `passkeys.publicKey` leaves the server, and it is what
-    // ends the machine having to take the server's word that a human clicked.
-    ownerCredentials: {
-      rpId: PASSKEY_CONFIG.rpId,
-      origin: PASSKEY_CONFIG.origin,
-      list: (ownerId) => listPasskeyPublicKeys(ownerId),
-    },
+    // Nothing about the owner's passkeys is read or sent at enrolment any
+    // more (LEN-2, ADR 0010): the machine pins the server key and PageSpace
+    // pins the machine key, and a chat approval is the signed-in owner's click.
     // The socket token is the machine OWNER's, bound to this env (resourceId)
     // and drive; the env-bridge socket route checks scope, resource and the
     // enrollment before accepting it. Type 'mcp' so no generic web route
@@ -322,15 +321,21 @@ export async function createEnvInDrive(input: {
   driveId: string;
   name: string;
   createdBy: string;
-  /** Present for a LOCAL env: the machine label, its owner (the creating user) and the explicit server policy. */
-  local?: { label: string; ownerId: string; serverPolicy: DriveEnvServerPolicy; desktop?: DesktopEnrollment };
+  /**
+   * Present for a LOCAL env: the machine label, its owner (the creating user)
+   * and the ACCESS LEVEL the owner chose (LEN-7; Ask me when none is given).
+   * PageSpace's signing allow-set is derived from the level by the store, in
+   * the same step, so the two can never disagree and no caller supplies it.
+   */
+  local?: { label: string; ownerId: string; accessLevel?: AccessLevel; desktop?: DesktopEnrollment };
 }): Promise<CreateDriveEnvResult> {
   const store = await getDriveEnvStore();
   return createDriveEnv({
     driveId: input.driveId,
     name: input.name,
     createdBy: input.createdBy,
-    local: input.local,
+    // The allow-set is not passed: the store derives it from the level (LEN-7).
+    local: input.local && { ...input.local },
     deps: {
       store,
       resolvePayer: resolveDriveEnvPayer,
@@ -423,10 +428,35 @@ export async function renameEnv(input: { envId: string; name: string }): Promise
   return renameDriveEnv({ envId: input.envId, name: input.name, deps: { store, now: () => new Date() } });
 }
 
-/** Owner-only ([D-6]): the service compares `requesterId` against the ROW's owner; no drive role is consulted. */
-export async function setEnvServerPolicy(input: { envId: string; requesterId: string; serverPolicy: DriveEnvServerPolicy }): Promise<SetLocalEnvServerPolicyResult> {
+export type SetEnvAccessLevelResult = Exclude<SetLocalEnvAccessLevelResult, { ok: true }> | { ok: true; accessLevel: AccessLevel; serverPolicy: DriveEnvServerPolicy; machine: AccessLevelNotifyOutcome };
+
+/**
+ * The ACCESS LEVEL (LEN-7, LEN-8): owner-only through the service's
+ * compare-and-set. PageSpace's signing allow-set is written from the level in
+ * the same step, and the level is then delivered to the machine as a signed
+ * update — at once on THIS replica, and again on the heartbeat of whichever
+ * replica holds the socket until the machine signs for it. Honest about the
+ * machine, as a pause is: the answer carries its outcome, and a level is never
+ * reported as applied without the machine's signature.
+ */
+export async function setEnvAccessLevel(input: { envId: string; requesterId: string; accessLevel: AccessLevel }): Promise<SetEnvAccessLevelResult> {
   const store = await getDriveEnvStore();
-  return setLocalEnvServerPolicy({ envId: input.envId, requesterId: input.requesterId, serverPolicy: input.serverPolicy, deps: { store, now: () => new Date() } });
+  const result = await setLocalEnvAccessLevel({ envId: input.envId, requesterId: input.requesterId, accessLevel: input.accessLevel, deps: { store, now: () => new Date() } });
+  if (!result.ok) return result;
+  const { deliverEnvAccessLevel } = await import('@/lib/env-bridge/access-level');
+  const delivered = await deliverEnvAccessLevel({ envId: input.envId });
+  return { ...result, machine: delivered.ok ? delivered.machine : { kind: 'no_live_socket' as const } };
+}
+
+/** Per-agent exceptions (LEN-13): owner-only through the service's compare-and-set. The whole list is replaced. */
+export async function setEnvAgentExceptions(input: { envId: string; requesterId: string; agentExceptions: readonly AgentException[] }): Promise<SetLocalEnvAgentExceptionsResult> {
+  const store = await getDriveEnvStore();
+  return setLocalEnvAgentExceptions({ envId: input.envId, requesterId: input.requesterId, agentExceptions: input.agentExceptions, deps: { store, now: () => new Date() } });
+}
+
+/** What the machine says it applies (LEN-8), from its signed ack: only the lower of that and the row's level is ever stored. */
+export function recordEnvEffectiveAccessLevel(input: { envId: string; reported: AccessLevel }): Promise<boolean> {
+  return getDriveEnvStore().then((store) => recordLocalEnvEffectiveAccessLevel({ envId: input.envId, reported: input.reported, deps: { store, now: () => new Date() } }));
 }
 
 /**

@@ -8,7 +8,7 @@
  * stays ordinary (Tier A must not regress into a click on every write).
  */
 import { describe, it, expect } from 'vitest';
-import { classifyWrite, sensitiveWrites, SENSITIVE_WRITE_REASONS, type SensitiveWriteReason } from '../classify-write';
+import { ALWAYS_ASK_WRITE_REASONS, classifyWrite, sensitiveWrites, SENSITIVE_WRITE_REASONS, type SensitiveWriteReason } from '../classify-write';
 
 const ROOT = '/home/u/proj';
 const classify = (path: string, mode: number | null = null) => classifyWrite({ path, mode });
@@ -99,7 +99,8 @@ describe('classifyWrite — a write that can become a command asks the owner (ha
   });
 
   it('exports its reasons in a fixed order, and every one of them is reachable', () => {
-    expect(SENSITIVE_WRITE_REASONS).toEqual(['vcs_metadata', 'shell_startup', 'build_or_task', 'package_manifest', 'ci_config', 'tool_config', 'executable_bit']);
+    // `credential_folder` is last: it joined with the always-ask seatbelt (LEN-9), after the hardening-A list was already on the wire.
+    expect(SENSITIVE_WRITE_REASONS).toEqual(['vcs_metadata', 'shell_startup', 'build_or_task', 'package_manifest', 'ci_config', 'tool_config', 'executable_bit', 'credential_folder']);
     const reached = new Set<SensitiveWriteReason>();
     for (const [path, mode] of [
       [`${ROOT}/.git/config`, null],
@@ -113,7 +114,14 @@ describe('classifyWrite — a write that can become a command asks the owner (ha
       const verdict = classify(path, mode);
       if (verdict.sensitive) reached.add(verdict.reason);
     }
+    // The seatbelt reason needs the home directory to be known.
+    const seatbelt = classifyWrite({ path: '/home/u/.ssh/authorized_keys', mode: null, homedir: '/home/u' });
+    if (seatbelt.sensitive) reached.add(seatbelt.reason);
     expect([...reached].sort()).toEqual([...SENSITIVE_WRITE_REASONS].sort());
+  });
+
+  it('LEN-9: the credential-folder reason is the only one that asks at Full access', () => {
+    expect(ALWAYS_ASK_WRITE_REASONS).toEqual(['credential_folder']);
   });
 });
 

@@ -2619,6 +2619,13 @@
       "when": 1796321560232,
       "tag": "0404_assistant_environment_default",
       "breakpoints": true
+    },
+    {
+      "idx": 374,
+      "version": "7",
+      "when": 1796426489299,
+      "tag": "0405_local_env_access_levels",
+      "breakpoints": true
     }
   ]
 }

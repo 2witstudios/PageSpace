@@ -49,47 +49,43 @@ describe('the machine credential — the private key lives ONLY in the credentia
 });
 
 /**
- * HARDENING B, leaves B1 and B5 — the owner's pinned passkeys ride the machine
- * credential (public keys only), are written once at enrolment, and a
- * pinning that is not exactly right is DROPPED rather than trusted.
+ * LEN-2 / ADR 0010 — a machine credential carries nothing about the owner.
+ * Until 2026-12 it also carried the owner's pinned passkeys, for a check the
+ * machine no longer makes. A credential stored before then still carries the
+ * field: it keeps loading, the field is ignored and never trusted for anything.
  */
-describe('the pinned owner credentials on a machine credential', () => {
-  const PINNED = { rpId: 'pagespace.test', origin: 'https://pagespace.test', credentials: [{ credentialId: 'cred-a', publicKeyCose: 'cose-a' }] };
-  const withPinned: MachineHostCredential = { ...MACHINE, ownerApproval: PINNED };
+describe('the owner approval data on a machine credential — written no more, still loadable', () => {
+  const LEGACY_PINNED = { rpId: 'pagespace.test', origin: 'https://pagespace.test', credentials: [{ credentialId: 'cred-a', publicKeyCose: 'cose-a' }] };
   const roundTrip = (credential: unknown) => {
     const raw = JSON.stringify({ version: 2, hosts: { 'https://pagespace.ai': { profiles: { 'env:enr_1': credential } } } });
     return getHost(parseCredentialsFile(raw), 'https://pagespace.ai', 'env:enr_1') as MachineHostCredential | null;
   };
 
-  it('round-trips through the credentials file beside the pinned SERVER key — the same trust-on-first-use moment, both directions', () => {
-    const file = upsertHost(emptyCredentialsFile(), 'https://pagespace.ai', withPinned, machineProfileName('enr_1'));
-    const reparsed = parseCredentialsFile(serializeCredentialsFile(file));
-    expect(getHost(reparsed, 'https://pagespace.ai', 'env:enr_1')).toEqual(withPinned);
+  it('a NEW credential carries no owner approval data at all', () => {
+    expect('ownerApproval' in MACHINE).toBe(false);
+    expect(JSON.stringify(MACHINE)).not.toContain('ownerApproval');
   });
 
-  it('carries no secret: public keys only, so the pinning adds nothing to lose from this file', () => {
-    expect(JSON.stringify(withPinned.ownerApproval)).not.toContain(MACHINE.privateKey);
-    expect(Object.keys(PINNED.credentials[0]!)).toEqual(['credentialId', 'publicKeyCose']);
-  });
-
-  it('an EMPTY pinned set survives the round trip — the machine must be able to tell "you have no passkey" from "nothing was ever pinned"', () => {
-    const empty = roundTrip({ ...MACHINE, ownerApproval: { ...PINNED, credentials: [] } });
-    expect(empty?.ownerApproval).toEqual({ ...PINNED, credentials: [] });
-    expect(roundTrip(MACHINE)?.ownerApproval).toBeUndefined();
+  it('LEN-2: an EXISTING credential that still carries the old field keeps loading — identity intact, the field dropped, nothing stranded', () => {
+    const loaded = roundTrip({ ...MACHINE, ownerApproval: LEGACY_PINNED });
+    expect(loaded).toEqual(MACHINE);
+    expect(loaded?.privateKey).toBe(MACHINE.privateKey);
+    expect(loaded && 'ownerApproval' in loaded).toBe(false);
   });
 
   it.each<[string, unknown]>([
-    ['not an object', 'nope'],
-    ['a blank rpId', { ...PINNED, rpId: '' }],
-    ['a blank origin', { ...PINNED, origin: '' }],
-    ['credentials that are not an array', { ...PINNED, credentials: {} }],
-    ['a null credential', { ...PINNED, credentials: [null] }],
-    ['a credential with no public key', { ...PINNED, credentials: [{ credentialId: 'c' }] }],
-    ['a credential with a blank id', { ...PINNED, credentials: [{ credentialId: '', publicKeyCose: 'k' }] }],
-  ])('given a pinning that is %s, should DROP it (chat approvals refused) rather than load a partial trust — and still load the machine identity', (_label, ownerApproval) => {
-    const loaded = roundTrip({ ...MACHINE, ownerApproval });
-    expect(loaded?.ownerApproval).toBeUndefined();
-    // Dropping the pinning is strictly STRICTER; it must not also strand the machine.
-    expect(loaded?.privateKey).toBe(MACHINE.privateKey);
+    ['a malformed pinning', { rpId: '', origin: 'x', credentials: 'nope' }],
+    ['an empty pinning', { rpId: 'pagespace.test', origin: 'https://pagespace.test', credentials: [] }],
+    ['a pinning with a null credential', { rpId: 'pagespace.test', origin: 'https://pagespace.test', credentials: [null] }],
+    ['anything else in that field', 42],
+  ])('LEN-2: the old field being %s no longer decides anything — the credential loads exactly the same', (_label, ownerApproval) => {
+    expect(roundTrip({ ...MACHINE, ownerApproval })).toEqual(MACHINE);
+  });
+
+  it('re-saving a loaded credential writes no owner approval data back', () => {
+    const loaded = roundTrip({ ...MACHINE, ownerApproval: LEGACY_PINNED });
+    if (loaded === null) throw new Error('expected the legacy credential to load');
+    const file = upsertHost(emptyCredentialsFile(), 'https://pagespace.ai', loaded, machineProfileName('enr_1'));
+    expect(serializeCredentialsFile(file)).not.toContain('ownerApproval');
   });
 });

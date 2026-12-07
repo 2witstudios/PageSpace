@@ -17,7 +17,7 @@ import path from 'path';
 import { getTableConfig, PgDialect } from 'drizzle-orm/pg-core';
 import { getTableColumns } from 'drizzle-orm';
 import { driveEnvs } from '../drive-envs';
-import { driveEnvLocal, driveEnvLocalRelations, DRIVE_ENV_SUBSTRATES, DRIVE_ENV_BIND_POLICIES } from '../drive-env-local';
+import { driveEnvLocal, driveEnvLocalRelations, DRIVE_ENV_SUBSTRATES, DRIVE_ENV_BIND_POLICIES, DRIVE_ENV_ACCESS_LEVELS, DRIVE_ENV_AGENT_EXCEPTION_LEVELS } from '../drive-env-local';
 
 const envConfig = getTableConfig(driveEnvs);
 const envColumns = getTableColumns(driveEnvs);
@@ -122,13 +122,13 @@ describe('drive_env_local — the 1:1 sibling holding a local env\'s connection 
 
   it('stores only PUBLIC key material — never private material or a reusable secret', () => {
     /**
-     * `ownerCredentials` (hardening B) is the ONE allowed name matching these
-     * words, and it is allowed EXPLICITLY rather than by loosening the guard:
-     * it holds the owner's passkey public keys, pinned at enrolment so the
-     * machine can verify the owner's click itself. A public key verifies
-     * signatures and cannot make them, so a leaked row is still worth nothing
-     * — which is the property this test actually defends. The row below pins
-     * that it stays that shape.
+     * `ownerCredentials` is the ONE allowed name matching these words. It was
+     * added for the passkey check on chat approvals (hardening B) and holds the
+     * owner's passkey PUBLIC keys; that check was removed on 2026-12-04 (ADR
+     * 0010) and nothing reads or writes the column any more — it is left in
+     * place so existing rows keep their stored values. It stays on the ALLOWED
+     * list explicitly rather than by loosening the guard, and the row below
+     * pins that it keeps its public-only shape.
      */
     const ALLOWED = new Set(['ownerCredentials']);
     for (const forbidden of ['machinePrivateKey', 'credential', 'secret', 'token']) {
@@ -145,6 +145,25 @@ describe('drive_env_local — the 1:1 sibling holding a local env\'s connection 
     expect(body).toMatch(/credentials: \{ credentialId: string; publicKeyCose: string \}\[\];/);
     expect(body).not.toMatch(/privateKey|secret|token|signature|seed/i);
     expect(localColumns.ownerCredentials.dataType).toBe('json');
+  });
+
+  it('LEN-7: carries the access level (nullable, closed set) and the level the machine reported, each under a CHECK built from the exported set', () => {
+    expect(localColumns.accessLevel.notNull).toBe(false);
+    expect(localColumns.accessLevel.hasDefault).toBe(false);
+    expect(localColumns.effectiveAccessLevel.notNull).toBe(false);
+    expect(localColumns.effectiveAccessLevel.hasDefault).toBe(false);
+    expect(checkSql(localConfig, 'drive_env_local_access_level_check')).toBe(`"drive_env_local"."accessLevel" IS NULL OR "drive_env_local"."accessLevel" IN (${inList(DRIVE_ENV_ACCESS_LEVELS)})`);
+    expect(checkSql(localConfig, 'drive_env_local_effective_access_level_check')).toBe(`"drive_env_local"."effectiveAccessLevel" IS NULL OR "drive_env_local"."effectiveAccessLevel" IN (${inList(DRIVE_ENV_ACCESS_LEVELS)})`);
+    // No default on purpose: NULL is reserved for a computer paired before levels existed, and a new computer's level is chosen by the create path.
+    expect([...DRIVE_ENV_ACCESS_LEVELS]).toEqual(['files_only', 'ask_me', 'full_access']);
+  });
+
+  it('LEN-13: carries per-agent exceptions as a jsonb array, NOT NULL and empty by default — no agent is restricted until the owner says so', () => {
+    expect(localColumns.agentExceptions.dataType).toBe('json');
+    expect(localColumns.agentExceptions.notNull).toBe(true);
+    expect(localColumns.agentExceptions.hasDefault).toBe(true);
+    expect(checkSql(localConfig, 'drive_env_local_agent_exceptions_check')).toContain(`jsonb_typeof("drive_env_local"."agentExceptions") = 'array'`);
+    expect([...DRIVE_ENV_AGENT_EXCEPTION_LEVELS]).toEqual(['no_access', 'ask_me']);
   });
 
   it('exists from the moment the env is created — so the key columns are NULL until enrolled, and a CHECK makes an ENROLLED row carry its key', () => {

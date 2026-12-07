@@ -1,14 +1,21 @@
 import { realpathSync, statSync } from 'node:fs';
 import { createDesktopEnvConnectHandler } from '../commands/env/connect.js';
 import type { MachineHostCredential } from '../credentials/serialize.js';
-import type { ServerPolicy } from './lib-core.js';
 import { createDesktopFsRunner } from './desktop-fs-runner.js';
 
+/**
+ * What Desktop main sends the worker when it forks it (LEN-7, LEN-10). It
+ * carries NO operation limit: the access level alone decides what this
+ * computer may do. A computer paired before levels existed is not connected
+ * until its owner has chosen a level in the one dialog Desktop shows on the
+ * next connect, so the worker is never forked for one that has none. Desktop
+ * builds from before access levels enforce their three switches in the worker
+ * bundled with them.
+ */
 type Launch = {
   host: string;
   ownerId: string;
   credential: MachineHostCredential;
-  operationLimit: ServerPolicy;
   root: string;
   rootDevice: string;
   rootInode: string;
@@ -48,7 +55,7 @@ export function runDesktopWorker() {
       process.disconnect?.();
       return;
     }
-    const { host, credential, operationLimit } = launch;
+    const { host, credential } = launch;
     const { root, rootDevice, rootInode, nativeHelper, windowsRootId } = launch;
     let folderUnavailable = false;
     const isApprovedRootAvailable = () => {
@@ -59,9 +66,18 @@ export function runDesktopWorker() {
       return false;
     };
     setInterval(isApprovedRootAvailable, 5_000).unref();
+    /**
+     * The Desktop worker has no policy file: this synthesized policy IS the
+     * owner's say, and it pre-approves every operation. What the computer may
+     * actually do is then the ACCESS LEVEL's decision, made per request in the
+     * pure core (LEN-7): Ask me (the default) asks for each command and
+     * terminal; Files only refuses them; Full access lets them through. So at
+     * Full access a Desktop-paired computer really runs commands with no card
+     * (LEN-9) — which the old three switches could never allow.
+     */
     const policy = {
       mode: 'ask', principals: [launch.ownerId], roots: [launch.root], envAllowlist: [],
-      ops: operationLimit.ops.filter((op) => op === 'fs_read' || op === 'fs_write'),
+      ops: ['fs_read', 'fs_write', 'exec', 'pty_open'],
     };
     const connect = createDesktopEnvConnectHandler({
       createFsRunner: () => createDesktopFsRunner(nativeHelper, { root, rootDevice, rootInode, windowsRootId }, fileOperations.signal),
@@ -79,7 +95,6 @@ export function runDesktopWorker() {
       },
       desktop: {
         policyContent: JSON.stringify(policy),
-        operationLimit,
         isApprovedRootAvailable,
         onStatus: (status) => { if (process.connected) process.send?.(status); },
       },
