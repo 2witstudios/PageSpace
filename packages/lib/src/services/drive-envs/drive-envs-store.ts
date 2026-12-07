@@ -393,9 +393,13 @@ export interface DriveEnvStore {
    * LEN-8: record the level the MACHINE reported it effectively applies, from
    * its signed `access_level_result`. Written only for a live (unrevoked) env;
    * it may only ever lower what `accessLevel` says, and the caller enforces
-   * that before calling. False = not written.
+   * that before calling. COMPARE-AND-SET (LEN-31): written only while the
+   * row's `accessLevel` still equals `ackedAccessLevel`, the level the machine
+   * acknowledged — a late ack for a level the owner has since changed records
+   * nothing, so the effective level shown is always one for the level stored.
+   * False = not written.
    */
-  recordEffectiveAccessLevel(input: { envId: string; effectiveAccessLevel: DriveEnvAccessLevel; now: Date }): Promise<boolean>;
+  recordEffectiveAccessLevel(input: { envId: string; ackedAccessLevel: DriveEnvAccessLevel; effectiveAccessLevel: DriveEnvAccessLevel; now: Date }): Promise<boolean>;
   /**
    * STOP / RESUME (GA wave 3): stamp or clear `pausedAt` IFF the caller is the
    * row's OWNER and the env is not revoked — the same compare-and-set shape as
@@ -1103,11 +1107,11 @@ export async function createDbDriveEnvStore(now: () => Date = () => new Date()):
       return updated.length === 1;
     },
 
-    async recordEffectiveAccessLevel({ envId, effectiveAccessLevel, now: at }) {
+    async recordEffectiveAccessLevel({ envId, ackedAccessLevel, effectiveAccessLevel, now: at }) {
       const updated = await db
         .update(driveEnvLocal)
         .set({ effectiveAccessLevel, updatedAt: at })
-        .where(and(eq(driveEnvLocal.envId, envId), isNull(driveEnvLocal.revokedAt)))
+        .where(and(eq(driveEnvLocal.envId, envId), isNull(driveEnvLocal.revokedAt), eq(driveEnvLocal.accessLevel, ackedAccessLevel)))
         .returning({ envId: driveEnvLocal.envId });
       return updated.length === 1;
     },

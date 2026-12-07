@@ -67,7 +67,7 @@ function signedAck(body: Omit<AccessLevelAck, 'sig'>, key = machine): AccessLeve
 function harness(over: Partial<AccessLevelNotifyDeps> = {}) {
   const ws = socket();
   const calls = {
-    inFlight: [] as boolean[], acked: [] as string[], recorded: [] as Array<{ envId: string; reported: string }>,
+    inFlight: [] as boolean[], acked: [] as string[], recorded: [] as Array<{ envId: string; acked: string; reported: string }>,
     ackedFor: undefined as AccessLevel | undefined, inFlightNow: false, keyringHas: true,
   };
   const deps: AccessLevelNotifyDeps = {
@@ -77,7 +77,7 @@ function harness(over: Partial<AccessLevelNotifyDeps> = {}) {
     inFlight: vi.fn(() => calls.inFlightNow),
     markInFlight: vi.fn((_ws: WebSocket, inFlight: boolean) => { calls.inFlightNow = inFlight; calls.inFlight.push(inFlight); }),
     markAcked: vi.fn((_ws: WebSocket, level: AccessLevel) => { calls.ackedFor = level; calls.acked.push(level); }),
-    recordEffective: vi.fn(async (input: { envId: string; reported: string }) => { calls.recorded.push(input); }),
+    recordEffective: vi.fn(async (input: { envId: string; acked: string; reported: string }) => { calls.recorded.push(input); }),
     keyring: vi.fn(() => ({ get: (keyId: string) => (calls.keyringHas ? ring.get(keyId) : undefined) ?? null })),
     awaitAck: vi.fn(async () => signedAck({ type: 'access_level_result', envId: ENV, issuedAt: NOW, level: INPUT.level, effectiveLevel: 'full_access', applied: true })),
     timeoutMs: 1_000,
@@ -120,7 +120,7 @@ describe('notifyMachineOfAccessLevel — honest about reach', () => {
     expect(deps.awaitAck).toHaveBeenCalledWith({ envId: ENV, issuedAt: NOW, ws, frame: expect.objectContaining({ type: 'access_level' }), timeoutMs: 1_000 });
     expect(calls.inFlight).toEqual([true, false]);
     expect(calls.acked).toEqual(['full_access']);
-    expect(calls.recorded).toEqual([{ envId: ENV, reported: 'full_access' }]);
+    expect(calls.recorded).toEqual([{ envId: ENV, acked: 'full_access', reported: 'full_access' }]);
   });
 
   it('waits the default deadline when none is given', async () => {
@@ -132,7 +132,7 @@ describe('notifyMachineOfAccessLevel — honest about reach', () => {
   it('LEN-8: a machine whose own policy LOWERS the level reports the lower one, and that lower one is what gets recorded', async () => {
     const { calls, deps } = harness({ awaitAck: vi.fn(async () => signedAck({ type: 'access_level_result', envId: ENV, issuedAt: NOW, level: 'full_access', effectiveLevel: 'ask_me', applied: true })) });
     expect(await notifyMachineOfAccessLevel(INPUT, deps)).toEqual({ kind: 'acknowledged', level: 'full_access', effectiveLevel: 'ask_me' });
-    expect(calls.recorded).toEqual([{ envId: ENV, reported: 'ask_me' }]);
+    expect(calls.recorded).toEqual([{ envId: ENV, acked: 'full_access', reported: 'ask_me' }]);
   });
 
   it('a machine with no usable policy reports null and nothing is recorded as its effective level', async () => {
@@ -252,7 +252,7 @@ describe('deliverEnvAccessLevel — what the row carries is what is sent', () =>
       expect(frame).toMatchObject({ type: 'access_level', level: 'ask_me', issuedAt: NOW });
       expect(verifyAccessLevel({ frame, envId: ENV, enrollmentId: ENROLLMENT, keyId: ring.current.keyId, issuedAt: NOW, serverPublicKey: SERVER_PUBLIC_KEY, verify: ed25519Verify })).toEqual({ ok: true });
       expect(markEnvAccessLevelAcked).toHaveBeenCalledWith(ws, 'ask_me');
-      expect(recordEnvEffectiveAccessLevel).toHaveBeenCalledWith({ envId: ENV, reported: 'ask_me' });
+      expect(recordEnvEffectiveAccessLevel).toHaveBeenCalledWith({ envId: ENV, acked: 'ask_me', reported: 'ask_me' });
     } finally {
       vi.useRealTimers();
     }
@@ -284,8 +284,8 @@ describe('deliverEnvAccessLevel — what the row carries is what is sent', () =>
     expect(markEnvAccessLevelInFlight).toHaveBeenCalledWith(ws, true);
     deps.markAcked(ws, 'ask_me');
     expect(markEnvAccessLevelAcked).toHaveBeenCalledWith(ws, 'ask_me');
-    await deps.recordEffective({ envId: ENV, reported: 'ask_me' });
-    expect(recordEnvEffectiveAccessLevel).toHaveBeenCalledWith({ envId: ENV, reported: 'ask_me' });
+    await deps.recordEffective({ envId: ENV, acked: 'full_access', reported: 'ask_me' });
+    expect(recordEnvEffectiveAccessLevel).toHaveBeenCalledWith({ envId: ENV, acked: 'full_access', reported: 'ask_me' });
     const frame: AccessLevelFrame = { type: 'access_level', issuedAt: NOW, level: 'ask_me', sig: 'c2ln' };
     await deps.awaitAck({ envId: ENV, issuedAt: NOW, ws, frame, timeoutMs: 5 });
     expect(awaitAck).toHaveBeenCalledWith({ envId: ENV, issuedAt: NOW, ws, frame, timeoutMs: 5 });

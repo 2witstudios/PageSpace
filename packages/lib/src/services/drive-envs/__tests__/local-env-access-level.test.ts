@@ -61,7 +61,7 @@ describe('setLocalEnvAccessLevel (LEN-7, LEN-11) — the owner alone sets the le
   it('LEN-8: given the SAME level the row already carries, keeps what the machine reported — the machine already acknowledged that level, so no new acknowledgement will come to restore it', async () => {
     const h = await harness('full_access');
     // The policy file on this computer lowers the level; the machine said so.
-    await recordLocalEnvEffectiveAccessLevel({ envId: h.envId, reported: 'ask_me', deps: h.serviceDeps });
+    await recordLocalEnvEffectiveAccessLevel({ envId: h.envId, acked: 'full_access', reported: 'ask_me', deps: h.serviceDeps });
     expect(await setLocalEnvAccessLevel({ envId: h.envId, requesterId: 'owner-1', accessLevel: 'full_access', deps: h.serviceDeps })).toMatchObject({ ok: true, accessLevel: 'full_access' });
     expect(h.fake.local.get(h.envId)).toMatchObject({ accessLevel: 'full_access', effectiveAccessLevel: 'ask_me' });
   });
@@ -95,25 +95,56 @@ describe('setLocalEnvAgentExceptions (LEN-13) — none by default, owner-only to
 describe('recordLocalEnvEffectiveAccessLevel (LEN-8) — what the machine reported can only LOWER what the owner sees', () => {
   it('records the level the machine signed when it is the level or lower', async () => {
     const h = await harness('full_access');
-    expect(await recordLocalEnvEffectiveAccessLevel({ envId: h.envId, reported: 'ask_me', deps: h.serviceDeps })).toBe(true);
+    expect(await recordLocalEnvEffectiveAccessLevel({ envId: h.envId, acked: 'full_access', reported: 'ask_me', deps: h.serviceDeps })).toBe(true);
     expect(h.fake.local.get(h.envId)?.effectiveAccessLevel).toBe('ask_me');
   });
 
   it('never records a HIGHER level than the computer carries', async () => {
     const h = await harness('files_only');
-    expect(await recordLocalEnvEffectiveAccessLevel({ envId: h.envId, reported: 'full_access', deps: h.serviceDeps })).toBe(true);
+    expect(await recordLocalEnvEffectiveAccessLevel({ envId: h.envId, acked: 'files_only', reported: 'full_access', deps: h.serviceDeps })).toBe(true);
     expect(h.fake.local.get(h.envId)?.effectiveAccessLevel).toBe('files_only');
   });
 
   it('records nothing for a computer with no level yet, nor for a revoked or unknown one', async () => {
     const h = await harness();
     h.fake.local.set(h.envId, { ...h.fake.local.get(h.envId)!, accessLevel: null });
-    expect(await recordLocalEnvEffectiveAccessLevel({ envId: h.envId, reported: 'ask_me', deps: h.serviceDeps })).toBe(false);
+    expect(await recordLocalEnvEffectiveAccessLevel({ envId: h.envId, acked: 'ask_me', reported: 'ask_me', deps: h.serviceDeps })).toBe(false);
     expect(h.fake.local.get(h.envId)?.effectiveAccessLevel).toBeNull();
-    expect(await recordLocalEnvEffectiveAccessLevel({ envId: 'env-nope', reported: 'ask_me', deps: h.serviceDeps })).toBe(false);
+    expect(await recordLocalEnvEffectiveAccessLevel({ envId: 'env-nope', acked: 'ask_me', reported: 'ask_me', deps: h.serviceDeps })).toBe(false);
     const other = await harness();
     await other.fake.store.revokeLocal({ envId: other.envId, now: NOW });
-    expect(await recordLocalEnvEffectiveAccessLevel({ envId: other.envId, reported: 'ask_me', deps: other.serviceDeps })).toBe(false);
+    expect(await recordLocalEnvEffectiveAccessLevel({ envId: other.envId, acked: 'ask_me', reported: 'ask_me', deps: other.serviceDeps })).toBe(false);
+  });
+
+  it('LEN-31: a LATE ack — for the level the owner has since changed — records nothing, so the effective level shown is always one for the level stored', async () => {
+    const h = await harness('full_access');
+    // The machine acked Full access (its policy lowering it to Ask me)…
+    expect(await recordLocalEnvEffectiveAccessLevel({ envId: h.envId, acked: 'full_access', reported: 'ask_me', deps: h.serviceDeps })).toBe(true);
+    // …the owner then lowers the level to Files only, which clears what was recorded…
+    await setLocalEnvAccessLevel({ envId: h.envId, requesterId: 'owner-1', accessLevel: 'files_only', deps: h.serviceDeps });
+    expect(h.fake.local.get(h.envId)?.effectiveAccessLevel).toBeNull();
+    // …and an ack for the PREVIOUS level, arriving late, is not read as an answer for this one.
+    expect(await recordLocalEnvEffectiveAccessLevel({ envId: h.envId, acked: 'full_access', reported: 'full_access', deps: h.serviceDeps })).toBe(false);
+    expect(h.fake.local.get(h.envId)).toMatchObject({ accessLevel: 'files_only', effectiveAccessLevel: null });
+    // The ack for the level now stored is recorded.
+    expect(await recordLocalEnvEffectiveAccessLevel({ envId: h.envId, acked: 'files_only', reported: 'files_only', deps: h.serviceDeps })).toBe(true);
+    expect(h.fake.local.get(h.envId)?.effectiveAccessLevel).toBe('files_only');
+  });
+
+  it('LEN-31: the store write is compare-and-set — a level change landing between the read and the write still records nothing', async () => {
+    const h = await harness('full_access');
+    const store = h.fake.store;
+    const racing = {
+      findLocalByEnvId: async (envId: string) => {
+        const row = await store.findLocalByEnvId(envId);
+        // The owner's change lands right after the service read the row.
+        await store.setAccessLevel({ envId, ownerId: 'owner-1', accessLevel: 'ask_me', serverPolicy: { ops: ['fs_read', 'fs_write', 'exec', 'pty_open'], checkpoint: false }, now: NOW });
+        return row;
+      },
+      recordEffectiveAccessLevel: store.recordEffectiveAccessLevel,
+    };
+    expect(await recordLocalEnvEffectiveAccessLevel({ envId: h.envId, acked: 'full_access', reported: 'full_access', deps: { store: racing, now: () => NOW } })).toBe(false);
+    expect(h.fake.local.get(h.envId)).toMatchObject({ accessLevel: 'ask_me', effectiveAccessLevel: null });
   });
 
   it('lowerAccessLevel orders the three levels', () => {

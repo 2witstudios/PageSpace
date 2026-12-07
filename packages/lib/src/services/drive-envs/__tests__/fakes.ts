@@ -338,9 +338,10 @@ export function makeDriveEnvStore(seed: DriveEnvRecord[] = [], now: () => Date =
       return true;
     },
 
-    async recordEffectiveAccessLevel({ envId, effectiveAccessLevel, now: at }) {
+    async recordEffectiveAccessLevel({ envId, ackedAccessLevel, effectiveAccessLevel, now: at }) {
       const sibling = local.get(envId);
-      if (!sibling || sibling.revokedAt !== null) return false;
+      // Compare-and-set on the stored level, as the real UPDATE's WHERE does (LEN-31).
+      if (!sibling || sibling.revokedAt !== null || sibling.accessLevel !== ackedAccessLevel) return false;
       local.set(envId, { ...sibling, effectiveAccessLevel, updatedAt: at });
       return true;
     },
