@@ -256,7 +256,7 @@ function commandReason(words: readonly string[], cwd: string, deps: AlwaysAskDep
   // to its option (`-c'rm -rf ~'`, `-lcS`, `--command=S`, `--session-command=S`).
   if (SHELL_STRING_RUNNERS.has(name)) {
     for (const word of rest) {
-      const glued = /^(?:--(?:session-)?command=|-[a-zA-Z]*c(?=.))/.exec(word);
+      const glued = /^(?:--(?:session-)?command=|-[a-bd-zA-Z]*c(?=.))/.exec(word); // the FIRST `c`, as getopt reads it
       if (glued === null && word.startsWith('-')) continue;
       const reason = scriptReason(glued === null ? word : word.slice(glued[0].length), cwd, deps, depth + 1);
       if (reason !== null) return reason;

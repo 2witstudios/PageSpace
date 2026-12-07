@@ -414,7 +414,7 @@ describe('the re-review at bdb8e938a and CodeRabbit on #3120', () => {
   });
 
   it('`su -c\'S\'` and other glued values are read', () => {
-    for (const script of ["su -c'rm -rf ~'", "su -lc'rm -rf ~'", "su --session-command='rm -rf ~'", "runuser me -c'rm -rf ~'"]) {
+    for (const script of ["su -c'nice rm -rf ~'", "su -c'strace rm -rf ~'", "runuser me -c'command rm -rf ~'", "su -c'rm -rf ~'", "su -lc'rm -rf ~'", "su --session-command='rm -rf ~'", "runuser me -c'rm -rf ~'"]) {
       expect(seatbelt(script), script).not.toBeNull();
     }
     // The argv value is read as it is: its own quotes still pair up.
