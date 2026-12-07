@@ -560,18 +560,18 @@ function isRunnerTargetIndirect(word: string): boolean {
 const XARGS_REPLACE = /^-[^-]*[IJi]|^--replace/;
 
 /**
+ * LOWER case only: on a case-insensitive filesystem (macOS APFS by default) `BASH` runs `/bin/bash`,
+ * and every name set below is matched as written, so an upper-case word would slip past them all.
+ */
+const PLAIN_COMMAND_CHAR = /[a-z0-9._+-]/;
+
+/**
  * The only shape a command word may have for the line to name its program: a plain name (lower-case
  * letters, digits, `.`, `_`, `+`, `-`, after an optional leading backslash) or a builtin such as `[`. The
  * shell expands anything else before it looks the program up — quotes (`b''ash`), escapes
  * (`ba\\sh`), braces (`{bash,run.sh}`), globs (`ba?h`, `ba[s]h`, `*`) — so the word read here is
  * not what runs. An ALLOWLIST, so the next expansion nobody listed fails closed too.
  */
-/**
- * LOWER case only: on a case-insensitive filesystem (macOS APFS by default) `BASH` runs `/bin/bash`,
- * and every name set below is matched as written, so an upper-case word would slip past them all.
- */
-const PLAIN_COMMAND_CHAR = /[a-z0-9._+-]/;
-
 function isPinnedCommandWord(word: string): boolean {
   const name = word.startsWith('\\') ? word.slice(1) : word;
   if (BUILTINS.has(name) || name === '[[') return true;
