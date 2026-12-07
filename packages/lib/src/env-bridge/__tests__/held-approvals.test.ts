@@ -58,7 +58,7 @@ describe('summarizeHeldApproval — the list line for an approval found on the c
 describe('reconcileApprovalMirror — the mirror follows the machine, never the reverse', () => {
   const now = new Date(NOW);
   const held = (over: Partial<HeldApproval> = {}): HeldApproval => ({ id: 'ch_1', userId: 'u1', op: 'exec', scope: 'until_revoked', subjects: ['exec:/usr/bin/git'], subjectCount: 1, createdAt: 10, expiresAt: null, ...over });
-  const mirror = (over: Partial<MirrorRowView> = {}): MirrorRowView => ({ id: 'ch_1', expiresAt: null, revokedAt: null, ...over });
+  const mirror = (over: Partial<MirrorRowView> = {}): MirrorRowView => ({ id: 'ch_1', expiresAt: null, revokedAt: null, createdAt: new Date(NOW - 10), ...over });
 
   it('given an approval the machine holds and the mirror lacks (a minted one), should add it', () => {
     expect(reconcileApprovalMirror({ mirror: [], held: { complete: true, entries: [held()] }, now })).toEqual({ add: [held()], align: [], drop: [] });
@@ -66,6 +66,10 @@ describe('reconcileApprovalMirror — the mirror follows the machine, never the 
 
   it('given a mirror row the machine no longer holds, should drop it', () => {
     expect(reconcileApprovalMirror({ mirror: [mirror({ id: 'gone' })], held: { complete: true, entries: [] }, now })).toEqual({ add: [], align: [], drop: ['gone'] });
+  });
+
+  it('given a row written after the hello arrived (a click recorded while the sync ran), should not drop it', () => {
+    expect(reconcileApprovalMirror({ mirror: [mirror({ id: 'fresh', createdAt: new Date(NOW + 1) })], held: { complete: true, entries: [] }, now }).drop).toEqual([]);
   });
 
   it('given an incomplete held list, should add but drop nothing', () => {

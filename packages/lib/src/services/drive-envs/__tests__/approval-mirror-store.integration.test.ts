@@ -167,6 +167,12 @@ describe('LEN-36 — reconcile: the mirror follows the approvals the machine att
     expect((await store.listUnacknowledgedRevokes(envId)).map((row) => row.id)).toEqual(['ch_revoked']);
   });
 
+  it('never drops a row written after the hello arrived — a click recorded while the sync ran', async () => {
+    await remember('ch_after', { createdAt: new Date(LATER.getTime() + 1) });
+    expect((await store.reconcile({ envId, held: { complete: true, entries: [] }, daemonEpoch: 'ep_1', now: LATER })).dropped).toBe(0);
+    expect((await store.listActiveForEnv({ envId, now: LATER, limit: 50 })).map((row) => row.id)).toEqual(['ch_after']);
+  });
+
   it('given an incomplete list, drops nothing', async () => {
     await remember('ch_unseen');
     expect(await store.reconcile({ envId, held: { complete: false, entries: [] }, daemonEpoch: 'ep_1', now: LATER })).toEqual({ added: 0, aligned: 0, dropped: 0 });

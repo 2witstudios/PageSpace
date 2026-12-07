@@ -159,6 +159,8 @@ export interface MirrorRowView {
   readonly expiresAt: Date | null;
   /** The owner's revoke decision. A revoked row belongs to the revoke replay and is never touched here. */
   readonly revokedAt: Date | null;
+  /** When the row was written. A row newer than the hello is one the list could not have known about. */
+  readonly createdAt: Date;
 }
 
 export interface MirrorReconcilePlan {
@@ -166,13 +168,16 @@ export interface MirrorReconcilePlan {
   readonly add: readonly HeldApproval[];
   /** Held, mirror row not revoked, expiry differs (including a row an earlier sync or a restart hid): take the machine's expiry. */
   readonly align: ReadonlyArray<{ readonly id: string; readonly expiresAt: Date | null; readonly scope: HeldApprovalScope }>;
-  /** In force in the mirror, not revoked, not held — only when the held list is complete: expire now. */
+  /** In force in the mirror, not revoked, not held, written before the hello — only when the held list is complete: expire now. */
   readonly drop: readonly string[];
 }
 
 /**
  * Make the mirror match what the machine holds. `mirror` must be every row of
  * this env whose id is held, plus every row of this env in force at `now`.
+ * `now` is when the hello ARRIVED: the reconciliation runs after it, so a click
+ * recorded in between (a row created after `now`) is newer than the list and is
+ * never dropped by it.
  */
 export function reconcileApprovalMirror(input: { readonly mirror: readonly MirrorRowView[]; readonly held: HeldApprovals; readonly now: Date }): MirrorReconcilePlan {
   const byId = new Map(input.mirror.map((row) => [row.id, row]));
@@ -199,6 +204,7 @@ export function reconcileApprovalMirror(input: { readonly mirror: readonly Mirro
     for (const row of input.mirror) {
       if (heldIds.has(row.id) || row.revokedAt !== null) continue;
       if (row.expiresAt !== null && row.expiresAt.getTime() <= nowMs) continue;
+      if (row.createdAt.getTime() > nowMs) continue;
       drop.push(row.id);
     }
   }

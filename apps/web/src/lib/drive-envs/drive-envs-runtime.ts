@@ -163,8 +163,8 @@ export async function markEnvApprovalAcknowledged(input: { id: string; envId: st
  * (shown as found on the computer), take the machine's expiry for the ones it holds, and, when the list is complete,
  * expire the rows the machine no longer holds. Visibility only: nothing here reaches the machine.
  */
-export async function reconcileEnvApprovals(input: { envId: string; held: HeldApprovals; daemonEpoch: string }): Promise<ApprovalMirrorReconcileResult> {
-  return (await getApprovalMirrorStore()).reconcile({ envId: input.envId, held: input.held, daemonEpoch: input.daemonEpoch, now: new Date() });
+export async function reconcileEnvApprovals(input: { envId: string; held: HeldApprovals; daemonEpoch: string; helloAt: Date }): Promise<ApprovalMirrorReconcileResult> {
+  return (await getApprovalMirrorStore()).reconcile({ envId: input.envId, held: input.held, daemonEpoch: input.daemonEpoch, now: input.helloAt });
 }
 
 /** A hello from daemon process `epoch` (Codex P2 #7): expire this env's session-scoped mirror rows held by any other process. */

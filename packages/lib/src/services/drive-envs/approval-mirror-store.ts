@@ -91,7 +91,7 @@ export interface ApprovalMirrorStore {
    * the revoke replay's and are never touched. Visibility only: nothing here
    * reaches the machine.
    */
-  reconcile(input: { envId: string; held: HeldApprovals; daemonEpoch: string; now: Date }): Promise<ApprovalMirrorReconcileResult>;
+  reconcile(input: { envId: string; held: HeldApprovals; daemonEpoch: string; /** When the hello arrived: rows written after it are never dropped. */ now: Date }): Promise<ApprovalMirrorReconcileResult>;
 }
 
 export interface ApprovalMirrorReconcileResult {
@@ -136,7 +136,7 @@ export function toDriveEnvApprovalDTO(row: DriveEnvApprovalRecord, env?: { drive
 
 /** Production DB-backed implementation; lazy imports so a test with a fake never loads the DB graph. */
 export async function createDbApprovalMirrorStore(): Promise<ApprovalMirrorStore> {
-  const [{ db }, { eq, ne, and, or, inArray, isNull, isNotNull, gt, desc }, { driveEnvApprovals }, { driveEnvLocal }, { driveEnvs }, { users }] = await Promise.all([
+  const [{ db }, { eq, ne, and, or, inArray, isNull, isNotNull, gt, lte, desc }, { driveEnvApprovals }, { driveEnvLocal }, { driveEnvs }, { users }] = await Promise.all([
     import('@pagespace/db/db'),
     import('@pagespace/db/operators'),
     import('@pagespace/db/schema/drive-env-approvals'),
@@ -256,7 +256,7 @@ export async function createDbApprovalMirrorStore(): Promise<ApprovalMirrorStore
       const heldIds = held.entries.map((entry) => entry.id);
       const notRevokedInForce = and(isNull(driveEnvApprovals.revokedAt), inForce(now));
       const mirror = await db
-        .select({ id: driveEnvApprovals.id, expiresAt: driveEnvApprovals.expiresAt, revokedAt: driveEnvApprovals.revokedAt })
+        .select({ id: driveEnvApprovals.id, expiresAt: driveEnvApprovals.expiresAt, revokedAt: driveEnvApprovals.revokedAt, createdAt: driveEnvApprovals.createdAt })
         .from(driveEnvApprovals)
         .where(and(eq(driveEnvApprovals.envId, envId), heldIds.length > 0 ? or(inArray(driveEnvApprovals.id, heldIds), notRevokedInForce) : notRevokedInForce));
       const plan = reconcileApprovalMirror({ mirror, held, now });
@@ -302,7 +302,7 @@ export async function createDbApprovalMirrorStore(): Promise<ApprovalMirrorStore
         const rows = await db
           .update(driveEnvApprovals)
           .set({ expiresAt: now })
-          .where(and(eq(driveEnvApprovals.envId, envId), inArray(driveEnvApprovals.id, [...plan.drop]), isNull(driveEnvApprovals.revokedAt)))
+          .where(and(eq(driveEnvApprovals.envId, envId), inArray(driveEnvApprovals.id, [...plan.drop]), isNull(driveEnvApprovals.revokedAt), lte(driveEnvApprovals.createdAt, now)))
           .returning({ id: driveEnvApprovals.id });
         dropped = rows.length;
       }

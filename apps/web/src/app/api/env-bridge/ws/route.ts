@@ -380,7 +380,7 @@ export async function UPGRADE(client: WebSocket, server: WebSocketServer, reques
     // machine no longer holds leaves it. After the epoch expiry above, so a process-bound row the machine still holds is
     // restored under its new epoch. Visibility only, so it never delays or blocks the connection: it runs in the
     // background, and a failure is audited and retried on the next hello.
-    void reconcileEnvApprovals({ envId, held: frame.approvals, daemonEpoch: frame.daemonEpoch }).then(
+    void reconcileEnvApprovals({ envId, held: frame.approvals, daemonEpoch: frame.daemonEpoch, helloAt: now }).then(
       (reconciled) => {
         if (reconciled.added + reconciled.aligned + reconciled.dropped > 0) dropFrame('env_bridge_approvals_reconciled', { ...reconciled, complete: frame.approvals.complete }, 0);
       },

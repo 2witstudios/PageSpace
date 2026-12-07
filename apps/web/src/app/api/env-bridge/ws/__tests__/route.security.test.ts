@@ -636,7 +636,7 @@ describe('env-bridge ws route', () => {
       await connectAuthorized();
       await flush();
       expect(reconcileEnvApprovals).toHaveBeenCalledTimes(1);
-      expect(reconcileEnvApprovals).toHaveBeenCalledWith({ envId: ENV, held: HELD, daemonEpoch: 'ep_1' });
+      expect(reconcileEnvApprovals).toHaveBeenCalledWith({ envId: ENV, held: HELD, daemonEpoch: 'ep_1', helloAt: NOW });
       expect(vi.mocked(expireSessionEnvApprovalsForOtherEpoch).mock.invocationCallOrder[0]!).toBeLessThan(vi.mocked(reconcileEnvApprovals).mock.invocationCallOrder[0]!);
       expect(events()).toContain('env_bridge_approvals_reconciled');
     });
