@@ -145,7 +145,18 @@ Each guarantee is followed by its exact limit.
   already frozen and was waiting on — and could answer it with a lasting permission you did not
   choose, which stays on your computer until you revoke it. They could not invent a request or
   change one, and every request is recorded on both sides — but this is a trust we ask of you,
-  not one a passkey enforces.*
+  not one a passkey enforces. Such a permission is recorded on your computer, in
+  \`~/.pagespace/env-approvals.json\` (its audit log notes the run, but a missing line there is
+  not proof that no permission exists); every time your computer connects it reports the
+  approvals it holds — the newest 200 — so once PageSpace is honest again that permission shows
+  in **Settings → Local environments**, where Revoke removes it from your computer. It is
+  marked "Found on the computer" when PageSpace had no record of it; a server that wrote its own
+  record would show it like any other approval. The report carries your newest 200 approvals
+  and the list your newest 500, so one beyond those may not be listed: remove it on the computer.
+  Approvals kept for 30 days or until revoked are entries in the approvals file — delete them
+  there. Approvals for one chat or until the daemon stops live only in the running daemon — stop
+  it (reconnecting does not clear them), then start it again. That report only shows approvals:
+  it cannot create one your computer honours.*
 
 
 
@@ -236,8 +247,11 @@ command line**: approving it covers that line and no other — one byte differen
 Opening a terminal is never remembered. Approvals live on your machine, in \`~/.pagespace/env-approvals.json\`, and PageSpace cannot write to that file. The one way it can add one is by answering a card for a request your computer already froze — which is the trust described above, not a guarantee. To withdraw one today: delete its entry from that file (the daemon re-reads the
 file at every decision, so the change takes effect on the next request; keep the file owned by
 you and readable by you alone, or the daemon ignores it entirely), or restart the daemon to
-drop the ones scoped "until the daemon stops". **Settings → Local environments** now lists every
-approval in force across your machines and revokes any of them; a revoke your machine could not
+drop the ones scoped "until the daemon stops". **Settings → Local environments** now lists the
+approvals in force across your machines and revokes any of them — each computer reports the
+approvals it holds (the newest 200) every time it connects, so the list includes ones you gave at
+its own terminal prompt, or any PageSpace has no record of, marked "Found on the computer"; it
+shows at most the newest 500 across all your machines; a revoke your machine could not
 receive is delivered the next time it connects, **before it runs anything**, and until the
 machine confirms, PageSpace signs nothing at all for that environment. There is still no
 \`pagespace env\` subcommand for approvals.

@@ -1,0 +1,2 @@
+ALTER TABLE "drive_env_approvals" ADD COLUMN "origin" text DEFAULT 'click' NOT NULL;--> statement-breakpoint
+ALTER TABLE "drive_env_approvals" ADD CONSTRAINT "drive_env_approvals_origin_check" CHECK ("drive_env_approvals"."origin" IN ('click', 'computer'));

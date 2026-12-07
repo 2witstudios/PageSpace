@@ -73,11 +73,46 @@ remembered approval covers exactly the programs or the command line of that
 request. While the server is compromised, a standing approval adds nothing to
 what it can already do, which is to approve each request as it comes. What it
 adds is persistence: the approval stays on the machine after the server is
-recovered, until the owner revokes it, and the owner can see it in the
-approvals list only once the server is honest again. Nothing it does is
-without a trace: every grant, refusal and result has an audit row on the
-server and a line in the machine's own audit log, which records the scope that
-was signed. That bound is accepted as the price of a flow that does not ask
+recovered, until the owner revokes it. Nothing it does is without a trace:
+every grant, refusal and result has an audit row on the server and a line in
+the machine's own audit log, which records the scope that was signed.
+
+**Where such an approval is recorded, and how it is removed.** On the machine,
+in its approvals file (`~/.pagespace/env-approvals.json`), which is the one
+authority for what it honours. Its audit log records the run: the line
+`allow:click:<challengeId>:<scope>` when the command completes, or
+`deny:runner_refused:<message>` when the runner fails after the approval was
+stored (the approval stays in the file either way). Audit appends fail open —
+a failed append is reported once on the daemon's stderr — so a missing audit
+line is not proof that no approval exists; the approvals file is. The server
+that minted it may never have written it into the approvals list — that list
+is a mirror the click route writes — so the list learns of it from the
+machine: every time the computer connects, its signed hello lists the
+approvals it holds, and the server adds any it has no record of, labelled
+"Found on the computer" (LEN-36). Once the server is honest again, the
+approval therefore appears in the approvals list after the computer
+reconnects, and Revoke in the list removes it from the machine over the
+signed revoke frame, confirmed by the machine's signature. **Limits.** The
+hello carries the newest 200 approvals that fit in half a frame of bytes and
+leaves out any entry the server's schema would refuse; when it leaves anything
+out it says its list is incomplete, and the server then adds but removes
+nothing. The account list shows the newest 500 approvals across all of an
+owner's computers. An approval that already has a mirror row stays listed
+either way; one that has none and falls outside those bounds is not listed,
+and the owner removes it on the computer itself. Approvals scoped for 30 days
+or until revoked are entries in the approvals file: delete them (deleting the
+file removes every one). Approvals scoped to a chat or until the daemon stops,
+and any the daemon could not write to the file, live only in the daemon
+process: stop every `pagespace` daemon on that computer — a reconnect does
+not clear them — then delete the file entries, then start it again. A compromised
+server may instead have written its own mirror row, labelled as a click: the
+"Found on the computer" label marks an approval the mirror had no record of,
+not every approval such a server minted. The sync only shows approvals: the
+hello's list travels machine → server, and nothing in it can create an
+approval the machine honours (the server-signed approval intent above is the
+one way a server can, and it is what this paragraph accounts for). (The wording before 2026-12-07 said the owner could
+see it "once the server is honest again" while nothing put it in the list; the
+founder accepted the correction and this mechanism on 2026-12-07 — LEN-35.) That bound is accepted as the price of a flow that does not ask
 the owner to re-authenticate. **The founder accepted it on this wording on
 2026-12-06.** The first wording of this decision, on 2026-12-05, said such a
 server could not extend a single click into a standing approval the owner did
@@ -92,9 +127,14 @@ changes when its owner updates it. Each was read on `master` and checked against
 this decision:
 
 - A daemon that predates it still requires the proof and **refuses a click**
-  (`approval_unproven`). It connects and runs what its level pre-approves; only a
-  click-approved operation is refused. Nothing the server does can change that,
-  and nothing tries to: updating the software on that computer is the fix.
+  (`approval_unproven`). Against a server before LEN-36 it connected and ran what
+  its level pre-approves, and only a click-approved operation was refused. Since
+  LEN-36 (2026-12-07) its `hello` carries no `approvals`, the server refuses that
+  hello as malformed (1008), and such a daemon — like any daemon that predates
+  LEN-36 — does not connect at all, so it runs nothing, pre-approved or not.
+  Nothing the server does can change that, and nothing tries to: updating the
+  software on that computer is the fix (D-7 of the LEN-36 plan: no back-compat
+  while nobody depends on the feature).
 - The server answers that refusal the way it did before this decision — the
   question goes back, it is never burnt, and the owner is told to update the
   software or approve in the terminal on that computer. Burning it is the

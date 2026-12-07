@@ -90,7 +90,7 @@ describe('Imago assistant environments', () => {
     vi.stubGlobal('electron', { platform: 'win32', localBridge: { openSetup: vi.fn() } });
     const approval: DriveEnvApprovalDTO = {
       id: 'approval', envId: 'local', driveId: 'home', envName: 'Laptop', envLabel: 'Laptop', userId: 'owner',
-      op: 'exec', summary: 'Run a command', scope: 'until_revoked', createdAt: '2026-12-03T00:00:00.000Z',
+      op: 'exec', summary: 'Run a command', scope: 'until_revoked', origin: 'computer', createdAt: '2026-12-03T00:00:00.000Z',
       expiresAt: null, revokedAt: null, revokeAcknowledgedAt: null, revokePending: false,
     };
     let approvals = [approval];
@@ -112,6 +112,8 @@ describe('Imago assistant environments', () => {
     expect(screen.getByRole<HTMLAnchorElement>('link', { name: 'Continue pairing' }).href)
       .toBe(`${window.location.origin}/imago/account/local-envs/connect?drive=home`);
 
+    // LEN-36: an approval the computer reported, with no record of a click, says so — and is revocable like any other.
+    expect(await screen.findByText(/· Found on the computer/)).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Revoke approval' }));
     const dialog = await screen.findByRole('alertdialog', { name: 'Revoke approval?' });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }));

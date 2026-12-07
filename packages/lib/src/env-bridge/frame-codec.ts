@@ -22,6 +22,7 @@ import { z } from 'zod';
 import { SENSITIVE_WRITE_REASONS } from './classify-write';
 import { accessLevelSchema } from './access-level';
 import { ALWAYS_ASK_COMMAND_REASONS } from './always-ask';
+import { heldApprovalsSchema } from './held-approvals';
 
 /** Strict base64 (standard alphabet, correct padding); the empty string is allowed. */
 const BASE64_RE = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
@@ -64,8 +65,12 @@ const capabilitiesSchema = z.object({
 
 // ---- machine → server -----------------------------------------------------
 
-/** `daemonEpoch` (GA wave 3, Codex P2 #7): a random id per daemon PROCESS, attested inside the signed hello bytes — a restart changes it, a reconnect does not. */
-const hello = z.object({ type: z.literal('hello'), envId: nonEmpty, capabilities: capabilitiesSchema, policyDigest: z.string(), daemonEpoch: nonEmpty, sig: b64 });
+/**
+ * `daemonEpoch` (GA wave 3, Codex P2 #7): a random id per daemon PROCESS, attested inside the signed hello bytes — a restart changes it, a reconnect does not.
+ * `approvals` (LEN-36): the approvals the machine holds right now, bounded, inside the signed bytes — so the server's approvals
+ * list can show (and revoke) every one of them. Machine → server only: no frame carries an approval the other way.
+ */
+const hello = z.object({ type: z.literal('hello'), envId: nonEmpty, capabilities: capabilitiesSchema, policyDigest: z.string(), daemonEpoch: nonEmpty, approvals: heldApprovalsSchema, sig: b64 });
 /**
  * `remembered` (LEN-29): present on the answer to a CLICK re-issue only, and
  * signed — whether the machine STORED the approval the click named. A click

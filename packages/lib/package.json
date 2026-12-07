@@ -621,6 +621,11 @@
       "import": "./dist/env-bridge/pending-request.js",
       "require": "./dist/env-bridge/pending-request.js"
     },
+    "./env-bridge/held-approvals": {
+      "types": "./dist/env-bridge/held-approvals.d.ts",
+      "import": "./dist/env-bridge/held-approvals.js",
+      "require": "./dist/env-bridge/held-approvals.js"
+    },
     "./env-bridge/access-level": {
       "types": "./dist/env-bridge/access-level.d.ts",
       "import": "./dist/env-bridge/access-level.js",
@@ -3707,6 +3712,7 @@
       "env-bridge/agent-exceptions": ["./dist/env-bridge/agent-exceptions.d.ts"],
       "env-bridge/always-ask": ["./dist/env-bridge/always-ask.d.ts"],
       "env-bridge/pending-request": ["./dist/env-bridge/pending-request.d.ts"],
+      "env-bridge/held-approvals": ["./dist/env-bridge/held-approvals.d.ts"],
       "validators/custom-domain": [
         "./dist/validators/custom-domain.d.ts"
       ],

@@ -36,7 +36,7 @@ import { readdirSync, realpathSync, statSync } from 'node:fs';
 import { homedir as osHomedir, userInfo } from 'node:os';
 import { dirname } from 'node:path';
 import WebSocket from 'ws';
-import { decodeBase64 } from '../../env-bridge/lib-core.js';
+import { decodeBase64, heldApprovals } from '../../env-bridge/lib-core.js';
 import type { Frame, MachinePolicy, PathProbe, ServerPolicy } from '../../env-bridge/lib-core.js';
 import { createCredentialStore } from '../../credentials/store.js';
 import type { CredentialStore } from '../../credentials/store.js';
@@ -404,6 +404,9 @@ export function createEnvConnectHandler(deps: EnvConnectHandlerDeps) {
       // attested inside the signed hello, so the server may expire this process's session approvals when it changes.
       hello: () => signHello({
         type: 'hello', envId: credential.envId, policyDigest: loaded.digest, daemonEpoch,
+        // LEN-36: what this machine will honour right now, read from its own store at every connect, so PageSpace's approvals
+        // list shows (and can revoke) every one — including any it never recorded. Read-only: the hello never writes the store.
+        approvals: heldApprovals(approvals.entries(), credential.envId, deps.now()),
         // What this machine CAN do. What it MAY do is the access level's to say (LEN-7), decided per request.
         capabilities: daemonCapabilities(pty !== undefined),
       }, { privateKey: credential.privateKey, sign: deps.sign }),

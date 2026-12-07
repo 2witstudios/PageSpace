@@ -40,7 +40,8 @@ import {
   type DriveEnvStore,
 } from '@pagespace/lib/services/drive-envs/drive-envs-store';
 import { createDbGrantAuditStore, toDriveEnvActivityDTO, GRANT_AUDIT_LIST_LIMIT, type GrantAuditStore } from '@pagespace/lib/services/drive-envs/grant-audit-store';
-import { createDbApprovalMirrorStore, toDriveEnvApprovalDTO, APPROVAL_MIRROR_LIST_LIMIT, type ApprovalMirrorStore, type DriveEnvApprovalRecord, type RememberApprovalInput } from '@pagespace/lib/services/drive-envs/approval-mirror-store';
+import { createDbApprovalMirrorStore, toDriveEnvApprovalDTO, APPROVAL_MIRROR_LISTING_LIMIT, type ApprovalMirrorReconcileResult, type ApprovalMirrorStore, type DriveEnvApprovalRecord, type RememberApprovalInput } from '@pagespace/lib/services/drive-envs/approval-mirror-store';
+import type { HeldApprovals } from '@pagespace/lib/env-bridge/held-approvals';
 import type { DriveEnvApprovalDTO } from '@pagespace/lib/drive-envs/env-contract';
 import type { DriveEnvActivityDTO } from '@pagespace/lib/drive-envs/env-contract';
 import type { SessionEnvironment } from '@pagespace/lib/services/sandbox/environment-directory';
@@ -157,6 +158,15 @@ export async function markEnvApprovalAcknowledged(input: { id: string; envId: st
   return (await getApprovalMirrorStore()).markAcknowledged({ id: input.id, envId: input.envId, removed: input.removed, now: new Date() });
 }
 
+/**
+ * LEN-36: the approvals the machine attested in its SIGNED hello. Make the mirror match — add the ones it lacks
+ * (shown as found on the computer), take the machine's expiry for the ones it holds, and, when the list is complete,
+ * expire the rows the machine no longer holds. Visibility only: nothing here reaches the machine.
+ */
+export async function reconcileEnvApprovals(input: { envId: string; held: HeldApprovals; daemonEpoch: string; helloAt: Date }): Promise<ApprovalMirrorReconcileResult> {
+  return (await getApprovalMirrorStore()).reconcile({ envId: input.envId, held: input.held, daemonEpoch: input.daemonEpoch, now: input.helloAt });
+}
+
 /** A hello from daemon process `epoch` (Codex P2 #7): expire this env's session-scoped mirror rows held by any other process. */
 export async function expireSessionEnvApprovalsForOtherEpoch(input: { envId: string; epoch: string }): Promise<number> {
   return (await getApprovalMirrorStore()).expireSessionRowsForOtherEpoch({ envId: input.envId, epoch: input.epoch, now: new Date() });
@@ -169,13 +179,13 @@ export async function listUnacknowledgedEnvApprovalRevokes(envId: string): Promi
 
 /** ONE env's approvals in force — the drive settings read (owner-only at the route). */
 export async function listEnvApprovals(envId: string): Promise<DriveEnvApprovalDTO[]> {
-  const rows = await (await getApprovalMirrorStore()).listActiveForEnv({ envId, now: new Date(), limit: APPROVAL_MIRROR_LIST_LIMIT });
+  const rows = await (await getApprovalMirrorStore()).listActiveForEnv({ envId, now: new Date(), limit: APPROVAL_MIRROR_LISTING_LIMIT });
   return rows.map((row) => toDriveEnvApprovalDTO(row));
 }
 
 /** Approvals in force across every machine the user OWNS — the account page's read, selected by owner in the store. */
 export async function listOwnerApprovals(ownerId: string): Promise<DriveEnvApprovalDTO[]> {
-  const rows = await (await getApprovalMirrorStore()).listActiveForOwner({ ownerId, now: new Date(), limit: APPROVAL_MIRROR_LIST_LIMIT });
+  const rows = await (await getApprovalMirrorStore()).listActiveForOwner({ ownerId, now: new Date(), limit: APPROVAL_MIRROR_LISTING_LIMIT });
   return rows.map((row) => toDriveEnvApprovalDTO(row, { driveId: row.driveId, envName: row.envName, envLabel: row.envLabel }));
 }
 

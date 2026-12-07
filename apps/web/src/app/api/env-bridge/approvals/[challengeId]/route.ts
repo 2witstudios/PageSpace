@@ -341,8 +341,14 @@ export async function POST(request: Request, context: Params) {
       // A chat- or session-scoped row is tied to the daemon process that holds it (its last hello's epoch, Codex P2 #7).
       const epoch = scope === 'session' || scope === 'chat' ? ((await (await getDriveEnvStore()).findLocalByEnvId(pending.envId))?.daemonEpoch ?? null) : null;
       const argv = frozen.op === 'exec' ? [frozen.cmd ?? '', ...(frozen.args ?? [])].join(' ') : frozen.paths.join(', ');
+      // Stamped when the row is WRITTEN, after the machine answered — not when the click started. The hello reconcile
+      // (LEN-36) never drops a click row written after the hello arrived; a click that started before a reconnect and
+      // landed after it must count as newer than that hello's list. The EXPIRY still runs from the click (`now`): the
+      // machine stored the approval before it ran the command, so a long command must not stretch the listed lifetime.
+      const rememberedAt = Date.now();
+      const expiresAtMs = approvalExpiry(scope, now);
       try {
-        await rememberEnvApproval({ id: challengeId, envId: pending.envId, userId: auth.userId, op: frozen.op, summary: `${frozen.op}: ${argv}${frozen.op === 'exec' ? ` in ${frozen.cwd}` : ''}`, scope, daemonEpoch: epoch, createdAt: new Date(now), expiresAt: approvalExpiry(scope, now) === null ? null : new Date(approvalExpiry(scope, now)!) });
+        await rememberEnvApproval({ id: challengeId, envId: pending.envId, userId: auth.userId, op: frozen.op, summary: `${frozen.op}: ${argv}${frozen.op === 'exec' ? ` in ${frozen.cwd}` : ''}`, scope, daemonEpoch: epoch, createdAt: new Date(rememberedAt), expiresAt: expiresAtMs === null ? null : new Date(expiresAtMs) });
       } catch (error) {
         // The machine already ran it and remembered it; the click's answer does not depend on the mirror.
         loggers.api.error('Approval mirror write failed after an allowed click', error instanceof Error ? error : new Error(String(error)));

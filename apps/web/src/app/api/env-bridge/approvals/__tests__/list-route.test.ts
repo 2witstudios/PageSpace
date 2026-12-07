@@ -85,13 +85,13 @@ describe('no code path sends an approval TO the machine (GA wave 2 invariant, se
     }
   });
 
-  it('the mirror store exposes no write that a request body could drive into an allow: its writers are remember (the click ran), markRevoked, markAcknowledged — and expireSessionRowsForOtherEpoch, which can only SHORTEN a row\'s life', () => {
+  it('the mirror store exposes no write that a request body could drive into an allow: its writers are remember (the click ran), markRevoked, markAcknowledged, expireSessionRowsForOtherEpoch (which can only SHORTEN a row\'s life) and reconcile (the machine\'s own signed list, LEN-36)', () => {
     const source = readFileSync(path.join(LIB, 'services', 'drive-envs', 'approval-mirror-store.ts'), 'utf8');
     const methods = [...source.matchAll(/^  (?:async )?([a-zA-Z]+)\(/gm)].map((m) => m[1]);
     // expireSessionRowsForOtherEpoch (Codex P2 #7, review round 1) is a writer, but it sets `expiresAt = now` on session rows of
     // another daemon process and nothing else: it never creates a row, never lengthens one, never clears a revoke — so no request
     // body could drive it into an allow. The property this scan guards is "no write widens"; the body check below pins that shape.
-    expect(methods.sort()).toEqual(['expireSessionRowsForOtherEpoch', 'findById', 'listActiveForEnv', 'listActiveForOwner', 'listUnacknowledgedRevokes', 'markAcknowledged', 'markRevoked', 'remember'].sort());
+    expect(methods.sort()).toEqual(['expireSessionRowsForOtherEpoch', 'findById', 'reconcile', 'listActiveForEnv', 'listActiveForOwner', 'listUnacknowledgedRevokes', 'markAcknowledged', 'markRevoked', 'remember'].sort());
     const start = source.indexOf('async expireSessionRowsForOtherEpoch(');
     expect(start).toBeGreaterThan(0);
     const body = source.slice(start, source.indexOf('\n    },', start));
@@ -99,6 +99,29 @@ describe('no code path sends an approval TO the machine (GA wave 2 invariant, se
     // `chat` rows (LEN-3) live in the daemon process exactly like `session` rows, and expire with it.
     expect(body).toMatch(/inArray\(driveEnvApprovals\.scope, \['chat', 'session'\]\)/);
     expect(body).not.toMatch(/insert\(|revokedAt|revokeAcknowledgedAt|expiresAt: null/);
+  });
+
+  it('LEN-36: reconcile writes the mirror only from the machine\'s own signed hello, never touches a revoke, and a row it adds is marked found on the computer', () => {
+    const source = readFileSync(path.join(LIB, 'services', 'drive-envs', 'approval-mirror-store.ts'), 'utf8');
+    const start = source.indexOf('async reconcile(');
+    expect(start).toBeGreaterThan(0);
+    const body = source.slice(start, source.indexOf('\n    },', start));
+    // What it adds is marked as found on the computer — never passed off as an owner's click.
+    expect(body).toMatch(/origin: 'computer' as const/);
+    // It never writes a revoke decision or an ack: those stay the revoke path's.
+    expect(body).not.toMatch(/\.set\(\{[^}]*revoke/);
+    expect(body).not.toMatch(/\.values\([\s\S]*revoke[\s\S]*\.onConflictDoNothing/);
+    // Every update it makes is scoped to this env and to a row nobody has revoked.
+    expect(body.match(/\.update\(driveEnvApprovals\)/g)).toHaveLength(2);
+    expect(body.match(/isNull\(driveEnvApprovals\.revokedAt\)/g)?.length).toBeGreaterThanOrEqual(3);
+    // The epoch check and the writes are one step: the env row is read FOR SHARE inside the reconcile's transaction, so a
+    // newer hello's recordHello waits for it — never check-then-act (delta review on #3118).
+    expect(body).toMatch(/return db\.transaction\(async \(tx\) =>/);
+    expect(body).toMatch(/from\(driveEnvLocal\)[^;]*\.for\('share'\)/);
+    expect(body).not.toMatch(/await db\./);
+    // And the only caller hands it the approvals from a hello whose signature already verified.
+    const route = readFileSync(path.join(WEB, 'app', 'api', 'env-bridge', 'ws', 'route.ts'), 'utf8');
+    expect(route.indexOf('reconcileEnvApprovals({ envId, held: frame.approvals')).toBeGreaterThan(route.indexOf('verifyHello({ hello: frame'));
   });
 
   it('the replay only ever sends `revoke` frames with an approvalId, keyed on rows the mirror already holds', () => {
