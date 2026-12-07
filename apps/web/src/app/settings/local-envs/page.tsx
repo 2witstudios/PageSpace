@@ -18,7 +18,7 @@
 import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { ArrowLeft, AlertTriangle, Laptop, Loader2 } from 'lucide-react';
+import { ArrowLeft, AlertTriangle, Laptop, Loader2, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -172,9 +172,16 @@ export default function LocalEnvironmentsSettingsPage() {
 
       <section className="space-y-4" aria-labelledby="approvals-heading">
         <div>
-          <h2 id="approvals-heading" className="text-xl font-semibold">
-            Runs without asking
-          </h2>
+          <div className="flex items-center justify-between gap-4">
+            <h2 id="approvals-heading" className="text-xl font-semibold">
+              Runs without asking
+            </h2>
+            {/* A machine reports what it holds when it connects (LEN-36): one that reconnects while this page is open is picked up here. */}
+            <Button variant="outline" size="sm" onClick={approvals.refetch} disabled={approvals.isLoading}>
+              <RefreshCw className="h-4 w-4" />
+              Refresh
+            </Button>
+          </div>
           <p className="text-sm text-muted-foreground">Approvals your machines will act on without asking. Each machine reports the ones it holds when it connects, so approvals given at its own terminal prompt appear here too, marked &ldquo;Found on the computer&rdquo;. Revoking one makes the machine ask again.</p>
         </div>
         <EnvApprovalsList approvals={approvals.approvals} isLoading={approvals.isLoading} isError={approvals.isError} refetch={approvals.refetch} />

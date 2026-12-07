@@ -120,9 +120,14 @@ changes when its owner updates it. Each was read on `master` and checked against
 this decision:
 
 - A daemon that predates it still requires the proof and **refuses a click**
-  (`approval_unproven`). It connects and runs what its level pre-approves; only a
-  click-approved operation is refused. Nothing the server does can change that,
-  and nothing tries to: updating the software on that computer is the fix.
+  (`approval_unproven`). Against a server before LEN-36 it connected and ran what
+  its level pre-approves, and only a click-approved operation was refused. Since
+  LEN-36 (2026-12-07) its `hello` carries no `approvals`, the server refuses that
+  hello as malformed (1008), and such a daemon — like any daemon that predates
+  LEN-36 — does not connect at all, so it runs nothing, pre-approved or not.
+  Nothing the server does can change that, and nothing tries to: updating the
+  software on that computer is the fix (D-7 of the LEN-36 plan: no back-compat
+  while nobody depends on the feature).
 - The server answers that refusal the way it did before this decision — the
   question goes back, it is never burnt, and the owner is told to update the
   software or approve in the terminal on that computer. Burning it is the
