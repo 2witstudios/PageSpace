@@ -1,4 +1,5 @@
 import { conversationPageId, type ConversationPageSubject } from '@pagespace/lib/conversations/conversation-page';
+import { isLocalMachineOwner } from '@pagespace/lib/permissions/local-environment-access';
 
 /**
  * WHICH ASSISTANT IS ASKING (LEN-13, LEN-14) — the one answer both places that
@@ -82,7 +83,7 @@ export async function askingAgentForConversation(
 ): Promise<string | null | undefined> {
   const conversation = await getConversation(conversationId);
   if (!conversation) {
-    if (computer !== undefined && conversationId.startsWith(OWNER_SHELL_PREFIX) && computer.userId === computer.ownerId) return undefined;
+    if (computer !== undefined && conversationId.startsWith(OWNER_SHELL_PREFIX) && isLocalMachineOwner(computer.userId, { ownerId: computer.ownerId })) return undefined;
     throw new Error(`Conversation ${conversationId} was not found while resolving which agent is asking`);
   }
   if (conversation.type === 'global') return null;
