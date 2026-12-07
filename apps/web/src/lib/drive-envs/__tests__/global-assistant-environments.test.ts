@@ -200,12 +200,15 @@ describe('LEN-13 / LEN-14 — per-agent exceptions in the reach decision', () =>
     expect(await resolveAssistantEnvironment(ACTOR, LOCAL_ROW.env.id, { conversationId: 'conv-1' })).toMatchObject({ substrate: 'local' });
   });
 
-  it('LEN-13: a conversation that names no assistant — a drive chat, an API thread with no page — is named by no exception, here as at the signing step; the global exception does not reach it', async () => {
-    withExceptions([{ agent: 'global', level: 'no_access' }]);
+  it('LEN-30: a conversation no exception can name — a drive chat, an API thread with no page — FAILS CLOSED for a computer carrying exceptions (any list, not only one naming the global assistant), here as at the signing step, and touches nothing for one with none', async () => {
     const { resolveAssistantEnvironment } = await import('../assistant-environment-policy');
     for (const conversation of [{ type: 'drive', contextId: 'drive-1' }, { type: 'client', contextId: 'drive-1', agentPageId: null }]) {
       mockGetConversation.mockResolvedValue(conversation);
-      // Until this row, reach read such a conversation as the global assistant and refused it, where the signing step signs it.
+      for (const exceptions of [[{ agent: 'global', level: 'no_access' }], [{ agent: 'page', pageId: 'page-9', level: 'ask_me' }]] as const) {
+        withExceptions([...exceptions]);
+        expect(await resolveAssistantEnvironment(ACTOR, LOCAL_ROW.env.id, { conversationId: 'conv-unnamed' }), JSON.stringify({ conversation, exceptions })).toBeNull();
+      }
+      withExceptions([]);
       expect(await resolveAssistantEnvironment(ACTOR, LOCAL_ROW.env.id, { conversationId: 'conv-unnamed' }), JSON.stringify(conversation)).toMatchObject({ substrate: 'local' });
     }
   });

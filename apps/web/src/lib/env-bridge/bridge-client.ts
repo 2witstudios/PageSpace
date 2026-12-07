@@ -196,7 +196,7 @@ export interface EnvBridgeClientDeps {
    * A REJECTION means the agent could not be resolved, and the chokepoint
    * refuses the grant: it is never read as `undefined`.
    */
-  readonly agentPageIdFor?: (conversationId: string, userId: string) => Promise<string | null | undefined>;
+  readonly agentPageIdFor?: (conversationId: string, userId: string, ownerId: string) => Promise<string | null | undefined>;
   /** `LOCAL_ENVS_ENABLED` for this deployment, read per grant so a flag flip needs no restart. */
   readonly flagEnabled: () => boolean;
   /** Every refusal to sign is audited; this is the hook (production: the security audit log). */
@@ -342,10 +342,11 @@ export class EnvBridgeClient {
     // audited refusal, and a computer with no exceptions never looks the agent up at all.
     let agentPage: Promise<string | null | undefined> | null = null;
     const askingAgent: { resolved: boolean; agent: string | null | undefined } = { resolved: false, agent: undefined };
-    const resolveAgent = () =>
+    // The computer's owner rides along (LEN-21): the owner's own terminal names no conversation and no agent.
+    const resolveAgent = (ownerId: string) =>
       (agentPage ??= this.deps.agentPageIdFor === undefined
         ? Promise.resolve(undefined)
-        : this.deps.agentPageIdFor(input.principal.conversationId, input.principal.userId).then((agent) => {
+        : this.deps.agentPageIdFor(input.principal.conversationId, input.principal.userId, ownerId).then((agent) => {
             askingAgent.resolved = true;
             askingAgent.agent = agent;
             return agent;
@@ -401,7 +402,7 @@ export class EnvBridgeClient {
       if (stored.kind === 'malformed') return refuseAgentNoAccess(sibling, MALFORMED_WHY);
       // Nothing to match an agent against: synchronous, so a computer with no exceptions pays nothing.
       if (stored.kind !== 'list') return undefined;
-      return resolveAgent().then(
+      return resolveAgent(sibling.ownerId).then(
         (agent) => (exceptionForAgent(sibling, agent)?.level === 'no_access' ? refuseAgentNoAccess(sibling, NO_ACCESS_WHY) : undefined),
         () => refuseAgentNoAccess(sibling, UNRESOLVED_WHY),
       );
@@ -769,7 +770,7 @@ export function getEnvBridgeClient(): EnvBridgeClient {
     },
     // The asking agent, from the conversation row the grant will name (LEN-13, LEN-14): the built-in Imago has no
     // page of its own for this purpose and is the global assistant; every other page conversation names its page.
-    agentPageIdFor: (conversationId, userId) => askingAgentInProduction(conversationId, userId),
+    agentPageIdFor: (conversationId, userId, ownerId) => askingAgentInProduction(conversationId, userId, ownerId),
     flagEnabled: () => isLocalEnvsEnabled(),
     onSignRefused: ({ envId, op, reason, principal }) =>
       audit({
