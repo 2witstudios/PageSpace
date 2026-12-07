@@ -98,9 +98,10 @@ export type SigningSibling = {
  * The per-agent exception that applies to a request (LEN-13, LEN-14): from
  * the computer's stored exceptions and the agent that asked — `null` for the
  * global assistant (the built-in Imago included, ADR 0007), a page id for a
- * conversation on that page, `undefined` when the asking agent is not one
- * exceptions can name (a drive chat, or an unknown conversation), and then
- * nothing applies.
+ * conversation on that page, `undefined` for the computer owner's own
+ * terminal pane (`shell:<id>`, LEN-21), which no exception names, and then
+ * nothing applies. A drive chat or an unknown conversation never reaches here
+ * as `undefined`: its resolution rejects (LEN-30) and the grant is refused.
  *
  * WHICH agent that is, is `asking-agent.ts`'s one answer — never decided here.
  */
@@ -188,7 +189,9 @@ export interface EnvBridgeClientDeps {
   /**
    * Which agent a conversation asks for (LEN-13, LEN-14): `null` = the global
    * assistant (the requester's built-in Imago included), a page id = a
-   * conversation on that page, `undefined` = not one exceptions can name.
+   * conversation on that page, `undefined` = the computer owner's own terminal
+   * pane (`shell:<id>`, LEN-21). A conversation tied to no agent page rejects
+   * (LEN-30), so a computer with exceptions refuses it.
    * Takes the conversation the grant will name and the REQUESTER, whose
    * built-in assistant pages are the ones that count. Omitted = no agent is
    * ever recognised, so no exception is applied here (tests supply one;

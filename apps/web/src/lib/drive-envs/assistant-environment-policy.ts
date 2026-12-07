@@ -39,7 +39,9 @@ async function createEnvironmentPolicy(actor: AccessActor, origin: AssistantEnvi
   // disagree about which agent a request belongs to:
   //   null        the global assistant — "Your assistant" in an exception, the requester's built-in Imago included;
   //   a page id   a conversation on that agent page;
-  //   undefined   a conversation no exception can name (a drive chat, an API thread with no page).
+  //   undefined   the computer owner's own terminal pane (`shell:<id>`, no conversation row; LEN-21).
+  // A conversation tied to no agent page (a drive chat, an API thread with no page) THROWS (LEN-30):
+  // it cannot reach a local computer today, so on a computer with exceptions it is refused.
   // A page is read from the conversation's row, or taken from a caller that already knows it; a
   // read that names neither (a settings page, a listing) is the global assistant's own.
   // A conversation or built-in-assistant lookup that FAILS is not "no exception": reach is then
@@ -76,8 +78,8 @@ async function createEnvironmentPolicy(actor: AccessActor, origin: AssistantEnvi
       const exceptions = parseAgentExceptions(local.agentExceptions ?? []);
       if (exceptions === null) return null;
       // An agent that could not be resolved fails closed exactly where it matters: a computer with
-      // no exceptions has no cut-off to match it against. A conversation no exception can name has
-      // none to match either, so none applies — the signing step's answer too.
+      // no exceptions has no cut-off to match it against. `undefined` is only the owner's own
+      // terminal pane (LEN-21), which no exception names — the signing step's answer too.
       const cutOff = agentUnresolved ? exceptions.length > 0 : agentPageId !== undefined && agentExceptionFor(exceptions, agentPageId)?.level === 'no_access';
       if (cutOff) return null;
     }

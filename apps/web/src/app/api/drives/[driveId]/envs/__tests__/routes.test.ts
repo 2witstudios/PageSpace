@@ -378,14 +378,17 @@ describe('PATCH /envs/[envId] — the ACCESS LEVEL is OWNER-ONLY (D-6: the enrol
     expect(await response.json()).toMatchObject({ accessLevel: 'full_access', machine: 'acknowledged', effectiveLevel: null });
   });
 
-  it('given a drive ADMIN who did not enrol the machine, should refuse 403 naming the owner, audit it, and write nothing', async () => {
+  it('given a drive ADMIN who did not enrol the machine, should refuse 403 without echoing the owner id, audit it, and write nothing', async () => {
     vi.mocked(isPrincipalDriveOwnerOrAdmin).mockResolvedValue(true);
     vi.mocked(resolveEnvInDrive).mockResolvedValue(localRow as never);
     vi.mocked(setEnvAccessLevel).mockResolvedValue({ ok: false, reason: 'not_owner', ownerId: 'user-owner' } as never);
     const response = await patchEnv(jsonReq({ accessLevel: 'full_access' }), envParams);
     expect(response.status).toBe(403);
-    const body = (await response.json()) as { error: string; reason: string; ownerId: string };
-    expect(body).toMatchObject({ reason: 'not_owner', ownerId: 'user-owner' });
+    const body = (await response.json()) as { error: string; reason: string; ownerId?: string };
+    expect(body).toMatchObject({ reason: 'not_owner' });
+    // Like the exceptions branch: the refusal names no user id (the audit row keeps it).
+    expect(body).not.toHaveProperty('ownerId');
+    expect(body.error).not.toContain('user-owner');
     expect(body.error).toMatch(/access level/i);
     expect(auditRequest).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ eventType: 'authz.access.denied', details: expect.objectContaining({ operation: 'set_access_level', ownerId: 'user-owner' }) }));
   });

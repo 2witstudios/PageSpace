@@ -403,7 +403,7 @@ export interface DriveEnvStore {
   /**
    * STOP / RESUME (GA wave 3): stamp or clear `pausedAt` IFF the caller is the
    * row's OWNER and the env is not revoked — the same compare-and-set shape as
-   * `setServerPolicy` ([D-6]: Stop is the enrolling human's alone; drive
+   * `setAccessLevel` ([D-6]: Stop is the enrolling human's alone; drive
    * admins keep Delete). Stop on an already-paused row keeps the FIRST stamp
    * (the predicate excludes it from re-stamping) and still answers true —
    * the row is in the requested state. False = not written.
@@ -418,7 +418,7 @@ export interface DriveEnvStore {
   /**
    * Set `drive_envs.visibleToGlobalAssistant` IFF the caller OWNS the local
    * machine behind this env and it is not revoked — ONE guarded `UPDATE`,
-   * exactly as `setPaused` and `setServerPolicy` are, so ownership is the
+   * exactly as `setPaused` and `setAccessLevel` are, so ownership is the
    * write's own predicate rather than a pre-read a caller could skip.
    *
    * The predicate reaches ACROSS the two tables on purpose: the column lives

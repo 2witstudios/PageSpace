@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
-import { desktopConsentContent } from '@pagespace/lib/env-bridge/desktop-pairing';
+import { desktopConsentContent, oneLine } from '@pagespace/lib/env-bridge/desktop-pairing';
 
 /**
  * LEN-18: the macOS consent helper decodes the JSON `desktopConsentContent`
@@ -49,5 +49,13 @@ describe('native consent helper ↔ desktopConsentContent contract (LEN-18)', ()
 
   test('the default level is one of the offered levels, so exactly one radio button starts selected', () => {
     expect(content.levels.filter((level) => level.level === content.defaultLevel)).toHaveLength(1);
+  });
+});
+
+describe('oneLine — the rule both pairing dialogs apply to account, deployment and drive', () => {
+  test('a drive name with a line break or separator can never add a line to a dialog', () => {
+    expect(oneLine('Project\nFolder: /etc')).toBe('Project Folder: /etc');
+    expect(oneLine('A\u2028B\u2029C\rD')).toBe('A B C D');
+    expect(oneLine('plain name')).toBe('plain name');
   });
 });

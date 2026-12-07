@@ -140,10 +140,25 @@ policy root for file operations (`packages/lib/src/env-bridge/decide-approval.ts
 **one approval of a program grants execution of that program with any arguments, from any of
 the owner's chats, as the owner, for the scope the owner chose (once, until the daemon stops,
 30 days by default, or until revoked).** Approving `git status` covers `git push` tomorrow and
-does not cover `rm`. A command line whose programs the lexer cannot pin down (`$(…)`, `eval`,
-a nested `sh -c`, `find -exec`) has one subject instead: its exact, normalised line
-(`exact:<digest>`, LEN-4). The identical line runs again with no prompt; one byte different asks
-(`decide-approval.ts`, `exactCommandSubject`).
+does not cover `rm`. A command line whose programs the lexer cannot pin down (`find -exec`,
+`xargs`, a wrapper) has one subject instead: its exact, normalised line **in that folder, with
+that environment** (`exact:<digest>` over cmd, args, resolved cwd and scrubbed env; LEN-4,
+LEN-25). The identical request runs again with no prompt; one byte different, another folder or
+another environment asks (`decide-approval.ts`, `exactCommandSubject`). An **indirect** line —
+`eval`, `source`/`.`, command or process substitution, a program run by a path, a nested shell, a
+wrapper or runner sent directly as the command — gets **no** subject at all: it is never
+remembered and asks every time an approval is required (LEN-25), because what it runs can change
+after the click.
+
+**A lowering is enforced at the signing point (LEN-19, LEN-20).** Ask me and Full access sign the
+same operations, so PageSpace marks every command and terminal grant `approvalRequired` unless the
+stored level is Full access **and** the machine has signed for Full access on the current socket
+(`bridge-client.ts`, `grantNeedsApprovalMark`). A lowering therefore takes effect at the next
+signature, not at the machine's next acknowledgement; after a reconnect, a Full access computer
+asks until its first acknowledgement on the new socket. Lowering to Files only also ends every
+open terminal on the machine and refuses further input to it, and PageSpace refuses terminal
+opens and shell input for a computer whose stored level does not allow terminals
+(`drive-envs-runtime.ts`, `gateLocalEnvTerminal`).
 
 ## Deliberate setup is necessary, and not sufficient
 

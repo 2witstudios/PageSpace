@@ -10,7 +10,7 @@ import { z } from 'zod';
 import { accessLevelSchema, type AccessLevel } from '@pagespace/lib/env-bridge/access-level';
 import {
   DESKTOP_PAIRING_POLL_GRACE_MS, desktopPairingDecision, desktopPairingDetails, desktopPairingId, desktopPairingProof,
-  desktopPairingStart, desktopPairingSurfaces, desktopConsentContent, desktopPermissions,
+  desktopPairingStart, desktopPairingSurfaces, desktopConsentContent, desktopPermissions, oneLine,
   type DesktopConsentDetails, type DesktopPairingSurface,
 } from '@pagespace/lib/env-bridge/desktop-pairing';
 import { withPairingDeadline } from '@pagespace/lib/env-bridge/desktop-pairing-client';
@@ -574,9 +574,10 @@ export async function pairLocalBridge(requestId: unknown) {
       proceed = await bridgeConsentDialog(
         'Choose the folder PageSpace may work in',
         [
-          `PageSpace account: ${pairing.account}`,
-          `Deployment: ${origin}`,
-          `Drive: ${pairing.driveName}`,
+          // The same one-line rule the consent dialog uses: a value can never add a line here.
+          `PageSpace account: ${oneLine(pairing.account)}`,
+          `Deployment: ${oneLine(origin)}`,
+          `Drive: ${oneLine(pairing.driveName)}`,
           '',
           'Next, a folder picker asks for a project folder on this computer: the folder PageSpace may read and write files in. After it, one more dialog asks what PageSpace may do on this computer without asking you.',
         ].join('\n'),
