@@ -30,6 +30,7 @@ import { trimTrailing } from './path-text';
 import {
   CMD_SHELLS as CMD,
   ENV_ASSIGNMENT,
+  UNREADABLE,
   POWERSHELL_SHELLS as POWERSHELL,
   SEATBELT_SHELLS,
   commandName,
@@ -184,13 +185,18 @@ function envSplitString(words: readonly string[], from: number): string | null {
 function commandReason(words: readonly string[], cwd: string, deps: AlwaysAskDeps, depth: number): AlwaysAskCommandReason | null {
   const start = skipAssignments(words, 0);
   let index = start;
-  let wrapped = false;
+  /**
+   * Did a wrapper in the chain hide where its command starts — a runner (`sudo`), or an option or
+   * operand the strict (`subjects`) reading of the same table cannot place? Only then may the shell
+   * be one word further than the lenient reading found it.
+   */
+  let uncertain = false;
   for (;;) {
     const word = words[index];
     if (word === undefined) break;
     const name = commandName(word);
     if (!looksThrough(name, 'seatbelt')) break;
-    wrapped = true;
+    if (!looksThrough(name, 'subjects') || skipWrapperOptions(name, words, index + 1, 'subjects') === UNREADABLE) uncertain = true;
     if (name === 'env') {
       // `env -S 'rm -rf' ~` / `--split-string`: env splits the string into words and runs them with the
       // operands after its options appended — that whole argv is the command.
@@ -227,8 +233,10 @@ function commandReason(words: readonly string[], cwd: string, deps: AlwaysAskDep
     return cmdReason(line.length === 1 ? (line[0] as string) : line.map((arg) => (/\s/.test(arg) && !arg.includes('"') ? `"${arg}"` : arg)).join(' '), deps);
   }
   // A wrapper option this does not know may have hidden the shell one word further: the first
-  // shell after the wrapper that is handed a `-c` script is read too.
-  if (wrapped) {
+  // shell after the wrapper that is handed a `-c` script is read too. Not when every wrapper was
+  // read exactly: then a shell later on the line is an ARGUMENT (`nice ls sh -c …` runs `ls`), and
+  // reading it would make the seatbelt disagree with the subjects (LEN-37 property test).
+  if (uncertain) {
     for (let at = start + 1; at < words.length; at += 1) {
       if (!SEATBELT_SHELLS.has(commandName(words[at] as string))) continue;
       const script = shellScriptArgument(words.slice(at + 1), 'seatbelt');

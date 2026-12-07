@@ -36,7 +36,7 @@
  * nonce is recorded only when the whole verdict is `ok`.
  */
 import { z } from 'zod';
-import type { GrantRequest } from './grant-args';
+import type { GrantRequest } from './grant-request';
 
 /** The closed set of operations a grant may authorize. Anything else is malformed. */
 export const GRANT_OPS = ['exec', 'fs_read', 'fs_write', 'pty_open'] as const;
@@ -143,11 +143,11 @@ export type HashBytes = (bytes: Uint8Array) => string;
 
 /**
  * The frame that carries the grant: what the caller is actually asking to run,
- * as the per-op PROJECTION from `grant-args.ts` (`grantRequestForFrame`) —
+ * as the per-op PROJECTION from `grant-args.ts` (`grantRequestForFrame`, typed in `grant-request.ts`) —
  * never the raw frame. Both the signer and this gate hash that projection, so
  * the hashed bytes are defined once (Codex C7).
  */
-export type { GrantRequest } from './grant-args';
+export type { GrantRequest } from './grant-request';
 
 export interface VerifyGrantInput {
   /** Untrusted: whatever arrived on the wire. */

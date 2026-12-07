@@ -1,0 +1,212 @@
+/**
+ * LEN-37 — one shell reader for the always-ask seatbelt and the approval
+ * subjects. The two consumers read the same line under different policies
+ * (the seatbelt must never miss a command; the subjects must fail closed),
+ * and these rows pin that they never disagree in the direction that matters:
+ *
+ *   - every wrapper option, read by each consumer, from the ONE table;
+ *   - a seeded property test over composed scripts: whatever the seatbelt
+ *     sees deleting, a program approval cannot cover without naming the
+ *     deleter; whatever the subjects call direct, the seatbelt can read.
+ */
+import { describe, expect, it } from 'vitest';
+import { alwaysAskCommand } from '../always-ask';
+import { isIndirectCommand, shellCommandWords } from '../approval-subjects';
+import { COMMAND_WRAPPERS, SHELL_FAMILIES, NESTED_SHELLS, SEATBELT_SHELLS, SCRIPT_SHELLS, splitCommands, stripKeywords, type WrapperOption } from '../shell-reader';
+
+const HOME = '/Users/me';
+const seatbelt = (script: string) => alwaysAskCommand({ cmd: 'sh', args: ['-c', script], cwd: '/p' }, { homedir: HOME });
+const indirect = (script: string) => isIndirectCommand('sh', ['-c', script]);
+
+/** A value each valued option is given in the rows below; one its subject check (if any) accepts. */
+const SAMPLE_VALUES: Readonly<Record<string, string>> = { 'env u': 'FOO', 'env S': 'true', 'env C': '/tmp', 'nice n': '5', 'timeout k': '5', 'timeout s': 'KILL' };
+
+function sampleFor(wrapper: string, option: WrapperOption): string {
+  return SAMPLE_VALUES[`${wrapper} ${option.short ?? option.long}`] ?? 'root';
+}
+
+/** Every way the option can be written: `-x v`, `-xv`, `--long v`, `--long=v` (flags: `-x`, `--long`). */
+function spellings(wrapper: string, option: WrapperOption): string[][] {
+  const value = sampleFor(wrapper, option);
+  const out: string[][] = [];
+  if (option.short !== undefined) out.push(option.takesValue ? [`-${option.short}`, value] : [`-${option.short}`]);
+  if (option.short !== undefined && option.takesValue) out.push([`-${option.short}${value}`]);
+  if (option.long !== undefined) out.push(option.takesValue ? [option.long, value] : [option.long]);
+  if (option.long !== undefined && option.takesValue) out.push([`${option.long}=${value}`]);
+  return out;
+}
+
+describe('the wrapper table — what each consumer does with every option', () => {
+  const rows: [string, string, WrapperOption, string[]][] = [];
+  for (const [wrapper, entry] of Object.entries(COMMAND_WRAPPERS)) {
+    for (const option of entry.options ?? []) {
+      for (const spelled of spellings(wrapper, option)) rows.push([`${wrapper} ${spelled.join(' ')}`, wrapper, option, spelled]);
+    }
+  }
+
+  it('lists at least one option row for every wrapper whose options it knows', () => {
+    const named = new Set(rows.map(([, wrapper]) => wrapper));
+    for (const [wrapper, entry] of Object.entries(COMMAND_WRAPPERS)) {
+      if ((entry.options ?? []).length > 0) expect(named.has(wrapper), wrapper).toBe(true);
+    }
+  });
+
+  it.each(rows)('%s rm -rf ~', (_label, wrapper, option, spelled) => {
+    const entry = COMMAND_WRAPPERS[wrapper]!;
+    const operand = entry.operand === 'duration' ? ['5'] : [];
+    const script = [wrapper, ...spelled, ...operand, 'rm', '-rf', '~'].join(' ');
+    // The seatbelt looks through the option (and its value) to the deleter.
+    expect(seatbelt(script), script).toBe('delete_home');
+    if (entry.role === 'runner') {
+      // A runner is never the program an approval is keyed on.
+      expect(shellCommandWords(script), script).toBeNull();
+    } else if (option.subjects !== undefined) {
+      // An option the subjects read leaves the program pinned.
+      expect(shellCommandWords(script), script).toEqual(['rm']);
+    } else {
+      // Any other option changes what runs: the line is indirect, never remembered.
+      expect(indirect(script), script).toBe(true);
+    }
+  });
+
+  it('a wrapper option nobody listed: the seatbelt steps over it, the subjects call the line indirect', () => {
+    for (const wrapper of ['env', 'nice', 'timeout', 'time', 'command', 'nohup', 'builtin']) {
+      const operand = COMMAND_WRAPPERS[wrapper]!.operand === 'duration' ? ' 5' : '';
+      const script = `${wrapper} -Q${operand} rm -rf ~`;
+      expect(seatbelt(script), script).toBe('delete_home');
+      expect(indirect(script), script).toBe(true);
+    }
+  });
+
+  it('a runner whose options the table does not list (D-3): the seatbelt does not look through it; the subjects never key on it', () => {
+    for (const [runner, entry] of Object.entries(COMMAND_WRAPPERS)) {
+      if (entry.options !== undefined) continue;
+      expect(entry.role).toBe('runner');
+      expect(seatbelt(`${runner} rm -rf ~`), runner).toBeNull();
+      expect(shellCommandWords(`${runner} rm -rf x`), runner).toBeNull();
+    }
+  });
+});
+
+describe('the shell table — one family per name, every name a nested shell', () => {
+  it('derives every set from SHELL_FAMILIES', () => {
+    expect([...NESTED_SHELLS].sort()).toEqual(Object.keys(SHELL_FAMILIES).sort());
+    for (const shell of SCRIPT_SHELLS) expect(SEATBELT_SHELLS.has(shell)).toBe(true);
+    for (const shell of Object.keys(SHELL_FAMILIES)) expect(shellCommandWords(`${shell} -c ls`), shell).toBeNull();
+  });
+});
+
+describe('splitCommands — one tokenizer, two policies', () => {
+  it('reads comments, here-documents and here-strings the same way under both policies', () => {
+    const script = "cat > notes.md <<'EOF'\nIt's done\nEOF\nls # don't\ngrep x <<<word";
+    const expected = [['cat', '>', 'notes.md'], ['ls'], ['grep', 'x', '<<<word']];
+    expect(splitCommands(script, 'seatbelt')).toEqual(expected);
+    expect(splitCommands(script, 'subjects')).toEqual(expected);
+    expect(shellCommandWords(script)).toEqual(['cat', 'ls', 'grep']);
+  });
+
+  it('under subjects, any substitution — quoted, unquoted, in a here-document body (D-4) or its delimiter — is unreadable; the seatbelt keeps it as words', () => {
+    for (const script of ['echo "$(rm x)"', 'echo `rm x`', 'echo ${X}', 'diff <(ls) x', 'echo $((1 + 2))', "cat <<EOF\n$(rm x)\nEOF", "cat <<'EOF'\n`rm x`\nEOF", 'cat <<$X\nhi\n$X']) {
+      expect(splitCommands(script, 'subjects'), script).toBeNull();
+      expect(indirect(script), script).toBe(true);
+    }
+    expect(splitCommands('echo "$(rm x)"', 'seatbelt')).toEqual([['echo', '"$(rm x)"']]);
+    // A comment is not run, so what it holds is not a substitution.
+    expect(shellCommandWords('ls # $(rm x)')).toEqual(['ls']);
+    // Single quotes are literal.
+    expect(shellCommandWords("echo '$(rm x)'")).toEqual(['echo']);
+  });
+
+  it('a here-document or here-string fed to a shell, eval or source is unreadable under both policies', () => {
+    for (const script of ['bash <<EOF\nls\nEOF', 'cat <<EOF | sh\nls\nEOF', 'sh <<<ls', 'eval <<<ls', 'source /dev/stdin <<EOF\nls\nEOF']) {
+      expect(splitCommands(script, 'seatbelt'), script).toBeNull();
+      expect(splitCommands(script, 'subjects'), script).toBeNull();
+      expect(seatbelt(script), script).toBe('unreadable_script');
+      expect(indirect(script), script).toBe(true);
+    }
+  });
+
+  it('stripKeywords: the seatbelt drops leading keywords; the subjects also drop closers anywhere and runs nothing for `for`', () => {
+    expect(stripKeywords(['then', 'rm', 'x'], 'seatbelt')).toEqual(['rm', 'x']);
+    expect(stripKeywords(['then', 'rm', 'x'], 'subjects')).toEqual(['rm', 'x']);
+    expect(stripKeywords(['(ls)'], 'subjects')).toEqual(['ls']);
+    expect(stripKeywords(['fi'], 'subjects')).toBeNull();
+    expect(stripKeywords(['for', 'f', 'in', 'a'], 'subjects')).toBeNull();
+  });
+});
+
+describe('a shell later on the line is an argument once every wrapper was read exactly (found by the property below)', () => {
+  it('the seatbelt reads past a wrapper to a shell only when the strict reading of the wrapper chain is unsure', () => {
+    // Every wrapper option is known: `ls` runs, and the shell words are its arguments.
+    expect(seatbelt('nice ls sh -c "\'"')).toBeNull();
+    expect(shellCommandWords('nice ls sh -c "\'"')).toEqual(['ls']);
+    expect(seatbelt('env ls bash -c "rm -rf ~"')).toBeNull();
+    // A runner, or an option the table cannot place, may hide where the command starts: still read.
+    expect(seatbelt("sudo -X sh -c 'rm -rf ~'")).toBe('delete_home');
+    expect(seatbelt("nice -Q sh -c 'rm -rf ~'")).toBe('delete_home');
+    expect(seatbelt("timeout -Q 5 bash -c 'rm -rf /'")).toBe('delete_root');
+  });
+});
+
+// ---- the cross-consumer property --------------------------------------------
+
+/** mulberry32: a small seeded generator, so a failure names a script that reproduces. */
+function random(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const PREFIXES = ['', '', '', 'if ', 'then ', '! ', '{ ', '( ', 'X=1 ', 'env ', 'env FOO=1 ', 'env -u FOO ', 'env -i ', 'nice ', 'nice -n 5 ', 'nice -5 ', 'timeout 5 ', 'timeout -s KILL 5 ', 'time ', 'time -p ', 'command ', 'nohup ', 'builtin ', '\\env ', 'sudo ', 'sudo -u root ', 'exec ', 'xargs ', 'stdbuf -oL ', 'PATH=/x '];
+const CORES = ['rm -rf ~', 'rm -rf /', 'rm -rf "$HOME"', 'rm -r ~/*', 'find ~ -delete', 'rsync -a --delete /empty/ ~', 'cd ~ && rm -rf .', 'ls', 'git status', 'echo hi', 'cat x', '/bin/rm -rf ~', 'RM -rf ~', "r''m -rf ~", 'grep -r x .', 'nosuchtool a'];
+const SUFFIXES = ['', '', '', ' > out.txt 2>&1', '; fi', ' }', ')', ' # done', " # it's", ' <<<word', ' &'];
+const EXTRAS = ['', '', "echo 'a; b'", 'echo "$(date)"', 'echo `date`', 'echo $((1 << 2))', "cat <<'EOF'\nIt's $(here)\nEOF", 'cat <<EOF\nplain\nEOF', "fish -c 'ls'", "sh -c 'rm -rf ~'", "bash -c 'ls'", 'bash <<EOF\nls\nEOF', "echo 'unclosed", 'eval ls', 'source x.sh', 'xargs -I{} {}', 'nice ls sh -c "\'"', 'env ls bash -c "rm -rf ~"', 'pwsh -c "Remove-Item -Recurse ~"'];
+const JOINS = ['; ', ' && ', ' || ', ' | ', '\n', ' & '];
+const DELETERS = new Set(['rm', 'find', 'rsync']);
+
+function pick<T>(next: () => number, from: readonly T[]): T {
+  return from[Math.floor(next() * from.length)] as T;
+}
+
+function composeScript(next: () => number): string {
+  const parts: string[] = [];
+  const count = 1 + Math.floor(next() * 3);
+  for (let i = 0; i < count; i += 1) parts.push(next() < 0.25 ? pick(next, EXTRAS) : `${pick(next, PREFIXES)}${pick(next, CORES)}${pick(next, SUFFIXES)}`);
+  let script = parts.filter((part) => part.length > 0).map((part, i) => (i === 0 ? part : `${pick(next, JOINS)}${part}`)).join('');
+  // Sometimes the whole script is nested one shell deeper, quoted the way agents quote it.
+  if (next() < 0.15) script = `sh -c '${script.replace(/'/g, "'\\''")}'`;
+  return script;
+}
+
+describe('cross-consumer property — the seatbelt and the subjects never disagree in the direction that matters', () => {
+  const scripts = Array.from({ length: 3000 }, (_, i) => composeScript(random(0x5eed + i)));
+
+  it('whatever the seatbelt sees deleting, a program approval cannot cover unless it names the deleter', () => {
+    for (const script of scripts) {
+      const reason = seatbelt(script);
+      if (reason !== 'delete_home' && reason !== 'delete_root') continue;
+      const programs = shellCommandWords(script);
+      // `null`: indirect, or no program pins it (at most its exact line is remembered).
+      if (programs !== null) expect(programs.some((name) => DELETERS.has(name)), script).toBe(true);
+    }
+  });
+
+  it('whatever the subjects call direct, the seatbelt can read (never unreadable_script)', () => {
+    for (const script of scripts) {
+      if (indirect(script)) continue;
+      expect(seatbelt(script), script).not.toBe('unreadable_script');
+    }
+  });
+
+  it('the generator reaches every verdict on both sides, so neither property holds vacuously', () => {
+    const reasons = new Set(scripts.map((script) => seatbelt(script)));
+    expect([...reasons].sort()).toEqual(['delete_home', 'delete_root', 'unreadable_script', null].sort());
+    expect(scripts.some((script) => indirect(script))).toBe(true);
+    expect(scripts.some((script) => shellCommandWords(script) !== null)).toBe(true);
+  });
+});
