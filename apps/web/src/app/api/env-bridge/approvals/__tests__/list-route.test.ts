@@ -114,6 +114,11 @@ describe('no code path sends an approval TO the machine (GA wave 2 invariant, se
     // Every update it makes is scoped to this env and to a row nobody has revoked.
     expect(body.match(/\.update\(driveEnvApprovals\)/g)).toHaveLength(2);
     expect(body.match(/isNull\(driveEnvApprovals\.revokedAt\)/g)?.length).toBeGreaterThanOrEqual(3);
+    // The epoch check and the writes are one step: the env row is read FOR SHARE inside the reconcile's transaction, so a
+    // newer hello's recordHello waits for it — never check-then-act (delta review on #3118).
+    expect(body).toMatch(/return db\.transaction\(async \(tx\) =>/);
+    expect(body).toMatch(/from\(driveEnvLocal\)[^;]*\.for\('share'\)/);
+    expect(body).not.toMatch(/await db\./);
     // And the only caller hands it the approvals from a hello whose signature already verified.
     const route = readFileSync(path.join(WEB, 'app', 'api', 'env-bridge', 'ws', 'route.ts'), 'utf8');
     expect(route.indexOf('reconcileEnvApprovals({ envId, held: frame.approvals')).toBeGreaterThan(route.indexOf('verifyHello({ hello: frame'));

@@ -263,73 +263,77 @@ export async function createDbApprovalMirrorStore(): Promise<ApprovalMirrorStore
     },
 
     async reconcile({ envId, held, daemonEpoch, now }) {
-      // A newer hello from ANOTHER daemon process already took this env over (its epoch is the one recorded): this
-      // list is stale, and applying it could restore a chat or session row the new process does not hold.
-      const [current] = await db.select({ daemonEpoch: driveEnvLocal.daemonEpoch }).from(driveEnvLocal).where(eq(driveEnvLocal.envId, envId)).limit(1);
-      if (current === undefined || current.daemonEpoch !== daemonEpoch) return { added: 0, aligned: 0, dropped: 0, superseded: true };
-      const heldIds = held.entries.map((entry) => entry.id);
-      const notRevokedInForce = and(isNull(driveEnvApprovals.revokedAt), inForce(now));
-      const mirror = await db
-        .select({ id: driveEnvApprovals.id, expiresAt: driveEnvApprovals.expiresAt, revokedAt: driveEnvApprovals.revokedAt, createdAt: driveEnvApprovals.createdAt, origin: driveEnvApprovals.origin })
-        .from(driveEnvApprovals)
-        .where(and(eq(driveEnvApprovals.envId, envId), heldIds.length > 0 ? or(inArray(driveEnvApprovals.id, heldIds), notRevokedInForce) : notRevokedInForce));
-      const plan = reconcileApprovalMirror({ mirror, held, now });
+      return db.transaction(async (tx) => {
+        // A newer hello from ANOTHER daemon process already took this env over (its epoch is the one recorded): this
+        // list is stale, and applying it could restore a chat or session row the new process does not hold. The row is
+        // read FOR SHARE, so a newer hello's `recordHello` (an UPDATE of it) waits until this whole reconcile commits:
+        // the check and the writes are one step, never check-then-act.
+        const [current] = await tx.select({ daemonEpoch: driveEnvLocal.daemonEpoch }).from(driveEnvLocal).where(eq(driveEnvLocal.envId, envId)).limit(1).for('share');
+        if (current === undefined || current.daemonEpoch !== daemonEpoch) return { added: 0, aligned: 0, dropped: 0, superseded: true };
+        const heldIds = held.entries.map((entry) => entry.id);
+        const notRevokedInForce = and(isNull(driveEnvApprovals.revokedAt), inForce(now));
+        const mirror = await tx
+          .select({ id: driveEnvApprovals.id, expiresAt: driveEnvApprovals.expiresAt, revokedAt: driveEnvApprovals.revokedAt, createdAt: driveEnvApprovals.createdAt, origin: driveEnvApprovals.origin })
+          .from(driveEnvApprovals)
+          .where(and(eq(driveEnvApprovals.envId, envId), heldIds.length > 0 ? or(inArray(driveEnvApprovals.id, heldIds), notRevokedInForce) : notRevokedInForce));
+        const plan = reconcileApprovalMirror({ mirror, held, now });
 
-      let added = 0;
-      if (plan.add.length > 0) {
-        // The principal is the machine's word; it names a PageSpace user only if one exists (the FK), else the row records none.
-        const named = [...new Set(plan.add.map((entry) => entry.userId))];
-        const known = new Set((await db.select({ id: users.id }).from(users).where(inArray(users.id, named))).map((row) => row.id));
-        const inserted = await db
-          .insert(driveEnvApprovals)
-          .values(plan.add.map((entry) => ({
-            id: entry.id,
-            envId,
-            userId: known.has(entry.userId) ? entry.userId : null,
-            op: entry.op,
-            summary: clip(summarizeHeldApproval(entry), APPROVAL_SUMMARY_MAX_CHARS),
-            scope: entry.scope,
-            origin: 'computer' as const,
-            daemonEpoch: isProcessScope(entry.scope) ? daemonEpoch : null,
-            createdAt: new Date(entry.createdAt),
-            expiresAt: entry.expiresAt === null ? null : new Date(entry.expiresAt),
-          })))
-          // An id already used by ANOTHER env's row is that row's: never overwritten, never moved.
-          .onConflictDoNothing({ target: driveEnvApprovals.id })
-          .returning({ id: driveEnvApprovals.id });
-        added = inserted.length;
-      }
+        let added = 0;
+        if (plan.add.length > 0) {
+          // The principal is the machine's word; it names a PageSpace user only if one exists (the FK), else the row records none.
+          const named = [...new Set(plan.add.map((entry) => entry.userId))];
+          const known = new Set((await tx.select({ id: users.id }).from(users).where(inArray(users.id, named))).map((row) => row.id));
+          const inserted = await tx
+            .insert(driveEnvApprovals)
+            .values(plan.add.map((entry) => ({
+              id: entry.id,
+              envId,
+              userId: known.has(entry.userId) ? entry.userId : null,
+              op: entry.op,
+              summary: clip(summarizeHeldApproval(entry), APPROVAL_SUMMARY_MAX_CHARS),
+              scope: entry.scope,
+              origin: 'computer' as const,
+              daemonEpoch: isProcessScope(entry.scope) ? daemonEpoch : null,
+              createdAt: new Date(entry.createdAt),
+              expiresAt: entry.expiresAt === null ? null : new Date(entry.expiresAt),
+            })))
+            // An id already used by ANOTHER env's row is that row's: never overwritten, never moved.
+            .onConflictDoNothing({ target: driveEnvApprovals.id })
+            .returning({ id: driveEnvApprovals.id });
+          added = inserted.length;
+        }
 
-      let aligned = 0;
-      for (const { id, expiresAt, scope } of plan.align) {
-        const rows = await db
-          .update(driveEnvApprovals)
-          // A process-bound row the machine still holds belongs to the process that just said hello.
-          .set({ expiresAt, daemonEpoch: isProcessScope(scope) ? daemonEpoch : null })
-          .where(and(eq(driveEnvApprovals.id, id), eq(driveEnvApprovals.envId, envId), isNull(driveEnvApprovals.revokedAt)))
-          .returning({ id: driveEnvApprovals.id });
-        aligned += rows.length;
-      }
+        let aligned = 0;
+        for (const { id, expiresAt, scope } of plan.align) {
+          const rows = await tx
+            .update(driveEnvApprovals)
+            // A process-bound row the machine still holds belongs to the process that just said hello.
+            .set({ expiresAt, daemonEpoch: isProcessScope(scope) ? daemonEpoch : null })
+            .where(and(eq(driveEnvApprovals.id, id), eq(driveEnvApprovals.envId, envId), isNull(driveEnvApprovals.revokedAt)))
+            .returning({ id: driveEnvApprovals.id });
+          aligned += rows.length;
+        }
 
-      let dropped = 0;
-      if (plan.drop.length > 0) {
-        const dropIds = [...plan.drop];
-        // A row only a hello ever wrote (`computer`) records nothing but what the machine said: once the machine no
-        // longer holds it, it is DELETED, so a daemon reconnecting with fresh ids cannot grow the table without bound.
-        const deleted = await db
-          .delete(driveEnvApprovals)
-          .where(and(eq(driveEnvApprovals.envId, envId), inArray(driveEnvApprovals.id, dropIds), isNull(driveEnvApprovals.revokedAt), eq(driveEnvApprovals.origin, 'computer')))
-          .returning({ id: driveEnvApprovals.id });
-        // A click row is the owner's own decision: it is expired, not deleted, and kept for the record (and Art 15).
-        // Only rows written before the hello arrived — a click recorded while this ran is newer than the list.
-        const expired = await db
-          .update(driveEnvApprovals)
-          .set({ expiresAt: now })
-          .where(and(eq(driveEnvApprovals.envId, envId), inArray(driveEnvApprovals.id, dropIds), isNull(driveEnvApprovals.revokedAt), eq(driveEnvApprovals.origin, 'click'), lte(driveEnvApprovals.createdAt, now)))
-          .returning({ id: driveEnvApprovals.id });
-        dropped = deleted.length + expired.length;
-      }
-      return { added, aligned, dropped, superseded: false };
+        let dropped = 0;
+        if (plan.drop.length > 0) {
+          const dropIds = [...plan.drop];
+          // A row only a hello ever wrote (`computer`) records nothing but what the machine said: once the machine no
+          // longer holds it, it is DELETED, so a daemon reconnecting with fresh ids cannot grow the table without bound.
+          const deleted = await tx
+            .delete(driveEnvApprovals)
+            .where(and(eq(driveEnvApprovals.envId, envId), inArray(driveEnvApprovals.id, dropIds), isNull(driveEnvApprovals.revokedAt), eq(driveEnvApprovals.origin, 'computer')))
+            .returning({ id: driveEnvApprovals.id });
+          // A click row is the owner's own decision: it is expired, not deleted, and kept for the record (and Art 15).
+          // Only rows written before the hello arrived — a click recorded while this ran is newer than the list.
+          const expired = await tx
+            .update(driveEnvApprovals)
+            .set({ expiresAt: now })
+            .where(and(eq(driveEnvApprovals.envId, envId), inArray(driveEnvApprovals.id, dropIds), isNull(driveEnvApprovals.revokedAt), eq(driveEnvApprovals.origin, 'click'), lte(driveEnvApprovals.createdAt, now)))
+            .returning({ id: driveEnvApprovals.id });
+          dropped = deleted.length + expired.length;
+        }
+        return { added, aligned, dropped, superseded: false };
+      });
     },
   };
 }
