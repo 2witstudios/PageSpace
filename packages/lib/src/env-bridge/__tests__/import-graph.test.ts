@@ -11,7 +11,12 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const DIR = join(import.meta.dirname, '..');
-const IMPORT = /^\s*(?:import|export)\b[^;]*?\bfrom\s+'\.\/([\w-]+)(?:\.js)?'/gm;
+/** `import … from './x'`, `export … from './x'`, and a side-effect `import './x'`. */
+const IMPORT = /^\s*(?:import|export)\b(?:[^;]*?\bfrom)?\s*'\.\/([\w-]+)(?:\.js)?'/gm;
+
+function importsOf(source: string): string[] {
+  return [...source.matchAll(IMPORT)].map((match) => match[1] as string);
+}
 
 function graph(): Map<string, string[]> {
   const modules = readdirSync(DIR).filter((file) => /\.tsx?$/.test(file));
@@ -19,7 +24,7 @@ function graph(): Map<string, string[]> {
   for (const file of modules) {
     const name = file.replace(/\.tsx?$/, '');
     const source = readFileSync(join(DIR, file), 'utf8');
-    edges.set(name, [...source.matchAll(IMPORT)].map((match) => match[1] as string));
+    edges.set(name, importsOf(source));
   }
   return edges;
 }
@@ -53,6 +58,12 @@ describe('env-bridge import graph', () => {
     expect(edges.get('decide-execution')).toContain('decide-approval');
     expect(edges.get('always-ask')).toContain('shell-reader');
     expect(edges.get('approval-subjects')).toContain('execution-request');
+  });
+
+  it('sees every form of relative import, a side-effect one included, and a cycle closed through it', () => {
+    expect(importsOf("import './always-ask';")).toEqual(['always-ask']);
+    expect(importsOf("import type { A } from './grant';\nexport { b } from './path-text.js';\nexport * from './shell-reader';")).toEqual(['grant', 'path-text', 'shell-reader']);
+    expect(findCycle(new Map([['shell-reader', importsOf("import './always-ask';")], ['always-ask', ['shell-reader']]]))).not.toBeNull();
   });
 
   it('has no cycle, type-only imports included', () => {

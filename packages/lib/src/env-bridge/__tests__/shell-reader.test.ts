@@ -247,7 +247,7 @@ describe('the /code-review shapes on #3120 (round 1)', () => {
   });
 
   it('a here-document feeding a pipeline that goes on after its body, or `sudo -s` / `su` / `doas -s`, is a script: unreadable', () => {
-    for (const script of ['cat <<EOF |\nrm -rf ~\nEOF\nbash', 'cat <<EOF &&\nx\nEOF\nsh', 'sudo -s <<EOF\nrm -rf ~\nEOF', 'sudo -u root -i <<EOF\nrm -rf ~\nEOF', 'su <<EOF\nrm -rf ~\nEOF', 'doas -s <<EOF\nrm -rf ~\nEOF']) {
+    for (const script of ['cat <<EOF |\nrm -rf ~\nEOF\nbash', 'cat <<EOF |&\nx\nEOF\nsh', 'sudo -s <<EOF\nrm -rf ~\nEOF', 'sudo -u root -i <<EOF\nrm -rf ~\nEOF', 'su <<EOF\nrm -rf ~\nEOF', 'doas -s <<EOF\nrm -rf ~\nEOF']) {
       expect(seatbelt(script), script).toBe('unreadable_script');
       expect(indirect(script), script).toBe(true);
     }
@@ -265,8 +265,9 @@ describe('the /code-review shapes on #3120 (round 1)', () => {
 
 describe('the /code-review shapes on #3120 (round 2)', () => {
   it('an unquoted here-document body joins a backslash-newline before matching the delimiter (`EO\\` ⏎ `F` is `EOF`)', () => {
-    // What bash 3.2 runs: `cat`, then `rm -rf ~`, then `EOF`.
-    expect(seatbelt('cat <<EOF\nhi\nEO\\\nF\nrm -rf ~\nEOF')).toBe('delete_home');
+    // bash 3.2 runs `cat`, then `rm -rf ~`, then `EOF`; dash reads `EOF` as the end instead (re-review at
+    // bdb8e938a). The shells disagree, so the seatbelt asks.
+    expect(seatbelt('cat <<EOF\nhi\nEO\\\nF\nrm -rf ~\nEOF')).not.toBeNull();
     const programs = shellCommandWords('cat <<EOF\nhi\nEO\\\nF\nrm -rf ~\nEOF');
     if (programs !== null) expect(programs).toContain('rm');
     // A joined `$\` ⏎ `(` is a substitution: the subjects do not read it.
@@ -400,6 +401,54 @@ describe('the /code-review shapes on #3120 (round 3, at 89223f53e)', () => {
     for (const script of ['cat <<EOF\n${x:-$(rm x)}\nEOF', 'cat <<EOF\n${!x}\nEOF', 'cat <<EOF\n${a[x]}\nEOF', 'cat <<EOF\n$"x"\nEOF']) {
       expect(indirect(script), script).toBe(true);
     }
+  });
+});
+
+describe('the re-review at bdb8e938a and CodeRabbit on #3120', () => {
+  it('a here-document delimiter only a joined line matches is unreadable: bash and zsh close there, dash reads on', () => {
+    const script = 'cat <<EOF\nEO\\\nF\necho "\nEOF\nrm -rf ~\necho "';
+    expect(seatbelt(script)).not.toBeNull();
+    expect(indirect(script)).toBe(true);
+    // A physical delimiter line after a continued line closes the body in no shell.
+    expect(shellCommandWords('cat <<EOF\nfoo\\\nEOF\nEOF\nls')).toEqual(['cat', 'ls']);
+  });
+
+  it('`su -c\'S\'` and other glued values are read', () => {
+    for (const script of ["su -c'rm -rf ~'", "su -lc'rm -rf ~'", "su --session-command='rm -rf ~'", "runuser me -c'rm -rf ~'"]) {
+      expect(seatbelt(script), script).not.toBeNull();
+    }
+    // The argv value is read as it is: its own quotes still pair up.
+    expect(alwaysAskCommand({ cmd: 'su', args: ['-c', "printf '%s' \"it's fine\""], cwd: '/p' }, { homedir: HOME })).toBeNull();
+  });
+
+  it('the runner scan goes on when a wrapper name was only an option value, and a long runner chain asks', () => {
+    expect(seatbelt('bwrap --unshare-uts --hostname timeout --bind / / rm -rf ~')).toBe('delete_home');
+    expect(seatbelt(`${'setsid '.repeat(5000)}ls`)).toBe('unreadable_script');
+    expect(seatbelt('setsid setsid ls')).toBeNull();
+  });
+
+  it('only a pipe feeds a here-document forward; `&&`, `||` and `&` only sequence', () => {
+    for (const op of ['&&', '||', '&']) {
+      expect(seatbelt(`cat <<EOF ${op}\nbody\nEOF\nsh -c 'printf ok'`), op).toBeNull();
+    }
+    for (const op of ['|', '|&']) {
+      expect(seatbelt(`cat <<EOF ${op}\nbody\nEOF\nsh`), op).toBe('unreadable_script');
+    }
+  });
+
+  it('only the variable-name operands of `printf` and `read` are checked for a subscript', () => {
+    expect(shellCommandWords("printf '[%s]\\n' ready")).toEqual(['printf']);
+    expect(shellCommandWords("read -r -p '[y/n] ' answer")).toEqual(['read']);
+    for (const script of ["printf -v 'a[$(rm x)]' %s y", "printf -v'a[x]' %s y", "read -a 'b[x]'", "read -p '> ' 'b[x]'", "read -rp'> ' 'b[x]'"]) {
+      expect(indirect(script), script).toBe(true);
+    }
+  });
+
+  it('a long double-quoted argument full of `<<` reads in linear time', () => {
+    const script = `echo "${'a << b '.repeat(20000)}"\nls`;
+    const started = performance.now();
+    expect(shellCommandWords(script)).toEqual(['echo', 'ls']);
+    expect(performance.now() - started).toBeLessThan(1000);
   });
 });
 

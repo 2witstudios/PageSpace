@@ -252,11 +252,13 @@ function commandReason(words: readonly string[], cwd: string, deps: AlwaysAskDep
   }
   // `su -c S`, `runuser USER -c S`, `sg GROUP S` hand a string to /bin/sh: every operand that may
   // be that string is read as a script (a user or group name reads as a harmless command).
+  // The words are already the argv values, so the string is read as it is. A value may be glued
+  // to its option (`-c'rm -rf ~'`, `-lcS`, `--command=S`, `--session-command=S`).
   if (SHELL_STRING_RUNNERS.has(name)) {
     for (const word of rest) {
-      const inline = /^--command=/.exec(word);
-      if (word.startsWith('-') && inline === null) continue;
-      const reason = scriptReason(dequote(inline === null ? word : word.slice(inline[0].length)), cwd, deps, depth + 1);
+      const glued = /^(?:--(?:session-)?command=|-[a-zA-Z]*c(?=.))/.exec(word);
+      if (glued === null && word.startsWith('-')) continue;
+      const reason = scriptReason(glued === null ? word : word.slice(glued[0].length), cwd, deps, depth + 1);
       if (reason !== null) return reason;
     }
   }
@@ -264,11 +266,20 @@ function commandReason(words: readonly string[], cwd: string, deps: AlwaysAskDep
   // whose values it does not know (`setsid rm -rf ~`, `ionice -c 3 rm -rf ~`, `bwrap --bind / / rm
   // -rf ~`). Never miss it: a deleter word anywhere after the runner is read as the command, and the
   // first wrapper or runner after it (`setsid stdbuf -oL rm`, `xargs nice rm`) is read as a command
-  // line of its own — which covers every word after it. This may ask about a deleter that is only an
-  // argument (`setsid -f ls rm -rf ~`); the seatbelt prefers asking to missing.
+  // line of its own; when that finds nothing (the name was an option's value, as in `bwrap
+  // --hostname timeout … rm`), the scan for a deleter word goes on. This may ask about a deleter that
+  // is only an argument (`setsid -f ls rm -rf ~`); the seatbelt prefers asking to missing. A chain
+  // deeper than a script may nest (`setsid setsid …`) asks rather than recursing without bound.
   if (isRunner(name)) {
+    let readNested = false;
     for (let at = index + 1; at < words.length; at += 1) {
-      if (isWrapperOrRunner(commandName(words[at] as string))) return commandReason(words.slice(at), cwd, deps, depth + 1);
+      if (!readNested && isWrapperOrRunner(commandName(words[at] as string))) {
+        readNested = true;
+        if (depth >= MAX_SCRIPT_DEPTH) return 'unreadable_script';
+        const reason = commandReason(words.slice(at), cwd, deps, depth + 1);
+        if (reason !== null) return reason;
+        continue;
+      }
       const reason = posixArgvReason(words, at, cwd, deps);
       if (reason !== null) return reason;
     }

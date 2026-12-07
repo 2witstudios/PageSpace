@@ -102,6 +102,49 @@ export interface ApprovalMatchDeps {
   readonly homedir?: string | null;
 }
 
+/** `read` options that take a value which is not a variable name (`-p '[y/n] '`, `-d ';'`). */
+const READ_VALUE_OPTIONS = new Set(['d', 'i', 'n', 'N', 'p', 't', 'u']);
+
+/**
+ * The operands of a name-taking builtin that are variable NAMES: for `printf` only the `-v` one (the
+ * format `'[%s]'` is text), for `read` its operands and `-a` value but not `-p`/`-d`/… values, and
+ * every operand of the others.
+ */
+function variableNames(name: string, rest: readonly string[]): readonly string[] {
+  if (name === 'printf') {
+    const names: string[] = [];
+    for (let at = 0; at < rest.length; at += 1) {
+      const token = rest[at] as string;
+      if (token === '--' || !token.startsWith('-')) break;
+      if (token === '-v') names.push(rest[at + 1] ?? '');
+      else if (token.startsWith('-v')) names.push(token.slice(2));
+    }
+    return names;
+  }
+  if (name !== 'read') return rest;
+  const names: string[] = [];
+  let options = true;
+  for (let at = 0; at < rest.length; at += 1) {
+    const token = rest[at] as string;
+    if (!options || !token.startsWith('-') || token.length === 1) {
+      names.push(token);
+      continue;
+    }
+    if (token === '--') {
+      options = false;
+      continue;
+    }
+    for (let j = 1; j < token.length; j += 1) {
+      const letter = token[j] as string;
+      if (letter !== 'a' && !READ_VALUE_OPTIONS.has(letter)) continue;
+      const value = j + 1 < token.length ? token.slice(j + 1) : (rest[(at += 1)] ?? '');
+      if (letter === 'a') names.push(value);
+      break;
+    }
+  }
+  return names;
+}
+
 /** Builtins that take variable names as operands (`read NAME`, `printf -v NAME`, `unset NAME`, …). */
 const NAME_BUILTINS = new Set(['export', 'unset', 'printf', 'read', 'wait', 'getopts', 'local', 'readonly']);
 const BUILTINS = new Set(['cd', 'echo', 'export', 'pwd', 'true', 'false', 'test', '[', 'set', 'unset', 'printf', 'read', 'exit', 'return', 'shift', 'wait', 'type', 'umask', 'ulimit', 'times', 'getopts', 'local', 'readonly', ':']);
@@ -257,12 +300,10 @@ function readSimpleCommand(tokens: readonly string[]): string | null | Indirect 
   // A builtin that sets, reads or unsets a variable steering program lookup (`export PATH=/x`,
   // `read PATH`, `local LD_PRELOAD=…`) changes what every later name on the line runs.
   if (BUILTINS.has(name) && rest.some((token) => redirectsProgram(token.split('=')[0] as string))) return INDIRECT;
-  // A builtin handed an array subscript with an expansion in it (`printf -v 'a[$(rm x)]'`, `read`,
-  // `unset`, `local`): bash evaluates the subscript as arithmetic and runs it, quotes or not.
   // A builtin that takes a variable NAME evaluates an array subscript in it as arithmetic, which
   // runs a substitution held directly or in a variable (`read 'b[x]'` with `x='a[$(rm x)]'`). An
   // integer local (`local -i y=x`) evaluates every value assigned to it the same way.
-  if (NAME_BUILTINS.has(name) && rest.some((token) => token.includes('['))) return INDIRECT;
+  if (NAME_BUILTINS.has(name) && variableNames(name, rest).some((token) => token.includes('['))) return INDIRECT;
   if (name === 'local' && rest.some((token) => /^-[a-zA-Z]*i/.test(token))) return INDIRECT;
   // A runner's target is somewhere in its arguments; any of them may be it.
   if (isRunner(name)) {

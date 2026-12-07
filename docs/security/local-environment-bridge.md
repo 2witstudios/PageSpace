@@ -725,7 +725,7 @@ the repository root on the commit being deployed.
 2a. The sensitive-write escalation is present on the deployed commit — all three print a match:
    `test -f packages/lib/src/env-bridge/classify-write.ts && echo ok`;
    `grep -c "sensitive_write" packages/lib/src/env-bridge/decide-execution.ts`;
-   `grep -c "file:" packages/lib/src/env-bridge/decide-approval.ts`;
+   `grep -c 'file:${path}' packages/lib/src/env-bridge/approval-subjects.ts` (where the file subject is built);
    `grep -c "createStatMode" packages/cli/src/env-bridge/path-probe.ts packages/cli/src/commands/env/connect.ts`.
    And the behaviour, on the rig, with the flag on: an injected page asking for a
    `.git/hooks/pre-commit` write must produce a Tier B card naming that file and its reason, and

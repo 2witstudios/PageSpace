@@ -275,23 +275,27 @@ function standsAlone(word: string): boolean {
  *     the command runs no program (pure syntax, `for x in …`).
  */
 export function stripKeywords(tokens: readonly string[], policy: ReadPolicy): string[] | null {
-  let rest = [...tokens];
+  let at = 0;
   if (policy === 'seatbelt') {
-    while (rest.length > 0 && keywordRole(rest[0] as string) !== undefined) rest = rest.slice(1);
-    return rest;
+    while (at < tokens.length && keywordRole(tokens[at] as string) !== undefined) at += 1;
+    return tokens.slice(at);
   }
-  while (rest.length > 0) {
-    const head = rest[0] as string;
+  /** Characters of `tokens[at]` already taken off as a glued `(` or `!`. */
+  let glued = 0;
+  while (at < tokens.length) {
+    const head = (tokens[at] as string).slice(glued);
     if (leadsCommand(head)) {
-      rest = rest.slice(1);
+      at += 1;
+      glued = 0;
       continue;
     }
     if ((head.startsWith('(') || head.startsWith('!')) && head.length > 1) {
-      rest = [head.slice(1), ...rest.slice(1)];
+      glued += 1;
       continue;
     }
     break;
   }
+  let rest = at < tokens.length ? [(tokens[at] as string).slice(glued), ...tokens.slice(at + 1)] : [];
   rest = rest.filter((token) => !standsAlone(token)).map((token) => trimClosers(token)).filter((token) => token.length > 0);
   if (rest.length === 0) return null;
   if (rest[0] === 'for' || rest[0] === 'select' || rest[0] === 'function') return null;
@@ -704,8 +708,10 @@ export function splitCommands(script: string, policy: ReadPolicy): string[][] | 
   let bracketArithmetic = 0;
   /** Braces open since a parameter expansion `${` (0 outside one): a `<<` inside it is text, not a here-document. */
   let parameterBraces = 0;
-  /** Where the open quote began: a `$(` or backtick inside `"…"` is a full command list to the shell. */
-  let quoteStart = 0;
+  /** The open double quote holds a `$(` or backtick: to the shell that is a full command list. */
+  let quoteSubstitutes = false;
+  /** Is there a line after `script[i]`? (One search for the whole script, not one per `<<`.) */
+  const lastNewline = script.lastIndexOf('\n');
   /** The line ended on `|` or `&` with no command after it: the pipeline goes on after the here-document body. */
   let pipeOpen = false;
   /** A here-document fed a pipeline that continues after its body: the next line's commands read it too. */
@@ -738,7 +744,9 @@ export function splitCommands(script: string, policy: ReadPolicy): string[][] | 
           // delimiter (`EO\` ⏎ `F` is `EOF`) or expands (`$\` ⏎ `(…)` is a substitution). An even
           // run of backslashes (`foo\\`) is escaped backslashes, not a continuation.
           let line = '';
+          let pieces = 0;
           for (;;) {
+            pieces += 1;
             const end = script.indexOf('\n', at);
             const physical = script.slice(at, end === -1 ? script.length : end);
             at = end === -1 ? script.length : end + 1;
@@ -747,6 +755,9 @@ export function splitCommands(script: string, policy: ReadPolicy): string[][] | 
             if (!joins) break;
           }
           if ((stripTabs ? line.replace(/^\t+/, '') : line) === delimiter) {
+            // bash and zsh close the body at a joined delimiter (`EO\` ⏎ `F`); dash matches physical
+            // lines only and reads on. Where the next command starts depends on the shell: unreadable.
+            if (pieces > 1) return null;
             closed = true;
             break;
           }
@@ -781,9 +792,10 @@ export function splitCommands(script: string, policy: ReadPolicy): string[][] | 
     // inside `${…}` it is text (the reader would open one), and inside a `$(` or backtick within
     // `"…"` dash and zsh open one (the reader would not). With a line after it, where the next
     // command starts is unclear: unreadable. (The subjects already returned at the `${`/`$(`.)
-    if (ch === '<' && script[i + 1] === '<' && script.includes('\n', i)) {
+    if (quote === '"' && (ch === '`' || (ch === '$' && script[i + 1] === '('))) quoteSubstitutes = true;
+    if (ch === '<' && script[i + 1] === '<' && lastNewline > i) {
       if (quote === null && parameterBraces > 0) return null;
-      if (quote === '"' && /\$\(|`/.test(script.slice(quoteStart, i))) return null;
+      if (quote === '"' && quoteSubstitutes) return null;
     }
     // `<<<` is a here-string — one word of input, no delimiter line. Kept as one operator.
     if (quote === null && ch === '<' && script[i + 1] === '<' && script[i + 2] === '<') {
@@ -803,7 +815,7 @@ export function splitCommands(script: string, policy: ReadPolicy): string[][] | 
     }
     // bash's `$[ … ]` is arithmetic, but to dash it is literal text, so a `<<` in it opens a
     // here-document there. Like a bare `((`, a `<<` inside `$[` with any line after it is unreadable.
-    if (quote === null && bracketArithmetic > 0 && ch === '<' && script[i + 1] === '<' && script.includes('\n', i)) {
+    if (quote === null && bracketArithmetic > 0 && ch === '<' && script[i + 1] === '<' && lastNewline > i) {
       return null;
     }
     if (quote === null && arithmetic === 0 && bracketArithmetic === 0 && ch === '<' && script[i + 1] === '<') {
@@ -862,7 +874,7 @@ export function splitCommands(script: string, policy: ReadPolicy): string[][] | 
     }
     if (ch === '"' || ch === "'") {
       quote = ch;
-      quoteStart = i;
+      quoteSubstitutes = false;
       current += ch;
       continue;
     }
@@ -888,7 +900,10 @@ export function splitCommands(script: string, policy: ReadPolicy): string[][] | 
           fedForward = false;
           lineStart = commands.length;
         }
-      } else pipeOpen = ch === '|' || ch === '&';
+      } else {
+        // Only a pipe (`|`, bash's `|&`) feeds the next command; `||`, `&&` and `&` only sequence it.
+        pipeOpen = ch === '|' ? script[i - 1] !== '|' && script[i + 1] !== '|' : ch === '&' && script[i - 1] === '|';
+      }
       continue;
     }
     // Only a space or a tab separates words: a carriage return is an ordinary word character in sh,
