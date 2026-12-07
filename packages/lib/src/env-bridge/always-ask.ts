@@ -26,7 +26,7 @@
  * Pure and total: the command line comes off the wire, the home directory is
  * injected, and nothing here performs I/O, reads a clock or throws.
  */
-import { SCRIPT_SHELLS, trimTrailing } from './decide-approval';
+import { CMD_SHELLS as CMD, POWERSHELL_SHELLS as POWERSHELL, SEATBELT_SHELLS, trimTrailing } from './decide-approval';
 
 export const ALWAYS_ASK_COMMAND_REASONS = ['delete_home', 'delete_root', 'unreadable_script'] as const;
 export type AlwaysAskCommandReason = (typeof ALWAYS_ASK_COMMAND_REASONS)[number];
@@ -74,12 +74,8 @@ const WRAPPER_LONG_VALUE_OPTIONS = new Set(['--user', '--group', '--prompt', '--
 const MAX_SCRIPT_DEPTH = 4;
 /** Control keywords that precede a command on the same line of a script. */
 const LEADING_KEYWORDS = new Set(['if', 'then', 'else', 'elif', 'while', 'until', 'do', '!', '{', '(', 'fi', 'done', ';']);
-/** The shells whose `-c` script the seatbelt reads: the ones a program subject is derived from, and `fish`. */
-const SEATBELT_SHELLS = new Set([...SCRIPT_SHELLS, 'fish']);
 const ENV_ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
-const POWERSHELL = new Set(['powershell', 'powershell.exe', 'pwsh', 'pwsh.exe']);
 const POWERSHELL_DELETERS = new Set(['remove-item', 'rm', 'ri', 'rmdir', 'del', 'erase']);
-const CMD = new Set(['cmd', 'cmd.exe']);
 const CMD_DELETERS = new Set(['rd', 'rmdir', 'del', 'erase']);
 /** `$HOME` / `${HOME}` at the start of a path, as a whole word or before a `/`. */
 const HOME_VARIABLE = /^(?:\$HOME|\$\{HOME\})(?=\/|$)/;

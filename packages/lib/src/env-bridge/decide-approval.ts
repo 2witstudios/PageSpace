@@ -154,6 +154,12 @@ export type ApprovalMatch = 'covered' | 'ask' | 'expired';
 // ---- shell lexing -----------------------------------------------------------
 
 export const SCRIPT_SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh']);
+/** The POSIX-like shells whose `-c` script the always-ask seatbelt reads: `SCRIPT_SHELLS` and `fish`. */
+export const SEATBELT_SHELLS: ReadonlySet<string> = new Set([...SCRIPT_SHELLS, 'fish']);
+/** PowerShell, by every name the seatbelt reads its `-c`/`-Command` script under. */
+export const POWERSHELL_SHELLS: ReadonlySet<string> = new Set(['powershell', 'powershell.exe', 'pwsh', 'pwsh.exe']);
+/** cmd.exe, by every name the seatbelt reads its `/c`/`/k` line under. */
+export const CMD_SHELLS: ReadonlySet<string> = new Set(['cmd', 'cmd.exe']);
 const BUILTINS = new Set(['cd', 'echo', 'export', 'pwd', 'true', 'false', 'test', '[', 'set', 'unset', 'printf', 'read', 'exit', 'return', 'shift', 'wait', 'type', 'alias', 'umask', 'ulimit', 'trap', 'hash', 'times', 'getopts', 'let', 'local', 'readonly', ':']);
 /**
  * The directories a shell named by PATH is trusted from (`/bin/sh -c …` reads
@@ -506,8 +512,14 @@ function shellScript(args: readonly string[]): string | undefined {
  * Command words that run text the line does not contain — `eval`, `source`
  * and `.` read it from a string or a file; a nested shell, `su` and `watch`
  * hand a string to a shell; `case` hides its branches from the lexer.
+ *
+ * EVERY shell the always-ask seatbelt reads is here (LEN-38): `fish`, PowerShell
+ * and cmd.exe as well as `SCRIPT_SHELLS`. Only a system POSIX shell's `-c`
+ * script is read for its programs (`isSystemShell`); any other shell would be
+ * keyed as an ordinary program, so one remembered `fish -c 'ls'` would cover
+ * every later `fish -c '<anything>'`.
  */
-const INDIRECT_COMMANDS = new Set(['eval', 'source', '.', 'su', 'watch', 'case', ...SCRIPT_SHELLS]);
+const INDIRECT_COMMANDS = new Set(['eval', 'source', '.', 'su', 'watch', 'case', ...SEATBELT_SHELLS, ...POWERSHELL_SHELLS, ...CMD_SHELLS]);
 /**
  * Programs that run another program named somewhere in their arguments. They
  * are never the program an approval is keyed on: a program approval of

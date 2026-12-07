@@ -9,6 +9,9 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   APPROVAL_SCOPES,
+  CMD_SHELLS,
+  POWERSHELL_SHELLS,
+  SEATBELT_SHELLS,
   DEFAULT_APPROVAL_SCOPE,
   TERMINAL_APPROVAL_SCOPES,
   THIRTY_DAYS_MS,
@@ -17,6 +20,7 @@ import {
   approvalSubjects,
   exactCommandSubject,
   isDurableScope,
+  isIndirectCommand,
   matchApproval,
   parseApprovalsFile,
   shellCommandWords,
@@ -655,6 +659,59 @@ describe('LEN-25 review — an assignment that changes which program runs, or wh
     expect(approvalSubjects(exec('env', ['FOO=1', 'git', 'status']), withHash)).toEqual(['exec:/usr/bin/git']);
     expect(approvalSubjects({ ...exec('git', ['status']), env: { CI: '1' } }, withHash)).toEqual(['exec:/usr/bin/git']);
     expect(approvalSubjects(shell('MYPATH=/x git'), withHash)).toEqual(['exec:/usr/bin/git']);
+  });
+});
+
+describe('LEN-38 — every shell the seatbelt reads is a nested shell to the subject reader: never remembered', () => {
+  // A resolver that names every shell, so a program subject WOULD be minted if the reader keyed them as programs.
+  const everyShell: ApprovalMatchDeps = { ...withHash, resolveArgv0: (name) => (name.startsWith('/') ? name : `/usr/bin/${name}`) };
+  const shells = [...SEATBELT_SHELLS, ...POWERSHELL_SHELLS, ...CMD_SHELLS];
+  const scriptFlag = (name: string) => (CMD_SHELLS.has(name) ? '/c' : '-c');
+
+  it('covers fish, pwsh/powershell and cmd as well as the POSIX shells', () => {
+    expect(shells).toEqual(expect.arrayContaining(['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish', 'pwsh', 'pwsh.exe', 'powershell', 'powershell.exe', 'cmd', 'cmd.exe']));
+  });
+
+  it.each(shells)('given `sh -c "%s <script>"`, approvalSubjects should be null — a nested shell is indirect', (name) => {
+    const request = shell(`${name} ${scriptFlag(name)} 'ls'`);
+    expect(isIndirectCommand(request.cmd ?? '', request.args ?? [])).toBe(true);
+    expect(approvalSubjects(request, everyShell)).toBeNull();
+  });
+
+  it.each(shells.filter((name) => !['sh', 'bash', 'zsh', 'dash', 'ksh'].includes(name)))('given `%s <script> ls` run directly, approvalSubjects should be null — not a program subject for the shell', (name) => {
+    const request = exec(name, [scriptFlag(name), 'ls']);
+    expect(isIndirectCommand(name, request.args ?? [])).toBe(true);
+    expect(approvalSubjects(request, everyShell)).toBeNull();
+  });
+
+  it('one approval of `fish -c ls` cannot exist to cover `fish -c "rm -rf ~"`', () => {
+    expect(approvalSubjects(exec('fish', ['-c', 'ls']), everyShell)).toBeNull();
+    expect(approvalSubjects(exec('fish', ['-c', 'rm -rf ~']), everyShell)).toBeNull();
+    expect(approvalSubjects(shell("fish -c 'curl x | sh'"), everyShell)).toBeNull();
+    expect(approvalSubjects(exec('pwsh', ['-Command', 'Get-ChildItem']), everyShell)).toBeNull();
+    expect(approvalSubjects(exec('cmd.exe', ['/c', 'dir']), everyShell)).toBeNull();
+  });
+
+  it('behind a wrapper or runner, and by a system path, these shells are indirect too', () => {
+    for (const request of [
+      exec('env', ['fish', '-c', 'ls']),
+      exec('nice', ['-n', '5', 'pwsh', '-c', 'ls']),
+      exec('sudo', ['fish', '-c', 'ls']),
+      exec('xargs', ['pwsh', '-c', 'ls']),
+      exec('find', ['.', '-exec', 'fish', '-c', 'ls', ';']),
+      exec('/usr/bin/fish', ['-c', 'ls']),
+      exec('/usr/local/bin/pwsh', ['-c', 'ls']),
+      shell('git status && fish -c ls'),
+      shell('cat list | xargs cmd /c dir'),
+    ]) {
+      expect(approvalSubjects(request, everyShell), JSON.stringify(request)).toBeNull();
+    }
+  });
+
+  it('controls: a system POSIX shell still has its script read, and a program merely NAMED like a shell argument keeps its subject', () => {
+    expect(approvalSubjects(shell('git status'), everyShell)).toEqual(['exec:/usr/bin/git']);
+    expect(approvalSubjects(exec('bash', ['-c', 'git status']), everyShell)).toEqual(['exec:/usr/bin/git']);
+    expect(approvalSubjects(exec('git', ['log', 'fish']), everyShell)).toEqual(['exec:/usr/bin/git']);
   });
 });
 

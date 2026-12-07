@@ -1,0 +1,1 @@
+- Ask me no longer remembers a command run through `fish`, PowerShell (`pwsh`/`powershell`) or `cmd`. Approving `fish -c 'ls'` once used to cover every later `fish -c` command. Now each one asks, the same as a nested `sh`/`bash`.
