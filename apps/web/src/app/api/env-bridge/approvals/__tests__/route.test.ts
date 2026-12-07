@@ -301,6 +301,17 @@ describe('GA wave 3 · leaf 5 — the MIRROR: a click that ran is recorded for v
     expect(call.expiresAt?.getTime()).toBe(NOW + 30 * 24 * 60 * 60 * 1000);
   });
 
+  it('given a command that runs for a minute, should stamp the row when written but keep the expiry counted from the click — the machine stored it before it ran (CodeRabbit on #3118)', async () => {
+    sendGrant.mockImplementation(async () => {
+      vi.setSystemTime(NOW + 60_000);
+      return { type: 'exec_result', grantId: 'g_click', exitCode: 0, stdoutB64: '', stderrB64: '', truncated: false, remembered: true, sig: 'c2ln' };
+    });
+    expect((await post({ decision: 'allow', scope: '30d' })).status).toBe(200);
+    const call = vi.mocked(rememberEnvApproval).mock.calls[0]![0];
+    expect(call.createdAt).toEqual(new Date(NOW + 60_000));
+    expect(call.expiresAt?.getTime()).toBe(NOW + 30 * 24 * 60 * 60 * 1000);
+  });
+
   it('given until_revoked, the mirror row never expires; given session, it carries no expiry but the env\'s current daemon epoch (Codex P2 #7) — its life is that process', async () => {
     await post({ decision: 'allow', scope: 'until_revoked' });
     expect(vi.mocked(rememberEnvApproval).mock.calls[0]![0]).toMatchObject({ expiresAt: null, daemonEpoch: null });

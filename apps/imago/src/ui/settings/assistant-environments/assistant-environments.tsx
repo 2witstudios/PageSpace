@@ -214,7 +214,7 @@ function MachineApprovals({ busy, confirm }: { busy: boolean; confirm: (confirma
               {approval.envLabel ?? approval.envName}
               {approval.expiresAt ? ` · Expires ${new Date(approval.expiresAt).toLocaleDateString()}` : approval.scope === 'session' || approval.scope === 'chat' ? ' · Until machine restarts' : ' · Until revoked'}
               {approval.revokePending && ' · Revoke pending'}
-              {approval.origin === 'computer' && ' · Found on the computer — reported by the computer, not answered in a chat here; revoke it if you do not recognise it'}
+              {approval.origin === 'computer' && ' · Found on the computer — reported by the computer; PageSpace has no record of how it was given. Revoke it if you do not recognise it'}
             </p>
           </div>
           <Button size="sm" variant="outline" disabled={busy || approval.revokePending} onClick={() => confirm({
@@ -238,7 +238,7 @@ function MachineApprovals({ busy, confirm }: { busy: boolean; confirm: (confirma
     </SettingsGroup>
   );
   return (
-    <SettingsSection title="Runs without asking" description="Approvals your machines act on without asking, as each reports them when it connects — including any you did not give in chat, marked Found on the computer.">
+    <SettingsSection title="Runs without asking" description="Approvals your machines act on without asking, as each reports them when it connects — including any PageSpace has no record of, marked Found on the computer.">
       {content}
     </SettingsSection>
   );

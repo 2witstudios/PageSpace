@@ -38,7 +38,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { ApiRequestError, del } from '@/lib/auth/auth-fetch';
-import type { DriveEnvApprovalDTO } from '@pagespace/lib/drive-envs/env-contract';
+import { DRIVE_ENV_APPROVALS_LISTING_LIMIT, type DriveEnvApprovalDTO } from '@pagespace/lib/drive-envs/env-contract';
 
 export interface EnvApprovalsListProps {
   approvals: DriveEnvApprovalDTO[];
@@ -123,6 +123,11 @@ export function EnvApprovalsList({ approvals, isLoading, isError, refetch, drive
 
   return (
     <>
+      {approvals.length >= DRIVE_ENV_APPROVALS_LISTING_LIMIT && (
+        <p className="mb-2 text-sm text-muted-foreground" data-testid="env-approvals-capped">
+          Showing the newest {DRIVE_ENV_APPROVALS_LISTING_LIMIT} approvals. Older ones are still in force on your computers; revoke some to see the rest.
+        </p>
+      )}
       <div className="divide-y divide-border rounded-lg border border-border bg-card" data-testid="env-approvals-list">
         {approvals.map((approval) => (
           <div key={approval.id} data-testid={`env-approval-${approval.id}`} className="flex items-center justify-between gap-4 p-4">
@@ -150,7 +155,7 @@ export function EnvApprovalsList({ approvals, isLoading, isError, refetch, drive
               </p>
               {approval.origin === 'computer' && (
                 <p className="mt-1 text-xs text-muted-foreground" data-testid={`env-approval-found-${approval.id}`}>
-                  Your computer reported this when it connected; it was not answered in a chat here. It may have been made at the computer&apos;s own prompt. If you do not recognise it, revoke it.
+                  Your computer reported this when it connected, and PageSpace has no record of how it was given. It may have been made at the computer&apos;s own prompt. If you do not recognise it, revoke it.
                 </p>
               )}
             </div>

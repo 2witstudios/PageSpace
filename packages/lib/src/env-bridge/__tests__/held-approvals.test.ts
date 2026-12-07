@@ -112,11 +112,25 @@ describe('reconcileApprovalMirror — the mirror follows the machine, never the 
     expect(plan).toEqual({ add: [], align: [], drop: [] });
   });
 
-  it('given a held entry already past its expiry, should neither add nor align it', () => {
+  it('given a held entry already past its expiry and no mirror row, should not add it', () => {
     expect(reconcileApprovalMirror({ mirror: [], held: { complete: true, entries: [held({ expiresAt: NOW })] }, now })).toEqual({ add: [], align: [], drop: [] });
   });
 
-  it('given an already-expired mirror row the machine does not hold, should not drop it again', () => {
+  it('given a held entry already past its expiry whose mirror row still shows it in force, should align the row to that expiry (CodeRabbit on #3118)', () => {
+    const plan = reconcileApprovalMirror({ mirror: [mirror({ expiresAt: new Date(NOW + 1000) })], held: { complete: true, entries: [held({ scope: '30d', expiresAt: NOW - 1 })] }, now });
+    expect(plan).toEqual({ add: [], align: [{ id: 'ch_1', expiresAt: new Date(NOW - 1), scope: '30d' }], drop: [] });
+  });
+
+  it('given an already-expired click row the machine does not hold, should not drop it again — it is the owner\'s record', () => {
     expect(reconcileApprovalMirror({ mirror: [mirror({ expiresAt: new Date(NOW - 1) })], held: { complete: true, entries: [] }, now }).drop).toEqual([]);
+  });
+
+  it('given an expired computer row the machine does not hold, should drop it so expired found rows do not pile up (CodeRabbit on #3118)', () => {
+    expect(reconcileApprovalMirror({ mirror: [mirror({ id: 'old', origin: 'computer', expiresAt: new Date(NOW - 1) })], held: { complete: true, entries: [] }, now }).drop).toEqual(['old']);
+    expect(reconcileApprovalMirror({ mirror: [mirror({ id: 'old', origin: 'computer', expiresAt: new Date(NOW - 1) })], held: { complete: false, entries: [] }, now }).drop).toEqual([]);
+  });
+
+  it('given a click row stamped in the hello\'s own millisecond, should not drop it — it may be newer than the list (CodeRabbit on #3118)', () => {
+    expect(reconcileApprovalMirror({ mirror: [mirror({ id: 'same-tick', createdAt: new Date(NOW) })], held: { complete: true, entries: [] }, now }).drop).toEqual([]);
   });
 });

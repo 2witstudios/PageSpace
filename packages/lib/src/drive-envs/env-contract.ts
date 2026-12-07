@@ -300,6 +300,13 @@ export const DRIVE_ENV_ACTIVITY_EVENT = 'env:activity';
  * account-level listing so a row can link to its drive settings page; they
  * are `null` on the env-scoped listing, where the caller already knows them.
  */
+/**
+ * The most approvals one listing returns (LEN-36), newest first: above what one computer can attest (200), so a
+ * single environment's list never stops short of what its machine reports. The ACCOUNT listing spans every
+ * computer an owner has and can reach it; the list says so when it is full.
+ */
+export const DRIVE_ENV_APPROVALS_LISTING_LIMIT = 500;
+
 export const driveEnvApprovalDtoSchema = z.object({
   id: z.string().min(1),
   envId: z.string().min(1),

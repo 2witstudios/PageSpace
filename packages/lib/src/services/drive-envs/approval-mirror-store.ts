@@ -13,7 +13,7 @@
  * what the socket route sends again on the daemon's next hello before any
  * grant for that env is signed.
  */
-import type { DriveEnvApprovalDTO } from '../../drive-envs/env-contract';
+import { DRIVE_ENV_APPROVALS_LISTING_LIMIT, type DriveEnvApprovalDTO } from '../../drive-envs/env-contract';
 import { reconcileApprovalMirror, summarizeHeldApproval, type HeldApprovals } from '../../env-bridge/held-approvals';
 
 /** `chat` (LEN-3) is remembered for one conversation and, like `session`, lives only in the daemon process that holds it. */
@@ -105,10 +105,11 @@ export interface ApprovalMirrorReconcileResult {
 export const APPROVAL_MIRROR_LIST_LIMIT = 100;
 /**
  * The listings' bound (LEN-36): above what one computer can attest
- * (`MAX_HELD_APPROVALS`, 200), so every approval a computer reports is shown —
- * the list must not quietly stop short of what the machine holds.
+ * (`MAX_HELD_APPROVALS`, 200), so an environment's list shows every approval
+ * its computer reports. The OWNER listing spans all of an owner's computers and
+ * is capped here too — newest first — and the account page says so when full.
  */
-export const APPROVAL_MIRROR_LISTING_LIMIT = 500;
+export const APPROVAL_MIRROR_LISTING_LIMIT = DRIVE_ENV_APPROVALS_LISTING_LIMIT;
 /** Longest `summary` stored — a rendering for a list, not a transcript. */
 export const APPROVAL_SUMMARY_MAX_CHARS = 512;
 
@@ -144,7 +145,7 @@ export function toDriveEnvApprovalDTO(row: DriveEnvApprovalRecord, env?: { drive
 
 /** Production DB-backed implementation; lazy imports so a test with a fake never loads the DB graph. */
 export async function createDbApprovalMirrorStore(): Promise<ApprovalMirrorStore> {
-  const [{ db }, { eq, ne, and, or, inArray, isNull, isNotNull, gt, lte, desc }, { driveEnvApprovals }, { driveEnvLocal }, { driveEnvs }, { users }] = await Promise.all([
+  const [{ db }, { eq, ne, and, or, inArray, isNull, isNotNull, gt, lt, desc }, { driveEnvApprovals }, { driveEnvLocal }, { driveEnvs }, { users }] = await Promise.all([
     import('@pagespace/db/db'),
     import('@pagespace/db/operators'),
     import('@pagespace/db/schema/drive-env-approvals'),
@@ -271,11 +272,13 @@ export async function createDbApprovalMirrorStore(): Promise<ApprovalMirrorStore
         const [current] = await tx.select({ daemonEpoch: driveEnvLocal.daemonEpoch }).from(driveEnvLocal).where(eq(driveEnvLocal.envId, envId)).limit(1).for('share');
         if (current === undefined || current.daemonEpoch !== daemonEpoch) return { added: 0, aligned: 0, dropped: 0, superseded: true };
         const heldIds = held.entries.map((entry) => entry.id);
-        const notRevokedInForce = and(isNull(driveEnvApprovals.revokedAt), inForce(now));
+        // Expired computer rows are read too, so a complete hello can delete the ones the machine no longer holds;
+        // expired click rows stay out — they are the owner's record and are kept.
+        const reconcilable = and(isNull(driveEnvApprovals.revokedAt), or(inForce(now), eq(driveEnvApprovals.origin, 'computer')));
         const mirror = await tx
           .select({ id: driveEnvApprovals.id, expiresAt: driveEnvApprovals.expiresAt, revokedAt: driveEnvApprovals.revokedAt, createdAt: driveEnvApprovals.createdAt, origin: driveEnvApprovals.origin })
           .from(driveEnvApprovals)
-          .where(and(eq(driveEnvApprovals.envId, envId), heldIds.length > 0 ? or(inArray(driveEnvApprovals.id, heldIds), notRevokedInForce) : notRevokedInForce));
+          .where(and(eq(driveEnvApprovals.envId, envId), heldIds.length > 0 ? or(inArray(driveEnvApprovals.id, heldIds), reconcilable) : reconcilable));
         const plan = reconcileApprovalMirror({ mirror, held, now });
 
         let added = 0;
@@ -324,11 +327,12 @@ export async function createDbApprovalMirrorStore(): Promise<ApprovalMirrorStore
             .where(and(eq(driveEnvApprovals.envId, envId), inArray(driveEnvApprovals.id, dropIds), isNull(driveEnvApprovals.revokedAt), eq(driveEnvApprovals.origin, 'computer')))
             .returning({ id: driveEnvApprovals.id });
           // A click row is the owner's own decision: it is expired, not deleted, and kept for the record (and Art 15).
-          // Only rows written before the hello arrived — a click recorded while this ran is newer than the list.
+          // Only rows written strictly before the hello arrived — a click recorded while this ran (or in the same
+          // millisecond) may be newer than the list.
           const expired = await tx
             .update(driveEnvApprovals)
             .set({ expiresAt: now })
-            .where(and(eq(driveEnvApprovals.envId, envId), inArray(driveEnvApprovals.id, dropIds), isNull(driveEnvApprovals.revokedAt), eq(driveEnvApprovals.origin, 'click'), lte(driveEnvApprovals.createdAt, now)))
+            .where(and(eq(driveEnvApprovals.envId, envId), inArray(driveEnvApprovals.id, dropIds), isNull(driveEnvApprovals.revokedAt), eq(driveEnvApprovals.origin, 'click'), lt(driveEnvApprovals.createdAt, now)))
             .returning({ id: driveEnvApprovals.id });
           dropped = deleted.length + expired.length;
         }

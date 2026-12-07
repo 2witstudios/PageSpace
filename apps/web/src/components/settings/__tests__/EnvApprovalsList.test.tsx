@@ -17,6 +17,7 @@ const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), message: vi.
 vi.mock('sonner', () => ({ toast }));
 
 import { ApiRequestError } from '@/lib/auth/auth-fetch';
+import { DRIVE_ENV_APPROVALS_LISTING_LIMIT } from '@pagespace/lib/drive-envs/env-contract';
 import { EnvApprovalsList, describeRevokeAnswer } from '../EnvApprovalsList';
 import type { DriveEnvApprovalDTO } from '@pagespace/lib/drive-envs/env-contract';
 
@@ -55,6 +56,14 @@ describe('EnvApprovalsList', () => {
     expect(screen.getByTestId('env-approval-found-ch_1')).toHaveTextContent('If you do not recognise it, revoke it.');
     expect(screen.getByTestId('env-approval-ch_2')).not.toHaveTextContent('Found on the computer');
     expect(within(screen.getByTestId('env-approval-ch_1')).getByRole('button', { name: 'Revoke' })).toBeEnabled();
+  });
+
+  it('LEN-36: given a full listing, says it shows only the newest approvals; a shorter one says nothing (CodeRabbit on #3118)', () => {
+    const full = Array.from({ length: DRIVE_ENV_APPROVALS_LISTING_LIMIT }, (_, i) => row({ id: `ch_${i}` }));
+    const { rerender } = render(<EnvApprovalsList approvals={full} isLoading={false} isError={false} refetch={refetch} />);
+    expect(screen.getByTestId('env-approvals-capped')).toHaveTextContent(`Showing the newest ${DRIVE_ENV_APPROVALS_LISTING_LIMIT} approvals`);
+    rerender(<EnvApprovalsList approvals={full.slice(1)} isLoading={false} isError={false} refetch={refetch} />);
+    expect(screen.queryByTestId('env-approvals-capped')).toBeNull();
   });
 
   it('flags a revoke the machine has not confirmed yet', () => {

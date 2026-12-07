@@ -78,17 +78,32 @@ every grant, refusal and result has an audit row on the server and a line in
 the machine's own audit log, which records the scope that was signed.
 
 **Where such an approval is recorded, and how it is removed.** On the machine,
-twice: in its approvals file (`~/.pagespace/env-approvals.json`) and as the
-line `allow:click:<challengeId>:<scope>` in its audit log. The server that
-minted it never wrote it into the approvals list — that list is a mirror the
-click route writes — so the list learns of it from the machine: every time the
-computer connects, its signed hello lists every approval it holds, and the
-server adds any it has no record of, labelled "Found on the computer" (LEN-36).
-Once the server is honest again, the approval therefore appears in the
-approvals list after the computer reconnects, and Revoke there removes it from
-the machine over the signed revoke frame, confirmed by the machine's
-signature. That sync only shows approvals: nothing the server sends can create
-one the machine honours. (The wording before 2026-12-07 said the owner could
+in its approvals file (`~/.pagespace/env-approvals.json`), which is the one
+authority for what it honours. Its audit log records the run: the line
+`allow:click:<challengeId>:<scope>` when the command completes, or
+`deny:runner_refused:<message>` when the runner fails after the approval was
+stored (the approval stays in the file either way). Audit appends fail open —
+a failed append is reported once on the daemon's stderr — so a missing audit
+line is not proof that no approval exists; the approvals file is. The server
+that minted it may never have written it into the approvals list — that list
+is a mirror the click route writes — so the list learns of it from the
+machine: every time the computer connects, its signed hello lists the
+approvals it holds, and the server adds any it has no record of, labelled
+"Found on the computer" (LEN-36). The hello carries at most the newest 200
+(and at most half a frame of bytes); a machine holding more says its list is
+incomplete, and the server then adds but removes nothing. Once the server is
+honest again, the approval therefore appears in the approvals list after the
+computer reconnects — unless it is older than the newest 200 the machine
+holds, in which case the owner removes it on the machine itself, by deleting
+its entries from the approvals file (deleting the file removes every
+approval) — and Revoke in the list removes it from the machine over the
+signed revoke frame, confirmed by the machine's signature. A compromised
+server may instead have written its own mirror row, labelled as a click: the
+"Found on the computer" label marks an approval the mirror had no record of,
+not every approval such a server minted. The sync only shows approvals: the
+hello's list travels machine → server, and nothing in it can create an
+approval the machine honours (the server-signed approval intent above is the
+one way a server can, and it is what this paragraph accounts for). (The wording before 2026-12-07 said the owner could
 see it "once the server is honest again" while nothing put it in the list; the
 founder accepted the correction and this mechanism on 2026-12-07 — LEN-35.) That bound is accepted as the price of a flow that does not ask
 the owner to re-authenticate. **The founder accepted it on this wording on

@@ -187,13 +187,14 @@ export interface MirrorReconcilePlan {
   readonly add: readonly HeldApproval[];
   /** Held, mirror row not revoked, expiry differs (including a row an earlier sync or a restart hid): take the machine's expiry. */
   readonly align: ReadonlyArray<{ readonly id: string; readonly expiresAt: Date | null; readonly scope: HeldApprovalScope }>;
-  /** In force in the mirror, not revoked, not held, written before the hello — only when the held list is complete: expire now. */
+  /** Not revoked, not held — only when the held list is complete: a click row in force and written before the hello (expire now), or any computer row (delete). */
   readonly drop: readonly string[];
 }
 
 /**
  * Make the mirror match what the machine holds. `mirror` must be every row of
- * this env whose id is held, plus every row of this env in force at `now`.
+ * this env whose id is held, every row of this env in force at `now`, and
+ * every unrevoked `computer` row of this env (expired ones included).
  * `now` is when the hello ARRIVED: the reconciliation runs after it, so a click
  * recorded in between (a row created after `now`) is newer than the list and is
  * never dropped by it.
@@ -206,11 +207,12 @@ export function reconcileApprovalMirror(input: { readonly mirror: readonly Mirro
   const add: HeldApproval[] = [];
   const align: Array<{ id: string; expiresAt: Date | null; scope: HeldApprovalScope }> = [];
   for (const entry of input.held.entries) {
-    // Already past its expiry on arrival: the machine will not honour it either.
-    if (entry.expiresAt !== null && entry.expiresAt <= nowMs) continue;
+    // Already past its expiry on arrival: the machine will not honour it either. Never ADD such a row — but a mirror
+    // row still showing it in force must take that expiry, or it would stay listed as active (and, being held, never drop).
+    const expiredOnArrival = entry.expiresAt !== null && entry.expiresAt <= nowMs;
     const row = byId.get(entry.id);
     if (row === undefined) {
-      add.push(entry);
+      if (!expiredOnArrival) add.push(entry);
       continue;
     }
     if (row.revokedAt !== null) continue;
@@ -222,9 +224,15 @@ export function reconcileApprovalMirror(input: { readonly mirror: readonly Mirro
   if (input.held.complete) {
     for (const row of input.mirror) {
       if (heldIds.has(row.id) || row.revokedAt !== null) continue;
-      if (row.expiresAt !== null && row.expiresAt.getTime() <= nowMs) continue;
-      // Only a click row is server-stamped; a computer row was added by an EARLIER hello, whatever the machine's clock said.
-      if (row.origin === 'click' && row.createdAt.getTime() > nowMs) continue;
+      if (row.origin === 'click') {
+        // An expired click row is the owner's record and stays as it is.
+        if (row.expiresAt !== null && row.expiresAt.getTime() <= nowMs) continue;
+        // Only a click row is server-stamped. One stamped at or after the hello's arrival — the same millisecond
+        // included — may be newer than the list, so it is left for the next hello to settle.
+        if (row.createdAt.getTime() >= nowMs) continue;
+      }
+      // A computer row (added by an EARLIER hello, whatever the machine's clock said) the machine no longer holds is
+      // dropped even once expired — the store deletes it, so expired found rows do not pile up.
       drop.push(row.id);
     }
   }

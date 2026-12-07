@@ -185,6 +185,28 @@ describe('LEN-36 — reconcile: the mirror follows the approvals the machine att
     expect(await store.findById('ch_skewed')).toBeNull();
   });
 
+  it('a complete hello deletes an EXPIRED found row the machine no longer holds, and keeps an expired click row as the owner\'s record (CodeRabbit on #3118)', async () => {
+    await store.reconcile({ envId, held: { complete: true, entries: [held('ch_found_old', { scope: '30d', expiresAt: LATER.getTime() + 1000 })] }, daemonEpoch: 'ep_1', now: LATER });
+    await remember('ch_click_old', { scope: '30d', expiresAt: new Date(LATER.getTime() + 1000) });
+    const afterExpiry = new Date(LATER.getTime() + 5000);
+    const result = await store.reconcile({ envId, held: { complete: true, entries: [] }, daemonEpoch: 'ep_1', now: afterExpiry });
+    expect(result.dropped).toBe(1);
+    expect(await store.findById('ch_found_old')).toBeNull();
+    expect((await store.findById('ch_click_old'))?.expiresAt).toEqual(new Date(LATER.getTime() + 1000));
+  });
+
+  it('a click stamped in the hello\'s own millisecond is not dropped by it (CodeRabbit on #3118)', async () => {
+    await remember('ch_same_tick', { createdAt: LATER });
+    expect((await store.reconcile({ envId, held: { complete: true, entries: [] }, daemonEpoch: 'ep_1', now: LATER })).dropped).toBe(0);
+  });
+
+  it('a held entry that expired before the hello arrived takes its mirror row out of the list (CodeRabbit on #3118)', async () => {
+    await remember('ch_lapsed', { scope: '30d', expiresAt: new Date(LATER.getTime() + 60_000) });
+    const result = await store.reconcile({ envId, held: { complete: true, entries: [held('ch_lapsed', { scope: '30d', expiresAt: LATER.getTime() - 1 })] }, daemonEpoch: 'ep_1', now: LATER });
+    expect(result).toEqual({ added: 0, aligned: 1, dropped: 0, superseded: false });
+    expect((await store.listActiveForEnv({ envId, now: LATER, limit: 50 })).map((row) => row.id)).toEqual([]);
+  });
+
   it('given an incomplete list, drops nothing', async () => {
     await remember('ch_unseen');
     expect(await store.reconcile({ envId, held: { complete: false, entries: [] }, daemonEpoch: 'ep_1', now: LATER })).toEqual({ added: 0, aligned: 0, dropped: 0, superseded: false });
