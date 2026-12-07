@@ -280,7 +280,7 @@ describe('POST allow — the click re-issues a grant over IDENTICAL args carryin
   });
 
   it('given a failure that may come after the machine ran it, or a server-side refusal, should answer a final failed — never restored or unreachable', async () => {
-    for (const kind of ['timeout', 'disconnected', 'server_denied', 'paused', 'revoke_pending', 'signing_key_unavailable'] as const) {
+    for (const kind of ['timeout', 'disconnected', 'unverified_result', 'cancelled', 'server_denied', 'paused', 'revoke_pending', 'audit_unavailable', 'signing_key_unavailable', 'ttl_too_long'] as const) {
       getPendingApprovalStore().remember(pendingEntry(), NOW);
       sendGrant.mockRejectedValueOnce(new EnvBridgeError(kind, 'nope'));
       const r = await post({ decision: 'allow', scope: '30d' });
