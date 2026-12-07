@@ -248,7 +248,41 @@ function commandReason(words: readonly string[], cwd: string, deps: AlwaysAskDep
       if (reason !== null) return reason;
     }
   }
+  // A runner the table has no options for runs the command in its arguments (`setsid rm -rf ~`,
+  // `stdbuf -oL rm -rf ~`, `xargs rm -rf ~`): the deleter is read where the runner's own options end.
+  if (isRunner(name)) {
+    const target = runnerCommandAt(words, index + 1);
+    if (target !== -1) {
+      const reason = posixArgvReason(words, target, cwd, deps);
+      if (reason !== null) return reason;
+    }
+  }
   return posixArgvReason(words, index, cwd, deps);
+}
+
+/** A word a runner's option may take as its value, or a positional it takes before the command (`ionice -c 3`, `taskset 0x1`, `cpulimit -l 50`). */
+const RUNNER_OPERAND = /^[0-9][0-9a-fA-Fx.,:-]*$/;
+
+/**
+ * Where the command a runner runs starts, read leniently: after its option words, the word right
+ * after an option (it may be the option's value), and numeric operands. `-1` when nothing is left.
+ */
+function runnerCommandAt(words: readonly string[], from: number): number {
+  let afterOption = false;
+  for (let at = from; at < words.length; at += 1) {
+    const word = words[at] as string;
+    if (word === '--') return at + 1 < words.length ? at + 1 : -1;
+    if (word.startsWith('-') && word.length > 1) {
+      afterOption = !word.includes('=');
+      continue;
+    }
+    if (RUNNER_OPERAND.test(word) || (afterOption && !POSIX_DELETERS.has(commandName(word)) && commandName(word) !== 'find' && commandName(word) !== 'rsync')) {
+      afterOption = false;
+      continue;
+    }
+    return at;
+  }
+  return -1;
 }
 
 /**

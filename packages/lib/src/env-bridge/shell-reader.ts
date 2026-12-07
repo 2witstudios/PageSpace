@@ -133,6 +133,38 @@ export function unquote(word: string): string {
 const ANSI_ESCAPES: Readonly<Record<string, string>> = Object.assign(Object.create(null) as Record<string, string>, { n: '\n', t: '\t', r: '\r', a: '\x07', b: '\b', e: '\x1b', E: '\x1b', f: '\f', v: '\v', '\\': '\\', "'": "'", '"': '"', '?': '?' });
 
 /**
+ * The ANSI-C escape whose letter is at `word[at]` (just after the backslash): the text it stands
+ * for and where it ends. Hex `\xHH`, octal `\NNN`, `\uHHHH`, `\UHHHHHHHH` and `\cX` are decoded
+ * (`$'\x2f'` is `/`); any other `\x` stays as written.
+ */
+function ansiEscape(word: string, at: number): { readonly text: string; readonly end: number } {
+  const letter = word[at] as string;
+  const digits = (from: number, max: number, pattern: RegExp): string => {
+    let end = from;
+    while (end < word.length && end - from < max && pattern.test(word[end] as string)) end += 1;
+    return word.slice(from, end);
+  };
+  const codePoint = (text: string, radix: number, end: number): { readonly text: string; readonly end: number } => {
+    const value = Number.parseInt(text, radix);
+    return { text: value <= 0x10ffff ? String.fromCodePoint(value) : '', end };
+  };
+  if (letter === 'x') {
+    const hex = digits(at + 1, 2, /[0-9a-fA-F]/);
+    if (hex.length > 0) return codePoint(hex, 16, at + 1 + hex.length);
+  }
+  if (letter === 'u' || letter === 'U') {
+    const hex = digits(at + 1, letter === 'u' ? 4 : 8, /[0-9a-fA-F]/);
+    if (hex.length > 0) return codePoint(hex, 16, at + 1 + hex.length);
+  }
+  if (/[0-7]/.test(letter)) {
+    const octal = digits(at, 3, /[0-7]/);
+    return codePoint(octal, 8, at + octal.length);
+  }
+  if (letter === 'c' && at + 1 < word.length) return { text: String.fromCharCode((word.charCodeAt(at + 1) & 0x1f) >>> 0), end: at + 2 };
+  return { text: ANSI_ESCAPES[letter] ?? `\\${letter}`, end: at + 1 };
+}
+
+/**
  * A word of a shell script as the shell hands it to the program: every quote removed wherever it
  * sits (`"$HOME"/*` is `$HOME/*`) and backslash escapes taken (`\"` inside double quotes is `"`), so
  * a nested `-c` script arrives as the script it is.
@@ -157,9 +189,9 @@ export function dequote(word: string): string {
       let j = i + 2;
       for (; j < word.length && word[j] !== "'"; j += 1) {
         if (word[j] === '\\' && j + 1 < word.length) {
-          const escaped = word[j + 1] as string;
-          out += ANSI_ESCAPES[escaped] ?? `\\${escaped}`;
-          j += 1;
+          const decoded = ansiEscape(word, j + 1);
+          out += decoded.text;
+          j = decoded.end - 1;
         } else out += word[j];
       }
       i = j;
@@ -387,6 +419,36 @@ export const COMMAND_WRAPPERS: Readonly<Record<string, CommandWrapper>> = {
   busybox: { role: 'runner' },
   caffeinate: { role: 'runner' },
   arch: { role: 'runner' },
+  // Programs that run the command in their arguments in a changed process, user or namespace.
+  // (Programs that hand a STRING to a shell — `script -c`, `ssh host cmd`, `tmux`, `screen`, `wsl` —
+  // are LEN-41.)
+  strace: { role: 'runner' },
+  ltrace: { role: 'runner' },
+  valgrind: { role: 'runner' },
+  unshare: { role: 'runner' },
+  'systemd-run': { role: 'runner' },
+  firejail: { role: 'runner' },
+  bwrap: { role: 'runner' },
+  'sandbox-exec': { role: 'runner' },
+  runuser: { role: 'runner' },
+  setpriv: { role: 'runner' },
+  sg: { role: 'runner' },
+  pkexec: { role: 'runner' },
+  fakeroot: { role: 'runner' },
+  prlimit: { role: 'runner' },
+  numactl: { role: 'runner' },
+  cpulimit: { role: 'runner' },
+  cgexec: { role: 'runner' },
+  chpst: { role: 'runner' },
+  eatmydata: { role: 'runner' },
+  nocache: { role: 'runner' },
+  torsocks: { role: 'runner' },
+  proxychains: { role: 'runner' },
+  proxychains4: { role: 'runner' },
+  'xvfb-run': { role: 'runner' },
+  'dbus-launch': { role: 'runner' },
+  rlwrap: { role: 'runner' },
+  catchsegv: { role: 'runner' },
 };
 
 function wrapperEntry(name: string): CommandWrapper | undefined {
@@ -507,8 +569,8 @@ function strictWidth(entry: CommandWrapper, words: readonly string[], index: num
 function runsTextAsScript(words: readonly string[]): boolean {
   const names = words.map((word) => commandName(dequote(word)));
   if (names.some((name) => NESTED_SHELLS.has(name) || name === 'source' || name === '.' || name === 'eval' || name === 'su')) return true;
-  // `sudo -s`, `sudo -i`, `doas -s` (also in a cluster: `-si`) run a shell that reads its input as the script.
-  return names.some((name) => name === 'sudo' || name === 'doas') && names.some((name) => /^-[a-z]*[si]/i.test(name));
+  // `sudo -s`, `sudo -i`, `sudo --shell`, `sudo --login`, `doas -s` (also in a cluster: `-si`) run a shell that reads its input as the script.
+  return names.some((name) => name === 'sudo' || name === 'doas') && names.some((name) => /^-[a-z]*[si]/i.test(name) || /^--(shell|login)(=|$)/.test(name));
 }
 
 /** Does a substitution — `$(…)`, `${…}`, a backtick, or (outside quotes) `<(…)` / `>(…)` — start at `script[i]`? */
@@ -568,6 +630,23 @@ function lineSubstitutes(line: string): boolean {
   return line.includes('`') || line.includes('$(') || line.includes('${');
 }
 
+/** A `$` the shell expands to a plain value: a name, a digit or a special parameter (`$HOME`, `$1`, `$?`). */
+const PLAIN_EXPANSION = /[A-Za-z0-9_@*#?$!-]/;
+
+/**
+ * Under `subjects`, does an UNQUOTED here-document body line expand anything beyond a plain
+ * variable? A backtick, and any `$` not followed by a name or special parameter (`$(`, `${`,
+ * `$[`, `$'`), can run a command — an arithmetic `$[x]` evaluates `x='a[$(rm x)]'`.
+ */
+function unquotedLineExpands(line: string): boolean {
+  if (line.includes('`')) return true;
+  for (let i = line.indexOf('$'); i !== -1; i = line.indexOf('$', i + 1)) {
+    const next = line[i + 1];
+    if (next === undefined || !PLAIN_EXPANSION.test(next)) return true;
+  }
+  return false;
+}
+
 /**
  * The simple commands of a script, each as its words with quotes and
  * backslashes kept on the word (`dequote` takes them off), or `null` when the
@@ -594,7 +673,7 @@ export function splitCommands(script: string, policy: ReadPolicy): string[][] | 
   let current = '';
   let quote: '"' | "'" | null = null;
   /** Here-documents opened on the current line, read once it ends: their bodies are data, not commands. */
-  let heredocs: { readonly delimiter: string; readonly stripTabs: boolean }[] = [];
+  let heredocs: { readonly delimiter: string; readonly stripTabs: boolean; readonly quoted: boolean }[] = [];
   /** Where the commands of the current line start: a here-document is fed to whatever its line runs. */
   let lineStart = 0;
   /** Parentheses open since an arithmetic `((` / `$((` (0 outside one): a `<<` inside it is a shift, not a here-document. A subshell `(` or `$(` does not count. */
@@ -629,7 +708,7 @@ export function splitCommands(script: string, policy: ReadPolicy): string[][] | 
       // `cat <<EOF |` ⏎ body ⏎ `EOF` ⏎ `bash`: the command after the body is still fed the document.
       const continued = pipeOpen;
       let at = i + 1;
-      for (const { delimiter, stripTabs } of heredocs) {
+      for (const { delimiter, stripTabs, quoted } of heredocs) {
         let closed = false;
         for (;;) {
           if (at >= script.length) break;
@@ -640,7 +719,10 @@ export function splitCommands(script: string, policy: ReadPolicy): string[][] | 
             closed = true;
             break;
           }
-          if (strict && lineSubstitutes(line)) return null;
+          // In an UNQUOTED body a backslash-newline joins lines (`EO\` ⏎ `F` is the delimiter `EOF`;
+          // `$\` ⏎ `(…)` is a substitution). Where the body ends is then unclear: unreadable.
+          if (!quoted && line.endsWith('\\')) return null;
+          if (strict && (quoted ? lineSubstitutes(line) : unquotedLineExpands(line))) return null;
         }
         // A delimiter line that never comes: what was skipped may not be a body at all.
         if (!closed) return null;
@@ -654,6 +736,9 @@ export function splitCommands(script: string, policy: ReadPolicy): string[][] | 
     if (quote === null) {
       if (ch === '(' && arithmetic === 0 && script[i + 1] === '(') {
         bareDoubleParen = script[i - 1] !== '$';
+        // Arithmetic evaluates a variable's value as an expression (`x='a[$(rm x)]'; ((x))` runs rm):
+        // the subjects do not read it.
+        if (strict) return null;
         arithmetic = 1;
       } else if (ch === '(' && arithmetic > 0) arithmetic += 1;
       else if (ch === ')' && arithmetic > 0) arithmetic -= 1;
@@ -696,7 +781,7 @@ export function splitCommands(script: string, policy: ReadPolicy): string[][] | 
       const delimiter = dequote(raw);
       if (delimiter.length === 0) return null;
       if (strict && (raw.includes('$') || raw.includes('`'))) return null;
-      heredocs.push({ delimiter, stripTabs });
+      heredocs.push({ delimiter, stripTabs, quoted: /['"\\]/.test(raw) });
       endWord();
       i = at - 1;
       continue;

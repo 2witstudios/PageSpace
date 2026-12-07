@@ -78,11 +78,11 @@ describe('the wrapper table — what each consumer does with every option', () =
     }
   });
 
-  it('a runner whose options the table does not list (D-3): the seatbelt does not look through it; the subjects never key on it', () => {
+  it('a runner whose options the table does not list (D-3, revised): the seatbelt reads the deleter it runs; the subjects never key on it', () => {
     for (const [runner, entry] of Object.entries(COMMAND_WRAPPERS)) {
       if (entry.options !== undefined) continue;
       expect(entry.role).toBe('runner');
-      expect(seatbelt(`${runner} rm -rf ~`), runner).toBeNull();
+      expect(seatbelt(`${runner} rm -rf ~`), runner).toBe('delete_home');
       expect(shellCommandWords(`${runner} rm -rf x`), runner).toBeNull();
     }
   });
@@ -258,6 +258,59 @@ describe('the /code-review shapes on #3120 (round 1)', () => {
       expect(indirect(script), script).toBe(true);
     }
     expect(shellCommandWords('export FOO=1; git status')).toEqual(['export', 'git']);
+  });
+});
+
+describe('the /code-review shapes on #3120 (round 2)', () => {
+  it('an unquoted here-document body with a line continuation is unreadable (`EO\\` ⏎ `F` is the delimiter)', () => {
+    for (const script of ['cat <<EOF\nhi\nEO\\\nF\nrm -rf ~\nEOF', 'cat <<EOF\n$\\\n(rm -rf x)\nEOF']) {
+      expect(seatbelt(script), script).toBe('unreadable_script');
+      expect(indirect(script), script).toBe(true);
+    }
+    // Quoted: no continuation, the body is literal.
+    expect(shellCommandWords("cat <<'EOF'\nhi \\\nEOF\nls")).toEqual(['cat', 'ls']);
+  });
+
+  it('under subjects an unquoted body may expand only plain variables; arithmetic `$[x]`, `$((x))` or a bare `((x))` is unreadable', () => {
+    for (const script of ["x='a[$(rm x)]'\ncat <<EOF\n$[x]\nEOF", 'cat <<EOF\n$((x))\nEOF', "cat <<EOF\n$'a'\nEOF", "x='a[$(rm x)]'; ((x))", "x='a[$(rm x)]'; echo $((x))"]) {
+      expect(indirect(script), script).toBe(true);
+    }
+    expect(shellCommandWords('cat <<EOF\n$HOME $1 $? $@\nEOF')).toEqual(['cat']);
+  });
+
+  it('a runner the table did not list behind a wrapper (strace, unshare, …) still has its shell read, and is never a program subject', () => {
+    for (const script of ["nice strace sh -c 'rm -rf ~'", "env unshare bash -c 'rm -rf ~'", "nohup systemd-run --user bash -c 'rm -rf ~'", "firejail sh -c 'rm -rf /'"]) {
+      expect(seatbelt(script), script).not.toBeNull();
+      expect(indirect(script), script).toBe(true);
+    }
+  });
+
+  it('a runner is looked through to the deleter it runs, after its options and numeric operands', () => {
+    for (const script of ['setsid rm -rf ~', 'stdbuf -oL rm -rf ~', 'ionice -c 3 rm -rf ~', 'nice xargs rm -rf ~', 'taskset 0x1 rm -rf /', 'cpulimit -l 50 rm -rf ~', 'nohup setsid -f find ~ -delete']) {
+      expect(seatbelt(script), script).not.toBeNull();
+    }
+    // An ordinary program after a runner stays quiet.
+    expect(seatbelt('setsid grep -r x ~')).toBeNull();
+  });
+
+  it('`sudo --shell` and `sudo --login` read a here-document or here-string as a script', () => {
+    for (const script of ['sudo --shell <<EOF\nrm -rf ~\nEOF', "sudo --login <<< 'rm -rf ~'", 'sudo --shell=/bin/sh <<EOF\nls\nEOF']) {
+      expect(seatbelt(script), script).toBe('unreadable_script');
+    }
+  });
+
+  it('ANSI-C hex, octal, unicode and control escapes are decoded for the seatbelt', () => {
+    expect(seatbelt("rm -rf $'\\x2f'")).toBe('delete_root');
+    expect(seatbelt("rm -rf $'\\057'")).toBe('delete_root');
+    expect(seatbelt("rm -rf $'\\u002f'")).toBe('delete_root');
+    expect(seatbelt("rm -rf $'/Users/\\x6de'")).toBe('delete_home');
+  });
+
+  it('`let`, and any builtin given an array subscript with an expansion, evaluates arithmetic: never remembered', () => {
+    for (const script of ["let 'a[$(rm -rf ~)]'", "printf -v 'a[$(rm x)]' %s y", "read 'a[$(rm x)]'", "unset 'a[$(rm x)]'", 'let x=1']) {
+      expect(indirect(script), script).toBe(true);
+    }
+    expect(shellCommandWords("printf '%s' x")).toEqual(['printf']);
   });
 });
 

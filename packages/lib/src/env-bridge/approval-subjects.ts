@@ -101,7 +101,7 @@ export interface ApprovalMatchDeps {
   readonly homedir?: string | null;
 }
 
-const BUILTINS = new Set(['cd', 'echo', 'export', 'pwd', 'true', 'false', 'test', '[', 'set', 'unset', 'printf', 'read', 'exit', 'return', 'shift', 'wait', 'type', 'umask', 'ulimit', 'times', 'getopts', 'let', 'local', 'readonly', ':']);
+const BUILTINS = new Set(['cd', 'echo', 'export', 'pwd', 'true', 'false', 'test', '[', 'set', 'unset', 'printf', 'read', 'exit', 'return', 'shift', 'wait', 'type', 'umask', 'ulimit', 'times', 'getopts', 'local', 'readonly', ':']);
 /**
  * The directories a shell named by PATH is trusted from (`/bin/sh -c …` reads
  * like `sh -c …`). A shell anywhere else is a program run by a path: the file
@@ -163,7 +163,8 @@ export function shellCommandWords(script: string): string[] | null {
  * and `.` read it from a string or a file; a nested shell, `su` and `watch`
  * hand a string to a shell; `case` hides its branches from the reader;
  * `trap` runs its string later, `alias` makes a later word run something else
- * (`sh` expands aliases), and `hash -p /bin/rm ls` makes a later `ls` run `rm`.
+ * (`sh` expands aliases), `hash -p /bin/rm ls` makes a later `ls` run `rm`, and
+ * `let` evaluates arithmetic, whose array subscripts run substitutions.
  *
  * Every shell in `NESTED_SHELLS` is here (LEN-38): `fish`, PowerShell, cmd.exe
  * and the shells the seatbelt cannot read, as well as `SCRIPT_SHELLS`. Only a system POSIX shell's `-c`
@@ -173,7 +174,7 @@ export function shellCommandWords(script: string): string[] | null {
  * checked against this set (`isRunnerTargetIndirect`), a runner line that merely
  * mentions a shell's name (`xargs grep -l cmd`) is indirect too: fail closed.
  */
-const INDIRECT_COMMANDS = new Set(['eval', 'source', '.', 'su', 'watch', 'case', 'trap', 'alias', 'hash', ...NESTED_SHELLS]);
+const INDIRECT_COMMANDS = new Set(['eval', 'source', '.', 'su', 'watch', 'case', 'trap', 'alias', 'hash', 'let', ...NESTED_SHELLS]);
 const FIND_RUNS = /^-(exec|execdir|ok|okdir)$/;
 
 /**
@@ -253,6 +254,9 @@ function readSimpleCommand(tokens: readonly string[]): string | null | Indirect 
   // A builtin that sets, reads or unsets a variable steering program lookup (`export PATH=/x`,
   // `read PATH`, `local LD_PRELOAD=…`) changes what every later name on the line runs.
   if (BUILTINS.has(name) && rest.some((token) => redirectsProgram(token.split('=')[0] as string))) return INDIRECT;
+  // A builtin handed an array subscript with an expansion in it (`printf -v 'a[$(rm x)]'`, `read`,
+  // `unset`, `local`): bash evaluates the subscript as arithmetic and runs it, quotes or not.
+  if (BUILTINS.has(name) && rest.some((token) => token.includes('[') && token.includes('$'))) return INDIRECT;
   // A runner's target is somewhere in its arguments; any of them may be it.
   if (isRunner(name)) {
     if (name === 'xargs' && rest.some((token) => XARGS_REPLACE.test(token))) return INDIRECT;
