@@ -163,7 +163,7 @@ describe('a shell later on the line is an argument once every wrapper was read e
  * nothing real runs). These pin the TOKENIZER against the shell itself: the
  * cross-consumer property below compares two readers that share one tokenizer,
  * so it cannot see a bug they share (review of #3120). `ls\r` is not stubbed
- * (bash 3.2 has no `command_not_found_handle`); its row is filled in by hand.
+ * (bash 3.2 has no `command_not_found_handle`), and neither are `EOF` in the CR row and `2]` in the `$[` row: those rows are filled in by hand.
  */
 const BASH_RUNS: readonly (readonly [string, readonly string[]])[] = [
   ["ls \r# ; rm -rf ~", ["ls", "rm"]],
@@ -184,6 +184,9 @@ const BASH_RUNS: readonly (readonly [string, readonly string[]])[] = [
   ["cat <<'EOF'\nIt's $(rm -rf ~)\nEOF\nls", ["cat", "ls"]],
   ["echo \"a\\\"b\" ; rm x", ["echo", "rm"]],
   ["ls\r; rm x", ["ls\r", "rm"]],
+  ["echo $[1 <<2]\nrm -rf ~\n2]", ["echo", "rm", "2]"]],
+  ["cat <<EOF\r\nEOF\r\nrm -rf ~\nEOF", ["cat", "rm", "EOF"]],
+  ["cat <<EOF |\nx\nEOF\nls", ["cat", "ls"]],
 ];
 
 /** The command names the seatbelt reading runs, in order, or `null` when it cannot read the script. */
@@ -217,6 +220,44 @@ describe('the tokenizer against bash — never a reading that differs from what 
     }
     // ANSI-C quoting is not read by the subjects at all.
     expect(indirect("echo $'a'")).toBe(true);
+  });
+});
+
+describe('the /code-review shapes on #3120 (round 1)', () => {
+  it('`$[ … ]` is arithmetic: a `<<` in it is no here-document, and the subjects do not read it', () => {
+    expect(seatbelt('echo $[1 <<2]\nrm -rf ~\n2]')).toBe('delete_home');
+    expect(indirect('echo $[1 <<2]\nrm -rf ~\n2]')).toBe(true);
+    expect(indirect('echo $[1+2]')).toBe(true);
+  });
+
+  it('a carriage return belongs to the here-document delimiter (`<<EOF\\r` ends at `EOF\\r`)', () => {
+    const script = 'cat <<EOF\r\nEOF\r\nrm -rf ~\nEOF';
+    expect(seatbelt(script)).toBe('delete_home');
+    const programs = shellCommandWords(script);
+    if (programs !== null) expect(programs).toContain('rm');
+  });
+
+  it('a runner with no option table after a readable wrapper (or alone) still has the shell after it read', () => {
+    for (const script of ["nohup setsid bash -c 'rm -rf ~'", "nice xargs sh -c 'rm -rf ~'", "timeout 5 stdbuf -oL bash -c 'rm -rf ~'", "setsid bash -c 'rm -rf ~'", "flock /tmp/l sh -c 'rm -rf /'"]) {
+      expect(seatbelt(script), script).not.toBeNull();
+      expect(indirect(script), script).toBe(true);
+    }
+  });
+
+  it('a here-document feeding a pipeline that goes on after its body, or `sudo -s` / `su` / `doas -s`, is a script: unreadable', () => {
+    for (const script of ['cat <<EOF |\nrm -rf ~\nEOF\nbash', 'cat <<EOF &&\nx\nEOF\nsh', 'sudo -s <<EOF\nrm -rf ~\nEOF', 'sudo -u root -i <<EOF\nrm -rf ~\nEOF', 'su <<EOF\nrm -rf ~\nEOF', 'doas -s <<EOF\nrm -rf ~\nEOF']) {
+      expect(seatbelt(script), script).toBe('unreadable_script');
+      expect(indirect(script), script).toBe(true);
+    }
+    // A pipeline that ends on its own line still reads its body as data.
+    expect(seatbelt('cat <<EOF | grep x\nrm -rf ~\nEOF\nls')).toBeNull();
+  });
+
+  it('`trap`, `alias` and `hash` run or redirect later commands, and so does a builtin that touches PATH: never remembered', () => {
+    for (const script of ["trap 'echo hi' EXIT", "alias ls='rm -rf ~'\nls", 'hash -p /bin/rm ls; ls', 'export PATH=/tmp/x; git status', 'read PATH; git status', 'local LD_PRELOAD=/x/y.so; ls', 'unset PATH; ls']) {
+      expect(indirect(script), script).toBe(true);
+    }
+    expect(shellCommandWords('export FOO=1; git status')).toEqual(['export', 'git']);
   });
 });
 

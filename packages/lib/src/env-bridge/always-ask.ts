@@ -35,6 +35,7 @@ import {
   SEATBELT_SHELLS,
   commandName,
   dequote,
+  isRunner,
   looksThrough,
   shellScriptArgument,
   skipWrapperOptions,
@@ -232,11 +233,13 @@ function commandReason(words: readonly string[], cwd: string, deps: AlwaysAskDep
     const line = rest.slice(at + 1);
     return cmdReason(line.length === 1 ? (line[0] as string) : line.map((arg) => (/\s/.test(arg) && !arg.includes('"') ? `"${arg}"` : arg)).join(' '), deps);
   }
-  // A wrapper option this does not know may have hidden the shell one word further: the first
-  // shell after the wrapper that is handed a `-c` script is read too. Not when every wrapper was
-  // read exactly: then a shell later on the line is an ARGUMENT (`nice ls sh -c …` runs `ls`), and
-  // reading it would make the seatbelt disagree with the subjects (LEN-37 property test).
-  if (uncertain) {
+  // A wrapper option this does not know may have hidden the shell one word further, and a runner
+  // the table has no options for (`setsid`, `stdbuf -oL`, `xargs`) runs a program named somewhere
+  // in its arguments: the first shell after it that is handed a `-c` script is read too. Not when
+  // every wrapper was read exactly and no runner follows: then a shell later on the line is an
+  // ARGUMENT (`nice ls sh -c …` runs `ls`), and reading it would make the seatbelt disagree with
+  // the subjects (LEN-37 property test).
+  if (uncertain || isRunner(name)) {
     for (let at = start + 1; at < words.length; at += 1) {
       if (!SEATBELT_SHELLS.has(commandName(words[at] as string))) continue;
       const script = shellScriptArgument(words.slice(at + 1), 'seatbelt');

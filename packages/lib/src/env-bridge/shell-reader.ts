@@ -505,10 +505,10 @@ function strictWidth(entry: CommandWrapper, words: readonly string[], index: num
 
 /** Does a command on a here-document's line run text as a script — a shell, `eval` or `source`, anywhere among its words (`sudo bash`)? */
 function runsTextAsScript(words: readonly string[]): boolean {
-  return words.some((word) => {
-    const name = commandName(dequote(word));
-    return NESTED_SHELLS.has(name) || name === 'source' || name === '.' || name === 'eval';
-  });
+  const names = words.map((word) => commandName(dequote(word)));
+  if (names.some((name) => NESTED_SHELLS.has(name) || name === 'source' || name === '.' || name === 'eval' || name === 'su')) return true;
+  // `sudo -s`, `sudo -i`, `doas -s` (also in a cluster: `-si`) run a shell that reads its input as the script.
+  return names.some((name) => name === 'sudo' || name === 'doas') && names.some((name) => /^-[a-z]*[si]/i.test(name));
 }
 
 /** Does a substitution — `$(…)`, `${…}`, a backtick, or (outside quotes) `<(…)` / `>(…)` — start at `script[i]`? */
@@ -516,7 +516,7 @@ function substitutesAt(script: string, i: number, quoted: boolean): boolean {
   const ch = script[i];
   const next = script[i + 1];
   if (ch === '`') return true;
-  if (ch === '$' && (next === '(' || next === '{')) return true;
+  if (ch === '$' && (next === '(' || next === '{' || next === '[')) return true;
   // ANSI-C quoting (`$'…'`) has escapes of its own (`\'` does not close it): the subjects do not read it.
   if (!quoted && ch === '$' && next === "'") return true;
   return !quoted && (ch === '<' || ch === '>') && next === '(';
@@ -556,7 +556,8 @@ function readWord(script: string, from: number): { readonly raw: string; readonl
       at = close + 1;
       continue;
     }
-    if (/[\s;|&<>()]/.test(ch)) break;
+    // A carriage return is a word character to the shell: `<<EOF\r` has the delimiter `EOF\r`.
+    if (/[ \t\n;|&<>()]/.test(ch)) break;
     at += 1;
   }
   return { raw: script.slice(from, at), end: at };
@@ -602,8 +603,17 @@ export function splitCommands(script: string, policy: ReadPolicy): string[][] | 
   let bareDoubleParen = false;
   /** A here-string (`<<<`) on the current line: fed to a shell, it is a script this does not follow. */
   let hereString = false;
+  /** Brackets open since bash's legacy arithmetic `$[` (0 outside one): a `<<` inside it is a shift. */
+  let bracketArithmetic = 0;
+  /** The line ended on `|` or `&` with no command after it: the pipeline goes on after the here-document body. */
+  let pipeOpen = false;
+  /** A here-document fed a pipeline that continues after its body: the next line's commands read it too. */
+  let fedForward = false;
   const endWord = (): void => {
-    if (current.length > 0) words.push(current);
+    if (current.length > 0) {
+      words.push(current);
+      pipeOpen = false;
+    }
     current = '';
   };
   for (let i = 0; i < script.length; i += 1) {
@@ -616,6 +626,8 @@ export function splitCommands(script: string, policy: ReadPolicy): string[][] | 
       words = [];
       if (commands.slice(lineStart).some(runsTextAsScript)) return null;
       hereString = false;
+      // `cat <<EOF |` ⏎ body ⏎ `EOF` ⏎ `bash`: the command after the body is still fed the document.
+      const continued = pipeOpen;
       let at = i + 1;
       for (const { delimiter, stripTabs } of heredocs) {
         let closed = false;
@@ -634,7 +646,8 @@ export function splitCommands(script: string, policy: ReadPolicy): string[][] | 
         if (!closed) return null;
       }
       heredocs = [];
-      lineStart = commands.length;
+      if (continued) fedForward = true;
+      else lineStart = commands.length;
       i = at - 1;
       continue;
     }
@@ -644,6 +657,9 @@ export function splitCommands(script: string, policy: ReadPolicy): string[][] | 
         arithmetic = 1;
       } else if (ch === '(' && arithmetic > 0) arithmetic += 1;
       else if (ch === ')' && arithmetic > 0) arithmetic -= 1;
+      if (ch === '$' && script[i + 1] === '[') bracketArithmetic += 1;
+      else if (ch === '[' && bracketArithmetic > 0 && script[i - 1] !== '$') bracketArithmetic += 1;
+      else if (ch === ']' && bracketArithmetic > 0) bracketArithmetic -= 1;
     }
     // `<<<` is a here-string — one word of input, no delimiter line. Kept as one operator.
     if (quote === null && ch === '<' && script[i + 1] === '<' && script[i + 2] === '<') {
@@ -661,7 +677,13 @@ export function splitCommands(script: string, policy: ReadPolicy): string[][] | 
       const newline = script.indexOf('\n', i);
       if (newline !== -1 && (bareDoubleParen || close === -1 || newline < close)) return null;
     }
-    if (quote === null && arithmetic === 0 && ch === '<' && script[i + 1] === '<') {
+    // bash's `$[ … ]` is arithmetic too: a `<<` in it is a shift only when the `]` closes on its line.
+    if (quote === null && bracketArithmetic > 0 && ch === '<' && script[i + 1] === '<') {
+      const close = script.indexOf(']', i);
+      const newline = script.indexOf('\n', i);
+      if (newline !== -1 && (close === -1 || newline < close)) return null;
+    }
+    if (quote === null && arithmetic === 0 && bracketArithmetic === 0 && ch === '<' && script[i + 1] === '<') {
       const stripTabs = script[i + 2] === '-';
       let at = i + (stripTabs ? 3 : 2);
       while (script[at] === ' ' || script[at] === '\t') at += 1;
@@ -732,10 +754,13 @@ export function splitCommands(script: string, policy: ReadPolicy): string[][] | 
       if (words.length > 0) commands.push(words);
       words = [];
       if (ch === '\n') {
-        if (hereString && commands.slice(lineStart).some(runsTextAsScript)) return null;
+        if ((hereString || fedForward) && commands.slice(lineStart).some(runsTextAsScript)) return null;
         hereString = false;
-        lineStart = commands.length;
-      }
+        if (!pipeOpen) {
+          fedForward = false;
+          lineStart = commands.length;
+        }
+      } else pipeOpen = ch === '|' || ch === '&';
       continue;
     }
     // Only a space or a tab separates words: a carriage return is an ordinary word character in sh,
@@ -749,6 +774,6 @@ export function splitCommands(script: string, policy: ReadPolicy): string[][] | 
   if (quote !== null) return null;
   endWord();
   if (words.length > 0) commands.push(words);
-  if ((heredocs.length > 0 || hereString) && commands.slice(lineStart).some(runsTextAsScript)) return null;
+  if ((heredocs.length > 0 || hereString || fedForward) && commands.slice(lineStart).some(runsTextAsScript)) return null;
   return commands;
 }
