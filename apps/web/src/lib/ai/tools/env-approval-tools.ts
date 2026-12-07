@@ -2,6 +2,26 @@ import { tool } from 'ai';
 import { REQUEST_ENV_APPROVAL_TOOL_NAME, requestEnvApprovalInputSchema } from '@pagespace/lib/env-bridge/approval-wire';
 
 /**
+ * The wire contract (tool name, schemas, scopes, bounds, the click response
+ * and the route's messages) lives once in `@pagespace/lib/env-bridge/approval-wire`,
+ * shared with Imago's retained card (LEN-40). This module adds only the
+ * model-facing `tool()` binding.
+ */
+export {
+  APPROVAL_UNPROVEN_MESSAGE,
+  ENV_APPROVAL_READ_MAX_BASE64_CHARS,
+  ENV_APPROVAL_SCOPES,
+  ENV_APPROVAL_STDERR_MAX_CHARS,
+  ENV_APPROVAL_STDOUT_MAX_CHARS,
+  REQUEST_ENV_APPROVAL_TOOL_NAME,
+  requestEnvApprovalInputSchema,
+  requestEnvApprovalOutputSchema,
+  type EnvApprovalClickResponse,
+  type EnvApprovalScope,
+  type RequestEnvApprovalOutput,
+} from '@pagespace/lib/env-bridge/approval-wire';
+
+/**
  * `request_env_approval` — the Tier B click, as a tool (GA wave 2, leaf 5).
  *
  * When a request reaches a LOCAL environment whose machine froze it under a
@@ -27,26 +47,6 @@ import { REQUEST_ENV_APPROVAL_TOOL_NAME, requestEnvApprovalInputSchema } from '@
  * bound to a local environment, and — exactly as `ask_user` — kept out of
  * `baseTools`, the `tool_search` catalog and the `execute_tool` dispatch map.
  */
-/**
- * The wire contract (tool name, schemas, scopes, bounds, the click response
- * and the route's messages) lives once in `@pagespace/lib/env-bridge/approval-wire`,
- * shared with Imago's retained card (LEN-40). This module adds only the
- * model-facing `tool()` binding.
- */
-export {
-  APPROVAL_UNPROVEN_MESSAGE,
-  ENV_APPROVAL_READ_MAX_BASE64_CHARS,
-  ENV_APPROVAL_SCOPES,
-  ENV_APPROVAL_STDERR_MAX_CHARS,
-  ENV_APPROVAL_STDOUT_MAX_CHARS,
-  REQUEST_ENV_APPROVAL_TOOL_NAME,
-  requestEnvApprovalInputSchema,
-  requestEnvApprovalOutputSchema,
-  type EnvApprovalClickResponse,
-  type EnvApprovalScope,
-  type RequestEnvApprovalOutput,
-} from '@pagespace/lib/env-bridge/approval-wire';
-
 export const envApprovalTools = {
   [REQUEST_ENV_APPROVAL_TOOL_NAME]: tool({
     description:
