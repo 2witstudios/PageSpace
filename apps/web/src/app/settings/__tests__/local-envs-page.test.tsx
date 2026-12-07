@@ -43,11 +43,12 @@ describe('Local environments page', () => {
     expect(mockPanel).toHaveBeenCalledWith(expect.objectContaining({ driveId: 'drive-1', envId: 'mac', enabled: true, scope: 'account' }));
   });
 
-  it('hands the approvals hook\'s result to the revocable list and says terminal-prompt approvals are not listed', () => {
+  it('LEN-36: hands the approvals hook\'s result to the revocable list and says approvals given at the machine\'s own terminal prompt appear there too', () => {
     render(<LocalEnvironmentsSettingsPage />);
     expect(screen.getByTestId('approvals-list')).toBeInTheDocument();
     expect(mockList).toHaveBeenCalledWith(expect.objectContaining({ approvals: [{ id: 'ch_1' }], isLoading: false, isError: false }));
-    expect(screen.getByText(/terminal prompt live only on that machine/)).toBeInTheDocument();
+    expect(screen.getByText(/approvals given at its own terminal prompt appear here too/)).toBeInTheDocument();
+    expect(screen.queryByText(/live only on that machine/)).toBeNull();
     expect(screen.getByText(/These run as you/)).toBeInTheDocument();
   });
 
