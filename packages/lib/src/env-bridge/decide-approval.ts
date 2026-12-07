@@ -160,6 +160,14 @@ export const SEATBELT_SHELLS: ReadonlySet<string> = new Set([...SCRIPT_SHELLS, '
 export const POWERSHELL_SHELLS: ReadonlySet<string> = new Set(['powershell', 'powershell.exe', 'pwsh', 'pwsh.exe']);
 /** cmd.exe, by every name the seatbelt reads its `/c`/`/k` line under. */
 export const CMD_SHELLS: ReadonlySet<string> = new Set(['cmd', 'cmd.exe']);
+/**
+ * EVERY shell, by every name: the one constant both readers share (LEN-38). The
+ * seatbelt reads a script handed to any of these; the approval reader treats any
+ * of these as a nested shell (indirect, never remembered), except a system POSIX
+ * shell at the top of a direct exec, whose `-c` script it reads for programs.
+ * Add a shell to one of the three sets above and both readers see it.
+ */
+export const NESTED_SHELLS: ReadonlySet<string> = new Set([...SEATBELT_SHELLS, ...POWERSHELL_SHELLS, ...CMD_SHELLS]);
 const BUILTINS = new Set(['cd', 'echo', 'export', 'pwd', 'true', 'false', 'test', '[', 'set', 'unset', 'printf', 'read', 'exit', 'return', 'shift', 'wait', 'type', 'alias', 'umask', 'ulimit', 'trap', 'hash', 'times', 'getopts', 'let', 'local', 'readonly', ':']);
 /**
  * The directories a shell named by PATH is trusted from (`/bin/sh -c …` reads
@@ -513,13 +521,13 @@ function shellScript(args: readonly string[]): string | undefined {
  * and `.` read it from a string or a file; a nested shell, `su` and `watch`
  * hand a string to a shell; `case` hides its branches from the lexer.
  *
- * EVERY shell the always-ask seatbelt reads is here (LEN-38): `fish`, PowerShell
- * and cmd.exe as well as `SCRIPT_SHELLS`. Only a system POSIX shell's `-c`
+ * EVERY shell the always-ask seatbelt reads is here (LEN-38, `NESTED_SHELLS`):
+ * `fish`, PowerShell and cmd.exe as well as `SCRIPT_SHELLS`. Only a system POSIX shell's `-c`
  * script is read for its programs (`isSystemShell`); any other shell would be
  * keyed as an ordinary program, so one remembered `fish -c 'ls'` would cover
  * every later `fish -c '<anything>'`.
  */
-const INDIRECT_COMMANDS = new Set(['eval', 'source', '.', 'su', 'watch', 'case', ...SEATBELT_SHELLS, ...POWERSHELL_SHELLS, ...CMD_SHELLS]);
+const INDIRECT_COMMANDS = new Set(['eval', 'source', '.', 'su', 'watch', 'case', ...NESTED_SHELLS]);
 /**
  * Programs that run another program named somewhere in their arguments. They
  * are never the program an approval is keyed on: a program approval of

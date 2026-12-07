@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import {
   APPROVAL_SCOPES,
   CMD_SHELLS,
+  NESTED_SHELLS,
   POWERSHELL_SHELLS,
   SEATBELT_SHELLS,
   DEFAULT_APPROVAL_SCOPE,
@@ -668,7 +669,8 @@ describe('LEN-38 — every shell the seatbelt reads is a nested shell to the sub
   const shells = [...SEATBELT_SHELLS, ...POWERSHELL_SHELLS, ...CMD_SHELLS];
   const scriptFlag = (name: string) => (CMD_SHELLS.has(name) ? '/c' : '-c');
 
-  it('covers fish, pwsh/powershell and cmd as well as the POSIX shells', () => {
+  it('covers fish, pwsh/powershell and cmd as well as the POSIX shells, as the one shared NESTED_SHELLS constant', () => {
+    expect([...NESTED_SHELLS].sort()).toEqual([...shells].sort());
     expect(shells).toEqual(expect.arrayContaining(['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish', 'pwsh', 'pwsh.exe', 'powershell', 'powershell.exe', 'cmd', 'cmd.exe']));
   });
 

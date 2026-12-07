@@ -64,7 +64,11 @@ should the model be?
    included, the machine asks before:
    - a command it recognises as deleting the owner's home folder or the top of the
      disk (`rm -rf ~`, `rm -rf /`, also behind a wrapper such as `sudo`, inside a
-     shell script, and the Windows equivalents);
+     shell script, and the Windows equivalents — the shells read are the
+     names in `NESTED_SHELLS` in `decide-approval.ts`: `sh`, `bash`, `zsh`,
+     `dash`, `ksh`, `fish`, `pwsh`, `powershell` and `cmd`. The approval reader
+     treats the same constant as nested shells and never remembers them, LEN-25
+     and LEN-38);
    - a write directly inside a credential folder of the home directory
      (`~/.ssh`, `~/.gnupg`, `~/.aws`, `~/.kube`, `~/.docker`, and the files
      `~/.netrc` and `~/.pgpass`).

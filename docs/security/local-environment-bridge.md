@@ -149,7 +149,11 @@ that program runs**) has one subject instead: its exact, normalised line **in th
 that environment** (`exact:<digest>` over cmd, args, resolved cwd and scrubbed env; LEN-4,
 LEN-25). The identical request runs again with no prompt; one byte different, another folder or
 another environment asks (`decide-approval.ts`, `exactCommandSubject`). An **indirect** line —
-`eval`, `source`/`.`, command or process substitution, a program run by a path, a nested shell, a
+`eval`, `source`/`.`, command or process substitution, a program run by a path, a nested shell
+(any name in `NESTED_SHELLS`, the one constant the always-ask seatbelt reads shells from too:
+`sh`, `bash`, `zsh`, `dash`, `ksh`, `fish`, `pwsh`/`pwsh.exe`, `powershell`/`powershell.exe`,
+`cmd`/`cmd.exe` — only a system POSIX shell at the top of a direct exec has its `-c` script read
+for programs instead; LEN-38), a
 wrapper option the reader does not know, `env -i`/`env -`/`env -u PATH` (env then looks the program
 up on its own default path), a runner whose target is itself a wrapper, a runner or a replacement
 placeholder (`xargs env`, `xargs -I{} {}`, `find … -exec {} \;`), `parallel` (it runs commands built from its input), the same lines with a backslash-escaped wrapper (`\env -i`), a command word that is not a plain name (lower-case letters, digits, `.`, `_`, `+`, `-`) or a builtin — quotes, escapes, braces or globs in it (`b''ash`, `{bash,run.sh}`, `ba?h`) mean the shell runs something other than the word read, or a `PATH`/`LD_*`/`DYLD_*`/`BASH_ENV`/`ENV` assignment

@@ -26,7 +26,7 @@
  * Pure and total: the command line comes off the wire, the home directory is
  * injected, and nothing here performs I/O, reads a clock or throws.
  */
-import { CMD_SHELLS as CMD, POWERSHELL_SHELLS as POWERSHELL, SEATBELT_SHELLS, trimTrailing } from './decide-approval';
+import { CMD_SHELLS as CMD, NESTED_SHELLS, POWERSHELL_SHELLS as POWERSHELL, SEATBELT_SHELLS, trimTrailing } from './decide-approval';
 
 export const ALWAYS_ASK_COMMAND_REASONS = ['delete_home', 'delete_root', 'unreadable_script'] as const;
 export type AlwaysAskCommandReason = (typeof ALWAYS_ASK_COMMAND_REASONS)[number];
@@ -139,7 +139,7 @@ function dequote(word: string): string {
 function runsHeredocAsScript(words: readonly string[]): boolean {
   return words.some((word) => {
     const name = commandWord(dequote(word));
-    return SEATBELT_SHELLS.has(name) || POWERSHELL.has(name) || CMD.has(name) || name === 'source' || name === '.' || name === 'eval';
+    return NESTED_SHELLS.has(name) || name === 'source' || name === '.' || name === 'eval';
   });
 }
 
