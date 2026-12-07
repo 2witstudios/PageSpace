@@ -160,6 +160,17 @@ describe('daemon structural invariants', () => {
       expect(dispatcher).not.toMatch(/frame\.type === '(approve|approval|allow)/);
     });
 
+    it('LEN-36: the approvals list in the hello travels machine → server only — the hello is a machine frame, it READS the store (entries()), and no server frame carries a held list back', () => {
+      const codec = readFileSync(join(HERE, '..', '..', '..', 'lib', 'src', 'env-bridge', 'frame-codec.ts'), 'utf8');
+      const helloLine = codec.split('\n').find((line) => line.includes("z.literal('hello')"));
+      expect(helloLine).toMatch(/approvals: heldApprovalsSchema/);
+      expect(codec).toMatch(/MACHINE_TO_SERVER_FRAME_TYPES[^;]*'hello'/);
+      expect(codec).not.toMatch(/SERVER_TO_MACHINE_FRAME_TYPES[^;]*'hello'/);
+      expect(codec.match(/heldApprovalsSchema/g)).toHaveLength(2); // the import and the hello field — no other frame
+      const connect = read(join(COMMANDS, 'connect.ts'));
+      expect(connect).toMatch(/approvals: heldApprovals\(approvals\.entries\(\), credential\.envId, deps\.now\(\)\)/);
+    });
+
     /**
      * LEN-2 / ADR 0010 — the owner's passkeys are out of the trust model
      * entirely. Until 2026-12 the machine pinned them at enrolment and verified

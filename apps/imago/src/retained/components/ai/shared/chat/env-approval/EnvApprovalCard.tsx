@@ -116,6 +116,7 @@ const challengeIdOf = (input: unknown): string | null => {
 
 /** What the card says when the machine could not use a click and the question still stands (LEN-17). */
 export const RESTORED_MISMATCH_NOTICE = 'Your computer could not match that request yet. Try Allow again.';
+export const RESTORED_UNREACHABLE_NOTICE = 'Your computer could not be reached, so nothing ran. Check that it is on and connected, then try Allow again.';
 
 const outputOf = (value: unknown): RequestEnvApprovalOutput | null => {
   const parsed = typeof value === 'string' ? tryJson(value) : value;
@@ -308,8 +309,9 @@ export function EnvApprovalCard({ part }: EnvApprovalCardProps) {
       const outcome = body && typeof body === 'object' && typeof (body as { outcome?: unknown }).outcome === 'string' ? (body as RequestEnvApprovalOutput).outcome : 'failed';
       if (body && 'restored' in body && body.restored === true) {
         // Not the owner's final answer: the machine still holds the question, so the card keeps it
-        // answerable and submits nothing. A mismatch can be retried; any other reason says what to do.
-        setNotice(body.outcome === 'mismatch' || !body.error ? RESTORED_MISMATCH_NOTICE : body.error);
+        // answerable and submits nothing. A grant that never reached the computer says so; a mismatch
+        // can be retried; any other reason says what to do.
+        setNotice(body.unreachable === true ? RESTORED_UNREACHABLE_NOTICE : body.outcome === 'mismatch' || !body.error ? RESTORED_MISMATCH_NOTICE : body.error);
         return;
       }
       const output: RequestEnvApprovalOutput = body && 'challengeId' in body && typeof body.challengeId === 'string' ? (body as RequestEnvApprovalOutput) : { challengeId, outcome, error: (body as { error?: string } | null)?.error ?? `HTTP ${response.status}` };

@@ -24,11 +24,12 @@ import { LOCAL_ENV_HEARTBEAT_WINDOW_MS } from '@pagespace/lib/services/drive-env
 import type { DriveEnvLocalRecord } from '@pagespace/lib/services/drive-envs/drive-envs-store';
 import { initialBridgeSession, reduceBridgeSession, type BridgeSessionState } from '@pagespace/lib/env-bridge/bridge-session';
 import { verifyHello, isMachineResultFrame, machineResultBindingId } from '@pagespace/lib/env-bridge/machine-signatures';
-import { expireSessionEnvApprovalsForOtherEpoch, getDriveEnvStore } from '@/lib/drive-envs/drive-envs-runtime';
+import { expireSessionEnvApprovalsForOtherEpoch, getDriveEnvStore, reconcileEnvApprovals } from '@/lib/drive-envs/drive-envs-runtime';
 import { getEnvBridgeClient } from '@/lib/env-bridge/bridge-client';
 import { replayUnacknowledgedApprovalRevokes } from '@/lib/env-bridge/revoke';
 import { decodePinnedPublicKey, ed25519Verify } from '@/lib/env-bridge/crypto';
 import { ENV_BRIDGE_HELLO_TIMEOUT_MS, ENV_BRIDGE_PING_INTERVAL_MS } from '@/lib/env-bridge/ws-route-config';
+import { reconcileErrorDetails } from '@/lib/env-bridge/reconcile-error';
 import { getPtyChannelRegistry, peekPtyChannelRegistry } from '@/lib/env-bridge/pty-channels';
 import { currentWebInstanceId, serializeHolderWrite } from '@/lib/env-bridge/instance-routing';
 
@@ -70,7 +71,8 @@ const DRIVE_ENV_RESOURCE = 'drive_env';
  *  - First frame MUST be a machine-signed `hello` (envId = this env) within
  *    ENV_BRIDGE_HELLO_TIMEOUT_MS, or 1008. The pure reducer (`reduceBridgeSession`) decides
  *    what a frame may do in each state; this route only executes its effects.
- *  - On an authorized hello: capabilities + lastSeenAt persisted (`recordHello`), the socket
+ *  - On an authorized hello: capabilities + lastSeenAt persisted (`recordHello`), the approvals
+ *    mirror reconciled against the approvals the hello attests (LEN-36), the socket
  *    marked authorized, and a `ping` sent at once — that first server frame IS the hello
  *    acknowledgement the daemon's reducer maps to `hello_ack` (the codec has no ack frame).
  *  - Heartbeat: the server pings every ENV_BRIDGE_PING_INTERVAL_MS; the machine's `pong`
@@ -374,6 +376,19 @@ export async function UPGRADE(client: WebSocket, server: WebSocketServer, reques
     } catch (error) {
       dropFrame('env_bridge_session_approvals_expire_error', { error: error instanceof Error ? error.message : String(error) }, 0.2);
     }
+    // LEN-36: the approvals this machine holds, in the bytes it just signed. The mirror follows them — a minted, lost or
+    // terminal-made approval appears in the owner's list (found on the computer) and becomes revocable there; a row the
+    // machine no longer holds leaves it. After the epoch expiry above, so a process-bound row the machine still holds is
+    // restored under its new epoch. Visibility only, so it never delays or blocks the connection: it runs in the
+    // background, and a failure is audited and retried on the next hello.
+    void reconcileEnvApprovals({ envId, held: frame.approvals, daemonEpoch: frame.daemonEpoch, helloAt: now }).then(
+      (reconciled) => {
+        if (reconciled.added + reconciled.aligned + reconciled.dropped > 0 || !frame.approvals.complete) dropFrame('env_bridge_approvals_reconciled', { ...reconciled, complete: frame.approvals.complete }, 0);
+      },
+      // Never `error.message`: a failed query's message carries its params — the machine's program, folder and file
+      // paths — and the audit chain cannot be erased (Art 17). The error's class and SQLSTATE say enough to act on.
+      (error: unknown) => dropFrame('env_bridge_approvals_reconcile_error', reconcileErrorDetails(error), 0.2),
+    );
     session = reduceBridgeSession(session, { type: 'hello_ack' }).state;
     markEnvAuthorized(client);
     markEnvLastSeenPersisted(client, now);

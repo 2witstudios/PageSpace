@@ -21,7 +21,7 @@ vi.mock('@/lib/websocket/ws-security', () => ({
   validateMessageSize: vi.fn(() => ({ valid: true })),
   isSecureConnection: vi.fn(() => true),
 }));
-vi.mock('@/lib/drive-envs/drive-envs-runtime', () => ({ getDriveEnvStore: vi.fn(), getGrantAuditStore: vi.fn(), listUnacknowledgedEnvApprovalRevokes: vi.fn(async () => []), markEnvApprovalAcknowledged: vi.fn(async () => null), expireSessionEnvApprovalsForOtherEpoch: vi.fn(async () => 0), recordEnvEffectiveAccessLevel: vi.fn(async () => true) }));
+vi.mock('@/lib/drive-envs/drive-envs-runtime', () => ({ getDriveEnvStore: vi.fn(), getGrantAuditStore: vi.fn(), listUnacknowledgedEnvApprovalRevokes: vi.fn(async () => []), markEnvApprovalAcknowledged: vi.fn(async () => null), expireSessionEnvApprovalsForOtherEpoch: vi.fn(async () => 0), reconcileEnvApprovals: vi.fn(async () => ({ added: 0, aligned: 0, dropped: 0, superseded: false })), recordEnvEffectiveAccessLevel: vi.fn(async () => true) }));
 vi.mock('@/lib/websocket/env-activity-events', () => ({ broadcastEnvActivity: vi.fn() }));
 vi.mock('@pagespace/lib/auth/env-bridge-signing-key', () => ({ loadServerSigningKeyring: vi.fn() }));
 vi.mock('@pagespace/lib/logging/logger-config', () => ({
@@ -32,13 +32,14 @@ import { sessionService } from '@pagespace/lib/auth/session-service';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { isLocalEnvsEnabled } from '@pagespace/lib/services/drive-envs/local-envs-enabled';
 import { getConnectionFingerprint, isSecureConnection, validateMessageSize } from '@/lib/websocket/ws-security';
-import { expireSessionEnvApprovalsForOtherEpoch, getDriveEnvStore, getGrantAuditStore, listUnacknowledgedEnvApprovalRevokes, markEnvApprovalAcknowledged, recordEnvEffectiveAccessLevel } from '@/lib/drive-envs/drive-envs-runtime';
+import { expireSessionEnvApprovalsForOtherEpoch, reconcileEnvApprovals, getDriveEnvStore, getGrantAuditStore, listUnacknowledgedEnvApprovalRevokes, markEnvApprovalAcknowledged, recordEnvEffectiveAccessLevel } from '@/lib/drive-envs/drive-envs-runtime';
 import { createGrantAuditFake } from '@/test/grant-audit-fake';
 import { broadcastEnvActivity } from '@/lib/websocket/env-activity-events';
 import { loadServerSigningKeyring } from '@pagespace/lib/auth/env-bridge-signing-key';
 import { LOCAL_ENV_HEARTBEAT_WINDOW_MS } from '@pagespace/lib/services/drive-envs/drive-envs';
 import { decodeFrame, encodeFrame, type Frame } from '@pagespace/lib/env-bridge/frame-codec';
 import { encodeHelloForSigning, encodeResultForSigning, machineResultBindingId, resultHashForFrame, verifyAccessLevel, type AccessLevelFrame, type MachineResultFrame } from '@pagespace/lib/env-bridge/machine-signatures';
+import type { HeldApprovals } from '@pagespace/lib/env-bridge/held-approvals';
 import { ACCESS_LEVEL_ACK_TIMEOUT_MS } from '@/lib/env-bridge/access-level';
 import { parseServerSigningKeyring, type SigningKeyPrimitives } from '@pagespace/lib/env-bridge/server-signing-key';
 import { clearAllEnvConnectionsForTesting, getEnvConnection, getEnvConnectionMetadata, readEnvLiveConnection, ENV_SUPERSEDED_CLOSE_CODE, ENV_SUPERSEDED_CLOSE_REASON } from '@/lib/websocket/ws-env-connections';
@@ -109,8 +110,10 @@ function request(over: { headers?: Record<string, string>; url?: string } = {}):
   } as unknown as NextRequest;
 }
 
-function signedHello(envId = ENV, key = machine, over: Partial<{ capabilities: typeof CAPS; policyDigest: string; daemonEpoch: string }> = {}): string {
-  const body = { envId, capabilities: over.capabilities ?? CAPS, policyDigest: over.policyDigest ?? 'sha256:policy', daemonEpoch: over.daemonEpoch ?? 'ep_1' };
+const HELD: HeldApprovals = { complete: true, entries: [{ id: 'ch_minted', userId: 'u1', op: 'exec', scope: 'until_revoked', subjects: ['exec:/usr/bin/git'], subjectCount: 1, createdAt: 1, expiresAt: null }] };
+
+function signedHello(envId = ENV, key = machine, over: Partial<{ capabilities: typeof CAPS; policyDigest: string; daemonEpoch: string; approvals: HeldApprovals }> = {}): string {
+  const body = { envId, capabilities: over.capabilities ?? CAPS, policyDigest: over.policyDigest ?? 'sha256:policy', daemonEpoch: over.daemonEpoch ?? 'ep_1', approvals: over.approvals ?? HELD };
   return encodeFrame({ type: 'hello', ...body, sig: Buffer.from(nodeSign(null, encodeHelloForSigning(body), key.privateKey)).toString('base64') });
 }
 
@@ -624,6 +627,44 @@ describe('env-bridge ws route', () => {
       expect(ws.close).toHaveBeenCalledWith(1008, 'Invalid hello');
       expect(store.recordHello).not.toHaveBeenCalled();
       expect(expireSessionEnvApprovalsForOtherEpoch).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('LEN-36 — the hello attests the approvals the machine holds; the mirror follows them', () => {
+    it('hands the mirror exactly the approvals the machine signed, with its epoch — after the epoch expiry, once per hello', async () => {
+      vi.mocked(reconcileEnvApprovals).mockResolvedValueOnce({ added: 1, aligned: 0, dropped: 2, superseded: false });
+      await connectAuthorized();
+      await flush();
+      expect(reconcileEnvApprovals).toHaveBeenCalledTimes(1);
+      expect(reconcileEnvApprovals).toHaveBeenCalledWith({ envId: ENV, held: HELD, daemonEpoch: 'ep_1', helloAt: NOW });
+      expect(vi.mocked(expireSessionEnvApprovalsForOtherEpoch).mock.invocationCallOrder[0]!).toBeLessThan(vi.mocked(reconcileEnvApprovals).mock.invocationCallOrder[0]!);
+      expect(events()).toContain('env_bridge_approvals_reconciled');
+    });
+
+    it('a hello whose approvals were edited after signing is refused and reconciles nothing — a relay cannot hide or plant one', async () => {
+      const ws = socket();
+      await UPGRADE(ws, server, request());
+      const decoded = decodeFrame(signedHello(), { maxFrameBytes: 1 << 20 });
+      if (!decoded.ok || decoded.frame.type !== 'hello') throw new Error('hello');
+      ws.emit('message', Buffer.from(encodeFrame({ ...decoded.frame, approvals: { complete: true, entries: [] } })));
+      await flush();
+      expect(ws.close).toHaveBeenCalledWith(1008, 'Invalid hello');
+      expect(reconcileEnvApprovals).not.toHaveBeenCalled();
+    });
+
+    it('a reconcile that fails never blocks the connection: audited, and the hello is acknowledged', async () => {
+      // A failed query's message carries its params — the machine's paths. None of it may reach the audit chain.
+      const failed = Object.assign(new Error('Failed query: insert into "drive_env_approvals" …\nparams: ch_1,exec: /Users/alex/clients/acme/build.sh'), { name: 'DrizzleQueryError', cause: Object.assign(new Error('fk'), { code: '23503' }) });
+      vi.mocked(reconcileEnvApprovals).mockRejectedValueOnce(failed);
+      await connectAuthorized();
+      await flush();
+      expect(readEnvLiveConnection(ENV)).toBe('connected');
+      expect(events()).toContain('env_bridge_approvals_reconcile_error');
+      const audited = JSON.stringify(vi.mocked(auditRequest).mock.calls);
+      expect(audited).toContain('"sqlState":"23503"');
+      expect(audited).toContain('"errorName":"DrizzleQueryError"');
+      expect(audited).not.toContain('/Users/alex');
+      expect(audited).not.toContain('Failed query');
     });
   });
 

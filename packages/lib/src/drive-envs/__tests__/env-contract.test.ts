@@ -209,14 +209,21 @@ describe('drive-env contract — the substrate axis (Local Environments epic)', 
 
 describe('driveEnvApprovalDtoSchema (GA wave 3) — a mirrored approval carries revokePending', () => {
   it('requires revokePending alongside the two revoke timestamps', () => {
-    const base = { id: 'ch_1', envId: 'e', driveId: null, envName: null, envLabel: null, userId: 'u', op: 'exec', summary: 's', scope: '30d', createdAt: '2026-09-09T12:00:00.000Z', expiresAt: null, revokedAt: null, revokeAcknowledgedAt: null };
+    const base = { id: 'ch_1', envId: 'e', driveId: null, envName: null, envLabel: null, userId: 'u', op: 'exec', summary: 's', scope: '30d', origin: 'click', createdAt: '2026-09-09T12:00:00.000Z', expiresAt: null, revokedAt: null, revokeAcknowledgedAt: null };
     expect(driveEnvApprovalDtoSchema.safeParse(base).success).toBe(false);
     expect(driveEnvApprovalDtoSchema.parse({ ...base, revokePending: true })).toMatchObject({ revokePending: true });
   });
 
   it('LEN-3: accepts the chat scope — an answer remembered for one chat — and still never `once`', () => {
-    const base = { id: 'ch_1', envId: 'e', driveId: null, envName: null, envLabel: null, userId: 'u', op: 'exec', summary: 's', createdAt: '2026-09-09T12:00:00.000Z', expiresAt: null, revokedAt: null, revokeAcknowledgedAt: null, revokePending: false };
+    const base = { id: 'ch_1', envId: 'e', driveId: null, envName: null, envLabel: null, userId: 'u', op: 'exec', summary: 's', origin: 'click', createdAt: '2026-09-09T12:00:00.000Z', expiresAt: null, revokedAt: null, revokeAcknowledgedAt: null, revokePending: false };
     expect(driveEnvApprovalDtoSchema.safeParse({ ...base, scope: 'chat' }).success).toBe(true);
     expect(driveEnvApprovalDtoSchema.safeParse({ ...base, scope: 'once' }).success).toBe(false);
+  });
+
+  it('LEN-36: carries its origin — click, or found on the computer — and nothing else', () => {
+    const base = { id: 'ch_1', envId: 'e', driveId: null, envName: null, envLabel: null, userId: null, op: 'exec', summary: 's', scope: 'until_revoked', createdAt: '2026-09-09T12:00:00.000Z', expiresAt: null, revokedAt: null, revokeAcknowledgedAt: null, revokePending: false };
+    expect(driveEnvApprovalDtoSchema.safeParse({ ...base, origin: 'computer' }).success).toBe(true);
+    expect(driveEnvApprovalDtoSchema.safeParse({ ...base, origin: 'server' }).success).toBe(false);
+    expect(driveEnvApprovalDtoSchema.safeParse(base).success).toBe(false);
   });
 });

@@ -5,9 +5,10 @@
  *
  * - **hello** (machine → server, invariant 2): the first frame on every
  *   socket, signed by the machine key pinned at enrollment. Covers
- *   `{envId, capabilities, policyDigest, daemonEpoch}` — so a captured hello cannot be
- *   replayed for another env, and neither the advertised capabilities nor the
- *   policy digest can be altered in flight.
+ *   `{envId, capabilities, policyDigest, daemonEpoch, approvals}` — so a captured hello cannot be
+ *   replayed for another env, and neither the advertised capabilities, the
+ *   policy digest nor the approvals the machine says it holds (LEN-36) can be
+ *   altered in flight.
  * - **result** (machine → server, invariant 7): every `exec_result`,
  *   `fs_read_result`, `fs_write_result`, `grant_denied` and (GA wave 2)
  *   `approval_revoke_result` is signed over `{grantId, resultHash}` — the
@@ -46,6 +47,7 @@
 import type { Frame } from './frame-codec';
 import type { HelloFrame } from './bridge-session';
 import type { AccessLevel } from './access-level';
+import { canonicalHeldApprovals } from './held-approvals';
 import { canonicalizeArgs, constantTimeEqual, decodeBase64, type Ed25519Verify, type HashBytes } from './grant';
 
 export const HELLO_SIGNING_DOMAIN = 'pagespace-env-bridge/hello/v1';
@@ -120,7 +122,7 @@ const encode = (value: unknown): Uint8Array => new TextEncoder().encode(JSON.str
 // ---- hello -----------------------------------------------------------------
 
 /** Canonical bytes the machine signs for its hello; rebuilt field by field from the typed value. */
-export function encodeHelloForSigning(hello: Pick<HelloFrame, 'envId' | 'capabilities' | 'policyDigest' | 'daemonEpoch'>): Uint8Array {
+export function encodeHelloForSigning(hello: Pick<HelloFrame, 'envId' | 'capabilities' | 'policyDigest' | 'daemonEpoch' | 'approvals'>): Uint8Array {
   return encode({
     domain: HELLO_SIGNING_DOMAIN,
     envId: hello.envId,
@@ -133,6 +135,8 @@ export function encodeHelloForSigning(hello: Pick<HelloFrame, 'envId' | 'capabil
     policyDigest: hello.policyDigest,
     // The daemon's process epoch is a fact the MACHINE attests: under the signature, so the server may act on it.
     daemonEpoch: hello.daemonEpoch,
+    // What the machine holds (LEN-36): signed, so no relay can add, drop or edit an entry the approvals list shows.
+    approvals: canonicalHeldApprovals(hello.approvals),
   });
 }
 

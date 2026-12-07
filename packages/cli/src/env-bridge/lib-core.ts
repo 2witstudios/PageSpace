@@ -38,6 +38,8 @@ export type { PathProbe } from '@pagespace/lib/env-bridge/confine-path';
 export { encodeApprovalRevokeForSigning, encodeHelloForSigning, encodeResultForSigning, machineResultBindingId, resultHashForFrame, verifyAccessLevel, verifyPause, verifyRevoke } from '@pagespace/lib/env-bridge/machine-signatures';
 export type { AccessLevelFrame, MachineResultFrame, MachineResultFrameType } from '@pagespace/lib/env-bridge/machine-signatures';
 export { pendingRequestForWire } from '@pagespace/lib/env-bridge/pending-request';
+export { heldApprovals } from '@pagespace/lib/env-bridge/held-approvals';
+export type { HeldApprovals } from '@pagespace/lib/env-bridge/held-approvals';
 export type { OwnerApprovalRequest } from '@pagespace/lib/env-bridge/pending-request';
 export { decodeFrame, encodeFrame, execOutputCeiling, fsReadContentCeiling, MAX_PTY_CHUNK_BYTES } from '@pagespace/lib/env-bridge/frame-codec';
 export type { Frame, FrameLimits, PendingApproval, PtyKillSignal } from '@pagespace/lib/env-bridge/frame-codec';

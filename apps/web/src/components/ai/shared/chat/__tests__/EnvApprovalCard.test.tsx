@@ -14,7 +14,7 @@ const fetchWithAuthMock = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/auth/auth-fetch', () => ({ fetchWithAuth: (...args: unknown[]) => fetchWithAuthMock(...args) }));
 
 import { AskUserAnswerProvider } from '../ask-user/AskUserAnswerContext';
-import { EnvApprovalCard, fileLines, frozenRequestRows, type PendingApprovalView } from '../env-approval/EnvApprovalCard';
+import { EnvApprovalCard, RESTORED_UNREACHABLE_NOTICE, fileLines, frozenRequestRows, type PendingApprovalView } from '../env-approval/EnvApprovalCard';
 
 const PENDING: PendingApprovalView = {
   challengeId: 'ch_1',
@@ -176,6 +176,48 @@ describe('EnvApprovalCard', () => {
     fireEvent.click(screen.getByTestId('env-approval-allow'));
     await waitFor(() => expect(submitAnswers).toHaveBeenCalledWith('call_1', { challengeId: 'ch_1', outcome: 'allowed', scope: 'chat', exitCode: 0 }, 'request_env_approval'));
     expect(submitAnswers).toHaveBeenCalledTimes(1);
+  });
+
+  it('a click whose grant never reached the computer is not a final answer — nothing is submitted, Allow stays usable, and the card says the computer could not be reached', async () => {
+    let clicks = 0;
+    fetchMock.mockImplementation(async (_url: string, init?: RequestInit) => {
+      if (!init || init.method !== 'POST') return jsonResponse(PENDING);
+      clicks += 1;
+      return clicks === 1
+        ? jsonResponse({ challengeId: 'ch_1', outcome: 'failed', scope: 'chat', error: 'not_connected', restored: true, unreachable: true }, 502)
+        : jsonResponse({ challengeId: 'ch_1', outcome: 'allowed', scope: 'chat', exitCode: 0 });
+    });
+    const submitAnswers = vi.fn();
+    render(
+      <AskUserAnswerProvider value={{ answerableToolCallIds: new Set(['call_1']), submitAnswers }}>
+        <EnvApprovalCard part={part()} />
+      </AskUserAnswerProvider>,
+    );
+    await waitFor(() => expect(screen.getByTestId('env-approval-allow')).toBeTruthy());
+    fireEvent.click(screen.getByTestId('env-approval-allow'));
+    await waitFor(() => expect(screen.getByTestId('env-approval-notice').textContent).toBe(RESTORED_UNREACHABLE_NOTICE));
+    expect(submitAnswers).not.toHaveBeenCalled();
+    expect((screen.getByTestId('env-approval-allow') as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(screen.getByTestId('env-approval-allow'));
+    await waitFor(() => expect(submitAnswers).toHaveBeenCalledWith('call_1', { challengeId: 'ch_1', outcome: 'allowed', scope: 'chat', exitCode: 0 }, 'request_env_approval'));
+    expect(submitAnswers).toHaveBeenCalledTimes(1);
+  });
+
+  it('a click whose grant never reached the computer, for a question that expired, is submitted as the final answer', async () => {
+    fetchMock.mockImplementation(async (_url: string, init?: RequestInit) => {
+      if (!init || init.method !== 'POST') return jsonResponse(PENDING);
+      return jsonResponse({ challengeId: 'ch_1', outcome: 'failed', scope: 'chat', error: 'not_connected' }, 502);
+    });
+    const submitAnswers = vi.fn();
+    render(
+      <AskUserAnswerProvider value={{ answerableToolCallIds: new Set(['call_1']), submitAnswers }}>
+        <EnvApprovalCard part={part()} />
+      </AskUserAnswerProvider>,
+    );
+    await waitFor(() => expect(screen.getByTestId('env-approval-allow')).toBeTruthy());
+    fireEvent.click(screen.getByTestId('env-approval-allow'));
+    await waitFor(() => expect(submitAnswers).toHaveBeenCalledWith('call_1', { challengeId: 'ch_1', outcome: 'failed', scope: 'chat', error: 'not_connected' }, 'request_env_approval'));
+    expect(screen.queryByTestId('env-approval-notice')).toBeNull();
   });
 
   it('LEN-17: a mismatch the server did NOT restore (the question expired) is submitted as the final answer, as before', async () => {

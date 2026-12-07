@@ -293,12 +293,20 @@ export const DRIVE_ENV_ACTIVITY_EVENT = 'env:activity';
 
 /**
  * One durable approval as the server MIRRORS it (GA wave 3, leaf 5): what a
- * machine will run without asking, as the owner's click recorded it. The
+ * machine will run without asking, as the owner's click recorded it or — since
+ * LEN-36 — as the machine itself reported it on reconnect. The
  * machine's own file is the authority for allow; this is the view, and the
  * `id` is what a revoke names. `driveId`/`envName`/`envLabel` ride the
  * account-level listing so a row can link to its drive settings page; they
  * are `null` on the env-scoped listing, where the caller already knows them.
  */
+/**
+ * The most approvals one listing returns (LEN-36), newest first: above what one computer can attest (200), so a
+ * single environment's list never stops short of what its machine reports. The ACCOUNT listing spans every
+ * computer an owner has and can reach it; the list says so when it is full.
+ */
+export const DRIVE_ENV_APPROVALS_LISTING_LIMIT = 500;
+
 export const driveEnvApprovalDtoSchema = z.object({
   id: z.string().min(1),
   envId: z.string().min(1),
@@ -310,6 +318,8 @@ export const driveEnvApprovalDtoSchema = z.object({
   summary: z.string(),
   /** The owner's choice on the card. `once` is never durable and never mirrored. `chat` is the card's "remember for this chat" (LEN-3), tied to the daemon's epoch like `session`. */
   scope: z.enum(['chat', 'session', '30d', 'until_revoked']),
+  /** `click`: answered in the chat. `computer`: found on the computer when it reconnected, with no record here (LEN-36) — made at its terminal prompt, a lost record, or one PageSpace never asked you about. */
+  origin: z.enum(['click', 'computer']),
   createdAt: isoTimestamp,
   expiresAt: isoTimestamp.nullable(),
   /** The owner's decision; the machine may still hold it until `revokeAcknowledgedAt`. */

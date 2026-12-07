@@ -8,7 +8,7 @@ import { useAnswerAskUser } from '@/retained/lib/ai/shared/hooks/useAnswerAskUse
 import { useChatSession } from '@/retained/lib/ai/shared/hooks/useChatSession';
 import { ADMISSION_ENVELOPE_CONTENT_TYPE, STREAM_MODE_DETACHED } from '@/retained/lib/ai/core/detached-stream-mode';
 import { AskUserAnswerProvider } from '../ask-user/AskUserAnswerContext';
-import { EnvApprovalCard } from './EnvApprovalCard';
+import { EnvApprovalCard, RESTORED_UNREACHABLE_NOTICE } from './EnvApprovalCard';
 
 const { fetchWithAuth, openStreamSession } = vi.hoisted(() => ({
   fetchWithAuth: vi.fn(),
@@ -167,6 +167,29 @@ it('LEN-17: a mismatch the server restored is not a final answer — nothing is 
   fireEvent.click(screen.getByTestId('env-approval-allow'));
   await waitFor(() => expect(submitAnswers).toHaveBeenCalledWith('approval-call', { challengeId: 'challenge-1', outcome: 'allowed', scope: 'chat', exitCode: 0 }, 'request_env_approval'));
   expect(submitAnswers).toHaveBeenCalledTimes(1);
+});
+
+it('a click whose grant never reached the computer is not a final answer — nothing is submitted, Allow stays usable, and the card says the computer could not be reached', async () => {
+  const submitAnswers = renderWithSubmit([
+    { body: { challengeId: 'challenge-1', outcome: 'failed', scope: 'chat', error: 'not_connected', restored: true, unreachable: true }, status: 502 },
+    { body: { challengeId: 'challenge-1', outcome: 'allowed', scope: 'chat', exitCode: 0 }, status: 200 },
+  ]);
+  fireEvent.click(await screen.findByTestId('env-approval-allow'));
+  await waitFor(() => expect(screen.getByTestId('env-approval-notice').textContent).toBe(RESTORED_UNREACHABLE_NOTICE));
+  expect(submitAnswers).not.toHaveBeenCalled();
+  expect((screen.getByTestId('env-approval-allow') as HTMLButtonElement).disabled).toBe(false);
+  fireEvent.click(screen.getByTestId('env-approval-allow'));
+  await waitFor(() => expect(submitAnswers).toHaveBeenCalledWith('approval-call', { challengeId: 'challenge-1', outcome: 'allowed', scope: 'chat', exitCode: 0 }, 'request_env_approval'));
+  expect(submitAnswers).toHaveBeenCalledTimes(1);
+});
+
+it('a click whose grant never reached the computer, for a question that expired, is submitted as the final answer', async () => {
+  const submitAnswers = renderWithSubmit([
+    { body: { challengeId: 'challenge-1', outcome: 'failed', scope: 'chat', error: 'not_connected' }, status: 502 },
+  ]);
+  fireEvent.click(await screen.findByTestId('env-approval-allow'));
+  await waitFor(() => expect(submitAnswers).toHaveBeenCalledWith('approval-call', { challengeId: 'challenge-1', outcome: 'failed', scope: 'chat', error: 'not_connected' }, 'request_env_approval'));
+  expect(screen.queryByTestId('env-approval-notice')).toBeNull();
 });
 
 it('LEN-17: a mismatch the server did NOT restore (the question expired) is submitted as the final answer, as before', async () => {

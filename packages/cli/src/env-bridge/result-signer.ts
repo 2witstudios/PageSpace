@@ -10,7 +10,8 @@
  *   sides agree by construction. `result-signer.test.ts` proves it by
  *   round-tripping through the real lib verifier.
  * - `signHello`: the first frame on every socket, signed over
- *   `{envId, capabilities, policyDigest}` via `encodeHelloForSigning`.
+ *   `{envId, capabilities, policyDigest, daemonEpoch, approvals}` via
+ *   `encodeHelloForSigning`.
  */
 import {
   encodeHelloForSigning,

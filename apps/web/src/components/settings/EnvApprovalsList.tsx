@@ -5,7 +5,10 @@
  * shape (a bordered list, one row per grant, a Revoke button with a confirm
  * dialog, an honest toast) over a local environment's durable approvals: what
  * the owner's machines will run WITHOUT asking, as their chat clicks recorded
- * it. Its own component rather than `ConnectedAppsList` itself because that
+ * it and — since LEN-36 — as each machine reported it when it last connected.
+ * A row the machine reported that PageSpace had no record of (made at its
+ * terminal prompt, a lost record, or one PageSpace never asked the owner
+ * about) is labelled "Found on the computer". Its own component rather than `ConnectedAppsList` itself because that
  * one is bound to the OAuth grants hook and the step-up ceremony an OAuth
  * revoke needs; an approval revoke's ceremony is the machine's signed ack.
  *
@@ -35,7 +38,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { ApiRequestError, del } from '@/lib/auth/auth-fetch';
-import type { DriveEnvApprovalDTO } from '@pagespace/lib/drive-envs/env-contract';
+import { DRIVE_ENV_APPROVALS_LISTING_LIMIT, type DriveEnvApprovalDTO } from '@pagespace/lib/drive-envs/env-contract';
 
 export interface EnvApprovalsListProps {
   approvals: DriveEnvApprovalDTO[];
@@ -120,6 +123,11 @@ export function EnvApprovalsList({ approvals, isLoading, isError, refetch, drive
 
   return (
     <>
+      {approvals.length >= DRIVE_ENV_APPROVALS_LISTING_LIMIT && (
+        <p className="mb-2 text-sm text-muted-foreground" data-testid="env-approvals-capped">
+          Showing the newest {DRIVE_ENV_APPROVALS_LISTING_LIMIT} approvals. Older ones may be in force on your computers but not listed here.
+        </p>
+      )}
       <div className="divide-y divide-border rounded-lg border border-border bg-card" data-testid="env-approvals-list">
         {approvals.map((approval) => (
           <div key={approval.id} data-testid={`env-approval-${approval.id}`} className="flex items-center justify-between gap-4 p-4">
@@ -143,7 +151,13 @@ export function EnvApprovalsList({ approvals, isLoading, isError, refetch, drive
                   </>
                 )}
                 {approval.revokePending && ' · revoke pending: the machine has not confirmed yet'}
+                {approval.origin === 'computer' && ' · Found on the computer'}
               </p>
+              {approval.origin === 'computer' && (
+                <p className="mt-1 text-xs text-muted-foreground" data-testid={`env-approval-found-${approval.id}`}>
+                  Your computer reported this when it connected, and PageSpace has no record of how it was given. It may have been made at the computer&apos;s own prompt. If you do not recognise it, revoke it.
+                </p>
+              )}
             </div>
             <Button variant="outline" size="sm" onClick={() => setConfirming(approval)} disabled={revokingId === approval.id}>
               {revokingId === approval.id ? 'Revoking…' : 'Revoke'}
