@@ -17,7 +17,7 @@ import {
   DESKTOP_PAIRING_CODE_KIND, DESKTOP_PAIRING_KIND, DESKTOP_PAIRING_POLL_GRACE_MS, DESKTOP_PAIRING_TTL_MS,
   desktopPairingDetails, desktopPairingId, desktopPairingProof, desktopPairingUserCode,
 } from '@pagespace/lib/env-bridge/desktop-pairing';
-import { accessLevelSchema } from '@pagespace/lib/env-bridge/access-level';
+import { ACCESS_LEVEL_LABELS, accessLevelSchema } from '@pagespace/lib/env-bridge/access-level';
 import { DesktopPairingUnavailable } from '@pagespace/lib/services/drive-envs/drive-envs-store';
 import { isLocalMachineOwner } from '@pagespace/lib/permissions/local-environment-access';
 import { isLocalEnvsEnabled } from '@pagespace/lib/services/drive-envs/local-envs-enabled';
@@ -59,6 +59,11 @@ const pairingCodePayload = z.object({
   accessLevel: accessLevelSchema.optional(),
   status: z.enum(['pending', 'approved', 'denied']),
 });
+/**
+ * The level the review page showed ("It will be connected at X"), carried from the code onto the approved
+ * handoff (LEN-26). Absent when Desktop started the request before its consent dialog had run.
+ */
+const reviewedLevel = z.object({ accessLevel: accessLevelSchema.optional() });
 
 function liveCode(userCode: string) {
   return and(
@@ -182,7 +187,8 @@ export async function POST(request: Request) {
             .where(pendingCode(body.userCode, code.deviceCodeHash)).returning({ tokenHash: authHandoffTokens.tokenHash });
           if (!updated.length) return false;
           await tx.insert(authHandoffTokens).values({
-            tokenHash: code.deviceCodeHash, kind: DESKTOP_PAIRING_KIND, payload,
+            tokenHash: code.deviceCodeHash, kind: DESKTOP_PAIRING_KIND,
+            payload: { ...payload, ...(code.accessLevel !== undefined && { accessLevel: code.accessLevel }) },
             expiresAt: new Date(Date.now() + DESKTOP_PAIRING_TTL_MS),
           });
           return true;
@@ -236,6 +242,15 @@ export async function POST(request: Request) {
 
     const fingerprint = proveDevice(body, pairing);
     if (!fingerprint) return fail('Desktop could not prove possession of its device key.', 403);
+
+    // LEN-26: the owner approved the level the review page showed, so the computer is connected at exactly
+    // that level or not at all. Nothing is created or consumed here: the handoff stays usable until it
+    // expires, so Desktop can finish at the level that was approved.
+    const reviewed = reviewedLevel.safeParse(row?.payload);
+    const approvedLevel = reviewed.success ? reviewed.data.accessLevel : undefined;
+    if (approvedLevel !== undefined && approvedLevel !== body.accessLevel) {
+      return fail(`This computer was approved at ${ACCESS_LEVEL_LABELS[approvedLevel]}. Choose ${ACCESS_LEVEL_LABELS[approvedLevel]} in PageSpace Desktop, or start a new request.`, 409);
+    }
 
     // Desktop already persisted this exact trust snapshot. If the server's
     // signing key changed, start a new request so the two ends can never pin
