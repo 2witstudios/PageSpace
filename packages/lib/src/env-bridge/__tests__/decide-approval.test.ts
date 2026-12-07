@@ -521,6 +521,12 @@ describe('LEN-25 re-review — a runner whose target is not pinned by the line i
     ['xargs with a replacement string as the command', shell('cat todo.txt | xargs -I{} {}')],
     ['xargs -I with a custom replacement string', shell('cat todo.txt | xargs -I X X')],
     ['xargs --replace', shell('cat todo.txt | xargs --replace=R R')],
+    ['xargs -I inside a short-option cluster', shell('cat list | xargs -0I R R')],
+    ['xargs -I glued inside a cluster', shell('cat list | xargs -rIR R')],
+    ['xargs -0I, directly', exec('xargs', ['-0I', 'R', 'R'])],
+    ['xargs -rIR, directly', exec('xargs', ['-rIR', 'R'])],
+    ['parallel fed from stdin', shell('cat cmds | parallel')],
+    ['parallel with only options, fed from stdin', exec('parallel', ['-j4'])],
     ['find -exec running the found file', shell('find . -name run.sh -exec {} \\;')],
     ['find -execdir running the found file', shell('find . -name run.sh -execdir {} +')],
     ['find -exec running a wrapper', shell('find . -name run.sh -exec env {} \\;')],
@@ -534,12 +540,12 @@ describe('LEN-25 re-review — a runner whose target is not pinned by the line i
   });
 
   it('controls: a runner running a named program, and `{}` as an ARGUMENT of find -exec, keep their exact line', () => {
-    for (const request of [shell('find . -name "*.tmp" -exec rm {} \\;'), exec('find', ['.', '-exec', 'rm', '{}', ';']), shell('cat list | xargs rm'), exec('xargs', ['rm'])]) {
+    for (const request of [exec('parallel', ['gzip', ':::', 'a', 'b']), shell('find . -name "*.tmp" -exec rm {} \\;'), exec('find', ['.', '-exec', 'rm', '{}', ';']), shell('cat list | xargs rm'), exec('xargs', ['rm'])]) {
       expect(approvalSubjects(request, withHash), JSON.stringify(request)).toEqual(exactOf(request));
     }
   });
 
-  it.each(['stdbuf', 'setsid', 'ionice', 'taskset', 'chrt', 'flock', 'unbuffer', 'chroot', 'nsenter', 'busybox', 'caffeinate', 'arch'])(
+  it.each(['parallel', 'stdbuf', 'setsid', 'ionice', 'taskset', 'chrt', 'flock', 'unbuffer', 'chroot', 'nsenter', 'busybox', 'caffeinate', 'arch'])(
     'given the runner `%s`, it is never the program subject: at most its exact line, and nothing when it runs a shell',
     (runner) => {
       const request = shell(`${runner} -x npm test`);

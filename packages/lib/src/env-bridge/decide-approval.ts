@@ -513,7 +513,7 @@ const INDIRECT_COMMANDS = new Set(['eval', 'source', '.', 'su', 'watch', 'case',
  */
 const RUNNERS = new Set([
   'xargs', 'sudo', 'doas', 'exec',
-  'stdbuf', 'setsid', 'ionice', 'taskset', 'chrt', 'flock', 'unbuffer', 'chroot', 'nsenter', 'busybox', 'caffeinate', 'arch',
+  'parallel', 'stdbuf', 'setsid', 'ionice', 'taskset', 'chrt', 'flock', 'unbuffer', 'chroot', 'nsenter', 'busybox', 'caffeinate', 'arch',
 ]);
 const FIND_RUNS = /^-(exec|execdir|ok|okdir)$/;
 
@@ -542,8 +542,12 @@ function isRunnerTargetIndirect(word: string): boolean {
   return WRAPPERS.has(name) || RUNNERS.has(name);
 }
 
-/** `xargs -I R` / `-J R` / `-i` / `--replace`: xargs substitutes input into the line, so whatever word the replacement string is can be the program. */
-const XARGS_REPLACE = /^(-[IJi]|--replace)/;
+/**
+ * `xargs -I R` / `-J R` / `-i` / `--replace`, also inside a short-option cluster
+ * (`-0I R`, `-rIR`: xargs reads options with getopt): xargs substitutes input
+ * into the line, so whatever word the replacement string is can be the program.
+ */
+const XARGS_REPLACE = /^-[^-]*[IJi]|^--replace/;
 
 const INDIRECT = 'indirect' as const;
 type Indirect = typeof INDIRECT;
@@ -564,6 +568,8 @@ function readSimpleCommand(tokens: readonly string[]): string | null | Indirect 
   // A runner's target is somewhere in its arguments; any of them may be it.
   if (RUNNERS.has(name)) {
     if (name === 'xargs' && rest.some((token) => XARGS_REPLACE.test(token))) return INDIRECT;
+    // `parallel` with no command runs each input LINE as a command: nothing on the line says what runs.
+    if (name === 'parallel' && rest.every((token) => token.startsWith('-'))) return INDIRECT;
     return rest.some(isRunnerTargetIndirect) ? INDIRECT : null;
   }
   if (name === 'find') {

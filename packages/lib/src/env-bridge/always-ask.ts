@@ -163,6 +163,8 @@ function scriptCommands(script: string): string[][] | null {
   let heredocs: { readonly delimiter: string; readonly stripTabs: boolean }[] = [];
   /** Where the commands of the current line start: a here-document is fed to whatever its line runs. */
   let lineStart = 0;
+  /** Open parentheses outside quotes: a `<<` inside `$((…))` / `((…))` is a shift, not a here-document. */
+  let parens = 0;
   const endWord = (): void => {
     if (current.length > 0) words.push(current);
     current = '';
@@ -180,20 +182,27 @@ function scriptCommands(script: string): string[][] | null {
       if (commands.slice(lineStart).some(runsHeredocAsScript)) return null;
       let at = i + 1;
       for (const { delimiter, stripTabs } of heredocs) {
+        let closed = false;
         for (;;) {
           if (at >= script.length) break;
           const end = script.indexOf('\n', at);
           const line = script.slice(at, end === -1 ? script.length : end);
           at = end === -1 ? script.length : end + 1;
-          if ((stripTabs ? line.replace(/^\t+/, '') : line) === delimiter) break;
+          if ((stripTabs ? line.replace(/^\t+/, '') : line) === delimiter) {
+            closed = true;
+            break;
+          }
         }
+        // A delimiter line that never comes: what was skipped may not be a body at all, so the script is unreadable (asks).
+        if (!closed) return null;
       }
       heredocs = [];
       lineStart = commands.length;
       i = at - 1;
       continue;
     }
-    if (quote === null && ch === '<' && script[i + 1] === '<' && script[i + 2] !== '<') {
+    if (quote === null && (ch === '(' || ch === ')')) parens = Math.max(0, parens + (ch === '(' ? 1 : -1));
+    if (quote === null && parens === 0 && ch === '<' && script[i + 1] === '<' && script[i + 2] !== '<') {
       const stripTabs = script[i + 2] === '-';
       let at = i + (stripTabs ? 3 : 2);
       while (script[at] === ' ' || script[at] === '\t') at += 1;

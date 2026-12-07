@@ -395,4 +395,16 @@ describe('re-review — here-documents are data, not quoting', () => {
   ])('given a heredoc fed to a shell (%j), should ask — the body is a script it does not follow', (script) => {
     expect(alwaysAskCommand({ cmd: 'sh', args: ['-c', script], cwd: '/p' }, deps)).toBe('unreadable_script');
   });
+
+  it.each([
+    'x=$((1<<2))\nrm -rf ~',
+    'x=$(( 1 << 2 ))\nrm -rf ~',
+    '((x<<=1))\nrm -rf ~',
+  ])('given an arithmetic shift (%j), should not take it for a here-document — the next line is still read', (script) => {
+    expect(alwaysAskCommand({ cmd: 'sh', args: ['-c', script], cwd: '/p' }, deps)).toBe('delete_home');
+  });
+
+  it('given a here-document whose delimiter line never comes, should ask (unreadable), not skip the rest', () => {
+    expect(alwaysAskCommand({ cmd: 'sh', args: ['-c', 'cat > a <<EOF\nrm -rf ~'], cwd: '/p' }, deps)).toBe('unreadable_script');
+  });
 });

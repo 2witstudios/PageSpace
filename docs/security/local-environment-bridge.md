@@ -142,8 +142,10 @@ the owner's chats, as the owner, for the scope the owner chose (once, until the 
 30 days by default, or until revoked).** Approving `git status` covers `git push` tomorrow and
 does not cover `rm`. Wrappers (`env`, `nice`, `timeout`, `time`, `command`, `nohup`) are looked
 through to the program they run, their options consumed. A command line whose programs cannot be
-pinned down (`find -exec`, a runner such as `sudo`, `doas`, `xargs`, `exec`, `stdbuf`, `setsid`,
-`ionice`, `taskset`, `chrt`, `flock`, `unbuffer`, `chroot`, `nsenter`, `busybox`, `caffeinate` or `arch`) has one subject instead: its exact, normalised line **in that folder, with
+pinned down (`find -exec`, a runner such as `sudo`, `doas`, `xargs`, `parallel`, `exec`, `stdbuf`, `setsid`,
+`ionice`, `taskset`, `chrt`, `flock`, `unbuffer`, `chroot`, `nsenter`, `busybox`, `caffeinate` or `arch`; the list is
+closed, and **a program approval of a program that runs other programs but is not on it covers whatever
+that program runs**) has one subject instead: its exact, normalised line **in that folder, with
 that environment** (`exact:<digest>` over cmd, args, resolved cwd and scrubbed env; LEN-4,
 LEN-25). The identical request runs again with no prompt; one byte different, another folder or
 another environment asks (`decide-approval.ts`, `exactCommandSubject`). An **indirect** line —
