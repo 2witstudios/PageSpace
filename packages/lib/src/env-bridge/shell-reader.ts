@@ -129,6 +129,9 @@ export function unquote(word: string): string {
   return word;
 }
 
+/** The ANSI-C escapes `$'…'` takes (an own-property lookup: `Object.create(null)`); any other `\x` stays as written. */
+const ANSI_ESCAPES: Readonly<Record<string, string>> = Object.assign(Object.create(null) as Record<string, string>, { n: '\n', t: '\t', r: '\r', a: '\x07', b: '\b', e: '\x1b', E: '\x1b', f: '\f', v: '\v', '\\': '\\', "'": "'", '"': '"', '?': '?' });
+
 /**
  * A word of a shell script as the shell hands it to the program: every quote removed wherever it
  * sits (`"$HOME"/*` is `$HOME/*`) and backslash escapes taken (`\"` inside double quotes is `"`), so
@@ -142,6 +145,24 @@ export function dequote(word: string): string {
     if (quote === "'") {
       if (ch === "'") quote = null;
       else out += ch;
+      continue;
+    }
+    // A line continuation (backslash, newline) vanishes, outside single quotes.
+    if (ch === '\\' && word[i + 1] === '\n') {
+      i += 1;
+      continue;
+    }
+    // ANSI-C quoting: `$'…'` with its escapes (`\'`, `\n`, `\t`, …) taken.
+    if (quote === null && ch === '$' && word[i + 1] === "'") {
+      let j = i + 2;
+      for (; j < word.length && word[j] !== "'"; j += 1) {
+        if (word[j] === '\\' && j + 1 < word.length) {
+          const escaped = word[j + 1] as string;
+          out += ANSI_ESCAPES[escaped] ?? `\\${escaped}`;
+          j += 1;
+        } else out += word[j];
+      }
+      i = j;
       continue;
     }
     if (ch === '\\' && i + 1 < word.length) {
@@ -496,7 +517,49 @@ function substitutesAt(script: string, i: number, quoted: boolean): boolean {
   const next = script[i + 1];
   if (ch === '`') return true;
   if (ch === '$' && (next === '(' || next === '{')) return true;
+  // ANSI-C quoting (`$'…'`) has escapes of its own (`\'` does not close it): the subjects do not read it.
+  if (!quoted && ch === '$' && next === "'") return true;
   return !quoted && (ch === '<' || ch === '>') && next === '(';
+}
+
+/** The end (exclusive) of the ANSI-C quoted run `$'…'` that starts at `script[i]`, or `null` when it never closes. A backslash escapes the next character, `\'` included. */
+function ansiQuoteEnd(script: string, i: number): number | null {
+  for (let j = i + 2; j < script.length; j += 1) {
+    if (script[j] === '\\') j += 1;
+    else if (script[j] === "'") return j + 1;
+  }
+  return null;
+}
+
+/**
+ * One shell word starting at `script[from]`, read the way the shell reads it: up to the first
+ * unquoted blank or operator, quotes (`'…'`, `"…"`, `$'…'`) and backslash escapes kept inside it.
+ * `null` when a quote does not close before the line ends.
+ */
+function readWord(script: string, from: number): { readonly raw: string; readonly end: number } | null {
+  let at = from;
+  while (at < script.length) {
+    const ch = script[at] as string;
+    if (ch === '\\' && at + 1 < script.length) {
+      at += 2;
+      continue;
+    }
+    if (ch === '$' && script[at + 1] === "'") {
+      const end = ansiQuoteEnd(script, at);
+      if (end === null || script.slice(at, end).includes('\n')) return null;
+      at = end;
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      const close = script.indexOf(ch, at + 1);
+      if (close === -1 || script.slice(at, close).includes('\n')) return null;
+      at = close + 1;
+      continue;
+    }
+    if (/[\s;|&<>()]/.test(ch)) break;
+    at += 1;
+  }
+  return { raw: script.slice(from, at), end: at };
 }
 
 /** Does a here-document body line hold substitution text? Checked whatever the delimiter's quoting (fail closed). */
@@ -602,11 +665,12 @@ export function splitCommands(script: string, policy: ReadPolicy): string[][] | 
       const stripTabs = script[i + 2] === '-';
       let at = i + (stripTabs ? 3 : 2);
       while (script[at] === ' ' || script[at] === '\t') at += 1;
-      let raw = '';
-      while (at < script.length && !/[\s;|&<>()]/.test(script[at] as string)) {
-        raw += script[at];
-        at += 1;
-      }
+      // The delimiter is one shell WORD: quotes and escapes keep blanks and operators in it
+      // (`<<'E OF'`, `<<"E;F"`, `<<E\ F`). A quote that does not close on this line is unreadable.
+      const word = readWord(script, at);
+      if (word === null) return null;
+      const raw = word.raw;
+      at = word.end;
       const delimiter = dequote(raw);
       if (delimiter.length === 0) return null;
       if (strict && (raw.includes('$') || raw.includes('`'))) return null;
@@ -620,6 +684,12 @@ export function splitCommands(script: string, policy: ReadPolicy): string[][] | 
       if (ch === "'") quote = null;
       continue;
     }
+    // A backslash before a newline (outside single quotes) is a line continuation: both vanish,
+    // so `r\<newline>m` is `rm` and a `#` right after one can still start a comment.
+    if (ch === '\\' && script[i + 1] === '\n') {
+      i += 1;
+      continue;
+    }
     if (ch === '\\' && i + 1 < script.length) {
       current += ch + (script[i + 1] as string);
       i += 1;
@@ -628,6 +698,14 @@ export function splitCommands(script: string, policy: ReadPolicy): string[][] | 
     // Double quotes do NOT stop substitution (Codex P1 on #2583): `"$(…)"`, `"\`…\`"` and `"${…}"`
     // run commands exactly as they would unquoted. Single quotes are literal (POSIX).
     if (strict && substitutesAt(script, i, quote === '"')) return null;
+    // ANSI-C quoting (seatbelt only; the subjects returned above): one quoted run whose `\'` does not close it.
+    if (quote === null && ch === '$' && script[i + 1] === "'") {
+      const end = ansiQuoteEnd(script, i);
+      if (end === null) return null;
+      current += script.slice(i, end);
+      i = end - 1;
+      continue;
+    }
     if (quote === '"') {
       current += ch;
       if (ch === '"') quote = null;
@@ -660,7 +738,9 @@ export function splitCommands(script: string, policy: ReadPolicy): string[][] | 
       }
       continue;
     }
-    if (ch === ' ' || ch === '\t' || ch === '\r') {
+    // Only a space or a tab separates words: a carriage return is an ordinary word character in sh,
+    // bash and dash (`ls \r# ; rm` runs `rm`), so it never starts a comment or ends a word.
+    if (ch === ' ' || ch === '\t') {
       endWord();
       continue;
     }

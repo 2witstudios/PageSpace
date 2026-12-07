@@ -12,7 +12,7 @@
 import { describe, expect, it } from 'vitest';
 import { alwaysAskCommand } from '../always-ask';
 import { isIndirectCommand, shellCommandWords } from '../approval-subjects';
-import { COMMAND_WRAPPERS, SHELL_FAMILIES, NESTED_SHELLS, SEATBELT_SHELLS, SCRIPT_SHELLS, splitCommands, stripKeywords, type WrapperOption } from '../shell-reader';
+import { COMMAND_WRAPPERS, ENV_ASSIGNMENT, SHELL_FAMILIES, NESTED_SHELLS, SEATBELT_SHELLS, SCRIPT_SHELLS, dequote, splitCommands, stripKeywords, type WrapperOption } from '../shell-reader';
 
 const HOME = '/Users/me';
 const seatbelt = (script: string) => alwaysAskCommand({ cmd: 'sh', args: ['-c', script], cwd: '/p' }, { homedir: HOME });
@@ -152,6 +152,71 @@ describe('a shell later on the line is an argument once every wrapper was read e
     expect(seatbelt("sudo -X sh -c 'rm -rf ~'")).toBe('delete_home');
     expect(seatbelt("nice -Q sh -c 'rm -rf ~'")).toBe('delete_home');
     expect(seatbelt("timeout -Q 5 bash -c 'rm -rf /'")).toBe('delete_root');
+  });
+});
+
+// ---- what the shell actually runs ----------------------------------------------
+
+/**
+ * Scripts and the commands bash 3.2 runs for them, recorded by running each one
+ * with every name stubbed as a function that only logs itself (PATH empty, so
+ * nothing real runs). These pin the TOKENIZER against the shell itself: the
+ * cross-consumer property below compares two readers that share one tokenizer,
+ * so it cannot see a bug they share (review of #3120). `ls\r` is not stubbed
+ * (bash 3.2 has no `command_not_found_handle`); its row is filled in by hand.
+ */
+const BASH_RUNS: readonly (readonly [string, readonly string[]])[] = [
+  ["ls \r# ; rm -rf ~", ["ls", "rm"]],
+  ["cat <<'E OF'\n'\nE OF\nrm -rf ~\nE", ["cat", "rm", "E"]],
+  ["cat <<\"E;F\"\nx\nE;F\nrm -rf ~", ["cat", "rm"]],
+  ["cat <<E\\ F\nx\nE F\nrm -rf ~", ["cat", "rm"]],
+  ["echo $'\\' X '\nrm -rf ~\necho '", ["echo", "rm"]],
+  ["echo $'a\\'b'; rm x", ["echo", "rm"]],
+  ["r\\\nm -rf x", ["rm"]],
+  ["ls \\\n# ; rm x", ["ls"]],
+  ["ls a#b; rm x", ["ls", "rm"]],
+  ["ls # x ; rm y", ["ls"]],
+  ["echo 'a;b' ; rm x", ["echo", "rm"]],
+  ["cat <<-EOF\n\tx\n\tEOF\nrm x", ["cat", "rm"]],
+  ["x=1 rm y", ["rm"]],
+  ["if ls; then rm x; fi", ["ls", "rm"]],
+  ["ls 2>&1 | grep x && rm y", ["ls", "grep", "rm"]],
+  ["cat <<'EOF'\nIt's $(rm -rf ~)\nEOF\nls", ["cat", "ls"]],
+  ["echo \"a\\\"b\" ; rm x", ["echo", "rm"]],
+  ["ls\r; rm x", ["ls\r", "rm"]],
+];
+
+/** The command names the seatbelt reading runs, in order, or `null` when it cannot read the script. */
+function seatbeltRuns(script: string): string[] | null {
+  const commands = splitCommands(script, 'seatbelt');
+  if (commands === null) return null;
+  return commands.flatMap((tokens) => {
+    const words = (stripKeywords(tokens, 'seatbelt') ?? []).map((word) => dequote(word));
+    const name = words.find((word) => !ENV_ASSIGNMENT.test(word));
+    return name === undefined ? [] : [name];
+  });
+}
+
+describe('the tokenizer against bash — never a reading that differs from what runs', () => {
+  it.each(BASH_RUNS)('%j', (script, runs) => {
+    // Unreadable is allowed (both consumers then ask); a different reading never is.
+    const seatbeltReading = seatbeltRuns(script);
+    if (seatbeltReading !== null) expect(seatbeltReading).toEqual(runs);
+    const subjectReading = shellCommandWords(script);
+    if (subjectReading !== null) expect(subjectReading).toEqual(runs);
+  });
+
+  it('the three shapes from the review: what bash runs is what the seatbelt reads, and the subjects never remember less than runs', () => {
+    expect(seatbelt('ls \r# ; rm -rf ~')).toBe('delete_home');
+    expect(seatbelt("cat <<'E OF'\n'\nE OF\nrm -rf ~\nE")).toBe('delete_home');
+    expect(seatbelt("echo $'\\' X '\nrm -rf ~")).toBe('delete_home');
+    expect(seatbelt('r\\\nm -rf ~')).toBe('delete_home');
+    for (const script of ['ls \r# ; rm -rf ~', "cat <<'E OF'\n'\nE OF\nrm -rf ~\nE", "echo $'\\' X '\nrm -rf ~"]) {
+      const programs = shellCommandWords(script);
+      if (programs !== null) expect(programs, script).toContain('rm');
+    }
+    // ANSI-C quoting is not read by the subjects at all.
+    expect(indirect("echo $'a'")).toBe(true);
   });
 });
 

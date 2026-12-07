@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { confinePath } from '@pagespace/lib/env-bridge/confine-path';
 import { bridgeToWindowsPath, countTrailing, platformPaths, UntranslatablePathError, windowsToBridgePath } from '../platform-paths.js';
-import { trimTrailingSeparators as trimTrailing } from '../lib-core.js';
 
 describe('platform-paths — Windows paths in the bridge form the POSIX core speaks', () => {
   describe('windowsToBridgePath (native/wire → bridge)', () => {
@@ -107,19 +106,14 @@ describe('platform-paths — Windows paths in the bridge form the POSIX core spe
   });
 });
 
-describe('trimTrailing / countTrailing — linear, so a long run of separators cannot stall the daemon (CodeQL on #3057)', () => {
-  it('trims trailing separators, never below one character', () => {
-    expect(trimTrailing('/c/proj///', '/')).toBe('/c/proj');
-    expect(trimTrailing('/', '/')).toBe('/');
-    expect(trimTrailing('C:\\Windows\\\\', '\\')).toBe('C:\\Windows');
+describe('countTrailing — linear, so a long run of separators cannot stall the daemon (CodeQL on #3057)', () => {
+  it('counts trailing separators (trimTrailingSeparators is pinned in lib: path-text.test.ts)', () => {
     expect(countTrailing('dir\\\\', '\\')).toBe(2);
     expect(countTrailing('abc', '\\')).toBe(0);
   });
 
   it('handles 200k separators NOT at the end (the quadratic case for /\\/+$/) in well under a second', () => {
-    const hostile = `/c${'/'.repeat(200_000)}x`;
     const started = performance.now();
-    expect(trimTrailing(hostile, '/')).toBe(hostile);
     expect(countTrailing(`${'\\'.repeat(200_000)}x`, '\\')).toBe(0);
     expect(windowsToBridgePath(`C:\\${'\\'.repeat(200_000)}x`)).not.toBeUndefined();
     expect(performance.now() - started).toBeLessThan(1_000);
