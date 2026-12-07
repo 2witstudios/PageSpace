@@ -43,6 +43,12 @@ describe('heldApprovals — what the daemon attests in its hello', () => {
     expect(Buffer.byteLength(JSON.stringify(held), 'utf8')).toBeLessThanOrEqual(MAX_HELD_APPROVALS_BYTES + 64);
   });
 
+  it('given a row the server would refuse (an id past its bound), should leave it out and say the list is not complete — never a malformed hello', () => {
+    const held = heldApprovals([row(), row({ approvalId: 'x'.repeat(300) })], 'env-1', NOW);
+    expect(held.entries.map((e) => e.id)).toEqual(['ch_1']);
+    expect(held.complete).toBe(false);
+  });
+
   it('given more subjects than the bound, should send the first ones and count them all', () => {
     const rows = Array.from({ length: MAX_HELD_APPROVAL_SUBJECTS + 3 }, (_, i) => row({ subject: `exec:/bin/p${i}` }));
     const [entry] = heldApprovals(rows, 'env-1', NOW).entries;
@@ -67,7 +73,7 @@ describe('summarizeHeldApproval — the list line for an approval found on the c
 describe('reconcileApprovalMirror — the mirror follows the machine, never the reverse', () => {
   const now = new Date(NOW);
   const held = (over: Partial<HeldApproval> = {}): HeldApproval => ({ id: 'ch_1', userId: 'u1', op: 'exec', scope: 'until_revoked', subjects: ['exec:/usr/bin/git'], subjectCount: 1, createdAt: 10, expiresAt: null, ...over });
-  const mirror = (over: Partial<MirrorRowView> = {}): MirrorRowView => ({ id: 'ch_1', expiresAt: null, revokedAt: null, createdAt: new Date(NOW - 10), ...over });
+  const mirror = (over: Partial<MirrorRowView> = {}): MirrorRowView => ({ id: 'ch_1', expiresAt: null, revokedAt: null, createdAt: new Date(NOW - 10), origin: 'click', ...over });
 
   it('given an approval the machine holds and the mirror lacks (a minted one), should add it', () => {
     expect(reconcileApprovalMirror({ mirror: [], held: { complete: true, entries: [held()] }, now })).toEqual({ add: [held()], align: [], drop: [] });
@@ -79,6 +85,10 @@ describe('reconcileApprovalMirror — the mirror follows the machine, never the 
 
   it('given a row written after the hello arrived (a click recorded while the sync ran), should not drop it', () => {
     expect(reconcileApprovalMirror({ mirror: [mirror({ id: 'fresh', createdAt: new Date(NOW + 1) })], held: { complete: true, entries: [] }, now }).drop).toEqual([]);
+  });
+
+  it('given a computer row dated in the future by a fast machine clock, should still drop it when the machine no longer holds it', () => {
+    expect(reconcileApprovalMirror({ mirror: [mirror({ id: 'skewed', origin: 'computer', createdAt: new Date(NOW + 7_200_000) })], held: { complete: true, entries: [] }, now }).drop).toEqual(['skewed']);
   });
 
   it('given an incomplete held list, should add but drop nothing', () => {

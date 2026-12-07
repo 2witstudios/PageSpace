@@ -114,6 +114,9 @@ export function heldApprovals(rows: readonly DurableApproval[], envId: string, n
       createdAt: row.createdAt,
       expiresAt: row.expiresAt,
     };
+    // A row the server's schema would refuse (an id or user id past its bound, say, from a hand-edited file) would make
+    // the whole hello malformed and the computer unable to connect: leave it out, and say the list is not complete.
+    if (!heldApprovalSchema.safeParse(entry).success) continue;
     // +1 for the separating comma. Measured as the wire measures it: UTF-8 bytes of the JSON.
     const size = Buffer.byteLength(JSON.stringify(entry), 'utf8') + 1;
     if (bytes + size > MAX_HELD_APPROVALS_BYTES) break;
@@ -173,8 +176,10 @@ export interface MirrorRowView {
   readonly expiresAt: Date | null;
   /** The owner's revoke decision. A revoked row belongs to the revoke replay and is never touched here. */
   readonly revokedAt: Date | null;
-  /** When the row was written. A row newer than the hello is one the list could not have known about. */
+  /** When the row was written. A CLICK row newer than the hello is one the list could not have known about. */
   readonly createdAt: Date;
+  /** `click` rows carry the server's clock; `computer` rows the machine's, and were added by an earlier hello. */
+  readonly origin: 'click' | 'computer';
 }
 
 export interface MirrorReconcilePlan {
@@ -218,7 +223,8 @@ export function reconcileApprovalMirror(input: { readonly mirror: readonly Mirro
     for (const row of input.mirror) {
       if (heldIds.has(row.id) || row.revokedAt !== null) continue;
       if (row.expiresAt !== null && row.expiresAt.getTime() <= nowMs) continue;
-      if (row.createdAt.getTime() > nowMs) continue;
+      // Only a click row is server-stamped; a computer row was added by an EARLIER hello, whatever the machine's clock said.
+      if (row.origin === 'click' && row.createdAt.getTime() > nowMs) continue;
       drop.push(row.id);
     }
   }

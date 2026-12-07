@@ -183,7 +183,7 @@ export async function createDbApprovalMirrorStore(): Promise<ApprovalMirrorStore
         .values({ id: input.id, envId: input.envId, userId: input.userId, op: input.op, summary: clip(input.summary, APPROVAL_SUMMARY_MAX_CHARS), scope: input.scope, daemonEpoch: isProcessScope(input.scope) ? (input.daemonEpoch ?? null) : null, createdAt: input.createdAt, expiresAt: input.expiresAt })
         // The click route speaks for a click: a row the hello reconcile added first for this same approval (a reconnect
         // while the click ran) was a click all along, so it takes `origin: 'click'`. Only within the same env.
-        .onConflictDoUpdate({ target: driveEnvApprovals.id, set: { origin: 'click' }, setWhere: and(eq(driveEnvApprovals.envId, input.envId), eq(driveEnvApprovals.origin, 'computer')) })
+        .onConflictDoUpdate({ target: driveEnvApprovals.id, set: { origin: 'click', summary: clip(input.summary, APPROVAL_SUMMARY_MAX_CHARS) }, setWhere: and(eq(driveEnvApprovals.envId, input.envId), eq(driveEnvApprovals.origin, 'computer')) })
         .returning();
       if (row) return asRecord(row);
       const [existing] = await db.select().from(driveEnvApprovals).where(eq(driveEnvApprovals.id, input.id)).limit(1);
@@ -270,7 +270,7 @@ export async function createDbApprovalMirrorStore(): Promise<ApprovalMirrorStore
       const heldIds = held.entries.map((entry) => entry.id);
       const notRevokedInForce = and(isNull(driveEnvApprovals.revokedAt), inForce(now));
       const mirror = await db
-        .select({ id: driveEnvApprovals.id, expiresAt: driveEnvApprovals.expiresAt, revokedAt: driveEnvApprovals.revokedAt, createdAt: driveEnvApprovals.createdAt })
+        .select({ id: driveEnvApprovals.id, expiresAt: driveEnvApprovals.expiresAt, revokedAt: driveEnvApprovals.revokedAt, createdAt: driveEnvApprovals.createdAt, origin: driveEnvApprovals.origin })
         .from(driveEnvApprovals)
         .where(and(eq(driveEnvApprovals.envId, envId), heldIds.length > 0 ? or(inArray(driveEnvApprovals.id, heldIds), notRevokedInForce) : notRevokedInForce));
       const plan = reconcileApprovalMirror({ mirror, held, now });
@@ -313,12 +313,21 @@ export async function createDbApprovalMirrorStore(): Promise<ApprovalMirrorStore
 
       let dropped = 0;
       if (plan.drop.length > 0) {
-        const rows = await db
+        const dropIds = [...plan.drop];
+        // A row only a hello ever wrote (`computer`) records nothing but what the machine said: once the machine no
+        // longer holds it, it is DELETED, so a daemon reconnecting with fresh ids cannot grow the table without bound.
+        const deleted = await db
+          .delete(driveEnvApprovals)
+          .where(and(eq(driveEnvApprovals.envId, envId), inArray(driveEnvApprovals.id, dropIds), isNull(driveEnvApprovals.revokedAt), eq(driveEnvApprovals.origin, 'computer')))
+          .returning({ id: driveEnvApprovals.id });
+        // A click row is the owner's own decision: it is expired, not deleted, and kept for the record (and Art 15).
+        // Only rows written before the hello arrived — a click recorded while this ran is newer than the list.
+        const expired = await db
           .update(driveEnvApprovals)
           .set({ expiresAt: now })
-          .where(and(eq(driveEnvApprovals.envId, envId), inArray(driveEnvApprovals.id, [...plan.drop]), isNull(driveEnvApprovals.revokedAt), lte(driveEnvApprovals.createdAt, now)))
+          .where(and(eq(driveEnvApprovals.envId, envId), inArray(driveEnvApprovals.id, dropIds), isNull(driveEnvApprovals.revokedAt), eq(driveEnvApprovals.origin, 'click'), lte(driveEnvApprovals.createdAt, now)))
           .returning({ id: driveEnvApprovals.id });
-        dropped = rows.length;
+        dropped = deleted.length + expired.length;
       }
       return { added, aligned, dropped, superseded: false };
     },

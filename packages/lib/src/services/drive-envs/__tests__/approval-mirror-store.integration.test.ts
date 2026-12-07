@@ -179,6 +179,12 @@ describe('LEN-36 — reconcile: the mirror follows the approvals the machine att
     expect((await store.listActiveForEnv({ envId, now: LATER, limit: 50 })).map((row) => row.id)).toEqual(['ch_after']);
   });
 
+  it('a found row the machine no longer holds is deleted, not kept — even when the machine\'s clock dated it ahead of the server', async () => {
+    await store.reconcile({ envId, held: { complete: true, entries: [held('ch_skewed', { createdAt: LATER.getTime() + 7_200_000 })] }, daemonEpoch: 'ep_1', now: LATER });
+    expect((await store.reconcile({ envId, held: { complete: true, entries: [] }, daemonEpoch: 'ep_1', now: LATER })).dropped).toBe(1);
+    expect(await store.findById('ch_skewed')).toBeNull();
+  });
+
   it('given an incomplete list, drops nothing', async () => {
     await remember('ch_unseen');
     expect(await store.reconcile({ envId, held: { complete: false, entries: [] }, daemonEpoch: 'ep_1', now: LATER })).toEqual({ added: 0, aligned: 0, dropped: 0, superseded: false });
@@ -204,7 +210,9 @@ describe('LEN-36 — reconcile: the mirror follows the approvals the machine att
 
   it('a click recorded after the reconcile added the same approval takes origin click', async () => {
     await store.reconcile({ envId, held: { complete: true, entries: [held('ch_raced')] }, daemonEpoch: 'ep_1', now: LATER });
-    expect((await remember('ch_raced', { scope: 'until_revoked', expiresAt: null })).origin).toBe('click');
+    const row = await remember('ch_raced', { scope: 'until_revoked', expiresAt: null });
+    expect(row.origin).toBe('click');
+    expect(row.summary).toBe("exec: sh -c 'git status'");
   });
 
   it('never takes over an id that belongs to another env', async () => {
