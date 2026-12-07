@@ -98,7 +98,9 @@ export function DesktopPairingCodeApproval({ initialCode, accountHref, post }: {
   }
 
   if (decision) return <p role="status">{decision === 'approved'
-    ? `Pairing approved. ${review?.machineName ?? 'This computer'} is connected to ${review?.driveName ?? 'the drive'}${review?.accessLevel ? ` at ${ACCESS_LEVEL_LABELS[review.accessLevel]}` : ''}. You can change its access level any time in the environment’s settings or from the PageSpace menu.`
+    // LEN-27: approving is not connecting. Desktop still asks for the folder and runs its consent dialog,
+    // and a cancel there connects nothing — this page cannot see that, so it never claims a connection.
+    ? `Approved. Finish in PageSpace Desktop: ${review?.machineName ?? 'this computer'} connects to ${review?.driveName ?? 'the drive'}${review?.accessLevel ? ` at ${ACCESS_LEVEL_LABELS[review.accessLevel]}` : ''} once you choose its folder and confirm there. If you cancel in Desktop, nothing is connected.`
     : 'Pairing denied. No computer was connected.'}</p>;
 
   const level = review?.accessLevel;
