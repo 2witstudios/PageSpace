@@ -23,7 +23,7 @@
  */
 import { z } from 'zod';
 import { GRANT_OPS } from './grant';
-import type { DurableApproval } from './decide-approval';
+import type { DurableApproval } from './approval-scopes';
 
 /**
  * Bounds. One frame is at most 1 MiB of UTF-8, and the per-field bounds below

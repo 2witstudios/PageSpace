@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { heldApprovals, reconcileApprovalMirror, summarizeHeldApproval, MAX_HELD_APPROVALS, MAX_HELD_APPROVALS_BYTES, MAX_HELD_APPROVAL_SUBJECTS, MAX_HELD_SUBJECT_CHARS, type HeldApproval, type MirrorRowView } from '../held-approvals';
-import type { DurableApproval } from '../decide-approval';
+import type { DurableApproval } from '../approval-scopes';
 
 const NOW = 1_000_000;
 const row = (over: Partial<DurableApproval> = {}): DurableApproval => ({ approvalId: 'ch_1', envId: 'env-1', userId: 'u1', op: 'exec', subject: 'exec:/usr/bin/git', scope: 'until_revoked', createdAt: 10, expiresAt: null, ...over });

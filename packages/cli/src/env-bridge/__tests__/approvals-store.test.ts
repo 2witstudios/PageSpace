@@ -5,7 +5,7 @@
  * as `env-policy.json`, and treated as EMPTY on any defect — never partial.
  */
 import { describe, expect, it } from 'vitest';
-import { THIRTY_DAYS_MS, type DurableApproval } from '@pagespace/lib/env-bridge/decide-approval';
+import { THIRTY_DAYS_MS, type DurableApproval } from '@pagespace/lib/env-bridge/approval-scopes';
 import type { OpenedPolicyFile } from '../policy.js';
 import { APPROVALS_FILE_NAME, createApprovalsStore, defaultApprovalsPath, type ApprovalsStoreDeps } from '../approvals-store.js';
 

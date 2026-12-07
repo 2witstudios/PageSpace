@@ -6,7 +6,7 @@
  * sessionId, op)` inside the daemon process: a new chat asked again, and one
  * approval of `git status` covered every later `exec` in that session,
  * unseen. Approvals are now keyed `(envId, userId, op, subject)` — see
- * `decide-approval.ts` for what a subject is — with an expiry the owner
+ * `approval-subjects.ts` for what a subject is — with an expiry the owner
  * chose: `once` (never remembered), `chat` (this conversation, this process
  * only — LEN-3), `session` (this process only), `30d` (the terminal and
  * route default) or `until_revoked` (the file, until a revoke).

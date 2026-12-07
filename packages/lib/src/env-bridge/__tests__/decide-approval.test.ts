@@ -7,29 +7,12 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import {
-  APPROVAL_SCOPES,
-  CMD_SHELLS,
-  NESTED_SHELLS,
-  UNREAD_SHELLS,
-  POWERSHELL_SHELLS,
-  SEATBELT_SHELLS,
-  DEFAULT_APPROVAL_SCOPE,
-  TERMINAL_APPROVAL_SCOPES,
-  THIRTY_DAYS_MS,
-  approvalCoverage,
-  approvalExpiry,
-  approvalSubjects,
-  exactCommandSubject,
-  isDurableScope,
-  isIndirectCommand,
-  matchApproval,
-  parseApprovalsFile,
-  shellCommandWords,
-  trimTrailing,
-  type ApprovalMatchDeps,
-  type DurableApproval,
-} from '../decide-approval';
+import { APPROVAL_SCOPES, DEFAULT_APPROVAL_SCOPE, TERMINAL_APPROVAL_SCOPES, THIRTY_DAYS_MS, approvalExpiry, isDurableScope, type DurableApproval } from '../approval-scopes';
+import { approvalSubjects, exactCommandSubject, isIndirectCommand, shellCommandWords, type ApprovalMatchDeps } from '../approval-subjects';
+import { approvalCoverage, matchApproval } from '../decide-approval';
+import { parseApprovalsFile } from '../approvals-file';
+import { CMD_SHELLS, NESTED_SHELLS, UNREAD_SHELLS, POWERSHELL_SHELLS, SEATBELT_SHELLS } from '../shell-reader';
+import { trimTrailing } from '../path-text';
 import { createHash } from 'node:crypto';
 import type { Grant } from '../grant';
 import type { NormalizedRequest } from '../decide-execution';
@@ -290,8 +273,10 @@ describe('trimTrailing — the loop that replaced two `[…]+$` regexes (CodeQL 
   });
 
   it('the module has no trailing-anchored `X+$` regex left', () => {
-    const source = readFileSync(join(import.meta.dirname, '..', 'decide-approval.ts'), 'utf8');
-    expect(source).not.toMatch(/\][+*]\$\//);
+    for (const file of ['decide-approval.ts', 'approval-subjects.ts', 'shell-reader.ts', 'path-text.ts']) {
+      const source = readFileSync(join(import.meta.dirname, '..', file), 'utf8');
+      expect(source, file).not.toMatch(/\][+*]\$\//);
+    }
   });
 });
 
@@ -761,8 +746,8 @@ describe('approvalCoverage — the one sentence about what a remembered approval
 });
 
 describe('purity', () => {
-  it('decide-approval.ts performs no I/O and reads no clock', () => {
-    const source = readFileSync(join(import.meta.dirname, '..', 'decide-approval.ts'), 'utf8');
+  it.each(['decide-approval.ts', 'approval-scopes.ts', 'approval-subjects.ts', 'approvals-file.ts', 'shell-reader.ts', 'path-text.ts', 'execution-request.ts'])('%s performs no I/O and reads no clock', (file) => {
+    const source = readFileSync(join(import.meta.dirname, '..', file), 'utf8');
     expect(source).not.toMatch(/from 'node:|from 'fs'|from 'ws'|child_process|Date\.now|new Date\(|Math\.random|crypto/);
   });
 });

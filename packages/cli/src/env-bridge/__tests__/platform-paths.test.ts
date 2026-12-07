@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { confinePath } from '@pagespace/lib/env-bridge/confine-path';
-import { bridgeToWindowsPath, countTrailing, platformPaths, trimTrailing, UntranslatablePathError, windowsToBridgePath } from '../platform-paths.js';
+import { bridgeToWindowsPath, countTrailing, platformPaths, UntranslatablePathError, windowsToBridgePath } from '../platform-paths.js';
+import { trimTrailingSeparators as trimTrailing } from '../lib-core.js';
 
 describe('platform-paths — Windows paths in the bridge form the POSIX core speaks', () => {
   describe('windowsToBridgePath (native/wire → bridge)', () => {

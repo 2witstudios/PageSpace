@@ -33,6 +33,7 @@
  * Pure: the home directory is INJECTED, never read here.
  */
 import type { MachinePolicy } from './policy-types';
+import { trimTrailingSeparators } from './path-text';
 
 export type PolicyWarningCode = 'principals_widen_d6' | 'exec_allowlisted' | 'pty_preapproved' | 'root_is_home';
 
@@ -55,17 +56,11 @@ export interface PolicyWarningOptions {
   readonly homedir?: string | null;
 }
 
-/** Trailing slashes are not part of a directory's identity: `/home/u/` and `/home/u` are the same root. */
-const trimSlashes = (path: string): string => {
-  let end = path.length;
-  while (end > 1 && path[end - 1] === '/') end -= 1;
-  return path.slice(0, end);
-};
-
 /** Is `root` the home directory itself, or a directory that CONTAINS it? */
 function coversHome(root: string, homedir: string): boolean {
-  const base = trimSlashes(root);
-  const home = trimSlashes(homedir);
+  // Trailing slashes are not part of a directory's identity: `/home/u/` and `/home/u` are the same root.
+  const base = trimTrailingSeparators(root, '/');
+  const home = trimTrailingSeparators(homedir, '/');
   return base === home || (base === '/' ? true : home.startsWith(`${base}/`));
 }
 
