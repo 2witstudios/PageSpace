@@ -133,6 +133,13 @@ describe('splitCommands — one tokenizer, two policies', () => {
     expect(stripKeywords(['fi'], 'subjects')).toBeNull();
     expect(stripKeywords(['for', 'f', 'in', 'a'], 'subjects')).toBeNull();
   });
+
+  it('a word that names an Object.prototype member is a word, never a keyword or a wrapper', () => {
+    for (const word of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) {
+      expect(stripKeywords([word, 'rm', '-rf', '~'], 'seatbelt'), word).toEqual([word, 'rm', '-rf', '~']);
+      expect(seatbelt(`${word} rm -rf ~`), word).toBeNull();
+    }
+  });
 });
 
 describe('a shell later on the line is an argument once every wrapper was read exactly (found by the property below)', () => {

@@ -188,13 +188,18 @@ export const SHELL_KEYWORDS: Readonly<Record<string, 'leads' | 'closes' | 'both'
   fi: 'closes', done: 'closes', esac: 'closes', '}': 'closes', ')': 'closes',
 };
 
+/** The keyword role of `word`, own entries only: `constructor` or `toString` is a word, never a keyword. */
+function keywordRole(word: string): 'leads' | 'closes' | 'both' | undefined {
+  return Object.prototype.hasOwnProperty.call(SHELL_KEYWORDS, word) ? SHELL_KEYWORDS[word] : undefined;
+}
+
 function leadsCommand(word: string): boolean {
-  const role = SHELL_KEYWORDS[word];
+  const role = keywordRole(word);
   return role === 'leads' || role === 'both';
 }
 
 function standsAlone(word: string): boolean {
-  const role = SHELL_KEYWORDS[word];
+  const role = keywordRole(word);
   return role === 'closes' || role === 'both';
 }
 
@@ -210,7 +215,7 @@ function standsAlone(word: string): boolean {
 export function stripKeywords(tokens: readonly string[], policy: ReadPolicy): string[] | null {
   let rest = [...tokens];
   if (policy === 'seatbelt') {
-    while (rest.length > 0 && SHELL_KEYWORDS[rest[0] as string] !== undefined) rest = rest.slice(1);
+    while (rest.length > 0 && keywordRole(rest[0] as string) !== undefined) rest = rest.slice(1);
     return rest;
   }
   while (rest.length > 0) {
