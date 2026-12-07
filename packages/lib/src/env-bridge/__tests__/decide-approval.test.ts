@@ -270,7 +270,8 @@ describe('trimTrailing — the loop that replaced two `[…]+$` regexes (CodeQL 
     // The command call site the first regex lived at, on the same shape. (The
     // roots call site cannot take a failing shape and still confine, so it is
     // covered by the matching row below and by the structural row.)
-    expect(shellCommandWords(`(ls${tail}`)).toEqual([`ls${tail}`]);
+    // (`ls)))…x` is not a plain command word, so the command-word allowlist answers "unknown": null.)
+    expect(shellCommandWords(`(ls${tail}`)).toBeNull();
     // Microseconds in practice; a backtracking implementation does not return.
     expect(performance.now() - started).toBeLessThan(5_000);
   });
@@ -542,6 +543,13 @@ describe('LEN-25 re-review — a runner whose target is not pinned by the line i
     ['a backslash shell name, directly', exec('ba\\sh', ['run.sh'])],
     ['env with a quote inside, directly', exec("e''nv", ['-i', 'git', 'status'])],
     ['xargs with a quote inside, directly', exec("x''args", ['-I', 'X', 'X'])],
+    ['a brace-expanded command word', shell('{bash,run.sh}')],
+    ['a brace-expanded command word with an empty alternative', shell('{bash,} run.sh')],
+    ['a bracket glob in the command word', shell('ba[s]h run.sh')],
+    ['a ? glob in the command word', shell('ba?h run.sh')],
+    ['a bare * as the command word', shell('*')],
+    ['sudo running a glob', shell('sudo ba?h run.sh')],
+    ['a brace-expanded command word, by the system shell directly', exec('bash', ['-c', '{bash,run.sh}'])],
     ['a backslash-escaped env -u PATH', shell('\\env -u PATH git status')],
     ['find -exec running the found file', shell('find . -name run.sh -exec {} \\;')],
     ['find -execdir running the found file', shell('find . -name run.sh -execdir {} +')],
@@ -570,6 +578,15 @@ describe('LEN-25 re-review — a runner whose target is not pinned by the line i
       expect(approvalSubjects(exec(runner, ['-x', 'bash', '-c', 'rm x']), withHash)).toBeNull();
     },
   );
+});
+
+describe('LEN-25 re-review — the command word is an allowlist', () => {
+  it('controls: plain names, the [ and [[ tests, a grouping { word and a builtin keep their subjects', () => {
+    expect(approvalSubjects(shell('git status'), withHash)).toEqual(['exec:/usr/bin/git']);
+    expect(approvalSubjects(shell('[ -f x ]'), withHash)).toEqual(['builtin:[']);
+    expect(approvalSubjects(shell('{ git status; }'), withHash)).toEqual(['exec:/usr/bin/git']);
+    expect(approvalSubjects(shell(': ok'), withHash)).toEqual(['builtin::']);
+  });
 });
 
 describe('LEN-25 re-review — env options that change how the program is looked up', () => {

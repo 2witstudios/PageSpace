@@ -423,8 +423,10 @@ function segmentCommand(segment: string): string[] | null | Unreadable {
       tokens = tokens.slice(1);
       continue;
     }
-    // `(cmd` / `{cmd` / `!cmd` without a space.
-    if ((head.startsWith('(') || head.startsWith('{') || head.startsWith('!')) && head.length > 1) {
+    // `(cmd` / `!cmd` without a space. NOT `{cmd`: `{` groups only as a word of its own, and glued
+    // to a word it is brace expansion (`{bash,run.sh}` runs `bash run.sh`), which the command-word
+    // allowlist must see intact.
+    if ((head.startsWith('(') || head.startsWith('!')) && head.length > 1) {
       tokens = [head.slice(1), ...tokens.slice(1)];
       continue;
     }
@@ -542,7 +544,7 @@ function isIndirectWord(word: string): boolean {
  * line never names.
  */
 function isRunnerTargetIndirect(word: string): boolean {
-  if (isIndirectWord(word) || word.includes('{')) return true;
+  if (isIndirectWord(word) || EXPANDS.test(word)) return true;
   const name = word.startsWith('\\') ? word.slice(1) : word;
   return WRAPPERS.has(name) || RUNNERS.has(name);
 }
@@ -553,6 +555,25 @@ function isRunnerTargetIndirect(word: string): boolean {
  * into the line, so whatever word the replacement string is can be the program.
  */
 const XARGS_REPLACE = /^-[^-]*[IJi]|^--replace/;
+
+/**
+ * The only shape a command word may have for the line to name its program: a plain name (letters,
+ * digits, `.`, `_`, `+`, `-`, after an optional leading backslash) or a builtin such as `[`. The
+ * shell expands anything else before it looks the program up — quotes (`b''ash`), escapes
+ * (`ba\\sh`), braces (`{bash,run.sh}`), globs (`ba?h`, `ba[s]h`, `*`) — so the word read here is
+ * not what runs. An ALLOWLIST, so the next expansion nobody listed fails closed too.
+ */
+const PLAIN_COMMAND_CHAR = /[A-Za-z0-9._+-]/;
+
+function isPinnedCommandWord(word: string): boolean {
+  const name = word.startsWith('\\') ? word.slice(1) : word;
+  if (BUILTINS.has(name) || name === '[[') return true;
+  // A character walk, not a `[…]+$` regex (no trailing-anchored repetition in this module).
+  return name.length > 0 && [...name].every((ch) => PLAIN_COMMAND_CHAR.test(ch));
+}
+
+/** Glob and brace characters: in a runner's argument they can expand into the program it runs (`sudo ba?h x`). */
+const EXPANDS = /[*?[\]{},]/;
 
 const INDIRECT = 'indirect' as const;
 type Indirect = typeof INDIRECT;
@@ -568,7 +589,7 @@ type Indirect = typeof INDIRECT;
 function readSimpleCommand(tokens: readonly string[]): string | null | Indirect {
   const [word, ...rest] = tokens;
   if (word === undefined) return null;
-  if (isIndirectWord(word)) return INDIRECT;
+  if (isIndirectWord(word) || !isPinnedCommandWord(word)) return INDIRECT;
   const name = word.startsWith('\\') ? word.slice(1) : word;
   // A runner's target is somewhere in its arguments; any of them may be it.
   if (RUNNERS.has(name)) {

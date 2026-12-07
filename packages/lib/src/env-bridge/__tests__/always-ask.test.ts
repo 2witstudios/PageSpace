@@ -399,7 +399,6 @@ describe('re-review — here-documents are data, not quoting', () => {
   it.each([
     'x=$((1<<2))\nrm -rf ~',
     'x=$(( 1 << 2 ))\nrm -rf ~',
-    '((x<<=1))\nrm -rf ~',
   ])('given an arithmetic shift (%j), should not take it for a here-document — the next line is still read', (script) => {
     expect(alwaysAskCommand({ cmd: 'sh', args: ['-c', script], cwd: '/p' }, deps)).toBe('delete_home');
   });
@@ -441,7 +440,16 @@ describe('re-review — (( that may be two subshells', () => {
     expect(alwaysAskCommand({ cmd: 'sh', args: ['-c', "((cat <<EOF\nit's\nEOF\n))\nrm -rf ~\n: \\'"], cwd: '/p' }, deps)).toBe('unreadable_script');
   });
 
-  it('given a one-line arithmetic shift, should still read the next line', () => {
-    expect(alwaysAskCommand({ cmd: 'sh', args: ['-c', '((x<<=1))\nrm -rf ~'], cwd: '/p' }, deps)).toBe('delete_home');
+  it('given a one-line $(( shift, should still read the next line', () => {
+    expect(alwaysAskCommand({ cmd: 'sh', args: ['-c', 'x=$((1<<2))\nrm -rf ~'], cwd: '/p' }, deps)).toBe('delete_home');
+  });
+
+  it('given a bare (( with << and any later line, should ask (unreadable) — in dash it is two subshells with a here-document', () => {
+    expect(alwaysAskCommand({ cmd: 'sh', args: ['-c', "((cat <<EOF))\nit's\nEOF\nrm -rf ~\n: \\'"], cwd: '/p' }, deps)).toBe('unreadable_script');
+    expect(alwaysAskCommand({ cmd: 'sh', args: ['-c', '((x<<=1))\nrm -rf ~'], cwd: '/p' }, deps)).toBe('unreadable_script');
+  });
+
+  it('given a bare (( shift on the last line, should read it (nothing follows to hide)', () => {
+    expect(alwaysAskCommand({ cmd: 'sh', args: ['-c', 'rm -rf ~; ((x<<=1))'], cwd: '/p' }, deps)).toBe('delete_home');
   });
 });

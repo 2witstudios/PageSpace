@@ -165,6 +165,8 @@ function scriptCommands(script: string): string[][] | null {
   let lineStart = 0;
   /** Parentheses open since an arithmetic `((` / `$((` (0 outside one): a `<<` inside it is a shift, not a here-document. A subshell `(` or `$(` does not count. */
   let arithmetic = 0;
+  /** The open arithmetic began with a bare `((` (not `$((`): in dash that is two subshells. */
+  let bareDoubleParen = false;
   /** A here-string (`<<<`) on the current line: fed to a shell, it is a script this does not follow. */
   let hereString = false;
   const endWord = (): void => {
@@ -205,7 +207,10 @@ function scriptCommands(script: string): string[][] | null {
       continue;
     }
     if (quote === null) {
-      if (ch === '(' && (arithmetic > 0 || script[i + 1] === '(')) arithmetic += 1;
+      if (ch === '(' && arithmetic === 0 && script[i + 1] === '(') {
+        bareDoubleParen = script[i - 1] !== '$';
+        arithmetic = 1;
+      } else if (ch === '(' && arithmetic > 0) arithmetic += 1;
       else if (ch === ')' && arithmetic > 0) arithmetic -= 1;
     }
     // `<<<` is a here-string — one word of input, no delimiter line. Kept as one operator.
@@ -215,12 +220,14 @@ function scriptCommands(script: string): string[][] | null {
       i += 2;
       continue;
     }
-    // `((cat <<EOF` is two subshells in dash (and in bash when the body is not arithmetic): a `<<`
-    // inside `((` whose line ends before the `))` closes cannot be told apart, so it is unreadable.
+    // `((cat <<EOF))` is two subshells in dash (and in bash when the body is not arithmetic), with a
+    // here-document whose body is on the following lines. A `<<` inside a bare `((` with any line
+    // after it cannot be told apart from a shift, so the script is unreadable (asks). Inside `$((`,
+    // arithmetic in every POSIX shell, only a `<<` whose line ends before the `))` is.
     if (quote === null && arithmetic > 0 && ch === '<' && script[i + 1] === '<') {
       const close = script.indexOf('))', i);
       const newline = script.indexOf('\n', i);
-      if (newline !== -1 && (close === -1 || newline < close)) return null;
+      if (newline !== -1 && (bareDoubleParen || close === -1 || newline < close)) return null;
     }
     if (quote === null && arithmetic === 0 && ch === '<' && script[i + 1] === '<') {
       const stripTabs = script[i + 2] === '-';
