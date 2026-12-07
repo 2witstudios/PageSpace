@@ -1108,7 +1108,8 @@ export function buildSessionToolsDeps(): SessionToolsDeps {
     gateLocalShell: async (actor, workspaceId) => {
       const workspace = await findSessionRecord(workspaceId);
       if (!workspace?.envId) return { allowed: true };
-      return { allowed: (await localEnvShellAccess({ envId: workspace.envId, requester: actor })).allowed };
+      const access = await localEnvShellAccess({ envId: workspace.envId, requester: actor });
+      return access.allowed ? { allowed: true } : { allowed: false, levelDenied: access.refusal === 'level_denied' };
     },
     // The END variant, through the SAME wrapper the verbs route uses — which is
     // where `canRunCode` is already gathered, so routing through it rather than

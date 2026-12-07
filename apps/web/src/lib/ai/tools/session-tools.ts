@@ -102,6 +102,10 @@ const LOCAL_SHELL_OWNER_ONLY = (shellId: string) => ({
   success: false as const,
   error: `Shell "${shellId}" runs on its owner's own computer: only they can use it. Do not retry.`,
 });
+const LOCAL_SHELL_LEVEL_DENIED = (shellId: string) => ({
+  success: false as const,
+  error: `Shell "${shellId}" runs on a computer whose access level (Files only) does not allow terminals. Its owner can raise the level in the environment's settings. Do not retry until they do.`,
+});
 
 /** How many scrollback lines `read_shell` returns without a `tail`. */
 export const DEFAULT_SHELL_TAIL_LINES = 100;
@@ -523,7 +527,8 @@ export interface SessionToolsDeps {
    * read its output (live or persisted) or close it — workspace access is not
    * enough when the drive is shared. Allowed for every other workspace.
    */
-  gateLocalShell: (actor: AccessActor, workspaceId: string) => Promise<{ allowed: boolean }>;
+  /** `levelDenied`: the computer's access level (Files only) allows no terminal — the owner included. */
+  gateLocalShell: (actor: AccessActor, workspaceId: string) => Promise<{ allowed: boolean; levelDenied?: boolean }>;
   /**
    * The END-SESSION decision (`decideAgentSessionEndAccess`): the worker's owner
    * always, otherwise drive owner/admin AND the code-execution capability.
@@ -1397,7 +1402,8 @@ export function createSessionTools(deps: SessionToolsDeps): {
     const access = await deps.checkWorkspaceAccess(actor, workspace.workspaceId);
     if (!access.allowed) return { ok: false, error: notYourShell(shellId) };
     // A shell on someone's own computer is theirs alone, whatever the drive lets members do.
-    if (!(await deps.gateLocalShell(actor, workspace.workspaceId)).allowed) return { ok: false, error: LOCAL_SHELL_OWNER_ONLY(shellId) };
+    const localShell = await deps.gateLocalShell(actor, workspace.workspaceId);
+    if (!localShell.allowed) return { ok: false, error: localShell.levelDenied === true ? LOCAL_SHELL_LEVEL_DENIED(shellId) : LOCAL_SHELL_OWNER_ONLY(shellId) };
     if (!(await deps.authorizeAssistantWorkspace?.(actor, conversationId, workspace.workspaceId, true) ?? true)) {
       return { ok: false, error: notYourShell(shellId) };
     }
