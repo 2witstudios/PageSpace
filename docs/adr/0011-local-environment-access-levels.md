@@ -110,6 +110,16 @@ should the model be?
   call; only a NEW Ask me is refused off Full access. Until this was written
   down, the settings control's whole-list save was refused with the stored one
   in it, and the owner could not add another exception.
+- **A lowering is enforced by PageSpace before the machine acknowledges it**
+  (added 2026-12-06, from the post-merge review — LEN-19, LEN-20). Ask me and
+  Full access sign the same operations, so PageSpace cannot refuse its way to
+  "ask"; until then a lowering from Full access took effect only when the machine
+  acknowledged it, up to a heartbeat later, and commands ran with no click in the
+  meantime. PageSpace now marks every command and terminal it signs as "decide at
+  most at Ask me" unless the stored level is Full access **and** the machine has
+  signed for Full access on the current connection. Lowering to Files only also
+  ends every open terminal on the machine, and PageSpace refuses terminal input
+  for a computer whose stored level does not allow terminals.
 - **Accepted residual.** The seatbelt is a recognizer. An owner at Full access is
   protected from the common accident, not from every command; only operating
   system confinement would be a boundary, and the documents say so.
