@@ -688,7 +688,7 @@ describe('LEN-13 / LEN-14 — per-agent exceptions at the signing chokepoint', (
 
     sockets.clear();
     const other = withRow({ agentExceptions: exceptions }, 'page-2');
-    const ws = connect('env-1');
+    const ws = connect('env-1', { accessLevelAcked: 'full_access' });
     const pending = other.c.sendGrant({ envId: 'env-1', frame: FRAME, principal });
     await drain();
     expect(ws.sent).toHaveLength(1);
@@ -722,19 +722,54 @@ describe('LEN-13 / LEN-14 — per-agent exceptions at the signing chokepoint', (
     pending.catch(() => {});
   });
 
-  it('LEN-14: the mark only lowers — at Ask me an Ask me exception adds nothing, and another agent on a Full access computer runs unmarked', async () => {
-    const lowered = withRow({ accessLevel: 'ask_me', agentExceptions: [{ agent: 'global', level: 'ask_me' }] }, null);
-    let ws = connect('env-1');
-    lowered.c.sendGrant({ envId: 'env-1', frame: FRAME, principal }).catch(() => {});
-    await drain();
-    expect(wireGrant(ws)).not.toHaveProperty('approvalRequired');
-
-    sockets.clear();
+  it('LEN-14: the mark only lowers — another agent on a confirmed Full access computer runs unmarked', async () => {
     const other = withRow({ accessLevel: 'full_access', agentExceptions: [{ agent: 'page', pageId: 'page-1', level: 'ask_me' }] }, null);
-    ws = connect('env-1');
+    const ws = connect('env-1', { accessLevelAcked: 'full_access' });
     other.c.sendGrant({ envId: 'env-1', frame: FRAME, principal }).catch(() => {});
     await drain();
     expect(wireGrant(ws)).not.toHaveProperty('approvalRequired');
+  });
+
+  /**
+   * LEN-19: Ask me and Full access sign the same ops, so only the mark can make
+   * the machine ask. The server relies on Full access only once the machine has
+   * SIGNED for it on this socket; until then every command and terminal is
+   * marked, so a lowering takes effect at the next signature, not the next ack.
+   */
+  describe('LEN-19 — a lowering is enforced before the machine acknowledges it', () => {
+    const sendOn = async (row: Partial<SigningSibling>, acked: EnvSocketFacts['accessLevelAcked'], frame: Parameters<EnvBridgeClient['sendGrant']>[0]['frame'] = FRAME) => {
+      const { c } = withRow(row, null);
+      sockets.clear();
+      const ws = connect('env-1', acked === undefined ? {} : { accessLevelAcked: acked });
+      c.sendGrant({ envId: 'env-1', frame, principal }).catch(() => {});
+      await drain();
+      return wireGrant(ws);
+    };
+
+    it('THE FINDING: stored Ask me while the machine still holds Full access (lowering not yet acked) — the command is MARKED', async () => {
+      expect((await sendOn({ accessLevel: 'ask_me' }, 'full_access')).approvalRequired).toBe(true);
+    });
+
+    it('stored Full access the machine has not confirmed on this socket — marked', async () => {
+      expect((await sendOn({ accessLevel: 'full_access' }, undefined)).approvalRequired).toBe(true);
+      expect((await sendOn({ accessLevel: 'full_access' }, 'ask_me')).approvalRequired).toBe(true);
+    });
+
+    it('a terminal is marked the same way', async () => {
+      expect((await sendOn({ accessLevel: 'ask_me' }, 'full_access', { type: 'grant_pty_open', cols: 80, rows: 24, ephPub: Buffer.alloc(32).toString('base64') })).approvalRequired).toBe(true);
+    });
+
+    it('an Ask me exception keeps its mark while the stored level moves off Full access', async () => {
+      expect((await sendOn({ accessLevel: 'ask_me', agentExceptions: [{ agent: 'global', level: 'ask_me' }] }, 'full_access')).approvalRequired).toBe(true);
+    });
+
+    it('confirmed Full access with no exception — unmarked, commands run as the owner chose', async () => {
+      expect(await sendOn({ accessLevel: 'full_access' }, 'full_access')).not.toHaveProperty('approvalRequired');
+    });
+
+    it('a file read is never marked: Ask me and Full access decide it the same way', async () => {
+      expect(await sendOn({ accessLevel: 'ask_me' }, 'full_access', { type: 'grant_fs_read', paths: ['/a'] })).not.toHaveProperty('approvalRequired');
+    });
   });
 
   it('a computer with NO exceptions pays nothing: the asking agent is never looked up', async () => {

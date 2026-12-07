@@ -21,7 +21,7 @@ import { parseServerPolicy } from '@pagespace/lib/env-bridge/policy-types';
 import { askingAgentInProduction } from '@/lib/drive-envs/asking-agent';
 import { DESKTOP_PERMISSION_DENIED } from '@pagespace/lib/env-bridge/desktop-pairing';
 import { accessLevelBindingId, approvalRevokeBindingId, machineResultBindingId, pauseBindingId, type AccessLevelFrame, type MachineResultFrame, type PauseFrame, type RevokeFrame } from '@pagespace/lib/env-bridge/machine-signatures';
-import { parseAccessLevel } from '@pagespace/lib/env-bridge/access-level';
+import { parseAccessLevel, type AccessLevel } from '@pagespace/lib/env-bridge/access-level';
 import { agentExceptionFor, askMeApplies, parseAgentExceptions } from '@pagespace/lib/env-bridge/agent-exceptions';
 import type { ServerSigningKeyring } from '@pagespace/lib/env-bridge/server-signing-key';
 import { logger } from '@pagespace/lib/logging/logger-config';
@@ -68,6 +68,12 @@ export interface EnvSocketFacts {
   readonly envId: string;
   readonly machinePublicKey: string | null;
   readonly serverKeyId: string | null;
+  /**
+   * The access level the machine has SIGNED FOR on this socket (LEN-8's ack),
+   * or absent while none has been. LEN-19: what the server may rely on the
+   * machine to enforce — never the stored level alone.
+   */
+  readonly accessLevelAcked?: AccessLevel;
 }
 
 /**
@@ -132,7 +138,41 @@ export function storedExceptions(sibling: Pick<SigningSibling, 'agentExceptions'
  * here read as `undefined`, and the grant was signed.)
  */
 
-/** Whether this grant carries the Ask me mark (LEN-14): an Ask me exception for the asking agent, on a computer set to Full access. It can only lower. */
+/** The ops whose answer differs between Ask me and Full access: the only ones the mark changes. */
+const LEVEL_GATED_OPS: ReadonlySet<string> = new Set(['exec', 'pty_open']);
+
+/**
+ * Whether the server can rely on the machine running this request at Full
+ * access (LEN-19): the STORED level is Full access AND the machine has signed
+ * for Full access on this socket. Ask me and Full access sign the same ops, so
+ * the server cannot refuse its way to "ask" — only the mark can. Without this,
+ * a lowering (Full → Ask me) left the machine running every command silently
+ * until its next heartbeat ack (≤ 35 s, longer across replicas), and an
+ * unacknowledged raising was never a risk the mark needed to cover.
+ */
+export function machineConfirmedFullAccess(sibling: Pick<SigningSibling, 'accessLevel'>, acked: AccessLevel | undefined): boolean {
+  return parseAccessLevel(sibling.accessLevel) === 'full_access' && acked === 'full_access';
+}
+
+/**
+ * Whether this grant carries the Ask me mark: the request is decided at most
+ * at Ask me on the machine. Set for a command or terminal when the server has
+ * not seen the machine confirm Full access (LEN-19), or when the asking agent
+ * has an Ask me exception on a Full access computer (LEN-14). It can only lower.
+ */
+export function grantNeedsApprovalMark(input: {
+  readonly op: string;
+  readonly sibling: Pick<SigningSibling, 'agentExceptions' | 'accessLevel'>;
+  readonly acked: AccessLevel | undefined;
+  readonly agentPageId: string | null | undefined;
+  readonly hasExceptionList: boolean;
+}): boolean {
+  if (!LEVEL_GATED_OPS.has(input.op)) return false;
+  if (!machineConfirmedFullAccess(input.sibling, input.acked)) return true;
+  return input.hasExceptionList && approvalRequiredFor(input.sibling, input.agentPageId);
+}
+
+/** Whether the asking agent's exception asks for the mark (LEN-14): an Ask me exception, on a computer set to Full access. It can only lower. */
 export function approvalRequiredFor(sibling: Pick<SigningSibling, 'agentExceptions' | 'accessLevel'>, agentPageId: string | null | undefined): boolean {
   const exception = exceptionForAgent(sibling, agentPageId);
   return exception !== null && askMeApplies(exception.level, parseAccessLevel(sibling.accessLevel));
@@ -424,12 +464,13 @@ export class EnvBridgeClient {
     if (stored.kind === 'malformed') await refuseAgentNoAccess(sibling!, MALFORMED_WHY);
     if (stored.kind === 'list' && !askingAgent.resolved) await refuseAgentNoAccess(sibling!, UNRESOLVED_WHY);
     if (stored.kind === 'list' && exceptionForAgent(sibling!, askingAgent.agent)?.level === 'no_access') await refuseAgentNoAccess(sibling!, NO_ACCESS_WHY);
-    // The per-agent mark (LEN-14), decided from THAT row: the machine then asks for this one request at Full access.
-    const marked = stored.kind === 'list' && approvalRequiredFor(sibling!, askingAgent.agent);
-
     const ws = this.deps.getAuthorizedConnection(input.envId);
     const facts = ws ? this.deps.getSocketFacts(ws) : undefined;
     if (!ws || !facts) throw new EnvBridgeError('not_connected', `Environment ${input.envId} has no authorized bridge connection on this replica`, { envId: input.envId });
+    // The mark, decided from THAT row and this socket's ack: unless the machine has confirmed Full
+    // access (LEN-19), or for an agent with Ask me on a Full access computer (LEN-14), the machine
+    // asks for this one request. Nothing is awaited between here and the signature.
+    const marked = grantNeedsApprovalMark({ op, sibling: sibling!, acked: facts.accessLevelAcked, agentPageId: askingAgent.agent, hasExceptionList: stored.kind === 'list' });
 
     const signed = signGrantFrame({
       frame: input.frame,
@@ -741,7 +782,9 @@ export function getEnvBridgeClient(): EnvBridgeClient {
       }),
     getSocketFacts: (ws) => {
       const metadata = getEnvConnectionMetadata(ws);
-      return metadata ? { envId: metadata.envId, machinePublicKey: metadata.machinePublicKey, serverKeyId: metadata.serverKeyId } : undefined;
+      return metadata
+        ? { envId: metadata.envId, machinePublicKey: metadata.machinePublicKey, serverKeyId: metadata.serverKeyId, ...(metadata.accessLevelAcked !== undefined && { accessLevelAcked: metadata.accessLevelAcked }) }
+        : undefined;
     },
     keyring: loadKeyring,
     now: () => Date.now(),
