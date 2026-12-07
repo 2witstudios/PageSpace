@@ -510,6 +510,66 @@ describe('LEN-25 review — one notion of "indirect" for a direct exec and for `
   });
 });
 
+describe('LEN-25 re-review — a runner whose target is not pinned by the line is indirect', () => {
+  const exactOf = (request: NormalizedRequest) => [exactCommandSubject(request, hashCommand)];
+
+  it.each([
+    ['xargs running a wrapper', shell('cat todo.txt | xargs env')],
+    ['xargs running nohup', shell('cat todo.txt | xargs nohup')],
+    ['xargs running timeout', shell('cat todo.txt | xargs timeout 5')],
+    ['xargs running sudo', shell('cat todo.txt | xargs sudo')],
+    ['xargs with a replacement string as the command', shell('cat todo.txt | xargs -I{} {}')],
+    ['xargs -I with a custom replacement string', shell('cat todo.txt | xargs -I X X')],
+    ['xargs --replace', shell('cat todo.txt | xargs --replace=R R')],
+    ['find -exec running the found file', shell('find . -name run.sh -exec {} \\;')],
+    ['find -execdir running the found file', shell('find . -name run.sh -execdir {} +')],
+    ['find -exec running a wrapper', shell('find . -name run.sh -exec env {} \\;')],
+    ['sudo running a runner', shell('sudo xargs rm')],
+    ['xargs running env, directly', exec('xargs', ['env'])],
+    ['xargs -I{} {}, directly', exec('xargs', ['-I{}', '{}'])],
+    ['find -exec {}, directly', exec('find', ['.', '-name', 'run.sh', '-exec', '{}', ';'])],
+    ['find -ok env {}, directly', exec('find', ['.', '-ok', 'env', '{}', ';'])],
+  ])('given %s, approvalSubjects should be null — never remembered', (_label, request) => {
+    expect(approvalSubjects(request, withHash)).toBeNull();
+  });
+
+  it('controls: a runner running a named program, and `{}` as an ARGUMENT of find -exec, keep their exact line', () => {
+    for (const request of [shell('find . -name "*.tmp" -exec rm {} \\;'), exec('find', ['.', '-exec', 'rm', '{}', ';']), shell('cat list | xargs rm'), exec('xargs', ['rm'])]) {
+      expect(approvalSubjects(request, withHash), JSON.stringify(request)).toEqual(exactOf(request));
+    }
+  });
+
+  it.each(['stdbuf', 'setsid', 'ionice', 'taskset', 'chrt', 'flock', 'unbuffer', 'chroot', 'nsenter', 'busybox', 'caffeinate', 'arch'])(
+    'given the runner `%s`, it is never the program subject: at most its exact line, and nothing when it runs a shell',
+    (runner) => {
+      const request = shell(`${runner} -x npm test`);
+      expect(approvalSubjects(request, withHash)).toEqual(exactOf(request));
+      expect(approvalSubjects(shell(`${runner} -x bash -c 'rm x'`), withHash)).toBeNull();
+      expect(approvalSubjects(exec(runner, ['-x', 'bash', '-c', 'rm x']), withHash)).toBeNull();
+    },
+  );
+});
+
+describe('LEN-25 re-review — env options that change how the program is looked up', () => {
+  it.each([
+    ['env -u PATH', shell('env -u PATH git status')],
+    ['env --unset=PATH', shell('env --unset=PATH git status')],
+    ['env -u LD_PRELOAD', shell('env -u LD_PRELOAD git status')],
+    ['env -i', shell('env -i git status')],
+    ['env -', shell('env - git status')],
+    ['env --ignore-environment', shell('env --ignore-environment git status')],
+    ['env -i, directly', exec('env', ['-i', 'git', 'status'])],
+    ['env -u PATH, directly', exec('env', ['-u', 'PATH', 'git', 'status'])],
+  ])('given %s, there is no program subject (the line is unreadable → never remembered)', (_label, request) => {
+    expect(approvalSubjects(request, withHash)).toBeNull();
+  });
+
+  it('controls: an assignment or an unset that does not steer lookup keeps the program subject', () => {
+    expect(approvalSubjects(shell('env FOO=1 git status'), withHash)).toEqual(['exec:/usr/bin/git']);
+    expect(approvalSubjects(shell('env -u FOO git status'), withHash)).toEqual(['exec:/usr/bin/git']);
+  });
+});
+
 describe('LEN-25 review — an assignment that changes which program runs, or what it loads, makes the line indirect', () => {
   it.each([
     'PATH=/x git status',

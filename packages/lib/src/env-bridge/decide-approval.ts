@@ -296,13 +296,17 @@ const SIGNAL = /^\w+$/;
  */
 interface WrapperOptions {
   readonly flags: readonly string[];
-  readonly valued: readonly { readonly short?: string; readonly long?: string; readonly valid: RegExp }[];
+  readonly valued: readonly { readonly short?: string; readonly long?: string; readonly valid: { test(value: string): boolean } }[];
   /** `nice -5`: a bare negative number is an adjustment. */
   readonly bareNumber?: boolean;
 }
 
 const WRAPPER_OPTIONS: Readonly<Record<string, WrapperOptions>> = {
-  env: { flags: ['-', '-i', '--ignore-environment'], valued: [{ short: '-u', long: '--unset', valid: ENV_NAME }] },
+  // `env -i` / `env -` / `env -u PATH` change how env LOOKS UP the program (a
+  // default search path, not the daemon's PATH), so the name on the line no
+  // longer pins the binary that runs: they are not in the table (unreadable →
+  // indirect). `-u` of a variable that does not steer lookup is read.
+  env: { flags: [], valued: [{ short: '-u', long: '--unset', valid: { test: (name) => ENV_NAME.test(name) && !redirectsProgram(name) } }] },
   nice: { flags: [], valued: [{ short: '-n', long: '--adjustment', valid: INTEGER }], bareNumber: true },
   timeout: {
     flags: ['--preserve-status', '--foreground', '-v', '--verbose'],
@@ -345,7 +349,9 @@ function afterWrapperOptions(wrapper: string, tokens: readonly string[], start: 
   let index = start;
   for (;;) {
     const token = tokens[index];
-    if (token === undefined || !token.startsWith('-') || (token === '-' && !options.flags.includes('-'))) break;
+    // `env -` is `env -i`: it clears the environment, so it is unreadable like `-i`.
+    if (wrapper === 'env' && token === '-') return UNREADABLE;
+    if (token === undefined || !token.startsWith('-') || token === '-') break;
     if (token === '--') {
       index += 1;
       break;
@@ -498,8 +504,17 @@ function shellScript(args: readonly string[]): string | undefined {
  * hand a string to a shell; `case` hides its branches from the lexer.
  */
 const INDIRECT_COMMANDS = new Set(['eval', 'source', '.', 'su', 'watch', 'case', ...SCRIPT_SHELLS]);
-/** Programs that run another program named somewhere in their arguments. */
-const RUNNERS = new Set(['xargs', 'sudo', 'doas', 'exec']);
+/**
+ * Programs that run another program named somewhere in their arguments. They
+ * are never the program an approval is keyed on: a program approval of
+ * `stdbuf` would cover `stdbuf -oL bash -c '<anything>'`. At most their exact
+ * line is remembered, and only when no argument could be an unpinned
+ * program (`isRunnerTargetIndirect`).
+ */
+const RUNNERS = new Set([
+  'xargs', 'sudo', 'doas', 'exec',
+  'stdbuf', 'setsid', 'ionice', 'taskset', 'chrt', 'flock', 'unbuffer', 'chroot', 'nsenter', 'busybox', 'caffeinate', 'arch',
+]);
 const FIND_RUNS = /^-(exec|execdir|ok|okdir)$/;
 
 /**
@@ -513,6 +528,22 @@ function isIndirectWord(word: string): boolean {
   const name = word.startsWith('\\') ? word.slice(1) : word;
   return name.includes('/') || INDIRECT_COMMANDS.has(name);
 }
+
+/**
+ * May a runner's (or `find -exec`'s) argument be the program it runs, and still
+ * be pinned by the line? Not when it is indirect itself, a wrapper or runner
+ * (`xargs env` runs `env <words read from a file>`), or a replacement
+ * placeholder (`xargs -I{} {}`, `find … -exec {} \;`), which runs a program the
+ * line never names.
+ */
+function isRunnerTargetIndirect(word: string): boolean {
+  if (isIndirectWord(word) || word.includes('{')) return true;
+  const name = word.startsWith('\\') ? word.slice(1) : word;
+  return WRAPPERS.has(name) || RUNNERS.has(name);
+}
+
+/** `xargs -I R` / `-J R` / `-i` / `--replace`: xargs substitutes input into the line, so whatever word the replacement string is can be the program. */
+const XARGS_REPLACE = /^(-[IJi]|--replace)/;
 
 const INDIRECT = 'indirect' as const;
 type Indirect = typeof INDIRECT;
@@ -531,16 +562,27 @@ function readSimpleCommand(tokens: readonly string[]): string | null | Indirect 
   if (isIndirectWord(word)) return INDIRECT;
   const name = word.startsWith('\\') ? word.slice(1) : word;
   // A runner's target is somewhere in its arguments; any of them may be it.
-  if (RUNNERS.has(name)) return rest.some(isIndirectWord) ? INDIRECT : null;
+  if (RUNNERS.has(name)) {
+    if (name === 'xargs' && rest.some((token) => XARGS_REPLACE.test(token))) return INDIRECT;
+    return rest.some(isRunnerTargetIndirect) ? INDIRECT : null;
+  }
   if (name === 'find') {
     let running = false;
+    let commandWord = false;
     let pinned = true;
     for (const token of rest) {
       if (FIND_RUNS.test(token)) {
         running = true;
+        commandWord = true;
         pinned = false;
-      } else if (token === '-delete') pinned = false;
+        continue;
+      }
+      if (token === '-delete') pinned = false;
+      // The word after `-exec` is the program: `{}` or a wrapper/runner there runs
+      // what the line never names. `{}` as an ARGUMENT (`-exec rm {} \;`) is pinned.
+      else if (commandWord && isRunnerTargetIndirect(token)) return INDIRECT;
       else if (running && isIndirectWord(token)) return INDIRECT;
+      commandWord = false;
     }
     if (!pinned) return null;
   }
