@@ -212,7 +212,8 @@ describe('the tokenizer against bash — never a reading that differs from what 
   it('the three shapes from the review: what bash runs is what the seatbelt reads, and the subjects never remember less than runs', () => {
     expect(seatbelt('ls \r# ; rm -rf ~')).toBe('delete_home');
     expect(seatbelt("cat <<'E OF'\n'\nE OF\nrm -rf ~\nE")).toBe('delete_home');
-    expect(seatbelt("echo $'\\' X '\nrm -rf ~")).toBe('delete_home');
+    // dash ends `$'\\'` at its second quote, so the two shells disagree: it asks (unreadable).
+    expect(seatbelt("echo $'\\' X '\nrm -rf ~")).not.toBeNull();
     expect(seatbelt('r\\\nm -rf ~')).toBe('delete_home');
     for (const script of ['ls \r# ; rm -rf ~', "cat <<'E OF'\n'\nE OF\nrm -rf ~\nE", "echo $'\\' X '\nrm -rf ~"]) {
       const programs = shellCommandWords(script);
@@ -225,7 +226,8 @@ describe('the tokenizer against bash — never a reading that differs from what 
 
 describe('the /code-review shapes on #3120 (round 1)', () => {
   it('`$[ … ]` is arithmetic: a `<<` in it is no here-document, and the subjects do not read it', () => {
-    expect(seatbelt('echo $[1 <<2]\nrm -rf ~\n2]')).toBe('delete_home');
+    // To dash the `<<` opens a here-document, so the two shells disagree: it asks (unreadable).
+    expect(seatbelt('echo $[1 <<2]\nrm -rf ~\n2]')).not.toBeNull();
     expect(indirect('echo $[1 <<2]\nrm -rf ~\n2]')).toBe(true);
     expect(indirect('echo $[1+2]')).toBe(true);
   });
@@ -311,6 +313,23 @@ describe('the /code-review shapes on #3120 (round 2)', () => {
       expect(indirect(script), script).toBe(true);
     }
     expect(shellCommandWords("printf '%s' x")).toEqual(['printf']);
+  });
+});
+
+describe('where bash and dash read the text differently, the seatbelt asks (re-review at 89223f53e)', () => {
+  it('a `$\'…\'` run holding an escaped quote (dash ends it at the first `\'`)', () => {
+    for (const script of ["x $'\\'\nrm -rf ~\nx '", "sh -c \"x \\$'\\\\'; rm -rf ~; x '\"", "cat <<$'E\\'OF'\nrm -rf ~\nE\\\nOF"]) {
+      expect(seatbelt(script), script).not.toBeNull();
+    }
+    // No escaped quote: both shells end the run at the same place.
+    expect(seatbelt("printf $'a\\tb\\n'")).toBeNull();
+  });
+
+  it('a `<<` inside `$[` with a line after it (to dash `$[` is literal, so it opens a here-document)', () => {
+    for (const script of ["x $[; cat <<EOF ]\n'\nEOF\nrm -rf ~\n'", 'echo $[1 <<2]\nrm -rf ~']) {
+      expect(seatbelt(script), script).not.toBeNull();
+    }
+    expect(seatbelt('echo $[1 <<2]')).toBeNull();
   });
 });
 

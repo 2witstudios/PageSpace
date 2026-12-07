@@ -762,11 +762,10 @@ export function splitCommands(script: string, policy: ReadPolicy): string[][] | 
       const newline = script.indexOf('\n', i);
       if (newline !== -1 && (bareDoubleParen || close === -1 || newline < close)) return null;
     }
-    // bash's `$[ … ]` is arithmetic too: a `<<` in it is a shift only when the `]` closes on its line.
-    if (quote === null && bracketArithmetic > 0 && ch === '<' && script[i + 1] === '<') {
-      const close = script.indexOf(']', i);
-      const newline = script.indexOf('\n', i);
-      if (newline !== -1 && (close === -1 || newline < close)) return null;
+    // bash's `$[ … ]` is arithmetic, but to dash it is literal text, so a `<<` in it opens a
+    // here-document there. Like a bare `((`, a `<<` inside `$[` with any line after it is unreadable.
+    if (quote === null && bracketArithmetic > 0 && ch === '<' && script[i + 1] === '<' && script.includes('\n', i)) {
+      return null;
     }
     if (quote === null && arithmetic === 0 && bracketArithmetic === 0 && ch === '<' && script[i + 1] === '<') {
       const stripTabs = script[i + 2] === '-';
@@ -781,6 +780,8 @@ export function splitCommands(script: string, policy: ReadPolicy): string[][] | 
       const delimiter = dequote(raw);
       if (delimiter.length === 0) return null;
       if (strict && (raw.includes('$') || raw.includes('`'))) return null;
+      // bash and dash end a `$'…'` delimiter at different quotes (dash has no ANSI-C quoting).
+      if (raw.includes("$'")) return null;
       heredocs.push({ delimiter, stripTabs, quoted: /['"\\]/.test(raw) });
       endWord();
       i = at - 1;
@@ -805,10 +806,12 @@ export function splitCommands(script: string, policy: ReadPolicy): string[][] | 
     // Double quotes do NOT stop substitution (Codex P1 on #2583): `"$(…)"`, `"\`…\`"` and `"${…}"`
     // run commands exactly as they would unquoted. Single quotes are literal (POSIX).
     if (strict && substitutesAt(script, i, quote === '"')) return null;
-    // ANSI-C quoting (seatbelt only; the subjects returned above): one quoted run whose `\'` does not close it.
+    // ANSI-C quoting (seatbelt only; the subjects returned above): to bash one quoted run whose `\'`
+    // does not close it. dash has no ANSI-C quoting and ends the run at the first `'`, so when the
+    // run holds an escaped `'` the two shells split the script differently: unreadable.
     if (quote === null && ch === '$' && script[i + 1] === "'") {
       const end = ansiQuoteEnd(script, i);
-      if (end === null) return null;
+      if (end === null || script.slice(i + 2, end - 1).includes("'")) return null;
       current += script.slice(i, end);
       i = end - 1;
       continue;
