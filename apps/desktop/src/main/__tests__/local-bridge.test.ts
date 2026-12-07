@@ -499,3 +499,110 @@ describe('LEN-7 — a pairing made before access levels chooses one the next tim
     expect(deps.fork).toHaveBeenCalledOnce();
   });
 });
+
+/**
+ * LEN-28 — each computer's consent dialog is its own. Removing one computer
+ * abandons only that computer's dialog; a sign-out or quit still abandons all.
+ */
+describe('LEN-28 — two computers, two consent dialogs', () => {
+  const envB = 'y'.repeat(24);
+  const requestB = 'b'.repeat(43);
+  const pairingB = { ...pairing, envId: envB, enrollmentId: `dsk_${envB}`, driveName: 'Other' };
+
+  function twoComputers() {
+    const saved = new Map<string, string>();
+    deps.keychain.mockImplementation(async (action: string, id: string, data: string) => {
+      if (action === 'write' || action === 'update') saved.set(id, data);
+      if (action === 'delete') saved.delete(id);
+      return action === 'read' ? saved.get(id) : undefined;
+    });
+    const levels = new Map<string, string | null>([[envId, 'ask_me'], [envB, 'ask_me']]);
+    const patches: string[] = [];
+    deps.fetch.mockImplementation(async (url: URL, options: RequestInit) => {
+      const body = JSON.parse(String(options.body));
+      if (body.action === 'inspect') return Response.json(body.requestId === requestB ? pairingB : pairing);
+      if (body.action === 'status') return Response.json({ enrolled: true, accessLevel: levels.get(body.envId) ?? null });
+      patches.push(url.pathname);
+      return Response.json({ accessLevel: body.accessLevel });
+    });
+    const workers = new Map<string, EventEmitter & { send: ReturnType<typeof vi.fn>; kill: ReturnType<typeof vi.fn> }>();
+    deps.fork.mockReset().mockImplementation(() => {
+      const child = Object.assign(new EventEmitter(), {
+        send: vi.fn((message: { credential: { envId: string } }) => { workers.set(message.credential.envId, child); }),
+        kill: vi.fn(() => { queueMicrotask(() => child.emit('close')); return true; }),
+      });
+      return child;
+    });
+    return { saved, levels, patches, workers };
+  }
+
+  function submenuOf(bridge: Awaited<ReturnType<typeof loadBridge>>, prefix: string) {
+    const item = bridge.localBridgeMenuItems().find((entry) => entry.label?.startsWith(prefix));
+    if (!item || !Array.isArray(item.submenu)) throw new Error(`No menu for ${prefix}`);
+    return item.submenu;
+  }
+
+  test('removing computer A while B’s consent dialog is open leaves B’s dialog open: B connects at the level its owner chooses', async () => {
+    const state = twoComputers();
+    const bridge = await loadBridge();
+    expect(await bridge.pairLocalBridge(requestId)).toBe(true);
+    expect(await bridge.pairLocalBridge(requestB)).toBe(true);
+    expect(state.workers.size).toBe(2);
+
+    // B becomes a computer paired before levels: disconnect it, and reconnecting asks its owner for a level.
+    const { accessLevel: _level, ...older } = JSON.parse(state.saved.get(envB)!);
+    state.saved.set(envB, JSON.stringify({ ...older, permissions: { write: false, execute: false, terminal: false } }));
+    state.levels.set(envB, null);
+    submenuOf(bridge, 'Other').find((entry) => entry.label === 'Disconnect')?.click?.(undefined as never, undefined, undefined as never);
+    await vi.waitFor(() => expect(submenuOf(bridge, 'Other').find((entry) => entry.label === 'Reconnect')?.enabled).toBe(true));
+
+    let answerB: (raw: string | null) => void = () => {};
+    deps.consent.mockImplementationOnce(() => new Promise<string | null>((resolve) => { answerB = resolve; }));
+    const forksBefore = deps.fork.mock.calls.length;
+    submenuOf(bridge, 'Other').find((entry) => entry.label === 'Reconnect')?.click?.(undefined as never, undefined, undefined as never);
+    await vi.waitFor(() => expect(deps.consent).toHaveBeenCalledTimes(3));
+
+    // A is revoked while B's dialog is open: A is removed.
+    state.workers.get(envId)!.emit('message', 'revoked');
+    await vi.waitFor(() => expect(state.saved.has(envId)).toBe(false));
+    expect(bridge.localBridgeMenuItems().some((entry) => entry.label?.startsWith('Project'))).toBe(false);
+
+    // B's owner answers the dialog that is still theirs: B connects at that level.
+    answerB(JSON.stringify({ accessLevel: 'files_only' }));
+    await vi.waitFor(() => expect(deps.fork.mock.calls.length).toBe(forksBefore + 1));
+    expect(state.patches).toEqual([`/api/drives/drive/envs/${envB}`]);
+    expect(JSON.parse(state.saved.get(envB)!)).toMatchObject({ accessLevel: 'files_only' });
+  });
+});
+
+describe('LEN-28 — the consent dialog registry', () => {
+  test('removing A aborts A’s dialog and only A’s; a sign-out or quit aborts every dialog', async () => {
+    const { createPermissionDialogs } = await import('../local-bridge-permission-dialog');
+    const dialogs = createPermissionDialogs();
+    const a = dialogs.open('a');
+    const b = dialogs.open('b');
+    expect(dialogs.isOpen()).toBe(true);
+
+    dialogs.abort('a');
+    expect(a.signal.aborted).toBe(true);
+    expect(b.signal.aborted).toBe(false);
+
+    const c = dialogs.open('c');
+    dialogs.abortAll();
+    expect(b.signal.aborted).toBe(true);
+    expect(c.signal.aborted).toBe(true);
+  });
+
+  test('a dialog that closes frees only its own slot — never a newer dialog for the same computer', async () => {
+    const { createPermissionDialogs } = await import('../local-bridge-permission-dialog');
+    const dialogs = createPermissionDialogs();
+    const first = dialogs.open('a');
+    const second = dialogs.open('a');
+    dialogs.close('a', first);
+    expect(dialogs.isOpen()).toBe(true);
+    dialogs.abort('a');
+    expect(second.signal.aborted).toBe(true);
+    dialogs.close('a', second);
+    expect(dialogs.isOpen()).toBe(false);
+  });
+});

@@ -18,7 +18,7 @@ import { APP_IDENTITY } from '../shared/current-app-identity';
 import { getAppOrigin } from './app-url';
 import { getOrLoadSession } from './auth-session';
 import { bridgeConsent, bridgeKeychain, localBridgeNativeExecutable, stopNativeBridgeTools, windowsBridgeRootId } from './local-bridge-native';
-import { parseDesktopConsent, windowsBridgeConsent, bridgeConsentDialog } from './local-bridge-permission-dialog';
+import { createPermissionDialogs, parseDesktopConsent, windowsBridgeConsent, bridgeConsentDialog } from './local-bridge-permission-dialog';
 import { windowsBridgeKey } from './local-bridge-windows';
 import { logger } from './logger';
 import { SESSION_COOKIE_NAME } from './session-cookie';
@@ -58,8 +58,8 @@ const removing = new Set<string>();
 let generation = 0;
 let suspensions = 0;
 let pairingInProgress = false;
-/** Set while a consent dialog can be open, so a sign-out or quit can abandon its result. */
-let permissionDialog: AbortController | undefined;
+/** The consent dialogs that can be open, per computer, so a removal, sign-out or quit can abandon their result. */
+const permissionDialogs = createPermissionDialogs();
 let permissionSave: Promise<unknown> | undefined;
 let issuingPairing = false;
 let pendingPairing: { driveId: string; origin: string; generation: number; deadline: number; userCode: string } | undefined;
@@ -136,7 +136,7 @@ function localMachineName() {
 }
 
 export async function startLocalBridgePairing(driveId: string, surface: DesktopPairingSurface) {
-  if (isQuitting || suspensions > 0 || pairingInProgress || permissionDialog !== undefined || issuingPairing) return false;
+  if (isQuitting || suspensions > 0 || pairingInProgress || permissionDialogs.isOpen() || issuingPairing) return false;
   const origin = getAppOrigin();
   const existing = pendingPairing;
   if (existing?.generation === generation && existing.origin === origin && existing.deadline > Date.now()) {
@@ -167,7 +167,7 @@ export async function startLocalBridgePairing(driveId: string, surface: DesktopP
     try {
       const { status } = desktopPairingDecision.parse(await callPairing(origin, { action: 'poll', userCode, deviceCode }));
       if (!current()) return;
-      if (status === 'pending' || pairingInProgress || permissionDialog !== undefined) {
+      if (status === 'pending' || pairingInProgress || permissionDialogs.isOpen()) {
         setTimeout(() => void poll(), 4_000).unref();
         return;
       }
@@ -206,24 +206,17 @@ const enrollmentStatus = ({ origin, ownerId, driveId, envId }: SavedPairing) =>
   callPairing(origin, { action: 'status', ownerId, driveId, envId }).then((status) => enrollmentStatusSchema.parse(status));
 
 /** The ONE consent dialog (LEN-10): account, drive, folder and the three levels, drawn natively on macOS. */
-async function askConsent(details: DesktopConsentDetails): Promise<AccessLevel | null> {
+async function askConsent(details: DesktopConsentDetails, signal: AbortSignal): Promise<AccessLevel | null> {
   const content = desktopConsentContent(details);
-  if (process.platform === 'win32') {
-    const controller = new AbortController();
-    permissionDialog = controller;
-    try {
-      return await windowsBridgeConsent(content, controller.signal);
-    } finally {
-      permissionDialog = undefined;
-    }
-  }
+  if (process.platform === 'win32') return windowsBridgeConsent(content, signal);
   return parseDesktopConsent(await bridgeConsent(content));
 }
 
 async function removeEnrollment(envId: string) {
   if (removing.has(envId)) return;
   removing.add(envId);
-  permissionDialog?.abort();
+  // Only this computer's dialog: another computer's consent stays open (LEN-28).
+  permissionDialogs.abort(envId);
   try {
     await stopBridge(envId);
     await permissionSave?.catch(() => undefined);
@@ -306,14 +299,13 @@ async function chooseAccessLevel(pairing: SavedPairing, expectedGeneration: numb
     await savePairing(envId, chosen);
     return chosen;
   }
-  const controller = new AbortController();
-  permissionDialog = controller;
+  const controller = permissionDialogs.open(envId);
   updateMenu();
   let level: AccessLevel | null;
   try {
-    level = await askConsent({ account: pairing.account, origin, drive: pairing.driveName, folder: pairing.root });
+    level = await askConsent({ account: pairing.account, origin, drive: pairing.driveName, folder: pairing.root }, controller.signal);
   } finally {
-    permissionDialog = undefined;
+    permissionDialogs.close(envId, controller);
     updateMenu();
   }
   if (generation !== expectedGeneration || controller.signal.aborted) return undefined;
@@ -377,7 +369,7 @@ async function stopBridge(envId: string) {
 
 export async function withLocalBridgesStopped<T>(action: () => T | Promise<T>): Promise<T> {
   generation += 1;
-  permissionDialog?.abort();
+  permissionDialogs.abortAll();
   suspensions += 1;
   updateMenu();
   try {
@@ -545,7 +537,7 @@ async function editBridgePermissions(envId: string) {
 
 export async function pairLocalBridge(requestId: unknown) {
   const id = desktopPairingId.safeParse(requestId);
-  if (!id.success || pairingInProgress || permissionDialog !== undefined || isQuitting || suspensions > 0) return false;
+  if (!id.success || pairingInProgress || permissionDialogs.isOpen() || isQuitting || suspensions > 0) return false;
   pairingInProgress = true;
   const expectedGeneration = generation;
   try {
@@ -576,8 +568,7 @@ export async function pairLocalBridge(requestId: unknown) {
     // minutes ago, possibly in the other pairing direction — and nothing told them that their file browser
     // was about to appear, or why. One dialog says what is happening, names the account and the drive this
     // computer will be paired to, and offers a way out that connects nothing.
-    const notice = new AbortController();
-    permissionDialog = notice;
+    const notice = permissionDialogs.open(pairing.envId);
     let proceed: boolean;
     try {
       proceed = await bridgeConsentDialog(
@@ -592,7 +583,7 @@ export async function pairLocalBridge(requestId: unknown) {
         ['Choose folder', 'Not now'], notice.signal, mainWindow, 0,
       ).then((pick) => !notice.signal.aborted && pick.response === 0, () => false);
     } finally {
-      permissionDialog = undefined;
+      permissionDialogs.close(pairing.envId, notice);
     }
     if (generation !== expectedGeneration || getAppOrigin() !== origin) return false;
     if (!proceed) throw new PairingError('The folder prompt was dismissed. Choose Connect this computer again to retry.', 400);
@@ -616,13 +607,12 @@ export async function pairLocalBridge(requestId: unknown) {
 
     // THE CONSENT (LEN-10): one dialog naming the account, the drive and this folder, offering the three
     // access levels with Ask me selected — and asking once before it gives Full access.
-    const controller = new AbortController();
-    permissionDialog = controller;
+    const controller = permissionDialogs.open(pairing.envId);
     let consent: AccessLevel | null;
     try {
-      consent = await askConsent({ account: pairing.account, origin, drive: pairing.driveName, folder: root });
+      consent = await askConsent({ account: pairing.account, origin, drive: pairing.driveName, folder: root }, controller.signal);
     } finally {
-      permissionDialog = undefined;
+      permissionDialogs.close(pairing.envId, controller);
     }
     if (generation !== expectedGeneration || getAppOrigin() !== origin) return false;
     if (consent === null) {
@@ -659,7 +649,6 @@ export async function pairLocalBridge(requestId: unknown) {
     if (generation === expectedGeneration) showError(error);
     return false;
   } finally {
-    permissionDialog = undefined;
     pairingInProgress = false;
   }
 }
@@ -693,7 +682,7 @@ export function localBridgeMenuItems(): MenuItemConstructorOptions[] {
   return [...Array.from(journals.values(), ({ label, envId }) => {
     const active = running.get(envId);
     const busy = starting.has(envId) || stopping.has(envId) || removing.has(envId);
-    const dialogOpen = permissionDialog !== undefined;
+    const dialogOpen = permissionDialogs.isOpen();
     const canChange = !busy && !dialogOpen && !isQuitting && suspensions === 0;
     const status = active?.status ?? (starting.has(envId) ? 'Reconnecting' : 'Disconnected');
     return {
