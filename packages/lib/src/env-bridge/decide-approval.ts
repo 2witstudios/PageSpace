@@ -44,7 +44,14 @@
  * (`isIndirectCommand`). Otherwise approving `sh -c 'eval "$(cat cmd.txt)"'`
  * once would let the agent rewrite `cmd.txt` and run anything under that
  * approval. Anything the lexer cannot read counts as indirect: unsure means
- * ask.
+ * ask. Indirection is decided FIRST, with one reader for both paths: a
+ * direct exec is read as one simple command of a script (`readExec`), its
+ * wrappers (`env`, `nice -n 5`, `timeout -s KILL 5`, …) looked through with
+ * their option values consumed — an option the table cannot read is
+ * indirect — so `env bash -c …` and `/opt/tool` are never remembered, and a
+ * wrapper or runner (`sudo`, `xargs`) is never itself the program. Only a
+ * shell named by PATH or living in `/bin` or `/usr/bin` has its `-c` script
+ * read; a shell anywhere else is a program run by a path.
  *
  * THE `chat` SCOPE. The chat card's main button remembers an answer for the
  * current chat. That is the `chat` scope: held by the daemon process like
@@ -148,10 +155,26 @@ export type ApprovalMatch = 'covered' | 'ask' | 'expired';
 
 export const SCRIPT_SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh']);
 const BUILTINS = new Set(['cd', 'echo', 'export', 'pwd', 'true', 'false', 'test', '[', 'set', 'unset', 'printf', 'read', 'exit', 'return', 'shift', 'wait', 'type', 'alias', 'umask', 'ulimit', 'trap', 'hash', 'times', 'getopts', 'let', 'local', 'readonly', ':']);
-/** Words after which the next word is the command: a wrapper we look through. */
-const WRAPPERS = new Set(['env', 'nohup', 'time', 'nice', 'timeout', 'command', 'builtin']);
-/** Words that run something we cannot see: never a subject. */
-const OPAQUE = new Set(['eval', 'exec', 'source', '.', 'xargs', 'sudo', 'doas', 'su', 'watch', 'case', ...SCRIPT_SHELLS]);
+/**
+ * The directories a shell named by PATH is trusted from (`/bin/sh -c …` reads
+ * like `sh -c …`). A shell anywhere else is a program run by a path: the file
+ * can be anything, so the line is indirect.
+ */
+const SYSTEM_SHELL_DIRS = new Set(['/bin', '/usr/bin']);
+const ENV_NAME = /^[A-Za-z_]\w*$/;
+
+/**
+ * Variables that change WHICH program a name runs (`PATH`) or what it loads
+ * before its own code (`LD_*`, `DYLD_*`; `BASH_ENV`/`ENV` for a shell). With one
+ * of them set, the name on the line no longer says what runs, so the line is
+ * indirect — whether set by a leading assignment, by `env NAME=…`, or in the
+ * request's own environment.
+ */
+function redirectsProgram(name: string): boolean {
+  return name === 'PATH' || name === 'BASH_ENV' || name === 'ENV' || name.startsWith('LD_') || name.startsWith('DYLD_');
+}
+const INTEGER = /^[-+]?\d+$/;
+const DURATION = /^\d+(\.\d+)?[smhd]?$/;
 /** Control keywords that precede a command on the same segment. */
 const PRECEDING_KEYWORDS = new Set(['if', 'then', 'else', 'elif', 'while', 'until', 'do', '!', '{', '(']);
 /** Segments that are pure syntax, not commands. */
@@ -260,14 +283,130 @@ function words(segment: string): string[] {
   return out;
 }
 
+/** A wrapper whose options could not be read: the command it runs is unknown, so the line is indirect. */
+const UNREADABLE = 'unreadable' as const;
+type Unreadable = typeof UNREADABLE;
+
+const SIGNAL = /^\w+$/;
+
+/**
+ * One wrapper option the table below can read: `flags` take no value;
+ * `valued` take one, as the next word (`-n 5`), glued to a short option
+ * (`-n5`) or after `=` on a long one (`--adjustment=5`).
+ */
+interface WrapperOptions {
+  readonly flags: readonly string[];
+  readonly valued: readonly { readonly short?: string; readonly long?: string; readonly valid: RegExp }[];
+  /** `nice -5`: a bare negative number is an adjustment. */
+  readonly bareNumber?: boolean;
+}
+
+const WRAPPER_OPTIONS: Readonly<Record<string, WrapperOptions>> = {
+  env: { flags: ['-', '-i', '--ignore-environment'], valued: [{ short: '-u', long: '--unset', valid: ENV_NAME }] },
+  nice: { flags: [], valued: [{ short: '-n', long: '--adjustment', valid: INTEGER }], bareNumber: true },
+  timeout: {
+    flags: ['--preserve-status', '--foreground', '-v', '--verbose'],
+    valued: [
+      { short: '-s', long: '--signal', valid: SIGNAL },
+      { short: '-k', long: '--kill-after', valid: DURATION },
+    ],
+  },
+  time: { flags: ['-p'], valued: [] },
+  command: { flags: ['-p'], valued: [] },
+  nohup: { flags: [], valued: [] },
+  builtin: { flags: [], valued: [] },
+};
+
+/** How many words the option at `tokens[index]` takes (itself and its value), or 0 when it cannot be read. */
+function optionWidth(options: WrapperOptions, tokens: readonly string[], index: number): number {
+  const token = tokens[index] as string;
+  if (options.flags.includes(token)) return 1;
+  if (options.bareNumber === true && /^-\d+$/.test(token)) return 1;
+  for (const { short, long, valid } of options.valued) {
+    if (token === short || token === long) {
+      const value = tokens[index + 1];
+      return value !== undefined && valid.test(value) ? 2 : 0;
+    }
+    if (long !== undefined && token.startsWith(`${long}=`)) return valid.test(token.slice(long.length + 1)) ? 1 : 0;
+    if (short !== undefined && token.startsWith(short) && token.length > short.length) return valid.test(token.slice(short.length)) ? 1 : 0;
+  }
+  return 0;
+}
+
+/**
+ * The index of the command word after one wrapper's options (`tokens[start]`
+ * is the first word after the wrapper), consuming each supported option's
+ * VALUE too — `nice -n 5 ./x` runs `./x`, not `5` — or `unreadable` for an
+ * option the table does not know (`env -S`, `env -C`, `nice -q`, …).
+ */
+function afterWrapperOptions(wrapper: string, tokens: readonly string[], start: number): number | Unreadable {
+  const options = WRAPPER_OPTIONS[wrapper];
+  if (options === undefined) return UNREADABLE;
+  let index = start;
+  for (;;) {
+    const token = tokens[index];
+    if (token === undefined || !token.startsWith('-') || (token === '-' && !options.flags.includes('-'))) break;
+    if (token === '--') {
+      index += 1;
+      break;
+    }
+    const width = optionWidth(options, tokens, index);
+    if (width === 0) return UNREADABLE;
+    index += width;
+  }
+  // `timeout` takes its DURATION before the command.
+  if (wrapper === 'timeout') {
+    const duration = tokens[index];
+    if (duration === undefined || !DURATION.test(duration)) return UNREADABLE;
+    index += 1;
+  }
+  return index;
+}
+
+/** Words after which the next word is the command: a wrapper we look through (its options read by `afterWrapperOptions`). */
+const WRAPPERS = new Set(['env', 'nohup', 'time', 'nice', 'timeout', 'command', 'builtin']);
+
+/**
+ * The command a simple command's words run, from its command word on, after
+ * the env assignments (`assignments`: a shell segment may start with them; a
+ * direct exec may not) and the wrappers that precede it — `null` when nothing
+ * runs (`env` alone), `unreadable` when a wrapper's options cannot be read or
+ * an assignment redirects what runs (`PATH=/x git`, `redirectsProgram`).
+ */
+function stripWrappers(tokens: readonly string[], assignments: boolean): string[] | null | Unreadable {
+  let index = 0;
+  let assigning = assignments;
+  for (;;) {
+    const token = tokens[index];
+    if (token === undefined) break;
+    if (assigning && ENV_ASSIGNMENT.test(token)) {
+      if (redirectsProgram(token.slice(0, token.indexOf('=')))) return UNREADABLE;
+      index += 1;
+      continue;
+    }
+    if (WRAPPERS.has(token)) {
+      const next = afterWrapperOptions(token, tokens, index + 1);
+      if (next === UNREADABLE) return UNREADABLE;
+      index = next;
+      // `env FOO=1 git`: assignments are env's own operands.
+      assigning = assignments || token === 'env';
+      continue;
+    }
+    break;
+  }
+  const command = tokens.slice(index);
+  return command.length === 0 ? null : command;
+}
+
 /**
  * The words of one simple command from its command word on — after the
  * control keywords, env assignments and wrappers that precede it — or `null`
  * when the segment runs no program (pure syntax, `for x in …`, assignments
- * only). Shared by `shellCommandWords` and `isIndirectCommand`, so what an
- * approval is keyed on and what it refuses to remember read the same word.
+ * only), or `unreadable`. The same `stripWrappers` reads a direct exec, so what
+ * an approval is keyed on and what it refuses to remember read the same word
+ * on both paths.
  */
-function segmentCommand(segment: string): string[] | null {
+function segmentCommand(segment: string): string[] | null | Unreadable {
   let tokens = words(segment.trim());
   // Grouping and control keywords that precede the command on this segment.
   while (tokens.length > 0) {
@@ -289,25 +428,7 @@ function segmentCommand(segment: string): string[] | null {
   // `for x in …` names no program on its own segment; `case` is opaque (handled below).
   if (tokens[0] === 'for' || tokens[0] === 'select' || tokens[0] === 'function') return null;
   // Env assignments and wrappers, repeatedly (`env FOO=1 nohup git …`).
-  let index = 0;
-  for (;;) {
-    const token = tokens[index];
-    if (token === undefined) break;
-    if (ENV_ASSIGNMENT.test(token)) {
-      index += 1;
-      continue;
-    }
-    if (WRAPPERS.has(token)) {
-      index += 1;
-      // Skip the wrapper's own options (`timeout 5`, `nice -n 5` are approximated: any leading `-option` word).
-      while (tokens[index] !== undefined && (tokens[index] as string).startsWith('-')) index += 1;
-      if (token === 'timeout' && tokens[index] !== undefined && /^\d/.test(tokens[index] as string)) index += 1;
-      continue;
-    }
-    break;
-  }
-  const command = tokens.slice(index);
-  return command.length === 0 ? null : command;
+  return stripWrappers(tokens, true);
 }
 
 /**
@@ -317,20 +438,8 @@ function segmentCommand(segment: string): string[] | null {
  * "I am not sure" must mean "ask", never "assume".
  */
 export function shellCommandWords(script: string): string[] | null {
-  const segments = splitSegments(script);
-  if (segments === null) return null;
-  const out: string[] = [];
-  for (const segment of segments) {
-    const tokens = segmentCommand(segment);
-    const word = tokens?.[0];
-    if (tokens === null || word === undefined) continue; // no program runs on this segment
-    if (word.startsWith('"') || word.startsWith("'") || word.includes('$') || word.includes('`')) return null;
-    const name = word.startsWith('\\') ? word.slice(1) : word;
-    if (OPAQUE.has(name) || OPAQUE.has(basename(name))) return null;
-    if (name === 'find' && tokens.slice(1).some((t) => /^-(exec|execdir|ok|okdir|delete)$/.test(t))) return null;
-    out.push(name);
-  }
-  return out.length === 0 ? null : out;
+  const reading = readScript(script);
+  return reading === INDIRECT ? null : reading;
 }
 
 /**
@@ -405,22 +514,86 @@ function isIndirectWord(word: string): boolean {
   return name.includes('/') || INDIRECT_COMMANDS.has(name);
 }
 
-/** One simple command (its command word first) runs something the line does not show. */
-function isIndirectSimpleCommand(tokens: readonly string[]): boolean {
+const INDIRECT = 'indirect' as const;
+type Indirect = typeof INDIRECT;
+
+/**
+ * Read one simple command (its command word first, wrappers already looked
+ * through): `indirect` when it runs something the line does not show; the
+ * program NAME it runs when that name is all it runs; `null` when it runs
+ * something visible on the line that no program name pins — a runner (`xargs
+ * rm`, `sudo rm x`) or `find -exec`/`-delete` — which can be remembered only by
+ * its exact line.
+ */
+function readSimpleCommand(tokens: readonly string[]): string | null | Indirect {
   const [word, ...rest] = tokens;
-  if (word === undefined) return false;
-  if (isIndirectWord(word)) return true;
+  if (word === undefined) return null;
+  if (isIndirectWord(word)) return INDIRECT;
   const name = word.startsWith('\\') ? word.slice(1) : word;
   // A runner's target is somewhere in its arguments; any of them may be it.
-  if (RUNNERS.has(name)) return rest.some(isIndirectWord);
+  if (RUNNERS.has(name)) return rest.some(isIndirectWord) ? INDIRECT : null;
   if (name === 'find') {
     let running = false;
+    let pinned = true;
     for (const token of rest) {
-      if (FIND_RUNS.test(token)) running = true;
-      else if (running && isIndirectWord(token)) return true;
+      if (FIND_RUNS.test(token)) {
+        running = true;
+        pinned = false;
+      } else if (token === '-delete') pinned = false;
+      else if (running && isIndirectWord(token)) return INDIRECT;
     }
+    if (!pinned) return null;
   }
-  return false;
+  return name;
+}
+
+/**
+ * Read a `sh -c` script: `indirect` when any simple command in it is (or the
+ * lexer cannot read it), otherwise every program name it runs in order, or
+ * `null` when some command has no program name (or none runs at all).
+ */
+function readScript(script: string): string[] | null | Indirect {
+  // The strict split refuses every substitution, quoted or not, and unbalanced quoting.
+  const segments = splitSegments(script, true);
+  if (segments === null) return INDIRECT;
+  const names: string[] = [];
+  let pinned = true;
+  for (const segment of segments) {
+    const tokens = segmentCommand(segment);
+    if (tokens === UNREADABLE) return INDIRECT;
+    if (tokens === null) continue; // no program runs on this segment
+    const name = readSimpleCommand(tokens);
+    if (name === INDIRECT) return INDIRECT;
+    if (name === null) pinned = false;
+    else names.push(name);
+  }
+  return pinned && names.length > 0 ? names : null;
+}
+
+/** A shell named by PATH or by its path in a system directory: the script it is given decides what runs. */
+function isSystemShell(cmd: string): boolean {
+  const index = cmd.lastIndexOf('/');
+  if (!SCRIPT_SHELLS.has(basename(cmd))) return false;
+  return index === -1 || SYSTEM_SHELL_DIRS.has(cmd.slice(0, index));
+}
+
+/**
+ * Read a direct exec with the SAME rules as one simple command of a script:
+ * a system shell's `-c` script is read as a script; anything else is
+ * `[cmd, ...args]` with its wrappers looked through — so `env bash -c …`,
+ * `sudo sh -c …`, `nice -n 5 ./x` and `/opt/tool` are indirect, and a wrapper
+ * or runner is never itself the program.
+ */
+function readExec(cmd: string, args: readonly string[]): string[] | null | Indirect {
+  if (isSystemShell(cmd)) {
+    const script = shellScript(args);
+    return script === undefined ? INDIRECT : readScript(script);
+  }
+  const tokens = stripWrappers([cmd, ...args], false);
+  if (tokens === UNREADABLE) return INDIRECT;
+  if (tokens === null) return null;
+  const name = readSimpleCommand(tokens);
+  return name === INDIRECT ? INDIRECT : name === null ? null : [name];
 }
 
 /**
@@ -434,17 +607,7 @@ function isIndirectSimpleCommand(tokens: readonly string[]): boolean {
  * read (unbalanced quotes, `${…}`) counts as indirect — unsure means ask.
  */
 export function isIndirectCommand(cmd: string, args: readonly string[]): boolean {
-  if (cmd.includes('/')) return true;
-  if (!SCRIPT_SHELLS.has(cmd)) return isIndirectSimpleCommand([cmd, ...args]);
-  const script = shellScript(args);
-  if (script === undefined) return true;
-  // The strict split refuses every substitution, quoted or not, and unbalanced quoting.
-  const segments = splitSegments(script, true);
-  if (segments === null) return true;
-  return segments.some((segment) => {
-    const tokens = segmentCommand(segment);
-    return tokens !== null && isIndirectSimpleCommand(tokens);
-  });
+  return readExec(cmd, args) === INDIRECT;
 }
 
 /**
@@ -459,12 +622,16 @@ export function approvalSubjects(request: NormalizedRequest, deps: ApprovalMatch
     case 'exec': {
       const cmd = request.cmd;
       if (cmd === undefined || cmd.length === 0) return null;
-      const args = request.args ?? [];
-      const programs = programsOfScript(cmd, args, deps);
+      // Indirection first (LEN-25): what runs is not on the line, so nothing — not
+      // a program, not the exact line — may remember it.
+      // An environment that redirects what a program name runs makes it indirect too.
+      if (Object.keys(request.env).some(redirectsProgram)) return null;
+      const reading = readExec(cmd, request.args ?? []);
+      if (reading === INDIRECT) return null;
+      const programs = reading === null ? null : programSubjects(reading, deps);
       if (programs !== null) return programs;
-      // No program to key on (LEN-4): the request is keyed on its exact line,
-      // folder and environment — unless what it runs is not on the line at all (LEN-25).
-      if (deps.hashCommand === undefined || isIndirectCommand(cmd, args)) return null;
+      // No program to key on (LEN-4): the request is keyed on its exact line, folder and environment.
+      if (deps.hashCommand === undefined) return null;
       return [exactCommandSubject(request, deps.hashCommand)];
     }
     case 'fs_write': {
@@ -492,17 +659,8 @@ export function approvalSubjects(request: NormalizedRequest, deps: ApprovalMatch
   }
 }
 
-/** The program subjects of an exec — every program a `sh -c` script names, or the one program it runs — or `null` when any cannot be attributed. */
-function programsOfScript(cmd: string, args: readonly string[], deps: ApprovalMatchDeps): readonly string[] | null {
-  if (!SCRIPT_SHELLS.has(basename(cmd))) {
-    const subject = programSubject(cmd, deps);
-    return subject === null ? null : [subject];
-  }
-  // Only the `-c <script>` form is understood; any other way of driving a shell is opaque.
-  const script = shellScript(args);
-  if (script === undefined) return null;
-  const names = shellCommandWords(script);
-  if (names === null) return null;
+/** The program subjects of the names an exec runs, or `null` when any cannot be resolved. */
+function programSubjects(names: readonly string[], deps: ApprovalMatchDeps): readonly string[] | null {
   const subjects: string[] = [];
   for (const name of names) {
     const subject = programSubject(name, deps);
