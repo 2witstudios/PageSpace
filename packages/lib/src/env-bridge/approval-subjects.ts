@@ -70,6 +70,7 @@ import {
   redirectsProgram,
   shellScriptArgument,
   skipWrapperOptions,
+  SHELL_STRING_RUNNERS,
   splitCommands,
   stripKeywords,
   type Unreadable,
@@ -101,6 +102,8 @@ export interface ApprovalMatchDeps {
   readonly homedir?: string | null;
 }
 
+/** Builtins that take variable names as operands (`read NAME`, `printf -v NAME`, `unset NAME`, …). */
+const NAME_BUILTINS = new Set(['export', 'unset', 'printf', 'read', 'wait', 'getopts', 'local', 'readonly']);
 const BUILTINS = new Set(['cd', 'echo', 'export', 'pwd', 'true', 'false', 'test', '[', 'set', 'unset', 'printf', 'read', 'exit', 'return', 'shift', 'wait', 'type', 'umask', 'ulimit', 'times', 'getopts', 'local', 'readonly', ':']);
 /**
  * The directories a shell named by PATH is trusted from (`/bin/sh -c …` reads
@@ -174,7 +177,7 @@ export function shellCommandWords(script: string): string[] | null {
  * checked against this set (`isRunnerTargetIndirect`), a runner line that merely
  * mentions a shell's name (`xargs grep -l cmd`) is indirect too: fail closed.
  */
-const INDIRECT_COMMANDS = new Set(['eval', 'source', '.', 'su', 'watch', 'case', 'trap', 'alias', 'hash', 'let', ...NESTED_SHELLS]);
+const INDIRECT_COMMANDS = new Set(['eval', 'source', '.', 'watch', 'case', 'trap', 'alias', 'hash', 'let', 'declare', 'typeset', '[[', ...SHELL_STRING_RUNNERS, ...NESTED_SHELLS]);
 const FIND_RUNS = /^-(exec|execdir|ok|okdir)$/;
 
 /**
@@ -256,7 +259,11 @@ function readSimpleCommand(tokens: readonly string[]): string | null | Indirect 
   if (BUILTINS.has(name) && rest.some((token) => redirectsProgram(token.split('=')[0] as string))) return INDIRECT;
   // A builtin handed an array subscript with an expansion in it (`printf -v 'a[$(rm x)]'`, `read`,
   // `unset`, `local`): bash evaluates the subscript as arithmetic and runs it, quotes or not.
-  if (BUILTINS.has(name) && rest.some((token) => token.includes('[') && token.includes('$'))) return INDIRECT;
+  // A builtin that takes a variable NAME evaluates an array subscript in it as arithmetic, which
+  // runs a substitution held directly or in a variable (`read 'b[x]'` with `x='a[$(rm x)]'`). An
+  // integer local (`local -i y=x`) evaluates every value assigned to it the same way.
+  if (NAME_BUILTINS.has(name) && rest.some((token) => token.includes('['))) return INDIRECT;
+  if (name === 'local' && rest.some((token) => /^-[a-zA-Z]*i/.test(token))) return INDIRECT;
   // A runner's target is somewhere in its arguments; any of them may be it.
   if (isRunner(name)) {
     if (name === 'xargs' && rest.some((token) => XARGS_REPLACE.test(token))) return INDIRECT;

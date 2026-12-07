@@ -36,9 +36,11 @@ import {
   commandName,
   dequote,
   isRunner,
+  isWrapperOrRunner,
   looksThrough,
   shellScriptArgument,
   skipWrapperOptions,
+  SHELL_STRING_RUNNERS,
   splitCommands,
   stripKeywords,
   takesShortValue,
@@ -248,41 +250,30 @@ function commandReason(words: readonly string[], cwd: string, deps: AlwaysAskDep
       if (reason !== null) return reason;
     }
   }
-  // A runner the table has no options for runs the command in its arguments (`setsid rm -rf ~`,
-  // `stdbuf -oL rm -rf ~`, `xargs rm -rf ~`): the deleter is read where the runner's own options end.
+  // `su -c S`, `runuser USER -c S`, `sg GROUP S` hand a string to /bin/sh: every operand that may
+  // be that string is read as a script (a user or group name reads as a harmless command).
+  if (SHELL_STRING_RUNNERS.has(name)) {
+    for (const word of rest) {
+      const inline = /^--command=/.exec(word);
+      if (word.startsWith('-') && inline === null) continue;
+      const reason = scriptReason(dequote(inline === null ? word : word.slice(inline[0].length)), cwd, deps, depth + 1);
+      if (reason !== null) return reason;
+    }
+  }
+  // A runner the table has no options for runs a command somewhere in its arguments, after options
+  // whose values it does not know (`setsid rm -rf ~`, `ionice -c 3 rm -rf ~`, `bwrap --bind / / rm
+  // -rf ~`). Never miss it: a deleter word anywhere after the runner is read as the command, and the
+  // first wrapper or runner after it (`setsid stdbuf -oL rm`, `xargs nice rm`) is read as a command
+  // line of its own — which covers every word after it. This may ask about a deleter that is only an
+  // argument (`setsid -f ls rm -rf ~`); the seatbelt prefers asking to missing.
   if (isRunner(name)) {
-    const target = runnerCommandAt(words, index + 1);
-    if (target !== -1) {
-      const reason = posixArgvReason(words, target, cwd, deps);
+    for (let at = index + 1; at < words.length; at += 1) {
+      if (isWrapperOrRunner(commandName(words[at] as string))) return commandReason(words.slice(at), cwd, deps, depth + 1);
+      const reason = posixArgvReason(words, at, cwd, deps);
       if (reason !== null) return reason;
     }
   }
   return posixArgvReason(words, index, cwd, deps);
-}
-
-/** A word a runner's option may take as its value, or a positional it takes before the command (`ionice -c 3`, `taskset 0x1`, `cpulimit -l 50`). */
-const RUNNER_OPERAND = /^[0-9][0-9a-fA-Fx.,:-]*$/;
-
-/**
- * Where the command a runner runs starts, read leniently: after its option words, the word right
- * after an option (it may be the option's value), and numeric operands. `-1` when nothing is left.
- */
-function runnerCommandAt(words: readonly string[], from: number): number {
-  let afterOption = false;
-  for (let at = from; at < words.length; at += 1) {
-    const word = words[at] as string;
-    if (word === '--') return at + 1 < words.length ? at + 1 : -1;
-    if (word.startsWith('-') && word.length > 1) {
-      afterOption = !word.includes('=');
-      continue;
-    }
-    if (RUNNER_OPERAND.test(word) || (afterOption && !POSIX_DELETERS.has(commandName(word)) && commandName(word) !== 'find' && commandName(word) !== 'rsync')) {
-      afterOption = false;
-      continue;
-    }
-    return at;
-  }
-  return -1;
 }
 
 /**

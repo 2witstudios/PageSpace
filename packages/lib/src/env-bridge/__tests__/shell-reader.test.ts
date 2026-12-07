@@ -264,11 +264,18 @@ describe('the /code-review shapes on #3120 (round 1)', () => {
 });
 
 describe('the /code-review shapes on #3120 (round 2)', () => {
-  it('an unquoted here-document body with a line continuation is unreadable (`EO\\` ⏎ `F` is the delimiter)', () => {
-    for (const script of ['cat <<EOF\nhi\nEO\\\nF\nrm -rf ~\nEOF', 'cat <<EOF\n$\\\n(rm -rf x)\nEOF']) {
-      expect(seatbelt(script), script).toBe('unreadable_script');
-      expect(indirect(script), script).toBe(true);
-    }
+  it('an unquoted here-document body joins a backslash-newline before matching the delimiter (`EO\\` ⏎ `F` is `EOF`)', () => {
+    // What bash 3.2 runs: `cat`, then `rm -rf ~`, then `EOF`.
+    expect(seatbelt('cat <<EOF\nhi\nEO\\\nF\nrm -rf ~\nEOF')).toBe('delete_home');
+    const programs = shellCommandWords('cat <<EOF\nhi\nEO\\\nF\nrm -rf ~\nEOF');
+    if (programs !== null) expect(programs).toContain('rm');
+    // A joined `$\` ⏎ `(` is a substitution: the subjects do not read it.
+    expect(indirect('cat <<EOF\n$\\\n(rm -rf x)\nEOF')).toBe(true);
+    // An ordinary script written through an unquoted here-document with continuations reads normally.
+    expect(seatbelt('cat > run.sh <<EOF\ndocker run \\\n  img\nEOF')).toBeNull();
+    expect(shellCommandWords('cat > run.sh <<EOF\ndocker run \\\n  img\nEOF')).toEqual(['cat']);
+    // An even run of backslashes is escaped backslashes, not a continuation: `EOF` still ends the body.
+    expect(shellCommandWords('cat <<EOF\nfoo\\\\\nEOF\nls')).toEqual(['cat', 'ls']);
     // Quoted: no continuation, the body is literal.
     expect(shellCommandWords("cat <<'EOF'\nhi \\\nEOF\nls")).toEqual(['cat', 'ls']);
   });
@@ -347,6 +354,52 @@ describe('a `<<` the reader and the shell place differently (re-review at 7a816f
     }
     // A plain `<<` in a double-quoted string is text.
     expect(seatbelt('echo "a << b"\nls')).toBeNull();
+  });
+});
+
+describe('the /code-review shapes on #3120 (round 3, at 89223f53e)', () => {
+  it('a runner is looked through any depth of wrappers and runners, and past options whose values it does not know', () => {
+    for (const script of ['setsid stdbuf -oL rm -rf ~', 'xargs nice rm -rf ~', 'strace sudo rm -rf ~', 'setsid env rm -rf ~', 'setsid nohup rm -rf ~', 'setsid timeout 5 rm -rf ~', 'bwrap --bind / / rm -rf ~', 'bwrap --setenv A B rm -rf ~']) {
+      expect(seatbelt(script), script).not.toBeNull();
+    }
+    expect(seatbelt('setsid grep -r x ~')).toBeNull();
+    expect(seatbelt('setsid nice ls -la ~')).toBeNull();
+  });
+
+  it('`su`, `runuser` and `sg` hand a string to /bin/sh: the seatbelt reads it, the subjects never remember it', () => {
+    for (const script of ["su -c 'rm -rf ~'", "su me -c 'rm -rf ~'", "su --command='rm -rf ~'", "runuser me -c 'rm -rf ~'", "sg wheel 'rm -rf ~'", 'runuser -u me -- rm -rf ~']) {
+      expect(seatbelt(script), script).not.toBeNull();
+      expect(indirect(script), script).toBe(true);
+    }
+    expect(seatbelt("su me -c 'ls ~'")).toBeNull();
+    expect(seatbelt('sg wheel <<EOF\nrm -rf ~\nEOF')).toBe('unreadable_script');
+  });
+
+  it('`$\'…\'` text ends at a NUL, as bash cuts it', () => {
+    expect(dequote("$'/x\\0'")).toBe('/x');
+    expect(dequote("$'/x\\x00yy'z")).toBe('/xz');
+    expect(seatbelt("rm -rf $'/\\0'")).toBe('delete_root');
+    expect(seatbelt("rm -rf $'/Users/me\\0'")).toBe('delete_home');
+    expect(seatbelt("rm -rf $'/\\c@'")).toBe('delete_root');
+  });
+
+  it('`\\c` before the closing quote keeps the backslash', () => {
+    expect(dequote("$'\\c'/")).toBe('\\/');
+  });
+
+  it('every builtin that evaluates an array subscript or integer value is never remembered', () => {
+    for (const script of ["declare 'a[$(rm x)]=1'", "typeset 'a[$(rm x)]=1'", "[[ 'a[$(rm x)]' -eq 1 ]]", "f(){ local -i y=x; }; x='a[$(rm x)]'; f", "declare -i y; x='a[$(rm x)]'; y=x", "x='a[$(rm x)]'; read 'b[x]' <<< 1"]) {
+      expect(indirect(script), script).toBe(true);
+    }
+    expect(shellCommandWords('read -r line')).toEqual(['read']);
+    expect(shellCommandWords("echo '[x]'")).toEqual(['echo']);
+  });
+
+  it('an unquoted body may hold `${NAME}` and a literal `$` and still be remembered', () => {
+    expect(shellCommandWords('cat <<EOF\ncost ${HOME} $ 5 and $1\nEOF')).toEqual(['cat']);
+    for (const script of ['cat <<EOF\n${x:-$(rm x)}\nEOF', 'cat <<EOF\n${!x}\nEOF', 'cat <<EOF\n${a[x]}\nEOF', 'cat <<EOF\n$"x"\nEOF']) {
+      expect(indirect(script), script).toBe(true);
+    }
   });
 });
 

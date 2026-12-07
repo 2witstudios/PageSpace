@@ -160,6 +160,8 @@ function ansiEscape(word: string, at: number): { readonly text: string; readonly
     const octal = digits(at, 3, /[0-7]/);
     return codePoint(octal, 8, at + octal.length);
   }
+  // `\c` before the closing quote takes nothing: bash keeps the backslash and the quote ends.
+  if (letter === 'c' && word[at + 1] === "'") return { text: '\\', end: at + 1 };
   if (letter === 'c' && at + 1 < word.length) return { text: String.fromCharCode((word.charCodeAt(at + 1) & 0x1f) >>> 0), end: at + 2 };
   return { text: ANSI_ESCAPES[letter] ?? `\\${letter}`, end: at + 1 };
 }
@@ -185,14 +187,21 @@ export function dequote(word: string): string {
       continue;
     }
     // ANSI-C quoting: `$'…'` with its escapes (`\'`, `\n`, `\t`, …) taken.
+    // bash cuts the text off at a NUL (`$'/x\0yy'` is `/x`) and reads on after the closing quote.
     if (quote === null && ch === '$' && word[i + 1] === "'") {
       let j = i + 2;
+      let cut = false;
       for (; j < word.length && word[j] !== "'"; j += 1) {
+        let text = word[j] as string;
         if (word[j] === '\\' && j + 1 < word.length) {
           const decoded = ansiEscape(word, j + 1);
-          out += decoded.text;
+          text = decoded.text;
           j = decoded.end - 1;
-        } else out += word[j];
+        }
+        if (cut) continue;
+        const nul = text.indexOf('\0');
+        if (nul !== -1) cut = true;
+        out += nul === -1 ? text : text.slice(0, nul);
       }
       i = j;
       continue;
@@ -565,10 +574,17 @@ function strictWidth(entry: CommandWrapper, words: readonly string[], index: num
 
 // ---- the tokenizer ----------------------------------------------------------
 
+/**
+ * Programs that hand a STRING to `/bin/sh` rather than running their argv: `su -c S`,
+ * `runuser USER -c S`, `sg GROUP S`. With no command they start a shell that reads its input.
+ * (Remote and multiplexer ones — `ssh`, `script -c`, `tmux`, `screen`, `wsl` — are LEN-41.)
+ */
+export const SHELL_STRING_RUNNERS: ReadonlySet<string> = new Set(['su', 'runuser', 'sg']);
+
 /** Does a command on a here-document's line run text as a script — a shell, `eval` or `source`, anywhere among its words (`sudo bash`)? */
 function runsTextAsScript(words: readonly string[]): boolean {
   const names = words.map((word) => commandName(dequote(word)));
-  if (names.some((name) => NESTED_SHELLS.has(name) || name === 'source' || name === '.' || name === 'eval' || name === 'su')) return true;
+  if (names.some((name) => NESTED_SHELLS.has(name) || name === 'source' || name === '.' || name === 'eval' || SHELL_STRING_RUNNERS.has(name))) return true;
   // `sudo -s`, `sudo -i`, `sudo --shell`, `sudo --login`, `doas -s` (also in a cluster: `-si`) run a shell that reads its input as the script.
   return names.some((name) => name === 'sudo' || name === 'doas') && names.some((name) => /^-[a-z]*[si]/i.test(name) || /^--(shell|login)(=|$)/.test(name));
 }
@@ -631,18 +647,20 @@ function lineSubstitutes(line: string): boolean {
 }
 
 /** A `$` the shell expands to a plain value: a name, a digit or a special parameter (`$HOME`, `$1`, `$?`). */
-const PLAIN_EXPANSION = /[A-Za-z0-9_@*#?$!-]/;
+/** A line ending in an odd run of backslashes: the last one joins it to the next line. */
+const CONTINUED_LINE = /(?:^|[^\\])(?:\\\\)*\\$/;
+/** After a `$`, what can run a command: `$(`, `$[`, `$'`, `$"`, and `${` unless it is `${NAME}`. */
+const EXPANDING_DOLLAR = /^\$(?:[([\'"]|\{(?![A-Za-z_][A-Za-z0-9_]*\}|[0-9]+\}|[@*#?$!-]\}))/;
 
 /**
  * Under `subjects`, does an UNQUOTED here-document body line expand anything beyond a plain
- * variable? A backtick, and any `$` not followed by a name or special parameter (`$(`, `${`,
- * `$[`, `$'`), can run a command — an arithmetic `$[x]` evaluates `x='a[$(rm x)]'`.
+ * variable (`$NAME`, `${NAME}`, `$1`, `$?`) or a literal `$`? A backtick, `$(`, `$[`, `$'`, `$"`
+ * and any other `${…}` can run a command — an arithmetic `$[x]` evaluates `x='a[$(rm x)]'`.
  */
 function unquotedLineExpands(line: string): boolean {
   if (line.includes('`')) return true;
   for (let i = line.indexOf('$'); i !== -1; i = line.indexOf('$', i + 1)) {
-    const next = line[i + 1];
-    if (next === undefined || !PLAIN_EXPANSION.test(next)) return true;
+    if (EXPANDING_DOLLAR.test(line.slice(i))) return true;
   }
   return false;
 }
@@ -716,16 +734,22 @@ export function splitCommands(script: string, policy: ReadPolicy): string[][] | 
         let closed = false;
         for (;;) {
           if (at >= script.length) break;
-          const end = script.indexOf('\n', at);
-          const line = script.slice(at, end === -1 ? script.length : end);
-          at = end === -1 ? script.length : end + 1;
+          // In an UNQUOTED body a backslash-newline joins lines before the shell matches the
+          // delimiter (`EO\` ⏎ `F` is `EOF`) or expands (`$\` ⏎ `(…)` is a substitution). An even
+          // run of backslashes (`foo\\`) is escaped backslashes, not a continuation.
+          let line = '';
+          for (;;) {
+            const end = script.indexOf('\n', at);
+            const physical = script.slice(at, end === -1 ? script.length : end);
+            at = end === -1 ? script.length : end + 1;
+            const joins = !quoted && end !== -1 && CONTINUED_LINE.test(physical);
+            line += joins ? physical.slice(0, -1) : physical;
+            if (!joins) break;
+          }
           if ((stripTabs ? line.replace(/^\t+/, '') : line) === delimiter) {
             closed = true;
             break;
           }
-          // In an UNQUOTED body a backslash-newline joins lines (`EO\` ⏎ `F` is the delimiter `EOF`;
-          // `$\` ⏎ `(…)` is a substitution). Where the body ends is then unclear: unreadable.
-          if (!quoted && line.endsWith('\\')) return null;
           if (strict && (quoted ? lineSubstitutes(line) : unquotedLineExpands(line))) return null;
         }
         // A delimiter line that never comes: what was skipped may not be a body at all.
