@@ -139,6 +139,14 @@ function dequote(word: string): string {
   return out;
 }
 
+/** Does a command on a here-document's line run text as a script — a shell, `eval` or `source`, anywhere among its words (`sudo bash`)? */
+function runsHeredocAsScript(words: readonly string[]): boolean {
+  return words.some((word) => {
+    const name = commandWord(dequote(word));
+    return SEATBELT_SHELLS.has(name) || POWERSHELL.has(name) || CMD.has(name) || name === 'source' || name === '.' || name === 'eval';
+  });
+}
+
 /**
  * The simple commands of a script as words, quotes and backslashes kept on each word (`dequote`
  * takes them off), or `null` when a quote never closes. Commands split on `;`, `|`, `&` and newlines
@@ -151,12 +159,56 @@ function scriptCommands(script: string): string[][] | null {
   let words: string[] = [];
   let current = '';
   let quote: '"' | "'" | null = null;
+  /** Here-documents opened on the current line, read once it ends: their bodies are data, not commands. */
+  let heredocs: { readonly delimiter: string; readonly stripTabs: boolean }[] = [];
+  /** Where the commands of the current line start: a here-document is fed to whatever its line runs. */
+  let lineStart = 0;
   const endWord = (): void => {
     if (current.length > 0) words.push(current);
     current = '';
   };
   for (let i = 0; i < script.length; i += 1) {
     const ch = script[i] as string;
+    // A here-document's body (`cat > notes.md <<'EOF'` … `EOF`) starts after the line that opened it.
+    // An apostrophe in it (`It's done`) is text, never a quote.
+    if (ch === '\n' && quote === null && heredocs.length > 0) {
+      endWord();
+      if (words.length > 0) commands.push(words);
+      words = [];
+      // A here-document fed to a shell (`bash <<EOF`, `cat <<EOF | sh`) IS a script, which this
+      // reader does not follow: the script is unreadable, and asks.
+      if (commands.slice(lineStart).some(runsHeredocAsScript)) return null;
+      let at = i + 1;
+      for (const { delimiter, stripTabs } of heredocs) {
+        for (;;) {
+          if (at >= script.length) break;
+          const end = script.indexOf('\n', at);
+          const line = script.slice(at, end === -1 ? script.length : end);
+          at = end === -1 ? script.length : end + 1;
+          if ((stripTabs ? line.replace(/^\t+/, '') : line) === delimiter) break;
+        }
+      }
+      heredocs = [];
+      lineStart = commands.length;
+      i = at - 1;
+      continue;
+    }
+    if (quote === null && ch === '<' && script[i + 1] === '<' && script[i + 2] !== '<') {
+      const stripTabs = script[i + 2] === '-';
+      let at = i + (stripTabs ? 3 : 2);
+      while (script[at] === ' ' || script[at] === '\t') at += 1;
+      let raw = '';
+      while (at < script.length && !/[\s;|&<>()]/.test(script[at] as string)) {
+        raw += script[at];
+        at += 1;
+      }
+      const delimiter = dequote(raw);
+      if (delimiter.length === 0) return null;
+      heredocs.push({ delimiter, stripTabs });
+      endWord();
+      i = at - 1;
+      continue;
+    }
     if (quote === "'") {
       current += ch;
       if (ch === "'") quote = null;
@@ -192,6 +244,7 @@ function scriptCommands(script: string): string[][] | null {
       endWord();
       if (words.length > 0) commands.push(words);
       words = [];
+      if (ch === '\n') lineStart = commands.length;
       continue;
     }
     if (ch === ' ' || ch === '\t' || ch === '\r') {
@@ -203,6 +256,7 @@ function scriptCommands(script: string): string[][] | null {
   if (quote !== null) return null;
   endWord();
   if (words.length > 0) commands.push(words);
+  if (heredocs.length > 0 && commands.slice(lineStart).some(runsHeredocAsScript)) return null;
   return commands;
 }
 
@@ -291,7 +345,11 @@ function skipWrapperOptions(wrapper: string, words: readonly string[], from: num
   for (;;) {
     const word = words[index];
     if (word === undefined) return index;
-    if (word === '--') return index + 1;
+    if (word === '--') {
+      // `--` ends the options; `timeout -- 5s rm …` still takes its DURATION next.
+      index += 1;
+      break;
+    }
     if (word.startsWith('--')) {
       index += !word.includes('=') && WRAPPER_LONG_VALUE_OPTIONS.has(word) ? 2 : 1;
       continue;
@@ -310,6 +368,22 @@ function skipWrapperOptions(wrapper: string, words: readonly string[], from: num
   return index;
 }
 
+/** The string `env -S` / `--split-string` is given (glued or as the next word), or `null`. Only env's own options are searched. */
+function envSplitString(words: readonly string[], from: number): string | null {
+  for (let index = from; index < words.length; index += 1) {
+    const word = words[index] as string;
+    if (word === '--' || !word.startsWith('-')) return null;
+    if (word === '-S' || word === '--split-string') return words[index + 1] ?? null;
+    if (word.startsWith('--split-string=')) return word.slice('--split-string='.length);
+    if (!word.startsWith('--')) {
+      const at = word.indexOf('S');
+      if (at > 0) return at === word.length - 1 ? (words[index + 1] ?? null) : word.slice(at + 1);
+      if (word === '-u' || word === '-C') index += 1;
+    }
+  }
+  return null;
+}
+
 /**
  * The always-ask reason for one command line (`words`, already as the program receives them), or
  * `null`. Wrappers (`sudo -u root`, `env -i X=1`, `nice -n 5`, `nohup`, `exec`, …) are looked
@@ -326,6 +400,14 @@ function commandReason(words: readonly string[], cwd: string, deps: AlwaysAskDep
     const name = commandWord(word);
     if (!WRAPPERS.has(name)) break;
     wrapped = true;
+    if (name === 'env') {
+      // `env -S 'rm -rf ~'` / `--split-string`: env splits the string into the command it runs.
+      const split = envSplitString(words, index + 1);
+      if (split !== null) {
+        const reason = scriptReason(split, cwd, deps, depth + 1);
+        if (reason !== null) return reason;
+      }
+    }
     index = skipAssignments(words, skipWrapperOptions(name, words, index + 1));
   }
   const program = words[index];
@@ -412,6 +494,11 @@ const FIND_LEADING_OPTION = /^-(?:[HLP]|O\d*)$/;
 /** `find`'s global options: they filter nothing, so they leave a `-delete` emptying the whole tree. The ones mapped to `true` take a value. */
 const FIND_GLOBAL_OPTIONS: Readonly<Record<string, boolean>> = { '-mindepth': true, '-maxdepth': true, '-depth': false, '-d': false, '-xdev': false, '-mount': false, '-follow': false, '-noleaf': false, '-ignore_readdir_race': false, '-noignore_readdir_race': false, '-daystart': false, '-x': false };
 
+/** `find` expressions that match every file, so they restrict nothing a following `-delete` removes. */
+const FIND_MATCH_ALL = new Set(['-true', '-print', '-print0', '-ls']);
+/** `find` name tests: with the pattern `*` they match every file. */
+const FIND_NAME_TESTS = new Set(['-name', '-iname', '-path', '-ipath', '-wholename', '-iwholename']);
+
 /**
  * `find <folder> … -delete` empties the folder only when nothing filters what it deletes: the paths,
  * then only global options (`-mindepth 1`, `-xdev`), then `-delete`. `find ~ -name '*.log' -delete`
@@ -434,6 +521,15 @@ function findDeleteReason(args: readonly string[], cwd: string, deps: AlwaysAskD
     const word = args[index];
     if (word === undefined) return null;
     if (word === '-delete') break;
+    // Tests that match everything filter nothing: `-true`, `-name '*'`, and actions that print.
+    if (FIND_MATCH_ALL.has(word)) {
+      index += 1;
+      continue;
+    }
+    if (FIND_NAME_TESTS.has(word) && args[index + 1] !== undefined && unquote(args[index + 1] as string) === '*') {
+      index += 2;
+      continue;
+    }
     const valued = FIND_GLOBAL_OPTIONS[word];
     if (valued === undefined) return null;
     index += valued ? 2 : 1;

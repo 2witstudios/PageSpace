@@ -348,3 +348,51 @@ describe('review — a deleter word is an argument unless it is the command the 
     expect(ask(cmd, args)).toBe(reason);
   });
 });
+
+describe('re-review — env -S, timeout --, find tests that match everything', () => {
+  it.each<[string, string, string[]]>([
+    ['env -S with the deletion as its string', 'env', ['-S', 'rm -rf ~']],
+    ['env --split-string', 'env', ['--split-string', 'rm -rf ~']],
+    ['env --split-string=', 'env', ['--split-string=rm -rf ~']],
+    ['env -S glued', 'env', ['-Srm -rf ~']],
+    ['env -S inside a script', 'sh', ['-c', "env -S 'rm -rf ~'"]],
+    ['timeout -- DURATION rm', 'timeout', ['--', '5s', 'rm', '-rf', HOME]],
+    ['timeout -- DURATION rm, in a script', 'sh', ['-c', `timeout -- 5s rm -rf ${HOME}`]],
+    ['find home -true -delete', 'find', [HOME, '-true', '-delete']],
+    ["find home -name '*' -delete", 'sh', ['-c', "find ~ -name '*' -delete"]],
+    ['find home -print -delete', 'find', [HOME, '-print', '-delete']],
+  ])('given %s, should ask', (_label, cmd, args) => {
+    expect(alwaysAskCommand({ cmd, args, cwd: '/p' }, deps)).toBe('delete_home');
+  });
+
+  it.each<[string, string, string[]]>([
+    ['timeout -- DURATION echo', 'timeout', ['--', '5s', 'echo', 'rm', '-rf', HOME]],
+    ['env -S with a harmless string', 'env', ['-S', 'echo hi']],
+    ["find home -name '*.log' -delete", 'sh', ['-c', "find ~ -name '*.log' -delete"]],
+  ])('given %s, should stay quiet', (_label, cmd, args) => {
+    expect(alwaysAskCommand({ cmd, args, cwd: '/p' }, deps)).toBeNull();
+  });
+});
+
+describe('re-review — here-documents are data, not quoting', () => {
+  it('given a heredoc whose body has an apostrophe, should read the script, not call it unreadable', () => {
+    expect(alwaysAskCommand({ cmd: 'sh', args: ['-c', "cat > notes.md <<'EOF'\nIt's done\nEOF"], cwd: '/p' }, deps)).toBeNull();
+    expect(alwaysAskCommand({ cmd: 'bash', args: ['-c', "cat <<-EOF > a.txt\n\tdon't\n\tEOF\ngit add a.txt"], cwd: '/p' }, deps)).toBeNull();
+  });
+
+  it('given a heredoc that is only text, a deletion written in it is not a command', () => {
+    expect(alwaysAskCommand({ cmd: 'sh', args: ['-c', 'cat > README <<EOF\nrm -rf ~\nEOF'], cwd: '/p' }, deps)).toBeNull();
+  });
+
+  it('given a command after the heredoc, should still read it', () => {
+    expect(alwaysAskCommand({ cmd: 'sh', args: ['-c', "cat > notes.md <<'EOF'\nIt's done\nEOF\nrm -rf ~"], cwd: '/p' }, deps)).toBe('delete_home');
+  });
+
+  it.each([
+    'bash <<EOF\nrm -rf ~\nEOF',
+    "cat <<'EOF' | sh\nrm -rf ~\nEOF",
+    'sudo bash <<EOF\nrm -rf ~\nEOF',
+  ])('given a heredoc fed to a shell (%j), should ask — the body is a script it does not follow', (script) => {
+    expect(alwaysAskCommand({ cmd: 'sh', args: ['-c', script], cwd: '/p' }, deps)).toBe('unreadable_script');
+  });
+});
