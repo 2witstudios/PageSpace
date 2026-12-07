@@ -324,8 +324,9 @@ export async function POST(request: Request, context: Params) {
     const restored = stands && restorePending();
     const output = outcomeOf(challengeId, scope, reply);
     // A terminal waiting on this answer (M2) takes the machine's verified reply and opens on its own
-    // stream — unless the question stands, in which case it keeps waiting for the next answer.
-    if (!stands) terminals?.completeApproval(challengeId, reply);
+    // stream — unless the question was restored, in which case it keeps waiting for the next answer.
+    // A standing question that could NOT be restored is lost: the terminal settles with the refusal.
+    terminals?.completeApproval(challengeId, reply, { restored });
     terminals?.endAnswer(challengeId);
     // The MIRROR (GA wave 3, leaf 5): the machine remembered this approval
     // (it ran on a byte-compared match, under the challenge id, for every

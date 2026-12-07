@@ -527,6 +527,12 @@ describe('LEN-25 re-review — a runner whose target is not pinned by the line i
     ['xargs -rIR, directly', exec('xargs', ['-rIR', 'R'])],
     ['parallel fed from stdin', shell('cat cmds | parallel')],
     ['parallel with only options, fed from stdin', exec('parallel', ['-j4'])],
+    ['parallel with an option that takes a value', shell('cat cmds | parallel -j 4')],
+    ['parallel reading its commands from a file', shell('parallel -a cmds.txt')],
+    ['parallel with a :::: input file', shell('parallel :::: cmds.txt')],
+    ['parallel naming a command, still fed from input', exec('parallel', ['gzip', ':::', 'a', 'b'])],
+    ['a backslash-escaped env -i', shell('\\env -i git status')],
+    ['a backslash-escaped env -u PATH', shell('\\env -u PATH git status')],
     ['find -exec running the found file', shell('find . -name run.sh -exec {} \\;')],
     ['find -execdir running the found file', shell('find . -name run.sh -execdir {} +')],
     ['find -exec running a wrapper', shell('find . -name run.sh -exec env {} \\;')],
@@ -540,12 +546,12 @@ describe('LEN-25 re-review — a runner whose target is not pinned by the line i
   });
 
   it('controls: a runner running a named program, and `{}` as an ARGUMENT of find -exec, keep their exact line', () => {
-    for (const request of [exec('parallel', ['gzip', ':::', 'a', 'b']), shell('find . -name "*.tmp" -exec rm {} \\;'), exec('find', ['.', '-exec', 'rm', '{}', ';']), shell('cat list | xargs rm'), exec('xargs', ['rm'])]) {
+    for (const request of [shell('find . -name "*.tmp" -exec rm {} \\;'), exec('find', ['.', '-exec', 'rm', '{}', ';']), shell('cat list | xargs rm'), exec('xargs', ['rm'])]) {
       expect(approvalSubjects(request, withHash), JSON.stringify(request)).toEqual(exactOf(request));
     }
   });
 
-  it.each(['parallel', 'stdbuf', 'setsid', 'ionice', 'taskset', 'chrt', 'flock', 'unbuffer', 'chroot', 'nsenter', 'busybox', 'caffeinate', 'arch'])(
+  it.each(['stdbuf', 'setsid', 'ionice', 'taskset', 'chrt', 'flock', 'unbuffer', 'chroot', 'nsenter', 'busybox', 'caffeinate', 'arch'])(
     'given the runner `%s`, it is never the program subject: at most its exact line, and nothing when it runs a shell',
     (runner) => {
       const request = shell(`${runner} -x npm test`);
@@ -572,6 +578,7 @@ describe('LEN-25 re-review — env options that change how the program is looked
 
   it('controls: an assignment or an unset that does not steer lookup keeps the program subject', () => {
     expect(approvalSubjects(shell('env FOO=1 git status'), withHash)).toEqual(['exec:/usr/bin/git']);
+    expect(approvalSubjects(shell('\\env FOO=1 git status'), withHash)).toEqual(['exec:/usr/bin/git']);
     expect(approvalSubjects(shell('env -u FOO git status'), withHash)).toEqual(['exec:/usr/bin/git']);
   });
 });

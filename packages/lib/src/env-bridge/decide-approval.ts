@@ -390,12 +390,14 @@ function stripWrappers(tokens: readonly string[], assignments: boolean): string[
       index += 1;
       continue;
     }
-    if (WRAPPERS.has(token)) {
-      const next = afterWrapperOptions(token, tokens, index + 1);
+    // `\env` is `env` with alias lookup suppressed: the same wrapper.
+    const wrapper = token.startsWith('\\') ? token.slice(1) : token;
+    if (WRAPPERS.has(wrapper)) {
+      const next = afterWrapperOptions(wrapper, tokens, index + 1);
       if (next === UNREADABLE) return UNREADABLE;
       index = next;
       // `env FOO=1 git`: assignments are env's own operands.
-      assigning = assignments || token === 'env';
+      assigning = assignments || wrapper === 'env';
       continue;
     }
     break;
@@ -568,8 +570,9 @@ function readSimpleCommand(tokens: readonly string[]): string | null | Indirect 
   // A runner's target is somewhere in its arguments; any of them may be it.
   if (RUNNERS.has(name)) {
     if (name === 'xargs' && rest.some((token) => XARGS_REPLACE.test(token))) return INDIRECT;
-    // `parallel` with no command runs each input LINE as a command: nothing on the line says what runs.
-    if (name === 'parallel' && rest.every((token) => token.startsWith('-'))) return INDIRECT;
+    // `parallel` runs commands built from its INPUT (stdin, `-a file`, `:::: file`) and its options
+    // take values, so no reading of the line can say what it runs: it is always indirect.
+    if (name === 'parallel') return INDIRECT;
     return rest.some(isRunnerTargetIndirect) ? INDIRECT : null;
   }
   if (name === 'find') {

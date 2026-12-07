@@ -247,14 +247,18 @@ export class PtyChannelRegistry {
   /**
    * The owner answered a terminal's approval and the click route re-issued the
    * grant: hand the machine's VERIFIED reply to the open waiting on it.
+   * `restored` is whether the click route actually put the question back; when it is not given, a
+   * reply that leaves the question standing (`approvalQuestionStands`) is taken as restored.
    * @returns whether a waiting terminal took it (false: not a terminal, or not waiting here).
    */
-  completeApproval(challengeId: string, reply: MachineResultFrame): boolean {
+  completeApproval(challengeId: string, reply: MachineResultFrame, options: { readonly restored?: boolean } = {}): boolean {
     const waiting = this.pending.get(challengeId);
     if (waiting === undefined) return false;
-    // A click the machine did not spend leaves the question standing (`approvalQuestionStands`): the
-    // click route restores the question, so this terminal keeps waiting for the next answer.
-    if (approvalQuestionStands(reply)) return true;
+    // A click the machine did not spend, whose question the route restored, leaves it standing: this
+    // terminal keeps waiting for the next answer. A question that was NOT restored (it expired in
+    // flight, or the bounded store had no room) is lost: the terminal settles with the refusal now,
+    // as the card does, instead of waiting for its timer.
+    if (options.restored ?? approvalQuestionStands(reply)) return true;
     this.pending.delete(challengeId);
     clearTimeout(waiting.timer);
     void this.settle(waiting.envId, waiting.frame, waiting.ephemeral, waiting.listener, reply);

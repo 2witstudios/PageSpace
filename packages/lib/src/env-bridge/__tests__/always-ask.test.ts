@@ -407,4 +407,32 @@ describe('re-review — here-documents are data, not quoting', () => {
   it('given a here-document whose delimiter line never comes, should ask (unreadable), not skip the rest', () => {
     expect(alwaysAskCommand({ cmd: 'sh', args: ['-c', 'cat > a <<EOF\nrm -rf ~'], cwd: '/p' }, deps)).toBe('unreadable_script');
   });
+
+  it('given a here-document inside a subshell or a command substitution, should still treat it as one (an apostrophe in it is text)', () => {
+    expect(alwaysAskCommand({ cmd: 'sh', args: ['-c', "(cat <<EOF\nit's\nEOF\n)\nrm -rf ~\n: \\'"], cwd: '/p' }, deps)).toBe('delete_home');
+    expect(alwaysAskCommand({ cmd: 'sh', args: ['-c', "x=$(cat <<EOF\nit's\nEOF\n)\nrm -rf ~"], cwd: '/p' }, deps)).toBe('delete_home');
+  });
+
+  it('given a here-string (<<<), should read it as one operator, not a here-document waiting for a delimiter', () => {
+    expect(alwaysAskCommand({ cmd: 'bash', args: ['-c', 'cat <<< hello\nprintf done'], cwd: '/p' }, deps)).toBeNull();
+    expect(alwaysAskCommand({ cmd: 'bash', args: ['-c', 'cat <<< hello\nrm -rf ~'], cwd: '/p' }, deps)).toBe('delete_home');
+  });
+
+  it.each(["bash <<< 'rm -rf ~'", "cat <<< 'rm -rf ~' | sh"])('given a here-string fed to a shell (%j), should ask — it is a script this does not follow', (script) => {
+    expect(alwaysAskCommand({ cmd: 'bash', args: ['-c', script], cwd: '/p' }, deps)).toBe('unreadable_script');
+  });
 });
+
+describe('re-review — env -S runs its split words WITH the operands after them', () => {
+  it.each<[string, string, string[]]>([
+    ['env -S with the target as a trailing operand', 'env', ['-S', 'rm -rf', HOME]],
+    ['env -S with ~ as a trailing operand, in a script', 'sh', ['-c', "env -S 'rm -rf' ~"]],
+  ])('given %s, should ask', (_label, cmd, args) => {
+    expect(alwaysAskCommand({ cmd, args, cwd: '/p' }, deps)).toBe('delete_home');
+  });
+
+  it('given a trailing operand that is not a dangerous target, should stay quiet', () => {
+    expect(alwaysAskCommand({ cmd: 'env', args: ['-S', 'rm -rf', 'build'], cwd: '/p' }, deps)).toBeNull();
+  });
+});
+

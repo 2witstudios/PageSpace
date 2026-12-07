@@ -142,7 +142,7 @@ the owner's chats, as the owner, for the scope the owner chose (once, until the 
 30 days by default, or until revoked).** Approving `git status` covers `git push` tomorrow and
 does not cover `rm`. Wrappers (`env`, `nice`, `timeout`, `time`, `command`, `nohup`) are looked
 through to the program they run, their options consumed. A command line whose programs cannot be
-pinned down (`find -exec`, a runner such as `sudo`, `doas`, `xargs`, `parallel`, `exec`, `stdbuf`, `setsid`,
+pinned down (`find -exec`, a runner such as `sudo`, `doas`, `xargs`, `exec`, `stdbuf`, `setsid`,
 `ionice`, `taskset`, `chrt`, `flock`, `unbuffer`, `chroot`, `nsenter`, `busybox`, `caffeinate` or `arch`; the list is
 closed, and **a program approval of a program that runs other programs but is not on it covers whatever
 that program runs**) has one subject instead: its exact, normalised line **in that folder, with
@@ -152,7 +152,7 @@ another environment asks (`decide-approval.ts`, `exactCommandSubject`). An **ind
 `eval`, `source`/`.`, command or process substitution, a program run by a path, a nested shell, a
 wrapper option the reader does not know, `env -i`/`env -`/`env -u PATH` (env then looks the program
 up on its own default path), a runner whose target is itself a wrapper, a runner or a replacement
-placeholder (`xargs env`, `xargs -I{} {}`, `find … -exec {} \;`), or a `PATH`/`LD_*`/`DYLD_*`/`BASH_ENV`/`ENV` assignment
+placeholder (`xargs env`, `xargs -I{} {}`, `find … -exec {} \;`), `parallel` (it runs commands built from its input), the same lines with a backslash-escaped wrapper (`\env -i`), or a `PATH`/`LD_*`/`DYLD_*`/`BASH_ENV`/`ENV` assignment
 (on the line or in the request's environment) — gets **no** subject at all: it is never
 remembered and asks every time an approval is required (LEN-25), because what it runs can change
 after the click.

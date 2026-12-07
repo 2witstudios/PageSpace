@@ -334,6 +334,16 @@ describe('PtyChannelRegistry', () => {
       expect(t.registry.liveCount()).toBe(1);
     });
 
+    it('re-review: an approval_mismatch whose question the route could NOT restore (expired in flight, store full) ends the waiting terminal now, not at its timer', async () => {
+      const t = setup(() => askPending(Date.now() + 60_000));
+      const r = recorder();
+      await t.registry.open({ envId: ENV, principal: PRINCIPAL, cols: 80, rows: 24, listener: r.listener });
+      expect(t.registry.completeApproval('ch_1', { type: 'grant_denied', grantId: 'grant_2', reason: 'approval_mismatch', sig: 'AAAA' }, { restored: false })).toBe(true);
+      expect(r.events[0]).toBe('pending:ch_1');
+      expect(r.events.at(-1)).toMatch(/^exit:/);
+      expect(t.registry.beginAnswer('ch_1')).toBe(false);
+    });
+
     it('a click the machine REFUSED as a decision (declined) ends the waiting terminal', async () => {
       const t = setup(() => askPending(Date.now() + 60_000));
       const r = recorder();

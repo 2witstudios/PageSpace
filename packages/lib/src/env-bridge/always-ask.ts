@@ -163,8 +163,10 @@ function scriptCommands(script: string): string[][] | null {
   let heredocs: { readonly delimiter: string; readonly stripTabs: boolean }[] = [];
   /** Where the commands of the current line start: a here-document is fed to whatever its line runs. */
   let lineStart = 0;
-  /** Open parentheses outside quotes: a `<<` inside `$((…))` / `((…))` is a shift, not a here-document. */
-  let parens = 0;
+  /** Parentheses open since an arithmetic `((` / `$((` (0 outside one): a `<<` inside it is a shift, not a here-document. A subshell `(` or `$(` does not count. */
+  let arithmetic = 0;
+  /** A here-string (`<<<`) on the current line: fed to a shell, it is a script this does not follow. */
+  let hereString = false;
   const endWord = (): void => {
     if (current.length > 0) words.push(current);
     current = '';
@@ -180,6 +182,7 @@ function scriptCommands(script: string): string[][] | null {
       // A here-document fed to a shell (`bash <<EOF`, `cat <<EOF | sh`) IS a script, which this
       // reader does not follow: the script is unreadable, and asks.
       if (commands.slice(lineStart).some(runsHeredocAsScript)) return null;
+      hereString = false;
       let at = i + 1;
       for (const { delimiter, stripTabs } of heredocs) {
         let closed = false;
@@ -201,8 +204,18 @@ function scriptCommands(script: string): string[][] | null {
       i = at - 1;
       continue;
     }
-    if (quote === null && (ch === '(' || ch === ')')) parens = Math.max(0, parens + (ch === '(' ? 1 : -1));
-    if (quote === null && parens === 0 && ch === '<' && script[i + 1] === '<' && script[i + 2] !== '<') {
+    if (quote === null) {
+      if (ch === '(' && (arithmetic > 0 || script[i + 1] === '(')) arithmetic += 1;
+      else if (ch === ')' && arithmetic > 0) arithmetic -= 1;
+    }
+    // `<<<` is a here-string — one word of input, no delimiter line. Kept as one operator.
+    if (quote === null && ch === '<' && script[i + 1] === '<' && script[i + 2] === '<') {
+      current += '<<<';
+      hereString = true;
+      i += 2;
+      continue;
+    }
+    if (quote === null && arithmetic === 0 && ch === '<' && script[i + 1] === '<') {
       const stripTabs = script[i + 2] === '-';
       let at = i + (stripTabs ? 3 : 2);
       while (script[at] === ' ' || script[at] === '\t') at += 1;
@@ -253,7 +266,11 @@ function scriptCommands(script: string): string[][] | null {
       endWord();
       if (words.length > 0) commands.push(words);
       words = [];
-      if (ch === '\n') lineStart = commands.length;
+      if (ch === '\n') {
+        if (hereString && commands.slice(lineStart).some(runsHeredocAsScript)) return null;
+        hereString = false;
+        lineStart = commands.length;
+      }
       continue;
     }
     if (ch === ' ' || ch === '\t' || ch === '\r') {
@@ -265,7 +282,7 @@ function scriptCommands(script: string): string[][] | null {
   if (quote !== null) return null;
   endWord();
   if (words.length > 0) commands.push(words);
-  if (heredocs.length > 0 && commands.slice(lineStart).some(runsHeredocAsScript)) return null;
+  if ((heredocs.length > 0 || hereString) && commands.slice(lineStart).some(runsHeredocAsScript)) return null;
   return commands;
 }
 
@@ -410,10 +427,14 @@ function commandReason(words: readonly string[], cwd: string, deps: AlwaysAskDep
     if (!WRAPPERS.has(name)) break;
     wrapped = true;
     if (name === 'env') {
-      // `env -S 'rm -rf ~'` / `--split-string`: env splits the string into the command it runs.
+      // `env -S 'rm -rf' ~` / `--split-string`: env splits the string into words and runs them with the
+      // operands after its options appended — that whole argv is the command.
       const split = envSplitString(words, index + 1);
       if (split !== null) {
-        const reason = scriptReason(split, cwd, deps, depth + 1);
+        const splitWords = scriptCommands(split);
+        if (splitWords === null) return 'unreadable_script';
+        const operands = words.slice(skipAssignments(words, skipWrapperOptions('env', words, index + 1)));
+        const reason = commandReason([...splitWords.flat().map((word) => dequote(word)), ...operands], cwd, deps, depth + 1) ?? scriptReason(split, cwd, deps, depth + 1);
         if (reason !== null) return reason;
       }
     }
