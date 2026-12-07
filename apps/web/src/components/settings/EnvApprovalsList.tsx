@@ -5,7 +5,10 @@
  * shape (a bordered list, one row per grant, a Revoke button with a confirm
  * dialog, an honest toast) over a local environment's durable approvals: what
  * the owner's machines will run WITHOUT asking, as their chat clicks recorded
- * it. Its own component rather than `ConnectedAppsList` itself because that
+ * it and — since LEN-36 — as each machine reported it when it last connected.
+ * A row the machine reported that PageSpace had no record of (made at its
+ * terminal prompt, a lost record, or one PageSpace never asked the owner
+ * about) is labelled "Found on the computer". Its own component rather than `ConnectedAppsList` itself because that
  * one is bound to the OAuth grants hook and the step-up ceremony an OAuth
  * revoke needs; an approval revoke's ceremony is the machine's signed ack.
  *
@@ -143,6 +146,11 @@ export function EnvApprovalsList({ approvals, isLoading, isError, refetch, drive
                   </>
                 )}
                 {approval.revokePending && ' · revoke pending: the machine has not confirmed yet'}
+                {approval.origin === 'computer' && (
+                  <span data-testid={`env-approval-found-${approval.id}`} title="This computer reported this approval when it connected. It was not answered in a chat here: it may have been made at the computer's own prompt — or be one you never gave. Revoke it if you do not recognise it.">
+                    {' · '}Found on the computer
+                  </span>
+                )}
               </p>
             </div>
             <Button variant="outline" size="sm" onClick={() => setConfirming(approval)} disabled={revokingId === approval.id}>

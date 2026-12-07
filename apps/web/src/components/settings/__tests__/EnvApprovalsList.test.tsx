@@ -5,7 +5,7 @@
  * delivered on reconnect", never "revoked".
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 const mockDel = vi.fn();
@@ -20,7 +20,7 @@ import { ApiRequestError } from '@/lib/auth/auth-fetch';
 import { EnvApprovalsList, describeRevokeAnswer } from '../EnvApprovalsList';
 import type { DriveEnvApprovalDTO } from '@pagespace/lib/drive-envs/env-contract';
 
-const row = (over: Partial<DriveEnvApprovalDTO> = {}): DriveEnvApprovalDTO => ({ id: 'ch_1', envId: 'env-1', driveId: 'drive-1', envName: 'mac', envLabel: 'jono-macstudio', userId: 'u', op: 'exec', summary: "exec: sh -c 'git status'", scope: '30d', createdAt: '2026-09-09T12:00:00.000Z', expiresAt: '2026-10-09T12:00:00.000Z', revokedAt: null, revokeAcknowledgedAt: null, revokePending: false, ...over });
+const row = (over: Partial<DriveEnvApprovalDTO> = {}): DriveEnvApprovalDTO => ({ id: 'ch_1', envId: 'env-1', driveId: 'drive-1', envName: 'mac', envLabel: 'jono-macstudio', userId: 'u', op: 'exec', summary: "exec: sh -c 'git status'", scope: '30d', origin: 'click', createdAt: '2026-09-09T12:00:00.000Z', expiresAt: '2026-10-09T12:00:00.000Z', revokedAt: null, revokeAcknowledgedAt: null, revokePending: false, ...over });
 const refetch = vi.fn();
 
 beforeEach(() => {
@@ -47,6 +47,13 @@ describe('EnvApprovalsList', () => {
     expect(item).toHaveTextContent("exec: sh -c 'git status'");
     expect(item).toHaveTextContent('for 30 days');
     expect(screen.getByRole('link', { name: 'jono-macstudio' })).toHaveAttribute('href', '/dashboard/drive-1/settings/environments?env=env-1');
+  });
+
+  it('LEN-36: labels an approval the computer reported that PageSpace had no record of as found on the computer — and still offers Revoke', () => {
+    render(<EnvApprovalsList approvals={[row({ origin: 'computer', summary: 'exec: /usr/bin/git' }), row({ id: 'ch_2' })]} isLoading={false} isError={false} refetch={refetch} />);
+    expect(screen.getByTestId('env-approval-ch_1')).toHaveTextContent('Found on the computer');
+    expect(screen.getByTestId('env-approval-ch_2')).not.toHaveTextContent('Found on the computer');
+    expect(within(screen.getByTestId('env-approval-ch_1')).getByRole('button', { name: 'Revoke' })).toBeEnabled();
   });
 
   it('flags a revoke the machine has not confirmed yet', () => {

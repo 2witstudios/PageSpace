@@ -40,7 +40,8 @@ import {
   type DriveEnvStore,
 } from '@pagespace/lib/services/drive-envs/drive-envs-store';
 import { createDbGrantAuditStore, toDriveEnvActivityDTO, GRANT_AUDIT_LIST_LIMIT, type GrantAuditStore } from '@pagespace/lib/services/drive-envs/grant-audit-store';
-import { createDbApprovalMirrorStore, toDriveEnvApprovalDTO, APPROVAL_MIRROR_LIST_LIMIT, type ApprovalMirrorStore, type DriveEnvApprovalRecord, type RememberApprovalInput } from '@pagespace/lib/services/drive-envs/approval-mirror-store';
+import { createDbApprovalMirrorStore, toDriveEnvApprovalDTO, APPROVAL_MIRROR_LIST_LIMIT, type ApprovalMirrorReconcileResult, type ApprovalMirrorStore, type DriveEnvApprovalRecord, type RememberApprovalInput } from '@pagespace/lib/services/drive-envs/approval-mirror-store';
+import type { HeldApprovals } from '@pagespace/lib/env-bridge/held-approvals';
 import type { DriveEnvApprovalDTO } from '@pagespace/lib/drive-envs/env-contract';
 import type { DriveEnvActivityDTO } from '@pagespace/lib/drive-envs/env-contract';
 import type { SessionEnvironment } from '@pagespace/lib/services/sandbox/environment-directory';
@@ -155,6 +156,15 @@ export async function markEnvApprovalRevoked(input: { id: string; envId: string;
 
 export async function markEnvApprovalAcknowledged(input: { id: string; envId: string; removed: number }): Promise<DriveEnvApprovalRecord | null> {
   return (await getApprovalMirrorStore()).markAcknowledged({ id: input.id, envId: input.envId, removed: input.removed, now: new Date() });
+}
+
+/**
+ * LEN-36: the approvals the machine attested in its SIGNED hello. Make the mirror match — add the ones it lacks
+ * (shown as found on the computer), take the machine's expiry for the ones it holds, and, when the list is complete,
+ * expire the rows the machine no longer holds. Visibility only: nothing here reaches the machine.
+ */
+export async function reconcileEnvApprovals(input: { envId: string; held: HeldApprovals; daemonEpoch: string }): Promise<ApprovalMirrorReconcileResult> {
+  return (await getApprovalMirrorStore()).reconcile({ envId: input.envId, held: input.held, daemonEpoch: input.daemonEpoch, now: new Date() });
 }
 
 /** A hello from daemon process `epoch` (Codex P2 #7): expire this env's session-scoped mirror rows held by any other process. */

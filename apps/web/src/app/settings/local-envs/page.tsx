@@ -175,7 +175,7 @@ export default function LocalEnvironmentsSettingsPage() {
           <h2 id="approvals-heading" className="text-xl font-semibold">
             Runs without asking
           </h2>
-          <p className="text-sm text-muted-foreground">Approvals you gave in the chat. Revoking one makes the machine ask again. Approvals given at a machine&apos;s own terminal prompt live only on that machine and are not listed here.</p>
+          <p className="text-sm text-muted-foreground">Approvals your machines will act on without asking. Each machine reports the ones it holds when it connects, so approvals given at its own terminal prompt appear here too, marked &ldquo;Found on the computer&rdquo;. Revoking one makes the machine ask again.</p>
         </div>
         <EnvApprovalsList approvals={approvals.approvals} isLoading={approvals.isLoading} isError={approvals.isError} refetch={approvals.refetch} />
       </section>
