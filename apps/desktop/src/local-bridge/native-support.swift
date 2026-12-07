@@ -10,12 +10,15 @@ struct ConsentLevel: Decodable {
     let summary: String
 }
 
-/** What the consent dialog shows: the identity it names and the levels it offers. */
+/**
+ * What the consent dialog shows: the identity it names and the levels it offers.
+ * The SAME shape `desktopConsentContent` (packages/lib/src/env-bridge/desktop-pairing.ts)
+ * emits — `identity` is its pre-formatted lines (account, deployment, drive, folder).
+ * A key renamed on either side makes every decode fail, so a contract test pins
+ * these field names against that function's output.
+ */
 struct ConnectionDetails: Decodable {
-    let account: String
-    let origin: String
-    let drive: String
-    let folder: String
+    let identity: [String]
     let title: String
     let question: String
     let levels: [ConsentLevel]
@@ -40,6 +43,13 @@ private final class ConsentActions: NSObject {
 
     @objc func cancelConnection(_ sender: NSButton) {
         NSApp.stopModal(withCode: .cancel)
+    }
+
+    /** The level radio buttons: one shared action makes AppKit treat them as ONE group. */
+    var levelChoices: [NSButton] = []
+    @objc func chooseLevel(_ sender: NSButton) {
+        for choice in levelChoices where choice !== sender { choice.state = .off }
+        sender.state = .on
     }
 }
 
@@ -89,24 +99,28 @@ func confirmConnection() -> Never {
     }
 
     label(details.title, font: .boldSystemFont(ofSize: 19))
-    let account = label("PageSpace account: \(details.account)", wrapLongValues: true)
-    account.isSelectable = true
-    label("Deployment: \(details.origin)", wrapLongValues: true)
-    label("Drive: \(details.drive)", wrapLongValues: true)
-    let folder = label("Folder: \(details.folder)", wrapLongValues: true)
-    folder.isSelectable = true
-    review.setCustomSpacing(16, after: folder)
+    // The identity lines, as the shared library wrote them; selectable so a long account or path can be copied.
+    var lastIdentity: NSTextField?
+    for line in details.identity {
+        let text = label(line, wrapLongValues: true)
+        text.isSelectable = true
+        lastIdentity = text
+    }
+    if let lastIdentity { review.setCustomSpacing(16, after: lastIdentity) }
 
     label(details.question, font: .boldSystemFont(ofSize: NSFont.systemFontSize))
 
-    // The three levels, in rising order, as radio buttons of one group; Ask me is selected.
+    // The three levels, in rising order, as radio buttons of one group (one shared action); Ask me is selected.
+    let actions = ConsentActions()
     var choices: [NSButton] = []
     for offered in details.levels {
-        let choice = NSButton(radioButtonWithTitle: "\(offered.label) — \(offered.summary)", target: nil, action: nil)
+        let choice = NSButton(radioButtonWithTitle: "\(offered.label) — \(offered.summary)", target: actions,
+                              action: #selector(ConsentActions.chooseLevel(_:)))
         choice.state = offered.level == details.defaultLevel ? .on : .off
         review.addArrangedSubview(choice)
         choices.append(choice)
     }
+    actions.levelChoices = choices
     review.setCustomSpacing(16, after: choices.last ?? review)
 
     label(details.footnote, color: .secondaryLabelColor)
@@ -134,7 +148,6 @@ func confirmConnection() -> Never {
     scroll.documentView = document
     contentView.addSubview(scroll)
 
-    let actions = ConsentActions()
     let cancel = NSButton(title: "Cancel", target: actions, action: #selector(ConsentActions.cancelConnection(_:)))
     cancel.keyEquivalent = "\u{1b}"
     let allow = NSButton(title: "Allow connection", target: actions, action: #selector(ConsentActions.allowConnection(_:)))
@@ -155,10 +168,10 @@ func confirmConnection() -> Never {
     let response = withExtendedLifetime(actions) { application.runModal(for: window) }
     guard response == .OK else { exit(2) }
     // The selected radio button, by position: the buttons were built from the levels in order.
-    var level = details.defaultLevel
-    for (index, button) in choices.enumerated() where button.state == .on {
-        level = details.levels[index].level
-    }
+    // EXACTLY one must be on; anything else is not a choice the owner made, so nothing connects.
+    let selected = choices.indices.filter { choices[$0].state == .on }
+    guard selected.count == 1 else { exit(2) }
+    let level = details.levels[selected[0]].level
     // Choosing Full access asks to confirm it ONCE, with the warning that names the consequence.
     if level == "full_access" {
         let warning = NSAlert()
