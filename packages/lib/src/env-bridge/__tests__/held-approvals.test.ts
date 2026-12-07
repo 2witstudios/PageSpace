@@ -7,22 +7,27 @@ const row = (over: Partial<DurableApproval> = {}): DurableApproval => ({ approva
 
 describe('heldApprovals — what the daemon attests in its hello', () => {
   it('given several subject rows of one click, should send one approval carrying every subject', () => {
-    const held = heldApprovals([row(), row({ subject: 'exec:/usr/bin/grep' })], NOW);
+    const held = heldApprovals([row(), row({ subject: 'exec:/usr/bin/grep' })], 'env-1', NOW);
     expect(held).toEqual({ complete: true, entries: [{ id: 'ch_1', userId: 'u1', op: 'exec', scope: 'until_revoked', subjects: ['exec:/usr/bin/git', 'exec:/usr/bin/grep'], subjectCount: 2, createdAt: 10, expiresAt: null }] });
   });
 
+  it('given rows of another env in the same machine-wide file, should send only this env\'s', () => {
+    const held = heldApprovals([row(), row({ approvalId: 'other', envId: 'env-2' })], 'env-1', NOW);
+    expect(held.entries.map((e) => e.id)).toEqual(['ch_1']);
+  });
+
   it('given an expired row, should not send it — the machine does not honour it either', () => {
-    expect(heldApprovals([row({ scope: '30d', expiresAt: NOW })], NOW).entries).toEqual([]);
+    expect(heldApprovals([row({ scope: '30d', expiresAt: NOW })], 'env-1', NOW).entries).toEqual([]);
   });
 
   it('given chat and session rows (process memory), should send them too', () => {
-    const held = heldApprovals([row({ approvalId: 'a', scope: 'chat', conversationId: 'c1' }), row({ approvalId: 'b', scope: 'session' })], NOW);
+    const held = heldApprovals([row({ approvalId: 'a', scope: 'chat', conversationId: 'c1' }), row({ approvalId: 'b', scope: 'session' })], 'env-1', NOW);
     expect(held.entries.map((e) => [e.id, e.scope])).toEqual([['a', 'chat'], ['b', 'session']]);
   });
 
   it('given more approvals than the bound, should send the newest and say the list is not complete', () => {
     const rows = Array.from({ length: MAX_HELD_APPROVALS + 1 }, (_, i) => row({ approvalId: `ch_${i}`, createdAt: i }));
-    const held = heldApprovals(rows, NOW);
+    const held = heldApprovals(rows, 'env-1', NOW);
     expect(held.complete).toBe(false);
     expect(held.entries).toHaveLength(MAX_HELD_APPROVALS);
     expect(held.entries[0]!.id).toBe(`ch_${MAX_HELD_APPROVALS}`);
@@ -31,13 +36,13 @@ describe('heldApprovals — what the daemon attests in its hello', () => {
 
   it('given more subjects than the bound, should send the first ones and count them all', () => {
     const rows = Array.from({ length: MAX_HELD_APPROVAL_SUBJECTS + 3 }, (_, i) => row({ subject: `exec:/bin/p${i}` }));
-    const [entry] = heldApprovals(rows, NOW).entries;
+    const [entry] = heldApprovals(rows, 'env-1', NOW).entries;
     expect(entry!.subjects).toHaveLength(MAX_HELD_APPROVAL_SUBJECTS);
     expect(entry!.subjectCount).toBe(MAX_HELD_APPROVAL_SUBJECTS + 3);
   });
 
   it('given an overlong subject, should clip it with an ellipsis to the bound', () => {
-    const [entry] = heldApprovals([row({ subject: `file:/${'a'.repeat(400)}` })], NOW).entries;
+    const [entry] = heldApprovals([row({ subject: `file:/${'a'.repeat(400)}` })], 'env-1', NOW).entries;
     expect(entry!.subjects[0]).toHaveLength(MAX_HELD_SUBJECT_CHARS);
     expect(entry!.subjects[0]!.endsWith('…')).toBe(true);
   });

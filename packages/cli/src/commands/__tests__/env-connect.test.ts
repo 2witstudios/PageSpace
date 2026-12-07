@@ -893,11 +893,13 @@ describe('pagespace env connect <enrollmentId>', () => {
     h.signals[0]!('SIGINT');
   });
 
-  it('LEN-36: the signed hello lists the approvals this machine holds right now — read from its own file at every connect, expired ones left out', async () => {
+  it('LEN-36: the signed hello lists the approvals this machine holds for THIS env right now — read from its own file at every connect, expired ones and other envs\' left out', async () => {
     const APPROVALS = JSON.stringify({ version: 1, approvals: [
       { approvalId: 'minted', envId: 'env_1', userId: 'u1', op: 'exec', subject: 'exec:/usr/bin/git', scope: 'until_revoked', createdAt: 5, expiresAt: null },
       { approvalId: 'minted', envId: 'env_1', userId: 'u1', op: 'exec', subject: 'exec:/usr/bin/grep', scope: 'until_revoked', createdAt: 5, expiresAt: null },
       { approvalId: 'stale', envId: 'env_1', userId: 'u1', op: 'exec', subject: 'builtin:true', scope: '30d', createdAt: 1, expiresAt: 2 },
+      // The file is per machine: a row of ANOTHER environment this computer is enrolled in is not this hello's business.
+      { approvalId: 'elsewhere', envId: 'env_2', userId: 'u1', op: 'exec', subject: 'exec:/usr/bin/make', scope: 'until_revoked', createdAt: 9, expiresAt: null },
     ] });
     const h = harness({ openPolicy: (path) => (path.endsWith('env-approvals.json') ? { uid: UID, mode: 0o100600, content: APPROVALS } : { uid: UID, mode: 0o100600, content: POLICY }) });
     const c = ctx(false);

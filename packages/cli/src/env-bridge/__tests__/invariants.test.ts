@@ -168,7 +168,7 @@ describe('daemon structural invariants', () => {
       expect(codec).not.toMatch(/SERVER_TO_MACHINE_FRAME_TYPES[^;]*'hello'/);
       expect(codec.match(/heldApprovalsSchema/g)).toHaveLength(2); // the import and the hello field — no other frame
       const connect = read(join(COMMANDS, 'connect.ts'));
-      expect(connect).toMatch(/approvals: heldApprovals\(approvals\.entries\(\), deps\.now\(\)\)/);
+      expect(connect).toMatch(/approvals: heldApprovals\(approvals\.entries\(\), credential\.envId, deps\.now\(\)\)/);
     });
 
     /**

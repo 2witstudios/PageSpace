@@ -406,7 +406,7 @@ export function createEnvConnectHandler(deps: EnvConnectHandlerDeps) {
         type: 'hello', envId: credential.envId, policyDigest: loaded.digest, daemonEpoch,
         // LEN-36: what this machine will honour right now, read from its own store at every connect, so PageSpace's approvals
         // list shows (and can revoke) every one — including any it never recorded. Read-only: the hello never writes the store.
-        approvals: heldApprovals(approvals.entries(), deps.now()),
+        approvals: heldApprovals(approvals.entries(), credential.envId, deps.now()),
         // What this machine CAN do. What it MAY do is the access level's to say (LEN-7), decided per request.
         capabilities: daemonCapabilities(pty !== undefined),
       }, { privateKey: credential.privateKey, sign: deps.sign }),

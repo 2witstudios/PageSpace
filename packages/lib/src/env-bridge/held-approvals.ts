@@ -78,13 +78,17 @@ function clipSubject(subject: string): string {
 }
 
 /**
- * What the daemon attests: every approval in force at `now`, one entry per
- * approval id (a click that named several programs is several rows on the
- * machine and one approval here), newest first, bounded.
+ * What the daemon attests for ONE env: every approval of that env in force at
+ * `now`, one entry per approval id (a click that named several programs is
+ * several rows on the machine and one approval here), newest first, bounded.
+ * The approvals file is per machine, not per enrollment, so a computer enrolled
+ * in two environments holds rows of both: only the rows of the env this hello
+ * is for are its business (the matcher honours a row only for its own env).
  */
-export function heldApprovals(rows: readonly DurableApproval[], now: number): HeldApprovals {
+export function heldApprovals(rows: readonly DurableApproval[], envId: string, now: number): HeldApprovals {
   const groups = new Map<string, { row: DurableApproval; subjects: string[] }>();
   for (const row of rows) {
+    if (row.envId !== envId) continue;
     if (row.scope === 'once') continue;
     if (row.expiresAt !== null && row.expiresAt <= now) continue;
     const group = groups.get(row.approvalId);
