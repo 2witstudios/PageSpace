@@ -1,0 +1,202 @@
+/**
+ * The approvals a machine HOLDS, as it attests them in its signed hello
+ * (LEN-36), and the server's reconciliation of its mirror against them.
+ *
+ * The approvals list in PageSpace is a MIRROR (`drive_env_approvals`) of what
+ * the machine stores. Until LEN-36 only the click route wrote it, so an
+ * approval the server never recorded — one a compromised server minted
+ * (R-13), one made at the terminal prompt, or a row that was lost — was in
+ * no list and could not be revoked from one. Now, on every connect, the
+ * daemon lists what it would honour right now inside the hello it signs, and
+ * the server makes the mirror match: it ADDS what it was missing (marked as
+ * found on the computer), ALIGNS what it had hidden or mis-dated, and DROPS
+ * what the machine no longer holds.
+ *
+ * One direction only. This list travels machine → server; nothing here, and
+ * no frame, carries an approval the other way. The machine's own file stays
+ * the one authority for ALLOW: a mirror row added by this sync can be SEEN and
+ * REVOKED, never honoured (`__tests__/invariants.test.ts` in the CLI pins
+ * that the hello only reads the approvals store).
+ *
+ * Pure: no I/O. The daemon calls `heldApprovals`; the server's mirror store
+ * calls `reconcileApprovalMirror`.
+ */
+import { z } from 'zod';
+import { GRANT_OPS } from './grant';
+import type { DurableApproval } from './decide-approval';
+
+/**
+ * Bounds (one frame is at most 1 MiB): 200 approvals × 8 subjects × 256
+ * characters stays far under it. Over the approval bound the daemon sends the
+ * newest and says the list is not `complete`, and the server then adds and
+ * aligns but drops nothing — an approval it was not told about is never
+ * assumed gone.
+ */
+export const MAX_HELD_APPROVALS = 200;
+/** Subjects past this are not sent: they name what the list SHOWS, never what the machine honours, so the summary says "and N more". */
+export const MAX_HELD_APPROVAL_SUBJECTS = 8;
+/** A subject longer than this is clipped for display, with a trailing ellipsis. */
+export const MAX_HELD_SUBJECT_CHARS = 256;
+const MAX_HELD_ID_CHARS = 256;
+
+/** `once` is never remembered, so it is never held. */
+export const HELD_APPROVAL_SCOPES = ['chat', 'session', '30d', 'until_revoked'] as const;
+export type HeldApprovalScope = (typeof HELD_APPROVAL_SCOPES)[number];
+
+const heldId = z.string().min(1).max(MAX_HELD_ID_CHARS);
+const epochMs = z.number().int().nonnegative();
+
+export const heldApprovalSchema = z.object({
+  /** The approval id the machine keyed it on — what a revoke names on both sides. */
+  id: heldId,
+  /** The principal the approval is for. */
+  userId: heldId,
+  op: z.enum(GRANT_OPS),
+  scope: z.enum(HELD_APPROVAL_SCOPES),
+  /** What it covers (`exec:<program>`, `exact:<digest>`, `root:<folder>`, `file:<path>`, `builtin:<name>`), at most MAX_HELD_APPROVAL_SUBJECTS. */
+  subjects: z.array(z.string().min(1).max(MAX_HELD_SUBJECT_CHARS)).min(1).max(MAX_HELD_APPROVAL_SUBJECTS),
+  /** How many subjects the approval covers in all; more than `subjects.length` when the list was cut. */
+  subjectCount: z.number().int().positive(),
+  createdAt: epochMs,
+  expiresAt: epochMs.nullable(),
+});
+
+export const heldApprovalsSchema = z
+  .object({
+    /** `false` when the machine holds more approvals than it sent: the server must then drop nothing. */
+    complete: z.boolean(),
+    entries: z.array(heldApprovalSchema).max(MAX_HELD_APPROVALS),
+  })
+  .refine((held) => new Set(held.entries.map((entry) => entry.id)).size === held.entries.length, { message: 'duplicate approval id' })
+  .refine((held) => held.entries.every((entry) => entry.subjectCount >= entry.subjects.length), { message: 'subjectCount below subjects sent' });
+
+export type HeldApproval = z.infer<typeof heldApprovalSchema>;
+export type HeldApprovals = z.infer<typeof heldApprovalsSchema>;
+
+function clipSubject(subject: string): string {
+  return subject.length > MAX_HELD_SUBJECT_CHARS ? `${subject.slice(0, MAX_HELD_SUBJECT_CHARS - 1)}…` : subject;
+}
+
+/**
+ * What the daemon attests: every approval in force at `now`, one entry per
+ * approval id (a click that named several programs is several rows on the
+ * machine and one approval here), newest first, bounded.
+ */
+export function heldApprovals(rows: readonly DurableApproval[], now: number): HeldApprovals {
+  const groups = new Map<string, { row: DurableApproval; subjects: string[] }>();
+  for (const row of rows) {
+    if (row.scope === 'once') continue;
+    if (row.expiresAt !== null && row.expiresAt <= now) continue;
+    const group = groups.get(row.approvalId);
+    if (group === undefined) groups.set(row.approvalId, { row, subjects: [row.subject] });
+    else if (!group.subjects.includes(row.subject)) group.subjects.push(row.subject);
+  }
+  const all = [...groups.values()].sort((a, b) => b.row.createdAt - a.row.createdAt || (a.row.approvalId < b.row.approvalId ? -1 : 1));
+  const entries = all.slice(0, MAX_HELD_APPROVALS).map(({ row, subjects }): HeldApproval => ({
+    id: row.approvalId,
+    userId: row.userId,
+    op: row.op,
+    scope: row.scope as HeldApprovalScope,
+    subjects: subjects.slice(0, MAX_HELD_APPROVAL_SUBJECTS).map(clipSubject),
+    subjectCount: subjects.length,
+    createdAt: row.createdAt,
+    expiresAt: row.expiresAt,
+  }));
+  return { complete: all.length <= MAX_HELD_APPROVALS, entries };
+}
+
+/** The canonical value the hello signature covers: every field, in a fixed order, from the typed value. */
+export function canonicalHeldApprovals(held: HeldApprovals): unknown {
+  return {
+    complete: held.complete,
+    entries: held.entries.map((entry) => ({
+      id: entry.id,
+      userId: entry.userId,
+      op: entry.op,
+      scope: entry.scope,
+      subjects: [...entry.subjects],
+      subjectCount: entry.subjectCount,
+      createdAt: entry.createdAt,
+      expiresAt: entry.expiresAt,
+    })),
+  };
+}
+
+/** One subject, as a person reads it in the approvals list. */
+export function describeSubject(subject: string): string {
+  const colon = subject.indexOf(':');
+  const kind = colon === -1 ? '' : subject.slice(0, colon);
+  const value = colon === -1 ? subject : subject.slice(colon + 1);
+  switch (kind) {
+    case 'exec':
+      return value;
+    case 'builtin':
+      return `${value} (shell built-in)`;
+    case 'exact':
+      return 'one exact command line';
+    case 'root':
+      return `files in ${value}`;
+    case 'file':
+      return value;
+    default:
+      return subject;
+  }
+}
+
+/** The list's one-line summary of a held approval, in the click route's shape (`<op>: …`). */
+export function summarizeHeldApproval(entry: Pick<HeldApproval, 'op' | 'subjects' | 'subjectCount'>): string {
+  const more = entry.subjectCount - entry.subjects.length;
+  return `${entry.op}: ${entry.subjects.map(describeSubject).join(', ')}${more > 0 ? ` and ${more} more` : ''}`;
+}
+
+/** What the reconciliation needs of a mirror row of THIS env. */
+export interface MirrorRowView {
+  readonly id: string;
+  readonly expiresAt: Date | null;
+  /** The owner's revoke decision. A revoked row belongs to the revoke replay and is never touched here. */
+  readonly revokedAt: Date | null;
+}
+
+export interface MirrorReconcilePlan {
+  /** Held, no mirror row of this env: insert as found on the computer. */
+  readonly add: readonly HeldApproval[];
+  /** Held, mirror row not revoked, expiry differs (including a row an earlier sync or a restart hid): take the machine's expiry. */
+  readonly align: ReadonlyArray<{ readonly id: string; readonly expiresAt: Date | null; readonly scope: HeldApprovalScope }>;
+  /** In force in the mirror, not revoked, not held — only when the held list is complete: expire now. */
+  readonly drop: readonly string[];
+}
+
+/**
+ * Make the mirror match what the machine holds. `mirror` must be every row of
+ * this env whose id is held, plus every row of this env in force at `now`.
+ */
+export function reconcileApprovalMirror(input: { readonly mirror: readonly MirrorRowView[]; readonly held: HeldApprovals; readonly now: Date }): MirrorReconcilePlan {
+  const byId = new Map(input.mirror.map((row) => [row.id, row]));
+  const heldIds = new Set(input.held.entries.map((entry) => entry.id));
+  const nowMs = input.now.getTime();
+
+  const add: HeldApproval[] = [];
+  const align: Array<{ id: string; expiresAt: Date | null; scope: HeldApprovalScope }> = [];
+  for (const entry of input.held.entries) {
+    // Already past its expiry on arrival: the machine will not honour it either.
+    if (entry.expiresAt !== null && entry.expiresAt <= nowMs) continue;
+    const row = byId.get(entry.id);
+    if (row === undefined) {
+      add.push(entry);
+      continue;
+    }
+    if (row.revokedAt !== null) continue;
+    const rowExpiry = row.expiresAt === null ? null : row.expiresAt.getTime();
+    if (rowExpiry !== entry.expiresAt) align.push({ id: entry.id, expiresAt: entry.expiresAt === null ? null : new Date(entry.expiresAt), scope: entry.scope });
+  }
+
+  const drop: string[] = [];
+  if (input.held.complete) {
+    for (const row of input.mirror) {
+      if (heldIds.has(row.id) || row.revokedAt !== null) continue;
+      if (row.expiresAt !== null && row.expiresAt.getTime() <= nowMs) continue;
+      drop.push(row.id);
+    }
+  }
+  return { add, align, drop };
+}

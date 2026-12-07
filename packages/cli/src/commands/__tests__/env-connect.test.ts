@@ -893,6 +893,27 @@ describe('pagespace env connect <enrollmentId>', () => {
     h.signals[0]!('SIGINT');
   });
 
+  it('LEN-36: the signed hello lists the approvals this machine holds right now — read from its own file at every connect, expired ones left out', async () => {
+    const APPROVALS = JSON.stringify({ version: 1, approvals: [
+      { approvalId: 'minted', envId: 'env_1', userId: 'u1', op: 'exec', subject: 'exec:/usr/bin/git', scope: 'until_revoked', createdAt: 5, expiresAt: null },
+      { approvalId: 'minted', envId: 'env_1', userId: 'u1', op: 'exec', subject: 'exec:/usr/bin/grep', scope: 'until_revoked', createdAt: 5, expiresAt: null },
+      { approvalId: 'stale', envId: 'env_1', userId: 'u1', op: 'exec', subject: 'builtin:true', scope: '30d', createdAt: 1, expiresAt: 2 },
+    ] });
+    const h = harness({ openPolicy: (path) => (path.endsWith('env-approvals.json') ? { uid: UID, mode: 0o100600, content: APPROVALS } : { uid: UID, mode: 0o100600, content: POLICY }) });
+    const c = ctx(false);
+    expect(await h.handler(c.ctx, intent(['env', 'connect', 'enr_1']))).toBe(EXIT_SUCCESS);
+    await flush();
+    h.socket().open();
+    const first = decodeFrame(h.socket().sent[0]!, { maxFrameBytes: 1 << 20 });
+    const hello = (first as { frame: Extract<Frame, { type: 'hello' }> }).frame;
+    expect(hello.approvals).toEqual({ complete: true, entries: [{ id: 'minted', userId: 'u1', op: 'exec', scope: 'until_revoked', subjects: ['exec:/usr/bin/git', 'exec:/usr/bin/grep'], subjectCount: 2, createdAt: 5, expiresAt: null }] });
+    // Under the machine's signature: the server may act on it, and no relay can change it.
+    expect(verifyHello({ hello, expectedEnvId: 'env_1', machinePublicKey: decodeBase64(machine.publicKey)!, verify: ed25519Verify })).toEqual({ ok: true });
+    // Reading the list for the hello wrote nothing to the approvals file.
+    expect(h.approvalWrites).toEqual([]);
+    h.signals[0]!('SIGINT');
+  });
+
   it('GA wave 3 · leaf 7: given mode allowlist with exec in ops (the harness default), the daemon prints the exec-in-ops line at start and audits policy_warning:exec_allowlisted once; with exec absent it prints and audits nothing of the kind', async () => {
     const h = harness();
     const c = ctx(false);

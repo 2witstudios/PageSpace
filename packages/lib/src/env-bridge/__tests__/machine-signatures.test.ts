@@ -50,7 +50,8 @@ const hash: HashBytes = (bytes) => createHash('sha256').update(bytes).digest('he
 const signWith = (key: typeof machine, bytes: Uint8Array) => Buffer.from(nodeSign(null, bytes, key.privateKey)).toString('base64');
 
 const capabilities = { shell: true, pty: false, fs: true, checkpoint: false };
-const helloBody = { envId: 'env-1', capabilities, policyDigest: 'sha256:abc' , daemonEpoch: 'ep1' };
+const heldApproval = { id: 'ch_1', userId: 'u1', op: 'exec' as const, scope: 'until_revoked' as const, subjects: ['exec:/usr/bin/git'], subjectCount: 1, createdAt: 1000, expiresAt: null };
+const helloBody = { envId: 'env-1', capabilities, policyDigest: 'sha256:abc' , daemonEpoch: 'ep1', approvals: { complete: true, entries: [heldApproval] } };
 const signedHello = (over: Partial<typeof helloBody> = {}, key = machine): Extract<Frame, { type: 'hello' }> => {
   const body = { ...helloBody, ...over };
   return { type: 'hello', ...body, sig: signWith(key, encodeHelloForSigning(body)) };
@@ -79,6 +80,11 @@ describe('hello — the machine-signed first frame', () => {
     ['capabilities.fs flipped', (h: ReturnType<typeof signedHello>) => ({ ...h, capabilities: { ...h.capabilities, fs: false } })],
     ['capabilities.shell flipped', (h: ReturnType<typeof signedHello>) => ({ ...h, capabilities: { ...h.capabilities, shell: false } })],
     ['policyDigest changed', (h: ReturnType<typeof signedHello>) => ({ ...h, policyDigest: 'sha256:evil' })],
+    // LEN-36: the held approvals are the machine's word — a relay can neither hide one, add one, nor re-date one.
+    ['a held approval dropped', (h: ReturnType<typeof signedHello>) => ({ ...h, approvals: { ...h.approvals, entries: [] } })],
+    ['a held approval added', (h: ReturnType<typeof signedHello>) => ({ ...h, approvals: { ...h.approvals, entries: [...h.approvals.entries, { ...heldApproval, id: 'ch_2' }] } })],
+    ['a held approval re-dated', (h: ReturnType<typeof signedHello>) => ({ ...h, approvals: { ...h.approvals, entries: [{ ...heldApproval, expiresAt: 5 }] } })],
+    ['the complete flag flipped', (h: ReturnType<typeof signedHello>) => ({ ...h, approvals: { ...h.approvals, complete: false } })],
   ])('given a signed hello with %s after signing, should deny bad_signature', (_label, tamper) => {
     expect(verifyHello({ hello: tamper(signedHello()), expectedEnvId: 'env-1', machinePublicKey: spki(machine), verify })).toEqual({ ok: false, reason: 'bad_signature' });
   });
@@ -95,8 +101,9 @@ describe('hello — the machine-signed first frame', () => {
   });
 
   it('given the same hello with fields in a different insertion order, should encode identical bytes', () => {
-    const a = encodeHelloForSigning({ envId: 'e', capabilities: { shell: true, pty: true, fs: false, checkpoint: false }, policyDigest: 'd', daemonEpoch: 'ep' });
-    const b = encodeHelloForSigning({ daemonEpoch: 'ep', policyDigest: 'd', capabilities: { checkpoint: false, fs: false, pty: true, shell: true }, envId: 'e' } as typeof helloBody);
+    const a = encodeHelloForSigning({ envId: 'e', capabilities: { shell: true, pty: true, fs: false, checkpoint: false }, policyDigest: 'd', daemonEpoch: 'ep', approvals: { complete: true, entries: [heldApproval] } });
+    const reordered = { expiresAt: null, createdAt: 1000, subjectCount: 1, subjects: ['exec:/usr/bin/git'], scope: 'until_revoked' as const, op: 'exec' as const, userId: 'u1', id: 'ch_1' };
+    const b = encodeHelloForSigning({ approvals: { entries: [reordered], complete: true }, daemonEpoch: 'ep', policyDigest: 'd', capabilities: { checkpoint: false, fs: false, pty: true, shell: true }, envId: 'e' } as typeof helloBody);
     expect(Buffer.from(a).equals(Buffer.from(b))).toBe(true);
   });
 });

@@ -5,16 +5,21 @@
  * ALLOW and nothing here can send an approval TO a machine (a source-scan
  * test on the account routes pins that).
  *
- * Two writers: the click route (`remember`, when the re-issued grant ran) and
+ * Three writers: the click route (`remember`, when the re-issued grant ran),
  * the revoke path (`markRevoked` on the owner's decision, `markAcknowledged`
- * on the machine's SIGNED ack). One replay reader: `listUnacknowledgedRevokes`,
+ * on the machine's SIGNED ack), and the hello (`reconcile`, LEN-36: the
+ * approvals the machine says it holds, in bytes it signed — added when the
+ * mirror lacks them, expired when the machine no longer holds them). One replay reader: `listUnacknowledgedRevokes`,
  * what the socket route sends again on the daemon's next hello before any
  * grant for that env is signed.
  */
 import type { DriveEnvApprovalDTO } from '../../drive-envs/env-contract';
+import { reconcileApprovalMirror, summarizeHeldApproval, type HeldApprovals } from '../../env-bridge/held-approvals';
 
 /** `chat` (LEN-3) is remembered for one conversation and, like `session`, lives only in the daemon process that holds it. */
 export type MirroredApprovalScope = 'chat' | 'session' | '30d' | 'until_revoked';
+/** `click`: recorded by the click route. `computer`: found in the machine's signed hello with no row here (LEN-36). */
+export type MirroredApprovalOrigin = 'click' | 'computer';
 
 export interface DriveEnvApprovalRecord {
   id: string;
@@ -23,6 +28,7 @@ export interface DriveEnvApprovalRecord {
   op: string;
   summary: string;
   scope: MirroredApprovalScope;
+  origin: MirroredApprovalOrigin;
   /** A `chat` or `session` row's daemon process; NULL for durable scopes. */
   daemonEpoch: string | null;
   createdAt: Date;
@@ -77,11 +83,31 @@ export interface ApprovalMirrorStore {
    * without restart) and every durable row are untouched. @returns rows expired.
    */
   expireSessionRowsForOtherEpoch(input: { envId: string; epoch: string; now: Date }): Promise<number>;
+  /**
+   * LEN-36: make this env's mirror match the approvals the machine attested in
+   * its SIGNED hello (`reconcileApprovalMirror`) — add what is missing as
+   * `origin: 'computer'`, take the machine's expiry for a held row, and, only
+   * when the list is complete, expire rows it no longer holds. Revoked rows are
+   * the revoke replay's and are never touched. Visibility only: nothing here
+   * reaches the machine.
+   */
+  reconcile(input: { envId: string; held: HeldApprovals; daemonEpoch: string; now: Date }): Promise<ApprovalMirrorReconcileResult>;
+}
+
+export interface ApprovalMirrorReconcileResult {
+  added: number;
+  aligned: number;
+  dropped: number;
 }
 
 export const APPROVAL_MIRROR_LIST_LIMIT = 100;
 /** Longest `summary` stored — a rendering for a list, not a transcript. */
 export const APPROVAL_SUMMARY_MAX_CHARS = 512;
+
+/** `chat` (LEN-3) and `session` live in one daemon process and carry its epoch. */
+function isProcessScope(scope: MirroredApprovalScope): boolean {
+  return scope === 'chat' || scope === 'session';
+}
 
 function clip(value: string, max: number): string {
   return value.length > max ? `${value.slice(0, max - 1)}…` : value;
@@ -99,6 +125,7 @@ export function toDriveEnvApprovalDTO(row: DriveEnvApprovalRecord, env?: { drive
     op: row.op,
     summary: row.summary,
     scope: row.scope,
+    origin: row.origin,
     createdAt: row.createdAt.toISOString(),
     expiresAt: row.expiresAt === null ? null : row.expiresAt.toISOString(),
     revokedAt: row.revokedAt === null ? null : row.revokedAt.toISOString(),
@@ -109,12 +136,13 @@ export function toDriveEnvApprovalDTO(row: DriveEnvApprovalRecord, env?: { drive
 
 /** Production DB-backed implementation; lazy imports so a test with a fake never loads the DB graph. */
 export async function createDbApprovalMirrorStore(): Promise<ApprovalMirrorStore> {
-  const [{ db }, { eq, ne, and, or, inArray, isNull, isNotNull, gt, desc }, { driveEnvApprovals }, { driveEnvLocal }, { driveEnvs }] = await Promise.all([
+  const [{ db }, { eq, ne, and, or, inArray, isNull, isNotNull, gt, desc }, { driveEnvApprovals }, { driveEnvLocal }, { driveEnvs }, { users }] = await Promise.all([
     import('@pagespace/db/db'),
     import('@pagespace/db/operators'),
     import('@pagespace/db/schema/drive-env-approvals'),
     import('@pagespace/db/schema/drive-env-local'),
     import('@pagespace/db/schema/drive-envs'),
+    import('@pagespace/db/schema/auth'),
   ]);
 
   const asRecord = (row: typeof driveEnvApprovals.$inferSelect): DriveEnvApprovalRecord => ({
@@ -124,6 +152,7 @@ export async function createDbApprovalMirrorStore(): Promise<ApprovalMirrorStore
     op: row.op,
     summary: row.summary,
     scope: row.scope as MirroredApprovalScope,
+    origin: row.origin,
     daemonEpoch: row.daemonEpoch,
     createdAt: row.createdAt,
     expiresAt: row.expiresAt,
@@ -143,7 +172,7 @@ export async function createDbApprovalMirrorStore(): Promise<ApprovalMirrorStore
     async remember(input) {
       const [row] = await db
         .insert(driveEnvApprovals)
-        .values({ id: input.id, envId: input.envId, userId: input.userId, op: input.op, summary: clip(input.summary, APPROVAL_SUMMARY_MAX_CHARS), scope: input.scope, daemonEpoch: input.scope === 'session' ? (input.daemonEpoch ?? null) : null, createdAt: input.createdAt, expiresAt: input.expiresAt })
+        .values({ id: input.id, envId: input.envId, userId: input.userId, op: input.op, summary: clip(input.summary, APPROVAL_SUMMARY_MAX_CHARS), scope: input.scope, daemonEpoch: isProcessScope(input.scope) ? (input.daemonEpoch ?? null) : null, createdAt: input.createdAt, expiresAt: input.expiresAt })
         .onConflictDoNothing({ target: driveEnvApprovals.id })
         .returning();
       if (row) return asRecord(row);
@@ -221,6 +250,63 @@ export async function createDbApprovalMirrorStore(): Promise<ApprovalMirrorStore
         .where(and(eq(driveEnvApprovals.envId, envId), inArray(driveEnvApprovals.scope, ['chat', 'session']), or(isNull(driveEnvApprovals.daemonEpoch), ne(driveEnvApprovals.daemonEpoch, epoch)), or(isNull(driveEnvApprovals.expiresAt), gt(driveEnvApprovals.expiresAt, now))))
         .returning({ id: driveEnvApprovals.id });
       return rows.length;
+    },
+
+    async reconcile({ envId, held, daemonEpoch, now }) {
+      const heldIds = held.entries.map((entry) => entry.id);
+      const notRevokedInForce = and(isNull(driveEnvApprovals.revokedAt), inForce(now));
+      const mirror = await db
+        .select({ id: driveEnvApprovals.id, expiresAt: driveEnvApprovals.expiresAt, revokedAt: driveEnvApprovals.revokedAt })
+        .from(driveEnvApprovals)
+        .where(and(eq(driveEnvApprovals.envId, envId), heldIds.length > 0 ? or(inArray(driveEnvApprovals.id, heldIds), notRevokedInForce) : notRevokedInForce));
+      const plan = reconcileApprovalMirror({ mirror, held, now });
+
+      let added = 0;
+      if (plan.add.length > 0) {
+        // The principal is the machine's word; it names a PageSpace user only if one exists (the FK), else the row records none.
+        const named = [...new Set(plan.add.map((entry) => entry.userId))];
+        const known = new Set((await db.select({ id: users.id }).from(users).where(inArray(users.id, named))).map((row) => row.id));
+        const inserted = await db
+          .insert(driveEnvApprovals)
+          .values(plan.add.map((entry) => ({
+            id: entry.id,
+            envId,
+            userId: known.has(entry.userId) ? entry.userId : null,
+            op: entry.op,
+            summary: clip(summarizeHeldApproval(entry), APPROVAL_SUMMARY_MAX_CHARS),
+            scope: entry.scope,
+            origin: 'computer' as const,
+            daemonEpoch: isProcessScope(entry.scope) ? daemonEpoch : null,
+            createdAt: new Date(entry.createdAt),
+            expiresAt: entry.expiresAt === null ? null : new Date(entry.expiresAt),
+          })))
+          // An id already used by ANOTHER env's row is that row's: never overwritten, never moved.
+          .onConflictDoNothing({ target: driveEnvApprovals.id })
+          .returning({ id: driveEnvApprovals.id });
+        added = inserted.length;
+      }
+
+      let aligned = 0;
+      for (const { id, expiresAt, scope } of plan.align) {
+        const rows = await db
+          .update(driveEnvApprovals)
+          // A process-bound row the machine still holds belongs to the process that just said hello.
+          .set({ expiresAt, daemonEpoch: isProcessScope(scope) ? daemonEpoch : null })
+          .where(and(eq(driveEnvApprovals.id, id), eq(driveEnvApprovals.envId, envId), isNull(driveEnvApprovals.revokedAt)))
+          .returning({ id: driveEnvApprovals.id });
+        aligned += rows.length;
+      }
+
+      let dropped = 0;
+      if (plan.drop.length > 0) {
+        const rows = await db
+          .update(driveEnvApprovals)
+          .set({ expiresAt: now })
+          .where(and(eq(driveEnvApprovals.envId, envId), inArray(driveEnvApprovals.id, [...plan.drop]), isNull(driveEnvApprovals.revokedAt)))
+          .returning({ id: driveEnvApprovals.id });
+        dropped = rows.length;
+      }
+      return { added, aligned, dropped };
     },
   };
 }

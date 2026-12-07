@@ -19,8 +19,11 @@ import { driveEnvs, sqlStringList } from './drive-envs';
  *    row is written here at the moment the server re-issues the grant the
  *    click answered and the machine runs it (`outcome: 'allowed'`), so the
  *    account page can list "what my machines will run without asking".
- *    Approvals made at the TERMINAL prompt are not mirrored (the server never
- *    sees them); the page says so.
+ *    Since LEN-36 the machine also lists what it holds in its signed hello,
+ *    and the server adds any approval it has no row for (`origin:
+ *    'computer'`) — one made at the TERMINAL prompt, one whose row was lost,
+ *    or one a compromised server minted — and expires rows the machine no
+ *    longer holds (`reconcileApprovalMirror`).
  * 2. **A revoke that could not reach the machine.** Wave 2's DELETE answers
  *    `409 no_live_socket` when the machine is away and `202 unacknowledged`
  *    when it did not sign an ack in time — and the machine keeps the approval
@@ -50,6 +53,17 @@ import { driveEnvs, sqlStringList } from './drive-envs';
  */
 export const DRIVE_ENV_APPROVAL_SCOPES = ['chat', 'session', '30d', 'until_revoked'] as const;
 
+/**
+ * How a mirror row came to be (LEN-36): `click` — the click route recorded the
+ * owner's answer in the chat; `computer` — the machine reported it in its
+ * signed hello and the server had no row for it (one made at the terminal
+ * prompt, one whose row was lost, or one a compromised server minted). The
+ * list labels the second "found on the computer". Either can be revoked;
+ * neither is ever honoured from here.
+ */
+export const DRIVE_ENV_APPROVAL_ORIGINS = ['click', 'computer'] as const;
+export type DriveEnvApprovalOrigin = (typeof DRIVE_ENV_APPROVAL_ORIGINS)[number];
+
 export const driveEnvApprovals = pgTable('drive_env_approvals', {
   /** The approval id — the challenge id the click answered; what the machine's file and a revoke both name. */
   id: text('id').primaryKey(),
@@ -69,6 +83,9 @@ export const driveEnvApprovals = pgTable('drive_env_approvals', {
 
   /** The owner's choice on the card. `once` is never durable and never mirrored. */
   scope: text('scope').notNull(),
+
+  /** `click` (the click route) or `computer` (found in the machine's signed hello, LEN-36). */
+  origin: text('origin').$type<DriveEnvApprovalOrigin>().notNull().default('click'),
 
   /**
    * For a `session`-scoped row: the daemon process (its attested hello epoch)
@@ -97,6 +114,7 @@ export const driveEnvApprovals = pgTable('drive_env_approvals', {
   userIdx: index('drive_env_approvals_user_idx').on(table.userId, table.createdAt),
   /** The closed scope set — `once` cannot be stored, by construction. */
   scopeCheck: check('drive_env_approvals_scope_check', sql`${table.scope} IN (${sqlStringList(DRIVE_ENV_APPROVAL_SCOPES)})`),
+  originCheck: check('drive_env_approvals_origin_check', sql`${table.origin} IN (${sqlStringList(DRIVE_ENV_APPROVAL_ORIGINS)})`),
   /** An ack without a revoke decision is impossible: the machine only acks what the server asked. */
   ackNeedsRevokeCheck: check('drive_env_approvals_ack_needs_revoke_check', sql`${table.revokeAcknowledgedAt} IS NULL OR ${table.revokedAt} IS NOT NULL`),
 }));
