@@ -5,7 +5,7 @@ import { encodeFrame, decodeFrame, type Frame } from '@pagespace/lib/env-bridge/
 import { encodeAccessLevelForSigning, encodeRevokeForSigning, verifyHello, verifyMachineResult } from '@pagespace/lib/env-bridge/machine-signatures';
 import { canonicalizeArgs, decodeBase64, encodeGrant, type Grant } from '@pagespace/lib/env-bridge/grant';
 import { grantRequestForFrame, type GrantFrame } from '@pagespace/lib/env-bridge/grant-args';
-import { createEnvConnectHandler, PID_HEARTBEAT_MS, pidFilePath, STOP_POLL_MS, stopFilePath, type EnvConnectHandlerDeps, type PidRecord } from '../env/connect.js';
+import { createEnvConnectHandler, PID_HEARTBEAT_MS, pidFilePath, realHomedir, STOP_POLL_MS, stopFilePath, type EnvConnectHandlerDeps, type PidRecord } from '../env/connect.js';
 import { bridgeSocketUrl } from '../../env-bridge/secure-host.js';
 import { generateMachineKeypair, signWithMachineKey } from '../../env-bridge/keypair.js';
 import { ed25519Verify, envBridgeHash } from '../../env-bridge/crypto.js';
@@ -986,5 +986,20 @@ describe('readPidWhenComplete (the pid file is created before it is written)', (
     await expect(
       readPidWhenComplete('/forced/empty.pid', { existsSync: () => true, readFileSync: () => '' }, 60),
     ).rejects.toThrow(/never held a positive integer within 60ms; last content read: ""/);
+  });
+});
+
+describe('LEN-24 — the home folder the always-ask list compares with is its real path', () => {
+  it('given a symlinked home (/home -> /var/home), should hand the core the real path', () => {
+    expect(realHomedir('/home/me', { realpath: (path) => (path === '/home/me' ? '/var/home/me' : null) })).toBe('/var/home/me');
+  });
+
+  it('given a home that cannot be resolved, should fall back to the path as given', () => {
+    expect(realHomedir('/home/me', { realpath: () => null })).toBe('/home/me');
+    expect(realHomedir('/home/me', { realpath: () => { throw new Error('EACCES'); } })).toBe('/home/me');
+  });
+
+  it('given no home at all (an untranslatable Windows home), should stay unknown', () => {
+    expect(realHomedir(null, { realpath: (path) => path })).toBeNull();
   });
 });

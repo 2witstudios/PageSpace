@@ -141,6 +141,99 @@ describe('alwaysAskCommand — the shapes a review found the seatbelt missed (AD
   });
 });
 
+describe('LEN-22 — deleting the home folder spelled with $HOME, or reached by cd $HOME', () => {
+  const ask = (cmd: string, args: string[], cwd: string = `${HOME}/proj`) => alwaysAskCommand({ cmd, args, cwd }, deps);
+
+  it.each<[string, string, string[]]>([
+    ['rm -rf $HOME/*', 'rm', ['-rf', '$HOME/*']],
+    ['rm -rf ${HOME}/*', 'rm', ['-rf', '${HOME}/*']],
+    ['bash -c \'rm -rf "$HOME"/*\'', 'bash', ['-c', 'rm -rf "$HOME"/*']],
+    ['rm -rf $HOME/.', 'rm', ['-rf', '$HOME/.']],
+    ["bash -c 'cd $HOME && rm -rf .'", 'bash', ['-c', 'cd $HOME && rm -rf .']],
+    ['bash -c \'cd "$HOME" && rm -rf -- *\'', 'bash', ['-c', 'cd "$HOME" && rm -rf -- *']],
+  ])('given %s, should ask', (_label, cmd, args) => {
+    expect(ask(cmd, args)).toBe('delete_home');
+  });
+
+  it.each<[string, string, string[]]>([
+    ['rm -rf $HOME/projects/x', 'rm', ['-rf', '$HOME/projects/x']],
+    ['rm -rf ${HOME}/build', 'rm', ['-rf', '${HOME}/build']],
+    ['bash -c \'cd "$HOME/proj" && rm -rf build\'', 'bash', ['-c', 'cd "$HOME/proj" && rm -rf build']],
+    ['bash -c \'cd $HOME && rm -rf ./tmp\'', 'bash', ['-c', 'cd $HOME && rm -rf ./tmp']],
+  ])('given an ordinary subfolder of home (%s), should not ask', (_label, cmd, args) => {
+    expect(ask(cmd, args)).toBeNull();
+  });
+});
+
+describe('LEN-23 — through sudo, env, an absolute shell path or a nested shell script', () => {
+  const ask = (cmd: string, args: string[], cwd: string = `${HOME}/proj`) => alwaysAskCommand({ cmd, args, cwd }, deps);
+  /** `sh -c '<script>'` with the script single-quoted the way a shell would need it. */
+  const nest = (script: string): string => `sh -c '${script.replace(/'/g, `'\\''`)}'`;
+
+  it.each<[string, string, string[]]>([
+    ["sudo sh -c 'rm -rf ~'", 'sudo', ['sh', '-c', 'rm -rf ~']],
+    ["sudo -u root bash -c 'rm -rf ~'", 'sudo', ['-u', 'root', 'bash', '-c', 'rm -rf ~']],
+    ["/usr/bin/env bash -c 'rm -rf ~'", '/usr/bin/env', ['bash', '-c', 'rm -rf ~']],
+    ['bash -c \'bash -c "rm -rf ~"\'', 'bash', ['-c', 'bash -c "rm -rf ~"']],
+    ['sh -c \'sudo bash -c "rm -rf ~"\'', 'sh', ['-c', 'sudo bash -c "rm -rf ~"']],
+    ["env -i PATH=/bin X=1 /bin/sh -c 'rm -rf ~'", 'env', ['-i', 'PATH=/bin', 'X=1', '/bin/sh', '-c', 'rm -rf ~']],
+    ["nice -n 5 nohup /usr/bin/bash -c 'rm -rf ~'", 'nice', ['-n', '5', 'nohup', '/usr/bin/bash', '-c', 'rm -rf ~']],
+    ["command exec zsh -c 'rm -rf ~'", 'command', ['exec', 'zsh', '-c', 'rm -rf ~']],
+    ["time -p dash -c 'rm -rf ~'", 'time', ['-p', 'dash', '-c', 'rm -rf ~']],
+    ["sudo -E -g wheel /bin/zsh -lc 'rm -rf ~'", 'sudo', ['-E', '-g', 'wheel', '/bin/zsh', '-lc', 'rm -rf ~']],
+    ['three scripts deep', 'sh', ['-c', nest(nest('rm -rf ~'))]],
+  ])('given %s, should ask', (_label, cmd, args) => {
+    expect(ask(cmd, args)).toBe('delete_home');
+  });
+
+  it('given a script nested deeper than it reads, should ask (fail closed), not pass', () => {
+    let script = 'echo hi';
+    for (let level = 0; level < 10; level += 1) script = nest(script);
+    expect(ask('sh', ['-c', script])).toBe('unreadable_script');
+  });
+
+  it('given a nested script that cannot be parsed, should ask (fail closed), not pass', () => {
+    expect(ask('bash', ['-c', `sh -c "rm -rf ~`])).toBe('unreadable_script');
+    expect(ask('sudo', ['bash', '-c', `echo "unterminated`])).toBe('unreadable_script');
+  });
+
+  it.each<[string, string, string[]]>([
+    ["sudo sh -c 'rm -rf build'", 'sudo', ['sh', '-c', 'rm -rf build']],
+    ['bash -c \'bash -c "ls ~"\'', 'bash', ['-c', 'bash -c "ls ~"']],
+    ["/usr/bin/env bash -c 'echo rm -rf ~'", '/usr/bin/env', ['bash', '-c', 'echo rm -rf ~']],
+    ['sudo -u root ls ~', 'sudo', ['-u', 'root', 'ls', '~']],
+  ])('given ordinary work through the same wrappers (%s), should not ask', (_label, cmd, args) => {
+    expect(ask(cmd, args)).toBeNull();
+  });
+
+  it('every reason can be said in plain words', () => {
+    expect(describeAlwaysAskCommand('unreadable_script')).toMatch(/could not read/);
+  });
+});
+
+describe('LEN-24 — Windows paths', () => {
+  const WIN = { homedir: 'C:\\Users\\me' };
+
+  it('given a full path to cmd.exe, should still read its /c command', () => {
+    expect(alwaysAskCommand({ cmd: 'C:\\Windows\\System32\\cmd.exe', args: ['/c', 'rd', '/s', '/q', 'C:\\'], cwd: '/c/Users/me' }, WIN)).toBe('delete_root');
+    expect(alwaysAskCommand({ cmd: 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', args: ['-Command', 'Remove-Item -Recurse -Force C:\\'], cwd: '/c/Users/me' }, WIN)).toBe('delete_root');
+  });
+
+  it('given the home folder spelled as its path, should ask in PowerShell and cmd', () => {
+    expect(alwaysAskCommand({ cmd: 'powershell.exe', args: ['-Command', 'Remove-Item -Recurse -Force C:\\Users\\me'], cwd: '/c/Users/me' }, WIN)).toBe('delete_home');
+    expect(alwaysAskCommand({ cmd: 'pwsh', args: ['-c', "Remove-Item -Recurse -Force 'c:\\users\\me\\'"], cwd: '/c/Users/me' }, WIN)).toBe('delete_home');
+    expect(alwaysAskCommand({ cmd: 'pwsh', args: ['-c', 'Remove-Item -Recurse -Force -Path C:\\Users\\me\\*'], cwd: '/c/Users/me' }, WIN)).toBe('delete_home');
+    expect(alwaysAskCommand({ cmd: 'cmd.exe', args: ['/c', 'rd /s /q C:\\Users\\me'], cwd: '/c/Users/me' }, WIN)).toBe('delete_home');
+    // The daemon hands the core its home folder in bridge form (`/c/Users/me`).
+    expect(alwaysAskCommand({ cmd: 'powershell.exe', args: ['-Command', 'Remove-Item -Recurse -Force C:\\Users\\me'], cwd: '/c/Users/me' }, { homedir: '/c/Users/me' })).toBe('delete_home');
+  });
+
+  it('given a subfolder of the Windows home folder, should not ask', () => {
+    expect(alwaysAskCommand({ cmd: 'powershell.exe', args: ['-Command', 'Remove-Item -Recurse -Force C:\\Users\\me\\proj\\build'], cwd: '/c/Users/me' }, WIN)).toBeNull();
+    expect(alwaysAskCommand({ cmd: 'cmd.exe', args: ['/c', 'rd /s /q C:\\Users\\me\\proj'], cwd: '/c/Users/me' }, WIN)).toBeNull();
+  });
+});
+
 describe('the credential-folder seatbelt on file writes', () => {
   it.each(['.ssh/authorized_keys', '.ssh/id_ed25519', '.gnupg/secring.gpg', '.aws/credentials', '.kube/config', '.docker/config.json', '.netrc', '.pgpass'])(
     'a write into %s of the home folder asks',
@@ -159,7 +252,7 @@ describe('the credential-folder seatbelt on file writes', () => {
   });
 
   it('the list is small and closed, and every reason can be said in plain words', () => {
-    expect([...ALWAYS_ASK_COMMAND_REASONS]).toEqual(['delete_home', 'delete_root']);
+    expect([...ALWAYS_ASK_COMMAND_REASONS]).toEqual(['delete_home', 'delete_root', 'unreadable_script']);
     expect(describeAlwaysAskCommand('delete_home')).toContain('home folder');
     expect(describeAlwaysAskCommand('delete_root')).toContain('top of the disk');
   });

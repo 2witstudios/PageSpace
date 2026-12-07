@@ -429,11 +429,13 @@ export function decideExecution(input: DecideExecutionInput): ExecutionVerdict {
    * before any pre-approval or remembered approval can let it through. It is
    * asked once per request: a fresh answer to THIS question runs it, and
    * nothing remembered ever does. It reads COMMANDS (and, below, file
-   * writes) — only that. A terminal is not examined: `pty_open` is decided
-   * here and nothing typed into the terminal afterwards is looked at, which
-   * the Full access warning says in plain words.
+   * writes) — only that. A terminal opened WITH a command (`pty_open` with
+   * `cmd`) runs that command, so it is read exactly as an `exec` is; a plain
+   * terminal names nothing to read. Nothing typed into a terminal afterwards
+   * is looked at, which the Full access warning says in plain words.
    */
-  const destructive = op === 'exec' ? alwaysAskCommand({ cmd: normalized.cmd ?? '', args: normalized.args, cwd: normalized.cwd }, { homedir }) : null;
+  const runsCommand = op === 'exec' || (op === 'pty_open' && normalized.cmd !== undefined && normalized.cmd.trim().length > 0);
+  const destructive = runsCommand ? alwaysAskCommand({ cmd: normalized.cmd ?? '', args: normalized.args, cwd: normalized.cwd }, { homedir }) : null;
   const answeredHere = localApproval !== undefined && localApproval.grantId === grant.grantId;
   if (destructive !== null && !answeredHere) return { kind: 'ask', reason: 'destructive_command', request: normalized, subjects: null, alwaysAsk: destructive };
 

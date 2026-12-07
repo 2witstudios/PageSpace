@@ -774,6 +774,20 @@ describe('LEN-9 — the always-ask seatbelt applies in every level, Full access 
     }
   });
 
+  it('LEN-24: given a terminal opened WITH a command, should run the same always-ask check as exec', () => {
+    const ptyGrant = { ...grant, op: 'pty_open' as const };
+    for (const accessLevel of ['ask_me', 'full_access'] as const) {
+      expect(decide({ accessLevel, grant: ptyGrant, machinePolicy: everything, request: { op: 'pty_open', cmd: 'rm', args: ['-rf', '~'], cwd: ROOT }, homedir: HOME }), accessLevel).toMatchObject({ kind: 'ask', reason: 'destructive_command', alwaysAsk: 'delete_home', subjects: null });
+      expect(decide({ accessLevel, grant: ptyGrant, machinePolicy: everything, request: { op: 'pty_open', cmd: 'bash', args: ['-c', 'rm -rf /'], cwd: ROOT }, homedir: HOME }), accessLevel).toMatchObject({ kind: 'ask', reason: 'destructive_command', alwaysAsk: 'delete_root' });
+    }
+  });
+
+  it('LEN-24: given a plain terminal with no command, or an ordinary one, should leave it as it is', () => {
+    const ptyGrant = { ...grant, op: 'pty_open' as const };
+    expect(decide({ accessLevel: 'full_access', grant: ptyGrant, machinePolicy: everything, request: { op: 'pty_open', cwd: ROOT }, homedir: HOME })).toMatchObject({ kind: 'allow', basis: { kind: 'preapproved_op' } });
+    expect(decide({ accessLevel: 'full_access', grant: ptyGrant, machinePolicy: everything, request: { op: 'pty_open', cmd: 'bash', args: ['-l'], cwd: ROOT }, homedir: HOME })).toMatchObject({ kind: 'allow', basis: { kind: 'preapproved_op' } });
+  });
+
   it('LEN-9: an always-ask write carries NO subject, at any level — it is asked every time and no scope can remember it, not even for that one file', () => {
     for (const accessLevel of ['files_only', 'ask_me', 'full_access'] as const) {
       const asked = decide({ accessLevel, grant: { ...grant, op: 'fs_write' }, machinePolicy: everything, request: write(`${HOME}/.ssh/authorized_keys`), homedir: HOME, approvals: { entries: [], now: 1, resolveArgv0: () => null } });

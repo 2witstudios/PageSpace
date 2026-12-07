@@ -191,6 +191,20 @@ export function describeAppliedAccessLevel(applied: AccessLevelApplied): string 
   return `${head} This machine applies ${effective}: ${why}. A policy file can lower the level and never raise it.`;
 }
 
+/**
+ * The home folder as its real path (LEN-24), for the always-ask seatbelt and the credential-folder
+ * rule. A home that cannot be resolved — missing, unreadable, untranslatable — is kept as given:
+ * the seatbelt then still matches the spelling the owner's shell uses.
+ */
+export function realHomedir(homedir: string | null, probe: Pick<PathProbe, 'realpath'>): string | null {
+  if (homedir === null) return null;
+  try {
+    return probe.realpath(homedir) ?? homedir;
+  } catch {
+    return homedir;
+  }
+}
+
 export function pidFilePath(homedir: string, enrollmentId: string): string {
   return `${homedir}/.pagespace/env-connect.${enrollmentId}.pid`;
 }
@@ -295,8 +309,10 @@ export function createEnvConnectHandler(deps: EnvConnectHandlerDeps) {
     // Tier B: a request the terminal cannot (or should not) be asked about is
     // frozen here and answered by the owner's click in the chat.
     const challenges = createChallengeStore({ newId: deps.challengeId });
-    // The owner's home folder as the core compares paths: POSIX as-is, Windows in bridge form.
-    const bridgeHomedir = deps.platform === 'win32' ? platformPaths(deps.platform).toBridge(deps.homedir) : deps.homedir;
+    // The owner's home folder as the core compares paths: POSIX as-is, Windows in bridge form —
+    // and REAL, resolved once here, because every path the core compares it with is resolved:
+    // a home reached through a link (`/home` -> `/var/home`) would otherwise never match.
+    const bridgeHomedir = realHomedir(deps.platform === 'win32' ? platformPaths(deps.platform).toBridge(deps.homedir) : deps.homedir, deps.probe);
 
     // Durable approvals (GA wave 2): the machine's own file, through the same
     // one-descriptor adapter and trust rules as the policy. Re-read at every
