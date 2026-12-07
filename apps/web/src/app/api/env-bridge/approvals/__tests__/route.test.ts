@@ -474,6 +474,28 @@ describe('POST allow — the click is the decision and the scope, nothing else',
     expect(getPendingApprovalStore().get('ch_1', NOW)).toBeFalsy();
   });
 
+  it('LEN-17 re-review: an approval_unknown (the machine holds no such question, or another principal / other args) is a mismatch that is NOT restored — another click could never match', async () => {
+    sendGrant.mockResolvedValueOnce({ type: 'grant_denied', grantId: 'g', reason: 'approval_unknown', sig: 'c2ln' });
+    const r = await post({ decision: 'allow', scope: '30d' });
+    expect(r.status).toBe(409);
+    const body = await json(r);
+    expect(body).toMatchObject({ outcome: 'mismatch', error: 'approval_unknown' });
+    expect(body).not.toHaveProperty('restored');
+    expect(getPendingApprovalStore().get('ch_1', NOW)).toBeFalsy();
+    expect(rememberEnvApproval).not.toHaveBeenCalled();
+  });
+
+  it('LEN-17 re-review: when the bounded store has no room to put the question back, the response does not claim it was restored', async () => {
+    const store = getPendingApprovalStore();
+    sendGrant.mockImplementationOnce(async () => {
+      vi.spyOn(store, 'remember').mockReturnValueOnce(false);
+      return { type: 'grant_denied', grantId: 'g', reason: 'approval_mismatch', sig: 'c2ln' };
+    });
+    const body = await json(await post({ decision: 'allow', scope: '30d' }));
+    expect(body).toMatchObject({ outcome: 'mismatch' });
+    expect(body).not.toHaveProperty('restored');
+  });
+
   it('LEN-17: an approval_mismatch for a question that expired while the click was in flight is not restored', async () => {
     sendGrant.mockImplementationOnce(async () => {
       vi.setSystemTime(NOW + 31_000);

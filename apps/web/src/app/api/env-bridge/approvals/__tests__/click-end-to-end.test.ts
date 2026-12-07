@@ -141,10 +141,10 @@ function daemonHonours(frame: Frame, challenges: Map<string, { grant: Grant; req
   const intent = grant.approvalIntent;
   if (intent === undefined) return { accepted: false as const, reason: 'no_intent' };
   const frozen = challenges.get(intent.challengeId);
-  if (frozen === undefined) return { accepted: false as const, reason: 'approval_mismatch:unknown_challenge' };
+  if (frozen === undefined) return { accepted: false as const, reason: 'approval_unknown:unknown_challenge' };
   if (intent.expiresAt < NOW || frozen.exp < NOW) return { accepted: false as const, reason: 'approval_expired' };
-  if (frozen.grant.principal.userId !== grant.principal.userId || frozen.grant.op !== grant.op) return { accepted: false as const, reason: 'approval_mismatch:principal' };
-  if (frozen.grant.argsHash !== grant.argsHash) return { accepted: false as const, reason: 'approval_mismatch:args' };
+  if (frozen.grant.principal.userId !== grant.principal.userId || frozen.grant.op !== grant.op) return { accepted: false as const, reason: 'approval_unknown:principal' };
+  if (frozen.grant.argsHash !== grant.argsHash) return { accepted: false as const, reason: 'approval_unknown:args' };
   const compared = decide(grant, executionRequestForFrame(grantFrame), { grantId: grant.grantId, approvedAt: NOW, request: frozen.request });
   return compared.kind === 'allow' ? { accepted: true as const, intent } : { accepted: false as const, reason: 'approval_mismatch' };
 }
@@ -272,7 +272,7 @@ describe("the owner's click, end to end — card → route → signer → wire �
     const intent: ApprovalIntent = { challengeId: 'ch_1', scope: 'once', expiresAt: frozen.exp };
     // A different command line, signed by the real server key: refused. The digest of the args fires first
     // (it covers the command and its arguments), and the normalized compare would refuse it again.
-    expect(daemonHonours(reissue({ ...FRAME, args: ['-c', 'rm -rf ~'] }, intent), challenges)).toMatchObject({ accepted: false, reason: 'approval_mismatch:args' });
+    expect(daemonHonours(reissue({ ...FRAME, args: ['-c', 'rm -rf ~'] }, intent), challenges)).toMatchObject({ accepted: false, reason: 'approval_unknown:args' });
     const otherCommand = reissue({ ...FRAME, args: ['-c', 'rm -rf ~'] }, intent) as GrantFrame;
     const tamperedGrant = verifyGrant({
       grant: otherCommand.grant, signature: otherCommand.sig, serverPublicKey: SERVER_PUBLIC_KEY, now: NOW,
@@ -288,7 +288,7 @@ describe("the owner's click, end to end — card → route → signer → wire �
     const holding = new Map([['ch_w', { ...frozenWrite, exp: NOW + 30_000 }]]);
     const writeIntent: ApprovalIntent = { challengeId: 'ch_w', scope: 'once', expiresAt: NOW + 30_000 };
     expect(daemonHonours(reissue(write(Buffer.from('#!/bin/sh\nls').toString('base64')), writeIntent), holding)).toMatchObject({ accepted: true });
-    expect(daemonHonours(reissue(write(Buffer.from('#!/bin/sh\nrm -rf ~').toString('base64')), writeIntent), holding)).toMatchObject({ accepted: false, reason: 'approval_mismatch:args' });
+    expect(daemonHonours(reissue(write(Buffer.from('#!/bin/sh\nrm -rf ~').toString('base64')), writeIntent), holding)).toMatchObject({ accepted: false, reason: 'approval_unknown:args' });
   });
 
   it('NEGATIVE CONTROL — a late click: an intent past its expiry is refused by the daemon, and the route itself answers 410 once the question has expired', async () => {
@@ -304,7 +304,7 @@ describe("the owner's click, end to end — card → route → signer → wire �
 
   it('NEGATIVE CONTROL — a challenge the machine never froze is refused, whatever else the frame says', async () => {
     const forged: ApprovalIntent = { challengeId: 'ch_made_up', scope: 'until_revoked', expiresAt: NOW + 30_000 };
-    expect(daemonHonours(reissue(FRAME, forged), challenges)).toMatchObject({ accepted: false, reason: 'approval_mismatch:unknown_challenge' });
+    expect(daemonHonours(reissue(FRAME, forged), challenges)).toMatchObject({ accepted: false, reason: 'approval_unknown:unknown_challenge' });
   });
 
   it('the intent is under the SERVER SIGNATURE: changing the scope after signing makes the grant unverifiable', async () => {
@@ -327,12 +327,13 @@ describe("the owner's click, end to end — card → route → signer → wire �
   });
 
   it('LEN-17: a click the machine answers approval_mismatch leaves the question answerable — restored, readable, and a second click reaches the machine', async () => {
-    // The machine holds a DIFFERENT request under ch_1 than the one the server re-issues (a daemon that re-framed it).
+    // The re-issued request re-normalises differently from what the machine froze (drift: an in-root link
+    // retargeted between the question and the click) — same grant, same args digest.
     const held = challenges.get('ch_1')!;
-    challenges.set('ch_1', { ...held, grant: { ...held.grant, argsHash: 'other' } });
+    challenges.set('ch_1', { ...held, request: { ...held.request, cwd: `${held.request.cwd}/drifted` } });
     const first = await post({ decision: 'allow', scope: '30d' });
     expect(first.status).toBe(409);
-    expect(await first.json()).toMatchObject({ outcome: 'mismatch' });
+    expect(await first.json()).toMatchObject({ outcome: 'mismatch', error: 'approval_mismatch', restored: true });
     expect(rememberEnvApproval).not.toHaveBeenCalled();
     expect((await get()).status).toBe(200);
     // The machine still holds its question; the next click reaches it and is honoured.
@@ -341,6 +342,18 @@ describe("the owner's click, end to end — card → route → signer → wire �
     expect(second.status).toBe(200);
     expect(sentOverTheWire).toHaveLength(2);
     expect(rememberEnvApproval).toHaveBeenCalledTimes(1);
+  });
+
+  it('LEN-17 re-review: a click the machine can never honour (other args than it froze) is approval_unknown, and is not restored', async () => {
+    const held = challenges.get('ch_1')!;
+    challenges.set('ch_1', { ...held, grant: { ...held.grant, argsHash: 'other' } });
+    const first = await post({ decision: 'allow', scope: '30d' });
+    expect(first.status).toBe(409);
+    const body = await first.json();
+    expect(body).toMatchObject({ outcome: 'mismatch', error: 'approval_unknown' });
+    expect(body).not.toHaveProperty('restored');
+    expect((await get()).status).toBe(410);
+    expect(rememberEnvApproval).not.toHaveBeenCalled();
   });
 
   it('LEN-17: a click the machine answers approval_expired is not restored', async () => {

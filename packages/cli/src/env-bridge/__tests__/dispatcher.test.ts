@@ -726,32 +726,32 @@ describe('dispatcher — every grant: verifyGrant → decideExecution → runner
       expect('remembered' in (result as { frame: Frame }).frame).toBe(false);
     });
 
-    it('EXIT CRITERION: a chat click cannot introduce a request the machine did not frame — a click over DIFFERENT bytes is approval_mismatch, executes nothing, remembers nothing, is audited', async () => {
+    it('EXIT CRITERION: a chat click cannot introduce a request the machine did not frame — a click over DIFFERENT bytes is approval_unknown, executes nothing, remembers nothing, is audited', async () => {
       const h = clickHarness();
       await h.dispatcher.handle(execFrame());
       // Each carries the owner's GENUINE assertion for the pending question — the realistic attack, and the one only the byte-compare catches.
       for (const different of [click({ cmd: 'rm', args: ['-rf', 'x'] }), click({ args: ['b'] }), click({ env: { CI: '2' } }), click({ cwd: `${ROOT}/file` })]) {
-        expect(await h.dispatcher.handle(different)).toMatchObject({ kind: 'reply', frame: { type: 'grant_denied', reason: 'approval_mismatch' } });
+        expect(await h.dispatcher.handle(different)).toMatchObject({ kind: 'reply', frame: { type: 'grant_denied', reason: 'approval_unknown' } });
       }
       expect(h.spawnRun).not.toHaveBeenCalled();
       expect(h.writes).toHaveLength(0);
-      expect(h.audits.slice(1).every((a) => a.verdict.startsWith('deny:approval_mismatch'))).toBe(true);
+      expect(h.audits.slice(1).every((a) => a.verdict.startsWith('deny:approval_unknown'))).toBe(true);
       // The genuine question is still pending: a matching click can still answer it.
       expect(h.challenges.size()).toBe(1);
       expect(await h.dispatcher.handle(click())).toMatchObject({ kind: 'reply', frame: { type: 'exec_result' } });
     });
 
-    it('COMPROMISED SERVER: a server-signed grant carrying an approvalIntent whose challengeId this daemon has NEVER frozen (the server manufacturing a "covered" request out of thin air) ⇒ approval_mismatch, nothing executes, NOTHING is remembered', async () => {
+    it('COMPROMISED SERVER: a server-signed grant carrying an approvalIntent whose challengeId this daemon has NEVER frozen (the server manufacturing a "covered" request out of thin air) ⇒ approval_unknown, nothing executes, NOTHING is remembered', async () => {
       const h = clickHarness();
       // Nothing pending on the machine at all; the server presents a valid signature, a valid intent, a policy-allowed op.
       expect(h.challenges.size()).toBe(0);
-      expect(await h.dispatcher.handle(click({}, { challengeId: 'ch_never' }))).toMatchObject({ kind: 'reply', frame: { type: 'grant_denied', reason: 'approval_mismatch' } });
-      expect(h.audits[0]?.verdict).toBe('deny:approval_mismatch:unknown_challenge:ch_never');
+      expect(await h.dispatcher.handle(click({}, { challengeId: 'ch_never' }))).toMatchObject({ kind: 'reply', frame: { type: 'grant_denied', reason: 'approval_unknown' } });
+      expect(h.audits[0]?.verdict).toBe('deny:approval_unknown:unknown_challenge:ch_never');
       expect(h.spawnRun).not.toHaveBeenCalled();
       expect(h.writes).toHaveLength(0);
       expect(h.deps.approvals!.entries()).toEqual([]);
       // And it stays that way on a retry with a different scope or id: the file is authoritative for allow.
-      expect(await h.dispatcher.handle(click({}, { challengeId: 'ch_never_2', scope: 'until_revoked' }))).toMatchObject({ kind: 'reply', frame: { reason: 'approval_mismatch' } });
+      expect(await h.dispatcher.handle(click({}, { challengeId: 'ch_never_2', scope: 'until_revoked' }))).toMatchObject({ kind: 'reply', frame: { reason: 'approval_unknown' } });
       expect(h.deps.approvals!.entries()).toEqual([]);
     });
 
@@ -763,15 +763,15 @@ describe('dispatcher — every grant: verifyGrant → decideExecution → runner
       const late = clickHarness({ now: () => now });
       await late.dispatcher.handle(execFrame());
       now = NOW + 31_000; // past the frozen grant's exp: the challenge is evicted (the click's own grant is fresh)
-      expect(await late.dispatcher.handle(click({}, { expiresAt: NOW + 60_000 }, PRINCIPAL, { iat: now - 1000, exp: now + 30_000 }))).toMatchObject({ kind: 'reply', frame: { reason: 'approval_mismatch' } });
+      expect(await late.dispatcher.handle(click({}, { expiresAt: NOW + 60_000 }, PRINCIPAL, { iat: now - 1000, exp: now + 30_000 }))).toMatchObject({ kind: 'reply', frame: { reason: 'approval_unknown' } });
       expect(h.spawnRun).not.toHaveBeenCalled();
       expect(late.spawnRun).not.toHaveBeenCalled();
     });
 
-    it('given a click carrying ANOTHER user\'s principal for a challenge frozen for u1, should deny approval_mismatch', async () => {
+    it('given a click carrying ANOTHER user\'s principal for a challenge frozen for u1, should deny approval_unknown', async () => {
       const h = clickHarness({ policy: () => ({ ...ASK_POLICY, principals: ['u1', 'u2'] }) });
       await h.dispatcher.handle(execFrame());
-      expect(await h.dispatcher.handle(click({}, {}, { ...PRINCIPAL, userId: 'u2' }))).toMatchObject({ kind: 'reply', frame: { reason: 'approval_mismatch' } });
+      expect(await h.dispatcher.handle(click({}, {}, { ...PRINCIPAL, userId: 'u2' }))).toMatchObject({ kind: 'reply', frame: { reason: 'approval_unknown' } });
       expect(h.spawnRun).not.toHaveBeenCalled();
     });
 
@@ -915,7 +915,7 @@ describe('dispatcher — every grant: verifyGrant → decideExecution → runner
       expect(verified({ ...ack, killed: 0 } as Frame)).toEqual({ ok: false, reason: 'bad_signature' });
     });
 
-    it('after a pause, a click naming a challenge frozen BEFORE it runs nothing — refused paused if its grant predates the pause, approval_mismatch if it is newer (the store was cleared); a fresh request after Resume is framed anew (no frame needed to resume)', async () => {
+    it('after a pause, a click naming a challenge frozen BEFORE it runs nothing — refused paused if its grant predates the pause, approval_unknown if it is newer (the store was cleared); a fresh request after Resume is framed anew (no frame needed to resume)', async () => {
       const h = pauseHarness();
       await h.dispatcher.handle(execFrame());
       await h.dispatcher.handle(pauseFrame());
@@ -924,7 +924,7 @@ describe('dispatcher — every grant: verifyGrant → decideExecution → runner
       const staleClick = signedGrant({ type: 'grant_exec', cmd: 'tool', args: ['a'], cwd: ROOT, env: { CI: '1' } }, { approvalIntent: intent, principal });
       expect(await h.dispatcher.handle(staleClick)).toMatchObject({ kind: 'reply', frame: { type: 'grant_denied', reason: 'paused' } });
       const newerClick = signedGrant({ type: 'grant_exec', cmd: 'tool', args: ['a'], cwd: ROOT, env: { CI: '1' } }, { approvalIntent: intent, principal, iat: PAUSED_AT + 1, exp: PAUSED_AT + 30_000, nonce: 'n_click2', grantId: 'grant_click2' });
-      expect(await h.dispatcher.handle(newerClick)).toMatchObject({ kind: 'reply', frame: { type: 'grant_denied', reason: 'approval_mismatch' } });
+      expect(await h.dispatcher.handle(newerClick)).toMatchObject({ kind: 'reply', frame: { type: 'grant_denied', reason: 'approval_unknown' } });
       expect(h.spawnRun).not.toHaveBeenCalled();
       // Resume is the server signing again: a request newer than the pause is a NEW question, under a new id.
       expect(await h.dispatcher.handle(execFrame({ args: ['zzz'] }) && signedGrant({ type: 'grant_exec', cmd: 'tool', args: ['zzz'], cwd: ROOT, env: { CI: '1' } }, { iat: PAUSED_AT + 2, exp: PAUSED_AT + 30_000, nonce: 'n_fresh', grantId: 'grant_fresh' }))).toMatchObject({ kind: 'reply', frame: { reason: 'ask_pending:ch_2' } });
@@ -1064,7 +1064,7 @@ describe('dispatcher — every grant: verifyGrant → decideExecution → runner
       const before = h.approvals.entries().length;
       await h.dispatcher.handle(approvalRevoke('ch_9'));
       await h.dispatcher.handle(execFrame({ cmd: 'rm' }));
-      expect(await h.dispatcher.handle(signedGrant({ type: 'grant_exec', cmd: 'tool', cwd: ROOT }, { approvalIntent: { challengeId: 'server_recorded', scope: 'until_revoked', expiresAt: NOW + 30_000 } }))).toMatchObject({ kind: 'reply', frame: { reason: 'approval_mismatch' } });
+      expect(await h.dispatcher.handle(signedGrant({ type: 'grant_exec', cmd: 'tool', cwd: ROOT }, { approvalIntent: { challengeId: 'server_recorded', scope: 'until_revoked', expiresAt: NOW + 30_000 } }))).toMatchObject({ kind: 'reply', frame: { reason: 'approval_unknown' } });
       expect(h.approvals.entries().length).toBe(before);
       expect(h.spawnRun).toHaveBeenCalledTimes(1); // only rm (covered by ch_2)
     });
@@ -1130,8 +1130,8 @@ describe('dispatcher — every grant: verifyGrant → decideExecution → runner
       const frozen = challenges.peek('ch_1', NOW)!;
       expect(frozen.grant.argsHash).toBe(envBridgeHash(canonicalizeArgs(grantRequestForFrame({ type: 'grant_fs_write', files: [file], grant: {}, sig: '' } as GrantFrame).args)));
       const tampered = await h.dispatcher.handle(signedGrant({ type: 'grant_fs_write', files: [{ ...file, contentB64: 'aGVsbG8=' }] }, { approvalIntent: { challengeId: 'ch_1', scope: 'once', expiresAt: NOW + 30_000 }, principal: { ...PRINCIPAL, sessionId: 'later' } }));
-      expect(tampered).toMatchObject({ kind: 'reply', frame: { type: 'grant_denied', reason: 'approval_mismatch' } });
-      expect(h.audits.at(-1)?.verdict).toBe('deny:approval_mismatch:args:ch_1');
+      expect(tampered).toMatchObject({ kind: 'reply', frame: { type: 'grant_denied', reason: 'approval_unknown' } });
+      expect(h.audits.at(-1)?.verdict).toBe('deny:approval_unknown:args:ch_1');
       expect(h.fsRunner.write).not.toHaveBeenCalled();
     });
 
@@ -1176,7 +1176,7 @@ describe('dispatcher — every grant: verifyGrant → decideExecution → runner
       const tampered = await h.dispatcher.handle(
         signedGrant({ type: 'grant_fs_write', files: [{ ...file, contentB64: 'aGVsbG8=' }] }, { approvalIntent: { challengeId: 'ch_1', scope: 'once', expiresAt: NOW + 30_000 }, principal: { ...PRINCIPAL, sessionId: 'later' } }),
       );
-      expect(tampered).toMatchObject({ kind: 'reply', frame: { type: 'grant_denied', reason: 'approval_mismatch' } });
+      expect(tampered).toMatchObject({ kind: 'reply', frame: { type: 'grant_denied', reason: 'approval_unknown' } });
       expect(h.fsRunner.write).not.toHaveBeenCalled();
       // The genuine question still stands.
       const clicked = await h.dispatcher.handle(

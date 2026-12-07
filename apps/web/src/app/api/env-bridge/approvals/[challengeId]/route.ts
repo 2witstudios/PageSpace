@@ -23,8 +23,9 @@
  * expiresAt }`. The MACHINE looks the frozen request up by that id,
  * byte-compares the re-issued request against it — argument by argument, and
  * by the grant's `argsHash` for a write's bytes — and runs only on a match
- * (`approval_mismatch` otherwise — including for a challenge the machine
- * never froze). This route can only ask the machine to
+ * (`approval_mismatch` when the re-normalised request drifted, which leaves
+ * the question answerable; `approval_unknown` for a challenge the machine
+ * never froze or no longer holds, another principal or other args). This route can only ask the machine to
  * honour a question the machine itself framed; it cannot introduce a request.
  *
  * **One click, no passkey (LEN-1, ADR 0010).** Being signed in to the same
@@ -211,7 +212,9 @@ function outcomeOf(challengeId: string, scope: RequestEnvApprovalOutput['scope']
       // Not an answer to a grant; a click can never be answered by an ack.
       return { challengeId, outcome: 'failed', error: 'unexpected_frame' };
     case 'grant_denied':
-      if (reply.reason === 'approval_mismatch') return { challengeId, outcome: 'mismatch', error: reply.reason };
+      // `approval_unknown`: the click can never match on that machine (no such question there any more,
+      // another principal, other args) — a mismatch the server does NOT restore (LEN-17).
+      if (reply.reason === 'approval_mismatch' || reply.reason === 'approval_unknown') return { challengeId, outcome: 'mismatch', error: reply.reason };
       if (reply.reason === 'approval_expired') return { challengeId, outcome: 'expired', error: reply.reason };
       // A daemon that predates one-click approvals: say what to do, not just the machine's word for it.
       if (reply.reason === 'approval_unproven') return { challengeId, outcome: 'failed', scope, error: APPROVAL_UNPROVEN_MESSAGE };
@@ -284,8 +287,8 @@ export async function POST(request: Request, context: Params) {
     /** Put the question back exactly as it was, for anything that is not the owner's decision. Says whether it did: not once it has expired. */
     const restorePending = (): boolean => {
       if (pending.expiresAt <= Date.now()) return false;
-      store.remember(pending, Date.now());
-      return true;
+      // The store is bounded: another question may have taken the freed slot while the click was out.
+      return store.remember(pending, Date.now());
     };
     // A terminal waiting on this question keeps its key exchange until this click settles, even past expiry (M2).
     const terminals = peekPtyChannelRegistry();

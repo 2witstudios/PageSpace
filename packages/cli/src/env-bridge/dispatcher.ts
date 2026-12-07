@@ -426,16 +426,20 @@ export function createDispatcher(deps: DispatcherDeps): Dispatcher {
       // byte-compare the two through the existing LocalApproval path. Only a
       // match writes the durable approval and runs. A server that
       // "recorded" an approval, a guessed id, or a click over different bytes
-      // all stop here as approval_mismatch.
+      // all stop here. A click that can NEVER match — no such question on this
+      // machine (a guessed id, a restart, Stop), another principal or op, other
+      // args — is `approval_unknown`: the server burns its copy. Only drift on
+      // re-normalisation (an in-root link retargeted and back) is
+      // `approval_mismatch`, which the server restores for another click (LEN-17).
       const intent = grant.approvalIntent;
       const now = deps.now();
       const frozen = deps.challenges?.peek(intent.challengeId, now);
       // No such frozen request on THIS machine: the click matches nothing the
       // machine framed — including a challenge the server made up.
-      if (frozen === undefined) return refuse(grant.grantId, 'approval_mismatch', { grant, op: grant.op, verdict: `deny:approval_mismatch:unknown_challenge:${intent.challengeId}` });
+      if (frozen === undefined) return refuse(grant.grantId, 'approval_unknown', { grant, op: grant.op, verdict: `deny:approval_unknown:unknown_challenge:${intent.challengeId}` });
       if (intent.expiresAt < now || frozen.exp < now) return refuse(grant.grantId, 'approval_expired', { grant, op: grant.op });
       if (frozen.grant.principal.userId !== grant.principal.userId || frozen.grant.op !== grant.op) {
-        return refuse(grant.grantId, 'approval_mismatch', { grant, op: grant.op, verdict: `deny:approval_mismatch:principal:${intent.challengeId}` });
+        return refuse(grant.grantId, 'approval_unknown', { grant, op: grant.op, verdict: `deny:approval_unknown:principal:${intent.challengeId}` });
       }
       // THE BYTE-COMPARE, COMPLETE. The normalised request compared below
       // carries a command's every argument, but a WRITE's paths and modes and
@@ -444,7 +448,7 @@ export function createDispatcher(deps: DispatcherDeps): Dispatcher {
       // args (every file's content included), verified against each frame
       // above; the click must name the digest of the request frozen HERE.
       if (frozen.grant.argsHash !== grant.argsHash) {
-        return refuse(grant.grantId, 'approval_mismatch', { grant, op: grant.op, verdict: `deny:approval_mismatch:args:${intent.challengeId}` });
+        return refuse(grant.grantId, 'approval_unknown', { grant, op: grant.op, verdict: `deny:approval_unknown:args:${intent.challengeId}` });
       }
       // A seatbelt question needs no rule of its own here: it froze with no
       // subjects, so whatever scope the click names, nothing is remembered

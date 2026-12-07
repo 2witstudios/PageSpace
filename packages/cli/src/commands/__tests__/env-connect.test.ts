@@ -506,7 +506,7 @@ describe('pagespace env connect <enrollmentId>', () => {
       expect(h.auditLines.join('\n')).toContain('allow:click:ch_test:once');
     });
 
-    it('NEGATIVE CONTROLS: a tampered re-issue is refused approval_mismatch and a late click approval_expired — and neither runs anything', async () => {
+    it('NEGATIVE CONTROLS: a tampered re-issue is refused approval_unknown and a late click approval_expired — and neither runs anything', async () => {
       const h = chatHarness({ policy: ASK });
       await connect(h);
       h.socket().receive(signed(unsigned(), grantFor(unsigned())));
@@ -517,7 +517,7 @@ describe('pagespace env connect <enrollmentId>', () => {
       const late = grantFor(unsigned(), { grantId: 'g_late', nonce: 'n_late', approvalIntent: { challengeId: 'ch_test', scope: 'once', expiresAt: NOW - 1 } });
       h.socket().receive(signed(unsigned(), late));
       await flush();
-      expect(replies(h, 'grant_denied').map((frame) => (frame as Extract<Frame, { type: 'grant_denied' }>).reason)).toEqual(['ask_pending:ch_test', 'approval_mismatch', 'approval_expired']);
+      expect(replies(h, 'grant_denied').map((frame) => (frame as Extract<Frame, { type: 'grant_denied' }>).reason)).toEqual(['ask_pending:ch_test', 'approval_unknown', 'approval_expired']);
       expect(replies(h, 'exec_result')).toEqual([]);
       expect(h.run).not.toHaveBeenCalled();
       // The genuine question survives both: a plain click still runs it.
