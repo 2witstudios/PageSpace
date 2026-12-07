@@ -11,6 +11,7 @@ import {
   APPROVAL_SCOPES,
   CMD_SHELLS,
   NESTED_SHELLS,
+  UNREAD_SHELLS,
   POWERSHELL_SHELLS,
   SEATBELT_SHELLS,
   DEFAULT_APPROVAL_SCOPE,
@@ -666,12 +667,15 @@ describe('LEN-25 review — an assignment that changes which program runs, or wh
 describe('LEN-38 — every shell the seatbelt reads is a nested shell to the subject reader: never remembered', () => {
   // A resolver that names every shell, so a program subject WOULD be minted if the reader keyed them as programs.
   const everyShell: ApprovalMatchDeps = { ...withHash, resolveArgv0: (name) => (name.startsWith('/') ? name : `/usr/bin/${name}`) };
-  const shells = [...SEATBELT_SHELLS, ...POWERSHELL_SHELLS, ...CMD_SHELLS];
+  const shells = [...NESTED_SHELLS];
   const scriptFlag = (name: string) => (CMD_SHELLS.has(name) ? '/c' : '-c');
 
-  it('covers fish, pwsh/powershell and cmd as well as the POSIX shells, as the one shared NESTED_SHELLS constant', () => {
-    expect([...NESTED_SHELLS].sort()).toEqual([...shells].sort());
-    expect(shells).toEqual(expect.arrayContaining(['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish', 'pwsh', 'pwsh.exe', 'powershell', 'powershell.exe', 'cmd', 'cmd.exe']));
+  it('NESTED_SHELLS is the union of the shell sets: the POSIX shells, fish, pwsh/powershell, cmd and the shells the seatbelt cannot read', () => {
+    expect([...NESTED_SHELLS].sort()).toEqual([
+      'sh', 'bash', 'zsh', 'dash', 'ksh', 'fish', 'pwsh', 'pwsh.exe', 'powershell', 'powershell.exe', 'cmd', 'cmd.exe',
+      'csh', 'tcsh', 'mksh', 'ash', 'yash', 'rbash', 'nu', 'elvish', 'xonsh', 'bash.exe', 'sh.exe', 'pwsh-preview',
+    ].sort());
+    expect([...NESTED_SHELLS].sort()).toEqual([...SEATBELT_SHELLS, ...POWERSHELL_SHELLS, ...CMD_SHELLS, ...UNREAD_SHELLS].sort());
   });
 
   it.each(shells)('given `sh -c "%s <script>"`, approvalSubjects should be null — a nested shell is indirect', (name) => {
@@ -694,15 +698,17 @@ describe('LEN-38 — every shell the seatbelt reads is a nested shell to the sub
     expect(approvalSubjects(exec('cmd.exe', ['/c', 'dir']), everyShell)).toBeNull();
   });
 
-  it('behind a wrapper or runner, and by a system path, these shells are indirect too', () => {
+  it('behind a wrapper or runner, and the shells the seatbelt cannot read, are indirect too', () => {
     for (const request of [
       exec('env', ['fish', '-c', 'ls']),
       exec('nice', ['-n', '5', 'pwsh', '-c', 'ls']),
       exec('sudo', ['fish', '-c', 'ls']),
       exec('xargs', ['pwsh', '-c', 'ls']),
       exec('find', ['.', '-exec', 'fish', '-c', 'ls', ';']),
-      exec('/usr/bin/fish', ['-c', 'ls']),
-      exec('/usr/local/bin/pwsh', ['-c', 'ls']),
+      exec('timeout', ['5', 'fish', '-c', 'ls']),
+      exec('env', ['FOO=1', 'cmd', '/c', 'dir']),
+      exec('tcsh', ['-c', 'ls']),
+      shell("tcsh -c 'rm -rf ~'"),
       shell('git status && fish -c ls'),
       shell('cat list | xargs cmd /c dir'),
     ]) {
@@ -714,6 +720,12 @@ describe('LEN-38 — every shell the seatbelt reads is a nested shell to the sub
     expect(approvalSubjects(shell('git status'), everyShell)).toEqual(['exec:/usr/bin/git']);
     expect(approvalSubjects(exec('bash', ['-c', 'git status']), everyShell)).toEqual(['exec:/usr/bin/git']);
     expect(approvalSubjects(exec('git', ['log', 'fish']), everyShell)).toEqual(['exec:/usr/bin/git']);
+  });
+
+  it('fail closed, on purpose: a runner line that merely mentions a shell name as an argument is indirect, as it already was for bash', () => {
+    for (const request of [exec('sudo', ['apt', 'install', 'fish']), exec('xargs', ['grep', '-l', 'cmd']), exec('find', ['.', '-exec', 'grep', '-l', 'cmd', '{}', '+']), exec('sudo', ['apt', 'install', 'bash'])]) {
+      expect(approvalSubjects(request, everyShell), JSON.stringify(request)).toBeNull();
+    }
   });
 });
 

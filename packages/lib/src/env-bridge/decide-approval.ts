@@ -161,13 +161,22 @@ export const POWERSHELL_SHELLS: ReadonlySet<string> = new Set(['powershell', 'po
 /** cmd.exe, by every name the seatbelt reads its `/c`/`/k` line under. */
 export const CMD_SHELLS: ReadonlySet<string> = new Set(['cmd', 'cmd.exe']);
 /**
- * EVERY shell, by every name: the one constant both readers share (LEN-38). The
- * seatbelt reads a script handed to any of these; the approval reader treats any
- * of these as a nested shell (indirect, never remembered), except a system POSIX
- * shell at the top of a direct exec, whose `-c` script it reads for programs.
- * Add a shell to one of the three sets above and both readers see it.
+ * Shells the seatbelt does NOT read a script for, but that still run any text they
+ * are handed: to the approval reader they are nested shells like any other, so
+ * one remembered `tcsh -c 'ls'` cannot cover `tcsh -c '<anything>'` (LEN-38
+ * review). Includes the Windows names of POSIX shells (Git Bash, MSYS).
  */
-export const NESTED_SHELLS: ReadonlySet<string> = new Set([...SEATBELT_SHELLS, ...POWERSHELL_SHELLS, ...CMD_SHELLS]);
+export const UNREAD_SHELLS: ReadonlySet<string> = new Set(['csh', 'tcsh', 'mksh', 'ash', 'yash', 'rbash', 'nu', 'elvish', 'xonsh', 'bash.exe', 'sh.exe', 'pwsh-preview']);
+/**
+ * Every shell this module knows by name: the one constant both readers share
+ * (LEN-38). The approval reader treats every name here as a nested shell
+ * (indirect, never remembered), except a system POSIX shell at the top of a
+ * direct exec, whose `-c` script it reads for programs. The seatbelt reads the
+ * script handed to the shells of the first three sets above, and treats a
+ * here-document fed to any of them as a script. Add a shell to one of the four
+ * sets and both readers see it.
+ */
+export const NESTED_SHELLS: ReadonlySet<string> = new Set([...SEATBELT_SHELLS, ...POWERSHELL_SHELLS, ...CMD_SHELLS, ...UNREAD_SHELLS]);
 const BUILTINS = new Set(['cd', 'echo', 'export', 'pwd', 'true', 'false', 'test', '[', 'set', 'unset', 'printf', 'read', 'exit', 'return', 'shift', 'wait', 'type', 'alias', 'umask', 'ulimit', 'trap', 'hash', 'times', 'getopts', 'let', 'local', 'readonly', ':']);
 /**
  * The directories a shell named by PATH is trusted from (`/bin/sh -c …` reads
@@ -521,11 +530,13 @@ function shellScript(args: readonly string[]): string | undefined {
  * and `.` read it from a string or a file; a nested shell, `su` and `watch`
  * hand a string to a shell; `case` hides its branches from the lexer.
  *
- * EVERY shell the always-ask seatbelt reads is here (LEN-38, `NESTED_SHELLS`):
- * `fish`, PowerShell and cmd.exe as well as `SCRIPT_SHELLS`. Only a system POSIX shell's `-c`
+ * Every shell in `NESTED_SHELLS` is here (LEN-38): `fish`, PowerShell, cmd.exe
+ * and the shells the seatbelt cannot read, as well as `SCRIPT_SHELLS`. Only a system POSIX shell's `-c`
  * script is read for its programs (`isSystemShell`); any other shell would be
  * keyed as an ordinary program, so one remembered `fish -c 'ls'` would cover
- * every later `fish -c '<anything>'`.
+ * every later `fish -c '<anything>'`. Because a runner's every argument is
+ * checked against this set (`isRunnerTargetIndirect`), a runner line that merely
+ * mentions a shell's name (`xargs grep -l cmd`) is indirect too: fail closed.
  */
 const INDIRECT_COMMANDS = new Set(['eval', 'source', '.', 'su', 'watch', 'case', ...NESTED_SHELLS]);
 /**

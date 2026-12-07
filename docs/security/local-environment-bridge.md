@@ -150,9 +150,11 @@ that environment** (`exact:<digest>` over cmd, args, resolved cwd and scrubbed e
 LEN-25). The identical request runs again with no prompt; one byte different, another folder or
 another environment asks (`decide-approval.ts`, `exactCommandSubject`). An **indirect** line —
 `eval`, `source`/`.`, command or process substitution, a program run by a path, a nested shell
-(any name in `NESTED_SHELLS`, the one constant the always-ask seatbelt reads shells from too:
+(any name in `NESTED_SHELLS`, the constant the always-ask seatbelt reads its shells from too:
 `sh`, `bash`, `zsh`, `dash`, `ksh`, `fish`, `pwsh`/`pwsh.exe`, `powershell`/`powershell.exe`,
-`cmd`/`cmd.exe` — only a system POSIX shell at the top of a direct exec has its `-c` script read
+`cmd`/`cmd.exe`, and the shells the seatbelt cannot read, `UNREAD_SHELLS`: `csh`, `tcsh`, `mksh`,
+`ash`, `yash`, `rbash`, `nu`, `elvish`, `xonsh`, `bash.exe`, `sh.exe`, `pwsh-preview` — only a
+system POSIX shell at the top of a direct exec has its `-c` script read
 for programs instead; LEN-38), a
 wrapper option the reader does not know, `env -i`/`env -`/`env -u PATH` (env then looks the program
 up on its own default path), a runner whose target is itself a wrapper, a runner or a replacement
