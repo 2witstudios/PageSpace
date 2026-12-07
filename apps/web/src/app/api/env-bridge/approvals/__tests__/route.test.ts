@@ -67,7 +67,7 @@ beforeEach(() => {
   sibling = { envId: ENV, ownerId: OWNER, revokedAt: null, accessLevel: 'ask_me', effectiveAccessLevel: null };
   vi.mocked(getDriveEnvStore).mockResolvedValue({ findLocalByEnvId: vi.fn(async () => sibling) } as never);
   vi.mocked(authenticateRequestWithOptions).mockResolvedValue({ userId: OWNER } as never);
-  sendGrant = vi.fn(async () => ({ type: 'exec_result', grantId: 'g_click', exitCode: 0, stdoutB64: Buffer.from('On branch main').toString('base64'), stderrB64: '', truncated: false, sig: 'c2ln' }));
+  sendGrant = vi.fn(async () => ({ type: 'exec_result', grantId: 'g_click', exitCode: 0, stdoutB64: Buffer.from('On branch main').toString('base64'), stderrB64: '', truncated: false, remembered: true, sig: 'c2ln' }));
   vi.mocked(getEnvBridgeClient).mockReturnValue({ sendGrant } as never);
   getPendingApprovalStore().remember(pendingEntry(), NOW);
 });
@@ -320,6 +320,24 @@ describe('GA wave 3 · leaf 5 — the MIRROR: a click that ran is recorded for v
     expect(rememberEnvApproval).not.toHaveBeenCalled();
   });
 
+  it('LEN-29: a click the machine allowed OUTRIGHT (it stored nothing — signed remembered:false) writes NO mirror row', async () => {
+    sendGrant.mockResolvedValueOnce({ type: 'exec_result', grantId: 'g_click', exitCode: 0, stdoutB64: '', stderrB64: '', truncated: false, remembered: false, sig: 'c2ln' });
+    const r = await post({ decision: 'allow', scope: 'until_revoked' });
+    expect(r.status).toBe(200);
+    expect(rememberEnvApproval).not.toHaveBeenCalled();
+  });
+
+  it('LEN-29: a result that does not say the machine stored the approval writes NO mirror row', async () => {
+    sendGrant.mockResolvedValueOnce({ type: 'fs_write_result', grantId: 'g_click', ok: true, sig: 'c2ln' });
+    expect((await post({ decision: 'allow', scope: '30d' })).status).toBe(200);
+    expect(rememberEnvApproval).not.toHaveBeenCalled();
+  });
+
+  it('LEN-29: a click the machine asked about and STORED (remembered:true) writes the mirror row', async () => {
+    expect((await post({ decision: 'allow', scope: '30d' })).status).toBe(200);
+    expect(rememberEnvApproval).toHaveBeenCalledTimes(1);
+  });
+
   it('a mirror write that fails does not change the click\'s answer (the machine already ran it)', async () => {
     vi.mocked(rememberEnvApproval).mockRejectedValueOnce(new Error('db down'));
     const r = await post({ decision: 'allow', scope: '30d' });
@@ -439,10 +457,37 @@ describe('POST allow — the click is the decision and the scope, nothing else',
     expect(getPendingApprovalStore().get('ch_1', NOW)).toBeFalsy();
   });
 
-  it('an approval_mismatch still burns it — the machine framed a different request, so THIS question is answered and dead', async () => {
+  it('LEN-17: an approval_mismatch does NOT burn it — the machine spends its challenge only on a verified allow, so the question is restored exactly as it was and a second click reaches the machine', async () => {
+    const before = getPendingApprovalStore().get('ch_1', NOW);
     sendGrant.mockResolvedValueOnce({ type: 'grant_denied', grantId: 'g', reason: 'approval_mismatch', sig: 'c2ln' });
-    expect((await post({ decision: 'allow', scope: '30d' })).status).toBe(409);
+    const r = await post({ decision: 'allow', scope: '30d' });
+    expect(r.status).toBe(409);
+    expect(await json(r)).toMatchObject({ outcome: 'mismatch' });
+    // Readable and answerable from the card, unchanged.
+    expect(getPendingApprovalStore().get('ch_1', NOW)).toEqual(before);
+    expect((await get()).status).toBe(200);
+    expect(rememberEnvApproval).not.toHaveBeenCalled();
+    // The second click reaches the machine.
+    expect((await post({ decision: 'allow', scope: '30d' })).status).toBe(200);
+    expect(sendGrant).toHaveBeenCalledTimes(2);
     expect(getPendingApprovalStore().get('ch_1', NOW)).toBeFalsy();
+  });
+
+  it('LEN-17: an approval_mismatch for a question that expired while the click was in flight is not restored', async () => {
+    sendGrant.mockImplementationOnce(async () => {
+      vi.setSystemTime(NOW + 31_000);
+      return { type: 'grant_denied', grantId: 'g', reason: 'approval_mismatch', sig: 'c2ln' };
+    });
+    expect((await post({ decision: 'allow', scope: '30d' })).status).toBe(409);
+    expect(getPendingApprovalStore().size()).toBe(0);
+  });
+
+  it('LEN-17: an approval_expired answer burns it — the machine says the question is dead', async () => {
+    sendGrant.mockResolvedValueOnce({ type: 'grant_denied', grantId: 'g', reason: 'approval_expired', sig: 'c2ln' });
+    expect((await post({ decision: 'allow', scope: '30d' })).status).toBe(410);
+    expect(getPendingApprovalStore().get('ch_1', NOW)).toBeFalsy();
+    expect((await post({ decision: 'allow', scope: '30d' })).status).toBe(410);
+    expect(sendGrant).toHaveBeenCalledTimes(1);
   });
 
   it('Deny needs no scope and no proof — refusing to run is never the dangerous direction', async () => {

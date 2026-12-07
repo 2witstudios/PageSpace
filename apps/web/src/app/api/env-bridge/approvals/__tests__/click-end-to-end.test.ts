@@ -195,7 +195,11 @@ beforeEach(() => {
       const decoded = decodeFrame(JSON.stringify(signed.frame), { maxFrameBytes: 1 << 20 });
       if (!decoded.ok) throw new Error(`the wire refused the frame: ${decoded.reason}`);
       sentOverTheWire.push(decoded.frame);
-      return { type: 'exec_result', grantId: signed.grant.grantId, exitCode: 0, stdoutB64: Buffer.from('On branch main').toString('base64'), stderrB64: '', truncated: false, sig: 'c2ln' };
+      // The machine's own gates decide the answer (LEN-17): a click they refuse is answered with their reason.
+      const honoured = daemonHonours(decoded.frame, challenges);
+      if (!honoured.accepted) return { type: 'grant_denied', grantId: signed.grant.grantId, reason: honoured.reason.split(':')[0]!, sig: 'c2ln' };
+      // The machine ASKED about this request, so a click it honours stores the approval for every scope but `once` — and says so, signed (LEN-29).
+      return { type: 'exec_result', grantId: signed.grant.grantId, exitCode: 0, stdoutB64: Buffer.from('On branch main').toString('base64'), stderrB64: '', truncated: false, remembered: honoured.intent.scope !== 'once', sig: 'c2ln' };
     },
   } as never);
   getPendingApprovalStore().remember(pendingEntry(), NOW);
@@ -320,6 +324,30 @@ describe("the owner's click, end to end — card → route → signer → wire �
     getPendingApprovalStore().remember(pendingEntry(), NOW);
     await post({ decision: 'allow', scope: 'once' });
     expect(rememberEnvApproval).not.toHaveBeenCalled();
+  });
+
+  it('LEN-17: a click the machine answers approval_mismatch leaves the question answerable — restored, readable, and a second click reaches the machine', async () => {
+    // The machine holds a DIFFERENT request under ch_1 than the one the server re-issues (a daemon that re-framed it).
+    const held = challenges.get('ch_1')!;
+    challenges.set('ch_1', { ...held, grant: { ...held.grant, argsHash: 'other' } });
+    const first = await post({ decision: 'allow', scope: '30d' });
+    expect(first.status).toBe(409);
+    expect(await first.json()).toMatchObject({ outcome: 'mismatch' });
+    expect(rememberEnvApproval).not.toHaveBeenCalled();
+    expect((await get()).status).toBe(200);
+    // The machine still holds its question; the next click reaches it and is honoured.
+    challenges.set('ch_1', held);
+    const second = await post({ decision: 'allow', scope: '30d' });
+    expect(second.status).toBe(200);
+    expect(sentOverTheWire).toHaveLength(2);
+    expect(rememberEnvApproval).toHaveBeenCalledTimes(1);
+  });
+
+  it('LEN-17: a click the machine answers approval_expired is not restored', async () => {
+    const held = challenges.get('ch_1')!;
+    challenges.set('ch_1', { ...held, exp: NOW - 1 });
+    expect((await post({ decision: 'allow', scope: '30d' })).status).toBe(410);
+    expect((await get()).status).toBe(410);
   });
 
   it('Deny needs no scope and no proof, and sends nothing to the machine', async () => {

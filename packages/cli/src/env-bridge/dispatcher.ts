@@ -71,7 +71,7 @@ import type { AdvertisedCapabilities, MachinePolicy, ServerPolicy } from './lib-
 import type { PathProbe } from './lib-core.js';
 import { verifyAccessLevel, verifyPause, verifyRevoke } from './lib-core.js';
 import { approvalCoverage, pendingRequestForWire } from './lib-core.js';
-import { DEFAULT_ACCESS_LEVEL, effectiveAccessLevel, lowerAccessLevel, terminalsStillAsk, type AccessLevel, type EffectiveAccessLevel } from './lib-core.js';
+import { DEFAULT_ACCESS_LEVEL, effectiveAccessLevel, levelAllowsOp, lowerAccessLevel, terminalsStillAsk, type AccessLevel, type EffectiveAccessLevel } from './lib-core.js';
 import { execOutputCeiling, fsReadContentCeiling, type AccessLevelFrame, type Frame, type FrameLimits, type PendingApproval } from './lib-core.js';
 import type { SignWithMachineKey } from './keypair.js';
 import { grantPredatesDaemon, PREDATES_DAEMON_REASON, type DaemonNonceStore } from './nonce-store.js';
@@ -325,6 +325,12 @@ export function createDispatcher(deps: DispatcherDeps): Dispatcher {
   let loweredOutOfOrder = false;
   /** The level this machine EFFECTIVELY runs at: the level, lowered by the policy file in force right now. */
   const effectiveLevel = (): EffectiveAccessLevel => effectiveAccessLevel(level, deps.policy());
+  /**
+   * Whether a terminal may live on this computer at the level it EFFECTIVELY runs at (LEN-20). A
+   * computer lowered to Files only — by PageSpace, or by a policy file that refuses commands — ends
+   * every open terminal and takes no further input into one: a terminal is every command at once.
+   */
+  const terminalsAllowed = (effective: EffectiveAccessLevel = effectiveLevel()): boolean => effective !== 'none' && levelAllowsOp(effective, 'pty_open');
 
   const reply = (unsigned: UnsignedMachineResultFrame): DispatchResult => ({ kind: 'reply', frame: signResultFrame(unsigned, signer) });
 
@@ -387,6 +393,13 @@ export function createDispatcher(deps: DispatcherDeps): Dispatcher {
       approvals: { entries: deps.approvals?.entries() ?? [], now: deps.now(), resolveArgv0: deps.resolveArgv0 ?? (() => null), hashCommand: deps.hash },
     };
     let decision = gates.decideExecution(decideInput);
+    /**
+     * LEN-29: on the answer to a CLICK re-issue only, whether this machine STORED the approval it
+     * named — signed into the result, so the server mirrors an approval into settings only when the
+     * machine holds one. A click let through without asking (the level was raised meanwhile, or an
+     * approval already covered it) consumes nothing and stores nothing.
+     */
+    let clickRemembered: boolean | undefined = grant.approvalIntent !== undefined ? false : undefined;
     const roots = decideInput.machinePolicy?.roots ?? [];
     // From here the CONFINED paths are what any runner would touch, so they —
     // not the requested ones — are what the audit line names (A5).
@@ -444,6 +457,7 @@ export function createDispatcher(deps: DispatcherDeps): Dispatcher {
           // The `chat` scope is bound to the conversation that ASKED (LEN-3).
           ...(intent.scope === 'chat' && { conversationId: frozen.grant.principal.conversationId }),
         });
+        clickRemembered = true;
       }
       // Re-checked after the await: a pause that landed meanwhile wins.
       if (predatesPause(grant)) return refuse(grant.grantId, 'paused', { grant, op: grant.op });
@@ -519,6 +533,7 @@ export function createDispatcher(deps: DispatcherDeps): Dispatcher {
     // and the latch is checked one last time, immediately before any runner.
     if (predatesPause(grant)) return refuse(grant.grantId, 'paused', { grant, op: grant.op });
     const normalized = decision.request;
+    const rememberedField = clickRemembered === undefined ? {} : { remembered: clickRemembered };
     try {
       switch (normalized.op) {
         case 'exec': {
@@ -528,7 +543,7 @@ export function createDispatcher(deps: DispatcherDeps): Dispatcher {
           const bounded = normalized.maxBytes > ceiling ? { ...normalized, maxBytes: ceiling, clamped: true } : normalized;
           const outcome = await deps.execRunner.run(bounded);
           await deps.audit.record({ grantId: grant.grantId, principal: grant.principal, op: grant.op, verdict: allowVerdict, argsHash: grant.argsHash, exitCode: outcome.exitCode, paths: auditPaths });
-          return reply({ type: 'exec_result', grantId: grant.grantId, exitCode: outcome.exitCode, stdoutB64: outcome.stdout.toString('base64'), stderrB64: outcome.stderr.toString('base64'), truncated: outcome.truncated });
+          return reply({ type: 'exec_result', grantId: grant.grantId, exitCode: outcome.exitCode, stdoutB64: outcome.stdout.toString('base64'), stderrB64: outcome.stderr.toString('base64'), truncated: outcome.truncated, ...rememberedField });
         }
         case 'fs_read': {
           const outcome = await deps.fsRunner.read(normalized, { roots, maxContentBytes: fsReadContentCeiling(deps.limits) });
@@ -536,13 +551,13 @@ export function createDispatcher(deps: DispatcherDeps): Dispatcher {
           if (outcome.kind === 'too_large') return refuse(grant.grantId, 'too_large', { grant, op: grant.op, verdict: `deny:too_large:${outcome.size}>${outcome.maxContentBytes}` });
           if (outcome.kind === 'error') return refuse(grant.grantId, 'fs_error', { grant, op: grant.op, verdict: `deny:fs_error:${outcome.error}` });
           await deps.audit.record({ grantId: grant.grantId, principal: grant.principal, op: grant.op, verdict: allowVerdict, argsHash: grant.argsHash, exitCode: null, paths: auditPaths });
-          return reply({ type: 'fs_read_result', grantId: grant.grantId, found: outcome.found, ...(outcome.contentB64 !== undefined && { contentB64: outcome.contentB64 }) });
+          return reply({ type: 'fs_read_result', grantId: grant.grantId, found: outcome.found, ...(outcome.contentB64 !== undefined && { contentB64: outcome.contentB64 }), ...rememberedField });
         }
         case 'fs_write': {
           const files = frame.type === 'grant_fs_write' ? frame.files.map((file) => ({ contentB64: file.contentB64, mode: file.mode ?? null })) : [];
           const outcome = await deps.fsRunner.write(normalized, files, { roots });
           await deps.audit.record({ grantId: grant.grantId, principal: grant.principal, op: grant.op, verdict: outcome.ok ? allowVerdict : `${allowVerdict}:write_failed:${outcome.error ?? ''}`, argsHash: grant.argsHash, exitCode: null, paths: auditPaths });
-          return reply({ type: 'fs_write_result', grantId: grant.grantId, ok: outcome.ok, ...(outcome.error !== undefined && { error: outcome.error }) });
+          return reply({ type: 'fs_write_result', grantId: grant.grantId, ok: outcome.ok, ...(outcome.error !== undefined && { error: outcome.error }), ...rememberedField });
         }
         case 'pty_open': {
           if (deps.pty === undefined || frame.type !== 'grant_pty_open') return refuse(grant.grantId, 'unsupported', { grant, op: grant.op });
@@ -656,8 +671,13 @@ export function createDispatcher(deps: DispatcherDeps): Dispatcher {
       loweredOutOfOrder = false;
     }
     const effective = effectiveLevel();
+    // LEN-20: a level that no longer allows terminals ends every one open, as Stop does — synchronously,
+    // before any await, so a pty frame handled concurrently already finds them gone. Input into them is
+    // refused from here on (the `pty_*` branch below), whatever is still in flight on the socket.
+    const terminalsKilled = !terminalsAllowed(effective) && deps.pty !== undefined ? deps.pty.killAll() : null;
     deps.onAccessLevel?.({ level, effective, applied: true, issuedAt: frame.issuedAt, terminalsAsk: effective !== 'none' && terminalsStillAsk(level, deps.policy()) });
     await deps.audit.record({ grantId: null, principal: null, op: 'access_level', verdict: `access_level:${frame.level}:effective:${effective}`, argsHash: null, exitCode: null });
+    if (terminalsKilled !== null) await deps.audit.record({ grantId: null, principal: null, op: 'access_level', verdict: `terminals_ended:${effective}:killed:${terminalsKilled}`, argsHash: null, exitCode: null });
     return { kind: 'access_level', level, effective, applied: true, frame: signResultFrame({ type: 'access_level_result', envId: deps.envId, issuedAt: frame.issuedAt, level: frame.level, effectiveLevel: effective === 'none' ? null : effective, applied: true }, signer) };
   };
 
@@ -694,6 +714,11 @@ export function createDispatcher(deps: DispatcherDeps): Dispatcher {
         if (deps.pty === undefined) {
           await deps.audit.record({ grantId: null, principal: null, op: frame.type, verdict: 'dropped:unsupported_frame', argsHash: null, exitCode: null });
           return { kind: 'dropped', reason: 'unsupported_frame' };
+        }
+        // LEN-20: no input into a terminal on a computer whose level no longer allows one.
+        if (!terminalsAllowed()) {
+          await deps.audit.record({ grantId: null, principal: null, op: frame.type, verdict: `dropped:pty_level_denied:${frame.sessionId}`, argsHash: null, exitCode: null });
+          return { kind: 'dropped', reason: 'pty_level_denied' };
         }
         // The session's channel authenticates it; `handle` audits every refusal itself.
         const dropped = await deps.pty.handle(frame);

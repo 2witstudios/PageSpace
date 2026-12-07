@@ -183,6 +183,18 @@ describe('frame-codec — the wire protocol as pure data (invariant 6: unknown o
     expect(decodeFrame(JSON.stringify(frame), LIMITS)).toEqual({ ok: false, reason: 'bad_base64' });
   });
 
+  it.each<[string, Frame]>([
+    ['exec_result', { ...SAMPLES.exec_result, remembered: true } as Frame],
+    ['fs_read_result', { type: 'fs_read_result', grantId: 'g1', found: false, remembered: false, sig: B64 }],
+    ['fs_write_result', { type: 'fs_write_result', grantId: 'g1', ok: true, remembered: true, sig: B64 }],
+  ])('given a %s carrying remembered (LEN-29), should decode it intact', (_label, frame) => {
+    expect(decodeFrame(JSON.stringify(frame), LIMITS)).toEqual({ ok: true, frame });
+  });
+
+  it('given remembered that is not a boolean, should reject malformed', () => {
+    expect(decodeFrame(JSON.stringify({ ...SAMPLES.exec_result, remembered: 'yes' }), LIMITS)).toEqual({ ok: false, reason: 'malformed' });
+  });
+
   it('given a frame that is both structurally malformed AND has bad base64, should report malformed (structure first)', () => {
     expect(decodeFrame(JSON.stringify({ type: 'pty_data', seq: 'x', dataB64: '###' }), LIMITS)).toEqual({ ok: false, reason: 'malformed' });
   });

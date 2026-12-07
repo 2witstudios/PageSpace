@@ -212,6 +212,16 @@ describe('pty sessions', () => {
     expect(t.sessions.liveCount()).toBe(0);
   });
 
+  it('LEN-20: a terminal killed by killAll that has not exited yet takes no further input', async () => {
+    const t = setup();
+    t.opened.ok && t.opened.start();
+    // A shell that ignores the signal for a moment: the kill lands, the exit has not.
+    (t.proc.kill as ReturnType<typeof vi.fn>).mockImplementationOnce(() => undefined);
+    expect(t.sessions.killAll()).toBe(1);
+    expect(await t.sessions.handle(t.seal({ type: 'pty_input', dataB64: Buffer.from('ls\r').toString('base64') }))).toBe('pty_session_refused');
+    expect(t.proc.write).not.toHaveBeenCalled();
+  });
+
   it('an aborted open (Stop landed before the reply) never starts', () => {
     const t = setup();
     t.opened.ok && t.opened.abort();

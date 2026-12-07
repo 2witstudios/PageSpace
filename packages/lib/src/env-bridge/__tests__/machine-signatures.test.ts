@@ -193,6 +193,9 @@ describe('results — machine-signed over {grantId, resultHash} (invariant 7)', 
     ['exec_result.stdoutB64', { ...results.exec_result, stdoutB64: 'ZXZpbA==' }],
     ['exec_result.stderrB64', { ...results.exec_result, stderrB64: 'ZXZpbA==' }],
     ['exec_result.truncated', { ...results.exec_result, truncated: true }],
+    ['exec_result.remembered (added)', { ...results.exec_result, remembered: true }],
+    ['fs_read_result.remembered (added)', { ...results.fs_read_result, remembered: true }],
+    ['fs_write_result.remembered (added)', { ...results.fs_write_result, remembered: true }],
     ['fs_read_result.found', { ...results.fs_read_result, found: false }],
     ['fs_read_result.contentB64', { ...results.fs_read_result, contentB64: 'ZXZpbA==' }],
     ['fs_write_result.ok', { ...results.fs_write_result, ok: false }],
@@ -204,6 +207,12 @@ describe('results — machine-signed over {grantId, resultHash} (invariant 7)', 
     const signed = signResult(original);
     const frame = { ...tampered, sig: signed.sig } as MachineResultFrame;
     expect(verifyMachineResult({ frame, machinePublicKey: spki(machine), verify, hash })).toEqual({ ok: false, reason: 'bad_signature' });
+  });
+
+  it('given a click result signed remembered:false, should deny bad_signature when flipped to true (LEN-29: the server may only mirror what the machine stored)', () => {
+    const unsigned: UnsignedResult['exec_result'] = { ...results.exec_result, remembered: false };
+    const signed = signResult(unsigned);
+    expect(verifyMachineResult({ frame: { ...signed, remembered: true } as MachineResultFrame, machinePublicKey: spki(machine), verify, hash })).toEqual({ ok: false, reason: 'bad_signature' });
   });
 
   it('given the grantId swapped onto another grant after signing, should deny bad_signature (a result cannot be replayed under another grant)', () => {

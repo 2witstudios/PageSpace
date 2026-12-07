@@ -219,6 +219,25 @@ function outcomeOf(challengeId: string, scope: RequestEnvApprovalOutput['scope']
   }
 }
 
+/**
+ * Whether the MACHINE says it stored the approval this click named (LEN-29) — its own signed
+ * word on the result. A click it let through without asking (the level was raised meanwhile, or an
+ * approval already covered it) stores nothing, and settings must not list an approval it does not hold.
+ */
+function machineRemembered(reply: MachineResultFrame): boolean {
+  return (reply.type === 'exec_result' || reply.type === 'fs_read_result' || reply.type === 'fs_write_result') && reply.remembered === true;
+}
+
+/**
+ * The machine answers that the owner decided nothing it consumed, so the question stands (LEN-17):
+ * `approval_unproven` (a daemon that predates one-click approvals) and `approval_mismatch` (the
+ * daemon spends its challenge only on a verified allow, so it still holds the question). Not
+ * `approval_expired`: the machine says the question is dead.
+ */
+function questionStands(reply: MachineResultFrame): boolean {
+  return reply.type === 'grant_denied' && (reply.reason === 'approval_unproven' || reply.reason === 'approval_mismatch');
+}
+
 export async function POST(request: Request, context: Params) {
   if (!isLocalEnvsEnabled()) return NextResponse.json({ error: 'Not found' }, { status: 404 });
   try {
@@ -301,20 +320,25 @@ export async function POST(request: Request, context: Params) {
     // A daemon that predates one-click approvals could not USE the click (`approval_unproven`): the
     // owner decided nothing the machine could consume, so the question goes back exactly as it was
     // and the terminal on that computer can still answer it. Burning it here is the #2599 failure —
-    // a refusal the owner could not even retry.
-    if (reply.type === 'grant_denied' && reply.reason === 'approval_unproven') restorePending();
+    // a refusal the owner could not even retry. The same for `approval_mismatch` (LEN-17): the
+    // machine still holds its challenge, so the card must still be able to answer it. Restored only
+    // while it has not expired (`restorePending`).
+    const stands = questionStands(reply);
+    if (stands) restorePending();
     const output = outcomeOf(challengeId, scope, reply);
-    // A terminal waiting on this answer (M2) takes the machine's verified reply and opens on its own stream.
-    terminals?.completeApproval(challengeId, reply);
+    // A terminal waiting on this answer (M2) takes the machine's verified reply and opens on its own
+    // stream — unless the question stands, in which case it keeps waiting for the next answer.
+    if (!stands) terminals?.completeApproval(challengeId, reply);
     terminals?.endAnswer(challengeId);
     // The MIRROR (GA wave 3, leaf 5): the machine remembered this approval
     // (it ran on a byte-compared match, under the challenge id, for every
     // scope but `once`), so the server records what the owner can now see and
-    // revoke. Visibility only: nothing here can widen what runs.
+    // revoke. Visibility only: nothing here can widen what runs. Only when the
+    // machine's SIGNED result says it stored it (LEN-29).
     // A request the machine can never remember — a terminal, or a command on
     // its always-ask list (`coverage: never`) — is not mirrored: there is
     // nothing on the machine for a revoke to name.
-    if (output.outcome === 'allowed' && scope !== 'once' && pending.pending.request.op !== 'pty_open' && pending.pending.coverage !== 'never') {
+    if (output.outcome === 'allowed' && machineRemembered(reply) && scope !== 'once' && pending.pending.request.op !== 'pty_open' && pending.pending.coverage !== 'never') {
       const frozen = pending.pending.request;
       // A chat- or session-scoped row is tied to the daemon process that holds it (its last hello's epoch, Codex P2 #7).
       const epoch = scope === 'session' || scope === 'chat' ? ((await (await getDriveEnvStore()).findLocalByEnvId(pending.envId))?.daemonEpoch ?? null) : null;

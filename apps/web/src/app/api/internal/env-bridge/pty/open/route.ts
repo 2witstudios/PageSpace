@@ -6,7 +6,8 @@
  * The HMAC over the raw body authenticates the realtime SERVICE; the person
  * the body names is then authorized here, from scratch, by the same gate a
  * session spawn and every provision run (`gateLocalEnvBind`: the flag, the
- * code-execution tier, [D-6] owner-only, the machine connected). Only then is
+ * code-execution tier, [D-6] owner-only, the machine connected), plus the
+ * computer's stored level (`gateLocalEnvTerminal`, LEN-20). Only then is
  * a `grant_pty_open` signed — and it goes through the bridge client's full
  * sign path (server policy, Stop, revoke, the audit row first).
  *
@@ -23,7 +24,8 @@
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
 import { localPtyOpenRequestSchema, type LocalPtyEndReason, type LocalPtyEvent } from '@pagespace/lib/agent-workspaces/local-pty-contract';
 import { loggers } from '@pagespace/lib/logging/logger-config';
-import { gateLocalEnvBind } from '@/lib/drive-envs/drive-envs-runtime';
+import { gateLocalEnvTerminal } from '@/lib/drive-envs/drive-envs-runtime';
+import { ownerShellConversationId } from '@/lib/drive-envs/asking-agent';
 import { getPtyChannelRegistry, type PtyChannelListener } from '@/lib/env-bridge/pty-channels';
 import { admitProxyRequest, proxyJson } from '@/lib/env-bridge/pty-proxy';
 
@@ -48,7 +50,8 @@ export async function POST(request: Request) {
   const body = admitted.body;
 
   const actor = credentialActor(body.actor.userId, body.actor.authentication);
-  const gate = await gateLocalEnvBind({ envId: body.envId, requester: actor });
+  // The bind gate AND the computer's stored level: no terminal opens on a Files only computer (LEN-20).
+  const gate = await gateLocalEnvTerminal({ envId: body.envId, requester: actor });
   if (!gate.ok) {
     loggers.api.warn('Local terminal refused at the gate', { envId: body.envId, refusal: gate.refusal, cause: gate.cause });
     return proxyJson(403, { ok: false, reason: endReasonForRefusal(gate.refusal), refusal: gate.refusal });
@@ -144,7 +147,7 @@ export async function POST(request: Request) {
         void registry
           .open({
             envId: body.envId,
-            principal: { userId: body.actor.userId, sessionId: body.workspaceId, conversationId: assistantConversationId ?? `shell:${body.shellId}` },
+            principal: { userId: body.actor.userId, sessionId: body.workspaceId, conversationId: assistantConversationId ?? ownerShellConversationId(body.shellId) },
             ...(authorizeAssistantRequest && { authorizeAssistantRequest }),
             cols: body.cols,
             rows: body.rows,

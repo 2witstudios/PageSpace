@@ -28,6 +28,7 @@ import {
   type DriveEnvPayer,
 } from '@pagespace/lib/services/drive-envs/env-provision-deps';
 import type { LiveConnectionReader, LocalEnvGateVerdict } from '@pagespace/lib/services/drive-envs/local-env-gate';
+import { levelAllowsOp } from '@pagespace/lib/env-bridge/access-level';
 import type {
   EnsureSpriteHolderSandboxResult,
   SpriteHolderProvisionIntent,
@@ -455,8 +456,8 @@ export async function setEnvAgentExceptions(input: { envId: string; requesterId:
 }
 
 /** What the machine says it applies (LEN-8), from its signed ack: only the lower of that and the row's level is ever stored. */
-export function recordEnvEffectiveAccessLevel(input: { envId: string; reported: AccessLevel }): Promise<boolean> {
-  return getDriveEnvStore().then((store) => recordLocalEnvEffectiveAccessLevel({ envId: input.envId, reported: input.reported, deps: { store, now: () => new Date() } }));
+export function recordEnvEffectiveAccessLevel(input: { envId: string; acked: AccessLevel; reported: AccessLevel }): Promise<boolean> {
+  return getDriveEnvStore().then((store) => recordLocalEnvEffectiveAccessLevel({ envId: input.envId, acked: input.acked, reported: input.reported, deps: { store, now: () => new Date() } }));
 }
 
 /**
@@ -570,12 +571,37 @@ export async function gateLocalEnvBind(input: { envId: string; requester: Access
 }
 
 /**
+ * Does the computer's STORED access level let a terminal live on it (LEN-20)? Files only does not:
+ * a terminal is every command at once. A computer paired before levels existed (`accessLevel` NULL)
+ * is decided as before, by its `serverPolicy` at signing — nothing is narrowed or widened silently.
+ */
+async function terminalsAllowedAtStoredLevel(store: DriveEnvStore, envId: string): Promise<boolean> {
+  const sibling = await store.findLocalByEnvId(envId);
+  const level = sibling?.accessLevel ?? null;
+  return level === null || levelAllowsOp(level, 'pty_open');
+}
+
+/** A terminal refused because the computer's level does not allow one (LEN-20) — `decideExecution`'s own word. */
+export type LocalEnvTerminalVerdict = LocalEnvGateVerdict | { ok: false; refusal: 'level_denied'; cause?: undefined };
+
+/**
+ * The gate a TERMINAL open runs: the bind gate (`gateLocalEnvBind`), then the computer's stored
+ * level (LEN-20). The bind gate alone is not enough — a Files only computer still binds, for files.
+ */
+export async function gateLocalEnvTerminal(input: { envId: string; requester: AccessActor }): Promise<LocalEnvTerminalVerdict> {
+  const gate = await gateLocalEnvBind(input);
+  if (!gate.ok) return gate;
+  return (await terminalsAllowedAtStoredLevel(await getDriveEnvStore(), input.envId)) ? gate : { ok: false, refusal: 'level_denied' };
+}
+
+/**
  * May `requester` use a shell that already exists on this env — type into it,
  * read it, close it? For a LOCAL env, the same `gateLocalEnvForRequester` a
  * bind runs ([D-6] owner-only, revoked, the flag, the code-execution tier,
  * server ops) MINUS liveness: whether the machine is connected decides whether
- * a terminal can open, not who may read the history of one. Any other
- * substrate is decided by session access alone, so it answers allowed.
+ * a terminal can open, not who may read the history of one. PLUS the stored
+ * access level (LEN-20): a computer lowered to Files only has no shell to use.
+ * Any other substrate is decided by session access alone, so it answers allowed.
  */
 export async function localEnvShellAccess(input: { envId: string; requester: AccessActor }): Promise<{ allowed: true } | { allowed: false; refusal: string }> {
   const store = await getDriveEnvStore();
@@ -583,7 +609,9 @@ export async function localEnvShellAccess(input: { envId: string; requester: Acc
   if (!row) return { allowed: false, refusal: 'revoked' };
   if (row.substrate !== 'local') return { allowed: true };
   const gate = await gateLocalEnvForRequester({ row, requester: input.requester, deps: { store, resolvePayer: resolveDriveEnvPayer, liveConnection: () => 'connected' } });
-  return gate.ok ? { allowed: true } : { allowed: false, refusal: gate.refusal };
+  if (!gate.ok) return { allowed: false, refusal: gate.refusal };
+  // LEN-20: a computer lowered to Files only takes no further input into a shell; the machine has already ended it.
+  return (await terminalsAllowedAtStoredLevel(store, input.envId)) ? { allowed: true } : { allowed: false, refusal: 'level_denied' };
 }
 
 /**

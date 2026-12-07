@@ -519,24 +519,41 @@ describe('dispatcher — every grant: verifyGrant → decideExecution → runner
       expect(h.writes).toHaveLength(0);
     });
 
-    it('LEN-4: given a request whose programs cannot be pinned down (`sh -c` with substitution), an approval remembers it by its EXACT command line — the identical command runs again with no prompt, and one that differs by a byte asks', async () => {
-      // The owner approves the FIRST question and declines the second.
+    it('LEN-4/LEN-25: given a request whose programs cannot be pinned down (`sh -c` through xargs), an approval remembers it by its EXACT command line in that folder with that environment — the identical request runs again with no prompt; another folder, another environment or one byte different asks', async () => {
+      // The owner approves the FIRST question and declines every later one.
       let questions = 0;
       const h = durableHarness(() => ++questions === 1);
-      const frame = (script = 'tool $(rm -rf x)') => fromSession('s1', { cmd: 'sh', args: ['-c', script] });
+      const frame = (script = 'xargs tool', over: Partial<Extract<GrantFrame, { type: 'grant_exec' }>> = {}) => fromSession('s1', { cmd: 'sh', args: ['-c', script], ...over });
       // `sh` resolves, so the request is well formed; no program can be keyed on.
       const withSh = { ...h, dispatcher: createDispatcher({ ...h.deps, resolveArgv0: (name) => ({ ...BIN, sh: '/bin/sh' })[name] ?? null }) };
       expect(await withSh.dispatcher.handle(frame())).toMatchObject({ kind: 'reply', frame: { type: 'exec_result' } });
       expect(h.ask.inputs[0]?.subjects).toMatchObject([expect.stringMatching(/^exact:[0-9a-f]{64}$/)]);
       expect(JSON.parse(h.writes[0]!)).toMatchObject({ approvals: [expect.objectContaining({ op: 'exec', subject: expect.stringMatching(/^exact:/) })] });
-      // The identical command line, from a new chat, with another cwd: no prompt.
-      expect(await withSh.dispatcher.handle(fromSession('s2', { cmd: 'sh', args: ['-c', 'tool $(rm -rf x)'], cwd: `${ROOT}/file` }))).toMatchObject({ kind: 'reply', frame: { type: 'exec_result' } });
+      // The identical command line, same folder, same environment, from a new chat: no prompt.
+      expect(await withSh.dispatcher.handle(fromSession('s2', { cmd: 'sh', args: ['-c', 'xargs tool'] }))).toMatchObject({ kind: 'reply', frame: { type: 'exec_result' } });
       expect(h.ask.calls).toBe(1);
-      // One byte different: a different command line, a different subject, so it asks again — and this time the answer is no.
-      expect(await withSh.dispatcher.handle(frame('tool $(rm -rf y)'))).toMatchObject({ kind: 'reply', frame: { type: 'grant_denied', reason: 'declined' } });
+      // The same line from another folder: a different subject, so it asks (and is declined).
+      expect(await withSh.dispatcher.handle(frame('xargs tool', { cwd: `${ROOT}/file` }))).toMatchObject({ kind: 'reply', frame: { type: 'grant_denied', reason: 'declined' } });
       expect(h.ask.calls).toBe(2);
       expect(h.ask.inputs[1]?.subjects?.[0]).not.toBe(h.ask.inputs[0]?.subjects?.[0]);
+      // The same line with another environment asks.
+      expect(await withSh.dispatcher.handle(frame('xargs tool', { env: { CI: '2' } }))).toMatchObject({ kind: 'reply', frame: { type: 'grant_denied', reason: 'declined' } });
+      expect(h.ask.calls).toBe(3);
+      // One byte different: a different command line, so it asks.
+      expect(await withSh.dispatcher.handle(frame('xargs tool2'))).toMatchObject({ kind: 'reply', frame: { type: 'grant_denied', reason: 'declined' } });
+      expect(h.ask.calls).toBe(4);
       expect(JSON.parse(h.writes[0]!)).toMatchObject({ approvals: [expect.objectContaining({ subject: h.ask.inputs[0]?.subjects?.[0] })] });
+    });
+
+    it('LEN-25: an indirect command (substitution) is never remembered — approving it once asks again the next time', async () => {
+      const h = durableHarness(true);
+      const withSh = { ...h, dispatcher: createDispatcher({ ...h.deps, resolveArgv0: (name) => ({ ...BIN, sh: '/bin/sh' })[name] ?? null }) };
+      const frame = () => fromSession('s1', { cmd: 'sh', args: ['-c', 'eval "$(cat cmd.txt)"'] });
+      expect(await withSh.dispatcher.handle(frame())).toMatchObject({ kind: 'reply', frame: { type: 'exec_result' } });
+      expect(h.ask.inputs[0]?.subjects ?? null).toBeNull();
+      expect(await withSh.dispatcher.handle(frame())).toMatchObject({ kind: 'reply', frame: { type: 'exec_result' } });
+      expect(h.ask.calls).toBe(2);
+      expect(h.writes).toHaveLength(0);
     });
 
     it('given a durable approval in the FILE from an earlier daemon run, a fresh daemon runs the covered command with no prompt (a new chat does not re-prompt)', async () => {
@@ -676,6 +693,36 @@ describe('dispatcher — every grant: verifyGrant → decideExecution → runner
       expect(h.challenges.size()).toBe(0);
       // And a third request for the same program from a new chat is now covered: no challenge, no click.
       expect(await h.dispatcher.handle(execFrame({ args: ['zzz'] }))).toMatchObject({ kind: 'reply', frame: { type: 'exec_result' } });
+    });
+
+    it('LEN-29: a click the machine asked about and STORED answers remembered:true, signed — the server may mirror it', async () => {
+      const h = clickHarness();
+      await h.dispatcher.handle(execFrame());
+      const result = await h.dispatcher.handle(click());
+      expect(result).toMatchObject({ kind: 'reply', frame: { type: 'exec_result', remembered: true } });
+      expect(verified((result as { frame: Frame }).frame)).toMatchObject({ ok: true });
+    });
+
+    it('LEN-29: a `once` click answers remembered:false — nothing was stored', async () => {
+      const h = clickHarness();
+      await h.dispatcher.handle(execFrame());
+      expect(await h.dispatcher.handle(click({}, { scope: 'once' }))).toMatchObject({ kind: 'reply', frame: { type: 'exec_result', remembered: false } });
+      expect(h.writes).toHaveLength(0);
+    });
+
+    it('LEN-29: a click the machine let through WITHOUT asking (the level was raised meanwhile) consumes nothing and answers remembered:false', async () => {
+      const h = clickHarness({ policy: () => ({ ...ASK_POLICY, mode: 'allowlist', ops: ['fs_read', 'fs_write', 'exec', 'pty_open'] }) });
+      const result = await h.dispatcher.handle(click());
+      expect(result).toMatchObject({ kind: 'reply', frame: { type: 'exec_result', remembered: false } });
+      expect(verified((result as { frame: Frame }).frame)).toMatchObject({ ok: true });
+      expect(h.writes).toHaveLength(0);
+    });
+
+    it('LEN-29: a grant that is not a click carries no remembered field', async () => {
+      const h = harness();
+      const result = await h.dispatcher.handle(execFrame());
+      expect(result).toMatchObject({ kind: 'reply', frame: { type: 'exec_result' } });
+      expect('remembered' in (result as { frame: Frame }).frame).toBe(false);
     });
 
     it('EXIT CRITERION: a chat click cannot introduce a request the machine did not frame — a click over DIFFERENT bytes is approval_mismatch, executes nothing, remembers nothing, is audited', async () => {
@@ -1257,6 +1304,51 @@ describe('LEN-8 — the access level arrives as a server-signed update, is appli
   it('a machine with no usable policy reports that it applies NOTHING, rather than a level it does not run at', async () => {
     const h = atDefault({ policy: () => null });
     expect(await h.dispatcher.handle(levelFrame('full_access'))).toMatchObject({ kind: 'access_level', effective: 'none', frame: { effectiveLevel: null, applied: true } });
+  });
+});
+
+describe('LEN-20 — a computer lowered to Files only ends every open terminal and takes no further input', () => {
+  const FULL_POLICY: MachinePolicy = { ...ASK_POLICY, ops: ['fs_read', 'fs_write', 'exec', 'pty_open'] };
+  function ptyHarness(overrides: Partial<DispatcherDeps> = {}) {
+    const pty: PtySessions = { open: vi.fn(), handle: vi.fn(async () => null), killAll: vi.fn(() => 2), liveCount: () => 2 };
+    return { ...harness({ pty, policy: () => FULL_POLICY, ...overrides }), pty };
+  }
+  const input = { type: 'pty_input' as const, sessionId: 'pty_1', seq: 0, dataB64: '', mac: 'AAAA' };
+
+  it('given a verified Files only update, should kill every live terminal and audit it', async () => {
+    const h = ptyHarness();
+    expect(await h.dispatcher.handle(levelFrame('files_only'))).toMatchObject({ kind: 'access_level', level: 'files_only', effective: 'files_only', applied: true });
+    expect(h.pty.killAll).toHaveBeenCalledTimes(1);
+    expect(h.audits.some((audit) => audit.op === 'access_level' && audit.verdict === 'terminals_ended:files_only:killed:2')).toBe(true);
+  });
+
+  it('given Files only applied, should refuse every further pty_input / pty_resize / pty_kill before the session layer, audited', async () => {
+    const h = ptyHarness();
+    await h.dispatcher.handle(levelFrame('files_only'));
+    expect(await h.dispatcher.handle(input)).toEqual({ kind: 'dropped', reason: 'pty_level_denied' });
+    expect(await h.dispatcher.handle({ type: 'pty_resize', sessionId: 'pty_1', seq: 1, cols: 80, rows: 24, mac: 'AAAA' })).toEqual({ kind: 'dropped', reason: 'pty_level_denied' });
+    expect(h.pty.handle).not.toHaveBeenCalled();
+    expect(h.audits.at(-1)).toMatchObject({ op: 'pty_resize', verdict: 'dropped:pty_level_denied:pty_1' });
+  });
+
+  it('given a policy file that refuses commands (effective Files only) when a level arrives, should also end terminals', async () => {
+    const h = ptyHarness({ policy: () => ({ ...ASK_POLICY, mode: 'allowlist', ops: ['fs_read', 'fs_write'] }) });
+    await h.dispatcher.handle(levelFrame('full_access'));
+    expect(h.pty.killAll).toHaveBeenCalledTimes(1);
+  });
+
+  it('given a level that still allows terminals (Ask me), should leave them running and pass input through', async () => {
+    const h = ptyHarness();
+    await h.dispatcher.handle(levelFrame('ask_me'));
+    expect(h.pty.killAll).not.toHaveBeenCalled();
+    expect(await h.dispatcher.handle(input)).toEqual({ kind: 'handled' });
+  });
+
+  it('given a stale RAISE refused while at Files only, terminals stay refused', async () => {
+    const h = ptyHarness();
+    await h.dispatcher.handle(levelFrame('files_only', { issuedAt: NOW + 10 }));
+    await h.dispatcher.handle(levelFrame('full_access', { issuedAt: NOW + 5 }));
+    expect(await h.dispatcher.handle(input)).toEqual({ kind: 'dropped', reason: 'pty_level_denied' });
   });
 });
 

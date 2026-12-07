@@ -217,6 +217,8 @@ export function createPtySessions(deps: PtySessionsDeps): PtySessions {
     killAll() {
       let killed = 0;
       for (const [sessionId, session] of [...sessions]) {
+        // Closed to input at once (LEN-20): a shell slow to die after the kill must not take another keystroke.
+        session.refused = true;
         if (session.process !== null) {
           session.process.kill('SIGKILL');
           killed += 1;
