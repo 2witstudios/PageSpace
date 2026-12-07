@@ -9,12 +9,20 @@ import {
   requestEnvApprovalInputSchema,
   requestEnvApprovalOutputSchema,
 } from '../approval-wire';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { APPROVAL_SCOPES } from '../decide-approval';
 
 describe('the approval wire contract (LEN-40)', () => {
   it('names the tool and offers exactly the core\'s scopes', () => {
     expect(REQUEST_ENV_APPROVAL_TOOL_NAME).toBe('request_env_approval');
     expect(ENV_APPROVAL_SCOPES).toBe(APPROVAL_SCOPES);
+  });
+
+  it('reaches the browser without the approval core: its only env-bridge import is the scopes list', () => {
+    const source = readFileSync(path.join(__dirname, '..', 'approval-wire.ts'), 'utf8');
+    const imports = [...source.matchAll(/from '(\.[^']+)'/g)].map((match) => match[1]);
+    expect(imports).toEqual(['../services/sandbox/environment-directory', './approval-scopes']);
   });
 
   it('takes one challengeId and an optional envId', () => {

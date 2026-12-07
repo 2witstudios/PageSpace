@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { environmentIdSchema } from '../services/sandbox/environment-directory';
-import { APPROVAL_SCOPES } from './decide-approval';
+import { APPROVAL_SCOPES } from './approval-scopes';
 
 /**
  * The approval click's WIRE CONTRACT (LEN-40): what the `request_env_approval`
