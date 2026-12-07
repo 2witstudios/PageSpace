@@ -152,7 +152,7 @@ another environment asks (`decide-approval.ts`, `exactCommandSubject`). An **ind
 `eval`, `source`/`.`, command or process substitution, a program run by a path, a nested shell, a
 wrapper option the reader does not know, `env -i`/`env -`/`env -u PATH` (env then looks the program
 up on its own default path), a runner whose target is itself a wrapper, a runner or a replacement
-placeholder (`xargs env`, `xargs -I{} {}`, `find … -exec {} \;`), `parallel` (it runs commands built from its input), the same lines with a backslash-escaped wrapper (`\env -i`), a command word that is not a plain name (letters, digits, `.`, `_`, `+`, `-`) or a builtin — quotes, escapes, braces or globs in it (`b''ash`, `{bash,run.sh}`, `ba?h`) mean the shell runs something other than the word read, or a `PATH`/`LD_*`/`DYLD_*`/`BASH_ENV`/`ENV` assignment
+placeholder (`xargs env`, `xargs -I{} {}`, `find … -exec {} \;`), `parallel` (it runs commands built from its input), the same lines with a backslash-escaped wrapper (`\env -i`), a command word that is not a plain name (lower-case letters, digits, `.`, `_`, `+`, `-`) or a builtin — quotes, escapes, braces or globs in it (`b''ash`, `{bash,run.sh}`, `ba?h`) mean the shell runs something other than the word read, or a `PATH`/`LD_*`/`DYLD_*`/`BASH_ENV`/`ENV` assignment
 (on the line or in the request's environment) — gets **no** subject at all: it is never
 remembered and asks every time an approval is required (LEN-25), because what it runs can change
 after the click.

@@ -544,7 +544,10 @@ function isIndirectWord(word: string): boolean {
  * line never names.
  */
 function isRunnerTargetIndirect(word: string): boolean {
-  if (isIndirectWord(word) || EXPANDS.test(word)) return true;
+  // The same allowlist as a command word: a runner's argument may BE its command word. Option words
+  // (`-u`, `-n`) pass; anything an expansion can turn into another program (`ba?h`, `{}`, zsh's
+  // `=bash`, `BASH`) does not. `--user=root` fails closed too.
+  if (isIndirectWord(word) || !isPinnedCommandWord(word)) return true;
   const name = word.startsWith('\\') ? word.slice(1) : word;
   return WRAPPERS.has(name) || RUNNERS.has(name);
 }
@@ -557,13 +560,17 @@ function isRunnerTargetIndirect(word: string): boolean {
 const XARGS_REPLACE = /^-[^-]*[IJi]|^--replace/;
 
 /**
- * The only shape a command word may have for the line to name its program: a plain name (letters,
- * digits, `.`, `_`, `+`, `-`, after an optional leading backslash) or a builtin such as `[`. The
+ * The only shape a command word may have for the line to name its program: a plain name (lower-case
+ * letters, digits, `.`, `_`, `+`, `-`, after an optional leading backslash) or a builtin such as `[`. The
  * shell expands anything else before it looks the program up — quotes (`b''ash`), escapes
  * (`ba\\sh`), braces (`{bash,run.sh}`), globs (`ba?h`, `ba[s]h`, `*`) — so the word read here is
  * not what runs. An ALLOWLIST, so the next expansion nobody listed fails closed too.
  */
-const PLAIN_COMMAND_CHAR = /[A-Za-z0-9._+-]/;
+/**
+ * LOWER case only: on a case-insensitive filesystem (macOS APFS by default) `BASH` runs `/bin/bash`,
+ * and every name set below is matched as written, so an upper-case word would slip past them all.
+ */
+const PLAIN_COMMAND_CHAR = /[a-z0-9._+-]/;
 
 function isPinnedCommandWord(word: string): boolean {
   const name = word.startsWith('\\') ? word.slice(1) : word;
@@ -571,9 +578,6 @@ function isPinnedCommandWord(word: string): boolean {
   // A character walk, not a `[…]+$` regex (no trailing-anchored repetition in this module).
   return name.length > 0 && [...name].every((ch) => PLAIN_COMMAND_CHAR.test(ch));
 }
-
-/** Glob and brace characters: in a runner's argument they can expand into the program it runs (`sudo ba?h x`). */
-const EXPANDS = /[*?[\]{},]/;
 
 const INDIRECT = 'indirect' as const;
 type Indirect = typeof INDIRECT;
