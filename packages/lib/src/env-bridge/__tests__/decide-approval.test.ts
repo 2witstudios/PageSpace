@@ -284,10 +284,10 @@ describe('trimTrailing — the loop that replaced two `[…]+$` regexes (CodeQL 
 });
 
 describe('LEN-4 — a command whose programs cannot be pinned is remembered by its exact command line', () => {
-  const unpinnable = ['git $(rm -rf x)', '`rm -rf x`', 'eval "rm -rf x"', 'sh -c "rm -rf x"', 'xargs rm', 'sudo rm x', '"$CMD" x', 'find . -exec rm {} \\;'];
-  const exactRow = (request: NormalizedRequest): DurableApproval => approval({ subject: exactCommandSubject(request, hashCommand)!, scope: 'until_revoked', expiresAt: null });
+  const unpinnable = ['xargs rm', 'sudo rm x', 'find . -exec rm {} \\;', 'nosuchtool a', 'git status | nosuchtool'];
+  const exactRow = (request: NormalizedRequest): DurableApproval => approval({ subject: exactCommandSubject(request, hashCommand), scope: 'until_revoked', expiresAt: null });
 
-  it('given no program subject, should get exactly one subject derived from its exact normalized command and arguments', () => {
+  it('given no program subject, should get exactly one subject derived from its exact normalized command, arguments, folder and environment', () => {
     for (const script of unpinnable) {
       const request = shell(script);
       const subjects = approvalSubjects(request, withHash);
@@ -306,30 +306,51 @@ describe('LEN-4 — a command whose programs cannot be pinned is remembered by i
   });
 
   it('without a command hash the old answer stands: no subject, so the machine asks every time (the absence of a primitive can only make it ask more)', () => {
-    expect(approvalSubjects(shell('git $(rm -rf x)'), deps)).toBeNull();
+    expect(approvalSubjects(shell('xargs rm'), deps)).toBeNull();
     expect(approvalSubjects(exec('nosuchtool'), deps)).toBeNull();
   });
 
-  it('LEN-4: after an approval at a remembered scope, the identical command runs again with no prompt; a command that differs by one byte asks', () => {
-    const approved = shell('git $(rm -rf x)');
+  it('LEN-4: after an approval at a remembered scope, the identical command in the same folder with the same environment runs again with no prompt; a command that differs by one byte asks', () => {
+    const approved = shell('xargs rm');
     const row = exactRow(approved);
-    expect(matchApproval([row], grant, shell('git $(rm -rf x)'), NOW, withHash)).toBe('covered');
-    for (const different of [shell('git $(rm -rf y)'), shell('git $(rm -rf x) '), shell('git  $(rm -rf x)'), exec('bash', ['-c', 'git $(rm -rf x)'])]) {
+    expect(matchApproval([row], grant, shell('xargs rm'), NOW, withHash)).toBe('covered');
+    for (const different of [shell('xargs rm -f'), shell('xargs rm '), shell('xargs  rm'), exec('bash', ['-c', 'xargs rm'])]) {
       expect(matchApproval([row], grant, different, NOW, withHash), JSON.stringify(different)).toBe('ask');
     }
-    // The command LINE is the key: the same line from another folder, with another environment, is the same command.
-    expect(matchApproval([row], grant, { ...approved, cwd: OTHER_ROOT, env: { CI: '1' } }, NOW, withHash)).toBe('covered');
     // From another chat too — unless the approval itself was scoped to one chat.
     expect(matchApproval([row], { ...grant, principal: { ...grant.principal, conversationId: 'other' } }, approved, NOW, withHash)).toBe('covered');
   });
 
+  it('LEN-25: the same line in another folder asks', () => {
+    const row = exactRow(shell('xargs rm'));
+    expect(matchApproval([row], grant, { ...shell('xargs rm'), cwd: OTHER_ROOT }, NOW, withHash)).toBe('ask');
+    expect(matchApproval([row], grant, { ...shell('xargs rm'), cwd: `${ROOT}/sub` }, NOW, withHash)).toBe('ask');
+  });
+
+  it('LEN-25: the same line with a different environment asks; the order the variables arrive in does not matter', () => {
+    const approved: NormalizedRequest = { ...shell('xargs rm'), env: { CI: '1', LANG: 'C' } };
+    const row = exactRow(approved);
+    expect(matchApproval([row], grant, { ...approved, env: { LANG: 'C', CI: '1' } }, NOW, withHash)).toBe('covered');
+    for (const env of [{}, { CI: '1' }, { CI: '2', LANG: 'C' }, { CI: '1', LANG: 'C', PATH: '/tmp' }] as Record<string, string>[]) {
+      expect(matchApproval([row], grant, { ...approved, env }, NOW, withHash), JSON.stringify(env)).toBe('ask');
+    }
+  });
+
+  it('LEN-25: the exact subject digests cmd, args, cwd and env — and nothing else (limits do not change what runs)', () => {
+    const base = shell('xargs rm');
+    const limited: NormalizedRequest = { ...base, timeoutMs: 5, maxBytes: 7, clamped: true };
+    expect(exactCommandSubject(limited, hashCommand)).toBe(exactCommandSubject(base, hashCommand));
+    expect(exactCommandSubject({ ...base, cwd: OTHER_ROOT }, hashCommand)).not.toBe(exactCommandSubject(base, hashCommand));
+    expect(exactCommandSubject({ ...base, env: { A: '1' } }, hashCommand)).not.toBe(exactCommandSubject(base, hashCommand));
+  });
+
   it('an exact-command approval never covers a pinned program and a program approval never covers an exact command', () => {
-    expect(matchApproval([exactRow(shell('git $(rm x)'))], grant, shell('git status'), NOW, withHash)).toBe('ask');
-    expect(matchApproval([approval()], grant, shell('git $(rm x)'), NOW, withHash)).toBe('ask');
+    expect(matchApproval([exactRow(shell('xargs rm'))], grant, shell('git status'), NOW, withHash)).toBe('ask');
+    expect(matchApproval([approval()], grant, shell('xargs rm'), NOW, withHash)).toBe('ask');
   });
 
   it('an exact-command approval is listed with the others and revoked with them: it round-trips through the approvals file like any subject', () => {
-    const row = exactRow(shell('git $(rm -rf x)'));
+    const row = exactRow(shell('xargs rm'));
     expect(parseApprovalsFile({ version: 1, approvals: [approval(), row] })).toEqual([approval(), row]);
     // Every subject namespace the matcher can mint still parses (A3, extended).
     expect(parseApprovalsFile({ version: 1, approvals: [approval({ subject: 'exact:abc' })] })).toEqual([approval({ subject: 'exact:abc' })]);
@@ -337,6 +358,74 @@ describe('LEN-4 — a command whose programs cannot be pinned is remembered by i
 
   it('opening a terminal is never remembered, as today', () => {
     expect(approvalSubjects({ ...shell('bash'), op: 'pty_open' }, withHash)).toBeNull();
+  });
+});
+
+describe('LEN-25 — an indirect command line is never remembered: what it runs is not on the line the owner approved', () => {
+  const indirectScripts = [
+    // eval, source and `.` run text from somewhere else
+    'eval "rm -rf x"',
+    'eval "$(cat cmd.txt)"',
+    'source ./env.sh',
+    'source env.sh',
+    '. ./x',
+    'git status && . ./x',
+    'builtin source x',
+    'command eval x',
+    // command substitution, quoted or not
+    'git $(rm -rf x)',
+    'echo "$(cat f)" | nosuchtool',
+    '`rm -rf x`',
+    'nosuchtool `cat f`',
+    'nosuchtool <(cat f)',
+    // a program run by a path rather than a name
+    './scripts/test.sh',
+    '/abs/path/tool',
+    'scripts/test.sh --fast',
+    '~/bin/tool',
+    'CI=1 ./x',
+    'timeout 5 ./x',
+    'env FOO=1 ./x',
+    'if true; then ./x; fi',
+    'cd sub && ./run',
+    'sudo ./x',
+    'cat list | xargs ./tool',
+    'find . -exec ./x {} \\;',
+    // a command word nobody can read off the line
+    '"$CMD" x',
+    '$CMD x',
+    // a nested shell, or something that hands a string to one
+    'sh -c "rm -rf x"',
+    'bash ./x.sh',
+    'watch nosuchtool',
+    "su -c 'nosuchtool'",
+    'xargs sh -c "rm x"',
+    // unbalanced quoting: unsure ⇒ ask
+    'nosuchtool "a',
+  ];
+
+  it.each(indirectScripts)('given `sh -c %s`, approvalSubjects should be null — asked every time', (script) => {
+    expect(approvalSubjects(shell(script), withHash)).toBeNull();
+    expect(approvalCoverage(approvalSubjects(shell(script), withHash))).toBe('never');
+  });
+
+  it.each([
+    ['a program by relative path', exec('./scripts/test.sh')],
+    ['a program by absolute path', exec('/abs/path/tool', ['a'])],
+    ['a shell running a script file', exec('bash', ['./x.sh'])],
+    ['a shell with a script and extra arguments', exec('sh', ['-c', 'nosuchtool', 'a'])],
+    ['eval as the program itself', exec('eval', ['x'])],
+  ])('given %s run directly, approvalSubjects should be null', (_label, request) => {
+    expect(approvalSubjects(request, withHash)).toBeNull();
+  });
+
+  it('a quoted substitution is only text: the line stays rememberable when the rest of it is', () => {
+    expect(approvalSubjects(shell("nosuchtool '$(rm x)'"), withHash)).toEqual([exactCommandSubject(shell("nosuchtool '$(rm x)'"), hashCommand)]);
+  });
+
+  it('approving `./scripts/test.sh` in one folder cannot cover another folder\'s file of that name', () => {
+    expect(approvalSubjects(shell('./scripts/test.sh'), withHash)).toBeNull();
+    expect(approvalSubjects({ ...shell('./scripts/test.sh'), cwd: OTHER_ROOT }, withHash)).toBeNull();
   });
 });
 
@@ -362,7 +451,8 @@ describe('the chat scope — an answer remembered for ONE conversation', () => {
 describe('approvalCoverage — the one sentence about what a remembered approval would cover', () => {
   it('names programs, one exact command, a folder, specific files, or never', () => {
     expect(approvalCoverage(approvalSubjects(shell('git status && ls'), withHash))).toBe('program');
-    expect(approvalCoverage(approvalSubjects(shell('git $(rm x)'), withHash))).toBe('command');
+    expect(approvalCoverage(approvalSubjects(shell('xargs rm'), withHash))).toBe('command');
+    expect(approvalCoverage(approvalSubjects(shell('git $(rm x)'), withHash))).toBe('never');
     expect(approvalCoverage(approvalSubjects(fsRead(`${ROOT}/a`), withHash))).toBe('folder');
     expect(approvalCoverage(approvalSubjects({ ...fsRead(`${ROOT}/.git/config`), op: 'fs_write' }, withHash))).toBe('file');
     expect(approvalCoverage(approvalSubjects({ ...exec('bash'), op: 'pty_open' }, withHash))).toBe('never');
