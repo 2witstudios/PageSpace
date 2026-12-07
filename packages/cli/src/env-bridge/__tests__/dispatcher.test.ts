@@ -7,7 +7,8 @@ import { encodeAccessLevelForSigning, encodePauseForSigning, encodeApprovalRevok
 import { execOutputCeiling, fsReadContentCeiling, type Frame } from '@pagespace/lib/env-bridge/frame-codec';
 import type { MachinePolicy } from '@pagespace/lib/env-bridge/policy-types';
 import type { PathProbe } from '@pagespace/lib/env-bridge/confine-path';
-import { createDispatcher, daemonCapabilities, type DispatcherDeps } from '../dispatcher.js';
+import { createDispatcher, daemonCapabilities, type AccessLevelApplied, type DispatcherDeps } from '../dispatcher.js';
+import { describeAppliedAccessLevel } from '../../commands/env/connect.js';
 import type { PtySessions } from '../pty-sessions.js';
 import { platformPaths } from '../platform-paths.js';
 import { createDaemonNonceStore } from '../nonce-store.js';
@@ -254,7 +255,7 @@ describe('dispatcher — every grant: verifyGrant → decideExecution → runner
     it('pty stream frames go to the session layer (which authenticates them); its refusal is reported as dropped', async () => {
       const { pty } = fakePty();
       (pty.handle as ReturnType<typeof vi.fn>).mockResolvedValueOnce(null).mockResolvedValueOnce('pty_bad_mac');
-      const h = harness({ pty });
+      const h = harness({ pty, policy: () => ({ ...POLICY, ops: [...POLICY.ops, 'pty_open'] }) });
       const input = { type: 'pty_input' as const, sessionId: 'pty_1', seq: 0, dataB64: '', mac: 'AAAA' };
       expect(await h.dispatcher.handle(input)).toEqual({ kind: 'handled' });
       expect(await h.dispatcher.handle({ ...input, seq: 1 })).toEqual({ kind: 'dropped', reason: 'pty_bad_mac' });
@@ -1301,6 +1302,33 @@ describe('LEN-8 — the access level arrives as a server-signed update, is appli
     expect(await h.dispatcher.handle(execFrame())).toMatchObject({ kind: 'reply', frame: { type: 'exec_result' } });
   });
 
+  it('LEN-20 review (a): a replayed lowering cannot stick past the socket — a new socket clears the mark, so the server\'s first frame on it always applies', async () => {
+    const h = atDefault();
+    await h.dispatcher.handle(levelFrame('files_only', { issuedAt: NOW + 10 }));
+    await h.dispatcher.handle(levelFrame('ask_me', { issuedAt: NOW + 20 }));
+    await h.dispatcher.handle(levelFrame('full_access', { issuedAt: NOW + 30 }));
+    // A replay of the old lowering is applied (lowerings always are) and, on this socket, holds.
+    expect(await h.dispatcher.handle(levelFrame('files_only', { issuedAt: NOW + 10 }))).toMatchObject({ level: 'files_only', applied: true });
+    expect(await h.dispatcher.handle(levelFrame('full_access', { issuedAt: NOW + 30 }))).toMatchObject({ applied: false });
+    // The next socket: the server's level is taken as sent — even the same frame, even from a replica whose clock is behind.
+    h.dispatcher.onConnect();
+    expect(await h.dispatcher.handle(levelFrame('full_access', { issuedAt: NOW + 25 }))).toMatchObject({ kind: 'access_level', level: 'full_access', applied: true });
+    expect(await h.dispatcher.handle(execFrame())).toMatchObject({ kind: 'reply', frame: { type: 'exec_result' } });
+  });
+
+  it('LEN-20 review (b): the cap a new socket applies is reported as the cap, not as a level PageSpace set', async () => {
+    const reports: AccessLevelApplied[] = [];
+    const h = atDefault({ onAccessLevel: (applied) => void reports.push(applied) });
+    await h.dispatcher.handle(levelFrame('full_access'));
+    expect(reports.at(-1)?.cappedOnConnect).toBeUndefined();
+    expect(describeAppliedAccessLevel(reports.at(-1)!)).toMatch(/^Access level: Full access \(set in PageSpace\)\./);
+    h.dispatcher.onConnect();
+    expect(reports.at(-1)).toMatchObject({ level: 'ask_me', cappedOnConnect: true });
+    const line = describeAppliedAccessLevel(reports.at(-1)!);
+    expect(line).toMatch(/^Access level: Ask me until PageSpace confirms this computer's level\./);
+    expect(line).not.toContain('set in PageSpace');
+  });
+
   it('a machine with no usable policy reports that it applies NOTHING, rather than a level it does not run at', async () => {
     const h = atDefault({ policy: () => null });
     expect(await h.dispatcher.handle(levelFrame('full_access'))).toMatchObject({ kind: 'access_level', effective: 'none', frame: { effectiveLevel: null, applied: true } });
@@ -1322,7 +1350,7 @@ describe('LEN-20 — a computer lowered to Files only ends every open terminal a
     expect(h.audits.some((audit) => audit.op === 'access_level' && audit.verdict === 'terminals_ended:files_only:killed:2')).toBe(true);
   });
 
-  it('given Files only applied, should refuse every further pty_input / pty_resize / pty_kill before the session layer, audited', async () => {
+  it('given Files only applied, should refuse every further pty_input / pty_resize before the session layer, audited', async () => {
     const h = ptyHarness();
     await h.dispatcher.handle(levelFrame('files_only'));
     expect(await h.dispatcher.handle(input)).toEqual({ kind: 'dropped', reason: 'pty_level_denied' });
@@ -1349,6 +1377,97 @@ describe('LEN-20 — a computer lowered to Files only ends every open terminal a
     await h.dispatcher.handle(levelFrame('files_only', { issuedAt: NOW + 10 }));
     await h.dispatcher.handle(levelFrame('full_access', { issuedAt: NOW + 5 }));
     expect(await h.dispatcher.handle(input)).toEqual({ kind: 'dropped', reason: 'pty_level_denied' });
+  });
+});
+
+describe('LEN-20 review — "terminals allowed now" is the level AND the policy\'s own pty_open, not the command summary', () => {
+  const EPH = Buffer.alloc(32, 7).toString('base64');
+  const ptyGrant = (overrides: Partial<Grant> = {}) => signedGrant({ type: 'grant_pty_open', cols: 80, rows: 24, ephPub: EPH }, overrides);
+  const TERMINAL_ONLY: MachinePolicy = { ...POLICY, mode: 'allowlist', ops: ['pty_open'] };
+  function ptyHarness(overrides: Partial<DispatcherDeps> = {}) {
+    const opened = { ok: true as const, sessionId: 'pty_9', ephPub: Buffer.alloc(32, 9).toString('base64'), start: vi.fn(), abort: vi.fn() };
+    const pty: PtySessions = { open: vi.fn<PtySessions['open']>(() => opened), handle: vi.fn(async () => null), killAll: vi.fn(() => 1), liveCount: () => 1 };
+    return { ...harness({ pty, ...overrides }), pty };
+  }
+  const input = { type: 'pty_input' as const, sessionId: 'pty_1', seq: 0, dataB64: '', mac: 'AAAA' };
+  const resize = { type: 'pty_resize' as const, sessionId: 'pty_1', seq: 1, cols: 80, rows: 24, mac: 'AAAA' };
+  const kill = { type: 'pty_kill' as const, sessionId: 'pty_1', seq: 2, mac: 'AAAA' };
+
+  it('given a terminal-only allowlist at Full access, a level update keeps the terminal and its input, resize and close pass through', async () => {
+    const h = ptyHarness({ policy: () => TERMINAL_ONLY });
+    expect(await h.dispatcher.handle(ptyGrant())).toMatchObject({ kind: 'reply', frame: { type: 'pty_opened' } });
+    await h.dispatcher.handle(levelFrame('full_access'));
+    expect(h.pty.killAll).not.toHaveBeenCalled();
+    expect(await h.dispatcher.handle(input)).toEqual({ kind: 'handled' });
+    expect(await h.dispatcher.handle(resize)).toEqual({ kind: 'handled' });
+    expect(await h.dispatcher.handle(kill)).toEqual({ kind: 'handled' });
+  });
+
+  it('given a terminal-only allowlist lowered to Files only, terminals end and input is refused', async () => {
+    const h = ptyHarness({ policy: () => TERMINAL_ONLY });
+    await h.dispatcher.handle(levelFrame('files_only'));
+    expect(h.pty.killAll).toHaveBeenCalledTimes(1);
+    expect(await h.dispatcher.handle(input)).toEqual({ kind: 'dropped', reason: 'pty_level_denied' });
+  });
+
+  it('given a deny-all policy, terminal input and resize stay refused', async () => {
+    const h = ptyHarness({ policy: () => ({ ...POLICY, mode: 'deny' }) });
+    expect(await h.dispatcher.handle(input)).toEqual({ kind: 'dropped', reason: 'pty_level_denied' });
+    expect(await h.dispatcher.handle(resize)).toEqual({ kind: 'dropped', reason: 'pty_level_denied' });
+    expect(h.pty.handle).not.toHaveBeenCalled();
+  });
+
+  it('given the policy locks out (no policy) while a terminal is open, a close still reaches the session layer and ends it', async () => {
+    let policy: MachinePolicy | null = TERMINAL_ONLY;
+    const h = ptyHarness({ policy: () => policy });
+    expect(await h.dispatcher.handle(ptyGrant())).toMatchObject({ kind: 'reply', frame: { type: 'pty_opened' } });
+    policy = null;
+    expect(await h.dispatcher.handle(kill)).toEqual({ kind: 'handled' });
+    expect(h.pty.handle).toHaveBeenCalledWith(kill);
+  });
+
+  it('given the policy disables terminals while one is open, the next input is refused AND ends every open terminal, audited', async () => {
+    let policy: MachinePolicy | null = TERMINAL_ONLY;
+    const h = ptyHarness({ policy: () => policy });
+    policy = null;
+    expect(await h.dispatcher.handle(input)).toEqual({ kind: 'dropped', reason: 'pty_level_denied' });
+    expect(h.pty.killAll).toHaveBeenCalledTimes(1);
+    expect(h.pty.handle).not.toHaveBeenCalled();
+    expect(h.audits.some((audit) => audit.verdict === 'terminals_ended:policy:killed:1')).toBe(true);
+  });
+
+  it('given the owner lowers to Files only while a terminal waits for the prompt, an approval opens nothing (level_denied)', async () => {
+    let h: ReturnType<typeof ptyHarness> | null = null;
+    const ask: AskPrompter = {
+      ask: async () => {
+        await h!.dispatcher.handle(levelFrame('files_only'));
+        return { approved: true, scope: 'once' };
+      },
+    };
+    h = ptyHarness({ policy: () => ASK_POLICY, ask, initialAccessLevel: 'ask_me' });
+    expect(await h.dispatcher.handle(ptyGrant())).toMatchObject({ kind: 'reply', frame: { type: 'grant_denied', reason: 'level_denied' } });
+    expect(h.pty.open).not.toHaveBeenCalled();
+  });
+
+  it('given the owner lowers to Files only while a clicked terminal is being decided, the click opens nothing (level_denied)', async () => {
+    let h: ReturnType<typeof ptyHarness> | null = null;
+    let n = 0;
+    const challenges = createChallengeStore({ newId: () => `ch_${++n}` });
+    // The lowering lands between the click's byte-compare and the open: the level is applied
+    // synchronously by `handle`, so the compare itself still ran at the level it arrived under.
+    const gates = {
+      verifyGrant,
+      decideExecution: vi.fn((input: Parameters<typeof decideExecution>[0]) => {
+        const verdict = decideExecution(input);
+        if (input.localApproval !== undefined) void h!.dispatcher.handle(levelFrame('files_only'));
+        return verdict;
+      }),
+    };
+    h = ptyHarness({ policy: () => ASK_POLICY, ask: null, challenges, gates, initialAccessLevel: 'ask_me' });
+    expect(await h.dispatcher.handle(ptyGrant())).toMatchObject({ kind: 'reply', frame: { reason: 'ask_pending:ch_1' } });
+    const clicked = ptyGrant({ approvalIntent: { challengeId: 'ch_1', scope: 'once', expiresAt: NOW + 30_000 }, principal: { ...PRINCIPAL, sessionId: 'later', conversationId: 'later' } });
+    expect(await h.dispatcher.handle(clicked)).toMatchObject({ kind: 'reply', frame: { type: 'grant_denied', reason: 'level_denied' } });
+    expect(h.pty.open).not.toHaveBeenCalled();
   });
 });
 

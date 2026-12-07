@@ -112,6 +112,8 @@ export interface AccessLevelApplied {
   readonly issuedAt: number;
   /** Commands run without asking here, yet a terminal still asks (`pty_open` is not pre-approved) — said beside the level. */
   readonly terminalsAsk: boolean;
+  /** Set when this is the daemon's own cap on a new socket, not a level PageSpace sent: said as such until PageSpace confirms. */
+  readonly cappedOnConnect?: true;
 }
 
 export interface DispatcherDeps {
@@ -311,9 +313,9 @@ export function createDispatcher(deps: DispatcherDeps): Dispatcher {
   /**
    * THE ACCESS LEVEL IN FORCE (LEN-8). Starts at the default (Ask me) and
    * moves only on a verified signed update. `levelIssuedAt` is what makes an
-   * older update stale — a reordered or replayed frame can never move the
-   * level back — and, while it is `null`, tells a legacy Desktop pairing its
-   * local limit still stands.
+   * older update stale — a reordered or replayed frame on the same socket can
+   * never move the level back. A new socket clears it (`onConnect`): the first
+   * frame there is taken as sent, behind the default-level cap.
    */
   let level: AccessLevel = deps.initialAccessLevel ?? DEFAULT_ACCESS_LEVEL;
   let levelIssuedAt: number | null = null;
@@ -326,11 +328,20 @@ export function createDispatcher(deps: DispatcherDeps): Dispatcher {
   /** The level this machine EFFECTIVELY runs at: the level, lowered by the policy file in force right now. */
   const effectiveLevel = (): EffectiveAccessLevel => effectiveAccessLevel(level, deps.policy());
   /**
-   * Whether a terminal may live on this computer at the level it EFFECTIVELY runs at (LEN-20). A
-   * computer lowered to Files only — by PageSpace, or by a policy file that refuses commands — ends
-   * every open terminal and takes no further input into one: a terminal is every command at once.
+   * Whether a terminal may live on this computer RIGHT NOW (LEN-20): the level allows one AND the
+   * policy file in force would let `decideExecution` open one — not deny-all, and `pty_open` either
+   * listed or asked for (`ask` mode). Mirrors the core's own gates (no_policy, policy_deny,
+   * level_denied, machine_denied), NOT the command-oriented effective level: a terminal-only
+   * allowlist runs a terminal at Full access while its effective level reads Files only. Used to end
+   * terminals on a level change, to refuse input and resize into them, and immediately before a
+   * terminal opens. A close is never refused: closing only ever reduces.
    */
-  const terminalsAllowed = (effective: EffectiveAccessLevel = effectiveLevel()): boolean => effective !== 'none' && levelAllowsOp(effective, 'pty_open');
+  const terminalsAllowed = (): boolean => {
+    const policy = deps.policy();
+    if (policy === null || policy.mode === 'deny') return false;
+    if (!levelAllowsOp(level, 'pty_open')) return false;
+    return policy.mode === 'ask' || policy.ops.includes('pty_open');
+  };
 
   const reply = (unsigned: UnsignedMachineResultFrame): DispatchResult => ({ kind: 'reply', frame: signResultFrame(unsigned, signer) });
 
@@ -561,6 +572,8 @@ export function createDispatcher(deps: DispatcherDeps): Dispatcher {
         }
         case 'pty_open': {
           if (deps.pty === undefined || frame.type !== 'grant_pty_open') return refuse(grant.grantId, 'unsupported', { grant, op: grant.op });
+          // Re-checked here, after every await: the level or the policy may have dropped while the owner answered.
+          if (!terminalsAllowed()) return refuse(grant.grantId, 'level_denied', { grant, op: grant.op });
           // The server's half of the exchange is read from the frame the grant was VERIFIED against (`ephPub` is inside argsHash).
           const opened = deps.pty.open({ grant, request: normalized, cols: frame.cols, rows: frame.rows, serverEphPub: frame.ephPub });
           if (!opened.ok) return refuse(grant.grantId, opened.reason, { grant, op: grant.op });
@@ -674,7 +687,7 @@ export function createDispatcher(deps: DispatcherDeps): Dispatcher {
     // LEN-20: a level that no longer allows terminals ends every one open, as Stop does — synchronously,
     // before any await, so a pty frame handled concurrently already finds them gone. Input into them is
     // refused from here on (the `pty_*` branch below), whatever is still in flight on the socket.
-    const terminalsKilled = !terminalsAllowed(effective) && deps.pty !== undefined ? deps.pty.killAll() : null;
+    const terminalsKilled = !terminalsAllowed() && deps.pty !== undefined ? deps.pty.killAll() : null;
     deps.onAccessLevel?.({ level, effective, applied: true, issuedAt: frame.issuedAt, terminalsAsk: effective !== 'none' && terminalsStillAsk(level, deps.policy()) });
     await deps.audit.record({ grantId: null, principal: null, op: 'access_level', verdict: `access_level:${frame.level}:effective:${effective}`, argsHash: null, exitCode: null });
     if (terminalsKilled !== null) await deps.audit.record({ grantId: null, principal: null, op: 'access_level', verdict: `terminals_ended:${effective}:killed:${terminalsKilled}`, argsHash: null, exitCode: null });
@@ -687,11 +700,17 @@ export function createDispatcher(deps: DispatcherDeps): Dispatcher {
    * sent on every hello), the machine runs at no more than the default: a grant that arrives ahead
    * of the frame is decided under that, never under the stale, higher level (a review finding —
    * until this, the first command after a reconnect could run with no card). Never raises: a Files
-   * only computer stays Files only. The mark stays, so nothing older can raise the level either.
+   * only computer stays Files only. The staleness mark is cleared: the first level frame on the new socket applies as sent.
    */
   // Synchronous on purpose: the cap is in force the moment this returns, before the socket exists,
   // and it costs the socket client no extra wait. Only the audit line is left to complete.
   const onConnect = (): void => {
+    // A new socket forgets the mark (LEN-20 review): the server sends the level on every hello, and
+    // that frame is taken as sent — a replayed lowering on the last socket, or a replica whose clock is
+    // behind, cannot hold the machine below its level past it. Safe: the cap below already holds the
+    // machine at no more than the default until that frame arrives.
+    levelIssuedAt = null;
+    loweredOutOfOrder = false;
     const capped = lowerAccessLevel(level, DEFAULT_ACCESS_LEVEL);
     if (capped === level) return;
     level = capped;
@@ -699,7 +718,7 @@ export function createDispatcher(deps: DispatcherDeps): Dispatcher {
     deps.audit
       .record({ grantId: null, principal: null, op: 'access_level', verdict: `access_level:capped_on_connect:${level}:effective:${effective}`, argsHash: null, exitCode: null })
       .catch((error: unknown) => deps.log(`access level audit write failed on connect: ${error instanceof Error ? error.message : String(error)}`));
-    deps.onAccessLevel?.({ level, effective, applied: true, issuedAt: levelIssuedAt ?? deps.now(), terminalsAsk: effective !== 'none' && terminalsStillAsk(level, deps.policy()) });
+    deps.onAccessLevel?.({ level, effective, applied: true, issuedAt: deps.now(), terminalsAsk: effective !== 'none' && terminalsStillAsk(level, deps.policy()), cappedOnConnect: true });
   };
 
   return {
@@ -715,8 +734,12 @@ export function createDispatcher(deps: DispatcherDeps): Dispatcher {
           await deps.audit.record({ grantId: null, principal: null, op: frame.type, verdict: 'dropped:unsupported_frame', argsHash: null, exitCode: null });
           return { kind: 'dropped', reason: 'unsupported_frame' };
         }
-        // LEN-20: no input into a terminal on a computer whose level no longer allows one.
-        if (!terminalsAllowed()) {
+        // LEN-20: no input into a terminal on a computer that no longer allows one. A close always
+        // passes: it only ever reduces. A refused input also ends what is still open — the policy file
+        // can disable terminals with no level frame to end them.
+        if (frame.type !== 'pty_kill' && !terminalsAllowed()) {
+          const ended = deps.pty.killAll();
+          if (ended > 0) await deps.audit.record({ grantId: null, principal: null, op: frame.type, verdict: `terminals_ended:policy:killed:${ended}`, argsHash: null, exitCode: null });
           await deps.audit.record({ grantId: null, principal: null, op: frame.type, verdict: `dropped:pty_level_denied:${frame.sessionId}`, argsHash: null, exitCode: null });
           return { kind: 'dropped', reason: 'pty_level_denied' };
         }
