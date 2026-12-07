@@ -89,15 +89,22 @@ that minted it may never have written it into the approvals list — that list
 is a mirror the click route writes — so the list learns of it from the
 machine: every time the computer connects, its signed hello lists the
 approvals it holds, and the server adds any it has no record of, labelled
-"Found on the computer" (LEN-36). The hello carries at most the newest 200
-(and at most half a frame of bytes); a machine holding more says its list is
-incomplete, and the server then adds but removes nothing. Once the server is
-honest again, the approval therefore appears in the approvals list after the
-computer reconnects — unless it is older than the newest 200 the machine
-holds, in which case the owner removes it on the machine itself, by deleting
-its entries from the approvals file (deleting the file removes every
-approval) — and Revoke in the list removes it from the machine over the
-signed revoke frame, confirmed by the machine's signature. A compromised
+"Found on the computer" (LEN-36). Once the server is honest again, the
+approval therefore appears in the approvals list after the computer
+reconnects, and Revoke in the list removes it from the machine over the
+signed revoke frame, confirmed by the machine's signature. **Limits.** The
+hello carries the newest 200 approvals that fit in half a frame of bytes and
+leaves out any entry the server's schema would refuse; when it leaves anything
+out it says its list is incomplete, and the server then adds but removes
+nothing. The account list shows the newest 500 approvals across all of an
+owner's computers. An approval that already has a mirror row stays listed
+either way; one that has none and falls outside those bounds is not listed,
+and the owner removes it on the computer itself. Approvals scoped for 30 days
+or until revoked are entries in the approvals file: delete them (deleting the
+file removes every one). Approvals scoped to a chat or until the daemon stops,
+and any the daemon could not write to the file, live only in the daemon
+process: stop every `pagespace` daemon on that computer — a reconnect does
+not clear them — then delete the file entries, then start it again. A compromised
 server may instead have written its own mirror row, labelled as a click: the
 "Found on the computer" label marks an approval the mirror had no record of,
 not every approval such a server minted. The sync only shows approvals: the

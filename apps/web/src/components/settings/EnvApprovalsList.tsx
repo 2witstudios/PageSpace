@@ -125,7 +125,7 @@ export function EnvApprovalsList({ approvals, isLoading, isError, refetch, drive
     <>
       {approvals.length >= DRIVE_ENV_APPROVALS_LISTING_LIMIT && (
         <p className="mb-2 text-sm text-muted-foreground" data-testid="env-approvals-capped">
-          Showing the newest {DRIVE_ENV_APPROVALS_LISTING_LIMIT} approvals. Older ones are still in force on your computers; revoke some to see the rest.
+          Showing the newest {DRIVE_ENV_APPROVALS_LISTING_LIMIT} approvals. Older ones may be in force on your computers but not listed here.
         </p>
       )}
       <div className="divide-y divide-border rounded-lg border border-border bg-card" data-testid="env-approvals-list">

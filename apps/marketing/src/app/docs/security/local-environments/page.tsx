@@ -151,9 +151,12 @@ Each guarantee is followed by its exact limit.
   approvals it holds — the newest 200 — so once PageSpace is honest again that permission shows
   in **Settings → Local environments**, where Revoke removes it from your computer. It is
   marked "Found on the computer" when PageSpace had no record of it; a server that wrote its own
-  record would show it like any other approval. One older than your newest 200 is not listed:
-  delete its entry from the approvals file instead. That report only shows approvals: it cannot
-  create one your computer honours.*
+  record would show it like any other approval. The report carries your newest 200 approvals
+  and the list your newest 500, so one beyond those may not be listed: remove it on the computer.
+  Approvals kept for 30 days or until revoked are entries in the approvals file — delete them
+  there. Approvals for one chat or until the daemon stops live only in the running daemon — stop
+  it (reconnecting does not clear them), then start it again. That report only shows approvals:
+  it cannot create one your computer honours.*
 
 
 
