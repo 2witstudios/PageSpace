@@ -37,7 +37,7 @@ import { homedir as osHomedir, userInfo } from 'node:os';
 import { dirname } from 'node:path';
 import WebSocket from 'ws';
 import { decodeBase64 } from '../../env-bridge/lib-core.js';
-import type { Frame, PathProbe, ServerPolicy } from '../../env-bridge/lib-core.js';
+import type { Frame, MachinePolicy, PathProbe, ServerPolicy } from '../../env-bridge/lib-core.js';
 import { createCredentialStore } from '../../credentials/store.js';
 import type { CredentialStore } from '../../credentials/store.js';
 import { machineProfileName } from '../../credentials/serialize.js';
@@ -177,7 +177,7 @@ function askInChat(ctx: ConnectContext): boolean {
  * know why, in one line, where the question appears.
  */
 export function describeAppliedAccessLevel(applied: AccessLevelApplied): string {
-  const head = `Access level: ${ACCESS_LEVEL_LABELS[applied.level]} (set in PageSpace).`;
+  const head = applied.cappedOnConnect === true ? `Access level: ${ACCESS_LEVEL_LABELS[applied.level]} until PageSpace confirms this computer's level.` : `Access level: ${ACCESS_LEVEL_LABELS[applied.level]} (set in PageSpace).`;
   if (applied.effective === 'none') return `${head} This machine applies nothing: its policy file denies everything.`;
   const effective = ACCESS_LEVEL_LABELS[applied.effective];
   if (applied.effective === applied.level) {
@@ -191,19 +191,8 @@ export function describeAppliedAccessLevel(applied: AccessLevelApplied): string 
   return `${head} This machine applies ${effective}: ${why}. A policy file can lower the level and never raise it.`;
 }
 
-/**
- * The home folder as its real path (LEN-24), for the always-ask seatbelt and the credential-folder
- * rule. A home that cannot be resolved — missing, unreadable, untranslatable — is kept as given:
- * the seatbelt then still matches the spelling the owner's shell uses.
- */
-export function realHomedir(homedir: string | null, probe: Pick<PathProbe, 'realpath'>): string | null {
-  if (homedir === null) return null;
-  try {
-    return probe.realpath(homedir) ?? homedir;
-  } catch {
-    return homedir;
-  }
-}
+/** The policy warnings about `ops` a Desktop worker's synthesized policy always carries; its owner has no file to act on them. */
+const DESKTOP_SYNTHESIZED_WARNINGS: ReadonlySet<string> = new Set(['exec_allowlisted', 'pty_preapproved']);
 
 export function pidFilePath(homedir: string, enrollmentId: string): string {
   return `${homedir}/.pagespace/env-connect.${enrollmentId}.pid`;
@@ -249,6 +238,13 @@ export function createEnvConnectHandler(deps: EnvConnectHandlerDeps) {
       ...(deps.realpathNative !== undefined && { realpath: deps.realpathNative }),
       ...(deps.fileIdentityOf !== undefined && { identityOf: deps.fileIdentityOf }),
     };
+    // A Desktop worker's ops are SYNTHESIZED (desktop-worker.ts): the level alone decides, and its
+    // owner has no file to edit — the two ops warnings would point at ops the owner cannot remove,
+    // so they are skipped. Its roots are the folder the owner picked, so `root_is_home` still says
+    // (and audits) that the pick was the whole home folder. A CLI daemon's policy is the owner's own
+    // file, where every warning is advice they can act on.
+    const policyWarningsFor = (policy: MachinePolicy) =>
+      describePolicyWarnings(policy, { homedir: deps.homedir }, deps.platform).filter((warning) => !deps.desktop || !DESKTOP_SYNTHESIZED_WARNINGS.has(warning.code));
     const loaded = deps.desktop
       ? decodeMachinePolicy(policyPath, deps.desktop.policyContent, deps.platform)
       : loadMachinePolicy({ path: policyPath, ...trust, open: deps.openPolicy });
@@ -257,12 +253,7 @@ export function createEnvConnectHandler(deps: EnvConnectHandlerDeps) {
       ctx.stderr.write(`${describePolicyRefusal(loaded.reason ?? 'missing', policyPath)}\n`);
     } else {
       ctx.stderr.write(`Policy ${policyPath}: mode ${loaded.policy.mode}, principals ${loaded.policy.principals.join(', ') || '(none)'}, ops ${loaded.policy.ops.join(', ') || '(none)'}, roots ${loaded.policy.roots.join(', ')}\n`);
-      // A Desktop worker's policy is SYNTHESIZED (desktop-worker.ts): the level alone decides, and its
-      // owner has no file to edit — the warnings would point at ops the owner cannot remove. A CLI
-      // daemon's policy is the owner's own file, where the warning is advice they can act on.
-      if (!deps.desktop) {
-        for (const warning of describePolicyWarnings(loaded.policy, { homedir: deps.homedir }, deps.platform)) ctx.stderr.write(`${warning.message}\n`);
-      }
+      for (const warning of policyWarningsFor(loaded.policy)) ctx.stderr.write(`${warning.message}\n`);
       if (loaded.policy.mode === 'ask') {
         ctx.stderr.write(
           askInChat(ctx)
@@ -281,8 +272,8 @@ export function createEnvConnectHandler(deps: EnvConnectHandlerDeps) {
     // loop is over CODES: a new warning is audited by existing, not by adding
     // another special case here. A Desktop worker's policy is not the owner's
     // file (see above), so it is audited with none.
-    if (loaded.policy !== null && !deps.desktop) {
-      for (const warning of describePolicyWarnings(loaded.policy, { homedir: deps.homedir }, deps.platform)) {
+    if (loaded.policy !== null) {
+      for (const warning of policyWarningsFor(loaded.policy)) {
         await audit.record({ grantId: null, principal: null, op: 'policy', verdict: `policy_warning:${warning.code}`, argsHash: null, exitCode: null });
       }
     }
@@ -310,9 +301,10 @@ export function createEnvConnectHandler(deps: EnvConnectHandlerDeps) {
     // frozen here and answered by the owner's click in the chat.
     const challenges = createChallengeStore({ newId: deps.challengeId });
     // The owner's home folder as the core compares paths: POSIX as-is, Windows in bridge form —
-    // and REAL, resolved once here, because every path the core compares it with is resolved:
-    // a home reached through a link (`/home` -> `/var/home`) would otherwise never match.
-    const bridgeHomedir = realHomedir(deps.platform === 'win32' ? platformPaths(deps.platform).toBridge(deps.homedir) : deps.homedir, deps.probe);
+    // and as CONFIGURED, the spelling a command names it by. The core resolves it through the
+    // same probe for the confined file rules, and checks commands against both spellings: a home
+    // reached through a link (`/home` -> `/var/home`) is recognized either way.
+    const bridgeHomedir = deps.platform === 'win32' ? platformPaths(deps.platform).toBridge(deps.homedir) : deps.homedir;
 
     // Durable approvals (GA wave 2): the machine's own file, through the same
     // one-descriptor adapter and trust rules as the policy. Re-read at every

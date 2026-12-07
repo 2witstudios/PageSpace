@@ -257,3 +257,94 @@ describe('the credential-folder seatbelt on file writes', () => {
     expect(describeAlwaysAskCommand('delete_root')).toContain('top of the disk');
   });
 });
+
+describe('review — shell comments do not open quotes', () => {
+  it('given a comment with an apostrophe before a valid command, should read the script, not call it unreadable', () => {
+    expect(alwaysAskCommand({ cmd: 'bash', args: ['-c', "# don't rebuild dependencies\nnpm test"], cwd: '/p' }, deps)).toBeNull();
+    expect(alwaysAskCommand({ cmd: 'sh', args: ['-c', "npm test # it's fine\necho ok"], cwd: '/p' }, deps)).toBeNull();
+  });
+
+  it('given a comment before a dangerous command, should still ask about the command on the next line', () => {
+    expect(alwaysAskCommand({ cmd: 'bash', args: ['-c', "# don't panic\nrm -rf ~"], cwd: '/p' }, deps)).toBe('delete_home');
+  });
+
+  it('given a # inside a word or a quoted string, should leave it alone', () => {
+    // Inside a word `#` is not a comment: the quote after it is real and never closes.
+    expect(alwaysAskCommand({ cmd: 'sh', args: ['-c', "echo a#b'c"], cwd: '/p' }, deps)).toBe('unreadable_script');
+    expect(alwaysAskCommand({ cmd: 'sh', args: ['-c', 'echo "# not a comment"; rm -rf ~'], cwd: '/p' }, deps)).toBe('delete_home');
+    expect(alwaysAskCommand({ cmd: 'sh', args: ['-c', 'rm -rf ${HOME}#x; rm -rf ~'], cwd: '/p' }, deps)).toBe('delete_home');
+  });
+
+  it('given a real unmatched quote outside a comment, should still ask', () => {
+    expect(alwaysAskCommand({ cmd: 'bash', args: ['-c', "# fine\necho 'oops"], cwd: '/p' }, deps)).toBe('unreadable_script');
+  });
+});
+
+describe('review — quoted Windows home paths with spaces', () => {
+  const SPACED = { homedir: 'C:\\Users\\Jane Doe' };
+
+  it('given a quoted PowerShell home path with a space, should ask', () => {
+    expect(alwaysAskCommand({ cmd: 'powershell.exe', args: ['-Command', "Remove-Item -Recurse -Force 'C:\\Users\\Jane Doe'"], cwd: '/c/Users/Jane Doe' }, SPACED)).toBe('delete_home');
+    expect(alwaysAskCommand({ cmd: 'pwsh', args: ['-c', 'Remove-Item -Recurse -Force "C:\\Users\\Jane Doe\\*"'], cwd: '/c/Users/Jane Doe' }, SPACED)).toBe('delete_home');
+    expect(alwaysAskCommand({ cmd: 'pwsh', args: ['-c', "Remove-Item -Recurse -Force 'C:\\Users\\Jane Doe'"], cwd: '/c/Users/Jane Doe' }, { homedir: '/c/Users/Jane Doe' })).toBe('delete_home');
+  });
+
+  it('given a quoted cmd.exe home path with a space, should ask — in one /c string or as separate argv words', () => {
+    expect(alwaysAskCommand({ cmd: 'cmd.exe', args: ['/c', 'rd /s /q "C:\\Users\\Jane Doe"'], cwd: '/c/Users/Jane Doe' }, SPACED)).toBe('delete_home');
+    expect(alwaysAskCommand({ cmd: 'cmd.exe', args: ['/c', 'rd', '/s', '/q', 'C:\\Users\\Jane Doe'], cwd: '/c/Users/Jane Doe' }, SPACED)).toBe('delete_home');
+  });
+
+  it('given a quoted subfolder of a home with a space, should not ask', () => {
+    expect(alwaysAskCommand({ cmd: 'powershell.exe', args: ['-Command', "Remove-Item -Recurse -Force 'C:\\Users\\Jane Doe\\proj\\build'"], cwd: '/c/Users/Jane Doe' }, SPACED)).toBeNull();
+    expect(alwaysAskCommand({ cmd: 'cmd.exe', args: ['/c', 'rd /s /q "C:\\Users\\Jane Doe\\proj"'], cwd: '/c/Users/Jane Doe' }, SPACED)).toBeNull();
+    // The words of the split path are not the home either: `C:\Users\Jane` is someone else's folder.
+    expect(alwaysAskCommand({ cmd: 'cmd.exe', args: ['/c', 'rd /s /q "C:\\Users\\Jane Doe\\proj"'], cwd: '/c/Users/Jane Doe' }, { homedir: 'C:\\Users\\Jane' })).toBeNull();
+  });
+});
+
+describe('review — a home reached through a link is recognized in both spellings', () => {
+  const LINKED = { homedir: '/home/me', homeAliases: ['/var/home/me'] };
+
+  it('given the configured spelling in a script, should ask', () => {
+    expect(alwaysAskCommand({ cmd: 'sh', args: ['-c', 'rm -rf /home/me/*'], cwd: '/p' }, LINKED)).toBe('delete_home');
+    expect(alwaysAskCommand({ cmd: 'rm', args: ['-rf', '/home/me'], cwd: '/p' }, LINKED)).toBe('delete_home');
+  });
+
+  it('given the real spelling, should ask too', () => {
+    expect(alwaysAskCommand({ cmd: 'sh', args: ['-c', 'rm -rf /var/home/me/*'], cwd: '/p' }, LINKED)).toBe('delete_home');
+    expect(alwaysAskCommand({ cmd: 'sh', args: ['-c', 'cd /var/home/me && rm -rf .'], cwd: '/p' }, LINKED)).toBe('delete_home');
+  });
+
+  it('given a subfolder in either spelling, should not ask', () => {
+    expect(alwaysAskCommand({ cmd: 'rm', args: ['-rf', '/home/me/proj'], cwd: '/p' }, LINKED)).toBeNull();
+    expect(alwaysAskCommand({ cmd: 'rm', args: ['-rf', '/var/home/me/proj'], cwd: '/p' }, LINKED)).toBeNull();
+  });
+});
+
+describe('review — a deleter word is an argument unless it is the command the wrapper runs', () => {
+  const ask = (cmd: string, args: string[]) => alwaysAskCommand({ cmd, args, cwd: `${HOME}/proj` }, deps);
+
+  it.each<[string, string, string[]]>([
+    ['sudo echo rm -rf ~', 'sudo', ['echo', 'rm', '-rf', '~']],
+    ['timeout 5 echo rm -r ~', 'timeout', ['5', 'echo', 'rm', '-r', '~']],
+    ['sudo grep rm -r ~', 'sudo', ['grep', 'rm', '-r', '~']],
+    ['nice -n 5 echo find ~ -delete', 'nice', ['-n', '5', 'echo', 'find', '~', '-delete']],
+    ["find ~ -name '*.log' -delete", 'find', ['~', '-name', '*.log', '-delete']],
+    ['find ~ -type f -mtime +30 -delete', 'find', ['~', '-type', 'f', '-mtime', '+30', '-delete']],
+    ['find / -name core -delete', 'find', ['/', '-name', 'core', '-delete']],
+  ])('given %s, should not ask', (_label, cmd, args) => {
+    expect(ask(cmd, args)).toBeNull();
+  });
+
+  it.each<[string, string, string[], string]>([
+    ['timeout 5 rm -rf ~', 'timeout', ['5', 'rm', '-rf', '~'], 'delete_home'],
+    ['sudo -u root rm -rf ~', 'sudo', ['-u', 'root', 'rm', '-rf', '~'], 'delete_home'],
+    ['nice -n 5 rm -rf /', 'nice', ['-n', '5', 'rm', '-rf', '/'], 'delete_root'],
+    ['find ~ -delete', 'find', ['~', '-delete'], 'delete_home'],
+    ['find ~ -mindepth 1 -delete', 'find', ['~', '-mindepth', '1', '-delete'], 'delete_home'],
+    ['find -L ~ -xdev -delete', 'find', ['-L', '~', '-xdev', '-delete'], 'delete_home'],
+    ['sudo find / -mindepth 1 -delete', 'sudo', ['find', '/', '-mindepth', '1', '-delete'], 'delete_root'],
+  ])('given %s, should still ask', (_label, cmd, args, reason) => {
+    expect(ask(cmd, args)).toBe(reason);
+  });
+});

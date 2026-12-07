@@ -43,6 +43,12 @@ export interface AlwaysAskCommandInput {
 export interface AlwaysAskDeps {
   /** The owner's home directory, in the same form as `cwd` and the command's paths; `null` = unknown, and then only the top of the disk is decided. */
   readonly homedir: string | null;
+  /**
+   * Other spellings of the SAME home folder — its real path when the configured one goes through a
+   * link (`/home/me` -> `/var/home/me`). A command names a path lexically, as the owner's shell
+   * spells it, so a target is compared with every spelling; `~` and `$HOME` expand to `homedir`.
+   */
+  readonly homeAliases?: readonly string[];
 }
 
 /** The reason as a plain clause the owner can act on — the same words on the terminal prompt and the chat card. */
@@ -171,6 +177,12 @@ function scriptCommands(script: string): string[][] | null {
       current += ch;
       continue;
     }
+    // A `#` that starts a word, outside quotes, comments out the rest of the line: an apostrophe
+    // in `# don't …` is not a quote. Inside a word (`a#b`) or a quoted string it is an ordinary character.
+    if (ch === '#' && current.length === 0) {
+      while (i + 1 < script.length && script[i + 1] !== '\n') i += 1;
+      continue;
+    }
     // `2>&1`, `>&2`, `<&0`: a duplicated descriptor, not a background operator.
     if (ch === '&' && (script[i - 1] === '>' || script[i - 1] === '<')) {
       current += ch;
@@ -235,6 +247,14 @@ function homeOf(deps: AlwaysAskDeps): string | null {
   return deps.homedir === null || deps.homedir.length === 0 ? null : trimTrailing(deps.homedir, '/');
 }
 
+/** Every spelling of the home folder a target is compared with: the configured one, then its aliases. Unknown home ⇒ none. */
+function homeSpellings(deps: AlwaysAskDeps): string[] {
+  const home = homeOf(deps);
+  if (home === null) return [];
+  const aliases = (deps.homeAliases ?? []).filter((alias) => alias.length > 0).map((alias) => trimTrailing(alias, '/'));
+  return [home, ...aliases];
+}
+
 /**
  * Whether a target is the top of the disk or the home folder. Unknown home ⇒ only the disk is decided.
  */
@@ -246,7 +266,10 @@ function targetReason(target: string, cwd: string, deps: AlwaysAskDeps): AlwaysA
   if (spelled === '~' || spelled === '~/*' || spelled === '$home' || spelled === '${home}') return 'delete_home';
   const resolved = resolveTarget(target, cwd, home).toLowerCase();
   if (resolved === '/' || resolved === '/*') return 'delete_root';
-  if (resolved === home || resolved === `${home}/*`) return 'delete_home';
+  for (const spelling of homeSpellings(deps)) {
+    const lower = spelling.toLowerCase();
+    if (resolved === lower || resolved === `${lower}/*`) return 'delete_home';
+  }
   return null;
 }
 
@@ -320,7 +343,11 @@ function commandReason(words: readonly string[], cwd: string, deps: AlwaysAskDep
   }
   if (CMD.has(name)) {
     const at = rest.findIndex((arg) => arg.toLowerCase() === '/c' || arg.toLowerCase() === '/k');
-    return at === -1 ? null : cmdReason(rest.slice(at + 1).join(' '), deps);
+    if (at === -1) return null;
+    // One word after `/c` is the whole line cmd.exe reads. Several are argv words joined back into
+    // that line, a word with a blank quoted so it stays one target (`C:\Users\Jane Doe`).
+    const line = rest.slice(at + 1);
+    return cmdReason(line.length === 1 ? (line[0] as string) : line.map((arg) => (/\s/.test(arg) && !arg.includes('"') ? `"${arg}"` : arg)).join(' '), deps);
   }
   // A wrapper option this does not know may have hidden the shell one word further: the first
   // shell after the wrapper that is handed a `-c` script is read too.
@@ -333,7 +360,7 @@ function commandReason(words: readonly string[], cwd: string, deps: AlwaysAskDep
       if (reason !== null) return reason;
     }
   }
-  return posixArgvReason(words, wrapped ? start : index, index, wrapped, cwd, deps);
+  return posixArgvReason(words, index, cwd, deps);
 }
 
 /**
@@ -341,30 +368,20 @@ function commandReason(words: readonly string[], cwd: string, deps: AlwaysAskDep
  * flag and name a dangerous target: `rm -f /etc/hosts` is not an accident this list exists for, and
  * `rm -rf build` is ordinary work.
  */
-function posixArgvReason(words: readonly string[], start: number, commandAt: number, wrapped: boolean, cwd: string, deps: AlwaysAskDeps): AlwaysAskCommandReason | null {
-  // WHERE THE DELETER IS. Behind a wrapper (`sudo`, `env`, `timeout`, …) it is the command the
-  // wrapper runs — or, should a wrapper option this does not know have shifted it, the first deleter
-  // word after the wrapper. Any other command must BE the deleter: `echo rm -rf ~` deletes nothing.
+function posixArgvReason(words: readonly string[], commandAt: number, cwd: string, deps: AlwaysAskDeps): AlwaysAskCommandReason | null {
+  // WHERE THE DELETER IS: the command word itself — behind a wrapper (`sudo -u root`, `timeout 5`,
+  // `nice -n 5`), the command the wrapper runs once its options are consumed. A deleter word
+  // anywhere else is an argument: `echo rm -rf ~` and `sudo grep rm -r ~` delete nothing.
   const locate = (isOne: (word: string) => boolean): number => {
     const at = words[commandAt];
-    if (at !== undefined && isOne(at)) return commandAt;
-    if (!wrapped) return -1;
-    return words.findIndex((word, index) => index > start && !ENV_ASSIGNMENT.test(word) && isOne(word));
+    return at !== undefined && isOne(at) ? commandAt : -1;
   };
   const deleterAt = locate((word) => POSIX_DELETERS.has(commandWord(word)));
   if (deleterAt === -1) {
     // Two other ways a sentence empties a folder. `find <folder> -delete` deletes the folder's
     // whole tree, and `rsync --delete <empty folder> <folder>` empties the destination.
     const findAt = locate((word) => commandWord(word) === 'find');
-    if (findAt !== -1 && words.slice(findAt + 1).includes('-delete')) {
-      for (const word of words.slice(findAt + 1)) {
-        if (word !== '-delete' && !word.startsWith('-')) {
-          const reason = targetReason(ungroup(word), cwd, deps);
-          if (reason !== null) return reason;
-        }
-      }
-      return null;
-    }
+    if (findAt !== -1) return findDeleteReason(words.slice(findAt + 1), cwd, deps);
     const rsyncAt = locate((word) => commandWord(word) === 'rsync');
     if (rsyncAt !== -1 && words.slice(rsyncAt + 1).some((word) => /^--delete(-all|-before|-during|-delay|-excluded)?$/.test(word))) {
       const paths = words.slice(rsyncAt + 1).filter((word) => !word.startsWith('-'));
@@ -388,6 +405,44 @@ function posixArgvReason(words: readonly string[], start: number, commandAt: num
     dangerous ??= targetReason(ungroup(word), cwd, deps);
   }
   return recursive ? dangerous : null;
+}
+
+/** `find`'s options that come before its paths (`-H`, `-L`, `-P`, `-O3`; `-D` takes a value). */
+const FIND_LEADING_OPTION = /^-(?:[HLP]|O\d*)$/;
+/** `find`'s global options: they filter nothing, so they leave a `-delete` emptying the whole tree. The ones mapped to `true` take a value. */
+const FIND_GLOBAL_OPTIONS: Readonly<Record<string, boolean>> = { '-mindepth': true, '-maxdepth': true, '-depth': false, '-d': false, '-xdev': false, '-mount': false, '-follow': false, '-noleaf': false, '-ignore_readdir_race': false, '-noignore_readdir_race': false, '-daystart': false, '-x': false };
+
+/**
+ * `find <folder> … -delete` empties the folder only when nothing filters what it deletes: the paths,
+ * then only global options (`-mindepth 1`, `-xdev`), then `-delete`. `find ~ -name '*.log' -delete`
+ * deletes the log files, not home, and stays quiet.
+ */
+function findDeleteReason(args: readonly string[], cwd: string, deps: AlwaysAskDeps): AlwaysAskCommandReason | null {
+  let index = 0;
+  while (args[index] !== undefined) {
+    const word = args[index] as string;
+    if (FIND_LEADING_OPTION.test(word)) index += 1;
+    else if (word === '-D') index += 2;
+    else break;
+  }
+  const paths: string[] = [];
+  while (args[index] !== undefined && !/^[-(!]/.test(args[index] as string)) {
+    paths.push(args[index] as string);
+    index += 1;
+  }
+  for (;;) {
+    const word = args[index];
+    if (word === undefined) return null;
+    if (word === '-delete') break;
+    const valued = FIND_GLOBAL_OPTIONS[word];
+    if (valued === undefined) return null;
+    index += valued ? 2 : 1;
+  }
+  for (const path of paths) {
+    const reason = targetReason(ungroup(path), cwd, deps);
+    if (reason !== null) return reason;
+  }
+  return null;
 }
 
 /**
@@ -459,14 +514,48 @@ function windowsTargetReason(raw: string, deps: AlwaysAskDeps): AlwaysAskCommand
   if (/^[a-z]:\\\*?$/i.test(target) || /^\/[a-z]$/.test(folder)) return 'delete_root';
   const spelled = folder.replace(/\/$/, '');
   if (isWindowsHome(spelled)) return 'delete_home';
-  const home = homeOf(deps);
-  if (home !== null && folder === windowsKey(home)) return 'delete_home';
+  if (homeSpellings(deps).some((home) => folder === windowsKey(home))) return 'delete_home';
   return null;
+}
+
+/**
+ * The words of a Windows command line, quote-aware: a quoted run (`'C:\Users\Jane Doe'`) stays in
+ * its word with the quotes taken off, so a home folder with a blank is one target. `quotes` are the
+ * quote characters the shell honours (PowerShell: both; cmd.exe: `"`); `separators` split words
+ * outside quotes. An unclosed quote runs to the end of the line.
+ */
+function windowsWords(script: string, quotes: string, separators: RegExp): string[] {
+  const words: string[] = [];
+  let current = '';
+  let started = false;
+  let quote: string | null = null;
+  for (const ch of script) {
+    if (quote !== null) {
+      if (ch === quote) quote = null;
+      else current += ch;
+      continue;
+    }
+    if (quotes.includes(ch)) {
+      quote = ch;
+      started = true;
+      continue;
+    }
+    if (separators.test(ch)) {
+      if (started) words.push(current);
+      current = '';
+      started = false;
+      continue;
+    }
+    current += ch;
+    started = true;
+  }
+  if (started) words.push(current);
+  return words;
 }
 
 /** `Remove-Item -Recurse -Force $HOME` and friends: a deleter, a recurse switch, and a dangerous target. */
 function powerShellReason(script: string, deps: AlwaysAskDeps): AlwaysAskCommandReason | null {
-  const words = script.split(/[\s;|&]+/i).filter((word) => word.length > 0);
+  const words = windowsWords(script, `'"`, /[\s;|&]/);
   for (let index = 0; index < words.length; index += 1) {
     const word = (words[index] as string).toLowerCase();
     if (!POWERSHELL_DELETERS.has(word)) continue;
@@ -487,7 +576,7 @@ function powerShellReason(script: string, deps: AlwaysAskDeps): AlwaysAskCommand
 
 /** `rd /s /q C:\` and `del /s /q %USERPROFILE%`: the cmd.exe shapes of the same accident. */
 function cmdReason(script: string, deps: AlwaysAskDeps): AlwaysAskCommandReason | null {
-  const words = script.split(/\s+/).filter((word) => word.length > 0);
+  const words = windowsWords(script, '"', /\s/);
   for (let index = 0; index < words.length; index += 1) {
     const word = (words[index] as string).toLowerCase();
     if (!CMD_DELETERS.has(word)) continue;
