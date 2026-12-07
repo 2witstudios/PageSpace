@@ -124,3 +124,56 @@ it.each([
   expect(resume).not.toHaveProperty('environmentId');
   expect(resume).not.toHaveProperty('workspaceId');
 });
+
+const PENDING_VIEW = {
+  challengeId: 'challenge-1',
+  envId: 'alternate-local',
+  principal: { userId: 'owner', sessionId: 'session', conversationId: 'home-conversation' },
+  expiresAt: Date.now() + 30_000,
+  request: { op: 'exec', cmd: 'git', args: ['status'], cwd: '/frozen/project', paths: [], env: {}, timeoutMs: 1000, maxBytes: 1024, clamped: false },
+  coverage: 'program',
+  accessLevel: 'ask_me',
+  effectiveAccessLevel: null,
+};
+
+function renderWithSubmit(postAnswers: Array<{ body: unknown; status: number }>) {
+  vi.clearAllMocks();
+  const queue = [...postAnswers];
+  fetchWithAuth.mockImplementation(async (_url: string, init?: RequestInit) => {
+    if (init?.method !== 'POST') return Response.json(PENDING_VIEW);
+    const next = queue.shift();
+    if (!next) throw new Error('Unexpected click');
+    return Response.json(next.body, { status: next.status });
+  });
+  const submitAnswers = vi.fn();
+  render(
+    <AskUserAnswerProvider value={{ answerableToolCallIds: new Set(['approval-call']), submitAnswers }}>
+      <EnvApprovalCard part={approval} />
+    </AskUserAnswerProvider>,
+  );
+  return submitAnswers;
+}
+
+it('LEN-17: a mismatch the server restored is not a final answer — nothing is submitted, Allow stays usable, and the card says to try again', async () => {
+  const submitAnswers = renderWithSubmit([
+    { body: { challengeId: 'challenge-1', outcome: 'mismatch', error: 'approval_mismatch', restored: true }, status: 409 },
+    { body: { challengeId: 'challenge-1', outcome: 'allowed', scope: 'chat', exitCode: 0 }, status: 200 },
+  ]);
+  fireEvent.click(await screen.findByTestId('env-approval-allow'));
+  await waitFor(() => expect(screen.getByTestId('env-approval-notice').textContent).toBe('Your computer could not match that request yet. Try Allow again.'));
+  expect(submitAnswers).not.toHaveBeenCalled();
+  expect((screen.getByTestId('env-approval-allow') as HTMLButtonElement).disabled).toBe(false);
+  expect(screen.getByTestId('env-approval-deny')).toBeTruthy();
+  fireEvent.click(screen.getByTestId('env-approval-allow'));
+  await waitFor(() => expect(submitAnswers).toHaveBeenCalledWith('approval-call', { challengeId: 'challenge-1', outcome: 'allowed', scope: 'chat', exitCode: 0 }, 'request_env_approval'));
+  expect(submitAnswers).toHaveBeenCalledTimes(1);
+});
+
+it('LEN-17: a mismatch the server did NOT restore (the question expired) is submitted as the final answer, as before', async () => {
+  const submitAnswers = renderWithSubmit([
+    { body: { challengeId: 'challenge-1', outcome: 'mismatch', error: 'approval_mismatch' }, status: 409 },
+  ]);
+  fireEvent.click(await screen.findByTestId('env-approval-allow'));
+  await waitFor(() => expect(submitAnswers).toHaveBeenCalledWith('approval-call', { challengeId: 'challenge-1', outcome: 'mismatch', error: 'approval_mismatch' }, 'request_env_approval'));
+  expect(screen.queryByTestId('env-approval-notice')).toBeNull();
+});

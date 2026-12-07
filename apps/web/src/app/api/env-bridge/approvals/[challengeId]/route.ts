@@ -52,7 +52,7 @@ import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { isLocalEnvsEnabled } from '@pagespace/lib/services/drive-envs/local-envs-enabled';
 import type { MachineResultFrame } from '@pagespace/lib/env-bridge/machine-signatures';
-import { APPROVAL_UNPROVEN_MESSAGE, ENV_APPROVAL_SCOPES, ENV_APPROVAL_READ_MAX_BASE64_CHARS, ENV_APPROVAL_STDERR_MAX_CHARS, ENV_APPROVAL_STDOUT_MAX_CHARS, type RequestEnvApprovalOutput } from '@/lib/ai/tools/env-approval-tools';
+import { APPROVAL_UNPROVEN_MESSAGE, ENV_APPROVAL_SCOPES, ENV_APPROVAL_READ_MAX_BASE64_CHARS, ENV_APPROVAL_STDERR_MAX_CHARS, ENV_APPROVAL_STDOUT_MAX_CHARS, type EnvApprovalClickResponse, type RequestEnvApprovalOutput } from '@/lib/ai/tools/env-approval-tools';
 import { EnvBridgeError, getEnvBridgeClient } from '@/lib/env-bridge/bridge-client';
 import { getPendingApprovalStore, type PendingEnvApproval } from '@/lib/env-bridge/pending-approvals';
 import { getApprovalMirrorStore, getDriveEnvStore, markEnvApprovalAcknowledged, markEnvApprovalRevoked, rememberEnvApproval } from '@/lib/drive-envs/drive-envs-runtime';
@@ -281,9 +281,11 @@ export async function POST(request: Request, context: Params) {
       const output: RequestEnvApprovalOutput = { challengeId, outcome: 'expired' };
       return NextResponse.json(output, { status: 410 });
     }
-    /** Put the question back exactly as it was, for anything that is not the owner's decision. */
-    const restorePending = () => {
-      if (pending.expiresAt > Date.now()) store.remember(pending, Date.now());
+    /** Put the question back exactly as it was, for anything that is not the owner's decision. Says whether it did: not once it has expired. */
+    const restorePending = (): boolean => {
+      if (pending.expiresAt <= Date.now()) return false;
+      store.remember(pending, Date.now());
+      return true;
     };
     // A terminal waiting on this question keeps its key exchange until this click settles, even past expiry (M2).
     const terminals = peekPtyChannelRegistry();
@@ -313,9 +315,10 @@ export async function POST(request: Request, context: Params) {
     // and the terminal on that computer can still answer it. Burning it here is the #2599 failure —
     // a refusal the owner could not even retry. The same for `approval_mismatch` (LEN-17): the
     // machine still holds its challenge, so the card must still be able to answer it. Restored only
-    // while it has not expired (`restorePending`).
+    // while it has not expired (`restorePending`), and the response says so (`restored: true`): the
+    // card then keeps the question answerable instead of submitting this as the final answer.
     const stands = approvalQuestionStands(reply);
-    if (stands) restorePending();
+    const restored = stands && restorePending();
     const output = outcomeOf(challengeId, scope, reply);
     // A terminal waiting on this answer (M2) takes the machine's verified reply and opens on its own
     // stream — unless the question stands, in which case it keeps waiting for the next answer.
@@ -348,7 +351,8 @@ export async function POST(request: Request, context: Params) {
       resourceId: pending.envId,
       details: { route: 'env-bridge/approvals', operation: 'allow', challengeId, scope, outcome: output.outcome, ...(output.exitCode !== undefined && { exitCode: output.exitCode }) },
     });
-    return NextResponse.json(output, { status: output.outcome === 'allowed' ? 200 : output.outcome === 'expired' ? 410 : 409 });
+    const response: EnvApprovalClickResponse = restored ? { ...output, restored: true } : output;
+    return NextResponse.json(response, { status: output.outcome === 'allowed' ? 200 : output.outcome === 'expired' ? 410 : 409 });
   } catch (error) {
     loggers.api.error('Failed to answer a pending environment approval', { errorType: error instanceof Error ? error.name : 'unknown' });
     return NextResponse.json({ error: 'Failed to answer the pending approval' }, { status: 500 });

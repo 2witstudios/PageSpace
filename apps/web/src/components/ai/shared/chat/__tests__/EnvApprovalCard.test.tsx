@@ -151,6 +151,50 @@ describe('EnvApprovalCard', () => {
     await waitFor(() => expect(submitAnswers).toHaveBeenCalledWith('call_1', { challengeId: 'ch_1', outcome: 'denied' }, 'request_env_approval'));
   });
 
+  it('LEN-17: a mismatch the server restored is not a final answer — nothing is submitted, Allow stays usable, and the card says to try again', async () => {
+    let clicks = 0;
+    fetchMock.mockImplementation(async (_url: string, init?: RequestInit) => {
+      if (!init || init.method !== 'POST') return jsonResponse(PENDING);
+      clicks += 1;
+      return clicks === 1
+        ? jsonResponse({ challengeId: 'ch_1', outcome: 'mismatch', error: 'approval_mismatch', restored: true }, 409)
+        : jsonResponse({ challengeId: 'ch_1', outcome: 'allowed', scope: 'chat', exitCode: 0 });
+    });
+    const submitAnswers = vi.fn();
+    render(
+      <AskUserAnswerProvider value={{ answerableToolCallIds: new Set(['call_1']), submitAnswers }}>
+        <EnvApprovalCard part={part()} />
+      </AskUserAnswerProvider>,
+    );
+    await waitFor(() => expect(screen.getByTestId('env-approval-allow')).toBeTruthy());
+    fireEvent.click(screen.getByTestId('env-approval-allow'));
+    await waitFor(() => expect(screen.getByTestId('env-approval-notice').textContent).toBe('Your computer could not match that request yet. Try Allow again.'));
+    expect(submitAnswers).not.toHaveBeenCalled();
+    expect((screen.getByTestId('env-approval-allow') as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.getByTestId('env-approval-deny')).toBeTruthy();
+    // The same question, answered again: now the answer is final, and never carries `restored`.
+    fireEvent.click(screen.getByTestId('env-approval-allow'));
+    await waitFor(() => expect(submitAnswers).toHaveBeenCalledWith('call_1', { challengeId: 'ch_1', outcome: 'allowed', scope: 'chat', exitCode: 0 }, 'request_env_approval'));
+    expect(submitAnswers).toHaveBeenCalledTimes(1);
+  });
+
+  it('LEN-17: a mismatch the server did NOT restore (the question expired) is submitted as the final answer, as before', async () => {
+    fetchMock.mockImplementation(async (_url: string, init?: RequestInit) => {
+      if (!init || init.method !== 'POST') return jsonResponse(PENDING);
+      return jsonResponse({ challengeId: 'ch_1', outcome: 'mismatch', error: 'approval_mismatch' }, 409);
+    });
+    const submitAnswers = vi.fn();
+    render(
+      <AskUserAnswerProvider value={{ answerableToolCallIds: new Set(['call_1']), submitAnswers }}>
+        <EnvApprovalCard part={part()} />
+      </AskUserAnswerProvider>,
+    );
+    await waitFor(() => expect(screen.getByTestId('env-approval-allow')).toBeTruthy());
+    fireEvent.click(screen.getByTestId('env-approval-allow'));
+    await waitFor(() => expect(submitAnswers).toHaveBeenCalledWith('call_1', { challengeId: 'ch_1', outcome: 'mismatch', error: 'approval_mismatch' }, 'request_env_approval'));
+    expect(screen.queryByTestId('env-approval-notice')).toBeNull();
+  });
+
   it('given the viewer is not the owner (403), shows the refusal and offers no Allow button', async () => {
     fetchMock.mockResolvedValue(jsonResponse({ error: 'Only this machine\'s owner can approve', outcome: 'not_owner' }, 403));
     render(

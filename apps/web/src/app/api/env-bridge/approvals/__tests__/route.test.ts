@@ -462,7 +462,8 @@ describe('POST allow — the click is the decision and the scope, nothing else',
     sendGrant.mockResolvedValueOnce({ type: 'grant_denied', grantId: 'g', reason: 'approval_mismatch', sig: 'c2ln' });
     const r = await post({ decision: 'allow', scope: '30d' });
     expect(r.status).toBe(409);
-    expect(await json(r)).toMatchObject({ outcome: 'mismatch' });
+    // The response says the question still stands, so the card keeps it answerable rather than submitting a final answer.
+    expect(await json(r)).toMatchObject({ outcome: 'mismatch', restored: true });
     // Readable and answerable from the card, unchanged.
     expect(getPendingApprovalStore().get('ch_1', NOW)).toEqual(before);
     expect((await get()).status).toBe(200);
@@ -478,8 +479,28 @@ describe('POST allow — the click is the decision and the scope, nothing else',
       vi.setSystemTime(NOW + 31_000);
       return { type: 'grant_denied', grantId: 'g', reason: 'approval_mismatch', sig: 'c2ln' };
     });
-    expect((await post({ decision: 'allow', scope: '30d' })).status).toBe(409);
+    const r = await post({ decision: 'allow', scope: '30d' });
+    expect(r.status).toBe(409);
     expect(getPendingApprovalStore().size()).toBe(0);
+    // Not restored, so the response does not claim it stands: the card answers the tool call as before.
+    const body = await json(r);
+    expect(body).toMatchObject({ outcome: 'mismatch' });
+    expect(body).not.toHaveProperty('restored');
+  });
+
+  it('LEN-17: an approval_unproven for a question that is still live says it was restored; one that expired in flight does not', async () => {
+    sendGrant.mockResolvedValueOnce({ type: 'grant_denied', grantId: 'g', reason: 'approval_unproven', sig: 'c2ln' });
+    expect(await json(await post({ decision: 'allow', scope: '30d' }))).toMatchObject({ outcome: 'failed', restored: true });
+    sendGrant.mockImplementationOnce(async () => {
+      vi.setSystemTime(NOW + 31_000);
+      return { type: 'grant_denied', grantId: 'g', reason: 'approval_unproven', sig: 'c2ln' };
+    });
+    expect(await json(await post({ decision: 'allow', scope: '30d' }))).not.toHaveProperty('restored');
+  });
+
+  it('a refusal that burns the question never says it was restored', async () => {
+    sendGrant.mockResolvedValueOnce({ type: 'grant_denied', grantId: 'g', reason: 'declined', sig: 'c2ln' });
+    expect(await json(await post({ decision: 'allow', scope: '30d' }))).not.toHaveProperty('restored');
   });
 
   it('LEN-17: an approval_expired answer burns it — the machine says the question is dead', async () => {
