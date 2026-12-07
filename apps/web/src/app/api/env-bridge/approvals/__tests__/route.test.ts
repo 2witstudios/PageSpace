@@ -267,6 +267,26 @@ describe('POST allow — the click re-issues a grant over IDENTICAL args carryin
     expect(await json(r)).toMatchObject({ outcome: 'failed', error: 'not_connected' });
   });
 
+  it('given the grant never reached the computer and the question is still live, should say it was restored and the computer was unreachable', async () => {
+    sendGrant.mockRejectedValueOnce(new EnvBridgeError('not_connected', 'gone'));
+    const r = await post({ decision: 'allow', scope: '30d' });
+    expect(r.status).toBe(502);
+    expect(await json(r)).toMatchObject({ outcome: 'failed', error: 'not_connected', restored: true, unreachable: true });
+  });
+
+  it('given the grant never reached the computer and the question expired in flight, should not claim it was restored', async () => {
+    sendGrant.mockImplementationOnce(async () => {
+      vi.setSystemTime(NOW + 31_000);
+      throw new EnvBridgeError('not_connected', 'gone');
+    });
+    const r = await post({ decision: 'allow', scope: '30d' });
+    expect(r.status).toBe(502);
+    const body = await json(r);
+    expect(body).toMatchObject({ outcome: 'failed', error: 'not_connected' });
+    expect(body).not.toHaveProperty('restored');
+    expect(body).not.toHaveProperty('unreachable');
+  });
+
   it('given a revoked env, should 404 and drop the pending question', async () => {
     sibling = { envId: ENV, ownerId: OWNER, revokedAt: new Date(NOW), accessLevel: 'ask_me', effectiveAccessLevel: null };
     expect((await post({ decision: 'allow' })).status).toBe(404);

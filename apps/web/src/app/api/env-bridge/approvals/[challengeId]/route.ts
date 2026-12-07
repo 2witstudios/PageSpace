@@ -306,12 +306,15 @@ export async function POST(request: Request, context: Params) {
     } catch (error) {
       terminals?.endAnswer(challengeId);
       // The machine never answered, so the owner never decided: the question stands.
-      restorePending();
+      const restored = restorePending();
       const kind = error instanceof EnvBridgeError ? error.kind : 'error';
       auditRequest(request, { eventType: 'data.write', userId: auth.userId, resourceType: 'drive_env', resourceId: pending.envId, details: { route: 'env-bridge/approvals', operation: 'allow', challengeId, scope, outcome: 'failed', error: kind } });
       if (kind === 'assistant_access_denied') return assistantAccessDenied();
       const output: RequestEnvApprovalOutput = { challengeId, outcome: 'failed', scope, error: kind };
-      return NextResponse.json(output, { status: 502 });
+      // Restored, so not the owner's final answer: the card keeps the question answerable and says
+      // the computer could not be reached, rather than submitting this as the tool's result.
+      const response: EnvApprovalClickResponse = restored ? { ...output, restored: true, unreachable: true } : output;
+      return NextResponse.json(response, { status: 502 });
     }
     // A daemon that predates one-click approvals could not USE the click (`approval_unproven`): the
     // owner decided nothing the machine could consume, so the question goes back exactly as it was

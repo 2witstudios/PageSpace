@@ -1,0 +1,1 @@
+- **Fixed:** When you click Allow on a local-environment approval and PageSpace cannot reach your computer, the approval card now keeps the question open and says the computer could not be reached, so you can try Allow again. Before, the request was reported as failed and could not be answered again.

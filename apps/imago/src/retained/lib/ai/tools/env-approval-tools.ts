@@ -90,8 +90,12 @@ export type RequestEnvApprovalOutput = z.infer<typeof requestEnvApprovalOutputSc
  * when the machine did not use the click (`approval_mismatch`, `approval_unproven`) and the server
  * put the still-live question back. Then the click is NOT the owner's final answer: the card keeps
  * the question answerable and submits nothing. Never part of the submitted tool output.
+ *
+ * `unreachable: true` rides with `restored: true` when the grant never reached the computer, or
+ * the computer never answered it (no socket, a timeout, a refusal to sign): nothing ran, and the
+ * card says the computer could not be reached instead of reporting the request as failed.
  */
-export type EnvApprovalClickResponse = RequestEnvApprovalOutput & { restored?: true };
+export type EnvApprovalClickResponse = RequestEnvApprovalOutput & { restored?: true; unreachable?: true };
 
 export const envApprovalTools = {
   [REQUEST_ENV_APPROVAL_TOOL_NAME]: tool({
