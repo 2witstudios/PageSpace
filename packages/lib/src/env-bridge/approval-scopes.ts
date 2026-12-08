@@ -10,7 +10,9 @@
  *     carries no conversation and covers every chat;
  *   - `30d` and `until_revoked` reach `~/.pagespace/env-approvals.json`.
  *
- * Pure: the clock is passed in.
+ * Pure: the clock is passed in. Its own module (LEN-40) so the approval cards'
+ * wire contract (`approval-wire.ts`) can read the scopes without bundling the
+ * approval core into the browser: it imports only a type from `grant`.
  */
 import type { GrantOp } from './grant';
 
