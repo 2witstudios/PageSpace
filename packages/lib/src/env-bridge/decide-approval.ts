@@ -72,9 +72,9 @@ import { z } from 'zod';
 import { canonicalizeArgs, GRANT_OPS, type Grant, type GrantOp, type HashBytes } from './grant';
 import type { NormalizedRequest } from './decide-execution';
 import { sensitiveWrites } from './classify-write';
+import type { ApprovalScope } from './approval-scopes';
 
-export const APPROVAL_SCOPES = ['once', 'chat', 'session', '30d', 'until_revoked'] as const;
-export type ApprovalScope = (typeof APPROVAL_SCOPES)[number];
+export { APPROVAL_SCOPES, type ApprovalScope } from './approval-scopes';
 /** The default where nothing else is chosen: the terminal prompt and the server route. */
 export const DEFAULT_APPROVAL_SCOPE: ApprovalScope = '30d';
 /**

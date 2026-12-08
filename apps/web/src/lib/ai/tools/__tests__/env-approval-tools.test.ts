@@ -10,6 +10,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { envApprovalTools, REQUEST_ENV_APPROVAL_TOOL_NAME, requestEnvApprovalInputSchema, requestEnvApprovalOutputSchema } from '../env-approval-tools';
 import { buildPageSpaceTools } from '@/lib/ai/core/ai-tools';
+import * as wire from '@pagespace/lib/env-bridge/approval-wire';
+import * as envApprovalToolsModule from '../env-approval-tools';
 
 const read = (relative: string) => readFileSync(join(__dirname, '..', '..', '..', '..', relative), 'utf8');
 
@@ -41,6 +43,18 @@ describe('the tool definition', () => {
     expect(requestEnvApprovalOutputSchema.safeParse({ challengeId: 'ch_1', outcome: 'maybe' }).success).toBe(false);
     expect(requestEnvApprovalOutputSchema.safeParse({ challengeId: 'ch_1', outcome: 'allowed', isAdmin: true }).success).toBe(false);
     expect(requestEnvApprovalOutputSchema.safeParse({ challengeId: 'ch_1', outcome: 'allowed', stdout: 'x'.repeat(200_001) }).success).toBe(false);
+  });
+});
+
+describe('the wire contract is shared with Imago (LEN-40)', () => {
+  it('re-exports every value of @pagespace/lib/env-bridge/approval-wire by identity, adding only the tool binding', () => {
+    // Named exports only: the built package also carries CJS interop keys.
+    const named = (module: object) => Object.keys(module).filter((name) => name !== 'default' && name !== '__esModule');
+    for (const name of named(wire)) {
+      expect(envApprovalToolsModule[name as keyof typeof envApprovalToolsModule], name).toBe(wire[name as keyof typeof wire]);
+    }
+    expect(named(envApprovalToolsModule).filter((name) => !named(wire).includes(name))).toEqual(['envApprovalTools']);
+    expect(envApprovalTools[REQUEST_ENV_APPROVAL_TOOL_NAME].inputSchema).toBe(wire.requestEnvApprovalInputSchema);
   });
 });
 

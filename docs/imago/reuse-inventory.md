@@ -55,6 +55,27 @@ classic dashboard. Current master remains the PR target.
 - Copied document/code/canvas and agent settings fail closed until edit permission
   is resolved. Original API authority checks continue to apply to every write.
 
+## Approval card parity (LEN-40)
+
+The local-environment approval card (`components/ai/shared/chat/env-approval/EnvApprovalCard.tsx`)
+stays a retained copy, deliberately: it is built on each app's own Button, Badge, auth fetch and
+ask-user context, and sharing it would mean rewriting it against injected I/O. Its wire contract is
+not copied. The tool name, schemas, scopes, output bounds, click response and route messages live
+once in `@pagespace/lib/env-bridge/approval-wire`. Both apps' `lib/ai/tools/env-approval-tools.ts`
+re-export it, and the retained one is a pure re-export, a maintained adapter with no `tool()`
+binding, because Imago runs no model.
+
+`env-approval/retained-parity.test.ts` fails when the retained card differs from classic's in
+anything but what `scripts/port-classic.py` rewrites (the `@/` → `@/retained/` prefix and the
+`next/navigation`, `next/link` and `next-themes` adapters), or when either `env-approval-tools.ts` declares a
+schema of its own. Change both cards together (or the shared module, for a schema). The two
+`EnvApprovalCard.test.tsx` files are not copies: classic's tests the card, and the retained one
+tests it inside the retained chat session.
+
+Owner: the Imago epic (IMG). End condition: delete the copy and its guard when Imago replaces
+classic's chat, or when the card moves to a shared, injected-I/O component like
+`@pagespace/lib/env-bridge/access-level-row`.
+
 ## Static inventory checks
 
 Knip continues to check copied modules and dependencies for reachability. It

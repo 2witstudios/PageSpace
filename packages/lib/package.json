@@ -586,6 +586,11 @@
       "import": "./dist/env-bridge/decide-approval.js",
       "require": "./dist/env-bridge/decide-approval.js"
     },
+    "./env-bridge/approval-wire": {
+      "types": "./dist/env-bridge/approval-wire.d.ts",
+      "import": "./dist/env-bridge/approval-wire.js",
+      "require": "./dist/env-bridge/approval-wire.js"
+    },
     "./env-bridge/decide-sign": {
       "types": "./dist/env-bridge/decide-sign.d.ts",
       "import": "./dist/env-bridge/decide-sign.js",
