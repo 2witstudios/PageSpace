@@ -56,6 +56,11 @@ vi.mock('@pagespace/db/schema/custom-domains', () => ({
 
 const mirrorDriveToCustomHost = vi.fn().mockResolvedValue(undefined);
 const clearCustomHost = vi.fn().mockResolvedValue(undefined);
+const resolveTxtRecords = vi.fn().mockResolvedValue([]);
+vi.mock('@/lib/publish/dns-resolver', () => ({
+  resolveTxtRecords: (...args: unknown[]) => resolveTxtRecords(...args),
+}));
+
 vi.mock('@/lib/canvas/custom-domain-mirror', () => ({
   mirrorDriveToCustomHost: (...args: unknown[]) => mirrorDriveToCustomHost(...args),
   clearCustomHost: (...args: unknown[]) => clearCustomHost(...args),
@@ -195,6 +200,23 @@ describe('POST /api/drives/[driveId]/domains/[domainId]/cert/refresh', () => {
       const body = await res.json() as { status: string };
       expect(body.status).toBe('provisioning');
       expect(setMock).toHaveBeenCalledWith(expect.objectContaining({ status: 'provisioning' }));
+    });
+
+    it('returns the outstanding ownership TXT as a zone-relative row', async () => {
+      setupSelectReturning([VERIFIED_DOMAIN]);
+      addCertificate.mockResolvedValue({
+        ok: true,
+        configured: false,
+        ownership: { name: `_fly-ownership.${VERIFIED_DOMAIN.hostname}`, appValue: 'app-ABC', orgValue: '' },
+        ownershipTxtConfigured: false,
+      });
+      resolveTxtRecords.mockResolvedValue([]);
+      dbUpdate.mockReturnValue({ set: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([]) }) });
+
+      const res = await POST(makeReq(), ctx());
+      const body = await res.json() as { ownershipRecord: { type: string; values: string[]; problem: string } | null };
+
+      expect(body.ownershipRecord).toMatchObject({ type: 'TXT', values: ['app-ABC'], problem: 'missing' });
     });
 
     it('sets status to active when cert is already configured', async () => {

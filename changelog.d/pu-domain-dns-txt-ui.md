@@ -1,0 +1,3 @@
+- **Custom domains show the SSL ownership record as a DNS row.** When SSL is waiting on Fly's `_fly-ownership` TXT record, it now appears in the DNS records table next to the A/AAAA or CNAME records, with Type, Host and Value columns. The Host is relative to your domain (`_fly-ownership`, or `_fly-ownership.www` for a subdomain), so DNS providers that append your domain no longer end up with `_fly-ownership.example.com.example.com`.
+  - **A record at the doubled name is reported.** If the TXT record was published at `_fly-ownership.example.com.example.com`, the page says so and tells you which Host to use instead.
+  - **DNS records show by default** until a domain is active.

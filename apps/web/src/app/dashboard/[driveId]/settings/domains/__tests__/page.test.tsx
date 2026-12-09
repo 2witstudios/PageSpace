@@ -13,7 +13,7 @@
  * disappears again the moment the instruction does.
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { SWRConfig } from 'swr';
 
 vi.mock('next/navigation', () => ({
@@ -67,36 +67,47 @@ vi.mock('@/components/common/PagePickerPopover', () => ({
 import DomainsSettingsPage from '../page';
 
 const INSTRUCTION =
-  'Add a TXT record at _fly-ownership.docs.acme.com with the value org-XYZ789 — Fly cannot verify ownership of this domain until it resolves.';
+  'Add a TXT record with Host _fly-ownership.docs (full name _fly-ownership.docs.acme.com) and the value org-XYZ789 — Fly cannot verify ownership of this domain until it resolves.';
 
-/** One provisioning domain, with or without an outstanding ownership record. */
-function domainsPayload(ownershipInstruction: string | null) {
+const OWNERSHIP_RECORD = {
+  type: 'TXT',
+  host: '_fly-ownership.docs',
+  name: '_fly-ownership.docs.acme.com',
+  values: ['org-XYZ789'],
+  problem: 'missing',
+  found: [] as string[],
+  foundAt: null as string | null,
+};
+
+/** One domain, with or without an outstanding ownership record. */
+function domainsPayload(ownershipInstruction: string | null, status = 'provisioning') {
   return {
     domains: [
       {
         id: 'd1',
         driveId: 'drive-1',
         hostname: 'docs.acme.com',
-        status: 'provisioning',
+        status,
         isPrimary: false,
         createdAt: new Date().toISOString(),
         platformOwned: false,
         publishLandingPageId: null,
         publishNotFoundPageId: null,
         ownershipInstruction,
+        ownershipRecord: ownershipInstruction ? OWNERSHIP_RECORD : null,
       },
     ],
     limit: 5,
   };
 }
 
-function serve(ownershipInstruction: string | null) {
+function serve(ownershipInstruction: string | null, status = 'provisioning') {
   mockFetchWithAuth.mockImplementation((url: string) =>
     Promise.resolve({
       ok: true,
       json: () =>
         Promise.resolve(
-          url.includes('/subdomain') ? { subdomain: null } : domainsPayload(ownershipInstruction),
+          url.includes('/subdomain') ? { subdomain: null } : domainsPayload(ownershipInstruction, status),
         ),
     }),
   );
@@ -129,8 +140,69 @@ describe('DomainsSettingsPage — a stuck certificate names the record it is wai
     renderPage();
 
     // The whole point: visible without pressing "Check SSL" first.
-    expect(await screen.findByText(/_fly-ownership\.docs\.acme\.com/)).toBeInTheDocument();
-    expect(screen.getByText(/org-XYZ789/)).toBeInTheDocument();
+    expect((await screen.findAllByText(/_fly-ownership\.docs\.acme\.com/)).length).toBeGreaterThan(0);
+  });
+
+  // Registrars append the zone to the Host field: pasting the full name there
+  // publishes `_fly-ownership.docs.acme.com.acme.com`. The row gives the Host
+  // relative to the zone, alongside the CNAME it sits with.
+  it('given a domain blocked on ownership, should show the TXT as a Type/Host/Value row with a zone-relative Host', async () => {
+    serve(INSTRUCTION);
+
+    renderPage();
+
+    const table = await screen.findByRole('table', { name: 'DNS records' });
+    const rows = within(table).getAllByRole('row');
+    const txt = rows.find((row) => within(row).queryByText('TXT'));
+    expect(txt).toBeDefined();
+    const cells = within(txt as HTMLElement).getAllByRole('cell');
+    expect(cells[0].textContent).toBe('TXT');
+    expect(cells[1].textContent).toMatch(/^_fly-ownership\.docs/);
+    // The full name stays visible: the zone-relative Host is a heuristic that
+    // is wrong for suffixes like .co.uk, and the full name never is.
+    expect(cells[1].textContent).toContain('full name: _fly-ownership.docs.acme.com');
+    expect(cells[2].textContent).toMatch(/^org-XYZ789/);
+    // Not colour alone: the blocking row says so to a screen reader too.
+    expect(cells[2].textContent).toContain('(required for SSL)');
+    expect(rows.some((row) => within(row).queryByText('CNAME'))).toBe(true);
+  });
+
+  it('given a misplaced record, should not tell the user to add one', async () => {
+    mockFetchWithAuth.mockImplementation((url: string) => {
+      const payload = domainsPayload('Found the ownership TXT record at _fly-ownership.docs.acme.com.acme.com');
+      payload.domains[0].ownershipRecord = {
+        ...OWNERSHIP_RECORD,
+        problem: 'misplaced',
+        foundAt: '_fly-ownership.docs.acme.com.acme.com',
+      } as typeof OWNERSHIP_RECORD;
+      return Promise.resolve({
+        ok: true,
+        json: () => Promise.resolve(url.includes('/subdomain') ? { subdomain: null } : payload),
+      });
+    });
+
+    renderPage();
+
+    expect(await screen.findByText(/needs correcting/)).toBeInTheDocument();
+    expect(screen.queryByText(/still need to add/)).not.toBeInTheDocument();
+  });
+
+  it('given a domain that is not active yet, should show the DNS records without a click', async () => {
+    serve(null, 'pending');
+
+    renderPage();
+
+    expect(await screen.findByRole('table', { name: 'DNS records' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Hide DNS' })).toBeInTheDocument();
+  });
+
+  it('given an active domain, should keep the DNS records behind the toggle', async () => {
+    serve(null, 'active');
+
+    renderPage();
+
+    expect(await screen.findByRole('button', { name: 'Show DNS' })).toBeInTheDocument();
+    expect(screen.queryByRole('table', { name: 'DNS records' })).not.toBeInTheDocument();
   });
 
   // The case that would rot: the instruction is recomputed per request, never

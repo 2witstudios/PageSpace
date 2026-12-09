@@ -5,7 +5,10 @@ import { nextCertAction, certActionToDbStatus, isCertEligible } from '@pagespace
 import type { CertAction, CertEligibleStatus, FlyCertResponse } from '@pagespace/lib/canvas/cert-action';
 import {
   describeOwnershipVerification,
+  misplacedFlyOwnershipTxtName,
+  ownershipDnsRecord,
   verifyFlyOwnershipTxt,
+  type FlyOwnershipDnsRecord,
   type FlyOwnershipVerification,
 } from '@pagespace/lib/validators/fly-ownership';
 import { resolveAppRouterFlyAppName } from '@pagespace/lib/services/app-hosting/routing-env';
@@ -48,7 +51,14 @@ async function preValidateOwnership(flyCert: FlyCertResponse): Promise<FlyOwners
   const requirement = flyCert.ownership ?? null;
   if (!requirement) return null;
   const records = await resolveTxtRecords(requirement.name).catch(() => [] as string[][]);
-  return verifyFlyOwnershipTxt({ requirement, records });
+  // Nothing at the real name: look where a registrar puts the record when the
+  // full name was pasted into a Host field that appends the zone, so the
+  // customer is told to fix the record they published rather than add another.
+  const misplacedRecords =
+    records.length === 0
+      ? await resolveTxtRecords(misplacedFlyOwnershipTxtName(requirement.name)).catch(() => [] as string[][])
+      : [];
+  return verifyFlyOwnershipTxt({ requirement, records, misplacedRecords });
 }
 
 /** The minimal domain shape `reconcileCustomDomainCert` needs. */
@@ -75,6 +85,12 @@ export interface CertReconcileResult {
    * fixed their zone — and the status column already records the state.
    */
   ownershipInstruction?: string | null;
+  /**
+   * The same outstanding record, structured as a Type/Host/Value row for the
+   * settings page's DNS panel. Null whenever `ownershipInstruction` has nothing
+   * a row could show.
+   */
+  ownershipRecord?: FlyOwnershipDnsRecord | null;
 }
 
 export interface CertReconcileOptions {
@@ -228,5 +244,6 @@ export async function reconcileCustomDomainCert(
     status: nextStatus,
     action: action.action,
     ownershipInstruction: ownership ? describeOwnershipVerification(ownership) : null,
+    ownershipRecord: ownership ? ownershipDnsRecord(ownership) : null,
   };
 }

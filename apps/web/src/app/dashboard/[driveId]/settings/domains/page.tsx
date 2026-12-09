@@ -16,7 +16,8 @@ import { useAuth } from '@/hooks/useAuth';
 import { toast } from 'sonner';
 import { fetchWithAuth, del, patch } from '@/lib/auth/auth-fetch';
 import useSWR from 'swr';
-import { normalizeHostname, validateCustomDomain, buildDnsInstructions } from '@pagespace/lib/validators/custom-domain';
+import { normalizeHostname, validateCustomDomain, buildDnsInstructions, registrableDomain } from '@pagespace/lib/validators/custom-domain';
+import type { FlyOwnershipDnsRecord } from '@pagespace/lib/validators/fly-ownership';
 import { selectPrimaryActiveDomain, isEligibleForPrimaryHost } from '@pagespace/lib/canvas/primary-host';
 import { PagePickerPopover } from '@/components/common/PagePickerPopover';
 import { UpgradeLink } from '@/components/billing/UpgradeLink';
@@ -51,6 +52,11 @@ interface CustomDomain {
    * present for a domain still in a non-terminal cert state.
    */
   ownershipInstruction?: string | null;
+  /**
+   * The same outstanding `_fly-ownership` TXT, structured as a Type/Host/Value
+   * row for the DNS records panel, with the Host relative to the zone.
+   */
+  ownershipRecord?: FlyOwnershipDnsRecord | null;
 }
 
 interface DomainsResponse {
@@ -1015,13 +1021,34 @@ function DomainRow({
   anyBusy: boolean;
   verifyReason: string | undefined;
 }) {
-  const [showDns, setShowDns] = useState(false);
+  // Open by default until the domain is live: a domain that is not active yet is
+  // waiting on records the customer has to publish, so hiding them behind a
+  // toggle hides the next step. Derived from the CURRENT status until the user
+  // toggles it, so a domain that goes active on Check SSL folds its records away
+  // without a reload.
+  const [dnsToggled, setDnsToggled] = useState<boolean | null>(null);
+  const showDns = dnsToggled ?? domain.status !== 'active';
   const instructions = buildDnsInstructions({
     hostname: domain.hostname,
     edgeIpv4: EDGE_IPV4,
     edgeIpv6: EDGE_IPV6,
     cnameTarget: CNAME_TARGET,
   });
+
+  const ownershipRecord = domain.status === 'provisioning' ? domain.ownershipRecord ?? null : null;
+  const zone = registrableDomain(domain.hostname);
+  const dnsRows: DnsRow[] = [
+    ...instructions.records.map((r) => ({ type: r.type, host: r.name, value: r.value })),
+    ...(ownershipRecord
+      ? [{
+          type: ownershipRecord.type,
+          host: ownershipRecord.host,
+          fullName: ownershipRecord.name,
+          value: ownershipRecord.values[0],
+          highlight: true,
+        }]
+      : []),
+  ];
 
   const statusBadge = () => {
     if (domain.status === 'active') {
@@ -1152,7 +1179,7 @@ function DomainRow({
             variant="ghost"
             size="sm"
             className="text-xs h-7"
-            onClick={() => setShowDns((p) => !p)}
+            onClick={() => setDnsToggled(!showDns)}
           >
             {showDns ? 'Hide DNS' : 'Show DNS'}
           </Button>
@@ -1175,53 +1202,35 @@ function DomainRow({
 
       {/*
         A certificate waiting on an ownership TXT is the ONE cert state that never
-        resolves on its own, so the instruction has to be visible without the
-        customer first guessing to press "Check SSL". Rendered in the row, beside
-        the DNS records panel it mirrors, rather than only as a toast that takes
-        the record name and value away with it.
+        resolves on its own, so what is owed has to be visible without the
+        customer first guessing to press "Check SSL". The record itself is a row
+        of the DNS panel below; this line says why it matters, and — for a record
+        published at the doubled name a Host field produces — what went wrong.
       */}
       {domain.status === 'provisioning' && domain.ownershipInstruction && (
-        <div className="bg-muted rounded p-3 space-y-2">
-          <p className="text-xs text-muted-foreground">
-            SSL is waiting on a DNS record you still need to add:
+        <div className="rounded border border-orange-500/30 bg-orange-500/5 p-3 space-y-1">
+          <p className="text-xs font-medium">
+            {ownershipRecord?.problem === 'misplaced'
+              ? 'SSL is waiting on a DNS record that needs correcting.'
+              : ownershipRecord?.problem === 'mismatched'
+                ? 'SSL is waiting on a DNS record whose value needs correcting.'
+                : 'SSL is waiting on a DNS record you still need to add.'}
           </p>
           {/*
-            `break-words`, not `break-all`, and no `font-mono`: this is a prose
-            sentence with a hostname and a record value embedded in it, unlike the
-            DNS panel below, which is a table of bare field values. `break-all`
-            would chop ordinary words mid-character, and monospacing the whole
-            sentence makes it harder to read to save the few tokens that benefit.
-            `break-words` still wraps the long `_fly-ownership.<host>` label rather
-            than letting it overflow the row.
+            `break-words`, not `break-all`: a prose sentence with record names
+            embedded in it. `break-words` still wraps a long `_fly-ownership.<host>`
+            label rather than letting it overflow the row.
           */}
-          <p className="text-xs break-words">{domain.ownershipInstruction}</p>
-          <p className="text-xs text-muted-foreground">
-            Once it propagates, click Check SSL — the certificate cannot be issued until this
-            record resolves.
-          </p>
+          <p className="text-xs break-words text-muted-foreground">{domain.ownershipInstruction}</p>
         </div>
       )}
 
       {showDns && (
-        <div className="bg-muted rounded p-3 space-y-2">
-          <p className="text-xs text-muted-foreground">
-            {instructions.isApex
-              ? 'Add these records at your DNS provider:'
-              : 'Add this record at your DNS provider:'}
-          </p>
-          <div className="space-y-1">
-            {instructions.records.map((r, i) => (
-              <div key={i} className="flex gap-3 text-xs font-mono">
-                <span className="w-12 text-muted-foreground">{r.type}</span>
-                <span className="w-8 text-muted-foreground">{r.name}</span>
-                <span className="break-all">{r.value}</span>
-              </div>
-            ))}
-          </div>
-          <p className="text-xs text-muted-foreground mt-2">
-            Once records propagate, click Verify DNS to confirm setup and automatically provision SSL.
-          </p>
-        </div>
+        <DnsRecordsPanel
+          records={dnsRows}
+          zone={zone}
+          waitingOnOwnership={Boolean(ownershipRecord)}
+        />
       )}
 
       {domain.status === 'active' && (
@@ -1281,6 +1290,79 @@ function DomainRow({
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+interface DnsRow {
+  type: string;
+  /** Relative to the zone — what goes in a DNS provider's Host/Name field. */
+  host: string;
+  value: string;
+  /**
+   * The fully-qualified name, shown under the Host. The Host is derived with a
+   * last-two-labels zone heuristic, which is wrong for suffixes like `.co.uk`;
+   * the full name is right regardless, so it stays visible as the fallback.
+   */
+  fullName?: string;
+  /** A record SSL is currently blocked on. */
+  highlight?: boolean;
+}
+
+/**
+ * The records to publish, as a Type/Host/Value table.
+ *
+ * Every Host is relative to the zone, because that is what a provider's Host
+ * field takes: most of them append the domain themselves, so a full name pasted
+ * there lands at `<name>.<zone>.<zone>` and never resolves where it is checked.
+ */
+function DnsRecordsPanel({
+  records,
+  zone,
+  waitingOnOwnership,
+}: {
+  records: DnsRow[];
+  zone: string;
+  waitingOnOwnership: boolean;
+}) {
+  return (
+    <div className="bg-muted rounded p-3 space-y-2">
+      <p className="text-xs text-muted-foreground">
+        {records.length > 1 ? 'Add these records at your DNS provider:' : 'Add this record at your DNS provider:'}
+      </p>
+      <div role="table" aria-label="DNS records" className="text-xs font-mono">
+        <div role="row" className="grid grid-cols-[3.5rem_minmax(0,1fr)_minmax(0,2fr)] gap-3 pb-1 text-muted-foreground font-sans">
+          <span role="columnheader">Type</span>
+          <span role="columnheader">Host</span>
+          <span role="columnheader">Value</span>
+        </div>
+        {records.map((r) => (
+          <div
+            key={`${r.type}:${r.host}`}
+            role="row"
+            className={`grid grid-cols-[3.5rem_minmax(0,1fr)_minmax(0,2fr)] gap-3 py-1 ${r.highlight ? 'text-orange-600 dark:text-orange-400' : ''}`}
+          >
+            <span role="cell" className={r.highlight ? '' : 'text-muted-foreground'}>{r.type}</span>
+            <span role="cell" className="break-all">
+              {r.host}
+              {r.fullName && (
+                <span className="block font-sans text-[11px] text-muted-foreground">full name: {r.fullName}</span>
+              )}
+            </span>
+            <span role="cell" className="break-all">
+              {r.value}
+              {r.highlight && <span className="sr-only"> (required for SSL)</span>}
+            </span>
+          </div>
+        ))}
+      </div>
+      <p className="text-xs text-muted-foreground">
+        Enter each Host exactly as shown — most DNS providers add <span className="font-mono">.{zone}</span> themselves. If yours wants the full name, use the full name shown.
+        {' '}
+        {waitingOnOwnership
+          ? 'Once the TXT record propagates, click Check SSL — the certificate cannot be issued until it resolves.'
+          : 'Once records propagate, click Verify DNS to confirm setup and automatically provision SSL.'}
+      </p>
     </div>
   );
 }
