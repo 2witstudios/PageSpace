@@ -48,7 +48,8 @@ import type { Readable } from 'node:stream';
 import type { NormalizedRequest } from './lib-core.js';
 import { isHardDeniedEnvVar } from './lib-core.js';
 import { enhancedPath, isPosixShellName, NO_POSIX_SHELL_MESSAGE, resolveCommand, type CommandResolverDeps } from './command-resolver.js';
-import { countTrailing, platformPaths, trimTrailing } from './platform-paths.js';
+import { countTrailing, platformPaths } from './platform-paths.js';
+import { trimTrailingSeparators } from './lib-core.js';
 
 /** The slice of `ChildProcess` the runner needs; a test fake is an EventEmitter with two PassThroughs. */
 export interface SpawnedChild {
@@ -133,7 +134,7 @@ function envLookup(env: Readonly<Record<string, string | undefined>>, name: stri
 /** `%SystemRoot%\System32\<exe>` from the daemon's env; never `ComSpec`/PATH, which say where to look, not what Windows is. */
 function system32(env: Readonly<Record<string, string | undefined>>, exe: string): string {
   const root = envLookup(env, 'SystemRoot') ?? 'C:\\Windows';
-  return `${trimTrailing(root, '\\')}\\System32\\${exe}`;
+  return `${trimTrailingSeparators(root, '\\')}\\System32\\${exe}`;
 }
 
 /** Characters cmd.exe acts on even inside double quotes, or that end the line; an argument carrying one is refused, never escaped. */

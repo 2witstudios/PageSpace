@@ -3,7 +3,7 @@ import { decideExecution, type NormalizedRequest } from '../decide-execution';
 import { canonicalizeArgs, type Grant } from '../grant';
 import type { MachinePolicy, ServerPolicy, AdvertisedCapabilities } from '../policy-types';
 import type { PathProbe } from '../confine-path';
-import type { DurableApproval } from '../decide-approval';
+import type { DurableApproval } from '../approval-scopes';
 import { effectiveAccessLevel } from '../access-level';
 
 const ROOT = '/home/u/proj';

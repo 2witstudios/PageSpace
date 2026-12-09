@@ -65,7 +65,7 @@
  */
 import { GRANT_OPS, verifyGrant as libVerifyGrant, type Ed25519Verify, type Grant, type GrantVerdict, type HashBytes, type VerifyGrantInput } from './lib-core.js';
 import { executionRequestForFrame, GRANT_FRAME_TYPES, grantRequestForFrame, type GrantFrame } from './lib-core.js';
-import { trimTrailing } from './platform-paths.js';
+import { trimTrailingSeparators } from './lib-core.js';
 import { decideExecution as libDecideExecution, type DecideExecutionInput, type ExecutionVerdict, type NormalizedRequest } from './lib-core.js';
 import type { AdvertisedCapabilities, MachinePolicy, ServerPolicy } from './lib-core.js';
 import type { PathProbe } from './lib-core.js';
@@ -267,7 +267,7 @@ function foldToRootCase(path: string, roots: readonly string[]): string {
   if (!path.startsWith('/')) return path;
   const lower = path.toLowerCase();
   for (const root of roots) {
-    const base = trimTrailing(root, '/');
+    const base = trimTrailingSeparators(root, '/');
     const rootLower = base.toLowerCase();
     if (lower === rootLower || lower.startsWith(`${rootLower}/`)) return `${base}${path.slice(base.length)}`;
   }

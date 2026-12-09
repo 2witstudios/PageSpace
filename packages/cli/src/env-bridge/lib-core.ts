@@ -22,11 +22,14 @@ export { executionRequestForFrame, GRANT_FRAME_TYPES, grantRequestForFrame } fro
 export type { GrantFrame } from '@pagespace/lib/env-bridge/grant-args';
 export { decideExecution } from '@pagespace/lib/env-bridge/decide-execution';
 export type { DecideExecutionInput, ExecutionVerdict, NormalizedRequest } from '@pagespace/lib/env-bridge/decide-execution';
-export { APPROVAL_SCOPES, APPROVALS_FILE_VERSION, DEFAULT_APPROVAL_SCOPE, TERMINAL_APPROVAL_SCOPES, approvalCoverage, approvalExpiry, isDurableScope, parseApprovalsFile } from '@pagespace/lib/env-bridge/decide-approval';
-export type { ApprovalScope, DurableApproval } from '@pagespace/lib/env-bridge/decide-approval';
+export { APPROVAL_SCOPES, DEFAULT_APPROVAL_SCOPE, TERMINAL_APPROVAL_SCOPES, approvalExpiry, isDurableScope } from '@pagespace/lib/env-bridge/approval-scopes';
+export type { ApprovalScope, DurableApproval } from '@pagespace/lib/env-bridge/approval-scopes';
+export { approvalCoverage } from '@pagespace/lib/env-bridge/decide-approval';
+export { APPROVALS_FILE_VERSION, parseApprovalsFile } from '@pagespace/lib/env-bridge/approvals-file';
 export { ALWAYS_ASK_WRITE_REASONS, describeSensitiveWrite } from '@pagespace/lib/env-bridge/classify-write';
 export type { SensitiveWrite } from '@pagespace/lib/env-bridge/classify-write';
 export { describeAlwaysAskCommand } from '@pagespace/lib/env-bridge/always-ask';
+export { trimTrailingSeparators } from '@pagespace/lib/env-bridge/path-text';
 export type { AlwaysAskCommandReason } from '@pagespace/lib/env-bridge/always-ask';
 export { ACCESS_LEVEL_LABELS, DEFAULT_ACCESS_LEVEL, effectiveAccessLevel, levelAllowsOp, lowerAccessLevel, terminalsStillAsk } from '@pagespace/lib/env-bridge/access-level';
 export type { AccessLevel, EffectiveAccessLevel } from '@pagespace/lib/env-bridge/access-level';

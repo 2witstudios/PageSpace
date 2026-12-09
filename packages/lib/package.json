@@ -581,6 +581,36 @@
       "import": "./dist/env-bridge/decide-bind.js",
       "require": "./dist/env-bridge/decide-bind.js"
     },
+    "./env-bridge/path-text": {
+      "types": "./dist/env-bridge/path-text.d.ts",
+      "import": "./dist/env-bridge/path-text.js",
+      "require": "./dist/env-bridge/path-text.js"
+    },
+    "./env-bridge/shell-reader": {
+      "types": "./dist/env-bridge/shell-reader.d.ts",
+      "import": "./dist/env-bridge/shell-reader.js",
+      "require": "./dist/env-bridge/shell-reader.js"
+    },
+    "./env-bridge/execution-request": {
+      "types": "./dist/env-bridge/execution-request.d.ts",
+      "import": "./dist/env-bridge/execution-request.js",
+      "require": "./dist/env-bridge/execution-request.js"
+    },
+    "./env-bridge/approval-scopes": {
+      "types": "./dist/env-bridge/approval-scopes.d.ts",
+      "import": "./dist/env-bridge/approval-scopes.js",
+      "require": "./dist/env-bridge/approval-scopes.js"
+    },
+    "./env-bridge/approval-subjects": {
+      "types": "./dist/env-bridge/approval-subjects.d.ts",
+      "import": "./dist/env-bridge/approval-subjects.js",
+      "require": "./dist/env-bridge/approval-subjects.js"
+    },
+    "./env-bridge/approvals-file": {
+      "types": "./dist/env-bridge/approvals-file.d.ts",
+      "import": "./dist/env-bridge/approvals-file.js",
+      "require": "./dist/env-bridge/approvals-file.js"
+    },
     "./env-bridge/decide-approval": {
       "types": "./dist/env-bridge/decide-approval.d.ts",
       "import": "./dist/env-bridge/decide-approval.js",

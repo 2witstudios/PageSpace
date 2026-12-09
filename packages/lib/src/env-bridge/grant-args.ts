@@ -32,7 +32,10 @@
  */
 import type { Frame } from './frame-codec';
 import type { GrantOp } from './grant';
-import type { ExecutionRequest } from './decide-execution';
+import type { ExecutionRequest } from './execution-request';
+import type { GrantArgs, GrantRequest } from './grant-request';
+
+export type { ExecGrantArgs, FsReadGrantArgs, FsWriteGrantArgs, FsWriteGrantFile, GrantArgs, GrantRequest, PtyOpenGrantArgs } from './grant-request';
 
 /** The frames that carry a grant: the server → machine requests. */
 export type GrantFrame = Extract<Frame, { type: 'grant_exec' | 'grant_fs_read' | 'grant_fs_write' | 'grant_pty_open' }>;
@@ -53,52 +56,6 @@ export const GRANT_FRAME_TYPES: readonly GrantFrameType[] = ['grant_exec', 'gran
 export type UnsignedGrantFrame = {
   [K in GrantFrameType]: Omit<Extract<GrantFrame, { type: K }>, 'grant' | 'sig'>;
 }[GrantFrameType];
-
-export interface ExecGrantArgs {
-  readonly cmd: string;
-  readonly args: readonly string[];
-  readonly cwd: string | null;
-  readonly env: Readonly<Record<string, string>>;
-  readonly timeoutMs: number | null;
-  readonly maxBytes: number | null;
-}
-
-export interface FsReadGrantArgs {
-  readonly paths: readonly string[];
-}
-
-export interface FsWriteGrantFile {
-  readonly path: string;
-  readonly contentB64: string;
-  readonly mode: number | null;
-}
-
-export interface FsWriteGrantArgs {
-  readonly files: readonly FsWriteGrantFile[];
-}
-
-export interface PtyOpenGrantArgs {
-  readonly cols: number;
-  readonly rows: number;
-  readonly cwd: string | null;
-  readonly command: string | null;
-  readonly args: readonly string[];
-  /** The server's ephemeral X25519 key for this session's channel ([D-2]) — hashed with the rest, so the grant names the exact key exchange it authorizes. */
-  readonly ephPub: string;
-}
-
-export type GrantArgs = ExecGrantArgs | FsReadGrantArgs | FsWriteGrantArgs | PtyOpenGrantArgs;
-
-/**
- * The `{op, args}` pair a grant is bound to — `verifyGrant` hashes `args` and
- * compares `op`. Correlated per op so a signer cannot pair an exec projection
- * with an `fs_write` grant by accident.
- */
-export type GrantRequest =
-  | { readonly op: 'exec'; readonly args: ExecGrantArgs }
-  | { readonly op: 'fs_read'; readonly args: FsReadGrantArgs }
-  | { readonly op: 'fs_write'; readonly args: FsWriteGrantArgs }
-  | { readonly op: 'pty_open'; readonly args: PtyOpenGrantArgs };
 
 /** Copy a string map field by field: a fresh object, only string values, never the frame's own reference. */
 function copyEnv(env: Readonly<Record<string, string>> | undefined): Record<string, string> {

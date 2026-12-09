@@ -26,7 +26,26 @@
  * Pure and total: the command line comes off the wire, the home directory is
  * injected, and nothing here performs I/O, reads a clock or throws.
  */
-import { CMD_SHELLS as CMD, NESTED_SHELLS, POWERSHELL_SHELLS as POWERSHELL, SEATBELT_SHELLS, trimTrailing } from './decide-approval';
+import { trimTrailing } from './path-text';
+import {
+  CMD_SHELLS as CMD,
+  ENV_ASSIGNMENT,
+  UNREADABLE,
+  POWERSHELL_SHELLS as POWERSHELL,
+  SEATBELT_SHELLS,
+  commandName,
+  dequote,
+  isRunner,
+  isWrapperOrRunner,
+  looksThrough,
+  shellScriptArgument,
+  skipWrapperOptions,
+  SHELL_STRING_RUNNERS,
+  splitCommands,
+  stripKeywords,
+  takesShortValue,
+  unquote,
+} from './shell-reader';
 
 export const ALWAYS_ASK_COMMAND_REASONS = ['delete_home', 'delete_root', 'unreadable_script'] as const;
 export type AlwaysAskCommandReason = (typeof ALWAYS_ASK_COMMAND_REASONS)[number];
@@ -64,237 +83,19 @@ export function describeAlwaysAskCommand(reason: AlwaysAskCommandReason): string
 }
 
 const POSIX_DELETERS = new Set(['rm']);
-/** Words after which the next word is the command. */
-const WRAPPERS = new Set(['sudo', 'doas', 'env', 'nohup', 'time', 'nice', 'timeout', 'command', 'builtin', 'exec']);
-/** The short options of each wrapper that take the NEXT word as their value (`sudo -u root`, `env -u X`, `nice -n 5`). */
-const WRAPPER_VALUE_OPTIONS: Readonly<Record<string, string>> = { sudo: 'CDgpRrTtUu', doas: 'Cu', env: 'CSu', nice: 'n', timeout: 'ks', exec: 'a', time: 'fo' };
-/** The long options, of any wrapper, that take the next word as their value when not written `--name=value`. */
-const WRAPPER_LONG_VALUE_OPTIONS = new Set(['--user', '--group', '--prompt', '--close-from', '--chdir', '--host', '--role', '--type', '--other-user', '--command-timeout', '--chroot', '--unset', '--split-string', '--adjustment', '--signal', '--kill-after', '--format', '--output']);
+/** Every command word `posixArgvReason` reads: a deleter, `find` (`-delete`) and `rsync` (`--delete`). */
+const DELETER_NAMES: ReadonlySet<string> = new Set([...POSIX_DELETERS, 'find', 'rsync']);
 /** How many `sh -c` scripts deep the seatbelt reads; a script nested deeper asks (fail closed). */
 const MAX_SCRIPT_DEPTH = 4;
-/** Control keywords that precede a command on the same line of a script. */
-const LEADING_KEYWORDS = new Set(['if', 'then', 'else', 'elif', 'while', 'until', 'do', '!', '{', '(', 'fi', 'done', ';']);
-const ENV_ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
+/**
+ * The most deleter words a runner's arguments are read at (`xargs printf %s rm rm rm …`): each read
+ * scans the words after it, so the work stays bounded and a line with more asks.
+ */
+const MAX_RUNNER_DELETERS = 16;
 const POWERSHELL_DELETERS = new Set(['remove-item', 'rm', 'ri', 'rmdir', 'del', 'erase']);
 const CMD_DELETERS = new Set(['rd', 'rmdir', 'del', 'erase']);
 /** `$HOME` / `${HOME}` at the start of a path, as a whole word or before a `/`. */
 const HOME_VARIABLE = /^(?:\$HOME|\$\{HOME\})(?=\/|$)/;
-
-/** The last component of a path, POSIX or Windows (`C:\Windows\System32\cmd.exe` is `cmd.exe`). */
-function basename(path: string): string {
-  const index = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
-  return index === -1 ? path : path.slice(index + 1);
-}
-
-/** Strip one matching pair of surrounding quotes, the way the shell would. */
-function unquote(word: string): string {
-  if (word.length >= 2) {
-    const first = word[0] as string;
-    if ((first === '"' || first === "'") && word[word.length - 1] === first) return word.slice(1, -1);
-  }
-  return word;
-}
-
-/**
- * A word of a shell script as the shell hands it to the program: every quote removed wherever it
- * sits (`"$HOME"/*` is `$HOME/*`) and backslash escapes taken (`\"` inside double quotes is `"`), so
- * a nested `-c` script arrives as the script it is.
- */
-function dequote(word: string): string {
-  let out = '';
-  let quote: '"' | "'" | null = null;
-  for (let i = 0; i < word.length; i += 1) {
-    const ch = word[i] as string;
-    if (quote === "'") {
-      if (ch === "'") quote = null;
-      else out += ch;
-      continue;
-    }
-    if (ch === '\\' && i + 1 < word.length) {
-      const next = word[i + 1] as string;
-      // Inside double quotes a backslash only escapes `$`, `` ` ``, `"`, `\` and a newline.
-      if (quote === null || '$`"\\\n'.includes(next)) {
-        out += next;
-        i += 1;
-        continue;
-      }
-      out += ch;
-      continue;
-    }
-    if (quote === '"') {
-      if (ch === '"') quote = null;
-      else out += ch;
-      continue;
-    }
-    if (ch === '"' || ch === "'") {
-      quote = ch;
-      continue;
-    }
-    out += ch;
-  }
-  return out;
-}
-
-/** Does a command on a here-document's line run text as a script — a shell, `eval` or `source`, anywhere among its words (`sudo bash`)? */
-function runsHeredocAsScript(words: readonly string[]): boolean {
-  return words.some((word) => {
-    const name = commandWord(dequote(word));
-    return NESTED_SHELLS.has(name) || name === 'source' || name === '.' || name === 'eval';
-  });
-}
-
-/**
- * The simple commands of a script as words, quotes and backslashes kept on each word (`dequote`
- * takes them off), or `null` when a quote never closes. Commands split on `;`, `|`, `&` and newlines
- * outside quotes; words on blanks outside quotes. A backslash outside single quotes escapes the
- * next character, so the `'\''` idiom a nested script is quoted with stays one word. Substitutions
- * are kept as ordinary word characters: this must not MISS a command because of one elsewhere.
- */
-function scriptCommands(script: string): string[][] | null {
-  const commands: string[][] = [];
-  let words: string[] = [];
-  let current = '';
-  let quote: '"' | "'" | null = null;
-  /** Here-documents opened on the current line, read once it ends: their bodies are data, not commands. */
-  let heredocs: { readonly delimiter: string; readonly stripTabs: boolean }[] = [];
-  /** Where the commands of the current line start: a here-document is fed to whatever its line runs. */
-  let lineStart = 0;
-  /** Parentheses open since an arithmetic `((` / `$((` (0 outside one): a `<<` inside it is a shift, not a here-document. A subshell `(` or `$(` does not count. */
-  let arithmetic = 0;
-  /** The open arithmetic began with a bare `((` (not `$((`): in dash that is two subshells. */
-  let bareDoubleParen = false;
-  /** A here-string (`<<<`) on the current line: fed to a shell, it is a script this does not follow. */
-  let hereString = false;
-  const endWord = (): void => {
-    if (current.length > 0) words.push(current);
-    current = '';
-  };
-  for (let i = 0; i < script.length; i += 1) {
-    const ch = script[i] as string;
-    // A here-document's body (`cat > notes.md <<'EOF'` … `EOF`) starts after the line that opened it.
-    // An apostrophe in it (`It's done`) is text, never a quote.
-    if (ch === '\n' && quote === null && heredocs.length > 0) {
-      endWord();
-      if (words.length > 0) commands.push(words);
-      words = [];
-      // A here-document fed to a shell (`bash <<EOF`, `cat <<EOF | sh`) IS a script, which this
-      // reader does not follow: the script is unreadable, and asks.
-      if (commands.slice(lineStart).some(runsHeredocAsScript)) return null;
-      hereString = false;
-      let at = i + 1;
-      for (const { delimiter, stripTabs } of heredocs) {
-        let closed = false;
-        for (;;) {
-          if (at >= script.length) break;
-          const end = script.indexOf('\n', at);
-          const line = script.slice(at, end === -1 ? script.length : end);
-          at = end === -1 ? script.length : end + 1;
-          if ((stripTabs ? line.replace(/^\t+/, '') : line) === delimiter) {
-            closed = true;
-            break;
-          }
-        }
-        // A delimiter line that never comes: what was skipped may not be a body at all, so the script is unreadable (asks).
-        if (!closed) return null;
-      }
-      heredocs = [];
-      lineStart = commands.length;
-      i = at - 1;
-      continue;
-    }
-    if (quote === null) {
-      if (ch === '(' && arithmetic === 0 && script[i + 1] === '(') {
-        bareDoubleParen = script[i - 1] !== '$';
-        arithmetic = 1;
-      } else if (ch === '(' && arithmetic > 0) arithmetic += 1;
-      else if (ch === ')' && arithmetic > 0) arithmetic -= 1;
-    }
-    // `<<<` is a here-string — one word of input, no delimiter line. Kept as one operator.
-    if (quote === null && ch === '<' && script[i + 1] === '<' && script[i + 2] === '<') {
-      current += '<<<';
-      hereString = true;
-      i += 2;
-      continue;
-    }
-    // `((cat <<EOF))` is two subshells in dash (and in bash when the body is not arithmetic), with a
-    // here-document whose body is on the following lines. A `<<` inside a bare `((` with any line
-    // after it cannot be told apart from a shift, so the script is unreadable (asks). Inside `$((`,
-    // arithmetic in every POSIX shell, only a `<<` whose line ends before the `))` is.
-    if (quote === null && arithmetic > 0 && ch === '<' && script[i + 1] === '<') {
-      const close = script.indexOf('))', i);
-      const newline = script.indexOf('\n', i);
-      if (newline !== -1 && (bareDoubleParen || close === -1 || newline < close)) return null;
-    }
-    if (quote === null && arithmetic === 0 && ch === '<' && script[i + 1] === '<') {
-      const stripTabs = script[i + 2] === '-';
-      let at = i + (stripTabs ? 3 : 2);
-      while (script[at] === ' ' || script[at] === '\t') at += 1;
-      let raw = '';
-      while (at < script.length && !/[\s;|&<>()]/.test(script[at] as string)) {
-        raw += script[at];
-        at += 1;
-      }
-      const delimiter = dequote(raw);
-      if (delimiter.length === 0) return null;
-      heredocs.push({ delimiter, stripTabs });
-      endWord();
-      i = at - 1;
-      continue;
-    }
-    if (quote === "'") {
-      current += ch;
-      if (ch === "'") quote = null;
-      continue;
-    }
-    if (ch === '\\' && i + 1 < script.length) {
-      current += ch + (script[i + 1] as string);
-      i += 1;
-      continue;
-    }
-    if (quote === '"') {
-      current += ch;
-      if (ch === '"') quote = null;
-      continue;
-    }
-    if (ch === '"' || ch === "'") {
-      quote = ch;
-      current += ch;
-      continue;
-    }
-    // A `#` that starts a word, outside quotes, comments out the rest of the line: an apostrophe
-    // in `# don't …` is not a quote. Inside a word (`a#b`) or a quoted string it is an ordinary character.
-    if (ch === '#' && current.length === 0) {
-      while (i + 1 < script.length && script[i + 1] !== '\n') i += 1;
-      continue;
-    }
-    // `2>&1`, `>&2`, `<&0`: a duplicated descriptor, not a background operator.
-    if (ch === '&' && (script[i - 1] === '>' || script[i - 1] === '<')) {
-      current += ch;
-      continue;
-    }
-    if (ch === ';' || ch === '|' || ch === '&' || ch === '\n') {
-      endWord();
-      if (words.length > 0) commands.push(words);
-      words = [];
-      if (ch === '\n') {
-        if (hereString && commands.slice(lineStart).some(runsHeredocAsScript)) return null;
-        hereString = false;
-        lineStart = commands.length;
-      }
-      continue;
-    }
-    if (ch === ' ' || ch === '\t' || ch === '\r') {
-      endWord();
-      continue;
-    }
-    current += ch;
-  }
-  if (quote !== null) return null;
-  endWord();
-  if (words.length > 0) commands.push(words);
-  if ((heredocs.length > 0 || hereString) && commands.slice(lineStart).some(runsHeredocAsScript)) return null;
-  return commands;
-}
 
 /** Strip the grouping closers a subshell or brace group leaves on its last word — `(rm -rf ~)` — but never a balanced `${…}`. */
 function ungroup(word: string): string {
@@ -363,44 +164,9 @@ function targetReason(target: string, cwd: string, deps: AlwaysAskDeps): AlwaysA
   return null;
 }
 
-/** The command word with any leading `(`, `{` or `!` taken off (`( rm …`, `! rm …`). */
-function commandWord(word: string): string {
-  return basename(word.replace(/^[({!]+/, '')).toLowerCase();
-}
-
 function skipAssignments(words: readonly string[], from: number): number {
   let index = from;
   while (words[index] !== undefined && ENV_ASSIGNMENT.test(words[index] as string)) index += 1;
-  return index;
-}
-
-/** The index of the first word after a wrapper's own options (`sudo -u root -E <here>`, `timeout -s KILL 5s <here>`). */
-function skipWrapperOptions(wrapper: string, words: readonly string[], from: number): number {
-  const valued = WRAPPER_VALUE_OPTIONS[wrapper] ?? '';
-  let index = from;
-  for (;;) {
-    const word = words[index];
-    if (word === undefined) return index;
-    if (word === '--') {
-      // `--` ends the options; `timeout -- 5s rm …` still takes its DURATION next.
-      index += 1;
-      break;
-    }
-    if (word.startsWith('--')) {
-      index += !word.includes('=') && WRAPPER_LONG_VALUE_OPTIONS.has(word) ? 2 : 1;
-      continue;
-    }
-    if (word.startsWith('-') && word.length > 1) {
-      // In a cluster (`-Eu root`, `-uroot`), the first option that takes a value takes the rest of the word, or the next word when it ends the cluster.
-      const cluster = word.slice(1);
-      const at = [...cluster].findIndex((ch) => valued.includes(ch));
-      index += at !== -1 && at === cluster.length - 1 ? 2 : 1;
-      continue;
-    }
-    break;
-  }
-  // `timeout [options] DURATION command`.
-  if (wrapper === 'timeout' && words[index] !== undefined && /^\d/.test(words[index] as string)) index += 1;
   return index;
 }
 
@@ -414,7 +180,7 @@ function envSplitString(words: readonly string[], from: number): string | null {
     if (!word.startsWith('--')) {
       const at = word.indexOf('S');
       if (at > 0) return at === word.length - 1 ? (words[index + 1] ?? null) : word.slice(at + 1);
-      if (word === '-u' || word === '-C') index += 1;
+      if (word.length === 2 && takesShortValue('env', word[1] as string)) index += 1;
     }
   }
   return null;
@@ -429,33 +195,38 @@ function envSplitString(words: readonly string[], from: number): string | null {
 function commandReason(words: readonly string[], cwd: string, deps: AlwaysAskDeps, depth: number): AlwaysAskCommandReason | null {
   const start = skipAssignments(words, 0);
   let index = start;
-  let wrapped = false;
+  /**
+   * Did a wrapper in the chain hide where its command starts — a runner (`sudo`), or an option or
+   * operand the strict (`subjects`) reading of the same table cannot place? Only then may the shell
+   * be one word further than the lenient reading found it.
+   */
+  let uncertain = false;
   for (;;) {
     const word = words[index];
     if (word === undefined) break;
-    const name = commandWord(word);
-    if (!WRAPPERS.has(name)) break;
-    wrapped = true;
+    const name = commandName(word);
+    if (!looksThrough(name, 'seatbelt')) break;
+    if (!looksThrough(name, 'subjects') || skipWrapperOptions(name, words, index + 1, 'subjects') === UNREADABLE) uncertain = true;
     if (name === 'env') {
       // `env -S 'rm -rf' ~` / `--split-string`: env splits the string into words and runs them with the
       // operands after its options appended — that whole argv is the command.
       const split = envSplitString(words, index + 1);
       if (split !== null) {
-        const splitWords = scriptCommands(split);
+        const splitWords = splitCommands(split, 'seatbelt');
         if (splitWords === null) return 'unreadable_script';
-        const operands = words.slice(skipAssignments(words, skipWrapperOptions('env', words, index + 1)));
+        const operands = words.slice(skipAssignments(words, skipWrapperOptions('env', words, index + 1, 'seatbelt')));
         const reason = commandReason([...splitWords.flat().map((word) => dequote(word)), ...operands], cwd, deps, depth + 1) ?? scriptReason(split, cwd, deps, depth + 1);
         if (reason !== null) return reason;
       }
     }
-    index = skipAssignments(words, skipWrapperOptions(name, words, index + 1));
+    index = skipAssignments(words, skipWrapperOptions(name, words, index + 1, 'seatbelt'));
   }
   const program = words[index];
   if (program === undefined) return null;
-  const name = commandWord(program);
+  const name = commandName(program);
   const rest = words.slice(index + 1);
   if (SEATBELT_SHELLS.has(name)) {
-    const script = scriptArgument(rest);
+    const script = shellScriptArgument(rest, 'seatbelt');
     if (script !== null) return scriptReason(script, cwd, deps, depth + 1);
   }
   if (POWERSHELL.has(name)) {
@@ -471,14 +242,56 @@ function commandReason(words: readonly string[], cwd: string, deps: AlwaysAskDep
     const line = rest.slice(at + 1);
     return cmdReason(line.length === 1 ? (line[0] as string) : line.map((arg) => (/\s/.test(arg) && !arg.includes('"') ? `"${arg}"` : arg)).join(' '), deps);
   }
-  // A wrapper option this does not know may have hidden the shell one word further: the first
-  // shell after the wrapper that is handed a `-c` script is read too.
-  if (wrapped) {
+  // A wrapper option this does not know may have hidden the shell one word further, and a runner
+  // the table has no options for (`setsid`, `stdbuf -oL`, `xargs`) runs a program named somewhere
+  // in its arguments: the first shell after it that is handed a `-c` script is read too. Not when
+  // every wrapper was read exactly and no runner follows: then a shell later on the line is an
+  // ARGUMENT (`nice ls sh -c …` runs `ls`), and reading it would make the seatbelt disagree with
+  // the subjects (LEN-37 property test).
+  if (uncertain || isRunner(name)) {
     for (let at = start + 1; at < words.length; at += 1) {
-      if (!SEATBELT_SHELLS.has(commandWord(words[at] as string))) continue;
-      const script = scriptArgument(words.slice(at + 1));
+      if (!SEATBELT_SHELLS.has(commandName(words[at] as string))) continue;
+      const script = shellScriptArgument(words.slice(at + 1), 'seatbelt');
       if (script === null) continue;
       const reason = scriptReason(script, cwd, deps, depth + 1);
+      if (reason !== null) return reason;
+    }
+  }
+  // `su -c S`, `runuser USER -c S`, `sg GROUP S` hand a string to /bin/sh: every operand that may
+  // be that string is read as a script (a user or group name reads as a harmless command).
+  // The words are already the argv values, so the string is read as it is. A value may be glued
+  // to its option (`-c'rm -rf ~'`, `-lcS`, `--command=S`, `--session-command=S`).
+  if (SHELL_STRING_RUNNERS.has(name)) {
+    for (const word of rest) {
+      const glued = /^(?:--(?:session-)?command=|-[a-bd-zA-Z]*c(?=.))/.exec(word); // the FIRST `c`, as getopt reads it
+      if (glued === null && word.startsWith('-')) continue;
+      const reason = scriptReason(glued === null ? word : word.slice(glued[0].length), cwd, deps, depth + 1);
+      if (reason !== null) return reason;
+    }
+  }
+  // A runner the table has no options for runs a command somewhere in its arguments, after options
+  // whose values it does not know (`setsid rm -rf ~`, `ionice -c 3 rm -rf ~`, `bwrap --bind / / rm
+  // -rf ~`). Never miss it: a deleter word anywhere after the runner is read as the command, and the
+  // first wrapper or runner after it (`setsid stdbuf -oL rm`, `xargs nice rm`) is read as a command
+  // line of its own; when that finds nothing (the name was an option's value, as in `bwrap
+  // --hostname timeout … rm`), the scan for a deleter word goes on. This may ask about a deleter that
+  // is only an argument (`setsid -f ls rm -rf ~`); the seatbelt prefers asking to missing. A chain
+  // deeper than a script may nest (`setsid setsid …`) asks rather than recursing without bound.
+  if (isRunner(name)) {
+    let readNested = false;
+    /** Deleter words read so far: each read scans the words after it, so past a bound the line asks. */
+    let deleters = 0;
+    for (let at = index + 1; at < words.length; at += 1) {
+      if (!readNested && isWrapperOrRunner(commandName(words[at] as string))) {
+        readNested = true;
+        if (depth >= MAX_SCRIPT_DEPTH) return 'unreadable_script';
+        const reason = commandReason(words.slice(at), cwd, deps, depth + 1);
+        if (reason !== null) return reason;
+        continue;
+      }
+      if (!DELETER_NAMES.has(commandName(words[at] as string))) continue;
+      if ((deleters += 1) > MAX_RUNNER_DELETERS) return 'unreadable_script';
+      const reason = posixArgvReason(words, at, cwd, deps);
       if (reason !== null) return reason;
     }
   }
@@ -498,13 +311,13 @@ function posixArgvReason(words: readonly string[], commandAt: number, cwd: strin
     const at = words[commandAt];
     return at !== undefined && isOne(at) ? commandAt : -1;
   };
-  const deleterAt = locate((word) => POSIX_DELETERS.has(commandWord(word)));
+  const deleterAt = locate((word) => POSIX_DELETERS.has(commandName(word)));
   if (deleterAt === -1) {
     // Two other ways a sentence empties a folder. `find <folder> -delete` deletes the folder's
     // whole tree, and `rsync --delete <empty folder> <folder>` empties the destination.
-    const findAt = locate((word) => commandWord(word) === 'find');
+    const findAt = locate((word) => commandName(word) === 'find');
     if (findAt !== -1) return findDeleteReason(words.slice(findAt + 1), cwd, deps);
-    const rsyncAt = locate((word) => commandWord(word) === 'rsync');
+    const rsyncAt = locate((word) => commandName(word) === 'rsync');
     if (rsyncAt !== -1 && words.slice(rsyncAt + 1).some((word) => /^--delete(-all|-before|-during|-delay|-excluded)?$/.test(word))) {
       const paths = words.slice(rsyncAt + 1).filter((word) => !word.startsWith('-'));
       const destination = paths[paths.length - 1];
@@ -586,14 +399,13 @@ function findDeleteReason(args: readonly string[], cwd: string, deps: AlwaysAskD
  * than `MAX_SCRIPT_DEPTH`, or one whose quotes do not close, cannot be read — and asks.
  */
 function scriptReason(script: string, cwd: string, deps: AlwaysAskDeps, depth: number): AlwaysAskCommandReason | null {
-  const commands = depth > MAX_SCRIPT_DEPTH ? null : scriptCommands(script);
+  const commands = depth > MAX_SCRIPT_DEPTH ? null : splitCommands(script, 'seatbelt');
   if (commands === null) return 'unreadable_script';
   // `cd ~ && rm -rf .` deletes home: a later command acts in whatever folder an earlier `cd` left.
   const home = homeOf(deps);
   let dir = cwd;
-  for (let tokens of commands) {
-    while (tokens.length > 0 && LEADING_KEYWORDS.has(tokens[0] as string)) tokens = tokens.slice(1);
-    const words = tokens.map((raw) => dequote(raw));
+  for (const tokens of commands) {
+    const words = (stripKeywords(tokens, 'seatbelt') ?? []).map((raw) => dequote(raw));
     if (words[0] === 'cd' && home !== null) {
       // `cd` alone goes home; an option word (`-L`, `-P`) is stepped over; `cd -` goes back to a folder this cannot know, so the folder is left as it is.
       const destination = words.slice(1).find((word) => !word.startsWith('-'));
@@ -603,27 +415,6 @@ function scriptReason(script: string, cwd: string, deps: AlwaysAskDeps, depth: n
     }
     const reason = commandReason(words, dir, deps, depth);
     if (reason !== null) return reason;
-  }
-  return null;
-}
-
-/**
- * The script a shell is asked to run, wherever its options put it: after the first short option
- * that contains `c` (`-c`, `-lc`, `-xc`, `-o pipefail -c`), and only when one does. A shell run
- * without `-c` reads a file or its terminal, not a script on the command line.
- */
-function scriptArgument(args: readonly string[]): string | null {
-  for (let index = 0; index < args.length; index += 1) {
-    const word = args[index] as string;
-    if (word === '--') return null;
-    if (word.startsWith('--')) continue;
-    if (!word.startsWith('-')) return null;
-    // `-o` takes the next word (`-o pipefail`).
-    if (word === '-o' || word === '-O') {
-      index += 1;
-      continue;
-    }
-    if (word.slice(1).includes('c')) return args[index + 1] ?? null;
   }
   return null;
 }

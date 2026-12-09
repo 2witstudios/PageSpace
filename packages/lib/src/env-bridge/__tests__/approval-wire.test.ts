@@ -11,7 +11,7 @@ import {
 } from '../approval-wire';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { APPROVAL_SCOPES } from '../decide-approval';
+import { APPROVAL_SCOPES } from '../approval-scopes';
 
 describe('the approval wire contract (LEN-40)', () => {
   it('names the tool and offers exactly the core\'s scopes', () => {

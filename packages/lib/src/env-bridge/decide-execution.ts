@@ -90,52 +90,19 @@
  * degrades to the owner's cap rather than failing.
  */
 import { canonicalizeArgs, type Grant, type GrantOp } from './grant';
+import type { ExecutionRequest, NormalizedRequest } from './execution-request';
+
+export type { ExecutionRequest, NormalizedRequest } from './execution-request';
 import type { AdvertisedCapabilities, MachinePolicy, ServerPolicy } from './policy-types';
 import { capabilityForOp } from './intersect-capabilities';
 import { confinePath, type PathResolver } from './confine-path';
 import { scrubEnv } from './scrub-env';
-import { findApprovalCoverage, type ApprovalMatchDeps, type DurableApproval } from './decide-approval';
+import { findApprovalCoverage } from './decide-approval';
+import type { ApprovalMatchDeps } from './approval-subjects';
+import type { DurableApproval } from './approval-scopes';
 import { ALWAYS_ASK_WRITE_REASONS, sensitiveWrites, type SensitiveWrite, type SensitiveWriteReason } from './classify-write';
 import { alwaysAskCommand, type AlwaysAskCommandReason } from './always-ask';
 import { DEFAULT_ACCESS_LEVEL, levelAllowsOp, type AccessLevel } from './access-level';
-
-export interface ExecutionRequest {
-  readonly op: GrantOp;
-  /** Required (non-blank) for `exec`. */
-  readonly cmd?: string;
-  readonly args?: readonly string[];
-  /** Working directory; defaults to the machine's first root. */
-  readonly cwd?: string;
-  /** File paths named by fs operations; required (non-empty) for `fs_read` / `fs_write`. Each must confine. */
-  readonly paths?: readonly string[];
-  /**
-   * The POSIX mode each written file asks for, index-aligned with `paths` and
-   * present for `fs_write` ONLY (hardening A1). `null` where the request named
-   * no mode. A length that does not match `paths`, or an entry that is not a
-   * non-negative integer or `null`, is `malformed`.
-   */
-  readonly writeModes?: readonly (number | null)[];
-  readonly env?: Readonly<Record<string, string>>;
-  readonly timeoutMs?: number;
-  readonly maxBytes?: number;
-}
-
-export interface NormalizedRequest {
-  readonly op: GrantOp;
-  readonly cmd?: string;
-  readonly args?: readonly string[];
-  readonly cwd: string;
-  readonly paths: readonly string[];
-  /** The requested modes, index-aligned with `paths`; present for `fs_write` only. Inside `canonicalizeArgs`, so an approval cannot be replayed at another mode. */
-  readonly writeModes?: readonly (number | null)[];
-  readonly env: Readonly<Record<string, string>>;
-  /** Always a positive integer ≤ the owner's cap. */
-  readonly timeoutMs: number;
-  /** Always a positive integer ≤ the owner's cap. */
-  readonly maxBytes: number;
-  /** True when a requested limit was not honoured as given (too large, or bogus). */
-  readonly clamped: boolean;
-}
 
 export type ExecDenyReason =
   | 'malformed'

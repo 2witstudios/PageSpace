@@ -58,7 +58,7 @@ import { EnvBridgeError, getEnvBridgeClient } from '@/lib/env-bridge/bridge-clie
 import { getPendingApprovalStore, type PendingEnvApproval } from '@/lib/env-bridge/pending-approvals';
 import { getApprovalMirrorStore, getDriveEnvStore, markEnvApprovalAcknowledged, markEnvApprovalRevoked, rememberEnvApproval } from '@/lib/drive-envs/drive-envs-runtime';
 import { revokeLocalEnvApproval } from '@/lib/env-bridge/revoke';
-import { approvalExpiry } from '@pagespace/lib/env-bridge/decide-approval';
+import { approvalExpiry } from '@pagespace/lib/env-bridge/approval-scopes';
 import { approvalQuestionStands, peekPtyChannelRegistry } from '@/lib/env-bridge/pty-channels';
 import { replayToInstance, resolveHolderRoute } from '@/lib/env-bridge/instance-routing';
 
