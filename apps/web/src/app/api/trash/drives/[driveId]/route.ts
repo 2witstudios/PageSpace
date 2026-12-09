@@ -11,7 +11,7 @@ import { getDriveRecipientUserIds } from '@pagespace/lib/services/drive-member-s
 import { deleteConversationsForDrive } from '@pagespace/lib/repositories/conversation-cleanup';
 import { loadDriveLeadAuthority } from '@pagespace/lib/permissions/drive-relationship-loader';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
-import { deleteDriveHolds, purgeDriveSites } from '@/lib/drives/drive-trash-sites';
+import { deleteDriveTrashHold, purgeDriveSites } from '@/lib/drives/drive-trash-sites';
 import { callDriveAvatarStorage, mintDriveAvatarToken } from '@/lib/drives/drive-avatar-storage';
 
 const AUTH_OPTIONS = { allow: ['session'] as const, requireCSRF: true };
@@ -70,7 +70,7 @@ export async function DELETE(
     await purgeDriveSites(drive.id);
     await db.transaction(async (tx) => {
       await deleteConversationsForDrive(tx, drive.id);
-      await deleteDriveHolds(drive.id, tx);
+      await deleteDriveTrashHold(drive.id, tx);
       await tx.delete(drives).where(eq(drives.id, drive.id));
     });
 

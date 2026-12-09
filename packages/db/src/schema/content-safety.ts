@@ -256,7 +256,8 @@ export const contentReports = pgTable(
  *
  * A drive can be held more than once — by a takedown case AND by its owner's
  * suspension, or by two cases. Each holder owns one row (`holder` is
- * `case:<caseId>` or `user:<userId>`), lifting a hold removes only that row,
+ * `case:<caseId>`, `user:<userId>`, or `drive_trash` while the drive is in the
+ * trash), lifting a hold removes only that row,
  * and the drive stays parked until its last hold is gone.
  *
  * Plain text IDs, no FK (see file header): a hold is part of the case record.

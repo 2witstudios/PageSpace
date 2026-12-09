@@ -42,7 +42,8 @@ export class PublishHiddenError extends Error {
 }
 
 /**
- * A write refused because the drive's sites are held by a content-safety takedown or a user suspension. Same
+ * A write refused because the drive's sites are held by a content-safety takedown, a user suspension or the drive
+ * being in the trash. Same
  * class as the policy refusal, so every caller that already answers 403 for a hidden site does so here too; the
  * wording gives no reason.
  */
@@ -226,7 +227,7 @@ export async function reconcileAllPublishedVisibility(store: PublishedObjectStor
 }
 
 // ---------------------------------------------------------------------------
-// Content-safety holds: parking a drive's sites for a takedown or a suspension
+// Site holds: parking a drive's sites for a takedown, a suspension or the drive's trashing
 // ---------------------------------------------------------------------------
 
 export interface DriveSitesOutcome {
@@ -308,17 +309,23 @@ export async function parkDriveSites(
 
 async function insertHold(tx: Tx, input: { driveId: string; holder: SiteHoldHolder; createdBy?: string | null }): Promise<void> {
   const { holder } = input;
-  await tx
-    .insert(contentSiteHolds)
-    .values({
-      driveId: input.driveId,
-      holder: holderKey(holder),
-      source: holderSource(holder),
-      caseId: 'caseId' in holder ? holder.caseId : null,
-      userId: 'userId' in holder ? holder.userId : null,
-      createdBy: input.createdBy ?? null,
-    })
-    .onConflictDoNothing({ target: [contentSiteHolds.driveId, contentSiteHolds.holder] });
+  const insert = tx.insert(contentSiteHolds).values({
+    driveId: input.driveId,
+    holder: holderKey(holder),
+    source: holderSource(holder),
+    caseId: 'caseId' in holder ? holder.caseId : null,
+    userId: 'userId' in holder ? holder.userId : null,
+    createdBy: input.createdBy ?? null,
+  });
+  const target = [contentSiteHolds.driveId, contentSiteHolds.holder];
+  if ('driveTrash' in holder) {
+    // A trash hold placed again (a restore whose release failed left the old one behind) restarts its grace
+    // window: the sweep measures TRASH_HOLD_GRACE_MS from `createdAt`, and an old timestamp would let it lift the
+    // hold in the moment between this trash placing it and flagging the drive.
+    await insert.onConflictDoUpdate({ target, set: { createdAt: sql`now()`, createdBy: input.createdBy ?? null } });
+    return;
+  }
+  await insert.onConflictDoNothing({ target });
 }
 
 export interface ReleaseHoldOutcome extends DriveSitesOutcome {
@@ -425,9 +432,16 @@ export async function listDrivePublishPrefixes(driveId: string, executor: Execut
   return (await prefixesOfDrives([drive], executor)).map((p) => p.prefix);
 }
 
-/** Drop every hold on a drive that is being deleted for good (the table has no foreign key to cascade them). */
-export async function deleteDriveHolds(driveId: string, executor: Executor = db): Promise<void> {
-  await executor.delete(contentSiteHolds).where(eq(contentSiteHolds.driveId, driveId));
+/**
+ * Drop a drive's trash hold because the drive is being deleted for good (the table has no foreign key to cascade
+ * it). Only the trash hold: a takedown or suspension hold is part of that case's or suspension's record and is
+ * left in place. It is inert once the drive is gone (drive ids are never reused, and the sweep inner-joins
+ * `drives`), and keeping it lets the case still show it held the drive.
+ */
+export async function deleteDriveTrashHold(driveId: string, executor: Executor = db): Promise<void> {
+  await executor
+    .delete(contentSiteHolds)
+    .where(and(eq(contentSiteHolds.driveId, driveId), eq(contentSiteHolds.holder, DRIVE_TRASH_HOLDER)));
 }
 
 /**
@@ -436,6 +450,7 @@ export async function deleteDriveHolds(driveId: string, executor: Executor = db)
  */
 export const TRASH_HOLD_GRACE_MS = 15 * 60 * 1000;
 
+/** A whole drive that failed in the trash pass. `drive:<id>` is not a host prefix: no hostname or subdomain has a colon. */
 const failedDrive = (driveId: string, error: unknown): PrefixOutcome => ({
   prefix: `drive:${driveId}`,
   action: 'failed',

@@ -14,10 +14,10 @@ const {
   mockMintDriveAvatarToken,
   mockCallDriveAvatarStorage,
   mockPurgeDriveSites,
-  mockDeleteDriveHolds,
+  mockDeleteDriveTrashHold,
 } = vi.hoisted(() => ({
   mockPurgeDriveSites: vi.fn(),
-  mockDeleteDriveHolds: vi.fn(),
+  mockDeleteDriveTrashHold: vi.fn(),
   mockMintDriveAvatarToken: vi.fn(),
   mockCallDriveAvatarStorage: vi.fn(),
   mockFindDrive: vi.fn(),
@@ -77,7 +77,7 @@ vi.mock('@/lib/drives/drive-avatar-storage', () => ({
 }));
 vi.mock('@/lib/drives/drive-trash-sites', () => ({
   purgeDriveSites: (...args: unknown[]) => mockPurgeDriveSites(...args),
-  deleteDriveHolds: (...args: unknown[]) => mockDeleteDriveHolds(...args),
+  deleteDriveTrashHold: (...args: unknown[]) => mockDeleteDriveTrashHold(...args),
 }));
 vi.mock('next/server', () => ({
   NextResponse: {
@@ -105,7 +105,7 @@ beforeEach(() => {
   mockMintDriveAvatarToken.mockResolvedValue('drive-token');
   mockCallDriveAvatarStorage.mockResolvedValue(new Response(JSON.stringify({ success: true }), { status: 200 }));
   mockPurgeDriveSites.mockResolvedValue(undefined);
-  mockDeleteDriveHolds.mockResolvedValue(undefined);
+  mockDeleteDriveTrashHold.mockResolvedValue(undefined);
 });
 
 describe('DELETE /api/trash/drives/[driveId]: published sites', () => {
@@ -115,7 +115,7 @@ describe('DELETE /api/trash/drives/[driveId]: published sites', () => {
     expect(mockPurgeDriveSites).toHaveBeenCalledWith('drive-1');
     expect(mockPurgeDriveSites.mock.invocationCallOrder[0]).toBeLessThan(mockDeleteWhere.mock.invocationCallOrder[0]);
     // In the same transaction as the drive delete: content_site_holds has no foreign key to cascade.
-    expect(mockDeleteDriveHolds).toHaveBeenCalledWith('drive-1', expect.anything());
+    expect(mockDeleteDriveTrashHold).toHaveBeenCalledWith('drive-1', expect.anything());
   });
 
   it('refuses the delete when the site objects could not be cleared, so a parked copy is never orphaned', async () => {
@@ -123,7 +123,7 @@ describe('DELETE /api/trash/drives/[driveId]: published sites', () => {
 
     expect((await DELETE(makeRequest(), context)).status).toBe(500);
     expect(mockDeleteWhere).not.toHaveBeenCalled();
-    expect(mockDeleteDriveHolds).not.toHaveBeenCalled();
+    expect(mockDeleteDriveTrashHold).not.toHaveBeenCalled();
   });
 
   it('touches no storage for a requester without lead authority', async () => {

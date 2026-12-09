@@ -5,7 +5,7 @@ const mocks = vi.hoisted(() => ({
   releaseDriveHold: vi.fn(),
   isDriveSiteHeld: vi.fn(),
   listDrivePublishPrefixes: vi.fn(),
-  deleteDriveHolds: vi.fn(),
+  deleteDriveTrashHold: vi.fn(),
   clearPublishedPrefix: vi.fn(),
   isPublishConfigured: vi.fn(),
   logError: vi.fn(),
@@ -17,7 +17,7 @@ vi.mock('@pagespace/lib/organizations/published-visibility', () => ({
   releaseDriveHold: mocks.releaseDriveHold,
   isDriveSiteHeld: mocks.isDriveSiteHeld,
   listDrivePublishPrefixes: mocks.listDrivePublishPrefixes,
-  deleteDriveHolds: mocks.deleteDriveHolds,
+  deleteDriveTrashHold: mocks.deleteDriveTrashHold,
 }));
 vi.mock('@/lib/canvas/published-storage', () => ({
   clearPublishedPrefix: mocks.clearPublishedPrefix,

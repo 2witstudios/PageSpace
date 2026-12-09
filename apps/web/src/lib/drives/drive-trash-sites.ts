@@ -2,7 +2,7 @@ import 'server-only';
 
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import {
-  deleteDriveHolds,
+  deleteDriveTrashHold,
   isDriveSiteHeld,
   listDrivePublishPrefixes,
   parkDriveSites,
@@ -81,8 +81,8 @@ export async function bringRestoredDriveSitesBack(driveId: string): Promise<Rest
 
 /**
  * Delete every published and parked object of a drive, because the drive is being deleted for good. Call while the
- * drive's rows still exist (its subdomain and custom domains name the prefixes), and drop its holds with
- * `deleteDriveHolds` in the same transaction that deletes the drive. Throws on a storage failure so the delete is
+ * drive's rows still exist (its subdomain and custom domains name the prefixes), and drop its trash hold with
+ * `deleteDriveTrashHold` in the same transaction that deletes the drive. Throws on a storage failure so the delete is
  * refused and can be retried, rather than leaving a parked copy that the reconcile sweep would restore onto
  * whichever drive next claims the subdomain or domain.
  */
@@ -93,4 +93,5 @@ export async function purgeDriveSites(driveId: string): Promise<void> {
   }
 }
 
-export { deleteDriveHolds };
+// Re-exported so the permanent-delete route takes everything about a drive's sites from this one module.
+export { deleteDriveTrashHold };

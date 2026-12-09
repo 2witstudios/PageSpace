@@ -31,7 +31,7 @@ import {
   UserStillSuspendedError,
   DRIVE_TRASH_HOLDER,
   TRASH_HOLD_GRACE_MS,
-  deleteDriveHolds,
+  deleteDriveTrashHold,
   listDrivePublishPrefixes,
   reconcileDriveTrashHolds,
 } from '../published-visibility';
@@ -438,13 +438,27 @@ describe('drive trash holds', () => {
     expect(publicKeys(w.personalSite)).toEqual([]);
   });
 
-  it('lists every prefix a drive publishes under, and drops all its holds for a permanent delete', async () => {
+  it('lists every prefix a drive publishes under, and a permanent delete drops only the trash hold', async () => {
     expect((await listDrivePublishPrefixes(w.personalDrive)).sort()).toEqual([w.personalDomain, w.personalSite].sort());
     expect(await listDrivePublishPrefixes(w.unpublishedDrive)).toEqual([]);
 
     await parkDriveSites({ driveId: w.personalDrive, holder: { driveTrash: true } }, w.store);
     await parkDriveSites({ driveId: w.personalDrive, holder: { caseId: 'case-1' } }, w.store);
-    await deleteDriveHolds(w.personalDrive);
-    expect(await db.select().from(contentSiteHolds).where(eq(contentSiteHolds.driveId, w.personalDrive))).toEqual([]);
+    await deleteDriveTrashHold(w.personalDrive);
+    // The takedown case's hold is part of the case record and stays.
+    const left = await db.select().from(contentSiteHolds).where(eq(contentSiteHolds.driveId, w.personalDrive));
+    expect(left.map((h) => h.holder)).toEqual(['case:case-1']);
+  });
+
+  it('placing a trash hold again restarts its grace window, so the sweep cannot lift it before the drive is flagged', async () => {
+    await parkDriveSites({ driveId: w.personalDrive, holder: { driveTrash: true } }, w.store);
+    await ageTrashHold(w.personalDrive);
+
+    // Trashed again: the hold is re-placed a moment before the flag, and the sweep runs in between.
+    await parkDriveSites({ driveId: w.personalDrive, holder: { driveTrash: true } }, w.store);
+    await reconcileDriveTrashHolds(w.store);
+
+    expect(await trashHolds(w.personalDrive)).toHaveLength(1);
+    expect(publicKeys(w.personalSite)).toEqual([]);
   });
 });
