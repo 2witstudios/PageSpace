@@ -64,7 +64,9 @@ const HOSTNAME_ISSUED_STATUSES = new Set(['ready', 'active']);
  */
 export function isCertificateIssued(cert: FlyCertificate): boolean {
   const entries = Array.isArray(cert.certificates) ? cert.certificates : [];
-  if (entries.some((entry) => entry?.status === CERT_ENTRY_ACTIVE)) return true;
+  if (entries.some(
+    (entry) => typeof entry?.status === 'string' && entry.status.toLowerCase() === CERT_ENTRY_ACTIVE,
+  )) return true;
   return typeof cert.status === 'string' && HOSTNAME_ISSUED_STATUSES.has(cert.status.toLowerCase());
 }
 

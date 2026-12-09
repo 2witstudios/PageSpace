@@ -348,6 +348,10 @@ describe('isCertificateIssued', () => {
     ).toBe(true);
   });
 
+  it('given a per-certificate status in a different case, should still be true', () => {
+    expect(isCertificateIssued({ status: 'pending_validation', certificates: [{ status: 'Active' }] })).toBe(true);
+  });
+
   it('given a hostname-level Ready in any case, should be true', () => {
     expect(isCertificateIssued({ status: 'ready' })).toBe(true);
     expect(isCertificateIssued({ status: 'Ready' })).toBe(true);
