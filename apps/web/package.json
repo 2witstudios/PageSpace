@@ -12,6 +12,7 @@
     "prepare": "next-ws patch --yes",
     "census": "bun --tsconfig-override scripts/tsconfig.census.json scripts/collab-content-census.ts",
     "backfill:content-mode": "bun scripts/backfill-mislabelled-content-mode.ts",
+    "backfill:stranded-publishes": "bun --conditions react-server --tsconfig-override scripts/tsconfig.census.json scripts/backfill-stranded-publishes.ts",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage"
   },

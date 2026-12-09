@@ -1,0 +1,1 @@
+- **Pages moved to another drive before the move-unpublish fix are taken off their old site.** A one-off backfill (`bun run backfill:stranded-publishes` in `apps/web`) unpublishes pages still served as frozen copies on a drive they had left, including their home-page and custom-domain copies. Run `--dry-run` first to count them per drive.
