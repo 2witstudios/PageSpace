@@ -181,6 +181,10 @@ vi.mock('@pagespace/lib/memory/memory-pages', async (importOriginal) => {
   };
 });
 
+vi.mock('@/lib/drives/drive-trash-sites', () => ({
+  takeTrashedDriveSitesOffline: vi.fn().mockResolvedValue({ status: 'parked' }),
+  bringRestoredDriveSitesBack: vi.fn().mockResolvedValue({ status: 'restored' }),
+}));
 vi.mock('@/lib/canvas/publish-page', () => ({
   syncPublishedHomeRoot: vi.fn(),
 }));
@@ -220,6 +224,7 @@ import {
   MEMORY_PAGE_MOVE_ERROR,
 } from '@pagespace/lib/memory/memory-pages';
 import { broadcastPageEvent } from '@/lib/websocket';
+import { takeTrashedDriveSitesOffline, bringRestoredDriveSitesBack } from '@/lib/drives/drive-trash-sites';
 import type { ToolExecutionContext } from '../../core/types';
 
 const mockCanUserEditPage = vi.mocked(canUserEditPage);
@@ -1510,6 +1515,10 @@ describe('page-write-tools', () => {
       expect(result.type).toBe('drive');
       expect(result.name).toBe('My Drive');
       expect(mockDriveRepo.trash).toHaveBeenCalledWith('drive-1');
+      // The published site goes offline before the drive is flagged, as in DELETE /api/drives/[driveId].
+      expect(vi.mocked(takeTrashedDriveSitesOffline)).toHaveBeenCalledWith('drive-1', 'user-123');
+      expect(vi.mocked(takeTrashedDriveSitesOffline).mock.invocationCallOrder[0])
+        .toBeLessThan(mockDriveRepo.trash.mock.invocationCallOrder[0]);
     });
 
     it('rejects when confirmDriveName does not match the drive name', async () => {
@@ -1734,6 +1743,10 @@ describe('page-write-tools', () => {
       expect(result.type).toBe('drive');
       expect(result.name).toBe('My Drive');
       expect(mockDriveRepo.restore).toHaveBeenCalledWith('drive-1');
+      // The site comes back only after the flag is clear, so the reconcile sweep cannot re-hold it.
+      expect(vi.mocked(bringRestoredDriveSitesBack)).toHaveBeenCalledWith('drive-1');
+      expect(mockDriveRepo.restore.mock.invocationCallOrder[0])
+        .toBeLessThan(vi.mocked(bringRestoredDriveSitesBack).mock.invocationCallOrder[0]);
     });
 
     it('rejects when the drive is not in trash', async () => {

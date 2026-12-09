@@ -71,7 +71,12 @@ vi.mock('@pagespace/lib/monitoring/activity-logger', () => ({
   logDriveActivity: vi.fn(),
 }));
 
+vi.mock('@/lib/drives/drive-trash-sites', () => ({
+  bringRestoredDriveSitesBack: vi.fn().mockResolvedValue({ status: 'restored' }),
+}));
+
 import { POST } from '../route';
+import { bringRestoredDriveSitesBack } from '@/lib/drives/drive-trash-sites';
 import { db } from '@pagespace/db/db';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { broadcastDriveEvent, createDriveEventPayload } from '@/lib/websocket';
@@ -235,6 +240,27 @@ describe('POST /api/drives/[driveId]/restore', () => {
         })
       );
     });
+
+    it('brings the published site back AFTER the trashed flag is cleared, so the sweep cannot re-hold it', async () => {
+      const drive = createDriveFixture({ id: mockDriveId, name: 'Test', isTrashed: true });
+      vi.mocked(db.query.drives.findFirst).mockResolvedValue(drive);
+
+      const response = await POST(new Request(`https://example.com/api/drives/${mockDriveId}/restore`, { method: 'POST' }), createContext(mockDriveId));
+
+      expect(response.status).toBe(200);
+      expect(bringRestoredDriveSitesBack).toHaveBeenCalledWith(mockDriveId);
+      expect(mockSetFn.mock.invocationCallOrder[0])
+        .toBeLessThan(vi.mocked(bringRestoredDriveSitesBack).mock.invocationCallOrder[0]);
+    });
+
+    it('does not touch the site of a drive that is not in the trash', async () => {
+      vi.mocked(db.query.drives.findFirst).mockResolvedValue(createDriveFixture({ id: mockDriveId, name: 'Test', isTrashed: false }));
+
+      const response = await POST(new Request(`https://example.com/api/drives/${mockDriveId}/restore`, { method: 'POST' }), createContext(mockDriveId));
+
+      expect(response.status).toBe(400);
+      expect(bringRestoredDriveSitesBack).not.toHaveBeenCalled();
+    });
   });
 
   describe('boundary obligations', () => {
@@ -278,7 +304,7 @@ describe('POST /api/drives/[driveId]/restore', () => {
           actorDisplayName: 'Test User',
           metadata: undefined,
           previousValues: { isTrashed: true },
-          newValues: { isTrashed: false },
+          newValues: { isTrashed: false, publishedSites: 'restored' },
         })
       );
     });

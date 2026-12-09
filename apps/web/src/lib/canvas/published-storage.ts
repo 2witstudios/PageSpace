@@ -624,3 +624,19 @@ export function createPublishedObjectStore(): PublishedObjectStore {
     },
   };
 }
+
+/**
+ * The publish bucket as an object store for site holds, or — with no publish bucket configured — a store that
+ * lists nothing. With no bucket nothing is published, so there is nothing to move, and the hold logic (the row
+ * that refuses writes) still runs unchanged.
+ */
+export function createPublishedObjectStoreOrEmpty(): PublishedObjectStore {
+  if (isPublishConfigured()) return createPublishedObjectStore();
+  return {
+    listKeys: async () => [],
+    listPrefixes: async () => [],
+    exists: async () => false,
+    copy: async () => undefined,
+    remove: async () => undefined,
+  };
+}

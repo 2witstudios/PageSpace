@@ -67,8 +67,11 @@ export type ContentReportSource = 'signed_in' | 'anonymous';
 /** Which takedown a case runs. Stored on the snapshot so a rerun does the same thing. */
 export type ContentTakedownKind = 'global' | 'unpublish_page' | 'park_drive' | 'avatar' | 'park_user_sites';
 
-/** Why a drive's published sites are held off the public bucket. */
-export type ContentSiteHoldSource = 'takedown' | 'user_suspension';
+/**
+ * Why a drive's published sites are held off the public bucket. `drive_trash`: the drive is in the trash, and its
+ * sites come back only when it is restored.
+ */
+export type ContentSiteHoldSource = 'takedown' | 'user_suspension' | 'drive_trash';
 
 /**
  * Who and what was involved at the moment the case was opened, copied here so
@@ -253,7 +256,8 @@ export const contentReports = pgTable(
  *
  * A drive can be held more than once — by a takedown case AND by its owner's
  * suspension, or by two cases. Each holder owns one row (`holder` is
- * `case:<caseId>` or `user:<userId>`), lifting a hold removes only that row,
+ * `case:<caseId>`, `user:<userId>`, or `drive_trash` while the drive is in the
+ * trash), lifting a hold removes only that row,
  * and the drive stays parked until its last hold is gone.
  *
  * Plain text IDs, no FK (see file header): a hold is part of the case record.

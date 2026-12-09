@@ -1,6 +1,7 @@
 import { recordOrgPowerDriveAction } from '@pagespace/lib/permissions/drive-relationship-loader';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
+import { takeTrashedDriveSitesOffline } from '@/lib/drives/drive-trash-sites';
 import { getDriveById, getDriveWithAccess, updateDrive, trashDrive, isValidDriveHomePage, isValidDriveNotFoundPage } from '@pagespace/lib/services/drive-service';
 import { isReservedDriveName, isHomeDrive, homeDriveActionError } from '@pagespace/lib/services/drive-guards';
 import { loggers } from '@pagespace/lib/logging/logger-config'
@@ -368,6 +369,10 @@ export async function DELETE(
     // Get recipients BEFORE trashing (ensures we have valid member list)
     const recipientUserIds = await getDriveRecipientUserIds(driveId);
 
+    // Take the published site (subdomain and custom domains) offline BEFORE the drive is flagged: the edge reads
+    // only the bucket, so the flag alone would leave it served. Throws only if the hold could not be placed.
+    const sites = await takeTrashedDriveSitesOffline(driveId, userId);
+
     // Move drive to trash
     await trashDrive(driveId);
 
@@ -405,7 +410,7 @@ export async function DELETE(
       ...actorInfo,
       metadata: isMCP ? { source: 'mcp' } : undefined,
       previousValues: { isTrashed: drive.isTrashed },
-      newValues: { isTrashed: true },
+      newValues: { isTrashed: true, publishedSites: sites.status },
     });
 
     auditRequest(request, { eventType: 'data.delete', userId, resourceType: 'drive', resourceId: driveId, details: { operation: 'trash' } });
