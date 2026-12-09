@@ -45,6 +45,7 @@ vi.mock('@pagespace/lib/services/fly/flaps-client', () => ({
 
 import {
   addCertificate,
+  isCertificateIssued,
   ownershipRequirementOf,
   recheckCertificate,
   removeCertificate,
@@ -62,6 +63,55 @@ const PENDING = {
     ownership: { name: `_fly-ownership.${HOSTNAME}`, app_value: 'app-ABC', org_value: 'org-XYZ' },
   },
   validation: { ownership_txt_configured: false },
+};
+
+/**
+ * The shape the live REST API returns for an ISSUED certificate, taken from
+ * `GET /v1/apps/pagespace-proxy/certificates/jonowoodall.com` (ownership values
+ * replaced). Note the two levels disagree: the hostname says `'Ready'`, each
+ * certificate says `'active'`. Comparing the hostname-level status to `'active'`
+ * is what left every custom domain in provisioning.
+ */
+const REAL_ISSUED = {
+  hostname: 'jonowoodall.com',
+  configured: true,
+  status: 'Ready',
+  acme_requested: true,
+  dns_provider: 'cloudflare',
+  rate_limited_until: null,
+  certificates: [
+    {
+      source: 'fly',
+      status: 'active',
+      created_at: '2026-12-08T17:02:11Z',
+      expires_at: '2027-03-08T17:02:10Z',
+      issued: [
+        { type: 'ecdsa', certificate_authority: 'lets_encrypt', expires_at: '2027-03-08T17:02:10Z' },
+        { type: 'rsa', certificate_authority: 'lets_encrypt', expires_at: '2027-03-08T17:02:10Z' },
+      ],
+    },
+  ],
+  dns_requirements: {
+    a: ['66.241.124.1'],
+    aaaa: ['2a09:8280:1::1:aaaa'],
+    cname: 'pagespace-proxy.fly.dev',
+    acme_challenge: {
+      name: '_acme-challenge.jonowoodall.com',
+      target: 'jonowoodall.com.abc123.flydns.net',
+    },
+    ownership: {
+      name: '_fly-ownership.jonowoodall.com',
+      app_value: 'app-REDACTED',
+      org_value: 'org-REDACTED',
+    },
+  },
+  validation: {
+    alpn_configured: true,
+    dns_configured: true,
+    http_configured: true,
+    ownership_txt_configured: false,
+  },
+  validation_errors: [],
 };
 
 beforeEach(() => {
@@ -142,6 +192,16 @@ describe('addCertificate — reads before it writes', () => {
       configured: true,
     });
     expect(await addCertificate(APP_NAME, HOSTNAME)).toMatchObject({ ok: true, configured: false });
+  });
+
+  it('given the real REST shape of an issued cert (hostname status "Ready"), should call it configured', async () => {
+    getCertificateMock.mockResolvedValueOnce(REAL_ISSUED);
+
+    expect(await addCertificate(APP_NAME, 'jonowoodall.com')).toMatchObject({
+      ok: true,
+      configured: true,
+      status: 'Ready',
+    });
   });
 
   it('given a Fly failure, should degrade to ok:false rather than throw into the settings page', async () => {
@@ -274,5 +334,37 @@ describe('ownershipRequirementOf — a half-populated requirement names nothing 
     ['no values', { name: 'n' }],
   ])('given a requirement with %s, should return null rather than an instruction with blanks in it', (_l, ownership) => {
     expect(ownershipRequirementOf({ dns_requirements: { ownership } })).toBeNull();
+  });
+});
+
+describe('isCertificateIssued', () => {
+  it('given the real issued response, should be true', () => {
+    expect(isCertificateIssued(REAL_ISSUED)).toBe(true);
+  });
+
+  it('given only an active per-certificate entry, should be true whatever the hostname status says', () => {
+    expect(
+      isCertificateIssued({ status: 'Awaiting certificates', certificates: [{ status: 'active' }] }),
+    ).toBe(true);
+  });
+
+  it('given a per-certificate status in a different case, should still be true', () => {
+    expect(isCertificateIssued({ status: 'pending_validation', certificates: [{ status: 'Active' }] })).toBe(true);
+  });
+
+  it('given a hostname-level Ready in any case, should be true', () => {
+    expect(isCertificateIssued({ status: 'ready' })).toBe(true);
+    expect(isCertificateIssued({ status: 'Ready' })).toBe(true);
+  });
+
+  it('given DNS configured but nothing issued yet, should be false', () => {
+    expect(
+      isCertificateIssued({
+        ...REAL_ISSUED,
+        status: 'pending_validation',
+        certificates: [{ source: 'fly', status: 'pending_ownership' }],
+      }),
+    ).toBe(false);
+    expect(isCertificateIssued({ status: 'pending_validation', configured: true, certificates: [] })).toBe(false);
   });
 });

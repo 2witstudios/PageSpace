@@ -38,8 +38,37 @@ import {
   type FlyCertificate,
 } from '@pagespace/lib/services/fly/flaps-client';
 
-/** A certificate is live and servable when Fly reports its status as active. */
-const CERT_ACTIVE_STATUS = 'active';
+/** The per-certificate status Fly gives an issued certificate. */
+const CERT_ENTRY_ACTIVE = 'active';
+
+/**
+ * Hostname-level statuses that mean "a certificate is issued". The live REST
+ * API answers `'Ready'`; `'active'` is accepted too because it is the
+ * documented value and what the per-certificate entries carry.
+ */
+const HOSTNAME_ISSUED_STATUSES = new Set(['ready', 'active']);
+
+/**
+ * Whether Fly has actually ISSUED a certificate for this hostname.
+ *
+ * The real response (`GET /v1/apps/{app}/certificates/{hostname}`) for an issued
+ * cert is `{status: 'Ready', configured: true, certificates: [{status: 'active'}]}`.
+ * This used to compare the hostname-level `status` to `'active'`, which the live
+ * API never returns there — so reconcile never marked a domain active and every
+ * custom domain sat in `provisioning` forever.
+ *
+ * Either signal suffices: an issued per-certificate entry, or a hostname-level
+ * status of Ready/active (case-insensitive, since the two levels disagree on
+ * case). Still NOT keyed off the `configured` boolean, which reflects DNS and
+ * can be true for minutes before a certificate exists.
+ */
+export function isCertificateIssued(cert: FlyCertificate): boolean {
+  const entries = Array.isArray(cert.certificates) ? cert.certificates : [];
+  if (entries.some(
+    (entry) => typeof entry?.status === 'string' && entry.status.toLowerCase() === CERT_ENTRY_ACTIVE,
+  )) return true;
+  return typeof cert.status === 'string' && HOSTNAME_ISSUED_STATUSES.has(cert.status.toLowerCase());
+}
 
 function resolveToken(): string {
   return process.env.FLY_API_TOKEN || process.env.FLY_MACHINES_ORG_TOKEN || '';
@@ -107,11 +136,10 @@ function certToResponse(cert: FlyCertificate | null): FlyCertResponse {
   if (!cert) return { ok: false, error: 'Fly did not return a certificate' };
   return {
     ok: true,
-    // Keyed off `status`, not the `configured` boolean: `configured` reflects DNS
-    // configuration, and a hostname can be correctly configured for minutes
-    // before a certificate is actually issued. This is the same distinction the
-    // GraphQL path drew with `clientStatus === 'Ready'`.
-    configured: cert.status === CERT_ACTIVE_STATUS,
+    // Keyed off issuance, not the `configured` boolean: `configured` reflects
+    // DNS configuration, and a hostname can be correctly configured for minutes
+    // before a certificate is actually issued.
+    configured: isCertificateIssued(cert),
     status: typeof cert.status === 'string' ? cert.status : undefined,
     ownership: ownershipRequirementOf(cert),
     ownershipTxtConfigured: cert.validation?.ownership_txt_configured === true,

@@ -758,6 +758,22 @@ export interface FlyCertificateValidation {
 }
 
 /**
+ * One issued (or in-flight) certificate under a hostname. A hostname can hold
+ * several — Fly issues ECDSA and RSA, and a customer can import their own — so
+ * the hostname-level `status` and these per-certificate ones are different
+ * questions.
+ */
+export interface FlyCertificateEntry {
+  /** `'fly' | 'custom'`. */
+  source?: string;
+  /** Per-certificate lifecycle; `'active'` once Fly has issued it. */
+  status?: string;
+  created_at?: string;
+  expires_at?: string;
+  [key: string]: unknown;
+}
+
+/**
  * A hostname's certificate state.
  *
  * Named fields are the ones we read; the index signature preserves everything
@@ -766,9 +782,18 @@ export interface FlyCertificateValidation {
  */
 export interface FlyCertificate {
   hostname?: string;
-  /** `'pending_validation' | 'active'` are the documented values. */
+  /**
+   * HOSTNAME-level status. The live API answers `'Ready'` once a certificate is
+   * issued (observed on `GET /v1/apps/{app}/certificates/{hostname}`), not the
+   * `'active'` the docs suggest — `'active'` is what each entry of
+   * {@link FlyCertificate.certificates} carries. Compare case-insensitively and
+   * prefer the per-certificate status; see `isCertificateIssued` in
+   * `apps/web/src/lib/fly/certs.ts`.
+   */
   status?: string;
   configured?: boolean;
+  /** The certificates issued for this hostname, each with its own status. */
+  certificates?: FlyCertificateEntry[];
   acme_requested?: boolean;
   dns_provider?: string;
   rate_limited_until?: string | null;

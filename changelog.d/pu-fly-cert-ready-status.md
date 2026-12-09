@@ -1,0 +1,1 @@
+- Custom domains now go live once Fly issues their certificate, instead of staying in provisioning forever.
