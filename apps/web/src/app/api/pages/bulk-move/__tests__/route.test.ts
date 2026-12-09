@@ -114,6 +114,7 @@ vi.mock('@pagespace/db/db', () => {
         drives: { findFirst: vi.fn() },
         driveMembers: { findFirst: vi.fn() },
         pages: { findFirst: vi.fn(), findMany: vi.fn() },
+        publishedPages: { findMany: vi.fn().mockResolvedValue([]) },
       },
       transaction,
     },
@@ -124,6 +125,7 @@ vi.mock('@pagespace/db/operators', () => ({
   and: vi.fn((...args: unknown[]) => args),
   eq: vi.fn((a: unknown, b: unknown) => [a, b]),
   inArray: vi.fn((a: unknown, b: unknown) => [a, b]),
+  ne: vi.fn((a: unknown, b: unknown) => [a, b]),
   desc: vi.fn((a: unknown) => a),
   isNull: vi.fn((a: unknown) => a),
   isNotNull: vi.fn((a: unknown) => ({ _isNotNull: true, col: a })),
@@ -141,6 +143,16 @@ vi.mock('@/services/api/task-sync-service', () => ({
   // The move service now also scrubs drive-scoped task associations (agent
   // assignees, workflow triggers) for the moved roots and their descendants.
   scrubDriveScopedTaskAssociations: vi.fn().mockResolvedValue(undefined),
+}));
+
+vi.mock('@pagespace/db/schema/published-pages', () => ({
+  publishedPages: { pageId: 'publishedPages.pageId', driveId: 'publishedPages.driveId' },
+}));
+
+// The move service unpublishes moved pages from the drive they left; that path
+// is covered by the service's own tests.
+vi.mock('@/lib/canvas/unpublish-page', () => ({
+  unpublishPage: vi.fn().mockResolvedValue({ unpublished: false }),
 }));
 
 vi.mock('@/lib/canvas/publish-page', () => ({
