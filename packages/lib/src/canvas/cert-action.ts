@@ -10,7 +10,7 @@ export type FlyCertResponse =
       /** Fly reports the certificate as live and servable for this hostname. */
       configured: boolean;
       /**
-       * Fly's raw status string (`'pending_validation' | 'active'` on the REST
+       * Fly's raw hostname-level status string (`'pending_validation' | 'Ready'` on the REST
        * certificates resource). Carried alongside `configured` rather than
        * replacing it so the decision below stays a boolean question while the
        * exact state is still available for logs and the settings UI.
