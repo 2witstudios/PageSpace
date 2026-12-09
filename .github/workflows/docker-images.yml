@@ -137,6 +137,10 @@ jobs:
             build_args: |
               NEXT_PUBLIC_REALTIME_URL=https://pagespace.ai
               NEXT_PUBLIC_COOKIE_DOMAIN=.pagespace.ai
+              # Same publish edge as the web leg: settings/domains shows these.
+              NEXT_PUBLIC_PUBLISH_EDGE_IPV4=137.66.4.209
+              NEXT_PUBLIC_PUBLISH_EDGE_IPV6=2a09:8280:1::118:198f:0
+              NEXT_PUBLIC_PUBLISH_EDGE_CNAME_TARGET=pagespace-proxy.fly.dev
           - service: marketing
             dockerfile: apps/marketing/Dockerfile
             context: .
