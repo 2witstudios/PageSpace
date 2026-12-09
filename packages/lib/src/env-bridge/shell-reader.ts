@@ -633,8 +633,10 @@ function readWord(script: string, from: number): { readonly raw: string; readonl
       continue;
     }
     if (ch === "'" || ch === '"') {
-      const close = script.indexOf(ch, at + 1);
-      if (close === -1 || script.slice(at, close).includes('\n')) return null;
+      // Inside double quotes a backslash escapes the next character (`<<"E\"F"` is `E"F`), as `dequote` reads it.
+      let close = at + 1;
+      while (close < script.length && script[close] !== ch) close += ch === '"' && script[close] === '\\' ? 2 : 1;
+      if (close >= script.length || script.slice(at, close).includes('\n')) return null;
       at = close + 1;
       continue;
     }

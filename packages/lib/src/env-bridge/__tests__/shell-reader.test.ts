@@ -452,6 +452,30 @@ describe('the re-review at bdb8e938a and CodeRabbit on #3120', () => {
   });
 });
 
+describe('CodeRabbit on #3120 after the LEN-40 merge', () => {
+  it('a double-quoted here-document delimiter keeps an escaped quote (`<<"E\\"F"` ends at `E"F`)', () => {
+    expect(shellCommandWords('cat <<"E\\"F"\nbody\nE"F\nls')).toEqual(['cat', 'ls']);
+    expect(seatbelt('cat <<"E\\"F"\nx\nE"F\nrm -rf ~')).toBe('delete_home');
+    expect(seatbelt('cat <<"EOF\nrm -rf ~')).toBe('unreadable_script');
+  });
+
+  it('only a builtin operand that names a variable can change program lookup', () => {
+    expect(shellCommandWords('echo PATH=/tmp')).toEqual(['echo']);
+    for (const script of ['export PATH=/tmp; ls', 'read PATH; ls', 'printf -v PATH %s /tmp; ls', 'unset PATH; ls']) {
+      expect(indirect(script), script).toBe(true);
+    }
+  });
+
+  it('a runner handed many deleter words reads a bounded number of them, then asks', () => {
+    const many = `xargs printf %s ${'rm '.repeat(8192)}`;
+    const started = performance.now();
+    expect(seatbelt(many)).toBe('unreadable_script');
+    expect(performance.now() - started).toBeLessThan(1000);
+    expect(seatbelt('xargs printf %s rm rm')).toBeNull();
+    expect(seatbelt('setsid rm x rm -rf ~')).toBe('delete_home');
+  });
+});
+
 // ---- the cross-consumer property --------------------------------------------
 
 /** mulberry32: a small seeded generator, so a failure names a script that reproduces. */

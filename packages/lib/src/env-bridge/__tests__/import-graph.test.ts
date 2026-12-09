@@ -9,13 +9,18 @@
 import { describe, expect, it } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import ts from 'typescript';
 
 const DIR = join(import.meta.dirname, '..');
-/** `import … from './x'`, `export … from './x'`, and a side-effect `import './x'`. */
-const IMPORT = /^\s*(?:import|export)\b(?:[^;]*?\bfrom)?\s*'\.\/([\w-]+)(?:\.js)?'/gm;
-
+/**
+ * The sibling modules a source file imports, read by the TypeScript scanner: `import … from`,
+ * `export … from`, a side-effect `import`, either quote, and never text inside a comment.
+ */
 function importsOf(source: string): string[] {
-  return [...source.matchAll(IMPORT)].map((match) => match[1] as string);
+  return ts
+    .preProcessFile(source, true, true)
+    .importedFiles.map((file) => /^\.\/([\w-]+?)(?:\.js)?$/.exec(file.fileName)?.[1])
+    .filter((name): name is string => name !== undefined);
 }
 
 function graph(): Map<string, string[]> {
@@ -62,6 +67,9 @@ describe('env-bridge import graph', () => {
 
   it('sees every form of relative import, a side-effect one included, and a cycle closed through it', () => {
     expect(importsOf("import './always-ask';")).toEqual(['always-ask']);
+    expect(importsOf('import "./always-ask";')).toEqual(['always-ask']);
+    expect(importsOf("/*\nimport './always-ask';\n*/\n// import './grant';")).toEqual([]);
+    expect(findCycle(new Map([['shell-reader', importsOf('import "./always-ask";')], ['always-ask', ['shell-reader']]]))).not.toBeNull();
     expect(importsOf("import type { A } from './grant';\nexport { b } from './path-text.js';\nexport * from './shell-reader';")).toEqual(['grant', 'path-text', 'shell-reader']);
     expect(findCycle(new Map([['shell-reader', importsOf("import './always-ask';")], ['always-ask', ['shell-reader']]]))).not.toBeNull();
   });

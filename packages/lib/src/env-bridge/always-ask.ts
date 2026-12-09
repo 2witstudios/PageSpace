@@ -83,8 +83,15 @@ export function describeAlwaysAskCommand(reason: AlwaysAskCommandReason): string
 }
 
 const POSIX_DELETERS = new Set(['rm']);
+/** Every command word `posixArgvReason` reads: a deleter, `find` (`-delete`) and `rsync` (`--delete`). */
+const DELETER_NAMES: ReadonlySet<string> = new Set([...POSIX_DELETERS, 'find', 'rsync']);
 /** How many `sh -c` scripts deep the seatbelt reads; a script nested deeper asks (fail closed). */
 const MAX_SCRIPT_DEPTH = 4;
+/**
+ * The most deleter words a runner's arguments are read at (`xargs printf %s rm rm rm …`): each read
+ * scans the words after it, so the work stays bounded and a line with more asks.
+ */
+const MAX_RUNNER_DELETERS = 16;
 const POWERSHELL_DELETERS = new Set(['remove-item', 'rm', 'ri', 'rmdir', 'del', 'erase']);
 const CMD_DELETERS = new Set(['rd', 'rmdir', 'del', 'erase']);
 /** `$HOME` / `${HOME}` at the start of a path, as a whole word or before a `/`. */
@@ -272,6 +279,8 @@ function commandReason(words: readonly string[], cwd: string, deps: AlwaysAskDep
   // deeper than a script may nest (`setsid setsid …`) asks rather than recursing without bound.
   if (isRunner(name)) {
     let readNested = false;
+    /** Deleter words read so far: each read scans the words after it, so past a bound the line asks. */
+    let deleters = 0;
     for (let at = index + 1; at < words.length; at += 1) {
       if (!readNested && isWrapperOrRunner(commandName(words[at] as string))) {
         readNested = true;
@@ -280,6 +289,8 @@ function commandReason(words: readonly string[], cwd: string, deps: AlwaysAskDep
         if (reason !== null) return reason;
         continue;
       }
+      if (!DELETER_NAMES.has(commandName(words[at] as string))) continue;
+      if ((deleters += 1) > MAX_RUNNER_DELETERS) return 'unreadable_script';
       const reason = posixArgvReason(words, at, cwd, deps);
       if (reason !== null) return reason;
     }

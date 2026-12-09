@@ -298,8 +298,9 @@ function readSimpleCommand(tokens: readonly string[]): string | null | Indirect 
   if (isIndirectWord(word) || !isPinnedCommandWord(word)) return INDIRECT;
   const name = word.startsWith('\\') ? word.slice(1) : word;
   // A builtin that sets, reads or unsets a variable steering program lookup (`export PATH=/x`,
-  // `read PATH`, `local LD_PRELOAD=…`) changes what every later name on the line runs.
-  if (BUILTINS.has(name) && rest.some((token) => redirectsProgram(token.split('=')[0] as string))) return INDIRECT;
+  // `read PATH`, `local LD_PRELOAD=…`) changes what every later name on the line runs. Only the
+  // operands that name a variable count: `echo PATH=/tmp` prints text.
+  if (NAME_BUILTINS.has(name) && variableNames(name, rest).some((token) => redirectsProgram(token.split('=')[0] as string))) return INDIRECT;
   // A builtin that takes a variable NAME evaluates an array subscript in it as arithmetic, which
   // runs a substitution held directly or in a variable (`read 'b[x]'` with `x='a[$(rm x)]'`). An
   // integer local (`local -i y=x`) evaluates every value assigned to it the same way.

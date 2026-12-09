@@ -5,8 +5,9 @@
  * A request is covered only when EVERY subject it is keyed on
  * (`approval-subjects.ts`) has a live approval for the same environment,
  * user and operation — and, for a `chat`-scoped one, the same conversation
- * (`approval-scopes.ts`). Never a session: approving `git status` covers
- * `git push` from a new chat tomorrow and does NOT cover `rm -rf`.
+ * (`approval-scopes.ts`). The session id is not part of the match key: a live
+ * `30d` approval of `git` covers `git push` from a new chat tomorrow, and it
+ * does NOT cover `rm -rf`.
  *
  * Fail closed, by construction: an unresolvable subject is `ask`.
  *
