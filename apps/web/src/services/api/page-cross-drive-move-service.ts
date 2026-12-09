@@ -35,6 +35,8 @@ import { pages, drives } from '@pagespace/db/schema/core';
 import { publishedPages } from '@pagespace/db/schema/published-pages';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { unpublishPage } from '@/lib/canvas/unpublish-page';
+import { regeneratePublishedSiteFiles } from '@/lib/canvas/publish-page';
+import { audit } from '@pagespace/lib/audit/audit-log';
 import { validatePageMove } from '@pagespace/lib/pages/circular-reference-guard';
 import {
   findProtectedMemoryPages,
@@ -329,8 +331,6 @@ export async function movePagesToDrive(
 
   const affectedDriveIds = new Set<string>([targetDriveId]);
   const clearedHomePageDriveIds: string[] = [];
-  /** Pages that were a source drive's home page and left it in this move. */
-  const departedHomePageIds = new Set<string>();
   /** Every page whose driveId this move changed (roots and descendants). */
   let crossedPageIds: string[] = [];
   const moved: MovedPageSummary[] = [];
@@ -451,7 +451,6 @@ export async function movePagesToDrive(
         if (!homePageStillInDrive) {
           await tx.update(drives).set({ homePageId: null }).where(eq(drives.id, sourceDriveId));
           clearedHomePageDriveIds.push(sourceDriveId);
-          departedHomePageIds.add(sourceDrive.homePageId);
         }
       }
     });
@@ -466,7 +465,7 @@ export async function movePagesToDrive(
 
   await kickSuspendedGuests(heldGuests);
 
-  const unpublishedPageIds = await unpublishFromDepartedDrives(crossedPageIds, targetDriveId, departedHomePageIds);
+  const unpublishedPageIds = await unpublishFromDepartedDrives(crossedPageIds, targetDriveId, userId);
 
   const actorInfo = await getActorInfo(userId);
   const changeGroupId = createChangeGroupId();
@@ -507,41 +506,74 @@ export async function movePagesToDrive(
 
 /**
  * Take every moved page that is still published under a drive other than the
- * destination off that drive's site. Runs after the move has committed, so a
- * storage failure cannot roll the move back: it is logged, and the page's
- * `published_pages` row stays in place (unpublishPage deletes it last), so the
- * author can still unpublish it from the page in its new drive.
+ * destination off that drive's site, auditing each unpublish.
+ *
+ * Runs after the move has committed, so nothing here may fail the move: the
+ * lookup and each unpublish are caught and logged. A page whose unpublish
+ * fails keeps its `published_pages` row (unpublishPage deletes it last), so the
+ * author can still unpublish it from the page in its new drive, and that later
+ * unpublish still clears the old drive's root (see unpublishPage).
+ *
+ * Whether each page served its old drive's root is decided by unpublishPage
+ * from the drive as it stands now, not from this move: the move has already
+ * cleared `homePageId` for a home page that left, and a replacement home page
+ * set since keeps its root.
  */
 async function unpublishFromDepartedDrives(
   crossedPageIds: string[],
   targetDriveId: string,
-  departedHomePageIds: ReadonlySet<string>,
+  userId: string,
 ): Promise<string[]> {
   const stale: string[] = [];
-  for (let i = 0; i < crossedPageIds.length; i += GUEST_PAGE_CHUNK) {
-    const rows = await db.query.publishedPages.findMany({
-      where: and(
-        inArray(publishedPages.pageId, crossedPageIds.slice(i, i + GUEST_PAGE_CHUNK)),
-        ne(publishedPages.driveId, targetDriveId),
-      ),
-      columns: { pageId: true },
-      // Bounded by the id chunk: page_id is unique, so at most one row per id.
-      limit: GUEST_PAGE_CHUNK,
+  try {
+    for (let i = 0; i < crossedPageIds.length; i += GUEST_PAGE_CHUNK) {
+      const rows = await db.query.publishedPages.findMany({
+        where: and(
+          inArray(publishedPages.pageId, crossedPageIds.slice(i, i + GUEST_PAGE_CHUNK)),
+          ne(publishedPages.driveId, targetDriveId),
+        ),
+        columns: { pageId: true },
+        // Bounded by the id chunk: page_id is unique, so at most one row per id.
+        limit: GUEST_PAGE_CHUNK,
+      });
+      stale.push(...rows.map((row) => row.pageId));
+    }
+  } catch (error) {
+    loggers.api.error('Failed to look up published pages moved out of their drive', {
+      targetDriveId,
+      pageCount: crossedPageIds.length,
+      error: error instanceof Error ? error.message : String(error),
     });
-    stale.push(...rows.map((row) => row.pageId));
+    return [];
   }
 
   const unpublished: string[] = [];
+  const touchedDriveIds = new Set<string>();
   for (const pageId of stale) {
     try {
-      const result = await unpublishPage(pageId, { wasHomePage: departedHomePageIds.has(pageId) });
-      if (result.unpublished) unpublished.push(pageId);
+      const result = await unpublishPage(pageId, { regenerateSiteFiles: false });
+      if (!result.unpublished) continue;
+      unpublished.push(pageId);
+      touchedDriveIds.add(result.driveId);
+      audit({
+        eventType: 'data.delete',
+        userId,
+        resourceType: 'page',
+        resourceId: pageId,
+        details: { operation: 'unpublish', reason: 'cross_drive_move', previousDriveId: result.driveId, targetDriveId },
+      });
     } catch (error) {
       loggers.api.error('Failed to unpublish a page moved out of its published drive', {
         pageId,
         error: error instanceof Error ? error.message : String(error),
       });
     }
+  }
+
+  // Once per old drive, not once per page: the sitemap stops advertising the
+  // removed routes. Best-effort — regeneratePublishedSiteFiles swallows errors.
+  for (const driveId of touchedDriveIds) {
+    await regeneratePublishedSiteFiles(driveId);
   }
   return unpublished;
 }

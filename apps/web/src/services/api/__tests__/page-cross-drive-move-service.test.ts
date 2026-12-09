@@ -46,8 +46,17 @@ vi.mock('@pagespace/lib/permissions/org-lapse-guard', async (importOriginal) => 
   ...(await importOriginal<typeof import('@pagespace/lib/permissions/org-lapse-guard')>()),
   checkDriveMayLoosen,
 }));
-const unpublishPage = vi.hoisted(() => vi.fn(async (_pageId: string, _options?: { wasHomePage?: boolean }) => ({ unpublished: true as boolean })));
+type UnpublishResult = { unpublished: false } | { unpublished: true; driveId: string; path: string };
+const unpublishPage = vi.hoisted(() =>
+  vi.fn(async (_pageId: string, _options?: { regenerateSiteFiles?: boolean }): Promise<UnpublishResult> => ({ unpublished: true, driveId: 'drive_source', path: 'p' })),
+);
 vi.mock('@/lib/canvas/unpublish-page', () => ({ unpublishPage }));
+
+const regeneratePublishedSiteFiles = vi.hoisted(() => vi.fn(async (_driveId: string) => undefined));
+vi.mock('@/lib/canvas/publish-page', () => ({ regeneratePublishedSiteFiles }));
+
+const audit = vi.hoisted(() => vi.fn());
+vi.mock('@pagespace/lib/audit/audit-log', () => ({ audit }));
 
 vi.mock('@pagespace/lib/logging/logger-config', () => ({
   loggers: { api: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() } },
@@ -175,7 +184,7 @@ function setupSuccessScenario() {
   vi.mocked(validatePageMove).mockResolvedValue({ valid: true });
   vi.mocked(findProtectedMemoryPages).mockResolvedValue(new Set<string>());
   vi.mocked(db.query.publishedPages.findMany).mockResolvedValue([] as never);
-  unpublishPage.mockResolvedValue({ unpublished: true });
+  unpublishPage.mockResolvedValue({ unpublished: true, driveId: SOURCE_DRIVE, path: 'p' });
 
   const txUpdateWhere = vi.fn().mockResolvedValue(undefined);
   txUpdateSet.mockReturnValue({ where: txUpdateWhere });
@@ -578,7 +587,7 @@ describe('movePagesToDrive', () => {
 
       const result = await run();
 
-      expect(unpublishPage).toHaveBeenCalledWith('page-1', { wasHomePage: false });
+      expect(unpublishPage).toHaveBeenCalledWith('page-1', { regenerateSiteFiles: false });
       expect(mockTransaction.mock.invocationCallOrder[0]).toBeLessThan(unpublishPage.mock.invocationCallOrder[0]);
       expect(result.success === true && result.unpublishedPageIds).toEqual(['page-1']);
     });
@@ -601,18 +610,59 @@ describe('movePagesToDrive', () => {
 
       const result = await run();
 
-      expect(unpublishPage).toHaveBeenCalledWith('child-1', { wasHomePage: false });
+      expect(unpublishPage).toHaveBeenCalledWith('child-1', { regenerateSiteFiles: false });
       expect(result.success === true && result.unpublishedPageIds).toEqual(['child-1']);
     });
 
-    it('tells unpublish the page WAS the home page, since the move already cleared homePageId', async () => {
-      txQueryDrivesFindFirst.mockResolvedValue({ homePageId: 'page-1' });
-      txQueryPagesFindFirst.mockResolvedValue(undefined);
+    it('audits each unpublish as a data.delete by the moving user, with the cross-drive-move reason', async () => {
       vi.mocked(db.query.publishedPages.findMany).mockResolvedValue([{ pageId: 'page-1' }] as never);
 
       await run();
 
-      expect(unpublishPage).toHaveBeenCalledWith('page-1', { wasHomePage: true });
+      expect(audit).toHaveBeenCalledTimes(1);
+      expect(audit).toHaveBeenCalledWith({
+        eventType: 'data.delete',
+        userId: USER_ID,
+        resourceType: 'page',
+        resourceId: 'page-1',
+        details: { operation: 'unpublish', reason: 'cross_drive_move', previousDriveId: SOURCE_DRIVE, targetDriveId: TARGET_DRIVE },
+      });
+    });
+
+    it('rebuilds each old drive\'s site files once, however many of its pages were unpublished', async () => {
+      txQueryPagesFindMany.mockResolvedValueOnce([{ id: 'child-1' }, { id: 'child-2' }]).mockResolvedValue([]);
+      vi.mocked(db.query.publishedPages.findMany).mockResolvedValue(
+        [{ pageId: 'page-1' }, { pageId: 'child-1' }, { pageId: 'child-2' }] as never,
+      );
+      unpublishPage
+        .mockResolvedValueOnce({ unpublished: true, driveId: 'drive-a', path: 'a' })
+        .mockResolvedValueOnce({ unpublished: true, driveId: 'drive-a', path: 'b' })
+        .mockResolvedValueOnce({ unpublished: true, driveId: 'drive-b', path: 'c' });
+
+      await run();
+
+      expect(regeneratePublishedSiteFiles.mock.calls.map(([id]) => id)).toEqual(['drive-a', 'drive-b']);
+    });
+
+    it('neither audits nor rebuilds for a page that turned out not to be published', async () => {
+      vi.mocked(db.query.publishedPages.findMany).mockResolvedValue([{ pageId: 'page-1' }] as never);
+      unpublishPage.mockResolvedValueOnce({ unpublished: false });
+
+      const result = await run();
+
+      expect(audit).not.toHaveBeenCalled();
+      expect(regeneratePublishedSiteFiles).not.toHaveBeenCalled();
+      expect(result.success === true && result.unpublishedPageIds).toEqual([]);
+    });
+
+    it('still reports the committed move as done when the published-page lookup fails', async () => {
+      vi.mocked(db.query.publishedPages.findMany).mockRejectedValue(new Error('db blip'));
+
+      const result = await run();
+
+      expect(result).toMatchObject({ success: true, unpublishedPageIds: [] });
+      expect(unpublishPage).not.toHaveBeenCalled();
+      expect(logPageActivity).toHaveBeenCalled();
     });
 
     it('does not unpublish anything when nothing moved was published', async () => {
@@ -640,6 +690,7 @@ describe('movePagesToDrive', () => {
 
       expect(unpublishPage).toHaveBeenCalledTimes(2);
       expect(result).toMatchObject({ success: true, unpublishedPageIds: ['child-1'] });
+      expect(audit).toHaveBeenCalledTimes(1);
     });
 
     it('does not unpublish when the move is refused', async () => {

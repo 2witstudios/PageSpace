@@ -2,7 +2,7 @@ import 'server-only';
 
 import { db } from '@pagespace/db/db';
 import { eq } from '@pagespace/db/operators';
-import { drives } from '@pagespace/db/schema/core';
+import { drives, pages } from '@pagespace/db/schema/core';
 import { publishedPages } from '@pagespace/db/schema/published-pages';
 import { deletePageFromCustomHosts } from '@/lib/canvas/custom-domain-mirror';
 import { clearPublishedHomeRoot, regeneratePublishedSiteFiles } from '@/lib/canvas/publish-page';
@@ -11,9 +11,18 @@ export type UnpublishPageResult =
   | { unpublished: false }
   | { unpublished: true; driveId: string; path: string };
 
+export interface UnpublishPageOptions {
+  /**
+   * Rebuild the publishing drive's sitemap/robots/404 afterwards (default true).
+   * A caller unpublishing several pages of one drive passes false and
+   * regenerates once per drive itself.
+   */
+  regenerateSiteFiles?: boolean;
+}
+
 /**
  * Take a published page off the web: its artifact, its root mirror when it is
- * the drive's home page, its copies on every custom domain, and its
+ * serving as the drive's home page, its copies on every custom domain, and its
  * `published_pages` row.
  *
  * The one implementation behind `DELETE /api/pages/[pageId]/publish` (the
@@ -25,16 +34,6 @@ export type UnpublishPageResult =
  * is a no-op. Throws when storage fails, with the row still in place, so the
  * caller never reports success while the page is still publicly reachable.
  */
-export interface UnpublishPageOptions {
-  /**
-   * Whether the page was its publishing drive's home page. Read from the drive
-   * when omitted. A cross-drive move passes it explicitly: by the time it
-   * unpublishes, the move has already cleared the source drive's `homePageId`,
-   * so reading it would miss the root mirrors (subdomain and custom hosts).
-   */
-  wasHomePage?: boolean;
-}
-
 export async function unpublishPage(pageId: string, options: UnpublishPageOptions = {}): Promise<UnpublishPageResult> {
   const row = await db.query.publishedPages.findFirst({
     where: eq(publishedPages.pageId, pageId),
@@ -43,12 +42,11 @@ export async function unpublishPage(pageId: string, options: UnpublishPageOption
 
   if (!row) return { unpublished: false };
 
-  // If this page is the drive's home page it was also mirrored to the
-  // subdomain root. Clear that mirror BEFORE deleting the DB row so a failed
-  // root delete surfaces as an error with the row still present — i.e. the
-  // unpublish is retryable and never reports success while the page is still
-  // publicly reachable at the root.
-  const isHomePage = options.wasHomePage ?? (await isDriveHomePage(row.driveId, pageId));
+  // If this page is serving the drive's root it was also mirrored there. Clear
+  // that mirror BEFORE deleting the DB row so a failed root delete surfaces as
+  // an error with the row still present — i.e. the unpublish is retryable and
+  // never reports success while the page is still publicly reachable at the root.
+  const isHomePage = await servesDriveRoot(row.driveId, pageId);
   const { deletePublishedArtifact } = await import('@/lib/canvas/published-storage');
   await deletePublishedArtifact(row.artifactKey);
   if (isHomePage) {
@@ -63,15 +61,37 @@ export async function unpublishPage(pageId: string, options: UnpublishPageOption
   // Rebuild the drive's sitemap so it no longer advertises the route we just
   // removed (and refresh robots/404 alongside it). Best-effort — the page is
   // already unpublished and the row deleted.
-  await regeneratePublishedSiteFiles(row.driveId);
+  if (options.regenerateSiteFiles !== false) {
+    await regeneratePublishedSiteFiles(row.driveId);
+  }
 
   return { unpublished: true, driveId: row.driveId, path: row.path };
 }
 
-async function isDriveHomePage(driveId: string, pageId: string): Promise<boolean> {
+/**
+ * Whether the drive's root (subdomain and default custom-host roots) may be
+ * serving this page's bytes, so unpublishing it must clear the root.
+ *
+ * True when the page is the drive's home page. Also true when the drive has NO
+ * home page and the page no longer lives in the drive: that is a page whose
+ * publish record outlived a move out of the drive, and the move cleared the
+ * drive's `homePageId` if the page was its home. Clearing the root then is
+ * always safe — a drive without a home page serves nothing at its root — and
+ * it covers a retry after a cleanup that failed part way, when nothing records
+ * any more that the page was the home page. A drive that has since been given
+ * a different home page keeps its root.
+ */
+async function servesDriveRoot(driveId: string, pageId: string): Promise<boolean> {
   const drv = await db.query.drives.findFirst({
     where: eq(drives.id, driveId),
     columns: { homePageId: true },
   });
-  return drv?.homePageId === pageId;
+  if (!drv) return false;
+  if (drv.homePageId) return drv.homePageId === pageId;
+
+  const page = await db.query.pages.findFirst({
+    where: eq(pages.id, pageId),
+    columns: { driveId: true },
+  });
+  return page?.driveId !== driveId;
 }
