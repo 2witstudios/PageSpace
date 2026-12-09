@@ -9,10 +9,10 @@
  *  - reconcileAllPublishedVisibility: the sweep that retries anything a failed object-store call left behind.
  */
 import { db } from '@pagespace/db/db';
-import { and, eq, inArray, sql } from '@pagespace/db/operators';
+import { and, eq, inArray, isNotNull, isNull, lt, ne, or, sql } from '@pagespace/db/operators';
 import { drives } from '@pagespace/db/schema/core';
 import { users } from '@pagespace/db/schema/auth';
-import { contentSiteHolds } from '@pagespace/db/schema/content-safety';
+import { contentSiteHolds, type ContentSiteHoldSource } from '@pagespace/db/schema/content-safety';
 import { customDomains } from '@pagespace/db/schema/custom-domains';
 import { loggers } from '../logging/logger-config';
 import { listLedDrivesWithSharing } from '../permissions/led-drives-sharing';
@@ -193,11 +193,13 @@ export async function listOrgsRestrictingPublishing(executor: Executor = db): Pr
  * only if it should be visible again, which is what finishes a restore whose object-store call failed after the
  * policy changed; a prefix that should stay hidden is left alone (never restored and re-parked). (2) Every org that
  * restricts publishing is reconciled, re-parking anything that reappeared in a hidden site's public prefix.
- * (3) Every drive under a content-safety hold is re-parked the same way.
+ * (3) Every drive under a content-safety hold is re-parked the same way. Before all three, (0) trash holds are
+ * made to follow `drives.isTrashed` (reconcileDriveTrashHolds).
  */
 export async function reconcileAllPublishedVisibility(store: PublishedObjectStore, executor: Executor = db): Promise<PrefixOutcome[]> {
-  const outcomes: PrefixOutcome[] = [];
-  const seen = new Set<string>();
+  // (0) Trash holds follow `drives.isTrashed` first, so the passes below see every trashed drive as held.
+  const outcomes: PrefixOutcome[] = await reconcileDriveTrashHolds(store, executor);
+  const seen = new Set<string>(outcomes.map((o) => o.prefix));
   for (const prefix of await store.listPrefixes(PARKED_PREFIX)) {
     const owner = await resolvePrefixOwner(prefix, executor);
     if (!owner) continue;
@@ -232,10 +234,25 @@ export interface DriveSitesOutcome {
   prefixes: PrefixOutcome[];
 }
 
-/** Who owns a hold: a takedown case or a suspended user. One hold per holder per drive. */
-export type SiteHoldHolder = { caseId: string } | { userId: string };
+/**
+ * Who owns a hold: a takedown case, a suspended user, or the drive's own trashing (`driveTrash`, lifted by
+ * restoring the drive). One hold per holder per drive.
+ */
+export type SiteHoldHolder = { caseId: string } | { userId: string } | { driveTrash: true };
 
-const holderKey = (holder: SiteHoldHolder): string => ('caseId' in holder ? `case:${holder.caseId}` : `user:${holder.userId}`);
+export const DRIVE_TRASH_HOLDER = 'drive_trash';
+
+const holderKey = (holder: SiteHoldHolder): string => {
+  if ('caseId' in holder) return `case:${holder.caseId}`;
+  if ('userId' in holder) return `user:${holder.userId}`;
+  return DRIVE_TRASH_HOLDER;
+};
+
+const holderSource = (holder: SiteHoldHolder): ContentSiteHoldSource => {
+  if ('caseId' in holder) return 'takedown';
+  if ('userId' in holder) return 'user_suspension';
+  return 'drive_trash';
+};
 
 /** Serialises every change to one drive's holds: a hold being placed, and a hold being counted and lifted. */
 async function lockDriveHolds(tx: Tx, driveId: string): Promise<void> {
@@ -244,8 +261,8 @@ async function lockDriveHolds(tx: Tx, driveId: string): Promise<void> {
 
 const failedPrefixes = (outcome: DriveSitesOutcome) => outcome.prefixes.filter((p) => p.action === 'failed');
 
-/** Move every prefix of a drive to where `visible` says it belongs. Throws if any prefix could not be moved. */
-async function moveDriveSites(driveId: string, verb: 'park' | 'restore', store: PublishedObjectStore, executor: Executor): Promise<DriveSitesOutcome> {
+/** Move every prefix of a drive to where `visible` says it belongs. Never throws: a prefix that failed is in the outcome. */
+async function collectDriveSiteMoves(driveId: string, verb: 'park' | 'restore', store: PublishedObjectStore, executor: Executor): Promise<DriveSitesOutcome> {
   const [drive] = await executor.select({ id: drives.id, sub: drives.publishSubdomain, orgId: drives.orgId }).from(drives).where(eq(drives.id, driveId)).limit(1);
   const outcome: DriveSitesOutcome = { driveId, prefixes: [] };
   if (drive) {
@@ -254,6 +271,12 @@ async function moveDriveSites(driveId: string, verb: 'park' | 'restore', store: 
       outcome.prefixes.push(await reconcilePrefix(store, prefix, verb === 'restore' && prefixVisible(policies, kind)));
     }
   }
+  return outcome;
+}
+
+/** Move every prefix of a drive to where `visible` says it belongs. Throws if any prefix could not be moved. */
+async function moveDriveSites(driveId: string, verb: 'park' | 'restore', store: PublishedObjectStore, executor: Executor): Promise<DriveSitesOutcome> {
+  const outcome = await collectDriveSiteMoves(driveId, verb, store, executor);
   const failed = failedPrefixes(outcome);
   if (failed.length > 0) throw new Error(`Could not ${verb} ${failed.map((p) => p.prefix).join(', ')}: ${failed[0].error ?? 'unknown error'}`);
   return outcome;
@@ -274,24 +297,28 @@ export async function parkDriveSites(
   store: PublishedObjectStore,
   executor: Executor = db,
 ): Promise<DriveSitesOutcome> {
-  const { holder } = input;
   // Under the drive's hold lock, so a release that is counting the holds either
   // sees this one or has finished (and restored) before it is written.
   await executor.transaction(async (tx) => {
     await lockDriveHolds(tx, input.driveId);
-    await tx
-      .insert(contentSiteHolds)
-      .values({
-        driveId: input.driveId,
-        holder: holderKey(holder),
-        source: 'caseId' in holder ? 'takedown' : 'user_suspension',
-        caseId: 'caseId' in holder ? holder.caseId : null,
-        userId: 'userId' in holder ? holder.userId : null,
-        createdBy: input.createdBy ?? null,
-      })
-      .onConflictDoNothing({ target: [contentSiteHolds.driveId, contentSiteHolds.holder] });
+    await insertHold(tx, input);
   });
   return moveDriveSites(input.driveId, 'park', store, executor);
+}
+
+async function insertHold(tx: Tx, input: { driveId: string; holder: SiteHoldHolder; createdBy?: string | null }): Promise<void> {
+  const { holder } = input;
+  await tx
+    .insert(contentSiteHolds)
+    .values({
+      driveId: input.driveId,
+      holder: holderKey(holder),
+      source: holderSource(holder),
+      caseId: 'caseId' in holder ? holder.caseId : null,
+      userId: 'userId' in holder ? holder.userId : null,
+      createdBy: input.createdBy ?? null,
+    })
+    .onConflictDoNothing({ target: [contentSiteHolds.driveId, contentSiteHolds.holder] });
 }
 
 export interface ReleaseHoldOutcome extends DriveSitesOutcome {
@@ -384,5 +411,110 @@ export async function restoreUserSites(userId: string, store: PublishedObjectSto
     .where(eq(contentSiteHolds.holder, holderKey({ userId })));
   const outcomes: ReleaseHoldOutcome[] = [];
   for (const hold of holds) outcomes.push(await releaseDriveHold({ driveId: hold.driveId, holder: { userId } }, store, executor));
+  return outcomes;
+}
+
+/**
+ * Every prefix a drive publishes under: its subdomain and each of its custom domain hosts. Read while the drive's
+ * rows still exist, so a permanent delete can clear both `published/` and `suspended/` for each one: a parked copy
+ * left behind would otherwise be restored by the reconcile sweep onto whichever drive claims the name next.
+ */
+export async function listDrivePublishPrefixes(driveId: string, executor: Executor = db): Promise<string[]> {
+  const [drive] = await executor.select({ id: drives.id, sub: drives.publishSubdomain }).from(drives).where(eq(drives.id, driveId)).limit(1);
+  if (!drive) return [];
+  return (await prefixesOfDrives([drive], executor)).map((p) => p.prefix);
+}
+
+/** Drop every hold on a drive that is being deleted for good (the table has no foreign key to cascade them). */
+export async function deleteDriveHolds(driveId: string, executor: Executor = db): Promise<void> {
+  await executor.delete(contentSiteHolds).where(eq(contentSiteHolds.driveId, driveId));
+}
+
+/**
+ * A trash hold younger than this is never lifted by the sweep, even on a drive that is not trashed: trashing places
+ * the hold a moment BEFORE it flags the drive, and the sweep must not lift it in between.
+ */
+export const TRASH_HOLD_GRACE_MS = 15 * 60 * 1000;
+
+const failedDrive = (driveId: string, error: unknown): PrefixOutcome => ({
+  prefix: `drive:${driveId}`,
+  action: 'failed',
+  objects: 0,
+  error: error instanceof Error ? error.message : String(error),
+});
+
+/**
+ * Make every `drive_trash` hold match `drives.isTrashed`, for the reconcile sweep. Trash and restore do this
+ * eagerly; the sweep is the safety net, and the backfill for drives trashed before trash holds existed.
+ *
+ *  - A trashed drive that publishes something (a subdomain or a custom domain) and has no trash hold gets one,
+ *    and its sites are parked.
+ *  - A trash hold on a drive that is no longer trashed is lifted (the site comes back unless another hold
+ *    remains), once it is older than TRASH_HOLD_GRACE_MS.
+ *
+ * Each decision is re-checked under the drive's hold lock, against `isTrashed` as committed at that moment, so a
+ * trash or restore running alongside never has its hold undone by a stale read. Never throws: a drive that failed
+ * comes back as a `failed` outcome and the next tick retries it.
+ */
+export async function reconcileDriveTrashHolds(store: PublishedObjectStore, executor: Executor = db, now: Date = new Date()): Promise<PrefixOutcome[]> {
+  const outcomes: PrefixOutcome[] = [];
+
+  const trashHold = and(eq(contentSiteHolds.driveId, drives.id), eq(contentSiteHolds.holder, DRIVE_TRASH_HOLDER));
+  const unheld = await executor
+    .select({ id: drives.id })
+    .from(drives)
+    .leftJoin(contentSiteHolds, trashHold)
+    .where(
+      and(
+        eq(drives.isTrashed, true),
+        isNull(contentSiteHolds.id),
+        or(
+          isNotNull(drives.publishSubdomain),
+          sql`exists (select 1 from ${customDomains} where ${customDomains.driveId} = ${drives.id})`,
+        ),
+      ),
+    );
+  for (const { id } of unheld) {
+    try {
+      const placed = await executor.transaction(async (tx) => {
+        await lockDriveHolds(tx, id);
+        const [drive] = await tx.select({ isTrashed: drives.isTrashed }).from(drives).where(eq(drives.id, id)).limit(1);
+        if (!drive?.isTrashed) return false;
+        await insertHold(tx, { driveId: id, holder: { driveTrash: true } });
+        return true;
+      });
+      if (placed) outcomes.push(...(await collectDriveSiteMoves(id, 'park', store, executor)).prefixes);
+    } catch (error) {
+      loggers.api.error('Trash hold reconcile: could not hold a trashed drive', error as Error, { driveId: id });
+      outcomes.push(failedDrive(id, error));
+    }
+  }
+
+  const stale = await executor
+    .select({ id: drives.id })
+    .from(contentSiteHolds)
+    .innerJoin(drives, eq(drives.id, contentSiteHolds.driveId))
+    .where(
+      and(
+        eq(contentSiteHolds.holder, DRIVE_TRASH_HOLDER),
+        ne(drives.isTrashed, true),
+        lt(contentSiteHolds.createdAt, new Date(now.getTime() - TRASH_HOLD_GRACE_MS)),
+      ),
+    );
+  for (const { id } of stale) {
+    try {
+      const released = await executor.transaction(async (tx) => {
+        await lockDriveHolds(tx, id);
+        const [drive] = await tx.select({ isTrashed: drives.isTrashed }).from(drives).where(eq(drives.id, id)).limit(1);
+        if (!drive || drive.isTrashed) return null;
+        return releaseDriveHold({ driveId: id, holder: { driveTrash: true } }, store, tx);
+      });
+      if (released) outcomes.push(...released.prefixes);
+    } catch (error) {
+      loggers.api.error('Trash hold reconcile: could not lift the trash hold of a restored drive', error as Error, { driveId: id });
+      outcomes.push(failedDrive(id, error));
+    }
+  }
+
   return outcomes;
 }

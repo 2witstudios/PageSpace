@@ -12,6 +12,7 @@ import { getAppDriveMembership } from '@pagespace/lib/permissions/app-permission
 import { getActorInfo, logDriveActivity } from '@pagespace/lib/monitoring/activity-logger';
 import { loadDriveLeadAuthority } from '@pagespace/lib/permissions/drive-relationship-loader';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
+import { bringRestoredDriveSitesBack } from '@/lib/drives/drive-trash-sites';
 
 const AUTH_OPTIONS = { allow: ['session', 'mcp'] as const, requireCSRF: true };
 
@@ -76,6 +77,10 @@ export async function POST(
       })
       .where(eq(drives.id, drive.id));
 
+    // Bring the published site (subdomain and custom domains) back AFTER the flag is clear, so the reconcile sweep
+    // cannot re-hold it. Never throws; another hold (a takedown or a suspension) keeps the site offline.
+    const sites = await bringRestoredDriveSitesBack(drive.id);
+
     const recipientUserIds = await getDriveRecipientUserIds(drive.id);
     await broadcastDriveEvent(
       createDriveEventPayload(drive.id, 'updated', {
@@ -95,7 +100,7 @@ export async function POST(
       ...actorInfo,
       metadata: isMCP ? { source: 'mcp' } : undefined,
       previousValues: { isTrashed: true },
-      newValues: { isTrashed: false },
+      newValues: { isTrashed: false, publishedSites: sites.status },
     });
 
     auditRequest(request, { eventType: 'data.write', userId: auth.userId, resourceType: 'drive', resourceId: driveId, details: { operation: 'restore' } });

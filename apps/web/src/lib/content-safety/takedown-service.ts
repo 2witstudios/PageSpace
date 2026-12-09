@@ -40,10 +40,9 @@ import {
   type UserSitesOutcome,
 } from '@pagespace/lib/organizations/published-visibility';
 import { RESTORE_SITES_STEP } from '@pagespace/lib/content-safety/takedown-plan';
-import type { PublishedObjectStore } from '@pagespace/lib/organizations/published-visibility-core';
 import { createSystemAvatarDeleteToken } from '@pagespace/lib/services/validated-service-token';
 import { ListObjectsV2Command } from '@aws-sdk/client-s3';
-import { createPublishedObjectStore, isPublishConfigured } from '@/lib/canvas/published-storage';
+import { createPublishedObjectStoreOrEmpty as publishedStore } from '@/lib/canvas/published-storage';
 import { getS3Bucket, getS3Client } from '@/lib/presigned-url';
 import { unpublishPage } from '@/lib/canvas/unpublish-page';
 import { createTakedownStorage } from './takedown-storage';
@@ -70,18 +69,6 @@ export class TakedownRequestError extends Error {
     super(message);
     this.name = 'TakedownRequestError';
   }
-}
-
-/** With no publish bucket there is nothing published to move; a store that lists nothing keeps the hold logic intact. */
-function publishedStore(): PublishedObjectStore {
-  if (isPublishConfigured()) return createPublishedObjectStore();
-  return {
-    listKeys: async () => [],
-    listPrefixes: async () => [],
-    exists: async () => false,
-    copy: async () => undefined,
-    remove: async () => undefined,
-  };
 }
 
 function createTakedownDeps(actorUserId: string | null): TakedownDeps {

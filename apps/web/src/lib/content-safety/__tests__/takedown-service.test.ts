@@ -89,8 +89,7 @@ vi.mock('@pagespace/lib/logging/logger-config', () => ({
 }));
 vi.mock('@/lib/canvas/unpublish-page', () => ({ unpublishPage: mocks.unpublishPage }));
 vi.mock('@/lib/canvas/published-storage', () => ({
-  createPublishedObjectStore: () => ({ real: true }),
-  isPublishConfigured: () => true,
+  createPublishedObjectStoreOrEmpty: () => ({ real: true }),
 }));
 vi.mock('../takedown-storage', () => ({
   createTakedownStorage: () => ({

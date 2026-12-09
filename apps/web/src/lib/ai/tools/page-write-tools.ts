@@ -1,4 +1,5 @@
 import { recordOrgPowerDriveAction } from '@pagespace/lib/permissions/drive-relationship-loader';
+import { bringRestoredDriveSitesBack, takeTrashedDriveSitesOffline } from '@/lib/drives/drive-trash-sites';
 import { tool } from 'ai';
 import { z } from 'zod';
 import { canActorEditPage, canActorDeletePage, canActorManageDrive, canActorAdministerDrive, driveDeniedByAppToken, driveOutsideMcpScope } from './actor-permissions';
@@ -392,6 +393,10 @@ async function trashDrive(
   // Get recipients BEFORE trashing (ensures we have valid member list)
   const trashRecipientUserIds = await getDriveRecipientUserIds(drive.id);
 
+  // Take the published site (subdomain and custom domains) offline before flagging the drive, as
+  // DELETE /api/drives/[driveId] does: the edge reads only the bucket.
+  await takeTrashedDriveSitesOffline(drive.id, context.userId);
+
   // Use repository seam for drive trash
   await driveRepository.trash(drive.id);
 
@@ -467,6 +472,9 @@ async function restoreDrive(
 
   // Use repository seam for drive restore
   const restoredDrive = await driveRepository.restore(drive.id);
+
+  // Bring the published site back once the flag is clear, as POST /api/drives/[driveId]/restore does.
+  await bringRestoredDriveSitesBack(drive.id);
 
   const restoreRecipientUserIds = await getDriveRecipientUserIds(restoredDrive.id);
   await broadcastDriveEvent(

@@ -75,8 +75,13 @@ vi.mock('@pagespace/lib/services/drive-member-service', () => ({
   getDriveRecipientUserIds: vi.fn().mockResolvedValue(['user-123', 'user-456']),
 }));
 
+vi.mock('@/lib/drives/drive-trash-sites', () => ({
+  takeTrashedDriveSitesOffline: vi.fn().mockResolvedValue({ status: 'parked' }),
+}));
+
 import { getDriveById, getDriveAccess, getDriveWithAccess, updateDrive, trashDrive, isValidDriveHomePage } from '@pagespace/lib/services/drive-service'
 import { loggers } from '@pagespace/lib/logging/logger-config';
+import { takeTrashedDriveSitesOffline } from '@/lib/drives/drive-trash-sites';
 import { broadcastDriveEvent, createDriveEventPayload } from '@/lib/websocket';
 import { authenticateRequestWithOptions, isAuthError } from '@/lib/auth';
 import { LEAD_ACTION_CASES, LEAD_ACTION_DRIVES, leadAuthority } from '@/lib/auth/__tests__/lead-authority-fake';
@@ -978,6 +983,40 @@ describe('DELETE /api/drives/[driveId]', () => {
       await DELETE(request, createContext(mockDriveId));
 
       expect(trashDrive).toHaveBeenCalledWith(mockDriveId);
+    });
+
+    it('takes the published site and custom domains offline BEFORE flagging the drive as trashed', async () => {
+      vi.mocked(getDriveById).mockResolvedValue(createRawDriveFixture({ id: mockDriveId, name: 'Test' }));
+      vi.mocked(getDriveAccess).mockResolvedValue(createAccessFixture({ isOwner: true }));
+      vi.mocked(trashDrive).mockResolvedValue(null);
+
+      const response = await DELETE(new Request(`https://example.com/api/drives/${mockDriveId}`, { method: 'DELETE' }), createContext(mockDriveId));
+
+      expect(response.status).toBe(200);
+      expect(takeTrashedDriveSitesOffline).toHaveBeenCalledWith(mockDriveId, mockUserId);
+      expect(vi.mocked(takeTrashedDriveSitesOffline).mock.invocationCallOrder[0])
+        .toBeLessThan(vi.mocked(trashDrive).mock.invocationCallOrder[0]);
+    });
+
+    it('refuses the trash, leaving the drive untouched, when its site could not be held offline', async () => {
+      vi.mocked(getDriveById).mockResolvedValue(createRawDriveFixture({ id: mockDriveId, name: 'Test' }));
+      vi.mocked(getDriveAccess).mockResolvedValue(createAccessFixture({ isOwner: true }));
+      vi.mocked(takeTrashedDriveSitesOffline).mockRejectedValueOnce(new Error('db down'));
+
+      const response = await DELETE(new Request(`https://example.com/api/drives/${mockDriveId}`, { method: 'DELETE' }), createContext(mockDriveId));
+
+      expect(response.status).toBe(500);
+      expect(trashDrive).not.toHaveBeenCalled();
+    });
+
+    it('never touches the site of a home drive', async () => {
+      vi.mocked(getDriveById).mockResolvedValue(createRawDriveFixture({ id: mockDriveId, name: 'Home', kind: 'HOME' }));
+      vi.mocked(getDriveAccess).mockResolvedValue(createAccessFixture({ isOwner: true }));
+
+      const response = await DELETE(new Request(`https://example.com/api/drives/${mockDriveId}`, { method: 'DELETE' }), createContext(mockDriveId));
+
+      expect(response.status).toBe(403);
+      expect(takeTrashedDriveSitesOffline).not.toHaveBeenCalled();
     });
   });
 

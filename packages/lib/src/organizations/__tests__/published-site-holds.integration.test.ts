@@ -29,6 +29,11 @@ import {
   releaseDriveHold,
   restoreUserSites,
   UserStillSuspendedError,
+  DRIVE_TRASH_HOLDER,
+  TRASH_HOLD_GRACE_MS,
+  deleteDriveHolds,
+  listDrivePublishPrefixes,
+  reconcileDriveTrashHolds,
 } from '../published-visibility';
 
 class MemoryStore implements PublishedObjectStore {
@@ -337,5 +342,109 @@ describe('parkUserSites', () => {
 
     expect(outcome).toMatchObject({ released: true, remainingHolds: 1 });
     expect(publicKeys(w.personalSite)).toEqual([]);
+  });
+});
+
+describe('drive trash holds', () => {
+  const trashHolds = (driveId: string) =>
+    db.select().from(contentSiteHolds).where(eq(contentSiteHolds.driveId, driveId)).then((rows) => rows.filter((r) => r.holder === DRIVE_TRASH_HOLDER));
+  const setTrashed = (driveId: string, isTrashed: boolean) =>
+    db.update(drives).set({ isTrashed, trashedAt: isTrashed ? new Date() : null }).where(eq(drives.id, driveId));
+  const ageTrashHold = (driveId: string) =>
+    db
+      .update(contentSiteHolds)
+      .set({ createdAt: new Date(Date.now() - TRASH_HOLD_GRACE_MS - 60_000) })
+      .where(eq(contentSiteHolds.driveId, driveId));
+
+  it('trashing parks the subdomain AND every custom domain, refuses publish writes, and is recorded as drive_trash', async () => {
+    await parkDriveSites({ driveId: w.personalDrive, holder: { driveTrash: true }, createdBy: w.owner }, w.store);
+
+    expect(publicKeys(w.personalSite)).toEqual([]);
+    expect(publicKeys(w.personalDomain)).toEqual([]);
+    expect(parkedKeys(w.personalSite)).toHaveLength(2);
+    expect(parkedKeys(w.personalDomain)).toHaveLength(2);
+    await expect(assertPrefixWritable(w.personalDomain)).rejects.toBeInstanceOf(PublishHeldError);
+    expect(await trashHolds(w.personalDrive)).toEqual([expect.objectContaining({ source: 'drive_trash', createdBy: w.owner })]);
+  });
+
+  it('restoring brings the site back exactly as it was', async () => {
+    await parkDriveSites({ driveId: w.personalDrive, holder: { driveTrash: true } }, w.store);
+    const outcome = await releaseDriveHold({ driveId: w.personalDrive, holder: { driveTrash: true } }, w.store);
+
+    expect(outcome).toMatchObject({ released: true, remainingHolds: 0 });
+    expect(publicKeys(w.personalSite)).toHaveLength(2);
+    expect(publicKeys(w.personalDomain)).toHaveLength(2);
+    await expect(assertPrefixWritable(w.personalSite)).resolves.toBeUndefined();
+  });
+
+  it('restoring a drive a takedown case also holds keeps it offline', async () => {
+    await parkDriveSites({ driveId: w.personalDrive, holder: { caseId: 'case-1' } }, w.store);
+    await parkDriveSites({ driveId: w.personalDrive, holder: { driveTrash: true } }, w.store);
+
+    const outcome = await releaseDriveHold({ driveId: w.personalDrive, holder: { driveTrash: true } }, w.store);
+    expect(outcome).toMatchObject({ released: true, remainingHolds: 1 });
+    expect(publicKeys(w.personalSite)).toEqual([]);
+  });
+
+  it('the sweep holds and parks a trashed drive that has no trash hold (a drive trashed before trash holds existed)', async () => {
+    await setTrashed(w.personalDrive, true);
+    await setTrashed(w.unpublishedDrive, true);
+
+    await reconcileDriveTrashHolds(w.store);
+
+    expect(await trashHolds(w.personalDrive)).toHaveLength(1);
+    expect(publicKeys(w.personalSite)).toEqual([]);
+    expect(publicKeys(w.personalDomain)).toEqual([]);
+    // A drive that publishes nothing gets no hold row.
+    expect(await trashHolds(w.unpublishedDrive)).toEqual([]);
+    // Untrashed drives are untouched.
+    expect(publicKeys(w.sharedOrgSite)).toHaveLength(2);
+  });
+
+  it('the full sweep keeps a trashed drive parked', async () => {
+    await setTrashed(w.personalDrive, true);
+    await reconcileAllPublishedVisibility(w.store);
+    expect(publicKeys(w.personalSite)).toEqual([]);
+    expect(parkedKeys(w.personalSite)).toHaveLength(2);
+  });
+
+  it('the sweep lifts an old trash hold on a drive that is no longer trashed', async () => {
+    await parkDriveSites({ driveId: w.personalDrive, holder: { driveTrash: true } }, w.store);
+    await ageTrashHold(w.personalDrive);
+
+    await reconcileDriveTrashHolds(w.store);
+
+    expect(await trashHolds(w.personalDrive)).toEqual([]);
+    expect(publicKeys(w.personalSite)).toHaveLength(2);
+  });
+
+  it('the sweep leaves a fresh trash hold alone: trashing places the hold a moment before it flags the drive', async () => {
+    await parkDriveSites({ driveId: w.personalDrive, holder: { driveTrash: true } }, w.store);
+
+    await reconcileDriveTrashHolds(w.store);
+
+    expect(await trashHolds(w.personalDrive)).toHaveLength(1);
+    expect(publicKeys(w.personalSite)).toEqual([]);
+  });
+
+  it('the sweep never lifts the trash hold of a drive that is still trashed, however old', async () => {
+    await setTrashed(w.personalDrive, true);
+    await parkDriveSites({ driveId: w.personalDrive, holder: { driveTrash: true } }, w.store);
+    await ageTrashHold(w.personalDrive);
+
+    await reconcileDriveTrashHolds(w.store);
+
+    expect(await trashHolds(w.personalDrive)).toHaveLength(1);
+    expect(publicKeys(w.personalSite)).toEqual([]);
+  });
+
+  it('lists every prefix a drive publishes under, and drops all its holds for a permanent delete', async () => {
+    expect((await listDrivePublishPrefixes(w.personalDrive)).sort()).toEqual([w.personalDomain, w.personalSite].sort());
+    expect(await listDrivePublishPrefixes(w.unpublishedDrive)).toEqual([]);
+
+    await parkDriveSites({ driveId: w.personalDrive, holder: { driveTrash: true } }, w.store);
+    await parkDriveSites({ driveId: w.personalDrive, holder: { caseId: 'case-1' } }, w.store);
+    await deleteDriveHolds(w.personalDrive);
+    expect(await db.select().from(contentSiteHolds).where(eq(contentSiteHolds.driveId, w.personalDrive))).toEqual([]);
   });
 });
