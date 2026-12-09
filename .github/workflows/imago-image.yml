@@ -75,10 +75,13 @@ jobs:
           push: false
           load: true
           tags: pagespace-imago:ci
-          # A sentinel no source file contains: the bundle check below proves
-          # the Dockerfile ARG reaches the client bundle (IMG-1.7a).
+          # Sentinels no source file contains: the bundle checks below prove
+          # each Dockerfile ARG reaches the client bundle (IMG-1.7a).
           build-args: |
             NEXT_PUBLIC_COOKIE_DOMAIN=.cookie-domain.imago-ci.test
+            NEXT_PUBLIC_PUBLISH_EDGE_IPV4=192.0.2.147
+            NEXT_PUBLIC_PUBLISH_EDGE_IPV6=2001:db8::147
+            NEXT_PUBLIC_PUBLISH_EDGE_CNAME_TARGET=publish-edge.imago-ci.test
           # Own scope so this never evicts docker-images.yml's cache.
           cache-from: type=gha,scope=imago-image
           cache-to: type=gha,scope=imago-image,mode=max
@@ -94,6 +97,27 @@ jobs:
             echo "NEXT_PUBLIC_COOKIE_DOMAIN build arg did not reach apps/imago/.next/static"
             exit 1
           fi
+
+      - name: Publish edge baked into the client bundle
+        run: |
+          # settings/domains shows these as the DNS records for a custom
+          # domain; a missing ARG inlines them as empty strings.
+          missing=0
+          for pair in \
+            NEXT_PUBLIC_PUBLISH_EDGE_IPV4=192.0.2.147 \
+            NEXT_PUBLIC_PUBLISH_EDGE_IPV6=2001:db8::147 \
+            NEXT_PUBLIC_PUBLISH_EDGE_CNAME_TARGET=publish-edge.imago-ci.test; do
+            name="${pair%%=*}"
+            value="${pair#*=}"
+            if docker run --rm --entrypoint sh pagespace-imago:ci -c \
+              "grep -rqF -- '$value' apps/imago/.next/static"; then
+              echo "$name is in the client bundle"
+            else
+              echo "$name build arg did not reach apps/imago/.next/static"
+              missing=1
+            fi
+          done
+          exit $missing
 
       - name: Boot and check /imago/api/health
         run: |

@@ -104,6 +104,29 @@ describe('Docker Images CI workflow', () => {
     });
   });
 
+  describe('shared publish edge', () => {
+    const buildArgs = (service: string): string[] =>
+      (matrix.find((e) => e.service === service)?.build_args ?? '')
+        .split('\n')
+        .map((line) => line.trim())
+        .filter(Boolean);
+    const edgeArg = (service: string, name: string): string | undefined =>
+      buildArgs(service).find((arg) => arg.startsWith(`${name}=`));
+
+    it.each([
+      'NEXT_PUBLIC_PUBLISH_EDGE_IPV4',
+      'NEXT_PUBLIC_PUBLISH_EDGE_IPV6',
+      'NEXT_PUBLIC_PUBLISH_EDGE_CNAME_TARGET',
+    ])('given web bakes %s, should bake the same value into imago', (name) => {
+      // Both apps' settings/domains show these as the DNS records a custom
+      // domain points at; an edge change made only in web would leave imago
+      // telling customers to point at a stale address.
+      const web = edgeArg('web', name);
+      expect(web).toMatch(new RegExp(`^${name}=.+`));
+      expect(edgeArg('imago', name)).toBe(web);
+    });
+  });
+
   describe('imago rollout flag', () => {
     const buildArgs = (service: string): string[] =>
       (matrix.find((e) => e.service === service)?.build_args ?? '')

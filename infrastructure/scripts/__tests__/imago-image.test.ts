@@ -49,6 +49,21 @@ describe('apps/imago/Dockerfile', () => {
     expect(read('apps/web/Dockerfile')).toContain('ARG NEXT_PUBLIC_COOKIE_DOMAIN=""\n');
   });
 
+  it.each([
+    'NEXT_PUBLIC_PUBLISH_EDGE_IPV4',
+    'NEXT_PUBLIC_PUBLISH_EDGE_IPV6',
+    'NEXT_PUBLIC_PUBLISH_EDGE_CNAME_TARGET',
+  ])('given %s, should accept it as a build ARG (empty default) baked into the bundle before next build, as apps/web does', (name) => {
+    const builder = dockerfile.slice(dockerfile.indexOf(' AS builder'), dockerfile.indexOf(' AS runner'));
+    const arg = builder.indexOf(`ARG ${name}=""\n`);
+    const env = builder.indexOf(`ENV ${name}=$${name}\n`);
+    const build = builder.search(/^RUN cd apps\/imago && .*bun run build$/m);
+    expect(arg).toBeGreaterThan(-1);
+    expect(env).toBeGreaterThan(arg);
+    expect(build).toBeGreaterThan(env);
+    expect(read('apps/web/Dockerfile')).toContain(`ARG ${name}=""\n`);
+  });
+
   it('given NEXT_PUBLIC_IMAGO_ENABLED, should be a web build ARG (default false) baked in before next build, like NEXT_PUBLIC_COOKIE_DOMAIN (IMG-10.7)', () => {
     const web = read('apps/web/Dockerfile');
     const builder = web.slice(web.indexOf(' AS builder'), web.indexOf(' AS runner'));

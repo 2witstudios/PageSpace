@@ -52,6 +52,14 @@ ENV NEXT_PUBLIC_REALTIME_URL=$NEXT_PUBLIC_REALTIME_URL
 # same Domain in both apps, or imago leaves a host-only duplicate beside it.
 ARG NEXT_PUBLIC_COOKIE_DOMAIN=""
 ENV NEXT_PUBLIC_COOKIE_DOMAIN=$NEXT_PUBLIC_COOKIE_DOMAIN
+# The publish edge classic's Dockerfile carries: settings/domains shows these
+# as the DNS records a custom domain points at. Unset, the records read blank.
+ARG NEXT_PUBLIC_PUBLISH_EDGE_IPV4=""
+ARG NEXT_PUBLIC_PUBLISH_EDGE_IPV6=""
+ARG NEXT_PUBLIC_PUBLISH_EDGE_CNAME_TARGET=""
+ENV NEXT_PUBLIC_PUBLISH_EDGE_IPV4=$NEXT_PUBLIC_PUBLISH_EDGE_IPV4
+ENV NEXT_PUBLIC_PUBLISH_EDGE_IPV6=$NEXT_PUBLIC_PUBLISH_EDGE_IPV6
+ENV NEXT_PUBLIC_PUBLISH_EDGE_CNAME_TARGET=$NEXT_PUBLIC_PUBLISH_EDGE_CNAME_TARGET
 # Where /api/* is proxied when nothing in front of this server routes it to
 # apps/web (Docker Compose). next build bakes it into the routes manifest, so
 # it is a build arg. Empty (CI's published image): the edge routes /api.
