@@ -26,12 +26,53 @@
  * strategy and its SSRF guard.
  */
 
+import { registrableDomain } from './custom-domain';
+
 /** The subdomain Fly reads the ownership proof from. */
 export const FLY_OWNERSHIP_TXT_PREFIX = '_fly-ownership';
 
 /** Where the TXT record for a hostname must live. */
 export function flyOwnershipTxtName(hostname: string): string {
   return `${FLY_OWNERSHIP_TXT_PREFIX}.${hostname.trim().toLowerCase().replace(/\.$/, '')}`;
+}
+
+/**
+ * The record's Host as a DNS provider's form wants it: relative to the zone.
+ *
+ * Registrars (Namecheap, GoDaddy, Cloudflare, …) take the Host field relative
+ * to the zone and append the domain themselves. Handing a customer the full
+ * name `_fly-ownership.example.com` to paste there publishes the record at
+ * `_fly-ownership.example.com.example.com`, where Fly never looks — so the Host
+ * shown is `_fly-ownership` for an apex and `_fly-ownership.www` for
+ * `www.example.com`.
+ *
+ * The zone is the same last-two-labels heuristic `buildDnsInstructions` uses
+ * for the A/AAAA/CNAME rows, so every row in the panel is relative to one zone.
+ */
+export function flyOwnershipTxtHost(recordName: string): string {
+  const { name, zone } = splitRecordName(recordName);
+  if (!zone || name === zone) return name;
+  return name.endsWith(`.${zone}`) ? name.slice(0, -(zone.length + 1)) : name;
+}
+
+/** A record name normalized, with the zone of the hostname it belongs to. */
+function splitRecordName(recordName: string): { name: string; zone: string } {
+  const name = recordName.trim().toLowerCase().replace(/\.$/, '');
+  const prefix = `${FLY_OWNERSHIP_TXT_PREFIX}.`;
+  const hostname = name.startsWith(prefix) ? name.slice(prefix.length) : name;
+  return { name, zone: registrableDomain(hostname) };
+}
+
+/**
+ * Where the record lands when the full name was pasted into a Host field that
+ * appends the zone: `_fly-ownership.example.com.example.com`. Probed only when
+ * nothing resolves at the real name, so a misplaced record can be reported as
+ * misplaced instead of as missing — the customer did publish it, and "add a
+ * record" would send them to add a second wrong one.
+ */
+export function misplacedFlyOwnershipTxtName(recordName: string): string {
+  const { name, zone } = splitRecordName(recordName);
+  return `${name}.${zone}`;
 }
 
 /** What Fly said it wants, normalized out of a certificate response. */
@@ -52,7 +93,12 @@ export type FlyOwnershipVerification =
   /** Nothing resolves at the record name. */
   | { state: 'missing'; expected: FlyOwnershipRequirement }
   /** Something resolves, but none of its values match. */
-  | { state: 'mismatched'; expected: FlyOwnershipRequirement; found: string[] };
+  | { state: 'mismatched'; expected: FlyOwnershipRequirement; found: string[] }
+  /**
+   * Nothing at the record name, but a TXT record sits at the doubled name a
+   * registrar produces when the full name is pasted into its Host field.
+   */
+  | { state: 'misplaced'; expected: FlyOwnershipRequirement; foundAt: string; found: string[] };
 
 /**
  * Split raw TXT strings into candidate ownership values.
@@ -107,12 +153,28 @@ export function acceptedOwnershipValues(requirement: FlyOwnershipRequirement): s
 export function verifyFlyOwnershipTxt(args: {
   requirement: FlyOwnershipRequirement | null;
   records: readonly (readonly string[])[];
+  /**
+   * TXT records resolved at `misplacedFlyOwnershipTxtName(requirement.name)`,
+   * when the caller probed it. Read only when nothing resolves at the real name.
+   */
+  misplacedRecords?: readonly (readonly string[])[];
 }): FlyOwnershipVerification {
   const { requirement } = args;
   if (!requirement) return { state: 'not_required' };
 
   const found = parseOwnershipTxtValues(args.records);
-  if (found.length === 0) return { state: 'missing', expected: requirement };
+  if (found.length === 0) {
+    const misplaced = parseOwnershipTxtValues(args.misplacedRecords ?? []);
+    if (misplaced.length > 0) {
+      return {
+        state: 'misplaced',
+        expected: requirement,
+        foundAt: misplacedFlyOwnershipTxtName(requirement.name),
+        found: misplaced,
+      };
+    }
+    return { state: 'missing', expected: requirement };
+  }
 
   const accepted = acceptedOwnershipValues(requirement).map((v) => v.toLowerCase());
   // No accepted value means Fly asked for ownership but named nothing to publish.
@@ -182,7 +244,12 @@ export function describeOwnershipVerification(result: FlyOwnershipVerification):
     case 'missing': {
       const expected = describeAcceptedValues(result.expected);
       if (!expected) return UNNAMED_OWNERSHIP_VALUE;
-      return `Add a TXT record at ${result.expected.name} with ${expected} — Fly cannot verify ownership of this domain until it resolves.`;
+      const host = flyOwnershipTxtHost(result.expected.name);
+      return `Add a TXT record with Host ${host} (full name ${result.expected.name}) and ${expected} — Fly cannot verify ownership of this domain until it resolves.`;
+    }
+    case 'misplaced': {
+      const host = flyOwnershipTxtHost(result.expected.name);
+      return `Found the ownership TXT record at ${result.foundAt} instead of ${result.expected.name} — your DNS provider added your domain to the Host you entered. Change the record's Host to ${host}.`;
     }
     case 'mismatched': {
       const expected = listAcceptedValues(result.expected);
@@ -190,4 +257,40 @@ export function describeOwnershipVerification(result: FlyOwnershipVerification):
       return `The TXT record at ${result.expected.name} does not carry an accepted ownership value (expected ${expected}; found ${result.found.join(', ')}).`;
     }
   }
+}
+
+/** The ownership TXT as a row of the DNS records panel. */
+export interface FlyOwnershipDnsRecord {
+  type: 'TXT';
+  /** Relative to the zone, for the provider's Host field — e.g. `_fly-ownership.www`. */
+  host: string;
+  /** The fully-qualified record name, e.g. `_fly-ownership.www.example.com`. */
+  name: string;
+  /** Values Fly accepts, in preference order. Publishing any one is enough. */
+  values: string[];
+  /** Why the record is still owed. */
+  problem: 'missing' | 'mismatched' | 'misplaced';
+  /** Values found at the real name (mismatched) or at `foundAt` (misplaced). */
+  found: string[];
+  /** Where a misplaced record was found; null otherwise. */
+  foundAt: string | null;
+}
+
+/**
+ * The record the customer still has to publish, structured for the DNS panel,
+ * or null when nothing is owed (or Fly named no value, which no row can show).
+ */
+export function ownershipDnsRecord(result: FlyOwnershipVerification): FlyOwnershipDnsRecord | null {
+  if (result.state === 'not_required' || result.state === 'satisfied') return null;
+  const values = acceptedOwnershipValues(result.expected);
+  if (values.length === 0) return null;
+  return {
+    type: 'TXT',
+    host: flyOwnershipTxtHost(result.expected.name),
+    name: result.expected.name,
+    values,
+    problem: result.state,
+    found: result.state === 'missing' ? [] : result.found,
+    foundAt: result.state === 'misplaced' ? result.foundAt : null,
+  };
 }

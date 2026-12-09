@@ -92,7 +92,7 @@ export function nextCertAction(
   if (flyCert.configured) {
     return { action: 'mark-active' };
   }
-  if (ownership && (ownership.state === 'missing' || ownership.state === 'mismatched')) {
+  if (ownership && (ownership.state === 'missing' || ownership.state === 'mismatched' || ownership.state === 'misplaced')) {
     return {
       action: 'blocked-on-ownership',
       reason: describeOwnershipVerification(ownership) ?? 'Fly is waiting on an ownership TXT record',

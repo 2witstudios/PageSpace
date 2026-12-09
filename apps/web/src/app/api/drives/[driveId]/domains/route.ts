@@ -92,10 +92,15 @@ export async function GET(
           // Returned per request rather than stored, deliberately: a column
           // holding it would be stale the moment the customer fixed their zone,
           // whereas this is recomputed from live DNS on every list.
-          const { status, ownershipInstruction } = await reconcileCustomDomainCert(domain, {
+          const { status, ownershipInstruction, ownershipRecord } = await reconcileCustomDomainCert(domain, {
             allowFailureTransition: false,
           });
-          return { ...domain, status, ownershipInstruction: ownershipInstruction ?? null };
+          return {
+            ...domain,
+            status,
+            ownershipInstruction: ownershipInstruction ?? null,
+            ownershipRecord: ownershipRecord ?? null,
+          };
         } catch (err) {
           loggers.api.warn('Lazy cert reconcile failed during domains list', {
             driveId,

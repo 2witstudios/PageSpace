@@ -123,7 +123,7 @@ describe('reconcileCustomDomainCert — cert advance', () => {
     const result = await reconcileCustomDomainCert(domain('verified'));
 
     expect(addCertificate).toHaveBeenCalledWith('pagespace-proxy', 'docs.acme.com');
-    expect(result).toEqual({ status: 'active', action: 'mark-active', ownershipInstruction: null });
+    expect(result).toEqual({ status: 'active', action: 'mark-active', ownershipInstruction: null, ownershipRecord: null });
     expect(setMock).toHaveBeenCalledWith({ status: 'active' });
     expect(regeneratePublishedSiteFiles).toHaveBeenCalledWith(DRIVE_ID);
     expect(mirrorDriveToCustomHost).toHaveBeenCalledWith(DRIVE_ID, 'docs.acme.com', expect.any(Function));
@@ -135,7 +135,7 @@ describe('reconcileCustomDomainCert — cert advance', () => {
 
     const result = await reconcileCustomDomainCert(domain('verified'));
 
-    expect(result).toEqual({ status: 'provisioning', action: 'provision', ownershipInstruction: null });
+    expect(result).toEqual({ status: 'provisioning', action: 'provision', ownershipInstruction: null, ownershipRecord: null });
     expect(setMock).toHaveBeenCalledWith({ status: 'provisioning' });
     expect(regeneratePublishedSiteFiles).not.toHaveBeenCalled();
     expect(mirrorDriveToCustomHost).not.toHaveBeenCalled();
@@ -146,7 +146,7 @@ describe('reconcileCustomDomainCert — cert advance', () => {
 
     const result = await reconcileCustomDomainCert(domain('provisioning'));
 
-    expect(result).toEqual({ status: 'provisioning', action: 'poll-again', ownershipInstruction: null });
+    expect(result).toEqual({ status: 'provisioning', action: 'poll-again', ownershipInstruction: null, ownershipRecord: null });
     expect(mirrorDriveToCustomHost).not.toHaveBeenCalled();
   });
 
@@ -165,7 +165,7 @@ describe('reconcileCustomDomainCert — cert advance', () => {
 
     const result = await reconcileCustomDomainCert(domain('verified'));
 
-    expect(result).toEqual({ status: 'cert_failed', action: 'mark-failed', ownershipInstruction: null });
+    expect(result).toEqual({ status: 'cert_failed', action: 'mark-failed', ownershipInstruction: null, ownershipRecord: null });
     expect(setMock).toHaveBeenCalledWith({ status: 'cert_failed' });
     expect(clearCustomHost).toHaveBeenCalledWith('docs.acme.com');
     expect(mirrorDriveToCustomHost).not.toHaveBeenCalled();
@@ -279,6 +279,47 @@ describe('reconcileCustomDomainCert — blocked on an _fly-ownership TXT', () =>
     expect(result.ownershipInstruction).toContain('_fly-ownership.docs.acme.com');
     expect(result.ownershipInstruction).toContain('app-ABC');
     expect(clearCustomHost).not.toHaveBeenCalled();
+  });
+
+  it('given the record is not published, should return it as a Type/Host/Value row relative to the zone', async () => {
+    addCertificate.mockResolvedValue(pendingWithOwnership);
+    resolveTxtRecords.mockResolvedValue([]);
+
+    const result = await reconcileCustomDomainCert(domain('provisioning'));
+
+    expect(result.ownershipRecord).toEqual({
+      type: 'TXT',
+      host: '_fly-ownership.docs',
+      name: '_fly-ownership.docs.acme.com',
+      values: ['app-ABC', 'org-XYZ'],
+      problem: 'missing',
+      found: [],
+      foundAt: null,
+    });
+  });
+
+  it('given the record was published at the doubled name a Host field produces, should report it as misplaced', async () => {
+    addCertificate.mockResolvedValue(pendingWithOwnership);
+    resolveTxtRecords.mockImplementation((name: string) =>
+      Promise.resolve(name === '_fly-ownership.docs.acme.com.acme.com' ? [['app-ABC']] : []),
+    );
+
+    const result = await reconcileCustomDomainCert(domain('provisioning'));
+
+    expect(result.action).toBe('blocked-on-ownership');
+    expect(result.ownershipRecord?.problem).toBe('misplaced');
+    expect(result.ownershipRecord?.foundAt).toBe('_fly-ownership.docs.acme.com.acme.com');
+    expect(result.ownershipInstruction).toContain('_fly-ownership.docs.acme.com.acme.com');
+    expect(result.ownershipInstruction).toContain('Host to _fly-ownership.docs');
+  });
+
+  it('given the record resolves at the real name, should not probe the doubled name', async () => {
+    addCertificate.mockResolvedValue(pendingWithOwnership);
+    resolveTxtRecords.mockResolvedValue([['app-ABC']]);
+
+    await reconcileCustomDomainCert(domain('provisioning'));
+
+    expect(resolveTxtRecords).not.toHaveBeenCalledWith('_fly-ownership.docs.acme.com.acme.com');
   });
 
   it('given the record IS published, should carry no instruction and resume ordinary polling', async () => {

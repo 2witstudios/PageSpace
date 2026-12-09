@@ -276,6 +276,31 @@ describe('GET /api/drives/[driveId]/domains', () => {
     expect(body.domains[0].ownershipInstruction).toContain('org-XYZ789');
   });
 
+  it('returns the ownership record as a structured row for the DNS panel', async () => {
+    mockGetSelects([
+      { id: 'd1', driveId: DRIVE_ID, hostname: 'stuck.com', status: 'provisioning', createdAt: new Date() },
+    ]);
+    const ownershipRecord = {
+      type: 'TXT',
+      host: '_fly-ownership',
+      name: '_fly-ownership.stuck.com',
+      values: ['org-XYZ789'],
+      problem: 'misplaced',
+      found: ['org-XYZ789'],
+      foundAt: '_fly-ownership.stuck.com.stuck.com',
+    };
+    reconcileCustomDomainCert.mockResolvedValueOnce({
+      status: 'provisioning',
+      action: 'blocked-on-ownership',
+      ownershipInstruction: 'Found the ownership TXT record at _fly-ownership.stuck.com.stuck.com',
+      ownershipRecord,
+    });
+
+    const body = await (await GET(makeReq(), ctx())).json();
+
+    expect(body.domains[0].ownershipRecord).toEqual(ownershipRecord);
+  });
+
   // The case that would rot silently: a domain that FIXED its DNS must stop
   // showing the instruction on the very next load. That only holds because the
   // value is computed per request instead of persisted — a stored column would
@@ -302,6 +327,7 @@ describe('GET /api/drives/[driveId]/domains', () => {
     const body = await (await GET(makeReq(), ctx())).json();
 
     expect(body.domains[0]).toHaveProperty('ownershipInstruction', null);
+    expect(body.domains[0]).toHaveProperty('ownershipRecord', null);
   });
 
   it('reconciles verified and provisioning rows and returns the advanced status', async () => {

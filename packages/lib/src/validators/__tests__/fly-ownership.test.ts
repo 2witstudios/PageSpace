@@ -12,7 +12,10 @@ import {
   FLY_OWNERSHIP_TXT_PREFIX,
   acceptedOwnershipValues,
   describeOwnershipVerification,
+  flyOwnershipTxtHost,
   flyOwnershipTxtName,
+  misplacedFlyOwnershipTxtName,
+  ownershipDnsRecord,
   parseOwnershipTxtValues,
   verifyFlyOwnershipTxt,
   type FlyOwnershipRequirement,
@@ -56,6 +59,104 @@ describe('flyOwnershipTxtName — where the record must live', () => {
     should: 'normalize before prefixing',
     actual: flyOwnershipTxtName('  Docs.ACME.com.  '),
     expected: '_fly-ownership.docs.acme.com',
+  });
+});
+
+describe('flyOwnershipTxtHost — the Host a DNS provider form takes', () => {
+  assert({
+    given: 'the record for an apex domain',
+    should: 'give the bare label, since the provider appends the zone itself',
+    actual: flyOwnershipTxtHost('_fly-ownership.example.com'),
+    expected: '_fly-ownership',
+  });
+
+  assert({
+    given: 'the record for a subdomain',
+    should: 'keep the subdomain labels left of the zone',
+    actual: flyOwnershipTxtHost('_fly-ownership.www.example.com'),
+    expected: '_fly-ownership.www',
+  });
+
+  assert({
+    given: 'the record for a nested subdomain with a trailing dot and capitals',
+    should: 'normalize and keep every label left of the zone',
+    actual: flyOwnershipTxtHost('_fly-ownership.Docs.Blog.Acme.io.'),
+    expected: '_fly-ownership.docs.blog',
+  });
+});
+
+describe('misplacedFlyOwnershipTxtName — where a pasted full name lands', () => {
+  assert({
+    given: 'the record for an apex domain',
+    should: 'append the zone once more, as a Host field that appends the domain does',
+    actual: misplacedFlyOwnershipTxtName('_fly-ownership.example.com'),
+    expected: '_fly-ownership.example.com.example.com',
+  });
+
+  assert({
+    given: 'the record for a subdomain',
+    should: 'append the zone, not the full hostname',
+    actual: misplacedFlyOwnershipTxtName('_fly-ownership.www.example.com'),
+    expected: '_fly-ownership.www.example.com.example.com',
+  });
+});
+
+describe('verifyFlyOwnershipTxt — a record at the doubled name', () => {
+  assert({
+    given: 'nothing at the record name but a TXT at the doubled name',
+    should: 'report it as misplaced, naming where it was found',
+    actual: verifyFlyOwnershipTxt({ requirement, records: [], misplacedRecords: [['app-ABC123']] }),
+    expected: {
+      state: 'misplaced',
+      expected: requirement,
+      foundAt: '_fly-ownership.docs.acme.com.acme.com',
+      found: ['app-ABC123'],
+    },
+  });
+
+  assert({
+    given: 'a record at the real name AND at the doubled name',
+    should: 'judge only the real name',
+    actual: verifyFlyOwnershipTxt({ requirement, records: [['app-ABC123']], misplacedRecords: [['app-ABC123']] }),
+    expected: { state: 'satisfied' },
+  });
+
+  assert({
+    given: 'nothing at either name',
+    should: 'report the record as missing',
+    actual: verifyFlyOwnershipTxt({ requirement, records: [], misplacedRecords: [] }),
+    expected: { state: 'missing', expected: requirement },
+  });
+});
+
+describe('ownershipDnsRecord — the row the DNS panel shows', () => {
+  assert({
+    given: 'a missing record',
+    should: 'give a TXT row with the Host relative to the zone and the accepted values',
+    actual: ownershipDnsRecord({ state: 'missing', expected: requirement }),
+    expected: {
+      type: 'TXT',
+      host: '_fly-ownership.docs',
+      name: '_fly-ownership.docs.acme.com',
+      values: ['app-ABC123', 'org-XYZ789'],
+      problem: 'missing',
+      found: [],
+      foundAt: null,
+    },
+  });
+
+  assert({
+    given: 'a satisfied record',
+    should: 'give no row',
+    actual: ownershipDnsRecord({ state: 'satisfied' }),
+    expected: null,
+  });
+
+  assert({
+    given: 'a requirement naming no value',
+    should: 'give no row, since there is no value to show',
+    actual: ownershipDnsRecord({ state: 'missing', expected: { ...requirement, appValue: '', orgValue: '' } }),
+    expected: null,
   });
 });
 
@@ -170,6 +271,22 @@ describe('describeOwnershipVerification — an instruction only when one is owed
     const message = describeOwnershipVerification({ state: 'missing', expected: requirement });
     expect(message).toContain('_fly-ownership.docs.acme.com');
     expect(message).toContain('app-ABC123');
+  });
+
+  it('given a missing record, should give the Host relative to the zone, not only the full name', () => {
+    const message = describeOwnershipVerification({ state: 'missing', expected: requirement });
+    expect(message).toContain('Host _fly-ownership.docs ');
+  });
+
+  it('given a misplaced record, should name where it was found and the Host to use instead', () => {
+    const message = describeOwnershipVerification({
+      state: 'misplaced',
+      expected: requirement,
+      foundAt: '_fly-ownership.docs.acme.com.acme.com',
+      found: ['app-ABC123'],
+    });
+    expect(message).toContain('_fly-ownership.docs.acme.com.acme.com');
+    expect(message).toContain('Host to _fly-ownership.docs.');
   });
 
   it('given a mismatch, should name both what was expected and what was found', () => {

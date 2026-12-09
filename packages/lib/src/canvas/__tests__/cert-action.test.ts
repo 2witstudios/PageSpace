@@ -148,6 +148,15 @@ describe('nextCertAction — ownership pre-validation', () => {
   it.each([
     ['missing', { state: 'missing' as const, expected: requirement }],
     ['mismatched', { state: 'mismatched' as const, expected: requirement, found: ['app-WRONG'] }],
+    [
+      'misplaced',
+      {
+        state: 'misplaced' as const,
+        expected: requirement,
+        foundAt: '_fly-ownership.docs.acme.com.acme.com',
+        found: ['app-ABC'],
+      },
+    ],
   ])('given the ownership record is %s, should report what is blocking rather than poll blindly', (_l, ownership) => {
     const action = nextCertAction('provisioning', ok(false), ownership);
     expect(action.action).toBe('blocked-on-ownership');
