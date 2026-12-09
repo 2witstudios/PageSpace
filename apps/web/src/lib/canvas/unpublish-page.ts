@@ -17,14 +17,25 @@ export type UnpublishPageResult =
  * `published_pages` row.
  *
  * The one implementation behind `DELETE /api/pages/[pageId]/publish` (the
- * author unpublishing) and the content-safety scoped takedown (an admin doing
- * it). Authorization and audit belong to the caller.
+ * author unpublishing), the content-safety scoped takedown (an admin doing
+ * it) and a cross-drive page move (the page left the drive it was published
+ * under). Authorization and audit belong to the caller.
  *
  * Returns `{ unpublished: false }` when the page is not published, so a rerun
  * is a no-op. Throws when storage fails, with the row still in place, so the
  * caller never reports success while the page is still publicly reachable.
  */
-export async function unpublishPage(pageId: string): Promise<UnpublishPageResult> {
+export interface UnpublishPageOptions {
+  /**
+   * Whether the page was its publishing drive's home page. Read from the drive
+   * when omitted. A cross-drive move passes it explicitly: by the time it
+   * unpublishes, the move has already cleared the source drive's `homePageId`,
+   * so reading it would miss the root mirrors (subdomain and custom hosts).
+   */
+  wasHomePage?: boolean;
+}
+
+export async function unpublishPage(pageId: string, options: UnpublishPageOptions = {}): Promise<UnpublishPageResult> {
   const row = await db.query.publishedPages.findFirst({
     where: eq(publishedPages.pageId, pageId),
     columns: { id: true, artifactKey: true, driveId: true, path: true },
@@ -37,12 +48,7 @@ export async function unpublishPage(pageId: string): Promise<UnpublishPageResult
   // root delete surfaces as an error with the row still present — i.e. the
   // unpublish is retryable and never reports success while the page is still
   // publicly reachable at the root.
-  const drv = await db.query.drives.findFirst({
-    where: eq(drives.id, row.driveId),
-    columns: { homePageId: true },
-  });
-
-  const isHomePage = drv?.homePageId === pageId;
+  const isHomePage = options.wasHomePage ?? (await isDriveHomePage(row.driveId, pageId));
   const { deletePublishedArtifact } = await import('@/lib/canvas/published-storage');
   await deletePublishedArtifact(row.artifactKey);
   if (isHomePage) {
@@ -60,4 +66,12 @@ export async function unpublishPage(pageId: string): Promise<UnpublishPageResult
   await regeneratePublishedSiteFiles(row.driveId);
 
   return { unpublished: true, driveId: row.driveId, path: row.path };
+}
+
+async function isDriveHomePage(driveId: string, pageId: string): Promise<boolean> {
+  const drv = await db.query.drives.findFirst({
+    where: eq(drives.id, driveId),
+    columns: { homePageId: true },
+  });
+  return drv?.homePageId === pageId;
 }

@@ -19,12 +19,22 @@
  * Side effects the two callers present differently — websocket broadcast and
  * `syncPublishedHomeRoot` — are NOT fired here. They are driven by the caller off
  * the returned `affectedDriveIds` / `clearedHomePageDriveIds`.
+ *
+ * Unpublishing IS done here, after the commit: a published page that leaves its
+ * drive is taken off that drive's site (artifact, root mirror, custom-domain
+ * copies, `published_pages` row). Left alone, the row would keep pointing at the
+ * old drive and the page would stay served there as a frozen copy that the new
+ * drive can neither update nor (if it is a Home drive) ever publish again. The
+ * author republishes from the new drive if they want it on the web there.
  */
 
 import { db } from '@pagespace/db/db';
-import { and, eq, inArray, desc, isNull } from '@pagespace/db/operators';
+import { and, eq, ne, inArray, desc, isNull } from '@pagespace/db/operators';
 import { PageType } from '@pagespace/lib/utils/enums';
 import { pages, drives } from '@pagespace/db/schema/core';
+import { publishedPages } from '@pagespace/db/schema/published-pages';
+import { loggers } from '@pagespace/lib/logging/logger-config';
+import { unpublishPage } from '@/lib/canvas/unpublish-page';
 import { validatePageMove } from '@pagespace/lib/pages/circular-reference-guard';
 import {
   findProtectedMemoryPages,
@@ -126,6 +136,11 @@ export type CrossDriveMoveResult =
       affectedDriveIds: string[];
       /** Drives whose homePageId was nulled; caller fires syncPublishedHomeRoot. */
       clearedHomePageDriveIds: string[];
+      /**
+       * Moved pages (roots or descendants) that were published under the drive
+       * they left and have been unpublished from it.
+       */
+      unpublishedPageIds: string[];
     }
   | {
       success: false;
@@ -314,6 +329,10 @@ export async function movePagesToDrive(
 
   const affectedDriveIds = new Set<string>([targetDriveId]);
   const clearedHomePageDriveIds: string[] = [];
+  /** Pages that were a source drive's home page and left it in this move. */
+  const departedHomePageIds = new Set<string>();
+  /** Every page whose driveId this move changed (roots and descendants). */
+  let crossedPageIds: string[] = [];
   const moved: MovedPageSummary[] = [];
   let descendantCount = 0;
   const heldGuests: GuestHoldItem[] = [];
@@ -389,6 +408,7 @@ export async function movePagesToDrive(
       // row's share lock: off parks those grants, approve queues them for an Owner or Admin, on keeps them. An
       // admitted guest of the drive (a member row there) keeps what the move brought.
       const crossed = [...cascadeRoots, ...movedDescendants];
+      crossedPageIds = crossed;
       if (crossed.length > 0) {
         const target = await tx.query.drives.findFirst({ where: eq(drives.id, targetDriveId), columns: { orgId: true } });
         if (target?.orgId) {
@@ -431,6 +451,7 @@ export async function movePagesToDrive(
         if (!homePageStillInDrive) {
           await tx.update(drives).set({ homePageId: null }).where(eq(drives.id, sourceDriveId));
           clearedHomePageDriveIds.push(sourceDriveId);
+          departedHomePageIds.add(sourceDrive.homePageId);
         }
       }
     });
@@ -444,6 +465,8 @@ export async function movePagesToDrive(
   }
 
   await kickSuspendedGuests(heldGuests);
+
+  const unpublishedPageIds = await unpublishFromDepartedDrives(crossedPageIds, targetDriveId, departedHomePageIds);
 
   const actorInfo = await getActorInfo(userId);
   const changeGroupId = createChangeGroupId();
@@ -478,5 +501,47 @@ export async function movePagesToDrive(
     descendantCount,
     affectedDriveIds: [...affectedDriveIds],
     clearedHomePageDriveIds,
+    unpublishedPageIds,
   };
+}
+
+/**
+ * Take every moved page that is still published under a drive other than the
+ * destination off that drive's site. Runs after the move has committed, so a
+ * storage failure cannot roll the move back: it is logged, and the page's
+ * `published_pages` row stays in place (unpublishPage deletes it last), so the
+ * author can still unpublish it from the page in its new drive.
+ */
+async function unpublishFromDepartedDrives(
+  crossedPageIds: string[],
+  targetDriveId: string,
+  departedHomePageIds: ReadonlySet<string>,
+): Promise<string[]> {
+  const stale: string[] = [];
+  for (let i = 0; i < crossedPageIds.length; i += GUEST_PAGE_CHUNK) {
+    const rows = await db.query.publishedPages.findMany({
+      where: and(
+        inArray(publishedPages.pageId, crossedPageIds.slice(i, i + GUEST_PAGE_CHUNK)),
+        ne(publishedPages.driveId, targetDriveId),
+      ),
+      columns: { pageId: true },
+      // Bounded by the id chunk: page_id is unique, so at most one row per id.
+      limit: GUEST_PAGE_CHUNK,
+    });
+    stale.push(...rows.map((row) => row.pageId));
+  }
+
+  const unpublished: string[] = [];
+  for (const pageId of stale) {
+    try {
+      const result = await unpublishPage(pageId, { wasHomePage: departedHomePageIds.has(pageId) });
+      if (result.unpublished) unpublished.push(pageId);
+    } catch (error) {
+      loggers.api.error('Failed to unpublish a page moved out of its published drive', {
+        pageId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+  return unpublished;
 }
