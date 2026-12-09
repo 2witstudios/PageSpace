@@ -235,6 +235,12 @@ function listAcceptedValues(requirement: FlyOwnershipRequirement): string {
 const UNNAMED_OWNERSHIP_VALUE =
   'Fly reported an ownership requirement without naming a value to publish — retry the certificate check, and contact support if it persists.';
 
+/** Whether a misplaced record already carries a value Fly accepts. */
+function misplacedValueAccepted(result: Extract<FlyOwnershipVerification, { state: 'misplaced' }>): boolean {
+  const accepted = acceptedOwnershipValues(result.expected).map((v) => v.toLowerCase());
+  return result.found.some((value) => accepted.includes(value.toLowerCase()));
+}
+
 /** A human-readable instruction for a verification that is not yet satisfied. */
 export function describeOwnershipVerification(result: FlyOwnershipVerification): string | null {
   switch (result.state) {
@@ -249,7 +255,13 @@ export function describeOwnershipVerification(result: FlyOwnershipVerification):
     }
     case 'misplaced': {
       const host = flyOwnershipTxtHost(result.expected.name);
-      return `Found the ownership TXT record at ${result.foundAt} instead of ${result.expected.name} — your DNS provider added your domain to the Host you entered. Change the record's Host to ${host}.`;
+      const moved = `Found the ownership TXT record at ${result.foundAt} instead of ${result.expected.name} — your DNS provider added your domain to the Host you entered. Change the record's Host to ${host}`;
+      // A record moved to the right name with a stale value would only fail
+      // again as `mismatched` one propagation later, so name both fixes at once.
+      if (misplacedValueAccepted(result)) return `${moved}.`;
+      const expected = describeAcceptedValues(result.expected);
+      if (!expected) return UNNAMED_OWNERSHIP_VALUE;
+      return `${moved}, and set its value to ${expected} (found ${result.found.join(', ')}).`;
     }
     case 'mismatched': {
       const expected = listAcceptedValues(result.expected);

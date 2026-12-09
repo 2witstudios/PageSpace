@@ -1023,8 +1023,11 @@ function DomainRow({
 }) {
   // Open by default until the domain is live: a domain that is not active yet is
   // waiting on records the customer has to publish, so hiding them behind a
-  // toggle hides the next step.
-  const [showDns, setShowDns] = useState(domain.status !== 'active');
+  // toggle hides the next step. Derived from the CURRENT status until the user
+  // toggles it, so a domain that goes active on Check SSL folds its records away
+  // without a reload.
+  const [dnsToggled, setDnsToggled] = useState<boolean | null>(null);
+  const showDns = dnsToggled ?? domain.status !== 'active';
   const instructions = buildDnsInstructions({
     hostname: domain.hostname,
     edgeIpv4: EDGE_IPV4,
@@ -1037,7 +1040,13 @@ function DomainRow({
   const dnsRows: DnsRow[] = [
     ...instructions.records.map((r) => ({ type: r.type, host: r.name, value: r.value })),
     ...(ownershipRecord
-      ? [{ type: ownershipRecord.type, host: ownershipRecord.host, value: ownershipRecord.values[0], highlight: true }]
+      ? [{
+          type: ownershipRecord.type,
+          host: ownershipRecord.host,
+          fullName: ownershipRecord.name,
+          value: ownershipRecord.values[0],
+          highlight: true,
+        }]
       : []),
   ];
 
@@ -1170,7 +1179,7 @@ function DomainRow({
             variant="ghost"
             size="sm"
             className="text-xs h-7"
-            onClick={() => setShowDns((p) => !p)}
+            onClick={() => setDnsToggled(!showDns)}
           >
             {showDns ? 'Hide DNS' : 'Show DNS'}
           </Button>
@@ -1200,7 +1209,13 @@ function DomainRow({
       */}
       {domain.status === 'provisioning' && domain.ownershipInstruction && (
         <div className="rounded border border-orange-500/30 bg-orange-500/5 p-3 space-y-1">
-          <p className="text-xs font-medium">SSL is waiting on a DNS record you still need to add.</p>
+          <p className="text-xs font-medium">
+            {ownershipRecord?.problem === 'misplaced'
+              ? 'SSL is waiting on a DNS record that needs correcting.'
+              : ownershipRecord?.problem === 'mismatched'
+                ? 'SSL is waiting on a DNS record whose value needs correcting.'
+                : 'SSL is waiting on a DNS record you still need to add.'}
+          </p>
           {/*
             `break-words`, not `break-all`: a prose sentence with record names
             embedded in it. `break-words` still wraps a long `_fly-ownership.<host>`
@@ -1284,6 +1299,12 @@ interface DnsRow {
   /** Relative to the zone — what goes in a DNS provider's Host/Name field. */
   host: string;
   value: string;
+  /**
+   * The fully-qualified name, shown under the Host. The Host is derived with a
+   * last-two-labels zone heuristic, which is wrong for suffixes like `.co.uk`;
+   * the full name is right regardless, so it stays visible as the fallback.
+   */
+  fullName?: string;
   /** A record SSL is currently blocked on. */
   highlight?: boolean;
 }
@@ -1322,13 +1343,21 @@ function DnsRecordsPanel({
             className={`grid grid-cols-[3.5rem_minmax(0,1fr)_minmax(0,2fr)] gap-3 py-1 ${r.highlight ? 'text-orange-600 dark:text-orange-400' : ''}`}
           >
             <span role="cell" className={r.highlight ? '' : 'text-muted-foreground'}>{r.type}</span>
-            <span role="cell" className="break-all">{r.host}</span>
-            <span role="cell" className="break-all">{r.value}</span>
+            <span role="cell" className="break-all">
+              {r.host}
+              {r.fullName && (
+                <span className="block font-sans text-[11px] text-muted-foreground">full name: {r.fullName}</span>
+              )}
+            </span>
+            <span role="cell" className="break-all">
+              {r.value}
+              {r.highlight && <span className="sr-only"> (required for SSL)</span>}
+            </span>
           </div>
         ))}
       </div>
       <p className="text-xs text-muted-foreground">
-        Enter each Host exactly as shown — your DNS provider adds <span className="font-mono">.{zone}</span> itself.
+        Enter each Host exactly as shown — most DNS providers add <span className="font-mono">.{zone}</span> themselves. If yours wants the full name, use the full name shown.
         {' '}
         {waitingOnOwnership
           ? 'Once the TXT record propagates, click Check SSL — the certificate cannot be issued until it resolves.'

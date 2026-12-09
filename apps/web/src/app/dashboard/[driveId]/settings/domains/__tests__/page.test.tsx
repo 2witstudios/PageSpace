@@ -75,8 +75,8 @@ const OWNERSHIP_RECORD = {
   name: '_fly-ownership.docs.acme.com',
   values: ['org-XYZ789'],
   problem: 'missing',
-  found: [],
-  foundAt: null,
+  found: [] as string[],
+  foundAt: null as string | null,
 };
 
 /** One domain, with or without an outstanding ownership record. */
@@ -140,7 +140,7 @@ describe('DomainsSettingsPage — a stuck certificate names the record it is wai
     renderPage();
 
     // The whole point: visible without pressing "Check SSL" first.
-    expect(await screen.findByText(/_fly-ownership\.docs\.acme\.com/)).toBeInTheDocument();
+    expect((await screen.findAllByText(/_fly-ownership\.docs\.acme\.com/)).length).toBeGreaterThan(0);
   });
 
   // Registrars append the zone to the Host field: pasting the full name there
@@ -155,9 +155,36 @@ describe('DomainsSettingsPage — a stuck certificate names the record it is wai
     const rows = within(table).getAllByRole('row');
     const txt = rows.find((row) => within(row).queryByText('TXT'));
     expect(txt).toBeDefined();
-    const cells = within(txt as HTMLElement).getAllByRole('cell').map((c) => c.textContent);
-    expect(cells).toEqual(['TXT', '_fly-ownership.docs', 'org-XYZ789']);
+    const cells = within(txt as HTMLElement).getAllByRole('cell');
+    expect(cells[0].textContent).toBe('TXT');
+    expect(cells[1].textContent).toMatch(/^_fly-ownership\.docs/);
+    // The full name stays visible: the zone-relative Host is a heuristic that
+    // is wrong for suffixes like .co.uk, and the full name never is.
+    expect(cells[1].textContent).toContain('full name: _fly-ownership.docs.acme.com');
+    expect(cells[2].textContent).toMatch(/^org-XYZ789/);
+    // Not colour alone: the blocking row says so to a screen reader too.
+    expect(cells[2].textContent).toContain('(required for SSL)');
     expect(rows.some((row) => within(row).queryByText('CNAME'))).toBe(true);
+  });
+
+  it('given a misplaced record, should not tell the user to add one', async () => {
+    mockFetchWithAuth.mockImplementation((url: string) => {
+      const payload = domainsPayload('Found the ownership TXT record at _fly-ownership.docs.acme.com.acme.com');
+      payload.domains[0].ownershipRecord = {
+        ...OWNERSHIP_RECORD,
+        problem: 'misplaced',
+        foundAt: '_fly-ownership.docs.acme.com.acme.com',
+      } as typeof OWNERSHIP_RECORD;
+      return Promise.resolve({
+        ok: true,
+        json: () => Promise.resolve(url.includes('/subdomain') ? { subdomain: null } : payload),
+      });
+    });
+
+    renderPage();
+
+    expect(await screen.findByText(/needs correcting/)).toBeInTheDocument();
+    expect(screen.queryByText(/still need to add/)).not.toBeInTheDocument();
   });
 
   it('given a domain that is not active yet, should show the DNS records without a click', async () => {

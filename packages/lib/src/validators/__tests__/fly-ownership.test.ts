@@ -287,6 +287,19 @@ describe('describeOwnershipVerification — an instruction only when one is owed
     });
     expect(message).toContain('_fly-ownership.docs.acme.com.acme.com');
     expect(message).toContain('Host to _fly-ownership.docs.');
+    expect(message).not.toContain('set its value');
+  });
+
+  it('given a misplaced record with a stale value, should name both the Host and the value fix', () => {
+    const message = describeOwnershipVerification({
+      state: 'misplaced',
+      expected: requirement,
+      foundAt: '_fly-ownership.docs.acme.com.acme.com',
+      found: ['app-OLD'],
+    });
+    expect(message).toContain('Host to _fly-ownership.docs');
+    expect(message).toContain('set its value to either of these values: app-ABC123 or org-XYZ789');
+    expect(message).toContain('found app-OLD');
   });
 
   it('given a mismatch, should name both what was expected and what was found', () => {
