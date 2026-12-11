@@ -50,6 +50,14 @@ export function getManagedProviderKey(provider: string): ManagedProviderKey | nu
       const apiKey = process.env.GLM_CODER_DEFAULT_API_KEY;
       return apiKey ? { apiKey } : null;
     }
+    // Admin-only native Anthropic API (the deployment's own Anthropic credits).
+    // ANTHROPIC_BASE_URL optionally redirects it (proxy / gateway / test stub).
+    case 'anthropic_direct': {
+      const apiKey = process.env.ANTHROPIC_DEFAULT_API_KEY;
+      if (!apiKey) return null;
+      const baseUrl = process.env.ANTHROPIC_BASE_URL;
+      return baseUrl ? { apiKey, baseUrl } : { apiKey };
+    }
     default:
       return null;
   }

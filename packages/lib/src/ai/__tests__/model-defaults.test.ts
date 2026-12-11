@@ -26,6 +26,11 @@ describe('isMeteringExempt', () => {
     expect(isMeteringExempt('glm')).toBe(true);
   });
 
+  it('exempts the admin native Anthropic provider (anthropic_direct)', () => {
+    expect(METERING_EXEMPT_PROVIDERS.has('anthropic_direct')).toBe(true);
+    expect(isMeteringExempt('anthropic_direct')).toBe(true);
+  });
+
   it('does NOT exempt the public OpenRouter-backed Z.ai provider (zai) or other vendors', () => {
     expect(isMeteringExempt('zai')).toBe(false);
     expect(isMeteringExempt('openai')).toBe(false);

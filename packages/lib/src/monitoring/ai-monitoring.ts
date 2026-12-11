@@ -274,6 +274,16 @@ export const AI_PRICING = {
   'o1-preview': { input: 15.00, output: 60.00 },
 
   // Anthropic Direct (source: platform.claude.com/docs/about-claude/models, 2026-05)
+  // Bare native ids served by the admin-only `anthropic_direct` provider.
+  'claude-haiku-5-5': { input: 0.10, output: 0.50 },
+  'claude-opus-5-5': { input: 4.00, output: 20.00 },
+  'claude-fable-5-2': { input: 8.00, output: 40.00 },
+  'claude-sonnet-5-5': { input: 2.00, output: 10.00 },
+  'claude-fable-5-1': { input: 10.00, output: 50.00 },
+  'claude-opus-5': { input: 5.00, output: 25.00 },
+  'claude-sonnet-5': { input: 2.00, output: 10.00 },
+  'claude-fable-5': { input: 10.00, output: 50.00 },
+  'claude-opus-4-8': { input: 5.00, output: 25.00 },
   'claude-opus-4-7': { input: 5.00, output: 25.00 },
   'claude-sonnet-4-6': { input: 3.00, output: 15.00 },
   'claude-haiku-4-5-20251001': { input: 1.00, output: 5.00 },

@@ -16,6 +16,7 @@
     "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
+    "@ai-sdk/anthropic": "^3.0.148",
     "@ai-sdk/openai-compatible": "^2.0.52",
     "@ai-sdk/react": "^3.0.214",
     "@aws-sdk/client-s3": "^3.1045.0",

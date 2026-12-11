@@ -230,6 +230,16 @@ export const MODEL_CONTEXT_WINDOWS = {
   'o1-preview': 200000,
 
   // Anthropic Direct (source: platform.claude.com/docs/about-claude/models, 2026-05)
+  // Bare native ids served by the admin-only `anthropic_direct` provider.
+  'claude-haiku-5-5': 1000000,
+  'claude-opus-5-5': 1000000,
+  'claude-fable-5-2': 1000000,
+  'claude-sonnet-5-5': 1000000,
+  'claude-fable-5-1': 1000000,
+  'claude-opus-5': 1000000,
+  'claude-sonnet-5': 1000000,
+  'claude-fable-5': 1000000,
+  'claude-opus-4-8': 1000000,
   'claude-opus-4-7': 1000000,
   'claude-sonnet-4-6': 1000000,
   'claude-haiku-4-5-20251001': 200000,

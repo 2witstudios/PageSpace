@@ -14,10 +14,15 @@ export const DEFAULT_AI_MODEL = 'anthropic/claude-haiku-5.5';
  * draw down OpenRouter credits. The credit gate is skipped (no hold placed) and
  * `consumeCredits` is bypassed at settle for these providers.
  *
+ * The admin-only `anthropic_direct` provider likewise routes natively to the
+ * Anthropic API on the deployment's own Anthropic plan/credits (ANTHROPIC_DEFAULT_API_KEY),
+ * paid outside PageSpace's credit pool, so it is exempt for the same reason.
+ *
  * Note: this is the *backend* provider id. The public, OpenRouter-backed Z.ai
- * provider (`zai`, model ids `z-ai/*`) is metered normally and is NOT in this set.
+ * provider (`zai`, model ids `z-ai/*`) and Anthropic provider (`anthropic`, model
+ * ids `anthropic/*`) are metered normally and are NOT in this set.
  */
-export const METERING_EXEMPT_PROVIDERS = new Set<string>(['glm']);
+export const METERING_EXEMPT_PROVIDERS = new Set<string>(['glm', 'anthropic_direct']);
 
 /** Whether a provider's usage is exempt from credit billing (see {@link METERING_EXEMPT_PROVIDERS}). */
 export function isMeteringExempt(provider: string | null | undefined): boolean {

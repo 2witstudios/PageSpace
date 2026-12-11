@@ -41,6 +41,10 @@ vi.mock('@openrouter/ai-sdk-provider', () => ({
 vi.mock('@ai-sdk/openai-compatible', () => ({
   createOpenAICompatible: vi.fn(() => vi.fn((m: string) => ({ modelId: m }))),
 }));
+const mockAnthropicModel = vi.fn((model: string) => ({ modelId: model }));
+vi.mock('@ai-sdk/anthropic', () => ({
+  createAnthropic: vi.fn(() => mockAnthropicModel),
+}));
 vi.mock('ollama-ai-provider-v2', () => ({
   createOllama: vi.fn(() => vi.fn((m: string) => ({ modelId: m }))),
 }));
@@ -80,6 +84,7 @@ import { db } from '@pagespace/db/db';
 import { createOpenRouter } from '@openrouter/ai-sdk-provider';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import { createOllama } from 'ollama-ai-provider-v2';
+import { createAnthropic } from '@ai-sdk/anthropic';
 import { validateLocalProviderURL } from '@pagespace/lib/security/url-validator';
 import { isOnPrem } from '@pagespace/lib/deployment-mode';
 
@@ -90,6 +95,8 @@ const ENV_KEYS = [
   'LMSTUDIO_BASE_URL',
   'AZURE_OPENAI_API_KEY',
   'AZURE_OPENAI_ENDPOINT',
+  'ANTHROPIC_DEFAULT_API_KEY',
+  'ANTHROPIC_BASE_URL',
 ] as const;
 
 type MockFn = ReturnType<typeof vi.fn>;
@@ -516,6 +523,73 @@ describe('provider-factory', () => {
 
         expect(isProviderError(result)).toBe(true);
         if (isProviderError(result)) expect(result.error).toContain('blocked');
+      });
+    });
+
+    describe('anthropic_direct (admin-only native Anthropic API)', () => {
+      it('returns 503 "Anthropic API" not configured when ANTHROPIC_DEFAULT_API_KEY is unset', async () => {
+        process.env.OPENROUTER_DEFAULT_API_KEY = 'or-key';
+        const result = await createAIProvider('user-123', {
+          selectedProvider: 'anthropic_direct',
+          selectedModel: 'claude-opus-5-5',
+        }, { driveId: null });
+
+        expect(isProviderError(result) ? [result.status, result.error] : 'built')
+          .toEqual([503, expect.stringContaining('Anthropic API')]);
+        expect(createAnthropic).not.toHaveBeenCalled();
+        expect(createOpenRouter).not.toHaveBeenCalled();
+      });
+
+      it('builds the native Anthropic client with the env key and forwards the bare model id', async () => {
+        process.env.ANTHROPIC_DEFAULT_API_KEY = 'sk-ant-test';
+        const result = await createAIProvider('user-123', {
+          selectedProvider: 'anthropic_direct',
+          selectedModel: 'claude-opus-5-5',
+        }, { driveId: null });
+
+        expect(isProviderError(result)).toBe(false);
+        expect(result).toMatchObject({ provider: 'anthropic_direct', modelName: 'claude-opus-5-5' });
+        expect(createAnthropic).toHaveBeenCalledWith({ apiKey: 'sk-ant-test' });
+        expect(mockAnthropicModel).toHaveBeenCalledWith('claude-opus-5-5');
+        expect(createOpenRouter).not.toHaveBeenCalled();
+      });
+
+      it('passes ANTHROPIC_BASE_URL through as baseURL when set', async () => {
+        process.env.ANTHROPIC_DEFAULT_API_KEY = 'sk-ant-test';
+        process.env.ANTHROPIC_BASE_URL = 'http://anthropic-stub.invalid/v1';
+        await createAIProvider('user-123', {
+          selectedProvider: 'anthropic_direct',
+          selectedModel: 'claude-haiku-5-5',
+        }, { driveId: null });
+
+        expect(createAnthropic).toHaveBeenCalledWith({
+          apiKey: 'sk-ant-test',
+          baseURL: 'http://anthropic-stub.invalid/v1',
+        });
+      });
+
+      it('leaves the OpenRouter-backed anthropic provider on OpenRouter even when the Anthropic key is set', async () => {
+        process.env.ANTHROPIC_DEFAULT_API_KEY = 'sk-ant-test';
+        process.env.OPENROUTER_DEFAULT_API_KEY = 'or-key';
+        const result = await createAIProvider('user-123', {
+          selectedProvider: 'anthropic',
+          selectedModel: 'anthropic/claude-sonnet-4.6',
+        }, { driveId: null });
+
+        expect(isProviderError(result)).toBe(false);
+        expect(createAnthropic).not.toHaveBeenCalled();
+        expect(mockOpenRouterChat).toHaveBeenCalledWith('anthropic/claude-sonnet-4.6', expect.anything());
+      });
+
+      it('refuses a person\'s-key (BYOK) decision rather than run the deployment Anthropic key as theirs', async () => {
+        process.env.ANTHROPIC_DEFAULT_API_KEY = 'sk-ant-test';
+        const result = await createAIProvider('user-123', {
+          selectedProvider: 'anthropic_direct',
+          selectedModel: 'claude-opus-5-5',
+        }, { driveId: null, keySource: { source: 'user_key' } });
+
+        expect(isProviderError(result) ? result.status : 'built').toBe(409);
+        expect(createAnthropic).not.toHaveBeenCalled();
       });
     });
 

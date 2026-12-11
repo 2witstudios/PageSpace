@@ -12,6 +12,7 @@ import { creditLedger, creditHolds } from '@pagespace/db/schema/credits';
 import { aiUsageLogs } from '@pagespace/db/schema/monitoring';
 import { and, eq, lt, gt, inArray, isNull, notInArray } from '@pagespace/db/operators';
 import { isBillingEnabled } from '../deployment-mode';
+import { METERING_EXEMPT_PROVIDERS as SHARED_METERING_EXEMPT_PROVIDERS } from '../ai/model-defaults';
 import { computeBackfillActions } from './credit-core';
 import { MACHINE_MARKUP_BPS } from './credit-pricing';
 import { consumeCredits, markUsageUnattributed, settlePendingLedgerRow } from './credit-consume';
@@ -28,10 +29,11 @@ const MARKUP_BPS_OVERRIDES_BY_SOURCE: Partial<Record<AIUsageSource, number>> = {
 };
 
 const BATCH = 200;
-// Providers whose usage is metering-exempt (no credit_ledger row is ever created for them).
-// Must mirror METERING_EXEMPT_PROVIDERS in packages/lib/src/ai/model-defaults.ts plus
-// 'pagespace', the legacy provider alias used before the glm rename.
-const METERING_EXEMPT_PROVIDERS = ['glm', 'pagespace'];
+// Providers whose usage is metering-exempt (no credit_ledger row is ever created for them):
+// the shared METERING_EXEMPT_PROVIDERS (glm, anthropic_direct) plus 'pagespace', the
+// legacy provider alias used before the glm rename. Derived, not copied, so a newly
+// exempt provider can never be swept up and charged here.
+const BACKFILL_EXEMPT_PROVIDERS = [...SHARED_METERING_EXEMPT_PROVIDERS, 'pagespace'];
 const GRACE_MS = 5 * 60 * 1000; // let an in-flight consume finish before sweeping
 // Safety cap on drain passes so a perpetually-stuck row (one that keeps failing
 // to settle and so re-appears in every sweep) can't spin the cron unbounded.
@@ -165,7 +167,7 @@ export async function backfillCredits(): Promise<BackfillResult> {
           isNull(creditLedger.id),
           gt(aiUsageLogs.cost, 0),
           lt(aiUsageLogs.timestamp, cutoff),
-          notInArray(aiUsageLogs.provider, METERING_EXEMPT_PROVIDERS),
+          notInArray(aiUsageLogs.provider, BACKFILL_EXEMPT_PROVIDERS),
           // BYOK (ADR 0009): a call on the person's own OpenRouter key was never owed in credits.
           eq(aiUsageLogs.keySource, 'managed'),
           // WAL-6b: a row already found to name no wallet is terminal — never rescanned.

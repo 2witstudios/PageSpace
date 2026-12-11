@@ -401,6 +401,24 @@ describe('getContextWindowSize', () => {
     });
   });
 
+  describe('Anthropic direct (admin `anthropic_direct` provider, bare ids)', () => {
+    it('returns the catalog window for claude-opus-5-5 (1M) not the 200k default', () => {
+      expect(getContextWindowSize('claude-opus-5-5', 'anthropic_direct')).toBe(1_000_000);
+    });
+
+    it('returns the catalog window for claude-haiku-4-5 (200k)', () => {
+      expect(getContextWindowSize('claude-haiku-4-5', 'anthropic_direct')).toBe(200_000);
+    });
+
+    it('keeps the 200k default for a bare claude id absent from the catalog', () => {
+      expect(getContextWindowSize('claude-imaginary-9-9', 'anthropic_direct')).toBe(200_000);
+    });
+
+    it('leaves bare claude ids without the provider on the existing heuristic', () => {
+      expect(getContextWindowSize('claude-opus-5-5')).toBe(200_000);
+    });
+  });
+
   describe('Z.ai direct (admin `glm` provider, bare ids)', () => {
     // The admin-only Coder Plan endpoint sends BARE `glm-*` ids with no vendor
     // prefix, so the prefixed-id catalog lookup cannot fire and no substring
