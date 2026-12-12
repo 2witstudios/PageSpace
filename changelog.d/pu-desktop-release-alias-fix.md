@@ -1,0 +1,2 @@
+- **Desktop builds again from a clean checkout.** The Desktop release build bundles every `@pagespace/lib` import from source, so it no longer depends on a prebuilt library and does not fail on a newly added import.
+- **Desktop says when it needs an update.** If PageSpace sends a response an older Desktop version cannot read while connecting this computer, Desktop now asks you to update PageSpace Desktop. It no longer tells you to check your network and Keychain.

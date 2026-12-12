@@ -171,6 +171,34 @@ describe('Desktop bridge enrollment', () => {
     expect(deps.fetch).not.toHaveBeenCalled();
   });
 
+  test('asks for a Desktop update, not a Keychain check, when PageSpace answers in a shape this build cannot read', async () => {
+    // A newer server renamed or added a required field: the older build cannot parse the pairing details.
+    const secret = 'server-signing-secret-value';
+    const { serverPublicKey: _dropped, ...newerShape } = pairing;
+    deps.fetch.mockResolvedValue(Response.json({ ...newerShape, serverSigningKey: secret, account: 42 }));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+    expect(await (await loadBridge()).pairLocalBridge(requestId)).toBe(false);
+
+    expect(deps.message).toHaveBeenCalledOnce();
+    const shown = deps.message.mock.calls[0][0] as { message: string; detail: string };
+    expect(shown.message).toBe('Could not connect this computer');
+    expect(shown.detail).toContain('Update PageSpace Desktop to connect this computer.');
+    expect(shown.detail).not.toMatch(/Keychain|network/);
+    expect(deps.keychain).not.toHaveBeenCalled();
+    expect(deps.fork).not.toHaveBeenCalled();
+
+    // The warning names which fields failed, and nothing the server sent.
+    const logged = warn.mock.calls.find(([line]) => String(line).includes('cannot read'));
+    expect(logged).toBeDefined();
+    const serialized = JSON.stringify(logged);
+    expect(serialized).toContain('serverPublicKey');
+    expect(serialized).toContain('account');
+    for (const value of [secret, envId, 'owner', 'Project', 'host-session']) {
+      expect(serialized).not.toContain(value);
+    }
+  });
+
   test('does not finalize or launch if Keychain refuses to store the device key', async () => {
     deps.fetch.mockResolvedValue(Response.json(pairing));
     deps.keychain.mockRejectedValue(new Error('keychain locked'));

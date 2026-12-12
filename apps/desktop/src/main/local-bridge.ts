@@ -92,9 +92,29 @@ function message(options: MessageBoxOptions) {
   return window && !window.isDestroyed() ? dialog.showMessageBox(window, options) : dialog.showMessageBox(options);
 }
 
+/**
+ * A response this build cannot parse almost always means PageSpace moved ahead
+ * of this Desktop build. Logs only the shape of the mismatch (field paths and
+ * issue codes), never the values — the payload can carry keys and tokens.
+ */
+function describeSchemaMismatch(error: z.ZodError) {
+  return {
+    issues: error.issues.slice(0, 10).map((issue) => ({
+      code: issue.code,
+      path: issue.path.map((segment) => typeof segment === 'symbol' ? '?' : segment).join('.'),
+    })),
+  };
+}
+
+const UPDATE_DESKTOP_DETAIL = 'Update PageSpace Desktop to connect this computer. This version does not understand the response from PageSpace.';
+
 function showError(error: unknown) {
+  if (error instanceof z.ZodError) {
+    logger.warn('Local bridge received a response this Desktop version cannot read', describeSchemaMismatch(error));
+  }
   if (isQuitting || suspensions > 0) return;
   const detail = error instanceof PairingError ? error.message
+    : error instanceof z.ZodError ? UPDATE_DESKTOP_DETAIL
     : process.platform === 'win32'
       ? 'Check your network and Windows encrypted storage. If you already allowed the connection, choose Reconnect from the PageSpace system tray icon.'
       : 'Check your network and macOS Keychain. If you already allowed the connection, choose Reconnect from the PageSpace menu bar.';
