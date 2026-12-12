@@ -4,12 +4,14 @@
     "module": "ES2022",
     "lib": ["ES2022"],
     "outDir": "./dist",
-    "rootDir": "./src",
     "strict": true,
     "esModuleInterop": true,
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true,
     "moduleResolution": "node",
+    "paths": {
+      "@pagespace/lib/*": ["../../packages/lib/src/*"]
+    },
     "resolveJsonModule": true,
     "declaration": true,
     "declarationMap": true,

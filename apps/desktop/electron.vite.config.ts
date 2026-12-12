@@ -1,6 +1,7 @@
 import { defineConfig } from 'electron-vite';
 import { resolve } from 'path';
 import { outRootFor } from './src/shared/out-root';
+import { pagespaceLibAlias } from './src/shared/pagespace-lib-alias';
 
 /**
  * One codebase, two apps. `PAGESPACE_APP_VARIANT` selects which one this build
@@ -23,10 +24,7 @@ const define = { __APP_VARIANT__: JSON.stringify(variant) };
 export default defineConfig({
   main: {
     resolve: {
-      alias: {
-        '@pagespace/lib/env-bridge/desktop-pairing': resolve(__dirname, '../../packages/lib/src/env-bridge/desktop-pairing.ts'),
-        '@pagespace/lib/env-bridge/desktop-pairing-client': resolve(__dirname, '../../packages/lib/src/env-bridge/desktop-pairing-client.ts'),
-      },
+      alias: pagespaceLibAlias(__dirname),
     },
     define,
     build: {
@@ -43,6 +41,11 @@ export default defineConfig({
     },
   },
   preload: {
+    // Preload only imports types from @pagespace/lib today; the alias keeps a
+    // future value import from silently depending on a prebuilt dist/.
+    resolve: {
+      alias: pagespaceLibAlias(__dirname),
+    },
     define,
     build: {
       outDir: `${outRoot}/preload`,

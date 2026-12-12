@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { join, relative, resolve } from 'node:path';
 import { APP_VARIANTS, resolveAppIdentity, type AppVariant } from '../../shared/app-identity';
 import { outRootFor } from '../../shared/out-root';
 
@@ -329,5 +329,104 @@ describe('the PageSpace Windows release', () => {
   it('names the installer and the portable build distinctly', () => {
     expect(byTarget.nsis).toBe('PageSpace-Setup.exe');
     expect(byTarget.portable).toBe('PageSpace-Portable.exe');
+  });
+});
+
+/**
+ * `@pagespace/lib`'s `exports` map points at `dist/`, which the release
+ * workflow never builds — it runs `bun run --filter 'desktop' build` on a clean
+ * checkout. The PR suite builds the library first, so an import the desktop
+ * aliases did not cover passed CI and then broke every release platform
+ * (`env-bridge/access-level`, desktop-v1.0.32). This checks every specifier in
+ * `src/` against the aliases of both configs, without needing `dist/` at all.
+ */
+describe('the @pagespace/lib aliases', () => {
+  const SRC = join(ROOT, 'src');
+  const LIB_SRC = resolve(ROOT, '../../packages/lib/src');
+  const SPECIFIER = /['"](@pagespace\/lib(?:\/[^'"\s]*)?)['"]/g;
+  const EXTENSIONS = ['', '.ts', '.tsx', '/index.ts', '/index.tsx'];
+
+  type Alias = { find: string | RegExp; replacement: string };
+
+  function sourceFiles(dir: string): string[] {
+    return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+      const path = join(dir, entry.name);
+      if (entry.isDirectory()) return sourceFiles(path);
+      return /\.(ts|tsx|mts)$/.test(entry.name) ? [path] : [];
+    });
+  }
+
+  function importedSpecifiers(): Map<string, string[]> {
+    const found = new Map<string, string[]>();
+    // Skip this file: its own example specifiers would satisfy the check below.
+    for (const file of sourceFiles(SRC).filter((path) => path !== __filename)) {
+      for (const match of readFileSync(file, 'utf8').matchAll(SPECIFIER)) {
+        const importers = found.get(match[1]) ?? [];
+        importers.push(relative(ROOT, file));
+        found.set(match[1], importers);
+      }
+    }
+    return found;
+  }
+
+  function normalizeAliases(alias: unknown): Alias[] {
+    if (Array.isArray(alias)) return alias as Alias[];
+    if (isObject(alias)) {
+      return Object.entries(alias).map(([find, replacement]) => ({ find, replacement: String(replacement) }));
+    }
+    return [];
+  }
+
+  /** Vite's rule: first matching entry wins; strings match exactly or as a path prefix. */
+  function applyAlias(specifier: string, aliases: Alias[]): string | undefined {
+    for (const { find, replacement } of aliases) {
+      if (find instanceof RegExp) {
+        if (find.test(specifier)) return specifier.replace(find, replacement);
+      } else if (specifier === find || specifier.startsWith(`${find}/`)) {
+        return replacement + specifier.slice(find.length);
+      }
+    }
+    return undefined;
+  }
+
+  function resolveOnDisk(path: string): string | undefined {
+    return EXTENSIONS.map((ext) => path + ext).find((candidate) => existsSync(candidate) && statSync(candidate).isFile());
+  }
+
+  async function loadConfig(file: string): Promise<JsonObject> {
+    // A runtime path keeps tsc from pulling the configs (and their build-tool types) into the program.
+    const mod: unknown = await import(join(ROOT, file));
+    if (!isObject(mod) || !isObject(mod.default)) throw new Error(`${file} has no default export`);
+    return mod.default;
+  }
+
+  function aliasAt(config: JsonObject, ...keys: string[]): Alias[] {
+    let node: unknown = config;
+    for (const key of keys) node = isObject(node) ? node[key] : undefined;
+    return normalizeAliases(node);
+  }
+
+  const specifiers = importedSpecifiers();
+
+  it('finds the imports it is guarding', () => {
+    expect(specifiers.has('@pagespace/lib/env-bridge/access-level')).toBe(true);
+    expect(specifiers.has('@pagespace/lib/env-bridge/desktop-pairing')).toBe(true);
+  });
+
+  it.each([
+    ['electron.vite.config.ts (main)', 'electron.vite.config.ts', ['main', 'resolve', 'alias']],
+    ['electron.vite.config.ts (preload)', 'electron.vite.config.ts', ['preload', 'resolve', 'alias']],
+    ['vitest.config.ts', 'vitest.config.ts', ['resolve', 'alias']],
+  ] as const)('%s resolves every @pagespace/lib import to packages/lib/src', async (_label, file, keys) => {
+    const aliases = aliasAt(await loadConfig(file), ...keys);
+    const unresolved: string[] = [];
+    for (const [specifier, importers] of specifiers) {
+      const target = applyAlias(specifier, aliases);
+      const onDisk = target === undefined ? undefined : resolveOnDisk(target);
+      if (!onDisk || !resolve(onDisk).startsWith(LIB_SRC)) {
+        unresolved.push(`${specifier} (imported by ${importers.join(', ')}) -> ${target ?? 'no alias'}`);
+      }
+    }
+    expect(unresolved).toEqual([]);
   });
 });
