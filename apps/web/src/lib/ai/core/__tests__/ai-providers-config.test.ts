@@ -61,6 +61,25 @@ describe('ai-providers-config', () => {
       expect(ADMIN_ONLY_PROVIDERS.has('zai')).toBe(false);
     });
 
+    it('gates the admin anthropic_direct provider, not the public anthropic provider', () => {
+      expect(ADMIN_ONLY_PROVIDERS.has('anthropic_direct')).toBe(true);
+      expect(ADMIN_ONLY_PROVIDERS.has('anthropic')).toBe(false);
+    });
+
+    it('keeps anthropic_direct off the on-prem allowlist', () => {
+      expect(ONPREM_ALLOWED_PROVIDERS.has('anthropic_direct')).toBe(false);
+    });
+
+    it('keys anthropic_direct by bare dash-style native Anthropic model ids', () => {
+      const ids = Object.keys(AI_PROVIDERS.anthropic_direct.models);
+      expect(ids[0]).toBe('claude-haiku-5-5');
+      expect(ids).toContain('claude-opus-5-5');
+      expect(ids).toContain('claude-opus-4-8');
+      // Native ids: no vendor prefix and no dotted versions.
+      expect(ids.every((m) => /^claude-[a-z]+-\d+(-\d+)?$/.test(m))).toBe(true);
+      expect(getBackendProvider('anthropic_direct')).toBe('anthropic_direct');
+    });
+
     it('uses full OpenRouter model ids as keys for cloud vendors', () => {
       expect(AI_PROVIDERS.openai.models).toHaveProperty('openai/gpt-5.6-sol');
       expect(AI_PROVIDERS.anthropic.models).toHaveProperty('anthropic/claude-opus-5');

@@ -345,7 +345,8 @@ export function hasVisionCapability(model: string): boolean {
 /**
  * Whether a model reads a PDF natively when read_page hands it one as a `file-data`
  * part (`application/pdf`). The OpenRouter provider maps that part to OpenRouter's
- * `file` content, so only OpenRouter-backed providers qualify. The families here
+ * `file` content and @ai-sdk/anthropic (anthropic_direct) to a `document` block, so
+ * only providers with supportsToolResultMedia qualify. The families here
  * are the ones OpenRouter lists with "file" input: Gemini, Claude and GPT-4o/4.1/5/6.
  * Every one of them also has vision, which is checked too so the two labels
  * cannot disagree. Codex and image-generation variants are listed without file

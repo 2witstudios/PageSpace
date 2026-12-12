@@ -42,6 +42,7 @@ vi.mock('../credit-emit', () => ({ emitCreditsUpdated: mockEmitCreditsUpdated })
 
 import { backfillCredits, sweepExpiredHolds } from '../credit-backfill';
 import { MACHINE_MARKUP_BPS } from '../credit-pricing';
+import { notInArray } from '@pagespace/db/operators';
 
 // Captures the WHERE clause handed to the orphan sweep so tests can assert the
 // query shape (e.g. that success:false rows are no longer excluded).
@@ -233,6 +234,15 @@ describe('backfillCredits', () => {
     // ...and must NOT gate on success any more.
     expect(mockEq).not.toHaveBeenCalledWith('aul.success', true);
     expect(lastOrphanWhere).toBeDefined();
+  });
+
+  it('orphan sweep never charges metering-exempt providers (glm, anthropic_direct, legacy pagespace)', async () => {
+    mockSelects([], []);
+    await backfillCredits();
+
+    const calls = vi.mocked(notInArray).mock.calls;
+    const excluded = calls[calls.length - 1]?.[1];
+    expect(excluded).toEqual(expect.arrayContaining(['glm', 'anthropic_direct', 'pagespace']));
   });
 
   it("recovers a source:'terminal' orphan at MACHINE_MARKUP_BPS instead of the shared default markup", async () => {

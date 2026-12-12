@@ -195,6 +195,8 @@ describe('hasPdfInputCapability', () => {
  * - @ai-sdk/openai-compatible 2.0.52 (glm, lmstudio, azure_openai) and
  *   ollama-ai-provider-v2 3.6.0 JSON.stringify a `content` tool output into the
  *   tool message, so any image becomes base64 text.
+ * - @ai-sdk/anthropic 3.0.148 (anthropic_direct) maps image-data to `image` and
+ *   application/pdf file-data to `document` blocks inside the tool_result.
  */
 describe('supportsToolResultMedia', () => {
   for (const provider of ['openrouter', 'openai', 'anthropic', 'google', 'zai']) {
@@ -202,6 +204,9 @@ describe('supportsToolResultMedia', () => {
       expect(supportsToolResultMedia(provider)).toBe(true);
     });
   }
+  it('is true for anthropic_direct, whose @ai-sdk/anthropic maps media to image/document blocks', () => {
+    expect(supportsToolResultMedia('anthropic_direct')).toBe(true);
+  });
   for (const provider of ['glm', 'ollama', 'lmstudio', 'azure_openai']) {
     it(`is false for ${provider}, whose SDK sends tool-result media as JSON text`, () => {
       expect(supportsToolResultMedia(provider)).toBe(false);
@@ -216,6 +221,15 @@ describe('getToolMediaCapabilities', () => {
       should: 'keep its vision label but report no tool-result media and no PDF input',
       actual: getToolMediaCapabilities('glm-5.3-flash', 'glm'),
       expected: { hasVision: true, hasPdfInput: false, hasToolResultMedia: false },
+    });
+  });
+
+  it('reports full media for Claude on the native Anthropic provider', () => {
+    assert({
+      given: 'Claude Opus 5.5 on the admin-only anthropic_direct provider',
+      should: 'report vision, PDF input and tool-result media',
+      actual: getToolMediaCapabilities('claude-opus-5-5', 'anthropic_direct'),
+      expected: { hasVision: true, hasPdfInput: true, hasToolResultMedia: true },
     });
   });
 

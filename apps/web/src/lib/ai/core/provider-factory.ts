@@ -14,6 +14,7 @@ import { LanguageModel } from 'ai';
 import { azureDeploymentFromEndpoint } from './azure-openai-config';
 import { createOpenRouter } from '@openrouter/ai-sdk-provider';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { createAnthropic } from '@ai-sdk/anthropic';
 import { createOllama } from 'ollama-ai-provider-v2';
 import { db } from '@pagespace/db/db';
 import { eq } from '@pagespace/db/operators';
@@ -316,6 +317,16 @@ export async function createAIProvider(
         baseURL: 'https://api.z.ai/api/coding/paas/v4',
       });
       model = glmProvider(currentModel);
+    } else if (currentProvider === 'anthropic_direct') {
+      // Native Anthropic API on the deployment's own credits. The catalog key is the
+      // bare Anthropic model id (`claude-opus-5-5`), forwarded as-is.
+      const managed = getManagedProviderKey('anthropic_direct');
+      if (!managed?.apiKey) return notConfigured('Anthropic API');
+      const anthropicProvider = createAnthropic({
+        apiKey: managed.apiKey,
+        ...(managed.baseUrl ? { baseURL: managed.baseUrl } : {}),
+      });
+      model = anthropicProvider(currentModel);
     } else {
       // Every cloud vendor is served through OpenRouter. The model id already
       // carries its vendor prefix (openai/…, anthropic/…) and is forwarded as-is.

@@ -26,14 +26,22 @@ export function getBackendProvider(uiProvider: string): string {
 }
 
 /**
+ * Providers that bypass OpenRouter yet still deliver tool-result media natively.
+ * @ai-sdk/anthropic maps image-data to Anthropic `image` blocks and PDF file-data
+ * to `document` blocks inside the tool_result.
+ */
+const NATIVE_TOOL_MEDIA_PROVIDERS = new Set<string>(['anthropic_direct']);
+
+/**
  * Whether a provider's backend delivers a tool result's media (image-data /
  * file-data parts) to the model as media. Checked in the installed SDKs:
- * @openrouter/ai-sdk-provider maps them to image_url / file content, while
+ * @openrouter/ai-sdk-provider maps them to image_url / file content and
+ * @ai-sdk/anthropic (anthropic_direct) maps them to image / document blocks, while
  * @ai-sdk/openai-compatible (glm, lmstudio, azure_openai) and ollama-ai-provider-v2
  * JSON.stringify the whole `content` output, so an image becomes megabytes of
  * base64 text. Tools that return media (read_page, browser_screenshot) and the
  * history guard both read this through getToolMediaCapabilities.
  */
 export function supportsToolResultMedia(provider: string): boolean {
-  return getBackendProvider(provider) === 'openrouter';
+  return getBackendProvider(provider) === 'openrouter' || NATIVE_TOOL_MEDIA_PROVIDERS.has(provider);
 }

@@ -186,6 +186,16 @@ export function getContextWindowSize(model: string, provider?: string): number {
     }
   }
 
+  // Anthropic direct (the admin-only `anthropic_direct` provider, native Anthropic
+  // API) sends BARE dash-style ids (`claude-opus-5-5`), so the prefixed-id lookup
+  // above never fires and the Anthropic heuristic below would cap every one at the
+  // 200k default — compacting 1M-window models at 150k. Same fix as `glm`: consult
+  // the catalog directly. Scoped to the provider so other callers passing bare
+  // Claude names keep the long-standing heuristic.
+  if (providerLower === 'anthropic_direct' && modelLower in MODEL_CONTEXT_WINDOWS) {
+    return MODEL_CONTEXT_WINDOWS[modelLower as keyof typeof MODEL_CONTEXT_WINDOWS];
+  }
+
   // OpenAI models
   if (providerLower === 'openai' || modelLower.includes('gpt')) {
     // GPT-5.4 models (400k context)

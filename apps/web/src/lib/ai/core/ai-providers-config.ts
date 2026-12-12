@@ -58,7 +58,7 @@ export const BACKGROUND_HEAVY_MODEL = 'anthropic/claude-sonnet-5';
  * Non-admins receive a 403 "provider restricted" response rather than a subscription
  * upgrade prompt.
  */
-export const ADMIN_ONLY_PROVIDERS = new Set<string>(['glm']);
+export const ADMIN_ONLY_PROVIDERS = new Set<string>(['glm', 'anthropic_direct']);
 
 /**
  * Models available to the FREE subscription tier. Every paid tier
@@ -168,6 +168,10 @@ export const AI_PROVIDERS = {
   },
   anthropic: {
     name: 'Anthropic',
+    // Claude served through OpenRouter (`anthropic/*` model ids) and metered
+    // normally. Distinct from the admin-only `anthropic_direct` provider below,
+    // which routes natively to the Anthropic API on the deployment's own credits
+    // and is exempt from billing.
     models: {
       // Claude Haiku 5.5 listed first: getDefaultModel(provider) returns the first
       // entry, and it's the product default (DEFAULT_MODEL in model-defaults.ts) —
@@ -549,6 +553,34 @@ export const AI_PROVIDERS = {
       'glm-5.4':     'GLM-5.4',
       'glm-5.3':     'GLM-5.3',
       'glm-5.3-flash': 'GLM-5.3 Flash',
+    },
+  },
+  anthropic_direct: {
+    name: 'Anthropic (Admin)',
+    // Admin-only direct connection to the Anthropic API (api.anthropic.com, or
+    // ANTHROPIC_BASE_URL) via @ai-sdk/anthropic, paid from the deployment's own
+    // Anthropic API credits — so usage is logged but NOT billed against the shared
+    // credit pool (see METERING_EXEMPT_PROVIDERS). Distinct from the OpenRouter-backed
+    // `anthropic` provider above. Bare native Anthropic model ids (dash-style, no
+    // vendor prefix): the `anthropic` entry's `anthropic/claude-opus-4.8` is
+    // `claude-opus-4-8` here. Mirrors that list minus the models Anthropic has
+    // retired from its own API (Claude Sonnet 4.5, Claude Opus 4.1).
+    models: {
+      // Claude Haiku 5.5 first, matching the `anthropic` entry's default.
+      'claude-haiku-5-5': 'Claude Haiku 5.5',
+      'claude-opus-5-5': 'Claude Opus 5.5',
+      'claude-fable-5-2': 'Claude Fable 5.2',
+      'claude-sonnet-5-5': 'Claude Sonnet 5.5',
+      'claude-fable-5-1': 'Claude Fable 5.1',
+      'claude-opus-5': 'Claude Opus 5',
+      'claude-sonnet-5': 'Claude Sonnet 5',
+      'claude-fable-5': 'Claude Fable 5',
+      'claude-opus-4-8': 'Claude Opus 4.8',
+      'claude-opus-4-7': 'Claude Opus 4.7',
+      'claude-opus-4-6': 'Claude Opus 4.6',
+      'claude-sonnet-4-6': 'Claude Sonnet 4.6',
+      'claude-opus-4-5': 'Claude Opus 4.5',
+      'claude-haiku-4-5': 'Claude Haiku 4.5',
     },
   },
   ollama: {
