@@ -193,14 +193,25 @@ describe('AI settings route', () => {
       expect((await response.json()).isAdmin).toBe(true);
     });
 
-    it('offers only approved hosted choices even to admins with alternate backends configured', async () => {
+    it('offers the direct plans to admins alongside the hosted catalog', async () => {
       vi.mocked(authenticateRequestWithOptions).mockResolvedValue(mockSession(mockUserId, 'admin'));
       process.env.OPENROUTER_DEFAULT_API_KEY = 'or-key';
       process.env.GLM_CODER_DEFAULT_API_KEY = 'glm-key';
-      process.env.OLLAMA_BASE_URL = 'http://localhost:11434';
+      process.env.ANTHROPIC_DEFAULT_API_KEY = 'sk-ant-key';
       const body = await (await GET(makeRequest('GET'))).json();
       expect(body.chatModels).toContainEqual(expect.objectContaining({ id: 'z-ai/glm-5.3-flash' }));
-      expect(body.chatModels.every((model: { id: string }) => model.id.includes('/'))).toBe(true);
+      expect(body.chatModels).toContainEqual(expect.objectContaining({ id: 'glm-5.4' }));
+      expect(body.chatModels).toContainEqual(expect.objectContaining({ id: 'claude-haiku-5-5' }));
+    });
+
+    it('hides the direct plans from non-admins in the hosted catalog', async () => {
+      vi.mocked(authenticateRequestWithOptions).mockResolvedValue(mockSession(mockUserId, 'user'));
+      process.env.OPENROUTER_DEFAULT_API_KEY = 'or-key';
+      process.env.GLM_CODER_DEFAULT_API_KEY = 'glm-key';
+      process.env.ANTHROPIC_DEFAULT_API_KEY = 'sk-ant-key';
+      const body = await (await GET(makeRequest('GET'))).json();
+      expect(body.chatModels.every((model: { id: string }) => model.id !== 'glm-5.4' && model.id !== 'claude-haiku-5-5')).toBe(true);
+      expect(body.chatModels).toContainEqual(expect.objectContaining({ id: 'anthropic/claude-haiku-5.5' }));
     });
 
     it.each([true, false])('shows discovered model choices when hosted chat is unavailable (on-prem: %s)', async (onPrem) => {
@@ -491,11 +502,29 @@ describe('AI settings route', () => {
       expect(response.status).toBe(200);
     });
 
-    it.each(['user', 'admin'] as const)('refuses direct-only selections for a %s', async (role) => {
-      vi.mocked(authenticateRequestWithOptions).mockResolvedValue(mockSession(mockUserId, role));
+    it('lets an admin select a direct plan (glm) on its own credentials', async () => {
+      vi.mocked(authenticateRequestWithOptions).mockResolvedValue(mockSession(mockUserId, 'admin'));
+      process.env.GLM_CODER_DEFAULT_API_KEY = 'glm-key';
+      vi.mocked(aiSettingsRepository.getUserSettings).mockResolvedValue({
+        id: mockUserId,
+        currentAiProvider: 'openai',
+        currentAiModel: 'openai/gpt-5.4-nano',
+        subscriptionTier: 'free',
+        imageGenerationModel: null,
+      });
+      vi.mocked(requiresProSubscription).mockReturnValue(false);
+
+      const response = await PATCH(makeRequest('PATCH', { provider: 'glm', model: 'glm-5.4' }));
+
+      expect(response.status).toBe(200);
+      expect(aiSettingsRepository.updateProviderSettings).toHaveBeenCalled();
+    });
+
+    it('refuses a direct plan for a non-admin even when its key is configured', async () => {
+      vi.mocked(authenticateRequestWithOptions).mockResolvedValue(mockSession(mockUserId, 'user'));
       process.env.GLM_CODER_DEFAULT_API_KEY = 'glm-key';
       const response = await PATCH(makeRequest('PATCH', { provider: 'glm', model: 'glm-5.4' }));
-      expect(response.status).toBe(503);
+      expect(response.status).toBe(403);
       expect(aiSettingsRepository.updateProviderSettings).not.toHaveBeenCalled();
     });
 
