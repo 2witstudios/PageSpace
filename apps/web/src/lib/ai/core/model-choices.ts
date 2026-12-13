@@ -1,6 +1,8 @@
 import { isOnPrem } from '@pagespace/lib/deployment-mode';
 import {
+  ADMIN_ONLY_PROVIDERS,
   AI_PROVIDERS,
+  DIRECT_PLAN_PROVIDERS,
   ONPREM_ALLOWED_PROVIDERS,
   getBackendProvider,
   isDynamicModelProvider,
@@ -18,9 +20,14 @@ export function isModelProviderAvailable(provider: string) {
   return isProviderAvailable(provider, { isOnPrem: isOnPrem(), onPremAllowed: ONPREM_ALLOWED_PROVIDERS });
 }
 
-/** Hosted selections use the curated catalog. A deployment without hosted chat can still offer its local models. */
+/**
+ * Hosted selections use the curated catalog. A deployment without hosted chat can still offer its local models.
+ * Direct-plan providers (glm, anthropic_direct) keep their own deployment credentials independent of OpenRouter, so
+ * they are offered wherever their key is set — the admin gate (ADMIN_ONLY_PROVIDERS) restricts who may choose them.
+ */
 export function canChooseModelProvider(provider: string) {
   return getBackendProvider(provider) === 'openrouter'
+    || DIRECT_PLAN_PROVIDERS.has(provider)
     || (ONPREM_ALLOWED_PROVIDERS.has(provider) && !isModelProviderAvailable('openrouter'));
 }
 
@@ -97,7 +104,9 @@ export async function getChatModelChoices(scope: ModelScope) {
   const { userId, isAdmin, tier, driveId, currentProvider, currentModel } = scope;
   const policy = await offeredModels(driveId);
   const providers = Object.entries(AI_PROVIDERS).filter(([provider]) =>
-    isSelectableProvider(provider) && (!policy || Object.hasOwn(policy, provider)));
+    isSelectableProvider(provider)
+    && (!ADMIN_ONLY_PROVIDERS.has(provider) || isAdmin)
+    && (!policy || Object.hasOwn(policy, provider)));
 
   const choices = await Promise.all(providers.map(async ([provider, entry]) => {
     const discoveredModels = await discoverLocalModels(provider, userId);
