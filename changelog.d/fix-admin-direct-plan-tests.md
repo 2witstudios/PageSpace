@@ -1,1 +1,1 @@
-Test-only follow-up to fix-admin-direct-plan-providers: the settings-route tests no longer codify the accidental direct-plan exclusion — admins select Z.ai/Claude (Admin) plans again, non-admins are refused, and no user-visible behavior changes beyond what that fix already shipped.
+- **Settings tests realigned.** Test-only follow-up: the settings-route tests now assert the restored direct-plan picker behavior instead of codifying the accidental exclusion.
