@@ -142,7 +142,8 @@ describe('ai-providers-config', () => {
   describe('background model defaults', () => {
     it('uses current OpenRouter models for light and heavy jobs', () => {
       expect(BACKGROUND_LIGHT_MODEL).toBe('google/gemini-3.5-flash-lite');
-      expect(BACKGROUND_HEAVY_MODEL).toBe('anthropic/claude-sonnet-5');
+      expect(BACKGROUND_HEAVY_PROVIDER).toBe('zai');
+      expect(BACKGROUND_HEAVY_MODEL).toBe('z-ai/glm-5.3-flash');
     });
 
     // A background (provider, model) pair that isn't a catalog entry is not an error:

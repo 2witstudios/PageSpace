@@ -45,6 +45,7 @@ import { AIMonitoring, discardUsageOutcome } from '@pagespace/lib/monitoring/ai-
 import { canUserEditPage } from '@pagespace/lib/permissions/permissions';
 import { isDriveLead } from '@pagespace/lib/permissions/drive-relationship';
 import { createAIProvider, isProviderError } from '@/lib/ai/core/provider-factory';
+import { supportsTemperature } from '@/lib/ai/core/model-capabilities';
 import { orgsReadableByModel } from '@/lib/ai/core/org-model-policy';
 import { getDerivedPageOrgIds } from '@pagespace/lib/organizations/policy-reader';
 import { reserveMemoryCall, type MemoryGateRefusal } from '@/lib/memory/memory-credit';
@@ -364,7 +365,9 @@ async function dreamUnderLock(
         schema: dreamOutputSchema,
         system: DREAM_SYSTEM_PROMPT,
         messages: [{ role: 'user', content: userMessage }],
-        temperature: 0.3,
+        // Only send temperature where the model accepts it: OpenRouter routes with
+        // require_parameters, so an unsupported parameter rejects the whole request.
+        ...(await supportsTemperature(providerResult.modelName, providerResult.provider) ? { temperature: 0.3 } : {}),
         maxRetries: 2,
         abortSignal: AbortSignal.timeout(DREAM_MODEL_DEADLINE_MS),
       });

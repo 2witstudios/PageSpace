@@ -28,6 +28,7 @@ import { pages, drives } from '@pagespace/db/schema/core';
 import { userPersonalization, personalizationCandidates } from '@pagespace/db/schema/personalization';
 import { generateText } from 'ai';
 import { createAIProvider, isProviderError } from '@/lib/ai/core/provider-factory';
+import { supportsTemperature } from '@/lib/ai/core/model-capabilities';
 import { readMemoryOrgIds } from './candidate-service';
 import { BACKGROUND_HEAVY_PROVIDER, BACKGROUND_HEAVY_MODEL } from '@/lib/ai/core/ai-providers-config';
 import { loggers } from '@pagespace/lib/logging/logger-config';
@@ -360,7 +361,9 @@ Return JSON with the full new content for each field that should change. Use nul
       model: providerResult.model,
       system: EVALUATOR_SYSTEM_PROMPT,
       messages: [{ role: 'user', content: userPrompt }],
-      temperature: 0.2,
+      // Only send temperature where the model accepts it: OpenRouter routes with
+      // require_parameters, so an unsupported parameter rejects the whole request.
+      ...(await supportsTemperature(providerResult.modelName, providerResult.provider) ? { temperature: 0.2 } : {}),
       maxRetries: 2,
     }).catch((error: unknown) => {
       reservation.release();

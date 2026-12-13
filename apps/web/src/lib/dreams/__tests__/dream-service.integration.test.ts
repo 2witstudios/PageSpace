@@ -96,17 +96,23 @@ const usage = {
 };
 
 /** A provider seam that answers with `output` and records what the dream asked of it. */
-function fakeProvider(output: DreamOutput, calls: Parameters<ResolveDreamProvider>[] = [], prompts: string[] = []): ResolveDreamProvider {
+function fakeProvider(
+  output: DreamOutput,
+  calls: Parameters<ResolveDreamProvider>[] = [],
+  prompts: string[] = [],
+  { modelName = 'mock-dream', temperatures = [] }: { modelName?: string; temperatures?: Array<number | undefined> } = {},
+): ResolveDreamProvider {
   return async (...args) => {
     calls.push(args);
     const result: ProviderResult = {
       // Ollama is metering-exempt: the real credit gate runs its tier check and admits without a hold.
       provider: 'ollama',
-      modelName: 'mock-dream',
+      modelName,
       keySource: 'managed',
       model: new MockLanguageModelV3({
         doGenerate: async (options) => {
           prompts.push(JSON.stringify(options.prompt));
+          temperatures.push(options.temperature);
           return {
             content: [{ type: 'text', text: JSON.stringify(output) }],
             finishReason: { unified: 'stop', raw: 'stop' },
@@ -284,6 +290,28 @@ describe('runDream', () => {
     expect(await canUserViewPage(password, outcome.journalPageId)).toBe(false);
     expect(await canUserViewPage(password, outcome.memoryPageId!)).toBe(false);
     expect(await canUserViewPage(passkey, outcome.journalPageId)).toBe(true);
+  });
+
+  it('sends temperature only to a model that supports it, so require_parameters routing cannot reject the dream', async () => {
+    const user = await owner();
+    const drive = await factories.createDrive(user.id);
+    const withTemp = await agentIn(drive.id);
+    const withoutTemp = await agentIn(drive.id);
+    await talk(withTemp.id, user.id);
+    await talk(withoutTemp.id, user.id);
+    const supported: Array<number | undefined> = [];
+    const unsupported: Array<number | undefined> = [];
+
+    const ok = await runDream({ agentPageId: withTemp.id, ownerId: user.id, trigger: 'manual' }, deps(fakeProvider(OUTPUT, [], [], { temperatures: supported })));
+    // A reasoning model id that rejects temperature (model-capabilities static detection).
+    const noTemp = await runDream(
+      { agentPageId: withoutTemp.id, ownerId: user.id, trigger: 'manual' },
+      deps(fakeProvider(OUTPUT, [], [], { modelName: 'deepseek-r1', temperatures: unsupported })),
+    );
+
+    expect([ok.status, noTemp.status]).toEqual(['succeeded', 'succeeded']);
+    expect(supported).toEqual([0.3]);
+    expect(unsupported).toEqual([undefined]);
   });
 
   it('runs one dream per agent at a time under real concurrent calls', async () => {

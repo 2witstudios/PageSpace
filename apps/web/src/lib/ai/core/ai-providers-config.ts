@@ -49,8 +49,8 @@ export const DEFAULT_MODEL = DEFAULT_AI_MODEL;
  */
 export const BACKGROUND_LIGHT_PROVIDER = 'google';
 export const BACKGROUND_LIGHT_MODEL = 'google/gemini-3.5-flash-lite';
-export const BACKGROUND_HEAVY_PROVIDER = 'anthropic';
-export const BACKGROUND_HEAVY_MODEL = 'anthropic/claude-sonnet-5';
+export const BACKGROUND_HEAVY_PROVIDER = 'zai';
+export const BACKGROUND_HEAVY_MODEL = 'z-ai/glm-5.3-flash';
 
 /**
  * Providers restricted to admin users. These require a separate subscription
