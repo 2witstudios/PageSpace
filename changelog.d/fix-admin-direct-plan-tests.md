@@ -1,0 +1,1 @@
+- **Settings tests realigned.** Test-only follow-up: the settings-route tests now assert the restored direct-plan picker behavior instead of codifying the accidental exclusion.
