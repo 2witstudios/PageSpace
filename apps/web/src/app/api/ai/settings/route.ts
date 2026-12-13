@@ -4,7 +4,7 @@ import { authenticateRequestWithOptions, getPrincipalDriveAccess, isAuthError } 
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
-import { resolveProviderModel } from '@/lib/ai/core/ai-providers-config';
+import { resolveProviderModel, ADMIN_ONLY_PROVIDERS } from '@/lib/ai/core/ai-providers-config';
 import { canChooseModelProvider, getChatModelChoices, hasChatModels, isDiscoverableModel, isModelProviderAvailable, isValidModelChoice, modelProviderFromFamily } from '@/lib/ai/core/model-choices';
 import { aiSettingsRepository } from '@/lib/repositories/ai-settings-repository';
 import { requiresProSubscription } from '@/lib/subscription/rate-limit-middleware';
@@ -126,6 +126,9 @@ export async function PATCH(request: Request) {
     }
     if (!canChooseModelProvider(provider) || !isModelProviderAvailable(provider)) {
       return NextResponse.json({ error: 'This chat model is unavailable.' }, { status: 503 });
+    }
+    if (ADMIN_ONLY_PROVIDERS.has(provider) && !isAdmin) {
+      return NextResponse.json({ error: 'This chat model is unavailable.' }, { status: 403 });
     }
 
     if (!(await isDiscoverableModel(provider, model, userId))) {
