@@ -8,18 +8,20 @@
  * #3122 unpublishes on every move from now on; this clears the rows that were
  * already stranded: `published_pages.drive_id <> pages.drive_id`.
  *
- * Each stranded page goes through `unpublishPage`, the same path the author's
- * unpublish and the move cleanup use, so its artifact, root mirror and
- * custom-domain copies are removed along with its row. After #3122 that path
+ * Each stranded page goes through `unpublishStrandedPage`, which shares the
+ * takedown the author's unpublish and the move cleanup use, so its artifact,
+ * root mirror and custom-domain copies are removed along with its row. After #3122 that path
  * also clears the old drive's root when that drive has no home page, which
  * covers a stranded page that was the drive's home page when it moved. Each
  * takedown is audited as `data.delete` / `unpublish` with reason
  * `stale_cross_drive_publish`. The old drive's sitemap, robots and 404 are
  * rebuilt once per drive at the end.
  *
- * Every row is checked again just before it is unpublished, so a page moved
- * back into its published drive while the backfill runs keeps its publish.
- * A rerun finds nothing left to do.
+ * Every row is checked again before its turn (for the log and the audit
+ * fields), and `unpublishStrandedPage` checks once more under row locks in the
+ * same transaction as the takedown, so a page moved back into its published
+ * drive while the backfill runs keeps its publish. A rerun finds nothing left
+ * to do.
  *
  * The thin CLI wrapper is `apps/web/scripts/backfill-stranded-publishes.ts`.
  */
@@ -43,7 +45,10 @@ export interface StrandedPublishBackfillDeps {
   findStranded(): Promise<StrandedPublish[]>;
   /** The row as it stands now, or null once it is no longer stranded. */
   recheck(pageId: string): Promise<StrandedPublish | null>;
-  /** `unpublishPage` without the per-page site-file rebuild. */
+  /**
+   * `unpublishStrandedPage` without the per-page site-file rebuild: reports
+   * `unpublished: false` when the publish is gone or no longer stranded.
+   */
   unpublish(pageId: string): Promise<{ unpublished: boolean }>;
   regenerateSiteFiles(driveId: string): Promise<void>;
   recordAudit(event: StrandedPublishAuditEvent): Promise<void>;
@@ -108,7 +113,7 @@ export async function runStrandedPublishBackfill(
       const result = await deps.unpublish(current.pageId);
       if (!result.unpublished) {
         summary.skipped++;
-        deps.log(`  skipped page ${row.pageId}: already unpublished`);
+        deps.log(`  skipped page ${row.pageId}: already unpublished or no longer stranded`);
         continue;
       }
       touchedDrives.add(current.publishedDriveId);
