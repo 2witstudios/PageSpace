@@ -42,21 +42,7 @@ export async function unpublishPage(pageId: string, options: UnpublishPageOption
 
   if (!row) return { unpublished: false };
 
-  // If this page is serving the drive's root it was also mirrored there. Clear
-  // that mirror BEFORE deleting the DB row so a failed root delete surfaces as
-  // an error with the row still present — i.e. the unpublish is retryable and
-  // never reports success while the page is still publicly reachable at the root.
-  const isHomePage = await servesDriveRoot(row.driveId, pageId);
-  const { deletePublishedArtifact } = await import('@/lib/canvas/published-storage');
-  await deletePublishedArtifact(row.artifactKey);
-  if (isHomePage) {
-    await clearPublishedHomeRoot(row.driveId);
-  }
-  // Remove the page artifact (and root mirror) from every active custom-domain
-  // host prefix before deleting the DB row. Best-effort: failures are logged
-  // internally and do not block the unpublish.
-  await deletePageFromCustomHosts({ driveId: row.driveId, pageId, path: row.path, isHomePage });
-  await db.delete(publishedPages).where(eq(publishedPages.pageId, pageId));
+  await takeDown(db, pageId, row);
 
   // Rebuild the drive's sitemap so it no longer advertises the route we just
   // removed (and refresh robots/404 alongside it). Best-effort — the page is
@@ -66,6 +52,85 @@ export async function unpublishPage(pageId: string, options: UnpublishPageOption
   }
 
   return { unpublished: true, driveId: row.driveId, path: row.path };
+}
+
+/**
+ * Unpublish a page only while its publish is still stranded: published under a
+ * drive the page has since moved out of (the #3127 backfill).
+ *
+ * The check and the takedown run in one transaction holding `FOR UPDATE` locks
+ * on the page row and the publish row, so a move or a republish cannot land
+ * between them: a page moved back into its published drive, or republished
+ * from its new drive, keeps its publish. A move started meanwhile waits for the
+ * takedown to commit. A storage failure rolls back, so the row stays for a
+ * retry, as in `unpublishPage`.
+ *
+ * Returns `{ unpublished: false }` when the page or its publish is gone, or the
+ * publish is no longer stranded.
+ */
+export async function unpublishStrandedPage(
+  pageId: string,
+  options: UnpublishPageOptions = {},
+): Promise<UnpublishPageResult> {
+  const row = await db.transaction(async (tx) => {
+    const [page] = await tx
+      .select({ driveId: pages.driveId })
+      .from(pages)
+      .where(eq(pages.id, pageId))
+      .for('update');
+    if (!page) return null;
+
+    const [published] = await tx
+      .select({
+        id: publishedPages.id,
+        artifactKey: publishedPages.artifactKey,
+        driveId: publishedPages.driveId,
+        path: publishedPages.path,
+      })
+      .from(publishedPages)
+      .where(eq(publishedPages.pageId, pageId))
+      .for('update');
+    if (!published || published.driveId === page.driveId) return null;
+
+    await takeDown(tx, pageId, published);
+    return published;
+  });
+
+  if (!row) return { unpublished: false };
+
+  if (options.regenerateSiteFiles !== false) {
+    await regeneratePublishedSiteFiles(row.driveId);
+  }
+
+  return { unpublished: true, driveId: row.driveId, path: row.path };
+}
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+type Executor = typeof db | Tx;
+
+interface PublishRow {
+  artifactKey: string;
+  driveId: string;
+  path: string;
+}
+
+/** Remove the artifact, root mirror, custom-domain copies and the row. */
+async function takeDown(executor: Executor, pageId: string, row: PublishRow): Promise<void> {
+  // If this page is serving the drive's root it was also mirrored there. Clear
+  // that mirror BEFORE deleting the DB row so a failed root delete surfaces as
+  // an error with the row still present — i.e. the unpublish is retryable and
+  // never reports success while the page is still publicly reachable at the root.
+  const isHomePage = await servesDriveRoot(executor, row.driveId, pageId);
+  const { deletePublishedArtifact } = await import('@/lib/canvas/published-storage');
+  await deletePublishedArtifact(row.artifactKey);
+  if (isHomePage) {
+    await clearPublishedHomeRoot(row.driveId);
+  }
+  // Remove the page artifact (and root mirror) from every active custom-domain
+  // host prefix before deleting the DB row. Best-effort: failures are logged
+  // internally and do not block the unpublish.
+  await deletePageFromCustomHosts({ driveId: row.driveId, pageId, path: row.path, isHomePage });
+  await executor.delete(publishedPages).where(eq(publishedPages.pageId, pageId));
 }
 
 /**
@@ -81,15 +146,15 @@ export async function unpublishPage(pageId: string, options: UnpublishPageOption
  * any more that the page was the home page. A drive that has since been given
  * a different home page keeps its root.
  */
-async function servesDriveRoot(driveId: string, pageId: string): Promise<boolean> {
-  const drv = await db.query.drives.findFirst({
+async function servesDriveRoot(executor: Executor, driveId: string, pageId: string): Promise<boolean> {
+  const drv = await executor.query.drives.findFirst({
     where: eq(drives.id, driveId),
     columns: { homePageId: true },
   });
   if (!drv) return false;
   if (drv.homePageId) return drv.homePageId === pageId;
 
-  const page = await db.query.pages.findFirst({
+  const page = await executor.query.pages.findFirst({
     where: eq(pages.id, pageId),
     columns: { driveId: true },
   });

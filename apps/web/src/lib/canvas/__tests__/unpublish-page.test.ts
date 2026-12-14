@@ -12,6 +12,11 @@ const findPublished = vi.hoisted(() => vi.fn());
 const findDrive = vi.hoisted(() => vi.fn());
 const findPage = vi.hoisted(() => vi.fn());
 const deleteWhere = vi.hoisted(() => vi.fn(async () => undefined));
+// unpublishStrandedPage's locked reads: each `tx.select(...)...for('update')`
+// resolves to the next queued result (page row first, then publish row).
+const lockedSelects = vi.hoisted(() => [] as unknown[][]);
+const forUpdate = vi.hoisted(() => vi.fn(async (_mode: string) => lockedSelects.shift() ?? []));
+const transaction = vi.hoisted(() => vi.fn());
 
 vi.mock('@pagespace/db/db', () => ({
   db: {
@@ -21,11 +26,25 @@ vi.mock('@pagespace/db/db', () => ({
       pages: { findFirst: findPage },
     },
     delete: vi.fn(() => ({ where: deleteWhere })),
+    transaction,
   },
 }));
+
+function makeTx() {
+  return {
+    select: vi.fn(() => ({ from: vi.fn(() => ({ where: vi.fn(() => ({ for: forUpdate })) })) })),
+    query: {
+      drives: { findFirst: findDrive },
+      pages: { findFirst: findPage },
+    },
+    delete: vi.fn(() => ({ where: deleteWhere })),
+  };
+}
 vi.mock('@pagespace/db/operators', () => ({ eq: vi.fn((a: unknown, b: unknown) => [a, b]) }));
-vi.mock('@pagespace/db/schema/core', () => ({ drives: { id: 'drives.id' }, pages: { id: 'pages.id' } }));
-vi.mock('@pagespace/db/schema/published-pages', () => ({ publishedPages: { pageId: 'pp.pageId' } }));
+vi.mock('@pagespace/db/schema/core', () => ({ drives: { id: 'drives.id' }, pages: { id: 'pages.id', driveId: 'pages.driveId' } }));
+vi.mock('@pagespace/db/schema/published-pages', () => ({
+  publishedPages: { id: 'pp.id', pageId: 'pp.pageId', driveId: 'pp.driveId', path: 'pp.path', artifactKey: 'pp.artifactKey' },
+}));
 
 const deletePublishedArtifact = vi.hoisted(() => vi.fn(async (_key: string) => undefined));
 vi.mock('@/lib/canvas/published-storage', () => ({ deletePublishedArtifact }));
@@ -37,7 +56,7 @@ const clearPublishedHomeRoot = vi.hoisted(() => vi.fn(async (_driveId: string) =
 const regeneratePublishedSiteFiles = vi.hoisted(() => vi.fn(async (_driveId: string) => undefined));
 vi.mock('@/lib/canvas/publish-page', () => ({ clearPublishedHomeRoot, regeneratePublishedSiteFiles }));
 
-import { unpublishPage } from '../unpublish-page';
+import { unpublishPage, unpublishStrandedPage } from '../unpublish-page';
 
 const ROW = { id: 'row-1', artifactKey: 'published/acme/p', driveId: 'drive-a', path: 'p' };
 
@@ -118,5 +137,67 @@ describe('unpublishPage', () => {
 
     await expect(unpublishPage('page-1')).rejects.toThrow('storage down');
     expect(deleteWhere).not.toHaveBeenCalled();
+  });
+});
+
+describe('unpublishStrandedPage', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    lockedSelects.length = 0;
+    transaction.mockImplementation(async (fn: (tx: ReturnType<typeof makeTx>) => unknown) => fn(makeTx()));
+    findDrive.mockResolvedValue({ homePageId: null });
+  });
+
+  it('given a publish still on a drive the page has left, should take it down under the row locks', async () => {
+    lockedSelects.push([{ driveId: 'drive-b' }], [ROW]);
+    findPage.mockResolvedValue({ driveId: 'drive-b' });
+
+    const result = await unpublishStrandedPage('page-1', { regenerateSiteFiles: false });
+
+    expect(result).toEqual({ unpublished: true, driveId: 'drive-a', path: 'p' });
+    expect(forUpdate).toHaveBeenCalledTimes(2);
+    expect(forUpdate).toHaveBeenCalledWith('update');
+    expect(deletePublishedArtifact).toHaveBeenCalledWith('published/acme/p');
+    expect(clearPublishedHomeRoot).toHaveBeenCalledWith('drive-a');
+    expect(deleteWhere).toHaveBeenCalled();
+  });
+
+  it('given the page moved back into its published drive before the lock, should keep the publish', async () => {
+    lockedSelects.push([{ driveId: 'drive-a' }], [ROW]);
+
+    await expect(unpublishStrandedPage('page-1')).resolves.toEqual({ unpublished: false });
+    expect(deletePublishedArtifact).not.toHaveBeenCalled();
+    expect(deleteWhere).not.toHaveBeenCalled();
+    expect(regeneratePublishedSiteFiles).not.toHaveBeenCalled();
+  });
+
+  it('given the publish is already gone, should do nothing', async () => {
+    lockedSelects.push([{ driveId: 'drive-b' }], []);
+
+    await expect(unpublishStrandedPage('page-1')).resolves.toEqual({ unpublished: false });
+    expect(deletePublishedArtifact).not.toHaveBeenCalled();
+  });
+
+  it('given the page row is gone, should do nothing', async () => {
+    lockedSelects.push([]);
+
+    await expect(unpublishStrandedPage('page-1')).resolves.toEqual({ unpublished: false });
+    expect(deletePublishedArtifact).not.toHaveBeenCalled();
+  });
+
+  it('given storage fails, should keep the row by rolling back', async () => {
+    lockedSelects.push([{ driveId: 'drive-b' }], [ROW]);
+    deletePublishedArtifact.mockRejectedValueOnce(new Error('storage down'));
+
+    await expect(unpublishStrandedPage('page-1')).rejects.toThrow('storage down');
+    expect(deleteWhere).not.toHaveBeenCalled();
+  });
+
+  it('should rebuild site files after the takedown by default', async () => {
+    lockedSelects.push([{ driveId: 'drive-b' }], [ROW]);
+
+    await unpublishStrandedPage('page-1');
+
+    expect(regeneratePublishedSiteFiles).toHaveBeenCalledWith('drive-a');
   });
 });
