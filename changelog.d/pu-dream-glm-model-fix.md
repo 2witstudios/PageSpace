@@ -1,0 +1,1 @@
+- **Agent dreams and memory work again.** Dreams, memory discovery, memory integration and memory compaction now run on GLM 5.3 Flash. Before this, every run failed with "No endpoints found that can handle the requested parameters". These background jobs now send temperature only to models that accept it, so a model dropping the parameter can no longer break them.

@@ -37,9 +37,11 @@ vi.mock('@/lib/ai/core/provider-factory', () => ({
   isProviderError: vi.fn(() => false),
 }));
 vi.mock('@/lib/ai/core/ai-providers-config', () => ({
-  BACKGROUND_HEAVY_PROVIDER: 'anthropic',
-  BACKGROUND_HEAVY_MODEL: 'anthropic/claude-sonnet-5',
+  BACKGROUND_HEAVY_PROVIDER: 'zai',
+  BACKGROUND_HEAVY_MODEL: 'z-ai/glm-5.3-flash',
 }));
+const mockSupportsTemperature = vi.hoisted(() => vi.fn(async (_model: string, _provider: string) => true));
+vi.mock('@/lib/ai/core/model-capabilities', () => ({ supportsTemperature: mockSupportsTemperature }));
 vi.mock('@pagespace/lib/monitoring/ai-monitoring', () => ({
   AIMonitoring: { trackUsage: vi.fn() },
   // These are pure-telemetry call sites: they hand the tracking promise to a NAMED
@@ -210,6 +212,27 @@ describe('evaluateAndIntegrate — the credit gate', () => {
       text: JSON.stringify({ bio: 'Prefers terse answers.', writingStyle: null, rules: null, usedInsights: [0] }),
       usage: { inputTokens: 10, outputTokens: 5 },
     } as never);
+  });
+
+  it('sends temperature to a model that supports it', async () => {
+    const { generateText } = await import('ai');
+    const { evaluateAndIntegrate } = await import('../integration-service');
+
+    await evaluateAndIntegrate('user-1', [candidate], { bio: 'Existing bio.' });
+
+    expect(mockSupportsTemperature).toHaveBeenCalledWith('m', 'anthropic');
+    expect(vi.mocked(generateText).mock.calls[0][0]).toMatchObject({ temperature: 0.2 });
+  });
+
+  it('omits temperature for a model that does not support it, so require_parameters routing cannot reject the call', async () => {
+    mockSupportsTemperature.mockResolvedValueOnce(false);
+    const { generateText } = await import('ai');
+    const { evaluateAndIntegrate } = await import('../integration-service');
+
+    await evaluateAndIntegrate('user-1', [candidate], { bio: 'Existing bio.' });
+
+    expect(vi.mocked(generateText)).toHaveBeenCalledOnce();
+    expect(vi.mocked(generateText).mock.calls[0][0]).not.toHaveProperty('temperature');
   });
 
   it('SPEND-1 (partial) an exhausted person\'s evaluation calls no model, charges nothing, and reaches no decision (candidates stay pending)', async () => {

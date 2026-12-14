@@ -10,6 +10,7 @@
 
 import { generateText } from 'ai';
 import { createAIProvider, isProviderError } from '@/lib/ai/core/provider-factory';
+import { supportsTemperature } from '@/lib/ai/core/model-capabilities';
 import { readMemoryOrgIds } from './candidate-service';
 import { BACKGROUND_HEAVY_PROVIDER, BACKGROUND_HEAVY_MODEL } from '@/lib/ai/core/ai-providers-config';
 import { loggers } from '@pagespace/lib/logging/logger-config';
@@ -146,7 +147,9 @@ ${content}
 Compact this by deleting anything that does not change AI behaviour. Output only the compacted content.`,
         },
       ],
-      temperature: 0.3,
+      // Only send temperature where the model accepts it: OpenRouter routes with
+      // require_parameters, so an unsupported parameter rejects the whole request.
+      ...(await supportsTemperature(providerResult.modelName, providerResult.provider) ? { temperature: 0.3 } : {}),
       maxRetries: 2,
     }).catch((error: unknown) => {
       reservation.release();

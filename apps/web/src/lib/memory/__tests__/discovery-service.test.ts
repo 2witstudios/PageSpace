@@ -77,15 +77,17 @@ vi.mock('@pagespace/db/schema/conversations', () => ({
 vi.mock('@/lib/ai/core/provider-factory', () => ({
   createAIProvider: vi.fn(async () => ({
     model: {},
-    provider: 'anthropic',
-    modelName: 'claude-sonnet-5',
+    provider: 'zai',
+    modelName: 'z-ai/glm-5.3-flash',
   })),
   isProviderError: vi.fn(() => false),
 }));
 vi.mock('@/lib/ai/core/ai-providers-config', () => ({
-  BACKGROUND_HEAVY_PROVIDER: 'anthropic',
-  BACKGROUND_HEAVY_MODEL: 'anthropic/claude-sonnet-5',
+  BACKGROUND_HEAVY_PROVIDER: 'zai',
+  BACKGROUND_HEAVY_MODEL: 'z-ai/glm-5.3-flash',
 }));
+const mockSupportsTemperature = vi.hoisted(() => vi.fn(async (_model: string, _provider: string) => true));
+vi.mock('@/lib/ai/core/model-capabilities', () => ({ supportsTemperature: mockSupportsTemperature }));
 vi.mock('@pagespace/lib/monitoring/ai-monitoring', () => ({
   AIMonitoring: { trackUsage: vi.fn() },
   // These are pure-telemetry call sites: they hand the tracking promise to a NAMED
@@ -156,6 +158,7 @@ function messages(count: number) {
 describe('runDiscoveryPasses', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockSupportsTemperature.mockResolvedValue(true);
     mockReserve.mockImplementation(async () => ({ allowed: true as const, holdId: 'hold-m', walletId: 'w-root', release: mockReleaseMemoryHold }));
   });
 
@@ -236,7 +239,7 @@ describe('runDiscoveryPasses', () => {
     await runDiscoveryPasses('user-org-member');
     const { inArray } = await import('@pagespace/db/operators');
 
-    expect(mockScopeReadableByModel).toHaveBeenCalledWith({ provider: 'anthropic', modelId: 'anthropic/claude-sonnet-5' }, { driveIds: ['personal', 'strict-org'] });
+    expect(mockScopeReadableByModel).toHaveBeenCalledWith({ provider: 'zai', modelId: 'z-ai/glm-5.3-flash' }, { driveIds: ['personal', 'strict-org'] });
     expect(vi.mocked(inArray).mock.calls.map((c) => c[1])).toEqual([['personal'], ['personal']]);
   });
 
@@ -423,6 +426,40 @@ describe('runDiscoveryPasses', () => {
       should: 'not reserve credits for model calls that will never run',
       actual: mockReserve.mock.calls.length,
       expected: 0,
+    });
+  });
+
+  it('sends temperature to a model that supports it', async () => {
+    setupDb(messages(10));
+    mockGenerateObject.mockResolvedValue({ object: { claims: [] }, usage: { inputTokens: 10, outputTokens: 5 } });
+
+    const { runDiscoveryPasses } = await import('../discovery-service');
+    await runDiscoveryPasses('user-temp');
+
+    assert({
+      given: 'a discovery model that lists temperature among its supported parameters',
+      should: 'ask about the resolved model and send temperature on every pass',
+      actual: {
+        asked: mockSupportsTemperature.mock.calls[0],
+        temperatures: mockGenerateObject.mock.calls.map(([opts]) => (opts as { temperature?: number }).temperature),
+      },
+      expected: { asked: ['z-ai/glm-5.3-flash', 'zai'], temperatures: [0.3, 0.3, 0.3] },
+    });
+  });
+
+  it('omits temperature for a model that does not support it, so require_parameters routing cannot reject the call', async () => {
+    setupDb(messages(10));
+    mockSupportsTemperature.mockResolvedValue(false);
+    mockGenerateObject.mockResolvedValue({ object: { claims: [] }, usage: { inputTokens: 10, outputTokens: 5 } });
+
+    const { runDiscoveryPasses } = await import('../discovery-service');
+    await runDiscoveryPasses('user-no-temp');
+
+    assert({
+      given: 'a discovery model without temperature support',
+      should: 'send no temperature key on any pass',
+      actual: mockGenerateObject.mock.calls.map(([opts]) => 'temperature' in (opts as object)),
+      expected: [false, false, false],
     });
   });
 

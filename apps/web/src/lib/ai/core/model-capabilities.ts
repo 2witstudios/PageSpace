@@ -34,6 +34,9 @@ const openRouterModelsCache = new Map<string, boolean>();
 // Populated in the same fetch as openRouterModelsCache — no second API call.
 const openRouterTemperatureCache = new Map<string, boolean>();
 let openRouterCacheExpiry = 0;
+// While the catalog is unreachable, callers skip the request until this time instead of
+// each waiting out the timeout again.
+let openRouterRetryAfter = 0;
 
 /**
  * OpenRouter model data interface
@@ -49,6 +52,23 @@ interface OpenRouterModel {
   };
 }
 
+const OPENROUTER_MODELS_URL = 'https://openrouter.ai/api/v1/models';
+
+/**
+ * Bound on the catalog request, body read included. Callers such as dreams await it
+ * while holding a lock and a credit reservation, so a stalled OpenRouter must fall
+ * through to static detection quickly instead of hanging them.
+ */
+export const OPENROUTER_CATALOG_TIMEOUT_MS = 10_000;
+
+/** After a failed catalog request, how long to answer from static detection before trying again. */
+export const OPENROUTER_CATALOG_RETRY_MS = 60_000;
+
+/** Whether the OpenRouter catalog is loaded and fresh, so its answers are authoritative. */
+function openRouterCatalogLoaded(): boolean {
+  return openRouterCacheExpiry > Date.now() && openRouterModelsCache.size > 0;
+}
+
 /**
  * Fetch tool capabilities from OpenRouter API
  * @returns Map of model IDs to tool support status
@@ -60,9 +80,12 @@ async function fetchOpenRouterToolCapabilities(): Promise<Map<string, boolean>> 
   if (openRouterCacheExpiry > now && openRouterModelsCache.size > 0) {
     return openRouterModelsCache;
   }
+  if (openRouterRetryAfter > now) {
+    return new Map();
+  }
 
   try {
-    const response = await fetch('https://openrouter.ai/api/v1/models');
+    const response = await fetch(OPENROUTER_MODELS_URL, { signal: AbortSignal.timeout(OPENROUTER_CATALOG_TIMEOUT_MS) });
     if (!response.ok) {
       throw new Error(`OpenRouter API error: ${response.status}`);
     }
@@ -89,6 +112,7 @@ async function fetchOpenRouterToolCapabilities(): Promise<Map<string, boolean>> 
     return openRouterModelsCache;
   } catch (error) {
     capabilityLogger.warn('Failed to fetch OpenRouter model capabilities', { error: error instanceof Error ? error.message : String(error) });
+    openRouterRetryAfter = now + OPENROUTER_CATALOG_RETRY_MS;
     // Return empty map on error, fallback to runtime discovery
     return new Map();
   }
@@ -140,7 +164,7 @@ export async function fetchOpenRouterImageModels(): Promise<ImageModelInfo[]> {
   }
 
   try {
-    const response = await fetch('https://openrouter.ai/api/v1/models');
+    const response = await fetch(OPENROUTER_MODELS_URL, { signal: AbortSignal.timeout(OPENROUTER_CATALOG_TIMEOUT_MS) });
     if (!response.ok) {
       throw new Error(`OpenRouter API error: ${response.status}`);
     }
@@ -240,7 +264,8 @@ export async function supportsTemperature(model: string, provider: string): Prom
     return temperatureCapabilityCache.get(cacheKey)!;
   }
 
-  if (getBackendProvider(provider) === 'openrouter') {
+  const openRouterBacked = getBackendProvider(provider) === 'openrouter';
+  if (openRouterBacked) {
     // fetchOpenRouterToolCapabilities swallows its own errors and returns an empty map,
     // so this try/catch only guards against unexpected throws. When the fetch fails the
     // cache stays empty and we fall through to static detection below — which correctly
@@ -259,23 +284,25 @@ export async function supportsTemperature(model: string, provider: string): Prom
     // Fall through to static detection so known reasoning model IDs are still blocked.
   }
 
-  const bare = stripModelPrefix(model);
-
-  if (NON_TEMPERATURE_MODELS.has(bare)) {
-    temperatureCapabilityCache.set(cacheKey, false);
-    return false;
+  const result = staticTemperatureSupport(model);
+  // A static guess made because the catalog was unreachable is not cached: once the
+  // catalog is back, its answer must win. A model the loaded catalog doesn't list, or a
+  // direct provider, has no better source, so its static answer is cached.
+  if (!openRouterBacked || openRouterCatalogLoaded()) {
+    temperatureCapabilityCache.set(cacheKey, result);
   }
+  return result;
+}
+
+/** Static detection: known reasoning model ids and name patterns reject temperature. */
+function staticTemperatureSupport(model: string): boolean {
+  const bare = stripModelPrefix(model);
+  if (NON_TEMPERATURE_MODELS.has(bare)) return false;
 
   // Pattern-based: -thinking suffix, -r1 suffix, or o1/o3/o4 prefix
   const lower = bare.toLowerCase();
-  if (lower.includes('-thinking') || lower.includes('-r1') ||
-      lower.startsWith('o1') || lower.startsWith('o3') || lower.startsWith('o4')) {
-    temperatureCapabilityCache.set(cacheKey, false);
-    return false;
-  }
-
-  temperatureCapabilityCache.set(cacheKey, true);
-  return true;
+  return !(lower.includes('-thinking') || lower.includes('-r1') ||
+    lower.startsWith('o1') || lower.startsWith('o3') || lower.startsWith('o4'));
 }
 
 /**

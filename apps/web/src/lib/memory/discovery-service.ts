@@ -16,6 +16,7 @@ import { activityLogs } from '@pagespace/db/schema/monitoring';
 import { orgIdsOfDrives } from '@pagespace/lib/permissions/org-derived-content';
 import { conversations, messages } from '@pagespace/db/schema/conversations';
 import { createAIProvider, isProviderError } from '@/lib/ai/core/provider-factory';
+import { supportsTemperature } from '@/lib/ai/core/model-capabilities';
 import { BACKGROUND_HEAVY_PROVIDER, BACKGROUND_HEAVY_MODEL } from '@/lib/ai/core/ai-providers-config';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { AIMonitoring, discardUsageOutcome } from '@pagespace/lib/monitoring/ai-monitoring';
@@ -383,7 +384,9 @@ async function runDiscoveryPass(
           content: `Here are recent conversations from this user:\n\n${conversationContext}\n\nBased on these conversations, what insights can you extract? Remember the actionability gate — only record things that would change how an AI behaves.`,
         },
       ],
-      temperature: 0.3,
+      // Only send temperature where the model accepts it: OpenRouter routes with
+      // require_parameters, so an unsupported parameter rejects the whole request.
+      ...(await supportsTemperature(providerResult.modelName, providerResult.provider) ? { temperature: 0.3 } : {}),
       maxRetries: 2,
     }).catch((error: unknown) => {
       reservation.release();

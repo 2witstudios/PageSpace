@@ -42,9 +42,11 @@ vi.mock('@/lib/ai/core/provider-factory', () => ({
   isProviderError: vi.fn(() => false),
 }));
 vi.mock('@/lib/ai/core/ai-providers-config', () => ({
-  BACKGROUND_HEAVY_PROVIDER: 'anthropic',
-  BACKGROUND_HEAVY_MODEL: 'anthropic/claude-sonnet-5',
+  BACKGROUND_HEAVY_PROVIDER: 'zai',
+  BACKGROUND_HEAVY_MODEL: 'z-ai/glm-5.3-flash',
 }));
+const mockSupportsTemperature = vi.hoisted(() => vi.fn(async (_model: string, _provider: string) => true));
+vi.mock('@/lib/ai/core/model-capabilities', () => ({ supportsTemperature: mockSupportsTemperature }));
 vi.mock('@pagespace/lib/monitoring/ai-monitoring', () => ({
   AIMonitoring: { trackUsage: vi.fn() },
   // These are pure-telemetry call sites: they hand the tracking promise to a NAMED
@@ -318,6 +320,27 @@ describe('compactField — the credit gate', () => {
     vi.mocked(createAIProvider).mockResolvedValue({ model: {}, provider: 'anthropic', modelName: 'm' } as never);
     const { generateText } = await import('ai');
     vi.mocked(generateText).mockResolvedValue({ text: 'short', usage: { inputTokens: 10, outputTokens: 5 } } as never);
+  });
+
+  it('sends temperature to a model that supports it', async () => {
+    const { generateText } = await import('ai');
+    const { compactField } = await import('../compaction-service');
+
+    await compactField('user-1', 'bio', 'x'.repeat(3500));
+
+    expect(mockSupportsTemperature).toHaveBeenCalledWith('m', 'anthropic');
+    expect(vi.mocked(generateText).mock.calls[0][0]).toMatchObject({ temperature: 0.3 });
+  });
+
+  it('omits temperature for a model that does not support it, so require_parameters routing cannot reject the call', async () => {
+    mockSupportsTemperature.mockResolvedValueOnce(false);
+    const { generateText } = await import('ai');
+    const { compactField } = await import('../compaction-service');
+
+    await compactField('user-1', 'bio', 'x'.repeat(3500));
+
+    expect(vi.mocked(generateText)).toHaveBeenCalledOnce();
+    expect(vi.mocked(generateText).mock.calls[0][0]).not.toHaveProperty('temperature');
   });
 
   it('SPEND-1 (partial) an exhausted person\'s memory compaction calls no model, charges nothing, and keeps the page as it was', async () => {
