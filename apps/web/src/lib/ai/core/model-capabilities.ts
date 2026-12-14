@@ -49,6 +49,15 @@ interface OpenRouterModel {
   };
 }
 
+const OPENROUTER_MODELS_URL = 'https://openrouter.ai/api/v1/models';
+
+/**
+ * Bound on the catalog request, body read included. Callers such as dreams await it
+ * while holding a lock and a credit reservation, so a stalled OpenRouter must fall
+ * through to static detection quickly instead of hanging them.
+ */
+export const OPENROUTER_CATALOG_TIMEOUT_MS = 10_000;
+
 /**
  * Fetch tool capabilities from OpenRouter API
  * @returns Map of model IDs to tool support status
@@ -62,7 +71,7 @@ async function fetchOpenRouterToolCapabilities(): Promise<Map<string, boolean>> 
   }
 
   try {
-    const response = await fetch('https://openrouter.ai/api/v1/models');
+    const response = await fetch(OPENROUTER_MODELS_URL, { signal: AbortSignal.timeout(OPENROUTER_CATALOG_TIMEOUT_MS) });
     if (!response.ok) {
       throw new Error(`OpenRouter API error: ${response.status}`);
     }
@@ -140,7 +149,7 @@ export async function fetchOpenRouterImageModels(): Promise<ImageModelInfo[]> {
   }
 
   try {
-    const response = await fetch('https://openrouter.ai/api/v1/models');
+    const response = await fetch(OPENROUTER_MODELS_URL, { signal: AbortSignal.timeout(OPENROUTER_CATALOG_TIMEOUT_MS) });
     if (!response.ok) {
       throw new Error(`OpenRouter API error: ${response.status}`);
     }

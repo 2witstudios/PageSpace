@@ -55,3 +55,44 @@ describe('getModelCapabilities', () => {
     });
   });
 });
+
+describe('supportsTemperature — a stalled OpenRouter catalog', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.resetModules();
+  });
+
+  it('bounds the catalog request and falls back to static detection when it times out', async () => {
+    vi.resetModules();
+    const { supportsTemperature, OPENROUTER_CATALOG_TIMEOUT_MS } = await import('../model-capabilities');
+    const signals: AbortSignal[] = [];
+    // Never answers on its own: only the request's own signal can end it.
+    vi.spyOn(globalThis, 'fetch').mockImplementation((_url, init) => new Promise((_resolve, reject) => {
+      const signal = init?.signal as AbortSignal;
+      signals.push(signal);
+      signal.addEventListener('abort', () => reject(signal.reason));
+    }));
+    vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
+      const controller = new AbortController();
+      setTimeout(() => controller.abort(new DOMException('timed out', 'TimeoutError')), Math.min(ms, 5));
+      return controller.signal;
+    });
+
+    const [reasoning, ordinary] = await Promise.all([
+      supportsTemperature('openai/o3', 'openai'),
+      supportsTemperature('z-ai/glm-5.3-flash', 'zai'),
+    ]);
+
+    assert({
+      given: 'an OpenRouter catalog request that never answers',
+      should: 'pass a timeout signal, abort, and answer from static detection',
+      actual: {
+        bounded: vi.mocked(AbortSignal.timeout).mock.calls.every(([ms]) => ms === OPENROUTER_CATALOG_TIMEOUT_MS),
+        aborted: signals.length > 0 && signals.every((s) => s.aborted),
+        reasoning,
+        ordinary,
+      },
+      expected: { bounded: true, aborted: true, reasoning: false, ordinary: true },
+    });
+  });
+});
