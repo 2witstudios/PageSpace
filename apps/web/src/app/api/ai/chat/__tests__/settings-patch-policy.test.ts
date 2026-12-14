@@ -80,7 +80,7 @@ describe('reading chat settings', () => {
     expect(response.status).toBe(200);
     const settings = await response.json();
     expect(settings.providers.zai?.isAvailable ?? false).toBe(true);
-    expect(settings.providers.glm?.isAvailable ?? false).toBe(false);
+    expect(settings.providers.glm?.isAvailable ?? false).toBe(true);
   });
 
   it('resolves the current pair without publishing any provider inventory', async () => {

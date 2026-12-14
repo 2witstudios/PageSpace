@@ -61,6 +61,15 @@ export const BACKGROUND_HEAVY_MODEL = 'z-ai/glm-5.3-flash';
 export const ADMIN_ONLY_PROVIDERS = new Set<string>(['glm', 'anthropic_direct']);
 
 /**
+ * Providers that keep their own hosted backend and deployment credential
+ * (`GLM_CODER_DEFAULT_API_KEY`, `ANTHROPIC_DEFAULT_API_KEY`) instead of routing
+ * through OpenRouter. `canChooseModelProvider` must admit them wherever their
+ * key is set — the admin gate above restricts who may choose them, and
+ * availability stays key-gated via isProviderAvailable.
+ */
+export const DIRECT_PLAN_PROVIDERS = new Set<string>(['glm', 'anthropic_direct']);
+
+/**
  * Models available to the FREE subscription tier. Every paid tier
  * (`pro`/`business`) gets the full catalog; free users are limited to
  * this curated set of cheaper models. `DEFAULT_MODEL` must be a member.

@@ -2,6 +2,7 @@ import { describe, it, expect, afterEach } from 'vitest';
 import {
   ONPREM_ALLOWED_PROVIDERS,
   ADMIN_ONLY_PROVIDERS,
+  DIRECT_PLAN_PROVIDERS,
   AI_PROVIDERS,
   FREE_TIER_MODELS,
   DEFAULT_PROVIDER,
@@ -59,6 +60,13 @@ describe('ai-providers-config', () => {
     it('gates the admin glm provider, not the public zai provider', () => {
       expect(ADMIN_ONLY_PROVIDERS.has('glm')).toBe(true);
       expect(ADMIN_ONLY_PROVIDERS.has('zai')).toBe(false);
+      // Both direct plans are picker-visible to admins via DIRECT_PLAN_PROVIDERS.
+      expect(DIRECT_PLAN_PROVIDERS.has('glm')).toBe(true);
+      expect(DIRECT_PLAN_PROVIDERS.has('anthropic_direct')).toBe(true);
+      expect(DIRECT_PLAN_PROVIDERS.has('zai')).toBe(false);
+      expect(DIRECT_PLAN_PROVIDERS.has('anthropic')).toBe(false);
+      // Membership stays in lockstep: the direct plans are exactly the admin-only managed providers.
+      expect([...DIRECT_PLAN_PROVIDERS].sort()).toEqual([...ADMIN_ONLY_PROVIDERS].sort());
     });
 
     it('gates the admin anthropic_direct provider, not the public anthropic provider', () => {

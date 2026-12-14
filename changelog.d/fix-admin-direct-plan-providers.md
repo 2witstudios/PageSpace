@@ -1,0 +1,1 @@
+- **Admin model plans restored.** The model pickers offer the admin-only Z.ai (Admin) and Anthropic (Admin) direct plans again — they had vanished for everyone since the Dec 3 picker refactor. Non-admins never see them, and selecting one without the deployment's API key still refuses cleanly.
