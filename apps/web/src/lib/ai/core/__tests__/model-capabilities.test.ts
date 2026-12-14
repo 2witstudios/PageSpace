@@ -95,4 +95,29 @@ describe('supportsTemperature — a stalled OpenRouter catalog', () => {
       expected: { bounded: true, aborted: true, reasoning: false, ordinary: true },
     });
   });
+  it('does not cache a fallback answer made during an outage, retries after the backoff, and then trusts the catalog', async () => {
+    vi.resetModules();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-14T00:00:00Z'));
+    const { supportsTemperature, OPENROUTER_CATALOG_RETRY_MS } = await import('../model-capabilities');
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new DOMException('timed out', 'TimeoutError'));
+
+    const duringOutage = await supportsTemperature('anthropic/claude-sonnet-5', 'anthropic');
+    const withinBackoff = await supportsTemperature('anthropic/claude-sonnet-5', 'anthropic');
+    const callsDuringBackoff = fetchSpy.mock.calls.length;
+
+    fetchSpy.mockResolvedValue(new Response(JSON.stringify({
+      data: [{ id: 'anthropic/claude-sonnet-5', supported_parameters: ['tools', 'tool_choice', 'response_format'] }],
+    }), { status: 200 }));
+    vi.setSystemTime(new Date(Date.now() + OPENROUTER_CATALOG_RETRY_MS + 1));
+    const afterRecovery = await supportsTemperature('anthropic/claude-sonnet-5', 'anthropic');
+    vi.useRealTimers();
+
+    assert({
+      given: 'an unreachable catalog that later recovers and lists the model without temperature',
+      should: 'guess statically without re-fetching during the backoff, then answer from the catalog',
+      actual: { duringOutage, withinBackoff, callsDuringBackoff, afterRecovery },
+      expected: { duringOutage: true, withinBackoff: true, callsDuringBackoff: 1, afterRecovery: false },
+    });
+  });
 });
