@@ -7,6 +7,7 @@ import {
   listPermittedSkills,
   listPinnedSkills,
   MAX_PINNED_SKILLS,
+  parseSkillSettingsUpdate,
 } from '../skill-access';
 import { BUILTIN_COMMANDS, BUILTIN_SKILLS, type CommandSummary } from '../command-core';
 
@@ -169,5 +170,39 @@ describe('agentSkillSettings', () => {
 
   it('given a malformed selection, should fall back to the default rather than lock the agent out', () => {
     expect(agentSkillSettings({ enabledSkills: 'everything' }).enabledSkills).toBeNull();
+  });
+});
+
+describe('parseSkillSettingsUpdate', () => {
+  it('given nothing, should change nothing', () => {
+    expect(parseSkillSettingsUpdate({})).toEqual({ ok: true, value: {} });
+  });
+
+  it('given null, should restore every supported skill', () => {
+    expect(parseSkillSettingsUpdate({ enabledSkills: null })).toEqual({ ok: true, value: { enabledSkills: null } });
+  });
+
+  it('given lists, should keep each name once', () => {
+    expect(parseSkillSettingsUpdate({ enabledSkills: ['plan', 'plan'], pinnedSkills: ['plan'] })).toEqual({
+      ok: true,
+      value: { enabledSkills: ['plan'], pinnedSkills: ['plan'] },
+    });
+  });
+
+  it('given a malformed name, should refuse the write', () => {
+    const result = parseSkillSettingsUpdate({ enabledSkills: ['Not A Name'] });
+
+    expect(result).toEqual({ ok: false, error: 'enabledSkills has invalid skill names: Not A Name' });
+  });
+
+  it('given a non-list, should refuse the write', () => {
+    expect(parseSkillSettingsUpdate({ pinnedSkills: 'plan' }).ok).toBe(false);
+    expect(parseSkillSettingsUpdate({ pinnedSkills: null }).ok).toBe(false);
+  });
+
+  it('given too many pins, should refuse the write', () => {
+    const result = parseSkillSettingsUpdate({ pinnedSkills: ['a', 'b', 'c', 'd', 'e', 'f'] });
+
+    expect(result).toEqual({ ok: false, error: `pinnedSkills may hold at most ${MAX_PINNED_SKILLS} skills` });
   });
 });

@@ -8,6 +8,7 @@ import { ModelCapabilities } from './model-capabilities';
 import type { CommandExecutionData } from './command-processor';
 import type { SpendTarget } from '@pagespace/lib/billing/spend-target';
 import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
+import type { AgentSkillSettings } from '@pagespace/lib/commands/skill-access';
 
 export interface ToolExecutionContext {
   userId: string;
@@ -62,6 +63,14 @@ export interface ToolExecutionContext {
 
   // Allowlist of tool names this agent is permitted to execute (null = unrestricted)
   enabledTools?: string[] | null;
+
+  // The skills this agent may load (listPermittedSkills): its owner's skill
+  // settings and the tools it can reach this turn. Absent = full access (the
+  // Global Assistant, Imago, and contexts with no agent behind them).
+  skillAccess?: {
+    settings: AgentSkillSettings;
+    availableTools?: readonly string[];
+  };
 
   // Image generation: whether the caller is an app admin (the rollout gate), the
   // user's subscription tier (for the billing gate), and their chosen OpenRouter

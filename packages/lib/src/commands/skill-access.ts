@@ -25,6 +25,7 @@
 
 import {
   BUILTIN_SKILLS,
+  COMMAND_TRIGGER_PATTERN,
   builtinCommandId,
   isSkillEligible,
   type CommandScope,
@@ -169,4 +170,57 @@ export function listPinnedSkills(
     .map((name) => byName.get(name))
     .filter((skill): skill is PermittedSkill => skill !== undefined)
     .slice(0, MAX_PINNED_SKILLS);
+}
+
+export type SkillSettingsUpdate = {
+  /** undefined = keep; null = every supported skill; list = only these. */
+  enabledSkills?: string[] | null;
+  /** undefined = keep. */
+  pinnedSkills?: string[];
+};
+
+export type SkillSettingsUpdateResult =
+  | { ok: true; value: SkillSettingsUpdate }
+  | { ok: false; error: string };
+
+function parseNameList(value: unknown, field: string): { ok: true; names: string[] } | { ok: false; error: string } {
+  if (!Array.isArray(value) || value.some((item) => typeof item !== 'string')) {
+    return { ok: false, error: `${field} must be an array of skill names` };
+  }
+  const invalid = (value as string[]).filter((name) => !COMMAND_TRIGGER_PATTERN.test(name));
+  if (invalid.length > 0) {
+    return { ok: false, error: `${field} has invalid skill names: ${invalid.join(', ')}` };
+  }
+  return { ok: true, names: [...new Set(value as string[])] };
+}
+
+/**
+ * Validate a skill-settings write from any surface (settings UI, REST, SDK,
+ * CLI, update_agent_config). Names are shape-checked only: a user or drive
+ * skill's name means whatever command holds it when the agent runs, and
+ * listPermittedSkills ignores a name nothing answers to.
+ */
+export function parseSkillSettingsUpdate(input: {
+  enabledSkills?: unknown;
+  pinnedSkills?: unknown;
+}): SkillSettingsUpdateResult {
+  const value: SkillSettingsUpdate = {};
+  if (input.enabledSkills !== undefined) {
+    if (input.enabledSkills === null) {
+      value.enabledSkills = null;
+    } else {
+      const parsed = parseNameList(input.enabledSkills, 'enabledSkills');
+      if (!parsed.ok) return parsed;
+      value.enabledSkills = parsed.names;
+    }
+  }
+  if (input.pinnedSkills !== undefined) {
+    const parsed = parseNameList(input.pinnedSkills, 'pinnedSkills');
+    if (!parsed.ok) return parsed;
+    if (parsed.names.length > MAX_PINNED_SKILLS) {
+      return { ok: false, error: `pinnedSkills may hold at most ${MAX_PINNED_SKILLS} skills` };
+    }
+    value.pinnedSkills = parsed.names;
+  }
+  return { ok: true, value };
 }

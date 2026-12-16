@@ -279,6 +279,8 @@ export type RealtimeToolOutcome = {
 export type RealtimeToolDispatchDeps = {
   /** The set the session advertised — `buildRealtimeToolSet(buildPageSpaceTools())`. */
   readonly tools: ToolSet;
+  /** A bound agent's skill access, for load_skill. Absent = the Global Assistant (full). */
+  readonly skillAccess?: ToolExecutionContext['skillAccess'];
   readonly logger: {
     readonly warn: (message: string, meta?: Record<string, unknown>) => void;
     readonly error: (message: string, error: Error, meta?: Record<string, unknown>) => void;
@@ -432,7 +434,10 @@ export const dispatchRealtimeToolCall = async (
     );
   }
 
-  const context = buildVoiceToolContext(request, model);
+  const context: ToolExecutionContext = {
+    ...buildVoiceToolContext(request, model),
+    ...(deps.skillAccess ? { skillAccess: deps.skillAccess } : {}),
+  };
 
   try {
     const result = await (tool.execute as (args: unknown, options: unknown) => unknown)(

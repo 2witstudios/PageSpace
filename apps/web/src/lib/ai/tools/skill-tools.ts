@@ -20,7 +20,8 @@ import { z } from 'zod';
 import { COMMAND_TRIGGER_PATTERN } from '@pagespace/lib/commands/command-core';
 import { isUserDriveMember } from '@pagespace/lib/permissions/permissions';
 import { loggers } from '@pagespace/lib/logging/logger-config';
-import { loadAvailableCommands } from '@/lib/commands/available-commands';
+import { loadPermittedSkills } from '@/lib/commands/permitted-skills';
+import { FULL_SKILL_ACCESS, findPermittedSkill } from '@pagespace/lib/commands/skill-access';
 import {
   resolveBuiltinInjection,
   resolveCommandInjectionById,
@@ -37,7 +38,7 @@ import { driveDeniedForActor, pageDeniedForActor, toolActor } from './actor-perm
 const skillLogger = loggers.ai.child({ module: 'skill-tools' });
 
 const unavailable = (name: string) =>
-  `No skill or command named "${name}" is available here. Check the SKILLS and AVAILABLE COMMANDS listings for what exists.`;
+  `No skill or command named "${name}" is available to this agent. Check the SKILLS and AVAILABLE COMMANDS listings for what exists.`;
 
 function planToResult(plan: CommandExecutionPlan, name: string): string {
   if (plan.kind === 'skip') {
@@ -82,8 +83,16 @@ export const skillTools = {
             ? requestedDriveId
             : null;
 
-        const { winners } = await loadAvailableCommands(toolActor(ctx!), driveId);
-        const winner = winners.find((command) => command.trigger === name);
+        // The one rule every skill surface asks (skill-access): the actor's
+        // reach, the agent's tools (requiredTools) and its owner's selection.
+        // Absent skillAccess = full access (Global Assistant, Imago).
+        const permitted = await loadPermittedSkills({
+          actor: toolActor(ctx!),
+          driveId,
+          availableTools: ctx?.skillAccess?.availableTools,
+          settings: ctx?.skillAccess?.settings ?? FULL_SKILL_ACCESS,
+        });
+        const winner = findPermittedSkill(permitted, name);
         if (!winner) return unavailable(name);
 
         // Invocation telemetry: load counts per skill drive future catalog
@@ -92,12 +101,9 @@ export const skillTools = {
         skillLogger.info('load_skill invoked', { skill: name, scope: winner.scope });
 
         if (winner.scope === 'builtin') {
-          // requiredTools gates DISCOVERY (the catalog), never load-by-name:
-          // a read-only or narrowly-allowlisted agent that asks for a skill
-          // explicitly gets it — the body is knowledge, and refusing here
-          // would contradict prompt pointers that survive tool filtering
-          // (same model as Claude Code's name-only skills and pi's
-          // read-any-skill-file loading).
+          // Load-by-name answers to the same rule as discovery: an agent
+          // never receives a skill it was not given, however it learned the
+          // name.
           const plan = await resolveBuiltinInjection(name, toolActor(ctx!), { driveId });
           return planToResult(plan, name);
         }
@@ -106,7 +112,7 @@ export const skillTools = {
         // their Imago agent out of: the actor check, not only the user's.
         if (ctx && winner.entryPageId && await pageDeniedForActor(ctx, winner.entryPageId)) return unavailable(name);
 
-        const plan = await resolveCommandInjectionById(winner.id, toolActor(ctx!), name);
+        const plan = await resolveCommandInjectionById(winner.commandId, toolActor(ctx!), name);
         // POL-8: the command's pages reach this run's model only when their org allows it.
         const [judged] = (await commandsForModel([plan], ctx ?? {})).plans;
         return planToResult(judged, name);

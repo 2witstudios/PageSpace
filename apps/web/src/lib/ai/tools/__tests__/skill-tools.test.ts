@@ -106,7 +106,7 @@ describe('load_skill', () => {
     expect(result).toContain('load_skill("spreadsheets")');
   });
 
-  it('loads a builtin skill regardless of the allowlist (requiredTools gates discovery, not load)', async () => {
+  it('given no agent skill access (Global Assistant), should load a built-in whatever the tool allowlist', async () => {
     mockLoadAvailableCommands.mockResolvedValue({
       winners: [builtinWinner('spreadsheets')],
       shadowed: [],
@@ -216,8 +216,64 @@ describe('load_skill', () => {
   });
 
   it('degrades unexpected errors to a soft failure string (never throws mid-turn)', async () => {
-    mockLoadAvailableCommands.mockRejectedValue(new Error('db down'));
+    mockLoadAvailableCommands.mockResolvedValue({ winners: [builtinWinner('spreadsheets')], shadowed: [] });
+    mockResolveBuiltin.mockRejectedValue(new Error('db down'));
     const result = await execute({ name: 'spreadsheets' }, { experimental_context: baseContext });
     expect(result).toContain('failed unexpectedly');
+  });
+
+  it('given the command list cannot load, should still offer the built-in skills and no user command', async () => {
+    mockLoadAvailableCommands.mockRejectedValue(new Error('db down'));
+    mockResolveBuiltin.mockResolvedValue(injectPlan('spreadsheets', 'body'));
+
+    expect(await execute({ name: 'spreadsheets' }, { experimental_context: baseContext })).toContain('<skill_instructions');
+    expect(await execute({ name: 'release-checklist' }, { experimental_context: baseContext })).toContain('No skill or command named');
+  });
+});
+
+describe('load_skill — the agent\'s skill access', () => {
+  const agentContext = (enabledSkills: string[] | null, availableTools?: string[]): ToolExecutionContext => ({
+    ...baseContext,
+    skillAccess: { settings: { enabledSkills, pinnedSkills: [] }, availableTools },
+  });
+
+  it('given a skill the owner did not select, should refuse to load it', async () => {
+    mockLoadAvailableCommands.mockResolvedValue({
+      winners: [builtinWinner('spreadsheets'), userWinner('release-checklist')],
+      shadowed: [],
+    });
+
+    const builtin = await execute({ name: 'spreadsheets' }, { experimental_context: agentContext(['release-checklist']) });
+    expect(builtin).toContain('No skill or command named "spreadsheets" is available to this agent');
+    expect(mockResolveBuiltin).not.toHaveBeenCalled();
+
+    mockLoadAvailableCommands.mockResolvedValue({ winners: [userWinner('release-checklist')], shadowed: [] });
+    const command = await execute({ name: 'release-checklist' }, { experimental_context: agentContext(['spreadsheets']) });
+    expect(command).toContain('No skill or command named');
+    expect(mockResolveById).not.toHaveBeenCalled();
+  });
+
+  it('given a built-in skill whose tools the agent lacks, should refuse to load it', async () => {
+    mockLoadAvailableCommands.mockResolvedValue({ winners: [builtinWinner('spreadsheets')], shadowed: [] });
+
+    const result = await execute(
+      { name: 'spreadsheets' },
+      { experimental_context: agentContext(null, ['read_page', 'load_skill']) }
+    );
+
+    expect(result).toContain('No skill or command named');
+    expect(mockResolveBuiltin).not.toHaveBeenCalled();
+  });
+
+  it('given a selected skill the agent\'s tools support, should load it', async () => {
+    mockLoadAvailableCommands.mockResolvedValue({ winners: [builtinWinner('spreadsheets')], shadowed: [] });
+    mockResolveBuiltin.mockResolvedValue(injectPlan('spreadsheets', 'body'));
+
+    const result = await execute(
+      { name: 'spreadsheets' },
+      { experimental_context: agentContext(['spreadsheets'], ['read_sheet', 'load_skill']) }
+    );
+
+    expect(result).toContain('<skill_instructions name="spreadsheets">');
   });
 });
