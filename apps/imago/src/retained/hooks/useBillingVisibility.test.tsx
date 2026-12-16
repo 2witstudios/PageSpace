@@ -6,7 +6,7 @@ import { renderHook } from '@testing-library/react';
 const mocks = vi.hoisted(() => ({
   capacitor: { isIOS: false, isReady: false, capabilities: { storeKit: false } },
   billingEnabled: true,
-  pluginAvailable: (_name: string) => false,
+  pluginAvailable: (_name: string): boolean => false,
 }));
 
 vi.mock('./useCapacitor', () => ({ useCapacitor: () => mocks.capacitor }));

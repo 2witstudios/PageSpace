@@ -28,6 +28,8 @@ vi.mock('@/retained/hooks/useBillingVisibility', () => ({
   useBillingVisibility: () => ({
     showBilling: !state.billingHidden,
     hideBilling: state.billingHidden,
+    showPurchases: !state.billingHidden,
+    channel: state.billingHidden ? 'none' : 'stripe',
     isReady: true,
   }),
 }));
