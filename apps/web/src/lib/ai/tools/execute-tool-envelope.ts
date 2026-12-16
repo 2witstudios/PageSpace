@@ -19,6 +19,7 @@
  *   arguments object, which then go through the same allowlist check and the
  *   target tool's own schema validation as a perfectly-formed call.
  */
+import { createHash } from 'node:crypto';
 import { InvalidToolInputError, type Tool, type ToolCallRepairFunction, type ToolSet } from 'ai';
 import { clipToolName } from './tool-error-schema';
 
@@ -33,6 +34,15 @@ export const EXECUTE_TOOL_CALL_SHAPE =
  * persisted the same way, as every other execute_tool error.
  */
 export const INVALID_ARGUMENTS_KEY = '__invalid_arguments';
+
+/**
+ * Key carrying a digest of the raw, unparseable arguments beside the reason.
+ * Not read by the normalizer: it exists so the repaired call's identity — which
+ * execute_tool's repeat warning keys on — is the call the model actually sent.
+ * Two different malformed calls can fail at the same position with the same
+ * guessed tool, and so share the same explanation word for word.
+ */
+export const RAW_ARGUMENTS_DIGEST_KEY = '__raw_arguments_sha256';
 
 const TOOL_NAME_KEYS = ['tool_name', 'toolName', 'name', 'tool'] as const;
 const PARAMETER_KEYS = ['parameters', 'arguments', 'args', 'input', 'params'] as const;
@@ -296,7 +306,10 @@ export const repairDeferredToolCall: ToolCallRepairFunction<ToolSet> = async ({ 
   if (toolCall.toolName === 'execute_tool' && InvalidToolInputError.isInstance(error)) {
     return {
       ...toolCall,
-      input: JSON.stringify({ [INVALID_ARGUMENTS_KEY]: unparseableArgumentsMessage(toolCall.input) }),
+      input: JSON.stringify({
+        [INVALID_ARGUMENTS_KEY]: unparseableArgumentsMessage(toolCall.input),
+        [RAW_ARGUMENTS_DIGEST_KEY]: createHash('sha256').update(toolCall.input).digest('hex'),
+      }),
     };
   }
 

@@ -342,6 +342,32 @@ describe('repairDeferredToolCall', () => {
     });
   });
 
+  it('keeps different malformed calls distinct for the repeat warning, and identical ones the same', async () => {
+    const t = tools.execute_tool;
+    const send = async (raw: string) => {
+      const repaired = await repair(
+        'execute_tool',
+        raw,
+        new InvalidToolInputError({ toolName: 'execute_tool', toolInput: raw, cause: new Error('bad json') }),
+      );
+      return run(JSON.parse(repaired!.input), {}, t);
+    };
+    // Same tool, same parse position, so the same explanation — different arguments.
+    const first = await send('{"tool_name":"bash","parameters":{"command":"pwd"}}x');
+    const different = await send('{"tool_name":"bash","parameters":{"command":"ls "}}x');
+    const identical = await send('{"tool_name":"bash","parameters":{"command":"ls "}}x');
+    assert({
+      given: 'two malformed calls that differ only in their arguments, then a repeat of the second',
+      should: 'warn only on the true repeat, and keep the explanation unchanged',
+      actual: {
+        sameExplanation: first.error === different.error,
+        differentWarns: different.error?.includes('already failed') ?? false,
+        identicalWarns: identical.error?.includes('already failed') ?? false,
+      },
+      expected: { sameExplanation: true, differentWarns: false, identicalWarns: true },
+    });
+  });
+
   it('leaves a caller-defined execute_tool alone', async () => {
     // An API caller may supply its own execute_tool (no server execute). Turning
     // its malformed call into a sentinel envelope would hand the caller an
