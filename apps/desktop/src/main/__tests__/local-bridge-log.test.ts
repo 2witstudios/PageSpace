@@ -55,14 +55,22 @@ describe('the local bridge log', () => {
     ['a JSON secret', '{"token":"eyJhbGciOiJFZERTQSJ9.payload.sig","ok":true}', 'eyJhbGciOiJFZERTQSJ9.payload.sig'],
     ['a long opaque value', `frame: ${'A1b2C3d4'.repeat(8)}`, 'A1b2C3d4A1b2C3d4A1b2C3d4A1b2C3d4'],
     ['a PEM block', '-----BEGIN PRIVATE KEY-----\nMIIBVQ\n-----END PRIVATE KEY-----', 'MIIBVQ'],
+    ['a single-quoted value, as Node prints an object', "{ privateKey: 'MC4CAQAwBQYDK2VwBCIEIAbcd' }", 'MC4CAQAwBQYDK2VwBCIEIAbcd'],
+    ['base64 with slashes', 'frame: MC4CAQAwBQYDK2VwBCIEIAbcd/efghijklmnopqrstuvw/xyzABCDEFGHIJKLMNOP', 'efghijklmnopqrstuvw'],
+    ['one PEM body line, as the log splits it', 'MC4CAQAwBQYDK2VwBCIEIDq0+abc/def0123456789ABCDEFGHIJKLMNOPQRSTUV', 'MC4CAQAwBQYDK2VwBCIEIDq0'],
+    ['basic credentials', 'Authorization: Basic dXNlcjpwYXNz', 'dXNlcjpwYXNz'],
+    ['a session cookie', 'Cookie: ps_session=abc.xyz; theme=dark', 'abc.xyz'],
   ])('redacts %s', (_case, line, secret) => {
     const redacted = redactBridgeLogLine(line);
     expect(redacted).not.toContain(secret);
     expect(redacted).toContain('[redacted]');
   });
 
-  test('keeps what explains a failure: identifiers, URLs, codes and messages', () => {
-    const line = 'connect failed: getaddrinfo ENOTFOUND pagespace.test (wss://pagespace.test/api/env-bridge/ws?envId=xxxxxxxxxxxxxxxxxxxxxxxx) dsk_xxxxxxxxxxxxxxxxxxxxxxxx 401';
+  test.each([
+    'connect failed: getaddrinfo ENOTFOUND pagespace.test (wss://pagespace.test/api/env-bridge/ws?envId=xxxxxxxxxxxxxxxxxxxxxxxx) dsk_xxxxxxxxxxxxxxxxxxxxxxxx 401',
+    'session renewal failed: fetch failed; retrying',
+    'could not open /Users/someone/Library/Application/Support/PageSpace/local-environments',
+  ])('keeps what explains a failure: identifiers, URLs, paths, codes and messages (%s)', (line) => {
     expect(redactBridgeLogLine(line)).toBe(line);
   });
 });

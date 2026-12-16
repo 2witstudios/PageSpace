@@ -20,17 +20,18 @@ type Options = {
 };
 
 const REDACTED = '[redacted]';
-const SECRET_PATTERNS: ReadonlyArray<[RegExp, string]> = [
-  [/-----BEGIN [^-]+-----[\s\S]*?-----END [^-]+-----/g, REDACTED],
-  [/\b(Bearer)\s+[^\s"',]+/gi, `$1 ${REDACTED}`],
-  // A value named like a secret: privateKey=…, "token":"…", signature: …
-  [/\b(\w*(?:token|key|secret|signature|password|cookie|credential)\w*)("?\s*[:=]\s*"?)([^\s"',}]+)/gi, `$1$2${REDACTED}`],
-  // Anything long and opaque enough to be key material (identifiers here are at most 28 characters).
-  [/[A-Za-z0-9+_-]{32,}={0,2}/g, REDACTED],
+const SECRET_PATTERNS: ReadonlyArray<[RegExp, (match: string, ...groups: string[]) => string]> = [
+  [/-----BEGIN [^-]+-----[\s\S]*?-----END [^-]+-----/g, () => REDACTED],
+  [/\b(Bearer|Basic)\s+[^\s"',]+/gi, (_match, scheme) => `${scheme} ${REDACTED}`],
+  // A value named like a secret, quoted any way or not: privateKey=…, "token":"…", privateKey: '…'
+  [/\b(\w*(?:token|key|secret|signature|password|cookie|credential|session)\w*)(['"]?\s*[:=]\s*['"]?)[^\s"',;}]+/gi, (_match, name, separator) => `${name}${separator}${REDACTED}`],
+  // Anything long and opaque enough to be key material (identifiers here are at most 28 characters). A run
+  // with slashes is base64 only if it also has a digit or a plus; otherwise it is a path, and is kept.
+  [/[A-Za-z0-9+/_-]{32,}={0,2}/g, (run) => (run.includes('/') && !/[\d+]/.test(run) ? run : REDACTED)],
 ];
 
 export function redactBridgeLogLine(line: string): string {
-  return SECRET_PATTERNS.reduce((text, [pattern, replacement]) => text.replace(pattern, replacement), line);
+  return SECRET_PATTERNS.reduce((text, [pattern, replace]) => text.replace(pattern, replace), line);
 }
 
 /** `text` cut to at most `maxBytes` of UTF-8, on a character boundary, so one entry can never outgrow a file. */
