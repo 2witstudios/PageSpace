@@ -48,7 +48,7 @@ type SavedPairing = z.infer<typeof savedPairing>;
 const enrollmentStatusSchema = z.object({ enrolled: z.literal(true), accessLevel: accessLevelSchema.nullable().optional() });
 type Status = 'Connected' | 'Reconnecting' | 'Disconnected';
 type Journal = { label: string; envId: string };
-type Running = { child: ChildProcess; status: Status; timer: ReturnType<typeof setInterval> };
+type Running = { child: ChildProcess; status: Status };
 
 const journals = new Map<string, Journal>();
 const running = new Map<string, Running>();
@@ -368,7 +368,6 @@ async function stopBridge(envId: string) {
   const active = running.get(envId);
   if (!active) return;
   running.delete(envId);
-  clearInterval(active.timer);
   const exit = new Promise<void>((resolve) => {
     const deadline = setTimeout(() => active.child.kill('SIGKILL'), 5_000);
     active.child.once('close', () => { clearTimeout(deadline); resolve(); });
@@ -459,22 +458,11 @@ async function resumeBridge(envId: string) {
         PAGESPACE_ENV_AUDIT_LOG: `${path}.audit`,
       },
     });
-    let checking = false;
-    const timer = setInterval(async () => {
-      if (checking) return;
-      checking = true;
-      try {
-        await enrollmentStatus(pairing);
-      } catch (error) {
-        if (running.get(envId) === active && error instanceof PairingError && [401, 403, 404, 410].includes(error.status)) {
-          if (error.status === 410) await removeEnrollment(envId);
-          else await stopBridge(envId);
-        }
-      } finally {
-        checking = false;
-      }
-    }, 30_000);
-    const active: Running = { child, status: 'Reconnecting', timer };
+    // No liveness poll here: the worker's own connection, authenticated by the machine key, is the check.
+    // It reconnects through outages and reports 'revoked' when PageSpace revokes the computer (a signed
+    // revoke, or 410 when it mints a token). A poll through the window's login stopped a healthy bridge
+    // whenever that login signed out, expired or refreshed.
+    const active: Running = { child, status: 'Reconnecting' };
     let reportedFailure = false;
     const showRestartFailure = () => {
       if (reportedFailure) return;
@@ -498,7 +486,6 @@ async function resumeBridge(envId: string) {
       if (running.get(envId) === active) showRestartFailure();
     });
     child.once('close', () => {
-      clearInterval(timer);
       if (running.get(envId) === active) {
         running.delete(envId);
         updateMenu();

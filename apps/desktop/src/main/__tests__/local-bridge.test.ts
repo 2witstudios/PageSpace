@@ -634,3 +634,37 @@ describe('LEN-28 — the consent dialog registry', () => {
     expect(dialogs.isOpen()).toBe(false);
   });
 });
+
+/**
+ * A paired computer stays connected for as long as Desktop runs. Liveness is
+ * the worker's own connection, authenticated by the machine key — never the
+ * window's login, which signs out, expires and refreshes on its own schedule.
+ */
+describe('Keep-alive — a paired computer stays connected while Desktop runs', () => {
+  async function pairedAndConnected() {
+    vi.useFakeTimers();
+    const state = connectedWorker();
+    const bridge = await loadBridge();
+    expect(await bridge.pairLocalBridge(requestId)).toBe(true);
+    const child = deps.fork.mock.results[0].value;
+    child.emit('message', 'connected');
+    deps.fetch.mockClear();
+    deps.message.mockClear();
+    return { bridge, state, child };
+  }
+
+  test.each([
+    ['signed out', () => deps.getSession.mockResolvedValue(null)],
+    ['refreshed to a new session token', () => deps.getSession.mockResolvedValue({ origin: 'https://pagespace.test', sessionToken: 'refreshed' })],
+    ['expired (PageSpace refuses the login)', () => deps.fetch.mockResolvedValue(Response.json({ error: 'Unauthorized' }, { status: 401 }))],
+  ])('a login that is %s does not stop the worker: nothing asks the user session whether the computer is alive', async (_case, change) => {
+    const { bridge, child } = await pairedAndConnected();
+    change();
+
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+
+    expect(child.kill).not.toHaveBeenCalled();
+    expect(deps.fetch).not.toHaveBeenCalled();
+    expect(bridge.localBridgeMenuItems()[0].label).toBe('Project (xxxxxx) · Connected');
+  });
+});
