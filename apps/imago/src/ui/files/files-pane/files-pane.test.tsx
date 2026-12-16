@@ -49,6 +49,7 @@ it('lists this drive’s favorites and recents above the pages (IMC-1.8)', async
     fetch: async (input) => Response.json(bodies[new URL(input, 'http://x').pathname] ?? {}),
     navigate: () => {},
     location: () => ({ origin: 'http://localhost:3006', pathname: '/imago/d1/files' }),
+    refreshSession: async () => false,
   });
   const container = mount(<ImagoSWRProvider client={client}><FilesPane driveId="d1" createDriveId="d1" scope={null} selectedPageId="plan" variant="tree" title="Files" /></ImagoSWRProvider>);
   await act(() => vi.waitFor(() => { if (!container.textContent?.includes('#launch-ops')) throw new Error('not loaded'); }, { timeout: 1000 }));
@@ -84,6 +85,7 @@ it('switched to All drives, lists every drive’s favorites and recents, then th
     fetch: async (input) => Response.json(bodies[new URL(input, 'http://x').pathname] ?? {}),
     navigate: () => {},
     location: () => ({ origin: 'http://localhost:3006', pathname: '/imago/d1/files' }),
+    refreshSession: async () => false,
   });
   const container = mount(<ImagoSWRProvider client={client}><FilesPane driveId={null} createDriveId="d1" scope={null} selectedPageId={null} variant="tree" title="Files" /></ImagoSWRProvider>);
   await act(() => vi.waitFor(() => { if (!container.textContent?.includes('#launch-ops') || !container.querySelector('a[href="/d2/files"]')) throw new Error('not loaded'); }, { timeout: 1000 }));
