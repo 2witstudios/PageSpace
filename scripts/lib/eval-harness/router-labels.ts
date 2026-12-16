@@ -135,3 +135,33 @@ export function resolveGold(turn: Pick<RouterTurn, 'id' | 'conversationId' | 'me
     agreement: agreed ? 'agreed' : 'adjudicated',
   };
 }
+
+/**
+ * The turns the two labelers disagreed on, for the owner to review: each with
+ * its prior context, both labels and the adjudicated gold. Contains real user
+ * text, so write it next to the labels (outside the repo), never commit it.
+ */
+export function renderDisagreements(
+  labels: readonly LabeledTurn[],
+  turns: readonly RouterTurn[],
+  models: { labelerA: string; labelerB: string; adjudicator: string },
+): string {
+  const byId = new Map(turns.map((t) => [t.id, t]));
+  const disputed = labels.filter((l) => l.agreement === 'adjudicated');
+  const lines = [
+    '# Router label disagreements',
+    '',
+    `${disputed.length} of ${labels.length} turns: the labelers' skill sets differed and the adjudicator chose the gold. Correct a gold label by editing \`gold\` for that id in labels.jsonl.`,
+    '',
+  ];
+  for (const l of disputed) {
+    const t = byId.get(l.id);
+    lines.push(`## ${l.id}${t ? ` · ${t.agentTitle}` : ''}`, '');
+    for (const c of t?.context ?? []) lines.push(`> **${c.role}:** ${c.text.replace(/\n+/g, ' ')}`, '>');
+    lines.push(`> **user (labeled):** ${(t?.text ?? '(turn text missing)').replace(/\n+/g, ' ')}`, '');
+    lines.push(`- A (${models.labelerA}): ${l.labelerA.join(', ')}`);
+    lines.push(`- B (${models.labelerB}): ${l.labelerB.join(', ')}`);
+    lines.push(`- Gold (${models.adjudicator}): ${l.gold.join(', ')}`, '');
+  }
+  return `${lines.join('\n')}\n`;
+}

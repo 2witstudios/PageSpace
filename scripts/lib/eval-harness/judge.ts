@@ -79,6 +79,18 @@ export interface Judgment {
 
 const unquote = (s: string) => s.trim().replace(/^"(.*)"$/s, '$1').replace(/^'(.*)'$/s, '$1');
 
+/**
+ * An agent turn that errored (no key, provider down) is a failed run for every
+ * assertion, decided without the judge: an empty turn would otherwise pass
+ * every "should not" check.
+ */
+export const failedTurnJudgment = (error: string): Judgment => ({
+  passed: false,
+  actual: `the agent turn failed: ${error}`,
+  expected: 'a completed agent turn',
+  score: 0,
+});
+
 export function parseJudgment(raw: string): Judgment {
   const match = /---\s*\n([\s\S]*?)\n\s*---/.exec(raw.replace(/```(?:yaml)?/g, ''));
   if (!match) return { passed: false, actual: '', expected: '', score: 0, parseError: `no TAP YAML block in: ${raw.slice(0, 200)}` };

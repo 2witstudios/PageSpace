@@ -68,7 +68,7 @@ bun scripts/ai-evals.ts 'apps/web/ai-evals/sandbox-environment/*.sudo' --runs 4 
 bun scripts/ai-evals.ts --ref origin/master               # the same scenarios on another ref
 ```
 
-Results (TAP plus the full transcript of every run) land in `apps/web/ai-evals/.results/`. CI runs every scenario on PRs that touch `apps/web/src/lib/ai/**`, `apps/web/ai-evals/**` or `packages/lib/src/commands/**` (`.github/workflows/ai-evals.yml`, 4 runs, 75%). Judge: `anthropic/claude-sonnet-5.5` (`--judge` to change).
+Results (TAP plus the full transcript of every run) land in `apps/web/ai-evals/.results/`. CI runs every scenario on PRs that touch `apps/web/src/lib/ai/**`, `apps/web/ai-evals/**` or `packages/lib/src/commands/**` (`.github/workflows/ai-evals.yml`, 4 runs, 75%). Judge: `anthropic/claude-sonnet-5.5` (`--judge` to change). Model ids anywhere in these tools are OpenRouter ids; prefix `glm:` or `google:` for those providers' own endpoints (keys `GLM_CODER_DEFAULT_API_KEY`, `GOOGLE_AI_DEFAULT_API_KEY`), or `claude:` (e.g. `claude:claude-sonnet-5-5`) to run on the local `claude` CLI's sign-in. An agent turn that errors (no key, provider down) fails every assertion of that run without being judged, so a "should not" check cannot pass on an empty turn.
 
 ### Adding scenarios for a skill (1-2 per skill)
 
@@ -116,12 +116,14 @@ R=$AUDIT/evals/router
 bun scripts/eval-router.ts extract --convos $AUDIT/convos --out $R/turns.jsonl      # 540 distinct turns
 bun scripts/eval-router.ts label --turns $R/turns.jsonl --out $R/labels.jsonl --env-file .env
 bun scripts/eval-router.ts agreement --labels $R/labels.jsonl
+bun scripts/eval-router.ts disagreements --labels $R/labels.jsonl --turns $R/turns.jsonl --out $R/disagreements.md \
+    --labeler-a <A> --labeler-b <B> --adjudicator <adjudicator>                       # for owner review
 bun scripts/eval-router.ts score --labels $R/labels.jsonl --predictions preds.json --fit-tau 0.9
 bun scripts/eval-router.ts baseline --labels $R/labels.jsonl --out always-abstain.json
 ```
 
 - **Labels**: the 20 planned skills plus `none` (`scripts/lib/eval-harness/router-taxonomy.ts` holds a one-line labeling definition for each). A turn is the user message plus up to two prior turns, as the router's query sees it. Repeated prompts (a scheduled message sent 40 times) count once.
-- **Two independent labelers plus adjudication**: `anthropic/claude-sonnet-5.5` and `openai/gpt-6.2-sol` each label every turn without seeing the other. Where their sets differ, `anthropic/claude-opus-5.5` sees both and decides. Every row keeps both labels and `agreement: agreed | adjudicated`, so the disagreements can be audited. `agreement` prints exact-set agreement and Cohen's kappa.
+- **Two independent labelers plus adjudication**: `anthropic/claude-sonnet-5.5` and `openai/gpt-6.2-sol` each label every turn without seeing the other. Where their sets differ, `anthropic/claude-opus-5.5` sees both and decides. Every row keeps both labels and `agreement: agreed | adjudicated`, so the disagreements can be audited: `disagreements` writes each disputed turn (with its context, both labels and the gold) to a review file, and a corrected gold is an edit to that row's `gold`. `agreement` prints exact-set agreement and Cohen's kappa. Labelers and adjudicator must come from model families other than the router candidates (today Gemma- and Qwen-based), or the eval grades a model with its own family's judgment. The `--labeler-*` and `--adjudicator` flags take any model id above.
 - **Predictions** a router emits: `[{ "id": "<turn id>", "candidates": [{ "skill": "email", "p": 0.83 }, ...] }]`. A missing turn counts as an abstention.
 - **Metrics** (each with a 95% bootstrap CI over turns): abstention precision and recall (abstaining is the positive class, gold `none` is the truth), injected precision (the plan's ≥90% gate) and recall, top-1 accuracy on skill turns, set F1, ECE with a reliability table, and every rate split by built-in vs user skills (`--user-skills a,b`). `--fit-tau 0.9` picks the lowest threshold that reaches 90% injected precision.
 - **Where the data lives**: the label set is real user text, and this repository is public, so it is NOT committed. It lives next to the audit dump (`$AUDIT/evals/router/labels.jsonl`). The taxonomy, prompts and scorer are committed.

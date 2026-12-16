@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Transcript, TranscriptMessage } from '../lib/agent-quality-metrics/metrics';
 import { parseSudo, scenarioJobs, SudoParseError, DEFAULT_SCENARIO_AGENT } from '../lib/eval-harness/sudo';
-import { aggregateAssertion, buildJudgePrompt, parseJudgment, renderTap, renderTurn } from '../lib/eval-harness/judge';
-import { buildAdjudicationPrompt, buildLabelPrompt, extractRouterTurns, parseLabels, resolveGold } from '../lib/eval-harness/router-labels';
+import { aggregateAssertion, buildJudgePrompt, failedTurnJudgment, parseJudgment, renderTap, renderTurn } from '../lib/eval-harness/judge';
+import { buildAdjudicationPrompt, buildLabelPrompt, extractRouterTurns, parseLabels, renderDisagreements, resolveGold } from '../lib/eval-harness/router-labels';
 import { fitTau, renderRouterReport, scoreRouter, type RouterPrediction } from '../lib/eval-harness/router-score';
 import { LABEL_IDS, ROUTER_TAXONOMY } from '../lib/eval-harness/router-taxonomy';
 import { buildJobs, inferAgentConfig, parseJobId, parseVariant } from '../lib/eval-harness/replay-jobs';
@@ -369,5 +369,36 @@ describe('claude CLI transport', () => {
     const result = await complete({ model: 'm', apiKey: '', baseUrl: undefined, transport: 'claude-cli' }, [{ role: 'user', content: 'x' }], { runner });
     expect(result.text).toBe('{"skills":["email"]}');
     expect(runner).toHaveBeenCalledOnce();
+  });
+});
+
+describe('router disagreement export', () => {
+  const turn = (id: string, text: string) => ({ id, conversationId: 'c', messageId: id, agentTitle: 'Helper', context: [{ role: 'assistant' as const, text: 'Earlier reply' }], text });
+  const label = (id: string, a: string[], b: string[], gold: string[]) => ({
+    id, conversationId: 'c', messageId: id, labelerA: a, labelerB: b, gold, agreement: a.join() === b.join() ? ('agreed' as const) : ('adjudicated' as const),
+  });
+
+  it('given labels, should list only the adjudicated turns with both labels, the gold and the turn text, and count them', () => {
+    const md = renderDisagreements(
+      [label('t1', ['email'], ['email'], ['email']), label('t2', ['crm-and-leads'], ['none'], ['crm-and-leads'])],
+      [turn('t1', 'send the mail'), turn('t2', 'track these leads')],
+      { labelerA: 'claude:a', labelerB: 'claude:b', adjudicator: 'claude:c' },
+    );
+    expect(md).toContain('1 of 2 turns');
+    expect(md).toContain('track these leads');
+    expect(md).toContain('Earlier reply');
+    expect(md).toMatch(/A \(claude:a\): crm-and-leads/);
+    expect(md).toMatch(/B \(claude:b\): none/);
+    expect(md).toMatch(/Gold \(claude:c\): crm-and-leads/);
+    expect(md).not.toContain('send the mail');
+  });
+});
+
+describe('failed agent turns', () => {
+  it('given an agent turn that errored, should fail the assertion without asking the judge, so "should not" checks cannot pass vacuously', () => {
+    const j = failedTurnJudgment('User not found');
+    expect(j).toMatchObject({ passed: false, score: 0 });
+    expect(j.actual).toContain('User not found');
+    expect(aggregateAssertion('Given x, should not y', [j, j, j, j], 75).passed).toBe(false);
   });
 });

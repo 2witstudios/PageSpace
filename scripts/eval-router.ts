@@ -9,6 +9,8 @@
  *       [--adjudicator anthropic/claude-opus-5.5] [--limit N] [--concurrency 6]
  *     (model ids are OpenRouter ids; prefix glm: or google: for those providers' own endpoints, claude: for the local claude CLI)
  *   bun scripts/eval-router.ts agreement --labels <dir>/labels.jsonl
+ *   bun scripts/eval-router.ts disagreements --labels <dir>/labels.jsonl --turns <dir>/turns.jsonl --out <dir>/disagreements.md
+ *       --labeler-a M --labeler-b M --adjudicator M   # the models the labels came from
  *   bun scripts/eval-router.ts score --labels <dir>/labels.jsonl --predictions preds.json
  *       [--tau 0.5 | --fit-tau 0.9] [--user-skills a,b] [--out report.md]
  *   bun scripts/eval-router.ts baseline --labels <dir>/labels.jsonl --out preds.json   # always abstain
@@ -27,6 +29,7 @@ import {
   buildLabelPrompt,
   extractRouterTurns,
   parseLabels,
+  renderDisagreements,
   resolveGold,
   type LabeledTurn,
   type RouterTurn,
@@ -132,6 +135,15 @@ async function cmdAgreement(flags: Flags, path = need(flags, 'labels')) {
   console.log(`  gold distribution: ${[...goldCounts].sort((x, y) => y[1] - x[1]).map(([k, v]) => `${k} ${v}`).join(', ')}`);
 }
 
+async function cmdDisagreements(flags: Flags) {
+  const labels = await readJsonl<LabeledTurn>(need(flags, 'labels'));
+  const turns = await readJsonl<RouterTurn>(need(flags, 'turns'));
+  const out = need(flags, 'out');
+  await writeFile(out, renderDisagreements(labels, turns, { labelerA: need(flags, 'labeler-a'), labelerB: need(flags, 'labeler-b'), adjudicator: need(flags, 'adjudicator') }));
+  const n = labels.filter((l) => l.agreement === 'adjudicated').length;
+  console.log(`${n} of ${labels.length} turns disagreed → ${out}`);
+}
+
 async function cmdScore(flags: Flags) {
   const labels = await readJsonl<LabeledTurn>(need(flags, 'labels'));
   const predictions = JSON.parse(await readFile(need(flags, 'predictions'), 'utf8')) as RouterPrediction[];
@@ -162,6 +174,7 @@ const commands: Record<string, (f: Flags) => Promise<void>> = {
   extract: cmdExtract,
   label: cmdLabel,
   agreement: (f) => cmdAgreement(f),
+  disagreements: cmdDisagreements,
   score: cmdScore,
   baseline: cmdBaseline,
 };
@@ -169,7 +182,7 @@ const commands: Record<string, (f: Flags) => Promise<void>> = {
 const [command, ...rest] = process.argv.slice(2);
 const run = commands[command ?? ''];
 if (!run) {
-  console.log('usage: bun scripts/eval-router.ts <extract|label|agreement|score|baseline> — see the header of this file');
+  console.log('usage: bun scripts/eval-router.ts <extract|label|agreement|disagreements|score|baseline> — see the header of this file');
   process.exit(command ? 1 : 0);
 }
 run(parseFlags(rest)).catch((error: unknown) => {

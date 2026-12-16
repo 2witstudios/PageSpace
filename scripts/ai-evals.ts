@@ -19,7 +19,7 @@ import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { materializeRef } from './lib/eval-harness/refs';
 import { parseSudo, scenarioJobs, type SudoScenario } from './lib/eval-harness/sudo';
-import { aggregateAssertion, buildJudgePrompt, parseJudgment, renderTap, renderTurn, type AssertionResult, type Judgment } from './lib/eval-harness/judge';
+import { aggregateAssertion, buildJudgePrompt, failedTurnJudgment, parseJudgment, renderTap, renderTurn, type AssertionResult, type Judgment } from './lib/eval-harness/judge';
 import { complete, ENDPOINT_KEY_NAMES, mapLimit, parseEnvKeys, resolveEndpoint } from './lib/eval-harness/openrouter';
 import type { TranscriptPart } from './lib/agent-quality-metrics/metrics';
 
@@ -136,7 +136,7 @@ async function main(): Promise<void> {
     contexts.set(file, parts.join('\n\n'));
   }
 
-  type JudgeTask = { file: string; run: number; assertion: number; prompt: string };
+  type JudgeTask = { file: string; run: number; assertion: number; prompt: string; turnError?: string };
   const tasks: JudgeTask[] = [];
   const turns = new Map<string, string[]>();
   for (const r of results) {
@@ -148,10 +148,17 @@ async function main(): Promise<void> {
     const turn = r.result.error ? `(the agent turn failed: ${r.result.error})` : renderTurn(r.result.parts);
     turns.set(file, [...(turns.get(file) ?? []), `### Run ${run + 1} (${r.provider}/${r.model})\n\n${turn}`]);
     s.assertions.forEach((requirement, assertion) =>
-      tasks.push({ file, run, assertion, prompt: buildJudgePrompt({ userPrompt: s.userPrompt, context: contexts.get(file) ?? '', turn, requirement }) }),
+      tasks.push({
+        file,
+        run,
+        assertion,
+        prompt: buildJudgePrompt({ userPrompt: s.userPrompt, context: contexts.get(file) ?? '', turn, requirement }),
+        ...(r.result.error && { turnError: r.result.error }),
+      }),
     );
   }
   const judgments = await mapLimit(tasks, args.concurrency * 2, async (t): Promise<Judgment> => {
+    if (t.turnError) return failedTurnJudgment(t.turnError);
     try {
       const { text } = await complete(judge, [{ role: 'user', content: t.prompt }]);
       return parseJudgment(text);
