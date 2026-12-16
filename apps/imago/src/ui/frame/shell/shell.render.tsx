@@ -3,7 +3,7 @@ import type { Stage } from '../stage/stage';
 import { Pane } from '../pane/pane';
 import type { ViewportTier } from '../viewport/viewport-tier';
 import { phoneMainClass, phoneShellClass } from '../phone/phone-shell-class';
-import type { KeyboardFrameBox } from '../phone/phone-keyboard-frame';
+import type { KeyboardFrameBox } from '../viewport/keyboard-frame';
 import { columnsRowClass, railClass, scrimClass, shellClass, stageSheetClass } from './shell-class';
 import type { layoutFor } from './workspace-layout';
 
@@ -15,7 +15,7 @@ export type ShellRenderProps = {
   readonly hydrated: boolean;
   readonly desktopFrame?: boolean;
   /**
-   * On a phone with the on-screen keyboard up: the visible part of the screen, which the frame
+   * With the on-screen keyboard up (any tier): the visible part of the screen, which the frame
    * shrinks to (from 100dvh) so its foot sits on the keyboard. Null or omitted fills 100dvh.
    */
   readonly keyboardFrame?: KeyboardFrameBox | null;
@@ -42,7 +42,7 @@ export function renderShell(props: ShellRenderProps): ReactNode {
   const phone = tier === 'phone';
   const { slots } = workspace;
   const middle = (active: boolean) => phone ? 'phone' : active ? 'sheet' : 'plain';
-  const keyboard = phone ? (props.keyboardFrame ?? null) : null;
+  const keyboard = props.keyboardFrame ?? null;
   return (
     <div
       ref={props.frameRef}

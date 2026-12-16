@@ -220,6 +220,14 @@
     padding-bottom: 0;
   }
 }
+/* A retained surface (a thread reply, a sheet's footer) pads by its own --safe-bottom-offset, which
+   classic zeroes only under body.keyboard-open. Imago reads the keyboard from visualViewport and
+   marks the root data-keyboard instead (useKeyboardFrame): the keyboard covers the home indicator,
+   so the offset would only leave a gap above it. Every .retained-ui defines its own copy, so the
+   override names it. */
+:root[data-keyboard] .retained-ui {
+  --safe-bottom-offset: 0px;
+}
 /* The drawer runs full height from under the status bar; its rows start below it. */
 @utility phone-safe-top {
   padding-top: env(safe-area-inset-top, 0px);

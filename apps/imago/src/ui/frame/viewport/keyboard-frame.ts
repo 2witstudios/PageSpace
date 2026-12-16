@@ -1,4 +1,4 @@
-import { keyboardInset, type VisualViewportBox } from './phone-toolbar-dock-model';
+import { keyboardInset, type VisualViewportBox } from '../phone/phone-toolbar-dock-model';
 
 /** The visual viewport as the frame reads it: the dock's box, plus its pinch-zoom scale. */
 export type KeyboardViewportBox = VisualViewportBox & { readonly scale?: number };
@@ -29,3 +29,25 @@ export const keyboardFrameBox = (layoutHeight: number, viewport: KeyboardViewpor
 /** Whether two frame boxes are the same, so an unchanged measure does not re-render the frame. */
 export const sameFrameBox = (a: KeyboardFrameBox | null, b: KeyboardFrameBox | null): boolean =>
   a === b || (a !== null && b !== null && a.top === b.top && a.height === b.height);
+
+/** The custom properties the root carries while a keyboard is up, by what they hold. */
+export type KeyboardRootVars = {
+  readonly '--visual-viewport-top': string;
+  readonly '--visual-viewport-height': string;
+  readonly '--keyboard-inset': string;
+};
+
+/**
+ * What an overlay outside the frame (a dialog, a sheet, a picker, the palette; all `fixed` to the
+ * layout viewport) needs to stay on the visible screen while a keyboard is up: where the visible
+ * part starts, how tall it is, and how far up from the layout viewport's bottom the keyboard
+ * reaches. Null with no keyboard, so every overlay falls back to the layout viewport.
+ */
+export const keyboardRootVars = (layoutHeight: number, box: KeyboardFrameBox | null): KeyboardRootVars | null =>
+  box === null
+    ? null
+    : {
+        '--visual-viewport-top': `${box.top}px`,
+        '--visual-viewport-height': `${box.height}px`,
+        '--keyboard-inset': `${Math.max(0, Math.round(layoutHeight - box.top - box.height))}px`,
+      };

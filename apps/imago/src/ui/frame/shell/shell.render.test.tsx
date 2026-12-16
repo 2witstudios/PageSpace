@@ -164,7 +164,7 @@ describe('renderShell()', () => {
     assert({
       given: 'the shell',
       should: 'fill the viewport on the spine’s blue rather than float in it, inset from the safe areas',
-      actual: markup('/drive-1').includes('class="flex h-dvh w-full overflow-hidden bg-spine frame-safe-area"'),
+      actual: markup('/drive-1').includes('class="relative flex h-dvh w-full overflow-hidden bg-spine frame-safe-area"'),
       expected: true,
     });
   });

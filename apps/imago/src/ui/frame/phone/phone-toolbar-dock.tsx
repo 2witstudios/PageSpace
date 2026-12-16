@@ -72,7 +72,7 @@ function useToolbarDock(enabled: boolean) {
 
   // The page body gives up the space the docked strip covers, so the end of the document and the
   // caret on its last lines stay above the strip rather than under it. The keyboard needs no
-  // padding: the phone frame already ends at it (usePhoneKeyboardFrame). Re-measured as the
+  // padding: the phone frame already ends at it (useKeyboardFrame). Re-measured as the
   // keyboard moves, since the strip may wrap differently once it docks.
   useLayoutEffect(() => {
     const body = ref.current?.closest<HTMLElement>(`[${PHONE_DOC_BODY}]`);
