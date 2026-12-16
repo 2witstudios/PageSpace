@@ -1,0 +1,1 @@
+- **Imago on a phone is white in light mode.** The phone layout's background is now white instead of a warm cream, with neutral greys for the panels, borders and text. Dark mode is unchanged.
