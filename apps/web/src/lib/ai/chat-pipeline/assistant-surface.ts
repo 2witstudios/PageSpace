@@ -42,6 +42,8 @@ import { shouldExposeImageGen } from '@/lib/ai/core/image-gen-access';
 import { splitToolsForExposure, excludeAlwaysUpfront, ALWAYS_UPFRONT_TOOLS } from '@/lib/ai/tools/tool-exposure';
 import { createExecuteTool } from '@/lib/ai/tools/execute-tool';
 import { createToolSearchTool } from '@/lib/ai/tools/tool-search-tool';
+import { withCallableTools } from '@/lib/ai/core/callable-tool-surface';
+import { loadCallableToolsForTurn, recordCallableToolRun } from '@/lib/ai/tools/callable-tool-tools-runtime';
 import { listEligibleSkills } from '@/lib/ai/core/skill-catalog';
 import { loadUserCommandCatalog, type UserCommandCatalog } from '@/lib/commands/command-catalog-loader';
 import { buildLocationTurnPrompt, type LocationAgentAccess } from '@/lib/ai/core/location-prompt';
@@ -124,11 +126,21 @@ export async function selectAssistantTools(input: AssistantToolSelectionInput): 
     ),
     shouldExposeImageGen({ imageGenEnabled: input.imageGen, isAdmin: input.isAdmin, hasToolDef: true }),
   ) as ToolSet;
-  const allTools = 'browser_login' in filtered ? (filterToolsForLoginAccounts(filtered, await hasUsableLoginAccount({
+  const withLogins = 'browser_login' in filtered ? (filterToolsForLoginAccounts(filtered, await hasUsableLoginAccount({
     actor: input.actor,
     owner: input.imagoPageId ? { kind: 'imago', agentPageId: input.imagoPageId } : { kind: 'user' },
     ...(input.allowedDriveIds && { allowedDriveIds: input.allowedDriveIds }),
   })) as ToolSet) : filtered;
+  // The user's saved callable tools (tool__<name>) and those of the drive in
+  // view, only where bash can already run: they execute through these same
+  // writeFile/bash tools, so every gate above still decides.
+  const allTools = await withCallableTools({
+    tools: withLogins,
+    allowlist: null,
+    load: () => loadCallableToolsForTurn(input.actor, input.commandDriveId),
+    recordRun: recordCallableToolRun,
+  });
+  input.timer?.mark('callable_tools_loaded');
 
   // Core tools (plus the always-upfront runtime toggles) go to the model with
   // full schemas; everything else is reachable only via execute_tool.

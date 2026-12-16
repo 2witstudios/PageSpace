@@ -5,7 +5,7 @@ import { buildSystemPrompt } from '../system-prompt';
 const FULL = [
   'create_page', 'replace_lines', 'read_page', 'tool_search', 'load_skill',
   'bash', 'list_environments', 'http_request', 'list_accounts',
-  'create_workflow', 'create_command', 'update_command', 'spawn_session',
+  'create_workflow', 'create_command', 'update_command', 'spawn_session', 'create_tool',
 ];
 
 describe('buildSelfExtensionPrompt', () => {
@@ -19,6 +19,7 @@ describe('buildSelfExtensionPrompt', () => {
     expect(prompt).toContain('create_workflow');
     expect(prompt).toContain('create_command');
     expect(prompt).toContain('spawn_session');
+    expect(prompt).toContain('create_tool makes it a callable tool');
   });
 
   it('forbids recording a missing capability in memory', () => {
@@ -42,6 +43,12 @@ describe('buildSelfExtensionPrompt', () => {
     expect(prompt).not.toMatch(/as a skill/);
   });
 
+  it('mentions callable tools only to an agent that can run a script and save one', () => {
+    expect(buildSelfExtensionPrompt(['bash', 'load_skill'])).not.toContain('create_tool');
+    expect(buildSelfExtensionPrompt(['http_request', 'create_tool'])).not.toContain('create_tool');
+    expect(buildSelfExtensionPrompt(['bash', 'create_tool'])).toContain('create_tool');
+  });
+
   it('mentions the computer bridge only with list_environments', () => {
     expect(buildSelfExtensionPrompt(['bash', 'load_skill'])).not.toContain("user's computer");
   });
@@ -61,7 +68,7 @@ describe('buildSelfExtensionPrompt', () => {
   });
 
   it('stays compact: it is in every system prompt, voice included', () => {
-    expect(buildSelfExtensionPrompt(undefined).length).toBeLessThan(450);
+    expect(buildSelfExtensionPrompt(undefined).length).toBeLessThan(480);
   });
 });
 

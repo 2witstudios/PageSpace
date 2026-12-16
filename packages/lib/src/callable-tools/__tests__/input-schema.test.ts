@@ -1,0 +1,108 @@
+import { describe, it, expect } from 'vitest';
+import { z } from 'zod';
+import { compileToolInputSchema, MAX_INPUT_PROPERTIES } from '../input-schema';
+
+const compile = (schema: unknown) => compileToolInputSchema(schema);
+
+describe('compileToolInputSchema', () => {
+  it('compiles a flat object of primitives into a strict zod schema', () => {
+    const result = compile({
+      type: 'object',
+      properties: {
+        csvPath: { type: 'string', description: 'Path to the CSV' },
+        limit: { type: 'integer', minimum: 1, maximum: 100 },
+        dryRun: { type: 'boolean' },
+      },
+      required: ['csvPath'],
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.schema.safeParse({ csvPath: 'a.csv' }).success).toBe(true);
+    expect(result.schema.safeParse({ csvPath: 'a.csv', limit: 5, dryRun: true }).success).toBe(true);
+    expect(result.schema.safeParse({}).success).toBe(false);
+    expect(result.schema.safeParse({ csvPath: 'a.csv', limit: 0 }).success).toBe(false);
+    expect(result.schema.safeParse({ csvPath: 'a.csv', limit: 1.5 }).success).toBe(false);
+    expect(result.schema.safeParse({ csvPath: 'a.csv', extra: 1 }).success).toBe(false);
+  });
+
+  it('keeps descriptions so tool_search shows them in the JSON Schema it returns', () => {
+    const result = compile({
+      type: 'object',
+      properties: { url: { type: 'string', description: 'Page to scrape' } },
+      required: ['url'],
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const json = z.toJSONSchema(result.schema) as { properties: { url: { description?: string } } };
+    expect(json.properties.url.description).toBe('Page to scrape');
+  });
+
+  it('supports string enums and arrays of primitives', () => {
+    const result = compile({
+      type: 'object',
+      properties: {
+        format: { type: 'string', enum: ['csv', 'json'] },
+        tags: { type: 'array', items: { type: 'string' }, maxItems: 3 },
+      },
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.schema.safeParse({ format: 'csv', tags: ['a'] }).success).toBe(true);
+    expect(result.schema.safeParse({ format: 'xml' }).success).toBe(false);
+    expect(result.schema.safeParse({ tags: ['a', 'b', 'c', 'd'] }).success).toBe(false);
+    expect(result.schema.safeParse({ tags: [1] }).success).toBe(false);
+  });
+
+  it('accepts an object with no properties (a tool that takes no input)', () => {
+    const result = compile({ type: 'object', properties: {} });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.schema.safeParse({}).success).toBe(true);
+  });
+
+  it('rejects a non-object top level', () => {
+    const result = compile({ type: 'string' });
+    expect(result).toEqual({ ok: false, error: expect.stringContaining('type "object"') });
+  });
+
+  it('rejects nested objects and arrays of arrays, naming the property', () => {
+    const nested = compile({ type: 'object', properties: { opts: { type: 'object', properties: {} } } });
+    expect(nested).toEqual({ ok: false, error: expect.stringContaining('opts') });
+    const deep = compile({
+      type: 'object',
+      properties: { grid: { type: 'array', items: { type: 'array', items: { type: 'string' } } } },
+    });
+    expect(deep).toEqual({ ok: false, error: expect.stringContaining('grid') });
+  });
+
+  it('rejects unknown keywords instead of silently ignoring them', () => {
+    const result = compile({
+      type: 'object',
+      properties: { url: { type: 'string', pattern: '^https://' } },
+    });
+    expect(result).toEqual({ ok: false, error: expect.stringContaining('pattern') });
+  });
+
+  it('rejects a required name that is not a property', () => {
+    const result = compile({ type: 'object', properties: { a: { type: 'string' } }, required: ['b'] });
+    expect(result).toEqual({ ok: false, error: expect.stringContaining('"b"') });
+  });
+
+  it('rejects bad property names and too many properties', () => {
+    expect(compile({ type: 'object', properties: { 'bad name': { type: 'string' } } }).ok).toBe(false);
+    const many = Object.fromEntries(
+      Array.from({ length: MAX_INPUT_PROPERTIES + 1 }, (_, i) => [`p${i}`, { type: 'string' }]),
+    );
+    expect(compile({ type: 'object', properties: many }).ok).toBe(false);
+  });
+
+  it('rejects additionalProperties: true (inputs are always closed)', () => {
+    const result = compile({ type: 'object', properties: {}, additionalProperties: true });
+    expect(result.ok).toBe(false);
+  });
+
+  it('rejects an empty enum and a non-string enum', () => {
+    expect(compile({ type: 'object', properties: { a: { type: 'string', enum: [] } } }).ok).toBe(false);
+    expect(compile({ type: 'object', properties: { a: { type: 'string', enum: [1] } } }).ok).toBe(false);
+  });
+});

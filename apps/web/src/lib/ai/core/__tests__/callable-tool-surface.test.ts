@@ -1,0 +1,138 @@
+import { describe, it, expect, vi } from 'vitest';
+import type { Tool, ToolSet } from 'ai';
+import { z } from 'zod';
+import {
+  buildCallableTool,
+  buildCallableToolSet,
+  withCallableTools,
+  type LoadedCallableTool,
+} from '../callable-tool-surface';
+
+const def = (overrides: Partial<LoadedCallableTool> = {}): LoadedCallableTool => ({
+  id: 'tl_1',
+  name: 'dedupe_leads',
+  description: 'Dedupe a leads CSV by email',
+  sourcePageId: 'pg_1',
+  environmentId: null,
+  timeoutMs: null,
+  version: 2,
+  runtime: 'python',
+  code: 'print(1)',
+  inputSchema: { type: 'object', properties: { csvPath: { type: 'string' } }, required: ['csvPath'] },
+  ...overrides,
+});
+
+function runners(bashResult: unknown = { success: true, stdout: '{"kept":3}', stderr: '', exitCode: 0, truncated: false }) {
+  const writeFile = vi.fn(async (input: { path: string }) => ({ success: true, path: input.path, bytesWritten: 1 }));
+  const bash = vi.fn(async () => bashResult);
+  return {
+    writeFile,
+    bash,
+    tools: { writeFile: { execute: writeFile } as unknown as Tool, bash: { execute: bash } as unknown as Tool },
+  };
+}
+
+const options = { toolCallId: 'call_abcdef123', messages: [], experimental_context: { userId: 'usr_1' } };
+const exec = (t: Tool, args: unknown) => (t.execute as (a: unknown, o: unknown) => Promise<Record<string, unknown>>)(args, options);
+
+describe('buildCallableTool', () => {
+  it('exposes the saved schema so a bad call is rejected before anything runs', () => {
+    const r = runners();
+    const t = buildCallableTool(def(), r.tools) as Tool;
+    const schema = t.inputSchema as z.ZodType;
+    expect(schema.safeParse({ csvPath: 'a.csv' }).success).toBe(true);
+    expect(schema.safeParse({}).success).toBe(false);
+    expect(t.description).toContain('Dedupe a leads CSV by email');
+    expect(t.description).toContain('v2');
+  });
+
+  it('runs through the CALLER\'s writeFile then bash, with the same options (so every gate applies)', async () => {
+    const r = runners();
+    const t = buildCallableTool(def(), r.tools) as Tool;
+    const result = await exec(t, { csvPath: 'leads.csv' });
+    expect(result).toEqual({ success: true, tool: 'dedupe_leads@v2', output: { kept: 3 } });
+    expect(r.writeFile).toHaveBeenCalledTimes(2);
+    expect(r.writeFile.mock.calls[0]).toEqual([{ path: '.pagespace/tools/dedupe_leads/v2/main.py', content: 'print(1)' }, options]);
+    expect(r.writeFile.mock.calls[1][0]).toEqual({
+      path: '.pagespace/tools/dedupe_leads/v2/in-call_abcdef123.json', content: '{"csvPath":"leads.csv"}',
+    });
+    const [bashInput, bashOptions] = r.bash.mock.calls[0] as unknown as [{ command: string }, unknown];
+    expect(bashInput.command).toContain(
+      'python3 -u .pagespace/tools/dedupe_leads/v2/main.py < .pagespace/tools/dedupe_leads/v2/in-call_abcdef123.json',
+    );
+    expect(bashOptions).toBe(options);
+  });
+
+  it('addresses its saved environment and timeout on every call', async () => {
+    const r = runners();
+    const t = buildCallableTool(def({ environmentId: 'env_9', timeoutMs: 300000 }), r.tools) as Tool;
+    await exec(t, { csvPath: 'x' });
+    expect(r.writeFile.mock.calls[0][0]).toMatchObject({ environmentId: 'env_9' });
+    expect(r.bash.mock.calls[0]).toEqual([expect.objectContaining({ environmentId: 'env_9', timeoutMs: 300000 }), options]);
+  });
+
+  it('stops before bash when the code cannot be written, passing the refusal through', async () => {
+    const r = runners();
+    r.writeFile.mockResolvedValueOnce({ success: false, error: 'Approve this on your computer', reason: 'local_approval_required', challengeId: 'ch_1' } as never);
+    const t = buildCallableTool(def(), r.tools) as Tool;
+    const result = await exec(t, { csvPath: 'x' });
+    expect(result).toEqual({
+      success: false, tool: 'dedupe_leads@v2', error: 'Approve this on your computer', reason: 'local_approval_required', challengeId: 'ch_1',
+    });
+    expect(r.bash).not.toHaveBeenCalled();
+  });
+
+  it('reports a script failure and records it for list_tools', async () => {
+    const r = runners({ success: true, stdout: '', stderr: 'KeyError: email', exitCode: 1, truncated: false });
+    const recordRun = vi.fn(async () => undefined);
+    const t = buildCallableTool(def(), r.tools, recordRun) as Tool;
+    const result = await exec(t, { csvPath: 'x' });
+    expect(result).toMatchObject({ success: false, exitCode: 1, stderr: 'KeyError: email', sourcePageId: 'pg_1' });
+    expect(recordRun).toHaveBeenCalledWith('tl_1', { success: false, error: 'dedupe_leads v2 exited with code 1: KeyError: email' });
+  });
+
+  it('never lets a failing health write fail the call', async () => {
+    const r = runners();
+    const t = buildCallableTool(def(), r.tools, async () => { throw new Error('db down'); }) as Tool;
+    await expect(exec(t, { csvPath: 'x' })).resolves.toMatchObject({ success: true });
+  });
+
+  it('is left out when its stored schema no longer compiles', () => {
+    expect(buildCallableTool(def({ inputSchema: { type: 'string' } }), runners().tools)).toBeNull();
+  });
+});
+
+describe('buildCallableToolSet', () => {
+  it('keys tools as tool__<name>, sorted, so the tool array is stable across requests', () => {
+    const set = buildCallableToolSet([def({ id: 'b', name: 'zeta' }), def({ id: 'a', name: 'alpha' })], runners().tools);
+    expect(Object.keys(set)).toEqual(['tool__alpha', 'tool__zeta']);
+  });
+});
+
+describe('withCallableTools', () => {
+  const base = () => ({ ...runners().tools, read_page: {} as Tool }) as ToolSet;
+
+  it('adds nothing when the turn cannot run code', async () => {
+    const tools = { read_page: {} as Tool } as ToolSet;
+    const load = vi.fn(async () => [def()]);
+    expect(await withCallableTools({ tools, allowlist: null, load })).toBe(tools);
+    expect(load).not.toHaveBeenCalled();
+  });
+
+  it('adds every visible tool for an unrestricted agent', async () => {
+    const result = await withCallableTools({ tools: base(), allowlist: null, load: async () => [def()] });
+    expect(Object.keys(result)).toContain('tool__dedupe_leads');
+  });
+
+  it('treats a configured allowlist as an allowlist for callable tools too', async () => {
+    const load = async () => [def(), def({ id: 'tl_2', name: 'scrape_site' })];
+    const result = await withCallableTools({ tools: base(), allowlist: ['bash', 'writeFile', 'tool__scrape_site'], load });
+    expect(Object.keys(result)).toContain('tool__scrape_site');
+    expect(Object.keys(result)).not.toContain('tool__dedupe_leads');
+  });
+
+  it('degrades to no callable tools when loading fails', async () => {
+    const tools = base();
+    expect(await withCallableTools({ tools, allowlist: null, load: async () => { throw new Error('boom'); } })).toBe(tools);
+  });
+});

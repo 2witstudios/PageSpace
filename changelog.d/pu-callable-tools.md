@@ -1,0 +1,6 @@
+- **Agents can save a script as a tool and call it by name.** An agent that writes and tests a script can save it with `create_tool` (name, description, input schema, from a CODE page). From then on it and other permitted agents call it as `tool__<name>` with typed input, instead of copying the script into a sandbox and running it by hand.
+  - **Runs exactly like `bash`.** A saved tool runs in the caller's own sandbox or computer, or in a named persistent environment, with the same limits, approvals and audit log, and only for agents that can already run code.
+  - **Versioned.** A tool runs a snapshot of its CODE page. Editing the page changes nothing until the change is published with `update_tool`, and any earlier version can be restored.
+  - **Scoped like skills.** A personal tool is yours. A drive tool is shared with the drive's members, and only the drive's owner or admins can change it. Code that contains a literal API key or token is refused.
+  - **Failures explain themselves.** A failed run returns the exit code, the end of stderr, the source page and how to publish a fix. `list_tools` shows each tool's runs, failures and last error.
+  - **Findable from the script.** Reading a script's CODE page says when that script is already a saved tool.

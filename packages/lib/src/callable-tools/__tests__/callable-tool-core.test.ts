@@ -1,0 +1,201 @@
+import { describe, it, expect } from 'vitest';
+import {
+  CALLABLE_TOOL_PREFIX,
+  callableToolKey,
+  isCallableToolKey,
+  validateCallableToolName,
+  inferRuntime,
+  validateToolCode,
+  findLiteralSecrets,
+  planToolRun,
+  shapeToolRunResult,
+  MAX_TOOL_CODE_BYTES,
+  MAX_TOOL_INPUT_BYTES,
+  describeToolsBackedByPage,
+} from '../callable-tool-core';
+
+describe('callable tool names', () => {
+  it('keys a tool as tool__<name> so it can never collide with a built-in tool', () => {
+    expect(CALLABLE_TOOL_PREFIX).toBe('tool__');
+    expect(callableToolKey('dedupe_leads')).toBe('tool__dedupe_leads');
+    expect(isCallableToolKey('tool__dedupe_leads')).toBe(true);
+    expect(isCallableToolKey('bash')).toBe(false);
+    expect(isCallableToolKey('int__github__list_repos')).toBe(false);
+  });
+
+  it('accepts snake_case names up to 48 characters', () => {
+    expect(validateCallableToolName('dedupe_leads')).toEqual({ valid: true });
+    expect(validateCallableToolName('a'.repeat(48))).toEqual({ valid: true });
+    expect(validateCallableToolName('scrape2csv')).toEqual({ valid: true });
+  });
+
+  it('rejects names a provider would refuse or that read badly', () => {
+    for (const bad of ['', 'Dedupe', 'dedupe-leads', '_x', 'x_', 'a__b', '9lives', 'a'.repeat(49), 'has space']) {
+      expect(validateCallableToolName(bad).valid).toBe(false);
+    }
+    expect(validateCallableToolName(42).valid).toBe(false);
+  });
+});
+
+describe('inferRuntime', () => {
+  it('reads the runtime from the source page title extension', () => {
+    expect(inferRuntime('dedupe.py')).toBe('python');
+    expect(inferRuntime('scrape.mjs')).toBe('node');
+    expect(inferRuntime('scrape.js')).toBe('node');
+    expect(inferRuntime('backup.sh')).toBe('bash');
+    expect(inferRuntime('Notes')).toBeNull();
+    expect(inferRuntime('main.ts')).toBeNull();
+  });
+});
+
+describe('validateToolCode', () => {
+  it('rejects empty and oversized code', () => {
+    expect(validateToolCode('   ').valid).toBe(false);
+    expect(validateToolCode('x'.repeat(MAX_TOOL_CODE_BYTES + 1)).valid).toBe(false);
+    expect(validateToolCode('print(1)')).toEqual({ valid: true });
+  });
+
+  it('rejects code that embeds a literal secret, naming the kind', () => {
+    const result = validateToolCode('KEY = "sk-ant-api03-' + 'a'.repeat(40) + '"');
+    expect(result.valid).toBe(false);
+    if (result.valid) return;
+    expect(result.error).toMatch(/Anthropic API key/);
+  });
+});
+
+describe('findLiteralSecrets', () => {
+  it('finds common credential shapes', () => {
+    expect(findLiteralSecrets('t = "ghp_' + 'A'.repeat(36) + '"')).toContain('GitHub token');
+    expect(findLiteralSecrets('AKIA' + 'B'.repeat(16))).toContain('AWS access key id');
+    expect(findLiteralSecrets('-----BEGIN RSA PRIVATE KEY-----')).toContain('private key');
+    expect(findLiteralSecrets('xoxb-123456789012-abcdefghijkl')).toContain('Slack token');
+    expect(findLiteralSecrets('sk-' + 'c'.repeat(40))).toContain('OpenAI-style API key');
+  });
+
+  it('does not flag ordinary code that reads secrets from the environment', () => {
+    expect(findLiteralSecrets('key = os.environ["API_KEY"]\nprint("sk-")')).toEqual([]);
+  });
+});
+
+describe('planToolRun', () => {
+  const base = {
+    name: 'dedupe_leads',
+    version: 3,
+    runtime: 'python' as const,
+    code: 'import json,sys\nprint(json.dumps(json.load(sys.stdin)))',
+    args: { csvPath: 'leads.csv' },
+    callId: 'abc123',
+  };
+
+  it('writes the pinned code under a per-version directory and the args to a per-call file', () => {
+    const plan = planToolRun(base);
+    expect(plan.ok).toBe(true);
+    if (!plan.ok) return;
+    expect(plan.files).toEqual([
+      { path: '.pagespace/tools/dedupe_leads/v3/main.py', content: base.code },
+      { path: '.pagespace/tools/dedupe_leads/v3/in-abc123.json', content: '{"csvPath":"leads.csv"}' },
+    ]);
+  });
+
+  it('runs the script with the args on stdin, labels the run for the audit log, and cleans up the input file', () => {
+    const plan = planToolRun(base);
+    if (!plan.ok) throw new Error('expected ok');
+    const dir = '.pagespace/tools/dedupe_leads/v3';
+    expect(plan.command.startsWith(': pagespace-tool dedupe_leads@v3;')).toBe(true);
+    expect(plan.command).toContain(`PAGESPACE_TOOL_INPUT=${dir}/in-abc123.json python3 -u ${dir}/main.py < ${dir}/in-abc123.json`);
+    expect(plan.command).toMatch(/rm -f \.pagespace\/tools\/dedupe_leads\/v3\/in-abc123\.json; exit \$status$/);
+  });
+
+  it('runs from the environment root, so relative input paths mean what they mean to bash', () => {
+    const plan = planToolRun(base);
+    if (!plan.ok) throw new Error('expected ok');
+    expect(plan.command).not.toMatch(/\bcd\b/);
+  });
+
+  it('picks the interpreter and file name per runtime', () => {
+    const node = planToolRun({ ...base, runtime: 'node' });
+    const bash = planToolRun({ ...base, runtime: 'bash' });
+    if (!node.ok || !bash.ok) throw new Error('expected ok');
+    expect(node.files[0].path.endsWith('/main.mjs')).toBe(true);
+    expect(node.command).toContain('node .pagespace/tools/dedupe_leads/v3/main.mjs');
+    expect(bash.files[0].path.endsWith('/main.sh')).toBe(true);
+    expect(bash.command).toContain('bash .pagespace/tools/dedupe_leads/v3/main.sh');
+  });
+
+  it('refuses a call id or name that could break out of the quoted command', () => {
+    expect(planToolRun({ ...base, callId: 'x; rm -rf /' }).ok).toBe(false);
+    expect(planToolRun({ ...base, name: 'a;b' }).ok).toBe(false);
+  });
+
+  it('refuses oversized args', () => {
+    const plan = planToolRun({ ...base, args: { blob: 'x'.repeat(MAX_TOOL_INPUT_BYTES) } });
+    expect(plan.ok).toBe(false);
+  });
+});
+
+describe('shapeToolRunResult', () => {
+  const meta = { name: 'dedupe_leads', version: 3, toolId: 'tl_1', sourcePageId: 'pg_1' };
+
+  it('returns parsed JSON output on exit 0', () => {
+    const shaped = shapeToolRunResult(meta, {
+      success: true, stdout: '{"kept":12,"dropped":3}\n', stderr: '', exitCode: 0, truncated: false,
+    });
+    expect(shaped).toEqual({ success: true, tool: 'dedupe_leads@v3', output: { kept: 12, dropped: 3 } });
+  });
+
+  it('returns plain text output when stdout is not JSON, with stderr kept as a tail', () => {
+    const shaped = shapeToolRunResult(meta, {
+      success: true, stdout: 'done\n', stderr: 'warning: slow\n', exitCode: 0, truncated: true,
+    });
+    expect(shaped).toEqual({
+      success: true, tool: 'dedupe_leads@v3', output: 'done', stderr: 'warning: slow', truncated: true,
+    });
+  });
+
+  it('reports a non-zero exit as a tool failure with stderr, the source page and how to fix it', () => {
+    const shaped = shapeToolRunResult(meta, {
+      success: true, stdout: 'partial', stderr: 'Traceback...\nKeyError: email', exitCode: 1, truncated: false,
+    });
+    expect(shaped).toMatchObject({
+      success: false,
+      tool: 'dedupe_leads@v3',
+      exitCode: 1,
+      error: 'dedupe_leads v3 exited with code 1',
+      stderr: 'Traceback...\nKeyError: email',
+      stdout: 'partial',
+      sourcePageId: 'pg_1',
+    });
+    expect((shaped as { fix: string }).fix).toMatch(/update_tool/);
+  });
+
+  it('passes a runner refusal through, naming the tool', () => {
+    const shaped = shapeToolRunResult(meta, { success: false, error: 'Sandbox is busy', retryAfter: 5 });
+    expect(shaped).toEqual({ success: false, tool: 'dedupe_leads@v3', error: 'Sandbox is busy', retryAfter: 5 });
+  });
+
+  it('keeps only the tail of very long stderr', () => {
+    const shaped = shapeToolRunResult(meta, {
+      success: true, stdout: '', stderr: 'x'.repeat(10_000) + 'END', exitCode: 2, truncated: false,
+    }) as { stderr: string };
+    expect(shaped.stderr.length).toBeLessThanOrEqual(4_100);
+    expect(shaped.stderr.endsWith('END')).toBe(true);
+  });
+});
+
+describe('describeToolsBackedByPage', () => {
+  it('is null for a page that backs no tool', () => {
+    expect(describeToolsBackedByPage([])).toBeNull();
+  });
+
+  it('tells the reader to call the tool instead of copying the script, and how edits take effect', () => {
+    const result = describeToolsBackedByPage([{ id: 'tl_1', name: 'dedupe_leads', currentVersion: 2, enabled: true }]);
+    expect(result?.savedAsTools).toEqual([{ toolId: 'tl_1', callAs: 'tool__dedupe_leads', version: 2, enabled: true }]);
+    expect(result?.note).toMatch(/saved as tool__dedupe_leads: call that tool/);
+    expect(result?.note).toMatch(/republish: true/);
+  });
+
+  it('does not tell the reader to call a disabled tool', () => {
+    const result = describeToolsBackedByPage([{ id: 'tl_1', name: 'dedupe_leads', currentVersion: 1, enabled: false }]);
+    expect(result?.note).not.toMatch(/call that tool/);
+  });
+});
