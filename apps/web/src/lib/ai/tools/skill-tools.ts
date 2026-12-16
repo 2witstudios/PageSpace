@@ -21,6 +21,7 @@ import { COMMAND_TRIGGER_PATTERN } from '@pagespace/lib/commands/command-core';
 import { isUserDriveMember } from '@pagespace/lib/permissions/permissions';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { loadPermittedSkills } from '@/lib/commands/permitted-skills';
+import { loadAgentSkillSettings } from '@/lib/commands/agent-skill-settings-loader';
 import { FULL_SKILL_ACCESS, findPermittedSkill } from '@pagespace/lib/commands/skill-access';
 import {
   resolveBuiltinInjection,
@@ -49,6 +50,25 @@ function planToResult(plan: CommandExecutionPlan, name: string): string {
       : `The "${name}" skill could not be loaded — ${COMMAND_SKIP_REASON_TEXT[plan.reason]}.`;
   }
   return buildSkillLoadResult(plan.injection);
+}
+
+/**
+ * The skill access this load answers to. A chat turn hands it over
+ * precomputed. Any other path that runs a PAGE agent (workflows, consult,
+ * ask_agent, the completions API) answers to that agent's stored settings,
+ * with its tool allowlist standing in for its tools — never to full access.
+ * Full access is for the Global Assistant and the owner's Imago only.
+ */
+async function skillAccessFor(
+  ctx: ToolExecutionContext
+): Promise<NonNullable<ToolExecutionContext['skillAccess']>> {
+  if (ctx.skillAccess) return ctx.skillAccess;
+  const agentPageId = ctx.chatSource?.type === 'page' ? ctx.chatSource.agentPageId : undefined;
+  if (!agentPageId || ctx.isOwnerImagoTurn) return { settings: FULL_SKILL_ACCESS };
+  return {
+    settings: await loadAgentSkillSettings(agentPageId),
+    availableTools: ctx.enabledTools ?? undefined,
+  };
 }
 
 export const skillTools = {
@@ -85,12 +105,12 @@ export const skillTools = {
 
         // The one rule every skill surface asks (skill-access): the actor's
         // reach, the agent's tools (requiredTools) and its owner's selection.
-        // Absent skillAccess = full access (Global Assistant, Imago).
+        const access = await skillAccessFor(ctx!);
         const permitted = await loadPermittedSkills({
           actor: toolActor(ctx!),
           driveId,
-          availableTools: ctx?.skillAccess?.availableTools,
-          settings: ctx?.skillAccess?.settings ?? FULL_SKILL_ACCESS,
+          availableTools: access.availableTools,
+          settings: access.settings,
         });
         const winner = findPermittedSkill(permitted, name);
         if (!winner) return unavailable(name);

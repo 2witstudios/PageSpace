@@ -43,6 +43,9 @@ export interface AgentData {
    * in the contradiction issue #2460 is about.
    */
   sandboxEnabled?: boolean;
+  /** skill-access, settable at birth: null/absent = every skill its tools support. */
+  enabledSkills?: string[] | null;
+  pinnedSkills?: string[];
   aiProvider?: string | null;
   aiModel?: string | null;
   createdBy?: string | null;

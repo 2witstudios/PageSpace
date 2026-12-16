@@ -1,8 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { ToolExecutionContext } from '../../core/types';
 
-const { mockLoadAvailableCommands, mockIsUserDriveMember, mockResolveBuiltin, mockResolveById } =
+const { mockLoadAvailableCommands, mockIsUserDriveMember, mockResolveBuiltin, mockResolveById, mockLoadAgentSkillSettings } =
   vi.hoisted(() => ({
+    mockLoadAgentSkillSettings: vi.fn(),
     mockLoadAvailableCommands: vi.fn(),
     mockIsUserDriveMember: vi.fn(),
     mockResolveBuiltin: vi.fn(),
@@ -11,6 +12,10 @@ const { mockLoadAvailableCommands, mockIsUserDriveMember, mockResolveBuiltin, mo
 
 vi.mock('@/lib/commands/available-commands', () => ({
   loadAvailableCommands: mockLoadAvailableCommands,
+}));
+
+vi.mock('@/lib/commands/agent-skill-settings-loader', () => ({
+  loadAgentSkillSettings: mockLoadAgentSkillSettings,
 }));
 
 vi.mock('@pagespace/lib/permissions/permissions', () => ({
@@ -275,5 +280,31 @@ describe('load_skill — the agent\'s skill access', () => {
     );
 
     expect(result).toContain('<skill_instructions name="spreadsheets">');
+  });
+
+  it('given a page agent run with no precomputed access (workflow, consult), should answer to the agent\'s stored settings', async () => {
+    mockLoadAvailableCommands.mockResolvedValue({ winners: [builtinWinner('spreadsheets')], shadowed: [] });
+    mockLoadAgentSkillSettings.mockResolvedValue({ enabledSkills: [], pinnedSkills: [] });
+
+    const result = await execute(
+      { name: 'spreadsheets' },
+      { experimental_context: { ...baseContext, chatSource: { type: 'page', agentPageId: 'agent-1' }, enabledTools: null } }
+    );
+
+    expect(mockLoadAgentSkillSettings).toHaveBeenCalledWith('agent-1');
+    expect(result).toContain('No skill or command named');
+  });
+
+  it('given the owner\'s Imago, should keep full access without reading settings', async () => {
+    mockLoadAvailableCommands.mockResolvedValue({ winners: [builtinWinner('spreadsheets')], shadowed: [] });
+    mockResolveBuiltin.mockResolvedValue(injectPlan('spreadsheets', 'body'));
+
+    const result = await execute(
+      { name: 'spreadsheets' },
+      { experimental_context: { ...baseContext, chatSource: { type: 'page', agentPageId: 'imago-1' }, isOwnerImagoTurn: true } }
+    );
+
+    expect(mockLoadAgentSkillSettings).not.toHaveBeenCalled();
+    expect(result).toContain('<skill_instructions');
   });
 });
